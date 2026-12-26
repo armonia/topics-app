@@ -3,7 +3,7 @@
 //! each on a new `pass_of`: a restart, nothing but the database survives.
 
 use topics_server_core::js;
-use topics_server_tasks::reconciler::{Decision, Ledger, ReconcilerMode};
+use topics_server_tasks::reconciler::{CardFacts, Decision, Fact, FactsPort, Ledger, ReadyPull, ReconcilerMode};
 
 use super::pulls::on_github;
 use super::*;
@@ -16,6 +16,22 @@ struct Rig {
     app: Arc<App>,
     repo: PathBuf,
     board: String,
+}
+
+/// The real facts on a machine with room: the memory gauge of a server that just
+/// started has not measured long enough to give any.
+struct Room(Arc<dyn FactsPort>);
+
+impl FactsPort for Room {
+    fn open_cards(&self, project_id: &str) -> Result<Vec<String>, String> {
+        self.0.open_cards(project_id)
+    }
+    fn read(&self, card_id: &str) -> Result<Option<CardFacts>, String> {
+        Ok(self.0.read(card_id)?.map(|facts| CardFacts { machine: Fact::Known(None), ..facts }))
+    }
+    fn open_pulls(&self, project_id: &str) -> Result<Option<Vec<ReadyPull>>, String> {
+        self.0.open_pulls(project_id)
+    }
 }
 
 impl Rig {
@@ -34,8 +50,7 @@ impl Rig {
         rig
     }
 
-    /// The same on GitHub, where `gh` knows no pull request. Every call waits its
-    /// turn at the one gate of the process: only where GitHub has a part.
+    /// The same on GitHub, where `gh` knows no pull request.
     fn on_github(name: &str, mode: ReconcilerMode) -> Self {
         let rig = Self::new(name, mode);
         on_github(&rig.folder, &rig.repo);
@@ -62,6 +77,7 @@ impl Rig {
     /// One pass of a server started now, with the clock moved on by `minutes`.
     async fn pass(&self, minutes: i64) {
         let mut pass = pass_of(&self.app);
+        pass.facts = Arc::new(Room(pass.facts));
         pass.now = Box::new(move || js::now_ms() + minutes * MINUTE);
         tokio::task::spawn_blocking(move || pass.run()).await.unwrap();
     }
@@ -339,7 +355,6 @@ async fn only_a_card_left_with_no_turn_is_handed_to_the_recovery() {
     }
     sql(&rig.app, "UPDATE tasks SET dispatch_state = 'working', dispatch_error = NULL WHERE id = 't1';".into());
     rig.pass(5).await;
-    // No dispatcher in this process: asked, and said. A machine with no room answers first.
-    let asked = (rig.asked("start_agent"), rig.reason());
-    assert!(asked == (1, "start_agent failed: the dispatcher is not ready".into()) || asked.1.starts_with("no room to start an agent"), "{asked:?}");
+    // No dispatcher in this process: asked, and said.
+    assert_eq!((rig.asked("start_agent"), rig.reason().as_str()), (1, "start_agent failed: the dispatcher is not ready"));
 }
