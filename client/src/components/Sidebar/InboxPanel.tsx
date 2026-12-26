@@ -58,6 +58,7 @@ import { useSharedNow } from '../../state/useSharedNow';
 import { BellTime, HubRow, RowShell, useBellButton } from './BellRows';
 import { History } from './BellHistory';
 import { MailWaitsList } from '../MailWaits/MailWaitsList';
+import { LocalWaitsList } from '../LocalWaits/LocalWaitsList';
 import { EmptyState } from '../../ui/primitives/EmptyState';
 import { Button } from '../../ui/primitives/Button';
 import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
@@ -323,6 +324,7 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
               </GroupSection>
             ))}
             <MailWaitsList />
+            <LocalWaitsList />
           </>
         ) : (
           <History

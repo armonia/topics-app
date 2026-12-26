@@ -108,6 +108,7 @@ import { resolveBoardPath } from "../lib/board-alias";
 import { MIRROR_KEY_PREFIX } from "../services/task-dispatcher-support"; import { NODE_RUN_CREATE_REFUSAL, topicIsNodeRun } from "../lib/node-run-create-gate";
 import { WaitRefused } from "../mail/waits/store";
 import { PrWaitRefused } from "../pr-waits/service";
+import { localWaitRoutes } from "../local-waits/routes";
 import { parseRequires } from "../services/machine-capabilities";
 import { mapLimit } from "../lib/map-limit";
 
@@ -414,7 +415,8 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
     const isBrakes = pathname === "/api/dispatch/brakes";
     const isBrakeLift = pathname === "/api/dispatch/brakes/lift";
     const isMailWaits = pathname === "/api/mail-waits" || pathname.startsWith("/api/mail-waits/");
-    if (!isMailWaits && !isSession && !isOrchestratorSession && !isBoard && !isAllBoards && !isCapacity && !isMemoryQueue && !isBrakes && !isBrakeLift) return null;
+    const isLocalWaits = pathname === "/api/local-waits" || pathname.startsWith("/api/local-waits/");
+    if (!isMailWaits && !isLocalWaits && !isSession && !isOrchestratorSession && !isBoard && !isAllBoards && !isCapacity && !isMemoryQueue && !isBrakes && !isBrakeLift) return null;
 
     // Past the guest filter, before any route: a card named by its short id is named in full.
     const named = await cardRefs.resolve(req, pathname, method, { provenSession, provenGlobalOrchestrator });
@@ -1522,6 +1524,11 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
         if (e instanceof PrWaitRefused) return json({ error: e.message, code: "wait_refused" }, 400);
         return fail(e);
       }
+    }
+    // The waits for a file, a process or a launchd job: the agent's routes and the screens' (card e502d020).
+    if (pathname.includes("/local-waits")) {
+      const answer = await localWaitRoutes({ req, method, pathname, waits: opts?.localWaits?.() ?? null, json, matchRoute, provenSession: (sk) => provenSession(req, sk), readBody: () => readJSON(req) });
+      if (answer) return answer;
     }
     // POST /api/sessions/:sessionKey/mail/read and /mail/search: the two reading tools (change posta-per-gli-agenti, P7).
     const mailReadRoute = matchRoute(pathname, "/api/sessions/:sessionKey/mail/:op");
