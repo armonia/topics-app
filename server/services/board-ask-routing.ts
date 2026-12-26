@@ -23,6 +23,7 @@
 // sarebbe un accoppiamento nascosto fra loro; qui è il perno dichiarato, e si
 // prova senza alzare un server.
 
+import { parsePersonAskClass, type PersonAskClass } from "../../shared/ask-class";
 import { askImagePath } from "../../shared/ask-images";
 import type { Database } from "bun:sqlite";
 import { cancelAsk, hasPendingAsk } from "../lib/ask-user-bridge";
@@ -154,14 +155,21 @@ export interface AskQuestion {
   key?: unknown;
   header?: unknown;
   question?: unknown;
+  class?: unknown;
   options?: unknown;
   images?: unknown;
 }
+
+/** The class as the card's thread prints it, in the language of the lines around it. */
+const CLASS_LABELS: Record<PersonAskClass, string> = {
+  visual: "da vedere", money: "soldi", public: "pubblico", people: "persone", irreversible: "irreversibile", decision: "decisione", // allow-italian: thread text read by the person
+};
 
 /** Normalizza la prima domanda di un `ask_user_question` in testo + opzioni. */
 export function normalizeAsk(questions: readonly AskQuestion[]): {
   key: string;
   text: string;
+  askClass?: PersonAskClass;
   options: string[];
   /** Pictures of the question and of its options, as the agent wrote them. */
   images: string[];
@@ -191,7 +199,8 @@ export function normalizeAsk(questions: readonly AskQuestion[]): {
     ? q.images.filter((i): i is string => typeof i === "string" && i.trim().length > 0).map((i) => i.trim())
     : [];
   const images = [...new Set([...questionImages, ...optionImages.map((o) => o.image)])];
-  return { key, text, options, images, optionImages };
+  const askClass = parsePersonAskClass(q.class);
+  return { key, text, ...(askClass ? { askClass } : {}), options, images, optionImages };
 }
 
 /** Where the question went, and whether it is REALLY there. */
@@ -330,7 +339,7 @@ export function routeAskToTaskThread(
   const ok = deps.comment({
     taskId: owner.taskId,
     projectId: owner.projectId,
-    content: `${intro}\n\n${q.text}${pictureLine}`,
+    content: `${intro}\n\n${q.text}${pictureLine}${q.askClass ? `\n\nClasse: ${CLASS_LABELS[q.askClass]}` : ""}`,
     options: q.options,
     ...(q.images.length ? { media: q.images.map(askImagePath) } : {}),
     // The session the question came from: the writer turns it into the anchor

@@ -68,7 +68,7 @@ const OUTBOUND_ENV = {
 type Step = "ask" | "permission" | "mail" | "google" | "end" | "down";
 
 const TOOL_OF: Record<Exclude<Step, "end" | "down">, { name: string; input: Record<string, unknown> }> = {
-  ask: { name: "mcp__topics__ask_user_question", input: { questions: [{ question: "Which branch?", header: "Branch", options: [{ label: "site" }, { label: "app" }] }] } },
+  ask: { name: "mcp__topics__ask_user_question", input: { questions: [{ class: "decision", question: "Which branch?", header: "Branch", options: [{ label: "site" }, { label: "app" }] }] } },
   permission: { name: "Bash", input: { command: "npm publish" } },
   mail: { name: "mcp__topics__send_mail", input: { to: "someone@example.test", subject: "Quote", body: "Here is the quote." } },
   google: { name: "mcp__topics__google_call", input: { service: "calendar", resource: "events", method: "insert", params: { calendarId: "primary" }, body: { summary: "Call" } } },
