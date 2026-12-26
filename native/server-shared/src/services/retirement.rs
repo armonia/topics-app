@@ -8,7 +8,7 @@ use topics_server_core::js;
 use topics_server_core::rusqlite::{params, Connection};
 
 use crate::ports::{js_text, AttentionPanes};
-use crate::services::project_store::{rows, sql_message};
+use crate::services::project_store::{each_row, sql_message};
 
 /// "pane", "topic" or "terminal".
 pub type RetirementKind = str;
@@ -46,8 +46,9 @@ pub fn clear_retirement(db: &Connection, kind: &RetirementKind, ref_id: &str) ->
 
 /// The retired ids of one kind, in the order read.
 pub fn retired_ids(db: &Connection, kind: &RetirementKind) -> Result<Vec<String>, String> {
-    let found = rows(db, "SELECT ref_id FROM retirements WHERE kind = ?", [kind]).map_err(said)?;
-    Ok(found.iter().map(|r| js_text::string(&r["ref_id"])).collect())
+    let mut ids = Vec::new();
+    each_row(db, "SELECT ref_id FROM retirements WHERE kind = ?", [kind], |r| ids.push(js_text::string(&r["ref_id"]))).map_err(said)?;
+    Ok(ids)
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
@@ -96,12 +97,11 @@ pub struct OpenInventory {
 pub fn list_open(db: &Connection) -> Result<OpenInventory, String> {
     let retired_topics: HashSet<String> = retired_ids(db, "topic")?.into_iter().collect();
     let retired_terminals: HashSet<String> = retired_ids(db, "terminal")?.into_iter().collect();
-    let topic_rows = rows(db, "SELECT id, name, project_path, session_key, archived FROM topics", []).map_err(said)?;
-    let terminal_rows = rows(db, "SELECT id, name, cwd, type, status, topic_id FROM terminal_sessions", []).map_err(said)?;
 
     let mut divergences = Vec::new();
     let mut topics = Vec::new();
-    for r in topic_rows {
+    // Row by row: nearly every topic is archived, and only the open ones are kept.
+    each_row(db, "SELECT id, name, project_path, session_key, archived FROM topics", [], |r| {
         let id = js_text::string(&r["id"]);
         let archived = r["archived"].as_f64() == Some(1.0);
         let retired = retired_topics.contains(&id);
@@ -121,14 +121,15 @@ pub fn list_open(db: &Connection) -> Result<OpenInventory, String> {
                 session_key: r["session_key"].clone(),
             });
         }
-    }
+    })
+    .map_err(said)?;
 
     let mut terminals = Vec::new();
-    for r in terminal_rows {
+    each_row(db, "SELECT id, name, cwd, type, status, topic_id FROM terminal_sessions", [], |r| {
         let id = js_text::string(&r["id"]);
         if retired_terminals.contains(&id) {
             divergences.push(Divergence { kind: "terminal", ref_id: id, reason: "registry-open-fact-retired", label: Some(r["name"].clone()) });
-            continue;
+            return;
         }
         terminals.push(OpenTerminal {
             id: r["id"].clone(),
@@ -138,7 +139,8 @@ pub fn list_open(db: &Connection) -> Result<OpenInventory, String> {
             status: r["status"].clone(),
             topic_id: r["topic_id"].clone(),
         });
-    }
+    })
+    .map_err(said)?;
 
     let retired_panes: i64 = db.query_row("SELECT COUNT(*) AS n FROM retirements WHERE kind = 'pane'", [], |r| r.get(0)).map_err(said)?;
     Ok(OpenInventory { at: js::iso_time(js::now_ms()), topics, terminals, retired_panes, divergences })
