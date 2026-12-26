@@ -136,6 +136,11 @@ fn topic_of(db: &Connection, ports: &dyn TopicPorts, row: &Map<String, Value>, r
         topic.insert(property.into(), get(column));
     }
     topic.insert("archived".into(), Value::Bool(truthy(&get("archived"))));
+    // Omitted when the person's, like every other default of the row.
+    if get("name_source") == "auto" {
+        topic.insert("nameSource".into(), Value::from("auto"));
+        topic.insert("nameRounds".into(), get("name_rounds"));
+    }
     if rels.is_some_and(|r| r.orchestrators.contains(&id_text)) {
         topic.insert("isGlobalOrchestrator".into(), Value::Bool(true));
     }
@@ -341,6 +346,11 @@ pub fn save_single_topic(db: &Connection, topic: &Value) -> rusqlite::Result<()>
     if transaction.prepare("SELECT permission_policy FROM topics LIMIT 0").is_ok() {
         columns.push("permission_policy");
         values.push(or_null("permissionPolicy"));
+    }
+    if transaction.prepare("SELECT name_source, name_rounds FROM topics LIMIT 0").is_ok() {
+        columns.extend(["name_source", "name_rounds"]);
+        values.push(Value::from(if get("nameSource") == "auto" { "auto" } else { "user" }));
+        values.push(Some(get("nameRounds")).filter(|n| !n.is_null()).unwrap_or_else(|| Value::from(0)));
     }
     let marks = vec!["?"; columns.len()].join(", ");
     let updates: Vec<String> = columns[1..].iter().map(|c| format!("{c} = excluded.{c}")).collect();

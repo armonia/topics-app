@@ -26,7 +26,10 @@ use axum::Router;
 use topics_server_capacity::api::{available_mem_gb, probe_vm, BlockSignal, CapacityMeter, DispatchHold};
 use topics_server_capacity::ports::MemReading;
 use topics_server_core::Ctx;
+use topics_server_dispatcher::api::Dispatch;
+use topics_server_dispatcher::engine::Handle;
 use topics_server_fleet::nodes::mem_signal::{MemSample, MemSignal};
+use topics_server_prompt::memory_gate::DispatchMemoryHistory;
 
 use crate::App;
 
@@ -84,7 +87,24 @@ pub fn install(app: &Arc<App>) {
     app.services.put(Arc::new(HeavySlots::new(host)));
     app.services.put(Arc::new(BoardDispatchDefaults::new(app.clone())));
     app.services.put(Arc::new(BlockSignal::default()));
+    app.services.put(Arc::new(DispatchHistory::default()));
     sources::install(app);
+}
+
+/// The two hours of free memory behind the dispatch chart (`dispatch-memory-history.ts`).
+#[derive(Default)]
+pub(crate) struct DispatchHistory(pub(crate) Mutex<DispatchMemoryHistory>);
+
+/// At most one point a minute, with the cards working then when the dispatcher can say.
+async fn record_history(app: &App, signal: &MemSignal) {
+    let Some(history) = app.services.find::<DispatchHistory>() else { return };
+    let Some((at, free)) = signal.samples().pop().and_then(|s| Some((s.at, s.avail_gb?))) else { return };
+    // The count is a call into the dispatcher's thread.
+    let running = match app.services.find::<Handle>() {
+        Some(dispatcher) => tokio::task::spawn_blocking(move || dispatcher.busy_count()).await.ok(),
+        None => None,
+    };
+    history.0.lock().unwrap_or_else(PoisonError::into_inner).record(at, free, running.map(|n| n as f64));
 }
 
 pub fn router(app: &Arc<App>) -> Router<Ctx> {
@@ -102,6 +122,7 @@ pub fn start(app: &Arc<App>) {
                 Some(signal) => {
                     let machine = host.clone();
                     signal.sample(|| async move { probe_vm(machine, &Rules).await.map(sample) }).await;
+                    record_history(&host.app, &signal).await;
                 }
                 None => not_wired_once("server-fleet::nodes::mem_signal::MemSignal (no memory window)"),
             }

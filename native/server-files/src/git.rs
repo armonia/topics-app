@@ -364,7 +364,9 @@ fn native_status(dir: &Path, native: topics_native::GitStatus) -> Computed {
                 topics_native::GitStatusEntry { path, status: e.status.clone(), orig_path }
             })
             .collect();
-        match topics_native::compute_git_numstat(&native.root, &wanted) {
+        let numstat = topics_native::compute_git_numstat(&native.root, &wanted);
+        crate::native::git(&crate::native::NUMSTAT, &numstat);
+        match numstat {
             Ok(found) => {
                 let stat = |e: topics_native::GitNumstatEntry| (e.path, Stat { added: e.added.into(), removed: e.removed.into(), binary: e.binary });
                 counts.staged.extend(found.staged.into_iter().map(stat));
@@ -449,7 +451,9 @@ fn spawned_status(dir: &Path) -> std::io::Result<Option<Computed>> {
 }
 
 fn compute_status(dir: &Path) -> std::io::Result<Option<String>> {
-    let computed = match topics_native::compute_git_status(&paths::text(dir)) {
+    let answered = topics_native::compute_git_status(&paths::text(dir));
+    crate::native::git(&crate::native::STATUS, &answered);
+    let computed = match answered {
         Ok(found) => found.map(|native| native_status(dir, native)),
         Err(_) => spawned_status(dir)?,
     };

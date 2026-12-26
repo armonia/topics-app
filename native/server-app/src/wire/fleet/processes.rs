@@ -5,6 +5,7 @@
 mod host;
 mod loops;
 mod machine_readout;
+pub(crate) use machine_readout::Readouts;
 pub(crate) mod refusal;
 mod routes;
 mod wake;
@@ -40,6 +41,7 @@ pub fn install(app: &Arc<App>) {
     app.services.put(commands.clone());
     let fleet = Arc::new(Fleet { commands, host, interested_until: AtomicI64::new(0), detect_now: tokio::sync::Notify::new() });
     app.services.put(Arc::new(Installed(fleet)));
+    machine_readout::install(app);
 }
 
 pub fn router(app: &Arc<App>) -> Router<Ctx> {

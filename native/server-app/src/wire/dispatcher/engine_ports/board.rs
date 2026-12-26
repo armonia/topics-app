@@ -380,7 +380,7 @@ impl MemoryQueuePorts for Queue<'_> {
     }
     fn memory_reading(&self) -> Option<(Option<f64>, Option<i64>)> {
         let reading = self.0.memory_reading()?;
-        Some((reading.get("freeGB").and_then(Value::as_f64), reading.get("at").and_then(Value::as_i64)))
+        Some((reading.get("freeGB").and_then(Value::as_f64), reading.get("at").and_then(Value::as_f64).map(|at| at as i64)))
     }
     fn held_latest_gb(&self) -> Option<f64> {
         self.0.held_memory()?.get("latestGB").and_then(Value::as_f64)

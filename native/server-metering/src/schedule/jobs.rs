@@ -225,6 +225,40 @@ pub fn job_view(db: &Connection, row: &JobRow, now: i64) -> Result<Value, Fail> 
     }))
 }
 
+/// The last day of a job, as the list draws it: one cell per outcome every
+/// quarter of an hour, so a job of every minute does not send 1440 of them.
+fn day_of(db: &Connection, job_id: &str, now: i64) -> Result<Value, Fail> {
+    let since = iso(now - 86_400_000)?;
+    let runs = all(
+        db,
+        "SELECT status, coalesce(started_at, created_at) AS at FROM scheduled_job_runs WHERE job_id = ? AND created_at >= ? AND status NOT IN ('pending', 'starting', 'running') ORDER BY created_at DESC LIMIT 1440",
+        params![job_id, since],
+        |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+    )?;
+    let mut slots: Vec<(&str, i64, i64, u32)> = Vec::new();
+    for (status, at) in runs {
+        let Some(at) = parse_date(&at, "UTC") else { continue };
+        let outcome = match status.as_str() {
+            "ok" => "ok",
+            "skipped" | "would_run" => "skipped",
+            _ => "error",
+        };
+        let quarter = at.div_euclid(900_000);
+        match slots.iter_mut().find(|s| s.0 == outcome && s.1 == quarter) {
+            Some(slot) => slot.3 += 1,
+            None => slots.push((outcome, quarter, at, 1)),
+        }
+    }
+    let cells = slots.into_iter().map(|(outcome, _, at, n)| {
+        let mut cell = json!({ "at": at, "outcome": outcome });
+        if n > 1 {
+            cell["n"] = json!(n);
+        }
+        cell
+    });
+    Ok(Value::Array(cells.collect()))
+}
+
 fn live(db: &Connection, id: &str) -> Outcome<JobRow> {
     job_row(db, id)?.filter(|row| row.deleted_at.as_deref().is_none_or(str::is_empty)).ok_or_else(|| refused(404, "Job not found."))
 }
@@ -286,7 +320,12 @@ impl JobsService {
             None => all(db, "SELECT * FROM scheduled_jobs WHERE deleted_at IS NULL ORDER BY created_at, id", [], JobRow::read)?,
         };
         let now = self.host.now_ms();
-        Ok(Value::Array(rows.iter().map(|row| job_view(db, row, now)).collect::<Result<Vec<_>, _>>()?))
+        let listed = rows.iter().map(|row| {
+            let mut view = job_view(db, row, now)?;
+            view["day"] = day_of(db, &row.id, now)?;
+            Ok(view)
+        });
+        Ok(Value::Array(listed.collect::<Result<Vec<_>, Fail>>()?))
     }
 
     pub fn get(&self, db: &Connection, id: &str) -> Outcome<Value> {

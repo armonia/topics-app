@@ -13,7 +13,7 @@ use serde_json::Value;
 use topics_server_core::js;
 use topics_server_shared::ports::{BoardIds, TaskTimerReads};
 use topics_server_shared::services::app_settings::{get_app_settings, resolve_discord_detail_level, resolve_discord_presence_enabled, resolve_output_language};
-use topics_server_shared::services::profile_stats::compute_presence_counts;
+use topics_server_shared::services::profile_stats::{compute_presence_counts, PresenceCounts};
 use topics_server_system_around::integrations::discord_activity::PresenceSnapshot;
 use topics_server_system_around::integrations::discord_ipc::net_connector;
 use topics_server_system_around::integrations::discord_presence::{Presence, PresenceConfig, PresenceSettings, PresenceSource};
@@ -48,6 +48,14 @@ impl TaskTimerReads for Reads {
     }
 }
 
+/// `computePresenceCounts` for every surface that shows it, with the live turns
+/// of this process. Sessions outside Topics are not counted: nobody reads them
+/// here yet. Blocking.
+pub(in crate::wire::system_around) fn presence_counts(app: &App) -> Option<PresenceCounts> {
+    let live = Source::live_turns(app) as f64;
+    app.ctx.db.read_blocking(|db| Ok(compute_presence_counts(db, &Reads, &Reads, live, 0.0, 0.0))).ok()
+}
+
 struct Source {
     app: Weak<App>,
     since: i64,
@@ -69,9 +77,7 @@ impl PresenceSource for Source {
         if !self.said.swap(true, Ordering::Relaxed) {
             println!("[discord] sessions outside Topics are not counted: not wired: server-chat::api::ExternalSessionsService");
         }
-        let live = Self::live_turns(&app) as f64;
-        let counts = app.ctx.db.read_blocking(|db| Ok(compute_presence_counts(db, &Reads, &Reads, live, 0.0, 0.0)));
-        let Ok(counts) = counts else { return empty };
+        let Some(counts) = presence_counts(&app) else { return empty };
         PresenceSnapshot {
             open_sessions: counts.open_sessions as i64,
             working_sessions: counts.working_sessions as i64,

@@ -181,6 +181,19 @@ pub fn uptime_seconds() -> f64 {
     0.0
 }
 
+/// `os.loadavg()`; zeros where the system has none.
+pub fn load_averages() -> [f64; 3] {
+    #[cfg(unix)]
+    {
+        let mut loads = [0f64; 3];
+        // Safety: room for the three values asked.
+        if unsafe { libc::getloadavg(loads.as_mut_ptr(), 3) } == 3 {
+            return loads;
+        }
+    }
+    [0.0; 3]
+}
+
 /// The one minute load; Windows reports none.
 #[cfg(unix)]
 pub fn load_average() -> Option<f64> {
