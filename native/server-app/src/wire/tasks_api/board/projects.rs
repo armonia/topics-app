@@ -30,6 +30,12 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
             let id = first(args).to_string();
             read(env, move |c| Ok(identity(c, &id).store_id)).map(|id| json!(id))
         }
+        "session_big_cards" => {
+            let (project, method) = (first(args), text(arg(args, 1)));
+            crate::wire::system_around::session_big_cards(&env.app, project, method, arg(args, 2).as_str(), arg(args, 3))
+                .map(|(status, body)| json!({ "status": status, "body": body }))
+                .map_err(failed)
+        }
         "check_dispatch_machine" => check_machine(env, first(args), filled(arg(args, 1))),
         _ => return None,
     })

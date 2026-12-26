@@ -1355,6 +1355,17 @@ pub(crate) fn tasks_router(call: &mut Call) -> Routed {
         }
         return set_labels(call, &session.project_id, param(&p, "taskId"), "agent", raw);
     }
+    // The Plan's big cards, on the session's own board.
+    if let Some(p) = match_route(path, "/api/sessions/:sessionKey/big-cards")?.filter(|_| m == "GET" || m == "PUT") {
+        return match proven_session(call, &crate::call::decode_component(param(&p, "sessionKey"))?)? {
+            Ok(session) => {
+                let (title, body) = (call.req.param("title").map(String::from), call.body());
+                let answered = call.ports.session_big_cards(json!(session.project_id), json!(m), json!(title), body)?;
+                Ok(Some(reply(&answered["body"], answered["status"].as_u64().unwrap_or(500) as u16)))
+            }
+            Err(refusal) => Ok(Some(refusal)),
+        };
+    }
     // "I'll do this one", typed by a person in the chat.
     if let Some(p) = match_route(path, "/api/sessions/:sessionKey/tasks/:taskId/person")?.filter(|_| m == "POST") {
         return match proven_session(call, &crate::call::decode_component(param(&p, "sessionKey"))?)? {
