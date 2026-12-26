@@ -80,6 +80,12 @@ jobs:
         run: cargo run --example pane_handoff
         working-directory: desktop-tauri/src-tauri
 
+      # A page's confirm, alert and prompt put a sheet on a real window, and
+      # the button pressed there is what the page reads.
+      - name: Answer a page's dialogs on a real window
+        run: cargo run --example pane_dialogs
+        working-directory: desktop-tauri/src-tauri
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:

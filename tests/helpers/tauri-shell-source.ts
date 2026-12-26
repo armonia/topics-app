@@ -7,6 +7,7 @@ const SRC = join(import.meta.dir, "..", "..", "desktop-tauri", "src-tauri", "src
 const SHELL_FILES = [
   "lib.rs",
   "browser_panes.rs",
+  "browser_dialogs.rs",
   "window_chrome.rs",
   "traffic_light_geometry.rs",
   "shortcuts_menu.rs",
