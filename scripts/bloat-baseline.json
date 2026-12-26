@@ -606,6 +606,8 @@
 
     "playwright.config.ts": 1019,
 
+    "native/turn-host/src/rm_guard.rs": 819,
+
     "relay/ponte-ws.test.ts": 969,
 
     "relay/ponte.test.ts": 809,
@@ -944,9 +946,10 @@
 
   "exceptions": {
     "client/src/components/Shared/CommandPalette.tsx": {
-      "why": "2026-12-26: main replaced this file with client/src/ui/shell/CommandPalette.tsx (#5615), not yet merged into the Rust port, so it reads as new against origin/main; it goes away when the port takes main.",
+      "why": "2026-12-26: main deleted this file (#5615, the palette is client/src/ui/shell/CommandPalette.tsx) and the Rust port branch still holds it, so it reads as a new entry against main; drop when the branch takes main in.",
       "expires": "2027-02-28"
     },
+
     "client/src/hooks/usePanelLifecycle.ts": {
       "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
       "expires": "2027-01-15"
@@ -1146,7 +1149,6 @@
       "expires": "2027-02-28"
     },
 
-
     "native/server-native-agent/parity-engine.test.ts": {
       "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
       "expires": "2027-02-28"
@@ -1154,6 +1156,11 @@
 
     "native/server-native-agent/src/access/auth.rs": {
       "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/turn-host/src/rm_guard.rs": {
+      "why": "2026-12-26: main's command guards, ported to the Rust server on this branch, took it to 819 lines; splitting the guard is its own change, after the switch.",
       "expires": "2027-02-28"
     },
 

@@ -12,6 +12,7 @@ pub mod dirs;
 mod events;
 pub mod js;
 mod reply;
+pub mod server_jobs;
 pub mod settings;
 pub mod step_owners;
 
