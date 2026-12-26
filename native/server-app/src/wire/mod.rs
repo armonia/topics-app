@@ -37,6 +37,7 @@ mod prompt;
 mod providers;
 mod relay;
 mod remote_agents;
+mod request_log;
 pub mod restart;
 mod review;
 mod review_ci;
@@ -136,6 +137,7 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         .merge(usage::router(app))
         .merge(voice_call::router(app))
         .merge(worktrees::router(app))
+        .layer(axum::middleware::from_fn_with_state(app.clone(), request_log::logged))
 }
 
 pub fn start(app: &Arc<App>) {
