@@ -21,6 +21,8 @@ const MAX_UNMEASURED_PASSES: u32 = 3;
 /// reloads often, and a counter in memory would never hold.
 pub(super) const MAX_SENSE_CALLS_PER_DAY: i64 = 60;
 const SENSE_WINDOW_MS: i64 = 86_400_000;
+/// `MAX_SENSE_TEXT`: the note lists every request of the card.
+const MAX_SENSE_TEXT: usize = 4_000;
 const GREEN_START_DELAY: Duration = Duration::from_millis(500);
 
 impl Flow {
@@ -230,6 +232,11 @@ impl Doors<'_> {
         }
     }
 
+    /// The body of the delivery's pull request; `None` with no branch or when it cannot be read.
+    fn pr_body(&self) -> Option<String> {
+        let branch = self.scheduled.delivery_branch.as_deref().filter(|b| !b.is_empty() && !self.repo.is_empty())?;
+        self.flow.ports.scheduled.pr_body(&self.repo, branch)
+    }
     fn marker(&self) -> String {
         format!("Ripasso a orario su `{}`", head(&self.commit, 8)) // allow-italian: the mark of a pass on the thread
     }
@@ -252,13 +259,7 @@ impl ScheduledDoors for Doors<'_> {
         self.flow.ports.scheduled.on_main(&self.repo, &self.commit)
     }
     fn bounced_before(&self) -> Option<String> {
-        let marker = self.marker();
-        let comments = self.comments();
-        let earlier = comments.iter().filter_map(|c| text(c, "content")).filter(|c| c.contains(&marker)).next_back()?;
-        let at = earlier.find(&marker)? + marker.len();
-        let rest = &earlier[at..];
-        let rest = rest.strip_prefix(':').map_or(rest, |r| r.trim_start());
-        Some(head(rest.split('\n').next().unwrap_or(""), 400))
+        self.flow.ports.scheduled.earlier_send_back(&self.comments(), &self.marker(), &|| self.pr_body())
     }
     /// The diff is read, the reviewer asked, and a diff it could not see whole is never cleared.
     fn sense(&self, _files: &[String], options: Option<&Value>) -> Result<Value, String> {
@@ -293,10 +294,12 @@ impl ScheduledDoors for Doors<'_> {
         let model = owned(self.card, "model").or(board_model);
         let reviewer_models = self.flow.ports.cards.workflow_rules(&self.scheduled.project_id)?.reviewer_models;
         let cwd_text = cwd.path().to_string_lossy().into_owned();
-        let verdict = port.run_sense(&SenseAsk {
+        let pr_body = self.pr_body();
+        let mut verdict = port.run_sense(&SenseAsk {
             title: text(self.card, "text").unwrap_or(""),
             description: text(self.card, "description").unwrap_or(""),
             thread: &lines,
+            pr_body: pr_body.as_deref(),
             human_ask: self.scheduled.human_ask.as_deref().unwrap_or(""),
             diff: &shown,
             options,
@@ -304,6 +307,9 @@ impl ScheduledDoors for Doors<'_> {
             reviewer_models: &reviewer_models,
             cwd: &cwd_text,
         })?;
+        if text(&verdict, "kind") == Some("reject") {
+            verdict["mark"] = json!(port.pr_mark(pr_body.as_deref()));
+        }
         if chunk.is_none() && text(&verdict, "kind") == Some("ok") && port.diff_is_clipped(&diff) {
             return Ok(json!({ "kind": "person", "why": "the diff is larger than the reviewer can read whole" }));
         }
@@ -394,7 +400,7 @@ impl ScheduledDoors for Doors<'_> {
         let Some(fresh) = self.flow.task(id, Some(project)).filter(|f| text(f, "status") == Some("review")) else { return };
         let mut runs: Vec<Value> = fresh.get("checks").and_then(Value::as_array).cloned().unwrap_or_default();
         runs.retain(|r| !text(r, "cmd").unwrap_or("").starts_with(SCHEDULED_REVIEW_PREFIX));
-        runs.push(json!({ "name": "Revisione a orario", "cmd": scheduled_review_cmd(&self.commit), "ok": true, "code": 0, "ms": 0, "timedOut": false, "tail": head(note, 400) })); // allow-italian: name of the row on the card
+        runs.push(json!({ "name": "Revisione a orario", "cmd": scheduled_review_cmd(&self.commit), "ok": true, "code": 0, "ms": 0, "timedOut": false, "tail": head(note, MAX_SENSE_TEXT) })); // allow-italian: name of the row on the card
         let record = ChecksRecord { task_id: id, state: text(&fresh, "checksState"), commit: text(&fresh, "checksCommit"), runs: Some(runs), progress: None, ci: None };
         match self.flow.ports.cards.record_checks(&record) {
             Ok(updated) => self.flow.updated_frame(project, &updated),

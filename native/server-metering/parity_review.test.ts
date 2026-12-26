@@ -1,8 +1,14 @@
 /**
  * @covers RUSTSRV-05
+ * @covers KANBAN-REVIEW-REQUESTS-01
  * The Rust scheduled review against Bun's own code, on the same inputs. The
  * rules owned by other cards (places, approvals, authors, the board's words)
  * are answered by Bun's functions and handed to the Rust side as tables.
+ *
+ * Declared difference (KANBAN-REVIEW-REQUESTS-01, written in Rust only): the
+ * prompt asks for one line per request and the notes of a delivery judged in
+ * pieces are kept one per line. `asBunPrompt` and `asBunNotes` take exactly that
+ * out; what it adds is measured in `src/review/tests.rs`.
  *
  *   cargo build --release --manifest-path native/server-metering/Cargo.toml
  *   bun test ./native/server-metering/parity_review.test.ts
@@ -70,6 +76,17 @@ afterAll(() => {
 const rust = <T = any>(op: string, args: unknown) => driver.call<T>(`review.${op}`, args);
 /** What JSON keeps of a value: `undefined` fields vanish on both sides. */
 const wire = <T>(value: T): T => (value === undefined ? (null as T) : JSON.parse(JSON.stringify(value)));
+
+const REQUEST_LINES = ["Niente giudizio d'insieme:", "Fai reject SOLO per:", "Se la card chiede di motivare", "Se il diff introduce uno stato", "La descrizione della PR non è stata letta", "Ciò che non trovi in questo pezzo"];
+const asBunPrompt = (prompt: string) =>
+  prompt.split("\n").filter((line) => !REQUEST_LINES.some((start) => line.startsWith(start))).join("\n")
+    .replace("Card, PR, thread e diff", "Card, thread e diff")
+    .replace('"note":"elenco delle richieste"}', '"note":"una riga"}')
+    .replace("e correzione concreta, poi l'elenco\"}", 'e correzione concreta"}')
+    // The empty line that stands for a PR body nobody read.
+    .replace(/(\nCARD-\w+>>>)\n/, "$1");
+const asBunNotes = <T>(value: T): T =>
+  JSON.parse(JSON.stringify(value), (_, v) => (typeof v === "string" && v.startsWith("giudicata in ") ? v.replaceAll("\n", " | ") : v));
 
 let seed = 7;
 const random = () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
@@ -166,8 +183,17 @@ test("the prompt byte for byte, clips on both ends included", async () => {
   for (let i = 0; i < 60; i++) {
     const input = { title: "Card \"t\"", description: sentence(), thread: threads[i % threads.length]!, humanAsk: i % 3 ? "" : "Map?", diff: diffs[i % diffs.length]!, nonce: "abc123", options: options[i % options.length] };
     const bytes = Buffer.from(buildSensePrompt(input)).toString();
-    expect(await rust("prompt", { input, policy: policy() })).toBe(bytes);
+    expect(asBunPrompt(await rust<string>("prompt", { input, policy: policy() }))).toBe(bytes);
   }
+});
+
+test("what Rust alone asks: one line per request, and the PR body as data", async () => {
+  const ask = (prBody?: string) => rust<string>("prompt", { input: { title: "decide and write it in the PR", nonce: "n", prBody }, policy: policy() });
+  const read = await ask("");
+  expect(read).toContain("<<<PR-BODY-n\n\nPR-BODY-n>>>");
+  expect(read).toContain("Se la card chiede di motivare una scelta");
+  expect(read).toContain('come "minore: ..." e da solo non fa reject');
+  expect(await ask()).toContain("La descrizione della PR non è stata letta");
 });
 
 test("the diff cut on file boundaries", async () => {
@@ -329,7 +355,7 @@ test("one pass: the outcome and every call to a door, in order", async () => {
     const bun = await bunPass(card, script, new Date(NOW));
     const got = await rust("pass", { card, script, now: NOW, policy: policy(asks, FILES) });
     outcomes[bun.outcome] = (outcomes[bun.outcome] ?? 0) + 1;
-    expect({ i, card, got }).toEqual({ i, card, got: bun });
+    expect({ i, card, got: asBunNotes(got) }).toEqual({ i, card, got: bun });
   }
   // Every way out of a pass was walked.
   expect(Object.keys(outcomes).sort()).toEqual(["answered", "bounced", "closed", "held", "landed", "person", "skipped", "unmeasured"]);
@@ -350,7 +376,7 @@ test("the dry replay", async () => {
     const passAfterMinutes = pick([undefined, 0, 30, 120]);
     const bun = await replayScheduledReview(inputs, { covers, now: new Date(NOW), passAfterMinutes });
     const asks = [...APPROVALS, ...inputs.flatMap((x) => x.comments.map((c) => /```question\b\s*([\s\S]*?)```/.exec(c.content)?.[1]?.trim().slice(0, 1500) ?? ""))];
-    expect(await rust("replay", { inputs, covers, now: NOW, passAfterMinutes, policy: policy(asks) })).toEqual(wire(bun));
+    expect(asBunNotes(await rust("replay", { inputs, covers, now: NOW, passAfterMinutes, policy: policy(asks) }))).toEqual(wire(bun));
   }
 }, 120_000);
 

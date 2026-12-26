@@ -635,7 +635,7 @@ impl FlowScheduled for World {
                 "sense" => doors.sense(&[], None)?,
                 "land" => json!(doors.land()?),
                 "clear" => {
-                    doors.clear("ok");
+                    doors.clear(self.answer("note").as_str().unwrap_or("ok"));
                     Value::Null
                 }
                 _ => Value::Null,
@@ -665,7 +665,19 @@ impl FlowScheduled for World {
     fn diff_is_clipped(&self, _diff: &str) -> bool {
         self.yes("clipped")
     }
-    fn run_sense(&self, _ask: &SenseAsk<'_>) -> Result<Value, String> {
+    fn pr_body(&self, _repo: &str, _branch: &str) -> Option<String> {
+        self.answer("prBody").as_str().map(str::to_owned)
+    }
+    fn pr_mark(&self, body: Option<&str>) -> String {
+        format!("[pr:{}]", body.unwrap_or("unread"))
+    }
+    fn earlier_send_back(&self, _thread: &[Value], _marker: &str, _pr_body: &dyn Fn() -> Option<String>) -> Option<String> {
+        self.answer("earlier").as_str().map(str::to_owned)
+    }
+    fn run_sense(&self, ask: &SenseAsk<'_>) -> Result<Value, String> {
+        if let Some(body) = ask.pr_body {
+            self.log_call(json!(["sensePrBody", body]));
+        }
         self.thrown("sense")
     }
     fn thread_lines(&self, _thread: &[Value]) -> Value {

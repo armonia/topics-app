@@ -433,6 +433,12 @@ pub trait FlowScheduled: Send + Sync {
     fn delivery_diff(&self, repo: &str, commit: &str) -> Option<String>;
     fn split_diff(&self, diff: &str) -> Option<Vec<String>>;
     fn diff_is_clipped(&self, diff: &str) -> bool;
+    /// `deliveryPrBody`: `None` is "could not be read", never "empty".
+    fn pr_body(&self, repo: &str, branch: &str) -> Option<String>;
+    /// `prMark`: the last line of a send-back the sense reviewer wrote.
+    fn pr_mark(&self, body: Option<&str>) -> String;
+    /// `earlierSendBack`: the send-back of `marker` that still stands on this thread.
+    fn earlier_send_back(&self, thread: &[Value], marker: &str, pr_body: &dyn Fn() -> Option<String>) -> Option<String>;
     /// `buildSensePrompt` then `runSense` in `cwd`.
     fn run_sense(&self, ask: &SenseAsk<'_>) -> Result<Value, String>;
     fn thread_lines(&self, thread: &[Value]) -> Value;
@@ -445,6 +451,7 @@ pub struct SenseAsk<'a> {
     pub title: &'a str,
     pub description: &'a str,
     pub thread: &'a str,
+    pub pr_body: Option<&'a str>,
     pub human_ask: &'a str,
     pub diff: &'a str,
     pub options: Option<&'a Value>,
