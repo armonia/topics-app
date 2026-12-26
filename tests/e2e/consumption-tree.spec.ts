@@ -143,6 +143,20 @@ test("Stop asks first, names the card, and a refusal is said", async ({ page }) 
   expect(stops).toEqual(["POST"]);
 });
 
+test("the right click gives a row its own verbs, and its Stop asks first too", async ({ page }) => {
+  await open(page, { root: machine(12, 6, 3), reads: 0 });
+  const menu = page.getByTestId("consumption-row-menu");
+  await row(page, "asks").click({ button: "right" });
+  await expect(menu.getByTestId("consumption-row-menu-copy-name")).toBeVisible();
+  await menu.getByTestId("consumption-row-menu-stop").click();
+  await expect(page.getByTestId("session-stop-confirm")).toBeVisible();
+  await page.getByTestId("session-stop-confirm-cancel").click();
+  // A process is nobody's to stop from here.
+  await row(page, "detached:web").click({ button: "right" });
+  await expect(menu.getByTestId("consumption-row-menu-copy-name")).toBeVisible();
+  await expect(menu.getByTestId("consumption-row-menu-stop")).toHaveCount(0);
+});
+
 test("Open on an agent's row opens the agent's own chat", async ({ page, request }, testInfo) => {
   const parent = await createTopic(request, "Sincronizzare il calendario");
   const child = await createTopic(request, "Revisore dei testi");

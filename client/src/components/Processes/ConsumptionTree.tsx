@@ -12,7 +12,7 @@
  */
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import {
-  AppWindow, ArrowUpRight, Bot, Box, CalendarClock, ChevronRight, CircleHelp, Clock, Cloud, CloudOff, Folder, Hash, MessageSquare, Monitor, Pause, Server, Square, SquareKanban,
+  AppWindow, ArrowUpRight, Bot, Box, CalendarClock, ChevronRight, ChevronsDown, ChevronsUp, CircleHelp, Clock, Cloud, CloudOff, Copy, Folder, Hash, MessageSquare, Monitor, Pause, Server, Square, SquareKanban,
   SquareTerminal, Unlink, Zap, type LucideIcon,
 } from 'lucide-react';
 import { useConsumptionTree } from '../../hooks/useConsumptionTree';
@@ -32,6 +32,7 @@ import { useChildren } from '../../state/childWork';
 import { useSubjectWork } from '../../state/subjectWork';
 import { useSharedNowSelect } from '../../state/useSharedNow';
 import { WorkCell } from '../Board/WorkMeter';
+import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
 import { SECTION, SECTION_HEAD } from './processesStyles';
 
 addCatalogue('it', CONSUMPTION_IT);
@@ -131,12 +132,26 @@ function Row({ row, active, subject, branch, onToggle, onFocus, onAsk }: {
   const stop = gone ? null : stopTarget(n);
   const strong = level <= (branch ? 0 : 1) && !gone;
   const unknown = n.kind === 'unattributed';
+  const copy = useCopyWithToast();
+  // The row's own verbs, and its name: Stop asks first here too.
+  const menu = useObjectMenu({
+    label: title,
+    testId: 'consumption-row-menu',
+    items: [
+      show && { id: 'open', label: tr('objectMenu.open'), icon: ArrowUpRight, run: show },
+      open !== null && { id: 'toggle', label: tr(open ? 'objectMenu.collapse' : 'objectMenu.expand'), icon: open ? ChevronsUp : ChevronsDown, run: () => onToggle(n.id) },
+      { id: 'copy-name', label: tr('objectMenu.copyName'), icon: Copy, run: () => copy(title) },
+      stop && { id: 'stop', label: tr('consumption.stop'), icon: Square, separated: true, danger: true, run: () => onAsk(n.id) },
+    ],
+  });
   return (
     <div
+      {...menu.target}
       role="row" aria-level={level + 1} aria-posinset={row.position} aria-setsize={row.siblings} aria-expanded={open ?? undefined} tabIndex={active ? 0 : -1}
       data-row={n.id} data-kind={n.kind} data-state={n.state ?? undefined} data-gone={gone || undefined} data-testid="consumption-row"
       onFocus={(e) => { if (e.target === e.currentTarget) onFocus(n.id); }}
-      onClick={() => { if (open !== null) onToggle(n.id); }}
+      // The menu is a portal inside this row, and its clicks bubble here.
+      onClick={(e) => { if (open !== null && e.currentTarget.contains(e.target as globalThis.Node)) onToggle(n.id); }}
       className={`consumption-grid group/row relative min-h-7.5 border-b border-app-border-subtle pl-2 pr-3 text-compact tabular-nums text-app-text outline-none last:border-b-0 hover:bg-app-hover focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary @max-md/consumption:py-0.75 pointer-coarse:min-h-11.5 ${open === null ? '' : 'cursor-pointer'} ${gone ? 'opacity-60' : ''}`}
     >
       <span role="gridcell" className="flex min-w-0 items-center self-stretch">
@@ -165,6 +180,7 @@ function Row({ row, active, subject, branch, onToggle, onFocus, onAsk }: {
           {stop && <button type="button" tabIndex={active ? 0 : -1} className={ACTION} aria-label={tr('consumption.stopTitle', { title })} onClick={(e) => { e.stopPropagation(); onAsk(n.id); }} data-testid="session-stop"><Square size={12} aria-hidden="true" />{tr('consumption.stop')}</button>}
         </span>
       )}
+      {menu.menu}
     </div>
   );
 }
