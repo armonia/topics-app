@@ -701,9 +701,9 @@ export const MessageBubble = memo(function MessageBubble({
             <div
               data-testid="message-meta-row"
               data-live="true"
-              // The loader inside has 8px padding above and below (27px tall); this
-              // box keeps the finished row's 14px footprint and lets it overflow,
-              // so the end of the turn moves nothing (chat-scroll-at-rest).
+              // This box and the loader inside it have the finished row's 14px, so
+              // the end of the turn moves nothing (chat-turn-end-still) and nothing
+              // spills over the row below (chat-turn-row-clear).
               // Parked on a question, the closing strip (tokens, cache, cost)
               // joins this row and wraps wherever the PANE is narrow (a phone,
               // or a desktop pane resized thin): inside a 14px box those lines
@@ -718,6 +718,7 @@ export const MessageBubble = memo(function MessageBubble({
               }`}
             >
               <TurnActivityIndicator
+                inMetaLine
                 since={Date.parse(msg.timestamp)}
                 sessionKey={topic.sessionKey}
                 topicId={topic.id}

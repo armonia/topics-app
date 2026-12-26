@@ -700,6 +700,7 @@ export const TopicItem = memo(function TopicItem({
         <span
           className={`${ROW_ACTIONS} ${isStreaming && onStopStreaming && (onArchive || onCloseTab) ? 'h-9 md:h-7 w-auto' : ROW_ACTION_BOX}`}
           data-pending={pendingArchiveStatus ? 'true' : undefined}
+          data-stop={isStreaming && onStopStreaming ? 'true' : undefined}
         >
           {rowCommandSequence(isStreaming && !!onStopStreaming, !!(onArchive || onCloseTab) && !closedAtRest).map((command) => command === 'stop' ? (
             <button
