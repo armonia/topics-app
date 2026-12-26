@@ -1,6 +1,6 @@
 [
   {
-    "version": "2.5.170",
+    "version": "2.5.171",
     "date": "2026-12-26",
     "sections": {
       "new": [],
@@ -8,9 +8,87 @@
       "perf": [],
       "internal": [
         {
+          "it": "claude/card-967570df-c7ad-9q041q (card 967570df) (#5731)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-fb62f2d7-b362 (card fb62f2d7) (#5730)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.170",
+    "date": "2026-12-26",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "a changed icon shows within seconds on a loaded machine too (#5720)",
+          "en": "",
+          "scope": "projects",
+          "breaking": false
+        },
+        {
+          "it": "a red version PR is re-run once, then closed (#5723)",
+          "en": "",
+          "scope": "release",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
           "it": "Video aperti fermi, muti e col primo fotogramma visibile (card 1aa95101) (#5677)",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "claude/card-de1f7edb-f79e (card de1f7edb) (#5711)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-e01c04bb-5eda-zxtbfh (card e01c04bb) (#5712)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-680c2aca-d17d (card 680c2aca) (#5717)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "bound and retry the Linux webview deps install (#5721)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "the provider spec leaves the server's default model as it was (#5763)",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        },
+        {
+          "it": "claude/card-c48cd8bb-6acb-44rqcq (card c48cd8bb) (#5673)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-35f3193b-338e-r0qf9g (card 35f3193b) (#5725)",
+          "en": "",
+          "scope": null,
+          "breaking": false
         }
       ]
     }
