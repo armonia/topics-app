@@ -308,7 +308,7 @@
       ]
     },
 
-    "client/src/components/Board/KanbanBoardPane.tsx": 1561,
+    "client/src/components/Board/KanbanBoardPane.tsx": 1700,
 
     "client/src/components/Board/TaskDetail.tsx": 1471,
 
@@ -359,7 +359,6 @@
 
     "client/src/components/Shared/CommandPalette.tsx": 1085,
 
-
     "client/src/components/Sidebar/PinnedTiles.tsx": 1207,
 
     "client/src/components/Sidebar/TopicTree.tsx": 3290,
@@ -386,7 +385,7 @@
     "client/src/lib/buildSidebarItems.ts": 1298,
 
     "client/src/lib/i18n-en.ts": {
-      "lines": 3780,
+      "lines": 4051,
       "why": [
         "2026-12-20, changed-files strip (D6): 4060 measured after merging main (4055 there); +5 strings for the branch and base summary and its Merge / Discard actions.",
         "2026-12-20, refused cloud as a queue brake (card 987a542f): 3860 -> 4055 measured after merging main. Main alone grew it 3860 -> 4052 since the last record (other cards' strings); this branch +3: the «cloud refused until HH:MM» brake text. --update-baseline refuses on the other files main grew past 800 lines, so the entry is raised by hand, as in the earlier records.",
@@ -398,7 +397,7 @@
     },
 
     "client/src/lib/i18n-it.ts": {
-      "lines": 3295,
+      "lines": 3531,
       "why": [
         "2026-11-29, merged with main (card be63c357): 4240 measured. +6 over the 4234 ceiling are the readable-view strings of this card.",
         "2026-10-15, live-terminals-launchd: 3393 measured on main 703294a85. The last +12 (over the 3381 ceiling) are the liveTerminals.* strings of #331, the menu of the terminals live on the Mac; the other +161 came in under the ceiling through D5f, D6a and D6d. Recorded by hand, this row only.",
@@ -438,7 +437,7 @@
 
     "desktop-tauri/pty-bridge/src/bridge.rs": 1275,
 
-    "desktop-tauri/src-tauri/src/browser_panes.rs": 5608,
+    "desktop-tauri/src-tauri/src/browser_panes.rs": 5902,
 
     "desktop-tauri/src-tauri/src/os_integration.rs": 1031,
 
@@ -479,8 +478,6 @@
     "native/server-chat-around/src/ports.rs": 890,
 
     "native/server-chat/parity/checks.test.ts": 803,
-
-    "native/server-chat/parity/external.test.ts": 801,
 
     "native/server-chat/src/checks/topics_check.rs": 850,
 
@@ -525,8 +522,6 @@
     "native/server-landing/src/records/report_probe.rs": 1072,
 
     "native/server-landing/src/testing/flow.rs": 865,
-
-    "native/server-metering/src/money/cloud.rs": 892,
 
     "native/server-native-agent/parity-engine.test.ts": 817,
 
@@ -606,6 +601,8 @@
 
     "native/server-worktrees/tests/cleanup.rs": 1123,
 
+    "native/turn-host/src/rm_guard.rs": 819,
+
     "playwright.config.ts": 1019,
 
     "relay/ponte-ws.test.ts": 969,
@@ -613,7 +610,6 @@
     "relay/ponte.test.ts": 809,
 
     "relay/src/ponte.ts": 933,
-
 
     "scripts/board-arms.ts": 1136,
 
@@ -679,14 +675,17 @@
 
     "server/lib/native-subagents.ts": 1128,
 
+    "server/lib/primary-switch.ts": 806,
+
     "server/lib/ripresa-boot.test.ts": 937,
 
     "server/lib/ripresa-boot.ts": 1252,
 
     "server/lib/tab-resolver.ts": 1018,
 
-    "server/mcp/topics-mcp-server.test.ts": 2573,
     "server/mcp/tool-catalog.ts": 803,
+
+    "server/mcp/topics-mcp-server.test.ts": 2573,
 
     "server/providers/acp.ts": 917,
 
@@ -731,6 +730,8 @@
       ]
     },
 
+    "server/providers/native/turn-host-contract.test.ts": 2942,
+
     "server/providers/types.ts": {
       "lines": 885,
       "why": [
@@ -770,15 +771,16 @@
 
     "server/routes/outbound.test.ts": 1049,
 
-    "server/routes/tasks-guards.ts": 813,
     "server/routes/tasks-board.ts": 1605,
-    "server/lib/primary-switch.ts": 806,
+
     "server/routes/tasks-ci-phase.ts": {
       "lines": 991,
       "why": [
         "2026-11-29, inherited red (card 01fa491e): crossed 800 with the wait for a red main shows too, instead of a bounce."
       ]
     },
+
+    "server/routes/tasks-guards.ts": 813,
 
     "server/routes/tasks-land.ts": {
       "lines": 1468,
@@ -799,8 +801,8 @@
 
     "server/routes/topics.ts": 1506,
 
-
     "server/services/app-settings.ts": 802,
+
     "server/services/ci-evidence.test.ts": 967,
 
     "server/services/ci-evidence.ts": 1364,
@@ -867,7 +869,6 @@
       ]
     },
 
-    "server/providers/native/turn-host-contract.test.ts": 2942,
     "server/services/task-dispatcher.test.ts": 5426,
 
     "server/services/tasks-service-types.ts": 882,
@@ -877,7 +878,6 @@
     "server/services/tasks.test.ts": 2865,
 
     "server/services/tasks.ts": 910,
-
 
     "server/services/tasks/status.ts": 1969,
 
@@ -943,12 +943,52 @@
 
     "tests/unit/ws-outbound-schema.test.ts": 946
   },
-
   "exceptions": {
+    "client/src/components/Board/KanbanBoardPane.tsx": {
+      "why": "2026-12-26: grown by changes of main that the Rust port already took in (merged from topics/rust-port); splitting it is its own change.",
+      "expires": "2027-02-28"
+    },
+
+    "client/src/components/Layout/PaneTabBar.tsx": {
+      "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
+      "expires": "2027-01-15"
+    },
+
     "client/src/hooks/usePanelLifecycle.ts": {
       "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
       "expires": "2027-01-15"
     },
+
+    "client/src/lib/board.ts": {
+      "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
+      "expires": "2027-01-15"
+    },
+
+    "client/src/lib/buildSidebarItems.ts": {
+      "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
+      "expires": "2027-01-15"
+    },
+
+    "client/src/lib/i18n-en.ts": {
+      "why": "2026-12-26: grown by changes of main that the Rust port already took in (merged from topics/rust-port); splitting it is its own change.",
+      "expires": "2027-02-28"
+    },
+
+    "client/src/lib/i18n-it.ts": {
+      "why": "2026-12-26: grown by changes of main that the Rust port already took in (merged from topics/rust-port); splitting it is its own change.",
+      "expires": "2027-02-28"
+    },
+
+    "desktop-tauri/src-tauri/src/browser_panes.rs": {
+      "why": "2026-12-26: grown by changes of main that the Rust port already took in (merged from topics/rust-port); splitting it is its own change.",
+      "expires": "2027-02-28"
+    },
+
+    "desktop-tauri/src-tauri/src/window_chrome.rs": {
+      "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
+      "expires": "2027-01-15"
+    },
+
     "native/server-app/src/wire/chat_api/sessions/ports.rs": {
       "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
       "expires": "2027-02-28"
@@ -1344,44 +1384,38 @@
       "expires": "2027-02-28"
     },
 
-    "server/services/task-dispatcher-remote-node.ts": {
-      "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
-      "expires": "2027-01-15"
+    "native/turn-host/src/rm_guard.rs": {
+      "why": "2026-12-26: grown by changes of main that the Rust port already took in (merged from topics/rust-port); splitting it is its own change.",
+      "expires": "2027-02-28"
     },
-    "desktop-tauri/src-tauri/src/window_chrome.rs": {
-      "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
-      "expires": "2027-01-15"
-    },
-    "client/src/components/Layout/PaneTabBar.tsx": {
-      "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
-      "expires": "2027-01-15"
-    },
-    "client/src/lib/board.ts": {
-      "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
-      "expires": "2027-01-15"
-    },
-    "server/utils.ts": {
-      "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
-      "expires": "2027-01-15"
-    },
-    "server/routes/tasks-land.ts": {
-      "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
-      "expires": "2027-01-15"
-    },
-    "client/src/lib/buildSidebarItems.ts": {
-      "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
-      "expires": "2027-01-15"
-    },
+
     "playwright.config.ts": {
       "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
       "expires": "2027-01-15"
     },
+
     "server/routes/tasks-ci-phase.ts": {
       "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
       "expires": "2027-01-15"
     },
+
+    "server/routes/tasks-land.ts": {
+      "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
+      "expires": "2027-01-15"
+    },
+
     "server/services/app-settings.ts": {
       "why": "Two approved pull requests add a setting each (default permission policy, worktree cleanup mode): neither crosses 800 alone, together they reach 802. To split in its own change.",
+      "expires": "2027-01-15"
+    },
+
+    "server/services/task-dispatcher-remote-node.ts": {
+      "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
+      "expires": "2027-01-15"
+    },
+
+    "server/utils.ts": {
+      "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
       "expires": "2027-01-15"
     }
   }
