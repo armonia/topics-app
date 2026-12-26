@@ -112,3 +112,28 @@ test("MOBILE-CHROME-15 — sul desktop la tab-titolo sta su una riga senza cresc
     await ctx.close();
   }
 });
+
+test("MOBILE-CHROME-15: at 375px the title starts after the column button, and the transcript is gone under the header", async ({ page, request }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.addInitScript(() => localStorage.setItem("topics-mobile-drawer-collapsed", "1"));
+  const short = (await createTopic(request, "Ok")).id;
+  try {
+    for (const id of [short, topicId!]) {
+      await resetPaneStore(request, [id]);
+      await page.goto(`${E2E_BASE}/topic/${id}`);
+      const title = page.locator('[data-testid="mobile-pane-title-text"]:visible');
+      await expect(title).toHaveText(id === short ? "Ok" : LONG_NAME);
+      const toggle = (await page.locator('#main-content [data-testid="sidebar-reopen"]:visible').boundingBox())!;
+      expect((await title.boundingBox())!.x).toBeGreaterThanOrEqual(toggle.x + toggle.width);
+      // Fully transparent for the whole height of the header: no row is read through it.
+      const gone = await page.locator(".chat-under-chrome:visible").first().evaluate((el) => {
+        const bar = document.querySelector(".pane-chrome-bar")!.getBoundingClientRect();
+        const start = parseFloat(getComputedStyle(el).getPropertyValue("--chrome-bar-h")) || 0;
+        return el.getBoundingClientRect().top + start - bar.bottom;
+      });
+      expect(gone).toBeGreaterThanOrEqual(0);
+    }
+  } finally {
+    await deleteTopic(request, short);
+  }
+});
