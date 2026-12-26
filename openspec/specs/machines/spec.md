@@ -300,6 +300,10 @@ MISURA: `bun test server/services/dispatch-overflow.node-first.test.ts server/se
 - **GIVEN** the node at its slots and the cloud with room
 - **THEN** the card SHALL go to the cloud
 
+#### Scenario: this Mac over its CPU or memory budget
+- **GIVEN** this Mac over its budget, a free cloud seat, one card that may leave and one «this Mac only»
+- **THEN** the first SHALL start on the cloud, on a «Mac first» board too, and the second SHALL wait
+
 #### Scenario: a cloud-only card
 - **GIVEN** a card asking for a visual proof and a free node
 - **THEN** the card SHALL go to the cloud
