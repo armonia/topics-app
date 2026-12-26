@@ -9,6 +9,9 @@ description = "What every slice of the Rust server builds on: database, calls to
 [dependencies]
 axum = { version = "0.8", default-features = false }
 http-body-util = "0.1"
+indexmap = "2"
+# `wait4`: the CPU of a child that ended (`server_jobs`).
+libc = "0.2"
 hyper = { version = "1", features = ["http1", "client"] }
 hyper-util = { version = "0.1", features = ["tokio", "client", "client-legacy", "http1"] }
 # `hooks`: the authorizer that keeps every table to one writer.
