@@ -14,7 +14,7 @@ use topics_server_shared::ports::{DeviceIdentity, PersonPort, RequestSignerPort}
 use topics_server_shared::server::person_signature::{self, PersonContext, PersonRequest};
 use topics_server_shared::server::request_signer::{resolve_request_signer, RequestSigner};
 use topics_server_system_around::security::passkey::{passkey_assertion_nonce, read_passkeys};
-use topics_server_system_around::security::person_key::{root_anchor_path, PersonKeyCode, PersonKeys, NOT_CONFIRMED, NOT_WRITTEN};
+use topics_server_system_around::security::person_key::{root_anchor_path, PersonKeyCode, PersonKeys, CANNOT_SHOW, NOT_CONFIRMED, NOT_WRITTEN};
 
 use crate::App;
 
@@ -172,7 +172,7 @@ impl PersonPort for Person {
         let written = tokio::task::block_in_place(|| keys.write(&raw, replace));
         written.map_err(|error| {
             eprintln!("[person-key] {error}");
-            (error == NOT_WRITTEN || error == NOT_CONFIRMED).then_some(error)
+            (error == NOT_WRITTEN || error == NOT_CONFIRMED || error.starts_with(CANNOT_SHOW)).then_some(error)
         })
     }
 
@@ -271,6 +271,15 @@ mod admin_anchor_tests {
         let verified = |headers: &HeaderMap| person.verified("PUT", "/api/app-settings", headers, b"{}");
         let (mine, theirs) = (SigningKey::from_bytes(&[1; 32]), SigningKey::from_bytes(&[2; 32]));
 
+        // No key installed yet: the mark is something any process can send.
+        let nothing_installed = |when: &str| {
+            tokio::task::block_in_place(|| {
+                assert!(!verified(&interface()), "{when}: the mark alone is not the person");
+                assert!(!person.own_setting("PUT", "/api/app-settings", &interface(), b"{}"), "{when}: nor for a setting");
+            })
+        };
+        nothing_installed("with no key anywhere");
+
         // The process of the user writes its own key where the server used to look.
         std::fs::write(app.ctx.home.join("person-key.pub"), public(&theirs)).expect("home file");
         tokio::task::block_in_place(|| {
@@ -278,6 +287,9 @@ mod admin_anchor_tests {
             assert!(!verified(&interface()), "and the mark alone does not pass while the key waits");
             assert!(!person.own_setting("PUT", "/api/app-settings", &interface(), b"{}"));
         });
+
+        std::fs::remove_file(app.ctx.home.join("person-key.pub")).expect("removed");
+        nothing_installed("after the process deleted the home file");
 
         // The person confirms the administrator prompt for the app's key.
         person.keys().write(&public(&mine), false).expect("installed");
