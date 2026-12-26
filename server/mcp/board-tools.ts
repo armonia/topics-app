@@ -3,6 +3,7 @@ import { PARKED_WAITED_OUT, acceptanceBarLine } from "../../shared/board";
 import { questionAsksHuman } from "../../shared/board-questions";
 import { commentAuthorLabel } from "../../shared/comment-author";
 import { archivedSentence } from "../../shared/card-merge-note";
+import { pickFeedback } from "../services/delivery-feedback";
 import { httpJson } from "./topics-http";
 import type { ParsedArgs } from "./topics-http";
 import { assertPicturesAttached } from "./human-prompt-tools";
@@ -125,7 +126,7 @@ export async function callUpdateTask(
 
 export async function callCreateTask(
   args: ParsedArgs,
-  toolArgs: { text?: unknown; description?: unknown; priority?: unknown; assignee?: unknown; idempotency_key?: unknown; parent_task_id?: unknown; allow_duplicate?: unknown; bar?: unknown; wait_reason?: unknown; wait_minutes?: unknown; blockedByTaskId?: unknown; blocked_by_task_id?: unknown; auto_merge_intent?: unknown; requires?: unknown },
+  toolArgs: { text?: unknown; description?: unknown; priority?: unknown; assignee?: unknown; idempotency_key?: unknown; parent_task_id?: unknown; allow_duplicate?: unknown; bar?: unknown; wait_reason?: unknown; wait_minutes?: unknown; blockedByTaskId?: unknown; blocked_by_task_id?: unknown; auto_merge_intent?: unknown; requires?: unknown; cure_repo?: unknown },
   fetchImpl: typeof fetch = fetch,
 ): Promise<string> {
   if (typeof toolArgs?.text !== "string" || !toolArgs.text.trim()) {
@@ -158,6 +159,7 @@ export async function callCreateTask(
   if (toolArgs.auto_merge_intent === "yes") throw new Error("auto_merge_intent yes is a person's choice: an agent can only send no (or omit it)");
   if (toolArgs.auto_merge_intent === "no") reqBody.autoMergeIntent = "no";
   if (toolArgs.allow_duplicate === true) reqBody.allow_duplicate = true;
+  if (typeof toolArgs.cure_repo === "string" && toolArgs.cure_repo.trim()) reqBody.cure_repo = toolArgs.cure_repo;
   if (typeof toolArgs.wait_reason === "string" && toolArgs.wait_reason.trim()) reqBody.wait_reason = toolArgs.wait_reason;
   if (typeof toolArgs.wait_minutes === "number") reqBody.wait_minutes = toolArgs.wait_minutes;
   const path = `/api/sessions/${encodeURIComponent(args.sessionKey)}/tasks`;
@@ -170,6 +172,20 @@ export async function callCreateTask(
   // (review feedback, 26/11, point 5).
   if (res?.deduped) return `deduplicated into existing task ${res?.id ?? "?"} [${res?.status ?? "backlog"}]${nested}: ${toolArgs.text}`;
   return `created task ${res?.id ?? "?"} [${res?.status ?? "backlog"}]${nested}: ${toolArgs.text}`;
+}
+
+/**
+ * The thread as both readers print it. A comment the delivery has to answer
+ * carries its tag: the kickoff only names the tags, so without it here the
+ * agent cannot tell which text each one stands for. Same pick as the gate.
+ */
+function threadLines(comments: NonNullable<GetTaskResp["comments"]>): string[] {
+  const rows = comments.map((c) => ({ id: c.id ?? "", author: c.author ?? "", content: c.content ?? "", kind: c.kind, origin: c.origin, createdAt: c.createdAt ?? "" }));
+  const tags = new Map(pickFeedback(rows).map((f) => [f.commentId, f.tag]));
+  return rows.map((c) => {
+    const tag = tags.get(c.id);
+    return `  ${tag ? `[${tag}] ` : ""}${commentAuthorLabel(c.author).label}: ${c.content}`;
+  });
 }
 
 export async function callGetTask(
@@ -199,7 +215,7 @@ export async function callGetTask(
   // Same derived label the board prints. Reading the raw author here handed the
   // model a truncated task title as the name of the speaker, on every thread
   // written before 13/08/2026.
-  for (const c of comments) parts.push(`  ${commentAuthorLabel(c.author).label}: ${c.content ?? ""}`);
+  parts.push(...threadLines(comments));
   return parts.join("\n");
 }
 
@@ -448,9 +464,7 @@ export async function callGetGlobalTask(
   const comments = Array.isArray(res?.comments) ? res.comments : [];
   if (!comments.length) return `${lines.join("\n")}\n(no comments)`;
   lines.push("comments:");
-  for (const comment of comments) {
-    lines.push(`  ${commentAuthorLabel(comment.author).label}: ${comment.content ?? ""}`);
-  }
+  lines.push(...threadLines(comments));
   return lines.join("\n");
 }
 
