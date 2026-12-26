@@ -64,6 +64,9 @@ mod rm_stdin;
 #[path = "../../turn-host/src/rm_targets.rs"]
 #[allow(dead_code)]
 mod rm_targets;
+#[path = "../../turn-host/src/rm_words.rs"]
+#[allow(dead_code)]
+mod rm_words;
 #[path = "../../turn-host/src/shell_compound.rs"]
 #[allow(dead_code)]
 mod shell_compound;
