@@ -81,7 +81,7 @@ fn main() {
             println!("DBG press: {e}");
             let out = std::process::Command::new("/usr/bin/sample").args([&std::process::id().to_string(), "1"]).output();
             if let Ok(out) = out {
-                for line in String::from_utf8_lossy(&out.stdout).lines().take(150) {
+                for line in String::from_utf8_lossy(&out.stdout).lines() {
                     println!("{line}");
                 }
             }
