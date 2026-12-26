@@ -28,7 +28,7 @@ La policy di una chat SHALL essere la prima valida fra: la sua (`topics.permissi
 
 ### Requirement: PERMPOL-03 — Le regole fisse vengono prima del revisore e non si scavalcano
 
-Il revisore SHALL applicare per prime le regole fisse senza modello: i rifiuti del motore nativo valgono per ogni strumento che esegue una riga di comando libera (`Bash`, `Monitor`, `run_command` di Topics), e SHALL restare un no qualunque cosa dicano il modello o le regole del progetto. Gli strumenti di sola lettura e quelli di Topics SHALL passare senza chiamare il modello, tranne `run_command`: apre una shell, e con la policy `review` SHALL essere giudicato come un `Bash`, una volta sola, sulla richiesta di permesso.
+Il revisore SHALL applicare per prime le regole fisse senza modello: i rifiuti del motore nativo valgono per ogni strumento che esegue una riga di comando libera (`Bash`, `Monitor`, `PowerShell`, `run_command` di Topics), e SHALL restare un no qualunque cosa dicano il modello o le regole del progetto. Una riga PowerShell SHALL essere riscritta nei comandi di shell equivalenti prima di leggerla (`Remove-Item` e i suoi alias, `Set-Location`, blocchi, `&`, `iex`, `-Command`, `-EncodedCommand`); una chiamata .NET resta al giudizio del revisore. Gli strumenti di sola lettura e quelli di Topics SHALL passare senza chiamare il modello, tranne `run_command`: apre una shell, e con la policy `review` SHALL essere giudicato come un `Bash`, una volta sola, sulla richiesta di permesso.
 
 Con la policy `ask` («Chiedi sempre») `run_command` SHALL mettere alla persona la stessa domanda di un `Bash`, in chat e nelle card: il consenso incorporato per gli strumenti di Topics SHALL NOT valere per lui, mentre un consenso che la persona ha salvato SHALL valere.
 

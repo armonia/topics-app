@@ -1,4 +1,4 @@
-### Requirement: NATDEL-06 — A card tab no window shows SHALL get a native page in the background
+### Requirement: NATDEL-06 — A card tab or a chat no window shows SHALL get a native page in the background
 
 On a Mac, a browser tool call on a card tab (`task-` context) that has no native
 executor SHALL ask the desktop app of that machine to mount the page before it
@@ -6,6 +6,11 @@ runs. The main window SHALL open the view off-screen, keep WebKit treating it as
 visible while the app is behind other windows or the screen is locked, and
 register as the context's executor, without putting anything on screen. A
 background executor SHALL NOT count as an attached pane.
+
+A chat's browser tool call with no native executor and no pane attached SHALL
+ask in the same way. The page SHALL be born as a page filed in that chat's
+window (a sub-agent's in its parent's), so the chat adopts it when opened, moved
+and not reloaded. `open_browser_pane` SHALL wait for it before it navigates.
 
 The app SHALL be kept awake only from a request to its release, never by a
 setting of the window. The request and the release SHALL reach the app's shell
@@ -16,9 +21,13 @@ minutes with text typed in it, without keeping the app awake; a turn that starts
 again meanwhile SHALL find the same page, not reloaded. The page SHALL be let go
 at once when its tab closes or its card is archived, and when the view is closed
 for any reason, a reload included. A real pane SHALL take over from it and adopt the same
-page, and the app SHALL NOT be kept awake while it is mounted; closing that pane
-SHALL NOT close the page, and the background executor SHALL register again and
-hold again.
+page; closing that pane SHALL NOT close the page, and the background executor
+SHALL register again and hold again.
+
+A mounted pane may be on a locked screen. While a turn of its agent runs, the app
+SHALL be kept awake for a real pane too, from the agent's browser calls; the
+turn's end SHALL end that hold without closing the pane or its page. With no turn
+running a real pane SHALL NOT keep the app awake.
 
 A page that does not answer in time SHALL run on the server's headless page as
 before, and only that page SHALL NOT be waited for again for a minute. Only one
@@ -67,3 +76,13 @@ background the foot of the sidebar SHALL say so.
 - **GIVEN** an app that does not know how to host the page
 - **WHEN** the agent calls a browser tool on a card tab
 - **THEN** the call runs on the headless page
+
+#### Scenario: a pane on a locked screen
+- **GIVEN** a Mac with its screen locked and a chat or card tab whose pane is mounted
+- **WHEN** its agent makes browser calls during a turn
+- **THEN** the app is kept awake until the turn ends, and the pane stays as it was
+
+#### Scenario: a chat at night
+- **GIVEN** a Mac with its screen locked and a chat no window shows
+- **WHEN** its agent opens a browser page
+- **THEN** the navigation goes to a WKWebView page filed in that chat's window
