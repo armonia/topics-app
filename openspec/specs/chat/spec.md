@@ -1875,6 +1875,13 @@ A sub-agent spawned by a chat (a terminal session whose `parentSessionKey` is th
 - **THEN** the strip SHALL still show its row, marked ended
 - **AND** after a reload within the minute the ended row SHALL still be there, and 60 seconds after the end it SHALL be gone
 
+Below 768px a row SHALL be its name, on up to two lines, and for a sub-agent the time left (or how far over it is, or that it stands still) in the text's own colour; its last line, its context and the line of its estimate SHALL NOT be in the row. What the row drops SHALL be read in what it opens: the sub-agent's chat or terminal; under a command, its address, «Open», «Stop», what its end does and the log. From 768px up the row does not change.
+
+#### Scenario: On the phone the name has the row
+- **GIVEN** a 375px screen and a chat whose strip lists a sub-agent and a command with long names
+- **THEN** each name SHALL take up to two lines and most of the row, with no last line and no context beside it
+- **AND** «Stop» SHALL be under the command's row once it is opened
+
 ### Requirement: SUBSTRIP-01b — Closing an ended sub-agent's tab takes its row away
 
 Closing the terminal tab of an ended sub-agent SHALL remove its row from the chat's strip, by any close gesture (the tab's close button, the keyboard shortcut, the context menu, the sidebar, a tab inside a project), and the row SHALL NOT come back after a reload.
