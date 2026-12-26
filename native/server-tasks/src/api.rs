@@ -148,6 +148,9 @@ pub struct Task {
     pub machine_id: Option<String>,
     pub stay_local: bool,
     pub auto_merge_intent: String,
+    /// `CardOwnership`: who does each step, only when somebody chose something.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ownership: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub overflow_skip_machine: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

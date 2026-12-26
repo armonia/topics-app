@@ -11,8 +11,16 @@ use super::{Message, SkeletonRow, Thread, ThreadError};
 use crate::api::HistoryMessage;
 use crate::jsx;
 
-/// `shared/prompt-number.ts`: the envelope of the gateway, not a prompt.
-const CONTEXT_PREFIX: &str = "[Chat messages since your last reply";
+/// `MACHINE_TEXT_PREFIXES` of `shared/prompt-number.ts`: how a user row nobody
+/// typed opens. A twin of `server-shared`'s, which this crate does not take.
+pub const MACHINE_TEXT_PREFIXES: [&str; 6] = [
+    "[Chat messages since your last reply",
+    "[Topics] The server restarted in the middle of your previous turn.",
+    "[Topics] Your previous turn was cut by an error before it finished.",
+    "Interrupted again (resume #",
+    "LAST TURN on `",
+    "<system-reminder>",
+];
 
 /// `ThreadLoadOpts`; `Default` is Bun's: everything, tool output included.
 #[derive(Debug, Clone, Copy)]
@@ -289,7 +297,7 @@ impl Thread<'_> {
             return Ok(Vec::new());
         }
         let envelopes: HashSet<String> = if for_prompts {
-            row::all(self.db, sql::GET_CONTEXT_ENVELOPE_IDS, &[row::text(session_key), row::text(CONTEXT_PREFIX)])?
+            row::all(self.db, sql::GET_CONTEXT_ENVELOPE_IDS, &[row::text(session_key), row::text(&json!(MACHINE_TEXT_PREFIXES).to_string())])?
                 .iter()
                 .map(|r| r.string("id"))
                 .collect()

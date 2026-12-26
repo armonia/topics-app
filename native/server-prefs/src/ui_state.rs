@@ -179,17 +179,19 @@ fn parse(value: &Value, reading: Reading) -> Result<Value, NotOurs> {
     }
 }
 
-/// `GET /api/ui-state`: every key.
-pub fn all(db: &Connection, home: &Path, now: i64) -> Result<Value, NotOurs> {
-    envelope(db, "SELECT key, value, payload_version, server_seq FROM ui_state", &[], home, now, Reading::Front)
+/// `GET /api/ui-state`: every key that opens with `prefix` (`?prefix=`; empty is all of them).
+pub fn all(db: &Connection, prefix: &str, home: &Path, now: i64) -> Result<Value, NotOurs> {
+    envelope(db, SELECT_PREFIXED, &[prefix.to_string()], home, now, Reading::Front)
 }
+
+const SELECT_PREFIXED: &str = "SELECT key, value, payload_version, server_seq FROM ui_state WHERE substr(key, 1, length(?1)) = ?1";
 
 /// The message of Bun's 500 for a row without its version or sequence.
 pub const MISSING_VERSION: &str = "migration 012 not applied: payload_version column missing. Run `bun run db:migrate`.";
 
 /// `GET /api/ui-state` without Bun. `Err` is the 500 of `assertMigration012`.
-pub fn all_served(db: &Connection, home: &Path, now: i64) -> Result<Value, NotOurs> {
-    envelope(db, "SELECT key, value, payload_version, server_seq FROM ui_state", &[], home, now, Reading::Bun)
+pub fn all_served(db: &Connection, prefix: &str, home: &Path, now: i64) -> Result<Value, NotOurs> {
+    envelope(db, SELECT_PREFIXED, &[prefix.to_string()], home, now, Reading::Bun)
 }
 
 /// Rows the `ui-state:init` frame leaves out: one per task or topic, or a dev
