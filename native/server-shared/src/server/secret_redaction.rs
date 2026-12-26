@@ -57,6 +57,50 @@ pub fn redact_secrets(text: &str) -> Cow<'_, str> {
     out
 }
 
+/// The extra shapes of a command line that is SHOWN to a reader (a process
+/// title). Stored tool output keeps the closed list above: there an assignment is
+/// often the text being worked on; in a title nothing is lost by hiding its value.
+static COMMAND_LINE_RULES: LazyLock<Vec<(Regex, Replace)>> = LazyLock::new(|| {
+    // `{S}` is JavaScript's `\s`, `{B}` its ASCII `\b`, `{W}` its ASCII `\w`.
+    let rules: [(&str, Replace); 5] = [
+        // --token x, --api-key=x, --client-secret x
+        (
+            r#"(--?[{W}-]*(?i-u:token|api-?key|access-key|private-key|password|passwd|(?:secret|credential)s?)(?:=|[{S}]+))(?:'[^']*'|"[^"]*"|[^{S}'"-][^{S}'"]*)"#,
+            head_then_marker,
+        ),
+        // NAME=value in the environment style, and lower-case names that say what they hold (`?token=`).
+        // The first group stands for Bun's look-behind.
+        (
+            r#"((?:^|[^{W}-])(?:[A-Z][A-Z0-9_]+|[{W}-]*(?:[Tt]oken|[Ss]ecret|[Pp]assw(?:or)?d|[Aa]pi[_-]?[Kk]ey)[{W}-]*)=)(?:'[^']*'|"[^"]*"|[^{S}'"&]+)"#,
+            head_then_marker,
+        ),
+        // The user part of an address: a password after the colon, or a bare token.
+        (r#"({B}(?i-u:[a-z][a-z0-9+.-]*)://(?:[^{S}/:@'"]*:)?)[^{S}/@'"]+@"#, |c| format!("{}{REDACTED}@", &c[1])),
+        // curl -u name:password
+        (r#"({B}curl{B}[^\n|;&]*?[{S}](?:-u|--user)(?:[{S}]+|=)?['"]?[^{S}:'"]+:)[^{S}'"]+"#, head_then_marker),
+        // -H "X-Api-Key: x"
+        (r#"({B}(?i-u:x-[{W}-]*(?:key|token|secret)|cookie)[{S}]*:[{S}]*)[^"'\n]+"#, head_then_marker),
+    ];
+    rules
+        .into_iter()
+        .map(|(pattern, replace)| {
+            let pattern = pattern.replace("{S}", JS_SPACE).replace("{B}", r"(?-u:\b)").replace("{W}", "0-9A-Za-z_");
+            (Regex::new(&pattern).expect("a fixed pattern"), replace)
+        })
+        .collect()
+});
+
+/// A command line safe to show: the stored-output rules plus the shapes a title can carry.
+pub fn redact_command_line(text: &str) -> String {
+    let mut out = redact_secrets(text).into_owned();
+    for (pattern, replace) in COMMAND_LINE_RULES.iter() {
+        if let Cow::Owned(next) = pattern.replace_all(&out, replace) {
+            out = next;
+        }
+    }
+    out
+}
+
 const MAX_DEPTH: usize = 16;
 
 /// Masks the strings found anywhere inside a JSON value; `Cow::Borrowed` when

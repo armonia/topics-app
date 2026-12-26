@@ -87,11 +87,14 @@ pub struct Attribution {
     pub unattributed: Loose,
     pub billed_kb: f64,
     pub scanned_kb: f64,
+    /// Who each scanned pid was given to; a pid absent from the map is not Topics'.
+    pub owners: IndexMap<i64, Owner>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
-enum Owner {
-    Unit(String),
+pub enum Owner {
+    /// `head` is the registered pid the process hangs from: which command or sub-agent inside the unit.
+    Unit { unit: String, head: i64 },
     Root(String),
     Unowned,
 }
@@ -186,7 +189,7 @@ pub fn attribute_processes(input: &AttributionInput) -> Attribution {
         for _ in 0..MAX_CHAIN {
             let at = cur.filter(|c| seen.insert(*c))?;
             if let Some(unit) = head_by_pid.get(&at) {
-                return Some(Owner::Unit(unit.to_string()));
+                return Some(Owner::Unit { unit: unit.to_string(), head: at });
             }
             if unowned.contains(&at) {
                 return Some(Owner::Unowned);
@@ -215,11 +218,13 @@ pub fn attribute_processes(input: &AttributionInput) -> Attribution {
     let mut root_buckets: IndexMap<String, Bucket> = IndexMap::new();
     let mut loose = Bucket::default();
     let mut scanned_kb = 0.0;
+    let mut owners: IndexMap<i64, Owner> = IndexMap::new();
     for r in input.rows {
         let Some(owner) = owner_of(r.pid) else { continue };
+        owners.insert(r.pid, owner.clone());
         scanned_kb += r.mem_kb;
         match owner {
-            Owner::Unit(unit) => own.entry(unit).or_default().take(r),
+            Owner::Unit { unit, .. } => own.entry(unit).or_default().take(r),
             Owner::Root(id) => root_buckets.entry(id).or_default().take(r),
             Owner::Unowned => loose.take(r),
         }
@@ -278,7 +283,7 @@ pub fn attribute_processes(input: &AttributionInput) -> Attribution {
         }
     }
     let billed_kb = units.values().fold(0.0, |sum, u| sum + u.own_kb + u.shares.iter().fold(0.0, |s, x| s + x.kb));
-    Attribution { units, unattributed, billed_kb, scanned_kb }
+    Attribution { units, unattributed, billed_kb, scanned_kb, owners }
 }
 
 /// A job another machine runs for a project of this one.
