@@ -141,7 +141,7 @@ fn the_install_scripts_take_nothing_that_leaves_their_quotes() {
 }
 
 /// What a polkit prompt shows of the command `pkexec` runs: `cmdline_short` of
-/// `pkexec.c` (polkit 124 and later), the first 38 bytes and the last 37.
+/// `pkexec.c` (polkit 123 and later), the first 38 bytes and the last 37.
 fn shown_by_pkexec(script: &str) -> String {
     let line = format!("/bin/sh -c {script}");
     if line.len() <= 80 {
