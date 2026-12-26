@@ -28,6 +28,8 @@ export const MAX_AUTO_BOUNCES = 3;
 
 /** The first words of the note every bounce leaves: it is also how bounces are counted. */
 export const RED_BOUNCE_NOTE = "Rimandata da sola all'agente: i check sono rossi";
+/** First words of the note a delivery refused in the background leaves, for any reason but a red check. */
+export const DELIVERY_REFUSED_NOTE = "Consegna rifiutata in background"; // allow-italian: the agent-facing wording is the data
 /** The note a node delivery gets when its bar is red BEFORE it enters review: it uses no review round, but is capped by the same number. */
 export const NODE_PRE_REVIEW_RED_NOTE = "Consegna dal nodo non entrata in review: i check sono rossi"; // allow-italian: the agent-facing wording is the data
 /** The scheduled review's own note: its send-backs are not about a red bar, but they count in the same rounds. */
@@ -42,7 +44,8 @@ export const REVIEWER_ANSWER_NOTE = "Risposta del revisore alla tua domanda"; //
  */
 export function isSystemSendBack(content: string): boolean {
   return content.startsWith(RED_BOUNCE_NOTE) || content.startsWith(NODE_PRE_REVIEW_RED_NOTE)
-    || content.startsWith(SCHEDULED_BOUNCE_NOTE) || content.startsWith(REVIEWER_ANSWER_NOTE);
+    || content.startsWith(SCHEDULED_BOUNCE_NOTE) || content.startsWith(REVIEWER_ANSWER_NOTE)
+    || content.startsWith(DELIVERY_REFUSED_NOTE);
 }
 
 /** What the agent reads when its node delivery is refused before review: the round and the check's own text. */
@@ -175,7 +178,7 @@ export function isPersonWord(c: Omit<RedBounceComment, "content">): boolean {
 
 /** Bounces since the last word a person wrote on the card. */
 export function bouncesSinceHuman(comments: readonly RedBounceComment[]): number {
-  return countBackTo(comments, isPersonWord, (c) => c.author === "system" && (c.content.startsWith(RED_BOUNCE_NOTE) || c.content.startsWith(SCHEDULED_BOUNCE_NOTE)));
+  return countBackTo(comments, isPersonWord, (c) => c.author === "system" && (c.content.startsWith(RED_BOUNCE_NOTE) || c.content.startsWith(SCHEDULED_BOUNCE_NOTE) || c.content.startsWith(DELIVERY_REFUSED_NOTE)));
 }
 
 /** The comments that `counts`, read from the newest back to the first one that `stops` (excluded). */
