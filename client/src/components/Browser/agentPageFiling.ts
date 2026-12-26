@@ -10,7 +10,7 @@ import { loadTopicWindowStore } from './topicBrowserWindowLazy';
 import { releaseArrivedSheetFromLayout } from './reclaimFromLayout';
 import { holdOffScreenPage, releaseOffScreenPages } from '../../state/offScreenAgentPages';
 import { isPaneOnScreen } from '../../lib/paneOnScreen';
-import { findTopicOfPage } from '../../state/topicBrowserPages';
+import { findTopicOfPage, getTopicPages } from '../../state/topicBrowserPages';
 
 export interface AgentPageDeps {
   /** Too narrow for a chat window: the page stays a tab. */
@@ -57,6 +57,20 @@ export function claimAgentPage(
     url: resolveBrowserNavigateUrl(page.url),
     openedBy: 'agent',
   });
+}
+
+/**
+ * The server's order to host a chat's page (`useBackgroundBrowserHosts`): it is
+ * filed like any other agent page, so the chat later adopts the same view.
+ * False when nothing here takes it.
+ */
+export function fileOrderedChatPage(order: { chatTopicId: string; contextId: string; url: string }): boolean {
+  const { chatTopicId, contextId, url } = order;
+  // A server with no address for it must not blank the one the sheet has.
+  const known = url === 'about:blank'
+    ? getTopicPages().get(chatTopicId)?.find((t) => t.contextId === contextId)?.url
+    : undefined;
+  return openInTopicWindow(chatTopicId, { contextId, url: resolveBrowserNavigateUrl(known || url), openedBy: 'agent' });
 }
 
 /** The agent closed its page: its sheet goes too, wherever the window is. */
