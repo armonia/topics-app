@@ -190,8 +190,8 @@ export async function commitIsIn(
 export const INTEGRATION_BRANCH_PREFIX = "topics/integrazione-";
 
 /**
- * The other local branches: all but this one, main, the card's own branches and
- * the board's integration branches.
+ * The other local branches: all but this one, main, the card's own branches, the
+ * board's integration branches and whatever merged this one in (`withoutIntegrators`).
  *
  * Sono i
  * ref da cui si SOTTRAE, e servono anche a chi compone il messaggio per l'umano
@@ -211,7 +211,48 @@ export async function otherLocalBranches(
   const excluded = new Set([refName(branch), refName(opts.mainRef ?? "main"), ...(opts.ownRefs ?? []).map(refName)]);
   const integration = refName(INTEGRATION_BRANCH_PREFIX);
   const ownPrefixes = (opts.ownRefPrefixes ?? []).filter((p) => p !== "").map(refName);
-  return lines(res.stdout).filter((r) => !excluded.has(r) && !r.startsWith(integration) && !ownPrefixes.some((p) => r.startsWith(p)));
+  const others = lines(res.stdout).filter((r) => !excluded.has(r) && !r.startsWith(integration) && !ownPrefixes.some((p) => r.startsWith(p)));
+  return withoutIntegrators(repoPath, branch, opts.mainRef ?? "main", others, run);
+}
+
+/**
+ * Drops the refs that only INTEGRATED this branch: they hold its tip, but not on their own
+ * first-parent chain, so a merge commit brought it in. A train or group branch merging
+ * several cards is not the author of their commits, and subtracting it left every one of
+ * them with none (26/12: cards redone four times as «unisolable»). A branch this one was
+ * born from does not hold the tip, and one born from this one holds it on its first-parent
+ * chain: both are still subtracted.
+ *
+ * The tip is the newest commit of the branch's own chain that is neither a merge (a
+ * realign on main moves the ref past what the integrator merged) nor pruning residue.
+ * Whatever git cannot answer keeps the ref, the cautious side.
+ */
+async function withoutIntegrators(
+  repoPath: string,
+  branch: string,
+  mainRef: string,
+  others: string[],
+  run: GitRunner,
+): Promise<string[]> {
+  if (!others.length) return others;
+  const main = refName(mainRef);
+  const probe = await run(repoPath, [
+    "rev-list", "--first-parent", "--no-merges", "--max-count=1",
+    "--fixed-strings", `--grep=${RESIDUE_SUBJECT}`, "--invert-grep",
+    `${main}..${refName(branch)}`,
+  ]);
+  const tip = probe.code === 0 ? lines(probe.stdout)[0] : undefined;
+  if (!tip || !/^[0-9a-f]{40,64}$/.test(tip)) return others;
+  const holding = await run(repoPath, ["for-each-ref", "--format=%(refname)", `--contains=${tip}`, "refs/heads/"]);
+  if (holding.code !== 0) return others;
+  const holders = new Set(lines(holding.stdout));
+  const integrators = new Set<string>();
+  for (const ref of others) {
+    if (!holders.has(ref)) continue;
+    const chain = await run(repoPath, ["rev-list", "--first-parent", `${main}..${ref}`]);
+    if (chain.code === 0 && !lines(chain.stdout).includes(tip)) integrators.add(ref);
+  }
+  return others.filter((r) => !integrators.has(r));
 }
 
 /**

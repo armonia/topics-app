@@ -36,7 +36,7 @@ import { ownChangesBetween } from "./tasks-git";
 import { isServerRepo, requestCardProcessStop } from "./tasks-shared";
 import { releaseLandedMain } from "./tasks-land-release";
 import type { TasksCore, TasksLate } from "./tasks-scope";
-import { createLandConflicts } from "./tasks-land-conflict";
+import { createLandConflicts, closedOnPurpose, stayedClosedLine } from "./tasks-land-conflict";
 import { createReviewSweep, orderForSweep, sqliteRemeasureStore } from "./tasks-review-sweep";
 import { checksLanes } from "./tasks-checks-delivery";
 import { createNothingToLand } from "./tasks-land-nothing";
@@ -921,7 +921,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     const sightHold = await sightOkHoldOf(svc.get(taskId, { projectId }), taskId, opts?.deliveryFiles, sightDelegationFor(svc, projectId, taskId));
     if (sightHold) throw new Error(`visual_ok_missing: ${sightHold}`);
     const toMerge = task.deliveryCommit ?? null;
-    // A FAILED LAND DOES NOT REOPEN A CARD A HUMAN CLOSED.
+    // A FAILED LAND DOES NOT REOPEN A CARD A PERSON OR THE COORDINATOR CLOSED.
     //
     // The two retraction branches below (`conflict`, `skipped`) pull a `done`
     // card OUT of `done` on a failed land, and they do it with `actor:
@@ -939,7 +939,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     // (`showsLandingDebt`/`task-not-landed-banner`) with its own "Landa su
     // main" button — the fix stays reachable, the closed decision does not
     // get reverted to reach it.
-    const closedByHuman = task.status === "done" && task.doneActor === "human";
+    const closedByHuman = closedOnPurpose(task);
     // ALREADY ON MAIN BEATS THE UNMEASURED-DELIVERY GATE. `unmeasuredStop` below
     // exists for a delivery nobody has run the bar on — but a commit that is
     // ALREADY an ancestor of the published main (another session's land, a PR
@@ -1319,17 +1319,14 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
         // non c'era niente da atterrare, e la card si accetta.
         if (!fall.status) {
           nothingToLand.settle(projectId, taskId, "non c'era nessun ramo da atterrare", { recheck: landOpts?.recheck, verifiedEmpty: true, signer: landOpts?.signer });
-        } else if (cur && cur.status === "done" && cur.doneActor === "human") {
+        } else if (cur && closedOnPurpose(cur)) {
           // Same guard as the `conflict` branch, same reason: `landingState`
           // (written below, unconditionally) is enough to surface the "not
           // on main" band with its own button — reopening a human decision
           // is not needed to make it reachable. The comment just above
           // already said why the land failed; this one only says why the
           // card stays closed anyway.
-          svc.addComment({
-            taskId, author: "system",
-            content: "La card resta chiusa (l'ha chiusa una persona): landa a mano dal branch, o riapri tu stesso la card se va rifatta.",
-          });
+          svc.addComment({ taskId, author: "system", content: stayedClosedLine(cur) });
         } else if (cur && (cur.status === "done" || cur.status === "review") && cur.status !== fall.status) {
           try {
             // `actor: "human"` è l'asse dei PERMESSI (nessun agente riporta
@@ -1423,8 +1420,10 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       try { await opts?.stampLanding?.(taskId, "unlanded"); } catch { /* la spia non fa fallire il resto */ }
       try {
         const cur = svc.get(taskId, { projectId })?.task;
-        // A card a person closed stays closed, whatever the land threw.
-        if (cur && cur.status === "done" && cur.doneActor !== "human") {
+        // A card closed on purpose stays closed, whatever the land threw.
+        if (cur && closedOnPurpose(cur)) {
+          svc.addComment({ taskId, author: "system", content: stayedClosedLine(cur) });
+        } else if (cur && cur.status === "done") {
           // `actor: "human"` è l'asse dei PERMESSI, `by: "system"` la firma vera:
           // stessa scelta dei rami `conflict` e `skipped`.
           svc.update({

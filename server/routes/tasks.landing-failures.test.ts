@@ -216,6 +216,31 @@ describe("un land fallito dice perche', e non lascia la card in done", () => {
     expect(t.comments.some((c) => c.content.includes("l'ha chiusa una persona"))).toBe(true);
   });
 
+  // 26/12, 3085177d and 44208ce6: closed by the coordinator, reopened by a failed land.
+  for (const code of [undefined, "unisolable", "merge-failed"]) {
+    test(`land failing (${code ?? "conflict"}) on a card the coordinator closed: it stays done and says what is left`, async () => {
+      const d = freshDb(); const r: string[] = [];
+      const autoMerge = {
+        tryMerge: async () => (code === undefined ? { status: "conflict" } : { status: "skipped", reason: "no", code }),
+        buildClient: async () => ({ code: 0, stderr: "" }),
+      } as any;
+      const dispatcher = {
+        onEnterTodo() {}, onLeaveTodo() {}, onBlockerDone() {},
+        resume: async (id: string) => { r.push(id); },
+      } as any;
+      const rt = createTasksRouter(makeCtx(d, []), dispatcher, { autoMerge });
+      d.run("INSERT INTO topics (id) VALUES ('top-h')");
+      const t = await (await call(rt, "POST", "/api/boards/pX/tasks", { text: "closed by the coordinator" }))!.json();
+      d.prepare("UPDATE tasks SET assigned_topic_id='top-h', status='done', done_actor='agent', delivery_branch='topics/left', delivery_commit='abcdef1234567890' WHERE id = ?").run(t.id);
+      await call(rt, "POST", `/api/boards/pX/tasks/${t.id}/land`, {});
+      await new Promise((res) => setTimeout(res, 20));
+      const after = createTaskService(d).get(t.id)!;
+      expect(after.task.status).toBe("done");
+      expect(r).toEqual([]);
+      expect(after.comments.some((c) => c.content.includes("La card resta chiusa") && c.content.includes("topics/left"))).toBe(true);
+    });
+  }
+
   /** A card a person closed, and a land whose merge step does `during()` and then `outcome`. */
   async function landWithHook(
     during: (d: Database, id: string) => void,
