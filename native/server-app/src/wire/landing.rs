@@ -112,7 +112,7 @@ impl BoundedRunner {
         self.extra.lock().unwrap_or_else(|p| p.into_inner()).push((name.into(), value.into()));
     }
 
-    #[cfg(test)]
+    /// Its programs are the scripts of a test.
     pub(crate) fn is_faked(&self) -> bool {
         !self.extra().is_empty()
     }
@@ -150,8 +150,10 @@ impl Runner for BoundedRunner {
             timeout: if command.timeout.is_zero() { timeouts::QUERY } else { command.timeout },
             grace: None,
         };
+        // The pace is GitHub's: a script of a test waits for nobody.
+        let paced = is_github_call(&argv) && !(cfg!(test) && self.is_faked());
         let run = async {
-            if is_github_call(&argv) {
+            if paced {
                 if let Err(why) = github_gate().acquire(github_lane(&argv)).await {
                     return Output { code: QUEUE_FULL_CODE as i32, stdout: String::new(), stderr: why };
                 }
