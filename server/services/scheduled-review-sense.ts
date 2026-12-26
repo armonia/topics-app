@@ -59,6 +59,8 @@ export interface SenseInput {
   nonce: string;
   /** What this call is asked beyond the plain judgement (covered classes, chunks, a technical question). */
   options?: SenseOptions;
+  /** The repositories of the card's `dir:` lines: named to the reviewer when the delivery brings no diff. */
+  workDirs?: readonly string[];
 }
 
 /** A fresh, unguessable token for one pass: the diff and the thread cannot contain what did not exist when they were written. */
@@ -124,6 +126,9 @@ ${input.description}`),
     input.humanAsk ? fence("AGENT-ASK", input.humanAsk) : "",
     fence("THREAD", clipTail(input.thread, MAX_THREAD_CHARS)),
     fence("DIFF", clipHead(input.diff, MAX_DIFF_CHARS)),
+    !input.diff.trim() && input.workDirs?.length
+      ? `Il ramo consegnato non porta diff, e la card dichiara "dir:" ${input.workDirs.join(", ")}: il lavoro può stare lì, in un repository che da qui non puoi leggere. Un diff vuoto da solo non è lavoro mancante: se non puoi giudicare, rispondi "person" e nomina quella cartella.` // allow-italian: the reviewer's mandate
+      : "",
   ].join("\n");
 }
 

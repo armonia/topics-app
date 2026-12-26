@@ -45,6 +45,8 @@ export interface ReviewRequest {
   personPaths: readonly PersonPath[];
   /** The board delegated the look at the interface to the reviewer. */
   sightDelegated: boolean;
+  /** The repositories of the card's `dir:` lines: named to the reviewer when the delivery brings no diff. */
+  workDirs?: readonly string[];
 }
 
 export interface Proof { command: string; exit: number; at: "delivery" | "base" }
@@ -117,6 +119,9 @@ function promptOf(req: ReviewRequest, nonce: string, files: readonly string[], d
     fence("THREAD", tail(req.thread, 12_000)),
     fence("FILES", files.join("\n")),
     fence("DIFF", diff),
+    !diff.trim() && req.workDirs?.length
+      ? `The delivered branch brings no diff, and the card declares "dir:" ${req.workDirs.join(", ")}: the work may be committed there, in a repository you cannot read from here. An empty diff alone is not missing work: if you cannot judge the case, answer "person" and name that folder.`
+      : "",
     ...log,
   ].join("\n");
 }
