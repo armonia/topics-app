@@ -3,7 +3,7 @@
  * `agents`), error cases included. Build first:
  *   cargo build --release --manifest-path native/server-agents-around/Cargo.toml
  *
- * @covers RUSTPORT-01
+ * @covers RUSTSRV-01
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
@@ -12,6 +12,7 @@ import { open } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { gitEnv } from "../../tests/setup/bun-test-preload";
 
 process.env.TZ = "UTC";
 
@@ -439,7 +440,7 @@ describe("transcripts and git", () => {
 
   test("snapshot and adopt on a real repository", async () => {
     const m = await import(`${server}/lib/subagent-bundle`);
-    const git = (cwd: string, ...args: string[]) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { cwd, encoding: "utf8" });
+    const git = (cwd: string, ...args: string[]) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { cwd, encoding: "utf8", env: gitEnv() });
     const make = (name: string) => {
       const repo = join(root, name);
       mkdirSync(repo, { recursive: true });

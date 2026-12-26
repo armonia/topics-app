@@ -3,6 +3,8 @@
  *
  * cargo build --release --manifest-path native/server-agents-around/Cargo.toml
  * bun test native/server-agents-around/parity-terminals.test.ts
+ *
+ * @covers RUSTSRV-01
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawn } from "node:child_process";
