@@ -377,6 +377,10 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
   const reviewSweep = createReviewSweep({
     svc, broadcastToAll, runChecksGate, capturaConsegna, nodeMeter, bounceRed, afterDelivery,
     bounceWithReason: ciPhase.bounceWithReason, returnConflict, reviewPrMergeable: opts?.reviewPrMergeable,
+    landInFlight: (projectId, taskId) => {
+      const phase = landings.status(taskId)?.phase;
+      return phase === "queued" || phase === "running" || ciPhase.pending(projectId).includes(taskId);
+    },
     reviewerCovers: (projectId) => { try { return (readWorkflowRules(db, projectId).reviewerCovers ?? []).length > 0; } catch { return false; } },
     // Same cap the checks gate holds: a second serialization held review cards still.
     maxConcurrent: checksLanes(),
@@ -714,6 +718,8 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
         if (scheduledMinutes(t.projectId) > 0 && !cardTurnIsLive(t)) startScheduledPass(t);
         if (!t.deliveryCommit) continue;
       }
+      // A decided land is asked before the measure: GitHub runs no CI on a conflicting pull request, so it may never end.
+      if (t.landIntent && !cardTurnIsLive(t) && await probeConflict(t)) continue;
       // Several measures at once, up to the checks gate's own cap: a measure lasts as long as its CI.
       if (unmeasuredInReview(t) && !coveredWithoutBar(t)) {
         // Already running, or queued in the node meter (measured as soon as a slot frees up): not a queue for it.
@@ -723,7 +729,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
         }
         continue;
       }
-      if (t.checksState === "pass" && !cardTurnIsLive(t) && await probeConflict(t)) continue;
+      if (!t.landIntent && t.checksState === "pass" && !cardTurnIsLive(t) && await probeConflict(t)) continue;
       // The CI phase lives in memory: a card that carries a person's decision and is in no queue is put
       // back (`returnToCiPhase` checks it again); an automatic decision goes through the automatic land below.
       if (t.landIntent === "human") {

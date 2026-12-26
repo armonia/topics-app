@@ -238,6 +238,17 @@ describe("the cap of send backs, met on a conflict", () => {
     return { ...base, knock, redeliver, redBounce, branches, stopped };
   }
 
+  test("no thread says a card was sent back when the cap kept it in review", async () => {
+    const card = atTheDoor();
+    for (let i = 0; i < 3; i++) {
+      card.db.prepare("INSERT INTO task_comments (id, task_id, author, content, kind, created_at) VALUES (?, ?, 'dispatcher', 'review→in_progress', 'status', ?)")
+        .run(`n${i}-${card.id}`, card.id, new Date().toISOString());
+    }
+    expect(await card.knock()).toBe(false);
+    expectStopped(card);
+    expect(card.svc.get(card.id)!.comments.filter((c) => c.content.startsWith(RED_BOUNCE_NOTE))).toEqual([]);
+  }, 60_000);
+
   const expectStopped = (card: ReturnType<typeof atTheDoor>) => {
     const t = card.svc.get(card.id)!.task;
     expect(t.status).toBe("review");
@@ -376,4 +387,61 @@ describe("a land the cap on review → work keeps in review", () => {
     expect(sent).toEqual([]);
     expect(svc.get(id)!.comments.filter((c) => c.content.startsWith("Card ferma: il conflitto"))).toHaveLength(1);
   }, 30_000);
+});
+
+describe("a decided land whose pull request conflicts, met by the sweep", () => {
+  /** A green card in review with a person's «land it», behind the real router. */
+  function decided() {
+    const base = conflicting();
+    const { db, dir, id, svc } = base;
+    db.run("INSERT INTO topics (id) VALUES ('t')");
+    db.prepare("UPDATE tasks SET assigned_topic_id = 't', checks_state = 'pass', checks_commit = delivery_commit WHERE id = ?").run(id);
+    svc.setLandIntent({ taskId: id, who: "human" });
+    let sweep!: () => Promise<number>;
+    const dispatcher = { onEnterTodo() {}, onLeaveTodo() {}, onBlockerDone() {}, resume: async () => {} };
+    createTasksRouter(makeCtx(db, []), dispatcher as never, {
+      integrationRepo: async () => dir, reviewPrMergeable: async () => "CONFLICTING",
+      onAutoLand: (api) => { sweep = api.sweepAutoLand; },
+    });
+    const thread = () => svc.get(id)!.comments.map((c) => c.content);
+    return { ...base, sweep: () => sweep(), thread };
+  }
+
+  test("is sent back within one sweep, and the yes waits for what comes back", async () => {
+    const card = decided();
+    await card.sweep();
+    expect(card.svc.get(card.id)!.task.status).toBe("in_progress");
+    expect(card.svc.get(card.id)!.task.landIntent ?? null).toBeNull();
+    expect(conflictRounds(card.db, card.id, [])).toBe(1);
+  }, 60_000);
+
+  test("with no verdict on the commit (no CI runs on a conflicting pull request) it is sent back all the same", async () => {
+    const card = decided();
+    card.db.prepare("UPDATE tasks SET checks_state = 'unknown', checks_commit = NULL WHERE id = ?").run(card.id);
+    await card.sweep();
+    expect(card.svc.get(card.id)!.task.status).toBe("in_progress");
+  }, 60_000);
+
+  test("at the cap it stops with the reason, the land dropped, and no line says it was sent back", async () => {
+    const card = decided();
+    for (let i = 0; i < 3; i++) {
+      card.db.prepare("INSERT INTO task_comments (id, task_id, author, content, kind, created_at) VALUES (?, ?, 'dispatcher', 'review→in_progress', 'status', ?)")
+        .run(`w${i}-${card.id}`, card.id, new Date().toISOString());
+    }
+    await card.sweep();
+    const t = card.svc.get(card.id)!.task;
+    expect([t.status, t.landIntent ?? null]).toEqual(["review", null]);
+    expect(card.thread().filter((c) => c.startsWith("Card ferma: il conflitto"))).toHaveLength(1);
+    expect(card.thread().filter((c) => c.startsWith(RED_BOUNCE_NOTE))).toEqual([]);
+  }, 60_000);
+
+  test("when the conflict is a person's it stops and says so, once", async () => {
+    const card = decided();
+    card.db.run("INSERT INTO card_step_owners (card_id, step, owner) VALUES (?, 'conflict', 'person')", [card.id]);
+    await card.sweep();
+    await card.sweep();
+    const t = card.svc.get(card.id)!.task;
+    expect([t.status, t.landIntent ?? null]).toEqual(["review", null]);
+    expect(card.thread().filter((c) => c.startsWith("Card ferma: il conflitto"))).toHaveLength(1);
+  }, 60_000);
 });
