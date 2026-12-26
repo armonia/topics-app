@@ -1362,6 +1362,9 @@ pub(crate) fn board_routes(call: &mut Call, path: &str) -> Routed {
     // Presentation metadata only; it never takes part in a person's permission.
     let origin = if call.req.header("X-Topics-Action-Origin").as_deref() == Some("interface") { "interface" } else { "api" };
     let board = Board { signer: string(&call.ports.request_signer(call.headers())?), origin };
+    if let Some(answer) = crate::owners_routes::board_routes(call, path) {
+        return answer;
+    }
     if let Some(answer) = crate::settings::board_settings_routes(call, path)? {
         return Ok(answer);
     }

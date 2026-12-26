@@ -104,3 +104,36 @@ async fn the_doors_answer_what_their_neighbours_hold() {
     .await
     .expect("ports");
 }
+
+/// @covers RUSTSRV-01
+///
+/// Stopping a card at work closes its attempt and aborts its turn; a card with
+/// nothing live is left alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_live_card_is_cut_and_its_attempt_closed() {
+    let folder = Folder::new();
+    let env = Env { app: app(&folder) };
+    env.app
+        .ctx
+        .db
+        .write(|db| {
+            db.execute_batch(
+                "INSERT INTO tasks (id, project_id, text, status, dispatch_state, created_at, updated_at) VALUES ('live', 'p', 'work', 'in_progress', 'working', 'x', 'x'), ('idle', 'p', 'rest', 'todo', NULL, 'x', 'x');
+                 INSERT INTO task_attempts (id, task_id, idx, state, created_at) VALUES ('a1', 'live', 0, 'running', 'x');",
+            )
+        })
+        .await
+        .expect("cards");
+    tokio::task::spawn_blocking(move || {
+        let cut = |id: &str, state: Value| {
+            let task = json!({ "id": id, "dispatchState": state });
+            call(&env, "cut_live_turn", &[task, json!("stopped by the person"), json!("user-stop")]).expect("a port of this group").map_err(|e| e.message)
+        };
+        assert_eq!(cut("idle", Value::Null), Ok(json!(false)));
+        assert_eq!(cut("live", json!("working")), Ok(json!(true)));
+        let row = env.app.ctx.db.read_blocking(|db| db.query_row("SELECT state, error FROM task_attempts WHERE id = 'a1'", [], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))));
+        assert_eq!(row.expect("attempt"), ("failed".to_string(), "stopped by the person".to_string()));
+    })
+    .await
+    .expect("ports");
+}

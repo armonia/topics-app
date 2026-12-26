@@ -111,6 +111,7 @@ ports! {
     fn svc_record_checks(input);
     fn svc_restore(input);
     fn svc_release(input);
+    fn svc_set_dispatch_state(task_id, state);
     fn svc_move_to_project(input);
     fn svc_merge(input);
     fn svc_review_decision(input);
