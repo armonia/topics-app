@@ -7,6 +7,7 @@ import { isMainWindow } from '../lib/windowRole';
 import { browserClientId } from '../lib/browserClientId';
 import { normalizeUrl } from '../lib/browserNavUrl';
 import { loadTopicWindowStore } from '../components/Browser/topicBrowserWindowLazy';
+import { fileOrderedChatPage } from '../components/Browser/agentPageFiling';
 import {
   endTurnOfPage, getOffScreenPages, holdOffScreenPage, markPageMirrored, releaseOffScreenPages, subscribeOffScreenPages,
   touchOffScreenPage,
@@ -89,9 +90,9 @@ const loadHosts = async () => {
 
 /** An order of the server, handed over by the Rust shell (`browser_background.rs`). */
 type BackgroundPageOrder =
-  | { op: 'host'; contextId: string; url: string; agentTopicId?: string }
+  | { op: 'host'; contextId: string; url: string; agentTopicId?: string; chatTopicId?: string }
   | { op: 'rest'; contextId: string; expired?: boolean }
-  | { op: 'release'; contextId: string };
+  | { op: 'release'; contextId: string; keepPage?: boolean };
 
 export function useBackgroundBrowserHosts(onWSMessage: (handler: (msg: WSMessage) => void) => () => void): void {
   useEffect(() => {
@@ -109,23 +110,31 @@ export function useBackgroundBrowserHosts(onWSMessage: (handler: (msg: WSMessage
 
     const onOrder = (event: Event): void => {
       const order = (event as CustomEvent<BackgroundPageOrder>).detail;
-      if (order.op === 'release') {
+      // `keepPage`: the shell's hold ended, and the page only had its turn end.
+      if (order.op === 'release' && !order.keepPage) {
         releaseOffScreenPages((p) => p.contextId === order.contextId);
         return;
       }
-      if (order.op === 'rest') {
-        void endTurnOfPage(order.contextId, !!order.expired).then((waits) => {
+      if (order.op === 'rest' || order.op === 'release') {
+        void endTurnOfPage(order.contextId, order.op === 'rest' && !!order.expired).then((waits) => {
           if (waits) hosts?.rest(order.contextId);
         });
         return;
       }
-      const { contextId, agentTopicId } = order;
-      const page = { topicId: contextId, contextId, url: normalizeUrl(order.url), card: { agentTopicId } };
-      const known = getOffScreenPages().some((p) => p.contextId === contextId);
+      const { contextId, agentTopicId, chatTopicId } = order;
+      const known = getOffScreenPages().find((p) => p.contextId === contextId);
       touchOffScreenPage(contextId);
-      holdOffScreenPage(page);
       // Asked again: the server lost its executor, so it has to register afresh.
-      if (known) void load().then((h) => h.host(page)).catch(() => {});
+      if (known) {
+        void load().then((h) => h.host(known)).catch(() => {});
+        return;
+      }
+      if (!chatTopicId) {
+        holdOffScreenPage({ topicId: contextId, contextId, url: normalizeUrl(order.url), card: { agentTopicId } });
+      } else if (!fileOrderedChatPage({ chatTopicId, contextId, url: order.url })) {
+        // Nothing will mount it: the shell stops staying awake for it now.
+        void tauriInvoke('browser_background_hold', { id: contextId, hold: false }).catch(() => {});
+      }
     };
     window.addEventListener('topics:background-page', onOrder);
 
