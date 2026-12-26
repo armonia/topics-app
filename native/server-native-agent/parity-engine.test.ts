@@ -101,7 +101,6 @@ const outside: Outside = {
   isMcpTool: (n) => isMcpTool(n),
   executeMcpTool: (n, i) => executeMcpTool(n, i),
   decide: (tool, input, level, cwd) => decide(tool, input, level, cwd ? { createdPaths: new Set<string>(), cwd } : { createdPaths: new Set<string>() }),
-  recordTurnCreatedPaths: () => null,
   hook: (event, payload) => scripted.hook?.(event, payload) ?? { ok: true },
   observe: (names, tokens) => scripted.nudge ? observed.observe(names, tokens) : null,
   loadActiveThread: () => storeRows instanceof Error ? { throws: storeRows.message } : storeRows,
