@@ -302,6 +302,18 @@ impl PermissionPorts for Scripted {
 }
 
 impl ToolResponsePorts for Scripted {
+    fn look_jobs(&self, ids: &[String], asked_at: Option<i64>) -> Option<Vec<Value>> {
+        some(self.call("lookJobs", json!([ids, asked_at]))).map(list)
+    }
+    fn switch_jobs(&self, ids: &[String], asked_at: Option<i64>, author: &str) -> Vec<Value> {
+        list(self.call("switchJobs", json!([ids, asked_at, author])))
+    }
+    fn is_person_for_own_setting(&self, _request: &RequestInfo) -> bool {
+        yes(self.call("isPersonForOwnSetting", json!([])))
+    }
+    fn signer_author(&self, _request: &RequestInfo) -> String {
+        opt_str(self.call("signerAuthor", json!([]))).unwrap_or_default()
+    }
     fn now_ms(&self) -> i64 {
         1_767_323_045_000
     }

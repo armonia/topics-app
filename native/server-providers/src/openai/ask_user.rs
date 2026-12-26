@@ -1,6 +1,7 @@
 //! `ask-user-detector.ts`: is this `tool_use` waiting for a human answer?
 
 use serde_json::{Map, Value};
+use topics_server_shared::shared::chat_job_enable::clean_enable_job_ids;
 
 use super::ports::ApproveTaskIds;
 use super::text;
@@ -50,6 +51,10 @@ fn sanitise_option(option: &Value, approve: &dyn ApproveTaskIds) -> Option<Value
     let ids = approve.clean(option.get("approve_task_ids").unwrap_or(&Value::Null));
     if !ids.is_empty() {
         out.insert("approve_task_ids".into(), ids.into());
+    }
+    let jobs = clean_enable_job_ids(option.get("enable_job_ids").unwrap_or(&Value::Null));
+    if !jobs.is_empty() {
+        out.insert("enable_job_ids".into(), jobs.into());
     }
     Some(Value::Object(out))
 }

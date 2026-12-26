@@ -3875,6 +3875,7 @@ dependencies = [
  "tokio",
  "topics-server-chat",
  "topics-server-core",
+ "topics-server-shared",
 ]
 
 [[package]]

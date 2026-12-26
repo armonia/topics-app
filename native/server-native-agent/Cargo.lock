@@ -4173,6 +4173,7 @@ dependencies = [
  "topics-server-mcp",
  "topics-server-metering",
  "topics-server-prefs",
+ "topics-server-shared",
  "topics-server-tasks",
  "unicode-normalization",
  "url",

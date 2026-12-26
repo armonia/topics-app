@@ -16,6 +16,7 @@ pub mod background_work;
 pub mod browser_site_record;
 pub mod browser_ws_chunks;
 pub mod change_set;
+pub mod chat_job_enable;
 pub mod channel_origin;
 pub mod claude_model_id;
 pub mod close_ready;

@@ -23,6 +23,7 @@ use super::{cards, relay};
 use super::super::topics::host::Host;
 use crate::wire::chat_api::topics::provider_for;
 use crate::wire::chat_around::person::Person;
+use crate::wire::metering::schedule::chat_switch;
 use crate::wire::tasks::Board;
 
 fn column(row: &Value, name: &str) -> Option<String> {
@@ -103,6 +104,31 @@ impl ToolResponsePorts for Ports {
 
     fn person_only_body(&self, what: &str) -> Value {
         Person::only_body(what)
+    }
+
+    fn look_jobs(&self, ids: &[String], asked_at: Option<i64>) -> Option<Vec<Value>> {
+        block_in_place(|| chat_switch::look_jobs(self.app(), ids, asked_at))
+    }
+
+    fn switch_jobs(&self, ids: &[String], asked_at: Option<i64>, author: &str) -> Vec<Value> {
+        block_in_place(|| chat_switch::switch_jobs(self.app(), ids, asked_at, author))
+    }
+
+    fn is_person_for_own_setting(&self, request: &topics_server_chat_api::ports::RequestInfo) -> bool {
+        let headers = super::permission_ports::header_map(request);
+        let person = self.person();
+        if block_in_place(|| person.verified(&request.method, &request.target, &headers, &request.body)) {
+            return true;
+        }
+        if std::env::var("TOPICS_REQUIRE_PERSON_SIGNATURE").is_ok_and(|v| v == "1") || !self.is_person_by_interface(request) {
+            return false;
+        }
+        block_in_place(|| person.keys().read()).is_none()
+    }
+
+    fn signer_author(&self, request: &topics_server_chat_api::ports::RequestInfo) -> String {
+        let headers = super::permission_ports::header_map(request);
+        block_in_place(|| self.person().signer_author(&headers))
     }
 
     fn ask_still_polled(&self, session_key: &str) -> bool {

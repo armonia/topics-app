@@ -903,6 +903,14 @@ pub trait ToolResponsePorts: ChatRows {
     /// `isPersonByInterface`: must be false when in doubt.
     fn is_person_by_interface(&self, request: &RequestInfo) -> bool;
     fn person_only_body(&self, what: &str) -> serde_json::Value;
+    /// The jobs a card names, as the person is shown them. `None`: there is no scheduler.
+    fn look_jobs(&self, ids: &[String], asked_at: Option<i64>) -> Option<Vec<serde_json::Value>>;
+    /// Switches on what has not changed since the question, signed by `author`.
+    fn switch_jobs(&self, ids: &[String], asked_at: Option<i64>, author: &str) -> Vec<serde_json::Value>;
+    /// `isPersonForOwnSetting`: must be false when in doubt.
+    fn is_person_for_own_setting(&self, request: &RequestInfo) -> bool;
+    /// `resolveRequestSigner(..).author`.
+    fn signer_author(&self, request: &RequestInfo) -> String;
     fn ask_still_polled(&self, session_key: &str) -> bool;
     fn has_pending_ask(&self, session_key: &str) -> bool;
     /// `empty`, `settled`, `mismatch`, `answered`, or anything else to go on.

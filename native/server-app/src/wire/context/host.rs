@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 use topics_server_context::Paths;
-use topics_server_core::rusqlite::{Connection, OpenFlags};
+use topics_server_core::rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use topics_server_providers::registry::snapshot::SnapshotManager;
 
 use crate::App;
@@ -30,10 +30,11 @@ fn writer(app: &App) -> Option<&'static Mutex<Connection>> {
     if WRITER.get().is_none() {
         let path = app.ctx.db.read_blocking(|db| Ok(db.path().map(PathBuf::from))).ok().flatten()?;
         let open = || -> Result<Connection, topics_server_core::rusqlite::Error> {
-            let db = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+            let mut db = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
             db.busy_timeout(Duration::from_secs(10))?;
             db.pragma_update(None, "foreign_keys", true)?;
             db.pragma_update(None, "synchronous", "NORMAL")?;
+            db.set_transaction_behavior(TransactionBehavior::Immediate);
             Ok(db)
         };
         match open() {
