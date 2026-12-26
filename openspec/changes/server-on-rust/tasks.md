@@ -3,8 +3,10 @@
 ## Dove siamo (26/12)
 
 Tutte le fette hanno il codice in `native/server-*` e il server senza Bun
-(`TOPICS_RUST_SOLO=1`) le serve insieme. Non è acceso da nessuna parte. Il piano
-per accendere è `switch-on.md`, ciò che manca `before-switch-on.md`.
+(`TOPICS_RUST_SOLO=1`) le serve insieme. Non è acceso da nessuna parte, e **non è
+ancora da accendere**: mancano alcune funzioni di Bun, le prove su macOS e
+Windows e la prova su una copia del database. L'elenco è in
+`before-switch-on.md`, il piano in `switch-on.md`.
 
 | fette | con Bun dietro (`rustSlices`) | senza Bun |
 | --- | --- | --- |
@@ -13,9 +15,9 @@ per accendere è `switch-on.md`, ciò che manca `before-switch-on.md`.
 | S4 socket, S5 terminali, S6-S10 | sì (`people`, `usage`, `machine`, `agents`, `metering`, `mcp`, socket, `prefs`, terminali, browser) | sì |
 | S11 chat, S12 board e dispatcher | no: `chat-api` e `tasks-api` non dichiarano rotte | sì |
 
-Contratto intero senza Bun il 26/12: 1744 verdi, 102 rossi, gli stessi sul ramo
-di partenza. 92 sono ganci di prova (`s6-test`); gli altri 10 sono in
-`switch-on.md`, riga 4. Una casella è piena solo dove c'è la prova.
+Contratto intero senza Bun il 26/12: 1796 verdi, 91 rossi, tutti ganci di prova
+(`s6-test`). Con Bun dietro e il cancello acceso: 1888 verdi, 0 rossi. Una
+casella è piena solo dove c'è la prova, e le prove sono su Linux.
 
 Il piano qui sotto, per fette annullabili una per una, non è quello che si è
 fatto: il perché e le condizioni sono in `switch-on.md`.
@@ -233,7 +235,8 @@ parità viene prima; vanno corretti in entrambi, registrando di nuovo):
 
 ### S5. Terminali
 - [ ] 34 rotte e `/ws/terminal` a contratto; riattacco dopo riavvio senza perdere
-      output. Senza Bun i casi `s5` sono verdi; il riattacco non è provato.
+      output. Senza Bun i casi `s5` sono verdi; il riattacco dei terminali non è
+      provato.
 - [ ] `terminal_sessions` ha un solo scrittore.
 
 ### S6, S7, S8, S9. Domini con tabelle proprie
@@ -248,8 +251,9 @@ parità viene prima; vanno corretti in entrambi, registrando di nuovo):
 ### S11. Chat, messaggi, provider
 - [ ] Turno completo contro l'API finta: stessi frame, stesse righe in
       `messages`, ripresa dopo riavvio a metà turno. Senza Bun
-      `tests/contract/chat.test.ts` è verde; la ripresa a metà turno su un
-      server riavviato davvero è nella prova sulla copia.
+      `tests/contract/chat.test.ts` è verde e `server-rs/tests/resume_after_restart.rs`
+      riavvia il server vero (motore nativo, endpoint configurato, CLI); restano
+      la CLI ferma su una domanda e i turni di card.
 - [ ] Un adattatore per provider, ognuno spegnibile.
 
 ### S12. Board, dispatcher, migrazioni

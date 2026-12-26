@@ -18,9 +18,10 @@ secondo aggancio, da buttare, per ogni scrittura che attraversa il confine. Non
 server intero non costa quanto annullare una fetta: cambiano insieme lavori
 programmati, turni vivi e supervisore. Regge solo se il ritorno è stato provato
 con quelle tre cose in piedi (riga 9) e se la prima finestra è breve, con
-dispatcher e lavori programmati fermi. Non regge per la distanza da `main`: il
-26/12 `main` è 28 commit avanti, con una migrazione che il binario non ha
-(`20261226090000-task-fault-reporters`).
+dispatcher e lavori programmati fermi. Il punto debole resta la distanza da `main`: il 26/12,
+a porting appena finito, erano già entrate altre tre PR in `server/`
+(`before-switch-on.md`). Finché `server/` cambia più in fretta del porting, la
+finestra di accensione va preceduta da un congelamento di `server/`.
 
 Il solo pezzo da accendere prima è quello già su `main` e spento: porta
 d'ingresso e cancello (`rustFrontEnabled`, `rustGateEnabled`). È codice che il
@@ -36,10 +37,10 @@ binario.
   migrazioni per nome. Rust apre il file di Bun, poi Bun lo riapre.
 - `/__daemon/idle` e `restart-when-idle` rispondono senza Bun, e il processo si
   chiude pulito.
-- Contratto senza Bun, dopo il porting delle rotte a 501: fuori dai ganci di
-  prova (`s6-test`) restano rossi solo le righe delle board (`/api/all-boards/*`,
-  il feed, `dispatchAttempts` e `orphanedMembers`) e `/api/usage/card-actions`
-  (riga 4).
+- Contratto senza Bun sull'albero unito: 1796 verdi, 91 rossi, tutti ganci di
+  prova (`s6-test`). Con Bun dietro e il cancello acceso: 1888 verdi, 0 rossi.
+- La ripresa dei turni dopo un riavvio, graceful o con kill
+  (`server-rs/tests/resume_after_restart.rs`).
 - Il watcher non taglia un'attesa voluta: `restart-when-idle` tiene fresco
   `reload-deferred`, il file che `server-watch.sh` legge.
 - Un lavoro programmato che la persona non ha firmato non risulta approvato al
@@ -51,11 +52,11 @@ binario.
 | --- | --- | --- | --- | --- |
 | 1 | Unire `topics/rust-port` in `main`, spento | CI di `main` verde | agente | una card |
 | 2 | Binario sul Mac (`TOPICS_RUST_FRONT_BIN`), poi porta e cancello su Bun | `status` dice `serving`, richieste nel log, 3 giorni senza un rifiuto sbagliato | agente sul Mac, sì di Attilio | mezz'ora |
-| 3 | Riportare i commit di `main` entrati dopo l'ultima fusione, e decidere le funzioni non portate (`before-switch-on.md`). Fino all'accensione e per la prima settimana, ogni unione in `server/` o nelle migrazioni si riporta lo stesso giorno: dopo l'accensione `server/` è inerte | ogni riga: portata, o rinunciata per iscritto; il server rifiuta di partire se il checkout ha migrazioni che il binario non ha | agente | 2-4 card |
-| 4 | Rotte a 501 senza Bun (`/api/system/health`, `/api/hub-live`, `/api/tabs/resolve`, `/api/external-sessions`), compressione verso un dispositivo appaiato, codici d'accesso (card 6dcd4484) | contratto senza Bun: 0 rossi fuori da `s6-test` | agente | una card |
+| 3 | Portare o rinunciare per iscritto le funzioni mancanti e le PR entrate dopo l'ultima fusione (`before-switch-on.md`). Fino all'accensione e per la prima settimana, ogni unione in `server/` o nelle migrazioni si riporta lo stesso giorno: dopo l'accensione `server/` è inerte. Il rifiuto di partire con migrazioni ignote è fatto (RUSTSRV-09) | ogni riga: portata, o rinunciata per iscritto | agente | 2-4 card |
+| 4 | Rotte a 501 e contratto senza Bun: **fatto** il 26/12 | 0 rossi fuori da `s6-test` (misurato) | agente | fatto |
 | 5 | `server-rs` verde sui quattro bersagli, e i test **eseguiti** su Apple Silicon | oggi: 6 rossi sul Mac Intel; arm64 si compila e basta | agente | una o due card |
-| 6 | Supervisore: `scripts/start-prod.sh` sceglie Bun o il binario da una variabile, con `TOPICS_RUST_SOLO=1` e `TOPICS_FRONT_ROOT=$RUN_DIR` (senza, in modalità release gira il checkout e `release-boot-check.sh` torna indietro). Binario per release, dalla CI (tenuto 7 giorni: copiarlo fuori). L'artefatto ha solo server e turn host: servono anche Node, `node_modules` e il PATH di launchd per il ponte AI. Il watcher chiama `restart-when-idle` | provato sulla copia, andata e ritorno | agente sul Mac | una o due card |
-| 7 | Sentinella: uno script che misura le soglie qui sotto, decide e rimette Bun, anche col server bloccato. Il supervisore oggi non conta le uscite né interroga `healthz` | ogni soglia provata facendola scattare | agente | una card |
+| 6 | Supervisore che sceglie Bun o il binario e ritorno: **fatto su Linux con un server finto**. Resta il binario per release dalla CI (tenuto 7 giorni: copiarlo fuori); l'artefatto ha solo server e turn host, servono anche Node, `node_modules` e il PATH di launchd per il ponte AI | provato sulla copia, andata e ritorno | agente sul Mac | una card |
+| 7 | Sentinella (`scripts/server-sentinel.ts`): **fatta** | ogni soglia provata facendola scattare (su Linux) | agente | fatto |
 | 8 | Zero lavori avviati senza la persona: `SELECT COUNT(*) FROM scheduled_jobs WHERE enabled = 1 AND deleted_at IS NULL AND unsigned_start IS NOT NULL`. Rust non rilegge quel giudizio (né la politica diventata più stretta, né la chat più larga) | 0, o i lavori rifirmati dalla persona | agente sul Mac | 10 minuti |
 | 9 | Prova sulla copia (sotto) | tutti i numeri a zero | agente sul Mac | una giornata |
 
