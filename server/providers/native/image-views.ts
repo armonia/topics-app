@@ -14,8 +14,11 @@
 import { crc32 } from "node:zlib";
 import { pathFromImageCaption } from "./image-normalize";
 
-/** The first look plus two re-reads; the third re-read is refused. */
-export const MAX_IMAGE_VIEWS = 3;
+/**
+ * Above this many looks the read is refused. Healthy chats re-open a file up to
+ * 8 times (look, fix, look again); the runaway one reached 94.
+ */
+export const MAX_IMAGE_VIEWS = 8;
 
 const VIEWED = "[image already viewed, no longer in context";
 const NOT_SHOWN = "[image not shown: the request could not carry it";

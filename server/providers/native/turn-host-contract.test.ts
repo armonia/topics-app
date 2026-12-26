@@ -1316,7 +1316,7 @@ describe("turn host pool protocol, images", () => {
       "img-413-user": [{ text: "fits now", failFirst: { status: 413, times: 1, body: JSON.stringify({ type: "error", error: { type: "request_too_large", message: "Request exceeds the maximum size" } }) } }],
       "img-loop": [
         ...Array.from({ length: 36 }, (_, i) => ({ tools: [{ name: "read_file", input: { path: `shot-${i}.png` } }] })),
-        ...Array.from({ length: 3 }, () => ({ tools: [{ name: "read_file", input: { path: "shot-0.png" } }] })),
+        ...Array.from({ length: 8 }, () => ({ tools: [{ name: "read_file", input: { path: "shot-0.png" } }] })),
         { text: "verdict" },
       ],
       "img-413-twice": [{ text: "never", failFirst: { status: 413, times: 9, body: JSON.stringify({ type: "error", error: { type: "request_too_large", message: "Request exceeds the maximum size" } }) } }],
@@ -1391,7 +1391,7 @@ describe("turn host pool protocol, images", () => {
     expect(ev.map((e) => e.e)).toContain("done");
   }, 40_000);
 
-  test("36 images, 20 kept: the one that left says it was seen, and the third re-read of an image is refused", async () => {
+  test("36 images, 20 kept: the one that left says it was seen, and the ninth read of an image is refused", async () => {
     const ws = newWorkspace();
     // Trailing bytes after the PNG's end make every file a different image.
     for (let i = 0; i < 36; i++) writeFileSync(join(ws, `shot-${i}.png`), Buffer.concat([Buffer.from(PNG_1X1, "base64"), Buffer.from([i])]));
@@ -1399,9 +1399,9 @@ describe("turn host pool protocol, images", () => {
     h.send(`t1\t${fullSpec("topic:img05", "img-loop", ws)}`);
     const ev = await finishTurn(h);
     const results = resultsOf(ev);
-    expect(results.length).toBe(39);
+    expect(results.length).toBe(44);
     expect(results.filter((r) => r.err).map((r) => String(r.r))).toEqual([
-      "refused: you have already opened this image 3 times in this chat (shot-0.png). It will not be shown again: conclude with what you have.",
+      "refused: you have already opened this image 8 times in this chat (shot-0.png). It will not be shown again: conclude with what you have.",
     ]);
     expect(results.at(-1)!.err).toBe(true);
     const sent = JSON.stringify(fake.requests.filter((r) => r.scen === "img-loop").at(-1)!.messages);

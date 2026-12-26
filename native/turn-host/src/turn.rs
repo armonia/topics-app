@@ -495,7 +495,7 @@ async fn agent_loop(
                     }
                     (None, None) => tools::execute(name, &input, Path::new(&workspace), &home, gate.write_roots_file.as_deref()),
                 };
-                // The third re-read of the same image in a chat is refused (`image-views.ts`).
+                // Too many looks at the same image in a chat are refused (`image-views.ts`).
                 if name == "read_file" {
                     if let Some(image) = out.images.first() {
                         let seen_id = crate::images::content_id(&image.bytes);

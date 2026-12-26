@@ -9,7 +9,7 @@
  * @covers RT-03
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { deflateSync, crc32 } from "node:zlib";
@@ -17,7 +17,7 @@ import { runAgentTurn, type AgentMessage } from "./agent-loop";
 import { IMAGE_HISTORY_COUNT_BUDGET, enforceImageHistoryBudget } from "./compaction";
 import { historyFromPersistedThread } from "./history-rehydrate";
 import { executeTool } from "./tools";
-import { MAX_IMAGE_VIEWS } from "./image-views";
+import { MAX_IMAGE_VIEWS, countImageViews, imageContentId } from "./image-views";
 import type { StreamHandler } from "../types";
 
 const IMAGES = 36;
@@ -105,7 +105,7 @@ const silent = { onTextDelta: () => {}, onToolStart: () => {}, onToolResult: () 
 describe("re-reading images that left the context", () => {
   test("36 images, fewer kept in the context: the turn ends with a text within a fixed number of reads", async () => {
     expect(IMAGE_HISTORY_COUNT_BUDGET).toBeLessThan(IMAGES);
-    const ceiling = IMAGES * 3 + 1;
+    const ceiling = IMAGES * MAX_IMAGE_VIEWS + 1;
     let reads = 0;
     let next = 0;
     globalThis.fetch = (async (_u: unknown, init?: RequestInit) => {
@@ -124,7 +124,7 @@ describe("re-reading images that left the context", () => {
     expect(reads).toBeLessThanOrEqual(ceiling);
   }, 30_000);
 
-  test("an image can be opened three times in a chat; the fourth read is refused, a changed file is a new image", async () => {
+  test("an image can be opened eight times in a chat; the ninth read is refused, a changed file is a new image", async () => {
     const history: AgentMessage[] = [{ role: "user", content: "look" }];
     let n = 0;
     const open = async (path: string) => {
@@ -142,9 +142,9 @@ describe("re-reading images that left the context", () => {
 
     writeFileSync(join(ws, "same.png"), png(1));
     for (let i = 0; i < MAX_IMAGE_VIEWS; i++) expect((await open("same.png")).failed).toBe(false);
-    const fourth = await open("same.png");
-    expect(fourth.failed).toBe(true);
-    expect(fourth.result).toContain("already opened this image 3 times");
+    const ninth = await open("same.png");
+    expect(ninth.failed).toBe(true);
+    expect(ninth.result).toContain("already opened this image 8 times");
 
     writeFileSync(join(ws, "same.png"), png(2));
     expect((await open("same.png")).failed).toBe(false);
@@ -169,6 +169,21 @@ describe("re-reading images that left the context", () => {
     ]));
     expect(rebuilt).toContain("already viewed");
     expect(rebuilt).not.toContain("rileggi");
+  });
+
+  test("the count survives a resume: the history rebuilt from the database still knows the looks", async () => {
+    const out = await executeTool("read_file", { path: "shot-0.png" }, { workspace: ws });
+    const toolCalls = Array.from({ length: MAX_IMAGE_VIEWS }, (_, i) => (
+      { id: `t${i}`, name: "read_file", args: { path: "shot-0.png" }, status: "success" as const, result: out.content }
+    ));
+    const rebuilt = historyFromPersistedThread([
+      { role: "user", content: "look" },
+      { role: "assistant", content: "", toolCalls },
+      { role: "user", content: "and now?" },
+    ]);
+    const blocks = rebuilt.flatMap((m) => (typeof m.content === "string" ? [] : m.content));
+    const bytes = readFileSync(join(ws, "shot-0.png"));
+    expect(countImageViews(blocks, imageContentId(bytes))).toBe(MAX_IMAGE_VIEWS);
   });
 
   test("an image dropped before the model ever saw it is not called viewed", () => {
