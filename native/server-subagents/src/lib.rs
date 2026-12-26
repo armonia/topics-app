@@ -8,6 +8,7 @@
 pub mod discovery;
 mod estimate;
 mod host;
+pub mod remote;
 mod routes;
 mod seed;
 mod store;
@@ -27,7 +28,9 @@ use topics_server_core::{rusqlite, Db};
 use topics_server_native_agent::subagent::types::{ChildRef, ExitInfo};
 use topics_server_native_agent::subagent::{NativeSubagents, Runtime, TokioClock};
 
+pub use remote::{RemoteAttempt, RemoteChildren, RemoteStart};
 pub use routes::{Answer, Call, Verb};
+pub use store::native_row;
 pub use topics_server_agents_around::shared_ports::authorized;
 
 use topics_server_agents_around::agents::subagent_births::{ChildBirths, ChildRoom};
@@ -118,6 +121,10 @@ pub trait Server: Send + Sync {
     fn deliver_result(&self, info: ExitInfo) -> Result<(), String>;
     /// `noteSubagentWaitChanged`.
     fn wait_changed(&self, parent_session_key: &str);
+    /// The children on paired nodes; `None`: the node client is not wired.
+    fn remote_children(&self) -> Option<Arc<dyn RemoteChildren>> {
+        None
+    }
 }
 
 /// What one server knows of its sub-agents.
