@@ -737,3 +737,40 @@ describe("own-commits: the drawer's real runner forwards stdin", () => {
     }
   });
 });
+
+describe("own-commits — a branch that merged this one is not its author", () => {
+  let repo: string;
+  beforeAll(() => {
+    // other ── card (born from another card), then a group branch merging it.
+    repo = initRepo("own-integrator-");
+    git(repo, "switch", "-q", "-c", "topics/parent");
+    commit(repo, "p.txt", "p\n", "parent work");
+    git(repo, "switch", "-q", "-c", "topics/card");
+    commit(repo, "c.txt", "c\n", "card work");
+    git(repo, "switch", "-q", "-c", "group/design", "main");
+    commit(repo, "g.txt", "g\n", "group work");
+    git(repo, "merge", "-q", "--no-ff", "-m", "Merge the card", "topics/card");
+  }, 30_000);
+  afterAll(() => rmSync(repo, { recursive: true, force: true }));
+
+  const own = async () => (await listOwnCommits(repo, "topics/card"))!.map((sha) => subject(repo, sha));
+
+  test("the group branch is not subtracted, the card it was born from still is", async () => {
+    expect(await own()).toEqual(["card work"]);
+    expect(await otherLocalBranches(repo, "topics/card")).toEqual(["refs/heads/topics/parent"]);
+  });
+
+  test("a branch born from this one is still subtracted", async () => {
+    git(repo, "branch", "topics/child", "topics/card");
+    expect(await own()).toEqual([]);
+    git(repo, "branch", "-D", "topics/child");
+  });
+
+  test("a realign on main after the group merged the card changes nothing", async () => {
+    git(repo, "switch", "-q", "main");
+    commit(repo, "m.txt", "m\n", "main moved");
+    git(repo, "switch", "-q", "topics/card");
+    git(repo, "merge", "-q", "--no-ff", "-m", "Merge main", "main");
+    expect(await own()).toEqual(["Merge main", "card work"]);
+  });
+});

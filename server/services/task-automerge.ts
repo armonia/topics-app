@@ -40,6 +40,9 @@ import { carriedBranch, isPlainBranchName, UNPLANTED_DELIVERY_COMMIT } from "./b
 import { findOrResignViolations } from "./land-attribution-gate";
 import { commitIsIn, countOwnCommits, excludeStdin, otherLocalBranches, type GitRunEnv } from "./own-commits";
 import { lastLook } from "./landing-last-look";
+import {
+  ATTRIBUTION_INSTRUCTION, REBASE_INSTRUCTION, DUPLICATE_ID_INSTRUCTION, EJECTED_INSTRUCTION, MIGRATION_COLLISION_INSTRUCTION, SPEC_ID_COLLISION_INSTRUCTION,
+} from "./land-instructions";
 import { branchContentIsOnMain, branchContentWasOnMain, commitStatusFromRepo } from "./branch-status";
 import { landedMergeRange } from "./task-diff-range";
 import { resolveLandingBaseFresh } from "./worktree-base-ref";
@@ -223,50 +226,6 @@ export interface LandFallout {
    */
   resume?: string;
 }
-
-/** What the agent does when the land refused its branch for an attribution line. */
-const ATTRIBUTION_INSTRUCTION =
-  "Il land ha rifiutato il tuo ramo: un commit porta una riga Co-Authored-By a un assistente, o un autore diverso " +
-  "dall'identità del repo. Ricrea SOLO i commit tuoi, senza quella riga e con l'autore del repo (`git config user.name` / " +
-  "`user.email`), sul tuo ramo (`git rebase` con `git commit --amend --reset-author` o un reword). Non scrivere mai " +
-  "quella riga nei messaggi. Poi rimetti in review con update_task(status=\"review\"). Resta vietato toccare main.";
-
-/** L'istruzione per l'agente quando è il suo ramo a non essere pubblicabile. */
-const REBASE_INSTRUCTION =
-  "Il land del tuo branch su main non è riuscito: dal ramo non si riesce a isolare il lavoro di questa card " +
-  "(porta anche commit che non sono suoi, o non se ne distingue nessuno). Rifai la BASE del tuo ramo sul main " +
-  "aggiornato (`git rebase main`: il tronco è il main LOCALE, perché è lì che il land fonde, e il land ci porta " +
-  "dentro `origin/main` da solo prima di toccare il tuo ramo; se il repo non ha `main` in locale: `git fetch origin main && git rebase origin/main`), NON un merge di main dentro il ramo: dopo la rebase " +
-  "il ramo deve portare SOLO i tuoi commit. Poi rimetti in review con update_task(status=\"review\"). " +
-  "Resta vietato toccare main: niente push, niente merge verso main.";
-
-/** The instruction for the agent when the realign finds a duplicate spec id it cannot attribute. */
-const DUPLICATE_ID_INSTRUCTION =
-  "Il riallineamento con main ha trovato lo stesso id di requisito definito due volte in una spec, e non riesce a " +
-  "dire con certezza quale definizione sia quella del tuo ramo (quella rimasta è di main, non si tocca). Guarda il " +
-  "`reason` di questo fallimento: nomina l'id e il primo numero libero per quel prefisso. Rinumera TU la tua " +
-  "definizione a quel numero, aggiorna il suo `@covers` e i riferimenti nei commenti dei file che hai toccato, " +
-  "committa, poi rimetti in review con update_task(status=\"review\").";
-
-/** The instruction for the agent when the merge queue threw its pull request out for a red of its own. */
-const EJECTED_INSTRUCTION =
-  "GitHub ha tolto la PR del tuo ramo dalla merge queue: un job del gruppo di merge (il tuo ramo messo sopra main) è " +
-  "rosso. Qui sotto ci sono il job, lo step e il log. Riproduci il rosso sul tuo ramo fuso con origin/main, correggilo, " +
-  "committa, poi rimetti in review con update_task(status=\"review\"). La board non rimette in coda la PR finché il ramo non " +
-  "porta un commit nuovo. Resta vietato toccare main.";
-
-/** The instruction for the agent when the realign finds a migration that shares its number with main. */
-const MIGRATION_COLLISION_INSTRUCTION =
-  "Il riallineamento con main ha trovato una migration del tuo ramo con lo stesso numero di una già su main. " +
-  "Rinumerala col prefisso timestamp (`bun run migration:new <slug>`, mai le migration già applicate su main), " +
-  "rigenera il manifest, committa, poi rimetti in review con update_task(status=\"review\").";
-
-/** The instruction for the agent when the branch takes a requirement id that is already taken. */
-const SPEC_ID_COLLISION_INSTRUCTION =
-  "Prima del push ho trovato nel tuo ramo un id di requisito già preso (in openspec/specs o in una change attiva di " +
-  "openspec/changes). Il `reason` nomina l'id e dove vive. Rinumera la TUA definizione nel primo id libero guardando " +
-  "ENTRAMBE le cartelle (`bun run check:req-ids` lo verifica in 0,1 s), aggiorna i suoi @covers, committa, poi " +
-  "rimetti in review con update_task(status=\"review\").";
 
 /**
  * Dal perché-non-è-atterrato a dove-finisce-la-card. Pura, così la regola si
@@ -696,6 +655,23 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     };
     const held = await mergeQueueHold(deps.cardPullRequest ?? readCardPullRequest, repoPath, branch, tip, deps.ejection, rearm);
     return held && { status: "skipped", code: held.code, reason: held.reason, ...("note" in held && held.note ? { note: held.note } : {}) };
+  };
+
+  /** `tip`, when the branch's open pull request points at exactly it and its checks concluded green. */
+  const greenPullRequestHead = async (repoPath: string, branch: string, tip: string): Promise<string | null> => {
+    if (!tip) return null;
+    try {
+      const port = gh();
+      const repo = await port.repo(repoPath);
+      if (!repo.ok) return null;
+      const pr = await port.openPullRequest(repoPath, repo.value, branch);
+      if (!pr.ok || !pr.value || pr.value.headRefOid !== tip) return null;
+      const state = await port.pullRequestState(repoPath, repo.value, pr.value.number);
+      return state.ok && !state.value.checksPending && state.value.checksGreen === true ? tip : null;
+    } catch (err) {
+      log(`[automerge] cannot read the pull request of '${branch}'`, err);
+      return null;
+    }
   };
 
   // Serialize per repo path so two approvals on the same project never run
@@ -1563,6 +1539,8 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
      * and names the commits it would have dropped; the card goes back to its
      * agent, which knows which are its own and rebases onto main.
      */
+    /** Set when the land may only go through the card's pull request: no local merge in its place. */
+    let prOnly = false;
     async function partialLandRefused(cwd: string, own: { total: number; mine: number }, missing: string[] | null): Promise<AutoMergeResult> {
       const shown = (missing ?? []).slice(0, 5);
       const lines: string[] = [];
@@ -1851,6 +1829,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
         }
         // With no local main the pull request is merged outside the board, on the head GitHub
         // has: a realign commit made here would never reach it.
+        const tipBeforeRealign = (await runGit(repoPath, ["rev-parse", "--verify", "--quiet", `${branch}^{commit}`])).stdout.trim();
         const realign = hasLocalMain ? await realignOnMain() : null;
         if (realign) return realign;
         if (realigned) {
@@ -1931,11 +1910,25 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
         let ownRefs: string[] = [];
         try { ownRefs = deps.ownBranches?.(taskId) ?? []; } catch { ownRefs = []; }
         ownRefs = [...ownRefs, ...(declared?.ownRefs ?? [])];
-        const others = await otherLocalBranches(repoPath, branch, {
+        let others = await otherLocalBranches(repoPath, branch, {
           mainRef: base, runGit, ownRefs,
           // Rounds of this card whose delivery never entered review are not registered on it.
           ownRefPrefixes: [`claude/card-${taskId.slice(0, 8)}-`],
         });
+        /**
+         * «Which commits are this card's?» is never asked back to the agent when its pull request
+         * is open and green on this very tip: the card is approved, so GitHub merges that head.
+         * From then on nothing is merged locally (`prOnly`): only what the pull request's CI saw.
+         */
+        const landsByPullRequest = async (): Promise<boolean> => {
+          const head = await greenPullRequestHead(repoPath, branch, tipBeforeRealign);
+          if (!head) return false;
+          prOnly = true;
+          // A realign commit made just now is not on the pull request: its head is what lands.
+          pinnedSha = head;
+          return true;
+        };
+        if (others === null && (await landsByPullRequest())) others = [];
         if (others === null) {
           return {
             status: "skipped", code: "unisolable",
@@ -1948,7 +1941,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
         // below is skipped, but the own-commit count still leaves out the pruning
         // residue commit while the merge carries it. The automatic land publishes
         // the measured tree only, so it compares the two counts either way.
-        if (others.length === 0 && delivery?.noRealign) {
+        if (others.length === 0 && delivery?.noRealign && !prOnly) {
           const mine = await countOwnCommits(repoPath, branch, { mainRef: base, runGit, others });
           const total = Number(ahead.stdout.trim());
           if (mine === null || !Number.isFinite(total) || total !== mine) {
@@ -1963,13 +1956,16 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
         if (others.length > 0) {
           const mine = await countOwnCommits(repoPath, branch, { mainRef: base, runGit, others });
           const total = Number(ahead.stdout.trim());
-          if (mine === null) {
+          if ((mine === null || (total > 0 && mine === 0)) && (await landsByPullRequest())) {
+            // The whole range lands, so the attribution gate below reads all of it.
+            others = [];
+          } else if (mine === null) {
             return {
               status: "skipped", code: "unisolable",
               reason: `git non ha saputo dire quali dei commit di '${branch}' siano di questa card: non pubblico un ramo che non so leggere`,
             };
           }
-          if (Number.isFinite(total) && total > 0 && mine === 0) {
+          if (!prOnly && Number.isFinite(total) && total > 0 && mine === 0) {
             return {
               status: "skipped", code: "unisolable",
               reason:
@@ -1979,11 +1975,11 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
                 `Guarda con \`git log --oneline ${base}..${branch}\`, poi cancella il ramo di troppo o cherry-picka a mano`,
             };
           }
-          if (Number.isFinite(total) && total > mine) {
+          if (!prOnly && mine !== null && Number.isFinite(total) && total > mine) {
             // Mixed by ancestry: whether it is mixed by CONTENT is asked on a
             // clean main checkout, right before the merge (`foreignNotOnMain`).
             onlyOwn = { total, mine, others };
-            if (delivery?.noRealign) {
+            if (delivery?.noRealign && !(await landsByPullRequest())) {
               return {
                 status: "skipped", code: "not-as-measured",
                 reason:
@@ -2106,6 +2102,12 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
             }
             // "no-pr", "head-differs", "base-differs", "main-ahead" or a refusal: nothing GitHub can merge as is, fall through to the local merge.
           }
+          if (prOnly) {
+            return {
+              ok: false, code: "pull-request-land-failed",
+              reason: `'${branch}' porta commit che non risultano solo di questa card, quindi atterra solo dalla sua pull request, e GitHub adesso non l'ha presa${realigned ? ` (${realigned})` : ""}. Riprova il land`,
+            };
+          }
           const merge = await runGit(cwd, ["merge", "--no-ff", "-m", mergeMsg, mergeRef()]);
           if (merge.code === 0) return { ok: true };
           // Read BEFORE the abort, which clears the unmerged entries.
@@ -2167,7 +2169,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
             }
             if (onlyOwn) {
               const missing = await foreignNotOnMain(wtPath, onlyOwn);
-              if (missing === null || missing.length > 0) return await partialLandRefused(wtPath, onlyOwn, missing);
+              if ((missing === null || missing.length > 0) && !(await landsByPullRequest())) return await partialLandRefused(wtPath, onlyOwn, missing);
             }
             const stopped = await lookBeforeMerge(wtPath);
             if (stopped) return stopped;
@@ -2236,7 +2238,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
           // isolated worktree instead, never on `cwd` itself.
           if (onlyOwn) {
             const missing = await foreignNotOnMainIsolated(cwd, onlyOwn);
-            if (missing === null || missing.length > 0) return partialLandRefused(cwd, onlyOwn, missing);
+            if ((missing === null || missing.length > 0) && !(await landsByPullRequest())) return partialLandRefused(cwd, onlyOwn, missing);
           }
           const stopped = await lookBeforeMerge(cwd);
           if (stopped) return stopped;
@@ -2280,7 +2282,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
           if (diverged) return diverged;
           if (onlyOwn) {
             const missing = await foreignNotOnMain(wtPath, onlyOwn);
-            if (missing === null || missing.length > 0) return await partialLandRefused(wtPath, onlyOwn, missing);
+            if ((missing === null || missing.length > 0) && !(await landsByPullRequest())) return await partialLandRefused(wtPath, onlyOwn, missing);
           }
           const stopped = await lookBeforeMerge(wtPath);
           if (stopped) return stopped;
