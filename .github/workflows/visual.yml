@@ -6,21 +6,20 @@
 # made here is valid on every PR and on no other machine (the e2e shards never
 # see tests/visual: the two projects exist only with E2E_VISUAL=1).
 #
-#   compare      on every PR that touches the client: invariants + screenshots.
-#                Red uploads expected/actual/diff and `publish` puts them in a
-#                PR comment, inline, for the eye.
-#   update       `bun run test:visual:update` (scripts/visual-update.sh):
-#                dispatches update=true here, downloads the new baselines and
-#                pushes them from the developer's machine, so the PR CI runs.
-#                The `aggiorna-screenshot` label regenerates only (see publish).
-#   regenerate   a card branch (`topics/*`) that touched client/src or tests/visual
-#                and whose compare is red with PIXEL diffs gets ONLY the differing
-#                baselines (--update-snapshots=changed, listed in the commit and the PR) regenerated here and committed on the branch
-#                only if every changed screen is declared in tests/visual/expected-changes.txt (else the red stays), with the repo deploy key (MAIN_PUSH_DEPLOY_KEY): unlike the bot
-#                token, a deploy-key push starts the PR CI again, so the next
-#                compare runs on the new baselines with nobody in between. A red
-#                with no diff png (an invariant) never regenerates; a branch whose
-#                last commit is already a regeneration does not loop; no key = off.
+# ONLY MAIN WRITES BASELINES. A pull request that committed its own png conflicted
+# with every other one touching the same screen, and each conflict was another
+# round of CI (card d17dde13). Regenerating inside the merge group was ruled out:
+# the queue merges the very sha it tested, so nothing written there reaches main.
+#
+#   screens   every PR that touches the client: invariants + screenshots. On a red,
+#             main is rendered too and the PR is compared with it; it is green only
+#             if every screen it changes is declared in tests/visual/expected/ (or
+#             the PR carries `aggiorna-screenshot`). See scripts/visual-pr.sh.
+#   publish   before / after / diff of the PR's change in a PR comment, green or red.
+#   refresh   on main after a merge: rewrites the declared baselines and pushes them
+#             when the merge queue is empty; the schedule retries. An undeclared
+#             screen turns it red. Run by hand with update=true to accept all.
+#             See scripts/visual-refresh.sh.
 #
 # The PR code runs only in `screens`, with a read-only token. `publish` runs no
 # code of the change: it moves png files and talks to the API.
@@ -33,39 +32,54 @@ on:
       - "client/**"
       - "tests/visual/**"
       - "playwright.config.ts"
+      - "scripts/visual-*"
       - ".github/workflows/visual.yml"
+  push:
+    branches: [main]
+    paths:
+      - "client/**"
+      - "tests/visual/**"
+      - "playwright.config.ts"
+      - "scripts/visual-*"
+      - ".github/workflows/visual.yml"
+  schedule:
+    - cron: "17,47 * * * *"
   workflow_dispatch:
     inputs:
       update:
-        description: "Rewrite the baselines and commit them on the branch"
+        description: "On main: rewrite every baseline that differs, declared or not"
         type: boolean
         default: false
 
 concurrency:
   # Another label (`rilascio`, ...) gets a group of its own: it must not cancel a real run.
   group: visual-${{ github.head_ref || github.ref }}-${{ github.event.action == 'labeled' && github.event.label.name != 'aggiorna-screenshot' && github.run_id || 'screens' }}
-  cancel-in-progress: true
+  # On main a run is never killed by the next merge, or a busy day would write no baseline at all.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   # Every build and server in this job shows this number instead of package.json:
   # a release bump would otherwise change pixels on every screen with the version.
   TOPICS_PINNED_APP_VERSION: 0.0.0-test
-  UPDATE: ${{ (github.event_name == 'workflow_dispatch' && inputs.update) || (contains(github.event.pull_request.labels.*.name, 'aggiorna-screenshot') && !startsWith(github.head_ref, 'topics/')) }}
-  # On a card branch the label does not switch the comparison off: `screens` compares, and `regenerate` commits the baselines it finds different.
-  LABEL_AUTHORISES: ${{ contains(github.event.pull_request.labels.*.name, 'aggiorna-screenshot') && startsWith(github.head_ref, 'topics/') }}
 
 jobs:
   screens:
     # A label other than ours changes nothing on screen: skip, do not re-run.
-    if: ${{ github.event.action != 'labeled' || github.event.label.name == 'aggiorna-screenshot' }}
+    if: ${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'aggiorna-screenshot') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # A red renders main as well: two builds and up to four passes.
+    timeout-minutes: 30
     container:
       image: mcr.microsoft.com/playwright:v1.60.0-noble
     permissions:
       contents: read
+    outputs:
+      changed: ${{ steps.pictures.outputs.changed }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          # HEAD^1 (main) is rendered too when the screens differ.
+          fetch-depth: 2
       - name: Tools the image lacks (setup-bun unzips, node-pty compiles)
         run: apt-get update -qq && apt-get install -y -qq unzip build-essential python3 > /dev/null
       - uses: oven-sh/setup-bun@v2
@@ -86,155 +100,92 @@ jobs:
       - name: Screens
         env:
           HOME: /root
+          LABELLED: ${{ contains(github.event.pull_request.labels.*.name, 'aggiorna-screenshot') }}
         run: |
+          git config --global --add safe.directory '*'
           start=$(date +%s)
-          if [ "$UPDATE" = true ]; then flag=--update-snapshots=all; else flag=; fi
           set +e
-          bun run test:visual $flag --reporter=list
+          bash scripts/visual-pr.sh
           code=$?
           echo "::notice title=visual::$(( $(date +%s) - start ))s, exit $code"
           exit $code
+      - name: Did the PR change a screen?
+        id: pictures
+        if: ${{ !cancelled() }}
+        run: if find visual-diff -name '*.png' 2>/dev/null | grep -q .; then echo "changed=true" >> "$GITHUB_OUTPUT"; fi
       - name: Keep the diff for the PR
-        if: ${{ failure() }}
+        if: ${{ !cancelled() && steps.pictures.outputs.changed == 'true' }}
         uses: actions/upload-artifact@v4
         with:
           name: visual-diff
-          path: test-results/artifacts/**/*.png
+          path: visual-diff/**/*.png
           retention-days: 14
-      - name: Keep the new baselines
-        if: ${{ !cancelled() && env.UPDATE == 'true' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: visual-baselines
-          path: tests/visual/__screenshots__/
-          retention-days: 3
 
-  # The regeneration of a card branch. Same pinned image as `screens`, so the png
-  # are comparable; the PR code runs here with a read-only token, the push is the
-  # next job. `diffs` says whether the red was pixels (artifact `visual-diff` has
-  # a *-diff.png) and not an invariant.
-  regenerate:
-    needs: screens
-    if: ${{ always() && needs.screens.result == 'failure' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'topics/') }}
+  # The schedule only retries a push that had to wait: without a declaration on main there is nothing to build for.
+  pending:
+    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    outputs:
+      work: ${{ steps.look.outputs.work }}
+    steps:
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          declared=$(gh api "repos/$GITHUB_REPOSITORY/contents/tests/visual/expected?ref=main" -q '[.[] | select(.name | endswith(".txt"))] | length')
+          if [ "$GITHUB_EVENT_NAME" != schedule ] || [ "$declared" -gt 0 ]; then echo "work=true" >> "$GITHUB_OUTPUT"; fi
+
+  refresh:
+    needs: pending
+    if: ${{ needs.pending.outputs.work == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     container:
       image: mcr.microsoft.com/playwright:v1.60.0-noble
     permissions:
-      contents: read
-      actions: read
-    outputs:
-      regenerated: ${{ steps.verdict.outputs.regenerated }}
+      contents: write
+      pull-requests: write
     steps:
-      - name: Was the red made of pixel diffs?
-        id: diffs
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          apt-get update -qq && apt-get install -y -qq gh > /dev/null
-          # A tip that is already a regeneration and still red: another one would loop, a person looks.
-          tip=$(gh api "repos/$GITHUB_REPOSITORY/commits/${{ github.event.pull_request.head.sha }}" -q .commit.message | head -1)
-          case "$tip" in "Baseline rifatte dalla CI"*) echo "pixels=false" >> "$GITHUB_OUTPUT"; exit 0 ;; esac
-          # Only a branch that touched client code or the visual tests may move a baseline; one that touched nothing there has a real regression (or flutter) to look at.
-          if ! gh api "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.pull_request.number }}/files" --paginate -q '.[].filename' | grep -Eq '^(client/src/|tests/visual/)'; then echo "pixels=false" >> "$GITHUB_OUTPUT"; exit 0; fi
-          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n visual-diff -D diff || { echo "pixels=false" >> "$GITHUB_OUTPUT"; exit 0; }
-          if find diff -name '*-diff.png' | grep -q .; then echo "pixels=true" >> "$GITHUB_OUTPUT"; else echo "pixels=false" >> "$GITHUB_OUTPUT"; fi
+      - name: gh and ssh (the deploy key push), which the image lacks
+        run: apt-get update -qq && apt-get install -y -qq gh openssh-client > /dev/null
       - uses: actions/checkout@v5
-        if: ${{ steps.diffs.outputs.pixels == 'true' }}
+        with:
+          ref: main
+          # History back to the previous refresh, to find the labelled pull requests since.
+          fetch-depth: 200
       - name: Tools the image lacks (setup-bun unzips, node-pty compiles)
-        if: ${{ steps.diffs.outputs.pixels == 'true' }}
         run: apt-get update -qq && apt-get install -y -qq unzip build-essential python3 > /dev/null
       - uses: oven-sh/setup-bun@v2
-        if: ${{ steps.diffs.outputs.pixels == 'true' }}
         with:
           bun-version-file: .bun-version
       - name: Install deps
-        if: ${{ steps.diffs.outputs.pixels == 'true' }}
         run: |
           bun install --frozen-lockfile --ignore-scripts
           npm rebuild node-pty
           bun run scripts/fix-node-pty-exec-bit.ts
           cd client && bun install --frozen-lockfile
+      - name: Image and lockfile agree on Playwright
+        run: |
+          want=$(node -p 'require("@playwright/test/package.json").version')
+          test "$want" = 1.60.0 || { echo "::error::bun.lock has Playwright $want, the image 1.60.0: bump both"; exit 1; }
       - name: Build client
-        if: ${{ steps.diffs.outputs.pixels == 'true' }}
         run: bun run build:client
-      - name: Rewrite the baselines
-        if: ${{ steps.diffs.outputs.pixels == 'true' }}
+      - name: Rewrite the baselines on main
         env:
           HOME: /root
-        # `changed` rewrites only the screens that differ: a screen the branch did not move keeps its baseline.
-        run: bun run test:visual --update-snapshots=changed --reporter=list
-      - name: Keep the regenerated baselines
-        id: verdict
-        if: ${{ steps.diffs.outputs.pixels == 'true' }}
+          GH_TOKEN: ${{ github.token }}
+          MAIN_PUSH_DEPLOY_KEY: ${{ secrets.MAIN_PUSH_DEPLOY_KEY }}
+          ACCEPT_ALL: ${{ inputs.update }}
         run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          git status --porcelain tests/visual/__screenshots__ | awk '{print $2}' | sed 's#.*__screenshots__/##' > changed.txt
-          # Only the screens the PR declared (tests/visual/expected-changes.txt) may move; one outside the list is a regression and the red stays.
-          if [ "$LABEL_AUTHORISES" = true ] || bun run scripts/visual-expected.ts changed.txt tests/visual/expected-changes.txt > verdict.json; then
-            echo "regenerated=true" >> "$GITHUB_OUTPUT"
-            mkdir -p out/shots out/list
-            while read -r f; do mkdir -p "out/shots/$(dirname "$f")"; cp "tests/visual/__screenshots__/$f" "out/shots/$f"; done < changed.txt
-            cp changed.txt out/list/changed.txt
-          else
-            echo "::warning title=Baseline non rifatte::schermi cambiati fuori da tests/visual/expected-changes.txt: $(cat verdict.json)"
-          fi
-      - uses: actions/upload-artifact@v4
-        if: ${{ steps.verdict.outputs.regenerated == 'true' }}
-        with:
-          name: visual-regenerated-list
-          path: out/list/changed.txt
-          retention-days: 3
-      - uses: actions/upload-artifact@v4
-        if: ${{ steps.verdict.outputs.regenerated == 'true' }}
-        with:
-          name: visual-regenerated
-          path: out/shots/
-          retention-days: 3
-
-  commit-baselines:
-    needs: regenerate
-    if: ${{ always() && needs.regenerate.outputs.regenerated == 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      actions: read
-      pull-requests: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      BRANCH: ${{ github.head_ref }}
-      MAIN_PUSH_DEPLOY_KEY: ${{ secrets.MAIN_PUSH_DEPLOY_KEY }}
-    steps:
-      - name: Commit the baselines on the card branch
-        run: |
-          [ -n "$MAIN_PUSH_DEPLOY_KEY" ] || { echo "::warning title=Baseline non rifatte::MAIN_PUSH_DEPLOY_KEY manca: senza chiave il push del bot non farebbe ripartire la CI. Usa bun run test:visual:update."; exit 0; }
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "$MAIN_PUSH_DEPLOY_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
-          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
-          git clone -q --depth 50 --branch "$BRANCH" "git@github.com:${GITHUB_REPOSITORY}.git" repo
-          cd repo
-          # A push after this run started means the baselines are about an older tree: skip, the new push has its own run.
-          [ "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}" ] || { echo "branch moved since this run: nothing committed"; exit 0; }
-          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n visual-regenerated -D /tmp/new
-          # The artifact holds the whole folder, but only the files that differ from the tip end up in the commit.
-          cp -R /tmp/new/. tests/visual/__screenshots__/
-          # The declaration is spent with the baselines: only comment lines stay, so what lands on main is empty and cannot authorise the same screens for a later PR.
-          grep -E '^[[:space:]]*(#|$)' tests/visual/expected-changes.txt > /tmp/expected.txt && cp /tmp/expected.txt tests/visual/expected-changes.txt
-          git add -A tests/visual/__screenshots__ tests/visual/expected-changes.txt
-          git diff --cached --quiet && { echo "baselines already current"; exit 0; }
-          # The list is read BEFORE the commit: after it the index is empty.
-          changed=$(git diff --cached --name-only -- tests/visual/__screenshots__ | sed 's#.*__screenshots__/##' | sed 's/^/- /')
-          git -c user.name="visual-bot" -c user.email="visual-bot@users.noreply.github.com" commit -qm "Baseline rifatte dalla CI" -m "Schermi cambiati in modo voluto dalla card:"$'\n'"$changed"
-          git push -q origin "HEAD:$BRANCH"
-          pr=$(gh pr list -R "$GITHUB_REPOSITORY" --head "$BRANCH" --json number -q '.[0].number')
-          # The request is spent with the baselines: it must not follow the card to its next pull request.
-          [ -z "$pr" ] || gh pr edit "$pr" -R "$GITHUB_REPOSITORY" --remove-label aggiorna-screenshot || true
-          [ -z "$pr" ] || gh pr comment "$pr" -R "$GITHUB_REPOSITORY" --body "Baseline rifatte dalla CI su questo ramo, solo per questi schermi (prima/dopo/diff nel commento sopra). Il confronto riparte da solo sul commit nuovo."$'\n\n'"$changed"
+          git config --global --add safe.directory '*'
+          bash scripts/visual-refresh.sh
 
   publish:
     needs: screens
-    if: ${{ always() && needs.screens.result != 'skipped' && needs.screens.result != 'cancelled' && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    if: ${{ always() && needs.screens.outputs.changed == 'true' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -243,41 +194,28 @@ jobs:
       actions: read
     env:
       GH_TOKEN: ${{ github.token }}
-      BRANCH: ${{ github.head_ref || github.ref_name }}
+      BRANCH: ${{ github.head_ref }}
     steps:
-      # The bot does NOT commit: GitHub holds every pull_request run started by a
-      # github-actions push in «action_required», so a bot commit would leave the PR
-      # without CI. The label only regenerates; `bun run test:visual:update` (or
-      # scripts/visual-update.sh) downloads these and pushes them as a person.
-      - name: Say where the new baselines are
-        if: ${{ needs.screens.result == 'success' && env.UPDATE == 'true' }}
-        run: |
-          pr=$(gh pr list -R "$GITHUB_REPOSITORY" --head "$BRANCH" --json number -q '.[0].number')
-          [ -n "$pr" ] || exit 0
-          gh pr edit "$pr" -R "$GITHUB_REPOSITORY" --remove-label aggiorna-screenshot || true
-          gh pr comment "$pr" -R "$GITHUB_REPOSITORY" --body "Baseline rigenerate nella run $GITHUB_RUN_ID (artifact \`visual-baselines\`). Per committarle: \`bun run test:visual:update\` dal ramo."
       - name: Put the diff in the PR
-        if: ${{ needs.screens.result == 'failure' }}
         run: |
           # The first push creates the branch, so `pull` has nothing to pull yet: under `bash -e` that killed the step.
           set -x
-          pr=$(gh pr list -R "$GITHUB_REPOSITORY" --head "$BRANCH" --json number -q '.[0].number')
-          [ -n "$pr" ] || { echo "no PR for $BRANCH"; exit 0; }
+          pr=${{ github.event.pull_request.number }}
           gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n visual-diff -D diff || { echo "no diff png (red before any comparison)"; exit 0; }
-          find diff -name '*-diff.png' | grep -q . || { echo "red before any pixel comparison: the test log says why"; exit 0; }
+          find diff -name '*-diff.png' | grep -q . || { echo "no pixel comparison to show: the test log says why"; exit 0; }
           dir="pr-$pr/${GITHUB_SHA::8}"
           gh auth setup-git
           git clone -q --depth 1 --branch visual-diffs "https://github.com/${GITHUB_REPOSITORY}.git" store 2>/dev/null || {
             git init -q store && git -C store checkout -q --orphan visual-diffs
             git -C store remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
           }
-          body="<!-- visual-diff -->"$'\n'"### Schermi cambiati"$'\n\n'"Se il cambio è voluto: label \`aggiorna-screenshot\` (o \`bun run test:visual:update\`). Se non lo è, il rosso è giusto."$'\n'
+          body="<!-- visual-diff -->"$'\n'"### Changed screens"$'\n\n'"Compared with main as it draws now. If the change is wanted, declare the screens in \`tests/visual/expected/<branch>.txt\` (or add the \`aggiorna-screenshot\` label); if it is not, the red is right. Do not commit the pngs: main rewrites them after the merge."$'\n'
           while IFS= read -r d; do
             base=$(basename "$d" -diff.png); src=$(dirname "$d"); proj=$(echo "$src" | grep -o 'visual-\(phone\|desktop\)' | head -1)
             mkdir -p "store/$dir/$proj"
             for kind in expected actual diff; do cp "$src/$base-$kind.png" "store/$dir/$proj/$base-$kind.png" 2>/dev/null || true; done
             url="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/visual-diffs/$dir/$proj/$base"
-            body+=$'\n'"**$proj / $base**"$'\n\n'"| prima | dopo | diff |"$'\n'"|---|---|---|"$'\n'"| <img src=\"$url-expected.png\" width=\"260\"> | <img src=\"$url-actual.png\" width=\"260\"> | <img src=\"$url-diff.png\" width=\"260\"> |"$'\n'
+            body+=$'\n'"**$proj / $base**"$'\n\n'"| before | after | diff |"$'\n'"|---|---|---|"$'\n'"| <img src=\"$url-expected.png\" width=\"260\"> | <img src=\"$url-actual.png\" width=\"260\"> | <img src=\"$url-diff.png\" width=\"260\"> |"$'\n'
           done < <(find diff -name '*-diff.png' | sort)
           cd store
           git add -A
