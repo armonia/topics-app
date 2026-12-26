@@ -2260,6 +2260,7 @@ A `user` row written by an agent (`send_chat_message`, `send_to_agent`, an agent
 credential) SHALL be persisted with an `agent-message` mark, and the chat SHALL
 draw its text as markdown, like an answer, not as the person's raw text. The
 text a sub-agent reports at the end of its turn SHALL be drawn as markdown too.
+Both SHALL be drawn in the form of CHAT-AGENTMSG-03.
 
 #### Scenario: An agent's message is stored with its mark
 - **GIVEN** a chat message posted with `fromAgent: true`

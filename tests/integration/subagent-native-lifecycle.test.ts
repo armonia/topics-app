@@ -9,6 +9,7 @@
  * from the end's cause, and the server's shutdown is no outcome.
  * @covers SUBAGENT-11, SUBAGENT-19, SUBAGENT-22
  */
+import { chatRequest } from "../../server/lib/chat-request-test-support";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import { join } from "node:path";
@@ -474,7 +475,7 @@ describe("a normal chat on the engine is untouched", () => {
     expect(r1.at(-1)?.partial).toBeFalsy();
     // A process-exit wake, the body process-exit-wake.ts posts.
     const url = new URL("http://localhost/api/chat");
-    const res = await route(new Request(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sessionKey: NORMAL, messages: [{ role: "user", content: "[Topics] command finished: exit 0" }], processExit: { processId: "p1", exitCode: 0, label: "x" } }) }), url, "/api/chat", "POST");
+    const res = await route(chatRequest(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sessionKey: NORMAL, messages: [{ role: "user", content: "[Topics] command finished: exit 0" }], processExit: { processId: "p1", exitCode: 0, label: "x" } }) }), url, "/api/chat", "POST");
     if (res?.body) { const r = res.body.getReader(); while (!(await r.read()).done) { /* drain */ } }
     await until("wake closed", () => !busy(NORMAL));
     // A Stop mid-turn.

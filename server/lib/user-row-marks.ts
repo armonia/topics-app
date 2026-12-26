@@ -25,7 +25,7 @@
 
 import { NOT_STEERED_ROW } from "./steered-row";
 import type { ContentBlock } from "../types";
-import type { SubagentResultCard } from "../../shared/types";
+import type { MessageParty, MessageRoute, SubagentResultCard } from "../../shared/types";
 import { decodeCol } from "../../shared/message-blob";
 import { MACHINE_ROW_KINDS } from "../../shared/prompt-number";
 
@@ -38,17 +38,21 @@ export interface UserRowOrigin {
   hookAsker?: unknown;
   /** Set when this row is the one resume after our tool budget (`services/goal-continuation.ts`). */
   toolBudgetResume?: unknown;
-  /** True when an agent wrote the row, not a person: it is drawn as a message, with its markdown (CHAT-AGENTMSG-01). */
-  fromAgent?: boolean;
+  /** Who wrote and to whom, worked out by the server (`lib/message-route.ts`). Absent = a person wrote it, or a wake. */
+  route?: MessageRoute;
+  /** The cards whose outcome a wake reports. */
+  cards?: MessageParty[];
   /** True when the board drives this turn (`runHeadlessTurn`). */
   dispatched?: boolean;
   /** The card comments this envelope delivers, when it is a resume. */
   commentIds?: unknown;
   /**
-   * The machine's marks on the chat's last user row, when this row repeats it
-   * word for word (`repeatedRowMarks`). Retry and the resume sweep resend the
-   * text alone, without the fields that marked it: the copy is still the
-   * machine's words. An envelope's copy left unmarked showed them as the
+   * The marks on the chat's last user row, when this row is DECLARED a repeat of
+   * it (`isRepeat`) and repeats it word for word (`repeatedRowMarks`). Retry and
+   * the resume sweep resend the text alone, without the fields that marked it:
+   * the copy is still the machine's words. Undeclared, the same words are a new
+   * message by whoever sends them now: a person who typed «carry on» after an
+   * agent had written it got a row signed by the agent. An envelope's copy left unmarked showed them as the
    * person's and let the machine stop line miss the turn that answered it
    * (fourth review of card 46617a7f); a wake's copy of a command's end read as
    * the person typing it, with an edit button (cross-review of tornata 2c).
@@ -82,6 +86,22 @@ function subagentCards(raw: unknown): SubagentResultCard[] {
     return !!c && typeof c.agentId === "string" && typeof c.name === "string" && typeof c.turn === "number"
       && typeof c.status === "string" && SUBAGENT_STATUSES.has(c.status) && typeof c.text === "string";
   });
+}
+
+/**
+ * What only the server says of a turn it opens by itself. A request from
+ * outside that carries one of these would write a row signed by a sub-agent, a
+ * card or a job that never spoke, so the route drops them from it.
+ */
+const SERVER_FIELDS = ["goalNudge", "hookNudge", "toolBudgetResume", "processExit", "subagentResults", "subagentResultsShown", "cardOutcome", "scheduledJob"] as const;
+
+export function dropServerFields(body: Record<string, unknown>): void {
+  for (const field of SERVER_FIELDS) delete body[field];
+}
+
+/** Does the request say it sends the last message again: Retry (`retry`), or the resume sweep (`ripresa`, `resendOf`)? */
+export function isRepeat(body: Record<string, unknown>, resumeAttempt: number): boolean {
+  return body.retry === true || resumeAttempt > 0 || typeof body.resendOf === "string";
 }
 
 /** A copied mark loses the claim that its row is the wake itself. */
@@ -126,11 +146,14 @@ export function userRowMarks(origin: UserRowOrigin): ContentBlock[] | undefined 
     const ids = Array.isArray(origin.commentIds)
       ? origin.commentIds.filter((id): id is string => typeof id === "string" && id.length > 0)
       : [];
-    blocks.push(ids.length ? { kind: "dispatched-envelope", commentIds: ids } : { kind: "dispatched-envelope" });
+    // A channel's relay dispatches the words of whoever wrote there, and a session may say
+    // `dispatched` too: who wrote the row is on it all the same.
+    const from = origin.route ? { route: origin.route } : {};
+    blocks.push(ids.length ? { kind: "dispatched-envelope", commentIds: ids, ...from } : { kind: "dispatched-envelope", ...from });
   } else if (origin.cardOutcome === true) {
     // A card's outcome or a mail wait: the row IS the wake (SUBAGENT-33), so a
     // nudge or a budget resume after it continues an unattended turn.
-    blocks.push({ kind: "dispatched-envelope", wake: true });
+    blocks.push({ kind: "dispatched-envelope", wake: true, ...(origin.cards?.length ? { cards: origin.cards } : {}) });
   }
   const exit = origin.processExit as { processId?: unknown; exitCode?: unknown; label?: unknown } | null | undefined;
   if (exit && typeof exit === "object" && typeof exit.processId === "string" && exit.processId) {
@@ -145,10 +168,13 @@ export function userRowMarks(origin: UserRowOrigin): ContentBlock[] | undefined 
   }
   const job = origin.scheduledJob as { jobId?: unknown; runId?: unknown } | null | undefined;
   if (job && typeof job === "object" && typeof job.jobId === "string" && job.jobId && typeof job.runId === "string" && job.runId) {
-    blocks.push({ kind: "scheduled-job", jobId: job.jobId, runId: job.runId });
+    blocks.push({ kind: "scheduled-job", jobId: job.jobId, runId: job.runId, ...(origin.route ? { route: origin.route } : {}) });
   }
   const cards = subagentCards(origin.subagentResults);
   if (cards.length) blocks.push(origin.subagentResultsShown === true ? { kind: "subagent-result", results: cards, shown: true, wake: true } : { kind: "subagent-result", results: cards, wake: true });
+  // Another session's words, or a channel's, with their sender: before the copied marks,
+  // because the same text sent again is a new message, by whoever sends it now.
+  if (!blocks.length && origin.route) blocks.push({ kind: "agent-message", route: origin.route });
   // A row that says who wrote it keeps its own word: a real dispatch carries
   // its own ids. Only a bare resend takes the marks of the row it repeats.
   if (!blocks.length && origin.repeats) {
@@ -167,9 +193,6 @@ export function userRowMarks(origin: UserRowOrigin): ContentBlock[] | undefined 
       blocks.push(mark.kind === "dispatched-envelope" ? { kind: "dispatched-envelope" } : withoutWake(mark));
     }
   }
-  // An agent's words: still a `user` row, the role a provider answers, but
-  // not the person's. Only on a row nothing else claimed.
-  if (!blocks.length && origin.fromAgent === true) blocks.push({ kind: "agent-message" });
   return blocks.length ? blocks : undefined;
 }
 
@@ -179,8 +202,8 @@ export function userRowMarks(origin: UserRowOrigin): ContentBlock[] | undefined 
  * one marked row, never a guess from the text: recognising an envelope by its
  * words is the migration's alone.
  */
-/** The marks a bare resend copies: the machine's rows, and the budget resume that continues a turn. */
-const COPIED_KINDS: readonly unknown[] = [...MACHINE_ROW_KINDS, "tool-budget-resume"];
+/** The marks a bare resend copies: the machine's rows, an agent's message with its sender, and the budget resume that continues a turn. */
+const COPIED_KINDS: readonly unknown[] = [...MACHINE_ROW_KINDS, "agent-message", "tool-budget-resume"];
 
 export function repeatedRowMarks(
   db: { query(sql: string): { get(...args: string[]): unknown; all?(...args: string[]): unknown[] } },

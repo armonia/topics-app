@@ -706,6 +706,8 @@ export default defineConfig({
         // The free answer under the question list: the phone is Safari.
         "**/chat-plain-reasoning-and-questions.spec.ts",
         "**/chat-running-action-no-jump.spec.ts",
+        // Three lines of a message between sessions are cut by height and must be three on the engine that ships: line boxes round differently there.
+        "**/session-messages.spec.ts",
         // No hub, or the hub down, leaves no trace: the desktop shell and phone
         // Safari are WebKit, and it is the engine this Mac may film on.
         "**/hub-off.spec.ts",

@@ -23,7 +23,8 @@ import { isMergeWaitAfterFailedLand, MERGE_WAIT_REFUSED } from "../lib/wait-afte
 import { basename } from "node:path";
 import { homedir } from "node:os";
 import type { AppContext, RouteHandler } from "../types";
-import { readableTaskIds, levelFor, meetsLevel } from "../lib/grants-query";
+import { readableTaskIds, levelFor, meetsLevel, hasGrant } from "../lib/grants-query";
+import { partyForGuest, type SharedWith } from "../lib/message-route";
 import { resolvePrincipals } from "../lib/principals";
 import { liveAgentStartCapability, queueDelegatedRun } from "../lib/delegated-agent-start";
 import { budgetShare, capMode, PARKED_WAITED_OUT, type DispatchAdmission, type DispatchMemoryQueueSnapshot, type GlobalDispatchCap } from "../../shared/board";
@@ -403,7 +404,8 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
       // entry gate so far, never as a real route).
       const loaded = svc.get(idTask);
       if (!loaded) return json({ error: "task not found", code: "not_found" }, 404);
-      return json({ ...loaded.task, comments: loaded.comments });
+      const shared: SharedWith = (type, id) => hasGrant(ctx.db, guestPrincipals, type, id);
+      return json({ ...loaded.task, comments: loaded.comments.map((c) => (c.sender ? { ...c, sender: partyForGuest(c.sender, shared) } : c)) });
     }
 
     const isSession = pathname.startsWith("/api/sessions/");

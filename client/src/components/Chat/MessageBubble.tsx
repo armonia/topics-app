@@ -4,14 +4,19 @@ import { Copy, Check, Pin, Brain, Pencil, ChevronLeft, ChevronRight, Clock, Rota
 import { ReasoningOriginalButton } from './ReasoningOriginalButton';
 import { reasoningTextsOf } from './reasoningTexts';
 import { backgroundNoticeOf, processExitOf, subagentResultOf } from './machineRow';
-import { SubAgentResultRow } from './SubAgentResultCard';
+import { ReceivedMessages } from './ReceivedMessages';
+import { ShownResultsLine } from './ShownResultsLine';
+import { AnsweredPeersContext } from './answeredPeersContext';
+import { holdsSessionMessage, receivedEntries } from './sessionMessageEntry';
+import type { SessionRunItem } from './sessionRuns';
 import { ProcessExitRow } from './ProcessExitRow';
 import { BackgroundNoticeLine } from './BackgroundNoticeLine';
 import type { Topic, ChatMessage, WSMessage } from '../../types';
 import type { PlanDecisionHandler } from './planDetection';
 import { MessageMetaFooter } from './MessageMetaFooter';
 import { isWorkOnlyAssistant } from './coalesceToolRun';
-import { MessageContent } from '../MessageContent';
+import { MessageContent, markdownComponents } from '../MessageContent';
+import { MessageMarkdownContext } from './messageMarkdownContext';
 import { TurnActivityIndicator } from '../MessageParts';
 import { runningToolLabel } from './runningToolLabel';
 import { isAwaitingHuman } from '../../../../shared/types';
@@ -103,7 +108,7 @@ const getDateSeparator = (ts: string, prevTs: string | undefined, tr: (key: stri
 };
 
 interface MessageBubbleProps {
-  msg: ChatMessage;
+  msg: SessionRunItem;
   prev?: ChatMessage;
   idx: number;
   topic: Topic;
@@ -137,6 +142,8 @@ interface MessageBubbleProps {
   /** Which prompt of the person this bubble is in the whole thread («#50»),
    *  or undefined when it is not a person prompt or is not known yet. */
   promptNumber?: number;
+  /** The sessions whose messages opened this answer's turn (`answeredPeers`). */
+  answers?: readonly string[];
   /** The message just came in while the list was on screen: its row plays the
    *  entrance. False for every row of history (see `messageEntrance.ts`). */
   entering?: boolean;
@@ -158,6 +165,20 @@ function FoldWork({ fold, msg, children }: { fold: boolean; msg: ChatMessage; ch
   );
 }
 
+
+const NO_ANSWERS: readonly string[] = [];
+
+/** pointer-events-none: purely decorative; must never win hit-tests against the
+ *  floating message-action toolbars that overlap this row. */
+function DateDivider({ label }: { label: string }) {
+  return (
+    <div className="flex items-center gap-3 my-3 pointer-events-none">
+      <div className="flex-1 h-px bg-app-border" />
+      <span className="text-mini font-medium text-app-text-muted uppercase tracking-wider">{label}</span>
+      <div className="flex-1 h-px bg-app-border" />
+    </div>
+  );
+}
 
 export const MessageBubble = memo(function MessageBubble({
   msg,
@@ -181,6 +202,7 @@ export const MessageBubble = memo(function MessageBubble({
   onRetry,
   isLast,
   promptNumber,
+  answers = NO_ANSWERS,
   entering,
 }: MessageBubbleProps) {
   const tr = useT();
@@ -215,6 +237,11 @@ export const MessageBubble = memo(function MessageBubble({
       || (msg.toolCalls ?? []).some((tc) => isAwaitingHuman(tc.status))
     ),
     [liveTurn, msg.blocks, msg.toolCalls],
+  );
+
+  const wide = useMemo(
+    () => msg.role === 'assistant' && (messageHasView(msg.blocks, msg.toolCalls) || holdsSessionMessage(msg)),
+    [msg],
   );
 
   const grouped = idx > 0 && prev && prev.role === msg.role && msg.timestamp && prev.timestamp && (new Date(msg.timestamp).getTime() - new Date(prev.timestamp).getTime() < 120000);
@@ -340,6 +367,20 @@ export const MessageBubble = memo(function MessageBubble({
   const backgroundNotice = backgroundNoticeOf(msg.blocks);
   if (backgroundNotice) return <BackgroundNoticeLine notice={backgroundNotice} />;
 
+  // WHAT ANOTHER SESSION WROTE IS NOT THE PERSON'S EITHER: a chat, a card, a
+  // channel, a sub-agent's result, an automation. One row, the same for all of
+  // them, and never a bubble (CHAT-AGENTMSG-03).
+  if (msg.sessionRun || receivedEntries(msg)) {
+    return (
+      <div ref={bubbleRef}>
+        {dateSep && <DateDivider label={dateSep} />}
+        <MessageMarkdownContext.Provider value={markdownComponents}>
+          <ReceivedMessages msg={msg} fontSize={fontSize} answers={answers} pinned={isPinned} onTogglePin={onTogglePin} onReply={onReply} />
+        </MessageMarkdownContext.Provider>
+      </div>
+    );
+  }
+
   // THE BOARD'S ENVELOPE TALKS, IT DOES NOT IMPERSONATE. The row itself lives
   // in `DispatchEnvelopeRow`, shared with the card's conversation: two surfaces
   // draw it, and a service line that looks different in each is a second thing
@@ -353,11 +394,9 @@ export const MessageBubble = memo(function MessageBubble({
   const processExit = processExitOf(msg.blocks);
   if (processExit) return <ProcessExitRow messageId={msg.id} block={processExit} content={msg.content} />;
 
-  // The results of the sub-agents this chat spawned: cards, whether the row
-  // woke the chat (`user`) or could not (`assistant`). See
-  // server/services/subagent-wake.ts.
-  const subagentResult = subagentResultOf(msg.blocks);
-  if (subagentResult) return <SubAgentResultRow messageId={msg.id} block={subagentResult} />;
+  // The late wake of a provider hold: its results are already above.
+  const shownResults = subagentResultOf(msg.blocks);
+  if (shownResults) return <ShownResultsLine messageId={msg.id} block={shownResults} />;
 
   return (
     <div
@@ -405,16 +444,7 @@ export const MessageBubble = memo(function MessageBubble({
       // perdono un clic.
       onClick={() => { if (longPress.consumeClick()) return; }}
     >
-      {/* Date separator */}
-      {dateSep && (
-        // pointer-events-none: purely decorative; must never win hit-tests
-        // against the floating message-action toolbars that overlap this row.
-        <div className="flex items-center gap-3 my-3 pointer-events-none">
-          <div className="flex-1 h-px bg-app-border" />
-          <span className="text-mini font-medium text-app-text-muted uppercase tracking-wider">{dateSep}</span>
-          <div className="flex-1 h-px bg-app-border" />
-        </div>
-      )}
+      {dateSep && <DateDivider label={dateSep} />}
 
       <div
         className={`group flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'} ${!grouped && entering ? 'message-appear' : ''} ${grouped && isCompact ? 'mt-0.5' : ''}`}
@@ -443,7 +473,7 @@ export const MessageBubble = memo(function MessageBubble({
           // Only the user's own messages are boxed into a bubble, so only
           // they need the 85% cap to look like a bubble; assistant replies
           // have no card to constrain and get the full row width instead.
-          className={`relative flex flex-col min-w-0 ${msg.role === 'assistant' && messageHasView(msg.blocks, msg.toolCalls) ? 'w-full' : ''}`}
+          className={`relative flex flex-col min-w-0 ${wide ? 'w-full' : ''}`}
           // Same cap on the phone. It used to be `calc(100vw - 5rem)` there,
           // from when the sidebar sat beside the chat on a phone: with the
           // sidebar now an overlay it only took 64px off every reply, and a
@@ -573,6 +603,7 @@ export const MessageBubble = memo(function MessageBubble({
               <TurnHeaderContext.Provider value={turnHeader}>
               <FoldWork fold={foldWork} msg={msg}>
               <MediaSizesContext.Provider value={msg.mediaSizes}>
+              <AnsweredPeersContext.Provider value={answers}>
               <MessageContent
                 content={msg.content}
                 role={msg.role}
@@ -586,6 +617,7 @@ export const MessageBubble = memo(function MessageBubble({
                 messageId={msg.id}
                 runnable
               />
+              </AnsweredPeersContext.Provider>
               </MediaSizesContext.Provider>
               </FoldWork>
               </TurnHeaderContext.Provider>

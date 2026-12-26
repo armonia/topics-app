@@ -1,3 +1,6 @@
+import { blocksForGuest } from "../lib/message-route";
+import { hasGrant } from "../lib/grants-query";
+import { resolvePrincipals } from "../lib/principals";
 import { insertChatTools, LIMITED_CHAT_PROVIDER, requestedChatTools } from "../lib/chat-tools";
 import { restoreToolCallsFromBlocks } from "../utils";
 import { worktreeRootsFor } from "../lib/worktree-roots";
@@ -1299,7 +1302,12 @@ export function createTopicsRouter(
         // A partial goes out whole and `hydrateMessageBodies` does not rebuild its
         // toolCalls from the blocks (the fat read did, for every row).
         for (const m of window) if (m.partial) restoreToolCallsFromBlocks(m);
-        const result = leanMessagesForWire(window).map((m) => ({ ...m, ...messageQuotaField(db, m, topic.provider) }));
+        const reader = ctx.requestIdentity?.(req);
+        const principals = reader?.role === "guest" ? resolvePrincipals(ctx.db, reader.deviceId ?? "").list : null;
+        const readable = principals
+          ? window.map((m) => (m.blocks ? { ...m, blocks: blocksForGuest(m.blocks, (type, id) => hasGrant(ctx.db, principals, type, id)) } : m))
+          : window;
+        const result = leanMessagesForWire(readable).map((m) => ({ ...m, ...messageQuotaField(db, m, topic.provider) }));
 
         return json({ messages: result, total, topicName: topic.name });
       }

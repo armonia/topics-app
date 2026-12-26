@@ -1,6 +1,6 @@
 /** Sub-agent tools: spawn_agent, send_to_agent, read_agent, list_agents, stop_agent. */
 import { httpJson } from "./topics-http";
-import { subagentWakeText } from "../services/subagent-wake";
+import { subagentWakeText } from "../lib/subagent-wake-text";
 import type { SubAgentResult } from "../lib/subagent-result";
 import type { ParsedArgs } from "./topics-http";
 
