@@ -139,7 +139,8 @@ export type SideCallPurpose =
   | "readable-view"
   | "topics-check"
   | "backlog-triage"
-  | "review-ask-classifier";
+  | "review-ask-classifier"
+  | "permission-reviewer";
 
 export interface CompletionResult {
   content: string;
@@ -315,6 +316,8 @@ export interface StreamHandler {
    * `system/api_retry` lines.
    */
   onRetry?: (info: { attempt: number; maxAttempts: number; delayMs: number; reason: string }) => void;
+  /** The API refused the call, said at once: `onRetry` follows once the plan's windows are read, which can take seconds. Native runtime only. */
+  onRefused?: (reason: string) => void;
   /**
    * Tool finished. `isError = true` means the tool reported a failure (Claude
    * SDK's `tool_result.is_error`). Default false; existing callers that pass

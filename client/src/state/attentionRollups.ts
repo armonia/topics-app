@@ -10,14 +10,17 @@
 import type { Topic, TerminalSessionInfo } from '../types';
 import type { Pane, SpaceMeta } from './pane/types';
 import { resolvePaneSpace } from './pane/reducers/spaces';
+import { cardsById } from '../lib/cardsById';
 import { getTerminalSessionFromPaneId } from './pane/adapters';
 import { liveTopicsOfProject } from './projectAttentionIndex';
 import { attentionOf, rollupAttention, type AttentionRows, type AttentionTier, type SubjectAttention } from './attention';
 import { TASK_SUBJECT_PREFIX, terminalSubject, topicSubject } from '../../../shared/attention';
 import { trayLitReason, type TrayLitReason } from '../../../shared/tray-board';
+import { projectFolderOf } from './projectRoots';
 
 function terminalBelongsToProject(cwd: string, projectPath: string): boolean {
-  return cwd === projectPath || cwd.startsWith(projectPath + '/');
+  const folder = projectFolderOf(cwd);
+  return folder === projectPath || folder.startsWith(projectPath + '/');
 }
 
 /** One child of a project that is lit, with the name its row carries. */
@@ -51,6 +54,11 @@ export function projectChildSubjects(
     out.push({ subject: terminalSubject(ts.id), kind: 'terminal', id: ts.id, name: ts.name || ts.type || 'Terminal' });
   }
   return out;
+}
+
+/** The live chats of a project, sub-agents included: whose questions its closed row and tab add up. */
+export function projectChatIds(projectPath: string, topics: Record<string, Topic>): string[] {
+  return projectChildSubjects(projectPath, topics, []).map((c) => c.id);
 }
 
 /** The lit children of a project, by name: the tooltip and the tab's accessible name say who. */
@@ -149,13 +157,12 @@ export function boardLitCards(
   /** One board, several (a parent plus the projects merged into it), or null for every board. */
   projectId: string | readonly string[] | null,
 ): BoardLitCard[] {
-  const byId = new Map<string, BoardCardRef>();
-  for (const c of cards ?? []) byId.set(c.id, c);
   const out: BoardLitCard[] = [];
   for (const [subject, row] of rows) {
     if (!subject.startsWith(TASK_SUBJECT_PREFIX)) continue;
     const id = subject.slice(TASK_SUBJECT_PREFIX.length);
-    const known = byId.get(id);
+    // The server writes both on every card's row: the feed is asked only for one that lacks them.
+    const known = cards && (row.projectId == null || row.cardTitle == null) ? cardsById(cards).get(id) : undefined;
     const project = row.projectId ?? known?.projectId ?? null;
     if (projectId !== null && !(typeof projectId === 'string' ? project === projectId : project !== null && projectId.includes(project))) continue;
     const attention = attentionOf(rows, subject);

@@ -90,12 +90,14 @@ async function settle(page: Page, shape: ScreenShape = IPHONE) {
  * The picture starts only when the page is still. toHaveScreenshot stops CSS
  * animations, but not what moves through JS (a sheet pushed by a spring or rAF):
  * Still = no running animation and every box in the same place for 2 frames.
+ * One driven by the scroll (MENU-05) always reads "running" but moves only with
+ * the scroll: it is not waited for.
  */
 async function waitStill(page: Page) {
   await page.waitForFunction(
     () => {
       const w = window as unknown as { __still?: { sig: string; frames: number } };
-      const running = document.getAnimations().some((a) => a.playState === "running" && a.effect?.getComputedTiming().iterations !== Infinity);
+      const running = document.getAnimations().some((a) => a.playState === "running" && a.timeline === document.timeline && a.effect?.getComputedTiming().iterations !== Infinity);
       const sig = Array.from(document.querySelectorAll("body *"), (el) => {
         const r = el.getBoundingClientRect();
         return `${r.x | 0},${r.y | 0},${r.width | 0},${r.height | 0}`;

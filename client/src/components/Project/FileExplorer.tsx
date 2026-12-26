@@ -1,3 +1,4 @@
+import '../../lib/i18n-code-words';
 import { useState, useEffect, useMemo, useCallback, useRef, Suspense, forwardRef, useImperativeHandle, memo } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronRight, Folder, RefreshCw, FilePlus, FolderPlus, Pencil, Trash2, ChevronsDownUp, Copy, FileText, ExternalLink } from 'lucide-react';
@@ -23,7 +24,7 @@ import { SkeletonRows } from '../Shared/Skeleton';
 import { lazyWarm } from '../../lib/lazyWarm';
 import { loadEditorTabs } from '../../state/pane/panePreload';
 import { fileTreeClaimsDrag } from './fileTreeDrag';
-import { revealOffered } from '../../lib/revealInFinder';
+import { revealLabelKey, revealOffered } from '../../lib/revealInFinder';
 import { shellKind } from '../../lib/shell';
 import { serverHttpBase } from '../../lib/shell/net';
 import { errMessage } from '../../lib/errMessage';
@@ -158,6 +159,7 @@ function InlineInput({ depth, icon, onSubmit, onCancel }: {
 // recursive `<TreeNode>` below must reach the memoized component, not the bare
 // function a named function expression would bind.
 const TreeNode = memo(function TreeNodeRow({ node, depth, selectedPath, expandedDirs, loadingDirs, expandedOverflow, onToggleDir, onExpandOverflow, onSelectFile, focusedPath, onContextMenu, renamingPath, onRenameSubmit, onRenameCancel, newItemParent, newItemType, onNewItemSubmit, onNewItemCancel, gitFileMap, gitDirSet, selectedPaths, cutPaths, dragOverPath, isExternalDrag, onDragStart, onDragOver, onDragEnter, onDragLeave, onDrop, onDragEnd, onNewFile, onNewFolder, onCollapseDir }: TreeNodeProps) {
+  const tr = useT();
   // Il menu dei file esisteva solo col tasto destro: da telefono rinomina,
   // duplica e cestina erano irraggiungibili. Stesso gesto del resto dell'app.
   const { isTouch } = useMobile();
@@ -348,14 +350,14 @@ const TreeNode = memo(function TreeNodeRow({ node, depth, selectedPath, expanded
             {isDir && (
               <div className={`ml-auto flex items-center gap-0.5 flex-shrink-0 ${dirActionsReveal}`}
                    onClick={e => e.stopPropagation()}>
-                <button onClick={() => onNewFile?.(node.path)} className="p-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10 text-app-text-tertiary" title="New File">
+                <button onClick={() => onNewFile?.(node.path)} className="p-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10 text-app-text-tertiary" title={tr('names.newFile')}>
                   <FilePlus size={12} />
                 </button>
-                <button onClick={() => onNewFolder?.(node.path)} className="p-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10 text-app-text-tertiary" title="New Folder">
+                <button onClick={() => onNewFolder?.(node.path)} className="p-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10 text-app-text-tertiary" title={tr('names.newFolder')}>
                   <FolderPlus size={12} />
                 </button>
                 {isExpanded && (
-                  <button onClick={() => onCollapseDir?.(node.path)} className="p-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10 text-app-text-tertiary" title="Collapse">
+                  <button onClick={() => onCollapseDir?.(node.path)} className="p-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10 text-app-text-tertiary" title={tr('common.collapse')}>
                     <ChevronsDownUp size={12} />
                   </button>
                 )}
@@ -1303,6 +1305,24 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
     setNewItemType('dir');
   }, [setDirExpanded]);
 
+  // «Go to folder» of a file path in the chat (CHAT-USAB-03): open the
+  // folders above the file and select it.
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const path = (e as CustomEvent<{ path?: string }>).detail?.path;
+      if (!path || !path.startsWith(projectPath + '/')) return;
+      let dir = path.slice(0, path.lastIndexOf('/'));
+      while (dir.length > projectPath.length) {
+        setDirExpanded(dir, true);
+        dir = dir.slice(0, dir.lastIndexOf('/'));
+      }
+      setSelectedPaths(new Set([path]));
+      setFocusedPath(path);
+    };
+    window.addEventListener('reveal-in-explorer', handler);
+    return () => window.removeEventListener('reveal-in-explorer', handler);
+  }, [projectPath, setDirExpanded]);
+
   // Imperative handle for parent components (e.g. ProjectSidebar toolbar)
   useImperativeHandle(ref, () => ({
     newFile: () => handleHoverNewFile(projectPath),
@@ -1387,7 +1407,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
   // short menu jumped far above the pointer and a long one ran off the screen,
   // and on close the focus fell on the page instead of the row.
   const contextMenuPortal = contextMenuPos && contextMenuNode && (
-    <ContextMenuPortal open x={contextMenuPos.x} y={contextMenuPos.y} onClose={closeContextMenu} minWidth={200}>
+    <ContextMenuPortal open x={contextMenuPos.x} y={contextMenuPos.y} onClose={closeContextMenu}>
       {/* Header */}
       <div className="px-3 py-1.5 text-mini text-app-text-tertiary font-medium truncate border-b border-app-border mb-1">
         {isMultiSelect ? tr('files.menu.selected', { count: multiSelectCount }) : contextMenuNode.name}
@@ -1437,7 +1457,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
             }}
             className="w-full text-left px-3 py-1.5 text-compact text-app-text-body hover:bg-app-hover transition-colors flex items-center gap-2"
           >
-            <ExternalLink size={14} className="text-app-text-tertiary" /> {tr('files.menu.revealInFinder')}
+            <ExternalLink size={14} className="text-app-text-tertiary" /> {tr(revealLabelKey(navigator.platform))}
           </button>}
           <div className="border-t border-app-border my-1" />
         </>
@@ -1645,28 +1665,28 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
               <button
                 onClick={() => handleNewItem('file')}
                 className="p-1 rounded hover:bg-app-hover text-app-text-tertiary hover:text-app-text-hover transition-colors"
-                title="New file"
+                title={tr('names.newFile')}
               >
                 <FilePlus size={12} />
               </button>
               <button
                 onClick={() => handleNewItem('dir')}
                 className="p-1 rounded hover:bg-app-hover text-app-text-tertiary hover:text-app-text-hover transition-colors"
-                title="New folder"
+                title={tr('names.newFolder')}
               >
                 <FolderPlus size={12} />
               </button>
               <button
                 onClick={handleCollapseAll}
                 className="p-1 rounded hover:bg-app-hover text-app-text-tertiary hover:text-app-text-hover transition-colors"
-                title="Collapse All"
+                title={tr('names.collapseAll')}
               >
                 <ChevronsDownUp size={12} />
               </button>
               <button
                 onClick={loadFiles}
                 className="p-1 rounded hover:bg-app-hover text-app-text-tertiary hover:text-app-text-hover transition-colors"
-                title="Refresh"
+                title={tr('names.refresh')}
               >
                 <RefreshCw size={12} />
               </button>

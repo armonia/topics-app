@@ -1,3 +1,4 @@
+import '../../lib/i18n-board-words';
 import { CI_PHASE_MODES, type CiPhaseMode } from '../../../../shared/workflow';
 import { useT } from '../../hooks/useT';
 

@@ -3,7 +3,7 @@ import { createOutageClock, httpJson } from "./topics-http";
 import type { ParsedArgs } from "./topics-http";
 import { sleep } from "./bridge-shared";
 import { existsSync } from "node:fs";
-import { askImagePath, questionImageRefs } from "../../shared/ask-images";
+import { askImagePath, questionImageRefs, talksAboutPictures } from "../../shared/ask-images";
 
 /**
  * How long ONE poll leg may block server-side. We send it rather than let the
@@ -67,6 +67,32 @@ export function assertImagesExist(tool: string, questions: Parameters<typeof que
 }
 
 /**
+ * A question that speaks of photos or screenshots carries them, or the person
+ * reads "look at the shots" with nothing to look at. `declaredNone` is the way
+ * out for a question ABOUT pictures (where to store uploads): an explicit empty
+ * array, so it is a choice and never a forgetting.
+ */
+export function assertPicturesAttached(
+  tool: string,
+  field: "images" | "media",
+  texts: ReadonlyArray<unknown>,
+  attached: number,
+  declaredNone: unknown,
+): void {
+  if (attached > 0 || (Array.isArray(declaredNone) && declaredNone.length === 0)) return;
+  if (!talksAboutPictures(texts)) return;
+  throw new Error(
+    `${tool}: the question speaks of photos or screenshots but carries none. Attach the files in '${field}' of the question itself (not in an earlier message); if there is nothing to look at, pass ${field}: []`,
+  );
+}
+
+/** The words the person reads on one question, as an agent wrote them. */
+export function questionTexts(q: { question?: unknown; header?: unknown; options?: unknown }): unknown[] {
+  const options = Array.isArray(q.options) ? q.options : [];
+  return [q.question, q.header, ...options.flatMap((o) => (typeof o === "string" ? [o] : [o?.label, o?.description]))];
+}
+
+/**
  * Ask the human a multiple-choice question in the chat and BLOCK until they
  * answer. Unlike every other bridge tool, this one POLLS: the CLI is blocked on
  * our JSON-RPC response, and the answer may take minutes (it's a human), but a
@@ -114,6 +140,10 @@ export async function callAskUserQuestion(
     throw new Error("ask_user_question: 'questions' (non-empty array) is required");
   }
   assertImagesExist("ask_user_question", toolArgs.questions as Parameters<typeof questionImageRefs>[0]);
+  for (const q of toolArgs.questions as Array<{ question?: unknown; images?: unknown; options?: unknown }>) {
+    if (!q || typeof q !== "object") continue;
+    assertPicturesAttached("ask_user_question", "images", questionTexts(q), questionImageRefs([q as Parameters<typeof questionImageRefs>[0][number]]).length, q.images);
+  }
   // Shape validation is intentionally light here — the server-side detector
   // (ask-user-detector.ts) is the single source of truth for clamping options,
   // dropping malformed questions, and the raw fallback. We just forward.

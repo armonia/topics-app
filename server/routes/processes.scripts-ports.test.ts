@@ -22,6 +22,7 @@ process.env.DATA_DIR = STATE;
 const { createProcessesRouter } = await import("./processes");
 const { processDetectionViewIsOpen, stopProcessDetectionForTests } = await import("./processes-detection");
 const { serverSpawnCounts } = await import("../lib/spawn-metrics");
+const { flushState } = await import("./processes-persist");
 
 const PROJECT = realpathSync(mkdtempSync(join(tmpdir(), "topics-scripts-ports-project-")));
 const TOPIC = { id: "topic-ports", sessionKey: "topic:ports" };
@@ -69,6 +70,7 @@ afterAll(async () => {
     await Bun.sleep(100);
   }
   stopProcessDetectionForTests();
+  flushState(); // a pending registry save must land before DATA_DIR moves back
   if (previousDataDir === undefined) delete process.env.DATA_DIR;
   else process.env.DATA_DIR = previousDataDir;
   rmSync(STATE, { recursive: true, force: true });

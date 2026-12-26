@@ -227,6 +227,19 @@ describe("worktree-manager.del(): la cartella prima della riga", () => {
     expect(deleted).toEqual([]);
   }, 10_000);
 
+  test("heldNow: somebody inside when the removal starts, or by its last step, keeps folder, row and branch", async () => {
+    const absPath = mount("held");
+    const { m, deleted } = manager({ id: "w8", absPath, branchName: "topics/held" });
+    for (const heldFrom of [1, 2]) {
+      let asked = 0;
+      expect(await m.delete("w8", { heldNow: async () => (++asked >= heldFrom ? "processo nella cartella: bun" : null) })).toBe(false);
+      expect([asked, existsSync(absPath), deleted.length]).toEqual([heldFrom, true, 0]);
+    }
+    expect(git(repo, "rev-parse", "--verify", "--quiet", "refs/heads/topics/held").code).toBe(0);
+    expect(await m.delete("w8", { heldNow: async () => null })).toBe(true);
+    expect(existsSync(absPath)).toBe(false);
+  });
+
   test("lo scarto esplicito dell'umano (discard) resta com'era: cartella sporca e ramo vanno", async () => {
     const absPath = mount("human-discard");
     writeFileSync(join(absPath, "README.md"), "da buttare\n");

@@ -252,7 +252,7 @@ function rowToComment(r: any): TaskComment {
     const guestActor = resolveGuestActor(r.author);
     return {
       id: r.id, taskId: r.task_id, author: r.author, content: r.content, mentions, media, createdAt: r.created_at, kind,
-      messageId: r.message_id ?? null, origin: r.origin ?? null, quiet: r.quiet === 1 ? true : null,
+      messageId: r.message_id ?? null, origin: r.origin ?? null, quiet: r.quiet === 1 ? true : null, agentNote: r.agent_note === 1 ? true : null,
       actorPersonName: guestActor?.personName ?? null,
       actorDeviceName: guestActor?.deviceName ?? null,
     };

@@ -10,6 +10,7 @@
  *  · serializzazione - `maxConcurrent` limita le corse parallele
  *
  * @covers KANBAN-15
+ * @covers KANBAN-LAND-NODE-QUEUE-02
  */
 import { test, expect, describe } from "bun:test";
 import { CHECKS_LEG_MS, ChecksInterruptedError, clampLegMs, CHECKS_LEG_MS_MAX, DEFAULT_MAX_CONCURRENT_CHECKS, createChecksGate } from "./checks-gate";
@@ -357,5 +358,32 @@ describe("clampLegMs", () => {
     expect(clampLegMs(10 * 60_000)).toBe(CHECKS_LEG_MS_MAX);
     expect(CHECKS_LEG_MS_MAX).toBeLessThan(255_000);
     expect(clampLegMs(1_000)).toBe(1_000);
+  });
+});
+
+describe("cancel", () => {
+  test("a queued run never starts, and the queue behind it moves on", async () => {
+    const gate = createChecksGate({ maxConcurrent: 1 });
+    let free!: (v: typeof verde) => void;
+    const started: string[] = [];
+    void gate.leg("busy", { commit: "aa", legMs: 1, run: () => new Promise((r) => { free = r; }) });
+    const dropped = gate.leg("dropped", { commit: "aa", legMs: 5_000, run: async () => { started.push("dropped"); return verde; } });
+    const next = gate.leg("next", { commit: "aa", legMs: 5_000, run: async () => { started.push("next"); return verde; } });
+    await gate.cancel("dropped");
+    expect(await dropped).toEqual({ interrupted: true, reason: "cancelled" });
+    expect(gate.known("dropped")).toBe(false);
+    free(verde);
+    expect(await next).toEqual(verde);
+    expect(started).toEqual(["next"]);
+  });
+
+  test("a verdict already reached is kept for the same commit", async () => {
+    const gate = createChecksGate();
+    let runs = 0;
+    const run = async () => { runs += 1; return verde; };
+    await gate.leg("t1", { commit: "aa", legMs: 500, run });
+    await gate.cancel("t1");
+    expect(await gate.leg("t1", { commit: "aa", legMs: 500, run })).toEqual(verde);
+    expect(runs).toBe(1);
   });
 });

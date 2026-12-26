@@ -140,10 +140,10 @@ test.describe.serial("Tool-call UI rewrite (Slice 7)", () => {
     const assistant = page.locator('[data-testid="message-content-assistant"]').last();
     await assistant.waitFor({ state: "visible", timeout: RENDER });
 
-    // Reasoning row is present (collapsed by default).
+    // The reasoning is there as plain text (THINK-07).
     const reasoning = assistant.locator('[data-testid="reasoning-row"]');
     await expect(reasoning).toBeVisible();
-    await expect(reasoning).toContainText("Ragionamento");
+    await expect(reasoning).toContainText("I should list the files");
 
     // Both tool-call rows are present, each labelled with the tool name.
     const bashRow = assistant.locator('[data-testid="tool-call-row-tc-bash-1"]');
@@ -169,10 +169,11 @@ test.describe.serial("Tool-call UI rewrite (Slice 7)", () => {
     const bubble = page.locator('[data-testid="chat-message"][data-role="assistant"]').last();
     const footer = bubble.locator('[data-testid="message-meta-footer"]');
     await expect(footer).toBeVisible();
-    await expect(footer).toContainText("3,9s");
+    await expect(footer).toContainText("3,9 s");
     await expect(footer).toContainText("432 token letti");
     await expect(footer).toContainText("354 token prodotti");
-    await expect(footer).toContainText("0,02 $");
+    await expect(footer.getByTestId("message-usage")).toHaveText("786 token");
+    await expect(footer).not.toContainText("$");
 
     // Old ToolCallBadge cards are NOT rendered for legacy tool calls (the
     // new ToolCallRow replaced them). The badge testid is `tool-call-${id}`.
@@ -209,31 +210,22 @@ test.describe.serial("Tool-call UI rewrite (Slice 7)", () => {
 
       // Scoped to this topic's pane: see topicPane.
       const pane = topicPane(page, fresh.id);
-      const split = pane.locator('[data-testid="message-token-split"]');
-      // SETUP, not the object: the claim below is what the two figures SAY, and
-      // this only waits for the row to exist after `goToApp` + `openTopic`.
-      // See RENDER for the budget and the measurement behind it.
-      await expect(split).toBeVisible({ timeout: RENDER });
-      // 900k riletti; nuovi = 30k freschi + 60k scritti + 10k a un'ora = 100k.
-      // Le scritture stanno coi nuovi: erano token freschi, pagati DI PIÙ per
-      // essere memorizzati — contarle come cache spaccerebbe per risparmio un
-      // anticipo. Le due voci sommano al prompt: 900k + 100k = 1M.
-      await expect(split).toContainText(/1[.,]?000\s?k token letti|1\s?M token letti/);
-      await expect(split).toContainText(/di cui 900\s?k da cache/);
-      // La striscia ora si RIVELA passandoci sopra, e sta su UNA riga sola
-      // insieme all'ora. Va provato che sia davvero così, o il verde non
-      // vorrebbe dire niente: Playwright considera visibile anche un elemento a
-      // opacity 0, quindi senza queste due misure la suite resterebbe verde con
-      // la striscia invisibile o spezzata su due righe.
       const bubble = pane.locator('[data-testid="chat-message"][data-role="assistant"]');
       const row = bubble.locator('[data-testid="message-meta-row"]');
-      const opacity = () => row.evaluate((el) => getComputedStyle(el).opacity);
-      expect(Number(await opacity())).toBe(1);
-
-      // Una riga sola: l'altezza della riga di servizio non supera quella di una
-      // singola riga di testo a 11px (line-height 1.5 ≈ 16,5px, con margine).
-      const h = await row.evaluate((el) => el.getBoundingClientRect().height);
-      expect(h).toBeLessThan(24);
+      // SETUP, not the object: this only waits for the row to exist after
+      // `goToApp` + `openTopic`. See RENDER for the budget behind it.
+      await expect(row.getByTestId("message-usage")).toBeVisible({ timeout: RENDER });
+      await expect(row).not.toContainText("$");
+      expect(Number(await row.evaluate((el) => getComputedStyle(el).opacity))).toBe(1);
+      expect(await row.evaluate((el) => el.getBoundingClientRect().height)).toBe(14);
+      // The split is in the detail: 900k read back, 60k + 10k written, 30k fresh. They add up to the 1M read.
+      await row.getByTestId("message-figures").click();
+      const detail = page.getByTestId("message-meta-detail");
+      await expect(detail).toContainText(/Token letti\s*1[.,]?000[.,]?000/);
+      await expect(detail).toContainText(/Freschi\s*30[.,]?000/);
+      await expect(detail).toContainText(/Riletti dalla cache\s*900[.,]?000/);
+      await expect(detail).toContainText(/Scritti in cache\s*70[.,]?000/);
+      await page.keyboard.press("Escape");
 
       // La prova durevole è l'immagine della riga come si legge, sotto il mouse.
       await row.screenshot({ path: "test-results/message-meta-row.png" });
@@ -327,7 +319,7 @@ test.describe.serial("Tool-call UI rewrite (Slice 7)", () => {
     }
   });
 
-  test("a stored Bash row is labelled by its description, the command stays on hover and in the open card", async ({ page, request }) => {
+  test("a stored Bash row shows its command first, the description beside it, the whole command in the open card", async ({ page, request }) => {
     // A row written before the shell detail carried `description`: the typed
     // detail has only the command, the description sits in `args`, and the
     // history empties `args` for a typed detail. The label has to survive that.
@@ -362,10 +354,10 @@ test.describe.serial("Tool-call UI rewrite (Slice 7)", () => {
       const row = page.locator('[data-testid="tool-call-row-tc-bash-label"]');
       await row.waitFor({ state: "visible", timeout: RENDER });
 
-      // CLOSED: the description is the label, the command is its tooltip.
-      await expect(row).toContainText("Print the label marker");
-      await expect(row).not.toContainText("echo labelled-by-description");
-      await expect(row.getByTitle(command)).toHaveText("(Print the label marker)");
+      // CLOSED (CHAT-USAB-02): the command, without its leading cd, is the
+      // main text and the description sits beside it as secondary text.
+      await expect(row).toContainText("(echo labelled-by-description)");
+      await expect(row.getByTestId("shell-description")).toHaveText("Print the label marker");
 
       // OPEN: the whole command is in the card.
       await row.locator("button").first().click();
@@ -484,7 +476,7 @@ test.describe.serial("Tool grouping + highlighting (chat-tool-experience)", () =
       await expect(group).toContainText("5 azioni");
       await expect(group).toContainText("Lettura ×3");
       // Wall-clock span: first startedAt → last endedAt = 41s.
-      await expect(group).toContainText("41s");
+      await expect(group).toContainText("41 s");
       // The errored call stays IN the aggregate but its count is surfaced
       // on the collapsed summary (red ✗ badge).
       await expect(group.locator('[data-testid="tool-group-errors"]')).toContainText("1");
@@ -499,7 +491,7 @@ test.describe.serial("Tool grouping + highlighting (chat-tool-experience)", () =
       // Per-call duration renders from startedAt/endedAt (g-b1: 20s).
       await expect(
         page.locator('[data-testid="tool-call-row-g-b1"] [data-testid="tool-duration"]'),
-      ).toContainText("20s");
+      ).toContainText("20 s");
     } finally {
       await deleteTopic(request, fresh.id);
     }

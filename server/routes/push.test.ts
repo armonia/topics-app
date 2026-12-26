@@ -285,7 +285,7 @@ describe("preferenze PER DISPOSITIVO", () => {
 describe("revoca — il dispositivo revocato smette di ricevere", () => {
   /**
    * La consegna si misura su `deliverableSubscriptions`, che è la funzione da
-   * cui `sendPushToAll` prende le righe: zero righe ⇒ zero chiamate al
+   * cui `sendNotice` prende le righe: zero righe ⇒ zero chiamate al
    * trasporto, perché `webpush.sendNotification` è chiamata solo dentro il
    * `map` su quelle righe (e sopra c'è un `return` anticipato quando sono
    * zero). NON si importa `push-service`: `push-triggers.test.ts` lo sostituisce

@@ -14,9 +14,11 @@
  *    greeting grows its starters once the pane height is known, and a block
  *    measured before that drifted the composer 29 px after it appeared
  *    (panes:F2);
+ *  - a chat this device already saw empty is centred from the first frame,
+ *    while its history is still being read (`state/knownEmpty.ts`);
  *  - it only ever SLIDES DOWN. A saved chat whose emptiness is known only when
  *    its history answers climbed 350-620 px over 420 ms right when you start
- *    typing (core:F06). It now takes the centre in one step and fades in there;
+ *    typing (core:F06). It takes the centre in one step and fades in there;
  *  - the first send of a draft starts the descent ON THE KEY, not after the
  *    topic exists: see `state/composerHandoff.ts`;
  *  - the height of the block reaches the list's bottom gutter in the SAME
@@ -27,6 +29,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { animateEl, EASE, MOTION } from '../../lib/motion';
 import { hasNoBox } from '../../lib/hiddenBox';
+import { composerMayTakeFocus } from './composerFocus';
 import { beginDescent, cancelDescent, claimDescent } from '../../state/composerHandoff';
 
 /** The composer block's height, read by the list's bottom gutter (`MessageList` Footer). */
@@ -47,7 +50,7 @@ export type ComposerResizeHandler = (grew: boolean) => void;
 const GREETING_LINGER_MS = 220;
 
 /** The air the centred greeting keeps above its title in a pane too short to centre the bar. */
-const GREETING_TOP_GAP = 16;
+export const GREETING_TOP_GAP = 16;
 
 /** The document timeline's clock, which `Animation.startTime` is expressed in. */
 function timelineNow(): number {
@@ -100,11 +103,13 @@ interface ComposerDockArgs {
   isFocused: boolean;
   /** The history has answered once (a draft has none to ask for). */
   historyProbed: boolean;
+  /** The device knows the chat is empty (`state/knownEmpty.ts`): no need to wait for the history. */
+  knownEmpty: boolean;
   loading: boolean;
   messageCount: number;
 }
 
-export function useComposerDock({ topicId, paneRootRef, inputAreaRef, greetingRef, textareaRef, isFocused, historyProbed, loading, messageCount }: ComposerDockArgs) {
+export function useComposerDock({ topicId, paneRootRef, inputAreaRef, greetingRef, textareaRef, isFocused, historyProbed, knownEmpty, loading, messageCount }: ComposerDockArgs) {
   const [inputAreaHeight, setInputAreaHeight] = useState(0);
   const [paneHeight, setPaneHeight] = useState(0);
   const [greetingHeight, setGreetingHeight] = useState(0);
@@ -158,7 +163,7 @@ export function useComposerDock({ topicId, paneRootRef, inputAreaRef, greetingRe
   }, [paneRootRef]);
 
   const claimed = useState(() => claimDescent(topicId))[0];
-  const composerCentered = historyProbed && !loading && messageCount === 0;
+  const composerCentered = messageCount === 0 && (knownEmpty || (historyProbed && !loading));
   // It is THE BAR that is centred, not the block: centring greeting plus
   // composer put the bar below the middle by half the greeting's height. The
   // greeting stays above as an overhang and does not count.
@@ -314,12 +319,15 @@ export function useComposerDock({ topicId, paneRootRef, inputAreaRef, greetingRe
   }, []);
 
   // A NEW chat is born to be written in: focusing its field steals nothing, an
-  // empty chat has nothing else the user could have focused on purpose.
+  // empty chat has nothing else the user could have focused on purpose, except
+  // its own name.
   useEffect(() => {
     if (!isFocused || !composerCentered) return;
-    const frame = requestAnimationFrame(() => textareaRef.current?.focus({ preventScroll: true }));
+    const frame = requestAnimationFrame(() => {
+      if (composerMayTakeFocus(document.activeElement, null)) textareaRef.current?.focus({ preventScroll: true });
+    });
     return () => cancelAnimationFrame(frame);
   }, [isFocused, composerCentered, textareaRef]);
 
-  return { inputAreaHeight, paneHeight, composerCentered, composerOffset, showGreeting, composerResizeRef, startDescent, settleDescent, bornFromDraft: claimed !== null };
+  return { inputAreaHeight, paneHeight, greetingHeight, composerCentered, composerOffset, showGreeting, composerResizeRef, startDescent, settleDescent, bornFromDraft: claimed !== null };
 }

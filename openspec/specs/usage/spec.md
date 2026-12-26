@@ -959,7 +959,7 @@ A process belongs to the nearest session head above it. A process several sessio
 #### Scenario: The card's own drawer
 - **GIVEN** a card in progress
 - **WHEN** its drawer opens on the details
-- **THEN** it SHALL show the same row, from the same answer
+- **THEN** it SHALL show that session's figures (model, tokens, memory, processor, start), one per line, from the same answer
 
 ### Requirement: USAGE-27 — Who spent the weekly quota is read per person, from the sender each channel declares
 
@@ -1001,12 +1001,22 @@ The senders already written in the text of past messages (`<messaggio da="…">`
 
 ### Requirement: USAGE-29 — The Dashboard names the sessions that spent the most in the last 24 hours, read as a stream
 
-`GET /api/usage/top-sessions` SHALL rank the heaviest Claude sessions of the last 24 hours from the user's transcripts, counting a subagent on its parent session. Each transcript SHALL be read one line at a time into a per-session numeric accumulator and its text discarded, so memory does not grow with the size of the transcripts. The Dashboard SHALL draw the first five with title, where it runs, model, share of the week, average context and age, mark the one holding half or more of the total, and show nothing when no transcript exists.
+`GET /api/usage/top-sessions` SHALL rank the heaviest Claude sessions of the last 24 hours from the user's transcripts, counting a subagent on its parent session. Each transcript SHALL be read one line at a time into a per-session numeric accumulator and its text discarded, so memory does not grow with the size of the transcripts. The Dashboard SHALL draw the first five with title, where it runs, model, share of the week, average context and age, mark the one holding half or more of the total, and show nothing when no transcript exists. A row's first action SHALL be «Apri» when a chat or a terminal of Topics runs the session, and open it there; for a session living elsewhere it SHALL be «Copia comando» and copy the command that resumes it, so no action says it opens what it only copies.
+
+#### Scenario: Open means open
+- **GIVEN** one session run by a chat of Topics and one of the desktop app
+- **WHEN** the list is drawn
+- **THEN** the first SHALL offer «Apri», which brings that chat to the front, and the second «Copia comando»
 
 #### Scenario: A subagent counts on its parent
 - **GIVEN** a session transcript and a subagent transcript of the same session
 - **WHEN** the ranking is built
 - **THEN** their tokens SHALL be summed on one row
+
+#### Scenario: A message that starts with a dash stays a message
+- **GIVEN** a listed session that is not open anywhere
+- **WHEN** the owner sends it a text that starts with `--`
+- **THEN** the CLI SHALL receive it after the end of options, as the prompt
 
 ### Requirement: USAGE-33 — Project budgets held by the usage hub brake the weekly spend
 
@@ -1016,6 +1026,21 @@ The weekly brake SHALL read the project budgets published by the usage hub, refu
 - **GIVEN** a hub snapshot where a project has spent more than its weekly share
 - **WHEN** a session of that project asks to start
 - **THEN** the start SHALL be refused with a reason naming the project
+
+#### Scenario: An agent cannot lift its own brake
+- **GIVEN** a project stopped by the weekly brake
+- **WHEN** an agent or a guest answers it on `POST /api/usage/weekly-budgets/:project/continue`, `raise` or `leave`, also from this computer
+- **THEN** the answer SHALL be refused and the cap SHALL stay as it was
+
+#### Scenario: The person answers with their click, with or without a registered key
+- **GIVEN** no person key registered, also on macOS
+- **WHEN** the person presses one of the three answers in the app
+- **THEN** the answer SHALL be taken; with a key registered it SHALL be taken only signed, and a `person_only` refusal SHALL be said as a missing signature, with what to do, never as an unreachable server
+
+#### Scenario: The hub's cap is not raised through the bridge
+- **GIVEN** the hub's `project-settings`, which holds the weekly caps
+- **WHEN** an agent or a guest writes it through `POST /api/hub/project-settings`
+- **THEN** the answer SHALL be refused and the hub SHALL receive nothing; the person's write SHALL pass under the same rule as the three answers
 
 ### Requirement: USAGE-34 — In the saving phase, a message typed by hand in a non-work project asks before it spends
 

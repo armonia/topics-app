@@ -27,8 +27,13 @@ pub(crate) fn civil(ms: i64, offset: i64) -> Civil {
     Civil { day, month: (month - 1) as usize, dom, weekday: (day + 3).rem_euclid(7) as usize, hour: rem / 3600, minute: rem % 3600 / 60 }
 }
 
-/// The zone's distance from UTC in seconds, as the system's `date` says it. Tests pin it to +1 h.
-#[cfg(not(test))]
+/// The zone's distance from UTC in seconds. Tests pin it to +1 h.
+/// On macOS it is read in the process: the menu asks several times per refresh.
+#[cfg(all(not(test), target_os = "macos"))]
+pub(crate) fn local_offset_secs() -> i64 {
+    crate::mac_settings::utc_offset_secs()
+}
+#[cfg(all(not(test), not(target_os = "macos")))]
 pub(crate) fn local_offset_secs() -> i64 {
     let Ok(out) = std::process::Command::new("date").arg("+%z").output() else { return 0 };
     let z = String::from_utf8_lossy(&out.stdout);

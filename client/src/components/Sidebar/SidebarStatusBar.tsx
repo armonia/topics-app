@@ -1,10 +1,11 @@
 import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { BackgroundPagesChip } from './BackgroundPagesChip';
 import { ConnectionStatusRow } from './ConnectionStatusRow';
 import { IdentityBlock } from './IdentityBlock';
 import type { SidebarCommands } from './ProfileMenu';
 import { SEGNALE_ATTESA } from './chromeSignals';
 import type { ConnectionStatus } from '@/types';
-import { MOBILE_BAR_STEP, RAISED_CONTROL, ROW_INSET } from '@/lib/selectionStyles';
+import { BAND_OWN_PROPERTY, MOBILE_BAR_STEP, NOTICE_LIFT_PROPERTY, RAISED_CONTROL, ROW_INSET } from '@/lib/selectionStyles';
 import { clearBootDegraded, degradedNotice, watchBootDegraded, type BootDegraded } from '@/lib/shell/bootDegraded';
 import { useMobile } from '@/hooks/useMobile';
 import { useT } from '@/hooks/useT';
@@ -183,7 +184,7 @@ export function TransportAlarms({ wsStatus, dataNotice, inset, hidden = false, f
         </div>
       )}
 
-
+      <BackgroundPagesChip row={row} padLeft={padLeft} padRight={padRight} floating={floating} />
     </>
   );
 }
@@ -196,8 +197,6 @@ export function SidebarStatusBar({ wsStatus, dataNotice, commands }: {
    *  here rather than hanging off a dropdown at the top. */
   commands: SidebarCommands;
 }) {
-  const tr = useT();
-  const offline = wsStatus !== undefined && wsStatus !== 'connected';
   return (
     <>
       {/* The very same rows that on the phone live in the bottom band
@@ -212,14 +211,8 @@ export function SidebarStatusBar({ wsStatus, dataNotice, commands }: {
           6px at the sides — measured 2026-08-31. */}
       <div style={{ paddingBottom: 'var(--sab, 0px)' }}>
         {/* «Sistema» is not a row here any more (18/12): it is an entry of
-            the user menu, and its problem count rides on the card. */}
-        <IdentityBlock
-          commands={commands}
-          // The alarm the title dot used to carry. It rides on the card's Mac
-          // mark, and outranks the load tint on it; the words say which alarm.
-          alarm={offline || !!dataNotice}
-          alarmText={offline ? tr('userBar.alarm.offline') : dataNotice ? tr('userBar.alarm.data', { text: dataNotice }) : null}
-        />
+            the user menu; its problems are listed in the bell. */}
+        <IdentityBlock commands={commands} />
       </div>
     </>
   );
@@ -230,10 +223,12 @@ export function SidebarStatusBar({ wsStatus, dataNotice, commands }: {
  * The measured height reserves exactly the space they use; an empty band or
  * an open keyboard reserves nothing. Status subscriptions stay mounted.
  */
-export function MobileTransportBand({ wsStatus, dataNotice, keyboardVisible }: {
+export function MobileTransportBand({ wsStatus, dataNotice, keyboardVisible, drawerOpen }: {
   wsStatus?: ConnectionStatus;
   dataNotice?: string | null;
   keyboardVisible: boolean;
+  /** The drawer covers the chat: the notices stand on the buttons again. */
+  drawerOpen: boolean;
 }) {
   const bandRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -263,7 +258,13 @@ export function MobileTransportBand({ wsStatus, dataNotice, keyboardVisible }: {
       // raised glass, instead of sitting on a full-width slab. The band is
       // click-through so the gaps between cards stay part of the list behind.
       className="pointer-events-none fixed left-0 right-0 empty:hidden [&>*]:pointer-events-auto"
-      style={{ zIndex: 59, bottom: 'var(--mobile-chrome-h, 0px)' }}
+      style={{
+        zIndex: 59,
+        // Over a chat, on top of its composer block (whose height counts the buttons' row when the chat owns it).
+        bottom: drawerOpen
+          ? 'var(--mobile-chrome-h, 0px)'
+          : `calc(var(--mobile-chrome-h, 0px) + max(0px, var(${NOTICE_LIFT_PROPERTY}, 0px) - var(${BAND_OWN_PROPERTY}, 0px)))`,
+      }}
     >
       <TransportAlarms
         wsStatus={wsStatus}

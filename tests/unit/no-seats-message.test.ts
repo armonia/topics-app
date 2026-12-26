@@ -39,6 +39,9 @@ const SEZIONE = readFileSync(
 const I18N = [
   readFileSync(join(RADICE, "client", "src", "lib", "i18n-it.ts"), "utf8"),
   readFileSync(join(RADICE, "client", "src", "lib", "i18n-en.ts"), "utf8"),
+  // The people/account keys live in their own fragment of each catalogue.
+  readFileSync(join(RADICE, "client", "src", "lib", "i18n-identity-it.ts"), "utf8"),
+  readFileSync(join(RADICE, "client", "src", "lib", "i18n-identity-en.ts"), "utf8"),
 ].join("\n");
 
 describe("posti esauriti · il rifiuto arriva a chi guarda", () => {

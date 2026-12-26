@@ -6,7 +6,10 @@ import { resolveStateDir, stateDirTarget } from "./lib/data-dir";
 import { instanceEntryPath, VAPID_KEYS } from "./lib/instance-files";
 import { DEFAULT_WHEN_OPEN, parseWhenOpen } from "./push-devices";
 import { deliverableSubscriptions } from "./push-recipients";
-import { deliverPush, type VapidDetails } from "./push-delivery";
+import { deliverPush, type DeliverySummary, type VapidDetails } from "./push-delivery";
+import { noticePersonOf, readNoticePreference } from "./notices/preferences";
+import { routeNotice } from "./notices/routing";
+import { noticeChannelOfDevice, type NoticeDeviceChannel, type NoticeType } from "../shared/notice-routing";
 import type { NotifyAction, NotifyActionRequest } from "../shared/notify-actions";
 import { quietSkip } from "./lib/quiet-mode";
 
@@ -155,16 +158,28 @@ export interface OutgoingPushPayload {
   badge?: number;
 }
 
-export async function sendPushToAll(payload: OutgoingPushPayload) {
+/** Whom a push is for, when it is not for everybody. */
+export interface NoticeAudience { personId: string; channel: NoticeDeviceChannel }
+
+/**
+ * The only way a push leaves. The type is required: `routeNotice` reads the
+ * preferences of each device's person before that device is written to.
+ */
+export async function sendNotice(type: NoticeType, payload: OutgoingPushPayload, to?: NoticeAudience): Promise<DeliverySummary> {
   // Every web push goes through here: quiet mode sends none.
-  if (quietSkip("push notifications")) return { delivered: 0, failed: 0, expired: [] as string[] };
+  if (quietSkip("push notifications")) return { delivered: 0, failed: 0, expired: [] };
   initVapid();
   const db = getDatabase();
   // Chi riceve lo decide `deliverableSubscriptions`, e la decisione sta in un
   // modulo suo: spento dall'utente E dispositivo ancora vivo sono due domande,
   // e la seconda qui non veniva posta affatto (`WHERE enabled = 1` e basta),
   // quindi un telefono revocato continuava a ricevere per sempre.
-  const subs = deliverableSubscriptions(db);
+  const subs = deliverableSubscriptions(db).filter((sub) => {
+    const personId = noticePersonOf(db, sub.auth_device_id);
+    const channel = noticeChannelOfDevice(sub.user_agent ?? sub.device_label);
+    if (to && (to.personId !== personId || to.channel !== channel)) return false;
+    return routeNotice({ type }, readNoticePreference(db, personId, type))[channel];
+  });
 
   // One payload PER DEVICE: the "when open" preference decides who draws the
   // banner (service worker or page) and travels with the message, so the

@@ -1,89 +1,6 @@
-import { useState, useEffect, useLayoutEffect, useRef, Fragment } from 'react';
-import { ChevronRight, Folder } from 'lucide-react';
-import { filesApi } from '../../lib/api';
-import { getFileIconDef } from '../../lib/fileIcons';
-import { DropdownPortal } from '../Shared/DropdownPortal';
-import type { FileNode } from '../../types';
-
-function BreadcrumbSegment({ segment, parentDir, currentChild, isLast, isOpen, onToggle, openFile }: {
-  segment: string;
-  parentDir: string;
-  currentChild: string;
-  isLast?: boolean;
-  isOpen: boolean;
-  onToggle: () => void;
-  openFile: (path: string, name: string) => void;
-}) {
-  const btnRef = useRef<HTMLButtonElement>(null);
-  // Cache the listing together with the dir it was fetched for, so a directory
-  // change invalidates it during render (no clearing effect / setState-in-effect).
-  const [cache, setCache] = useState<{ dir: string; nodes: FileNode[] } | null>(null);
-  const items = cache && cache.dir === parentDir ? cache.nodes : null;
-
-  useEffect(() => {
-    if (!isOpen) return;
-    if (items) return;
-    filesApi.list(parentDir, 1)
-      .then(nodes => setCache({ dir: parentDir, nodes }))
-      .catch(() => setCache({ dir: parentDir, nodes: [] }));
-  }, [isOpen, parentDir, items]);
-
-  const sorted = items
-    ? [...items].sort((a, b) => {
-        if (a.type !== b.type) return a.type === 'dir' ? -1 : 1;
-        return a.name.localeCompare(b.name);
-      })
-    : null;
-
-  return (
-    <>
-      <button
-        ref={btnRef}
-        onClick={onToggle}
-        title={segment}
-        className={`text-mini hover:text-primary hover:underline transition-colors flex-shrink-0 ${
-          isLast ? 'text-app-text-secondary' : 'text-app-text-muted'
-        }`}
-      >
-        {segment}
-      </button>
-      <DropdownPortal open={isOpen} anchorRef={btnRef} onClose={onToggle} align="left">
-        <div className="max-h-75 overflow-y-auto">
-          {!sorted ? (
-            <div className="px-3 py-2 text-mini text-app-text-muted">Loading…</div>
-          ) : sorted.length === 0 ? (
-            <div className="px-3 py-2 text-mini text-app-text-muted">Empty</div>
-          ) : sorted.map(node => {
-            const isCurrentChild = node.name === currentChild;
-            const iconDef = node.type === 'dir' ? null : getFileIconDef(node.name);
-            return (
-              <button
-                key={node.path}
-                onClick={() => {
-                  // Files open in the editor; directory segments just close the
-                  // dropdown (no explorer-navigation listener exists to target).
-                  if (node.type === 'file') {
-                    openFile(node.path, node.name);
-                  }
-                  onToggle();
-                }}
-                className={`flex items-center gap-2 w-full px-3 py-1.5 text-compact text-left hover:bg-app-hover transition-colors ${
-                  isCurrentChild ? 'text-primary font-medium' : 'text-app-text-secondary'
-                }`}
-              >
-                {node.type === 'dir'
-                  ? <Folder size={14} className="flex-shrink-0 text-app-text-muted" />
-                  : <span className="flex-shrink-0">{(() => { const I = iconDef!.icon; return <I size={14} style={{ color: iconDef!.color }} />; })()}</span>
-                }
-                <span className="truncate">{node.name}</span>
-              </button>
-            );
-          })}
-        </div>
-      </DropdownPortal>
-    </>
-  );
-}
+import { useState, useLayoutEffect, useRef, Fragment } from 'react';
+import { BreadcrumbSegment, BreadcrumbSeparator } from '../Shared/BreadcrumbTrail';
+import { FolderChoices } from './FolderChoices';
 
 interface BreadcrumbNavProps {
   filePath: string;
@@ -93,7 +10,6 @@ interface BreadcrumbNavProps {
 }
 
 export function BreadcrumbNav({ filePath, projectPath, openFile, actions }: BreadcrumbNavProps) {
-  const [openSegmentIndex, setOpenSegmentIndex] = useState<number | null>(null);
   const relativePath = filePath.replace(projectPath, '').replace(/^\//, '');
   const segments = relativePath.split('/');
   const fileName = segments[segments.length - 1];
@@ -124,15 +40,13 @@ export function BreadcrumbNav({ filePath, projectPath, openFile, actions }: Brea
     const parentDir = i === 0 ? projectPath : projectPath + '/' + segments.slice(0, i).join('/');
     return (
       <Fragment key={i}>
-        {i > 0 && !isLast && <ChevronRight size={10} className="text-app-text-faint mx-0.5 flex-shrink-0" />}
+        {i > 0 && !isLast && <BreadcrumbSeparator />}
         <BreadcrumbSegment
-          segment={seg}
-          parentDir={parentDir}
-          currentChild={seg}
-          isLast={isLast}
-          isOpen={openSegmentIndex === i}
-          onToggle={() => setOpenSegmentIndex(prev => prev === i ? null : i)}
-          openFile={openFile}
+          // Another folder is another level: its menu starts from there.
+          key={parentDir}
+          label={seg}
+          className={`flex-shrink-0 text-mini transition-colors hover:text-primary hover:underline ${isLast ? 'text-app-text-secondary' : 'text-app-text-muted'}`}
+          menu={(close) => <FolderChoices dir={parentDir} current={seg} openFile={openFile} close={close} />}
         />
       </Fragment>
     );
@@ -157,7 +71,7 @@ export function BreadcrumbNav({ filePath, projectPath, openFile, actions }: Brea
             </div>
           </div>
         )}
-        {folders.length > 0 && <ChevronRight size={10} className="text-app-text-faint mx-0.5 flex-shrink-0" />}
+        {folders.length > 0 && <BreadcrumbSeparator />}
         {renderSegment(fileName, segments.length - 1, true)}
       </div>
 

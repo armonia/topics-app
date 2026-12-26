@@ -725,7 +725,7 @@ export function FloatingTaskComposer({ projectId, global, onCreated, onError, hi
                   open={projOpen}
                   anchorRef={projBtnRef}
                   onClose={() => setProjOpen(false)}
-                  minWidth={230}
+                  width="list"
                   role="listbox"
                   unmanagedFocus
                 >
@@ -747,7 +747,7 @@ export function FloatingTaskComposer({ projectId, global, onCreated, onError, hi
               ref={modelBtnRef}
               onClick={() => setModelOpen(true)}
               data-testid="composer-model-chip"
-              title={modelTrigger.line}
+              aria-label={modelTrigger.line}
               className="flex shrink-0 items-center gap-1 rounded-md bg-black/5 px-2 py-1 coarse:min-h-11 coarse:min-w-11 text-mini text-app-text-heading hover:bg-black/10 dark:bg-white/5 dark:hover:bg-white/10"
             ><Sparkles className="h-3 w-3 shrink-0 text-app-text-muted" /><span className={CHIP_LABEL}>{modelTrigger.line}</span><ChevronDown className="h-3 w-3 shrink-0 text-app-text-muted" /></button>
             <TaskModelSelector
@@ -777,7 +777,7 @@ export function FloatingTaskComposer({ projectId, global, onCreated, onError, hi
               <span className={CHIP_LABEL}>{prio !== null ? PRIORITY_LABEL[prio] : tr('board.composer.priorityAutoChip')}</span>
               <ChevronDown className="h-3 w-3 shrink-0 text-app-text-muted" />
             </button>
-            <Menu open={prioOpen} anchorRef={prioBtnRef} onClose={() => setPrioOpen(false)} minWidth={170} role="listbox">
+            <Menu open={prioOpen} anchorRef={prioBtnRef} onClose={() => setPrioOpen(false)} role="listbox">
               <p className="px-2.5 pb-1 pt-1.5 text-mini font-semibold uppercase tracking-wide text-app-text-muted">{tr('board.task.priority')}</p>
               <button
                 role="option" aria-selected={prio === null}
@@ -818,7 +818,7 @@ export function FloatingTaskComposer({ projectId, global, onCreated, onError, hi
               {stayLocal && <Laptop className="h-3 w-3 shrink-0 text-sky-300" />}
               <ChevronDown className="h-3 w-3 shrink-0 text-app-text-muted" />
             </button>
-            <Menu open={startOpen} anchorRef={startBtnRef} onClose={() => setStartOpen(false)} minWidth={240} role="menu">
+            <Menu open={startOpen} anchorRef={startBtnRef} onClose={() => setStartOpen(false)} role="menu">
               <p className="px-2.5 pb-1 pt-1.5 text-mini font-semibold uppercase tracking-wide text-app-text-muted">{tr('board.composer.start')}</p>
               {START_CHOICES.map(([s, hintKey]) => (
                 <button

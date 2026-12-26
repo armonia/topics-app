@@ -25,15 +25,16 @@ import { readFileSync, writeFileSync, existsSync, statSync, mkdirSync } from "fs
 import { resolve, relative, isAbsolute, dirname } from "path";
 import { spawn } from "child_process";
 import { killProcessTree } from "../../lib/process-tree";
-import { registerNativeCommand, type NativeCommandEntry } from "../../lib/native-command-registry";
+import { registerNativeCommand } from "../../lib/native-command-registry";
 import { lowPriorityArgv } from "../../lib/low-priority";
 import { agentBaseEnv } from "../../lib/agent-env";
 import { guardedCommand } from "./signal-guard";
 import { readSlashCommandSource } from "../../lib/slash-command-source";
 import { htmlToMarkdown } from "../../lib/html-to-markdown";
 import { protectedDirExcludes } from "../../lib/protected-app-data";
+import { isTopicsSecretPath } from "../../lib/topics-secret-path";
 import { globAnswer, globFiles } from "./glob-files";
-import { resolveSearchRoot } from "./search-root";
+import { reachesTopicsFolder, resolveSearchRoot } from "./search-root";
 import { imageShape } from "../../services/image-shape";
 import { imageCaption, type ToolImage } from "./image-normalize";
 import { tmpdir } from "os";
@@ -43,31 +44,6 @@ import { expandHome } from "../../lib/expand-home";
 import { isHeavyCommand, heavyLabel } from "../../lib/heavy-command";
 import { acquireHeavySlotForCommand } from "../../services/heavy-slot-default";
 import { headUnits, tailUnits } from "../../lib/code-points";
-/**
- * Who hears a command start and end, besides this process's registry. A turn
- * in its own process (`turn-host.ts`) journals them, so the server's swap
- * freezer and budget governor see commands they would otherwise never find.
- */
-type CommandWatcher = { started: (c: NativeCommandEntry) => void; ended: (pid: number) => void };
-/**
- * A SET, not a slot: a host serving several turns at once has one watcher per
- * turn, and each one filters on its own `sessionKey`.
- */
-const commandWatchers = new Set<CommandWatcher>();
-
-export function watchNativeCommands(w: CommandWatcher): () => void {
-  commandWatchers.add(w);
-  return () => { commandWatchers.delete(w); };
-}
-
-function trackNativeCommand(entry: NativeCommandEntry): () => void {
-  const forget = registerNativeCommand(entry);
-  for (const w of commandWatchers) { try { w.started(entry); } catch { /* the command runs anyway */ } }
-  return () => {
-    forget();
-    for (const w of commandWatchers) { try { w.ended(entry.pid); } catch { /* idem */ } }
-  };
-}
 
 export interface ToolSpec {
   name: string;
@@ -214,7 +190,18 @@ function safePath(ctx: ToolContext, p: string): string {
   if (rel.startsWith("..") || isAbsolute(rel)) {
     throw new Error(`percorso fuori dalla workspace: ${p}`);
   }
+  if (isTopicsSecretPath(abs)) refuseTopicsSecret(p);
   return abs;
+}
+
+/** The folder Topics keeps for itself is in nobody's workspace, also when that is a folder above it. */
+function refuseTopicsSecret(asked: string): never {
+  throw new Error(`a protected folder of Topics, not opened: ${asked}`);
+}
+
+/** For a file about to be opened, links followed. */
+function requireNotTopicsSecret(path: string, asked: string): void {
+  if (isTopicsSecretPath(path) || reachesTopicsFolder(path)) refuseTopicsSecret(asked);
 }
 
 /**
@@ -223,6 +210,7 @@ function safePath(ctx: ToolContext, p: string): string {
  */
 function safeWritePath(ctx: ToolContext, raw: string): string {
   const expanded = expandHome(raw);
+  requireNotTopicsSecret(resolve(ctx.workspace, expanded), raw);
   try {
     return safePath(ctx, expanded);
   } catch (err) {
@@ -569,7 +557,7 @@ async function runCommand(
     };
     arm(timeoutMs);
     const forgetCommand = child.pid && owner?.sessionKey
-      ? trackNativeCommand({
+      ? registerNativeCommand({
         sessionKey: owner.sessionKey,
         pid: child.pid,
         command: owner.command ?? `${cmd} ${args.join(" ")}`,
@@ -771,6 +759,7 @@ export async function executeTool(
       case "read_file": {
         const { path: p, outside } = resolveReadPath(ctx, String(input.path));
         if (!existsSync(p)) return { content: `file non trovato: ${outside ? p : input.path}`, isError: true };
+        requireNotTopicsSecret(p, String(input.path));
         const st = statSync(p);
         if (st.isDirectory()) return { content: `${input.path} è una directory, non un file`, isError: true };
         // The format comes from the bytes, never the extension: a `.png`

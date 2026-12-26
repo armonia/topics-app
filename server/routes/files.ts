@@ -1,4 +1,5 @@
-import { readFileSync, writeFileSync, existsSync, statSync, mkdirSync, renameSync, rmSync } from "fs";
+import { readFileSync, realpathSync, writeFileSync, existsSync, statSync, mkdirSync, renameSync, rmSync } from "fs";
+import { latestFile } from "../lib/latest-file";
 import { isOwnGitRoot } from "../lib/git-own-root";
 import type * as fs from "fs";
 import { readdir as readdirAsync } from "fs/promises";
@@ -9,6 +10,7 @@ import { watchProjectFiles } from "../file-watcher";
 import { resolveStateDir } from "../lib/data-dir";
 import { BRANCH_FORMAT, parseBranchLines } from "../lib/git-branch-refs";
 import { STATUS_ARGS, gitRead, parsePorcelainZ, repoPrefixOf } from "../lib/git-porcelain";
+import { fileManagerCommand, fileManagerFailed, isPlainFolder, realTarget } from "../lib/file-manager";
 import { moveToTrash } from "../lib/trash";
 import { isInsideDir } from "../lib/path-containment";
 import { realPathForNewEntry } from "../lib/real-path";
@@ -19,6 +21,7 @@ import { stagedEntries, buildSystemPrompt, buildUserPrompt, rulesFallback, usabl
 import { getProvider } from "../providers";
 import { HEAVY_DIRS } from "../lib/file-tree";
 import { getFileTree } from "../lib/file-tree-cache";
+import { conditionalJson } from "../lib/conditional-json";
 import { isProtectedFromWalk, protectedDirExcludes } from "../lib/protected-app-data";
 // La cache dello stato git vive in `lib/` e non qui: la riempie questa route,
 // ma a invalidarla è `git-watcher`, e finché la funzione stava in questo file
@@ -183,10 +186,24 @@ async function runNetworkGit(
   return { ok: !timedOut && proc.exitCode === 0, stdout: stdout.trim(), stderr: stderr.trim(), timedOut };
 }
 
+/** ETag of each cached tree, dropped with the tree itself. */
+const fileTreeTags = new WeakMap<object, string>();
+
 /** Tetto di durata per una ricerca nei file. Oltre, si tronca e lo si DICE. */
 const SEARCH_TIMEOUT_MS = 15_000;
 
-export function createFilesRouter(ctx: AppContext): RouteHandler {
+/** The one place that starts the system file manager, injectable so that a test
+ *  can never open a window, or an application, on the machine it runs on. */
+interface FileManagerPort {
+  platform: NodeJS.Platform;
+  run: (command: string[]) => { exited: Promise<unknown>; readonly exitCode: number | null; stderr: ReadableStream<Uint8Array> | null };
+}
+const SYSTEM_FILE_MANAGER: FileManagerPort = {
+  platform: process.platform,
+  run: (command) => spawnBounded(command, { stdout: "pipe", stderr: "pipe", timeoutMs: SPAWN_TIMEOUT.query }),
+};
+
+export function createFilesRouter(ctx: AppContext, fileManager: FileManagerPort = SYSTEM_FILE_MANAGER): RouteHandler {
   // `GATEWAY_URL`/`GATEWAY_TOKEN` non si prendono più: l'unico consumatore era
   // il generatore del messaggio di commit, che ora passa dal provider vero
   // (`getProvider("claude-code")`) invece che da un gateway HTTP a parte —
@@ -235,7 +252,10 @@ export function createFilesRouter(ctx: AppContext): RouteHandler {
       // Idempotente, come `watchGitDir` da `/api/git/status`: chiedere l'albero
       // è anche il momento in cui si comincia a osservarlo.
       watchProjectFiles(resolvedPath, ctx);
-      return json(await getFileTree(resolvedPath, depth));
+      // An unchanged tree answers 304. While the cached tree is live the tag
+      // comes with it; after a `files:changed` the disk is walked again, since
+      // only the walk can tell whether the listing moved.
+      return conditionalJson(req, await getFileTree(resolvedPath, depth), fileTreeTags);
     }
 
     // --- File search (grep) ---
@@ -324,7 +344,9 @@ export function createFilesRouter(ctx: AppContext): RouteHandler {
         if (!(await file.exists())) return new Response("File not found", { status: 404 });
         if (file.size > 100 * 1024) return new Response("File too large (max 100KB)", { status: 413 });
         const content = await file.text();
-        return new Response(content, { headers: { "Content-Type": "text/plain; charset=utf-8" } });
+        // Which file this really is, for whoever keeps text not saved yet by file.
+        const real = realpathSync(resolvedFile);
+        return new Response(content, { headers: { "Content-Type": "text/plain; charset=utf-8", "X-Real-Path": encodeURIComponent(real) } });
       } catch (err: any) { return json({ error: "Failed to read file: " + err.message }, 500); }
     }
 
@@ -334,6 +356,16 @@ export function createFilesRouter(ctx: AppContext): RouteHandler {
       if (!body?.path || body.content === undefined) return json({ error: "path and content required" }, 400);
       const resolvedFile = resolveProjectPath(body.path);
       if (!resolvedFile) return errorResponse(400, "Invalid path");
+      // `expected`: the text the writer started from. Someone else wrote since:
+      // nothing is overwritten, both versions go back to the person (WINDOW-08).
+      if (typeof body.expected === "string") {
+        let current: string | null = null;
+        try { current = readFileSync(resolvedFile, "utf-8"); } catch { /* gone: `null` says so */ }
+        const plain = (text: string | null) => text?.replace(/^\uFEFF/, "");
+        if (plain(current) !== plain(body.expected) && plain(current) !== plain(body.content)) {
+          return json({ error: "File changed on disk", code: "file_changed", current }, 409);
+        }
+      }
       try { writeFileSync(resolvedFile, body.content, "utf-8"); return json({ ok: true, path: resolvedFile }); } catch { return json({ error: "Failed to save file" }, 500); }
     }
 
@@ -1204,12 +1236,22 @@ export function createFilesRouter(ctx: AppContext): RouteHandler {
     if (method === "POST" && pathname === "/api/files/reveal") {
       const parsed = await readPathBody(req);
       if (parsed instanceof Response) return parsed;
-      const { resolved: resolvedFile } = parsed;
-      if (!existsSync(resolvedFile)) return json({ error: "Path not found" }, 404);
+      const { body, resolved } = parsed;
+      const action = body.action ?? "reveal";
+      if (action !== "open" && action !== "reveal") return json({ error: "Unknown action" }, 400);
+      if (!existsSync(resolved)) return json({ error: "Path not found" }, 404);
+      // From here on only the real path: judging the written one let a link to
+      // an application through, and `open` launched it (`lib/file-manager.ts`).
+      const real = realTarget(resolved, resolveProjectPath);
+      if (real === null) return errorResponse(400, "Invalid path");
       try {
-        const proc = spawnBounded(["open", "-R", resolvedFile], { stdout: "pipe", stderr: "pipe", timeoutMs: SPAWN_TIMEOUT.query });
+        // `open` is for folders only: on a file it would run whatever app owns it.
+        if (action === "open" && !statSync(real).isDirectory()) return json({ error: "Not a folder" }, 400);
+        const command = fileManagerCommand(action, real, fileManager.platform, isPlainFolder(real));
+        if (command === null) return json({ error: "This name cannot be shown in the file manager" }, 400);
+        const proc = fileManager.run(command);
         await proc.exited;
-        if (proc.exitCode !== 0) {
+        if (fileManagerFailed(proc.exitCode, fileManager.platform)) {
           const stderr = await new Response(proc.stderr).text();
           return json({ error: "Failed to reveal: " + stderr }, 500);
         }
@@ -1285,6 +1327,7 @@ export function createFilesRouter(ctx: AppContext): RouteHandler {
       }
       try {
         await walkFlat(resolvedPath);
+        if (url.searchParams.get("latest") === "1") return json({ latest: await latestFile(resolvedPath, files) });
         return json({ files });
       } catch (err) {
         return json({ error: "Failed to list files: " + (err instanceof Error ? err.message : String(err)) }, 500);

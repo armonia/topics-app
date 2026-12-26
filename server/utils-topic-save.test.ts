@@ -10,6 +10,7 @@
  *   - unread CASCADE-wiped;
  *   - children's parent_id SET NULL → topic hierarchy silently flattened.
   * @covers UPSERT-01
+  * @covers DBSLOW-07
  */
 
 import { describe, expect, test, beforeAll, afterAll } from "bun:test";
@@ -18,6 +19,9 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { closeDatabase } from "./db";
 import { createAppContext } from "./utils";
+import { topicScanColumns } from "./app-context/app-statements";
+import { NEWEST_RUN_SQL } from "./lib/cron-runs";
+import { FAIL_STALE_STARTING_SQL, IN_FLIGHT_COUNT_SQL } from "./schedule/engine";
 import type { AppContext, Topic } from "./types";
 
 /* DATA_DIR E' AMBIENTE CONDIVISO, e questo file lo scrive.
@@ -300,4 +304,44 @@ describe("loadTopics leaves system_prompt out of the scan", () => {
     edited.systemPrompt = "new";
     expect(edited.systemPrompt).toBe("new");
   });
+});
+
+describe("topic scans and run history at production size", () => {
+  test("a topic taken from the list and saved back keeps its prompt", () => {
+    const id = "66666666-aaaa-bbbb-cccc-000000000006";
+    ctx.saveSingleTopic(makeTopic(id, { systemPrompt: "keep me" }));
+    const listed = ctx.loadTopics({ archived: false, listShape: true }).topics[id]!;
+    expect(listed.systemPrompt).toBeUndefined();
+    ctx.saveSingleTopic({ ...listed, name: "Renamed from the list" });
+    expect(ctx.getTopicById(id)?.systemPrompt).toBe("keep me");
+  });
+
+  test("the prompt is the last column and no scan reads it", () => {
+    const columns = ctx.db.query("PRAGMA table_info(topics)").all() as { name: string }[];
+    // A column added after it sits behind the prompt's overflow pages: move the
+    // prompt again in the same migration (see *-topic-prompt-last-column.sql).
+    expect(columns.at(-1)?.name).toBe("system_prompt");
+    expect(topicScanColumns(ctx.db)).not.toContain('"system_prompt"');
+  });
+
+  test("16,000 topics and 95,000 runs: none of the three statements scans", () => {
+    const now = new Date().toISOString();
+    const prompt = "p".repeat(10_000);
+    const insertTopic = ctx.db.prepare("INSERT INTO topics (id, name, slug, session_key, system_prompt, archived, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)");
+    const insertRun = ctx.db.prepare("INSERT INTO scheduled_job_runs (id, job_id, occurrence_key, scheduled_for, status, created_at) VALUES (?, 'job', ?, ?, 'ok', ?)");
+    ctx.db.run("PRAGMA foreign_keys = OFF");
+    ctx.db.transaction(() => {
+      for (let i = 0; i < 16_000; i++) insertTopic.run(`bulk-${i}`, "bulk", `bulk-${i}`, `bulk:${i}`, prompt, now, now);
+      for (let i = 0; i < 95_000; i++) insertRun.run(`run-${i}`, `k-${i}`, now, now);
+    })();
+    ctx.db.run("PRAGMA foreign_keys = ON");
+
+    for (const sql of [FAIL_STALE_STARTING_SQL, IN_FLIGHT_COUNT_SQL, NEWEST_RUN_SQL]) {
+      const binds = new Array(sql.split("?").length - 1).fill("x");
+      const plan = (ctx.db.query(`EXPLAIN QUERY PLAN ${sql}`).all(...binds) as { detail: string }[]).map((r) => r.detail).join(" | ");
+      expect(plan).toContain("SEARCH");
+      // A walk of the partial index holds open runs only; anything else named SCAN is the whole history.
+      expect(plan.replace(/SCAN \w+ USING (COVERING )?INDEX scheduled_job_runs_open/g, "SEARCH")).not.toContain("SCAN");
+    }
+  }, 120_000);
 });

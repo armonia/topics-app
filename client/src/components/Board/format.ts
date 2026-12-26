@@ -1,8 +1,7 @@
-import { pointerWithin, closestCorners, type CollisionDetection } from '@dnd-kit/core';
-import { columnIdOfDropTarget } from './boardLanes';
-import { TASK_STATUSES, attemptHasWork, type TaskAttempt, type TaskStatus } from '../../lib/board';
-// Re-exported, not defined here any more: this module opens with `@dnd-kit/core`
-// (the board's collision detection), and a ten-line string function must not
+import { durationText } from '../../../../shared/duration';
+import { attemptHasWork, type TaskAttempt } from '../../lib/board';
+// Re-exported, not defined here any more: this module opened with `@dnd-kit/core`
+// (the board's collision detection, in `boardCollision.ts` since it did it twice), and a ten-line string function must not
 // drag a drag-and-drop library behind it. `SessionProfilePill` imports the
 // label and lives on the EAGER chat path (`ChatInput.tsx` imports it
 // statically), so the one import added on 2026-09-11 put dnd-kit in the entry
@@ -10,7 +9,6 @@ import { TASK_STATUSES, attemptHasWork, type TaskAttempt, type TaskStatus } from
 // 983469e3). The definition now sits next to `splitModelId`, which that picker
 // already imports.
 import { friendlyModelLabel } from '../../lib/modelLabel';
-import { settledRects } from './settledRects';
 export { friendlyModelLabel };
 // Same reason: `Shared/InlineTextArea` sizes itself and has no board behind it.
 export { autoGrow } from '../../lib/autoGrow';
@@ -46,44 +44,6 @@ export function attemptStat(a: TaskAttempt, tr: Translate): string {
   });
 }
 
-
-/**
- * Two-stage collision for a board that mixes BIG droppables (columns) with
- * SMALL ones (sortable cards). Bare closestCorners compares corner distances,
- * so an EMPTY column loses against a nearby card in the adjacent column — a
- * drop aimed at Todo kept resolving onto the In Progress card ("me lo fa
- * mettere solo in progress"). Pointer-first fixes it: whatever the pointer is
- * INSIDE wins (a card beats its own column for precise insertion; an empty
- * column area is the column); corner distance only breaks ties when the
- * pointer is outside every droppable (fast flicks).
- */
-// Both stages read the droppable rects as plain copies (`settledRects`): the
-// rects dnd-kit hands over re-read every scrollable ancestor on each property
-// access, and this runs on every pointer move.
-//
-// The fallback measures from the POINTER too, not from the dragged card's rect.
-// With the card's rect the two stages answered about two different points: a
-// card held near its top reaches a whole card height below the pointer, so a
-// pointer leaving the Todo column through the 14 px gap toward In progress went
-// «over the column» (pointer stage), «over the neighbour» (rect stage: the
-// card's rect is lower), «over its own slot», on three consecutive moves. The
-// neighbour started its 240 ms reflow and was reversed twice in flight (74 ms
-// and 196 ms transitions on CI, board-motion-contract PANELOAD-03): a visible
-// jitter. A zero-size rect at the pointer makes the answer follow the pointer
-// alone. Without a pointer (keyboard sensor) the card's rect is all there is.
-export const boardCollision: CollisionDetection = (args) => {
-  const settled = { ...args, droppableRects: settledRects(args.droppableRects) };
-  const within = pointerWithin(settled);
-  if (within.length) {
-    // A project lane's column carries its lane in the id (`laneDropId`): still a column, not a card.
-    const card = within.find((c) => !TASK_STATUSES.includes(columnIdOfDropTarget(String(c.id)) as TaskStatus));
-    return card ? [card] : within;
-  }
-  const p = args.pointerCoordinates;
-  if (!p) return closestCorners(settled);
-  const at = { top: p.y, left: p.x, right: p.x, bottom: p.y, width: 0, height: 0 };
-  return closestCorners({ ...settled, collisionRect: at });
-};
 
 // FORMATTERS ARE BUILT ONCE. `toLocaleTimeString(locale, options)` constructs a
 // fresh Intl.DateTimeFormat on every call (~38 µs) and these run on every card
@@ -144,25 +104,12 @@ export function fmtAttesa(iso: string | null, now = Date.now()): string | null {
   return `${g}g`;
 }
 
-/** Compact duration: 42s · 7m · 1h12m. */
-export const fmtMs = (ms: number): string => {
-  const s = Math.round(ms / 1000);
-  if (s < 60) return `${s}s`;
-  const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m`;
-  return `${Math.floor(m / 60)}h${m % 60 ? `${m % 60}m` : ''}`;
-};
+/** Compact duration: 42 s, 7 min, 1 h 12. */
+export const fmtMs = (ms: number): string => durationText(ms, { round: true });
 
 /** Live duration — seconds ALWAYS visible so the ticker is seen moving on
- *  in-progress cards (45s · 12m 05s · 1h 20m). fmtMs stays for static totals. */
-export const fmtLive = (ms: number): string => {
-  const s = Math.max(0, Math.round(ms / 1000));
-  if (s < 60) return `${s}s`;
-  const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m ${String(s % 60).padStart(2, '0')}s`;
-  const h = Math.floor(m / 60);
-  return `${h}h ${String(m % 60).padStart(2, '0')}m`;
-};
+ *  in-progress cards (45 s · 12 min 05 s · 1 h 20). fmtMs stays for static totals. */
+export const fmtLive = (ms: number): string => durationText(ms, { seconds: true, round: true });
 
 /** How much of a tool input the card prints: one line under the foot, never a paragraph. */
 export const LIVE_TOOL_INPUT_CHARS = 60;
@@ -185,23 +132,6 @@ export function liveToolLabel(tool: { name: string; input: string | null }): str
 }
 
 /** Compact token count: 850 · 12.3k · 1.2M. */
-/** Cents of USD as a currency string in the viewer's locale ("$0.42", "0,42 USD").
- *  Zero and anything not a number read as an empty string: the chip shows
- *  nothing rather than "$0.00" for a card nobody has spent on. */
-const USD_BY_LOCALE = new Map<string, Intl.NumberFormat>();
-function usdNumberFormat(locale: string): Intl.NumberFormat {
-  let f = USD_BY_LOCALE.get(locale);
-  if (!f) {
-    f = new Intl.NumberFormat(locale, { style: 'currency', currency: 'USD', maximumFractionDigits: 2 });
-    USD_BY_LOCALE.set(locale, f);
-  }
-  return f;
-}
-export const fmtUsd = (cents: number | null | undefined, locale: string): string => {
-  if (typeof cents !== 'number' || !Number.isFinite(cents) || cents <= 0) return '';
-  return usdNumberFormat(locale).format(cents / 100);
-};
-
 export const fmtTok = (n: number): string =>
   n >= 1_000_000 ? `${trimZero(n / 1_000_000)}M` : n >= 1000 ? `${trimZero(n / 1000)}k` : String(n);
 

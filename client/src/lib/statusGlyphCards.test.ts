@@ -17,7 +17,8 @@ const CARD_SURFACES = [
   'Board/SessionLiveRow.tsx',
   'Chat/BackgroundWorkLine.tsx',
   'Chat/SubAgentResultCard.tsx',
-  'Chat/SubAgentsStrip.tsx',
+  // The row of the strip under the composer (`Chat/SubAgentsStrip.tsx`).
+  'Chat/SubAgentRow.tsx',
 ];
 
 describe('phase to glyph on the card surfaces', () => {
@@ -65,7 +66,7 @@ describe('the chat task card', () => {
     const src = read('Chat/TaskToolCard.tsx');
     expect(src).not.toContain('Hourglass');
     expect(src).not.toContain('CircleCheck,');
-    expect(src).toContain("PHASE_GLYPH[phase] === 'in_progress' ? <TaskActionLoader taskId={detail.taskId} size={12}");
+    expect(src).toContain("PHASE_GLYPH[phase] === 'in_progress' ? <TaskActionLoader taskId={taskId} size={12}");
     expect(src).toContain('<StatusIcon status={PHASE_GLYPH[phase]} className="h-3 w-3" />');
   });
 

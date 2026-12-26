@@ -19,6 +19,8 @@ import { resolveRequestSigner } from "../lib/request-signer";
 import { canonicalProjectPath } from "../lib/canonical-project-path";
 import { clientProjectPathRefused, CLIENT_PROJECT_PATH_ERROR } from "../lib/client-project-path";
 import { hasMoveGrant, moveChat, setMoveGrant, type ChatDestination, type ChatMoveDeps, type MoveActor } from "../lib/chat-move";
+import { reopenTopicFully } from "../services/archive-topic";
+import { reopenDepsFor } from "./topics-ui-state";
 import { isGlobalOrchestratorSession } from "../services/global-orchestrator-session";
 
 export function createChatMoveRoutes(ctx: AppContext): RouteHandler {
@@ -27,8 +29,10 @@ export function createChatMoveRoutes(ctx: AppContext): RouteHandler {
   const deps: ChatMoveDeps = {
     db,
     getTopicById: ctx.getTopicById,
+    topicIdsInProject: ctx.topicIdsInProject,
     getTopicBySessionKey: ctx.getTopicBySessionKey,
     saveTopic: (topic: Topic) => ctx.saveSingleTopic(topic),
+    reopen: (topicId: string) => { reopenTopicFully(reopenDepsFor(ctx, ctx.broadcastToAll), topicId); },
     announce: (topicId: string) => {
       const topic = ctx.getTopicById(topicId);
       if (topic) ctx.broadcastToAll({ type: "topic:updated", topic });
@@ -53,8 +57,8 @@ export function createChatMoveRoutes(ctx: AppContext): RouteHandler {
     return to;
   }
 
-  function answer(actor: MoveActor, topicId: string, to: ChatDestination): Response {
-    const res = moveChat(deps, actor, topicId, to);
+  function answer(actor: MoveActor, topicId: string, to: ChatDestination, mayWiden = false): Response {
+    const res = moveChat(deps, actor, topicId, to, { mayWiden });
     if (!res.ok) return json({ error: res.error, code: res.code }, res.status);
     return json({ ok: true, topic: res.topic, undo: res.undo, changed: res.changed });
   }
@@ -76,7 +80,7 @@ export function createChatMoveRoutes(ctx: AppContext): RouteHandler {
           // No valid agent token and no person's signature: an agent's bare curl. It used to move any chat as a person.
           return json({ error: "a person's move comes from the interface; an agent uses its credential", code: "person_only" }, 403);
         }
-        return answer(actor, decodeURIComponent(byTopic.id), to);
+        return answer(actor, decodeURIComponent(byTopic.id), to, actor.kind === "person" && (await isVerifiedPerson(req, db)));
       }
       const bySession = matchRoute(pathname, "/api/sessions/:sessionKey/move-chat");
       if (bySession) {

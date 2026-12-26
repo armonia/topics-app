@@ -1,6 +1,11 @@
 """Merge the Harbor trials of the two arms into bench/results/terminal-bench-pilot-*.json.
 
-Usage: aggregate.py <jobs dir> <out json> <model> <effort> <dataset>
+Usage: aggregate.py <jobs dir>[,<jobs dir>...] <out json> <model> <effort> <dataset>
+
+With several jobs dirs (one run-pilot.sh run each, same tasks) every dir is one
+sample: per task and arm `passed` counts the samples that passed out of `of`,
+tokens are summed over the samples, and a task is complete only when both arms
+have all of them.
 
 Per task and arm: passed (reward == 1), tokens as Harbor's AgentContext holds
 them (n_input_tokens = input + cache read + cache write, n_cache_tokens = cache
@@ -53,26 +58,52 @@ def read_trial(path):
     }
 
 
-arms = {}
-for arm in ("topics", "claude-code"):
+dirs = jobs.split(",")
+
+
+def read_arm(root, arm):
     rows = {}
-    for f in sorted(glob.glob(f"{jobs}/{arm}/**/result.json", recursive=True)):
+    for f in sorted(glob.glob(f"{root}/{arm}/**/result.json", recursive=True)):
         if os.path.basename(os.path.dirname(f)).count("__") != 1:
             continue  # job-level result.json, not a trial
         name, row = read_trial(f)
         if name:
             rows[name] = row
-    arms[arm] = rows
+    return rows
 
-tasks_file = os.path.join(jobs, "tasks.txt")
-planned = open(tasks_file).read().split() if os.path.exists(tasks_file) else []
+
+def merge(samples):
+    """One row for a task over its samples; a single sample stays as it is."""
+    if len(dirs) == 1:
+        return samples[0]
+    return {
+        "passed": sum(s["passed"] for s in samples),
+        "of": len(samples),
+        **{k: sum(s[k] for s in samples) for k in ("input_tokens", "cache_read_tokens", "output_tokens")},
+        "infra": sorted({flag for s in samples for flag in s["infra"]}),
+        "samples": samples,
+    }
+
+
+arms = {}
+for arm in ("topics", "claude-code"):
+    per_dir = [read_arm(d, arm) for d in dirs]
+    names = set.intersection(*(set(rows) for rows in per_dir))
+    arms[arm] = {name: merge([rows[name] for rows in per_dir]) for name in sorted(names)}
+
+planned = []
+for d in dirs:
+    tasks_file = os.path.join(d, "tasks.txt")
+    if os.path.exists(tasks_file):
+        planned += [t for t in open(tasks_file).read().split() if t not in planned]
 common = sorted(set(arms["topics"]) & set(arms["claude-code"]))
 
 
 def summary(rows):
-    n = len(common)
+    n = len(common) * len(dirs)
     return {
         "passed": sum(rows[t]["passed"] for t in common),
+        "of": n,
         "pass_rate": round(sum(rows[t]["passed"] for t in common) / n, 4) if n else None,
         "input_tokens": sum(rows[t]["input_tokens"] for t in common),
         "cache_read_tokens": sum(rows[t]["cache_read_tokens"] for t in common),
@@ -81,18 +112,19 @@ def summary(rows):
     }
 
 
-quota_log = os.path.join(jobs, "quota.log")
 quota_max = None
-if os.path.exists(quota_log):
-    vals = [json.loads(ln.split(" ", 1)[1]) for ln in open(quota_log) if " {" in ln]
-    if vals:
-        quota_max = {"fiveHour": max(v["fiveHour"] for v in vals), "weekly": max(v["weekly"] for v in vals)}
+vals = [json.loads(ln.split(" ", 1)[1])
+        for d in dirs if os.path.exists(os.path.join(d, "quota.log"))
+        for ln in open(os.path.join(d, "quota.log")) if " {" in ln]
+if vals:
+    quota_max = {"fiveHour": max(v["fiveHour"] for v in vals), "weekly": max(v["weekly"] for v in vals)}
 
 json.dump({
     "schema": "bench-terminal-bench-pilot-v1",
     "measured_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
     "dataset": dataset, "model": model, "effort": effort,
     "max_output_tokens_per_call": int(os.environ.get("TOPICS_BENCH_MAX_TOKENS") or 0) or None,
+    "samples": len(dirs),
     "tasks_planned": planned, "tasks": common, "n_tasks": len(common),
     "tasks_missing": sorted(set(planned) - set(common)),
     "token_definition": "input_tokens = input + cache read + cache write (Harbor n_input_tokens), "

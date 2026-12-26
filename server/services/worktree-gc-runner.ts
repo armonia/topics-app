@@ -26,25 +26,33 @@ import type { Database } from "bun:sqlite";
 import type { Topic } from "../types";
 import { sweepWorktrees, type WorktreeGcDeps as SweepDeps, type WorktreeGcSummary } from "./worktree-gc";
 import { worktreeDirtProbe } from "./task-automerge";
-import { branchExistsInRepo, branchStatusFromRepo } from "./branch-status";
+import { branchStatusFromRepo } from "./branch-status";
 import { abandonNoticeFromRepo } from "./worktree-abandon-notice";
 import { formatMb, parseSlimSkip, slimWorktree } from "./worktree-slim";
-import { alreadyArchived, archiveBranchRef } from "./worktree-archive";
+import { archiveForCard, folderBranch, holdsWorkOffBranch, pinBeforeFree } from "./worktree-gc-pin";
+import { createMergedBranchReader, type MergedPrLookup } from "./merged-pr-files";
+import { createLeftoverPass } from "./leftover-branches";
+import type { MergedPrIndex } from "./merged-pr-index";
+import { createTaskSlim } from "./worktree-gc-slim-task";
 import { commitWorktreeResidue } from "./worktree-residue";
 import { isTopicsSpawned } from "../lib/ghost-script";
-import { ownIgnoredAt } from "../lib/own-ignored-file";
-import { anyInsideDir, isInsideDir } from "../lib/path-containment";
-import { topicSessionKey } from "./agent-census";
+import { createOnlyCopyGuard } from "./worktree-gc-salvage";
+import { cleanupMode, resolveWorktreeGcMode } from "./worktree-gc-mode";
+import { isInsideDir } from "../lib/path-containment";
 import { taskIdleDays, transcriptMtime } from "./worktree-task-idle";
-import { headHoldsCommitsOffBranch, headStatusOfCheckout } from "./worktree-head-status";
+import { headIsOnBranch, headStatusOfCheckout } from "./worktree-head-status";
 
 export { taskIdleDays };
 import { defaultRunGit, type GitRunner } from "./own-commits";
 import { resolveGcForeign, resolveWorktreeAbandonDays, resolveWorktreeMaxPerProject, resolveWorktreeQuarantineDays } from "./app-settings";
 import { runRootPass, type RootPassDeps, type RootPassResult, type StoredWorktree } from "./worktree-gc-root-pass";
-import { capPass, foreignPass, previewPass, type GcPlan, type GcRow, type GcSettings, type PassesCtx } from "./worktree-gc-passes";
+import { capPass, foreignPass, listOnlySummary, plannedToGo, previewPass, type GcPlan, type GcRow, type GcSettings, type PassesCtx } from "./worktree-gc-passes";
 import { MIN_REMOVAL_AGE_MS, canonicalPath } from "./worktree-root-gc";
 import { createBurstReads } from "./worktree-gc-burst";
+import { createCleanupGate, type CleanupGateOptions } from "./cleanup-gate";
+import { createFailureRest } from "./worktree-gc-failure-rest";
+import { createFolderHolders, type ReadProcesses } from "./worktree-gc-holders";
+import { readProcessCwds } from "../lib/process-cwds";
 
 export type { GcPlan, GcSettings };
 
@@ -113,6 +121,8 @@ export interface WorktreeGcDeps {
    * is reaped under the agent (card dc31628c).
    */
   chatActive?: (sessionKey: string) => boolean;
+  /** Where every process of the machine works, null when nobody could say. Default: the system's own list. */
+  readProcesses?: ReadProcesses;
   /** Il servizio task: card, impostazioni, park, commenti, consegna. */
   svc: any;
   /**
@@ -144,6 +154,16 @@ export interface WorktreeGcDeps {
    * Closure deliberata (nasce dopo: lo stesso schema di previewList).
    */
   listOwnedScripts?: () => Array<{ processId: string; pid: number | null; projectPath: string; source?: string; status: string }>;
+  /** Where the cleanup leaves its reports and the trace of what it removes; absent = nowhere (tests). */
+  reportDir?: string;
+  /** The system's Trash, when it has one (`cleanup-gate.ts`). */
+  trash?: CleanupGateOptions["trash"];
+  /** Tells the person, once, what the cleanup will take from the next round (`cleanup-announce.ts`). */
+  announce?: (paths: string[]) => Promise<unknown>;
+  /** The merged pull requests of a branch (tests). Default: asked of GitHub. */
+  mergedPrLookup?: MergedPrLookup;
+  /** Every merged pull request of a repository, for the leftover branches (tests). Default: asked of GitHub. */
+  mergedPrIndex?: MergedPrIndex;
   /** The clock of the failed-pass rest (tests only). Default `Date.now`. */
   now?: () => number;
 }
@@ -153,6 +173,10 @@ export type GcRunSummary = WorktreeGcSummary & {
   root?: Omit<RootPassResult, "plan"> | null;
   foreignRemoved?: number;
   capped?: number;
+  /** The pass only worked out the plan: nothing was removed. */
+  listOnly?: true;
+  /** Branches with no worktree whose merged pull request holds them: deleted, or in a list-only pass the ones that would be. */
+  leftoverBranches?: string[];
 };
 
 export interface WorktreeGcRunner {
@@ -161,6 +185,8 @@ export interface WorktreeGcRunner {
   planWorktreeGc: (opts?: { weigh?: boolean }) => Promise<GcPlan | null>;
   /** A live session or a process of Topics has its working directory in this folder (by-hand relocation asks). */
   isBusyInside: (absPath: string) => boolean;
+  /** `isBusyInside`, or any other process of the machine works there, read now. */
+  isHeldInside: (absPath: string) => Promise<boolean>;
   /** A card that is not finished is bound to this worktree row (by-hand relocation asks). */
   isTaskActive: (worktreeId: string) => boolean;
   /** Frees room in a project over its worktree cap: slim, then reap the oldest the contract admits. */
@@ -187,13 +213,31 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
   // resolver when the setting is empty.
   const readSettings = (): GcSettings => {
     if (deps.settings) return deps.settings();
+    // `savedOnly` is the rule that was chosen, also while a round may only list: the preview judges by it.
+    const { mode, chosen, held, firstRound } = deps.reportDir ? cleanupMode(deps.reportDir) : { mode: resolveWorktreeGcMode(), chosen: resolveWorktreeGcMode(), held: null, firstRound: false };
     return {
       abandonDays: resolveWorktreeAbandonDays(), gcForeign: resolveGcForeign(), maxPerProject: resolveWorktreeMaxPerProject(),
-      quarantineDays: resolveWorktreeQuarantineDays(),
+      quarantineDays: resolveWorktreeQuarantineDays(), listOnly: mode === "list", savedOnly: chosen === "saved", held, firstRound,
     };
   };
   const git: GitRunner = deps.git ?? defaultRunGit;
+  const mergedBranches = createMergedBranchReader({ lookup: deps.mergedPrLookup, run: git });
   const platform = deps.platform ?? process.platform;
+  const gate = createCleanupGate({
+    road: "gc", db: deps.db, git, readProcesses: deps.readProcesses, reportDir: deps.reportDir, trash: deps.trash,
+    held: () => readSettings().held ?? null,
+    mode: () => { const s = readSettings(); return s.listOnly ? "list" : s.savedOnly ? "saved" : "remove"; },
+  });
+  const gateFolder = (id: string) => {
+    const row = (deps.worktreeStore.list() as GcRow[]).find((w) => w.id === id);
+    const repo = row && repoOf(row);
+    return row && repo ? { id: row.id, path: row.absPath, repo, branch: row.branchName } : null;
+  };
+  const askGate = async (wt: { id: string; absPath: string }, opts?: { preview?: boolean }): Promise<string | null> => {
+    const folder = gateFolder(wt.id);
+    return folder ? gate.unsaved(folder, opts) : opts?.preview || gate.savedOnly() ? "progetto sconosciuto" : null;
+  };
+  const heldOrUnsaved = async (wt: { id: string; absPath: string }) => await holders.heldNow(wt.absPath, wt.id) ?? await askGate(wt);
 
   /**
    * La card com'e' ADESSO, a tutti i client aperti.
@@ -236,43 +280,10 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
    * `reap` sia il `free-checkout` la portano via, quindi entrambi lo spengono
    * prima. Best-effort — un preview ostinato non deve impedire di liberare spazio.
    */
-  /**
-   * Drops the regenerable artifacts from a task's worktree, keeping the folder.
-   *
-   * Four conditions before touching anything, all of them «is somebody still in
-   * there?»: the folder exists, no turn is running on the task, no live preview
-   * is serving a `bun run dev` from it, and no process Topics started (a
-   * script, a `run_command`) runs inside it. The safety of WHAT is deleted
-   * lives entirely in `worktree-slim` (a closed list of names plus a double
-   * gate read from git), not here.
-   *
-   * A live preview or process is a postponement, not a no: the GC pass comes
-   * back every 30 minutes and finds it gone once it has ended.
-   */
-  // Chi risparmiare, se l'umano non è d'accordo su un nome (di solito `target`:
-  // vedi `parseSlimSkip`). Letto una volta sola: cambiarlo vuole un riavvio, come
-  // ogni altra soglia di questo file.
+  // Which names the human wants spared (usually `target`, see `parseSlimSkip`).
+  // Read once: changing it takes a restart, like every other threshold here.
   const WORKTREE_SLIM_SKIP = parseSlimSkip(process.env.TOPICS_WORKTREE_SLIM_SKIP);
-
-  async function slimWorktreeOfTask(taskId: string): Promise<void> {
-    try {
-      const wt = deps.worktreeOfTask(taskId);
-      if (!wt || !existsSync(wt.absPath)) return;
-      if (deps.isInFlight(taskId)) return;
-      if (deps.previewList().some((p) => p.taskId === taskId)) return;
-      if (topicsProcessRunsIn(wt.absPath)) return;
-      const res = await slimWorktree(wt.absPath, WORKTREE_SLIM_SKIP);
-      if (res.removed.length > 0) {
-        console.log(
-          `[worktree-slim] ${wt.name}: ${formatMb(res.bytes)} liberati — ` +
-          res.removed.map((r) => `${r.relPath} (${formatMb(r.bytes)})`).join(", "),
-        );
-      }
-      for (const e of res.errors) console.warn(`[worktree-slim] ${wt.name}: ${e.relPath} non rimosso — ${e.message}`);
-    } catch (err) {
-      console.warn("[worktree-slim] fallito", err);
-    }
-  }
+  const slimWorktreeOfTask = createTaskSlim(deps, topicsProcessRunsIn, WORKTREE_SLIM_SKIP);
 
   async function teardownPreviewOfWorktree(worktreeId: string): Promise<void> {
     try {
@@ -335,22 +346,7 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
    */
   const WORKTREE_PENDING_GRACE_MS = 10 * 60_000;
 
-  /**
-   * Rows whose removal failed MAX_FAILED_PASSES passes running are left alone
-   * for FAILED_PASS_REST_MS, said once in the log, then retried: a node never restarts.
-   */
-  const MAX_FAILED_PASSES = 3;
-  const FAILED_PASS_REST_MS = 6 * 3600_000;
-  const failedPasses = new Map<string, { n: number; lastAt: number }>();
-  const now = deps.now ?? Date.now;
-  /** The row is resting after MAX_FAILED_PASSES failures; a rest that is over clears it. */
-  const resting = (id: string): boolean => {
-    const f = failedPasses.get(id);
-    if (!f || f.n < MAX_FAILED_PASSES) return false;
-    if (now() - f.lastAt < FAILED_PASS_REST_MS) return true;
-    failedPasses.delete(id);
-    return false;
-  };
+  const { resting, withFailureCount } = createFailureRest(deps.now);
 
   async function collectPopulation(opts: { repair?: boolean } = {}): Promise<GcRow[]> {
     const out: GcRow[] = [];
@@ -421,6 +417,11 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
         console.log(`[worktree-residue] ${wt.branchName ?? wt.id}: qualcosa gira dentro — residuo rimandato`);
         return false;
       }
+      // The commit lands on whatever HEAD names: another branch is not this row's to write on.
+      if (wt.branchName && !(await headIsOnBranch(wt.absPath, wt.branchName, git))) {
+        console.log(`[worktree-residue] ${wt.branchName}: the folder is not on this branch, nothing committed`);
+        return false;
+      }
       const res = await commitWorktreeResidue(wt.absPath);
       console.log(
         res.ok
@@ -451,21 +452,11 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
 
   const { runningSubagentCwds, rowIndex } = createBurstReads(deps.db, SUBAGENT_GRACE_MS, () => deps.worktreeStore.list(), canonicalPath);
 
-  /** A live terminal or sub-agent has its working directory in or under this folder (as written or as git spells it). */
-  const liveCwdInside = (absPath: string): boolean => {
-    const check = (path: string): boolean =>
-      anyInsideDir(runningSubagentCwds(), path, platform) || anyInsideDir(deps.liveCwds?.() ?? [], path, platform);
-    return check(absPath) || check(canonicalPath(absPath));
-  };
-
-  /** A chat topic bound to this row is mid-turn, or spoke in the last minutes. */
-  const chatOnRow = (rowId: string): boolean => {
-    if (!deps.chatActive) return false;
-    try {
-      const rows = deps.db.prepare("SELECT id FROM topics WHERE worktree_id = ?").all(rowId) as { id: string }[];
-      return rows.some((r) => deps.chatActive!(topicSessionKey(r.id)));
-    } catch { return false; }
-  };
+  const holders = createFolderHolders({
+    db: deps.db, platform, readProcesses: deps.readProcesses ?? readProcessCwds,
+    liveCwds: () => [...runningSubagentCwds(), ...(deps.liveCwds?.() ?? [])],
+    scriptRunsIn: topicsProcessRunsIn, chatActive: deps.chatActive, externalActiveAt: deps.externalActiveAt,
+  });
 
   /** The row at this path, as written or as git spells it. */
   const rowIdAt = (absPath: string): string | null => {
@@ -473,47 +464,23 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
     return index.exact.get(absPath) ?? index.canon.get(canonicalPath(absPath)) ?? null;
   };
 
-  /**
-   * SOMEBODY IS INSIDE: the one answer every pass that removes or moves a folder
-   * asks (sweep, cap, foreign pass, root pass, by-hand relocation). A live
-   * terminal or sub-agent cwd, a process Topics started, a chat bound to the
-   * row that is mid-turn, or a session Topics did not start (a terminal's
-   * Claude Code, Codex, jcode).
-   */
-  const busyInside = (absPath: string, rowId: string | null = null): boolean =>
-    liveCwdInside(absPath)
-    || topicsProcessRunsIn(absPath)
-    || (rowId !== null && chatOnRow(rowId))
-    || (deps.externalActiveAt?.(absPath) ?? false);
-
-  /**
-   * Pins the branch tip under `refs/topics/archive/<task>` before a checkout is
-   * freed or abandoned (`wt-<id>` for a row with no task). False when the branch
-   * should resolve and the ref could not be written: the checkout then stays.
-   */
-  const pinBeforeFree = async (wt: { id: string; projectId: string; absPath: string; branchName: string | null; mode: string }): Promise<boolean> => {
-    if (wt.mode !== "branch" || !wt.branchName) return true;
-    const repoPath = deps.projectStore.get(wt.projectId)?.path;
-    if (!repoPath) return true;
-    // Freeing keeps the BRANCH: commits made on a HEAD that left it would go with the folder.
-    if (await headHoldsCommitsOffBranch(wt, repoPath, git)) return false;
-    if (!(await branchExistsInRepo(repoPath, wt.branchName))) return true;
-    // Already kept by an archive ref, ours or the hook's tag: nothing more to pin.
-    const tip = await git(repoPath, ["rev-parse", "--verify", `refs/heads/${wt.branchName}^{commit}`]).catch(() => null);
-    if (tip?.code === 0 && await alreadyArchived(repoPath, tip.stdout.trim(), git).catch(() => false)) return true;
-    const t = resolveTaskOf(wt.id);
-    return archiveBranchRef(repoPath, wt.branchName, t.taskId ?? `wt-${wt.id}`);
+  /** Every removal of this file: the manager asks `heldNow` again inside its queue, where a removal can wait behind an install. */
+  const removeRow = (id: string, opts: { deleteBranch?: boolean; includeForeign?: boolean } = {}): Promise<boolean> => {
+    const row = (deps.worktreeStore.list() as GcRow[]).find((w) => w.id === id);
+    // The gate takes the folder itself, after one last look at its files.
+    const folder = gateFolder(id);
+    // `saved` never takes the branch along: it is what the folder is put back from.
+    return deps.worktreeManager.delete(id, { ...opts, ...(gate.savedOnly() ? { deleteBranch: false } : {}), ...(row ? { heldNow: () => heldOrUnsaved(row) } : {}), ...(folder ? { takeFolder: () => gate.remove(folder) } : {}) });
   };
 
-  /** Counts consecutive failed passes per row; a success clears the count. */
-  const tracked = (id: string, ok: boolean): boolean => {
-    if (ok) failedPasses.delete(id);
-    else {
-      const n = (failedPasses.get(id)?.n ?? 0) + 1;
-      failedPasses.set(id, { n, lastAt: now() });
-      if (n === MAX_FAILED_PASSES) console.warn(`[worktree-gc] ${id}: ${n} passes failed in a row, left alone for ${FAILED_PASS_REST_MS / 3600_000} h`);
-    }
-    return ok;
+  const repoOf = (wt: { projectId: string }): string | null => deps.projectStore.get(wt.projectId)?.path ?? null;
+  const onlyCopy = createOnlyCopyGuard(git, repoOf);
+
+  /** Pins what the folder and its branch hold (`worktree-gc-pin.ts`), named after the task or `wt-<id>`. False = the checkout stays. */
+  const pinRow = async (wt: { id: string; projectId: string; absPath: string; branchName: string | null; mode: string }): Promise<boolean> => {
+    const repoPath = repoOf(wt);
+    if (wt.mode !== "branch" || !repoPath) return true;
+    return pinBeforeFree(wt, repoPath, resolveTaskOf(wt.id).taskId ?? `wt-${wt.id}`, git);
   };
 
   /** The sweep's dependencies over a population, with the real effects. */
@@ -528,16 +495,19 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
       foreign: (w) => !isOurs(w.absPath),
       lockedByOthers: (w) => lockedByOthers.has(canonicalPath(w.absPath)),
       // A `spawn_agent` child has a worktree but no card and no terminal: its
-      // folder stays while it runs and for 24h after it ended (see `liveCwdInside`).
-      liveInside: (w) => busyInside(w.absPath, w.id),
+      // folder stays while it runs and for 24h after it ended (see `worktree-gc-holders.ts`).
+      // In `saved` a row without its folder stays: closing it prunes git's memory of every missing folder of the repository.
+      liveInside: (w) => holders.seen(w.absPath, w.id) ?? (settings.savedOnly && !existsSync(w.absPath) ? "cartella assente: la riga resta" : null),
+      heldNow: heldOrUnsaved,
       diskPresent: (absPath) => existsSync(absPath),
       realDirt: (absPath) => worktreeDirtProbe(absPath),
       branchStatus: async (w) => {
         const repoPath = deps.projectStore.get(w.projectId)?.path;
         if (!repoPath) return "gone" as const;
-        const status = await branchStatusFromRepo(repoPath, w.branchName);
-        return status !== "unmerged" && await headHoldsCommitsOffBranch(w, repoPath, git) ? "unmerged" : status;
+        const status = await mergedBranches.status(repoPath, w.branchName);
+        return status !== "unmerged" && await holdsWorkOffBranch(w, repoPath, git) ? "unmerged" : status;
       },
+      mergedPrNote: (w) => mergedBranches.note(deps.projectStore.get(w.projectId)?.path, w.branchName),
       headStatus: (w) => headStatusOfCheckout(w, deps.projectStore.get(w.projectId)?.path, git),
       abandonAfterDays: settings.abandonDays,
       idleDays: (taskId) => idleDaysOfTask(taskId),
@@ -575,11 +545,15 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
         }
         annuncia(taskId);
         try { await deps.previewTeardown(taskId); } catch { /* best-effort */ }
-        return deps.worktreeManager.delete(wt.id, { deleteBranch: false });
+        return removeRow(wt.id, { deleteBranch: false });
       },
       abandon: async (taskId, wt, reason) => {
         // The tip goes under the archive ref BEFORE the checkout can be lost.
-        if (!(await pinBeforeFree(wt))) return false;
+        // The card is still open and its notice speaks of its own branch only:
+        // a folder with work elsewhere is not abandoned.
+        const repo = repoOf(wt);
+        if (repo && wt.mode === "branch" && await holdsWorkOffBranch(wt, repo, git)) return false;
+        if (!(await pinRow(wt))) return false;
         // PRIMA SI GUARDA, POI SI SCRIVE. Questa riga è quella che l'umano legge
         // per decidere se ha perso lavoro: fino al 04/08 era una formula fissa che
         // giurava «il branch è INTATTO (nessun commit perso)» senza aver mai
@@ -611,35 +585,35 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
         annuncia(taskId);
         try { await deps.previewTeardown(taskId); } catch { /* best-effort */ }
         // `deleteBranch: false` is the whole point of this path.
-        return deps.worktreeManager.delete(wt.id, { deleteBranch: false });
+        return removeRow(wt.id, { deleteBranch: false });
       },
       // Never a merge: see the archive branch in `sweepWorktrees`. Wired
       // whatever the board's auto-merge setting says: archiving is not landing.
       archiveBranch: async (taskId, wt) => {
-        const repoPath = deps.projectStore.get(wt.projectId)?.path;
-        if (!repoPath || !wt.branchName) return false;
-        return archiveBranchRef(repoPath, wt.branchName, taskId);
+        const repoPath = repoOf(wt);
+        return !!repoPath && archiveForCard(wt, repoPath, taskId, git);
       },
+      folderBranch: async (wt) => { const r = repoOf(wt); return r ? folderBranch(wt, r, git) : null; },
       // Solo la cartella. `deleteBranch: false` è tutta la differenza con `reap`
       // qui sotto: i commit restano raggiungibili dal ref, e il worktree smette di
       // occupare ~400 MB per una copia di lavoro che nessuno riaprirà.
-      ownIgnored: (w) => ownIgnoredAt(w.absPath, deps.projectStore.get(w.projectId)?.path ?? null),
+      ownIgnored: onlyCopy.keeps,
       freeCheckout: async (worktreeId) => {
         const row = population.find((w) => w.id === worktreeId);
-        if (row && !(await pinBeforeFree(row))) return false;
+        if (row && !(await pinRow(row))) return false;
         await teardownPreviewOfWorktree(worktreeId);
-        return deps.worktreeManager.delete(worktreeId, { deleteBranch: false });
+        return removeRow(worktreeId, { deleteBranch: false });
       },
       reap: async (worktreeId) => {
         await teardownPreviewOfWorktree(worktreeId);
-        return deps.worktreeManager.delete(worktreeId);
+        return removeRow(worktreeId);
       },
       // Il recupero dell'arretrato: le card consegnate PRIMA che esistesse lo
       // snellimento alla consegna, e quelle la cui anteprima era ancora viva
       // quando ci abbiamo provato. Stesse tre condizioni di `slimWorktreeOfTask`
       // — che è la funzione stessa, raggiunta via il task del worktree.
       commitResidue,
-      slim: async (wt) => {
+      slim: settings.savedOnly ? undefined : async (wt) => {
         if (qualcosaVivoDentro(wt)) {
           console.log(`[worktree-slim] ${wt.branchName ?? wt.id}: qualcosa gira dentro — slim rimandato`);
           return 0;
@@ -683,20 +657,6 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
     };
   }
 
-  /** Wraps the removing effects so a row that keeps failing is counted, then left alone (see `failedPasses`). */
-  function withFailureCount(d: SweepDeps): SweepDeps {
-    const guard = async (id: string, run: () => Promise<boolean>): Promise<boolean> => {
-      try { return tracked(id, await run()); } catch (err) { tracked(id, false); throw err; }
-    };
-    return {
-      ...d,
-      reap: (id) => guard(id, () => d.reap(id)),
-      freeCheckout: d.freeCheckout ? (id) => guard(id, () => d.freeCheckout!(id)) : undefined,
-      abandon: d.abandon ? (taskId, wt, reason) => guard(wt.id, () => d.abandon!(taskId, wt, reason)) : undefined,
-      unbind: d.unbind ? (taskId, wt, reason, landed) => guard(wt.id, () => d.unbind!(taskId, wt, reason, landed)) : undefined,
-    };
-  }
-
   /** What the root pass needs from this host. */
   const rootPassDeps = (): RootPassDeps => ({
     roots: rootsOf,
@@ -706,16 +666,30 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
     git,
     onLocks: (locks) => { lockedByOthers = locks; },
     abandonDays: () => readSettings().abandonDays,
-    liveInside: (absPath) => busyInside(absPath, rowIdAt(absPath)),
+    liveInside: (absPath) => holders.seen(absPath, rowIdAt(absPath)),
+    heldNow: (absPath) => holders.heldNow(absPath, rowIdAt(absPath)),
+    savedOnly: gate.savedOnly, trash: deps.trash,
     log: (msg) => console.log(msg),
   });
   const canScanRoot = (): boolean => (!!deps.roots || !!deps.worktreeManager.worktreesDir) && !!deps.projectStore.list && !!deps.worktreeStore.create;
+
+  /** The pass over the branches with no worktree (`leftover-branches.ts`). */
+  const leftover = createLeftoverPass({ ...deps, run: git, announce: (taskId) => annuncia(taskId) });
 
   // `null` when the pass failed: the `catch` below turns the failure into a result
   // instead of a rejection, so a timer that starts a pass has nothing to handle.
   async function sweepOnce(): Promise<GcRunSummary | null> {
     try {
       const settings = readSettings();
+      gate.begin();
+      if (settings.listOnly) {
+        const plan = await previewPass(passesCtx);
+        const listed = listOnlySummary(plan);
+        await gate.report(listed.keptReasons);
+        if (settings.firstRound && plan.entries.length > 0) await deps.announce?.(plannedToGo(plan));
+        return { ...listed, leftoverBranches: (await leftover("list")).map((b) => b.branch) };
+      }
+      await holders.refresh();
       // The disk first: register orphans, remove ghosts, prune what git forgot.
       const root = canScanRoot() ? await runRootPass(rootPassDeps()) : null;
       const population = await collectPopulation();
@@ -723,6 +697,12 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
       if (root) { const { plan: _plan, ...rest } = root; summary.root = rest; }
       if (settings.gcForeign === "merged") summary.foreignRemoved = await foreignPass(passesCtx);
       summary.capped = await enforceCap();
+      await gate.report(summary.keptReasons);
+      // Read again: a `list` written while the round ran holds here too.
+      const mode = gate.mode();
+      const branches = await leftover(mode);
+      // Only `remove` deletes a branch: elsewhere the pass has just logged what would go.
+      if (mode === "remove") summary.leftoverBranches = branches.map((b) => b.branch);
       return summary;
     } catch (err) {
       console.error("[worktree-gc] sweep failed", err);
@@ -738,7 +718,10 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
     folderPresent: (absPath) => existsSync(absPath),
     taskOf: resolveTaskOf,
     isInFlight: (taskId) => deps.isInFlight(taskId),
-    liveInside: (absPath) => busyInside(absPath, rowIdAt(absPath)),
+    refreshHolders: () => holders.refresh(),
+    unsavedInPreview: (w) => askGate(w, { preview: true }),
+    heldAsRead: (absPath, rowId) => holders.held(absPath, rowId) ?? onlyCopy.refused(rowId),
+    liveInside: (absPath) => holders.seen(absPath, rowIdAt(absPath)) !== null,
     busyInside: (wt) => qualcosaVivoDentro(wt),
     slim: (absPath) => slimWorktree(absPath, WORKTREE_SLIM_SKIP),
     sweepOne: (wt, settings) => sweepWorktrees(withFailureCount(sweepDeps([wt], settings))),
@@ -748,7 +731,7 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
     canScanRoot,
     removeForeign: {
       isForeign: (p) => !isOurs(p),
-      held: (w) => busyInside(w.absPath, w.id) || resolveTaskOf(w.id).taskId !== null,
+      held: (w) => holders.busy(w.absPath, w.id) || resolveTaskOf(w.id).taskId !== null,
       mergedAndClean: async (w) => {
         const repoPath = deps.projectStore.get(w.projectId)?.path;
         if (!repoPath || !w.branchName || !existsSync(w.absPath)) return false;
@@ -756,8 +739,9 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
         if ((await headStatusOfCheckout(w, repoPath, git)) !== "merged") return false;
         const dirt = await worktreeDirtProbe(w.absPath);
         return dirt.ok && dirt.paths.length === 0 && dirt.unregistered !== true; },
-      ownIgnored: (w) => ownIgnoredAt(w.absPath, deps.projectStore.get(w.projectId)?.path ?? null),
-      remove: (id) => deps.worktreeManager.delete(id, { deleteBranch: false, includeForeign: true }).then(Boolean),
+      ownIgnored: onlyCopy.keeps,
+      heldNow: heldOrUnsaved,
+      remove: (id) => removeRow(id, { deleteBranch: false, includeForeign: true }).then(Boolean),
       log: (msg) => console.log(msg),
     },
   };
@@ -766,6 +750,7 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
 
   /** One cap pass at a time: a burst of creates asks once, not once each. */
   function enforceCap(projectId?: string): Promise<number> {
+    if (readSettings().listOnly) return Promise.resolve(0);
     if (capInFlight) return capInFlight;
     const run = capPass(passesCtx, projectId).catch((err) => { console.warn("[worktree-gc] cap pass failed", err); return 0; });
     capInFlight = run;
@@ -775,7 +760,9 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
 
   async function planWorktreeGc(opts: { weigh?: boolean } = {}): Promise<GcPlan | null> {
     try {
-      return await previewPass(passesCtx, opts);
+      const plan = await previewPass(passesCtx, opts);
+      // Asked with the weights, that is by somebody who opened the list: the first read of the pull requests is slow.
+      return opts.weigh ? { ...plan, branches: await leftover("list") } : plan;
     } catch (err) {
       console.error("[worktree-gc] preview failed", err);
       return null;
@@ -785,7 +772,8 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
   return {
     runWorktreeGc,
     planWorktreeGc,
-    isBusyInside: (absPath) => busyInside(absPath, rowIdAt(absPath)),
+    isBusyInside: (absPath) => holders.busy(absPath, rowIdAt(absPath)),
+    isHeldInside: async (absPath) => holders.busy(absPath, rowIdAt(absPath)) || holders.processNow(absPath),
     isTaskActive: (worktreeId) => {
       const t = resolveTaskOf(worktreeId);
       return t.taskId !== null && !t.archived && t.status !== "done";

@@ -2,11 +2,11 @@
 //! (`rm-guard-opaque.ts`): an opaque command word (`$X -rf /etc`), and code
 //! handed over as a string that is not all literal.
 
-use crate::js_path::{relative, resolve, resolve_abs};
+use crate::js_path::{from_bash, relative, resolve, resolve_abs};
 use crate::rm_guard::parts_of;
 use crate::shell_lexer::{Part, Word};
 
-const OPAQUE_VARIABLE: &str = "$__opaque__";
+pub const OPAQUE_VARIABLE: &str = "$__opaque__";
 
 /// `opaqueParts`: text bash reads again as arithmetic or as a pattern (arithmetic,
 /// indexes, slices, replacements). The code in it is judged; with rm in the word it is refused all the same.
@@ -89,17 +89,23 @@ pub fn skeleton(w: &Word) -> String {
     skeleton_of(&parts_of(w))
 }
 
-/// `sshRemoteWords`: what ssh hands the remote shell, once its options are skipped.
+/// `sshRemoteWords`: what ssh hands the remote shell, past the host and the options on either side of it.
 pub fn ssh_remote_words<'w>(args: &'w [Word], literal: impl Fn(&Word) -> Option<String>) -> Vec<&'w Word> {
-    const VALUE_OPTIONS: &str = "BbcDEeFIiJLlmOopQRSWw";
+    const VALUE_OPTIONS: &str = "BbcDEeFIiJLlmOoPpQRSWw";
+    let mut host = false;
     let mut i = 0;
     while i < args.len() {
         let value = literal(&args[i]);
         if value.as_deref() == Some("--") {
-            return args.iter().skip(i + 2).collect();
+            return args.iter().skip(if host { i + 1 } else { i + 2 }).collect();
         }
         let Some(v) = value.filter(|v| v.starts_with('-') && v != "-") else {
-            return args.iter().skip(i + 1).collect();
+            if host {
+                return args.iter().skip(i).collect();
+            }
+            host = true;
+            i += 1;
+            continue;
         };
         // A code point index against a UTF-16 length, as on the server.
         let cluster = &v[1..];
@@ -131,7 +137,7 @@ pub fn looks_destructive(args: &[Word], literal: impl Fn(&Word) -> Option<String
         if allowed(&value) {
             continue;
         }
-        let abs = if value.starts_with('/') { Some(resolve_abs(&value)) } else { cwd.map(|c| resolve(c, &value)) };
+        let abs = if value.starts_with('/') { Some(resolve_abs(&from_bash(&value))) } else { cwd.map(|c| resolve(c, &value)) };
         let Some(abs) = abs else {
             if value.split('/').any(|s| s == "..") {
                 return true;

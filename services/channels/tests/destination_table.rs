@@ -82,6 +82,8 @@ struct Case {
     turn_text: &'static str,
     /// a running job of the turn: Some(thread of the job, possibly none)
     job: Option<Option<&'static str>>,
+    /// the job was started by an earlier turn of the same person, not by this one
+    job_of_earlier_turn: bool,
     chat: &'static str,
     thread: Option<&'static str>,
     origin: &'static str,
@@ -104,6 +106,7 @@ fn base() -> Case {
         turn_meta: "{}",
         turn_text: "t",
         job: None,
+        job_of_earlier_turn: false,
         chat: "100",
         thread: None,
         origin: "turno:{turn}",
@@ -123,8 +126,10 @@ fn table() -> Vec<Case> {
         Case { name: "a turn writing to another chat opens a thread there", chat: "200", lands: Lands::NewThread, ..base() },
         // card c880cec5, 26/11: first of the wrong-thread incidents; its text is in no database reachable from the card
         // sessions, so it has no row of its own yet
-        // card 5e7af567, 06/12: the answer to a message in the channel opens a thread on that message
-        Case { name: "5e7af567: reply to a channel message opens a thread on it", turn_meta: OWNER_MSG, lands: Lands::OnMessage, ..base() },
+        // 22/12 («you are opening threads everywhere»): a plain answer stays in the channel; a thread is for long work,
+        // and then it hangs under the message that asked for it (card 5e7af567)
+        Case { name: "22/12: reply to a channel message stays in the channel", turn_meta: OWNER_MSG, lands: Lands::Channel, ..base() },
+        Case { name: "22/12: a turn that started a job opens a thread on the message", turn_meta: OWNER_MSG, job: Some(None), lands: Lands::OnMessage, ..base() },
         // card 89edfff7, 09/12: a short follow-up goes where the discourse already is
         Case {
             name: "89edfff7: short follow-up beside a running job continues its thread",
@@ -149,7 +154,8 @@ fn table() -> Vec<Case> {
             turn_meta: OWNER_MSG,
             turn_text: "Come condivido lo schermo del PC dello studio con il cliente durante la riunione di domani?",
             job: Some(Some("t1")),
-            lands: Lands::OnMessage,
+            job_of_earlier_turn: true,
+            lands: Lands::Channel,
             ..base()
         },
         // 18/12 night, the real message (outbox 25766): a recap sent with `send-to` (origin `manda:<turn>`) by a turn of
@@ -259,7 +265,7 @@ async fn every_message_lands_where_the_routing_table_says() {
             let c = db.lock().unwrap();
             c.execute(
                 "INSERT INTO bg_jobs (turn_id, key, channel, chat, thread, chat_type, kind, ref, label, meta, started) VALUES (?1, 'k', 'discord', ?2, ?3, 'group', 'agent', 'a1', 'slide', '{\"sender_id\":\"921\"}', 1000000)",
-                (turn_id, case.turn_chat, job_thread),
+                (if case.job_of_earlier_turn { turn_id + 1000 } else { turn_id }, case.turn_chat, job_thread),
             )
             .unwrap();
             job_id = c.last_insert_rowid();

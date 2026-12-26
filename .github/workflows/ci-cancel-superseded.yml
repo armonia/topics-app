@@ -67,11 +67,13 @@ jobs:
           PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
           PR_CLOSED_AT: ${{ github.event.pull_request.closed_at }}
+          # On `dequeued` this is when it left the queue: the event carries no time of its own.
+          PR_UPDATED_AT: ${{ github.event.pull_request.updated_at }}
           EVENT_NAME: ${{ github.event_name }}
           ACTION: ${{ github.event.action }}
         run: |
           if [ "$EVENT_NAME" = pull_request ] && [ "$ACTION" = dequeued ]; then
-            bash scripts/ci-cancel-superseded.sh dequeued "$PR_NUMBER" || true
+            bash scripts/ci-cancel-superseded.sh dequeued "$PR_NUMBER" "$PR_UPDATED_AT" || true
           elif [ "$EVENT_NAME" = pull_request ]; then
             bash scripts/ci-cancel-superseded.sh pr "$PR_NUMBER" "$PR_SHA" "$PR_HEAD_REPO" "$PR_HEAD_REF" "$PR_CLOSED_AT" || true
           fi

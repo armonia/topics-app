@@ -1,5 +1,7 @@
+import { insertChatTools, LIMITED_CHAT_PROVIDER, requestedChatTools } from "../lib/chat-tools";
 import { restoreToolCallsFromBlocks } from "../utils";
 import { worktreeRootsFor } from "../lib/worktree-roots";
+import { standsAlone } from "../../shared/project-family";
 import { canonicalProjectPath } from "../lib/canonical-project-path";
 import { clientProjectPathRefused, CLIENT_PROJECT_PATH_ERROR } from "../lib/client-project-path";
 import { readFileSync, existsSync, readdirSync, statSync } from "fs";
@@ -13,7 +15,8 @@ import { getSnapshotManager } from "../providers/snapshot-manager";
 import { declaredProviderName, fallbackModelFor } from "./commandRouting";
 import { createAutoNameRouter } from "./autoname";
 import { createTranscriptImportRouter } from "./transcript-import";
-import { createHistoryRouter, createHistoryFindRouter, createToolDetailRouter } from "./history";
+import { createHistoryRouter, createHistoryFindRouter, createHistoryPromptsRouter, createToolDetailRouter } from "./history";
+import { messageQuotaField } from "../usage/project-quota";
 import { blocksForDisk, leanMessagesForWire, toolCallsColumnForRow } from "../../shared/lean-tool-call";
 import { redactDeep } from "../lib/secret-redaction";
 import { goalContinuationForChatRoute, type ChatGoalLoop } from "../services/goal-continuation";
@@ -32,6 +35,7 @@ import { resolveContextIdForTopic } from "../browser-tool-dispatcher";
 import { getTerminalSessionById, setSubAgentExitHandler } from "./terminal";
 import { getSessionContext } from "../db/session-context";
 import { noteUnreadChanged, setClosed } from "../attention/store";
+import { readableAnswers } from "../../shared/open-questions";
 import { topicSubject } from "../../shared/attention";
 import { classifyContext, windowForMeasure } from "../usage/context-window";
 import { contextUpdateFromUsage } from "../usage/usage-update";
@@ -82,6 +86,7 @@ import { createToolResponseRoutes } from "./topics-tool-response";
 import { createCommandRoutes } from "./topics-commands";
 import { appSessionDefaults, applySessionDefaultsToNewTopic, projectSessionDefaultsForPath } from "../lib/session-defaults";
 import { resolveSessionDefaults } from "../../shared/session-defaults";
+import { UNNAMED_CHAT } from "../../shared/chat-name";
 
 
 export { purgeTopicFromUiState, reopenDepsFor } from "./topics-ui-state";
@@ -301,13 +306,14 @@ export function createTopicsRouter(
 
   // Auto-naming endpoint extracted to its own router  // Auto-naming endpoint extracted to its own router; it needs two closure
   // helpers injected (they close over this scope), so it's instantiated here.
-  const autoNameRouter = createAutoNameRouter(ctx, { resolveProvider, detectProjectPathFromMessages });
+  const autoNameRouter = createAutoNameRouter(ctx, { resolveProvider, detectProjectPathFromMessages, bindTopicToProject });
   const transcriptImportRouter = createTranscriptImportRouter(ctx);
   const historyRouter = createHistoryRouter(ctx, { matchHistoryRoute, providerForSessionKey });
   // Il rovescio dello sfoltimento di `/api/history`: la riga di tool arriva col
   // testo svuotato e se lo riprende da qui, la prima volta che qualcuno la apre.
   const toolDetailRouter = createToolDetailRouter(ctx);
   const historyFindRouter = createHistoryFindRouter(ctx);
+  const historyPromptsRouter = createHistoryPromptsRouter(ctx);
   const editRouter = createEditRouter(ctx, { resolveProvider, updateUnreadCount });
   // «Fork into a new chat»: a branch in a chat of its own, next to the in-chat branches of edit.ts.
   const forkRouter = createForkRouter(ctx, { resolveProvider, stopTopicProcesses: extra.stopTopicProcesses });
@@ -492,10 +498,14 @@ export function createTopicsRouter(
       }
       const liveTopics = loadTopics({ archived: false, listShape: true }).topics;
       const workspaceProjects = getWorkspaceProjects();
-      const known = new Set<string>(workspaceProjects);
+      // A registered project claims its worktrees even with no live chat of its own.
+      const registered = ctx.projectStore.list();
+      const known = new Set<string>([...workspaceProjects, ...registered.map((p) => p.path)]);
       const topicPaths: string[] = [];
       for (const t of Object.values(liveTopics)) if (t.projectPath) { topicPaths.push(t.projectPath); known.add(t.projectPath); }
-      return json({ topics: listShape(liveTopics), workspaceProjects, worktreeRoots: await worktreeRootsFor(topicPaths, known) });
+      const worktreeRoots = await worktreeRootsFor(topicPaths, known);
+      for (const p of registered) if (standsAlone(p)) delete worktreeRoots[p.path];
+      return json({ topics: listShape(liveTopics), workspaceProjects, worktreeRoots });
     }
 
 
@@ -671,6 +681,7 @@ export function createTopicsRouter(
         sortOrder: topicCount,
         provider: body.provider || null,
       };
+      if (topic.name === UNNAMED_CHAT || body.nameSource === "auto") topic.nameSource = "auto";
       // One-call create: model and effort are accepted here with the same rules
       // as PATCH, so a chat with its model, effort and first prompt
       // (`initialMessage`) is a single POST instead of POST + PATCH + /api/chat.
@@ -709,6 +720,19 @@ export function createTopicsRouter(
         if (born.effort) topic.effort = born.effort;
         if (born.fast) topic.fastMode = true;
       }
+      // CHAT-FORK-06: a chat born limited to these tools; an empty list = none.
+      const tools = requestedChatTools(body.tools);
+      if (tools === undefined) return json({ error: "tools must be an array of tool names" }, 400);
+      if (tools) {
+        let engine: string;
+        try { engine = resolveProvider(topic).name; }
+        catch (err) { return json({ error: (err as Error).message, code: "fork_unsupported" }, 409); }
+        if (engine !== LIMITED_CHAT_PROVIDER) {
+          return json({ error: `${engine} cannot limit the tools of one chat`, code: "fork_unsupported" }, 409);
+        }
+        topic.provider = LIMITED_CHAT_PROVIDER;
+        topic.tools = tools;
+      }
       // Optional binding to a Worktree (Phase A · TOPIC-WT-01).
       // Validate the FK before persistence — the DB-level FK would also
       // reject the insert, but a friendly 400 is nicer than a 500.
@@ -735,7 +759,11 @@ export function createTopicsRouter(
       // sessions and sub-agents are created elsewhere and stay unlisted.
       if (topic.projectPath && (initialMessage || body.listed === true)) topic.listed = true;
       topic.sessionKey = "topic:" + id.slice(0, 8);
-      saveSingleTopic(topic);
+      // One transaction: a chat asked with a limit is never there without it.
+      ctx.db.transaction(() => {
+        saveSingleTopic(topic);
+        if (tools) insertChatTools(ctx.db, topic.sessionKey, tools, topic.createdAt);
+      })();
       broadcastToAll({ type: "topic:created", topic });
       if (initialMessage) void sendInitialMessage(topic.sessionKey, initialMessage);
       return json(topic, 201);
@@ -1271,7 +1299,7 @@ export function createTopicsRouter(
         // A partial goes out whole and `hydrateMessageBodies` does not rebuild its
         // toolCalls from the blocks (the fat read did, for every row).
         for (const m of window) if (m.partial) restoreToolCallsFromBlocks(m);
-        const result = leanMessagesForWire(window);
+        const result = leanMessagesForWire(window).map((m) => ({ ...m, ...messageQuotaField(db, m, topic.provider) }));
 
         return json({ messages: result, total, topicName: topic.name });
       }
@@ -1346,7 +1374,7 @@ export function createTopicsRouter(
       // made a 20-hit answer ~194 KB for nothing.
       const results = searchTranscripts(body.query, body.limit || 50).map((r) => ({
         ...r,
-        content: typeof r.content === "string" ? r.content.slice(0, 200) : r.content,
+        content: typeof r.content === "string" ? readableAnswers(r.content).slice(0, 200) : r.content,
       }));
       return json({ results });
     }
@@ -1419,6 +1447,7 @@ export function createTopicsRouter(
           $cache_creation_tokens: typeof body.cacheCreationTokens === "number" ? body.cacheCreationTokens : null,
           $cache_creation_1h_tokens: typeof body.cacheCreation1hTokens === "number" ? body.cacheCreation1hTokens : null,
         });
+        if (typeof body.model === "string") db.prepare(`UPDATE messages SET model = ? WHERE id = ?`).run(body.model, id);
         // The row as an old closed row is on disk, outputs moved apart (find-in-pane e2e).
         if (body.splitToolOutputs === true) splitStoredToolOutputs(db, id);
         return json({ ok: true, id });
@@ -1479,6 +1508,12 @@ export function createTopicsRouter(
     {
       const findResp = await historyFindRouter(req, url, pathname, method);
       if (findResp) return findResp;
+    }
+
+    // --- The person's prompts of one conversation --- (POST /api/history-prompts, CHAT-MYPROMPTS-01)
+    {
+      const promptsResp = await historyPromptsRouter(req, url, pathname, method);
+      if (promptsResp) return promptsResp;
     }
 
     // --- Media serving ---

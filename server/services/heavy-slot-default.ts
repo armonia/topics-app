@@ -8,10 +8,11 @@
  * Everything here fails open: a broker error means the command just starts.
  */
 import os from "node:os";
-import { createHeavySlotBroker, type HeavySlotBroker } from "./heavy-slot";
+import { createHeavySlotBroker, heavySlotsFor, type HeavySlotBroker } from "./heavy-slot";
 import { acquireHeavySlot, resolveHeavyBase } from "../../scripts/heavy-slot-client";
 import { availableMemGB } from "./dispatch-capacity";
 import { machineCpuPct } from "../lib/machine-cpu";
+import { machineCores } from "../lib/machine-cores";
 
 function pidAlive(pid: number): boolean {
   try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; }
@@ -22,15 +23,20 @@ export function createDefaultHeavySlotBroker(): HeavySlotBroker {
     now: () => Date.now(),
     alive: pidAlive,
     pressure: () => {
+      // The contract tests compare one answer on every machine: a CI runner at 1.9 load per core would
+      // answer "waiting" for as long as it is asked.
+      if (process.env.TOPICS_HEAVY_SLOT_PRESSURE === "off") return { availableMemGB: null, cpuPct: null, loadPerCore: null };
       let mem: number | null = null;
       try { mem = availableMemGB(); } catch { /* not measured */ }
       // Off macOS the vm_stat probe is absent: fall back to what the OS calls free.
       mem ??= os.freemem() / 1e9;
       let cpu: number | null = null;
       try { cpu = machineCpuPct(null); } catch { /* not measured */ }
-      return { availableMemGB: mem, cpuPct: cpu };
+      // Zero on Windows means "not measured", and reads as no block.
+      const load = os.loadavg()[0] ?? 0;
+      return { availableMemGB: mem, cpuPct: cpu, loadPerCore: load > 0 ? load / Math.max(1, machineCores()) : null };
     },
-  });
+  }, { maxSlots: heavySlotsFor(machineCores()) });
 }
 
 let shared: HeavySlotBroker | null = null;
@@ -65,7 +71,7 @@ async function serverBase(): Promise<string | null> {
  * server unreachable, any error.
  *
  * It goes over HTTP even from inside the server, on purpose: a native turn runs
- * detached in `turn-host.ts` by default, and a broker built in that process would
+ * detached in the Rust turn host (`native/turn-host`), and a broker built in that process would
  * be a private line with its own three places, invisible to every other session
  * and to `GET /api/heavy-slot`. The place is tied to this process's pid (the
  * command's pid is not known before it starts): released when the command ends,

@@ -3,6 +3,7 @@
  * their place: who reviewed, with which verdict, on which proofs. The note
  * text comes from the server as written on the card.
  */
+import '../../lib/i18n-board-words';
 import { useEffect, useState } from 'react';
 import { boardApi, type DelegatedSightOkItem } from '../../lib/board';
 import { useT } from '../../hooks/useT';

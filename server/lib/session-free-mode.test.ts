@@ -101,13 +101,22 @@ describe("switchSessionToFree", () => {
   });
 
   test("già libera: idempotente, e non finge un cambio che non c'è stato", () => {
-    const topic = fakeTopic({ autonomyLevel: "yolo" });
+    const topic = fakeTopic({ autonomyLevel: "yolo", permissionPolicy: "yolo" });
     const h = harness([topic]);
     const change = switchSessionToFree(h.ctx, "sk:1")!;
 
     expect(change.changed).toBe(false);
     expect(h.saved).toHaveLength(0);
     expect(h.frames).toHaveLength(0);
+  });
+
+  test("livello yolo ma politica «Approva per me»: si libera davvero, scrivendo la politica", () => {
+    const topic = fakeTopic({ autonomyLevel: "yolo" });
+    const h = harness([topic]);
+    const change = switchSessionToFree(h.ctx, "sk:1")!;
+
+    expect(change.changed).toBe(true);
+    expect(topic.permissionPolicy).toBe("yolo");
   });
 
   test("sessione senza topic: `null`, non un «fatto» a vuoto", () => {

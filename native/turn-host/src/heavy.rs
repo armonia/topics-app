@@ -1,0 +1,169 @@
+//! The machine-wide line of heavy commands (port of `lib/heavy-command.ts` and
+//! of the client in `scripts/heavy-slot-client.ts`). A suite, a build or a type
+//! check asks the server for a place before it starts (`POST
+//! <server.baseUrl>/api/heavy-slot/acquire`, broker in `services/heavy-slot.ts`)
+//! and gives it back when it ends. A light command never asks.
+//!
+//! It fails open: no server, an odd answer or a wait past the ceiling, and the
+//! command just runs. The place is tied to this process's pid, so the broker
+//! frees it if the host dies first.
+
+use regex::RegexSet;
+use serde_json::{json, Value};
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
+use tokio::sync::watch;
+
+const DEFAULT_MAX_WAIT_MS: u64 = 10 * 60_000;
+/// The route holds a "waiting" answer up to 15 s.
+const ACQUIRE_TIMEOUT: Duration = Duration::from_secs(25);
+const RELEASE_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// The patterns of `HEAVY`, with JavaScript's ASCII `\w` spelled out.
+fn patterns() -> &'static RegexSet {
+    static SET: OnceLock<RegexSet> = OnceLock::new();
+    SET.get_or_init(|| {
+        const END: &str = r"([\s;&|)`]|$)";
+        RegexSet::new([
+            r"playwright\s+test".to_string(),
+            format!(r"(^|[^A-Za-z0-9_-])(vitest|jest){END}"),
+            r"cypress\s+run".into(),
+            r"(pnpm|npm|yarn|bun)\s+(run\s+)?(test|e2e|build|typecheck|type-check|lint|knip|check:deadcode(-prod)?)([:\s;&|)`]|$)".into(),
+            r"(^|[\s;&|(])spec-flow\s".into(),
+            r"pytest".into(),
+            r"cargo(\s+\+\S+)?\s+(tauri\s+)?(test|nextest|build|check|clippy|run|bench|install)".into(),
+            r"go\s+test".into(),
+            format!(r"(^|[^A-Za-z0-9_-])(astro|vite|next|nuxt)\s+build{END}"),
+            format!(r"(^|[^A-Za-z0-9_.-])(tsc|tsgo|eslint|knip|ffmpeg){END}"),
+            r#"(^|[\s;&|('"])bun\s+test(\s|$|['"])"#.into(),
+            r"chromium\.launch|playwright\s+(install|codegen)|(^|[\s;&|(])(chromium|chrome|google-chrome)(-browser)?\s+--headless".into(),
+            r#"(^|[\s;&|('"])(colima|limactl|podman\s+machine)\s+start"#.into(),
+            r#"(^|[^A-Za-z0-9_-])next\s+dev(\s|[;&|)`'"]|$)"#.into(),
+        ])
+        .expect("heavy command patterns")
+    })
+}
+
+/// `isHeavyCommand`. A language server is not a check: `tsc --lsp` stays light.
+pub fn is_heavy(command: &str) -> bool {
+    static LSP: OnceLock<regex::Regex> = OnceLock::new();
+    let lsp = LSP.get_or_init(|| regex::Regex::new(r"(tsgo|tsc)\s+--lsp").expect("lsp pattern"));
+    patterns().is_match(&lsp.replace_all(command, ""))
+}
+
+/// `heavyLabel`: one line for the queue, 80 characters at most.
+fn label(command: &str) -> String {
+    command.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect()
+}
+
+/// `TOPICS_HEAVY_MAX_WAIT_MS`; 0 turns the line off.
+fn max_wait() -> Duration {
+    let set = std::env::var("TOPICS_HEAVY_MAX_WAIT_MS").ok().and_then(|v| v.trim().parse().ok());
+    Duration::from_millis(set.unwrap_or(DEFAULT_MAX_WAIT_MS))
+}
+
+#[derive(Clone)]
+struct Line {
+    http: reqwest::Client,
+    base: String,
+}
+
+impl Line {
+    async fn post(&self, what: &str, body: Value, timeout: Duration) -> Option<Value> {
+        let req = self.http.post(format!("{}/api/heavy-slot/{what}", self.base)).header("content-type", "application/json");
+        let res = req.body(body.to_string()).timeout(timeout).send().await.ok()?.error_for_status().ok()?;
+        serde_json::from_slice(&res.bytes().await.ok()?).ok()
+    }
+}
+
+/// A place in the line, taken or waited for. Dropped, it is given back.
+pub struct Place {
+    line: Line,
+    id: String,
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        let (line, id) = (self.line.clone(), std::mem::take(&mut self.id));
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn(async move { line.post("release", json!({"id": id}), RELEASE_TIMEOUT).await });
+        }
+    }
+}
+
+/// Asks until the place is granted. `None` = run anyway; a place half-taken is given back on the way out.
+async fn stand(line: Line, label: String, max: Duration, abort: watch::Receiver<Option<String>>) -> Option<Place> {
+    let started = Instant::now();
+    let mut place: Option<Place> = None;
+    loop {
+        let mut body = json!({"label": label, "pid": std::process::id()});
+        if let Some(p) = &place {
+            body["id"] = json!(p.id);
+        }
+        let answer = line.post("acquire", body, ACQUIRE_TIMEOUT).await?;
+        let id = answer["id"].as_str()?.to_string();
+        match &mut place {
+            Some(p) => p.id = id,
+            None => place = Some(Place { line: line.clone(), id }),
+        }
+        match answer["state"].as_str() {
+            Some("granted") => return place,
+            Some("waiting") if started.elapsed() < max && abort.borrow().is_none() => {}
+            _ => return None,
+        }
+    }
+}
+
+/// `acquireHeavySlotForCommand`: waits for a place on the server at `base`, or
+/// answers `None` when the command should simply run. A Stop answers at once;
+/// the request in flight ends on its own and gives back what it was granted.
+pub async fn place_for(base: &str, command: &str, abort: &watch::Receiver<Option<String>>) -> Option<Place> {
+    let max = max_wait();
+    let base = base.trim_end_matches('/');
+    if max.is_zero() || base.is_empty() || !is_heavy(command) {
+        return None;
+    }
+    let line = Line { http: crate::mcp::client()?, base: base.to_string() };
+    let mut stop = abort.clone();
+    let asking = tokio::spawn(stand(line, label(command), max, abort.clone()));
+    let stopped = async move { drop(stop.wait_for(Option::is_some).await) };
+    tokio::select! {
+        got = asking => got.ok().flatten(),
+        () = stopped => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The cases of `heavy-command.matrix.test.ts` and `heavy-slot-default.test.ts`.
+    #[test]
+    fn heavy_commands_are_recognised_on_every_path() {
+        let heavy = [
+            r#"bun -e 'import {chromium} from "playwright"; await chromium.launch()'"#,
+            r#"node -e "require('playwright').chromium.launch()""#,
+            "bun test",
+            "colima start",
+            "npx next dev",
+            "bun run next dev -p 3001",
+        ];
+        for c in heavy {
+            for path in [c.to_string(), format!("npm run x # {c}\n{c}"), format!("bash -c '{}'", c.replace('\'', "'\\''")), format!("cd app && {c}")] {
+                assert!(is_heavy(&path), "{path}");
+            }
+        }
+        for c in ["bun run typecheck", "bun test server/x.test.ts", "npx tsc --noEmit", "eslint .", "cargo test", "cargo tauri build", "cargo run --release", "cargo nextest run", "cargo +nightly build"] {
+            assert!(is_heavy(c), "{c}");
+        }
+        for c in ["ls", "ls -la", "git status", "echo next developer", "colima status", "cargo fmt", "tsc --lsp", "cat package.json"] {
+            assert!(!is_heavy(c), "{c}");
+        }
+    }
+
+    #[test]
+    fn the_label_is_one_short_line() {
+        assert_eq!(label("  bun\n\ttest   x "), "bun test x");
+        assert_eq!(label(&"a".repeat(200)).len(), 80);
+    }
+}

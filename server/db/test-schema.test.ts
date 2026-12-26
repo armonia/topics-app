@@ -19,7 +19,7 @@ import { test, expect, describe } from "bun:test";
 import { Database } from "bun:sqlite";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { TASK_LABELS_DDL, TASKS_DDL, TASKS_FK_STUBS_DDL } from "./test-schema";
+import { TASK_LABELS_DDL, TASKS_DDL, TASKS_FK_STUBS_DDL, TASKS_TABLE_DDL } from "./test-schema";
 
 const MIGRATIONS_DIR = join(import.meta.dir, "migrations");
 
@@ -120,6 +120,14 @@ function tasksColumnChain(): Column[] {
         cols.push(...parseColumnList(added[1]!, file));
         continue;
       }
+      // A rebuilt column (20261224040000): added aside, the old one dropped, then renamed.
+      const renamed = stmt.match(/ALTER TABLE\s+tasks\s+RENAME COLUMN\s+(\w+)\s+TO\s+(\w+)/i);
+      if (renamed) {
+        const [, from, to] = renamed as unknown as [string, string, string];
+        const col = cols.find((c) => c.name === from);
+        if (col) { col.name = to; col.def = col.def.replaceAll(from, to); }
+        continue;
+      }
       const dropped = stmt.match(/ALTER TABLE\s+tasks\s+DROP COLUMN\s+(\w+)/i);
       if (dropped) {
         const i = cols.findIndex((c) => c.name === dropped[1]);
@@ -130,9 +138,9 @@ function tasksColumnChain(): Column[] {
   return cols;
 }
 
-/** Le colonne dichiarate in `TASKS_DDL`. */
+/** Le colonne dichiarate in `TASKS_TABLE_DDL`. */
 function ddlColumns(): Column[] {
-  const body = normalize(TASKS_DDL).match(/^CREATE TABLE IF NOT EXISTS tasks \(([\s\S]*)\)$/i);
+  const body = normalize(TASKS_TABLE_DDL).match(/^CREATE TABLE IF NOT EXISTS tasks \(([\s\S]*)\)$/i);
   expect(body).not.toBeNull();
   return parseColumnList(body![1]!, "test-schema.ts");
 }

@@ -2,7 +2,7 @@
  * The task feed store: not-yet-read is not the same as empty, patching one
  * task in place, and the feed having exactly one owner.
  *
- * @covers KANBAN-06
+ * @covers KANBAN-06, KANBAN-WORK-CLOCK-01
  */
 import { beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import type { BoardTask } from './board';
@@ -125,6 +125,19 @@ describe('patchBoardTask', () => {
     expect(getBoardTasks()[1]).toBe(before[1]);
   });
 
+  test('a clock that stopped stops here too: the frame says so by leaving the field out', () => {
+    setBoardTasks([task('a', { status: 'in_progress', agentMs: 0, workSince: '2026-12-23T10:00:00.000Z' })]);
+    const held = { since: '2026-12-23T10:04:00.000Z', reason: 'question' as const };
+    applyBoardTaskFrame(task('a', { status: 'in_progress', agentMs: 240_000, workHeld: held }));
+    expect(getBoardTasks()[0].workSince).toBeUndefined();
+    expect(getBoardTasks()[0].workHeld).toEqual(held);
+    applyBoardTaskFrame(task('a', { status: 'in_progress', agentMs: 240_000, workSince: '2026-12-23T10:50:00.000Z' }));
+    expect(getBoardTasks()[0].workHeld).toBeUndefined();
+    // A patch of one field says nothing about the clock.
+    patchBoardTask('a', { text: 'renamed' });
+    expect(getBoardTasks()[0].workSince).toBe('2026-12-23T10:50:00.000Z');
+  });
+
   test('the optimistic patch is visible to EVERY reader of the store', () => {
     setBoardTasks([task('a'), task('b')]);
     patchBoardTask('b', { status: 'done' });
@@ -172,10 +185,10 @@ describe('absorbing a task:updated instead of re-reading the feed', () => {
     // the store kept the frame's extra keys, the next read of an unchanged
     // board would differ from the store and republish it.
     setBoardTasks([task('a'), task('b')]);
-    applyBoardTaskFrame(task('b', { text: 'renamed', dispatchAttempts: 2, waitStreak: 1 } as Partial<BoardTask>));
+    applyBoardTaskFrame(task('b', { text: 'renamed', waitReason: 'quota', waitStreak: 1 } as Partial<BoardTask>));
     const absorbed = getBoardTasks()[1];
     expect(absorbed.text).toBe('renamed');
-    expect(Object.hasOwn(absorbed, 'dispatchAttempts')).toBe(false);
+    expect(Object.hasOwn(absorbed, 'waitReason')).toBe(false);
     expect(Object.hasOwn(absorbed, 'waitStreak')).toBe(false);
     let woken = 0;
     subscribeBoardTasks(() => { woken++; });

@@ -28,12 +28,10 @@ function drive(patchStatus: number) {
         status: patchStatus, headers: { 'content-type': 'application/json' },
       });
     }
-    return new Response(JSON.stringify({ id: 'p1', path: '/x', incognito: false }), {
-      status: 200, headers: { 'content-type': 'application/json' },
-    });
+    throw new Error('the entry reads nothing by itself');
   }) as unknown as typeof fetch;
   harness = mount(createElement(ToastProvider, {
-    children: createElement(EntryIncognito, { projectPath: '/x', onDone: () => { done++; } }),
+    children: createElement(EntryIncognito, { project: { id: 'p1', incognito: false }, onDone: () => { done++; } }),
   }));
   const toasts = () => (harness!.last().providerValues[1] as { toasts: { type: string }[] }).toasts;
   const click = () => {

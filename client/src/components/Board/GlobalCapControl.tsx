@@ -47,6 +47,7 @@
  * in the other without a reload, and why another window's `board:global-cap`
  * broadcast enters through a single door.
  */
+import '../../lib/i18n-board-words';
 import { useRef, useState, type ReactNode } from 'react';
 import { Segmented } from '../Shared/Segmented';
 import { ChevronRight, Monitor } from 'lucide-react';

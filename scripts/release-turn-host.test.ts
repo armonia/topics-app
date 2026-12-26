@@ -91,13 +91,13 @@ describe("the turn host in a release built by release.sh", () => {
     expect(statSync(bin).mode & 0o222).toBe(0);
   }, 60_000);
 
-  test("a build that fails does not block the release: the Bun host still serves the turns", () => {
+  test("a build that fails fails the release: the one in service stays, instead of one whose every turn fails", () => {
     const f = fixture();
     const failing = join(f.root, "failing.sh");
     writeFileSync(failing, "#!/bin/bash\necho 'error[E0425]: nope' >&2\nexit 101\n");
     chmodSync(failing, 0o755);
     const r = f.build(failing);
-    expect(r.status, r.stderr).toBe(0);
+    expect(r.status).not.toBe(0);
     expect(readFileSync(join(f.root, "release.log"), "utf8")).toContain("NOT BUILT");
   }, 60_000);
 

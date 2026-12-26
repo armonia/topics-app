@@ -135,6 +135,14 @@ describe("F5: the heaviest background command, and nothing else", () => {
 });
 
 describe("F6: what a freeze must never reach", () => {
+  // @covers TURN-CEILING-05
+  test("the same screen answers for a tree that is not a command: a served one is not stoppable", async () => {
+    const procs = [...BASE, ...shell(51000, "bun run dev", { cores: 0.6, footprintGB: 1 }), ...shell(52000, "bun queue.ts", { cores: 0.5, footprintGB: 1 })];
+    const w = world({ procs, sessions: [], outsidePeers: async (pids) => (pids.includes(51000) ? [777] : []) });
+    expect(await w.freezer.stoppable(51000)).toBe(false);
+    expect(await w.freezer.stoppable(52000)).toBe(true);
+  });
+
   test("a session nobody declared has no roots at all: a human shell pane is never enumerated", async () => {
     const w = world({ procs: [...BASE, ...shell(51000, "vim", { cores: 1, footprintGB: 3 })], sessions: [] });
     await twoBeats(w);
@@ -553,7 +561,7 @@ describe("F12: the guards, and what happens when one trips", () => {
     const HOST = 60200;
     const procs = [
       ...BASE,
-      { pid: HOST, ppid: BRIDGE, pgid: BRIDGE, command: "bun server/providers/native/turn-host.ts", cores: 0.1, footprintGB: 0.2 },
+      { pid: HOST, ppid: BRIDGE, pgid: BRIDGE, command: "native/turn-host/target/release/turn-host --pool", cores: 0.1, footprintGB: 0.2 },
       { pid: 60210, ppid: HOST, pgid: BRIDGE, command: "/bin/bash -lc bun run test:unit", cores: 0.9, footprintGB: 2.4, residentGB: 1.8 },
       { pid: 60211, ppid: 60210, pgid: BRIDGE, command: "bun test", cores: 0.9, footprintGB: 1.0, residentGB: 0.8 },
     ];

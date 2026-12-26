@@ -12,7 +12,7 @@ import { expect, test } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { deleteTask } from "./helpers/api-fixtures";
 import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
-import { projectIdForPath } from "../../shared/board";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 
 hermetic(test);
 test.describe.configure({ timeout: 90_000 });
@@ -21,7 +21,8 @@ test.use({ viewport: { width: 402, height: 874 }, hasTouch: true, isMobile: true
 const DOOR = '[data-testid="mobile-chrome-profile"]';
 
 test("MOBILE-CHROME-16 — the Profile door shows the notification count", async ({ page, request }) => {
-  const boardId = projectIdForPath(`${canonicalTmpRoot()}/e2e-profile-door-badge`);
+  const boardId = boardIdFor(`${canonicalTmpRoot()}/e2e-profile-door-badge`);
+  await ensureBoardProject(request, boardId);
   const created = await request.post(`${E2E_BASE}/api/boards/${boardId}/tasks`, { data: { text: "Review the door badge", status: "review" } });
   expect(created.ok(), await created.text()).toBe(true);
   const cardId = ((await created.json()) as { id: string }).id;

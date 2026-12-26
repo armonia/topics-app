@@ -48,13 +48,13 @@ fn is_promise_at_time(text: &str) -> bool {
 }
 
 /// The clock times promised in `text`, as (hour, minute), in the order they appear. A time counts only next to a verb of
-/// delivery addressed to someone (porto, mando, scrivo, riscrivo, do, aggiorno), of arrival (arriva, sarà pronto) or of
+/// delivery addressed to someone (porto, mando, scrivo, riscrivo, do, aggiorno), of handing over (consegno, la consegna), of arrival (arriva, sarà pronto) or of
 /// slipping (slitta, sposto, rimando), in the same sentence. On 10/12 «arriva per le 18:00», «slitta alle 18:45» and
 /// «ti riscrivo entro le 20:00» were not promises and their times passed in silence.
 fn promised_clock_times(text: &str) -> impl Iterator<Item = (u32, u32)> + '_ {
     static VERB_THEN_TIME: OnceLock<Regex> = OnceLock::new();
     static TIME_THEN_VERB: OnceLock<Regex> = OnceLock::new();
-    const VERB: &str = r"(?:\b(?:ti|vi|te\s+l[oaie]|ve\s+l[oaie])\s+(?:porto|porterò|mando|manderò|scrivo|scriverò|riscrivo|riscriverò|do|darò|aggiorno|aggiornerò)\b|\b(?:arriva|arrivano|arriverà|arriveranno|slitta|slittano|sposto|rimando)\b|\b(?:è|sarà|sono|saranno)\s+pront[oaie]\b)";
+    const VERB: &str = r"(?:\b(?:ti|vi|te\s+l[oaie]|ve\s+l[oaie])\s+(?:porto|porterò|mando|manderò|scrivo|scriverò|riscrivo|riscriverò|do|darò|aggiorno|aggiornerò)\b|\bconsegn(?:o|a|erò|iamo|eremo)\b|\b(?:arriva|arrivano|arriverà|arriveranno|slitta|slittano|sposto|rimando)\b|\b(?:è|sarà|sono|saranno)\s+pront[oaie]\b)";
     // `per le` and `alle` need the minutes: «per le 3 cose», «alle 15» alone are too common to be a time
     const TIME: &str = r"\b(?:(?:verso|entro)\s+le\s+(?P<h>\d{1,2})(?:[:.](?P<m>\d{2}))?|(?:per\s+le|alle)\s+(?P<h2>\d{1,2})[:.](?P<m2>\d{2}))\b";
     let a = re(&VERB_THEN_TIME, &format!(r"(?i){VERB}[^.!?\n]{{0,100}}?{TIME}"));
@@ -77,6 +77,12 @@ fn promised_clock_times(text: &str) -> impl Iterator<Item = (u32, u32)> + '_ {
 /// or «manca/mancano (circa) N min/ore/mezz'ora» counted from `created`. Only a future time within 24 hours: a clock time
 /// already past today is no time at all (not tomorrow's).
 pub fn promised_at(text: &str, created: i64) -> Option<i64> {
+    let within = |t: i64| (t > created && t - created <= 24 * 3_600_000).then_some(t);
+    delivery_time(text, created).or_else(|| eta_minutes(text).and_then(|min| within(created + min * 60_000)))
+}
+
+/// The clock time of delivery `text` names, said at `created`, in ms: `promised_at` without the durations.
+pub fn delivery_time(text: &str, created: i64) -> Option<i64> {
     let zone = crate::fuso::Zone::Device;
     let at = chrono::DateTime::from_timestamp_millis(created)?;
     let day = zone.wall(at).date();
@@ -87,7 +93,7 @@ pub fn promised_at(text: &str, created: i64) -> Option<i64> {
             return Some(t);
         }
     }
-    eta_minutes(text).and_then(|min| within(created + min * 60_000))
+    None
 }
 
 /// «Mancano circa 20 minuti», «manca un'ora e mezza», «mancano 3 ore», «manca mezz'ora»: the minutes left.
@@ -395,6 +401,8 @@ mod tests {
             ("Il 3D slitta alle 18:45: il render è più lento del previsto.", 225),
             ("Ok, ti riscrivo entro le 20:00", 300),
             ("Ti porto la nuova versione entro le 21:30", 390),
+            ("Te lo consegno qui come r48 entro le 19:00", 240),
+            ("Consegno entro le 19:00", 240),
             ("Entro le 18.30 te lo mando qui", 210),
             ("Entro le 18 te lo mando", 180),
             ("Mancano circa 20 minuti", 20),

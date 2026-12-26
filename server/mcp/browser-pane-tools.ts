@@ -261,7 +261,7 @@ export async function callImportChrome(
   const dryRun = !!toolArgs?.dry_run;
   const browser = typeof toolArgs?.browser === "string" ? toolArgs.browser : undefined;
   const path = `/api/sessions/${encodeURIComponent(args.sessionKey)}/browser/import-chrome`;
-  const body = await httpJson<Record<string, unknown>>(args, "POST", path, { domains, profile, dry_run: dryRun, browser }, fetchImpl);
+  const body = await httpJson<Record<string, unknown>>(args, "POST", path, { domains, profile, dry_run: dryRun, browser }, fetchImpl, undefined, { stopSignal: args.turnSignal });
   return JSON.stringify(body ?? {}, null, 2);
 }
 
@@ -284,7 +284,7 @@ export async function callBrowserBridge(
   // nobody asked for, so `act` and friends are never re-sent.
   const body = await httpJson<Record<string, unknown>>(
     args, "POST", path, toolArgs, fetchImpl, undefined,
-    { retryOnLostRequest: READ_ONLY_BROWSER_ENDPOINTS.has(endpoint) },
+    { retryOnLostRequest: READ_ONLY_BROWSER_ENDPOINTS.has(endpoint), stopSignal: args.turnSignal },
   );
   return JSON.stringify(body ?? {}, null, 2);
 }

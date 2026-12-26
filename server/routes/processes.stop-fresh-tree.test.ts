@@ -23,6 +23,7 @@ const { getScriptsSnapshot } = await import("./processes-snapshot");
 const { listBackgroundShells, registerBackgroundShell } = await import("./processes-shells");
 const { setSessionCliPid } = await import("../providers/session-pids");
 const { getDescendantPids, killProcessTree } = await import("../lib/process-tree");
+const { flushState } = await import("./processes-persist");
 
 const DIR = realpathSync(mkdtempSync(join(tmpdir(), "topics-stop-fresh-")));
 const spawned: number[] = [];
@@ -44,6 +45,7 @@ afterAll(async () => {
     } catch { /* gone */ }
   }
   for (const pid of spawned) { try { process.kill(pid, "SIGKILL"); } catch { /* gone */ } }
+  flushState(); // a pending registry save must land before DATA_DIR moves back
   if (previousDataDir === undefined) delete process.env.DATA_DIR;
   else process.env.DATA_DIR = previousDataDir;
   rmSync(STATE, { recursive: true, force: true });

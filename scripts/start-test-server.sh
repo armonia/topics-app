@@ -152,7 +152,9 @@ if [ "$interattivo" = "1" ]; then
   # Cosi' invece si resta finche' non ci uccidono, che e' come si comporta una
   # CLI interattiva, e si esce ZERO se qualcuno chiude con garbo.
   trap 'exit 0' TERM INT HUP
-  while :; do sleep 3600 & wait $!; done
+  # Ma non per sempre: se il suo file sparisce o muore chi l'ha lanciata esce,
+  # o resta orfana a girare dopo la fine del giro.
+  while [ -e "$0" ] && kill -0 "$PPID" 2>/dev/null; do sleep 5 & wait $!; done
 fi
 
 # Turno di chat: una riga in stream-json e via.
@@ -276,4 +278,4 @@ fi
 # The argument is a name tag, and server.ts ignores it: after `exec` this
 # script's name is gone from the process, and the tests' port guard
 # (tests/e2e/helpers/port-guard.ts) kills a listener only if it is a test server.
-exec bun run server.ts --started-by=start-test-server
+exec bun run --preload ./tests/setup/file-person-key.ts server.ts --started-by=start-test-server

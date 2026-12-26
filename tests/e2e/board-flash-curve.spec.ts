@@ -38,6 +38,7 @@ import { hermetic } from "./fixtures/hermetic";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { openAddMenuItem } from "./helpers/add-menu";
+import { recordVideoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
 
@@ -145,7 +146,7 @@ function openContext(browser: Browser) {
     viewport: VIEWPORT,
     locale: "it-IT",
     reducedMotion: "no-preference",
-    recordVideo: { dir: VIDEO_DIR, size: VIEWPORT },
+    ...recordVideoIfAllowed({ dir: VIDEO_DIR, size: VIEWPORT }),
   });
 }
 

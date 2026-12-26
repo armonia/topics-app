@@ -22,6 +22,8 @@ import type { WorktreePlanPayload } from "../../shared/worktree-plan";
 import type { AppSettings } from "../services/app-settings";
 import type { WorktreeSummarySource } from "../services/worktree-summary";
 import { currentPolicy, parsePolicyShape, policyErrors, policyToSettingsBody, type PolicyError } from "../services/worktree-policy";
+import { worktreeGcModeLoosens } from "../services/worktree-gc-mode";
+import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
 import { guardNodesCall } from "../lib/primary-role";
 import { isNodeDevice, mayDriveNodeRuns } from "../lib/node-scope";
 
@@ -135,8 +137,14 @@ export function createNodeWorktreesRouter(ctx: AppContext, deps: () => NodeWorkt
       return json({ error: "invalid worktree policy", code: "invalid_input", errors: policyErrors(errors) }, 400);
     }
     const before = currentPolicy(d.settings());
+    const loosens = "worktreeGcMode" in patch && worktreeGcModeLoosens(d.settings(), { ...d.settings(), ...patch });
     if (shape.dryRun) {
-      return json({ ok: true, dryRun: true, before, after: currentPolicy({ ...d.settings(), ...patch }) });
+      return json({ ok: true, dryRun: true, before, after: currentPolicy({ ...d.settings(), ...patch }), gcModeLoosens: loosens });
+    }
+    // The primary asked the person before sending it; anybody else on this machine is an agent until signed.
+    const fromPrimary = !!identity?.deviceId && isNodeDevice(ctx.db, identity.deviceId);
+    if (loosens && !fromPrimary && !(await isVerifiedPerson(req, ctx.db))) {
+      return json(personOnlyBody("letting the cleanup remove worktrees"), 403);
     }
     d.apply(patch);
     d.summary.invalidate();

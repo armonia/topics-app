@@ -41,13 +41,14 @@ import { TopicsRoutingIncompatibleError } from "../providers/resolve-topic-provi
 import { commandWakeState } from "./processes";
 import { goalContinuationForChatRoute, type ChatGoalLoop } from "../services/goal-continuation";
 import { resumeAttemptOf } from "../lib/ripresa-boot";
-import { autoreDaIdentita } from "../lib/message-author";
 import type { BrowserService } from "../browser-service";
 import { decodeCol } from "../../shared/message-blob";
 import { isInternalRequest } from "../lib/abort-cause";
-import { attendedBySteer, chatTurnOrigin, isMachineBody, isPersonSender, steeredMark } from "../lib/chat-turn-origin";
+import { chatTurnOrigin, isMachineBody, isPersonSender } from "../lib/chat-turn-origin";
 import { quietSkip } from "../lib/quiet-mode";
 import { holdUntilResumed, projectIdOfTopic, turnGate } from "../services/turn-gate";
+import { sharedTurnCeiling } from "../services/turn-ceiling";
+import { holdAtCeiling, registerHeldSender } from "../lib/turn-ceiling-door";
 import { agentAuthOk } from "../lib/agent-auth";
 import { getSubagentBySessionKey, isAdoptedSubagent } from "../lib/subagent-store";
 import { stopTurnBodyOf } from "../lib/turn-body-flush";
@@ -67,6 +68,7 @@ import { tabResolverDeps } from "../lib/tab-resolver-deps";
 import { crashedTurnNotice, shortErrorDetail } from "./crashedTurnNotice";
 import type { OutboundMessage } from "../../shared/ws-outbound";
 import { planModeFor } from "../lib/autonomy-mode";
+import { effectivePolicyForTopic } from "../lib/permission-policy";
 import { turnEnded, turnStarted } from "../attention/store";
 import { withCommandTask, withSubagentTask } from "../attention/background-tasks";
 import { externalWaitsOf, withExternalWaits } from "../attention/external-waits";
@@ -76,17 +78,16 @@ import { sessionAttentionBackground } from "../providers/background-probes";
 import { topicSubject, type AttentionTaskMap } from "../../shared/attention";
 import { isSideQuestionTopicId } from "../../shared/chat-fork";
 import { createIdempotencyCache } from "../lib/idempotency-cache";
-import { keyTakenBy, rowStoredUnderKey } from "../lib/client-message-key";
+import { rowStoredUnderKey } from "../lib/client-message-key";
 import {
   isEligibleGlobalOrchestratorSession,
   isGlobalOrchestratorTopic,
 } from "../services/global-orchestrator-session";
 import type { LifecycleHookRunner } from "../services/lifecycle-hooks";
 import { subagentWakeState } from "../lib/subagent-runtime";
-import {
-  lastUserText, noteSteerFailed, noteSteerMessage, offerSteer, setSteerSink, steerState, type SteerItem, type SteerMeta,
-} from "../lib/turn-steer";
-import { onTurnEnded } from "../lib/turn-ended";
+import { LIMITED_CHAT_PROVIDER } from "../lib/chat-tools";
+import { lastUserText, steerState, type SteerItem } from "../lib/turn-steer";
+import { createChatSteering } from "./chat-steer";
 import { authorForSender, parseSender, senderAllowed } from "../lib/person-identities";
 import { ARCHIVED_WORKTREE_ERROR_CODE } from "../services/archived-worktree";
 
@@ -97,9 +98,6 @@ import { ARCHIVED_WORKTREE_ERROR_CODE } from "../services/archived-worktree";
  * the table is asked next: the key is on the row (`lib/client-message-key.ts`).
  */
 const chatIdempotency = createIdempotencyCache({ ttlMs: 30 * 60_000 });
-/** A held turn sent on resume meets a chat that is still answering: how many times, how far apart. */
-const HELD_CHAT_TRIES = 6;
-const HELD_CHAT_RETRY_MS = 5_000;
 
 /**
  * Closure-local helpers from createTopicsRouter that the /api/chat block needs,
@@ -113,7 +111,7 @@ export interface ChatDeps {
    * used by headless reattach and woken turns. */
   resolveProviderByName?: (name: string) => AIProvider;
   detectLocalhostAutoNav: (content: string, topic: Topic | null) => string;
-  bindTopicToProject: (topicId: string, targetDir: string, opts?: { focus?: boolean }) => boolean;
+  bindTopicToProject: (topicId: string, targetDir: string, opts?: { focus?: boolean; gesture?: boolean }) => boolean;
   resolveProjectRef: (ref: string, opts?: { trustRawPaths?: boolean }) => string | null;
   /** The project folders already known: they say where a new project is born. */
   knownProjectPaths?: () => string[];
@@ -361,6 +359,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
   const controlDispatchDeps: ControlDispatchDeps = {
     getTopicById: ctx.getTopicById,
     loadTopics: ctx.loadTopics,
+    countTopics: ctx.countTopics,
     saveSingleTopic: ctx.saveSingleTopic,
     slugify: ctx.slugify,
     broadcastToAll,
@@ -373,76 +372,10 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
     onProjectCreated: (topic, dir) => seedChatProjectUnlessCard(ctx.db, topic.sessionKey, pathBasename(dir)),
   };
 
-  /**
-   * The author of a message this route sends on someone else's behalf (a
-   * steered message the turn did not take): the request is a new object, so
-   * the sender's identity, which the gate pinned to the original one, is
-   * carried here instead.
-   */
-  const replayAuthors = new WeakMap<Request, SteerMeta["author"]>();
-  const trustedRecallReplays = new WeakSet<Request>();
-  /** The author a trusted caller declared with `sender` (a channel message), resolved once per request. */
-  const senderAuthors = new WeakMap<Request, SteerMeta["author"]>();
-  const authorFor = (req: Request) => replayAuthors.has(req)
-    ? replayAuthors.get(req) ?? undefined
-    : senderAuthors.get(req) ?? autoreDaIdentita(ctx.db as never, ctx.requestIdentity?.(req) ?? null);
-  /** A steered message still waiting for the turn, by its idempotency slot: a resend under the same key gets the same answer, not a second copy. */
-  const pendingSteerBySlot = new Map<string, string>();
-
-  /** Every steered row carries a key: the sender's, or the steer's own id, so writing it twice (a journal replayed after a restart) stores it once. */
-  const steerKey = (item: SteerItem) => item.meta.key ?? item.id;
-  /** What a steered message's own turn needs from its first request, if the running turn never reads it: who sent it and how to run it. */
-  const replayFieldsOf = (body: Record<string, unknown>, sentByAgent: boolean, recallTrusted = false): Record<string, unknown> => ({
-    ...(recallTrusted && body.recall && typeof body.recall === "object" ? { recall: body.recall, recallTrusted: true } : {}),
-    ...(sentByAgent ? { fromAgent: true } : {}),
-    ...(typeof body.model === "string" && body.model.trim() ? { model: body.model } : {}),
-    ...(typeof body.provider === "string" && body.provider.trim() ? { provider: body.provider } : {}),
-    ...(body.fastMode === true ? { fastMode: true } : {}),
-  });
-
   setStrayAnswerSink((answer) => { writeStrayAnswer(ctx, answer); }); // an adopted native turn's answer, on its own row (card b0fb391e)
-  setSteerSink({
-    taken(sessionKey, item) {
-      const key = steerKey(item);
-      pendingSteerBySlot.delete(`${sessionKey} ${key}`);
-      let stored: ReturnType<typeof appendLocalMessage>;
-      try {
-        const marks = [
-          ...(userRowMarks({
-            dispatched: item.meta.dispatched, commentIds: item.meta.dispatchedFor,
-            repeats: repeatedRowMarks(ctx.db, sessionKey, item.text),
-          }) ?? []),
-          // Read by the turn of `into`, though written after its row: the
-          // resume sweep and the rebuilt history read this mark (CHAT-QUEUE-08).
-          steeredMark(item.meta),
-        ];
-        stored = appendLocalMessage(sessionKey, "user", item.text, item.meta.author ?? undefined, marks, key);
-      } catch (err) {
-        const taken = keyTakenBy(err, ctx.db, sessionKey, key);
-        if (taken) noteSteerMessage(sessionKey, item.id, taken);
-        else console.warn(`[steer] ${sessionKey} ${item.id}: taken by the turn, row not written: ${err instanceof Error ? err.message : String(err)}`);
-        return;
-      }
-      chatIdempotency.remember(`${sessionKey} ${key}`, stored.id);
-      noteSteerMessage(sessionKey, item.id, stored.id);
-      attendedBySteer(ctx.activeStreams.get(sessionKey), item.meta);
-      const topic = ctx.getTopicBySessionKey(sessionKey);
-      if (topic) {
-        broadcastToAll({
-          type: "message:new", topicId: topic.id, sessionKey, role: "user",
-          messageId: stored.id, content: item.text, preview: item.text.slice(0, 100),
-          ...(stored.blocks?.length ? { blocks: stored.blocks } : {}),
-          // The sender's window matches its own bubble by this key, as for any message.
-          ...(item.meta.key ? { clientMessageId: item.meta.key } : {}),
-        });
-        bumpTopicActivity(topic);
-      }
-    },
-    returned(sessionKey, item) {
-      pendingSteerBySlot.delete(`${sessionKey} ${steerKey(item)}`);
-      replayReturnedSteer(sessionKey, item);
-    },
-  });
+  const {
+    authorFor, senderAuthors, trustedRecallReplays, pendingSteerBySlot, replayFieldsOf, steerIntoRunningTurn, resendHeldChat, replayReturnedSteer,
+  } = createChatSteering({ ctx, takenKeys: chatIdempotency, bumpTopicActivity, route: chatRouter });
 
   /**
    * The owed answers a request took (`lib/answer-relay.ts`), by request. A
@@ -463,156 +396,9 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
   }
   // THE SAVING-PHASE BRAKE for a message typed by hand in a non-work project (`services/saving-hold.ts`).
   const savingHold = wireSavingHold(ctx, resendHeldChat);
+  registerHeldSender(resendHeldChat);
 
   return chatRouter;
-
-  /**
-   * A message that joins the turn running on its session instead of waiting
-   * for its end (`lib/turn-steer.ts`). Null when the turn there takes no
-   * messages (not a native turn, or one adopted after a restart): the caller
-   * answers the usual 409.
-   *
-   * The row is written when the loop TAKES the message (`steerSink.taken`),
-   * not now: until then the model has not read it.
-   */
-  function steerIntoRunningTurn(
-    req: Request,
-    body: Record<string, unknown>,
-    sessionKey: string,
-    m: {
-      idempotencyKey: string | null; idempotencySlot: string | null; dispatched: boolean;
-      dispatchedFor: string[]; liveMessageId?: string; sentByAgent: boolean;
-    },
-  ): Response | null {
-    const messages = body.messages as Array<{ role?: unknown; content?: unknown }> | undefined;
-    const last = Array.isArray(messages) ? messages[messages.length - 1] : undefined;
-    const text = last?.role === "user" && typeof last.content === "string" ? last.content : "";
-    // A slash command is a command to the route, not words for the model.
-    if (!text.trim() || text.trim().startsWith("/")) return null;
-    const offered = offerSteer(sessionKey, text, {
-      key: m.idempotencyKey,
-      dispatched: m.dispatched,
-      dispatchedFor: m.dispatchedFor,
-      author: authorFor(req) ?? null,
-      into: m.liveMessageId ?? null,
-      replay: replayFieldsOf(body, m.sentByAgent),
-    });
-    if (!offered) return null;
-    if (m.idempotencySlot) pendingSteerBySlot.set(m.idempotencySlot, offered.id);
-    console.log(`[HTTP] POST /api/chat 202 — steer ${offered.id} into the turn running on ${sessionKey}`);
-    return json({ steered: true, steerId: offered.id, messageId: m.liveMessageId ?? null }, 202);
-  }
-
-  /**
-   * A turn the project pause held, sent again when the project runs. It goes
-   * through this same route (the gate asks again: a project paused once more
-   * parks it again). A turn already in flight on the chat waits for its end:
-   * the same patience as a returned steer, with a shorter list of tries.
-   */
-  async function resendHeldChat(sessionKey: string, payload: string): Promise<void> {
-    for (let attempt = 0; attempt < HELD_CHAT_TRIES; attempt++) {
-      const url = new URL("http://localhost/api/chat");
-      const resp = await chatRouter(new Request(url, { method: "POST", headers: { "content-type": "application/json" }, body: payload }), url, "/api/chat", "POST");
-      if (!resp) return;
-      if (resp.status === 409) {
-        const answer = (await resp.json().catch(() => null)) as { code?: unknown } | null;
-        // Busy: the turn in flight ends by itself. Any other 409 (the message was already taken) is an answer.
-        if (answer?.code !== "stream_in_flight") return;
-        await new Promise((r) => setTimeout(r, HELD_CHAT_RETRY_MS));
-        continue;
-      }
-      if (!resp.ok) { console.warn(`[chat] held turn of ${sessionKey} refused on resume: HTTP ${resp.status}`); return; }
-      // Parked once more (the project was paused again): nothing runs, nothing to read.
-      if (resp.status === 202) return;
-      const reader = resp.body?.getReader();
-      if (reader) while (!(await reader.read()).done) { /* drain, so the turn runs to its end */ }
-      return;
-    }
-    console.warn(`[chat] held turn of ${sessionKey}: the chat stayed busy, not delivered`);
-  }
-
-  /**
-   * The ordinary turn of a steered message the running turn did not take.
-   * Sent when the session is free: a turn end is the signal, as for the
-   * answer relay, and a timer backs it up for a refusal no turn end follows.
-   * Somebody else's turn getting in first (`stream_in_flight`) waits for the
-   * next try; five other refusals give up and say so on the status.
-   */
-  function replayReturnedSteer(sessionKey: string, item: SteerItem): void {
-    const key = steerKey(item);
-    const payload = JSON.stringify({
-      ...(item.meta.replay ?? {}),
-      sessionKey, messages: [{ role: "user", content: item.text }], clientMessageId: key,
-      ...(item.meta.dispatched ? { dispatched: true } : {}),
-      ...(item.meta.dispatchedFor.length ? { dispatchedFor: item.meta.dispatchedFor } : {}),
-    });
-    let failures = 0;
-    let sending = false;
-    let done = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const off = onTurnEnded((sk) => { if (sk === sessionKey) void attempt(); });
-    const finish = () => { done = true; off(); if (timer) clearTimeout(timer); };
-    const later = (ms: number) => {
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(() => { void attempt(); }, ms);
-      timer.unref?.();
-    };
-    const refused = (why: string) => {
-      failures++;
-      console.warn(`[steer] ${sessionKey} ${item.id}: ${why}`);
-      if (failures >= 5) {
-        finish();
-        noteSteerFailed(sessionKey, item.id);
-        console.warn(`[steer] ${sessionKey} ${item.id}: given up after ${failures} refusals`);
-        return;
-      }
-      later(Math.min(60_000, 2_000 * 2 ** failures));
-    };
-    const attempt = async (): Promise<void> => {
-      if (done || sending) return;
-      if (isStreaming(sessionKey)) { later(5_000); return; }
-      sending = true;
-      try {
-        // A chat archived or deleted meanwhile gets no turn from the machine, as in the resume sweep.
-        const topic = ctx.getTopicBySessionKey(sessionKey);
-        if (!topic || topic.archived) {
-          finish();
-          noteSteerFailed(sessionKey, item.id);
-          console.warn(`[steer] ${sessionKey} ${item.id}: the chat is ${topic ? "archived" : "gone"}, not sent`);
-          return;
-        }
-        const url = new URL("http://localhost/api/chat");
-        const req = new Request(url, { method: "POST", headers: { "content-type": "application/json" }, body: payload });
-        replayAuthors.set(req, item.meta.author);
-        if (item.meta.replay?.recallTrusted === true) trustedRecallReplays.add(req);
-        const resp = await chatRouter(req, url, "/api/chat", "POST");
-        if (resp?.ok) {
-          finish();
-          const reader = resp.body?.getReader();
-          if (reader) void (async () => { while (!(await reader.read()).done) { /* drain */ } })().catch(() => {});
-          const row = chatIdempotency.lookup(`${sessionKey} ${key}`) ?? rowStoredUnderKey(ctx.db, sessionKey, key);
-          if (row) noteSteerMessage(sessionKey, item.id, row);
-          console.log(`[steer] ${sessionKey} ${item.id}: not taken by the turn, sent as a turn of its own`);
-          return;
-        }
-        const answer = (await resp?.json().catch(() => null)) as { code?: unknown; messageId?: unknown } | null;
-        if (resp?.status === 409 && answer?.code === "duplicate_message") {
-          finish();
-          if (typeof answer.messageId === "string") noteSteerMessage(sessionKey, item.id, answer.messageId);
-          return;
-        }
-        if (resp?.status === 409 && answer?.code === "stream_in_flight") { later(5_000); return; }
-        refused(`the chat route answered ${resp?.status ?? "nothing"} ${String(answer?.code ?? "")}`);
-      } catch (err) {
-        // Not a refusal the route wrote: a throw (a busy database on the row's
-        // append). Called with `void`, it would end the process.
-        refused(`the chat route threw: ${err instanceof Error ? err.message : String(err)}`);
-      } finally {
-        sending = false;
-      }
-    };
-    void attempt();
-  }
 
   async function routeChat(req: Request, _url: URL, pathname: string, method: string): Promise<Response | null> {
     // The goal loop resends through this very route: see `goalLoop`.
@@ -783,6 +569,13 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
           code: "orchestrator_provider_required",
         }, 400);
       }
+      // CHAT-FORK-06: only the native engine holds a chat to its list, so a turn on another
+      // one is refused, whether this message names it or the topic's pin was moved. Before the
+      // reattach below, which takes the named provider as is. A model alone cannot lead
+      // elsewhere: `resolveTopicProvider` answers the engine for this pin before it looks at it.
+      if (matchedTopic?.tools && (overrideProvider ?? matchedTopic.provider) !== LIMITED_CHAT_PROVIDER) {
+        return json({ error: "a chat with a limited list of tools runs only on the engine of Topics", code: "limited_chat" }, 409);
+      }
       // Resolve Codex before the user message is persisted. If it is not
       // available, fail explicitly rather than recording a turn that could
       // later be sent through a default/foreign provider.
@@ -861,7 +654,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
       // forma del Fast Mode qui sotto: flag per-turno OPPURE preferenza del
       // topic. Il flag resta accettato per i chiamanti headless (dispatcher,
       // bridge), che non hanno un composer da cui premere niente.
-      const planMode = planModeFor({ turnFlag: body.planMode === true, autonomy: matchedTopic?.autonomyLevel });
+      const planMode = planModeFor({ turnFlag: body.planMode === true, autonomy: matchedTopic ? effectivePolicyForTopic(db as never, { permission_policy: matchedTopic.permissionPolicy, project_path: matchedTopic.projectPath }) : undefined });
       turn.planMode = planMode;
       // Fast Mode: per-turn flag OR per-topic persisted preference. Either is
       // enough to opt in. Resolution into an actual model id happens after
@@ -967,6 +760,34 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
         return json({ held: true, code: "quiet" }, 202);
       }
 
+      // MACHINE CEILING: a turn that starts by itself waits for room on the Mac; a person's message never does.
+      // A card's turn (`dispatched`) is gated by the dispatcher, which knows who asked for it.
+      // The channels send `dispatched` too: `turnKind: "auto"` marks the ones no person wrote
+      // (services/channels). Without the mark it starts at once, so a person never waits.
+      const gated = !adottaTurnoVivo && (dispatched
+        ? !personDispatch && body.turnKind === "auto"
+        : !sentByPerson || chatTurnOrigin({ internal: isInternalRequest(req), sentByAgent, channelSender: senderTrusted && sender?.owner !== true, body }).kind === "automation");
+      // A steer that finds no room is refused, not parked: its sender then queues it
+      // as a turn of its own, and a parked copy would deliver it twice.
+      if (gated && dispatched && body.steer === true && sharedTurnCeiling()?.tryAdmit(sessionKey) === false) {
+        return json({ error: "the machine is full", code: "machine_busy" }, 409);
+      }
+      if (gated) {
+        const last = messages[messages.length - 1];
+        // A key of its own, so a message sent again after a restart is never taken twice.
+        const replayBody = JSON.stringify({ ...body, clientMessageId: idempotencyKey ?? `held-${crypto.randomUUID()}`, ...(sentByAgent ? { fromAgent: true } : {}), ...(sentByPerson ? {} : { origin: "automation" }) });
+        const parked = await holdAtCeiling({
+          ceiling: sharedTurnCeiling(), sessionKey, internal: isInternalRequest(req),
+          key: idempotencyKey ?? (typeof last?.content === "string" ? last.content : ""),
+          payload: replayBody,
+          send: resendHeldChat,
+        });
+        if (parked) {
+          console.log(`[HTTP] POST /api/chat 202 — turn waits its place on ${sessionKey}: the machine is full`);
+          return json({ held: true, code: "machine_busy" }, 202);
+        }
+      }
+
       // SAVING PHASE: a message the app's composer sent from a chat of a non-work project asks first.
       // Only the composer's own mark opens this door (a wake, a cron, a channel or an agent never sends it),
       // so no other origin can be held here.
@@ -1027,7 +848,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
           // (`steer: true`, `lib/turn-steer.ts`), and that turn takes messages.
           if (body.steer === true) {
             const steered = steerIntoRunningTurn(req, body, sessionKey, {
-              idempotencyKey, idempotencySlot, dispatched, dispatchedFor, liveMessageId: live?.messageId, sentByAgent,
+              key: idempotencyKey, slot: idempotencySlot, dispatched, dispatchedFor, liveMessageId: live?.messageId, sentByAgent,
             });
             if (steered) { registerRecall(); return steered; }
           }
@@ -1052,6 +873,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
         }
       }
 
+      if (gated) sharedTurnCeiling()?.started(sessionKey);
       if (body.steer !== true) registerRecall(); // a steer that found no turn runs as its own: its sender reads this stream, a recall would post it twice
       const lastUserMsg = messages[messages.length - 1];
       turn.lastUserMsg = lastUserMsg;

@@ -12,8 +12,25 @@ pub struct Redirect {
     pub target: Option<Word>,
     /// A heredoc's body, else the processed target text.
     pub content: Option<String>,
+    pub operator: &'static str,
+    /// The number written before the operator, and whether a `{name}` was instead.
+    pub fd: Option<u64>,
+    pub named: bool,
+    /// A heredoc whose delimiter has quotes: its body is plain text.
+    pub quoted: bool,
+    /// The expansions in the body of an unquoted heredoc, which bash runs.
+    pub body: Vec<Part>,
     pub(crate) heredoc: Option<usize>,
 }
+
+impl Redirect {
+    pub(crate) fn new(operator: &'static str) -> Self {
+        Redirect { target: None, content: None, operator, fd: None, named: false, quoted: false, body: Vec::new(), heredoc: None }
+    }
+}
+
+/// The body of a heredoc as written, and the expansions in it when its delimiter has no quotes.
+pub(crate) type HeredocBody = (String, Vec<Part>);
 
 #[derive(Debug, Clone)]
 pub struct Command {
@@ -42,9 +59,9 @@ pub enum Node {
     If { clause: Box<Node>, then: Box<Node>, otherwise: Option<Box<Node>> },
     While { clause: Box<Node>, body: Box<Node> },
     For { wordlist: Vec<Word>, body: Box<Node> },
-    Case { word: Word, items: Vec<Node> },
-    /// An arithmetic for, a function or a coproc: only its body runs code.
-    Body(Box<Node>),
+    Case { word: Word, patterns: Vec<Word>, items: Vec<Node> },
+    /// A function or a coproc, with the redirects its body runs under.
+    Body { body: Box<Node>, redirects: Vec<Redirect> },
     /// `[[ ... ]]` and `(( ... ))`: the words bash expands in them (the body of
     /// `(( ))` as one `$(( ))` word), the words of `[[ ]]` it evaluates as
     /// arithmetic (`-eq` and the like, `-v`), then their text.
@@ -94,23 +111,24 @@ pub fn parse(src: &str) -> Script {
     crate::shell_lexer::budgeted(src, || parse_region(src, 0, src.len(), 0))
 }
 
-pub(crate) fn fill_redirects(rs: &mut [Redirect], bodies: &HashMap<usize, String>) {
+pub(crate) fn fill_redirects(rs: &mut [Redirect], bodies: &HashMap<usize, HeredocBody>) {
     for r in rs {
-        if let Some(body) = r.heredoc.and_then(|id| bodies.get(&id)) {
-            r.content = Some(body.clone());
+        if let Some((text, expansions)) = r.heredoc.and_then(|id| bodies.get(&id)) {
+            r.content = Some(text.clone());
+            r.body = expansions.clone();
         }
     }
 }
 
-pub(crate) fn fill_heredocs(n: &mut Node, bodies: &HashMap<usize, String>) {
+pub(crate) fn fill_heredocs(n: &mut Node, bodies: &HashMap<usize, HeredocBody>) {
     match n {
-        Node::Statement { command, redirects } => {
+        Node::Statement { command, redirects } | Node::Body { body: command, redirects } => {
             fill_redirects(redirects, bodies);
             fill_heredocs(command, bodies);
         }
         Node::Command(c) => fill_redirects(&mut c.redirects, bodies),
         Node::Pipeline(v) | Node::List(v) | Node::AndOr { commands: v, .. } | Node::Case { items: v, .. } => v.iter_mut().for_each(|c| fill_heredocs(c, bodies)),
-        Node::Subshell(b) | Node::Brace(b) | Node::Body(b) | Node::For { body: b, .. } => fill_heredocs(b, bodies),
+        Node::Subshell(b) | Node::Brace(b) | Node::For { body: b, .. } => fill_heredocs(b, bodies),
         Node::If { clause, then, otherwise } => {
             fill_heredocs(clause, bodies);
             fill_heredocs(then, bodies);

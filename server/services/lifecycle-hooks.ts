@@ -44,7 +44,9 @@
  * request. The payload of `turn-end` carries `stop_hook_active: true` when the
  * turn that just ended was itself started by such a request, and Topics stops
  * honouring it after 3 in a row (a script that always says "block" must not
- * buy turns forever).
+ * buy turns forever). `"endOfWork": true` on a `turn-end` entry declares that
+ * the turn it asks for closes the work: the automatic archive waits for that one
+ * and takes no other hook's turn for it. Its row records which hook asked.
  *
  * `pre-tool` CAN REWRITE THE TOOL'S INPUT, like Claude Code's PreToolUse. A
  * command that exits 0 and prints exactly one JSON object with
@@ -73,6 +75,7 @@
  * for that lesson on 2026-09-02 (two turns stuck for hours on a promise that
  * waited for a death that never came), and this runner is modelled on it.
  */
+import { trackServerJob } from "../lib/server-jobs";
 import { readFileSync } from "node:fs";
 import { spawn as nodeSpawn } from "node:child_process";
 import { join } from "node:path";
@@ -88,7 +91,16 @@ export interface HookEntry {
   timeoutMs?: number;
   /** `pre-tool` and `post-tool` only: run for these tool names alone (joined by `|`). */
   tool?: string;
+  /**
+   * `turn-end` only: the turn this hook asks for is the install's end-of-work
+   * turn, the one the automatic archive waits for (CHAT-CLOSE-02). Never guessed:
+   * with `turn-end` hooks and none declared so, no chat is archived by itself.
+   */
+  endOfWork?: true;
 }
+
+/** Which `turn-end` hook asked for one more turn, as its row records it. */
+export interface HookAsker { hook: string; endOfWork: boolean }
 
 /**
  * What the command reads on stdin. The names are those of the incoming hook
@@ -110,7 +122,7 @@ export interface LifecycleHookPayload {
  * next turn (see the header). Absent everywhere else.
  */
 export type HookOutcome =
-  | { ok: true; continueWith?: string; updatedInput?: Record<string, unknown>; additionalContext?: string }
+  | { ok: true; continueWith?: string; askedBy?: HookAsker; updatedInput?: Record<string, unknown>; additionalContext?: string }
   | { ok: false; reason: string };
 
 /** Stdout as exactly one JSON object, or undefined. */
@@ -156,11 +168,20 @@ export function continuationFromStdout(stdout: string): string | undefined {
   return reason.trim();
 }
 
+/** What a row says of the command that asked for it: the file it runs, without its folders or its arguments. */
+function scriptName(cmd: string): string {
+  const words = cmd.trim().split(/\s+/);
+  const path = words.findLast((w) => w.includes("/")) ?? words[0] ?? "";
+  return path.split("/").at(-1)!.replace(/["']/g, "").slice(0, 80);
+}
+
 /** The one door the runtime, the worktree manager and the task route call. */
 export interface LifecycleHookRunner {
   run(event: HookEvent, payload: LifecycleHookPayload): Promise<HookOutcome>;
   /** Does this machine declare at least one hook for `event`? (The overflow asks for `node-run`: it wakes a sleeping node.) */
   declares?(event: HookEvent): boolean;
+  /** Does one of the `turn-end` hooks declare the end-of-work turn? */
+  declaresEndOfWork?(): boolean;
 }
 
 export const DEFAULT_HOOK_TIMEOUT_MS = 10_000;
@@ -239,8 +260,12 @@ export function parseHooksConfig(raw: string | null | undefined): { hooks: HookE
     if (e.tool !== undefined && ((e.event !== "pre-tool" && e.event !== "post-tool") || typeof e.tool !== "string")) {
       warnings.push(`hooks[${i}] (${e.event}) declares "tool", which only a pre-tool or post-tool hook may use as a string; ignored`);
     }
+    if (e.endOfWork !== undefined && (e.event !== "turn-end" || typeof e.endOfWork !== "boolean")) {
+      warnings.push(`hooks[${i}] (${e.event}) declares "endOfWork", which only a turn-end hook may use as true or false; ignored`);
+    }
     const entry: HookEntry = { event: e.event, cmd: e.cmd, timeoutMs: clampTimeout(e.timeoutMs as number | undefined, e.event) };
     if ((e.event === "pre-tool" || e.event === "post-tool") && typeof e.tool === "string" && e.tool) entry.tool = e.tool;
+    if (e.event === "turn-end" && e.endOfWork === true) entry.endOfWork = true;
     hooks.push(entry);
   });
   return { hooks, warnings };
@@ -297,6 +322,7 @@ export function runHookCommand(
       proceedWithWarning(`spawn failed: ${err instanceof Error ? err.message : String(err)}`);
       return;
     }
+    const endJob = child.pid ? trackServerJob(child.pid, { kind: "automation", name: `hook ${entry.event}` }) : null;
     const capture = (sink: "out" | "err") => (d: Buffer) => {
       if (sink === "err") { if (errText.length < MAX_CAPTURE_CHARS) errText += d.toString(); }
       else if (outText.length < MAX_CAPTURE_CHARS) outText += d.toString();
@@ -314,7 +340,7 @@ export function runHookCommand(
     // that leaves the pipes open to a grandchild never closes them, and that
     // case is already covered by the ceiling.
     let exitCode: number | null = null;
-    child.on("exit", (code) => { exitCode = code; });
+    child.on("exit", (code) => { exitCode = code; endJob?.(); });
     child.on("close", () => {
       if (timedOut) {
         // The kill got through before the grace elapsed: same answer, just
@@ -403,7 +429,8 @@ export function createLifecycleHooks(opts: LifecycleHooksOptions): LifecycleHook
         trace(`[lifecycle-hooks] ran ${h.event} \`${h.cmd}\`${payload.tool_name ? ` tool=${payload.tool_name}` : ""} ok=${outcome.ok} context=${outcome.ok && outcome.additionalContext ? "yes" : "no"} ${Date.now() - startedAt}ms`);
         // A refusal stops the chain, and so does the first `turn-end` that
         // asks to continue: two continuations for one turn would be two turns.
-        if (!outcome.ok || outcome.continueWith) return outcome;
+        if (!outcome.ok) return outcome;
+        if (outcome.continueWith) return { ...outcome, askedBy: { hook: scriptName(h.cmd), endOfWork: h.endOfWork === true } };
         if (outcome.updatedInput) {
           updatedInput = outcome.updatedInput;
           current = { ...current, tool_input: updatedInput };
@@ -415,6 +442,9 @@ export function createLifecycleHooks(opts: LifecycleHooksOptions): LifecycleHook
     },
     declares(event) {
       return load().some((h) => h.event === event);
+    },
+    declaresEndOfWork() {
+      return load().some((h) => h.endOfWork === true);
     },
   };
 }

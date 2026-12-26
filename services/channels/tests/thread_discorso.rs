@@ -1,4 +1,5 @@
-//! Un discorso nuovo su Discord apre un thread (threads.rs); una risposta resta dov'è; nei privati niente thread.
+//! Discord threads (threads.rs): a reply to a message of the main channel stays there unless it is long work; the
+//! service's own initiative opens a thread; a reply stays where it was written; no threads in private chats.
 use async_trait::async_trait;
 use jarvis_channels::channel::{Channel, Inbound, SendResult};
 use jarvis_channels::outbox::{Message, Outbox};
@@ -101,10 +102,9 @@ async fn a_turn_writing_to_another_channel_opens_one_thread_and_stays_there() {
     assert!(s.iter().all(|(_, th, _)| th.as_deref() == Some("t1")), "{s:?}");
 }
 
-/// 04/12, #zeno-growth: il proprietario scrive nel canale principale, Visione e Jarvis (taggato da Visione) gli rispondevano
-/// nel canale. La risposta apre il suo thread; una risposta in un thread resta nel thread.
+/// A turn with no message to answer (no `msg_id`) still opens a thread of its own; a reply written in a thread stays in it.
 #[tokio::test]
-async fn a_reply_in_the_main_channel_opens_its_thread_and_a_reply_in_a_thread_stays_in_it() {
+async fn a_turn_with_no_message_to_answer_opens_its_thread_and_a_reply_in_a_thread_stays_in_it() {
     let (db, d, ob) = setup();
     let t = turn(&db, "100", "group", None);
     ob.enqueue(msg("100", None, "Quei due thread li ha aperti Jarvis ieri", &format!("turno:{t}")));
@@ -113,7 +113,7 @@ async fn a_reply_in_the_main_channel_opens_its_thread_and_a_reply_in_a_thread_st
     ob.tick().await;
     assert_eq!(*d.opened.lock().unwrap(), vec![("100".to_string(), "Quei due thread li ha aperti Jarvis ieri".to_string())]);
     let s = d.sent.lock().unwrap();
-    assert_eq!((s[0].1.as_deref(), s[1].1.as_deref()), (Some("t1"), Some("55")), "nel canale principale non resta niente");
+    assert_eq!((s[0].1.as_deref(), s[1].1.as_deref()), (Some("t1"), Some("55")), "{s:?}");
 }
 
 /// Il messaggio dopo nello stesso canale, dalla stessa conversazione, torna nel thread già aperto: un discorso, un thread.
@@ -165,6 +165,129 @@ fn a_chat_that_is_already_a_thread_never_retries_opening_one() {
 }
 
 const MIN: i64 = 60_000;
+
+/// A background job started by `turn` in chat 100, with no thread yet (as `jc bg start` or the reading of the
+/// launches leave it).
+fn job_of(db: &Db, turn: i64, sender: &str, label: &str) -> i64 {
+    let c = db.lock().unwrap();
+    let meta = format!(r#"{{"sender_id":"{sender}"}}"#);
+    c.execute(
+        "INSERT INTO bg_jobs (turn_id, key, channel, chat, chat_type, kind, ref, label, meta, started) VALUES (?1, 'k', 'discord', '100', 'group', 'agent', ?2, ?2, ?3, 1000000)",
+        (turn, label, meta),
+    )
+    .unwrap();
+    c.last_insert_rowid()
+}
+
+/// A turn of the owner for message `msg` of the main channel of chat 100.
+fn channel_turn(db: &Db, msg: &str, text: &str) -> i64 {
+    let c = db.lock().unwrap();
+    let meta = format!(r#"{{"owner":true,"sender_id":"921","msg_id":"{msg}"}}"#);
+    c.execute("INSERT INTO turns (key, channel, chat, chat_type, text, status, created, meta) VALUES ('discord:100:', 'discord', '100', 'group', ?1, 'pending', 1000000, ?2)", (text, meta)).unwrap();
+    c.last_insert_rowid()
+}
+
+/// 22/12, the owner: «you are opening threads everywhere». A question in the main channel is answered in the channel;
+/// only a turn that started long work gets a thread, on the message that asked for it, and the lines and the outcome
+/// of the job stay in that one.
+/// @covers CHTHREAD-05
+#[tokio::test]
+async fn a_question_gets_no_thread_without_long_work_and_one_with_it() {
+    let (db, d, ob, _now) = setup_at(1_000_000);
+    let t = channel_turn(&db, "501", "Che ora è il volo?");
+    ob.enqueue(msg("100", None, "Alle 18:40", &format!("turno:{t}")));
+    // a voice note or a bare file is part of the same answer, even right after a thread was written to
+    ob.enqueue(msg("100", None, "Deploy: fatto", "cron:j1"));
+    let file = std::env::temp_dir().join(format!("voice-{}.ogg", std::process::id()));
+    std::fs::write(&file, b"x").unwrap();
+    ob.enqueue(Message { media: file.to_str(), ..msg("100", None, "", &format!("turno:{t}")) });
+    ob.tick().await;
+    assert!(d.anchored.lock().unwrap().is_empty());
+    let s = d.sent.lock().unwrap().clone();
+    assert_eq!(s.iter().map(|x| x.1.as_deref()).collect::<Vec<_>>(), [None, Some("t1"), None], "{s:?}");
+    let _ = std::fs::remove_file(file);
+
+    let t = channel_turn(&db, "502", "Rifai tutte le slide");
+    let job = job_of(&db, t, "921", "slide");
+    ob.enqueue(msg("100", None, "Ci lavoro, ti scrivo quando sono pronte", &format!("turno:{t}")));
+    ob.tick().await;
+    ob.enqueue(msg("100", None, "⏳ slide: partito", &format!("bg:{job}:start")));
+    ob.enqueue(msg("100", None, "Slide pronte", &format!("bg:{job}:esito")));
+    ob.tick().await;
+    assert_eq!(*d.anchored.lock().unwrap(), vec![("100".to_string(), "502".to_string())]);
+    assert_eq!(d.opened.lock().unwrap().len(), 2, "the cron one and the one of the work");
+    let s = d.sent.lock().unwrap().clone();
+    assert!(s[3..].iter().all(|x| x.1.as_deref() == Some("t2")), "{s:?}");
+}
+
+/// 22/12: now that a plain answer stays in the channel, the last answer in a thread is often not the last answer. A
+/// short message after a newer answer in the channel belongs to the channel, with the job over or still running; a
+/// topic word of the thread title still continues the thread. With the job running the long question comes after
+/// `FOLLOW_UP_MS`: before that, the person is still carrying the thread from the channel (09/12).
+/// @covers CHTHREAD-01
+#[tokio::test]
+async fn a_short_message_after_a_newer_answer_in_the_channel_stays_there() {
+    for running in [false, true] {
+        let (db, d, ob, now) = setup_at(1_000_000);
+        let ask = |id: &str, question: &str, answer: &str| {
+            now.fetch_add(60_000, Ordering::SeqCst);
+            let t = channel_turn(&db, id, question);
+            ob.enqueue(msg("100", None, answer, &format!("turno:{t}")));
+            t
+        };
+        let t = channel_turn(&db, "501", "Prepara la fattura di dicembre");
+        let job = job_of(&db, t, "921", "fattura");
+        ob.enqueue(msg("100", None, "Fattura di dicembre: la preparo", &format!("turno:{t}")));
+        ob.tick().await;
+        if !running {
+            db.lock().unwrap().execute("UPDATE bg_jobs SET state = 'done' WHERE id = ?1", [job]).unwrap();
+        }
+        if running {
+            now.fetch_add(31 * MIN, Ordering::SeqCst);
+        }
+        ask("502", "Che ora parte domani il volo per Milano che ho prenotato ieri sera?", "Alle 18:40");
+        ask("503", "E il ritorno?", "Venerdì alle 9");
+        ob.tick().await;
+        let s = d.sent.lock().unwrap().clone();
+        assert_eq!(s.iter().map(|x| x.1.as_deref()).collect::<Vec<_>>(), [Some("t1"), None, None], "running={running}: {s:?}");
+
+        ask("504", "La fattura l'hai mandata?", "Sì, stamattina");
+        ob.tick().await;
+        let s = d.sent.lock().unwrap().clone();
+        assert!(s.iter().any(|(_, th, text)| th.as_deref() == Some("t1") && text.ends_with("Sì, stamattina")), "running={running}: {s:?}");
+        assert_eq!(d.opened.lock().unwrap().len(), 1, "running={running}");
+    }
+}
+
+/// The launches read from Topics are registered AFTER the final reply is queued: the reply stayed in the channel, the
+/// lines of the jobs open the thread of the work. One thread for all the jobs of the turn, and whatever the turn says
+/// later goes there too, never into a second one.
+/// @covers CHTHREAD-05
+#[tokio::test]
+async fn jobs_registered_after_a_reply_left_in_the_channel_share_one_thread() {
+    let (db, d, ob, _now) = setup_at(1_000_000);
+    let t = channel_turn(&db, "501", "Controlla i due siti");
+    ob.enqueue(msg("100", None, "Lancio due controlli", &format!("turno:{t}")));
+    ob.tick().await;
+    assert!(d.opened.lock().unwrap().is_empty());
+    let (a, b) = (job_of(&db, t, "921", "sito uno"), job_of(&db, t, "921", "sito due"));
+    ob.enqueue(msg("100", None, "⏳ sito uno: partito", &format!("bg:{a}:start")));
+    ob.tick().await;
+    ob.enqueue(msg("100", None, "⏳ sito due: partito", &format!("bg:{b}:start")));
+    ob.tick().await;
+    // the outcome as `wake.rs` sends it: with the thread read from the job row
+    let thread: String = db.lock().unwrap().query_row("SELECT thread FROM bg_jobs WHERE id = ?1", [a], |r| r.get(0)).unwrap();
+    ob.enqueue(msg("100", Some(&thread), "Sito uno a posto", &format!("bg:{a}:esito")));
+    ob.enqueue(msg("100", None, "Sito due a posto", &format!("bg:{b}:esito")));
+    ob.enqueue(msg("100", None, "Ho guardato entrambi: tutto a posto", &format!("invio:{t}")));
+    ob.tick().await;
+    assert_eq!(d.opened.lock().unwrap().len(), 1, "{:?}", d.opened.lock().unwrap());
+    assert!(d.anchored.lock().unwrap().is_empty());
+    let s = d.sent.lock().unwrap().clone();
+    let pointers: Vec<_> = s.iter().filter(|(_, th, text)| th.is_none() && text.starts_with("↪️")).collect();
+    assert_eq!(pointers.len(), 1, "the reply asked in the channel leaves a pointer there: {s:?}");
+    assert!(s.iter().skip(1).filter(|(_, _, text)| !text.starts_with("↪️")).all(|x| x.1.as_deref() == Some("t1")), "{s:?}");
+}
 
 #[tokio::test]
 async fn a_file_without_caption_follows_the_last_message_and_never_opens_a_thread() {
@@ -292,7 +415,7 @@ async fn a_daily_cron_keeps_its_thread_day_after_day() {
 
 /// 05/12, #danceroom-development (card 5e7af567): the owner asked the same question three times in the main channel
 /// within 21 minutes. Every answer went to the thread opened for the first one, nothing showed under the next
-/// questions and no tag reached him. Each message written in the channel gets its thread on that message, tagged.
+/// questions and no tag reached him. Each message that starts long work gets its thread on that message, tagged.
 /// @covers CHTHREAD-01
 #[tokio::test]
 async fn each_question_in_the_main_channel_gets_its_own_thread_on_it_and_tags_the_owner() {
@@ -304,10 +427,14 @@ async fn each_question_in_the_main_channel_gets_its_own_thread_on_it_and_tags_th
         c.last_insert_rowid()
     };
     let t1 = owner_turn("501");
+    let first = job_of(&db, t1, "921", "prima prova");
     ob.enqueue(msg("100", None, "Per me no, la skill da sola non serve", &format!("turno:{t1}")));
     ob.tick().await;
+    // the first work is over: a job still running would take the next short message into its thread
+    db.lock().unwrap().execute("UPDATE bg_jobs SET state = 'done' WHERE id = ?1", [first]).unwrap();
     now.fetch_add(6 * 60_000, Ordering::SeqCst);
     let t2 = owner_turn("502");
+    job_of(&db, t2, "921", "seconda prova");
     ob.enqueue(msg("100", None, "Ancora no: va usata come programma", &format!("turno:{t2}")));
     ob.tick().await;
     assert_eq!(*d.anchored.lock().unwrap(), vec![("100".to_string(), "501".to_string()), ("100".to_string(), "502".to_string())]);
@@ -330,16 +457,10 @@ async fn follow_ups_in_the_main_channel_continue_the_existing_thread_with_a_poin
         c.last_insert_rowid()
     };
     let t0 = owner_turn("500", "Prepara l'ultima slide AboutPharma e la mail");
+    job_of(&db, t0, "921", "slide");
     ob.enqueue(msg("100", None, "Slide AboutPharma: ci lavoro", &format!("turno:{t0}")));
     ob.tick().await;
     assert_eq!(d.opened.lock().unwrap().len(), 1);
-    db.lock()
-        .unwrap()
-        .execute(
-            "INSERT INTO bg_jobs (turn_id, key, channel, chat, thread, chat_type, kind, ref, label, meta, started) VALUES (?1, 'k', 'discord', '100', 't1', 'group', 'agent', 'a1', 'slide', '{\"sender_id\":\"921\"}', 1000000)",
-            [t0],
-        )
-        .unwrap();
     for (i, said) in ["Aggiorni?", "Hai fatto due thread forse o tutto ok?", "ma dovresti aver già inviato mail, forse hai thread inutili", "attento è già partita", "ma io la vedo già partita e vedo 5 thread qua"].iter().enumerate() {
         now.fetch_add(60_000, Ordering::SeqCst);
         let t = owner_turn(&format!("60{i}"), said);
@@ -358,9 +479,10 @@ async fn follow_ups_in_the_main_channel_continue_the_existing_thread_with_a_poin
     assert!(pointers.iter().all(|(_, _, text)| text.contains("Slide AboutPharma")), "{s:?}");
 }
 
-/// Without a job, a short message written soon after the last answer still continues it; a long unrelated question is a new discourse.
+/// A short message written soon after the last answer in a thread still continues it; a long unrelated question is a new
+/// discourse, answered in the channel.
 #[tokio::test]
-async fn a_short_follow_up_continues_but_a_new_question_opens_its_own_thread() {
+async fn a_short_follow_up_continues_but_a_new_question_stays_in_the_channel() {
     let (db, d, ob, now) = setup_at(1_000_000);
     let owner_turn = |msg: &str, text: &str| {
         let c = db.lock().unwrap();
@@ -369,6 +491,7 @@ async fn a_short_follow_up_continues_but_a_new_question_opens_its_own_thread() {
         c.last_insert_rowid()
     };
     let t1 = owner_turn("501", "Prepara la fattura di dicembre");
+    job_of(&db, t1, "921", "fattura");
     ob.enqueue(msg("100", None, "Fattura di dicembre pronta", &format!("turno:{t1}")));
     ob.tick().await;
     now.fetch_add(60_000, Ordering::SeqCst);
@@ -380,7 +503,8 @@ async fn a_short_follow_up_continues_but_a_new_question_opens_its_own_thread() {
     let t3 = owner_turn("503", "Altra cosa: puoi controllare i backup del server di produzione stanotte e dirmi se sono completi?");
     ob.enqueue(msg("100", None, "Backup: controllo", &format!("turno:{t3}")));
     ob.tick().await;
-    assert_eq!(d.opened.lock().unwrap().len(), 2, "the new question opens its own thread");
+    assert_eq!(d.opened.lock().unwrap().len(), 1, "no work started: no thread");
+    assert_eq!(d.sent.lock().unwrap().last().unwrap().1, None, "the answer stays in the channel");
 }
 
 /// A turn of a guest (sender 1545, not the owner) for a message written where `key` says: the main channel
@@ -398,15 +522,9 @@ fn guest_turn(db: &Db, key: &str, msg: &str, text: &str) -> i64 {
 async fn guest_busy_in_a_thread_with_a_running_job() -> (Db, Arc<FakeDiscord>, Arc<Outbox>, Arc<AtomicI64>) {
     let (db, d, ob, now) = setup_at(1_000_000);
     let t0 = guest_turn(&db, "discord:100:", "500", "Metti online la rubrica");
+    job_of(&db, t0, "1545", "App clienti (PWA documenti + push)");
     ob.enqueue(msg("100", None, "è online (CI verde su main, pagina risponde 200). Puoi provare la rubrica", &format!("turno:{t0}")));
     ob.tick().await;
-    db.lock()
-        .unwrap()
-        .execute(
-            "INSERT INTO bg_jobs (turn_id, key, channel, chat, thread, chat_type, kind, ref, label, meta, started) VALUES (?1, 'k', 'discord', '100', 't1', 'group', 'agent', 'a1', 'App clienti (PWA documenti + push)', '{\"sender_id\":\"1545\"}', 1000000)",
-            [t0],
-        )
-        .unwrap();
     now.fetch_add(10 * 60_000, Ordering::SeqCst);
     let t1 = guest_turn(&db, "discord:100:t1", "501", "No ho il mio export, dammi credenziali per entrare nel mio studio e dimmi come scaricare l'app sul telefono");
     ob.enqueue(msg("100", Some("t1"), "Credenziali in privato, l'app si installa dal link", &format!("turno:{t1}")));
@@ -417,19 +535,19 @@ async fn guest_busy_in_a_thread_with_a_running_job() -> (Db, Arc<FakeDiscord>, A
 /// 15/12, a work channel: 18 minutes after his last message in that thread the guest wrote in the main channel
 /// about something else (sharing the screen of the studio PC). The answer went into the old thread, with a pointer in
 /// the channel, only because his job was still running there. A running job does not make every message of its
-/// person a follow-up: a long message on another topic, written outside the thread they were using, gets its own.
+/// person a follow-up: a long message on another topic, written outside the thread they were using, is its own
+/// discourse, answered in the channel.
 /// @covers CHTHREAD-01
 #[tokio::test]
-async fn a_new_request_beside_a_running_job_opens_its_own_thread() {
+async fn a_new_request_beside_a_running_job_stays_in_the_channel() {
     let (db, d, ob, now) = guest_busy_in_a_thread_with_a_running_job().await;
     now.fetch_add(18 * 60_000, Ordering::SeqCst);
     let t = guest_turn(&db, "discord:100:", "502", "Jarvis devo vedere una cosa sul pc fisico nello studio che ho un problema tecnico come possiamo condividere lo schermo lo schermo insieme a te?");
     ob.enqueue(msg("100", None, "Lo schermo dal vivo non lo vedo: mandami uno screenshot", &format!("turno:{t}")));
     ob.tick().await;
-    let anchored = d.anchored.lock().unwrap().clone();
-    assert_eq!(anchored.last(), Some(&("100".to_string(), "502".to_string())), "the answer hangs under the new message: {anchored:?}");
+    assert_eq!(d.opened.lock().unwrap().len(), 1, "no new thread");
     let s = d.sent.lock().unwrap().clone();
-    assert_eq!(s.last().map(|(_, th, _)| th.clone()), Some(Some("t2".to_string())), "{s:?}");
+    assert_eq!(s.last().map(|(_, th, _)| th.clone()), Some(None), "{s:?}");
     assert!(!s.iter().any(|(_, th, text)| th.is_none() && text.starts_with("↪️")), "no pointer to the old thread: {s:?}");
 }
 

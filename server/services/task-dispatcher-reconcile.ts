@@ -6,7 +6,7 @@
 import { type Task } from "./tasks";
 import { logActivity } from "../db/activity-log";
 import { shouldAnnounceResume, DEAD_SESSION_NOTE } from "../lib/dead-run-note";
-import { isMirrorCard, BOOT_QUEUED_NOTE, rotateFrom, CHIP_QUEUED, CHIP_WORKING, LIVENESS_DEAD_SWEEPS, RECOVERABLE_DISPATCH_STATES } from "./task-dispatcher-support";
+import { isMirrorCard, BOOT_QUEUED_NOTE, OPEN_QUESTION_NOTE, OPEN_QUESTION_OPENINGS, rotateFrom, CHIP_QUEUED, CHIP_WORKING, LIVENESS_DEAD_SWEEPS, RECOVERABLE_DISPATCH_STATES } from "./task-dispatcher-support";
 import type { DispatcherCtx } from "./task-dispatcher-context";
 import { STUCK_SKIP_MS, sweepStuckCards } from "./stuck-card";
 
@@ -47,11 +47,8 @@ export function createReconcile(ctx: DispatcherCtx) {
     const lt = liveTurns.get(taskId);
     ctx.usage.endLiveTurn(taskId);
     // I token si scrivono SEMPRE, anche senza un turno vivo in mano: quel ramo
-    // `else` era il terzo posto in cui un turno spariva. Il tempo no — senza
-    // `turnStartedAt` non c'è un inizio da cui misurarlo, e un'attesa inventata
-    // è peggio di un'attesa mancante.
+    // `else` era il terzo posto in cui un turno spariva.
     ctx.usage.bookUsageFloor(taskId, slot.sessionKey, lt?.model ?? null);
-    if (lt) ctx.usage.recordTurnMs(taskId, lt.turnStartedAt);
     log(`liveness: sessione ${slot.sessionKey} morta con il turno ancora aperto → recupero il task ${taskId}`);
     // The rule lives in `lib/dead-run-note.ts`, pure and tested: applied here.
     // A late-dying process wrote "I am resuming the task" onto a card that had
@@ -142,6 +139,7 @@ export function createReconcile(ctx: DispatcherCtx) {
     //    what the sweep below judges, and a success is what resets the count.
     //    Only on the primary: a server fenced by a switch must not write a node
     //    run's outcome into the DB it handed over; the new primary reattaches it.
+    ctx.usage.keepWork();
     if (deps.isActive?.() !== false) await ctx.runs.remote.poll();
     const justBuried = sweepDeadTurns();
     ctx.runs.pollCommandWaits();
@@ -160,6 +158,14 @@ export function createReconcile(ctx: DispatcherCtx) {
     let directIn = 0, daCapo = 0, onNode = 0, nodeSilent = 0, inCoda = 0, nonRecuperabili = 0, fanOut = 0, heldOff = 0, parked = 0;
     for (const t of running) {
       if (inFlight.has(t.id)) continue; // we own it, leave it
+      // Its delivery is being gated with no turn open: not an orphan.
+      if (deps.deliveryInFlight?.(t.id)) continue;
+      // A person's card: in progress with no turn is exactly how it must stay.
+      if (deps.svc.agentBarred(t.id)) {
+        // Taken while its run was on a node, with no slot here (a restart): the lane cancels it there.
+        if (deps.svc.isHeld(t.id)) await ctx.runs.remote.queueAfterRestart(t);
+        continue;
+      }
       if (reason !== "boot") {
         const endedAt = recentlyEnded.get(t.id);
         if (endedAt !== undefined) {
@@ -380,10 +386,8 @@ export function createReconcile(ctx: DispatcherCtx) {
           catch { onQuestion = false; }
           if (onQuestion) {
             try {
-              deps.svc.claimInterruption({
-                taskId: t.id,
-                note: "Server ripartito mentre la card aspettava una tua risposta: non la riprendo da sola, riparte quando rispondi.",
-              });
+              // One row per card while the question stays open, see `OPEN_QUESTION_NOTE`.
+              deps.svc.claimInterruption({ taskId: t.id, note: OPEN_QUESTION_NOTE, slot: OPEN_QUESTION_OPENINGS });
             } catch { /* dedupe/best-effort */ }
             continue;
           }

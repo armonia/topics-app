@@ -43,10 +43,6 @@
     "client/src/components/Agents/AgentDetail.tsx": {
       "raw-control": 5
     },
-    "client/src/components/Agents/AgentOverview.tsx": {
-      "raw-control": 8,
-      "emoji": 1
-    },
     "client/src/components/Agents/AgentsPane.tsx": {
       "raw-control": 3
     },
@@ -84,22 +80,12 @@
       "raw-size": 1,
       "raw-control": 2
     },
-    "client/src/components/Automations/AutomationTable.tsx": {
-      "raw-size": 1,
-      "raw-control": 4
-    },
     "client/src/components/Automations/AutomationsCalendar.tsx": {
       "raw-control": 4,
       "raw-size": 1
     },
     "client/src/components/Automations/AutomationsHead.tsx": {
       "raw-control": 1
-    },
-    "client/src/components/Automations/AutomationsPane.tsx": {
-      "raw-control": 9
-    },
-    "client/src/components/Automations/DecideList.tsx": {
-      "raw-control": 3
     },
     "client/src/components/Automations/TopicsCheckRow.tsx": {
       "raw-control": 1
@@ -133,13 +119,19 @@
     },
     "client/src/components/Board/Card.tsx": {
       "raw-size": 21,
-      "raw-control": 25,
+      "raw-control": 15,
       "emoji": 1,
       "dash-heading": 2,
       "one-sided-border": 1
     },
     "client/src/components/Board/CardLive.tsx": {
       "raw-control": 1
+    },
+    "client/src/components/Board/CardMenu.tsx": {
+      "raw-control": 8
+    },
+    "client/src/components/Board/CardSteps.tsx": {
+      "raw-control": 2
     },
     "client/src/components/Board/ChannelChipView.tsx": {
       "raw-control": 1
@@ -316,8 +308,11 @@
       "raw-control": 6,
       "raw-size": 2
     },
+    "client/src/components/Browser/NewTabFrame.tsx": {
+      "raw-control": 1
+    },
     "client/src/components/Browser/NewTabPage.tsx": {
-      "raw-control": 3
+      "raw-control": 1
     },
     "client/src/components/Browser/PaneContextMenu.tsx": {
       "raw-control": 1
@@ -428,10 +423,6 @@
     },
     "client/src/components/Chat/ProcessExitRow.tsx": {
       "raw-control": 1
-    },
-    "client/src/components/Chat/ProviderModelPicker.tsx": {
-      "raw-control": 1,
-      "raw-size": 1
     },
     "client/src/components/Chat/QueuedTurns.tsx": {
       "raw-control": 5
@@ -885,9 +876,6 @@
     "client/src/components/Sidebar/ArchivedSidebarMore.tsx": {
       "raw-control": 1
     },
-    "client/src/components/Sidebar/AutomationsRow.tsx": {
-      "raw-control": 2
-    },
     "client/src/components/Sidebar/BellHistory.tsx": {
       "raw-control": 2
     },
@@ -1005,9 +993,6 @@
       "raw-control": 7
     },
     "client/src/components/Sidebar/SubagentsToggle.tsx": {
-      "raw-control": 1
-    },
-    "client/src/components/Sidebar/SystemRow.tsx": {
       "raw-control": 1
     },
     "client/src/components/Sidebar/SystemStatusPanel.tsx": {

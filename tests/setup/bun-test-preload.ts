@@ -51,7 +51,7 @@
  * `tests/unit/test-default-timeout.test.ts`.
  */
 import { afterAll, beforeEach, setDefaultTimeout } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { acquireSlot, claimOutfile, slotCount, alreadyHeld, GATE_HELD_ENV } from "../../scripts/gate-slot.ts";
@@ -89,6 +89,8 @@ if (!process.env[PRIVATE_SCRATCH_ENV]) {
   // single file or of `test:touched`, green on Linux CI where tmpdir is /tmp.
   ownTmpDir = mkdtempSync(join(process.platform === "darwin" ? "/tmp" : tmpdir(), "topics-tt-"));
   process.env.TMPDIR = ownTmpDir;
+  // The signal guard reads it: while this process lives, the folder is in use (signal-guard.ts).
+  writeFileSync(join(ownTmpDir, ".owner-pid"), String(process.pid));
 }
 
 /**
@@ -125,6 +127,9 @@ process.env.TOPICS_USAGE_HISTORY_DIR = join(tmpdir(), "quota-history");
  */
 delete process.env.TOPICS_AI_BRIDGE;
 delete process.env.TOPICS_AI_BRIDGE_SOCKET;
+// With the broker on by default a provider under test would start a real turn
+// process; a file that wants one deletes this.
+process.env.TOPICS_NATIVE_DETACHED = "0";
 
 /**
  * 30s: sei volte il default di bun. Il numero e' una misura, non un gusto. Col

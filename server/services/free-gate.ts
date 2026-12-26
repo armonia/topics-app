@@ -89,9 +89,12 @@ function billedVerifiers(): ReadonlyArray<{ provider: string; model?: string }> 
   ];
 }
 
+/** How long one runtime may take to read the diff: the delivery waits for this answer, and the next runtime is tried after it. */
+const VERIFIER_TIMEOUT_MS = 120_000;
+
 /** The production verifier: the card's diff against main, read by the first paid runtime that answers. */
 export function createBilledFreeGateVerifier(deps: {
-  getProvider: (name: string) => { connected: boolean; complete: (m: Array<{ role: "user"; content: string }>, o: { model?: string; purpose: "goal-judge" }) => Promise<{ content?: string | null }> } | undefined;
+  getProvider: (name: string) => { connected: boolean; complete: (m: Array<{ role: "user"; content: string }>, o: { model?: string; purpose: "goal-judge"; timeoutMs: number }) => Promise<{ content?: string | null }> } | undefined;
   isHeld: (provider: string) => boolean;
   diff: (cwd: string) => Promise<string>;
   log?: (message: string) => void;
@@ -105,7 +108,7 @@ export function createBilledFreeGateVerifier(deps: {
       const provider = deps.getProvider(candidate.provider);
       if (!provider?.connected) continue;
       try {
-        const answer = await provider.complete([{ role: "user", content: prompt }], { model: candidate.model, purpose: "goal-judge" });
+        const answer = await provider.complete([{ role: "user", content: prompt }], { model: candidate.model, purpose: "goal-judge", timeoutMs: VERIFIER_TIMEOUT_MS });
         const verdict = parseFreeGateAnswer(answer.content ?? "");
         if (verdict) return verdict;
       } catch (err) {

@@ -19,6 +19,7 @@ import { type DispatchWork } from "../../shared/provider-hold";
 import type { StopCause } from "../lib/abort-cause";
 import type { DelegatedRunPolicy } from "../lib/delegated-agent-start";
 import type { MeasureBeforeReviewOpts } from "./node-delivery-meter";
+import type { WorkHoldReason } from "../../shared/work-measure";
 
 interface SessionActivity { name: string; input?: unknown; since: number }
 
@@ -27,6 +28,7 @@ export interface DispatcherDeps {
   /** False on a server that is not the primary: tick, resume, reconcile and the todo go-ahead act only on mirror cards (`node-run:`). */
   isActive?: () => boolean;
   svc: TaskService;
+  quotaPointsPerUsd?: () => number | null; // points of an account's week per list dollar; `null` or unset: the caps say tokens
   /** Where `task:unowned` leaves its activity_log row (the real writer when unset). */
   recordActivity?: (entry: ActivityLogEntry) => void;
   /** Stop command process groups when an automated landing closes a card. */
@@ -134,6 +136,10 @@ export interface DispatcherDeps {
   memoryHistory?: () => DispatchMemoryHistoryPoint[];
   /** Cached process owners; this callback must not start another probe. */
   memoryConsumers?: () => Array<{ label: string; gb: number }>;
+  /** Sub-agents working on this machine, chat children included. Absent = none. */
+  liveLocalSubagents?: () => number;
+  /** Local sub-agents admitted in the last two minutes, not in the memory reading yet (SUBAGENT-15). */
+  recentSubagents?: () => number;
   /** Whether the selected agent runtime is the CLI process runtime. */
   isCliRuntime?: () => boolean;
   /**
@@ -168,7 +174,9 @@ export interface DispatcherDeps {
   /** The card's whole session now, at its peak, and how many readings it rests on, in GB (`card-live-weight.ts`); null = never read or the reading expired. */
   cardLiveGB?: (taskId: string) => { nowGB: number; peakGB: number; samples: number } | null;
   /** The highest session memory the card showed, even after its last reading expired, in GB. */
-  cardLastPeakGB?: (taskId: string) => number | null;
+  cardLastPeakGB?: (taskId: string, minReadings?: number) => number | null;
+  /** Where the card weight votes survive a restart; absent = memory only. */
+  cardWeightStore?: import("./dispatch-card-weight").CardWeightStore;
   /** The recorded peak of the card's completed check rounds, in GB; null = no round measured (the admission then keeps a floor). */
   cardCheckBurstGB?: (taskId: string) => number | null;
   /** Highest live reading of one card's tree, kept after the tree is gone. */
@@ -264,9 +272,9 @@ export interface DispatcherDeps {
    * un dispatch nuovo aspetta finche' sia gli agenti che le barre stanno dentro
    * il tetto. Assente = non si contano (comportamento storico, mai zero-denial).
    */
-  checksRunning?: () => number;
-  /** The task's checks run gave its lane back and only waits on the pull request CI
-   *  (KANBAN-84): its turn holds no memory here, so admission does not reserve any. */
+  checksRunning?: () => number; deliveryInFlight?: (taskId: string) => boolean; // gates still working: not a missed delivery
+  machineTurns?: { hold(sessionKey: string): boolean; full(): boolean; hot?(): boolean; release?(sessionKey: string): void }; // the machine-wide turn ceiling (turn-ceiling.ts) and the heat ladder
+  /** Its checks run only waits on the pull request CI (KANBAN-84): the turn holds no memory here, so admission reserves none. */
   checksOffLane?: (taskId: string) => boolean;
   /** Drive ONE headless turn to completion; resolves when the turn ends. */
   /**
@@ -433,7 +441,7 @@ export interface DispatcherDeps {
    * chiudere una card sul dubbio significa buttare via il lavoro che manca.
    * Assente (test/host degradato) ⇒ cancello spento, comportamento storico.
    */
-  deliveryLanded?: (repoPath: string, commit: string) => Promise<boolean | null>;
+  deliveryLanded?: (repoPath: string, commit: string, branch?: string | null) => Promise<boolean | null>;
   /**
    * `deliveryLanded` above needs THIS machine's own checkout for a card's project — never a remote
    * node's, which runs its own repository and can carry a stale `main` of its own. Absent = the
@@ -597,9 +605,8 @@ export interface DispatcherDeps {
   /** The board's project belongs to a client: its cards start on a tight quota. Absent: none does. */
   isClientProject?: (projectId: string) => boolean;
   /**
-   * When the session's last chat row was written (ms), or null: where a
-   * restart finds the start of the silence a command wait is bounded by.
-   * Absent: the wait starts at the boot.
+   * When the session's last chat row was written (ms), or null: where a restart finds the start of the
+   * silence a command wait is bounded by. Absent: the wait starts at the boot.
    */
   lastSessionRowAt?: (sessionKey: string) => number | null;
 }
@@ -610,15 +617,22 @@ export interface TaskDispatcher {
    * attention store puts a mid-turn wait of a board agent on its card, not
    * on its topic (notifications-redesign, `server/attention/wire.ts`).
    */
-  taskForSession(sessionKey: string): string | null;
+  taskForSession(sessionKey: string): string | null; bookLiveUsage(taskId: string): void; // books the open turn's usage on the card
   /** The sessions of the cards in flight: their topics are board agents' (rule 2 of the attention state). */
   sessionsInFlight(): string[];
+  /**
+   * A command of this card was frozen, or let go: its work clock stops while any
+   * `source` holds it. Nothing on a card with no run in flight.
+   */
+  holdWork(taskId: string, source: string, reason: WorkHoldReason): void;
+  releaseWork(taskId: string, source: string): void;
   /** Try to fill free slots on one board: claim + launch the oldest eligible todo(s). */
   tick(projectId: string): Promise<void>;
   /** Human moved a task INTO todo → schedule a debounced tick (shows `queued`). */
   onEnterTodo(projectId: string, taskId: string): void;
   /** Human moved a task OUT of todo before it claimed → cancel the pending launch. */
   onLeaveTodo(taskId: string): void;
+  cancelRemoteRun?(taskId: string): Promise<boolean | null>; // the run on another machine; null = none
   /**
    * The dispatched agent DECLARED an external-condition wait (wait_for_condition):
    * park the task back in todo with a `waiting` chip + note + deferral window so
@@ -665,7 +679,7 @@ export interface TaskDispatcher {
     endsInMs: number | null;
   };
   /** A task reached `done` → nudge the todos it was blocking (they are now claimable). */
-  onBlockerDone(taskId: string): void;
+  onBlockerDone(taskId: string): void; onEnterReview?(taskId: string): void; // an agent's PATCH to review
   /**
    * Re-kick the task's EXISTING topic with a human message (a "Serve te" answer
    * or a review rejection). The caller has already moved the task back to

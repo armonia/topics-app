@@ -229,11 +229,10 @@ const SUBAGENT_COALESCE_MS = 150;
  * detached ai-bridge daemon so a turn survives a server restart AND crash
  * (mid-turn reattach) instead of being cut and burning a retry.
  *
- * DEFAULT ON where it works, not behind an opt-in flag. The one hard constraint
- * is transport: the broker talks over a UNIX DOMAIN SOCKET (`net.connect` on a
- * `.sock` path), which Windows doesn't support (it needs named pipes), so it
- * stays OFF on win32 — there the direct child_process.spawn path runs
- * byte-identically. Explicit override wins on any platform: TOPICS_AI_BRIDGE=1
+ * DEFAULT ON where it is proven, not behind an opt-in flag. On Windows the
+ * broker runs too, on a named pipe, and the native turns live in it; the CLI's
+ * sessions have not been tried through it there, so for them it stays OFF on
+ * win32 and the direct child_process.spawn path runs byte-identically. Explicit override wins on any platform: TOPICS_AI_BRIDGE=1
  * forces on, =0 forces off. See server/ai-bridge.mjs + ai-bridge-client.
  */
 const USE_AI_BRIDGE = process.env.TOPICS_AI_BRIDGE === "1"
@@ -1755,6 +1754,8 @@ export class ClaudeCodeProvider implements AIProvider {
     // sul disco un file col numero e due shim di cargo/make in testa al PATH
     // che lo rileggono a ogni invocazione, perché una sessione vive ore e la
     // macchina che aveva intorno alla nascita non è quella di due ore dopo.
+    // The chat, on every process it starts: what it leaves detached stays on its account (`lib/detached-lineage.ts`).
+    env.TOPICS_SESSION_KEY = sessionKey;
     // The card this session runs, for the handoff hook (a handoff goes to a card id, never to a repository).
     try {
       const cardId = cardIdForSession(getDatabase(), sessionKey);

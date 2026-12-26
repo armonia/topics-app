@@ -177,6 +177,46 @@ describe("the policy the primary sends", () => {
   });
 });
 
+describe("letting the cleanup remove folders is the person's", () => {
+  test("on the node: this machine's own unsigned caller is refused, the paired primary passes, list is free", async () => {
+    const own = nodeSide(OWNER);
+    expect((await own.call("PUT", "/api/nodes/worktree-policy", { gcMode: "remove" }))!.status).toBe(403);
+    expect(own.effects).toEqual([]);
+    expect((await own.call("PUT", "/api/nodes/worktree-policy", { gcMode: "list" }))!.status).toBe(200);
+    const primary = nodeSide({ role: "owner", deviceId: "node-dev" });
+    expect((await primary.call("PUT", "/api/nodes/worktree-policy", { gcMode: "remove" }))!.status).toBe(200);
+  });
+
+  test("on the node: clearing a person's list falls back to a mode that removes, so it is refused; the dry run says so", async () => {
+    const own = nodeSide(OWNER);
+    expect((await own.call("PUT", "/api/nodes/worktree-policy", { gcMode: "list" }))!.status).toBe(200);
+    for (const gcMode of [null, "saved"]) {
+      expect((await own.call("PUT", "/api/nodes/worktree-policy", { gcMode }))!.status).toBe(403);
+      expect(await (await own.call("PUT", "/api/nodes/worktree-policy", { gcMode, dryRun: true }))!.json()).toMatchObject({ gcModeLoosens: true });
+    }
+    expect(await (await own.call("PUT", "/api/nodes/worktree-policy", { gcMode: "list", dryRun: true }))!.json()).toMatchObject({ gcModeLoosens: false });
+  });
+
+  test("on the primary: a mode that would remove more on the node needs the person, and the node is the one that knows", async () => {
+    const report = { pc: { supported: true, summary: SUMMARY } };
+    for (const [loosens, status] of [[true, 403], [undefined, 403], [false, 200]] as const) {
+      const { call, calls } = primarySide(OWNER, report, loosens);
+      expect((await call("PUT", "/api/machines/pc/worktree-policy", { gcMode: null }))!.status).toBe(status);
+      expect(calls).toEqual(["policy:http://pc.test:true", ...(status === 200 ? ["policy:http://pc.test:false"] : [])]);
+    }
+    const { call, calls } = primarySide(OWNER, report, true);
+    expect((await call("PUT", "/api/machines/pc/worktree-policy", { gcMode: "list" }))!.status).toBe(200);
+    expect(calls).toEqual(["policy:http://pc.test:false"]);
+  });
+
+  test("on the primary: an unsigned remove never leaves, its dry run does", async () => {
+    const { call, calls } = primarySide(OWNER, { pc: { supported: true, summary: SUMMARY } });
+    expect((await call("PUT", "/api/machines/pc/worktree-policy", { gcMode: "remove" }))!.status).toBe(403);
+    expect(calls).toEqual([]);
+    expect((await call("PUT", "/api/machines/pc/worktree-policy", { gcMode: "remove", dryRun: true }))!.status).toBe(200);
+  });
+});
+
 describe("the root the primary sends is judged by the node's own safety rules", () => {
   test("the node's home, a folder that holds it, its temp folder and a non-empty folder without Topics' sentinel are refused, nothing written", async () => {
     const { call, effects } = nodeSide(OWNER);
@@ -228,7 +268,7 @@ function machine(id: string, over: Partial<Machine> = {}): Machine {
   };
 }
 
-function primarySide(identity: Identity, reports: Record<string, MachineWorktreeReport | null>) {
+function primarySide(identity: Identity, reports: Record<string, MachineWorktreeReport | null>, gcModeLoosens?: boolean) {
   const calls: string[] = [];
   const deps: MachineWorktreesDeps = {
     local: () => ({ machine: machine("mac", { baseUrl: null }), summary: SUMMARY }),
@@ -239,7 +279,7 @@ function primarySide(identity: Identity, reports: Record<string, MachineWorktree
       putWorktreePolicy: async (input) => {
         calls.push(`policy:${input.baseUrl}:${input.dryRun === true}`);
         if (input.policy.root === "C:repo") throw new NodeError("rejected", "worktree policy answered 400", 400);
-        return { dryRun: input.dryRun === true, before: {}, after: input.policy };
+        return { dryRun: input.dryRun === true, before: {}, after: input.policy, ...(gcModeLoosens === undefined ? {} : { gcModeLoosens }) };
       },
       worktreeGc: async (input) => { calls.push(`gc:${input.baseUrl}:${input.dryRun === true}`); return { dryRun: input.dryRun === true }; },
     },

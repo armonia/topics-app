@@ -46,7 +46,7 @@ describe('the background notice as a service line', () => {
     // The banners come from the server's announces only (notifications-redesign):
     // a message that carries the notice, with the window hidden, rings nothing.
     const frame = { type: 'message:new', topicId: 't', role: 'assistant', content: '', blocks: notice.blocks };
-    const on = { notificationsEnabled: true, notifyEvenWhenFocused: true, pushSubscribed: false };
+    const on = { notificationsEnabled: true, notifyEvenWhenFocused: true, pushSubscribed: false, device: 'mac' as const };
     expect(announceBannerOf(frame, on, createAnnounceLedger())).toBeNull();
   });
 

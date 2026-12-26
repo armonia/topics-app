@@ -747,6 +747,17 @@ raggiungibile, SHALL aprire il menu: WebKit ricorda un modulo fallito per tutta
 la vita del documento, quindi il nuovo tentativo SHALL chiederlo con un URL
 nuovo.
 
+Un pannello il cui chunk non arriva SHALL guastarsi da solo: il resto
+dell'app, barra laterale compresa, SHALL restare. La sua «Ricarica», a server
+tornato, SHALL riportare la finestra con quel pannello aperto, anche in WebKit,
+che dopo un ricarico rifiuta ancora un chunk fallito se non lo si richiede
+prima.
+
+#### Scenario: un pannello mai aperto, col server giù
+- **GIVEN** un pannello mai aperto e il server spento
+- **WHEN** lo si apre, il server torna e si preme «Ricarica»
+- **THEN** la barra laterale SHALL essere rimasta visibile e il pannello SHALL aprirsi
+
 #### Scenario: il chunk del menu risponde 404
 - **GIVEN** una chat aperta e il chunk del menu che risponde 404
 - **WHEN** si clicca il chip del modello
@@ -781,6 +792,17 @@ cache: l'app installata regge.
 
 Un OFFLINE VERO — rete staccata — SHALL continuare a servire il guscio.
 
+Una pagina aperta SHALL arrivare al server UNA volta sola, anche in Safari: la
+risposta che il browser ha già ricevuto SHALL tornare alla pagina senza essere
+letta né copiata. Il guscio in cache SHALL essere chiesto a parte, senza far
+aspettare la pagina, e solo quando il bundle della pagina aperta è cambiato.
+La copia SHALL contenere la pagina e tutti gli script e gli stili che nomina, o
+restare quella di prima: una pagina senza i suoi file si apre bianca. Un rinvio
+di `/`, per esempio a una pagina di accesso, SHALL NOT diventare la copia.
+La copia SHALL essere solo del bundle che l'utente ha aperto attraverso il service
+worker, perché solo quella pagina porta in cache anche i pezzi caricati dopo. Dopo
+una sola visita SHALL NOT esserci copia: resta l'errore del browser.
+
 #### Scenario: mezzo secondo di server giù
 - **GIVEN** un riavvio breve
 - **THEN** SHALL essere servito il guscio nuovo
@@ -788,6 +810,26 @@ Un OFFLINE VERO — rete staccata — SHALL continuare a servire il guscio.
 #### Scenario: rete staccata
 - **GIVEN** nessuna connessione
 - **THEN** SHALL essere servito il guscio in cache
+
+#### Scenario: una pagina aperta con il service worker attivo
+- **GIVEN** il guscio in cache dello stesso bundle che il server serve
+- **WHEN** si apre un indirizzo di Topics
+- **THEN** il server SHALL ricevere quell'indirizzo una volta e nient'altro
+
+#### Scenario: server giù dopo la prima visita
+- **GIVEN** l'app aperta una volta sola
+- **WHEN** il server resta giù e si apre un indirizzo di Topics
+- **THEN** SHALL NOT aprirsi una pagina incompleta o bianca
+
+#### Scenario: server giù dopo la seconda visita
+- **GIVEN** l'app aperta due volte
+- **WHEN** il server resta giù e si apre un indirizzo di Topics
+- **THEN** SHALL aprirsi l'app intera, compresi i pezzi caricati dopo
+
+#### Scenario: un file della versione nuova non arriva
+- **GIVEN** una copia offline completa della versione prima
+- **WHEN** si rinnova la copia e uno script della pagina nuova fallisce
+- **THEN** SHALL restare la copia di prima
 
 ### Requirement: RUNTIME-17 — La build PUBBLICATA per Windows regge il suo contratto sulla macchina vera
 
@@ -960,6 +1002,11 @@ La PRIMA apertura della pagina NON SHALL far scattare il ricarico della storia: 
 partenza a freddo e' gia' servita dal montaggio della chat e dell'elenco, e
 raddoppiarla faceva lampeggiare la lista dei messaggi.
 
+L'ELENCO delle conversazioni SHALL invece essere riletto una volta anche alla prima
+apertura, a primi fotogrammi fatti: alla partenza si legge prima che la connessione sia
+aperta, e una conversazione spostata, rinominata o creata in quel mezzo non arrivava ne'
+dall'elenco ne' dalla connessione, fino al ricarico.
+
 L'annuncio di presenza SHALL invece partire a OGNI apertura, prima compresa: un
 annuncio spedito mentre la socket e' ancora in handshake viene lasciato cadere, e
 senza quello all'apertura la finestra resterebbe senza presenza per il server.
@@ -972,6 +1019,11 @@ esattamente quella che deve ricaricarsi.
 - **GIVEN** una connessione che cade e torna entro la grazia
 - **THEN** lo stato mostrato NON SHALL muoversi
 - **AND** il recupero SHALL comunque avvenire sulla connessione nuova
+
+#### Scenario: cambiata fra la lettura dell'elenco e l'apertura
+- **GIVEN** una pagina che ha letto l'elenco e non ha ancora la connessione
+- **WHEN** una conversazione viene spostata sotto un'altra, e la connessione si apre
+- **THEN** la colonna SHALL mostrarla annidata senza un ricarico
 
 #### Scenario: la chat aperta durante il buco
 - **GIVEN** una chat aperta mentre la connessione era giu'

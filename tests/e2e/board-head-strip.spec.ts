@@ -13,6 +13,7 @@ import { createTopic, deleteTopic, deleteTask, resetPaneStore } from './helpers/
 import { canonicalTmpDir, removeTmpDir } from './helpers/file-project';
 import { beat } from './helpers/evidence';
 import { projectIdForPath } from '../../shared/board';
+import { videoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
 
@@ -43,8 +44,9 @@ async function seed(request: APIRequestContext, text: string, status: 'review' |
   expect((await request.patch(`/api/boards/${projectId}/tasks/${task.id}`, { data: { status } })).ok()).toBe(true);
   await post(request, `/api/test/tasks/${task.id}/bind-topic`, { topicId: topic.id });
   const { message } = await post(request, `/api/test/topics/${topic.id}/session-row`, { role: 'assistant', content: 'Checked the source registry.' });
+  // `forPerson`: an agent comment is otherwise a note folded under «Details», and these rows must fill the thread.
   for (let i = 1; i <= 30; i++) {
-    await post(request, `/api/boards/${projectId}/tasks/${task.id}/comments`, { content: `Note ${i}: a line long enough to fill the thread.`, quiet: true });
+    await post(request, `/api/boards/${projectId}/tasks/${task.id}/comments`, { content: `Note ${i}: a line long enough to fill the thread.`, quiet: true, forPerson: true });
   }
   await post(request, `/api/test/tasks/${task.id}/anchored-comment`, { content: 'The source is identified and the chart reads it.', author: 'agent', messageId: message.id });
   if (status === 'review') {
@@ -76,7 +78,7 @@ test.afterAll(async ({ request }) => {
 });
 
 // Top level on purpose: Playwright refuses `use({ video })` inside a describe group.
-test.use({ video: 'on' });
+test.use({ video: videoIfAllowed("on") });
 
 test.describe('the head of the task drawer', () => {
   test('a review shows its delivery band and the decisions with no click, and the thread stays', async ({ page, request }) => {

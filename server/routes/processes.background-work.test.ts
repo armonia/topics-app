@@ -26,9 +26,11 @@ const previousDataDir = process.env.DATA_DIR;
 process.env.DATA_DIR = STATE;
 const { commandBackgroundWork, createProcessesRouter } = await import("./processes");
 const { withBackgroundWork } = await import("../providers/background-probes");
+const { flushState } = await import("./processes-persist");
 
 const PROJECT = realpathSync(mkdtempSync(join(tmpdir(), "topics-cmd-bg-project-")));
 afterAll(() => {
+  flushState(); // a pending registry save must land before DATA_DIR moves back
   if (previousDataDir === undefined) delete process.env.DATA_DIR;
   else process.env.DATA_DIR = previousDataDir;
   rmSync(STATE, { recursive: true, force: true });

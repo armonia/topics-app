@@ -24,7 +24,7 @@ import { getPrimaryRole, reportStaleAnswer } from "../lib/primary-role";
 import { noteNodeAnswer } from "../lib/primary-boot-hold";
 import type { WorktreePlanEntryPayload } from "../../shared/worktree-plan";
 import type { WorktreePolicy, WorktreeSummary } from "../../shared/worktree-summary";
-import { capabilitiesFromWire, type MachineCapabilities } from "./machine-capabilities";
+import { capabilitiesFromWire, requiresFromWire, type MachineCapabilities } from "./machine-capabilities";
 export {
   readNodeToken,
   readDelegatedNodeToken,
@@ -231,12 +231,13 @@ export interface NodeRunReport {
    * what every caller assumed before.
    */
   archived?: boolean;
+  requires?: string[] | null; // the node card's declared needs, absent from an older node
   /**
    * What the run has spent on the node so far, absolute (a floor, like the local
    * counters). An older node does not send it: absent reads as "unknown".
    */
   usage?: { tokens: number; cacheReadTokens: number; costCents: number } | null;
-  aliveAt?: number | null; // last sign of life on the node, ms (`node-run-liveness.ts`); absent from an older node and the Claude cloud
+  aliveAt?: number | null; // last sign of life, ms (`node-run-liveness.ts`, or the last cloud event); absent from an older node
 }
 
 export type BundleResult = { empty: true } | { empty: false; bytes: Uint8Array };
@@ -327,7 +328,7 @@ export interface NodeWorktreeReport {
 export interface NodePolicyResult {
   dryRun: boolean;
   before: WorktreePolicy;
-  after: WorktreePolicy;
+  after: WorktreePolicy; /** The node's cleanup would remove more than now; absent on an older node. */ gcModeLoosens?: boolean;
 }
 
 const DEFAULT_POLL_INTERVAL_MS = 1500;
@@ -667,7 +668,7 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
         baseSha: typeof out.baseSha === "string" ? out.baseSha : null,
         stat: out.stat ?? null,
         reason: typeof out.reason === "string" ? out.reason : null,
-        archived: out.archived === true,
+        archived: out.archived === true, requires: requiresFromWire(out.requires),
         usage: parseRunUsage(out.usage),
         aliveAt: typeof out.aliveAt === "number" && Number.isFinite(out.aliveAt) ? out.aliveAt : null,
       };
@@ -752,7 +753,7 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
     },
 
     async putWorktreePolicy({ baseUrl, token, policy, dryRun }) {
-      const out = await callJson<{ dryRun?: unknown; before?: unknown; after?: unknown }>(
+      const out = await callJson<{ dryRun?: unknown; before?: unknown; after?: unknown; gcModeLoosens?: unknown }>(
         `${baseUrl}/api/nodes/worktree-policy`,
         {
           method: "PUT",
@@ -764,7 +765,7 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
       return {
         dryRun: out.dryRun === true,
         before: (out.before ?? {}) as WorktreePolicy,
-        after: (out.after ?? {}) as WorktreePolicy,
+        after: (out.after ?? {}) as WorktreePolicy, ...(typeof out.gcModeLoosens === "boolean" ? { gcModeLoosens: out.gcModeLoosens } : {}),
       };
     },
 

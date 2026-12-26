@@ -1,6 +1,7 @@
 import type { TaskCommentAcknowledgement } from '../../../../shared/task-comment-ack';
+import { isComposingKey } from '../../lib/isComposingKey';
 import { STATUS_CHIP } from '@/lib/statusVisual';
-import { useMemo, memo } from 'react';
+import { Fragment, useMemo, memo } from 'react';
 import { useT } from '../../hooks/useT';
 import { Spinner } from '../Shared/Spinner';
 import { getMediaUrl } from '../../lib/api';
@@ -32,9 +33,13 @@ import { markActiveComposer } from '../../lib/composerCursor';
 import { DictationButton } from '../Shared/DictationButton';
 import { ZoomableImage } from '../Shared/ImageLightbox';
 import { DeliveryEvidence } from './DeliveryEvidence';
+import { DeliveryChange, DeliveryDetails } from './DeliveryDigest';
+import { splitDeliverySummary } from '../../../../shared/board';
 import { COMPOSER_CARD, COMPOSER_ICON_BUTTON, COMPOSER_TEXTAREA } from '../Chat/composerStyles';
 import { BoardCommandHint } from './BoardCommandHint';
 import { MessageContent } from '../MessageContent';
+import { ReasoningOriginalButton } from '../Chat/ReasoningOriginalButton';
+import { reasoningTextsOf } from '../Chat/reasoningTexts';
 import { taskSessionSegments } from './taskSessionPresentation';
 import { type TaskSessionRunItem } from './taskSessionRuns';
 import { TaskWorkAccordion } from '../Chat/TaskWorkAccordion';
@@ -105,13 +110,16 @@ export const SessionRun = memo(function SessionRun({ items, sessionKey }: {
         ? <MachineStopLine key={message.id} cause={machineStopOf(message.blocks)!} closed={backgroundNoticeOf(message.blocks)} />
         : backgroundNoticeOf(message.blocks)
         ? <BackgroundNoticeLine key={message.id} notice={backgroundNoticeOf(message.blocks)!} />
-        : <MessageContent
-        key={message.id}
-        content={message.content ?? ''} role={message.role}
-        thinking={message.thinking} toolCalls={message.toolCalls} blocks={message.blocks} media={message.media}
-        partial={message.partial}
-        sessionKey={sessionKey ?? undefined} messageId={originalId}
-      />);
+        : <Fragment key={message.id}>
+        {/* No message menu in the card: «Original» of a translated reasoning sits here (THINK-07). */}
+        {originalId && <ReasoningOriginalButton messageId={originalId} texts={reasoningTextsOf(message)} className="ml-auto flex text-app-text-muted hover:text-app-text" />}
+        <MessageContent
+          content={message.content ?? ''} role={message.role}
+          thinking={message.thinking} toolCalls={message.toolCalls} blocks={message.blocks} media={message.media}
+          partial={message.partial}
+          sessionKey={sessionKey ?? undefined} messageId={originalId}
+        />
+      </Fragment>);
       // The task drawer already folds the session's work into «Session
       // details»: the turn fold of the chat (`Chat/turnFold.ts`) would nest a
       // second closed row inside it, so it is switched off here the same way
@@ -285,7 +293,7 @@ export function TaskComposer({ dock, agentBusy, attachments, busy, commentCursor
                 onFocus={() => markActiveComposer(commentCursorKey)}
                 aria-label={composerPlaceholder}
                 placeholder={composerPlaceholder}
-                onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }}
+                onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !isComposingKey(e)) { e.preventDefault(); void send(); } }}
                 onPaste={(e) => {
                   const imgs = imagesFromClipboard(e.clipboardData);
                   if (imgs.length) { e.preventDefault(); void uploadFiles(imgs); }
@@ -363,6 +371,8 @@ export function ThreadRows({ details, agentBusy, answerOption, busy, children, c
   uploading: boolean;
 }) {
     if (!task) return null;
+    // Whether the card already puts a question on screen: then the delivery's decision line stays under «Details».
+    const hasAsk = task.status === 'review' && !!(pending || task.humanAsk);
     /**
      * ONE ROW OF THE CONVERSATION, whichever list it came from.
      *
@@ -400,6 +410,13 @@ export function ThreadRows({ details, agentBusy, answerOption, busy, children, c
         }
         const answered = answeredQuestionOf(asked, item.comment);
         if (answered) return <div key={item.id} className="pl-1 text-compact"><RecapLine testId="task-answer-recap" question={stripMarkdown(answered.question)} answer={stripMarkdown(answered.answer)} /></div>;
+        const summary = item.comment.kind === 'delivery' ? splitDeliverySummary(item.comment.content) : null;
+        if (summary) return (
+          <div key={item.id} className="space-y-1">
+            <DeliveryChange summary={summary} asked={hasAsk} />
+            <DeliveryDetails><CommentBubble comment={item.comment} ownerName={ownerName} /></DeliveryDetails>
+          </div>
+        );
         if (foldedDeliveryNotes.has(item.id)) return (
           <details key={item.id} data-testid="task-delivery-note" className="group rounded border border-app-border-subtle">
             <summary className="flex cursor-pointer list-none items-center gap-1.5 px-2 py-1 text-mini text-app-text-muted hover:text-app-text">
@@ -472,7 +489,22 @@ export function ThreadRows({ details, agentBusy, answerOption, busy, children, c
     // transitions, envelopes, system lines) sits in the «Details» panel.
     const isChronicle = (item: TimelineItem) => isChronicleRow(item, { isService, hasQuestion: (c) => !!parseQuestionBlock(c) });
     const at = new Map(timeline.map((t, i) => [t.id, i]));
-    const words = timeline.filter((t) => !isChronicle(t));
+    // On a card to judge, or closed, a delivery with its five fields leads the column.
+    const leadSummary = (task.status === 'review' || task.status === 'done') && deliveryWord
+      ? splitDeliverySummary(deliveryWord.content) : null;
+    // What goes under «Details»: the notes between agents and, behind a lead, the older deliveries.
+    const isFolded = (item: TimelineItem) => item.source === 'comment' && !parseQuestionBlock(item.comment.content)
+      && (!!item.comment.agentNote || (!!leadSummary && item.comment.kind === 'delivery'));
+    const spoken = timeline.filter((t) => !isChronicle(t));
+    const words = spoken.filter((t) => !isFolded(t));
+    const folded = spoken.flatMap((t) => (t.source === 'comment' && isFolded(t) && t.id !== deliveryWord?.id ? [t.comment] : []));
+    const foldedRows = folded.map((c) => <CommentBubble key={c.id} comment={c} ownerName={ownerName} />);
+    const leadDetails = leadSummary && deliveryWord && (
+      <DeliveryDetails>
+        {foldedRows}
+        <CommentBubble comment={deliveryWord} ownerName={ownerName} onPreview={(p) => openTaskPane(mediaPaneIdFor(p))} />
+      </DeliveryDetails>
+    );
     const chronicle = timeline.filter(isChronicle);
     const wordRow = (item: TimelineItem) => row(item, at.get(item.id) ?? 0);
     const liveTool = liveToolRow(timeline);
@@ -495,7 +527,7 @@ export function ThreadRows({ details, agentBusy, answerOption, busy, children, c
           lastHeightRef.current = el.scrollHeight;
           lastClientHeightRef.current = el.clientHeight;
         }}
-        className="min-h-0 flex-1 overflow-y-auto py-3"
+        className={`min-h-0 flex-1 overflow-y-auto py-3 ${leadSummary && task.status === 'review' ? '[container-type:size]' : ''}`}
         style={{
           paddingBottom: composerHeight + 24,
           maskImage: `linear-gradient(to bottom, #000 0, #000 calc(100% - ${composerHeight + 24}px), transparent calc(100% - ${composerHeight}px))`,
@@ -503,8 +535,10 @@ export function ThreadRows({ details, agentBusy, answerOption, busy, children, c
         }}
       >
         <div ref={threadContentRef} className="chat-measure space-y-2 px-3">
-        {mediaPaths.length > 0 && <DeliveryEvidence paths={mediaPaths} />}
+        {leadSummary && task.status === 'review' && <DeliveryChange summary={leadSummary} asked={hasAsk} />}
+        {mediaPaths.length > 0 && <DeliveryEvidence paths={mediaPaths} fit={!!leadSummary && task.status === 'review'} />}
         {details}
+        {task.status === 'review' && leadDetails}
         {detailsOpen && chronicle.length > 0 && (
           <div data-testid="task-chronicle" className="rounded-md border border-app-border-subtle px-2 py-2">
             <div className="mb-1 text-mini font-medium uppercase tracking-wide text-app-text-muted">{tr('board.task.chronicle')} · {chronicle.length}</div>
@@ -521,7 +555,7 @@ export function ThreadRows({ details, agentBusy, answerOption, busy, children, c
             different things: the latter waits for you. The condition is now
             just the empty LIST: since the session lives in the same list, "has
             a topic" no longer says anything about what there is to read. */}
-        {words.length === 0 && (
+        {words.length === 0 && folded.length === 0 && !leadSummary && (
           <p data-testid="task-thread-empty" className="text-compact leading-4 text-app-text-muted">
             {tr(emptyThreadKey(task.status))}
           </p>
@@ -534,17 +568,20 @@ export function ThreadRows({ details, agentBusy, answerOption, busy, children, c
         {task.status === 'done' && deliveryWord && (
           <div data-testid="task-delivery-band" className="rounded-md border border-emerald-500/25 bg-emerald-500/10 px-2 pb-1 pt-1.5">
             <div className="mb-1 text-mini font-medium uppercase tracking-wide text-emerald-300">{tr('board.task.deliveryBand')}</div>
-            <CommentBubble
-              comment={deliveryWord}
-              ownerName={ownerName}
-              onPreview={(p) => openTaskPane(mediaPaneIdFor(p))}
-            />
+            {leadSummary ? <div className="space-y-1"><DeliveryChange summary={leadSummary} asked={false} />{leadDetails}</div> : (
+              <CommentBubble
+                comment={deliveryWord}
+                ownerName={ownerName}
+                onPreview={(p) => openTaskPane(mediaPaneIdFor(p))}
+              />
+            )}
           </div>
         )}
         <ThreadRuns
           comments={words} renderRow={wordRow} renderStatusRun={statusRun}
           isService={() => false}
         />
+        {!leadSummary && folded.length > 0 && <DeliveryDetails>{foldedRows}</DeliveryDetails>}
         {/* THE LIVE ROW, at the tail: "how is it going" is asked where you
             write, and a composer with no sign of life above it reads as an
             agent that stopped. No preview any more, because the streaming row

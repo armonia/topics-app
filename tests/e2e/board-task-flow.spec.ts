@@ -24,11 +24,13 @@ import { hermetic } from "./fixtures/hermetic";
 import { deleteTask, resetPaneStore } from "./helpers/api-fixtures";
 import { beat, didascalia } from "./helpers/evidence";
 import { E2E_BASE } from "./helpers/test-server";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
+import { canonicalTmpRoot } from "./helpers/test-server";
 
 hermetic(test);
 
 /** Ad-hoc board id: the general board aggregates every board (BOARD-07). */
-const BOARD_ID = "taskflow-e2e001";
+const BOARD_ID = boardIdFor(`${canonicalTmpRoot()}/e2e-taskflow`);
 /** Cards per column: 3 columns x 21 + the task with tabs = 64. */
 const PER_COLUMN = 21;
 
@@ -45,6 +47,7 @@ test.describe("Board: the Task flow in one take", () => {
 
   test.beforeAll(async ({ request }) => {
     const seed = async (text: string, status: "backlog" | "todo" | "done"): Promise<string> => {
+      await ensureBoardProject(request, BOARD_ID);
       const res = await request.post(`${E2E_BASE}/api/boards/${BOARD_ID}/tasks`, {
         data: { text, status: status === "done" ? "todo" : status },
       });

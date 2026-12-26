@@ -1,6 +1,9 @@
+import { WorkMeter } from './WorkMeter';
+import { isComposingKey } from '../../lib/isComposingKey';
+import { cardWork } from '../../lib/meterReading';
 import { useState } from 'react';
 import { useT } from '../../hooks/useT';
-import { AlertTriangle, ChevronRight, Check, ChevronDown, Clock, ListTree, Server, Sparkles, Tag, Timer, UserRound } from 'lucide-react';
+import { AlertTriangle, ChevronRight, Check, ChevronDown, Clock, ListTree, Server, Sparkles, Tag, UserRound } from 'lucide-react';
 import { Spinner } from '../Shared/Spinner';
 import { boardApi, subtaskWorkChip, type TaskLabel, type BoardTask, STATUS_GLYPH_PX, STATUS_LABEL, subtaskQueueChip, subtaskOpenable, priorityAwaitingAgent, CLOSER_LABELS, KIND_LABELS } from '../../lib/board';
 import { fmtMs, fmtTok, fmtUpdatedAt, descSummary, fmtCount } from './format';
@@ -9,8 +12,7 @@ import { Menu } from '../Shared/Menu';
 import { StatusIcon, QueueReasonChip } from './atoms';
 import { POPOVER_ITEM } from '@/lib/popoverStyles';
 import { STATUS_CHIP } from '@/lib/statusVisual';
-import { TaskSessionWeight } from './TaskSessionWeight';
-import { CardConsumption } from '../Processes/SessionConsumption';
+import { TaskAgents, TaskUsage } from './TaskUsage';
 import { SectionHeader } from './sectionAccordion';
 import { ChatMarkdown } from '../ChatMarkdown';
 import { TaskModelSelector } from '../Shared/ModelSelector/TaskModelSelector';
@@ -111,7 +113,7 @@ export function SubtaskNode({ projectId, node, depth, onOpenTask }: {
 export function MetadataCard({ boardDispatchModel, busy, changeAutoMergeIntent, changeModel, changeNode, changePriority, changeTopicsRouting, drawerRouting, labelBtnRef, labelMenuOpen, machines, modelBtnRef, modelMenuOpen, modelTrigger, nodeBtnRef, nodeMenuOpen, nodePickerLocked, nodes, onOpenTask, prioBtnRef, prioMenuOpen, setLabelMenuOpen, setModelMenuOpen, setNodeMenuOpen, setPrioMenuOpen, shownEffort, task, toggleLabel, toggleStayLocal, tr, workAncestorId, workChip }: {
   boardDispatchModel: string | null;
   busy: boolean;
-  changeAutoMergeIntent: (next: 'board' | 'yes' | 'no') => Promise<void>;
+  changeAutoMergeIntent: (next: 'board' | 'yes' | 'no' | 'ai_ask') => Promise<void>;
   changeModel: (model: string | null) => Promise<void>;
   changeNode: (machineId: string | null) => Promise<void>;
   changePriority: (p: number) => Promise<void>;
@@ -168,7 +170,7 @@ export function MetadataCard({ boardDispatchModel, busy, changeAutoMergeIntent, 
               {priorityAwaitingAgent(task) ? tr('board.task.priorityAuto') : PRIORITY_LABEL[task.priority] ?? 'Media'}
               <ChevronDown className="h-3 w-3 shrink-0 text-app-text-faint" />
             </button>
-            <Menu open={prioMenuOpen} anchorRef={prioBtnRef} onClose={() => setPrioMenuOpen(false)} minWidth={160} role="listbox">
+            <Menu open={prioMenuOpen} anchorRef={prioBtnRef} onClose={() => setPrioMenuOpen(false)} role="listbox">
               <p className="px-2.5 pb-1 pt-1.5 text-mini font-semibold uppercase tracking-wide text-app-text-muted">{tr('board.task.priority')}</p>
               {PRIORITY_ORDER.map((p) => (
                 <button
@@ -204,7 +206,7 @@ export function MetadataCard({ boardDispatchModel, busy, changeAutoMergeIntent, 
               <span className="truncate">{task.labels.length ? task.labels.map((l) => l.label).join(', ') : tr('board.task.labelsChip')}</span>
               <ChevronDown className="h-3 w-3 shrink-0 text-app-text-muted" />
             </button>
-            <Menu open={labelMenuOpen} anchorRef={labelBtnRef} onClose={() => setLabelMenuOpen(false)} minWidth={220} role="listbox">
+            <Menu open={labelMenuOpen} anchorRef={labelBtnRef} onClose={() => setLabelMenuOpen(false)} role="listbox">
               <p className="px-2.5 pb-1 pt-1.5 text-mini font-semibold uppercase tracking-wide text-app-text-muted">{tr('board.filter.whoCloses')}</p>
               {CLOSER_LABELS.map((l) => (
                 <button
@@ -245,7 +247,7 @@ export function MetadataCard({ boardDispatchModel, busy, changeAutoMergeIntent, 
               className="flex min-w-0 items-center gap-1.5 rounded bg-black/5 dark:bg-white/10 px-1.5 py-0.5 text-mini text-app-text-secondary hover:bg-black/10 dark:hover:bg-white/20"
             >
               <Sparkles className="h-3 w-3 shrink-0 text-app-text-muted" />
-              <span className="truncate">{modelTrigger.line}</span>{(task.agentMs > 0 || task.agentTokens > 0) && <span className="inline-flex shrink-0 items-center gap-1"><Timer size={STATUS_GLYPH_PX} className="shrink-0" aria-hidden />{fmtMs(task.agentMs)}{task.agentTokens > 0 && ` · ${fmtTok(task.agentTokens)} tok`}</span>}
+              <span className="truncate">{modelTrigger.line}</span>{task.agentTokens > 0 && <span className="shrink-0">{`${fmtTok(task.agentTokens)} tok`}</span>}
               {/* Unknown tier shows nothing here: "auto" lives only next to the input fields (card 067a1f5b). */}
               {shownEffort && <span data-testid="task-effort-badge" className="shrink-0 rounded bg-app-hover/60 px-1 text-mini font-semibold uppercase tracking-wide text-app-text-muted">{shownEffort}</span>}
               {!task.assignedTopicId && <ChevronDown className="h-3 w-3 shrink-0 text-app-text-muted" />}
@@ -282,7 +284,7 @@ export function MetadataCard({ boardDispatchModel, busy, changeAutoMergeIntent, 
               <span className="truncate">{task.machineId ? machineLabel(machines, task.machineId) : tr('board.task.node.chipLocal')}</span>
               <ChevronDown className="h-3 w-3 shrink-0 text-app-text-muted" />
             </button>
-            <Menu open={nodeMenuOpen} anchorRef={nodeBtnRef} onClose={() => setNodeMenuOpen(false)} minWidth={220} role="listbox">
+            <Menu open={nodeMenuOpen} anchorRef={nodeBtnRef} onClose={() => setNodeMenuOpen(false)} role="listbox">
               <p className="px-2.5 pb-1 pt-1.5 text-mini font-semibold uppercase tracking-wide text-app-text-muted">{tr('board.task.node.heading')}</p>
               <button
                 role="option" aria-selected={!task.machineId} disabled={busy}
@@ -324,7 +326,7 @@ export function MetadataCard({ boardDispatchModel, busy, changeAutoMergeIntent, 
                 {task.stayLocal && <Check className="h-3 w-3 shrink-0 text-emerald-400" />}
               </button>
               <p className="px-2.5 pb-1 pt-1.5 text-mini font-semibold uppercase tracking-wide text-app-text-muted border-t border-white/10">{tr('board.task.autoMerge.heading')}</p>
-              {(['board', 'yes', 'no'] as const).map((v) => (
+              {(['board', 'yes', 'ai_ask', 'no'] as const).map((v) => (
                 <button
                   key={v} role="menuitemradio" aria-checked={(task.autoMergeIntent ?? 'board') === v} disabled={busy}
                   data-testid={`task-auto-merge-${v}`}
@@ -377,7 +379,7 @@ export function MetadataCard({ boardDispatchModel, busy, changeAutoMergeIntent, 
 export function DescriptionCard({ descOpen, locale, saveField, task, toggleDescOpen, tr }: {
   descOpen: boolean;
   locale: Locale;
-  saveField: (patch: UpdateTaskBody) => Promise<void>;
+  saveField: (patch: UpdateTaskBody) => Promise<boolean>;
   task: BoardTask | null;
   toggleDescOpen: () => void;
   tr: (key: string, vars?: Record<string, string | number>) => string;
@@ -460,7 +462,7 @@ export function DescriptionCard({ descOpen, locale, saveField, task, toggleDescO
  * often a command, where `*` and `_` are part of what has to be run.
  */
 function BarCard({ saveField, task, tr }: {
-  saveField: (patch: UpdateTaskBody) => Promise<void>;
+  saveField: (patch: UpdateTaskBody) => Promise<boolean>;
   task: BoardTask;
   tr: (key: string, vars?: Record<string, string | number>) => string;
 }) {
@@ -502,7 +504,7 @@ export function SubtasksCard({ addSubtask, addingSub, children, doneCount, onOpe
   doneCount: number;
   onOpenTask: ((taskId: string) => void) | undefined;
   projectId: string;
-  setSubDraft: Dispatch<SetStateAction<string>>;
+  setSubDraft: (text: string) => void;
   subDraft: string;
   subtaskComposerOpen: boolean;
   subtasksOpen: boolean;
@@ -538,7 +540,7 @@ export function SubtasksCard({ addSubtask, addingSub, children, doneCount, onOpe
                 value={subDraft} disabled={addingSub}
                 autoFocus={subtaskComposerOpen && children.length === 0}
                 onChange={(e) => setSubDraft(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addSubtask(); } }}
+                onKeyDown={(e) => { if (e.key === 'Enter' && !isComposingKey(e.nativeEvent)) { e.preventDefault(); addSubtask(); } }}
                 placeholder={tr('board.task.addSubtaskPlaceholder')}
                 className="w-full rounded bg-black/5 dark:bg-white/5 px-2 py-1 text-compact leading-4 text-app-text outline-none placeholder:text-app-placeholder disabled:opacity-60"
               />
@@ -557,7 +559,7 @@ export function TaskDetailsPanel({ addSubtask, addingSub, boardDispatchModel, bu
   addingSub: boolean;
   boardDispatchModel: string | null;
   busy: boolean;
-  changeAutoMergeIntent: (next: 'board' | 'yes' | 'no') => Promise<void>;
+  changeAutoMergeIntent: (next: 'board' | 'yes' | 'no' | 'ai_ask') => Promise<void>;
   changeModel: (model: string | null) => Promise<void>;
   changeNode: (machineId: string | null) => Promise<void>;
   changePriority: (p: number) => Promise<void>;
@@ -582,12 +584,12 @@ export function TaskDetailsPanel({ addSubtask, addingSub, boardDispatchModel, bu
   prioBtnRef: RefObject<HTMLButtonElement | null>;
   prioMenuOpen: boolean;
   projectId: string;
-  saveField: (patch: UpdateTaskBody) => Promise<void>;
+  saveField: (patch: UpdateTaskBody) => Promise<boolean>;
   setLabelMenuOpen: Dispatch<SetStateAction<boolean>>;
   setModelMenuOpen: Dispatch<SetStateAction<boolean>>;
   setNodeMenuOpen: Dispatch<SetStateAction<boolean>>;
   setPrioMenuOpen: Dispatch<SetStateAction<boolean>>;
-  setSubDraft: Dispatch<SetStateAction<string>>;
+  setSubDraft: (text: string) => void;
   shownEffort: string | null;
   subDraft: string;
   subtaskComposerOpen: boolean;
@@ -604,11 +606,15 @@ export function TaskDetailsPanel({ addSubtask, addingSub, boardDispatchModel, bu
   return (
 detailsOpen && task ? (
     <div data-testid="task-brief-scroll" className="border-b border-app-border">
+      {(task.agentMs > 0 || !!task.workSince || !!task.workHeld) && (
+        <section data-testid="task-time" className="px-3 pt-3">
+          <h4 className="mb-1.5 text-compact font-semibold text-app-text-heading">{tr('meter.title')}</h4>
+          <WorkMeter size="detail" work={cardWork(task)} />
+        </section>
+      )}
+      <TaskAgents task={task} />
+      <TaskUsage task={task} />
       <BarCard saveField={saveField} task={task} tr={tr} />
-      {/* What the running session costs (tokens, tokens per second, CPU, memory), read from the
-          same answer as the load screen and the Processes view. Nothing while it is not running. */}
-      {task.status === 'in_progress' && <div className="px-3 pt-3"><CardConsumption cardId={task.id} /></div>}
-      {(task.agentTokens > 0 || task.agentCacheReadTokens > 0) && <div className="px-3 pt-3"><TaskSessionWeight assignedTopicId={task.assignedTopicId} counterTokens={task.agentTokens} cacheReadTokens={task.agentCacheReadTokens} costCents={task.agentCostCents} /></div>}
       <MetadataCard boardDispatchModel={boardDispatchModel} busy={busy} changeAutoMergeIntent={changeAutoMergeIntent} changeModel={changeModel} changeNode={changeNode}
         changePriority={changePriority} changeTopicsRouting={changeTopicsRouting} drawerRouting={drawerRouting} labelBtnRef={labelBtnRef}
         labelMenuOpen={labelMenuOpen} machines={machines} modelBtnRef={modelBtnRef} modelMenuOpen={modelMenuOpen} modelTrigger={modelTrigger}

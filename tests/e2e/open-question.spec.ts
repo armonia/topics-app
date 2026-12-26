@@ -72,10 +72,10 @@ test.describe("Open question pinned in chat", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     const base = `/api/sessions/${encodeURIComponent(sessionKey)}/open-questions`;
     const posed = await request.post(base, {
-      data: { question: "Which database should I use?", options: [{ label: "SQLite" }, { label: "Postgres", recommended: true }] },
+      data: { class: "decision", question: "Which database should I use?", options: [{ label: "SQLite" }, { label: "Postgres", recommended: true }] },
     });
     expect(posed.status()).toBe(201);
-    await request.post(base, { data: { question: "Ship today?", options: [{ label: "Yes" }, { label: "No" }] } });
+    await request.post(base, { data: { class: "decision", question: "Ship today?", options: [{ label: "Yes" }, { label: "No" }] } });
     // The 20 messages come AFTER the question, straight into the session.
     await seedFillers(request);
 
@@ -104,7 +104,7 @@ test.describe("Open question pinned in chat", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     const posed = await request.post(`/api/sessions/${encodeURIComponent(sessionKey)}/open-questions`, {
       data: {
-        question: "Which database should I use for the new service, given the load we expect?",
+        class: "decision", question: "Which database should I use for the new service, given the load we expect?",
         options: [{ label: "SQLite" }, { label: "Postgres", recommended: true }],
       },
     });
@@ -138,7 +138,7 @@ test.describe("Open question pinned in chat", () => {
   }
 
   const pose = (request: APIRequestContext, question: string, options: { label: string }[] = [{ label: "Yes" }, { label: "No" }]) =>
-    request.post(`/api/sessions/${encodeURIComponent(sessionKey)}/open-questions`, { data: { question, options } });
+    request.post(`/api/sessions/${encodeURIComponent(sessionKey)}/open-questions`, { data: { class: "decision", question, options } });
 
   /** @covers OPENQ-02 */
   test("a free answer in the Other field reaches the agent and clears the question", async ({ page, request, chatPage }) => {
@@ -181,6 +181,14 @@ test.describe("Open question pinned in chat", () => {
     const row = page.getByRole("treeitem", { name: new RegExp(topicName) }).first();
     await expect(row).toContainText("Ship it today? → Yes", { timeout: 10_000 });
     await expect(row).not.toContainText("Answer to open question");
+    // The search of the palette reads the same row the same way.
+    await page.keyboard.press("Meta+k");
+    const palette = page.getByTestId("command-palette");
+    await expect(palette.getByRole("combobox").or(palette.locator("input")).first()).toBeFocused();
+    await page.keyboard.type("Ship it today");
+    await expect(palette).toContainText("Ship it today? → Yes", { timeout: 10_000 });
+    await expect(palette).not.toContainText("Answer to open question");
+    await page.keyboard.press("Escape");
     await row.screenshot({ path: "test-results/open-question-sidebar-preview.png" });
   });
 
@@ -289,7 +297,7 @@ test.describe("Open question pinned in chat", () => {
     test.info().annotations.push({ type: "spec", description: "OPENQ-08" });
     await page.setViewportSize({ width: 1440, height: 900 });
     const base = `/api/sessions/${encodeURIComponent(sessionKey)}/open-questions`;
-    const posed = await request.post(base, { data: { question: "Which road should I take?", options: [{ label: "A" }, { label: "B" }] } });
+    const posed = await request.post(base, { data: { class: "decision", question: "Which road should I take?", options: [{ label: "A" }, { label: "B" }] } });
     expect(posed.status()).toBe(201);
     const { id } = (await posed.json()).question as { id: string };
 

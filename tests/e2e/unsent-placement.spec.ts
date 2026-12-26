@@ -288,7 +288,7 @@ test.describe.serial("Unsent messages: placement", () => {
     await expect(page.getByTestId("unsent-banner")).toContainText(closedName);
   });
 
-  test("on a phone: the band sits above the bottom bar, and the opened chat shows its own strip above the composer", async ({ page, request }) => {
+  test("on a phone: the band stands on the composer, and the opened chat shows its own strip above it", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "CHAT-QUEUE-06" });
     await resetPaneStore(request, [ids[0]!]);
     await failEverySend(page);
@@ -337,11 +337,11 @@ test.describe.serial("Unsent messages: placement", () => {
     // On the phone the chat scrolls under the button row (MOBILE-SCREEN): its
     // panel reaches the bottom and the band sits over it by construction, so
     // `chatOverlap` no longer measures anything. What matters is that the band
-    // sits below the composer, not over the text.
+    // stands on the composer: the field does not move and is not covered.
     const composerBox = await page.getByTestId("composer-card").first().boundingBox();
     expect(composerBox).not.toBeNull();
-    expect(chat.banner!.rect.y).toBeGreaterThanOrEqual(composerBox!.y + composerBox!.height - 1);
-    expect(chat.banner!.rect.y + chat.banner!.rect.h).toBeLessThanOrEqual(844 - (await reserved()) + 1);
+    expect(chat.banner!.rect.y).toBeGreaterThanOrEqual(0);
+    expect(chat.banner!.rect.y + chat.banner!.rect.h).toBeLessThanOrEqual(composerBox!.y + 1);
     await expect(page.getByTestId("unsent-banner")).toContainText(closedName);
   });
 });

@@ -65,7 +65,8 @@ describe('initDevHeapProbe after a quick relaunch', () => {
     }) as unknown as typeof fetch;
 
     const stop = initDevHeapProbe();
-    dispatchFrame({ type: 'ui-state:init', data: { ...live }, meta: {} });
+    // As the server sends it: the flag is in the snapshot, the result never is.
+    dispatchFrame({ type: 'ui-state:init', data: { 'dev-heap-probe': flag }, meta: {} });
     await flush();
 
     // First look: the owner is alive, nothing is written, a retry is planned
@@ -116,6 +117,24 @@ describe('initDevHeapProbe when the flag is armed while the app stays open', () 
     }) as unknown as typeof fetch;
     return puts;
   };
+
+  test('a reload keeps the samples taken before it', async () => {
+    const until = Date.now() + 100 * MIN;
+    const flag = { armed: true, minutes: 180, until, owner: 'open-window' };
+    const before = [10, 5].map((ago) => ({ at: new Date(Date.now() - ago * MIN).toISOString() }));
+    const puts = setup({ 'dev-heap-probe': flag, 'dev-heap-probe-result': { until, series: before } });
+    const stop = initDevHeapProbe();
+    // The real snapshot: `loadAllUiState` leaves the probe results out of it.
+    dispatchFrame({ type: 'ui-state:init', data: { 'dev-heap-probe': flag }, meta: {} });
+    await flush();
+
+    const resultWrite = puts.find((p) => p.key === 'dev-heap-probe-result');
+    const series = resultWrite?.body.series as Record<string, unknown>[];
+    expect(series).toHaveLength(3);
+    expect(series.slice(0, 2)).toEqual(before);
+    expect(series[2].boot).toBe(true);
+    stop();
+  });
 
   test('a fresh arming is claimed without a reload', async () => {
     const live: Record<string, unknown> = {};

@@ -31,7 +31,21 @@ function norm(p: string): string {
  * `~/.topics/agents/gtm/...` is `gtm`, `~/.topics/agents` alone is nobody's.
  */
 export function agentOfPath(path: string | null | undefined): string | null {
-  if (!path) return null;
+  // Asked for every topic at every topic change: a path that never says
+  // "agents" is nobody's, and is told without building its normalized copy.
+  if (!path || !path.includes('agents')) return null;
+  let agent = agentByPath.get(path);
+  if (agent === undefined) {
+    if (agentByPath.size >= 2_000) agentByPath.clear();
+    agentByPath.set(path, (agent = readAgent(path)));
+  }
+  return agent;
+}
+
+/** The few hundred paths under an agents' folder, already read. */
+const agentByPath = new Map<string, string | null>();
+
+function readAgent(path: string): string | null {
   const p = `${norm(path)}/`;
   const at = p.indexOf(AGENTS_DIR);
   if (at < 0) return null;

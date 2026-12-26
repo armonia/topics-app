@@ -16,6 +16,12 @@ Ogni turno dell'assistente SHALL avere una testata su una riga con: l'agente (no
 - **THEN** la testata non va a capo e mostra almeno agente, durata ed esito
 - **AND** un tap sulla testata mostra anche modello e titolo
 
+#### Scenario: Una testata sola per più righe di azioni
+- **GIVEN** un turno finito con modello, durata e due o più righe «N azioni»
+- **WHEN** viene letto
+- **THEN** agente, modello, durata del turno ed esito compaiono solo sulla prima riga
+- **AND** le altre righe dicono solo i propri comandi
+
 ### Requirement: CHAT-USAB-02 — Il comando di shell sta in cima alla riga e si spiega all'hover
 
 Una riga Shell SHALL mostrare il comando eseguito (senza il `cd` iniziale) come testo principale, monospaziato, con la descrizione dell'agente come testo secondario. All'hover o al focus sul comando SHALL aprirsi un riquadro tipo IntelliSense che spiega il programma, le opzioni riconosciute, la cartella di lavoro e il codice d'uscita.
@@ -52,8 +58,8 @@ Ogni percorso di file in una riga di strumento (Read, Edit, Write, Grep, riepilo
 
 Il ragionamento del modello SHALL comparire nella posizione cronologica in cui è avvenuto (prima delle
 azioni che ha motivato), aperto, allineato a sinistra come il resto del turno, senza un clic per
-leggerlo. Il pulsante «Originale» / «Tradotto» SHALL comparire solo all'hover o al focus del
-ragionamento (su touch: al tap). Oggi il ragionamento del primo turno compare dopo le 6 azioni, anche
+leggerlo. Il pulsante «Originale» / «Tradotto» SHALL comparire solo nel menu del messaggio, all'hover o al
+focus (su touch: al tap). Oggi il ragionamento del primo turno compare dopo le 6 azioni, anche
 se è venuto prima (riquadro P3).
 
 #### Scenario: Ordine cronologico
@@ -68,33 +74,6 @@ se è venuto prima (riquadro P3).
 - **THEN** il pulsante «Originale» non è visibile
 - **WHEN** il puntatore entra nel ragionamento
 - **THEN** il pulsante «Originale» compare
-
-### Requirement: CHAT-USAB-05 — La riga dei metadati del messaggio è sempre visibile e coerente
-
-La riga dei metadati di un messaggio finito (ora, durata, token, costo) SHALL essere visibile senza hover, focus o tap, su desktop e touch. SHALL contare i token grezzi, in una sola unità, con voci che dicono cosa sono; il costo pesato SHALL stare solo nel title. Il costo SHALL dirsi totale e la quota cache una sua parte.
-
-#### Scenario: Riga dei metadati sempre visibile
-- **GIVEN** un turno finito con 88k token letti, di cui 87k da cache, 1,4k prodotti, 5,3s e 3 centesimi
-- **WHEN** il messaggio è mostrato, senza che il puntatore lo tocchi, a 1440 e a 375 di larghezza
-- **THEN** la riga ha opacità piena e mostra «5,3s», «88 k token letti (di cui 87 k da cache)», «1,4 k token prodotti» e il costo «in tutto»
-- **AND** a 375 nessuna voce esce dal bordo della finestra
-
-#### Scenario: Riga che va a capo
-- **GIVEN** la stessa riga in una pane larga 375
-- **WHEN** le voci non stanno su una riga sola
-- **THEN** la riga va a capo
-- **AND** nessuna riga comincia con il separatore «·»
-
-#### Scenario: Una sola locale
-- **GIVEN** l'interfaccia in italiano
-- **WHEN** la riga mostra durata, token e velocità
-- **THEN** ogni decimale usa il separatore della locale dell'interfaccia
-
-#### Scenario: Velocità in tok/s
-- **GIVEN** l'ultimo turno di una sessione con una velocità in tok/s
-- **WHEN** si legge il title della voce
-- **THEN** dice che è la risposta prodotta divisa per il tempo di generazione
-- **AND** la voce è verde solo se i token vengono dall'usage del provider
 
 ### Requirement: CHAT-USAB-07 — Il sotto-agente mostra la sua linea di lavoro
 

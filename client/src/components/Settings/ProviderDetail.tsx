@@ -19,6 +19,8 @@
  *  · Topics: its models, the one-chat band, and "For every chat" the agents'
  *    engine and the checkpoint at every turn (SETHOME-01).
  */
+import '../../lib/i18n-first-run-words';
+import '../../lib/i18n-settings-words';
 import { useState, type ReactNode } from 'react';
 import { AlertCircle, Check, Copy, RefreshCw, X } from 'lucide-react';
 import type { ProviderSnapshotEntry, ProvidersSnapshot } from '../../types';
@@ -40,6 +42,7 @@ import { ProviderDefaultModel } from './ProviderDefaultModel';
 import { AgentRuntimeChoice } from './AgentRuntimeChoice';
 import { TurnCheckpointsChoice } from './TurnCheckpointsChoice';
 import { KeepAwakeChoice } from './KeepAwakeChoice';
+import { BehaviorToggle } from './BehaviorToggle';
 import { UpdateRelaunchChoice } from './UpdateRelaunchChoice';
 import { ReadableViewChoice } from './ReadableViewChoice';
 import { MediaCleanupChoice } from './MediaCleanupChoice';
@@ -382,6 +385,7 @@ export function ProviderDetail(props: ProviderDetailProps) {
                 />
                 <TurnCheckpointsChoice settings={settings} saving={props.saving} onSave={props.onSave} />
                 <KeepAwakeChoice settings={settings} saving={props.saving} onSave={props.onSave} />
+                <BehaviorToggle i18nKey="settings.heatControl" field="heatControlEnabled" value={settings.heatControlEnabled !== false} saving={props.saving} onSave={props.onSave} />
                 <UpdateRelaunchChoice />
                 <ReadableViewChoice />
                 <MediaCleanupChoice />

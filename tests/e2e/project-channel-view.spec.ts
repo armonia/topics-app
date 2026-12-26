@@ -1,13 +1,13 @@
 /**
  * project-channel-view.spec.ts - a project can show its chat channel.
  *
- * The board settings of a project have a "Channel" section: the picker offers
- * the chats the channel bridge already follows (empty by default), and the
- * chosen one shows its latest received messages, read-only. The bridge routes
+ * The board settings of a project have a "Channels" section: the picker offers
+ * the chats the channel bridge already follows (empty by default), a project
+ * holds several, and each one opens on its latest received messages, read-only. The bridge routes
  * are stubbed with `page.route` (the real files are never read); the binding
  * itself goes through the real project row, and survives a reload.
  *
- * Shots at 1440 and 375 land in test-results/project-channel-view.
+ * Shots at 375, 768, 1440 and 3440 land in test-results/visual-proof.
  *
  * @covers PROJECT-CHANNEL-01
  */
@@ -28,7 +28,7 @@ const STAMP = Date.now();
 const NAME = "chanview";
 const ROOT = `${canonicalTmpRoot()}/e2e-${NAME}-${STAMP}`;
 const DIR = `${ROOT}/${NAME}`;
-const SHOTS = join(process.cwd(), "test-results", "project-channel-view");
+const SHOTS = join(process.cwd(), "test-results", "visual-proof");
 const topicIds: string[] = [];
 
 async function stubBridge(page: Page) {
@@ -125,15 +125,34 @@ test.describe("Project channel view", () => {
     const list = page.getByTestId("project-channel-messages");
     await expect(list).toContainText("Release notes are ready for review");
     await expect(list).toContainText("Can someone check the staging deploy?");
-    await page.screenshot({ path: join(SHOTS, "channel-1440.png") });
+    // A second channel joins the first; the picker keeps offering only what is free.
+    await expect(select).toContainText("Aggiungi un canale");
+    await select.click();
+    await expect(page.getByRole("option", { name: "#team-alpha" })).toHaveCount(0);
+    await page.getByRole("option", { name: "#team-beta" }).click();
+    const rows = page.getByTestId("project-channel-row");
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(1).getByTestId("project-channel-empty")).toBeVisible();
+    await rows.nth(0).getByRole("button", { name: "#team-alpha", exact: true }).click();
+    await expect(list).toContainText("Release notes are ready for review");
+    for (const width of [768, 3440, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await list.scrollIntoViewIfNeeded();
+      await expect(list).toBeInViewport();
+      await page.screenshot({ path: join(SHOTS, `project-channels-${width}.png`) });
+    }
 
-    await page.setViewportSize({ width: 1440, height: 900 });
     await page.reload();
     await openBoard(page);
     await gear(page).click();
     await openThisBoardFold(page);
-    await expect(page.getByTestId("project-channel-select")).toContainText("#team-alpha");
+    await expect(rows).toHaveText([/#team-alpha/, /#team-beta/]);
     await expect(page.getByTestId("project-channel-messages")).toContainText("Bob");
+
+    // Taking one away leaves the other.
+    await rows.nth(1).getByRole("button", { name: "Togli #team-beta dal progetto" }).click();
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText("#team-alpha");
   });
 
   test("on a phone the Channel section opens inside the window and shows the messages", async ({ page }) => {
@@ -159,6 +178,6 @@ test.describe("Project channel view", () => {
       expect(box!.y).toBeGreaterThanOrEqual(0);
       expect(box!.y + box!.height).toBeLessThanOrEqual(800);
     }
-    await page.screenshot({ path: join(SHOTS, "channel-375.png") });
+    await page.screenshot({ path: join(SHOTS, "project-channels-375.png") });
   });
 });

@@ -1,8 +1,9 @@
 //! Prompt-cache breakpoints: port of `applyPromptCache` (`prompt-cache.ts`)
-//! and `stripMessageCacheMarks` (`agent-loop.ts`) in conversation mode, the
-//! only mode a host turn runs in (the spec carries no `cacheMode`; one-shot
-//! calls never leave the server). Three marks, all `{"type":"ephemeral","ttl":"1h"}`:
-//! the last loaded tool, the last system block, the last message.
+//! and `stripMessageCacheMarks` (`agent-loop.ts`). A turn of a conversation
+//! carries three marks, all `{"type":"ephemeral","ttl":"1h"}`: the last loaded
+//! tool, the last system block, the last message. A spec with
+//! `cacheMode: "oneShot"` is sent once and never continued: tools and system
+//! only, for five minutes, since an hour costs twice and nobody reads it back.
 //!
 //! The marks are set IN PLACE, as the server's loop (`agent-loop.ts`) does: on the spec's tool
 //! entries (the tools the deferral of MCP schemas makes for a round carry
@@ -14,6 +15,20 @@ use serde_json::{json, Value};
 
 pub fn mark() -> Value {
     json!({"type":"ephemeral","ttl":"1h"})
+}
+
+/// Whether the turn is sent once and never continued.
+pub fn one_shot(spec: &Value) -> bool {
+    spec["cacheMode"] == "oneShot"
+}
+
+/// The mark of this turn's tools and system.
+pub fn mark_for(spec: &Value) -> Value {
+    if one_shot(spec) {
+        json!({"type":"ephemeral","ttl":"5m"})
+    } else {
+        mark()
+    }
 }
 
 /// `delete b.cache_control`: the other keys keep their order.
@@ -31,10 +46,10 @@ fn loaded(t: &Value) -> bool {
 
 /// `markLastTool` on the request's own list: every older mark off, then the
 /// last loaded tool marked.
-pub fn mark_list(tools: &mut [Value]) {
+pub fn mark_list(tools: &mut [Value], mark: Value) {
     tools.iter_mut().for_each(strip);
     if let Some(t) = tools.iter_mut().filter(|t| loaded(t)).last() {
-        t["cache_control"] = mark();
+        t["cache_control"] = mark;
     }
 }
 
@@ -56,9 +71,9 @@ pub fn mark_tools(spec: &mut Value, history: &[Value]) {
 }
 
 /// `markSystem`: the last block of the system array.
-pub fn mark_system(system: &mut [Value]) {
+pub fn mark_system(system: &mut [Value], mark: Value) {
     if let Some(b) = system.last_mut().filter(|b| b.is_object()) {
-        b["cache_control"] = mark();
+        b["cache_control"] = mark;
     }
 }
 
@@ -112,7 +127,7 @@ mod tests {
         mark_tools(&mut spec, &[]);
         assert!(spec["tools"][0].get("cache_control").is_none());
         let mut tools = crate::deferral::offer(&spec, &[]);
-        mark_list(&mut tools);
+        mark_list(&mut tools, mark());
         let marked: Vec<&str> = tools.iter().filter(|t| t.get("cache_control").is_some()).map(|t| t["name"].as_str().unwrap()).collect();
         assert_eq!(marked, ["tool_search"]);
     }

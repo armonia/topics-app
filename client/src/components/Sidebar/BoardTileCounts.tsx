@@ -1,44 +1,73 @@
-import { useMemo } from 'react';
+import { useMemo, type ComponentProps } from 'react';
 import { STATUS_ICON, STATUS_INK } from '../../lib/statusVisual';
 import type { WorkCount, WorkCountKind } from '../../lib/boardTabCounts';
 import { useAttentionRows } from '../../state/attention';
 import { boardAttention } from '../../state/attentionRollups';
 import { useT } from '../../hooks/useT';
-import { useBoardAttention, useBoardWorkCounts } from '../Layout/BoardTabCounts';
+import { useBoardWorkCounts } from '../Layout/BoardTabCounts';
 import { SparkLoader } from '../Layout/StreamingIndicator';
+import { NotificationBadge } from '../Shared/NotificationBadge';
+import { useDispatchBrakes } from '../../state/dispatchBrakes';
+import { brakeHeldText, holdingBrakes } from '../Board/brakeText';
+import { BoardBrakeTag } from './BoardBrakeTag';
+import { DoorRow } from './DoorRow';
+import { TileCount } from './TileCount';
+import { workCountText } from './workCountText';
 
-/**
- * The Board tile's counts, beside its glyph: the three numbers of every board
- * (`boardWorkCounts`): what needs you (ATTN-16, the lit cards the inbox
- * counts), what works, what waits on something that is not you. Zeros are
- * left out. The per-project chips the old Board row drew are gone
- * (LAYOUT-43): each project's own Board sub-tab says whose tasks they are.
- */
-export function BoardTileCounts() {
+/** The tile's three numbers (`boardWorkCounts`), the lit cards (ATTN-16) on the needs-you one. */
+function useTileCounts() {
   const rows = useAttentionRows();
   const lit = useMemo(() => boardAttention(rows, null, null).count, [rows]);
-  const counts = useBoardWorkCounts(undefined, lit);
-  // Three numbers do not fit on one side of a glyph centred in a third of the
-  // column (about 48px a side at 1440): what needs you hangs on its left, what
-  // works and what waits on its right, both out of the flow so the glyph stays
-  // centred like its siblings'.
-  const left = counts.filter((c) => c.kind === 'needsYou');
-  const right = counts.filter((c) => c.kind !== 'needsYou');
-  return (
-    <>
-      {left.length > 0 && <span className="absolute right-full top-1/2 mr-1 -translate-y-1/2"><WorkCountChips counts={left} testIdPrefix="board" /></span>}
-      {right.length > 0 && <span className="absolute left-full top-1/2 ml-1 -translate-y-1/2"><WorkCountChips counts={right} testIdPrefix="board" /></span>}
-    </>
-  );
+  return useBoardWorkCounts(undefined, lit);
 }
 
 /**
- * The same three numbers for ONE project's Board sub-tab, read through the
- * hooks the project's board tab uses, so the sub-tab and the tab say the same.
+ * The Board tile's badge: what needs you (ATTN-16, the lit cards the inbox
+ * counts), in the amber of a wait, hung on the glyph's corner the way
+ * Automazioni hangs its own (card 76c69af7: badges small, attached to the
+ * glyph, never over it). The caller places it (`NAV_TILE_BADGE`).
  */
-export function ProjectBoardCounts({ projectPath }: { projectPath: string }) {
-  const lit = useBoardAttention(projectPath).count;
-  return <WorkCountChips counts={useBoardWorkCounts(projectPath, lit)} />;
+export function BoardTileBadge({ className }: { className: string }) {
+  const tr = useT();
+  const needs = useTileCounts().find((c) => c.kind === 'needsYou');
+  if (!needs) return null;
+  const label = tr('attention.board.waiting', { n: needs.n });
+  return <NotificationBadge count={needs.n} variant="needsYou" title={label} ariaLabel={label} className={className} testId="board-count-review" />;
+}
+
+/**
+ * What runs behind the Board, on the glyph's line (card 76c69af7): the brake while a provider's wall holds
+ * cards, else the cards in work, else the ones waiting on their own work. The rest is in the tile's tooltip.
+ */
+export function BoardTileWork({ className }: { className: string }) {
+  const tr = useT();
+  const counts = useTileCounts();
+  const state = useDispatchBrakes();
+  const holding = holdingBrakes(state);
+  if (holding.length > 0) return <BoardBrakeTag className={className} />;
+  const work = counts.find((c) => c.kind === 'working') ?? counts.find((c) => c.kind === 'pending');
+  if (!work) return null;
+  const working = work.kind === 'working';
+  return (
+    <TileCount
+      tone={working ? 'working' : 'pending'}
+      state={working ? 'working' : 'pending'}
+      testId={`board-${TEST_ID[work.kind]}`}
+      title={workCountText(tr, work)}
+      className={className}
+    >
+      {work.n}
+    </TileCount>
+  );
+}
+
+/** The Board tile: its tooltip says every count in words, the one a narrow tile has no room for included. */
+export function BoardDoorRow({ title, ...row }: ComponentProps<typeof DoorRow>) {
+  const tr = useT();
+  const counts = useTileCounts();
+  const brake = brakeHeldText(useDispatchBrakes(), tr);
+  const words = counts.map((c) => workCountText(tr, c));
+  return <DoorRow {...row} title={[title, ...words, brake].filter(Boolean).join(' · ')} />;
 }
 
 /** The test id of each number: `review` and `in_progress` are the ids the first two always had. */
@@ -48,14 +77,23 @@ const TEST_ID: Record<WorkCountKind, string> = {
   pending: 'count-pending',
 };
 
+/** The glyph of one state of work, alone. */
+export function WorkCountGlyph({ kind, size = 12, onFill = false }: { kind: WorkCountKind; size?: number; onFill?: boolean }) {
+  return kind === 'needsYou'
+    ? <STATUS_ICON.wait className={`h-3 w-3 shrink-0 ${onFill ? '' : STATUS_INK.wait}`} aria-hidden />
+    : <SparkLoader size={size} state={kind} onFill={onFill} className="shrink-0" />;
+}
+
 /**
  * One glyph and a number per state of work, the glyphs of `loaderState.ts`:
  * needs you is the still amber "your turn" mark, working the working loader,
  * pending the slow indigo orbit. The tab Board draws the same chips.
  */
-export function WorkCountChips({ counts, size = 12, testIdPrefix = 'board' }: {
+export function WorkCountChips({ counts, size = 12, testIdPrefix = 'board', onFill = false }: {
   counts: WorkCount[];
   size?: number;
+  /** On an attention fill the glyphs and numbers take the fill's ink. */
+  onFill?: boolean;
   /** `board` in the sidebar (`board-count-review`), `tab-board` on the tab. */
   testIdPrefix?: string;
 }) {
@@ -70,12 +108,10 @@ export function WorkCountChips({ counts, size = 12, testIdPrefix = 'board' }: {
           data-loader-state={kind === 'needsYou' ? 'waiting' : kind}
           data-count={n}
           data-notification-count={kind === 'needsYou' ? n : undefined}
-          title={kind === 'needsYou' ? tr('attention.board.waiting', { n }) : tr(kind === 'working' ? 'board.counts.working' : 'board.counts.pending', { n })}
-          className="flex items-center gap-0.5 tabular-nums text-mini text-app-text-secondary"
+          title={workCountText(tr, { kind, n })}
+          className={`flex items-center gap-0.5 tabular-nums text-mini ${onFill ? '' : 'text-app-text-secondary'}`}
         >
-          {kind === 'needsYou'
-            ? <STATUS_ICON.wait className={`h-3 w-3 shrink-0 ${STATUS_INK.wait}`} aria-hidden />
-            : <SparkLoader size={size} state={kind} className="shrink-0" />}
+          <WorkCountGlyph kind={kind} size={size} onFill={onFill} />
           {n}
         </span>
       ))}

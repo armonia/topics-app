@@ -16,7 +16,7 @@ import type { AppContext } from "./types";
 // Dal modulo della cache, non dalla route che la riempie: importare
 // `./routes/files` da qui chiudeva il ciclo
 // file-watcher → git-watcher → routes/files → file-watcher.
-import { gitStatusGeneration, invalidateGitCache, setGitStatusWatcher, writeGitStatusCache } from "./lib/git-status-cache";
+import { claimGitStatusBroadcast, forgetGitStatusBroadcast, gitStatusGeneration, invalidateGitCache, setGitStatusWatcher, writeGitStatusCache } from "./lib/git-status-cache";
 import { computeGitStatus, type ComputedGitStatus, type GitStatus } from "./lib/git-status";
 
 const DEBOUNCE_MS = 500;
@@ -143,12 +143,16 @@ export async function refreshGitStatus(projectPath: string, ctx: AppContext, gen
   // `/api/git/status` right after a push, and that poll used to be a miss
   // (eight spawns) for the very state this push already computed.
   writeGitStatusCache(projectPath, status);
+  const wt = worktreeIds.get(projectPath);
+  // Most file changes leave the status as it was (587 frames of 591 repeated
+  // the previous one), and every frame re-renders the panels. A window that
+  // connects later, or reconnects, reads the state from `/api/git/status`.
+  if (!claimGitStatusBroadcast(projectPath, status, wt)) return;
   const envelope: { type: "git:status"; projectPath: string; status: GitStatus; worktreeId?: string } = {
     type: "git:status",
     projectPath,
     status,
   };
-  const wt = worktreeIds.get(projectPath);
   if (wt !== undefined) envelope.worktreeId = wt;
   ctx.broadcastToAll(envelope);
 }
@@ -215,6 +219,7 @@ export function watchGitDir(
 
 export function unwatchGitDir(projectPath: string) {
   worktreeIds.delete(projectPath);
+  forgetGitStatusBroadcast(projectPath);
   setGitStatusWatcher(projectPath, false);
   const w = watchers.get(projectPath);
   if (w) {

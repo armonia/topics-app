@@ -69,57 +69,92 @@ fn log(msg: &str) {
     eprintln!("[lifecycle-hooks] {msg}");
 }
 
-/// One warning per broken file, not one per event; a file that reads clean again re-arms it.
-fn warn_once(problem: Option<String>) {
-    static WARNED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+/// One line per problem, not one per event; a file that reads clean again re-arms them all.
+fn warn_once(problems: Vec<String>) {
+    static WARNED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
     let mut warned = crate::lock(&WARNED);
-    if let Some(p) = problem.as_ref().filter(|p| warned.as_ref() != Some(p)) {
-        log(p);
+    if problems.is_empty() {
+        warned.clear();
     }
-    *warned = problem;
+    for p in problems {
+        if !warned.contains(&p) {
+            log(&p);
+            warned.push(p);
+        }
+    }
 }
 
-/// Tolerant on purpose: whatever is not the expected shape costs the entry, not the file.
+/// Every event of `HOOK_EVENTS`: the ones this host does not run belong to the server.
+const KNOWN_EVENTS: &[&str] = &["pre-tool", "post-tool", "session-start", "turn-end", "task-deliver", "worktree-create", "node-run"];
+
+/// `parseHooksConfig`: whatever is not the expected shape costs the entry, not the file, and is named in a warning.
+fn parse(raw: &str) -> (Vec<Entry>, Vec<String>) {
+    if raw.trim().is_empty() {
+        return (Vec::new(), Vec::new());
+    }
+    let parsed = match crate::json_text::parse(raw) {
+        Ok(v) => v,
+        Err(e) => return (Vec::new(), vec![format!("hooks.json is not valid JSON: {e}")]),
+    };
+    let Some(list) = parsed.as_array().or_else(|| parsed["hooks"].as_array()) else {
+        return (Vec::new(), vec!["hooks.json must be an object with a \"hooks\" array".into()]);
+    };
+    let mut warnings = Vec::new();
+    let hooks = list.iter().enumerate().filter_map(|(i, e)| entry(i, e, &mut warnings)).collect();
+    (hooks, warnings)
+}
+
+fn entry(i: usize, e: &Value, warnings: &mut Vec<String>) -> Option<Entry> {
+    if !e.is_object() {
+        warnings.push(format!("hooks[{i}] is not an object and was dropped"));
+        return None;
+    }
+    let Some(name) = e["event"].as_str().filter(|n| KNOWN_EVENTS.contains(n)) else {
+        let said = e.get("event").map_or("undefined".to_string(), Value::to_string);
+        warnings.push(format!("hooks[{i}] names an unknown event {said} and was dropped (known: {})", KNOWN_EVENTS.join(", ")));
+        return None;
+    };
+    let Some(cmd) = e["cmd"].as_str().filter(|c| !c.trim().is_empty()) else {
+        warnings.push(format!("hooks[{i}] ({name}) has no \"cmd\" and was dropped"));
+        return None;
+    };
+    let asked_ms = e["timeoutMs"].as_f64().filter(|n| n.is_finite() && *n > 0.0);
+    if e.get("timeoutMs").is_some() && asked_ms.is_none() {
+        warnings.push(format!("hooks[{i}] ({name}) has a \"timeoutMs\" that is not a positive number; the default applies"));
+    }
+    let filters = matches!(name, "pre-tool" | "post-tool");
+    if e.get("tool").is_some_and(|t| !filters || !t.is_string()) {
+        warnings.push(format!("hooks[{i}] ({name}) declares \"tool\", which only a pre-tool or post-tool hook may use as a string; ignored"));
+    }
+    let event = match name {
+        "pre-tool" => Event::PreTool,
+        "post-tool" => Event::PostTool,
+        "session-start" => Event::SessionStart,
+        _ => return None,
+    };
+    Some(Entry {
+        event,
+        cmd: cmd.to_string(),
+        timeout_ms: asked_ms.map_or(DEFAULT_TIMEOUT_MS, |n| (n.round() as u64).min(MAX_TIMEOUT_MS)),
+        tool: e["tool"].as_str().filter(|t| filters && !t.is_empty()).map(str::to_string),
+    })
+}
+
 fn load() -> Vec<Entry> {
     let file = topics_home().join("hooks.json");
-    let parsed = match std::fs::read_to_string(&file) {
-        Ok(raw) if raw.trim().is_empty() => return Vec::new(),
-        Ok(raw) => crate::json_text::parse(&raw).map_err(|e| format!("{}: hooks.json is not valid JSON: {e}", file.display())),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
-        Err(e) => Err(format!("cannot read {}: {e}", file.display())),
-    };
-    let parsed = match parsed {
-        Ok(v) => v,
-        Err(problem) => {
-            warn_once(Some(problem));
+    let raw = match std::fs::read_to_string(&file) {
+        Ok(raw) => raw,
+        Err(e) => {
+            // No file is the normal state of a machine that never declared a hook.
+            if e.kind() != std::io::ErrorKind::NotFound {
+                warn_once(vec![format!("cannot read {}: {e}", file.display())]);
+            }
             return Vec::new();
         }
     };
-    warn_once(None);
-    let list = match &parsed {
-        Value::Array(a) => a.clone(),
-        other => other["hooks"].as_array().cloned().unwrap_or_default(),
-    };
-    list.iter()
-        .filter_map(|e| {
-            let event = match e["event"].as_str()? {
-                "pre-tool" => Event::PreTool,
-                "post-tool" => Event::PostTool,
-                "session-start" => Event::SessionStart,
-                _ => return None,
-            };
-            let cmd = e["cmd"].as_str().filter(|c| !c.trim().is_empty())?.to_string();
-            let timeout_ms = match e["timeoutMs"].as_f64() {
-                Some(n) if n.is_finite() && n > 0.0 => (n.round() as u64).min(MAX_TIMEOUT_MS),
-                _ => DEFAULT_TIMEOUT_MS,
-            };
-            let tool = match event {
-                Event::PreTool | Event::PostTool => e["tool"].as_str().filter(|t| !t.is_empty()).map(str::to_string),
-                Event::SessionStart => None,
-            };
-            Some(Entry { event, cmd, timeout_ms, tool })
-        })
-        .collect()
+    let (hooks, warnings) = parse(&raw);
+    warn_once(warnings.into_iter().map(|w| format!("{}: {w}", file.display())).collect());
+    hooks
 }
 
 /// Does this machine declare at least one hook for `event`?
@@ -277,6 +312,17 @@ mod tests {
         assert!(additional_context(r#"{"hookSpecificOutput":{"additionalContext":"  "}}"#).is_none());
         assert_eq!(updated_input(r#"{"hookSpecificOutput":{"updatedInput":{"a":1}}}"#), Some(json!({"a":1})));
         assert!(updated_input(r#"{"hookSpecificOutput":{"updatedInput":[1]}}"#).is_none());
+    }
+
+    #[test]
+    fn a_broken_entry_is_named_and_the_good_ones_stay() {
+        let (hooks, warnings) = parse(r#"{"hooks":[1,{"cmd":"x"},{"event":"pre-tool","cmd":""},{"event":"node-run","cmd":"x"},{"event":"post-tool","cmd":"ok","tool":7,"timeoutMs":"5"}]}"#);
+        assert_eq!(hooks.iter().map(|h| (h.cmd.as_str(), h.timeout_ms, h.tool.is_none())).collect::<Vec<_>>(), [("ok", DEFAULT_TIMEOUT_MS, true)]);
+        assert_eq!(warnings.len(), 5, "{warnings:?}");
+        assert!(warnings[1].starts_with("hooks[1] names an unknown event undefined"), "{}", warnings[1]);
+        assert_eq!(parse("{}").1, ["hooks.json must be an object with a \"hooks\" array"]);
+        assert!(parse(" ").1.is_empty());
+        assert!(parse("[]").1.is_empty());
     }
 
     #[test]

@@ -10,7 +10,7 @@
  * write it for the parent's project dir (a temp dir, so the folder under
  * `~/.claude/projects` is unique; it is removed at the end).
  *
- * @covers CHAT-FORK-01, CHAT-FORK-02, CHAT-FORK-03
+ * @covers CHAT-FORK-01, CHAT-FORK-02, CHAT-FORK-03, CHAT-FORK-06
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -21,6 +21,7 @@ import { ClaudeCodeProvider } from "../../server/providers/claude-code";
 import { nativeHistorySource } from "../../server/providers/native/history-source";
 import { claudeTranscriptCandidates } from "../../server/lib/claude-transcript-path";
 import { consumeFork, pendingForkSessions, readForkOrigin } from "../../server/lib/chat-fork-store";
+import { nativeSubagentToolPolicy, toolAllowedByPolicy } from "../../server/lib/subagent-tool-policy";
 import { registerProvider, removeProvider } from "../../server/providers";
 import { computeProfileStats } from "../../server/services/profile-stats";
 import { projectUsage } from "../../server/usage/project-usage";
@@ -170,6 +171,19 @@ describe("the branch is a new chat with the same history, and the original does 
     });
     expect(branch.pinnedMessages ?? []).toEqual([]);
     expect(branch.mcpPolicy ?? null).toBeNull();
+  });
+
+  test("a branch of a chat pinned on ask stays ask under a yolo default", async () => {
+    ctx.db.run("UPDATE app_settings SET default_permission_policy = 'yolo' WHERE id = 1");
+    try {
+      const parent = chat(turns(1), { permissionPolicy: "ask", autonomyLevel: "ask" });
+      const res = await fork(parent);
+      expect(res.ok).toBe(true);
+      const branch = (await res.json()) as Topic;
+      expect(ctx.db.prepare("SELECT permission_policy, autonomy_level FROM topics WHERE id = ?").get(branch.id)).toEqual({ permission_policy: "ask", autonomy_level: "ask" });
+    } finally {
+      ctx.db.run("UPDATE app_settings SET default_permission_policy = NULL WHERE id = 1");
+    }
   });
 
   test("the copy spends nothing: measured cost and tokens do not move, the model and the latency stay", async () => {
@@ -371,5 +385,36 @@ describe("/clear on a branch", () => {
     } finally {
       removeProvider("codex");
     }
+  });
+});
+
+describe("a branch born with a limited list of tools (CHAT-FORK-06)", () => {
+  test("uses only those, never delegates, says so in its projection, and cannot be forked again", async () => {
+    const parent = chat(turns(2));
+    const res = await fork(parent, { name: "Limited", tools: ["read_file", "bash", "spawn_agent"] });
+    expect(res.status).toBe(201);
+    const branch = await res.json() as Topic;
+    expect(branch.tools).toEqual(["read_file", "bash", "spawn_agent"]);
+    // Pinned: with the parent's own choice the resolver would leave the engine when it is down.
+    expect(branch.provider).toBe("topics");
+    const policy = nativeSubagentToolPolicy(branch.sessionKey);
+    expect(["read_file", "bash", "spawn_agent", "send_chat_message", "send_mail"].filter((t) => toolAllowedByPolicy(policy, t))).toEqual(["read_file", "bash"]);
+    // the original, and an ordinary branch, keep everything
+    expect(nativeSubagentToolPolicy(parent.sessionKey)).toBeNull();
+    const plain = await (await fork(parent)).json() as Topic;
+    expect(plain).not.toHaveProperty("tools");
+    expect(nativeSubagentToolPolicy(plain.sessionKey)).toBeNull();
+
+    ctx.saveLocalMessages(branch.sessionKey, [{ id: `${branch.sessionKey}:z`, role: "assistant", content: "done", timestamp: new Date().toISOString(), branchIndex: 0, parentId: null } as StoredMessage]);
+    const again = await fork(branch);
+    expect([again.status, (await again.json() as { code: string }).code]).toEqual([409, "limited_fork"]);
+  });
+
+  test("is refused where the runtime cannot hold it to the list, and for a list that is not one", async () => {
+    for (const provider of ["claude-code", "openai"]) {
+      const res = await fork(chat(turns(1), { provider }), { tools: ["bash"] });
+      expect([res.status, (await res.json() as { code: string }).code]).toEqual([409, "fork_unsupported"]);
+    }
+    for (const tools of [[], "bash", [1], [" "]]) expect((await fork(chat(turns(1)), { tools })).status).toBe(400);
   });
 });

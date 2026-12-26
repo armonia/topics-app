@@ -1,12 +1,12 @@
 //! What the native runtime refuses to run in `bash` before anything starts,
 //! in the order `decide` (`permissions.ts`) applies it: the kill guard
-//! (`kill-guard.ts`) and the live checkout guard (`live_checkout.rs`) at every
-//! level but `ask`, then, outside `yolo`, the named destructive commands and
+//! (`kill-guard.ts`), the folder guard (`folder_guard.rs`) and the live checkout
+//! guard (`live_checkout.rs`) at every level but `ask`, then, outside `yolo`, the named destructive commands and
 //! the rm guard (`rm_guard.rs`).
 //!
 //! Messages are byte for byte the server's: the model reads them.
 
-use crate::js_text::{js_len, words};
+use crate::js_text::js_len;
 use regex::Regex;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -102,7 +102,7 @@ fn destructive() -> &'static [(Regex, &'static str)] {
         [
             (r"\bgit\s+reset\s+--hard\b", "git reset --hard"),
             (r"\bgit\s+clean\s+-[a-zA-Z]*f", "git clean -f"),
-            (r"\bgit\s+push\b.*(--force\b|-f\b)", "git push forzato"),
+            (r"\bgit\s+push\b[^;&|\n]*(--force\b|-f\b)", "git push forzato"),
             (r"\bgit\s+branch\s+-D\b", "cancellazione forzata di un ramo"),
             (r"\b(mkfs|dd)\s", "scrittura diretta su disco"),
             (r"\bchmod\s+-R\s+777\b", "chmod -R 777"),
@@ -186,6 +186,9 @@ pub fn bash_refusal(command: &str, autonomy: &str, scope: &Scope) -> Option<Stri
     if let Some(r) = kill_guard_reason(command) {
         return Some(r);
     }
+    if let Some(r) = crate::folder_guard::reason(command, scope.cwd) {
+        return Some(r.to_string());
+    }
     if let Some(root) = scope.production_root {
         if let Some(r) = crate::live_checkout::refusal(command, scope.cwd, root) {
             return Some(format!("{r} ({root} is the checkout the Topics server runs from.)"));
@@ -199,40 +202,37 @@ pub fn bash_refusal(command: &str, autonomy: &str, scope: &Scope) -> Option<Stri
         return Some(format!("Comando bloccato ({what}): {AUTONOMY_REFUSAL}"));
     }
     let what = crate::rm_guard::rm_guard_refusal(command, Some(scope))?;
+    if what.starts_with("git ") {
+        return Some(format!("Comando bloccato ({what}): {AUTONOMY_REFUSAL}"));
+    }
     Some(format!("Comando bloccato ({what}): {AUTONOMY_REFUSAL} rm su /tmp e sulle cartelle temporanee, con un percorso scritto per intero, è invece permesso."))
 }
 
-/// `recordTurnCreatedPaths`: the turn now owns what a successful call made.
-pub fn record_created(created: &mut HashSet<PathBuf>, tool: &str, input: &serde_json::Value, workspace: &Path, bash_cwd: &Path) {
-    match tool {
-        "write_file" | "edit_file" => {
-            if let Some(p) = input["path"].as_str().filter(|p| !p.is_empty()) {
-                created.insert(PathBuf::from(crate::js_path::resolve(&workspace.to_string_lossy(), p)));
-            }
+/// `watchTurnCreations`, first half, BEFORE the tool runs: the paths the call
+/// sets out to create that are not there yet. Overwriting a file or `mkdir -p`
+/// on a folder creates nothing.
+pub fn absent_creations(tool: &str, input: &serde_json::Value, workspace: &Path, bash_cwd: &Path) -> Vec<PathBuf> {
+    let named = match tool {
+        "write_file" | "edit_file" => input["path"].as_str().filter(|p| !p.is_empty()).map(|p| PathBuf::from(crate::js_path::resolve(&workspace.to_string_lossy(), p))).into_iter().collect(),
+        "bash" => {
+            let (command, cwd) = (input["command"].as_str().unwrap_or("").to_string(), bash_cwd.to_string_lossy().into_owned());
+            // The parser recurses once per nesting level, as in the gate.
+            let walk = std::thread::Builder::new().stack_size(GATE_STACK).spawn(move || paths_created_by(&command, &cwd));
+            walk.ok().and_then(|w| w.join().ok()).unwrap_or_default()
         }
-        "bash" => created.extend(paths_created_by(input["command"].as_str().unwrap_or(""), &bash_cwd.to_string_lossy())),
-        _ => {}
-    }
+        _ => Vec::new(),
+    };
+    named.into_iter().filter(|p| crate::moved_paths::missing(p)).collect()
 }
 
-/// `pathsCreatedBy`: paths a successful `bash` call just made (`mkdir`, `git worktree add`), absolute.
+/// Second half, after a SUCCESSFUL call: the turn owns what is there now.
+pub fn record_created(created: &mut HashSet<PathBuf>, absent: Vec<PathBuf>) {
+    created.extend(absent.into_iter().filter(|p| !crate::moved_paths::missing(p)));
+}
+
+/// `pathsCreatedBy`: the paths a `bash` call sets out to create (`mkdir`, `git worktree add`), absolute.
 pub fn paths_created_by(command: &str, cwd: &str) -> Vec<PathBuf> {
-    static MKDIR: OnceLock<Regex> = OnceLock::new();
-    static WORKTREE: OnceLock<Regex> = OnceLock::new();
-    let mkdir = MKDIR.get_or_init(|| crate::js_text::regex(r"\bmkdir\b([^;&|\n]*)"));
-    let worktree = WORKTREE.get_or_init(|| crate::js_text::regex(r"\bgit\s+worktree\s+add\s+([^;&|\n]*)"));
-    let abs = |a: &str| PathBuf::from(crate::js_path::resolve(cwd, a));
-    let mut found = Vec::new();
-    for m in mkdir.captures_iter(command) {
-        found.extend(words(&m[1]).filter(|a| !a.starts_with('-')).map(abs));
-    }
-    for m in worktree.captures_iter(command) {
-        // An empty argument list yields "", which the server skips as falsy: no path, never the cwd.
-        if let Some(p) = words(&m[1]).find(|a| !a.starts_with('-')) {
-            found.push(abs(p));
-        }
-    }
-    found
+    crate::rm_guard::created_by_command(command, cwd).into_iter().map(PathBuf::from).collect()
 }
 
 #[cfg(test)]
@@ -255,22 +255,14 @@ mod tests {
     #[test]
     fn rm_outside_temp_is_refused_and_inside_it_is_not() {
         assert!(refuse("rm -rf /home/x/project").unwrap().contains("Comando bloccato (rm ricorsivo o forzato)"));
-        // The real path of a target is read from the file system. On Windows the
-        // host sees no `/tmp` (that name exists only inside Git Bash), so a POSIX
-        // temp path cannot be proved a temp folder and is refused: the safe side.
-        #[cfg(unix)]
+        // On Windows `/tmp` is Git Bash's name for the user's temp folder.
         assert!(refuse("rm -rf /tmp/topics-contract-not-there").is_none());
-        #[cfg(windows)]
-        assert!(refuse("rm -rf /tmp/topics-contract-not-there").is_some());
         assert!(refuse("rm -rf /tmp/../etc").is_some());
         assert!(refuse("rm -rf /").unwrap().contains("rm sulla radice o sulla home"));
         assert!(refuse("echo rm -rf").is_none());
         assert!(refuse("rm file.txt").is_none());
         assert!(refuse("cd /opt && rm -rf x").is_some());
-        #[cfg(unix)]
         assert!(refuse("cd /tmp && rm -rf x").is_none());
-        #[cfg(windows)]
-        assert!(refuse("cd /tmp && rm -rf x").is_some());
         assert!(refuse("sudo rm -rf /opt/x").is_some());
         assert!(refuse("bash -c 'rm -rf /opt/x'").is_some());
         assert!(refuse("echo 'unterminated").unwrap().contains("comando che non si riesce ad analizzare"));
@@ -296,8 +288,43 @@ mod tests {
         assert!(bash_refusal("rm -rf /", "yolo", &scope).is_none());
     }
 
+    /// The server's permission reviewer may judge a leased push to the agent's own branch
+    /// (`server/lib/leased-push.ts`). Nobody judges it here, so it stays refused.
+    #[test]
+    fn a_push_with_a_lease_is_refused_here_too() {
+        for option in ["--force", "--force-with-lease", "--force --force-with-lease", "-f"] {
+            assert!(refuse(&format!("git push {option} origin HEAD")).unwrap().contains("git push forzato"), "{option}");
+        }
+        assert!(refuse("git push origin HEAD").is_none());
+        for args in ["push origin +HEAD:main", "push origin :old", "push --mirror", "push --delete origin old", "-C /x push -f", "push \\\n --force"] {
+            for line in [format!("git {args}"), format!("sudo git {args}"), format!("sh -c 'git {args}'"), format!("echo $(git {args})")] {
+                assert!(refuse(&line).unwrap().contains("Comando bloccato (git push"), "{line}");
+            }
+        }
+        for args in ["push -u origin HEAD", "push --follow-tags", "push -n origin a:b", "-C /x push origin x", "log --format=:x"] {
+            assert!(refuse(&format!("git {args}")).is_none(), "{args}");
+        }
+    }
+
     #[test]
     fn mkdir_and_worktree_add_are_owned() {
         assert_eq!(paths_created_by("mkdir -p a b && git worktree add ../wt -b x", "/w/p"), vec![PathBuf::from("/w/p/a"), PathBuf::from("/w/p/b"), PathBuf::from("/w/wt")]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_temp_folder_is_the_same_under_both_its_names() {
+        let ws = std::env::temp_dir().parent().unwrap().join("turn-host-ws-not-there");
+        let created = HashSet::new();
+        let server = ServerScope::from_spec(&serde_json::json!({}));
+        let scope = server.scope(&ws, &created);
+        let may = |target: &str| bash_refusal(&format!("rm -rf {target}"), "auto-apply", &scope).is_none();
+        // By its real name: the variable can hold the short one (`RUNNER~1`), and a `~` in a word is refused.
+        let temp = crate::js_path::to_git_bash(&crate::js_path::realpath(&std::env::temp_dir().to_string_lossy()).unwrap());
+        assert!(may("/tmp/topics-contract-not-there"));
+        assert!(may(&format!("{}/topics-contract-not-there", temp.trim_end_matches('/'))));
+        for target in ["/tmp", "/tmp/", temp.as_str(), "/c", "/c/Users", "/tmp/../c/Users", "/usr/bin"] {
+            assert!(!may(target), "{target}");
+        }
     }
 }

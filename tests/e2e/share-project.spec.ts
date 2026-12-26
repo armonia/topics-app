@@ -71,6 +71,8 @@ test.describe("Condividere un progetto", () => {
     // quale delle tre sta per uscire di casa.
     await expect(pannello).toContainText(new RegExp(PROJECT_NAME));
     await expect(pannello.getByTestId("share-control")).toBeVisible();
+    // The shell's own width (DIALOG-01), not one of its own.
+    expect(await pannello.evaluate((el) => (el as HTMLElement).offsetWidth)).toBe(420);
     await pannello.screenshot({ path: "test-results/share-progetto.png" });
 
     // The card is the one from the contract: `MODAL_PANEL` (hence

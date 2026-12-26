@@ -11,8 +11,10 @@
 // Il contratto della board sta in `shared/board.ts`, dichiarato UNA volta e
 // letto dai due lati del filo: `export … from` ri-esporta ma non porta i nomi
 // in scope locale, e qui sotto servono, quindi l'import gemello non è ridondante.
-export { MAX_FANOUT, TASK_STATUSES, PARKED_STOPPED, PARKED_WAITED_OUT, ciVerdictMissing, isAgentWorking, isThreadSpeech, parseStatusEvent, hasPlanApproveOption, parseQuestionBlock, showsLandingDebt, showsDeployProposal } from '../../../shared/board';
+export { MAX_FANOUT, TASK_STATUSES, PARKED_STOPPED, PARKED_WAITED_OUT, ciVerdictMissing, isAgentWorking, isThreadSpeech, parseStatusEvent, hasPlanApproveOption, parseQuestionBlock, showsLandingDebt, showsDeployProposal, splitDeliverySummary } from '../../../shared/board';
+import type { MachinePayment } from '../../../shared/usage-amount';
 // The board's columns (`shared/workflow.ts`): which ones, and which a card is in.
+import type { CardWorkFields } from '../../../shared/work-measure';
 import type { BoardWorkflow, WorkflowRules, WorkflowRulesRow } from '../../../shared/workflow';
 export { STAGE_CI, WORKFLOW_COLUMNS, columnOfTask } from '../../../shared/workflow';
 /** `GET /boards/:id/workflow`: the columns (the same for every board) plus the rules. */
@@ -95,6 +97,8 @@ import type { BoardFamilyLink } from '../../../shared/project-family';
 import { coalescedFetch } from './coalesceFetch';
 import { uiGet, uiPutDebounced } from './boardDraftsIO';
 import { serverHttpBase, apiFetch } from './shell/net';
+import type { GestureInit } from './shell/personGesture';
+import type { CardOwnership, Step, StepChoices, StepOwner } from '../../../shared/step-owners';
 import type { DiffRevs } from '../../../shared/diff-revs';
 import type { ChangeSet, ChangeSetFile } from '../../../shared/change-set';
 
@@ -551,7 +555,7 @@ export function priorityAwaitingAgent(task: { status: TaskStatus; priorityAuto: 
 }
 
 
-export interface BoardTask {
+export interface BoardTask extends CardWorkFields {
   id: string;
   projectId: string;
   text: string;
@@ -673,6 +677,8 @@ export interface BoardTask {
    *  agentTokens = input+output+cacheWrite (dedup by API message id); cache
    *  READS ride separately — the context re-read pressure, not "work" tokens. */
   agentMs: number;
+  /** Times an agent was sent on it since it last got somewhere: from the second, the card says so. */
+  dispatchAttempts?: number;
   agentTokens: number;
   agentCacheReadTokens: number;
   /** The agent's spend on this card, in USD cents. Priced by the server (the
@@ -707,7 +713,9 @@ export interface BoardTask {
    * switch off), `'no'` (stay in review even with the switch on). Absent on an
    * older server reads the same as `'board'`.
    */
-  autoMergeIntent?: 'board' | 'yes' | 'no';
+  autoMergeIntent?: 'board' | 'yes' | 'no' | 'ai_ask';
+  /** Who does each step (`shared/step-owners.ts`); absent = the defaults. */
+  ownership?: CardOwnership;
   /** Who opened the card: `human`, `agent:<name>`, `cron:<name>` (`shared/created-by.ts`); absent/null = born before the field. */
   createdBy?: string | null;
   /** Channel or session the card was opened from; absent on old cards. */
@@ -820,6 +828,8 @@ export interface BoardTask {
   /** Chi l'ha portato in review. 'system' = non è una consegna: è un turno finito
    *  male che qualcuno deve guardare, e sotto può non esserci un deliverable. */
   deliveredBy: 'agent' | 'human' | 'system' | null;
+  /** The class `humanAsk` was asked under (`shared/ask-class.ts`); `system` is the board's own. */
+  humanAskClass?: string | null;
   /** Perché, quando `deliveredBy === 'system'`. La prosa sta nel thread. */
   deliveredReason: 'retries_exhausted' | 'model_refused' | 'fanout' | 'parked_children' | null;
   /** Chi ha chiuso la card l'ultima volta: 'human' = una decisione di Attilio
@@ -860,7 +870,7 @@ export { projectIdForPath as boardIdForPath } from '../../../shared/board';
  * from several places (the global feed: useGlobalBoard's mount read and its
  * WebSocket-open re-read, 84 KB each) becomes one request within the window.
  */
-export async function req<T>(path: string, init?: RequestInit, read?: { ttlMs: number }): Promise<T> {
+export async function req<T>(path: string, init?: GestureInit, read?: { ttlMs: number }): Promise<T> {
   const fullInit = interfaceInit(init);
   const resp = read
     ? await coalescedFetch(`/api${path}`, fullInit, read)
@@ -868,7 +878,7 @@ export async function req<T>(path: string, init?: RequestInit, read?: { ttlMs: n
   return parseOrThrow<T>(resp);
 }
 
-function interfaceInit(init?: RequestInit): RequestInit {
+function interfaceInit(init?: GestureInit): GestureInit {
   return {
     ...init,
     headers: {
@@ -1005,7 +1015,7 @@ export interface UpdateTaskBody {
   /** "This Mac only": the overflow never moves the card when the Mac is full. */
   stayLocal?: boolean;
   /** Per-card override of the board's auto-merge switch; see `BoardTask.autoMergeIntent`. */
-  autoMergeIntent?: 'board' | 'yes' | 'no';
+  autoMergeIntent?: 'board' | 'yes' | 'no' | 'ai_ask';
   /** Gate: don't dispatch until this root task is done; null clears it. */
   blockedByTaskId?: string | null;
   /** When blocked, hand the new agent the blocker's session context. */
@@ -1057,6 +1067,18 @@ export interface GlobalSettings {
    *  pretend to be complete. */
   agentUnpricedCostTokens24h: number;
   agentUnpricedCostTokensTotal: number;
+  /** How the engines that run cards are paid for; absent from an older server. */
+  agentPayment?: MachinePayment;
+  /** The default engine of a board with none of its own ('auto' = not set). */
+  dispatchModel?: string;
+  /** The default fallback order of a board with none of its own; `null` = built-in. */
+  dispatchFallbackOrder?: string[] | null;
+}
+
+/** The two global defaults as the client holds and writes them. */
+export interface DispatchDefaults {
+  dispatchModel: string;
+  dispatchFallbackOrder: string[] | null;
 }
 
 /** One commit that a publish (push) would ship. */
@@ -1272,6 +1294,18 @@ function listBoardPage(
 /** One delegated sight-ok close, as the server lists it. */
 export interface DelegatedSightOkItem { taskId: string; text: string; note: string; at: string }
 
+/** A write that carries something the person just chose: a refusal may ask for their signature. */
+function personWrite(method: string, body: unknown, gesture: boolean): RequestInit {
+  const init: RequestInit & { personGesture?: true } = { method, body: JSON.stringify(body), ...(gesture ? { personGesture: true as const } : {}) };
+  return init;
+}
+
+/** A ready pull request no card carries: who looks at it and the next step. */
+export interface PullToMerge { projectId: string; number: number; title: string; url: string; owner: string; next: 'review' | 'merge' | 'fix_review'; since: number }
+
+/** The board's card count by who had to step in (`server/services/card-autonomy.ts`). */
+export interface CardAutonomyTotals { total: number; noPerson: number; alone: number; aloneNoReview: number; aloneClockReview: number; chat: number; person: number; unattributed: number }
+
 export const boardApi = {
   /** `archived: true` = SOLO l'archivio di questa board (come `list({archived})`
    *  sui progetti). Assente = i vivi, cioè la board di sempre. */
@@ -1339,7 +1373,7 @@ export const boardApi = {
     req<{ children: BoardTask[] }>(`/boards/${enc(projectId)}/tasks/${enc(taskId)}?fields=children`)
       .then(r => r.children ?? []),
   update: (projectId: string, taskId: string, patch: UpdateTaskBody) =>
-    req<BoardTask>(`/boards/${enc(projectId)}/tasks/${enc(taskId)}`, { method: 'PATCH', body: JSON.stringify(patch) }),
+    req<BoardTask>(`/boards/${enc(projectId)}/tasks/${enc(taskId)}`, personWrite('PATCH', patch, 'autoMergeIntent' in patch)),
   archive: (projectId: string, taskId: string) =>
     req<{ ok: boolean }>(`/boards/${enc(projectId)}/tasks/${enc(taskId)}`, { method: 'DELETE' }),
   /** Il ritorno dalla DELETE: riporta la card sulla board, col suo sottoalbero e
@@ -1403,9 +1437,11 @@ export const boardApi = {
    *  `newProjectDir`: la cartella in cui nascerebbe un progetto creato per
    *  nome. È dedotta lato server, e va MOSTRATA prima di creare. */
   projects: () =>
-    req<{ projects: BoardProjectRef[]; labelOnly?: BoardProjectRef[]; newProjectDir: string | null; families?: BoardFamilyLink[] }>('/all-boards/projects'),
+    req<{ projects: BoardProjectRef[]; labelOnly?: BoardProjectRef[]; newProjectDir: string | null; families?: BoardFamilyLink[]; orphanedMembers?: string[] }>('/all-boards/projects'),
   /** Per-project commits on the current branch not yet pushed — feeds the Publish control.
    *  `commits` is the exact list a push would ship (newest first, capped at 50). */
+  toMerge: () =>
+    req<{ items: PullToMerge[] }>('/all-boards/to-merge').then(r => r.items),
   publishStatus: () =>
     req<{ projects: PublishProject[] }>('/all-boards/publish-status').then(r => r.projects),
   /** Push a project's current branch to its remote (triggers deploy CI where configured). */
@@ -1448,7 +1484,20 @@ export const boardApi = {
   setWorkflowRules: (projectId: string, patch: WorkflowRulesRow) =>
     req<BoardWorkflowView>(`/boards/${enc(projectId)}/workflow`, { method: 'PUT', body: JSON.stringify(patch) }),
   updateSettings: (projectId: string, patch: BoardSettingsPatch) =>
-    req<BoardSettings>(`/boards/${enc(projectId)}/settings`, { method: 'PATCH', body: JSON.stringify(patch) }),
+    req<BoardSettings>(`/boards/${enc(projectId)}/settings`, { method: 'PATCH', personGesture: true, body: JSON.stringify(patch) }),
+  /** Who does each step (KANBAN-RECON-03, 04). Everything here is the person's own gesture. */
+  boardStepOwners: (projectId: string) =>
+    req<{ choices: StepChoices; autoMerge: boolean }>(`/boards/${enc(projectId)}/step-owners`),
+  setBoardStepOwner: (projectId: string, step: Step, owner: StepOwner | null) =>
+    req<{ choices: StepChoices; autoMerge: boolean }>(`/boards/${enc(projectId)}/step-owners`, personWrite('PUT', { step, owner }, true)),
+  setStepOwner: (projectId: string, taskId: string, step: Step, owner: StepOwner | null) =>
+    req<BoardTask>(`/boards/${enc(projectId)}/tasks/${enc(taskId)}/step-owners`, personWrite('PUT', { step, owner }, true)),
+  takeCard: (projectId: string, taskId: string) =>
+    req<BoardTask>(`/boards/${enc(projectId)}/tasks/${enc(taskId)}/take`, personWrite('POST', {}, true)),
+  giveCardBack: (projectId: string, taskId: string) =>
+    req<BoardTask>(`/boards/${enc(projectId)}/tasks/${enc(taskId)}/give-back`, personWrite('POST', {}, true)),
+  clearReview: (projectId: string, taskId: string) =>
+    req<BoardTask>(`/boards/${enc(projectId)}/tasks/${enc(taskId)}/review-ok`, personWrite('POST', {}, true)),
   /**
    * Lo stato della modalità notturna di una board: accesa sì, ma sta dispacciando
    * o aspettando, e perché. Passa dallo STESSO calcolo del gate del dispatcher,
@@ -1456,6 +1505,9 @@ export const boardApi = {
    */
   nightStatus: (projectId: string) =>
     req<NightStatus>(`/boards/${enc(projectId)}/night-status`),
+  /** Cards of the last 7 days that reached `done` on their own. */
+  cardAutonomy: (projectId: string) =>
+    req<CardAutonomyTotals>(`/boards/${enc(projectId)}/autonomy`),
   /** Every close an independent reviewer gave in place of the person, newest first. */
   delegatedSightOks: (projectId: string) =>
     req<{ items: DelegatedSightOkItem[] }>(`/boards/${enc(projectId)}/delegated-sight-oks`).then((r) => r.items),
@@ -1484,6 +1536,9 @@ export const boardApi = {
         ...(patch.checksMemFloorGB !== undefined ? { checksMemFloorGB: patch.checksMemFloorGB } : {}),
       }),
     }),
+  /** Write the default engine and fallback order every board inherits (row '*'). */
+  setDispatchDefaults: (patch: Partial<DispatchDefaults>) =>
+    req<GlobalSettings>('/all-boards/settings', { method: 'PATCH', body: JSON.stringify(patch) }),
   /** Write the SPEND caps (a person, from the settings). Zero clears a cap: it
    *  is the same door as the concurrency cap, row '*'. */
   setSpendCaps: (patch: { perTaskCents?: number; perDayCents?: number }) =>

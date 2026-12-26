@@ -8,7 +8,9 @@
  * expired wait can be closed and does not come back. A key the server trusts and this app lacks is still an alarm.
  *
  * The shell is faked by `helpers/fake-tauri-shell.ts`. @covers PERSONKEY-ALARM-01
+ * @covers PERSON-GESTURE-01
  */
+import { createHash } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { openTopic } from "./helpers";
@@ -46,8 +48,12 @@ async function start(page: Page) {
   await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 }
 
-const refusedAction = (page: Page) =>
-  page.evaluate(() => fetch("/api/app-settings", { method: "PUT", body: "{}" }).then((r) => r.status));
+/** A refused write: what the person just chose carries `personGesture`, what the app sends by itself does not. */
+const refusedAction = (page: Page, personGesture = true) =>
+  page.evaluate((mark) => {
+    const init = { method: "PUT", body: "{}", ...(mark ? { personGesture: true } : {}) };
+    return fetch("/api/app-settings", init).then((r) => r.status);
+  }, personGesture);
 const anything = (page: Page) => page.locator('[data-testid^="person-key"]');
 
 for (const width of [375, 1440]) {
@@ -65,6 +71,13 @@ for (const width of [375, 1440]) {
       await openTopic(page, new RegExp(topic.name));
       await expect(page.locator("[data-drawer]").first()).toHaveAttribute("data-drawer", "closed");
     }
+
+    // A write the app sent by itself is refused: nothing for the person.
+    const questions: string[] = [];
+    page.on("request", (r) => { if (r.url().endsWith("/api/person-key")) questions.push(r.method()); });
+    expect(await refusedAction(page, false)).toBe(403);
+    expect(questions, "an automatic write does not even ask about the key").toHaveLength(0);
+    await expect(anything(page)).toHaveCount(0);
 
     // An action is refused: the notice, reachable with the sidebar open (1440) and closed (375).
     expect(await refusedAction(page)).toBe(403);
@@ -135,9 +148,9 @@ test("the paired phone reads the request and approves that key", async ({ page }
   ask!();
   await expect(page.getByTestId("person-key-approve-fingerprint")).toHaveText("0123 4567 89ab cdef");
   await page.screenshot({ path: "test-results/visual-proof/person-key-approve-375.png" });
-  await page.getByRole("alertdialog").getByRole("button").last().click();
+  await page.getByRole("dialog", { name: "Registrare la chiave del Mac?" }).getByRole("button").last().click();
   await expect.poll(() => approved).toEqual([{ fingerprint: "0123456789abcdef" }]);
-  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "Registrare la chiave del Mac?" })).toHaveCount(0);
 });
 
 test("closed while it prepares the key and opened again: the late answer starts nothing", async ({ page }) => {
@@ -175,4 +188,27 @@ test("closed while it prepares the key and opened again: the late answer starts 
   held.slice(before).forEach((go) => go());
   await expect(dialog).toHaveAttribute("data-step", "phone");
   expect(posts).toHaveLength(1);
+});
+
+// @covers PERSON-SIG-12
+test("the Mac reads the phone's request and approves that passkey", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  let ask: (() => void) | null = null;
+  await page.routeWebSocket(/\/ws(\?|$)/, (ws) => {
+    ws.connectToServer();
+    ask = () => ws.send(JSON.stringify({ type: "person-key:enroll-requested", fingerprint: "0123456789abcdef", kind: "passkey" }));
+  });
+  await macWithKey(page, { enrolled: true, fingerprint: createHash("sha256").update(Buffer.from(LOCAL_KEY, "base64")).digest("hex").slice(0, 16) });
+  const approved: unknown[] = [];
+  await page.route("**/api/person-passkey/approve", (route) => {
+    approved.push(route.request().postDataJSON());
+    return route.fulfill({ json: { approved: true } });
+  });
+  await start(page);
+  await expect.poll(() => ask !== null).toBe(true);
+  ask!();
+  await expect(page.getByTestId("person-key-approve-fingerprint")).toHaveText("0123 4567 89ab cdef");
+  await page.screenshot({ path: "test-results/visual-proof/person-passkey-approve-1440.png" });
+  await page.getByRole("dialog", { name: "Registrare la passkey del telefono?" }).getByRole("button").last().click();
+  await expect.poll(() => approved).toEqual([{ fingerprint: "0123456789abcdef" }]);
 });

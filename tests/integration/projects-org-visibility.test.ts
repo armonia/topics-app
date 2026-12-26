@@ -17,6 +17,7 @@ import { describe, test, expect, beforeEach } from "bun:test";
 import { Database } from "bun:sqlite";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { PROJECT_LINKS_DDL } from "../../server/db/test-schema";
 import { createProjectsRouter } from "../../server/routes/projects";
 import { createProjectStore } from "../../server/services/project-store";
 import type { RouteHandler } from "../../server/types";
@@ -34,6 +35,9 @@ function dbVero(): Database {
   for (const m of MIGRAZIONI) {
     db.run(readFileSync(join(RADICE, "server", "db", "migrations", m), "utf8"));
   }
+  db.exec(PROJECT_LINKS_DDL);
+  db.run("ALTER TABLE projects ADD COLUMN permission_policy TEXT");
+  db.run("ALTER TABLE projects ADD COLUMN permission_rules TEXT");
   // La 084 si porta dietro il proprio bootstrap (una persona, un'org, una
   // installazione): qui si aggiunge solo il SECONDO abitante, che è il caso per
   // cui questa funzione esiste.

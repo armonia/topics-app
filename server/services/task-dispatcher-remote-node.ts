@@ -18,6 +18,8 @@
  * with a fake node, a fake clock and no repository at all
  * (`task-dispatcher-remote-node.test.ts`).
  */
+import { WORK_BOOK_EVERY_MS } from "./tasks/work-clock";
+import { earlierBranchesOf } from "./approve-delivery-guard";
 import { runsOnNodeNote, nodeKeepsOldCopyNote, branchFromNodeNote, noBranchRequeueNote, NO_BRANCH_REQUEUE_NOTE } from "../../shared/person-copy";
 import { basename } from "node:path";
 import { isModelUnavailable, MODEL_SKIP_MS } from "./dispatch-overflow";
@@ -27,7 +29,8 @@ import { awaitsHuman } from "../../shared/workflow";
 import { NODE_UNREACHABLE_ERROR, isPersonSpeech, isThreadSpeech } from "../../shared/board";
 import type { Task, TaskService } from "./tasks";
 import { MAX_AUTO_BOUNCES, nodePreReviewBounces, nodePreReviewExhaustedReason, nodePreReviewRedMessage } from "./red-bounce";
-import { emptyRunBlocks, returnEmptyNodeRunToTodo } from "./task-dispatcher-remote-node-empty";
+import type { MachineCapabilities } from "./machine-capabilities";
+import { emptyRunBlocks, leaveUnfitNode, mergeRequires, returnEmptyNodeRunToTodo, type NodeNeeds } from "./task-dispatcher-remote-node-empty";
 import { assertRunBodyFits, isNodeError, type BundleResult, type CreateRunBody, type NodeRunBinding, type NodeRunComment, type NodeRunReport } from "./node-client";
 import type { DelegatedRunPolicy } from "../lib/delegated-agent-start";
 import type { PlantBranchInput, PlantBranchResult } from "./node-branch-plant";
@@ -161,7 +164,7 @@ export interface NodeSlot {
   delegation?: NodeRunBinding;
   /** A created run whose cancellation was not confirmed must keep its exact id until retry succeeds. */
   cancelPending?: boolean;
-  cancelReason?: "audit_binding_failed";
+  cancelReason?: "audit_binding_failed" | "taken";
   /** Polls that saw the run in review with no branch and no reason (see `NODE_BRANCH_GRACE_POLLS`). */
   reviewWithoutBranch?: number;
   briefedAt?: string; // see node-late-comment.ts
@@ -263,6 +266,8 @@ export function cloudPaceReleaseMs(): number {
   const n = raw === undefined || raw.trim() === "" ? Number.NaN : Number(raw);
   return (Number.isFinite(n) && n >= 0 ? n : 10) * 60_000;
 }
+/** How long a card waits on the cloud's brake before it is looked at again, and stays off the cloud when room ran out at the launch. */
+const PACE_HOLD_MS = 30 * 60_000;
 /** When each card was first seen held by the pace on its machine; gone as soon as the hold is. */
 const paceSince = new Map<string, number>();
 /** "22:25": when a breaker closes, as the card's notes say it. */
@@ -273,10 +278,10 @@ export const MIRROR_CANCEL_TIMEOUT_MS = 10_000;
 /** How long a node that does not answer keeps its card's run after a restart before the card goes back to the queue. */
 export const NODE_REATTACH_PATIENCE_MS = 30 * 60_000;
 
-/** The node never answered: no route, or no answer in time. A node that answered with any status did. */
-function nodeDidNotAnswer(err: unknown): boolean {
-  if (isNodeError(err)) return err.status === null && err.reason === "unreachable";
-  return err instanceof Error && /^no answer in \d+ ms$/.test(err.message);
+/** Only «not found» says the run is gone. No route, a 429, a 500 or an unreadable login say nothing about it. */
+function runIsGone(err: unknown): boolean {
+  const status = (err as { status?: unknown } | null)?.status;
+  return status === 404 || status === 410;
 }
 
 /** How long a mirror the node refused (an HTTP verdict, e.g. 409) waits before the sweep asks again. */
@@ -360,6 +365,8 @@ export interface RemoteNodeHost {
   ) => Task;
   deferWait: (taskId: string, reason: string, minutes?: number, source?: "agent" | "machine", mail?: { until: string; waitId: string }, untilTaskId?: string) => Task;
   delegatedPolicyForTask?: (taskId: string) => DelegatedRunPolicy | null;
+  /** A machine's last reported capabilities. Absent or null = unknown. */
+  capabilitiesOf?: (machineId: string) => MachineCapabilities | null;
   /** MACHINE-72: whether another machine has a seat this card could use (the placement's filters). */
   seatElsewhere?: (task: Task, skip: readonly string[]) => boolean;
   /** Whether an online machine outside `skip` satisfies the card's `requires` (load ignored). Absent = always skip. */
@@ -569,7 +576,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
    * card wherever it can run, and the attempt the claim spent is refunded.
    * `false` = the requeue itself failed, and the caller decides what that means.
    */
-  function requeueOffMachine(taskId: string, note: string, replaces?: string, skipMachineId?: string): boolean {
+  function requeueOffMachine(taskId: string, note: string, replaces?: string, skipMachineId?: string, skipMs: number = MODEL_SKIP_MS): boolean {
     // The ONLY machine that can run the card must not be skipped: the card would sit in the queue with
     // nowhere to go and no line in the log (os:linux with the cloud the one Linux machine). It stays
     // eligible there; the SECOND stall on it goes to review with the reason, a person decides.
@@ -584,7 +591,10 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     // The skip names THAT machine for a while: the overflow does not send the card back there, any other seat is fair game.
     // Skips accumulate (one id per node, comma-joined in the one column): two nodes that both refuse must not trade the card forever.
     const skipped = skipMachineId ? [...new Set([...(svc.get(taskId)?.task?.overflowSkipMachines ?? []), skipMachineId])] : [];
-    const skip = skipMachineId ? { machineId: skipped.join(","), until: new Date(Date.now() + MODEL_SKIP_MS).toISOString() } : null;
+    // One `until` covers every skipped machine: a short exclusion leaves an earlier one alone, so a machine that
+    // really stalled keeps its hours (the brake keeps the cloud out meanwhile).
+    const keepEarlier = skipMs < MODEL_SKIP_MS && skipped.length > 1;
+    const skip = skipMachineId && !keepEarlier ? { machineId: skipped.join(","), until: new Date(Date.now() + skipMs).toISOString() } : null;
     try { emit(svc.update({ taskId, actor: "agent", by: "dispatcher", patch: { machineId: null, ...(skip ? { overflowSkip: skip } : {}) } })); }
     catch (err) { log(`nodo: la card ${taskId} non ha lasciato la macchina fissa`, err); }
     try { svc.addComment({ taskId, author: "system", kind: "service", content: note, ...(replaces ? { replaces } : {}) }); }
@@ -709,17 +719,17 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     const paceReason = node.cloudPaceHold?.(task, baseUrl) ?? null;
     if (!paceReason) paceSince.delete(task.id);
     if (paceReason) {
-      // Held on the pace for too long: the card loses the cloud and goes where there is room. The skip keeps
-      // the overflow from sending it back while the pace stays over (the pick itself also skips a paced cloud).
+      // Held on the pace for too long: the card loses the cloud and goes where there is room. No timed skip:
+      // the pick already leaves a paced cloud out, and takes it back as soon as there is margin again.
       const since = paceSince.get(task.id) ?? Date.now();
       paceSince.set(task.id, since);
       if (Date.now() - since >= cloudPaceReleaseMs() &&
-        requeueOffMachine(task.id, `${CLOUD_PACE_LEFT_NOTE}: ${paceReason}. Torna in coda e parte su un'altra macchina.`, undefined, machineId)) {
+        requeueOffMachine(task.id, `${CLOUD_PACE_LEFT_NOTE}: ${paceReason}. Torna in coda e parte dove c'è posto.`)) {
         paceSince.delete(task.id);
         return;
       }
       // The reason itself is the chip's text (the strip reads it as the deferral's `because`).
-      deferForSilentNode(task, paceReason, Date.now() + 30 * 60_000, paceReason);
+      deferForSilentNode(task, paceReason, Date.now() + PACE_HOLD_MS, paceReason);
       return;
     }
     // THE BREAKER IS READ BEFORE THE HOOK. An open breaker means recent runs could not start
@@ -1034,6 +1044,8 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
           subjectDeviceId: policy.initiatorDeviceId,
         } } : {}),
       };
+      // Taken while the node was creating the run: it is cancelled at once.
+      if (svc.isHeld(task.id)) { await cancelTask(task.id); return; }
       emit(svc.setDispatchState({ taskId: task.id, state: CHIP_WORKING }));
       lateComment.writeNote(task.id);
       try {
@@ -1098,6 +1110,20 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       // card goes back to the queue with no fixed machine, at once, and says the real cause: it
       // runs where it can, and the cloud is not chosen again for it until the answer changes.
       const reason = nodeFailureReason(err);
+      // Room gone between the brake and the launch. A card the system moved here goes back at once (the Mac
+      // may be free, and the brake now keeps the cloud out of the next pick); one pinned by hand waits for the
+      // cloud as under the brake, its wait counting from now.
+      if (reason === "cloud_wait") {
+        const why = err instanceof Error ? err.message : String(err);
+        // With no other machine that fits, moving it would count this wait as a stall (review on the second):
+        // it waits where it is.
+        const skipped = [...(task.overflowSkipMachines ?? []), machineId];
+        const elsewhere = host.machineFitsElsewhere?.(task, skipped) ?? true;
+        if (task.overflowedAt && elsewhere && requeueOffMachine(task.id, `Tolta dal cloud: ${why}. Torna in coda e parte dove c'è posto.`, undefined, machineId, PACE_HOLD_MS)) return;
+        paceSince.set(task.id, paceSince.get(task.id) ?? Date.now());
+        deferForSilentNode(task, why, Date.now() + PACE_HOLD_MS, why);
+        return;
+      }
       if (reason === "cloud_quota") {
         // The account is out of allowance for now: the seats are already lowered, the card goes back to the queue.
         const why = err instanceof Error ? err.message : String(err);
@@ -1337,9 +1363,24 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     return { media: landed.length ? landed : undefined, missingPaths, retryPaths };
   }
 
+  /** A delegated run has none: its machine is fixed by the capability, the node cannot move the card. */
+  function nodeNeeds(node: NodeSlot, report: NodeRunReport): NodeNeeds | undefined {
+    if (node.delegation) return undefined;
+    return { reported: report.requires, capabilities: host.capabilitiesOf?.(node.machineId) ?? null };
+  }
+
   async function mirrorNodeReport(taskId: string, node: NodeSlot, report: NodeRunReport): Promise<void> {
     const got = svc.get(taskId);
     if (!got) return;
+    // What the node's agent declared the card needs is true of the card, not of that node's copy.
+    const reported = nodeNeeds(node, report)?.reported;
+    if (reported?.length) {
+      const requires = mergeRequires(got.task.requires, reported);
+      if (requires.join() !== (got.task.requires ?? []).join()) {
+        try { emit(svc.update({ taskId, actor: "agent", by: "dispatcher", patch: { requires } })); }
+        catch (err) { log(`node: requires not mirrored on ${taskId}`, err); }
+      }
+    }
     if (report.dispatchState && report.dispatchState !== got.task.dispatchState) {
       try { emit(svc.setDispatchState({ taskId, state: report.dispatchState })); }
       catch (err) { log(`nodo: chip non specchiato su ${taskId}`, err); }
@@ -1457,8 +1498,11 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     const name = nodeName(node.machineId);
     // The slot goes first: the run is over on the node, and what follows is
     // bookkeeping this board owes the card, not a run to keep polling.
+    // The run stays OPEN until this round's delivery is on the card: a restart in
+    // the download or in the plant then reattaches and lands it again. Closed
+    // here, the restart concluded whatever delivery the row still held, the
+    // round before (2604bf7b) or none at all (8a6718f0).
     inFlight.delete(taskId);
-    svc.closeNodeRun(taskId);
     const task = svc.get(taskId)?.task;
     if (!task) return;
     const branch = report.deliveryBranch;
@@ -1495,29 +1539,43 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       // The bundle download and the plant are awaits: a card closed meanwhile
       // keeps the delivery it was closed with, and the run is cancelled.
       if (svc.get(taskId)?.task?.status === "done") {
+        svc.closeNodeRun(taskId);
         await retireDoneRun(taskId, node);
         return;
       }
+      // Taken while the branch was coming over: no delivery is applied.
+      if (svc.isHeld(taskId)) {
+        svc.closeNodeRun(taskId);
+        if (await cancelOnNode(node)) lastNodeRun.delete(taskId);
+        return;
+      }
       if (planted.planted) {
-        // The visual proof goes on the branch BEFORE the delivery is recorded, so the card's
-        // tip already carries it. Never blocks the delivery: a failure leaves a note on the card.
+        const record = () => {
+          try {
+            // `recordDelivery` and not `setDeliveryBranch` alone: the commit and
+            // the diffstat come from the node, and a card in review with a branch
+            // but no commit has nothing for the landing to check.
+            svc.recordDelivery({
+              taskId,
+              branch,
+              commit: planted.commit ?? report.deliveryCommit,
+              stat: nodeStat(report.stat),
+            });
+          } catch (err) { log(`nodo: consegna non registrata su ${taskId}`, err); }
+        };
+        // Recorded as soon as it is planted, and only then is the run closed. The proof commits on
+        // top of the branch: with the run still open, a restart in it would plant the node's bundle
+        // over that commit and git would refuse it (not fast-forward).
+        record();
+        svc.closeNodeRun(taskId);
+        // The visual proof goes on the branch before review, so the card's tip carries it.
+        // Never blocks the delivery: a failure leaves a note on the card.
         if (host.proveDelivery) {
           try {
             const proven = await host.proveDelivery(taskId, branch);
-            if (proven) planted = { ...planted, commit: proven };
+            if (proven) { planted = { ...planted, commit: proven }; record(); }
           } catch (err) { log(`nodo: prova visiva di ${taskId} non scritta`, err); }
         }
-        try {
-          // `recordDelivery` and not `setDeliveryBranch` alone: the commit and
-          // the diffstat come from the node, and a card in review with a branch
-          // but no commit has nothing for the landing to check.
-          svc.recordDelivery({
-            taskId,
-            branch,
-            commit: planted.commit ?? report.deliveryCommit,
-            stat: nodeStat(report.stat),
-          });
-        } catch (err) { log(`nodo: consegna non registrata su ${taskId}`, err); }
         // The same seam the local delivery uses. It writes nothing when the
         // card has no worktree here, which is a remote card by definition:
         // harmless, and it keeps the two lanes on one road.
@@ -1548,10 +1606,13 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       : !branch && !report.reason && !report.dispatchError;
     // A run that produced commits ends the streak: the next empty one is a first, not a repeat.
     if (!producedNothing) emptyRunBlocks.delete(taskId);
-    if (fresh && producedNothing && await returnEmptyNodeRunToTodo(
-      { svc, releaseAndEmit, emit, log, lastBlock: emptyRunBlocks, nameOf: nodeName, deliveryLanded: host.deliveryLanded, repoPathOfTask: host.repoPathOfTask, mainIsRed: host.mainIsRed },
+    const returned = !!fresh && producedNothing && await returnEmptyNodeRunToTodo(
+      { svc, releaseAndEmit, emit, log, lastBlock: emptyRunBlocks, nameOf: nodeName, deliveryLanded: host.deliveryLanded, repoPathOfTask: host.repoPathOfTask, mainIsRed: host.mainIsRed, node: nodeNeeds(node, report) },
       fresh, name,
-    )) return;
+    );
+    // The paths that recorded nothing above (no branch, plant failed) close the run here.
+    svc.closeNodeRun(taskId);
+    if (returned) return;
     // Everything from here on is the verdict on the delivery, run once the pre-review bar has answered.
     await finishLanding({
       taskId, name, branch: branch ?? null, planted, fresh: !!fresh,
@@ -1562,7 +1623,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
 
   /**
    * A delivery of THIS round, recorded before a restart and never concluded: the run is closed
-   * (`landNodeDeliveryUnguarded` closes it first), the card is still in progress, and the
+   * (`landNodeDeliveryUnguarded` closes it only once the delivery is on the card), the card is still in progress, and the
    * recorded tip is not the one a review sent back (`priorCommit`). A chip at `starting` is a
    * launch cut before its run (see `queueAfterRestart`), never a landing.
    */
@@ -1634,7 +1695,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     const { taskId, name, branch, planted } = l;
     // `parkWhenSpent`: a red that CI will certainly repeat (D24) never enters review once the refusals ran out.
     const conclude = async (red: string | null, parkWhenSpent = false): Promise<void> => {
-      if (svc.get(taskId)?.task?.status === "done") return;
+      if (svc.get(taskId)?.task?.status === "done" || svc.isHeld(taskId)) return;
       // A delivery whose commits are not on origin never reaches review: a push that fails, throws or takes too
       // long parks the card with the reason, the same refusal a local delivery gets (`review_branch_unpublished`).
       if (planted.planted && !l.dispatchError) {
@@ -1645,7 +1706,11 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
           new Promise<string>((resolve) => { timer = setTimeout(() => resolve(`publishing the branch \`${branch}\` took more than ${NODE_PUBLISH_CEILING_MS / 1000} s`), NODE_PUBLISH_CEILING_MS); }),
         ]).catch((err: unknown) => `publishing the branch \`${branch}\` failed: ${err instanceof Error ? err.message : String(err)}`)
           .finally(() => clearTimeout(timer));
+        // Publishing takes minutes: a person may have taken the card meanwhile.
+        if (svc.isHeld(taskId)) return;
         const card = svc.get(taskId)?.task;
+        // The publish check closed the card: a merged pull request already carries the branch.
+        if (card?.status === "done") return;
         if (refusal && card) { parkNodeCard(card, `La consegna del nodo «${name}» non è in review: ${refusal}`); return; }
       }
       const bounced = nodePreReviewBounces(svc.get(taskId)?.comments ?? []);
@@ -1688,6 +1753,8 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
           try { host.recordDelegatedPhase?.({ taskId, phase: "completed", outcome: "review" }); }
           catch { /* audit never blocks delivery */ }
         }
+        // The refusals ran out: the card goes on, and still says what is red.
+        if (red) svc.addComment({ taskId, author: "system", content: nodePreReviewRedMessage(MAX_AUTO_BOUNCES, red) });
         emit(delivered);
         l.fireHook(delivered);
         // The review rewrites the chip and clears dispatch_error: a node that closed on an error
@@ -1842,6 +1909,33 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     return true;
   }
 
+  /**
+   * The work clock of a card that runs elsewhere, from what the run reports. No
+   * turn opens here for it, so nothing ever booked its time: 165 of the 193
+   * cards other machines closed by 23/12 read zero. Before the mirror on
+   * purpose: the first estimate asks for a card nobody has worked on yet, and
+   * the mirror writes the tokens the run already spent.
+   */
+  function keepRemoteClock(taskId: string, report: NodeRunReport): void {
+    try {
+      if (report.status === "in_progress" && report.dispatchState === CHIP_WORKING && !report.archived) {
+        // `wentOn`: this server may have been away, the run was not.
+        const known = svc.get(taskId)?.task;
+        if (known?.workSince) svc.bookWork({ taskId, wentOn: true });
+        else {
+          // First seen at work well after it left, and not queued or being prepared over there: this server was away while it began.
+          const left = known?.inProgressAt ? Date.parse(known.inProgressAt) : NaN;
+          const underWay = known?.dispatchState !== "queued" && known?.dispatchState !== CHIP_STARTING && Date.now() - left > WORK_BOOK_EVERY_MS;
+          const started = svc.startWork({ taskId, underWay });
+          if (started) emit(started);
+        }
+        return;
+      }
+      const stopped = svc.stopWork({ taskId, lastAliveAt: report.aliveAt ?? undefined });
+      if (stopped) emit(stopped);
+    } catch (err) { log(`node: work clock of ${taskId} not kept`, err); }
+  }
+
   async function poll(): Promise<void> {
     const client = host.client;
     if (!client) return;
@@ -1855,7 +1949,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         await retireDoneRun(taskId, node);
         continue;
       }
-      if (node.cancelPending) {
+      if (node.cancelPending || svc.isHeld(taskId)) {
         await cancelTask(taskId);
         continue;
       }
@@ -1923,6 +2017,8 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       // collects two deliveries (KANBAN-77).
       const still = inFlight.get(taskId);
       if (!still || still.runId !== slot.runId || still.node?.runId !== node.runId) continue;
+      // Taken while the poll was in the air: the report is not applied.
+      if (svc.isHeld(taskId)) { await cancelTask(taskId); continue; }
       // The card may have been closed while `readRun` was in the air: the first
       // look above predates the report, and mirroring it would write `working`
       // back on a done card.
@@ -1948,6 +2044,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         }
         continue;
       }
+      keepRemoteClock(taskId, report);
       await mirrorNodeReport(taskId, node, report);
       // The agent on the node DECLARED a wait (`wait_for_condition`): there the card went back to
       // `todo` with the chip `waiting`, but here the mirror only ever received the chip and the
@@ -1963,6 +2060,9 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         inFlight.delete(taskId);
         lastNodeRun.delete(taskId);
         try { svc.closeNodeRun(taskId); } catch (err) { log(`nodo: corsa di ${taskId} non chiusa`, err); }
+        // A wait for another machine is not a wait: deferred with its pin, the card went back to this same node.
+        const fresh = svc.get(taskId)?.task ?? task;
+        if (leaveUnfitNode({ svc, releaseAndEmit, emit, log }, fresh, nodeName(node.machineId), nodeNeeds(node, report))) continue;
         try { host.deferWait(taskId, why, undefined, "agent"); }
         catch (err) { log(`nodo: attesa dichiarata di ${taskId} non applicata`, err); }
         continue;
@@ -2044,6 +2144,13 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     const taskId = task.id;
     const bounced = nodePreReviewBounces(svc.get(taskId)?.comments ?? []);
     try {
+      // Nothing recorded on a card that has delivered before: the work of this round is on a branch
+      // the row does not name, and a review would be approved over no delivery at all.
+      const earlier = earlierBranchesOf(task);
+      if (!task.deliveryBranch && !task.deliveryCommit && earlier.length > 0) {
+        parkNodeCard(task, `La consegna del nodo non è in review: la card non ha registrato nessun ramo né commit, e ha già lavoro su ${earlier.map((b) => `\`${b}\``).join(", ")}. Controlla su origin qual è il ramo buono, poi rimandala.`);
+        return;
+      }
       if (task.checksState === "fail" && bounced < MAX_AUTO_BOUNCES) {
         releaseAndEmit({ taskId, requeue: true, rollbackAttempt: true });
         svc.addComment({ taskId, author: "system", content: nodePreReviewRedMessage(bounced + 1, "I check della consegna sono rossi: guarda il loro esito sulla card.") });
@@ -2082,6 +2189,17 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     if (task.machineId === localMachineId()) return null;
     // Still being launched by this process: not an orphan of a restart.
     if (launching.has(task.id) || proving.has(task.id) || measuringBeforeReview.has(task.id)) return false;
+    // A person took the card: nothing is resumed, concluded or requeued. An open run is cancelled.
+    if (svc.isHeld(task.id)) {
+      const runId = svc.nodeRunIsOpen(task.id) ? svc.nodeRunOf(task.id) : null;
+      const baseUrl = host.client.baseUrlOf(task.machineId);
+      const token = host.client.tokenOf(task.machineId);
+      if (runId && baseUrl && token && await cancelOnNode({ machineId: task.machineId, baseUrl, token, runId, fails: 0, seen: new Set(), primed: true })) {
+        lastNodeRun.delete(task.id);
+        svc.closeNodeRun(task.id);
+      }
+      return false;
+    }
     // The chip is no sign of an orphan: a remote card's chip is copied from the node by the poll
     // (needs_input, waiting...). What persists is whether a run is still open on the node. A card a
     // human closed and dragged back to In Progress has none: nothing to relaunch, leave it be.
@@ -2247,11 +2365,11 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       // after it CANCELLED the run that was still working on the node, to start
       // it over. Measured: b8599947, e6e7045a, 9921f549 lost their run at every
       // restart from 04/12 to 05/12, never once because the node said it was
-      // closed. So a node that did not answer keeps the card's run: the next
-      // reconcile asks again, and only past `NODE_REATTACH_PATIENCE_MS` of silence
-      // does the card go back to the queue. A node that ANSWERED (404, a closed
-      // status, below) is believed at once, as before.
-      if (nodeDidNotAnswer(err)) {
+      // closed. So any error but «not found» keeps the card's run: the next
+      // reconcile asks again, and only past `NODE_REATTACH_PATIENCE_MS` of it
+      // does the card go back to the queue. A 404 (or a closed status, below)
+      // is believed at once, as before.
+      if (!runIsGone(err)) {
         const t = (host.now ?? Date.now)();
         const since = unansweredSince.get(task.id) ?? t;
         if (!unansweredSince.has(task.id)) {
@@ -2438,6 +2556,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     const node = slot?.node;
     const client = host.client;
     if (!slot || !node || !client) return null;
+    if (node.cancelReason === "taken" || svc.isHeld(taskId)) return dropTakenRun(taskId, node);
     try {
       await client.cancelRun({
         baseUrl: node.baseUrl,
@@ -2475,6 +2594,35 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     } catch (err) {
       log(`node: delegated card ${taskId} was not released after cancellation`, err);
     }
+    return true;
+  }
+
+  /** Cancels one run on its node; false = not confirmed. */
+  async function cancelOnNode(node: NodeSlot): Promise<boolean> {
+    try {
+      await host.client!.cancelRun({ baseUrl: node.baseUrl, token: node.token, runId: node.runId, delegation: node.delegation });
+      return true;
+    } catch (err) {
+      log(`node: run ${node.runId} of a taken card not cancelled`, err);
+      return false;
+    }
+  }
+
+  /**
+   * A person took the card: its run stops on the node and the card stays where it is. Nothing of the run is
+   * applied from here on. An unconfirmed cancel keeps the slot, and the next poll asks again.
+   */
+  async function dropTakenRun(taskId: string, node: NodeSlot): Promise<boolean> {
+    node.cancelPending = true;
+    node.cancelReason = "taken";
+    if (!await cancelOnNode(node)) return false;
+    if (inFlight.get(taskId)?.node !== node) return true;
+    inFlight.delete(taskId);
+    lastNodeRun.delete(taskId);
+    try {
+      svc.closeNodeRun(taskId);
+      emit(svc.setDispatchState({ taskId, state: null }));
+    } catch (err) { log(`node: taken card ${taskId} not closed`, err); }
     return true;
   }
 

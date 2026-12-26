@@ -16,6 +16,7 @@ import { listNativeUsage } from "../providers/native-usage-registry";
 import { unknownPricedModels } from "../usage/pricing";
 import { projectUsage, type ProjectUsageResult } from "../usage/project-usage";
 import { getSessionConsumption } from "../services/session-consumption-wiring";
+import { getConsumptionTree } from "../services/consumption-tree-wiring";
 // THE ANSWER IS TYPED AT THE DOOR, not just described in a comment. The shape
 // says the thing this route must never be read as - `absentMeansUnmeasured`,
 // and a `cacheWrite1hTokens` that is a SUBSET and not another addend - so the
@@ -24,7 +25,7 @@ import { getSessionConsumption } from "../services/session-consumption-wiring";
 import type { SessionUsageResponse } from "../../shared/usage-shapes";
 import type { Database } from "bun:sqlite";
 import { computeCalls, peopleUsage, personDetail, type Computed } from "../usage/person-usage";
-import { sharedProjectQuotaAsync, withLimits } from "../usage/project-quota";
+import { quotaPointsPerUsd, sharedProjectQuotaAsync, withLimits } from "../usage/project-quota";
 import { weeklyBudgetsRoute } from "./weekly-budgets";
 import { backfillCardActions, readCardActions } from "../usage/card-actions";
 import type { ProjectQuotaResponse } from "../../shared/usage-shapes";
@@ -126,6 +127,12 @@ export function createUsageRouter(ctx: AppContext, deps: { waiting?: WaitingStor
       return json(await getSessionConsumption(ctx).read());
     }
 
+    // GET /api/usage/consumption/tree[?session=<key>]: the whole Mac as a tree, or one session's branch.
+    // Computed only when somebody asks; the first reading after a pause has no window, so no CPU yet.
+    if (method === "GET" && pathname === "/api/usage/consumption/tree") {
+      return json(await getConsumptionTree(ctx).read(url.searchParams.get("session")));
+    }
+
     // GET /api/usage/live-weights: what every card in flight weighs, measured
     // on the dispatcher's beat, and the CPU that measuring costs (MACHINE-44).
     if (method === "GET" && pathname === "/api/usage/live-weights") {
@@ -142,7 +149,15 @@ export function createUsageRouter(ctx: AppContext, deps: { waiting?: WaitingStor
           if (s.hog) deps.waiting?.open({ tipo: "decisione", key: `hog:${s.id}`, title: s.title || s.id, why: `One session has been open for over 24 h and does at least half of the consumption (${Math.round(s.weekShare * 100)}% of the week).`, from: "usage" }, { at: now });
         }
       }
-      return json(topSessionsCache.data);
+      // Which chat runs each session is asked at every read, not cached with the
+      // scan: a session adopted or archived a second ago must open right.
+      const owner = db.prepare("SELECT session_key AS sessionKey FROM claude_code_sessions WHERE claude_session_id = ?");
+      const sessions = topSessionsCache.data.sessions.map((s) => {
+        const row = owner.get(s.id) as { sessionKey: string } | null;
+        const topic = row ? ctx.getTopicBySessionKey(row.sessionKey) : null;
+        return topic && !topic.archived ? { ...s, topicId: topic.id } : s;
+      });
+      return json({ ...topSessionsCache.data, sessions });
     }
 
     // POST /api/usage/top-sessions/send {sessionId, text}: writes into one of the listed sessions.
@@ -234,9 +249,14 @@ export function createUsageRouter(ctx: AppContext, deps: { waiting?: WaitingStor
 
     // The hub's weekly budgets and the three answers to their brake (USAGE-33).
     if (pathname.startsWith("/api/usage/weekly-budgets")) {
+      // Guests only read; the route also asks the writes for the person.
+      if (method === "POST" && !senderAllowed(ctx.requestIdentity?.(_req) ?? null)) return json({ error: "owner only" }, 403);
       const res = await weeklyBudgetsRoute(db, _req, method, pathname);
       if (res) return res;
     }
+
+    // GET /api/usage/quota-rate: what turns a list price into a share of an account's week, for every surface that only knows the price.
+    if (method === "GET" && pathname === "/api/usage/quota-rate") return json({ pointsPerUsd: await quotaPointsPerUsd(db) });
 
     // GET /api/usage/projects/quota: every project's share of the weekly Claude
     // quota (project quota, USAGE-31), not to be confused with
@@ -246,7 +266,8 @@ export function createUsageRouter(ctx: AppContext, deps: { waiting?: WaitingStor
       try {
         const reading = await sharedProjectQuotaAsync(db);
         if (!reading) return ctx.errorResponse(503, "Project quota is still being computed");
-        const body: ProjectQuotaResponse = { cachedAt: new Date(reading.at).toISOString(), ...withLimits(db, reading.data) };
+        const { rates: _rates, chatPoints24h: _perChat, ...table } = withLimits(db, reading.data);
+        const body: ProjectQuotaResponse = { cachedAt: new Date(reading.at).toISOString(), ...table };
         return json(body);
       } catch (err) {
         console.error("[Usage] project quota failed:", err);

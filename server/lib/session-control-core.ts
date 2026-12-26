@@ -21,11 +21,15 @@
  * themselves so the UI converges identically no matter which surface called.
  */
 import type { Topic } from "../types";
+import { getDatabase } from "../db";
+import { childPolicyPin, legacyAutonomyForPolicy } from "./permission-policy";
 import type { OutboundMessage } from "../../shared/ws-outbound";
 
 /** The subset of AppContext the switch/create cores dereference. */
 export interface SessionControlDeps {
   getTopicById: (id: string) => Topic | null;
+  /** Every topic, archived included: the `sortOrder` of a new one. */
+  countTopics: () => number;
   /** `{ archived: false }` asks the store for the live half only (it has it on an index). */
   loadTopics: (filter?: { archived?: boolean }) => { topics: Record<string, Topic> };
   saveSingleTopic: (topic: Topic) => void;
@@ -137,7 +141,6 @@ export function createTopicCore(
   title: string,
   deps: SessionControlDeps,
 ): { topic: Topic } {
-  const data = deps.loadTopics();
   const id = crypto.randomUUID();
   const newTopic: Topic = {
     id,
@@ -154,9 +157,14 @@ export function createTopicCore(
     systemPrompt: "",
     contextFiles: [],
     pinnedMessages: [],
-    sortOrder: Object.keys(data.topics).length,
+    sortOrder: deps.countTopics(),
   } as Topic;
   if (current.projectPath) newTopic.projectPath = current.projectPath;
+  // A chat made from a chat never outranks it: pinned to the creator's policy when that is tighter than the default.
+  try {
+    const pin = childPolicyPin(getDatabase(), { permission_policy: current.permissionPolicy ?? null, project_path: current.projectPath ?? null }, newTopic.projectPath ?? null);
+    if (pin) { newTopic.permissionPolicy = pin; newTopic.autonomyLevel = legacyAutonomyForPolicy(pin); }
+  } catch { /* no database (a bare unit): the chat follows its default */ }
   deps.saveSingleTopic(newTopic);
   deps.broadcastToAll({ type: "topic:created", topic: newTopic });
   deps.broadcastToAll({
@@ -261,7 +269,6 @@ export function createDetachedTopic(
   opts: DetachedTopicOptions,
   deps: SessionControlDeps,
 ): { topic: Topic } {
-  const data = deps.loadTopics();
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
   const newTopic: Topic = {
@@ -279,7 +286,7 @@ export function createDetachedTopic(
     systemPrompt: opts.systemPrompt ?? "",
     contextFiles: [],
     pinnedMessages: [],
-    sortOrder: Object.keys(data.topics).length,
+    sortOrder: deps.countTopics(),
   } as Topic;
   if (opts.projectPath) newTopic.projectPath = opts.projectPath;
   if (opts.worktreeId) newTopic.worktreeId = opts.worktreeId;

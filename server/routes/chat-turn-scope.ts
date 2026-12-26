@@ -37,7 +37,7 @@ export interface ChatTurnScope {
   authorFor: (req: Request) => { authorPersonId?: string | null; authorDeviceId?: string | null; } | undefined;
   autoBindProject: (topic: Topic) => void;
   backgroundForAttention: (provider: unknown, sessionKey: string, ownWake?: string) => { tasks: AttentionTaskMap; count: number; kinds: string[]; } | null;
-  bindTopicToProject: (topicId: string, targetDir: string, opts?: { focus?: boolean; }) => boolean;
+  bindTopicToProject: (topicId: string, targetDir: string, opts?: { focus?: boolean; gesture?: boolean; }) => boolean;
   blocks: ContentBlock[];
   boardAgentTurn: boolean;
   body: Awaited<ReturnType<AppContext["readJSON"]>>;

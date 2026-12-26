@@ -3,7 +3,7 @@
  *
  * The arithmetic lives HERE, out of the drawing: it is the part that can be
  * checked without mounting anything, and the surfaces that use it (the tab,
- * the sidebar's Board tile, a project's Board sub-tab) must count the SAME way
+ * the sidebar's Board tile, a project's board chip) must count the SAME way
  * or one board says two numbers in two places on the screen.
  */
 import { isAgentWorking } from '../../../shared/board-base';
@@ -11,7 +11,7 @@ import type { BoardTask } from './board';
 
 /**
  * THE THREE NUMBERS OF A BOARD, one per state of work (`loaderState.ts`,
- * `statusVisual.ts`), on the tab, the global tile and a project's sub-tab:
+ * `statusVisual.ts`), on the tab, the global tile and a project's board chip:
  *
  *   needsYou  the lit cards (ATTN-16: review, parked, a wait mid-turn): amber,
  *             the "your turn" mark, still

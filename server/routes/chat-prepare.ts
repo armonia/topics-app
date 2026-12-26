@@ -7,6 +7,7 @@ import { isGlobalOrchestratorTopic } from "../services/global-orchestrator-sessi
 import { scaffoldNewProject } from "../services/project-path-resolver";
 import { homedir } from "os";
 import type { ChatTurnScope } from "./chat-turn-scope";
+import { readableAnswers } from "../../shared/open-questions";
 
 /**
  * Persists the message of a turn, with the answers it carries, before the turn starts.
@@ -38,7 +39,7 @@ export function prepareTurnMessages(turn: ChatTurnScope): Response | undefined {
         sessionKey, "user", lastUserMsg.content,
         authorFor(req),
         userRowMarks({
-          goalNudge: body.goalNudge, hookNudge: body.hookNudge, toolBudgetResume: body.toolBudgetResume, dispatched, commentIds: dispatchedFor, processExit: body.processExit, subagentResults: body.subagentResults, subagentResultsShown: body.subagentResultsShown, cardOutcome: body.cardOutcome, scheduledJob: body.scheduledJob,
+          goalNudge: body.goalNudge, hookNudge: body.hookNudge, hookAsker: body.hookAsker, toolBudgetResume: body.toolBudgetResume, dispatched, commentIds: dispatchedFor, processExit: body.processExit, subagentResults: body.subagentResults, subagentResultsShown: body.subagentResultsShown, cardOutcome: body.cardOutcome, scheduledJob: body.scheduledJob,
           fromAgent: sentByAgent,
           repeats: repeatedRowMarks(ctx.db, sessionKey, lastUserMsg.content),
           // A resend that spent no attempt (a free probe while the API was down
@@ -104,7 +105,7 @@ export function prepareTurnMessages(turn: ChatTurnScope): Response | undefined {
     ) {
       turn.turnCheckpointMark = {
         projectPath: matchedTopic.projectPath,
-        label: lastUserMsg.content.trim().slice(0, 72).replace(/\s+/g, " "),
+        label: readableAnswers(lastUserMsg.content).trim().slice(0, 72).replace(/\s+/g, " "),
       };
     }
 
@@ -142,7 +143,7 @@ export function prepareTurnMessages(turn: ChatTurnScope): Response | undefined {
                     response = `Project **${safeName}** already exists at \`${targetDir}\`. Use \`/project open ${safeName}\` to bind it.`;
                   } else {
                     // Bind to current topic + open the project window.
-                    if (matchedTopic) bindTopicToProject(matchedTopic.id, targetDir, { focus: true });
+                    if (matchedTopic) bindTopicToProject(matchedTopic.id, targetDir, { focus: true, gesture: true });
                     response = `Created project **${safeName}** at \`${targetDir}\` and bound to this topic.`;
                   }
                 }
@@ -154,7 +155,7 @@ export function prepareTurnMessages(turn: ChatTurnScope): Response | undefined {
                   response = `Project not found: \`${arg}\``;
                 } else {
                   const projectName = targetDir.split("/").pop() || arg;
-                  if (matchedTopic) bindTopicToProject(matchedTopic.id, targetDir, { focus: true });
+                  if (matchedTopic) bindTopicToProject(matchedTopic.id, targetDir, { focus: true, gesture: true });
                   response = `Opened project **${projectName}**. It is now bound to this topic.`;
                 }
               } else {

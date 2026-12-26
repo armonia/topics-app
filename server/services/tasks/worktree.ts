@@ -6,7 +6,7 @@ import type { createTasksShared } from "./shared";
 import { type Task } from "../task-shapes";
 import { TaskServiceError, VALID_EFFORT } from "./shared";
 
-export function createWorktreeMethods(db: Database, _opts: ServiceOpts, shared: ReturnType<typeof createTasksShared>): Pick<TaskService, "boardProjectForTopic" | "taskForTopic" | "bindTopic" | "recordAgentUsage" | "raiseAgentUsage" | "nodeRunOf" | "nodeRunBriefedAt" | "setNodeRun" | "nodeRunIsOpen" | "closeNodeRun" | "retiredNodeRuns" | "setModel"> {
+export function createWorktreeMethods(db: Database, _opts: ServiceOpts, shared: ReturnType<typeof createTasksShared>): Pick<TaskService, "boardProjectForTopic" | "taskForTopic" | "bindTopic" | "raiseAgentUsage" | "nodeRunOf" | "nodeRunBriefedAt" | "setNodeRun" | "nodeRunIsOpen" | "closeNodeRun" | "retiredNodeRuns" | "setModel"> {
   const {
     archiveSubtree,
     assertNoLiveDependents,
@@ -222,18 +222,6 @@ bindTopic(this: TaskService, { taskId, topicId, freshSession, ownChat }): Task {
       return rowToTask(getTaskRow(taskId));
     },
 
-recordAgentUsage({ taskId, addMs, addTokens, addCacheReadTokens }): Task {
-      const row = getTaskRow(taskId);
-      if (!row) throw new TaskServiceError("not_found", `task ${taskId} not found`);
-      const ms = Math.max(0, Math.trunc(addMs || 0));
-      const tok = Math.max(0, Math.trunc(addTokens || 0));
-      const cr = Math.max(0, Math.trunc(addCacheReadTokens || 0));
-      db.prepare(
-        "UPDATE tasks SET agent_ms = agent_ms + ?, agent_tokens = agent_tokens + ?, agent_cache_read_tokens = agent_cache_read_tokens + ?, updated_at = ? WHERE id = ?",
-      ).run(ms, tok, cr, now(), taskId);
-      return rowToTask(getTaskRow(taskId));
-    },
-
 raiseAgentUsage({ taskId, tokens, cacheReadTokens, costCents, unpricedCostTokens }): Task {
       const row = getTaskRow(taskId);
       if (!row) throw new TaskServiceError("not_found", `task ${taskId} not found`);
@@ -295,7 +283,8 @@ nodeRunBriefedAt(taskId) {
       return row?.at ?? null;
     },
 
-setNodeRun(taskId, runId, briefedAt) {
+setNodeRun(this: TaskService, taskId, runId, briefedAt) {
+      if (!runId) this.stopWork({ taskId });
       db.prepare("UPDATE tasks SET node_run_id = ?, node_run_open = ?, node_run_briefed_at = ? WHERE id = ?")
         .run(runId, runId ? 1 : 0, runId ? briefedAt ?? null : null, taskId);
     },
@@ -305,7 +294,8 @@ nodeRunIsOpen(taskId) {
       return row?.node_run_open === 1;
     },
 
-closeNodeRun(taskId) {
+closeNodeRun(this: TaskService, taskId) {
+      this.stopWork({ taskId });
       db.prepare("UPDATE tasks SET node_run_open = 0 WHERE id = ?").run(taskId);
     },
 

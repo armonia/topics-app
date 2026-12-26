@@ -391,11 +391,12 @@ test.describe("TABSHEET: the tab is the command surface", () => {
     await openTabSheet(page, chatTab);
     const tabLevel = await openSheetLevel(page, "tab");
     await tabLevel.getByTestId("tab-sheet-rename").click();
-    const field = tabLevel.getByTestId("tab-sheet-rename-input");
+    // The field opens on the tab, and the sheet is gone (LAYOUT-TITLE-03).
+    await expect(sheet).toHaveCount(0);
+    const field = page.locator(`[data-testid="pane-tab-${chatId}"]`).getByTestId("rename-field");
     await expect(field).toBeFocused();
     await field.fill(name);
     await field.press("Enter");
-    await expect(sheet).toHaveCount(0);
     await expect(page.locator(`[data-testid="pane-tab-${chatId}"]`)).toContainText(name, { timeout: 10_000 });
   });
 
@@ -560,7 +561,7 @@ test.describe("TABSHEET-04: the topic's window and the phone title open the same
       await goToApp(page);
       // The phone opens on the list: the browser is chosen from it.
       const drawer = page.locator('[data-sidebar][data-drawer="open"]');
-      const row = drawer.getByText("Browser", { exact: true }).first();
+      const row = drawer.getByText("tabsheet.test", { exact: true }).first();
       await expect(row).toBeVisible({ timeout: 30_000 });
       await row.click();
       const title = page.getByTestId("mobile-pane-title");

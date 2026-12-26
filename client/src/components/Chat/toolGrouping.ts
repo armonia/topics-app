@@ -6,9 +6,9 @@
  * per-call <ToolCallRow>. Kept free of React so it unit-tests under bun:test.
  */
 
+import { durationText } from '../../../../shared/duration';
 import type { ToolCall } from '../../types';
 import { resolveToolDetail, buildToolDisplayLabel } from './toolDetail';
-import { formatTokens as sharedFormatTokens } from '../../lib/formatTokens';
 import { isAwaitingHuman } from '../../../../shared/types';
 import { coalesceBrowserOpens, type BrowserMarker } from './browserOpens';
 import { viewOf, type ViewOpen } from './viewOpens';
@@ -185,29 +185,8 @@ export function isWhollyFailed(summary: Pick<ToolGroupSummary, 'errors' | 'total
   return summary.total > 0 && summary.errors === summary.total;
 }
 
-/** Costo in centesimi → stringa breve per la riga del tool: `$0.0012` sotto un
- *  dollaro (quattro decimali, un'azione costa poco), `$1.20` sopra. Torna ''
- *  per zero/non-finito così il chiamante può ometterlo. */
-export function formatCostCents(cents: number, locale: string = 'en'): string {
-  if (!Number.isFinite(cents) || cents <= 0) return '';
-  const usd = cents / 100;
-  const fmt = (v: number) => new Intl.NumberFormat(locale, { style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v);
-  // Never more than two decimals: a smaller figure reads as "less than a cent", the exact one is on hover.
-  return usd < 0.005 ? `<${fmt(0.01)}` : fmt(usd);
-}
-
-/** Token → stringa compatta: `1.2k`, `340`, `1.5M`. Il fallback quando il
- *  prezzo del modello non è noto. */
-export function formatTokensCompact(tokens: number): string {
-  // Variante compatta: il vuoto (non "0") quando non c'e' niente da mostrare,
-  // e un decimale solo sotto i 10k. Il resto — incluso il confine con i
-  // milioni, che qui stampava "1000k" a 999.600 — e' lib/formatTokens.
-  if (!Number.isFinite(tokens) || tokens <= 0) return '';
-  return sharedFormatTokens(tokens, { decimals: tokens < 10_000 ? 1 : 0, millionDecimals: 1 });
-}
-
 /** "Read ×5 · Edit ×3" — the counts joined for the summary header. */
-const TRANSLATED_TOOL_NAMES = new Set(['Shell', 'Sub-agent', 'Read', 'Edit', 'Write', 'Todo', 'Search', 'Fetch', 'Plan', 'Background', 'Wait']);
+const TRANSLATED_TOOL_NAMES = new Set(['Shell', 'Sub-agent', 'Read', 'Edit', 'Write', 'Todo', 'Search', 'Fetch', 'Plan', 'Background', 'Wait', 'AskUserQuestion']);
 
 /** The row name in the interface language; names without a catalogue entry stay as the tool calls them. */
 export function toolNameLabel(name: string, tr: (key: string) => string): string {
@@ -223,16 +202,11 @@ export function formatToolCounts(counts: ToolGroupSummary['counts'], tr?: (key: 
     .join(' · ');
 }
 
-/** Human duration: "0.8s" under 10s, "41s" under a minute, "1m 05s" under an
- *  hour, "1h 02m" above (seconds dropped at the hour scale). */
+/** Human duration: "0.8 s" under ten seconds, "41 s" under a minute, "1 min 05 s" under an
+ *  hour, "1 h 02" above (seconds dropped at the hour scale). */
 export function formatDurationMs(ms: number, locale: string = 'en'): string {
   if (!Number.isFinite(ms) || ms < 0) return '';
-  // The decimal separator follows the interface language: «0,9s» in Italian (CHAT-USAB-10).
-  if (ms < 10_000) return `${new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(ms / 1000)}s`;
-  const totalS = Math.round(ms / 1000);
-  if (totalS < 60) return `${totalS}s`;
-  const totalM = Math.floor(totalS / 60);
-  if (totalM < 60) return `${totalM}m ${String(totalS % 60).padStart(2, '0')}s`;
-  const h = Math.floor(totalM / 60);
-  return `${h}h ${String(totalM % 60).padStart(2, '0')}m`;
+  // The decimal separator follows the interface language: «0,9 s» in Italian (CHAT-USAB-10).
+  if (ms < 10_000) return `${new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(ms / 1000)} s`;
+  return durationText(ms, { seconds: true, round: true });
 }

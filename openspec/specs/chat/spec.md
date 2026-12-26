@@ -404,25 +404,6 @@ A rollback SHALL touch only the files THIS chat changed since the checkpoint, de
 - **THEN** the detailed checkpoint list collapses
 - **AND** only the compact bar with count and dots remains visible
 
-### Requirement: CHAT-CLOSE-01 - Archivia la chat dal messaggio finale
-
-Quando l'ultimo messaggio dell'assistente con testo dice «puoi chiuderla», senza «non
-chiuderla», senza una domanda in fondo e senza un blocco «Da decidere» (`isCloseReady`,
-`shared/close-ready.ts`), il sistema SHALL mostrare sotto il transcript il tasto «Archivia la
-chat». Il tasto SHALL essere assente con un turno aperto o lavoro in background ancora
-attivo. Il click SHALL archiviare la chat come il menu contestuale e SHALL mostrare un toast
-con «Annulla» che la ripristina.
-
-#### Scenario: Messaggio finale «Puoi chiuderla»
-- **GIVEN** l'ultimo messaggio dell'assistente dice «Puoi chiuderla.»
-- **WHEN** il turno è finito e non c'è lavoro in background
-- **THEN** compare il tasto «Archivia la chat» e il click archivia la chat con un toast «Annulla»
-
-#### Scenario: «Non chiuderla» o domanda in fondo
-- **GIVEN** l'ultimo messaggio dice «Non chiuderla: aspetta X», oppure chiude con una domanda
-- **WHEN** il turno è finito
-- **THEN** il tasto «Archivia la chat» non compare
-
 ### Requirement: CHAT-CHANGES-01 - Cosa ha toccato questa conversazione
 
 Il sistema SHALL ricavare dalle tool call di scrittura di un topic (`detail.type` `write`
@@ -2216,8 +2197,8 @@ SHALL keep passing through whole.
 ### Requirement: THINK-04 — Reasoning stored on a message renders as its own row in the transcript
 
 An assistant message that carries reasoning SHALL render it as a dedicated row
-inside the message's content, labelled as reasoning, distinct from the tool rows
-and from the prose. Reasoning persisted with the message SHALL survive to the
+inside the message's content, named as reasoning for assistive technology,
+distinct from the tool rows and from the prose. Reasoning persisted with the message SHALL survive to the
 rendered transcript, so reopening a chat shows the same stack as watching it
 stream.
 
@@ -2225,26 +2206,53 @@ stream.
 - **GIVEN** an assistant message persisted with reasoning text, two tool calls, prose and footer metadata
 - **WHEN** the topic is opened and the message renders
 - **THEN** a reasoning row SHALL be visible inside that message's content
-- **AND** it SHALL be labelled as reasoning
+- **AND** its accessible name SHALL say it is reasoning
 
 ### Requirement: THINK-07 — The reasoning stays on screen, during and after the turn
 
-A reasoning row SHALL be open while the model thinks AND after the thinking is
-over: when the next block starts, when the turn ends, and when a finished turn
-is read again from history. A finished turn that folds its work into one row
-SHALL leave the reasoning out of the fold, in sight above the answer. The body
-SHALL keep the same height cap live and settled, so the end of the thinking
-grows nothing. Only a press by the person closes it.
+Reasoning SHALL be drawn as plain muted text, with no header, no icon, no count,
+no side rule and no height cap, while the model thinks and after: when the next
+block starts, when the turn ends, and when a finished turn is read again from
+history. While it is being written a work indicator SHALL follow the text. When
+the text is shown translated, «Original» SHALL be reachable from the message
+menu (and, in a task card, above the reply).
+
+A finished turn SHALL fold only its runs of two or more tool calls that precede
+the answer, each into one closed row where the run happened. Texts and reasoning
+SHALL stay in sight, in the order they were written.
+
+The head of the turn (agent, model, duration of the whole turn, outcome) SHALL
+be said once, on its first closed row; every other row SHALL say its own
+commands alone (CHAT-USAB-01).
+
+#### Scenario: One head for many rows
+- **GIVEN** a finished turn with a model, a duration and two or more closed rows
+- **WHEN** it is read
+- **THEN** agent, model, turn duration and outcome SHALL appear on the first row only
+
+A translation that changes the height of a reasoning starting above the screen
+SHALL NOT move the text being read below it.
+
+#### Scenario: A translation lands above the reader
+- **GIVEN** a long reasoning that starts above the screen, with the answer below it
+- **WHEN** its translation arrives and is taller than the original
+- **THEN** the line of the answer on screen stays where it was
 
 #### Scenario: The reasoning is still open once the answer has started
 - **GIVEN** an assistant message whose reasoning block is followed by the answer
 - **WHEN** it renders, live or finished
 - **THEN** the reasoning body SHALL be drawn
 
-#### Scenario: A folded finished turn keeps its reasoning in sight
-- **GIVEN** a finished turn with tools, reasoning and a final answer
-- **WHEN** the turn folds its work
-- **THEN** the reasoning SHALL be among the groups shown, not among the folded ones
+#### Scenario: Plain text, whole
+- **GIVEN** a long reasoning block
+- **WHEN** it renders
+- **THEN** it SHALL show no header, icon or rule, and SHALL have no maximum height
+
+#### Scenario: A folded finished turn folds the commands alone
+- **GIVEN** a finished turn with reasoning, commentary, runs of tools and a final answer
+- **WHEN** the turn folds
+- **THEN** reasoning and texts SHALL stay shown, in their order
+- **AND** each run of two or more calls SHALL be one closed row in its place
 
 ### Requirement: CHAT-AGENTMSG-01 — A message written by an agent is drawn with its markdown
 
@@ -2315,6 +2323,28 @@ mezzo NO. Uno stop NON SHALL mai far PARTIRE ciò che è in coda.
 Un formato di coda più vecchio NON SHALL evaporare al primo caricamento del
 codice nuovo: SHALL essere adottato, e la vecchia chiave SHALL sparire dopo
 l'adozione. Un contenuto illeggibile SHALL dare una coda VUOTA, mai un errore.
+
+Ciò che la persona ha scritto SHALL vincere sulle copie che si possono
+riscaricare. Se la coda, un messaggio non consegnato o una bozza non entrano
+nello spazio del browser, SHALL uscire le copie delle board (`board-rows-cache:*`)
+e poi quelle dei messaggi (`messages-cache-*`), e la scrittura SHALL essere
+ritentata una volta. Nessun altro dato SHALL essere tolto. Le copie delle board
+SHALL stare tutte insieme entro 400.000 caratteri, con quelle usate per ultime.
+
+Una coda che non si salva SHALL restare intera in memoria, e l'avviso SHALL
+restare acceso finché è così. La scrittura SHALL essere ritentata da sola, e
+quando riesce l'avviso SHALL spegnersi senza aspettare un altro messaggio.
+
+#### Scenario: lo spazio è pieno di copie
+- **GIVEN** uno spazio del browser pieno di copie di board e di messaggi
+- **WHEN** un messaggio entra in coda
+- **THEN** SHALL essere salvato, e l'avviso NON SHALL accendersi
+
+#### Scenario: lo spazio è pieno di dati che non si possono togliere
+- **GIVEN** uno spazio pieno di bozze, impostazioni e cronologia
+- **WHEN** due messaggi entrano in coda
+- **THEN** l'avviso SHALL restare, i due messaggi SHALL restare in coda e nessun altro dato SHALL sparire
+- **AND** quando lo spazio torna, la coda SHALL salvarsi e l'avviso SHALL spegnersi da solo
 
 #### Scenario: due finestre, una coda
 - **GIVEN** una finestra che ha preso la prenotazione
@@ -4353,6 +4383,12 @@ tetto che si azzera al riavvio non è un tetto.
 - **AND** il turno che la CLI apre da sola quando quel lavoro riporta viene giudicato come ogni altro; se quel turno è vuoto e viene scartato, si giudica il turno rimasto in attesa
 - **AND** se nessun turno finisce, il ciclo fa un check-in dopo 30, 60 e 120 minuti, come Claude Code, e poi aspetta il prossimo messaggio
 
+#### Scenario: La chat aspetta una pull request
+- **GIVEN** un topic con un obiettivo attivo e un'attesa `wait_for_pr` aperta e non scaduta
+- **WHEN** un turno finisce `end_turn`
+- **THEN** il giudice NON viene interrogato e nessun turno nuovo parte, come per il lavoro in background
+- **AND** il turno che risponde all'esito dell'attesa viene giudicato come ogni altro
+
 Il tetto dei giri di tool per turno è una fine della MACCHINA, non del modello:
 il turno che lo raggiunge SHALL finire con la causa `tool-budget`, e NON SHALL
 essere trattato come un guasto del provider. Con un obiettivo attivo il giudice
@@ -6324,6 +6360,16 @@ dallo stesso controllo (builtin disabilitato, funzione readonly, BASH_ENV). Con 
 bersaglio estraneo il comando SHALL fallire senza mandare alcun segnale, con un
 messaggio che dice come fare (pid preciso, `lsof` con `-a` fra ogni filtro).
 
+Un bersaglio in più SHALL essere ammesso, per il SOLO TERM: l'orfano lasciato da
+un test di Topics, se valgono TUTTE: il padre è 1; è dello stesso utente; il
+programma o lo script che esegue (non un altro argomento), a percorso
+normalizzato, sta sotto `/tmp/topics-tt-*` (`/private/tmp` equivale); quella
+cartella non esiste più oppure nessun processo di test vivo la usa. Il preload
+dei test SHALL lasciare il suo pid in `.owner-pid`; una cartella senza quel
+segno conta come usata finché un `bun test` è vivo. Il rifiuto SHALL dire quale
+condizione è mancata. Ogni altro segnale verso un processo non dell'agente resta
+rifiutato.
+
 #### Scenario: la lista dell'incidente dell'11/12
 - **GIVEN** otto processi estranei e il comando `P=$(…); kill $P` coi loro pid
 - **WHEN** il `bash` nativo lo esegue
@@ -6343,6 +6389,16 @@ messaggio che dice come fare (pid preciso, `lsof` con `-a` fra ogni filtro).
 - **GIVEN** `sleep 300 & kill $!`
 - **WHEN** il `bash` nativo lo esegue
 - **THEN** il figlio termina e il comando riesce
+
+#### Scenario: l'orfano di un test sparito
+- **GIVEN** un processo col padre 1 il cui script stava in una cartella `/tmp/topics-tt-*` non più esistente
+- **WHEN** il `bash` nativo esegue `kill` col suo pid
+- **THEN** riesce e il processo termina
+
+#### Scenario: l'orfano di un test non basta da solo
+- **GIVEN** lo stesso orfano con `kill -9`, oppure un processo col padre vivo, oppure uno che cita `topics-tt-` solo come argomento, oppure uno la cui cartella è usata da un test vivo
+- **WHEN** il `bash` nativo esegue `kill` col suo pid
+- **THEN** fallisce, il processo è vivo e il messaggio dice la condizione mancata
 
 ### Requirement: CHAT-TOOL-08 — La riga di un comando in corso mostra le sue ultime 8 righe
 
@@ -7029,7 +7085,7 @@ Un handler WS che lancia, un frame malformato, il reload della history che falli
 
 ### Requirement: CHAT-TASK-CARD-01 — A chat sees the board cards it uses, and hears how they end
 
-A call of a card tool (`create_task`, `update_task`, `comment_task`, `get_task`, `board_create`, `board_status`, `board_review`, `board_comment`, `board_land`, bare, prefixed or through the gateway) SHALL be drawn in the transcript as a card with the card's title, its live state from the board store (backlog, todo, in progress, review, done, failed), machine, model, delivery branch, checks and preview image, and the action of that turn; a click SHALL open the card's drawer. A card the chat created or sent back to work, and that is not yet in review or done, SHALL be named in the chat's background work line and in its sidebar row. When such a card reaches review or done, or fails, the chat that opened it SHALL be woken once with the status, branch, checks, the first line of the report and the link; a repeated identical outcome SHALL wake nobody, and neither SHALL a card the chat only read. A review or done SHALL wait for a quiet stretch of 3 minutes (never more than 15 after the first) so a burst is one turn; a failure, or a review carrying a question for a person, goes after 1.5 s and takes the waiting outcomes with it.
+A call of a card tool (`create_task`, `update_task`, `comment_task`, `get_task`, `board_create`, `board_status`, `board_review`, `board_comment`, `board_land`, `review_task`, bare, prefixed or through the gateway) SHALL be drawn in the transcript as a card with the card's title (also when the call names the card by its 8-character short id), its live state from the board store (backlog, todo, in progress, review, done, failed), machine, model, delivery branch, checks and preview image, and the action of that turn; a click SHALL open the card's drawer. A card the chat created or sent back to work, and that is not yet in review or done, SHALL be named in the chat's background work line and in its sidebar row. When such a card reaches review or done, or fails, the chat that opened it SHALL be woken once with the status, branch, checks, the first line of the report and the link; a repeated identical outcome SHALL wake nobody, and neither SHALL a card the chat only read. A wake SHALL need something the chat was not told yet (a delivery, a commit the card comes back with, a red check, a question for a person, a failed or conflicting land, done, failed): queued lands, rounds of CI and merge queue of a card approved for its land, and server restarts SHALL wake nobody, because what was told is stored. A card sent back with no decision to land it, or reopened after done, SHALL wake again when it returns, even with the same delivery. An outcome that did not reach the chat (route failed, restart while it waited) SHALL NOT count as told. A failed or conflicting land SHALL wake also when it sends the card back to work, and SHALL be named in the first line. The report line SHALL skip the comments written by the chat being woken. A review or done SHALL wait for a quiet stretch of 3 minutes (never more than 15 after the first) so a burst is one turn; a failure, or a review carrying a question for a person, goes after 1.5 s and takes the waiting outcomes with it.
 
 #### Scenario: A card goes from todo to review under the reader
 - **GIVEN** a chat whose transcript holds its `create_task` call
@@ -7040,6 +7096,11 @@ A call of a card tool (`create_task`, `update_task`, `comment_task`, `get_task`,
 - **GIVEN** a card opened by a chat
 - **WHEN** it is taken to review and the same frame arrives again
 - **THEN** the chat SHALL receive exactly one message
+
+#### Scenario: An approved card goes round
+- **GIVEN** a chat already told of a delivery, and the card queued for its land
+- **WHEN** the land is queued again, the card leaves review and comes back with that delivery, or the server restarts
+- **THEN** the chat SHALL receive nothing, and SHALL be woken again by a new delivery, a red check, a question or a failed land
 
 ### Requirement: REASONING-TRANSLATE-01 — Il ragionamento si legge nella lingua della chat, e quando non si può tradurre resta l'originale
 
@@ -7263,7 +7324,7 @@ risultato nuovo.
 
 ### Requirement: CHAT-COMPACT-06 — Un agente compatta a un tetto in token, non a una frazione di 1M
 
-Sul motore nativo la chat di un agente SHALL compattare, all'inizio di un turno che porta una richiesta sua, oltre il tetto `compactAtTokens` che l'agente dichiara in `agent-engine.json` se è sotto la soglia della finestra, e SHALL tornare al tetto per 0,40/0,85. Altrove (a metà turno, nelle riprese, nei nudge e nelle sveglie, senza tetto) SHALL valere la finestra. Il tetto SHALL valere anche nel `turn-host` e non SHALL tagliare i risultati recenti dei tool.
+Sul motore nativo la chat di un agente SHALL compattare, all'inizio di un turno che porta una richiesta sua, oltre il tetto `compactAtTokens` che l'agente dichiara in `agent-engine.json` se è sotto la soglia della finestra, e SHALL tornare al tetto per 0,40/0,85. Altrove (a metà turno, nelle riprese, nei nudge e nelle sveglie, senza tetto) SHALL valere la finestra. Il tetto SHALL valere anche nel binario Rust `turn-host` e non SHALL tagliare i risultati recenti dei tool.
 
 #### Scenario: una chat da 300k su una finestra da 1M
 

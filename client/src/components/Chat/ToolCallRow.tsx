@@ -7,6 +7,7 @@ import type { ToolCall, ToolUserResponse } from '../../types';
 import type { PlanDecisionHandler } from './planDetection';
 import { resolveToolDetail, buildToolDisplayLabel } from './toolDetail';
 import { runningShellOutput } from './runningShellTail';
+import { RowSummary } from './RowSummary';
 import { SilentShellStatus } from './SilentShellStatus';
 import { ToolCardBody } from './ToolCards';
 import { spawnRefusal } from './subagentResult';
@@ -16,7 +17,10 @@ import { isEmptySubAgent, workKindOf } from './workKind';
 import { ToolPermissionRow } from './ToolPermissionRow';
 import { QuestionAnswerCard, QuestionAnswerRecap } from './QuestionAnswer';
 import type { AskedQuestion } from './questionAnswers';
-import { formatDurationMs, formatCostCents, formatTokensCompact, toolNameLabel } from './toolGrouping';
+import { TurnHeaderContext } from './turnHeaderContext';
+import { useUsageText } from '../../state/quotaRate';
+import { shortTokens } from '../../lib/formatTokens';
+import { formatDurationMs, toolNameLabel } from './toolGrouping';
 import { chatApi } from '../../lib/api';
 import { DeckAskContext } from './deckAskContext';
 import { editedPlanFrom, isActionsPanel, planDecisionFrom } from '../../../../shared/plan-decision';
@@ -34,8 +38,8 @@ import { isCommandCall } from '../../../../shared/agent-action';
 import { FindToolIdContext, useFindFocusTool } from '../../state/chatFindFocus';
 import { CHAT_BOTTOM_GUTTER_PX, COMPOSER_HEIGHT_PROPERTY } from './useComposerDock';
 import { startVisibleInterval } from '../../state/documentVisibility';
-import { FadedText } from './FadedText';
 import { useLearnedPhrases } from '../../state/toolPhraseFallback';
+import { useCardNamedByTitle } from '../../lib/boardTasksStore';
 
 /**
  * Where a `scrollIntoView` of the row lands (the row a failure badge opened):
@@ -191,6 +195,8 @@ function useIsTextCut(ref: RefObject<HTMLElement | null>, text: string | undefin
 export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionKey, messageId, onPlanDecision, highlighted }: Props) {
   useLearnedPhrases(); // a model-written tool phrase arriving re-renders the row with its sentence and icon
   const tr = useT(), locale = useLocale();
+  const usageText = useUsageText();
+  const { metered, onPlan = true } = useContext(TurnHeaderContext) ?? {};
   const rowRef = useRef<HTMLDivElement>(null);
   const settledMetricClass = useSettledMetricClass('tool');
   // The row the failure badge opened the group on opens itself, so the error
@@ -245,7 +251,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
   const wholeCall = fetched?.args ? { ...shownCall, args: fetched.args } : shownCall;
   const baseDetail = resolveToolDetail(wholeCall);
   const detail = fetched?.detail ? { ...baseDetail, ...fetched.detail } : baseDetail;
-  const display = buildToolDisplayLabel(detail, toolCall.name);
+  const display = useCardNamedByTitle(detail, buildToolDisplayLabel(detail, toolCall.name));
   const summaryRef = useRef<HTMLSpanElement>(null);
   const summaryCut = useIsTextCut(summaryRef, display.summary);
   const Icon = iconForCall(toolCall.name, detail);
@@ -455,20 +461,14 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
   const emptyReason = hasBody
     ? undefined
     : detail.type === 'skill'
-      ? 'Nessuna istruzione registrata per questa skill: la chiamata è anteriore alla correzione che le raccoglie. Dalla prossima si apre.'
-      : 'Niente da mostrare: questa azione non ha né argomenti né risultato.';
+      ? tr('names.skillNotRecorded')
+      : tr('names.nothingToShow');
 
-  // Costo/token dell'azione: preferisci il prezzo (modello noto), altrimenti i
-  // token come fallback. Il title esplicita cos'è, così non si confonde con la
-  // durata accanto.
-  const costFromCents = typeof toolCall.costCents === 'number' ? formatCostCents(toolCall.costCents, locale) : '';
-  const costFromTokens = typeof toolCall.tokens === 'number' ? formatTokensCompact(toolCall.tokens) : '';
-  const costLabel = costFromCents || (costFromTokens ? `${costFromTokens} tok` : '');
-  const costTitle = costFromCents
-    ? `Costo di questa azione${costFromTokens ? ` · ${costFromTokens} token` : ''} · la chiamata che l'ha decisa`
-    : costFromTokens
-      ? `${costFromTokens} token attribuiti a questa azione`
-      : undefined;
+  // What this action took, in the unit every surface uses; the title says it is the action's, not the turn's.
+  const costLabel = usageText({ listCents: onPlan ? toolCall.costCents : null, costCents: toolCall.costCents, metered, tokens: toolCall.tokens });
+  const costTitle = costLabel
+    ? tr('chat.tool.usageTitle', { tokens: toolCall.tokens ? tr('usage.tokens', { n: shortTokens(toolCall.tokens, locale) }) : '' }).trim()
+    : undefined;
 
   // The header's content, the same in the button (a row with a body) and in
   // the plain row (nothing to open).
@@ -501,7 +501,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
             data-testid="tool-call-name"
             className={`flex-shrink-0 max-w-[55%] truncate font-medium ${isRunning ? 'text-primary' : isError ? 'text-red-500' : 'text-app-text'}`}
           >
-            {label ?? toolNameLabel(display.name, tr)}
+            {label ?? toolNameLabel(isQuestionTool ? 'AskUserQuestion' : display.name, tr)}
           </span>
           {display.summary && isSubAgent && (
             <span
@@ -514,11 +514,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
             </span>
           )}
           {display.summary && !isSubAgent && (
-            <span className="min-w-0 flex items-baseline text-mini text-app-text-secondary font-mono" title={display.tooltip}>
-              <span className="flex-shrink-0">(</span>
-              <span ref={summaryRef} className="truncate"><FadedText text={display.summary} live={!!toolCall.inputStreaming} /></span>
-              <span className="flex-shrink-0">)</span>
-            </span>
+            <RowSummary detail={detail} display={display} summaryRef={summaryRef} streaming={!!toolCall.inputStreaming} />
           )}
         </span>
         {/* The chevron is a hover/focus cue, hidden until the row is hovered or

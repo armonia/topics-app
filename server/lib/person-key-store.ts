@@ -32,14 +32,33 @@ function personKeyPath(home: string = topicsHome()): string {
 
 const P256_KEY_PREFIX = Buffer.from("3059301306072a8648ce3d020106082a8648ce3d030107034200", "hex");
 
+// The Ed25519 points of order 1, 2, 4 and 8, with the two non-canonical spellings of them (y >= p); the list
+// libsodium refuses. The top bit of the last byte is the sign of x, so each entry covers two encodings.
+const SMALL_ORDER_POINTS = new Set([
+  "0000000000000000000000000000000000000000000000000000000000000000",
+  "0100000000000000000000000000000000000000000000000000000000000000",
+  "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+  "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+  "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+  "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+  "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+]);
+
+/** Against such a key one fixed signature verifies any message: it proves nothing about who signed. */
+function hasSmallOrder(raw: Buffer): boolean {
+  const y = Buffer.from(raw);
+  y[31]! &= 0x7f;
+  return SMALL_ORDER_POINTS.has(y.toString("hex"));
+}
+
 /**
  * The raw key as a verifying key: 32 bytes are Ed25519, 64 bytes (x then y) are P-256 as the Secure
- * Enclave exports them. Null for anything else.
+ * Enclave exports them. Null for anything else, an Ed25519 key of small order included.
  */
 export function toPublicKey(rawBase64: string): KeyObject | null {
   try {
     const raw = Buffer.from(rawBase64.trim(), "base64");
-    if (raw.length === 32) return createPublicKey({ key: Buffer.concat([ED25519_KEY_PREFIX, raw]), format: "der", type: "spki" });
+    if (raw.length === 32) return hasSmallOrder(raw) ? null : createPublicKey({ key: Buffer.concat([ED25519_KEY_PREFIX, raw]), format: "der", type: "spki" });
     if (raw.length === 64) return createPublicKey({ key: Buffer.concat([P256_KEY_PREFIX, Buffer.from([4]), raw]), format: "der", type: "spki" });
     return null;
   } catch { return null; }
@@ -107,19 +126,34 @@ function ownedAndClosed(path: string, kind: "file" | "dir"): boolean {
   } catch { return false; }
 }
 
+/** The text at `path`, only when file and folder are root-owned and closed. */
+function readClosed(path: string): string | null {
+  if (!ownedAndClosed(path, "file") || !ownedAndClosed(dirname(path), "dir")) return null;
+  try { return readFileSync(path, "utf8").trim(); } catch { return null; }
+}
+
+/** The person confirmed the prompt and the file still does not say what they confirmed. */
+export class RootFileNotWritten extends Error {}
+
+/** «Done» is what the file says, never how the prompt ended: the file is read back. */
+async function installAndReadBack(install: RootInstaller, path: string, content: string, prompt?: string): Promise<void> {
+  await install(path, content, prompt);
+  if (readClosed(path) !== content) throw new RootFileNotWritten("the administrator prompt was confirmed but the file was not written: nothing changed, try again");
+}
+
 function rootStore(path: string, install: RootInstaller | null): PublicKeyStore {
   return {
     read() {
-      if (!ownedAndClosed(path, "file") || !ownedAndClosed(dirname(path), "dir")) return null;
       try {
-        const raw = readFileSync(path, "utf8").trim();
+        const raw = readClosed(path);
+        if (raw === null) return null;
         // Only the Secure Enclave curve is accepted here: a 32-byte Ed25519 key is a software key.
         return Buffer.from(raw, "base64").length === 64 && toPublicKey(raw) ? { raw } : null;
       } catch { return null; }
     },
     async write(raw) {
       if (!install) throw new Error("no way to install the key behind an administrator prompt on this system");
-      await install(path, raw);
+      await installAndReadBack(install, path, raw);
     },
   };
 }
@@ -137,16 +171,37 @@ export function adminPromptText(rawKey: string): string {
   return `Topics: register the key that signs your actions. Key fingerprint ${keyFingerprint(rawKey)}`;
 }
 
-export const installBehindAdminPrompt: RootInstaller = async (path, rawKey, prompt) => {
-  if (process.platform !== "darwin") throw new Error("the administrator prompt exists only on macOS");
-  if (!/^[A-Za-z0-9+/=_:,.-]+$/.test(rawKey) || (prompt !== undefined && !/^[A-Za-z0-9 .,:()-]+$/.test(prompt)) || /["'\\$`\n]/.test(path)) throw new Error("unsafe key or path");
-  const dir = dirname(path);
-  const tmp = `${dir}/.person-key.tmp`;
-  const shell = `mkdir -p "${dir}" && printf '%s\\n' '${rawKey}' > "${tmp}" && chown root:wheel "${tmp}" && chmod 644 "${tmp}" && chmod 755 "${dir}" && mv -f "${tmp}" "${path}"`;
-  const script = `do shell script "${shell.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}" with prompt "${prompt ?? adminPromptText(rawKey)}" with administrator privileges`;
-  const proc = Bun.spawn({ cmd: ["/usr/bin/osascript", "-e", script], stdout: "ignore", stderr: "ignore", timeout: 120_000 });
-  if ((await proc.exited) !== 0) throw new Error("the administrator prompt was not confirmed");
-};
+/** How long the prompt may stay unanswered: far longer than typing a password, so it never cuts a confirmed install. */
+const PROMPT_LIMIT_MS = 15 * 60_000;
+
+/** How `osascript` is started; tests stand in for it. */
+type SpawnPrompt = (options: { cmd: string[]; stdout: "ignore"; stderr: "ignore"; timeout: number }) => { exited: Promise<number> };
+
+/**
+ * The installer behind the macOS prompt. The limit on the process also counts the wait for the password, so it
+ * is long; a prompt left open ends by itself and no longer holds back the next one. One prompt at a time.
+ */
+export function adminPromptInstaller(spawn: SpawnPrompt = (options) => Bun.spawn(options), platform: string = process.platform): RootInstaller {
+  let open = false;
+  return async (path, rawKey, prompt) => {
+    if (platform !== "darwin") throw new Error("the administrator prompt exists only on macOS");
+    if (!/^[A-Za-z0-9+/=_:,.-]+$/.test(rawKey) || (prompt !== undefined && !/^[A-Za-z0-9 .,:()-]+$/.test(prompt)) || /["'\\$`\n]/.test(path)) throw new Error("unsafe key or path");
+    if (open) throw new Error("an administrator prompt is already open on the Mac");
+    const dir = dirname(path);
+    const tmp = `${dir}/.person-key.tmp`;
+    // A temporary file left behind goes first, and a failed step takes its own with it.
+    const steps = `mkdir -p "${dir}" && rm -f "${tmp}" && printf '%s\\n' '${rawKey}' > "${tmp}" && chown root:wheel "${tmp}" && chmod 644 "${tmp}" && chmod 755 "${dir}" && mv -f "${tmp}" "${path}"`;
+    const shell = `${steps} || { rm -f "${tmp}"; exit 1; }`;
+    const script = `do shell script "${shell.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}" with prompt "${prompt ?? adminPromptText(rawKey)}" with administrator privileges`;
+    open = true;
+    try {
+      const proc = spawn({ cmd: ["/usr/bin/osascript", "-e", script], stdout: "ignore", stderr: "ignore", timeout: PROMPT_LIMIT_MS });
+      if ((await proc.exited) !== 0) throw new Error("the administrator prompt was not confirmed");
+    } finally { open = false; }
+  };
+}
+
+export const installBehindAdminPrompt: RootInstaller = adminPromptInstaller();
 
 let rootInstaller: RootInstaller | null = process.platform === "darwin" ? installBehindAdminPrompt : null;
 /** @internal tests stand in for the person who confirms the prompt (or does not). */
@@ -162,16 +217,14 @@ export function rootFolder(): string | null {
 export function readRootFile(name: string): string | null {
   const dir = rootFolder();
   if (!dir) return null;
-  const path = join(dir, name);
-  if (!ownedAndClosed(path, "file") || !ownedAndClosed(dir, "dir")) return null;
-  try { return readFileSync(path, "utf8").trim(); } catch { return null; }
+  return readClosed(join(dir, name));
 }
 
 /** Writes a root-owned file of the folder, behind the administrator prompt. Throws when the person does not confirm. */
 export async function writeRootFile(name: string, content: string, prompt: string): Promise<void> {
   const dir = rootFolder();
   if (!dir || !rootInstaller) throw new Error("no way to install a root-owned file on this system");
-  await rootInstaller(join(dir, name), content, prompt);
+  await installAndReadBack(rootInstaller, join(dir, name), content, prompt);
 }
 
 /** The store this server uses: the root-owned file where the anchor is on, else one file in the home. */

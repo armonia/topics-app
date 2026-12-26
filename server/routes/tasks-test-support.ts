@@ -16,7 +16,7 @@ import { mintSessionToken, SESSION_TOKEN_HEADER } from "../lib/session-token";
 import { topicsHome } from "../services/daemon-state";
 import { writeWorkflowRules } from "../services/board-workflow";
 import type { CiPhaseMode } from "../../shared/workflow";
-import { TASKS_DDL, TASKS_FK_STUBS_DDL, TASK_LABELS_DDL } from "../db/test-schema";
+import { FAULT_REPORTERS_DDL, STEP_OWNERS_DDL, TASKS_DDL, TASKS_FK_STUBS_DDL, TASK_LABELS_DDL, TASK_WORK_MARKS_DDL } from "../db/test-schema";
 
 export function freshDb(): Database {
   const db = new Database(":memory:");
@@ -43,9 +43,12 @@ export function freshDb(): Database {
     updated_at TEXT NOT NULL
   )`);
   db.run(TASKS_DDL);
+  db.run(FAULT_REPORTERS_DDL);
+  for (const statement of STEP_OWNERS_DDL.split(";")) db.run(statement);
   db.run(TASKS_FK_STUBS_DDL);
   db.run("CREATE TABLE IF NOT EXISTS scheduled_review_outcomes (id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT NOT NULL, commit_sha TEXT, outcome TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', at TEXT NOT NULL)");
   db.run(TASK_LABELS_DDL); // migration 100 — rowToTask la legge per OGNI task
+  db.run(TASK_WORK_MARKS_DDL);
   db.run(`CREATE UNIQUE INDEX idx_tasks_claude_task_id ON tasks(claude_task_id) WHERE claude_task_id IS NOT NULL`);
   db.run(`CREATE TABLE board_settings (
     project_id TEXT PRIMARY KEY, require_approval_for_done INTEGER DEFAULT 0,
@@ -56,7 +59,7 @@ export function freshDb(): Database {
     dispatch_idle_min INTEGER NOT NULL DEFAULT 5,
     dispatch_auto_merge INTEGER NOT NULL DEFAULT 0,
     delegate_sight_ok INTEGER NOT NULL DEFAULT 0,
-    max_agents_auto INTEGER, review_checks TEXT
+    max_agents_auto INTEGER, review_checks TEXT, dispatch_model TEXT, dispatch_fallback_order TEXT
   )`);
   db.run(`CREATE TABLE task_comments (
     id TEXT PRIMARY KEY, task_id TEXT NOT NULL, author TEXT NOT NULL DEFAULT 'user',
@@ -66,7 +69,9 @@ export function freshDb(): Database {
     message_id TEXT,
     origin TEXT CHECK (origin IN ('interface', 'mcp', 'api', 'system')),
     -- migration 20260912081500: this row is a NOTE, not a reply.
-    quiet INTEGER CHECK (quiet IN (0, 1))
+    quiet INTEGER CHECK (quiet IN (0, 1)),
+    -- migration 20261222185629: a note between agents.
+    agent_note INTEGER CHECK (agent_note IN (0, 1)) DEFAULT NULL
   )`);
   db.run(`CREATE TABLE approvals (
     id TEXT PRIMARY KEY, task_id TEXT NOT NULL, requested_by TEXT NOT NULL,
@@ -160,7 +165,9 @@ export function makeCtx(
  * `{}`) or use `rawCall` to play an automation.
  */
 export function call(router: RouteHandler, method: string, path: string, body?: unknown, headers?: HeadersInit) {
-  const fromInterface = headers === undefined && method === "POST" && /^\/api\/boards\/[^/]+\/tasks$/.test(path);
+  // What only the app sends: a card created on the board, and the board's merge switch (a person's).
+  const fromInterface = headers === undefined && ((method === "POST" && /^\/api\/boards\/[^/]+\/tasks$/.test(path))
+    || (method === "PATCH" && /^\/api\/boards\/[^/]+\/settings$/.test(path) && !!body && typeof body === "object" && "dispatchAutoMerge" in body));
   const base = fromInterface ? { "X-Topics-Action-Origin": "interface" } : headers;
   return rawCall(router, method, path, body, withOwnSessionToken(path, base));
 }
@@ -186,4 +193,20 @@ export function rawCall(router: RouteHandler, method: string, path: string, body
   if (body !== undefined) init.body = JSON.stringify(body);
   const req = new Request(`http://x${path}`, init);
   return Promise.resolve(router(req, new URL(req.url), new URL(req.url).pathname, method));
+}
+
+/**
+ * The independent reviewer has already cleared every delivered commit with a green bar: an automatic
+ * land needs that verdict (KANBAN-RECON-03), and the tests of the land itself are not about it.
+ */
+export function stubIndependentVerdict(db: Database): void {
+  db.run(`CREATE TRIGGER stub_independent_verdict AFTER UPDATE ON tasks
+    WHEN NEW.checks_state = 'pass' AND NEW.delivery_commit IS NOT NULL AND NEW.checks_json IS NOT NULL
+      AND instr(NEW.checks_json, 'scheduled-review:' || lower(substr(NEW.delivery_commit, 1, 8))) = 0
+    BEGIN
+      UPDATE tasks SET checks_json = json_insert(checks_json, '$[#]', json_object(
+        'name', 'review', 'cmd', 'scheduled-review:' || lower(substr(NEW.delivery_commit, 1, 8)),
+        'ok', json('true'), 'code', 0, 'ms', 0, 'timedOut', json('false'), 'tail', ''))
+      WHERE id = NEW.id;
+    END`);
 }

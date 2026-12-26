@@ -782,6 +782,11 @@ describe("the server boot wires the land through declaredDeliveryFor and nothing
     expect(block).toMatch(/declaredDelivery:\s*declaredDeliveryFor\(/);
   });
 
+  // @covers LAND-23
+  test("approvedAt is the clock of the last real approval", () => {
+    expect(block).toMatch(/approvedAt:\s*\(taskId\)\s*=>\s*lastApprovalAt\(ctx\.db, taskId\)/);
+  });
+
   test("declaredDelivery reads no branch column itself", () => {
     // `ownBranches` above it names the card's branches on purpose (06bf57c1):
     // only the delivery pointer has to come from declaredDeliveryFor.

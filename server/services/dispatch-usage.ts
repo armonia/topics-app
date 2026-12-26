@@ -2,7 +2,7 @@
 //
 // PERCHÉ NON BASTA LA TRASCRIZIONE DEL PADRE. `tasks.agent_tokens` nasce da una
 // differenza: il dispatcher legge il consumo della sessione all'inizio del
-// turno e alla fine, e scrive la differenza sulla card (`recordAgentUsage`). La
+// turno e alla fine, e scrive la differenza sulla card (`raiseAgentUsage`). La
 // lettura era «il .jsonl di QUELLA sessione», e reggeva finché la sessione del
 // task era anche quella che faceva il lavoro.
 //

@@ -19,7 +19,7 @@ import { parseTaskPatch } from "./task-patch";
 import { updateAppSettings } from "../services/app-settings";
 import { closeDatabase, initDatabase } from "../db";
 import { createTaskService, type TaskService } from "../services/tasks";
-import { freshDb, makeCtx, call } from "./tasks-test-support";
+import { freshDb, makeCtx, call, stubIndependentVerdict } from "./tasks-test-support";
 import type { TaskFile } from "../../shared/task-labels";
 
 const MERGED = {
@@ -42,6 +42,7 @@ interface Knobs {
 }
 
 let sweep: (() => Promise<number>) | null = null;
+let relaunch: (projectId: string, taskId: string) => Promise<void>;
 /** The land queue answers `skipped` (the branch fell behind main): the card stays in review. */
 let skip = false;
 
@@ -53,7 +54,7 @@ describe("a delivery that needs no one lands itself", () => {
   let merges: Array<{ taskId: string; delivery: unknown }>;
   const cwd = mkdtempSync(join(tmpdir(), "tasks-autoland-"));
 
-  beforeEach(() => { db = freshDb(); svc = createTaskService(db); broadcasts = []; merges = []; skip = false; });
+  beforeEach(() => { db = freshDb(); stubIndependentVerdict(db); svc = createTaskService(db); broadcasts = []; merges = []; skip = false; });
   afterAll(() => { rmSync(cwd, { recursive: true, force: true }); });
 
   async function deliver(k: Knobs = {}, patch: Record<string, unknown> = {}, how: { global?: boolean } = {}) {
@@ -72,7 +73,7 @@ describe("a delivery that needs no one lands itself", () => {
       markLandPending: (taskId: string) => k.onQueued?.(taskId),
       liveTurnCount: k.turns,
       autoLandPollMs: 5,
-      onAutoLand: (api: { sweepAutoLand: () => Promise<number> }) => { sweep = api.sweepAutoLand; },
+      onAutoLand: (api: { sweepAutoLand: () => Promise<number>; relaunchLand: typeof relaunch }) => { sweep = api.sweepAutoLand; relaunch = api.relaunchLand; },
       autoMerge: {
         tryMerge: async (taskId: string, _t: string, delivery: { beforeMerge?: (sha: string) => Promise<string | null>; commit: string | null }) => {
           // What the real one does under its chain: the world may move while it fetches, and the last look is asked right before the merge.
@@ -165,6 +166,24 @@ describe("a delivery that needs no one lands itself", () => {
     expect(bounced(after)).toBe(false);
     expect(after.task.status).toBe("review");
   }, 30_000);
+
+  // A green card the cap refused to send back: the sweep must not read "still in review and green" as "land it".
+  // @covers KANBAN-REVIEW-BOUNCE-01
+  for (const [name, priorBounces, lands] of [["under the cap", 0, true], ["held by the bounce cap", 3, false]] as const) {
+    test(`the sweep and a green card ${name}: ${lands ? "it lands" : "it is not merged"}`, async () => {
+      const d = await deliver({ autoMerge: false });
+      for (let i = 0; i < priorBounces; i++) {
+        db.prepare("INSERT INTO task_comments (id, task_id, author, content, kind, created_at) VALUES (?, ?, 'agent:x', 'review→in_progress', 'status', ?)")
+          .run(`bounce-${i}`, d.id, "2026-11-09T10:00:00.000Z");
+      }
+      if (priorBounces) expect(svc.reviewDecision({ taskId: d.id, by: "agent:x", decision: "reject" }).status).toBe("review");
+      svc.updateBoardSettings(d.read().task.projectId, { dispatchAutoMerge: true });
+      await sweep!();
+      await Bun.sleep(80);
+      expect(merges.map((m) => m.taskId)).toEqual(lands ? [d.id] : []);
+      expect(d.read().task.status).toBe(lands ? "done" : "review");
+    }, 30_000);
+  }
 
   test("a delivery that touches only documents is a decision: it stays in review", async () => {
     const d = await deliver({ files: [{ path: "docs/piano.md", added: true }] });
@@ -300,6 +319,35 @@ describe("a delivery that needs no one lands itself", () => {
     await sweep!(); await Bun.sleep(40);
     await sweep!(); await Bun.sleep(40);
     expect(merges.length).toBe(1);
+  }, 30_000);
+
+  test("a decided land that fell is asked again through its own door, never for a card marked \"no\"", async () => {
+    skip = true;
+    const d = await deliver();
+    expect(merges.length).toBe(1);
+    const { projectId } = d.read().task;
+    const decided = (who: "auto" | "human", more = "") => db.run(`UPDATE tasks SET land_intent = ?${more} WHERE id = ?`, [who, d.id]);
+    await expect(relaunch(projectId, d.id)).rejects.toThrow("nobody asked");
+    for (const who of ["auto", "human"] as const) {
+      decided(who, ", auto_merge_intent = 'no'");
+      await expect(relaunch(projectId, d.id)).rejects.toThrow("approval");
+    }
+    // Automatic: the automatic land decides again, with all its rules.
+    decided("auto", ", auto_merge_intent = 'board', checks_commit = 'aaaaaaa1'");
+    await expect(relaunch(projectId, d.id)).rejects.toThrow("refused");
+    expect(merges.length).toBe(1);
+    decided("auto", ", checks_commit = 'abc1234'");
+    await relaunch(projectId, d.id);
+    await Bun.sleep(80);
+    expect(merges.length).toBe(2);
+    expect(d.read().task.landIntent).toBe("auto");
+    // A person's: it goes on as that person decided it, on a board with no CI phase too.
+    skip = false;
+    decided("human");
+    await relaunch(projectId, d.id);
+    await Bun.sleep(80);
+    expect(merges.length).toBe(3);
+    expect(d.read().task.status).toBe("done");
   }, 30_000);
 
   test("the global coordinator's door lands a green invisible delivery too", async () => {

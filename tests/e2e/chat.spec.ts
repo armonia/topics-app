@@ -227,9 +227,10 @@ test.describe.serial("Chat", () => {
     // di autonomia, e questo è il controllo che lo porta. C'erano due modi di
     // chiederlo — un flag di prompt in localStorage e questo, che passa
     // `--permission-mode plan` alla CLI — e solo il secondo veniva rispettato.
+    // The permission policy label shows only when the chat leaves the default.
     await expect(
       page.getByRole("button", { name: /Autonomia/ })
-    ).toBeVisible({ timeout: 5_000 });
+    ).toHaveCount(0);
     await expect(
       page.getByRole("button", { name: /Invia il messaggio/ })
     ).toBeVisible({ timeout: 5_000 });
@@ -896,34 +897,21 @@ test.describe("Conversation pack (CHAT-CONV)", () => {
     }
   });
 
-  test("CHAT-CONFIG: l'autonomia è SEMPRE in vista nel composer, e di base la chat agisce", async ({ page, request }) => {
-    // Il permesso che decide se un agente può toccare i tuoi file stava solo nel
-    // modale delle impostazioni, dietro un tasto destro su una tab. Ed era stato
-    // tolto da questa superficie quando non faceva niente: adesso fa, quindi
-    // torna dov'è la mano di chi scrive — e si legge SENZA aprire nulla, perché
-    // la differenza fra «fa e basta» e «prima chiede» non si scopre in un menu.
+  test("CHAT-CONFIG: the composer no longer carries the autonomy picker; a new chat acts by default", async ({ page, request }) => {
+    // The picker moved to topic settings and the Settings page; the composer only
+    // shows a label when the topic overrides the default policy.
     const topic = await createTopic(request, `E2E-Autonomy-${Date.now()}`);
     try {
       await goToApp(page);
       await openTopic(page, new RegExp(topic.name));
-
-      const picker = page.getByTestId("composer-autonomy");
-      await expect(picker, "il livello si legge dal composer, chiuso").toBeVisible({ timeout: 10_000 });
-      // Di base la chat AGISCE: un topic nuovo non nasce più bloccato in plan
-      // mode (migration 081 + l'insert che non scrive più 'ask' d'ufficio).
-      await expect(picker).toHaveAttribute("data-level", "auto-apply");
-      await expect(picker).toContainText("Agisce");
-
-      // Si cambia da qui, e il valore è quello vero del topic.
-      await picker.click();
-      await page.getByTestId("composer-autonomy-ask").click();
-      await expect(picker).toHaveAttribute("data-level", "ask");
+      await expect(page.getByTestId("composer-add-menu")).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByTestId("composer-autonomy")).toHaveCount(0);
       await expect
         .poll(async () => {
           const body = await (await request.get(`${E2E_BASE}/api/topics`)).json();
           return body?.topics?.[topic.id]?.autonomyLevel;
-        }, { message: "la scelta è persistita", timeout: 5_000 })
-        .toBe("ask");
+        }, { message: "a new topic acts by default", timeout: 5_000 })
+        .toBe("auto-apply");
     } finally {
       await deleteTopic(request, topic.id);
     }

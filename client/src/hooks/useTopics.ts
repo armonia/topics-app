@@ -1,7 +1,10 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { whenArrivalsOpen } from '../state/tabArrivals';
 import { pruneBrowserHistory } from '../lib/browserHistoryPrune';
 import type { Topic, CreateTopicRequest, UpdateTopicRequest } from '../types';
 import { ApiError, topicsApi } from '../lib/api';
+import { whenIdle } from '../lib/whenIdle';
+import type { GestureOptions } from '../lib/shell/personGesture';
 import { createThrottledLocalWriter } from '../lib/throttledLocalWrite';
 import { useRefMirror } from './useRefMirror';
 import {
@@ -22,6 +25,7 @@ import {
 import { hydrateTopicPreviews } from '../state/topicPreviews';
 import { shouldRetryTopicsLoad, topicsRetryDelayMs } from './topicsRetry';
 import { markRowLeaving, topicRowExitKey } from '../lib/rowExit';
+import { isInProject } from '../state/projectRoots';
 
 /**
  * The caches of this hook go through a throttled writer, and it is not a
@@ -58,23 +62,6 @@ function dropLegacyArchivedCache(): void {
     localStorage.removeItem(ARCHIVED_CACHE_KEY);
   } catch {
     // Storage can refuse the call; the copy is dead weight, not state.
-  }
-}
-
-/**
- * When the archive is asked for after the first live list: at the browser's
- * next idle moment, and no later than this. WebKit (the desktop shell) has no
- * `requestIdleCallback`, so there the wait is the fallback alone - after the
- * first frame, which is all the boot path needs.
- */
-const ARCHIVE_IDLE_TIMEOUT_MS = 3000;
-const ARCHIVE_IDLE_FALLBACK_MS = 1500;
-
-function whenIdle(fn: () => void): void {
-  if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
-    window.requestIdleCallback(fn, { timeout: ARCHIVE_IDLE_TIMEOUT_MS });
-  } else {
-    setTimeout(fn, ARCHIVE_IDLE_FALLBACK_MS);
   }
 }
 
@@ -200,7 +187,11 @@ export function useTopics() {
     if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
   }, []);
 
+  /** Readings of the list, in the order they were asked for: an older one that answers last is dropped. */
+  const readingRef = useRef({ asked: 0, applied: 0 });
+
   const loadTopics = useCallback(async () => {
+    const reading = ++readingRef.current.asked;
     try {
       setLoading(true);
       setError(null);
@@ -213,6 +204,9 @@ export function useTopics() {
       } finally {
         clearTimeout(timer);
       }
+      // The boot reading and the one of the first open can overlap on a slow line.
+      if (reading < readingRef.current.applied) return;
+      readingRef.current.applied = reading;
       knownRef.current.live = true;
       // The server answered: the retry ladder starts over, so the next failure
       // waits three seconds and not a minute.
@@ -299,10 +293,10 @@ export function useTopics() {
     }
   }, []);
 
-  const updateTopic = useCallback(async (id: string, data: UpdateTopicRequest): Promise<Topic | null> => {
+  const updateTopic = useCallback(async (id: string, data: UpdateTopicRequest, options?: GestureOptions): Promise<Topic | null> => {
     try {
       setError(null);
-      const topic = await topicsApi.update(id, data);
+      const topic = await topicsApi.update(id, data, options);
       setBuckets(prev => upsertTopics(prev, [topic]));
       return topic;
     } catch (err) {
@@ -345,7 +339,7 @@ export function useTopics() {
       const now = new Date().toISOString();
       const changed: Topic[] = [];
       for (const topic of [...Object.values(prev.live), ...Object.values(prev.archived)]) {
-        if (topic.projectPath === projectPath) changed.push({ ...topic, archived: to, updatedAt: now });
+        if (isInProject(topic.projectPath, projectPath)) changed.push({ ...topic, archived: to, updatedAt: now });
       }
       return upsertTopics(prev, changed);
     };
@@ -353,9 +347,17 @@ export function useTopics() {
       setError(null);
       // Optimistic update: immediately set archived flag on all matching topics
       setBuckets(prev => flipProject(prev, archived));
-      const result = await topicsApi.bulkArchive(projectPath, archived);
-      // Reconcile with server response
-      setBuckets(prev => upsertTopics(prev, result.topics));
+      // The server matches the folder exactly: the project's worktrees are asked for one by one.
+      const known = bucketsRef.current;
+      const folders = new Set([projectPath]);
+      for (const topic of [...Object.values(known.live), ...Object.values(known.archived)]) {
+        if (topic.projectPath && isInProject(topic.projectPath, projectPath)) folders.add(topic.projectPath);
+      }
+      for (const folder of folders) {
+        const result = await topicsApi.bulkArchive(folder, archived);
+        // Reconcile with server response
+        setBuckets(prev => upsertTopics(prev, result.topics));
+      }
       return true;
     } catch (err) {
       console.error('Failed to archive project:', err);
@@ -364,7 +366,7 @@ export function useTopics() {
       setError(err instanceof Error ? err.message : 'Failed to archive project');
       return false;
     }
-  }, []);
+  }, [bucketsRef]);
 
   const linkTopics = useCallback(async (id: string, targetId: string): Promise<boolean> => {
     try {
@@ -406,7 +408,7 @@ export function useTopics() {
   // Apply a topic update from WebSocket (cross-window sync). The flag decides
   // the half: a `topic:archived` for a chat closed elsewhere moves it over.
   const applyTopicFromWS = useCallback((topic: Topic) => {
-    setBuckets(prev => upsertTopics(prev, [topic]));
+    whenArrivalsOpen(() => setBuckets(prev => upsertTopics(prev, [topic])));
   }, []);
 
   useEffect(() => {

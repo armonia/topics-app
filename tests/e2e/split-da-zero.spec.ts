@@ -59,10 +59,16 @@ async function openBeside(page: Page, name: string, side: RegExp): Promise<void>
   await page.getByRole("menuitem", { name: side }).click();
 }
 
-/** The title of every cell, left to right then top to bottom. */
+/** The level above a title: the project of the pane in front, still a real tab. */
+const CRUMB = '[data-testid="cell-title-crumb"] [role="tab"]';
+
+/** The title of every cell with the project before it, left to right then top to bottom. */
 async function cellTitles(page: Page): Promise<string[]> {
   return page.evaluate(() => [...document.querySelectorAll<HTMLElement>("[data-split-card]")]
-    .map((el) => ({ r: el.getBoundingClientRect(), t: el.querySelector('[data-testid="cell-title-tab"] [role="tab"]')?.textContent?.trim() ?? "" }))
+    .map((el) => ({
+      r: el.getBoundingClientRect(),
+      t: [...el.querySelectorAll('[data-testid="cell-title-crumb"] [role="tab"], [data-testid="cell-title-tab"] [role="tab"]')].map((x) => x.textContent?.trim()).join(" "),
+    }))
     .filter((c) => c.r.width > 0)
     .sort((a, b) => a.r.top - b.r.top || a.r.left - b.r.left)
     .map((c) => c.t));
@@ -374,7 +380,9 @@ test.describe("split, from zero", () => {
       await project.click();
       const win = page.getByTestId("project-window");
       await expect(win).toBeVisible({ timeout: 10_000 });
-      const title = page.locator(TITLE).filter({ hasText: projectName });
+      // With its chat in front the project is the level before the title, and
+      // the one that drags the whole window (LAYOUT-TITLE-02).
+      const title = page.locator(CRUMB).filter({ hasText: projectName });
       await expect(title).toBeVisible();
       // As on the window of 25/11: a chat open inside.
       await row(page, inner.name).click();
@@ -403,8 +411,10 @@ test.describe("split, from zero", () => {
       await tools.getByTestId("project-card").click();
       await expect(page.getByTestId("project-sidebar")).toBeHidden();
 
-      // No bar of its own: no tab of its chats, its commands on the title row.
-      await expect(page.locator(`[role="tab"][data-pane-id="${inner.id}"]`)).toHaveCount(0);
+      // No bar of its own: the chat in front is the title and nothing else, the
+      // project's commands sit on the same row.
+      await expect(page.locator(TITLE)).toHaveCount(1);
+      await expect(page.locator(TITLE)).toHaveText(inner.name);
       await expect(tools.getByTestId("project-card")).toBeVisible();
       await expect(tools.getByTestId("project-card")).toHaveAttribute("aria-expanded", "false");
       await expect(tools.getByTestId("project-rail-button").first()).toBeVisible();
@@ -423,7 +433,7 @@ test.describe("split, from zero", () => {
       expect(cut, "badge cut by an ancestor").toBeNull();
       // The body starts under the title, with no empty band where the bar was.
       const gap = await page.evaluate((name) => {
-        const handle = [...document.querySelectorAll<HTMLElement>('[data-testid="cell-title-tab"] [role="tab"]')].find((el) => el.textContent?.includes(name));
+        const handle = [...document.querySelectorAll<HTMLElement>('[data-testid="cell-title-crumb"] [role="tab"]')].find((el) => el.textContent?.includes(name));
         const bar = handle?.closest<HTMLElement>(".pane-chrome-bar");
         const body = document.querySelector<HTMLElement>('[data-testid="project-window"] [data-pane-content]');
         if (!bar || !body) return Number.NaN;
@@ -439,7 +449,7 @@ test.describe("split, from zero", () => {
       await page.screenshot({ path: test.info().outputPath("project-title-hover-1440.png") });
 
       // No "+" on the title: the project's row in the column has it.
-      await expect(page.locator(".pane-chrome-bar", { has: title }).getByTestId("pane-add-menu-trigger")).toHaveCount(0);
+      await expect(page.locator(".pane-chrome-bar", { has: title }).getByTestId("new-tab-button")).toHaveCount(0);
 
       // The title drags into a split: from the left of a chat to its right.
       await openBeside(page, a.name, /^(Apri a destra|Open on the right)$/);
@@ -554,11 +564,12 @@ test.describe("split, from zero", () => {
       const title = page.locator(TITLE);
       const tools = page.getByTestId("title-project-tools");
 
-      // A chat in front: the title stays the project's (approved 25/11).
+      // A chat in front: it is the title, after its project (LAYOUT-TITLE-02).
       await row(page, inner.name).click();
       await expect(page.getByTestId("project-window").locator("textarea:visible")).toHaveCount(1, { timeout: 10_000 });
       await expect(title).toHaveCount(1);
-      await expect(title).toHaveAttribute("data-pane-id", /^project:/);
+      await expect(title).toHaveText(inner.name);
+      await expect(page.locator(CRUMB)).toHaveAttribute("data-pane-id", /^project:/);
 
       // The browser in front: the title is ITS tab, the project's commands stay
       // at the right of the same row.
@@ -719,8 +730,10 @@ test.describe("split, from zero", () => {
       // Pointer parked on the page, colours settled (`transition-colors`).
       await page.mouse.move(900, 500);
       await expect.poll(measure, { timeout: 5_000 }).toEqual({
-        // The reference: an open tab has its ground, it is active.
-        tab: { ...row(NONE), ground: expect.not.stringMatching(/^rgba\(0, 0, 0, 0\)$/) },
+        // The reference: an open tab has its ground, it is active. Since LAYOUT-43 a chat inside an open project's
+        // card is drawn 4px in from the card, and those 4px come off its own padding (it was 8, with the row 6 + 16px
+        // in), so its name stays on the project name's column. Same 34px box as every other row.
+        tab: { h: 34, pl: "4px", pr: "4px", ground: expect.not.stringMatching(/^rgba\(0, 0, 0, 0\)$/) },
         board: { h: 44, pl: "4px", pr: "4px", ground: NONE }, me: row(NONE), header: row(NONE),
         // A closed island is only its header: no ground of its own either.
         island: { h: 34, pl: "0px", pr: "0px", ground: NONE },
@@ -755,8 +768,7 @@ test.describe("split, from zero", () => {
       const buttons = {
         toggle: `${HEAD} [data-testid="sidebar-collapse"]`,
         bell: `${HEAD} [data-testid="inbox-button"]`,
-        search: `${HEAD} [aria-label="Search, open the command palette"]`,
-        add: `${HEAD} [data-testid="pane-add-menu-trigger"]`,
+        add: `${HEAD} [data-testid="new-tab-button"]`,
       };
       const look = () => page.evaluate((sels) => Object.fromEntries(Object.entries(sels).map(([k, sel]) => {
         const el = document.querySelector(sel)!;
@@ -765,7 +777,7 @@ test.describe("split, from zero", () => {
       })), buttons) as Promise<Record<keyof typeof buttons, { h: number; left: number; right: number; ground: string }>>;
       await page.mouse.move(900, 500);
       const atRest = await expect.poll(look, { timeout: 5_000 }).toMatchObject({
-        toggle: { h: 34, ground: NONE }, bell: { h: 34, ground: NONE }, search: { h: 34, ground: NONE }, add: { h: 34, ground: NONE },
+        toggle: { h: 34, ground: NONE }, bell: { h: 34, ground: NONE }, add: { h: 34, ground: NONE },
       }).then(look);
       expect(atRest.toggle.right, "the column's toggle comes before the bell").toBeLessThanOrEqual(atRest.bell.left);
       await expect(page.getByTestId("sidebar-reopen")).toBeHidden();

@@ -230,7 +230,8 @@ export async function callSendMail(
   // the server answers a key it already decided from its register, so a lost
   // answer or a restart never opens a second question for this mail. Random,
   // never a digest of the content: the same message wanted twice is two calls.
-  const payload: Record<string, unknown> = { to, subject, body, key: randomUUID() };
+  // A caller that repeats the whole call after a restart brings its own.
+  const payload: Record<string, unknown> = { to, subject, body, key: args.callId ?? randomUUID() };
   if (typeof toolArgs?.cc === "string" && toolArgs.cc.trim()) payload.cc = toolArgs.cc.trim();
   if (typeof toolArgs?.account === "string" && toolArgs.account.trim()) payload.account = toolArgs.account.trim();
   if (Array.isArray(toolArgs?.attachments)) {

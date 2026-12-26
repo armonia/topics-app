@@ -13,7 +13,8 @@ on:
   workflow_run:
     # Every pull request workflow with a macOS job. Sidecar smoke was left out at first
     # and its smoke (macos-latest) stayed red from starvation on #2936, #2986, #2988.
-    workflows: [CI, Sidecar smoke]
+    # So was channels: its macos job kept main red on 24/12 (run 51461672084).
+    workflows: [CI, Sidecar smoke, channels]
     types: [completed]
 
 permissions:

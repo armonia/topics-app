@@ -7,7 +7,7 @@
 import { LAND_ACTION_LABEL, type Task } from "./tasks";
 import { ACCEPTANCE_BAR_RULE, PREVIEW_RULE, REAL_DATA_RULE, RECOMMENDED_OPTION_RULE, REVIEW_CARD_RULE } from "../../shared/board";
 import { type ResourceFloorKind } from "./dispatch-capacity";
-import { daySpendSentence, heldResumeBlock, setHeldResumeBlock, type DispatchBlockKind } from "./dispatch-block-signal";
+import { daySpendSentence, heldResumeBlock, MACHINE_HOT, MACHINE_TURNS_FULL, setHeldResumeBlock, type DispatchBlockKind } from "./dispatch-block-signal";
 import { classifyTurnError, type TurnEndInfo } from "../providers/stop-reason";
 import { runWithDelegatedDeadline } from "./task-dispatcher-delegated";
 import { isMirrorCard, userClockLine, WAITING_MEMORY, RESUME_SLOT_RETRY_MS, HELD_RESUME_REFRESH_MS, holdKey, RESUME_WAIT_OPENINGS, CHIP_QUEUED, CHIP_WORKING } from "./task-dispatcher-support";
@@ -143,12 +143,19 @@ export function createResume(ctx: DispatcherCtx) {
     }
     const day = ctx.admission.spendBrake.dayBlock();
     if (day) return { reason: daySpendSentence(day), kind: "spend" };
-    const card = ctx.admission.spendBrake.taskBlock(t.agentCostCents);
+    const card = ctx.admission.spendBrake.taskBlock(t.agentCostCents, t.agentTokens);
     if (card) return { reason: card, kind: null };
     const pressure = ctx.admission.pressureBlock();
-    return pressure && !(shared.lastPressureAxis === "memory" && ctx.admission.lightMemoryPass(t))
-      ? { reason: pressure, kind: "pressure" }
-      : null;
+    if (pressure && !(shared.lastPressureAxis === "memory" && ctx.admission.lightMemoryPass(t))) return { reason: pressure, kind: "pressure" };
+    // LAST, because asking takes a place. `pressure`, so a card held here long enough moves to another machine.
+    const sessionKey = t.assignedTopicId ? "topic:" + t.assignedTopicId.slice(0, 8) : null;
+    if (!personWrote && sessionKey && deps.machineTurns?.hold(sessionKey)) {
+      if (!deps.machineTurns.hot?.()) return { reason: MACHINE_TURNS_FULL, kind: "pressure" };
+      if (!shared.heatGate.lets(t.id)) return { reason: MACHINE_HOT, kind: "pressure" };
+      shared.heatGate.took(t.id);
+      deps.machineTurns.release?.(sessionKey);
+    }
+    return null;
   }
 
   /**
@@ -187,6 +194,13 @@ export function createResume(ctx: DispatcherCtx) {
       ctx.runs.clearSlotWait(taskId, false);
       personWrote.delete(taskId);
       await ctx.events.cancelDelegatedTask(t, "delegated_authority_invalid");
+      return;
+    }
+    // "I'll take it" and `work = person` hold every resume, a person's message included: it stays
+    // in the thread and is read when the card is given back (KANBAN-RECON-04).
+    if (deps.svc.agentBarred(taskId)) {
+      ctx.runs.clearSlotWait(taskId, false);
+      personWrote.delete(taskId);
       return;
     }
     if (inFlight.has(taskId)) {
@@ -438,7 +452,6 @@ export function createResume(ctx: DispatcherCtx) {
       ctx.usage.bookUsageFloor(taskId, sessionKey, t.model ?? null);   // prima della guardia: vedi launch
       if (!ctx.runs.ownsRun(taskId, runId)) return; // buried mid-turn (see launch)
       ctx.usage.endLiveTurn(taskId);
-      ctx.usage.recordTurnMs(taskId, t0);
       ctx.turnEnd.onTurnEnd(taskId, Date.now() - t0, turnEnd);
       if (policy) {
         const after = deps.svc.get(taskId)?.task;
@@ -502,7 +515,7 @@ export function createResume(ctx: DispatcherCtx) {
       try { idleMin = deps.svc.getBoardSettings(t.projectId).dispatchIdleMin; } catch { /* default */ }
       const t0 = Date.now();
       const usage0 = ctx.usage.anchorUsage(taskId, sessionKey, t.model ?? null);
-      ctx.usage.startLiveTurn(t, sessionKey, t0, usage0, t.model ?? null);
+      ctx.usage.startLiveTurn(t, sessionKey, t0, usage0, t.model ?? null, true);
       let turnEnd: TurnEndInfo | undefined;
       try {
         turnEnd = (await runWithDelegatedDeadline({
@@ -521,7 +534,6 @@ export function createResume(ctx: DispatcherCtx) {
       ctx.usage.bookUsageFloor(taskId, sessionKey, t.model ?? null);   // prima della guardia: vedi launch
       if (!ctx.runs.ownsRun(taskId, runId)) return; // buried mid-turn (see launch)
       ctx.usage.endLiveTurn(taskId);
-      ctx.usage.recordTurnMs(taskId, t0);
       ctx.turnEnd.onTurnEnd(taskId, Date.now() - t0, turnEnd);
       // The adopted turn was opened by a launch that died with the old server,
       // so nobody else closes its attempt. Left `running`, it reads as a live

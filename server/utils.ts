@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readFileSync } from "fs";
+import { limitedChatKeys, readChatTools } from "./lib/chat-tools";
 import { gunzipSync } from "zlib";
 import { readTranscriptJsonl } from "./lib/transcript-retention";
 import { writeFileAtomic } from "./lib/atomic-write";
@@ -15,6 +16,8 @@ import type {
 } from "./types";
 import { initDatabase } from "./db";
 import { isGuestSocketData } from "./lib/grants";
+import { announceForEachPerson } from "./notices/person-announce";
+import { noticePersonOf } from "./notices/preferences";
 import {
   osservatoreDaDispositivo, envelopeProgettoPer, vedeProgetto,
   type Osservatore, type TipoFrameProgetto,
@@ -25,6 +28,7 @@ import { migrateRootStateFiles } from "./lib/runtime-state";
 import { CONTEXT_FILES, instanceEntryPath } from "./lib/instance-files";
 import { observeCardFrame, type CardFrame } from "./services/card-outcome-wake";
 import { noteExternalWaitFrame } from "./attention/external-waits";
+import { noteCloseStateFrame } from "./close-state/service";
 import { knownProjectDirs, isInsideKnownProject, topicProjectPathsOf } from "./services/known-project-dirs";
 import { isInsideDir } from "./lib/path-containment";
 import { realPathForNewEntry } from "./lib/real-path";
@@ -43,7 +47,7 @@ import { createWorktreeManager, type WorktreeManagerGcDeps } from "./services/wo
 import { defaultLifecycleHooks } from "./services/lifecycle-hooks";
 import { createMachineStore } from "./services/machine-store";
 import { sendWsFrame } from "./lib/ws-send";
-import { validateOutbound } from "../shared/ws-outbound";
+import { devValidateOutbound } from "./lib/dev-validate-outbound";
 import { createTurnLedger } from "./lib/turn-ledger";
 import type { OutboundMessage } from "../shared/ws-outbound";
 import { imageShape } from "./services/image-shape";
@@ -65,28 +69,6 @@ interface TranscriptHit {
   messageId: string | null; sessionKey: string; topicId: string | null; topicName: string;
   topicIcon: string; role: string; content: string; timestamp: string | null;
 }
-
-/**
- * v3 foundations WS-01 outbound validation hook. Runs in DEV mode only —
- * zero overhead in production. Catches server-side bugs that emit malformed
- * payloads at the source instead of letting clients discover them.
- *
- * For types not registered in `OUTBOUND_SCHEMAS`, this is a no-op.
- * Migration is incremental: add schemas as types stabilize.
- */
-function devValidateOutbound(message: object): void {
-  if (process.env.NODE_ENV === 'production') return;
-  const result = validateOutbound(message);
-  if (!result.ok) {
-    // La console È la funzione: questo ramo esiste solo fuori produzione
-    // (guardia sopra) e il suo unico scopo è far vedere allo sviluppatore il
-    // broadcast malformato mentre lo scrive. Passarlo al logger strutturato lo
-    // seppellirebbe dove nessuno lo guarda durante lo sviluppo, che è l'unico
-    // momento in cui serve.
-    console.warn(`[WS:outbound] Malformed broadcast — ${result.error}`, message);
-  }
-}
-
 
 /**
  * Constant-time string compare for secrets (gateway tokens). Avoids leaking the
@@ -203,6 +185,8 @@ export function createAppContext(baseDir: string): AppContext {
     pinnedMessages: Map<string, string[]>;
     disabledSources: Map<string, string[]>;
     forks: Map<string, ChatForkSql>;
+    /** Session keys of the chats born with a list of tools (CHAT-FORK-06). */
+    limitedChats: ReadonlySet<string>;
     /** One batched role lookup for the client-facing full Topic snapshot. */
     globalOrchestratorTopicIds: ReadonlySet<string>;
     /** Native sub-agent chat session key → the session key of its parent. */
@@ -243,6 +227,7 @@ export function createAppContext(baseDir: string): AppContext {
       pinnedMessages,
       disabledSources,
       forks: new Map(read<ChatForkSql>(stmts.getAllChatForks, stmts.getHalfChatForks).map((r) => [r.session_key, r])),
+      limitedChats: limitedChatKeys(db),
       globalOrchestratorTopicIds: listGlobalOrchestratorTopicIds(db),
       subagentParents: new Map(
         (subagentRows as Array<{ session_key: string; parent_session_key: string }>)
@@ -297,6 +282,8 @@ export function createAppContext(baseDir: string): AppContext {
       updatedAt: row.updated_at,
       archived: !!row.archived,
     };
+    // Omitted when the person's, like every other default of the row.
+    if (row.name_source === "auto") { topic.nameSource = "auto"; topic.nameRounds = row.name_rounds; }
     // This is a server-projected UI capability marker, not Topic persistence.
     // `loadTopics()` supplies the complete registry set in one query, avoiding
     // a role lookup for every one of the hundreds of hydrated rows.
@@ -332,6 +319,8 @@ export function createAppContext(baseDir: string): AppContext {
     // livello sbagliato, cioè chi ha scelto «chiede prima» si vedrebbe
     // evidenziato «fa tutto».
     if (row.autonomy_level) topic.autonomyLevel = row.autonomy_level;
+    // null = follows the project / global default (see lib/permission-policy.ts)
+    if (row.permission_policy) topic.permissionPolicy = row.permission_policy;
     if (row.provider) topic.provider = row.provider;
     if (row.model) topic.model = row.model;
     // topics_routing (AICTRL-01, migration 20260922180000). NULL omitted:
@@ -380,6 +369,9 @@ export function createAppContext(baseDir: string): AppContext {
     const fork = rels ? rels.forks.get(row.session_key) : stmts.getChatFork.get(row.session_key) as ChatForkSql | null;
     if (fork) topic.forkedFrom = { topicId: fork.parent_id ?? null, name: fork.parent_name, atMessageId: fork.fork_point_message_id };
 
+    const tools = !rels || rels.limitedChats.has(row.session_key) ? readChatTools(db, row.session_key) : null;
+    if (tools) topic.tools = tools;
+
     return topic;
   }
 
@@ -412,12 +404,20 @@ export function createAppContext(baseDir: string): AppContext {
       stmts.insertTopic.run({
         $id: topic.id,
         $name: topic.name,
+        // A topic written without a source is named by whoever wrote it: only
+        // an explicit 'auto' leaves the name to the machine.
+        $name_source: topic.nameSource === "auto" ? "auto" : "user",
+        $name_rounds: topic.nameRounds ?? 0,
         $slug: topic.slug,
         $parent_id: topic.parentId || null,
         $session_key: topic.sessionKey,
         $color: topic.color,
         $icon: topic.icon,
-        $system_prompt: topic.systemPrompt || null,
+        // A list-shape topic carries `hasSystemPrompt` and no prompt: saving
+        // it must keep the stored one, not write NULL over it (DBSLOW-07).
+        $system_prompt: (topic.systemPrompt ?? (topic.hasSystemPrompt
+          ? (stmts.getTopicSystemPrompt.get(topic.id) as { system_prompt: string | null } | null)?.system_prompt
+          : null)) || null,
         $project_path: topic.projectPath || null,
         $sort_order: topic.sortOrder ?? 0,
         // Di base la chat AGISCE. Con `|| 'ask'` un topic senza scelta veniva
@@ -426,6 +426,7 @@ export function createAppContext(baseDir: string): AppContext {
         // una sessione che non può né agire né consegnare il piano. Vedi la
         // migration 081 e l'invariante dichiarata in lib/autonomy-mode.ts.
         $autonomy_level: topic.autonomyLevel || 'auto-apply',
+        $permission_policy: topic.permissionPolicy ?? null,
         $provider: topic.provider || null,
         $model: topic.model || null,
         // topics_routing (AICTRL-01, migration 20260922180000). null preserves
@@ -544,6 +545,8 @@ export function createAppContext(baseDir: string): AppContext {
   function broadcast(message: OutboundMessage, exclude?: ServerWebSocket<WSData>) {
     const presentedMessage = presentTopicInOutboundMessage(message);
     devValidateOutbound(presentedMessage);
+    // Goals and pinned questions are announced through this door, not `broadcastToAll`.
+    try { noteCloseStateFrame(message as { type?: unknown }); } catch { /* a verdict must never break a broadcast */ }
     const payload = JSON.stringify(presentedMessage);
     // Era l'UNICA fan-out senza filtro degli ospiti, e portava roba d'oro:
     // `auth:pair-requested` con il `requestId` e il codice di chi sta entrando,
@@ -595,7 +598,8 @@ export function createAppContext(baseDir: string): AppContext {
     return JSON.stringify(rest);
   }
 
-  function broadcastToAll(message: OutboundMessage) {
+  /** `ownFrame`: the frame as the person behind a device gets it (their notice preferences). Same type, never for guests. */
+  function broadcastToAll(message: OutboundMessage, ownFrame: ((deviceId: string | null) => OutboundMessage) | null = null) {
     const presentedMessage = presentTopicInOutboundMessage(withFrameMediaSizes(message));
     devValidateOutbound(presentedMessage);
     // The chat that opened a card hears its outcome (`card-outcome-wake`).
@@ -608,6 +612,7 @@ export function createAppContext(baseDir: string): AppContext {
     // A card or a mail wait changed: the chats that wait on them read their external waits again (BGVIS-11).
     // Every card transition (a park, a resume, its checks, a queued land) is announced with a `task:` frame.
     try { noteExternalWaitFrame(message as { type?: unknown; task?: unknown }); } catch { /* a wait's reading must never break a broadcast */ }
+    try { noteCloseStateFrame(message as { type?: unknown }); } catch { /* a verdict must never break a broadcast */ }
     const frame = presentedMessage as OutboundMessage & { topicId?: unknown; sessionKey?: unknown };
     // A topic frame reaches only the windows holding that topic. It goes through the same loop as
     // every other frame, so the guest rules below still decide what a guest receives.
@@ -634,7 +639,8 @@ export function createAppContext(baseDir: string): AppContext {
       const guest = guests && isGuestSocket(ws);
       if (guest && !guests.mayReceiveFrame(ws.data, presentedMessage)) continue;
       // Built once per fan-out, and only when a guest is reached.
-      sendFrame(ws, guest ? (guestPayload ??= guestPayloadOf(presentedMessage, payload)) : payload, presentedMessage.type);
+      const full = guest || !ownFrame ? payload : JSON.stringify(ownFrame(ws.data.deviceId ?? null));
+      sendFrame(ws, guest ? (guestPayload ??= guestPayloadOf(presentedMessage, payload)) : full, presentedMessage.type);
     }
     observeStreamAction(message, undefined);
     // No push from here any more (notifications-redesign, design section
@@ -752,6 +758,19 @@ export function createAppContext(baseDir: string): AppContext {
       if (ws.readyState !== 1 || ws.data.deviceId !== deviceId) continue;
       sendFrame(ws, payload, message.type);
     }
+  }
+
+  /** To every window of a person, guests' sockets left out. Returns how many it reached. */
+  function sendToPerson(personId: string, message: OutboundMessage): number {
+    devValidateOutbound(message);
+    const payload = JSON.stringify(message);
+    let reached = 0;
+    for (const ws of wsClients) {
+      if (ws.readyState !== 1 || isGuestSocket(ws) || noticePersonOf(db, ws.data.deviceId) !== personId) continue;
+      sendFrame(ws, payload, message.type);
+      reached++;
+    }
+    return reached;
   }
 
   /**
@@ -954,8 +973,9 @@ export function createAppContext(baseDir: string): AppContext {
   // moment of the announce, never cached), and a card's pending question.
   configureAttentionStore({
     db: () => db,
-    broadcast: (frame) => broadcastToAll(frame),
+    broadcast: (frame) => broadcastToAll(frame, announceForEachPerson(db, frame)),
     unreadOf: (topicId) => (stmts.getUnreadOne.get(topicId) as { unread_count?: number } | null)?.unread_count ?? 0,
+    unreadTopics: () => new Set((db.query("SELECT topic_id FROM unread WHERE unread_count > 0").all() as Array<{ topic_id: string }>).map((u) => u.topic_id)),
     resetUnread: (topicId) => {
       const current = (stmts.getUnreadOne.get(topicId) as { unread_count?: number } | null)?.unread_count ?? 0;
       if (current <= 0) return;
@@ -1533,7 +1553,7 @@ export function createAppContext(baseDir: string): AppContext {
     TOPICS_FILE, UNREAD_FILE, PUBLIC_DIR, UPLOADS_DIR, CONTEXT_DIR,
     APP_DATA_DIR, SESSIONS_DIR, MESSAGES_DIR, BASE_DIR: baseDir, STATE_DIR,
     activeStreams, turnLedger, currentStreamActions: () => streamActionFeed.current(), wsClients, deviceSockets,
-    broadcast, broadcastToAll, broadcastProject, broadcastToProjectViewers, broadcastToTopic, broadcastToTopicSubscribers, sendToDevice, closeDeviceSockets, setGuestBroadcastFilter,
+    broadcast, broadcastToAll, broadcastProject, broadcastToProjectViewers, broadcastToTopic, broadcastToTopicSubscribers, sendToDevice, sendToPerson, closeDeviceSockets, setGuestBroadcastFilter,
     loadTopics, countTopics, topicIdsInProject, saveTopics, saveSingleTopic,
     getTopicById, getTopicBySessionKey, setTopicBrowserState, touchTopicActivity,
     loadUnread, saveUnread, bumpUnread, saveUnreadEntries,

@@ -9,7 +9,7 @@ import { patchOpenTool, registerTurnBodyFlush } from "../lib/turn-body-flush";
 import { isAwaitingHuman } from "../../shared/types";
 import { emptyTurnUsage } from "../usage/turn-usage";
 import type { PricedCall } from "../usage/pricing";
-import type { RowSnapshot } from "./reattachMerge";
+import { replayedView, type RowSnapshot } from "./reattachMerge";
 import { decodeCol } from "../../shared/message-blob";
 import { restoreBlocksJson } from "../lib/tool-output-store";
 import type { OutboundMessage } from "../../shared/ws-outbound";
@@ -478,6 +478,10 @@ export function setupTurnStream(turn: ChatTurnScope): void {
     return s;
   };
   turn.ownStream = ownStream;
+  if (reusedRow) {
+    const own = ownStream();
+    if (own) own.replayedBlocks = () => replayedView(reattachSnapshot, blocks);
+  }
   // A turn the machine woke (sub-agent result, process exit, card outcome) has
   // nobody in front of it: its questions are refused, not shown. A resume of
   // such a turn counts too: a deferred wake keeps its fields, a boot resume and

@@ -30,7 +30,7 @@ import { useLocale, useT } from '../../hooks/useT';
 import { addCatalogue } from '../../lib/i18n';
 import PROJECT_HUB_IT from '../../lib/i18n-project-hub-it';
 import PROJECT_HUB_EN from '../../lib/i18n-project-hub-en';
-import { apiFetch } from '../../lib/shell/net';
+import { writeHubProjectSettings } from '../../lib/hubProjectSettings';
 import { refreshHubLive, useHubLive } from '../../state/hubLive';
 import { POPOVER_DIVIDER, DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
 import { Segmented } from '../Shared/Segmented';
@@ -195,13 +195,8 @@ export function ProjectHubMenu({ projectPath, onClose }: { projectPath: string; 
     setBusy(true);
     setFailed(null);
     try {
-      const r = await apiFetch('/api/hub/project-settings', {
-        method: 'POST', headers: { 'content-type': 'application/json' }, body: projectSettingsBody(p.name, change),
-      });
-      if (!r.ok) {
-        const body = (await r.json().catch(() => null)) as { error?: unknown } | null;
-        setFailed(typeof body?.error === 'string' ? body.error : `HTTP ${r.status}`);
-      }
+      const r = await writeHubProjectSettings(projectSettingsBody(p.name, change));
+      if (!r.ok) setFailed(r.personOnly ? tr('weeklyBudget.personOnly') : r.why);
       // The choice shown is the hub's, read back: the bridge reads the hub again before it answers.
       await refreshHubLive();
     } catch (e) {
@@ -216,7 +211,7 @@ export function ProjectHubMenu({ projectPath, onClose }: { projectPath: string; 
     <div data-testid="project-hub-menu" data-project-hub={p.name} className="w-67 max-w-full coarse:w-full">
       <div className={POPOVER_DIVIDER} />
       <div className="flex flex-col gap-1 px-3 py-1.5 text-mini leading-snug text-app-text-secondary">
-        {p.what && <div data-testid="project-hub-menu-what" className="line-clamp-2 text-app-text-tertiary" title={p.what}>{p.what}</div>}
+        {p.what && <div data-testid="project-hub-menu-what" className="line-clamp-2 text-app-text-tertiary">{p.what}</div>}
         <div data-testid="project-hub-menu-week" className={`tabular-nums ${over ? WARNING_TEXT : ''}`}>{weekWords(p, tr)}</div>
         {providerShares(p).length > 0 && (
           <div data-testid="project-hub-shares" className="flex flex-col gap-0.5">

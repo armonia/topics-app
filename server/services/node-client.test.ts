@@ -337,6 +337,15 @@ describe("node-client · corse", () => {
     expect((await c.readRun({ baseUrl: BASE, token: TOKEN, runId: "run-9" })).aliveAt).toBeNull();
   });
 
+  test("readRun carries the node's requires, and anything else reads as undeclared", async () => {
+    const { fetch } = fakeFetch([jsonResponse({ requires: ["os:macos"] }), jsonResponse({}), jsonResponse({ requires: "os:macos" })]);
+    const c = client(fetch);
+    const read = async () => (await c.readRun({ baseUrl: BASE, token: TOKEN, runId: "run-9" })).requires;
+    expect(await read()).toEqual(["os:macos"]);
+    expect(await read()).toBeNull();
+    expect(await read()).toBeNull();
+  });
+
   test("readRun senza cursore non manda nessuna query", async () => {
     const { fetch, calls } = fakeFetch([jsonResponse({ status: "working", comments: [] })]);
     await client(fetch).readRun({ baseUrl: BASE, token: TOKEN, runId: "run-9" });

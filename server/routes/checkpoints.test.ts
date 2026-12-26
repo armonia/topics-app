@@ -121,12 +121,10 @@ beforeEach(() => {
     activeStreams,
     json: (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } }),
     matchRoute,
-    loadTopics: () => ({
-      topics: {
-        [TOPIC]: { id: TOPIC, sessionKey: SESSION, projectPath: repo },
-        [NO_FOLDER_TOPIC]: { id: NO_FOLDER_TOPIC, sessionKey: "topic:bbbbbbbb" },
-      },
-    }),
+    getTopicById: (id: string) => ({
+      [TOPIC]: { id: TOPIC, sessionKey: SESSION, projectPath: repo },
+      [NO_FOLDER_TOPIC]: { id: NO_FOLDER_TOPIC, sessionKey: "topic:bbbbbbbb" },
+    })[id] ?? null,
     loadLocalMessages,
   };
   router = createCheckpointsRouter(ctx as never);

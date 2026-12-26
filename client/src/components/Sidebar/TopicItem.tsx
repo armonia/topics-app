@@ -15,14 +15,17 @@ import { useTopicRunningServices } from '@/state/runningServices';
 import { ServerSign } from './ServerSign';
 import { NotificationBadge } from '@/components/Shared/NotificationBadge';
 import { TopicSubline } from '@/components/Shared/SessionActivity';
+import { useTopicSecondLineShown } from '@/hooks/useTopicSecondLineShown';
 import { RelativeTime } from '@/components/Shared/RelativeTime';
+import { WorkedMinutes } from '@/components/Board/WorkMeter';
+import { useSubjectWork } from '@/state/subjectWork';
 import { TopicStreamingSpinner } from '@/components/Layout/StreamingIndicator';
 import { SwapIce } from '@/components/Shared/SwapIce';
 import { SwapFreezeLabel } from '@/components/Shared/SwapFreezeLabel';
 import { useSwapFreeze } from '@/state/swapFreeze';
 import { rowCommandSequence } from '@/lib/rowCommandOrder';
 import { rowCommand } from '@/lib/closedRows';
-import { sidebarRowCard, ROW_PX, ROW_GAP, ROW_H, ROW_INSET, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_CHEVRON, ROW_CHEVRON_SLOT, ROW_CARD, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, TAB_LABEL_TYPE, SIDEBAR_INDENT_STEP, ON_FILL_TEXT, ON_FILL_TEXT_SOFT } from '@/lib/selectionStyles';
+import { sidebarRowCard, ROW_PX, ROW_GAP, ROW_H, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_CHEVRON, ROW_CHEVRON_SLOT, ROW_CARD, ROW_WIDTH_SCOPE, ROW_CHIPS_BESIDE_QUESTIONS, WIDE_ROW_ONLY, NARROW_ROW_ONLY, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, TAB_LABEL_TYPE, rowIndent, ON_FILL_TEXT, ON_FILL_TEXT_SOFT } from '@/lib/selectionStyles';
 import { RowSplitMap } from './RowSplitMap';
 import { ClosedRowArchive } from './TabStateRing';
 import { useShiftHeld } from '@/hooks/useShiftHeld';
@@ -31,12 +34,18 @@ import { useLongPress, openContextMenuAt } from '@/hooks/useLongPress';
 import { useTouchDrag } from '@/hooks/useTouchDrag';
 import { useT } from '@/hooks/useT';
 import { WorktreeChip } from './WorktreeChip';
-import { TopicCardsChip, type TopicCardsChipState } from './TopicCardsNest';
+import { QuestionsChip } from './QuestionsChip';
+import { useQuestionsHere } from './questionPlaces';
+import { openChatWithQuestions, NO_QUESTIONS, beyondQuestions, useQuestionsByChat } from '../../state/chatQuestions';
+import { ChildrenChip, TopicCardsChip, type TopicCardsChipState } from './TopicCardsNest';
+import { TopicPagesChip, type TopicPagesChipState } from './TopicPagesNest';
 import { TopicColorDot } from '@/components/Shared/TopicColorDot';
 import { CHANNEL_MARKS } from '@/lib/brandIcons';
 import { topicColorInk } from '@/lib/topicColor';
 import type { WorktreeLabel } from '@/lib/sidebarWorktrees';
 import { ROW_EXIT_ATTR, topicRowExitKey } from '@/lib/rowExit';
+import { RenameField } from '@/components/Shared/RenameField';
+import { endInlineRename, useInlineRename } from '@/state/inlineRename';
 
 /* L'altezza della riga NON è più dichiarata qui: è {@link ROW_H} in
  * `lib/selectionStyles`, importata sopra. Stava in questo file come costante di
@@ -61,7 +70,7 @@ interface TopicItemProps {
    *  gone, folded into this single count. */
   notificationCount?: number;
   onToggle: () => void;
-  onClick: (e: React.MouseEvent) => void;
+  onClick: (e?: React.MouseEvent) => void;
   onDoubleClick: (e: React.MouseEvent) => void;
   onContextMenu: (e: React.MouseEvent) => void;
   onArchive?: (topicId: string, archive: boolean) => void;
@@ -114,6 +123,8 @@ interface TopicItemProps {
    *  which opens the chat's children under the row (the tree draws them).
    *  Absent = none. */
   cards?: TopicCardsChipState;
+  /** The pages of the chat's browser window, counted like its other children. */
+  pages?: TopicPagesChipState;
   /** Move by drag (card 43ff321b): a chat dropped on the middle half of this
    *  row goes under this chat. One object for the whole sidebar (the row is
    *  `memo`); the top and bottom quarters stay the list's reorder. */
@@ -152,13 +163,14 @@ export const TopicItem = memo(function TopicItem({
   touchDrag,
   worktree,
   cards,
+  pages,
   nestDrop,
 }: TopicItemProps) {
   // Depth indent lives on the LEFT MARGIN, not padding — so a sub-tab's CARD
   // shifts right (leaving an empty gutter) instead of just indenting its text
   // inside a full-width card. Base = the card's own inset (ROW_INSET),
   // so depth-0 children line up with the card edge.
-  const marginLeft = ROW_INSET + depth * SIDEBAR_INDENT_STEP;
+  const marginLeft = rowIndent(depth);
   // Fonte UNICA di «siamo su touch». Prima era una costante di modulo, valutata
   // una volta all'import: non reagiva mai — né a un iPad che cambia modalità né
   // a una finestra spostata su un altro schermo — e diceva la sua a ogni riga.
@@ -176,6 +188,10 @@ export const TopicItem = memo(function TopicItem({
   const servers = useTopicRunningServices(topic.id);
   /** Topics is holding a command of this chat stopped: the row frosts over. */
   const swapFreeze = useSwapFreeze({ topicId: topic.id });
+  const secondLineShown = useTopicSecondLineShown(topic.id);
+  /** The card this chat works for, or the sub-agent it is: its row says for how long, against what. */
+  const work = useSubjectWork(topic.id);
+  const hasSecondLine = !!swapFreeze || secondLineShown;
   // Attention TIER: amber 'needs-you' (a question, a permission, a plan), red
   // 'error', blue 'done', or null. The server's attention state, the same one
   // the chat tab reads, so the sidebar row and the tab can't drift (tabbar ≡
@@ -187,6 +203,14 @@ export const TopicItem = memo(function TopicItem({
   // (`useSeenFocusedPane`).
   const attentionTier = useTopicAttentionFill(topic.id);
   const onFill = attentionTier !== null;
+  const questions = useQuestionsByChat().get(topic.id) ?? NO_QUESTIONS;
+  /** Its own, and those of a chat folded away under it. */
+  const here = useQuestionsHere(topic.id);
+  const asks = here.length > 0;
+  /** The number of news beside them; none on the chat in front. */
+  const shownCount = isFocused ? 0 : beyondQuestions(notificationCount, questions);
+  /** In a narrow row the two counts of its children make one chip, for the name's sake. */
+  const foldsChildren = asks && !!subagents && subagents.count > 0 && !!cards;
   const channelMark = CHANNEL_MARKS[topic.icon];
   // `data-attention` and `data-attention-fill` say the same thing now: the
   // tier is lit or it is not. Both stay, so a test reads one state on the row
@@ -214,6 +238,7 @@ export const TopicItem = memo(function TopicItem({
   // The row's own drag never went through here and has not changed: mouse via
   // `draggable` + `handleDragStart`, finger via `useLongPress`/`useTouchDrag`.
   const sortableStyle = { marginLeft };
+  const saveName = useInlineRename(topic.id);
 
   // Tieni premuto = tasto destro. Su touch il menu contestuale non aveva altra
   // porta, e quella che c'era — il «...» con dentro Fissa e Archivia — era un
@@ -351,7 +376,7 @@ export const TopicItem = memo(function TopicItem({
       // solo `handleDragStart`. Trascinare una chat nella
       // griglia diventava impossibile con il mouse, su una macchina che il mouse
       // ce l'ha. Con `hasHover` il dito ha il suo gesto e il mouse il suo.
-      draggable={(hasHover || !isTouch) && !archived}
+      draggable={(hasHover || !isTouch) && !archived && !saveName}
       onDragStart={handleDragStart}
       onDragOver={nestDrop ? handleNestOver : undefined}
       onDragLeave={nestDrop ? () => { if (nestHover) setNestHover(false); } : undefined}
@@ -406,7 +431,7 @@ export const TopicItem = memo(function TopicItem({
         // ROW_ACTIONS in selectionStyles): senza, il comando in coda non si
         // accende al passaggio del mouse. Il `relative` che gli serve lo porta
         // già `sidebarRowCard`.
-        `group ${ROW_CARD} flex items-center ${ROW_GAP} ${ROW_H} ${ROW_PX} cursor-pointer ${TAB_LABEL_TYPE} select-none`,
+        `group ${ROW_CARD} ${ROW_WIDTH_SCOPE} flex items-center ${ROW_GAP} ${ROW_H} ${ROW_PX} cursor-pointer ${TAB_LABEL_TYPE} select-none`,
         sidebarRowCard({ focused: isFocused, open: isOpen, attention: attentionTier, tab }),
         // Preview panels show italic name
         isPreview && 'italic',
@@ -441,11 +466,11 @@ export const TopicItem = memo(function TopicItem({
           there put 16px of air before a chat with nothing to expand, and the
           row read as a child of the project above it (card 7a60e80e). */}
       {subagents ? (
-        <SubagentsToggle state={subagents} />
+        <SubagentsToggle state={subagents} onFill={onFill} />
       ) : hasChildren ? (
         <button
           onClick={(e) => { e.stopPropagation(); onToggle(); }}
-          aria-label={isExpanded ? 'Comprimi' : 'Espandi'}
+          aria-label={isExpanded ? tr('names.fold') : tr('common.expand')}
           aria-expanded={isExpanded}
           // The SHARED accordion slot, same box as the project row and the
           // pinned tile: the chevron ink starts at the row inset, so the three
@@ -511,13 +536,22 @@ export const TopicItem = memo(function TopicItem({
         style: onFill ? undefined : { color: topic.color },
       })}
       <div className="flex-1 min-w-0 flex flex-col justify-center gap-1">
-        <span data-row-name="chat" title={topic.name} className={cn(
+        {saveName ? (
+          // Taller than the line it replaces, by as much as its margins take back.
+          <RenameField
+            value={topic.name}
+            onSave={saveName}
+            onDone={() => endInlineRename(topic.id)}
+            ariaLabel={tr('ctx.renameTopic')}
+            className="-my-0.75 -ml-1 h-5 w-full"
+          />
+        ) : <span data-row-name="chat" title={topic.name} className={cn(
           "truncate-tight",
           onFill && cn("font-semibold", ON_FILL_TEXT),
           !onFill && notificationCount > 0 && !isFocused && "font-semibold text-app-text"
         )}>
           {topic.name}
-        </span>
+        </span>}
         {/* FROZEN: the second line says it in words, in place of the preview.
             The rail has no room for a sentence and a lone snowflake there
             meant nothing to anybody; the subline is the row's own place for
@@ -533,10 +567,18 @@ export const TopicItem = memo(function TopicItem({
       {/* The chat's children, counted in the row itself (17/12): its
           sub-agents and the cards it opened, one chip each, the same chip.
           The chat stays one row; closed, these counts are all that is left of
-          the children, and a chip opens them under it like the chevron. */}
-      {subagents && subagents.count > 0 && <SubagentsChip state={subagents} onFill={onFill} />}
-      {cards && <TopicCardsChip state={cards} onFill={onFill} />}
-      {worktree && <WorktreeChip worktree={worktree} onFill={onFill} />}
+          the children, and a chip opens them under it like the chevron. The
+          questions come first: they alone wait for the person. */}
+      <span className={here.length > 0 ? ROW_CHIPS_BESIDE_QUESTIONS : 'contents'}>
+      <QuestionsChip topicIds={here} ownId={topic.id} onFill={onFill} onOpen={(id) => (id === topic.id ? onClick() : openChatWithQuestions(id))} />
+      <span className={foldsChildren ? WIDE_ROW_ONLY : 'contents'}>
+        {subagents && subagents.count > 0 && <SubagentsChip state={subagents} onFill={onFill} />}
+        {cards && <TopicCardsChip state={cards} onFill={onFill} />}
+        {pages && <TopicPagesChip state={pages} onFill={onFill} />}
+      </span>
+      {foldsChildren && <span className={NARROW_ROW_ONLY}><ChildrenChip subagents={subagents} cards={cards} onFill={onFill} /></span>}
+      {worktree && <WorktreeChip worktree={worktree} onFill={onFill} yields={asks} />}
+      </span>
 
       {/* Split position — the same proportional mini-map every other sidebar
           row shows, this topic's cell lit, and it comes from the ONE component
@@ -569,16 +611,21 @@ export const TopicItem = memo(function TopicItem({
           occupants for one position, and the slot changed width with every
           state (the ink of the time, then 36, then 28), so the button turned up
           at a different x every time. */}
-      <div className={`${ROW_TRAIL} flex items-center ${ROW_GAP} flex-shrink-0`}>
+      {/* LAYOUT-USAB-08: the trail rides the NAME line. With one line the row's
+          own centring does it; with two, the block's first line starts a little
+          below the top edge and the trail follows it there. Decided here and not
+          with `:has` on the block: WebKit kept the two-line style after the
+          second line had left, 5 to 7 px off the name. */}
+      <div className={`${ROW_TRAIL} flex items-center ${hasSecondLine ? 'self-start h-3.5 mt-1.75 md:mt-0.5 coarse:mt-1.75' : ''} ${ROW_GAP} flex-shrink-0`}>
         {trailDot}
         {/* Notification badge — hidden when focused so the user doesn't see a
             count for the topic they're actively looking at. */}
-        {!isFocused && <NotificationBadge count={notificationCount} variant={onFill ? 'onFill' : 'default'} />}
+        <NotificationBadge count={shownCount} variant={onFill ? 'onFill' : 'default'} />
         {pinned && (
           <span
             className={cn('flex-shrink-0 flex items-center', onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-tertiary')}
-            title="Fissato"
-            aria-label="Fissato"
+            title={tr('sidebar.pinned')}
+            aria-label={tr('sidebar.pinned')}
           >
             <Pin size={12} />
           </span>
@@ -600,12 +647,17 @@ export const TopicItem = memo(function TopicItem({
           </span>
         )}
         <ServerSign services={servers} onFill={onFill} />
-        {!inProgress && (
-          <RelativeTime
-            at={topic.updatedAt}
-            suffix={tr('activity.updatedAgo', { label: '{label}' })}
-            className={cn('flex-shrink-0 text-mini tabular-nums', onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-tertiary')}
-          />
+        {/* Narrow, with questions and the number of news both on the line, the name takes the time's place: "59m ago" alone is three letters of it. */}
+        {(work || !inProgress) && (
+          <span className={asks && shownCount > 0 ? WIDE_ROW_ONLY : 'contents'}>
+            {work ? <WorkedMinutes work={work} onFill={onFill} /> : (
+              <RelativeTime
+                at={topic.updatedAt}
+                suffix={tr('activity.updatedAgo', { label: '{label}' })}
+                className={cn('flex-shrink-0 text-mini tabular-nums', onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-tertiary')}
+              />
+            )}
+          </span>
         )}
         {/* The SAME shared loader the tab bar renders, in the same 16px slot —
             so the sidebar chat row and its tab can't drift in glyph, animation
@@ -678,8 +730,8 @@ export const TopicItem = memo(function TopicItem({
             idleAriaLabel={`${ringCommand === 'close' ? tr('sidebar.closeTab') : tr('sidebar.archiveRow')} ${topic.name}`}
             pendingTitle={tr('sidebar.undoPending')}
             pendingAriaLabel={`${tr('sidebar.undoPending')} ${topic.name}`}
-            doneTitle="Ripristina"
-            doneAriaLabel={`Ripristina ${topic.name}`}
+            doneTitle={tr('names.restore')}
+            doneAriaLabel={tr('names.restoreNamed', { name: topic.name })}
           />
           ))}
         </span>

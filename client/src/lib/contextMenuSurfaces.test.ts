@@ -41,7 +41,7 @@ const TAB_SHEET = /<TabSheet\b/;
 const TAB_SHEET_SURFACES = new Set([
   'components/Layout/PaneTabBar.tsx',
   'components/Browser/TopicBrowserWindow.tsx',
-  'components/Layout/StandaloneChatGroup.tsx',
+  'components/Layout/PhoneTitle.tsx',
 ]);
 
 /** Does `code`, the source of `file`, render a menu the rule accepts? */
@@ -56,10 +56,16 @@ const MENU_RENDERED_BY: Record<string, string> = {
   // The script injected into the embedded page answers the page's right-click;
   // what it saw comes back to the chrome as this menu.
   'components/Browser/paneContextModel.ts': 'components/Browser/PaneContextMenu.tsx',
+  // The board card takes the gesture; its menu and snooze form are CardMenu.
+  'components/Board/Card.tsx': 'components/Board/CardMenu.tsx',
 };
 
 /** Files that take the gesture on purpose and open no menu. Each says why. */
 const NO_MENU_ON_PURPOSE: Record<string, string> = {
+  'components/Shared/NewTabButton.tsx':
+    "the phone's pencil: the hold opens the field of a new tab (NEWTAB-ARC-06), not a menu",
+  'components/Shared/NavArrows.tsx':
+    'the right-click lists the places to go back to, hung from the arrow (`Menu`) as in a browser: no commands on an object',
   'components/Browser/DomCoBrowse.tsx':
     'the right-click is forwarded to the shared remote page, which opens its own',
   'hooks/useTalkGesture.ts':
@@ -75,13 +81,7 @@ const NO_MENU_ON_PURPOSE: Record<string, string> = {
  * the shared Menu primitive already has that contract, so it registers here
  * with its why instead of in the cursor menu's list.
  */
-const MENU_NOT_CURSOR: Record<string, string> = {
-  // The pencil door (mobile-chrome-feedback A6): the right-click — the mouse's
-  // version of the long press — opens the whole add menu, which is the shared
-  // Menu primitive (dropdown on desktop, sheet on the phone), not a cursor
-  // menu and not an ad-hoc card.
-  'components/Shared/PaneAddMenu.tsx': 'the shared add menu on the Menu primitive',
-};
+const MENU_NOT_CURSOR: Record<string, string> = {};
 
 function stripComments(source: string): string {
   return source
@@ -241,7 +241,7 @@ describe('right-click surfaces (CTXMENU-01)', () => {
     const planted = [
       { file: 'components/Layout/PaneTabBar.tsx', text: takes },
       { file: 'components/Browser/TopicBrowserWindow.tsx', text: takes },
-      { file: 'components/Layout/StandaloneChatGroup.tsx', text: takes },
+      { file: 'components/Layout/PhoneTitle.tsx', text: takes },
       // Any other file, the file editor's tabs included, needs the cursor menu.
       { file: 'components/Project/EditorTabs.tsx', text: takes },
       { file: 'components/Planted/Elsewhere.tsx', text: takes },
@@ -334,11 +334,11 @@ const OBJECT_FILES: Record<string, string> = {
   'components/Sidebar/InboxPanel.tsx': 'a notification: open, mark read',
   'components/Sidebar/BellRows.tsx': 'a bell row: open, mark read',
   'components/Sidebar/BellHistory.tsx': 'a past notification: open, copy',
-  'components/Sidebar/TopicsMenuItems.tsx': 'a topic in the topics menu: open, copy link',
   'components/Sidebar/DevicesLevel.tsx': 'a device: open, copy its name',
   'components/Sidebar/MachineSecurityMark.tsx': 'a machine row (this computer, a node): its checks, its name',
   'components/Sidebar/AgentsJobsLevel.tsx': 'an agent or a job: open, copy',
-  'components/Automations/AutomationsPane.tsx': 'an automation: open, run',
+  'components/Automations/AutomationItemRow.tsx': 'an automation: open, run',
+  'components/Agents/AgentsPane.tsx': 'an agent: its activity, configure, copy its name and id',
   'components/Features/FeaturesPane.tsx': 'a feature: open, copy',
   'components/Chat/TaskCardStrip.tsx': 'the task of a chat: open task, copy link',
   'components/Chat/SubAgentResultCard.tsx': 'a sub-agent result: open, copy',
@@ -353,7 +353,8 @@ const OBJECT_FILES: Record<string, string> = {
 const NOT_AN_OBJECT: Record<string, string> = {
   // Choices inside a picker that is open: the picker IS the menu, and a choice has one verb, «pick».
   'components/Shared/Select.tsx#option': 'a choice in an open select',
-  'components/Shared/CommandPalette.tsx#option': 'a result in the command palette: the palette is itself a list of verbs',
+  'components/Browser/NewTabRows.tsx#option': 'a result of the new-tab field: like the palette, the list is itself made of verbs',
+  'components/Browser/NewTabPage.tsx#option': 'a kind of tab to create, one verb',
   'components/Board/ProjectPicker.tsx#option': 'a choice in the project picker',
   'components/Board/TaskMetadata.tsx#option': 'a choice in a metadata picker (owner, model, priority)',
   'components/Board/TaskHeader.tsx#option': 'a choice in a header picker',
@@ -363,10 +364,7 @@ const NOT_AN_OBJECT: Record<string, string> = {
   'components/Chat/FileMentionMenu.tsx#option': 'a file suggestion while typing @',
   'components/Chat/ResumePicker.tsx#option': 'a choice in the resume picker',
   // View switches: a tab of a segmented control is a filter on the pane, not a thing.
-  'components/Agents/AgentDetail.tsx#tab': 'the view switch of the agent detail',
-  'components/Automations/AutomationsPane.tsx#tab': 'the view switch of the automations pane',
   'components/Features/FeaturesPane.tsx#tab': 'the view switch of the features pane',
-  'components/Sidebar/AgentsJobsLevel.tsx#tab': 'the view switch of agents and jobs',
   'components/Sidebar/InboxPanel.tsx#tab': 'the view switch of the inbox',
 };
 

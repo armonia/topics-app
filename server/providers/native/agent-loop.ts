@@ -32,7 +32,7 @@ import { CODING_TOOLS, executeTool, type ToolContext, type ToolResult, type Tool
 import { detectUserInputRequest } from "../ask-user-detector";
 import { PARTIAL_ARGS_EMIT_MS, extractPrimaryToolArg } from "../partial-tool-input";
 import type { ProviderUsage } from "../types";
-import { decide, DEFAULT_AUTONOMY, recordTurnCreatedPaths, turnTempDir, type TurnScope } from "./permissions";
+import { decide, DEFAULT_AUTONOMY, turnTempDir, watchTurnCreations, type TurnScope } from "./permissions";
 import { worktreeRootDir } from "../../services/worktree-root";
 import { getAppSettings } from "../../services/app-settings";
 import { splitErasableFolders } from "../../lib/deletable-folders";
@@ -56,7 +56,7 @@ import type { StreamHandler } from "../types";
 import type { TurnEndInfo } from "../stop-reason";
 import { stopCauseFromSignal } from "../stop-reason";
 import { splitLongWindow, betaHeader, spiegaErrore } from "./long-window";
-import { thinkingConfigFor, DEFAULT_MAX_TOKENS } from "../../lib/native-parity";
+import { thinkingConfigFor, DEFAULT_MAX_TOKENS, modelMaxOutputTokens } from "../../lib/native-parity";
 import { ROUTE_HOOKED_TOOLS, type LifecycleHookRunner } from "../../services/lifecycle-hooks";
 import { anthropicMessagesUrl, engineHoldUntil, engineJustGaveUp, workingDirectoryHeader } from "./base-url";
 import type { createDelegationTracker } from "../../lib/delegation-policy";
@@ -96,8 +96,6 @@ const CLAUDE_CODE_IDENTITY = "You are Claude Code, Anthropic's official CLI for 
  */
 /** Resumes after a round cut by the output cap, per turn. */
 export const MAX_TOKENS_RETRIES = 3;
-/** The ceiling a raised cap may reach: haiku stops at the default (64k), the others at `clampMaxTokens`' top. */
-const outputCeiling = (model: string): number => (model.includes("haiku") ? DEFAULT_MAX_TOKENS : 128_000);
 const MAX_TOKENS_RESUME_PROMPT =
   "Output token limit hit. Resume directly, no apology, no recap of what you were doing. "
   + "Pick up mid-thought if that is where the cut happened. Break the remaining work into smaller pieces.";
@@ -329,7 +327,9 @@ export function buildRoundRequest(opts: RoundRequestOptions): { body: Record<str
   // not shrink. Cutting the reasoning to spare the cap would be choosing
   // silently for whoever moved the slider.
   const thinking = thinkingConfigFor(modelloApi, opts.effort);
-  const maxTokens = Math.max(opts.maxTokens ?? DEFAULT_MAX_TOKENS, thinking.minMaxTokens);
+  // Never above what the model takes: a user-set cap (up to 128k) on a 64k
+  // model would be refused before the first token.
+  const maxTokens = Math.min(modelMaxOutputTokens(modelloApi), Math.max(opts.maxTokens ?? DEFAULT_MAX_TOKENS, thinking.minMaxTokens));
 
   const body: Record<string, unknown> = {
     model: modelloApi,
@@ -1284,7 +1284,7 @@ export async function runAgentTurn(
       // the model ceiling). A cut inside prose is kept and the model is told to
       // go on. The count caps both, so the loop cannot spin forever.
       if (toolUses.length > 0) {
-        const raised = Math.min(outputCeiling(opts.model), (opts.maxTokens ?? DEFAULT_MAX_TOKENS) * 2);
+        const raised = Math.min(modelMaxOutputTokens(opts.model), (opts.maxTokens ?? DEFAULT_MAX_TOKENS) * 2);
         if (raised > (opts.maxTokens ?? DEFAULT_MAX_TOKENS)) {
           maxTokensRetries++;
           // The cut calls were already announced at content_block_start and
@@ -1345,6 +1345,9 @@ export async function runAgentTurn(
       handler.onDone?.({ result: finalText, turnEnd: end, usage: toProviderUsage(total) });
       return { turnEnd: end, text: finalText, usage: total };
     }
+    // After a resume the reply spans several rounds: the prose said before a
+    // tool call belongs to the final text too.
+    if (resumedText) resumedText += prosaDelGiro;
 
     const results: Block[] = [];
     for (const t of toolUses) {
@@ -1379,7 +1382,7 @@ export async function runAgentTurn(
       // never reaches the screen at all; it comes back as a denied tool result.
       const askSchema = opts.allowTool ? null : detectUserInputRequest({ name: t.name!, input: t.input ?? {} });
       if (askSchema) handler.onUserInputRequired?.(t.id!, t.name!, askSchema);
-      // `bash`'s own cwd, resolved the same way `recordTurnCreatedPaths` does,
+      // `bash`'s own cwd, resolved the same way `watchTurnCreations` does,
       // so a relative `rm` (`rm -rf scratch`, run from the turn's temp folder)
       // is judged on where it actually lands, not rejected for having no
       // leading `/`.
@@ -1402,6 +1405,9 @@ export async function runAgentTurn(
           tool_input: t.input ?? {},
         })
         : null;
+      // Looked at before the call: only what is not there yet can become the turn's own.
+      const ran = (hookVeto?.ok && hookVeto.updatedInput ? hookVeto.updatedInput : t.input ?? {}) as Record<string, unknown>;
+      const claimCreations = verdict.allow ? watchTurnCreations(t.name!, ran, opts.toolContext.workspace) : null;
       // Tre famiglie di tool, un solo giro. I mestieri di Topics passano dai
       // loro handler (`topics-tools.ts`), quelli di macchina dai nostri, e i
       // tool dei server MCP globali dalla flotta (`mcp-fleet.ts`).
@@ -1442,7 +1448,7 @@ export async function runAgentTurn(
         });
         if (after.ok && after.additionalContext) out.content = `${out.content}\n\n${after.additionalContext}`;
       }
-      if (!out.isError) recordTurnCreatedPaths(turnCreatedPaths, t.name!, (t.input ?? {}) as Record<string, unknown>, opts.toolContext.workspace);
+      if (!out.isError) claimCreations?.(turnCreatedPaths);
       handler.onToolResult(t.id!, out.content, out.isError);
       // EVERY RESULT IS CAPPED HERE, whichever family produced it (machine,
       // Topics, MCP): one place, one budget. The UI above gets the whole

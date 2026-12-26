@@ -5,76 +5,61 @@
  * here, and every closure value the block used arrives through
  * `BoardRouteDeps` under the same name.
  */
+import { boardAutonomy } from "../services/card-autonomy-reading";
+import { refuseArchived } from "./tasks-archived";
 import { boardListBody, parseDoneLimit } from "./board-list";
 import { askClassRefusal, parseAskClass, restartAskRefusal } from "../../shared/ask-class";
 import { resolveReservedAskClasses } from "../services/app-settings";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { AppContext } from "../types";
-import { canonicalBoardIdForPath } from "../lib/board-alias";
+import { sharedTurnCeiling } from "../services/turn-ceiling";
+import { currentDispatchBlock, MACHINE_HOT } from "../services/dispatch-block-signal";
 import { titoloMigliore } from "../services/task-title";
 import { isLandedWork, NOTE_ARCHIVED_BY_HUMAN, NOTE_STOPPED_BY_HUMAN, NOTE_UNQUEUED_BY_HUMAN, PARKED_STOPPED, pressedADeadQuickReply, type TaskStatus } from "../../shared/board";
 import { findDuplicateGroups } from "../../shared/task-similarity";
 import { landedOnMain } from "./tasks-ci-phase";
+import { createOwnerRoutes } from "./tasks-owners";
+import { approvalIsPersons, isHeld } from "../services/step-owners";
 import { parseTaskPatch, unapplicableFieldsBody, type FieldRead } from "./task-patch";
 import { answerRoutedAsk, pendingRoutedAsk, routedAskIsConfirmation, DEAD_QUESTION_LINE, type AskRoutingDeps } from "../services/board-ask-routing";
 import { PERSON } from "../services/turn-gate";
 import { answerPendingMailFromThread } from "../lib/outbound-mail-ledger";
 import { isConfirmReply } from "../lib/outbound-gate";
-import { isLandActionLabel, isPublishActionLabel, projectIdForPath, TaskServiceError, UNASSIGNED_PROJECT_ID, type Task, type TaskService } from "../services/tasks";
+import { AUTO_PROJECT_ID, isLandActionLabel, isPublishActionLabel, TaskServiceError, UNASSIGNED_PROJECT_ID, type Task, type TaskService } from "../services/tasks";
 import { interceptBoardAction } from "../services/board-actions";
-import { gateThenLoadBeforeLand } from "../services/land-gate";
+import { gateThenLoadBeforeLand, passQueueGate } from "../services/land-gate";
+import { createApprovalCiGate } from "../services/approval-merge-group-gate";
+import { isNodeCard } from "../lib/node-card";
 import { isSightOkYes, sightOkHoldOf, sightDelegationFor } from "../services/visual-ok-gate";
-import { listDelegatedSightApprovals } from "../services/sight-ok-delegation";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
 import type { TaskDispatcher } from "../services/task-dispatcher";
 import type { LandingQueue, LandingTicket } from "../services/landing-queue";
-import { checkDispatchMachine } from "../services/board-dispatch-machine";
-import { canonicalProjectIdentity, projectPathOfAnyId } from "../lib/project-identity";
-import { approveDeliveryGuard, createGitDeliveryProbe, createGitPriorWorkProbe } from "../services/approve-delivery-guard";
-import { ciEvidenceNamesAJob, hasCodeToLand } from "../../shared/board";
-import { MAX_CHECKS, STATIC_RAILS_CHECK, parseReviewChecks } from "../services/review-checks";
+import { projectPathOfAnyId } from "../lib/project-identity";
+import { approveDeliveryGuard, DELIVERY_MISSING_CODE, unrecordedWorkReason, createGitDeliveryProbe, createGitPriorWorkProbe } from "../services/approve-delivery-guard";
+import { hasCodeToLand } from "../../shared/board";
 import { linkNotes, proposeLink, type LinkKind } from "../services/task-intake";
 import { isTaskLabel } from "../../shared/task-labels";
 import { stopCauseOf, STOP_CAUSE_HEADER, type StopCause } from "../lib/abort-cause";
 import { ScheduledCardsError, type ScheduledCardsService } from "../schedule/cards-service";
+import { recordSubjectNotice } from "../attention/owner-notices";
+import { jobSubject } from "../../shared/attention";
 import { invalidateProbeCache } from "../services/url-probe-cache";
 import { staleTaskModelError, isStaleModelChange, taskModelIsCurrent } from "../services/task-model-catalog";
 import { decodeMemoryQueueRef } from "../services/dispatch-memory-reference";
 import { gateAutomationCard, isAutomationCreator, noteAndWireBlocker } from "../services/card-dedupe";
+import {
+  faultCardTarget, hasSeveralReporters, holdAutomatedClose, placeCureCard, recordReporter, settleCureCard,
+} from "../services/card-cure-project";
 import { isReminderSyncSource } from "../../shared/agent-card-contract";
 import { NODE_RUN_CREATE_REFUSAL, topicIsNodeRun } from "../lib/node-run-create-gate";
 import { knownTopicId, resolveCreatedBy, resolveCreatedSource } from "../lib/created-by";
 import { PERSON_SIGNER, resolveRequestSigner } from "../lib/request-signer";
 import { isPersonByInterface, isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
 import { createPersonOkLand } from "../services/person-ok-land";
-import { readOwnWorkflowRules, readWorkflowRules, writeWorkflowRules } from "../services/board-workflow";
-import { CI_PHASE_MODES, MAX_PERSON_PATHS, STAGE_CI, WORKFLOW_COLUMNS, parseCiPhase, parsePersonPaths, parseReviewerCovers, parseReviewerModels, parseScheduledReviewMinutes, type ReviewerModels } from "../../shared/workflow";
+import { STAGE_CI } from "../../shared/workflow";
 import type { TasksRouterOpts, emitReviewReadyEdge } from "./tasks";
 import { parseRequires } from "../services/machine-capabilities";
 import { recordPathEvent } from "../services/landing-path";
-
-/**
- * The board's `deployCommand` setting is empty, but the project ALREADY HAS a
- * `deploy` script in its `package.json` — the same shape as `dispatchAutoMerge`
- * suggesting nothing, except here there is something concrete to point at.
- * Returns the command to SUGGEST (never writes it), or `null` when there is no
- * `package.json`, it has no `scripts.deploy`, or it fails to parse.
- *
- * The runner prefix follows `packageManager` (Corepack's field) when present —
- * a `yarn@`/`pnpm@` project suggesting a `npm run` command that happens to work
- * by luck is worse than no suggestion, because it looks authoritative.
- */
-function deploySuggestionFromPackageJson(projectPath: string): string | null {
-  try {
-    const raw = readFileSync(join(projectPath, "package.json"), "utf8");
-    const pkg = JSON.parse(raw) as { scripts?: Record<string, unknown>; packageManager?: string };
-    if (typeof pkg?.scripts?.deploy !== "string") return null;
-    const pm = typeof pkg.packageManager === "string" ? pkg.packageManager.split("@")[0] : "";
-    const runner = pm === "yarn" ? "yarn" : pm === "pnpm" ? "pnpm run" : pm === "bun" ? "bun run" : "npm run";
-    return `${runner} deploy`;
-  } catch { return null; }
-}
+import { createBoardSettingsRoutes } from "./tasks-board-settings";
 
 /**
  * `?labels=visibile,bugfix` → la lista, filtrata dal vocabolario chiuso. Ciò che
@@ -108,6 +93,7 @@ export interface BoardRouteDeps {
   emitReviewReadyEdge: typeof emitReviewReadyEdge;
   titoloInSottofondo: (task: { id: string; text: string; description: string | null }, projectId: string) => void;
   resolveBoardId: (projectId: string, text: unknown, description: unknown, byTitle?: boolean) => string;
+  targetBoard: (rawBoardId: string) => string;
   sweepRemoteDelivery: (
     projectId: string, taskId: string, reason: string,
     over?: { cwd?: string | null; landed?: string | null; extra?: Array<string | null | undefined> },
@@ -154,6 +140,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
     emitReviewReadyEdge,
     titoloInSottofondo,
     resolveBoardId,
+    targetBoard,
     sweepRemoteDelivery,
     captureDelivery,
     capturaConsegna,
@@ -202,28 +189,21 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
     return ids;
   };
 
-  // A card another machine's row owns AND that row answers at an address —
-  // the same two conditions `isRemoteTask` applies (task-dispatcher.ts).
-  // A row with no `base_url` is a STALE LOCAL row of THIS Mac (one per
-  // hostname, agent-census.ts), not a node: treating it as one sent the
-  // card to `todo` with FRESH_SESSION_NOTE while `launchOnNode` later
-  // bounced it back with "no known address" — the route had already
-  // answered `queued`. That case is already covered by `!assignedTopicId`
-  // below, so it does not need `isNodeCard` to lie about it.
-  const isNodeCard = (card: { machineId?: string | null }): boolean => {
-    if (!card.machineId) return false;
-    try {
-      const localId = ctx.machineStore?.upsertLocal().id ?? null;
-      if (localId === null || card.machineId === localId) return false;
-      return !!ctx.machineStore?.get(card.machineId)?.baseUrl;
-    } catch { return false; }
-  };
+  const approvalCi = createApprovalCiGate({ db: ctx.db, svc, repoPathOf: repoPathOfProject, json, broadcastToAll, ports: opts?.approvalCiPorts });
+  const checksAndQueueGate = async (projectId: string, taskId: string, force: unknown) =>
+    (await checksRedGate(projectId, taskId, force)) ?? (await approvalCi(projectId, taskId, force)).response;
 
-  const { landAfterPersonOk, approveCardAsPerson, approvableCards } = createPersonOkLand({ svc, checksRedGate, json, enqueueLand, broadcastToAll, boardOfSession });
+  const { landAfterPersonOk, approveCardAsPerson, approvableCards } = createPersonOkLand({ db: ctx.db, svc, checksRedGate: checksAndQueueGate, json, enqueueLand, broadcastToAll, boardOfSession });
   // A person's answer in a chat that names this card (lib/chat-card-approval.ts), and the panel's
   // look at the same cards before the click.
   ctx.approveCardAsPerson = approveCardAsPerson;
   ctx.approvableCards = approvableCards;
+
+  const ownerRoutes = createOwnerRoutes({ ctx, dispatcher, opts, matchRoute, json, readJSON, broadcastToAll, svc, fail, cutLiveTurn, capturaConsegna });
+  /** KANBAN-RECON-03, 04: where the approval is a person's, every door that approves or merges is theirs alone. */
+  const personsApproval = (req: Request, taskId: string): Response | null =>
+    !isPersonByInterface(req, ctx.db) && approvalIsPersons(ctx.db, taskId) ? json(personOnlyBody("approving this card"), 403) : null;
+  const boardSettingsRoutes = createBoardSettingsRoutes({ ctx, dispatcher, opts, matchRoute, json, readJSON, broadcastToAll, svc, fail });
 
   return async function boardRoutes(req: Request, pathname: string, method: string): Promise<Response | null> {
     // A recurrence body as sent: wrong types become empty values and the service refuses them.
@@ -245,7 +225,10 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         try {
           const { text, status, labels, cron, timeZone } = await scheduledBody();
           const enabled = (await isVerifiedPerson(req, ctx.db)) ? undefined : false; // born off unless the person made it
-          return json(scheduledCards.create({ projectId, text, status, labels, cron, timeZone, enabled }), 201);
+          const card = scheduledCards.create({ projectId, text, status, labels, cron, timeZone, enabled });
+          // It stays reserved, but whoever expects it to run has to hear that it will not yet.
+          if (card.awaitingOwner) recordSubjectNotice({ subject: jobSubject(card.id), title: `The scheduled card "${card.text}" is waiting for your signature`, body: "It will not run until you switch it on.", dedupeKey: `scheduled-card:${card.id}`, lights: false });
+          return json(card, 201);
         } catch (error) { return error instanceof ScheduledCardsError ? json({ error: error.message }, error.status) : fail(error); }
       }
     }
@@ -332,233 +315,13 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       return svc.release({ taskId: t.id, requeue: false, by: signer, reason, parkState: PARKED_STOPPED });
     };
 
-    // GET/PATCH /api/boards/:projectId/settings — per-board dispatch config
-    // (concurrency cap, effort, worktree, timeout). `autoDispatch` in the
-    // patch routes to the GLOBAL switch (see /api/all-boards/settings).
-    // Lo STATO della modalità notturna: accesa sì, ma sta dispacciando o
-    // aspettando, e per quale motivo. È la differenza fra un interruttore e un
-    // pannello di gestione — senza, l'unico modo di sapere perché non parte
-    // niente è leggere i log del server. Passa dallo stesso calcolo del gate
-    // del dispatcher, così le due cose non possono divergere.
-    const bNight = matchRoute(pathname, "/api/boards/:projectId/night-status");
-    if (bNight && method === "GET") {
-      if (!dispatcher?.nightStatus) return json({ enabled: false, action: "off" });
-      try { return json(dispatcher.nightStatus(bNight.projectId)); }
-      catch (e) { return fail(e); }
-    }
+    // Who does each step, "I'll take it", "give it back": `tasks-owners.ts`.
+    const ownerAnswer = await ownerRoutes(req, pathname, method);
+    if (ownerAnswer !== undefined) return ownerAnswer;
 
-    // THE BOARD'S WORKFLOW (`shared/workflow.ts`): GET gives the columns (the same
-    // for every board) and the rules beside them. `/api/boards/*/workflow` is the
-    // global default of the rules.
-    const bWorkflow = matchRoute(pathname, "/api/boards/:projectId/workflow");
-    if (bWorkflow) {
-      const scope = bWorkflow.projectId;
-      // `rules` = the CI switch and the board's paths a person must look at,
-      // resolved; `ownRules` = this scope's row. PUT takes any of
-      // `ciPhase` (before | after | off | true | false | null) and `personPaths` (list | null): only the
-      // keys present are written, `null` = inherit. A `preset` key from an old
-      // caller is accepted and ignored: there is one set of columns now.
-      const view = () => ({ columns: WORKFLOW_COLUMNS, rules: readWorkflowRules(ctx.db, scope), ownRules: readOwnWorkflowRules(ctx.db, scope) });
-      if (method === "GET") {
-        try { return json(view()); }
-        catch (e) { return fail(e); }
-      }
-      if (method === "PUT") {
-        const body = ((await readJSON(req)) ?? {}) as { preset?: unknown; ciPhase?: unknown; personPaths?: unknown; scheduledReviewMinutes?: unknown; reviewerModels?: unknown; reviewerCovers?: unknown };
-        const has = (k: string) => Object.prototype.hasOwnProperty.call(body, k);
-        if (!has("preset") && !has("ciPhase") && !has("personPaths") && !has("scheduledReviewMinutes") && !has("reviewerModels") && !has("reviewerCovers")) {
-          return json({ error: "nothing to write: send ciPhase or personPaths", code: "invalid_input" }, 400);
-        }
-        if (has("ciPhase") && body.ciPhase !== null && parseCiPhase(body.ciPhase) === null) {
-          return json({ error: `ciPhase must be one of ${CI_PHASE_MODES.join(", ")}, true, false or null`, code: "invalid_input" }, 400);
-        }
-        if (has("scheduledReviewMinutes") && body.scheduledReviewMinutes !== null && parseScheduledReviewMinutes(body.scheduledReviewMinutes) === null) {
-          return json({ error: "scheduledReviewMinutes must be 0 (off), a whole number from 10 to 1440, or null", code: "invalid_input" }, 400);
-        }
-        if (has("reviewerModels") && body.reviewerModels !== null && parseReviewerModels(body.reviewerModels) === null) {
-          return json({ error: "reviewerModels must be { primary?, fallback? } with plain model ids, or null", code: "invalid_input" }, 400);
-        }
-        if (has("reviewerCovers") && body.reviewerCovers !== null && parseReviewerCovers(body.reviewerCovers) === null) {
-          return json({ error: "reviewerCovers must be a list of at most 20 short lowercase class names, or null", code: "invalid_input" }, 400);
-        }
-        const personPaths = has("personPaths") && body.personPaths !== null ? parsePersonPaths(body.personPaths) : null;
-        if (has("personPaths") && body.personPaths !== null && personPaths === null) {
-          return json({ error: `personPaths must be a list of at most ${MAX_PERSON_PATHS} { pattern, why }`, code: "invalid_input" }, 400);
-        }
-        try {
-          if (has("ciPhase") || has("personPaths") || has("scheduledReviewMinutes") || has("reviewerModels") || has("reviewerCovers")) {
-            writeWorkflowRules(ctx.db, scope, {
-              ...(has("ciPhase") ? { ciPhase: parseCiPhase(body.ciPhase) } : {}),
-              ...(has("personPaths") ? { personPaths } : {}),
-              ...(has("scheduledReviewMinutes") ? { scheduledReviewMinutes: body.scheduledReviewMinutes as number | null } : {}),
-              ...(has("reviewerModels") ? { reviewerModels: body.reviewerModels as ReviewerModels | null } : {}),
-              ...(has("reviewerCovers") ? { reviewerCovers: parseReviewerCovers(body.reviewerCovers) } : {}),
-            }, new Date().toISOString());
-          }
-          return json(view());
-        } catch (e) { return fail(e); }
-      }
-    }
-
-    // Every close given by an independent reviewer, for a person to reread.
-    const bDelegated = matchRoute(pathname, "/api/boards/:projectId/delegated-sight-oks");
-    if (bDelegated && method === "GET") return json({ items: listDelegatedSightApprovals(ctx.db, bDelegated.projectId) });
-
-    const bSettings = matchRoute(pathname, "/api/boards/:projectId/settings");
-    if (bSettings) {
-      const projectId = bSettings.projectId;
-      if (method === "GET") {
-        try {
-          const settings = svc.getBoardSettings(projectId);
-          // `worktreeReady` NON è un'impostazione: è un fatto sul progetto,
-          // che il pannello mostra accanto all'interruttore che ne dipende.
-          // `deployCommandSuggestion`: same idea — only when the command is
-          // missing AND the project's `package.json` already has a `deploy` script.
-          let deployCommandSuggestion: string | null = null;
-          if (!settings.deployCommand) {
-            let dirs: string[] = [];
-            try { dirs = opts?.listProjectDirs?.() ?? []; } catch { /* best-effort */ }
-            const path = dirs.find((d) => projectIdForPath(d) === projectId || canonicalBoardIdForPath(d) === projectId);
-            if (path) deployCommandSuggestion = deploySuggestionFromPackageJson(path);
-          }
-          // `admissionHolds`: same nature as the two above - a fact, not a
-          // setting. It says how many times the resource floor held the queue
-          // and for how long, so "the board is slow" can be told apart from
-          // "the board is stopped" without reading the log by hand. `null`
-          // when there is no dispatcher: absent is not zero.
-          let admissionHolds: ReturnType<NonNullable<typeof dispatcher>["admissionHolds"]> | null = null;
-          try { admissionHolds = dispatcher?.admissionHolds?.() ?? null; } catch { /* best-effort: una misura non blocca le impostazioni */ }
-          return json({ ...settings, worktreeReady: opts?.worktreeReady?.(projectId) ?? true, deployCommandSuggestion, admissionHolds });
-        } catch (e) { return fail(e); }
-      }
-      if (method === "PATCH") {
-        const body = (await readJSON(req)) as any;
-        if (body?.delegateSightOk === true && !(await isVerifiedPerson(req, ctx.db))) {
-          return json(personOnlyBody("switching the delegated sight-ok"), 403);
-        }
-        // Più check del tetto: si dice, non si tronca. Il 12/08 una board ha
-        // dichiarato i suoi sei gate, ne sono stati salvati cinque, e il
-        // troncato era `test:unit` — l'unico che quella notte trovava i rossi.
-        // La board ha continuato a mostrare "verde" su consegne rotte.
-        if (Array.isArray(body?.reviewChecks) && body.reviewChecks.length > MAX_CHECKS) {
-          return json(
-            {
-              error:
-                `too many checks: you sent ${body.reviewChecks.length}, the maximum is ${MAX_CHECKS}. ` +
-                "I do not save a subset of them: you would have a gate you believe you have and do not. " +
-                "Drop a few, or join two commands into one with `&&`: the first red stops the chain " +
-                "and its exit code arrives whole, the way `" + STATIC_RAILS_CHECK.name + "` does: `" + STATIC_RAILS_CHECK.cmd + "`.",
-              code: "review_checks_too_many",
-            },
-            400,
-          );
-        }
-        // A `github-ci:` row with no job name would read the e2e jobs instead
-        // of the job the board meant: refuse it rather than save a wrong gate.
-        if (Array.isArray(body?.reviewChecks)) {
-          const emptyJob = body.reviewChecks.some((c: unknown) => {
-            const cmd = typeof c === "string" ? c : (c as { cmd?: unknown } | null)?.cmd;
-            return typeof cmd === "string" && cmd.trim().startsWith("github-ci:")
-              && !ciEvidenceNamesAJob({ cmd: cmd.trim() });
-          });
-          if (emptyJob) {
-            return json({ error: "a github-ci check needs a job name: github-ci:<job> or github-ci:<file>.yml/<job>", code: "review_checks_empty_ci_job" }, 400);
-          }
-        }
-        // The default machine is checked BEFORE it is saved: a card born on a
-        // board pointing at a machine that cannot run it is parked forever.
-        // null or "" clears the rule and needs no check.
-        const wantedMachine = body?.dispatchMachineId;
-        if (wantedMachine !== undefined && wantedMachine !== null && typeof wantedMachine !== "string") {
-          return json({ error: "dispatchMachineId must be a machine id, or null/empty to clear the rule", code: "invalid_machine" }, 400);
-        }
-        if (typeof wantedMachine === "string" && wantedMachine.trim()) {
-          const identity = canonicalProjectIdentity(ctx.db, projectId);
-          const check = await checkDispatchMachine({
-            machines: ctx.machineStore,
-            machineId: wantedMachine.trim(),
-            projectPath: ctx.projectStore.get(identity.storeId)?.path ?? null,
-          });
-          if (!check.ok) return json({ error: check.error, code: check.code }, 400);
-        }
-        try {
-          const settings = svc.updateBoardSettings(projectId, {
-            autoDispatch: typeof body?.autoDispatch === "boolean" ? body.autoDispatch : undefined,
-            // NIENTE `maxAgents` per board: il tetto è uno solo e si scrive su
-            // PATCH /api/all-boards/settings (riga '*'). Qui era accettato,
-            // salvato, rimostrato — e non limitava niente.
-            dispatchEffort: typeof body?.dispatchEffort === "string" ? body.dispatchEffort : undefined,
-            dispatchUseWorktree: typeof body?.dispatchUseWorktree === "boolean" ? body.dispatchUseWorktree : undefined,
-            dispatchAutoMerge: typeof body?.dispatchAutoMerge === "boolean" ? body.dispatchAutoMerge : undefined,
-            delegateSightOk: typeof body?.delegateSightOk === "boolean" ? body.delegateSightOk : undefined,
-            // Empty = off, same reading as `dispatchMcp`/`dispatchModel`: an
-            // empty string is an EXPLICIT value ("no command"), not "leave
-            // alone" — that one is `undefined`.
-            deployCommand: typeof body?.deployCommand === "string" ? body.deployCommand : undefined,
-            dispatchTimeoutMin: typeof body?.dispatchTimeoutMin === "number" ? body.dispatchTimeoutMin : undefined,
-            dispatchIdleMin: typeof body?.dispatchIdleMin === "number" ? body.dispatchIdleMin : undefined,
-            dispatchMcp: typeof body?.dispatchMcp === "string" ? body.dispatchMcp : undefined,
-            dispatchModel: typeof body?.dispatchModel === "string" ? body.dispatchModel : undefined,
-            // AICTRL-05: nullable, non "auto"-a-stringa come dispatchModel —
-            // la chiave assente lascia il valore stare (undefined), la
-            // chiave presente ma non booleana torna al default "nessuna
-            // scelta" (null), mai a "leave alone".
-            dispatchTopicsRouting: body?.dispatchTopicsRouting === undefined
-              ? undefined
-              : (typeof body.dispatchTopicsRouting === "boolean" ? body.dispatchTopicsRouting : null),
-            // Absent leaves the rule alone; null or "" clears it (validated above).
-            dispatchMachineId: wantedMachine === undefined ? undefined : (wantedMachine ?? ""),
-            // The overflow's switch and the board-wide "this Mac only" mark.
-            dispatchOverflow: typeof body?.dispatchOverflow === "boolean" ? body.dispatchOverflow : undefined,
-            dispatchStayLocal: typeof body?.dispatchStayLocal === "boolean" ? body.dispatchStayLocal : undefined,
-            dispatchPlacement: body?.dispatchPlacement === "mac_first" || body?.dispatchPlacement === "cloud_first" ? body.dispatchPlacement : undefined,
-            dispatchFallbackOrder: Array.isArray(body?.dispatchFallbackOrder) ? body.dispatchFallbackOrder.filter((e: unknown) => e === "claude" || e === "codex" || e === "jcode") : undefined,
-            dispatchClientBoard: typeof body?.dispatchClientBoard === "boolean" ? body.dispatchClientBoard : undefined,
-            backlogTriage: typeof body?.backlogTriage === "boolean" ? body.backlogTriage : undefined,
-            dispatchFanOut: typeof body?.dispatchFanOut === "number" ? body.dispatchFanOut : undefined,
-            // I QUATTRO CHE LA ROTTA NON INOLTRAVA. Esistono nel servizio, nella
-            // tabella e nel tipo, e due di loro li LEGGE il dispatcher a ogni
-            // giro — ma qui non passavano, quindi restavano al default per
-            // sempre e il PATCH rispondeva 200 con il valore vecchio.
-            //
-            // `dispatchPaused` ha un interruttore VERO nel pannello
-            // (`BoardSettingsPanel.tsx:84-85`, `patch({ dispatchPaused })`):
-            // era un interruttore morto, che e' peggio di un interruttore
-            // assente perche' promette. Misurato il 18/08: PATCH
-            // `{"dispatchPaused":true}` -> risposta 200 con `false`.
-            // `dispatchRetryCap` decide quanti turni ha un agente prima che il
-            // sistema gli tolga la card: bloccato a 2 e non alzabile da nessuna
-            // porta.
-            dispatchPaused: typeof body?.dispatchPaused === "boolean" ? body.dispatchPaused : undefined,
-            dispatchRetryCap: typeof body?.dispatchRetryCap === "number" ? body.dispatchRetryCap : undefined,
-            dispatchRetryBackoffS: typeof body?.dispatchRetryBackoffS === "number" ? body.dispatchRetryBackoffS : undefined,
-            kickoffRules: typeof body?.kickoffRules === "string" ? body.kickoffRules : undefined,
-            language: typeof body?.language === "string" ? body.language : undefined,
-            nightMode: typeof body?.nightMode === "boolean" ? body.nightMode : undefined,
-            nightModeUntil: typeof body?.nightModeUntil === "string" ? body.nightModeUntil : undefined,
-            // Passa dal parser tollerante: il pannello manda una lista di
-            // stringhe (una riga = un comando), la board può averne una lunga
-            // salvata a mano. Una sola forma canonica esce da qui.
-            //
-            // Il TRONCAMENTO oltre `MAX_CHECKS` resta giusto in LETTURA (una
-            // config vecchia non deve rompere la board) ed è rifiutato in
-            // SCRITTURA appena sopra: chi ne manda sette e ne vede salvati
-            // cinque crede di avere un cancello che non ha.
-            reviewChecks: body?.reviewChecks !== undefined
-              ? parseReviewChecks(JSON.stringify(body.reviewChecks))
-              : undefined,
-          });
-          broadcastToAll({ type: "board:settings", projectId, settings });
-          // autoDispatch is global — every board header (not just this
-          // project's) must flip its pill.
-          if (typeof body?.autoDispatch === "boolean") {
-            broadcastToAll({ type: "board:dispatch", autoDispatch: settings.autoDispatch });
-          }
-          return json(settings);
-        } catch (e) { return fail(e); }
-      }
-      return null;
-    }
+    // Night status, workflow, delegated sight-oks and settings: `tasks-board-settings.ts`.
+    const settingsAnswer = await boardSettingsRoutes(req, pathname, method);
+    if (settingsAnswer !== undefined) return settingsAnswer;
 
     // POST /api/boards/:projectId/intake/suggest — "dove va questo testo?".
     // Sola LETTURA: guarda la board e restituisce al massimo UNA proposta di
@@ -622,7 +385,10 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           // A reminder mirrored by the sync lands on the board of the project its
           // title names, not on the personal board the sync happens to post to.
           const byTitle = isReminderSyncSource(resolveCreatedSource(req, body)) && !body?.parentTaskId;
-          const effectiveProjectId = resolveBoardId(projectId, body?.text, body?.description, byTitle);
+          const resolvedBoard = resolveBoardId(projectId, body?.text, body?.description, byTitle);
+          // A step of a card already on that board follows its parent, wherever it is.
+          const onParentBoard = typeof body?.parentTaskId === "string" && svc.get(body.parentTaskId)?.task.projectId === resolvedBoard;
+          const openedOn = onParentBoard ? resolvedBoard : targetBoard(resolvedBoard);
           // Absent = the board's default machine (see `TaskService.create`);
           // null = this machine on purpose; an id must be a known machine, as on PATCH.
           const bornMachine = body?.machineId === undefined ? undefined
@@ -637,13 +403,27 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           // Same refusal as the session route: a node run's agent cannot open a top-level card here.
           if (!body?.parentTaskId && isAutomationCreator(createdBy) && topicIsNodeRun(ctx.db, knownTopicId(ctx.db, body?.originTopicId ?? body?.origin_topic_id))) return json(NODE_RUN_CREATE_REFUSAL, 409);
           const fingerprint = typeof body?.fingerprint === "string" ? body.fingerprint : null;
+          // A fault card goes where its cure is, one per fault (`card-cure-project.ts`).
+          const cure = body?.parentTaskId ? null : placeCureCard(ctx.db, svc, {
+            projectId: openedOn, text: typeof body?.text === "string" ? body.text : "",
+            description: typeof body?.description === "string" ? body.description : null,
+            cureRepo: typeof body?.cure_repo === "string" ? body.cure_repo : null,
+            createdBy, fingerprint, allowDuplicate: body?.allow_duplicate === true,
+          });
+          if (cure?.kind === "merged") {
+            if (cure.movedFrom) broadcastToAll({ type: "task:updated", projectId: cure.movedFrom, task: cure.task });
+            broadcastToAll({ type: "task:updated", projectId: cure.task.projectId, task: cure.task });
+            return json({ ...cure.task, id: cure.answerId, merged: true }, 200);
+          }
+          const effectiveProjectId = cure?.projectId ?? openedOn;
           // A step of a checklist is the agent's own plan, not a new card.
           const gate = body?.parentTaskId ? { kind: "proceed" as const } : gateAutomationCard(svc, {
             projectId: effectiveProjectId,
             text: typeof body?.text === "string" ? body.text : "",
             description: typeof body?.description === "string" ? body.description : null,
             createdBy,
-            fingerprint,
+            fingerprint: cure?.fingerprint ?? fingerprint,
+            noNearTitle: cure?.pending,
             blocks: typeof body?.blocks === "string" ? body.blocks : null,
             source: resolveCreatedSource(req, body),
             kind: typeof body?.kind === "string" ? body.kind : null,
@@ -656,7 +436,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           if (gate.kind === "merged") return json({ ...gate.task, merged: true, id: gate.task.id }, 200);
           const task = svc.create({
             projectId: effectiveProjectId,
-            fingerprint: (gate.kind === "proceed" && "fingerprint" in gate ? gate.fingerprint : undefined) ?? fingerprint,
+            fingerprint: cure?.fingerprint ?? (gate.kind === "proceed" && "fingerprint" in gate ? gate.fingerprint : undefined) ?? fingerprint,
             text: body?.text,
             description: body?.description ?? null,
             priority: typeof body?.priority === "number" ? body.priority : undefined,
@@ -696,6 +476,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
               return v === "yes" || v === "no" ? v : undefined;
             })(),
           });
+          if (cure) recordReporter(ctx.db, task.id, task.id, fingerprint);
           if (gate.kind === "proceed" && gate.warning) {
             try {
               svc.addComment({ taskId: task.id, author: "system", kind: "service", quiet: true, projectId: effectiveProjectId, content: gate.warning });
@@ -772,7 +553,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
               if (root && root.status === "review" && root.assignedTopicId) {
                 const rejected = svc.reviewDecision({ taskId: root.id, by: signer, decision: "reject", projectId, origin: actionOrigin });
                 broadcastToAll({ type: "task:updated", projectId, task: rejected });
-                dispatcher.resume(root.id, `L'umano ha aggiunto un nuovo step al tuo task: "${task.text.slice(0, 80)}" (id=${task.id}). Lavoralo e marcalo done prima della consegna.`, { origin: PERSON })
+                if (rejected.status === "in_progress") dispatcher.resume(root.id, `L'umano ha aggiunto un nuovo step al tuo task: "${task.text.slice(0, 80)}" (id=${task.id}). Lavoralo e marcalo done prima della consegna.`, { origin: PERSON })
                   .catch((err) => console.warn(`[Tasks] resume after add-step failed for ${root.id}:`, err));
               }
             }
@@ -815,6 +596,9 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         return json({ error: "dispatcher unavailable", code: "dispatcher_unavailable" }, 503);
       }
       try {
+        // Starting a card the heat holds is a person's decision, never an agent's.
+        const hot = currentDispatchBlock()?.reason === MACHINE_HOT;
+        if (hot && !isPersonByInterface(req, ctx.db)) return json(personOnlyBody("starting a card held for load"), 403);
         const result = await startDispatcher.startAnyway(projectId, taskId);
         if (!result.ok) {
           const code = result.code ?? "start_rejected";
@@ -825,6 +609,9 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         }
         // `once` makes concurrent retries leave one trace on the card even
         // when the dispatcher correctly treats both requests as accepted.
+        // Its first turn would otherwise wait at the turn ceiling for the same heat.
+        const topicId = svc.get(task.id, { projectId })?.task.assignedTopicId;
+        if (hot && topicId) sharedTurnCeiling()?.release("topic:" + topicId.slice(0, 8));
         svc.addComment({
           taskId: task.id,
           projectId,
@@ -872,13 +659,17 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
     if (bMove && method === "POST") {
       const body = (await readJSON(req)) as any;
       try {
+        const named = typeof body?.toProjectId === "string" ? body.toProjectId.trim() : "";
+        // Resolved and checked BEFORE the queue entry is touched: a refused move changes nothing.
+        const card = named === AUTO_PROJECT_ID ? svc.get(bMove.taskId)?.task : null;
+        const toProjectId = named ? targetBoard(card ? resolveBoardId(named, card.text, card.description) : named) : "";
         // A card that is only queued drops its queue entry (grace timer, chip) before
         // leaving; it re-enters todo on the new board below.
         if (dispatcher && svc.get(bMove.taskId)?.task?.dispatchState === "queued") dispatcher.onLeaveTodo(bMove.taskId);
         const task = svc.moveToProject({
           taskId: bMove.taskId,
           projectId: bMove.projectId,
-          toProjectId: typeof body?.toProjectId === "string" ? body.toProjectId : "",
+          toProjectId,
         });
         broadcastToAll({ type: "task:updated", projectId: bMove.projectId, task });
         if (task.projectId !== bMove.projectId) {
@@ -951,11 +742,34 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       } catch (e) { return fail(e); }
     }
 
+    // GET /api/boards/:projectId/autonomy — how many cards reached `done` on their own in the last 7 days.
+    const bAutonomy = matchRoute(pathname, "/api/boards/:projectId/autonomy");
+    if (bAutonomy && method === "GET") {
+      try {
+        return json(await boardAutonomy(ctx.db, bAutonomy.projectId));
+      } catch (e) { return fail(e); }
+    }
+
     const bReview = matchRoute(pathname, "/api/boards/:projectId/tasks/:taskId/review");
     if (bReview && method === "POST") {
       const body = (await readJSON(req)) as any;
       const decision = body?.decision === "approve" ? "approve" : body?.decision === "reject" ? "reject" : null;
       if (!decision) return json({ error: "decision must be 'approve' or 'reject'", code: "invalid_input" }, 400);
+      const archived = refuseArchived(svc.get(bReview.taskId, { projectId: bReview.projectId }), json);
+      if (archived) return archived;
+      // A card a person took is not sent back by an agent either: nothing automatic touches it.
+      // The land and publish labels merge under any decision, a "reject" included.
+      const saysLand = isLandActionLabel(body?.comment) || isPublishActionLabel(body?.comment);
+      if (decision === "approve" || saysLand || isHeld(ctx.db, bReview.taskId)) {
+        const refused = personsApproval(req, bReview.taskId);
+        if (refused) return refused;
+      }
+      // Carried by every accepted answer: what the card's own CI did not measure.
+      let approvalWarning: string | null = null;
+      let force: unknown = body?.force;
+      // An approval passes the queue's gate below; a land asked as a "reject" passes it on its own branch.
+      const queueGate = decision === "approve" ? undefined : approvalCi;
+      const reply = (answer: object, status?: number) => json(approvalWarning ? { ...answer, approvalWarning } : answer, status);
       // A task with red checks is not accepted by inattention: see
       // `checksRedGate`, which is the land's gate too.
       if (decision === "approve") {
@@ -974,6 +788,12 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // review by hand) still holds that work: without the branch the approve skipped the CI phase and
         // closed `done` with the code off main (card af67140e). Put the branch back; the capture below
         // reads its commit, and an unreadable branch answers 409.
+        // Before that restore: a card with nothing recorded may hold a LATER round's branch, and putting the
+        // one sent back in its place would approve the old code.
+        if (cur && cur.status === "review" && body?.superseded !== true && !landedOnMain(ctx.db, cur)) {
+          const unrecorded = await unrecordedWorkReason(cur, priorWorkProbe);
+          if (unrecorded) return json({ error: unrecorded, code: DELIVERY_MISSING_CODE }, 409);
+        }
         if (cur && cur.status === "review" && !cur.deliveryBranch && cur.priorBranch?.trim() && body?.superseded !== true) {
           svc.setDeliveryBranch(bReview.taskId, cur.priorBranch.trim());
           cur = svc.get(bReview.taskId, { projectId: bReview.projectId })?.task ?? cur;
@@ -990,12 +810,23 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           cur = guard.task;
           if (guard.refusal) return json(guard.refusal, 409);
         }
+        if (body?.superseded !== true) {
+          const queue = await passQueueGate({ checksRedGate, queueGate: approvalCi }, bReview.projectId, bReview.taskId, force);
+          if ("response" in queue) return queue.response;
+          ({ force, warning: approvalWarning } = queue);
+        }
         // `force` is the person overriding a red: an explicit gesture, it does not go through the phase's bounce.
         // An approval WITH a comment is still an approval: it went done and landed straight, past the
         // phase (2882b9fb, 14/11, main red on the bundle). Only "Landa e pubblica" goes online directly.
         const said = typeof body?.comment === "string" ? body.comment.trim() : "";
         // The clock of a real approval: a queue removal older than it is re-armed (`lastApprovalAt`).
         recordPathEvent(ctx.db, bReview.taskId, "approved");
+        // Why it was approved, when the verdict says so (`review_task`): a comment of the signer, after the gates.
+        const note = typeof body?.note === "string" ? body.note.trim() : "";
+        if (note) {
+          try { svc.addComment({ taskId: bReview.taskId, author: signer, content: note, projectId: bReview.projectId, origin: actionOrigin }); }
+          catch { /* the verdict counts more than its note */ }
+        }
         // "Already on main" is a merge a land saw, not a deduced `landed` (c2908b93): that one enters the phase.
         // Merge switch off and code to land: the card waits in review with the land spelled out. Shared by
         // the normal approve and by `force` (the red-checks override clears the checks gate only, never this).
@@ -1019,18 +850,18 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
             } catch { /* the card stays in review below either way */ }
             const noted = svc.get(bReview.taskId, { projectId: bReview.projectId })?.task ?? c;
             broadcastToAll({ type: "task:updated", projectId: bReview.projectId, task: noted });
-            return json(noted, 202);
+            return reply(noted, 202);
           }
         }
           return null;
         };
-        if (cur && cur.status === "review" && cur.deliveryBranch && body?.force === true
+        if (cur && cur.status === "review" && cur.deliveryBranch && force === true
           && body?.superseded !== true && !isPublishActionLabel(said)) {
           const held = holdForLand(cur);
           if (held) return held;
         }
         if (cur && cur.status === "review" && cur.deliveryBranch && !landedOnMain(ctx.db, cur)
-          && !isPublishActionLabel(said) && body?.force !== true
+          && !isPublishActionLabel(said) && force !== true
           // `superseded` says "this branch will never land": the CI phase would land it (card 619e3a6d,
           // 15/11, a branch holding a part a verifier had rejected went to the merge queue).
           && body?.superseded !== true) {
@@ -1045,7 +876,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           // `enterCiPhase` declines on its own `!deliveryCommit` guard and `holdForLand` lets close.
           const curForCi = cur;
           if (enterCiPhase(bReview.projectId, bReview.taskId)) {
-            return json(svc.get(bReview.taskId, { projectId: bReview.projectId })?.task ?? curForCi, 202);
+            return reply(svc.get(bReview.taskId, { projectId: bReview.projectId })?.task ?? curForCi, 202);
           }
           // `enterCiPhase` declined because this board's merge switch is off (`boardCiMode` reads
           // `dispatchAutoMerge` before anything else): the card still carries a commit nobody merged.
@@ -1072,8 +903,9 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           // Publishing is landing plus the push: same gate, all the more so
           // (this is where the work leaves the machine). NO approval here: publishing IS landing plus
           // pushing, and the land closes the card once main confirms it (`settleLanded`).
-          const gated = await gateThenLoadBeforeLand({ checksRedGate, svc, json }, projectId, taskId, body?.force);
+          const gated = await gateThenLoadBeforeLand({ checksRedGate, queueGate, svc, json }, projectId, taskId, body?.force);
           if ("response" in gated) return gated.response;
+          approvalWarning ??= gated.warning;
           // Land + push nello STESSO turno di coda: la pubblicazione spinge il
           // ramo corrente del checkout, quindi non deve mai partire mentre un
           // altro land ci sta mergiando sopra.
@@ -1106,7 +938,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
             if (cur) broadcastToAll({ type: "task:updated", projectId, task: cur });
           });
           const queued = svc.get(taskId, { projectId })?.task ?? gated.task;
-          return json({ ...queued, landing: ticket }, 202);
+          return reply({ ...queued, landing: ticket }, 202);
         }
         // The agent offers "Landa su main" as a quick-reply at delivery; picking
         // it arrives here as a reject-with-that-text. It is not a rejection and
@@ -1119,13 +951,13 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           const intercepted = await interceptBoardAction(
             {
               svc, dispatcher, broadcast: broadcastToAll, enqueueLand,
-              checksRedGate, json, by: signer,
+              checksRedGate, queueGate, json: reply, by: signer,
               teardownTaskBrowserState: opts?.teardownTaskBrowserState,
               stopCardProcesses: opts?.stopCardProcesses,
             },
             { projectId: bReview.projectId, taskId: bReview.taskId },
             comment,
-            { force: body?.force },
+            { force },
           );
           if (intercepted) return intercepted;
         }
@@ -1158,10 +990,12 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // that node, so resuming the topic bound to it starts an agent HERE, on this Mac, where the branch
         // is not ("the work is on the node, not here"). It goes back to todo, where the dispatcher launches
         // it again on its node with the thread (the comments route already does this for the same card).
-        if (dispatcher && decision === "reject" && task.assignedTopicId && !isNodeCard(task)) {
+        // The bounce cap can refuse the reject: the card stays in review, with nothing to resume or requeue.
+        const sentBack = decision === "reject" && task.status === "in_progress";
+        if (dispatcher && sentBack && task.assignedTopicId && !isNodeCard(ctx.machineStore, task)) {
           dispatcher.resume(bReview.taskId, comment ?? "", rejectCommentId ? { commentIds: [rejectCommentId], origin: PERSON } : { origin: PERSON })
             .catch((err) => console.warn(`[Tasks] resume after reject failed for ${bReview.taskId}:`, err));
-        } else if (dispatcher && decision === "reject") {
+        } else if (dispatcher && sentBack) {
           // No session to resume: the binding was released (a restart with
           // dispatch off, a requeue) before the human rejected. Left here the
           // card sits in_progress with nobody on it and nothing that will ever
@@ -1220,7 +1054,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         if (decision === "approve" && task.status === "done") {
           proposeDeployIfConfigured(bReview.projectId, bReview.taskId);
         }
-        return json(task);
+        return reply(task);
       } catch (e) { return fail(e); }
     }
 
@@ -1242,6 +1076,8 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // The body may be absent (a bare `POST` stays valid): it only
         // carries `force`.
         const landBody = (await readJSON(req)) as { force?: unknown } | null;
+        const refused = personsApproval(req, bLand.taskId);
+        if (refused) return refused;
         // Same gate as `approve`, for the same reason said backwards:
         // landing is not a weaker acceptance, it is a stronger one. See
         // `checksRedGate`.
@@ -1264,9 +1100,11 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // confermato su main, e a quel punto la chiude `settleLanded` dentro
         // `landTask`. Un land che fallisce, o che non parte affatto, lascia la
         // card in review col motivo scritto nel thread.
-        const ticket = enqueueLand(bLand.projectId, bLand.taskId, { force: landBody?.force === true, signer });
+        const queue = await passQueueGate({ checksRedGate, queueGate: approvalCi }, bLand.projectId, bLand.taskId, landBody?.force);
+        if ("response" in queue) return queue.response;
+        const ticket = enqueueLand(bLand.projectId, bLand.taskId, { force: queue.force === true, signer });
         const fresh = svc.get(bLand.taskId, { projectId: bLand.projectId })?.task ?? task;
-        return json({ ...fresh, landing: ticket }, 202);
+        return json({ ...fresh, landing: ticket, ...(queue.warning && { approvalWarning: queue.warning }) }, 202);
       } catch (e) { return fail(e); }
     }
     // GET …/land — com'è andata? Il ticket resta interrogabile anche molto
@@ -1436,6 +1274,9 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           // first human word, so a note left under an open question took its
           // buttons away. Card f5805e88.
           quiet: body?.quiet === true,
+          // An agent's words are a note between agents unless it says a person
+          // must read them (`forPerson`) or it asks with options.
+          agentNote: commentAuthor !== PERSON_SIGNER && body?.forPerson !== true,
         });
         const task = svc.get(bComments.taskId, { projectId: bComments.projectId })?.task;
         broadcastToAll({ type: "task:updated", projectId: bComments.projectId, task });
@@ -1493,7 +1334,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           const target = root?.id ?? bComments.taskId;
           const answerTo = typeof body?.answerTo === "string" ? body.answerTo : undefined;
           const open = pendingRoutedAsk(target);
-          const text = typeof body?.content === "string" ? body.content : "", mayConfirm = !isConfirmReply(text) || (await isVerifiedPerson(req, ctx.db));
+          const text = typeof body?.content === "string" ? body.content : "", mayConfirm = !isConfirmReply(text) || isPersonByInterface(req, ctx.db); // no signature on a send
           // A MAIL WAITING IN THE REGISTER is answered from its row: after a
           // restart nobody polls for this question any more, and the yes still
           // belongs to the message it was asked about (lib/outbound-mail-ledger.ts).
@@ -1538,10 +1379,15 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // rendez-vous, because both of those are answers to somebody waiting.
         {
           const root = dispatcher ? svc.boundRootOf(bComments.taskId) : null;
+          const label = typeof body?.content === "string" ? body.content : "";
+          if (isLandActionLabel(label) || isPublishActionLabel(label)) {
+            const refused = personsApproval(req, root?.id ?? bComments.taskId);
+            if (refused) return refused;
+          }
           const intercepted = await interceptBoardAction(
             {
               svc, dispatcher, broadcast: broadcastToAll, enqueueLand,
-              checksRedGate, json, by: signer,
+              checksRedGate, queueGate: approvalCi, json, by: signer,
               teardownTaskBrowserState: opts?.teardownTaskBrowserState,
               stopCardProcesses: opts?.stopCardProcesses,
             },
@@ -1593,13 +1439,12 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           // ONLY: see the `else` below for why a STEP never takes this
           // branch.
           if (dispatcher && !isStep && task && task.status === "review" && !isLandedWork(task) && !task.archived
-              && (isNodeCard(task) || (!task.assignedTopicId && hasPendingDelivery(task.id)))) {
+              && (isNodeCard(ctx.machineStore, task) || (!task.assignedTopicId && hasPendingDelivery(task.id)))) {
             const rejected = svc.reviewDecision({
               taskId: task.id, by: signer, decision: "reject", projectId: bComments.projectId, origin: actionOrigin,
             });
             broadcastToAll({ type: "task:updated", projectId: bComments.projectId, task: rejected });
-            const { queued } = requeueUnboundReject(task.id, bComments.projectId);
-            if (queued) delivery = 'queued';
+            if (rejected.status === "in_progress" && requeueUnboundReject(task.id, bComments.projectId).queued) delivery = 'queued';
           } else {
             // A human comment on a dispatched task is DELIVERED to the agent, not
             // left as an unread note. Two live cases, both through resume():
@@ -1632,6 +1477,8 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
                   taskId: root.id, by: signer, decision: "reject", projectId: bComments.projectId, origin: actionOrigin,
                 });
                 broadcastToAll({ type: "task:updated", projectId: bComments.projectId, task: rejected });
+                // Refused by the bounce cap: the comment stays a note.
+                if (rejected.status !== "in_progress") return json({ ...comment, delivery }, 201);
               }
               const text = typeof body?.content === "string" ? body.content : "";
               let msg = root.id === bComments.taskId
@@ -1655,7 +1502,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
 
     const bItem = matchRoute(pathname, "/api/boards/:projectId/tasks/:taskId");
     if (bItem) {
-      const { projectId, taskId } = bItem;
+      let { projectId, taskId } = bItem;
       if (method === "GET") {
         const got = svc.get(taskId, { projectId });
         if (!got) return json({ error: "task not found", code: "not_found" }, 404);
@@ -1677,11 +1524,26 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // sé), e quella riga vale più del codice di stato.
         const noDelivery = rejectDeliveryPatch(body);
         if (noDelivery) return noDelivery;
+        // An automation may hold the id and board it got before its fault card was moved or folded.
+        const fault = actionOrigin !== "interface" ? faultCardTarget(ctx.db, taskId) : null;
+        if (fault) ({ projectId, taskId } = fault);
         // Ogni altra chiave la legge `parseTaskPatch`, che conosce i nomi doppi
         // (`parent_task_id`, `output_url`) e rifiuta con 400 ciò che questa
         // rotta non sa applicare: `archived` archiviava zero card rispondendo
         // 200, ed è indistinguibile dall'aver funzionato. Vedi task-patch.ts.
         const parsed = parseTaskPatch(body, "human", acceptPreview, resolveReservedAskClasses());
+        if (parsed.ok && parsed.patch.status === "done") {
+          const refused = personsApproval(req, taskId);
+          if (refused) return refused;
+        }
+        // The card's `approval` choice (KANBAN-RECON-03): only `no` tightens, anything else can take the person away.
+        if (parsed.ok && parsed.patch.autoMergeIntent !== undefined) {
+          const before = svc.get(taskId, { projectId })?.task.autoMergeIntent;
+          if (parsed.patch.autoMergeIntent !== before) {
+            const allowed = parsed.patch.autoMergeIntent === "no" ? isPersonByInterface(req, ctx.db) : await isVerifiedPerson(req, ctx.db);
+            if (!allowed) return json(personOnlyBody("changing who approves the merge"), 403);
+          }
+        }
         if (!parsed.ok) return json(unapplicableFieldsBody(parsed.errors), 400);
         if (isStaleModelChange(parsed.patch.model, () => svc.get(taskId, { projectId })?.task.model, opts)) return json(staleTaskModelError(parsed.patch.model, opts?.taskModelSnapshot?.() ?? null), 400);
         // THE MACHINE MUST EXIST. `machine_id` has a FK to `machines`, so an
@@ -1723,9 +1585,30 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           // A silent CI would hold the land of a card closed here: it stays in review instead of closing unmerged.
           const heldForCi = parsed.patch.status === "done" && prevStatus === "review" && deps.holdDoneForSilentCi(projectId, taskId);
           if (heldForCi) delete parsed.patch.status;
+          if (fault && parsed.patch.status === "done" && holdAutomatedClose(ctx.db, svc, fault, bItem.taskId)) delete parsed.patch.status;
+          // One runner's facts do not replace the card the others share: they are a comment on it.
+          if (fault && parsed.patch.description && prevTask?.description?.trim() && hasSeveralReporters(ctx.db, taskId)) {
+            svc.addComment({ taskId, author: "system", kind: "service", quiet: true, once: true, projectId, content: parsed.patch.description });
+            delete parsed.patch.description;
+          }
+          if (fault && taskId !== bItem.taskId) delete parsed.patch.text;
           let task = Object.keys(parsed.patch).length
             ? svc.update({ taskId, actor: "human", by: signer, projectId, origin: actionOrigin, patch: parsed.patch })
             : svc.get(taskId, { projectId })!.task;
+          // The maintainer sends the description after the create: only now can a fault card find its cure.
+          const settled = actionOrigin !== "interface" && parsed.patch.description ? settleCureCard(ctx.db, svc, taskId) : null;
+          if (settled) {
+            const { task: home, absorbed, movedFrom } = settled;
+            if (absorbed) {
+              dispatcher?.onLeaveTodo(absorbed.id);
+              broadcastToAll({ type: "task:deleted", projectId: absorbed.projectId, taskId: absorbed.id, taskIds: [absorbed.id] });
+            }
+            if (movedFrom) broadcastToAll({ type: "task:updated", projectId: movedFrom, task: home });
+            broadcastToAll({ type: "task:updated", projectId: home.projectId, task: home });
+            if (movedFrom && home.status === "todo") dispatcher?.onEnterTodo(home.projectId, home.id);
+            // The caller keeps the id it has: that is what tells its recovery from the others'.
+            return json({ ...home, id: bItem.taskId, merged: !!absorbed });
+          }
           if (prevStatus !== "done" && task.status === "done") requestCardProcessStop(taskId);
           task = await captureDelivery(task, prevStatus);
           broadcastToAll({ type: "task:updated", projectId, task });
@@ -1760,7 +1643,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           if (prevStatus !== "done" && task.status === "done" && task.deliveryBranch && !archived) {
             enqueueLandOnDone(projectId, taskId, task.deliveryBranch);
           }
-          return json(task);
+          return json(fault ? { ...task, id: bItem.taskId } : task);
         } catch (e) { return fail(e); }
       }
       if (method === "DELETE") {

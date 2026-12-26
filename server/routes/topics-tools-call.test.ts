@@ -19,6 +19,7 @@ let home: string;
 let png: string;
 let stub: ReturnType<typeof Bun.serve>;
 const seen: Array<{ path: string; daemonToken: string | null }> = [];
+const mailKeys: unknown[] = [];
 /** Requests the stub holds open, and whether their caller gave up on them. */
 const held: Array<{ aborted: boolean }> = [];
 
@@ -33,6 +34,10 @@ beforeAll(() => {
     async fetch(req) {
       const path = new URL(req.url).pathname;
       seen.push({ path, daemonToken: req.headers.get("x-daemon-token") });
+      if (path.endsWith("/outbound/mail")) {
+        mailKeys.push((await req.json() as { key: unknown }).key);
+        return Response.json({ sent: true, account: "one" });
+      }
       if (path.endsWith("/goal")) return Response.json({ goal: { id: "g1", content: "ship it" } });
       if (path.endsWith("/browser/screenshot")) return Response.json({ path: png, format: "png" });
       if (path.endsWith("/scripts/hold/wait")) {
@@ -94,6 +99,12 @@ describe("POST /api/topics-tools/call", () => {
     expect(await (await post({ name: "nope", sessionKey: "topic:a" })).json() as Answer).toEqual({ result: { content: "tool sconosciuto: nope", isError: true } });
     expect(await (await post({ name: "get_goal", sessionKey: "topic:a", profile: "global-orchestrator" })).json() as Answer)
       .toEqual({ result: { content: "tool not available in this session profile: get_goal", isError: true } });
+  });
+
+  test("a send made again under the same call id reaches the outbound route with the same key", async () => {
+    const mail = { name: "send_mail", input: { to: "a@example.test", subject: "s", body: "b" }, sessionKey: "topic:a", callId: "18a2-1f-0" };
+    for (let i = 0; i < 2; i++) expect((await (await post(mail)).json() as Answer).result.isError).toBeUndefined();
+    expect(mailKeys).toEqual(["18a2-1f-0", "18a2-1f-0"]);
   });
 
   test("browser_screenshot with inline answers the picture as an image next to the text", async () => {

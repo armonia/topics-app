@@ -221,7 +221,7 @@ export function useSlashCommandHandler(params: SlashCommandParams) {
       return true;
     }
     // `/permissions` opens the autonomy selector beside the field (CMDUI-02).
-    if (cmd === '/permissions' || cmd.startsWith('/permissions ')) { setCommandAnswer(null); composerControlsRef.current?.openAutonomy(); return true; }
+    if (cmd === '/permissions' || cmd.startsWith('/permissions ')) { setCommandAnswer({ kind: 'facts', title: '/permissions', body: tr('permissionPolicy.commandAnswer') }); return true; }
     // `/fast` is the fast-mode switch, where there is one; `/fast on|off` sets it.
     if ((cmd === '/fast' || cmd.startsWith('/fast ')) && topicsEntryFor('fast', declared)) {
       const want = cmd.slice('/fast'.length).trim();

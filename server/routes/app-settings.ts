@@ -1,11 +1,15 @@
 import { isAbsolute } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { parseReservedAskClasses } from "../../shared/ask-class";
+import { parseRelayedTurnOpenings } from "../services/card-autonomy";
 import { parseOwnerNames } from "../../shared/waits-on-person";
 import type { AppContext, RouteHandler } from "../types";
 import { getAppSettings, readAppSettings, updateAppSettings, resolveClaudeCodePermissionMode, resolveCodexApprovalMode, type AppSettings } from "../services/app-settings";
+import { worktreeGcModeLoosens } from "../services/worktree-gc-mode";
 import { DEFAULT_PERMISSION_MODE } from "../lib/autonomy-mode";
 import { CODEX_MODE_RANK, claudeModeLoosens, modeRank } from "../lib/agent-guard-rank";
-import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
+import { parseDeliverySettings } from "../schedule/deliver/settings";
+import { isPersonForOwnSetting, isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
 import { recomputeDefault, getDefaultProviderName, listProviders } from "../providers";
 import { getSnapshotManager } from "../providers/snapshot-manager";
 import { reconcileDiscordPresence } from "../services/discord-presence";
@@ -34,6 +38,7 @@ import {
   DEFAULT_WORKTREE_DISK_FLOOR_GB,
   DEFAULT_WORKTREE_MAX_PER_PROJECT,
   GC_FOREIGN_MODES,
+  WORKTREE_GC_MODES,
   WORKTREE_ABANDON_DAYS_RANGE,
   WORKTREE_QUARANTINE_DAYS_RANGE,
   WORKTREE_DISK_FLOOR_RANGE,
@@ -73,7 +78,38 @@ function loosensAgentGuard(patch: Partial<AppSettings>): boolean {
   }
   // A new folder agents may delete widens what they can do; narrowing or clearing stays free.
   if ("agentDeletableFolders" in patch && widensErasableFolders(before.agentDeletableFolders, patch.agentDeletableFolders ?? null)) return true;
+  // A looser app-wide default (toward less control) is the person's, not an agent's.
+  if ("defaultPermissionPolicy" in patch) {
+    const control = ["ask", "review", "auto-apply", "yolo"];
+    if (control.indexOf(patch.defaultPermissionPolicy ?? "review") > control.indexOf(before.defaultPermissionPolicy ?? "review")) return true;
+  }
+  // Letting the cleanup remove more folders: a removal cannot be undone. Toward `list` stays free.
+  if ("worktreeGcMode" in patch && worktreeGcModeLoosens(before, after)) return true;
+  // `ask` to `auto` lets agents start jobs alone, and a new receiver or sending command moves what the person
+  // approved. Compared on the values in force, not on the text: removing one and the rest of that JSON stay free.
+  if ("scheduledDelivery" in patch) {
+    const was = parseDeliverySettings(before.scheduledDelivery);
+    const next = parseDeliverySettings(after.scheduledDelivery);
+    if (was.agentJobs === "ask" && next.agentJobs === "auto") return true;
+    if (next.owner && !isDeepStrictEqual(next.owner, was.owner)) return true;
+    if (next.adapter && !isDeepStrictEqual(next.adapter, was.adapter)) return true;
+  }
   return false;
+}
+
+/**
+ * Does this patch take away a delivery setting the person wrote: all of it, its receiver or its sending command?
+ * The same rule as deleting a job they switched off: what they set is not an agent's to remove.
+ */
+function removesDelivery(patch: Partial<AppSettings>): boolean {
+  if (!("scheduledDelivery" in patch)) return false;
+  const before = getAppSettings().scheduledDelivery;
+  const after = patch.scheduledDelivery ?? null;
+  if (!before) return false;
+  if (!after) return true;
+  const was = parseDeliverySettings(before);
+  const next = parseDeliverySettings(after);
+  return (!!was.owner && !next.owner) || (!!was.adapter && !next.adapter);
 }
 
 /**
@@ -193,6 +229,8 @@ const FIELD_RULES: Record<keyof AppSettings, FieldRule> = {
   turnCheckpointsEnabled: { kind: "bool" },
   // Keep the computer awake while an agent works. `null` = on (the default).
   keepAwakeEnabled: { kind: "bool" },
+  // Slow work down while the computer is busy. `null` = on (the default).
+  heatControlEnabled: { kind: "bool" },
   // Lead time before a scheduled job, in minutes. `null` = 0 = off.
   preJobAwakeMinutes: { kind: "int", clamp: normalizePreJobAwakeMinutes },
   // One-shot pmset wake before the next scheduled job (macOS). `null` = off.
@@ -228,7 +266,8 @@ const FIELD_RULES: Record<keyof AppSettings, FieldRule> = {
   firstRunDoneAt: { kind: "string" },
   securityAlertsProjectId: { kind: "string" },
   topicsCheck: { kind: "string" },
-  scheduledDelivery: { kind: "string" },
+  // Stored as parsed and written back: the text the guard judged is the text the runtime reads.
+  scheduledDelivery: { kind: "string", normalize: canonicalJsonObject },
   mailboxes: { kind: "string" },
   // Worktrees (change worktree-standard, T1). The root is normalised before it
   // is written (`~` expanded, absolute, not a temp, system or home folder); the
@@ -241,6 +280,7 @@ const FIELD_RULES: Record<keyof AppSettings, FieldRule> = {
   worktreeDiskFloorGb: { kind: "int", clamp: (n) => clampInto(n, WORKTREE_DISK_FLOOR_RANGE, DEFAULT_WORKTREE_DISK_FLOOR_GB) },
   cargoTargetMode: { kind: "string", allow: new Set<string>(CARGO_TARGET_MODES) },
   gcForeign: { kind: "string", allow: new Set<string>(GC_FOREIGN_MODES) },
+  worktreeGcMode: { kind: "string", allow: new Set<string>(WORKTREE_GC_MODES) },
   worktreeAbandonDays: { kind: "int", clamp: (n) => clampInto(n, WORKTREE_ABANDON_DAYS_RANGE, DEFAULT_WORKTREE_ABANDON_DAYS) },
   claudeWorktreeHooks: { kind: "string", allow: new Set<string>(CLAUDE_WORKTREE_HOOK_MODES) },
   commandMaxMinutes: { kind: "int", clamp: (n) => Math.min(Math.max(Math.floor(n), 0), 24 * 60) },
@@ -286,8 +326,10 @@ const FIELD_RULES: Record<keyof AppSettings, FieldRule> = {
   memGateSwapGrowthMb: { kind: "int", clamp: (n) => clampInto(n, MEM_GATE_SWAP_GROWTH_MB_RANGE, DEFAULT_MEM_GATE_SWAP_GROWTH_MB) },
   memGateSwapGrowthMin: { kind: "int", clamp: (n) => clampInto(n, MEM_GATE_SWAP_GROWTH_MIN_RANGE, DEFAULT_MEM_GATE_SWAP_GROWTH_MIN) },
   // Folders agents may delete: every entry judged by path alone, one bad entry refuses the value (card 047a51be).
+  defaultPermissionPolicy: { kind: "string", allow: new Set<string>(["review", "ask", "auto-apply", "yolo"]) },
   agentDeletableFolders: { kind: "string", normalize: (raw) => normalizeErasableFolders(raw, { worktreeRoot: worktreeRootDir() }) },
   finishedSessionPhrases: { kind: "string", normalize: (raw) => { const l = raw.split(/[\n,]/).map((p) => p.trim()).filter(Boolean); return l.length ? l.join("\n") : null; } },
+  relayedTurnOpenings: { kind: "string", normalize: (raw) => parseRelayedTurnOpenings(raw).join("\n") || null },
   // Opt-in machine health (memory history, backup check): cleaned before it is written, all off = null.
   machineHealth: { kind: "string", normalize: normalizeMachineHealthSetting },
   // The opt-in process reaper: a JSON object stored in its cleaned form, so a
@@ -295,6 +337,14 @@ const FIELD_RULES: Record<keyof AppSettings, FieldRule> = {
   processReaper: { kind: "string", normalize: normalizeProcessReaperSetting },
   reservedAskClasses: { kind: "string", normalize: (raw) => { const l = parseReservedAskClasses(raw); return l.length ? JSON.stringify(l) : null; } },
 };
+
+/** The text of a JSON object re-serialised, or `null` when it is anything else. */
+function canonicalJsonObject(raw: string): string | null {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? JSON.stringify(parsed) : null;
+  } catch { return null; }
+}
 
 /** Coerce+validate an incoming patch. Returns the clean patch or errors. */
 function parsePatch(body: Record<string, unknown>): {
@@ -319,6 +369,12 @@ function parsePatch(body: Record<string, unknown>): {
     const val = normalize ? normalize(v) : v.trim();
     if (val === null) {
       errors.push({ field: key, message: "not a valid value for this field" });
+      return;
+    }
+    // SQLite rewrites a lone surrogate or a leading byte order mark (either order) on the way in:
+    // the text read back would not be the one the guards judged.
+    if (/^[\uFEFF\uFFFE]|\p{Surrogate}/u.test(val)) {
+      errors.push({ field: key, message: "not valid Unicode text" });
       return;
     }
     if (allow && !allow.has(val)) {
@@ -504,7 +560,10 @@ export function createAppSettingsRouter(ctx: AppContext, host: RootCheckHost = {
       // A write that loosens a guard on the agents is the person's: an agent that can PUT here could
       // otherwise grant itself the permissions (card 8a595bf8). Tightening and neutral keys stay open.
       if (loosensAgentGuard(patch) && !(await isVerifiedPerson(req, ctx.db))) {
-        return json(personOnlyBody("loosening an agent permission, approval mode or deletable folders"), 403);
+        return json(personOnlyBody("loosening an agent permission, approval mode, deletable folders, the worktree cleanup or the jobs agents may start"), 403);
+      }
+      if (removesDelivery(patch) && !(await isPersonForOwnSetting(req, ctx.db))) {
+        return json(personOnlyBody("removing the delivery settings"), 403);
       }
       updateAppSettings(patch);
       // Direct API defaults apply on the next turn. Push the same model into

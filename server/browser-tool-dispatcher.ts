@@ -11,6 +11,8 @@
 import type { BrowserService } from "./browser-service";
 import type { Topic } from "./types";
 import { nativeDelegateRegistry } from "./browser-native-delegate";
+import { withPaneRecovery } from "./browser-native-recovery";
+import { ensureBackgroundPane } from "./browser-background-host";
 import { isNativeStateOp, nativeStateOp } from "./browser-native-state";
 import {
   handleBrowserOpen,
@@ -327,6 +329,25 @@ function withOpenedContext(result: unknown, contextId: string): unknown {
  * the honest seam — no synthetic Topic needed.
  */
 export async function dispatchBrowserToolCallByContext(
+  toolName: string,
+  args: ToolCallArgs,
+  contextId: string,
+  browserService: BrowserService,
+  /** The request's own signal: a stopped call must not reach a pane that returns. */
+  signal?: AbortSignal,
+): Promise<unknown> {
+  const run = () => dispatchToPane(toolName, args, contextId, browserService);
+  // Awaited only when there is a pane to ask for: an extra tick would let a
+  // dropped pane come back before the recovery sees it was gone.
+  const mounting = ensureBackgroundPane(contextId);
+  if (mounting) {
+    await mounting;
+    if (signal?.aborted) return { error: "the browser call was stopped" };
+  }
+  return withPaneRecovery(toolName, contextId, signal, run);
+}
+
+async function dispatchToPane(
   toolName: string,
   args: ToolCallArgs,
   contextId: string,

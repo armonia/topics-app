@@ -1,6 +1,12 @@
 /**
  * The task dispatcher itself.
  */
+import { sharedTurnCeiling } from "../services/turn-ceiling";
+import { sharedMachineHeat } from "../services/machine-heat";
+import { commitOutsideMain } from "../services/branch-outside-main";
+import { spawnCapped } from "../services/ci-evidence";
+import { lastPointsPerUsd } from "../usage/project-quota";
+import { folderTrash } from "../services/topics-trash";
 import { isClientFolder } from "../usage/hub-project-budget";
 import { anyLiveClientChat } from "../lib/client-chat";
 import { boardTaskForSession } from "../services/agent-census";
@@ -20,12 +26,13 @@ import { createDispatchResourceBlockFromInputs, pinMemoryForE2E } from "../servi
 import { nodeWorktreeFreeGb } from "../services/worktree-root";
 import { fleetLoadSync, fleetSessionCoreUnits } from "../lib/fleet-usage";
 import { resolveAppDataDir } from "../lib/data-dir";
+import { fileCardWeightStore } from "../services/dispatch-card-weight";
 import { loadCardPeaksFile, cardLiveTreeGB, cardMemPeakGB, cardObservedPeakGB, measuredCardPeaksGB, recentCardMemPeaksGB } from "../lib/card-memory-peaks";
 import { cardLiveWeights } from "../lib/card-live-weight";
 import { MB_PER_GB } from "../../shared/card-live-weight";
 import { machineCores } from "../lib/machine-cores";
 import { worktreeRealDirt } from "../services/task-automerge";
-import { branchStatusFromRepo, worktreeDiffStat } from "../services/branch-status";
+import { branchStatusFromRepo, publishedMainRef, worktreeDiffStat } from "../services/branch-status";
 import { createDetachedTopic } from "../lib/session-control-core";
 import { buildProjectCandidates, canonicalProjectFor, resolveProjectPath } from "../services/project-path-resolver";
 import { worktreeRootDir } from "../services/worktree-manager";
@@ -36,6 +43,8 @@ import { pinnedModelMissing } from "../services/task-auto-model";
 import { dispatchTopicBinding, resolveDispatchTopicIdentity } from "../services/dispatch-topic-identity";
 import { commandWakeState, stopCardCommandProcesses } from "../routes/processes";
 import { subagentWakeOwed } from "../lib/subagent-runtime";
+import { countRunningLocalChildren } from "../lib/subagent-store";
+import { countChildBirths } from "../lib/subagent-births";
 import { defaultLifecycleHooks } from "../services/lifecycle-hooks";
 import { resolveAgentRuntime, resolveMacMemoryGateThresholds } from "../services/app-settings";
 import { createSwapHistory, macMemoryPressureFromSamples, macMemoryPressureVerdict, stagedMacMemoryPressureReading } from "../services/mac-memory-pressure-gate";
@@ -55,6 +64,7 @@ import type { AfterHeadlessTurns } from "./scope";
 import { late } from "./late";
 import { workRefRefusalForBranch } from "../services/work-ref-gate";
 import { conflictRefusalForBranch } from "../services/delivery-conflict-gate";
+import { cardOwners } from "../services/step-owners";
 import { createFseventsdSeatBrake } from "../services/fseventsd-alarm";
 
 /** Halves the auto seats while the fseventsd recorder reports an alarm; `TOPICS_FSEVENTSD_LOG` empty = off. */
@@ -71,6 +81,7 @@ import { decodeCol } from "../../shared/message-blob";
 
 /** Project id -> GitHub owner/repo, filled by the overflow's origin lookup: the cloud's per-repository refusals are read through it. */
 const projectSlugs = new Map<string, string>();
+const projectSlugsAsked = new Set<string>();
 
 export function bootDispatcher(scope: AfterHeadlessTurns) {
   // The measured card peaks survive a restart: without this the gate prices from the list again after every boot.
@@ -119,11 +130,28 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
       return null;
     }
   };
+  // The cloud brake reads repository refusals: a card pinned by hand never went through the overflow's
+  // lookup, so its project's repository is learnt here, once.
+  const slugOfProject = (projectId: string): string | null => {
+    const known = projectSlugs.get(projectId);
+    if (!known && !projectSlugsAsked.has(projectId)) {
+      projectSlugsAsked.add(projectId);
+      void Promise.resolve(nodeBranchPlanter.originUrlOf(projectId))
+        .then((origin) => (origin ? resolveGithubSlug(origin) : null))
+        .then((slug) => { if (slug) projectSlugs.set(projectId, slug); })
+        .catch(() => {});
+    }
+    return known ?? null;
+  };
+  const cloudHold = (task: { priority?: number | null; projectId: string }): string | null =>
+    cloudPaceHoldReason(task.priority, Date.now(), isClientFolder(projectPathForNode(task.projectId)), slugOfProject(task.projectId));
+
   const taskDispatcher = createTaskDispatcher({
     ...fallbackHooks(ctx.db, dispatcherSvc),
     // With a free endpoint configured jcode may run a free model, so it is no automatic fallback.
     engineModelIsFree: () => freeModelsConfigured(),
     isActive: isThisServerPrimary,
+    quotaPointsPerUsd: () => lastPointsPerUsd(ctx.db),
     stopCardProcesses: stopCardCommandProcesses,
     captureDelivery: (taskId) => late.capturaConsegna ? late.capturaConsegna(taskId) : Promise.resolve(false),
     measureDelivery: (taskId) => late.misuraConsegnaNodo ? late.misuraConsegnaNodo(taskId) : Promise.resolve(),
@@ -132,7 +160,12 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
       const projectId = dispatcherSvc.get(taskId)?.task.projectId;
       const repo = projectId ? projectPathForNode(projectId) : null;
       if (!repo) return null;
-      return (await workRefRefusalForBranch(repo, branch)) ?? (await conflictRefusalForBranch(repo, branch));
+      const workRef = await workRefRefusalForBranch(repo, branch);
+      if (workRef) return workRef;
+      // `conflict = person`: a delivery that does not merge enters review and says it is theirs.
+      const owner = cardOwners(ctx.db, taskId, dispatcherSvc.getBoardSettings(projectId!).dispatchAutoMerge).conflict;
+      if (owner === "person") return null;
+      return conflictRefusalForBranch(repo, branch, { db: ctx.db, svc: dispatcherSvc, taskId, askAfter: owner === "ai_ask" });
     },
     measureBeforeReview: (taskId, measureOpts) => late.misuraConsegnaNodoPrima ? late.misuraConsegnaNodoPrima(taskId, measureOpts) : Promise.resolve(null),
     publishBeforeReview: (taskId) => late.publishNodeDelivery ? late.publishNodeDelivery(taskId) : Promise.resolve("the publish check is not ready yet, the delivery cannot be verified on origin"),
@@ -186,7 +219,12 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     // Il cancello contro il lavoro rifatto: se il commit della consegna è già
     // dentro main, la card si chiude invece di far ripartire un agente sopra
     // codice che c'è già. Stessa risposta che legge l'audit degli atterraggi.
-    deliveryLanded: (repoPath, commit) => deliveryIsOnMain(repoPath, commit),
+    deliveryLanded: async (repoPath, commit, branch) => {
+      const landed = await deliveryIsOnMain(repoPath, commit);
+      if (landed !== true || !branch) return landed;
+      const outside = await commitOutsideMain(spawnCapped, repoPath, branch, commit, await publishedMainRef(repoPath));
+      return outside === undefined ? null : outside === null;
+    },
     // The empty-node-run guard reads THIS machine's checkout, same resolver the cloud node lane
     // already uses for its own repo lookup (`dispatch-prep.ts`, `cloudNode`).
     mainIsRed: async (repoPath) => (await mainRedStop(realMainCiPort(repoPath))) !== null,
@@ -250,6 +288,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
       try { return recentCardMemPeaksGB(); } catch { return []; }
     },
     cardCheckPeakGB: cardMemPeakGB,
+    cardWeightStore: fileCardWeightStore(join(ctx.APP_DATA_DIR, "data", "card-weights.json")),
     cardLiveTreeGB,
     // The live weight of the card's session (sampled on the governor's beat):
     // what it holds now, the most it held, and how many readings stand behind it.
@@ -257,8 +296,8 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
       const w = cardLiveWeights.get(taskId);
       return w ? { nowGB: w.memMB / MB_PER_GB, peakGB: w.peakMB / MB_PER_GB, samples: w.samples } : null;
     },
-    cardLastPeakGB: (taskId) => {
-      const mb = cardLiveWeights.lastPeakMB(taskId);
+    cardLastPeakGB: (taskId, minReadings) => {
+      const mb = cardLiveWeights.lastPeakMB(taskId, minReadings);
       return mb === null ? null : mb / MB_PER_GB;
     },
     cardCheckBurstGB: cardMemPeakGB,
@@ -270,6 +309,8 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     // dopo questa chiamata, ma prima del primo tick o resume. Zero finche' non
     // esiste: stesso pattern di `capturaConsegna`.
     checksRunning: () => late.checksGateRunningCount?.() ?? 0,
+    deliveryInFlight: (taskId) => late.deliveryInFlight?.(taskId) ?? false,
+    machineTurns: { hold: (sessionKey) => !(sharedTurnCeiling()?.tryAdmit(sessionKey) ?? true), full: () => !!sharedTurnCeiling()?.full(), hot: () => (sharedMachineHeat()?.level() ?? 0) >= 2, release: (sessionKey) => sharedTurnCeiling()?.release(sessionKey) },
     checksOffLane: (taskId) => late.checksGateIsOffLane?.(taskId) ?? false,
     // Don't drop an agent into a repo somebody is already working by hand.
     externalSessionsAt: (path) =>
@@ -309,7 +350,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
             let slug = ctx.projectStore.slugify(name);
             // Slug is UNIQUE; a same-named project at another path gets a suffix.
             if (ctx.projectStore.getBySlug(slug)) slug = `${slug}-${Date.now().toString(36)}`.slice(0, 64);
-            storeId = ctx.projectStore.create({ name, slug, path: c.path }).id;
+            storeId = ctx.projectStore.createKeepingPolicies({ name, slug, path: c.path }).id;
             console.log(dispatcherLogLine(`auto-registered project "${name}" (${c.path}) for worktree dispatch`));
           }
         } catch (err) {
@@ -335,6 +376,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
         {
           getTopicById: ctx.getTopicById,
           loadTopics: ctx.loadTopics,
+          countTopics: ctx.countTopics,
           saveSingleTopic: ctx.saveSingleTopic,
           slugify: ctx.slugify,
           broadcastToAll: ctx.broadcastToAll,
@@ -384,6 +426,8 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     // riga di SQLite già in cache.
     // `hold` is the dispatcher's: the price of one card, the memory kept for the
     // turns in flight, and whether any of our work is on the machine.
+    liveLocalSubagents: () => countRunningLocalChildren(ctx.db),
+    recentSubagents: () => countChildBirths(),
     resourceBlock: createDispatchResourceBlockFromInputs({
       worktreesPath: () => ctx.worktreeManager.worktreesDir(),
       // The fullest volume among the node's worktree roots, not a bare statfs of the current root
@@ -403,7 +447,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     reviveWorktree: (projectStoreId, branch, opts) =>
       reviveAgentWorktree(agentWorktreeDeps("dispatch"), projectStoreId, branch, worktreeReadyMs(), opts),
     worktreeSetupResult: (worktreeId) => ctx.worktreeManager.setupResult(worktreeId),
-    deleteWorktree: async (worktreeId) => { await ctx.worktreeManager.delete(worktreeId); },
+    deleteWorktree: async (worktreeId) => { await ctx.worktreeManager.delete(worktreeId, { toTrash: folderTrash(ctx.db) }); },
     // C'e' qualcosa da perdere in questo worktree? Serve al dispatcher per NON
     // cancellare il branch di un tentativo rimesso in coda che pero' aveva gia'
     // committato (turno troncato dall'infrastruttura dopo il commit: il task
@@ -525,7 +569,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
       },
       // The Claude cloud signs its own branch: no checkout identity to pass or to require.
       skipsGitIdentity: (baseUrl) => isCloudBaseUrl(baseUrl),
-      cloudPaceHold: (task, baseUrl) => (isCloudBaseUrl(baseUrl) ? cloudPaceHoldReason(task.priority, Date.now(), isClientFolder(projectPathForNode(task.projectId))) : null),
+      cloudPaceHold: (task, baseUrl) => (isCloudBaseUrl(baseUrl) ? cloudHold(task) : null),
       plantBranch: (input) => nodeBranchPlanter.plantBranch(input),
       // A card that already has a branch carries it to the node: pushed first,
       // from this machine's checkout (`branch-on-origin.ts`).
@@ -540,8 +584,8 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     // memory floor can go. The cloud has no heartbeat: it is there while its
     // login is; a paired node only while its heartbeat says online.
     // Cloud Claude clones only from GitHub: the overflow asks before choosing it.
-    cloudPaceReason: (task) => cloudPaceHoldReason(task.priority, Date.now(), isClientFolder(projectPathForNode(task.projectId))),
-    cloudPaced: (task) => cloudPaceHoldReason(task.priority, Date.now(), isClientFolder(projectPathForNode(task.projectId))) !== null,
+    cloudPaceReason: (task) => cloudHold(task),
+    cloudPaced: (task) => cloudHold(task) !== null,
     githubOriginOf: async (projectId) => {
       const origin = await nodeBranchPlanter.originUrlOf(projectId);
       const slug = origin ? await Promise.resolve(resolveGithubSlug(origin)).catch(() => null) : null;

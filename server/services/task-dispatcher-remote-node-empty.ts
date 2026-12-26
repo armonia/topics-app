@@ -52,6 +52,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { HUMAN_AUTHOR, isThreadSpeech, pendingQuestionComment } from "../../shared/board";
 import { reopenedByMainRed } from "./red-bounce";
 import { namesMacOnlyPaths } from "./dispatch-overflow";
+import { missingCapabilities, type MachineCapabilities } from "./machine-capabilities";
 import type { Task, TaskService } from "./tasks";
 
 /** The last thing a person said on the card, thread speech only: the rimando's own words. */
@@ -67,7 +68,7 @@ function lastHumanWord(comments: readonly { author: string; content: string; kin
  * An agent on a node saying the card needs the Mac: no browser there, no screen, the Mac's own tools.
  * Matches the agent's words in the thread; a card that names the Mac in a person's text does not count.
  */
-const NEEDS_MAC_WORDS = /serve (?:il|un) mac\b|serve macos|richiede (?:il )?mac\b|nessun browser|senza browser|non ha (?:un )?browser|no browser|needs (?:the |a )?mac\b|requires (?:the |a )?mac\b|macos only/i; // allow-italian: the words an agent writes
+const NEEDS_MAC_WORDS = /serve (?:il|un) (?:nodo )?mac(?:os)?\b|serve macos|richiede (?:il )?mac\b|nessun browser|senza browser|non ha (?:un )?browser|no browser|needs (?:the |a )?mac\b|requires (?:the |a )?mac\b|macos only/i; // allow-italian: the words an agent writes
 
 /** True when the last words an AGENT wrote on the card say it needs the Mac. */
 export function agentSaysNeedsMac(comments: readonly { author: string; content: string; kind?: string | null }[]): boolean {
@@ -77,6 +78,59 @@ export function agentSaysNeedsMac(comments: readonly { author: string; content: 
     return NEEDS_MAC_WORDS.test(c.content);
   }
   return false;
+}
+
+/** The card's `requires` plus the node's: nothing the card already asked is dropped, but the node's OS replaces it. */
+export function mergeRequires(card: readonly string[] | null | undefined, node: readonly string[]): string[] {
+  const nodeNamesOs = node.some((r) => r.startsWith("os:"));
+  const kept = (card ?? []).filter((r) => !nodeNamesOs || !r.startsWith("os:"));
+  return [...new Set([...kept, ...node])].sort();
+}
+
+/** What a node's report says about where the card can run. `capabilities` null = the node never reported. */
+export interface NodeNeeds {
+  reported: readonly string[] | null | undefined;
+  capabilities: MachineCapabilities | null;
+}
+
+/**
+ * What the card must declare to leave a node that cannot run it, or null when the node is fine:
+ * the agent's words ask for the Mac, or the node's card requires something that node lacks.
+ */
+function requiresToLeaveNode(
+  comments: readonly { author: string; content: string; kind?: string | null }[],
+  declared: readonly string[] | null | undefined,
+  node: NodeNeeds | undefined,
+): string[] | null {
+  if (agentSaysNeedsMac(comments)) return mergeRequires(declared, ["os:macos"]);
+  if (!node?.reported?.length || !missingCapabilities(node.capabilities, node.reported).length) return null;
+  return mergeRequires(declared, node.reported);
+}
+
+/**
+ * Back in the queue with `requires` declared and the node's pin taken off, any node, also one a
+ * person chose. `null` = nothing says the node cannot run it, the card was not touched.
+ */
+export function leaveUnfitNode(
+  deps: Pick<EmptyRunDeps, "svc" | "releaseAndEmit" | "emit" | "log">,
+  task: Task,
+  nodeName: string,
+  node: NodeNeeds | undefined,
+): boolean | null {
+  const requires = requiresToLeaveNode(deps.svc.get(task.id)?.comments ?? [], task.requires, node);
+  if (!requires) return null;
+  try {
+    deps.releaseAndEmit({ taskId: task.id, requeue: true, rollbackAttempt: true });
+    deps.emit(deps.svc.update({ taskId: task.id, actor: "agent", by: "dispatcher", patch: { machineId: null, requires } }));
+    deps.svc.addComment({
+      taskId: task.id, author: "system", kind: "service",
+      content: `L'agente su «${nodeName}» ha detto che quel nodo non basta per questa card. La rimetto in coda dichiarando requires ${requires.join(", ")}: non viene più fissata a quel nodo.`,
+    });
+    return true;
+  } catch (err) {
+    deps.log(`nodo: la card ${task.id} che il nodo non può lavorare non è tornata in coda`, err);
+    return false;
+  }
 }
 
 /**
@@ -132,6 +186,8 @@ interface EmptyRunDeps {
   repoPathOfTask?: (taskId: string) => string | null;
   /** Is this machine's `main` still red? Absent = yes. */
   mainIsRed?: (repoPath: string) => Promise<boolean>;
+  /** What the node's report says it cannot do. Absent = only the agent's words are read. */
+  node?: NodeNeeds;
 }
 
 /**
@@ -214,22 +270,10 @@ export async function returnEmptyNodeRunToTodo(deps: EmptyRunDeps, task: Task, n
       return true;
     } catch (err) { deps.log(`nodo: la card ${task.id} con lo stesso blocco non è andata in review`, err); }
   }
-  // The agent itself said the card needs the Mac (no browser, no screen): declare it, so the overflow
-  // never fixes it to a node again, and take the node's pin off. Any node, also one a person chose.
-  if (agentSaysNeedsMac(deps.svc.get(task.id)?.comments ?? [])) {
-    try {
-      deps.releaseAndEmit({ taskId: task.id, requeue: true, rollbackAttempt: true });
-      deps.emit(deps.svc.update({ taskId: task.id, actor: "agent", by: "dispatcher", patch: { machineId: null, requires: ["os:macos"] } }));
-      deps.svc.addComment({
-        taskId: task.id, author: "system", kind: "service",
-        content: `L'agente su «${nodeName}» ha detto che la card ha bisogno del Mac (niente browser sul nodo). La rimetto in coda dichiarando requires os:macos: non viene più fissata a un nodo.`,
-      });
-      return true;
-    } catch (err) {
-      deps.log(`nodo: la card ${task.id} che serve il Mac non è tornata in coda`, err);
-      return false;
-    }
-  }
+  // The agent itself said this node is not enough (no browser, no screen, a `requires` the node lacks): declare it,
+  // so the overflow never fixes the card to it again.
+  const left = leaveUnfitNode(deps, task, nodeName, deps.node);
+  if (left !== null) return left;
   // A card naming this Mac's own files comes back empty from ANY node, also one a person sent by hand: in review it
   // asked a choice nobody had to make (10/11, five cards twice in 2-5 min). It goes back here, pinned.
   const macOnly = namesMacOnlyPaths({ text: task.text, description: task.description ?? task.descriptionPreview });

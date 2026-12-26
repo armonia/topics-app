@@ -3,7 +3,7 @@
  * @covers CHAT-TASK-CARD-01
  */
 import { describe, expect, test } from "bun:test";
-import { TASK_TOOL_NAMES, taskIdOf, taskToolCall, taskToolName, taskToolStartsWait } from "./task-tool";
+import { TASK_TOOL_NAMES, findByTaskRef, taskTitleIn, taskIdOf, taskToolCall, taskToolName, taskToolStartsWait } from "./task-tool";
 
 const ID = "214ac2a7-03c1-4a31-98d5-929d5423e083";
 
@@ -82,5 +82,32 @@ describe("taskToolCall", () => {
 
   test("a call that is not a card is null", () => {
     expect(taskToolCall("Bash", { command: "ls" }, undefined)).toBeNull();
+  });
+});
+
+/** @covers CHAT-TASK-CARD-01 */
+describe("a card named by its short id", () => {
+  const ID = "0a1b2c3d-1111-4222-8333-444455556666";
+  const cards = [{ id: ID }, { id: "0a1b2c3d-9999-4222-8333-444455556666" }, { id: "ffffffff-1111-4222-8333-444455556666" }];
+
+  test("is found by the exact id or an unshared prefix of 8 characters or more", () => {
+    expect(findByTaskRef(cards, "ffffffff")?.id).toBe(cards[2]!.id);
+    expect(findByTaskRef(cards, ID)?.id).toBe(ID);
+    expect(findByTaskRef(cards, "0a1b2c3d")).toBeUndefined();
+    expect(findByTaskRef(cards, "ffff")).toBeUndefined();
+  });
+
+  test("takes its title from the tool's own answer", () => {
+    expect(taskTitleIn("[review] Fix the border (id=abc @x)\ncomments:")).toBe("Fix the border");
+    expect(taskTitleIn("task 0a1b2c3d → review «Fix the border»")).toBe("Fix the border");
+    expect(taskTitleIn("commented on 0a1b2c3d «Fix the «old» border» (c1)")).toBe("Fix the «old» border");
+    expect(taskTitleIn("reviewed 0a1b2c3d «Fix the border»: approved → done")).toBe("Fix the border");
+    expect(taskTitleIn("commented on 0a1b2c3d (c1)")).toBeUndefined();
+  });
+
+  test("review_task draws a card: sent back with its reason, or reviewed", () => {
+    expect(taskToolCall("mcp__topics__review_task", { task_id: ID, decision: "send_back", reason: "wrong border" }, undefined))
+      .toMatchObject({ action: "resent", reason: "wrong border", taskId: ID });
+    expect(taskToolCall("review_task", { task_id: ID, decision: "merge" }, undefined)?.action).toBe("reviewed");
   });
 });

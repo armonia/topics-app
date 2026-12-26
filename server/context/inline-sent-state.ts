@@ -16,7 +16,7 @@
  */
 import { createHash } from "node:crypto";
 
-/** Cap sulle sessioni tracciate: oltre, sfratto la più vecchia (FIFO). */
+/** Cap on tracked sessions: beyond it the least recently used one goes. */
 const MAX_TRACKED_SESSIONS = 256;
 
 interface SessionState {
@@ -24,9 +24,52 @@ interface SessionState {
   scope: string;
   /** `slot → hash` di ciò che la CLI possiede. */
   sent: Map<string, string>;
+  /** Native only: see `PinnedContext`. */
+  pin?: PinnedContext;
+}
+
+/**
+ * The shared context a native conversation put in its system prompt. It lives as
+ * long as the history does: a compaction keeps it (same session id and epoch),
+ * so the system prompt stays the same and no later turn can find it gone.
+ */
+interface PinnedContext {
+  text: string;
+  /** `slot → hash` of the documents inside `text`. */
+  hashes: ReadonlyMap<string, string>;
+}
+
+/** The slots whose documents go in the system prompt on the native runtime. */
+export const SHARED_SLOTS: ReadonlySet<string> = new Set(["user-rules", "skills", "user-memory", "project-files"]);
+
+/** A scope without its compaction count. */
+function historyOf(scope: string): string {
+  return scope.replace(/#\d+(?=@|$)/, "#");
+}
+
+function pinFor(state: SessionState | undefined, scope: string): PinnedContext | undefined {
+  return state && historyOf(state.scope) === historyOf(scope) ? state.pin : undefined;
 }
 
 const states = new Map<string, SessionState>();
+
+/**
+ * Shared slots a conversation has been sent a correction of. The history may
+ * still hold it, above any system prompt, so once the current document is no
+ * longer known to be there (compaction, evicted state) it is sent again.
+ * Never evicted: a few names per chat that saw a document change.
+ */
+const corrections = new Map<string, Correction>();
+
+interface Correction {
+  history: string;
+  slots: ReadonlySet<string>;
+}
+
+function correctedSlots(sessionKey: string, scope: string): ReadonlySet<string> {
+  const found = corrections.get(sessionKey);
+  return found && found.history === historyOf(scope) ? found.slots : new Set();
+}
 
 /** Hash del contenuto di uno slot. Troncato: qui si confrontano stringhe, non si firma nulla. */
 export function hashSlot(content: string): string {
@@ -66,8 +109,18 @@ export function inlineScope(
  */
 export function getInlineSentState(sessionKey: string, scope: string): ReadonlyMap<string, string> {
   const existing = states.get(sessionKey);
-  if (!existing || existing.scope !== scope) return new Map();
-  return existing.sent;
+  if (existing?.scope === scope) return existing.sent;
+  // After a compaction only the system prompt is certain: its documents are
+  // known, the corrected ones are not (an empty hash matches nothing). The
+  // same corrected ones are all that is left of an evicted conversation.
+  const known = new Map(pinFor(existing, scope)?.hashes);
+  for (const slot of correctedSlots(sessionKey, scope)) known.set(slot, "");
+  return known;
+}
+
+/** The system-prompt copy of the shared context for this scope, or undefined when the conversation is new. */
+export function getPinnedContext(sessionKey: string, scope: string): string | undefined {
+  return pinFor(states.get(sessionKey), scope)?.text;
 }
 
 /**
@@ -86,26 +139,40 @@ export function markInlineSent(
   sessionKey: string,
   scope: string,
   slots: { slot: string; hash: string }[],
+  pinned?: string,
 ): () => void {
   const previous = states.get(sessionKey);
   const snapshot: SessionState | undefined = previous
-    ? { scope: previous.scope, sent: new Map(previous.sent) }
+    ? { scope: previous.scope, sent: new Map(previous.sent), pin: previous.pin }
     : undefined;
+  const correctionBefore = corrections.get(sessionKey);
 
-  states.set(sessionKey, { scope, sent: new Map(slots.map((s) => [s.slot, s.hash])) });
-
-  if (states.size > MAX_TRACKED_SESSIONS) {
-    for (const oldest of states.keys()) {
-      if (oldest !== sessionKey) {
-        states.delete(oldest);
-        break;
-      }
+  const sent = new Map(slots.map((s) => [s.slot, s.hash]));
+  const held = pinFor(previous, scope);
+  let pin: PinnedContext | undefined;
+  if (held && held.text === pinned) {
+    pin = held;
+    const changed = [...SHARED_SLOTS].filter((id) => sent.get(id) !== held.hashes.get(id));
+    if (changed.length > 0) {
+      corrections.set(sessionKey, {
+        history: historyOf(scope),
+        slots: new Set([...correctedSlots(sessionKey, scope), ...changed]),
+      });
     }
+  } else if (pinned !== undefined) {
+    pin = { text: pinned, hashes: new Map([...sent].filter(([id]) => SHARED_SLOTS.has(id))) };
   }
+  // A Map lists keys by insertion: deleting first makes this one the newest.
+  states.delete(sessionKey);
+  states.set(sessionKey, { scope, sent, pin });
+
+  if (states.size > MAX_TRACKED_SESSIONS) states.delete(states.keys().next().value!);
 
   return () => {
+    states.delete(sessionKey);
     if (snapshot) states.set(sessionKey, snapshot);
-    else states.delete(sessionKey);
+    if (correctionBefore) corrections.set(sessionKey, correctionBefore);
+    else corrections.delete(sessionKey);
   };
 }
 
@@ -144,6 +211,10 @@ export function rekeyInlineSent(sessionKey: string, fromScope: string, toScope: 
   // giusto.
   if (compactionPart(fromScope) !== compactionPart(toScope)) return;
   existing.scope = toScope;
+  const correction = corrections.get(sessionKey);
+  if (correction?.history === historyOf(fromScope)) {
+    corrections.set(sessionKey, { ...correction, history: historyOf(toScope) });
+  }
 }
 
 /** La coda `#<n>` di uno scope. Stringa e non numero: conta solo confrontarla. */
@@ -155,4 +226,5 @@ function compactionPart(scope: string): string {
 /** @internal Solo per i test: svuota tutto. */
 export function __clearInlineSentStateForTests(): void {
   states.clear();
+  corrections.clear();
 }

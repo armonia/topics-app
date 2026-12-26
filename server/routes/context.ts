@@ -7,29 +7,7 @@ import { probeSessionCost } from "../usage/cost-probe";
 import { assembleTopicContext, getProviderStrategy } from "../context";
 import { getProvider, getDefaultProvider } from "../providers";
 import { isGlobalOrchestratorSession } from "../services/global-orchestrator-session";
-
-// ── Cache dell'analisi del contesto (TTL 15s) ────────────────────────────
-const CONTEXT_CACHE_TTL = 15000;
-
-/** Forma storica della risposta di `/api/context/analyze`. */
-interface ContextAnalysisResult {
-  sources: Array<{
-    id: string;
-    label: string;
-    category: string;
-    tokens: number;
-    enabled: boolean;
-    editable: boolean;
-    preview?: string;
-    countInBudget: boolean;
-  }>;
-  totalTokens: number;
-  budgetLimit: number;
-  budgetPercent: number;
-  warnings: { type: string; detail: string }[];
-}
-
-const contextAnalysisCache = new Map<string, { data: ContextAnalysisResult; timestamp: number }>();
+import { CONTEXT_PREVIEW_CHARS, layerOfSource, layerTotals } from "../../shared/context-layers";
 
 export function createContextRouter(ctx: AppContext): RouteHandler {
   const { json, loadLocalMessages } = ctx;
@@ -162,8 +140,10 @@ export function createContextRouter(ctx: AppContext): RouteHandler {
     // `contextAnalysisApi.analyze`) keeps working without modifications.
     //
     // Field mapping envelope.SystemBlock → legacy source:
-    //   { id, label, category, tokens, enabled, editable, countInBudget }
-    //   `preview` = content.slice(0, 200) (legacy field, optional)
+    //   { id, label, category, layer, tokens, enabled, editable, countInBudget }
+    //   `preview` = the first CONTEXT_PREVIEW_CHARS characters (legacy field, optional)
+    //   `layers` = tokens per harness layer (shared/context-layers.ts), the one
+    //   measure the inspector and System > Harness both draw
     //
     // The "project:awareness" legacy id is mapped from the canonical
     // "template:project-awareness" id and re-labelled to match the original
@@ -187,12 +167,9 @@ export function createContextRouter(ctx: AppContext): RouteHandler {
         /* provider not registered yet — keep the default */
       }
 
-      const cacheKey = `${topicId}::${providerName ?? "default"}`;
-      const cached = contextAnalysisCache.get(cacheKey);
-      if (cached && Date.now() - cached.timestamp < CONTEXT_CACHE_TTL) {
-        return json(cached.data);
-      }
-
+      // No cache on purpose: a 15 s one answered the old numbers after a source
+      // was switched off or the prompt edited. Assembling costs a few
+      // milliseconds and this route is asked on open and on change, not polled.
       // includeLastUserInHistory: true — the inspector wants to display the
       // CURRENT state of the conversation, not "what we'd send next".
       const envelope = assembleTopicContext(ctx, {
@@ -211,23 +188,23 @@ export function createContextRouter(ctx: AppContext): RouteHandler {
           id: legacyId,
           label: b.label,
           category: b.category,
+          layer: layerOfSource(b),
           tokens: b.tokens,
           enabled: b.enabled,
           editable: b.editable,
-          preview: b.content ? b.content.slice(0, 200) : undefined,
+          preview: b.content ? b.content.slice(0, CONTEXT_PREVIEW_CHARS) : undefined,
           countInBudget: b.countInBudget,
         };
       });
 
-      const result = {
+      return json({
         sources,
+        layers: layerTotals(sources),
         totalTokens: envelope.diagnostics.totalTokens,
         budgetLimit: envelope.diagnostics.budgetLimit,
         budgetPercent: envelope.diagnostics.budgetPercent,
         warnings: envelope.diagnostics.warnings,
-      };
-      contextAnalysisCache.set(cacheKey, { data: result, timestamp: Date.now() });
-      return json(result);
+      });
     }
 
     return null;

@@ -688,6 +688,15 @@ pub(crate) fn bundled_webrtc_bridge_bin() -> Option<std::path::PathBuf> {
     Some(bin)
 }
 
+/// The Rust turn host, bundled beside the app binary (`externalBin` in `tauri.conf.json`).
+pub(crate) fn bundled_turn_host_bin() -> Option<std::path::PathBuf> {
+    if cfg!(windows) {
+        return None;
+    }
+    let bin = std::env::current_exe().ok()?.parent()?.join("turn-host");
+    bin.exists().then_some(bin)
+}
+
 /// Boot decision: if a Topics server already answers on :3333 (external launchd /
 /// dev — try TLS first, then plain), defer to it. Otherwise spawn the bundled
 /// sidecar on a free plain-HTTP port with an isolated data dir, wait until it's
@@ -904,6 +913,10 @@ pub(crate) async fn decide_upstream_and_spawn(app: tauri::AppHandle) {
                 None => {
                     c = c.env("TOPICS_DISABLE_WEBRTC_BRIDGE", "1");
                 }
+            }
+            // Every native turn runs in the bundled turn host: the server gets its path.
+            if let Some(bin) = bundled_turn_host_bin() {
+                c = c.env("TOPICS_TURN_HOST_BIN", bin.to_string_lossy().to_string());
             }
             c
         }
@@ -2389,6 +2402,8 @@ pub(crate) fn app_setup(
                 let overlay_handle = app.handle().clone();
                 #[cfg(target_os = "macos")]
                 tray_tracking::install();
+                #[cfg(target_os = "macos")]
+                crate::browser_background::listen(app.handle().clone());
                 let apply_handle = tray_handle.clone();
                 let _ = crate::tray_dials::NODES_SOURCE.set(|| crate::tray_menu_actions::daemon_get("/api/machines/overview"));
                 tray_poller::spawn_poller(move |strip| {
@@ -2474,6 +2489,7 @@ pub(crate) fn on_run_event(app_handle: &tauri::AppHandle, event: tauri::RunEvent
     if let tauri::RunEvent::ExitRequested { .. } = event {
         let _ = no_abort("exit-save-geometry", || {
             save_main_window_geometry(app_handle);
+            window_spaces::write(app_handle);
             Ok(())
         });
     }
@@ -3225,7 +3241,7 @@ mod public_dir_signature_tests {
         dir
     }
 
-    /// @covers IDLE-04: with no writes the signature is stable, so the watcher stays quiet.
+    /// With no writes the signature is stable, so the watcher stays quiet.
     #[test]
     fn unchanged_tree_keeps_its_signature() {
         let dir = scratch("same");
@@ -3244,7 +3260,7 @@ mod public_dir_signature_tests {
         options.open(path).unwrap().set_modified(time).unwrap();
     }
 
-    /// @covers IDLE-04: a new chunk in `assets/` (what a build does) changes the signature.
+    /// A new chunk in `assets/` (what a build does) changes the signature.
     #[test]
     fn new_asset_changes_the_signature() {
         let dir = scratch("new-asset");

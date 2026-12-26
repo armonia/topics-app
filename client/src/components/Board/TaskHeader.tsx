@@ -7,6 +7,8 @@ import { type TaskBrowserGroupLayout } from './useTaskBrowserGroupLayout';
 import { Menu } from '../Shared/Menu';
 import { ShareControl } from '../Share/ShareControl';
 import { buildTaskLink } from '../../lib/openTaskLink';
+import { Button } from '../../ui/primitives/Button';
+import type { TitleEdit } from './useTitleEdit';
 import { StatusIcon, DispatchChip, QueueReasonChip } from './atoms';
 import { DANGER_TEXT, POPOVER_DIVIDER, POPOVER_ITEM } from '@/lib/popoverStyles';
 import { STATUS_CHIP } from '@/lib/statusVisual';
@@ -25,19 +27,19 @@ import { formatProjectFamilyLabel, type ProjectFamilyLabel } from '../../../../s
 import { ProjectFamilyLabelText } from './ProjectFamilyLabel';
 import type { RefObject, Dispatch, SetStateAction } from 'react';
 
-export function IdentityCard({ blockedChip, blockerAnchorRef, blockerCandidates, blockerChipRef, blockerMenuOpen, boardTasks, cancelKey, currentProject, doCreateProject, doMove, doOpenProject, editingTitle, initialTitle, moveBlocked, onOpenTask, openBlockerMenu, openProjMenu, pickBlocker, projBusy, projChipRef, projMenuOpen, projectLabel, projects, reopened, saveTitle, setBlockerMenuOpen, setEditingTitle, setProjMenuOpen, setTitleDraft, task, titleDraft, tr }: {
+export function IdentityCard({ blockedChip, blockerAnchorRef, blockerCandidates, blockerChipRef, blockerMenuOpen, boardTasks, currentProject, doCreateProject, doMove, doOpenProject, initialTitle, moveBlocked, onOpenTask, openBlockerMenu, openProjMenu, pickBlocker, projBusy, projChipRef, projMenuOpen, projectLabel, projects, reopened, setBlockerMenuOpen, setProjMenuOpen, task, titleEdit, tr, turnChip }: {
+  /** Whose turn the card is, on the identity row. */
+  turnChip?: React.ReactNode;
   blockedChip: { label: string; title: string; } | null;
   blockerAnchorRef: RefObject<HTMLElement | null>;
   blockerCandidates: BoardTask[];
   blockerChipRef: RefObject<HTMLButtonElement | null>;
   blockerMenuOpen: boolean;
   boardTasks: BoardTask[] | null;
-  cancelKey: (e: React.KeyboardEvent) => void;
   currentProject: BoardProjectRef | null;
   doCreateProject: (name: string) => Promise<void>;
   doMove: (p: BoardProjectRef) => Promise<void>;
   doOpenProject: () => void;
-  editingTitle: boolean;
   initialTitle: string | undefined;
   moveBlocked: string | null;
   onOpenTask: ((taskId: string) => void) | undefined;
@@ -50,13 +52,10 @@ export function IdentityCard({ blockedChip, blockerAnchorRef, blockerCandidates,
   projectLabel: ProjectFamilyLabel;
   projects: BoardProjectRef[] | null;
   reopened: { label: string; title: string; detail: string; } | null;
-  saveTitle: () => Promise<void>;
   setBlockerMenuOpen: Dispatch<SetStateAction<boolean>>;
-  setEditingTitle: Dispatch<SetStateAction<boolean>>;
   setProjMenuOpen: Dispatch<SetStateAction<boolean>>;
-  setTitleDraft: Dispatch<SetStateAction<string>>;
   task: BoardTask | null;
-  titleDraft: string;
+  titleEdit: TitleEdit;
   tr: (key: string, vars?: Record<string, string | number>) => string;
 }) {
   const toast = useToast();
@@ -116,17 +115,18 @@ export function IdentityCard({ blockedChip, blockerAnchorRef, blockerCandidates,
         )}
         {/* Whose work it is and the channel it came from (Discord, WhatsApp),
             two chips on a line of their own so the project name above never gives up width for them. */}
-        {owner && (
+        {(owner || turnChip) && (
           <div className="mb-1.5 flex min-w-0 flex-wrap items-center gap-1.5">
-            <OriginChipView chip={owner} notify={toast.error} />
-            {channel && <ChannelChipView chip={channel} notify={toast.error} full />}
+            {owner && <OriginChipView chip={owner} notify={toast.error} />}
+            {owner && channel && <ChannelChipView chip={channel} notify={toast.error} full />}
+            {turnChip}
           </div>
         )}
         <Menu
           open={projMenuOpen}
           anchorRef={projChipRef}
           onClose={() => setProjMenuOpen(false)}
-          minWidth={230}
+          width="list"
           unmanagedFocus
         >
           <ProjectPickerBody
@@ -149,17 +149,28 @@ export function IdentityCard({ blockedChip, blockerAnchorRef, blockerCandidates,
         </Menu>
         {/* Title — FULL width (the dispatch state moved up to the project
             eyebrow row, so nothing competes with it here). */}
-        {editingTitle ? (
-          <textarea
-            autoFocus value={titleDraft} rows={1} ref={autoGrow}
-            onChange={(e) => { setTitleDraft(e.target.value); autoGrow(e.currentTarget); }}
-            onBlur={saveTitle}
-            onKeyDown={(e) => { cancelKey(e); if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); saveTitle(); } }}
-            className="-mx-1.5 block max-h-24 w-[calc(100%+0.75rem)] resize-none overflow-y-auto rounded bg-black/5 dark:bg-white/5 px-1.5 py-1 text-body-lg leading-5 text-app-text outline-none"
-          />
+        {titleEdit.editing ? (
+          <>
+            <textarea
+              autoFocus value={titleEdit.draft} rows={1} ref={autoGrow}
+              onChange={(e) => { titleEdit.edit(e.target.value); autoGrow(e.currentTarget); }}
+              onBlur={() => { void titleEdit.save(false); }}
+              onKeyDown={titleEdit.onKeyDown}
+              className="-mx-1.5 block max-h-24 w-[calc(100%+0.75rem)] resize-none overflow-y-auto rounded bg-black/5 dark:bg-white/5 px-1.5 py-1 text-body-lg leading-5 text-app-text outline-none"
+            />
+            {titleEdit.changedTo !== null && (
+              <div data-testid="task-title-changed" role="status" className="mt-1 flex flex-wrap items-center gap-1.5 text-compact text-app-text-secondary">
+                <span className="min-w-0 flex-1 basis-48 break-words">{tr('board.task.titleChanged', { title: titleEdit.changedTo })}</span>
+                <div className="flex shrink-0 gap-1.5">
+                  <Button variant="outline" size="compact" onClick={titleEdit.drop}>{tr('board.task.titleKeepNew')}</Button>
+                  <Button variant="outline" size="compact" onClick={() => { void titleEdit.save(true); }}>{tr('board.task.titleSaveMine')}</Button>
+                </div>
+              </div>
+            )}
+          </>
         ) : (
           <p
-            onClick={() => { if (task) { setTitleDraft(task.text); setEditingTitle(true); } }}
+            onClick={titleEdit.start}
             title={tr('board.task.editTitleTitle')}
             className="-mx-1.5 line-clamp-2 cursor-text break-words rounded px-1.5 py-1 text-body-lg leading-5 text-app-text hover:bg-black/5 dark:hover:bg-white/5"
           >{task ? <MorphText text={task.text} /> : initialTitle != null ? <MorphText text={initialTitle} /> : null}</p>
@@ -188,7 +199,7 @@ export function IdentityCard({ blockedChip, blockerAnchorRef, blockerCandidates,
                 </button>
               </div>
             )}
-            <Menu open={blockerMenuOpen} anchorRef={blockerAnchorRef} onClose={() => setBlockerMenuOpen(false)} align="right" minWidth={220} role="listbox" unmanagedFocus testId="task-blocker-picker">
+            <Menu open={blockerMenuOpen} anchorRef={blockerAnchorRef} onClose={() => setBlockerMenuOpen(false)} align="right" width="list" role="listbox" unmanagedFocus testId="task-blocker-picker">
               <p className="px-2.5 pb-1 pt-1.5 text-mini font-semibold uppercase tracking-wide text-app-text-muted">{tr('board.task.blockedBy')}</p>
               <button
                 role="option" aria-selected={!task.blockedByTaskId}
@@ -221,7 +232,9 @@ export function IdentityCard({ blockedChip, blockerAnchorRef, blockerCandidates,
   );
 }
 
-export function TaskTabsBar({ browser, hasWorkspacePanes, setWorkspaceOpen, toggleWorkspaceOpen, tr, workspaceOpen, workspacePaneCount }: {
+export function TaskTabsBar({ inline, browser, hasWorkspacePanes, setWorkspaceOpen, toggleWorkspaceOpen, tr, workspaceOpen, workspacePaneCount }: {
+  /** Without its own row: the phone head of a delivery to judge hosts the two buttons. */
+  inline?: boolean;
   browser: TaskBrowserGroupLayout;
   hasWorkspacePanes: boolean;
   setWorkspaceOpen: Dispatch<SetStateAction<boolean>>;
@@ -233,7 +246,7 @@ export function TaskTabsBar({ browser, hasWorkspacePanes, setWorkspaceOpen, togg
   // The conversation is the default and owns the column: only the workspace
   // is a place to go to, so it is the only entry left on this bar.
   return (
-<div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-app-border px-3 py-1.5">
+<div className={`flex shrink-0 items-center gap-1 ${inline ? '' : 'flex-wrap border-b border-app-border px-3 py-1.5'}`}>
         <button type="button" data-testid="task-workspace-toggle" data-open={workspaceOpen ? '1' : '0'} aria-expanded={workspaceOpen}
           onClick={toggleWorkspaceOpen}
           className="ml-auto flex min-w-0 items-center gap-1 rounded px-2 py-1 text-compact leading-4 text-app-text-muted hover:bg-black/5 dark:hover:bg-white/5 hover:text-app-text coarse:min-h-11">
@@ -310,7 +323,7 @@ export function TaskTopBar({ blockerChipRef, busy, changeStatus, chipStatus, cop
         {/* One place for "the link": the chain icon beside it is gone, and
             copying lives inside the sharing panel. */}
         {task && <ShareControl resourceType="task" resourceId={task.id} deepLink={() => buildTaskLink(task.id, task.text)} />}
-        <Menu open={statusMenuOpen} anchorRef={statusBtnRef} onClose={() => setStatusMenuOpen(false)} minWidth={170} role="listbox">
+        <Menu open={statusMenuOpen} anchorRef={statusBtnRef} onClose={() => setStatusMenuOpen(false)} role="listbox">
           <p className="px-2.5 pb-1 pt-1.5 text-mini font-semibold uppercase tracking-wide text-app-text-muted">{tr('board.task.moveTo')}</p>
           {TASK_STATUSES.map((s) => (
             <button
@@ -337,7 +350,7 @@ export function TaskTopBar({ blockerChipRef, busy, changeStatus, chipStatus, cop
             ><MoreHorizontal className="h-4 w-4" /></button>
           )}
           {task && (
-            <Menu open={optionsMenuOpen} anchorRef={optionsBtnRef} onClose={() => setOptionsMenuOpen(false)} align="right" minWidth={240}>
+            <Menu open={optionsMenuOpen} anchorRef={optionsBtnRef} onClose={() => setOptionsMenuOpen(false)} align="right">
               <p className="px-2.5 pb-1 pt-1.5 text-mini font-semibold uppercase tracking-wide text-app-text-muted">{tr('board.task.options')}</p>
               <button
                 role="menuitem" disabled={busy} onClick={togglePlanFirst}

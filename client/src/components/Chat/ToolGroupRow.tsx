@@ -1,4 +1,6 @@
 import { memo, useContext, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { FlatToolRowsContext, TurnHeaderContext } from './turnHeaderContext';
+import { useUsageText } from '../../state/quotaRate';
 import { useT, useLocale } from '../../hooks/useT';
 import { ChevronDown, ChevronRight, X, Workflow } from 'lucide-react';
 import { useObjectMenu } from '../Shared/ObjectMenu';
@@ -16,9 +18,7 @@ import { useFindFocusToolIn } from '../../state/chatFindFocus';
 import {
   GROUP_MIN,
   firstFailedTool,
-  formatCostCents,
   formatDurationMs,
-  formatTokensCompact,
   formatToolCounts,
   isActiveTool,
   isWhollyFailed,
@@ -40,6 +40,8 @@ import {
 function ToolGroupRow({ tools, sessionKey, messageId, onPlanDecision }: { tools: ToolCall[]; sessionKey?: string; messageId?: string; onPlanDecision?: PlanDecisionHandler }) {
   const tr = useT();
   const locale = useLocale();
+  const usageText = useUsageText();
+  const { metered, onPlan = true } = useContext(TurnHeaderContext) ?? {};
   const settledMetricClass = useSettledMetricClass('toolgroup');
   const [open, setOpen] = useState(false);
   const summary = useMemo(() => summarizeToolGroup(tools), [tools]);
@@ -67,12 +69,8 @@ function ToolGroupRow({ tools, sessionKey, messageId, onPlanDecision }: { tools:
   const live = summary.running + summary.queued > 0;
   const whollyFailed = isWhollyFailed(summary);
   const settledCount = summary.total - summary.running - summary.queued;
-  // Costo del gruppo: prezzo se noto, altrimenti i token sommati.
-  const groupCost = typeof summary.costCents === 'number'
-    ? formatCostCents(summary.costCents, locale)
-    : typeof summary.tokens === 'number' && summary.tokens > 0
-      ? `${formatTokensCompact(summary.tokens)} tok`
-      : '';
+  // What the group took, in the unit every surface uses.
+  const groupCost = usageText({ listCents: onPlan ? summary.costCents : null, costCents: summary.costCents, metered, tokens: summary.tokens });
 
   // Il corpo è aperto anche mentre la corsa è VIVA: lì mostra le azioni in
   // corso, ed è il pannello caldo che passa di tool in tool. Il chevron deve
@@ -241,6 +239,7 @@ function ToolGroupRow({ tools, sessionKey, messageId, onPlanDecision }: { tools:
  */
 export const GroupedToolRows = memo(function GroupedToolRows({ tools, sessionKey, messageId, onPlanDecision }: { tools: ToolCall[]; sessionKey?: string; messageId?: string; onPlanDecision?: PlanDecisionHandler }) {
   const segments = useMemo(() => partitionToolGroup(tools), [tools]);
+  const flat = useContext(FlatToolRowsContext);
   return (
     <>
       {segments.map((seg) =>
@@ -250,7 +249,7 @@ export const GroupedToolRows = memo(function GroupedToolRows({ tools, sessionKey
           <ViewBlock key={`view-${seg.tool.id}`} spec={seg.view.spec} viewId={seg.view.viewId} />
         ) : seg.kind === 'solo' ? (
           <ToolCallRow key={seg.tool.id} toolCall={seg.tool} sessionKey={sessionKey} messageId={messageId} onPlanDecision={onPlanDecision} />
-        ) : seg.tools.length >= GROUP_MIN ? (
+        ) : !flat && seg.tools.length >= GROUP_MIN ? (
           <ToolGroupRow key={`grp-${seg.tools[0].id}`} tools={seg.tools} sessionKey={sessionKey} messageId={messageId} onPlanDecision={onPlanDecision} />
         ) : (
           seg.tools.map((tc) => <ToolCallRow key={tc.id} toolCall={tc} sessionKey={sessionKey} messageId={messageId} onPlanDecision={onPlanDecision} />)

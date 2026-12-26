@@ -23,6 +23,7 @@ export function createRunTracking(ctx: DispatcherCtx) {
     client: deps.node, svc: deps.svc, broadcast: deps.broadcast, captureDelivery: deps.captureDelivery, measureDelivery: deps.measureDelivery, proveDelivery: deps.proveDelivery, workRefBeforeReview: deps.workRefBeforeReview, measureDeliveryRed: deps.measureBeforeReview, publishDelivery: deps.publishBeforeReview, measureCeilingMs: deps.measureBeforeReviewCeilingMs, saveNodeMedia: deps.saveNodeMedia,
     log, emit: (...args) => ctx.queue.emit(...args), inFlight, beginRun, endRun, ownsRun, bindRunSession, releaseAndEmit: (...args) => ctx.queue.releaseAndEmit(...args), deferWait: (...args) => ctx.events.deferWait(...args),
     delegatedPolicyForTask: deps.delegatedPolicyForTask,
+    capabilitiesOf: (machineId) => deps.overflowMachines?.().find((m) => m.id === machineId)?.capabilities ?? null,
     seatElsewhere: (task, skip) => {
       let settings: { dispatchModel?: string | null } = {};
       try { settings = deps.svc.getBoardSettings(task.projectId); } catch { /* no board row: the card's own model */ }
@@ -225,6 +226,8 @@ export function createRunTracking(ctx: DispatcherCtx) {
       // decide `onTurnEnd`, e un'attesa annunciata dopo sarebbe rumore.
       if (!task || task.status !== "in_progress") return;
       broadcastAwaitingHuman(taskId, task.projectId, phase === "held", source);
+      if (phase === "held") ctx.usage.holdWork(taskId, `${source}:${sessionKey}`, source === "ask" ? "question" : "permission");
+      else ctx.usage.releaseWork(taskId, `${source}:${sessionKey}`);
     } catch { /* best-effort: un annuncio mancato non deve uccidere un pannello */ }
   });
   return { awaitCommandWake, beginRun, bindRunSession, clearRetryWait, clearSlotWait, drainBlock, endRun, ownsRun, pollCommandWaits, remote, taskWaitingOnSession, unsubscribeHumanHold, wakeOwedBy };

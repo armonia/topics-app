@@ -52,6 +52,19 @@ export type GcForeignMode = (typeof GC_FOREIGN_MODES)[number];
 export const DEFAULT_GC_FOREIGN_MODE: GcForeignMode = "merged";
 
 /**
+ * What the timed cleanup does, from the least to the most it may remove:
+ *   list    works out the plan and logs it, removes nothing;
+ *   saved   the default: removes only a folder saved in full (`worktree-gc-saved.ts`): no
+ *           unsaved or ignored file of its own, every commit on a remote, nobody using it;
+ *   remove  acts on the whole plan. The person's choice, never a default.
+ * It covers every timed pass that deletes checkouts: worktrees, native chats, ended
+ * sessions, the nightly command. The order is what "looser" means to the settings guard.
+ */
+export const WORKTREE_GC_MODES = ["list", "saved", "remove"] as const;
+export type WorktreeGcMode = (typeof WORKTREE_GC_MODES)[number];
+export const DEFAULT_WORKTREE_GC_MODE: WorktreeGcMode = "saved";
+
+/**
  * Whether the Claude Code sessions Topics launches carry the WorktreeCreate /
  * WorktreeRemove hooks (`scripts/claude-hooks/worktree-hook.sh`): `topics`, the
  * default, puts every `--worktree`, `EnterWorktree` and `isolation: worktree` of

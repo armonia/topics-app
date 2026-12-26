@@ -4,7 +4,8 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { titoloMigliore } from "../services/task-title";
-import { AUTO_PROJECT_ID, projectIdForPath, UNASSIGNED_PROJECT_ID } from "../services/tasks";
+import { loadRegisteredProjects } from "../services/project-display-name";
+import { AUTO_PROJECT_ID, projectIdForPath, TaskServiceError, UNASSIGNED_PROJECT_ID } from "../services/tasks";
 import type { TasksCore } from "./tasks-scope";
 
 export function createTasksIntake(core: TasksCore) {
@@ -97,9 +98,21 @@ export function createTasksIntake(core: TasksCore) {
   }
 
   /**
+   * Boards of the registered, not archived projects: the only ones a title may
+   * send a card to. The disk scan behind `namedBoards` also lists folders nobody
+   * made a project of; those still count when judging whether a name is ambiguous.
+   */
+  function registeredBoards(): Set<string> {
+    try {
+      const rows = db.query("SELECT path FROM projects WHERE archived = 0").all() as Array<{ path: string }>;
+      return new Set(rows.map((r) => projectIdForPath(r.path.replace(/\/+$/, ""))));
+    } catch { return new Set(); /* no registry: the card stays where it was opened */ }
+  }
+
+  /**
    * The board a card belongs to by what its TITLE says: «Zeno: standard page»
-   * belongs to the project whose directory starts with `zeno`, wherever the
-   * person or the sync that opened it was standing. Exactly one project, or
+   * belongs to the registered project whose directory starts with `zeno`, wherever
+   * the person or the sync that opened it was standing. Exactly one project, or
    * null: a title that names nobody (or two) stays where it was opened.
    * Used for cards born from a reminder sync and from a chat, which would
    * otherwise inherit the board of whoever created them.
@@ -116,15 +129,21 @@ export function createTasksIntake(core: TasksCore) {
 
   function boardNamedInTitle(text: unknown): string | null {
     const title = typeof text === "string" ? text.toLowerCase() : "";
+    // Ambiguity is judged over every folder, registration only on the single
+    // winner: filtering first would turn a name two folders share into a match.
+    const ifRegistered = (hits: Set<string>) => {
+      const [winner] = hits;
+      return winner && registeredBoards().has(winner) ? winner : null;
+    };
     const lead = title.split(":")[0]!.trim();
     if (title.includes(":") && lead.length >= 4 && lead.length <= 30) {
       const hits = new Set(namedBoards().filter((b) => b.name === lead || b.name.startsWith(lead)).map((b) => b.boardId));
-      if (hits.size === 1) return [...hits][0]!;
+      if (hits.size === 1) return ifRegistered(hits);
     }
     // No usable prefix: a title that mentions exactly one project by its whole
     // name ("Connect Instagram @zenocms") belongs to that project too.
     const words = boardsMentionedIn(title);
-    return words.size === 1 ? [...words][0]! : null;
+    return words.size === 1 ? ifRegistered(words) : null;
   }
 
   function resolveBoardId(projectId: string, text: unknown, description: unknown, byTitle = false): string {
@@ -149,5 +168,45 @@ export function createTasksIntake(core: TasksCore) {
     return existsSync(dir) ? projectIdForPath(dir) : UNASSIGNED_PROJECT_ID;
   }
 
-  return { titoloInSottofondo, boardIdFromProjectRowId, resolveBoardId };
+  /** Every board that has a folder on this host, with the directory name; empty when it cannot list projects. */
+  function boardsWithFolder(): Map<string, string> {
+    let dirs: string[] = [];
+    try { dirs = opts?.listProjectDirs?.() ?? []; } catch { /* best-effort */ }
+    const boards = new Map<string, string>();
+    if (!dirs.length) return boards;
+    const catchAll = opts?.workspaceDir ? join(opts.workspaceDir, "generale") : null;
+    const paths = [...dirs, ...loadRegisteredProjects(db).map((r) => r.path), catchAll && existsSync(catchAll) ? catchAll : null];
+    for (const raw of paths) {
+      if (typeof raw !== "string" || !raw.startsWith("/")) continue;
+      const path = raw.replace(/\/+$/, "");
+      if (path) boards.set(projectIdForPath(path), basename(path));
+    }
+    return boards;
+  }
+
+  /** A board with no folder that somebody configured on purpose (`*` holds the global settings). */
+  function isConfiguredBoard(boardId: string): boolean {
+    if (boardId === "*") return false;
+    return !!db.query("SELECT 1 FROM board_settings WHERE project_id = ?").get(boardId);
+  }
+
+  /**
+   * The board a caller NAMES as the destination of a card. A short project name
+   * resolves to the real id. A name that fits no project, or several, is
+   * refused: the card would sit on a board with no folder, unable to dispatch.
+   */
+  function targetBoard(raw: string): string {
+    const id = boardIdFromProjectRowId(raw);
+    if (id === UNASSIGNED_PROJECT_ID) return id;
+    const boards = boardsWithFolder();
+    if (!boards.size || boards.has(id)) return id;
+    const named = [...boards].filter(([, name]) => name.toLowerCase() === id.toLowerCase()).map(([boardId]) => boardId);
+    if (named.length === 1) return named[0]!;
+    if (!named.length && isConfiguredBoard(id)) return id;
+    const reason = named.length ? "names more than one project" : "does not match any project";
+    const choices = (named.length ? named : [...boards.keys()]).sort().join(", ");
+    throw new TaskServiceError("invalid_input", `board "${id}" ${reason}. Use one of: ${choices}, ${AUTO_PROJECT_ID}, ${UNASSIGNED_PROJECT_ID}`);
+  }
+
+  return { titoloInSottofondo, boardIdFromProjectRowId, resolveBoardId, targetBoard };
 }

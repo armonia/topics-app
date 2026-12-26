@@ -16,11 +16,13 @@ const { createTasksRouter } = await import("./tasks");
 const { stopCardCommandProcesses, stopTopicCommandProcesses } = await import("./processes");
 const { captureProcessGroup, processGroupAlive, registerCommandProcessGroup } = await import("../lib/command-process-groups");
 const { archiveTopicFully } = await import("../services/archive-topic");
+const { flushState } = await import("./processes-persist");
 const owned: Array<{ proc: ReturnType<typeof Bun.spawn>; pgid: number }> = [];
 
 afterAll(async () => {
   for (const { proc } of owned) { try { proc.kill("SIGKILL"); } catch { /* test cleanup: the process may already be gone */ } }
   await Promise.all(owned.map(({ proc }) => Promise.race([proc.exited, Bun.sleep(1000)])));
+  flushState(); // a pending registry save must land before DATA_DIR moves back
   if (previousDataDir === undefined) delete process.env.DATA_DIR;
   else process.env.DATA_DIR = previousDataDir;
   rmSync(stateDir, { recursive: true, force: true });

@@ -8,8 +8,9 @@
  * `release-ensure-deps.sh` restores it). Anywhere else (checkout, worktree,
  * CI) this does nothing.
  *
- * A build that fails never fails the install: the Bun host still serves the
- * turns, and `ensure-turn-host.sh` has already said why in the release log.
+ * A build that fails fails the install, and with it the release: no native turn
+ * runs without the binary, so the release in service stays.
+ * `ensure-turn-host.sh` has already said why in the release log.
  */
 import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
@@ -29,8 +30,9 @@ function real(path: string): string {
 
 if (process.platform !== "win32" && real(dirname(tree)) === real(releases)) {
   // One cargo target dir for every release, so the dependencies compile once.
-  spawnSync("/bin/bash", [join(tree, "scripts", "ensure-turn-host.sh"), tree], {
+  const built = spawnSync("/bin/bash", [join(tree, "scripts", "ensure-turn-host.sh"), tree], {
     stdio: "inherit",
     env: { ...process.env, TOPICS_TURN_HOST_TARGET_DIR: join(releases, ".turn-host-target") },
   });
+  if (built.status !== 0) process.exit(1);
 }

@@ -248,3 +248,14 @@ describe("i buchi che un avversario aveva trovato, chiusi", () => {
     expect(e.blockers.join(" ")).toContain("measured_at");
   });
 });
+
+describe("the CI profile budget", () => {
+  const ci = JSON.parse(readFileSync(join(import.meta.dir, "budgets/ci/scroll-fluidity-baseline.json"), "utf8")) as Baseline;
+  const at = (dropped_pct: number): Measurement => ({ ...CLEAN, calibration_gap_ms: 16.7, median: { ...CLEAN.median, dropped_pct, worst_gap_ms: 16.8 } });
+
+  // The range green pull request runs really recorded, see budget_why in the file.
+  it("passes the healthy spread and fails what goes past it", () => {
+    for (const healthy of [0, 10.45, 24.69]) expect(judge(at(healthy), ci).exitCode).toBe(0);
+    expect(judge(at(31), ci).exitCode).toBe(1);
+  });
+});

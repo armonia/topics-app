@@ -40,11 +40,13 @@ import { hermetic } from "./fixtures/hermetic";
 import { deleteTask, resetPaneStore } from "./helpers/api-fixtures";
 import { beginGesture, endGesture, installProbe, settlePanes } from "./helpers/react-commit-probe";
 import { E2E_BASE } from "./helpers/test-server";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
+import { canonicalTmpRoot } from "./helpers/test-server";
 
 hermetic(test);
 
 /** Ad-hoc board id: the general board aggregates every board (BOARD-07). */
-const BOARD_ID = "renderbench-e2e001";
+const BOARD_ID = boardIdFor(`${canonicalTmpRoot()}/e2e-renderbench`);
 /** Cards per column: 3 columns x 22 = 66, above the 60 the board has to carry. */
 const PER_COLUMN = 22;
 /** Frames measured. */
@@ -91,6 +93,7 @@ test.describe("@nightly Board: renders per task:updated frame", () => {
 
   test.beforeAll(async ({ request }) => {
     const seed = async (text: string, status: "backlog" | "todo" | "done"): Promise<void> => {
+      await ensureBoardProject(request, BOARD_ID);
       const res = await request.post(`${E2E_BASE}/api/boards/${BOARD_ID}/tasks`, {
         data: { text, status: status === "done" ? "todo" : status },
       });

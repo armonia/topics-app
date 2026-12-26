@@ -18,9 +18,12 @@
  * numero.
  */
 import { useSyncExternalStore } from 'react';
+import { cardIsMetered } from './meterReading';
+import { sameJsonValue } from './sameJsonValue';
 import type { BoardTask } from './board';
-import { boardRowsCacheWriter, readBoardRowsCache, serializeBoardRowsCache } from './boardRowsCache';
+import { readBoardRowsCache, writeBoardRowsCache } from './boardRowsCache';
 import { toFeedTask } from '../../../shared/board-feed';
+import { findByTaskRef } from '../../../shared/task-tool';
 
 /** The scope of the cross-project feed inside the rows cache. */
 export const ALL_BOARDS_SCOPE = 'all';
@@ -47,10 +50,6 @@ let loaded = seeded !== null;
  */
 let error: string | null = null;
 const listeners = new Set<() => void>();
-// The cache paints the next boot; current readers observe the store immediately.
-// Defer both serialization and storage through the existing fixed-window writer,
-// which also flushes the latest snapshot on pagehide / document-hidden.
-const cacheWriter = boardRowsCacheWriter(ALL_BOARDS_SCOPE);
 
 /** La lista, o quella vuota finché la prima lettura non è tornata. */
 export function getBoardTasks(): readonly BoardTask[] {
@@ -68,25 +67,10 @@ export function hasLoadedBoardTasks(): boolean {
   return loaded;
 }
 
-/** Values of a task are JSON data. Compare without allocating serialized
- * copies: repeated frames often have fresh arrays/objects but unchanged fields.
- * Object key order is immaterial; array order and missing fields are not. */
-function sameTaskValue(a: unknown, b: unknown): boolean {
-  if (Object.is(a, b)) return true;
-  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
-  if (Array.isArray(a) !== Array.isArray(b)) return false;
-  const aKeys = Object.keys(a);
-  const bKeys = Object.keys(b);
-  if (aKeys.length !== bKeys.length) return false;
-  const left = a as Record<string, unknown>;
-  const right = b as Record<string, unknown>;
-  return aKeys.every((key) => Object.hasOwn(right, key) && sameTaskValue(left[key], right[key]));
-}
-
 /** Publish changed rows immediately. A repeated feed keeps its identities, so
  * subscribers and the first-frame cache pay only for real changes. */
 export function setBoardTasks(next: readonly BoardTask[]): void {
-  const reconciled = next.map((row, i) => sameTaskValue(tasks[i], row) ? tasks[i] : row);
+  const reconciled = next.map((row, i) => sameJsonValue(tasks[i], row) ? tasks[i] : row);
   const unchanged = reconciled.length === tasks.length && reconciled.every((row, i) => row === tasks[i]);
   // IDENTICAL ROWS ARE STILL AN ANSWER. The bail-out exists so a repeated feed
   // does not redraw and does not rewrite the cache; what it must not also
@@ -103,8 +87,9 @@ export function setBoardTasks(next: readonly BoardTask[]): void {
   // The write stays THROTTLED (main's writer, kept over the direct call this
   // branch was written against): the rows change on every streamed frame, and
   // WebKit's journal grows with the number of rewrites, not with the bytes.
-  const snapshot = tasks;
-  cacheWriter.write(() => serializeBoardRowsCache(snapshot));
+  // Serialization is deferred with it, and the last snapshot is flushed on
+  // pagehide / document-hidden.
+  writeBoardRowsCache(ALL_BOARDS_SCOPE, tasks);
   listeners.forEach((cb) => cb());
 }
 
@@ -147,7 +132,7 @@ export function getBoardTasksError(): string | null {
  * prima rilettura del feed — e nel frattempo le due superfici mostrerebbero la
  * stessa card in due colonne diverse. Un id che non c'è non sveglia nessuno.
  */
-export function patchBoardTask(id: string, patch: Partial<BoardTask>): void {
+export function patchBoardTask(id: string, patch: Partial<BoardTask>, over: readonly (typeof WHILE_TRUE)[number][] = []): void {
   const i = tasks.findIndex((t) => t.id === id);
   if (i < 0) return;
   const row = tasks[i];
@@ -157,9 +142,11 @@ export function patchBoardTask(id: string, patch: Partial<BoardTask>): void {
   // did not change.
   const lean = toFeedTask(patch) as Partial<BoardTask>;
   const keys = Object.keys(lean) as (keyof BoardTask)[];
-  if (keys.every((key) => Object.hasOwn(row, key) && sameTaskValue(row[key], lean[key]))) return;
+  const gone = over.filter((key) => Object.hasOwn(row, key));
+  if (gone.length === 0 && keys.every((key) => Object.hasOwn(row, key) && sameJsonValue(row[key], lean[key]))) return;
   const next = tasks.slice();
   next[i] = { ...row, ...lean };
+  for (const key of gone) delete next[i][key];
   setBoardTasks(next);
 }
 
@@ -185,6 +172,12 @@ export function canAbsorbBoardTaskFrame(task: BoardTask | null | undefined): boo
 }
 
 /**
+ * The server sends these only while they are true: missing from a whole row, they
+ * are over. Kept like any other missing field, a stopped clock ran on in this window.
+ */
+const WHILE_TRUE = ['workSince', 'workHeld'] as const;
+
+/**
  * Writes the frame's row over the one in the store, when it is absorbable.
  * `false` = it is not, and the caller owes the feed a read.
  *
@@ -193,7 +186,7 @@ export function canAbsorbBoardTaskFrame(task: BoardTask | null | undefined): boo
  */
 export function applyBoardTaskFrame(task: BoardTask | null | undefined): boolean {
   if (!canAbsorbBoardTaskFrame(task)) return false;
-  patchBoardTask(task!.id, task!);
+  patchBoardTask(task!.id, task!, WHILE_TRUE.filter((key) => !Object.hasOwn(task!, key)));
   return true;
 }
 
@@ -246,6 +239,29 @@ export function useBoardTasks(enabled = true): readonly BoardTask[] {
   );
 }
 
+// One index per list, so the rows of the column that ask share a single pass over it.
+let indexedList: readonly BoardTask[] | null = null;
+let cardByChat: ReadonlyMap<string, BoardTask> = new Map();
+
+function cardOfChat(topicId: string): BoardTask | null {
+  if (indexedList !== tasks) {
+    indexedList = tasks;
+    const byChat = new Map<string, BoardTask>();
+    // A failed card has let go of its agent: what is left is the chat it worked in (`topicId`).
+    for (const t of tasks) if (t.dispatchState === 'failed' && t.status !== 'done' && t.topicId && cardIsMetered(t)) byChat.set(t.topicId, t);
+    // Work going on wins over an old failure in the same chat.
+    for (const t of tasks) if (t.status === 'in_progress' && t.assignedTopicId) byChat.set(t.assignedTopicId, t);
+    cardByChat = byChat;
+  }
+  return cardByChat.get(topicId) ?? null;
+}
+
+/** The card this chat works for, or failed at, or `null`. Wakes the caller only when that card changes. */
+export function useCardOfChat(topicId: string | undefined): BoardTask | null {
+  const read = () => (topicId ? cardOfChat(topicId) : null);
+  return useSyncExternalStore(topicId ? subscribeBoardTasks : noSubscription, read, read);
+}
+
 /** «La prima lettura è tornata?», reattivo (vedi `hasLoadedBoardTasks`). */
 export function useBoardTasksLoaded(enabled = true): boolean {
   return useSyncExternalStore(
@@ -268,4 +284,16 @@ export function useBoardTasksError(enabled = true): string | null {
     enabled ? getBoardTasksError : noError,
     enabled ? getBoardTasksError : noError,
   );
+}
+
+/**
+ * A card call's row names the card by its title, which the board knows and the
+ * call often does not. A string snapshot, so a row re-renders only when the
+ * title changes.
+ */
+export function useCardNamedByTitle<T extends { summary?: string }>(detail: { type: string; taskId?: string }, label: T): T {
+  const ref = detail.type === 'task_card' ? detail.taskId : undefined;
+  const read = () => findByTaskRef(getBoardTasks(), ref)?.text;
+  const title = useSyncExternalStore(ref ? subscribeBoardTasks : noSubscription, read, read);
+  return title ? { ...label, summary: title } : label;
 }

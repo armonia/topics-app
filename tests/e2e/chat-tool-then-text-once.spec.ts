@@ -33,10 +33,11 @@ import { goToApp, openTopic } from "./helpers";
 import { cutFirstReply } from "./helpers/silent-tool-live";
 import { createTopic, deleteTopic, patchTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { E2E_BASE } from "./helpers/test-server";
+import { recordVideoIfAllowed, videoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
 // File level: `video` forces a new worker, so it cannot sit inside a describe.
-test.use({ serviceWorkers: "block", video: { mode: "on", size: { width: 1024, height: 720 } }, viewport: { width: 1024, height: 720 } });
+test.use({ serviceWorkers: "block", video: videoIfAllowed({ mode: "on", size: { width: 1024, height: 720 } }), viewport: { width: 1024, height: 720 } });
 
 /** The start of the answer both fake CLIs write after their tool (keep in step with them). */
 const MARK = "TOOL-THEN-TEXT";
@@ -106,7 +107,7 @@ test.describe("a turn that calls a tool and then writes its answer", () => {
       const topic = await createTopic(request, `tool-then-text-${Date.now()}`);
       await patchTopic(request, topic.id, { provider: scene.codex ? "codex" : "claude-code" });
       const sessionKey = (await (await request.get(`${E2E_BASE}/api/topics/${topic.id}`)).json()).topic.sessionKey as string;
-      const watcherContext = await browser.newContext({ serviceWorkers: "block", viewport: { width: 1024, height: 720 }, recordVideo: { dir: test.info().outputPath("watcher-video"), size: { width: 1024, height: 720 } } });
+      const watcherContext = await browser.newContext({ serviceWorkers: "block", viewport: { width: 1024, height: 720 }, ...recordVideoIfAllowed({ dir: test.info().outputPath("watcher-video"), size: { width: 1024, height: 720 } }) });
       const watcher = await watcherContext.newPage();
       // The watcher's sockets, to drop them; and its frames, to stop them as a background window does.
       await watcher.addInitScript(() => {

@@ -34,11 +34,13 @@ import { expect, test, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { deleteTask, resetPaneStore } from "./helpers/api-fixtures";
 import { E2E_BASE } from "./helpers/test-server";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
+import { canonicalTmpRoot } from "./helpers/test-server";
 
 hermetic(test);
 
 /** Ad-hoc board id: the general board aggregates every board (BOARD-07). */
-const BOARD_ID = "updatedago-e2e001";
+const BOARD_ID = boardIdFor(`${canonicalTmpRoot()}/e2e-updatedago`);
 const MINUTE = 60_000;
 
 test.describe("Board: a quiet card's «Nm fa» moves on with time", () => {
@@ -54,6 +56,7 @@ test.describe("Board: a quiet card's «Nm fa» moves on with time", () => {
 
   /** Seeds a backlog card and returns its id. */
   async function seed(page: Page, text: string): Promise<string> {
+    await ensureBoardProject(page.request, BOARD_ID);
     const res = await page.request.post(`${E2E_BASE}/api/boards/${BOARD_ID}/tasks`, { data: { text, status: "backlog" } });
     expect(res.ok(), `the board API refused to seed "${text}"`).toBe(true);
     const { id } = (await res.json()) as { id: string };
@@ -119,6 +122,7 @@ test.describe("Board: a quiet card's «Nm fa» moves on with time", () => {
     await expect
       .poll(() => nextEdge(Date.now()) - Date.now(), { timeout: 60_000, intervals: [100] })
       .toBeLessThanOrEqual(2_500);
+    await ensureBoardProject(page.request, BOARD_ID);
     const first = await page.request.post(`${E2E_BASE}/api/boards/${BOARD_ID}/tasks`, {
       data: { text: `Ago twice ${stamp}`, status: "backlog" },
     });

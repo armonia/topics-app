@@ -47,6 +47,8 @@ export interface AppSettings {
   turnCheckpointsEnabled: boolean | null;
   /** Hold off idle sleep while an agent works. NULL = never touched = ON. */
   keepAwakeEnabled: boolean | null;
+  /** Slow work down when the computer is busy. NULL = never touched = ON. */
+  heatControlEnabled: boolean | null;
   /** Also hold off idle sleep this many minutes before the next scheduled job.
    *  NULL = never touched = 0 = off: it changes nothing until someone sets it. */
   preJobAwakeMinutes: number | null;
@@ -102,6 +104,8 @@ export interface AppSettings {
   cargoTargetMode: string | null;
   /** `off` | `merged`: whether cleanup may remove worktrees made outside the root. NULL = off. */
   gcForeign: string | null;
+  /** `list` | `remove`: does the timed cleanup remove folders, or only log its plan. Null = list. */
+  worktreeGcMode: string | null;
   /** Days of silence before an unmerged branch's worktree counts as stale. NULL = the default, 7. */
   worktreeAbandonDays: number | null;
   /** `off` | `topics`: the worktree hooks in the Claude sessions Topics launches. NULL = topics. */
@@ -146,6 +150,9 @@ export interface AppSettings {
   dockCount: string | null; // 'lit' (default, NULL) or 'needs-you'
   finishedSeenAfterHours: number | null; // NULL or 0 = never
   finishedSessionPhrases: string | null; // NULL = defaults, `off` = never
+  relayedTurnOpenings: string | null; // openings of chat turns automations post as a person, one per line; NULL = none
+  /** App-wide default permission policy (`review` | `ask` | `auto-apply` | `yolo`); NULL = `review`. */
+  defaultPermissionPolicy: string | null;
   agentDeletableFolders: string | null; // absolute folders, one per line; NULL = none
   /** JSON: memory history days, backup check command and max age (`server/lib/machine-health-settings.ts`). NULL = all off. */
   machineHealth: string | null;

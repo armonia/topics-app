@@ -2,8 +2,8 @@
 import React, { lazy, Suspense, useContext, useDeferredValue, useEffect, useMemo, useState, useCallback, useRef, useSyncExternalStore, memo } from 'react';
 import { useT } from '../hooks/useT';
 import { copyText } from '../lib/clipboard';
-import { parseOpenQuestionAnswer } from '../lib/openQuestionAnswer';
-import { RecapLine } from './Chat/QuestionAnswer';
+import { carriesAnswer, splitOpenQuestionAnswers } from '../../../shared/open-questions';
+import { MessageWithAnswers } from './Chat/QuestionAnswer';
 import { type Components, type ExtraProps } from 'react-markdown';
 import { ChatMarkdown } from './ChatMarkdown';
 import { highlightCode, subscribeHighlighter, highlighterReady } from '../lib/syntaxHighlight';
@@ -963,7 +963,7 @@ export const MessageContent = memo(function MessageContent({ content, role, thin
 
   if (role === 'user') {
     // The answer to an open question reads as «question → choice», without the id the agent gets.
-    const openAnswer = cleanText ? parseOpenQuestionAnswer(cleanText) : null;
+    const parts = cleanText ? splitOpenQuestionAnswers(cleanText) : [];
     const renderUserText = (text: string) => {
       const lines = text.split('\n');
       const blocks: { type: 'quote' | 'text'; content: string }[] = [];
@@ -1020,8 +1020,8 @@ export const MessageContent = memo(function MessageContent({ content, role, thin
             <ChatMarkdown components={markdownComponents}>{cleanText}</ChatMarkdown>
           </div>
         ) : (
-          cleanText && (openAnswer
-            ? <RecapLine testId="open-question-answer-line" question={openAnswer.question} answer={openAnswer.answer} />
+          cleanText && (carriesAnswer(parts)
+            ? <MessageWithAnswers parts={parts} renderText={renderUserText} />
             : renderUserText(cleanText))
         )}
       </div>
@@ -1099,15 +1099,11 @@ export const MessageContent = memo(function MessageContent({ content, role, thin
       <div data-testid="message-content-assistant">
         {ripreso && <RipresoBanner />}
         {woken.map((w, i) => <WokenBanner key={i} woken={w} />)}
-        {turnFold ? (
-          <>
-            {turnFold.head.map(renderGroup)}
-            <TurnWorkRow tools={turnFold.tools} work={turnFold.work} messageId={messageId}>
-              {turnFold.work.map(renderGroup)}
-            </TurnWorkRow>
-            {turnFold.shown.map(renderGroup)}
-          </>
-        ) : blockGroups.map(renderGroup)}
+        {turnFold ? turnFold.map((part) => (part.folded ? (
+          <TurnWorkRow key={`g-fold-${part.tools[0]!.id}`} tools={part.tools} messageId={messageId} head={part === turnFold.find((p) => p.folded)}>
+            {part.groups.map(renderGroup)}
+          </TurnWorkRow>
+        ) : renderGroup(part.group))) : blockGroups.map(renderGroup)}
 
         {/* Media — rendered after content blocks */}
         {allMediaPaths.map((path, i) => (

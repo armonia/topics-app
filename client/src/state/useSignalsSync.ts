@@ -13,7 +13,7 @@ import { attentionActions } from './attention';
 import { subscribeAllSessionFlags } from './sessionFlags';
 import { apiFetch } from '../lib/shell/net';
 import { agentActionActions, applyActionFrame, type ActionFrameLite } from './agentActions';
-import { topicList } from '../lib/topicList';
+import { topicBySessionKey, topicList } from '../lib/topicList';
 
 interface Args {
   topics: Record<string, Topic>;
@@ -69,14 +69,12 @@ export function useSignalsSync({ topics, claudeSessions, terminalSessions, isSes
   // when a turn's action changes. `stream:end` (global too) clears it.
   // Subscribed to the raw socket, not to the chat's own handler: that one skips
   // the frames of a turn this window streams over its own SSE.
-  const topicBySession = useRef(new Map<string, string>());
-  useEffect(() => {
-    const m = new Map<string, string>();
-    for (const t of Object.values(topics)) if (t.sessionKey) m.set(t.sessionKey, t.id);
-    topicBySession.current = m;
-  }, [topics]);
+  // The index by session key is the shared one (`topicBySessionKey`): a map of
+  // its own per topic change was 3.4 MB on 16,000 topics.
+  const topicsNow = useRef(topics);
+  useEffect(() => { topicsNow.current = topics; }, [topics]);
   useEffect(() => onWSMessage((msg) => {
-    applyActionFrame(msg as WSMessage & ActionFrameLite, (key) => topicBySession.current.get(key));
+    applyActionFrame(msg as WSMessage & ActionFrameLite, (key) => topicBySessionKey(topicsNow.current, key)?.id);
   }), [onWSMessage]);
 
   // "When did each session last actually do something" → unfiltered twin of

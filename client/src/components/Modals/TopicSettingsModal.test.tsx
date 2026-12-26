@@ -131,6 +131,12 @@ describe('buildTopicSettingsUpdate', () => {
     });
   });
 
+  test('an unchanged autonomy level is not echoed back (it would pin the policy)', () => {
+    const update = buildTopicSettingsUpdate(makeTopic({ autonomyLevel: 'auto-apply' }), { ...everySetting, autonomy: 'auto-apply' as const });
+    expect(update).not.toHaveProperty('autonomyLevel');
+    expect(update).not.toHaveProperty('permissionPolicy');
+  });
+
   // The list shape does not carry the prompt: until the single-topic read
   // lands, the PATCH must leave the column alone instead of erasing it.
   test('an ordinary topic whose prompt has not loaded yet sends no systemPrompt at all', () => {

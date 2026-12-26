@@ -16,7 +16,7 @@
  */
 import { isArchiveParkedLabel, isLandActionLabel, isPromoteParkedLabel, isRequeueParkedLabel, isTakeOverParkedLabel } from "../../shared/board";
 import type { ParkedChildrenDecision } from "../../shared/board";
-import { gateThenLoadBeforeLand } from "./land-gate";
+import { gateThenLoadBeforeLand, type QueueGateDeps } from "./land-gate";
 import type { Actor, Task, UpdateTaskPatch } from "./tasks";
 
 /** The slice of the task service these five actions touch. */
@@ -33,13 +33,11 @@ export type BoardActionService = {
 /** The slice of the dispatcher: only the door back into the queue. */
 export type BoardActionDispatcher = { onEnterTodo(projectId: string, taskId: string): void };
 
-export type BoardActionDeps = {
+export type BoardActionDeps = QueueGateDeps & {
   svc: BoardActionService;
   dispatcher?: BoardActionDispatcher | null;
   broadcast(event: unknown): void;
   enqueueLand(projectId: string, taskId: string, landOpts?: { force?: boolean; signer?: string }): unknown;
-  /** The red-checks gate: a Response when it refuses, `null` when it lets through. */
-  checksRedGate(projectId: string, taskId: string, force: unknown): Response | null | Promise<Response | null>;
   json(body: unknown, status?: number): Response;
   /** Who is pressing: the human identity of the surface. */
   by: string;
@@ -166,9 +164,9 @@ export async function interceptBoardAction(
   if (isLandActionLabel(text)) {
     const gated = await gateThenLoadBeforeLand(deps, projectId, taskId, opts?.force);
     if ("response" in gated) return gated.response;
-    const ticket = deps.enqueueLand(projectId, taskId, { force: opts?.force === true, signer: deps.by });
+    const ticket = deps.enqueueLand(projectId, taskId, { force: gated.force === true, signer: deps.by });
     const queued = svc.get(taskId, { projectId })?.task ?? gated.task;
-    return json({ ...queued, landing: ticket }, 202);
+    return json({ ...queued, landing: ticket, ...(gated.warning && { approvalWarning: gated.warning }) }, 202);
   }
 
   return null;

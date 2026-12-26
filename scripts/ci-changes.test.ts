@@ -340,6 +340,9 @@ describe("judgeEvent: the answer for a real event, and every way it can fail", (
     expect(server.run).toEqual({ e2e: true, tauri: true, processGroups: true });
     expect(server.macos).toBe(false);
     expect(server.tauriSystems).toEqual(["ubuntu-latest"]);
+    // The saves of the home files take another way on macOS: their tests run there, and the shell is not built again for them.
+    const saves = await judgeEvent({ ...base, event: "merge_group", payload }, api("server/lib/home-files-save.ts").fetcher, new Set<string>());
+    expect([saves.macos, saves.tauriSystems]).toEqual([true, ["ubuntu-latest"]]);
     const rust = await judgeEvent({ ...base, event: "merge_group", payload }, api("desktop-tauri/src-tauri/src/lib.rs").fetcher, new Set<string>());
     expect(rust.macos).toBe(true);
     expect(rust.tauriSystems.length).toBe(3);
@@ -388,8 +391,9 @@ describe("the lists against the import closure of what each job runs", () => {
 
   const missing = (files: string[], patterns: readonly RegExp[]) => files.filter((f) => !patterns.some((re) => re.test(f)));
 
-  it("process-groups: every file the four tests import is a trigger", () => {
+  it("process-groups: every file the five tests import is a trigger", () => {
     const files = closure([
+      "server/services/disk-space-rust.test.ts",
       "server/lib/command-process-groups.test.ts",
       "server/lib/command-process.test.ts",
       "server/routes/processes.command.test.ts",

@@ -2,7 +2,7 @@ import { useCallback, useSyncExternalStore } from 'react';
 import { apiFetch } from '../lib/shell/net';
 import { createKeyedListeners } from '../lib/keyedListeners';
 import { readableErrorText } from '../../../shared/error-text';
-import { parseOpenQuestionAnswer } from '../lib/openQuestionAnswer';
+import { readableAnswers } from '../../../shared/open-questions';
 
 /**
  * L'anteprima dell'ultimo messaggio di ogni chat, per la riga di sidebar.
@@ -87,9 +87,7 @@ export function cleanPreviewText(raw: string): string {
   // WS no — di qui passa il `content` intero, fino a 158.122 caratteri per il
   // messaggio più lungo in archivio. Vedi TOPIC_PREVIEW_SOURCE_MAX per la misura.
   // The answer to an open question reads as «question → choice», never with the id the agent gets.
-  const openAnswer = parseOpenQuestionAnswer(raw.slice(0, TOPIC_PREVIEW_SOURCE_MAX));
-  if (openAnswer) raw = `${openAnswer.question} → ${openAnswer.answer}`;
-  let s = readableErrorText(raw.length > TOPIC_PREVIEW_SOURCE_MAX ? raw.slice(0, TOPIC_PREVIEW_SOURCE_MAX) : raw);
+  let s = readableErrorText(readableAnswers(raw.slice(0, TOPIC_PREVIEW_SOURCE_MAX)));
   // I blocchi di codice non stanno in una riga da 11px, e di solito SONO il
   // messaggio: via il blocco intero, resta la frase che lo introduceva. Anche la
   // recinzione APERTA — è così che arriva un turno tagliato a metà.
@@ -290,6 +288,15 @@ export function clearTopicPreview(topicId: string): void {
  */
 export async function hydrateTopicPreviews(opts?: { archived?: boolean }): Promise<void> {
   try {
+    await hydrateOnce(opts);
+  } finally {
+    // Loaded, whatever it found: a row with no preview now is a row with none to come.
+    if (!opts?.archived) markPreviewsSettled();
+  }
+}
+
+async function hydrateOnce(opts?: { archived?: boolean }): Promise<void> {
+  try {
     const res = await apiFetch(`/api/topics/previews${opts?.archived ? '?archived=1' : ''}`);
     if (!res.ok) return;
     const data = (await res.json()) as {
@@ -325,7 +332,23 @@ export function useTopicPreview(topicId: string | undefined): TopicPreview | und
  */
 export function __resetTopicPreviews(): void {
   state = {};
+  previewsSettled = false;
   perTopic.clear();
   if (cacheTimer) { clearTimeout(cacheTimer); cacheTimer = null; }
   try { localStorage.removeItem(CACHE_KEY); } catch { /* niente localStorage */ }
+}
+
+// Whether the boot load of the previews has finished. A row with no preview reserves its subline until then
+// (so the name does not jump when the preview lands) and gives it back after (card 76c69af7).
+// A device that already keeps previews knows now: waiting for the server there moved those names at every reload.
+let previewsSettled = Object.keys(state).length > 0;
+const settledListeners = new Set<() => void>();
+function markPreviewsSettled(): void {
+  if (previewsSettled) return;
+  previewsSettled = true;
+  settledListeners.forEach((fn) => fn());
+}
+export function usePreviewsSettled(): boolean {
+  const subscribe = useCallback((fn: () => void) => { settledListeners.add(fn); return () => { settledListeners.delete(fn); }; }, []);
+  return useSyncExternalStore(subscribe, () => previewsSettled, () => previewsSettled);
 }

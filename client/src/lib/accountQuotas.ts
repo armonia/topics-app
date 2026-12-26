@@ -113,7 +113,6 @@ export interface ProxySettings {
   usageCap5h: number | null;
   usageCap7d: number | null;
   usageCapHoldMin: number;
-  usdEur: number;
   /** Pause between two queued requests, ms (only with the queue on). */
   serializeDelayMs: number;
   /** Beta: the token use written into commits. */
@@ -308,7 +307,6 @@ export function readProxySettings(raw: unknown): ProxySettings | null {
     usageCap5h: num(raw.usageCap5h),
     usageCap7d: num(raw.usageCap7d),
     usageCapHoldMin: num(raw.usageCapHoldMin) ?? 10,
-    usdEur: num(raw.usdEur) ?? 0.92,
     serializeDelayMs: num(raw.serializeDelayMs) ?? 200,
     commitTokenUsage: raw.commitTokenUsage === true,
     sessionMonitor: raw.sessionMonitor === true,

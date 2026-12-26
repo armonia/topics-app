@@ -13,7 +13,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { finishedSessionPaths, reapSessionWorktree, runSessionReapRound, sessionOwners, underPaths } from "./worktree-session-reap";
+import { finishedSessionPaths, reapSessionWorktree, runSessionReapRound, sessionOwners, startSessionWorktreeReap, underPaths } from "./worktree-session-reap";
 import { cwdPidsInsideAsync, openPathsProbeAsync, stopProcessesInside } from "./worktree-idle-sweep";
 
 let base: string;
@@ -44,7 +44,7 @@ function addWorktree(opts: { register?: boolean; mode?: string; outside?: boolea
 const HOUR = 3_600_000;
 const probeNothing = () => [] as string[];
 const deps = (extra: Partial<Parameters<typeof reapSessionWorktree>[1]> = {}) => ({
-  db, roots: [root], probeOpenPaths: probeNothing, stopInside: async () => {}, env: {}, switchDir: join(base, "switch"), ...extra,
+  db, listOnly: () => false, roots: [root], probeOpenPaths: probeNothing, stopInside: async () => {}, env: {}, switchDir: join(base, "switch"), ...extra,
 });
 const addChild = (id: string, cwd: string, state: string, endedHoursAgo: number | null, sessionKey: string | null = `k-${id}`) =>
   db.run("INSERT INTO subagents (id, cwd, state, session_key, ended_at) VALUES (?, ?, ?, ?, ?)",
@@ -246,6 +246,76 @@ describe("reapSessionWorktree: what stays", () => {
   it("does nothing while the sweep is switched off", async () => {
     const w = addWorktree();
     expect(await reapSessionWorktree(w.path, deps({ env: { TOPICS_WORKTREE_IDLE_SWEEP: "off" } }))).toEqual({ removed: false, reason: "off" });
+    expect(existsSync(w.path)).toBe(true);
+  });
+});
+
+describe("worktree_gc_mode and what only the folder remembers", () => {
+  it("the timed round on list removes nothing and stops nobody; on remove the folder goes and its lone commit has a ref", async () => {
+    const w = addWorktree();
+    git(w.path, "commit", "-q", "--allow-empty", "-m", "only here");
+    const lone = git(w.path, "rev-parse", "HEAD");
+    git(w.path, "reset", "-q", "--hard", "HEAD~1");
+    addChild(`gone-${w.id}`, w.path, "stopped", 30);
+    let listOnly = true;
+    let stopped = 0;
+    const lines: string[] = [];
+    const stop = startSessionWorktreeReap(deps({ listOnly: () => listOnly, stopInside: async () => { stopped++; }, log: (l) => { lines.push(l); } }), 1, 200);
+    const until = async (done: () => boolean) => { for (let i = 0; i < 400 && !done(); i++) await Bun.sleep(50); };
+    try {
+      await until(() => lines.length >= 2);
+      expect(lines[0]).toContain("list-only");
+      expect(existsSync(w.path)).toBe(true);
+      expect(stopped).toBe(0);
+      listOnly = false;
+      await until(() => !existsSync(w.path));
+      expect(existsSync(w.path)).toBe(false);
+    } finally {
+      stop();
+    }
+    expect(git(repo, "for-each-ref", "--contains", lone, "--format=%(refname)")).toStartWith("refs/topics/archive/salvage/");
+  });
+});
+
+describe("the commits are saved before the processes are stopped", () => {
+  function lonely(): { path: string; id: string; lone: string } {
+    const w = addWorktree();
+    git(w.path, "commit", "-q", "--allow-empty", "-m", `only here ${w.id}`);
+    const lone = git(w.path, "rev-parse", "HEAD");
+    git(w.path, "reset", "-q", "--hard", "HEAD~1");
+    return { ...w, lone };
+  }
+
+  it("when the stop comes, the lone commit already has a ref", async () => {
+    const w = lonely();
+    let held = "never stopped";
+    const out = await reapSessionWorktree(w.path, deps({ stopInside: async () => { held = git(repo, "for-each-ref", "--contains", w.lone, "--format=%(refname)"); } }));
+    expect(held).toStartWith("refs/topics/archive/salvage/");
+    expect(out).toEqual({ removed: true });
+  });
+
+  it("a commit left behind while they stop is saved too", async () => {
+    const w = lonely();
+    let late = "";
+    await reapSessionWorktree(w.path, deps({ stopInside: async () => {
+      git(w.path, "commit", "-q", "--allow-empty", "-m", "late");
+      late = git(w.path, "rev-parse", "HEAD");
+      git(w.path, "reset", "-q", "--hard", "HEAD~1");
+    } }));
+    expect(existsSync(w.path)).toBe(false);
+    expect(git(repo, "for-each-ref", "--contains", late, "--format=%(refname)")).toStartWith("refs/topics/archive/salvage/");
+  });
+
+  it("the ref cannot be written: nobody is stopped and the folder stays", async () => {
+    const w = lonely();
+    // A file where this folder's refs would go.
+    mkdirSync(join(repo, ".git", "refs", "topics", "archive", "salvage"), { recursive: true });
+    writeFileSync(join(repo, ".git", "refs", "topics", "archive", "salvage", w.id), "");
+    let stopped = 0;
+    const out = await reapSessionWorktree(w.path, deps({ stopInside: async () => { stopped++; } }));
+    rmSync(join(repo, ".git", "refs", "topics", "archive", "salvage", w.id));
+    expect(out).toMatchObject({ removed: false, reason: expect.stringContaining("riferimento non scritto") });
+    expect(stopped).toBe(0);
     expect(existsSync(w.path)).toBe(true);
   });
 });

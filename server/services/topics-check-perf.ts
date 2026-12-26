@@ -5,6 +5,7 @@
  * a stable key; the cures open (or reopen) ONE card per key.
  *
  *   - lag:<profile>   real loop stalls (> 1 s at load1 < 24), summed per profile
+ *   - lag:stalls      too many of those stalls in all, when no profile alone is red
  *   - load:overload  stalls the lag voice leaves out (load1 >= 24), too many in a day
  *   - clicks:shell    click peaks reported by the desktop shell
  *   - memory:footprint  the footprint grew over the day
@@ -39,10 +40,12 @@ export interface PerfThresholds {
   memoryGrowthRatio: number;
   /** Stalls above 1 s left out of the lag voice because load1 was high: this many in the window make the machine itself red. */
   overloadStalls: number;
+  /** Real stalls above 1 s in the window, every profile together, that are red on their own. */
+  lagStalls: number;
 }
 
 export const PERF_THRESHOLDS: PerfThresholds = {
-  lagTotalMs: 10_000, clickPeakMs: 3000, clickP95Ms: 200, clickMinSamples: 50, memoryGrowthMB: 1000, memoryGrowthRatio: 1.5, overloadStalls: 20,
+  lagTotalMs: 10_000, clickPeakMs: 3000, clickP95Ms: 200, clickMinSamples: 50, memoryGrowthMB: 1000, memoryGrowthRatio: 1.5, overloadStalls: 20, lagStalls: 10,
 };
 
 export interface PerfInput {
@@ -63,11 +66,21 @@ export function profileKey(profile: string): string {
 export function lagFindings(log: string, now: number, t: PerfThresholds = PERF_THRESHOLDS): PerfFinding[] {
   const s = summarize(parseLagLog(log), { since: new Date(now - 24 * 3_600_000).toISOString(), maxLoad: 24, minMs: 1000 });
   // «(other)» and «(no profile)» name no cause: a card for them would have nothing to cure.
-  return s.byProfile.filter((p) => p.totalMs >= t.lagTotalMs && !p.profile.startsWith("(")).map((p) => ({
+  const byProfile = s.byProfile.filter((p) => p.totalMs >= t.lagTotalMs && !p.profile.startsWith("(")).map((p) => ({
     key: `lag:${profileKey(p.profile)}`,
     title: `Il server si blocca: ${p.profile}`, // allow-italian: board card title
     body: `Nelle ultime 24 ore ${p.count} blocchi del loop sopra 1 s (load1 sotto 24), ${Math.round(p.totalMs / 1000)} s in totale, il più lungo ${p.maxMs} ms, nel profilo «${p.profile}». Fonte: [LAG] e [LAG-PROFILE] del log del server (scripts/lag-by-profile.ts).`, // allow-italian: board card body
   }));
+  // One slow dependency (the database) shows up under many profiles, none of
+  // them heavy enough alone: the stalls are then counted together.
+  const named = s.byProfile.some((p) => !p.profile.startsWith("("));
+  if (byProfile.length || !named || s.realStalls < t.lagStalls) return byProfile;
+  const worst = s.byProfile.slice(0, 5).map((p) => `${p.profile} ${p.count} (max ${p.maxMs} ms)`).join(", ");
+  return [{
+    key: "lag:stalls",
+    title: "Il server si blocca spesso", // allow-italian: board card title
+    body: `Nelle ultime 24 ore ${s.realStalls} blocchi del loop sopra 1 s (load1 sotto 24), sparsi fra più profili: ${worst}. Fonte: [LAG] e [LAG-PROFILE] del log del server; le query lente sono nelle righe [DB-SLOW].`, // allow-italian: board card body
+  }];
 }
 
 /** The machine, not the server, was the bottleneck: the stalls the lag voice excludes by construction. */

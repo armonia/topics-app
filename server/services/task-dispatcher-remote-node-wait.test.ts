@@ -42,7 +42,7 @@ describe("a card pinned on the cloud and held by the pace for too long", () => {
   const prior = process.env.TOPICS_CLOUD_PACE_RELEASE_MINUTES;
   afterEach(() => { if (prior === undefined) delete process.env.TOPICS_CLOUD_PACE_RELEASE_MINUTES; else process.env.TOPICS_CLOUD_PACE_RELEASE_MINUTES = prior; });
 
-  it("loses the machine with a note and skips the cloud once the wait passes the limit", async () => {
+  it("loses the machine with a note, with no timed exclusion, once the wait passes the limit", async () => {
     process.env.TOPICS_CLOUD_PACE_RELEASE_MINUTES = "0";
     const h = harness({ cloudPaceHold: () => "pace: 3 pt/h over 1 allowed" });
     h.seed();
@@ -51,7 +51,8 @@ describe("a card pinned on the cloud and held by the pace for too long", () => {
     const t = h.task();
     expect(t).toMatchObject({ status: "todo", machineId: null });
     expect(t.overflowedAt).toBeUndefined();
-    expect(t.overflowSkipMachines).toContain(MACHINE);
+    // The pick leaves a paced cloud out by itself: a timed skip would outlive the reason.
+    expect(t.overflowSkipMachines ?? []).not.toContain(MACHINE);
     const notes = h.db.query("SELECT content FROM task_comments WHERE task_id = ?").all(TASK) as { content: string }[];
     expect(notes.some((n) => n.content.includes("Tolta dal cloud sopra il ritmo"))).toBe(true);
   });
@@ -62,5 +63,26 @@ describe("a card pinned on the cloud and held by the pace for too long", () => {
     h.seed();
     await dispatch(h);
     expect(h.task().machineId).toBe(MACHINE);
+  });
+});
+
+describe("a cloud launch that finds no account after the brake let the card through", () => {
+  it("waits with the real reason and keeps the machine chosen by hand", async () => {
+    const h = harness({ createRun: async () => { throw Object.assign(new Error("x: spent; y: over pace"), { reason: "cloud_wait" }); } });
+    h.seed();
+    await dispatch(h);
+    expect(h.task()).toMatchObject({ status: "todo", machineId: MACHINE });
+    const row = h.db.query("SELECT dispatch_error AS err FROM tasks WHERE id = ?").get(TASK) as { err: string | null };
+    expect(row.err).toBe("x: spent; y: over pace");
+  });
+
+  it("sends a card the system moved there back to the queue at once", async () => {
+    const h = harness({ createRun: async () => { throw Object.assign(new Error("x: spent; y: over pace"), { reason: "cloud_wait" }); } });
+    h.seed();
+    h.db.run("UPDATE tasks SET overflowed_at = ? WHERE id = ?", [new Date().toISOString(), TASK]);
+    await dispatch(h);
+    const t = h.task();
+    expect(t).toMatchObject({ status: "todo", machineId: null });
+    expect(t.overflowSkipMachines).toContain(MACHINE);
   });
 });

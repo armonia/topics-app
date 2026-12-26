@@ -58,6 +58,11 @@ const STOPS_THE_GESTURE: ReadonlySet<RestoreBlockerCode> = new Set([
   "no-checkpoint",
 ]);
 
+/** `0junk` is no index: `parseInt` would read it as the first checkpoint and roll the chat back to it. */
+function checkpointIndex(raw: string | undefined): number {
+  return /^\d+$/.test(raw ?? "") ? Number(raw) : -1;
+}
+
 /**
  * What the route lets the gesture do, next to the plan. A manual rollback has
  * a conversation half that survives a files-only blocker; a turn restore
@@ -104,7 +109,7 @@ async function getGitInfo(projectPath: string): Promise<{ hash: string; branch: 
 }
 
 export function createCheckpointsRouter(ctx: AppContext): RouteHandler {
-  const { json, matchRoute, loadTopics, loadLocalMessages, STATE_DIR } = ctx;
+  const { json, matchRoute, getTopicById, loadLocalMessages, STATE_DIR } = ctx;
 
   return async function checkpointsRouter(req: Request, _url: URL, pathname: string, method: string): Promise<Response | null> {
     // No checkpoint endpoint belongs to the global coordinator: a corrupt
@@ -137,8 +142,7 @@ export function createCheckpointsRouter(ctx: AppContext): RouteHandler {
     {
       const params = matchRoute(pathname, "/api/topics/:id/checkpoints");
       if (params && method === "POST") {
-        const data = loadTopics();
-        const topic = data.topics[params.id];
+        const topic = getTopicById(params.id);
         if (!topic) return json({ error: "Topic not found" }, 404);
 
         let body: { description?: string } = {};
@@ -206,10 +210,9 @@ export function createCheckpointsRouter(ctx: AppContext): RouteHandler {
     {
       const params = matchRoute(pathname, "/api/topics/:id/checkpoints/:idx/plan");
       if (params && method === "POST") {
-        const data = loadTopics();
-        const topic = data.topics[params.id];
+        const topic = getTopicById(params.id);
         if (!topic) return json({ error: "Topic not found" }, 404);
-        const checkpoint = loadCheckpoints(STATE_DIR, params.id)[parseInt(params.idx)];
+        const checkpoint = loadCheckpoints(STATE_DIR, params.id)[checkpointIndex(params.idx)];
         if (!checkpoint) return json({ error: "Checkpoint not found" }, 404);
         const plan = await planForManual(topic, checkpoint);
         return json({ checkpoint, plan, ...verdictFor(plan, "manual") });
@@ -220,12 +223,11 @@ export function createCheckpointsRouter(ctx: AppContext): RouteHandler {
     {
       const params = matchRoute(pathname, "/api/topics/:id/checkpoints/:idx/rollback");
       if (params && method === "POST") {
-        const data = loadTopics();
-        const topic = data.topics[params.id];
+        const topic = getTopicById(params.id);
         if (!topic) return json({ error: "Topic not found" }, 404);
 
         const checkpoints = loadCheckpoints(STATE_DIR, params.id);
-        const idx = parseInt(params.idx);
+        const idx = checkpointIndex(params.idx);
         const checkpoint = checkpoints[idx];
         if (!checkpoint) return json({ error: "Checkpoint not found" }, 404);
 
@@ -283,8 +285,7 @@ export function createCheckpointsRouter(ctx: AppContext): RouteHandler {
     {
       const params = matchRoute(pathname, "/api/topics/:id/turn-checkpoints");
       if (params && method === "GET") {
-        const data = loadTopics();
-        const topic = data.topics[params.id];
+        const topic = getTopicById(params.id);
         if (!topic) return json({ error: "Topic not found" }, 404);
         if (!topic.projectPath || !existsSync(topic.projectPath)) return json({ checkpoints: [] });
         // Restore points only: the end-of-turn `after` marks are bookkeeping
@@ -342,8 +343,7 @@ export function createCheckpointsRouter(ctx: AppContext): RouteHandler {
     {
       const params = matchRoute(pathname, "/api/topics/:id/turn-checkpoints/plan");
       if (params && method === "POST") {
-        const data = loadTopics();
-        const topic = data.topics[params.id];
+        const topic = getTopicById(params.id);
         if (!topic) return json({ error: "Topic not found" }, 404);
         const { checkpoint, plan, badRequest } = await targetTurnPoint(topic, req);
         if (badRequest) return json({ error: badRequest }, 400);
@@ -358,8 +358,7 @@ export function createCheckpointsRouter(ctx: AppContext): RouteHandler {
     {
       const params = matchRoute(pathname, "/api/topics/:id/turn-checkpoints/restore");
       if (params && method === "POST") {
-        const data = loadTopics();
-        const topic = data.topics[params.id];
+        const topic = getTopicById(params.id);
         if (!topic) return json({ error: "Topic not found" }, 404);
         if (!topic.projectPath || !existsSync(topic.projectPath)) {
           // `code`: the client says «no project folder» on THIS answer only,

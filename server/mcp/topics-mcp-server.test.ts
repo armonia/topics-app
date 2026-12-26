@@ -13,6 +13,7 @@
  * as a parameter precisely to make this test possible.
  * @covers KANBAN-06, CMDRUN-01, TERM-14
  */
+import { DELIVERY_ANSWER_LEG_MS } from "./board-tools";
 import { describe, test, expect } from "bun:test";
 import {
   parseArgs,
@@ -59,7 +60,6 @@ import {
   ASK_TRANSPORT_GRACE_MS,
 } from "./topics-mcp-server";
 import { callRunCommand } from "./command-tools";
-import { CHECKS_LEG_MS } from "../services/checks-gate";
 import { ASK_TRANSPORT_CEILING_MS, ASK_BUFFER_TTL_MS } from "../lib/ask-user-bridge";
 import { mcpBrowserTools } from "../browser-tool-spec";
 import { bridgeAuthHeaders, readDaemonToken } from "./topics-http";
@@ -623,6 +623,7 @@ describe("handleMessage", () => {
       "ask_open_question",
       "withdraw_open_question",
       "update_goal_steps",
+      "declare_close_state",
       "update_task",
       "wait_for_condition",
       "wait_for_mail",
@@ -630,8 +631,11 @@ describe("handleMessage", () => {
       "wait_for_pr",
       "read_mail",
       "search_mail",
+      "big_card",
+      "hand_card_to_person",
       "label_task",
       "comment_task",
+      "review_task",
       "send_mail",
       "google_call",
       "create_scheduled_job",
@@ -731,8 +735,8 @@ describe("handleMessage", () => {
       "run_script", "run_command", "stop_process",
       "create_scheduled_job", "run_scheduled_job", "pause_scheduled_job", "delete_scheduled_job",
       "create_task", "update_task", "close_goal", "set_goal", "update_goal_steps",
-      "ask_open_question", "withdraw_open_question",
-      "comment_task", "label_task", "wait_for_condition", "wait_for_mail", "wait_for_pr", "cancel_mail_wait",
+      "ask_open_question", "withdraw_open_question", "declare_close_state",
+      "comment_task", "review_task", "label_task", "big_card", "hand_card_to_person", "wait_for_condition", "wait_for_mail", "wait_for_pr", "cancel_mail_wait",
       "create_global_task", "update_global_task", "comment_global_task",
       "move_session_to_project", "move_chat", "spawn_agent", "send_to_agent", "stop_agent",
       "switch_topic", "new_topic", "create_project", "open_project",
@@ -1421,7 +1425,7 @@ describe("callListTasks", () => {
     });
     const text = await callListTasks({ baseUrl: "http://x", sessionKey: "s" }, { status: "todo" }, fetchImpl);
     expect(seen.url).toBe("http://x/api/sessions/s/tasks?status=todo");
-    expect(text).toContain("[todo] Write tests (id=t1 project=proj1)");
+    expect(text).toContain("t1 [todo] Write tests");
   });
 
   test("uno STEP si distingue da una card: porta il padre in coda alla riga", async () => {
@@ -1434,8 +1438,8 @@ describe("callListTasks", () => {
       { status: "todo", text: "Uno step", id: "t2", projectId: "p1", parentTaskId: "t1" },
     ] }), { status: 200 }));
     const text = await callListTasks({ baseUrl: "http://x", sessionKey: "s" }, {}, fetchImpl);
-    expect(text).toContain("[todo] Uno step (id=t2 project=p1 step of=t1)");
-    expect(text, "la card non finge di essere lo step di nessuno").toContain("[in_progress] La card (id=t1 project=p1)");
+    expect(text).toContain("t2 [todo] Uno step step of=t1");
+    expect(text, "la card non finge di essere lo step di nessuno").toContain("t1 [in_progress] La card");
   });
 
   test("omits query when no status, handles empty", async () => {
@@ -1529,9 +1533,9 @@ describe("callUpdateTask", () => {
     expect(JSON.parse(String(seen.init?.body))).toEqual({
       status: "review",
       previewImage: "/Users/x/.topics/media/prova.webm",
-      // La gamba viaggia con la consegna: e' quanto questa richiesta e' disposta
-      // ad aspettare i check prima di rimettersi in fila.
-      legMs: CHECKS_LEG_MS,
+      // La gamba viaggia con la consegna: e' quanto questa richiesta aspetta un
+      // verdetto prima di lasciarla al server.
+      legMs: DELIVERY_ANSWER_LEG_MS,
     });
   });
 
@@ -1567,82 +1571,24 @@ describe("callUpdateTask", () => {
     expect(JSON.parse(String(seen.init?.body))).toEqual({ previewImage: "/Users/x/.topics/media/p.png" });
   });
 
-  /**
-   * I CHECK PRE-REVIEW DURANO MINUTI, la richiesta no: il server risponde 202
-   * «stanno girando» e chi ricicla è questo ciclo. Prima il gate girava dentro
-   * la PATCH e il socket moriva a 255s (tetto di Bun), lasciando la card a
-   * «running» per sempre.
-   */
-  test("202 pending: richiama finche' c'e' un esito, e lo dice a ogni gamba", async () => {
-    let chiamate = 0;
+  test("202 pending: one request, and the agent is told to end its turn", async () => {
+    let calls = 0;
     const fetchImpl = stubFetch(async () => {
-      chiamate += 1;
-      return chiamate < 3
-        ? new Response(JSON.stringify({ pending: true, code: "review_checks_running" }), { status: 202 })
-        : new Response(JSON.stringify({ id: "t1", status: "review" }), { status: 200 });
+      calls += 1;
+      return new Response(JSON.stringify({ pending: true, code: "review_checks_running" }), { status: 202 });
     });
-    const gambe: number[] = [];
-    const text = await callUpdateTask(
-      { baseUrl: "http://x", sessionKey: "s" },
-      { task_id: "t1", status: "review" },
-      fetchImpl,
-      { onProgress: (leg) => gambe.push(leg) },
-    );
-    expect(text).toBe("task t1 → review");
-    expect(chiamate).toBe(3);
-    expect(gambe).toEqual([1, 2]); // silenzio = chiamata piantata, per il client MCP
+    const text = await callUpdateTask({ baseUrl: "http://x", sessionKey: "s" }, { task_id: "t1", status: "review" }, fetchImpl);
+    expect(text).toContain("running in the background");
+    expect(text).toContain("end your turn");
+    expect(calls).toBe(1);
   });
 
-  test("un rosso non si ricicla: il 409 con l'output esce subito", async () => {
-    let chiamate = 0;
-    const fetchImpl = stubFetch(async () => {
-      chiamate += 1;
-      return chiamate === 1
-        ? new Response(JSON.stringify({ pending: true }), { status: 202 })
-        : new Response(JSON.stringify({ error: "✗ `test:unit` (2m 1s)\nassertion failed", code: "review_needs_green_checks" }), { status: 409 });
-    });
+  test("a red known within the leg still comes out as the 409 with its output", async () => {
+    const fetchImpl = stubFetch(async () =>
+      new Response(JSON.stringify({ error: "✗ `test:unit` (2m 1s)\nassertion failed", code: "review_needs_green_checks" }), { status: 409 }));
     await expect(
       callUpdateTask({ baseUrl: "http://x", sessionKey: "s" }, { task_id: "t1", status: "review" }, fetchImpl),
     ).rejects.toThrow(/assertion failed/);
-    expect(chiamate).toBe(2);
-  });
-
-  test("un server che dice 'pending' per sempre non fa girare a vuoto per sempre", async () => {
-    let chiamate = 0;
-    const fetchImpl = stubFetch(async () => {
-      chiamate += 1;
-      return new Response(JSON.stringify({ pending: true }), { status: 202 });
-    });
-    await expect(
-      callUpdateTask({ baseUrl: "http://x", sessionKey: "s" }, { task_id: "t1", status: "review" }, fetchImpl, { maxLegs: 4, legMs: 1 }),
-    ).rejects.toThrow(/check pre-review/i);
-    expect(chiamate).toBe(4);
-  });
-
-  test("un buco di rete DENTRO l'attesa non butta via dieci minuti di check", async () => {
-    // Un hot-reload del server mentre i comandi girano: la gamba muore, la
-    // successiva riaggancia. Alla PRIMA chiamata, invece, un guasto resta un
-    // guasto: e' il comportamento di sempre e non si tocca.
-    let chiamate = 0;
-    const fetchImpl = stubFetch(async () => {
-      chiamate += 1;
-      if (chiamate === 1) return new Response(JSON.stringify({ pending: true }), { status: 202 });
-      if (chiamate === 2) throw new Error("fetch failed");
-      return new Response(JSON.stringify({ id: "t1", status: "review" }), { status: 200 });
-    });
-    const text = await callUpdateTask(
-      { baseUrl: "http://x", sessionKey: "s" },
-      { task_id: "t1", status: "review" },
-      fetchImpl,
-      { backoffMs: [1] },
-    );
-    expect(text).toBe("task t1 → review");
-    expect(chiamate).toBe(3);
-
-    const subito = stubFetch(async () => { throw new Error("fetch failed"); });
-    await expect(
-      callUpdateTask({ baseUrl: "http://x", sessionKey: "s" }, { task_id: "t1", status: "review" }, subito, { backoffMs: [1] }),
-    ).rejects.toThrow(/fetch failed/);
   });
 
   test("sends only the provided patch fields", async () => {
@@ -2331,11 +2277,11 @@ describe("callSpawnAgent", () => {
 
   test("surfaces a depth/concurrency 429 from the server", async () => {
     const fetchImpl = stubFetch(async () =>
-      new Response(JSON.stringify({ error: "max 5 live sub-agents per session" }), { status: 429 }),
+      new Response(JSON.stringify({ error: "sub-agent depth limit (2) reached" }), { status: 429 }),
     );
     await expect(
       callSpawnAgent({ baseUrl: "http://x", sessionKey: "s" }, { prompt: "go" }, fetchImpl),
-    ).rejects.toThrow(/max 5 live sub-agents/);
+    ).rejects.toThrow(/depth limit \(2\)/);
   });
 });
 

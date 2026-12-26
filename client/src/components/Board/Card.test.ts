@@ -174,7 +174,6 @@ describe('the progress word', () => {
     expect(block.slice(0, 500)).not.toContain('line-clamp-[10]');
     // The line is the text that is drawn: emptying it in the render breaks this.
     expect(block.slice(0, 500)).toContain('>{progressLine}</p>');
-    expect(src).toContain('title={progressLine}');
   });
 
   test('la nota di sistema e\' ripiegata sotto «mostra», mai sola nel corpo', () => {
@@ -211,11 +210,15 @@ describe('la misura del turno sulla card', () => {
 
   test('il modello e il provider sono nel CONTENUTO della riga, non solo nel titolo', () => {
     // Guard against the model moving into `title` alone: the visible text must carry it.
-    expect(src).toContain('<span className="min-w-32 flex-1 break-words" title={measureLine}>{measureLine}</span>');
+    expect(src).toContain('<span className="min-w-32 flex-1 break-words">{measureLine}</span>');
     expect(live).toContain('<span className="min-w-0 break-words">{label ?? fmtModel(usage.model)}</span>');
     // The model label must never be cut: no truncate on it.
     expect(live).not.toContain('min-w-0 truncate">{label');
-    expect(live).toContain('{fmtLive(ms)}');
+    // The time is the meter's, under the band: a second clock here said another number.
+    expect(live.slice(live.indexOf('export function LiveEffortChip'))).not.toContain('fmtLive');
+    expect(src).toContain('<CardWork task={task} />');
+    // What the session weighs is in the panel: on the face it was a line nobody acted on.
+    expect(src).not.toContain('CardLiveWeightChip');
   });
 
   test('a 300 px non va in overflow: si accorcia dalla coda, prima i token', () => {
@@ -227,9 +230,9 @@ describe('la misura del turno sulla card', () => {
     // The model WRAPS (no truncate, no nowrap on its side): «Sonnet 5 · Claude …» was the cut.
     expect(src).not.toContain('<span className="min-w-0 truncate">{measureLine}</span>');
     expect(live).not.toContain('min-w-0 truncate">{label');
-    expect(src.slice(start, start + 1200)).toContain('<span className="min-w-32 flex-1 break-words" title={measureLine}>{measureLine}</span>');
+    expect(src.slice(start, start + 1200)).toContain('<span className="min-w-32 flex-1 break-words">{measureLine}</span>');
     // Tokens come AFTER the time in the text, so truncation drops them first.
-    const content = src.slice(src.indexOf('<span className="min-w-32 flex-1 break-words" title={measureLine}>{measureLine}</span>'), src.indexOf('<span data-testid="card-spend">'));
+    const content = src.slice(src.indexOf('<span className="min-w-32 flex-1 break-words">{measureLine}</span>'), src.indexOf('<span data-testid="card-spend">'));
     expect(content.indexOf('fmtMs(task.agentMs)')).toBeLessThan(content.indexOf('fmtTok(costo)'));
     expect(live).toContain('<span className="min-w-0 break-words">{label');
   });
@@ -261,7 +264,6 @@ describe('la misura del turno sulla card', () => {
 
   // Il lato destro (durata e consumo) non va mai a capo né si taglia: si accorcia il sinistro.
   test('a 300 px durata e consumo restano interi: il lato destro non va a capo né si taglia', () => {
-    expect(live).toContain('{fmtLive(ms)}');
     const start = src.indexOf('data-testid="card-measure"');
     expect(src.slice(start, start + 1200)).toContain('<span className="flex shrink-0 items-center gap-2 whitespace-nowrap">');
   });
@@ -333,7 +335,8 @@ describe('la review: faccia, menu e campo', () => {
  */
 describe('la review: parola dell\'agente nel corpo', () => {
   test('il corpo usa la parola dell\'agente quando l\'ultima voce è di sistema', () => {
-    expect(src).toContain('const bodyWord = notesOfMachine ? agentWord : lastComment;');
+    expect(src).toContain('const lastWord = notesOfMachine ? agentWord : lastComment;');
+    expect(src).toContain('const bodyWord = lastWord && delivered ? { ...lastWord, content: delivered.change } : lastWord;');
     expect(src).toContain('<ChatMarkdown components={{}}>{questionToProse(bodyWord.content)}</ChatMarkdown>');
   });
 

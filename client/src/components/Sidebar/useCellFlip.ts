@@ -54,6 +54,8 @@ interface Riquadro {
   left: number;
   top: number;
   width: number;
+  /** The open strips over the cell when it was measured, with their height then. */
+  strips: Map<Element, number>;
 }
 
 /**
@@ -109,6 +111,13 @@ export function useCellFlip(root: RefObject<HTMLElement | null>): void {
     // riordino.
     const origine = radice.getBoundingClientRect();
 
+    // A strip that unrolls or rolls back moves the tiles under it by itself,
+    // frame by frame: how much it grew since the last render is not a move to
+    // play. Nested folds are inside the height of the one that holds them.
+    const strips = Array.from(radice.querySelectorAll('[data-disclosure]'))
+      .filter((s) => !s.parentElement?.closest('[data-disclosure]'))
+      .map((s) => [s, s.getBoundingClientRect().height] as const);
+
     const dopo = new Map<string, Riquadro>();
     for (const cella of radice.querySelectorAll<HTMLElement>('[data-pinned-cell]')) {
       const chiave = cella.dataset.pinnedCell;
@@ -122,6 +131,7 @@ export function useCellFlip(root: RefObject<HTMLElement | null>): void {
         left: r.left - tx - origine.left,
         top: r.top - ty - origine.top,
         width: r.width,
+        strips: new Map(strips.filter(([s]) => s.compareDocumentPosition(cella) & Node.DOCUMENT_POSITION_FOLLOWING)),
       };
       dopo.set(chiave, fine);
 
@@ -138,7 +148,10 @@ export function useCellFlip(root: RefObject<HTMLElement | null>): void {
       if (Math.abs(p.width - fine.width) > 0.5) continue;
 
       const dx = p.left - fine.left + tx;
-      const dy = p.top - fine.top + ty;
+      const heights = new Map<Element, number>(strips);
+      let grown = 0;
+      for (const [strip, was] of p.strips) grown += (heights.get(strip) ?? 0) - was;
+      const dy = p.top + grown - fine.top + ty;
       if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
 
       inVolo.current.get(chiave)?.cancel();

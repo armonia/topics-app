@@ -1,4 +1,5 @@
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react';
+import { isComposingKey } from '../../lib/isComposingKey';
 import { Check, ChevronDown, CircleAlert, Search, type LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import { FOCUS_RING } from '../shell/pressable';
@@ -37,10 +38,14 @@ const BORDER_ERROR = 'border-rose-500/70 dark:border-rose-400/70';
  */
 const BARE = 'w-full min-w-0 border-0 bg-transparent p-0 text-body-lg text-app-text placeholder:text-app-placeholder outline-none';
 
+/** The borderless fill of the fields in a settings dropdown, at its text size. */
+const FILLED = 'w-full min-w-0 resize-none rounded bg-black/5 dark:bg-white/5 px-1.5 py-1 text-mini text-app-text outline-none placeholder:text-app-placeholder focus:bg-white/10';
+
 /** Label above, hint or error below: the frame every text control shares. */
-function FieldFrame({ id, label, hint, error, hintId, className, children }: {
+function FieldFrame({ id, label, labelClass = 'text-mini font-medium text-app-text-secondary', hint, error, hintId, className, children }: {
   id: string;
-  label?: string;
+  label?: ReactNode;
+  labelClass?: string;
   hint?: ReactNode;
   error?: string;
   hintId: string;
@@ -49,7 +54,7 @@ function FieldFrame({ id, label, hint, error, hintId, className, children }: {
 }) {
   return (
     <div className={clsx('flex min-w-0 flex-col gap-1', className)}>
-      {label && <label htmlFor={id} className="text-mini font-medium text-app-text-secondary">{label}</label>}
+      {label && <label htmlFor={id} className={labelClass}>{label}</label>}
       {children}
       {error ? (
         <p id={hintId} className="flex items-start gap-1 text-mini leading-4 text-rose-600 dark:text-rose-400">
@@ -66,7 +71,7 @@ function FieldFrame({ id, label, hint, error, hintId, className, children }: {
 /** A one-line text field, optionally with a glyph inside on the left. */
 export function TextField({
   label, value, onChange, placeholder, type = 'text', icon: Icon, hint, error, disabled, title, autoFocus, onEnter,
-  size = 'md', className, name, lang, onBlur, ariaLabel, testId, inputRef, onKeyDown: onKeyDownProp, bare,
+  size = 'md', className, name, lang, onBlur, ariaLabel, testId, inputRef, onKeyDown: onKeyDownProp, bare, verbatim, list,
 }: {
   label?: string;
   value: string;
@@ -98,6 +103,10 @@ export function TextField({
   testId?: string;
   /** No box at all (see `BARE`): the surface around the field is its frame. */
   bare?: boolean;
+  /** What is typed is a name, not prose: the system must not correct it, capitalise it or underline it. */
+  verbatim?: boolean;
+  /** Id of a `<datalist>` of suggestions, which the caller renders. */
+  list?: string;
 }) {
   const id = useId();
   const hintId = `${id}-hint`;
@@ -126,7 +135,7 @@ export function TextField({
   const onKeyDown = onEnter || onKeyDownProp
     ? (e: KeyboardEvent<HTMLInputElement>) => {
       onKeyDownProp?.(e);
-      if (onEnter && !e.defaultPrevented && e.key === 'Enter' && !e.nativeEvent.isComposing) {
+      if (onEnter && !e.defaultPrevented && e.key === 'Enter' && !isComposingKey(e)) {
         e.preventDefault();
         onEnter();
       }
@@ -146,6 +155,7 @@ export function TextField({
           ref={inputRef}
           id={id}
           name={name}
+          list={list}
           type={type}
           value={value}
           onChange={(e) => onChange(e.target.value)}
@@ -156,6 +166,7 @@ export function TextField({
           disabled={disabled}
           data-tip={title}
           autoFocus={autoFocus}
+          {...(verbatim && { spellCheck: false, autoCorrect: 'off', autoCapitalize: 'off', autoComplete: 'off' })}
           aria-invalid={error ? true : undefined}
           aria-describedby={error || hint ? hintId : undefined}
           aria-label={label ? undefined : ariaLabel ?? placeholder ?? title}
@@ -167,10 +178,9 @@ export function TextField({
 }
 
 /** A text box of several lines; it grows by hand, never sideways.
- * @knipignore used by the ui kit and its gallery, outside the production graph
  */
-export function TextArea({ label, value, onChange, placeholder, rows = 3, disabled, hint, className }: {
-  label?: string;
+export function TextArea({ label, value, onChange, placeholder, rows = 3, disabled, hint, className, onBlur, maxLength, testId, filled }: {
+  label?: ReactNode;
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
@@ -178,11 +188,17 @@ export function TextArea({ label, value, onChange, placeholder, rows = 3, disabl
   disabled?: boolean;
   hint?: ReactNode;
   className?: string;
+  /** Called when the field loses focus, which Cmd/Ctrl+Enter also does. */
+  onBlur?: () => void;
+  maxLength?: number;
+  testId?: string;
+  /** Looks like the fields of a settings dropdown: plain label, filled box. */
+  filled?: boolean;
 }) {
   const id = useId();
   const hintId = `${id}-hint`;
   return (
-    <FieldFrame id={id} label={label} hint={hint} hintId={hintId} className={className}>
+    <FieldFrame id={id} label={label} labelClass={filled ? '' : undefined} hint={hint} hintId={hintId} className={className}>
       <textarea
         id={id}
         value={value}
@@ -190,9 +206,17 @@ export function TextArea({ label, value, onChange, placeholder, rows = 3, disabl
         placeholder={placeholder}
         rows={rows}
         disabled={disabled}
+        maxLength={maxLength}
+        data-testid={testId}
+        onBlur={onBlur}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey)) return;
+          e.preventDefault();
+          e.currentTarget.blur();
+        }}
         aria-describedby={hint ? hintId : undefined}
-        aria-label={label ? undefined : placeholder}
-        className={clsx(CONTROL, BORDER_OK, 'resize-y px-2.5 py-1.5 text-compact leading-5')}
+        aria-label={label || !placeholder ? undefined : placeholder}
+        className={filled ? FILLED : clsx(CONTROL, BORDER_OK, 'resize-y px-2.5 py-1.5 text-compact leading-5')}
       />
     </FieldFrame>
   );
@@ -481,9 +505,7 @@ export function Toggle({ checked, onChange, label, description, disabled, title 
   );
 }
 
-/** A tick box with its words; the native input underneath keeps the semantics.
- * @knipignore used by the ui kit and its gallery, outside the production graph
- */
+/** A tick box with its words; the native input underneath keeps the semantics. */
 export function Checkbox({ checked, onChange, label, disabled, title }: {
   checked: boolean;
   onChange: (next: boolean) => void;

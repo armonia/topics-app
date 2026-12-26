@@ -12,7 +12,10 @@
  *    which start empty exactly as their `let` did;
  *  - `taskDispatcher` and `resumeCtx`, built in their own stage and assigned right after.
  */
+import type { Server } from "bun";
+import type { WSData } from "../types";
 import type { PrWaits } from "../pr-waits/service";
+import type { CloseStates } from "../close-state/service";
 import type { ChatGoalLoop } from "../services/goal-continuation";
 import type { AnswerRelay } from "../lib/answer-relay";
 import type { PreviewManager } from "../services/preview-manager";
@@ -26,6 +29,14 @@ import type { ChatWakeTarget } from "../mail/waits/chat-wake";
 import type { MeasureBeforeReviewOpts } from "../services/node-delivery-meter";
 
 export const late = {
+  /** Queue the land of a card again (assigned where the tasks router exists). */
+  relaunchLand: null as ((projectId: string, taskId: string) => Promise<void>) | null,
+  autoLandIsWaiting: null as ((taskId: string) => boolean) | null,
+  reviewBounce: null as ((projectId: string, taskId: string, why: string) => boolean) | null,
+  tryAutoLand: null as ((projectId: string, taskId: string) => Promise<unknown>) | null,
+  returnConflict: null as ((projectId: string, taskId: string) => Promise<boolean>) | null,
+  /** The listeners Bun takes back when the Rust front does not stay up. */
+  rescueListeners: [] as Server<WSData>[],
   scheduledCardTestNow: null as Date | null,
   // Assigned just below (after worktreeOfTask is defined); the dispatcher only
   // calls it lazily at review-time, so the late binding is safe.
@@ -80,6 +91,8 @@ export const late = {
   checksGateRunningCount: null as (() => number) | null,
   /** `checksGate.isRunning(taskId)`: running OR queued behind another card's run. */
   checksGateIsRunning: null as ((taskId: string) => boolean) | null,
+  /** A delivery of this card is being gated with nobody waiting on it (routes/tasks-checks-delivery.ts). */
+  deliveryInFlight: null as ((taskId: string) => boolean) | null,
   /** `checksGate.isOffLane(taskId)`: the run only waits on the pull request CI (KANBAN-84). */
   checksGateIsOffLane: null as ((taskId: string) => boolean) | null,
   /** `settleDelivery` of the tasks route: re-issues the PATCH this process is
@@ -113,5 +126,7 @@ export const late = {
   mailRules: null as MailRules | null,
   /** The waits for a pull request event (card 162b9a37). */
   prWaits: null as PrWaits | null,
+  /** The close verdict of every open chat (`close-state/service.ts`). */
+  closeStates: null as CloseStates | null,
   resumeCtx: undefined as unknown as CtxRipresa,
 };

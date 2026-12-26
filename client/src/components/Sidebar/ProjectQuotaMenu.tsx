@@ -8,19 +8,18 @@
  * hub's `project-settings`: the value shown is read back after a write, same
  * discipline as the hub's own selector, so a refused write never looks saved.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useT } from '../../hooks/useT';
 import { refreshProjectQuota } from '../../hooks/useProjectQuota';
 import { apiFetch } from '../../lib/shell/net';
 import { POPOVER_DIVIDER, DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
 import { Segmented } from '../Shared/Segmented';
-import { QUOTA_LIMIT_CHOICES, QUOTA_LIMIT_UNITS, type QuotaLimitUnit } from '../../../../shared/usage-shapes';
+import { useQuotaShare } from '../../state/quotaRate';
+import { QUOTA_LIMIT_CHOICES, offeredQuotaUnits, type QuotaLimitUnit } from '../../../../shared/usage-shapes';
 
-/** How a step of a unit is written: a share, points, or money (stored in cents). */
-function stepLabel(unit: QuotaLimitUnit, v: number): string {
-  if (unit === 'pct') return `${v}%`;
-  if (unit === 'currency') return String(v / 100);
-  return String(v);
+/** An old money limit is read as the share it holds today; the threshold stays the stored one. */
+function stepLabel(unit: QuotaLimitUnit, v: number, quotaOf: (usd: number) => string): string {
+  return unit === 'currency' ? quotaOf(v / 100) : `${v}%`;
 }
 
 /** A limit set elsewhere (a stretch from the pause question) may sit between the fixed steps: keep it visible and marked, in order. */
@@ -31,6 +30,7 @@ function withCurrent(steps: ReadonlyArray<number | null>, current: number | null
 
 export function ProjectQuotaMenu({ projectPath }: { projectPath: string }) {
   const tr = useT();
+  const quotaOf = useQuotaShare();
   // `undefined` = not known: still reading, or the read failed. Never the default
   // in disguise: a menu that shows 10 while the server said nothing lies.
   const [limit, setLimit] = useState<number | null | undefined>(undefined);
@@ -38,13 +38,10 @@ export function ProjectQuotaMenu({ projectPath }: { projectPath: string }) {
   // The default of Settings, in force for a project nobody configured (null once a person chose).
   const [proposal, setProposal] = useState<number | null>(null);
   const [readFailed, setReadFailed] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    setLimit(undefined);
-    setReadFailed(false);
     apiFetch(`/api/projects/quota-limit?path=${encodeURIComponent(projectPath)}`)
       .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
       .then((body: { limit: number | null; value: number | null; unit: QuotaLimitUnit; chosen: boolean }) => {
@@ -59,12 +56,27 @@ export function ProjectQuotaMenu({ projectPath }: { projectPath: string }) {
     return () => { cancelled = true; };
   }, [projectPath]);
 
+  // One write at a time, the last choice wins. The controls stay live meanwhile:
+  // disabled, they lost the focus and the next arrow started over from the top.
+  const wanted = useRef<{ limit: number | null; unit: QuotaLimitUnit } | null>(null);
+  const writing = useRef(false);
   const write = async (next: number | null, nextUnit: QuotaLimitUnit = unit) => {
-    setBusy(true);
+    wanted.current = { limit: next, unit: nextUnit };
+    if (writing.current) return;
+    writing.current = true;
     setFailed(null);
+    while (wanted.current) {
+      const choice: { limit: number | null; unit: QuotaLimitUnit } = wanted.current;
+      wanted.current = null;
+      await send(choice);
+    }
+    writing.current = false;
+  };
+
+  const send = async (choice: { limit: number | null; unit: QuotaLimitUnit }) => {
     try {
       const r = await apiFetch('/api/projects/quota-limit', {
-        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: projectPath, limit: next, unit: nextUnit }),
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: projectPath, ...choice }),
       });
       const body = (await r.json().catch(() => null)) as { value?: number | null; unit?: QuotaLimitUnit; error?: unknown } | null;
       if (!r.ok) { setFailed(typeof body?.error === 'string' ? body.error : `HTTP ${r.status}`); return; }
@@ -75,8 +87,6 @@ export function ProjectQuotaMenu({ projectPath }: { projectPath: string }) {
       refreshProjectQuota();
     } catch (e) {
       setFailed(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
     }
   };
 
@@ -84,9 +94,9 @@ export function ProjectQuotaMenu({ projectPath }: { projectPath: string }) {
     <div className="flex flex-col gap-1 px-3 pb-1.5 pt-1">
       <div className={POPOVER_DIVIDER} />
       <span className="text-mini text-app-text-tertiary">{tr('projectQuota.limit')}</span>
-      <Segmented
+      {offeredQuotaUnits(unit).length > 1 && <Segmented
         value={unit}
-        options={QUOTA_LIMIT_UNITS.map((u) => ({ value: u, label: tr(`projectQuota.unit.${u}`) }))}
+        options={offeredQuotaUnits(unit).map((u) => ({ value: u, label: tr(`projectQuota.unit.${u}`) }))}
         onChange={(u) => {
           // A number of the old unit means nothing in the new one: the first step of the new list is "none", so keep the share's default.
           const first = QUOTA_LIMIT_CHOICES[u].find((v) => v !== null) ?? null;
@@ -94,27 +104,28 @@ export function ProjectQuotaMenu({ projectPath }: { projectPath: string }) {
         }}
         ariaLabel={tr('projectQuota.unit')}
         testId="project-quota-unit"
-        disabled={busy}
-      />
+      />}
       <Segmented
         value={limit === null ? 'none' : String(limit ?? 'none')}
         unset={limit === undefined}
-        options={withCurrent(QUOTA_LIMIT_CHOICES[unit], limit).map((v) => (v === null ? { value: 'none', label: tr('projectQuota.limit.none') } : { value: String(v), label: stepLabel(unit, v) }))}
+        options={withCurrent(QUOTA_LIMIT_CHOICES[unit], limit).map((v) => (v === null ? { value: 'none', label: tr('projectQuota.limit.none') } : { value: String(v), label: stepLabel(unit, v, quotaOf) }))}
         onChange={(v) => { void write(v === 'none' ? null : Number(v)); }}
         ariaLabel={tr('projectQuota.limit')}
         testId="project-quota-limit"
-        disabled={busy}
+        // Nine steps on one line of a 320 px menu were «1…», «2…»: two lines, read whole.
+        columns={5}
       />
-      {proposal !== null && (
-        <div data-testid="project-quota-proposal" title={tr('projectQuota.defaultTitle')} className="text-mini text-app-text-tertiary">
-          {tr('projectQuota.default')}: {stepLabel(unit, proposal)}
-        </div>
-      )}
-      {readFailed && limit === undefined && (
-        <div data-testid="project-quota-unknown" className={`text-mini ${WARNING_TEXT}`}>
-          {tr('projectQuota.limit.unknown')}
-        </div>
-      )}
+      {/* Always one line tall: read a moment after the menu opens, it would push the rows below down. */}
+      <div className="min-h-[1lh] text-mini">
+        {proposal !== null && (
+          <span data-testid="project-quota-proposal" title={tr('projectQuota.defaultTitle')} className="text-app-text-tertiary">
+            {tr('projectQuota.default')}: {stepLabel(unit, proposal, quotaOf)}
+          </span>
+        )}
+        {readFailed && limit === undefined && (
+          <span data-testid="project-quota-unknown" className={WARNING_TEXT}>{tr('projectQuota.limit.unknown')}</span>
+        )}
+      </div>
       {failed && (
         <div data-testid="project-quota-failed" className={`text-mini ${DANGER_TEXT}`}>
           {tr('projectQuota.failed', { why: failed })}

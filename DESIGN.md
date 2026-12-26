@@ -118,6 +118,14 @@ Piatta: bordi sottili e piani di grigio. Ombra solo su menu, popover e modali.
 
 Raggio 8 px per pannelli e card, 6 px per bottoni e campi, 4 px per chip piccoli.
 
+Un progetto della barra laterale ha lo stesso raggio chiuso e aperto (8 px): aprirlo non
+ne cambia la forma. Lo controllano `tests/unit/project-island-radius.test.ts` e
+`tests/e2e/sidebar-project-island.spec.ts`.
+
+Le barre che stanno sopra una lista hanno la forma di una tab e compaiono solo quando qualcosa
+ci passa sotto. Così si capisce che le righe scorrono dietro un oggetto, e a riposo non c'è
+niente in più da guardare (`tests/e2e/sidebar-one-motion.spec.ts`).
+
 ## Components
 
 Righe dense di lista, card della board, chip di stato, tab, tendine, modali, la tray della
@@ -155,7 +163,9 @@ barra dei menu.
   Chi la segue, Workflow» con icone; etichette e campo di ricerca seguono la larghezza della board.
 - La finestra di un progetto con le tab di lato (25/11 «Sì, va bene»): solo il titolo, che al
   passaggio prende il fondo della tab e si trascina nello split; i comandi del progetto a destra
-  sulla stessa riga; nessun «+» lì, resta quello sulla riga del progetto nella colonna.
+  sulla stessa riga; nessun «+» lì, resta quello sulla riga del progetto nella colonna. Superata il
+  23/12 («breadcrumb interattivo top come fa anche tipo vs code») nel solo titolo: dice progetto ›
+  chat madre o cartella › nome, e il progetto è il primo pezzo, che si trascina come prima.
 - Il titolo come tab vera e le isole del progetto (25/11 «Va bene», #1684): con le tab di lato il
   titolo è la tab in primo piano (icona, menu, X col conto alla rovescia, badge, indirizzo intero
   del browser) e la striscia non torna nemmeno a colonna chiusa; i comandi del progetto restano sul
@@ -166,7 +176,7 @@ barra dei menu.
   di focus sulle righe.
 - La tab del browser nel titolo e la grammatica delle righe (26/11 «Approvato», #1688 e #1695):
   dentro un progetto il browser in primo piano è il titolo, alto una riga e largo quanto la tab
-  attiva della striscia (300 il browser, 150 le altre) con l'indirizzo, e la sua pagina è un'isola
+  attiva della striscia (300 il browser, 190 la board; le altre, dal 23/12, quanto il loro nome) con l'indirizzo, e la sua pagina è un'isola
   coi quattro angoli; righe, intestazioni delle isole e piede della colonna alti 34 e senza fondo a
   riposo; ogni tab, anche chiusa, prende il fondo al passaggio.
 - La testata della colonna (26/11 «Approvato», #1695): semafori, «Topics» (sparisce intera quando
@@ -185,6 +195,8 @@ barra dei menu.
 - «Finita quando» nella scheda del task (01/12 «Sì, unisci» sulle foto prima e dopo, #2127): la riga
   è la prima dei dettagli, sopra la descrizione e mai ripiegata, si scrive toccandola; in review sta
   anche sopra i bottoni che decidono. Sulle card chiuse o archiviate, se è vuota, non c'è.
+- La domanda in chat e il ragionamento grigio (ok il 24/12 sul confronto a 1440, f1f1a0ce); sul telefono
+  il fondo dell'elenco sfuma finché ci sono opzioni da scorrere.
 
 ## Feedback di Attilio
 
@@ -321,3 +333,100 @@ barra dei menu.
   alla finestra: sta in fondo alla barra laterale, dove stanno gli avvisi di aggiornamento, e si
   chiude con la X. All'avvio non si chiede niente a nessuno: una conferma dal telefono parte solo da
   un gesto, in un dialogo che dice cosa fare e, scaduto, si chiude e non torna.
+- 22/12 «non mi sembra fatta così bene impaginata e armoniosa, lascia spazi vuoti» (76c69af7) → la
+  colonna non riserva spazio a ciò che non c'è: tessere di due righe (glifo e nome, centrati), numeri
+  sulla riga del glifo; dentro la card di un progetto le righe vanno da bordo a bordo, impilate alla
+  loro altezza, col nome sulla colonna del nome del progetto e «ora» su una sola colonna.
+- 22/12 «sembrano progetti» (76c69af7, desktop) → dentro la card di un progetto il riquadro di una chat
+  rientra di 4 px ed è più chiaro dell'intestazione, con 4 px fra tutte le righe; nelle tessere numeri e
+  cerchio di chiusura stanno a destra del glifo, sulla sua linea di mezzo.
+- 23/12 «ci sono tooltip a volte invasivi inutili che si mettono davanti alle scatole. dall'altra parte a
+  volte se il testo è trimmato, passando il mouse su potrebbe scorrere tipo per leggerlo (vedi come farlo
+  al top)» → un suggerimento compare solo se dice qualcosa che non si legge già, dopo 600 ms (subito sul
+  vicino), largo al massimo 280 px, sempre a 4-8 px dal suo elemento, mai sopra, sul lato che copre meno;
+  al primo gesto se ne va e non torna finché il puntatore non esce. Un testo tagliato scorre da solo dopo mezzo secondo, a
+  40 px al secondo, col bordo sfumato, da qualunque punto della riga; con movimento ridotto o su più righe
+  c'è il suggerimento. Mai le due cose insieme. Un `title` che ripete il testo non si scrive. Da macOS: il
+  testo intero solo dove è tagliato, e il secondo suggerimento immediato. Da Apple Music e Spotify: lo
+  scorrimento lento col bordo sfumato, ma qui solo al passaggio e una volta sola, non a ciclo.
+- 23/12 (dalla regia) «Search (Ctrl+K)» e «New (Ctrl+N)» con l'app in italiano → ogni nome che si legge o si sente passa
+  dalle traduzioni, anche `title` e `aria-label`; il cancello `check:ui-language` ferma quelli scritti a mano.
+- 23/12 «i progetti aperti in sidebar cambiano border radius e non dovrebbero» → un elemento che cambia
+  stato (aperto, attivo, al passaggio) tiene la sua forma: raggio, altezza e rientro non cambiano mai.
+- 23/12 «sembra che qualcosa si animi e altre scattano quando apro e chiudo» → un gesto è un solo
+  movimento: tutto ciò che cambia per quel gesto usa la stessa durata e la stessa curva, o niente si anima.
+- 23/12 «mettere board come tastino e non come tab, direttamente sulla tab parent progetto» → la Board di
+  un progetto è un tastino coi contatori dentro la riga del progetto, non una riga sotto.
+- 23/12 «mi da fastidio la scrollbar che va sopra le card» → una barra di scorrimento vive nel margine
+  del contenitore, mai sopra il contenuto, e quando compare non sposta niente.
+- 23/12 «la distanza fra tab non mi sembra coerente, figlio-figlio ok e padre-figlio diversa» → un solo
+  passo verticale fra righe vicine, a ogni livello.
+- 23/12 «viene tagliato il bg della parte superiore [...] floating con bg blur squadrato allo scroll, che
+  se non è scrollato non si deve neanche notare», «stesso discorso per la bottom bar» → testata e piede
+  della colonna galleggiano sul contenuto che ci passa sotto; il fondo sfocato, ad angoli vivi, c'è solo
+  quando sotto c'è davvero qualcosa.
+- 24/12 «volevo che sopra e sotto le barre in sidebar siano arrotondate come le tab normali e non "a
+  wrap", in modo che l'effetto che vanno sotto abbia ancora più senso, conservando il fatto che non si
+  nota se non ci sono cose sotto» → il fondo di testata e piede ha il raggio, i margini laterali e la
+  distanza delle tab, presi dagli stessi valori; a riposo non si vede; le righe passano dietro quella
+  forma. Supera gli «angoli vivi» del 23/12.
+- 23/12 «il menu utente è confusionario: ci sono le notifiche sulla faccia che non si capisce perché sono
+  lì [...] vedo codex 100% ma non è importante, c'è già la tray [...] sessioni a lavoro non segue il design
+  system. e l'icona del computer non penso sia neanche utile» → un fatto si mostra in un posto solo: le
+  notifiche nella campanella, le quote nella tray, e la barra utente porta solo ciò che riguarda l'utente.
+- 23/12 «dovremmo mettere nella top bar sidebar anche avanti e indietro» → la navigazione fra tab e
+  pagine ha una cronologia, con due tasti nella testata della colonna.
+- 23/12 «se faccio aggiorna su una chat vuota mi sposta l'input sotto e poi me lo riposiziona [...]
+  dovrebbe essere tutto istantaneo e cachato» → il primo fotogramma dopo un ricarico è già quello
+  definitivo; ciò che lo decide si legge dal dispositivo, mai dal server.
+- 23/12 «sto facendo un prompt lungo ma lo spazio che mi mostra per leggerlo è molto piccolo» → il campo
+  di scrittura cresce col testo fino a circa metà del pannello prima di scorrere.
+- 23/12 «una nuova tab faccia fare qualsiasi cosa [...] autocomplete intelligente sul contesto,
+  eventualmente se è in dubbio dando più opzioni per l'invio» → un solo campo per tutto; la tab diventa
+  del tipo giusto dopo l'invio.
+- 24/12 sì di Attilio: nella nuova tab Invio su un testo libero apre una chat, non la ricerca sul web,
+  perché qui si scrive quasi sempre a un agente. La ricerca resta nello stesso campo, una riga più sotto.
+- 23/12 «la tab che si vede sulla finestra sia un breadcrumb fatto bene» → il titolo dice dove sei
+  (progetto, poi oggetto) e ogni pezzo si clicca.
+- 23/12 «se da una finestra clicchi su una tab di un'altra finestra poi metteva in focus quella» → un
+  oggetto vive in una finestra sola; chiamarlo da un'altra porta davanti la sua.
+- 23/12 «meno confusione, livelli e foglie possibili» → ogni voce ha un posto solo; prima di aggiungerne
+  una si cerca quella che c'è.
+- 23/12 «i drop down menu a volte escono a larghezze strane [...] rivediamo tutti i dialoghi di sistema
+  [...] con fonti uniche» → un menu ha una larghezza presa da una scala sola, uguale a ogni suo livello,
+  e non cambia quando arrivano i dati; menu, popover e dialoghi vengono da una primitiva sola.
+  Una voce che arriva dopo l'apertura si aggiunge solo in fondo: ciò che è già disegnato non si
+  sposta. Una voce che non si può usare non c'è, oppure dice il perché.
+  Il fondo di un menu è pieno (`--popover-bg`), anche nell'app traslucida: si legge senza sfocatura.
+  Se continua sotto il bordo, le ultime righe sfumano finché non si arriva in fondo.
+- 23/12 «potrebbe far vedere man mano tutti i livelli e non soltanto al click. Manca anche la navigazione
+  indietro» → i sottolivelli si aprono al passaggio, di fianco; dove non c'è posto si entra nel livello,
+  con «indietro» sempre visibile, Esc e freccia sinistra.
+- 23/12 «non mi piace la riga di stato finale dei messaggi [...] mettendoci anche delle icone [...] extra
+  all'hover [...] siamo basati sulla percentuale sull'abbonamento e non sui soldi» → a riposo poche cose
+  con icona, il resto al passaggio; il consumo di un abbonamento è in % della quota, mai in dollari.
+- 23/12 «mostrare sempre bene, sfruttando tutto lo spazio possibile, il titolo del topic [...] la AI deve
+  dare un nome adatto [...] doppio clic [...] la finestra per la rinomina è molto brutta» → il titolo usa
+  tutto lo spazio che c'è, il nome riassume il lavoro, e si rinomina sul posto, senza finestre.
+- 23/12 «scorrere facilmente il messaggio che ho inviato precedente [...] fissato in alto [...] navigarli
+  sulla destra col mouse [...] sessioni da migliaia di prompt» → i propri messaggi si raggiungono sempre,
+  da mouse e tastiera, senza che la chat perda spazio e con la stessa resa a dieci e a diecimila.
+- 23/12 «le domande dovrebbero essere anche mostrate a livello design card come l'indicazione del n
+  agenti/card» → le domande di una chat si contano sulla sua riga con la stessa pastiglia di agenti e
+  card, per prima perché aspetta chi legge; quella che ferma l'agente ha la campanella ambra del mazzo.
+  Progetto e gruppo chiusi dicono la somma; tab, pagina Agenti, fissate e card della Board usano la
+  stessa. Il numero di notifica non ripete la domanda che la pastiglia conta già.
+- 23/12 «la tray ora ha il dropdown ma ha spazio vuoto a destra mi sa sbagliato» → il menu è largo
+  quanto le sue schede: nessuna riga lo allarga, nessun vuoto a destra. Un testo lungo si accorcia coi
+  puntini, il riepilogo va a capo, e i numeri finiscono tutti sullo stesso bordo destro.
+- 23/12 «mi stai facendo la domanda ma non leggo bene.. [...] vedo solo ragionamento che in realtà avevo
+  chiesto no nfosse wrappato tipo tool, ma semplicemente grigio [...] puoi fare ricerca su come fare tutto
+  meglio e anche farmi capire meglio le cose» (f1f1a0ce) → il ragionamento è testo grigio senza
+  contenitore: niente testata, icona, filetto o altezza massima; a turno finito si piegano solo i comandi.
+  Una domanda si capisce da sola, senza rimandi a testo che in chat non c'è; la domanda usa il ruolo
+  `title`, le opzioni `body-lg`, le descrizioni `prose` attenuato, e «Altro» è sempre raggiungibile. Sulla
+  proposta v2 ha detto «Certo»: «Altro» sta su una riga, nome e casella accanto.
+- 24/12 «se è top ux ui ok» (913d0259, card che raccoglie un traguardo del Piano) → si apre nel pannello a destra;
+  il sì vale solo se la qualità è alta: si prova nell'app vera coi dati veri, e non si unisce prima che sia stata vista.
+- 23/12 «quando si sviluppa qualcosa con audio non devo sentirlo né deve darmi fastidio» (1aa95101)
+  → un video o un audio aperto da Topics parte fermo e muto, il play lo preme la persona.

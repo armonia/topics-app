@@ -11,11 +11,13 @@
  * Driven through the real hook with `reactHarness` (no DOM in this project).
  *
  * @covers LAYOUT-01
+ * @covers TOPIC-BROWSER-01
  */
 import { describe, test, expect } from 'bun:test';
 import { createElement, useEffect } from 'react';
 import { mount } from '../../../test/reactHarness';
 import { useProjectChatSync } from './useProjectChatSync';
+import { publishTopicPages } from '../../../state/topicBrowserPages';
 import type { ChatReconciliation } from './types';
 import type { Pane, PaneGroup, Topic } from '../../../types';
 
@@ -146,6 +148,14 @@ describe('useProjectChatSync, remote panes and their identity', () => {
 
   test('a remote legacy singleton this device already has open is not added again', () => {
     expect(hydrateWith([view(GIT_ID, 'git')], [view('git:old-random-id', 'git')])).toEqual([]);
+  });
+
+  test('a page a chat window holds here is not taken back as a tab; one it let go is', () => {
+    const page = view('browser:lent', 'browser');
+    publishTopicPages('T1', [{ contextId: 'lent', url: 'https://example.com', title: 'Lent' }]);
+    expect(hydrateWith([], [page])).toEqual([]);
+    publishTopicPages('T1', []);
+    expect(hydrateWith([], [page]).map(p => p.id)).toEqual(['browser:lent']);
   });
 
   test('a type that mints its id per device is still skipped while one is open here', () => {
@@ -374,5 +384,32 @@ describe('useProjectChatSync, chats an agent opened', () => {
     } finally {
       h.unmount();
     }
+  });
+});
+
+// 23/12, from the Board: the click mounted the project's window, and the first
+// sync put the saved chat back over the one the click had asked for.
+describe('useProjectChatSync, a chat asked for as the window mounts', () => {
+  const restored = (pendingFocusTopicId: string | null) => {
+    const applied: ChatReconciliation[] = [];
+    const panes = ['A', 'B'].map((id): Pane => ({ id: `chat:${id}`, type: 'chat', topicId: id, title: id, preview: false } as Pane));
+    const group = { id: 'g1', type: 'chat', paneIds: panes.map((x) => x.id), activePaneId: 'chat:A' } as PaneGroup;
+    const topics: Record<string, Topic> = { A: topic('A', 0), B: topic('B', 1) };
+    const gateRefs = { initialChatsSyncedRef: { current: false } };
+    function Probe() {
+      useProjectChatSync({
+        projectPath: PROJECT, topics, panes, groups: [group], focusedGroupId: group.id, pendingFocusTopicId, gateRefs,
+        initial: { nonChatPanes: [], openChatTopicIds: ['A', 'B'], activeChatTopicId: 'A' },
+        applyChatReconciliation: (r) => { applied.push(r); }, reopenChatPane: () => {}, markChatSyncDone: () => {},
+      });
+      return null;
+    }
+    const h = mount(createElement(Probe));
+    try { h.rerender(); return applied.flatMap((r) => r.activateInGroup?.paneId ?? []); } finally { h.unmount(); }
+  };
+
+  test('the saved chat does not take its place; with no request it is restored', () => {
+    expect(restored('B')).toEqual([]);
+    expect(restored(null)).toEqual(['chat:A']);
   });
 });

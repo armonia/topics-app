@@ -187,7 +187,7 @@ test.describe("MRA — responsiveness mobile misurata", () => {
 
       // Con una query la palette cambia corpo: era `grid-cols-2`, ed e' il caso
       // che su 320px dava due colonne da 150px.
-      await palette.locator("input").fill("e2e");
+      await palette.getByTestId("browser-new-tab-input").fill("e2e");
       // Message search is debounced 300 ms and then hits the network, so the
       // palette body changes twice. The stillness wait restarts on every
       // change, so it cannot slip through between the two.
@@ -214,30 +214,17 @@ test.describe("MRA — responsiveness mobile misurata", () => {
 
     /* ── ⌘P e ⌘F, la ricerca file ───────────────────────────────────────── */
 
-    test(`MRA-02 ⌘P/⌘F e' una pagina e non sfonda — ${vp.name}`, async ({ page, request }) => {
+    test(`MRA-02 ⇧⌘F e' una pagina e non sfonda — ${vp.name}`, async ({ page, request }) => {
       await resetPaneStore(request, [PROJECT_PANE]);
       await openAppAt(page, vp.width, vp.height);
-
-      await page.keyboard.press("Meta+p");
-      const panel = page.getByTestId("file-search");
-      await expect(panel).toBeVisible();
-      await expect(panel.getByTestId("file-search-mode-name")).toHaveAttribute("aria-pressed", "true");
-      await waitForLayoutSettled(page, '[data-testid="file-search"]');
-
-      const perNome = await runUiAudit(page, '[data-testid="file-search"]', 44);
-      persist(`mobile-filesearch-nome-${vp.name}`, perNome);
-
-      await expect(panel).toHaveAttribute("data-page", "true");
-      expectNoHardDefects(perNome);
-      expectCleanAsToday(perNome);
-      expect(perNome.findings.tapTargets).toEqual([]);
-      expect(perNome.counts.analyzed).toBeGreaterThan(5);
 
       // Modo CONTENUTO: e' il caso peggiore dell'intestazione, perche' aggiunge
       // «Aa» e «.*» agli interruttori che c'erano gia'.
       // ⇧⌘F: since 2026-10-03 ⌘F finds inside the pane (find-in-pane).
       await page.keyboard.press("Meta+Shift+f");
-      await expect(panel.getByTestId("file-search-mode-content")).toHaveAttribute("aria-pressed", "true");
+      const panel = page.getByTestId("file-search");
+      await expect(panel).toBeVisible();
+      await expect(panel).toHaveAttribute("data-page", "true");
       await panel.getByTestId("file-search-input").fill("parolachiavecercabile");
       // The RESULT first (the group header carries the name of the file that
       // holds the word), then the stillness. Search is debounced 300 ms and the

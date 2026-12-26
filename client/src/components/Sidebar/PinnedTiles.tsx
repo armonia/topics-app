@@ -1,5 +1,5 @@
-import { COLUMN_GAP } from '../../lib/selectionStyles';
-import { useCallback, useEffect, useRef, useState, type ReactNode, useImperativeHandle } from 'react';
+import { COLUMN_GAP, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY } from '../../lib/selectionStyles';
+import { useCallback, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction, useImperativeHandle } from 'react';
 import { createPortal } from 'react-dom';
 import type { SidebarItem } from '../../lib/buildSidebarItems';
 import type { AttentionTier } from '../../types';
@@ -7,6 +7,7 @@ import { DND_TYPES } from '../../lib/dndTypes';
 import { draggedPaneId } from '../../lib/dragPayload';
 import { pinKeyFromPaneId } from '../../state/pane/adapters/paneConfig';
 import { PinnedTile } from './PinnedTile';
+import { rememberFolderChoice } from '../../lib/projectFolderState';
 import { PINNED_TILE_H, PINNED_TILE_CONTAINER, PINNED_TILE_ACTION_INSET_CLASS, pinnedForm } from './pinnedTileMetrics';
 import { useMobile } from '@/hooks/useMobile';
 import {
@@ -22,8 +23,12 @@ import {
   type PinnedDropTarget,
   type PinnedRow,
 } from './pinnedLayout';
+import { DisclosureBody } from '../Chat/DisclosureBody';
+import { ScrollThumb } from './ScrollThumb';
 import { liveTranslate, useCellFlip } from './useCellFlip';
+import { PinnedTileRename } from './PinnedTileRename';
 import { fixedFrame } from '@/lib/fixedFrame';
+import { useT } from '../../hooks/useT';
 
 /**
  * L'UNICO passo del blocco: fra due tessere della stessa riga, fra due righe, e
@@ -40,9 +45,10 @@ import { fixedFrame } from '@/lib/fixedFrame';
 // numeri uguali per caso, e le righe hanno già smesso una volta di seguirlo.
 const TILE_GAP = COLUMN_GAP;
 
-/** Quanto della sezione possono prendersi le fasce aperte. Il resto della
- *  sidebar deve restare raggiungibile: una tessera espansa non è una modale. */
-const EXPANDED_MAX_HEIGHT = '62%';
+/** How much of the column in sight one open strip may take before it scrolls by
+ *  itself: an expanded tile is not a modal, the rest stays within reach. A
+ *  length and not a share of the parent, so the strip has one height to unroll to. */
+const STRIP_MAX_HEIGHT = `calc((100dvh - var(${SIDEBAR_SCROLL_TOP_PROPERTY}) - var(${SIDEBAR_SCROLL_BOTTOM_PROPERTY})) * 0.62)`;
 
 /**
  * Il cursore del drop — e non è una scelta di parole.
@@ -158,6 +164,8 @@ export function PinnedTiles({
   resolveItem,
   renderActions,
   renderExpanded,
+  expanded,
+  setExpanded,
   renderHoverPreview,
 }: {
   /** I fissati da mostrare, in ordine di pin. Il layout si riconcilia su questi. */
@@ -209,6 +217,9 @@ export function PinnedTiles({
    *  tessera è APERTA, perché il «+» si mostra solo lì: un comando «crea
    *  dentro» su una cosa chiusa promette un posto che non si vede. */
   renderActions?: (item: SidebarItem, aperta: boolean) => ReactNode;
+  /** The tiles the person opened: held by the tree, which says what the column draws. */
+  expanded: ReadonlySet<string>;
+  setExpanded: Dispatch<SetStateAction<Set<string>>>;
   /** Il contenuto della fascia sotto la riga. `null` ⇒ la tessera non si espande. */
   renderExpanded: (item: SidebarItem) => ReactNode;
   /** A small floating preview shown on HOVER or FOCUS only (never on touch,
@@ -218,6 +229,7 @@ export function PinnedTiles({
    *  runs while the tile is closed. */
   renderHoverPreview?: (item: SidebarItem) => ReactNode | null;
 }) {
+  const tr = useT();
   const { isMobile, hasHover } = useMobile();
   // Small delay so a mouse merely passing over the row does not fire a
   // preview fetch; cleared on leave before it has a chance to run.
@@ -230,7 +242,10 @@ export function PinnedTiles({
     }
   };
   useEffect(() => clearHoverPreviewTimer, []);
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  // A folder tile stays as it was left (TOPIC-FOLDER-01): the tree starts from the remembered choices.
+  const rememberIfFolder = (id: string, open: boolean) => {
+    if (byId.get(id)?.children?.some(child => child.inFolder)) rememberFolderChoice(id, open);
+  };
   const [dragKey, setDragKey] = useState<string | null>(null);
   // `fromThisRow` si decide all'EVENTO, non al render: `dragKey` è stato, e il
   // primo `dragover` può arrivare prima che React l'abbia applicato — allora la
@@ -627,6 +642,7 @@ export function PinnedTiles({
       onToggleItem?.(item, false);
       return;
     }
+    rememberIfFolder(item.id, willExpand);
     setExpanded(prev => {
       const next = new Set(prev);
       if (willExpand) next.add(item.id);
@@ -659,7 +675,7 @@ export function PinnedTiles({
       <div
         data-testid="sidebar-pinned-empty-drop"
         role="group"
-        aria-label="Fissa qui"
+        aria-label={tr('names.pinHere')}
         className="mx-1.5 mb-1.5"
         onDragOver={e => {
           if (!isForeignPane(e)) return;
@@ -683,8 +699,6 @@ export function PinnedTiles({
       </div>
     );
   }
-
-  const anyExpanded = rows.some(r => r.keys.some(k => aperta(k)));
 
   /**
    * La stessa domanda di `movingKey`, posta IN RESA.
@@ -862,9 +876,8 @@ export function PinnedTiles({
       // resta perché apre gli spazi fra le righe — quelli sì devono diventare
       // colpibili — non perché dipinga qualcosa.
       className="flex flex-col min-h-0 flex-shrink-0 rounded-lg"
-      style={anyExpanded ? { maxHeight: EXPANDED_MAX_HEIGHT } : undefined}
       role="group"
-      aria-label="Fissati"
+      aria-label={tr('names.pinned')}
       // Lasciare qui una cosa che arriva da fuori la FISSA. È il gesto inverso
       // di trascinarla via, e senza di esso l'unica strada per fissare era il
       // menu contestuale — che dentro una card di gruppo non tutte le righe hanno.
@@ -899,7 +912,6 @@ export function PinnedTiles({
         // diretta: quello che vedi mentre tieni premuto è come resterà.
         const adding = over && !dragFromThisRow;
         const reordering = over && dragFromThisRow;
-        const openHere = row.keys.filter(k => aperta(k) && byId.has(k));
 
         // La riga da cui la tessera sta USCENDO mostra che sta uscendo. Senza,
         // l'anteprima raccontava metà movimento: la riga d'arrivo si stringeva
@@ -1118,6 +1130,7 @@ export function PinnedTiles({
                       onTouchDragMove={onTouchDragMove(key)}
                       onTouchDragDrop={onTouchDragDrop(key)}
                     />
+                    <PinnedTileRename topic={item.type === 'chat' ? item.topic : undefined} />
                     {hoverPreview && hoverPreviewKey === key && (
                       <div
                         data-testid="pinned-hover-preview"
@@ -1131,37 +1144,42 @@ export function PinnedTiles({
               })}
             </div>
 
-            {/* Le fasce delle tessere aperte DI QUESTA RIGA, subito sotto di
-                lei: è letteralmente «sotto la riga dove si trova il progetto».
-                Più fasce aperte si dividono l'altezza (`flex: 1 1 0`), e ognuna
-                scorre per conto suo invece di spingere fuori le altre. */}
-            {openHere.map(key => {
-              const item = byId.get(key)!;
-              return (
-                <div
-                  key={`band-${key}`}
-                  data-testid="pinned-expansion"
-                  data-pinned-expansion={key}
-                  // No painted box and no inset of its own (25/11): the box
-                  // was the open tabs' grey (0.06), so every row inside read
-                  // as open and closing one changed nothing on screen. The
-                  // rows carry their own state (open = fill, closed = none) and
-                  // their own inset, the same as under a project in the tree.
-                  className="flex-1 min-h-0 overflow-y-auto sidebar-scroll"
-                  onKeyDown={e => {
-                    if (e.key !== 'Escape') return;
-                    e.stopPropagation();
-                    setExpanded(prev => {
-                      const next = new Set(prev);
-                      next.delete(key);
-                      return next;
-                    });
-                  }}
-                >
-                  {renderExpanded(item)}
-                </div>
-              );
-            })}
+            {/* The strips of THIS row's open tiles, right under it. They unroll and
+                roll back as a project does in the tree, on the same clock. */}
+            {row.keys.filter(k => apribili.has(k) && byId.has(k)).map(key => (
+              <DisclosureBody key={`band-${key}`} open={aperta(key)} className="relative" followContent={false}>
+                {() => (
+                  <>
+                    <div
+                      data-testid="pinned-expansion"
+                      data-pinned-expansion={key}
+                      // No painted box and no inset of its own (25/11): the box
+                      // was the open tabs' grey (0.06), so every row inside read
+                      // as open and closing one changed nothing on screen. The
+                      // rows carry their own state (open = fill, closed = none) and
+                      // their own inset, the same as under a project in the tree.
+                      // The rows carry half a step each side, the tiles none: the other half is the padding above
+                      // and the negative margin below, or the gap was 3 over the rows and 9 under them.
+                      className="overflow-y-auto pt-0.75 sidebar-scroll"
+                      style={{ maxHeight: STRIP_MAX_HEIGHT }}
+                      onKeyDown={e => {
+                        if (e.key !== 'Escape') return;
+                        e.stopPropagation();
+                        rememberIfFolder(key, false);
+                        setExpanded(prev => {
+                          const next = new Set(prev);
+                          next.delete(key);
+                          return next;
+                        });
+                      }}
+                    >
+                      <div className="-mb-0.75">{renderExpanded(byId.get(key)!)}</div>
+                    </div>
+                    <ScrollThumb inner />
+                  </>
+                )}
+              </DisclosureBody>
+            ))}
           </div>
         );
       })}

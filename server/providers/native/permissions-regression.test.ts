@@ -9,6 +9,8 @@
  * proves safe on purpose (rm named literally on a path the turn owns, `git rm`).
  * @covers RT-12
  */
+import { bracketForms } from "../../../tests/helpers/bracket-forms";
+import { SHELL_GRAMMAR } from "../../../tests/helpers/shell-grammar-forms";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
@@ -418,6 +420,10 @@ describe("code inside arithmetic and [[ ]] is judged as code", () => {
       expect(verdict(cmd)).toBeNull();
     });
   }
+
+  const brackets = bracketForms(HIDE, HIDE.replace("$R$M", "rm"));
+  test.each(brackets.refused)("a lone [ hides nothing, and nothing else passes for it: %s", (cmd) => { expect(verdict(cmd)).not.toBeNull(); });
+  test.each(brackets.allowed)("a lone [ is test: %s", (cmd) => { expect(verdict(cmd)).toBeNull(); });
 });
 
 /**
@@ -616,3 +622,14 @@ describe("a process substitution stuck to a word is judged as code", () => {
     });
   }
 });
+
+/**
+ * The guard reads more of the shell grammar. The forms sit in one table, read by
+ * the contract of the Rust turn host too: each is refused, or plain and admitted.
+ */
+for (const { name, refused, admitted } of SHELL_GRAMMAR) {
+  describe(`shell grammar, ${name}`, () => {
+    for (const [i, command] of refused.entries()) test(`refused, form ${i + 1}`, () => expect(allowed(command)).toBe(false));
+    for (const [i, command] of admitted.entries()) test(`admitted, form ${i + 1}`, () => expect(allowed(command)).toBe(true));
+  });
+}

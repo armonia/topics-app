@@ -165,6 +165,9 @@ let bridgeLogOpenError: string | null = null;
 /** The message of a failed `spawn`, when it failed. See the note at the call. */
 let bridgeSpawnError: string | null = null;
 
+/** Why the last connection attempt failed, for the callers that waited on it. */
+let bridgeStartFailure: string | null = null;
+
 function openBridgeLog(): number | null {
   try {
     fs.mkdirSync(dirname(bridgeLogPath()), { recursive: true });
@@ -202,7 +205,7 @@ function lastBridgeLogLine(): string | null {
  *
  * Pure on purpose: this is the only part of bridge startup worth asserting on,
  * and reaching it through `initBridge` would mean spawning a real process and
- * waiting three seconds for it not to appear. Same cut as `routes/sessionStatus.ts`
+ * waiting for it not to appear. Same cut as `routes/sessionStatus.ts`
  * and `routes/clearPolicy.ts` - the decision moves to where a test can reach it,
  * the caller keeps the plumbing.
  *
@@ -291,6 +294,90 @@ export function ptyBridgeUnavailable(): Response {
   );
 }
 
+/**
+ * How long a bridge that is still starting may take. Its own start-up can use
+ * three seconds (a probe spawn with a 2 s limit, after loading node-pty), so the
+ * 3 s this used to be answered 502 for a bridge that was about to listen: the
+ * first terminal of a person on a loaded machine, and the contract suite in CI.
+ * A bridge that dies does not use this time, see `spawnUntilConnected`.
+ */
+const BRIDGE_START_DEADLINE_MS = 15_000;
+
+/** Starts the bridge process. The answer says, live, whether it has exited. */
+function spawnBridge(cmd: string, baseArgs: string[]): { exited: boolean } {
+  // Bridge stderr goes to a LOG FILE, never 'inherit'. Inheriting makes
+  // `detached` a lie: the bridge outlives us still holding OUR stderr open,
+  // so anything reading this process through a pipe (`| tee`, a test runner)
+  // never sees EOF and hangs until killed. A file fd is ours to close the
+  // moment the child has it.
+  bridgeSpawnError = null;
+  const logFd = openBridgeLog();
+  // `--parent-pid` is how the bridge decides it has been abandoned. Without it
+  // it can only guess from its own ppid, and a server that dies while the
+  // bridge is still booting used to leave it immortal (see the orphan monitor
+  // in pty-bridge.mjs). An older bundled bridge ignores the extra flag.
+  const child = spawn(cmd, [...baseArgs, "--socket", SOCKET_PATH, "--parent-pid", String(process.pid)], {
+    detached: true,
+    stdio: ['ignore', 'ignore', logFd ?? 'ignore'],
+    // No gateway token: the bridge merges its own env into every terminal it opens.
+    env: { ...withoutGatewayToken(), PATH: augmentPath() },
+  });
+  /**
+   * THE SPAWN ERROR HAS TO BE COLLECTED, or it is lost by construction.
+   *
+   * `detached` + `unref()` detach the child from this process, but they do
+   * not change the fact that a failed spawn emits `error` on THIS object:
+   * ENOENT when the command is not there, EACCES when it is there and is not
+   * executable. With no listener that event has no recipient, and on an
+   * `EventEmitter` an unheard `error` is worse than lost: Node rethrows it.
+   *
+   * EACCES is the concrete case, not a hypothesis. It is node-pty's
+   * `spawn-helper` without its exec bit, the same fault the note on
+   * `lastBridgeLogLine` records as having cost a whole investigation. That
+   * time the bridge did start and did write its reason to the log; when it
+   * never starts there is no log to read, and the final error said "no log
+   * at ...". That accused the bridge of being mute when it was never born.
+   */
+  const start = { exited: false };
+  child.once("error", (e: Error) => { bridgeSpawnError = e.message; });
+  child.once("exit", () => { start.exited = true; });
+  child.unref();
+  if (logFd !== null) { try { fs.closeSync(logFd); } catch { /* already closed */ } }
+  return start;
+}
+
+/**
+ * Starts the bridge and waits for its socket. Returns connected, or not: the
+ * caller reads `bridgeReady` and words the failure.
+ *
+ * A bridge whose self-test fails exits so that it is started again with a fresh
+ * process: that happens here, once. On a loaded machine the self-test can miss
+ * its limit; on a broken install the second death ends the wait at once.
+ */
+async function spawnUntilConnected(cmd: string, baseArgs: string[]): Promise<void> {
+  const path = SOCKET_PATH;
+  const deadline = Date.now() + BRIDGE_START_DEADLINE_MS;
+  let start = spawnBridge(cmd, baseArgs);
+  let restarted = false;
+  while (Date.now() < deadline) {
+    await new Promise(r => setTimeout(r, 100));
+    // Moved by `_setPtyBridgeSocketPath`: this wait is for a bridge nobody asks for now.
+    if (path !== SOCKET_PATH) return;
+    // A bridge that never started will not start during the remaining wait.
+    // Without this, every terminal opened on a broken install pays the whole
+    // deadline to learn something already known at the first tick.
+    if (bridgeSpawnError) return;
+    // Read before the connect: a bridge that exits because a healthy one already
+    // owns the socket leaves a socket that answers.
+    const { exited } = start;
+    if (socketMightExist() && await tryConnect()) return;
+    if (!exited) continue;
+    if (restarted) return;
+    restarted = true;
+    start = spawnBridge(cmd, baseArgs);
+  }
+}
+
 // Exported ONLY for the standalone-gate unit test (assert no connect/spawn when the
 // flag is set). Not part of the router's public surface otherwise.
 export async function ensureBridge(): Promise<void> {
@@ -307,11 +394,15 @@ export async function ensureBridge(): Promise<void> {
     const attemptPath = bridgeConnecting;
     await new Promise<void>((resolve) => { bridgeReadyResolvers.push(resolve); });
     if (attemptPath !== SOCKET_PATH) return ensureBridge();
+    // It failed for this caller too, and for the same reason (TERM-03). Without
+    // this the caller goes on and reports a bare "Bridge not connected".
+    if (!bridgeReady && bridgeStartFailure) throw new Error(bridgeStartFailure);
     return;
   }
 
   const path = SOCKET_PATH;
   bridgeConnecting = path;
+  bridgeStartFailure = null;
 
   try {
     // Try connecting to existing bridge
@@ -343,56 +434,7 @@ export async function ensureBridge(): Promise<void> {
       : resolvePtyBridgeCommand();
     const { cmd, args: baseArgs } = selection;
     activeBridge = { implementation: "unknown", reason: selection.reason, path: selection.path, pid: null, startedAt: null };
-    // Bridge stderr goes to a LOG FILE, never 'inherit'. Inheriting makes
-    // `detached` a lie: the bridge outlives us still holding OUR stderr open,
-    // so anything reading this process through a pipe (`| tee`, a test runner)
-    // never sees EOF and hangs until killed. A file fd is ours to close the
-    // moment the child has it.
-    bridgeSpawnError = null;
-    const logFd = openBridgeLog();
-    // `--parent-pid` is how the bridge decides it has been abandoned. Without it
-    // it can only guess from its own ppid, and a server that dies while the
-    // bridge is still booting used to leave it immortal (see the orphan monitor
-    // in pty-bridge.mjs). An older bundled bridge ignores the extra flag.
-    const child = spawn(cmd, [...baseArgs, "--socket", SOCKET_PATH, "--parent-pid", String(process.pid)], {
-      detached: true,
-      stdio: ['ignore', 'ignore', logFd ?? 'ignore'],
-      // No gateway token: the bridge merges its own env into every terminal it opens.
-      env: { ...withoutGatewayToken(), PATH: augmentPath() },
-    });
-    /**
-     * THE SPAWN ERROR HAS TO BE COLLECTED, or it is lost by construction.
-     *
-     * `detached` + `unref()` detach the child from this process, but they do
-     * not change the fact that a failed spawn emits `error` on THIS object:
-     * ENOENT when the command is not there, EACCES when it is there and is not
-     * executable. With no listener that event has no recipient, and on an
-     * `EventEmitter` an unheard `error` is worse than lost: Node rethrows it.
-     *
-     * EACCES is the concrete case, not a hypothesis. It is node-pty's
-     * `spawn-helper` without its exec bit, the same fault the note on
-     * `lastBridgeLogLine` records as having cost a whole investigation. That
-     * time the bridge did start and did write its reason to the log; when it
-     * never starts there is no log to read, and the final error said "no log
-     * at ...". That accused the bridge of being mute when it was never born.
-     */
-    child.once("error", (e: Error) => { bridgeSpawnError = e.message; });
-    child.unref();
-    if (logFd !== null) { try { fs.closeSync(logFd); } catch { /* already closed */ } }
-
-    // Wait for bridge to create socket (poll up to 3 seconds)
-    const deadline = Date.now() + 3000;
-    while (Date.now() < deadline) {
-      await new Promise(r => setTimeout(r, 100));
-      // A bridge that never started will not start during the remaining wait.
-      // Without this, every terminal opened on a broken install pays the full
-      // three seconds to learn something already known at the first tick.
-      if (bridgeSpawnError) break;
-      if (socketMightExist()) {
-        const ok = await tryConnect();
-        if (ok) break;
-      }
-    }
+    await spawnUntilConnected(cmd, baseArgs);
 
     if (!bridgeReady) {
       // Three possible reasons, and they must be told apart because each
@@ -406,9 +448,8 @@ export async function ensureBridge(): Promise<void> {
         logOpenError: bridgeLogOpenError,
         logPath: bridgeLogPath(),
       });
-      throw new Error(
-        `Failed to connect to PTY bridge after spawning (${cmd} --socket ${SOCKET_PATH})` + detail,
-      );
+      bridgeStartFailure = `Failed to connect to PTY bridge after spawning (${cmd} --socket ${SOCKET_PATH})` + detail;
+      throw new Error(bridgeStartFailure);
     }
     noteBridgeProcess();
   } finally {

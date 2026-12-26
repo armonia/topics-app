@@ -54,9 +54,8 @@ struct Written {
 pub struct BeingWritten(HashMap<String, Written>);
 
 impl BeingWritten {
-    /// What the journal says when a fragment of call `id` lands; `raw` is its input so far.
-    pub fn fragment(&mut self, id: &str, raw: &str) -> Vec<Value> {
-        let now = Instant::now();
+    /// What the journal says when a fragment of call `id` lands at `now`; `raw` is its input so far.
+    pub fn fragment(&mut self, id: &str, raw: &str, now: Instant) -> Vec<Value> {
         let due = |last: Option<Instant>, every: Duration| last.is_none_or(|t| now - t >= every);
         let call = self.0.entry(id.to_string()).or_default();
         let mut out = Vec::new();
@@ -95,8 +94,18 @@ mod tests {
     #[test]
     fn a_fragment_right_after_another_says_nothing_new() {
         let mut calls = BeingWritten::default();
-        assert_eq!(calls.fragment("t", r#"{"command":"a"#).len(), 2);
-        assert!(calls.fragment("t", r#"{"command":"ab"#).is_empty());
-        assert_eq!(calls.fragment("other", r#"{"#), vec![json!({"e":"tool_activity","id":"other"})]);
+        // The clock is the test's own: a slow machine does not move it.
+        let start = Instant::now();
+        let after = |wait: Duration| start + wait;
+        let tick = Duration::from_millis(1);
+        assert_eq!(calls.fragment("t", r#"{"command":"a"#, start).len(), 2);
+        assert!(calls.fragment("t", r#"{"command":"ab"#, start).is_empty());
+        assert!(calls.fragment("t", r#"{"command":"ab"#, after(ARGS_EVERY - tick)).is_empty());
+        assert_eq!(calls.fragment("other", r#"{"#, start), vec![json!({"e":"tool_activity","id":"other"})]);
+        // Each sign comes back at its own pace.
+        let args = json!({"e":"tool_args","id":"t","args":{"command":"ab"},"partial":true});
+        assert_eq!(calls.fragment("t", r#"{"command":"ab"#, after(ARGS_EVERY)), vec![args]);
+        assert!(calls.fragment("t", r#"{"command":"ab"#, after(ACTIVITY_EVERY - tick)).is_empty());
+        assert_eq!(calls.fragment("t", r#"{"command":"ab"#, after(ACTIVITY_EVERY)), vec![json!({"e":"tool_activity","id":"t"})]);
     }
 }

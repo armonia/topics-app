@@ -25,6 +25,11 @@ import { topicPreviewText } from "./topics-preview";
 const PREVIEW_MAX = 120;
 
 describe("topicPreviewText — potatura (specchio del test client)", () => {
+  test("an answer to an open question reads question → answer, cut texts included", () => {
+    expect(topicPreviewText("Answer to open question 60b8b805 «Ship today?»: Yes")).toBe("Ship today? → Yes");
+    expect(topicPreviewText("Answer to open question 60b8b805 «Ship to")).toBe("Ship to");
+  });
+
   test("un blocco di codice sparisce, la frase che lo introduceva resta", () => {
     const raw = "Ecco la patch:\n```ts\nconst x = 1;\nconst y = 2;\n```\nProvala.";
     expect(topicPreviewText(raw)).toBe("Ecco la patch: Provala.");

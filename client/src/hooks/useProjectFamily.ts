@@ -60,6 +60,6 @@ export function useProjectFamily(match: { path?: string; boardId?: string }) {
 
   const replaceRow = useCallback((next: Project) => setRows((cur) => (cur ?? []).map((p) => (p.id === next.id ? next : p))), []);
 
-  return { loaded: rows !== null && own !== null, replaceRow, own, parent, hasChildren, mergedChildren, choices, busy, apply };
+  return { settled: rows !== null, loaded: rows !== null && own !== null, replaceRow, own, parent, hasChildren, mergedChildren, choices, busy, apply };
 }
 

@@ -2,6 +2,7 @@ import type { ServerWebSocket } from "bun";
 import type { Database } from "bun:sqlite";
 import type { OutboundMessage } from "../shared/ws-outbound";
 import type { Principal } from "./lib/grants-query";
+import type { ChatJobs } from "./lib/chat-job-enable";
 import type { ApproveCardAsPerson, ApprovableCardsFor } from "./lib/chat-card-approval";
 
 // Re-export so existing imports `from "./types"` keep resolving.
@@ -70,6 +71,8 @@ export interface WSData {
   remote?: boolean;
   /** The peer is WebKit, which fails compressed fragmented messages: its frames go out raw (`ws-compression.ts`). */
   webkitDeflate?: boolean;
+  /** The socket of the desktop app running on this machine (OSLINK-02). */
+  desktopShell?: boolean;
   /** When the socket was upgraded: the close line reports how long it lived. */
   openedAt?: number;
   focusedTopicId: string | null;
@@ -122,6 +125,8 @@ export interface WSData {
    *  pane's executor, which counts as an attached pane only once
    *  `_nativeDelegate` is set, and never needs the screencast. */
   expectsExecutor?: boolean;
+  /** The socket opened with `?background=`: the executor of a page no window is showing. */
+  backgroundHost?: import("../shared/browser-ws-messages").BackgroundHostKind;
   /** The viewer's last render_mode said a native pane hosted this context. */
   expectsNativeHost?: boolean;
   /** WebRTC shared-session transport — the set of webrtc-bridge peer ids this WS
@@ -218,7 +223,7 @@ export interface ThreadSkeletonNode {
   activeBranchIndex: number;
   /** Only with `forPrompts`: the role of the row... */
   role?: "user" | "assistant";
-  /** ...and whether it opens with the gateway's context envelope (a user-role row that is not a prompt). */
+  /** ...and whether its text opens like a machine's (`MACHINE_TEXT_PREFIXES`: a user-role row that is not a prompt). */
   ctxPrefix?: boolean;
 }
 
@@ -400,6 +405,14 @@ export interface ActiveStream {
    * the rules live in `lib/live-tool-tail.ts`.
    */
   liveToolTails?: Map<string, string>;
+  /**
+   * Set on a turn re-adopted after a restart that took its row back: the
+   * timeline the replay has re-emitted so far. The row keeps the body written
+   * before the restart until the replay reaches it (`reattachMerge.ts`), while
+   * the frames that follow start over: whoever reads the turn in flight reads
+   * this, or appends the replay to what it already contains.
+   */
+  replayedBlocks?: () => ContentBlock[];
 }
 
 /** The wait announced by `StreamHandler.onRetry`, plus WHEN it was announced. */
@@ -492,6 +505,8 @@ export interface AppContext {
    *  broadcast: used when the recipient is known and the frame carries no
    *  entity to filter on (see `auth:shares-changed`). */
   sendToDevice: (deviceId: string, message: OutboundMessage) => void;
+  /** A frame to every window of one person (never a guest's); returns how many it reached. */
+  sendToPerson: (personId: string, message: OutboundMessage) => number;
   /**
    * Where the relay lives, and this machine's two names. `baseUrl: null` = off,
    * and then the "share outside the network" gesture is not offered at all.
@@ -576,6 +591,8 @@ export interface AppContext {
    * named cards (lib/chat-card-approval.ts). Absent when no board routes run.
    */
   approveCardAsPerson?: ApproveCardAsPerson;
+  /** The scheduled jobs a person's answer may switch on (SCHED-16). Bound by the scheduled-jobs router. */
+  chatJobs?: ChatJobs;
   /**
    * Whether each named card can be approved from a chat: the panel reads it to show the cards under
    * the option before the click (card be52a064). Bound with `approveCardAsPerson`, same check.

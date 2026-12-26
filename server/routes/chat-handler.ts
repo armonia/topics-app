@@ -27,6 +27,7 @@ import { nudgeResumeSoon } from "../lib/resume-sweep-clock";
 import type { ChatTurnScope } from "./chat-turn-scope";
 import { failedToolText } from "../lib/tool-finalize-status";
 import { missingFinalText, nativeResultText } from "../lib/final-text-tail";
+import { messageQuotaField } from "../usage/project-quota";
 
 /** Builds the provider stream handler of a turn. */
 export function createStreamHandler(turn: ChatTurnScope): void {
@@ -699,6 +700,10 @@ export function createStreamHandler(turn: ChatTurnScope): void {
         calls: turn.live.calls,
         ...wire,
         ...(liveCost != null ? { costCents: liveCost } : {}),
+        ...messageQuotaField(ctx.db, {
+          timestamp: new Date().toISOString(), model: turn.liveModel, usagePromptTokens: wire.promptTokens, usageCompletionTokens: wire.completionTokens,
+          cacheReadTokens: wire.cacheReadTokens, cacheCreationTokens: wire.cacheCreationTokens, cacheCreation1hTokens: wire.cacheCreation1hTokens,
+        }, matchedTopic.provider),
         ...(turn.liveModel ? { model: turn.liveModel } : {}),
       });
     },

@@ -24,13 +24,21 @@ MISURA: `bun test server/lib/card-live-weight.test.ts` green; `bun run scripts/c
 
 ### Requirement: MACHINE-41 - The memory reserve of a card in flight is its measured headroom, not a price
 
-A card whose session was read at least three times (and not longer than two minutes ago) SHALL reserve max(peak minus now, the peak of its completed check rounds, else the round in flight): its current memory is already out of the kernel's available reading. An unknown burst SHALL be the median of this machine's check peaks, never under the 4 GB floor, and the card's price when none is recorded: never zero. A card read fewer than three times, or not at all, SHALL keep its price minus its observed check tree, as before.
+A card whose session was read at least three times (and not longer than two minutes ago) SHALL reserve max(peak minus now, the peak of its completed check rounds, else the round in flight): its current memory is already out of the kernel's available reading. An unknown burst SHALL be the median of this machine's check peaks, never under the 4 GB floor, and the card's price when none is recorded: never zero. A card of a board with no local check (in a worktree or not, declared checks or none, and not flagged heavy) SHALL never read those check peaks: with no weight measured for its board, its unknown burst is the price of the agent alone. A card read fewer than three times, or not at all, SHALL keep its price minus its observed check tree, as before.
 
 MISURA: `bun test server/services/dispatch-card-price.live.test.ts server/services/task-dispatcher-card-price.test.ts` green, and red with the live branch removed.
 
 #### Scenario: two measured cards
 - **GIVEN** two cards in flight measured at 0.5/0.6 GB and 0.55/0.9 GB (now/peak) with a 0.05 GB measured check burst
 - **THEN** the reserve SHALL be 0.45 GB, not 8
+
+#### Scenario: a board with no local check
+- **GIVEN** a card in flight measured at 0.5/0.6 GB, no check round of its own, a board whose checks are all CI evidence and not yet weighed, and 5 GB check peaks recorded on this machine
+- **THEN** it SHALL reserve the price of a card with no local check, not 5 GB
+
+#### Scenario: a worktree board with no declared check, card already measured
+- **GIVEN** a card in flight read at least three times, on a worktree board that declares no check and is not yet weighed
+- **THEN** it SHALL reserve the price of the agent alone, not the 4 GB floor
 
 #### Scenario: too few readings
 - **GIVEN** a card read once or twice, on a worktree board with no declared check
@@ -44,15 +52,15 @@ MISURA: `bun test server/services/dispatch-card-price.live.test.ts server/servic
 - **GIVEN** three CLI cards whose server tree showed 0.05 GB each and whose sessions peaked at 0.7 GB
 - **THEN** the board's measured price SHALL be 0.7 GB
 
-### Requirement: MACHINE-44 - The live weight is visible on the row of every card in progress and in the board's load gauge
+### Requirement: MACHINE-44 - The live weight is visible in the panel of every card in progress and in the board's load gauge
 
-`GET /api/usage/live-weights` SHALL return the cards measured on the last beat and the sampling cost. Each card in progress SHALL show its memory (session plus pre-review check tree) and CPU on its row (peak and disk in the tooltip), from one poll shared by the whole board. The load gauge's details SHALL show the sum over the cards in flight and the sampling cost, never a misleading "0.00%".
+`GET /api/usage/live-weights` SHALL return the cards measured on the last beat and the sampling cost. The panel of a card in progress SHALL show its memory (session plus pre-review check tree, the checks named in the hover) and its processor, from one poll shared by the whole board; the card's face SHALL NOT. The load gauge's details SHALL show the sum over the cards in flight and the sampling cost, never a misleading "0.00%".
 
 MISURA: `vitest run client/src/components/Board/liveWeight.test.ts` green; `tests/e2e/board-card-live-weight.spec.ts` on the CI.
 
 #### Scenario: a measured card
 - **GIVEN** a card in progress measured at 587 MB and 2.34% CPU
-- **THEN** its row SHALL read "587 MB · 2.3% CPU"
+- **THEN** its panel SHALL read 587 MB of memory and 2.3% of processor
 
 #### Scenario: cost under the second decimal
 - **GIVEN** a sampling cost of 0.003% of the machine
@@ -60,4 +68,4 @@ MISURA: `vitest run client/src/components/Board/liveWeight.test.ts` green; `test
 
 #### Scenario: the check tree is part of the card
 - **GIVEN** a card whose session holds 587 MB while its pre-review check tree holds 1024 MB
-- **THEN** its row SHALL read the sum (1.6 GB) once, and the tooltip SHALL name the checks' share and peak; a GB SHALL be 1024 MB everywhere
+- **THEN** its panel SHALL read the sum (1.6 GB) once, and the hover SHALL name the checks' share and peak; a GB SHALL be 1024 MB everywhere

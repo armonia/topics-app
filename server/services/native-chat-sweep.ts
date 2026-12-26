@@ -14,9 +14,12 @@
  * - no turn claimed it since the run started and it is still not live, both
  *   read again under the per-checkout lock (`native-chat-lock.ts`) right
  *   before removal, so a turn starting mid-run is never left in a removed folder,
+ * - the commits only its reflog or an autostash reaches are under a ref first
+ *   (`worktree-gc-salvage.ts`),
  * - `git worktree remove` WITHOUT `--force` accepts it. No `worktree prune`:
  *   remove drops its own registration, and a global prune on the production
  *   repo would also drop other worktrees whose folder is merely missing.
+ * With `worktree_gc_mode` on `list` nothing goes (`listOnly`); on `saved` the gate asks its own rule too.
  * A removed checkout is made again by `ensureIsolatedWorkspace` on the next turn.
  *
  * Runs off the GC timer, throttled to once per hour (`createNativeChatSweeper`), capped at
@@ -27,6 +30,9 @@ import { join } from "node:path";
 import { scratchDir, scratchId } from "./worktree-scratch";
 import { worktreeRepoOf } from "../lib/worktree-discard";
 import { defaultRunGit, type GitRunner } from "./own-commits";
+import { salvageCheckout } from "./worktree-gc-salvage";
+import type { CleanupGate } from "./cleanup-gate";
+import { isKeptByStatus } from "./worktree-gc-saved";
 import { lastNativeChatClaim, withNativeChatLock } from "./native-chat-lock";
 
 // 12 hours of quiet: on 17/12 a 3-day window with 20 removals per hour left 136 checkouts (~20 GB).
@@ -41,6 +47,10 @@ export interface NativeChatSweepOptions {
   git?: GitRunner;
   /** Session keys with a turn in flight: their checkouts are never judged. */
   liveSessionKeys: () => Iterable<string>;
+  /** `worktree_gc_mode` is `list`: nothing goes. Asked at every run and again before each removal. */
+  listOnly: () => boolean;
+  /** The cleanup gate (`cleanup-gate.ts`): asked under the lock, right before the removal. */
+  gate?: CleanupGate;
   idleMs?: number;
   maxPerRun?: number;
   now?: () => number;
@@ -74,7 +84,7 @@ export async function reasonToKeep(git: GitRunner, path: string, since: number, 
   if (await changedSince(path, since)) return "recent";
   const st = await git(path, ["status", "--porcelain", "--ignored"]);
   if (st.code !== 0) return "status-failed";
-  const dirty = st.stdout.split("\n").filter((l) => l.trim() && !/(^|\/)node_modules\/?$/.test(l.slice(3).trim()));
+  const dirty = st.stdout.split("\n").filter(isKeptByStatus);
   if (dirty.length > 0) return "dirty";
   // A branch deleted on the remote still shows in the local remote refs: refresh them (once per
   // repo per run) before judging, and keep the checkout when the remote cannot be reached.
@@ -98,6 +108,7 @@ export async function sweepNativeChatCheckouts(opts: NativeChatSweepOptions): Pr
   const isLive = (name: string) => [...opts.liveSessionKeys()].some((k) => scratchId(k) === name);
   let names: string[];
   try { names = await readdir(dir); } catch { return result; }
+  opts.gate?.begin();
   for (const name of names) {
     if (result.removed.length >= max) break;
     const path = join(dir, name);
@@ -108,15 +119,25 @@ export async function sweepNativeChatCheckouts(opts: NativeChatSweepOptions): Pr
     if (why) { result.kept.push({ path, reason: why }); continue; }
     // The judgement above took seconds: a turn may have started since. Decide again under the lock.
     const outcome = await withNativeChatLock(name, async () => {
+      if (opts.listOnly?.() !== false) return "list-only";
+      const branch = (await git(path, ["symbolic-ref", "--short", "--quiet", "HEAD"])).stdout.trim() || null;
+      const notSaved = await opts.gate?.unsaved({ path, repo, branch });
+      if (notSaved) return notSaved;
+      const unsaved = await salvageCheckout(path, repo, git);
+      if (unsaved) return unsaved;
       if (lastNativeChatClaim(name) >= runStart) return "claimed";
       if (isLive(name)) return "live";
       // No --force: git itself refuses a tree that became dirty meanwhile.
+      if (opts.gate) return (await opts.gate.remove({ path, repo, branch })) || null;
       const rm = await git(repo, ["worktree", "remove", path]);
       return rm.code === 0 ? null : "remove-refused";
     });
     if (outcome) { result.kept.push({ path, reason: outcome }); continue; }
     result.removed.push(path);
   }
+  const reasons: Record<string, number> = {};
+  for (const k of result.kept) reasons[k.reason] = (reasons[k.reason] ?? 0) + 1;
+  await opts.gate?.report(reasons, result.kept);
   return result;
 }
 
@@ -129,6 +150,8 @@ export function createNativeChatSweeper(opts: NativeChatSweepOptions & { everyMs
   let last = -Infinity;
   let running: Promise<NativeChatSweepResult | null> | null = null;
   return function maybeSweep(): Promise<NativeChatSweepResult | null> {
+    // Before the clock: the first round after the switch goes to `remove` does not wait an hour.
+    if (opts.listOnly?.() !== false) return Promise.resolve(null);
     const now = (opts.now ?? Date.now)();
     if (running || now - last < everyMs) return running ?? Promise.resolve(null);
     last = now;

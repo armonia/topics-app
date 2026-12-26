@@ -229,11 +229,8 @@ test.describe.serial("Chat — Fast Mode toggle", () => {
       });
     });
 
-    // Il piano si sceglie QUI, e da nessun'altra parte nel composer.
-    const autonomy = page.getByTestId("composer-autonomy");
-    await autonomy.click();
-    await page.getByTestId("composer-autonomy-ask").click();
-    await expect(autonomy).toHaveAttribute("data-level", "ask");
+    // The picker is gone from the composer: plan mode is no longer chosen here.
+    await expect(page.getByTestId("composer-autonomy")).toHaveCount(0);
 
     // Fast ON (potrebbe già esserlo dal test precedente: è una pagina nuova).
     const fastSwitch = await openFastSwitch(page);

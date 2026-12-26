@@ -11,6 +11,7 @@
  * live in the `topicsCheck` app setting (JSON), and the default is empty and
  * works.
  */
+import type { RoundState, Voice } from "../../shared/topics-check";
 import { waitOnPerson } from "../../shared/waits-on-person";
 import { resolveOwnerNames } from "./app-settings";
 import type { Database } from "bun:sqlite";
@@ -20,9 +21,12 @@ import { bootTimerDelay } from "../lib/boot-timer-delay";
 import { runBounded } from "../lib/machine-security-env";
 import { NODE_UNREACHABLE_ERROR, statusEventEnters, WAITING_MEMORY_REASON, type QueueReason, type QueueReasonKind } from "../../shared/board";
 import { pausedBoardNotes } from "./topics-check-silent-nodes";
+import { greenNotQueuedCards } from "./topics-check-green-review";
 import { createTasksShared } from "./tasks/shared";
 import { PLAN_SPENT_NOTE } from "./task-dispatcher-support";
 import { EMPTY_RUN_PIN_MS } from "./task-dispatcher-remote-node-empty";
+
+export type { RoundState, Voice };
 
 export const SAMPLE_INTERVAL_MS = 5 * 60_000;
 export const KEEP_SAMPLES_MS = 7 * 24 * 3_600_000;
@@ -57,6 +61,8 @@ export interface Thresholds {
   cardMovesWindowMin: number;
   /** This many moves in 24 hours, over all cards, is red. */
   totalMoves: number;
+  /** A green card in review with no land order after this long is stuck (CHECK-05). */
+  reviewStuckHours: number;
   /** The seats voice looks back this far. */
   seatsWindowHours: number;
   /** The seats voice is red from this many lost hours. */
@@ -83,7 +89,7 @@ export interface TopicsCheckSettings { thresholds: Thresholds; checks: CheckSpec
 
 export const DEFAULT_THRESHOLDS: Thresholds = {
   todoStuckHours: 1, progressStuckHours: 2, cardMoves: 4, cardMovesWindowMin: 60,
-  totalMoves: 10, seatsWindowHours: 12, seatsRedHours: 1, nodeSilentMin: 15, queueMovedHours: 1, checkTimeoutSec: 30, silentNodeHours: 0.5,
+  totalMoves: 10, reviewStuckHours: 2, seatsWindowHours: 12, seatsRedHours: 1, nodeSilentMin: 15, queueMovedHours: 1, checkTimeoutSec: 30, silentNodeHours: 0.5,
 };
 
 /** Reads the JSON setting; anything unreadable or out of range falls back to the default. */
@@ -132,8 +138,8 @@ export function bounceCuredAt(db: Database, taskId: string): number {
 
 export type StuckCause =
   | "person" | "chain-parked" | "hung-node" | "offline" | "seats" | "memory" | "stay-local" | "plan" | "spend" | "resources"
-  | "attempts" | "parent-idle" | "no-project" | "missed-run" | "working-idle" | "unknown";
-export interface StuckCard { id: string; status: "todo" | "in_progress"; hours: number; cause: StuckCause }
+  | "attempts" | "parent-idle" | "no-project" | "missed-run" | "working-idle" | "green-unqueued" | "unknown";
+export interface StuckCard { id: string; status: "todo" | "in_progress" | "review"; hours: number; cause: StuckCause }
 export interface MachineSample { id: string; name: string; online: boolean; slots: number | null; cards: number; heartbeatAt: number }
 /**
  * `silent`: the target machine was off and had not beaten since before the move.
@@ -373,6 +379,8 @@ export function sampleTopics(db: Database, now: number, t: Thresholds = DEFAULT_
     if (cause && hours >= limitH(r)) stuck.push({ id: r.id, status: r.status, hours, cause });
   }
 
+  stuck.push(...greenNotQueuedCards(db, now, t.reviewStuckHours, ownerNames));
+
   const sinceDay = iso(now - 24 * HOUR_MS);
   const moveRows = db.query(MOVES_SQL).all(sinceDay) as { task_id: string; content: string; created_at: string }[];
   const curedAt = new Map([...new Set(moveRows.map((c) => c.task_id))].map((id) => [id, bounceCuredAt(db, id)]));
@@ -385,16 +393,6 @@ export function sampleTopics(db: Database, now: number, t: Thresholds = DEFAULT_
   return { at: now, todo: rows.filter((r) => r.status === "todo").length, machines, stuck, moves };
 }
 
-export interface Voice {
-  id: "cards" | "seats" | "proofs";
-  red: boolean;
-  hoursLost: number;
-  /** What was measured, in one line. */
-  detail: string;
-  /** The most likely cause, in one sentence; null while green. */
-  cause: string | null;
-}
-
 export const CAUSE_TEXT: Record<StuckCause, string> = {
   person: "in attesa di una persona",
   "hung-node": "il nodo ha preso la corsa e non risponde più (appeso)",
@@ -404,13 +402,14 @@ export const CAUSE_TEXT: Record<StuckCause, string> = {
   memory: "il pavimento di memoria tiene ferma la coda",
   "stay-local": "il pin «solo Mac» tiene la card dove non c'è posto",
   plan: "il piano del provider è esaurito: le card non ripartono da sole",
-  spend: "il tetto di spesa tiene ferma la coda",
+  spend: "il tetto di consumo tiene ferma la coda",
   resources: "il pavimento di disco o di RAM tiene ferma la coda",
   attempts: "tentativi esauriti: la card aspetta che qualcuno la rimetta in coda",
   "parent-idle": "il genitore è fermo e i sottotask non partono",
   "no-project": "la card non ha un progetto in cui girare",
   "missed-run": "la corsa programmata è passata senza partire",
   "working-idle": "lavorazione ferma: nessun run aperto e nessuna attività da ore",
+  "green-unqueued": "card coi controlli verdi ferme in review senza ordine di unione",
   unknown: "nessun turno vivo e nessuna domanda aperta",
 };
 
@@ -449,7 +448,8 @@ export function voices(samples: readonly Sample[], settings: TopicsCheckSettings
   const parts: string[] = [];
   let cause: string | null = null;
   if (stuck.length) {
-    parts.push(`${stuck.length} card ferme`);
+    const green = stuck.filter((c) => c.cause === "green-unqueued").length;
+    parts.push(green ? `${stuck.length} card ferme (${green} verdi da unire)` : `${stuck.length} card ferme`); // allow-italian: self-check row
     cause = CAUSE_TEXT[mostCommon(stuck.map((c) => c.cause))!];
   }
   if (bounces.length > 0) {
@@ -469,7 +469,8 @@ export function voices(samples: readonly Sample[], settings: TopicsCheckSettings
   for (const s of inWindow) for (const m of s.machines) promised.set(m.id, Math.max(promised.get(m.id) ?? 0, m.slots ?? 0));
   const lostBy = new Map<string, { name: string; n: number; off: number }>();
   for (const s of inWindow) {
-    if (s.todo + s.stuck.length === 0) continue;
+    // A card waiting in review wants no seat.
+    if (s.todo + s.stuck.filter((c) => c.status !== "review").length === 0) continue;
     for (const m of s.machines) {
       const emptied = m.online && m.slots === 0 && (promised.get(m.id) ?? 0) > 0;
       const offChosen = !m.online && m.cards > 0;
@@ -516,8 +517,6 @@ export async function runProofs(checks: readonly CheckSpec[], timeoutSec: number
 export function readSamples(db: Database, sinceMs = 0): Sample[] {
   return (db.query(READ_SAMPLES_SQL).all(sinceMs) as { sample_json: string }[]).map((r) => JSON.parse(r.sample_json) as Sample);
 }
-
-export type RoundState = "waiting" | "stale" | "live";
 
 /** No sample yet is `waiting`; a last sample older than two intervals is `stale`. Neither is ever green. */
 export function roundState(samples: readonly { at: number }[], now: number): { state: RoundState; ageMin: number | null } {

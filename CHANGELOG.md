@@ -2,6 +2,288 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.172 — 2026-12-26
+
+### Sotto il cofano
+- claude/card-c4ef3ea0-0464-mckz3v (card c4ef3ea0) (#5774)
+- claude/card-f58faa87-dc32 (card f58faa87) (#5745)
+- claude/card-f58faa87-8dd7-c18e75 (card f58faa87) (#5789)
+- Model menu: the model a chat runs by default is never folded away (#5791)
+
+## 2.5.171 — 2026-12-26
+
+### Correzioni
+- **board** · a refused delivery wakes the agent once per run (#5737)
+- **dispatch** · the cloud's session limit no longer pays for the Mac (#5777)
+
+### Sotto il cofano
+- claude/card-967570df-c7ad-9q041q (card 967570df) (#5731)
+- claude/card-fb62f2d7-b362 (card fb62f2d7) (#5730)
+- claude/card-0f3bdff6-7ea4-mfqiyq (card 0f3bdff6) (#5743)
+- claude/card-4484b31b-c570 (card 4484b31b) (#5747)
+- claude/card-5d6f07a5-49e7 (card 5d6f07a5) (#5773)
+- claude/card-f09d8773-6eff-qmz3di (card f09d8773) (#5780)
+- what an agent brings after its job was closed still reaches the chat (#5756)
+- re-run a starved run when the only other reds are summary jobs (#5753)
+- the mock of the browser's socket stops its frames with the socket (#5699)
+- claude/card-428342d9-6a6c-jo0ohw (card 428342d9) (#5698)
+- measure the streaming bench again before calling it red (#5757)
+
+## 2.5.170 — 2026-12-26
+
+### Correzioni
+- **projects** · a changed icon shows within seconds on a loaded machine too (#5720)
+- **release** · a red version PR is re-run once, then closed (#5723)
+
+### Sotto il cofano
+- Video aperti fermi, muti e col primo fotogramma visibile (card 1aa95101) (#5677)
+- claude/card-de1f7edb-f79e (card de1f7edb) (#5711)
+- claude/card-e01c04bb-5eda-zxtbfh (card e01c04bb) (#5712)
+- claude/card-680c2aca-d17d (card 680c2aca) (#5717)
+- bound and retry the Linux webview deps install (#5721)
+- **e2e** · the provider spec leaves the server's default model as it was (#5763)
+- claude/card-c48cd8bb-6acb-44rqcq (card c48cd8bb) (#5673)
+- claude/card-35f3193b-338e-r0qf9g (card 35f3193b) (#5725)
+
+## 2.5.169 — 2026-12-26
+
+### Correzioni
+- **board** · a redelivery replaces the CI shot of the earlier commit (#5687)
+- **usage** · Topics' own processes are never billed to one chat (#5714)
+
+### Sotto il cofano
+- claude/card-a1ba7998-c9d4-p2uu3j (card a1ba7998) (#5686)
+- claude/card-8753d737-c471-m55mtq (card 8753d737) (#5683)
+- claude/card-3f3fe5c6-ea7d-5uzwpq (card 3f3fe5c6) (#5685)
+- claude/card-73f4b264-898f-71dj6b (card 73f4b264) (#5692)
+- claude/card-2ecdc1d6-0459 (card 2ecdc1d6) (#5695)
+- claude/card-c205c23c-bd16-rw7oy0 (card c205c23c) (#5694)
+- claude/card-a2ac8c24-212a-8xwcwr (card a2ac8c24) (#5701)
+- claude/card-a4232e9f-6d71-oaeqct (card a4232e9f) (#5703)
+- claude/card-670c3e54-b44e-h451io (card 670c3e54) (#5684)
+
+## 2.5.168 — 2026-12-25
+
+### Correzioni
+- **browser** · a site's camera and microphone requests ask first (#5629)
+- **e2e** · the reset between spec files drops the cached health list (#5663)
+
+### Sotto il cofano
+- claude/card-ec9cfa8d-c2d9-qsc2cm (card ec9cfa8d) (#5625)
+- claude/card-b8a1dce2-0cc4-3cfjo0 (card b8a1dce2) (#5637)
+- claude/card-e30a1a74-8263-qq4iz4 (card e30a1a74) (#5642)
+- claude/card-22ac9f2a-6bce-cqg0ai (card 22ac9f2a) (#5646)
+- Queued messages are saved even when the browser storage is full (#5644)
+- dopo un guasto di rete una chat archiviata ma viva riprende prima dell'esito del comando (#5651)
+- claude/card-a74a8892-5e78 (card a74a8892) (#5656)
+- claude/card-2aecb557-baae-108f7a (card 2aecb557) (#5659)
+- claude/card-46ca9344-8792-t8pdfj (card 46ca9344) (#5661)
+- claude/card-9bfb831a-0c6f-mgte09 (card 9bfb831a) (#5657)
+- claude/card-2beccf16-b7b0-m5mcqp (card 2beccf16) (#5671)
+- topics/nimble-granite (card c2bd1c06) (#5640)
+- claude/card-c4bb183f-53cc-j2foa6 (card c4bb183f) (#5666)
+- claude/card-c9805651-7524-84x472 (card c9805651) (#5675)
+- claude/card-339a2777-3a43-11fhbv (card 339a2777) (#5672)
+- claude/card-8094c6f1-f0ae-b10z0n (card 8094c6f1) (#5678)
+
+## 2.5.167 — 2026-12-25
+
+### Correzioni
+- **machine-health** · a service up for 10 minutes is not in a crash loop (#5628)
+
+### Sotto il cofano
+- topics/rugged-canary (card 6221856c) (#5598)
+- topics/mindful-hive (card 913d0259) (#5621)
+- topics/frail-ballast (card 0666c573) (#5627)
+
+## 2.5.166 — 2026-12-25
+
+### Correzioni
+- **worktrees** · the cleanup lets go of a folder that only holds files our scripts write again (#5626)
+
+### Sotto il cofano
+- claude/card-55577730-f3d9-xi7ls1 (card 55577730) (#5600)
+
+## 2.5.165 — 2026-12-25
+
+### Novità
+- **worktrees** · Le cartelle dei lavori finiti e già salvati si puliscono da sole: il primo giro avvisa soltanto, poi vanno nel Cestino (#5500)
+
+### Correzioni
+- **native-chat** · a resumed chat gets its checkout back when its folder is occupied (#5530)
+- **files** · text not saved comes back even when a file is read twice at once (#5581)
+- **windows** · Esc cancels a tab drag however short the press (#5593)
+
+### Sotto il cofano
+- claude/card-332ed4ef-196f-iewwhs (card 332ed4ef) (#5532)
+- Train 24/12 (6): nine approved pull requests (#5552)
+- claude/card-8f62e597-0fc3-2vkpn1 (card 8f62e597) (#5541)
+- the app waits for its stylesheet, and a link back within two seconds shows no notice (#5592)
+- claude/card-a8938ac9-9d99-oca17u (card a8938ac9) (#5588)
+- Train 25/12 (8): project folders, closing a chat, cloud limit, faster build (#5590)
+- la chat archiviata ma viva tiene il suo turno, o lo riprende (#5599)
+- claude/card-73238721-1979-nmgimx (card 73238721) (#5609)
+- run the sidebar folder drag tests on WebKit (#5607)
+- **perf** · the all-boards route ceiling clears the slow GitHub runner (#5619)
+- topics/majestic-lyre (card 35f9b839) (#5569)
+- claude/card-0a566fd6-f1f0-0bgjrt (card 0a566fd6) (#5611)
+- **e2e** · sample the archived row long enough for the rows below to close the gap (#5617)
+- Heap probe: a reload keeps the samples taken before it (#5555)
+- topics/primrose-trail (card 00dd5e54) (#5612)
+- the header and foot bars are rounded like the tabs (#5620)
+- **gates** · record the ten files that already outgrew their ceiling on main (#5622)
+- claude/card-8a6718f0-1f4b-1u4lwf (card 8a6718f0) (#5624)
+
+## 2.5.164 — 2026-12-24
+
+### Correzioni
+- **tray** · the icons of a row carry its columns too (#5323)
+- a window reconnecting during a turn replay no longer shows its first pieces twice (#5331)
+- **quiet** · a copy of the database never resends a mail cut mid-send (#5445)
+- **chat** · the translation helper ends with the server that started it (#5455)
+- **security** · the command guard reads more of the shell grammar (#5454)
+- **security** · the Rust command guard reads the same shell grammar (#5470)
+- **e2e** · keep WebKit from recording on a Mac unless asked and unlocked (#5465)
+- **terminal** · wait for a bridge that is still starting (#5493)
+
+### Sotto il cofano
+- claude/card-a8d26d6a-b182-i20kmo (card a8d26d6a) (#5311)
+- claude/card-5c4f9738-bae5-26qjmr (card 5c4f9738) (#5312)
+- claude/card-830891bd-5019-ues44y (card 830891bd) (#5280)
+- claude/card-ab174a6d-2c4f-uf1to2 (card ab174a6d) (#5306)
+- claude/card-98d49ba5-8253 (card 98d49ba5) (#5322)
+- Quarantine sw-navigation-preload.spec.ts until 27/12 (#5315)
+- Train 23/12 F: five reviewed PRs, cloud account choice, questions with pictures, CI governor and test cleanup (#5335)
+- User bar: only you and Topics on the card, system problems in the bell (#5181)
+- claude/card-2604bf7b-8aed-857nc0 (card 2604bf7b) (#5309)
+- **hub** · integration tests remove their temp folders (#5326)
+- Choose the cloud account at every launch by real room, brake only when none can take it (#5296)
+- The cap on hidden projects never drops unsaved work (#5305)
+- Keep the CI governor from waking paused runners while the node is overloaded (#5346)
+- una retrospettiva per ogni lavoro finito, su una copia che non può scrivere (#5299)
+- claude/card-31239fb3-cbb4-pbbv3c (card 31239fb3) (#5353)
+- Disk space: a registry of what fills the disk, measured one entry at a time (#5343)
+- A new chat asks nobody for a signature: only the person's gesture may (#5317)
+- claude/card-e2fa4102-4dc8-8vvycj (card e2fa4102) (#5355)
+- topics/prompt-flock (card 2a064bd3) (#5361)
+- an e2e shard gets 40 minutes, a green merge group is not cut at 25 (#5375)
+- claude/card-899b3856-5c93-lzrops (card 899b3856) (#5363)
+- node-pool: reach the Hetzner API through an ssh forward when the direct connection fails (#5364)
+- claude/card-b5ee95ea-af60-a4xuli (card b5ee95ea) (#5160)
+- merge groups no longer lost with no test failing (#5382)
+- topics/weighty-channel (card bef0f196) (#5372)
+- Train 24/12: ten approved pull requests and a lighter start (#5396)
+- Access gate: align device role checks (#5405)
+- Cloud cards: a session started before a restart is collected again (#5433)
+- claude/card-c3b63d0e-c1c0-gk1axy (card c3b63d0e) (#5404)
+- un messaggio del proprietario senza tag non si perde se nessun altro agente lo prende (#5437)
+- Train 24/12 (2): seven approved pull requests, worktree salvage, disk space and board rules (#5463)
+- claude/card-bd29dda0-d950 (card bd29dda0) (#5450)
+- topics/dreamy-dock (card ac9318f4) (#5377)
+- Service worker: Safari asks the server for a page once, not twice (#5336)
+- Train 24/12 (3): five approved pull requests, address checks, signal guard and contract cases (#5476)
+- refuse an empty agent message before any turn starts (#5464)
+- Menus read on any ground, and say when they go on below their edge (#5443)
+- Put jobs and channels under their project: proposed, confirmed by the person (#5350)
+- renew the KANBAN-76 / WORKTREE-STD-03 pair exception until 2027-01-31 (#5503)
+- claude/card-8177e2a7-8820-shlouv (card 8177e2a7) (#5482)
+- claude/card-3b6e6ac2-e17b-i1fq3l (card 3b6e6ac2) (#5478)
+- the last rules in a normal voice (#5497)
+- Train 24/12 (4): eleven approved pull requests (#5510)
+
+## 2.5.163 — 2026-12-23
+
+### Correzioni
+- **desktop** · the server inside the signed macOS app can start (#5147)
+- an unchanged git status is not sent again because its commit got older (#5223)
+
+### Sotto il cofano
+- Move the launch-orphan case out of the remote-node test (#5137)
+- Titles, judges, plans and the cache keep-alive run in the Rust turn host (#5195)
+- topics/wooly-muse (card 9fc2f5fd) (#5145)
+- claude/card-b1e75300-842e-j70zo1 (card b1e75300) (#5166)
+- Fix delivery-check false alarms and card weight without an idle baseline (#5183)
+- a spawned server keeps the test's temp folder (#5234)
+- Train 23/12 B: eight approved PRs, server, engine and scripts (#5262)
+- Train 23/12 A: nine approved PRs, client and interface (#5261)
+- claude/card-7407d32b-0956-zk7ksu (card 7407d32b) (#5245)
+- A refusal of the API says its reason at once; three tests off the clock (#5274)
+- topics/weary-horse (card 2115cf27) (#5256)
+- Train 23/12 C: eleven reviewed PRs, boards, scheduled jobs, sidebar and the Rust turn host (#5294)
+- dedup-worktree-clones: every file keeps its own mode and mtime (#5272)
+- topics/dusky-orbit (card 86063170) (#5152)
+- ink no longer measures on a self-hosted runner (#5290)
+- Board title rule and before/after: two false matches that lost a card (#5293)
+- topics/lyrical-stag (card 61f9d054) (#5240)
+- steady reload when empty, a field that grows, readable queued answers (#5191)
+- Train 23/12 D: six reviewed PRs and two test cures, chat field, channels, native context and dispatch (#5314)
+
+## 2.5.160 — 2026-12-23
+
+### Prestazioni
+- unchanged file trees answer 304 and repeated git:status frames stop (#5136)
+- do not recompute the sidebar, board counts and inbox on equal data (#5148)
+
+### Sotto il cofano
+- topics/prompt-buffalo (card 162b9a37) (#5045)
+- Override parse5 to 8.1.1 in client and landing (GHSA-wp8c-jm64-5g84) (#5059)
+- topics/royal-stitch (card 89609fdb) (#5042)
+- topics/vigilant-primrose (card 3ac85938) (#5030)
+- topics/fiery-millet (card fa009e72) (#5023)
+- topics/seething-cipher (card ba455dbe) (#5053)
+- Palette filter back in the ink budget's excluded list, judged on its own ceiling (#5069)
+- Chat nativa: un messaggio di soli caratteri di controllo non blocca più la chat (#5068)
+- click-to-ink on a self-hosted node annotates instead of failing the merge group (#5075)
+- una cartella ignorata identica a quella del checkout principale non tiene il worktree (#5076)
+- topics/mammoth-horn (card 8f43b445) (#5046)
+- Release mirror drops stale chunks the release no longer has and copies the generations ledger (#5078)
+- Topics follows new Claude releases: Opus/Sonnet 5.6, live model catalog, same-tier fallbacks (#5067)
+- Composer stops queueing a React update per socket frame (renderer memory) (#5081)
+- topics/global-cascade (card 8aec66f2) (#5031)
+- topics/earthy-hummingbird (card 6570019c) (#5074)
+- topics/primrose-earring (card f69a0e01) (#5022)
+- topics/ashen-tremor (card 1c7fd76b) (#5070)
+- Stop memoized callbacks from retaining old topics maps (renderer memory) (#5088)
+- Unblock the gates: bloat exceptions expiring on 22/12 and the eager bundle ceiling (#5090)
+- **e2e** · the project row cases hold their data and their place (#5074, #5083 groups) (#5093)
+- Count the comment rows per loop turn in the sweep-lag test, not milliseconds (#5094)
+- topics/valiant-muse (card 2e4d42e3) (#4990)
+- topics/orange-flicker (card 81afdcea) (#5051)
+- Saved model choices follow the successor model on every engine (#5083)
+- Train 22/12: eight approved PRs in one merge group (#5103)
+- topics/olden-sigil (card e7c2d05d) (#5099)
+- Show chat images in the desktop shell and stop the false signing-key alarm (#5102)
+- The default model follows the setting live, and the selector recognises chats on the Topics engine (#5113)
+- Native engine: no project file listing, working rules for chats with a project; causes of the three lost Terminal-Bench tasks (#5104)
+- Per-frame topic scans share one topic list per map (#5115)
+- la conferma risponde dal thread e non viene rimandata (#5117)
+- topics/glassy-dawn (card bf70eede) (#5063)
+- Sidebar index: one pass, no copy of the archive at every topic change (#5119)
+- Desktop app: open the card or chat named by a Topics link (#5121)
+- Questions show their pictures large, pinned ones included (#5123)
+- Tell agents to label shell blocks, so the person gets Run (#5118)
+- Model follow: chats and cards reopened after the follow catch up (#5122)
+- run the macOS legs on GitHub's Intel pool, which has runners now (#5131)
+- topics/jagged-poplar (card 4a1601aa) (#5065)
+- Square loader: no allocations per frame (#5133)
+- topics/mercurial-medal (card bf6fad99) (#5125)
+- patch es-toolkit, domutils and postcss-selector-parser (#5146)
+- topics/pure-cairn (card b554cdb1) (#4982)
+- Slow SQLite queries: topic prompt last in the row, no run scans (rebased #5114) (#5134)
+- topics/winter-marsh (card 62adf7a0) (#5091)
+- the sidecar smoke uses macOS only after the merge (#5143)
+- **desktop** · ship the Rust turn host in the macOS package (#5140)
+- topics/bronze-basket (card 899b3856) (#5156)
+- topics/flickering-desert (card 7c11a7b6) (#5144)
+- Desktop release: resolve a short commit before checkout (#5129)
+- CI dynamic server: keep the paid hour on an empty queue, create at once on a deep queue (#5150)
+- time the tool command throttle with the test's own clock (#5173)
+- a pending script-registry save no longer fails the unit shard (#5167)
+- topics/icy-furrow (card 76c69af7) (#4926)
+- topics/pristine-eel (card abcf591b) (#4394)
+- Remove the Bun turn host: native turns run only in Rust (#5142)
+- claude/card-7b1f5079-4b0d-vvc5hr (card 7b1f5079) (#5170)
+
 ## 2.5.153 — 2026-12-21
 
 ### Novità
@@ -134,6 +416,9 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - topics/cheery-bobcat (card 67b79973) (#4512)
 - topics/sepia-ingot (card e1a4c6e4) (#5047)
 - il cancello review_needs_commit accetta un ramo già in main (card 24128ecd) (#4941)
+- topics/malt-hailstone (card 553cbd7d) (#5054)
+- Quarantena del test della firma di public/ che cade su Windows (#5064)
+- topics/helpful-lyre (card 6d5d2aed) (#5034)
 
 ## 2.5.152 — 2026-12-19
 

@@ -249,11 +249,6 @@
       "trascorso",
       "uguale"
     ],
-    "client/src/components/Chat/MessageMetaFooter.tsx": [
-      "contesto",
-      "costo",
-      "parti"
-    ],
     "client/src/components/Chat/ToolCards.tsx": [
       "LspCard",
       "armato"
@@ -329,17 +324,11 @@
       "sondaRef"
     ],
     "client/src/components/Context/CostProbePanel.tsx": [
-      "dollari",
       "milioni"
     ],
     "client/src/components/Dashboard/TimeSeriesChart.tsx": [
       "closest",
       "closestDist"
-    ],
-    "client/src/components/Editor/BreadcrumbNav.tsx": [
-      "BreadcrumbNav",
-      "BreadcrumbNavProps",
-      "BreadcrumbSegment"
     ],
     "client/src/components/Editor/CodeEditor.tsx": [
       "langCompartment",
@@ -354,7 +343,6 @@
     ],
     "client/src/components/Editor/FilePane.tsx": [
       "filename",
-      "handleBreadcrumbOpen",
       "obs"
     ],
     "client/src/components/Git/BranchList.tsx": [
@@ -629,10 +617,6 @@
       "revocaLink",
       "togli"
     ],
-    "client/src/components/Shared/CommandPalette.tsx": [
-      "descBits",
-      "projLabel"
-    ],
     "client/src/components/Shared/MorphText.test.tsx": [
       "sorgente"
     ],
@@ -678,32 +662,6 @@
     "client/src/components/Shared/Toast.tsx": [
       "dur"
     ],
-    "client/src/components/Shared/Tooltip.tsx": [
-      "APERTURA_MS",
-      "CHIUSURA_MS",
-      "MARGINE_FINESTRA",
-      "STACCO",
-      "apri",
-      "centro",
-      "chiudi",
-      "sopra",
-      "sotto"
-    ],
-    "client/src/components/Shared/TooltipDelegate.tsx": [
-      "APERTURA_MS",
-      "CHIUSURA_MS",
-      "MARGINE_FINESTRA",
-      "STACCO",
-      "Stato",
-      "centro",
-      "fuoriPortata",
-      "osservatore",
-      "restituisci",
-      "sopra",
-      "sospeso",
-      "sotto",
-      "testo"
-    ],
     "client/src/components/Sidebar/MobileChromeBar.tsx": [
       "ALTEZZA",
       "BottoneFila",
@@ -736,7 +694,6 @@
       "uscente"
     ],
     "client/src/components/Sidebar/PresencePopover.tsx": [
-      "LARGHEZZA",
       "pannello"
     ],
     "client/src/components/Sidebar/TopicTree.tsx": [
@@ -3402,10 +3359,7 @@
     "server/mcp/topics-mcp-server.test.ts": [
       "MODIFICANO",
       "SOLA_LETTURA",
-      "chiamate",
-      "gambe",
-      "invisibile",
-      "subito"
+      "invisibile"
     ],
     "server/providers/acp-jcode-model.integration.test.ts": [
       "CHIESTI",
@@ -3943,7 +3897,6 @@
     "server/routes/public-profile.ts": [
       "cifra",
       "compatto",
-      "mostraCosto",
       "sparklineSvg"
     ],
     "server/routes/push.test.ts": [
@@ -3992,8 +3945,7 @@
     ],
     "server/routes/tasks-land.ts": [
       "aperti",
-      "capturaConsegna",
-      "elenco"
+      "capturaConsegna"
     ],
     "server/routes/tasks-reap.ts": [
       "capturaConsegna",
@@ -4369,13 +4321,11 @@
     "server/services/profile-banner.test.ts": [
       "benFormato",
       "errori",
-      "senzaIncerte",
       "testo"
     ],
     "server/services/profile-banner.ts": [
       "TEMI",
       "celle",
-      "costo",
       "riquadri"
     ],
     "server/services/profile-stats.test.ts": [
@@ -5473,10 +5423,6 @@
     "shared/ws-handshake.ts": [
       "formatZodIssues"
     ],
-    "tests/e2e/add-menu.spec.ts": [
-      "kbds",
-      "sovrapposti"
-    ],
     "tests/e2e/banner-action-subtask.spec.ts": [
       "EPICA",
       "chiamato",
@@ -6001,11 +5947,7 @@
       "nuovo",
       "riga"
     ],
-    "tests/e2e/file-explorer-panels.spec.ts": [
-      "breadcrumb"
-    ],
     "tests/e2e/file-explorer.spec.ts": [
-      "breadcrumb",
       "newfileItem",
       "newfileTabContainer",
       "newfileTabSpan",
@@ -6480,7 +6422,6 @@
       "Rett",
       "comandoDi",
       "dopo",
-      "figli",
       "misure",
       "nomi",
       "opacita",

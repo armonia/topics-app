@@ -89,11 +89,18 @@ function tierOfRow(row: AttentionSnapshot): AttentionLevel | null {
   return null;
 }
 
+/** Is the row lit: a person has something to look at (`SubjectAttention.lit`)? */
+function isLitRow(row: AttentionSnapshot): boolean {
+  if (!row.lit) return false;
+  const tier = tierOfRow(row);
+  return tier === 'needs-you' || tier === 'done' || tier === 'error';
+}
+
 /** One subject, read from its row (or from nothing: idle). */
 export function attentionOfRow(row: AttentionSnapshot | undefined, subject = row?.subject ?? ''): SubjectAttention {
   if (!row) return idle(subject);
   const tier = tierOfRow(row);
-  const lit = row.lit && (tier === 'needs-you' || tier === 'done' || tier === 'error');
+  const lit = isLitRow(row);
   return {
     subject,
     tier,
@@ -115,6 +122,26 @@ export function attentionOfRow(row: AttentionSnapshot | undefined, subject = row
 /** `attentionOf(subject)` of design section 2.3, over a set of rows. */
 export function attentionOf(rows: AttentionRows, subject: string): SubjectAttention {
   return attentionOfRow(rows.get(subject), subject);
+}
+
+let litOf: AttentionRows = new Map();
+let lit: AttentionRows = litOf;
+
+/**
+ * Only the lit rows, and the SAME map while none of them changed. Most frames
+ * move the background work of a chat that is not lit: a surface that draws lit
+ * rows only (the sidebar's badges, the board counts) reads this and does not
+ * recompute on them. Same rows in another order is a new map: some callers draw
+ * them in order.
+ */
+export function litAttentionRows(rows: AttentionRows): AttentionRows {
+  if (rows === litOf) return lit;
+  const next = [...rows].filter(([, row]) => isLitRow(row));
+  const before = [...lit];
+  const same = next.length === before.length && next.every(([subject, row], i) => before[i][0] === subject && before[i][1] === row);
+  litOf = rows;
+  if (!same) lit = new Map(next);
+  return lit;
 }
 
 /** The lit tier of a subject, or null: the fill of a tab or a row. */
@@ -385,6 +412,11 @@ function postSeen(items: readonly AttentionSeenItem[]): void {
 /** Every row: for the surfaces that walk many subjects (the tab bar, the sidebar, the rollups). */
 export function useAttentionRows(): AttentionRows {
   return useAttentionStore((s) => s.rows);
+}
+
+/** The lit rows only. Re-renders when one of them changes, not on every frame. */
+export function useLitAttentionRows(): AttentionRows {
+  return useAttentionStore((s) => litAttentionRows(s.rows));
 }
 
 /** One subject. Re-renders only when that subject's row changes. */

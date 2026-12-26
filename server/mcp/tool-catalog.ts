@@ -1,5 +1,5 @@
 /** The tool list every profile is filtered from: names, descriptions and input schemas the models read. */
-import { HUMAN_ASK_CLASS_SCHEMA } from "../../shared/ask-class";
+import { HUMAN_ASK_CLASS_SCHEMA, USER_ASK_CLASS_SCHEMA } from "../../shared/ask-class";
 import { mcpBrowserTools, type McpToolAnnotations } from "../browser-tool-spec";
 import { PREVIEW_RULE, RECOMMENDED_OPTION_RULE, REVIEW_CARD_RULE, TASK_STATUSES } from "../../shared/board";
 import { GOAL_STEP_STATUSES } from "../../shared/types";
@@ -7,9 +7,11 @@ import { OUTBOUND_TOOLS } from "./outbound-tools";
 import { COMMAND_TOOLS } from "./command-tools";
 import { SCHEDULE_TOOLS } from "./schedule-tools";
 import { MAIL_TOOLS } from "./mail-read-tools";
+import { BIG_CARD_TOOLS } from "./big-card-tools";
 import { BIND_LOOPBACK_NOTE, runScriptBindNote } from "../../shared/background-work";
 import { SHOW_VIEW_TOOL } from "./view-tools";
 import { PHONE_TEST_TOOL } from "./phone-tools";
+import { CLOSE_STATE_TOOLS } from "./close-state-tools";
 
 /**
  * L'annotazione dei tool che LEGGONO e basta.
@@ -239,7 +241,7 @@ export const TOOLS = [
   {
     name: "list_tasks",
     description:
-      "List Kanban board tasks for THIS session's project. Optionally filter by status. Pass scope='all' for the flat cross-project feed (each row shows its project). SUBTASKS ARE INCLUDED: a nested checklist step is listed like any other row, marked `step of=<parent id>` so you can tell it from a card. A step you inherited from a previous attempt on the same task shows up here too, in todo. Row ids feed get_task / update_task / comment_task.",
+      "List Kanban board tasks for THIS session's project, one short row each: 8-character id, status, title, machine (@name) and why it waits. Filter by status and/or query (text in title or description, or an id). Pass scope='all' for every project. SUBTASKS ARE INCLUDED, marked `step of=<parent id>`. A long board is cut and the last line says how many are left out. The short id feeds get_task / update_task / comment_task / review_task.",
     inputSchema: {
       type: "object",
       properties: {
@@ -249,6 +251,7 @@ export const TOOLS = [
         // `TASK_STATUSES` e non è ricopiata: una copia a mano è la prossima a
         // restare indietro.
         status: { type: "string", enum: [...TASK_STATUSES], description: "Optional filter: backlog | todo | in_progress | review | done." },
+        query: { type: "string", description: "Optional text filter: matches title, description, or the start of the id." },
         scope: { type: "string", description: "'project' (default — this session's project) or 'all' (every project)." },
       },
     },
@@ -262,6 +265,7 @@ export const TOOLS = [
       type: "object",
       properties: {
         text: { type: "string", description: "Task title / one-line description." },
+        cure_repo: { type: "string", description: "For a fault (a broken CI job, a runner): the repo that holds the cure (owner/name or project folder). The card is born on that project, and the same fault reported again joins it." },
         description: { type: "string", description: "Optional longer body." },
         priority: { type: "number", description: "0–4 (default 2)." },
         assignee: { type: "string", description: "Optional agent/person to assign." },
@@ -272,7 +276,7 @@ export const TOOLS = [
         bar: { type: "string", description: "Executable acceptance bar: the check that says the work is done (a command or a test). A card without it is flagged incomplete." },
         auto_merge_intent: { type: "string", enum: ["no"], description: "Per-card automatic merge: no = the card stays in review even if the board switch is on. Omit to follow the board. Turning it on (yes) is a person's gesture, not an agent's." },
         allow_duplicate: { type: "boolean", description: "Set true to open the card even though an existing one says the same thing (the board answers 409 with the twin's id otherwise). Only after reading that card and deciding it is a different job." },
-        blocked_by_task_id: { type: "string", description: "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too." },
+        blocked_by_task_id: { type: "string", description: "A future step is a card with this set, not a promise in a comment: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too." },
         requires: { type: "array", items: { type: "string" }, description: "What the card needs from the machine that runs it (MACHINE-20): tokens os:macos|os:linux|os:windows, tool:<name>, secret:<name>. An empty list declares it needs nothing in particular, so the dispatcher stops reading its text for this machine's paths. Omit when unsure." },
       },
       required: ["text"],
@@ -285,7 +289,7 @@ export const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        task_id: { type: "string", description: "Task id from list_tasks." },
+        task_id: { type: "string", description: "Task id from list_tasks (the 8-character short id works)." },
       },
       required: ["task_id"],
     },
@@ -333,6 +337,7 @@ export const TOOLS = [
       type: "object",
       properties: {
         question: { type: "string", description: "The question, one or two sentences, self-contained: the person may read it hours later." },
+        class: USER_ASK_CLASS_SCHEMA,
         images: QUESTION_IMAGES_PROPERTY,
         options: {
           type: "array",
@@ -349,7 +354,7 @@ export const TOOLS = [
           },
         },
       },
-      required: ["question"],
+      required: ["question", "class"],
     },
     annotations: MODIFICA,
   },
@@ -387,6 +392,7 @@ export const TOOLS = [
     },
     annotations: MODIFICA,
   },
+  ...CLOSE_STATE_TOOLS,
   {
     name: "update_task",
     description:
@@ -394,7 +400,7 @@ export const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        task_id: { type: "string", description: "Task id from list_tasks." },
+        task_id: { type: "string", description: "Task id from list_tasks (the 8-character short id works)." },
         status: { type: "string", enum: [...TASK_STATUSES], description: "backlog | todo | in_progress | review — plus done, but ONLY on subtask steps of your assigned task." },
         summary: {
           type: "string",
@@ -418,7 +424,7 @@ export const TOOLS = [
             "WITH a delivery (status='review'): the question the PERSON has to answer or the thing they have to see. Leave it out when there is nothing to decide.",
         },
         human_ask_class: HUMAN_ASK_CLASS_SCHEMA,
-        blocked_by_task_id: { type: "string", description: "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too." },
+        blocked_by_task_id: { type: "string", description: "A future step is a card with this set, not a promise in a comment: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too." },
         requires: { type: "array", items: { type: "string" }, description: "What the card needs from the machine that runs it (MACHINE-20): tokens os:macos|os:linux|os:windows, tool:<name>, secret:<name>. An empty list declares it needs nothing in particular, so the dispatcher stops reading its text for this machine's paths. Omit when unsure." },
       },
       required: ["task_id"],
@@ -442,6 +448,22 @@ export const TOOLS = [
     annotations: MODIFICA,
   },
   ...MAIL_TOOLS,
+  ...BIG_CARD_TOOLS,
+  {
+    name: "hand_card_to_person",
+    description:
+      "Use ONLY when the person, in this chat, says they will do a card (or one step of it) themselves (\"questa la faccio io\"). `quote` is their sentence, verbatim: it stays on the card. Without `step` the whole card is theirs and every automation stops, the running agent included; files and branch stay. You cannot give anything back to the AI: that is their gesture on the card.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        task_id: { type: "string", description: "Task id from list_tasks (the 8-character short id works)." },
+        quote: { type: "string", description: "The person's own words, verbatim." },
+        step: { type: "string", enum: ["work", "review", "approval", "conflict"], description: "Only when they named one step." },
+      },
+      required: ["task_id", "quote"],
+    },
+    annotations: MODIFICA,
+  },
   {
     name: "label_task",
     description:
@@ -449,7 +471,7 @@ export const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        task_id: { type: "string", description: "Task id from list_tasks." },
+        task_id: { type: "string", description: "Task id from list_tasks (the 8-character short id works)." },
         labels: {
           type: "array",
           items: { type: "string" },
@@ -467,13 +489,29 @@ export const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        task_id: { type: "string", description: "Task id from list_tasks." },
+        task_id: { type: "string", description: "Task id from list_tasks (the 8-character short id works)." },
         content: { type: "string", description: "Markdown comment body — or, with `options`, the one-line question." },
         options: { type: "array", items: { type: "string" }, description: `Answer choices for a human decision (renders quick-reply buttons on the board card). Omit for a plain comment. ${RECOMMENDED_OPTION_RULE}` },
         media: { type: "array", items: { type: "string" }, description: "Absolute file paths to attach (screenshots, artifacts you produced) — rendered inline on the board." },
         mentions: { type: "array", items: { type: "string" }, description: "Optional @-mentions." },
+        for_person: { type: "boolean", description: "True when the person must read this: an answer to them, a request written in prose, or a review that sends the card back. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details»." },
       },
       required: ["task_id", "content"],
+    },
+    annotations: MODIFICA,
+  },
+  {
+    name: "review_task",
+    description:
+      "Give the verdict on a card that is in REVIEW: merge it, or send it back with the reason. Use this instead of calling the board's REST API. It runs the same checks as the board (red checks, the person's sight-ok, the delivery) and signs as this session; a refusal says what is missing and there is no force. Only when the person asked you to review or to decide: the verdict is theirs.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        task_id: { type: "string", description: "Card id, full or the 8-character short one." },
+        decision: { type: "string", enum: ["merge", "send_back"], description: "merge: accept and land its code. send_back: return it to the agent." },
+        reason: { type: "string", description: "Why. Required with send_back; written on the card." },
+      },
+      required: ["task_id", "decision"],
     },
     annotations: MODIFICA,
   },
@@ -571,7 +609,7 @@ export const TOOLS = [
   {
     name: "ask_user_question",
     description:
-      "Ask the HUMAN a multiple-choice question IN THIS CHAT and BLOCK until they answer — the reply comes back to you as this tool's result, no new user message. Use it when you need a decision to proceed (which approach, which option, yes/no with context) and want a clickable panel instead of a free-text prompt. Renders natively in the chat thread: each question shows its options as buttons plus an always-present 'Other' free-text. 1–4 questions per call, 2–4 options each. This is the in-chat panel — it is NOT the board quick-reply (that's comment_task with options). Prefer this over asking in prose when the answer is a choice.",
+      "Ask the HUMAN a multiple-choice question IN THIS CHAT and BLOCK until they answer — the reply comes back to you as this tool's result, no new user message. Use it when you need a decision to proceed (which approach, which option, yes/no with context) and want a clickable panel instead of a free-text prompt. Renders natively in the chat thread: each question shows its options as buttons plus an always-present 'Other' free-text. 1–4 questions per call, 2–4 options each. This is the in-chat panel — it is NOT the board quick-reply (that's comment_task with options). Prefer this over asking in prose when the answer is a choice. Every question must be SELF-CONTAINED: the person may read only the panel, and text you wrote before the call may never appear in the chat. Never point at it («the four points», «the plan above»): write what you mean inside the question and its options.",
     inputSchema: {
       type: "object",
       properties: {
@@ -581,7 +619,8 @@ export const TOOLS = [
           items: {
             type: "object",
             properties: {
-              question: { type: "string", description: "The question text shown to the human." },
+              question: { type: "string", description: "The question text shown to the human, self-contained: what is being decided, without referring to any text outside the panel." },
+              class: USER_ASK_CLASS_SCHEMA,
               header: { type: "string", description: "Very short label/category (≤12 chars) shown above the question." },
               multiSelect: { type: "boolean", description: "Allow selecting more than one option (default false = single choice)." },
               images: QUESTION_IMAGES_PROPERTY,
@@ -598,6 +637,11 @@ export const TOOLS = [
                       type: "boolean",
                       description: "Mark THE option you'd pick — at most one per question. It renders as a 'consigliato' chip next to the label; it does NOT preselect anything, the human still chooses. Use it whenever you have a view: hiding your recommendation doesn't make the choice freer, it makes it slower.",
                     },
+                    enable_job_ids: {
+                      type: "array",
+                      items: { type: "string" },
+                      description: "Scheduled job ids (full ids) that picking THIS option switches on. The panel lists each with name, time and recipient before the click; the server switches them on in the person's name, only as they were when you asked (change a job BEFORE asking, never after). The only way to switch on a job you are refused. Never on a 'no' or 'later' option.",
+                    },
                     approve_task_ids: {
                       type: "array",
                       items: { type: "string" },
@@ -608,7 +652,7 @@ export const TOOLS = [
                 },
               },
             },
-            required: ["question", "options"],
+            required: ["question", "class", "options"],
           },
         },
       },
@@ -726,7 +770,7 @@ export const TOOLS = [
         machine: {
           type: "string",
           enum: ["local", "node"],
-          description: "Where the child runs. Omit it: a working directory of this machine (the server's own checkout, its data folder, /tmp) or a prompt that names 127.0.0.1 stays here, anything else may go to a paired node. 'local' forces this machine; 'node' asks for a paired node even from one of those places.",
+          description: "Where the child runs. Omit it: a working directory of this machine (the server's own checkout, its data folder, /tmp) or a prompt that names 127.0.0.1 stays here, anything else may go to a paired node. 'local' forces this machine; 'node' asks for a paired node even from one of those places, and even when the prompt only mentions something of this machine; it never starts here instead: the call is refused with the reason (a `gh` command, isolation 'worktree', runtime 'claude-code', no node taking the run).",
         },
         runtime: {
           type: "string",

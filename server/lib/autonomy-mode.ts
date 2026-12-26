@@ -73,6 +73,12 @@ export function permissionModeForAutonomy(level: string | null | undefined): str
       return "plan";
     case "auto-apply":
       return "acceptEdits";
+    case "review":
+      // «Approva per me»: the CLI must ASK for everything that is not read-only
+      // (Bash included, which acceptEdits lets through unseen), because every
+      // request goes to the reviewer on the permission channel, which answers
+      // allow / deny / flag. Reads never reach it.
+      return "default";
     case "yolo":
       return "bypassPermissions";
     default:

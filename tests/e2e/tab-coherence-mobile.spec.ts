@@ -181,7 +181,7 @@ test.describe("Le tre facce di una tab, sullo schermo dove collassano in una", (
     // l'utente.
     await page.getByText(`E2E-Sel-Scelta-${stamp}`).first().click({ timeout: 15000 });
     await page.waitForTimeout(1200);
-    const riapri = page.getByRole("button", { name: /Toggle sidebar|Expand sidebar/i }).first();
+    const riapri = page.getByRole("button", { name: /Apri la colonna|Mostra o nascondi la colonna/i }).first();
     await riapri.click({ timeout: 8000 });
     await expect
       .poll(async () => (await colonna.boundingBox())?.width ?? 0, { timeout: 15000 })
@@ -260,12 +260,13 @@ test.describe("Le tre facce di una tab, sullo schermo dove collassano in una", (
       // first, it lives under a different parent, and anchoring on it filtered
       // every real topic row away. The measurement then had nothing to measure
       // and the test read as a layout regression, which it was not.
-      // A topic row sits in a wrapper of its own: then the siblings are the
-      // wrappers, and the shared parent is one level up.
+      // A topic row sits in wrappers of its own (one for the row, one for the
+      // cards under it): then the siblings are the wrappers, and the shared
+      // parent is the first element above that holds more than this row.
       const perParent = new Map<Element, Element[]>();
       for (const e of candidate) {
-        const own = e.parentElement;
-        const p = own && own.children.length === 1 ? own.parentElement : own;
+        let p = e.parentElement;
+        while (p && p !== root && p.children.length === 1) p = p.parentElement;
         if (!p) continue;
         perParent.set(p, [...(perParent.get(p) ?? []), e]);
       }

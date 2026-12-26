@@ -29,10 +29,11 @@ import { goToApp, openTopic } from "./helpers";
 import { createTopic, deleteTopic, patchTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { seedMessage } from "./helpers/seed-messages";
 import { E2E_BASE } from "./helpers/test-server";
+import { videoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
 // File level: `video` forces a new worker, so it cannot sit inside a describe.
-test.use({ serviceWorkers: "block", viewport: { width: 784, height: 700 }, video: { mode: "on", size: { width: 784, height: 700 } } });
+test.use({ serviceWorkers: "block", viewport: { width: 784, height: 700 }, video: videoIfAllowed({ mode: "on", size: { width: 784, height: 700 } }) });
 
 let removeCli: (() => void) | null = null;
 

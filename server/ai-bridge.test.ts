@@ -262,7 +262,7 @@ describe("ai-bridge daemon", () => {
     const c = await connect();
     const id = "topic:killtalk";
     // Prints on SIGTERM, then exits a beat later.
-    const script = "trap 'echo last-words; sleep 0.3; exit 0' TERM; while :; do sleep 0.05; done";
+    const script = "trap 'echo last-words; sleep 0.3; exit 0' TERM; while [ -e \"$PWD\" ] && kill -0 $PPID 2>/dev/null; do sleep 0.05; done";
     c.send({ type: "spawn", id, cliPath: "/bin/sh", args: ["-c", script], cwd: storeDir, env: {} });
     await c.next((m) => m.type === "spawned" && m.id === id);
     await new Promise((r) => setTimeout(r, 150)); // let the trap be installed

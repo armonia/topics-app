@@ -1,3 +1,5 @@
+import { useContext } from 'react';
+import { LevelFrameContext } from '../Shared/levelFrameContext';
 import { AUTO } from './providerFormat';
 import { Select } from '../Shared/Select';
 
@@ -32,11 +34,18 @@ export function SettingSelect({
   // `flex-wrap` + `min-w-0`: a 390px la riga etichetta+controllo non ci sta in
   // orizzontale, e senza il ritorno a capo il pannello guadagnava una barra di
   // scorrimento laterale.
+  //
+  // In a menu of the `list` width (320) the rows are a column of a form: every
+  // choice the same width, so on the same x, its text on a second line rather
+  // than cut, and the gloss under the row. Left to their content, two choices of
+  // five fell under their label, each with a width of its own.
+  const inMenu = useContext(LevelFrameContext).width === 'list';
+  const gloss = hint && <span className={`text-mini text-app-text-muted break-words${inMenu ? ' basis-full' : ''}`}>{hint}</span>;
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-1">
       <span className="flex min-w-0 flex-col">
         <span className="text-compact text-app-text">{label}</span>
-        {hint && <span className="text-mini text-app-text-muted break-words">{hint}</span>}
+        {!inMenu && gloss}
       </span>
       <Select
         ariaLabel={label}
@@ -44,9 +53,11 @@ export function SettingSelect({
         align="right"
         value={value ?? AUTO}
         onChange={(v) => onChange(v === AUTO ? null : v)}
-        className="max-w-full flex-shrink-0 min-w-35"
+        className={inMenu ? 'w-56 flex-shrink-0' : 'max-w-full flex-shrink-0 min-w-35'}
+        wrap={inMenu}
         options={[{ value: AUTO, label: autoLabel }, ...options]}
       />
+      {inMenu && gloss}
     </div>
   );
 }

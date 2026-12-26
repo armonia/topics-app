@@ -1,3 +1,4 @@
+import '../../lib/i18n-settings-words';
 import { type AppBehaviorSettings } from '../../lib/api';
 import { BehaviorToggle } from './BehaviorToggle';
 

@@ -3,7 +3,7 @@
 //! their targets, and heredocs, whose bodies are read at the next newline.
 
 use crate::shell_lexer::{is_meta, Scanner, Word};
-use crate::shell_parser::Redirect;
+use crate::shell_parser::{HeredocBody, Redirect};
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -134,9 +134,9 @@ pub(crate) fn assignment_eq(text: &str) -> Option<usize> {
 
 pub(crate) struct Lexer<'a> {
     pub sc: Scanner<'a>,
-    /// Heredocs waiting for the next newline: id, delimiter, strip tabs.
-    pub pending: Vec<(usize, String, bool)>,
-    pub bodies: HashMap<usize, String>,
+    /// Heredocs waiting for the next newline: id, delimiter, strip tabs, quoted delimiter.
+    pub pending: Vec<(usize, String, bool, bool)>,
+    pub bodies: HashMap<usize, HeredocBody>,
     pub next_heredoc: usize,
     pub peeked: Option<Token>,
     pub current: Tk,
@@ -166,10 +166,11 @@ impl<'a> Lexer<'a> {
     }
 
     pub(crate) fn consume_heredocs(&mut self) {
-        for (id, delim, strip) in std::mem::take(&mut self.pending) {
+        for (id, delim, strip, quoted) in std::mem::take(&mut self.pending) {
             let start = self.sc.pos;
             let end = self.sc.skip_heredoc_body(&delim, strip, false, false);
-            self.bodies.insert(id, self.sc.src[start..end].to_string());
+            let expansions = if quoted { Vec::new() } else { self.sc.heredoc_expansions(start, end) };
+            self.bodies.insert(id, (self.sc.src[start..end].to_string(), expansions));
         }
     }
 
@@ -310,13 +311,14 @@ impl<'a> Lexer<'a> {
     pub(crate) fn heredoc(&mut self, start: usize, strip: bool) -> Token {
         self.sc.skip_spaces();
         let target = self.sc.pos;
-        let delim = if self.sc.pos >= self.sc.end || self.sc.b[self.sc.pos] != b'#' { self.sc.heredoc_delimiter().0 } else { String::new() };
+        let (delim, quoted) = if self.sc.pos >= self.sc.end || self.sc.b[self.sc.pos] != b'#' { self.sc.heredoc_delimiter() } else { (String::new(), false) };
         let mut t = Token::new(Tk::Redirect, start, self.sc.pos);
-        let mut r = Redirect { target: None, content: None, heredoc: None };
+        let mut r = Redirect::new(if strip { "<<-" } else { "<<" });
+        r.quoted = quoted;
         if self.sc.pos > target {
             let id = self.next_heredoc;
             self.next_heredoc += 1;
-            self.pending.push((id, delim.clone(), strip));
+            self.pending.push((id, delim.clone(), strip, quoted));
             r.heredoc = Some(id);
             r.content = Some(delim.clone());
             r.target = Some(Word { text: self.sc.src[target..self.sc.pos].to_string(), value: delim, parts: None });
@@ -325,10 +327,10 @@ impl<'a> Lexer<'a> {
         t
     }
 
-    pub(crate) fn redirect_target(&mut self, op: &str, start: usize) -> Token {
+    pub(crate) fn redirect_target(&mut self, op: &'static str, start: usize) -> Token {
         self.sc.skip_spaces();
         let target = self.sc.pos;
-        let mut r = Redirect { target: None, content: None, heredoc: None };
+        let mut r = Redirect::new(op);
         let nc = if self.sc.pos < self.sc.end { self.sc.b[self.sc.pos] } else { 0 };
         let plain = !matches!(op, "<<<" | "&>" | "&>>");
         if plain && matches!(nc, b'<' | b'>') && self.sc.pos + 1 < self.sc.end && self.sc.b[self.sc.pos + 1] == b'(' {
@@ -389,7 +391,13 @@ impl<'a> Lexer<'a> {
                 let digits = v.bytes().all(|c| c.is_ascii_digit());
                 let var = v.len() > 2 && v.starts_with('{') && v.ends_with('}');
                 if digits || var {
-                    return self.redirection(start);
+                    let mut t = self.redirection(start);
+                    if let Some(r) = t.redirect.as_mut() {
+                        r.named = var;
+                        // A number too long to hold is some descriptor other than 0, 1 or 2.
+                        r.fd = digits.then(|| v.parse().unwrap_or(u64::MAX));
+                    }
+                    return t;
                 }
             }
         }

@@ -5,6 +5,7 @@
  * same grid template, so the cells line up across groups. A click on a row
  * opens the task drawer, like a card does.
  */
+import '../../lib/i18n-board-words';
 import { ArrowDown, ArrowUp, ClipboardList, Copy, GitBranch, GitPullRequest, Link as LinkIcon, MessageSquare, SquareKanban, type LucideIcon } from 'lucide-react';
 import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { WorkflowColumn } from '../../../../shared/workflow';
@@ -135,7 +136,7 @@ export function BoardTable({ tasks, columns, groups, levels, collapsed, onToggle
           <StatusIcon status={task.status} />
           <span className="truncate text-app-text-secondary">{column ? columnLabel(column) : STATUS_LABEL[task.status]}</span>
         </span>
-        {showProject && <span role="cell" data-col="project" className={`flex ${CELL} text-app-text-secondary`} title={projectName}>
+        {showProject && <span role="cell" data-col="project" className={`flex ${CELL} text-app-text-secondary`}>
           <ProjectGlyph projectId={task.projectId} path={pathById.get(task.projectId)} />
           <span className={`truncate ${layout.wideOnly}`}>{projectName}</span>
         </span>}

@@ -8,6 +8,7 @@ import type { Pane, PaneType } from '../../../types';
 import { generateUUID } from '../../../utils/uuid';
 import { TAB_PANELS, type TabTarget } from '../../../../../shared/tab-link';
 import { parseUtilityPanelType } from './utilityPanelId';
+import { projectRootOf } from '../../projectRoots';
 
 /**
  * Where a pane type can be added from via a tab bar's `+` menu.
@@ -77,6 +78,9 @@ export const PANE_CONFIG: Partial<Record<PaneType, PaneConfig>> = {
   // The hub's feature map (HUBBR-18): opened from System and the palette only,
   // never from the «+» nor from a row of its own in the sidebar.
   'system-page': { icon: 'Stethoscope',   label: 'Sistema', color: '#0066ff', singleton: true }, // allow-italian: a tab title the pane store keeps, like every label above
+  // The files of this computer (HOME-FILE-07) and one of them. Named after the computer in front of the person.
+  'home-files':  { icon: 'HardDrive',     label: /mac/i.test(globalThis.navigator?.platform ?? '') ? 'File del Mac' : 'File del computer', color: '#0066ff', singleton: true, addableScopes: ['standalone'] }, // allow-italian: a tab title the pane store keeps, like every label above
+  'home-file':   { icon: 'FileText',      label: 'File',         color: '#f59e0b' },
   features:      { icon: 'Blocks',        label: 'Funzionalità', color: '#0066ff', singleton: true }, // allow-italian: a tab title the pane store keeps, like every label above
 };
 
@@ -117,7 +121,8 @@ export function getPaneConfig(type: PaneType): PaneConfig {
 
 export function createPaneId(type: PaneType, key?: string): string {
   if (type === 'chat' && key) return `chat:${key}`;
-  if (type === 'project' && key) return `project:${encodeURIComponent(key)}`;
+  // A worktree is never a project: whoever asks for its window gets its project's.
+  if (type === 'project' && key) return `project:${encodeURIComponent(projectRootOf(key))}`;
   if (type === 'browser' && key) return `browser:${key}`;
   if (type === 'terminal' && key) return `terminal:${key}`;
   // Use the polyfilled helper so non-secure contexts (HTTP dev servers,
@@ -415,6 +420,12 @@ const KNOWN_PANE_PREFIXES = [
   'draft:',
   'chat:',
   'process-log:',
+  // A project's own tabs, when one is moved to a window of its own (WINDOW-06).
+  'file:',
+  'files:',
+  'git:',
+  'kanban:',
+  'dashboard:',
   '__',
 ];
 

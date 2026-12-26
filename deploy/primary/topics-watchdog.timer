@@ -1,0 +1,8 @@
+[Unit]
+Description=Every minute, check the Topics primary
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=1min
+AccuracySec=5s
+[Install]
+WantedBy=timers.target

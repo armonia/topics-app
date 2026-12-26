@@ -1,0 +1,1168 @@
+{
+ "POST create with a command but no token": {
+  "request": "POST /api/terminal/sessions",
+  "status": 401,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "unauthorized"
+  }
+ },
+ "POST create a terminal": {
+  "request": "POST /api/terminal/sessions",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "claudeSessionId": null,
+   "command": "cat",
+   "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "cwd": "<scratch>",
+   "id": "<uuid>",
+   "name": "contract one",
+   "type": "shell"
+  }
+ },
+ "POST create through the older path": {
+  "request": "POST /api/terminal/create",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "claudeSessionId": null,
+   "command": "cat",
+   "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "cwd": "<scratch>",
+   "id": "<uuid>",
+   "name": "contract two",
+   "type": "shell"
+  }
+ },
+ "POST the older path with a command but no token": {
+  "request": "POST /api/terminal/create",
+  "status": 401,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "unauthorized"
+  }
+ },
+ "POST create a shell": {
+  "request": "POST /api/terminal/sessions",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "claudeSessionId": null,
+   "command": "/bin/sh",
+   "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "cwd": "<scratch>",
+   "id": "<uuid>",
+   "name": "contract shell",
+   "type": "shell"
+  }
+ },
+ "GET roster after the creations": {
+  "request": "GET /api/terminal/sessions",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   {
+    "busy": "<boolean>",
+    "claudeSessionId": null,
+    "clients": 0,
+    "command": "cat",
+    "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+    "cwd": "<scratch>",
+    "id": "<uuid>",
+    "name": "contract",
+    "parentSessionKey": null,
+    "type": "shell"
+   },
+   {
+    "busy": "<boolean>",
+    "claudeSessionId": null,
+    "clients": 0,
+    "command": "cat",
+    "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+    "cwd": "<scratch>",
+    "id": "<uuid>",
+    "name": "contract",
+    "parentSessionKey": null,
+    "type": "shell"
+   },
+   {
+    "busy": "<boolean>",
+    "claudeSessionId": null,
+    "clients": 0,
+    "command": "/bin/sh",
+    "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+    "cwd": "<scratch>",
+    "id": "<uuid>",
+    "name": "contract",
+    "parentSessionKey": null,
+    "type": "shell"
+   }
+  ]
+ },
+ "GET the terminal api has no root": {
+  "request": "GET /api/terminal",
+  "status": 404,
+  "headers": {
+   "content-type": "text/plain;charset=utf-8"
+  },
+  "body": "Not Found"
+ },
+ "POST send without a token": {
+  "request": "POST /api/terminal/sessions/<uuid>/send",
+  "status": 401,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "unauthorized"
+  }
+ },
+ "POST send to no terminal": {
+  "request": "POST /api/terminal/sessions/<uuid>/send",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Terminal session not found"
+  }
+ },
+ "POST send nothing": {
+  "request": "POST /api/terminal/sessions/<uuid>/send",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "No input provided"
+  }
+ },
+ "POST send a line": {
+  "request": "POST /api/terminal/sessions/<uuid>/send",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "pasted": false,
+   "sent": 14
+  }
+ },
+ "GET buffer after the line": {
+  "request": "GET /api/terminal/sessions/<uuid>/buffer",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "buffer": "contract-line\r\ncontract-line\r\n",
+   "id": "<uuid>"
+  }
+ },
+ "GET buffer without a token": {
+  "request": "GET /api/terminal/sessions/<uuid>/buffer",
+  "status": 401,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "unauthorized"
+  }
+ },
+ "GET buffer of no terminal": {
+  "request": "GET /api/terminal/sessions/<uuid>/buffer",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "buffer": "",
+   "id": "<uuid>"
+  }
+ },
+ "GET screen after the line": {
+  "request": "GET /api/terminal/sessions/<uuid>/screen",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "cols": 80,
+   "cursor": {
+    "col": 0,
+    "row": 2
+   },
+   "id": "<uuid>",
+   "lines": [
+    "contract-line",
+    "contract-line"
+   ],
+   "rows": 24,
+   "text": "contract-line\ncontract-line"
+  }
+ },
+ "GET screen without a token": {
+  "request": "GET /api/terminal/sessions/<uuid>/screen",
+  "status": 401,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "unauthorized"
+  }
+ },
+ "GET screen of no terminal": {
+  "request": "GET /api/terminal/sessions/<uuid>/screen",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "cols": 120,
+   "cursor": {
+    "col": 0,
+    "row": 0
+   },
+   "id": "<uuid>",
+   "lines": [],
+   "rows": 30,
+   "text": ""
+  }
+ },
+ "POST resize": {
+  "request": "POST /api/terminal/sessions/<uuid>/resize",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "GET screen after the resize": {
+  "request": "GET /api/terminal/sessions/<uuid>/screen",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "cols": 100,
+   "cursor": {
+    "col": 0,
+    "row": 2
+   },
+   "id": "<uuid>",
+   "lines": [
+    "contract-line",
+    "contract-line"
+   ],
+   "rows": 30,
+   "text": "contract-line\ncontract-line"
+  }
+ },
+ "POST resize through the older path": {
+  "request": "POST /api/terminal/<uuid>/resize",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "GET screen after the older resize": {
+  "request": "GET /api/terminal/sessions/<uuid>/screen",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "cols": 90,
+   "cursor": {
+    "col": 0,
+    "row": 2
+   },
+   "id": "<uuid>",
+   "lines": [
+    "contract-line",
+    "contract-line"
+   ],
+   "rows": 20,
+   "text": "contract-line\ncontract-line"
+  }
+ },
+ "POST resize without a size": {
+  "request": "POST /api/terminal/sessions/<uuid>/resize",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "POST resize no terminal": {
+  "request": "POST /api/terminal/sessions/<uuid>/resize",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Terminal session not found"
+  }
+ },
+ "POST older resize of no terminal": {
+  "request": "POST /api/terminal/<uuid>/resize",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Terminal session not found"
+  }
+ },
+ "GET live screen": {
+  "request": "GET /api/live-terminals/topics:<uuid>/screen",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "id": "topics:<uuid>",
+   "text": "contract-line\ncontract-line"
+  }
+ },
+ "GET live screen of no terminal": {
+  "request": "GET /api/live-terminals/topics:none/screen",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "terminal not found"
+  }
+ },
+ "POST live send": {
+  "request": "POST /api/live-terminals/topics:<uuid>/send",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "GET buffer after the live send": {
+  "request": "GET /api/terminal/sessions/<uuid>/buffer",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "buffer": "contract-line\r\ncontract-line\r\nfrom-live\r\nfrom-live\r\n",
+   "id": "<uuid>"
+  }
+ },
+ "POST live send of nothing": {
+  "request": "POST /api/live-terminals/topics:<uuid>/send",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "nothing to send"
+  }
+ },
+ "POST live send too long": {
+  "request": "POST /api/live-terminals/topics:<uuid>/send",
+  "status": 413,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "text too long"
+  }
+ },
+ "POST live send to no terminal": {
+  "request": "POST /api/live-terminals/topics:none/send",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "terminal not found"
+  }
+ },
+ "PATCH rename": {
+  "request": "PATCH /api/terminal/sessions/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "id": "<uuid>",
+   "name": "contract renamed",
+   "ok": true
+  }
+ },
+ "GET roster after the rename": {
+  "request": "GET /api/terminal/sessions",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   {
+    "busy": "<boolean>",
+    "claudeSessionId": null,
+    "clients": 0,
+    "command": "cat",
+    "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+    "cwd": "<scratch>",
+    "id": "<uuid>",
+    "name": "contract",
+    "parentSessionKey": null,
+    "type": "shell"
+   },
+   {
+    "busy": "<boolean>",
+    "claudeSessionId": null,
+    "clients": 0,
+    "command": "cat",
+    "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+    "cwd": "<scratch>",
+    "id": "<uuid>",
+    "name": "contract renamed",
+    "parentSessionKey": null,
+    "type": "shell"
+   },
+   {
+    "busy": "<boolean>",
+    "claudeSessionId": null,
+    "clients": 0,
+    "command": "/bin/sh",
+    "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+    "cwd": "<scratch>",
+    "id": "<uuid>",
+    "name": "contract",
+    "parentSessionKey": null,
+    "type": "shell"
+   }
+  ]
+ },
+ "PATCH rename with a body that is not JSON": {
+  "request": "PATCH /api/terminal/sessions/<uuid>",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "name (string) is required"
+  }
+ },
+ "PATCH rename without a name": {
+  "request": "PATCH /api/terminal/sessions/<uuid>",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "name (string) is required"
+  }
+ },
+ "PATCH rename to blanks": {
+  "request": "PATCH /api/terminal/sessions/<uuid>",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "name must not be empty"
+  }
+ },
+ "PATCH rename no terminal": {
+  "request": "PATCH /api/terminal/sessions/<uuid>",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Terminal session not found"
+  }
+ },
+ "POST revive no dormant session": {
+  "request": "POST /api/terminal/sessions/<uuid>/revive",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Dormant session not found"
+  }
+ },
+ "POST revive a live one": {
+  "request": "POST /api/terminal/sessions/<uuid>/revive",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "claudeSessionId": null,
+   "command": "/bin/sh",
+   "cwd": "<scratch>",
+   "id": "<uuid>",
+   "name": "contract",
+   "type": "shell"
+  }
+ },
+ "POST park the shell": {
+  "request": "POST /api/test/terminal/<uuid>/park",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "id": "<uuid>",
+   "ok": true
+  }
+ },
+ "GET dormant after the park": {
+  "request": "GET /api/terminal/sessions/dormant",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   {
+    "claudeSessionId": null,
+    "command": "/bin/sh",
+    "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+    "cwd": "<scratch>",
+    "id": "<uuid>",
+    "name": "contract",
+    "skipPermissions": true,
+    "type": "shell"
+   }
+  ]
+ },
+ "POST revive the parked one": {
+  "request": "POST /api/terminal/sessions/<uuid>/revive",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "claudeSessionId": null,
+   "command": "/bin/sh",
+   "cwd": "<scratch>",
+   "id": "<uuid>",
+   "name": "contract",
+   "type": "shell"
+  }
+ },
+ "GET dormant after the revive": {
+  "request": "GET /api/terminal/sessions/dormant",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": []
+ },
+ "GET roster after the revive": {
+  "request": "GET /api/terminal/sessions",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   {
+    "busy": "boolean",
+    "claudeSessionId": "null",
+    "clients": "number",
+    "command": "string",
+    "createdAt": "string",
+    "cwd": "string",
+    "id": "string",
+    "name": "string",
+    "parentSessionKey": "null",
+    "type": "string"
+   }
+  ]
+ },
+ "POST reload": {
+  "request": "POST /api/terminal/sessions/<uuid>/reload",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "claudeSessionId": null,
+   "id": "<uuid>",
+   "type": "shell"
+  }
+ },
+ "GET roster after the reload": {
+  "request": "GET /api/terminal/sessions",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   {
+    "busy": "boolean",
+    "claudeSessionId": "null",
+    "clients": "number",
+    "command": "string",
+    "createdAt": "string",
+    "cwd": "string",
+    "id": "string",
+    "name": "string",
+    "parentSessionKey": "null",
+    "type": "string"
+   }
+  ]
+ },
+ "POST reload no terminal": {
+  "request": "POST /api/terminal/sessions/<uuid>/reload",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Terminal session not found"
+  }
+ },
+ "DELETE delete": {
+  "request": "DELETE /api/terminal/sessions/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "DELETE delete through the older path": {
+  "request": "DELETE /api/terminal/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "GET roster after the deletions": {
+  "request": "GET /api/terminal/sessions",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   {
+    "busy": "<boolean>",
+    "claudeSessionId": null,
+    "clients": 0,
+    "command": "cat",
+    "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+    "cwd": "<scratch>",
+    "id": "<uuid>",
+    "name": "contract",
+    "parentSessionKey": null,
+    "type": "shell"
+   }
+  ]
+ },
+ "DELETE delete no terminal": {
+  "request": "DELETE /api/terminal/sessions/<uuid>",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Terminal session not found"
+  }
+ },
+ "DELETE older delete of no terminal": {
+  "request": "DELETE /api/terminal/<uuid>",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Terminal session not found"
+  }
+ },
+ "GET agents without a token": {
+  "request": "GET /api/sessions/contract-parent/agents",
+  "status": 401,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "unauthorized"
+  }
+ },
+ "GET agents, none yet": {
+  "request": "GET /api/sessions/contract-parent/agents",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "agents": []
+  }
+ },
+ "POST spawn without a token": {
+  "request": "POST /api/sessions/contract-parent/agents/spawn",
+  "status": 401,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "unauthorized"
+  }
+ },
+ "POST spawn without a prompt": {
+  "request": "POST /api/sessions/contract-parent/agents/spawn",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "prompt (string) is required"
+  }
+ },
+ "POST spawn in a folder that is not there": {
+  "request": "POST /api/sessions/contract-parent/agents/spawn",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "working directory does not exist: <scratch>/missing"
+  }
+ },
+ "POST spawn on the CLI": {
+  "request": "POST /api/sessions/contract-parent/agents/spawn",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "agentId": "<uuid>",
+   "agentType": null,
+   "branch": null,
+   "cwd": "<scratch>",
+   "effort": "xhigh",
+   "model": "claude-sonnet-5-6",
+   "modelSource": "plain",
+   "name": "contract child",
+   "notify": "read_agent",
+   "runInBackground": true,
+   "runtime": "claude-code"
+  }
+ },
+ "GET agents with a live child": {
+  "request": "GET /api/sessions/contract-parent/agents",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "agents": [
+    {
+     "agentId": "string",
+     "branch": "null",
+     "busy": "boolean",
+     "claudeSessionId": "string",
+     "cwd": "string",
+     "machine": "string",
+     "name": "string",
+     "phase": "string",
+     "state": "string"
+    }
+   ]
+  }
+ },
+ "GET read the child": {
+  "request": "GET /api/sessions/contract-parent/agents/<uuid>/read",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "buffer": "string",
+   "events": [],
+   "nextOffset": "number",
+   "source": "string"
+  }
+ },
+ "GET read without a token": {
+  "request": "GET /api/sessions/contract-parent/agents/<uuid>/read",
+  "status": 401,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "unauthorized"
+  }
+ },
+ "GET read no child": {
+  "request": "GET /api/sessions/contract-parent/agents/<uuid>/read",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "sub-agent not found"
+  }
+ },
+ "GET wait one leg": {
+  "request": "GET /api/sessions/contract-parent/agents/<uuid>/wait",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "agentId": "<uuid>",
+   "status": "released"
+  }
+ },
+ "GET release the wait": {
+  "request": "GET /api/sessions/contract-parent/agents/<uuid>/wait",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "agentId": "<uuid>",
+   "status": "running"
+  }
+ },
+ "GET wait without a token": {
+  "request": "GET /api/sessions/contract-parent/agents/<uuid>/wait",
+  "status": 401,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "unauthorized"
+  }
+ },
+ "GET wait for no child": {
+  "request": "GET /api/sessions/contract-parent/agents/<uuid>/wait",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "sub-agent not found"
+  }
+ },
+ "POST send to the child": {
+  "request": "POST /api/sessions/contract-parent/agents/<uuid>/send",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "sent": 5
+  }
+ },
+ "POST send nothing to the child": {
+  "request": "POST /api/sessions/contract-parent/agents/<uuid>/send",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "input (string) is required"
+  }
+ },
+ "POST send to a child without a token": {
+  "request": "POST /api/sessions/contract-parent/agents/<uuid>/send",
+  "status": 401,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "unauthorized"
+  }
+ },
+ "POST send to no child": {
+  "request": "POST /api/sessions/contract-parent/agents/<uuid>/send",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "sub-agent not found"
+  }
+ },
+ "POST stop without a token": {
+  "request": "POST /api/sessions/contract-parent/agents/<uuid>/stop",
+  "status": 401,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "unauthorized"
+  }
+ },
+ "POST stop another parent's child": {
+  "request": "POST /api/sessions/contract-other/agents/<uuid>/stop",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "sub-agent not found among this session's children: \"<uuid>\" (\"contract child\") was spawned by another session (contract-parent), and only that session can drive it; spawn a new sub-agent from here instead"
+  }
+ },
+ "POST stop the child": {
+  "request": "POST /api/sessions/contract-parent/agents/<uuid>/stop",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "branch": null,
+   "ok": true
+  }
+ },
+ "GET agents after the stop": {
+  "request": "GET /api/sessions/contract-parent/agents",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "agents": [
+    {
+     "agentId": "<uuid>",
+     "branch": null,
+     "busy": false,
+     "claudeSessionId": "<uuid>",
+     "cwd": "<scratch>",
+     "machine": "local",
+     "name": "contract child",
+     "phase": null,
+     "state": "stopped"
+    }
+   ]
+  }
+ },
+ "POST stop no child": {
+  "request": "POST /api/sessions/contract-parent/agents/<uuid>/stop",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "sub-agent not found"
+  }
+ },
+ "POST a chat of the fixture project": {
+  "request": "POST /api/topics",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "archived",
+   "color",
+   "contextFiles",
+   "createdAt",
+   "icon",
+   "id",
+   "links",
+   "name",
+   "parentId",
+   "pinnedMessages",
+   "projectPath",
+   "provider",
+   "sessionKey",
+   "slug",
+   "sortOrder",
+   "systemPrompt",
+   "updatedAt"
+  ]
+ },
+ "GET environment of the chat": {
+  "request": "GET /api/topics/<uuid>/environment",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "commands": [],
+   "hooks": [
+    {
+     "command": "topics: report the session's phase and current tool to the app",
+     "event": "SessionStart",
+     "file": "server/lib/topics-hooks.ts",
+     "matcher": null,
+     "source": "topics"
+    },
+    {
+     "command": "topics: report the session's phase and current tool to the app",
+     "event": "SessionEnd",
+     "file": "server/lib/topics-hooks.ts",
+     "matcher": null,
+     "source": "topics"
+    },
+    {
+     "command": "topics: report the session's phase and current tool to the app",
+     "event": "UserPromptSubmit",
+     "file": "server/lib/topics-hooks.ts",
+     "matcher": null,
+     "source": "topics"
+    },
+    {
+     "command": "topics: report the session's phase and current tool to the app",
+     "event": "PreToolUse",
+     "file": "server/lib/topics-hooks.ts",
+     "matcher": null,
+     "source": "topics"
+    },
+    {
+     "command": "topics: report the session's phase and current tool to the app",
+     "event": "PostToolUse",
+     "file": "server/lib/topics-hooks.ts",
+     "matcher": null,
+     "source": "topics"
+    },
+    {
+     "command": "topics: report the session's phase and current tool to the app",
+     "event": "Notification",
+     "file": "server/lib/topics-hooks.ts",
+     "matcher": null,
+     "source": "topics"
+    },
+    {
+     "command": "topics: report the session's phase and current tool to the app",
+     "event": "Stop",
+     "file": "server/lib/topics-hooks.ts",
+     "matcher": null,
+     "source": "topics"
+    }
+   ],
+   "inherits": true,
+   "mcp": {
+    "policy": "inherit",
+    "servers": [
+     {
+      "detail": "topics bridge",
+      "name": "topics",
+      "origin": "bridge",
+      "state": "mounted",
+      "transport": "stdio"
+     }
+    ],
+    "source": "<scratch>/.claude.json",
+    "strict": false
+   },
+   "permissions": {
+    "mode": null,
+    "rules": []
+   },
+   "provider": null,
+   "settingsFiles": [
+    {
+     "exists": false,
+     "path": "<scratch>/.claude/settings.json",
+     "source": "user"
+    },
+    {
+     "exists": false,
+     "path": "<scratch>/.claude/settings.json",
+     "source": "project"
+    },
+    {
+     "exists": false,
+     "path": "<scratch>/.claude/settings.local.json",
+     "source": "local"
+    }
+   ]
+  }
+ },
+ "GET environment of no chat": {
+  "request": "GET /api/topics/<uuid>/environment",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Topic not found"
+  }
+ },
+ "DELETE delete the last terminal": {
+  "request": "DELETE /api/terminal/sessions/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ }
+}

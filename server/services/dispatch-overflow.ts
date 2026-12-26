@@ -43,6 +43,7 @@ import { citedCardAttachments } from "./mac-bridge";
 import { CLAUDE_CODING_PROVIDERS, taskModelSelection } from "../../shared/task-coding-models";
 import { missingCapabilities, osOfPlatform, type MachineCapabilities } from "./machine-capabilities";
 import { DEFAULT_WORKTREE_DISK_FLOOR_GB } from "../../shared/worktree-settings";
+import { cloudSeatCount } from "../providers/claude-cloud/capacity";
 
 /**
  * How many overflowed or hand-sent cards a machine runs at once before the
@@ -511,8 +512,20 @@ function declaredRequires(task: { requires?: readonly string[] | null }): readon
 /** Words that say a card talks to GitHub through `gh` or reads CI runs from it. */
 const GH_TEXT = /(^|[^\w-])gh (auth|run|pr|api|issue|workflow|release)\b|ci-queue-report|github actions/i;
 
+/** Words that make a nearby before/after a pair of pictures: without one it may be two timings or two counts. */
+const IMAGE_WORD = String.raw`\b(?:screen ?shots?|screens?|photos?|pictures?|images?|visual(?:ly)?|visiv[aeio]|videos?|captures?|cattur[ae]|side[- ]by[- ]side|affianc(?:a|are|at[aeio])|foto|immagin[ei]|schermat[ae]|(?:375|390|1440)(?:px)?)\b`; // allow-italian: the words a card is written with
+const BEFORE_AFTER = String.raw`\b(?:prima\s*(?:\/|e)\s*(?:il\s+)?dopo|before\s*(?:\/|and)\s*after)\b`; // allow-italian: the words a card is written with
+/** How far on the same line an image word may sit from the before/after it explains. */
+const NEAR = String.raw`[^\n]{0,40}?`;
+
 /** A card whose own text asks for a visual proof (screenshots, `visual-proof.json`): a node has no browser to take it. */
-const VISUAL_PROOF_TEXT = /\bscreenshots?\b|visual[- ]proof|prova visiva|\bscreen ?shot|\bprima\s*(?:\/|e)\s*(?:il\s+)?dopo\b|\bbefore\s*(?:\/|and)\s*after\b|\b(?:a|at)\s+1440\b.{0,20}\b375\b|\b(?:foto|immagini|screens?)\s+(?:prima|before)\b/i; // allow-italian: the words a card is written with
+const VISUAL_PROOF_TEXT = new RegExp([
+  String.raw`\bscreen ?shots?\b|visual[- ]proof|prova visiva`, // allow-italian: the words a card is written with
+  `${IMAGE_WORD}${NEAR}${BEFORE_AFTER}`,
+  `${BEFORE_AFTER}${NEAR}${IMAGE_WORD}`,
+  String.raw`\b(?:a|at)\s+1440\b.{0,20}\b375\b`,
+  String.raw`\b(?:foto|immagini|screens?)\s+(?:prima|before)\b`, // allow-italian: the words a card is written with
+].join("|"), "i");
 
 /**
  * What a card needs from a machine (MACHINE-20): its declared list, or, when it
@@ -648,11 +661,9 @@ function withDiskUnderFloor(freeDiskGb: number | null | undefined): { diskUnderF
   return d ? { diskUnderFloor: d } : {};
 }
 
-/** The cloud row's seats: the measured number, unless the row declares a drain. */
-function cloudSeats(declared: number | null | undefined, measured: number | null | undefined): { slots?: number } {
-  if (declared === 0) return { slots: 0 };
-  if (measured != null) return { slots: measured };
-  return declared != null ? { slots: declared } : {};
+function cloudSeats(chosen: number | null | undefined, measured: number | null | undefined): { slots?: number } {
+  const seats = cloudSeatCount(measured, chosen);
+  return seats === null ? {} : { slots: seats };
 }
 
 /**
@@ -671,8 +682,7 @@ export function overflowMachinesFrom(input: {
   wakeable: boolean;
   /**
    * Seats the cloud account was measured to take (0 while a quota refusal holds them down); null = not
-   * measured. It beats the row's own number, which is capped at 8 like a real machine's, except a
-   * deliberate drain (0).
+   * measured. The row's own number lowers it, never raises it (`cloudSeatCount`).
    */
   cloudSlots?: number | null;
 }): OverflowMachine[] {

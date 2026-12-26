@@ -797,7 +797,7 @@
       },
       {
         "name": "list_tasks",
-        "description": "List Kanban board tasks for THIS session's project. Optionally filter by status. Pass scope='all' for the flat cross-project feed (each row shows its project). SUBTASKS ARE INCLUDED: a nested checklist step is listed like any other row, marked `step of=<parent id>` so you can tell it from a card. A step you inherited from a previous attempt on the same task shows up here too, in todo. Row ids feed get_task / update_task / comment_task.",
+        "description": "List Kanban board tasks for THIS session's project, one short row each: 8-character id, status, title, machine (@name) and why it waits. Filter by status and/or query (text in title or description, or an id). Pass scope='all' for every project. SUBTASKS ARE INCLUDED, marked `step of=<parent id>`. A long board is cut and the last line says how many are left out. The short id feeds get_task / update_task / comment_task / review_task.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -811,6 +811,10 @@
                 "done"
               ],
               "description": "Optional filter: backlog | todo | in_progress | review | done."
+            },
+            "query": {
+              "type": "string",
+              "description": "Optional text filter: matches title, description, or the start of the id."
             },
             "scope": {
               "type": "string",
@@ -834,6 +838,10 @@
             "text": {
               "type": "string",
               "description": "Task title / one-line description."
+            },
+            "cure_repo": {
+              "type": "string",
+              "description": "For a fault (a broken CI job, a runner): the repo that holds the cure (owner/name or project folder). The card is born on that project, and the same fault reported again joins it."
             },
             "description": {
               "type": "string",
@@ -880,7 +888,7 @@
             },
             "blocked_by_task_id": {
               "type": "string",
-              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
+              "description": "A future step is a card with this set, not a promise in a comment: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
             },
             "requires": {
               "type": "array",
@@ -909,7 +917,7 @@
           "properties": {
             "task_id": {
               "type": "string",
-              "description": "Task id from list_tasks."
+              "description": "Task id from list_tasks (the 8-character short id works)."
             }
           },
           "required": [
@@ -1000,6 +1008,19 @@
               "type": "string",
               "description": "The question, one or two sentences, self-contained: the person may read it hours later."
             },
+            "class": {
+              "type": "string",
+              "enum": [
+                "visual",
+                "money",
+                "public",
+                "people",
+                "irreversible",
+                "decision",
+                "technical"
+              ],
+              "description": "Why this is the person's call: visual, money, public, people, irreversible, decision. `technical` (or nothing) is refused: decide it yourself, or ask the agent that owns the resource."
+            },
             "images": {
               "type": "array",
               "description": "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them there first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
@@ -1037,7 +1058,8 @@
             }
           },
           "required": [
-            "question"
+            "question",
+            "class"
           ]
         },
         "annotations": {
@@ -1113,6 +1135,82 @@
         }
       },
       {
+        "name": "declare_close_state",
+        "description": "Call when your work is finished to say whether this chat can be closed. closable offers the person to archive it; waiting lists what it waits for. pr and card waits settle by themselves when those close, a person wait never does. Declare again when this changes. It does not wake you: to be woken on a pull request use wait_for_pr.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "enum": [
+                "closable",
+                "waiting"
+              ],
+              "description": "closable: nothing is left. waiting: something is still expected."
+            },
+            "reason": {
+              "type": "string",
+              "description": "One short line the person reads."
+            },
+            "waits": {
+              "type": "array",
+              "description": "What is waited for. Required and non-empty when state is waiting, not allowed when closable.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "pr",
+                      "card",
+                      "person",
+                      "time"
+                    ]
+                  },
+                  "repo": {
+                    "type": "string",
+                    "description": "pr: owner/name of the repository."
+                  },
+                  "number": {
+                    "type": "number",
+                    "description": "pr: the pull request number."
+                  },
+                  "task_id": {
+                    "type": "string",
+                    "description": "card: the board task id (full or 8-char prefix)."
+                  },
+                  "who": {
+                    "type": "string",
+                    "description": "person: who is waited for."
+                  },
+                  "at": {
+                    "type": "string",
+                    "description": "time: the moment, as an ISO time."
+                  },
+                  "note": {
+                    "type": "string",
+                    "description": "Optional short note."
+                  }
+                },
+                "required": [
+                  "kind"
+                ]
+              }
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "update_task",
         "description": "Update a task on THIS session's project board: status, priority, assignee, title/description, preview_image. The project is derived from the session (no project id). DELIVERING (status='review') REQUIRES `summary`: without it the call is refused. NOTE: you CANNOT set status='done' on your MAIN task — that is a human review gate: set status='review' and a human approves it. Exception: subtask STEPS of the task assigned to you (created with parent_task_id) are your checklist — mark each done as you complete it. You also cannot REOPEN a card a human closed (approved in review, or moved to done on the board): that is their decision — comment the reason and ask. Your own steps, which you closed yourself, you may reopen. To give the reviewer something concrete to look at, do NOT reach for output_url: a live page goes in a TAB of the task (open_browser_pane) and files go in the task's download list (comment_task media[]).",
         "inputSchema": {
@@ -1120,7 +1218,7 @@
           "properties": {
             "task_id": {
               "type": "string",
-              "description": "Task id from list_tasks."
+              "description": "Task id from list_tasks (the 8-character short id works)."
             },
             "status": {
               "type": "string",
@@ -1135,7 +1233,7 @@
             },
             "summary": {
               "type": "string",
-              "description": "THE DELIVERY, in words — REQUIRED with status='review'. Even \"nothing new\" is a valid delivery when you say why, in the same five fields. It is not the chronicle of your commits — put that in comment_task if it is worth keeping. THE DELIVERY SUMMARY IS THE REVIEW CARD. The `summary` you send with status=\"review\" must let the reviewer decide from the card alone, without opening the diff, the thread or the PR. Write it in the reviewer's words, no jargon, as five short lines, each starting with its bold heading verbatim and in this order: **Cosa e perché** (1-2 sentences: what changes for the person and why) · **Prova** (command and exit code, CI link, screenshot or video already attached) · **Come verificarlo tu** (one gesture, when it takes the human eye; otherwise say none is needed) · **Rischio e come si annulla** (what could break and how to undo it: plain revert, migration, setting) · **Decisione** (one line, your pick first; or \"nessuna: atterra da sola\" when the card is technical). A missing heading gets a warning note on the thread, to fix at the next delivery."
+              "description": "THE DELIVERY, in words — REQUIRED with status='review'. Even \"nothing new\" is a valid delivery when you say why, in the same five fields. It is not the chronicle of your commits — put that in comment_task if it is worth keeping. THE DELIVERY SUMMARY IS THE REVIEW CARD. The `summary` you send with status=\"review\" must let the reviewer decide from the card alone, without opening the diff, the thread or the PR. Write it in the reviewer's words, no jargon, as five short lines, each starting with its bold heading verbatim and in this order: **Cosa e perché** (1-2 sentences: what changes for the person and why, in plain words: no hashes, PR numbers, commands or file names, and a risk that would change their choice goes here too. It is the only line in view, the rest sits under «Details») · **Prova** (command and exit code, CI link, screenshot or video already attached) · **Come verificarlo tu** (one gesture, when it takes the human eye; otherwise say none is needed) · **Rischio e come si annulla** (what could break and how to undo it: plain revert, migration, setting) · **Decisione** (one line, your pick first; or \"nessuna: atterra da sola\" when the card is technical). A missing heading gets a warning note on the thread, to fix at the next delivery."
             },
             "priority": {
               "type": "number",
@@ -1167,7 +1265,7 @@
             },
             "preview_image": {
               "type": "string",
-              "description": "REVIEW EVIDENCE = a DURABLE PREVIEW on the task — update_task(preview_image=<absolute path under ~/.topics/media/ or inside the task workspace; empty string = clear it>), which becomes the image on the board card and in the drawer. Three branches, and what picks one is the criterion, not habit:\n· SCREENSHOT .png — the delivery HAS a rendered surface that fits in one frame. Capture it at viewport ≤1440×900 and with height/width ≤ 0.70 (the card crops the excess off the bottom instead of shrinking it). Never a full-page shot.\n· VIDEO .webm/.mp4/.mov ≤20s — proving the delivery takes TWO OR MORE STATES (appears, stays, disappears; scroll, open/close, streaming, a multi-step flow): a still screenshot cannot prove a behaviour. Do not open a browser by hand to film or shoot: a task tab (open_browser_pane) that no window shows runs in a headless one. Screenshots and clips come from the project's e2e spec instead: `page.screenshot` at several widths, `test.use({ video: 'on' })`, run with the project's e2e command; if a guard on the machine stops it, follow what it prints. A clip of a surface ALREADY ON SCREEN is `screencapture -V <seconds> -R <x,y,w,h> <file>.mov`, for a browser pane only after `browser_focus_tab` brought it forward. When a card asks for several widths or a side-by-side comparison, the proof is the spec's images, attached with comment_task media. Name the spec in the delivery comment; the preview is a SCREENSHOT of one state, the spec's clip, or a DIAGRAM of the flow.\n· DIAGRAM .svg — the delivery has NO rendered surface (a plan, an architecture, a protocol, a migration): you DRAW the structure — boxes, arrows, five words per node — you do not photograph the document.\nA TAB of the task (open_browser_pane) does NOT replace the preview: the live page dies with the server that serves it, the preview stays.\nThe preview is an ATTACHMENT, not source. Never leave it in the repo root: an untracked file there BLOCKS the land (it would be swallowed by the realign merge, and the land refuses rather than swallow it — measured twice on 18/08), and a committed one is repo litter. Write it under ~/.topics/media/, or if it genuinely documents a decision worth keeping, under docs/archive/ — never the root.\nThe screenshot has to show YOUR work, not the app with nothing open: a shot of the empty \"Welcome to Topics\" shell (no topic selected) is not evidence of anything, and a gate now rejects it on the auto-captured path. Look at the file before you attach it.\nOne single gate, and it holds for all three: at 268px wide (`sips -Z 268 <file>`) you must still be able to say what it shows."
+              "description": "REVIEW EVIDENCE = a DURABLE PREVIEW on the task — update_task(preview_image=<absolute path under ~/.topics/media/ or inside the task workspace; empty string = clear it>), which becomes the image on the board card and in the drawer. Three branches, and what picks one is the criterion, not habit:\n· SCREENSHOT .png — the delivery HAS a rendered surface that fits in one frame. Capture it at viewport ≤1440×900 and with height/width ≤ 0.70 (the card crops the excess off the bottom instead of shrinking it). Never a full-page shot.\n· VIDEO .webm/.mp4/.mov ≤20s — proving the delivery takes TWO OR MORE STATES (appears, stays, disappears; scroll, open/close, streaming, a multi-step flow): a still screenshot cannot prove a behaviour. Do not open a browser by hand to film or shoot: a task tab (open_browser_pane) that no window shows runs in a headless one. Screenshots and clips come from the project's e2e spec instead: `page.screenshot` at several widths, `test.use({ video: 'on' })`, run with the project's e2e command; if a guard on the machine stops it, follow what it prints. A clip of a surface ALREADY ON SCREEN is `screencapture -V <seconds> -R <x,y,w,h> <file>.mov`, for a browser pane only after `browser_focus_tab` brought it forward. When a card asks for several widths or a side-by-side comparison, the proof is the spec's images, attached with comment_task media. Name the spec in the delivery comment; the preview is a SCREENSHOT of one state, the spec's clip, or a DIAGRAM of the flow.\n· DIAGRAM .svg — the delivery has NO rendered surface (a plan, an architecture, a protocol, a migration): you DRAW the structure — boxes, arrows, five words per node — you do not photograph the document.\nA TAB of the task (open_browser_pane) does NOT replace the preview: the live page dies with the server that serves it, the preview stays.\nThe preview is an ATTACHMENT, not source. Never leave it in the repo root: an untracked file there BLOCKS the land (it would be swallowed by the realign merge, and the land refuses rather than swallow it), and a committed one is repo litter. Write it under ~/.topics/media/, or if it genuinely documents a decision worth keeping, under docs/archive/ — never the root.\nThe screenshot shows your work, not the app's empty start screen: a gate rejects an empty shell on the auto-captured path. Look at the file before you attach it.\nOne single gate, and it holds for all three: at 268px wide (`sips -Z 268 <file>`) you must still be able to say what it shows."
             },
             "human_ask": {
               "type": "string",
@@ -1189,7 +1287,7 @@
             },
             "blocked_by_task_id": {
               "type": "string",
-              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
+              "description": "A future step is a card with this set, not a promise in a comment: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
             },
             "requires": {
               "type": "array",
@@ -1324,7 +1422,7 @@
       },
       {
         "name": "wait_for_pr",
-        "description": "Declare that this chat resumes when a GitHub pull request reaches an event, instead of polling it with long commands. `until`: merged (landed), dequeued (thrown out of the merge queue) or checks_done (the head commit's checks finished). A merged or closed pull request ends any wait. The deadline is required (at most 30 days). The server watches GitHub and gives you ONE message in this chat with the outcome and the last queue state, or when the deadline passes. No model turn runs while it waits: end your turn after calling it.",
+        "description": "Declare that this chat resumes when a GitHub pull request reaches an event, instead of polling it with long commands. `until`: merged (landed), dequeued (thrown out of the merge queue) or checks_done (no check of the head commit is queued or running any more). The outcome on checks is the required checks' one, and the message names every check that is not green. A merged or closed pull request ends any wait. The deadline is required (at most 30 days). The server watches GitHub and gives you ONE message in this chat with the outcome and the last queue state, or when the deadline passes. No model turn runs while it waits: end your turn after calling it.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1433,6 +1531,95 @@
         }
       },
       {
+        "name": "big_card",
+        "description": "BIG CARDS of your project's Plan: one result worked on by several areas (the milestones with the same title, one branch per area), whose progress and expected end Topics computes by itself. With no `branches` and no `new_title` it READS: all big cards, or the one named by `title`. Otherwise it creates or edits the card `title`: a branch you name gets exactly the `cards` you give (omit `cards` to leave them), a branch you do not name is left alone. `remove` drops a branch and DELETES its Plan milestones, with the texts and sources written on them; its cards stay. Cards are only linked and unlinked, never created, deleted or moved on the board: make them first with create_task.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string",
+              "description": "The big card's name. Required to create or edit; matching ignores case."
+            },
+            "new_title": {
+              "type": "string",
+              "description": "Rename it (every branch at once)."
+            },
+            "branches": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "area": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Area name (created if new). null = the branch of cards with no area."
+                  },
+                  "cards": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Task ids (8-character short ids work): the FULL set of this branch."
+                  },
+                  "remove": {
+                    "type": "boolean",
+                    "description": "Drop this branch and delete its milestones with their texts and sources (not undoable); its cards stay on the board."
+                  }
+                },
+                "required": [
+                  "area"
+                ]
+              }
+            }
+          }
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "hand_card_to_person",
+        "description": "Use ONLY when the person, in this chat, says they will do a card (or one step of it) themselves (\"questa la faccio io\"). `quote` is their sentence, verbatim: it stays on the card. Without `step` the whole card is theirs and every automation stops, the running agent included; files and branch stay. You cannot give anything back to the AI: that is their gesture on the card.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "task_id": {
+              "type": "string",
+              "description": "Task id from list_tasks (the 8-character short id works)."
+            },
+            "quote": {
+              "type": "string",
+              "description": "The person's own words, verbatim."
+            },
+            "step": {
+              "type": "string",
+              "enum": [
+                "work",
+                "review",
+                "approval",
+                "conflict"
+              ],
+              "description": "Only when they named one step."
+            }
+          },
+          "required": [
+            "task_id",
+            "quote"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "label_task",
         "description": "Set the labels on a task. Two families, and they do different things. KIND — `bugfix` `feature` `chore` `misura` — is how the board is filtered and read; set whichever fits. The CLOSER family decides WHO CLOSES the card and you do not get to declare it: the server derives it from the files YOUR commits touched — `visibile` (touches client/src outside tests), `decisione` (only docs/openspec/*.md, or no code at all), `invisibile` (code nobody sees: server, shared, scripts, tests). You may set `visibile` or `decisione` — both are RAISING YOUR HAND, handing the card to a person. `invisibile` is refused (403): marking your own work invisible would be signing your own release. Replaces the whole set, so send every label you want kept.",
         "inputSchema": {
@@ -1440,7 +1627,7 @@
           "properties": {
             "task_id": {
               "type": "string",
-              "description": "Task id from list_tasks."
+              "description": "Task id from list_tasks (the 8-character short id works)."
             },
             "labels": {
               "type": "array",
@@ -1470,7 +1657,7 @@
           "properties": {
             "task_id": {
               "type": "string",
-              "description": "Task id from list_tasks."
+              "description": "Task id from list_tasks (the 8-character short id works)."
             },
             "content": {
               "type": "string",
@@ -1496,11 +1683,50 @@
                 "type": "string"
               },
               "description": "Optional @-mentions."
+            },
+            "for_person": {
+              "type": "boolean",
+              "description": "True when the person must read this: an answer to them, a request written in prose, or a review that sends the card back. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details»."
             }
           },
           "required": [
             "task_id",
             "content"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "review_task",
+        "description": "Give the verdict on a card that is in REVIEW: merge it, or send it back with the reason. Use this instead of calling the board's REST API. It runs the same checks as the board (red checks, the person's sight-ok, the delivery) and signs as this session; a refusal says what is missing and there is no force. Only when the person asked you to review or to decide: the verdict is theirs.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "task_id": {
+              "type": "string",
+              "description": "Card id, full or the 8-character short one."
+            },
+            "decision": {
+              "type": "string",
+              "enum": [
+                "merge",
+                "send_back"
+              ],
+              "description": "merge: accept and land its code. send_back: return it to the agent."
+            },
+            "reason": {
+              "type": "string",
+              "description": "Why. Required with send_back; written on the card."
+            }
+          },
+          "required": [
+            "task_id",
+            "decision"
           ]
         },
         "annotations": {
@@ -1605,7 +1831,7 @@
       },
       {
         "name": "create_scheduled_job",
-        "description": "Create a scheduled job: a command that Topics runs on a schedule and whose output can be delivered to the person outside the app. THE JOB IS BORN PAUSED when it has a `deliver` block, and also whenever the app setting asks for confirmation (the default): the person turns it on, you cannot. `schedule` is one of {kind:'cron', expr:'0 9 * * *', tz:'UTC'}, {kind:'every', minutes:30} or {kind:'at', at:'<ISO instant in the future>'}. `command` is an argv (a list of strings, no shell). `deliver` is {to:'owner'} (the destination the person configured) and is optional: with none the outcome stays in Topics. Returns the job with its id.",
+        "description": "Create a scheduled job: a command that Topics runs on a schedule and whose output can be delivered to the person outside the app. WHETHER IT STARTS depends on the person's setting «automations created by agents start on their own»: when it is on, the job is born on and runs at its time, with `deliver` {to:'owner'} too, unless the permission policy refuses its command (an error with the reason) or leaves it to the person, its outcome would go to anyone else, or too many jobs of agents are on already (born PAUSED); when it is off (the default) the job is born paused, the person is told and turns it on. The answer says which one happened: when it says PAUSED, tell the person, because nothing runs until then. `schedule` is one of {kind:'cron', expr:'0 9 * * *', tz:'UTC'}, {kind:'every', minutes:30} or {kind:'at', at:'<ISO instant in the future>'}. `command` is an argv (a list of strings, no shell). `deliver` is {to:'owner'} (the destination the person configured) and is optional: with none the outcome stays in Topics. Returns the job with its id.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1715,7 +1941,7 @@
       },
       {
         "name": "pause_scheduled_job",
-        "description": "Pause a scheduled job: it stops running until the person turns it on again. There is no tool to turn a job on.",
+        "description": "Pause a scheduled job: it stops running until it is turned on again from the Automations view. There is no tool to turn a job on.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1761,7 +1987,7 @@
       },
       {
         "name": "ask_user_question",
-        "description": "Ask the HUMAN a multiple-choice question IN THIS CHAT and BLOCK until they answer — the reply comes back to you as this tool's result, no new user message. Use it when you need a decision to proceed (which approach, which option, yes/no with context) and want a clickable panel instead of a free-text prompt. Renders natively in the chat thread: each question shows its options as buttons plus an always-present 'Other' free-text. 1–4 questions per call, 2–4 options each. This is the in-chat panel — it is NOT the board quick-reply (that's comment_task with options). Prefer this over asking in prose when the answer is a choice.",
+        "description": "Ask the HUMAN a multiple-choice question IN THIS CHAT and BLOCK until they answer — the reply comes back to you as this tool's result, no new user message. Use it when you need a decision to proceed (which approach, which option, yes/no with context) and want a clickable panel instead of a free-text prompt. Renders natively in the chat thread: each question shows its options as buttons plus an always-present 'Other' free-text. 1–4 questions per call, 2–4 options each. This is the in-chat panel — it is NOT the board quick-reply (that's comment_task with options). Prefer this over asking in prose when the answer is a choice. Every question must be SELF-CONTAINED: the person may read only the panel, and text you wrote before the call may never appear in the chat. Never point at it («the four points», «the plan above»): write what you mean inside the question and its options.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1773,7 +1999,20 @@
                 "properties": {
                   "question": {
                     "type": "string",
-                    "description": "The question text shown to the human."
+                    "description": "The question text shown to the human, self-contained: what is being decided, without referring to any text outside the panel."
+                  },
+                  "class": {
+                    "type": "string",
+                    "enum": [
+                      "visual",
+                      "money",
+                      "public",
+                      "people",
+                      "irreversible",
+                      "decision",
+                      "technical"
+                    ],
+                    "description": "Why this is the person's call: visual, money, public, people, irreversible, decision. `technical` (or nothing) is refused: decide it yourself, or ask the agent that owns the resource."
                   },
                   "header": {
                     "type": "string",
@@ -1812,6 +2051,13 @@
                           "type": "boolean",
                           "description": "Mark THE option you'd pick — at most one per question. It renders as a 'consigliato' chip next to the label; it does NOT preselect anything, the human still chooses. Use it whenever you have a view: hiding your recommendation doesn't make the choice freer, it makes it slower."
                         },
+                        "enable_job_ids": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Scheduled job ids (full ids) that picking THIS option switches on. The panel lists each with name, time and recipient before the click; the server switches them on in the person's name, only as they were when you asked (change a job BEFORE asking, never after). The only way to switch on a job you are refused. Never on a 'no' or 'later' option."
+                        },
                         "approve_task_ids": {
                           "type": "array",
                           "items": {
@@ -1828,6 +2074,7 @@
                 },
                 "required": [
                   "question",
+                  "class",
                   "options"
                 ]
               }
@@ -2463,7 +2710,7 @@
                 "local",
                 "node"
               ],
-              "description": "Where the child runs. Omit it: a working directory of this machine (the server's own checkout, its data folder, /tmp) or a prompt that names 127.0.0.1 stays here, anything else may go to a paired node. 'local' forces this machine; 'node' asks for a paired node even from one of those places."
+              "description": "Where the child runs. Omit it: a working directory of this machine (the server's own checkout, its data folder, /tmp) or a prompt that names 127.0.0.1 stays here, anything else may go to a paired node. 'local' forces this machine; 'node' asks for a paired node even from one of those places, and even when the prompt only mentions something of this machine; it never starts here instead: the call is refused with the reason (a `gh` command, isolation 'worktree', runtime 'claude-code', no node taking the run)."
             },
             "runtime": {
               "type": "string",
@@ -3501,7 +3748,7 @@
       },
       {
         "name": "list_tasks",
-        "description": "List Kanban board tasks for THIS session's project. Optionally filter by status. Pass scope='all' for the flat cross-project feed (each row shows its project). SUBTASKS ARE INCLUDED: a nested checklist step is listed like any other row, marked `step of=<parent id>` so you can tell it from a card. A step you inherited from a previous attempt on the same task shows up here too, in todo. Row ids feed get_task / update_task / comment_task.",
+        "description": "List Kanban board tasks for THIS session's project, one short row each: 8-character id, status, title, machine (@name) and why it waits. Filter by status and/or query (text in title or description, or an id). Pass scope='all' for every project. SUBTASKS ARE INCLUDED, marked `step of=<parent id>`. A long board is cut and the last line says how many are left out. The short id feeds get_task / update_task / comment_task / review_task.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -3515,6 +3762,10 @@
                 "done"
               ],
               "description": "Optional filter: backlog | todo | in_progress | review | done."
+            },
+            "query": {
+              "type": "string",
+              "description": "Optional text filter: matches title, description, or the start of the id."
             },
             "scope": {
               "type": "string",
@@ -3538,6 +3789,10 @@
             "text": {
               "type": "string",
               "description": "Task title / one-line description."
+            },
+            "cure_repo": {
+              "type": "string",
+              "description": "For a fault (a broken CI job, a runner): the repo that holds the cure (owner/name or project folder). The card is born on that project, and the same fault reported again joins it."
             },
             "description": {
               "type": "string",
@@ -3584,7 +3839,7 @@
             },
             "blocked_by_task_id": {
               "type": "string",
-              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
+              "description": "A future step is a card with this set, not a promise in a comment: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
             },
             "requires": {
               "type": "array",
@@ -3613,7 +3868,7 @@
           "properties": {
             "task_id": {
               "type": "string",
-              "description": "Task id from list_tasks."
+              "description": "Task id from list_tasks (the 8-character short id works)."
             }
           },
           "required": [
@@ -3704,6 +3959,19 @@
               "type": "string",
               "description": "The question, one or two sentences, self-contained: the person may read it hours later."
             },
+            "class": {
+              "type": "string",
+              "enum": [
+                "visual",
+                "money",
+                "public",
+                "people",
+                "irreversible",
+                "decision",
+                "technical"
+              ],
+              "description": "Why this is the person's call: visual, money, public, people, irreversible, decision. `technical` (or nothing) is refused: decide it yourself, or ask the agent that owns the resource."
+            },
             "images": {
               "type": "array",
               "description": "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them there first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
@@ -3741,7 +4009,8 @@
             }
           },
           "required": [
-            "question"
+            "question",
+            "class"
           ]
         },
         "annotations": {
@@ -3817,6 +4086,82 @@
         }
       },
       {
+        "name": "declare_close_state",
+        "description": "Call when your work is finished to say whether this chat can be closed. closable offers the person to archive it; waiting lists what it waits for. pr and card waits settle by themselves when those close, a person wait never does. Declare again when this changes. It does not wake you: to be woken on a pull request use wait_for_pr.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "enum": [
+                "closable",
+                "waiting"
+              ],
+              "description": "closable: nothing is left. waiting: something is still expected."
+            },
+            "reason": {
+              "type": "string",
+              "description": "One short line the person reads."
+            },
+            "waits": {
+              "type": "array",
+              "description": "What is waited for. Required and non-empty when state is waiting, not allowed when closable.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "pr",
+                      "card",
+                      "person",
+                      "time"
+                    ]
+                  },
+                  "repo": {
+                    "type": "string",
+                    "description": "pr: owner/name of the repository."
+                  },
+                  "number": {
+                    "type": "number",
+                    "description": "pr: the pull request number."
+                  },
+                  "task_id": {
+                    "type": "string",
+                    "description": "card: the board task id (full or 8-char prefix)."
+                  },
+                  "who": {
+                    "type": "string",
+                    "description": "person: who is waited for."
+                  },
+                  "at": {
+                    "type": "string",
+                    "description": "time: the moment, as an ISO time."
+                  },
+                  "note": {
+                    "type": "string",
+                    "description": "Optional short note."
+                  }
+                },
+                "required": [
+                  "kind"
+                ]
+              }
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "update_task",
         "description": "Update a task on THIS session's project board: status, priority, assignee, title/description, preview_image. The project is derived from the session (no project id). DELIVERING (status='review') REQUIRES `summary`: without it the call is refused. NOTE: you CANNOT set status='done' on your MAIN task — that is a human review gate: set status='review' and a human approves it. Exception: subtask STEPS of the task assigned to you (created with parent_task_id) are your checklist — mark each done as you complete it. You also cannot REOPEN a card a human closed (approved in review, or moved to done on the board): that is their decision — comment the reason and ask. Your own steps, which you closed yourself, you may reopen. To give the reviewer something concrete to look at, do NOT reach for output_url: a live page goes in a TAB of the task (open_browser_pane) and files go in the task's download list (comment_task media[]).",
         "inputSchema": {
@@ -3824,7 +4169,7 @@
           "properties": {
             "task_id": {
               "type": "string",
-              "description": "Task id from list_tasks."
+              "description": "Task id from list_tasks (the 8-character short id works)."
             },
             "status": {
               "type": "string",
@@ -3839,7 +4184,7 @@
             },
             "summary": {
               "type": "string",
-              "description": "THE DELIVERY, in words — REQUIRED with status='review'. Even \"nothing new\" is a valid delivery when you say why, in the same five fields. It is not the chronicle of your commits — put that in comment_task if it is worth keeping. THE DELIVERY SUMMARY IS THE REVIEW CARD. The `summary` you send with status=\"review\" must let the reviewer decide from the card alone, without opening the diff, the thread or the PR. Write it in the reviewer's words, no jargon, as five short lines, each starting with its bold heading verbatim and in this order: **Cosa e perché** (1-2 sentences: what changes for the person and why) · **Prova** (command and exit code, CI link, screenshot or video already attached) · **Come verificarlo tu** (one gesture, when it takes the human eye; otherwise say none is needed) · **Rischio e come si annulla** (what could break and how to undo it: plain revert, migration, setting) · **Decisione** (one line, your pick first; or \"nessuna: atterra da sola\" when the card is technical). A missing heading gets a warning note on the thread, to fix at the next delivery."
+              "description": "THE DELIVERY, in words — REQUIRED with status='review'. Even \"nothing new\" is a valid delivery when you say why, in the same five fields. It is not the chronicle of your commits — put that in comment_task if it is worth keeping. THE DELIVERY SUMMARY IS THE REVIEW CARD. The `summary` you send with status=\"review\" must let the reviewer decide from the card alone, without opening the diff, the thread or the PR. Write it in the reviewer's words, no jargon, as five short lines, each starting with its bold heading verbatim and in this order: **Cosa e perché** (1-2 sentences: what changes for the person and why, in plain words: no hashes, PR numbers, commands or file names, and a risk that would change their choice goes here too. It is the only line in view, the rest sits under «Details») · **Prova** (command and exit code, CI link, screenshot or video already attached) · **Come verificarlo tu** (one gesture, when it takes the human eye; otherwise say none is needed) · **Rischio e come si annulla** (what could break and how to undo it: plain revert, migration, setting) · **Decisione** (one line, your pick first; or \"nessuna: atterra da sola\" when the card is technical). A missing heading gets a warning note on the thread, to fix at the next delivery."
             },
             "priority": {
               "type": "number",
@@ -3871,7 +4216,7 @@
             },
             "preview_image": {
               "type": "string",
-              "description": "REVIEW EVIDENCE = a DURABLE PREVIEW on the task — update_task(preview_image=<absolute path under ~/.topics/media/ or inside the task workspace; empty string = clear it>), which becomes the image on the board card and in the drawer. Three branches, and what picks one is the criterion, not habit:\n· SCREENSHOT .png — the delivery HAS a rendered surface that fits in one frame. Capture it at viewport ≤1440×900 and with height/width ≤ 0.70 (the card crops the excess off the bottom instead of shrinking it). Never a full-page shot.\n· VIDEO .webm/.mp4/.mov ≤20s — proving the delivery takes TWO OR MORE STATES (appears, stays, disappears; scroll, open/close, streaming, a multi-step flow): a still screenshot cannot prove a behaviour. Do not open a browser by hand to film or shoot: a task tab (open_browser_pane) that no window shows runs in a headless one. Screenshots and clips come from the project's e2e spec instead: `page.screenshot` at several widths, `test.use({ video: 'on' })`, run with the project's e2e command; if a guard on the machine stops it, follow what it prints. A clip of a surface ALREADY ON SCREEN is `screencapture -V <seconds> -R <x,y,w,h> <file>.mov`, for a browser pane only after `browser_focus_tab` brought it forward. When a card asks for several widths or a side-by-side comparison, the proof is the spec's images, attached with comment_task media. Name the spec in the delivery comment; the preview is a SCREENSHOT of one state, the spec's clip, or a DIAGRAM of the flow.\n· DIAGRAM .svg — the delivery has NO rendered surface (a plan, an architecture, a protocol, a migration): you DRAW the structure — boxes, arrows, five words per node — you do not photograph the document.\nA TAB of the task (open_browser_pane) does NOT replace the preview: the live page dies with the server that serves it, the preview stays.\nThe preview is an ATTACHMENT, not source. Never leave it in the repo root: an untracked file there BLOCKS the land (it would be swallowed by the realign merge, and the land refuses rather than swallow it — measured twice on 18/08), and a committed one is repo litter. Write it under ~/.topics/media/, or if it genuinely documents a decision worth keeping, under docs/archive/ — never the root.\nThe screenshot has to show YOUR work, not the app with nothing open: a shot of the empty \"Welcome to Topics\" shell (no topic selected) is not evidence of anything, and a gate now rejects it on the auto-captured path. Look at the file before you attach it.\nOne single gate, and it holds for all three: at 268px wide (`sips -Z 268 <file>`) you must still be able to say what it shows."
+              "description": "REVIEW EVIDENCE = a DURABLE PREVIEW on the task — update_task(preview_image=<absolute path under ~/.topics/media/ or inside the task workspace; empty string = clear it>), which becomes the image on the board card and in the drawer. Three branches, and what picks one is the criterion, not habit:\n· SCREENSHOT .png — the delivery HAS a rendered surface that fits in one frame. Capture it at viewport ≤1440×900 and with height/width ≤ 0.70 (the card crops the excess off the bottom instead of shrinking it). Never a full-page shot.\n· VIDEO .webm/.mp4/.mov ≤20s — proving the delivery takes TWO OR MORE STATES (appears, stays, disappears; scroll, open/close, streaming, a multi-step flow): a still screenshot cannot prove a behaviour. Do not open a browser by hand to film or shoot: a task tab (open_browser_pane) that no window shows runs in a headless one. Screenshots and clips come from the project's e2e spec instead: `page.screenshot` at several widths, `test.use({ video: 'on' })`, run with the project's e2e command; if a guard on the machine stops it, follow what it prints. A clip of a surface ALREADY ON SCREEN is `screencapture -V <seconds> -R <x,y,w,h> <file>.mov`, for a browser pane only after `browser_focus_tab` brought it forward. When a card asks for several widths or a side-by-side comparison, the proof is the spec's images, attached with comment_task media. Name the spec in the delivery comment; the preview is a SCREENSHOT of one state, the spec's clip, or a DIAGRAM of the flow.\n· DIAGRAM .svg — the delivery has NO rendered surface (a plan, an architecture, a protocol, a migration): you DRAW the structure — boxes, arrows, five words per node — you do not photograph the document.\nA TAB of the task (open_browser_pane) does NOT replace the preview: the live page dies with the server that serves it, the preview stays.\nThe preview is an ATTACHMENT, not source. Never leave it in the repo root: an untracked file there BLOCKS the land (it would be swallowed by the realign merge, and the land refuses rather than swallow it), and a committed one is repo litter. Write it under ~/.topics/media/, or if it genuinely documents a decision worth keeping, under docs/archive/ — never the root.\nThe screenshot shows your work, not the app's empty start screen: a gate rejects an empty shell on the auto-captured path. Look at the file before you attach it.\nOne single gate, and it holds for all three: at 268px wide (`sips -Z 268 <file>`) you must still be able to say what it shows."
             },
             "human_ask": {
               "type": "string",
@@ -3893,7 +4238,7 @@
             },
             "blocked_by_task_id": {
               "type": "string",
-              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
+              "description": "A future step is a card with this set, not a promise in a comment: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
             },
             "requires": {
               "type": "array",
@@ -4028,7 +4373,7 @@
       },
       {
         "name": "wait_for_pr",
-        "description": "Declare that this chat resumes when a GitHub pull request reaches an event, instead of polling it with long commands. `until`: merged (landed), dequeued (thrown out of the merge queue) or checks_done (the head commit's checks finished). A merged or closed pull request ends any wait. The deadline is required (at most 30 days). The server watches GitHub and gives you ONE message in this chat with the outcome and the last queue state, or when the deadline passes. No model turn runs while it waits: end your turn after calling it.",
+        "description": "Declare that this chat resumes when a GitHub pull request reaches an event, instead of polling it with long commands. `until`: merged (landed), dequeued (thrown out of the merge queue) or checks_done (no check of the head commit is queued or running any more). The outcome on checks is the required checks' one, and the message names every check that is not green. A merged or closed pull request ends any wait. The deadline is required (at most 30 days). The server watches GitHub and gives you ONE message in this chat with the outcome and the last queue state, or when the deadline passes. No model turn runs while it waits: end your turn after calling it.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -4137,6 +4482,95 @@
         }
       },
       {
+        "name": "big_card",
+        "description": "BIG CARDS of your project's Plan: one result worked on by several areas (the milestones with the same title, one branch per area), whose progress and expected end Topics computes by itself. With no `branches` and no `new_title` it READS: all big cards, or the one named by `title`. Otherwise it creates or edits the card `title`: a branch you name gets exactly the `cards` you give (omit `cards` to leave them), a branch you do not name is left alone. `remove` drops a branch and DELETES its Plan milestones, with the texts and sources written on them; its cards stay. Cards are only linked and unlinked, never created, deleted or moved on the board: make them first with create_task.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string",
+              "description": "The big card's name. Required to create or edit; matching ignores case."
+            },
+            "new_title": {
+              "type": "string",
+              "description": "Rename it (every branch at once)."
+            },
+            "branches": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "area": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Area name (created if new). null = the branch of cards with no area."
+                  },
+                  "cards": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Task ids (8-character short ids work): the FULL set of this branch."
+                  },
+                  "remove": {
+                    "type": "boolean",
+                    "description": "Drop this branch and delete its milestones with their texts and sources (not undoable); its cards stay on the board."
+                  }
+                },
+                "required": [
+                  "area"
+                ]
+              }
+            }
+          }
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "hand_card_to_person",
+        "description": "Use ONLY when the person, in this chat, says they will do a card (or one step of it) themselves (\"questa la faccio io\"). `quote` is their sentence, verbatim: it stays on the card. Without `step` the whole card is theirs and every automation stops, the running agent included; files and branch stay. You cannot give anything back to the AI: that is their gesture on the card.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "task_id": {
+              "type": "string",
+              "description": "Task id from list_tasks (the 8-character short id works)."
+            },
+            "quote": {
+              "type": "string",
+              "description": "The person's own words, verbatim."
+            },
+            "step": {
+              "type": "string",
+              "enum": [
+                "work",
+                "review",
+                "approval",
+                "conflict"
+              ],
+              "description": "Only when they named one step."
+            }
+          },
+          "required": [
+            "task_id",
+            "quote"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "label_task",
         "description": "Set the labels on a task. Two families, and they do different things. KIND — `bugfix` `feature` `chore` `misura` — is how the board is filtered and read; set whichever fits. The CLOSER family decides WHO CLOSES the card and you do not get to declare it: the server derives it from the files YOUR commits touched — `visibile` (touches client/src outside tests), `decisione` (only docs/openspec/*.md, or no code at all), `invisibile` (code nobody sees: server, shared, scripts, tests). You may set `visibile` or `decisione` — both are RAISING YOUR HAND, handing the card to a person. `invisibile` is refused (403): marking your own work invisible would be signing your own release. Replaces the whole set, so send every label you want kept.",
         "inputSchema": {
@@ -4144,7 +4578,7 @@
           "properties": {
             "task_id": {
               "type": "string",
-              "description": "Task id from list_tasks."
+              "description": "Task id from list_tasks (the 8-character short id works)."
             },
             "labels": {
               "type": "array",
@@ -4174,7 +4608,7 @@
           "properties": {
             "task_id": {
               "type": "string",
-              "description": "Task id from list_tasks."
+              "description": "Task id from list_tasks (the 8-character short id works)."
             },
             "content": {
               "type": "string",
@@ -4200,11 +4634,50 @@
                 "type": "string"
               },
               "description": "Optional @-mentions."
+            },
+            "for_person": {
+              "type": "boolean",
+              "description": "True when the person must read this: an answer to them, a request written in prose, or a review that sends the card back. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details»."
             }
           },
           "required": [
             "task_id",
             "content"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "review_task",
+        "description": "Give the verdict on a card that is in REVIEW: merge it, or send it back with the reason. Use this instead of calling the board's REST API. It runs the same checks as the board (red checks, the person's sight-ok, the delivery) and signs as this session; a refusal says what is missing and there is no force. Only when the person asked you to review or to decide: the verdict is theirs.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "task_id": {
+              "type": "string",
+              "description": "Card id, full or the 8-character short one."
+            },
+            "decision": {
+              "type": "string",
+              "enum": [
+                "merge",
+                "send_back"
+              ],
+              "description": "merge: accept and land its code. send_back: return it to the agent."
+            },
+            "reason": {
+              "type": "string",
+              "description": "Why. Required with send_back; written on the card."
+            }
+          },
+          "required": [
+            "task_id",
+            "decision"
           ]
         },
         "annotations": {
@@ -4309,7 +4782,7 @@
       },
       {
         "name": "create_scheduled_job",
-        "description": "Create a scheduled job: a command that Topics runs on a schedule and whose output can be delivered to the person outside the app. THE JOB IS BORN PAUSED when it has a `deliver` block, and also whenever the app setting asks for confirmation (the default): the person turns it on, you cannot. `schedule` is one of {kind:'cron', expr:'0 9 * * *', tz:'UTC'}, {kind:'every', minutes:30} or {kind:'at', at:'<ISO instant in the future>'}. `command` is an argv (a list of strings, no shell). `deliver` is {to:'owner'} (the destination the person configured) and is optional: with none the outcome stays in Topics. Returns the job with its id.",
+        "description": "Create a scheduled job: a command that Topics runs on a schedule and whose output can be delivered to the person outside the app. WHETHER IT STARTS depends on the person's setting «automations created by agents start on their own»: when it is on, the job is born on and runs at its time, with `deliver` {to:'owner'} too, unless the permission policy refuses its command (an error with the reason) or leaves it to the person, its outcome would go to anyone else, or too many jobs of agents are on already (born PAUSED); when it is off (the default) the job is born paused, the person is told and turns it on. The answer says which one happened: when it says PAUSED, tell the person, because nothing runs until then. `schedule` is one of {kind:'cron', expr:'0 9 * * *', tz:'UTC'}, {kind:'every', minutes:30} or {kind:'at', at:'<ISO instant in the future>'}. `command` is an argv (a list of strings, no shell). `deliver` is {to:'owner'} (the destination the person configured) and is optional: with none the outcome stays in Topics. Returns the job with its id.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -4419,7 +4892,7 @@
       },
       {
         "name": "pause_scheduled_job",
-        "description": "Pause a scheduled job: it stops running until the person turns it on again. There is no tool to turn a job on.",
+        "description": "Pause a scheduled job: it stops running until it is turned on again from the Automations view. There is no tool to turn a job on.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -4465,7 +4938,7 @@
       },
       {
         "name": "ask_user_question",
-        "description": "Ask the HUMAN a multiple-choice question IN THIS CHAT and BLOCK until they answer — the reply comes back to you as this tool's result, no new user message. Use it when you need a decision to proceed (which approach, which option, yes/no with context) and want a clickable panel instead of a free-text prompt. Renders natively in the chat thread: each question shows its options as buttons plus an always-present 'Other' free-text. 1–4 questions per call, 2–4 options each. This is the in-chat panel — it is NOT the board quick-reply (that's comment_task with options). Prefer this over asking in prose when the answer is a choice.",
+        "description": "Ask the HUMAN a multiple-choice question IN THIS CHAT and BLOCK until they answer — the reply comes back to you as this tool's result, no new user message. Use it when you need a decision to proceed (which approach, which option, yes/no with context) and want a clickable panel instead of a free-text prompt. Renders natively in the chat thread: each question shows its options as buttons plus an always-present 'Other' free-text. 1–4 questions per call, 2–4 options each. This is the in-chat panel — it is NOT the board quick-reply (that's comment_task with options). Prefer this over asking in prose when the answer is a choice. Every question must be SELF-CONTAINED: the person may read only the panel, and text you wrote before the call may never appear in the chat. Never point at it («the four points», «the plan above»): write what you mean inside the question and its options.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -4477,7 +4950,20 @@
                 "properties": {
                   "question": {
                     "type": "string",
-                    "description": "The question text shown to the human."
+                    "description": "The question text shown to the human, self-contained: what is being decided, without referring to any text outside the panel."
+                  },
+                  "class": {
+                    "type": "string",
+                    "enum": [
+                      "visual",
+                      "money",
+                      "public",
+                      "people",
+                      "irreversible",
+                      "decision",
+                      "technical"
+                    ],
+                    "description": "Why this is the person's call: visual, money, public, people, irreversible, decision. `technical` (or nothing) is refused: decide it yourself, or ask the agent that owns the resource."
                   },
                   "header": {
                     "type": "string",
@@ -4516,6 +5002,13 @@
                           "type": "boolean",
                           "description": "Mark THE option you'd pick — at most one per question. It renders as a 'consigliato' chip next to the label; it does NOT preselect anything, the human still chooses. Use it whenever you have a view: hiding your recommendation doesn't make the choice freer, it makes it slower."
                         },
+                        "enable_job_ids": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Scheduled job ids (full ids) that picking THIS option switches on. The panel lists each with name, time and recipient before the click; the server switches them on in the person's name, only as they were when you asked (change a job BEFORE asking, never after). The only way to switch on a job you are refused. Never on a 'no' or 'later' option."
+                        },
                         "approve_task_ids": {
                           "type": "array",
                           "items": {
@@ -4532,6 +5025,7 @@
                 },
                 "required": [
                   "question",
+                  "class",
                   "options"
                 ]
               }
@@ -5167,7 +5661,7 @@
                 "local",
                 "node"
               ],
-              "description": "Where the child runs. Omit it: a working directory of this machine (the server's own checkout, its data folder, /tmp) or a prompt that names 127.0.0.1 stays here, anything else may go to a paired node. 'local' forces this machine; 'node' asks for a paired node even from one of those places."
+              "description": "Where the child runs. Omit it: a working directory of this machine (the server's own checkout, its data folder, /tmp) or a prompt that names 127.0.0.1 stays here, anything else may go to a paired node. 'local' forces this machine; 'node' asks for a paired node even from one of those places, and even when the prompt only mentions something of this machine; it never starts here instead: the call is refused with the reason (a `gh` command, isolation 'worktree', runtime 'claude-code', no node taking the run)."
             },
             "runtime": {
               "type": "string",
@@ -6196,7 +6690,7 @@
       },
       {
         "name": "list_tasks",
-        "description": "List Kanban board tasks for THIS session's project. Optionally filter by status. Pass scope='all' for the flat cross-project feed (each row shows its project). SUBTASKS ARE INCLUDED: a nested checklist step is listed like any other row, marked `step of=<parent id>` so you can tell it from a card. A step you inherited from a previous attempt on the same task shows up here too, in todo. Row ids feed get_task / update_task / comment_task.",
+        "description": "List Kanban board tasks for THIS session's project, one short row each: 8-character id, status, title, machine (@name) and why it waits. Filter by status and/or query (text in title or description, or an id). Pass scope='all' for every project. SUBTASKS ARE INCLUDED, marked `step of=<parent id>`. A long board is cut and the last line says how many are left out. The short id feeds get_task / update_task / comment_task / review_task.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -6210,6 +6704,10 @@
                 "done"
               ],
               "description": "Optional filter: backlog | todo | in_progress | review | done."
+            },
+            "query": {
+              "type": "string",
+              "description": "Optional text filter: matches title, description, or the start of the id."
             },
             "scope": {
               "type": "string",
@@ -6233,6 +6731,10 @@
             "text": {
               "type": "string",
               "description": "Task title / one-line description."
+            },
+            "cure_repo": {
+              "type": "string",
+              "description": "For a fault (a broken CI job, a runner): the repo that holds the cure (owner/name or project folder). The card is born on that project, and the same fault reported again joins it."
             },
             "description": {
               "type": "string",
@@ -6279,7 +6781,7 @@
             },
             "blocked_by_task_id": {
               "type": "string",
-              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
+              "description": "A future step is a card with this set, not a promise in a comment: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
             },
             "requires": {
               "type": "array",
@@ -6308,7 +6810,7 @@
           "properties": {
             "task_id": {
               "type": "string",
-              "description": "Task id from list_tasks."
+              "description": "Task id from list_tasks (the 8-character short id works)."
             }
           },
           "required": [
@@ -6330,7 +6832,7 @@
           "properties": {
             "task_id": {
               "type": "string",
-              "description": "Task id from list_tasks."
+              "description": "Task id from list_tasks (the 8-character short id works)."
             },
             "status": {
               "type": "string",
@@ -6345,7 +6847,7 @@
             },
             "summary": {
               "type": "string",
-              "description": "THE DELIVERY, in words — REQUIRED with status='review'. Even \"nothing new\" is a valid delivery when you say why, in the same five fields. It is not the chronicle of your commits — put that in comment_task if it is worth keeping. THE DELIVERY SUMMARY IS THE REVIEW CARD. The `summary` you send with status=\"review\" must let the reviewer decide from the card alone, without opening the diff, the thread or the PR. Write it in the reviewer's words, no jargon, as five short lines, each starting with its bold heading verbatim and in this order: **Cosa e perché** (1-2 sentences: what changes for the person and why) · **Prova** (command and exit code, CI link, screenshot or video already attached) · **Come verificarlo tu** (one gesture, when it takes the human eye; otherwise say none is needed) · **Rischio e come si annulla** (what could break and how to undo it: plain revert, migration, setting) · **Decisione** (one line, your pick first; or \"nessuna: atterra da sola\" when the card is technical). A missing heading gets a warning note on the thread, to fix at the next delivery."
+              "description": "THE DELIVERY, in words — REQUIRED with status='review'. Even \"nothing new\" is a valid delivery when you say why, in the same five fields. It is not the chronicle of your commits — put that in comment_task if it is worth keeping. THE DELIVERY SUMMARY IS THE REVIEW CARD. The `summary` you send with status=\"review\" must let the reviewer decide from the card alone, without opening the diff, the thread or the PR. Write it in the reviewer's words, no jargon, as five short lines, each starting with its bold heading verbatim and in this order: **Cosa e perché** (1-2 sentences: what changes for the person and why, in plain words: no hashes, PR numbers, commands or file names, and a risk that would change their choice goes here too. It is the only line in view, the rest sits under «Details») · **Prova** (command and exit code, CI link, screenshot or video already attached) · **Come verificarlo tu** (one gesture, when it takes the human eye; otherwise say none is needed) · **Rischio e come si annulla** (what could break and how to undo it: plain revert, migration, setting) · **Decisione** (one line, your pick first; or \"nessuna: atterra da sola\" when the card is technical). A missing heading gets a warning note on the thread, to fix at the next delivery."
             },
             "priority": {
               "type": "number",
@@ -6377,7 +6879,7 @@
             },
             "preview_image": {
               "type": "string",
-              "description": "REVIEW EVIDENCE = a DURABLE PREVIEW on the task — update_task(preview_image=<absolute path under ~/.topics/media/ or inside the task workspace; empty string = clear it>), which becomes the image on the board card and in the drawer. Three branches, and what picks one is the criterion, not habit:\n· SCREENSHOT .png — the delivery HAS a rendered surface that fits in one frame. Capture it at viewport ≤1440×900 and with height/width ≤ 0.70 (the card crops the excess off the bottom instead of shrinking it). Never a full-page shot.\n· VIDEO .webm/.mp4/.mov ≤20s — proving the delivery takes TWO OR MORE STATES (appears, stays, disappears; scroll, open/close, streaming, a multi-step flow): a still screenshot cannot prove a behaviour. Do not open a browser by hand to film or shoot: a task tab (open_browser_pane) that no window shows runs in a headless one. Screenshots and clips come from the project's e2e spec instead: `page.screenshot` at several widths, `test.use({ video: 'on' })`, run with the project's e2e command; if a guard on the machine stops it, follow what it prints. A clip of a surface ALREADY ON SCREEN is `screencapture -V <seconds> -R <x,y,w,h> <file>.mov`, for a browser pane only after `browser_focus_tab` brought it forward. When a card asks for several widths or a side-by-side comparison, the proof is the spec's images, attached with comment_task media. Name the spec in the delivery comment; the preview is a SCREENSHOT of one state, the spec's clip, or a DIAGRAM of the flow.\n· DIAGRAM .svg — the delivery has NO rendered surface (a plan, an architecture, a protocol, a migration): you DRAW the structure — boxes, arrows, five words per node — you do not photograph the document.\nA TAB of the task (open_browser_pane) does NOT replace the preview: the live page dies with the server that serves it, the preview stays.\nThe preview is an ATTACHMENT, not source. Never leave it in the repo root: an untracked file there BLOCKS the land (it would be swallowed by the realign merge, and the land refuses rather than swallow it — measured twice on 18/08), and a committed one is repo litter. Write it under ~/.topics/media/, or if it genuinely documents a decision worth keeping, under docs/archive/ — never the root.\nThe screenshot has to show YOUR work, not the app with nothing open: a shot of the empty \"Welcome to Topics\" shell (no topic selected) is not evidence of anything, and a gate now rejects it on the auto-captured path. Look at the file before you attach it.\nOne single gate, and it holds for all three: at 268px wide (`sips -Z 268 <file>`) you must still be able to say what it shows."
+              "description": "REVIEW EVIDENCE = a DURABLE PREVIEW on the task — update_task(preview_image=<absolute path under ~/.topics/media/ or inside the task workspace; empty string = clear it>), which becomes the image on the board card and in the drawer. Three branches, and what picks one is the criterion, not habit:\n· SCREENSHOT .png — the delivery HAS a rendered surface that fits in one frame. Capture it at viewport ≤1440×900 and with height/width ≤ 0.70 (the card crops the excess off the bottom instead of shrinking it). Never a full-page shot.\n· VIDEO .webm/.mp4/.mov ≤20s — proving the delivery takes TWO OR MORE STATES (appears, stays, disappears; scroll, open/close, streaming, a multi-step flow): a still screenshot cannot prove a behaviour. Do not open a browser by hand to film or shoot: a task tab (open_browser_pane) that no window shows runs in a headless one. Screenshots and clips come from the project's e2e spec instead: `page.screenshot` at several widths, `test.use({ video: 'on' })`, run with the project's e2e command; if a guard on the machine stops it, follow what it prints. A clip of a surface ALREADY ON SCREEN is `screencapture -V <seconds> -R <x,y,w,h> <file>.mov`, for a browser pane only after `browser_focus_tab` brought it forward. When a card asks for several widths or a side-by-side comparison, the proof is the spec's images, attached with comment_task media. Name the spec in the delivery comment; the preview is a SCREENSHOT of one state, the spec's clip, or a DIAGRAM of the flow.\n· DIAGRAM .svg — the delivery has NO rendered surface (a plan, an architecture, a protocol, a migration): you DRAW the structure — boxes, arrows, five words per node — you do not photograph the document.\nA TAB of the task (open_browser_pane) does NOT replace the preview: the live page dies with the server that serves it, the preview stays.\nThe preview is an ATTACHMENT, not source. Never leave it in the repo root: an untracked file there BLOCKS the land (it would be swallowed by the realign merge, and the land refuses rather than swallow it), and a committed one is repo litter. Write it under ~/.topics/media/, or if it genuinely documents a decision worth keeping, under docs/archive/ — never the root.\nThe screenshot shows your work, not the app's empty start screen: a gate rejects an empty shell on the auto-captured path. Look at the file before you attach it.\nOne single gate, and it holds for all three: at 268px wide (`sips -Z 268 <file>`) you must still be able to say what it shows."
             },
             "human_ask": {
               "type": "string",
@@ -6399,7 +6901,7 @@
             },
             "blocked_by_task_id": {
               "type": "string",
-              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
+              "description": "A future step is a card with this set, not a promise in a comment: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
             },
             "requires": {
               "type": "array",
@@ -6534,7 +7036,7 @@
       },
       {
         "name": "wait_for_pr",
-        "description": "Declare that this chat resumes when a GitHub pull request reaches an event, instead of polling it with long commands. `until`: merged (landed), dequeued (thrown out of the merge queue) or checks_done (the head commit's checks finished). A merged or closed pull request ends any wait. The deadline is required (at most 30 days). The server watches GitHub and gives you ONE message in this chat with the outcome and the last queue state, or when the deadline passes. No model turn runs while it waits: end your turn after calling it.",
+        "description": "Declare that this chat resumes when a GitHub pull request reaches an event, instead of polling it with long commands. `until`: merged (landed), dequeued (thrown out of the merge queue) or checks_done (no check of the head commit is queued or running any more). The outcome on checks is the required checks' one, and the message names every check that is not green. A merged or closed pull request ends any wait. The deadline is required (at most 30 days). The server watches GitHub and gives you ONE message in this chat with the outcome and the last queue state, or when the deadline passes. No model turn runs while it waits: end your turn after calling it.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -6643,6 +7145,95 @@
         }
       },
       {
+        "name": "big_card",
+        "description": "BIG CARDS of your project's Plan: one result worked on by several areas (the milestones with the same title, one branch per area), whose progress and expected end Topics computes by itself. With no `branches` and no `new_title` it READS: all big cards, or the one named by `title`. Otherwise it creates or edits the card `title`: a branch you name gets exactly the `cards` you give (omit `cards` to leave them), a branch you do not name is left alone. `remove` drops a branch and DELETES its Plan milestones, with the texts and sources written on them; its cards stay. Cards are only linked and unlinked, never created, deleted or moved on the board: make them first with create_task.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string",
+              "description": "The big card's name. Required to create or edit; matching ignores case."
+            },
+            "new_title": {
+              "type": "string",
+              "description": "Rename it (every branch at once)."
+            },
+            "branches": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "area": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Area name (created if new). null = the branch of cards with no area."
+                  },
+                  "cards": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Task ids (8-character short ids work): the FULL set of this branch."
+                  },
+                  "remove": {
+                    "type": "boolean",
+                    "description": "Drop this branch and delete its milestones with their texts and sources (not undoable); its cards stay on the board."
+                  }
+                },
+                "required": [
+                  "area"
+                ]
+              }
+            }
+          }
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "hand_card_to_person",
+        "description": "Use ONLY when the person, in this chat, says they will do a card (or one step of it) themselves (\"questa la faccio io\"). `quote` is their sentence, verbatim: it stays on the card. Without `step` the whole card is theirs and every automation stops, the running agent included; files and branch stay. You cannot give anything back to the AI: that is their gesture on the card.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "task_id": {
+              "type": "string",
+              "description": "Task id from list_tasks (the 8-character short id works)."
+            },
+            "quote": {
+              "type": "string",
+              "description": "The person's own words, verbatim."
+            },
+            "step": {
+              "type": "string",
+              "enum": [
+                "work",
+                "review",
+                "approval",
+                "conflict"
+              ],
+              "description": "Only when they named one step."
+            }
+          },
+          "required": [
+            "task_id",
+            "quote"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "label_task",
         "description": "Set the labels on a task. Two families, and they do different things. KIND — `bugfix` `feature` `chore` `misura` — is how the board is filtered and read; set whichever fits. The CLOSER family decides WHO CLOSES the card and you do not get to declare it: the server derives it from the files YOUR commits touched — `visibile` (touches client/src outside tests), `decisione` (only docs/openspec/*.md, or no code at all), `invisibile` (code nobody sees: server, shared, scripts, tests). You may set `visibile` or `decisione` — both are RAISING YOUR HAND, handing the card to a person. `invisibile` is refused (403): marking your own work invisible would be signing your own release. Replaces the whole set, so send every label you want kept.",
         "inputSchema": {
@@ -6650,7 +7241,7 @@
           "properties": {
             "task_id": {
               "type": "string",
-              "description": "Task id from list_tasks."
+              "description": "Task id from list_tasks (the 8-character short id works)."
             },
             "labels": {
               "type": "array",
@@ -6680,7 +7271,7 @@
           "properties": {
             "task_id": {
               "type": "string",
-              "description": "Task id from list_tasks."
+              "description": "Task id from list_tasks (the 8-character short id works)."
             },
             "content": {
               "type": "string",
@@ -6706,6 +7297,10 @@
                 "type": "string"
               },
               "description": "Optional @-mentions."
+            },
+            "for_person": {
+              "type": "boolean",
+              "description": "True when the person must read this: an answer to them, a request written in prose, or a review that sends the card back. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details»."
             }
           },
           "required": [
@@ -6815,7 +7410,7 @@
       },
       {
         "name": "create_scheduled_job",
-        "description": "Create a scheduled job: a command that Topics runs on a schedule and whose output can be delivered to the person outside the app. THE JOB IS BORN PAUSED when it has a `deliver` block, and also whenever the app setting asks for confirmation (the default): the person turns it on, you cannot. `schedule` is one of {kind:'cron', expr:'0 9 * * *', tz:'UTC'}, {kind:'every', minutes:30} or {kind:'at', at:'<ISO instant in the future>'}. `command` is an argv (a list of strings, no shell). `deliver` is {to:'owner'} (the destination the person configured) and is optional: with none the outcome stays in Topics. Returns the job with its id.",
+        "description": "Create a scheduled job: a command that Topics runs on a schedule and whose output can be delivered to the person outside the app. WHETHER IT STARTS depends on the person's setting «automations created by agents start on their own»: when it is on, the job is born on and runs at its time, with `deliver` {to:'owner'} too, unless the permission policy refuses its command (an error with the reason) or leaves it to the person, its outcome would go to anyone else, or too many jobs of agents are on already (born PAUSED); when it is off (the default) the job is born paused, the person is told and turns it on. The answer says which one happened: when it says PAUSED, tell the person, because nothing runs until then. `schedule` is one of {kind:'cron', expr:'0 9 * * *', tz:'UTC'}, {kind:'every', minutes:30} or {kind:'at', at:'<ISO instant in the future>'}. `command` is an argv (a list of strings, no shell). `deliver` is {to:'owner'} (the destination the person configured) and is optional: with none the outcome stays in Topics. Returns the job with its id.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -6925,7 +7520,7 @@
       },
       {
         "name": "pause_scheduled_job",
-        "description": "Pause a scheduled job: it stops running until the person turns it on again. There is no tool to turn a job on.",
+        "description": "Pause a scheduled job: it stops running until it is turned on again from the Automations view. There is no tool to turn a job on.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -6971,7 +7566,7 @@
       },
       {
         "name": "ask_user_question",
-        "description": "Ask the HUMAN a multiple-choice question IN THIS CHAT and BLOCK until they answer — the reply comes back to you as this tool's result, no new user message. Use it when you need a decision to proceed (which approach, which option, yes/no with context) and want a clickable panel instead of a free-text prompt. Renders natively in the chat thread: each question shows its options as buttons plus an always-present 'Other' free-text. 1–4 questions per call, 2–4 options each. This is the in-chat panel — it is NOT the board quick-reply (that's comment_task with options). Prefer this over asking in prose when the answer is a choice.",
+        "description": "Ask the HUMAN a multiple-choice question IN THIS CHAT and BLOCK until they answer — the reply comes back to you as this tool's result, no new user message. Use it when you need a decision to proceed (which approach, which option, yes/no with context) and want a clickable panel instead of a free-text prompt. Renders natively in the chat thread: each question shows its options as buttons plus an always-present 'Other' free-text. 1–4 questions per call, 2–4 options each. This is the in-chat panel — it is NOT the board quick-reply (that's comment_task with options). Prefer this over asking in prose when the answer is a choice. Every question must be SELF-CONTAINED: the person may read only the panel, and text you wrote before the call may never appear in the chat. Never point at it («the four points», «the plan above»): write what you mean inside the question and its options.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -6983,7 +7578,20 @@
                 "properties": {
                   "question": {
                     "type": "string",
-                    "description": "The question text shown to the human."
+                    "description": "The question text shown to the human, self-contained: what is being decided, without referring to any text outside the panel."
+                  },
+                  "class": {
+                    "type": "string",
+                    "enum": [
+                      "visual",
+                      "money",
+                      "public",
+                      "people",
+                      "irreversible",
+                      "decision",
+                      "technical"
+                    ],
+                    "description": "Why this is the person's call: visual, money, public, people, irreversible, decision. `technical` (or nothing) is refused: decide it yourself, or ask the agent that owns the resource."
                   },
                   "header": {
                     "type": "string",
@@ -7022,6 +7630,13 @@
                           "type": "boolean",
                           "description": "Mark THE option you'd pick — at most one per question. It renders as a 'consigliato' chip next to the label; it does NOT preselect anything, the human still chooses. Use it whenever you have a view: hiding your recommendation doesn't make the choice freer, it makes it slower."
                         },
+                        "enable_job_ids": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Scheduled job ids (full ids) that picking THIS option switches on. The panel lists each with name, time and recipient before the click; the server switches them on in the person's name, only as they were when you asked (change a job BEFORE asking, never after). The only way to switch on a job you are refused. Never on a 'no' or 'later' option."
+                        },
                         "approve_task_ids": {
                           "type": "array",
                           "items": {
@@ -7038,6 +7653,7 @@
                 },
                 "required": [
                   "question",
+                  "class",
                   "options"
                 ]
               }
@@ -7617,7 +8233,7 @@
                 "local",
                 "node"
               ],
-              "description": "Where the child runs. Omit it: a working directory of this machine (the server's own checkout, its data folder, /tmp) or a prompt that names 127.0.0.1 stays here, anything else may go to a paired node. 'local' forces this machine; 'node' asks for a paired node even from one of those places."
+              "description": "Where the child runs. Omit it: a working directory of this machine (the server's own checkout, its data folder, /tmp) or a prompt that names 127.0.0.1 stays here, anything else may go to a paired node. 'local' forces this machine; 'node' asks for a paired node even from one of those places, and even when the prompt only mentions something of this machine; it never starts here instead: the call is refused with the reason (a `gh` command, isolation 'worktree', runtime 'claude-code', no node taking the run)."
             },
             "runtime": {
               "type": "string",
@@ -8479,7 +9095,7 @@
       },
       {
         "name": "list_tasks",
-        "description": "List Kanban board tasks for THIS session's project. Optionally filter by status. Pass scope='all' for the flat cross-project feed (each row shows its project). SUBTASKS ARE INCLUDED: a nested checklist step is listed like any other row, marked `step of=<parent id>` so you can tell it from a card. A step you inherited from a previous attempt on the same task shows up here too, in todo. Row ids feed get_task / update_task / comment_task.",
+        "description": "List Kanban board tasks for THIS session's project, one short row each: 8-character id, status, title, machine (@name) and why it waits. Filter by status and/or query (text in title or description, or an id). Pass scope='all' for every project. SUBTASKS ARE INCLUDED, marked `step of=<parent id>`. A long board is cut and the last line says how many are left out. The short id feeds get_task / update_task / comment_task / review_task.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -8493,6 +9109,10 @@
                 "done"
               ],
               "description": "Optional filter: backlog | todo | in_progress | review | done."
+            },
+            "query": {
+              "type": "string",
+              "description": "Optional text filter: matches title, description, or the start of the id."
             },
             "scope": {
               "type": "string",
@@ -8516,6 +9136,10 @@
             "text": {
               "type": "string",
               "description": "Task title / one-line description."
+            },
+            "cure_repo": {
+              "type": "string",
+              "description": "For a fault (a broken CI job, a runner): the repo that holds the cure (owner/name or project folder). The card is born on that project, and the same fault reported again joins it."
             },
             "description": {
               "type": "string",
@@ -8562,7 +9186,7 @@
             },
             "blocked_by_task_id": {
               "type": "string",
-              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
+              "description": "A future step is a card with this set, not a promise in a comment: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
             },
             "requires": {
               "type": "array",
@@ -8591,7 +9215,7 @@
           "properties": {
             "task_id": {
               "type": "string",
-              "description": "Task id from list_tasks."
+              "description": "Task id from list_tasks (the 8-character short id works)."
             }
           },
           "required": [
@@ -8613,7 +9237,7 @@
           "properties": {
             "task_id": {
               "type": "string",
-              "description": "Task id from list_tasks."
+              "description": "Task id from list_tasks (the 8-character short id works)."
             },
             "status": {
               "type": "string",
@@ -8628,7 +9252,7 @@
             },
             "summary": {
               "type": "string",
-              "description": "THE DELIVERY, in words — REQUIRED with status='review'. Even \"nothing new\" is a valid delivery when you say why, in the same five fields. It is not the chronicle of your commits — put that in comment_task if it is worth keeping. THE DELIVERY SUMMARY IS THE REVIEW CARD. The `summary` you send with status=\"review\" must let the reviewer decide from the card alone, without opening the diff, the thread or the PR. Write it in the reviewer's words, no jargon, as five short lines, each starting with its bold heading verbatim and in this order: **Cosa e perché** (1-2 sentences: what changes for the person and why) · **Prova** (command and exit code, CI link, screenshot or video already attached) · **Come verificarlo tu** (one gesture, when it takes the human eye; otherwise say none is needed) · **Rischio e come si annulla** (what could break and how to undo it: plain revert, migration, setting) · **Decisione** (one line, your pick first; or \"nessuna: atterra da sola\" when the card is technical). A missing heading gets a warning note on the thread, to fix at the next delivery."
+              "description": "THE DELIVERY, in words — REQUIRED with status='review'. Even \"nothing new\" is a valid delivery when you say why, in the same five fields. It is not the chronicle of your commits — put that in comment_task if it is worth keeping. THE DELIVERY SUMMARY IS THE REVIEW CARD. The `summary` you send with status=\"review\" must let the reviewer decide from the card alone, without opening the diff, the thread or the PR. Write it in the reviewer's words, no jargon, as five short lines, each starting with its bold heading verbatim and in this order: **Cosa e perché** (1-2 sentences: what changes for the person and why, in plain words: no hashes, PR numbers, commands or file names, and a risk that would change their choice goes here too. It is the only line in view, the rest sits under «Details») · **Prova** (command and exit code, CI link, screenshot or video already attached) · **Come verificarlo tu** (one gesture, when it takes the human eye; otherwise say none is needed) · **Rischio e come si annulla** (what could break and how to undo it: plain revert, migration, setting) · **Decisione** (one line, your pick first; or \"nessuna: atterra da sola\" when the card is technical). A missing heading gets a warning note on the thread, to fix at the next delivery."
             },
             "priority": {
               "type": "number",
@@ -8660,7 +9284,7 @@
             },
             "preview_image": {
               "type": "string",
-              "description": "REVIEW EVIDENCE = a DURABLE PREVIEW on the task — update_task(preview_image=<absolute path under ~/.topics/media/ or inside the task workspace; empty string = clear it>), which becomes the image on the board card and in the drawer. Three branches, and what picks one is the criterion, not habit:\n· SCREENSHOT .png — the delivery HAS a rendered surface that fits in one frame. Capture it at viewport ≤1440×900 and with height/width ≤ 0.70 (the card crops the excess off the bottom instead of shrinking it). Never a full-page shot.\n· VIDEO .webm/.mp4/.mov ≤20s — proving the delivery takes TWO OR MORE STATES (appears, stays, disappears; scroll, open/close, streaming, a multi-step flow): a still screenshot cannot prove a behaviour. Do not open a browser by hand to film or shoot: a task tab (open_browser_pane) that no window shows runs in a headless one. Screenshots and clips come from the project's e2e spec instead: `page.screenshot` at several widths, `test.use({ video: 'on' })`, run with the project's e2e command; if a guard on the machine stops it, follow what it prints. A clip of a surface ALREADY ON SCREEN is `screencapture -V <seconds> -R <x,y,w,h> <file>.mov`, for a browser pane only after `browser_focus_tab` brought it forward. When a card asks for several widths or a side-by-side comparison, the proof is the spec's images, attached with comment_task media. Name the spec in the delivery comment; the preview is a SCREENSHOT of one state, the spec's clip, or a DIAGRAM of the flow.\n· DIAGRAM .svg — the delivery has NO rendered surface (a plan, an architecture, a protocol, a migration): you DRAW the structure — boxes, arrows, five words per node — you do not photograph the document.\nA TAB of the task (open_browser_pane) does NOT replace the preview: the live page dies with the server that serves it, the preview stays.\nThe preview is an ATTACHMENT, not source. Never leave it in the repo root: an untracked file there BLOCKS the land (it would be swallowed by the realign merge, and the land refuses rather than swallow it — measured twice on 18/08), and a committed one is repo litter. Write it under ~/.topics/media/, or if it genuinely documents a decision worth keeping, under docs/archive/ — never the root.\nThe screenshot has to show YOUR work, not the app with nothing open: a shot of the empty \"Welcome to Topics\" shell (no topic selected) is not evidence of anything, and a gate now rejects it on the auto-captured path. Look at the file before you attach it.\nOne single gate, and it holds for all three: at 268px wide (`sips -Z 268 <file>`) you must still be able to say what it shows."
+              "description": "REVIEW EVIDENCE = a DURABLE PREVIEW on the task — update_task(preview_image=<absolute path under ~/.topics/media/ or inside the task workspace; empty string = clear it>), which becomes the image on the board card and in the drawer. Three branches, and what picks one is the criterion, not habit:\n· SCREENSHOT .png — the delivery HAS a rendered surface that fits in one frame. Capture it at viewport ≤1440×900 and with height/width ≤ 0.70 (the card crops the excess off the bottom instead of shrinking it). Never a full-page shot.\n· VIDEO .webm/.mp4/.mov ≤20s — proving the delivery takes TWO OR MORE STATES (appears, stays, disappears; scroll, open/close, streaming, a multi-step flow): a still screenshot cannot prove a behaviour. Do not open a browser by hand to film or shoot: a task tab (open_browser_pane) that no window shows runs in a headless one. Screenshots and clips come from the project's e2e spec instead: `page.screenshot` at several widths, `test.use({ video: 'on' })`, run with the project's e2e command; if a guard on the machine stops it, follow what it prints. A clip of a surface ALREADY ON SCREEN is `screencapture -V <seconds> -R <x,y,w,h> <file>.mov`, for a browser pane only after `browser_focus_tab` brought it forward. When a card asks for several widths or a side-by-side comparison, the proof is the spec's images, attached with comment_task media. Name the spec in the delivery comment; the preview is a SCREENSHOT of one state, the spec's clip, or a DIAGRAM of the flow.\n· DIAGRAM .svg — the delivery has NO rendered surface (a plan, an architecture, a protocol, a migration): you DRAW the structure — boxes, arrows, five words per node — you do not photograph the document.\nA TAB of the task (open_browser_pane) does NOT replace the preview: the live page dies with the server that serves it, the preview stays.\nThe preview is an ATTACHMENT, not source. Never leave it in the repo root: an untracked file there BLOCKS the land (it would be swallowed by the realign merge, and the land refuses rather than swallow it), and a committed one is repo litter. Write it under ~/.topics/media/, or if it genuinely documents a decision worth keeping, under docs/archive/ — never the root.\nThe screenshot shows your work, not the app's empty start screen: a gate rejects an empty shell on the auto-captured path. Look at the file before you attach it.\nOne single gate, and it holds for all three: at 268px wide (`sips -Z 268 <file>`) you must still be able to say what it shows."
             },
             "human_ask": {
               "type": "string",
@@ -8682,7 +9306,7 @@
             },
             "blocked_by_task_id": {
               "type": "string",
-              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
+              "description": "A future step is a card with this set, not a promise in a comment: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
             },
             "requires": {
               "type": "array",
@@ -8817,7 +9441,7 @@
       },
       {
         "name": "wait_for_pr",
-        "description": "Declare that this chat resumes when a GitHub pull request reaches an event, instead of polling it with long commands. `until`: merged (landed), dequeued (thrown out of the merge queue) or checks_done (the head commit's checks finished). A merged or closed pull request ends any wait. The deadline is required (at most 30 days). The server watches GitHub and gives you ONE message in this chat with the outcome and the last queue state, or when the deadline passes. No model turn runs while it waits: end your turn after calling it.",
+        "description": "Declare that this chat resumes when a GitHub pull request reaches an event, instead of polling it with long commands. `until`: merged (landed), dequeued (thrown out of the merge queue) or checks_done (no check of the head commit is queued or running any more). The outcome on checks is the required checks' one, and the message names every check that is not green. A merged or closed pull request ends any wait. The deadline is required (at most 30 days). The server watches GitHub and gives you ONE message in this chat with the outcome and the last queue state, or when the deadline passes. No model turn runs while it waits: end your turn after calling it.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -8926,6 +9550,95 @@
         }
       },
       {
+        "name": "big_card",
+        "description": "BIG CARDS of your project's Plan: one result worked on by several areas (the milestones with the same title, one branch per area), whose progress and expected end Topics computes by itself. With no `branches` and no `new_title` it READS: all big cards, or the one named by `title`. Otherwise it creates or edits the card `title`: a branch you name gets exactly the `cards` you give (omit `cards` to leave them), a branch you do not name is left alone. `remove` drops a branch and DELETES its Plan milestones, with the texts and sources written on them; its cards stay. Cards are only linked and unlinked, never created, deleted or moved on the board: make them first with create_task.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string",
+              "description": "The big card's name. Required to create or edit; matching ignores case."
+            },
+            "new_title": {
+              "type": "string",
+              "description": "Rename it (every branch at once)."
+            },
+            "branches": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "area": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Area name (created if new). null = the branch of cards with no area."
+                  },
+                  "cards": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Task ids (8-character short ids work): the FULL set of this branch."
+                  },
+                  "remove": {
+                    "type": "boolean",
+                    "description": "Drop this branch and delete its milestones with their texts and sources (not undoable); its cards stay on the board."
+                  }
+                },
+                "required": [
+                  "area"
+                ]
+              }
+            }
+          }
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "hand_card_to_person",
+        "description": "Use ONLY when the person, in this chat, says they will do a card (or one step of it) themselves (\"questa la faccio io\"). `quote` is their sentence, verbatim: it stays on the card. Without `step` the whole card is theirs and every automation stops, the running agent included; files and branch stay. You cannot give anything back to the AI: that is their gesture on the card.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "task_id": {
+              "type": "string",
+              "description": "Task id from list_tasks (the 8-character short id works)."
+            },
+            "quote": {
+              "type": "string",
+              "description": "The person's own words, verbatim."
+            },
+            "step": {
+              "type": "string",
+              "enum": [
+                "work",
+                "review",
+                "approval",
+                "conflict"
+              ],
+              "description": "Only when they named one step."
+            }
+          },
+          "required": [
+            "task_id",
+            "quote"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "label_task",
         "description": "Set the labels on a task. Two families, and they do different things. KIND — `bugfix` `feature` `chore` `misura` — is how the board is filtered and read; set whichever fits. The CLOSER family decides WHO CLOSES the card and you do not get to declare it: the server derives it from the files YOUR commits touched — `visibile` (touches client/src outside tests), `decisione` (only docs/openspec/*.md, or no code at all), `invisibile` (code nobody sees: server, shared, scripts, tests). You may set `visibile` or `decisione` — both are RAISING YOUR HAND, handing the card to a person. `invisibile` is refused (403): marking your own work invisible would be signing your own release. Replaces the whole set, so send every label you want kept.",
         "inputSchema": {
@@ -8933,7 +9646,7 @@
           "properties": {
             "task_id": {
               "type": "string",
-              "description": "Task id from list_tasks."
+              "description": "Task id from list_tasks (the 8-character short id works)."
             },
             "labels": {
               "type": "array",
@@ -8963,7 +9676,7 @@
           "properties": {
             "task_id": {
               "type": "string",
-              "description": "Task id from list_tasks."
+              "description": "Task id from list_tasks (the 8-character short id works)."
             },
             "content": {
               "type": "string",
@@ -8989,6 +9702,10 @@
                 "type": "string"
               },
               "description": "Optional @-mentions."
+            },
+            "for_person": {
+              "type": "boolean",
+              "description": "True when the person must read this: an answer to them, a request written in prose, or a review that sends the card back. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details»."
             }
           },
           "required": [
@@ -9098,7 +9815,7 @@
       },
       {
         "name": "create_scheduled_job",
-        "description": "Create a scheduled job: a command that Topics runs on a schedule and whose output can be delivered to the person outside the app. THE JOB IS BORN PAUSED when it has a `deliver` block, and also whenever the app setting asks for confirmation (the default): the person turns it on, you cannot. `schedule` is one of {kind:'cron', expr:'0 9 * * *', tz:'UTC'}, {kind:'every', minutes:30} or {kind:'at', at:'<ISO instant in the future>'}. `command` is an argv (a list of strings, no shell). `deliver` is {to:'owner'} (the destination the person configured) and is optional: with none the outcome stays in Topics. Returns the job with its id.",
+        "description": "Create a scheduled job: a command that Topics runs on a schedule and whose output can be delivered to the person outside the app. WHETHER IT STARTS depends on the person's setting «automations created by agents start on their own»: when it is on, the job is born on and runs at its time, with `deliver` {to:'owner'} too, unless the permission policy refuses its command (an error with the reason) or leaves it to the person, its outcome would go to anyone else, or too many jobs of agents are on already (born PAUSED); when it is off (the default) the job is born paused, the person is told and turns it on. The answer says which one happened: when it says PAUSED, tell the person, because nothing runs until then. `schedule` is one of {kind:'cron', expr:'0 9 * * *', tz:'UTC'}, {kind:'every', minutes:30} or {kind:'at', at:'<ISO instant in the future>'}. `command` is an argv (a list of strings, no shell). `deliver` is {to:'owner'} (the destination the person configured) and is optional: with none the outcome stays in Topics. Returns the job with its id.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -9208,7 +9925,7 @@
       },
       {
         "name": "pause_scheduled_job",
-        "description": "Pause a scheduled job: it stops running until the person turns it on again. There is no tool to turn a job on.",
+        "description": "Pause a scheduled job: it stops running until it is turned on again from the Automations view. There is no tool to turn a job on.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -9254,7 +9971,7 @@
       },
       {
         "name": "ask_user_question",
-        "description": "Ask the HUMAN a multiple-choice question IN THIS CHAT and BLOCK until they answer — the reply comes back to you as this tool's result, no new user message. Use it when you need a decision to proceed (which approach, which option, yes/no with context) and want a clickable panel instead of a free-text prompt. Renders natively in the chat thread: each question shows its options as buttons plus an always-present 'Other' free-text. 1–4 questions per call, 2–4 options each. This is the in-chat panel — it is NOT the board quick-reply (that's comment_task with options). Prefer this over asking in prose when the answer is a choice.",
+        "description": "Ask the HUMAN a multiple-choice question IN THIS CHAT and BLOCK until they answer — the reply comes back to you as this tool's result, no new user message. Use it when you need a decision to proceed (which approach, which option, yes/no with context) and want a clickable panel instead of a free-text prompt. Renders natively in the chat thread: each question shows its options as buttons plus an always-present 'Other' free-text. 1–4 questions per call, 2–4 options each. This is the in-chat panel — it is NOT the board quick-reply (that's comment_task with options). Prefer this over asking in prose when the answer is a choice. Every question must be SELF-CONTAINED: the person may read only the panel, and text you wrote before the call may never appear in the chat. Never point at it («the four points», «the plan above»): write what you mean inside the question and its options.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -9266,7 +9983,20 @@
                 "properties": {
                   "question": {
                     "type": "string",
-                    "description": "The question text shown to the human."
+                    "description": "The question text shown to the human, self-contained: what is being decided, without referring to any text outside the panel."
+                  },
+                  "class": {
+                    "type": "string",
+                    "enum": [
+                      "visual",
+                      "money",
+                      "public",
+                      "people",
+                      "irreversible",
+                      "decision",
+                      "technical"
+                    ],
+                    "description": "Why this is the person's call: visual, money, public, people, irreversible, decision. `technical` (or nothing) is refused: decide it yourself, or ask the agent that owns the resource."
                   },
                   "header": {
                     "type": "string",
@@ -9305,6 +10035,13 @@
                           "type": "boolean",
                           "description": "Mark THE option you'd pick — at most one per question. It renders as a 'consigliato' chip next to the label; it does NOT preselect anything, the human still chooses. Use it whenever you have a view: hiding your recommendation doesn't make the choice freer, it makes it slower."
                         },
+                        "enable_job_ids": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Scheduled job ids (full ids) that picking THIS option switches on. The panel lists each with name, time and recipient before the click; the server switches them on in the person's name, only as they were when you asked (change a job BEFORE asking, never after). The only way to switch on a job you are refused. Never on a 'no' or 'later' option."
+                        },
                         "approve_task_ids": {
                           "type": "array",
                           "items": {
@@ -9321,6 +10058,7 @@
                 },
                 "required": [
                   "question",
+                  "class",
                   "options"
                 ]
               }
@@ -9900,7 +10638,7 @@
                 "local",
                 "node"
               ],
-              "description": "Where the child runs. Omit it: a working directory of this machine (the server's own checkout, its data folder, /tmp) or a prompt that names 127.0.0.1 stays here, anything else may go to a paired node. 'local' forces this machine; 'node' asks for a paired node even from one of those places."
+              "description": "Where the child runs. Omit it: a working directory of this machine (the server's own checkout, its data folder, /tmp) or a prompt that names 127.0.0.1 stays here, anything else may go to a paired node. 'local' forces this machine; 'node' asks for a paired node even from one of those places, and even when the prompt only mentions something of this machine; it never starts here instead: the call is refused with the reason (a `gh` command, isolation 'worktree', runtime 'claude-code', no node taking the run)."
             },
             "runtime": {
               "type": "string",
@@ -10800,7 +11538,7 @@
       },
       {
         "name": "list_tasks",
-        "description": "List Kanban board tasks for THIS session's project. Optionally filter by status. Pass scope='all' for the flat cross-project feed (each row shows its project). SUBTASKS ARE INCLUDED: a nested checklist step is listed like any other row, marked `step of=<parent id>` so you can tell it from a card. A step you inherited from a previous attempt on the same task shows up here too, in todo. Row ids feed get_task / update_task / comment_task.",
+        "description": "List Kanban board tasks for THIS session's project, one short row each: 8-character id, status, title, machine (@name) and why it waits. Filter by status and/or query (text in title or description, or an id). Pass scope='all' for every project. SUBTASKS ARE INCLUDED, marked `step of=<parent id>`. A long board is cut and the last line says how many are left out. The short id feeds get_task / update_task / comment_task / review_task.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -10814,6 +11552,10 @@
                 "done"
               ],
               "description": "Optional filter: backlog | todo | in_progress | review | done."
+            },
+            "query": {
+              "type": "string",
+              "description": "Optional text filter: matches title, description, or the start of the id."
             },
             "scope": {
               "type": "string",
@@ -10837,6 +11579,10 @@
             "text": {
               "type": "string",
               "description": "Task title / one-line description."
+            },
+            "cure_repo": {
+              "type": "string",
+              "description": "For a fault (a broken CI job, a runner): the repo that holds the cure (owner/name or project folder). The card is born on that project, and the same fault reported again joins it."
             },
             "description": {
               "type": "string",
@@ -10883,7 +11629,7 @@
             },
             "blocked_by_task_id": {
               "type": "string",
-              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
+              "description": "A future step is a card with this set, not a promise in a comment: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
             },
             "requires": {
               "type": "array",
@@ -10912,7 +11658,7 @@
           "properties": {
             "task_id": {
               "type": "string",
-              "description": "Task id from list_tasks."
+              "description": "Task id from list_tasks (the 8-character short id works)."
             }
           },
           "required": [
@@ -10934,7 +11680,7 @@
           "properties": {
             "task_id": {
               "type": "string",
-              "description": "Task id from list_tasks."
+              "description": "Task id from list_tasks (the 8-character short id works)."
             },
             "status": {
               "type": "string",
@@ -10949,7 +11695,7 @@
             },
             "summary": {
               "type": "string",
-              "description": "THE DELIVERY, in words — REQUIRED with status='review'. Even \"nothing new\" is a valid delivery when you say why, in the same five fields. It is not the chronicle of your commits — put that in comment_task if it is worth keeping. THE DELIVERY SUMMARY IS THE REVIEW CARD. The `summary` you send with status=\"review\" must let the reviewer decide from the card alone, without opening the diff, the thread or the PR. Write it in the reviewer's words, no jargon, as five short lines, each starting with its bold heading verbatim and in this order: **Cosa e perché** (1-2 sentences: what changes for the person and why) · **Prova** (command and exit code, CI link, screenshot or video already attached) · **Come verificarlo tu** (one gesture, when it takes the human eye; otherwise say none is needed) · **Rischio e come si annulla** (what could break and how to undo it: plain revert, migration, setting) · **Decisione** (one line, your pick first; or \"nessuna: atterra da sola\" when the card is technical). A missing heading gets a warning note on the thread, to fix at the next delivery."
+              "description": "THE DELIVERY, in words — REQUIRED with status='review'. Even \"nothing new\" is a valid delivery when you say why, in the same five fields. It is not the chronicle of your commits — put that in comment_task if it is worth keeping. THE DELIVERY SUMMARY IS THE REVIEW CARD. The `summary` you send with status=\"review\" must let the reviewer decide from the card alone, without opening the diff, the thread or the PR. Write it in the reviewer's words, no jargon, as five short lines, each starting with its bold heading verbatim and in this order: **Cosa e perché** (1-2 sentences: what changes for the person and why, in plain words: no hashes, PR numbers, commands or file names, and a risk that would change their choice goes here too. It is the only line in view, the rest sits under «Details») · **Prova** (command and exit code, CI link, screenshot or video already attached) · **Come verificarlo tu** (one gesture, when it takes the human eye; otherwise say none is needed) · **Rischio e come si annulla** (what could break and how to undo it: plain revert, migration, setting) · **Decisione** (one line, your pick first; or \"nessuna: atterra da sola\" when the card is technical). A missing heading gets a warning note on the thread, to fix at the next delivery."
             },
             "priority": {
               "type": "number",
@@ -10981,7 +11727,7 @@
             },
             "preview_image": {
               "type": "string",
-              "description": "REVIEW EVIDENCE = a DURABLE PREVIEW on the task — update_task(preview_image=<absolute path under ~/.topics/media/ or inside the task workspace; empty string = clear it>), which becomes the image on the board card and in the drawer. Three branches, and what picks one is the criterion, not habit:\n· SCREENSHOT .png — the delivery HAS a rendered surface that fits in one frame. Capture it at viewport ≤1440×900 and with height/width ≤ 0.70 (the card crops the excess off the bottom instead of shrinking it). Never a full-page shot.\n· VIDEO .webm/.mp4/.mov ≤20s — proving the delivery takes TWO OR MORE STATES (appears, stays, disappears; scroll, open/close, streaming, a multi-step flow): a still screenshot cannot prove a behaviour. Do not open a browser by hand to film or shoot: a task tab (open_browser_pane) that no window shows runs in a headless one. Screenshots and clips come from the project's e2e spec instead: `page.screenshot` at several widths, `test.use({ video: 'on' })`, run with the project's e2e command; if a guard on the machine stops it, follow what it prints. A clip of a surface ALREADY ON SCREEN is `screencapture -V <seconds> -R <x,y,w,h> <file>.mov`, for a browser pane only after `browser_focus_tab` brought it forward. When a card asks for several widths or a side-by-side comparison, the proof is the spec's images, attached with comment_task media. Name the spec in the delivery comment; the preview is a SCREENSHOT of one state, the spec's clip, or a DIAGRAM of the flow.\n· DIAGRAM .svg — the delivery has NO rendered surface (a plan, an architecture, a protocol, a migration): you DRAW the structure — boxes, arrows, five words per node — you do not photograph the document.\nA TAB of the task (open_browser_pane) does NOT replace the preview: the live page dies with the server that serves it, the preview stays.\nThe preview is an ATTACHMENT, not source. Never leave it in the repo root: an untracked file there BLOCKS the land (it would be swallowed by the realign merge, and the land refuses rather than swallow it — measured twice on 18/08), and a committed one is repo litter. Write it under ~/.topics/media/, or if it genuinely documents a decision worth keeping, under docs/archive/ — never the root.\nThe screenshot has to show YOUR work, not the app with nothing open: a shot of the empty \"Welcome to Topics\" shell (no topic selected) is not evidence of anything, and a gate now rejects it on the auto-captured path. Look at the file before you attach it.\nOne single gate, and it holds for all three: at 268px wide (`sips -Z 268 <file>`) you must still be able to say what it shows."
+              "description": "REVIEW EVIDENCE = a DURABLE PREVIEW on the task — update_task(preview_image=<absolute path under ~/.topics/media/ or inside the task workspace; empty string = clear it>), which becomes the image on the board card and in the drawer. Three branches, and what picks one is the criterion, not habit:\n· SCREENSHOT .png — the delivery HAS a rendered surface that fits in one frame. Capture it at viewport ≤1440×900 and with height/width ≤ 0.70 (the card crops the excess off the bottom instead of shrinking it). Never a full-page shot.\n· VIDEO .webm/.mp4/.mov ≤20s — proving the delivery takes TWO OR MORE STATES (appears, stays, disappears; scroll, open/close, streaming, a multi-step flow): a still screenshot cannot prove a behaviour. Do not open a browser by hand to film or shoot: a task tab (open_browser_pane) that no window shows runs in a headless one. Screenshots and clips come from the project's e2e spec instead: `page.screenshot` at several widths, `test.use({ video: 'on' })`, run with the project's e2e command; if a guard on the machine stops it, follow what it prints. A clip of a surface ALREADY ON SCREEN is `screencapture -V <seconds> -R <x,y,w,h> <file>.mov`, for a browser pane only after `browser_focus_tab` brought it forward. When a card asks for several widths or a side-by-side comparison, the proof is the spec's images, attached with comment_task media. Name the spec in the delivery comment; the preview is a SCREENSHOT of one state, the spec's clip, or a DIAGRAM of the flow.\n· DIAGRAM .svg — the delivery has NO rendered surface (a plan, an architecture, a protocol, a migration): you DRAW the structure — boxes, arrows, five words per node — you do not photograph the document.\nA TAB of the task (open_browser_pane) does NOT replace the preview: the live page dies with the server that serves it, the preview stays.\nThe preview is an ATTACHMENT, not source. Never leave it in the repo root: an untracked file there BLOCKS the land (it would be swallowed by the realign merge, and the land refuses rather than swallow it), and a committed one is repo litter. Write it under ~/.topics/media/, or if it genuinely documents a decision worth keeping, under docs/archive/ — never the root.\nThe screenshot shows your work, not the app's empty start screen: a gate rejects an empty shell on the auto-captured path. Look at the file before you attach it.\nOne single gate, and it holds for all three: at 268px wide (`sips -Z 268 <file>`) you must still be able to say what it shows."
             },
             "human_ask": {
               "type": "string",
@@ -11003,7 +11749,7 @@
             },
             "blocked_by_task_id": {
               "type": "string",
-              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
+              "description": "A future step is a card with this set, not a promise in a comment: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
             },
             "requires": {
               "type": "array",
@@ -11138,7 +11884,7 @@
       },
       {
         "name": "wait_for_pr",
-        "description": "Declare that this chat resumes when a GitHub pull request reaches an event, instead of polling it with long commands. `until`: merged (landed), dequeued (thrown out of the merge queue) or checks_done (the head commit's checks finished). A merged or closed pull request ends any wait. The deadline is required (at most 30 days). The server watches GitHub and gives you ONE message in this chat with the outcome and the last queue state, or when the deadline passes. No model turn runs while it waits: end your turn after calling it.",
+        "description": "Declare that this chat resumes when a GitHub pull request reaches an event, instead of polling it with long commands. `until`: merged (landed), dequeued (thrown out of the merge queue) or checks_done (no check of the head commit is queued or running any more). The outcome on checks is the required checks' one, and the message names every check that is not green. A merged or closed pull request ends any wait. The deadline is required (at most 30 days). The server watches GitHub and gives you ONE message in this chat with the outcome and the last queue state, or when the deadline passes. No model turn runs while it waits: end your turn after calling it.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -11247,6 +11993,95 @@
         }
       },
       {
+        "name": "big_card",
+        "description": "BIG CARDS of your project's Plan: one result worked on by several areas (the milestones with the same title, one branch per area), whose progress and expected end Topics computes by itself. With no `branches` and no `new_title` it READS: all big cards, or the one named by `title`. Otherwise it creates or edits the card `title`: a branch you name gets exactly the `cards` you give (omit `cards` to leave them), a branch you do not name is left alone. `remove` drops a branch and DELETES its Plan milestones, with the texts and sources written on them; its cards stay. Cards are only linked and unlinked, never created, deleted or moved on the board: make them first with create_task.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string",
+              "description": "The big card's name. Required to create or edit; matching ignores case."
+            },
+            "new_title": {
+              "type": "string",
+              "description": "Rename it (every branch at once)."
+            },
+            "branches": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "area": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Area name (created if new). null = the branch of cards with no area."
+                  },
+                  "cards": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Task ids (8-character short ids work): the FULL set of this branch."
+                  },
+                  "remove": {
+                    "type": "boolean",
+                    "description": "Drop this branch and delete its milestones with their texts and sources (not undoable); its cards stay on the board."
+                  }
+                },
+                "required": [
+                  "area"
+                ]
+              }
+            }
+          }
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "hand_card_to_person",
+        "description": "Use ONLY when the person, in this chat, says they will do a card (or one step of it) themselves (\"questa la faccio io\"). `quote` is their sentence, verbatim: it stays on the card. Without `step` the whole card is theirs and every automation stops, the running agent included; files and branch stay. You cannot give anything back to the AI: that is their gesture on the card.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "task_id": {
+              "type": "string",
+              "description": "Task id from list_tasks (the 8-character short id works)."
+            },
+            "quote": {
+              "type": "string",
+              "description": "The person's own words, verbatim."
+            },
+            "step": {
+              "type": "string",
+              "enum": [
+                "work",
+                "review",
+                "approval",
+                "conflict"
+              ],
+              "description": "Only when they named one step."
+            }
+          },
+          "required": [
+            "task_id",
+            "quote"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "label_task",
         "description": "Set the labels on a task. Two families, and they do different things. KIND — `bugfix` `feature` `chore` `misura` — is how the board is filtered and read; set whichever fits. The CLOSER family decides WHO CLOSES the card and you do not get to declare it: the server derives it from the files YOUR commits touched — `visibile` (touches client/src outside tests), `decisione` (only docs/openspec/*.md, or no code at all), `invisibile` (code nobody sees: server, shared, scripts, tests). You may set `visibile` or `decisione` — both are RAISING YOUR HAND, handing the card to a person. `invisibile` is refused (403): marking your own work invisible would be signing your own release. Replaces the whole set, so send every label you want kept.",
         "inputSchema": {
@@ -11254,7 +12089,7 @@
           "properties": {
             "task_id": {
               "type": "string",
-              "description": "Task id from list_tasks."
+              "description": "Task id from list_tasks (the 8-character short id works)."
             },
             "labels": {
               "type": "array",
@@ -11284,7 +12119,7 @@
           "properties": {
             "task_id": {
               "type": "string",
-              "description": "Task id from list_tasks."
+              "description": "Task id from list_tasks (the 8-character short id works)."
             },
             "content": {
               "type": "string",
@@ -11310,6 +12145,10 @@
                 "type": "string"
               },
               "description": "Optional @-mentions."
+            },
+            "for_person": {
+              "type": "boolean",
+              "description": "True when the person must read this: an answer to them, a request written in prose, or a review that sends the card back. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details»."
             }
           },
           "required": [
@@ -11419,7 +12258,7 @@
       },
       {
         "name": "create_scheduled_job",
-        "description": "Create a scheduled job: a command that Topics runs on a schedule and whose output can be delivered to the person outside the app. THE JOB IS BORN PAUSED when it has a `deliver` block, and also whenever the app setting asks for confirmation (the default): the person turns it on, you cannot. `schedule` is one of {kind:'cron', expr:'0 9 * * *', tz:'UTC'}, {kind:'every', minutes:30} or {kind:'at', at:'<ISO instant in the future>'}. `command` is an argv (a list of strings, no shell). `deliver` is {to:'owner'} (the destination the person configured) and is optional: with none the outcome stays in Topics. Returns the job with its id.",
+        "description": "Create a scheduled job: a command that Topics runs on a schedule and whose output can be delivered to the person outside the app. WHETHER IT STARTS depends on the person's setting «automations created by agents start on their own»: when it is on, the job is born on and runs at its time, with `deliver` {to:'owner'} too, unless the permission policy refuses its command (an error with the reason) or leaves it to the person, its outcome would go to anyone else, or too many jobs of agents are on already (born PAUSED); when it is off (the default) the job is born paused, the person is told and turns it on. The answer says which one happened: when it says PAUSED, tell the person, because nothing runs until then. `schedule` is one of {kind:'cron', expr:'0 9 * * *', tz:'UTC'}, {kind:'every', minutes:30} or {kind:'at', at:'<ISO instant in the future>'}. `command` is an argv (a list of strings, no shell). `deliver` is {to:'owner'} (the destination the person configured) and is optional: with none the outcome stays in Topics. Returns the job with its id.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -11529,7 +12368,7 @@
       },
       {
         "name": "pause_scheduled_job",
-        "description": "Pause a scheduled job: it stops running until the person turns it on again. There is no tool to turn a job on.",
+        "description": "Pause a scheduled job: it stops running until it is turned on again from the Automations view. There is no tool to turn a job on.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -11575,7 +12414,7 @@
       },
       {
         "name": "ask_user_question",
-        "description": "Ask the HUMAN a multiple-choice question IN THIS CHAT and BLOCK until they answer — the reply comes back to you as this tool's result, no new user message. Use it when you need a decision to proceed (which approach, which option, yes/no with context) and want a clickable panel instead of a free-text prompt. Renders natively in the chat thread: each question shows its options as buttons plus an always-present 'Other' free-text. 1–4 questions per call, 2–4 options each. This is the in-chat panel — it is NOT the board quick-reply (that's comment_task with options). Prefer this over asking in prose when the answer is a choice.",
+        "description": "Ask the HUMAN a multiple-choice question IN THIS CHAT and BLOCK until they answer — the reply comes back to you as this tool's result, no new user message. Use it when you need a decision to proceed (which approach, which option, yes/no with context) and want a clickable panel instead of a free-text prompt. Renders natively in the chat thread: each question shows its options as buttons plus an always-present 'Other' free-text. 1–4 questions per call, 2–4 options each. This is the in-chat panel — it is NOT the board quick-reply (that's comment_task with options). Prefer this over asking in prose when the answer is a choice. Every question must be SELF-CONTAINED: the person may read only the panel, and text you wrote before the call may never appear in the chat. Never point at it («the four points», «the plan above»): write what you mean inside the question and its options.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -11587,7 +12426,20 @@
                 "properties": {
                   "question": {
                     "type": "string",
-                    "description": "The question text shown to the human."
+                    "description": "The question text shown to the human, self-contained: what is being decided, without referring to any text outside the panel."
+                  },
+                  "class": {
+                    "type": "string",
+                    "enum": [
+                      "visual",
+                      "money",
+                      "public",
+                      "people",
+                      "irreversible",
+                      "decision",
+                      "technical"
+                    ],
+                    "description": "Why this is the person's call: visual, money, public, people, irreversible, decision. `technical` (or nothing) is refused: decide it yourself, or ask the agent that owns the resource."
                   },
                   "header": {
                     "type": "string",
@@ -11626,6 +12478,13 @@
                           "type": "boolean",
                           "description": "Mark THE option you'd pick — at most one per question. It renders as a 'consigliato' chip next to the label; it does NOT preselect anything, the human still chooses. Use it whenever you have a view: hiding your recommendation doesn't make the choice freer, it makes it slower."
                         },
+                        "enable_job_ids": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Scheduled job ids (full ids) that picking THIS option switches on. The panel lists each with name, time and recipient before the click; the server switches them on in the person's name, only as they were when you asked (change a job BEFORE asking, never after). The only way to switch on a job you are refused. Never on a 'no' or 'later' option."
+                        },
                         "approve_task_ids": {
                           "type": "array",
                           "items": {
@@ -11642,6 +12501,7 @@
                 },
                 "required": [
                   "question",
+                  "class",
                   "options"
                 ]
               }
@@ -12999,7 +13859,7 @@
       },
       {
         "name": "list_tasks",
-        "description": "List Kanban board tasks for THIS session's project. Optionally filter by status. Pass scope='all' for the flat cross-project feed (each row shows its project). SUBTASKS ARE INCLUDED: a nested checklist step is listed like any other row, marked `step of=<parent id>` so you can tell it from a card. A step you inherited from a previous attempt on the same task shows up here too, in todo. Row ids feed get_task / update_task / comment_task.",
+        "description": "List Kanban board tasks for THIS session's project, one short row each: 8-character id, status, title, machine (@name) and why it waits. Filter by status and/or query (text in title or description, or an id). Pass scope='all' for every project. SUBTASKS ARE INCLUDED, marked `step of=<parent id>`. A long board is cut and the last line says how many are left out. The short id feeds get_task / update_task / comment_task / review_task.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -13013,6 +13873,10 @@
                 "done"
               ],
               "description": "Optional filter: backlog | todo | in_progress | review | done."
+            },
+            "query": {
+              "type": "string",
+              "description": "Optional text filter: matches title, description, or the start of the id."
             },
             "scope": {
               "type": "string",
@@ -13036,6 +13900,10 @@
             "text": {
               "type": "string",
               "description": "Task title / one-line description."
+            },
+            "cure_repo": {
+              "type": "string",
+              "description": "For a fault (a broken CI job, a runner): the repo that holds the cure (owner/name or project folder). The card is born on that project, and the same fault reported again joins it."
             },
             "description": {
               "type": "string",
@@ -13082,7 +13950,7 @@
             },
             "blocked_by_task_id": {
               "type": "string",
-              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
+              "description": "A future step is a card with this set, not a promise in a comment: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too."
             },
             "requires": {
               "type": "array",
@@ -13111,7 +13979,7 @@
           "properties": {
             "task_id": {
               "type": "string",
-              "description": "Task id from list_tasks."
+              "description": "Task id from list_tasks (the 8-character short id works)."
             }
           },
           "required": [
@@ -13133,7 +14001,7 @@
           "properties": {
             "task_id": {
               "type": "string",
-              "description": "Task id from list_tasks."
+              "description": "Task id from list_tasks (the 8-character short id works)."
             },
             "status": {
               "type": "string",
@@ -13148,7 +14016,7 @@
             },
             "summary": {
               "type": "string",
-              "description": "THE DELIVERY, in words — REQUIRED with status='review'. Even \"nothing new\" is a valid delivery when you say why, in the same five fields. It is not the chronicle of your commits — put that in comment_task if it is worth keeping. THE DELIVERY SUMMARY IS THE REVIEW CARD. The `summary` you send with status=\"review\" must let the reviewer decide from the card alone, without opening the diff, the thread or the PR. Write it in the reviewer's words, no jargon, as five short lines, each starting with its bold heading verbatim and in this order: **Cosa e perché** (1-2 sentences: what changes for the person and why) · **Prova** (command and exit code, CI link, screenshot or video already attached) · **Come verificarlo tu** (one gesture, when it takes the human eye; otherwise say none is needed) · **Rischio e come si annulla** (what could break and how to undo it: plain revert, migration, setting) · **Decisione** (one line, your pick first; or \"nessuna: atterra da sola\" when the card is technical). A missing heading gets a warning note on the thread, to fix at the next delivery."
+              "description": "THE DELIVERY, in words — REQUIRED with status='review'. Even \"nothing new\" is a valid delivery when you say why, in the same five fields. It is not the chronicle of your commits — put that in comment_task if it is worth keeping. THE DELIVERY SUMMARY IS THE REVIEW CARD. The `summary` you send with status=\"review\" must let the reviewer decide from the card alone, without opening the diff, the thread or the PR. Write it in the reviewer's words, no jargon, as five short lines, each starting with its bold heading verbatim and in this order: **Cosa e perché** (1-2 sentences: what changes for the person and why, in plain words: no hashes, PR numbers, commands or file names, and a risk that would change their choice goes here too. It is the only line in view, the rest sits under «Details») · **Prova** (command and exit code, CI link, screenshot or video already attached) · **Come verificarlo tu** (one gesture, when it takes the human eye; otherwise say none is needed) · **Rischio e come si annulla** (what could break and how to undo it: plain revert, migration, setting) · **Decisione** (one line, your pick first; or \"nessuna: atterra da sola\" when the card is technical). A missing heading gets a warning note on the thread, to fix at the next delivery."
             },
             "priority": {
               "type": "number",
@@ -13180,7 +14048,7 @@
             },
             "preview_image": {
               "type": "string",
-              "description": "REVIEW EVIDENCE = a DURABLE PREVIEW on the task — update_task(preview_image=<absolute path under ~/.topics/media/ or inside the task workspace; empty string = clear it>), which becomes the image on the board card and in the drawer. Three branches, and what picks one is the criterion, not habit:\n· SCREENSHOT .png — the delivery HAS a rendered surface that fits in one frame. Capture it at viewport ≤1440×900 and with height/width ≤ 0.70 (the card crops the excess off the bottom instead of shrinking it). Never a full-page shot.\n· VIDEO .webm/.mp4/.mov ≤20s — proving the delivery takes TWO OR MORE STATES (appears, stays, disappears; scroll, open/close, streaming, a multi-step flow): a still screenshot cannot prove a behaviour. Do not open a browser by hand to film or shoot: a task tab (open_browser_pane) that no window shows runs in a headless one. Screenshots and clips come from the project's e2e spec instead: `page.screenshot` at several widths, `test.use({ video: 'on' })`, run with the project's e2e command; if a guard on the machine stops it, follow what it prints. A clip of a surface ALREADY ON SCREEN is `screencapture -V <seconds> -R <x,y,w,h> <file>.mov`, for a browser pane only after `browser_focus_tab` brought it forward. When a card asks for several widths or a side-by-side comparison, the proof is the spec's images, attached with comment_task media. Name the spec in the delivery comment; the preview is a SCREENSHOT of one state, the spec's clip, or a DIAGRAM of the flow.\n· DIAGRAM .svg — the delivery has NO rendered surface (a plan, an architecture, a protocol, a migration): you DRAW the structure — boxes, arrows, five words per node — you do not photograph the document.\nA TAB of the task (open_browser_pane) does NOT replace the preview: the live page dies with the server that serves it, the preview stays.\nThe preview is an ATTACHMENT, not source. Never leave it in the repo root: an untracked file there BLOCKS the land (it would be swallowed by the realign merge, and the land refuses rather than swallow it — measured twice on 18/08), and a committed one is repo litter. Write it under ~/.topics/media/, or if it genuinely documents a decision worth keeping, under docs/archive/ — never the root.\nThe screenshot has to show YOUR work, not the app with nothing open: a shot of the empty \"Welcome to Topics\" shell (no topic selected) is not evidence of anything, and a gate now rejects it on the auto-captured path. Look at the file before you attach it.\nOne single gate, and it holds for all three: at 268px wide (`sips -Z 268 <file>`) you must still be able to say what it shows."
+              "description": "REVIEW EVIDENCE = a DURABLE PREVIEW on the task — update_task(preview_image=<absolute path under ~/.topics/media/ or inside the task workspace; empty string = clear it>), which becomes the image on the board card and in the drawer. Three branches, and what picks one is the criterion, not habit:\n· SCREENSHOT .png — the delivery HAS a rendered surface that fits in one frame. Capture it at viewport ≤1440×900 and with height/width ≤ 0.70 (the card crops the excess off the bottom instead of shrinking it). Never a full-page shot.\n· VIDEO .webm/.mp4/.mov ≤20s — proving the delivery takes TWO OR MORE STATES (appears, stays, disappears; scroll, open/close, streaming, a multi-step flow): a still screenshot cannot prove a behaviour. Do not open a browser by hand to film or shoot: a task tab (open_browser_pane) that no window shows runs in a headless one. Screenshots and clips come from the project's e2e spec instead: `page.screenshot` at several widths, `test.use({ video: 'on' })`, run with the project's e2e command; if a guard on the machine stops it, follow what it prints. A clip of a surface ALREADY ON SCREEN is `screencapture -V <seconds> -R <x,y,w,h> <file>.mov`, for a browser pane only after `browser_focus_tab` brought it forward. When a card asks for several widths or a side-by-side comparison, the proof is the spec's images, attached with comment_task media. Name the spec in the delivery comment; the preview is a SCREENSHOT of one state, the spec's clip, or a DIAGRAM of the flow.\n· DIAGRAM .svg — the delivery has NO rendered surface (a plan, an architecture, a protocol, a migration): you DRAW the structure — boxes, arrows, five words per node — you do not photograph the document.\nA TAB of the task (open_browser_pane) does NOT replace the preview: the live page dies with the server that serves it, the preview stays.\nThe preview is an ATTACHMENT, not source. Never leave it in the repo root: an untracked file there BLOCKS the land (it would be swallowed by the realign merge, and the land refuses rather than swallow it), and a committed one is repo litter. Write it under ~/.topics/media/, or if it genuinely documents a decision worth keeping, under docs/archive/ — never the root.\nThe screenshot shows your work, not the app's empty start screen: a gate rejects an empty shell on the auto-captured path. Look at the file before you attach it.\nOne single gate, and it holds for all three: at 268px wide (`sips -Z 268 <file>`) you must still be able to say what it shows."
             },
             "human_ask": {
               "type": "string",
@@ -13202,7 +14070,7 @@
             },
             "blocked_by_task_id": {
               "type": "string",
-              "description": "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
+              "description": "A future step is a card with this set, not a promise in a comment: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too."
             },
             "requires": {
               "type": "array",
@@ -13337,7 +14205,7 @@
       },
       {
         "name": "wait_for_pr",
-        "description": "Declare that this chat resumes when a GitHub pull request reaches an event, instead of polling it with long commands. `until`: merged (landed), dequeued (thrown out of the merge queue) or checks_done (the head commit's checks finished). A merged or closed pull request ends any wait. The deadline is required (at most 30 days). The server watches GitHub and gives you ONE message in this chat with the outcome and the last queue state, or when the deadline passes. No model turn runs while it waits: end your turn after calling it.",
+        "description": "Declare that this chat resumes when a GitHub pull request reaches an event, instead of polling it with long commands. `until`: merged (landed), dequeued (thrown out of the merge queue) or checks_done (no check of the head commit is queued or running any more). The outcome on checks is the required checks' one, and the message names every check that is not green. A merged or closed pull request ends any wait. The deadline is required (at most 30 days). The server watches GitHub and gives you ONE message in this chat with the outcome and the last queue state, or when the deadline passes. No model turn runs while it waits: end your turn after calling it.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -13446,6 +14314,95 @@
         }
       },
       {
+        "name": "big_card",
+        "description": "BIG CARDS of your project's Plan: one result worked on by several areas (the milestones with the same title, one branch per area), whose progress and expected end Topics computes by itself. With no `branches` and no `new_title` it READS: all big cards, or the one named by `title`. Otherwise it creates or edits the card `title`: a branch you name gets exactly the `cards` you give (omit `cards` to leave them), a branch you do not name is left alone. `remove` drops a branch and DELETES its Plan milestones, with the texts and sources written on them; its cards stay. Cards are only linked and unlinked, never created, deleted or moved on the board: make them first with create_task.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string",
+              "description": "The big card's name. Required to create or edit; matching ignores case."
+            },
+            "new_title": {
+              "type": "string",
+              "description": "Rename it (every branch at once)."
+            },
+            "branches": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "area": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Area name (created if new). null = the branch of cards with no area."
+                  },
+                  "cards": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Task ids (8-character short ids work): the FULL set of this branch."
+                  },
+                  "remove": {
+                    "type": "boolean",
+                    "description": "Drop this branch and delete its milestones with their texts and sources (not undoable); its cards stay on the board."
+                  }
+                },
+                "required": [
+                  "area"
+                ]
+              }
+            }
+          }
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "hand_card_to_person",
+        "description": "Use ONLY when the person, in this chat, says they will do a card (or one step of it) themselves (\"questa la faccio io\"). `quote` is their sentence, verbatim: it stays on the card. Without `step` the whole card is theirs and every automation stops, the running agent included; files and branch stay. You cannot give anything back to the AI: that is their gesture on the card.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "task_id": {
+              "type": "string",
+              "description": "Task id from list_tasks (the 8-character short id works)."
+            },
+            "quote": {
+              "type": "string",
+              "description": "The person's own words, verbatim."
+            },
+            "step": {
+              "type": "string",
+              "enum": [
+                "work",
+                "review",
+                "approval",
+                "conflict"
+              ],
+              "description": "Only when they named one step."
+            }
+          },
+          "required": [
+            "task_id",
+            "quote"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "label_task",
         "description": "Set the labels on a task. Two families, and they do different things. KIND — `bugfix` `feature` `chore` `misura` — is how the board is filtered and read; set whichever fits. The CLOSER family decides WHO CLOSES the card and you do not get to declare it: the server derives it from the files YOUR commits touched — `visibile` (touches client/src outside tests), `decisione` (only docs/openspec/*.md, or no code at all), `invisibile` (code nobody sees: server, shared, scripts, tests). You may set `visibile` or `decisione` — both are RAISING YOUR HAND, handing the card to a person. `invisibile` is refused (403): marking your own work invisible would be signing your own release. Replaces the whole set, so send every label you want kept.",
         "inputSchema": {
@@ -13453,7 +14410,7 @@
           "properties": {
             "task_id": {
               "type": "string",
-              "description": "Task id from list_tasks."
+              "description": "Task id from list_tasks (the 8-character short id works)."
             },
             "labels": {
               "type": "array",
@@ -13483,7 +14440,7 @@
           "properties": {
             "task_id": {
               "type": "string",
-              "description": "Task id from list_tasks."
+              "description": "Task id from list_tasks (the 8-character short id works)."
             },
             "content": {
               "type": "string",
@@ -13509,6 +14466,10 @@
                 "type": "string"
               },
               "description": "Optional @-mentions."
+            },
+            "for_person": {
+              "type": "boolean",
+              "description": "True when the person must read this: an answer to them, a request written in prose, or a review that sends the card back. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details»."
             }
           },
           "required": [
@@ -13618,7 +14579,7 @@
       },
       {
         "name": "create_scheduled_job",
-        "description": "Create a scheduled job: a command that Topics runs on a schedule and whose output can be delivered to the person outside the app. THE JOB IS BORN PAUSED when it has a `deliver` block, and also whenever the app setting asks for confirmation (the default): the person turns it on, you cannot. `schedule` is one of {kind:'cron', expr:'0 9 * * *', tz:'UTC'}, {kind:'every', minutes:30} or {kind:'at', at:'<ISO instant in the future>'}. `command` is an argv (a list of strings, no shell). `deliver` is {to:'owner'} (the destination the person configured) and is optional: with none the outcome stays in Topics. Returns the job with its id.",
+        "description": "Create a scheduled job: a command that Topics runs on a schedule and whose output can be delivered to the person outside the app. WHETHER IT STARTS depends on the person's setting «automations created by agents start on their own»: when it is on, the job is born on and runs at its time, with `deliver` {to:'owner'} too, unless the permission policy refuses its command (an error with the reason) or leaves it to the person, its outcome would go to anyone else, or too many jobs of agents are on already (born PAUSED); when it is off (the default) the job is born paused, the person is told and turns it on. The answer says which one happened: when it says PAUSED, tell the person, because nothing runs until then. `schedule` is one of {kind:'cron', expr:'0 9 * * *', tz:'UTC'}, {kind:'every', minutes:30} or {kind:'at', at:'<ISO instant in the future>'}. `command` is an argv (a list of strings, no shell). `deliver` is {to:'owner'} (the destination the person configured) and is optional: with none the outcome stays in Topics. Returns the job with its id.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -13728,7 +14689,7 @@
       },
       {
         "name": "pause_scheduled_job",
-        "description": "Pause a scheduled job: it stops running until the person turns it on again. There is no tool to turn a job on.",
+        "description": "Pause a scheduled job: it stops running until it is turned on again from the Automations view. There is no tool to turn a job on.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -13774,7 +14735,7 @@
       },
       {
         "name": "ask_user_question",
-        "description": "Ask the HUMAN a multiple-choice question IN THIS CHAT and BLOCK until they answer — the reply comes back to you as this tool's result, no new user message. Use it when you need a decision to proceed (which approach, which option, yes/no with context) and want a clickable panel instead of a free-text prompt. Renders natively in the chat thread: each question shows its options as buttons plus an always-present 'Other' free-text. 1–4 questions per call, 2–4 options each. This is the in-chat panel — it is NOT the board quick-reply (that's comment_task with options). Prefer this over asking in prose when the answer is a choice.",
+        "description": "Ask the HUMAN a multiple-choice question IN THIS CHAT and BLOCK until they answer — the reply comes back to you as this tool's result, no new user message. Use it when you need a decision to proceed (which approach, which option, yes/no with context) and want a clickable panel instead of a free-text prompt. Renders natively in the chat thread: each question shows its options as buttons plus an always-present 'Other' free-text. 1–4 questions per call, 2–4 options each. This is the in-chat panel — it is NOT the board quick-reply (that's comment_task with options). Prefer this over asking in prose when the answer is a choice. Every question must be SELF-CONTAINED: the person may read only the panel, and text you wrote before the call may never appear in the chat. Never point at it («the four points», «the plan above»): write what you mean inside the question and its options.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -13786,7 +14747,20 @@
                 "properties": {
                   "question": {
                     "type": "string",
-                    "description": "The question text shown to the human."
+                    "description": "The question text shown to the human, self-contained: what is being decided, without referring to any text outside the panel."
+                  },
+                  "class": {
+                    "type": "string",
+                    "enum": [
+                      "visual",
+                      "money",
+                      "public",
+                      "people",
+                      "irreversible",
+                      "decision",
+                      "technical"
+                    ],
+                    "description": "Why this is the person's call: visual, money, public, people, irreversible, decision. `technical` (or nothing) is refused: decide it yourself, or ask the agent that owns the resource."
                   },
                   "header": {
                     "type": "string",
@@ -13825,6 +14799,13 @@
                           "type": "boolean",
                           "description": "Mark THE option you'd pick — at most one per question. It renders as a 'consigliato' chip next to the label; it does NOT preselect anything, the human still chooses. Use it whenever you have a view: hiding your recommendation doesn't make the choice freer, it makes it slower."
                         },
+                        "enable_job_ids": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Scheduled job ids (full ids) that picking THIS option switches on. The panel lists each with name, time and recipient before the click; the server switches them on in the person's name, only as they were when you asked (change a job BEFORE asking, never after). The only way to switch on a job you are refused. Never on a 'no' or 'later' option."
+                        },
                         "approve_task_ids": {
                           "type": "array",
                           "items": {
@@ -13841,6 +14822,7 @@
                 },
                 "required": [
                   "question",
+                  "class",
                   "options"
                 ]
               }
@@ -14919,6 +15901,7 @@
     "approval_prompt",
     "ask_open_question",
     "ask_user_question",
+    "big_card",
     "browser_act",
     "browser_console",
     "browser_eval",
@@ -14944,11 +15927,13 @@
     "create_project",
     "create_scheduled_job",
     "create_task",
+    "declare_close_state",
     "delete_scheduled_job",
     "get_global_task",
     "get_goal",
     "get_task",
     "google_call",
+    "hand_card_to_person",
     "import_chrome",
     "label_task",
     "list_agents",
@@ -14969,6 +15954,7 @@
     "read_process_output",
     "request_login",
     "resolve_tab",
+    "review_task",
     "run_command",
     "run_scheduled_job",
     "run_script",
@@ -14996,6 +15982,7 @@
       "approval_prompt",
       "ask_open_question",
       "ask_user_question",
+      "big_card",
       "browser_act",
       "browser_console",
       "browser_eval",
@@ -15019,10 +16006,12 @@
       "create_project",
       "create_scheduled_job",
       "create_task",
+      "declare_close_state",
       "delete_scheduled_job",
       "get_goal",
       "get_task",
       "google_call",
+      "hand_card_to_person",
       "import_chrome",
       "label_task",
       "list_agents",
@@ -15042,6 +16031,7 @@
       "read_process_output",
       "request_login",
       "resolve_tab",
+      "review_task",
       "run_command",
       "run_scheduled_job",
       "run_script",
@@ -15066,6 +16056,7 @@
     "dispatch": [
       "approval_prompt",
       "ask_user_question",
+      "big_card",
       "browser_act",
       "browser_console",
       "browser_eval",
@@ -15090,6 +16081,7 @@
       "delete_scheduled_job",
       "get_task",
       "google_call",
+      "hand_card_to_person",
       "label_task",
       "list_processes",
       "list_scheduled_jobs",
@@ -15122,6 +16114,7 @@
     "codex-dispatch": [
       "approval_prompt",
       "ask_user_question",
+      "big_card",
       "browser_act",
       "browser_console",
       "browser_eval",
@@ -15146,6 +16139,7 @@
       "delete_scheduled_job",
       "get_task",
       "google_call",
+      "hand_card_to_person",
       "label_task",
       "list_processes",
       "list_scheduled_jobs",

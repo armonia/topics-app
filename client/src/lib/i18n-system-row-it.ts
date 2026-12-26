@@ -10,8 +10,6 @@ const SYSTEM_ROW_IT: Dict = {
   'system.row': 'Sistema',
   'system.rowTitle': 'Salute, harness, strumenti e memorie degli agenti',
   'system.rowProblems': '{n} da sistemare',
-  'system.problemsOne': '1 problema da sistemare: apri Sistema dal menu',
-  'system.problemsMany': '{n} problemi da sistemare: apri Sistema dal menu',
   'userBar.memory': 'Memoria usata da Topics, app e server: {value}',
   'userBar.memoryPartial': 'Memoria usata da Topics, app e server: circa {value}, una delle due parti non si misura da qui',
   'userBar.cpu': 'Processore usato da Topics, app e server: {value} di tutto il Mac (100% = tutti i core occupati)',
@@ -26,8 +24,6 @@ const SYSTEM_ROW_IT: Dict = {
   'userBar.mac.scale': 'È il Mac intero, non solo Topics: verde sotto il 60%, ambra fino all’85%, rosso sopra.',
   'userBar.mac.axisCpu': 'CPU',
   'userBar.mac.axisRam': 'RAM',
-  'userBar.alarm.offline': 'Collegamento col server interrotto: i numeri restano all’ultima lettura finché non torna.',
-  'userBar.alarm.data': 'Avviso sui dati: {text}',
   'userBar.menuShortcut': '{keys} apre il menu',
   'userBar.activity': 'Attività',
 };

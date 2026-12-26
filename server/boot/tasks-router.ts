@@ -1,11 +1,11 @@
 /**
  * The tasks router and the process detection and presence that start with it.
  */
-import { createPublishCardBranch } from "../services/publish-card-branch";
+import { cardFromBoard, createPublishCardBranch } from "../services/publish-card-branch";
 import { strayBranches, strayBranchesReason } from "../services/stray-branches";
 import { workRefRefusal } from "../services/work-ref-gate";
 import { basename } from "path";
-import { serverChecksMemoryFloor } from "../services/review-checks-brakes";
+import { reviewChecksStopping, serverChecksMemoryFloor } from "../services/review-checks-brakes";
 import { cpus, loadavg } from "node:os";
 import { teardownArchivedTaskBrowserState } from "../services/task-tab-teardown";
 import { getClaudeSessionsForDetection, countBusyAgentTerminals } from "../routes/terminal";
@@ -13,13 +13,20 @@ import { pushMainToOrigin } from "../services/main-on-origin";
 import { CI_BASE_BRANCH, awaitCiEvidence, githubPort, spawnCapped } from "../services/ci-evidence";
 import { supersedeEarlierRounds } from "../services/ci-supersede";
 import { defaultRunGit, worktreeDirtProbe, worktreeRealDirt } from "../services/task-automerge";
-import { branchInMain, commitInMain, releasedDeliverySafe } from "./released-delivery";
+import { attemptsLeftNothing, branchInMain, commitInMain, hasBranchAttempt, releasedDeliverySafe } from "./released-delivery";
 import { listRepoWorktrees } from "../services/worktree-owner";
+import { folderTrash } from "../services/topics-trash";
 import { killAgentProcessTree } from "../lib/kill-agent-tree";
-import { integrationBranchSync } from "../services/integration-branch";
-import { branchStatusFromRepo, commitIsAncestor, publishedMainRef, resolveCommit } from "../services/branch-status";
+import { landedRefSync } from "../services/integration-branch";
+import { commitIsAncestor, publishedMainRef, resolveCommit } from "../services/branch-status";
+import { createMergedBranchReader } from "../services/merged-pr-files";
+import { commitOutsideMain } from "../services/branch-outside-main";
+import { carriedByMain } from "../services/reconciler-topics-carried";
+import { runGit } from "../lib/run-git";
+import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
 import { landedMergeRange } from "../services/task-diff-range";
 import { resolveDeliveryBranch } from "../services/delivery-branch-ref";
+import { withoutRedoneBranches } from "../services/conflict-step";
 import { realMainCiPort } from "../services/main-ci-watch";
 import { buildProjectCandidates, resolveProjectPath } from "../services/project-path-resolver";
 import { classifyWorktreeSource } from "../services/worktree-manager";
@@ -40,6 +47,8 @@ import { quietSkip } from "../lib/quiet-mode";
 import { bootTimerDelay } from "../lib/boot-timer-delay";
 import type { AfterPreviewDelivery } from "./scope";
 import { late } from "./late";
+import { releaseBackgroundPane } from "../browser-background-host";
+import { startReconciler } from "./reconciler";
 
 type NodeCheckoutDeps = Parameters<typeof openNodeDeliveryCheckout>[0];
 
@@ -80,15 +89,25 @@ function sweepThrowawayCheckouts(nodeChecks: ReturnType<typeof createNodeCheckWo
 }
 
 export function bootTasksRouter(scope: AfterPreviewDelivery) {
+  /** A card sent back for a conflict works on a new branch: the registry learns it before anything reads it. */
+  const followRedoneBranch = (taskId: string) => resolveDeliveryBranch(deliveryBranchDeps(), taskId).catch(() => null);
+  const worktreeIdOfPath = (absPath: string) => ctx.worktreeStore.list().find((w) => w.absPath === absPath)?.id;
   const { DISPATCH_WORKSPACE_DIR, abortHeadlessTurn, activeStreams, auditOneLanding, autoLandTurnCount, browserService, ctx, db, deliveryBranchDeps, dispatchExtraPaths, dispatcherSvc, landingQueue, listKnownDeliveryRepoRoots, listSelectableProjectDirs, memSignal, repoRootForCard, scheduledCards, taskAutoMerge, taskCheckoutRef, taskDeliveryRef, taskDispatcher, worktreeOfTask } = scope;
 
   // The card's branch on origin, and its pull request on the card: the one check a local delivery and a node's both pass.
   const publishCardBranch = createPublishCardBranch({
     resolveRef: (taskId) => resolveDeliveryBranch(deliveryBranchDeps(), taskId),
-    card: (taskId) => dispatcherSvc.get(taskId)?.task,
+    card: cardFromBoard(dispatcherSvc),
     // The mode is a project setting (`projects.publish_mode`); the board project id is not the store's, so it is read by the repo path.
     publishModeOf: (repoPath) => ctx.projectStore.getByPath(repoPath)?.publishMode,
     addComment: (input) => { dispatcherSvc.addComment(input); },
+    landed: {
+      svc: dispatcherSvc,
+      changed: (taskId) => {
+        const task = dispatcherSvc.get(taskId)?.task;
+        if (task) ctx.broadcastToAll({ type: "task:updated", projectId: task.projectId, task });
+      },
+    },
   });
   // The throwaway checkouts node deliveries are measured on. No measure is in
   // flight at boot, so whatever the previous process left (cut mid-measure by a
@@ -97,6 +116,8 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
   // The roots come from the worktree root, which the copied DB can name (`app_settings.worktree_root`): in a
   // quiet copy those checkouts and their registrations in the repos belong to the real primary.
   if (!quietSkip("boot sweep of scratch and node-check checkouts")) sweepThrowawayCheckouts(nodeChecks);
+  const cardTrash = folderTrash(ctx.db);
+  const mergedBranches = createMergedBranchReader();
   const tasksRouter = createTasksRouter(ctx, taskDispatcher, {
     mailWaits: () => late.mailWaits,
     prWaits: () => late.prWaits,
@@ -157,27 +178,33 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
     taskStrayBranches: async (taskId) => {
       const wt = worktreeOfTask(taskId);
       if (!wt || wt.mode !== "branch" || !wt.branchName) return null;
-      const stray = await strayBranches(wt.absPath, wt.branchName);
-      return stray && stray.length > 0 ? strayBranchesReason(wt.branchName, stray) : null;
+      await followRedoneBranch(taskId);
+      const branch = worktreeOfTask(taskId)?.branchName ?? wt.branchName;
+      const found = await strayBranches(wt.absPath, branch);
+      const stray = found && await withoutRedoneBranches(ctx.db, taskId, wt.absPath, found);
+      return stray && stray.length > 0 ? strayBranchesReason(branch, stray) : null;
     },
     taskWorkRef: async (taskId) => {
       const wt = worktreeOfTask(taskId);
       if (!wt || wt.mode !== "branch") return null;
       return workRefRefusal(wt.absPath);
     },
-    taskPublishBranch: (taskId) => publishCardBranch(taskId),
+    taskPublishBranch: async (taskId) => { await followRedoneBranch(taskId); return publishCardBranch(taskId); },
+    switchTaskBranch: async (taskId, branch) => {
+      const wt = worktreeOfTask(taskId);
+      if (!wt || wt.mode !== "branch") return false;
+      // `-C`: the same name asked twice (a retried round) lands on the branch already made.
+      const made = await defaultRunGit(wt.absPath, ["switch", "-C", branch]);
+      if (made.code !== 0) return false;
+      const id = worktreeIdOfPath(wt.absPath);
+      if (id) ctx.worktreeStore.update(id, { branchName: branch });
+      return true;
+    },
     // Il task ha (o ha avuto) un tentativo con worktree di ramo registrato?
     // Usato dal cancello `review_needs_commit` per distinguere «non ho trovato
     // il worktree» da «questo task non ha mai avuto un ramo»: un task senza
     // ramo (in-place) non deve essere bloccato quando la sonda torna null.
-    taskHasBranchAttempt: (taskId) => {
-      try {
-        const row = ctx.db.prepare(
-          `SELECT 1 FROM task_attempts WHERE task_id = ? AND worktree_id IS NOT NULL LIMIT 1`,
-        ).get(taskId);
-        return !!row;
-      } catch { return false; }
-    },
+    taskHasBranchAttempt: (taskId) => hasBranchAttempt(ctx.db, taskId),
     taskReleasedDeliverySafe: async (taskId, projectId) => {
       const repo = deliveryBranchDeps().boardRepoPath(projectId);
       const row = ctx.db.prepare(`SELECT delivery_commit AS c, delivery_branch AS b FROM tasks WHERE id = ?`).get(taskId) as { c: string | null; b: string | null } | undefined;
@@ -188,6 +215,11 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
         branchIsMerged: (b) => branchInMain(repo as string, b),
         listWorktrees: () => listRepoWorktrees(defaultRunGit, repo as string),
         dirtProbe: (p) => worktreeDirtProbe(p),
+        nothingToDeliver: () => attemptsLeftNothing({
+          db: ctx.db,
+          worktreeExists: (id) => !!ctx.worktreeStore.get(id),
+          localMachineId: () => ctx.machineStore.upsertLocal().id,
+        }, taskId),
       });
     },
     // Post-landing reap guard: the branch's state relative to main read by
@@ -197,7 +229,11 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
       if (!wt || wt.mode !== "branch" || !wt.branchName) return null;
       const repoPath = ctx.projectStore.get(wt.projectId)?.path;
       if (!repoPath) return null;
-      return branchStatusFromRepo(repoPath, wt.branchName);
+      return mergedBranches.status(repoPath, wt.branchName);
+    },
+    taskMergedPrNote: (taskId) => {
+      const wt = worktreeOfTask(taskId);
+      return mergedBranches.note(wt && ctx.projectStore.get(wt.projectId)?.path, wt?.branchName);
     },
     // Delivery snapshot, taken when the task enters review: the branch plus the
     // most recent commit that is the task's OWN. The branch dies with the reap,
@@ -245,6 +281,7 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
     // Detached on the DELIVERED COMMIT, not on the branch tip: the branch can
     // move (a land, a new delivery) while the measure is running, and a
     // checkout attached to it would follow HEAD without updating its files.
+    publishNodeBranch: publishCardBranch,
     nodeDeliveryCheckout: nodeDeliveryCheckoutFor({
       resolveRef: (taskId) => resolveDeliveryBranch(deliveryBranchDeps(), taskId),
       deliveryCommitOf: (taskId) => dispatcherSvc.get(taskId)?.task.deliveryCommit,
@@ -256,6 +293,11 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
       late.publishNodeDelivery = publishCardBranch;
       late.misuraConsegnaNodo = api.measureNodeDelivery;
       late.misuraConsegnaNodoPrima = api.measureNodeDeliveryBeforeReview;
+      late.relaunchLand = api.relaunchLand;
+      late.autoLandIsWaiting = api.autoLandIsWaiting;
+      late.reviewBounce = api.reviewBounce;
+      late.tryAutoLand = api.tryAutoLand;
+      late.returnConflict = api.returnConflict;
       // A wait for zero turns lives in memory and a reload loses it: the verdict
       // is asked again at boot and every ten minutes, so no card is stranded.
       const sweep = () => { void api.sweepAutoLand().catch((err) => console.warn("[auto-land] spazzata fallita", err)); };
@@ -289,7 +331,7 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
     // `main` di quel checkout, riletto da git dopo il merge. `defaultBranch` è
     // "main" ovunque qui (vedi `resolveTaskMerge` sopra), quindi la domanda è
     // esattamente quella che il land ha provato a rendere vera.
-    confirmLandedOnMain: (repoPath, commit) => commitIsAncestor(repoPath, commit, integrationBranchSync(repoPath)),
+    confirmLandedOnMain: (repoPath, commit) => commitIsAncestor(repoPath, commit, landedRefSync(repoPath)),
     // THE SAME THREE QUESTIONS THE AUDIT ASKS (`landing-audit-pass.ts`), here
     // asked BEFORE the merge, on a card the unmeasured-delivery gate would
     // otherwise block forever: is the commit already an ancestor of the
@@ -302,6 +344,18 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
       const sha = merge.range.split("..")[1] ?? "";
       return sha && (await commitIsAncestor(repoPath, commit, sha)) === true ? sha : null;
     },
+    deliveryCarried: async (taskId) => {
+      const task = dispatcherSvc.get(taskId)?.task;
+      const repoPath = taskAutoMerge.landRepoPath(taskId);
+      if (!repoPath || !task?.deliveryBranch || !task.deliveryCommit) return false;
+      await runGit(repoPath, ["fetch", "--quiet", "origin", "main"], { timeoutMs: SPAWN_TIMEOUT.write });
+      const mainRef = await publishedMainRef(repoPath);
+      const carried = (sha: string) => carriedByMain(spawnCapped, repoPath, sha, task.deliveryBranch!, mainRef);
+      return (await carried(task.deliveryCommit))
+        && (await commitOutsideMain(spawnCapped, repoPath, task.deliveryBranch, task.deliveryCommit, mainRef, carried)) === null;
+    },
+    branchOutsideMain: async (repoPath, branch, commit) =>
+      commitOutsideMain(spawnCapped, repoPath, branch, commit, await publishedMainRef(repoPath)),
     pushMainAfterLand: (repoPath) => pushMainToOrigin(repoPath),
     releaseAfterLand: (repoPath, commit) => { void late.releaseToProduction?.(repoPath, commit); },
     markLandPending: (taskId) => {
@@ -312,11 +366,12 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
       } catch (err) { console.warn("[landing-audit] timbro di attesa fallito", err); }
     },
     // Post-landing reap: merged (or empty) worktrees have no remaining value —
-    // the manager path removes worktree + branch + row, serialized per project.
+    // the manager path takes branch + row and moves the folder to the Trash, serialized per project.
+    folderTrash: cardTrash,
     deleteTaskWorktree: async (taskId) => {
       const wt = worktreeOfTask(taskId);
       if (!wt) return false;
-      return ctx.worktreeManager.delete(wt.id);
+      return ctx.worktreeManager.delete(wt.id, { toTrash: cardTrash });
     },
     // Reap the task's live preview server on land / approve / close.
     teardownPreview: (taskId) => late.previewManager?.teardown(taskId) ?? Promise.resolve(),
@@ -328,7 +383,10 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
         {
           db,
           broadcastToAll: ctx.broadcastToAll,
-          destroyContext: (contextId) => browserService.destroyContext(contextId),
+          destroyContext: (contextId) => {
+            releaseBackgroundPane(contextId);
+            return browserService.destroyContext(contextId);
+          },
         },
         taskId,
       ),
@@ -355,6 +413,7 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
       late.checksGateRunningCount = () => gate.runningCount();
       late.checksGateIsRunning = (taskId) => gate.isRunning(taskId);
       late.checksGateIsOffLane = (taskId) => gate.isOffLane(taskId);
+      late.deliveryInFlight = (taskId) => hooks.isDelivering(taskId);
       // What `sweepStaleChecksLights` calls on a card whose light it just had to
       // switch off: the round is gone, and this is the only thing left in this
       // process that can start another one.
@@ -364,9 +423,9 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
     // The planted delivery branch is handed in as a fallback: a node-check
     // checkout is detached on the delivered commit (`openNodeCheckWorktree`),
     // so `git symbolic-ref` inside it finds nothing on its own.
-    ciEvidence: async ({ onCiWait, ...input }) => {
+    ciEvidence: async ({ onCiWait, signal, ...input }) => {
       const ref = await resolveDeliveryBranch(deliveryBranchDeps(), input.taskId).catch(() => null);
-      return awaitCiEvidence({ ...input, branch: ref?.branch ?? null }, { onCiWait });
+      return awaitCiEvidence({ ...input, branch: ref?.branch ?? null }, { onCiWait, stopping: () => reviewChecksStopping() || !!signal?.aborted });
     },
     // A delivery written by a free model is read by a paid one before review.
     freeGateVerifier: createBilledFreeGateVerifier({
@@ -403,6 +462,20 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
     // the resolver above keeps the FULL union so those hashes still invert.
     listProjectDirs: listSelectableProjectDirs,
     listRepoRoots: listKnownDeliveryRepoRoots,
+  });
+
+  startReconciler({
+    db: ctx.db,
+    svc: dispatcherSvc,
+    deliveryBranchDeps,
+    isInFlight: (taskId) => taskDispatcher.isInFlight(taskId),
+    landPhase: (taskId) => landingQueue.status(taskId)?.phase ?? null,
+    landFailure: (taskId) => landingQueue.status(taskId)?.reason ?? landingQueue.status(taskId)?.error ?? null,
+    recover: () => taskDispatcher.reconcile({ reason: "poll" }),
+    changed: (taskId) => {
+      const task = dispatcherSvc.get(taskId)?.task;
+      if (task) ctx.broadcastToAll({ type: "task:updated", projectId: task.projectId, task });
+    },
   });
 
   // Auto-register servers Claude starts inside its PTY sessions (bare `bun run dev`

@@ -69,8 +69,8 @@ async function sessionKeyOf(request: APIRequestContext, topicId: string): Promis
 }
 
 async function openGlobalBoard(page: Page): Promise<void> {
-  await page.getByTestId("pane-add-menu-trigger").first().click();
-  await page.getByTestId("pane-add-menu-board").click();
+  await page.getByTestId("new-tab-button").first().click();
+  await page.getByTestId("new-tab-create-board").click();
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15_000 });
 }
 
@@ -165,6 +165,8 @@ test.describe("Status colours on the Board, the plan and the Agents pane", () =>
 
       // ── Agents ───────────────────────────────────────────────────────────
       await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "agents" } })));
+      // The sessions are on the agent's own page.
+      await page.getByTestId("agents-pane").getByTestId("agents-place-agent").first().click();
       const group = page.getByTestId("agents-group").first();
       await expect(group).toBeVisible({ timeout: 15_000 });
       await expect(group.getByTestId("agents-group-counts")).toContainText(/1/);

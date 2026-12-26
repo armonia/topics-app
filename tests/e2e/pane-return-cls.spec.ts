@@ -5,7 +5,6 @@ import { goToApp } from "./helpers";
 import { hermetic } from "./fixtures/hermetic";
 import { FileExplorerPage, projectRowSelector } from "./fixtures/file-explorer.fixture";
 import { E2E_BASE } from "./helpers/test-server";
-import { projectIdForPath } from "../../shared/board";
 import { resetPaneStore, seedProjectPane, waitForPaneStoreQuiet } from "./helpers/api-fixtures";
 import {
   seedFileProject,
@@ -31,6 +30,7 @@ import {
   writeReport,
   type ClsReport,
 } from "./helpers/cls-return";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 
 hermetic(test);
 
@@ -96,7 +96,7 @@ const PROJECT_VIEWPORTS = [WIDE] as const;
  * open pane either way.
  */
 async function openAddMenu(page: Page, vp: { name: string }): Promise<void> {
-  const trigger = page.getByTestId("pane-add-menu-trigger").first();
+  const trigger = page.getByTestId("new-tab-button").first();
   if (vp.name === PHONE.name) await trigger.click({ button: "right" });
   else await trigger.click();
 }
@@ -129,13 +129,14 @@ function expectQuietAndFull(report: ClsReport): void {
 
 /** A board with rows on it: an empty board cannot shift, and cannot prove anything. */
 async function seedBoardTasks(request: APIRequestContext, projectPath: string): Promise<void> {
-  const projectId = projectIdForPath(projectPath);
+  const projectId = boardIdFor(projectPath);
   const rows = [
     { text: "Return without a jump", status: "todo" },
     { text: "The columns keep their height", status: "in_progress" },
     { text: "Cards drawn from the local copy", status: "review" },
   ];
   for (const row of rows) {
+    await ensureBoardProject(request, projectId);
     await request.post(`${E2E_BASE}/api/boards/${projectId}/tasks`, { data: row });
   }
 }
@@ -150,7 +151,7 @@ test.describe("BOARD - the kanban returns without moving", () => {
         await resetPaneStore(request, []);
         await goToApp(page);
         await openAddMenu(page, vp);
-        await page.getByTestId("pane-add-menu-board").click();
+        await page.getByTestId("new-tab-create-board").click();
         await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15000 });
         await waitForLocalCopy(page, "board-rows-cache:");
         await waitForPaneStoreQuiet(request);
@@ -355,7 +356,7 @@ test.describe("DASHBOARD - the KPI grid returns without moving", () => {
         // Standalone scope, same gesture as the board: the sidebar's "+"
         // (the pencil on the phone — `openAddMenu` above).
         await openAddMenu(page, vp);
-        await page.getByTestId("pane-add-menu-dashboard").click();
+        await page.getByTestId("new-tab-create-dashboard").click();
         await expect(page.getByTestId("kpi-card-grid")).toBeVisible({ timeout: 15000 });
         // The copy the next frame has to draw from. A bundle that never writes
         // it is not stopped here: the fullness gate below is the verdict for
@@ -385,11 +386,11 @@ async function clickAddToProject(page: Page, projectPath: string, type: string):
   await row.hover();
   const addBtn = row
     .locator("..")
-    .locator('button[title="Add to project"], button[data-tip="Add to project"]')
+    .getByTestId("new-tab-button")
     .first();
   await addBtn.waitFor({ state: "visible", timeout: 5000 });
   await addBtn.click();
-  const item = page.getByTestId(`pane-add-menu-${type}`);
+  const item = page.getByTestId(`new-tab-create-${type}`);
   await item.waitFor({ state: "visible", timeout: 5000 });
   await item.click();
 }

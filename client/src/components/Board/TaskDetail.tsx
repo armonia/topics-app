@@ -28,7 +28,9 @@ import { nodesOf, useMachines } from '../../state/machinesStore';
 import { writeCursor, restoreCursor } from '../../lib/composerCursor';
 import { landingBand } from './landingBand';
 import { useLandingTicket } from './useLandingTicket';
-import { boardApi, isUnfinishedReview, isAgentWorking, isThreadSpeech, parseQuestionBlock, isProjectlessId, projectMoveTargets, boardDrafts, hasDeliveryToMerge, blockedByChip, subtaskWorkChip, reopenedChip, type TaskLabel, type BoardTask, type TaskStatus, type TaskComment, type BoardProjectRef, type UpdateTaskBody } from '../../lib/board';
+import { useUnsavedField } from '../../hooks/useUnsavedText';
+import { useTitleEdit } from './useTitleEdit';
+import { boardApi, isUnfinishedReview, isAgentWorking, isThreadSpeech, parseQuestionBlock, isProjectlessId, projectMoveTargets, boardDrafts, hasDeliveryToMerge, splitDeliverySummary, blockedByChip, subtaskWorkChip, reopenedChip, type TaskLabel, type BoardTask, type TaskStatus, type TaskComment, type BoardProjectRef, type UpdateTaskBody } from '../../lib/board';
 import { collectTaskMediaPaths } from './taskMedia';
 import { taskActionErrorMessage } from './taskActionError';
 import { usableQuestionOptions } from './taskChoices';
@@ -56,6 +58,7 @@ import { DeliveryPanel, DeliveryBanners } from './TaskDeliveryBand';
 import { IdentityCard, TaskTabsBar, TaskTopBar } from './TaskHeader';
 import { ReviewDecisionDock, TaskHeadStrip } from './TaskHeadStrip';
 import { TaskDetailsPanel } from './TaskMetadata';
+import { StepOwnersChip } from './StepOwners';
 import { MailWaitBanner } from '../MailWaits/MailWaitBanner';
 import { TaskComposer, ThreadRows } from './TaskThread';
 
@@ -169,15 +172,13 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
     if (taskDraftLoaded.current) boardDrafts.putTaskDraft(taskId, draft);
   }, [draft, taskId]);
   const [subDraft, setSubDraft] = useState('');
+  const keptSub = useUnsavedField(`task:${taskId}:subtask`, ({ text }) => { setSubDraft(text); setSubtasksOpen(true); setSubtaskComposerOpen(true); setDetailsOpen(true); });
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState(false);
   const [addingSub, setAddingSub] = useState(false);
   // Inline title/description editing (works for subtasks too — the drawer IS
   // the edit surface at every depth). Esc cancels via the ref so the blur-save
   // that follows becomes a no-op.
-  const [editingTitle, setEditingTitle] = useState(false);
-  const [titleDraft, setTitleDraft] = useState('');
-  const editCancelled = useRef(false);
   // Action errors surfaced HERE, in the detail — the board's error bar sits
   // behind the drawer. The 409 open_subtasks on Approva is the load-bearing
   // case: swallowing it made the click look dead.
@@ -362,7 +363,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
    * nobody had a reason to close and reopen, which was the only way out. With a
    * `task` already on screen the drawer is showing data from BEFORE the failed
    * refresh, and this is the tail of every mutation (`decide`, `doLand`, `send`,
-   * `saveTitle`, `changeStatus`, `toggleLabel`): the action landed on the
+   * `titleEdit`, `changeStatus`, `toggleLabel`): the action landed on the
    * server and the drawer would keep the old row without saying so.
    */
   const [loadFailed, setLoadFailed] = useState<string | null>(null);
@@ -678,26 +679,19 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
     try {
       await boardApi.create(projectId, { text: v, status: 'backlog', parentTaskId: taskId });
       setSubDraft('');
+      keptSub.settle();
       setError(null);
       await load(); onChanged();
     } catch (e) { showError(e); }
     finally { setAddingSub(false); }
   };
 
-  const saveField = async (patch: UpdateTaskBody) => {
-    try { await boardApi.update(projectId, taskId, patch); setError(null); await load(); onChanged(); }
-    catch (e) { showError(e); }
+  const saveField = async (patch: UpdateTaskBody): Promise<boolean> => {
+    try { await boardApi.update(projectId, taskId, patch); setError(null); await load(); onChanged(); return true; }
+    catch (e) { showError(e); return false; }
   };
-  const saveTitle = async () => {
-    setEditingTitle(false);
-    if (editCancelled.current) { editCancelled.current = false; return; }
-    const v = titleDraft.trim();
-    if (!task || !v || v === task.text) return;
-    await saveField({ text: v });
-  };
-  const cancelKey = (e: React.KeyboardEvent) => {
-    if (e.key === 'Escape') { e.preventDefault(); editCancelled.current = true; (e.target as HTMLElement).blur(); }
-  };
+  const titleEdit = useTitleEdit(taskId, task?.text, (text) => saveField({ text }));
+  const editSub = (v: string) => { setSubDraft(v); keptSub.typed('', v); };
 
   // Status selector (header chip): the drawer can move the task directly, with
   // the same server guards as the drag (open_subtasks…) AND the same client
@@ -824,7 +818,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
     finally { setBusy(false); }
   };
   // Per-card auto-merge override ("follow the board" / "yes" / "no"), human-only.
-  const changeAutoMergeIntent = async (next: 'board' | 'yes' | 'no') => {
+  const changeAutoMergeIntent = async (next: 'board' | 'yes' | 'no' | 'ai_ask') => {
     if (!task || busy || (task.autoMergeIntent ?? 'board') === next) return;
     setBusy(true);
     try { await boardApi.update(projectId, taskId, { autoMergeIntent: next }); setError(null); await load(); onChanged(); }
@@ -1194,7 +1188,22 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
   // The compact delivery band is there when the card carries a delivery: a review to decide, a branch to merge, checks, files or a declared delivery.
   const hasDelivery = !!task && (canDecideReview(task) || hasDeliveryToMerge(task) || !!task.checksState || mediaPaths.length > 0 || !!deliveryWord);
   const headOutcome = deliveryWord ? (stripMarkdown(deliveryWord.content).split('\n').find((l) => l.trim()) ?? null) : null;
-  const pinnedDeliveryId = task?.status === 'done' ? deliveryWord?.id ?? null : null;
+  // A delivery with its five fields leads the column on a card to judge too: the list below must not paint it again.
+  const hasDigest = (task?.status === 'review' || task?.status === 'done') && !!deliveryWord && !!splitDeliverySummary(deliveryWord.content);
+  const pinnedDeliveryId = task?.status === 'done' || hasDigest ? deliveryWord?.id ?? null : null;
+  // A card to judge opens on what changes, not at the tail: following resumes when the reader sends or scrolls down.
+  const opensOnLead = hasDigest && task?.status === 'review';
+  useLayoutEffect(() => {
+    if (!opensOnLead) return;
+    stickRef.current = false;
+    if (threadScrollRef.current) threadScrollRef.current.scrollTop = 0;
+  }, [task?.id, opensOnLead, workspaceOpen, twoCol]);
+  // With the workspace open the head strip is hidden on one column: the bar keeps its own row then.
+  const phoneLead = isMobile && opensOnLead && !workspaceOpen;
+  const tabsBar = (inline?: boolean) => (
+    <TaskTabsBar inline={inline} browser={browser} hasWorkspacePanes={hasWorkspacePanes} setWorkspaceOpen={setWorkspaceOpen}
+      toggleWorkspaceOpen={toggleWorkspaceOpen} tr={tr} workspaceOpen={workspaceOpen} workspacePaneCount={workspacePaneCount} />
+  );
   const timelineRef = useRef<TimelineItem[]>([]);
   const timeline = useMemo(
     () => mergeTaskTimeline(threadComments, storeMessages, { status: task?.status ?? '', pinnedDeliveryId }, timelineRef.current),
@@ -1355,13 +1364,13 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
         <div className="flex min-h-0 flex-1 flex-col">
           {initialTitle != null && <div className="shrink-0" data-testid="task-brief-header">
             <IdentityCard blockedChip={blockedChip} blockerAnchorRef={blockerAnchorRef} blockerCandidates={blockerCandidates}
-              blockerChipRef={blockerChipRef} blockerMenuOpen={blockerMenuOpen} boardTasks={boardTasks} cancelKey={cancelKey}
+              blockerChipRef={blockerChipRef} blockerMenuOpen={blockerMenuOpen} boardTasks={boardTasks}
               currentProject={currentProject} doCreateProject={doCreateProject} doMove={doMove} doOpenProject={doOpenProject}
-              editingTitle={editingTitle} initialTitle={initialTitle} moveBlocked={moveBlocked} onOpenTask={onOpenTask}
+              initialTitle={initialTitle} moveBlocked={moveBlocked} onOpenTask={onOpenTask}
               openBlockerMenu={openBlockerMenu} openProjMenu={openProjMenu} pickBlocker={pickBlocker} projBusy={projBusy} projChipRef={projChipRef}
-              projMenuOpen={projMenuOpen} projectLabel={projectLabel} projects={moveTargets} reopened={reopened} saveTitle={saveTitle}
-              setBlockerMenuOpen={setBlockerMenuOpen} setEditingTitle={setEditingTitle} setProjMenuOpen={setProjMenuOpen}
-              setTitleDraft={setTitleDraft} task={task} titleDraft={titleDraft} tr={tr} />
+              projMenuOpen={projMenuOpen} projectLabel={projectLabel} projects={moveTargets} reopened={reopened}
+              setBlockerMenuOpen={setBlockerMenuOpen} setProjMenuOpen={setProjMenuOpen}
+              task={task} titleEdit={titleEdit} tr={tr} />
           </div>}
           <div className="flex flex-1 items-center justify-center">
             <Spinner size="md" tone="current" className="text-app-text-muted" />
@@ -1371,23 +1380,23 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
       <div className="flex min-h-0 flex-1 flex-col">
       <div className="shrink-0" data-testid="task-brief-header">
         <IdentityCard blockedChip={blockedChip} blockerAnchorRef={blockerAnchorRef} blockerCandidates={blockerCandidates}
-          blockerChipRef={blockerChipRef} blockerMenuOpen={blockerMenuOpen} boardTasks={boardTasks} cancelKey={cancelKey}
-          currentProject={currentProject} doCreateProject={doCreateProject} doMove={doMove} doOpenProject={doOpenProject} editingTitle={editingTitle}
+          blockerChipRef={blockerChipRef} blockerMenuOpen={blockerMenuOpen} boardTasks={boardTasks}
+          currentProject={currentProject} doCreateProject={doCreateProject} doMove={doMove} doOpenProject={doOpenProject}
           initialTitle={initialTitle} moveBlocked={moveBlocked} onOpenTask={onOpenTask} openBlockerMenu={openBlockerMenu} openProjMenu={openProjMenu}
           pickBlocker={pickBlocker} projBusy={projBusy} projChipRef={projChipRef} projMenuOpen={projMenuOpen} projectLabel={projectLabel}
-          projects={moveTargets} reopened={reopened} saveTitle={saveTitle} setBlockerMenuOpen={setBlockerMenuOpen} setEditingTitle={setEditingTitle}
-          setProjMenuOpen={setProjMenuOpen} setTitleDraft={setTitleDraft} task={task} titleDraft={titleDraft} tr={tr} />
+          projects={moveTargets} reopened={reopened} setBlockerMenuOpen={setBlockerMenuOpen}
+          setProjMenuOpen={setProjMenuOpen} task={task} titleEdit={titleEdit} tr={tr}
+          turnChip={<StepOwnersChip key={task.id} task={task} projectId={projectId} locale={locale} onChanged={() => { setError(null); void load(); onChanged(); }} onError={showError} />} />
       </div>
-      <TaskTabsBar browser={browser} hasWorkspacePanes={hasWorkspacePanes} setWorkspaceOpen={setWorkspaceOpen}
-        toggleWorkspaceOpen={toggleWorkspaceOpen} tr={tr} workspaceOpen={workspaceOpen} workspacePaneCount={workspacePaneCount} />
+      {!phoneLead && tabsBar()}
       <div className={`flex min-h-0 flex-1 ${twoCol ? 'flex-row' : 'flex-col'}`}>
         <div className={`relative flex min-h-0 min-w-0 flex-col ${twoCol ? 'w-[min(50%,30rem)] shrink-0 border-r border-app-border' : 'flex-1'}`}>
           <div className={`${workspaceOpen && !twoCol ? 'hidden' : 'flex'} min-h-0 flex-1 flex-col`} data-testid="task-session-column">
             {/* The floating composer and its dock sit over the bottom of this column: the open panels of the head cap their own height against the room left above them, so no toggle is ever under the decision buttons. The head itself never scrolls: one scroller per panel. */}
             <div className="shrink-0" data-testid="task-head-cap">
-            <TaskHeadStrip deliveryOpen={deliveryOpen} detailsOpen={detailsOpen}
+            <TaskHeadStrip phoneLead={phoneLead ? tabsBar(true) : null} deliveryOpen={deliveryOpen} detailsOpen={detailsOpen}
               hasDelivery={hasDelivery} machines={machines} modelLine={modelTrigger.line}
-              outcome={headOutcome} scrollRequestedRef={detailsScrollRequested}
+              outcome={hasDigest ? null : headOutcome} scrollRequestedRef={detailsScrollRequested}
               setDeliveryOpen={setDeliveryOpen} setDetailsOpen={setDetailsOpen}
               stickRef={stickRef} task={task} tr={tr}
               expandedDetails={detailsOpen ? <div className="overflow-y-auto border-t border-app-border-subtle" style={{ maxHeight: `min(30vh, max(5rem, calc(100dvh - ${composerHeight + 380}px)))` }}>
@@ -1400,7 +1409,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
                     modelTrigger={modelTrigger} nodeBtnRef={nodeBtnRef} nodeMenuOpen={nodeMenuOpen} nodePickerLocked={nodePickerLocked} nodes={nodes}
                     onOpenTask={onOpenTask} prioBtnRef={prioBtnRef} prioMenuOpen={prioMenuOpen} projectId={projectId} saveField={saveField}
                     setLabelMenuOpen={setLabelMenuOpen} setModelMenuOpen={setModelMenuOpen}
-                    setNodeMenuOpen={setNodeMenuOpen} setPrioMenuOpen={setPrioMenuOpen} setSubDraft={setSubDraft} shownEffort={shownEffort}
+                    setNodeMenuOpen={setNodeMenuOpen} setPrioMenuOpen={setPrioMenuOpen} setSubDraft={editSub} shownEffort={shownEffort}
                     subDraft={subDraft} subtaskComposerOpen={subtaskComposerOpen} subtasksOpen={subtasksOpen} task={task}
                     toggleDescOpen={toggleDescOpen} toggleLabel={toggleLabel} toggleStayLocal={toggleStayLocal} toggleSubtasksOpen={toggleSubtasksOpen}
                     tr={tr} workAncestorId={workAncestorId} workChip={workChip} />
@@ -1420,14 +1429,20 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
               sending={sending} sessionKey={sessionKey} sessionRuns={sessionRuns} stickRef={stickRef} task={task} threadContentRef={threadContentRef}
               threadScrollRef={threadScrollRef} timeline={timeline} tr={tr} uploading={uploading}
               details={<>
-                  {task.status === 'review' && (
-                    <div className="-mx-3 -mt-3 mb-3 px-3 pt-3">
+                  {/* Under a lead the question rides above the composer, however long the
+                      text over it is; with «Details» open it takes its own place again.
+                      The dock is a direct child of the column: a sticky box travels only
+                      inside its parent. The exits stay in the flow, they would cover the text. */}
+                  {task.status === 'review' && (<>
+                    <div data-testid="task-ask-dock" className={`-mx-3 px-3 ${hasDigest ? 'sticky bottom-0 z-10 bg-app-bg py-1 [&:has(~details[open])]:static' : ''}`}>
                       <AskBox
                         question={pending ? stripMarkdown(pending.question) : (task.humanAsk ?? null)}
                         options={pending ? replyOptions : []}
                         busy={sending || busy || uploading}
                         onAnswer={(opt) => void answerOption(opt)}
                       />
+                    </div>
+                    <div className="mb-3">
                       {/* The same two exits on every card in Review, whatever the question. */}
                       <div data-testid="task-review-bar" className="mt-1.5 flex flex-wrap gap-1.5">
                         <button type="button" disabled={busy || sending} data-testid="task-resend-note"
@@ -1442,7 +1457,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
                         </button>
                       </div>
                     </div>
-                  )}
+                  </>)}
                 </>} />
           </div>
           {workspaceOpen && !twoCol && (

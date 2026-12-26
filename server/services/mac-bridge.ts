@@ -30,6 +30,10 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
+import type { Browser, LaunchOptions } from "playwright-core";
+import { isPrivateIpv4, isPrivateIpv6 } from "../browser-framing";
+import { startEgressProxy, type DialOptions } from "../lib/egress-proxy";
+import { ipv4ToInt } from "../lib/ipv6";
 
 export interface BridgeConfig {
   enabled: boolean;
@@ -301,21 +305,47 @@ export function parseBridgeRequests(text: string): BridgeRequest[] {
 /** Takes the shot. Injected: the default uses Playwright headless. */
 export type Shooter = (url: string, outPath: string) => Promise<void>;
 
-export const playwrightShooter: Shooter = async (url, outPath) => {
-  const { chromium } = await import("playwright-core");
-  const browser = await chromium.launch({ headless: true });
-  try {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-    // A redirect or a subresource to this Mac or the LAN is cut too, not only the first URL.
-    await page.route("**/*", (route) => {
-      let host = "";
-      try { host = new URL(route.request().url()).hostname; } catch { /* data: and the like */ }
-      return host && isPrivateHost(host) ? route.abort() : route.continue();
-    });
-    await page.goto(url, { waitUntil: "networkidle", timeout: 30_000 });
-    await page.screenshot({ path: outPath, fullPage: true });
-  } finally { await browser.close(); }
-};
+export interface ShooterDeps {
+  /** How the guard proxy resolves and dials; injected by tests to play a public host. */
+  net?: Pick<DialOptions, "resolve" | "dial">;
+  launch?: (options: LaunchOptions) => Promise<Browser>;
+}
+
+/** May a shot connect to this resolved address? */
+function isPublicAddress(address: string): boolean {
+  return !(address.includes(":") ? isPrivateIpv6(address) : isPrivateIpv4(address));
+}
+
+/**
+ * The browser reaches the network only through a proxy of its own that resolves
+ * each host, refuses private addresses and dials the address it checked. A
+ * guard on the URL cannot do this: `page.route` sees only the first URL of a
+ * redirect chain, and a public-looking name can resolve to loopback. The proxy
+ * speaks CONNECT only, so a plain http request is refused too.
+ */
+export function createPlaywrightShooter(deps: ShooterDeps = {}): Shooter {
+  return async (url, outPath) => {
+    const launch = deps.launch ?? (async (options: LaunchOptions) => (await import("playwright-core")).chromium.launch(options));
+    const proxy = await startEgressProxy({ dial: { ...deps.net, accept: isPublicAddress } });
+    try {
+      const { hostname, port, username, password } = new URL(proxy.url);
+      // Playwright also sends loopback through a configured proxy, so no host skips the guard.
+      const browser = await launch({
+        headless: true,
+        proxy: { server: `http://${hostname}:${port}`, username, password },
+        // WebRTC is UDP and would not go through the proxy.
+        args: ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp"],
+      });
+      try {
+        const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+        await page.goto(url, { waitUntil: "networkidle", timeout: 30_000 });
+        await page.screenshot({ path: outPath, fullPage: true });
+      } finally { await browser.close(); }
+    } finally { void proxy.close(); }
+  };
+}
+
+export const playwrightShooter: Shooter = createPlaywrightShooter();
 
 export type ActionResult =
   | { status: 200; media: string; note: string }
@@ -326,13 +356,11 @@ export type ActionResult =
  * of the Topics server (`tunnel.ts`), and the LAN is not the cloud's business.
  */
 export function isPrivateHost(host: string): boolean {
-  const h = host.replace(/^\[|\]$/g, "").toLowerCase();
+  const h = host.replace(/^\[|\]$/g, "").replace(/\.$/, "").toLowerCase();
   if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal")) return true;
-  if (h === "::1" || h === "::" || h.startsWith("fe80:") || h.startsWith("fc") || h.startsWith("fd")) return true;
-  const m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(h);
-  if (!m) return false;
-  const [a, b] = [Number(m[1]), Number(m[2])];
-  return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
+  // Only a literal is judged by range: a name that starts with "fd" or "fc" is not a unique-local address.
+  if (h.includes(":")) return isPrivateIpv6(h);
+  return ipv4ToInt(h) !== null && isPrivateIpv4(h);
 }
 
 /**

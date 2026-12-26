@@ -12,25 +12,18 @@
  * runs on a project that already took a tenth of the Claude week.
  */
 import { useState } from 'react';
-import { AlertTriangle, Bot, ChevronDown, ChevronRight } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronRight } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
 import { useSharedNow } from '../../state/useSharedNow';
 import { spanWords } from './projectHubSpan';
 import { openExternal } from '../../lib/shell/external';
 import { WARNING_TEXT } from '../../lib/popoverStyles';
-import { ClaudeIcon } from '../Shared/ClaudeIcon';
-import { CodexIcon } from '../Shared/CodexIcon';
+import { ProviderGlyph } from '../Shared/ProviderGlyph';
 import { shortTokens } from '../../lib/formatTokens';
 import {
   PROVIDER_NAMES, agentOpen, modelMix, opusAdvice, weekShare,
   type HubAgent, type HubProject,
 } from '../../lib/projectHub';
-
-function ProviderGlyph({ provider }: { provider: string }) {
-  if (provider === 'claude') return <ClaudeIcon size={12} className="flex-none text-app-text-secondary" />;
-  if (provider === 'codex') return <CodexIcon size={12} className="flex-none text-app-text-secondary" />;
-  return <Bot size={12} className="flex-none text-app-text-secondary" aria-hidden="true" />;
-}
 
 function AgentRow({ a, now, onOpened }: { a: HubAgent; now: number; onOpened?: () => void }) {
   const tr = useT();
@@ -60,7 +53,7 @@ function AgentRow({ a, now, onOpened }: { a: HubAgent; now: number; onOpened?: (
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-baseline gap-1">
           <b className="flex-none text-mini font-semibold text-app-text">{a.model || PROVIDER_NAMES[a.provider] || a.provider}</b>
-          {a.title && <span className="truncate text-mini text-app-text-secondary" title={a.title}>{a.title}</span>}
+          {a.title && <span className="truncate text-mini text-app-text-secondary">{a.title}</span>}
         </div>
         <div data-testid="project-hub-agent-meta" className="text-mini leading-snug tabular-nums text-app-text-tertiary">{meta}</div>
       </div>

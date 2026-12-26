@@ -1,3 +1,4 @@
+import '../../lib/i18n-code-words';
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useT } from '../../hooks/useT';
 import { createPortal } from 'react-dom';
@@ -705,7 +706,6 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
         x={contextMenu.x}
         y={contextMenu.y}
         onClose={closeContextMenu}
-        minWidth={180}
       >
         <div className="px-3 py-1 text-mini text-app-text-muted truncate max-w-70 border-b border-app-border mb-0.5">
           {label}
@@ -860,7 +860,6 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
               // dell'utente, e non c'e niente qui dentro che glielo fa capire.
               <span
                 className="truncate max-w-27.5 text-app-text-muted cursor-default"
-                title={gitStatus!.repoName ? `${gitStatus!.repoName} · ${gitStatus!.branch}` : gitStatus!.branch}
               >
                 {gitStatus!.repoName ? `${gitStatus!.repoName} · ${gitStatus!.branch}` : gitStatus!.branch}
               </span>
@@ -871,22 +870,22 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
                 onClick={(e) => { e.stopPropagation(); setShowBranches(!showBranches); }}
                 className="flex items-center gap-0.5 min-w-0 hover:text-primary transition-colors text-app-text-muted"
               >
-                <span className="truncate max-w-20" title={gitStatus!.branch}>{gitStatus!.branch}</span>
+                <span className="truncate max-w-20">{gitStatus!.branch}</span>
                 <ChevronDown size={10} className={`text-app-text-muted flex-shrink-0 transition-transform ${branchChevronReveal} ${showBranches ? 'rotate-180 !opacity-100' : ''}`} />
               </button>
             ))}
             {hasData && fileCount > 0 && (
-              <span className="text-mini font-medium text-primary bg-primary/10 px-1.5 py-0.25 rounded-full" title={`${fileCount} changed files`}>
+              <span className="text-mini font-medium text-primary bg-primary/10 px-1.5 py-0.25 rounded-full" title={tr('names.changedFiles', { n: fileCount })}>
                 {fileCount}
               </span>
             )}
             {hasData && gitStatus!.behind > 0 && (
-              <button onClick={handlePull} disabled={pulling} className="flex items-center gap-0.5 px-1 py-0.25 rounded-full text-mini font-medium text-red-600 dark:text-red-400 bg-red-500/10 hover:bg-red-500/20 disabled:opacity-40 transition-colors" title={`Pull ${gitStatus!.behind} commits`}>
+              <button onClick={handlePull} disabled={pulling} className="flex items-center gap-0.5 px-1 py-0.25 rounded-full text-mini font-medium text-red-600 dark:text-red-400 bg-red-500/10 hover:bg-red-500/20 disabled:opacity-40 transition-colors" title={tr('names.pullCount', { n: gitStatus!.behind })}>
                 {pulling ? <Spinner size="xs" tone="current" /> : <>↓{gitStatus!.behind}</>}
               </button>
             )}
             {hasData && gitStatus!.ahead > 0 && (
-              <button onClick={handlePush} disabled={pushing} className="flex items-center gap-0.5 px-1 py-0.25 rounded-full text-mini font-medium text-green-600 dark:text-green-400 bg-green-500/10 hover:bg-green-500/20 disabled:opacity-40 transition-colors" title={`Push ${gitStatus!.ahead} commits`}>
+              <button onClick={handlePush} disabled={pushing} className="flex items-center gap-0.5 px-1 py-0.25 rounded-full text-mini font-medium text-green-600 dark:text-green-400 bg-green-500/10 hover:bg-green-500/20 disabled:opacity-40 transition-colors" title={tr('names.pushCount', { n: gitStatus!.ahead })}>
                 {pushing ? <Spinner size="xs" tone="current" /> : <>↑{gitStatus!.ahead}</>}
               </button>
             )}
@@ -1039,7 +1038,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
                           <button
                             onClick={(e) => group === 'staged' ? handleUnstage(file.path, e) : handleStage(file.path, e)}
                             className="p-0.5 rounded hover:bg-app-hover"
-                            title={group === 'staged' ? 'Unstage' : 'Stage'}
+                            title={group === 'staged' ? tr('names.unstage') : tr('names.stage')}
                           >
                             {group === 'staged' ? <Minus size={10} className="text-red-500" /> : <Plus size={10} className="text-green-500" />}
                           </button>
@@ -1089,7 +1088,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
                       onClick={handleCommit}
                       disabled={committing || !commitMessage.trim() || stagedFiles.length === 0}
                       className="flex items-center gap-0.5 px-1.5 h-5.5 text-mini font-medium rounded bg-primary text-white hover:bg-primary-hover disabled:opacity-40 disabled:cursor-not-allowed transition-colors flex-shrink-0"
-                      title="Commit staged changes"
+                      title={tr('names.commitStaged')}
                     >
                       {committing ? (
                         <Spinner size="xs" tone="current" />
@@ -1232,14 +1231,13 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
           document.body,
         )}
         {renderContextMenu()}
-        {discardConfirm && createPortal(
+        {discardConfirm && (
           <DiscardConfirmDialog
             files={discardConfirm.files}
             untracked={untrackedAmong(discardConfirm.files)}
             onConfirm={() => executeDiscard(discardConfirm.files)}
             onCancel={() => setDiscardConfirm(null)}
-          />,
-          document.body,
+          />
         )}
       </div>
     );
@@ -1306,7 +1304,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
             <button
               onClick={(e) => group === 'staged' ? handleUnstage(file.path, e) : handleStage(file.path, e)}
               className="p-0.5 rounded hover:bg-app-hover"
-              title={group === 'staged' ? 'Unstage' : 'Stage'}
+              title={group === 'staged' ? tr('names.unstage') : tr('names.stage')}
             >
               {group === 'staged' ? <Minus size={12} className="text-red-500" /> : <Plus size={12} className="text-green-500" />}
             </button>
@@ -1337,7 +1335,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
                 onClick={handlePull}
                 disabled={pulling}
                 className="p-1 rounded hover:bg-app-hover text-app-text-tertiary hover:text-app-text-hover transition-colors disabled:opacity-40"
-                title="Pull"
+                title={tr('names.pull')}
               >
                 {pulling ? (
                   <Spinner size="sm" />
@@ -1349,7 +1347,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
                 onClick={handlePush}
                 disabled={pushing}
                 className="p-1 rounded hover:bg-app-hover text-app-text-tertiary hover:text-app-text-hover transition-colors disabled:opacity-40"
-                title="Push"
+                title={tr('names.push')}
               >
                 {pushing ? (
                   <Spinner size="sm" />
@@ -1360,7 +1358,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
               <button
                 onClick={loadStatus}
                 className="p-1 rounded hover:bg-app-hover text-app-text-tertiary hover:text-app-text-hover transition-colors"
-                title="Refresh"
+                title={tr('names.refresh')}
               >
                 <RefreshCw size={12} />
               </button>
@@ -1487,7 +1485,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
                     <button
                       onClick={handleUnstageAll}
                       className={`p-0.5 rounded hover:bg-app-hover text-app-text-tertiary hover:text-app-text-hover transition-colors ${hdrReveal}`}
-                      title="Unstage all"
+                      title={tr('names.unstageAll')}
                     >
                       <Minus size={10} />
                     </button>
@@ -1511,7 +1509,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
                       onClick={handleStageAll}
                       disabled={stagingAll}
                       className={`p-0.5 rounded hover:bg-app-hover text-app-text-tertiary hover:text-app-text-hover transition-colors disabled:opacity-40 ${hdrReveal}`}
-                      title="Stage all"
+                      title={tr('names.stageAll')}
                     >
                       {stagingAll ? <Spinner size="xs" /> : <Plus size={10} />}
                     </button>
@@ -1673,14 +1671,13 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
         document.body,
       )}
       {renderContextMenu()}
-      {discardConfirm && createPortal(
+      {discardConfirm && (
         <DiscardConfirmDialog
           files={discardConfirm.files}
           untracked={untrackedAmong(discardConfirm.files)}
           onConfirm={() => executeDiscard(discardConfirm.files)}
           onCancel={() => setDiscardConfirm(null)}
-        />,
-        document.body,
+        />
       )}
     </div>
   );
@@ -1767,6 +1764,7 @@ function CompactFileList({
   onUnstageAll, onStageAll, stagingAll,
   renderFileRow,
 }: CompactFileListProps) {
+  const tr = useT();
   // Stessa regola dei header in modalita' piena: vedi `hdrReveal` in GitChanges.
   const hdrReveal = useHoverReveal('hdr', { touch: 'shown' });
   // Build flat item list: headers + files + remotes
@@ -1843,7 +1841,7 @@ function CompactFileList({
               <button
                 onClick={onUnstageAll}
                 className={`p-0.5 rounded hover:bg-app-hover text-app-text-tertiary hover:text-app-text-hover transition-colors ${hdrReveal}`}
-                title="Unstage all"
+                title={tr('names.unstageAll')}
               >
                 <Minus size={10} />
               </button>
@@ -1865,7 +1863,7 @@ function CompactFileList({
                 onClick={onStageAll}
                 disabled={stagingAll}
                 className={`p-0.5 rounded hover:bg-app-hover text-app-text-tertiary hover:text-app-text-hover transition-colors disabled:opacity-40 ${hdrReveal}`}
-                title="Stage all"
+                title={tr('names.stageAll')}
               >
                 {stagingAll ? <Spinner size="xs" /> : <Plus size={10} />}
               </button>

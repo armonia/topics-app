@@ -21,12 +21,14 @@ const saved = { DATA_DIR: process.env.DATA_DIR, TOPICS_HOME: process.env.TOPICS_
 process.env.DATA_DIR = STATE;
 process.env.TOPICS_HOME = HOME_DIR;
 const { createProcessesRouter } = await import("./processes");
+const { flushState } = await import("./processes-persist");
 
 const PROJECT = realpathSync(mkdtempSync(join(tmpdir(), "topics-guard-project-")));
 writeFileSync(join(PROJECT, "package.json"), JSON.stringify({ scripts: { dev: "next dev", ok: "true" } }));
 const GUARD = process.env.OFFLOAD_GUARD || join(homedir(), ".claude", "hooks", "offload-guard.sh");
 
 afterAll(() => {
+  flushState(); // a pending registry save must land before DATA_DIR moves back
   for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
   for (const d of [STATE, HOME_DIR, PROJECT]) rmSync(d, { recursive: true, force: true });
 });

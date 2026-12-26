@@ -68,6 +68,7 @@ export function createFanOut(ctx: DispatcherCtx) {
         mcpPolicy: opts.mcp === "inherit" ? undefined : "bridge-only",
       });
       sessionKey = topic.sessionKey;
+      if (shared.heatGate.has(task.id)) deps.machineTurns?.release?.(sessionKey);
       store.bind(attempt.id, { topicId: topic.topicId, worktreeId, branch });
       if (opts.model) deps.svc.setModel({ taskId: task.id, model: routedModel!, effort: opts.autoEffort ? opts.effort : undefined });
       // Il tentativo 1 tiene il deep-link del task finché l'umano non sceglie:
@@ -138,7 +139,7 @@ export function createFanOut(ctx: DispatcherCtx) {
     // registro tiene una riga per SESSIONE e le somma, quindi N tentativi su N
     // sessioni si sommano da soli: è l'unico posto in cui la somma è la
     // risposta giusta, e qui la dà la stessa funzione degli altri.
-    if (sessionKey) { ctx.usage.bookUsageFloor(task.id, sessionKey, opts.model ?? null); ctx.usage.recordTurnMs(task.id, t0); }
+    if (sessionKey) { ctx.usage.bookUsageFloor(task.id, sessionKey, opts.model ?? null); }
     return undefined;
   }
 
@@ -323,6 +324,9 @@ export function createFanOut(ctx: DispatcherCtx) {
 
       const timeoutMs = Math.max(1, settings.timeoutMin) * 60_000;
       const idleMs = Math.max(1, settings.idleMin) * 60_000;
+      // One clock for the card, not one per attempt: they run at the same time, and
+      // the estimate is how long the card takes. Each attempt keeps its own time on its row.
+      ctx.usage.startWork(taskId);
       // allSettled e non all: un tentativo che esplode in modo imprevisto non
       // deve lasciare i fratelli a girare senza nessuno che ne raccolga l'esito.
       const results = await Promise.allSettled(
@@ -334,6 +338,7 @@ export function createFanOut(ctx: DispatcherCtx) {
       // nuovo): non è più roba nostra, e chiudere il fan-out adesso pesterebbe
       // lo stato di chi ci ha sostituito.
       if (!ctx.runs.ownsRun(taskId, runId)) return;
+      ctx.usage.stopWork(taskId);
       // `allSettled` non rilancia niente, quindi un cancello duro sarebbe
       // finito qui dentro come un rifiuto qualunque e la card sarebbe tornata
       // in giro muta. Si parcheggia col motivo — lo stesso che il percorso a

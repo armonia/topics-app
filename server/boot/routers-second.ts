@@ -21,6 +21,7 @@ import { createTopicsCheckRouter } from "../routes/topics-check";
 import { createHeavySlotRouter } from "../routes/heavy-slot";
 import { createScheduledJobsRouter } from "../routes/scheduled-jobs";
 import { createMailRulesRouter } from "../routes/mail-rules";
+import { createProjectLinksRouter } from "../routes/project-links";
 import { createAgentChannelsRouter } from "../routes/agent-channels";
 import { createAgentConfigRouter } from "../routes/agent-config";
 import { createAgentPermissionsRouter } from "../routes/agent-permissions";
@@ -40,6 +41,7 @@ import { createWorktreesRouter } from "../routes/worktrees";
 import { createRegistrationDoor } from "./worktree-register-wiring";
 import { createRelocateService } from "./worktree-relocate-wiring";
 import { toPlanPayload } from "../services/worktree-plan-payload";
+import { createMachineHeatRouter } from "../routes/machine-heat";
 import { createMachinesRouter } from "../routes/machines";
 import { createNodesRouter } from "../routes/nodes";
 import { createNodeWorktreesRouter } from "../routes/nodes-worktrees";
@@ -122,6 +124,9 @@ export function bootRoutersSecond(scope: AfterTasksRouter) {
 
   // The rules on incoming mail and the history of their actions (P9).
   const mailRulesRouter = createMailRulesRouter(ctx, ctx.db);
+
+  // The jobs and the channels with no project yet, and the person's answers.
+  const projectLinksRouter = createProjectLinksRouter(ctx, scheduledJobs);
 
   // The titles of the agents' Discord and WhatsApp chats, read from jarvis-channels.
   const agentChannelsRouter = createAgentChannelsRouter(ctx);
@@ -256,11 +261,13 @@ export function bootRoutersSecond(scope: AfterTasksRouter) {
   });
 
   const machinesRouter = createMachinesRouter(ctx, { revocations: delegatedRevocations });
+  const machineHeatRouter = createMachineHeatRouter(ctx);
 
   const nodesRouter = createNodesRouter(ctx, {
     deleteBoardTask: deleteDelegatedBoardTask,
     revocations: delegatedRevocations,
     onEnterTodo: (projectId, taskId) => taskDispatcher.onEnterTodo(projectId, taskId),
+    bookLiveUsage: (taskId) => taskDispatcher.bookLiveUsage(taskId),
     worktreeOfTask: (taskId) => {
       const wt = worktreeOfTask(taskId);
       return wt ? { absPath: wt.absPath, branchName: wt.branchName, mode: wt.mode } : null;
@@ -273,5 +280,5 @@ export function bootRoutersSecond(scope: AfterTasksRouter) {
 
   void delegatedRevocations.tick({ force: true }).catch((err) => console.error("[delegated-revoke] boot retry failed", err));
 
-  return { agentChannelsRouter, agentConfigRouter, agentPermissionsRouter, agentsRouter, appSettingsRouter, calendarRouter, connectionsRouter, claudeHooksRouter, clientTraceRouter, delegatedRevocations, digestRouter, e2eRouter, harnessStartupRouter, toolSourcesRouter, mailRulesRouter, heavySlotRouter, machineWorktreesRouter, machinesRouter, memoryStoresRouter, scheduledJobsRouter, systemHealthRouter, nodePrimaryRouter, nodeWorktreesRouter, nodesRouter, notificationsRouter, openRouter, profileRouter, projectsRouter, providersRouter, publicProfileHandler, pushRouter, readableViewRouter, reasoningTranslationRouter, tabsRouter, topicsCheckRouter, uiStateRouter, viewsRouter, worktreesRouter };
+  return { agentChannelsRouter, projectLinksRouter, agentConfigRouter, agentPermissionsRouter, agentsRouter, appSettingsRouter, calendarRouter, connectionsRouter, claudeHooksRouter, clientTraceRouter, delegatedRevocations, digestRouter, e2eRouter, harnessStartupRouter, toolSourcesRouter, mailRulesRouter, heavySlotRouter, machineWorktreesRouter, machinesRouter, machineHeatRouter, memoryStoresRouter, scheduledJobsRouter, systemHealthRouter, nodePrimaryRouter, nodeWorktreesRouter, nodesRouter, notificationsRouter, openRouter, profileRouter, projectsRouter, providersRouter, publicProfileHandler, pushRouter, readableViewRouter, reasoningTranslationRouter, tabsRouter, topicsCheckRouter, uiStateRouter, viewsRouter, worktreesRouter };
 }

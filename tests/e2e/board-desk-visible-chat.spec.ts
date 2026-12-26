@@ -38,8 +38,9 @@ async function seed(request: APIRequestContext, text: string, status: 'review' |
   if (status === 'in_progress') await post(request, `/api/test/tasks/${task.id}/dispatch-state`, { state: 'working' });
   await post(request, `/api/test/tasks/${task.id}/bind-topic`, { topicId: topic.id });
   const { message } = await post(request, `/api/test/topics/${topic.id}/session-row`, { role: 'assistant', content: 'Checked the source registry.' });
+  // `forPerson`: an agent comment is otherwise a note folded under «Details», and these rows must fill the thread.
   for (let i = 1; i <= 30; i++) {
-    await post(request, `/api/boards/${projectId}/tasks/${task.id}/comments`, { content: `Note ${i}: a line long enough to fill the thread.`, quiet: true });
+    await post(request, `/api/boards/${projectId}/tasks/${task.id}/comments`, { content: `Note ${i}: a line long enough to fill the thread.`, quiet: true, forPerson: true });
   }
   await post(request, `/api/test/tasks/${task.id}/anchored-comment`, { content: 'The source is identified and the chart reads it.', author: 'agent', messageId: message.id });
   if (status === 'review') {
@@ -62,7 +63,7 @@ async function openDrawer(page: Page, request: APIRequestContext, taskId: string
   if ((await section.count()) > 0 && (await section.getAttribute('aria-expanded')) === 'false') await section.click();
   await projectRow(page, /e2e-desk-visible-chat/).click();
   await expect(page.getByTestId('project-window')).toBeVisible({ timeout: 10_000 });
-  const item = await openAddMenuItem(page, 'pane-add-menu-kanban');
+  const item = await openAddMenuItem(page, 'new-tab-create-kanban');
   await item.click();
   await expect(page.getByTestId('kanban-board')).toBeVisible({ timeout: 10_000 });
   if (status === 'in_progress') await request.post(`/api/test/tasks/${taskId}/dispatch-state`, { data: { state: 'working' } });

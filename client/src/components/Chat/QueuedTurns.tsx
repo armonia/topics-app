@@ -33,10 +33,12 @@
  * (stessa regola della bolla utente, `MessageBubble`).
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Send, X } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import type { QueuedTurn } from '../../state/chatQueue';
+import { carriesAnswer, joinOpenQuestionParts, splitOpenQuestionAnswers } from '../../../../shared/open-questions';
+import { MessageWithAnswers } from './QuestionAnswer';
 
 export interface QueuedTurnsProps {
   turns: QueuedTurn[];
@@ -119,6 +121,10 @@ export function QueuedTurns({ turns, isMobile, onUpdate, onRemove, onClear, onSe
  * Una riga in attesa. In lettura è una bolla; al click diventa il campo in cui
  * l'hai scritta, nella stessa posizione e con la stessa misura — così correggere
  * non sposta niente sotto gli occhi.
+ *
+ * The answer to an open question reads here as it will once sent («question →
+ * answer», `MessageWithAnswers`): only the answer is a field, and the lead the
+ * agent needs is written back around it.
  */
 function QueuedBubble({
   turn,
@@ -130,56 +136,39 @@ function QueuedBubble({
   onRemove?: (id: string) => void;
 }) {
   const t = useT();
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(turn.content);
-  const taRef = useRef<HTMLTextAreaElement>(null);
+  const parts = splitOpenQuestionAnswers(turn.content);
+  /** Which part is being edited: a message can join typed text and answers. */
+  const [editing, setEditing] = useState<number | null>(null);
 
-  // Auto-grow: una riga lunga si corregge per intero, senza uno scroller dentro
-  // una bolla dentro uno scroller.
-  const resize = useCallback(() => {
-    const ta = taRef.current;
-    if (!ta) return;
-    ta.style.height = 'auto';
-    ta.style.height = Math.min(ta.scrollHeight, 240) + 'px';
-  }, []);
+  const commit = (index: number, next: string) => {
+    setEditing(null);
+    const kept = parts.flatMap((p, i) => {
+      if (i !== index) return [p];
+      if (!next) return [];
+      return [p.kind === 'answer' ? { ...p, answer: next } : { ...p, text: next }];
+    });
+    if (kept.length === 0) { onRemove?.(turn.id); return; }
+    const content = joinOpenQuestionParts(kept);
+    if (content !== turn.content) onUpdate?.(turn.id, content);
+  };
 
-  useEffect(() => {
-    if (!editing) return;
-    setDraft(turn.content);
-    // Il focus va in fondo al testo: si corregge la fine molto più spesso
-    // dell'inizio.
-    const ta = taRef.current;
-    if (ta) {
-      ta.focus();
-      ta.setSelectionRange(ta.value.length, ta.value.length);
-    }
-    resize();
-    // `turn.content` fuori dalle dipendenze di proposito: mentre stai scrivendo,
-    // un aggiornamento della coda da un'altra finestra non deve strapparti via
-    // la bozza.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editing, resize]);
-
-  useEffect(() => { if (editing) resize(); }, [draft, editing, resize]);
-
-  // Fuori edit, il testo di questa riga può cambiare da un'altra finestra.
-  useEffect(() => { if (!editing) setDraft(turn.content); }, [turn.content, editing]);
-
-  const commit = useCallback(() => {
-    const next = draft.trim();
-    setEditing(false);
-    if (!next) { onRemove?.(turn.id); return; }
-    if (next !== turn.content) onUpdate?.(turn.id, next);
-  }, [draft, onRemove, onUpdate, turn.content, turn.id]);
-
-  const cancel = useCallback(() => {
-    setDraft(turn.content);
-    setEditing(false);
-  }, [turn.content]);
+  const editable = (text: string, index: number) => (editing === index ? (
+    <QueuedField initial={text} onCommit={(next) => commit(index, next)} onCancel={() => setEditing(null)} />
+  ) : (
+    <button
+      type="button"
+      data-testid="queued-bubble-edit"
+      onClick={() => onUpdate && setEditing(index)}
+      className={`block w-full text-left ${onUpdate ? 'cursor-text' : 'cursor-default'}`}
+      title={onUpdate ? t('chat.queue.editTitle') : undefined}
+    >
+      <span className="block whitespace-pre-wrap break-words">{text}</span>
+    </button>
+  ));
 
   return (
     <div className="group flex items-start justify-end gap-1 mt-1.5">
-      {onRemove && !editing && (
+      {onRemove && editing === null && (
         // A flex sibling of the bubble, so it can neither cover the bubble nor
         // leave the row: the bubble shrinks (min-w-0) to make room for it.
         // It used to be `absolute -left-6` inside the bubble, and that never
@@ -199,39 +188,17 @@ function QueuedBubble({
           <X size={12} />
         </button>
       )}
+      {/* The dashes are an outline, not a border: a border takes 2 px from the
+          text, which would wrap elsewhere the moment the message is sent. */}
       <div
         data-testid="queued-bubble"
         data-queued-id={turn.id}
-        className="relative max-w-[85%] min-w-0 px-3 py-2 rounded-2xl border border-dashed border-app-border bg-app-user-bubble/60 text-prose leading-relaxed text-app-text-secondary"
-        title={editing ? undefined : t('chat.queue.waitingTitle')}
+        className="relative max-w-[85%] min-w-0 px-3 py-2 rounded-2xl outline-1 outline-dashed -outline-offset-1 outline-app-border bg-app-user-bubble/60 text-prose leading-relaxed text-app-text-secondary"
+        title={editing === null ? t('chat.queue.waitingTitle') : undefined}
       >
-        {editing ? (
-          <textarea
-            ref={taRef}
-            data-testid="queued-bubble-input"
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onBlur={commit}
-            onKeyDown={(e) => {
-              // `Invio` salva, `Shift+Invio` va a capo: la stessa grammatica del
-              // composer in cui questa riga è stata scritta.
-              if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); commit(); }
-              else if (e.key === 'Escape') { e.preventDefault(); cancel(); }
-            }}
-            rows={1}
-            className="w-full resize-none bg-transparent text-prose leading-relaxed text-app-text outline-none"
-          />
-        ) : (
-          <button
-            type="button"
-            data-testid="queued-bubble-edit"
-            onClick={() => onUpdate && setEditing(true)}
-            className={`block w-full text-left ${onUpdate ? 'cursor-text' : 'cursor-default'}`}
-            title={onUpdate ? t('chat.queue.editTitle') : undefined}
-          >
-            <span className="block whitespace-pre-wrap break-words">{turn.content}</span>
-          </button>
-        )}
+        {carriesAnswer(parts)
+          ? <MessageWithAnswers parts={parts} renderText={editable} renderAnswer={editable} />
+          : editable(turn.content, 0)}
         {/* «da inviare», non «in coda»: la lista di cose da fare dell'agente
             diceva anche lei «in coda», e due strisce affiancate col nome della
             stessa cosa non si distinguono. Qui l'unica cosa che conta è il
@@ -239,5 +206,53 @@ function QueuedBubble({
         <p className="mt-0.5 text-right text-mini text-app-text-muted">{t('chat.queue.waiting')}</p>
       </div>
     </div>
+  );
+}
+
+/**
+ * The field a waiting line turns into. A hidden copy of the text shares its
+ * grid cell and gives it both sizes, so the bubble keeps its width and a long
+ * line is corrected whole, with no scroller inside a bubble inside a scroller.
+ * The draft is its own: a queue updated from another window does not take away
+ * what is being written.
+ */
+function QueuedField({ initial, onCommit, onCancel }: { initial: string; onCommit: (text: string) => void; onCancel: () => void }) {
+  const [draft, setDraft] = useState(initial);
+  const ref = useRef<HTMLTextAreaElement>(null);
+  /** Esc unmounts the field, and the blur that follows must not save it. */
+  const closed = useRef(false);
+
+  useEffect(() => {
+    // The caret at the end: the end is corrected far more often than the start.
+    const ta = ref.current;
+    ta?.focus();
+    ta?.setSelectionRange(ta.value.length, ta.value.length);
+  }, []);
+
+  const close = (save: boolean) => {
+    if (closed.current) return;
+    closed.current = true;
+    if (save) onCommit(draft.trim()); else onCancel();
+  };
+
+  return (
+    <span className="grid min-w-32">
+      <span aria-hidden="true" className="invisible col-start-1 row-start-1 whitespace-pre-wrap break-words">{`${draft}\u200b`}</span>
+      <textarea
+        ref={ref}
+        data-testid="queued-bubble-input"
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => close(true)}
+        onKeyDown={(e) => {
+          // `Invio` salva, `Shift+Invio` va a capo: la stessa grammatica del
+          // composer in cui questa riga è stata scritta.
+          if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); close(true); }
+          else if (e.key === 'Escape') { e.preventDefault(); close(false); }
+        }}
+        rows={1}
+        className="col-start-1 row-start-1 w-full resize-none overflow-hidden bg-transparent leading-[inherit] text-app-text outline-none"
+      />
+    </span>
   );
 }

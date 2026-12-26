@@ -15,6 +15,7 @@
  *
  * Pure + deterministic on (lastUpdate, now) so the thresholds are unit-tested.
  */
+import { durationText } from '../../../shared/duration';
 
 /** Below this the spinner stays bare — a just-updated turn needs no readout. */
 export const WORK_ELAPSED_AFTER_MS = 60_000; // 1 min since last update
@@ -49,16 +50,13 @@ export function deriveWorkLongevity(lastUpdate: number | undefined, now: number)
 }
 
 /**
- * Minute-granularity duration for the sidebar chip: "2m", "18m", "1h 02m". No
+ * Minute-granularity duration for the sidebar chip: "2 min", "18 min", "1 h 02". No
  * seconds on purpose — the readout only appears past WORK_ELAPSED_AFTER_MS and a
  * seconds-ticking label in the sidebar reads as noise (and would force a 1s tick).
  */
 export function formatElapsedCompact(ms: number): string {
   if (!Number.isFinite(ms) || ms < 0) return '';
-  const totalM = Math.floor(ms / 60_000);
-  if (totalM < 60) return `${Math.max(1, totalM)}m`;
-  const h = Math.floor(totalM / 60);
-  return `${h}h ${String(totalM % 60).padStart(2, '0')}m`;
+  return durationText(Math.max(60_000, ms));
 }
 
 /**
@@ -67,8 +65,7 @@ export function formatElapsedCompact(ms: number): string {
  * compact minutes of the other readouts.
  */
 export function formatRunningFor(ms: number): string {
-  if (!Number.isFinite(ms) || ms < 0) return '';
-  return ms < 60_000 ? `${Math.floor(ms / 1000)}s` : formatElapsedCompact(ms);
+  return Number.isFinite(ms) && ms >= 0 ? durationText(ms) : '';
 }
 
 // ─── Quale tempo mostrare accanto allo stato ──────────────────────────────────
@@ -142,16 +139,13 @@ export function deriveSubjectTime(
 }
 
 /**
- * Durata col SECONDO quando conta e senza quando è rumore: "8s", "45s", "12m",
- * "1h 02m". Sotto il minuto i secondi sono l'informazione (un turno appena
- * partito), sopra no — e `formatElapsedCompact`, che parte da "1m", li perdeva
- * tutti mostrando "1m" a un turno di tre secondi.
+ * Durata col SECONDO quando conta e senza quando è rumore: "8 s", "45 s", "12 min",
+ * "1 h 02". Sotto il minuto i secondi sono l'informazione (un turno appena
+ * partito), sopra no — e `formatElapsedCompact`, che parte da "1 min", li perdeva
+ * tutti mostrando "1 min" a un turno di tre secondi.
  */
 export function formatElapsedShort(ms: number): string {
-  if (!Number.isFinite(ms) || ms < 0) return '';
-  const s = Math.floor(ms / 1000);
-  if (s < 60) return `${s}s`;
-  return formatElapsedCompact(ms);
+  return formatRunningFor(ms);
 }
 
 /**

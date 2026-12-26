@@ -73,3 +73,16 @@ describe("the overloaded machine", () => {
     expect(lagFindings(heavy(20), NOW)).toEqual([]);
   });
 });
+
+describe("many stalls, no heavy profile", () => {
+  // Each profile stays under the per-profile total: before the count voice nothing fired.
+  const spread = (n: number) => Array.from({ length: n }, (_, i) => lagLine(1500, i % 2 ? "system-health.ts" : "dbWork", NOW - 1000 - i * 60_000)).join("\n");
+
+  test("ten stalls in a day are one finding of their own", () => {
+    expect(lagFindings(spread(10), NOW).map((f) => f.key)).toEqual(["lag:stalls"]);
+  });
+
+  test("nine are not", () => {
+    expect(lagFindings(spread(9), NOW)).toEqual([]);
+  });
+});

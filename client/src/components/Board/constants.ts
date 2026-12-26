@@ -223,6 +223,8 @@ export interface RetryWait {
 /** Live per-turn usage pushed by the dispatcher (`task:usage-live`, transient). */
 export interface LiveUsage {
   turnStartedAt: number; baseMs: number; liveTokens: number; model: string | null;
+  /** The run waits (a question, a permission, a freeze): the time stands still at `baseMs`. */
+  held?: boolean;
   /** What the agent is doing now, or null when no tool is running / unknown. */
   lastTool?: LiveTool | null;
   /**

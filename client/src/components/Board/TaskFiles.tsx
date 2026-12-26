@@ -207,11 +207,11 @@ export function TaskChangesSection({ projectId, taskId, bump, onSent, focusPath 
         open={open}
         anchorRef={triggerRef}
         onClose={() => setOpen(false)}
-        minWidth={520}
+        width="viewer"
         unmanagedFocus
         testId="task-changes-panel"
         ariaLabel={label}
-        className="w-[min(46rem,92vw)] max-h-[70vh] overflow-y-auto p-2"
+        className="max-h-[70vh] overflow-y-auto p-2"
       >
         <UnifiedDiff bundle={bundle} defaultOpenFirst review={review} focusPath={focusPath} source={diffSource} onStale={fetchDiff} />
         {notes.length > 0 && (

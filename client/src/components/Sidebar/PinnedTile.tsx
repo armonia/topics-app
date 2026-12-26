@@ -1,14 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Activity, BarChart3, BookOpen, ChevronRight, Workflow, Cpu, Globe, Kanban, LayoutGrid, MessageSquare, TerminalSquare, UserRound, Wrench, type LucideIcon, Gauge, Blocks } from 'lucide-react';
+import { Activity, BarChart3, BookOpen, Workflow, Cpu, Globe, Kanban, LayoutGrid, MessageSquare, TerminalSquare, UserRound, Wrench, HardDrive, FileText, type LucideIcon, Gauge, Blocks } from 'lucide-react';
 import { sidebarItemPaneId, type SidebarItem } from '../../lib/buildSidebarItems';
 import { familyLabelForPath } from '../../lib/boardProjectsStore';
 import type { AttentionTier } from '../../types';
-import { attentionSurface, RESTING_SURFACE, ROW_CHEVRON, ROW_CHEVRON_SLOT, ROW_CHEVRON_SLOT_BARE, ROW_GAP, ROW_PX, SELECTED_SURFACE, TAB_LABEL } from '../../lib/selectionStyles';
+import { attentionSurface, RESTING_SURFACE, ROW_CHEVRON_SLOT, ROW_CHEVRON_SLOT_BARE, ROW_GAP, ROW_PX, SELECTED_SURFACE, TAB_LABEL, WIDE_TILE_ONLY, NARROW_TILE_ONLY } from '../../lib/selectionStyles';
 import { useMobile } from '../../hooks/useMobile';
 import { openContextMenuAt } from '../../hooks/useLongPress';
 import { useTouchDrag } from '../../hooks/useTouchDrag';
 import { ProjectFavicon } from '../Shared/ProjectFavicon';
+import { FoldChevron } from './FoldChevron';
 import { useProjectIcon } from '../Shared/projectIconStore';
+import { useTileNumbers } from './rowNumbers';
+import { QuestionsChip, QuestionsSign } from './QuestionsChip';
 import { NotificationBadge } from '../Shared/NotificationBadge';
 import { getPaneConfig, getTerminalSessionFromPaneId } from '../../state/pane/adapters/paneConfig';
 import { useTerminalAttentionFill, useTopicAttentionFill } from '../../state/signals';
@@ -47,7 +50,7 @@ const TYPE_ICONS: Partial<Record<SidebarItem['type'], LucideIcon>> = {
  *  PANE_CONFIG — la stessa mappa che usano la riga nell'albero e la tab, così
  *  la tessera non può mostrare una chiave inglese al posto della board. */
 const UTILITY_ICONS: Record<string, LucideIcon> = {
-  Kanban, BarChart3, Activity, BookOpen, Cpu, Workflow, UserRound, LayoutGrid, Gauge, Blocks,
+  Kanban, BarChart3, Activity, BookOpen, Cpu, Workflow, UserRound, LayoutGrid, Gauge, Blocks, HardDrive, FileText,
 };
 
 /** Il chevron di apertura — lo stesso delle righe dell'albero, stessa misura e
@@ -58,12 +61,7 @@ const UTILITY_ICONS: Record<string, LucideIcon> = {
  *  form, not of the glyph. */
 function ExpandChevron({ expanded }: { expanded: boolean }) {
   return (
-    <ChevronRight
-      size={ROW_CHEVRON}
-      aria-hidden="true"
-      data-testid="pinned-expand-hint"
-      className={`flex-shrink-0 text-app-text-tertiary transition-transform duration-fast ${expanded ? 'rotate-90' : ''}`}
-    />
+    <FoldChevron open={expanded} testId="pinned-expand-hint" className="flex-shrink-0 text-app-text-tertiary" />
   );
 }
 
@@ -286,6 +284,7 @@ export function PinnedTile({
     item.type === 'terminal' ? getTerminalSessionFromPaneId(item.id) ?? undefined : undefined,
   );
   const tier = attention ?? topicTier ?? termTier;
+  const { askingChats, shownCount } = useTileNumbers(item);
 
   const Glyph = (item.type === 'utility' ? UTILITY_ICONS[item.icon] : undefined) ?? TYPE_ICONS[item.type];
 
@@ -580,7 +579,7 @@ export function PinnedTile({
             // goes is the HINT, not the behaviour: the tile still opens on
             // click, and the identity keeps the middle. The same number is
             // `PINNED_GRID_PX.chevronMin`, which the fit rule reads.
-            isRow ? '' : 'hidden @min-[76px]/tile:flex'
+            isRow ? '' : WIDE_TILE_ONLY
           }`}
         >
           <ExpandChevron expanded={expanded} />
@@ -637,6 +636,7 @@ export function PinnedTile({
             // cose ferme. Solo mentre sonda — un progetto che risulta senza
             // icona torna a zero ingombro, che è la decisione già presa.
             : <span aria-hidden="true" className="block w-4.5" />}
+        {!isRow && <QuestionsSign topicIds={askingChats} ownId={item.topic?.id} className={`absolute -bottom-1.5 -right-2 ${NARROW_TILE_ONLY}`} />}
       </span>
 
       {/* THE MEASURING BOX (see `pinnedLabelFit`): the whole name in a box of
@@ -714,7 +714,7 @@ export function PinnedTile({
         {item.name}
       </span>
 
-      {item.notificationCount > 0 && (
+      {(shownCount > 0 || askingChats.length > 0) && (
         // IN ROW FORM IT IS IN LINE, IN GRID FORM IT LEAVES THE FLOW.
         // In the middle of a row the count is one more thing on the line, and
         // it belongs there. In a grid it would steal width from the identity
@@ -724,12 +724,21 @@ export function PinnedTile({
         // rule written as a width instead of as a form.
         // It disappears under the pointer because the "+" lands in that very
         // spot, and two things on top of each other do not read.
-        <NotificationBadge
-          count={item.notificationCount}
-          className={`flex-shrink-0 group-hover/cell:invisible ${
+        // The questions' chip leads the number, as on a row; a tile too narrow
+        // for it keeps its icon, with the questions' sign on it, or here when it has no icon.
+        <span
+          className={`flex flex-shrink-0 items-center gap-1 group-hover/cell:invisible ${
             isRow ? 'relative' : 'pinned-tile-count'
           }`}
-        />
+        >
+          {askingChats.length > 0 && (
+            <span className={isRow ? 'flex' : WIDE_TILE_ONLY}>
+              <QuestionsChip topicIds={askingChats} ownId={item.topic?.id} onFill={!!tier} />
+            </span>
+          )}
+          {!isRow && !hasIdentityIcon && !iconProbing && <QuestionsSign topicIds={askingChats} className={NARROW_TILE_ONLY} />}
+          <NotificationBadge count={shownCount} className="flex-shrink-0" />
+        </span>
       )}
 
       {/* LO SLOT DEL «+» — spazio VUOTO, e per una volta è il punto.

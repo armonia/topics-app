@@ -7,6 +7,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { HUB_LIVE_TOPICS } from '../../server/lib/hub-live';
+import { CLOSE_WAIT_KINDS, type ClosePhase } from '../../shared/close-state';
 import {
   validateOutbound,
   OUTBOUND_FRAME_CLASSES,
@@ -208,6 +209,7 @@ describe('outbound registry contract', () => {
       'board:global-cap',
       'board:settings',
       'browser:close-pane',
+      'browser:file-sheet',
       'browser:focus-pane',
       'browser:force-open',
       'browser:login-done',
@@ -216,6 +218,7 @@ describe('outbound registry contract', () => {
       'browser:open-near-pane',
       'browser:open-task-tab',
       'clear',
+      'close-state:updated',
       'command-run:updated',
       'connected',
       'cron:updated',
@@ -228,6 +231,7 @@ describe('outbound registry contract', () => {
       'gateway:status',
       'git:status',
       'goal:updated',
+      'heat:state',
       'hub:live',
       'machine:deleted',
       'machine:updated',
@@ -238,11 +242,14 @@ describe('outbound registry contract', () => {
       'message',
       'message:media',
       'message:new',
+      'notice:test',
       'open-project',
       'open-questions:updated',
+      'open-tab',
       'pane:focus-suggest',
       'person-key:changed',
       'person-key:enroll-requested',
+      'plan:forecast',
       'pong',
       'presence:windows',
       'primary:hold',
@@ -306,6 +313,7 @@ describe('outbound registry contract', () => {
       'topic:switch:complete',
       'topic:updated',
       'topics:reordered',
+      'turn:queued',
       'turn:snapshot',
       'turn:state',
       'typing',
@@ -472,8 +480,19 @@ describe('outbound registry contract', () => {
   // 115 -> 116: `open-questions:updated`, the list of questions an agent pinned above a chat.
   // 116 -> 117: `person-key:enroll-requested`, a new signing key waits for the paired phone to
   // approve its fingerprint (card b08e24b5). Sender `server/routes/person-key.ts`, listener `PersonKeyNotice.tsx`.
-  test('all 117 v3 outbound types are present', () => {
-    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(117);
+  // 117 -> 118: `open-tab`, a link the browser hands to the desktop app (OSLINK-02).
+  // 118 -> 119: `notice:test`, a test notice a window draws and answers (NOTIF-ROUTE-03).
+  // Sender `server/notices/test-notice.ts`, listener `useCompletionNotifier.tsx`.
+  // 119 -> 120: `turn:queued`, a chat in line under the machine's turn ceiling (`server/services/turn-ceiling.ts`).
+  // 120 -> 121: `close-state:updated`, can a chat be archived or what it waits for (CHAT-CLOSE-02).
+  // Sender `server/close-state/service.ts`, listener `client/src/state/closeStates.ts`.
+  // 121 -> 122: `plan:forecast`, a big card's forecast changed (KANBAN-PLAN-FORECAST-01).
+  // Sender `server/boot/plan-forecast.ts`; the listener arrives with the screen (card 913d0259).
+  // 122 -> 123: `browser:file-sheet`, an agent-owned chat's page filed in a
+  // chat window (TOPIC-BROWSER-06).
+  // 123 -> 124: `heat:state`, the computer's heat reading and what Topics slows for it (`server/services/machine-heat.ts`).
+  test('all 124 v3 outbound types are present', () => {
+    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(124);
   });
 });
 
@@ -961,6 +980,17 @@ describe('validateOutbound — compattazione e bundle di dev', () => {
       type: 'stream:compaction', sessionKey: 'sk-1', markerId: 'mk-1', afterMessageId: null,
       trigger: 'watchdog', createdAt: '2026-07-28T10:00:00Z',
     }).ok).toBe(false);
+  });
+
+  // A phase the schema does not know is a dropped frame: the row stays on the old verdict until a reload.
+  test('close-state:updated carries every phase and every wait of the contract', () => {
+    const phases: Record<ClosePhase, true> = { closable: true, waiting: true, undeclared: true, working: true };
+    const frame = (state: unknown) => validateOutbound({ type: 'close-state:updated', topicId: 't1', state }).ok;
+    for (const phase of Object.keys(phases)) expect(frame({ phase, waits: [], handoff: null }), phase).toBe(true);
+    for (const kind of CLOSE_WAIT_KINDS) expect(frame({ phase: 'waiting', waits: [{ key: kind, kind, label: '' }], handoff: null }), kind).toBe(true);
+    expect(frame({ phase: 'closable', waits: [], handoff: null, followUp: 'missing' })).toBe(true);
+    expect(frame({ phase: 'closable', waits: [], handoff: null, followUp: 'failed' })).toBe(false);
+    expect(frame(null)).toBe(true);
   });
 
   test('ui:bundle-updated e ui:bundle-rev', () => {

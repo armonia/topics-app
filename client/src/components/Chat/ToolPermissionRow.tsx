@@ -46,6 +46,7 @@ interface Props {
 const DECISION_ICON = {
   allow: Check,
   allow_always: ShieldCheck,
+  allow_always_project: ShieldCheck,
   deny: Ban,
   allow_free: ShieldOff,
 } as const;
@@ -115,6 +116,12 @@ export function ToolPermissionRow({ request, outcome, onDecide, toolCallId }: Pr
           </div>
         )}
       </div>
+
+      {request.reviewerNote && (
+        <div className="text-compact leading-snug text-app-text-muted" data-testid="tool-permission-reviewer-note">
+          {request.reviewerNote}
+        </div>
+      )}
 
       {error && <div className="rounded px-2 py-1 text-compact text-red-500 bg-red-500/5">{error}</div>}
 

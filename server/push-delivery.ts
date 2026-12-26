@@ -2,7 +2,7 @@
  * THE WIRE of a web push: one signed, encrypted POST per device, and one log
  * line per outcome.
  *
- * Why this is its own module and not the body of `sendPushToAll`:
+ * Why this is its own module and not the body of `sendNotice`:
  *
  *  · PROOF. `push-service` is replaced wholesale by `push-triggers.test.ts`
  *    (`mock.module`), and in Bun a module mock outlives the file that declares

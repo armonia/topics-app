@@ -85,7 +85,7 @@ export function pageIsHidden(): boolean {
 export function animateEl(
   el: Element,
   keyframes: Keyframe[],
-  opts: { duration: number; easing?: string; delay?: number; fill?: FillMode },
+  opts: { duration: number; easing?: string; delay?: number; fill?: FillMode; pseudoElement?: string },
 ): Animation | null {
   if (prefersReducedMotion() || pageIsHidden()) return null;
   if (typeof (el as HTMLElement).animate !== 'function') return null;
@@ -95,6 +95,7 @@ export function animateEl(
     easing: opts.easing ?? EASE.standard,
     delay: opts.delay ?? 0,
     fill,
+    ...(opts.pseudoElement ? { pseudoElement: opts.pseudoElement } : {}),
   });
   releaseWhenDone(animation, fill);
   return animation;

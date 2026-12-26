@@ -15,6 +15,7 @@ import { workKindOf } from './workKind';
 import { parseToolCallDetail } from '../../../../shared/tool-call-detail';
 import { deriveToolDetail, goalStepsAsTodo, isGoalStepsTool, isSetGoalTool, pageHost } from '../../../../shared/tool-detail';
 import { phraseFor } from '../../state/toolPhraseFallback';
+import { taskTitleIn } from '../../../../shared/task-tool';
 
 export function resolveToolDetail(tc: ToolCall): ToolCallDetail {
   // A failed call opened nothing. The SDK path keeps the detail it built at
@@ -135,7 +136,7 @@ export function subAgentBodyDescription(
  * for something else (a Bash description in place of its command, a sub-agent
  * description cut to one line).
  */
-export function buildToolDisplayLabel(detail: ToolCallDetail, rawName?: string): { name: string; summary?: string; tooltip?: string } {
+export function buildToolDisplayLabel(detail: ToolCallDetail, rawName?: string): { name: string; summary?: string; tooltip?: string; secondary?: string } {
   const label = labelOf(detail, rawName);
   // A process that keeps running and wakes the chat when it ends has one name,
   // whichever tool started it (`Bash` in the background, `run_command`, `run_script`).
@@ -145,14 +146,13 @@ export function buildToolDisplayLabel(detail: ToolCallDetail, rawName?: string):
 export const SUB_AGENT_LABEL = 'Sub-agent';
 export const BACKGROUND_LABEL = 'Background';
 
-function labelOf(detail: ToolCallDetail, rawName?: string): { name: string; summary?: string; tooltip?: string } {
+function labelOf(detail: ToolCallDetail, rawName?: string): { name: string; summary?: string; tooltip?: string; secondary?: string } {
   switch (detail.type) {
     case 'shell': {
       const name = 'Shell';
-      // The model's own "Run unit tests" reads better than the command; the
-      // command stays on hover and, whole, in the open card.
-      if (detail.description) return { name, summary: detail.description, tooltip: detail.command };
-      return { name, summary: stripLeadingCd(detail.command) };
+      // The command leads (CHAT-USAB-02); the model's own "Run unit tests" is
+      // the secondary text beside it.
+      return { name, summary: stripLeadingCd(detail.command), secondary: detail.description || undefined };
     }
     case 'read':
       return { name: 'Read', summary: stripCwd(detail.filePath) };
@@ -189,7 +189,7 @@ function labelOf(detail: ToolCallDetail, rawName?: string): { name: string; summ
       return { name: SUB_AGENT_LABEL, ...(summary ? { summary } : {}), ...(tooltip ? { tooltip } : {}) };
     }
     case 'task_card':
-      return { name: 'Card', summary: typeof detail.args?.text === 'string' ? detail.args.text : detail.taskId };
+      return { name: 'Card', summary: typeof detail.args?.text === 'string' ? detail.args.text : taskTitleIn(detail.result) ?? detail.taskId };
     case 'plan':
       return { name: 'Plan', summary: planSummary(detail.text) };
     case 'mcp':

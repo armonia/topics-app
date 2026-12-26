@@ -77,8 +77,8 @@ volta alla costruzione del router.
 #### Scenario: Rename topic via context menu
 - **GIVEN** a topic exists in the sidebar
 - **WHEN** the user right-clicks the topic and selects Rename
-- **THEN** an input field appears with the current name
-- **AND** entering a new name and clicking Save updates the topic name in the sidebar
+- **THEN** the name in the row becomes a field with the current name selected (`MENU-03`)
+- **AND** entering a new name and pressing Enter updates the topic name in the sidebar
 
 #### Scenario: Rename updates displayed name immediately
 - **GIVEN** a topic has been renamed via the context menu
@@ -399,7 +399,11 @@ pastiglie erano l'unica via d'accesso, questa riga no — le stesse persone, e
 anche quelle non connesse, stanno a un click nel menu della card.
 
 **LA CARD È L'UNICA PORTA.** SHALL portare la faccia, il NOME SENZA COGNOME e il
-CONSUMO della macchina (memoria, CPU, e il pallino la cui tinta è il verdetto).
+CONSUMO di Topics (memoria, CPU, fluidità), più quanti agenti lavorano. Un fatto
+sta in un posto solo: la card NON SHALL portare i problemi del Sistema (sono righe
+della campanella, HUBBR-06), le quote, il carico del Mac (è nel menu) né una spia
+di collegamento (SIDEBAR-STATUS-01). Il nome SHALL leggersi intero già nella
+colonna più stretta, quando lo spazio c'è.
 Il cognome è la metà che una colonna da 240px tronca comunque, e resta nel
 tooltip, nel nome accessibile e nel blocco account. Aprendola SHALL comparire un
 menu solo, che tiene: account, amici, organizzazioni, i comandi della colonna e
@@ -434,7 +438,13 @@ dal dizionario.
 #### Scenario: il consumo è sulla card
 
 - **GIVEN** un desktop con le misure disponibili
-- **THEN** la card mostra memoria e CPU senza aprire niente
+- **THEN** la card mostra memoria, CPU e fluidità senza aprire niente
+
+#### Scenario: il Sistema ha dei problemi e una quota è finita
+
+- **GIVEN** due problemi nel Sistema e un piano al 100%
+- **THEN** la card è quella di sempre, senza numeri sulla faccia e senza quota
+- **AND** la campanella li elenca, una riga ciascuno
 
 ### Requirement: TOPIC-PREVIEW-01 — Le due gemelle della potatura hanno UNA testata sola
 
@@ -564,17 +574,24 @@ Un conteggio SHALL contare il lavoro APERTO: le card in attesa di te e quelle in
 corso, al massimo due conteggi. Ciò che è chiuso o in coda (`done`, `todo`,
 `backlog`) NON SHALL annunciarsi.
 
-Ogni conteggio SHALL mostrare icona E numero insieme: un'icona senza il suo numero
-non si mostra.
+Dal 22/12 (card 76c69af7) ogni conteggio è un numero in una pastiglia sulla riga
+del glifo: ambra a destra le card che aspettano te, azzurra a sinistra quelle in
+corso; il colore dice lo stato e il tooltip lo dice a parole. Sotto il nome non
+c'è niente: il «Frenato» prende il posto di sinistra, con il solo segno di pausa.
 
 #### Scenario: la tessera conta solo il lavoro aperto
 - **GIVEN** una board con una card in corso, due in coda (`todo`) e una chiusa (`done`)
-- **THEN** la tessera Board SHALL mostrare solo il conteggio «in corso: 1», con la sua icona
+- **THEN** la tessera Board SHALL mostrare solo il conteggio «in corso: 1», con la sua frase nel tooltip
 - **AND** NON SHALL mostrare conteggi per `todo` o `done`
 
 #### Scenario: i conteggi non sbordano
 - **GIVEN** la sidebar a 402, 375, 768 e 1440
 - **THEN** ogni conteggio SHALL stare dentro la tessera Board
+
+#### Scenario: il badge di chi aspetta te non copre il glifo
+- **GIVEN** dodici card in revisione sulla board
+- **THEN** la tessera Board SHALL mostrare «12» nel badge accanto all'angolo del glifo
+- **AND** il rettangolo del badge NON SHALL intersecare quello del glifo
 
 ### Requirement: STATUSLINE-03 — Il numero di versione dice quale CODICE è a schermo
 
@@ -720,29 +737,16 @@ fascia dell'identita' non esiste — ma le voci SHALL essere quelle, non una cop
 
 Il taglio non e' «tutto dentro». Un ALLARME non e' una statistica: dire «sei
 offline» o «mi sto riconnettendo» dietro un gesto significa che l'app e'
-scollegata e chi la guarda non lo sa finche' non apre un menu. Quindi la fascia
-in fondo SHALL portare un pallino — piccolo, senza testo, senza costare altezza —
-che SHALL DICHIARARE l'allarme quando c'e' qualcosa che non puo' aspettare:
-WebSocket non connesso, avvio degradato, avviso sui dati. E le righe che NOMINANO
-il guasto SHALL comparire in fondo alla colonna, sopra la fascia, senza aprire
-niente.
+scollegata e chi la guarda non lo sa finche' non apre un menu. Quindi le righe
+che NOMINANO il guasto (WebSocket non connesso, avvio degradato, avviso sui dati)
+SHALL comparire in fondo alla colonna, sopra la fascia, senza aprire niente, e
+solo quando c'e' qualcosa da dire.
 
-E' UN PALLINO SOLO, e risponde a due domande diverse. Il testo di questo
-requisito ne pretendeva uno che a tutto a posto fosse INVISIBILE, e per due
-giorni ce ne sono stati davvero due: quello del carico, che c'era sempre, e una
-seconda spia accanto, accesa solo in allarme. Segnalato dal vivo il 31/08 —
-«ora vedo due pallini nel trigger» — e la lettura era giusta: due tondi a
-quattro pixel di distanza non sono due segnali, sono un segnale che sembra
-rotto. Sono stati fusi. Quindi il pallino SHALL essere sempre dipinto (la sua
-tinta e' il carico: risponde a «quanto»), e l'allarme SHALL essere una
-DICHIARAZIONE su di lui — un attributo che un test puo' leggere, piu' la
-pulsazione — che SHALL scavalcare la tinta del carico: «sei offline» conta piu'
-di «la macchina e' impegnata», e dipingere le due cose sullo stesso tondo
-vorrebbe dire non dirne nessuna. A tutto a posto il pallino NON SHALL dichiarare
-nessun allarme e NON SHALL pulsare, perche' una spia sempre accesa non e' una
-spia. Il pallino sta sulla CARD, che e' l'elemento sempre montato del chrome:
-prima stava sul titolo perche' il titolo era l'unica cosa sempre a video, e
-quella ragione si e' spostata insieme alla porta.
+LA CARD NON SHALL PORTARE UNA SPIA. Fino al 23/12 ne aveva una, prima un pallino
+e poi un portatile, che diceva insieme il carico del Mac e l'allarme: due volte
+chi la guardava non ha capito cosa fosse, e l'allarme era gia' scritto in parole
+una riga piu' su. Sul telefono il pallino resta sulla porta Profilo
+(MOBILE-CHROME-07).
 
 L'identita' resta desktop-only. Gli scenari di questo requisito cominciavano
 TUTTI con «GIVEN un desktop», e intanto quelle righe erano le uniche superfici
@@ -763,7 +767,7 @@ schermo anche sotto i 768px SENZA aprire il cassetto; l'identita' no.
 - **WHEN** si guarda la colonna dei topic
 - **THEN** in fondo NON c'e' nessuna barra di stato: solo le chip e la card
 - **AND** in alto c'e' la sola parola «Topics», senza chevron e senza pallino
-- **AND** il pallino sulla card NON dichiara nessun allarme e non pulsa
+- **AND** sulla card non c'e' nessuna spia
 
 #### Scenario: l'allarme si legge senza aprire niente
 - **GIVEN** un desktop col WebSocket non connesso, o un avvio degradato
@@ -773,8 +777,7 @@ schermo anche sotto i 768px SENZA aprire il cassetto; l'identita' no.
 #### Scenario: la connessione cade
 - **GIVEN** la stessa colonna, col menu CHIUSO
 - **WHEN** il WebSocket passa a non connesso
-- **THEN** il pallino sulla card DICHIARA l'allarme e pulsa
-- **AND** in fondo alla colonna compare la riga che nomina il guasto
+- **THEN** in fondo alla colonna compare la riga che nomina il guasto
 - **AND** succede senza che nessuno abbia aperto niente
 
 #### Scenario: i numeri si leggono dal menu
@@ -802,14 +805,18 @@ barra in basso sul telefono) SHALL nominare la fase in corso: primo collegamento
 connessione persa, server irraggiungibile (dopo 10 s senza socket), server che si
 riavvia (annunciato dal frame `server:restarting` prima di chiudere), accesso
 revocato (chiusura 4003: definitiva, nessun nuovo tentativo), riallineamento dopo
-la riapertura. Accanto SHALL dire da quanto il filo è caduto, il numero del
-tentativo e fra quanti secondi parte il prossimo, o che un tentativo è in corso, e
+la riapertura. Accanto SHALL dire da quanto il filo è caduto e, dal secondo
+tentativo in poi, il suo numero e fra quanti secondi parte il prossimo, o che un
+tentativo è in corso, e
 SHALL offrire «Riprova ora», che riparte subito e azzera l'attesa.
 
 Lo stato della connessione SHALL avere UNA fonte: lo stato che il gancio della
 socket espone e quello che l'allarme mostra SHALL essere lo stesso, senza un
-secondo stato ritardato accanto. L'allarme SHALL comparire nel render successivo
-al distacco, senza periodo di grazia.
+secondo stato ritardato accanto. Un'interruzione che finisce entro 2 s, all'avvio
+come dopo una perdita e qualunque ne sia la causa, NON SHALL mostrare niente: né
+l'allarme, né la spia, né il riallineamento che la chiude. Oltre i 2 s l'allarme
+SHALL comparire. Un accesso revocato SHALL essere detto subito. La soglia SHALL
+essere una sola, uguale su desktop e telefono.
 
 Un progresso SHALL essere contato solo dove il totale è noto: il riallineamento
 ha tre passi (socket aperta, `welcome`, `ui-state:init`) e si legge «passo N di
@@ -819,10 +826,6 @@ all'avvio, e NON SHALL restare oltre 10 s dall'apertura. Se il server torna su
 una versione diversa, il riallineamento SHALL nominarla. Ogni perdita nuova SHALL
 contare il tempo da sé, non da una perdita precedente. Senza niente da dire
 l'allarme NON SHALL occupare altezza.
-Il primo collegamento all'avvio, finché il primo tentativo è in corso e non è
-fallito, SHALL restare muto per 1 s: un avvio sano non SHALL far comparire e
-sparire la riga (spostava il compositore a ogni ricarica); un primo tentativo
-fallito SHALL essere nominato subito. Non è una grazia sul distacco.
 
 #### Scenario: deploy
 - **GIVEN** il server che annuncia il riavvio e chiude
@@ -840,6 +843,10 @@ fallito SHALL essere nominato subito. Non è una grazia sul distacco.
 #### Scenario: avvio sano
 - **GIVEN** un primo collegamento che riesce
 - **THEN** il riallineamento NON SHALL comparire
+
+#### Scenario: ricaricamento con un collegamento che torna subito
+- **GIVEN** una pagina ricaricata il cui collegamento fallisce e torna entro 2 s
+- **THEN** l'allarme e la spia NON SHALL comparire in nessun fotogramma
 
 ### Requirement: SIDEBAR-COLOR-01 — Il colore scelto per un topic e' uno swatch quadrato, mai un pallino
 
@@ -1007,18 +1014,72 @@ From the registry a chat row SHALL open in place on its own instructions and on 
 
 ### Requirement: TOPIC-DONE-01 - A chat that says it is done is archived
 
-When a chat ends with one of the phrases in `finishedSessionPhrases` (defaults built in), a topic whose last message is an assistant reply containing one of them (not negated) and untouched for 30 minutes SHALL be archived like any other archive. With the setting unset the built-in defaults SHALL apply, and with `off` nothing SHALL be archived by phrase.
+A topic SHALL be archived like any other archive when all of these hold: its last message is an assistant reply untouched for 30 minutes; somebody SAID it is done, either with `declare_close_state` or with one of the phrases in `finishedSessionPhrases` (defaults built in, not negated) in that last message, and nothing took it back (CHAT-CLOSE-02: no person, no wake, no other hook's turn, no failed turn, no question after it); its close verdict is `closable`, so nothing is pending; no work of the session is alive and its todo list has nothing open; its own checkout, when it has one, holds no uncommitted work (a git that does not answer counts as unsaved; a chat in the shared project folder is not read, since a change there cannot be told to be its own); and, when `turn-end` hooks run on that chat, the end-of-work turn is on record after the statement and ended well. That turn is the one asked for by a hook its owner declared `endOfWork` (HOOKS-04): with `turn-end` hooks and none declared so, no chat SHALL be archived by itself. A missing end-of-work turn SHALL be shown beside the button, which it does not block. A chat that is merely quiet SHALL NOT be archived. With the setting unset the built-in defaults SHALL apply, and with `off` nothing SHALL be archived, declared chats included.
 
 #### Scenario: Only the quiet finished chat is archived
 - **GIVEN** three open chats: one ended with the phrase 90 minutes ago, one where the user wrote after the phrase, one ended with it a minute ago
 - **WHEN** the sweep runs
 - **THEN** only the first SHALL be archived
 
+#### Scenario: Said, but still waiting
+- **GIVEN** a chat that ended with the phrase 90 minutes ago and has an open pull request wait, and a quiet chat that never said it is done
+- **WHEN** the sweep runs
+- **THEN** neither SHALL be archived
+
+#### Scenario: The end-of-work turn of a hook
+- **GIVEN** an install with a `turn-end` hook declared `endOfWork` and a chat that said it is done
+- **WHEN** the turn that hook asked for is still running, ended with an error or never started, or only another hook's turn is on record
+- **THEN** the chat SHALL stay open
+- **WHEN** that turn ends well, or the install has no `turn-end` hook
+- **THEN** the chat SHALL be archived after 30 quiet minutes
+
+#### Scenario: Something came after the statement
+- **GIVEN** a chat declared closable an hour ago, after which a person wrote from a channel, a wake brought news, a turn died or a question was left
+- **WHEN** the sweep runs
+- **THEN** it SHALL NOT be archived
+
+#### Scenario: Unsaved work in the chat's own checkout
+- **GIVEN** a finished chat whose own checkout holds an uncommitted file
+- **WHEN** the sweep runs
+- **THEN** it SHALL stay open
+- **WHEN** the work is committed or only tooling files remain
+- **THEN** it SHALL be archived
+
 ### Requirement: TOPIC-LISTED-01 - A chat created for the person shows under its project without being opened
 
-A chat created through `POST /api/topics` inside a project with its first message (`initialMessage`, how a hand-off from another agent arrives) or with `listed: true` SHALL be marked `listed`; a bare project chat created without either SHALL NOT, so it stays tab-driven (TOPIC-09), and the sidebar SHALL list a listed chat under its project as a closed row while it has no open tab, whether its turn is running or finished, until it is archived. A board card session or a sub-agent, created by other paths, SHALL NOT be listed. `PATCH /api/topics/:id` with `listed` SHALL set or clear the mark.
+A chat created through `POST /api/topics` inside a project with its first message (`initialMessage`, how a hand-off from another agent arrives) or with `listed: true` SHALL be marked `listed`. A chat that creates or opens a project by an explicit gesture (`create_project`, `open_project`, `/project`) SHALL be marked `listed` with no person's action, whoever the chat's parent is, even when another chat of the project is already listed, so that archiving one leaves the project to the others. A chat that enters a project with no other listed chat without such a gesture (`PATCH` of `projectPath`, move, auto-bind) SHALL be marked too, and a sub-agent is never marked that way. Unlisted, archived, standalone, sub-agent, adopted and card chats do not count as another listed chat, and a standalone or card chat is never marked. A bare chat created in a project without either SHALL NOT be marked, so it stays tab-driven (TOPIC-09), and the sidebar SHALL list a listed chat under its project as a closed row while it has no open tab, whether its turn is running or finished, until it is archived. A board card session, or a sub-agent that only works in a folder, SHALL NOT be listed. A listed sub-agent in a project SHALL be drawn under the project, not under its parent and not left out with an agent's sessions; its chat SHALL NOT be archived by the end of its turn, by `stop_agent` or by the ended sub-agents sweep, so a resume by its parent finds the project where it was; once the person archives it, a later resume SHALL NOT list it again. `PATCH /api/topics/:id` with `listed` SHALL set or clear the mark.
 
 #### Scenario: A handed-over chat is visible with no tab
 - **GIVEN** a chat created with `POST /api/topics` in a project, never opened, and a board card session in the same project
 - **WHEN** the sidebar is built
 - **THEN** the project row SHALL hold the handed-over chat as a closed row, and SHALL NOT hold the card session
+
+#### Scenario: An unlisted chat already there does not hide the newcomer
+- **GIVEN** a project with a live chat that was never opened and is not `listed`
+- **WHEN** another chat is moved into the project
+- **THEN** the moved chat SHALL be `listed`
+
+#### Scenario: A chat an agent hands over sits under the project, not with the agent
+- **GIVEN** a chat in an agent's folder
+- **WHEN** a chat is created with `POST /api/topics` for a project, with its first message, and later renamed
+- **THEN** the project row SHALL hold it with no tab, and it SHALL NOT be one of the agent's sessions
+
+#### Scenario: A project made by a sub-agent of an agent's chat is visible
+- **GIVEN** a sub-agent (a `subagents` row) whose parent is a chat in an agent's folder
+- **WHEN** it creates a project with `create_project` and its turn ends
+- **THEN** the sidebar SHALL show the project holding the sub-agent's chat with no tab and no pin, and after the project is archived it SHALL NOT come back
+
+#### Scenario: The parent stops and resumes the sub-agent that holds a project
+- **GIVEN** a sub-agent that created a project and whose turn has ended
+- **WHEN** its parent calls `stop_agent`, and later `send_to_agent`
+- **THEN** the sidebar SHALL hold the project with the sub-agent's chat after each call
+
+#### Scenario: Two chats asked for one project
+- **GIVEN** a project one chat created and a second chat opened with `open_project`
+- **WHEN** the first chat is archived
+- **THEN** the sidebar SHALL still show the project, holding the second chat
+
+#### Scenario: A project made by a chat with no tab is visible
+- **GIVEN** a chat that no tab holds
+- **WHEN** it creates a project with `create_project`
+- **THEN** the chat SHALL be `listed`, and the sidebar SHALL show the project holding it

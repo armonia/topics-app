@@ -15,8 +15,8 @@ import { createTopic, deleteTask, deleteTopic, resetPaneStore } from "./helpers/
 import { E2E_BASE } from "./helpers/test-server";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { goToApp } from "./helpers";
-import { projectIdForPath } from "../../shared/board";
 import { videoAt } from "./video-evidence";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 
 hermetic(test);
 const VIEWPORT = { width: 1440, height: 900 };
@@ -29,12 +29,13 @@ const beat = (ms: number) => (process.env.E2E_EVIDENCE === "1" ? new Promise((r)
 
 test("clicking a card under its chat puts the tab on that chat", async ({ page, request }) => {
   mkdirSync(PROJECT_PATH, { recursive: true });
-  const projectId = projectIdForPath(PROJECT_PATH);
+  const projectId = boardIdFor(PROJECT_PATH);
   const chat = await createTopic(request, `E2E chat card ${STAMP}`);
   const other = await createTopic(request, `E2E altra chat ${STAMP}`);
   let cardId: string | null = null;
   try {
     await resetPaneStore(request, [chat.id, other.id]);
+    await ensureBoardProject(request, projectId);
     const res = await request.post(`${E2E_BASE}/api/boards/${projectId}/tasks`, {
       data: { text: `E2E card seguita ${STAMP}`, status: "review", originTopicId: chat.id },
     });

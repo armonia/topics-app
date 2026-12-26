@@ -16,6 +16,7 @@ import type { AppContext, RouteHandler } from "../types";
 import type { Machine } from "../../shared/types";
 import type { MachineWorktreeLine, MachineWorktreeReport, WorktreeSummary } from "../../shared/worktree-summary";
 import { isNodeError, type NodeClient } from "../services/node-client";
+import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
 import { parsePolicyShape } from "../services/worktree-policy";
 import { authorizeNodeWorktreeCall } from "./nodes-worktrees";
 
@@ -73,6 +74,11 @@ export function createMachineWorktreesRouter(ctx: AppContext, deps: () => Machin
     const shape = policy ? parsePolicyShape(await readJSON(req)) : null;
     if (shape && !shape.ok) return json({ error: "invalid worktree policy", code: "invalid_input", errors: shape.errors }, 400);
 
+    // The node trusts its primary, so the person is asked for here.
+    if (shape?.ok && !shape.dryRun && shape.policy.gcMode === "remove" && !(await isVerifiedPerson(req, ctx.db))) {
+      return json(personOnlyBody("letting a machine's cleanup remove worktrees"), 403);
+    }
+
     const local = d.local().machine;
     if (local?.id === machineId) {
       return json({ error: "this machine's policy is its own settings (PUT /api/app-settings)", code: "local_machine" }, 400);
@@ -86,6 +92,13 @@ export function createMachineWorktreesRouter(ctx: AppContext, deps: () => Machin
 
     try {
       if (shape?.ok) {
+        // Only the node knows the mode it runs in: it is asked whether this one removes more. A node too old to say counts as yes.
+        if (!shape.dryRun && "gcMode" in shape.policy && shape.policy.gcMode !== "list") {
+          const probe = await d.client.putWorktreePolicy({ baseUrl: node.baseUrl, token, policy: shape.policy, dryRun: true });
+          if (probe.gcModeLoosens !== false && !(await isVerifiedPerson(req, ctx.db))) {
+            return json(personOnlyBody("letting a machine's cleanup remove worktrees"), 403);
+          }
+        }
         const result = await d.client.putWorktreePolicy({ baseUrl: node.baseUrl, token, policy: shape.policy, dryRun: shape.dryRun });
         return json({ ok: true, ...result });
       }

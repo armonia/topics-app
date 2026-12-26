@@ -12,6 +12,7 @@
  */
 import type { CSSProperties } from 'react';
 import type { AttentionTier } from '../types';
+import { attentionSurface } from './attentionSurfaces';
 // A clean FILL only — no ring/shadow. On full-width sidebar rows a ring+shadow
 // bled onto neighbours (focused folder + its active child read as "overlapping"
 // rows), and made merely-open rows look selected. A single solid fill is
@@ -126,6 +127,7 @@ export const RESTING_FILL_MOBILE = 'max-md:bg-black/[0.08] max-md:dark:bg-white/
 /** The open tabs' resting ground on its own, for a surface that holds rows
  *  (an open island) and so takes no hover of its own: the rows inside it do. */
 const RESTING_FILL = 'bg-black/[0.05] dark:bg-white/[0.06]';
+export const SIDEBAR_FLOAT_GROUND = `sidebar-float-ground edge-lit rounded-lg pointer-events-none ${RESTING_FILL}`; // header and foot ground (index.css): a tab's corners, edge and tone
 export const RESTING_SURFACE =
   `${RESTING_FILL} hover:bg-black/[0.08] dark:hover:bg-white/[0.10] ` +
   // SOTTO I 768px IL RIALZO CRESCE, e prende il posto di una linea.
@@ -237,73 +239,8 @@ export const SIDEBAR_HOVER =
  */
 export const SIDEBAR_ACTIVE = 'bg-black/[0.05] dark:bg-white/[0.08]';
 
-/**
- * Two "needs you" surfaces, split by TIER so a permission gate never looks the
- * same as a finished turn (the fix for "one blue does two jobs, everything reads
- * equally urgent"). Both are the ACTUAL background of the tab/row (a solid fill
- * with white text), not a translucent overlay, and both breathe on the
- * compositor thread (an `::after` opacity pulse — see index.css).
- *
- *  - AWAITING_INPUT_SURFACE (LOUD amber): the session is blocked on a permission
- *    and needs an answer NOW → an assertive, faster/brighter pulse.
- *  - DONE_UNSEEN_SURFACE (calm blue): the turn finished / timed out → a gentle
- *    breathe that says "alive, look when you're ready".
- *
- * Pick by tier via {@link attentionSurface}. Shared by the tab bar AND the
- * sidebar so the two surfaces can't drift; change a hex here and every surface
- * of that tier moves together.
- *
- * NB: loading (running/tool-running) and awaiting are mutually exclusive in
- * time, so neither ever shows at the same instant as the loading spinner.
- */
-// Each surface sets its OWN base text colour — dark on amber, white on blue —
-// because white-on-amber is illegible (~2:1 contrast, the very grey-on-fill bug
-// we're fixing) while black-on-amber is ~10:1, and blue wants white. Labels on a
-// fill then just INHERIT this base (ON_FILL_TEXT = text-inherit), so the tier
-// automatically gets the right text colour with no per-call-site branching.
-/**
- * Le DUE tinte dei tier, in un posto solo.
- *
- * Erano scritte a mano in quattro punti — questo file, il pallino di
- * `SpaceSwitcher`, il chip della status bar, il pallino di `SessionActivityBar` —
- * e il quarto era GIÀ fuori sincrono: usava `bg-sky-500`, che è un blu diverso da
- * `#0a84ff`. Nessuno se ne accorge guardando un pixel per volta; si vede solo
- * mettendo due superfici accanto. Cambiare tinta richiedeva di trovarli tutti, e
- * uno era già perso.
- *
- * `#0a84ff` non è un blu qualsiasi: è il systemBlue di macOS, la stessa tinta con
- * cui il sistema segna "questo ti aspetta".
- */
-export const TIER_DONE_BG = 'bg-[#0a84ff]';
-export const TIER_INPUT_BG = 'bg-amber-500';
-/** The turn ended badly and nobody has looked (`finished(error)`): systemRed, the
- *  red macOS uses for the same news, at the same weight as the blue. */
-export const TIER_ERROR_BG = 'bg-[#ff3b30]';
-
-export const AWAITING_INPUT_SURFACE =
-  `${TIER_INPUT_BG} text-black animate-awaiting-attention`;
-export const DONE_UNSEEN_SURFACE =
-  `${TIER_DONE_BG} text-white animate-awaiting-pulse`;
-export const ERROR_UNSEEN_SURFACE =
-  `${TIER_ERROR_BG} text-white animate-awaiting-pulse`;
-
-/** The fill class for an attention tier: 'needs-you' → loud amber, 'error' → red, 'done' → calm blue. */
-export function attentionSurface(tier: AttentionTier): string {
-  if (tier === 'needs-you') return AWAITING_INPUT_SURFACE;
-  return tier === 'error' ? ERROR_UNSEEN_SURFACE : DONE_UNSEEN_SURFACE;
-}
-
-/**
- * Text classes for a label sitting ON an attention fill. They INHERIT the
- * surface's base colour (black on amber, white on blue — see above), which is
- * the fix for the "grey text on the fill" illegibility: a muted
- * `text-app-text-tertiary` timestamp / dark `text-app-text` name is swapped for
- * the surface's own high-contrast colour instead of a fixed tone that only
- * suited one tier. ON_FILL_TEXT for the primary label, ON_FILL_TEXT_SOFT
- * (dimmed) for secondary glyphs (timestamp, cloud, activity subline).
- */
-export const ON_FILL_TEXT = 'text-inherit';
-export const ON_FILL_TEXT_SOFT = 'text-inherit opacity-70';
+// The "needs you" fills and the text that sits on them live in `attentionSurfaces.ts`.
+export * from './attentionSurfaces';
 
 /**
  * Canonical horizontal padding for a "row of content" — a tab-bar tab AND a
@@ -477,11 +414,11 @@ export const ROW_INSET = 6;
  * itself would move the scroller down, and nothing would ever pass behind.
  *
  * Two names, one number, and the number is only ever written here: the sidebar
- * declares the property, the scrolling column reads it. On a desktop the row is
- * back in the flow, where it has a ground and nothing passes behind it, and the
- * property is what the header's own air under its buttons leaves of
- * {@link COLUMN_GAP}: 0 with the tabs at the side (34 buttons in a 46 row,
- * already one step), half of it with the strip (34 in its 40 row).
+ * declares the property, the scrolling column reads it. On a desktop the header
+ * floats too (23/12, `.sidebar-float` in index.css), and the property is its
+ * height plus what its own air under its buttons leaves of {@link COLUMN_GAP}:
+ * 0 with the tabs at the side (34 buttons in a 46 row, already one step), half
+ * of it with the strip (34 in its 40 row).
  *
  * On a phone it is the safe area and one {@link COLUMN_GAP}: the home has no
  * top row (MOBILE-CHROME-07), so at rest the first row sits one step under the
@@ -493,8 +430,8 @@ export const SIDEBAR_SCROLL_TOP_PROPERTY = '--sidebar-scroll-top';
  * either (`MobileChromeBar`), so a column that stops where the row begins shows
  * a row sliced in half and nothing ever travels behind the buttons. The room the
  * row needs is therefore a spacer INSIDE the scroller: the last tab clears the
- * buttons at rest, and everything above it passes underneath. `0px` on a
- * desktop, where there is no row.
+ * buttons at rest, and everything above it passes underneath. On a
+ * desktop it is the measured height of the column's foot, which floats as well.
  */
 export const SIDEBAR_SCROLL_BOTTOM_PROPERTY = '--sidebar-scroll-bottom';
 /**
@@ -508,6 +445,25 @@ export const SIDEBAR_SCROLL_BOTTOM_PROPERTY = '--sidebar-scroll-bottom';
  * screens that still let the root reserve the band.
  */
 export const BAND_OWN_PROPERTY = '--mobile-band-own-h';
+
+/**
+ * The phone's notices («Reconnecting…», unsent messages) float above the
+ * composer of the chat in front instead of taking room under it: reserved
+ * there, a notice that came and went pushed the field up by 69 px and put it
+ * back, on every reload over a slow link (23/12). The chat publishes both on
+ * the document (`useNoticeOverComposer`): the room the notices reserve at the
+ * foot of the screen, and how high its composer block reaches.
+ */
+export const NOTICE_RESERVE_PROPERTY = '--mobile-notice-reserve';
+export const NOTICE_LIFT_PROPERTY = '--mobile-notice-lift';
+/** What the notices cover of the transcript, on the chat's own root. */
+export const CHAT_NOTICE_PROPERTY = '--chat-notice-h';
+/** What the notices cover, for that property: their height, or nothing when they stand elsewhere. */
+export const chatNoticeHeight = (above: boolean): string => above ? 'var(--mobile-transport-h, 0px)' : '0px';
+/** So far from the pane's foot, and above a notice when there is one. */
+export const aboveChatNotice = (foot: number | string): string => `calc(${typeof foot === 'number' ? `${foot}px` : foot} + var(${CHAT_NOTICE_PROPERTY}, 0px))`;
+/** The buttons' row plus the notices, for every screen but a chat. */
+export const MOBILE_FOOT_HEIGHT = `calc(var(--mobile-chrome-h, 0px) + var(${NOTICE_RESERVE_PROPERTY}, var(--mobile-transport-h, 0px)))`;
 /**
  * Where the word of a bottom-row button starts: under the glyph, which is CENTRED
  * in the button. Half a 22px glyph (11) plus 2 of air. The word is out of flow so
@@ -647,6 +603,10 @@ export const TAB_BUTTON_H = 'h-11 md:h-[34px]';
 export const TAB_BUTTON =
   `${TAB_BUTTON_H} min-w-11 md:min-w-[34px] rounded-lg flex items-center justify-center flex-shrink-0 transition-colors duration-instant`;
 export const TAB_BUTTON_SQUARE = 'w-11 md:w-[34px]';
+/** One of two that are a pair (back and forward): as tall, 28 wide and touching,
+ *  56 together. Two squares would push the «+» out of the column's 256. */
+export const TAB_BUTTON_PAIRED =
+  `${TAB_BUTTON_H} w-7 rounded-lg flex items-center justify-center flex-shrink-0 transition-colors duration-instant`;
 /** {@link TAB_BUTTON_H} from 768px up, as a number for the row arithmetic. */
 export const TAB_BUTTON_PX = 34;
 
@@ -714,6 +674,11 @@ export function sectionCard(open: boolean): string {
     : `${SECTION_CARD} text-app-text-secondary ${SIDEBAR_HOVER} hover:text-app-text`;
 }
 
+/** A row's own share of the column's gap, half above and half below. */
+export const ROW_STEP = 'my-[3px]';
+/** A whole-width row that is not a card: the same inset and step, as wide as the column less both insets. */
+export const ROW_BOX = `mx-1.5 ${ROW_STEP} w-[calc(100%-12px)]`;
+
 /**
  * A section of a project's column as an ISLAND (25/11: single islands, each
  * like a card of its own, not all in one sidebar). The SHAPE: off the column by
@@ -734,6 +699,16 @@ export const SECTION_ISLAND = 'rounded-xl overflow-hidden mx-1.5 my-[3px]';
 export function sectionIsland(open: boolean): string {
   return open ? `${SECTION_ISLAND} edge-lit ${RESTING_FILL}` : SECTION_ISLAND;
 }
+
+/**
+ * A PROJECT IN THE COLUMN, open or closed: one box that never changes shape
+ * (card 61f9d054; 23/12: "open projects change their radius and should not"). A row's radius,
+ * inset and step, not {@link SECTION_ISLAND}'s panel corner. Only its ground
+ * comes and goes, on a layer under the rows, so it can fade with the fold.
+ */
+export const PROJECT_ISLAND =
+  'edge-lit isolate flex flex-col flex-shrink-0 rounded-lg overflow-hidden mx-1.5 my-[3px] ' +
+  'before:-z-10 before:bg-black/[0.05] dark:before:bg-white/[0.06] before:opacity-0 data-project-island:before:opacity-100';
 /** Indent added per nesting level for sidebar child rows (px). */
 export const SIDEBAR_INDENT_STEP = 16;
 
@@ -992,8 +967,11 @@ export const CHROME_ROW_ACTION_RESERVE = 'pr-[48px] md:pr-[40px]';
  * Letterali per la stessa ragione dell'altra: Tailwind legge il sorgente come
  * testo. E come l'altra, `selectionStyles.test.ts` ricalcola i due numeri dal
  * box e dall'incasso, così non possono più separarsi in silenzio.
+ *
+ * Under a finger the box grows to 44 ({@link ROW_ACTION_BOX}): 48 put the
+ * phone's title 2px under the button that opens the column (23/12).
  */
-export const CHROME_ROW_ACTION_RESERVE_LEFT = 'pl-[48px] md:pl-[40px]';
+export const CHROME_ROW_ACTION_RESERVE_LEFT = 'pl-[48px] md:pl-[40px] coarse:max-md:pl-[56px]';
 /**
  * The same room on the title row, where the command that reopens the column
  * is a tab button ({@link TAB_BUTTON}: 44 with the finger, 34 with the mouse)
@@ -1116,6 +1094,20 @@ export const ROW_ACTION_GLYPH = 16;
  * PRIMA del cerchio, mai dopo.
  */
 export const ROW_CARD = 'row-card';
+/**
+ * A ROW WITH QUESTIONS GIVES ITS NAME THE ROOM. Under 300px (the column at its
+ * usual width) the name, the questions' chip and the other chips do not fit
+ * together: the questions stay whole and the others step back. Asked of the
+ * row's own width, so a deeper row or a dragged column answers by itself.
+ */
+export const ROW_WIDTH_SCOPE = '@container/row';
+export const WIDE_ROW_ONLY = 'hidden @min-[300px]/row:contents';
+export const NARROW_ROW_ONLY = 'contents @min-[300px]/row:hidden';
+/** What a grid tile of the pinned shows only once it has room for it beside its icon, and what stands in for it before. */
+export const WIDE_TILE_ONLY = 'hidden @min-[76px]/tile:flex';
+export const NARROW_TILE_ONLY = 'flex @min-[76px]/tile:hidden';
+/** The chips of such a row as one group: narrow, half the row's step between them and around them, and those 12px are two letters of the name. */
+export const ROW_CHIPS_BESIDE_QUESTIONS = 'flex flex-shrink-0 items-center gap-1 -mx-1 @min-[300px]/row:mx-0 @min-[300px]/row:gap-2';
 export const ROW_TRAIL = 'row-trail';
 export const ROW_ACTIONS = 'row-actions';
 
@@ -1253,7 +1245,8 @@ export function sidebarRowCard(
   // Con un fill sotto, invece, è la stessa card della tab selezionata.
   if (attention) return `${base} edge-lit ${attentionSurface(attention)}`;
   if (focused) return `${base} edge-lit ${SELECTED_SURFACE}`;
-  if (tab === 'open') return `${base} edge-lit ${RESTING_SURFACE} text-app-text`;
+  // `open-tab-row` is the handle of the lighter ground a chat takes inside a project's card (index.css).
+  if (tab === 'open') return `${base} open-tab-row edge-lit ${RESTING_SURFACE} text-app-text`;
   // A closed row has no ground at rest and the same hover ground as every
   // other tab (25/11, the owner: "shouldn't the hover background appear for
   // all of them?"). It had none, the pointer included, for two reasons that
@@ -1277,14 +1270,25 @@ export function sidebarRowCard(
  * 0b363072, 11/12: "three equal targets, at least 44px, gap 6px, icon plus a
  * short label, never wrapping at 402"). The row keeps a card's inset and step;
  * each tile is the phone bottom bar's shape, glyph over label, so the label
- * fits a third of a 256px column without being cut. `@container`: below 210px
- * of row a tile has 52px, too few for «Automazioni» whole, so the labels step
- * aside and the tiles go icon-only, named by `aria-label` and title (LAYOUT-01). */
+ * fits a third of a 256px column without being cut. `@container`: below 210px of row a tile has
+ * 52px, too few for «Automazioni», so the tiles go icon-only, named by `aria-label` and title (LAYOUT-01). */
 export const NAV_ROW = '@container flex flex-shrink-0 gap-1.5 mx-1.5 my-[3px]';
-// From the top: centred, a line under one name moved its glyph off the others (card 76c69af7).
-export const NAV_TILE = 'flex flex-1 min-w-0 flex-col items-center justify-start gap-0.5 min-h-11 px-1 pt-[15px] @[210px]:pt-1 leading-none select-none';
-export const NAV_TILE_LABEL = `hidden @[210px]:block whitespace-nowrap ${TAB_LABEL_TYPE}`;
-export const NAV_TILE_DETAIL = 'hidden @[210px]:block max-w-full truncate';
+// Glyph over name and nothing else, centred: a third line under one name left the other tiles half empty (card 76c69af7).
+export const NAV_TILE = 'nav-tile flex flex-1 min-w-0 flex-col items-center justify-center gap-0.5 min-h-11 px-1 leading-none select-none';
+// The desktop tile is a third of a 250px column: at the row's 13px «Automazioni» ran past both edges (card 76c69af7), so it drops to the small type.
+export const NAV_TILE_LABEL = 'hidden @[210px]:block whitespace-nowrap text-body-lg md:text-mini font-medium leading-5';
+// A tile's figures sit on the glyph's line, one pill shape, beside it and never over it. They follow the glyph in one
+// group, what asks for you first, then what runs (a figure on each side did not read as one thing), at every width.
+// Two figures shift the glyph (`--tile-shift`, index.css).
+export const NAV_TILE_GLYPH = 'nav-tile-glyph relative flex';
+export const NAV_TILE_FIGURES = 'absolute left-full -top-px ml-0.5 flex gap-0.5';
+export const NAV_TILE_BADGE = 'nav-tile-badge';
+export const NAV_TILE_SIDE = 'nav-tile-side order-1';
+export const NAV_TILE_COUNT = 'inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-mini font-semibold leading-4 tabular-nums';
+
+/** A tree row's left margin. The base is a variable: inside a project's card it is one step back, so the card's
+ *  first level starts on the project name's column, with no empty gutter (card 76c69af7). */
+export const rowIndent = (depth: number): string => `calc(var(--row-base, ${ROW_INSET}px) + ${depth * SIDEBAR_INDENT_STEP}px)`;
 
 /** The phone bottom bar's one step: between its buttons, from the glass edge,
  *  and around the notice cards that float right above it. */

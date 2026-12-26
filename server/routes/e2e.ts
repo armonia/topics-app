@@ -144,6 +144,7 @@ import { archiveEndedChildChats } from "../lib/native-subagents";
 import { broadcastTerminalSessions } from "./terminal-shared";
 import { __resetPendingForTests } from "./auth";
 import { reloadAttentionTable } from "../attention/store";
+import { forgetSystemHealth } from "./system-health";
 import type { SwapFreezeView } from "../../shared/swap-freeze";
 import { setReasoningHelperOverride } from "../reasoning-translation/default";
 import { setCloudRefusalHold } from "../services/dispatch-block-signal";
@@ -309,6 +310,9 @@ export function createE2eRouter(ctx: AppContext, hooks: E2eRouterHooks = {}): Ro
       // sent the subjects the files before it lit (a bell counting cards that
       // the restore just deleted).
       reloadAttentionTable();
+      // The system health list is cached for 30 s: a scheduled job with no agent,
+      // read while one file ran, kept counting in the bell of the files after it.
+      forgetSystemHealth();
       return json({ ok: true, ...result, takenAt: snap.takenAt });
     }
 
@@ -743,13 +747,19 @@ export function createE2eRouter(ctx: AppContext, hooks: E2eRouterHooks = {}): Ro
         { content?: string; author?: string; messageId?: string; kind?: "comment" | "review-note" | "service" } | null;
       if (!body?.content || !body?.messageId) return json({ error: "content and messageId required" }, 400);
       try {
-        const comment = createTaskService(db).addComment({
-          taskId: decodeURIComponent(anchored[1]),
+        const svc = createTaskService(db);
+        const taskId = decodeURIComponent(anchored[1]);
+        const comment = svc.addComment({
+          taskId,
           author: body.author ?? "agent",
           content: body.content,
           messageId: body.messageId,
           ...(body.kind ? { kind: body.kind } : {}),
         });
+        // Said to every window, as the real `comment_task` does: an open card reads
+        // itself again on this frame alone.
+        const task = svc.get(taskId)?.task;
+        if (task) ctx.broadcastToAll({ type: "task:updated", projectId: task.projectId, task });
         return json({ ok: true, comment });
       } catch (e) {
         return json({ error: (e as Error).message }, 400);

@@ -2,8 +2,14 @@ import type { FileNode, GitStatus, GitBranch, GitLogEntry, GitCommitDetail, GitH
 import { apiFetch } from './shell/net';
 import type { CommandRun as CommandRunInfo } from '../../../shared/command-runs';
 import type { LiveChildren, LiveWork } from '../../../shared/live-work';
+import type { ContextLayer } from '../../../shared/context-layers';
 import type { ContextEnvelope, ProviderPayload } from '../../../shared/context-envelope';
-import { API_BASE, ApiError, readErrorBody, request } from './apiBase';
+import { API_BASE, ApiError, readErrorBody, request, requestIfChanged } from './apiBase';
+
+const realPathOf = (response: Response, path: string) => {
+  const real = response.headers.get('X-Real-Path');
+  return real ? decodeURIComponent(real) : path;
+};
 
 // Files API
 export const filesApi = {
@@ -18,13 +24,30 @@ export const filesApi = {
     return request<FileNode[]>(`/files?path=${encodeURIComponent(path)}&depth=${depth}`, { signal });
   },
 
+  /** `list` for a caller that holds the previous answer: `null` when the tree is the same. */
+  async listIfChanged(path: string, depth: number, etag: string | null, signal?: AbortSignal): Promise<{ data: FileNode[]; etag: string | null } | null> {
+    return requestIfChanged<FileNode[]>(`/files?path=${encodeURIComponent(path)}&depth=${depth}`, etag, { signal });
+  },
+
   async content(path: string): Promise<string> {
+    return (await filesApi.read(path)).text;
+  },
+
+  /** The text, and the real path of the file it came from. */
+  async read(path: string): Promise<{ text: string; file: string }> {
     const response = await apiFetch(`${API_BASE}/files/content?path=${encodeURIComponent(path)}`);
     if (!response.ok) {
       const { message, extra } = readErrorBody(await response.text(), response.statusText);
       throw new ApiError(response.status, message, extra);
     }
-    return response.text();
+    return { text: await response.text(), file: realPathOf(response, path) };
+  },
+
+  /** The same through `/preview/`, which has no 100KB limit: the source of an HTML page. */
+  async readPreview(path: string): Promise<{ text: string; file: string }> {
+    const response = await apiFetch(`/preview${path}`);
+    if (!response.ok) throw new ApiError(response.status, `HTTP ${response.status}`);
+    return { text: await response.text(), file: realPathOf(response, path) };
   },
 
   async search(path: string, query: string, regex = false, caseSensitive = false): Promise<{ results: { file: string; line: string; lineNumber: number; match: string }[] }> {
@@ -32,10 +55,11 @@ export const filesApi = {
     return request<{ results: { file: string; line: string; lineNumber: number; match: string }[] }>(`/files/search?${params}`);
   },
 
-  async save(path: string, content: string): Promise<{ ok: boolean }> {
+  /** With `expected`, a file that holds another text by now is left as it is: 409 `file_changed`. */
+  async save(path: string, content: string, expected?: string): Promise<{ ok: boolean }> {
     return request<{ ok: boolean }>('/files/save', {
       method: 'POST',
-      body: JSON.stringify({ path, content }),
+      body: JSON.stringify({ path, content, expected }),
     });
   },
 
@@ -99,10 +123,11 @@ export const filesApi = {
     return request<{ files: string[] }>(`/files/flat?path=${encodeURIComponent(path)}&maxFiles=${maxFiles}`);
   },
 
-  async reveal(path: string): Promise<{ ok: boolean }> {
+  /** `open` shows what a folder contains; the default selects the item in its parent. */
+  async reveal(path: string, action: 'reveal' | 'open' = 'reveal'): Promise<{ ok: boolean }> {
     return request<{ ok: boolean }>('/files/reveal', {
       method: 'POST',
-      body: JSON.stringify({ path }),
+      body: JSON.stringify({ path, action }),
     });
   },
 
@@ -679,7 +704,9 @@ export const memoryApi = {
 export interface ContextSource {
   id: string;
   label: string;
-  category: 'memory' | 'prompt' | 'template' | 'file' | 'pinned';
+  category: 'memory' | 'prompt' | 'template' | 'file' | 'pinned' | 'synthetic';
+  /** The harness layer this source counts in (shared/context-layers.ts). */
+  layer: ContextLayer;
   tokens: number;
   enabled: boolean;
   editable: boolean;
@@ -694,6 +721,8 @@ export interface ContextWarning {
 
 export interface ContextAnalysis {
   sources: ContextSource[];
+  /** Tokens per layer, computed by the server: the inspector and Harness draw these and nothing else. */
+  layers: Record<ContextLayer, number>;
   totalTokens: number;
   budgetLimit: number;
   budgetPercent: number;

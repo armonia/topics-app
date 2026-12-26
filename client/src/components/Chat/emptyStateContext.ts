@@ -1,4 +1,5 @@
 import type { Topic } from '../../types';
+import { projectRootOf } from '../../state/projectRoots';
 
 /**
  * COSA C'E' A SISTEMA, detto prima di scrivere e non dopo.
@@ -28,7 +29,8 @@ export function contextBits(
 ): string[] {
   const bits: string[] = [];
   if (topic.projectPath) {
-    const nome = topic.projectPath.split('/').filter(Boolean).pop();
+    // The project, not the worktree folder the chat happens to work in.
+    const nome = projectRootOf(topic.projectPath).split('/').filter(Boolean).pop();
     if (nome) bits.push(t('chat.empty.project', { name: nome }));
   }
   // IL MODELLO VERO, non solo quello scritto sul topic.

@@ -30,6 +30,8 @@ struct Config {
     // la chat dei job senza destinazione fissa e degli avvisi; senza, la chat WhatsApp del primo proprietario
     #[serde(rename = "main", alias = "principale")]
     main_chat: Option<jarvis_channels::cron::Deliver>,
+    #[serde(default)]
+    retrospectives: jarvis_channels::retro::Config,
 }
 
 #[derive(Deserialize, Default)]
@@ -119,6 +121,12 @@ async fn main() {
     // the long-lived processes keep the ignore, since a broken socket must not kill them.
     if !matches!(args.first().map(String::as_str), Some("run" | "detach-run")) {
         unsafe { libc::signal(libc::SIGPIPE, libc::SIG_DFL) };
+    }
+    // before every command, compat ones and future ones included: a quiet session (quiet.rs) only reads
+    let topics_session = std::env::var("TOPICS_SESSION_KEY").ok();
+    if let Some(why) = jarvis_channels::quiet::refusal(&default_home(), topics_session.as_deref(), &args) {
+        eprintln!("{why}");
+        std::process::exit(jarvis_channels::quiet::REFUSED_EXIT);
     }
     apply_owner_identity(&default_home());
     // col vecchio nome `openclaw` (script non ancora aggiornati) parla la sua lingua
@@ -1098,6 +1106,10 @@ async fn run(home: &Path) {
     let outbox = Arc::new(Outbox::new(db.clone(), channels.clone(), None));
     *outbox.owner_dm.lock().unwrap() = main_chat(&cfg).map(|d| (d.channel, d.chat));
     outbox.shadow.store(cfg.shadow, Ordering::SeqCst);
+    let retro_cfg = Arc::new(cfg.retrospectives.clone());
+    if retro_cfg.enabled && !cfg.shadow && opens {
+        let _ = outbox.diary.set(jarvis_channels::retro::diary::Diary::new(db.clone(), Arc::clone(&retro_cfg)));
+    }
     let main_chat = main_chat(&cfg);
     let turn_queue = TurnQueue::new(db.clone(), Arc::clone(&outbox), cfg.turn, cfg.rules);
     turn_queue.set_probe(Arc::new(jarvis_channels::launch::HttpProbe::new(home.to_path_buf())));
@@ -1270,9 +1282,10 @@ async fn run(home: &Path) {
 
     // lo storico non cresce senza fine: una pulizia all'avvio e poi una al giorno, 30 giorni di memoria
     let pdb = db.clone();
+    let diary_days = cfg.retrospectives.keep_days;
     tokio::spawn(async move {
         loop {
-            let n = store::prune(&pdb, 30);
+            let n = store::prune(&pdb, 30) + jarvis_channels::retro::prune(&pdb, diary_days, store::now_ms());
             jarvis_channels::media::prune();
             if n > 0 {
                 note(&pdb, "pulizia", &format!("{n} righe oltre 30 giorni"));
@@ -1280,6 +1293,17 @@ async fn run(home: &Path) {
             tokio::time::sleep(Duration::from_secs(86_400)).await;
         }
     });
+
+    // one retrospective at a time (retro/run.rs), each step on disk: a stop in the middle goes on at the next start
+    if outbox.diary.get().is_some() {
+        let retro = jarvis_channels::retro::Retro::new(home.to_path_buf(), db.clone(), retro_cfg);
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(jarvis_channels::retro::EVERY).await;
+                retro.tick(store::now_ms()).await;
+            }
+        });
+    }
 
     // jobs.json cambia da fuori (cron add/rm/edit, l'aggancio al taglio): si ricaricano i job senza riavviare
     let (sch, h, ldb) = (Arc::clone(&scheduler), home.to_path_buf(), db.clone());

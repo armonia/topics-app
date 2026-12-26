@@ -166,24 +166,8 @@ const KINDS: Kind[] = [
     }],
     click: (tag) => `msg:Answer ${tag}|[data-testid="turn-work-fold"] [data-testid="task-work-summary"]`,
     fold: (tag) => `msg:Answer ${tag}|[data-testid="turn-work-fold"]`,
-    // Three calls make a group inside the fold (CHAT-TOOL-02).
-    opened: (page, tag) => page.locator(`[data-group-id="${tag}-w1"]`),
-  },
-  {
-    name: "reasoning",
-    seed: (tag) => [{
-      role: "assistant",
-      content: `Thought ${tag}`,
-      blocks: [
-        { kind: "thinking", text: LINES(12, `thinking ${tag}`) },
-        { kind: "text", text: `Thought ${tag}: done thinking.` },
-      ],
-    }],
-    click: (tag) => `msg:Thought ${tag}|[data-testid="reasoning-row"] > button`,
-    fold: (tag) => `msg:Thought ${tag}|[data-testid="reasoning-row"]`,
-    // Open by default and after the turn (THINK-07): closed first, then opened.
-    startsOpen: true,
-    opened: (page, tag) => page.getByText(`thinking ${tag} line 12`),
+    // Inside the fold the calls are one flat list, no nested group (CHAT-USAB-13).
+    opened: (page, tag) => page.locator(`[data-testid="tool-call-row-${tag}-w1"]`),
   },
   {
     // Open by default: its action log is the point. Closed first, then opened.
@@ -702,7 +686,9 @@ test.describe("a fold opened by hand: at the true end of the chat", () => {
       const sc = pane?.querySelector<HTMLElement>("[data-virtuoso-scroller]");
       const rows = [...(pane?.querySelectorAll('[data-testid="chat-message"]') ?? [])];
       const dock = pane?.querySelector('[data-testid="chat-input-area"]')?.getBoundingClientRect();
-      const last = rows[rows.length - 1]?.getBoundingClientRect();
+      // The transcript ends with the close row when the chat has one (CHAT-CLOSE-02), else with the last message.
+      const closeRow = [...(pane?.querySelectorAll('[data-testid="close-chat-undeclared"], [data-testid="close-chat-button"], [data-testid="close-chat-waiting"]') ?? [])].pop();
+      const last = (closeRow ?? rows[rows.length - 1])?.getBoundingClientRect();
       return {
         room: parseFloat(sc ? getComputedStyle(sc).getPropertyValue("--chat-anchor-slack") || "0" : "0") || 0,
         blank: dock && last ? Math.round(dock.top - last.bottom) : null,

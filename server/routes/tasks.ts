@@ -17,6 +17,7 @@
  * Both go through the service's projectId guard, so a caller can only touch
  * tasks on the project it named/owns (no cross-project IDOR).
  */
+import { createLedger } from "../services/reconciler/ledger";
 import { existsSync } from "node:fs";
 import { isMergeWaitAfterFailedLand, MERGE_WAIT_REFUSED } from "../lib/wait-after-failed-land";
 import { basename } from "node:path";
@@ -30,12 +31,17 @@ import { toFeedTask } from "../../shared/board-feed";
 import { selectTaskSessionPeek } from "../../shared/task-session-peek";
 import { parseTaskPatch, unapplicableFieldsBody } from "./task-patch";
 import { createBoardRoutes } from "./tasks-board";
+import { applyDispatchDefaultPatch, dispatchDefaultFields, hasDispatchDefaultPatch } from "./dispatch-defaults";
 import { applySpendCapPatch, hasSpendCapPatch, spendCapFields, spendSnapshot } from "./task-spend-caps";
 import { decodeMemoryQueueRef } from "../services/dispatch-memory-reference";
 import { confirmCardOrigin } from "../services/card-origin-notice";
 import { absorbRepeatedRequest } from "../services/card-dedupe";
+import { placeCureCard } from "../services/card-cure-project";
 import { logActivity } from "../db/activity-log";
-import { readTaskByRef } from "../lib/task-id-prefix";
+import { createCardRefs } from "./tasks-card-refs";
+import { answerMissingCard } from "./tasks-other-board";
+import { sessionBigCards } from "./plan";
+import { refuseArchived } from "./tasks-archived";
 import { handleMailRead } from "../mail/read/route";
 import { listPickerProjects, loadRegisteredProjects } from "../services/project-display-name";
 
@@ -65,8 +71,7 @@ import { deliverAnswer } from "../lib/ask-user-bridge";
 import { resolveCreatedSource } from "../lib/created-by";
 import { createTaskService, projectIdForPath, type TaskService } from "../services/tasks";
 import type { Task } from "../services/task-shapes";
-import { familyLinks } from "../../shared/project-family";
-import { loadFamilyRows } from "../services/project-family-rows";
+import { loadBoardFamilyLinks, loadOrphanedMembers } from "../services/project-family-rows";
 import { computeDispatchCapacity } from "../services/dispatch-capacity";
 import { activeFrozenCount } from "../services/budget-governor";
 import { swapFrozenCount } from "../lib/swap-freeze-hold";
@@ -96,6 +101,7 @@ import { createTasksGuards } from "./tasks-guards";
 import { createTasksGuests } from "./tasks-guests";
 import type { TasksCore, TasksLate } from "./tasks-scope";
 import type { TasksRouterOpts } from "./tasks-opts";
+import { handCardToPerson } from "./tasks-owners";
 import { gitRunner, runGitCap } from "./tasks-git";
 import { captureWithin, announceDelivery, emitReviewReadyEdge, requestCardProcessStop } from "./tasks-shared";
 import { matchGuestTaskAction } from "./tasks-guests";
@@ -179,7 +185,10 @@ let publishStatusCache: { key: string; until: number; body: { projects: unknown[
 
 
 export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, opts?: TasksRouterOpts): RouteHandler {
-  const { db, json, readJSON, matchRoute, broadcastToAll, broadcastToTopicSubscribers, getTopicBySessionKey, isPathAllowed } = ctx;
+  const { db, json, matchRoute, broadcastToAll, broadcastToTopicSubscribers, getTopicBySessionKey, isPathAllowed } = ctx;
+  // Every handler reads the body through this: card ids arrive in full (`tasks-card-refs.ts`).
+  const cardRefs = createCardRefs({ db, json, readJSON: ctx.readJSON });
+  const { readJSON } = cardRefs;
   // La SCHEDA DI CONSEGNA (l'anteprima disegnata quando non ce n'e' nessuna)
   // si scrive sotto `<dati>/media/`, cioe' dentro l'allowlist che la serve.
   // Filled once the land module exists: a green bar starts a scheduled review pass at once.
@@ -222,7 +231,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
   };
   const intake = createTasksIntake(core);
   Object.assign(late, intake);
-  const { titoloInSottofondo, resolveBoardId } = intake;
+  const { titoloInSottofondo, resolveBoardId, targetBoard } = intake;
   // Il lato «risposta» dell'instradamento delle domande (board-ask-routing.ts).
   // Qui serve solo `deliver`: il commento con la domanda lo scrive l'altra
   // sponda, la gamba dell'attesa in routes/permission.ts.
@@ -259,7 +268,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
   // The human board routes live in tasks-board.ts; same closure values, passed by name.
   const boardRoutes = createBoardRoutes({
     ctx, dispatcher, opts, matchRoute, json, readJSON, broadcastToAll, svc, scheduledCards: opts?.scheduledCards, askRouting, landings,
-    emitReviewReadyEdge, titoloInSottofondo, resolveBoardId, sweepRemoteDelivery, captureDelivery, capturaConsegna,
+    emitReviewReadyEdge, titoloInSottofondo, resolveBoardId, targetBoard, sweepRemoteDelivery, captureDelivery, capturaConsegna,
     triggerUrlProbe, cutLiveTurn, enqueueLand, enqueueLandOnDone, enterCiPhase, landDirect, proposeDeployIfConfigured, runDeploy,
     publishProject, filterMedia, acceptPreview, rejectDeliveryPatch, asTaskStatus, fail, checksRedGate,
     holdDoneForSilentCi, boardOfSession: (sessionKey) => resolveSession(sessionKey)?.projectId ?? null,
@@ -407,6 +416,11 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
     const isBrakeLift = pathname === "/api/dispatch/brakes/lift";
     const isMailWaits = pathname === "/api/mail-waits" || pathname.startsWith("/api/mail-waits/");
     if (!isMailWaits && !isSession && !isOrchestratorSession && !isBoard && !isAllBoards && !isCapacity && !isMemoryQueue && !isBrakes && !isBrakeLift) return null;
+
+    // Past the guest filter, before any route: a card named by its short id is named in full.
+    const named = await cardRefs.resolve(req, pathname, method, { provenSession, provenGlobalOrchestrator });
+    if (named instanceof Response) return named;
+    pathname = named;
 
     const brakesBody = () => ({
       brakes: dispatchBrakes(),
@@ -571,6 +585,9 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
         nodes,
       });
     }
+
+    // GET /api/all-boards/to-merge: ready pull requests no card carries, on the boards whose reconciler is not off.
+    if (pathname === "/api/all-boards/to-merge" && method === "GET") return json({ items: createLedger(ctx.db).pulls() });
 
     // GET /api/all-boards/publish-status — per-project "commits not yet pushed"
     // summary that feeds the board's Publish control (primarily the GLOBAL board,
@@ -895,6 +912,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
             ...globalCapFields(svc.getGlobalCap()),
             ...checksFloorFields(svc),
             ...spendSnapshot(svc),
+            ...dispatchDefaultFields(svc),
           });
         } catch (e) { return fail(e); }
       }
@@ -913,8 +931,9 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
         // value that will actually rule.
         const hasFloor = Number.isFinite(body?.checksMemFloorGB);
         const hasSpend = hasSpendCapPatch(body);
-        if (!hasAuto && !hasCapAuto && !hasCapMax && !hasCapMode && !hasBudget && !hasFloor && !hasSpend) {
-          return json({ error: "autoDispatch, maxAgentsAuto (boolean), maxAgents, maxAgentsMode ('count'|'resources'), budgetShare, checksMemFloorGB, agentCostCapCents and/or agentCostCapCents24h (number) required", code: "invalid_input" }, 400);
+        const hasDefaults = hasDispatchDefaultPatch(body);
+        if (!hasAuto && !hasCapAuto && !hasCapMax && !hasCapMode && !hasBudget && !hasFloor && !hasSpend && !hasDefaults) {
+          return json({ error: "autoDispatch, maxAgentsAuto (boolean), maxAgents, maxAgentsMode ('count'|'resources'), budgetShare, checksMemFloorGB, agentCostCapCents, agentCostCapCents24h (number), dispatchModel (string) and/or dispatchFallbackOrder (array) required", code: "invalid_input" }, 400);
         }
         try {
           let autoDispatch = svc.getGlobalAutoDispatch();
@@ -937,11 +956,14 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
           if (hasFloor) svc.setChecksMemFloorGB(body.checksMemFloorGB);
           // The spend caps are written by a PERSON, from here. Zero clears a cap.
           if (hasSpend) applySpendCapPatch(svc, body);
+          if (hasDefaults) applyDispatchDefaultPatch(svc, body);
           const capFields = globalCapFields(svc.getGlobalCap());
           const floor = checksFloorFields(svc);
           const caps = spendCapFields(svc);
-          broadcastToAll({ type: "board:global-cap", ...capFields, ...floor, ...caps });
-          return json({ autoDispatch, ...capFields, ...floor, ...caps });
+          // The defaults travel only when written: an open board re-reads its settings on them.
+          const defaults = dispatchDefaultFields(svc);
+          broadcastToAll({ type: "board:global-cap", ...capFields, ...floor, ...caps, ...(hasDefaults ? defaults : {}) });
+          return json({ autoDispatch, ...capFields, ...floor, ...caps, ...defaults });
         } catch (e) { return fail(e); }
       }
       return null;
@@ -967,7 +989,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
       if (method === "GET") {
         const { projects, labelOnly } = listPickerProjects(loadRegisteredProjects(db), knownDirs());
         // `families`: the projects that sit under another one (accorpa / separa), in board ids.
-        return json({ projects, labelOnly, newProjectDir: newDir(), families: familyLinks(loadFamilyRows(db)) });
+        return json({ projects, labelOnly, newProjectDir: newDir(), families: loadBoardFamilyLinks(db), orphanedMembers: loadOrphanedMembers(db) });
       }
       if (method === "POST") {
         if (!opts?.workspaceDir) return json({ error: "workspace not configured", code: "invalid_input" }, 500);
@@ -1196,6 +1218,14 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
       return null;
     }
 
+    // GET/PUT /api/sessions/:sessionKey/big-cards: the Plan's big cards, on the session's own board.
+    const bigCards = matchRoute(pathname, "/api/sessions/:sessionKey/big-cards");
+    if (bigCards) {
+      const sess = provenSession(req, decodeURIComponent(bigCards.sessionKey));
+      if (sess instanceof Response) return sess;
+      return sessionBigCards(ctx, sess.projectId, method, new URL(req.url), method === "PUT" ? await readJSON(req) : null);
+    }
+
     // POST/GET /api/sessions/:sessionKey/tasks
     const collection = matchRoute(pathname, "/api/sessions/:sessionKey/tasks");
     if (collection) {
@@ -1243,8 +1273,21 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
         // quel 404 in un 409 (preso da `tasks.test.ts`, che era verde).
         const wantsParent = typeof body?.parent_task_id === "string" && body.parent_task_id;
         if (!wantsParent && topicIsNodeRun(db, sess.topicId ?? resolveSession(sk)?.topicId ?? null)) return json(NODE_RUN_CREATE_REFUSAL, 409); // a node run's top-level card would be lost in the node's DB; steps stay local; the topic comes from the session key so a tokenless caller is gated too
+        // A fault card goes where its cure is, one per fault (`card-cure-project.ts`).
+        const cure = wantsParent ? null : placeCureCard(db, svc, {
+          projectId: sess.projectId, text: typeof body?.text === "string" ? body.text : "",
+          description: typeof body?.description === "string" ? body.description : null,
+          cureRepo: typeof body?.cure_repo === "string" ? body.cure_repo : null,
+          createdBy: "agent:session", allowDuplicate: body?.allow_duplicate === true,
+        });
+        if (cure?.kind === "merged") {
+          if (cure.movedFrom) broadcastToAll({ type: "task:updated", projectId: cure.movedFrom, task: cure.task });
+          broadcastToAll({ type: "task:updated", projectId: cure.task.projectId, task: cure.task });
+          return json({ ...cure.task, deduped: true }, 200);
+        }
+        const openedOn = cure?.projectId ?? sess.projectId;
         const verdict = wantsParent ? null : absorbRepeatedRequest(svc, {
-          projectId: sess.projectId,
+          projectId: openedOn,
           text: typeof body?.text === "string" ? body.text : "",
           description: typeof body?.description === "string" ? body.description : null,
           idempotencyKey: typeof body?.idempotency_key === "string" ? body.idempotency_key : null,
@@ -1275,7 +1318,8 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
         const sessionRequires = parseRequires(body?.requires); // MACHINE-20: what the card needs from a machine.
         if (!sessionRequires.ok) return json({ error: sessionRequires.error, code: "invalid_requires" }, 400);
         try {
-          const bornBoard = wantsParent ? sess.projectId : resolveBoardId(sess.projectId, body?.text, null, true);
+          // A cure's board is final: the title does not send the card elsewhere.
+          const bornBoard = wantsParent ? sess.projectId : openedOn !== sess.projectId || cure?.fingerprint ? openedOn : resolveBoardId(sess.projectId, body?.text, null, true);
           const task = svc.create({
             projectId: bornBoard,
             // The service says "task text is required": an empty string is how a
@@ -1297,6 +1341,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
             // che azzera `assigned_topic_id` mentre il turno gira.
             createdByTopicId: sess.topicId,
             createdBy: "agent:session",
+            fingerprint: cure?.fingerprint,
             // The session is the source, resolved server-side (display only, same id as the provenance).
             createdSource: resolveCreatedSource(req, body) ?? `session:${sk}`,
             originTopicId: sess.topicId,
@@ -1389,10 +1434,12 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
           // streamed right now, the same reading the chat route makes for its
           // `stream_in_flight` 409. Absent outside a turn, which is honest.
           messageId: ctx.isStreaming?.(sk)?.messageId ?? null,
+          // A note between agents unless the writer says a person must read it.
+          agentNote: body?.forPerson !== true,
         });
         const task = svc.get(commentsRoute.taskId, { projectId: sess.projectId })?.task;
         broadcastToAll({ type: "task:updated", projectId: sess.projectId, task });
-        return json(comment, 201);
+        return json({ ...comment, taskTitle: task?.text }, 201);
       } catch (e) { return fail(e); }
     }
 
@@ -1538,6 +1585,8 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
       const ownedRow = svc.get(deferRoute.taskId, { projectId: sess.projectId });
       const owned = ownedRow?.task;
       if (!owned) return json({ error: "task not found", code: "not_found" }, 404);
+      const archivedDefer = refuseArchived(ownedRow, json);
+      if (archivedDefer) return archivedDefer;
       if (isMergeWaitAfterFailedLand(ownedRow.comments ?? [], body.reason)) {
         return json({ error: MERGE_WAIT_REFUSED, code: "merge_wait_after_failed_land" }, 409);
       }
@@ -1563,6 +1612,17 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
       } catch (e) { return fail(e); }
     }
 
+    // POST /api/sessions/:sessionKey/tasks/:taskId/person: "I'll do this one", typed by a person in the chat.
+    const handRoute = matchRoute(pathname, "/api/sessions/:sessionKey/tasks/:taskId/person");
+    if (handRoute && method === "POST") {
+      const sess = provenSession(req, decodeURIComponent(handRoute.sessionKey));
+      if (sess instanceof Response) return sess;
+      return handCardToPerson(
+        { ctx, dispatcher, opts, matchRoute, json, readJSON, broadcastToAll, svc, fail, cutLiveTurn, capturaConsegna },
+        req, sess.projectId, handRoute.taskId,
+      );
+    }
+
     // GET/PATCH /api/sessions/:sessionKey/tasks/:taskId
     const item = matchRoute(pathname, "/api/sessions/:sessionKey/tasks/:taskId");
     if (item) {
@@ -1571,9 +1631,12 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
       if (sess instanceof Response) return sess;
 
       if (method === "GET") {
-        return readTaskByRef(db, item.taskId, sess.projectId, (id) => svc.get(id, { projectId: sess.projectId }), json);
+        const got = svc.get(item.taskId, { projectId: sess.projectId });
+        return got ? json(got) : answerMissingCard({ db, svc, json }, item.taskId);
       }
       if (method === "PATCH") {
+        const archived = refuseArchived(svc.get(item.taskId, { projectId: sess.projectId }), json);
+        if (archived) return archived;
         const gatedPatch = fanOutGate(item.taskId, "do NOT change the task's status, title or assignee");
         if (gatedPatch) return gatedPatch;
         const body = (await readJSON(req)) as any;
@@ -1635,6 +1698,8 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
           if (prevStatus !== "done" && task.status === "done") requestCardProcessStop(opts, item.taskId);
           task = await captureWithin(captureDelivery(task, prevStatus), task, opts?.stepTimeoutMs ?? 30_000,
             (t) => announceDelivery(broadcastToAll, afterDelivery, sess.projectId, prevStatus, t));
+          // After the capture: settling may slim the worktree it reads.
+          if (prevStatus !== "review" && task.status === "review") dispatcher?.onEnterReview?.(item.taskId);
           // È QUESTA la porta che conta per i tasti del banner: l'agente commenta
           // la domanda con `options` e poi si sposta in review da qui (MCP
           // update_task). Al momento del fronte la domanda è l'ultima riga del

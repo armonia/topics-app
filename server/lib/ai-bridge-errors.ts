@@ -51,6 +51,18 @@ export class BridgeAckStalled extends Error {
   }
 }
 
+/**
+ * The daemon answered a `spawn` with an error: it is up, and the program it
+ * was asked to start could not be started (or its store could not be opened).
+ * Not a transport failure: resending gets the same answer.
+ */
+export class BridgeSpawnRefused extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "BridgeSpawnRefused";
+  }
+}
+
 /** Is resending the frame worth it? True for the two TRANSPORT failures, never
  *  for an application `error` of the daemon, which would answer the same again. */
 export function isRetryableBridgeError(e: unknown): boolean {

@@ -197,6 +197,8 @@ export type HubLiveFrame = {
   topic: HubLiveTopic;
   data?: unknown;
   error?: string;
+  /** On an error: no topic answered, so the hub itself is down. The first such frame is enough to stop trusting every topic. */
+  down?: true;
   at: number;
 };
 
@@ -276,7 +278,7 @@ export function createHubLive(deps: HubLiveDeps) {
         // The last good numbers are dropped: a panel must not show them as current.
         const entry: HubLiveEntry = { error: r.error, at };
         last.set(topic, { body: null, error: r.error, entry });
-        deps.broadcast({ type: "hub:live", topic, error: r.error, at });
+        deps.broadcast({ type: "hub:live", topic, error: r.error, ...(down ? { down: true as const } : {}), at });
       }
     }
   }

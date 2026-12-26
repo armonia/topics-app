@@ -13,6 +13,9 @@
  */
 import type { Database } from "bun:sqlite";
 import { spawnCapped, type Got } from "../services/ci-evidence";
+import { judgeChecks, readHeadChecks, type ChecksVerdict } from "./checks";
+import { MAIL_WAKE_KEY_PREFIX } from "../mail/waits/chat-wake";
+import { rowStoredUnderKey } from "../lib/client-message-key";
 
 export type PrUntil = "merged" | "dequeued" | "checks_done";
 export const PR_UNTIL: readonly PrUntil[] = ["merged", "dequeued", "checks_done"];
@@ -27,8 +30,10 @@ export interface PrSnapshot {
   queuePosition: number | null;
   /** Open, out of the queue, and the last queue event a removal: its reason. */
   ejectedReason: string | null;
-  /** Rollup of the head commit's checks: PENDING until SUCCESS, FAILURE or ERROR; null when there are none. */
+  /** Verdict on the head commit's checks (`judgeChecks`): PENDING while any is queued or running; UNKNOWN when they could not be read; null when there are none. */
   checks: string | null;
+  /** The checks that are not green, by name. */
+  checkNotes?: string;
 }
 
 export type PrReader = (repo: string, number: number) => Promise<Got<PrSnapshot | null>>;
@@ -59,8 +64,19 @@ export interface PrWaitsOptions {
   now?: () => Date;
   newId?: () => string;
   onChanged?: (waitId: string) => void;
+  /**
+   * Pull requests a chat only names as what it waits for, with no wait of their
+   * own (`server/close-state/service.ts`): looked at on a slower beat, nobody is
+   * woken, their end is only reported to `onEnded`.
+   */
+  watched?: () => Array<{ repo: string; prNumber: number }>;
+  /** A pull request seen merged or closed, whoever asked. */
+  onEnded?: (repo: string, prNumber: number, state: "MERGED" | "CLOSED") => void;
   beatMs?: number;
 }
+
+/** One round in this many looks at the watched ones: 2 minutes at the default beat. */
+const WATCH_EVERY = 4;
 
 const MAX_WAIT_MS = 30 * 24 * 3_600_000;
 const flat = (v: string, max: number) => Array.from(v, (ch) => { const c = ch.charCodeAt(0); return c < 32 || c === 127 || c === 0x2028 || c === 0x2029 ? " " : ch; }).join("").trim().slice(0, max);
@@ -78,7 +94,7 @@ const toWait = (r: Row): PrWait => ({
 function describe(s: PrSnapshot): string {
   const queue = s.inMergeQueue ? `in the merge queue (${s.queueState ?? "state unknown"}${s.queuePosition != null ? `, position ${s.queuePosition}` : ""})`
     : s.ejectedReason != null ? `thrown out of the merge queue (${flat(s.ejectedReason, 80) || "no reason given"})` : "not in the merge queue";
-  return `${s.state}, ${queue}, checks ${s.checks ?? "none"}${s.mergeCommit ? `, merge commit ${s.mergeCommit.slice(0, 12)}` : ""}`;
+  return `${s.state}, ${queue}${s.mergeCommit ? `, merge commit ${s.mergeCommit.slice(0, 12)}` : ""}, checks ${s.checks ?? "none"}${s.checkNotes ? `; ${s.checkNotes}` : ""}`;
 }
 
 /** The outcome when the event happened, `null` while the wait goes on. A merged or closed pull request ends every wait: nothing else can happen. */
@@ -86,8 +102,23 @@ export function outcomeOf(until: PrUntil, s: PrSnapshot): string | null {
   if (s.state === "MERGED") return "merged";
   if (s.state === "CLOSED") return "closed without merging";
   if (until === "dequeued" && !s.inMergeQueue && s.ejectedReason != null) return "dequeued";
-  if (until === "checks_done" && s.checks && s.checks !== "PENDING" && s.checks !== "EXPECTED") return `checks done (${s.checks})`;
+  if (until === "checks_done" && s.checks && s.checks !== "PENDING" && s.checks !== "EXPECTED" && s.checks !== "UNKNOWN") return `checks done (${s.checks})`;
   return null;
+}
+
+/**
+ * What a chat's pull request waits still owe it, for the goal loop: `running`
+ * while one is open and not past its deadline, `wake-queued` while an outcome
+ * has not reached the chat yet. The turn that answers a wake ends before the
+ * sweep marks it `delivered`: its `user` row, stored under the wake's key, says
+ * it arrived. An unreadable table counts as nothing.
+ */
+export function prWaitState(db: Database, sessionKey: string, now: Date): "running" | "wake-queued" | "none" {
+  try {
+    if (db.query("SELECT 1 FROM pr_waits WHERE session_key = ? AND state = 'open' AND expires_at > ?").get(sessionKey, now.toISOString())) return "running";
+    const owed = db.query("SELECT id FROM pr_waits WHERE session_key = ? AND wake_state = 'pending'").all(sessionKey) as Array<{ id: string }>;
+    return owed.some((w) => !rowStoredUnderKey(db, sessionKey, `${MAIL_WAKE_KEY_PREFIX}${w.id}`)) ? "wake-queued" : "none";
+  } catch { return "none"; }
 }
 
 export function createPrWaits(options: PrWaitsOptions) {
@@ -123,11 +154,28 @@ export function createPrWaits(options: PrWaitsOptions) {
     if (r.changes > 0) changed(w.id);
   }
 
+  let round = 0;
+  function reportEnd(repo: string, prNumber: number, seen: PrSnapshot): void {
+    if (seen.state === "OPEN") return;
+    try { options.onEnded?.(repo, prNumber, seen.state); } catch (e) { console.warn("[pr-wait] end listener failed:", e); }
+  }
+  async function lookAtWatched(): Promise<void> {
+    for (const pr of options.watched?.() ?? []) {
+      try {
+        const got = await options.read(pr.repo, pr.prNumber);
+        if (got.ok && got.value) reportEnd(pr.repo, pr.prNumber, got.value);
+      } catch (e) { console.warn(`[pr-wait] reading ${pr.repo}#${pr.prNumber} failed:`, e); }
+    }
+  }
+
   /** One round: look at every open wait, close the ones whose event happened or whose deadline passed, deliver the wakes owed. */
   async function sweep(): Promise<{ matched: number; expired: number; delivered: number }> {
     const out = { matched: 0, expired: 0, delivered: 0 };
-    const open = (db.query("SELECT * FROM pr_waits WHERE state = 'open'").all() as Row[]).map(toWait);
-    for (const w of open) {
+    const open = db.query("SELECT id FROM pr_waits WHERE state = 'open'").all() as Array<{ id: string }>;
+    for (const { id } of open) {
+      // Read again at its turn: a look at GitHub takes seconds, and a hand-over may have given the wait to another chat.
+      const w = get(id);
+      if (w?.state !== "open") continue;
       if (!options.chatOpen(w.sessionKey)) { cancel(w.id); continue; }
       const ref = `${w.repo}#${w.prNumber}`;
       let seen: PrSnapshot | null = null;
@@ -136,6 +184,7 @@ export function createPrWaits(options: PrWaitsOptions) {
         if (got.ok) seen = got.value;
       } catch (e) { console.warn(`[pr-wait] reading ${ref} failed:`, e); }
       if (seen) {
+        reportEnd(w.repo, w.prNumber, seen);
         db.query("UPDATE pr_waits SET last_seen = ? WHERE id = ?").run(describe(seen), w.id);
         const outcome = outcomeOf(w.until, seen);
         if (outcome) {
@@ -150,13 +199,16 @@ export function createPrWaits(options: PrWaitsOptions) {
         out.expired++;
       }
     }
-    for (const r of db.query("SELECT * FROM pr_waits WHERE wake_state = 'pending'").all() as Row[]) {
-      const w = toWait(r);
+    if (round++ % WATCH_EVERY === 0) await lookAtWatched();
+    for (const { id } of db.query("SELECT id FROM pr_waits WHERE wake_state = 'pending'").all() as Array<{ id: string }>) {
+      const w = get(id);
+      if (!w) continue;
       let verdict: "done" | "retry" | "gone";
       try { verdict = await options.wakeChat({ id: w.id, ownerId: w.sessionKey, wakeText: w.wakeText }); }
       catch (e) { console.warn(`[pr-wait] wake of ${w.id} failed:`, e); verdict = "retry"; }
       if (verdict === "retry") continue;
       db.query("UPDATE pr_waits SET wake_state = ? WHERE id = ? AND wake_state = 'pending'").run(verdict === "done" ? "delivered" : "dropped", w.id);
+      changed(w.id);
       if (verdict === "done") out.delivered++;
     }
     return out;
@@ -191,7 +243,16 @@ interface GraphqlPullRequest {
   timelineItems?: { nodes?: { __typename?: string; reason?: string }[] };
 }
 
-/** The production reader: one GraphQL call by PR number. A call that fails is `ok: false`, never "no change". */
+async function judgeHead(rollup: string, repo: string, number: number, run: typeof spawnCapped): Promise<ChecksVerdict> {
+  try { return judgeChecks(rollup, await readHeadChecks(repo, number, run), (n) => flat(n, 80)); }
+  catch (e) { return { checks: "UNKNOWN", notes: `checks unreadable: ${flat(e instanceof Error ? e.message : String(e), 200)}` }; }
+}
+
+/**
+ * The production reader: one GraphQL call by PR number. A call that fails is `ok: false`, never "no change".
+ * The checks are read one by one (REST) only when the rollup cannot be trusted: red, or not green on a finished
+ * pull request. That second read failing never hides a merge or a removal from the queue.
+ */
 export function ghPrReader(run: typeof spawnCapped = spawnCapped): PrReader {
   return async (repo, number) => {
     const [owner, name] = repo.split("/");
@@ -203,11 +264,16 @@ export function ghPrReader(run: typeof spawnCapped = spawnCapped): PrReader {
       const state = pr.state === "MERGED" || pr.state === "CLOSED" ? pr.state : "OPEN";
       const last = (pr.timelineItems?.nodes ?? []).at(-1);
       const queued = state === "OPEN" && pr.mergeQueueEntry != null;
+      const rollup = pr.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state ?? null;
+      let judged: { checks: string | null; notes?: string } = { checks: rollup };
+      if (rollup === "FAILURE" || rollup === "ERROR" || (rollup && rollup !== "SUCCESS" && state !== "OPEN")) {
+        judged = await judgeHead(rollup, repo, number, run);
+      }
       return { ok: true, value: {
         state: state as PrSnapshot["state"], mergeCommit: pr.mergeCommit?.oid ?? null, inMergeQueue: queued,
         queueState: pr.mergeQueueEntry?.state ?? null, queuePosition: pr.mergeQueueEntry?.position ?? null,
         ejectedReason: state === "OPEN" && !queued && last?.__typename === "RemovedFromMergeQueueEvent" ? last.reason ?? "" : null,
-        checks: pr.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state ?? null,
+        checks: judged.checks, checkNotes: judged.notes,
       } };
     } catch (e) { return { ok: false, error: `gh api graphql: unreadable answer (${e instanceof Error ? e.message : String(e)})` }; }
   };

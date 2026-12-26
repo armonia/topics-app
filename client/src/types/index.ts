@@ -20,8 +20,11 @@ import type {
   WSGoalUpdatedMessage,
 } from '../../../shared/types';
 import type { WSOpenQuestionsUpdatedMessage } from '../../../shared/open-questions';
+import type { WSCloseStateUpdatedMessage } from '../../../shared/close-state';
 import type { NotificationRow } from '../../../shared/notification-log';
+import type { NoticeSound } from '../../../shared/notice-routing';
 import type { AttentionAnnounce, AttentionSnapshot } from '../../../shared/attention';
+import type { HeatSnapshot } from '../../../shared/machine-heat';
 
 // ─── Entità di dominio: dichiarate in shared/, non qui ─────────────────
 //
@@ -115,6 +118,8 @@ export interface ChatMessage extends Message {
   usageCompletionTokens?: number | null;
   /** Best-effort cost in USD cents. May be null even when token counts exist. */
   costCents?: number | null;
+  /** Estimated points of an account's week (100 = the whole week), computed by the server on read; absent when the quota history cannot tell. */
+  quotaPct?: number | null;
   /**
    * Lo SCORPORO di `usagePromptTokens`: quanta parte era cache. Quote DISGIUNTE —
    * prompt = fresco + read + creation + creation1h, e `cacheCreationTokens` NON
@@ -139,6 +144,8 @@ export interface ChatMessage extends Message {
 
 export interface CreateTopicRequest {
   name: string;
+  /** 'auto' = born with its first words, until the AI names it. */
+  nameSource?: 'auto';
   parentId?: string;
   color?: string;
   icon?: string;
@@ -152,6 +159,8 @@ export interface CreateTopicRequest {
 
 export interface UpdateTopicRequest {
   name?: string;
+  /** 'auto' = the first words, until the AI names the chat. Absent = the person named it. */
+  nameSource?: 'auto';
   color?: string;
   icon?: string;
   parentId?: string;
@@ -160,6 +169,7 @@ export interface UpdateTopicRequest {
   pinnedMessages?: string[];
   projectPath?: string;
   autonomyLevel?: AutonomyLevel;
+  permissionPolicy?: import('../../../shared/types').PermissionPolicy | null;
   provider?: string | null;
   /** Set to a model id to persist as the topic's last-used model; null clears. */
   model?: string | null;
@@ -322,6 +332,7 @@ export type { WSProvidersSnapshotMessage } from '../../../shared/types';
 // 3.4 — il goal della chat: forma unica in shared/, niente copia qui.
 export type { WSGoalUpdatedMessage, TopicGoal, GoalStepStatus } from '../../../shared/types';
 export type { WSOpenQuestionsUpdatedMessage, OpenQuestion } from '../../../shared/open-questions';
+export type { WSCloseStateUpdatedMessage } from '../../../shared/close-state';
 
 export interface WSGatewayStatusMessage {
   type: 'gateway:status';
@@ -380,6 +391,11 @@ export interface WSTopicSwitchMessage {
 export interface WSOpenProjectMessage {
   type: 'open-project';
   projectPath: string;
+}
+
+export interface WSOpenTabMessage {
+  type: 'open-tab';
+  path: string;
 }
 
 export interface WSDragMessage {
@@ -448,6 +464,20 @@ export interface WSTurnStateMessage extends ServerTurnState {
   sessionKey: string;
 }
 
+/** The heat ladder of the server's computer changed (`state/machineHeat.ts`). */
+export interface WSHeatStateMessage extends HeatSnapshot {
+  type: 'heat:state';
+}
+
+/** A chat entered or left the line of the machine's turn ceiling (`state/turnQueued.ts`). */
+export interface WSTurnQueuedMessage {
+  type: 'turn:queued';
+  /** "Mac" or "computer": the server's own. */
+  machine?: string;
+  sessionKey: string;
+  queued: boolean;
+}
+
 /** Every open turn when the socket opens: a session not listed has none. */
 export interface WSTurnSnapshotMessage {
   type: 'turn:snapshot';
@@ -511,6 +541,7 @@ export interface WSStreamEndMessage {
   usageCompletionTokens?: number;
   /** Cost in cents (USD). Computed via `calculateCost` from prompt+completion. */
   costCents?: number;
+  quotaPct?: number;
   /** Il modello del turno, accanto al costo che ha prodotto. */
   model?: string;
   /** Lo scorporo della cache del turno appena finito (quote disgiunte). Assenti
@@ -689,6 +720,7 @@ export interface WSStreamUsageMessage {
   promptTokens?: number;
   completionTokens?: number;
   costCents?: number;
+  quotaPct?: number;
   /** Scorporo dei letti — quote DISGIUNTE, sommano a `promptTokens`. */
   cacheReadTokens?: number;
   cacheCreationTokens?: number;
@@ -827,6 +859,8 @@ export interface WSStreamCatchupMessage {
   thinking?: string;
   isThinking?: boolean;
   messageId?: string;
+  /** A turn re-adopted after a restart, mid-replay: replace the bubble, do not merge into it. */
+  reattached?: boolean;
   /**
    * Tool calls already attached to the partial message in DB. Without these
    * the late joiner sees text-only content and loses any tools that ran
@@ -1052,6 +1086,15 @@ export interface WSBrowserForceOpenMessage {
   /** Deterministic browser contextId to mount the visible pane under. */
   contextId: string;
   url: string;
+  /** The parent chat of a sub-agent: its window takes the page. */
+  hostTopicId?: string;
+}
+/** An agent-owned chat's page: filed in a chat window, never tiled. */
+export interface WSBrowserFileSheetMessage {
+  type: 'browser:file-sheet';
+  contextId: string;
+  url: string;
+  hostTopicId: string;
 }
 /**
  * Task-owned browser open (feature-flagged, server env TOPICS_TASK_BROWSER):
@@ -1086,6 +1129,9 @@ export interface WSBrowserOpenTaskTabMessage {
 export interface WSBrowserClosePaneMessage {
   type: 'browser:close-pane';
   contextId: string;
+  /** Set by the agent's close: the sheet in the chat window goes too. */
+  closeSheet?: boolean;
+  hostTopicId?: string;
 }
 /**
  * Remote pane focus (browser_focus_tab MCP tool / REST): every window that
@@ -1285,7 +1331,17 @@ export interface WSAttentionHistoryMessage {
   row: NotificationRow;
 }
 
+/** «Send a test»: the window that draws it answers how it went. */
+export interface WSNoticeTestMessage {
+  type: 'notice:test';
+  id: string;
+  title: string;
+  body: string;
+  sound: NoticeSound | null;
+}
+
 export type WSMessage =
+  | WSNoticeTestMessage
   | WSAttentionInitMessage
   | WSAttentionUpdatedMessage
   | WSAttentionHistoryMessage
@@ -1293,6 +1349,7 @@ export type WSMessage =
   | WSProvidersSnapshotMessage
   | WSGoalUpdatedMessage
   | WSOpenQuestionsUpdatedMessage
+  | WSCloseStateUpdatedMessage
   | WSGatewayStatusMessage
   | WSTopicUpdatedMessage
   | WSBackgroundChangedMessage
@@ -1300,12 +1357,15 @@ export type WSMessage =
   | WSTopicSwitchCompleteMessage
   | WSTopicSwitchMessage
   | WSOpenProjectMessage
+  | WSOpenTabMessage
   | WSDragMessage
   | WSPresenceAnnounceMessage
   | WSSubscribeMessage
   | WSPresenceWindowsMessage
   | WSTurnStateMessage
   | WSTurnSnapshotMessage
+  | WSTurnQueuedMessage
+  | WSHeatStateMessage
   | WSStreamStartMessage
   | WSStreamEndMessage
   | WSStreamThinkingStartMessage
@@ -1348,6 +1408,7 @@ export type WSMessage =
   | WSBrowserNavigateMessage
   | WSBrowserOpenNearPaneMessage
   | WSBrowserForceOpenMessage
+  | WSBrowserFileSheetMessage
   | WSBrowserOpenTaskTabMessage
   | WSBrowserClosePaneMessage
   | WSBrowserFocusPaneMessage
@@ -1379,7 +1440,7 @@ export interface TopicTemplate {
   icon: string;
   color: string;
   systemPrompt: string;
-  description: string;
+  descriptionKey: string;
 }
 
 export type { FileNode } from '../../../shared/file-tree';
@@ -1580,6 +1641,8 @@ export interface PanelGridRow {
 export interface AppSettings {
   /** Rust PTY bridge opt-in. Disabled by default until its checkout binary is reviewed. */
   rustPtyBridgeEnabled: boolean;
+  rustFrontEnabled: boolean;
+  rustGateEnabled: boolean;
   fontSize: number;       // 12-18
   messageDensity: 'compact' | 'comfortable';
   sidebarWidth: number;   // SIDEBAR_MIN_W-SIDEBAR_MAX_W (useSidebarAndLayout)

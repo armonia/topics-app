@@ -1,6 +1,11 @@
-import { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, Suspense } from 'react';
+import { useState, useRef, useEffect, useCallback, useMemo, Suspense } from 'react';
+import { useNavTrail } from './hooks/useNavTrail';
+import { NEW_TAB_EVENT } from './lib/openNewTab';
+import { provideFieldDoors } from './lib/newTabLaunch';
 import { useGlobalBoard } from './hooks/useGlobalBoard';
 import { useWorktrees } from './hooks/useWorktrees';
+import { useProjectRootsSync } from './hooks/useProjectRootsSync';
+import { projectRootOf, useProjectRoots } from './state/projectRoots';
 import { useTaskTopicIndex } from './hooks/useTaskTopicIndex';
 import { useMenuPreferences } from './hooks/useUserMenuHost';
 import { SidebarToggleButton } from './components/Shared/SidebarToggleButton';
@@ -52,9 +57,10 @@ import { useSignalsSync } from './state/useSignalsSync';
 import { useSeenFocusedPane } from './state/paneSeen';
 import { useWaitingQueueStore } from './state/waitingQueue';
 import { useTaskBrowserTabsSync } from './hooks/useTaskBrowserTabsSync';
+import { useBackgroundBrowserHosts } from './hooks/useBackgroundBrowserHosts';
 import { lazyWarm } from './lib/lazyWarm';
 import { loadPanelGrid } from './state/pane/panePreload';
-import { ROW_INSET, BAND_OWN_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, STRIP_TOGGLE_SURFACE, trafficLightsRowPx } from './lib/selectionStyles';
+import { ROW_INSET, BAND_OWN_PROPERTY, MOBILE_FOOT_HEIGHT, SIDEBAR_SCROLL_TOP_PROPERTY, STRIP_TOGGLE_SURFACE, trafficLightsRowPx } from './lib/selectionStyles';
 import { setTrafficLightsRow } from './lib/shell/window';
 import { isMainWindow } from './lib/windowRole';
 import { normalizeTerminalAgent } from './lib/terminalAgents';
@@ -62,6 +68,7 @@ import { ErrorBoundary } from './components/Shared/ErrorBoundary';
 import { SkeletonTopicList } from './components/Shared/Skeleton';
 import { UnsentContext, useUnsentController } from './state/unsentMessages';
 import { shortcut } from './lib/shortcutLabel';
+import { edgeStripHandlers } from './lib/scrollbarGrip';
 import { useSidebarHandleInsets } from './hooks/useSidebarBottomInset';
 import { useOpenHomeFromUrl } from './hooks/useOpenHomeFromUrl';
 import { TopicTree, PairingApproval, InAppBanners, PushEnrollPrompt, PrimaryHoldBanner } from './app/lazyHosts';
@@ -79,8 +86,10 @@ import { FirstRunAndUpdates } from './app/FirstRunAndUpdates';
 import { tabsPlacement } from './lib/tabsPlacement';
 import { registerOpenQuestionSender } from './lib/openQuestionAnswer';
 import { loadAllOpenQuestions, setChatOpenQuestions } from './state/openQuestionsAll';
+import { loadCloseStates, setCloseState } from './state/closeStates';
 import { subscribeReconnect } from './lib/wsFrameBus';
 import { useServerHydrated } from './state/pane/middleware/serverHydrated';
+import { useT } from './hooks/useT';
 
 const PanelGrid = lazyWarm(loadPanelGrid, (m) => m.PanelGrid);
 
@@ -129,6 +138,7 @@ const VOICE_LOOP_MODE = 'off' as const;
 const BAND_OWNER_PANES: ReadonlySet<string> = new Set([utilityPanelId('board'), utilityPanelId('profile'), utilityPanelId('dashboard')]);
 
 function App() {
+  const tr = useT();
   const DevOverlay = useAppBootstrap();
 
   // Check if we're in detached/pop-out mode (a real OS window hosting one or
@@ -235,7 +245,7 @@ function App() {
   // ⌘K opens the palette in 'all' mode; ⌘F opens it pre-scoped to PROJECTS
   // (find/jump to a project). The scope is sticky for the open session of
   // the palette and reset by whichever shortcut/button opens it next.
-  const [searchScope, setSearchScope] = useState<'all' | 'projects' | 'history'>('all');
+  const [searchScope, setSearchScope] = useState<'all' | 'files' | 'projects' | 'history'>('all');
   // `worktreeId` rides along from a sidebar worktree section ("New topic in
   // this worktree"): the dialog opens with that worktree already picked.
   const [showNewTopic, setShowNewTopic] = useState<false | { projectPath?: string; worktreeId?: string }>(false);
@@ -243,14 +253,8 @@ function App() {
   // drawn by `HomePanelHost` below; the user menu keeps who you are and how the
   // app looks, and ⌘, opens it (`openUserMenu`).
   const [showShortcuts, setShowShortcuts] = useState(false);
-  const [showFileSearch, setShowFileSearch] = useState<false | { projectPaths: string[]; mode: 'name' | 'content' }>(false);
-  // The sidebar header "New" button used to track its dropdown via a
-  // local `showNewMenu` boolean and a `newMenuBtnRef`. Both moved into
-  // <PaneAddMenu> when we unified the three add-menu implementations
-  // (top tab bar, sidebar project header, sidebar global header).
-  // The yolo-toggle setter lived here while App owned the New menu; it
-  // moved into <PaneAddMenu> when we unified, so we only need the
-  // current value here for the spawn arg.
+  const [showFileSearch, setShowFileSearch] = useState<false | { projectPaths: string[]; query?: string }>(false);
+  // The setter is on the Claude Code row of the field; here only the value, for the spawn.
   const [claudeSkipPermissions] = useClaudeSkipPermissions();
   // There used to be a `useClaudeCodeModelSync()` here: at boot it re-read the
   // Claude Code model from localStorage and re-applied it to the server. It was
@@ -319,6 +323,8 @@ function App() {
   // Every worktree of the workspace, kept live over WS: the sidebar names a
   // bound topic's chip and a project's worktree sections from it.
   const { worktrees } = useWorktrees({ onMessage: onWSMessage });
+  // A worktree is never a project: everything that names one learns it here.
+  useProjectRootsSync({ serverRoots: worktreeRoots, worktrees, workspaceProjects, onMessage: onWSMessage });
 
   // topicId → task index for dispatched tasks, published to the per-topic
   // store (`state/taskSessions.ts`) that the chats read. The banners no longer
@@ -331,6 +337,8 @@ function App() {
   // in its task's in-drawer group, never the global layout. App-level so it's
   // captured whichever drawer is open. See useTaskBrowserTabsSync.
   useTaskBrowserTabsSync(onWSMessage);
+  // The native pages agents use while no window shows them (main window only).
+  useBackgroundBrowserHosts(onWSMessage);
 
   // Voice loop board: announces a task reaching review out loud and, outside
   // `'off'` (what App passes, see VOICE_LOOP_MODE), listens for a spoken reply. No toast
@@ -359,6 +367,15 @@ function App() {
     const offReconnect = subscribeReconnect(loadAllOpenQuestions);
     return () => { off(); offReconnect(); registerOpenQuestionSender(null); };
   }, [onWSMessage, openQuestionSendRef]);
+  // Whether each chat can be archived, or what it waits for: the server's verdict (CHAT-CLOSE-02), read again on every re-open like the questions above.
+  useEffect(() => {
+    loadCloseStates();
+    const off = onWSMessage((msg) => {
+      if (msg.type === 'close-state:updated') setCloseState(msg.topicId, msg.state);
+    });
+    const offReconnect = subscribeReconnect(loadCloseStates);
+    return () => { off(); offReconnect(); };
+  }, [onWSMessage]);
 
   // Terminal lifecycle (Phase 3 hook 2). Owns terminal sessions + grace
   // period ref + WS subscription. Exposes a pure pruneStaleTerminalPanes
@@ -471,7 +488,12 @@ function App() {
     setPendingProjectFocus, setPendingProjectPane, setPanelInitialTab,
   } = panelLifecycle.handlers;
 
-  const { paneSpaceById, goToSpace, activeSpaceWindow, spaceScoped } = useSpaceGroups(openPanels, activeSpaceId);
+  const { paneSpaceById, ungroupedRows, strayPanes, goToSpace, activeSpaceWindow, spaceScoped } = useSpaceGroups(openPanels, activeSpaceId);
+  const rowPanes = useMemo(() => {
+    const all: Record<string, string[]> = { ...projectOpenPanes };
+    for (const [path, ids] of Object.entries(strayPanes)) all[path] = [...new Set([...(all[path] ?? []), ...ids])];
+    return all;
+  }, [projectOpenPanes, strayPanes]);
 
   // WHERE THE TABS ARE, decided once for the strip and the column, so the two
   // can never both list them (or both leave them out). The strip shows the
@@ -488,6 +510,8 @@ function App() {
     pinsOpenedRef.current = true;
     openPinsInBackground(sidebar.pinnedItems);
   }, [appSettings.pinnedClosable, paneStateHydrated, topicsLoading, isDetached, openPinsInBackground, sidebar.pinnedItems]);
+
+  useNavTrail({ focusedPanelId, openPanels, projectOpenPanes, topics, terminalSessions, focusPanel: handleFocusPanel });
 
   const placement = tabsPlacement(appSettings.tabsPosition, { phone: isMobile });
   // The native lights centre on the row under them. Only the main window
@@ -512,6 +536,8 @@ function App() {
     seedBrowserPaneInitialUrl(`browser:${contextId}`, url);
     openBrowserPane(contextId);
   }, [openBrowserPane]);
+  const fieldDoorsRef = useRefMirror({ themeMode, toggleTheme, openUrl: openHistoryUrl });
+  useEffect(() => { provideFieldDoors(() => fieldDoorsRef.current); }, [fieldDoorsRef]);
 
   /**
    * «Create this thing in the standalone context». ONE, and both the ⌘N palette
@@ -525,21 +551,35 @@ function App() {
    * «Search in files» entry of the ⌘K palette, which must open the same thing
    * the key opens, not a narrowed version.
    */
+  // A pin on a worktree folder is a pin on its project.
+  const projectRoots = useProjectRoots();
+  const { pinnedItems, movePins } = sidebar;
+  useEffect(() => {
+    const moves = new Map<string, string>();
+    for (const key of pinnedItems) {
+      if (!key.startsWith('project:')) continue;
+      const root = projectRootOf(key.slice('project:'.length));
+      if (`project:${root}` !== key) moves.set(key, `project:${root}`);
+    }
+    if (moves.size) movePins(moves);
+  }, [projectRoots, pinnedItems, movePins]);
+
   const searchProjectPaths = useMemo(() => {
     const open = openPanels
       .filter((id) => isProjectPaneId(id))
       .map((id) => getProjectPathFromPaneId(id))
-      .filter(Boolean) as string[];
+      .filter(Boolean)
+      .map((path) => projectRootOf(path!));
     const ordered = [...new Set([...(focusedProjectPath ? [focusedProjectPath] : []), ...open])];
     if (ordered.length > 0) return ordered;
-    return [...new Set(Object.values(topics).map((t) => t.projectPath).filter(Boolean))] as string[];
+    return [...new Set(Object.values(topics).flatMap((t) => (t.projectPath ? [projectRootOf(t.projectPath)] : [])))];
   }, [focusedProjectPath, openPanels, topics]);
 
   const handleStandaloneAddPane = useCallback((type: PaneType, subType?: string) => {
     if (type === 'terminal') {
       handleQuickCreateTerminal(normalizeTerminalAgent(subType), claudeSkipPermissions);
     } else if (type === 'browser') {
-      openBrowserPane(newBrowserContextId());
+      openBrowserPane(newBrowserContextId(), { inRow: true });
     } else if (isUtilityPanelType(type)) {
       // The UTILITY panes: fixed id (`__board__`, `__dashboard__`, `__cron__`,
       // `__profile__`) and therefore not `createPaneId`, which would draw a
@@ -566,18 +606,21 @@ function App() {
     handleOpenAsPage('board');
   }, [paneSpaceById, goToSpace, handleOpenAsPage]);
 
-  const { handleOpenProjectPicker } = useAppEventBus({
+  // ⌘T, ⌘N and the header's «+»: the field, where the person is.
+  useEffect(() => {
+    const onNewTab = () => {
+      if (focusedProjectPath) handleAddProjectPane(focusedProjectPath, 'browser');
+      else handleStandaloneAddPane('browser');
+    };
+    window.addEventListener(NEW_TAB_EVENT, onNewTab);
+    return () => window.removeEventListener(NEW_TAB_EVENT, onNewTab);
+  }, [focusedProjectPath, handleAddProjectPane, handleStandaloneAddPane]);
+
+  useAppEventBus({
     handleProjectClick, handleTerminalClick, handleTopicClick, handleQuickCreateTopic,
     handleQuickCreateTerminal, handleOpenBoard, claudeSkipPermissions, topicsRef,
   });
 
-  // The palette's two callbacks that feed its effects and memos: as inline
-  // arrows they changed on every App render (every topic:updated), and the
-  // palette sent its message search again and rebuilt its topic rows each time.
-  // `handleTopicClick` itself changes with `topics`, hence the ref.
-  const handleTopicClickRef = useRef(handleTopicClick);
-  useLayoutEffect(() => { handleTopicClickRef.current = handleTopicClick; });
-  const openTopicFromSearch = useCallback((id: string) => handleTopicClickRef.current(id), []);
   const closePalette = useCallback(() => setShowSearch(false), []);
 
   // Browser-context state (App-level, sidebar UI consumers). `sidebar`
@@ -615,6 +658,7 @@ function App() {
     topics,
     focusedProjectPath,
     showSearch,
+    searchScope,
     showNewTopic,
     showShortcuts,
     showFileSearch,
@@ -767,8 +811,8 @@ function App() {
         // band (`--mobile-transport-h`, «Claude usage»): its ground is
         // translucent and blurred, not solid, so what scrolls passes behind
         // it as it does behind the buttons (01/10).
-        paddingBottom: bandOwned ? 0 : 'calc(var(--mobile-chrome-h, 0px) + var(--mobile-transport-h, 0px))',
-        [BAND_OWN_PROPERTY]: bandOwned ? 'calc(var(--mobile-chrome-h, 0px) + var(--mobile-transport-h, 0px))' : '0px',
+        paddingBottom: bandOwned ? 0 : MOBILE_FOOT_HEIGHT,
+        [BAND_OWN_PROPERTY]: bandOwned ? MOBILE_FOOT_HEIGHT : '0px',
         position: 'fixed',
         top: viewportHeight != null ? `${viewportTop}px` : 0, left: 0, right: 0,
         bottom: viewportHeight != null ? undefined : 0,
@@ -817,10 +861,7 @@ function App() {
         setSearchScope={setSearchScope}
         setShowSearch={setShowSearch}
         setShowChangelogFromMenu={setShowChangelogFromMenu}
-        handleReopenClosedTab={handleReopenClosedTab}
-        openHistoryUrl={openHistoryUrl}
         handleQuickCreateTopic={handleQuickCreateTopic}
-        handleStandaloneAddPane={handleStandaloneAddPane}
         boardInFront={boardInFront}
         handleMobileBoardToggle={handleMobileBoardToggle}
         waitingCount={waitingCount}
@@ -847,7 +888,7 @@ function App() {
             focusedTopicId={focusedPanelId}
             projectActiveTopics={projectActiveTopics}
             previewPanelId={previewPanelId}
-            openPanels={spaceScoped ? openPanels : visiblePanels}
+            openPanels={spaceScoped ? openPanels : ungroupedRows}
             onTopicClick={handleTopicClick}
             onTopicDoubleClick={handleTopicDoubleClick}
             onTopicContextMenu={handleTopicContextMenu}
@@ -876,7 +917,7 @@ function App() {
             showArchived={sidebar.showArchived}
             expandedProjects={expandedProjects}
             onToggleProject={setExpandedProjects}
-            projectOpenPanes={projectOpenPanes}
+            projectOpenPanes={rowPanes}
             pinnedItems={sidebar.pinnedItems}
             onTogglePin={handleTogglePin}
             pinnedLayout={sidebar.pinnedLayout}
@@ -889,8 +930,7 @@ function App() {
             boardTaskCount={boardTaskCount}
             boardByStatus={boardByStatus}
             boardOpen={openPanels.includes('__board__')}
-            automationsOpen={openPanels.includes('__automations__')}
-            agentsOpen={openPanels.includes('__agents__')}
+            agentsOpen={openPanels.includes('__agents__') || openPanels.includes('__automations__')}
             // Preference, not signal: it goes through here (and not through a
             // `loadSettings()` inside the tree) because it must make the sidebar
             // REDRAW when the switch is changed, `appSettings` is already the
@@ -937,16 +977,16 @@ function App() {
           line is added down there, and it would be wrong in silence. */}
       {!isMobile && !sidebarCollapsed && (
         <div
-          className="group fixed z-50 cursor-col-resize"
-          style={{ left: sidebarWidth - 8, width: 10, top: sidebarHandleInsets.top, bottom: sidebarHandleInsets.bottom }}
-          onMouseDown={handleSidebarResizeStart}
-          onDoubleClick={handleSidebarDoubleClick}
+          className="edge-strip group fixed z-50 cursor-col-resize"
+          // Half on the column's margin, half past its edge: 12px to grab, and no card under it.
+          style={{ left: sidebarWidth - ROW_INSET, width: 2 * ROW_INSET, top: sidebarHandleInsets.top, bottom: sidebarHandleInsets.bottom }}
+          {...edgeStripHandlers(handleSidebarResizeStart, handleSidebarDoubleClick)}
         >
           {/* No resting visuals, the sidebar's own shadow separates it from the
               content (a visible edge line was rejected as "not right"). The handle
               paints only on hover. */}
           <div className="absolute inset-0 group-hover:bg-primary/25" />
-          <div className="absolute inset-y-0 right-0.25 w-0.75 group-hover:bg-primary" />
+          <div className="absolute inset-y-0 right-1.25 w-0.75 group-hover:bg-primary" />
         </div>
       )}
 
@@ -977,7 +1017,7 @@ function App() {
               Not `bg-surface`: under 768px it COLLAPSES onto the chrome
               (index.css), and the only way to reopen the column when no pane
               is open vanished into the background precisely on the phone. */}
-          <SidebarToggleButton onClick={toggleSidebar} title={`Expand sidebar (${shortcut('B')})`} size={!isMobile && !placement.strip ? 'tab' : 'action'} surface={STRIP_TOGGLE_SURFACE} />
+          <SidebarToggleButton onClick={toggleSidebar} title={tr('names.openColumn', { keys: shortcut('B') })} size={!isMobile && !placement.strip ? 'tab' : 'action'} surface={STRIP_TOGGLE_SURFACE} />
         </div>
       )}
 
@@ -1121,11 +1161,7 @@ function App() {
         sidebar={sidebar}
         menuPreferences={menuPreferences}
         splitLayoutAvailable={splitLayoutAvailable}
-        setSearchScope={setSearchScope}
-        setShowSearch={setShowSearch}
         setShowChangelogFromMenu={setShowChangelogFromMenu}
-        handleReopenClosedTab={handleReopenClosedTab}
-        openHistoryUrl={openHistoryUrl}
       />
 
       <AppDialogs
@@ -1143,27 +1179,15 @@ function App() {
         handleCreateTopic={handleCreateTopic}
         onWSMessage={onWSMessage}
         showSearch={showSearch}
-        setShowSearch={setShowSearch}
         searchScope={searchScope}
         closePalette={closePalette}
         topics={topics}
         workspaceProjects={workspaceProjects}
-        openTopicFromSearch={openTopicFromSearch}
-        handleProjectClick={handleProjectClick}
-        handleQuickCreateTopic={handleQuickCreateTopic}
-        handleStandaloneAddPane={handleStandaloneAddPane}
-        handleOpenProjectPicker={handleOpenProjectPicker}
-        toggleTheme={toggleTheme}
-        themeMode={themeMode}
         splitLayoutAvailable={splitLayoutAvailable}
         searchProjectPaths={searchProjectPaths}
         showFileSearch={showFileSearch}
         setShowFileSearch={setShowFileSearch}
         focusedProjectPath={focusedProjectPath}
-        focusedPanelId={focusedPanelId}
-        closedTabs={closedTabs}
-        handleReopenClosedTab={handleReopenClosedTab}
-        openHistoryUrl={openHistoryUrl}
         showShortcuts={showShortcuts}
         setShowShortcuts={setShowShortcuts}
       />

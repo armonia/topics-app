@@ -42,6 +42,12 @@
 # without merging: branch deleted, exit 4, the next tick starts over. Unreadable queue: still
 # exit 1.
 #
+# A RED PR (card ead35dda). On 25/12/2026 the bump PR #5643 stayed open for hours on a
+# download that timed out: out of the queue, nobody re-ran it, and every tick waited 120
+# minutes on it. So a ci.yml run of the PR commit that completed red gets its failed jobs
+# re-run ONCE (the run's `run_attempt` remembers it across ticks; needs actions: write).
+# Red again, or the re-run refused: the PR is closed, exit 4, the next tick rebuilds it.
+#
 # Exit codes: 4 groups in the merge queue, nothing pushed (next tick). 0 pushed. 2 a real non-fast-forward (main moved under us): the
 # caller gives up quietly and the next tick retries. 1 anything else (GH013 from
 # the ruleset, revoked key, missing secret, auth): that never heals by retrying,
@@ -120,7 +126,8 @@ abort_pr() {
 # status: `verdict` is the LAST job of ci.yml and appears only when the CI ends, 20-40 min later), and once in the queue
 # its group must show a merge_group run: otherwise the PR is taken out, closed, exit 4.
 enqueue_and_wait() {
-  local subject branch pr state sha deadline now head sha_head seen_verdict=0 queued_at="" guard_s start
+  local subject branch pr state sha deadline now head sha_head="" seen_verdict=0 queued_at="" guard_s start
+  local run_id attempt conclusion reran=""
   guard_s=$(( ${BOT_PUSH_GUARD_MIN:-15} * 60 ))
   subject="$(git log -1 --format=%s)"
   subject="${subject% \[skip ci\]}"
@@ -167,6 +174,25 @@ enqueue_and_wait() {
       fi
     fi
     if [ "$seen_verdict" = 1 ]; then
+      # Only ci.yml carries the required check; other pull_request workflows do not count.
+      read -r run_id attempt conclusion <<< "$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?head_sha=$sha_head&event=pull_request" \
+        --jq '.workflow_runs[0] // empty | select(.status == "completed") | "\(.id) \(.run_attempt) \(.conclusion)"' 2>/dev/null || true)"
+      case "${conclusion:-}" in
+        failure|timed_out|cancelled|startup_failure)
+          if [ "$attempt" -gt 1 ]; then
+            abort_pr "$pr" "$branch" "CI is red ($conclusion) after a re-run of the failed jobs."
+            return 4
+          fi
+          # The API can still show the old attempt for a poll or two: ask only once.
+          if [ "$reran" != "$run_id" ]; then
+            if ! gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/$run_id/rerun-failed-jobs" >/dev/null 2>&1; then
+              abort_pr "$pr" "$branch" "CI is red ($conclusion) and the re-run was refused (token needs actions: write?)."
+              return 4
+            fi
+            reran="$run_id"
+            echo "::warning::release bump PR #$pr: CI is red ($conclusion), failed jobs re-run once."
+          fi ;;
+      esac
       if [ "$(gh pr view "$pr" --json isInMergeQueue --jq .isInMergeQueue 2>/dev/null || echo false)" = "true" ]; then
         [ -z "$queued_at" ] && queued_at="$now"
         head="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs?event=merge_group&per_page=100" \

@@ -1,8 +1,10 @@
 import type { Server } from "bun";
 import type { WSData } from "../types";
-import { NATIVE_EXECUTOR_PARAM, NATIVE_HOST_PARAM } from "../../shared/browser-ws-messages";
+import { type BackgroundHostKind, BACKGROUND_HOST_PARAM, NATIVE_EXECUTOR_PARAM, NATIVE_HOST_PARAM } from "../../shared/browser-ws-messages";
 import { VOICE_BRIDGE_PATH } from "../services/voice-call/config";
 import { inflatesFragmentsBadly } from "./ws-compression";
+import { isDesktopShellOrigin } from "./auth-gate";
+import { isViaTunnel } from "./tunnel";
 
 /** How much of a `?client=` we keep: enough for a uuid, not enough to be a payload. */
 const CLIENT_ID_MAX = 64;
@@ -21,6 +23,11 @@ function paneClientId(params: URLSearchParams): string | null {
   if (!raw) return null;
   const clean = raw.slice(0, CLIENT_ID_MAX);
   return /^[A-Za-z0-9_-]+$/.test(clean) ? clean : null;
+}
+
+function backgroundHostKind(params: URLSearchParams): BackgroundHostKind | undefined {
+  const kind = params.get(BACKGROUND_HOST_PARAM);
+  return kind === "card" || kind === "filed" ? kind : undefined;
 }
 
 /** null means this is not a WebSocket route; undefined means upgraded. */
@@ -42,6 +49,7 @@ export function upgradeWebSocket(
       browserContextId,
       clientId: paneClientId(params),
       expectsExecutor: params.get(NATIVE_EXECUTOR_PARAM) === "1",
+      backgroundHost: backgroundHostKind(params),
       expectsNativeHost: params.get(NATIVE_HOST_PARAM) === "native",
     };
   } else if (pathname === VOICE_BRIDGE_PATH) {
@@ -53,6 +61,7 @@ export function upgradeWebSocket(
   }
   const data: WSData = {
     id: crypto.randomUUID(), focusedTopicId: null, lastPong: Date.now(), openedAt: Date.now(), remote,
+    desktopShell: !remote && !isViaTunnel(req) && isDesktopShellOrigin(req.headers.get("origin") ?? ""),
     webkitDeflate: inflatesFragmentsBadly(req.headers.get("user-agent")),
     deviceId: identity?.deviceId ?? null, principal: identity?.deviceId ? identity.principal : null, ...target,
   };

@@ -112,6 +112,7 @@ beforeEach(() => {
     loadTopics: () => ({ topics }),
     saveSingleTopic: (t: { id: string }) => { topics[t.id] = t as never; },
     getTopicById: (id: string) => topics[id] ?? null,
+    topicIdsInProject: (path: string) => Object.values(topics as Record<string, { id: string; projectPath?: string }>).filter((t) => t.projectPath === path).map((t) => t.id),
     worktreeStore: { list: () => [] },
     projectStore: {
       list: () => created,

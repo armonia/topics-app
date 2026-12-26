@@ -30,7 +30,7 @@
     "longtask_ms": 50
   },
   "budget_why": {
-    "dropped_pct": "30, e non il 60 che il ricalcolo automatico proponeva. Il numero sta fra due misure vere, non fra due opinioni: il sano oggi e' 20,7-24,4 su cinque corse, e un rallentamento che RADDOPPIA il costo per frame (16 ms bruciati dentro ogni rAF) porta la misura a 53,3. Con 60 quel raddoppio sarebbe passato verde, cioe' il cancello sarebbe stato cieco proprio alla famiglia di difetti per cui esiste. Con 30 lo prende, e lascia fuori lo scarto fra corsa e corsa.",
+    "dropped_pct": "30 in the CI profile. Healthy pull request runs are not at 0%: 14 green ink-budget jobs on 10 branches dropped 10.45 to 24.69% of the frames (card 56143535), so a ceiling of 10 turned healthy work red. A doubled per frame cost reads about 20%, inside that spread: one run cannot tell it from a healthy one, and this ceiling does not catch it. It catches what goes past the healthy spread.",
     "worst_gap_ms": "150. Il buco cambia da runner a runner (sano 33-83 ms, ciclo da 50 ms 67): non distingue, lo fa il long task (sano 0, prova 9455 ms). Il tetto prende solo gli stalli veri.",
     "longtask_ms": "50. Un long task e' per definizione un blocco sopra i 50 ms: qui il sano e' ZERO in tutte le corse, quindi il primo che compare e' gia' un fatto nuovo."
   },

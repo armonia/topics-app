@@ -27,7 +27,7 @@ import { useWebSocket } from './useWebSocket';
 import { useReconnectCatchUp } from './useReconnectCatchUp';
 import { subscribeLifecycle } from '../lib/wsFrameBus';
 import { useRefMirror } from './useRefMirror';
-import { connectionProgress, describeConnection } from '../lib/connectionProgress';
+import { connectionProgress, describeConnection, OUTAGE_QUIET_MS } from '../lib/connectionProgress';
 
 const g = globalThis as unknown as Record<string, unknown>;
 
@@ -409,18 +409,19 @@ describe('the connection phases, driven through the real hook', () => {
 
   test('boot, drop, offline after 10 s of failed retries, resync, back', () => {
     const h = mount(React.createElement(Probe));
-    // The first dial stays quiet for BOOT_QUIET_MS, then is named.
+    // The first dial stays quiet for OUTAGE_QUIET_MS, then is named.
     expect(describeConnection(connectionProgress.get(), Date.now() + 60_000)?.phase).toBe('connecting');
     socket[0]!.apri();
     expect(phase(), 'a healthy boot shows nothing').toBeNull();
     socket[0]!.consegna({ type: 'welcome', clientId: 'c1', serverVersion: '2.4.0' });
     socket[0]!.consegna({ type: 'ui-state:init', data: {}, meta: {} });
 
-    // The drop is visible at once: no grace period.
+    // The drop is named once it has outlived the quiet time.
     const droppedAt = orologio;
     socket[0]!.readyState = SocketFinta.CLOSED;
     socket[0]!.onclose?.();
-    expect(phase()).toBe('reconnecting');
+    expect(phase()).toBeNull();
+    expect(describeConnection(connectionProgress.get(), droppedAt + OUTAGE_QUIET_MS)?.phase).toBe('reconnecting');
 
     // Retries under 10 s each must not keep pushing «offline» away.
     for (let i = 1; i <= 4; i++) {
@@ -453,6 +454,7 @@ describe('the connection phases, driven through the real hook', () => {
     socket[0]!.consegna({ type: 'server:restarting' });
     socket[0]!.readyState = SocketFinta.CLOSED;
     socket[0]!.onclose?.();
+    orologio += OUTAGE_QUIET_MS;
     expect(phase()).toBe('serverRestarting');
     h.unmount();
   });
@@ -476,6 +478,7 @@ describe('the connection phases, driven through the real hook', () => {
     connectionProgress.offline();
     connectionProgress.retryNow();
     expect(socket.length).toBe(2);
+    orologio += OUTAGE_QUIET_MS;
     expect(phase()).toBe('reconnecting');
     h.unmount();
   });

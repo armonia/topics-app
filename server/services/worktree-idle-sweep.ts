@@ -63,6 +63,9 @@ import { isWorktreeJunk, realDirtPaths } from "./worktree-junk";
 import { directorySizeBytes, parseSlimSkip, slimWorktree, type SlimResult } from "./worktree-slim";
 import { findOwnIgnoredFile, type OwnIgnoredResult } from "../lib/own-ignored-file";
 import { defaultRunGit } from "./own-commits";
+import { salvageCheckout } from "./worktree-gc-salvage";
+import type { CleanupGate } from "./cleanup-gate";
+import { topicsHome } from "./daemon-state";
 import { OWNER_LOCK_PREFIX, lockOwned, lockedByTopics, readLockOffDisk, unlockOwned } from "./worktree-owner";
 
 const HOUR_MS = 3_600_000;
@@ -128,7 +131,8 @@ export type SkipReason =
   | "card-probe-failed"
   | "active-card"
   | "not-on-origin"
-  | "own-ignored-file";
+  | "own-ignored-file"
+  | "not-fully-saved";
 
 export interface IdleFacts {
   path: string;
@@ -503,11 +507,14 @@ export interface SweepReport {
   apply: boolean;
   policy: IdlePolicy;
   worktrees: number;
-  removed: { count: number; bytes: number; paths: string[] };
+  /** `inTrashBytes`: the part of `bytes` that only moved to the Trash, so it is not in `freedBytes`. */
+  removed: { count: number; bytes: number; inTrashBytes?: number; paths: string[] };
   /** `cargoCleaned`: how many of `dirs` were cargo `target` folders emptied by `cargo clean`. */
   slimmed: { worktrees: number; dirs: number; bytes: number; cargoCleaned: number };
-  /** removed.bytes + slimmed.bytes. */
+  /** removed.bytes (less what only moved to the Trash) + slimmed.bytes. */
   freedBytes: number;
+  /** Folders the cleanup gate kept, each with its reason. */
+  unsaved?: Array<{ path: string; reason: string }>;
   /** Worktrees left alone, by reason. */
   skipped: Partial<Record<SkipReason, number>>;
   /** Worktrees idle past the removal threshold that were slimmed but kept, by reason. */
@@ -519,6 +526,16 @@ export interface SweepReport {
 
 export interface SweepDeps extends FactsContext {
   apply: boolean;
+  /**
+   * `worktree_gc_mode` is `list`: the round only counts, whatever `apply` says. Required, and
+   * asked again before every folder, so that no caller can forget it and a switch mid-round holds.
+   */
+  listOnly: () => boolean;
+  /**
+   * The cleanup gate (`cleanup-gate.ts`): asked before a folder is touched and again right before it goes, and the one
+   * that takes it away. In `saved` a kept worktree stays whole, not slimmed.
+   */
+  gate?: CleanupGate;
   /**
    * Regenerable folders of one worktree; default `slimWorktree` with `dist` next to
    * a package.json and cargo's `target` emptied by `cargo clean` (rm without cargo).
@@ -575,14 +592,17 @@ export async function runIdleSweep(entries: readonly WorktreeEntry[], deps: Swee
   const probeOpenPaths = deps.probeOpenPaths ?? openPathsProbe;
   const env = deps.env ?? process.env;
   const off = idleSweepOffReason(env, deps.switchDir ?? sweepReportDir(env));
+  // A caller that says nothing gets the harmless answer.
+  const acts = (): boolean => deps.apply && deps.listOnly?.() === false;
   const report: SweepReport = {
-    version: 1, startedAt: new Date(deps.now).toISOString(), off, finishedAt: "", apply: deps.apply, policy: deps.policy,
+    version: 1, startedAt: new Date(deps.now).toISOString(), off, finishedAt: "", apply: acts(), policy: deps.policy,
     worktrees: entries.length, removed: { count: 0, bytes: 0, paths: [] }, slimmed: { worktrees: 0, dirs: 0, bytes: 0, cargoCleaned: 0 },
     freedBytes: 0, skipped: {}, removalBlocked: {}, flagged: [], errors: [],
   };
 
   const doSlim = async (e: WorktreeEntry): Promise<void> => {
-    if (!deps.apply) { report.slimmed.worktrees++; return; }
+    if (deps.gate?.savedOnly()) return;
+    if (!acts()) { report.slimmed.worktrees++; return; }
     const r = await slim(e.path);
     if (r.removed.length > 0) {
       report.slimmed.worktrees++;
@@ -616,7 +636,7 @@ export async function runIdleSweep(entries: readonly WorktreeEntry[], deps: Swee
         if (d.blocked) bump(report.removalBlocked, d.blocked);
         await doSlim(e);
       } else {
-        if (!deps.apply) { report.removed.count++; report.removed.paths.push(e.path); continue; }
+        if (!acts()) { report.removed.count++; report.removed.paths.push(e.path); continue; }
         // Ask again right before: the git facts first, and lsof LAST, so that nothing slow sits between
         // the answer that clears the folder and the removal (a session may have walked in meanwhile).
         const bytes = await directorySizeBytes(e.path);
@@ -626,9 +646,25 @@ export async function runIdleSweep(entries: readonly WorktreeEntry[], deps: Swee
           else if (again.action === "slim" && again.blocked) bump(report.removalBlocked, again.blocked);
           continue;
         }
+        // Before anything is stopped or written for it: a folder in use, or not saved in full, is left as it is.
+        const folder = { path: e.path, repo: e.repo, branch: e.branch };
+        const stays = (why: string | null | undefined): boolean => {
+          if (why) { bump(report.skipped, "not-fully-saved"); (report.unsaved ??= []).push({ path: e.path, reason: why }); }
+          return !!why;
+        };
+        const notSaved = async (): Promise<boolean> => stays(await deps.gate?.unsaved(folder));
+        if (await notSaved()) continue;
         let real = e.path;
         try { real = realpathSync(e.path); } catch { /* listed path only */ }
-        if (deps.stopInside) await deps.stopInside([e.path, real]);
+        // Saved first: when it cannot be, nobody inside is stopped for a folder that stays.
+        let unsaved = await salvageCheckout(e.path, e.repo, defaultRunGit);
+        if (!unsaved && deps.stopInside) {
+          await deps.stopInside([e.path, real]);
+          // Again for what they left behind while stopping; it writes nothing when nothing is new.
+          unsaved = await salvageCheckout(e.path, e.repo, defaultRunGit);
+        }
+        if (unsaved) { report.errors.push({ path: e.path, message: unsaved }); continue; }
+        if (await notSaved()) continue;
         if (ownedLock) {
           if (!(await unlockOwned(defaultRunGit, e.repo, e.path, (current) => current.lockReason === ownedLock))) {
             bump(report.skipped, "locked");
@@ -640,10 +676,13 @@ export async function runIdleSweep(entries: readonly WorktreeEntry[], deps: Swee
         if (fresh === null) { bump(report.skipped, "process-probe-failed"); continue; }
         if (openInside(fresh, [e.path, real])) { bump(report.skipped, "open-process"); continue; }
         if (deps.beforeRemove && !deps.beforeRemove(e)) continue;
-        if (await remove(e)) {
+        const byGate = deps.gate && !deps.remove;
+        if (byGate && stays(await deps.gate!.remove(folder))) continue;
+        if (byGate || await remove(e)) {
           restoreLock = null;
           report.removed.count++;
           report.removed.bytes += bytes;
+          if (byGate) report.removed.inTrashBytes = (report.removed.inTrashBytes ?? 0) + bytes;
           report.removed.paths.push(e.path);
           log(`removed ${e.path} (${bytes} bytes), branch ${e.branch ?? "(detached)"} kept`);
         } else {
@@ -659,14 +698,14 @@ export async function runIdleSweep(entries: readonly WorktreeEntry[], deps: Swee
       }
     }
   }
-  report.freedBytes = report.removed.bytes + report.slimmed.bytes;
+  report.freedBytes = report.removed.bytes - (report.removed.inTrashBytes ?? 0) + report.slimmed.bytes;
   report.finishedAt = new Date().toISOString();
   return report;
 }
 
 /** Where the rounds leave their report: `TOPICS_WORKTREE_SWEEP_DIR`, else `~/.topics/worktree-sweep`. */
 export function sweepReportDir(env: NodeJS.ProcessEnv = process.env): string {
-  return env.TOPICS_WORKTREE_SWEEP_DIR || join(homedir(), ".topics", "worktree-sweep");
+  return env.TOPICS_WORKTREE_SWEEP_DIR || join(topicsHome(env), "worktree-sweep");
 }
 
 /** `last.json` (replaced whole, never half-written) and one line appended to `history.jsonl`. */
@@ -688,7 +727,7 @@ export function summarizeSweep(r: SweepReport): string {
   if (r.off) return `idle sweep switched off (${r.off}): ${r.worktrees} worktrees, nothing touched`;
   return [
     `idle sweep${r.apply ? "" : " (dry run)"}: ${r.worktrees} worktrees, idle > ${r.policy.removeAfterDays} d removes, > ${r.policy.slimAfterHours} h slims`,
-    `  removed ${r.removed.count} (${mb(r.removed.bytes)}), slimmed ${r.slimmed.worktrees} worktrees / ${r.slimmed.dirs} folders (${mb(r.slimmed.bytes)}, ${r.slimmed.cargoCleaned} by cargo clean), freed ${mb(r.freedBytes)}`,
+    `  removed ${r.removed.count} (${mb(r.removed.bytes)}${r.removed.inTrashBytes ? `, ${mb(r.removed.inTrashBytes)} of it in the Trash: free only once emptied, and Topics never empties it` : ""}), slimmed ${r.slimmed.worktrees} worktrees / ${r.slimmed.dirs} folders (${mb(r.slimmed.bytes)}, ${r.slimmed.cargoCleaned} by cargo clean), freed ${mb(r.freedBytes)}`,
     `  skipped: ${counts(r.skipped)}`,
     `  slimmed but kept: ${counts(r.removalBlocked)}`,
     `  flagged (commits not published): ${r.flagged.length}${r.flagged.map((f) => `\n    ${f.path} ${f.branch ?? "(detached)"}`).join("")}`,

@@ -13,7 +13,7 @@ import { mount } from '../../test/reactHarness';
 import { attentionActions, useAttentionStore } from '../../state/attention';
 import { chromeAttentionSubjects } from '../../state/attentionTotal';
 import { inboxModel } from '../../lib/inboxModel';
-import { BoardTileCounts } from '../Sidebar/BoardTileCounts';
+import { BoardTileBadge } from '../Sidebar/BoardTileCounts';
 import { setBoardTasks, __resetBoardTasks } from '../../lib/boardTasksStore';
 import { TabSlot } from './TabSlot';
 import { PendingActionProvider } from '../../contexts/PendingActionContext';
@@ -48,14 +48,12 @@ test('one card in review and one parked: the general board tab says 2, as the in
   expect(chromeAttentionSubjects(rows, {}, []).length).toBe(2);
 });
 
-/** The number the Board row draws on its first count (`board-count-review`), or null. */
+/** The number the Board tile's badge draws (`board-count-review`), or null. */
 function boardRowNumber(): string | null {
-  const h = mount(<BoardTileCounts />);
+  const h = mount(<BoardTileBadge className="" />);
   const host = h.last().hosts.find((n) => n.props['data-testid'] === 'board-count-review');
   h.unmount();
-  if (!host) return null;
-  const children = host.props.children;
-  return String(Array.isArray(children) ? children[children.length - 1] : children);
+  return host ? String(host.props['data-notification-count']) : null;
 }
 
 test('the Board row in the sidebar says 2 too, and 1 once the parked card is put back in the queue', () => {

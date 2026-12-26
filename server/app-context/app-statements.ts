@@ -105,10 +105,12 @@ export function createAppStatements({ db }: { db: Database }) {
     // `parent_id`. ON CONFLICT DO UPDATE mutates the row in place — no
     // delete, no cascade. Guarded by utils-topic-save.test.ts.
     insertTopic: db.prepare(`
-      INSERT INTO topics (id, name, slug, parent_id, session_key, color, icon, system_prompt, project_path, sort_order, autonomy_level, provider, model, topics_routing, effort, fast_mode, muted, worktree_id, initial_message, standalone, listed, mcp_policy, browser_state, archived, created_at, updated_at)
-      VALUES ($id, $name, $slug, $parent_id, $session_key, $color, $icon, $system_prompt, $project_path, $sort_order, $autonomy_level, $provider, $model, $topics_routing, $effort, $fast_mode, $muted, $worktree_id, $initial_message, $standalone, $listed, $mcp_policy, $browser_state, $archived, $created_at, $updated_at)
+      INSERT INTO topics (id, name, name_source, name_rounds, slug, parent_id, session_key, color, icon, system_prompt, project_path, sort_order, autonomy_level, permission_policy, provider, model, topics_routing, effort, fast_mode, muted, worktree_id, initial_message, standalone, listed, mcp_policy, browser_state, archived, created_at, updated_at)
+      VALUES ($id, $name, $name_source, $name_rounds, $slug, $parent_id, $session_key, $color, $icon, $system_prompt, $project_path, $sort_order, $autonomy_level, $permission_policy, $provider, $model, $topics_routing, $effort, $fast_mode, $muted, $worktree_id, $initial_message, $standalone, $listed, $mcp_policy, $browser_state, $archived, $created_at, $updated_at)
       ON CONFLICT(id) DO UPDATE SET
         name = excluded.name,
+        name_source = excluded.name_source,
+        name_rounds = excluded.name_rounds,
         slug = excluded.slug,
         parent_id = excluded.parent_id,
         session_key = excluded.session_key,
@@ -118,6 +120,7 @@ export function createAppStatements({ db }: { db: Database }) {
         project_path = excluded.project_path,
         sort_order = excluded.sort_order,
         autonomy_level = excluded.autonomy_level,
+        permission_policy = excluded.permission_policy,
         provider = excluded.provider,
         model = excluded.model,
         topics_routing = excluded.topics_routing,
@@ -196,7 +199,8 @@ export function createAppStatements({ db }: { db: Database }) {
       `SELECT id, parent_id, branch_index, partial, role FROM messages WHERE session_key = ? ORDER BY sort_order ASC`,
     ),
     getContextEnvelopeIds: db.prepare(
-      `SELECT id FROM messages WHERE session_key = ?1 AND role = 'user' AND substr(content, 1, length(?2)) = ?2`,
+      `SELECT id FROM messages WHERE session_key = ?1 AND role = 'user'
+         AND EXISTS (SELECT 1 FROM json_each(?2) p WHERE substr(content, 1, length(p.value)) = p.value)`,
     ),
     /** The partial rows of a session only, for the "empty partial" filter. */
     getPartialContents: db.prepare(`SELECT id, content FROM messages WHERE session_key = ? AND partial = 1`),
