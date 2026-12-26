@@ -1,4 +1,5 @@
 /**
+ * @covers RUSTSRV-05
  * The pieces the providers share (`handoff`, `prompt-cache`,
  * `partial-tool-input`, `ask-user-detector`, `background-probes`, the endpoint
  * sync) against `src/openai`, on the same inputs.

@@ -1,4 +1,5 @@
 /**
+ * @covers RUSTSRV-05
  * The `turn` area of the Rust port against Bun's own functions, on the same
  * inputs: the cases of `server/providers/claude/*.test.ts` for these files, the
  * recorded CLI sessions, and generated line sequences.

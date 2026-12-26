@@ -1,4 +1,5 @@
 /**
+ * @covers RUSTSRV-05
  * Whole turns: `CodexProvider` of Bun and of Rust drive the same fake `codex`
  * CLI, on two homes with the same content. Events, stored thread ids, forks and
  * the argv and prompt each process received must be equal.

@@ -1,4 +1,5 @@
 /**
+ * @covers RUSTSRV-05
  * The `session` area in Rust against Bun's own code.
  *
  *  1. Bun's test files of the area run again with `bun test --preload` of THIS

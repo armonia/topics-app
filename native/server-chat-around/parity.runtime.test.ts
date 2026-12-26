@@ -1,4 +1,5 @@
 /**
+ * @covers RUSTSRV-05
  * The runtime helpers in Rust against the Bun modules, on the same inputs.
  *
  *   cargo build --release --manifest-path native/server-chat-around/Cargo.toml
