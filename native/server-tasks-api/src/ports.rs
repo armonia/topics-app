@@ -356,6 +356,8 @@ ports! {
     fn list_picker_projects(known_dirs);
     /// `familyLinks(loadFamilyRows(db))`.
     fn project_families();
+    /// `loadOrphanedMembers(db)`: folder boards whose live parent is archived.
+    fn orphaned_members();
     fn canonical_board_id_for_path(path);
     fn canonical_project_store_id(project_id);
     fn check_dispatch_machine(machine_id, project_path);
