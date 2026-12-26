@@ -130,10 +130,14 @@ impl Neighbours {
     pub fn gc_settings(&self) -> wt::GcSettings {
         let settings = self.settings();
         let foreign = settings.gc_foreign.as_deref().filter(|m| wt::GC_FOREIGN_MODES.contains(m)).unwrap_or(wt::DEFAULT_GC_FOREIGN_MODE);
-        // A failed read is not "never set": the environment does not decide then.
-        let stored = self.db.read_blocking(|c| Ok(get_app_settings(c))).map_or(Some("list".to_owned()), |s| s.worktree_gc_mode);
+        // `saved_only` is the rule that was chosen, also while a round may only
+        // list: the preview judges by it.
+        let cleanup = super::gate::cleanup_mode_now(&self.db);
         wt::GcSettings {
-            list_only: wt::resolve_worktree_gc_mode(stored.as_deref(), &process_env) == wt::GcMode::List,
+            list_only: cleanup.mode == wt::GcMode::List,
+            saved_only: cleanup.chosen == wt::GcMode::Saved,
+            held: cleanup.held,
+            first_round: cleanup.first_round,
             abandon_days: self.abandon_days(),
             gc_foreign: if foreign == "off" { wt::GcForeign::Off } else { wt::GcForeign::Merged },
             max_per_project: clamp_into(settings.worktree_max_per_project.as_ref().and_then(Value::as_f64), wt::MAX_PER_PROJECT) as usize,

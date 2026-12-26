@@ -8,8 +8,9 @@ use std::path::Path;
 use serde::Serialize;
 
 use super::decide::MIN_REMOVAL_AGE_MS;
+use super::gate::TrashDoor;
 use super::disk::{canonical_text, inside};
-use super::ledger::{list_quarantine, mark_folder_owned, purge_quarantine_unless, slug_and_name};
+use super::ledger::{list_quarantine, mark_folder_owned, purge_quarantine, slug_and_name};
 use super::root_gc::*;
 use crate::api::git;
 use crate::lifecycle::{read_lock_off_disk, ListedWorktree};
@@ -31,6 +32,11 @@ pub struct RootPass<'a> {
     pub quarantine_days: i64,
     pub abandon_days: f64,
     pub now_ms: i64,
+    /// `saved`: a folder without `.git` cannot prove it is saved, so nothing is
+    /// quarantined, purged or pruned.
+    pub saved_only: bool,
+    /// An expired quarantine goes here, and stays where there is none.
+    pub trash: Option<TrashDoor>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -131,7 +137,7 @@ impl RootPass<'_> {
         for entry in &plan {
             let done = match entry.verdict.action {
                 RootAction::Register => self.register(entry, &g.scanned, &g.listing).map(|done| registered += usize::from(done)),
-                RootAction::Quarantine => {
+                RootAction::Quarantine if !self.saved_only => {
                     ghosts_quarantined += usize::from(self.quarantine(entry, &g.roots));
                     Ok(())
                 }
@@ -141,11 +147,17 @@ impl RootPass<'_> {
                 self.host.log(&format!("[worktree-gc] passata sulla radice, {}: {error}", entry.abs_path));
             }
         }
+        if self.saved_only {
+            return Ok(Some(RootPassResult { scan_ms, registered, ghosts_quarantined, purged: 0, pruned: 0, found: count_root(&plan), locked_by_others }));
+        }
         let days = self.quarantine_days;
         let held = |path: &Path| self.live.held_now(&path.to_string_lossy()).is_some();
-        let purged = g.roots.iter().map(|root| purge_quarantine_unless(Path::new(root), days, self.now_ms, &held).unwrap_or(0)).sum();
+        let purged = self.trash.as_ref().map_or(0, |trash| {
+            let take_away = |path: &Path| trash(path).is_ok();
+            g.roots.iter().map(|root| purge_quarantine(Path::new(root), days, self.now_ms, &take_away, &held)).sum()
+        });
         if purged > 0 {
-            self.host.log(&format!("[worktree-gc] {purged} quarantined folders deleted after {days} days"));
+            self.host.log(&format!("[worktree-gc] {purged} quarantined folders moved to the Trash after {days} days"));
         }
         let row_paths = g.rows.iter().map(|r| canonical_text(&r.abs_path)).collect();
         let (pruned, lifted) = prune_known_repos(&g.listing.by_repo, &row_paths);

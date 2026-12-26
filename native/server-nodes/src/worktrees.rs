@@ -55,6 +55,33 @@ fn parse_policy(body: Option<&Value>) -> Result<(Map<String, Value>, bool), Vec<
     }
 }
 
+/// How much the cleanup may remove: list, saved, remove. Nothing written is
+/// `saved`, Bun's default, and `list` in the environment wins.
+fn gc_reach(settings: &Map<String, Value>, env: Option<&str>) -> u8 {
+    let clean = |raw: &str| raw.trim().to_lowercase();
+    let from_env = env.map(clean).unwrap_or_default();
+    if from_env == "list" {
+        return 0;
+    }
+    match settings.get("worktreeGcMode").and_then(Value::as_str).map_or(from_env, clean).as_str() {
+        "" | "saved" => 1,
+        "remove" => 2,
+        _ => 0,
+    }
+}
+
+/// `worktreeGcModeLoosens`: does the change let the cleanup remove more folders?
+/// Compared without the environment too.
+fn gc_mode_loosens(before: &Map<String, Value>, patch: &Map<String, Value>) -> bool {
+    if !patch.contains_key("worktreeGcMode") {
+        return false;
+    }
+    let mut after = before.clone();
+    after.extend(patch.clone());
+    let env = std::env::var("TOPICS_WORKTREE_GC_MODE").ok();
+    [env.as_deref(), None].iter().any(|env| gc_reach(&after, *env) > gc_reach(before, *env))
+}
+
 /// `currentPolicy`: the values the settings hold, by wire name.
 fn current_policy(settings: &Map<String, Value>) -> Value {
     let fields = FIELDS.iter().map(|(wire, setting)| {
@@ -162,16 +189,17 @@ impl Nodes {
                 }
                 let mut settings = self.host.settings()?;
                 let before = current_policy(&settings);
+                let loosens = gc_mode_loosens(&settings, &patch);
                 if dry_run {
                     settings.extend(patch);
-                    return Ok(json_answer(200, json!({ "ok": true, "dryRun": true, "before": before, "after": current_policy(&settings) })));
+                    return Ok(json_answer(200, json!({ "ok": true, "dryRun": true, "before": before, "after": current_policy(&settings), "gcModeLoosens": loosens })));
                 }
                 // The primary asked the person before sending it; anybody else on this machine is an agent until signed.
                 let from_primary = match call.device().map(str::to_string) {
                     Some(device) => self.read(move |db| Ok(scope::is_node_device(db, &device)))?,
                     None => false,
                 };
-                if patch.get("worktreeGcMode").and_then(Value::as_str) == Some("remove") && !from_primary && !self.host.is_verified_person(call)? {
+                if loosens && !from_primary && !self.host.is_verified_person(call)? {
                     return Ok(json_answer(403, self.host.person_only_body("letting the cleanup remove worktrees")?));
                 }
                 self.host.apply_settings(patch)?;
@@ -179,5 +207,22 @@ impl Nodes {
                 Ok(json_answer(200, json!({ "ok": true, "before": before, "after": current_policy(&self.host.settings()?) })))
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_loosens_the_cleanup_is_the_mode_in_force_not_the_word_remove() {
+        let mode = |v: Value| Map::from_iter([("worktreeGcMode".to_string(), v)]);
+        assert!(gc_mode_loosens(&mode("list".into()), &mode("saved".into())));
+        // Clearing a person's `list` falls back to the default, which removes.
+        assert!(gc_mode_loosens(&mode("list".into()), &mode(Value::Null)));
+        assert!(gc_mode_loosens(&Map::new(), &mode("remove".into())));
+        assert!(!gc_mode_loosens(&Map::new(), &mode("saved".into())));
+        assert!(!gc_mode_loosens(&mode("remove".into()), &mode("list".into())));
+        assert!(!gc_mode_loosens(&mode("list".into()), &Map::new()));
     }
 }

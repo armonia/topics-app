@@ -13,6 +13,7 @@ use topics_server_core::Db;
 use topics_server_core::js;
 
 use super::disk::{exists, inside, quiet_git, real_text, Env, DAY_MS};
+use super::gate::{CleanupGate, KeptFolder};
 use super::idle::*;
 use super::idle_sweep::*;
 use super::processes::{open_paths_probe, stop_processes_inside};
@@ -48,6 +49,8 @@ pub struct SessionReap<'a> {
     /// The processes of the machine: `lsof` unless a test says otherwise.
     pub open_paths: &'a dyn Fn() -> Option<Vec<String>>,
     pub stop_inside: &'a dyn Fn(&[String]),
+    /// The cleanup gate: asked before each folder; the round leaves its report there.
+    pub gate: Option<&'a CleanupGate>,
 }
 
 /// The probe and the stop of production.
@@ -282,6 +285,7 @@ impl SessionReap<'_> {
                 unlock_topics_locks: true,
                 env: self.env,
                 switch_dir: Some(dir),
+                gate: self.gate,
             },
         );
         let removed = report.removed.count > 0;
@@ -295,6 +299,9 @@ impl SessionReap<'_> {
         }
         if let Some(reason) = round.late_keep.take() {
             return Err(reason);
+        }
+        if let Some(kept) = report.unsaved.first() {
+            return Err(kept.reason.clone());
         }
         if !report.flagged.is_empty() {
             return Err("unpublished-commits".into());
@@ -310,16 +317,24 @@ impl SessionReap<'_> {
     pub fn round(&self) -> (usize, usize) {
         let (mut removed, mut kept) = (0, 0);
         let mut reasons: Vec<(String, usize)> = Vec::new();
+        let mut folders: Vec<KeptFolder> = Vec::new();
+        if let Some(gate) = self.gate {
+            gate.begin();
+        }
         for path in self.finished_session_paths() {
             let Some(reason) = self.reap(&path).reason else {
                 removed += 1;
                 continue;
             };
             kept += 1;
+            folders.push(KeptFolder { path, reason: reason.clone() });
             match reasons.iter_mut().find(|(known, _)| *known == reason) {
                 Some(entry) => entry.1 += 1,
                 None => reasons.push((reason, 1)),
             }
+        }
+        if let Some(gate) = self.gate {
+            gate.report(&reasons, &folders);
         }
         let listed: Vec<String> = reasons.iter().map(|(reason, n)| format!("{reason} {n}")).collect();
         let why = if kept > 0 { format!(" ({})", listed.join(", ")) } else { String::new() };

@@ -125,3 +125,34 @@ fn the_store_and_the_readers_answer_on_the_engine_thread() {
         assert!(host.archive_topic("t1").is_err());
     });
 }
+
+#[test]
+fn a_card_running_on_another_computer_stops_neither_the_dispatcher_nor_that_card() {
+    let folder = folder();
+    // Leaked: `start` keeps the first runtime it sees for the whole process, and
+    // the other tests reach the database through it.
+    let server: &'static _ = Box::leak(Box::new(tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap()));
+    let _entered = server.enter();
+    let app = app(&folder);
+    sql(
+        &app,
+        "INSERT INTO machines (id, name, hostname, arch, platform, daemon_version, last_heartbeat_at, last_seen_at, base_url, created_at, updated_at) VALUES ('far', 'far', 'far.invalid', 'arm64', 'darwin', '1', 'x', 'x', 'http://far.invalid', 'x', 'x');
+         INSERT INTO tasks (id, project_id, text, status, dispatch_state, machine_id, created_at, updated_at) VALUES
+           ('far-card', 'b', 'there', 'in_progress', 'working', 'far', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
+           ('here-card', 'b', 'here', 'in_progress', 'working', NULL, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+    );
+    crate::wire::dispatcher::start(&app);
+    let handle = app.services.find::<topics_server_dispatcher::engine::Handle>().expect("the dispatcher starts");
+
+    let host = DispatcherHost { app: app.clone() };
+    {
+        use topics_server_dispatcher::api::Dispatch;
+        server.block_on(handle.reconcile(true));
+    }
+    // The orphan of this computer is recovered; the card of the other one is as it was.
+    assert_eq!(card(&host, "here-card")["status"], "todo");
+    let far = card(&host, "far-card");
+    assert_eq!((far["status"].as_str(), far["dispatchState"].as_str(), far["machineId"].as_str()), (Some("in_progress"), Some("working"), Some("far")), "{far}");
+    // A turn that ends photographs the delivery through this port.
+    assert!(host.capture_delivery("here-card").is_some());
+}
