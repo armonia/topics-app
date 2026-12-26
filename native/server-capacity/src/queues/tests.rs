@@ -414,6 +414,40 @@ fn heavy_commands_are_recognised_on_every_path() {
     for c in ["ls -la", "git status", "echo next developer", "colima status", "cargo fmt", "tsc --lsp", "cat package.json"] {
         assert!(!is_heavy_command(c), "{c}");
     }
+    // A heavy command named in a text the program only reads or writes.
+    for c in [
+        r##"git grep "cargo test""##,
+        "rg 'cargo test' .",
+        r##"git commit -m "fix cargo test""##,
+        r##"cd app && git grep -n "bun test" -- .github | head -20"##,
+        r##"board-card "cargo test waits in the line""##,
+        r##"echo "run bun test later" > notes.md"##,
+        r##"x=$(grep -c "bun test" package.json)"##,
+        r##"sed -i "s/bun test/bun run test/" README.md"##,
+        "cat > notes.md <<'EOF'\nRun cargo test first.\nEOF",
+        r##"git commit -m "$(cat <<'EOF'
+fix: cargo test waits
+EOF
+)""##,
+    ] {
+        assert!(!is_heavy_command(c), "{c}");
+    }
+    // The same text where something runs it.
+    for c in [
+        r##"bash -c "cargo test""##,
+        r##"ssh host "cargo test""##,
+        r##"offload "cargo test""##,
+        r##"node -e "require('child_process').execSync('bun test')""##,
+        r##"echo "bun test" | sh"##,
+        r##"git rebase -x "bun test" main"##,
+        r##"echo "$(bun test)""##,
+        r##"bash -c "$(echo 'bun test')""##,
+        "bash <<'EOF'\ncargo test\nEOF",
+        "cat > run.sh <<'EOF'\nbun test\nEOF\nbash run.sh",
+        r##"git grep "x" && cargo test"##,
+    ] {
+        assert!(is_heavy_command(c), "{c}");
+    }
     assert_eq!(heavy_label("  bun\n\ttest   x "), "bun test x");
 }
 

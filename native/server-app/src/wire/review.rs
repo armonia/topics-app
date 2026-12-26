@@ -641,8 +641,9 @@ impl cp::ReviewDesk for ReviewHost {
         let (host, task) = (self.clone(), task_id.to_string());
         Box::pin(async move { host.desk(move |desk| desk.capture_delivery(&task)).await? })
     }
-    fn node_measure(&self, _task_id: &str) -> cp::BoxFuture<Result<(), String>> {
-        Box::pin(async { refuse("server-landing::LandingDesk::measure_node_delivery") })
+    fn node_measure(&self, task_id: &str) -> cp::BoxFuture<Result<(), String>> {
+        let (host, task) = (self.clone(), task_id.to_string());
+        Box::pin(async move { host.desk(move |desk| desk.measure_node_delivery(&task)).await? })
     }
     fn bounce_red(&self, project_id: &str, task_id: &str) -> cp::BoxFuture<Result<bool, String>> {
         let (phase, project, task) = (self.phase(), project_id.to_string(), task_id.to_string());
@@ -1895,15 +1896,10 @@ pub fn router(_app: &Arc<App>) -> Router<Ctx> {
     Router::new()
 }
 
-/// Said once at start: the watchers Bun arms for this area that stay off here.
-const NOT_ARMED: &str = "[review] not armed: the measure of a node's delivery (not wired: server-worktrees::NodeCheckouts)";
-
 /// How often the `running` lights of rounds the gate no longer has are looked for.
 const LIGHTS_EVERY: Duration = Duration::from_secs(30);
 
 pub fn start(app: &Arc<App>) {
-    static SAID: std::sync::Once = std::sync::Once::new();
-    SAID.call_once(|| eprintln!("{NOT_ARMED}"));
     clear_dead_lights(app);
     arm_orphan_sweep(app, ORPHAN_SWEEP_DELAY);
     arm_idle_sweep(app);
