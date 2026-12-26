@@ -191,7 +191,8 @@ export function phonePageCases(): void {
       await openChat(page, "window");
       await marker(page, "window").tap();
       await expect(phonePage(page).getByText(/direct video|video diretto/i)).toBeVisible({ timeout: 15_000 });
-      await expect(phonePage(page).getByTestId("browser-video-gave-up")).toBeVisible({ timeout: 15_000 });
+      // A piece of news, not an error: the page is there.
+      await expect(phonePage(page).getByTestId("browser-video-gave-up")).toHaveAttribute("role", "status", { timeout: 15_000 });
       await expect(mirror(page).locator("#heading")).toHaveText("Agent control fixture", { timeout: 15_000 });
     });
   });
