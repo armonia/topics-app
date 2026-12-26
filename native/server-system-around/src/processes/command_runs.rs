@@ -140,6 +140,8 @@ pub fn latest_runs(db: &Connection, session_key: &str, message_id: &str) -> Resu
 pub struct RegistryRow {
     pub process_id: String,
     pub stopped: bool,
+    /// Stopped because the person refused the administrator password.
+    pub cancelled: bool,
     pub exit_code: Option<i64>,
     pub completed_at: Option<String>,
     pub output: Vec<String>,
@@ -173,7 +175,9 @@ impl CommandRuns {
     }
 
     pub fn close_registry_run(&mut self, db: &Connection, frames: &dyn FramePort, row: &RegistryRow, now: i64) {
-        let status = if row.stopped {
+        let status = if row.cancelled {
+            "cancelled"
+        } else if row.stopped {
             "stopped"
         } else {
             match row.exit_code {
@@ -192,7 +196,8 @@ impl CommandRuns {
                     ended_at = last;
                 }
             }
-            let exit_code = if status == "done" || status == "error" { row.exit_code } else { None };
+            // A refusal on the Mac keeps its code: the chat words it differently.
+            let exit_code = if matches!(status, "done" | "error" | "cancelled") { row.exit_code } else { None };
             let end = RunEnd { status: status.into(), exit_code, ended_at, output, dropped_lines };
             if !close_run(db, &row.process_id, &end)? {
                 return Ok(());
@@ -222,6 +227,7 @@ impl CommandRuns {
         let row = RegistryRow {
             process_id: run.process_id.clone(),
             stopped: false,
+            cancelled: false,
             exit_code: files.read_exit_code(&run.exit_path),
             completed_at: Some(files.ended_while_away(&run.exit_path, &run.log_path, &run.started_at)),
             output: lines,

@@ -161,6 +161,7 @@ impl Driver {
                     topic_id: a["topic"].as_str().map(str::to_string),
                     wake: a["wake"].as_bool().unwrap_or(false),
                     origin: a["origin"].as_str().map(str::to_string),
+                    extra_env: Vec::new(),
                 };
                 match self.commands.start_command_process(&self.db, input) {
                     Ok(Some(started)) => json!({ "processId": started.process_id, "pid": started.pid, "wake": started.wake, "name": started.script_name }),

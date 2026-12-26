@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use axum::body::Bytes;
 use axum::extract::{Path as Segments, RawQuery};
+use axum::http::{HeaderMap, Uri};
 use axum::response::Response;
 use axum::routing::{get, post};
 use axum::Router;
@@ -17,12 +18,12 @@ use topics_server_core::rusqlite::{Connection, OptionalExtension};
 use topics_server_core::{dirs, js, paths, Ctx, Db, Reply, Role};
 use topics_server_fleet::api::commands::*;
 use topics_server_fleet::api::processes as machine;
-use topics_server_system_around::api::{latest_runs, ListenAddress};
+use topics_server_system_around::api::{latest_runs, CommandRun, ListenAddress};
 use topics_server_system_around::housekeeping::log_buffer;
 use topics_server_system_around::processes::{command_runs, command_services, ports::CommandFilesPort};
 
 use super::host::{block, guard, Frames, WireHost};
-use super::{loops, Fleet};
+use super::{loops, password, Fleet};
 use crate::App;
 
 const SCRIPTS_CACHE_MS: i64 = SCRIPTS_CACHE_TTL as i64;
@@ -36,6 +37,7 @@ struct State {
     port: u16,
     /// The checkout or bundle the server runs from.
     root: std::path::PathBuf,
+    app: Arc<App>,
 }
 
 fn failed(status: u16, message: impl std::fmt::Display) -> Response {
@@ -430,6 +432,7 @@ async fn run_command(state: State, session: String, bytes: Bytes) -> Response {
             session_key: session,
             wake: body["wake"] != Value::Bool(false),
             origin: None,
+            extra_env: Vec::new(),
         };
         match state.own.read_blocking(|db| Ok(state.commands().start_command_process(db, input))) {
             Ok(Ok(Some(s))) => Reply::json(json!({ "processId": s.process_id, "scriptName": s.script_name, "pid": s.pid, "startedAt": s.started_at, "wake": s.wake })),
@@ -479,7 +482,7 @@ fn agent_workspace(state: &State, session: &str) -> String {
 }
 
 /// `GET .../command-runs`: a run the registry lost is closed from its files.
-async fn command_runs_list(ctx: Ctx, state: State, session: String, query: Option<String>) -> Response {
+async fn command_runs_list(ctx: Ctx, state: State, session: String, query: Option<String>, headers: HeaderMap) -> Response {
     if let Some(refusal) = guest(&ctx) {
         return refusal;
     }
@@ -495,9 +498,33 @@ async fn command_runs_list(ctx: Ctx, state: State, session: String, query: Optio
             }
         }
         match runs() {
-            Some(Ok(listed)) => Reply::json(json!({ "runs": listed })),
+            Some(Ok(listed)) => Reply::json(json!({ "runs": listed.iter().map(|run| listed_run(&state, &headers, run)).collect::<Vec<_>>() })),
             _ => failed(500, "command runs are not readable"),
         }
+    })
+    .await
+}
+
+/// A run as the chat reads it, with its question while it waits for one.
+fn listed_run(state: &State, headers: &HeaderMap, run: &CommandRun) -> Value {
+    let mut out = json!(run);
+    if run.status == "running" {
+        password::decorate(&state.fleet, headers, &run.run_id, &mut out);
+    } else if run.status == "error" && password::wants_admin(&run.command) && !password::available() {
+        // Said in words under the run: here the terminal is the way.
+        out["passwordUnavailable"] = json!(true);
+    }
+    out
+}
+
+/// `POST .../command-runs/:runId/password`: the answer to the field.
+async fn command_password(ctx: Ctx, state: State, (session, run): (String, String), headers: HeaderMap, target: String, bytes: Bytes) -> Response {
+    if let Some(refusal) = guest(&ctx) {
+        return refusal;
+    }
+    blocking(move || {
+        let (status, body) = password::answer(&state.app, &state.fleet, &ctx, &headers, &target, &bytes, &session, &run);
+        Reply::json_status(status, body)
     })
     .await
 }
@@ -522,7 +549,7 @@ fn close_lost(state: &State, run_id: &str, started_at: &str) {
 }
 
 /// `POST .../command-runs`: a person runs a command the agent wrote.
-async fn command_run(ctx: Ctx, state: State, session: String, bytes: Bytes) -> Response {
+async fn command_run(ctx: Ctx, state: State, session: String, headers: HeaderMap, bytes: Bytes) -> Response {
     if let Some(refusal) = guest(&ctx) {
         return refusal;
     }
@@ -540,6 +567,7 @@ async fn command_run(ctx: Ctx, state: State, session: String, bytes: Bytes) -> R
     };
     let message = body["messageId"].as_str().unwrap_or_default().to_string();
     let device = ctx.caller.device.clone();
+    let key = body["askKey"].as_str().unwrap_or_default().to_string();
     blocking(move || {
         let found = state.read(|db| {
             use topics_server_chat::turn::shared_message_blob::decode_col;
@@ -554,24 +582,45 @@ async fn command_run(ctx: Ctx, state: State, session: String, bytes: Bytes) -> R
         if partial.is_some_and(|p| p != 0) {
             return Reply::json_status(409, json!({ "error": "The reply is still being written", "code": "message_partial" }));
         }
-        if is_command_cut(&command, &reply_texts(content, blocks)) {
+        let texts = reply_texts(content, blocks);
+        if is_command_cut(&command, &texts) {
             return Reply::json_status(409, json!({ "error": "The command was cut off inside its code block", "code": "command_cut" }));
         }
         let cwd = agent_workspace(&state, &session);
+        let topic_id = state.topic(&session).map(|t| t.id);
+        // Administrator rights only for a command the reply holds, to the character.
+        let admin = is_command_in_reply(&command, &texts)
+            .then(|| password::About { session: session.clone(), message: message.clone(), topic: topic_id.clone() })
+            .and_then(|about| password::prepare(&state.app, &state.fleet, &ctx, &headers, about, &command, &key));
         let input = StartCommand {
             project_path: cwd.clone(),
             cwd: cwd.clone(),
-            command: command.clone(),
-            topic_id: state.topic(&session).map(|t| t.id),
+            command: admin.as_ref().and_then(|a| a.command.clone()).unwrap_or_else(|| command.clone()),
+            extra_env: admin.as_ref().map(|a| a.env.clone()).unwrap_or_default(),
+            topic_id,
             session_key: session.clone(),
             origin: Some("person".into()),
             ..Default::default()
         };
+        let abandon = |admin: Option<password::Prepared>| {
+            if let Some(admin) = admin {
+                admin.abandon();
+            }
+        };
         let started = match state.own.read_blocking(|db| Ok(state.commands().start_command_process(db, input))) {
             Ok(Ok(Some(started))) => started,
-            Ok(Ok(None)) => return no_shell(),
-            Ok(Err(why)) => return failed(500, format!("Failed to spawn: {why}")),
-            Err(why) => return failed(500, format!("Failed to spawn: {why}")),
+            Ok(Ok(None)) => {
+                abandon(admin);
+                return no_shell();
+            }
+            Ok(Err(why)) => {
+                abandon(admin);
+                return failed(500, format!("Failed to spawn: {why}"));
+            }
+            Err(why) => {
+                abandon(admin);
+                return failed(500, format!("Failed to spawn: {why}"));
+            }
         };
         // Right after the spawn: the process cannot have closed its row before the row exists.
         let row = command_runs::NewRun {
@@ -591,7 +640,11 @@ async fn command_run(ctx: Ctx, state: State, session: String, bytes: Bytes) -> R
         if !matches!(written, Some(Ok(()))) {
             // A command nobody can see under its block is not left running.
             state.commands().kill_script(&started.process_id);
+            abandon(admin);
             return failed(500, "Failed to spawn: the run could not be recorded");
+        }
+        if let Some(admin) = admin {
+            admin.started(&state.app, &state.fleet, &started.process_id, u32::try_from(started.pid).unwrap_or(0));
         }
         state.host().ctx.events.publish(json!({ "type": "command-run:updated", "sessionKey": session, "messageId": message, "runId": started.process_id, "status": "running" }));
         Reply::json(json!({ "runId": started.process_id, "processId": started.process_id, "cwd": cwd, "startedAt": started.started_at }))
@@ -811,7 +864,7 @@ async fn topic_processes(state: State, query: Option<String>) -> Response {
 }
 
 pub(super) fn router(app: &Arc<App>, fleet: Arc<Fleet>, own: Db) -> Router<Ctx> {
-    let state = State { fleet, own, port: app.port, root: app.root.clone() };
+    let state = State { fleet, own, port: app.port, root: app.root.clone(), app: app.clone() };
     macro_rules! route {
         (|$s:ident $(, $arg:ident : $kind:ty)*| $body:expr) => {{
             let s = state.clone();
@@ -835,8 +888,12 @@ pub(super) fn router(app: &Arc<App>, fleet: Arc<Fleet>, own: Db) -> Router<Ctx> 
         .route("/api/sessions/{sessionKey}/commands/run", post(route!(|s, p: Segments<String>, bytes: Bytes| run_command(s, p.0, bytes))))
         .route(
             "/api/sessions/{sessionKey}/command-runs",
-            get(route!(|s, ctx: Ctx, p: Segments<String>, q: RawQuery| command_runs_list(ctx, s, p.0, q.0)))
-                .post(route!(|s, ctx: Ctx, p: Segments<String>, bytes: Bytes| command_run(ctx, s, p.0, bytes))),
+            get(route!(|s, ctx: Ctx, p: Segments<String>, q: RawQuery, h: HeaderMap| command_runs_list(ctx, s, p.0, q.0, h)))
+                .post(route!(|s, ctx: Ctx, p: Segments<String>, h: HeaderMap, bytes: Bytes| command_run(ctx, s, p.0, h, bytes))),
+        )
+        .route(
+            "/api/sessions/{sessionKey}/command-runs/{runId}/password",
+            post(route!(|s, ctx: Ctx, p: Segments<(String, String)>, u: Uri, h: HeaderMap, bytes: Bytes| command_password(ctx, s, p.0, h, u.path().to_string(), bytes))),
         )
         .route("/api/processes", get(route!(|s, q: RawQuery| topic_processes(s, q.0))))
 }

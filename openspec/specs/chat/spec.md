@@ -6782,7 +6782,7 @@ il comando va negli appunti e un avviso lo dice. Nessun byte di controllo
 diverso da tab e a capo SHALL arrivare alla shell: un `\r` diventa a capo, gli
 altri (C0, DEL) si tolgono, perché un `ESC[201~` chiuderebbe il bracketed paste
 e farebbe girare le righe dopo. È l'uscita per ciò che
-l'esecuzione in linea non può fare: `sudo`, login, prompt, modificare il
+l'esecuzione in linea non può fare: un `sudo` senza il canale di CHAT-RUN-06, login, prompt, modificare il
 comando prima di lanciarlo.
 
 #### Scenario: sudo va nel terminale

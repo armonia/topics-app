@@ -317,6 +317,21 @@ const CHAT_EN: Dict = {
   'chat.tool.usageTitle': 'What this action used. {tokens}',
   'chat.meta.inTools': '{duration} in tools',
   'chat.meta.turnDurationTitle': 'Turn duration: from the request to the last output',
+  // The administrator password of a run (CHAT-RUN-06).
+  'run.waitingPassword': 'Waiting for the password',
+  'run.cancelled': 'Cancelled: no password entered',
+  'run.waitingMac': 'Waiting for your confirmation on the Mac',
+  'run.cancelledMac': 'Cancelled',
+  'pass.elsewhere': 'The password is typed in the window where Run was pressed',
+  'pass.unavailable': 'The password cannot be entered here: use “Open in terminal”',
+  'pass.title': 'The command asks for the password of {user} on {host}',
+  'pass.field': 'Password',
+  'pass.confirm': 'Confirm',
+  'pass.cancel': 'Cancel',
+  'pass.wrong': 'Wrong password, try again',
+  'pass.failed': 'The password did not get through, try again',
+  'pass.insecure': 'Entering the password needs an encrypted connection',
+  'pass.unsigned': 'Sending the password from this device needs your confirmation',
   ...VIEWS_EN,
 };
 

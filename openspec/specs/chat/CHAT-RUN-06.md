@@ -1,0 +1,69 @@
+### Requirement: CHAT-RUN-06 — Un comando che chiede i permessi di amministratore si conferma da Topics, e nessuna password resta da nessuna parte
+
+Vale per il server Rust senza Bun. Il canale esiste solo per un Esegui fatto
+con un clic della persona (mai con credenziali di agente), su un comando che la
+risposta contiene **carattere per carattere** in un blocco shell chiuso, e solo
+nella **finestra che ha premuto Esegui**: con Esegui manda una sua chiave, e
+solo le richieste con quella chiave vedono la domanda e possono rispondere. Le
+altre finestre vedono che l'esecuzione aspetta, senza campo.
+
+#### Linux: la password nel blocco
+
+Quando un `sudo` dell'esecuzione chiede la password, fra l'intestazione e
+l'output SHALL comparire: lucchetto, «Il comando chiede la password di
+<utente> su <computer>», la riga di quel `sudo` (troncata, intera al passaggio
+o al tocco), il campo mascherato con «Conferma» e «Annulla». L'intestazione
+SHALL dire «Aspetta la password» e il tempo continuare. Invio conferma, Esc
+annulla. Il fuoco va nel campo solo se nessun campo né terminale lo ha, senza
+scorrere. Il campo si svuota appena spedito; a password sbagliata compare
+«Password sbagliata, riprova» in uno spazio già riservato. «Annulla», o due
+minuti senza risposta, fermano il comando con «Annullato: password non
+inserita». La colonna mostra il segno di una domanda in attesa.
+
+La password passa da `SUDO_ASKPASS` all'helper `topics-askpass`, installato una
+volta (`sudo sh scripts/install-askpass.sh <binario>`) come file di root
+`setgid` a un gruppo suo. Chi può riceverla lo dice il kernel: il gruppo del
+processo sul socket (`SO_PEERCRED`), un padre `sudo` che gira come root e
+discende da quell'esecuzione. L'helper scrive solo nella pipe anonima di
+`sudo` e rifiuta se un altro processo dell'utente la tiene. Senza helper
+installato non c'è campo, e sotto l'esecuzione fallita SHALL comparire «usa
+Apri nel terminale».
+
+La password non SHALL finire in database, log, output, messaggi, argomenti,
+ambiente o notifiche. La risposta
+(`POST /api/sessions/:key/command-runs/:runId/password`) è rifiutata a un
+ospite e a un agente; da un altro dispositivo chiede connessione cifrata e la
+firma della persona.
+
+#### Mac: conferma di macOS
+
+Con il servizio di `services/admin-mac` installato, un comando che nomina `sudo`
+SHALL aspettare «la tua conferma sul Mac»: una finestra mostra il comando
+esatto, chiede Touch ID (o la password nella finestra di macOS) e il servizio,
+come root, esegue quel comando intero, una volta sola. Topics non chiede, non
+riceve e non trasporta la password. Rifiutata: «Annullato». Dal telefono con
+Face ID: non ancora scritto.
+
+#### Limiti dichiarati
+
+Il codice che la persona esegue con quel clic (uno script chiamato dal comando)
+può chiamare `sudo` lui: il campo mostra la riga di quel `sudo`. Un processo
+dello stesso utente può chiedere una finestra al servizio del Mac, non
+confermarla. `ssh`, `gpg` e le cartelle protette da macOS restano fuori.
+
+#### Scenario: sbagliata, poi giusta
+- **GIVEN** un blocco `sudo …` di una risposta, con l'helper installato
+- **WHEN** la persona preme Esegui, conferma, inserisce una password sbagliata e poi quella giusta
+- **THEN** il campo chiede di riprovare e l'esecuzione finisce con `exit 0`
+- **AND** la password non è in database, log, output, argomenti né ambiente
+
+#### Scenario: annulla
+- **WHEN** la persona preme Esc nel campo
+- **THEN** l'esito è «Annullato: password non inserita» e ciò che seguiva il `sudo` non gira
+
+#### Scenario: un ospite, o un'altra finestra
+- **GIVEN** un'esecuzione che aspetta
+- **THEN** un ospite è rifiutato con 403 e un'altra finestra non ha il campo
+
+Prove: `server-rs/tests/askpass.rs`, `server-rs/tests/admin_mac.rs` (CI) e
+`scripts/e2e-command-password.ts` (a mano, Linux, `sudo` vero).

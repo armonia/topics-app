@@ -101,3 +101,17 @@ that has to cover it. **Missing** means no crate has the Rust code yet.
 | `server/boot/timers-shutdown.ts` | the shutdown (`boot.rs`, `ShutdownHooks`) | idle GC and heap census are the JavaScript runtime's own; incremental vacuum, keep-awake, loop lag: `wire/system_around.rs`; tool output backfill: `wire/chat_around.rs`; turns, providers, check trees and frozen processes to stop: their crates, through `ShutdownHooks` |
 | `server/boot/tracker.ts` | | `wire/claude_code.rs`; usage store: `wire/metering.rs` |
 | `server/sidecar-entry.ts` | the binary is its own entry | the `--ai-bridge-daemon` and MCP bridge arguments are not read: `wire/mcp.rs` if its bridge is to be this binary |
+
+## Administrator rights from the chat (CHAT-RUN-06, without Bun only)
+
+Once per machine, with the person's password:
+
+| system | install | then |
+| --- | --- | --- |
+| Linux | `sudo sh scripts/install-askpass.sh <topics-askpass>` | the password is typed under the run |
+| macOS | `sudo sh services/admin-mac/install.sh` (**not yet tried on a Mac**) | macOS asks Touch ID, showing the command |
+| Windows | none | "Open in terminal" |
+
+Without it a `sudo` of a run fails and the chat says to use the terminal.
+`cargo build` makes `topics-askpass` beside the server; packaging it with the
+app is not done. Spec: `openspec/specs/chat/CHAT-RUN-06.md`.
