@@ -3,11 +3,11 @@
  * @covers CHAT-AGENTMSG-03
  */
 import { describe, expect, test } from "bun:test";
-import { cardOutcomes, partyKey, receivedSessionMessage, withoutFormulas } from "./session-message";
-import type { MessageParty, MessageRoute } from "./types";
-import { cardOutcomeText } from "../server/services/card-outcome-wake";
-import { subagentWakeText } from "../server/lib/subagent-wake-text";
-import { AGENT_JOB_RULES_BLOCK } from "../server/schedule/agent-action";
+import { cardOutcomes, partyKey, receivedSessionMessage, withoutFormulas } from "../../shared/session-message";
+import type { MessageParty, MessageRoute } from "../../shared/types";
+import { cardOutcomeText } from "../../server/services/card-outcome-wake";
+import { subagentWakeText } from "../../server/lib/subagent-wake-text";
+import { AGENT_JOB_RULES_BLOCK } from "../../server/schedule/agent-action";
 
 const chat = (id: string, name = id): MessageParty => ({ kind: "chat", id, name, topicId: id });
 const route = (from: MessageParty, extra: Partial<MessageRoute> = {}): MessageRoute => ({ from, to: chat("here"), ...extra });
