@@ -3,10 +3,13 @@
  *
  * @covers DESK-TOOLS-01, DESK-ESTIMATE-01
  */
-import { describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { userRowMarks, type UserRowOrigin } from "../../server/lib/user-row-marks";
+import { MACHINE_ROW_KINDS } from "../../shared/prompt-number";
+import { createTestAppContext, setupTestDataDir, testTmpDir } from "../integration/helpers";
 
 const run = (cmd: string[], env: Record<string, string> = {}) =>
   Bun.spawnSync(cmd, { env: { ...process.env, ...env }, stdout: "pipe", stderr: "pipe" });
@@ -22,6 +25,57 @@ describe("estimates tool", () => {
     const r = run(["python3", "-B", "tools/estimates/tests/test_guards.py"]);
     expect(r.stderr.toString()).toContain("OK");
     expect(r.exitCode).toBe(0);
+  });
+});
+
+describe("estimates tool on the rows the server writes", () => {
+  const data = testTmpDir("estimates-guard-rows");
+  beforeAll(() => setupTestDataDir(data));
+
+  const python = (code: string, env: Record<string, string> = {}) => {
+    const r = run(["python3", "-B", "-c", `import sys, json; sys.path.insert(0, 'tools/estimates'); import stime\n${code}`], env);
+    expect(r.stderr.toString()).toBe("");
+    return JSON.parse(r.stdout.toString());
+  };
+
+  test("every machine mark of the server is one the measure knows", () => {
+    const known: string[] = python("print(json.dumps(sorted(stime.MACHINE_MARKS)))");
+    expect(MACHINE_ROW_KINDS.filter((kind) => !known.includes(kind))).toEqual([]);
+  });
+
+  /**
+   * A card whose only row after its envelope comes 10.6 minutes after the agent stopped. Marks, encoding and
+   * schema are the server's own (`userRowMarks`, `appendLocalMessage`, the migrations); only the clock is set here.
+   */
+  async function measureCard(sessionKey: string, after: UserRowOrigin) {
+    const ctx = await createTestAppContext();
+    const at = (clock: string) => `2026-10-01T${clock}.000Z`;
+    const write = (role: "user" | "assistant", content: string, when: string, origin?: UserRowOrigin, latency?: number) => {
+      const row = ctx.appendLocalMessage(sessionKey, role, content, undefined, origin && userRowMarks(origin));
+      ctx.db.prepare("UPDATE messages SET timestamp = ?, latency_ms = ?, end_reason = ? WHERE id = ?")
+        .run(when, latency ?? null, role === "assistant" ? "end_turn" : null, row.id);
+    };
+    write("user", "Work on the card", at("10:00:00"), { dispatched: true });
+    write("assistant", "⏳ Card: 30 min", at("10:00:00"), undefined, 5 * 60_000);
+    write("user", "Check it before closing.", at("10:15:36"), after);
+    write("assistant", "Done.", at("10:15:36"), undefined, 2 * 60_000);
+    const jobs: Array<Record<string, number | string>> = python(
+      `print(json.dumps(stime.lavori_topics(0, stime.ts('${at("23:00:00")}'))))`,
+      { STIME_TOPICS_DB: ctx.db.filename },
+    );
+    return jobs.filter((j) => j.sid === sessionKey)
+      .map((j) => ({ messaggi: j.messaggi, guardie: j.guardie, attesa_min: j.attesa_min, fermo_min: j.fermo_min }));
+  }
+
+  // The two cards that opened the case: the guard of each is a `turn-end` hook's turn.
+  test.each([["96dbc56d", "ui-design"], ["55665acf", "close-claim"]])("card %s: the %s guard is not the owner", async (card, hook) => {
+    expect(await measureCard(`topic:guard-${card}`, { hookNudge: 1, hookAsker: { hook } }))
+      .toEqual([{ messaggi: 0, guardie: 1, attesa_min: 0, fermo_min: 10.6 }]);
+  });
+
+  test("the same row without a mark is the owner's, and the 10.6 minutes are waiting", async () => {
+    expect(await measureCard("topic:guard-unmarked", {}))
+      .toEqual([{ messaggi: 1, guardie: 0, attesa_min: 10.6, fermo_min: 0 }]);
   });
 });
 

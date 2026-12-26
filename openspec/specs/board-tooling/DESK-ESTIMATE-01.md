@@ -19,4 +19,6 @@ Nobody SHALL be recorded as waiting for the owner because of a guard. In the Top
 - **WHEN** it is measured
 - **THEN** it SHALL count as a guard and SHALL add no waiting
 
-> Tests: `tools/estimates/tests/test_guards.py`, run by `tests/unit/ported-desk-tools.test.ts`.
+Every mark the server puts on a machine row (`MACHINE_ROW_KINDS`) SHALL be one the measure knows.
+
+> Tests: `tests/unit/ported-desk-tools.test.ts` (rows written by the server's own functions, and it runs `tools/estimates/tests/test_guards.py`).

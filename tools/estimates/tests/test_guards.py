@@ -1,14 +1,10 @@
 """An automatic guard (a turn-end hook) is not the owner: counted apart, never waited for.
 
-The two cases are cards 96dbc56d (ui-design guard) and 55665acf (guard on «puoi chiuderla»): in both, the only
-«message» after the card's envelope was a guard. The rows are rebuilt in the shape the server writes them; the real
-texts and times stay on the owner's machine.
+The rules of the measure on rows written by hand. The same case on the rows and the schema the server itself writes
+is in tests/unit/ported-desk-tools.test.ts.
 """
 import json
-import os
-import sqlite3
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 
@@ -68,25 +64,6 @@ class Guards(unittest.TestCase):
                                 row("user", "10:05:30", "Stop hook feedback:\n[guard]: check it", isMeta=True),
                                 row("assistant", "10:07:00", "Controllato.")], NOW)
         self.assertEqual((1, 1, 0), tuple(jobs[0][k] for k in ("messaggi", "guardie", "attesa_min")))
-
-    def test_the_database_read_passes_the_mark(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, "topics.db")
-            db = sqlite3.connect(path)
-            db.execute("CREATE TABLE topics (id TEXT, session_key TEXT)")
-            db.execute("CREATE TABLE messages (session_key TEXT, role TEXT, timestamp TEXT, content TEXT, end_reason TEXT, "
-                       "latency_ms INTEGER, blocks TEXT, branch_index INTEGER, sort_order INTEGER)")
-            db.execute("INSERT INTO topics VALUES ('t', 'k')")
-            db.executemany("INSERT INTO messages VALUES ('k', ?, ?, ?, ?, ?, ?, 0, ?)",
-                           [(*r, i) for i, r in enumerate(card(self.CASES["96dbc56d"], NUDGE))])
-            db.commit()
-            db.close()
-            before, stime.TOPICS_DB = stime.TOPICS_DB, Path(path)
-            try:
-                jobs = stime.lavori_topics(stime.ts(at("00:00:00")), NOW)
-            finally:
-                stime.TOPICS_DB = before
-        self.assertEqual([(0, 1, 0)], [(j["messaggi"], j["guardie"], j["attesa_min"]) for j in jobs])
 
 
 if __name__ == "__main__":
