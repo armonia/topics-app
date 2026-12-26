@@ -153,6 +153,9 @@ impl HistoryPorts for Fake {
     fn with_live_tool_tails(&self, row: Value, _: &str) -> Value {
         mark(row, "tails")
     }
+    fn quota_pct(&self, _: &Value, _: &str) -> Option<f64> {
+        None
+    }
     fn lean_row(&self, row: Value) -> Value {
         row
     }

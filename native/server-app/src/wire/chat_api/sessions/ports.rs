@@ -1,5 +1,6 @@
 //! The session ports of `native/server-chat-api` over the running neighbours.
 
+use crate::wire::metering::money::message_quota_pct;
 use topics_server_shared::ports::SubagentWaitEvents;
 use topics_server_shared::server::subagent_store;
 use std::path::{Path, PathBuf};
@@ -251,6 +252,10 @@ impl HistoryPorts for Ports<'_> {
             Some(stream) => stream_catchup_frame::with_live_tool_tails(&row, &stream.live_tool_tails),
             None => row,
         }
+    }
+    fn quota_pct(&self, row: &Value, session_key: &str) -> Option<f64> {
+        let topic = self.host.topic_by_session_key(session_key);
+        message_quota_pct(&self.host.app, row, topic.as_ref().and_then(|t| t["provider"].as_str()))
     }
     fn lean_row(&self, row: Value) -> Value {
         let wire = [lean_tool_call::lean_message_for_wire(&row).into_owned()];

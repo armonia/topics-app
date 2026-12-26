@@ -6,8 +6,12 @@ pub(in crate::wire) mod alerts;
 mod governor;
 pub(in crate::wire) mod host;
 mod machine;
+#[cfg(test)]
+pub(in crate::wire) mod quota_fixture;
 mod routes;
 mod services;
+
+pub(in crate::wire) use services::message_quota_pct;
 
 use std::sync::Arc;
 

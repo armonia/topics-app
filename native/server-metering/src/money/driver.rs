@@ -395,7 +395,7 @@ fn run(op: &str, a: &Value) -> Result<Value, String> {
             let history = PathBuf::from(text(&a["history"]).unwrap_or("/nowhere"));
             TRANSCRIPTS.with_borrow_mut(|transcripts| {
                 let sources = QuotaSources { home: &home, history_file: &history, files: &files, transcripts };
-                project_quota::project_quota(&db, fake.clone(), &limits, sources, now)
+                project_quota::project_quota(&db, fake.clone(), &limits, sources, now).map(|counted| counted.data)
             })
             .map_err(db_error)?
         }

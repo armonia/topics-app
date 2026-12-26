@@ -1,5 +1,6 @@
 //! `server/routes/chat-finalize.ts`: the one place a streamed turn ends.
 
+use topics_server_core::js::iso_time;
 use serde_json::{json, Value};
 
 use super::js::{self, object, truthy};
@@ -278,6 +279,10 @@ impl ChatStream {
             // What the chat waits on as the turn ends, read before the frame.
             let work = ports.background_for_attention(&session_key, own_wake.as_deref());
             let completed = end == "end_turn" && discarded.is_none();
+            let mut figures = usage.clone();
+            figures["model"] = usage["usageModel"].clone();
+            figures["timestamp"] = json!(iso_time(self.row_born_ms));
+            let quota = self.quota_of(&figures);
             let mut end_frame = self.frame(
                 "stream:end",
                 [
@@ -287,6 +292,7 @@ impl ChatStream {
                     ("usagePromptTokens", usage["usagePromptTokens"].clone()),
                     ("usageCompletionTokens", usage["usageCompletionTokens"].clone()),
                     ("costCents", usage["costCents"].clone()),
+                    ("quotaPct", quota),
                     ("model", if truthy(&usage["usageModel"]) { usage["usageModel"].clone() } else { Value::Null }),
                 ],
             );

@@ -1,5 +1,6 @@
 //! `TopicsPorts` of `native/server-chat-api` over the running neighbours.
 
+use crate::wire::metering::money::message_quota_pct;
 use crate::wire::chat::git::Changes;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -448,7 +449,20 @@ impl TopicsPorts for Ports<'_> {
         }) else {
             return (Vec::new(), 0);
         };
-        let messages = window.messages.into_iter().map(|m| lean_tool_call::lean_message_for_wire(&Value::Object(m)).into_owned()).collect();
+        let provider = self.0.topic_by_session_key(session_key).and_then(|t| t["provider"].as_str().map(str::to_string));
+        let messages = window
+            .messages
+            .into_iter()
+            .map(|m| {
+                let row = Value::Object(m);
+                let quota = message_quota_pct(&self.0.app, &row, provider.as_deref());
+                let mut lean = lean_tool_call::lean_message_for_wire(&row).into_owned();
+                if let Some(pct) = quota {
+                    lean["quotaPct"] = serde_json::json!(pct);
+                }
+                lean
+            })
+            .collect();
         (messages, window.total as i64)
     }
     fn message_session_key(&self, message_id: &str) -> Option<String> {

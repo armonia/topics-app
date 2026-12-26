@@ -19,6 +19,7 @@ tokio = { version = "1", features = ["rt", "rt-multi-thread", "sync", "time", "m
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 topics-server-core = { path = "../server-core" }
+topics-server-shared = { path = "../server-shared" }
 ureq = "3"
 
 [target.'cfg(unix)'.dependencies]

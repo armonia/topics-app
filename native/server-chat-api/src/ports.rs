@@ -504,6 +504,8 @@ pub trait TopicsPorts: Send + Sync {
 /// keep the SSE ping, and write through `writeWhenFree`.
 pub trait StreamPorts: Send + Sync {
     fn now_ms(&self) -> i64;
+    /// `messageQuotaField` of the figures of a frame; `None` when it cannot be told.
+    fn quota_pct(&self, figures: &Value, provider: Option<&str>) -> Option<f64>;
     fn server_cwd(&self) -> String;
 
     // Frames and the SSE of the sender.
@@ -1149,6 +1151,8 @@ pub trait HistoryPorts: SessionStore {
     fn with_live_tool_tails(&self, row: Value, session_key: &str) -> Value;
     /// `leanMessagesForHistory(leanMessagesForWire([row]))[0]`.
     fn lean_row(&self, row: Value) -> Value;
+    /// `messageQuotaField` of a stored row of this chat; `None` when it cannot be told.
+    fn quota_pct(&self, row: &Value, session_key: &str) -> Option<f64>;
     /// `withMediaSizes`, or the row itself where there are no media rules.
     fn with_media_sizes(&self, row: Value) -> Value;
     /// `getHistory` of the session's provider; `Ok(None)` when it has none.
