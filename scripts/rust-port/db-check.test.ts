@@ -1,3 +1,8 @@
+/**
+ * The check of a database copy before it changes hands.
+ *
+ * @covers RUSTSRV-06
+ */
 import { describe, expect, it } from "bun:test";
 import { Database } from "bun:sqlite";
 import { badText, differences, integrity } from "./db-check";

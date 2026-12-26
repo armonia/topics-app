@@ -148,3 +148,19 @@ the Bun side that the port did not follow turns it red.
 - **GIVEN** a ported library and the Bun code it ports
 - **WHEN** one of the two answers a case differently and their parity test runs
 - **THEN** the test SHALL turn red
+
+### Requirement: RUSTSRV-06 - A database copy is checked before it changes hands
+
+The check of a database copy SHALL report a failed integrity check, text that is
+not UTF-8, and every table or row that differs between two copies, storage class
+included. It SHALL print no value and SHALL open the files read only.
+
+#### Scenario: a cell holds bytes that are not UTF-8
+- **GIVEN** a copy with one text cell that is not UTF-8
+- **WHEN** the check runs
+- **THEN** it SHALL name the table and the column and SHALL name no value
+
+#### Scenario: two copies differ only by storage class
+- **GIVEN** two copies where one number became text
+- **WHEN** they are compared
+- **THEN** the check SHALL count the row on both sides
