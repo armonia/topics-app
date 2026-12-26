@@ -49,7 +49,7 @@ const write = (file: string, content: unknown): void => {
 function maskStamps(value: any): void {
   if (!value || typeof value !== "object") return;
   for (const [key, item] of Object.entries(value)) {
-    if (typeof item === "string") value[key] = item.replace(/\d{4}-\d{2}-\d{2}(T\d{2}-\d{2}-\d{2}-\d{3}Z)?/g, "<stamp>");
+    if (typeof item === "string") value[key] = item.replace(/\d{4}-\d{2}-\d{2}(T\d{2}-\d{2}-\d{2}-\d{3}Z)?(-\d+(?=\.bak))?/g, "<stamp>");
     else maskStamps(item);
   }
 }
