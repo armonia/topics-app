@@ -116,7 +116,7 @@ async function expectInboxIsServer(page: Page, frames: AttentionFrames, message:
     }, { timeout: 15_000, message })
     .toBe("agree");
   // A finished turn is no number: it is a row of «Cronologia», exactly the lit ones.
-  await expectFinished(page, [...frames.rows().values()].filter((r) => r.lit && r.state === "finished").map((r) => r.subject));
+  await expectFinished(page, () => [...frames.rows().values()].filter((r) => r.lit && r.state === "finished").map((r) => r.subject));
 }
 
 const tab = (page: Page, paneId: string) => page.locator(`[role="tab"][data-pane-id="${paneId}"]`);
