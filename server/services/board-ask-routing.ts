@@ -169,7 +169,7 @@ const CLASS_LABELS: Record<PersonAskClass, string> = {
 export function normalizeAsk(questions: readonly AskQuestion[]): {
   key: string;
   text: string;
-  askClass: PersonAskClass | null;
+  askClass?: PersonAskClass;
   options: string[];
   /** Pictures of the question and of its options, as the agent wrote them. */
   images: string[];
@@ -199,7 +199,8 @@ export function normalizeAsk(questions: readonly AskQuestion[]): {
     ? q.images.filter((i): i is string => typeof i === "string" && i.trim().length > 0).map((i) => i.trim())
     : [];
   const images = [...new Set([...questionImages, ...optionImages.map((o) => o.image)])];
-  return { key, text, askClass: parsePersonAskClass(q.class), options, images, optionImages };
+  const askClass = parsePersonAskClass(q.class);
+  return { key, text, ...(askClass ? { askClass } : {}), options, images, optionImages };
 }
 
 /** Where the question went, and whether it is REALLY there. */

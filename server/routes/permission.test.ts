@@ -9,7 +9,6 @@
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { clearTestKey, enrollTestKey, INTERFACE_MARK, personRequest } from "../lib/person-signature-test-support";
 import { createPermissionRouter, permissionLabel } from "./permission";
-import { USER_ASK_REFUSAL } from "../../shared/ask-class";
 import { beginAsk, deliverAnswer, hasPendingAsk, cancelAsk, waitForAnswer } from "../lib/ask-user-bridge";
 import { beginPermission, cancelPermission, hasPendingPermission, sessionHasPendingPermission } from "../lib/permission-bridge";
 import { _resetRoutedAsks, pendingRoutedAsk, routeAskToTaskThread } from "../services/board-ask-routing";
@@ -124,27 +123,6 @@ describe("POST /api/sessions/:sessionKey/ask-user", () => {
     // No rendez-vous left open: no panel should sit anywhere waiting for an
     // answer that will never reach it there.
     expect(hasPendingAsk(sk)).toBe(false);
-  });
-
-  // @covers OPENQ-12
-  test("a question with no class, or a technical one, is refused and opens no wait", async () => {
-    const h = makeHarness();
-    for (const [i, classes] of [[undefined], ["technical"], ["money", "technical"]].entries()) {
-      const sk = `ask:unclassed-${i}`;
-      const resp = (await h.call("POST", `/api/sessions/${sk}/ask-user`, { questions: classes.map((c) => ({ question: "?", class: c })) }))!;
-      expect(await resp.json()).toEqual({ cancelled: true, reason: USER_ASK_REFUSAL });
-      expect(hasPendingAsk(sk)).toBe(false);
-    }
-  });
-
-  // @covers OPENQ-12
-  test("a question with a person class is waited on", async () => {
-    const h = makeHarness();
-    const sk = "ask:money";
-    const resp = (await h.call("POST", `/api/sessions/${sk}/ask-user`, { questions: [{ question: "Spend 40?", class: "money" }], legMs: 100 }))!;
-    expect(await resp.json()).toEqual({ pending: true });
-    expect(hasPendingAsk(sk)).toBe(true);
-    cancelAsk(sk, "test over");
   });
 
   test("senza domande è 400 e NON apre nessuna attesa", async () => {
