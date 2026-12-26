@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Dialog, DialogButton } from '@/components/Shared/Dialog';
+import { Checkbox } from '@/ui/primitives/Field';
 import { useT } from '@/hooks/useT';
 import { DeletionError, deleteForever, previewDeletion } from '@/lib/deleteChat';
 import type { DeletionPreview } from '../../../../shared/delete-chat';
@@ -78,13 +79,10 @@ export function DeleteChatDialog({ topic, onClose }: { topic: { id: string; name
             <fieldset className="flex flex-col gap-1">
               <legend className="mb-1">{tr('deleteChat.cards')}</legend>
               {preview.memoryCards.map((card) => (
-                <label key={cardKey(card)} className="flex items-start gap-2 py-0.5 coarse:py-2">
-                  <input type="checkbox" className="mt-1" checked={ticked.has(cardKey(card))} disabled={busy} onChange={() => toggle(cardKey(card))} />
-                  <span className="min-w-0">
-                    <strong>{card.name}</strong> <span className="text-app-text-muted">({card.store})</span>
-                    {card.description && <span className="block text-compact text-app-text-muted">{card.description}</span>}
-                  </span>
-                </label>
+                <div key={cardKey(card)} className="flex flex-col py-0.5 coarse:py-2">
+                  <Checkbox label={`${card.name} (${card.store})`} checked={ticked.has(cardKey(card))} disabled={busy} onChange={() => toggle(cardKey(card))} />
+                  {card.description && <span className="pl-6 text-compact text-app-text-muted">{card.description}</span>}
+                </div>
               ))}
             </fieldset>
           )}
