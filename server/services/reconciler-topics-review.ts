@@ -16,6 +16,7 @@ import { authorModel, isReconcilerOn } from "./bounce-rounds";
 import { SCHEDULED_BOUNCE_NOTE } from "./red-bounce";
 import { readWorkflowRules } from "./board-workflow";
 import { deliveryDiff, newSenseNonce, senseModelFor } from "./scheduled-review-sense";
+import { cardWorkDirs } from "./card-work-dirs";
 import { sightDelegatedNow } from "./visual-ok-gate";
 import { isHeld, markPersonLook } from "./step-owners";
 import { readE2eScreens } from "./reconciler-topics-e2e-screens";
@@ -134,6 +135,7 @@ export function createTopicsReview(deps: TopicsReviewDeps): ReviewRuns {
       const outcome = await reviewDelivery({
         title: t.text,
         description: t.description ?? "",
+        workDirs: cardWorkDirs(t.description),
         thread: got.comments.map((c) => `${commentAuthorLabel(c.author).kind}: ${c.content}`).join("\n\n"),
         personPaths: readWorkflowRules(db, t.projectId).personPaths,
         sightDelegated: sightDelegatedNow(svc, t.projectId, t.id),

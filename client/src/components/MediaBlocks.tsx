@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useT } from '../hooks/useT';
 import { Download, ImageOff, MicOff, Music, X } from 'lucide-react';
 import { getFileIconDef } from '../lib/fileIcons';
-import { getMediaUrl } from '../lib/api';
+import { getMediaDownloadUrl, getMediaUrl } from '../lib/api';
 import { basename } from '../lib/path-utils';
 import { releaseAudio } from '../lib/releaseAudio';
 import { ImageLightbox, ZoomableImage } from './Shared/ImageLightbox';
@@ -264,11 +264,11 @@ function MediaAudio({ path, isVoice, isUserMessage }: { path: string; isVoice?: 
 }
 
 function MediaFile({ path }: { path: string }) {
-  const src = getMediaUrl(path);
+  const href = getMediaDownloadUrl(path);
   return (
     <a
       data-testid="media-file"
-      href={src}
+      href={href}
       target="_blank"
       rel="noopener noreferrer"
       download={getFileName(path)}

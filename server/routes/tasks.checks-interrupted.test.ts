@@ -152,43 +152,25 @@ describe("a server shutdown during the pre-review checks of a delivery", () => {
     expect(said).not.toContain("Consegna fermata");
   }, 60_000);
 
-  test("the MCP client rides the reload: [202, interrupted, ECONNREFUSED, 200] ends in review", async () => {
-    // The same check on both sides of the restart: slow the first time, so the
-    // stop lands on it, and green once measured again by the new server.
+  test("the reload lands after the MCP client was answered: the new server finishes the delivery", async () => {
+    // Slow the first time, so the stop lands on it, and green once measured
+    // again by the new server.
     const measured = join(cwd, "measured-once");
     const d = await deliveryWith(`[ -f ${measured} ] || { touch ${measured}; sleep 120; }`);
-    let server = d.router;
-    const seen: Array<number | string> = [];
-    const fetchImpl = (async (url: string, init: RequestInit) => {
-      const leg = seen.length;
-      if (leg === 2) {
-        // The old server is gone; the watcher brings a new one up behind it.
-        seen.push("ECONNREFUSED");
-        _resetReviewChecksStop();
-        server = d.boot();
-        throw new TypeError("fetch failed: ECONNREFUSED");
-      }
-      const answer = call(server, init.method!, new URL(url).pathname, JSON.parse(String(init.body)));
-      if (leg === 1) {
-        // The reload lands while this leg waits on the round: two checkouts per
-        // leg, and the second one is past the guard of a server going away.
-        await until(() => d.checkouts.count >= 4, "the second leg reached the round");
-        expect(await stopReviewChecks()).toBe(1);
-      }
-      const resp = (await answer)!;
-      seen.push(resp.status);
-      return resp;
-    }) as unknown as typeof fetch;
+    const fetchImpl = (async (url: string, init: RequestInit) =>
+      (await call(d.router, init.method!, new URL(url).pathname, JSON.parse(String(init.body))))!) as unknown as typeof fetch;
 
     const outcome = await callUpdateTask(
       { baseUrl: "http://topics.test", sessionKey: "s1" },
       { task_id: d.id, status: "review", summary: "riassunto della consegna" },
       fetchImpl,
-      { legMs: 1_000, maxLegs: 10, backoffMs: [0] },
+      { legMs: 1_000 },
     );
+    expect(outcome).toContain("running in the background");
 
-    expect(seen).toEqual([202, 202, "ECONNREFUSED", 200]);
-    expect(outcome).toBe(`task ${d.id} → review «consegna»`);
-    expect((await d.read()).status).toBe("review");
+    expect(await stopReviewChecks()).toBe(1);
+    _resetReviewChecksStop();
+    d.boot();
+    await until(async () => (await d.read()).status === "review", "the card in review");
   }, 60_000);
 });

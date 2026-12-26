@@ -7,6 +7,7 @@ import type { PublishMode } from "../../shared/types";
 import { closeCardMergedOnGithub, mergedPrIsCards, type MergedPrSettleSvc } from "./merged-pr-settle";
 import { publishDeliveryBranch, publishedByOrigin } from "./publish-delivery-branch";
 import type { Task } from "./task-shapes";
+import type { TaskService } from "./tasks-service-types";
 
 export interface PublishCardBranchDeps {
   resolveRef: (taskId: string) => Promise<{ repoPath: string; branch: string } | null>;
@@ -16,6 +17,11 @@ export interface PublishCardBranchDeps {
   publish?: typeof publishDeliveryBranch;
   /** Closes a card whose branch a merged pull request already carries, and tells the clients. */
   landed?: { svc: MergedPrSettleSvc; changed: (taskId: string) => void };
+}
+
+/** The card as the board's own task service reads it: what the boot wiring hands to `card`. */
+export function cardFromBoard(tasks: Pick<TaskService, "get">): PublishCardBranchDeps["card"] {
+  return (taskId) => tasks.get(taskId)?.task;
 }
 
 /** `null` = nothing to refuse; otherwise the refusal for the card. */
@@ -31,9 +37,13 @@ export function createPublishCardBranch(deps: PublishCardBranchDeps) {
         ? "the branch of this delivery cannot be found in any checkout: publish the work under the card's own branch name, THEN set status='review'"
         : null;
     }
+    // The recorded commit belongs to the recorded branch. A card resumed on a new one (rebased,
+    // new worktree) still carries the earlier round's snapshot, and this check runs before the
+    // new one is taken: judged on that commit, every move to review was a 409 (card 81b6704c).
+    const otherRound = !!card.deliveryBranch && card.deliveryBranch !== ref.branch;
     const outcome = await publish(
       ref.repoPath, ref.branch, deps.publishModeOf(ref.repoPath) ?? "github",
-      undefined, undefined, undefined, card.deliveryCommit ?? null, taskId,
+      undefined, undefined, undefined, otherRound ? null : card.deliveryCommit ?? null, taskId,
     );
     const merged = outcome.merged;
     // Sent back after that merge with no new commit: the card goes to review as any other, without a draft.
