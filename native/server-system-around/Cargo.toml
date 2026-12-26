@@ -33,6 +33,7 @@ sha2 = "0.10"
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "time", "macros", "io-util", "sync"] }
 topics-server-core = { path = "../server-core" }
 topics-server-files = { path = "../server-files" }
+topics-server-shared = { path = "../server-shared" }
 tungstenite = { version = "0.27", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
 url = "2"
 

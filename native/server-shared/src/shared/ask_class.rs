@@ -16,6 +16,14 @@ pub const SYSTEM_ASK_CLASS: AskClass = "system";
 
 pub const RESTART_ASK_REFUSAL: &str = "restarting the server, the daemon or a Topics service is not a question for a person: it loses nothing. Call POST /__daemon/restart-when-idle (a restart without losses, turns resume) and carry on by yourself.";
 
+/// `parsePersonAskClass`: `raw` as a class only a person answers, or `None`.
+pub fn parse_person_ask_class(raw: &Value) -> Option<AskClass> {
+    parse_ask_class(raw).filter(|class| PERSON_ASK_CLASSES.contains(class))
+}
+
+/// `USER_ASK_REFUSAL`: a question put to the person from a chat with no person class.
+pub const USER_ASK_REFUSAL: &str = "question refused: declare its `class`, one of visual, money, public, people, irreversible, decision. A question with no class, or `technical`, is not for the person: decide it yourself, or ask the agent that owns the resource (coordinator, director).";
+
 /// `parseAskClass`.
 pub fn parse_ask_class(raw: &Value) -> Option<AskClass> {
     let v = js_trim(raw.as_str()?).to_lowercase();

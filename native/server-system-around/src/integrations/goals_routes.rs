@@ -3,6 +3,7 @@
 //! ([`super::ports::GoalsStore`]).
 
 use serde_json::{json, Value};
+use topics_server_shared::shared::ask_class::{parse_person_ask_class, USER_ASK_REFUSAL};
 
 use super::jsx;
 use super::ports::GoalsStore;
@@ -123,7 +124,8 @@ pub fn handle(store: &dyn GoalsStore, method: &str, path: &str, body: &Value) ->
             if question.is_empty() {
                 return some(error(400, "question required"));
             }
-            let created = store.ask_open_question(&topic, &question, body.get("images"), body.get("options"))?;
+            let Some(class) = parse_person_ask_class(&body["class"]) else { return some(error(400, USER_ASK_REFUSAL)) };
+            let created = store.ask_open_question(&topic, &question, class, body.get("images"), body.get("options"))?;
             announce_questions(store, &topic)?;
             return some((201, json!({ "question": created })));
         }

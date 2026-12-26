@@ -131,3 +131,16 @@ async fn a_codex_pane_captures_the_id_of_its_rollout() {
     tokio::time::sleep(std::time::Duration::from_secs(5)).await;
     assert!(fake.names().iter().any(|n| n == "updateResumePointer"));
 }
+
+// OPENQ-12
+#[tokio::test]
+async fn a_question_with_no_person_class_is_refused_and_opens_no_wait() {
+    for classes in [vec![Value::Null], vec![json!("technical")], vec![json!("money"), json!("system")]] {
+        let fake = Scripted::new(&json!({}));
+        let questions: Vec<Value> = classes.into_iter().map(|class| json!({ "question": "Spend 40?", "class": class })).collect();
+        let answer = post(&fake, "/api/sessions/a/ask-user", json!({ "questions": questions, "legMs": 100 })).await;
+        assert_eq!((answer.status, answer.body["cancelled"].as_bool()), (200, Some(true)));
+        assert!(answer.body["reason"].as_str().is_some_and(|r| r.starts_with("question refused: declare its `class`")));
+        assert!(!fake.names().iter().any(|n| n == "beginAsk" || n == "waitForAnswer" || n == "routeAskToTaskThread"));
+    }
+}
