@@ -495,6 +495,18 @@ async fn agent_loop(
                     }
                     (None, None) => tools::execute(name, &input, Path::new(&workspace), &home, gate.write_roots_file.as_deref()),
                 };
+                // The third re-read of the same image in a chat is refused (`image-views.ts`).
+                if name == "read_file" {
+                    if let Some(image) = out.images.first() {
+                        let seen_id = crate::images::content_id(&image.bytes);
+                        let views = crate::images::count_views(&history, &results, &seen_id);
+                        if views >= crate::images::MAX_IMAGE_VIEWS {
+                            out = tools::ToolOut::new(crate::images::refusal(&image.label), true);
+                        } else {
+                            out.content = format!("{}\n{}", out.content, crate::images::view_note(&seen_id, views));
+                        }
+                    }
+                }
                 // A `post-tool` hook can add a note to the result the model reads.
                 if hooked && pre.veto.is_none() {
                     let post = ctl.pumped(hooks::run(hooks::Event::PostTool, &session, &workspace.to_string_lossy(), Some((name, &t["input"])))).await;
