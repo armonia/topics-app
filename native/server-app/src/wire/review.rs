@@ -17,6 +17,7 @@
 //! `server-tasks-api` (card land, preview, checks) or `server-chat-api`
 //! (`/api/topics/previews`, `/api/topics/:id/preview`).
 
+use topics_server_tasks::rows;
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::io::Read;
@@ -236,6 +237,21 @@ impl ReviewHost {
             return Ok(());
         }
         on_board(board, move |svc| change(svc.db).map_err(TaskError::from))
+    }
+
+    /// `TaskService::set_preview_image`, deferred like [`Self::sql_on_card`].
+    fn preview_on_card(&self, what: &'static str, id: String, path: String, at: String, promoted: bool) -> Result<(), String> {
+        let board = self.board()?;
+        if Board::writing() {
+            let inner = board.clone();
+            board.later(what, move |db| {
+                if let Err(error) = TaskService::new(db, &*inner).set_preview_image(&id, &path, &at, promoted) {
+                    eprintln!("[review] {what}: {error}");
+                }
+            });
+            return Ok(());
+        }
+        on_board(board, move |svc| svc.set_preview_image(&id, &path, &at, promoted))
     }
 
     /// Sends the card as it is now to the boards that have it open.
@@ -807,8 +823,9 @@ impl ci::Pictures for ReviewHost {
 
 impl ReviewHost {
     /// The columns `routes/tasks-ci-phase.ts` writes with its own SQL.
-    async fn card_sql(&self, sql: &'static str, values: Vec<Option<String>>) -> ci::Got<()> {
-        self.write_card(move |svc| svc.db.execute(sql, rusqlite::params_from_iter(values)).map(drop).map_err(TaskError::from)).await
+    /// One statement of `server_tasks::rows` on the board's writer.
+    async fn card_row(&self, write: impl FnOnce(&Connection) -> rusqlite::Result<usize> + Send + 'static) -> ci::Got<()> {
+        self.write_card(move |svc| write(svc.db).map(drop).map_err(TaskError::from)).await
     }
 }
 
@@ -871,20 +888,20 @@ impl ci::Board for ReviewHost {
         .await
     });
     asynk!(fn set_wait<'a, 'b, 'c>(&'z self, task_id: &'a str, reason: &'b str, since: &'c str) -> ci::Got<()> {
-        let sql = "UPDATE tasks SET wait_reason = ?, wait_since = ?, wait_streak = 0 WHERE id = ?";
-        self.card_sql(sql, vec![Some(reason.into()), Some(since.into()), Some(task_id.into())]).await
+        let (id, reason, since) = (task_id.to_string(), reason.to_string(), since.to_string());
+        self.card_row(move |db| rows::set_wait(db, &id, &reason, &since)).await
     });
     asynk!(fn clear_wait_and_checks<'a>(&'z self, task_id: &'a str) -> ci::Got<()> {
-        let sql = "UPDATE tasks SET wait_reason = NULL, wait_since = NULL, wait_streak = 0, checks_state = NULL, checks_commit = NULL WHERE id = ?";
-        self.card_sql(sql, vec![Some(task_id.into())]).await
+        let id = task_id.to_string();
+        self.card_row(move |db| rows::clear_wait_and_checks(db, &id)).await
     });
     asynk!(fn write_ci_after<'a, 'b>(&'z self, task_id: &'a str, mark: Option<&'b str>) -> ci::Got<()> {
-        let sql = "UPDATE tasks SET ci_after = ? WHERE id = ?";
-        self.card_sql(sql, vec![mark.map(str::to_string), Some(task_id.into())]).await
+        let (id, mark) = (task_id.to_string(), mark.map(str::to_string));
+        self.card_row(move |db| rows::set_ci_after(db, &id, mark.as_deref())).await
     });
     asynk!(fn leave_ci_stage<'a>(&'z self, task_id: &'a str) -> ci::Got<()> {
-        let sql = "UPDATE tasks SET stage = NULL WHERE id = ? AND stage = 'ci'";
-        self.card_sql(sql, vec![Some(task_id.into())]).await
+        let id = task_id.to_string();
+        self.card_row(move |db| rows::leave_ci_stage(db, &id)).await
     });
 }
 
@@ -1216,7 +1233,7 @@ impl ev::TaskCards for ReviewHost {
                     "INSERT INTO task_comments (id, task_id, author, content, mentions, media, kind, created_at) VALUES (?, ?, 'system', ?, NULL, NULL, 'review-note', ?)",
                     [&note, &id, &content, &at],
                 )?;
-                db.execute("UPDATE tasks SET updated_at = ? WHERE id = ?", [&at, &id])?;
+                rows::touch(db, &id, &at)?;
             }
             Ok(())
         })
@@ -1250,13 +1267,11 @@ impl ev::TaskCards for ReviewHost {
     }
     fn set_sheet_preview(&self, task_id: &str, path: &str) -> ev::PortResult<()> {
         let (id, path, at) = (task_id.to_string(), path.to_string(), self.board()?.now());
-        self.sql_on_card("sheet preview", move |db| db.execute("UPDATE tasks SET preview_image = ?, updated_at = ? WHERE id = ?", [&path, &at, &id]).map(drop))
+        self.preview_on_card("sheet preview", id, path, at, false)
     }
     fn set_promoted_preview(&self, task_id: &str, path: &str) -> ev::PortResult<()> {
         let (id, path, at) = (task_id.to_string(), path.to_string(), self.board()?.now());
-        self.sql_on_card("promoted preview", move |db| {
-            db.execute("UPDATE tasks SET preview_image = ?, preview_retired_at = NULL, preview_retired_reason = NULL, updated_at = ? WHERE id = ?", [&path, &at, &id]).map(drop)
-        })
+        self.preview_on_card("promoted preview", id, path, at, true)
     }
 }
 
@@ -1285,8 +1300,8 @@ impl ev::ChannelBridge for ReviewHost {
         rows.as_array().map(|rows| rows.iter().filter_map(|row| serde_json::from_value(row.clone()).ok()).collect()).unwrap_or_default()
     }
     async fn link_card_topic(&self, card_id: &str, topic_id: &str) -> ev::PortResult<()> {
-        let sql = "UPDATE tasks SET channel_topic_id = ? WHERE id = ? AND channel_topic_id IS NULL";
-        self.card_sql(sql, vec![Some(topic_id.into()), Some(card_id.into())]).await
+        let (card, topic) = (card_id.to_string(), topic_id.to_string());
+        self.card_row(move |db| rows::link_channel_topic(db, &card, &topic)).await
     }
 }
 

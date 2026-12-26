@@ -254,7 +254,7 @@ impl PinWriter for Writers<'_> {
     }
 
     fn clear_pin(&self, task_id: &str, stamp: &str) -> rusqlite::Result<()> {
-        self.0.execute("UPDATE tasks SET stay_local = 0, updated_at = ? WHERE id = ? AND stay_local = 1 AND stay_local_until IS NULL", params![stamp, task_id])?;
+        topics_server_tasks::rows::clear_open_pin(self.0, task_id, stamp)?;
         Ok(())
     }
 
@@ -301,7 +301,7 @@ impl capacity::NodeCapabilities for Rules {
     }
 }
 
-struct Keys;
+pub(crate) struct Keys;
 
 impl PaneKeys for Keys {
     fn project_panes_key(&self, project_path: &str) -> String {
@@ -309,9 +309,9 @@ impl PaneKeys for Keys {
     }
 }
 
-struct Panes<'a> {
-    db: &'a Connection,
-    home: &'a str,
+pub(crate) struct Panes<'a> {
+    pub(crate) db: &'a Connection,
+    pub(crate) home: &'a str,
 }
 
 impl PaneStore for Panes<'_> {

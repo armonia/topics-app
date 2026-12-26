@@ -2,10 +2,11 @@
 //! `server/services/project-pause.ts`. The limit itself is stored and read by the
 //! metering crate; the points of the last 24 h come from its reading.
 
+use topics_server_shared::services::project_pause;
 use std::path::{Path, PathBuf};
 
 use chrono::{Local, NaiveTime, TimeZone};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension};
 use serde_json::{json, Value};
 use topics_server_metering::money::history::usage_history_file;
 use topics_server_metering::money::ports::Workspace;
@@ -209,24 +210,7 @@ struct Patch {
 }
 
 fn upsert(db: &Connection, project_id: &str, patch: Patch) -> rusqlite::Result<()> {
-    let row = read_row(db, project_id)?;
-    let row = row.as_ref();
-    db.execute(
-        "INSERT INTO project_quota (project_id, limit_24h_pct, limit_none, paused_at, continued_until_pct, hold_until, updated_at) \
-         VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(project_id) DO UPDATE SET limit_24h_pct = excluded.limit_24h_pct, \
-         limit_none = excluded.limit_none, paused_at = excluded.paused_at, continued_until_pct = excluded.continued_until_pct, \
-         hold_until = excluded.hold_until, updated_at = excluded.updated_at",
-        params![
-            project_id,
-            row.and_then(|r| r.limit_24h_pct),
-            row.is_some_and(|r| r.limit_none),
-            patch.paused_at.unwrap_or_else(|| row.and_then(|r| r.paused_at.clone())),
-            patch.continued_until_pct.unwrap_or_else(|| row.and_then(|r| r.continued_until_pct)),
-            patch.hold_until.unwrap_or_else(|| row.and_then(|r| r.hold_until)),
-            js::now_iso(),
-        ],
-    )?;
-    Ok(())
+    project_pause::write_brake(db, project_id, patch.paused_at, patch.continued_until_pct, patch.hold_until)
 }
 
 /// `reconcilePause`: `Some(true)` opened, `Some(false)` closed.

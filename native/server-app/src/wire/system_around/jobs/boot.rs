@@ -9,11 +9,9 @@ use std::sync::{Arc, Mutex};
 use serde_json::Value;
 use topics_server_agents_around::machine::protected_app_data;
 use topics_server_agents_around::terminals::swap_freeze_ledger::{FileLedgerIo, SwapFreezeLedger};
-use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
 use topics_server_core::{dirs, js, Events};
-use topics_server_shared::server::canonical_project_path::canonical_project_path;
 use topics_server_system_around::housekeeping::bundle::{BundleProbe, BundleReload, PROBE_REPEAT_MS};
-use topics_server_system_around::housekeeping::ports::{KeyRename, PaneStore, ProjectWatchHost};
+use topics_server_system_around::housekeeping::ports::ProjectWatchHost;
 use topics_server_system_around::housekeeping::publish::publish_bundle;
 use topics_server_system_around::housekeeping::ui_state;
 use topics_server_system_around::housekeeping::watcher::ProjectWatchers;
@@ -24,10 +22,9 @@ use topics_server_system_around::integrations::release_deploy::MainRelease;
 use topics_server_system_around::processes::command_runs::CommandRuns;
 use topics_server_system_around::processes::command_services::ServiceWatch;
 use topics_server_system_around::processes::probes::capture_with_deadline;
-use topics_server_system_around::product::panes::{self, ProjectPathPair};
-use topics_server_system_around::product::ports::PaneKeys;
 
 use super::quiet_skip;
+use crate::wire::db::Panes;
 use crate::App;
 
 /// The watchers of the open projects: the files crate asks for this type and
@@ -119,71 +116,6 @@ fn thaw_what_was_frozen(state_dir: &std::path::Path) {
     }
 }
 
-struct Panes<'a> {
-    db: &'a Connection,
-    home: String,
-}
-
-/// `projectPanesKey` of `shared/project-keys.ts`.
-struct PanesKeys;
-
-impl PaneKeys for PanesKeys {
-    fn project_panes_key(&self, project_path: &str) -> String {
-        let hash = project_path.encode_utf16().fold(0i32, |h, c| i32::from(c).wrapping_add((h << 5).wrapping_sub(h)));
-        let mut n = i64::from(hash).unsigned_abs();
-        let mut digits = Vec::new();
-        loop {
-            digits.push(char::from_digit((n % 36) as u32, 36).unwrap_or('0'));
-            n /= 36;
-            if n == 0 {
-                break;
-            }
-        }
-        format!("topics-project-panes-{}", digits.iter().rev().collect::<String>())
-    }
-}
-
-impl PaneStore for Panes<'_> {
-    fn canonical_snapshot(&self, snapshot: &Value, now: i64) -> (Value, Vec<(String, String)>) {
-        let (value, pairs) = panes::canonical_pane_snapshot(snapshot, |p| canonical_project_path(p, &self.home), now);
-        (value, pairs.into_iter().map(|p| (p.raw, p.canon)).collect())
-    }
-    fn key_renames(&self, pairs: &[(String, String)]) -> Vec<KeyRename> {
-        let pairs: Vec<ProjectPathPair> = pairs.iter().map(|(raw, canon)| ProjectPathPair { raw: raw.clone(), canon: canon.clone() }).collect();
-        panes::project_panes_key_renames(&pairs, &PanesKeys).into_iter().map(|(from, to)| KeyRename { from, to }).collect()
-    }
-    fn pane_store(&self) -> Option<String> {
-        self.db.query_row("SELECT value FROM ui_state WHERE key = 'pane-store-v2'", [], |r| r.get(0)).optional().ok().flatten()
-    }
-    fn rewrite(&self, value: String, renames: &[KeyRename]) -> Result<(Vec<KeyRename>, Vec<String>), String> {
-        let run = || -> rusqlite::Result<(Vec<KeyRename>, Vec<String>)> {
-            let tx = self.db.unchecked_transaction()?;
-            let seq: i64 = tx.query_row("SELECT COALESCE(MAX(server_seq), 0) FROM ui_state", [], |r| r.get(0))?;
-            tx.execute(
-                "UPDATE ui_state SET value = ?, payload_version = 2, server_seq = ?, updated_at = datetime('now') WHERE key = 'pane-store-v2'",
-                rusqlite::params![value, seq + 1],
-            )?;
-            let exists = |key: &str| tx.query_row("SELECT 1 FROM ui_state WHERE key = ?", [key], |_| Ok(())).optional().map(|r| r.is_some());
-            let (mut renamed, mut dropped) = (Vec::new(), Vec::new());
-            for rename in renames {
-                if !exists(&rename.from)? {
-                    continue;
-                }
-                if exists(&rename.to)? {
-                    tx.execute("DELETE FROM ui_state WHERE key = ?", [&rename.from])?;
-                    dropped.push(rename.from.clone());
-                } else {
-                    tx.execute("UPDATE ui_state SET key = ? WHERE key = ?", [&rename.to, &rename.from])?;
-                    renamed.push(rename.clone());
-                }
-            }
-            tx.commit()?;
-            Ok((renamed, dropped))
-        };
-        run().map_err(|e| e.to_string())
-    }
-}
-
 /// The pane repair, then the first snapshot: what was there before any client
 /// writes is kept on disk.
 async fn repair_and_snapshot(app: Arc<App>) {
@@ -192,7 +124,7 @@ async fn repair_and_snapshot(app: Arc<App>) {
         .ctx
         .db
         .write(move |db| {
-            match ui_state::repair_canonical_pane_state(&Panes { db, home }, js::now_ms()) {
+            match ui_state::repair_canonical_pane_state(&Panes { db, home: &home }, js::now_ms()) {
                 Ok(report) if !report.pairs.is_empty() => println!(
                     "[Startup] ui_state canonical repair: {} project pane(s) resolved, {} per-project row(s) renamed, {} dropped",
                     report.pairs.len(),
@@ -262,12 +194,13 @@ pub(super) fn start(app: &Arc<App>) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::wire::db::Keys;
+    use topics_server_system_around::product::ports::PaneKeys;
 
     #[test]
     fn a_project_keeps_the_key_the_client_writes() {
         // The vectors of `server-prefs`, taken from `shared/project-keys.ts`.
-        assert_eq!(PanesKeys.project_panes_key("/home/a/progetto è"), "topics-project-panes-1d9ln");
-        assert_eq!(PanesKeys.project_panes_key(""), "topics-project-panes-0");
+        assert_eq!(Keys.project_panes_key("/home/a/progetto è"), "topics-project-panes-1d9ln");
+        assert_eq!(Keys.project_panes_key(""), "topics-project-panes-0");
     }
 }

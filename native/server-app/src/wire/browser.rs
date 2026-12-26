@@ -45,7 +45,7 @@ fn persist_navigation(ctx: &Ctx, context: &str, url: &str, viewport: Viewport) {
                 let Some(topic) = context_topic(c, &id)? else { return Ok(()) };
                 let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
                 let state = json!({ "url": url, "contextId": id, "lastActiveAt": now, "viewport": { "width": viewport.width, "height": viewport.height } });
-                c.execute("UPDATE topics SET browser_state = ? WHERE id = ?", [state.to_string(), topic])?;
+                topics_server_chat_around::utils::topics::set_topic_browser_state(c, &topic, Some(&state));
                 Ok(())
             })
             .await;

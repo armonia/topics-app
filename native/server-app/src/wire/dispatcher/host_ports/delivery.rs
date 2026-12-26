@@ -2,6 +2,7 @@
 //! (`Records`): system delivery, delivery snapshot, landed. The records read on
 //! a reader and write through [`Cards`], on the board's one writer.
 
+use topics_server_tasks::rows;
 use std::sync::Arc;
 
 use serde_json::{json, Value};
@@ -43,12 +44,8 @@ impl Cards {
     fn statement(&self, change: &BoardWrite<'_>) -> Result<(String, Vec<Sql>, bool), String> {
         Ok(match change {
             BoardWrite::Card { id, set, only_if } => {
-                let columns = set.iter().map(|(c, _)| format!("{c} = ?")).collect::<Vec<_>>().join(", ");
-                let held: String = only_if.iter().map(|(c, _)| format!(" AND {c} IS ?")).collect();
-                let mut values: Vec<Sql> = set.iter().map(|(_, v)| sql(v)).collect();
-                values.push(Sql::Text((*id).to_string()));
-                values.extend(only_if.iter().map(|(_, v)| sql(v)));
-                (format!("UPDATE tasks SET {columns} WHERE id = ?{held}"), values, false)
+                let (query, values) = rows::update_statement(id, set.iter().map(|(c, v)| (*c, sql(v))).collect(), only_if.iter().map(|(c, v)| (*c, sql(v))).collect());
+                (query, values, false)
             }
             BoardWrite::CommentKind { id, kind } => ("UPDATE task_comments SET kind = ? WHERE id = ?".into(), texts(&[kind, id]), false),
             BoardWrite::OpenApproval { task_id, from_status, at } => (
@@ -196,7 +193,7 @@ impl TaskBoard for Cards {
                 return Ok(());
             }
             let class = said.as_ref().and(class);
-            svc.db.execute("UPDATE tasks SET stage = NULL, human_ask = ?, human_ask_class = ?, human_ask_by = NULL WHERE id = ?", params![said, class, id])?;
+            rows::set_delivery_ask(svc.db, &id, said.as_deref(), class)?;
             Ok(())
         });
         if let Err(error) = done {
