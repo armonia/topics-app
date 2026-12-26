@@ -610,6 +610,7 @@ describe("handleMessage", () => {
       "browser_upload",
       "run_script",
       "run_command",
+      "disk_usage",
       "list_processes",
       "read_process_output",
       "wait_for_process",
@@ -711,7 +712,7 @@ describe("handleMessage", () => {
       "browser_observe", "browser_extract", "browser_get_text", "browser_screenshot",
       "browser_read_screen", "browser_console", "browser_network", "browser_status",
       // Leggono lo stato di Topics.
-      "browser_list_tabs", "list_processes", "read_process_output",
+      "browser_list_tabs", "disk_usage", "list_processes", "read_process_output",
       // Aspettare la fine di un processo non lo tocca: è una lettura che dura.
       "wait_for_process",
       "list_tasks", "get_task", "get_goal", "read_agent", "list_agents",

@@ -41,6 +41,7 @@ import {
 import { callAskOpenQuestion, callWithdrawOpenQuestion, callCloseGoal, callGetGoal, callSetGoal, callUpdateGoalSteps } from "./goal-tools";
 import { callBigCard } from "./big-card-tools";
 import { callDeclareCloseState } from "./close-state-tools";
+import { callDiskUsage } from "./disk-tools";
 import { callListProcesses, callReadProcessOutput, callRunScript, callStopProcess, callWaitForProcess } from "./process-tools";
 import { callPhoneTest } from "./phone-tools";
 import { callCreateProject, callMoveChat, callMoveToProject, callNewTopic, callOpenProject, callResolveTab, callSwitchTopic } from "./topic-tools";
@@ -365,6 +366,7 @@ export const TOOL_HANDLERS: Record<
   run_scheduled_job: (a, t) => callRunScheduledJob(a, t),
   pause_scheduled_job: (a, t) => callPauseScheduledJob(a, t),
   delete_scheduled_job: (a, t) => callDeleteScheduledJob(a, t),
+  disk_usage: (a, t) => callDiskUsage(a, t),
   list_processes: (a, t) => callListProcesses(a, t),
   read_process_output: (a, t) => callReadProcessOutput(a, t),
   wait_for_process: (a, t) => callWaitForProcess(a, t),

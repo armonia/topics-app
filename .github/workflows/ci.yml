@@ -3573,6 +3573,10 @@ jobs:
         shell: bash
         run: scripts/build-native-addon.sh
 
+      # The disk scanner's own tests: the APFS clone folder runs on macOS, the listing by file id on Windows.
+      - name: Disk scanner tests
+        run: cargo test --release --locked --manifest-path native/disk/Cargo.toml
+
       - name: Native git status parity
         # Two files, and `bun test` without `--timeout` only raises the default
         # for whichever one the preload is loading at that moment: the SECOND
