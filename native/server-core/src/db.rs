@@ -7,7 +7,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 
 /// `PRAGMA busy_timeout` of `server/db.ts`.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
@@ -165,6 +165,9 @@ fn open_writer(path: &PathBuf, owned: Arc<HashSet<String>>, refused: Arc<Mutex<O
     db.busy_timeout(BUSY_TIMEOUT)?;
     db.pragma_update(None, "foreign_keys", true)?;
     db.pragma_update(None, "synchronous", "NORMAL")?;
+    // Every transaction takes the write lock at BEGIN: a deferred one that reads
+    // first cannot wait for another writer and fails with "database is locked".
+    db.set_transaction_behavior(TransactionBehavior::Immediate);
     db.authorizer(Some(move |context: AuthContext<'_>| {
         // What a trigger or a view of the schema does is the schema's, not the slice's.
         if context.accessor.is_some() {

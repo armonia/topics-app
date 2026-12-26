@@ -5,6 +5,7 @@
 //! offers nothing usable, the call answers `not wired: <crate>::<function>`.
 
 mod chat;
+pub(in crate::wire) mod chat_switch;
 mod ports;
 mod routes;
 mod timers;
@@ -14,7 +15,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use axum::Router;
-use topics_server_core::rusqlite::{Connection, OpenFlags};
+use topics_server_core::rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use topics_server_core::js::iso_time;
 use topics_server_core::Ctx;
 use topics_server_dispatcher::api::Dispatch;
@@ -79,10 +80,11 @@ impl SchedDb {
             .db
             .read_blocking(|db| db.query_row("PRAGMA database_list", [], |r| r.get(2)))
             .map_err(|e| e.to_string())?;
-        let db = Connection::open_with_flags(file, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX).map_err(|e| e.to_string())?;
+        let mut db = Connection::open_with_flags(file, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX).map_err(|e| e.to_string())?;
         db.busy_timeout(std::time::Duration::from_secs(10)).map_err(|e| e.to_string())?;
         db.pragma_update(None, "foreign_keys", true).map_err(|e| e.to_string())?;
         db.pragma_update(None, "synchronous", "NORMAL").map_err(|e| e.to_string())?;
+        db.set_transaction_behavior(TransactionBehavior::Immediate);
         Ok(db)
     }
 
