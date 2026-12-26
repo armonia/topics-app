@@ -429,6 +429,8 @@ const EN = {
   'activity.finishedAgo': 'Finished {label} ago',
 
   'board.settings.oneCmdPerLine': '(one command per line)',
+  'board.settings.explain': 'Explain "{name}"',
+  'board.settings.autonomy.name': 'Card autonomy',
   'board.settings.saveOnBlur': 'Saves when you leave the field (or ⌘↵).',
   'board.settings.kickoffRules': 'Rules for the agents',
   'board.settings.kickoffRulesHint': '(one per line)',

@@ -39,6 +39,9 @@
  * default load threshold and under the memory one, which is exactly the state
  * that tells the verdict line's two axes apart.
  *
+ *  - DROP-11  an explanation is not only a tooltip: a tap on the button beside
+ *    a field writes it under the row.
+ *
  * @covers KANBAN-75, KANBAN-12, KANBAN-KICKOFF-RULES-01
  */
 import { test } from "./fixtures/layout.fixture";
@@ -556,5 +559,30 @@ test.describe("Impostazioni della board: un dropdown sul ⚙, due freni dentro",
     // Put the board back as it was born.
     await again.fill("");
     await again.blur();
+  });
+
+  test.describe("under a finger", () => {
+    test.use({ hasTouch: true });
+
+    test("DROP-11: every explanation opens with a tap, and the tap does not flip the setting", async ({ page }) => {
+      await page.goto("/");
+      await openBoard(page);
+      await gear(page).click();
+      await openThisBoard(page);
+      const paused = panel(page).getByTestId("board-dispatch-paused");
+      const before = await paused.isChecked();
+      const help = panel(page).getByRole("button", { name: "Spiega «Metti in pausa questa board»" });
+      const note = panel(page).getByTestId("field-help-note");
+      await expect(note).toHaveCount(0);
+      await help.scrollIntoViewIfNeeded();
+      await help.tap();
+      await expect(note).toContainText("Ferma il dispatch di QUESTA board");
+      await expect(help).toHaveAttribute("aria-expanded", "true");
+      expect(await paused.isChecked()).toBe(before);
+      const box = (await help.boundingBox())!;
+      expect(Math.min(box.width, box.height), "a finger target under 44px").toBeGreaterThanOrEqual(44);
+      await help.tap();
+      await expect(note).toHaveCount(0);
+    });
   });
 });

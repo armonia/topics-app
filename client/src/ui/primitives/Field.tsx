@@ -24,7 +24,7 @@ const CONTROL_SIZE = {
 /** The box of a text control: a hairline on the surface, a ring on focus. */
 const CONTROL = clsx(
   'w-full min-w-0 rounded-lg border bg-surface text-app-text placeholder:text-app-placeholder transition-colors',
-  'disabled:cursor-default disabled:bg-black/[0.03] disabled:text-app-text-tertiary dark:disabled:bg-white/[0.04]',
+  'disabled:cursor-default disabled:bg-app-inset disabled:text-app-text-tertiary',
   FOCUS_RING,
 );
 
@@ -38,14 +38,25 @@ const BORDER_ERROR = 'border-rose-500/70 dark:border-rose-400/70';
  */
 const BARE = 'w-full min-w-0 border-0 bg-transparent p-0 text-body-lg text-app-text placeholder:text-app-placeholder outline-none';
 
-/** The borderless fill of the fields in a settings dropdown, at its text size. */
-const FILLED = 'w-full min-w-0 resize-none rounded bg-black/5 dark:bg-white/5 px-1.5 py-1 text-mini text-app-text outline-none placeholder:text-app-placeholder focus:bg-white/10';
+/**
+ * The inset box of the fields in a settings dropdown: fill, hairline and focus
+ * from the tokens. Size and padding stay with the caller. Exported for the
+ * native inputs of those panels, so the surface is written here only.
+ */
+export const FIELD_FILL = 'rounded-sm border border-app-border-input bg-app-inset text-app-text outline-none placeholder:text-app-placeholder focus:border-primary disabled:text-app-text-tertiary';
+
+/** A full-width text field on that box, at the dropdown's text size. */
+const FILLED = clsx('w-full min-w-0 resize-none px-1.5 py-1 text-mini coarse:min-h-11', FIELD_FILL);
 
 /** Label above, hint or error below: the frame every text control shares. */
-function FieldFrame({ id, label, labelClass = 'text-mini font-medium text-app-text-secondary', hint, error, hintId, className, children }: {
+function FieldFrame({ id, label, labelClass = 'text-mini font-medium text-app-text-secondary', labelAction, labelNote, hint, error, hintId, className, children }: {
   id: string;
   label?: ReactNode;
   labelClass?: string;
+  /** A control beside the label (a help button): a sibling, never inside it. */
+  labelAction?: ReactNode;
+  /** What that control opens, between the label and the field. */
+  labelNote?: ReactNode;
   hint?: ReactNode;
   error?: string;
   hintId: string;
@@ -54,7 +65,13 @@ function FieldFrame({ id, label, labelClass = 'text-mini font-medium text-app-te
 }) {
   return (
     <div className={clsx('flex min-w-0 flex-col gap-1', className)}>
-      {label && <label htmlFor={id} className={labelClass}>{label}</label>}
+      {label && (labelAction ? (
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <label htmlFor={id} className={clsx('min-w-0', labelClass)}>{label}</label>
+          {labelAction}
+        </div>
+      ) : <label htmlFor={id} className={labelClass}>{label}</label>)}
+      {labelNote}
       {children}
       {error ? (
         <p id={hintId} className="flex items-start gap-1 text-mini leading-4 text-rose-600 dark:text-rose-400">
@@ -72,6 +89,7 @@ function FieldFrame({ id, label, labelClass = 'text-mini font-medium text-app-te
 export function TextField({
   label, value, onChange, placeholder, type = 'text', icon: Icon, hint, error, disabled, title, autoFocus, onEnter,
   size = 'md', className, name, lang, onBlur, ariaLabel, testId, inputRef, onKeyDown: onKeyDownProp, bare, verbatim, list,
+  filled, mono, labelAction, labelNote,
 }: {
   label?: string;
   value: string;
@@ -107,6 +125,12 @@ export function TextField({
   verbatim?: boolean;
   /** Id of a `<datalist>` of suggestions, which the caller renders. */
   list?: string;
+  /** Looks like the fields of a settings dropdown (see `TextArea`). */
+  filled?: boolean;
+  /** Commands and paths. */
+  mono?: boolean;
+  labelAction?: ReactNode;
+  labelNote?: ReactNode;
 }) {
   const id = useId();
   const hintId = `${id}-hint`;
@@ -142,7 +166,7 @@ export function TextField({
     }
     : undefined;
   return (
-    <FieldFrame id={id} label={label} hint={hint} error={error} hintId={hintId} className={className}>
+    <FieldFrame id={id} label={label} labelClass={filled ? '' : undefined} labelAction={labelAction} labelNote={labelNote} hint={hint} error={error} hintId={hintId} className={className}>
       <span className="relative flex min-w-0">
         {Icon && (
           <Icon
@@ -170,7 +194,7 @@ export function TextField({
           aria-invalid={error ? true : undefined}
           aria-describedby={error || hint ? hintId : undefined}
           aria-label={label ? undefined : ariaLabel ?? placeholder ?? title}
-          className={bare ? BARE : clsx(CONTROL, CONTROL_SIZE[size], error ? BORDER_ERROR : BORDER_OK, Icon && (size === 'sm' ? 'pl-6' : size === 'lg' ? 'pl-10' : 'pl-8'), type === 'number' && 'tabular-nums')}
+          className={bare ? BARE : filled ? clsx(FILLED, mono && 'font-mono') : clsx(CONTROL, CONTROL_SIZE[size], error ? BORDER_ERROR : BORDER_OK, Icon && (size === 'sm' ? 'pl-6' : size === 'lg' ? 'pl-10' : 'pl-8'), type === 'number' && 'tabular-nums', mono && 'font-mono')}
         />
       </span>
     </FieldFrame>
@@ -179,7 +203,7 @@ export function TextField({
 
 /** A text box of several lines; it grows by hand, never sideways.
  */
-export function TextArea({ label, value, onChange, placeholder, rows = 3, disabled, hint, className, onBlur, maxLength, testId, filled }: {
+export function TextArea({ label, value, onChange, placeholder, rows = 3, disabled, hint, className, onBlur, maxLength, testId, filled, mono, verbatim, labelAction, labelNote }: {
   label?: ReactNode;
   value: string;
   onChange: (v: string) => void;
@@ -194,11 +218,17 @@ export function TextArea({ label, value, onChange, placeholder, rows = 3, disabl
   testId?: string;
   /** Looks like the fields of a settings dropdown: plain label, filled box. */
   filled?: boolean;
+  /** Commands and paths. */
+  mono?: boolean;
+  /** What is typed is not prose: no spelling marks under it. */
+  verbatim?: boolean;
+  labelAction?: ReactNode;
+  labelNote?: ReactNode;
 }) {
   const id = useId();
   const hintId = `${id}-hint`;
   return (
-    <FieldFrame id={id} label={label} labelClass={filled ? '' : undefined} hint={hint} hintId={hintId} className={className}>
+    <FieldFrame id={id} label={label} labelClass={filled ? '' : undefined} labelAction={labelAction} labelNote={labelNote} hint={hint} hintId={hintId} className={className}>
       <textarea
         id={id}
         value={value}
@@ -207,6 +237,7 @@ export function TextArea({ label, value, onChange, placeholder, rows = 3, disabl
         rows={rows}
         disabled={disabled}
         maxLength={maxLength}
+        spellCheck={verbatim ? false : undefined}
         data-testid={testId}
         onBlur={onBlur}
         onKeyDown={(e) => {
@@ -216,7 +247,7 @@ export function TextArea({ label, value, onChange, placeholder, rows = 3, disabl
         }}
         aria-describedby={hint ? hintId : undefined}
         aria-label={label || !placeholder ? undefined : placeholder}
-        className={filled ? FILLED : clsx(CONTROL, BORDER_OK, 'resize-y px-2.5 py-1.5 text-compact leading-5')}
+        className={clsx(filled ? FILLED : clsx(CONTROL, BORDER_OK, 'resize-y px-2.5 py-1.5 text-compact leading-5'), mono && 'font-mono')}
       />
     </FieldFrame>
   );
