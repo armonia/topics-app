@@ -270,13 +270,15 @@ export function gateAutomationCard(
 
 /**
  * False when the closed card already holds this very request: as its own
- * description (title, for a request without one) or as an earlier recurrence.
+ * description or as an earlier recurrence. A request without a description
+ * always counts as new: some callers PATCH the facts in right after the POST,
+ * so the title alone cannot say nothing changed.
  */
 function bringsNewFacts(svc: Pick<TaskService, "get">, closed: Task, req: AutomationCardRequest, text: string): boolean {
   const norm = (value: string): string => value.slice(0, REPEATED_DESCRIPTION_MAX_CHARS).replace(/\s+/g, " ").trim().toLowerCase();
   const description = (req.description ?? "").trim();
-  if (!description && norm(text) === norm(closed.text)) return false;
-  const said = norm(description || text);
+  if (!description) return true;
+  const said = norm(description);
   const heard = (svc.get(closed.id, { projectId: req.projectId })?.comments ?? [])
     .filter((c) => c.content.startsWith(RECURRENCE_NOTE_PREFIX))
     .map((c) => c.content.slice(c.content.indexOf(": ") + 2));
