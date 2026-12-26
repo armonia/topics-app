@@ -1,8 +1,8 @@
 //! Who does each step of a card (`server/services/step-owners.ts` and
 //! `shared/step-owners.ts`, KANBAN-RECON-03, 04): the reads every gate asks.
 //!
-//! The rows are written by Bun: the same database serves both, so a choice made
-//! there binds this server too. A read error is an error, never "nothing chosen":
+//! The marks of the land are written by `server-tasks::step_log`, the choices by
+//! Bun: the same database serves both, so a choice made there binds this server too. A read error is an error, never "nothing chosen":
 //! nothing automatic runs on a card whose owners could not be read.
 
 use std::collections::{HashMap, HashSet};
@@ -147,6 +147,34 @@ pub fn land_owners(db: &Connection, card_id: &str, board_auto_merge: bool) -> ru
     }))
 }
 
+/// The commit a person, or a redone base with the same work, is reviewed at.
+pub fn review_ok_commit(db: &Connection, card_id: &str) -> rusqlite::Result<Option<String>> {
+    if !has_tables(db)? {
+        return Ok(None);
+    }
+    db.query_row("SELECT commit_sha FROM card_review_oks WHERE card_id = ?", [card_id], |r| r.get(0)).optional()
+}
+
+/// A delivery that waits on a person's own hands (a conflict left to them, a
+/// review or an approval they chose): they may push to its branch.
+pub fn delivery_waits_on_person(db: &Connection, card_id: &str, commit: &str) -> rusqlite::Result<bool> {
+    if !has_tables(db)? {
+        return Ok(false);
+    }
+    let waiting = db
+        .query_row("SELECT 1 FROM card_step_log WHERE card_id = ? AND step = 'conflict_waiting' AND quote = ?", [card_id, commit], |_| Ok(()))
+        .optional()?;
+    Ok(waiting.is_some()
+        || exists(
+            db,
+            "SELECT 1 FROM tasks t WHERE t.id = ? AND (t.auto_merge_intent = 'no' \
+             OR EXISTS (SELECT 1 FROM card_step_owners s WHERE s.card_id = t.id AND s.step IN ('review', 'conflict') AND s.owner = 'person') \
+             OR EXISTS (SELECT 1 FROM board_step_owners b WHERE b.project_id = t.project_id AND b.step IN ('review', 'conflict') AND b.owner = 'person' \
+                AND NOT EXISTS (SELECT 1 FROM card_step_owners s WHERE s.card_id = t.id AND s.step = b.step)))",
+            card_id,
+        )?)
+}
+
 /// What a card carries about its owners when it is read (`CardOwnership`).
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -267,14 +295,14 @@ mod tests {
              CREATE TABLE board_step_owners (project_id TEXT, step TEXT, owner TEXT);
              CREATE TABLE card_step_owners (card_id TEXT, step TEXT, owner TEXT);
              CREATE TABLE card_holds (card_id TEXT PRIMARY KEY);
-             CREATE TABLE card_step_log (card_id TEXT, step TEXT);
+             CREATE TABLE card_step_log (card_id TEXT, step TEXT, quote TEXT);
              CREATE TABLE card_review_oks (card_id TEXT PRIMARY KEY, commit_sha TEXT);
              INSERT INTO tasks VALUES ('free', 'p', 'board'), ('taken', 'p', 'board'), ('mine', 'p', 'board'),
                 ('asks', 'p', 'ai_ask'), ('reviewed', 'p', 'yes'), ('boards', 'q', 'board'), ('conflict', 'p', 'yes');
              INSERT INTO card_holds VALUES ('taken');
              INSERT INTO card_step_owners VALUES ('mine', 'work', 'person'), ('reviewed', 'review', 'person'), ('conflict', 'conflict', 'ai_ask');
              INSERT INTO board_step_owners VALUES ('q', 'work', 'person');
-             INSERT INTO card_step_log VALUES ('conflict', 'conflict_by_ai');",
+             INSERT INTO card_step_log VALUES ('conflict', 'conflict_by_ai', NULL);",
         )
         .unwrap();
         db
@@ -305,6 +333,21 @@ mod tests {
         assert_eq!(card_owners(&db, "boards", true).unwrap().work, "person");
         db.execute("INSERT INTO card_step_owners VALUES ('boards', 'work', 'ai')", []).unwrap();
         assert_eq!(card_owners(&db, "boards", true).unwrap().work, "ai");
+    }
+
+    #[test]
+    fn a_delivery_waits_on_a_person_only_where_they_chose_it_or_were_left_it() {
+        let db = board();
+        db.execute_batch(
+            "INSERT INTO tasks VALUES ('off', 'p', 'no'), ('boarded', 'r', 'board'), ('own', 'r', 'board');
+             INSERT INTO board_step_owners VALUES ('r', 'conflict', 'person');
+             INSERT INTO card_step_owners VALUES ('own', 'conflict', 'ai');
+             INSERT INTO card_step_log VALUES ('free', 'conflict_waiting', 'c1');",
+        )
+        .unwrap();
+        let waits = |id, commit| delivery_waits_on_person(&db, id, commit).unwrap();
+        assert!(waits("off", "c") && waits("boarded", "c") && waits("reviewed", "c") && waits("free", "c1"));
+        assert!(!waits("free", "c2") && !waits("own", "c") && !waits("conflict", "c"));
     }
 
     #[test]
