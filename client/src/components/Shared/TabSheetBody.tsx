@@ -20,6 +20,8 @@
  * occlusion watcher (`lib/shell/browserOcclusion`) matches to park a WKWebView
  * under the panel; the levels carry `role="menu"`, which it matches too.
  */
+import type { Topic } from '../../types';
+import { useDeleteChatAsk } from '../../state/deleteChat';
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, ArrowRight, RotateCw, ExternalLink, Copy, Check, Clock, Compass } from 'lucide-react';
@@ -232,7 +234,7 @@ export function TabSheetBody({
   }, [chrome, onClose]);
 
   const working = useTopicLoading(pane.type === 'chat' ? pane.topicId : undefined);
-  const model = useTabSheetModel({ target, chrome, working, splitLayoutAvailable, spacesRegistry, copyTabLink, toast, t });
+  const model = useTabSheetModel({ target, chrome, working, chat: pane.type === 'chat' && pane.topicId ? topics[pane.topicId] : undefined, splitLayoutAvailable, spacesRegistry, copyTabLink, toast, t });
   const entries = useMemo(() => buildTabSheetEntries(model), [model]);
 
   const c = chrome?.commands;
@@ -474,6 +476,8 @@ function EntryList({ entries, controls, depth }: { entries: SheetEntry[]; contro
 }
 
 interface ModelInput {
+  /** The chat of a chat tab. */
+  chat?: Topic;
   target: TabSheetTarget;
   chrome: BrowserPaneChrome | undefined;
   working: boolean;
@@ -489,7 +493,7 @@ interface ModelInput {
  * surface already had (`TabSheetActions`) and from the browser pane's chrome;
  * the gates are the ones the old tab menu applied, moved here unchanged.
  */
-function useTabSheetModel({ target, chrome, working, splitLayoutAvailable, spacesRegistry, copyTabLink, toast, t }: ModelInput): TabSheetModel {
+function useTabSheetModel({ target, chrome, working, chat, splitLayoutAvailable, spacesRegistry, copyTabLink, toast, t }: ModelInput): TabSheetModel {
   return useMemo<TabSheetModel>(() => {
     const { pane, actions: a, surface } = target;
     const id = pane.id;
@@ -568,6 +572,7 @@ function useTabSheetModel({ target, chrome, working, splitLayoutAvailable, space
       stopTurn: pane.type === 'chat' && pane.topicId && working && a.onStopStreaming ? () => a.onStopStreaming?.(id) : undefined,
       find,
       chatSettings: pane.type === 'chat' && a.onSettings ? () => a.onSettings?.(id) : undefined,
+      deleteChat: chat && !chat.isGlobalOrchestrator ? () => useDeleteChatAsk.getState().ask(chat) : undefined,
       reloadSession: isTerminal ? () => {
         const sid = getTerminalSessionFromPaneId(id);
         if (sid) restartTerminalSession(sid, toast, t);
@@ -622,5 +627,5 @@ function useTabSheetModel({ target, chrome, working, splitLayoutAvailable, space
         else a.panes.forEach((p) => { if (p.id !== id) a.onClose?.(p.id); });
       } : undefined,
     };
-  }, [target, chrome, working, splitLayoutAvailable, spacesRegistry, copyTabLink, toast, t]);
+  }, [chat, target, chrome, working, splitLayoutAvailable, spacesRegistry, copyTabLink, toast, t]);
 }
