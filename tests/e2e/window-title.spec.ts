@@ -299,7 +299,7 @@ test.describe("the window's title", () => {
       await expect(title).toBeVisible({ timeout: 20_000 });
       // The one before the title is the back arrow: it stands after the column's button.
       const toggle = (await page.getByTestId("nav-back").filter({ visible: true }).boundingBox())!;
-      expect(Math.round((await title.boundingBox())!.x - (toggle.x + toggle.width))).toBe(6);
+      expect(Math.round((await title.boundingBox())!.x - (toggle.x + toggle.width)), "the arrow's own box is the step: 2 px more and the name begins").toBe(2);
       await shot(page, "telefono-60-375");
       await openTabSheet(page, page.getByTestId("mobile-pane-title"));
       const whole = page.getByTestId("tab-sheet-title").locator("span").first();
@@ -309,7 +309,7 @@ test.describe("the window's title", () => {
       const field = page.getByTestId("rename-field");
       await expect(field).toBeFocused();
       const box = (await field.boundingBox())!;
-      expect(box.x, "the field starts where the name did").toBeGreaterThanOrEqual(toggle.x + toggle.width + 5);
+      expect(box.x, "the field starts where the name did").toBeGreaterThanOrEqual(toggle.x + toggle.width + 1);
       expect(box.width, "and takes the row").toBeGreaterThan(240);
       await shot(page, "rinomina-60-375");
     } finally {

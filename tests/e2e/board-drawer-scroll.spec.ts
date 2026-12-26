@@ -566,7 +566,8 @@ test.describe("Drawer del task — un solo scroll", () => {
     // frame), and frames can be pushed back as the server would push them.
     const sent: string[] = [];
     let inject: ((data: string) => void) | null = null;
-    await page.routeWebSocket(/\/ws/, (ws) => {
+    // The app's own socket alone: the new tab «+» opens has one of its own (/ws/browser/…).
+    await page.routeWebSocket(/\/ws(?:\?|$)/, (ws) => {
       const server = ws.connectToServer();
       ws.onMessage((m) => { sent.push(String(m)); server.send(m); });
       server.onMessage((m) => ws.send(m));
