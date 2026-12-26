@@ -29,7 +29,7 @@ import { promptAsPaste } from "../lib/subagent-seed";
 import { boardSpawnRefusal, boardTaskForSession } from "../services/agent-census";
 import { automation, projectFolderOfTopic, projectIdOfTopic, turnGate, type GateAnswer } from "../services/turn-gate";
 import { refreshHubProjectBudget } from "../usage/hub-project-budget";
-import { holdChildSend } from "../lib/held-child-send";
+import { hasHeldChildSend, holdChildSend } from "../lib/held-child-send";
 import { projectIdOfFolder } from "../usage/project-folders";
 import { resolveSubagentModelFor } from "../lib/session-defaults";
 import { resolveClaudeEffort, topicEffortFor } from "../lib/topics-agent-prompt";
@@ -205,6 +205,12 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
     "Refused: the project this sub-agent would work in is paused because it went over its 24-hour usage limit. "
     + "Nothing was started. Wait for the window to fall back under the limit, or ask the person to press Continue or raise the limit in the project's menu.";
 
+  const PAUSED_MESSAGE_WAIT =
+    "its project is paused: the message to it is held and goes out by itself on Continue, do not send it again";
+  // Already in line when the pause came: the line does not ask about projects, so it can still start.
+  const PAUSED_IN_LINE_WAIT =
+    "its project is paused; it was already in line for this machine and starts when a place frees, stop it if it must not spend";
+
   /**
    * The project of whoever LAUNCHES or WRITES (project quota brake): the parent
    * chat's project, else the folder of the parent's terminal, else `fallbackCwd`.
@@ -230,6 +236,15 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
       return projectFolderOfTopic(getDatabase(), topic?.id ?? parent?.topicId) ?? parent?.cwd ?? fallbackCwd ?? null;
     } catch { return null; }
   }
+
+  /** The project of the folder a child works in; null when it cannot be read (the gate fails open). */
+  function folderProjectId(folder: string): string | null {
+    try { return projectIdOfFolder(getDatabase(), folder); } catch { return null; }
+  }
+
+  /** Whether the pause stops a message to a child for this project. */
+  const pauseStopsSend = (projectId: string | null): boolean =>
+    !turnGate(getDatabase(), automation("child-send"), projectId).allowed;
 
   return async function terminalRouter(req: Request, url: URL, pathname: string, method: string): Promise<Response | null> {
 
@@ -1025,12 +1040,20 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
         const ended = endedSubagents(getDatabase(), parentKey)
           .filter((r) => !liveIds.has(r.id))
           .map((r) => ({ agentId: r.id, machine: machineOf(r.remoteMachineId), name: r.name, cwd: r.cwd, branch: r.branch, claudeSessionId: r.claudeSessionId, busy: false, state: r.state, phase: null }));
-        // A child held for load is said as held, so its parent does not start it again.
-        const held = live.map((a) => {
-          const waiting = loadWaitOf((a as { sessionKey?: string | null }).sessionKey ?? a.agentId);
+        // A child held for a paused project or for load is said as held, so its
+        // parent does not start it again. The pause is said first: "the computer
+        // is full" hid a paused project for half an hour.
+        const launcherPaused = pauseStopsSend(launcherProjectId(parentKey));
+        const held = [...live, ...ended].map((a) => {
+          const load = loadWaitOf((a as { sessionKey?: string | null }).sessionKey ?? a.agentId);
+          const waiting = hasHeldChildSend(a.agentId)
+            ? PAUSED_MESSAGE_WAIT
+            : load && (launcherPaused || pauseStopsSend(a.cwd ? folderProjectId(a.cwd) : null))
+              ? PAUSED_IN_LINE_WAIT
+              : load;
           return waiting ? { ...a, waiting } : a;
         });
-        return json({ agents: [...held, ...ended] });
+        return json({ agents: held });
       }
 
       if (sendM && method === "POST") {
@@ -1041,23 +1064,34 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
         const input = typeof body.input === "string" ? body.input : (typeof body.text === "string" ? body.text : "");
         // PROJECT QUOTA BRAKE: a message wakes or re-seeds a child, a turn no
         // person typed. In a paused project it is HELD in memory: it goes out on
-        // "Continua", through this same route, unless the server restarted. The project is the caller's.
-        // Only a child this caller owns is parked: anything else answers as before.
+        // "Continua", through this same route, unless the server restarted.
+        // Both projects are asked, as at spawn: the caller's, and the one the
+        // child works in (a coordinator with no project spends the latter's day).
+        // Only a child this route would deliver to is parked: anything else answers as before.
         if (input) {
           const projectId = launcherProjectId(parentKey);
-          const ownsChild = getSubagent(getDatabase(), agentId)?.parentSessionKey === parentKey || !!resolveOwnedChild(parentKey, agentId);
+          const row = getSubagent(getDatabase(), agentId);
+          const owned = row?.parentSessionKey === parentKey ? row : resolveOwnedChild(parentKey, agentId);
+          // A native child takes a message from any session, so it is braked for any.
+          const target = owned ?? (row?.runtime === "topics" && !row.remoteMachineId ? row : null);
           await refreshHubProjectBudget();
-          const sendGate: GateAnswer = ownsChild
-            ? turnGate(getDatabase(), automation("child-send"), projectId, Date.now(), { folder: launcherFolder(parentKey), sessionKey: parentKey, targetFolder: getSubagent(getDatabase(), agentId)?.cwd ?? null })
+          const sendGate: GateAnswer = owned
+            ? turnGate(getDatabase(), automation("child-send"), projectId, Date.now(), { folder: launcherFolder(parentKey), sessionKey: parentKey, targetFolder: row?.cwd ?? null })
             : { allowed: true, reason: null };
           // Past the weekly budget nothing would release a held message before the week turns: refused, not parked.
           if (sendGate.reason === "project-over-budget") {
             return errorResponse(429, sendGate.message ?? "In pausa: budget settimanale del progetto");
           }
-          if (projectId && !sendGate.allowed) {
+          // Held under the project that stops it, so that project's "Continua" releases it.
+          let pausedProject = sendGate.allowed ? null : projectId;
+          if (!pausedProject && target?.cwd) {
+            const childProject = folderProjectId(target.cwd);
+            if (pauseStopsSend(childProject)) pausedProject = childProject;
+          }
+          if (pausedProject) {
             const headers = new Headers(req.headers);
             headers.delete("content-length");
-            holdChildSend(projectId, agentId, input, (joined) => terminalRouter(
+            holdChildSend(pausedProject, agentId, input, (joined) => terminalRouter(
               new Request(url, { method: "POST", headers, body: JSON.stringify({ input: joined }) }), url, pathname, "POST",
             ));
             return json({ ok: true, held: true, code: "project_paused", sent: 0 }, 202);
