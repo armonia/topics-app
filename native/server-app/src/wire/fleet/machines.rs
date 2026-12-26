@@ -21,6 +21,12 @@ use topics_server_core::Ctx;
 
 use crate::App;
 
+pub(super) use services::Client;
+
+pub(super) fn node_client(app: &App) -> Option<Arc<Client>> {
+    app.services.find::<services::Machines>().map(|machines| machines.client.clone())
+}
+
 pub fn install(app: &Arc<App>) {
     services::install(app);
 }

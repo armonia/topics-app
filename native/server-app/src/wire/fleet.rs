@@ -13,6 +13,12 @@ use topics_server_core::Ctx;
 
 use crate::App;
 
+/// The client that talks to the paired nodes, for the dispatcher's remote lane:
+/// the same one the machine routes use, so it signs with the primary's epoch.
+pub(crate) fn node_client(app: &App) -> Option<Arc<machines::Client>> {
+    machines::node_client(app)
+}
+
 pub fn install(app: &Arc<App>) {
     processes::install(app);
     machines::install(app);

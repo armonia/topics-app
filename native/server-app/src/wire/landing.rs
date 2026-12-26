@@ -15,7 +15,6 @@
 //! request and merge queue (`github.rs`, which also publishes delivery branches).
 //! Refused at the desk, before anything is written:
 //! - a card whose turn may be live (nothing here cuts it);
-//! - `measure_node_delivery` (it says what it misses).
 //!
 //! The pre-review gate and its delivery rounds are in `checks.rs` and
 //! `server-landing::flow`.
@@ -51,6 +50,7 @@ use topics_server_landing::auto_merge::{
 use topics_server_landing::github::landing_last_look::last_look;
 use topics_server_landing::github::merge_queue::MergeQueue;
 use topics_server_landing::github::merge_queue_graphql::QueuePort;
+use topics_server_landing::github::node_delivery_meter::{BeforeReview, NodeDeliveryCheckout};
 use topics_server_landing::history::land_attribution_gate::find_or_resign_violations;
 use topics_server_landing::history::task_landing_content_proof;
 use topics_server_landing::history::delivery_branch_ref::{self as branch_ref, resolve_delivery_branch, DeliveryBranchDeps, DeliveryBranchRef};
@@ -85,8 +85,6 @@ mod github;
 mod live;
 pub(super) mod records;
 mod sweeps;
-
-const NOT_INSTALL: &str = "server-worktrees::installWorktreeDeps for a node checkout";
 
 fn not_wired(what: &str) -> String {
     format!("not wired: {what}")
@@ -657,19 +655,27 @@ impl BranchPorts for LandingHost {
     fn some_hunk_undone_on(&self, repo: &Path, base: &str, tip: &str, main_ref: &str, paths: &[String]) -> Option<bool> {
         change_undone::some_hunk_undone_on(self, &repo.to_string_lossy(), base, tip, main_ref, paths)
     }
-    // The five below serve node checkouts and the project check, which nothing here runs.
-    fn install_deps(&self, _checkout: &Path) -> Result<(), String> {
-        Err(not_wired(NOT_INSTALL))
+    // The four below serve the checkouts a node's delivery is measured on.
+    fn install_deps(&self, checkout: &Path) -> Result<(), String> {
+        let app = self.app.upgrade().ok_or("the server is closing")?;
+        let _inside = self.runtime.enter();
+        let done = super::worktrees::install_deps(&app, checkout);
+        match done.ok == done.attempted && !done.timed_out {
+            true => Ok(()),
+            false => Err(format!("{} of {} installs succeeded{}", done.ok, done.attempted, if done.timed_out { ", one timed out" } else { "" })),
+        }
     }
-    fn discard_worktree(&self, _repo: Option<&Path>, _path: &Path) {
-        eprintln!("[landing] {}", not_wired("server-worktrees::discardWorktree for a node checkout"));
+    fn discard_worktree(&self, repo: Option<&Path>, path: &Path) {
+        let git = |repo: &Path, args: &[&str]| {
+            trees::run_git(repo, args, Vec::new(), trees::LONG);
+        };
+        worktree_discard::discard_worktree(&git, repo, path, &worktree_discard::delete_tree);
     }
-    fn drop_registrations_of(&self, _repo: &Path, _path: &Path) {
-        eprintln!("[landing] {}", not_wired("server-worktrees::dropRegistrationsOf"));
+    fn drop_registrations_of(&self, repo: &Path, path: &Path) {
+        worktree_discard::drop_registrations_of(repo, path);
     }
-    fn worktree_repo_of(&self, _path: &Path) -> Option<PathBuf> {
-        eprintln!("[landing] {}", not_wired("server-worktrees::worktreeRepoOf"));
-        None
+    fn worktree_repo_of(&self, path: &Path) -> Option<PathBuf> {
+        worktree_discard::worktree_repo_of(path)
     }
     fn scratch_dir(&self, kind: &str) -> PathBuf {
         self.worktree_root().join("_scratch").join(kind)
@@ -805,9 +811,39 @@ pub(crate) struct LandingDesk {
     auto_merge: Arc<TaskAutoMerge>,
     flow: OnceLock<Arc<Flow>>,
     held: Mutex<HashMap<String, LandRunOpts>>,
+    /// Where node deliveries are measured; built at the first measure.
+    node_checkouts: OnceLock<trees::NodeCheckouts>,
 }
 
-const NOT_MEASURE: &str = "server-landing::LandingDesk::measure_node_delivery (needs run_checks_gate and server-worktrees::NodeCheckouts)";
+/// A node checkout as the delivery meter holds it.
+struct Leased {
+    cwd: String,
+    /// `None` once given back.
+    lease: Mutex<Option<trees::NodeCheckout>>,
+}
+
+impl Leased {
+    fn lease(&self) -> std::sync::MutexGuard<'_, Option<trees::NodeCheckout>> {
+        self.lease.lock().unwrap_or_else(|p| p.into_inner())
+    }
+}
+
+impl NodeDeliveryCheckout for Leased {
+    fn cwd(&self) -> String {
+        self.cwd.clone()
+    }
+    fn head(&self) -> Option<String> {
+        self.lease().as_ref().and_then(trees::NodeCheckout::head)
+    }
+    fn reattach(&self, commit: &str) -> Option<bool> {
+        self.lease().as_ref().map(|lease| lease.reattach(commit))
+    }
+    fn release(&self) {
+        if let Some(lease) = self.lease().take() {
+            lease.release();
+        }
+    }
+}
 
 // Several of these are for `server-tasks-api` and `server-dispatcher`, which do
 // not call them yet.
@@ -831,7 +867,7 @@ impl LandingDesk {
             steps: shared,
             log: Arc::new(|line, thrown| eprintln!("{line} {}", thrown.map_or("", |t| t.0.as_str()))),
         }));
-        Self { host, queue: LandingQueue::default(), merge_queue, published: PublishMemory::default(), auto_merge, flow: OnceLock::new(), held: Mutex::default() }
+        Self { host, queue: LandingQueue::default(), merge_queue, published: PublishMemory::default(), auto_merge, flow: OnceLock::new(), held: Mutex::default(), node_checkouts: OnceLock::new() }
     }
 
     fn flow_host(&self) -> flow::Host {
@@ -1022,8 +1058,54 @@ impl LandingDesk {
         }
     }
 
-    pub(crate) fn measure_node_delivery(&self, _task_id: &str) -> Result<(), String> {
-        Err(not_wired(NOT_MEASURE))
+    /// The bar on a node's delivery already in review, then the automatic land
+    /// (`measureNodeDelivery`). Blocks for as long as the checks run.
+    pub(crate) fn measure_node_delivery(&self, task_id: &str) -> Result<(), String> {
+        self.flow().node_meter().ok_or("no node delivery meter")?.measure(task_id);
+        Ok(())
+    }
+
+    /// The same bar while the card is still with its agent
+    /// (`measureNodeDeliveryBeforeReview`). Blocks; `on_slot` fires when the
+    /// measure gets its place.
+    pub(crate) fn measure_node_delivery_before_review(
+        &self,
+        task_id: &str,
+        on_slot: Box<dyn FnOnce() + Send>,
+        wait_ceiling: Duration,
+    ) -> Result<BeforeReview, String> {
+        let meter = self.flow().node_meter().ok_or("no node delivery meter")?;
+        Ok(meter.measure_before_review(task_id, Some(on_slot), Some(wait_ceiling)))
+    }
+
+    fn node_checkouts(&self) -> &trees::NodeCheckouts {
+        self.node_checkouts.get_or_init(|| {
+            let ports: Arc<dyn BranchPorts> = Arc::new(self.host.clone());
+            let root = trees::node_check_root(ports.as_ref());
+            let pool = trees::NodeCheckouts::new(ports, root, trees::IDLE_CHECKOUTS_PER_REPO, trees::IDLE_CHECKOUT_TTL);
+            // What an earlier process left there; a quiet copy's belong to the real primary.
+            if !is_quiet_mode(&topics_server_shared::api::process_env()) {
+                pool.sweep();
+            }
+            pool
+        })
+    }
+
+    /// A throwaway checkout of the delivered commit (`nodeDeliveryCheckoutFor`).
+    /// An error is said on the card: what cannot be checked out is not measured.
+    fn node_checkout(&self, task_id: &str) -> Result<Option<Arc<dyn NodeDeliveryCheckout>>, String> {
+        let commit: Option<String> = self
+            .host
+            .read(|db| db.query_row("SELECT delivery_commit FROM tasks WHERE id = ?1", [task_id], |r| r.get(0)).optional())
+            .map_err(|t| t.0)?
+            .flatten();
+        let commit = commit.filter(|c| !c.is_empty()).ok_or("the card records no delivery commit")?;
+        let found = self.delivery_ref(task_id).ok_or("the delivered branch is in no checkout of this machine")?;
+        let lease = self
+            .node_checkouts()
+            .open_delivery(Path::new(&found.repo_path), &found.branch, &commit, task_id)
+            .ok_or_else(|| format!("no checkout of {} could be made", found.branch))?;
+        Ok(Some(Arc::new(Leased { cwd: lease.cwd().to_string_lossy().into_owned(), lease: Mutex::new(Some(lease)) })))
     }
 
     /// Sends the remembered PATCH again once nothing is running for the card.
