@@ -42,6 +42,8 @@ pub enum LandSkipCode {
     UntrackedCollision,
     WorktreeAddFailed,
     BaseDiverged,
+    /// The integration branch exists neither locally nor on origin. Not the card's fault.
+    MainMissing,
     RealignBlocked,
     RealignNeeded,
     RealignGatesRed,
