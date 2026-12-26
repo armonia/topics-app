@@ -1,4 +1,5 @@
 /**
+ * @covers RUSTSRV-05
  * The codex group's pure functions and file readers against `src/codex`, on the
  * same inputs.
  *

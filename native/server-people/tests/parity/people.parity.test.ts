@@ -1,4 +1,5 @@
 /**
+ * @covers RUSTSRV-05
  * Bun against Rust on the same database and the same requests: the routers of
  * `server/routes/{auth,account,people,profile}.ts` and `native/server-people`
  * (through `examples/parity_answer.rs`). Build the driver first:

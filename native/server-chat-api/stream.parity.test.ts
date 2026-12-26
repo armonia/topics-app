@@ -1,4 +1,5 @@
 /**
+ * @covers RUSTSRV-05
  * The streaming half of the chat turn, Bun against Rust: the same scripted
  * provider events run through Bun's real `chat-{stream-setup,handler,timers,
  * finalize,failure}.ts` and through `stream_driver`, with the same fakes for

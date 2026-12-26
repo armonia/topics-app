@@ -1,4 +1,5 @@
 /**
+ * @covers RUSTSRV-05
  * Bun and Rust on the same inputs, for `src/git/`: status, diffs, commit messages,
  * checkpoints, restore, the guard of the live checkout. Repositories are made here,
  * two identical ones where a call writes.
@@ -28,6 +29,7 @@ import {
   captureTurnCheckpoint, dropTurnCheckpoints, isGitRepo, listRestorePoints, listTurnCheckpoints, pruneTurnCheckpoints, runGit, sessionRefSlug,
 } from "../../server/services/turn-checkpoints";
 import { startDriver } from "./driver";
+import { gitEnv } from "../../tests/setup/bun-test-preload";
 
 // Every case is dozens of real git processes.
 setDefaultTimeout(120_000);
@@ -248,7 +250,7 @@ describe("the live checkout", () => {
   const git = (dir: string, args: string[]) => {
     const key = JSON.stringify([dir, args]);
     if (!answers.has(key)) {
-      const r = spawnSync("git", ["-C", dir, ...args], { encoding: "utf-8" });
+      const r = spawnSync("git", ["-C", dir, ...args], { env: gitEnv(), encoding: "utf-8" });
       answers.set(key, r.status === 0 ? r.stdout : null);
     }
     return answers.get(key)!;

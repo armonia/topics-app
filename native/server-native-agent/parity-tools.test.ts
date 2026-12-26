@@ -1,4 +1,5 @@
 /**
+ * @covers RUSTSRV-05
  * The native agent's tools, Bun against Rust on the same inputs: results,
  * messages the model reads, files left on disk, errors included.
  *
