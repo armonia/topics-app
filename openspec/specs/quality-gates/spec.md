@@ -218,6 +218,19 @@ concordano non sono rumore.
 Una linea di partenza ILLEGGIBILE SHALL essere DENUNCIATA, non saltata, e un
 numero scritto come testo NON SHALL spegnere in silenzio la voce che descrive.
 
+Il banco delle rotte SHALL, quando ha il commit di base, servirlo e misurarlo
+nello stesso giro di HEAD sulla stessa macchina: la linea di partenza è quella.
+Una rotta passa con due coppie di server nuovi in regola ed è rossa con tre coppie
+lente, così una sola coppia disturbata non decide né in un senso né nell'altro.
+
+#### Scenario: lo stesso commit su runner di velocità diverse
+- **GIVEN** un runner più lento di quello su cui è stata registrata la cifra
+- **THEN** il confronto con la base SHALL dare lo stesso esito
+
+#### Scenario: un rallentamento nella rotta
+- **GIVEN** un ritardo finto nel solo HEAD
+- **THEN** SHALL essere rosso
+
 #### Scenario: una macchina più lenta della linea di partenza
 - **GIVEN** una cadenza troppo bassa per il budget
 - **THEN** SHALL essere dichiarato non misurabile

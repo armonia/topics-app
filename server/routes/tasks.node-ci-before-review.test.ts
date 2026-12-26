@@ -7,7 +7,7 @@
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
-import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { createTasksRouter } from "./tasks";
@@ -52,6 +52,7 @@ describe.skipIf(process.platform === "win32")("a node delivery and GitHub's CI, 
     process.env.PATH = `${dir}${delimiter}${oldPath}`;
   });
   beforeEach(() => {
+    rmSync(join(dir, "view-topics"), { recursive: true, force: true });
     db = freshDb();
     // The dispatcher reads two board columns the route bench does not declare.
     db.run("ALTER TABLE board_settings ADD COLUMN dispatch_fanout INTEGER");
@@ -131,6 +132,7 @@ describe.skipIf(process.platform === "win32")("a node delivery and GitHub's CI, 
       // A dead process reads nothing any more: its waits never come back.
       integrationRepo: () => server.dead ? new Promise<string>(() => {}) : Promise.resolve(dir),
       nodeCiPollMs: pollMs,
+      entryCiPollMs: pollMs,
       publishNodeBranch: async (taskId: string) => { onPush.get(taskId)?.(); return null; },
       mainCiPort: async () => ({
         recent: async () => [{ sha: "main", subject: "main", at: 0 }],
@@ -219,6 +221,22 @@ describe.skipIf(process.platform === "win32")("a node delivery and GitHub's CI, 
     const fourth = await deliver(server, 4);
     await Bun.sleep(400);
     expect(card(server, fourth).status).toBe("in_progress");
+  });
+
+  test("a board with no commands: the node delivery waits for its pull request CI, and a red goes back", async () => {
+    const server = await board();
+    await call(server.router, "PATCH", `/api/boards/${PID}/settings`, { reviewChecks: [] });
+    mkdirSync(join(dir, "view-topics"), { recursive: true });
+    const pr = (status: string, conclusion: string) => writeFileSync(join(dir, "view-topics", "run-1.json"),
+      JSON.stringify({ state: "OPEN", headRefOid: sha(1), statusCheckRollup: [{ name: "unit", status, conclusion }] }));
+    pr("IN_PROGRESS", "");
+    const id = await deliver(server, 1);
+    await Bun.sleep(300);
+    expect(card(server, id).status).toBe("in_progress");
+    pr("COMPLETED", "FAILURE");
+    await until(() => card(server, id).status === "todo");
+    expect(said(server, id)).toContain("check `unit`");
+    expect(checkouts).toBe(0);
   });
 
   test("a red CI goes back to the agent with the failed check's name, no slot taken", async () => {

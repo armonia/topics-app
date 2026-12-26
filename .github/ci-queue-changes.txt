@@ -215,3 +215,6 @@ push: gates step Server contract (HTTP, WebSocket, SSE) runs differently
 # RUSTSRV-04: the access gate crate is tested on the queue and on push too (one added check, nothing removed).
 merge_group: gates step Access gate in Rust, on the truth table of the Bun gate runs differently
 push: gates step Access gate in Rust, on the truth table of the Bun gate runs differently
+# The route latency budget is judged against the base commit, measured in the same job, instead of a recorded number.
+merge_group: gates step Route latency budget changed
+push: gates step Route latency budget changed
