@@ -70,7 +70,8 @@ Stop steps of a service go in `ShutdownHooks` (`server-shared`), owed writes in
 `Database::on_before_close` (the handle `wire/db.rs` registers); both run before
 the database is checkpointed and closed. `HEAD` on `/api` is 404 and on a file
 it is served, as in Bun. A person's signature gives nothing at the door: the
-route of a reserved action verifies it.
+route of a reserved action verifies it. A checkout holding a migration the binary
+does not embed is refused at start, before the lock and the database.
 
 ### The boot entry, file by file
 
@@ -109,12 +110,15 @@ Off by default: `scripts/start-prod.sh` runs `bun server.ts` until told otherwis
 | command | what it does |
 | --- | --- |
 | `bun run server:rust` | builds the binary (or takes `TOPICS_RUST_FRONT_BIN`), waits for the turns in flight, restarts on the Rust server without Bun and waits for the health verdict |
-| `bun run server:bun` | back to Bun at once: the Rust server cannot wait for quiet turns |
+| `bun run server:bun [--now]` | back to Bun once the turns in flight have finished; `--now`, or a server that does not answer, cuts them |
 | `bun run server:engine` | what is selected, what is running, the last verdict |
 
 The health check is run by the supervisor beside every Rust server it starts
 (`scripts/server-engine.ts`): healthy within 120 s and for 60 s more, or Bun is
-selected again. The database is copied to `~/.topics/backups/before-rust.db`
+selected again. The same process then stays as the sentinel
+(`scripts/server-sentinel.ts`, RUSTSRV-10): `healthz` three times not 200, three
+routes not ported in the first hour, 956 MB or 37% of a core for 30 minutes, a
+failed `integrity_check`, or two unasked exits in an hour bring Bun back. The database is copied to `~/.topics/backups/before-rust.db`
 before the first Rust start of each switch. Going back does not restore it: what was written on
 Rust stays.
 

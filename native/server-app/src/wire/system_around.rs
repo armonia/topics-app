@@ -50,6 +50,8 @@ use super::shared::SharedPorts;
 use crate::App;
 
 mod bridge;
+mod health;
+mod hub_live;
 mod jobs;
 mod status;
 pub(crate) use jobs::{Freezer, SwapLedger};
@@ -65,6 +67,11 @@ pub struct DiscordPresence {
 }
 
 const DISCORD_LEVELS: [&str; 3] = ["minimal", "activity", "detailed"];
+
+/// See [`hub_live::Feed::read_back`].
+pub(crate) async fn read_back_hub(app: &Arc<App>) {
+    hub_live::Feed::read_back(app).await;
+}
 
 /// `GET /api/profile/discord` (`routes/profile.ts`). Reads only.
 async fn discord_route(app: Arc<App>, method: Method) -> Response {
@@ -414,6 +421,7 @@ pub fn install(app: &Arc<App>) {
     app.services.put(Arc::new(ModelTokens::new(installation.state_dir.clone())));
     app.services.put(Arc::new(installation));
     jobs::install(app);
+    hub_live::install(app);
 }
 
 // ---- routes ----
@@ -616,6 +624,8 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         .merge(jobs::router(app))
         .merge(status::router(app))
         .merge(bridge::router(app))
+        .merge(health::router(app))
+        .merge(hub_live::router(app))
 }
 
 // ---- start ----
@@ -667,6 +677,7 @@ fn reject_stale(app: Arc<App>) -> model_proxy::RejectStale {
 pub fn start(app: &Arc<App>) {
     start_model_proxy(app);
     jobs::start(app);
+    hub_live::start(app);
 }
 
 #[cfg(test)]

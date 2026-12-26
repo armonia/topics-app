@@ -9,7 +9,7 @@ use crate::App;
 
 mod agents;
 mod agents_around;
-mod attention;
+pub(crate) mod attention;
 mod browser;
 mod browser_api;
 mod capacity;
@@ -39,10 +39,10 @@ mod relay;
 mod remote_agents;
 pub mod restart;
 mod review;
-mod shared;
+pub(crate) mod shared;
 #[cfg(test)]
 mod switch_on_tests;
-mod system_around;
+pub(crate) mod system_around;
 mod tasks;
 mod tasks_api;
 mod terminals;
@@ -127,6 +127,7 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         .merge(relay::router(app))
         .merge(remote_agents::router(app))
         .merge(review::router(app))
+        .merge(shared::router(app))
         .merge(system_around::router(app))
         .merge(tasks::router(app))
         .merge(tasks_api::router(app))

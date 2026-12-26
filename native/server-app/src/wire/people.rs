@@ -186,7 +186,7 @@ fn internal() -> Response {
 }
 
 fn not_found() -> Response {
-    respond(404, Body::from("Not Found"), None, None)
+    respond(404, Body::from("Not Found"), Some("text/plain;charset=utf-8"), None)
 }
 
 /// The request as the library reads it. `None`: a body that never arrived.

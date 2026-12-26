@@ -332,8 +332,9 @@ impl ControlHost for Control<'_> {
         Ok(())
     }
 
-    fn resolve_tab(&self, _reference: &str) -> Option<Option<Value>> {
-        None
+    fn resolve_tab(&self, reference: &str) -> Option<Option<Value>> {
+        let resolved = crate::wire::shared::resolve_tab(&self.0.app, reference).map_err(|e| eprintln!("[tabs] {e}")).ok()?;
+        Some(resolved.map(|tab| serde_json::json!(tab)))
     }
 }
 
