@@ -3,36 +3,16 @@
 use std::collections::HashSet;
 
 use rusqlite::{Connection, OptionalExtension};
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 use topics_server_core::js::iso_time;
 
+use super::list::{archived_wanted, get_topics};
 use super::update::{self, clean_initial_message, is_effort_tier};
 use super::{js, projects, ui_state, Answer, Body, Request};
 use crate::ports::{AdoptedSession, DiffTarget, TopicChangeInputs, TopicsPorts};
 
 const LIMITED_CHAT_PROVIDER: &str = "topics";
 const ARCHIVED_WORKTREE_ERROR_CODE: &str = "archived_worktree_unavailable";
-
-/// The topics as a list carries them: without the system prompt and browser
-/// state, and without the side questions.
-pub fn list_shape(topics: &Value, is_side_question: impl Fn(&str) -> bool) -> Value {
-    let Value::Object(topics) = topics else { return Value::Object(Map::new()) };
-    let mut out = Map::new();
-    for (id, topic) in topics {
-        if is_side_question(id) {
-            continue;
-        }
-        let mut topic = topic.clone();
-        let has_prompt = js::truthy(&topic["systemPrompt"]);
-        js::set(&mut topic, "systemPrompt", None);
-        js::set(&mut topic, "browserState", None);
-        if has_prompt {
-            js::set(&mut topic, "hasSystemPrompt", Some(Value::Bool(true)));
-        }
-        out.insert(id.clone(), topic);
-    }
-    Value::Object(out)
-}
 
 /// The dev server address a piece of assistant text mentions, when the browser
 /// pane should follow it. `app_port` is the server's own.
@@ -64,40 +44,6 @@ fn parse_int(text: &str) -> Option<i64> {
     };
     let digits: String = rest.chars().take_while(char::is_ascii_digit).take(15).collect();
     digits.parse::<i64>().ok().map(|n| n * sign)
-}
-
-fn archived_wanted(req: &Request) -> bool {
-    matches!(req.param("archived"), Some("1" | "true"))
-}
-
-fn topics_of(all: &Value) -> impl Iterator<Item = &Value> {
-    all.as_object().into_iter().flat_map(Map::values)
-}
-
-pub fn get_topics(ports: &dyn TopicsPorts, req: &Request) -> Answer {
-    let side = |id: &str| ports.is_side_question_topic(id);
-    if archived_wanted(req) {
-        return Answer::ok(json!({ "topics": list_shape(&ports.load_topics(true), side) }));
-    }
-    let live = ports.load_topics(false);
-    let workspace = projects::workspace_projects(&projects::workspace_dir(ports));
-    let mut known: Vec<String> = Vec::new();
-    let mut seen = HashSet::new();
-    let paths: Vec<String> = topics_of(&live).filter_map(|t| t["projectPath"].as_str()).filter(|p| !p.is_empty()).map(str::to_string).collect();
-    // A registered project claims its worktrees even with no live chat of its own.
-    let registered = ports.registered_projects();
-    for path in workspace.iter().chain(registered.iter().map(|p| &p.0)).chain(&paths) {
-        if seen.insert(path.clone()) {
-            known.push(path.clone());
-        }
-    }
-    let mut roots = ports.worktree_roots_for(&paths, &known);
-    if let Some(roots) = roots.as_object_mut() {
-        for (path, _) in registered.iter().filter(|p| p.1) {
-            roots.remove(path);
-        }
-    }
-    Answer::ok(json!({ "topics": list_shape(&live, side), "workspaceProjects": workspace, "worktreeRoots": roots }))
 }
 
 pub fn get_streaming(ports: &dyn TopicsPorts, db: &Connection) -> Answer {

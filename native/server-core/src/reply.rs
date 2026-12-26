@@ -16,13 +16,17 @@ impl Reply {
 
     pub fn json_status(status: u16, data: impl Serialize) -> Response {
         match serde_json::to_value(data) {
-            Ok(value) => {
-                let mut response = build(status, &value);
-                response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-                response
-            }
+            Ok(value) => Self::json_value(status, &value),
             Err(error) => Self::error(500, &error.to_string()),
         }
+    }
+
+    /// `json_status` of a value already built: `to_value` would copy it whole,
+    /// and a list of chats is a megabyte of it.
+    pub fn json_value(status: u16, value: &Value) -> Response {
+        let mut response = build(status, value);
+        response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        response
     }
 
     /// `ctx.errorResponse(status, message)`: `{"error": message}`.

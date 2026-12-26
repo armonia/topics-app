@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use serde_json::{Map, Number, Value};
+use topics_server_core::js::write_into as write_json;
 use topics_server_core::rusqlite::{self, types::ValueRef, Connection, OptionalExtension, Row, ToSql};
 
 use super::truthy;
@@ -63,6 +64,90 @@ const RELATIONS: [(&str, &str, &str, &str); 4] = [
     ("disabledContextSources", "topic_disabled_sources", "topic_id", "source_id"),
 ];
 
+/// The columns of one `topics` row, by name.
+struct Cells<'a, 's> {
+    row: &'a Row<'s>,
+    names: &'a [String],
+}
+
+impl<'a> Cells<'a, '_> {
+    fn at(&self, name: &str) -> ValueRef<'a> {
+        let found = self.names.iter().position(|n| n == name);
+        found.and_then(|i| self.row.get_ref(i).ok()).unwrap_or(ValueRef::Null)
+    }
+
+    fn get(&self, name: &str) -> Value {
+        json_of(self.at(name))
+    }
+
+    fn has(&self, name: &str) -> bool {
+        self.names.iter().any(|n| n == name)
+    }
+}
+
+/// `truthy(json_of(cell))`, without building the value.
+fn set_cell(cell: ValueRef<'_>) -> bool {
+    match cell {
+        ValueRef::Null => false,
+        ValueRef::Integer(n) => n != 0,
+        ValueRef::Real(n) => n.is_finite() && n != 0.0,
+        ValueRef::Text(t) => !t.is_empty(),
+        ValueRef::Blob(_) => true,
+    }
+}
+
+/// Where the properties of a topic go, in the order they are written: an object
+/// to work on, or the JSON of a list.
+trait Out {
+    fn cell(&mut self, property: &str, cell: ValueRef<'_>);
+    fn put(&mut self, property: &str, value: Value);
+}
+
+impl Out for Map<String, Value> {
+    fn cell(&mut self, property: &str, cell: ValueRef<'_>) {
+        self.insert(property.into(), json_of(cell));
+    }
+    fn put(&mut self, property: &str, value: Value) {
+        self.insert(property.into(), value);
+    }
+}
+
+/// One object written as `JSON.stringify` writes it. No property of a topic is an
+/// integer, so the order of writing is the order of the keys.
+struct Written<'a> {
+    out: &'a mut Vec<u8>,
+    empty: bool,
+}
+
+impl Written<'_> {
+    fn key(&mut self, property: &str) {
+        if !std::mem::take(&mut self.empty) {
+            self.out.push(b',');
+        }
+        quoted(property, self.out);
+        self.out.push(b':');
+    }
+}
+
+impl Out for Written<'_> {
+    fn cell(&mut self, property: &str, cell: ValueRef<'_>) {
+        self.key(property);
+        match cell {
+            ValueRef::Text(t) => quoted(&String::from_utf8_lossy(t), self.out),
+            other => write_json(&json_of(other), self.out),
+        }
+    }
+    fn put(&mut self, property: &str, value: Value) {
+        self.key(property);
+        write_json(&value, self.out);
+    }
+}
+
+fn quoted(text: &str, out: &mut Vec<u8>) {
+    // Writing a string into a `Vec` cannot fail.
+    let _ = serde_json::to_writer(out, text);
+}
+
 const FORKS: &str = "SELECT f.session_key, f.parent_name, f.fork_point_message_id, p.id AS parent_id FROM chat_forks f LEFT JOIN topics p ON p.id = f.parent_topic_id";
 
 /// The relations of every topic (or of one half), grouped once per list.
@@ -103,14 +188,14 @@ fn relations(db: &Connection, ports: &dyn TopicPorts, live_only: bool) -> rusqli
 }
 
 /// `rowToTopic`. `list_shape` answers "is there a prompt" without reading it.
-fn topic_of(db: &Connection, ports: &dyn TopicPorts, row: &Map<String, Value>, rels: Option<&Relations>, list_shape: bool) -> rusqlite::Result<Value> {
-    let get = |name: &str| row.get(name).cloned().unwrap_or(Value::Null);
-    let set_if = |topic: &mut Map<String, Value>, column: &str, property: &str| {
-        let value = get(column);
-        if truthy(&value) {
-            topic.insert(property.into(), value);
+fn topic_of(db: &Connection, ports: &dyn TopicPorts, row: &Cells<'_, '_>, rels: Option<&Relations>, list_shape: bool, topic: &mut impl Out) -> rusqlite::Result<()> {
+    let get = |name: &str| row.get(name);
+    fn set_if(row: &Cells<'_, '_>, topic: &mut impl Out, column: &str, property: &str) {
+        let cell = row.at(column);
+        if set_cell(cell) {
+            topic.cell(property, cell);
         }
-    };
+    }
     let id = get("id");
     let id_text = key(&id);
     let session = get("session_key");
@@ -125,24 +210,23 @@ fn topic_of(db: &Connection, ports: &dyn TopicPorts, row: &Map<String, Value>, r
         }
     };
 
-    let mut topic = Map::new();
     for (property, column) in [("id", "id"), ("name", "name"), ("slug", "slug")] {
-        topic.insert(property.into(), get(column));
+        topic.cell(property, row.at(column));
     }
-    let parent = get("parent_id");
-    topic.insert("parentId".into(), if truthy(&parent) { parent } else { Value::Null });
-    topic.insert("links".into(), Value::Array(relation(0)?));
+    let parent = row.at("parent_id");
+    topic.cell("parentId", if set_cell(parent) { parent } else { ValueRef::Null });
+    topic.put("links", Value::Array(relation(0)?));
     for (property, column) in [("sessionKey", "session_key"), ("color", "color"), ("icon", "icon"), ("createdAt", "created_at"), ("updatedAt", "updated_at")] {
-        topic.insert(property.into(), get(column));
+        topic.cell(property, row.at(column));
     }
-    topic.insert("archived".into(), Value::Bool(truthy(&get("archived"))));
+    topic.put("archived", Value::Bool(set_cell(row.at("archived"))));
     // Omitted when the person's, like every other default of the row.
-    if get("name_source") == "auto" {
-        topic.insert("nameSource".into(), Value::from("auto"));
-        topic.insert("nameRounds".into(), get("name_rounds"));
+    if matches!(row.at("name_source"), ValueRef::Text(b"auto")) {
+        topic.put("nameSource", Value::from("auto"));
+        topic.cell("nameRounds", row.at("name_rounds"));
     }
     if rels.is_some_and(|r| r.orchestrators.contains(&id_text)) {
-        topic.insert("isGlobalOrchestrator".into(), Value::Bool(true));
+        topic.put("isGlobalOrchestrator", Value::Bool(true));
     }
     let spawned_by = match rels {
         Some(rels) => rels.parents.get(&session_text).cloned(),
@@ -156,52 +240,52 @@ fn topic_of(db: &Connection, ports: &dyn TopicPorts, row: &Map<String, Value>, r
             Some(rels) => rels.adopted.contains(&session_text),
             None => !first_column(db, "SELECT 1 AS one FROM subagents WHERE adopted_at IS NOT NULL AND session_key = ? LIMIT 1", &[&sql_of(&session)]).unwrap_or_default().is_empty(),
         };
-        topic.insert(if adopted { "adoptedBy" } else { "subagentOf" }.into(), spawned_by);
+        topic.put(if adopted { "adoptedBy" } else { "subagentOf" }, spawned_by);
     }
-    if row.contains_key("system_prompt") {
-        set_if(&mut topic, "system_prompt", "systemPrompt");
-    } else if truthy(&get("has_system_prompt")) {
+    if row.has("system_prompt") {
+        set_if(row, topic, "system_prompt", "systemPrompt");
+    } else if set_cell(row.at("has_system_prompt")) {
         if list_shape {
-            topic.insert("hasSystemPrompt".into(), Value::Bool(true));
+            topic.put("hasSystemPrompt", Value::Bool(true));
         } else if let Some(prompt) = stored_prompt(db, &id)?.filter(truthy) {
-            topic.insert("systemPrompt".into(), prompt);
+            topic.put("systemPrompt", prompt);
         }
     }
-    set_if(&mut topic, "project_path", "projectPath");
-    if let Some(order) = row.get("sort_order") {
-        topic.insert("sortOrder".into(), order.clone());
+    set_if(row, topic, "project_path", "projectPath");
+    if row.has("sort_order") {
+        topic.cell("sortOrder", row.at("sort_order"));
     }
     // NULL (absent here) follows the project or app default (`lib/permission-policy.ts`).
     for (column, property) in [("autonomy_level", "autonomyLevel"), ("permission_policy", "permissionPolicy"), ("provider", "provider"), ("model", "model")] {
-        set_if(&mut topic, column, property);
+        set_if(row, topic, column, property);
     }
-    let routing = get("topics_routing");
-    if !routing.is_null() {
-        topic.insert("topicsRouting".into(), Value::Bool(truthy(&routing)));
+    let routing = row.at("topics_routing");
+    if routing != ValueRef::Null {
+        topic.put("topicsRouting", Value::Bool(set_cell(routing)));
     }
-    set_if(&mut topic, "effort", "effort");
+    set_if(row, topic, "effort", "effort");
     for (column, property) in [("fast_mode", "fastMode"), ("muted", "muted")] {
-        if truthy(&get(column)) {
-            topic.insert(property.into(), Value::Bool(true));
+        if set_cell(row.at(column)) {
+            topic.put(property, Value::Bool(true));
         }
     }
-    set_if(&mut topic, "worktree_id", "worktreeId");
-    set_if(&mut topic, "initial_message", "initialMessage");
+    set_if(row, topic, "worktree_id", "worktreeId");
+    set_if(row, topic, "initial_message", "initialMessage");
     for name in ["standalone", "listed"] {
-        if truthy(&get(name)) {
-            topic.insert(name.into(), Value::Bool(true));
+        if set_cell(row.at(name)) {
+            topic.put(name, Value::Bool(true));
         }
     }
-    set_if(&mut topic, "mcp_policy", "mcpPolicy");
-    if let Some(state) = row.get("browser_state").and_then(Value::as_str).filter(|s| !s.is_empty()) {
-        if let Ok(state) = serde_json::from_str::<Value>(state) {
-            topic.insert("browserState".into(), state);
+    set_if(row, topic, "mcp_policy", "mcpPolicy");
+    if let ValueRef::Text(state) = row.at("browser_state") {
+        if let Some(state) = Some(state).filter(|s| !s.is_empty()).and_then(|s| serde_json::from_slice::<Value>(s).ok()) {
+            topic.put("browserState", state);
         }
     }
     for (i, (property, ..)) in RELATIONS.iter().enumerate().skip(1) {
         let values = relation(i)?;
         if !values.is_empty() {
-            topic.insert((*property).into(), Value::Array(values));
+            topic.put(property, Value::Array(values));
         }
     }
     let fork = match rels {
@@ -213,14 +297,14 @@ fn topic_of(db: &Connection, ports: &dyn TopicPorts, row: &Map<String, Value>, r
         from.insert("topicId".into(), fork["parent_id"].clone());
         from.insert("name".into(), fork["parent_name"].clone());
         from.insert("atMessageId".into(), fork["fork_point_message_id"].clone());
-        topic.insert("forkedFrom".into(), Value::Object(from));
+        topic.put("forkedFrom", Value::Object(from));
     }
     if rels.is_none_or(|r| r.limited.contains(&session_text)) {
         if let Some(tools) = ports.chat_tools(db, &session_text)? {
-            topic.insert("tools".into(), Value::from(tools));
+            topic.put("tools", Value::from(tools));
         }
     }
-    Ok(Value::Object(topic))
+    Ok(())
 }
 
 fn stored_prompt(db: &Connection, id: &Value) -> rusqlite::Result<Option<Value>> {
@@ -234,9 +318,9 @@ pub struct Filter {
     pub list_shape: bool,
 }
 
-/// `loadTopics`: `{"topics": {id: topic}}`.
-pub fn load_topics(db: &Connection, ports: &dyn TopicPorts, filter: Filter) -> rusqlite::Result<Value> {
-    // The scans leave the prompt out; the list also leaves the browser state out.
+/// The rows a list reads. The scans leave the prompt out; the list also leaves
+/// the browser state out.
+fn list_select(db: &Connection, filter: Filter) -> rusqlite::Result<String> {
     let list = filter.archived.is_some() && filter.list_shape;
     let mut columns: Vec<String> = first_column(db, "SELECT name FROM pragma_table_info('topics')", &[])?
         .iter()
@@ -250,15 +334,73 @@ pub fn load_topics(db: &Connection, ports: &dyn TopicPorts, filter: Filter) -> r
         Some(false) => "archived = 0",
         Some(true) => "archived = 1",
     };
-    let found = rows(db, &format!("SELECT {} FROM topics WHERE {condition}", columns.join(", ")), &[])?;
+    Ok(format!("SELECT {} FROM topics WHERE {condition}", columns.join(", ")))
+}
+
+fn object_of(db: &Connection, ports: &dyn TopicPorts, row: &Cells<'_, '_>, rels: Option<&Relations>, list_shape: bool) -> rusqlite::Result<Value> {
+    let mut topic = Map::with_capacity(20);
+    topic_of(db, ports, row, rels, list_shape, &mut topic)?;
+    Ok(Value::Object(topic))
+}
+
+/// `loadTopics`: `{"topics": {id: topic}}`.
+pub fn load_topics(db: &Connection, ports: &dyn TopicPorts, filter: Filter) -> rusqlite::Result<Value> {
+    let mut statement = db.prepare_cached(&list_select(db, filter)?)?;
+    let names: Vec<String> = statement.column_names().map(str::to_string).collect();
     let rels = relations(db, ports, filter.archived == Some(false))?;
     let mut topics = Map::new();
-    for row in &found {
-        topics.insert(key(row.get("id").unwrap_or(&Value::Null)), topic_of(db, ports, row, Some(&rels), filter.list_shape)?);
+    let mut found = statement.query([])?;
+    while let Some(row) = found.next()? {
+        let row = Cells { row, names: &names };
+        topics.insert(key(&row.get("id")), object_of(db, ports, &row, Some(&rels), filter.list_shape)?);
     }
     let mut data = Map::new();
     data.insert("topics".into(), Value::Object(topics));
     Ok(Value::Object(data))
+}
+
+/// A list already written, and the project folder of every row read.
+#[derive(Debug, Default)]
+pub struct ListJson {
+    /// `{id: topic}`, without the topics `skip` named.
+    pub json: Vec<u8>,
+    pub project_paths: Vec<String>,
+}
+
+/// `load_topics` in list shape, written straight from the rows: a list of
+/// thousands of chats built as values first costs four times its bytes. `None`
+/// when an id is an integer, whose key `JSON.stringify` would move first.
+pub fn list_topics_json(db: &Connection, ports: &dyn TopicPorts, archived: bool, skip: &dyn Fn(&str) -> bool) -> rusqlite::Result<Option<ListJson>> {
+    let filter = Filter { archived: Some(archived), list_shape: true };
+    let mut statement = db.prepare_cached(&list_select(db, filter)?)?;
+    let names: Vec<String> = statement.column_names().map(str::to_string).collect();
+    let rels = relations(db, ports, !archived)?;
+    let mut list = ListJson { json: vec![b'{'], project_paths: Vec::new() };
+    let mut found = statement.query([])?;
+    while let Some(row) = found.next()? {
+        let row = Cells { row, names: &names };
+        if let ValueRef::Text(path) = row.at("project_path") {
+            if !path.is_empty() {
+                list.project_paths.push(String::from_utf8_lossy(path).into_owned());
+            }
+        }
+        let id = key(&row.get("id"));
+        if skip(&id) {
+            continue;
+        }
+        if id.parse::<u32>().is_ok_and(|n| n.to_string() == id) {
+            return Ok(None);
+        }
+        if list.json.len() > 1 {
+            list.json.push(b',');
+        }
+        quoted(&id, &mut list.json);
+        list.json.extend_from_slice(b":{");
+        topic_of(db, ports, &row, Some(&rels), true, &mut Written { out: &mut list.json, empty: true })?;
+        list.json.push(b'}');
+    }
+    list.json.push(b'}');
+    Ok(Some(list))
 }
 
 /// `countTopics`: archived included.
@@ -272,8 +414,11 @@ pub fn topic_ids_in_project(db: &Connection, project_path: &str) -> rusqlite::Re
 }
 
 fn one(db: &Connection, ports: &dyn TopicPorts, sql: &str, value: &str) -> rusqlite::Result<Option<Value>> {
-    match rows(db, sql, &[&value])?.first() {
-        Some(row) => topic_of(db, ports, row, None, false).map(Some),
+    let mut statement = db.prepare_cached(sql)?;
+    let names: Vec<String> = statement.column_names().map(str::to_string).collect();
+    let mut found = statement.query([value])?;
+    match found.next()? {
+        Some(row) => object_of(db, ports, &Cells { row, names: &names }, None, false).map(Some),
         None => Ok(None),
     }
 }
@@ -375,4 +520,67 @@ pub fn heal_orphan_parents(db: &Connection) -> rusqlite::Result<usize> {
 /// Is this id a sub-agent's? (the attention store's question)
 pub fn is_subagent(db: &Connection, id: &str) -> bool {
     !id.is_empty() && db.query_row("SELECT 1 FROM subagents WHERE id = ? LIMIT 1", [id], |_| Ok(())).optional().ok().flatten().is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Neighbours;
+
+    impl TopicPorts for Neighbours {
+        fn global_orchestrator_topic_ids(&self, _db: &Connection) -> rusqlite::Result<Vec<String>> {
+            Ok(vec!["boss".into()])
+        }
+        fn limited_chat_keys(&self, _db: &Connection) -> rusqlite::Result<Vec<String>> {
+            Ok(vec!["s-full".into()])
+        }
+        fn chat_tools(&self, _db: &Connection, _session: &str) -> rusqlite::Result<Option<Vec<String>>> {
+            Ok(Some(vec!["Read".into()]))
+        }
+    }
+
+    fn database() -> Connection {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE topics (id TEXT PRIMARY KEY, name TEXT, slug TEXT, parent_id TEXT, session_key TEXT, color TEXT, icon TEXT, created_at TEXT,
+                 updated_at TEXT, archived INTEGER, name_source TEXT, name_rounds INTEGER, system_prompt TEXT, project_path TEXT, sort_order INTEGER,
+                 autonomy_level TEXT, permission_policy TEXT, provider TEXT, model TEXT, topics_routing INTEGER, effort TEXT, fast_mode INTEGER,
+                 muted INTEGER, worktree_id TEXT, initial_message TEXT, standalone INTEGER, listed INTEGER, mcp_policy TEXT, browser_state TEXT);
+             CREATE TABLE topic_links (source_id TEXT, target_id TEXT);
+             CREATE TABLE topic_context_files (topic_id TEXT, file_path TEXT);
+             CREATE TABLE topic_pinned_messages (topic_id TEXT, message_id TEXT);
+             CREATE TABLE topic_disabled_sources (topic_id TEXT, source_id TEXT);
+             CREATE TABLE subagents (session_key TEXT, parent_session_key TEXT, runtime TEXT, adopted_at TEXT);
+             CREATE TABLE chat_forks (session_key TEXT, parent_name TEXT, fork_point_message_id TEXT, parent_topic_id TEXT);
+             INSERT INTO topics VALUES ('full', 'Ünï \"q\"\n', 'full', 'boss', 's-full', '#000', '💬', 'c', 'u', 0, 'auto', 3, 'prompt', '/work/a', 2,
+                 'yolo', 'ask', 'topics', 'm', 0, 'high', 1, 1, 'w', 'hi', 1, 1, 'all', '{\"a\":1}');
+             INSERT INTO topics (id, name, session_key, archived, sort_order) VALUES ('boss', '', 's-boss', 0, 0), ('child', NULL, 's-child', 0, NULL),
+                 ('adopted', 'a', 's-adopted', 0, 1.5), ('side:1', 'b', 's-side', 0, 0), ('old', 'o', 's-old', 1, 0);
+             UPDATE topics SET project_path = '/work/side' WHERE id = 'side:1';
+             INSERT INTO topic_links VALUES ('full', 'boss'), ('full', 'child');
+             INSERT INTO topic_context_files VALUES ('full', '/f');
+             INSERT INTO topic_pinned_messages VALUES ('full', 'm1');
+             INSERT INTO topic_disabled_sources VALUES ('full', 'x');
+             INSERT INTO subagents VALUES ('s-child', 's-full', 'topics', NULL), ('s-adopted', 's-full', 'topics', 'now');
+             INSERT INTO chat_forks VALUES ('s-child', 'Full', 'm9', 'full');",
+        )
+        .unwrap();
+        db
+    }
+
+    #[test]
+    fn a_written_list_is_the_list_built_as_values() {
+        let db = database();
+        let side = |id: &str| id.starts_with("side:");
+        for archived in [false, true] {
+            let mut built = load_topics(&db, &Neighbours, Filter { archived: Some(archived), list_shape: true }).unwrap()["topics"].take();
+            built.as_object_mut().unwrap().retain(|id, _| !side(id));
+            let written = list_topics_json(&db, &Neighbours, archived, &side).unwrap().unwrap();
+            assert_eq!(String::from_utf8(written.json).unwrap(), topics_server_core::js::stringify(&built));
+        }
+        // A side question is not listed, and its folder is still read.
+        let live = list_topics_json(&db, &Neighbours, false, &side).unwrap().unwrap();
+        assert_eq!(live.project_paths, ["/work/a", "/work/side"]);
+    }
 }
