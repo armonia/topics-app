@@ -72,8 +72,10 @@ export function pickFeedback(thread: ThreadComment[]): FeedbackItem[] {
 
 /** Same, read from the database. */
 export function collectFeedback(db: Database, taskId: string): FeedbackItem[] {
+  // `*` on purpose: the dispatcher reads this on hand-made schemas too, and
+  // naming `origin` throws where that column is not there.
   const rows = db
-    .prepare("SELECT id, author, content, kind, origin, created_at AS createdAt FROM task_comments WHERE task_id = ?")
+    .prepare("SELECT *, created_at AS createdAt FROM task_comments WHERE task_id = ?")
     .all(taskId) as ThreadComment[];
   return pickFeedback(rows);
 }
