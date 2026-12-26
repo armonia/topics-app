@@ -1,0 +1,16 @@
+# Shared by visual-pr.sh and visual-refresh.sh (sourced, not run).
+SHOTS=tests/visual/__screenshots__
+DECLARED=tests/visual/expected
+LABEL=aggiorna-screenshot
+# The commit subject of a refresh on main: visual-refresh.sh looks it up to know what is new since.
+REFRESH_SUBJECT="Screen baselines refreshed on main"
+# Overridable so the tests drive these scripts with a renderer that needs no browser.
+VISUAL_TEST=${VISUAL_TEST:-"bun run test:visual --reporter=list"}
+
+# The pngs under $2 that are new or differ from the copy in $1, relative to $2.
+changed_shots() {
+  local f
+  (cd "$2" && find . -name '*.png' | sed 's#^\./##' | sort) | while IFS= read -r f; do
+    cmp -s "$1/$f" "$2/$f" || printf '%s\n' "$f"
+  done
+}
