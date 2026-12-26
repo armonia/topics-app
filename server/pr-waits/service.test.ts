@@ -21,7 +21,7 @@ function setup(initial: PrSnapshot) {
     // A wake is the only way a turn can start: the counter counts the turns the model would run.
     wakeChat: async (target) => { wakes.push(target); modelTurns++; return "done"; },
   });
-  return { waits, wakes, turns: () => modelTurns, set: (s: PrSnapshot) => { current = s; }, tick: (ms: number) => { t += ms; } };
+  return { db, waits, wakes, turns: () => modelTurns, set: (s: PrSnapshot) => { current = s; }, tick: (ms: number) => { t += ms; } };
 }
 const mk = (w: ReturnType<typeof setup>, until = "merged") =>
   w.waits.create({ sessionKey: "chat-1", repo: "o/r", prNumber: 7, until, expiresAt: "2026-12-21T12:00:00Z" });
@@ -248,5 +248,40 @@ describe("pr waits: the checks of the head commit", () => {
       await w.waits.sweep();
       expect(w.paths).toEqual([]);
     }
+  });
+});
+
+// One chat, one pull request, one event: one wait. On 26/12 a chat showed «PR #5615» twice and was due two wakes.
+describe("the same wait asked again", () => {
+  test("renews the deadline of the open one and wakes once", async () => {
+    const w = setup(snap({}));
+    const first = mk(w);
+    w.tick(60_000);
+    const again = w.waits.create({ sessionKey: "chat-1", repo: "O/R", prNumber: 7, until: "merged", expiresAt: "2026-12-21T15:00:00Z" });
+    expect(again.id).toBe(first.id);
+    expect(again.expiresAt).toBe("2026-12-21T15:00:00.000Z");
+    w.set(snap({ state: "MERGED", mergeCommit: "abcdef0123456789" }));
+    await w.waits.sweep();
+    expect(w.wakes.length).toBe(1);
+  });
+
+  test("another event of the same pull request is another wait", () => {
+    const w = setup(snap({}));
+    expect(mk(w, "checks_done").id).not.toBe(mk(w, "merged").id);
+  });
+
+  test("two rows already open become one at the next round, with the longer deadline, and wake once", async () => {
+    const w = setup(snap({}));
+    const row = (id: string, expiresAt: string, createdAt: string) => w.db.query(
+      "INSERT INTO pr_waits (id, session_key, repo, pr_number, until_event, expires_at, created_at) VALUES (?, 'chat-1', 'o/r', 7, 'merged', ?, ?)",
+    ).run(id, expiresAt, createdAt);
+    row("old", "2026-12-21T18:00:00.000Z", "2026-12-21T08:00:00.000Z");
+    row("new", "2026-12-21T12:00:00.000Z", "2026-12-21T09:00:00.000Z");
+    await w.waits.sweep();
+    expect(w.waits.get("old")).toMatchObject({ state: "open", expiresAt: "2026-12-21T18:00:00.000Z" });
+    expect(w.waits.get("new")?.state).toBe("cancelled");
+    w.set(snap({ state: "MERGED", mergeCommit: "abcdef0123456789" }));
+    await w.waits.sweep();
+    expect(w.wakes.map((x) => x.id)).toEqual(["old"]);
   });
 });

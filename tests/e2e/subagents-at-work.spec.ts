@@ -29,6 +29,7 @@ import { E2E_BASE, E2E_HOME, daemonAuthHeaders } from "./helpers/test-server";
 import { nativeRuntime, nativeTopic, openChat } from "./helpers/turn-end-sampler";
 import { installFakeAnthropic, startFakeAnthropic, type FakeAnthropic } from "./helpers/fake-anthropic-api";
 import { videoAt } from "./video-evidence";
+import { interceptWebSocket } from "./helpers/ws-helpers";
 
 hermetic(test);
 test.use({ viewport: { width: 1440, height: 900 }, video: videoAt("on", { width: 1440, height: 900 }) });
@@ -146,6 +147,38 @@ test("a child waiting on a grandchild at work is drawn at work, and the parent's
     for (const [key, id] of stops.reverse()) {
       await request.post(`${E2E_BASE}/api/sessions/${encode(key)}/agents/${id}/stop`, { headers: daemonAuthHeaders() }).catch(() => {});
     }
+    await deleteTopic(request, topic.id).catch(() => {});
+  }
+});
+
+// On 26/12, on the row of a chat with a turn open and three sub-agents, the stop square sat on their count.
+test("the commands of a hovered row cover none of its counts", async ({ page, request }) => {
+  test.info().annotations.push({ type: "spec", description: "LAYOUT-45" });
+  const topic = await nativeTopic(request, "row-commands-clear");
+  const list = await request.get(`${E2E_BASE}/api/topics`, { ignoreHTTPSErrors: true });
+  const { topics } = (await list.json()) as { topics: Record<string, { sessionKey: string }> };
+  const sessionKey = topics[topic.id]?.sessionKey ?? "";
+  let childId = "";
+  try {
+    const ws = await interceptWebSocket(page);
+    await openChat(page, topic.name);
+    childId = await spawnNative(request, sessionKey, `${CHILD_NAME} row`);
+    // The parent's own turn comes from the wire: the row then offers Stop beside close.
+    ws.send({ type: "stream:start", sessionKey, topicId: topic.id, messageId: "msg_row_commands" });
+    const row = page.getByRole("treeitem", { name: new RegExp(topic.name) }).first();
+    const chip = row.getByTestId("subagents-chip");
+    await expect(chip).toBeVisible({ timeout: 30_000 });
+    await row.hover();
+    const commands = [row.getByTestId("topic-row-stop"), row.getByTestId("topic-row-close")];
+    for (const command of commands) await expect(command).toBeVisible({ timeout: 15_000 });
+    for (const command of commands) {
+      const [a, b] = [await chip.boundingBox(), await command.boundingBox()];
+      expect(a && b, "both boxes are drawn").toBeTruthy();
+      expect(Math.round(a!.x + a!.width - b!.x), "pixels of the count under a command").toBeLessThanOrEqual(0);
+    }
+    await row.screenshot({ path: test.info().outputPath("row-hovered.png") });
+  } finally {
+    if (childId) await request.post(`${E2E_BASE}/api/sessions/${encode(sessionKey)}/agents/${childId}/stop`, { headers: daemonAuthHeaders() }).catch(() => {});
     await deleteTopic(request, topic.id).catch(() => {});
   }
 });
