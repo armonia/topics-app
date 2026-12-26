@@ -180,7 +180,9 @@ pub(super) async fn swept_onto_main(app: &Arc<App>, repo: &Path, wait: Duration)
     }
 }
 
-pub(super) const LANDS: Duration = Duration::from_secs(30);
+/// The GitHub calls of every test of the process share one gate, one call a second:
+/// a land through a pull request takes 14 s alone, over 30 beside the others.
+pub(super) const LANDS: Duration = Duration::from_secs(90);
 pub(super) const STAYS: Duration = Duration::from_secs(3);
 
 #[tokio::test(flavor = "multi_thread")]
