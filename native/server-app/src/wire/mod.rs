@@ -10,7 +10,7 @@ use crate::App;
 mod agents;
 mod agents_around;
 pub(crate) mod attention;
-mod browser;
+pub(crate) mod browser;
 mod browser_api;
 mod capacity;
 mod chat;

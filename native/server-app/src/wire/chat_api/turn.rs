@@ -64,6 +64,11 @@ fn router_state(app: &App) -> Arc<RouterState> {
     app.services.get::<RouterState>()
 }
 
+/// The chat's pane went somewhere: a localhost address in the answer moves it no more.
+pub(crate) fn mark_navigated(app: &App, topic_id: &str) {
+    lock(&router_state(app).navigated).insert(topic_id.to_string());
+}
+
 /// Stops the live turns of a session and waits until they have written their
 /// last: the abort route writes the row after them, never under them. Off the
 /// runtime's workers only.

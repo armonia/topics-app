@@ -45,6 +45,10 @@ pub trait BrowserEngine: Send + Sync {
     fn engine_info(&self) -> Value;
     fn url_of(&self, id: &str) -> Option<Value>;
     fn console_messages(&self, id: &str) -> Value;
+    /// The requests the page made, the oldest first.
+    fn network_entries(&self, id: &str) -> Vec<Value>;
+    /// The last `alert`, `confirm` or `prompt`, which closes by itself.
+    fn last_dialog(&self, id: &str) -> Option<Value>;
 
     fn broadcast_agent_active(&self, id: &str, active: bool);
     fn set_agent_action(&self, id: &str, action: &str);

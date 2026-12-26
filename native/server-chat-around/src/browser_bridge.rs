@@ -30,8 +30,8 @@ pub enum Announce {
     NearPane { terminal_id: String, context_id: String },
     TaskTab { task_id: String, context_id: String, title: String },
     Navigate { topic_id: String, context_id: String, host_topic_id: Option<String> },
-    /// A chat an agent opened: no window is told.
-    Nothing,
+    /// A chat an agent opened: its page is filed in a chat's window, unseen.
+    FileSheet { context_id: String, topic: Value },
 }
 
 /// Tells the windows about `url`; a task's tab is written before it is announced.
@@ -43,7 +43,7 @@ pub fn announce(what: &Announce, url: &str, host: &impl BrowserHost) {
             host.broadcast(json!({ "type": "browser:open-task-tab", "taskId": task_id, "contextId": context_id, "url": url, "title": title }));
         }
         Announce::Navigate { topic_id, context_id, host_topic_id } => host.broadcast(navigate_frame(topic_id, context_id, url, host_topic_id.as_deref())),
-        Announce::Nothing => {}
+        Announce::FileSheet { context_id, topic } => host.broadcast(json!({ "type": "browser:file-sheet", "contextId": context_id, "url": url, "hostTopicId": filing_chat_of(host, topic) })),
     }
 }
 
@@ -139,6 +139,12 @@ fn filled(value: &Value) -> Option<String> {
     value.as_str().filter(|v| !v.is_empty()).map(str::to_string)
 }
 
+/// The chat whose window takes an agent's page: a sub-agent's is its parent's.
+fn filing_chat_of(host: &impl BrowserHost, topic: &Value) -> String {
+    let parent = if truthy(&topic["subagentOf"]) { host.browser_host_topic_of(topic) } else { None };
+    parent.unwrap_or_else(|| id_of(topic))
+}
+
 /// The id of a topic as a text.
 fn id_of(topic: &Value) -> String {
     topic["id"].as_str().unwrap_or_default().to_string()
@@ -196,9 +202,10 @@ impl BrowserBridge {
         if let Some((at, _)) = Addressed::find(path, "close-pane")?.filter(|_| post) {
             let body = read_json(request);
             let mut context = filled(&body["contextId"]);
+            let topic = at.topic(host)?;
             if context.is_none() {
-                context = match at.topic(host)? {
-                    Some(topic) => Some(host.context_id_for_topic(&topic)),
+                context = match &topic {
+                    Some(topic) => Some(host.context_id_for_topic(topic)),
                     None => match at.session_key()? {
                         Some(key) => host.terminal_session(&key).map(|t| format!("term-{}", t.id)),
                         None => None,
@@ -206,7 +213,11 @@ impl BrowserBridge {
                 };
             }
             let Some(context) = context.filter(|c| !c.is_empty()) else { return fail(404, "No browser context resolvable for this session (pass contextId)") };
-            host.broadcast(json!({ "type": "browser:close-pane", "contextId": context }));
+            let mut frame = json!({ "type": "browser:close-pane", "contextId": context, "closeSheet": true });
+            if let Some(topic) = &topic {
+                frame["hostTopicId"] = filing_chat_of(host, topic).into();
+            }
+            host.broadcast(frame);
             if host.has_service() {
                 // No headless context is a native-only pane.
                 let _ = host.destroy_context(&context).await;
@@ -318,6 +329,8 @@ impl BrowserBridge {
                         surface: Some("terminal"),
                         force_open: None,
                         navigation_fatal: None,
+                        host_topic_id: None,
+                        keep_page: false,
                     })
                     .await;
             }
@@ -356,6 +369,8 @@ impl BrowserBridge {
                     surface: Some("card"),
                     force_open: Some(false),
                     navigation_fatal: Some(false),
+                    host_topic_id: None,
+                    keep_page: false,
                 })
                 .await;
         }
@@ -365,8 +380,9 @@ impl BrowserBridge {
         // The context stays the child's; only where it is shown moves.
         let host_topic_id = host.browser_host_topic_of(&topic).filter(|h| !h.is_empty() && *h != topic_id);
         let agent_owned = host.is_agent_owned(&topic);
+        let shown_in = host_topic_id.clone().filter(|_| !agent_owned);
         self.open(host, OpenPaneRequest {
-            announce: if agent_owned { Announce::Nothing } else { Announce::Navigate { topic_id, context_id: context_id.clone(), host_topic_id } },
+            announce: if agent_owned { Announce::FileSheet { context_id: context_id.clone(), topic: topic.clone() } } else { Announce::Navigate { topic_id, context_id: context_id.clone(), host_topic_id } },
             context_id,
             url,
             title: None,
@@ -374,6 +390,8 @@ impl BrowserBridge {
             surface: agent_owned.then_some("agent"),
             force_open: agent_owned.then_some(false),
             navigation_fatal: None,
+            host_topic_id: shown_in,
+            keep_page: false,
         })
         .await
     }
