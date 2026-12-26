@@ -1,60 +1,58 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useT } from '../hooks/useT';
-import { Download, ImageOff, MicOff, Music, X } from 'lucide-react';
+import { Suspense, lazy, useContext, useEffect, useRef, useState } from 'react';
+import { useActiveLocale, useT } from '../hooks/useT';
+import { CircleSlash, Download, Music, X } from 'lucide-react';
 import { getFileIconDef } from '../lib/fileIcons';
-import { getMediaUrl } from '../lib/api';
+import { getMediaDownloadUrl, getMediaUrl } from '../lib/api';
+import { isImagePath, isVideoPath } from '../lib/mediaKind';
+import { openLink } from '../lib/openLink';
 import { basename } from '../lib/path-utils';
 import { releaseAudio } from '../lib/releaseAudio';
 import { ImageLightbox, ZoomableImage } from './Shared/ImageLightbox';
-import { useMediaBox } from './Chat/mediaBox';
-import { apiFetch } from '../lib/shell/net';
+import { MediaSizesContext, clipBoxStyle, useMediaBox } from './Chat/mediaBox';
 
-// File extension helpers
-const IMAGE_EXTS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'];
-const AUDIO_EXTS = ['ogg', 'mp3', 'wav', 'm4a', 'aac', 'opus', 'webm'];
-const DOC_EXTS = ['pdf', 'zip', 'doc', 'docx', 'xls', 'xlsx', 'csv', 'txt', 'md', 'json'];
+const AUDIO_RE = /\.(ogg|mp3|wav|m4a|aac|opus)$/i;
+
+// Only a message with a clip draws one: the player stays out of the first load.
+const ClipPlayer = lazy(() => import('./ClipPlayer'));
 
 function getExtension(path: string): string {
-  const match = path.match(/\.([a-zA-Z0-9]+)$/);
-  return match ? match[1].toLowerCase() : '';
-}
-
-function isImage(path: string): boolean {
-  return IMAGE_EXTS.includes(getExtension(path));
-}
-
-function isAudio(path: string): boolean {
-  return AUDIO_EXTS.includes(getExtension(path));
-}
-
-function isDocument(path: string): boolean {
-  return DOC_EXTS.includes(getExtension(path));
+  return /\.([a-zA-Z0-9]+)$/.exec(path)?.[1] ?? '';
 }
 
 function getFileName(path: string): string {
   return basename(path) || path;
 }
 
-function FileIcon({ path, size = 24 }: { path: string; size?: number }) {
+function FileIcon({ path }: { path: string }) {
   const def = getFileIconDef(getFileName(path));
   const I = def.icon;
-  return <I size={size} style={{ color: def.color }} />;
+  return <I size={24} style={{ color: def.color }} />;
 }
 
-/** Asks the server why a picture is gone: the date when the standing cleanup removed it, else null. */
-async function probeCleaned(src: string): Promise<string | null> {
-  try {
-    const res = await fetch(src);
-    return res.status === 410 ? res.headers.get('X-Media-Removed') : null;
-  } catch { return null; }
+/**
+ * Whether the file is still there: `undefined` until the server answers (or for
+ * good, with no network), `null` when it is. Gone is the date the standing
+ * cleanup took it (410), or an empty string (404).
+ */
+function useGone(path: string, wanted = true): string | null | undefined {
+  // Another site does not let this page read its answer: taken as there.
+  const ask = wanted && !/^https?:/i.test(path);
+  const [gone, setGone] = useState<string | null>();
+  useEffect(() => {
+    if (!ask) return;
+    let live = true;
+    // One byte, and never from the cache: a file served an hour ago may be gone now.
+    fetch(getMediaDownloadUrl(path), { headers: { Range: 'bytes=0-0' }, cache: 'no-store' })
+      .then((r) => (r.status === 410 || r.status === 404 ? r.headers.get('X-Media-Removed') ?? '' : null))
+      .then((g) => { if (live) setGone(g); }, () => { /* no network: nothing to say about the file */ });
+    return () => { live = false; };
+  }, [path, ask]);
+  return ask ? gone : null;
 }
 
-export function MediaImage({ path }: { path: string }) {
+function MediaImage({ path }: { path: string }) {
   const [lightbox, setLightbox] = useState(false);
   const [error, setError] = useState(false);
-  // Set when the server says the standing cleanup moved this file to the Trash (410 + date).
-  const [cleanedAt, setCleanedAt] = useState<string | null>(null);
-  const tr = useT();
   // Its box before the bytes, from the size the server sent (`Chat/mediaBox.ts`).
   const box = useMediaBox(path);
   const src = getMediaUrl(path);
@@ -65,25 +63,11 @@ export function MediaImage({ path }: { path: string }) {
   // wait for it (`data-media-box`, `Chat/listPaintedAndWhole.ts`).
   const boxed = !!box && !loaded;
 
-  if (error && cleanedAt) {
-    return (
-      <div data-testid="media-image-cleaned" className="inline-flex items-center gap-2 bg-app-hover dark:bg-elevated rounded-lg p-2 text-body-lg leading-5 text-app-text-muted">
-        <ImageOff aria-hidden className="w-4 h-4 inline-block align-[-3px] mr-1" />{tr('chat.media.cleaned', { date: cleanedAt.slice(0, 10) })}
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div data-testid="media-image-error" className="inline-flex items-center gap-2 bg-app-hover dark:bg-elevated rounded-lg p-2 text-body-lg leading-5 text-app-text-muted">
-        <ImageOff aria-hidden className="w-4 h-4 inline-block align-[-3px] mr-1" />Image failed to load: {getFileName(path)}
-      </div>
-    );
-  }
+  if (error) return <MediaFile path={path} />;
 
   return (
     <>
-      <img data-testid="media-image" src={src} alt={getFileName(path)} className={`max-w-full max-h-80 rounded-lg cursor-pointer hover:opacity-90 transition-opacity my-1${boxed ? ' bg-app-hover dark:bg-elevated' : ''}`} style={boxed ? box : undefined} data-media-box={boxed ? '' : undefined} onLoad={box ? () => setLoadedSrc(src) : undefined} onClick={() => setLightbox(true)} onError={() => { setError(true); void probeCleaned(src).then(setCleanedAt); }} loading="lazy" />
+      <img data-testid="media-image" src={src} alt={getFileName(path)} className={`max-w-full max-h-80 rounded-lg cursor-pointer hover:opacity-90 transition-opacity my-1${boxed ? ' bg-app-hover dark:bg-elevated' : ''}`} style={boxed ? box : undefined} data-media-box={boxed ? '' : undefined} onLoad={box ? () => setLoadedSrc(src) : undefined} onClick={() => setLightbox(true)} onError={() => setError(true)} loading="lazy" />
       {lightbox && <ImageLightbox src={src} alt={getFileName(path)} onClose={() => setLightbox(false)} />}
     </>
   );
@@ -112,7 +96,8 @@ function VoiceMessagePlayer({ path, isUserMessage }: { path: string; isUserMessa
       }
     };
     const onEnded = () => { setPlaying(false); setCurrentTime(0); };
-    const onError = (e: Event) => { console.error('Audio error:', (e.target as HTMLAudioElement)?.error); setError(true); };
+    const onError = () => setError(true);
+    if (audio.error) onError();
     audio.addEventListener('loadedmetadata', onMeta);
     audio.addEventListener('durationchange', onMeta);
     audio.addEventListener('timeupdate', onTime);
@@ -133,13 +118,7 @@ function VoiceMessagePlayer({ path, isUserMessage }: { path: string; isUserMessa
     };
   }, []);
 
-  if (error) {
-    return (
-      <div data-testid="voice-player-error" className="inline-flex items-center gap-2 bg-app-hover dark:bg-elevated rounded-lg p-2 text-body-lg leading-5 text-app-text-muted">
-        <MicOff aria-hidden className="w-4 h-4 inline-block align-[-3px] mr-1" />Voice message failed to load
-      </div>
-    );
-  }
+  if (error) return <MediaFile path={path} />;
 
   const toggle = () => {
     const audio = audioRef.current;
@@ -249,70 +228,100 @@ function VoiceMessagePlayer({ path, isUserMessage }: { path: string; isUserMessa
   );
 }
 
-function MediaAudio({ path, isVoice, isUserMessage }: { path: string; isVoice?: boolean; isUserMessage?: boolean }) {
-  if (isVoice) return <VoiceMessagePlayer path={path} isUserMessage={isUserMessage} />;
-  const src = getMediaUrl(path);
+function MediaAudio({ path }: { path: string }) {
+  const gone = useGone(path);
+  if (typeof gone === 'string') return <FileRow path={path} gone={gone} />;
   return (
-    <div data-testid="media-audio" className="my-2 bg-elevated dark:bg-elevated rounded-lg p-3 border border-app-border-light">
-      <div className="flex items-center gap-2 mb-2 text-body-lg leading-5 text-app-text-secondary"><Music aria-hidden className="w-4 h-4 shrink-0" />{getFileName(path)}</div>
-      <audio controls className="w-full" preload="metadata">
-        <source src={src} />
-        Your browser does not support audio playback.
-      </audio>
-    </div>
+    <span data-testid="media-audio" className="block my-2 bg-elevated dark:bg-elevated rounded-lg p-3 border border-app-border-light">
+      <span className="flex items-center gap-2 mb-2 text-body-lg leading-5 text-app-text-secondary"><Music aria-hidden className="w-4 h-4 shrink-0" />{getFileName(path)}</span>
+      <audio controls className="w-full" preload="metadata" src={getMediaUrl(path)} />
+    </span>
   );
 }
 
-function MediaFile({ path }: { path: string }) {
-  const src = getMediaUrl(path);
+const FILE_ROW = 'my-1 flex flex-wrap items-center gap-x-3 bg-elevated rounded-lg p-3 border border-app-border-light no-underline text-inherit';
+
+/**
+ * A file as a row: its name, and what can be done with it. Every media that
+ * cannot be drawn ends here, so a file that is gone reads the same whatever it
+ * was, and offers nothing to press.
+ */
+function MediaFile({ path, unplayable }: { path: string; unplayable?: boolean }) {
+  return <FileRow path={path} unplayable={unplayable} gone={useGone(path)} />;
+}
+
+function FileRow({ path, unplayable, gone }: { path: string; unplayable?: boolean; gone: string | null | undefined }) {
+  const tr = useT();
+  const locale = useActiveLocale();
+  const missing = typeof gone === 'string';
+  const href = getMediaDownloadUrl(path);
+  const save = { href, target: '_blank', rel: 'noopener noreferrer', download: getFileName(path) };
+  const line = missing
+    ? tr('chat.media.missing') + (gone && `: ${tr('chat.media.cleaned', { date: new Date(gone).toLocaleDateString(locale, { dateStyle: 'long' }) })}`)
+    // Said only of a file that is there: a player also fails when the server is down.
+    : unplayable && gone === null && tr('chat.media.unplayable');
+  const about = (
+    <>
+      {missing ? <CircleSlash aria-hidden size={24} className="text-app-text-muted" /> : <FileIcon path={path} />}
+      <span className="flex-1 min-w-0">
+        <span data-testid="media-file-name" className="block text-body-lg leading-5 font-medium truncate">{getFileName(path)}</span>
+        {/* Until the server answers the row keeps its height and promises nothing. */}
+        <span className={`block text-compact leading-4 text-app-text-muted${line ? '' : ' uppercase'}`}>{line || (gone === null && `${getExtension(path)} file`) || '\u00a0'}</span>
+      </span>
+    </>
+  );
+  if (missing) return <span data-testid="media-missing" className={FILE_ROW}>{about}</span>;
+  if (unplayable) {
+    const action = 'inline-flex items-center coarse:min-h-11 text-body-lg leading-5 text-primary hover:underline';
+    return (
+      <span data-testid="media-unplayable" className={FILE_ROW}>
+        {about}
+        <span className="flex basis-full gap-6 pl-9 pt-1">
+          <a href={href} className={action} onClick={(e) => { e.preventDefault(); openLink(getMediaUrl(path), { external: true }); }}>{tr('files.menu.open')}</a>
+          <a {...save} className={action}>{tr('names.download')}</a>
+        </span>
+      </span>
+    );
+  }
   return (
-    <a
-      data-testid="media-file"
-      href={src}
-      target="_blank"
-      rel="noopener noreferrer"
-      download={getFileName(path)}
-      className="my-1 flex items-center gap-3 bg-elevated hover:bg-app-hover rounded-lg p-3 border border-app-border-light transition-colors no-underline text-inherit"
-    >
-      <FileIcon path={path} size={24} />
-      <div className="flex-1 min-w-0">
-        <div data-testid="media-file-name" className="text-body-lg leading-5 font-medium truncate">{getFileName(path)}</div>
-        <div className="text-compact leading-4 text-app-text-muted uppercase">{getExtension(path)} file</div>
-      </div>
-      <Download size={16} className="text-app-text-muted flex-shrink-0" />
+    <a data-testid="media-file" {...save} className={`${FILE_ROW} hover:bg-app-hover transition-colors`}>
+      {about}
+      <Download size={16} className={`text-app-text-muted flex-shrink-0${gone === null ? '' : ' invisible'}`} />
     </a>
   );
 }
 
-const VIDEO_EXTS = ['webm', 'mp4', 'mov'];
-
-/** A video the standing cleanup took: the date instead of a player that cannot play. */
-function MediaRemovableVideo({ path, children }: { path: string; children: ReactNode }) {
-  const tr = useT();
-  const [cleanedAt, setCleanedAt] = useState<string | null>(null);
-  useEffect(() => {
-    let live = true;
-    apiFetch(`/api/media-cleanup/removed?path=${encodeURIComponent(path)}`)
-      .then((r) => (r.ok ? (r.json() as Promise<{ removedAt: string | null }>) : null))
-      .then((j) => { if (live && j?.removedAt) setCleanedAt(j.removedAt); })
-      .catch(() => undefined);
-    return () => { live = false; };
-  }, [path]);
-  if (!cleanedAt) return <>{children}</>;
+/**
+ * A clip in its final box from the first frame: nothing moves when it loads.
+ * Without a size from the server the file may not be there at all, so it is
+ * asked for first; `[0, 0]` is a recording with no picture.
+ */
+function MediaVideo({ path }: { path: string }) {
+  const size = useContext(MediaSizesContext)?.[path];
+  const gone = useGone(path, !size);
+  const [turned, setTurned] = useState<'audio' | 'unplayable'>();
+  if (gone !== null) return <FileRow path={path} gone={gone} />;
+  if (turned === 'unplayable') return <MediaFile path={path} unplayable />;
+  if (turned || size?.[0] === 0) return <MediaAudio path={path} />;
   return (
-    <div data-testid="media-video-cleaned" className="inline-flex items-center gap-2 bg-app-hover dark:bg-elevated rounded-lg p-2 text-body-lg leading-5 text-app-text-muted">
-      <ImageOff aria-hidden className="w-4 h-4 inline-block align-[-3px] mr-1" />{tr('chat.media.cleaned', { date: cleanedAt.slice(0, 10) })}
-    </div>
+    <span className="block my-1 max-w-full rounded-lg overflow-hidden bg-app-hover dark:bg-elevated" style={clipBoxStyle(size)}>
+      <Suspense fallback={null}>
+        <ClipPlayer
+          src={getMediaUrl(path)}
+          name={getFileName(path)}
+          onNoPicture={() => setTurned(size ? 'unplayable' : 'audio')}
+          onFail={() => setTurned('unplayable')}
+        />
+      </Suspense>
+    </span>
   );
 }
 
 export function MediaRenderer({ path, isVoice, isUserMessage }: { path: string; isVoice?: boolean; isUserMessage?: boolean }) {
-  if (VIDEO_EXTS.includes(getExtension(path).toLowerCase()) && !isVoice) {
-    return <MediaRemovableVideo path={path}>{isAudio(path) ? <MediaAudio path={path} isUserMessage={isUserMessage} /> : <MediaFile path={path} />}</MediaRemovableVideo>;
-  }
-  if (isImage(path)) return <MediaImage path={path} />;
-  if (isAudio(path) || isVoice) return <MediaAudio path={path} isVoice={isVoice} isUserMessage={isUserMessage} />;
-  if (isDocument(path)) return <MediaFile path={path} />;
+  if (isVoice) return <VoiceMessagePlayer path={path} isUserMessage={isUserMessage} />;
+  if (isVideoPath(path)) return <MediaVideo path={path} />;
+  if (isImagePath(path)) return <MediaImage path={path} />;
+  if (AUDIO_RE.test(path)) return <MediaAudio path={path} />;
   return <MediaFile path={path} />;
 }
 

@@ -7520,7 +7520,6 @@
       "trovate"
     ],
     "tests/unit/webm-duration.test.ts": [
-      "ID_EBML",
       "ID_TIMECODE",
       "ID_TIMECODE_SCALE",
       "uint"
