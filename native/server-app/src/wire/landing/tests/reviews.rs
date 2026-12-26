@@ -6,7 +6,7 @@
 use serde_json::{json, Value};
 use topics_server_shared::server::provider_hold::ProviderHolds;
 
-use super::passes::{dispatcher, green_card, status_of_card, swept_onto_main, until, LANDS, STAYS};
+use super::passes::{dispatcher, green_card, status_of_card, until, LANDS};
 use super::pulls::on_github;
 use super::*;
 use crate::wire::review::reconciler_reviews::TopicsReviews;
@@ -194,7 +194,8 @@ sed "s/NONCE/$nonce/" "{at}/answer.$((turn))""#
 async fn a_delivery_cleared_on_a_run_probe_gets_its_green_row_and_lands() {
     let rig = Rig::new("review-clear", &[probe(), clear()]).reconciled();
     // With the reconciler on, a green bar alone does not land the card.
-    assert!(!swept_onto_main(&rig.app, &rig.repo, STAYS).await);
+    rig.sweep().await;
+    assert_eq!(desk(&rig.app).status("t1"), None, "no land is queued");
 
     rig.reviewed().await;
 
