@@ -297,6 +297,37 @@ test.describe("newtab-arc", () => {
     });
   }
 
+  test("NEWTAB-ARC-05d: the list read again while the chat is being made does not draw it beside its tab", async ({ page, browserProcessPageV2 }) => {
+    test.info().annotations.push({ type: "spec", description: "NEWTAB-ARC-05" });
+    test.setTimeout(90_000);
+    await recordChat(page);
+    // The app reads the list a second time, a moment after the first frames: here that reading starts once the chat
+    // is made on the server, and lands before the answer to its request (held 600 ms by `watchEveryFrame`).
+    let making = () => {};
+    const made = new Promise<void>((resolve) => { making = resolve; });
+    let reads = 0;
+    let landed = false;
+    await page.route((url) => url.pathname === "/api/topics" && !url.search, async (route) => {
+      if (route.request().method() !== "GET" || ++reads !== 2) return route.fallback();
+      await made;
+      await new Promise((r) => setTimeout(r, 150));
+      const response = await route.fetch();
+      landed = true;
+      await route.fulfill({ response });
+    });
+    page.on("request", (r) => { if (r.method() === "POST" && new URL(r.url()).pathname === "/api/topics") making(); });
+    const { scope } = await openNewTab(page, browserProcessPageV2);
+    await expect.poll(() => reads, { timeout: 15_000, message: "the list is read again after the start" }).toBeGreaterThanOrEqual(2);
+    const input = scope.getByTestId("browser-new-tab-input");
+    await input.fill("why does the cloud stutter?");
+    const before = await tabsOf(page);
+    const seen = await watchEveryFrame(page);
+    await input.press("Enter");
+    await expect.poll(async () => (await tabsOf(page))[before.indexOf(EMPTY_INNER_ID)] ?? "", { timeout: 30_000 }).toMatch(/^chat:/);
+    expect(landed, "the second reading landed while the chat was being made").toBe(true);
+    expect((await seen()).tabs, "tabs in the bar, every frame").toEqual([before.length]);
+  });
+
   for (const [what, text, becomes] of [
     ["a chat", "why does the cloud stutter?", /^chat:/],
     ["a terminal", "arc:hello", /^terminal:/],

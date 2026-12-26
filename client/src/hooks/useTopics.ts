@@ -209,7 +209,13 @@ export function useTopics() {
       // one by one - usually none - only once the archive is loaded: before
       // that the archive load itself brings them.
       const vanished = knownRef.current.archived ? vanishedFrom(bucketsRef.current, data.topics) : [];
-      setBuckets(prev => replaceLive(prev, data.topics));
+      const apply = () => setBuckets(prev => replaceLive(prev, data.topics));
+      // The list can bring a chat this window is making, before the answer to its request: it waits like the server's
+      // announcement of it (`tabArrivals`). Without a newcomer nothing is held: applied later, an older list would take
+      // the new chat away.
+      const { live, archived } = bucketsRef.current;
+      if (Object.keys(data.topics).some((id) => !live[id] && !archived[id])) whenArrivalsOpen(apply);
+      else apply();
       for (const id of vanished) void ensureTopic(id);
       if (data.worktreeRoots) setWorktreeRoots(data.worktreeRoots);
       if (data.workspaceProjects) {
