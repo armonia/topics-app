@@ -1,4 +1,5 @@
 /**
+ * @covers RUSTSRV-05
  * The routes and commands of `chat-around`: the Rust handlers against Bun's, on
  * the same inputs. Collaborators are replaced on both sides by the same `world`,
  * and both sides must call them in the same order with the same arguments.

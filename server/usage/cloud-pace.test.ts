@@ -186,3 +186,36 @@ describe("empty run blocks survive a restart", () => {
     } finally { rmSync(dir, { recursive: true }); }
   });
 });
+
+describe("the pool is weighed by each account's plan", () => {
+  const MAX_20X = "default_claude_max_20x";
+  const MAX_5X = "default_claude_max_5x";
+  const four = (tiers: (string | null)[]) => tiers.map((tier, i) => {
+    const part = seat(`acc${i}`, 20, 100);
+    return { ...part, seat: { ...part.seat, tier } };
+  });
+
+  test("three 20x and one 5x together stay within the pace that lasts to the renewal", () => {
+    const { pace, seats, choice } = choose(...four([MAX_20X, MAX_20X, MAX_20X, MAX_5X]));
+    // 80 points on each 20x and a quarter of that on the 5x, over 100 hours.
+    expect(choice.limit?.sessions).toBe(2);
+    expect(choice.limit?.reason).toContain("2.6 punti all'ora");
+    const two = seats.map((s, i) => ({ ...s, live: i < 2 ? 1 : 0 }));
+    expect(cloudHoldReason(pace, two, NOW)).toContain("2 sessioni vive");
+  });
+
+  test("an unknown plan weighs as a whole account", () => {
+    for (const tiers of [[null, null, null, null], ["default_claude_pro", "other", null, MAX_20X]]) {
+      expect(choose(...four(tiers)).choice.limit?.sessions).toBe(3);
+    }
+  });
+
+  test("a 5x account is judged in its own percent, against its share of the pool", () => {
+    const big = seat("big", 100, 24);
+    const small = seat("small", 0, 72);
+    const samples = big.history.map((x, i) => ({ t: x.t, s: { ...x.s, ...small.history[i]!.s }, r: { ...x.r, ...small.history[i]!.r } }));
+    const p = cloudPace(samples, NOW, (account) => (account === "small" ? MAX_5X : MAX_20X));
+    // The 5x only has to last until the 20x renews at 24 h: its whole week, 100 of its own percent, over 24 h.
+    expect(allowed(p).small).toBe(4.2);
+  });
+});
