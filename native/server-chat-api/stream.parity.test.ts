@@ -5,6 +5,8 @@
  * everything those files call. The two traces of calls and SSE frames must match.
  *
  * Run: bun test ./native/server-chat-api/stream.parity.test.ts
+ *
+ * @covers RUSTSRV-01
  */
 import { beforeAll, describe, expect, mock, test } from "bun:test";
 import { join } from "node:path";

@@ -4,6 +4,8 @@
  * what is left on disk must match.
  *
  * `cargo test` runs it in parts, from `tests/cleanup.rs`.
+ *
+ * @covers RUSTSRV-01
  */
 import { afterAll, afterEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";

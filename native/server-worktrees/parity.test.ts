@@ -4,6 +4,8 @@
  *
  *   cargo build --release --manifest-path native/server-worktrees/Cargo.toml
  *   bun test native/server-worktrees/parity.test.ts
+ *
+ * @covers RUSTSRV-01
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
@@ -24,6 +26,7 @@ import { isValidWorktreeName } from "../../server/utils/worktree-naming";
 import { clampInto } from "../../shared/worktree-settings";
 import { batchEditUnifiedDiff } from "../../shared/multi-edit-diff";
 import { startDriver } from "./driver";
+import { gitEnv } from "../../tests/setup/bun-test-preload";
 
 const driver = startDriver();
 const roots: string[] = [];
@@ -33,7 +36,7 @@ afterAll(() => {
 });
 
 function sh(cwd: string, ...args: string[]): string {
-  return execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@localhost", ...args], { cwd, encoding: "utf8" }).trim();
+  return execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@localhost", ...args], { cwd, encoding: "utf8", env: gitEnv() }).trim();
 }
 
 function commit(dir: string, file: string, content = file) {

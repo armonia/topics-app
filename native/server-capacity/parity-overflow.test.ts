@@ -26,6 +26,7 @@ import * as queue from "../../shared/board-queue-reason";
 import { queueReasonText } from "../../shared/queue-reason-text";
 import { DEFAULT_WORKTREE_DISK_FLOOR_GB } from "../../shared/worktree-settings";
 import { startOverflowDriver, thrown } from "./driver-overflow";
+import { gitEnv } from "../../tests/setup/bun-test-preload";
 
 const NOW = 1_800_000_000_000;
 const ISO_NOW = "2026-08-12T10:00:00.000Z";
@@ -158,9 +159,9 @@ describe("machines", () => {
     const [withOrigin, without] = ["with", "without"].map((name) => join(root, name)) as [string, string];
     for (const dir of [withOrigin, without]) {
       mkdirSync(dir);
-      expect(spawnSync("git", ["init", "-q", dir]).status).toBe(0);
+      expect(spawnSync("git", ["init", "-q", dir], { env: gitEnv() }).status).toBe(0);
     }
-    expect(spawnSync("git", ["-C", withOrigin, "remote", "add", "origin", "git@example.com:a/b.git"]).status).toBe(0);
+    expect(spawnSync("git", ["-C", withOrigin, "remote", "add", "origin", "git@example.com:a/b.git"], { env: gitEnv() }).status).toBe(0);
     const rows: Record<string, { id: string; name: string; baseUrl: string | null }> = {
       mac: { id: "mac", name: "Mac", baseUrl: null }, pc: { id: "pc", name: "PC", baseUrl: "http://pc" }, bare: { id: "bare", name: "Bare \"x\"", baseUrl: null },
     };

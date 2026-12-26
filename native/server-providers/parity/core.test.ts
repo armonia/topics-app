@@ -3,6 +3,8 @@
  *
  *   cargo build --release --manifest-path native/server-providers/Cargo.toml
  *   bun test ./native/server-providers/parity
+ *
+ * @covers RUSTSRV-01
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { normalizeAlternating } from "../../../server/providers/normalize-history";

@@ -5,6 +5,8 @@
  *
  *   cargo build --manifest-path native/server-claude-code/Cargo.toml --bin driver_turn
  *   bun test ./native/server-claude-code/parity-turn.test.ts
+ *
+ * @covers RUSTSRV-01
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";

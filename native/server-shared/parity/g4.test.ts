@@ -3,6 +3,8 @@
  * against Bun on the same inputs. Every file lives under a temp folder.
  *
  *   bun test ./parity/g4.test.ts
+ *
+ * @covers RUSTSRV-01
  */
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
@@ -14,6 +16,7 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { bunSide, startDriver, type Answer } from "./harness";
+import { gitEnv } from "../../../tests/setup/bun-test-preload";
 
 // Six builds share the machine: a slow hook is not a failure.
 setDefaultTimeout(60_000);
@@ -782,10 +785,10 @@ describe("native parity", () => {
 
   test("memory folder and index, the working folder and recall", async () => {
     const repo = dir("np", "repo.dot"), sub = dir("np", "repo.dot", "a", "b"), plain = dir("np", "plain");
-    spawnSync("git", ["init", "-q", repo]);
-    spawnSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "c"]);
+    spawnSync("git", ["init", "-q", repo], { env: gitEnv() });
+    spawnSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "c"], { env: gitEnv() });
     const linked = join(home, "linked-worktree");
-    spawnSync("git", ["-C", repo, "worktree", "add", "-q", linked]);
+    spawnSync("git", ["-C", repo, "worktree", "add", "-q", linked], { env: gitEnv() });
     expect(existsSync(linked)).toBe(true);
     for (const cwd of [repo, sub, linked, plain, "/no/such.dir"]) await same("native_parity.memory_dir", [cwd, home], () => native.claudeMemoryDir(cwd, home));
     const memory = native.claudeMemoryDir(sub, home);

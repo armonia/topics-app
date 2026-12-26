@@ -7,6 +7,8 @@
  *
  *   cargo build --manifest-path native/server-claude-code/Cargo.toml --bin driver_engine --bin topics-ai-bridge
  *   bun test ./native/server-claude-code/parity-engine.test.ts
+ *
+ * @covers RUSTSRV-01
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
