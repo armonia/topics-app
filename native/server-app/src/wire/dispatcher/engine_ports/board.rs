@@ -75,36 +75,12 @@ impl DispatcherHost {
         let (id, board) = (id.to_string(), self.task_board()?);
         self.write_db(move |c| attempts::finish(c, &*board, &id, &patch).map(drop).map_err(failed))
     }
-
-    /// A card pinned to another computer while this process has no remote lane:
-    /// launched here it would run where Bun never runs it.
-    pub(in crate::wire::dispatcher) fn waits_for_its_node(&self, card: &Task) -> bool {
-        if self.node_ports().is_some() || text(card, "agentId").is_some() {
-            return false;
-        }
-        let Some(machine) = text(card, "machineId") else { return false };
-        if card.get("stayLocal").and_then(Value::as_bool) == Some(true) && text(card, "status") == Some("todo") {
-            return false;
-        }
-        let address = self.read_db(|c| {
-            c.query_row("SELECT base_url FROM machines WHERE id = ?", [machine], |r| r.get::<_, Option<String>>(0))
-                .optional()
-                .map_err(failed)
-        });
-        match address {
-            Ok(address) => address.flatten().is_some_and(|url| !url.is_empty()),
-            Err(_) => true,
-        }
-    }
 }
 
 impl TickPorts for DispatcherHost {
     fn stop_cards_over_cap(&self, cards: &[Task]) -> Vec<String> {
         let id_of = |card: &Task| text(card, "id").map(str::to_string);
-        let mut stopped: Vec<String> = cards.iter().filter(|c| self.waits_for_its_node(c)).filter_map(id_of).collect();
-        if !stopped.is_empty() {
-            not_wired_once("server-dispatcher::RemoteNodePorts (cards pinned to a paired computer are not launched)");
-        }
+        let mut stopped: Vec<String> = Vec::new();
         let ready: Vec<topics_server_tasks::Task> =
             cards.iter().filter_map(|c| serde_json::from_value(c.clone()).ok()).collect();
         let env: HashMap<String, String> =

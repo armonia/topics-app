@@ -61,16 +61,41 @@ function sequence(seed: number) {
 
 test("the constants", () => same({ ask: "constants" }, { HEAVY_SLOT_DEFAULTS, DEFAULT_MAX_BATCH, DEFAULT_COLLECT_MS }));
 
+const QUOTING = [
+  "git grep \"cargo test\"",
+  "rg 'cargo test' .",
+  "git commit -m \"fix cargo test\"",
+  "cd app && git grep -n \"bun test\" -- .github | head -20",
+  "board-card \"cargo test waits in the line\"",
+  "echo \"run bun test later\" > notes.md",
+  "x=$(grep -c \"bun test\" package.json)",
+  "sed -i \"s/bun test/bun run test/\" README.md",
+  "cat > notes.md <<'EOF'\nRun cargo test first.\nEOF",
+  "git commit -m \"$(cat <<'EOF'\nfix: cargo test waits\nEOF\n)\"",
+  "bash -c \"cargo test\"",
+  "ssh host \"cargo test\"",
+  "offload \"cargo test\"",
+  "node -e \"require('child_process').execSync('bun test')\"",
+  "echo \"bun test\" | sh",
+  "git rebase -x \"bun test\" main",
+  "echo \"$(bun test)\"",
+  "bash -c \"$(echo 'bun test')\"",
+  "bash <<'EOF'\ncargo test\nEOF",
+  "cat > run.sh <<'EOF'\nbun test\nEOF\nbash run.sh",
+  "git grep \"x\" && cargo test",
+];
+
 test("which commands are heavy, and their label", async () => {
   const r = sequence(1);
   const words = [
     "bun", "bunx", "npm", "pnpm", "yarn", "npx", "run", "test", "tests", "e2e", "build", "typecheck", "type-check", "lint", "knip", "check:deadcode",
     "check:deadcode-prod", "playwright", "install", "codegen", "vitest", "jest", "cypress", "spec-flow", "pytest", "cargo", "+nightly", "tauri", "nextest",
     "clippy", "fmt", "bench", "go", "astro", "vite", "next", "nuxt", "dev", "developer", "tsc", "tsgo", "--lsp", "eslint", "ffmpeg", "chromium.launch",
-    "chromium", "google-chrome", "chrome-browser", "--headless", "colima", "limactl", "podman", "machine", "start", "status", "ls", "git", "x.ts", "é", "ſ", "K", "_",
+    "chromium", "google-chrome", "chrome-browser", "--headless", "colima", "limactl", "podman", "machine", "start", "status", "ls", "git", "grep", "echo", "cat", "tee", "sed", "bash", "sh", "for", "case", "done", "a=", "timeout", "5s", "x.ts", "é", "ſ", "K", "_",
   ];
-  const glue = [" ", " ", " ", " ", "  ", "\t", "\n", ";", "&", "&& ", "|", "(", ")", "`", "'", "\"", ":", "-", ".", "/", "", "\u00a0", "\u0085", "\ufeff", "\u2028", "\u000b", "\u180e"];
+  const glue = [" ", " ", " ", " ", "  ", "\t", "\n", ";", "&", "&& ", "|", "(", ")", "`", "'", "\"", ":", "-", ".", "/", "", "\u00a0", "\u0085", "\ufeff", "\u2028", "\u000b", "\u180e", "$(", "$'", "<<EOF\n", "<<'EOF'\n", "\nEOF\n", "<<<", " > ", ">&", "<(", "\\", "#", "{ ", " }"];
   const commands = ["", " ", "\ufeff bun test \u0085", "a".repeat(200), "🙂".repeat(60), `${"x".repeat(79)}🙂y`.replace("🙂y", "é"), "tsc --lsp && tsc", "tsgo\u00a0--lsp"];
+  commands.push(...QUOTING);
   for (let i = 0; i < 6000; i++) {
     let text = "";
     for (let n = 1 + r.below(6); n > 0; n--) text += r.pick(words) + r.pick(glue);

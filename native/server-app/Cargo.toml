@@ -61,3 +61,5 @@ topics-server-worktrees = { path = "../server-worktrees" }
 base64 = "0.22"
 ed25519-dalek = "2"
 sha2 = "0.10"
+# The fake node of the remote lane tests listens on the loopback.
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json"] }
