@@ -89,6 +89,15 @@ fn main() {
         (pressed, run(view, "window.r"))
     }
 
+    // A stall must name its stage and fail the step: left alone it eats the whole
+    // job's time limit and prints nothing.
+    std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_secs(360));
+        println!("stalled: no verdict after 360 s, the last stage above is where it stopped");
+        std::process::exit(2);
+    });
+
+    println!("stage: building the app");
     let mut context = tauri::generate_context!();
     context.config_mut().app.windows.clear();
     context.config_mut().identifier = "io.armonia.topics.dialogs-check".into();
@@ -98,10 +107,12 @@ fn main() {
             // The first NSAlert asks the icon service for the app icon and waits.
             // On a fresh CI runner that first answer took 113 s, longer than any
             // step below: ask once here, before anything is timed.
+            println!("stage: asking the icon service");
             unsafe {
                 let workspace: Id = msg_send![objc2::class!(NSWorkspace), sharedWorkspace];
                 let _: Id = msg_send![workspace, iconForFile: &*NSString::from_str("/Applications")];
             }
+            println!("stage: opening the window");
             let main = tauri::window::WindowBuilder::new(app, "main").inner_size(500.0, 400.0).focused(false).build()?;
             main.add_child(
                 tauri::webview::WebviewBuilder::new(PANE, WebviewUrl::External("about:blank".parse()?)),
@@ -109,6 +120,7 @@ fn main() {
                 LogicalSize::new(500.0, 360.0),
             )?;
             let app = app.handle().clone();
+            println!("stage: window open, checking");
             std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_secs(2));
                 let view = app.get_webview(PANE).unwrap();
