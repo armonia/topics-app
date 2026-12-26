@@ -47,7 +47,9 @@ function durableObject() {
   return { object, forget: (w: Wire) => tags.delete(w) };
 }
 
-function scene() {
+/** `answerMs` is how long the machine takes to answer: slower than the silence
+ *  threshold, the silence timer fires on a wire that is perfectly alive. */
+function scene(answerMs = 0) {
   let current = durableObject();
   let wire: Wire;
   /** Response frames the machine may still send before the wire is cut. */
@@ -78,6 +80,7 @@ function scene() {
       fetchLocale: (async (_url: unknown, init: RequestInit = {}) => {
         const headers = init.headers as Headers;
         served.push({ method: init.method ?? "GET", replay: headers.has("x-relay-replay") });
+        if (answerMs) await new Promise((r) => setTimeout(r, answerMs));
         const [, a, b] = /^bytes=(\d+)-(\d+)$/.exec(headers.get("range") ?? "") ?? ["", "0", "0"];
         return new Response(FILE.slice(Number(a), Number(b) + 1), {
           status: 206, headers: { "content-range": `bytes ${a}-${b}/${FILE.length}` },
@@ -162,6 +165,17 @@ describe("the machine wire drops mid-download", () => {
       await download(s);
       // The machine never learns that a request was a second attempt.
       expect(s.served.some((r) => r.replay)).toBe(false);
+    });
+  }
+
+  // Silence fires first on a machine that is only slow: that attempt must not
+  // be the one the real drop needs.
+  for (const how of ["close", "error", "silent"] as const) {
+    it(`a machine slower than the silence threshold, then: ${how}`, async () => {
+      const s = scene(150); // the threshold here is 100 ms
+      await s.attach();
+      s.cutAfter(5, how);
+      await download(s);
     });
   }
 

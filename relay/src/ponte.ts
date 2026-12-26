@@ -138,15 +138,22 @@ const SCADENZA_MS = 30_000;
 /** How long the machine wire may stay completely silent, with a ranged GET
  *  pending, before the wire is presumed dead. A Durable Object that has been
  *  moved or reset can keep serving its in-flight requests without ever being
- *  told that the socket is gone: silence is then the only symptom. */
+ *  told that the socket is gone: silence is then the only symptom. It is only a
+ *  symptom: a slow machine is silent too. */
 const SILENT_WIRE_MS = 2_500;
 
-/** Response header of the bridge: the wire was lost, the request may be sent
- *  again. Read and removed by the Worker. */
+/** How many times silence alone may have a request sent again. Each time the
+ *  threshold doubles, so a slow machine is not reset for ever; past this the
+ *  request waits for its normal deadline. */
+const MAX_SILENT_REPLAYS = 2;
+
+/** Response header of the bridge: the request may be sent again, because the
+ *  wire `dropped` or because it has been `silent`. Read and removed by the
+ *  Worker, which counts the two apart. */
 export const WIRE_LOST_HEADER = "x-relay-wire-lost";
 
-/** Request header the Worker puts on that second attempt. Never forwarded to
- *  the machine. */
+/** Request header the Worker puts on a further attempt: how many of the
+ *  earlier ones were given up for silence. Never forwarded to the machine. */
 export const REPLAY_HEADER = "x-relay-replay";
 
 /**
@@ -275,10 +282,11 @@ function dillo(stato: number, testo: string): Response {
   });
 }
 
-/** The wire to the machine went down while this request was waiting. */
-function wireLost(req: Request): Response {
+/** The wire to the machine went down, or went silent, while this request was
+ *  waiting. */
+function wireLost(req: Request, why: "dropped" | "silent"): Response {
   const res = dillo(502, "The connection to the installation dropped.");
-  if (isReplayable(req)) res.headers.set(WIRE_LOST_HEADER, "1");
+  if (isReplayable(req)) res.headers.set(WIRE_LOST_HEADER, why);
   return res;
 }
 
@@ -761,15 +769,15 @@ export function creaPonte(opts: PonteOpts) {
       const attesa = new Promise<Esito | null | "scaduta">((res) => {
         scaduta = setTimeout(() => res("scaduta"), scadenzaMs);
       });
-      // A file read, so a long silence is not the machine thinking. Once only:
-      // the replay waits the normal deadline.
+      // A file read, so a long silence is not the machine thinking.
+      const silences = Number(req.headers.get(REPLAY_HEADER) ?? 0);
       let silence: ReturnType<typeof setTimeout> | undefined;
       let restart: (() => void) | undefined;
-      const silent = new Promise<"lost">((res) => {
-        if (!isReplayable(req) || req.headers.has(REPLAY_HEADER)) return;
+      const silent = new Promise<"silent">((res) => {
+        if (!isReplayable(req) || !(silences < MAX_SILENT_REPLAYS)) return;
         restart = () => {
           clearTimeout(silence);
-          silence = setTimeout(() => res("lost"), silentWireMs);
+          silence = setTimeout(() => res("silent"), silentWireMs * 2 ** silences);
         };
         heard.add(restart);
         restart();
@@ -781,10 +789,12 @@ export function creaPonte(opts: PonteOpts) {
       if (restart) heard.delete(restart);
       via.stacca();
 
-      if (e === "lost") {
-        // Still pending only when silence gave up: then tell the machine too.
-        if (attese.delete(s)) manda({ f: "reset", s, motivo: "aborted" });
-        return wireLost(req);
+      if (e === "lost") return wireLost(req, "dropped");
+      if (e === "silent") {
+        // The machine may well be there: tell it to stop serving this one.
+        attese.delete(s);
+        manda({ f: "reset", s, motivo: "aborted" });
+        return wireLost(req, "silent");
       }
 
       // Le due rinunce fanno la STESSA cosa di là, e cambia solo chi ha smesso
