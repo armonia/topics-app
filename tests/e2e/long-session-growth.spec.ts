@@ -414,7 +414,7 @@ test.describe("@nightly Long session - heap, DOM and listener growth", () => {
       await expect(palette).toBeVisible({ timeout: 10_000 });
       // The name goes in the box: see the docstring. Without it the option this
       // click wants does not exist and the click waits forever.
-      await palette.getByRole("textbox").first().fill(topicB.name, { timeout: 10_000 });
+      await palette.getByTestId("browser-new-tab-input").fill(topicB.name, { timeout: 10_000 });
       const riga = palette.getByRole("option").filter({ hasText: topicB.name }).first();
       await expect(riga).toBeVisible({ timeout: 10_000 });
       await riga.click({ timeout: 10_000 });
