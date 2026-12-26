@@ -10,7 +10,7 @@
 //! writer), the landing columns through `server-landing` (`landing::records`).
 //!
 //! In the registry: [`ReviewHost`], [`ChecksGate`], the checks `Brakes`,
-//! [`ReviewSweep`], `CiPhase` (no card is entered in it, see `landing::flow`),
+//! [`ReviewSweep`], `CiPhase` (the lands enter it from `landing::flow`),
 //! [`Previews`], [`ChatWiring`], [`PreviewTexts`] and `PrWaits`.
 //!
 //! No route: every route that reaches this crate is in the router of
@@ -62,6 +62,9 @@ use topics_server_tasks::pure::{board_contract, board_questions, comment_author}
 use topics_server_tasks::side::misc::dedupe;
 use topics_server_tasks::{AddCommentArgs, CreateTaskInput, ReviewDecisionArgs, Task, TaskError, TaskService, UpdateArgs};
 
+#[cfg(test)]
+pub(crate) use brakes::{stage_sustained_swap, HeldReading};
+pub(crate) use brakes::{memory_floor as checks_memory_floor, SwapBeat};
 use super::landing::{records, BoundedRunner, LandingDesk};
 use super::tasks::Board;
 use crate::App;
@@ -117,7 +120,7 @@ fn claimed_pids(services: &crate::Registry) -> Option<ClaimedPids> {
 
 /// One write on the board's writer, for a synchronous port on any thread of the
 /// runtime. Refused while this thread holds that writer: it would wait forever.
-pub(super) fn on_board<T: Send + 'static>(
+pub(crate) fn on_board<T: Send + 'static>(
     board: Arc<Board>,
     change: impl FnOnce(&TaskService) -> topics_server_tasks::Result<T> + Send + 'static,
 ) -> Result<T, String> {
@@ -439,9 +442,14 @@ impl cp::Processes for ReviewHost {
         let out = Command::new("ps").args(["-o", "pid=,state=", "-p", &pid.to_string()]).output().ok()?;
         topics_server_fleet::processes::liveness::parse_states(&String::from_utf8_lossy(&out.stdout)).remove(&pid)
     }
-    /// Not wired: `server-prompt::memory_gate::CardPeaks` needs ports no wiring builds. `None`: unknown.
-    fn tree_footprint_kb(&self, _pid: u32) -> cp::BoxFuture<Option<f64>> {
-        Box::pin(async { None })
+    /// `treeFootprintKB`: the pid and its descendants, `None` when nothing could
+    /// be read (only macOS answers).
+    fn tree_footprint_kb(&self, pid: u32) -> cp::BoxFuture<Option<f64>> {
+        Box::pin(async move {
+            let pids = topics_server_fleet::processes::tree::descendant_pids(pid, false).await;
+            let readings: Vec<f64> = pids.into_iter().filter_map(|p| topics_server_metering::machine::api::proc_footprint_kb(p.into())).collect();
+            (!readings.is_empty()).then(|| readings.iter().sum())
+        })
     }
     /// Not wired: `server-prompt::memory_gate::CardPeaks::record_live_tree`.
     fn record_card_live_tree(&self, _task_id: &str, _mb: Option<f64>) {}
@@ -747,6 +755,7 @@ macro_rules! asynk {
 }
 
 // Declared here: they use `reshape!` and `asynk!`.
+mod brakes;
 mod ci_run;
 mod rounds;
 
@@ -910,7 +919,7 @@ impl ci::Integration for ReviewHost {
 const STALL_MINUTES: i64 = 60;
 
 /// `commit_ci_green` of review on the landing's runner.
-struct RunnerSpawn(Arc<BoundedRunner>);
+pub(crate) struct RunnerSpawn(pub Arc<BoundedRunner>);
 
 impl Spawn for RunnerSpawn {
     fn run<'a, 'b, 'c, 'future>(&'a self, argv: &'b [String], cwd: &'c str, cap_ms: u64) -> Pin<Box<dyn Future<Output = Spawned> + Send + 'future>>
@@ -948,15 +957,7 @@ impl ci::Lands for ReviewHost {
     asynk!(fn land_direct<'a, 'b, 'c>(&'z self, project_id: &'a str, task_id: &'b str, options: &'c ci::LandOptions) -> Value {
         let (project, task, force, automatic) = (project_id.to_string(), task_id.to_string(), options.force, options.recheck);
         let queued = self
-            .desk(move |desk| {
-                // The automatic land is asked of the lander, which takes its last
-                // look: never merged from here without it.
-                if automatic {
-                    desk.try_auto_land(&project, &task)?;
-                    return Err("the automatic land is offered to the lander".to_string());
-                }
-                desk.land_direct(&project, &task, force, "")
-            })
+            .desk(move |desk| desk.land_from_phase(&project, &task, force, automatic))
             .await
             .and_then(|ticket| ticket)
             .and_then(|ticket| serde_json::to_value(ticket).map_err(|e| e.to_string()));
@@ -1860,6 +1861,7 @@ pub fn install(app: &Arc<App>) {
     let lanes = checks_lanes(std::env::var("TOPICS_CHECKS_LANES").ok().as_deref(), cores);
     app.services.put(Arc::new(ChecksGate::new(Arc::new(host.clone()), lanes)));
     app.services.put(checks_api::Brakes::new(Arc::new(host.clone())));
+    brakes::started_at();
     app.services.put(Arc::new(ReviewSweep::new(Arc::new(host.clone()), lanes)));
     app.services.put(Arc::new(ci_run::ci_phase(&host)));
     let shared = Arc::new(host.clone());
@@ -1893,7 +1895,7 @@ pub fn router(_app: &Arc<App>) -> Router<Ctx> {
 }
 
 /// Said once at start: the watchers Bun arms for this area that stay off here.
-const NOT_ARMED: &str = "[review] not armed: the CI phase land (not wired: server-review::api::ci::Gh as server-landing::ports::GithubPulls), the measure of a node's delivery (not wired: server-worktrees::NodeCheckouts) and the memory floor of the checks (not wired: serverChecksMemoryFloor)";
+const NOT_ARMED: &str = "[review] not armed: the measure of a node's delivery (not wired: server-worktrees::NodeCheckouts)";
 
 /// How often the `running` lights of rounds the gate no longer has are looked for.
 const LIGHTS_EVERY: Duration = Duration::from_secs(30);

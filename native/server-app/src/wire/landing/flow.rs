@@ -21,13 +21,13 @@ use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
 use topics_server_core::step_owners;
 use topics_server_dispatcher::api::{Dispatch, Resume};
 use topics_server_dispatcher::engine::Handle;
-use topics_server_landing::api::{Flow, FlowOptions, FlowPorts, LandingState, LandingTicket};
+use topics_server_landing::api::{Flow, FlowOptions, FlowPorts, LandingState};
 use topics_server_landing::auto_merge::{RealignOutcome, TaskAutoMerge};
 use topics_server_landing::github::same_red_redelivery::CommitFiles;
 use topics_server_landing::history::landing_files::referenced_by_the_judge;
 use topics_server_landing::history::Git;
 use topics_server_landing::ports::flow::*;
-use topics_server_landing::ports::{Card, QueueMode, ThreadComment, ThreadRules};
+use topics_server_landing::ports::{QueueMode, ThreadComment, ThreadRules};
 use topics_server_landing::records::queue::LandingQueue;
 use topics_server_review::api::checks as checks_api;
 use topics_server_review::api::ci as ci_api;
@@ -48,9 +48,11 @@ use super::super::tasks::Board;
 use super::{live, records, LandingDesk};
 use crate::App;
 
+mod phase;
+
+const NOT_CI_PHASE: &str = "server-review::CiPhase";
 const NOT_DISPATCHER: &str = "server-dispatcher::TaskDispatcher (none in the registry)";
 const NOT_SCHEDULED: &str = "the scheduled review behind server-landing::ports::flow::FlowScheduled";
-const NOT_CI_PHASE: &str = "server-review::CiPhase";
 
 fn not_wired(what: &str) -> String {
     format!("not wired: {what}")
@@ -140,6 +142,10 @@ impl Host {
     /// one that works no card.
     fn dispatcher(&self) -> Option<Arc<Handle>> {
         self.find::<Handle>().filter(|_| !is_quiet_mode(&topics_server_shared::api::process_env()))
+    }
+
+    fn board_settings_json(&self, project_id: &str) -> Result<Value, String> {
+        self.board()?.read(|svc| svc.get_board_settings(project_id)).map_err(|e| e.to_string())
     }
 
     /// `boardCiMode`: `off` unless the board lands itself and declares a CI check.
@@ -471,10 +477,7 @@ impl FlowHost for Host {
         let Some(card) = card else { return Ok(None) };
         let review = self.find::<ReviewHost>().ok_or_else(|| not_wired("server-review (the sight ok)"))?;
         let held: evidence_api::HoldCard = reshape!(card)?;
-        let enabled = {
-            let board = self.board()?;
-            board.read(|svc| svc.get_board_settings(project_id)).map_err(|e| e.to_string())?["delegateSightOk"] == json!(true)
-        };
+        let enabled = self.board_settings_json(project_id)?["delegateSightOk"] == json!(true);
         let approvers = evidence_api::approvers_from(std::env::var("TOPICS_SIGHT_OK_APPROVERS").ok().as_deref());
         let trace = |given: &evidence_api::DelegatedSightOk| {
             let marker = format!("[verdict:{}]", given.verdict_id.as_deref().unwrap_or(&given.reviewer));
@@ -501,9 +504,18 @@ impl FlowHost for Host {
         let hold = self.wait(evidence_api::sight_ok_hold_of(&*review, Some(&held), task_id, Some(&*review), &approvers, Some(delegation)))?;
         Ok(hold.map(str::to_string))
     }
-    /// Only the automatic land asks: no delegation is the stricter answer.
-    fn sight_delegated(&self, _task_id: &str, _project_id: &str) -> bool {
-        false
+    /// `sightDelegatedNow`: the board's switch is on and the card carries the ok of
+    /// an independent reviewer right now. What cannot be read is no delegation.
+    fn sight_delegated(&self, task_id: &str, project_id: &str) -> bool {
+        let read = || -> Option<bool> {
+            if self.board_settings_json(project_id).ok()?["delegateSightOk"] != json!(true) {
+                return Some(false);
+            }
+            let review = self.find::<ReviewHost>()?;
+            let card: evidence_api::HoldCard = reshape!(FlowCards::get(self, task_id, Some(project_id))?).ok()?;
+            Some(evidence_api::delegated_sight_of_card(&*review, &card).is_some())
+        };
+        read().unwrap_or(false)
     }
     /// The checks measure the tree that lands. Asked while the card's own turn
     /// waits on the delivery, so the refusals of a land do not apply.
@@ -526,79 +538,6 @@ impl FlowHost for Host {
         };
         Some(desk.checkout_of(task_id))
     }
-}
-
-/// The CI phase takes the red cards back to their agents. It enters no card: its
-/// land is the pull request one, which is not wired, so a board with a phase is
-/// refused at the desk.
-impl FlowCiPhase for Host {
-    fn land_then_measure(&self, _project_id: &str, _task_id: &str) -> Option<LandingTicket> {
-        None
-    }
-    fn enter(&self, _project_id: &str, _task_id: &str, _forced: bool, _automatic: bool) -> bool {
-        false
-    }
-    fn pending(&self, _project_id: &str) -> Vec<String> {
-        Vec::new()
-    }
-    /// An unreadable rule reads `off`, as in Bun; the desk asks [`Host::ci_mode`].
-    fn board_mode(&self, project_id: &str) -> String {
-        self.ci_mode(project_id).unwrap_or_else(|_| "off".into())
-    }
-    /// An error would stop the sweep for every card behind this one: the red
-    /// card stays in review instead.
-    fn bounce_red(&self, project_id: &str, task_id: &str) -> Result<bool, String> {
-        let Some(phase) = self.find::<ci_api::CiPhase>() else { return Ok(false) };
-        if self.dispatcher().is_none() {
-            return Ok(false);
-        }
-        let (project, task) = (project_id.to_string(), task_id.to_string());
-        Ok(self.wait(async move { phase.bounce_red(&project, &task).await }).and_then(|moved| moved).unwrap_or_else(|error| {
-            eprintln!("[auto-land] {task_id}: red not sent back: {error}");
-            false
-        }))
-    }
-    /// A board with no phase: the phase closes what already landed and offers the
-    /// rest to the automatic land. A board with one is offered to it alone.
-    fn after_delivery(&self, project_id: &str, task_id: &str) -> Result<(), String> {
-        if self.ci_mode(project_id)? != "off" {
-            return self.desk()?.try_auto_land(project_id, task_id);
-        }
-        let phase = self.find::<ci_api::CiPhase>().ok_or_else(|| not_wired(NOT_CI_PHASE))?;
-        let (project, task) = (project_id.to_string(), task_id.to_string());
-        self.wait(async move { phase.after_delivery(&project, &task).await })?
-    }
-    fn landed_on_main(&self, card: &Card) -> bool {
-        if card.0["landingState"] != "landed" {
-            return false;
-        }
-        let Some(id) = card.0["id"].as_str() else { return false };
-        self.read(|db| db.query_row("SELECT landing_witnessed FROM tasks WHERE id = ?", [id], |r| r.get::<_, Option<i64>>(0)).optional())
-            .is_ok_and(|w| w.flatten() == Some(1))
-    }
-    fn bounce_with_reason(&self, project_id: &str, task_id: &str, reason: &str, as_what: &str) -> bool {
-        let Some(phase) = self.find::<ci_api::CiPhase>() else { return false };
-        if self.dispatcher().is_none() {
-            return false;
-        }
-        let how = match as_what {
-            "answer" => ci_api::BounceAs::Answer,
-            "scheduled" => ci_api::BounceAs::Scheduled,
-            "no-outcome" => ci_api::BounceAs::NoOutcome,
-            _ => ci_api::BounceAs::Red,
-        };
-        let (project, task, reason) = (project_id.to_string(), task_id.to_string(), reason.to_string());
-        self.wait(async move { phase.bounce_with_reason(&project, &task, &reason, how).await }).unwrap_or(false)
-    }
-    /// The phase's queue lives in memory and this server enters no card in it.
-    fn return_to_ci_phase(&self, _project_id: &str, _task_id: &str) {}
-    fn red_comment_of(&self, task_id: &str) -> Result<Option<String>, String> {
-        let phase = self.find::<ci_api::CiPhase>().ok_or_else(|| not_wired(NOT_CI_PHASE))?;
-        let task = task_id.to_string();
-        self.wait(async move { phase.red_comment_of(&task).await })
-    }
-    /// The CI of main has its own watch, armed by the review wiring.
-    fn sweep_after_land(&self) {}
 }
 
 impl FlowReview for Host {
@@ -655,8 +594,9 @@ impl FlowReview for Host {
     fn is_agent_working(&self, dispatch_state: Option<&str>) -> bool {
         board_base::is_agent_working(dispatch_state)
     }
+    /// Without the brakes nothing says the machine has room: held.
     fn memory_brake_holds(&self) -> bool {
-        true
+        self.find::<checks_api::Brakes>().is_none_or(|brakes| brakes.memory_brake_holds(self.floor().as_ref()))
     }
     fn note_stale_checks(&self, task_id: &str, checks_commit: Option<&str>, delivery_commit: &str) {
         let Some(review) = self.find::<ReviewHost>() else { return };
