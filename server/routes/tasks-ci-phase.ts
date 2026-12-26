@@ -817,11 +817,11 @@ export function createCiPhase(deps: CiPhaseDeps) {
       if (deps.db.query("SELECT 1 FROM tasks WHERE claude_task_id = ?").get(c.key)) continue;
       // One quarantine entry is one problem: its fingerprint is the entry key, so a return reopens the card.
       const gate = gateAutomationCard(deps.svc, {
-        projectId, text: c.title, description: c.description, createdBy: "cron:ci-quarantine", fingerprint: c.key,
+        projectId, text: c.title, description: c.description, createdBy: "cron:ci-quarantine", fingerprint: c.fingerprint ?? c.key,
       });
       if (gate.kind === "merged") continue;
       const task = deps.svc.create({
-        fingerprint: c.key,
+        fingerprint: c.fingerprint ?? c.key,
         projectId, text: c.title, status: "todo", createdBy: "cron:ci-quarantine", idempotencyKey: c.key, model: mainRedModel(),
         description: c.description, bar: c.bar,
       });

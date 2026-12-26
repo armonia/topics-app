@@ -24,6 +24,7 @@
  * infrastructure's goes back in the queue on the same once-per-head turn as a suspected flake.
  */
 import type { GithubJob, Got } from "./ci-evidence";
+import type { QueueRedVerdict } from "./ci-queue-red-hold";
 
 /** The runner's own steps: what fails there fails for every pull request, not for this one. */
 const SETUP_STEP = /^(set up job|complete job|post .+|initialize containers|stop containers|run actions\/(checkout|setup-[\w-]+|cache)\b.*|checkout( repo(sitory)?)?|set ?up (node|bun|python|go|java|rust|pnpm|node\.?js)\b.*|setup[- ](node|bun|python|go|java|rust|pnpm)\b.*)$/i;
@@ -193,10 +194,29 @@ export type EjectionDecision =
 /** From a failed_checks ejection to a decision. A suspected flake and a proven infrastructure fall share one turn per head. */
 export async function decideEjection(
   evidence: Got<EjectionEvidence>, pr: number, head: string, repo: string, retry?: EjectionRetry,
+  queueRed?: (runId: number) => Promise<QueueRedVerdict>,
 ): Promise<EjectionDecision> {
   const commit = head.slice(0, 10);
   if (!evidence.ok) {
     return { code: "pull-request-waiting-ci", reason: `PR #${pr} uscita dalla merge queue, ma i job del gruppo di merge non si leggono (${evidence.error.slice(0, 160)}): niente riallineamento, push né riarmo, si riprova al giro successivo` };
+  }
+  // A red the queue saw on other pull requests too (`ci-queue-red-hold.ts`) comes before the card's turns.
+  const known: QueueRedVerdict = queueRed && evidence.value.run
+    ? await queueRed(evidence.value.run.id).catch((): QueueRedVerdict => ({ kind: "none" }))
+    : { kind: "none" };
+  if (known.kind === "hold") {
+    return { code: "pull-request-waiting-ci", reason: `PR #${pr} ferma: il gruppo di merge è caduto su un rosso già visto su altre PR (${known.tests.join(", ")}), che ha la sua card di cura. La card resta approvata e la PR rientra quando la cura è su main` };
+  }
+  if (known.kind === "cured" && retry) {
+    const put = await retry.enqueue(pr, head).catch((e: unknown) => ({ ok: false as const, error: String(e), later: false }));
+    if (put.ok) {
+      return {
+        code: "pull-request-waiting-ci",
+        reason: `PR #${pr} rimessa nella merge queue: la cura di ${known.tests.join(", ")} è su main, decide il nuovo gruppo di merge`,
+        note: `La PR #${pr} era ferma per il rosso di ${known.tests.join(", ")}: la cura è su main, rimessa in coda.`,
+      };
+    }
+    if (put.later) return { code: "pull-request-waiting-ci", reason: `PR #${pr} da rimettere nella merge queue (${put.error.slice(0, 160)}): si riprova al giro successivo` };
   }
   const facts = retry && !retry.earlierRed ? await flakeFacts(evidence.value, head) : undefined;
   let verdict = classifyEjection(evidence.value.jobs, facts);
@@ -226,6 +246,9 @@ export async function decideEjection(
     if (put.later) return { code: "pull-request-waiting-ci", reason: `PR #${pr} da rimettere nella merge queue (${put.error.slice(0, 160)}): si riprova al giro successivo` };
   }
   if (verdict.kind === "own") {
+    if (known.kind === "unread") {
+      return { code: "pull-request-waiting-ci", reason: `PR #${pr} uscita dalla merge queue: la CI non ha ancora letto il gruppo per dire se il rosso è anche di altre PR, si riprova al giro successivo` };
+    }
     const { job, step } = verdict;
     const log = await evidence.value.log(job.id).catch(() => null);
     return {

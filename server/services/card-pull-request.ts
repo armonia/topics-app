@@ -22,6 +22,7 @@
  * than the field (2.89 lists no `mergeQueueEntry`) refuses the `--json` form outright.
  */
 import { githubPort, spawnCapped, type Got } from "./ci-evidence";
+import type { QueueRedGate } from "./ci-queue-red-hold";
 import { decideEjection, ghEjectionEvidence, type EjectionDecision, type EjectionEvidenceReader, type EjectionRetry } from "./merge-queue-ejection";
 
 /** One queue event of the timeline, GraphQL names (`RemovedFromMergeQueueEvent` carries `reason`). */
@@ -110,7 +111,7 @@ export function mergedOnGithub(pr: Got<CardPullRequest | null> | null | undefine
 export type CardPullRequestReader = (cwd: string, branch: string) => Promise<Got<CardPullRequest | null>>;
 
 /** What the land needs to judge an ejection: the jobs of the merge group, and the repository slug. */
-export interface EjectionPorts { evidence?: EjectionEvidenceReader; repo?: (cwd: string) => Promise<Got<string>> }
+export interface EjectionPorts { evidence?: EjectionEvidenceReader; repo?: (cwd: string) => Promise<Got<string>>; queueRed?: QueueRedGate }
 
 /**
  * The way back into the queue for a removal that predates the approval: `approvedAt` is when the card was
@@ -162,7 +163,9 @@ export async function mergeQueueHold(
       .catch((e: unknown) => ({ ok: false as const, error: String(e) }))
     : slug;
   const retry = rearm ? { earlierRed: pr.value.ejected.earlierFailedChecks > 0, enqueue: rearm.enqueue } : undefined;
-  return decideEjection(evidence, pr.value.number, pr.value.headRefOid, slug.ok ? slug.value : "<owner>/<repo>", retry);
+  const gate = ports.queueRed;
+  const queueRed = gate && ((runId: number) => gate(repoPath, runId, pr.value!.ejected!.at ?? null));
+  return decideEjection(evidence, pr.value.number, pr.value.headRefOid, slug.ok ? slug.value : "<owner>/<repo>", retry, queueRed);
 }
 
 const QUERY = "query($o:String!,$n:String!,$b:String!){repository(owner:$o,name:$n){defaultBranchRef{name} pullRequests(headRefName:$b,first:1,orderBy:{field:CREATED_AT,direction:DESC}){nodes{number state mergedAt baseRefName headRefOid mergeQueueEntry{state position} mergeCommit{oid} timelineItems(last:20,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT,HEAD_REF_FORCE_PUSHED_EVENT,PULL_REQUEST_COMMIT]){nodes{__typename ... on RemovedFromMergeQueueEvent{reason createdAt}}}}}}}";
