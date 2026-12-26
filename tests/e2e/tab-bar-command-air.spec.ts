@@ -314,7 +314,7 @@ test.describe("La riga della superficie a 390px", () => {
     // chat in front has one. The two ends take the finger box, and the vertical
     // air stays derived: (row height - box) / 2. Each sits ROW_INSET from its edge.
     expect(m.comandi.length, "comandi nella riga").toBe(3);
-    const back = m.comandi.find((c) => c.titolo === "Indietro");
+    const back = m.comandi.find((c) => c.titolo.startsWith("Indietro"));
     expect(back, "the back arrow").toMatchObject({ w: BACK.box, h: BACK.box, daSx: BACK.left });
     expect(back!.sopra, "the arrow is centred in the row").toBe(back!.sotto);
     const ends = m.comandi.filter((c) => c !== back);
