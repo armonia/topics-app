@@ -22,6 +22,7 @@ pub(in crate::wire::tasks_api) mod host;
 mod identity;
 pub(crate) use identity::request_author;
 mod service;
+pub(crate) use board::entry_ci::{Delivered, Settled, POLL as ENTRY_CI_POLL};
 
 /// Bun's own limit on a request body.
 const MAX_BODY: usize = 128 * 1024 * 1024;
@@ -63,6 +64,17 @@ pub(in crate::wire::tasks_api) fn call(env: &Env, name: &str, args: Vec<Value>) 
         .or_else(|| board::call(env, name, &args))
         .or_else(|| host::call(env, name, &args))
         .unwrap_or_else(|| Err(not_wired(name)))
+}
+
+/// Waits for the pull request CI of a delivery a node planted, as the door of review does.
+pub(crate) fn wait_for_entry_ci(app: &Arc<App>, task_id: &str, delivered: &Delivered<'_>, run: super::review_ci::Read<'_>, poll: std::time::Duration) -> Settled {
+    board::entry_ci::settled(&Env { app: app.clone() }, task_id, delivered, run, poll)
+}
+
+/// `publishCardBranch`: `Some` is why the delivery is refused.
+pub(crate) fn publish_card_branch(app: &Arc<App>, task_id: &str) -> Result<Option<String>, String> {
+    let answer = call(&Env { app: app.clone() }, "task_publish_branch", vec![json!(task_id)]);
+    answer.map(|refusal| refusal.as_str().map(str::to_string)).map_err(|e| e.to_string())
 }
 
 pub fn install(app: &Arc<App>) {

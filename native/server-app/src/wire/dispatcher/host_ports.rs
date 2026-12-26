@@ -168,6 +168,14 @@ impl DispatcherHost {
         )
     }
 
+    fn landing(&self) -> Option<Arc<crate::wire::landing::LandingDesk>> {
+        let desk = self.app.services.find::<crate::wire::landing::LandingDesk>();
+        if desk.is_none() {
+            not_wired("server-landing::LandingDesk");
+        }
+        desk
+    }
+
     fn board_of_task(&self, task_id: &str) -> Option<String> {
         self.cell("SELECT project_id FROM tasks WHERE id = ?", task_id)
     }
@@ -407,6 +415,49 @@ impl HostPorts for DispatcherHost {
         };
         let task = task_id.to_string();
         Some(on_thread(move || Ok(desk.capture_delivery_for_edge(&task))))
+    }
+
+    fn measure_delivery(&self, task_id: &str) -> Option<PortFuture<PortResult<()>>> {
+        let (desk, task) = (self.landing()?, task_id.to_string());
+        Some(on_thread(move || desk.measure_node_delivery(&task).map_err(refused)))
+    }
+
+    fn prove_delivery(&self, task_id: &str, branch: &str) -> Option<PortFuture<PortResult<Option<String>>>> {
+        let (desk, task, branch) = (self.landing()?, task_id.to_string(), branch.to_string());
+        Some(on_thread(move || Ok(desk.prove_node_delivery(&task, &branch))))
+    }
+
+    fn has_publish_delivery(&self) -> bool {
+        self.landing().is_some()
+    }
+
+    fn publish_delivery(&self, task_id: &str) -> Option<PortFuture<PortResult<Option<String>>>> {
+        let (desk, task) = (self.landing()?, task_id.to_string());
+        Some(on_thread(move || desk.publish_node_branch(&task).map_err(refused)))
+    }
+
+    fn has_measure_red(&self) -> bool {
+        self.landing().is_some()
+    }
+
+    fn measure_delivery_red(&self, task_id: &str, wait_ceiling_ms: i64, on_slot: Box<dyn FnOnce() + Send>) -> PortFuture<PortResult<Value>> {
+        use topics_server_landing::github::node_delivery_meter::BeforeReview;
+        let Some(desk) = self.landing() else { return Box::pin(async { Ok(Value::Null) }) };
+        let (task, ceiling) = (task_id.to_string(), std::time::Duration::from_millis(u64::try_from(wait_ceiling_ms).unwrap_or(0)));
+        let asked = desk.clone();
+        let measured = on_thread(move || asked.measure_before_review(&task, ceiling, on_slot).map_err(refused));
+        Box::pin(async move {
+            let answer = measured.await;
+            // A verdict cut by the shutdown would move the card: the next process measures it.
+            if desk.measures_are_stopping() {
+                std::future::pending::<()>().await;
+            }
+            Ok(match answer? {
+                BeforeReview::Pass => Value::Null,
+                BeforeReview::Red(red) => Value::String(red),
+                BeforeReview::NotMeasured => Value::Bool(false),
+            })
+        })
     }
 
     fn prepare_preview(&self, task_id: &str) -> Option<PortFuture<PortResult<()>>> {
@@ -728,6 +779,12 @@ impl HostPorts for DispatcherHost {
 
     // The remote lane. No node client is wired: a card that names another
     // machine parks and says so.
+    #[cfg(test)]
+    fn node_ports(&self) -> Option<Arc<dyn topics_server_dispatcher::remote::RemoteNodePorts>> {
+        let node = self.app.services.find::<super::FakeNode>()?;
+        Some(Arc::new(node.0.clone()))
+    }
+
     fn has_media_save(&self) -> bool {
         true
     }
