@@ -661,6 +661,10 @@ impl cp::ReviewDesk for ReviewHost {
             scope.spawn(move || runtime.block_on(phase.bounce_with_reason(&project, &task, &why, how))).join().map_err(|_| "the bounce stopped".to_string())
         })
     }
+    fn return_conflict(&self, project_id: &str, task_id: &str) -> cp::BoxFuture<Result<bool, String>> {
+        let (desk, project, task) = (self.find::<LandingDesk>(), project_id.to_string(), task_id.to_string());
+        Box::pin(async move { desk.ok_or_else(|| not_wired("server-landing::LandingDesk"))?.return_conflict(&project, &task).await })
+    }
     /// `None`: there is no repository to ask, or `gh` did not say.
     fn review_pr_mergeable(&self, task_id: &str, branch: &str) -> cp::BoxFuture<Option<String>> {
         let (host, task_id, branch) = (self.clone(), task_id.to_string(), branch.to_string());

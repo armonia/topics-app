@@ -104,7 +104,7 @@ fn is_plain_branch(name: &str) -> bool {
 
 /// `strayBranches` and its reason: commits only on another branch this
 /// worktree visited.
-fn stray(path: &str, delivered: &str) -> Option<String> {
+fn stray(path: &str, delivered: &str, sent_back: &[String]) -> Option<String> {
     let ask = |args: &[&str]| git::ask(path, args);
     let log = ask(&["reflog", "show", "--format=%gs", "HEAD"]);
     if log.code != 0 {
@@ -118,6 +118,12 @@ fn stray(path: &str, delivered: &str) -> Option<String> {
     for branch in git::unique(moves.flatten().filter(|n| is_plain_branch(n))) {
         let full = format!("refs/heads/{branch}");
         if branch == delivered || ask(&["rev-parse", "--verify", "--quiet", &full]).code != 0 {
+            continue;
+        }
+        // A base redone by the conflict step leaves its old branch behind: its tip is a delivery sent back.
+        let tip = ask(&["rev-parse", "--verify", "--quiet", &full]).stdout;
+        let tip = tip.trim();
+        if tip.len() >= 7 && sent_back.iter().any(|c| c.len() >= 7 && (c.starts_with(tip) || tip.starts_with(c.as_str()))) {
             continue;
         }
         let origin = "refs/remotes/origin/main";
@@ -142,7 +148,11 @@ fn stray(path: &str, delivered: &str) -> Option<String> {
 pub(super) fn stray_branches(env: &Env, task_id: &str, timeout: &Value) -> Value {
     let Some(wt) = branch_worktree(env, task_id) else { return Value::Null };
     let Some(branch) = wt.branch.filter(|b| !b.is_empty()) else { return Value::Null };
-    bounded(timeout, move || json!(stray(&wt.path, &branch)))
+    let id = task_id.to_string();
+    // Unreadable = nothing left aside: every stray branch is reported.
+    let rows = env.app.ctx.db.read_blocking(|db| topics_server_core::step_owners::step_log(db, &id, "conflict_round")).unwrap_or_default();
+    let sent_back: Vec<String> = rows.into_iter().filter_map(|r| r.quote).collect();
+    bounded(timeout, move || json!(stray(&wt.path, &branch, &sent_back)))
 }
 
 struct WorkRef {

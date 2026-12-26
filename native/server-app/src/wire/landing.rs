@@ -81,6 +81,7 @@ use crate::App;
 
 mod capture;
 mod checks;
+mod conflict;
 mod flow;
 mod live;
 pub(super) mod records;
@@ -862,6 +863,11 @@ impl LandingDesk {
         }));
         let merge_queue = MergeQueue::new(runner, Arc::new(QueueFile(state_dir.join(".state").join("merge-queue.json"))));
         Self { host, queue: LandingQueue::default(), merge_queue, auto_merge, flow: OnceLock::new() }
+    }
+
+    /// The conflict step, asked by the review sweep.
+    pub(super) async fn return_conflict(&self, project_id: &str, task_id: &str) -> Result<bool, String> {
+        self.flow_host().return_conflict(project_id, task_id).await
     }
 
     fn flow_host(&self) -> flow::Host {

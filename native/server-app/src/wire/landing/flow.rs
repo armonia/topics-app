@@ -102,7 +102,7 @@ impl Host {
         std::thread::scope(|scope| scope.spawn(|| self.runtime.block_on(work)).join()).map_err(|_| "the work stopped".to_string())
     }
 
-    fn change<T: Send + 'static>(&self, change: impl FnOnce(&TaskService) -> topics_server_tasks::Result<T> + Send + 'static) -> Result<T, String> {
+    pub(super) fn change<T: Send + 'static>(&self, change: impl FnOnce(&TaskService) -> topics_server_tasks::Result<T> + Send + 'static) -> Result<T, String> {
         let board = self.board()?;
         self.entered(|| on_board(board, change))
     }
@@ -602,6 +602,15 @@ impl FlowCiPhase for Host {
 }
 
 impl FlowReview for Host {
+    fn plan_land_conflict(&self, project_id: &str, task_id: &str, files: &[String], commit: Option<&str>) -> LandConflict {
+        Host::plan_land_conflict(self, project_id, task_id, files, commit)
+    }
+    fn answer_land_conflict(&self, task_id: &str, taken: bool) {
+        Host::answer_land_conflict(self, task_id, taken);
+    }
+    fn settle_conflict(&self, project_id: &str, task_id: &str) -> bool {
+        Host::settle_conflict(self, project_id, task_id)
+    }
     /// Without a sweep nothing can be measured again, so no card waits for it.
     fn unmeasured_in_review(&self, card: &Value) -> bool {
         self.find::<ReviewSweep>().is_some() && sweep_task(card).is_some_and(|t| checks_api::unmeasured_in_review(&t))
