@@ -21,4 +21,4 @@ pub use place::{
     read_git_common_dir, ChildRuntime, Place,
 };
 pub use runtime::{ForegroundLeg, ReadEvent, ReadOutput, Runtime, FOREGROUND_WAIT_MS, MAX_AGENT_DEPTH, RESUME_WINDOW_MS, RETIRE_IDLE_MS};
-pub use spend::{caps, process_env, CapUnit, CapVerdict, Env, Spend, SpendCaps, OWNED_TABLES, PARENT_WINDOW_MS, USD_PER_POINT};
+pub use spend::{caps, process_env, record_remote_child_spend, CapUnit, CapVerdict, Env, RemoteRunUsage, Spend, SpendCaps, OWNED_TABLES, PARENT_WINDOW_MS, USD_PER_POINT};
