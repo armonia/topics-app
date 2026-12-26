@@ -18,7 +18,7 @@ use topics_server_tasks::AddCommentArgs;
 use topics_server_tasks_api::{Answer, TasksApi};
 use topics_server_worktrees::branches::is_plain_branch_name;
 
-use crate::wire::landing::BoundedRunner;
+use crate::wire::landing::{BoundedRunner, LandingDesk};
 
 use super::{
     arg, board_repo_path, card, failed, filled, first, git, missing, not_wired, read, settings, task_error, text, with_service, write, Env,
@@ -83,15 +83,14 @@ fn has_work_tree(env: &Env, task_id: &str) -> Result<bool, topics_server_tasks_a
     Ok(found.is_some())
 }
 
-/// The snapshot of a delivery. A card with no branch has nothing to photograph
-/// (Bun writes nothing either); one with a branch is left without a snapshot,
-/// which is what Bun does when git does not answer: a delivery is never refused
-/// over it.
+/// The snapshot of a delivery: `true` when the card now has a branch to show. A
+/// delivery is never refused over it.
 fn capture_delivery(env: &Env, task_id: &str) -> Answer {
-    if has_work_tree(env, task_id)? {
-        let _ = not_wired("server-landing::history::capture_delivery (DeliveryCaptureDeps)");
-    }
-    Ok(json!(false))
+    let Some(desk) = env.app.services.find::<LandingDesk>() else {
+        let _ = not_wired("server-landing::LandingDesk");
+        return Ok(json!(false));
+    };
+    Ok(json!(desk.capture_delivery_for_edge(task_id)))
 }
 
 /// `null` when the board declares no check or the card has nowhere to run one.
