@@ -158,8 +158,8 @@ export const CommandRunBlock = memo(function CommandRunBlock({ run, sessionKey, 
         <div className="flex items-center gap-2 min-w-0 text-mini">
           {running ? <Spinner size="xs" />
             : <span aria-hidden className={`inline-block w-1.5 h-1.5 rounded-full ${run.status === 'done' ? 'bg-emerald-400' : failed ? 'bg-red-500' : 'bg-gray-500'}`} />}
-          <span data-testid="command-run-outcome" className={`font-medium ${run.status === 'done' ? 'text-emerald-300' : failed ? 'text-red-300' : 'text-gray-300'}`}>{outcome}</span>
-          <span className="text-gray-400 tabular-nums" data-testid="command-run-duration">{duration}</span>
+          <span data-testid="command-run-outcome" className={`font-medium whitespace-nowrap ${run.status === 'done' ? 'text-emerald-300' : failed ? 'text-red-300' : 'text-gray-300'}`}>{outcome}</span>
+          <span className="text-gray-400 tabular-nums whitespace-nowrap" data-testid="command-run-duration">{duration}</span>
           <span className="text-gray-500 font-mono truncate" title={run.cwd}>{shortenHome(run.cwd)}</span>
           {ranAt && <span className="text-gray-500">{tr('run.ranAt', { when: ranAt })}</span>}
         </div>
