@@ -95,4 +95,6 @@ test("the outcome that comes after the job was closed keeps its Rust tests", () 
   const file = readFileSync(join(SRC, "../tests/wake.rs"), "utf8");
   expect(file).toContain("fn the_turns_an_agent_closes_after_its_job_was_closed_still_reach_the_chat");
   expect(file).toContain("fn a_quiet_later_wake_does_not_hide_the_words_before_it_and_a_message_already_sent_is_not_repeated");
+  expect(file).toContain("fn an_agent_launched_by_a_quiet_later_wake_at_night_is_registered_and_its_outcome_reaches_the_chat");
+  expect(file).toContain("fn an_agent_launched_by_a_wake_in_the_middle_of_a_running_job_is_registered");
 });

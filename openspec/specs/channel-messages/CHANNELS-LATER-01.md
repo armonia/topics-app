@@ -5,6 +5,9 @@ waits for work of its own. For 24 hours after the last wake read, the answer the
 chat's agent writes to each new wake SHALL be delivered to the chat of the job,
 by the same rules as an outcome and once per wake. An answer of silence SHALL
 send nothing, and SHALL NOT hide words written to an earlier unread wake.
+Work the chat's agent launches while answering any wake of its jobs, whether the
+job is running, finished or closed, SHALL be followed for the chat of that job,
+also at night and also when the answer is silence.
 
 #### Scenario: the outcome comes hours after the job was closed
 - **GIVEN** a job closed by a turn that said it was still waiting for measures
@@ -15,3 +18,8 @@ send nothing, and SHALL NOT hide words written to an earlier unread wake.
 - **GIVEN** the same closed job
 - **WHEN** the answer to a new wake is NO_REPLY
 - **THEN** nothing is sent, and the wake is not read again
+
+#### Scenario: a silent answer launches another agent
+- **GIVEN** an agent that comes back in the middle of its job or after it was closed
+- **WHEN** the chat's agent answers NO_REPLY and launches a new agent
+- **THEN** the new agent is followed, and its outcome reaches the thread of the job

@@ -957,7 +957,10 @@ async fn without_open_jobs_the_tick_reads_nothing_and_with_jobs_it_makes_one_scr
     assert_eq!(h.probe.calls(), ["scripts"], "una GET per tick, e live-work solo se c'è un agente aperto");
     h.job("1", "dm", &owner_dm(), "agent", "a1", "ricerca", day());
     h.tick(day() + 2 * MIN).await;
-    assert_eq!(h.probe.calls(), ["scripts", "scripts", "live-work T1"]);
+    // with an agent open, one more look every two minutes for what the answers to its wakes launched (`wake_launches`)
+    assert_eq!(h.probe.calls(), ["scripts", "scripts", "live-work T1", "scripts", "live-work T1"]);
+    h.tick(day() + 2 * MIN + 30_000).await;
+    assert_eq!(h.probe.calls()[5..], ["scripts", "live-work T1"]);
     h.done();
 }
 
