@@ -15,6 +15,7 @@ pub mod history;
 pub mod http;
 pub mod hub_budget;
 pub mod ledger;
+pub mod message_quota;
 pub mod people;
 pub mod pricing;
 pub mod project_calls;

@@ -3,10 +3,13 @@
 //! read again, so an old event must never overwrite a newer one.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde::Serialize;
 use serde_json::Value;
+use topics_server_core::js::now_ms;
+use topics_server_core::server_jobs::{record_ended_job, EndedJob, JobOwner};
 
 use super::ToolDeps;
 use crate::ports::NativeCommand;
@@ -33,14 +36,31 @@ pub struct TurnEffects {
     session_key: String,
     control: Arc<dyn Fn(HostControl) + Send + Sync>,
     commands: Mutex<HashMap<u32, Forget>>,
+    started_at: Mutex<HashMap<u32, i64>>,
+    /// The host process, once known: it is the parent of the turn's commands. 0 until then.
+    host_pid: AtomicU32,
 }
 
 /// `applyTurnEffects`.
 pub fn apply_turn_effects(deps: &ToolDeps, session_key: &str, control: impl Fn(HostControl) + Send + Sync + 'static) -> TurnEffects {
-    TurnEffects { deps: deps.clone(), session_key: session_key.into(), control: Arc::new(control), commands: Mutex::new(HashMap::new()) }
+    TurnEffects { deps: deps.clone(), session_key: session_key.into(), control: Arc::new(control), commands: Mutex::default(), started_at: Mutex::default(), host_pid: AtomicU32::new(0) }
 }
 
 impl TurnEffects {
+    pub fn set_host_pid(&self, pid: u32) {
+        self.host_pid.store(pid, Ordering::Relaxed);
+    }
+
+    /// The host reaped a command: its CPU is now in the host's children counter.
+    fn ended(&self, pid: u32) {
+        let started_at = self.started_at.lock().unwrap_or_else(PoisonError::into_inner).remove(&pid);
+        let reaper = self.host_pid.load(Ordering::Relaxed);
+        if let Some(started_at) = started_at.filter(|_| reaper > 0) {
+            let owner = JobOwner::Chat { session_key: self.session_key.clone() };
+            record_ended_job(EndedJob { pid: i64::from(pid), owner, reaper: i64::from(reaper), cpu_seconds: None, started_at, at: now_ms() });
+        }
+    }
+
     /// One journal line. Events without the fields they need are ignored.
     pub fn apply(&self, event: &Value) {
         let at = event.get("at").and_then(Value::as_i64);
@@ -88,8 +108,12 @@ impl TurnEffects {
                     on_thaw: Box::new(move |frozen_ms| thaw(HostControl::Thaw { pid, frozen_ms })),
                 });
                 self.lock().insert(pid, forget);
+                self.started_at.lock().unwrap_or_else(PoisonError::into_inner).insert(pid, at);
             }
-            ("cmd_end", _, Some(pid)) => self.forget(pid),
+            ("cmd_end", _, Some(pid)) => {
+                self.forget(pid);
+                self.ended(pid);
+            }
             _ => {}
         }
     }

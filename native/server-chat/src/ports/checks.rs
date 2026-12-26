@@ -6,7 +6,9 @@ use indexmap::IndexMap;
 use serde_json::Value;
 use topics_server_core::rusqlite::Connection;
 
+use crate::checks::session_attribution::AttrRow;
 use crate::checks::session_consumption::*;
+use topics_server_core::server_jobs::ServerJob;
 use crate::checks::shared_session_defaults::SessionDefaults;
 
 /// The Claude session tracker, as far as parking a topic needs it.
@@ -82,6 +84,22 @@ pub trait ConsumptionDeps {
     fn topic_session_key(&self, topic_id: &str) -> String;
     /// `projectIdForPath` (`shared/board.ts`).
     fn project_id_for_path(&self, path: &str) -> String;
+    /// The running sub-agents, each with the session that spawned it.
+    fn subagents(&self) -> Vec<SubagentLink> {
+        Vec::new()
+    }
+    /// What each chat left detached (`nohup`, `setsid`), given the registered heads.
+    fn detached(&self, _rows: &[AttrRow], _heads: &[OwnedPid]) -> Vec<(String, Vec<i64>)> {
+        Vec::new()
+    }
+    /// What the server started and is running now, with whose it is (`server_core::server_jobs`).
+    fn server_jobs(&self) -> Vec<ServerJob> {
+        Vec::new()
+    }
+    /// A card that is not in progress, asked when a job of its own is running.
+    fn card_by_id(&self, _task_id: &str) -> Option<ConsumptionTask> {
+        None
+    }
 }
 
 /// The pieces of the live wiring that other crates own.
@@ -105,6 +123,22 @@ pub trait ConsumptionSources {
     fn machine_name(&self, machine_id: &str) -> Option<String>;
     fn topic_session_key(&self, topic_id: &str) -> String;
     fn project_id_for_path(&self, path: &str) -> String;
+    /// The running sub-agents, each with the session that spawned it.
+    fn subagents(&self) -> Vec<SubagentLink> {
+        Vec::new()
+    }
+    /// What each chat left detached (`nohup`, `setsid`), given the registered heads.
+    fn detached(&self, _rows: &[AttrRow], _heads: &[OwnedPid]) -> Vec<(String, Vec<i64>)> {
+        Vec::new()
+    }
+    /// What the server started and is running now, with whose it is (`server_core::server_jobs`).
+    fn server_jobs(&self) -> Vec<ServerJob> {
+        Vec::new()
+    }
+    /// One card as a JSON task, whatever column it is in.
+    fn task_by_id(&self, _task_id: &str) -> Option<Value> {
+        None
+    }
 }
 
 /// Settings and the atomic writer behind the hook scripts.

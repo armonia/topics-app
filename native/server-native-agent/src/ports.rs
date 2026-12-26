@@ -363,6 +363,10 @@ pub trait Broker: Send + Sync {
     async fn attach_whole(&self, id: &str, offset: u64, tries: Option<u32>) -> Result<Attached, String>;
     async fn has_live_session(&self, id: &str) -> Result<bool, String>;
     async fn list(&self) -> Result<Vec<BrokerSession>, String>;
+    /// The pid of the process under `id`; `None` where the broker cannot say.
+    async fn pid_of(&self, _id: &str) -> Option<u32> {
+        None
+    }
     /// The answer removes the hook.
     fn on_reconnect(&self, hook: Box<dyn Fn() + Send + Sync>) -> Box<dyn FnOnce() + Send>;
 }

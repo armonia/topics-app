@@ -1,6 +1,8 @@
 //! `deliver/adapter.ts`: one command that carries a text out of the app. The
 //! text goes on stdin; stderr never leaves the app.
 
+use std::process::ExitStatus;
+use topics_server_core::server_jobs::{reap_tracked, track_server_job, JobOwner, TrackedJob};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -170,6 +172,25 @@ fn kill_tree(pid: u32) {
     }
 }
 
+/// Asks whether the adapter ended. On Unix a thread waits for it, to take the
+/// CPU it used with its exit status.
+fn exit_of(mut child: std::process::Child, job: TrackedJob) -> Box<dyn FnMut() -> Option<ExitStatus>> {
+    if cfg!(unix) {
+        let (done, ended) = std::sync::mpsc::channel();
+        let pid = child.id();
+        std::thread::spawn(move || {
+            if let Ok(status) = reap_tracked(pid, job) {
+                let _ = done.send(status);
+            }
+        });
+        return Box::new(move || ended.try_recv().ok());
+    }
+    Box::new(move || {
+        let _ = &job;
+        child.try_wait().ok().flatten()
+    })
+}
+
 type Collected = (Arc<Mutex<Vec<u8>>>, std::thread::JoinHandle<()>);
 
 fn collect(mut pipe: impl Read + Send + 'static) -> Collected {
@@ -216,17 +237,19 @@ impl AdapterRunner for SpawnAdapter {
         let (out, out_done) = collect(stdout);
         let (err, err_done) = collect(stderr);
         let pid = child.id();
+        let job = track_server_job(i64::from(pid), JobOwner::Automation { name: "scheduled delivery".into() });
+        let mut exited = exit_of(child, job);
         let grace = Duration::from_millis(self.pipe_grace_ms);
         let mut status = None;
         let mut timed_out = false;
         if !wait_until(Duration::from_millis(self.timeout_ms), || {
-            status = child.try_wait().ok().flatten();
+            status = exited();
             status.is_some()
         }) {
             timed_out = true;
             kill_tree(pid);
             wait_until(grace, || {
-                status = child.try_wait().ok().flatten();
+                status = exited();
                 status.is_some()
             });
         }

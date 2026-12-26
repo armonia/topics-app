@@ -30,6 +30,7 @@ use topics_server_usage::{js, Env, Route, Usage};
 use crate::App;
 
 mod consumption;
+mod consumption_tree;
 
 /// How long one transcript scan is reused.
 const TOP_SESSIONS_TTL_MS: i64 = 60_000;
@@ -53,6 +54,8 @@ pub struct UsageWire {
 
 pub fn install(app: &Arc<App>) {
     app.services.put(Arc::new(UsageWire::default()));
+    app.services.put(Arc::new(consumption::Lineage::default()));
+    app.services.put(Arc::new(consumption_tree::TreeWire::default()));
     // The card sampler reads the same instance: one history of the rates.
     if app.services.find::<SessionConsumptionService>().is_none() {
         app.services.put(Arc::new(SessionConsumptionService::default()));
@@ -94,6 +97,13 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
             async move { consumption(app, ctx).await }
         })
     };
+    let tree = {
+        let app = Arc::downgrade(app);
+        get(move |ctx: Ctx, req: Request| {
+            let app = app.upgrade();
+            async move { consumption_tree::answer(app, ctx, req).await }
+        })
+    };
     let weights = {
         let app = Arc::downgrade(app);
         get(move || {
@@ -117,6 +127,7 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         .route("/api/usage/records", records)
         .route("/api/usage/sessions", get(sessions))
         .route("/api/usage/consumption", consumption)
+        .route("/api/usage/consumption/tree", tree)
         .route("/api/usage/live-weights", weights)
         .route("/api/usage/top-sessions", top)
         .route("/api/usage/top-sessions/send", send)

@@ -88,6 +88,10 @@ impl Broker for Bridge {
             .map(|s| BrokerSession { id: s.id, alive: s.alive, end_offset: s.end_offset, created_at: (s.created_at > 0).then_some(s.created_at) })
             .collect())
     }
+    async fn pid_of(&self, id: &str) -> Option<u32> {
+        let rows = self.client().ok()?.list_sessions().await.ok()?;
+        rows.into_iter().find(|s| s.id == id).and_then(|s| u32::try_from(s.pid).ok()).filter(|pid| *pid > 0)
+    }
     fn on_reconnect(&self, hook: Box<dyn Fn() + Send + Sync>) -> Box<dyn FnOnce() + Send> {
         match self.client() {
             Ok(client) => Box::new(client.on_reconnect(hook)),

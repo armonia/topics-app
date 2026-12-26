@@ -1,4 +1,8 @@
+pub mod consumption_sources;
+pub mod consumption_tree;
+pub mod consumption_tree_service;
 pub mod global_orchestrator_session;
+pub mod reaped_by_pid;
 pub mod session_attribution;
 pub mod session_consumption;
 pub mod session_consumption_wiring;
@@ -13,6 +17,7 @@ pub mod session_rate;
 pub mod shell_line;
 pub mod shell_read_only;
 pub mod shared_browser_ws_messages;
+pub mod shared_consumption_tree;
 pub mod shared_session_consumption;
 pub mod shared_session_defaults;
 pub mod shared_session_environment;

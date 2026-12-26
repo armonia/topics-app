@@ -10,6 +10,7 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::{Child, Command};
 use tokio::sync::Notify;
 use topics_server_core::js;
+use topics_server_core::server_jobs::{reap_tracked, track_server_job, JobOwner, TrackedJob};
 
 use super::brakes::{Brakes, MemoryFloor, Release};
 use super::cancel::Cancel;
@@ -347,6 +348,23 @@ fn exit_code(status: ExitStatus) -> i64 {
     status.code().map_or(1, i64::from)
 }
 
+/// Waits for the check. On Unix the wait is ours, not Tokio's, to get the CPU
+/// the whole tree used.
+async fn reap(mut child: Child, job: Option<(u32, TrackedJob)>) -> std::io::Result<ExitStatus> {
+    #[cfg(unix)]
+    if let Some((pid, job)) = job {
+        let (done, reaped) = tokio::sync::oneshot::channel();
+        // A thread of its own: a check runs for minutes, and no runtime waits for it at its end.
+        std::thread::spawn(move || {
+            let _ = done.send(reap_tracked(pid, job));
+        });
+        return reaped.await.map_err(std::io::Error::other)?;
+    }
+    #[cfg(not(unix))]
+    let _ = job;
+    child.wait().await
+}
+
 /// Is the pid gone, or a zombie nobody reaped? A pid that cannot be asked counts as gone.
 fn is_gone(host: &dyn ChecksHost, pid: i64) -> bool {
     #[cfg(unix)]
@@ -513,8 +531,11 @@ async fn run_process(host: Arc<dyn ChecksHost>, check: &ReviewCheck, opts: &Exec
             tokio::spawn(host.kill_tree_and_group(pid));
         }
     };
+    // Whose CPU this run is (`server_jobs`): the card's, or nobody's chat.
+    let owner = opts.task_id.clone().map_or_else(|| JobOwner::Automation { name: check.name.clone() }, |task_id| JobOwner::Card { task_id });
+    let job = pid.map(|pid| (pid, track_server_job(i64::from(pid), owner)));
     // Reaped as soon as it ends: a kill must not take a zombie for a live process.
-    let exited = tokio::spawn(async move { child.wait().await });
+    let exited = tokio::spawn(async move { reap(child, job).await });
     let out = tokio::spawn(read_all(stdout));
 
     let mut slot = SlotWatch::default();

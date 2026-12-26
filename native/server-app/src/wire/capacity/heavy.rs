@@ -29,6 +29,12 @@ impl<M: HeavySlotMachine + Send + 'static> HeavySlots<M> {
         Self(Mutex::new(HeavySlotBroker::new(machine, HeavySlotConfig { max_slots, ..HEAVY_SLOT_DEFAULTS })))
     }
 
+    /// The commands in line, in their order: `(position, pid)`. Blocking.
+    pub(crate) fn waiting(&self) -> Vec<(usize, i64)> {
+        let status = self.0.lock().unwrap_or_else(PoisonError::into_inner).status();
+        status.waiting.iter().enumerate().filter_map(|(i, w)| Some((i + 1, w.pid?))).collect()
+    }
+
     /// Off the async threads: reading the pressure may run a command.
     async fn with<T: Send + 'static>(self: &Arc<Self>, f: impl FnOnce(&mut HeavySlotBroker<M>) -> T + Send + 'static) -> Option<T> {
         let slots = self.clone();

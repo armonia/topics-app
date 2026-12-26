@@ -266,6 +266,25 @@ mod processes {
         assert_eq!(round("true").await.unwrap().map(|runs| runs.len()), Ok(2));
     }
 
+    /// The consumption tree puts a finished check on its card: the wait is what
+    /// carries its CPU (`server_core::server_jobs`). @covers USAGE-37
+    #[tokio::test]
+    async fn a_card_check_leaves_its_cpu_on_the_register_of_ended_jobs() {
+        use topics_server_core::server_jobs::{list_ended_jobs, list_server_jobs, JobOwner};
+        let brakes = Brakes::new(Arc::new(Host::default()));
+        let opts = RoundOpts { cwd: std::env::temp_dir(), task_id: Some("burned".into()), ..RoundOpts::default() };
+        // Long enough for the kernel to count it.
+        let burn = "i=0; while [ $i -lt 200000 ]; do i=$((i+1)); done";
+        let runs = run_review_checks(&brakes, &[check("unit", burn)], opts).await.unwrap();
+        assert!(runs[0].ok, "{runs:?}");
+        let owner = JobOwner::Card { task_id: "burned".into() };
+        let jobs: Vec<_> = list_ended_jobs().into_iter().filter(|j| j.owner == owner).collect();
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].reaper, i64::from(std::process::id()));
+        assert!(jobs[0].cpu_seconds.unwrap() > 0.0, "{jobs:?}");
+        assert!(list_server_jobs().iter().all(|j| j.owner != owner));
+    }
+
     #[tokio::test]
     async fn a_slot_that_died_in_its_second_queue_does_not_hold_the_check() {
         // The stopped command: a group of its own that keeps stderr open. The pid

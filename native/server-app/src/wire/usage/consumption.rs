@@ -4,21 +4,25 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use indexmap::IndexMap;
+use topics_server_chat::api::ConsumptionReading;
 use serde_json::Value;
 use topics_server_chat::checks::session_attribution::{AttrRoot, AttrRow};
-use topics_server_chat::checks::session_consumption::{ConsumptionTable, OwnedPid, RemoteReport, TerminalOwner, UsageReading};
+use topics_server_chat::checks::session_consumption::{ConsumptionTable, OwnedPid, RemoteReport, SubagentLink, TerminalOwner, UsageReading};
 use topics_server_chat::checks::session_consumption_wiring::LiveConsumption;
 use topics_server_chat::checks::shared_session_consumption::ConsumptionAnswer;
 use topics_server_chat::ports::ConsumptionSources;
 use topics_server_core::js::now_ms;
+use topics_server_core::server_jobs::{list_server_jobs, ServerJob};
 use topics_server_core::rusqlite::Connection;
 use topics_server_core::Db;
 use topics_server_fleet::api::commands::Commands;
 use topics_server_fleet::api::machine::MachineStore;
 use topics_server_metering::api::{DispatchUsageReader, TranscriptUsageReader};
-use topics_server_metering::machine::fleet::{responsible_pid, Fleet};
+use topics_server_metering::machine::detached_lineage::{read_env_session_key, DetachedLineage, LineageHead};
+use topics_server_metering::machine::fleet::{responsible_pid, Fleet, PsRow};
 use topics_server_native_agent::host::NativeAgent;
 use topics_server_providers::registry::small::NATIVE_USAGE;
+use topics_server_shared::server::subagent_store::running_subagents;
 use topics_server_tasks::api::{ListTasksInput, TaskService};
 use topics_server_terminals::api::TerminalPort;
 use topics_server_terminals::live::Terminals;
@@ -38,7 +42,12 @@ pub struct Sources {
     transcripts: Arc<Mutex<TranscriptUsageReader>>,
     dispatch_usage: Arc<Mutex<DispatchUsageReader>>,
     machines: Arc<MachineStore>,
+    lineage: Arc<Lineage>,
 }
+
+/// What the flat view's chats left detached, as seen reading after reading.
+#[derive(Default)]
+pub struct Lineage(Mutex<DetachedLineage>);
 
 impl Sources {
     /// `Err` names the first service nobody installed.
@@ -53,8 +62,36 @@ impl Sources {
             transcripts: services.find::<Mutex<TranscriptUsageReader>>().ok_or("server-metering::TranscriptUsageReader")?,
             dispatch_usage: services.find::<Mutex<DispatchUsageReader>>().ok_or("server-metering::DispatchUsageReader")?,
             machines: services.find::<MachineStore>().ok_or("server-fleet::MachineStore")?,
+            lineage: services.get::<Lineage>(),
             app: app.clone(),
         })
+    }
+
+    pub(super) fn fleet(&self) -> &Arc<Fleet> {
+        &self.fleet
+    }
+
+    pub(super) fn app(&self) -> &Arc<App> {
+        &self.app
+    }
+
+    /// `machineStore.upsertLocal().id`. Blocking: asked before a reader is taken.
+    pub(super) fn local_machine(&self) -> Option<String> {
+        let row = tokio::runtime::Handle::current().block_on(self.machines.upsert_local());
+        row.ok().and_then(|row| row.id.as_str().map(str::to_string))
+    }
+
+    /// The flat view's own computation on a table the tree measured itself.
+    pub(super) fn compute(
+        &self,
+        db: &Connection,
+        local: Option<String>,
+        service: &topics_server_chat::api::SessionConsumptionService,
+        table: &ConsumptionTable,
+        ran_keys: &[String],
+    ) -> ConsumptionReading {
+        let sources = OnConnection { db, of: self, local };
+        service.compute(&LiveConsumption { db, sources: &sources }, Some(table), ran_keys)
     }
 
     /// The table of the fleet's own reading, on the beat it was last taken. Blocking.
@@ -64,9 +101,7 @@ impl Sources {
 
     /// Runs one read of `service` over these sources. Blocking.
     pub fn read(&self, db: &Db, service: &topics_server_chat::api::SessionConsumptionService, remote: Option<&RemoteReport>) -> Result<ConsumptionAnswer, String> {
-        // `machineStore.upsertLocal().id`: asked before the reader is taken.
-        let row = tokio::runtime::Handle::current().block_on(self.machines.upsert_local());
-        let local = row.ok().and_then(|row| row.id.as_str().map(str::to_string));
+        let local = self.local_machine();
         db.read_blocking(|db| {
             let sources = OnConnection { db, of: self, local: local.clone() };
             Ok(service.read(&LiveConsumption { db, sources: &sources }, remote))
@@ -160,6 +195,35 @@ impl ConsumptionSources for OnConnection<'_> {
 
     fn unowned_scripts(&self) -> Vec<i64> {
         self.of.commands.list_unowned_script_pids().into_iter().map(i64::from).collect()
+    }
+
+    fn subagents(&self) -> Vec<SubagentLink> {
+        running_subagents(self.db, None)
+            .into_iter()
+            .map(|s| SubagentLink {
+                key: s.session_key.unwrap_or(s.id),
+                parent_key: s.parent_session_key,
+                name: s.name,
+                started_at: topics_server_chat::checks::util::parse_date(&s.created_at),
+                machine: s.remote_machine_id.filter(|m| !m.is_empty()).map(|id| self.machine_name(&id).unwrap_or(id)),
+            })
+            .collect()
+    }
+
+    fn detached(&self, rows: &[AttrRow], heads: &[OwnedPid]) -> Vec<(String, Vec<i64>)> {
+        let rows: Vec<PsRow> = rows.iter().map(|r| PsRow { pid: r.pid, ppid: r.ppid, command: r.command.clone(), ..PsRow::default() }).collect();
+        let heads: Vec<LineageHead> = heads.iter().map(|h| LineageHead { session_key: h.session_key.clone(), pid: h.pid }).collect();
+        let mut lineage = self.of.lineage.0.lock().unwrap_or_else(PoisonError::into_inner);
+        lineage.observe(&rows, &heads, &read_env_session_key).into_iter().collect()
+    }
+
+    fn server_jobs(&self) -> Vec<ServerJob> {
+        list_server_jobs()
+    }
+
+    fn task_by_id(&self, task_id: &str) -> Option<Value> {
+        let found = TaskService::new(self.db, &*self.of.board).get(task_id, None).ok()??;
+        serde_json::to_value(found.task).ok()
     }
 
     fn native_usage(&self, session_key: &str) -> Option<UsageReading> {
