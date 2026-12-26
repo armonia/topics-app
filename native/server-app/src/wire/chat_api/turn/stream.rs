@@ -40,7 +40,7 @@ use crate::wire::chat::TurnEnds;
 use crate::wire::metering::money::message_quota_pct;
 
 /// How a row's compressed columns are read.
-pub(super) struct Columns;
+pub(crate) struct Columns;
 
 impl RowCodec for Columns {
     fn decompress(&self, blob: &[u8]) -> Result<String, String> {
@@ -1083,7 +1083,7 @@ impl StreamPorts for Ports {
         let app = self.app.clone();
         tokio::spawn(async move {
             let db = app.ctx.db.clone();
-            continue_after_turn_end_hook(&input, &db, Arc::new(Columns), &around::Resender(app)).await;
+            continue_after_turn_end_hook(&input, &db, Arc::new(Columns), &around::Resender { app, decided_on: input.turn_last_row_id.clone() }).await;
         });
     }
 

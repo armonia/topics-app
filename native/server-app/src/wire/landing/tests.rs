@@ -196,7 +196,8 @@ async fn a_land_that_cannot_be_done_is_refused_and_nothing_is_written() {
         assert_eq!(desk.sweep_auto_land(), Ok(0));
         // No such card: the gate does not apply, and nothing is remembered to send again.
         assert_eq!(desk.run_checks_gate("t1", "p", 1, false), Ok(None));
-        assert!(desk.measure_node_delivery("t1").is_err());
+        // No such card: nothing to measure, nothing written.
+        assert_eq!(desk.measure_node_delivery("t1"), Ok(()));
         assert_eq!(desk.settle_delivery("t1"), Ok(()));
     })
     .await;

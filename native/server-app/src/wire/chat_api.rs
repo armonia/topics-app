@@ -144,6 +144,37 @@ mod read_tests {
         }
     }
 
+    /// Opening a chat while the boot still holds it, before the reattach has
+    /// opened its stream, leaves the half-written row open.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_chat_opened_before_the_reattach_is_not_closed() {
+        let app = app_with_a_chat("boot-held").await;
+        app.ctx
+            .db
+            .write(|db| {
+                db.execute_batch(
+                    "INSERT INTO messages (id, session_key, role, content, timestamp, partial, sort_order) VALUES
+                       ('u', 's', 'user', 'count', '2026-01-02T03:04:05.000Z', 0, 0),
+                       ('a', 's', 'assistant', 'w00 w01 ', '2026-01-02T03:04:06.000Z', 1, 1);",
+                )
+            })
+            .await
+            .expect("rows");
+        let open = || async {
+            app.ctx.db.read(|db| db.query_row("SELECT partial, COALESCE(end_reason, '') FROM messages WHERE id = 'a'", [], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))).await.expect("row")
+        };
+
+        crate::wire::chat::hold_at_boot(&app, "s", true);
+        for path in ["/api/history/s", "/api/history/s?limit=40"] {
+            get(&app, path).await;
+            assert_eq!(open().await, (1, String::new()), "{path}");
+        }
+        // Once the boot has let the chat go, an orphaned row is closed as before.
+        crate::wire::chat::hold_at_boot(&app, "s", false);
+        get(&app, "/api/history/s").await;
+        assert_eq!(open().await, (0, "closed-outside".to_string()));
+    }
+
     /// What Bun's `messageQuotaField` says of the same rows, on the same database
     /// and history; `None` without Bun, except where the job demands the parity.
     fn bun_quota(database: &str, history: &std::path::Path) -> Option<Value> {

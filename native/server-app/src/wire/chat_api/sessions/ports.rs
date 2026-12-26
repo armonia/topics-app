@@ -45,6 +45,7 @@ use topics_server_chat::resume::side_question;
 use topics_server_chat::checks::permission_policy;
 use topics_server_chat::ports::{SideHost, SideTopic, AdoptedChat, ChatMoveHost, DirectProviders, MachineMarks, OrchestratorHost, SessionControlHost, SubagentRow};
 use topics_server_chat::turn::turn_body_flush::TurnBodyFlushers;
+use topics_server_chat::api::TurnSource;
 use topics_server_chat::turn::turn_ledger::TurnLedger;
 use topics_server_chat::turn::stream_catchup_frame::{self, CatchupStream};
 use topics_server_chat_api::policy::BrokerTurnState;
@@ -203,6 +204,9 @@ impl HistoryPorts for Ports<'_> {
             Some(ProviderTurnState::Idle) => BrokerTurnState::Idle,
             Some(ProviderTurnState::Unknown) | None => BrokerTurnState::Unknown,
         }
+    }
+    fn boot_held(&self, session_key: &str) -> bool {
+        self.ledger(|l| l.sources_of(session_key).contains(&TurnSource::Boot)).unwrap_or(false)
     }
     fn delete_message_reparenting(&self, id: &str) {
         let id = id.to_string();

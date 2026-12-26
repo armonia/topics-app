@@ -23,6 +23,7 @@ use crate::App;
 
 mod engine_ports;
 mod host_ports;
+mod remote;
 
 /// The beat of `server/boot/governor.ts` that polls the board.
 const RECONCILE_BEAT: Duration = Duration::from_secs(10);
@@ -79,11 +80,6 @@ pub fn start(app: &Arc<App>) {
     };
     // `isActive` of the boot: the same answer the engine asks before a launch.
     let host = DispatcherHost { app: app.clone() };
-    if host.node_ports().is_none() {
-        // The other cards still go: the engine leaves alone the ones another computer holds.
-        eprintln!("[dispatcher] not wired: server-dispatcher::RemoteNodePorts (no card runs on a paired computer or in the cloud)");
-    }
-
     let state = app.services.get::<engine_ports::EngineState>();
     let _ = state.runtime.set(runtime.clone());
     host_ports::set_main_runtime(runtime.clone());
@@ -93,6 +89,7 @@ pub fn start(app: &Arc<App>) {
     engine_ports::lock(&state.wake_breaker).persist_to(&breakers);
     engine_ports::lock(&state.hang_breaker).persist_to(&breakers);
     engine_ports::lock(&state.wake_probe).persist_to(&breakers);
+    remote::failure::watch_breakers(app);
 
     let handle = match Handle::spawn(Arc::new(DispatcherHost { app: app.clone() })) {
         Ok(handle) => Arc::new(handle),
