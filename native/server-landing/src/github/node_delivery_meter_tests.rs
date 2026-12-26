@@ -1,5 +1,8 @@
 use super::*;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+#[path = "node_delivery_meter_ci_tests.rs"]
+mod ci_first;
 
 /// A board whose gate answers when the test says so.
 #[derive(Default)]
@@ -12,6 +15,11 @@ struct Board {
     let_go: Condvar,
     no_checkout: bool,
     red: Option<String>,
+    no_checks: bool,
+    /// The red of the pull request CI.
+    entry: Option<String>,
+    hub: Option<Arc<ci_first::Hub>>,
+    stopping: AtomicBool,
     trace: Mutex<Vec<String>>,
 }
 
@@ -56,10 +64,19 @@ impl Board {
 impl MeterPorts for Ports {
     fn card(&self, task_id: &str) -> Option<MeteredCard> {
         let status = self.0.status.lock().unwrap().get(task_id)?.clone();
-        Some(MeteredCard { status, project_id: "p".into(), delivery_branch: Some("b".into()), delivery_commit: Some("c1".into()) })
+        Some(MeteredCard { status, project_id: "p".into(), delivery_branch: Some("b".into()), delivery_commit: Some("c1".into()), ..Default::default() })
     }
     fn has_declared_checks(&self, _: &str) -> bool {
-        true
+        !self.0.no_checks
+    }
+    fn entry_ci(&self, _: &str) -> Result<Option<String>, String> {
+        Ok(self.0.entry.clone())
+    }
+    fn ci_first(&self) -> Option<Arc<dyn CiFirst>> {
+        self.0.hub.clone().map(|hub| Arc::new(ci_first::Door(hub)) as Arc<dyn CiFirst>)
+    }
+    fn stopping(&self) -> bool {
+        self.0.stopping.load(Ordering::SeqCst)
     }
     fn checkout(&self, task_id: &str) -> Result<Option<Arc<dyn NodeDeliveryCheckout>>, String> {
         self.0.say(format!("checkout {task_id}"));
