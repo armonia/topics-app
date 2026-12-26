@@ -13,6 +13,9 @@ const LOCAL_WAITS_EN: Dict = {
   'localWait.cancelFailed': 'Could not cancel the wait. Try again.',
   'localWait.list.title': 'Waits on this computer',
   'localWait.list.count': '{n} open',
+  'topic.waitLine.local': 'Waiting for a file or a process',
+  'topic.waitingOnLocal': 'The turn is over: waiting for a file or a process on this computer. It starts writing again when that happens. The chat is free, you can write',
+  'chat.closeWait.local': 'a file or a process',
 };
 
 export default LOCAL_WAITS_EN;

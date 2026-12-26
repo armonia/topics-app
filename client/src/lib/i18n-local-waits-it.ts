@@ -13,6 +13,9 @@ const LOCAL_WAITS_IT: Dict = {
   'localWait.cancelFailed': 'Non sono riuscito ad annullare l’attesa. Riprova.',
   'localWait.list.title': 'Attese sul computer',
   'localWait.list.count': '{n} aperte',
+  'topic.waitLine.local': 'Aspetta un file o un processo',
+  'topic.waitingOnLocal': 'Il turno è finito: aspetta un file o un processo su questo computer. Si rimette a scrivere quando succede. La chat è libera, puoi scrivere',
+  'chat.closeWait.local': 'un file o un processo',
 };
 
 export default LOCAL_WAITS_IT;

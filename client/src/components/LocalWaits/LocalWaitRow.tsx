@@ -2,13 +2,7 @@
 import { Clock, X } from 'lucide-react';
 import { Button } from '../../ui/primitives/Button';
 import { useLocale, useT } from '../../hooks/useT';
-import { addCatalogue } from '../../lib/i18n';
-import LOCAL_WAITS_IT from '../../lib/i18n-local-waits-it';
-import LOCAL_WAITS_EN from '../../lib/i18n-local-waits-en';
 import type { LocalWaitView } from '../../state/localWaits';
-
-addCatalogue('it', LOCAL_WAITS_IT);
-addCatalogue('en', LOCAL_WAITS_EN);
 
 function stamp(iso: string, locale: string): string {
   const date = new Date(iso);
