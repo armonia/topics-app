@@ -195,6 +195,8 @@ barra dei menu.
 - «Finita quando» nella scheda del task (01/12 «Sì, unisci» sulle foto prima e dopo, #2127): la riga
   è la prima dei dettagli, sopra la descrizione e mai ripiegata, si scrive toccandola; in review sta
   anche sopra i bottoni che decidono. Sulle card chiuse o archiviate, se è vuota, non c'è.
+- La domanda in chat e il ragionamento grigio (ok il 24/12 sul confronto a 1440, f1f1a0ce); sul telefono
+  il fondo dell'elenco sfuma finché ci sono opzioni da scorrere.
 
 ## Feedback di Attilio
 
@@ -408,3 +410,10 @@ barra dei menu.
   il sì vale solo se la qualità è alta: si prova nell'app vera coi dati veri, e non si unisce prima che sia stata vista.
 - 23/12 «quando si sviluppa qualcosa con audio non devo sentirlo né deve darmi fastidio» (1aa95101)
   → un video o un audio aperto da Topics parte fermo e muto, il play lo preme la persona.
+- 23/12 «mi stai facendo la domanda ma non leggo bene.. [...] vedo solo ragionamento che in realtà avevo
+  chiesto no nfosse wrappato tipo tool, ma semplicemente grigio [...] puoi fare ricerca su come fare tutto
+  meglio e anche farmi capire meglio le cose» (f1f1a0ce) → il ragionamento è testo grigio senza
+  contenitore: niente testata, icona, filetto o altezza massima; a turno finito si piegano solo i comandi.
+  Una domanda si capisce da sola, senza rimandi a testo che in chat non c'è; la domanda usa il ruolo
+  `title`, le opzioni `body-lg`, le descrizioni `prose` attenuato, e «Altro» è sempre raggiungibile. Sulla
+  proposta v2 ha detto «Certo»: «Altro» sta su una riga, nome e casella accanto.

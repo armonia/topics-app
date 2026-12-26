@@ -176,8 +176,8 @@ async function seedChat(request: APIRequestContext): Promise<void> {
   await seedMessage(request, { sessionKey, role: "user", content: "Set up the cache." });
   await seedMessage(request, {
     sessionKey, role: "assistant", content: answer,
-    toolCalls: [read, ask, bash],
-    blocks: [{ kind: "tool", toolCall: read }, { kind: "tool", toolCall: ask }, { kind: "tool", toolCall: bash }, { kind: "text", text: answer }],
+    toolCalls: [read, { ...read, id: "ux-fold-read-2" }, ask, bash], // two calls: one alone does not fold
+    blocks: [{ kind: "tool", toolCall: read }, { kind: "tool", toolCall: { ...read, id: "ux-fold-read-2" } }, { kind: "tool", toolCall: ask }, { kind: "tool", toolCall: bash }, { kind: "text", text: answer }],
   });
 }
 

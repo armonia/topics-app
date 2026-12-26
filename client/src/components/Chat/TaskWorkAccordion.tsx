@@ -52,7 +52,8 @@ export function TaskWorkAccordion({ msg, tools, children, label, testId = 'task-
 }) {
   const tr = useT();
   const locale = useLocale();
-  const foldKey = (msg?.id ?? messageId) ? `${msg?.id ?? messageId}:${testId}` : undefined;
+  // A finished turn draws one row per run of calls: each keeps its own state.
+  const foldKey = (msg?.id ?? messageId) ? `${msg?.id ?? messageId}:${testId}:${tools?.[0]?.id ?? ''}` : undefined;
   const [open, setOpenState] = useState(() => (foldKey ? openedFolds.has(foldKey) : false));
   const setOpen = (next: boolean | ((v: boolean) => boolean)) => {
     setOpenState((v) => {
