@@ -2,78 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "sw-navigation-preload.spec.ts",
-      "title": "a server that restarts serves the new page, one that stays down the offline copy",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "TimeoutError: page.waitForFunction: Timeout 15000ms exceeded.",
-      "sha": "e8e7e6c9193c8924a64ebe941966d70f93c35e01",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51339784527",
-      "shard": "8",
-      "at": "2026-12-23T13:30:38.550Z"
-    },
-    {
-      "file": "add-menu.spec.ts",
-      "title": "ADD-09: ⌘K e il menu «+» offrono la STESSA lista, o è rosso",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toHaveCount(expected) failed\n\nLocator:  getByTestId('pane-add-palette')\nExpected: 0\nReceived: 1\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveCount\" with timeout 10000ms\n  - waiting for getByTestId('pane-add-palette')\n    24 × locator resolved to 1 element\n       - unexpected value \"1\"",
-      "sha": "46d2da301a7e8063d7d25d113c9786aac4c2648f",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51339778875",
-      "shard": "8",
-      "at": "2026-12-23T13:31:20.505Z"
-    },
-    {
-      "file": "sw-navigation-preload.spec.ts",
-      "title": "what the server answers under /api/ arrives as it is and is never cached",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "TimeoutError: page.waitForFunction: Timeout 15000ms exceeded.",
-      "sha": "46d2da301a7e8063d7d25d113c9786aac4c2648f",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51339778875",
-      "shard": "8",
-      "at": "2026-12-23T13:31:20.505Z"
-    },
-    {
-      "file": "project-tabs.spec.ts",
-      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
-      "sha": "46d2da301a7e8063d7d25d113c9786aac4c2648f",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51339778875",
-      "shard": "4",
-      "at": "2026-12-23T13:27:30.312Z"
-    },
-    {
-      "file": "sidebar.spec.ts",
-      "title": "SIDEBAR-CMD-02: i comandi hanno la stessa curva delle righe della lista",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: nessuna riga nella lista da cui prendere la curva\n\nexpect(received).toBeGreaterThan(expected)\n\nExpected: > 0\nReceived:   -1",
-      "sha": "46d2da301a7e8063d7d25d113c9786aac4c2648f",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51339778875",
-      "shard": "4",
-      "at": "2026-12-23T13:27:30.312Z"
-    },
-    {
-      "file": "command-palette-open.spec.ts",
-      "title": "PALETTE-17: Enter on a chat that has to mount paints the palette away first, with the history already asked for",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: the palette is gone on the first frame after Enter\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: false\nReceived: true",
-      "sha": "46d2da301a7e8063d7d25d113c9786aac4c2648f",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51339778875",
-      "shard": "7",
-      "at": "2026-12-23T13:29:24.298Z"
-    },
-    {
       "file": "board-card-live-weight.spec.ts",
       "title": "LIVE-01: the row shows memory and CPU measured; the gauge's details show the sum and the sampling cost",
       "project": "chromium",
@@ -24000,6 +23928,78 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/51963129582",
       "shard": "1",
       "at": "2026-12-26T15:55:51.030Z"
+    },
+    {
+      "file": "chat-running-action-no-jump.spec.ts",
+      "title": "does not move the view at 784px with the reader at the middle",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13911/\", waiting until \"load\"",
+      "sha": "ca8d5a18771a33e53d3fac1f6bcc9d4066595389",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51970308309",
+      "shard": "2",
+      "at": "2026-12-26T16:39:00.540Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "ca8d5a18771a33e53d3fac1f6bcc9d4066595389",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51970308309",
+      "shard": "4",
+      "at": "2026-12-26T16:39:26.766Z"
+    },
+    {
+      "file": "topics-archive-boot.spec.ts",
+      "title": "ARCHIVE-BOOT-01: an archived topic leaves the boot list and the live cache; «Mostra archiviati» brings it back and reopening restores it",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).not.toContain(expected) // indexOf\n\nExpected substring: not \"c0b17be1-4b2a-44a9-bc42-0e832b917492\"\nReceived string:        \"{\\\"82ddeac7-7a47-44b4-91c0-91314a835536\\\":{\\\"id\\\":\\\"82ddeac7-7a47-44b4-91c0-91314a835536\\\",\\\"name\\\":\\\"Web Search Test\\\",\\\"slug\\\":\\\"web-search-test\\\",\\\"parentId\\\":null,\\\"links\\\":[],\\\"sessionKey\\\":\\\"topic:82ddeac7\\\",\\\"color\\\":\\\"#5865f2\\\",\\\"icon\\\":\\\"MessageSquare\\\",\\\"createdAt\\\":\\\"2026-12-26T16:17:49.648Z\\\",\\\"updatedAt\\\":\\\"2026-12-26T16:17:49.648Z\\\",\\\"archived\\\":false,\\\"sortOrder\\\":0,\\\"autonomyLevel\\\":\\\"auto-apply\\\"},\\\"d72c6571-f00e-4fea-878c-bd014032…",
+      "sha": "ca8d5a18771a33e53d3fac1f6bcc9d4066595389",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51970308309",
+      "shard": "4",
+      "at": "2026-12-26T16:39:26.766Z"
+    },
+    {
+      "file": "browser-native-host-sync.spec.ts",
+      "title": "the device using a hosted page gets it at its own size, 1:1, until the Mac uses it again",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n\nCall Log:\n- Timeout 5000ms exceeded while waiting on the predicate",
+      "sha": "ca8d5a18771a33e53d3fac1f6bcc9d4066595389",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51970308309",
+      "shard": "4",
+      "at": "2026-12-26T16:39:26.766Z"
+    },
+    {
+      "file": "sidebar-finger-follow.spec.ts",
+      "title": "scorrimento + un render a metà: le tessere restano dove sono",
+      "project": "chromium-touch",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByText('Arrivata mentre scorri 1798302642676').first()\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for getByText('Arrivata mentre scorri 1798302642676').first()",
+      "sha": "ca8d5a18771a33e53d3fac1f6bcc9d4066595389",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51970308309",
+      "shard": "4",
+      "at": "2026-12-26T16:39:26.766Z"
+    },
+    {
+      "file": "history-filters.spec.ts",
+      "title": "⌘K searches the whole history too, not its 40 newest rows",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator: getByTestId('command-palette')\nExpected: \"all\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for getByTestId('command-palette')",
+      "sha": "ca8d5a18771a33e53d3fac1f6bcc9d4066595389",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51970308309",
+      "shard": "1",
+      "at": "2026-12-26T16:21:23.765Z"
     }
   ]
 }
