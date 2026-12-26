@@ -30,12 +30,19 @@ afterAll(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-/** The three reports: same fault, three runners, and only two say where the cure is. */
-const CASES = [
-  { text: "Job CI orfano sul runner topics-ci-1", description: "Il job resta appeso: non ho accesso al runner." },
-  { text: "CI: job orfano su topics-ci-2", description: "La cura è in .github/workflows/ci.yml." },
-  { text: "Orphaned CI job on runner hetzner-3", description: "Same orphan.", cure_repo: "armonia/topics-app" },
-];
+/**
+ * The three reports as the maintainer posts them: a monitored cause per runner,
+ * a title that never says "orphan", the repo named in the description.
+ */
+const CASES = ["merge-1", "light-2", "3"].map((n, i) => {
+  const runner = `topics-permanent-node-${n}`;
+  return {
+    text: `Job di CI vivo sul nodo ma chiuso su GitHub: ${runner}`,
+    description: `Runner.Worker pid ${4100 + i} di armonia/topics-app su ${runner}`,
+    createdBy: "cron:maintainer",
+    fingerprint: `guasto-maint-ci-orfano-${runner}`,
+  };
+});
 
 describe("fault cards land on the project that can cure them", () => {
   let db: Database;
@@ -57,8 +64,8 @@ describe("fault cards land on the project that can cure them", () => {
   test("the three CI cases are one card on topics-app", async () => {
     const first = await open(CASES[0]!);
     expect(first.status).toBe(201);
-    // Nothing says where the cure is yet: the card stays where it was opened.
-    expect(cards()).toEqual([{ id: first.body.id, project_id: OTHER_BOARD }]);
+    // The report names the repo: the card is born there, not where it was opened.
+    expect(cards()).toEqual([{ id: first.body.id, project_id: TOPICS_BOARD }]);
 
     for (const report of CASES.slice(1)) {
       const again = await open(report);
@@ -68,6 +75,20 @@ describe("fault cards land on the project that can cure them", () => {
     expect(cards()).toEqual([{ id: first.body.id, project_id: TOPICS_BOARD }]);
     const notes = db.query("SELECT content FROM task_comments WHERE task_id = ? AND kind = 'service'").all(first.body.id) as Array<{ content: string }>;
     for (const report of CASES.slice(1)) expect(notes.some((n) => n.content.includes(report.text))).toBe(true);
+  });
+
+  test("a report that cannot name the cure is moved by the next one, unasked", async () => {
+    const first = await open({ ...CASES[0]!, description: "Il job resta appeso." });
+    expect(cards()).toEqual([{ id: first.body.id, project_id: OTHER_BOARD }]);
+    await open(CASES[1]!);
+    expect(cards()).toEqual([{ id: first.body.id, project_id: TOPICS_BOARD }]);
+  });
+
+  test("a card already open on the wrong board under its runner key is taken and moved", async () => {
+    db.run("INSERT INTO tasks (id, project_id, text, status, fingerprint, created_at, updated_at) VALUES ('old', ?, ?, 'todo', ?, '2026-12-01', '2026-12-01')", [OTHER_BOARD, CASES[0]!.text, CASES[0]!.fingerprint]);
+    const again = await open(CASES[1]!);
+    expect(again.body).toMatchObject({ merged: true, id: "old" });
+    expect(cards()).toEqual([{ id: "old", project_id: TOPICS_BOARD }]);
   });
 
   test("in any order the card is on topics-app, and there is one", async () => {
@@ -87,6 +108,16 @@ describe("fault cards land on the project that can cure them", () => {
     await open({ ...CASES[0]!, cure_repo: "topics-app" });
     await open({ ...CASES[1]!, description: "altro repo", cure_repo: "casa" });
     expect(cards().map((c) => c.project_id).sort()).toEqual([TOPICS_BOARD, OTHER_BOARD].sort());
+  });
+
+  test("every wording of the orphaned job is one signature", () => {
+    const [a, b] = CASES;
+    expect(ciFaultSignature(a!.text, a!.fingerprint)).toBe("orphan-job");
+    expect(ciFaultSignature(b!.text)).toBe("orphan-job");
+    expect(ciFaultSignature("Runner topics-ci-1 holds a worker on a closed job")).toBe("orphan-job");
+    expect(ciFaultSignature("Orphaned CI job on runner hetzner-3")).toBe("orphan-job");
+    expect(ciFaultSignature("x", "fault-maint-ci-orfano-topics-ci-1")).toBe("orphan-job");
+    expect(ciFaultSignature("Disco pieno sul runner topics-ci-1", "guasto-maint-disk-topics-ci-1")).not.toBe("orphan-job");
   });
 
   test("only the runner name is ignored: two different faults stay apart", () => {

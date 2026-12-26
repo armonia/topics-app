@@ -22,6 +22,9 @@ import type { TaskService } from "./tasks-service-types";
 
 const PREFIX = "ci-fault";
 const UNKNOWN_BOARD = "?";
+const ORPHAN_JOB = "orphan-job";
+/** The maintainer loop keys this fault once per runner (`<prefix>-ci-orfano-<runner>`). */
+const ORPHAN_KEY = /(^|-)ci-orfano-/;
 
 /** A machine name ends in a number ("topics-ci-2"); `runner <name>` covers the others. */
 const RUNNER_NAMES = /\brunner\s+(?:#?[\w-]*\d[\w-]*|[a-z0-9]+(?:-[a-z0-9]+)+)|\b[a-z]+(?:-[a-z0-9]+)*-\d+\b/g;
@@ -33,14 +36,23 @@ export interface CureProject {
   path: string;
 }
 
+/** A job nobody owns any more, also when worded as "alive here, closed on GitHub". */
+function isOrphanedJob(t: string): boolean {
+  if (!/\bjobs?\b/.test(t)) return false;
+  return /orfan|orphan/.test(t) || (/\b(vivo|alive|worker)\b/.test(t) && /\b(chiuso|closed)\b/.test(t));
+}
+
 /**
  * The part of a CI fault that does not depend on which runner hit it, or null
- * when the title is not such a fault (the usual title rules then apply).
+ * when neither the title nor the cause key says it is such a fault (the usual
+ * title rules then apply).
  */
-export function ciFaultSignature(title: string): string | null {
+export function ciFaultSignature(title: string, fingerprint?: string | null): string | null {
   const t = title.toLowerCase();
-  if (!RUNNER_OR_CI.test(t) || !FAILURE.test(t)) return null;
-  if (/orfan|orphan/.test(t) && /\bjobs?\b/.test(t)) return "orphan-job";
+  if (ORPHAN_KEY.test(fingerprint ?? "")) return ORPHAN_JOB;
+  if (!RUNNER_OR_CI.test(t)) return null;
+  if (isOrphanedJob(t)) return ORPHAN_JOB;
+  if (!FAILURE.test(t)) return null;
   if (!/\brunners?\b/.test(t) && t.search(RUNNER_NAMES) < 0) return null;
   const words = t
     .replace(RUNNER_NAMES, " ")
@@ -115,20 +127,24 @@ export function placeCureCard(db: Database, svc: CureSvc, req: CureRequest): Cur
   if (!isAutomationCreator(req.createdBy) || automationGateOff()) return stay;
   const projects = registeredProjects(db);
   const declared = req.cureRepo ? boardOfRepo(projects, req.cureRepo) : null;
-  const signature = ciFaultSignature(req.text);
-  // A monitored cause (`cron:*` with its own key) already knows its board and its twin.
+  const signature = ciFaultSignature(req.text, req.fingerprint);
+  // A monitored cause (`cron:*` with its own key) already knows its board and its
+  // twin. Not the orphaned job: its key names the runner, so one fault is many keys.
   const monitored = req.createdBy.startsWith("cron:") && !!(req.fingerprint ?? "").trim();
-  if (!signature || monitored) return declared ? { kind: "place", projectId: declared } : stay;
+  if (!signature || (monitored && signature !== ORPHAN_JOB)) return declared ? { kind: "place", projectId: declared } : stay;
 
   const cure = declared ?? boardNamedByReport(projects, `${req.text}\n${req.description ?? ""}`);
   const target = cure ?? req.projectId;
   const fingerprint = `${PREFIX}:${cure ?? UNKNOWN_BOARD}:${signature}`;
   if (req.allowDuplicate) return { kind: "place", projectId: target, fingerprint };
 
+  // Cards opened before this rule still carry the per-runner key: they join too.
+  const perRunnerKey = signature === ORPHAN_JOB ? "%ci-orfano-%" : null;
   const open = db.query(
-    "SELECT id, project_id, fingerprint FROM tasks WHERE fingerprint LIKE ? AND archived = 0 AND status != 'done' AND parent_task_id IS NULL ORDER BY created_at ASC",
-  ).all(`${PREFIX}:%:${signature}`) as Array<{ id: string; project_id: string; fingerprint: string }>;
-  const boardInKey = (key: string) => key.slice(PREFIX.length + 1, key.length - signature.length - 1);
+    "SELECT id, project_id, fingerprint FROM tasks WHERE (fingerprint LIKE ? OR fingerprint LIKE ?) AND archived = 0 AND status != 'done' AND parent_task_id IS NULL ORDER BY created_at ASC",
+  ).all(`${PREFIX}:%:${signature}`, perRunnerKey) as Array<{ id: string; project_id: string; fingerprint: string }>;
+  const boardInKey = (key: string) =>
+    key.startsWith(`${PREFIX}:`) ? key.slice(PREFIX.length + 1, key.length - signature.length - 1) : UNKNOWN_BOARD;
   // The same words about two repos are two faults: a card joins only if its cure
   // is this one or unknown. A report that names no cure also joins the only card
   // there is: the opener on the wrong board is exactly the one who cannot name it.
