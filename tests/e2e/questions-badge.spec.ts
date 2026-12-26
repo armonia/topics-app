@@ -75,19 +75,25 @@ async function seedTabs(request: APIRequestContext, names: readonly string[]) {
 }
 
 /** The app with the project open in the sidebar, the rows of these chats drawn. */
+/**
+ * The app unfolds the project of an open pane by itself, one frame after drawing it: a press meant to
+ * unfold can land after that and fold it, and a project read as folded can open a moment later.
+ */
+async function unfold(chevron: Locator): Promise<void> {
+  await expect(async () => {
+    if ((await chevron.getAttribute("aria-expanded")) !== "true") await chevron.click();
+    await expect(chevron).toHaveAttribute("aria-expanded", "true", { timeout: 1_000 });
+  }).toPass({ timeout: 20_000 });
+}
+
 async function openSidebar(page: Page, request: APIRequestContext, names: readonly string[] = [PINNED, STOPPED, QUIET]) {
   await seedTabs(request, names);
   const ws = await interceptWebSocket(page, /\/ws(?:\?|$)/);
   await goToApp(page);
   const chevron = page.getByTestId(`project-chevron-${PROJECT}`);
   await expect(chevron).toBeVisible({ timeout: 20_000 });
-  // The app unfolds the project of an open pane by itself, one frame after drawing it: a press meant to
-  // unfold can land after that and fold it, and the chat in front stays drawn under a folded project.
-  await expect(async () => {
-    if ((await chevron.getAttribute("aria-expanded")) !== "true") await chevron.click();
-    await expect(chevron).toHaveAttribute("aria-expanded", "true", { timeout: 1_000 });
-    for (const name of names) await expect(row(page, name)).toBeVisible({ timeout: 1_000 });
-  }).toPass({ timeout: 20_000 });
+  await unfold(chevron);
+  for (const name of names) await expect(row(page, name)).toBeVisible();
   return ws;
 }
 
@@ -463,7 +469,8 @@ test("a merged project's question is on the parent's row while it is folded", as
   await expect(chevron).toBeVisible({ timeout: 20_000 });
   const kid = page.locator('[data-folder-member="vetrina"] .row-card', { has: page.getByTestId("project-toggle-vetrina") });
   const kidChevron = page.getByTestId("project-chevron-vetrina");
-  if ((await chevron.getAttribute("aria-expanded")) === "true") await chevron.click();
+  await unfold(chevron);
+  await chevron.click();
   await expect(page.getByTestId("project-toggle-vetrina")).toHaveCount(0);
   await expect(row(page, IN_KID)).toHaveCount(0);
   await expect(count(header)).toHaveText("1");
@@ -472,7 +479,8 @@ test("a merged project's question is on the parent's row while it is folded", as
   await chevron.click();
   await expect(kid).toBeVisible();
   await expect(chip(header)).toHaveCount(0);
-  if ((await kidChevron.getAttribute("aria-expanded")) === "true") await kidChevron.click();
+  await unfold(kidChevron);
+  await kidChevron.click();
   await expect(row(page, IN_KID)).toHaveCount(0);
   await expect(count(kid)).toHaveText("1");
   expect(await inColumn(page)).toBe(1);
