@@ -120,10 +120,10 @@ pub struct ChildNode {
 
 /// The sub-agent lane, for a child sent to a node.
 pub trait ChildSpawnPorts: Send + Sync {
-    /// `decideRemoteSpawn(...).remote`.
-    fn decide_remote(&self, input: &ChildSpawnInput) -> bool;
-    /// `pickNodeForChild`.
-    fn pick_node(&self) -> Option<ChildNode>;
+    /// `decideRemoteSpawn(...)`; `Err` is why the child stays here.
+    fn decide_remote(&self, input: &ChildSpawnInput) -> Result<(), String>;
+    /// `pickNodeForChild` among the nodes not in `asked`, on the seats as they are now.
+    fn pick_node(&self, asked: &[String]) -> Option<ChildNode>;
     fn hold_seat(&self, machine_id: &str);
     fn is_plain_branch_name(&self, branch: &str) -> bool;
     fn newest_of_family(&self, family: &str, available: &[String]) -> Option<String>;

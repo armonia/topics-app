@@ -378,6 +378,7 @@ async fn offload_rounds_go_only_with_a_trustworthy_process_list() {
 struct Spawn {
     local: bool,
     no_seat: bool,
+    second: bool,
     bundle: usize,
     outcome: Option<Result<Result<String, String>, String>>,
     models: Option<Vec<String>>,
@@ -385,11 +386,13 @@ struct Spawn {
 }
 
 impl ChildSpawnPorts for Spawn {
-    fn decide_remote(&self, _: &ChildSpawnInput) -> bool {
-        !self.local
+    fn decide_remote(&self, _: &ChildSpawnInput) -> Result<(), String> {
+        if self.local { Err("pinned".into()) } else { Ok(()) }
     }
-    fn pick_node(&self) -> Option<ChildNode> {
-        (!self.no_seat).then(|| ChildNode { machine_id: "m".into(), name: "pc".into() })
+    fn pick_node(&self, asked: &[String]) -> Option<ChildNode> {
+        let nodes: &[&str] = if self.second { &["m", "n"] } else { &["m"] };
+        let free = nodes.iter().find(|id| !asked.iter().any(|a| a == *id))?;
+        (!self.no_seat).then(|| ChildNode { machine_id: free.to_string(), name: "pc".into() })
     }
     fn hold_seat(&self, _: &str) {}
     fn is_plain_branch_name(&self, _: &str) -> bool {
@@ -414,8 +417,11 @@ impl ChildSpawnPorts for Spawn {
         assert_eq!(margin, CHILD_BUNDLE_MARGIN_COMMITS);
         Some(vec![1; self.bundle])
     }
-    async fn start_run(&self, _: &ChildNode, body: Map<String, Value>) -> Result<Result<String, String>, String> {
+    async fn start_run(&self, node: &ChildNode, body: Map<String, Value>) -> Result<Result<String, String>, String> {
         *self.sent.lock().unwrap() = Some(body);
+        if self.second && node.machine_id == "m" {
+            return Err("fetch from bundle failed".into());
+        }
         self.outcome.clone().unwrap_or(Ok(Ok("run".into())))
     }
     fn warn(&self, _: &str) {}
@@ -427,24 +433,33 @@ async fn a_child_goes_to_a_node_or_stays_here() {
     let ports = || Spawn { bundle: 3, models: Some(vec!["x-opus-9".into()]), ..Default::default() };
     let fine = ports();
     let started = ChildSpawn::Started { machine_id: "m".into(), run_id: "run".into(), branch: "topics-child-c1".into() };
-    assert_eq!(spawn_remote_child(&fine, &input).await, Some(started));
+    assert_eq!(spawn_remote_child(&fine, &input).await, started);
     let body = fine.sent.lock().unwrap().clone().unwrap();
     assert_eq!(body["model"], "x-opus-9[1m]");
     assert_eq!(body["branchBundle"], "AQEB");
-    for stays in [
-        Spawn { local: true, ..ports() },
-        Spawn { no_seat: true, ..ports() },
-        Spawn { models: None, ..ports() },
-        Spawn { models: Some(vec!["x-haiku".into()]), ..ports() },
-        Spawn { outcome: Some(Err("no_such_repo".into())), ..ports() },
+    for (stays, why) in [
+        (Spawn { local: true, ..ports() }, "pinned"),
+        (Spawn { no_seat: true, ..ports() }, "no node is online (no paired node with a free seat)"),
+        (Spawn { models: None, ..ports() }, "pc does not list a model for \"opus[1m]\" (or its catalog cannot be read)"),
+        (Spawn { models: Some(vec!["x-haiku".into()]), ..ports() }, "pc does not list a model for \"opus[1m]\" (or its catalog cannot be read)"),
+        (Spawn { outcome: Some(Err("no_such_repo".into())), ..ports() }, "pc refused the run: no_such_repo"),
     ] {
-        assert_eq!(spawn_remote_child(&stays, &input).await, None);
+        assert_eq!(spawn_remote_child(&stays, &input).await, ChildSpawn::Stayed { reason: why.into() });
     }
-    assert_eq!(spawn_remote_child(&ports(), &ChildSpawnInput { origin_url: None, ..input.clone() }).await, None);
-    assert_eq!(spawn_remote_child(&ports(), &ChildSpawnInput { max_bundle_bytes: Some(2), ..input.clone() }).await, None);
+    let stayed = |spawn| matches!(spawn, ChildSpawn::Stayed { .. });
+    assert!(stayed(spawn_remote_child(&ports(), &ChildSpawnInput { origin_url: None, ..input.clone() }).await));
+    assert!(stayed(spawn_remote_child(&ports(), &ChildSpawnInput { max_bundle_bytes: Some(2), ..input.clone() }).await));
     let refused = Spawn { outcome: Some(Ok(Err("busy".into()))), ..ports() };
-    assert_eq!(spawn_remote_child(&refused, &input).await, Some(ChildSpawn::Refused { reason: "busy".into() }));
+    assert_eq!(spawn_remote_child(&refused, &input).await, ChildSpawn::Refused { reason: "busy".into() });
     assert_eq!(node_model_of(&ports(), Some("full-id"), &[]), Some(Some("full-id".into())));
+}
+
+#[tokio::test]
+async fn the_next_node_takes_the_child_the_first_one_refused() {
+    let input = ChildSpawnInput { id: "c2".into(), origin_url: Some("git@h:r".into()), ..Default::default() };
+    let ports = Spawn { bundle: 3, second: true, ..Default::default() };
+    let started = ChildSpawn::Started { machine_id: "n".into(), run_id: "run".into(), branch: "topics-child-c2".into() };
+    assert_eq!(spawn_remote_child(&ports, &input).await, started);
 }
 
 // --- subagent-stale-sweep.test.ts

@@ -427,12 +427,27 @@ impl Subagents {
         let asked = body.get("runtime");
         let asked_text = asked.and_then(Value::as_str);
         let machine = text(body, "machine");
+        // An explicit "node" is never answered with a child of this machine: it
+        // starts there or says why not.
+        let refused = |status, why: &str| Answer::error(status, format!("Failed to start sub-agent on a node: machine \"node\" cannot be honoured: {why}"));
+        if machine == Some("node") {
+            if worktree {
+                return Err(refused(400, "isolation \"worktree\" is a checkout on this machine; drop one of the two"));
+            }
+            if asked_text == Some("claude-code") {
+                return Err(refused(502, "runtime \"claude-code\" opens a PTY on this machine: no CLI road on a node yet"));
+            }
+        }
         // A node run: never for a CLI, an unknown runtime or an isolated child.
         if !worktree && (asked.is_none_or(Value::is_null) || asked_text == Some("topics")) {
-            if machine == Some("node") && !inner.nodes_online() {
-                return Err(Answer::error(502, "Failed to start sub-agent on a node: no node is online (no paired node with a free seat): machine \"node\" cannot be honoured"));
+            let is_repo = Path::new(&cwd).ancestors().any(|d| d.join(".git").exists());
+            if machine == Some("node") && !is_repo {
+                return Err(refused(502, "cwd is not a git repository: a node has nothing to clone or push"));
             }
-            if machine != Some("local") && inner.nodes_online() && Path::new(&cwd).ancestors().any(|d| d.join(".git").exists()) {
+            if machine == Some("node") && !inner.nodes_online() {
+                return Err(refused(502, "no node is online (no paired node with a free seat)"));
+            }
+            if machine != Some("local") && inner.nodes_online() && is_repo {
                 return Err(not_wired("server-nodes::spawn_remote_child (a paired node is online)").into());
             }
         }

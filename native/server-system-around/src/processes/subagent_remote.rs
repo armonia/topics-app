@@ -14,6 +14,8 @@ pub struct RemoteSpawnRequest {
     pub runtime: Option<String>,
     pub is_git_repo: bool,
     pub mac_only_resource: Option<String>,
+    /// The text of the prompt the resource was read from, quoted in the reason.
+    pub mac_only_word: Option<String>,
     pub machine: Option<String>,
     pub local_place: Option<String>,
 }
@@ -44,8 +46,12 @@ pub fn decide_remote_spawn(request: &RemoteSpawnRequest) -> RemoteSpawnDecision 
     if request.machine.as_deref() == Some("local") {
         return decision(false, "the caller pinned the child to this machine".into());
     }
-    if let Some(resource) = request.mac_only_resource.as_deref().filter(|r| !r.is_empty()) {
-        return decision(false, format!("needs {}, the same reason a card's stayLocal keeps it here", resource_label(resource)));
+    // These are read off words of the prompt, so an explicit "node" wins over
+    // them, except over `gh`, which fails on a node whoever asked for it.
+    let asked_node = request.machine.as_deref() == Some("node");
+    if let Some(resource) = request.mac_only_resource.as_deref().filter(|r| !r.is_empty() && (!asked_node || *r == "gh")) {
+        let word = request.mac_only_word.as_deref().filter(|w| !w.is_empty()).map(|w| format!(" (the prompt says \"{w}\")")).unwrap_or_default();
+        return decision(false, format!("needs {}, the same reason a card's stayLocal keeps it here{word}", resource_label(resource)));
     }
     if request.machine.as_deref() != Some("node") {
         if let Some(place) = request.local_place.as_deref().filter(|p| !p.is_empty()) {
@@ -112,4 +118,24 @@ pub fn start_remote_child_run(node: &ChildNodeCandidate, body: &Value, client: &
     let token = client.token_of(&node.machine_id).filter(|t| !t.is_empty());
     let (Some(base_url), Some(token)) = (base_url, token) else { return Ok(Err("node address or token unavailable")) };
     Ok(Ok(client.create_run(&base_url, &token, body)?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_explicit_node_wins_over_a_word_of_the_prompt_but_not_over_gh() {
+        let request = |resource: &str, machine: Option<&str>| RemoteSpawnRequest {
+            is_git_repo: true,
+            mac_only_resource: Some(resource.into()),
+            mac_only_word: Some("WhatsApp".into()),
+            machine: machine.map(str::to_string),
+            ..Default::default()
+        };
+        assert!(decide_remote_spawn(&request("jarvis", Some("node"))).remote);
+        assert!(!decide_remote_spawn(&request("gh", Some("node"))).remote);
+        let kept = decide_remote_spawn(&request("jarvis", None));
+        assert!(!kept.remote && kept.reason.ends_with("keeps it here (the prompt says \"WhatsApp\")"), "{}", kept.reason);
+    }
 }
