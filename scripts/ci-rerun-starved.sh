@@ -19,8 +19,14 @@ gh_api() { gh api "repos/$repo/$1"; }
 # Jobs that block the verdict: anything that ended neither green nor skipped.
 red_jobs() { jq '[.jobs[] | select(.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral")]'; }
 
+# Jobs of ci.yml that only summarise their `needs`: a starved need turns them into a
+# `failure` with no annotation of their own, which is not a second red (run 51309209216,
+# `changes` never placed, `verdict` red). Only a failure is set aside: a cancelled one is
+# judged like any other job. A real red behind a summary is still in the list itself.
+drop_derived() { jq '[.[] | select((.conclusion == "failure" and (.name == "verdict" or .name == "check" or .name == "unit")) | not)]'; }
+
 main() {
-  local run_id=$1 run attempt branch event conclusion workflow latest jobs red ids id msg
+  local run_id=$1 run attempt branch event conclusion workflow latest jobs red own ids id msg
   run=$(gh_api "actions/runs/$run_id")
   conclusion=$(jq -r '.conclusion' <<<"$run")
   attempt=$(jq -r '.run_attempt' <<<"$run")
@@ -46,7 +52,10 @@ main() {
   # Only GitHub's own annotation tells starvation apart: a human cancel ("The run was
   # canceled by @...") has the same shape (no runner, no step) and must stay cancelled.
   # Failures first, so a real red stops at the first call.
-  ids=$(jq -r 'sort_by(.conclusion == "cancelled") | .[].id' <<<"$red")
+  own=$(drop_derived <<<"$red")
+  # Summaries alone are a red nobody starved: at least one job must carry the annotation.
+  if [ "$(jq length <<<"$own")" = 0 ]; then echo "run $run_id: only summary jobs are red: no re-run"; return 0; fi
+  ids=$(jq -r 'sort_by(.conclusion == "cancelled") | .[].id' <<<"$own")
   for id in $ids; do
     msg=$(gh_api "check-runs/$id/annotations" | jq -r '[.[].message] | join(" ")')
     case "$msg" in
@@ -55,7 +64,7 @@ main() {
     esac
   done
 
-  echo "run $run_id: $(jq -r '[.[].name] | join(", ")' <<<"$red") never got a runner: re-running"
+  echo "run $run_id: $(jq -r '[.[].name] | join(", ")' <<<"$own") never got a runner: re-running"
   gh_api_rerun "$run_id"
 }
 
