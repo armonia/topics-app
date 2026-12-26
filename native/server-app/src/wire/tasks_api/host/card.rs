@@ -19,6 +19,7 @@ use topics_server_tasks_api::{Answer, PortError};
 use topics_server_worktrees::api::{branch_status_from_repo, commit_is_ancestor, list_repo_worktrees, BranchStatus, WorktreeManager};
 
 use super::{block, board_path, git, not_wired, read, Env};
+use crate::wire::landing::LandingDesk;
 
 #[derive(Clone)]
 struct Worktree {
@@ -208,12 +209,23 @@ fn project_path(env: &Env, project_id: &str) -> Option<String> {
     row.flatten().flatten().filter(|p| !p.is_empty())
 }
 
-/// `taskBranchStatus`: the branch against main, read by content; `null` when
-/// there is no branch worktree to protect.
+/// `taskBranchStatus`: the branch against main, read by content, then its merged pull
+/// request; `null` when there is no branch worktree to protect.
 pub(super) fn branch_status(env: &Env, task_id: &str) -> Value {
     let Some(wt) = branch_worktree(env, task_id) else { return Value::Null };
     let (Some(branch), Some(repo)) = (wt.branch.filter(|b| !b.is_empty()), project_path(env, &wt.project_id)) else { return Value::Null };
-    json!(branch_status_from_repo(Path::new(&repo), Some(&branch), "main"))
+    match env.app.services.find::<LandingDesk>() {
+        Some(desk) => json!(desk.merged_branches.status(&desk.host, Path::new(&repo), Some(&branch))),
+        None => json!(branch_status_from_repo(Path::new(&repo), Some(&branch), "main")),
+    }
+}
+
+/// `taskMergedPrNote`: the files that differ from the card's merged pull request,
+/// after `branch_status` said `unmerged`.
+pub(super) fn merged_pr_note(env: &Env, task_id: &str) -> Value {
+    let Some(wt) = of_task(env, task_id) else { return Value::Null };
+    let (Some(repo), Some(desk)) = (project_path(env, &wt.project_id), env.app.services.find::<LandingDesk>()) else { return Value::Null };
+    json!(desk.merged_branches.note(Path::new(&repo), wt.branch.as_deref()))
 }
 
 /// `deleteTaskWorktree`: worktree, branch and row, through the manager.

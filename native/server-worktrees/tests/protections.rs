@@ -227,6 +227,9 @@ impl CleanupPorts for Host {
     fn branch_status(&self, _: &GcWorktree) -> Result<BranchState, String> {
         Ok(self.branch)
     }
+    fn merged_pr_note(&self, _: &GcWorktree) -> Option<String> {
+        None
+    }
     fn head_status(&self, _: &GcWorktree) -> Result<BranchState, String> {
         Ok(self.branch)
     }

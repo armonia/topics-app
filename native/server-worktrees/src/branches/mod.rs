@@ -7,6 +7,8 @@ pub mod driver;
 mod finished;
 mod integration;
 mod inventory;
+mod merged_pr_files;
+mod merged_pr_index;
 mod node_checkout;
 mod node_plant;
 mod on_origin;
@@ -22,6 +24,9 @@ pub use custody::{custody_ref_name, guard_branch_delete, worktree_has_uncommitte
 pub use finished::*;
 pub use integration::integration_branch;
 pub use inventory::*;
+pub(crate) use merged_pr_files::short;
+pub use merged_pr_files::{check_merged_pr, difference_note, MergedBranchReader, MergedPrDifference, MergedPrVerdict, MergedPull};
+pub use merged_pr_index::{MergedPrIndex, MergedPullsByBranch};
 pub use node_checkout::*;
 pub use node_plant::*;
 pub use on_origin::*;

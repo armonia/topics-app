@@ -164,9 +164,10 @@ pub fn resolve_commit(repo: &Path, reference: &str) -> Option<String> {
     (sha.len() == 40 && is_object_id(sha)).then(|| sha.to_owned())
 }
 
-/// The paths of a `diff --name-only -z`, as pathspecs taken to the letter.
+/// The paths of a `diff --name-only -z`, as pathspecs taken to the letter from the
+/// root of the repository: the project may be a subfolder.
 fn literal_paths(diff: &str) -> Vec<String> {
-    diff.split('\0').filter(|p| !p.is_empty()).map(|p| format!(":(literal){p}")).collect()
+    diff.split('\0').filter(|p| !p.is_empty()).map(|p| format!(":(top,literal){p}")).collect()
 }
 
 /// `git -c core.precomposeunicode=false <args> -- <paths>`: macOS would compare
@@ -176,7 +177,7 @@ fn on_literal(args: &[&str], paths: &[String]) -> Vec<String> {
     head.chain(paths.iter().cloned()).collect()
 }
 
-fn literal_git(repo: &Path, args: &[&str], paths: &[String]) -> crate::api::GitResult {
+pub(super) fn literal_git(repo: &Path, args: &[&str], paths: &[String]) -> crate::api::GitResult {
     let args = on_literal(args, paths);
     git(repo, &args.iter().map(String::as_str).collect::<Vec<_>>())
 }

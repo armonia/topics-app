@@ -86,6 +86,30 @@ pub fn call(name: &str, args: &Value) -> Option<Value> {
             json!(worktree_has_uncommitted(Path::new(text("absPath")), fallback))
         }
 
+        "checkMergedPr" => {
+            let fetch = || drop(git(at, &["fetch", "--quiet", "--no-tags", "origin"]));
+            let verdict = check_merged_pr(at, branch, &read::<MergedPull>(&args["pulls"]), &fetch);
+            let note = if let MergedPrVerdict::Differs(difference) = &verdict { Some(difference_note(difference)) } else { None };
+            json!({ "verdict": verdict, "note": note })
+        }
+        // One index over several reads; each read gives the pages GitHub holds then.
+        "mergedPrIndex" => {
+            let index = MergedPrIndex::default();
+            let read_once = |pages: &Value| {
+                let asked = std::cell::RefCell::new(Vec::new());
+                let got = index.read("o/r", &|argv| {
+                    let page: usize = argv[2].rsplit('=').next().and_then(|n| n.parse().ok()).unwrap_or(0);
+                    asked.borrow_mut().push(page);
+                    match pages.as_array() {
+                        Some(pages) => crate::api::GitResult { code: 0, stdout: list(&pages.get(page - 1).cloned().unwrap_or_default()).join("\n"), stderr: String::new() },
+                        None => crate::api::GitResult { code: 1, stdout: String::new(), stderr: "rate limit".into() },
+                    }
+                });
+                let found = |pulls: &Vec<MergedPull>| pulls.iter().map(|p| json!([p.number, p.merge_commit, p.head_ref_oid, p.into_default])).collect::<Vec<_>>();
+                json!({ "asked": asked.into_inner(), "found": got.map(|all| all.iter().map(|(b, pulls)| (b.clone(), json!(found(pulls)))).collect::<serde_json::Map<_, _>>()).map_err(|e| json!({ "error": e })).unwrap_or_else(|e| [("error".to_owned(), e)].into_iter().collect()) })
+            };
+            args["reads"].as_array().into_iter().flatten().map(read_once).collect()
+        }
         "integrationBranch" => json!(integration_branch(at)),
         "resolveMainRef" => json!(resolve_main_ref(at)),
         "commitIsIn" => json!(commit_is_in(at, text("commit"), main_ref)),

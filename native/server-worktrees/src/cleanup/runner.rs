@@ -16,6 +16,7 @@ use super::gate::{CleanupGate, CleanupRoad, GateOptions};
 use super::saved::CleanupFolder;
 use super::gc_mode::GcMode;
 use super::head_status::{head_is_on_branch, head_status_of_checkout};
+use super::leftover_branches::{LeftoverBranch, LeftoverPass};
 use super::holders::{Seen, LIVE_SESSION_REASON};
 use super::notice::{abandon_notice_from_repo, Delivery, TaskFate};
 use super::passes::*;
@@ -26,7 +27,7 @@ use super::root_pass::*;
 use super::salvage::{only_in_folder, salvage_refused};
 use super::slim::*;
 use super::sweep::{sweep_worktrees, SweepSummary};
-use crate::branches::{branch_status_from_repo, BranchStatus};
+use crate::branches::{branch_status_from_repo, BranchStatus, MergedBranchReader};
 use crate::lifecycle::{plan_over_cap, CapRow};
 use crate::ports::*;
 
@@ -111,6 +112,10 @@ pub struct GcRunSummary {
     /// The pass only worked out the plan: nothing was removed.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub list_only: bool,
+    /// Branches with no worktree whose merged pull request holds them: deleted, or in
+    /// a list-only pass the ones that would be.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub leftover_branches: Option<Vec<String>>,
 }
 
 pub struct GcRunner {
@@ -128,6 +133,8 @@ pub struct GcRunner {
     failed: Mutex<HashMap<String, (u32, i64)>>,
     pass: Flight<Option<GcRunSummary>>,
     cap: Flight<usize>,
+    merged_branches: MergedBranchReader,
+    leftover: LeftoverPass,
 }
 
 impl GcRunner {
@@ -161,6 +168,8 @@ impl GcRunner {
             failed: Mutex::default(),
             pass: Flight::new(),
             cap: Flight::new(),
+            merged_branches: MergedBranchReader::default(),
+            leftover: LeftoverPass::default(),
         }
     }
 
@@ -505,11 +514,12 @@ impl GcRunner {
         self.gate.begin();
         if settings.list_only {
             let plan = self.preview(false)?;
-            let listed = list_only_summary(&plan, &|line| self.host.log(line));
+            let mut listed = list_only_summary(&plan, &|line| self.host.log(line));
             self.gate.report(&listed.sweep.kept_reasons, &[]);
             if settings.first_round && !plan.entries.is_empty() {
                 self.host.announce(&planned_to_go(&plan));
             }
+            listed.leftover_branches = Some(self.leftover_branches(GcMode::List)?.into_iter().map(|b| b.branch).collect());
             return Ok(listed);
         }
         self.refresh_holders();
@@ -526,7 +536,17 @@ impl GcRunner {
         };
         let capped = Some(self.enforce_cap(None));
         self.gate.report(&sweep.kept_reasons, &[]);
-        Ok(GcRunSummary { sweep, root, foreign_removed, capped, list_only: false })
+        // Read again: a `list` written while the round ran holds here too.
+        let mode = self.gate.mode();
+        let branches = self.leftover_branches(mode)?;
+        // Only `remove` deletes a branch: elsewhere the pass has just logged what would go.
+        let leftover_branches = (mode == GcMode::Remove).then(|| branches.into_iter().map(|b| b.branch).collect());
+        Ok(GcRunSummary { sweep, root, foreign_removed, capped, list_only: false, leftover_branches })
+    }
+
+    /// The pass over the branches with no worktree.
+    fn leftover_branches(&self, mode: GcMode) -> Result<Vec<LeftoverBranch>, String> {
+        self.leftover.run(&*self.host, &self.db, mode, self.clock)
     }
 
     fn cap_pass(&self, project_id: Option<&str>) -> Result<usize, String> {
@@ -635,12 +655,19 @@ impl GcRunner {
             }
         }
         over_cap.retain(|o| o.count > o.max);
-        Ok(GcPlan { entries, scan_ms, over_cap, settings })
+        // Asked with the weights, that is by somebody who opened the list: the first read
+        // of the pull requests is slow.
+        let branches = if weigh { Some(self.leftover_branches(GcMode::List)?) } else { None };
+        Ok(GcPlan { entries, scan_ms, over_cap, settings, branches })
     }
 }
 
 fn branch_state(repo: &Path, branch: &str) -> BranchState {
-    match branch_status_from_repo(repo, Some(branch), "main") {
+    state_of(branch_status_from_repo(repo, Some(branch), "main"))
+}
+
+fn state_of(status: BranchStatus) -> BranchState {
+    match status {
         BranchStatus::Gone => BranchState::Gone,
         BranchStatus::Merged => BranchState::Merged,
         BranchStatus::Unmerged => BranchState::Unmerged,
@@ -736,9 +763,12 @@ impl CleanupPorts for PassHost<'_> {
         let r = self.runner;
         let Some(repo) = r.repo_of(&wt.project_id) else { return Ok(BranchState::Gone) };
         let Some(branch) = wt.branch_name.as_deref().filter(|b| !b.is_empty()) else { return Ok(BranchState::Gone) };
-        let status = branch_state(&repo, branch);
+        let status = state_of(r.merged_branches.status(&*r.host, &repo, Some(branch)));
         let off_branch = status != BranchState::Unmerged && holds_work_off_branch(&*r.ports, wt, &repo);
         Ok(if off_branch { BranchState::Unmerged } else { status })
+    }
+    fn merged_pr_note(&self, wt: &GcWorktree) -> Option<String> {
+        self.runner.merged_branches.note(&self.runner.repo_of(&wt.project_id)?, wt.branch_name.as_deref())
     }
     fn head_status(&self, wt: &GcWorktree) -> Result<BranchState, String> {
         let repo = self.runner.repo_of(&wt.project_id);
