@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 use topics_server_core::js::iso_time;
 
+use super::freeze_screen::passes_screen;
 use super::agent_tool_children::{
     allowed_groups, contains_agent_cli, descendant_pids, guard_set, parse_lstart, record_claims_process, tool_roots, Group, GuardRoles,
     Pids, PsRow, ToolRoot, ToolRootKind,
@@ -231,14 +232,6 @@ pub struct SwapFreezer {
 
 fn guard_roles_for(world: &dyn FreezerWorld, rows: &[PsRow]) -> GuardRoles {
     GuardRoles { native_root_pids: world.natives().iter().map(|n| n.pid).collect(), ..world.guard_roles(rows) }
-}
-
-/// No agent CLI, nothing guarded and nobody from outside connected.
-fn passes_screen(world: &mut dyn FreezerWorld, table: &[PsRow], guard: &Pids, tree: &[i64]) -> bool {
-    contains_agent_cli(table, tree).is_none()
-        && !tree.iter().any(|p| guard.contains(p))
-        && !allowed_groups(table, tree, guard).iter().any(|g| g.members.iter().any(|p| guard.contains(p)))
-        && world.outside_peers(tree).is_some_and(|p| p.is_empty())
 }
 
 impl Default for SwapFreezer {
