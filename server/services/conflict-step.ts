@@ -193,9 +193,10 @@ export function createConflictStep(deps: ConflictStepDeps) {
   function exhaust(task: Task, files: readonly string[], after = `dopo ${MAX_CONFLICT_ROUNDS} giri`): ConflictPlan { // allow-italian: user-facing board comment
     const commit = task.deliveryCommit!;
     markConflictForPerson(db, task.id, commit);
+    // Every time, a land asked again on the same stuck commit too: left in place, the sweep queues it forever.
+    svc.setLandIntent({ taskId: task.id, who: null });
     if (!sameCommit(stuckConflictCommit(db, task.id), commit)) {
       write(db, task.id, "conflict_exhausted", commit);
-      svc.setLandIntent({ taskId: task.id, who: null });
       say(task.id, `${STUCK_NOTE} c'è ancora ${after}.${files.length ? ` File: ${files.slice(0, 20).join(", ")}.` : ""} Tocca a: una persona.`, STUCK_NOTE); // allow-italian: user-facing board comment
     }
     return { kind: "exhausted" };
