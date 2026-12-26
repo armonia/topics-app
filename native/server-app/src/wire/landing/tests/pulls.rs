@@ -3,7 +3,7 @@
 //! scripts: `origin` is a bare repository on disk.
 
 use super::*;
-use super::passes::{dispatcher, green_card, review, delivering, status_of_card, LANDS, STAYS};
+use super::passes::{cleared_row, dispatcher, green_card, review, delivering, status_of_card, LANDS, STAYS};
 
 /// `repo` published: its `origin` reads as `ssh://git@github.com/o/r.git` and is the
 /// bare repository returned.
@@ -143,11 +143,12 @@ async fn a_card_on_a_github_repository_lands_through_its_pull_request() {
 fn ci_board(app: &Arc<App>, repo: &Path, mode: &str) {
     let mode = if mode == "after" { 2 } else { 1 };
     green_card(app, repo);
+    let cleared = cleared_row(&git(repo, &["rev-parse", "topics/card"]));
     sql(
         app,
         format!(
             r#"UPDATE board_settings SET review_checks = '[{{"name":"t","cmd":"github-ci: unit"}}]';
-               UPDATE tasks SET checks_json = '[{{"name":"t","cmd":"github-ci: unit","ok":true}}]' WHERE id = 't1';
+               UPDATE tasks SET checks_json = '[{{"name":"t","cmd":"github-ci: unit","ok":true}},{cleared}]' WHERE id = 't1';
                INSERT INTO board_workflow_rules (scope, ci_phase, updated_at) VALUES ('*', {mode}, 'x');"#
         ),
     );

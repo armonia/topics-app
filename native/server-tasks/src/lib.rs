@@ -5,6 +5,7 @@
 //! other parts of the server: [`ports`].
 
 pub mod api;
+pub mod bounce_rounds;
 pub mod fake;
 #[doc(hidden)]
 pub mod parity;
@@ -14,6 +15,7 @@ pub mod reconciler;
 pub mod rows;
 mod service;
 pub mod side;
+pub mod step_log;
 
 pub use api::*;
 pub use topics_server_core::rusqlite;

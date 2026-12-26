@@ -241,6 +241,7 @@ impl TaskBoard for Cards {
             description: description.as_deref(),
             actor: "human",
             by: Some(by.as_str()).filter(|b| !b.is_empty()),
+            reason: None,
         };
         let outcome = self.0.side(|db| Ok(cap_review_bounce(host.as_ref(), db, &bounce))).ok_or("database")??;
         Ok(match outcome {

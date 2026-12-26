@@ -7,6 +7,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use super::{Output, QueuedPullRequest, RequeueFacts};
+use crate::conflict::git::BranchHead;
 use crate::api::CommitStatus;
 use crate::auto_merge::{AutoLandBoard, AutoLandCard, LandSkipCode, StaticGateVerdict, TaskMergeTarget};
 
@@ -421,6 +422,14 @@ pub trait AutoLandDeps: Send + Sync {
     fn note_stale_checks(&self, _task_id: &str, _checks_commit: Option<&str>, _delivery_commit: &str) -> Answer<()> {
         Ok(())
     }
+    /// The current head of the delivered branch: a verdict speaks of one commit only.
+    fn head(&self, _task_id: &str) -> Answer<BranchHead> {
+        Ok(BranchHead::Unknown)
+    }
+    /// The branch moved past the delivery: it is read again, to be measured and reviewed.
+    fn head_moved(&self, _task_id: &str) {}
+    /// This commit passed the card's own rules but touches what a person must look at.
+    fn left_to_person(&self, _task_id: &str, _commit: &str) {}
     /// What the delivery changes at `commit`; `None` = unknown, and nothing lands.
     fn files(&self, _task_id: &str, _commit: &str) -> Answer<Option<Vec<String>>> {
         Ok(None)

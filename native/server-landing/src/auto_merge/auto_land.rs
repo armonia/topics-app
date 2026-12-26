@@ -14,6 +14,7 @@ use super::text::head;
 use super::verdict::{auto_land_verdict, STALE_CHECKS_REASON};
 use super::words::AUTO_LANDED;
 use crate::api::{same_commit, touches_server};
+use crate::conflict::git::BranchHead;
 use crate::ports::{Answer, AutoLandDeps, BeforeMerge, StallCounter, StallRound, ThreadRules};
 
 #[derive(Clone, Copy, Debug)]
@@ -112,6 +113,15 @@ impl AutoLander {
         if let Some(expected) = expected.filter(|e| !same_commit(Some(e), Some(&commit))) {
             return Err(format!("the card moved to another commit ({} -> {}): it starts again from the new one", head(expected, 8), head(&commit, 8)));
         }
+        match deps.head(task_id) {
+            Ok(BranchHead::Unknown) => {}
+            Ok(BranchHead::At(at)) if same_commit(Some(&at), Some(&commit)) => {}
+            Ok(BranchHead::At(at)) => {
+                deps.head_moved(task_id);
+                return Err(format!("the branch has a new head ({}) with no verdict and no checks of its own", head(&at, 8)));
+            }
+            Ok(BranchHead::Unreadable) | Err(_) => return Err("the head of the branch could not be read".into()),
+        }
         // A land that cannot say what it changes does not happen.
         let Ok(Some(files)) = deps.files(task_id, &commit) else { return Err("the files of the delivery could not be read".into()) };
         let Ok(extra) = deps.person_paths(project_id) else { return Err("the board's paths a person must look at could not be read".into()) };
@@ -126,6 +136,7 @@ impl AutoLander {
         // A delegated ok lifts ONLY the interface: security, money and the judge stay a person's.
         let only_interface = reading.files.iter().all(|f| person_place(f, &extra).as_deref() == Some("interface") && !judged.contains(f));
         if reading.tier == DeliveryTier::Person && !(delegated && only_interface) {
+            deps.left_to_person(task_id, &commit);
             let shown = reading.files.iter().take(3).map(String::as_str).collect::<Vec<_>>().join(", ");
             return Err(format!("the delivery touches what a person must look at ({shown})"));
         }

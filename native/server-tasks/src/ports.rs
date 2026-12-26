@@ -151,7 +151,9 @@ pub trait StatusPorts: Clock {
     fn open_review_thread(&self, db: &Connection, card: &Value);
     /// `capReviewBounce` (`tasks/review-bounce.ts`) for a root card leaving review:
     /// `None` when the patch stands. It also drops the land intent when it refuses.
-    fn cap_review_bounce(&self, db: &Connection, task_id: &str, row: &Value, status: &str, description: &str, actor: &str, by: &str) -> Option<BounceCap>;
+    /// `reason`: the sender's words, when the door has them.
+    #[allow(clippy::too_many_arguments)]
+    fn cap_review_bounce(&self, db: &Connection, task_id: &str, row: &Value, status: &str, description: &str, actor: &str, by: &str, reason: Option<&str>) -> Option<BounceCap>;
 
     // Other slices.
     /// `unansweredFeedback(collectFeedback(db, taskId), summary)` (landing slice):

@@ -5,6 +5,7 @@
 
 pub mod api;
 pub mod auto_merge;
+pub mod conflict;
 pub mod flow;
 pub mod github;
 pub mod history;

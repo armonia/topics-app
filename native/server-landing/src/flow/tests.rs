@@ -136,8 +136,9 @@ fn a_recheck_that_stops_or_breaks_stops_the_merge() {
 /// refusal the same card reaches the merge.
 #[test]
 fn what_the_host_refuses_the_automatic_land_never_merges() {
-    let merged_times = |refusal: Value| {
-        let invisible = json!({ "labels": [{ "label": "invisibile" }] });
+    let reviewed = json!([{ "name": "unit", "cmd": "bun test", "ok": true }, { "name": "review", "cmd": "scheduled-review:a1a1a1a1", "ok": true }]);
+    let merged_times = |refusal: Value, checks: Value| {
+        let invisible = json!({ "labels": [{ "label": "invisibile" }], "checks": checks });
         let c = case(invisible, json!({ "files": [["docs/note.md"]], "landRefusal": [refusal] }), json!({}));
         c.flow.auto_lander().unwrap().try_land("p1", "t1", false).unwrap();
         let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
@@ -146,8 +147,9 @@ fn what_the_host_refuses_the_automatic_land_never_merges() {
         }
         c.called("tryMerge")
     };
-    assert_eq!(merged_times(Value::Null), 1);
-    assert_eq!(merged_times(json!("not wired: the host cannot merge this one")), 0);
+    assert_eq!(merged_times(Value::Null, reviewed.clone()), 1);
+    assert_eq!(merged_times(Value::Null, json!([{ "name": "unit", "cmd": "bun test", "ok": true }])), 0, "nobody but its author saw it");
+    assert_eq!(merged_times(json!("not wired: the host cannot merge this one"), reviewed), 0);
 }
 
 #[test]

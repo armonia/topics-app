@@ -327,6 +327,16 @@ pub trait FlowHost: Send + Sync {
     fn commits_since(&self, cwd: &str, since: &str) -> Option<Vec<crate::github::same_red_redelivery::CommitFiles>>;
 }
 
+/// What became of a decided land that goes back to the CI phase.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CiReturn {
+    /// In the phase, with the automatic land, with a person or already closed.
+    Taken,
+    /// The guards passed and the board has no phase: the caller lands.
+    Land,
+    No,
+}
+
 /// `tasks-ci-phase.ts` (the review card).
 pub trait FlowCiPhase: Send + Sync {
     /// The ticket of a board that lands first and measures after.
@@ -342,6 +352,8 @@ pub trait FlowCiPhase: Send + Sync {
     fn landed_on_main(&self, card: &Card) -> bool;
     fn bounce_with_reason(&self, project_id: &str, task_id: &str, reason: &str, as_what: &str) -> bool;
     fn return_to_ci_phase(&self, project_id: &str, task_id: &str);
+    /// The same, for a caller that lands by itself on a board with no CI phase.
+    fn return_or_land(&self, project_id: &str, task_id: &str) -> Result<CiReturn, String>;
     fn red_comment_of(&self, task_id: &str) -> Result<Option<String>, String>;
     fn sweep_after_land(&self);
 }

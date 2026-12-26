@@ -151,7 +151,7 @@ impl Realignment<'_> {
                     format!("il ramo '{branch}' è indietro di {behind} commit su '{base}' e riportare main dentro il ramo non è nemmeno partito (nessun file in conflitto): {}", said(&merge, 300, "git merge fallito")), // allow-italian: shown on the card
                 ));
             }
-            let conflict = AutoMergeResult::Conflict { branch: branch.to_owned(), conflict_files: None, realign_conflict: Some(RealignConflict { behind, files }) };
+            let conflict = AutoMergeResult::Conflict { branch: branch.to_owned(), conflict_files: None, merge_conflict_files: None, realign_conflict: Some(RealignConflict { behind, files }) };
             return Ok(RealignRun { blocked: Some(conflict), ..RealignRun::default() });
         }
         self.refresh_manifest(cwd)?;
