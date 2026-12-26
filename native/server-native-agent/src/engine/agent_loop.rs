@@ -315,6 +315,9 @@ impl Turn<'_> {
         let veto = if allowed && !route_hooked { self.hook("pre-tool", tool.clone()).await } else { None };
         let child_denied =
             name != TOOL_SEARCH_NAME && options.allow_tool.as_ref().is_some_and(|allow| !allow(&name));
+        // Read what the call would create BEFORE it runs: what is already there is not the turn's.
+        let ran = veto.as_ref().filter(|v| v.ok).and_then(|v| v.updated_input.as_ref()).unwrap_or(&input);
+        let absent = if allowed { deps.watch_turn_creations(&name, ran, workspace) } else { Vec::new() };
         let mut out = if child_denied {
             ToolResult::error(format!("tool not available to this sub-agent: {name}"))
         } else if let ToolDecision::Deny { reason } = verdict {
@@ -348,7 +351,7 @@ impl Turn<'_> {
             }
         }
         if out.is_error != Some(true) {
-            deps.record_turn_created_paths(&mut scope.created_paths, &name, &input, workspace);
+            deps.record_turn_created_paths(&mut scope.created_paths, absent);
         }
         self.emit("onToolResult", vec![id.into(), out.content.clone().into(), out.is_error.into()]);
         out

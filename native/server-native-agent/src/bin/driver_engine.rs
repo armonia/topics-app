@@ -3,7 +3,6 @@
 //! outside the engine (`{"call":..}` answered by `{"ret":..}`), so the parity
 //! test compares the engine alone. It listens on nothing.
 
-use std::collections::HashSet;
 use std::io::{BufRead, Write};
 use std::sync::Arc;
 
@@ -215,9 +214,6 @@ impl AgentDeps for Rpc {
             None if v["allow"] == true => ToolDecision::Allow,
             None => ToolDecision::Deny { reason: "no verdict".into() },
         }
-    }
-    fn record_turn_created_paths(&self, _: &mut HashSet<String>, tool: &str, input: &Map<String, Value>, workspace: &str) {
-        call("recordTurnCreatedPaths", json!([tool, input, workspace]));
     }
 }
 

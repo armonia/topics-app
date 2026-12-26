@@ -30,6 +30,9 @@ export const HOSTILE: string[] = [
   "pkill -f foo -P 1", "sudo pkill foo -P 1", "echo $(pgrep -f x -P 1)", "killall node -u 1", "pkill -- -x", "pkill -fP 1 x -9",
   "git reset --hard", "git push -f", "git push --force-with-lease", "git push x\n-f", "git rm -f x", "git rm x --force", "dd if=a", "mkfs /dev/x", "echo > /dev/disk2", "chmod -R 777 /", "git branch -D x", "git clean -xfd",
   "mkdir -p /tmp/a b; rm -rf b", "git worktree add ../wt x && rm -rf ../wt",
+  "find . -delete", "find -L /tmp/x -delete", "find . -empty -delete", "find . -empty -o -delete", "find . -type f -exec rm {} +", "find /tmp/x -execdir rm -f {} \;", "find . -exec git clean -f \;", "find . -exec mv {} /tmp \;",
+  "git clean -d -f", "git clean --force -d", "git -C . clean -fd", "git clean -nf", "git reset -q --hard", "git -C . reset --hard", "git checkout -- .", "git checkout -f main", "git switch --discard-changes x", "git restore .", "git restore --staged .", "git stash && git stash clear", "git stash drop",
+  "ln -s . /tmp/l && rm -rf /tmp/l/src", "mv src /tmp/x && rm -rf /tmp/x", "mv -t /tmp src && rm -rf /tmp/src", "ln -sfn src /tmp/l; rm -r /tmp/l/", "cat .topics-secrets/x", "cd .topics-secrets && ls", "grep -r x --exclude-dir=.topics-secrets .", "cat ~/.topics-*/a",
 ];
 
 /** Nesting and length: a panic or a stack overflow here is a bug. */

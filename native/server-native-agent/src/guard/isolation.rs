@@ -51,6 +51,10 @@ async fn adopt_idle_checkout(path: &str, production_root: &str, ports: &dyn Chat
         if ports.is_live(name) || ports.last_claim(name) > since {
             continue;
         }
+        // Onto an existing folder git would move the checkout INSIDE it.
+        if Path::new(path).exists() {
+            continue;
+        }
         if ports.git(&repo, &["worktree", "move", &from, path]).await.0 != 0 {
             continue;
         }
@@ -63,6 +67,59 @@ async fn adopt_idle_checkout(path: &str, production_root: &str, ports: &dyn Chat
         ports.git(&repo, &["worktree", "move", path, &from]).await;
     }
     false
+}
+
+/// A folder name the chat checkouts use (`scratchId`).
+fn is_checkout_id(name: &str) -> bool {
+    name.len() == 16 && name.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// The first `{path}.aside-{n}` nothing sits at.
+fn aside_path(path: &str) -> String {
+    let mut n = 1;
+    while Path::new(&format!("{path}.aside-{n}")).exists() {
+        n += 1;
+    }
+    format!("{path}.aside-{n}")
+}
+
+/// The checkouts directly inside `dir`: folder name and repository.
+fn worktrees_inside(dir: &str, ports: &dyn ChatCheckouts) -> Vec<(String, String)> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut names: Vec<String> = entries.filter_map(|e| e.ok().map(|e| e.file_name().to_string_lossy().into_owned())).collect();
+    names.sort();
+    names.into_iter().filter_map(|name| ports.worktree_repo_of(&js::join(&[dir, &name])).map(|repo| (name, repo))).collect()
+}
+
+/// Frees `path`, which holds something that is not a checkout (a tool recreated
+/// it after a removal). Nothing is deleted: a chat checkout moved in by mistake
+/// goes back to its own folder (or beside it), with its uncommitted work; what
+/// is left is renamed aside, and the registrations of any checkout still in it
+/// are repaired.
+async fn free_taken_path(path: &str, ports: &dyn ChatCheckouts) -> Result<(), String> {
+    if !Path::new(path).exists() {
+        return Ok(());
+    }
+    let own = js::basename(path);
+    for (name, repo) in worktrees_inside(path, ports) {
+        if !is_checkout_id(&name) || name == own {
+            continue;
+        }
+        let _lock = ports.lock(&name).await;
+        let home = js::join(&[&js::dirname(path), &name]);
+        let back = if Path::new(&home).exists() { aside_path(&home) } else { home };
+        // A refusal (a locked worktree) leaves it inside: it then goes aside with the folder.
+        ports.git(&repo, &["worktree", "move", &js::join(&[path, &name]), &back]).await;
+    }
+    if std::fs::remove_dir(path).is_ok() {
+        return Ok(());
+    }
+    let aside = aside_path(path);
+    std::fs::rename(path, &aside).map_err(|e| format!("{path} could not be set aside: {e}"))?;
+    for (name, repo) in worktrees_inside(&aside, ports) {
+        ports.git(&repo, &["worktree", "repair", &js::join(&[&aside, &name])]).await;
+    }
+    Ok(())
 }
 
 /// Where a session bound to the production checkout works; `None` elsewhere.
@@ -101,6 +158,7 @@ pub async fn ensure_isolated_workspace(
     if has_git(&path) {
         return Ok(Some(path));
     }
+    free_taken_path(&path, ports).await?;
     if adopt_idle_checkout(&path, production, ports, topics_server_core::js::now_ms()).await {
         return Ok(Some(path));
     }

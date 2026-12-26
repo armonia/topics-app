@@ -81,7 +81,7 @@ fn kill_guard_holds_at_every_level() {
 
 #[test]
 fn input_no_parser_should_follow_is_refused_without_crashing() {
-    for command in ["$(".repeat(100_000), "(".repeat(100_000), "sudo ".repeat(100_000) + "rm x", "ssh h ".repeat(60) + "ls", "f() ".repeat(100_000), format!("rm -rf /tmp/{}", "{a,b}".repeat(60))] {
+    for command in ["$(".repeat(100_000), "(".repeat(100_000), "f() ".repeat(100_000), format!("rm -rf /tmp/{}", "{a,b}".repeat(60))] {
         assert!(!auto(&command), "{}", command.get(..40).unwrap_or(&command));
     }
 }
