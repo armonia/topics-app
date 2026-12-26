@@ -137,3 +137,17 @@ is the one that reads the switch (`launchctl kickstart -k
 gui/$(id -u)/com.armonia.topics-server` on macOS, `systemctl restart
 topics.service` on Linux). Read `openspec/changes/server-on-rust/before-switch-on.md`
 first: what is listed there as not ported does not answer without Bun.
+
+## Administrator rights from the chat (CHAT-RUN-06, without Bun only)
+
+Once per machine, with the person's password:
+
+| system | install | then |
+| --- | --- | --- |
+| Linux | `sudo sh scripts/install-askpass.sh <topics-askpass>` | the password is typed under the run |
+| macOS | `sudo sh services/admin-mac/install.sh` (**not yet tried on a Mac**) | macOS asks Touch ID, showing the command |
+| Windows | none | "Open in terminal" |
+
+Without it a `sudo` of a run fails and the chat says to use the terminal.
+`cargo build` makes `topics-askpass` beside the server; packaging it with the
+app is not done. Spec: `openspec/specs/chat/CHAT-RUN-06.md`.
