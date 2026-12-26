@@ -272,7 +272,7 @@ impl Scanner<'_> {
     }
 }
 
-fn fileName(path: &str) -> &str {
+fn file_name(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
 }
 
@@ -328,7 +328,7 @@ fn blank_spans(chars: &[char]) -> Result<Vec<Span>, Unreadable> {
     }
     let Scanner { cmds, heredocs, .. } = scanner;
     let at: Vec<Option<usize>> = cmds.iter().map(|c| program_at(&c.words)).collect();
-    let name: Vec<&str> = cmds.iter().zip(&at).map(|(c, at)| at.map_or("", |i| fileName(&c.words[i].value))).collect();
+    let name: Vec<&str> = cmds.iter().zip(&at).map(|(c, at)| at.map_or("", |i| file_name(&c.words[i].value))).collect();
     if name.contains(&"case") {
         return Err(Unreadable);
     }
@@ -342,8 +342,8 @@ fn blank_spans(chars: &[char]) -> Result<Vec<Span>, Unreadable> {
             files.extend(cmds[i].words[after..].iter().map(|w| w.value.as_str()).filter(|v| !v.starts_with('-')));
         }
         files.retain(|f| !f.starts_with("/dev/"));
-        let files: Vec<&str> = files.into_iter().map(fileName).filter(|f| !f.is_empty()).collect();
-        let names = |w: &Word| w.value.split([' ', '\t', '\n', ';', '&', '|', '(', ')', '=']).any(|t| files.contains(&fileName(t)));
+        let files: Vec<&str> = files.into_iter().map(file_name).filter(|f| !f.is_empty()).collect();
+        let names = |w: &Word| w.value.split([' ', '\t', '\n', ';', '&', '|', '(', ')', '=']).any(|t| files.contains(&file_name(t)));
         !files.is_empty() && cmds.iter().zip(&reads).any(|(c, reads)| !reads && c.words.iter().any(names))
     };
     let mut inert: Vec<bool> = Vec::with_capacity(cmds.len());
