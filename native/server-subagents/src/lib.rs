@@ -100,8 +100,20 @@ pub struct Launcher<'a> {
     pub fallback_cwd: Option<&'a str>,
 }
 
+/// The worktree made for one isolated child.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Checkout {
+    pub worktree_id: String,
+    pub path: String,
+    pub branch: Option<String>,
+    /// The checkout of the project it belongs to.
+    pub project_path: Option<String>,
+}
+
 /// The neighbours of the server the sub-agents ask.
 pub trait Server: Send + Sync {
+    /// `resolveAgentProject` over the folders, most specific first, then `createAgentWorktree`: ready, or refused.
+    fn isolated_checkout(&self, candidates: Vec<String>) -> Pending<'_, Result<Checkout, Refusal>>;
     /// `turnGate` for an automation (`agent-spawn`, `child-send`) of the launcher's project.
     fn launch_gate(&self, source: &str, who: &Launcher<'_>, target_folder: Option<&str>) -> Gate;
     /// `turnGate` of the project the folder belongs to, on its own.
