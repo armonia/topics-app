@@ -36,8 +36,10 @@ binario.
   migrazioni per nome. Rust apre il file di Bun, poi Bun lo riapre.
 - `/__daemon/idle` e `restart-when-idle` rispondono senza Bun, e il processo si
   chiude pulito.
-- Contratto senza Bun: 1744 verdi, 102 rossi. 92 sono ganci di prova
-  (`s6-test`), 10 sono veri (riga 4).
+- Contratto senza Bun, dopo il porting delle rotte a 501: fuori dai ganci di
+  prova (`s6-test`) restano rossi solo le righe delle board (`/api/all-boards/*`,
+  il feed, `dispatchAttempts` e `orphanedMembers`) e `/api/usage/card-actions`
+  (riga 4).
 - Il watcher non taglia un'attesa voluta: `restart-when-idle` tiene fresco
   `reload-deferred`, il file che `server-watch.sh` legge.
 - Un lavoro programmato che la persona non ha firmato non risulta approvato al
@@ -116,7 +118,12 @@ cambiare un lavoro acceso (`schedule/routes.rs`); vero invece che le due colonne
 non si scrivevano (corretto) e che Rust non rilegge il giudizio di quelli nati
 in Bun (riga 8).
 
-## Manca il codice per
+## Cosa resta del codice
 
-- il rifiuto di partire con migrazioni ignote al binario (riga 3);
-- la sentinella (riga 7) e la scelta nel supervisore (riga 6).
+- Riga 3, il rifiuto: fatto (RUSTSRV-09, `server-rs/tests/newer_checkout.rs`).
+- Riga 7, la sentinella: fatta (RUSTSRV-10, `scripts/server-sentinel.ts`, ogni
+  soglia in `scripts/server-sentinel.test.ts`). Turno perso e agente oltre il
+  suo livello restano a chi guarda. Con integrità rotta la copia si ripristina a
+  mano: il verdetto ne dice il percorso.
+- Riga 6: la scelta nel supervisore e il ritorno sono provati su Linux con un
+  server finto; mancano il binario per release dalla CI e la prova sul Mac.

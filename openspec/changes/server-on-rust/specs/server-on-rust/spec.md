@@ -181,7 +181,8 @@ The database SHALL be copied before the Rust server opens it.
 #### Scenario: the person goes back
 - **GIVEN** the Rust server running
 - **WHEN** the command that selects Bun is run
-- **THEN** the Rust server SHALL stop and the Bun server SHALL answer
+- **THEN** the Rust server SHALL stop once nothing is in flight, at once with
+  `--now` or when it does not answer, and the Bun server SHALL answer
 
 ### Requirement: RUSTSRV-07 - The port reaches main without refused trailers and keeps its own branch
 
@@ -210,3 +211,34 @@ included. It SHALL print no value and SHALL open the files read only.
 - **GIVEN** two copies where one number became text
 - **WHEN** they are compared
 - **THEN** the check SHALL count the row on both sides
+
+### Requirement: RUSTSRV-09 - The Rust server refuses a checkout newer than its binary
+
+The server without Bun SHALL refuse to start, before it takes its lock or opens
+the database, when the checkout holds a migration its binary does not embed, and
+SHALL name the files.
+
+#### Scenario: the checkout has one migration more
+- **GIVEN** a binary built before a migration of the checkout
+- **WHEN** the server without Bun starts there
+- **THEN** it SHALL exit with an error naming the file and SHALL NOT open the database
+
+### Requirement: RUSTSRV-10 - A sentinel brings Bun back when a threshold is passed
+
+While the server without Bun runs under the production supervisor, a process of
+its own SHALL select Bun again, keep the reason and stop the Rust server when:
+`healthz?query=1` is not 200 three times in a row, ten seconds apart; the server
+says three different routes are not ported within the first hour of the switch;
+its memory stays above 956 MB, or its CPU above 37% of a core, for 30 minutes;
+`PRAGMA integrity_check` is not `ok`; or the process ends twice in an hour
+without having been asked.
+
+A server that still answers SHALL be asked to stop once nothing is in flight. A
+server that does not answer, or whose database is broken, SHALL be stopped at
+once, with a kill when it ignores the request. The database copy SHALL NOT be
+restored by the sentinel.
+
+#### Scenario: the server hangs
+- **GIVEN** a Rust server that stops answering and ignores the request to stop
+- **WHEN** three probes in a row get no answer
+- **THEN** Bun SHALL be selected and the process SHALL be killed
