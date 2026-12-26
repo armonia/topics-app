@@ -1,5 +1,6 @@
 /** How many sessions each account carries right now, for the choice of the next one (`usage/cloud-pace.ts`). */
 import { YOUNG_SESSION_MS } from "../../usage/cloud-pace";
+import { endedSessionsOf, type EndedSession } from "../../usage/cloud-pace-memory";
 
 interface LoadedRun { account?: string; startedAt?: number; done?: boolean; finished?: boolean; refused?: string }
 
@@ -12,8 +13,8 @@ export function createAccountLoad(deps: {
   /** Launches chosen and not yet registered: the next choice counts them. */
   const pending = new Map<string, number>();
   return {
-    /** Sessions alive on an account (in flight and persisted included), and how many of them are young. */
-    of(account: string): { live: number; young: number } {
+    /** Sessions alive on an account (in flight and persisted included), how many of them are young, and those that ended lately. */
+    of(account: string): { live: number; young: number; ended?: EndedSession[] } {
       const persisted = deps.persisted();
       let live = pending.get(account) ?? 0;
       let young = live;
@@ -24,7 +25,8 @@ export function createAccountLoad(deps: {
         const startedAt = run?.startedAt ?? persisted[sid]?.startedAt;
         if (startedAt !== undefined && deps.now() - startedAt < YOUNG_SESSION_MS) young++;
       }
-      return { live, young };
+      const ended = endedSessionsOf(account);
+      return { live, young, ...(ended.length ? { ended } : {}) };
     },
     /** Count a launch in flight on the account; call the returned function once it is registered or failed. */
     reserve(account: string): () => void {
