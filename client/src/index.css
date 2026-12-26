@@ -5607,3 +5607,7 @@ details[open] > :not(summary) {
     background-color: transparent;
   }
 }
+
+/* The memory of a card's usage is said by its own line until the tree under it has the memory's column: the 28rem of
+ * `consumption-grid`, plus the border of its frame (`Board/TaskUsage`). */
+@container weight (width >= 28.125rem) { .weight-memory-line { display: none; } }

@@ -24,9 +24,9 @@ export function MacLoadLine() {
     <p data-testid="connection-status" data-tone={tone} title={scale} className="flex items-center gap-2 text-mini text-app-text-secondary">
       <span
         aria-hidden="true"
-        className="h-2 w-2 flex-shrink-0 rounded-full"
+        className={`h-2 w-2 flex-shrink-0 rounded-full ${tone === 'unknown' ? 'ring-1 ring-inset ring-(--text-muted)' : ''}`}
         // Not measured is an outline: a green fill would say «all good».
-        style={{ backgroundColor: busyDotColor(tone), boxShadow: tone === 'unknown' ? 'inset 0 0 0 1px var(--text-muted)' : undefined }}
+        style={{ backgroundColor: busyDotColor(tone) }}
       />
       {words}
     </p>

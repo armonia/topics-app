@@ -10,7 +10,7 @@
  * confirmation that names it (a card is parked through its board, a turn is
  * aborted as its own Stop does).
  */
-import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent, type PointerEvent } from 'react';
 import {
   AppWindow, ArrowUpRight, Bot, Box, CalendarClock, ChevronRight, ChevronsDown, ChevronsUp, CircleHelp, Clock, Cloud, CloudOff, Copy, Folder, Hash, MessageSquare, Monitor, Pause, Server, Square, SquareKanban,
   SquareTerminal, Unlink, Zap, type LucideIcon,
@@ -118,6 +118,9 @@ function Bar({ row }: { row: TreeRow }) {
 
 const ACTION = 'inline-flex h-6 items-center gap-1 rounded-sm bg-black/[0.05] px-2 text-compact text-app-text hover:bg-black/[0.1] disabled:opacity-60 dark:bg-white/[0.1] dark:hover:bg-white/[0.2] pointer-coarse:h-9 pointer-coarse:px-3';
 
+/** A command of the tree: in a row it follows the row's own tab stop. */
+const RowAction = (props: ComponentProps<'button'>) => <button type="button" className={ACTION} {...props} />;
+
 function Row({ row, active, subject, branch, onToggle, onFocus, onAsk }: {
   row: TreeRow; active: boolean; subject: Subject; branch: boolean; onToggle: (id: string) => void; onFocus: (id: string) => void; onAsk: (id: string) => void;
 }) {
@@ -176,8 +179,8 @@ function Row({ row, active, subject, branch, onToggle, onFocus, onAsk }: {
       <span role="gridcell" data-testid="consumption-quota" className={`truncate text-right ${QUIET} @max-xl/consumption:hidden`}>{treePct(n.quotaPct)}</span>
       {(show || stop) && (
         <span role="gridcell" className="consumption-actions @max-md/consumption:bg-surface invisible flex items-center gap-1 group-hover/row:visible group-focus-visible/row:visible group-has-[:focus-visible]/row:visible pointer-coarse:group-focus-within/row:visible">
-          {show && <button type="button" tabIndex={active ? 0 : -1} className={ACTION} aria-label={tr('consumption.openTitle', { title })} title={tr('consumption.openTitle', { title })} onClick={(e) => { e.stopPropagation(); show(); }} data-testid="consumption-open"><ArrowUpRight size={13} aria-hidden="true" /><span className="@max-3xl/consumption:hidden">{tr('consumption.open')}</span></button>}
-          {stop && <button type="button" tabIndex={active ? 0 : -1} className={ACTION} aria-label={tr('consumption.stopTitle', { title })} onClick={(e) => { e.stopPropagation(); onAsk(n.id); }} data-testid="session-stop"><Square size={12} aria-hidden="true" />{tr('consumption.stop')}</button>}
+          {show && <RowAction tabIndex={active ? 0 : -1} aria-label={tr('consumption.openTitle', { title })} title={tr('consumption.openTitle', { title })} onClick={(e) => { e.stopPropagation(); show(); }} data-testid="consumption-open"><ArrowUpRight size={13} aria-hidden="true" /><span className="@max-3xl/consumption:hidden">{tr('consumption.open')}</span></RowAction>}
+          {stop && <RowAction tabIndex={active ? 0 : -1} aria-label={tr('consumption.stopTitle', { title })} onClick={(e) => { e.stopPropagation(); onAsk(n.id); }} data-testid="session-stop"><Square size={12} aria-hidden="true" />{tr('consumption.stop')}</RowAction>}
         </span>
       )}
       {menu.menu}
@@ -209,9 +212,9 @@ function StopConfirm({ target, title, onClose }: { target: StopTarget; title: st
           {ask}
           {failure && <span role="alert" className={`block text-mini ${DANGER_TEXT}`} data-testid="session-stop-failed">{tr('consumption.stopFailed', { why: failure })}</span>}
         </span>
-        <button type="button" className={ACTION} disabled={busy} onClick={() => void stop()} data-testid="session-stop-confirm-yes">{tr('consumption.stop')}</button>
+        <RowAction disabled={busy} onClick={() => void stop()} data-testid="session-stop-confirm-yes">{tr('consumption.stop')}</RowAction>
         {/* The question is what one came for: the focus goes to the answer that changes nothing. */}
-        <button type="button" autoFocus className={ACTION} disabled={busy} onClick={onClose} data-testid="session-stop-confirm-cancel">{tr('consumption.stopCancel')}</button>
+        <RowAction autoFocus disabled={busy} onClick={onClose} data-testid="session-stop-confirm-cancel">{tr('consumption.stopCancel')}</RowAction>
       </div>
     </div>
   );

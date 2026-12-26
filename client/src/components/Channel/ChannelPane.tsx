@@ -154,13 +154,13 @@ function Line({ block }: { block: TalkBlock }) {
           <span className={RULE} aria-hidden="true" />{news === 1 ? tr('channel.newOne') : tr('channel.new', { n: news })}<span className={RULE} aria-hidden="true" />
         </p>
       )}
-      <div className={`grid grid-cols-[32px_minmax(0,1fr)] gap-x-3 ${head ? 'pt-3' : 'pt-1'}`}>
+      <div className={`flex gap-x-3 ${head ? 'pt-3' : 'pt-1'}`}>
         {head ? (
-          <span aria-hidden="true" className={`flex h-8 w-8 items-center justify-center rounded-full text-mini font-semibold ${line.by === 'agent' ? 'bg-primary/10 text-primary' : 'bg-app-hover text-app-text-secondary'}`}>
+          <span aria-hidden="true" className={`flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full text-mini font-semibold ${line.by === 'agent' ? 'bg-primary/10 text-primary' : 'bg-app-hover text-app-text-secondary'}`}>
             {line.by === 'agent' ? <Bot size={15} /> : who.charAt(0).toLocaleUpperCase()}
           </span>
-        ) : <span />}
-        <div className="min-w-0">
+        ) : <span className="w-8 flex-shrink-0" />}
+        <div className="min-w-0 flex-1">
           {head && (
             <p className="m-0 flex flex-wrap items-baseline gap-x-2 text-compact">
               <b className="font-semibold text-app-text">{who}</b>

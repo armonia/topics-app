@@ -45,20 +45,27 @@ function MoreChannels({ count, depth, open, onToggle }: { count: number; depth: 
     items: [{ id: 'toggle', label: tr(open ? 'objectMenu.collapse' : 'objectMenu.expand'), icon: open ? ChevronsUp : ChevronsDown, run: onToggle }],
   });
   return (
-    <button
-      type="button"
+    <div
       {...menu.target}
       role="treeitem"
+      tabIndex={-1}
+      aria-label={label}
       aria-expanded={open}
       data-sidebar-flip=""
       data-testid="channel-more"
-      onClick={onToggle}
-      className={`group ${ROW_CARD} flex flex-shrink-0 items-center text-left ${ROW_GAP} ${ROW_H} ${ROW_PX} cursor-pointer select-none ${TAB_LABEL_TYPE} ${sidebarRowCard({ tab: 'closed' })}`}
+      // The menu is a portal inside this row, and its clicks bubble here.
+      onClick={(e) => { if (e.currentTarget.contains(e.target as Node)) onToggle(); }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle(); }
+        const next = e.key === 'ArrowDown' ? e.currentTarget.nextElementSibling : e.key === 'ArrowUp' ? e.currentTarget.previousElementSibling : null;
+        if (next) { e.preventDefault(); (next as HTMLElement).focus(); }
+      }}
+      className={`group ${ROW_CARD} flex flex-shrink-0 items-center ${ROW_GAP} ${ROW_H} ${ROW_PX} cursor-pointer select-none ${TAB_LABEL_TYPE} ${sidebarRowCard({ tab: 'closed' })}`}
       style={{ marginLeft: rowIndent(depth) }}
     >
       <span className={ROW_GLYPH_SLOT} data-row-glyph-slot="glyph" aria-hidden="true"><FoldChevron open={open} /></span>
       <span data-row-name="more-channels" className="min-w-0 flex-1 truncate-tight">{label}</span>
       {menu.menu}
-    </button>
+    </div>
   );
 }
