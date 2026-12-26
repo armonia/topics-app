@@ -246,6 +246,22 @@ add("wait_for_pr", [
 add("read_mail", [{ args: {} }, { args: { mailbox: "m", id: "1" }, replies: [ok({ text: "body" })] }]);
 add("search_mail", [{ args: {} }, { args: { mailbox: "m", from: "a", limit: 3 }, replies: [ok({ text: "rows" })] }]);
 add("label_task", [{ args: {} }, { args: { task_id: "t" } }, { args: { task_id: "t", labels: ["a", " ", 1] }, replies: [ok({ labels: [{ label: "a" }, { label: "b" }] })] }, { args: { task_id: "t", labels: [] } }]);
+add("hand_card_to_person", [
+  { args: {} }, { args: { task_id: "t", quote: " " } }, { args: { task_id: "a/b", quote: "mine" } },
+  { args: { task_id: "t", quote: "mine", step: "review" } }, { args: { task_id: "t", quote: "mine" }, replies: [refuse(404, { error: "no card" })] },
+]);
+add("big_card", [
+  { args: {}, replies: [ok({ bigCards: [] })] },
+  { args: { title: " A b " }, replies: [ok({ bigCards: [{ title: "A b", branches: [{ area: null, cards: [{ id: "123456789", text: "x", status: "done" }] }, { area: "web", cards: [] }] }] })] },
+  { args: { branches: [] } }, { args: { title: "T", new_title: "U" }, replies: [ok({ bigCard: null })] },
+  { args: { title: "T", branches: [{ area: "a", cards: ["c"] }] }, replies: [ok({ bigCard: { title: "T", branches: [] } })] },
+]);
+add("declare_close_state", [
+  { args: {} }, { args: { waits: "x" } }, { args: { waits: [{ kind: "ci" }] } }, { args: { waits: [{ kind: "pr", repo: "o/r" }] } },
+  { args: { waits: [{ kind: "time", at: "soon" }] } },
+  { args: { waits: [{ kind: "pr", repo: "o/r", number: "3" }, { kind: "person", who: " x ", note: "n" }] }, replies: [ok({ verdict: { state: "waiting", waits: [{ kind: "pr", repo: "o/r", prNumber: 3 }, { kind: "person", label: "x" }] } })] },
+  { args: { waits: [] }, replies: [ok({ verdict: { state: "closable", waits: [] } })] },
+]);
 add("comment_task", [
   { args: {} }, { args: { task_id: "t", content: " " } },
   { args: { task_id: "t", content: "c", mentions: ["a"], for_person: true, media: ["/a.png", "rel.png", 3], options: ["yes", ""] }, replies: [ok({ id: "m", taskTitle: "T" })] },

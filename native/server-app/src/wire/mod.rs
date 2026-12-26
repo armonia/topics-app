@@ -22,6 +22,7 @@ mod chat;
 mod chat_api;
 mod chat_around;
 mod claude_code;
+mod close_state;
 mod context;
 mod db;
 mod dispatcher;
@@ -95,6 +96,7 @@ pub fn install(app: &Arc<App>) {
     tasks_api::install(app);
     terminals::install(app);
     test_surface::install(app);
+    close_state::install(app);
     usage::install(app);
     voice_call::install(app);
     worktrees::install(app);
@@ -138,6 +140,7 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         .merge(tasks_api::router(app))
         .merge(terminals::router(app))
         .merge(test_surface::router(app))
+        .merge(close_state::router(app))
         .merge(usage::router(app))
         .merge(voice_call::router(app))
         .merge(worktrees::router(app))
@@ -201,6 +204,7 @@ pub fn start(app: &Arc<App>) {
     tasks_api::start(app);
     terminals::start(app);
     usage::start(app);
+    close_state::start(app);
     voice_call::start(app);
     worktrees::start(app);
 }

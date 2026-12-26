@@ -1,0 +1,1913 @@
+{
+ "POST chat that done": {
+  "request": "POST /api/topics",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": "boolean",
+   "color": "string",
+   "contextFiles": [],
+   "createdAt": "string",
+   "icon": "string",
+   "id": "string",
+   "links": [],
+   "name": "string",
+   "parentId": "null",
+   "pinnedMessages": [],
+   "projectPath": "string",
+   "provider": "null",
+   "sessionKey": "string",
+   "slug": "string",
+   "sortOrder": "number",
+   "systemPrompt": "string",
+   "updatedAt": "string"
+  }
+ },
+ "POST chat that asks": {
+  "request": "POST /api/topics",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": "boolean",
+   "color": "string",
+   "contextFiles": [],
+   "createdAt": "string",
+   "icon": "string",
+   "id": "string",
+   "links": [],
+   "name": "string",
+   "parentId": "null",
+   "pinnedMessages": [],
+   "projectPath": "string",
+   "provider": "null",
+   "sessionKey": "string",
+   "slug": "string",
+   "sortOrder": "number",
+   "systemPrompt": "string",
+   "updatedAt": "string"
+  }
+ },
+ "POST chat that quiet": {
+  "request": "POST /api/topics",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": "boolean",
+   "color": "string",
+   "contextFiles": [],
+   "createdAt": "string",
+   "icon": "string",
+   "id": "string",
+   "links": [],
+   "name": "string",
+   "parentId": "null",
+   "pinnedMessages": [],
+   "projectPath": "string",
+   "provider": "null",
+   "sessionKey": "string",
+   "slug": "string",
+   "sortOrder": "number",
+   "systemPrompt": "string",
+   "updatedAt": "string"
+  }
+ },
+ "POST chat that waits": {
+  "request": "POST /api/topics",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": "boolean",
+   "color": "string",
+   "contextFiles": [],
+   "createdAt": "string",
+   "icon": "string",
+   "id": "string",
+   "links": [],
+   "name": "string",
+   "parentId": "null",
+   "pinnedMessages": [],
+   "projectPath": "string",
+   "provider": "null",
+   "sessionKey": "string",
+   "slug": "string",
+   "sortOrder": "number",
+   "systemPrompt": "string",
+   "updatedAt": "string"
+  }
+ },
+ "POST chat that follows": {
+  "request": "POST /api/topics",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": "boolean",
+   "color": "string",
+   "contextFiles": [],
+   "createdAt": "string",
+   "icon": "string",
+   "id": "string",
+   "links": [],
+   "name": "string",
+   "parentId": "null",
+   "pinnedMessages": [],
+   "projectPath": "string",
+   "provider": "null",
+   "sessionKey": "string",
+   "slug": "string",
+   "sortOrder": "number",
+   "systemPrompt": "string",
+   "updatedAt": "string"
+  }
+ },
+ "POST chat that bold": {
+  "request": "POST /api/topics",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": "boolean",
+   "color": "string",
+   "contextFiles": [],
+   "createdAt": "string",
+   "icon": "string",
+   "id": "string",
+   "links": [],
+   "name": "string",
+   "parentId": "null",
+   "pinnedMessages": [],
+   "projectPath": "string",
+   "provider": "null",
+   "sessionKey": "string",
+   "slug": "string",
+   "sortOrder": "number",
+   "systemPrompt": "string",
+   "updatedAt": "string"
+  }
+ },
+ "POST chat that wrapped": {
+  "request": "POST /api/topics",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": "boolean",
+   "color": "string",
+   "contextFiles": [],
+   "createdAt": "string",
+   "icon": "string",
+   "id": "string",
+   "links": [],
+   "name": "string",
+   "parentId": "null",
+   "pinnedMessages": [],
+   "projectPath": "string",
+   "provider": "null",
+   "sessionKey": "string",
+   "slug": "string",
+   "sortOrder": "number",
+   "systemPrompt": "string",
+   "updatedAt": "string"
+  }
+ },
+ "POST chat that quoted": {
+  "request": "POST /api/topics",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": "boolean",
+   "color": "string",
+   "contextFiles": [],
+   "createdAt": "string",
+   "icon": "string",
+   "id": "string",
+   "links": [],
+   "name": "string",
+   "parentId": "null",
+   "pinnedMessages": [],
+   "projectPath": "string",
+   "provider": "null",
+   "sessionKey": "string",
+   "slug": "string",
+   "sortOrder": "number",
+   "systemPrompt": "string",
+   "updatedAt": "string"
+  }
+ },
+ "POST chat that fenced": {
+  "request": "POST /api/topics",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": "boolean",
+   "color": "string",
+   "contextFiles": [],
+   "createdAt": "string",
+   "icon": "string",
+   "id": "string",
+   "links": [],
+   "name": "string",
+   "parentId": "null",
+   "pinnedMessages": [],
+   "projectPath": "string",
+   "provider": "null",
+   "sessionKey": "string",
+   "slug": "string",
+   "sortOrder": "number",
+   "systemPrompt": "string",
+   "updatedAt": "string"
+  }
+ },
+ "POST chat that conditional": {
+  "request": "POST /api/topics",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": "boolean",
+   "color": "string",
+   "contextFiles": [],
+   "createdAt": "string",
+   "icon": "string",
+   "id": "string",
+   "links": [],
+   "name": "string",
+   "parentId": "null",
+   "pinnedMessages": [],
+   "projectPath": "string",
+   "provider": "null",
+   "sessionKey": "string",
+   "slug": "string",
+   "sortOrder": "number",
+   "systemPrompt": "string",
+   "updatedAt": "string"
+  }
+ },
+ "POST chat that denied": {
+  "request": "POST /api/topics",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": "boolean",
+   "color": "string",
+   "contextFiles": [],
+   "createdAt": "string",
+   "icon": "string",
+   "id": "string",
+   "links": [],
+   "name": "string",
+   "parentId": "null",
+   "pinnedMessages": [],
+   "projectPath": "string",
+   "provider": "null",
+   "sessionKey": "string",
+   "slug": "string",
+   "sortOrder": "number",
+   "systemPrompt": "string",
+   "updatedAt": "string"
+  }
+ },
+ "POST chat that questioned": {
+  "request": "POST /api/topics",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": "boolean",
+   "color": "string",
+   "contextFiles": [],
+   "createdAt": "string",
+   "icon": "string",
+   "id": "string",
+   "links": [],
+   "name": "string",
+   "parentId": "null",
+   "pinnedMessages": [],
+   "projectPath": "string",
+   "provider": "null",
+   "sessionKey": "string",
+   "slug": "string",
+   "sortOrder": "number",
+   "systemPrompt": "string",
+   "updatedAt": "string"
+  }
+ },
+ "POST chat that choosing": {
+  "request": "POST /api/topics",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": "boolean",
+   "color": "string",
+   "contextFiles": [],
+   "createdAt": "string",
+   "icon": "string",
+   "id": "string",
+   "links": [],
+   "name": "string",
+   "parentId": "null",
+   "pinnedMessages": [],
+   "projectPath": "string",
+   "provider": "null",
+   "sessionKey": "string",
+   "slug": "string",
+   "sortOrder": "number",
+   "systemPrompt": "string",
+   "updatedAt": "string"
+  }
+ },
+ "POST chat that linked": {
+  "request": "POST /api/topics",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": "boolean",
+   "color": "string",
+   "contextFiles": [],
+   "createdAt": "string",
+   "icon": "string",
+   "id": "string",
+   "links": [],
+   "name": "string",
+   "parentId": "null",
+   "pinnedMessages": [],
+   "projectPath": "string",
+   "provider": "null",
+   "sessionKey": "string",
+   "slug": "string",
+   "sortOrder": "number",
+   "systemPrompt": "string",
+   "updatedAt": "string"
+  }
+ },
+ "POST chat that trailing": {
+  "request": "POST /api/topics",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": "boolean",
+   "color": "string",
+   "contextFiles": [],
+   "createdAt": "string",
+   "icon": "string",
+   "id": "string",
+   "links": [],
+   "name": "string",
+   "parentId": "null",
+   "pinnedMessages": [],
+   "projectPath": "string",
+   "provider": "null",
+   "sessionKey": "string",
+   "slug": "string",
+   "sortOrder": "number",
+   "systemPrompt": "string",
+   "updatedAt": "string"
+  }
+ },
+ "POST seed done 0": {
+  "request": "POST /api/test/seed-message",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "id": "string",
+   "ok": "boolean"
+  }
+ },
+ "POST seed done 1": {
+  "request": "POST /api/test/seed-message",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "id": "string",
+   "ok": "boolean"
+  }
+ },
+ "POST seed asks 0": {
+  "request": "POST /api/test/seed-message",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "id": "string",
+   "ok": "boolean"
+  }
+ },
+ "POST seed asks 1": {
+  "request": "POST /api/test/seed-message",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "id": "string",
+   "ok": "boolean"
+  }
+ },
+ "POST seed quiet 0": {
+  "request": "POST /api/test/seed-message",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "id": "string",
+   "ok": "boolean"
+  }
+ },
+ "POST seed waits 0": {
+  "request": "POST /api/test/seed-message",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "id": "string",
+   "ok": "boolean"
+  }
+ },
+ "POST seed waits 1": {
+  "request": "POST /api/test/seed-message",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "id": "string",
+   "ok": "boolean"
+  }
+ },
+ "POST seed follows 0": {
+  "request": "POST /api/test/seed-message",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "id": "string",
+   "ok": "boolean"
+  }
+ },
+ "POST seed follows 1": {
+  "request": "POST /api/test/seed-message",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "id": "string",
+   "ok": "boolean"
+  }
+ },
+ "POST seed bold 1": {
+  "request": "POST /api/test/seed-message",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "id": "string",
+   "ok": "boolean"
+  }
+ },
+ "POST seed wrapped 1": {
+  "request": "POST /api/test/seed-message",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "id": "string",
+   "ok": "boolean"
+  }
+ },
+ "POST seed quoted 1": {
+  "request": "POST /api/test/seed-message",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "id": "string",
+   "ok": "boolean"
+  }
+ },
+ "POST seed fenced 1": {
+  "request": "POST /api/test/seed-message",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "id": "string",
+   "ok": "boolean"
+  }
+ },
+ "POST seed conditional 1": {
+  "request": "POST /api/test/seed-message",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "id": "string",
+   "ok": "boolean"
+  }
+ },
+ "POST seed denied 1": {
+  "request": "POST /api/test/seed-message",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "id": "string",
+   "ok": "boolean"
+  }
+ },
+ "POST seed questioned 1": {
+  "request": "POST /api/test/seed-message",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "id": "string",
+   "ok": "boolean"
+  }
+ },
+ "POST seed choosing 1": {
+  "request": "POST /api/test/seed-message",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "id": "string",
+   "ok": "boolean"
+  }
+ },
+ "POST seed linked 1": {
+  "request": "POST /api/test/seed-message",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "id": "string",
+   "ok": "boolean"
+  }
+ },
+ "POST seed trailing 1": {
+  "request": "POST /api/test/seed-message",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "id": "string",
+   "ok": "boolean"
+  }
+ },
+ "GET what each chat says": {
+  "request": "GET /api/close-states",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "seen": {
+    "asks": {
+     "handoff": null,
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "question:last-message",
+       "kind": "question",
+       "label": ""
+      }
+     ]
+    },
+    "bold": {
+     "handoff": null,
+     "phase": "closable",
+     "waits": []
+    },
+    "choosing": {
+     "handoff": null,
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "question:last-message",
+       "kind": "question",
+       "label": ""
+      }
+     ]
+    },
+    "conditional": {
+     "handoff": null,
+     "phase": "undeclared",
+     "waits": []
+    },
+    "denied": {
+     "handoff": null,
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "other:said",
+       "kind": "other",
+       "label": "You can close this"
+      }
+     ]
+    },
+    "done": {
+     "handoff": null,
+     "phase": "closable",
+     "waits": []
+    },
+    "fenced": {
+     "handoff": null,
+     "phase": "undeclared",
+     "waits": []
+    },
+    "follows": {
+     "handoff": null,
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "other:said",
+       "kind": "other",
+       "label": "acme/widgets#12"
+      }
+     ]
+    },
+    "linked": {
+     "handoff": null,
+     "phase": "closable",
+     "waits": []
+    },
+    "questioned": {
+     "handoff": null,
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "question:last-message",
+       "kind": "question",
+       "label": ""
+      }
+     ]
+    },
+    "quiet": {
+     "handoff": null,
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "answer",
+       "kind": "answer",
+       "label": ""
+      }
+     ]
+    },
+    "quoted": {
+     "handoff": null,
+     "phase": "undeclared",
+     "waits": []
+    },
+    "trailing": {
+     "handoff": null,
+     "phase": "undeclared",
+     "waits": []
+    },
+    "waits": {
+     "handoff": null,
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "other:said",
+       "kind": "other",
+       "label": "acme/widgets#12"
+      }
+     ]
+    },
+    "wrapped": {
+     "handoff": null,
+     "phase": "closable",
+     "waits": []
+    }
+   }
+  }
+ },
+ "PUT a state that is not one": {
+  "request": "PUT /api/sessions/topic:<id>/close-state",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "seen": {
+    "code": "invalid",
+    "error": "'state' must be 'closable' or 'waiting'"
+   }
+  }
+ },
+ "PUT closable with waits": {
+  "request": "PUT /api/sessions/topic:<id>/close-state",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "seen": {
+    "code": "invalid",
+    "error": "'closable' waits for nothing: declare 'waiting' with these waits, or drop them"
+   }
+  }
+ },
+ "PUT waiting for nothing": {
+  "request": "PUT /api/sessions/topic:<id>/close-state",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "seen": {
+    "code": "invalid",
+    "error": "'waiting' needs 'waits': say what the chat waits for"
+   }
+  }
+ },
+ "PUT too many waits": {
+  "request": "PUT /api/sessions/topic:<id>/close-state",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "seen": {
+    "code": "invalid",
+    "error": "at most 10 waits"
+   }
+  }
+ },
+ "PUT a pull request without a number": {
+  "request": "PUT /api/sessions/topic:<id>/close-state",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "seen": {
+    "code": "invalid",
+    "error": "a 'pr' wait needs 'repo' (owner/name) and 'number'"
+   }
+  }
+ },
+ "PUT a card that is not there": {
+  "request": "PUT /api/sessions/topic:<id>/close-state",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "seen": {
+    "code": "invalid",
+    "error": "no card 'nope': give its full id"
+   }
+  }
+ },
+ "PUT a person without a name": {
+  "request": "PUT /api/sessions/topic:<id>/close-state",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "seen": {
+    "code": "invalid",
+    "error": "a 'person' wait needs 'who'"
+   }
+  }
+ },
+ "PUT a time in the past": {
+  "request": "PUT /api/sessions/topic:<id>/close-state",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "seen": {
+    "code": "invalid",
+    "error": "a 'time' wait needs 'at', a future ISO time"
+   }
+  }
+ },
+ "PUT a kind that is not one": {
+  "request": "PUT /api/sessions/topic:<id>/close-state",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "seen": {
+    "code": "invalid",
+    "error": "each wait needs 'kind': pr, card, person or time"
+   }
+  }
+ },
+ "PUT a session that is not there": {
+  "request": "PUT /api/sessions/topic:nobody/close-state",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "not_found",
+   "error": "no open chat for this id"
+  }
+ },
+ "POST create a card": {
+  "request": "POST /api/boards/contract/tasks",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "agentCacheReadTokens": "number",
+   "agentCostCents": "number",
+   "agentMs": "number",
+   "agentTokens": "number",
+   "archived": "boolean",
+   "assignedTo": "null",
+   "assignedTopicId": "null",
+   "autoMergeIntent": "string",
+   "awaitingAnswer": "boolean",
+   "blockedBy": "null",
+   "blockedByTaskId": "null",
+   "checks": "null",
+   "checksAt": "null",
+   "checksCommit": "null",
+   "checksState": "null",
+   "createdAt": "string",
+   "createdBy": "string",
+   "createdMissing": [
+    "string"
+   ],
+   "deliveredBy": "null",
+   "deliveredReason": "null",
+   "deliveryBranch": "null",
+   "deliveryCommit": "null",
+   "deliveryDeletions": "null",
+   "deliveryFilesChanged": "null",
+   "deliveryInsertions": "null",
+   "deliveryUncommittedFiles": "null",
+   "deployState": "null",
+   "description": "null",
+   "descriptionPreview": "null",
+   "dispatchAttempts": "number",
+   "dispatchDeferredUntil": "null",
+   "dispatchError": "null",
+   "dispatchState": "null",
+   "dispatchWeight": "null",
+   "doneActor": "null",
+   "effort": "null",
+   "id": "string",
+   "kanbanOrder": "number",
+   "labels": [],
+   "landingState": "null",
+   "machineId": "null",
+   "model": "null",
+   "parentTaskId": "null",
+   "planFirst": "boolean",
+   "previewImage": "null",
+   "previewRejected": [],
+   "previewRetiredAt": "null",
+   "previewRetiredReason": "null",
+   "priority": "number",
+   "priorityAuto": "boolean",
+   "projectId": "string",
+   "queueReason": "null",
+   "recentComments": [],
+   "reopenedActor": "null",
+   "reopenedAt": "null",
+   "reopenedBy": "null",
+   "reuseBlockerContext": "boolean",
+   "reviewAt": "null",
+   "status": "string",
+   "stayLocal": "boolean",
+   "subtaskCount": "number",
+   "subtaskDoneCount": "number",
+   "subtaskWork": "null",
+   "text": "string",
+   "topicId": "null",
+   "topicsRouting": "null",
+   "updatedAt": "string",
+   "urlProbeStatus": "null",
+   "userCommentCount": "number",
+   "waitReason": "null",
+   "waitSince": "null",
+   "waitStreak": "number",
+   "waitingOnCount": "number"
+  }
+ },
+ "PUT waiting for a card, a person and a time": {
+  "request": "PUT /api/sessions/topic:<id>/close-state",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "seen": {
+    "state": {
+     "handoff": null,
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "card:<card>",
+       "kind": "card",
+       "label": "The card waited for",
+       "taskId": "<card>"
+      },
+      {
+       "key": "person:the reviewer: a look",
+       "kind": "person",
+       "label": "The reviewer: a look"
+      },
+      {
+       "at": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+       "key": "time:<time dddd-dd-ddTdd:dd:dd.dddZ>",
+       "kind": "time",
+       "label": ""
+      },
+      {
+       "key": "answer",
+       "kind": "answer",
+       "label": ""
+      }
+     ]
+    }
+   }
+  }
+ },
+ "GET with what was declared": {
+  "request": "GET /api/close-states",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "seen": {
+    "asks": {
+     "handoff": null,
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "question:last-message",
+       "kind": "question",
+       "label": ""
+      }
+     ]
+    },
+    "bold": {
+     "handoff": null,
+     "phase": "closable",
+     "waits": []
+    },
+    "choosing": {
+     "handoff": null,
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "question:last-message",
+       "kind": "question",
+       "label": ""
+      }
+     ]
+    },
+    "conditional": {
+     "handoff": null,
+     "phase": "undeclared",
+     "waits": []
+    },
+    "denied": {
+     "handoff": null,
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "other:said",
+       "kind": "other",
+       "label": "You can close this"
+      }
+     ]
+    },
+    "done": {
+     "handoff": null,
+     "phase": "closable",
+     "waits": []
+    },
+    "fenced": {
+     "handoff": null,
+     "phase": "undeclared",
+     "waits": []
+    },
+    "follows": {
+     "handoff": null,
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "other:said",
+       "kind": "other",
+       "label": "acme/widgets#12"
+      }
+     ]
+    },
+    "linked": {
+     "handoff": null,
+     "phase": "closable",
+     "waits": []
+    },
+    "questioned": {
+     "handoff": null,
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "question:last-message",
+       "kind": "question",
+       "label": ""
+      }
+     ]
+    },
+    "quiet": {
+     "handoff": null,
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "card:<card>",
+       "kind": "card",
+       "label": "The card waited for",
+       "taskId": "<card>"
+      },
+      {
+       "key": "person:the reviewer: a look",
+       "kind": "person",
+       "label": "The reviewer: a look"
+      },
+      {
+       "at": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+       "key": "time:<time dddd-dd-ddTdd:dd:dd.dddZ>",
+       "kind": "time",
+       "label": ""
+      },
+      {
+       "key": "answer",
+       "kind": "answer",
+       "label": ""
+      }
+     ]
+    },
+    "quoted": {
+     "handoff": null,
+     "phase": "undeclared",
+     "waits": []
+    },
+    "trailing": {
+     "handoff": null,
+     "phase": "undeclared",
+     "waits": []
+    },
+    "waits": {
+     "handoff": null,
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "other:said",
+       "kind": "other",
+       "label": "acme/widgets#12"
+      }
+     ]
+    },
+    "wrapped": {
+     "handoff": null,
+     "phase": "closable",
+     "waits": []
+    }
+   }
+  }
+ },
+ "PUT closable after all": {
+  "request": "PUT /api/sessions/topic:<id>/close-state",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "seen": {
+    "state": {
+     "handoff": null,
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "answer",
+       "kind": "answer",
+       "label": ""
+      }
+     ]
+    }
+   }
+  }
+ },
+ "PUT closable with a question still open": {
+  "request": "PUT /api/sessions/topic:<id>/close-state",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "seen": {
+    "state": {
+     "handoff": null,
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "question:last-message",
+       "kind": "question",
+       "label": ""
+      }
+     ]
+    }
+   }
+  }
+ },
+ "GET after closable": {
+  "request": "GET /api/close-states",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "seen": {
+    "asks": {
+     "handoff": null,
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "question:last-message",
+       "kind": "question",
+       "label": ""
+      }
+     ]
+    },
+    "bold": {
+     "handoff": null,
+     "phase": "closable",
+     "waits": []
+    },
+    "choosing": {
+     "handoff": null,
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "question:last-message",
+       "kind": "question",
+       "label": ""
+      }
+     ]
+    },
+    "conditional": {
+     "handoff": null,
+     "phase": "undeclared",
+     "waits": []
+    },
+    "denied": {
+     "handoff": null,
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "other:said",
+       "kind": "other",
+       "label": "You can close this"
+      }
+     ]
+    },
+    "done": {
+     "handoff": null,
+     "phase": "closable",
+     "waits": []
+    },
+    "fenced": {
+     "handoff": null,
+     "phase": "undeclared",
+     "waits": []
+    },
+    "follows": {
+     "handoff": null,
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "other:said",
+       "kind": "other",
+       "label": "acme/widgets#12"
+      }
+     ]
+    },
+    "linked": {
+     "handoff": null,
+     "phase": "closable",
+     "waits": []
+    },
+    "questioned": {
+     "handoff": null,
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "question:last-message",
+       "kind": "question",
+       "label": ""
+      }
+     ]
+    },
+    "quiet": {
+     "handoff": null,
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "answer",
+       "kind": "answer",
+       "label": ""
+      }
+     ]
+    },
+    "quoted": {
+     "handoff": null,
+     "phase": "undeclared",
+     "waits": []
+    },
+    "trailing": {
+     "handoff": null,
+     "phase": "undeclared",
+     "waits": []
+    },
+    "waits": {
+     "handoff": null,
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "other:said",
+       "kind": "other",
+       "label": "acme/widgets#12"
+      }
+     ]
+    },
+    "wrapped": {
+     "handoff": null,
+     "phase": "closable",
+     "waits": []
+    }
+   }
+  }
+ },
+ "POST hand over without a chat": {
+  "request": "POST /api/topics/<uuid>/close-handoff",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "invalid",
+   "error": "toTopicId required"
+  }
+ },
+ "POST hand over to a chat that is not there": {
+  "request": "POST /api/topics/<uuid>/close-handoff",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "not_found",
+   "error": "no open chat for this id"
+  }
+ },
+ "POST hand over to a chat that does not follow it": {
+  "request": "POST /api/topics/<uuid>/close-handoff",
+  "status": 409,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "stale",
+   "error": "that chat does not follow what this one waits for any more"
+  }
+ },
+ "POST hand over to a chat that only said it": {
+  "request": "POST /api/topics/<uuid>/close-handoff",
+  "status": 409,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "stale",
+   "error": "that chat does not follow what this one waits for any more"
+  }
+ },
+ "PUT the pull request, declared": {
+  "request": "PUT /api/sessions/topic:<id>/close-state",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "seen": {
+    "state": {
+     "handoff": null,
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "pr:acme/widgets#12",
+       "kind": "pr",
+       "label": "the fix",
+       "prNumber": 12,
+       "repo": "acme/widgets"
+      }
+     ]
+    }
+   }
+  }
+ },
+ "PUT the same pull request, followed": {
+  "request": "PUT /api/sessions/topic:<id>/close-state",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "seen": {
+    "state": {
+     "handoff": {
+      "name": "Close waits",
+      "topicId": "<waits>"
+     },
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "pr:acme/widgets#12",
+       "kind": "pr",
+       "label": "the fix",
+       "prNumber": 12,
+       "repo": "acme/widgets"
+      }
+     ]
+    }
+   }
+  }
+ },
+ "GET with a chat that follows the same pull request": {
+  "request": "GET /api/close-states",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "seen": {
+    "asks": {
+     "handoff": null,
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "question:last-message",
+       "kind": "question",
+       "label": ""
+      }
+     ]
+    },
+    "bold": {
+     "handoff": null,
+     "phase": "closable",
+     "waits": []
+    },
+    "choosing": {
+     "handoff": null,
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "question:last-message",
+       "kind": "question",
+       "label": ""
+      }
+     ]
+    },
+    "conditional": {
+     "handoff": null,
+     "phase": "undeclared",
+     "waits": []
+    },
+    "denied": {
+     "handoff": null,
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "other:said",
+       "kind": "other",
+       "label": "You can close this"
+      }
+     ]
+    },
+    "done": {
+     "handoff": null,
+     "phase": "closable",
+     "waits": []
+    },
+    "fenced": {
+     "handoff": null,
+     "phase": "undeclared",
+     "waits": []
+    },
+    "follows": {
+     "handoff": {
+      "name": "Close waits",
+      "topicId": "<waits>"
+     },
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "pr:acme/widgets#12",
+       "kind": "pr",
+       "label": "the fix",
+       "prNumber": 12,
+       "repo": "acme/widgets"
+      }
+     ]
+    },
+    "linked": {
+     "handoff": null,
+     "phase": "closable",
+     "waits": []
+    },
+    "questioned": {
+     "handoff": null,
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "question:last-message",
+       "kind": "question",
+       "label": ""
+      }
+     ]
+    },
+    "quiet": {
+     "handoff": null,
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "answer",
+       "kind": "answer",
+       "label": ""
+      }
+     ]
+    },
+    "quoted": {
+     "handoff": null,
+     "phase": "undeclared",
+     "waits": []
+    },
+    "trailing": {
+     "handoff": null,
+     "phase": "undeclared",
+     "waits": []
+    },
+    "waits": {
+     "handoff": {
+      "name": "Close follows",
+      "topicId": "<follows>"
+     },
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "pr:acme/widgets#12",
+       "kind": "pr",
+       "label": "the fix",
+       "prNumber": 12,
+       "repo": "acme/widgets"
+      }
+     ]
+    },
+    "wrapped": {
+     "handoff": null,
+     "phase": "closable",
+     "waits": []
+    }
+   }
+  }
+ },
+ "POST hand over to the chat that follows it": {
+  "request": "POST /api/topics/<uuid>/close-handoff",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "handoffId": "<handoff>"
+  }
+ },
+ "GET handed over": {
+  "request": "GET /api/close-states",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "seen": {
+    "asks": {
+     "handoff": null,
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "question:last-message",
+       "kind": "question",
+       "label": ""
+      }
+     ]
+    },
+    "bold": {
+     "handoff": null,
+     "phase": "closable",
+     "waits": []
+    },
+    "choosing": {
+     "handoff": null,
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "question:last-message",
+       "kind": "question",
+       "label": ""
+      }
+     ]
+    },
+    "conditional": {
+     "handoff": null,
+     "phase": "undeclared",
+     "waits": []
+    },
+    "denied": {
+     "handoff": null,
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "other:said",
+       "kind": "other",
+       "label": "You can close this"
+      }
+     ]
+    },
+    "done": {
+     "handoff": null,
+     "phase": "closable",
+     "waits": []
+    },
+    "fenced": {
+     "handoff": null,
+     "phase": "undeclared",
+     "waits": []
+    },
+    "follows": {
+     "handoff": {
+      "name": "Close waits",
+      "topicId": "<waits>"
+     },
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "pr:acme/widgets#12",
+       "kind": "pr",
+       "label": "",
+       "prNumber": 12,
+       "repo": "acme/widgets"
+      }
+     ]
+    },
+    "linked": {
+     "handoff": null,
+     "phase": "closable",
+     "waits": []
+    },
+    "questioned": {
+     "handoff": null,
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "question:last-message",
+       "kind": "question",
+       "label": ""
+      }
+     ]
+    },
+    "quiet": {
+     "handoff": null,
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "answer",
+       "kind": "answer",
+       "label": ""
+      }
+     ]
+    },
+    "quoted": {
+     "handoff": null,
+     "phase": "undeclared",
+     "waits": []
+    },
+    "trailing": {
+     "handoff": null,
+     "phase": "undeclared",
+     "waits": []
+    },
+    "waits": {
+     "handoff": {
+      "name": "Close follows",
+      "topicId": "<follows>"
+     },
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "pr:acme/widgets#12",
+       "kind": "pr",
+       "label": "the fix",
+       "prNumber": 12,
+       "repo": "acme/widgets"
+      }
+     ]
+    },
+    "wrapped": {
+     "handoff": null,
+     "phase": "closable",
+     "waits": []
+    }
+   }
+  }
+ },
+ "DELETE undo a hand-over that is not there": {
+  "request": "DELETE /api/topics/<uuid>/close-handoff/nope",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "not_found",
+   "error": "no such hand-over"
+  }
+ },
+ "DELETE undo the hand-over": {
+  "request": "DELETE /api/topics/<uuid>/close-handoff/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "missed": 0,
+   "restored": 0
+  }
+ },
+ "DELETE undo it again": {
+  "request": "DELETE /api/topics/<uuid>/close-handoff/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "missed": 0,
+   "restored": 0
+  }
+ },
+ "GET after the hand-over came back": {
+  "request": "GET /api/close-states",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "seen": {
+    "asks": {
+     "handoff": null,
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "question:last-message",
+       "kind": "question",
+       "label": ""
+      }
+     ]
+    },
+    "bold": {
+     "handoff": null,
+     "phase": "closable",
+     "waits": []
+    },
+    "choosing": {
+     "handoff": null,
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "question:last-message",
+       "kind": "question",
+       "label": ""
+      }
+     ]
+    },
+    "conditional": {
+     "handoff": null,
+     "phase": "undeclared",
+     "waits": []
+    },
+    "denied": {
+     "handoff": null,
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "other:said",
+       "kind": "other",
+       "label": "You can close this"
+      }
+     ]
+    },
+    "done": {
+     "handoff": null,
+     "phase": "closable",
+     "waits": []
+    },
+    "fenced": {
+     "handoff": null,
+     "phase": "undeclared",
+     "waits": []
+    },
+    "follows": {
+     "handoff": {
+      "name": "Close waits",
+      "topicId": "<waits>"
+     },
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "pr:acme/widgets#12",
+       "kind": "pr",
+       "label": "the fix",
+       "prNumber": 12,
+       "repo": "acme/widgets"
+      }
+     ]
+    },
+    "linked": {
+     "handoff": null,
+     "phase": "closable",
+     "waits": []
+    },
+    "questioned": {
+     "handoff": null,
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "question:last-message",
+       "kind": "question",
+       "label": ""
+      }
+     ]
+    },
+    "quiet": {
+     "handoff": null,
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "answer",
+       "kind": "answer",
+       "label": ""
+      }
+     ]
+    },
+    "quoted": {
+     "handoff": null,
+     "phase": "undeclared",
+     "waits": []
+    },
+    "trailing": {
+     "handoff": null,
+     "phase": "undeclared",
+     "waits": []
+    },
+    "waits": {
+     "handoff": {
+      "name": "Close follows",
+      "topicId": "<follows>"
+     },
+     "phase": "waiting",
+     "waits": [
+      {
+       "key": "pr:acme/widgets#12",
+       "kind": "pr",
+       "label": "the fix",
+       "prNumber": 12,
+       "repo": "acme/widgets"
+      }
+     ]
+    },
+    "wrapped": {
+     "handoff": null,
+     "phase": "closable",
+     "waits": []
+    }
+   }
+  }
+ }
+}

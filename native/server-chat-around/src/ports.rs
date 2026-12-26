@@ -135,7 +135,7 @@ pub trait RelayHost: Send + Sync {
 /// The door back into the chat route for a `turn-end` hook
 /// (`GoalContinuation::resend` is one implementation).
 pub trait HookResend: Send + Sync {
-    fn resend<'a>(&'a self, session_key: &'a str, text: &'a str, attempt: usize, mark: &'a str) -> PortFuture<'a, Result<(), String>>;
+    fn resend<'a>(&'a self, session_key: &'a str, text: &'a str, attempt: usize, mark: &'a str, asked_by: Option<&'a serde_json::Value>) -> PortFuture<'a, Result<(), String>>;
     fn log(&self, line: &str);
 }
 

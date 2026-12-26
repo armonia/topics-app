@@ -396,9 +396,9 @@ pub(super) fn attach_media(ports: &Ports, request: &Value) {
 pub(super) struct Resender(pub Arc<App>);
 
 impl HookResend for Resender {
-    fn resend<'a>(&'a self, session_key: &'a str, text: &'a str, attempt: usize, mark: &'a str) -> PortFuture<'a, Result<(), String>> {
+    fn resend<'a>(&'a self, session_key: &'a str, text: &'a str, attempt: usize, mark: &'a str, asked_by: Option<&'a serde_json::Value>) -> PortFuture<'a, Result<(), String>> {
         Box::pin(async move {
-            let resend = Resend { session_key: session_key.to_string(), text: text.to_string(), attempt: attempt as i64, mark: Some(mark.to_string()) };
+            let resend = Resend { session_key: session_key.to_string(), text: text.to_string(), attempt: attempt as i64, mark: Some(mark.to_string()), hook_asker: asked_by.cloned() };
             let response = crate::wire::chat::route::post(&self.0, "/api/chat", continuation_body(&resend).to_string()).await?;
             let status = response.status().as_u16();
             if !response.status().is_success() {

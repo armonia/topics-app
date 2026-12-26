@@ -3,7 +3,7 @@
 //!
 //! This is the one writer of the table.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -45,6 +45,15 @@ pub struct PrSnapshot {
 pub trait PrReader: Send + Sync {
     /// A failed call is an error, never "no change"; `None`: no such pull request.
     async fn read(&self, repo: &str, number: i64) -> Got<Option<PrSnapshot>>;
+}
+
+/// Who else cares how a pull request ends: the close verdict of the chats.
+/// Both calls block.
+pub trait Ends: Send + Sync {
+    /// The ones named that no open wait polls.
+    fn watched(&self) -> Vec<(String, i64)>;
+    /// Merged or closed, whoever was waiting for it.
+    fn ended(&self, repo: &str, number: i64, state: &str);
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -159,6 +168,7 @@ pub struct PrWaits {
     chats: Arc<dyn Chats>,
     /// Hears the id of every wait that changed.
     on_changed: Arc<dyn Fn(&str) + Send + Sync>,
+    ends: OnceLock<Arc<dyn Ends>>,
     now: Arc<dyn Fn() -> i64 + Send + Sync>,
     timer: Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
@@ -179,7 +189,19 @@ impl PrWaits {
 
     /// With a clock of the caller's.
     pub fn at(db: Db, read: Arc<dyn PrReader>, chats: Arc<dyn Chats>, on_changed: Arc<dyn Fn(&str) + Send + Sync>, now: Arc<dyn Fn() -> i64 + Send + Sync>) -> Self {
-        Self { db, read, chats, on_changed, now, timer: Mutex::new(None) }
+        Self { db, read, chats, on_changed, ends: OnceLock::new(), now, timer: Mutex::new(None) }
+    }
+
+    /// Listens for the ends; the first listener stays.
+    pub fn watch(&self, ends: Arc<dyn Ends>) {
+        let _ = self.ends.set(ends);
+    }
+
+    async fn report_end(&self, repo: &str, number: i64, seen: &PrSnapshot) {
+        if let Some(ends) = self.ends.get().filter(|_| seen.state != "OPEN").cloned() {
+            let (repo, state) = (repo.to_string(), seen.state.clone());
+            let _ = tokio::task::spawn_blocking(move || ends.ended(&repo, number, &state)).await;
+        }
     }
 
     pub async fn get(&self, id: &str) -> Result<Option<PrWait>, DbError> {
@@ -259,6 +281,7 @@ impl PrWaits {
             let pull = format!("{}#{}", w.repo, w.pr_number);
             let mut last = w.last_seen.clone();
             if let Ok(Some(seen)) = self.read.read(&w.repo, w.pr_number).await {
+                self.report_end(&w.repo, w.pr_number, &seen).await;
                 let (id, words) = (w.id.clone(), describe(&seen));
                 last = Some(words.clone());
                 self.db.write(move |db| db.execute("UPDATE pr_waits SET last_seen = ? WHERE id = ?", [words, id])).await?;
@@ -277,6 +300,13 @@ impl PrWaits {
                 );
                 self.close(&w.id, "expired", text).await?;
                 out.expired += 1;
+            }
+        }
+        if let Some(ends) = self.ends.get().cloned() {
+            for (repo, number) in tokio::task::spawn_blocking(move || ends.watched()).await.unwrap_or_default() {
+                if let Ok(Some(seen)) = self.read.read(&repo, number).await {
+                    self.report_end(&repo, number, &seen).await;
+                }
             }
         }
         for w in self.db.read(|db| waits(db, "wake_state = 'pending'")).await? {

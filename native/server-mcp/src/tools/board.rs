@@ -269,6 +269,47 @@ impl Bridge {
         Ok(format!("task {id} released to the queue, waiting{until}. It will be re-dispatched automatically. Your turn is done — do not move it to review."))
     }
 
+    /// "I'll do this one": the chat hands the card, or one step, to the person with their words.
+    pub(crate) async fn hand_card_to_person(&self, args: &Value) -> Tool {
+        let id = need("hand_card_to_person", "task_id", args)?;
+        let Some(quote) = js::string(args, "quote").filter(|q| !js::trim(q).is_empty()) else {
+            return fail("hand_card_to_person: 'quote' (the person's own words) is required");
+        };
+        let mut body = Map::new();
+        body.insert("quote".into(), json!(quote));
+        let step = js::filled(args, "step");
+        if let Some(step) = step {
+            body.insert("step".into(), json!(step));
+        }
+        self.call("POST", &self.task_path(id, "/person"), Some(&Value::Object(body))).await?;
+        Ok(match step {
+            Some(step) => format!("the {step} step of task {id} is now the person's. Only they can give it back to the AI, from the card."),
+            None => format!("task {id} is now in the person's hands: no automation touches it. Only they can give it back, from the card."),
+        })
+    }
+
+    /// Big cards of the Plan: read, create and edit on the session's board.
+    pub(crate) async fn big_card(&self, args: &Value) -> Tool {
+        let base = self.session_path("/big-cards");
+        let title = js::string(args, "title").map_or("", js::trim);
+        if args.get("branches").is_none() && !js::truthy(args.get("new_title")) {
+            let path = if title.is_empty() { base } else { format!("{base}?title={}", js::encode(title)) };
+            let res = self.call("GET", &path, None).await?;
+            let cards: Vec<String> = res["bigCards"].as_array().into_iter().flatten().map(big_card_lines).collect();
+            return Ok(if cards.is_empty() { "No big card found on this board.".into() } else { cards.join("\n\n") });
+        }
+        if title.is_empty() {
+            return fail("big_card: 'title' (string) is required to create or edit");
+        }
+        let mut body = Map::new();
+        body.insert("title".into(), json!(title));
+        copy(&mut body, args, "new_title", "newTitle", |_| true);
+        copy(&mut body, args, "branches", "branches", |_| true);
+        let res = self.call("PUT", &base, Some(&Value::Object(body))).await?;
+        let card = &res["bigCard"];
+        Ok(if card.is_object() { big_card_lines(card) } else { format!("Big card «{title}» has no branches left.") })
+    }
+
     pub(crate) async fn wait_for_mail(&self, args: &Value) -> Tool {
         let mut body = Map::new();
         for key in ["mailbox", "from"] {
@@ -528,4 +569,18 @@ impl Bridge {
             format!("{head}: approved, but the card is still in {}: read its thread with get_task", or_value(&after, "status", "review"))
         })
     }
+}
+
+fn big_card_lines(card: &Value) -> String {
+    let mut lines = vec![format!("Big card «{}»", js::text(card.get("title")))];
+    for branch in card["branches"].as_array().into_iter().flatten() {
+        let cards = branch["cards"].as_array().map_or(&[][..], Vec::as_slice);
+        let done = cards.iter().filter(|c| c["status"] == "done").count();
+        lines.push(format!("  {}: {done}/{} done", js::string(branch, "area").unwrap_or("(no area)"), cards.len()));
+        for c in cards {
+            let id: String = js::text(c.get("id")).chars().take(8).collect();
+            lines.push(format!("    - {id} [{}] {}", js::text(c.get("status")), js::text(c.get("text"))));
+        }
+    }
+    lines.join("\n")
 }

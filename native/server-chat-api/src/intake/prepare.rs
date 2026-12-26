@@ -25,6 +25,7 @@ pub fn prepare_turn_messages(port: &impl IntakePort, req: &ChatRequest, turn: &m
             let marks = port.user_row_marks(obj(vec![
                 ("goalNudge", field("goalNudge")),
                 ("hookNudge", field("hookNudge")),
+                ("hookAsker", field("hookAsker")),
                 ("toolBudgetResume", field("toolBudgetResume")),
                 ("dispatched", Some(turn.dispatched.into())),
                 ("commentIds", Some(json!(turn.dispatched_for))),
