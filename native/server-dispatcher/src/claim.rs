@@ -204,7 +204,7 @@ impl Engine {
                     self.queue_chip(&task, None);
                     continue;
                 }
-            } else if pass.floor_block.is_some() && !bypass_memory && !manual_bypass && !light {
+            } else if pass.floor_block.is_some() && !bypass_memory && !manual_bypass && !light && !(pass.heat_holds && self.heat_lets(&id)) {
                 // The reason goes on the card, not only into the log. The chip
                 // once, the card again when its block changes.
                 let (key, reason) = pass.floor_sent.clone().unwrap_or_default();
@@ -396,6 +396,9 @@ impl Engine {
                 }
             };
             self.clear_grace(&id);
+            if !remote && pass.heat_holds {
+                self.core.heat_gate.borrow_mut().took(&id);
+            }
             if !remote {
                 self.note_derogation_used(&id);
             }

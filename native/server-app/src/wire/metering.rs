@@ -10,6 +10,8 @@ use crate::App;
 pub(super) mod money;
 pub(crate) mod schedule;
 
+pub(super) use money::heat;
+
 pub fn install(app: &Arc<App>) {
     money::install(app);
     schedule::install(app);

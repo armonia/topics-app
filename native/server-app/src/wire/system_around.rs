@@ -54,6 +54,8 @@ mod health;
 mod hub_live;
 mod jobs;
 mod status;
+#[cfg(test)]
+pub(crate) use jobs::Probes;
 pub(crate) use jobs::{Freezer, SwapLedger};
 
 /// The armed Discord presence, absent where it is not. A round may be holding it

@@ -338,6 +338,10 @@ impl Server for Neighbours {
         board::machine_room(&*self.app.upgrade()?)
     }
 
+    fn load_wait(&self, session_key: &str) -> Option<String> {
+        crate::wire::metering::heat::load_wait(&*self.app.upgrade()?, session_key)
+    }
+
     fn natives(&self) -> Option<Arc<NativeSubagents>> {
         self.app.upgrade()?.services.find::<NativeSubagents>()
     }

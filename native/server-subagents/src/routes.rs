@@ -626,6 +626,13 @@ impl Subagents {
             }
             live.push(json!({ "agentId": r.id, "machine": machine_of(remote), "name": r.name, "cwd": r.cwd, "branch": r.branch, "claudeSessionId": null, "busy": true, "state": "running", "phase": null }));
         }
+        // A child held for load is said as held, so its parent does not start it again.
+        for child in &mut live {
+            let session = child["sessionKey"].as_str().or(child["agentId"].as_str());
+            if let Some(waiting) = session.and_then(|s| inner.server.load_wait(s)) {
+                child["waiting"] = waiting.into();
+            }
+        }
         // Ended children stay listed for 24 hours: `send_to_agent` brings them back.
         let alive: Vec<String> = live.iter().filter_map(|a| a["agentId"].as_str().map(str::to_string)).collect();
         for r in inner.read(|c| Ok(rows::ended_subagents(c, key, js::now_ms()))).unwrap_or_default() {
@@ -673,6 +680,9 @@ impl Subagents {
                     return Err(Answer::error(400, "input (string) is required"));
                 }
                 let Some(natives) = inner.server.natives() else { return Err(not_wired("server-native-agent::NativeSubagents").into()) };
+                if let Some(waiting) = row.session_key.as_deref().and_then(|s| inner.server.load_wait(s)) {
+                    return Err(Answer::error(409, format!("sub-agent \"{}\" is {waiting}", row.name)));
+                }
                 let owner = row.parent_session_key.as_str();
                 let adopted = inner.read(|c| Ok(rows::is_adopted_subagent(c, &row.id))).unwrap_or(false);
                 if row.state != "running" && !adopted {

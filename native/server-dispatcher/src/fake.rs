@@ -654,6 +654,12 @@ impl HostPorts for Fake {
     fn capacity(&self) -> Option<Value> {
         self.machine().readings().capacity.clone()
     }
+    fn machine_hot(&self) -> Option<String> {
+        self.rule("machineHot", json!([])).and_then(|v| v.as_str().map(str::to_string))
+    }
+    fn release_place(&self, session_key: &str) {
+        self.rule("releasePlace", json!([session_key]));
+    }
     fn machine_turns_full(&self) -> Option<String> {
         self.rule("machineTurnsFull", json!([])).and_then(|v| v.as_str().map(str::to_string))
     }

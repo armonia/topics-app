@@ -243,6 +243,10 @@ impl Engine {
     /// A person starts a card that waits for memory. One at a time, and two
     /// presses on the same card share one answer.
     pub async fn start_anyway(self: &Rc<Self>, project_id: &str, task_id: &str) -> StartAnyway {
+        if self.core.heat_gate.borrow().holds_queue {
+            let ok = self.start_despite_heat(project_id, task_id).await;
+            return started(ok, (!ok).then_some("start_rejected"));
+        }
         let pending = self.queue.memory_start.borrow().pending.get(task_id).cloned();
         if let Some(pending) = pending {
             return answer_of(pending).await;
