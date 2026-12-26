@@ -6,6 +6,8 @@ import type { Dict } from './i18n-types';
 
 const BOARD_TOOLS_IT: Dict = {
   'board.settings.oneCmdPerLine': '(un comando per riga)',
+  'board.settings.explain': 'Spiega «{name}»',
+  'board.settings.autonomy.name': 'Autonomia delle card',
   'board.settings.saveOnBlur': 'Salva uscendo dal campo (o ⌘↵).',
   'board.settings.kickoffRules': 'Regole per gli agenti',
   'board.settings.kickoffRulesHint': '(una per riga)',

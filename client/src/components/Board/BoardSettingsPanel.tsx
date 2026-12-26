@@ -14,12 +14,14 @@
  * questo file tiene la struttura e le sezioni, non i singoli interruttori.
  */
 import '../../lib/i18n-board-words';
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { CalendarClock, ChevronDown, ChevronRight, Laptop, PauseCircle, Sparkles } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { Select } from '../Shared/Select';
 import { Switch } from '../Shared/Switch';
-import { TextArea } from '../../ui/primitives/Field';
+import { TextArea, TextField } from '../../ui/primitives/Field';
+import { SettingRow } from './SettingRow';
+import { useFieldHelp } from './useFieldHelp';
 import { MAX_CHECKS, boardApi, personPathsFromText, personPathsToText, type BoardSettings, type BoardSettingsPatch, type BoardTask, type BoardWorkflowView, type ReviewCheck } from '../../lib/board';
 import { BoardStepOwners } from './StepOwners';
 import { CardAutonomyLine } from './CardAutonomyLine';
@@ -68,6 +70,7 @@ export function BoardSettingsPanel({ projectId, settings: s, dispatchOn, models,
   };
   // Accorpa / separa: the project's place among the others. Before the early return too.
   const family = useProjectFamily({ boardId: projectId });
+  const ids = useId();
   // Before the early return: a hook is called on every render.
   const boardTrigger = useTaskModelTrigger(s?.dispatchModel ?? null, s ? boardTopicsRoutingEnabled(s.dispatchTopicsRouting, s.dispatchModel) : false, 'board');
   if (!s) return null;
@@ -105,54 +108,54 @@ export function BoardSettingsPanel({ projectId, settings: s, dispatchOn, models,
           Puo' solo FERMARE: col globale spento, toglierla dalla pausa non fa
           partire niente — e il `title` lo dice, perche' una leva che a volte
           non fa niente deve spiegare quando. */}
-      <label
-        className="flex min-h-6 cursor-pointer items-center justify-between gap-3 coarse:min-h-11"
-        title={tr('board.settings.pausedTitle')}
+      <SettingRow
+        name={tr('board.settings.paused')}
+        label={<><PauseCircle className="h-3.5 w-3.5 text-app-text-secondary" aria-hidden="true" /> {tr('board.settings.paused')}</>}
+        help={tr('board.settings.pausedTitle')}
+        controlId={`${ids}-paused`}
       >
-        <span className="flex items-center gap-1.5">
-          <PauseCircle className="h-3.5 w-3.5 text-app-text-secondary" /> {tr('board.settings.paused')}
-        </span>
         <input
+          id={`${ids}-paused`}
           type="checkbox"
           data-testid="board-dispatch-paused"
           checked={!!s.dispatchPaused}
           onChange={(e) => patch({ dispatchPaused: e.target.checked })}
           className="h-3.5 w-3.5 shrink-0 accent-amber-500"
         />
-      </label>
+      </SettingRow>
       {s.dispatchPaused && (
         <p className="text-mini text-amber-800/80 dark:text-amber-300/80">{tr('board.settings.pausedActive')}</p>
       )}
-      <label
-        className="flex min-h-6 cursor-pointer items-center justify-between gap-3 coarse:min-h-11"
-        title={tr('board.settings.stayLocalTitle')}
+      <SettingRow
+        name={tr('board.settings.stayLocal')}
+        label={<><Laptop className="h-3.5 w-3.5 text-app-text-secondary" aria-hidden="true" /> {tr('board.settings.stayLocal')}</>}
+        help={tr('board.settings.stayLocalTitle')}
+        controlId={`${ids}-stayLocal`}
       >
-        <span className="flex items-center gap-1.5">
-          <Laptop className="h-3.5 w-3.5 text-app-text-secondary" /> {tr('board.settings.stayLocal')}
-        </span>
         <input
+          id={`${ids}-stayLocal`}
           type="checkbox"
           data-testid="board-dispatch-stay-local"
           checked={!!s.dispatchStayLocal}
           onChange={(e) => patch({ dispatchStayLocal: e.target.checked })}
           className="h-3.5 w-3.5 shrink-0 accent-emerald-500"
         />
-      </label>
-      <label
-        className="flex min-h-6 cursor-pointer items-center justify-between gap-3 coarse:min-h-11"
-        title={tr('board.settings.backlogTriageTitle')}
+      </SettingRow>
+      <SettingRow
+        name={tr('board.settings.backlogTriage')}
+        label={<><CalendarClock className="h-3.5 w-3.5 text-app-text-secondary" aria-hidden="true" /> {tr('board.settings.backlogTriage')}</>}
+        help={tr('board.settings.backlogTriageTitle')}
+        controlId={`${ids}-backlogTriage`}
       >
-        <span className="flex items-center gap-1.5">
-          <CalendarClock className="h-3.5 w-3.5 text-app-text-secondary" /> {tr('board.settings.backlogTriage')}
-        </span>
         <input
+          id={`${ids}-backlogTriage`}
           type="checkbox"
           data-testid="board-backlog-triage"
           checked={!!s.backlogTriage}
           onChange={(e) => patch({ backlogTriage: e.target.checked })}
           className="h-3.5 w-3.5 shrink-0 accent-emerald-500"
         />
-      </label>
+      </SettingRow>
       <div className="flex items-center justify-between gap-2">
         <span>{tr('board.settings.effort')}</span>
         <div className="flex gap-0.5">
@@ -165,8 +168,7 @@ export function BoardSettingsPanel({ projectId, settings: s, dispatchOn, models,
         </div>
       </div>
 
-      <div className="flex items-center justify-between gap-2" title={tr('board.settings.modelTitle')}>
-        <span>{tr('board.settings.model')}</span>
+      <SettingRow name={tr('board.settings.model')} help={tr('board.settings.modelTitle')}>
         <button
           ref={modelButtonRef}
           type="button"
@@ -197,18 +199,14 @@ export function BoardSettingsPanel({ projectId, settings: s, dispatchOn, models,
           automatic={boardTrigger.automatic}
           topicsRouting={topicsRoutingSwitch}
         />
-      </div>
+      </SettingRow>
 
       {/* Gemella della tendina in Impostazioni → Aspetto, e per «gemella» si
           intende lo stesso VALORE EFFETTIVO: «Come l’app» non copia
           la scelta globale, la EREDITA (il ripiego lo fa il server, in un punto
           solo). Copiare il valore vorrebbe dire che cambiare la preferenza
           globale non muove le board che l'avevano già letta. */}
-      <div
-        className="flex items-center justify-between gap-2"
-        title={tr('board.settings.responseLanguageTitle')}
-      >
-        <span>{tr('board.settings.responseLanguage')}</span>
+      <SettingRow name={tr('board.settings.responseLanguage')} help={tr('board.settings.responseLanguageTitle')}>
         <Select
           value={s.language || 'inherit'}
           onChange={(v) => patch({ language: v })}
@@ -222,12 +220,11 @@ export function BoardSettingsPanel({ projectId, settings: s, dispatchOn, models,
             { value: 'en', label: 'English' },
           ]}
         />
-      </div>
+      </SettingRow>
 
-      <label className="flex min-h-6 cursor-pointer items-center justify-between coarse:min-h-11" title={tr('board.settings.fullMcpTitle')}>
-        <span>{tr('board.settings.fullMcp')}</span>
-        <input type="checkbox" checked={s.dispatchMcp === 'inherit'} onChange={(e) => patch({ dispatchMcp: e.target.checked ? 'inherit' : 'bridge-only' })} className="h-3.5 w-3.5 accent-emerald-500" />
-      </label>
+      <SettingRow name={tr('board.settings.fullMcp')} help={tr('board.settings.fullMcpTitle')} controlId={`${ids}-fullMcp`}>
+        <input id={`${ids}-fullMcp`} type="checkbox" checked={s.dispatchMcp === 'inherit'} onChange={(e) => patch({ dispatchMcp: e.target.checked ? 'inherit' : 'bridge-only' })} className="h-3.5 w-3.5 accent-emerald-500" />
+      </SettingRow>
       </SettingsSection>
 
       <SettingsSection label={tr('board.settings.sec.where')}>
@@ -236,11 +233,11 @@ export function BoardSettingsPanel({ projectId, settings: s, dispatchOn, models,
         <input type="checkbox" checked={s.dispatchUseWorktree} onChange={(e) => patch({ dispatchUseWorktree: e.target.checked })} className="h-3.5 w-3.5 accent-emerald-500" />
       </label>
 
-      <label
-        className="flex items-center justify-between gap-2"
-        title={tr('board.settings.fanoutTitle')}
+      <SettingRow
+        name={tr('board.settings.fanout')}
+        label={<>{tr('board.settings.fanout')} <span className="text-app-text-muted">(fan-out)</span></>}
+        help={tr('board.settings.fanoutTitle')}
       >
-        <span>{tr('board.settings.fanout')} <span className="text-app-text-muted">(fan-out)</span></span>
         <div className="flex gap-0.5">
           {FANOUT_CHOICES.map((n: number) => (
             <button
@@ -253,7 +250,7 @@ export function BoardSettingsPanel({ projectId, settings: s, dispatchOn, models,
             >{n}</button>
           ))}
         </div>
-      </label>
+      </SettingRow>
       {/* Fan-out here and auto-merge in «Consegna» are greyed out without the
           worktree. The reason used to live only in their hover `title`, which
           a finger never sees: it is a visible line now. */}
@@ -325,14 +322,12 @@ export function BoardSettingsPanel({ projectId, settings: s, dispatchOn, models,
           l'altro cosa deve passare prima che entri in review. Erano separati da
           una riga sulla MCP, che è di un altro discorso. */}
       <SettingsSection label={tr('board.settings.sec.delivery')}>
-        <label className="flex min-h-6 cursor-pointer items-center justify-between coarse:min-h-11" title={tr('board.settings.autoMergeTitle')}>
-          <span>{tr('board.settings.autoMerge')}</span>
-          <input type="checkbox" checked={s.dispatchAutoMerge} disabled={!s.dispatchUseWorktree} onChange={(e) => patch({ dispatchAutoMerge: e.target.checked })} className="h-3.5 w-3.5 accent-emerald-500 disabled:opacity-40" />
-        </label>
-        <div className="flex min-h-6 items-center justify-between coarse:min-h-11" title={tr('board.settings.delegateSightOkTitle')}>
-          <span>{tr('board.settings.delegateSightOk')}</span>
+        <SettingRow name={tr('board.settings.autoMerge')} help={tr('board.settings.autoMergeTitle')} controlId={`${ids}-autoMerge`}>
+          <input id={`${ids}-autoMerge`} type="checkbox" checked={s.dispatchAutoMerge} disabled={!s.dispatchUseWorktree} onChange={(e) => patch({ dispatchAutoMerge: e.target.checked })} className="h-3.5 w-3.5 accent-emerald-500 disabled:opacity-40" />
+        </SettingRow>
+        <SettingRow name={tr('board.settings.delegateSightOk')} help={tr('board.settings.delegateSightOkTitle')}>
           <Switch checked={!!s.delegateSightOk} onChange={(v) => { void patch({ delegateSightOk: v }); }} label={tr('board.settings.delegateSightOk')} />
-        </div>
+        </SettingRow>
         <DelegatedSightOkList projectId={projectId} />
         <BoardStepOwners projectId={projectId} key={String(s.dispatchAutoMerge)} />
         <ReviewChecksField checks={s.reviewChecks} onSave={(reviewChecks) => patch({ reviewChecks })} />
@@ -355,6 +350,7 @@ export function BoardSettingsPanel({ projectId, settings: s, dispatchOn, models,
  */
 function KickoffRulesField({ value, onSave }: { value: string; onSave: (v: string) => void }) {
   const tr = useT();
+  const help = useFieldHelp(tr('board.settings.kickoffRules'), tr('board.settings.kickoffRulesTitle'));
   const [draft, setDraft] = useState<string | null>(null);
   const text = draft ?? value;
   const commit = () => {
@@ -363,10 +359,12 @@ function KickoffRulesField({ value, onSave }: { value: string; onSave: (v: strin
     if (draft.trim() !== value.trim()) onSave(draft.trim());
   };
   return (
-    <div className="space-y-1" title={tr('board.settings.kickoffRulesTitle')}>
+    <div className="space-y-1">
       <TextArea
         testId="board-kickoff-rules"
         label={<>{tr('board.settings.kickoffRules')} <span className="text-app-text-muted">{tr('board.settings.kickoffRulesHint')}</span></>}
+        labelAction={help.button}
+        labelNote={help.note}
         filled
         value={text}
         maxLength={8000}
@@ -392,6 +390,7 @@ function DeployCommandField({ value, suggestion, onSave }: {
   onSave: (v: string) => void;
 }) {
   const tr = useT();
+  const help = useFieldHelp(tr('board.settings.deployCommand'), tr('board.settings.deployCommandTitle'));
   const [draft, setDraft] = useState<string | null>(null);
   const text = draft ?? value;
   const commit = () => {
@@ -402,19 +401,19 @@ function DeployCommandField({ value, suggestion, onSave }: {
   };
   return (
     <div className="space-y-1">
-      <label className="flex items-center justify-between gap-2" title={tr('board.settings.deployCommandTitle')}>
-        <span>{tr('board.settings.deployCommand')}</span>
-      </label>
-      <input
-        type="text"
-        data-testid="board-deploy-command"
+      <TextField
+        testId="board-deploy-command"
+        label={tr('board.settings.deployCommand')}
+        labelAction={help.button}
+        labelNote={help.note}
+        filled
+        mono
+        verbatim
         value={text}
-        onChange={(e) => setDraft(e.target.value)}
+        onChange={setDraft}
         onBlur={commit}
-        onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
-        spellCheck={false}
+        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
         placeholder={tr('board.settings.deployCommandPlaceholder')}
-        className="w-full rounded bg-black/5 dark:bg-white/5 px-1.5 py-1 font-mono text-mini text-app-text outline-none placeholder:text-app-placeholder focus:bg-white/10"
       />
       {!value && suggestion && (
         <p className="text-mini text-app-text-muted">
@@ -479,6 +478,7 @@ function WorkflowRulesEditor({ projectId, workflow, onChanged, onError, chip }: 
   chip: (on: boolean) => string;
 }) {
   const tr = useT();
+  const help = useFieldHelp(tr('board.settings.workflow.paths'), tr('board.settings.workflow.pathsTitle'));
   const own = workflow.ownRules?.personPaths ?? [];
   const saved = personPathsToText(own);
   const [draft, setDraft] = useState<string | null>(null);
@@ -495,19 +495,19 @@ function WorkflowRulesEditor({ projectId, workflow, onChanged, onError, chip }: 
   return (
     <>
       <CiPhaseControl mode={ciMode} onPick={(ciPhase) => write({ ciPhase })} chip={chip} />
-      <label className="block" title={tr('board.settings.workflow.pathsTitle')}>
-        <span>{tr('board.settings.workflow.paths')} <span className="text-app-text-muted">{tr('board.settings.workflow.pathsHint')}</span></span>
-      </label>
-      <textarea
-        data-testid="board-workflow-paths"
+      <TextArea
+        testId="board-workflow-paths"
+        label={<>{tr('board.settings.workflow.paths')} <span className="text-app-text-muted">{tr('board.settings.workflow.pathsHint')}</span></>}
+        labelAction={help.button}
+        labelNote={help.note}
+        filled
+        mono
+        verbatim
         value={text}
-        onChange={(e) => setDraft(e.target.value)}
+        onChange={setDraft}
         onBlur={commit}
-        onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); (e.target as HTMLTextAreaElement).blur(); } }}
         rows={Math.min(8, Math.max(2, text.split('\n').length))}
-        spellCheck={false}
         placeholder={'client/src/** # interface\nscripts/** # the judge'}
-        className="w-full resize-none rounded bg-black/5 dark:bg-white/5 px-1.5 py-1 font-mono text-mini text-app-text outline-none placeholder:text-app-placeholder focus:bg-white/10"
       />
       {draft !== null && draft !== saved && <p className="text-mini text-app-text-muted">{tr('board.settings.saveOnBlur')}</p>}
     </>
@@ -534,6 +534,7 @@ function SettingsSection({ label, first, children }: { label: string; first?: bo
  */
 function ReviewChecksField({ checks, onSave }: { checks: ReviewCheck[]; onSave: (c: ReviewCheck[]) => void }) {
   const tr = useT();
+  const help = useFieldHelp(tr('board.settings.checks'), tr('board.settings.checksTitle'));
   const asText = (list: ReviewCheck[]) => list.map((c) => c.cmd).join('\n');
   const saved = asText(checks);
   // `null` = allineato al server, e il testo mostrato È quello salvato. Niente
@@ -554,24 +555,26 @@ function ReviewChecksField({ checks, onSave }: { checks: ReviewCheck[]; onSave: 
 
   return (
     <div className="space-y-1">
-      <label
-        className="flex items-center justify-between gap-2"
-        title={tr('board.settings.checksTitle')}
-      >
-        <span>{tr('board.settings.checks')} <span className="text-app-text-muted">{tr('board.settings.oneCmdPerLine')}</span></span>
-        {/* The cap comes from `shared/board.ts`: written here by hand it said 5
-            while the server enforced 6, so a board with six checks showed 6/5. */}
-        {checks.length > 0 && <span className="text-mini text-app-text-muted">{checks.length}/{MAX_CHECKS}</span>}
-      </label>
-      <textarea
+      <TextArea
+        testId="board-review-checks"
+        label={<>{tr('board.settings.checks')} <span className="text-app-text-muted">{tr('board.settings.oneCmdPerLine')}</span></>}
+        labelAction={(
+          <span className="flex shrink-0 items-center gap-2">
+            {/* The cap comes from `shared/board.ts`: written here by hand it said 5
+                while the server enforced 6, so a board with six checks showed 6/5. */}
+            {checks.length > 0 && <span className="text-mini text-app-text-muted">{checks.length}/{MAX_CHECKS}</span>}
+            {help.button}
+          </span>
+        )}
+        labelNote={help.note}
+        filled
+        mono
+        verbatim
         value={text}
-        onChange={(e) => setDraft(e.target.value)}
+        onChange={setDraft}
         onBlur={commit}
-        onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); (e.target as HTMLTextAreaElement).blur(); } }}
         rows={Math.min(5, Math.max(2, text.split('\n').length))}
-        spellCheck={false}
         placeholder={'bun run typecheck\nbun test'}
-        className="w-full resize-none rounded bg-black/5 dark:bg-white/5 px-1.5 py-1 font-mono text-mini text-app-text outline-none placeholder:text-app-placeholder focus:bg-white/10"
       />
       {dirty && <p className="text-mini text-app-text-muted">{tr('board.settings.saveOnBlur')}</p>}
     </div>

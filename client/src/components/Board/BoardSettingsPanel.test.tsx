@@ -73,3 +73,23 @@ describe("il filo fra il pannello e il menu", () => {
     expect((src.match(/topicsRouting=/g) ?? []).length).toBe(1);
   });
 });
+
+describe("explanations and field surfaces", () => {
+  test("every explained setting carries a help button, closed at first", () => {
+    const html = mount(SETTINGS);
+    // Paused, stay local, backlog triage, model, language, MCP, fan-out, auto-merge,
+    // delegated sight, checks, kickoff rules, deploy command.
+    const buttons = html.match(/data-testid="field-help"/g) ?? [];
+    expect(buttons.length).toBeGreaterThanOrEqual(12);
+    expect(html).not.toContain('data-testid="field-help-note"');
+  });
+
+  test("no hand-written fill on the text fields: the surface comes from the tokens", () => {
+    const field = readFileSync(join(import.meta.dir, "../../ui/primitives/Field.tsx"), "utf8");
+    const panel = readFileSync(join(import.meta.dir, "BoardSettingsPanel.tsx"), "utf8");
+    expect(panel).not.toMatch(/<(input|textarea)[^>]*\bbg-(black|white)/);
+    expect(panel).not.toContain("<textarea");
+    // The one veil left in the kit is the track of the on/off switch, not a field.
+    expect(field.match(/bg-(black|white)\/\[?[0-9.]+\]?/g)).toEqual(["bg-black/[0.05]", "bg-white/[0.08]", "bg-black/25", "bg-white/25"]);
+  });
+});
