@@ -9,6 +9,7 @@ use super::family;
 use super::mapping::{row_to_comment, row_to_task, rows_to_tasks, task_by_id, with_subtask_counts};
 use crate::api::*;
 use crate::pure::board::TASK_STATUSES;
+use crate::pure::board_feed::PROJECT_LIST_OMITTED_TASK_FIELDS;
 use crate::pure::js_text;
 use crate::pure::task_countdown::HISTORY_CAP;
 use crate::pure::task_labels::is_task_label;
@@ -246,6 +247,13 @@ pub(crate) fn list(svc: &TaskService, input: &ListTasksInput) -> Result<Vec<Task
     let columns = list_columns(svc, input.with_description == Some(true));
     let found = filtered(svc, &format!("SELECT {columns} FROM tasks {clause} ORDER BY {order}"), &params)?;
     cards(svc, &found)
+}
+
+/// The cards of a board as `JSON.stringify` writes them, without the fields its
+/// list does not carry. As text: the objects of a long board cost more to build
+/// and drop than the queries behind them.
+pub(crate) fn project_list_json(svc: &TaskService, input: &ListTasksInput) -> Result<String> {
+    super::list_json::cards_json(&list(svc, input)?, &PROJECT_LIST_OMITTED_TASK_FIELDS)
 }
 
 pub(crate) fn count_done(svc: &TaskService, input: &ListTasksInput) -> Result<i64> {

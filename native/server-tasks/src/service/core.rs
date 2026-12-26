@@ -5,6 +5,9 @@
 // The write side of the crate uses what the reads do not.
 #![allow(dead_code)]
 
+use std::collections::HashMap;
+use std::sync::Arc;
+
 use serde_json::{Map, Value};
 use topics_server_core::js;
 use topics_server_core::rusqlite::types::ValueRef;
@@ -45,27 +48,51 @@ pub(crate) fn child_agent_coming() -> String {
     ACTIVE_DISPATCH_STATES.map(|s| format!("'{s}'")).join(", ")
 }
 
-/// One row as `SELECT *` gives it to Bun.
-pub(crate) type Row = Map<String, Value>;
+/// One row as `SELECT *` gives it to Bun. The column names are stored once for
+/// the whole answer: a board is thousands of rows of more than a hundred columns.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Row {
+    columns: Arc<HashMap<String, usize>>,
+    values: Vec<Value>,
+}
+
+impl Row {
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+
+    /// `None` for a column the query did not ask for.
+    pub(crate) fn get(&self, key: &str) -> Option<&Value> {
+        self.values.get(*self.columns.get(key)?)
+    }
+
+    /// The row as an object, in the order of its columns, for a port that takes one.
+    pub(crate) fn to_value(&self) -> Value {
+        let mut columns: Vec<(&String, &usize)> = self.columns.iter().collect();
+        columns.sort_unstable_by_key(|(_, at)| **at);
+        Value::Object(columns.into_iter().map(|(name, at)| (name.clone(), self.values[*at].clone())).collect::<Map<_, _>>())
+    }
+}
 
 pub(crate) fn rows(db: &Connection, sql: &str, params: &[&dyn ToSql]) -> topics_server_core::rusqlite::Result<Vec<Row>> {
     let mut statement = db.prepare(sql)?;
-    let names: Vec<String> = statement.column_names().map(str::to_string).collect();
+    // Of two columns with one name the last wins, as in Bun.
+    let columns: Arc<HashMap<String, usize>> = Arc::new(statement.column_names().enumerate().map(|(i, name)| (name.to_string(), i)).collect());
+    let width = statement.column_count();
     let mut answered = statement.query(params_from_iter(params.iter()))?;
     let mut out = Vec::new();
     while let Some(row) = answered.next()? {
-        let mut map = Row::new();
-        for (i, name) in names.iter().enumerate() {
-            let value = match row.get_ref(i)? {
+        let mut values = Vec::with_capacity(width);
+        for i in 0..width {
+            values.push(match row.get_ref(i)? {
                 ValueRef::Null => Value::Null,
                 ValueRef::Integer(n) => Value::from(n),
                 ValueRef::Real(n) => Value::from(n),
                 ValueRef::Text(t) => Value::from(String::from_utf8_lossy(t).into_owned()),
                 ValueRef::Blob(_) => Value::Null,
-            };
-            map.insert(name.clone(), value);
+            });
         }
-        out.push(map);
+        out.push(Row { columns: columns.clone(), values });
     }
     Ok(out)
 }

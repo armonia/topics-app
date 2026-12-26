@@ -1,6 +1,7 @@
 //! One subject as the store holds it (`server/attention/entry.ts`).
 
 use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
 
 use serde_json::{json, Map, Value};
 use topics_server_core::js::stringify;
@@ -36,8 +37,15 @@ impl SavedRow {
         self.last_turn.as_ref().and_then(|t| text(t, "id"))
     }
 
+    /// [`SavedRow::key`] as a number: one is kept for every subject of the table.
+    pub(crate) fn fingerprint(&self) -> u64 {
+        let mut hasher = std::hash::DefaultHasher::new();
+        self.key().hash(&mut hasher);
+        hasher.finish()
+    }
+
     /// What a row says, without the time it was written (`rowKey`).
-    pub(crate) fn key(&self) -> String {
+    fn key(&self) -> String {
         stringify(&json!([
             self.state, or_null(self.reason.as_deref()), or_null(self.outcome.as_deref()), or_null(self.detail.as_deref()), self.since, self.epoch,
             or_null(self.epoch_cause.as_deref()), self.seen_epoch, self.last_turn, or_null(self.seen_at.as_deref()), self.background,
@@ -63,7 +71,8 @@ pub struct LiveInputs {
     pub dispatched: bool,
     /// Open waits by source, in the order they were opened.
     pub holds: Vec<(String, Hold)>,
-    pub card: Option<LiveCard>,
+    /// Boxed: most of the subjects held have none.
+    pub card: Option<Box<LiveCard>>,
     pub turn_open: bool,
     pub background_grace: bool,
 }
@@ -86,8 +95,8 @@ pub struct Entry {
     pub grace: Option<(i64, u64)>,
     /// What the last frame said.
     pub sent_key: Option<String>,
-    /// The row as the table holds it; `None`: write it.
-    pub saved_key: Option<String>,
+    /// The row as the table holds it, as [`SavedRow::fingerprint`]; `None`: write it.
+    pub saved_key: Option<u64>,
     /// The waits open when the server stopped, by kind.
     pub carried_holds: HashMap<String, String>,
     pub carried_text: Option<String>,
@@ -121,7 +130,7 @@ impl Entry {
     /// An entry read from the table, with what the row carries across the restart (`carriedOf`).
     pub(crate) fn loaded(row: SavedRow, renamed: bool) -> Self {
         let mut e = Self::new(row);
-        e.saved_key = (!renamed).then(|| e.row.key());
+        e.saved_key = (!renamed).then(|| e.row.fingerprint());
         e.restored = e.row.background.keys().cloned().collect();
         let row = &e.row;
         if let (Some(cause), Some(reason)) = (&row.epoch_cause, row.reason.as_deref().filter(|r| !r.is_empty())) {

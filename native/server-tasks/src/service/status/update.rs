@@ -201,7 +201,7 @@ pub(crate) fn update(svc: &TaskService, args: &UpdateArgs) -> Result<Task> {
     if root && current == "review" && patch.status.as_deref().is_some_and(|s| !s.is_empty() && s != "review") {
         let description = patch.description.clone().flatten().or_else(|| text(&row, "description")).unwrap_or_default();
         let target = patch.status.clone().unwrap_or_default();
-        if let Some(verdict) = svc.ports.cap_review_bounce(svc.db, task_id, &Value::Object(row.clone()), &target, &description, actor_name, by) {
+        if let Some(verdict) = svc.ports.cap_review_bounce(svc.db, task_id, &row.to_value(), &target, &description, actor_name, by) {
             if let Some(note) = verdict.note {
                 let _ = comment(svc, system_note(task_id, note, None));
             }
