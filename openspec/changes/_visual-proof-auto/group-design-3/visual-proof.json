@@ -1,0 +1,132 @@
+[
+  {
+    "component": "client/src/components/Channel/ChannelPane.tsx",
+    "widths": {
+      "375": "channel-375.jpg",
+      "768": "channel-rows-768.jpg",
+      "1440": "channel-1440.jpg",
+      "3440": "channel-rows-3440.jpg"
+    },
+    "reference": "approved-channel.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/ChannelRow.tsx",
+    "widths": {
+      "375": "channel-rows-375.jpg",
+      "768": "channel-rows-768.jpg",
+      "1440": "channel-rows-1440.jpg",
+      "3440": "channel-rows-3440.jpg"
+    },
+    "reference": "approved-channel.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/ChannelRows.tsx",
+    "widths": {
+      "375": "channel-rows-375.jpg",
+      "768": "channel-rows-768.jpg",
+      "1440": "channel-rows-1440.jpg",
+      "3440": "channel-rows-3440.jpg"
+    },
+    "reference": "approved-channel.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/RowTail.tsx",
+    "widths": {
+      "375": "channel-rows-375.jpg",
+      "768": "channel-rows-768.jpg",
+      "1440": "channel-rows-1440.jpg",
+      "3440": "channel-rows-3440.jpg"
+    },
+    "reference": "approved-channel.jpg"
+  },
+  {
+    "component": "client/src/components/DevBundleToast.tsx",
+    "widths": {
+      "375": "toast-375.jpg",
+      "768": "toast-768.jpg",
+      "1440": "toast-1440.jpg",
+      "3440": "toast-3440.jpg"
+    },
+    "reference": "toast-1440.jpg"
+  },
+  {
+    "component": "client/src/components/LoadScreen/LoadScreen.tsx",
+    "widths": {
+      "375": "load-375.jpg",
+      "768": "load-768.jpg",
+      "1440": "load-1440.jpg",
+      "3440": "load-3440.jpg"
+    },
+    "reference": "approved-tree.jpg"
+  },
+  {
+    "component": "client/src/components/LoadScreen/ScreenSession.tsx",
+    "widths": {
+      "375": "load-375.jpg",
+      "768": "load-768.jpg",
+      "1440": "load-1440.jpg",
+      "3440": "load-3440.jpg"
+    },
+    "reference": "approved-tree.jpg"
+  },
+  {
+    "component": "client/src/components/Processes/ConsumptionTree.tsx",
+    "widths": {
+      "375": "tree-375.jpg",
+      "768": "tree-768.jpg",
+      "1440": "tree-1440.jpg",
+      "3440": "tree-3440.jpg"
+    },
+    "reference": "approved-tree.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/BellStale.tsx",
+    "widths": {
+      "375": "stale-375.jpg",
+      "768": "stale-768.jpg",
+      "1440": "stale-1440.jpg",
+      "3440": "stale-3440.jpg"
+    },
+    "reference": "stale-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/MacLoadLine.tsx",
+    "widths": {
+      "375": "profile-375.jpg",
+      "768": "profile-768.jpg",
+      "1440": "profile-1440.jpg",
+      "3440": "profile-3440.jpg"
+    },
+    "reference": "profile-375.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/ProjectRowFacts.tsx",
+    "widths": {
+      "375": "project-menu-375.jpg",
+      "768": "project-menu-768.jpg",
+      "1440": "project-menu-1440.jpg",
+      "3440": "project-menu-3440.jpg"
+    },
+    "reference": "approved-menu.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/ProjectUsageLevel.tsx",
+    "widths": {
+      "375": "project-menu-375.jpg",
+      "768": "project-menu-768.jpg",
+      "1440": "project-menu-1440.jpg",
+      "3440": "project-menu-3440.jpg"
+    },
+    "reference": "approved-menu.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/RowSplitMap.tsx",
+    "widths": {
+      "375": "split-375.jpg",
+      "768": "split-768.jpg",
+      "1440": "split-1440.jpg",
+      "3440": "split-3440.jpg"
+    },
+    "reference": "split-1440.jpg"
+  }
+]

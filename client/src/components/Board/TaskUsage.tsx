@@ -25,7 +25,7 @@ const HEAD = 'mb-1.5 text-compact font-semibold text-app-text-heading';
  * From here the tree shows its memory column: the 28rem of `consumption-grid`, plus the
  * border of its frame. Under it the line is the only place that says the memory.
  */
-const TREE_HAS_MEMORY = '@min-[28.125rem]/weight:hidden';
+const TREE_HAS_MEMORY = 'weight-memory-line';
 
 /**
  * The usage of a card and, while it runs, the branch of the tree of the Processes view.

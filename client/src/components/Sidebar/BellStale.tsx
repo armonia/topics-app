@@ -5,13 +5,13 @@ import { useMobile } from '../../hooks/useMobile';
 import { useBellActions } from '../../hooks/useBellPanel';
 import { DANGER_TEXT } from '../../lib/popoverStyles';
 import type { BellEntry } from '../../lib/bellGroups';
-import { BellTime, useBellButton } from './BellRows';
+import { Button } from '../../ui/primitives/Button';
+import { BellTime } from './BellRows';
 
 /** «Still valid?»: the person ticks, and only their press closes, by the same call «Done» makes. */
 export function StaleList({ entries }: { entries: BellEntry[] }) {
   const tr = useT();
   const { isTouch } = useMobile();
-  const button = useBellButton();
   const { closeWaiting } = useBellActions();
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState(false);
@@ -48,9 +48,9 @@ export function StaleList({ entries }: { entries: BellEntry[] }) {
       {(chosen.length > 0 || failure) && (
         <div className="sticky bottom-0 flex items-center justify-end gap-2 px-3 py-1.5 bg-app-surface">
           {failure && <span className={`min-w-0 flex-1 truncate text-compact ${DANGER_TEXT}`} role="alert">{failure}</span>}
-          <button type="button" disabled={busy || chosen.length === 0} onClick={() => void close()} className={button.primary} data-testid="bell-stale-close">
+          <Button variant="primary" size="sm" className={isTouch ? '!h-11 min-w-11' : ''} onClick={!busy && chosen.length > 0 && (() => void close())} testId="bell-stale-close">
             {chosen.length === 1 ? tr('bell.stale.closeOne') : tr('bell.stale.close', { n: chosen.length })}
-          </button>
+          </Button>
         </div>
       )}
     </div>
