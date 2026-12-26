@@ -207,6 +207,13 @@ describe("a recurring automation signal reopens its closed card", () => {
     expect(rowOf(id).status).toBe("done");
   });
 
+  test("a request without a description reopens: its facts may follow in a PATCH", () => {
+    const id = closedCard();
+    describeCard(id, "run 41 failed");
+    repeat("");
+    expect(rowOf(id).status).toBe("todo");
+  });
+
   test("a probe that does not ask for it reopens on the same text", () => {
     const id = closedCard();
     describeCard(id, "disk is not encrypted");
