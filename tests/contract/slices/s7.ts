@@ -34,7 +34,7 @@
  */
 import { chmodSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Target } from "../target";
+import { rustFrontSwitchedOn, type Target } from "../target";
 import { memory, type Case } from "../cases";
 
 const IDLE_SESSION = "11111111-1111-4111-8111-111111111111";
@@ -47,6 +47,14 @@ const MAILBOX = { name: "fixture", addresses: ["fixture@example.com"], rulesEnab
 const settle = () => Bun.sleepSync(500);
 
 interface Fixtures { scripts: string; sender: string }
+
+/** Takes out of the answer the problem type that only the switched-on front adds, after asking that it is there. */
+function dropRustFrontType(body: { types: string[] }): void {
+  if (!rustFrontSwitchedOn) return;
+  const at = body.types.indexOf("rust-front-down");
+  if (at < 0) throw new Error("the Rust front is on and its problem type is not listed");
+  body.types.splice(at, 1);
+}
 
 /** `target` is a placeholder while the case names are read: then nothing is written. */
 function writeFixtures(target: Target): Fixtures {
@@ -232,7 +240,7 @@ export function cases(target: Target, _repo: string): Case[] {
     post("engine log with the wrong method", "/api/system/engine-log", {}),
     get("scheduled wake", "/api/system/power"),
     post("scheduled wake with the wrong method", "/api/system/power", {}),
-    get("agents health, fresh", "/api/system/agents-health?fresh=1"),
+    { ...get("agents health, fresh", "/api/system/agents-health?fresh=1"), keep: dropRustFrontType },
     post("agents health with the wrong method", "/api/system/agents-health", {}),
     // Version, host name and figures of the machine: only the types.
     get("node version report", "/api/version", "shape"),
