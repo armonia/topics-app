@@ -12,7 +12,7 @@
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { classify, judgeEvent } from "./ci-changes.ts";
-import { declaredQueueChanges, QUEUE_CHANGES_DIR, queueBase, showAt, undeclaredDrift } from "./ci-queue-changes.ts";
+import { declaredQueueChanges, queueBase, showAt, undeclaredDrift } from "./ci-queue-changes.ts";
 import { gitEnv } from "../tests/setup/bun-test-preload";
 
 type Step = { name?: string; id?: string; if?: string; run?: string; uses?: string; with?: Record<string, unknown> };
@@ -773,8 +773,7 @@ describe("merge_group and push are the same as on main", () => {
   const baseText = showAt(base, ".github/workflows/ci.yml") ?? TEXT;
 
   it("every job and step that runs on the queue and on push is what its merge base with origin/main runs, or is declared", () => {
-    const undeclared = undeclaredDrift(queueDrift(baseText, TEXT), declaredQueueChanges(undefined, base));
-    expect(undeclared, `declare each line in a new .txt file under ${QUEUE_CHANGES_DIR}/`).toEqual([]);
+    expect(undeclaredDrift(queueDrift(baseText, TEXT), declaredQueueChanges(undefined, base))).toEqual([]);
   });
 
   it("mutation: a step of unit-shard left off the queue, red", () => {

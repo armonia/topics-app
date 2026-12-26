@@ -218,6 +218,19 @@ concordano non sono rumore.
 Una linea di partenza ILLEGGIBILE SHALL essere DENUNCIATA, non saltata, e un
 numero scritto come testo NON SHALL spegnere in silenzio la voce che descrive.
 
+Il banco delle rotte SHALL, quando ha il commit di base, servirlo e misurarlo
+nello stesso giro di HEAD sulla stessa macchina: la linea di partenza è quella.
+Una rotta passa con due coppie di server nuovi in regola ed è rossa con tre coppie
+lente, così una sola coppia disturbata non decide né in un senso né nell'altro.
+
+#### Scenario: lo stesso commit su runner di velocità diverse
+- **GIVEN** un runner più lento di quello su cui è stata registrata la cifra
+- **THEN** il confronto con la base SHALL dare lo stesso esito
+
+#### Scenario: un rallentamento nella rotta
+- **GIVEN** un ritardo finto nel solo HEAD
+- **THEN** SHALL essere rosso
+
 #### Scenario: una macchina più lenta della linea di partenza
 - **GIVEN** una cadenza troppo bassa per il budget
 - **THEN** SHALL essere dichiarato non misurabile
@@ -1608,10 +1621,8 @@ aspettano il piu' lento dei due e non la loro somma. I test unit dei file toccat
 (`--no-full`), i quattro `unit-shard` per un diff largo. Su `merge_group` e `push` ogni job e ogni passo che gira
 SHALL essere uguale al punto in cui la modifica e' partita da `origin/main` (`git merge-base HEAD origin/main`; senza
 storia, come nei checkout a profondita' 1 della coda e del push, `origin/main` stesso) (confronto semantico: stesso `if`,
-stesse dipendenze, stesso testo, stessa matrice), salvo le differenze che la PR dichiara riga per riga in un file `.txt` suo sotto
-`.github/ci-queue-changes/`: la dichiarazione sta nel diff, cosi' la review vede che il cancello cambia di proposito.
-Un file per modifica, mai un elenco unico: GitHub non applica `merge=union` e due PR che aggiungevano righe allo stesso
-file finivano in conflitto.
+stesse dipendenze, stesso testo, stessa matrice), salvo le differenze che la PR dichiara riga per riga in
+`.github/ci-queue-changes.txt`: la dichiarazione sta nel diff, cosi' la review vede che il cancello cambia di proposito.
 Contano solo le righe che la PR aggiunge rispetto a quella base: una riga lasciata da una PR vecchia non dichiara niente.
 Un ramo rimasto indietro che non tocca la coda SHALL restare verde: la differenza e' di main, non sua.
 
@@ -1632,7 +1643,7 @@ Un ramo rimasto indietro che non tocca la coda SHALL restare verde: la differenz
 - **THEN** il test SHALL passare senza che il ramo unisca main
 
 #### Scenario: una PR che cambia la coda di proposito
-- **GIVEN** una PR che cambia un passo di `merge_group` e scrive la riga della differenza in un file nuovo sotto `.github/ci-queue-changes/`
+- **GIVEN** una PR che cambia un passo di `merge_group` e scrive la riga della differenza in `.github/ci-queue-changes.txt`
 - **THEN** il test SHALL passare, e la stessa PR senza la riga SHALL restare rossa
 
 > Test: `scripts/ci-queue-changes.test.ts` (la dichiarazione) e `scripts/ci-pr-jobs.test.ts` (il confronto con la base su `origin/main`).

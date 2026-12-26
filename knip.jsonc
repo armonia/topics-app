@@ -186,7 +186,7 @@
         // e': senza, la catena che pubblica la living-doc non ha un report da
         // caricare.
         "scripts/merge-shard-reports.ts",
-        "scripts/gen-migrations-manifest.ts", // run by the board (spawned by path) to restore migrations-embedded.ts
+        "scripts/gen-migrations-manifest.ts", // run by hand to regenerate migrations-embedded.ts
         "scripts/install-db-snapshot.ts",
     "scripts/new-migration.ts",           // `bun run migration:new <slug>` — crea la migration col prefisso timestamp
     "scripts/token-before-after.ts",  // misura i token prima e dopo sul DB vero (card 65deecdf)

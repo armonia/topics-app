@@ -5,8 +5,8 @@
 #
 # The Tauri shell spawns this sidecar on machines with no external launchd server
 # (see desktop-tauri/src-tauri/src/lib.rs decide_upstream_and_spawn). It runs with
-# NO_TLS + an isolated TOPICS_DATA_DIR, and embeds the DB migrations: Bun reads
-# server/db/migrations/ while it bundles migrations-embedded.ts (nothing to regenerate).
+# NO_TLS + an isolated TOPICS_DATA_DIR, and embeds the DB migrations (compiled via
+# migrations-embedded.ts — regenerate with scripts/gen-migrations-manifest.ts).
 #
 # playwright-core / chromium-bidi / electron are marked EXTERNAL: they're an
 # optional server-side CDP fallback, pull unresolvable optional deps into the

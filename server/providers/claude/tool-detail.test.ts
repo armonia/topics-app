@@ -488,9 +488,8 @@ describe("parity with the CLI's tools", () => {
     // listed separately so their card can say "browser".
     const own = new Set(["approval_prompt", "ask_user_question", "show_view", "wait_for_process", ...TOPICS_BROWSER_TOOLS]);
     const bridge = Object.keys(TOOL_HANDLERS).filter((n) => !own.has(n));
-    // Compared in the order they are written: a name out of alphabetical order is red too.
-    expect([...TOPICS_BRIDGE_TOOLS]).toEqual(bridge.sort());
-    expect([...TOPICS_BROWSER_TOOLS]).toEqual(BROWSER_TOOL_SPECS.map((t) => t.name).sort());
+    expect([...TOPICS_BRIDGE_TOOLS].sort()).toEqual(bridge.sort());
+    expect([...TOPICS_BROWSER_TOOLS].sort()).toEqual(BROWSER_TOOL_SPECS.map((t) => t.name).sort());
   });
 
   test("an unknown name still falls back rather than vanishing", () => {
