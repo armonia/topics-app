@@ -38,7 +38,6 @@ import { commitWorktreeResidue } from "./worktree-residue";
 import { isTopicsSpawned } from "../lib/ghost-script";
 import { createOnlyCopyGuard } from "./worktree-gc-salvage";
 import { cleanupMode, resolveWorktreeGcMode } from "./worktree-gc-mode";
-import type { WorktreeGcMode } from "../../shared/worktree-settings";
 import { isInsideDir } from "../lib/path-containment";
 import { taskIdleDays, transcriptMtime } from "./worktree-task-idle";
 import { headIsOnBranch, headStatusOfCheckout } from "./worktree-head-status";

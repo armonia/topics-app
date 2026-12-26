@@ -18,7 +18,7 @@ import { listRepoWorktrees } from "../services/worktree-owner";
 import { folderTrash } from "../services/topics-trash";
 import { killAgentProcessTree } from "../lib/kill-agent-tree";
 import { integrationBranchSync } from "../services/integration-branch";
-import { branchStatusFromRepo, commitIsAncestor, publishedMainRef, resolveCommit } from "../services/branch-status";
+import { commitIsAncestor, publishedMainRef, resolveCommit } from "../services/branch-status";
 import { createMergedBranchReader } from "../services/merged-pr-files";
 import { commitOutsideMain } from "../services/branch-outside-main";
 import { carriedByMain } from "../services/reconciler-topics-carried";
