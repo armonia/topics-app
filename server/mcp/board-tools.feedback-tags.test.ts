@@ -5,7 +5,7 @@
  * The thread comes out of the real service over an in-memory database, so the
  * kickoff and the two readers see the same rows.
  *
- * @covers KANBAN-11
+ * @covers KANBAN-FEEDBACK-TAG-01
  */
 import { describe, test, expect } from "bun:test";
 import { callGetGlobalTask, callGetTask } from "./board-tools";
