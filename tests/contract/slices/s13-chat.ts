@@ -23,7 +23,7 @@ interface Row { id: string; role: string; content: string; blocks?: unknown; ord
 export function cases(target: Target, _repo: string): Case[] {
   const { kept, keep, later } = memory();
   const real = !!target.port;
-  const token = real ? { "x-daemon-token": target.daemonToken() } : {};
+  const token: Record<string, string> = real ? { "x-daemon-token": target.daemonToken() } : {};
 
   // The runner reads a path twice: a row already there is left as it is.
   const write = (rows: Row[]) => {
