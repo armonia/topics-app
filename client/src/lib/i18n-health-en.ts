@@ -28,6 +28,7 @@ const HEALTH_EN: Dict = {
   'health.problem.project-pin-archived': 'The sidebar pins the archived project "{project}".',
   'health.problem.notification-ghost-topic': '{count} unseen notifications point at a chat that no longer exists, so nobody can clear them.',
   'health.problem.notification-stale-review': '{count} "ready for review" notifications point at a card that is no longer in review.',
+  'health.problem.rust-front-down': 'The Rust front server is on but not running: Bun answers alone.',
   'health.problem.rework-high': 'The server sent work back {count} times in the last 24 hours, over the limit of {threshold}.',
 };
 
