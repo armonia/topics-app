@@ -168,7 +168,7 @@ async fn a_preview_keeps_the_worktree_of_a_card_and_says_that_turns_cannot_be_to
     let (status, body, _) = call(&app, "GET", "/api/worktrees/gc/plan", false, Value::Null).await;
     assert_eq!(status, 200, "{body}");
     let entry = body["plan"]["entries"].as_array().unwrap().iter().find(|e| e.to_string().replace(r"\\", "/").contains("demo/tree")).cloned().unwrap_or_default();
-    assert!(entry.to_string().contains(NOT_ARMED), "{body}");
+    assert!(entry.to_string().contains(NO_DISPATCHER), "{body}");
     assert!(tree.join(".git").is_file());
 }
 
@@ -293,4 +293,47 @@ async fn the_idle_days_of_a_card_follow_the_newest_trace_of_work() {
     sql(&app, "PRAGMA foreign_keys = OFF; INSERT INTO claude_code_sessions (session_key, claude_session_id, created_at, updated_at) VALUES ('s1','abc-1','x','x');");
     assert!(collector.idle_days("t1").unwrap() < 0.01);
     assert!(collector.previews().is_empty());
+}
+
+/// The preview of a closed card's worktree, past the root of Topics.
+fn card_in_a_past_root(at: &Scratch, app: &App) {
+    let repo = repository(at);
+    add_project(app, "demo", &repo);
+    let root = at.0.join("root");
+    std::fs::create_dir_all(root.join("demo")).unwrap();
+    std::fs::write(root.join(".topics-worktree-root"), "{}").unwrap();
+    let tree = root.join("demo/tree");
+    git_in(&repo, &["worktree", "add", "-q", "-b", "work", tree.to_str().unwrap()]);
+    add_row(app, "w", "demo", "tree", &tree, "topics");
+    sql(app, "INSERT INTO tasks (id, project_id, text, status, created_at, updated_at) VALUES ('t1','p','x','done','x','x');
+              INSERT INTO task_attempts (id, task_id, idx, worktree_id, state, created_at) VALUES ('a1','t1',0,'w','done','x');");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn with_a_dispatcher_the_turns_in_flight_are_asked_to_it() {
+    let at = Scratch::new("flight");
+    let app = app(&at);
+    card_in_a_past_root(&at, &app);
+    let collector = collector::Collector(host::Neighbours::new(&app));
+    assert!(collector.is_in_flight("t1"), "with no dispatcher nobody can tell");
+
+    crate::wire::dispatcher::start(&app);
+    assert!(app.services.find::<Handle>().is_some());
+    let asked = Arc::new(collector);
+    assert!(!tokio::task::spawn_blocking(move || asked.is_in_flight("t1")).await.unwrap());
+    let (status, body, _) = call(&app, "GET", "/api/worktrees/gc/plan", false, Value::Null).await;
+    assert_eq!(status, 200, "{body}");
+    assert!(!body.to_string().contains(NO_DISPATCHER), "{body}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_quiet_copy_arms_no_cleanup_and_any_other_server_does() {
+    let at = Scratch::new("arm");
+    let app = app(&at);
+    let dir = at.0.join("reports");
+    timers::arm(&app, true, &dir);
+    assert!(app.services.find::<timers::Armed>().is_none() && !dir.exists());
+    timers::arm(&app, false, &dir);
+    assert!(app.services.find::<timers::Armed>().is_some());
+    assert!(dir.join("server-env.json").is_file());
 }
