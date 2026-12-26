@@ -34,7 +34,7 @@ use crate::App;
 mod collector;
 mod gate;
 pub(super) use gate::cleanup_gate;
-mod host;
+pub(crate) mod host;
 mod lifecycle;
 pub(super) mod merged_pulls;
 mod register;
