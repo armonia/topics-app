@@ -51,7 +51,7 @@ test("answering, closing a goal and a command that ends each reach the windows b
     states.refresh();
     expect(states.published("t1")?.phase).toBe("closable");
 
-    await call("POST", "/api/sessions/topic:live/open-questions", { question: "Keep the cache?" });
+    await call("POST", "/api/sessions/topic:live/open-questions", { class: "decision", question: "Keep the cache?" });
     const q = ctx.db.query("SELECT id, question FROM open_questions").get() as { id: string; question: string };
     // Storing the answer closes the question (OPENQ-09): what is missing now is the agent's reply.
     ctx.appendLocalMessage("topic:live", "user", `${openQuestionAnswerLead(q)} Yes`);

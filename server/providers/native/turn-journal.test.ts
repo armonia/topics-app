@@ -39,7 +39,7 @@ describe("journal reader", () => {
     const asked: unknown[] = [];
     const r = textRecorder();
     const reader = journalReader({ ...r.handler, onUserInputRequired: (id, name, schema) => asked.push({ id, name, schema }) });
-    const input = { questions: [{ question: "Which one?", header: "Pick", options: [{ label: "A" }, { label: "B" }] }] };
+    const input = { questions: [{ class: "decision", question: "Which one?", header: "Pick", options: [{ label: "A" }, { label: "B" }] }] };
     reader.push(JSON.stringify({ e: "ask", id: "t1", name: "ask_user_question", input }) + "\n");
     expect(asked).toEqual([{ id: "t1", name: "ask_user_question", schema: detectUserInputRequest({ name: "ask_user_question", input }) }]);
   });

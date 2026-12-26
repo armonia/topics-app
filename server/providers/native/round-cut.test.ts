@@ -299,7 +299,7 @@ const askRound = sse([
     index: 0,
     delta: {
       type: "input_json_delta",
-      partial_json: '{"questions":[{"header":"Doc","question":"Come procediamo?","options":[{"label":"A","description":"a"},{"label":"B","description":"b"}]}]}',
+      partial_json: '{"questions":[{"header":"Doc","class":"decision","question":"Come procediamo?","options":[{"label":"A","description":"a"},{"label":"B","description":"b"}]}]}',
     },
   },
   { type: "content_block_stop", index: 0 },
