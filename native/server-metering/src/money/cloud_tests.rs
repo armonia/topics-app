@@ -3,6 +3,7 @@
 use serde_json::json;
 
 use super::*;
+use crate::money::cloud_memory::{CloudPaceMemory, EndedSession};
 
 const NOW: f64 = 1_795_694_400_000.0; // 2026-11-26T12:00:00Z
 
@@ -22,6 +23,8 @@ fn seat(name: &str, used: f64, hours: f64, burn: f64, live: f64) -> Part {
         blocked: None,
         live,
         young: 0.0,
+        tier: None,
+        ended: Vec::new(),
         seven_day: Some(used),
         week_resets_at_ms: Some(resets_at_ms),
     };
@@ -43,7 +46,7 @@ fn choose(parts: &[Part]) -> (CloudPace, Vec<CloudSeat>, CloudChoice) {
         .collect();
     let pace = cloud_pace(&samples, NOW);
     let seats: Vec<CloudSeat> = parts.iter().map(|p| p.seat.clone()).collect();
-    let choice = choose_cloud_seats(Some(&pace), &seats, NOW);
+    let choice = choose_cloud_seats(Some(&pace), &seats, NOW, &Default::default());
     (pace, seats, choice)
 }
 
@@ -89,17 +92,17 @@ fn fewer_sessions_as_each_one_burns_more_and_more_again_when_it_burns_less() {
 fn with_no_measure_a_session_is_priced_at_the_prudent_value_and_the_number_says_why() {
     let (.., choice) = choose(&[seat("a", 20.0, 20.0, 0.0, 0.0), seat("b", 20.0, 20.0, 0.0, 0.0)]);
     let limit = choice.limit.unwrap_or(CloudSessionLimit { sessions: -1.0, live: -1.0, reason: String::new() });
-    assert_eq!((limit.sessions, limit.live), (8.0, 0.0));
-    assert!(limit.reason.contains("1 a sessione (valore prudente)"), "{}", limit.reason);
+    assert_eq!((limit.sessions, limit.live), (16.0, 0.0));
+    assert!(limit.reason.contains("0.5 a sessione (valore prudente)"), "{}", limit.reason);
 }
 
 #[test]
 fn at_the_number_a_normal_card_waits_with_the_reason_and_an_urgent_one_passes() {
-    let (pace, seats, _) = choose(&[seat("a", 90.0, 20.0, 0.0, 1.0), seat("b", 90.0, 20.0, 0.0, 0.0)]);
-    assert!(cloud_launch_accounts(Some(&pace), &seats, Some(2.0), false, NOW).is_empty());
-    let why = cloud_hold_reason(Some(&pace), &seats, NOW, &Utc24);
-    assert!(why.as_deref().is_some_and(|w| w.contains("il ritmo regge 1 sessioni")), "{why:?}");
-    assert_eq!(cloud_launch_accounts(Some(&pace), &seats, Some(4.0), false, NOW).len(), 2);
+    let (pace, seats, _) = choose(&[seat("a", 90.0, 20.0, 3.0, 2.0), seat("b", 90.0, 20.0, 0.0, 0.0)]);
+    assert!(cloud_launch_accounts(Some(&pace), &seats, Some(2.0), false, NOW, &Default::default()).is_empty());
+    let why = cloud_hold_reason(Some(&pace), &seats, NOW, &Utc24, &Default::default());
+    assert!(why.as_deref().is_some_and(|w| w.contains("il ritmo regge 2 sessioni")), "{why:?}");
+    assert_eq!(cloud_launch_accounts(Some(&pace), &seats, Some(4.0), false, NOW, &Default::default()).len(), 2);
 }
 
 #[test]
@@ -127,4 +130,54 @@ impl DeviceClock for Utc24 {
     fn device_time_zone(&self) -> String {
         "UTC".into()
     }
+}
+
+fn limit_of(parts: &[Part], seats: &[CloudSeat], memory: &CloudPaceMemory) -> CloudSessionLimit {
+    let (pace, ..) = choose(parts);
+    choose_cloud_seats(Some(&pace), seats, NOW, memory).limit.expect("a limit")
+}
+
+fn seats_of(parts: &[Part]) -> Vec<CloudSeat> {
+    parts.iter().map(|p| p.seat.clone()).collect()
+}
+
+#[test]
+fn with_no_old_session_the_last_measured_cost_still_prices_one() {
+    let file = std::env::temp_dir().join(format!("cloud-pace-{}.json", std::process::id()));
+    let _ = std::fs::remove_file(&file);
+    let busy = [seat("a", 38.0, 60.0, 1.0, 1.0), seat("b", 38.0, 60.0, 1.0, 1.0)];
+    limit_of(&busy, &seats_of(&busy), &CloudPaceMemory::at(file.clone()));
+    let still = [seat("a", 38.0, 60.0, 0.0, 0.0), seat("b", 38.0, 60.0, 0.0, 0.0)];
+    let limit = limit_of(&still, &seats_of(&still), &CloudPaceMemory::at(file.clone()));
+    assert!(limit.reason.contains("0.33 a sessione (ultimo misurato)"), "{}", limit.reason);
+    let _ = std::fs::remove_file(&file);
+}
+
+#[test]
+fn sessions_that_ended_lately_are_not_the_macs_spending() {
+    let parts = [seat("a", 38.0, 60.0, 2.0, 0.0)];
+    let mut seats = seats_of(&parts);
+    assert!(limit_of(&parts, &seats, &Default::default()).reason.contains("Mac"));
+    seats[0].ended = vec![EndedSession { started_at: NOW - 3.0 * HOUR_MS, ended_at: NOW - HOUR_MS }; 2];
+    let limit = limit_of(&parts, &seats, &Default::default());
+    assert!(!limit.reason.contains("Mac"), "{}", limit.reason);
+}
+
+#[test]
+fn quota_the_current_burn_would_leave_unused_raises_the_limit() {
+    let parts = [seat("a", 38.0, 40.0, 1.5, 1.0), seat("b", 38.0, 40.0, 0.0, 5.0)];
+    let limit = limit_of(&parts, &seats_of(&parts), &Default::default());
+    assert!(limit.sessions > 6.0, "{}", limit.reason);
+}
+
+#[test]
+fn a_smaller_plan_weighs_less_in_the_pool() {
+    let tiers = |small: &str| {
+        let parts: Vec<Part> = ["a", "b", "c", "d"].iter().map(|n| seat(n, 20.0, 100.0, 0.0, 0.0)).collect();
+        let mut seats = seats_of(&parts);
+        seats[3].tier = Some(small.to_string());
+        limit_of(&parts, &seats, &Default::default()).sessions
+    };
+    assert!(tiers("default_claude_max_5x") < tiers("other"));
+    assert_eq!((plan_weight(Some("default_claude_max_5x")), plan_weight(Some("pro")), plan_weight(None)), (0.25, 1.0, 1.0));
 }

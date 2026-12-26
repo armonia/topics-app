@@ -153,7 +153,8 @@ impl Engine {
             let floor_reason = pass.resource_floor.as_deref().is_some_and(|r| !r.is_empty());
             if !pass.remote_ids.contains(&id)
                 && !manual
-                && (!mac_first || pass.memory_floor_holds || floor_reason)
+                // Held by its floor, or by its CPU and memory budget, which a card running elsewhere does not weigh on.
+                && (!mac_first || pass.memory_floor_holds || floor_reason || pass.pressure.as_deref().is_some_and(|p| !p.is_empty()))
                 && self.overflow_card_to_free_seat(&task, &settings, &mut pass.overflow_round, None)
             {
                 pass.remote_ids.insert(id.clone());
@@ -661,6 +662,34 @@ mod tests {
             assert!(engine.pinned_machine_full(&fake.card("b")) || fake.card("b")["machineId"].is_null());
             assert_eq!(comments(&fake, "a"), vec!["moved to PC"]);
         });
+    }
+
+    /// Ticks a «Mac first» board once its card's origin is known.
+    fn mac_first_machine(pressure: Option<&'static str>) -> Value {
+        let fake = fake_with_node();
+        if let Some(settings) = fake.state().board_settings.as_object_mut() {
+            settings.insert("dispatchPlacement".into(), json!("mac_first"));
+            settings.insert("autoDispatch".into(), json!(true));
+        }
+        *fake.other::<crate::fake::FakeRules>().0.lock().expect("rules") = Some(Arc::new(move |name: &str, _| (name == "machineTurnsFull").then(|| json!(pressure))));
+        let seen = Arc::new(std::sync::Mutex::new(Value::Null));
+        let out = seen.clone();
+        with_engine(fake, |engine, fake| async move {
+            fake.add_card("a", "p", json!({}));
+            for _ in 0..2 {
+                engine.tick("p").await;
+                settle().await;
+            }
+            *out.lock().expect("card") = fake.card("a")["machineId"].clone();
+        });
+        let machine = seen.lock().expect("card").clone();
+        machine
+    }
+
+    #[test]
+    fn a_mac_first_card_takes_a_seat_elsewhere_while_the_mac_is_over_its_budget() {
+        assert_eq!(mac_first_machine(None), Value::Null);
+        assert_eq!(mac_first_machine(Some("il Mac è pieno")), json!("pc"));
     }
 
     #[test]
