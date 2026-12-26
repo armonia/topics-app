@@ -45,3 +45,58 @@ export async function recordChat(page: Page): Promise<{ sent: string[] }> {
   });
   return out;
 }
+
+/**
+ * Counts, at EVERY frame from here on, the tabs of the project window and the
+ * rows of the column. The answer that creates the object is held back while
+ * its announcement goes through: the order that drew both for a moment.
+ */
+export async function watchEveryFrame(page: Page): Promise<() => Promise<{ tabs: number[]; rows: number[]; terminalNames: string[] }>> {
+  for (const url of ["**/api/topics", "**/api/terminal/sessions"]) {
+    await page.route(url, async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      const response = await route.fetch();
+      await new Promise((r) => setTimeout(r, 600));
+      await route.fulfill({ response });
+    });
+  }
+  await page.evaluate(() => {
+    const seen = { tabs: new Set<number>(), rows: new Set<number>(), names: new Set<string>(), frames: 0 };
+    (window as unknown as { __seen: typeof seen }).__seen = seen;
+    const look = () => {
+      seen.frames += 1;
+      seen.tabs.add(document.querySelectorAll('[data-testid="project-window"] [data-testid^="pane-tab-"][data-pane-id]').length);
+      seen.rows.add(document.querySelectorAll("[data-row-name]").length);
+      const terminal = document.querySelector('[data-testid="project-window"] [data-testid^="pane-tab-terminal:"]');
+      if (terminal) seen.names.add(terminal.textContent?.trim() ?? "");
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  return () => page.evaluate(() => {
+    const { tabs, rows, names } = (window as unknown as { __seen: { tabs: Set<number>; rows: Set<number>; names: Set<string> } }).__seen;
+    return { tabs: [...tabs], rows: [...rows], terminalNames: [...names] };
+  });
+}
+
+/**
+ * The app reads the list of the chats a second time, a moment after the first
+ * frames: here that reading starts once a chat is made on the server, and lands
+ * before the answer to its request (held 600 ms by `watchEveryFrame`).
+ */
+export async function readListWhileMaking(page: Page): Promise<{ reads: () => number; landed: () => boolean }> {
+  let making = () => {};
+  const made = new Promise<void>((resolve) => { making = resolve; });
+  let reads = 0;
+  let landed = false;
+  await page.route((url) => url.pathname === "/api/topics" && !url.search, async (route) => {
+    if (route.request().method() !== "GET" || ++reads !== 2) return route.fallback();
+    await made;
+    await new Promise((r) => setTimeout(r, 150));
+    const response = await route.fetch();
+    landed = true;
+    await route.fulfill({ response });
+  });
+  page.on("request", (r) => { if (r.method() === "POST" && new URL(r.url()).pathname === "/api/topics") making(); });
+  return { reads: () => reads, landed: () => landed };
+}
