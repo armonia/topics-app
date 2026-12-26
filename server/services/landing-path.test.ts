@@ -3,7 +3,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { findStalledCards, landingPathReport, lastApprovalAt, rank } from "./landing-path";
+import { findStalledCards, landingPathReport, lastApprovalAt, rank, type GithubQueue } from "./landing-path";
 
 const T0 = Date.parse("2026-12-10T10:00:00Z");
 const at = (min: number) => new Date(T0 + min * 60_000).toISOString();
@@ -40,22 +40,52 @@ describe("landingPathReport", () => {
 });
 
 describe("findStalledCards", () => {
-  test("a CI-phase card silent for 60 minutes yields the alarm with its cause", () => {
+  test("a CI-phase card silent for 60 minutes yields the alarm with its cause", async () => {
     const db = makeDb();
     db.run("INSERT INTO tasks (id, project_id, stage, land_intent, land_intent_at) VALUES ('s', 'p', 'ci', 'auto', ?)", [at(0)]);
     db.run("INSERT INTO task_comments VALUES ('s', 'Fase CI: la misuro', ?)", [at(1)]);
-    expect(findStalledCards(db, T0 + 59 * 60_000, () => true)).toEqual([]);
-    const [c] = findStalledCards(db, T0 + 62 * 60_000, () => false);
+    expect(await findStalledCards(db, T0 + 59 * 60_000, () => true)).toEqual([]);
+    const [c] = await findStalledCards(db, T0 + 62 * 60_000, () => false);
     expect(c).toMatchObject({ taskId: "s", projectId: "p", silentMinutes: 61 });
     expect(c!.cause).toContain("non è più in coda");
     expect(c!.cause).toContain("Fase CI: la misuro");
   });
 
-  test("a card already raised, or outside the phase, is left alone", () => {
+  test("a card already raised, or outside the phase, is left alone", async () => {
     const db = makeDb();
     db.run("INSERT INTO tasks (id, project_id, stage, land_intent, land_intent_at, human_ask) VALUES ('r', 'p', 'ci', 'auto', ?, 'x')", [at(0)]);
     db.run("INSERT INTO tasks (id, project_id, stage, land_intent, land_intent_at) VALUES ('n', 'p', NULL, 'auto', ?)", [at(0)]);
-    expect(findStalledCards(db, T0 + 600 * 60_000, () => true)).toEqual([]);
+    expect(await findStalledCards(db, T0 + 600 * 60_000, () => true)).toEqual([]);
+  });
+
+  const silentCard = () => {
+    const db = makeDb();
+    db.run("INSERT INTO tasks (id, project_id, stage, land_intent, land_intent_at) VALUES ('s', 'p', 'ci', 'auto', ?)", [at(0)]);
+    return db;
+  };
+  const stalledWith = async (github: GithubQueue, onServer: boolean) =>
+    (await findStalledCards(silentCard(), T0 + 90 * 60_000, () => onServer, async () => github)).map((c) => c.cause);
+
+  test("a card in GitHub's merge queue is not stalled", async () => {
+    expect(await stalledWith("queued", false)).toEqual([]);
+  });
+
+  test("a silent GitHub never makes a lost queue; a card the server holds still alarms", async () => {
+    expect(await stalledWith("unknown", false)).toEqual([]);
+    expect((await stalledWith("unknown", true))[0]).toContain("è in coda e non avanza");
+  });
+
+  test("a card in neither queue alarms", async () => {
+    expect((await stalledWith("out", false))[0]).toContain("coda persa");
+  });
+
+  test("a question written while GitHub was answering is not written over", async () => {
+    const db = silentCard();
+    const found = await findStalledCards(db, T0 + 90 * 60_000, () => false, async () => {
+      db.run("UPDATE tasks SET human_ask = 'x' WHERE id = 's'");
+      return "out";
+    });
+    expect(found).toEqual([]);
   });
 });
 
