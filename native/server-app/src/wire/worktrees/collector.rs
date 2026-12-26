@@ -6,6 +6,8 @@ use std::sync::{Arc, Mutex};
 use serde_json::json;
 use topics_server_attention::api::{system_subject, AttentionStore};
 use topics_server_core::js;
+use topics_server_dispatcher::api::Dispatch;
+use topics_server_dispatcher::engine::Handle;
 use topics_server_core::rusqlite::{self, OptionalExtension};
 use topics_server_db::{notification_log::update_notification_by_dedupe_key, SystemEnv};
 use topics_server_tasks::{AddCommentArgs, TaskService};
@@ -194,10 +196,13 @@ impl RunnerPorts for Collector {
     fn chat_active(&self, session_key: &str) -> bool {
         self.0.chat_active(session_key)
     }
-    /// Only the dispatcher knows its turns, and there is none: every card is
-    /// taken as having one.
-    fn is_in_flight(&self, _task_id: &str) -> bool {
-        true
+    /// Only the dispatcher knows its turns: with none, or with one that no
+    /// longer answers, every card is taken as having one.
+    fn is_in_flight(&self, task_id: &str) -> bool {
+        match self.0.find::<Handle>() {
+            Some(dispatcher) => dispatcher.call(|_| ()).is_none() || dispatcher.is_in_flight(task_id),
+            None => true,
+        }
     }
     fn checkout_of_task(&self, task_id: &str) -> Option<TaskCheckout> {
         self.0

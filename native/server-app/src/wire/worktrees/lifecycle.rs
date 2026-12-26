@@ -131,9 +131,11 @@ impl LifecyclePorts for Lifecycle {
         let verdict = self.0.block_on(hooks.run("worktree-create", &payload));
         if verdict.ok { Ok(()) } else { Err(verdict.reason.unwrap_or_default()) }
     }
-    /// Bun runs a cap pass here. It removes checkouts, so it stays off with the
-    /// timers: see `super::NOT_ARMED`.
-    fn after_create(&self, _project_id: &str) {}
+    fn after_create(&self, project_id: &str) {
+        if let Some(app) = self.0.app() {
+            super::timers::after_create(&app, project_id);
+        }
+    }
     fn broadcast(&self, message: Value) {
         if let Some(app) = self.0.app() {
             app.ctx.events.publish(message);
