@@ -707,11 +707,27 @@ quel file con motivo e scadenza. Il numero totale di file sopra soglia SHALL non
 poter salire oltre quello registrato più le eccezioni vive, e un'eccezione
 scaduta SHALL far fallire il cancello.
 
-MISURA: `tests/unit/check-bloat-ratchet.test.ts`.
+Il tetto di un file registrato viene dalla baseline e la sua misura sulla base
+del confronto NON SHALL alzarlo: un cambiamento che fa crescere un file oltre il
+tetto è rosso nella sua PR (nel gruppo di merge, contro il gruppo davanti); uno
+che non lo tocca o lo accorcia resta verde anche se la base è già oltre.
+
+MISURA: `tests/unit/check-bloat-ratchet.test.ts`, `scripts/check-bloat.test.ts`,
+`scripts/check-shared-budget-sequence.test.ts`.
 
 #### Scenario: file nuovo di 801 righe senza eccezione
 - **WHEN** si lancia `--update-baseline`
 - **THEN** il cancello esce non zero e la baseline non cambia
+
+#### Scenario: un file al tetto cresce di 17 righe in una PR
+- **GIVEN** un file registrato a 300 righe e lungo 420 sulla base
+- **WHEN** la PR lo porta a 437
+- **THEN** `check:bloat` esce 1
+
+#### Scenario: la base è già oltre il tetto
+- **GIVEN** un file registrato a 300 righe e lungo 437 sulla base
+- **WHEN** la PR non lo tocca o lo accorcia
+- **THEN** `check:bloat` esce 0
 
 ### Requirement: CARD-EVIDENCE-01 — Le foto e i video dei test arrivano sulla card dalla CI
 
