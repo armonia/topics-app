@@ -85,7 +85,7 @@ export function uiPutDebounced(key: string, value: unknown, ms = 800): void {
  * (measured: unload 300 ms after typing, 0 PUTs sent). Same shape as the
  * pagehide flush of the pane store and of the per-record browser stores.
  */
-export function flushBoardDrafts(leaving = false): void {
+export function flushBoardDrafts(leaving = true): void {
   for (const flush of exitFlushes) flush(leaving);
   if (!draftTimers.size) return;
   const pending = [...draftPending];
@@ -99,7 +99,7 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
   window.addEventListener('pagehide', () => flushBoardDrafts(true));
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') flushBoardDrafts();
+      if (document.visibilityState === 'hidden') flushBoardDrafts(false);
     });
   }
 }

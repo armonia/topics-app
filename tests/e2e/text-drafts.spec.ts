@@ -47,7 +47,7 @@ test.describe("Draft of the free answer to an open question", () => {
 
   const pose = (request: APIRequestContext, question: string) =>
     request.post(`/api/sessions/${encodeURIComponent(sessionKey)}/open-questions`, {
-      data: { question, options: [{ label: "Yes" }, { label: "No" }] },
+      data: { question, class: "decision", options: [{ label: "Yes" }, { label: "No" }] },
     });
 
   test("survives a reload and a change of chat, stays on a failed send, leaves on a confirmed one", async ({ page, request, chatPage }) => {

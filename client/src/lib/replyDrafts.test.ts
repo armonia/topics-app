@@ -76,7 +76,7 @@ describe('reply drafts', () => {
     await refreshReplyDrafts();
     setReplyDraft('task-f', 'typed here');
     server = { 'task-g': 'written on the phone' };
-    flushBoardDrafts();
+    flushBoardDrafts(false);
     await settle();
     expect(server).toEqual({ 'task-g': 'written on the phone', 'task-f': 'typed here' });
   });
