@@ -31,8 +31,9 @@ import { abandonNoticeFromRepo } from "./worktree-abandon-notice";
 import { formatMb, parseSlimSkip, slimWorktree } from "./worktree-slim";
 import { archiveForCard, folderBranch, holdsWorkOffBranch, pinBeforeFree } from "./worktree-gc-pin";
 import { createMergedBranchReader, type MergedPrLookup } from "./merged-pr-files";
-import { createLeftoverBranchSweep, leftoverRepos } from "./leftover-branches";
+import { createLeftoverPass } from "./leftover-branches";
 import type { MergedPrIndex } from "./merged-pr-index";
+import { createTaskSlim } from "./worktree-gc-slim-task";
 import { commitWorktreeResidue } from "./worktree-residue";
 import { isTopicsSpawned } from "../lib/ghost-script";
 import { createOnlyCopyGuard } from "./worktree-gc-salvage";
@@ -222,7 +223,6 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
   };
   const git: GitRunner = deps.git ?? defaultRunGit;
   const mergedBranches = createMergedBranchReader({ lookup: deps.mergedPrLookup, run: git });
-  const leftoverSweep = createLeftoverBranchSweep({ index: deps.mergedPrIndex, run: git, now: deps.now });
   const platform = deps.platform ?? process.platform;
   const gate = createCleanupGate({
     road: "gc", db: deps.db, git, readProcesses: deps.readProcesses, reportDir: deps.reportDir, trash: deps.trash,
@@ -281,43 +281,10 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
    * `reap` sia il `free-checkout` la portano via, quindi entrambi lo spengono
    * prima. Best-effort — un preview ostinato non deve impedire di liberare spazio.
    */
-  /**
-   * Drops the regenerable artifacts from a task's worktree, keeping the folder.
-   *
-   * Four conditions before touching anything, all of them «is somebody still in
-   * there?»: the folder exists, no turn is running on the task, no live preview
-   * is serving a `bun run dev` from it, and no process Topics started (a
-   * script, a `run_command`) runs inside it. The safety of WHAT is deleted
-   * lives entirely in `worktree-slim` (a closed list of names plus a double
-   * gate read from git), not here.
-   *
-   * A live preview or process is a postponement, not a no: the GC pass comes
-   * back every 30 minutes and finds it gone once it has ended.
-   */
-  // Chi risparmiare, se l'umano non è d'accordo su un nome (di solito `target`:
-  // vedi `parseSlimSkip`). Letto una volta sola: cambiarlo vuole un riavvio, come
-  // ogni altra soglia di questo file.
+  // Which names the human wants spared (usually `target`, see `parseSlimSkip`).
+  // Read once: changing it takes a restart, like every other threshold here.
   const WORKTREE_SLIM_SKIP = parseSlimSkip(process.env.TOPICS_WORKTREE_SLIM_SKIP);
-
-  async function slimWorktreeOfTask(taskId: string): Promise<void> {
-    try {
-      const wt = deps.worktreeOfTask(taskId);
-      if (!wt || !existsSync(wt.absPath)) return;
-      if (deps.isInFlight(taskId)) return;
-      if (deps.previewList().some((p) => p.taskId === taskId)) return;
-      if (topicsProcessRunsIn(wt.absPath)) return;
-      const res = await slimWorktree(wt.absPath, WORKTREE_SLIM_SKIP);
-      if (res.removed.length > 0) {
-        console.log(
-          `[worktree-slim] ${wt.name}: ${formatMb(res.bytes)} liberati — ` +
-          res.removed.map((r) => `${r.relPath} (${formatMb(r.bytes)})`).join(", "),
-        );
-      }
-      for (const e of res.errors) console.warn(`[worktree-slim] ${wt.name}: ${e.relPath} non rimosso — ${e.message}`);
-    } catch (err) {
-      console.warn("[worktree-slim] fallito", err);
-    }
-  }
+  const slimWorktreeOfTask = createTaskSlim(deps, topicsProcessRunsIn, WORKTREE_SLIM_SKIP);
 
   async function teardownPreviewOfWorktree(worktreeId: string): Promise<void> {
     try {
@@ -708,10 +675,7 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
   const canScanRoot = (): boolean => (!!deps.roots || !!deps.worktreeManager.worktreesDir) && !!deps.projectStore.list && !!deps.worktreeStore.create;
 
   /** The pass over the branches with no worktree (`leftover-branches.ts`). */
-  const leftover = (mode: WorktreeGcMode) => leftoverSweep(leftoverRepos({
-    db: deps.db, worktrees: deps.worktreeStore.list(), projects: deps.projectStore.list?.() ?? [],
-    svc: deps.svc, announce: annuncia,
-  }), mode);
+  const leftover = createLeftoverPass({ ...deps, run: git, announce: (taskId) => annuncia(taskId) });
 
   // `null` when the pass failed: the `catch` below turns the failure into a result
   // instead of a rejection, so a timer that starts a pass has nothing to handle.
@@ -724,11 +688,7 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
         const listed = listOnlySummary(plan);
         await gate.report(listed.keptReasons);
         if (settings.firstRound && plan.entries.length > 0) await deps.announce?.(plannedToGo(plan));
-        const branches = (await leftover("list")).map((b) => {
-          console.log(`[worktree-gc] list only, would go: branch ${b.branch} of ${b.repoPath} (PR #${b.pr} merged)`);
-          return b.branch;
-        });
-        return { ...listed, leftoverBranches: branches };
+        return { ...listed, leftoverBranches: (await leftover("list")).map((b) => b.branch) };
       }
       await holders.refresh();
       // The disk first: register orphans, remove ghosts, prune what git forgot.
@@ -741,10 +701,9 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
       await gate.report(summary.keptReasons);
       // Read again: a `list` written while the round ran holds here too.
       const mode = gate.mode();
-      const branches = (await leftover(mode)).map((b) => b.branch);
-      // Only `remove` deletes a branch; otherwise these are the ones that would go.
-      if (mode === "remove") summary.leftoverBranches = branches;
-      else for (const b of branches) console.log(`[worktree-gc] ${mode}, would go: branch ${b}`);
+      const branches = await leftover(mode);
+      // Only `remove` deletes a branch: elsewhere the pass has just logged what would go.
+      if (mode === "remove") summary.leftoverBranches = branches.map((b) => b.branch);
       return summary;
     } catch (err) {
       console.error("[worktree-gc] sweep failed", err);
@@ -804,10 +763,7 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
     try {
       const plan = await previewPass(passesCtx, opts);
       // Asked with the weights, that is by somebody who opened the list: the first read of the pull requests is slow.
-      if (!opts.weigh) return plan;
-      const projectOf = new Map((deps.projectStore.list?.() ?? []).map((p) => [p.path, p.id]));
-      const branches = (await leftover("list")).map((b) => ({ ...b, projectId: projectOf.get(b.repoPath) ?? null }));
-      return { ...plan, branches };
+      return opts.weigh ? { ...plan, branches: await leftover("list") } : plan;
     } catch (err) {
       console.error("[worktree-gc] preview failed", err);
       return null;

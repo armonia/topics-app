@@ -22,6 +22,7 @@ export interface LeftoverBranch {
   repoPath: string;
   branch: string;
   pr: number;
+  projectId: string | null;
 }
 
 /** A branch that answered "keep" is judged again only after this long, unless its tip or pull request changes. */
@@ -40,6 +41,7 @@ export interface LeftoverBranchDeps {
 
 export interface LeftoverRepo {
   repoPath: string;
+  projectId?: string;
   /** Branches somebody still needs (an open card, a worktree row): never looked at. */
   held: ReadonlySet<string>;
   /** A branch kept because files differ from its merged pull request. */
@@ -53,7 +55,7 @@ export interface LeftoverRepo {
 export function leftoverRepos(from: {
   db: Database;
   worktrees: ReadonlyArray<{ branchName: string | null }>;
-  projects: ReadonlyArray<{ path: string }>;
+  projects: ReadonlyArray<{ path: string; id?: string }>;
   svc: { addComment(comment: { taskId: string; author: string; kind: "service"; once: boolean; content: string }): unknown };
   announce: (taskId: string) => void;
 }): LeftoverRepo[] {
@@ -70,9 +72,10 @@ export function leftoverRepos(from: {
     }
   } catch (err) { console.warn("[worktree-gc] leftover branches skipped, cards unreadable:", String(err)); return []; }
   for (const w of from.worktrees) if (w.branchName) held.add(w.branchName);
-  const paths = new Set(from.projects.map((p) => p.path).filter((p) => existsSync(p)));
-  return [...paths].map((repoPath) => ({
+  const paths = new Map(from.projects.filter((p) => existsSync(p.path)).map((p) => [p.path, p.id]));
+  return [...paths].map(([repoPath, projectId]) => ({
     repoPath,
+    projectId,
     held,
     onDiffers: (branch, difference) => {
       const taskId = cardOf.get(branch);
@@ -84,6 +87,24 @@ export function leftoverRepos(from: {
       catch (err) { console.warn("[worktree-gc] leftover branch note failed", err); }
     },
   }));
+}
+
+/** The sweep wired to what the server knows: cards, worktree rows and projects are read at every pass. */
+export function createLeftoverPass(host: {
+  db: Database;
+  worktreeStore: { list(): ReadonlyArray<{ branchName: string | null }> };
+  projectStore: { list?: () => ReadonlyArray<{ path: string; id: string }> };
+  svc: Parameters<typeof leftoverRepos>[0]["svc"];
+  announce: (taskId: string) => void;
+  mergedPrIndex?: MergedPrIndex;
+  run?: GitRunner;
+  now?: () => number;
+}) {
+  const sweep = createLeftoverBranchSweep({ index: host.mergedPrIndex, run: host.run, now: host.now });
+  return (mode: WorktreeGcMode) => sweep(leftoverRepos({
+    db: host.db, svc: host.svc, announce: host.announce,
+    worktrees: host.worktreeStore.list(), projects: host.projectStore.list?.() ?? [],
+  }), mode);
 }
 
 export function createLeftoverBranchSweep(deps: LeftoverBranchDeps = {}) {
@@ -101,7 +122,7 @@ export function createLeftoverBranchSweep(deps: LeftoverBranchDeps = {}) {
   return async function sweep(repos: LeftoverRepo[], mode: WorktreeGcMode): Promise<LeftoverBranch[]> {
     const dry = mode !== "remove";
     const gone: LeftoverBranch[] = [];
-    for (const { repoPath, held, onDiffers } of repos) {
+    for (const { repoPath, projectId = null, held, onDiffers } of repos) {
       const refs = await run(repoPath, ["for-each-ref", "--format=%(refname:short)%09%(objectname)", "refs/heads/topics/"]);
       const trees = await run(repoPath, ["worktree", "list", "--porcelain"]);
       // Without the list of checkouts nothing is safe to delete.
@@ -145,12 +166,16 @@ export function createLeftoverBranchSweep(deps: LeftoverBranchDeps = {}) {
         }
         if (verdict.state === "differs" && mode !== "list") onDiffers?.(branch, verdict);
         if (verdict.state !== "on-main") continue;
-        if (dry) { gone.push({ repoPath, branch, pr: verdict.pr }); continue; }
+        if (dry) {
+          log(`[worktree-gc] ${mode}, would go: branch ${branch} of ${repoPath} (PR #${verdict.pr} merged)`);
+          gone.push({ repoPath, branch, pr: verdict.pr, projectId });
+          continue;
+        }
         const guard = await guardBranchDelete({ repoPath, branch, run });
         if (guard.verdict === "refuse") { log(`[worktree-gc] ramo ${branch} tenuto: ${guard.reason}`); continue; }
         // The expected old value makes this a no-op if the branch moved meanwhile.
         if ((await run(repoPath, ["update-ref", "-d", `refs/heads/${branch}`, tip])).code !== 0) continue;
-        gone.push({ repoPath, branch, pr: verdict.pr });
+        gone.push({ repoPath, branch, pr: verdict.pr, projectId });
         log(`[worktree-gc] ramo ${branch} rimosso: la PR #${verdict.pr} è unita e i file coincidono con ${verdict.mergeCommit.slice(0, 10)}`);
       }
     }
