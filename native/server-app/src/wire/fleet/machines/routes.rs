@@ -903,13 +903,18 @@ pub async fn repository_key_of_folder(path: &str) -> Option<String> {
 #[cfg(test)]
 mod disk_tests {
     use super::*;
+    use topics_server_system_around::security::person_key::PersonKeys;
 
     /// `disk-space-clear.test.ts`: turning an entry on and "free now" are the
     /// person's; turning one off stays open. Only ids that start nothing and
     /// write nothing are used: the service here sees the real machine.
+    ///
+    /// The key store is named by the test: on macOS the installed one sits behind
+    /// the root anchor, where the interface alone is never the person.
     #[tokio::test(flavor = "multi_thread")]
     async fn the_gestures_that_remove_files_are_the_persons() {
         let app = crate::wire::nodes::test_app("disk-gate");
+        app.services.put(Arc::new(PersonKeys::new(app.ctx.home.clone(), None, None)));
         let m = app.services.find::<Machines>().expect("machines");
         let interface = || {
             let mut headers = HeaderMap::new();
@@ -942,5 +947,20 @@ mod disk_tests {
         assert_eq!(ask(Method::POST, "nope", interface(), "").await, 404);
         assert_eq!(ask(Method::POST, "npx", interface(), "").await, 409);
         assert_eq!(ask(Method::POST, "Npm", interface(), "").await, 404);
+    }
+
+    /// Behind the root anchor (macOS) with no key enrolled, a click of the
+    /// interface is not enough. Run on every system.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn behind_the_root_anchor_the_interface_alone_frees_nothing() {
+        let app = crate::wire::nodes::test_app("disk-gate-anchored");
+        let anchor = app.ctx.home.join("anchor/person-key.pub");
+        app.services.put(Arc::new(PersonKeys::new(app.ctx.home.clone(), Some(anchor), None)));
+        let m = app.services.find::<Machines>().expect("machines");
+        let mut headers = HeaderMap::new();
+        headers.insert("x-topics-action-origin", HeaderValue::from_static("interface"));
+        let uri: Uri = "/api/disk-space/entries/npx/clear".parse().expect("uri");
+        let answered = disk_clear(Extension(m), app.ctx.clone(), Method::POST, uri, headers, Path("npx".into()), Bytes::new()).await;
+        assert_eq!(answered.status().as_u16(), 403);
     }
 }
