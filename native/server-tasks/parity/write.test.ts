@@ -1,10 +1,9 @@
 /**
+ * @covers RUSTSRV-05
  * Parity of creating, duplicating, editing cards: `server/services/tasks.ts`
  * (writes), `card-dedupe.ts`, `board-actions.ts`, `board-alias.ts` and
  * `task-timer-reads.ts` against their Rust translation, on the same seeded
  * database: answers, refusals, written rows and side calls.
- *
- * @covers RUSTSRV-01
  */
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import type { Database } from "bun:sqlite";

@@ -218,6 +218,7 @@ push: gates step Access gate in Rust, on the truth table of the Bun gate runs di
 
 # Rust port: the tauri job also tests `native/server-files` (and holds it to Bun's answers on Linux),
 # so its build cache and that step are new on the queue and on push.
+# Server on Rust: the `tauri` job also builds and tests the files and git crate, and caches its build folders.
 merge_group: tauri step Rust build cache changed
 merge_group: tauri step Rust files and git runs differently
 push: tauri step Rust build cache changed

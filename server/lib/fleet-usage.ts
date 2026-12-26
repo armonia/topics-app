@@ -420,7 +420,7 @@ export function detachedSessionPids(): ReadonlyMap<string, readonly number[]> {
 /** Adds to each session what it left detached, and a session for a chat that has only that left. */
 function withDetached(sessions: FleetSessionRef[], rows: PsRow[]): FleetSessionRef[] {
   try {
-    detached = lineage.observe(rows, sessions.map((s) => ({ sessionKey: s.sessionId, pid: s.pid })));
+    detached = lineage.observe(rows, sessions.map((s) => ({ sessionKey: s.sessionId, pid: s.pid })), resolveFleetRoots(rows, process.pid).map((r) => r.pid));
   } catch { return sessions; }
   const known = new Set(sessions.map((s) => s.sessionId));
   const out = sessions.map((s) => (detached.has(s.sessionId) ? { ...s, extraPids: detached.get(s.sessionId) } : s));
