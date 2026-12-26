@@ -5,9 +5,9 @@
  * touch the file).
  *
  * Each case plays TWO PRs in sequence against a throwaway git repo. The first
- * grows the shared budget inside its margin and merges; the second touches only
- * something unrelated and must come out green. A control PR that really grows
- * past the margin must stay red. The scripts run as processes: the exit code is
+ * grows the shared budget and merges; the second touches only something
+ * unrelated and must come out green. A control PR that really grows past the
+ * margin must stay red. The scripts run as processes: the exit code is
  * what stops the queue.
  *
  * @covers GATE-BUNDLE-FRESH-01
@@ -255,10 +255,20 @@ describe("check:bloat on two PRs in sequence (i18n-en.ts)", () => {
     expect(code).toBe(0);
   });
 
-  test("a PR that adds a few lines to it, within its own margin, is green", () => {
+  test("a PR that adds a few lines to it, past the ceiling, is red", () => {
     const dir = mainPastCeiling();
     branch(dir, "pr2");
     put(dir, "client/src/lib/i18n-en.ts", lines(450, "k"));
+    commit(dir, "pr2");
+    const { code, out } = runBloat(dir);
+    expect(code).toBe(1);
+    expect(out).toContain("GREW");
+  });
+
+  test("a PR that shortens it, still past the ceiling, is green", () => {
+    const dir = mainPastCeiling();
+    branch(dir, "pr2");
+    put(dir, "client/src/lib/i18n-en.ts", lines(425, "k"));
     commit(dir, "pr2");
     expect(runBloat(dir).code).toBe(0);
   });
@@ -292,10 +302,10 @@ describe("check:bloat in a merge group behind an i18n-en.ts PR", () => {
     git(dir, "checkout", "-q", "-b", "group1", "main");
     put(dir, "client/src/lib/i18n-en.ts", lines(415, "k"));
     commit(dir, "pr1");
-    const base = git(dir, "rev-parse", "HEAD").trim();
-    git(dir, "checkout", "-q", "-b", "group2");
     put(dir, "client/src/lib/i18n-en.ts", lines(425, "k"));
     commit(dir, "pr1 follow-up on the same group");
+    const base = git(dir, "rev-parse", "HEAD").trim();
+    git(dir, "checkout", "-q", "-b", "group2");
     return { dir, base };
   }
 
@@ -309,13 +319,30 @@ describe("check:bloat in a merge group behind an i18n-en.ts PR", () => {
   });
 
   test("the same PR is green against the group base (merge_group.base_sha)", () => {
-    const { dir } = groups();
+    const { dir, base } = groups();
     put(dir, "server/other.ts", "export const o = 2;\n");
     commit(dir, "pr2");
-    const base = git(dir, "rev-parse", "HEAD~2").trim();
     const { code, out } = runBloat(dir, base, true);
     expect(out).not.toContain("GREW");
     expect(code).toBe(0);
+  });
+
+  test("two PRs each under the ceiling: the second is judged on the group ahead, and is red if the sum passes it", () => {
+    const dir = newRepo();
+    put(dir, "client/src/lib/i18n-en.ts", lines(400, "k"));
+    put(dir, "scripts/bloat-baseline.json", BLOAT_BASELINE);
+    commit(dir, "main");
+    git(dir, "checkout", "-q", "-b", "group1", "main");
+    put(dir, "client/src/lib/i18n-en.ts", lines(415, "k"));
+    commit(dir, "pr1 adds 15");
+    const base = git(dir, "rev-parse", "HEAD").trim();
+    git(dir, "checkout", "-q", "-b", "group2");
+    put(dir, "client/src/lib/i18n-en.ts", lines(420, "k"));
+    commit(dir, "pr2 fits on top");
+    expect(runBloat(dir, base, true).code).toBe(0);
+    put(dir, "client/src/lib/i18n-en.ts", lines(430, "k"));
+    commit(dir, "pr2 passes the ceiling on top");
+    expect(runBloat(dir, base, true).code).toBe(1);
   });
 
   test("a PR in the group that really grows it past the margin stays red", () => {
