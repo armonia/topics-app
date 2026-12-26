@@ -20,6 +20,7 @@ import { createTopicsFacts } from "../services/reconciler-topics-facts";
 import { readMachineRed, rerunMachineRed } from "../services/reconciler-topics-ci";
 import { readNoCode } from "../services/reconciler-topics-nocode";
 import { createTopicsReview, rejectionMessage } from "../services/reconciler-topics-review";
+import { ciRedMessage } from "../services/review-ci-gate";
 import { isReconcilerOn } from "../services/bounce-rounds";
 import type { TaskService } from "../services/tasks";
 import { late } from "./late";
@@ -121,6 +122,10 @@ export function startReconciler(deps: ReconcilerBootDeps): void {
     bounceRejected: (taskId, commit) => {
       const task = deps.svc.get(taskId)?.task;
       if (task) late.reviewBounce?.(task.projectId, taskId, rejectionMessage(commit, reviews.row(taskId, commit)?.reason ?? "see the thread"));
+    },
+    bounceCiRed: (taskId, commit, check) => {
+      const task = deps.svc.get(taskId)?.task;
+      return !!task && (late.reviewBounce?.(task.projectId, taskId, ciRedMessage(commit, check)) ?? false);
     },
     changed: deps.changed,
   });

@@ -13,6 +13,7 @@ import { REVIEWER_ANSWER_NOTE } from "../services/red-bounce";
 import { ciVerdictMissing, type CheckRun } from "../../shared/board";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
 import { landFallout, type TaskAutoMerge } from "../services/task-automerge";
+import { spawnCapped } from "../services/ci-evidence";
 import type { LandingState } from "../services/landing-audit";
 import { mainRedStop } from "../services/main-ci-watch";
 import { sqliteZeroJobRerunStore } from "../services/ci-zero-job-rerun";
@@ -22,6 +23,7 @@ import { createLandingQueue, type LandingTicket, type LandOutcomeResult } from "
 import { createAttemptLiveness } from "./tasks-land-attempts";
 import { autoLandVerdict, createAutoLander, personSpokeSinceReview, SCHEDULED_REVIEW_PREFIX, sameCommit, scheduledReviewCmd, type AutoLandBoard } from "../services/auto-land";
 import { readWorkflowRules } from "../services/board-workflow";
+import { readReviewCi, REVIEW_CI_NOTE_PREFIX, REVIEW_CI_UNREAD_NOTE, reviewCiExpiredNote } from "../services/review-ci-gate";
 import type { Task } from "../services/tasks";
 import { CI_WAIT_POLL_MS, createNodeDeliveryMeter } from "../services/node-delivery-meter";
 import type { StopCause } from "../lib/abort-cause";
@@ -536,6 +538,12 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       record: (entry) => {
         try { db.run("INSERT INTO scheduled_review_outcomes (task_id, commit_sha, outcome, reason, at) VALUES (?, ?, ?, ?, ?)", [entry.taskId, entry.commit, entry.outcome, entry.reason, entry.at]); }
         catch (err) { console.warn(`[scheduled-review] ${entry.taskId.slice(0, 8)} esito non scritto in tabella:`, err); }
+      },
+      prCi: async (c) => {
+        const ci = await readReviewCi({ repo, branch: c.deliveryBranch!, commit: c.deliveryCommit!, since: c.reviewAt, now: Date.now(), run: opts?.reviewCiRun ?? spawnCapped });
+        const content = ci.kind === "expired" ? reviewCiExpiredNote(ci.why) : ci.kind === "unread" ? REVIEW_CI_UNREAD_NOTE : null;
+        if (content) svc.addComment({ taskId: c.id, author: "system", kind: "service", content, replaces: REVIEW_CI_NOTE_PREFIX, once: true });
+        return ci;
       },
       turnIsLive: () => cardTurnIsLive(t),
       decidedSince: (c) => { const f = svc.get(c.id, { projectId: c.projectId })?.task; return !f || f.status !== "review" || inCiPhase(f); },
