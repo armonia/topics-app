@@ -42,12 +42,12 @@ const SNAPSHOT = {
   ],
 } as ProvidersSnapshot;
 
-async function mockSnapshot(page: Page) {
-  await page.route("**/api/providers/snapshot", (route) => route.fulfill({ json: SNAPSHOT }));
+async function mockSnapshot(page: Page, snapshot: ProvidersSnapshot = SNAPSHOT) {
+  await page.route("**/api/providers/snapshot", (route) => route.fulfill({ json: snapshot }));
   await page.routeWebSocket(/\/ws(?:\?|$)/, (socket) => {
     const server = socket.connectToServer();
     server.onMessage((message) => socket.send(typeof message === "string" && message.includes('"providers:snapshot"')
-      ? JSON.stringify({ type: "providers:snapshot", snapshot: SNAPSHOT }) : message));
+      ? JSON.stringify({ type: "providers:snapshot", snapshot }) : message));
     socket.onMessage((message) => server.send(message));
   });
 }
@@ -298,5 +298,43 @@ test.describe("project defaults", () => {
     await expect(panel.getByTestId("session-profile-effort-low")).toHaveAttribute("data-default", "true");
     // In a registered project the delegate buttons are live.
     await expect(panel.getByTestId("session-profile-delegate-inherit")).toBeEnabled();
+  });
+});
+
+// The app default sits on a previous generation: the chat saves no model, and
+// the row that answers must still be drawn outside the folded older ones.
+const OLDER_IDS = ["claude-sonnet-5-5", "claude-sonnet-4-6"];
+const OLDER_DEFAULT = {
+  generatedAt: at,
+  defaultProvider: "claude-code",
+  providers: [
+    row("claude-code", "Claude Code", OLDER_IDS, {
+      isDefault: true,
+      defaultModel: "claude-sonnet-4-6",
+      modelInfo: { "claude-sonnet-5-5": { generation: "current" }, "claude-sonnet-4-6": { generation: "older" } },
+    }),
+  ],
+} as ProvidersSnapshot;
+
+test.describe("older default on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("SPROF-02: the older model in use is in sight with its check", async ({ page, request }) => {
+    await patchTopic(request, topicId, { provider: null, model: null });
+    await resetPaneStore(request, [topicId]);
+    await mockSnapshot(page, OLDER_DEFAULT);
+    await page.addInitScript(() => localStorage.setItem("topics-mobile-drawer-collapsed", "1"));
+    await page.goto(`${E2E_BASE}/topic/${topicId}`);
+    const pill = page.getByTestId("session-profile-pill");
+    await expect(pill).toHaveAttribute("data-model", "claude-sonnet-4-6");
+    await pill.tap();
+    const panel = page.getByTestId("session-profile-panel");
+    await expect(panel).toBeVisible();
+    // Shot first, so a red run still shows the menu.
+    await page.screenshot({ path: test.info().outputPath("model-menu-older-default-390.png") });
+    const inUse = panel.locator('[data-testid="model-row"][data-model="claude-sonnet-4-6"]');
+    await expect(inUse).toBeVisible();
+    await expect(inUse.getByTestId("session-profile-model-check")).toBeVisible();
+    await expect(panel.getByTestId("session-profile-model-check")).toHaveCount(1);
   });
 });
