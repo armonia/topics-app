@@ -210,7 +210,7 @@ test.describe("run_command: a command of the topic, seen, surviving and reportin
     await expect(win).toHaveCount(1, { timeout: 15_000 });
 
     // The board, from one of the window's + menus.
-    const kanban = await openAddMenuItem(page, "pane-add-menu-kanban", win);
+    const kanban = await openAddMenuItem(page, "new-tab-create-kanban", win);
     await kanban.click();
     await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 10_000 });
 

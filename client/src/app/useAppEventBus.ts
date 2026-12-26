@@ -29,10 +29,8 @@ export function useAppEventBus({
   handleQuickCreateTerminal, handleOpenBoard, claudeSkipPermissions, topicsRef,
 }: AppEventBusArgs) {
   // Open / create a project via the native folder picker (select an existing
-  // folder OR create a new one in the OS dialog). Shared by CommandPalette
-  // (onNewProject) and PaneAddMenu's open/create project items, the latter
-  // firing a window event so the action needs no prop-threading through every
-  // menu host. Shell-resolved: Electron IPC dialog OR Tauri dialog plugin; no-op
+  // folder OR create a new one in the OS dialog). The field asks for it
+  // with a window event, so nothing is threaded down to it. Shell-resolved: Electron IPC dialog OR Tauri dialog plugin; no-op
   // (null) on web. Previously read electronAPI directly → dead under Tauri.
   const handleOpenProjectPicker = useCallback(async () => {
     // Guard the native dialog: a rejected/cancelled call must not bubble up as
@@ -93,7 +91,10 @@ export function useAppEventBus({
   // alternative would have been threading onNewChat through ChatPane →
   // ChatInput just for a button that shows above 90% of the context.
   useEffect(() => {
-    const handler = () => { handleQuickCreateTopic(); };
+    const handler = (e: Event) => {
+      const opened = (e as CustomEvent<{ opened?: (topicId?: string) => void } | null>).detail?.opened;
+      void Promise.resolve(handleQuickCreateTopic()).then((chat) => opened?.(typeof chat === 'string' ? chat : chat?.id));
+    };
     window.addEventListener('topics:new-chat', handler);
     return () => window.removeEventListener('topics:new-chat', handler);
   }, [handleQuickCreateTopic]);

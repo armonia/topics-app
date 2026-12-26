@@ -7,6 +7,8 @@ import { type TaskBrowserGroupLayout } from './useTaskBrowserGroupLayout';
 import { Menu } from '../Shared/Menu';
 import { ShareControl } from '../Share/ShareControl';
 import { buildTaskLink } from '../../lib/openTaskLink';
+import { Button } from '../../ui/primitives/Button';
+import type { TitleEdit } from './useTitleEdit';
 import { StatusIcon, DispatchChip, QueueReasonChip } from './atoms';
 import { DANGER_TEXT, POPOVER_DIVIDER, POPOVER_ITEM } from '@/lib/popoverStyles';
 import { STATUS_CHIP } from '@/lib/statusVisual';
@@ -25,7 +27,7 @@ import { formatProjectFamilyLabel, type ProjectFamilyLabel } from '../../../../s
 import { ProjectFamilyLabelText } from './ProjectFamilyLabel';
 import type { RefObject, Dispatch, SetStateAction } from 'react';
 
-export function IdentityCard({ blockedChip, blockerAnchorRef, blockerCandidates, blockerChipRef, blockerMenuOpen, boardTasks, cancelKey, currentProject, doCreateProject, doMove, doOpenProject, editingTitle, initialTitle, moveBlocked, onOpenTask, openBlockerMenu, openProjMenu, pickBlocker, projBusy, projChipRef, projMenuOpen, projectLabel, projects, reopened, saveTitle, setBlockerMenuOpen, setEditingTitle, setProjMenuOpen, setTitleDraft, task, titleDraft, tr, turnChip }: {
+export function IdentityCard({ blockedChip, blockerAnchorRef, blockerCandidates, blockerChipRef, blockerMenuOpen, boardTasks, currentProject, doCreateProject, doMove, doOpenProject, initialTitle, moveBlocked, onOpenTask, openBlockerMenu, openProjMenu, pickBlocker, projBusy, projChipRef, projMenuOpen, projectLabel, projects, reopened, setBlockerMenuOpen, setProjMenuOpen, task, titleEdit, tr, turnChip }: {
   /** Whose turn the card is, on the identity row. */
   turnChip?: React.ReactNode;
   blockedChip: { label: string; title: string; } | null;
@@ -34,12 +36,10 @@ export function IdentityCard({ blockedChip, blockerAnchorRef, blockerCandidates,
   blockerChipRef: RefObject<HTMLButtonElement | null>;
   blockerMenuOpen: boolean;
   boardTasks: BoardTask[] | null;
-  cancelKey: (e: React.KeyboardEvent) => void;
   currentProject: BoardProjectRef | null;
   doCreateProject: (name: string) => Promise<void>;
   doMove: (p: BoardProjectRef) => Promise<void>;
   doOpenProject: () => void;
-  editingTitle: boolean;
   initialTitle: string | undefined;
   moveBlocked: string | null;
   onOpenTask: ((taskId: string) => void) | undefined;
@@ -52,13 +52,10 @@ export function IdentityCard({ blockedChip, blockerAnchorRef, blockerCandidates,
   projectLabel: ProjectFamilyLabel;
   projects: BoardProjectRef[] | null;
   reopened: { label: string; title: string; detail: string; } | null;
-  saveTitle: () => Promise<void>;
   setBlockerMenuOpen: Dispatch<SetStateAction<boolean>>;
-  setEditingTitle: Dispatch<SetStateAction<boolean>>;
   setProjMenuOpen: Dispatch<SetStateAction<boolean>>;
-  setTitleDraft: (text: string) => void;
   task: BoardTask | null;
-  titleDraft: string;
+  titleEdit: TitleEdit;
   tr: (key: string, vars?: Record<string, string | number>) => string;
 }) {
   const toast = useToast();
@@ -152,17 +149,28 @@ export function IdentityCard({ blockedChip, blockerAnchorRef, blockerCandidates,
         </Menu>
         {/* Title — FULL width (the dispatch state moved up to the project
             eyebrow row, so nothing competes with it here). */}
-        {editingTitle ? (
-          <textarea
-            autoFocus value={titleDraft} rows={1} ref={autoGrow}
-            onChange={(e) => { setTitleDraft(e.target.value); autoGrow(e.currentTarget); }}
-            onBlur={saveTitle}
-            onKeyDown={(e) => { cancelKey(e); if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); saveTitle(); } }}
-            className="-mx-1.5 block max-h-24 w-[calc(100%+0.75rem)] resize-none overflow-y-auto rounded bg-black/5 dark:bg-white/5 px-1.5 py-1 text-body-lg leading-5 text-app-text outline-none"
-          />
+        {titleEdit.editing ? (
+          <>
+            <textarea
+              autoFocus value={titleEdit.draft} rows={1} ref={autoGrow}
+              onChange={(e) => { titleEdit.edit(e.target.value); autoGrow(e.currentTarget); }}
+              onBlur={() => { void titleEdit.save(false); }}
+              onKeyDown={titleEdit.onKeyDown}
+              className="-mx-1.5 block max-h-24 w-[calc(100%+0.75rem)] resize-none overflow-y-auto rounded bg-black/5 dark:bg-white/5 px-1.5 py-1 text-body-lg leading-5 text-app-text outline-none"
+            />
+            {titleEdit.changedTo !== null && (
+              <div data-testid="task-title-changed" role="status" className="mt-1 flex flex-wrap items-center gap-1.5 text-compact text-app-text-secondary">
+                <span className="min-w-0 flex-1 basis-48 break-words">{tr('board.task.titleChanged', { title: titleEdit.changedTo })}</span>
+                <div className="flex shrink-0 gap-1.5">
+                  <Button variant="outline" size="compact" onClick={titleEdit.drop}>{tr('board.task.titleKeepNew')}</Button>
+                  <Button variant="outline" size="compact" onClick={() => { void titleEdit.save(true); }}>{tr('board.task.titleSaveMine')}</Button>
+                </div>
+              </div>
+            )}
+          </>
         ) : (
           <p
-            onClick={() => { if (task) { setTitleDraft(task.text); setEditingTitle(true); } }}
+            onClick={titleEdit.start}
             title={tr('board.task.editTitleTitle')}
             className="-mx-1.5 line-clamp-2 cursor-text break-words rounded px-1.5 py-1 text-body-lg leading-5 text-app-text hover:bg-black/5 dark:hover:bg-white/5"
           >{task ? <MorphText text={task.text} /> : initialTitle != null ? <MorphText text={initialTitle} /> : null}</p>

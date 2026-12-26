@@ -43,7 +43,7 @@ export async function openProfileMenu(page: Page): Promise<void> {
     const onScreen = async () => ((await trigger.boundingBox())?.x ?? -1) >= 0;
     await trigger.waitFor({ state: "attached", timeout: 20_000 });
     if (!(await onScreen())) {
-      const reopen = page.locator('[data-testid="sidebar-reopen"], [title^="Expand sidebar"]').filter({ visible: true }).first();
+      const reopen = page.locator('[data-testid="sidebar-reopen"], [title^="Apri la colonna"]').filter({ visible: true }).first();
       if (await reopen.count()) await reopen.click();
       else await page.keyboard.press("ControlOrMeta+b");
       await expect.poll(onScreen, { timeout: 10_000 }).toBe(true);

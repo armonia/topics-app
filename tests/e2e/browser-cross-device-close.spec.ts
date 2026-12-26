@@ -74,9 +74,8 @@ test.describe("Cross-device browser tab close (tombstone eviction)", () => {
    * that press already closes it: the step would be green even for a sheet
    * that survived its tab. On device B nothing is pressed at all.
    *
-   * The seeded browser pane has no URL, so it opens its own sheet as soon as it
-   * is visible (a blank pane asks for an address). A dashboard tab keeps the
-   * bar alive after the close, so "the sheet is gone" cannot be explained by
+   * The sheet is opened by a click on the tab already in front. A dashboard tab
+   * keeps the bar alive after the close, so "the sheet is gone" cannot be explained by
    * the whole strip unmounting.
    */
   test("CD-CLOSE-03: a sheet open on device B goes away with its tab when device A closes it", async ({ browser }) => {
@@ -95,13 +94,14 @@ test.describe("Cross-device browser tab close (tombstone eviction)", () => {
       await expect(browserB).toBeVisible({ timeout: 10000 });
 
       // Start from the dashboard, so the browser tab is known NOT to have a
-      // sheet yet; bringing it to the front makes the blank pane ask for one.
+      // sheet yet: the first click brings it to the front, the second opens it.
       await dashboardB.click();
       await expect(browserB).toHaveAttribute("data-active", "false", { timeout: 15000 });
       await browserB.getByTestId("pane-tab-label").click();
       await expect(browserB).toHaveAttribute("data-active", "true", { timeout: 15000 });
       const sheetB = dev.pageB.getByTestId("tab-sheet");
-      await expect(sheetB, "the blank pane opened its sheet on device B").toBeVisible({ timeout: 30000 });
+      await browserB.getByTestId("pane-tab-label").click();
+      await expect(sheetB, "the click opened the sheet on device B").toBeVisible({ timeout: 30000 });
 
       await closeTabViaX(dev.pageA, closePane);
 

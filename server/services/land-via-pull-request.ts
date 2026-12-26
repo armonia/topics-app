@@ -41,6 +41,7 @@
  */
 import { runGit } from "../lib/run-git";
 import type { GithubPort, QueuedPullRequest } from "./ci-evidence";
+import { otherBaseReason } from "./card-pull-request";
 import { QUEUE_UNKNOWN_REASON } from "./merge-queue";
 import { classifyMergeGroup, groupRedReport } from "./merge-group-verdict";
 
@@ -283,6 +284,10 @@ export async function landThroughQueue(
   if (!got.ok) return { status: "queue-unknown", reason: `stato della PR di ${input.branch} illeggibile su GitHub (${got.error.slice(0, 200)}): il land riprova al giro successivo` };
   const last = got.value;
   const isCard = last?.headRefOid === input.expectedHead;
+  // Another base is not the board's merge: "conflicting" would mean with that base, and MERGED would not be on main.
+  if (last && last.intoDefault === false && last.state !== "CLOSED") {
+    return { status: "failed", reason: otherBaseReason(last.number, last.base, last.state === "MERGED") };
+  }
 
   if (last?.state === "MERGED") {
     let contained = isCard;
@@ -302,6 +307,7 @@ export async function landThroughQueue(
       // through to a new pull request as new work, never reported as landed.
     }
     if (contained) {
+      if (last.intoDefault !== true) return unknownBase(last.number);
       if (!last.mergeCommit) return { status: "failed", reason: `pull request #${last.number} is merged but GitHub reports no merge commit` };
       return fastForwardAndReport(input.cwd, last.mergeCommit, fastForwardMain);
     }
@@ -331,6 +337,8 @@ export async function landThroughQueue(
   const state = await port.pullRequestState(input.cwd, repo, pr);
   if (!state.ok) return { status: "failed", reason: `cannot read pull request #${pr}: ${state.error}` };
   if (state.value.merged) {
+    // A pull request the land opened targets the default branch; a found one must have said so.
+    if (open && open.intoDefault !== true) return unknownBase(pr);
     if (!state.value.mergeCommit) return { status: "failed", reason: `pull request #${pr} is merged but GitHub reports no merge commit` };
     return fastForwardAndReport(input.cwd, state.value.mergeCommit, fastForwardMain);
   }
@@ -348,6 +356,11 @@ export async function landThroughQueue(
   const auto = await port.enableAutoMerge(input.cwd, repo, pr, input.mergeMessage, { queue: true });
   if (!auto.ok) return { status: "failed", reason: `cannot put pull request #${pr} in the merge queue: ${auto.error}` };
   return { status: "queued", pr };
+}
+
+/** Merged, but the answer did not say into which base: it is not proof the work is on main. */
+function unknownBase(pr: number): LandViaPrResult {
+  return { status: "queue-unknown", reason: `PR #${pr} unita, ma GitHub non ha detto se la base è il ramo principale: il land riprova al giro successivo` };
 }
 
 /** A pull request GitHub reports CONFLICTING with main is a failed land for its agent, never a wait. Unreadable or UNKNOWN: no verdict here. */
