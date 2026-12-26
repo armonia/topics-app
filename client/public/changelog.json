@@ -1,10 +1,40 @@
 [
   {
+    "version": "2.5.173",
+    "date": "2026-12-26",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "the cloud's session limit keeps its measured cost and uses unused quota (#5806)",
+          "en": "",
+          "scope": "dispatch",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Stop warning \"NOT merged\" on branches their merged pull request holds (#5787)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.172",
     "date": "2026-12-26",
     "sections": {
       "new": [],
-      "fixes": [],
+      "fixes": [
+        {
+          "it": "a chat moved while the page connects is no longer lost until a reload (#5795)",
+          "en": "",
+          "scope": "sidebar",
+          "breaking": false
+        }
+      ],
       "perf": [],
       "internal": [
         {
@@ -29,6 +59,34 @@
           "it": "Model menu: the model a chat runs by default is never folded away (#5791)",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "the sidebar motion proofs run on painted frames, not on the wall clock (#5796)",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        },
+        {
+          "it": "Fail a check when cloud quota renews unused with free seats and free backlog cards (#5794)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/padded-cocoon (card 47905cd4) (#5512)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Design group 2: readable reasoning and questions, useful hints, the files of this Mac, one field for a new tab, one meter for time and usage (#5615)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "claude/card-bdd09c3f-9ef0-cg7oin (card bdd09c3f) (#5798)",
+          "en": "",
+          "scope": null,
+          "breaking": false
         }
       ]
     }
