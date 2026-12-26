@@ -5,9 +5,11 @@
 //! A row nobody can read is "not measured", never green. A quiet copy pushes no
 //! branch and opens no pull request.
 //!
-//! Not wired: the memory floor of the runner (`serverChecksMemoryFloor`), the
-//! pictures of the CI run on the card (`attachCardEvidence`) and the paid reader
-//! of a free model's delivery (`free-gate.ts`), which is then refused.
+//! Each command waits on the memory floor of `review::brakes`.
+//!
+//! Not wired: the pictures of the CI run on the card (`attachCardEvidence`) and
+//! the paid reader of a free model's delivery (`free-gate.ts`), which is then
+//! refused.
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -25,7 +27,7 @@ use topics_server_review::ports::ci;
 use topics_server_shared::server::quiet_mode::is_quiet_mode;
 use topics_server_shared::shared::free_models::is_free_task_model;
 
-use super::super::review::{ChecksGate, ReviewHost};
+use super::super::review::{checks_memory_floor, ChecksGate, ReviewHost};
 use super::flow::Host;
 
 /// A shape of one module as the shape of another: same field names in JSON.
@@ -74,6 +76,11 @@ impl Host {
 
     fn brakes(&self) -> Option<Arc<checks_api::Brakes>> {
         self.find::<checks_api::Brakes>()
+    }
+
+    /// The memory floor of this server's checks.
+    pub(super) fn floor(&self) -> Option<checks_api::MemoryFloor> {
+        self.app().ok().map(|app| checks_memory_floor(&app))
     }
 
     fn words(&self) -> Option<Arc<ReviewHost>> {
@@ -158,6 +165,7 @@ impl FlowChecks for Host {
             signal: Some(signal.clone()),
             task_id: Some(batch.task_id.to_string()),
             commit: batch.commit.map(str::to_string),
+            memory_floor: self.floor(),
             on_progress: Some(Arc::new(move |_, i, _| {
                 let _ = done.send(i);
             })),

@@ -9,7 +9,7 @@ use crate::guards::Scope;
 use crate::js_path::{basename, from_bash, resolve, resolve_abs};
 use crate::moved_paths::{held_by_move, moves_of, Move};
 use crate::rm_floor::{legacy_refusal, REASON_FORCED, REASON_ROOT};
-use crate::rm_opaque::{evaluated_argument_code, evaluates_arguments, hidden_code, literal_code, looks_destructive, opaque_command_index, opaque_parts, skeleton, ssh_remote_words};
+use crate::rm_opaque::{evaluated_argument_code, evaluates_arguments, hidden_code, literal_code, looks_destructive, opaque_command_index, opaque_parts, skeleton, ssh_remote_words, stranded_substitution};
 use crate::rm_stdin::{names_stdin, output_feed, redirect_feeds, redirect_words, Feed};
 use crate::rm_targets::{absolute_target, glob_allowed, glob_target, has_glob, is_root_or_home, target_allowed, Glob};
 use crate::shell_lexer::{Part, Word};
@@ -31,6 +31,9 @@ const LAUNCHERS: &[&str] = &[
 const SOURCE_COMMANDS: &[&str] = &["source", "."];
 const TARGET_FEEDERS: &[&str] = &["xargs", "find", "parallel"];
 const HARMLESS_LONG: &[&str] = &["interactive", "verbose", "dir", "one-file-system", "preserve-root", "help", "version"];
+/// Values one word may expand to through braces, and their total size.
+const MAX_BRACE_VALUES: usize = 4096;
+const MAX_BRACE_BYTES: usize = 4_000_000;
 const PID_PLACEHOLDER: &str = "1";
 /// Commands behind a launcher that matter for what they move, make or lose.
 const EFFECT_COMMANDS: &[&str] = &["git", "mv", "ln", "mkdir"];
@@ -53,6 +56,8 @@ pub struct St<'a> {
     pub stdin: Rc<Vec<Feed>>,
     /// Shells fed from stdin so far, one count for the whole command.
     pub fed: Rc<Cell<usize>>,
+    /// Bytes of code read again (`eval`, `bash -c`, `ssh`, stdin), one count for the whole command.
+    pub read: Rc<Cell<usize>>,
     /// `ln -s` and `mv` seen so far in this command: shared by every copy of the state.
     pub moves: Rc<RefCell<Vec<Move>>>,
     /// Set to read what the command creates (`mkdir`, `git worktree add`) instead of judging it.
@@ -96,7 +101,7 @@ fn env_value(name: &str, st: &St) -> Option<String> {
 }
 
 pub fn home() -> String {
-    crate::platform::home_var().map(|h| h.to_string_lossy().into_owned()).unwrap_or_else(|| crate::auth::home().to_string_lossy().into_owned())
+    crate::platform::home_var().map(|h| h.to_string_lossy().into_owned()).unwrap_or_else(|| "/".into())
 }
 
 pub fn parts_of(w: &Word) -> Cow<'_, [Part]> {
@@ -130,9 +135,16 @@ fn brace_alternatives(text: &str) -> Option<Vec<String>> {
 pub fn word_values(w: &Word, st: &St, braces: bool) -> Option<Vec<String>> {
     let parts = parts_of(w);
     let mut outs = vec![String::new()];
+    let mut longest = 0usize;
     for (k, part) in parts.iter().enumerate() {
         if let Part::Brace { text, .. } = part {
             let alts = if braces { brace_alternatives(text)? } else { return None };
+            // Braces multiply: past the cap the word is not read (the server runs out of memory there).
+            longest = longest.saturating_add(alts.iter().map(String::len).max().unwrap_or(0));
+            let count = outs.len().saturating_mul(alts.len());
+            if count > MAX_BRACE_VALUES || count.saturating_mul(longest) > MAX_BRACE_BYTES {
+                return None;
+            }
             outs = outs.iter().flat_map(|o| alts.iter().map(move |a| format!("{o}{a}"))).collect();
             continue;
         }
@@ -296,6 +308,9 @@ fn judge_nested(words: &[Option<&Word>], st: &St) -> Reason {
     if let Some(v) = scripts.into_iter().find_map(|s| judge_script(s, &mut st.clone())) {
         return Some(v);
     }
+    if let Some(v) = words.iter().flatten().filter_map(|w| stranded_substitution(w)).find_map(|source| judge_source(source, st)) {
+        return Some(v);
+    }
     if words.iter().flatten().any(|w| hidden_code(&parts_of(w), false)) {
         return Some(REASON_UNPARSED);
     }
@@ -318,7 +333,7 @@ fn indexed_assignment_word(text: &str) -> bool {
 }
 
 /// `x=(...)` or `x+=(...)` written plainly: a word that assigns an array (`ARRAY_ASSIGNMENT`).
-fn array_assignment(text: &str) -> bool {
+pub fn array_assignment(text: &str) -> bool {
     let b = text.as_bytes();
     if !b.first().is_some_and(|c| c.is_ascii_alphabetic() || *c == b'_') {
         return false;
@@ -351,14 +366,29 @@ fn judge_opaque_run(args: &[Word], st: &St, cwd: Option<&str>) -> Reason {
     looks_destructive(args, |w| literal_word(w, st), |t| target_allowed(t, cwd, st.scope, &st.moves.borrow()), cwd).then_some(REASON_OPAQUE)
 }
 
+/// Every level of `eval eval …` reads the rest again and keeps it: past this much
+/// the command is not read (the process would run out of memory).
+const MAX_REREAD: usize = 20_000_000;
+
+fn too_much_to_reread(source: &str, st: &St) -> bool {
+    st.read.set(st.read.get().saturating_add(source.len() + 1));
+    st.read.get() > MAX_REREAD
+}
+
 fn judge_opaque_source(words: &[&Word], st: &St) -> Reason {
     let source: String = words.iter().map(|w| skeleton(w)).collect::<Vec<_>>().join(" ");
+    if too_much_to_reread(&source, st) {
+        return Some(REASON_UNPARSED);
+    }
     let script = parse(&source);
     let verdict = if script.errors { None } else { judge_script(&script, &mut St { source: &source, ..st.clone() }) };
     verdict.or_else(|| (words.iter().any(|w| literal_word(w, st).is_none()) && mentions_rm(st.root)).then_some(REASON_UNRESOLVED))
 }
 
 pub fn judge_source(source: &str, st: &St) -> Reason {
+    if too_much_to_reread(source, st) {
+        return Some(REASON_UNPARSED);
+    }
     let script = parse(source);
     if script.errors {
         return Some(REASON_UNPARSED);
@@ -372,7 +402,7 @@ pub fn judge_source(source: &str, st: &St) -> Reason {
 fn judge_stdin(st: &St) -> Reason {
     for feed in st.stdin.iter() {
         st.fed.set(st.fed.get() + 1);
-        if st.fed.get() > MAX_FED_SHELLS || feed.too_long {
+        if st.fed.get() > MAX_FED_SHELLS || feed.too_long || too_much_to_reread(&feed.source, st) {
             return Some(REASON_UNPARSED);
         }
         let script = parse(&feed.source);
@@ -631,6 +661,9 @@ fn judge_ssh(args: &[Word], st: &St, may_prove: bool) -> Reason {
         return verdict.filter(|v| *v == REASON_OPAQUE || !st.stdin.is_empty());
     }
     let source = remote_words.iter().filter_map(|w| literal_word(w, st)).collect::<Vec<_>>().join(" ");
+    if too_much_to_reread(&source, st) {
+        return Some(REASON_UNPARSED);
+    }
     let script = parse(&source);
     if script.errors {
         return Some(REASON_UNPARSED);
@@ -655,7 +688,7 @@ fn judge_command(c: &Command, st: &mut St) -> Reason {
     }
     let name_word = c.name.as_ref()?;
     let values: Vec<&str> = std::iter::once(name_word).chain(&c.suffix).map(|w| w.value.as_str()).collect();
-    if crate::push_guard::rewrites_remote(&values) {
+    if !st.scope.is_some_and(|s| s.leased_push_is_reviewed) && crate::push_guard::rewrites_remote(&values) {
         return Some(crate::push_guard::REASON_PUSH);
     }
     let Some(name_value) = literal_word(name_word, st) else {
@@ -766,7 +799,7 @@ pub fn assigns_guard_variable(command: &str) -> bool {
 }
 
 pub fn initial_state<'a>(command: &'a str, scope: Option<&'a Scope<'a>>) -> St<'a> {
-    St { cwd: scope.map(|s| resolve_abs(&s.cwd.to_string_lossy())), tainted: assigns_guard_variable(command), source: command, root: command, scope, arrays: 0, stdin: Rc::default(), fed: Rc::default(), moves: Rc::default(), made: None }
+    St { cwd: scope.and_then(|s| s.cwd).map(|c| resolve_abs(&c.to_string_lossy())), tainted: assigns_guard_variable(command), source: command, root: command, scope, arrays: 0, stdin: Rc::default(), fed: Rc::default(), read: Rc::default(), moves: Rc::default(), made: None }
 }
 
 /// `createdByCommand`: the absolute paths `command` sets out to create, wherever its `cd`s take it.

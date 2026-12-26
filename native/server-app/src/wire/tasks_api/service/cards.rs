@@ -89,6 +89,10 @@ fn service(env: &Env, method: &str, args: &[Value]) -> Answer {
             let query = parsed!(ListTasksInput, input(&first, &[]));
             read(env, |s| shaped!(s.list(&query)?))
         }
+        "project_list_json" => {
+            let query = parsed!(ListTasksInput, input(&first, &[]));
+            read(env, |s| s.project_list_json(&query).map(Value::String))
+        }
         "count_done" => {
             let query = parsed!(ListTasksInput, input(&first, &[]));
             read(env, |s| Ok(json!(s.count_done(&query)?)))

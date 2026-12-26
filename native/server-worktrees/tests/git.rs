@@ -304,6 +304,21 @@ fn nothing_moves_the_branch_or_rewrites_the_tree_of_a_live_checkout() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn a_live_checkout_reached_through_a_link_is_still_live() {
+    let (root, live, _linked) = live();
+    let link = Path::new(&live).with_file_name("link-to-live");
+    std::os::unix::fs::symlink(&live, &link).expect("symlink");
+    let link = link.to_string_lossy().into_owned();
+    for (cwd, only) in [(&link, &link), (&live, &link), (&link, &live)] {
+        assert!(live_checkout_refusal("git checkout -b x", cwd, only).is_some(), "let through: {cwd} {only}");
+    }
+    let into = format!("git checkout-index -a --prefix={link}/out/");
+    assert!(live_checkout_refusal(&into, &live, &live).is_some(), "let through: {into}");
+    drop(root);
+}
+
 #[test]
 fn reads_repairs_and_scratch_indexes_stay_allowed_in_a_live_checkout() {
     let (_root, live, _linked) = live();

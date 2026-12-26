@@ -221,7 +221,11 @@ impl AgentDeps for Wiring {
         guard::decide(tool, input, level, Some(scope))
     }
 
-    fn record_turn_created_paths(&self, created: &mut HashSet<String>, tool: &str, input: &Map<String, Value>, workspace: &str) {
-        guard::record_turn_created_paths(created, tool, input, workspace);
+    fn watch_turn_creations(&self, tool: &str, input: &Map<String, Value>, workspace: &str) -> Vec<String> {
+        guard::watch_turn_creations(tool, input, workspace)
+    }
+
+    fn record_turn_created_paths(&self, created: &mut HashSet<String>, absent: Vec<String>) {
+        guard::record_turn_created_paths(created, absent);
     }
 }

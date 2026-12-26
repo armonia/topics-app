@@ -62,6 +62,16 @@ fn git_dir(dir: &Path) -> Option<PathBuf> {
     Some(paths::resolve(dir.join(target))).filter(|found| found.exists())
 }
 
+/// The git folder as the watcher will name it: macOS reports events under the
+/// real path (`/var` is a link to `/private/var`), so it is watched as that.
+fn watched_git_dir(dir: &Path) -> Option<PathBuf> {
+    let found = git_dir(dir)?;
+    if cfg!(windows) {
+        return Some(found);
+    }
+    Some(std::fs::canonicalize(&found).unwrap_or(found))
+}
+
 /// Does this event inside the git folder change the status?
 fn affects(git_dir: &Path, path: &Path) -> bool {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -149,7 +159,7 @@ impl Watchers {
         if self.lock().watched.contains_key(dir) {
             return;
         }
-        let Some(inside) = git_dir(dir) else { return };
+        let Some(inside) = watched_git_dir(dir) else { return };
         let (send, changes) = mpsc::channel::<u64>();
         let weak = Arc::downgrade(self);
         let (root, watched) = (dir.to_path_buf(), inside.clone());
@@ -238,6 +248,19 @@ mod tests {
         ] {
             assert_eq!(affects(git_dir, Path::new(path)), counts, "{path}");
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_reached_through_a_link_counts_events_under_its_real_path() {
+        let base = std::env::temp_dir().join(format!("topics-watch-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("repo/.git")).expect("temp folder");
+        std::os::unix::fs::symlink(base.join("repo"), base.join("link")).expect("symlink");
+        let watched = watched_git_dir(&base.join("link")).expect("git folder");
+        let reported = std::fs::canonicalize(base.join("repo/.git")).expect("real path").join("index");
+        assert!(affects(&watched, &reported), "{watched:?} {reported:?}");
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

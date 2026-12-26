@@ -130,6 +130,10 @@ fn a_change_reaches_the_windows_and_noise_does_not() {
     watchers.watch(&root);
     watchers.watch(&root);
     assert_eq!(watchers.watched_paths(), vec![root.clone()]);
+    // macOS may still report the folders created a moment before the watch.
+    std::thread::sleep(Duration::from_secs(1));
+    host.frames.lock().unwrap().clear();
+    host.refreshed.lock().unwrap().clear();
     std::fs::write(dir.join("node_modules/x"), "x").unwrap();
     std::thread::sleep(Duration::from_millis(500));
     assert!(host.frames.lock().unwrap().is_empty());

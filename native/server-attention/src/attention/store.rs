@@ -314,6 +314,9 @@ impl AttentionStore {
             }
             None => self.memory.iter().map(|r| (r.clone(), false)).collect(),
         };
+        // One allocation of the right size, not a doubling that ends half empty.
+        self.entries.list.reserve_exact(rows.len());
+        self.entries.at.reserve(rows.len());
         for (row, renamed) in rows {
             self.entries.push(Entry::loaded(row, renamed));
         }
@@ -340,8 +343,8 @@ impl AttentionStore {
     }
 
     fn persist_if_changed(&mut self, i: usize) {
-        let key = self.entries.list[i].row.key();
-        if self.entries.list[i].saved_key.as_deref() == Some(key.as_str()) {
+        let key = self.entries.list[i].row.fingerprint();
+        if self.entries.list[i].saved_key == Some(key) {
             return;
         }
         self.entries.list[i].row.updated_at = self.now_iso();
@@ -1031,7 +1034,7 @@ impl AttentionStore {
             .or_else(|| card["since"].as_str().map(str::to_string))
             .unwrap_or_else(|| self.now_iso());
         let detail = card["detail"].as_str().map(str::to_string);
-        self.entries.list[i].live.card = Some(LiveCard { card: Card { status, since, detail }, words: card["words"].as_object().cloned(), project_id: None, title: None });
+        self.entries.list[i].live.card = Some(Box::new(LiveCard { card: Card { status, since, detail }, words: card["words"].as_object().cloned(), project_id: None, title: None }));
         self.recompose(subject, LIVE)
     }
 
@@ -1350,7 +1353,7 @@ impl AttentionStore {
             let status = c["status"].as_str().unwrap_or("").to_string();
             let since = self.since_of_cause(i, &status).or_else(|| c["since"].as_str().map(str::to_string)).unwrap_or_else(|| self.now_iso());
             let s = |k: &str| c[k].as_str().map(str::to_string);
-            self.entries.list[i].live.card = Some(LiveCard { card: Card { status, since, detail: s("detail") }, words: None, project_id: s("projectId"), title: s("title") });
+            self.entries.list[i].live.card = Some(Box::new(LiveCard { card: Card { status, since, detail: s("detail") }, words: None, project_id: s("projectId"), title: s("title") }));
         }
         let subjects: Vec<String> = self.entries.list.iter().map(|e| e.row.subject.clone()).collect();
         let archived = reader.archived(&subjects)?;

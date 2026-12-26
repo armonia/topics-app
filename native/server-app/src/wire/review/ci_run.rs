@@ -243,7 +243,8 @@ impl ci_api::MainCi for ReviewHost {
 }
 
 /// The CI phase over this host: the watch of main and the send-back of a red card.
-/// No card is entered in it (`landing::flow`).
+/// The one in the registry also takes the lands of a board with a phase
+/// (`landing::flow`).
 pub(super) fn ci_phase(host: &ReviewHost) -> ci_api::CiPhase {
     let shared = Arc::new(host.clone());
     let events = host.0.ctx.events.clone();

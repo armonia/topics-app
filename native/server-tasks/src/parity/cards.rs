@@ -1,3 +1,4 @@
+use crate::ports::CardPorts;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -285,9 +286,9 @@ fn dispatch(svc: &TaskService, ports: &FakePorts, canned: &Canned, name: &str, a
         }
         "pr_hold" => {
             let rearm: Option<pull_request::Rearm> = serde_json::from_value(args["rearm"].clone()).ok();
-            Ok(json!(pull_request::merge_queue_hold(ports, &pr_read(args), text("repo"), text("branch"), opt("localTip"), rearm.as_ref())))
+            Ok(json!(pull_request::merge_queue_hold(&(ports as &dyn CardPorts), &pr_read(args), text("repo"), text("branch"), opt("localTip"), rearm.as_ref())))
         }
-        "pr_read" => Ok(match pull_request::read_card_pull_request(ports, text("cwd"), text("branch")) {
+        "pr_read" => Ok(match pull_request::read_card_pull_request(&(ports as &dyn CardPorts), text("cwd"), text("branch")) {
             Ok(pr) => json!({ "ok": true, "value": pr }),
             Err(error) => json!({ "ok": false, "error": error }),
         }),
