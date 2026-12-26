@@ -80,9 +80,9 @@ const SECONDARY = `${BUTTON} border-app-border-strong bg-app-surface text-app-te
 // eslint-disable-next-line react-refresh/only-export-components -- the rows of this file and the bell share the button sizes
 export function useBellButton(where: 'row' | 'bar' = 'bar'): { primary: string; secondary: string } {
   const { isMobile } = useMobile();
-  // On a phone a row's button sits beside the text: drawn small, its touch area grown to 44.
+  // On a phone a row's button sits beside the text: drawn small, its touch area grown to 44 (counted from inside its border).
   const phone = where === 'row'
-    ? "relative h-7 min-w-11 justify-center px-2.5 rounded-sm text-compact after:absolute after:-inset-2 after:content-['']"
+    ? "relative h-7 min-w-11 justify-center px-2.5 rounded-sm text-compact after:absolute after:-inset-2.25 after:content-['']"
     : 'h-11 min-w-11 justify-center px-3.5 rounded-md text-prose';
   const size = isMobile ? phone : 'h-6 px-2 rounded-sm text-compact';
   return { primary: `${PRIMARY} ${size}`, secondary: `${SECONDARY} ${size}` };
