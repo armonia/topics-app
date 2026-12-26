@@ -954,6 +954,11 @@
       "expires": "2027-01-15"
     },
 
+    "client/src/components/Shared/CommandPalette.tsx": {
+      "why": "2026-12-26: main split this file after the point topics/rust-port took it in, so the base has no entry for it. Goes away when the port merges main.",
+      "expires": "2027-02-28"
+    },
+
     "client/src/hooks/usePanelLifecycle.ts": {
       "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
       "expires": "2027-01-15"

@@ -450,7 +450,7 @@ impl Subagents {
             let placeable = |p: &str| placeable_under_known_project(p, &known, &read_git_common_dir);
             native_child_place(explicit_cwd, topic.as_ref().map(|t| &t.chat), parent.map(|p| p.cwd.as_str()), &placeable)
         });
-        let place = match choice {
+        let mut place = match choice {
             ChildRuntime::Cli => None,
             ChildRuntime::Engine(place) => Some(place),
             ChildRuntime::Refused { status: 503, .. } if natives.is_none() => {
@@ -458,10 +458,15 @@ impl Subagents {
             }
             ChildRuntime::Refused { status, error } => return Err(Answer::error(status, error)),
         };
+        let mut branch: Option<String> = None;
         if worktree {
-            return Err(not_wired("server-worktrees::create (isolation \"worktree\")").into());
+            let from = [explicit_cwd, parent.map(|p| p.cwd.as_str()), topic_cwd.as_deref()];
+            let candidates = from.into_iter().flatten().filter(|c| !c.is_empty()).map(str::to_string).collect();
+            let made = inner.server.isolated_checkout(candidates).await?;
+            // A native child's chat keeps the project for the sidebar and works in the checkout.
+            place = place.map(|_| Place { project_path: made.project_path, worktree_id: Some(made.worktree_id), outside_cwd: None });
+            (cwd, branch) = (made.path, made.branch);
         }
-        let branch: Option<String> = None;
         let id = uuid::Uuid::new_v4().to_string();
         let chosen = text(body, "name");
         let name = chosen.map(str::to_string).unwrap_or_else(|| format!("agent {}", id.get(..8).unwrap_or(&id)));
