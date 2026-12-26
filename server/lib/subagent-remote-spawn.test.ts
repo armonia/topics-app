@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnRemoteChild, MAX_CHILD_BUNDLE_BYTES, nodeModelOf, type RemoteChildSpawnInput } from "./subagent-remote-spawn";
-import { childAnswerOf, macOnlyResourceOf } from "./subagent-remote-wiring";
+import { childAnswerOf, macOnlyMatchOf } from "./subagent-remote-wiring";
 import { randomBytes } from "node:crypto";
 import type { ChildNodeCandidate } from "./subagent-remote-run";
 
@@ -84,6 +84,25 @@ describe("spawnRemoteChild", () => {
     expect(result).toBeNull();
   });
 
+  it("the first node refuses the run: the next one takes the child", async () => {
+    const asked: string[] = [];
+    const held: string[] = [];
+    const second: ChildNodeCandidate = { machineId: "node-2", name: "Cloud node 1", online: true, slots: 2, load: 0 };
+    const result = await spawnRemoteChild(baseInput({
+      nodes: [node, second],
+      holdSeat: (id) => held.push(id),
+      baseUrlOf: (id) => `https://${id}.local`,
+      createRun: async ({ baseUrl }) => {
+        asked.push(baseUrl);
+        if (baseUrl.includes("node-1")) throw new Error("create run answered 400: branchBundle: fetch from bundle failed");
+        return { runId: "run-2" };
+      },
+    }));
+    expect(result).toEqual({ ok: true, machineId: "node-2", runId: "run-2", branch: "topics-child-child-1" });
+    expect(asked).toEqual(["https://node-1.local", "https://node-2.local"]);
+    expect(held).toEqual(["node-1", "node-2"]);
+  });
+
   it("a mac-only resource the child needs: null, the run is never created", async () => {
     let created = 0;
     const result = await spawnRemoteChild(baseInput({ macOnlyResource: "browser", createRun: async () => { created += 1; return { runId: "x" }; } }));
@@ -157,7 +176,9 @@ describe("nodeModelOf", () => {
   });
 });
 
-describe("macOnlyResourceOf", () => {
+const macOnlyResourceOf = (prompt: string, agentType: string | null) => macOnlyMatchOf(prompt, agentType)?.resource ?? null;
+
+describe("macOnlyMatchOf", () => {
   it("names the resource a prompt needs from this Mac, and nothing for plain code work", () => {
     expect(macOnlyResourceOf("open the page in the browser and take a screenshot", null)).toBe("browser");
     expect(macOnlyResourceOf("ask Jarvis to send it on WhatsApp", null)).toBe("jarvis");

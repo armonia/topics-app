@@ -10,6 +10,7 @@
 import type { BrowserService } from "../browser-service";
 import type { OutboundMessage } from "../../shared/ws-outbound";
 import { dispatchBrowserToolCallByContext } from "../browser-tool-dispatcher";
+import { ensureBackgroundPane } from "../browser-background-host";
 import { blankPaneFailure, settledUrl } from "../lib/pane-nav-outcome";
 import { bridgeErrorText } from "../lib/browser-bridge-warn";
 import { MEDIA_REF_PREFIX, isMediaRef } from "../browser-local-file-url";
@@ -165,7 +166,9 @@ export function makeOpenPaneFlow(deps: OpenPaneFlowDeps) {
    *   1. ANNOUNCE   the broadcast that mounts/updates the pane. It is the only
    *                 thing that differs between branches (layout pane, drawer
    *                 tab, near-terminal pane);
-   *   2. WAIT       for someone to attach to the contextId, BEFORE navigating:
+   *   2. WAIT       for someone to attach to the contextId, BEFORE navigating
+ *                 (and, when nobody does, for the desktop app to mount the
+ *                 page in the background, browser-background-host.ts):
    *                 this is the window in which a native pane can register as
    *                 the delegate, and therefore take the navigation itself
    *                 instead of leaving it to a headless phantom;
@@ -197,11 +200,18 @@ export function makeOpenPaneFlow(deps: OpenPaneFlowDeps) {
   async function openPaneFlow(opts: OpenPaneFlowOptions): Promise<Response> {
     const { contextId, url, projectPath, service, announce } = opts;
     announce(url);
-    const attached = await waitForAttachedPane(contextId, PANE_WAIT_MS);
+    let attached = await waitForAttachedPane(contextId, PANE_WAIT_MS);
     let resolvedUrl = url;
     let pageTitle = "";
     let navError = "";
     const stays = opts.keepPage === true && service.getUrl?.(contextId)?.url === url;
+    // No window took it: the app of this Mac mounts the page before it is
+    // navigated. Its answer is asked again, or a forced pane would follow.
+    const mounting = attached || stays ? null : ensureBackgroundPane(contextId);
+    if (mounting) {
+      await mounting;
+      attached = await waitForAttachedPane(contextId, 0);
+    }
     if (!stays) try {
       const result = (await dispatch(
         "browser_open",
