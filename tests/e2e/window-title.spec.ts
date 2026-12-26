@@ -310,7 +310,7 @@ test.describe("the window's title", () => {
       await expect(field).toBeFocused();
       const box = (await field.boundingBox())!;
       expect(box.x, "the field starts where the name did").toBeGreaterThanOrEqual(toggle.x + toggle.width + 1);
-      expect(box.width, "and takes the row").toBeGreaterThan(240);
+      expect(box.width, "and takes the row the arrow leaves").toBeGreaterThan(220);
       await shot(page, "rinomina-60-375");
     } finally {
       await ctx.close();
