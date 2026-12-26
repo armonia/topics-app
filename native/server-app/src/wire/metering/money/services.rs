@@ -7,7 +7,7 @@ use std::time::Duration;
 use serde_json::Value;
 use topics_server_core::{dirs, Db};
 use topics_server_metering::api::{
-    project_quota, list_transcripts, DispatchUsageReader, HttpHub, HubBudget, ProjectLimits, QuotaSampler,
+    count_project_quota, list_transcripts, DispatchUsageReader, HttpHub, HubBudget, ProjectLimits, QuotaSampler,
     SharedProjectQuota, Counted, TranscriptCalls, TranscriptUsageReader, UsageStore,
 };
 use topics_server_metering::money::history::ReadingsCache;
@@ -57,7 +57,7 @@ fn shared_quota(db: Db, home: PathBuf, history_file: PathBuf) -> SharedProjectQu
             .read_blocking(|db| {
                 let workspace = Arc::new(MeteringWorkspace::new(db, &at_home));
                 let sources = QuotaSources { home: &at_home, history_file: &history_file, files: &files, transcripts: calls };
-                project_quota(db, workspace, project_limit::shared(), sources, now)
+                count_project_quota(db, workspace, project_limit::shared(), sources, now)
             })
             .map_err(|e| e.to_string())
     });

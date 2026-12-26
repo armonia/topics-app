@@ -103,7 +103,7 @@ pub fn project_quota_body(reading: Reading) -> Value {
     let mut body = Map::new();
     body.insert("cachedAt".into(), js::iso(reading.at).into());
     if let Value::Object(mut data) = reading.data {
-        // The factors stay on the server.
+        // Internal readings: the message rates and the per-chat points of the consumption tree.
         data.shift_remove("rates");
         data.shift_remove("chatPoints24h");
         body.extend(data);
