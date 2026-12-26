@@ -37,6 +37,7 @@ import { startSessionWorktreeReap } from "../services/worktree-session-reap";
 import { createNativeChatSweeper } from "../services/native-chat-sweep";
 import { setLiveNativeChatSource } from "../services/native-chat-lock";
 import { scratchId } from "../services/worktree-scratch";
+import { onTaskClosed } from "../services/card-close";
 
 export function bootDeliveryAudit(scope: AfterReattach) {
   const { HOLD_RECHECK_MS, activeStreams, auditWiring, broadcastToAll, ctx, dispatcherSvc, listSelectableProjectDirs, turnLedger, worktreeGc } = scope;
@@ -100,12 +101,14 @@ export function bootDeliveryAudit(scope: AfterReattach) {
     if (idleSweepOffReason()) return;
     await expireTopicsTrash({ dir: topicsTrashDir(), now: Date.now(), floorGb: resolveWorktreeDiskFloorGb() }).catch((err) => console.warn("[topics-trash] round failed", err));
   };
-  const gcRound = () => { void worktreeGc.runWorktreeGc(); void nativeChatSweep(); void emptyTopicsTrash(); };
+  const gcRound = () => { void worktreeGc.runWorktreeGc(); void nativeChatSweep(); void emptyTopicsTrash(); worktreeGc.closeLeftovers(); };
   // The GC removes folders, frees checkouts and archives branches of the worktrees the DB names, which a
   // copy of the DB shares with the real primary on the same machine: quiet mode arms neither pass.
   const sweepWorktreesOn = !quietSkip("worktree GC and native-chat checkout sweep");
   // The nightly command runs in another environment: a `list` written only in this one must hold it too.
   if (sweepWorktreesOn) try { recordServerEnvMode(sweepReportDir()); } catch (err) { console.warn("[worktree-gc] the server's mode could not be written for the nightly command", err); }
+  // A card that becomes done or archived has its folders taken at once, with the same switch as the sweep.
+  if (sweepWorktreesOn) onTaskClosed(ctx.db, worktreeGc.closeCard);
   const worktreeGcBoot = sweepWorktreesOn ? setTimeout(gcRound, bootTimerDelay(worktreeGc.bootDelayMs)) : undefined;
 
   const worktreeGcTimer = sweepWorktreesOn ? setInterval(gcRound, worktreeGc.intervalMs) : undefined;
