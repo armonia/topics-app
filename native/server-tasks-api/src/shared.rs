@@ -109,3 +109,11 @@ pub(crate) fn capture_within_and_announce(
     }
     Ok(done)
 }
+
+/// A card a fault report joined: both boards learn where it is now.
+pub(crate) fn announce_moved(call: &Call, task: &Value, moved_from: Option<&str>) -> Result<(), PortError> {
+    if let Some(from) = moved_from {
+        call.task_updated(from, task.clone())?;
+    }
+    call.task_updated(task["projectId"].as_str().unwrap_or(""), task.clone())
+}

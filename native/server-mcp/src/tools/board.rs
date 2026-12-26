@@ -173,6 +173,8 @@ impl Bridge {
         if js::field(args, "allow_duplicate") == Some(&Value::Bool(true)) {
             body.insert("allow_duplicate".into(), json!(true));
         }
+        copy(&mut body, args, "cure_repo", "cure_repo", has_words);
+        copy(&mut body, args, "cure_repo", "cure_repo", has_words);
         copy(&mut body, args, "wait_reason", "wait_reason", has_words);
         copy(&mut body, args, "wait_minutes", "wait_minutes", is_number);
         let res = self.call("POST", &self.session_path("/tasks"), Some(&Value::Object(body))).await?;
