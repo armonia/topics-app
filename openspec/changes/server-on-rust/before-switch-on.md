@@ -86,6 +86,7 @@ Contract intero senza Bun: `bun tests/contract/solo-count.ts` (tutte le fette e 
 
 ## Da misurare
 
+- Rosso nei test di `server-app`, area del landing: `a_card_on_a_github_repository_lands_through_its_pull_request` passa da solo e cade con gli altri test del landing («Land accodato» oltre i 30 s). Cade allo stesso modo su `topics/rust-port` a bfcff301 (26/12). Causa non cercata.
 - Parità di crate rossa per il banco di prova, non per il server: `server-claude-code/parity-engine.test.ts` manda un modo di permesso vuoto (sostituito `default` a mano: 79/79), e `server-chat-around/parity.routes.test.ts` non parte: il suo finto `server/db.ts` non esporta `bestEffortWrite`.
 
 - Ogni crate su macOS e Windows, non solo compilato.
