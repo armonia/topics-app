@@ -42,7 +42,7 @@ afterAll(() => { try { removeProvider("openai"); } catch { /* already gone */ } 
 
 const ASK_TOOL = "mcp__topics__ask_user_question";
 const QUESTION = "Which branch?";
-const SCHEMA = { kind: "questions" as const, questions: [{ class: "decision", question: QUESTION, header: "Branch", options: [{ label: "site" }, { label: "app" }] }] };
+const SCHEMA = { kind: "questions" as const, questions: [{ class: "decision" as const, question: QUESTION, header: "Branch", options: [{ label: "site" }, { label: "app" }] }] };
 
 /**
  * What the provider's turn does: the nth run (a send or a re-adoption) follows
