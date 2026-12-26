@@ -48,6 +48,7 @@ import {
   compactIfNeeded, recoverFromFullContext, recoverFromImageFailure, calibrateFrom, overheadCharsFor, type Calibration,
 } from "./context-window";
 import { normalizeImage } from "./image-normalize";
+import { countImageViews } from "./image-views";
 import { isTopicsTool, executeTopicsTool, type TopicsToolContext } from "./topics-tools";
 import { isMcpTool, executeMcpTool } from "./mcp-fleet";
 import { isDeferrableTool, runToolSearch, TOOL_SEARCH_NAME, withDeferredMcp } from "./tool-deferral";
@@ -1435,6 +1436,8 @@ export async function runAgentTurn(
             // A `pre-tool` hook may have rewritten the input (the browser preload, HOOKS-05).
             : await executeTool(t.name!, (hookVeto?.ok && hookVeto.updatedInput ? hookVeto.updatedInput : t.input ?? {}) as Record<string, any>, {
               ...opts.toolContext,
+              // This round's results are not in the history yet: both count.
+              imageViews: (id) => countImageViews([...opts.history.flatMap((m) => (typeof m.content === "string" ? [] : m.content)), ...results], id),
               onOutput: (tail) => handler.onToolUpdate?.(t.id!, tail),
             });
       // A `post-tool` hook can add a note to the result the model reads (HOOKS-06).
