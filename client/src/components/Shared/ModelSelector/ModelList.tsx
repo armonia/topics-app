@@ -512,8 +512,8 @@ export function ModelList(props: ModelListProps) {
   const [hidden, setHidden] = useState<string[]>(readHidden);
   const [groupEngines, setGroupEngines] = useState<Record<string, string>>({});
   const options = useMemo(
-    () => ({ routing: routingEnabled, hidden, groupEngines, onlyProvider: props.onlyProvider }),
-    [routingEnabled, hidden, groupEngines, props.onlyProvider],
+    () => ({ routing: routingEnabled, hidden, groupEngines, onlyProvider: props.onlyProvider, inUse: props.inUse }),
+    [routingEnabled, hidden, groupEngines, props.onlyProvider, props.inUse],
   );
   const { snapshot, groups: all } = useModelCatalog(scope, value, options, props.snapshot);
   const [query, setQuery] = useState('');
