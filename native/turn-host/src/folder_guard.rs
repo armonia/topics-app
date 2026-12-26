@@ -2,7 +2,7 @@
 //! `..`, from inside a `cd`, or through a link with another name. Port of
 //! `folder-guard.ts`, word for word: the contract asks both the same lines.
 
-use crate::search::{reaches_topics_folder, Glob, TOPICS_FOLDER};
+use crate::protected_path::{reaches_topics_folder, Glob, TOPICS_FOLDER};
 use regex::Regex;
 use std::path::Path;
 use std::sync::OnceLock;

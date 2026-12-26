@@ -28,6 +28,7 @@ mod keychain;
 mod mcp;
 mod moved_paths;
 mod partial_args;
+mod protected_path;
 mod platform;
 mod push_guard;
 mod retry;
