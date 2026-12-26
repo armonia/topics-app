@@ -10,9 +10,9 @@ on:
     branches: [main, topics/rust-port]
     # Every path of the program key (scripts/server-program-key.sh): with the Rust server on, a
     # release whose key no run has built is never switched on.
-    paths: ["server-rs/**", "native/**", "server/db/migrations/**", ".github/workflows/server-rs.yml"]
+    paths: ["server-rs/**", "native/**", "server/db/migrations/**", "services/admin-mac/**", ".github/workflows/server-rs.yml"]
   pull_request:
-    paths: ["server-rs/**", "server/boot/listen.ts", "server/lib/front-channel.ts", "server/lib/rust-front.ts", "server/routes/access-gate.ts", "native/gate/**", "native/server-*/**", "native/src/**", "native/Cargo.toml", "tests/gate-table/**", "tests/contract/**", ".github/workflows/server-rs.yml"]
+    paths: ["server-rs/**", "server/boot/listen.ts", "server/lib/front-channel.ts", "server/lib/rust-front.ts", "server/routes/access-gate.ts", "native/gate/**", "native/server-*/**", "native/src/**", "native/Cargo.toml", "tests/gate-table/**", "tests/contract/**", "services/admin-mac/**", ".github/workflows/server-rs.yml"]
 
 concurrency:
   group: server-rs-${{ github.ref }}

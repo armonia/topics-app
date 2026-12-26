@@ -5,6 +5,8 @@
 mod host;
 mod loops;
 mod password;
+#[cfg(unix)]
+mod mac_service;
 mod machine_readout;
 pub(crate) use machine_readout::Readouts;
 pub(crate) mod refusal;
