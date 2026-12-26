@@ -34,6 +34,70 @@ verdict is about another database (after a primary switch).
 
 ## Porting a slice
 
-Add a module with its `Router` and merge it in `src/slices.rs`. A path or method
-nobody claims goes to the bundle and then to Bun. A gated path may be answered
-here only while the gate is on.
+`native/server-core` is what a slice builds on:
+
+| what | how |
+| --- | --- |
+| the request | a handler takes `Ctx` (never `State<Ctx>`, which has no caller): `db`, `home`, `data_dir`, `caller`, `bun`, `events` |
+| reading | `ctx.db.read(\|c\| ..)`, off the async threads, on connections that cannot write |
+| writing | `ctx.db.write(\|c\| ..)`, only the tables in `Slice::owned_tables` |
+| the other tables | `ctx.bun.call(method, path, json)`: Bun, their one writer, is asked |
+| sockets | `ctx.events.publish(frame)`: in order, to every client |
+| answers | `Reply::json`, `Reply::json_status`, `Reply::error`, as `ctx.json` and `ctx.errorResponse` |
+| JavaScript | `js::iso_time`, `js::stringify`, `js::number`; `settings::read`; `dirs`; `paths` of S3 |
+
+Implement `Slice` (an id and a `Router<Ctx>`) and add one line to `all()` in
+`src/slices.rs`. A crate under `native/server-*` is built and tested by the
+workflow without being listed there.
+
+A slice is off unless the `rustSlices` setting (a list of ids) or
+`TOPICS_RUST_SLICES` (ids by comma, `all` for every one; it wins when set)
+names it. It is read at start: take the id out, restart, and Bun answers again.
+A claimed route still goes to Bun when the gate is off (on a gated path), when
+the gate has something to refuse or to write, for `HEAD`, and for a request
+signed by a person.
+
+The first slice is `files` (`src/files_slice.rs` over `native/server-files`).
+Not done here yet: the refusals of a server that handed the primary over
+(`server/lib/primary-fence.ts`) apply only to what Bun answers.
+
+## Without Bun (`TOPICS_RUST_SOLO=1`)
+
+The binary is the whole server: `native/server-app` wires every crate, and what
+is not served answers 501 and logs `[solo] not ported: ...`. The start and the
+end are in `src/boot.rs` (order in its header), `/__daemon/*` in `src/daemon.rs`.
+Stop steps of a service go in `ShutdownHooks` (`server-shared`), owed writes in
+`Database::on_before_close` (the handle `wire/db.rs` registers); both run before
+the database is checkpointed and closed. `HEAD` on `/api` is 404 and on a file
+it is served, as in Bun. A person's signature gives nothing at the door: the
+route of a reserved action verifies it.
+
+### The boot entry, file by file
+
+"here" is this crate; `wire/x.rs` is `native/server-app/src/wire/x.rs`, the file
+that has to cover it. **Missing** means no crate has the Rust code yet.
+
+| Bun | covered here or in `wire/db.rs`, `wire/shared.rs` | the rest, and whose it is |
+| --- | --- | --- |
+| `server.ts` | signals, worktree isolation, lock, `GATEWAY_TOKEN`, stage order, end-of-boot write fence (`boot.rs`) | process registry of the last life: `wire/fleet.rs`. The `uncaughtException` net has no twin: a panic ends its task only |
+| `server/boot/browser.ts` | the five `ui_state` repairs (`wire/db.rs`) | browser service, DOM hosts, viewport, presence, restore: `wire/browser.rs`, `wire/browser_api.rs`; API key root and AI provider: `wire/providers.rs` |
+| `server/boot/core.ts` | pending primary switch, retired file, write fence, database | primary role, lease, boot hold, replaced primary: `wire/fleet.rs`; upload roots: `wire/browser.rs` |
+| `server/boot/dependency-audit-alert.ts` | | **Missing**; belongs with machine health, `wire/fleet.rs` |
+| `server/boot/governor.ts` | | budget governor: `wire/metering.rs`; swap freezer: `wire/system_around.rs`; dispatch tick: `wire/dispatcher.rs` |
+| `server/boot/heartbeat.ts` | retirement reconciliation (`wire/shared.rs`), `ui_state` snapshots (`wire/db.rs`) | node and cloud heartbeat, offload sweep: `wire/fleet.rs`; PR review tick, dev bundle reload, bundle probe timer: `wire/system_around.rs`; provider snapshot: `wire/providers.rs`; VAPID: `wire/attention.rs` |
+| `server/boot/hold-recheck.ts` | | **Missing** as one function; `wire/providers.rs` |
+| `server/boot/http.ts` | TLS, desktop CORS and preflight, compression (`listen.rs`, `slices.rs`, `solo.rs`) | the route table is the routers of every `wire/*.rs` |
+| `server/boot/late.ts` | nothing to do: services are found when used (`Registry`) | |
+| `server/boot/mac-bridge-wiring.ts` | | `wire/agents_around.rs` |
+| `server/boot/post-listen.ts` | state file, banner, port probe (`boot.rs`), planner statistics (`wire/db.rs`) | turn host: `wire/native_agent.rs`; production release, triage, model follow, memory watch, media and temp cleanup: `wire/system_around.rs`; orphan census, process reaper, machine health: `wire/fleet.rs`; quota sweep and sampler, external limit resume: `wire/metering.rs`; self-check rounds: `wire/chat.rs`; browser restore: `wire/browser.rs` |
+| `server/boot/production-release-wiring.ts` | | `wire/system_around.rs` |
+| `server/boot/quiescence.ts` | | **Missing** (`whatIsStillWorking`, the quiescent wait): `wire/dispatcher.rs` with `wire/chat.rs`. Until then `/__daemon/idle` and `restart-when-idle` answer 501 |
+| `server/boot/reattach.ts` | | `wire/chat.rs` |
+| `server/boot/relay.ts` | | `wire/relay.rs`; licence switch `wire/system_around.rs` |
+| `server/boot/routers-first.ts` | | each crate's `router`; attention aging and finished-session sweep: `wire/attention.rs`, `wire/chat.rs`; hub live feed: `wire/system_around.rs` |
+| `server/boot/routers-second.ts` | | each crate's `router`; session tracker timers: `wire/claude_code.rs` |
+| `server/boot/scope.ts` | types only | |
+| `server/boot/terminals-ws.ts` | orphaned unread rows (`wire/shared.rs`) | live terminals: `wire/terminals.rs`; external sessions: `wire/chat.rs`; app socket heartbeat: `wire/hub.rs`; browser socket reaping: `wire/browser.rs` |
+| `server/boot/timers-shutdown.ts` | the shutdown (`boot.rs`, `ShutdownHooks`) | idle GC and heap census are the JavaScript runtime's own; incremental vacuum, keep-awake, loop lag: `wire/system_around.rs`; tool output backfill: `wire/chat_around.rs`; turns, providers, check trees and frozen processes to stop: their crates, through `ShutdownHooks` |
+| `server/boot/tracker.ts` | | `wire/claude_code.rs`; usage store: `wire/metering.rs` |
+| `server/sidecar-entry.ts` | the binary is its own entry | the `--ai-bridge-daemon` and MCP bridge arguments are not read: `wire/mcp.rs` if its bridge is to be this binary |

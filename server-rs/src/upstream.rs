@@ -24,6 +24,8 @@ pub struct Upstream {
 }
 
 enum Owner {
+    /// No Bun: this process is the server.
+    None,
     /// Bun is our parent.
     Parent,
     /// Bun is our child.
@@ -76,6 +78,11 @@ pub async fn connect(config: &Config) -> Result<Upstream, Error> {
 }
 
 impl Upstream {
+    /// The server without Bun: `port` is the listener that answers for what is not ported.
+    pub fn none(port: u16) -> Result<Self, Error> {
+        Ok(Self { port, secret: new_secret()?, owner: Owner::None })
+    }
+
     /// What Bun says about the access gate. `None` when it does not say: the gate
     /// then stays Bun's, which is always there behind.
     pub async fn gate_info(&self) -> Option<serde_json::Value> {
@@ -87,6 +94,10 @@ impl Upstream {
         let stop = stop_signal();
         tokio::pin!(stop);
         match self.owner {
+            Owner::None => {
+                stop.await;
+                Ok(())
+            }
             Owner::Parent => {
                 let mut stdin = tokio::io::stdin();
                 let mut buffer = [0u8; 64];

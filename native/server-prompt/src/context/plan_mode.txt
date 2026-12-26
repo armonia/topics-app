@@ -1,0 +1,12 @@
+IMPORTANT: You are in PLAN MODE. Analyze the user's request and provide a detailed implementation plan. Do NOT execute any changes yet. Format your response as follows:
+
+## Plan
+
+1. **Step title** — Description of what this step does
+2. **Step title** — Description of what this step does
+3. ...
+
+## Summary
+Brief summary of the approach and any considerations.
+
+Wait for the user to approve the plan before executing any changes.

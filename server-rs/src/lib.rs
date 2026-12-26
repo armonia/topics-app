@@ -5,13 +5,23 @@
 //! slice claims keeps going to Bun.
 
 pub mod assets;
+pub mod boot;
 pub mod channel;
 pub mod config;
+mod daemon;
+mod files_slice;
+mod metering_slice;
+mod tasks_api_slice;
 pub mod gate;
 pub mod listen;
 pub mod proxy;
 pub mod slices;
+pub mod solo;
+mod solo_static;
+mod solo_files;
+mod solo_hub;
 pub mod upstream;
+pub mod watchdog;
 
 use std::sync::Arc;
 
@@ -24,19 +34,31 @@ pub struct App {
     pub assets: assets::Assets,
     /// The access gate, when it is switched on; `None` leaves it to Bun.
     pub gate: Option<gate::Gate>,
+    /// The switched-on slices and what they are handed; `None` when there are none.
+    pub slices: Option<slices::Enabled>,
+    /// The whole server, when it runs without Bun.
+    pub solo: Option<Arc<topics_server_app::App>>,
 }
 
 pub type Error = Box<dyn std::error::Error + Send + Sync>;
 
 pub async fn run() -> Result<(), Error> {
     let config = Config::from_env()?;
+    if solo::enabled() {
+        return boot::run(config).await;
+    }
     // Bind before anything else: a taken port must fail before Bun is started.
     let listeners = listen::bind(&config).await?;
     let upstream = upstream::connect(&config).await?;
+    // One answer of Bun for both: it names the database whether the gate is on or not.
+    let info = upstream.gate_info().await;
+    let slices = slices::switch_on(slices::all(), &config, info.as_ref(), upstream.port, &upstream.secret);
     let app = Arc::new(App {
+        slices,
         proxy: proxy::Proxy::new(upstream.port, upstream.secret.clone()),
         assets: assets::Assets::new(config.public_dir.clone(), listeners.port),
-        gate: upstream.gate_info().await.and_then(|info| gate::Gate::from_info(&info)),
+        gate: info.and_then(|info| gate::Gate::from_info(&info)),
+        solo: None,
         config,
     });
     listen::serve(listeners, app, upstream).await

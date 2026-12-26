@@ -1,0 +1,24 @@
+//! The schedule area: when work runs, the jobs, what they launch and what they send.
+
+pub mod agent;
+pub mod api;
+pub mod card_action;
+pub mod cards;
+pub mod chat_door;
+pub mod command;
+pub mod command_runner;
+pub mod cron;
+pub mod cron_cli;
+pub mod deliver;
+pub mod digest;
+pub mod driver;
+pub mod engine;
+pub mod jobs;
+pub mod ports;
+pub mod power;
+pub mod routes;
+pub mod store;
+pub mod time;
+
+#[cfg(test)]
+mod tests;

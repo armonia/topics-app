@@ -1,0 +1,865 @@
+{
+ "POST framable refuses a loopback page": {
+  "request": "POST /api/browsers/framable",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "framable": false
+  }
+ },
+ "POST framable refuses a scheme other than http": {
+  "request": "POST /api/browsers/framable",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "framable": false
+  }
+ },
+ "POST framable without url": {
+  "request": "POST /api/browsers/framable",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "url required"
+  }
+ },
+ "POST framable as text": {
+  "request": "POST /api/browsers/framable",
+  "status": 415,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "application/json required"
+  }
+ },
+ "GET framable with GET": {
+  "request": "GET /api/browsers/framable",
+  "status": 405,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "POST required"
+  }
+ },
+ "POST nav error logged": {
+  "request": "POST /api/browsers/nav-error-log",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "POST nav error without paneId": {
+  "request": "POST /api/browsers/nav-error-log",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "paneId required"
+  }
+ },
+ "POST nav error without host": {
+  "request": "POST /api/browsers/nav-error-log",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "host required"
+  }
+ },
+ "POST nav error without code": {
+  "request": "POST /api/browsers/nav-error-log",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "code required"
+  }
+ },
+ "GET viewers of a context": {
+  "request": "GET /api/browsers/contract/viewers",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "count": 0
+  }
+ },
+ "GET console of a context never opened": {
+  "request": "GET /api/browsers/contract/console",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": []
+ },
+ "GET site data of a saved session": {
+  "request": "GET /api/browsers/contract-site/site-data",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "records": [
+    {
+     "displayName": "example.com",
+     "types": [
+      "cookies"
+     ]
+    },
+    {
+     "displayName": "example.org",
+     "types": [
+      "localStorage"
+     ]
+    }
+   ],
+   "supported": true
+  }
+ },
+ "GET site data of nothing": {
+  "request": "GET /api/browsers/contract/site-data",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "records": [],
+   "supported": true
+  }
+ },
+ "POST forget site without names": {
+  "request": "POST /api/browsers/contract-site/forget-site",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "displayNames required"
+  }
+ },
+ "POST forget one site": {
+  "request": "POST /api/browsers/contract-site/forget-site",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "removed": 1,
+   "supported": true
+  }
+ },
+ "GET site data after forgetting": {
+  "request": "GET /api/browsers/contract-site/site-data",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "records": [
+    {
+     "displayName": "example.org",
+     "types": [
+      "localStorage"
+     ]
+    }
+   ],
+   "supported": true
+  }
+ },
+ "POST login apply outside a task": {
+  "request": "POST /api/browsers/contract/login-state/apply",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "applied": false,
+   "handle": null
+  }
+ },
+ "POST login apply on a task tab without handle": {
+  "request": "POST /api/browsers/task-contract-none/login-state/apply",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "applied": false,
+   "handle": null
+  }
+ },
+ "POST task tabs with saved logins": {
+  "request": "POST /api/ui-state/task-browser-tabs:contract",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "payload_version": 2,
+   "server_seq": 1
+  }
+ },
+ "POST login apply with a handle never saved": {
+  "request": "POST /api/browsers/task-contract-missing/login-state/apply",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "applied": false,
+   "error": "browser_load_state: no saved state for handle \"contract-missing\".",
+   "handle": "contract-missing"
+  }
+ },
+ "POST login apply in the native pane": {
+  "request": "POST /api/browsers/task-contract/login-state/apply",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "applied": true,
+   "handle": "contract-login"
+  }
+ },
+ "GET context never opened": {
+  "request": "GET /api/browsers/contract",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Browser context not found"
+  }
+ },
+ "GET context hosted by the Mac": {
+  "request": "GET /api/browsers/contract-host",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "canGoBack": false,
+   "canGoForward": false,
+   "title": "host",
+   "url": "http://127.0.0.1:9/host"
+  }
+ },
+ "GET context hosted, page not known yet": {
+  "request": "GET /api/browsers/contract-host-silent",
+  "status": 409,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "host page not known yet"
+  }
+ },
+ "POST interact navigate without url on a host": {
+  "request": "POST /api/browsers/contract-host/interact",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "url required"
+  }
+ },
+ "POST interact invalid input on a host": {
+  "request": "POST /api/browsers/contract-host/interact",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "invalid input"
+  }
+ },
+ "POST interact click on a host": {
+  "request": "POST /api/browsers/contract-host/interact",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "host": true,
+   "ok": true
+  }
+ },
+ "POST interact reload on a host": {
+  "request": "POST /api/browsers/contract-host/interact",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "host": true,
+   "ok": true
+  }
+ },
+ "POST interact navigate on a host": {
+  "request": "POST /api/browsers/contract-host/interact",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "host": true,
+   "ok": true
+  }
+ },
+ "GET context after the host moved": {
+  "request": "GET /api/browsers/contract-host",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "canGoBack": true,
+   "canGoForward": false,
+   "title": "moved",
+   "url": "http://127.0.0.1:9/moved"
+  }
+ },
+ "POST interact without action": {
+  "request": "POST /api/browsers/contract/interact",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "action required"
+  }
+ },
+ "POST interact unknown action": {
+  "request": "POST /api/browsers/contract/interact",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Unknown action: dance"
+  }
+ },
+ "POST interact navigate without url": {
+  "request": "POST /api/browsers/contract/interact",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "url required"
+  }
+ },
+ "POST interact click without point": {
+  "request": "POST /api/browsers/contract/interact",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "x and y required"
+  }
+ },
+ "POST interact type without text": {
+  "request": "POST /api/browsers/contract/interact",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "text required"
+  }
+ },
+ "POST interact keypress without key": {
+  "request": "POST /api/browsers/contract/interact",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "key required"
+  }
+ },
+ "POST interact hover without point": {
+  "request": "POST /api/browsers/contract/interact",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "x and y required"
+  }
+ },
+ "POST interact evaluate without script": {
+  "request": "POST /api/browsers/contract/interact",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "script required"
+  }
+ },
+ "POST interact click_selector without selector": {
+  "request": "POST /api/browsers/contract/interact",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "selector required"
+  }
+ },
+ "POST interact fill without value": {
+  "request": "POST /api/browsers/contract/interact",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "selector and value required"
+  }
+ },
+ "POST interact resize without size": {
+  "request": "POST /api/browsers/contract/interact",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "width and height required"
+  }
+ },
+ "POST interact save_cookies without context": {
+  "request": "POST /api/browsers/contract/interact",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "POST interact load_cookies without context": {
+  "request": "POST /api/browsers/contract/interact",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "POST interact with a browser that cannot start": {
+  "request": "POST /api/browsers/contract/interact",
+  "status": 500,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": [
+   "error"
+  ]
+ },
+ "POST navigate without url": {
+  "request": "POST /api/browsers/contract/navigate",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "url required"
+  }
+ },
+ "POST navigate to a refused scheme": {
+  "request": "POST /api/browsers/contract/navigate",
+  "status": 500,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Navigate failed: navigate: scheme \"ftp:\" not allowed (http, https, about, data)"
+  }
+ },
+ "POST navigate with a browser that cannot start": {
+  "request": "POST /api/browsers/contract/navigate",
+  "status": 500,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": [
+   "error"
+  ]
+ },
+ "POST inspect without point": {
+  "request": "POST /api/browsers/contract/inspect",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "x and y required"
+  }
+ },
+ "POST inspect a context never opened": {
+  "request": "POST /api/browsers/contract/inspect",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Element not found at point"
+  }
+ },
+ "POST describe without point": {
+  "request": "POST /api/browsers/contract/describe-element",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "x and y required"
+  }
+ },
+ "POST describe in a context never opened": {
+  "request": "POST /api/browsers/contract/describe-element",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Element not found at point"
+  }
+ },
+ "POST agent open without url": {
+  "request": "POST /api/browsers/contract/agent/open",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "browser_open: url (string) is required"
+  }
+ },
+ "POST agent open a refused scheme": {
+  "request": "POST /api/browsers/contract/agent/open",
+  "status": 500,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "browser_open: scheme \"ftp:\" is not allowed for agent navigation (allowed: http, https, about, data). Set BROWSER_ALLOW_ALL_SCHEMES=1 to override."
+  }
+ },
+ "POST agent open": {
+  "request": "POST /api/browsers/contract/agent/open",
+  "status": 500,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "error"
+  ]
+ },
+ "POST agent observe": {
+  "request": "POST /api/browsers/contract/agent/observe",
+  "status": 500,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "error"
+  ]
+ },
+ "POST agent act unknown action": {
+  "request": "POST /api/browsers/contract/agent/act",
+  "status": 500,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "browser_act: 'action' must be one of click, dblclick, triple_click, hover, fill, clear, type, select, check, uncheck, press, scroll, get_text"
+  }
+ },
+ "POST agent act without ref": {
+  "request": "POST /api/browsers/contract/agent/act",
+  "status": 500,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "browser_act: 'click' requires 'ref' (number) from the latest browser_observe"
+  }
+ },
+ "POST agent act": {
+  "request": "POST /api/browsers/contract/agent/act",
+  "status": 500,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "error"
+  ]
+ },
+ "POST agent extract without fields": {
+  "request": "POST /api/browsers/contract/agent/extract",
+  "status": 500,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "browser_extract: 'fields' (CSS-selector map) is required, e.g. {\"title\":\"h1\"}"
+  }
+ },
+ "POST agent extract": {
+  "request": "POST /api/browsers/contract/agent/extract",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "error"
+  ]
+ },
+ "POST agent screenshot": {
+  "request": "POST /api/browsers/contract/agent/screenshot",
+  "status": 500,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "error"
+  ]
+ },
+ "POST agent point without description": {
+  "request": "POST /api/browsers/contract/agent/point",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "browser_point: description (non-empty string) is required"
+  }
+ },
+ "POST agent point": {
+  "request": "POST /api/browsers/contract/agent/point",
+  "status": 500,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "error"
+  ]
+ },
+ "POST agent get-text": {
+  "request": "POST /api/browsers/contract/agent/get-text",
+  "status": 500,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "error"
+  ]
+ },
+ "POST agent read-screen": {
+  "request": "POST /api/browsers/contract/agent/read-screen",
+  "status": 500,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "error"
+  ]
+ },
+ "POST agent eval without expression": {
+  "request": "POST /api/browsers/contract/agent/eval",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "browser_eval: expression (non-empty string) is required"
+  }
+ },
+ "POST agent eval": {
+  "request": "POST /api/browsers/contract/agent/eval",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "error"
+  ]
+ },
+ "POST agent save-state without handle": {
+  "request": "POST /api/browsers/contract/agent/save-state",
+  "status": 500,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "browser_save_state: 'handle' (string) is required"
+  }
+ },
+ "POST agent save-state": {
+  "request": "POST /api/browsers/contract/agent/save-state",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "error"
+  ]
+ },
+ "POST agent load-state without handle": {
+  "request": "POST /api/browsers/contract/agent/load-state",
+  "status": 500,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "browser_load_state: 'handle' (string) is required"
+  }
+ },
+ "POST agent load-state never saved": {
+  "request": "POST /api/browsers/contract/agent/load-state",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "browser_load_state: no saved state for handle \"contract-missing\"."
+  }
+ },
+ "POST agent load-state never saved outside": {
+  "request": "POST /api/browsers/contract/agent/load-state",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "browser_load_state: no saved state for handle \"contract-login\" in the external store."
+  }
+ },
+ "POST agent load-state": {
+  "request": "POST /api/browsers/contract/agent/load-state",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "error"
+  ]
+ },
+ "GET snapshot with a browser that cannot start": {
+  "request": "GET /api/browsers/contract/snapshot",
+  "status": 500,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": [
+   "error"
+  ]
+ },
+ "GET a11y with a browser that cannot start": {
+  "request": "GET /api/browsers/contract/a11y",
+  "status": 500,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": [
+   "error"
+  ]
+ },
+ "DELETE forget the native pane caches": {
+  "request": "DELETE /api/browsers/contract/cdp-target",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "DELETE close a context": {
+  "request": "DELETE /api/browsers/contract",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "GET context after closing": {
+  "request": "GET /api/browsers/contract",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Browser context not found"
+  }
+ }
+}

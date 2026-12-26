@@ -1,0 +1,106 @@
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Arc;
+
+use serde_json::{json, Value};
+use topics_server_tasks_api::{Request, TasksApi};
+
+use super::{call, Env};
+use crate::App;
+
+struct Folder(std::path::PathBuf);
+
+impl Folder {
+    fn new() -> Self {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let path = std::env::temp_dir().join(format!("wire-host-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::SeqCst)));
+        std::fs::create_dir_all(&path).expect("temp folder");
+        Self(std::fs::canonicalize(path).expect("temp folder"))
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn app(folder: &Folder) -> Arc<App> {
+    let data = folder.0.join("data");
+    let options = topics_server_db::OpenOptions {
+        data_dir: data.clone(),
+        migrations: topics_server_db::MigrationSource::Embedded,
+        retired: false,
+        fenced: false,
+    };
+    drop(topics_server_db::Database::open(&options, &topics_server_db::SystemEnv).expect("database"));
+    let file = topics_server_db::database_file_path(&data, false);
+    let bun = topics_server_core::Bun::new(1, "test");
+    let ctx = topics_server_core::Ctx {
+        db: topics_server_core::Db::new(Some(file), [topics_server_core::SOLE_WRITER.to_string()]),
+        home: folder.0.join("home"),
+        data_dir: data,
+        caller: topics_server_core::Caller::unknown(),
+        events: topics_server_core::Events::new(bun.clone()),
+        bun,
+    };
+    App::build(ctx, folder.0.clone(), 1)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pull_request_wait_is_refused_in_the_words_of_bun() {
+    let folder = Folder::new();
+    let app = app(&folder);
+    // A chat bound to a project folder, so that it has a board.
+    let project = folder.0.join("project");
+    std::fs::create_dir_all(&project).expect("project folder");
+    let at = project.to_string_lossy().into_owned();
+    app.ctx
+        .db
+        .write(move |db| {
+            db.execute(
+                "INSERT INTO topics (id, name, slug, session_key, project_path, created_at, updated_at) VALUES ('abcdef12-0000', 'chat', 'chat', 'topic:abcdef12', ?, '2026-01-01', '2026-01-01')",
+                [at],
+            )
+        })
+        .await
+        .expect("chat row");
+    let api = app.services.get::<TasksApi>();
+    let reply = tokio::task::spawn_blocking(move || {
+        api.handle(&Request {
+            method: "POST".into(),
+            path: "/api/sessions/topic:abcdef12/pr-waits".into(),
+            query: Vec::new(),
+            headers: Vec::new(),
+            body: json!({ "repo": "nope", "number": 1, "until": "merged" }).to_string().into_bytes(),
+            identity: None,
+        })
+    })
+    .await
+    .expect("handled")
+    .expect("a route")
+    .reply;
+    let body: Value = serde_json::from_slice(&reply.body).expect("json");
+    assert_eq!((reply.status, body["error"].as_str()), (400, Some("'repo' must be owner/name")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_doors_answer_what_their_neighbours_hold() {
+    let folder = Folder::new();
+    let env = Env { app: app(&folder) };
+    tokio::task::spawn_blocking(move || {
+        let ask = |name: &str, args: &[Value]| call(&env, name, args).expect("a port of this group").map_err(|e| e.message);
+        for door in ["preparePreview", "taskReleasedDeliverySafe", "taskBranchStatus"] {
+            assert_eq!(ask("host_has", &[json!(door)]), Ok(json!(true)), "{door}");
+        }
+        assert_eq!(ask("task_branch_status", &[json!("none")]), Ok(Value::Null));
+        assert_eq!(ask("task_released_delivery_safe", &[json!("none"), json!("none"), Value::Null]), Ok(json!(false)));
+        assert_eq!(ask("delete_task_worktree", &[json!("none")]), Ok(json!(false)));
+        assert_eq!(ask("landing_status", &[json!("none")]), Ok(Value::Null));
+        assert_eq!(ask("landing_pending", &[json!("none")]), Ok(json!(0)));
+        assert_eq!(ask("teardown_preview", &[json!("none")]), Ok(Value::Null));
+        let delivery = json!({ "hook_event_name": "task-deliver" });
+        assert_eq!(ask("hooks_task_deliver", &[delivery, json!(1000)]), Ok(json!({ "ok": true })));
+    })
+    .await
+    .expect("ports");
+}

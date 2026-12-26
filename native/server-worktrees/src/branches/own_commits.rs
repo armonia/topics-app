@@ -1,0 +1,177 @@
+//! `server/services/own-commits.ts`: the commits of a branch that no other local
+//! branch has. `None` always means "could not count", never "none".
+
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+
+use serde::Serialize;
+
+use super::support::{count_of, git_with_stdin, lines};
+use crate::api::{git, GitResult};
+use crate::cleanup::RESIDUE_SUBJECT;
+
+pub const INTEGRATION_BRANCH_PREFIX: &str = "topics/integrazione-";
+
+#[derive(Debug, Clone, Copy)]
+pub struct OwnCommitsOptions<'a> {
+    pub main_ref: &'a str,
+    /// The branches to subtract; `None` = listed now.
+    pub others: Option<&'a [String]>,
+    /// Branches of the same card: never subtracted.
+    pub own_refs: &'a [String],
+    pub own_ref_prefixes: &'a [String],
+}
+
+impl Default for OwnCommitsOptions<'_> {
+    fn default() -> Self {
+        OwnCommitsOptions { main_ref: "main", others: None, own_refs: &[], own_ref_prefixes: &[] }
+    }
+}
+
+fn ref_name(name: &str) -> String {
+    if name.starts_with("origin/") {
+        format!("refs/remotes/{name}")
+    } else if name.starts_with("refs/") {
+        name.to_owned()
+    } else {
+        format!("refs/heads/{name}")
+    }
+}
+
+pub fn resolve_main_ref(repo: &Path) -> &'static str {
+    if git(repo, &["rev-parse", "--verify", "--quiet", "origin/main^{commit}"]).ok() { "origin/main" } else { "main" }
+}
+
+/// Is `commit` in the history of `reference`? `None` when git cannot tell.
+pub fn commit_is_in(repo: &Path, commit: &str, reference: &str) -> Option<bool> {
+    let sha = commit.trim();
+    if sha.is_empty() {
+        return None;
+    }
+    match git(repo, &["merge-base", "--is-ancestor", sha, reference]).code {
+        0 => Some(true),
+        1 => Some(false),
+        _ => None,
+    }
+}
+
+/// The local branches to subtract, as full references.
+pub fn other_local_branches(repo: &Path, branch: &str, opts: &OwnCommitsOptions) -> Option<Vec<String>> {
+    let out = git(repo, &["for-each-ref", "--format=%(refname)", "refs/heads/"]);
+    if !out.ok() {
+        return None;
+    }
+    let mut excluded: HashSet<String> = [ref_name(branch), ref_name(opts.main_ref)].into();
+    excluded.extend(opts.own_refs.iter().map(|r| ref_name(r)));
+    let mut prefixes = vec![ref_name(INTEGRATION_BRANCH_PREFIX)];
+    prefixes.extend(opts.own_ref_prefixes.iter().filter(|p| !p.is_empty()).map(|p| ref_name(p)));
+    let kept = |r: &String| !excluded.contains(r) && !prefixes.iter().any(|p| r.starts_with(p.as_str()));
+    Some(lines(&out.stdout).into_iter().filter(kept).collect())
+}
+
+/// `^ref` lines for `rev-list --stdin`: a thousand references do not fit in argv on Windows.
+pub fn exclude_stdin(refs: &[String]) -> String {
+    refs.iter().map(|r| format!("^{r}\n")).collect()
+}
+
+/// `rev-list` over `main..branch` less `others`. The rescue commit of the cleanup
+/// is nobody's delivery, so it never counts.
+fn rev_list(repo: &Path, branch: &str, main_ref: &str, others: &[String], count: bool) -> GitResult {
+    let grep = format!("--grep={RESIDUE_SUBJECT}");
+    let range = format!("{}..{}", ref_name(main_ref), ref_name(branch));
+    let mut args = vec!["rev-list"];
+    if count {
+        args.push("--count");
+    }
+    args.extend(["--fixed-strings", &grep, "--invert-grep", &range]);
+    if others.is_empty() {
+        return git(repo, &args);
+    }
+    args.push("--stdin");
+    let refs: Vec<String> = others.iter().map(|r| ref_name(r)).collect();
+    git_with_stdin(repo, &args, exclude_stdin(&refs))
+}
+
+/// Without the list to subtract there is no answer: `main..branch` alone would claim
+/// the work of others.
+fn resolve_others(repo: &Path, branch: &str, opts: &OwnCommitsOptions) -> Option<Vec<String>> {
+    opts.others.map(<[String]>::to_vec).or_else(|| other_local_branches(repo, branch, opts))
+}
+
+/// Full ids, newest first.
+pub fn list_own_commits(repo: &Path, branch: &str, opts: &OwnCommitsOptions) -> Option<Vec<String>> {
+    let others = resolve_others(repo, branch, opts)?;
+    let out = rev_list(repo, branch, opts.main_ref, &others, false);
+    out.ok().then(|| lines(&out.stdout))
+}
+
+pub fn count_own_commits(repo: &Path, branch: &str, opts: &OwnCommitsOptions) -> Option<u64> {
+    let others = resolve_others(repo, branch, opts)?;
+    let out = rev_list(repo, branch, opts.main_ref, &others, true);
+    if out.ok() { count_of(&out.stdout) } else { None }
+}
+
+/// What a land would bring, and how much of it belongs to the branch.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AheadSplit {
+    pub ahead: Vec<String>,
+    pub own: Vec<String>,
+    pub others: Vec<String>,
+}
+
+pub fn split_ahead_commits(repo: &Path, branch: &str, opts: &OwnCommitsOptions) -> Option<AheadSplit> {
+    let others = resolve_others(repo, branch, opts)?;
+    let out = rev_list(repo, branch, opts.main_ref, &[], false);
+    if !out.ok() {
+        return None;
+    }
+    let ahead = lines(&out.stdout);
+    let own = if others.is_empty() {
+        ahead.clone()
+    } else {
+        list_own_commits(repo, branch, &OwnCommitsOptions { others: Some(&others), ..*opts })?
+    };
+    Some(AheadSplit { ahead, own, others })
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DeliveryPointer {
+    pub branch: String,
+    /// `None` = checked, no code was produced.
+    pub commit: Option<String>,
+}
+
+/// `None` = could not look: a delivery already recorded must not be overwritten.
+pub fn delivery_pointer(repo: &Path, branch: &str, opts: &OwnCommitsOptions) -> Option<DeliveryPointer> {
+    let own = list_own_commits(repo, branch, opts)?;
+    Some(DeliveryPointer { branch: branch.to_owned(), commit: own.into_iter().next() })
+}
+
+/// `TaskFile` of `shared/task-labels.ts`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TaskFile {
+    pub path: String,
+    /// Born in one of these commits.
+    pub added: bool,
+}
+
+/// One `git show --name-status --format= --no-renames` per commit, newest first.
+pub fn merge_name_status<S: AsRef<str>>(outputs: &[S]) -> Vec<TaskFile> {
+    let mut files: Vec<TaskFile> = Vec::new();
+    let mut at: HashMap<&str, usize> = HashMap::new();
+    for line in outputs.iter().flat_map(|out| out.as_ref().split('\n')) {
+        let Some((status, path)) = line.split_once('\t') else { continue };
+        let (status, path) = (status.trim(), path.trim());
+        if status.is_empty() || path.is_empty() {
+            continue;
+        }
+        let index = *at.entry(path).or_insert_with(|| {
+            files.push(TaskFile { path: path.to_owned(), added: false });
+            files.len() - 1
+        });
+        if status == "A" {
+            files[index].added = true;
+        }
+    }
+    files
+}

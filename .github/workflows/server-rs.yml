@@ -5,9 +5,12 @@ name: Rust server
 # changes the crate, on the three systems, and costs the rest of the repo nothing.
 on:
   push:
-    paths: ["server-rs/**", "native/gate/**", ".github/workflows/server-rs.yml"]
+    # Never on the branch of a single card: eighteen of them write the port at once, and three hosted
+    # jobs each would take the 20 GitHub gives the organization away from the merge queue (24/12).
+    branches: [main, topics/rust-port]
+    paths: ["server-rs/**", "native/gate/**", "native/server-*/**", "native/src/**", "native/Cargo.toml", ".github/workflows/server-rs.yml"]
   pull_request:
-    paths: ["server-rs/**", "server/boot/listen.ts", "server/lib/front-channel.ts", "server/lib/rust-front.ts", "server/routes/access-gate.ts", "native/gate/**", "tests/gate-table/**", "tests/contract/**", ".github/workflows/server-rs.yml"]
+    paths: ["server-rs/**", "server/boot/listen.ts", "server/lib/front-channel.ts", "server/lib/rust-front.ts", "server/routes/access-gate.ts", "native/gate/**", "native/server-*/**", "native/src/**", "native/Cargo.toml", "tests/gate-table/**", "tests/contract/**", ".github/workflows/server-rs.yml"]
 
 concurrency:
   group: server-rs-${{ github.ref }}
@@ -19,7 +22,14 @@ permissions:
 jobs:
   build:
     name: build (${{ matrix.os }})
-    timeout-minutes: 30
+    # The Intel Mac spends 40 minutes building, so its tests never ended within 75 (four runs on
+    # 25/12, all cancelled): it gets its own ceiling.
+    timeout-minutes: ${{ matrix.os == 'macos-latest' && 150 || 75 }}
+    # One test binary per crate and per test file: with LTO the three systems spent their whole
+    # budget linking them and never ran a test (runs 51578709220, 51586057091).
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
     strategy:
       fail-fast: false
       matrix:
@@ -31,54 +41,183 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
+
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: server-rs
           key: ${{ matrix.os }}
+          # A cold run that dies on the clock must still leave its work to the next one.
+          cache-on-failure: true
 
       - name: Build
         run: cargo build --release --locked
         working-directory: server-rs
 
-      - name: Unit tests
-        run: cargo test --release --locked
-        working-directory: server-rs
+      # A test of the wiring drives a real turn host.
+      - name: Build the turn host
+        run: cargo build --release --locked --manifest-path native/turn-host/Cargo.toml
 
-      # The access gate on the truth table of the Bun gate, on the three systems too.
-      - name: Access gate
-        run: cargo test --release --locked --manifest-path native/gate/Cargo.toml
-
+      # The trial on a copy of a real database runs on a Mac, which builds nothing itself.
       - uses: actions/upload-artifact@v4
+        if: matrix.os == 'macos-latest'
         with:
-          name: topics-server-rs-${{ runner.os }}
+          name: topics-server-rs-macOS
           path: |
             server-rs/target/release/topics-server-rs
-            server-rs/target/release/topics-server-rs.exe
+            native/turn-host/target/release/*turn-host*
+            !**/*.d
           retention-days: 7
 
-      # The contract needs `sh` stubs and `ps`: Linux only, where its golden was recorded.
-      - if: matrix.os == 'ubuntu-latest'
-        uses: oven-sh/setup-bun@v2
+      # The worktree parity tests run Bun's own code against this build. Without Bun they pass
+      # having compared nothing, so one system has it and there a skip is a failure.
+      - uses: oven-sh/setup-bun@v2
+        if: matrix.os == 'ubuntu-latest'
         with:
           bun-version-file: .bun-version
 
-      - if: matrix.os == 'ubuntu-latest'
-        uses: actions/setup-node@v5
+      - name: Server dependencies of the parity tests
+        if: matrix.os == 'ubuntu-latest'
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      # Every crate, found by name, in one workspace: one lock and one build for all of them.
+      - name: Tests of the server and of every crate
+        shell: bash
+        env:
+          TOPICS_PARITY_REQUIRED: ${{ matrix.os == 'ubuntu-latest' && '1' || '0' }}
+        run: |
+          python3 scripts/rust-port/one-workspace.py
+          cargo nextest run --release --workspace --manifest-path server-rs/Cargo.toml --config-file server-rs/.config/nextest.toml
+
+  # The Macs people use are Apple Silicon, and the hosted arm64 pool leaves jobs
+  # unclaimed: cross-compiled on the Intel one.
+  macos-arm64:
+    name: build (macos arm64)
+    timeout-minutes: 45
+    runs-on: macos-26-intel
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server-rs
+          key: macos-arm64
+          cache-on-failure: true
+
+      - name: Build
+        run: |
+          cargo build --release --locked --target aarch64-apple-darwin --manifest-path server-rs/Cargo.toml
+          cargo build --release --locked --target aarch64-apple-darwin --manifest-path native/turn-host/Cargo.toml
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: topics-server-rs-macOS-arm64
+          path: |
+            server-rs/target/aarch64-apple-darwin/release/topics-server-rs
+            native/turn-host/target/aarch64-apple-darwin/release/*turn-host*
+            !**/*.d
+          if-no-files-found: error
+          retention-days: 7
+
+  # Beside the tests, not behind them: one hanging test used to leave the contract unmeasured.
+  # It needs `sh` stubs and `ps`: Linux only, where its golden was recorded.
+  contract:
+    name: contract (${{ matrix.part }})
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [with-bun, without-bun]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server-rs
+          key: ubuntu-latest
+
+      - name: Build
+        run: |
+          cargo build --release --locked --manifest-path server-rs/Cargo.toml
+          mkdir -p bin && cp server-rs/target/release/topics-server-rs bin/
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.part == 'without-bun'
+        with:
+          name: topics-server-rs-Linux
+          path: bin/topics-server-rs
+          retention-days: 7
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      - uses: actions/setup-node@v5
         with:
           node-version: 20
 
       - name: Server dependencies
-        if: matrix.os == 'ubuntu-latest'
         run: |
           bun install --frozen-lockfile --ignore-scripts
           npm rebuild node-pty
           bun run scripts/fix-node-pty-exec-bit.ts
 
       - name: Contract on the Rust binary, then with the setting on
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.part == 'with-bun'
         run: |
-          BIN="$PWD/server-rs/target/release/topics-server-rs"
+          BIN="$PWD/bin/topics-server-rs"
           TOPICS_CONTRACT_SERVER_CMD="[\"$BIN\"]" bun run test:contract
           TOPICS_CONTRACT_SERVER_CMD='["env","TOPICS_RUST_FRONT=1","bun","--no-env-file","server.ts"]' bun run test:contract
           TOPICS_CONTRACT_SERVER_CMD="[\"env\",\"TOPICS_RUST_GATE=1\",\"$BIN\"]" bun run test:contract
+          TOPICS_CONTRACT_SERVER_CMD="[\"env\",\"TOPICS_RUST_GATE=1\",\"TOPICS_RUST_SLICES=all\",\"$BIN\"]" bun run test:contract
           TOPICS_RUST_FRONT_BIN="$BIN" bun test tests/integration/rust-front.test.ts tests/integration/rust-gate.test.ts --timeout 90000
+
+      # How much of the contract the server answers without Bun. A measure while the areas are
+      # being wired, not a gate: it becomes one when the count reaches the whole contract.
+      - name: Readings the app asks for, without Bun
+        if: matrix.part == 'without-bun' && !cancelled()
+        run: |
+          TOPICS_CONTRACT_SERVER_CMD="[\"env\",\"TOPICS_RUST_SOLO=1\",\"$PWD/bin/topics-server-rs\"]" \
+            bun test ./tests/contract/parity.test.ts --timeout 60000
+
+      - name: Contract without Bun, by slice
+        if: matrix.part == 'without-bun' && !cancelled()
+        run: |
+          BIN="$PWD/bin/topics-server-rs"
+          dead=""
+          for slice in s5 s6 s7 s8 s9 s10 s11 s12; do
+            TOPICS_CONTRACT_SLICE=$slice TOPICS_CONTRACT_SERVER_CMD="[\"env\",\"TOPICS_RUST_SOLO=1\",\"$BIN\"]" \
+              bun test ./tests/contract/slices.test.ts --timeout 30000 > "solo-$slice.log" 2>&1 || true
+            echo "$slice $(grep -E '^ *[0-9]+ (pass|fail)$' "solo-$slice.log" | tr '\n' ' ')" | tee -a "$GITHUB_STEP_SUMMARY"
+            passed=$(grep -E '^ *[0-9]+ pass$' "solo-$slice.log" | awk '{print $1}' | tail -1)
+            [ "${passed:-0}" -gt 0 ] || dead="$dead $slice"
+          done
+          # Red cases are the measure; a slice with none passed is a server that never answered.
+          if [ -n "$dead" ]; then echo "::error::no case passed in:$dead"; exit 1; fi
+
+      # A gate, unlike the measure above: the green of the run with Bun behind does not say who
+      # answered, because a request the guard forwards to Bun answers the same.
+      - name: Files and git without Bun
+        if: matrix.part == 'without-bun' && !cancelled()
+        run: |
+          TOPICS_CONTRACT_SERVER_CMD="[\"env\",\"TOPICS_RUST_SOLO=1\",\"$PWD/bin/topics-server-rs\"]" \
+            bun test ./tests/contract/files.test.ts --timeout 30000
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.part == 'without-bun' && !cancelled()
+        with:
+          name: contract-without-bun
+          path: solo-*.log
+          retention-days: 3

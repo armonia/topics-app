@@ -1,0 +1,166 @@
+//! `native/server-dispatcher` in the server without Bun: the engine on this
+//! process's database, with its ports answered by the neighbours.
+//!
+//! In the registry, from `start` on: `engine::Handle`, the dispatcher itself.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::Router;
+use topics_server_agents_around::machine::runtime_state::runtime_state_path;
+use topics_server_capacity::api::DispatchHold;
+use topics_server_core::rusqlite::{Connection, OptionalExtension};
+use topics_server_core::{js, Ctx};
+use topics_server_dispatcher::api::Dispatch;
+use topics_server_dispatcher::engine::Handle;
+use topics_server_dispatcher::ports::HostPorts;
+use topics_server_shared::api::process_env;
+use topics_server_shared::server::human_hold_events::HumanHoldEvents;
+use topics_server_shared::server::quiet_mode::quiet_skip;
+use topics_server_shared::services::app_settings::{get_app_settings, resolve_owner_names};
+
+use crate::App;
+
+mod engine_ports;
+mod host_ports;
+
+/// The beat of `server/boot/governor.ts` that polls the board.
+const RECONCILE_BEAT: Duration = Duration::from_secs(10);
+
+/// What implements `server_dispatcher::ports::Ports`: the store and `HostPorts`
+/// in `dispatcher/host_ports*`, every other port trait in `dispatcher/engine_ports*`.
+pub(crate) struct DispatcherHost {
+    pub app: Arc<App>,
+}
+
+pub fn install(app: &Arc<App>) {
+    engine_ports::install(app);
+}
+
+pub fn router(_app: &Arc<App>) -> Router<Ctx> {
+    Router::new()
+}
+
+/// Bun has its owner's first name written in the pattern of the private boards;
+/// here the names come from the `ownerNames` setting and, empty, from the owner's
+/// profile: the first name, and the full one when it is longer. Read when asked,
+/// never stored: the settings answer what somebody set, as Bun's do.
+fn owner_names_or_profile(db: &Connection) -> Vec<String> {
+    let set = resolve_owner_names(&get_app_settings(db));
+    if !set.is_empty() {
+        return set;
+    }
+    let owner = db
+        .query_row(
+            "SELECT p.display_name FROM installation_owners io JOIN people p ON p.id = io.person_id ORDER BY io.is_default DESC LIMIT 1",
+            [],
+            |r| r.get::<_, Option<String>>(0),
+        )
+        .optional();
+    let owner = match owner {
+        Ok(owner) => owner.flatten(),
+        Err(error) => {
+            eprintln!("[dispatcher] the owner's profile cannot be read: {error}; no board goes to the free models until ownerNames is set");
+            return Vec::new();
+        }
+    };
+    let Some(full) = owner.as_deref().map(str::trim).filter(|name| !name.is_empty()) else { return Vec::new() };
+    let mut names: Vec<String> = full.split_whitespace().take(1).map(str::to_string).collect();
+    if names.first().map(String::as_str) != Some(full) {
+        names.push(full.to_string());
+    }
+    names
+}
+
+pub fn start(app: &Arc<App>) {
+    let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+        eprintln!("[dispatcher] no runtime at start: no card will be launched");
+        return;
+    };
+    // `isActive` of the boot: the same answer the engine asks before a launch.
+    let host = DispatcherHost { app: app.clone() };
+    if host.node_ports().is_none() {
+        // The other cards still go: the engine leaves alone the ones another computer holds.
+        eprintln!("[dispatcher] not wired: server-dispatcher::RemoteNodePorts (no card runs on a paired computer or in the cloud)");
+    }
+
+    let state = app.services.get::<engine_ports::EngineState>();
+    let _ = state.runtime.set(runtime.clone());
+    host_ports::set_main_runtime(runtime.clone());
+    // Before the first tick: a node whose breaker was open stays out after a restart.
+    let state_dir = topics_server_core::dirs::state_dir(&app.root).to_string_lossy().into_owned();
+    let breakers = std::path::PathBuf::from(runtime_state_path(&state_dir, "node-breakers.json"));
+    engine_ports::lock(&state.wake_breaker).persist_to(&breakers);
+    engine_ports::lock(&state.hang_breaker).persist_to(&breakers);
+    engine_ports::lock(&state.wake_probe).persist_to(&breakers);
+
+    let handle = match Handle::spawn(Arc::new(DispatcherHost { app: app.clone() })) {
+        Ok(handle) => Arc::new(handle),
+        Err(error) => {
+            eprintln!("[dispatcher] not started: {error}; no card will be launched");
+            return;
+        }
+    };
+    handle.persist_empty_run_blocks(runtime_state_path(&state_dir, "empty-run-blocks.json").into());
+    app.services.put(handle.clone());
+
+    match app.services.find::<HumanHoldEvents>() {
+        Some(events) => {
+            let handle = handle.clone();
+            events.on_human_hold_change(move |change| {
+                let (key, held, source) = (change.session_key.clone(), change.phase == "held", change.source);
+                // Posted, not awaited: whoever emits may hold what the engine waits for.
+                drop(handle.run(move |engine| async move { engine.on_human_hold_change(&key, held, source) }));
+            });
+        }
+        None => eprintln!("[dispatcher] not wired: server-shared::HumanHoldEvents (a question mid turn is not shown on the card)"),
+    }
+    eprintln!("[dispatcher] not wired: server-chat::TurnGate::on_project_resumed (a resumed project is picked up by the timers only)");
+    eprintln!("[dispatcher] not wired: treeFootprintKB (card weights are not sampled)");
+
+    // A quiet copy works no card: not even the beat that would ask to.
+    if quiet_skip("task dispatcher", &process_env()) {
+        return;
+    }
+    let app = app.clone();
+    runtime.spawn(async move {
+        if host.is_active() {
+            handle.reconcile(true).await;
+        }
+        let mut beat = tokio::time::interval(RECONCILE_BEAT);
+        beat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        beat.tick().await;
+        loop {
+            beat.tick().await;
+            let held = app.services.find::<DispatchHold>().is_some_and(|hold| hold.held(js::now_ms() as f64));
+            if !held && host.is_active() {
+                handle.reconcile(false).await;
+            }
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_owner_names_come_from_the_profile_only_when_nobody_set_them() {
+        let dir = std::env::temp_dir().join(format!("topics-owner-names-{}", std::process::id()));
+        let data = dir.join("data");
+        let options = topics_server_db::OpenOptions { data_dir: data.clone(), migrations: topics_server_db::MigrationSource::Embedded, retired: false, fenced: false };
+        drop(topics_server_db::Database::open(&options, &topics_server_db::SystemEnv).unwrap());
+        let file = topics_server_db::database_file_path(&data, false);
+        let db = Connection::open(&file).unwrap();
+        db.execute_batch("PRAGMA foreign_keys = OFF; DELETE FROM installation_owners; INSERT OR IGNORE INTO app_settings (id) VALUES (1); UPDATE app_settings SET owner_names_json = NULL").unwrap();
+        let names = || owner_names_or_profile(&db);
+
+        assert!(names().is_empty(), "no owner, no name");
+        db.execute_batch("INSERT INTO people (id, display_name, created_at, origin, rev, updated_at) VALUES ('me', 'Sam Rossi', 1, 'local', 1, 1); INSERT INTO installation_owners (person_id, is_default, added_at) VALUES ('me', 1, 1)").unwrap();
+        assert_eq!(names(), ["Sam", "Sam Rossi"]);
+        assert!(resolve_owner_names(&get_app_settings(&db)).is_empty(), "nothing is written");
+        db.execute_batch("UPDATE app_settings SET owner_names_json = '[\"Ada\"]'").unwrap();
+        assert_eq!(names(), ["Ada"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
