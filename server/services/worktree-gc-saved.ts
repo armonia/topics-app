@@ -7,7 +7,8 @@
  * sits on a local branch only is NOT saved here, even though the branch would outlive the folder.
  */
 import { existsSync, lstatSync, readlinkSync, realpathSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { readdir } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import { captureWithDeadline } from "../lib/bounded-capture";
 import { isRebuiltOrCopied } from "../lib/own-ignored-file";
 import { isInsideDir } from "../lib/path-containment";
@@ -15,10 +16,19 @@ import { readProcessCwds, type ProcessRead } from "../lib/process-cwds";
 import { SUBAGENT_RESUME_WINDOW_MS } from "../lib/subagent-store";
 import { defaultRunGit, type GitRunner } from "./own-commits";
 import { onlyInFolder } from "./worktree-gc-salvage";
-import { canonicalPath, lockedByTopics, readLockOffDisk, worktreeAdminDir } from "./worktree-owner";
+import { canonicalPath, listRepoWorktrees, lockedByTopics, pathKey, readLockOffDisk, worktreeAdminDir } from "./worktree-owner";
 
 /** `repo`: the main checkout the folder belongs to. `branch`: the one its row or git's list names. */
-export interface CleanupFolder { path: string; repo: string; branch: string | null; id?: string }
+export interface CleanupFolder {
+  path: string;
+  repo: string;
+  branch: string | null;
+  id?: string;
+  /** The card whose closing asks: its own chats do not hold the folder. */
+  closedCard?: string;
+  /** The branch is already in its base, pushed or not: no commit lives in the folder's history alone. */
+  merged?: boolean;
+}
 
 export interface SavedDb { prepare(sql: string): { all(...args: (string | number | null)[]): unknown[] } }
 
@@ -74,12 +84,35 @@ const FIND_TIMEOUT_MS = 60_000;
 /** Every symbolic link of a checkout with the paths it stands for, or null when they could not all be read. */
 export type LinksOf = (repo: string) => Promise<Array<{ link: string; targets: string[] }> | null>;
 
+/** Windows has no `find`: the same list, walked here. Null when a folder cannot be read or the time runs out. */
+async function walkLinks(root: string, deadline: number): Promise<string[] | null> {
+  const links: string[] = [];
+  const left = [root];
+  while (left.length > 0) {
+    if (Date.now() > deadline) return null;
+    const dir = left.pop()!;
+    const entries = await readdir(dir, { withFileTypes: true }).catch(() => null);
+    if (!entries) return null;
+    for (const e of entries) {
+      if (e.isSymbolicLink()) links.push(join(dir, e.name));
+      else if (e.isDirectory() && e.name !== ".git") left.push(join(dir, e.name));
+    }
+  }
+  return links;
+}
+
+async function linksUnder(repo: string): Promise<string[] | null> {
+  if (process.platform === "win32") return walkLinks(repo, Date.now() + FIND_TIMEOUT_MS);
+  const r = await captureWithDeadline(["/usr/bin/find", repo, "-name", ".git", "-prune", "-o", "-type", "l", "-print0"], FIND_TIMEOUT_MS);
+  return r && r.exitCode === 0 ? r.text.split("\0").filter(Boolean) : null;
+}
+
 export function createLinksOf(now: () => number = Date.now): LinksOf {
   const memo = new Map<string, { at: number; answer: ReturnType<LinksOf> }>();
   const ask: LinksOf = async (repo) => {
-    const r = await captureWithDeadline(["/usr/bin/find", repo, "-name", ".git", "-prune", "-o", "-type", "l", "-print0"], FIND_TIMEOUT_MS);
-    if (!r || r.exitCode !== 0) return null;
-    return r.text.split("\0").filter(Boolean).map((link) => {
+    const found = await linksUnder(repo);
+    if (!found) return null;
+    return found.map((link) => {
       const targets: string[] = [];
       try { targets.push(resolve(dirname(link), readlinkSync(link))); } catch { /* gone meanwhile */ }
       try { targets.push(realpathSync(link)); } catch { /* it leads nowhere */ }
@@ -139,13 +172,21 @@ function usedBy(f: CleanupFolder, names: string[], branches: string[], db: Saved
       OR delivery_branch IN (${marks(all.length)})) LIMIT 1`).all(...ids, ...ids, ...all) as { status: string }[];
   if (card) return `card non chiusa: ${card.status}`;
 
+  // The chats of the card that is closing are over with it; anybody else's still holds.
+  const own = new Set(f.closedCard
+    ? (db.prepare("SELECT assigned_topic_id AS id FROM tasks WHERE id = ? UNION SELECT topic_id FROM task_attempts WHERE task_id = ?").all(f.closedCard, f.closedCard) as { id: string | null }[]).map((r) => r.id)
+    : []);
+
   const inside = (p: string) => [p, canonicalPath(p)].some((spelling) => names.some((n) => isInsideDir(spelling, n)));
   const since = new Date(now - SUBAGENT_RESUME_WINDOW_MS).toISOString();
-  const agents = db.prepare("SELECT cwd FROM subagents WHERE cwd IS NOT NULL AND (state = 'running' OR ended_at IS NULL OR ended_at > ?)").all(since) as { cwd: string }[];
+  // A closed card resumes nothing: only an agent still running counts for it.
+  const agents = (f.closedCard
+    ? db.prepare("SELECT cwd FROM subagents WHERE cwd IS NOT NULL AND state = 'running'").all()
+    : db.prepare("SELECT cwd FROM subagents WHERE cwd IS NOT NULL AND (state = 'running' OR ended_at IS NULL OR ended_at > ?)").all(since)) as { cwd: string }[];
   if (agents.some((a) => inside(a.cwd))) return "agente in corso o riprendibile";
-  const chats = db.prepare("SELECT worktree_id AS worktreeId, project_path AS path FROM topics WHERE COALESCE(archived, 0) = 0 AND (worktree_id IS NOT NULL OR project_path IS NOT NULL)")
-    .all() as { worktreeId: string | null; path: string | null }[];
-  return chats.some((c) => (c.worktreeId && ids.includes(c.worktreeId)) || (c.path && inside(c.path))) ? "chat non archiviata sulla cartella" : null;
+  const chats = db.prepare("SELECT id, worktree_id AS worktreeId, project_path AS path FROM topics WHERE COALESCE(archived, 0) = 0 AND (worktree_id IS NOT NULL OR project_path IS NOT NULL)")
+    .all() as { id: string; worktreeId: string | null; path: string | null }[];
+  return chats.some((c) => !own.has(c.id) && ((c.worktreeId && ids.includes(c.worktreeId)) || (c.path && inside(c.path)))) ? "chat non archiviata sulla cartella" : null;
 }
 
 async function unpublished(f: CleanupFolder, head: string, branches: string[], git: GitRunner, remoteTips: RemoteTips): Promise<string | null> {
@@ -161,6 +202,15 @@ async function unpublished(f: CleanupFolder, head: string, branches: string[], g
   if (n === 0) return null;
   if (!Number.isFinite(n)) return "storia illeggibile";
   return unread.length ? `remoto illeggibile: ${unread.join(", ")}` : `commit non pubblicati: ${n}`;
+}
+
+/** A registered checkout inside this one would go away with it: no mode allows that. */
+export async function nestedCheckout(f: CleanupFolder, git: GitRunner): Promise<string | null> {
+  const listed = await listRepoWorktrees(git, f.repo);
+  if (!listed) return "git non risponde";
+  const outer = pathKey(f.path);
+  const inner = listed.find((w) => pathKey(w.path) !== outer && isInsideDir(pathKey(w.path), outer));
+  return inner ? `contiene un'altra copia registrata in git: ${inner.path}` : null;
 }
 
 /** Why the folder must stay, or null when everything in it is saved and nobody uses it. Never throws. */
@@ -187,7 +237,7 @@ export async function notFullySaved(f: CleanupFolder, src: SavedSources): Promis
     if (early) return early;
     const only = await onlyInFolder(f.path, f.repo, git);
     if (only) return only;
-    const local = await unpublished(f, head.stdout.trim(), branches, git, src.remoteTips ?? createRemoteTips(git));
+    const local = f.merged ? null : await unpublished(f, head.stdout.trim(), branches, git, src.remoteTips ?? createRemoteTips(git));
     if (local) return local;
 
     const links = await (src.linksOf ?? createLinksOf(src.now))(f.repo);

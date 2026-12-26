@@ -13,6 +13,7 @@ import { type OutputLanguage } from "../../shared/types";
 import { longCommandsRule, boardLanguage, userClockLine } from "./task-dispatcher-support";
 import type { DispatcherCtx } from "./task-dispatcher-context";
 import { lessonsBlock } from "./kickoff-lessons";
+import { cardEvidenceDir } from "./card-close";
 
 // The long rules (PREVIEW_RULE, REVIEW_CARD_RULE, RECOMMENDED_OPTION_RULE) live in the MCP tool
 // descriptions the agent reads when it fills the field; the kickoff only carries the gist.
@@ -167,6 +168,11 @@ export function createKickoff(ctx: DispatcherCtx) {
   const E2E_NOT_MEASURED_KICKOFF_LINE =
     "- E2E IS NOT MEASURED BY THIS BOARD: nobody pushes your branch and no CI is read, and you do not push either. If you wrote or changed an e2e spec, name its path in the delivery comment.";
 
+  /** Where the agent's throwaway files go, so closing the card knows what is its own. */
+  function evidenceFolderLine(taskId: string): string {
+    return `- EVIDENCE FOLDER: screenshots, comparisons, frames and temporary files go in ${cardEvidenceDir(taskId)} (create it). Closing the card removes it; attached files are kept.`;
+  }
+
   function buildKickoff(task: Task): string {
     // I comandi che il server farà girare da solo alla consegna. Dirglielo PRIMA
     // costa tre righe e gli risparmia un giro completo: senza, scopre il gate solo
@@ -248,6 +254,7 @@ export function createKickoff(ctx: DispatcherCtx) {
         "  · LOGIN WALL — a password, passkey or 2FA you never type: call request_login({url}) instead of asking in a comment; on `waiting` call it again with the returned resume, on `needs_input` move the card to needs_input with the tab open.",
         "  · DELIVERED FILES — PDFs, reports, screenshots, clips: attach with comment_task media[] (they become the task's download list). Only files under ~/.topics/media/ or the workspace are accepted: copy first.",
         "  · PREVIEW — the only DURABLE evidence (see below): a live tab dies with the server that serves it, a screenshot or a video does not.",
+        evidenceFolderLine(task.id),
         "- SELF-CONTAINED DELIVERY: the reviewer decides from the task alone: full texts PASTED in the comment (a draft email is not described), artefacts as files, pages as tabs; if you ask 'do you confirm X?' they must see X. The summary follows the five review-card fields below.",
         // One line, not the full rule: PREVIEW_RULE lives in the `preview_image` tool description (and the resume).
         PREVIEW_KICKOFF_LINE,
@@ -347,6 +354,7 @@ export function createKickoff(ctx: DispatcherCtx) {
       [
         "Rules for THIS round (different from usual — read them):",
         "- Work only this task, in this working directory: it is YOUR worktree, the other attempts cannot reach it.",
+        evidenceFolderLine(task.id),
         `- Do NOT move the task's status (no update_task(status=...)): the human decides which attempt to keep, and the server refuses the change anyway while the fan-out is open.`,
         `- Do NOT create subtasks and do NOT rename the task: the board is ONE and shared between the ${total} attempts — you would get ${total} copies of everything.`,
         "- Do NOT write in the task thread (it is shared): your report is the LAST message of this turn, and that is what goes into the comparison.",
