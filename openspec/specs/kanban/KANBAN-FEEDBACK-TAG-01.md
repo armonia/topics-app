@@ -4,6 +4,8 @@ The kickoff of a board card names the tags of the feedback the delivery has to a
 
 The bare line the channels bridge writes about the Discord thread it opened (`Thread Discord «title»: link`) SHALL NOT count as feedback, even on a row signed as the person. A comment with any other word around that line SHALL count.
 
+A dated triage note (`Smistamento 10/12: …`) posted through the API under the person's name SHALL NOT count either. The same words typed in the app SHALL count, and so SHALL any other comment of the person posted through the API.
+
 #### Scenario: the tags of the kickoff are found in the thread
 - **GIVEN** a card whose thread carries comments of the person and of a guest, and a service line
 - **WHEN** the agent reads it with `get_task` or `get_global_task`
@@ -13,5 +15,10 @@ The bare line the channels bridge writes about the Discord thread it opened (`Th
 - **GIVEN** a thread whose only comment signed as the person is the bare Discord thread line
 - **WHEN** the kickoff is built
 - **THEN** it SHALL ask for no tag
+
+#### Scenario: a triage note posted through the API
+- **GIVEN** a comment signed as the person, posted through the API, that opens with `Smistamento 10/12:`
+- **WHEN** the card is read, started or delivered
+- **THEN** it SHALL carry no tag and SHALL ask for no answer
 
 > Tests: `server/mcp/board-tools.feedback-tags.test.ts`.

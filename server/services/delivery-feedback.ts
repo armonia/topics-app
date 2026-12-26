@@ -33,6 +33,14 @@ export interface FeedbackItem {
  */
 const MACHINE_LINE = /^Thread Discord «[^\n]*»:\s*https:\/\/discord(?:app)?\.com\/channels\/\S+$/;
 
+/**
+ * A dated triage note (`Smistamento 10/12: …`) posted through the API under the
+ * person's name. Unlike the Discord line, the API alone proves nothing and the
+ * words alone neither: the person writes through it too, and may open a comment
+ * that way from the app. Only both together say it is a machine.
+ */
+const TRIAGE_NOTE = /^Smistamento \d{1,2}\/\d{1,2}:/;
+
 const tagOf = (id: string) => `f:${id.replace(/[^a-zA-Z0-9]/g, "").slice(0, TAG_LENGTH)}`;
 
 export interface ThreadComment {
@@ -40,6 +48,7 @@ export interface ThreadComment {
   author: string;
   content: string;
   kind?: string;
+  origin?: string | null;
   createdAt: string;
 }
 
@@ -56,6 +65,7 @@ export function pickFeedback(thread: ThreadComment[]): FeedbackItem[] {
       const who = c.author.trim().toLowerCase();
       return who === "user" || who.startsWith(GUEST_AUTHOR_PREFIX);
     })
+    .filter((c) => !(c.origin === "api" && TRIAGE_NOTE.test(c.content.trim())))
     .map((c) => ({ tag: tagOf(c.id), commentId: c.id, text: c.content.replace(/```zone[\s\S]*?```/g, "").trim() }))
     .filter((f) => f.text.length >= MIN_FEEDBACK_CHARS && !MACHINE_LINE.test(f.text));
 }
@@ -63,7 +73,7 @@ export function pickFeedback(thread: ThreadComment[]): FeedbackItem[] {
 /** Same, read from the database. */
 export function collectFeedback(db: Database, taskId: string): FeedbackItem[] {
   const rows = db
-    .prepare("SELECT id, author, content, kind, created_at AS createdAt FROM task_comments WHERE task_id = ?")
+    .prepare("SELECT id, author, content, kind, origin, created_at AS createdAt FROM task_comments WHERE task_id = ?")
     .all(taskId) as ThreadComment[];
   return pickFeedback(rows);
 }
