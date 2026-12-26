@@ -36,6 +36,7 @@ import { applySpendCapPatch, hasSpendCapPatch, spendCapFields, spendSnapshot } f
 import { decodeMemoryQueueRef } from "../services/dispatch-memory-reference";
 import { confirmCardOrigin } from "../services/card-origin-notice";
 import { absorbRepeatedRequest } from "../services/card-dedupe";
+import { placeCureCard } from "../services/card-cure-project";
 import { logActivity } from "../db/activity-log";
 import { createCardRefs } from "./tasks-card-refs";
 import { answerMissingCard } from "./tasks-other-board";
@@ -1274,8 +1275,21 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
         // quel 404 in un 409 (preso da `tasks.test.ts`, che era verde).
         const wantsParent = typeof body?.parent_task_id === "string" && body.parent_task_id;
         if (!wantsParent && topicIsNodeRun(db, sess.topicId ?? resolveSession(sk)?.topicId ?? null)) return json(NODE_RUN_CREATE_REFUSAL, 409); // a node run's top-level card would be lost in the node's DB; steps stay local; the topic comes from the session key so a tokenless caller is gated too
+        // A fault card goes where its cure is, one per fault (`card-cure-project.ts`).
+        const cure = wantsParent ? null : placeCureCard(db, svc, {
+          projectId: sess.projectId, text: typeof body?.text === "string" ? body.text : "",
+          description: typeof body?.description === "string" ? body.description : null,
+          cureRepo: typeof body?.cure_repo === "string" ? body.cure_repo : null,
+          createdBy: "agent:session", allowDuplicate: body?.allow_duplicate === true,
+        });
+        if (cure?.kind === "merged") {
+          if (cure.movedFrom) broadcastToAll({ type: "task:updated", projectId: cure.movedFrom, task: cure.task });
+          broadcastToAll({ type: "task:updated", projectId: cure.task.projectId, task: cure.task });
+          return json({ ...cure.task, deduped: true }, 200);
+        }
+        const openedOn = cure?.projectId ?? sess.projectId;
         const verdict = wantsParent ? null : absorbRepeatedRequest(svc, {
-          projectId: sess.projectId,
+          projectId: openedOn,
           text: typeof body?.text === "string" ? body.text : "",
           description: typeof body?.description === "string" ? body.description : null,
           idempotencyKey: typeof body?.idempotency_key === "string" ? body.idempotency_key : null,
@@ -1306,7 +1320,8 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
         const sessionRequires = parseRequires(body?.requires); // MACHINE-20: what the card needs from a machine.
         if (!sessionRequires.ok) return json({ error: sessionRequires.error, code: "invalid_requires" }, 400);
         try {
-          const bornBoard = wantsParent ? sess.projectId : resolveBoardId(sess.projectId, body?.text, null, true);
+          // A cure's board is final: the title does not send the card elsewhere.
+          const bornBoard = wantsParent ? sess.projectId : openedOn !== sess.projectId || cure?.fingerprint ? openedOn : resolveBoardId(sess.projectId, body?.text, null, true);
           const task = svc.create({
             projectId: bornBoard,
             // The service says "task text is required": an empty string is how a
@@ -1328,6 +1343,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
             // che azzera `assigned_topic_id` mentre il turno gira.
             createdByTopicId: sess.topicId,
             createdBy: "agent:session",
+            fingerprint: cure?.fingerprint,
             // The session is the source, resolved server-side (display only, same id as the provenance).
             createdSource: resolveCreatedSource(req, body) ?? `session:${sk}`,
             originTopicId: sess.topicId,

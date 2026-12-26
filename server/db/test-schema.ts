@@ -438,6 +438,9 @@ export function alterMigrationsAfter(dopo: string, tabelle: string[], radice: st
 export const PLAN_HIERARCHY_DDL = ["20261107200000-plan-hierarchy.sql", "20261224151301-plan-big-cards.sql"]
   .map((file) => readFileSync(join(import.meta.dir, "migrations", file), "utf8")).join("\n");
 
+/** Who reported each fault card: every automated PATCH reads it. */
+export const FAULT_REPORTERS_DDL = readFileSync(join(import.meta.dir, "migrations", "20261226090000-task-fault-reporters.sql"), "utf8");
+
 /** The tables of "who does each step" (the migration's CREATE statements: the rest of it rebuilds a column). */
 export const STEP_OWNERS_DDL = readFileSync(join(import.meta.dir, "migrations", "20261224040000-card-step-owners.sql"), "utf8")
   .replace(/^--.*$/gm, "")
