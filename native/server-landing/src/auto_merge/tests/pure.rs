@@ -73,6 +73,84 @@ fn a_gate_that_could_not_measure_is_never_green() {
     std::fs::remove_dir_all(&root).expect("the folder goes");
 }
 
+/// A repository whose `gates:fast` is a chain, answering each run in turn.
+fn chain_verdict(name: &str, runs: &[(i32, &str, &str)]) -> (Option<StaticGateVerdict>, usize) {
+    let root = std::env::temp_dir().join(format!("gates-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(root.join("node_modules")).expect("a folder");
+    std::fs::write(root.join("package.json"), r#"{"scripts":{"gates:fast":"bun run check:test-skips && bun run check:emdash"}}"#).expect("a package");
+    let asked = std::cell::Cell::new(0);
+    let installed = InstallOutcome { timed_out: false, ok: Some(1), attempted: Some(1) };
+    let verdict = run_static_gates(
+        &root.to_string_lossy(),
+        &|_, _| {
+            let (code, stdout, stderr) = runs[asked.replace(asked.get() + 1)];
+            Ok(Output { code, stdout: stdout.into(), stderr: stderr.into() })
+        },
+        &|_| Ok(installed),
+    )
+    .expect("a verdict");
+    std::fs::remove_dir_all(&root).expect("the folder goes");
+    (verdict, asked.get())
+}
+
+const GREEN_LINE: &str = "[check-test-skips] skip/fixme totali: 31 (baseline 31)\n";
+const EMDASH_RED: &str = "$ bun run check:test-skips && bun run check:emdash\n$ bun scripts/check-test-skips.ts\n$ bun scripts/check-emdash.ts\na.ts:3 em dash\nerror: script \"check:emdash\" exited with code 1\nerror: script \"gates:fast\" exited with code 1\n";
+
+#[test]
+fn a_red_names_the_failed_script_and_not_a_green_line() {
+    let (verdict, runs) = chain_verdict("named", &[(1, GREEN_LINE, EMDASH_RED); 2]);
+    let verdict = verdict.expect("red");
+    assert_eq!((verdict.kind, runs), (GateKind::Red, 2));
+    assert_eq!(verdict.detail, "bun run gates:fast (exit 1), fallito lo script check:emdash: a.ts:3 em dash");
+}
+
+#[test]
+fn a_red_without_a_name_says_so() {
+    let stderr = "$ bun run check:test-skips && bun test x\n$ bun scripts/check-test-skips.ts\n(fail) env > clean [1ms]\n 1 fail\nerror: script \"gates:fast\" exited with code 1\n";
+    let verdict = chain_verdict("unnamed", &[(1, GREEN_LINE, stderr); 2]).0.expect("red");
+    assert_eq!(verdict.detail, "bun run gates:fast (exit 1), lo script fallito non si riconosce: (fail) env > clean [1ms]");
+    let silent = chain_verdict("silent", &[(1, GREEN_LINE, ""); 2]).0.expect("red");
+    assert_eq!(silent.detail, "bun run gates:fast (exit 1), lo script fallito non si riconosce: nessuna riga di errore");
+}
+
+#[test]
+fn a_red_that_does_not_repeat_does_not_go_back_to_the_agent() {
+    let skips_red = "$ bun scripts/check-test-skips.ts\nerror: script \"check:test-skips\" exited with code 1\n";
+    for (name, second) in [("green", (0, "", "")), ("slow", (124, "", "")), ("other", (1, "", skips_red))] {
+        let (verdict, runs) = chain_verdict(name, &[(1, GREEN_LINE, EMDASH_RED), second]);
+        let verdict = verdict.expect("not green");
+        assert_eq!((verdict.kind, runs), (GateKind::Unmeasured, 2), "{name}");
+        assert!(verdict.detail.contains("check:emdash") && verdict.detail.contains("non si è ripetuto"), "{}", verdict.detail);
+    }
+}
+
+#[test]
+fn the_install_comes_first_and_the_gates_stop_at_the_first_red() {
+    let root = std::env::temp_dir().join(format!("gates-order-{}", std::process::id()));
+    std::fs::create_dir_all(root.join("node_modules")).expect("a folder");
+    std::fs::write(root.join("package.json"), r#"{"scripts":{"lint:design-system":"x","check:deadcode-prod":"x","gates:fast":"x"}}"#).expect("a package");
+    let asked = std::cell::RefCell::new(Vec::new());
+    let verdict = run_static_gates(
+        &root.to_string_lossy(),
+        &|_, args| {
+            asked.borrow_mut().push(args.join(" "));
+            Ok(Output { code: i32::from(args[0] == "check:deadcode-prod"), stdout: "dead".into(), stderr: String::new() })
+        },
+        &|_| {
+            asked.borrow_mut().push("install".into());
+            Ok(InstallOutcome { timed_out: false, ok: Some(1), attempted: Some(1) })
+        },
+    )
+    .expect("a verdict")
+    .expect("red");
+    assert_eq!(*asked.borrow(), ["install", "lint:design-system --changed ,", "check:deadcode-prod", "check:deadcode-prod"]);
+    assert_eq!(verdict.detail, "bun run check:deadcode-prod (exit 1): dead");
+    std::fs::write(root.join("package.json"), r#"{"scripts":{"build":"x"}}"#).expect("a package");
+    let none = run_static_gates(&root.to_string_lossy(), &|_, _| panic!("no gate"), &|_| panic!("no install")).expect("a verdict");
+    assert_eq!(none, None);
+    std::fs::remove_dir_all(&root).expect("the folder goes");
+}
+
 #[test]
 fn what_a_person_must_see_is_told_by_place() {
     // A pattern that did not compile would be a protection lost in silence.
