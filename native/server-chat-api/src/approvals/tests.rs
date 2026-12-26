@@ -58,6 +58,14 @@ async fn under_review_a_saved_consent_never_covers_a_shell_and_a_card_has_nobody
 }
 
 #[tokio::test]
+async fn under_review_a_saved_consent_does_not_cover_powershell() {
+    let script = json!({ "sessionPolicy": [{ "reviewing": true }], "reviewPermission": [{ "verdict": "deny", "reason": "why" }], "decideGrantForTool": ["allow"], "isCardSession": [false] });
+    let (answer, calls) = asked(script, "PowerShell", "powershell").await;
+    assert_eq!(answer.body["cancelled"], true);
+    assert!(!calls.iter().any(|n| n == "decideGrantForTool"));
+}
+
+#[tokio::test]
 async fn a_grant_for_this_project_is_the_persons_too() {
     let fake = Scripted::new(&json!({ "personOnlyBody": [{ "error": "person only" }] }));
     let answer = post(&fake, "/api/sessions/a/permission-response", json!({ "toolCallId": "t", "decision": "allow_always_project" })).await;
