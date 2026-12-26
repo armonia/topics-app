@@ -139,8 +139,8 @@ pub(crate) fn engine_background(app: &App, session_key: &str) -> Option<&'static
 
 /// `sessionAwaitsCardOutcome`. Bun keeps the cards in memory, noted by the
 /// card-outcome wake, and forgets them at a restart. Here the board is read: a
-/// card this chat opened, without an outcome, touched within a day. It can only
-/// find more cards than Bun, so a goal waits rather than nudges.
+/// card this chat opened, without an outcome, touched within a day, or one still
+/// running whatever its age (`hasOpenCardOf`).
 pub(crate) fn awaits_card(app: &App, session_key: &str) -> bool {
     let key = session_key.to_string();
     let since = iso_time(now_ms() - OPEN_CARD_TTL_MS);
@@ -149,6 +149,19 @@ pub(crate) fn awaits_card(app: &App, session_key: &str) -> bool {
             "SELECT k.status, k.dispatch_state FROM tasks k JOIN topics t ON t.id = k.created_by_topic_id
              WHERE t.session_key = ?1 AND k.status != 'backlog' AND k.archived = 0 AND k.updated_at > ?2",
         )?;
+        // The opener is the chat the card outcome wakes. A card the chat works
+        // itself owes it no wake.
+        let open = db.query_row(
+            "SELECT 1 FROM tasks k JOIN topics t ON t.id = COALESCE(k.origin_topic_id, k.created_by_topic_id)
+             WHERE t.session_key = ?1 AND k.status IN ('todo', 'in_progress') AND k.archived = 0
+               AND COALESCE(k.dispatch_state, '') <> 'failed' AND COALESCE(k.assigned_topic_id, '') <> t.id
+             LIMIT 1",
+            params![key],
+            |_| Ok(()),
+        ).optional()?;
+        if open.is_some() {
+            return Ok(true);
+        }
         let rows = statement.query_map(params![key, since], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)))?;
         for row in rows {
             let (status, dispatch) = row?;
@@ -785,6 +798,19 @@ mod tests {
         sql(&app, "UPDATE tasks SET status = 'done'; UPDATE messages SET partial = 1 WHERE id = 'm';").await;
         assert!(!awaits_card(&app, "topic:t"));
         assert!(busy(&app, "topic:t"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_card_still_running_is_owed_to_its_chat_after_a_restart() {
+        let at = scratch("open-cards");
+        let app = built(&at);
+        sql(&app, "INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES ('t', 'n', 'n', 'topic:t', 'now', 'now');
+            INSERT INTO tasks (id, project_id, text, status, origin_topic_id, created_at, updated_at) VALUES ('c', 'p', 'x', 'in_progress', 't', '2000-01-01', '2000-01-01');").await;
+        assert!(awaits_card(&app, "topic:t"));
+        sql(&app, "UPDATE tasks SET dispatch_state = 'failed';").await;
+        assert!(!awaits_card(&app, "topic:t"));
+        sql(&app, "UPDATE tasks SET dispatch_state = NULL, assigned_topic_id = 't';").await;
+        assert!(!awaits_card(&app, "topic:t"));
     }
 
     /// A chat nobody may wake gets the result as a row and its durable copy is
