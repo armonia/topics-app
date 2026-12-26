@@ -105,6 +105,8 @@ export interface AutomationCardRequest extends Omit<RepeatedRequest, "by"> {
   kind?: string | null;
   /** Monitored causes (`cron:*` with a fingerprint) are exempt from the reason test: the cause IS the reason. */
   allowDuplicate?: boolean;
+  /** Only an identical title or cause is a repeat: titles that differ in a machine name are not. */
+  noNearTitle?: boolean;
   /** Refuse (409) instead of warning. Defaults to `automationGateEnforced()`. */
   enforce?: boolean;
 }
@@ -207,7 +209,7 @@ export function gateAutomationCard(
     // text is kept as a comment, so a wrong merge loses nothing.
     // Short titles and titles that differ in a number ("Card 1" / "Card 2") are
     // distinct work, never a re-wording: only long, same-numbered titles qualify.
-    if (!twin && text && text.split(/\s+/).length >= 5) {
+    if (!twin && !req.noNearTitle && text && text.split(/\s+/).length >= 5) {
       const digitsOf = (value: string): string => (value.match(/\d+/g) ?? []).join(",");
       for (const near of svc.findDuplicates({ projectId: req.projectId, text, limit: 3, rootsOnly: req.rootsOnly })) {
         if (!near.duplicate || digitsOf(near.task.text) !== digitsOf(text)) continue;
@@ -254,7 +256,7 @@ export function gateAutomationCard(
 type ReopenSvc = Pick<TaskService, "get" | "addComment" | "update">;
 
 /** Puts a done card back in todo and says the signal came back. */
-function reopenRecurring(svc: ReopenSvc, closed: Task, req: AutomationCardRequest, text: string): Task {
+export function reopenRecurring(svc: ReopenSvc, closed: Task, req: Pick<AutomationCardRequest, "projectId" | "createdBy" | "description">, text: string): Task {
   const previous = svc.get(closed.id, { projectId: req.projectId })?.comments ?? [];
   const times = previous.filter((c) => c.content.startsWith(RECURRENCE_NOTE_PREFIX)).length + 2;
   const reopened = svc.update({ taskId: closed.id, actor: "agent", by: req.createdBy, projectId: req.projectId, patch: { status: "todo" } });

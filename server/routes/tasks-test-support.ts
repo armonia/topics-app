@@ -16,7 +16,7 @@ import { mintSessionToken, SESSION_TOKEN_HEADER } from "../lib/session-token";
 import { topicsHome } from "../services/daemon-state";
 import { writeWorkflowRules } from "../services/board-workflow";
 import type { CiPhaseMode } from "../../shared/workflow";
-import { STEP_OWNERS_DDL, TASKS_DDL, TASKS_FK_STUBS_DDL, TASK_LABELS_DDL, TASK_WORK_MARKS_DDL } from "../db/test-schema";
+import { FAULT_REPORTERS_DDL, STEP_OWNERS_DDL, TASKS_DDL, TASKS_FK_STUBS_DDL, TASK_LABELS_DDL, TASK_WORK_MARKS_DDL } from "../db/test-schema";
 
 export function freshDb(): Database {
   const db = new Database(":memory:");
@@ -43,6 +43,7 @@ export function freshDb(): Database {
     updated_at TEXT NOT NULL
   )`);
   db.run(TASKS_DDL);
+  db.run(FAULT_REPORTERS_DDL);
   for (const statement of STEP_OWNERS_DDL.split(";")) db.run(statement);
   db.run(TASKS_FK_STUBS_DDL);
   db.run("CREATE TABLE IF NOT EXISTS scheduled_review_outcomes (id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT NOT NULL, commit_sha TEXT, outcome TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', at TEXT NOT NULL)");
