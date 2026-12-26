@@ -37,6 +37,7 @@ mod rm_floor;
 mod rm_guard;
 mod rm_opaque;
 mod rm_proof;
+mod rm_shell;
 mod rm_stdin;
 mod rm_targets;
 mod round;

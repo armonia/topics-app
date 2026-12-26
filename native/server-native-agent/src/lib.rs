@@ -58,6 +58,9 @@ mod rm_opaque;
 #[path = "../../turn-host/src/rm_proof.rs"]
 #[allow(dead_code)]
 mod rm_proof;
+#[path = "../../turn-host/src/rm_shell.rs"]
+#[allow(dead_code)]
+mod rm_shell;
 #[path = "../../turn-host/src/rm_stdin.rs"]
 #[allow(dead_code)]
 mod rm_stdin;
