@@ -1528,6 +1528,12 @@ scartato NON SHALL essere rilanciati.
 #### Scenario: un rosso vero accanto all'affamato
 - **THEN** nessun rilancio
 
+I job che riassumono i loro `needs` (`verdict`, `check`, `unit`) e finiscono in `failure` NON SHALL contare
+come rosso vero quando almeno un altro job rosso non ha mai avuto un runner.
+
+#### Scenario: `changes` mai preso e `verdict` rosso di conseguenza
+- **THEN** la run SHALL essere rilanciata
+
 #### Scenario: un gruppo della merge queue affamato
 - **THEN** nessun rilancio
 

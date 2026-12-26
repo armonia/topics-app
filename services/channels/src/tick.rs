@@ -224,7 +224,7 @@ pub fn late_jobs(c: &rusqlite::Connection, now: i64) -> Vec<Job> {
     jobs
 }
 
-fn jobs_where(db: &Db, clause: &str) -> Vec<Job> {
+pub(crate) fn jobs_where(db: &Db, clause: &str) -> Vec<Job> {
     jobs_in(&db.lock().unwrap(), clause)
 }
 
