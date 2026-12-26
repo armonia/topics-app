@@ -19,7 +19,7 @@ const RUN_COMMAND_TOOL: &str = "mcp__topics__run_command";
 
 /// The tools whose `command` is a free shell line.
 fn is_shell_tool(name: &str) -> bool {
-    name == "Bash" || name == "Monitor" || name == RUN_COMMAND_TOOL
+    name == "Bash" || name == "Monitor" || name == "PowerShell" || name == RUN_COMMAND_TOOL
 }
 
 /// The reviewer's verdict per open request: legs come back every few seconds and
