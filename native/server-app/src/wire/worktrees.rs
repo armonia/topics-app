@@ -4,10 +4,10 @@
 //! `install` puts `Arc<WorktreeManager>` and `Arc<GcRunner>` in the registry.
 //! The crate's ports are in `worktrees/`.
 //!
-//! THE CLEANUP TIMERS ARE NOT ARMED ([`NOT_ARMED`]). Who is inside a folder and
-//! what is dirty are answered for real; which card has a turn in flight only the
-//! dispatcher knows, and there is none. So the manual pass and its preview keep
-//! every worktree bound to a card, and say why.
+//! The cleanup timers are armed at `start` (`worktrees/timers.rs`). Who is inside
+//! a folder and what is dirty are answered here; which card has a turn in flight
+//! is asked to the dispatcher, and with no dispatcher every card is taken as
+//! having one.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -22,7 +22,9 @@ use axum::Router;
 use serde_json::{json, Map, Value};
 use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
 use topics_server_core::{dirs, js, Ctx, Db, Reply, Role};
+use topics_server_dispatcher::engine::Handle;
 use topics_server_files::watch::Watchers;
+use topics_server_shared::server::quiet_mode::quiet_skip;
 use topics_server_system_around::security::small;
 use topics_server_tasks::pure::board_base::project_id_for_path;
 use topics_server_worktrees::api::{self as wt, is_valid_worktree_name, GcRunner, WorktreeError, WorktreeManager, WorktreeStore};
@@ -35,6 +37,7 @@ pub(super) use gate::cleanup_gate;
 mod host;
 mod lifecycle;
 mod register;
+mod timers;
 #[cfg(test)]
 mod tests;
 
@@ -44,7 +47,7 @@ const MODES: [&str; 3] = ["branch", "reuse", "detached"];
 const BASE_REF_MAX: usize = 200;
 const RELOCATE_ACTIONS: [&str; 5] = ["adopt", "move", "remove", "quarantine", "restore"];
 const BAD_NAME: &str = "name must match /^[a-z][a-z0-9-]{0,63}$/";
-const NOT_ARMED: &str = "not wired: server-dispatcher::TaskDispatcher::is_in_flight";
+const NO_DISPATCHER: &str = "not wired: server-dispatcher::TaskDispatcher::is_in_flight";
 /// The sweep's reason for a card with a turn in flight.
 const IN_FLIGHT: &str = "turno in corso sul task";
 
@@ -104,10 +107,11 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         .layer(DefaultBodyLimit::max(MAX_BODY))
 }
 
-/// Bun arms the collector, the session reaper and the cap pass after a create.
-/// All of them stay off: see the header.
-pub fn start(_app: &Arc<App>) {
-    eprintln!("[solo] worktree cleanup not armed: its protections cannot all be answered ({NOT_ARMED})");
+/// The collector, the session reaper and the cap pass after a create, as Bun arms
+/// them. A quiet copy arms none.
+pub fn start(app: &Arc<App>) {
+    let quiet = quiet_skip("worktree GC and session reaper", &topics_server_shared::api::process_env());
+    timers::arm(app, quiet, &gate::report_dir());
 }
 
 /// `installWorktreeDeps` for a land, through the ports of the lifecycle. Blocks.
@@ -116,9 +120,9 @@ pub(super) fn install_deps(app: &Arc<App>, dir: &Path) -> wt::InstallResult {
 }
 
 /// A kept reason that says a turn is running, when nobody can tell, says that.
-fn honest(reason: &str) -> String {
-    if reason == wt::normalize_keep_reason(IN_FLIGHT) {
-        format!("turns in flight cannot be told ({NOT_ARMED})")
+fn honest(app: &App, reason: &str) -> String {
+    if app.services.find::<Handle>().is_none() && reason == wt::normalize_keep_reason(IN_FLIGHT) {
+        format!("turns in flight cannot be told ({NO_DISPATCHER})")
     } else {
         reason.to_owned()
     }
@@ -130,7 +134,7 @@ pub(super) fn gc_plan(app: &App, weigh: bool) -> Result<Option<Value>, String> {
     let runner = app.services.find::<GcRunner>().ok_or("not wired: server-worktrees::GcRunner")?;
     let Some(mut plan) = runner.plan_worktree_gc(weigh) else { return Ok(None) };
     for planned in plan.entries.iter_mut().filter_map(|e| e.planned.as_mut()) {
-        planned.reason = honest(&planned.reason);
+        planned.reason = honest(app, &planned.reason);
     }
     let names: std::collections::HashMap<String, String> = app
         .ctx
@@ -147,7 +151,7 @@ pub(super) fn gc_run(app: &App) -> Result<Value, String> {
     let Some(summary) = runner.run_worktree_gc() else { return Ok(Value::Null) };
     let mut out = serde_json::to_value(&summary).map_err(|e| e.to_string())?;
     // Bun's `keptReasons` is an object.
-    out["keptReasons"] = Value::Object(summary.sweep.kept_reasons.iter().map(|(reason, n)| (honest(reason), json!(n))).collect());
+    out["keptReasons"] = Value::Object(summary.sweep.kept_reasons.iter().map(|(reason, n)| (honest(app, reason), json!(n))).collect());
     Ok(out)
 }
 
