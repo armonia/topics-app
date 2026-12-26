@@ -1,0 +1,16 @@
+[package]
+name = "topics-disk"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "Weighs a folder by what it takes on disk, counting shared data once."
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Threading"] }
+
+[dependencies]
+notify = "9"

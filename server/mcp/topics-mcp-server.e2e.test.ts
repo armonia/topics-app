@@ -124,7 +124,7 @@ describe("MCP stdio server (subprocess)", () => {
       "open_browser_pane", "request_login", "close_browser_pane", "browser_list_tabs", "browser_focus_tab", "import_chrome", "browser_observe", "browser_act",
       "browser_extract", "browser_get_text", "browser_screenshot", "browser_verify", "browser_read_screen", "browser_console", "browser_network", "browser_eval",
       "browser_save_state", "browser_load_state", "browser_status", "browser_upload",
-      "run_script", "run_command", "list_processes",
+      "run_script", "run_command", "disk_usage", "list_processes",
       "read_process_output", "wait_for_process", "stop_process",
       "list_tasks", "create_task", "get_task", "get_goal", "close_goal", "set_goal", "ask_open_question", "withdraw_open_question", "update_goal_steps",
       "declare_close_state",

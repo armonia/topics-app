@@ -10,7 +10,7 @@ Una voce che non si rigenera, o il cui strumento non ha un comando che tolga sol
 rigenera, SHALL essere solo mostrata, col motivo. La cartella della persona, o una che la
 contiene, NON SHALL mai contare come cache.
 
-La misura SHALL andare una voce alla volta, fuori dal processo del server e a priorità
+La misura SHALL andare una voce alla volta, fuori dal ciclo del server e a priorità
 minima, partendo dalla lettura più vecchia; ogni peso SHALL essere salvato appena letto. Una
 lettura fallita SHALL risultare «non misurata», mai zero. Il disco SHALL risultare scarso
 sotto la stessa soglia che ferma le nuove cartelle di lavoro.

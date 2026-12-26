@@ -5,7 +5,7 @@
  */
 import { useMemo, type ReactNode } from 'react';
 import {
-  BarChart3, Bell, Blocks, Bot, CalendarDays, CreditCard, Gauge, GitBranch, Grid2x2, KeyRound, Layers, Link2, Mail, Monitor, MonitorCog, Moon,
+  BarChart3, Bell, Blocks, Bot, CalendarDays, CreditCard, Gauge, GitBranch, HardDrive, Grid2x2, KeyRound, Layers, Link2, Mail, Monitor, MonitorCog, Moon,
   Palette, Plug, RotateCcw, ScrollText, Server, ShieldCheck, Sun, Workflow, type LucideIcon,
 } from 'lucide-react';
 import { describeTabTarget } from '../../../shared/tab-link';
@@ -44,6 +44,7 @@ const HOMES: readonly [SettingHome, string, LucideIcon][] = [
   ['calendar', 'home.calendar', CalendarDays],
   ['mailRules', 'home.mailRules', Mail],
   ['worktrees', 'home.worktrees', GitBranch],
+  ['disk', 'home.disk', HardDrive],
   ['connections', 'home.connections', ShieldCheck],
   ['quota', 'home.quota', Gauge],
   ['plan', 'settings.section.plan', CreditCard],

@@ -138,6 +138,8 @@ docs/*
 # localStorage arriva a 5,92 GB e come lo si riassorbe, e il come richiede la
 # app CHIUSA, quindi non puo' stare nel codice. Una procedura che vive solo
 # sulla macchina di chi l'ha misurata si ripaga da zero al prossimo che la trova.
+# Why the disk scanner is our own and what was checked first (SYSTEM-DISK-10).
+!docs/disk-space-scanner.md
 !docs/webkit-localstorage-wal.md
 !docs/pane-first-frame-inventory.md
 !docs/drag-preview.md
@@ -535,3 +537,4 @@ __pycache__/
 /native/turn-host/target/
 
 /native/gate/target/
+/native/disk/target/

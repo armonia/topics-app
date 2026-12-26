@@ -5,6 +5,7 @@ import { PREVIEW_RULE, RECOMMENDED_OPTION_RULE, REVIEW_CARD_RULE, TASK_STATUSES 
 import { GOAL_STEP_STATUSES } from "../../shared/types";
 import { OUTBOUND_TOOLS } from "./outbound-tools";
 import { COMMAND_TOOLS } from "./command-tools";
+import { DISK_TOOLS } from "./disk-tools";
 import { SCHEDULE_TOOLS } from "./schedule-tools";
 import { MAIL_TOOLS } from "./mail-read-tools";
 import { BIG_CARD_TOOLS } from "./big-card-tools";
@@ -189,6 +190,7 @@ export const TOOLS = [
     annotations: MODIFICA,
   },
   ...COMMAND_TOOLS,
+  ...DISK_TOOLS,
   {
     name: "list_processes",
     description:

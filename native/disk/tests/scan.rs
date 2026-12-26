@@ -1,0 +1,199 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use topics_disk::{Options, Session};
+
+const MB: u64 = 1024 * 1024;
+
+struct Temp(PathBuf);
+impl Temp {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("topics-disk-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        // The system's temp folder is a link on macOS.
+        Temp(fs::canonicalize(&dir).unwrap())
+    }
+    fn file(&self, path: &str, size: u64) -> PathBuf {
+        let at = self.0.join(path);
+        fs::create_dir_all(at.parent().unwrap()).unwrap();
+        // Not zeros: a compressing filesystem would store nothing.
+        let data: Vec<u8> = (0..size).map(|i| (i.wrapping_mul(2654435761) >> 13) as u8).collect();
+        fs::write(&at, data).unwrap();
+        fs::File::open(&at).unwrap().sync_all().ok();
+        at
+    }
+}
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn options(exclude: &[PathBuf]) -> Options<'_> {
+    Options { exclude, closed: &[], depth: 1, top: 10 }
+}
+
+fn about(value: u64, expected: u64) {
+    assert!(value >= expected && value < expected + MB / 2, "{value} is not about {expected}");
+}
+
+#[test]
+fn weighs_and_ranks_children() {
+    let t = Temp::new("rank");
+    t.file("small/a", MB);
+    t.file("big/b", 3 * MB);
+    let node = Session::new().scan(&t.0, &options(&[])).unwrap();
+    about(node.bytes, 4 * MB);
+    assert_eq!(node.files, 2);
+    assert_eq!(node.children.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["big", "small"]);
+}
+
+#[test]
+fn an_excluded_folder_is_left_to_its_own_scan() {
+    let t = Temp::new("exclude");
+    t.file("keep/a", MB);
+    t.file("other/b", 2 * MB);
+    let node = Session::new().scan(&t.0, &options(&[t.0.join("other")])).unwrap();
+    about(node.bytes, MB);
+}
+
+#[test]
+fn a_missing_root_is_not_measured() {
+    assert!(Session::new().scan(Path::new("/no/such/folder/here"), &options(&[])).is_none());
+}
+
+#[test]
+fn a_hard_link_counts_once_and_frees_nothing_alone() {
+    let t = Temp::new("link");
+    let original = t.file("one/data", 2 * MB);
+    fs::create_dir_all(t.0.join("two")).unwrap();
+    fs::hard_link(&original, t.0.join("two/data")).unwrap();
+    let mut session = Session::new();
+    let first = session.scan(&t.0.join("one"), &options(&[])).unwrap();
+    let second = session.scan(&t.0.join("two"), &options(&[])).unwrap();
+    about(first.bytes + second.bytes, 2 * MB);
+    #[cfg(unix)]
+    assert_eq!(second.reclaim, 0);
+}
+
+#[test]
+fn a_closed_folder_is_not_entered_and_is_said() {
+    let t = Temp::new("closed");
+    t.file("Mine.PhotosLibrary/a", MB);
+    t.file("Messages/b", MB);
+    t.file("open/c", MB);
+    let closed = vec![t.0.join("Messages").to_string_lossy().into_owned(), "*.photoslibrary".to_string()];
+    let node = Session::new().scan(&t.0, &Options { exclude: &[], closed: &closed, depth: 1, top: 10 }).unwrap();
+    about(node.bytes, MB);
+    assert_eq!(node.unreadable, 2);
+}
+
+#[cfg(unix)]
+#[test]
+fn links_that_are_all_inside_the_folder_are_freed_with_it() {
+    let t = Temp::new("inside");
+    let original = t.file("a/data", 2 * MB);
+    fs::hard_link(&original, t.0.join("a/again")).unwrap();
+    let node = Session::new().scan(&t.0, &options(&[])).unwrap();
+    about(node.bytes, 2 * MB);
+    about(node.reclaim, 2 * MB);
+}
+
+/// A folder of clones weighs what one copy weighs.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_folder_of_clones_counts_the_data_once() {
+    let t = Temp::new("clones");
+    let original = t.file("project/data", 8 * MB);
+    for i in 0..5 {
+        let at = t.0.join(format!("copy-{i}"));
+        fs::create_dir_all(&at).unwrap();
+        let done = std::process::Command::new("cp").arg("-c").arg(&original).arg(at.join("data")).status().unwrap();
+        assert!(done.success(), "cp -c needs APFS");
+    }
+    let node = Session::new().scan(&t.0, &options(&[])).unwrap();
+    assert!(node.bytes >= 8 * MB && node.bytes < 10 * MB, "{} counted for 8 MB of clones", node.bytes);
+    let one = Session::new().scan(&t.0.join("copy-0"), &options(&[])).unwrap();
+    assert!(one.reclaim < MB, "removing one clone frees {}", one.reclaim);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_that_cannot_be_read_is_said_not_zeroed() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = Temp::new("locked");
+    t.file("locked/a", MB);
+    let locked = t.0.join("locked");
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+    let open = fs::read_dir(&locked).is_ok(); // root reads anything
+    let node = Session::new().scan(&t.0, &options(&[])).unwrap();
+    let root_of_locked = Session::new().scan(&locked, &options(&[]));
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+    if !open {
+        assert_eq!(node.unreadable, 1);
+        assert!(root_of_locked.is_none());
+    }
+}
+
+/// Rounds until `good` says the change arrived: events travel on their own thread.
+fn rounds_until(session: &mut Session, root: &Path, good: impl Fn(&topics_disk::Node) -> bool) -> topics_disk::Node {
+    for _ in 0..200 {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        session.begin_round();
+        let node = session.scan(root, &options(&[])).unwrap();
+        if good(&node) {
+            return node;
+        }
+    }
+    panic!("the change never arrived");
+}
+
+#[test]
+fn a_watched_round_reads_only_what_changed() {
+    let t = Temp::new("watch");
+    t.file("still/deeper/a", MB);
+    t.file("busy/b", MB);
+    let mut session = Session::new();
+    assert_eq!(session.watch(std::slice::from_ref(&t.0)), 1);
+    session.begin_round();
+    session.scan(&t.0, &options(&[])).unwrap();
+    assert_eq!((session.round().listed, session.round().reused), (4, 0));
+
+    // FSEvents may still deliver the writes that made the folder: let them pass.
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    session.begin_round();
+    session.scan(&t.0, &options(&[])).unwrap();
+    session.begin_round();
+    let quiet = session.scan(&t.0, &options(&[])).unwrap();
+    assert_eq!((session.round().listed, session.round().reused), (0, 4));
+    about(quiet.bytes, 2 * MB);
+
+    // A file that grows changes no folder's own date: the event is what says it.
+    t.file("busy/b", 3 * MB);
+    let grown = rounds_until(&mut session, &t.0, |n| n.bytes >= 4 * MB);
+    about(grown.bytes, 4 * MB);
+    assert!(session.round().reused >= 2, "{:?}", session.round());
+
+    fs::remove_dir_all(t.0.join("still")).unwrap();
+    let removed = rounds_until(&mut session, &t.0, |n| n.files == 1);
+    about(removed.bytes, 3 * MB);
+
+    fs::rename(t.0.join("busy"), t.0.join("moved")).unwrap();
+    rounds_until(&mut session, &t.0, |n| n.children.iter().any(|c| c.name == "moved" && c.bytes >= 3 * MB));
+}
+
+#[test]
+fn a_reused_round_charges_shared_data_as_a_full_one() {
+    let t = Temp::new("replay");
+    let original = t.file("one/data", 2 * MB);
+    fs::create_dir_all(t.0.join("two")).unwrap();
+    fs::hard_link(&original, t.0.join("two/data")).unwrap();
+    let mut session = Session::new();
+    session.watch(std::slice::from_ref(&t.0));
+    session.begin_round();
+    let first = session.scan(&t.0, &options(&[])).unwrap();
+    session.begin_round();
+    let again = session.scan(&t.0, &options(&[])).unwrap();
+    assert_eq!(first, again);
+    about(again.bytes, 2 * MB);
+}

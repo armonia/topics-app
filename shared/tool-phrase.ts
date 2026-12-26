@@ -50,6 +50,7 @@ function knownTopicsPhrase(tool: string, a: Record<string, unknown>): Phrase | n
     case 'send_chat_message': return { text: 'Scrive un messaggio', category: 'write' }; // allow-italian: shared module, phrases move to i18n in card 8814b239
     case 'run_command': return { text: 'Lancia un comando', category: 'shell' };
     case 'run_script': return { text: 'Lancia uno script', category: 'shell' };
+    case 'disk_usage': return { text: 'Legge lo spazio su disco', category: 'read' }; // allow-italian: shared module, phrases move to i18n in card 8814b239
     case 'list_processes': return { text: 'Elenca i processi', category: 'shell' };
     case 'read_process_output': return { text: 'Legge l’output del processo', category: 'shell' }; // allow-italian: shared module, phrases move to i18n in card 8814b239
     case 'stop_process': return { text: 'Ferma il processo', category: 'shell' }; // allow-italian: shared module, phrases move to i18n in card 8814b239
