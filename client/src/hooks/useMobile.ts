@@ -154,7 +154,7 @@ export function useMobile(): MobileState {
 
     // Listen for keyboard (iOS/Android). Capture the handler so cleanup can
     // remove it — an inline listener here leaked one visualViewport listener per
-    // mount (useMobile is called from Menu/PaneAddMenu, mounted on every open).
+    // mount (useMobile is called from Menu, mounted on every open).
     const vv = 'visualViewport' in window ? window.visualViewport : null;
     const onViewportResize = vv
       ? () => {

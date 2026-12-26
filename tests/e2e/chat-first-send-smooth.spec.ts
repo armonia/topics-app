@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { goToApp, ensureTopicVisible } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { installSlowTurnCli } from "./helpers/fake-claude-cli";
+import { newEmptyChat } from "./helpers/new-chat";
 import { hermetic } from "./fixtures/hermetic";
 import { EASE, MOTION } from "../../client/src/lib/motion";
 import { VIDEO_ON } from "./video-evidence";
@@ -713,12 +714,11 @@ test.describe("First send in a new topic", () => {
 
     // ⌘T: a new chat, the composer centred with the focus in it. Sampled
     // from here, the opening is part of the measure too.
-    await page.evaluate(() => {
+    await page.evaluate((sendBusyMs) => {
       const p = (window as unknown as { __firstSend: Probe }).__firstSend;
-      p.frames = []; p.mutations = []; p.running = true;
-    });
-    await page.evaluate((ms) => { (window as unknown as { __firstSend: Probe }).__firstSend.sendBusyMs = ms; }, sendBusyMs);
-    await page.keyboard.press("Meta+t");
+      Object.assign(p, { frames: [], mutations: [], running: true, sendBusyMs });
+    }, sendBusyMs);
+    await newEmptyChat(page);
     const composer = page.getByRole("textbox", { name: /Campo del messaggio per New Chat/ });
     await expect(composer).toBeFocused({ timeout: 10_000 });
     const block = page.locator('[data-testid="chat-input-area"]').filter({ has: composer });
@@ -736,10 +736,11 @@ test.describe("First send in a new topic", () => {
       const f = (window as unknown as { __firstSend: Probe }).__firstSend.frames.slice(-20);
       return f.length === 20 && f.every((x) => x.card && Math.abs(x.card.y - f[0]!.card!.y) <= 0.5);
     });
-    const { sendAt, sendT } = await page.evaluate(() => ({
-      sendAt: (window as unknown as { __firstSend: Probe }).__firstSend.frames.length,
-      sendT: performance.now(),
-    }));
+    const { sendAt, sendT } = await page.evaluate(() => {
+      const p = (window as unknown as { __firstSend: Probe }).__firstSend;
+      p.enterAt = undefined; // not the Enter that made the chat in the new tab
+      return { sendAt: p.frames.length, sendT: performance.now() };
+    });
     await composer.press("Enter");
 
     // The reply has streamed to its end and the turn is over.

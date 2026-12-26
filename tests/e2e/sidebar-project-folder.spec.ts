@@ -127,7 +127,7 @@ test.describe("Project folder in the sidebar", () => {
     const chat = await createTopic(request, `waits-${STAMP}`, { projectPath: pathOf(kid!) });
     const topics = (await (await request.get(`${E2E_BASE}/api/topics`)).json()) as { topics: Record<string, { sessionKey: string }> };
     const sessionKey = topics.topics[chat.id]!.sessionKey;
-    const questions = [{ question: "Which branch?", header: "Branch", options: [{ label: "main", description: "" }, { label: "feat", description: "" }], multiSelect: false }];
+    const questions = [{ class: "decision", question: "Which branch?", header: "Branch", options: [{ label: "main", description: "" }, { label: "feat", description: "" }], multiSelect: false }];
     try {
       expect((await request.post(`${E2E_BASE}/api/test/streams/partial`, { data: { sessionKey } })).ok()).toBe(true);
       await seedMessage(request, {

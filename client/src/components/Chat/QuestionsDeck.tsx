@@ -16,6 +16,7 @@ import { CHAT_STRIP_NEUTRAL } from '../../lib/chatStripStyles';
 import { Button } from '../../ui/primitives/Button';
 import type { PendingAsk } from '../../state/pendingAsk';
 import { QUESTION_GLYPH } from '../Sidebar/QuestionsChip';
+import { AskClassChip } from './AskClassChip';
 import { OpenQuestionAnswer } from './OpenQuestionAnswer';
 import { ToolInputForm } from './ToolInputForm';
 import { questionImageRefs } from '../../../../shared/ask-images';
@@ -100,7 +101,7 @@ export function QuestionsDeck({ questions, onAnswer, blocking = null }: Props) {
         data-testid={isBlockingFront ? 'deck-blocking-ask' : 'open-question'}
         role="group"
         aria-label={tr('openQuestion.title')}
-        className={`${CHAT_STRIP_NEUTRAL} !mx-0 !mb-0 flex ${pictured ? 'max-h-[min(75dvh,calc(100dvh-18rem))]' : 'max-h-[45vh]'} flex-col gap-2 overflow-y-auto px-2.5 py-2 motion-safe:animate-[deckIn_160ms_ease-out]`}
+        className={`${CHAT_STRIP_NEUTRAL} !mx-0 !mb-0 flex ${pictured ? 'max-h-[min(75dvh,calc(100dvh-18rem))]' : 'max-h-[45vh]'} flex-col gap-2 overflow-y-auto px-2.5 py-2 deck-enter`}
       >
         <div className="flex min-w-0 shrink-0 items-center gap-2 text-mini text-app-text-muted">
           {isBlockingFront
@@ -109,6 +110,7 @@ export function QuestionsDeck({ questions, onAnswer, blocking = null }: Props) {
           <span className={`min-w-0 flex-1 truncate ${isBlockingFront ? 'font-medium text-app-text' : ''}`} data-testid="questions-deck-kind">
             {isBlockingFront ? tr('questionsDeck.blocking') : tr('questionsDeck.open')}
           </span>
+          <AskClassChip askClass={isBlockingFront ? undefined : q?.class} />
           {total > 1 && (
             <>
               <span data-testid="questions-deck-counter" className="tabular-nums">{tr('questionsDeck.counter', { n: current + 1, total })}</span>
@@ -129,7 +131,7 @@ export function QuestionsDeck({ questions, onAnswer, blocking = null }: Props) {
           <ToolInputForm inDeck schema={blocking.ask.schema} toolCallId={blocking.ask.toolCallId} sessionKey={blocking.sessionKey} onSubmit={blocking.onSubmit} />
         ) : q ? (
           <>
-            <span className="min-w-0 shrink-0 break-words [overflow-wrap:anywhere] text-compact leading-snug text-app-text">{q.question}</span>
+            <span className="min-w-0 shrink-0 break-words [overflow-wrap:anywhere] text-title font-semibold leading-snug text-app-text">{q.question}</span>
             <OpenQuestionAnswer question={q} className="flex min-h-0" onAnswer={(answer) => onAnswer(q, answer)} />
           </>
         ) : null}

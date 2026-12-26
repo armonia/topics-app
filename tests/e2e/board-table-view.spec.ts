@@ -76,7 +76,7 @@ async function createTask(request: Req, seed: Seed): Promise<string> {
 }
 
 async function openGlobalBoard(page: Page) {
-  const item = await openAddMenuItem(page, "pane-add-menu-board");
+  const item = await openAddMenuItem(page, "new-tab-create-board");
   await item.click();
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15000 });
 }

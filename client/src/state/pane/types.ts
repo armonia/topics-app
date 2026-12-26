@@ -43,6 +43,8 @@ export const PANE_TYPES = [
   'agents',
   'system-page',
   'features',
+  'home-files',
+  'home-file',
 ] as const;
 
 export type PaneType = (typeof PANE_TYPES)[number];

@@ -853,6 +853,10 @@
               "type": "string",
               "description": "Task title / one-line description."
             },
+            "cure_repo": {
+              "type": "string",
+              "description": "For a fault (a broken CI job, a runner): the repo that holds the cure (owner/name or project folder). The card is born on that project, and the same fault reported again joins it."
+            },
             "description": {
               "type": "string",
               "description": "Optional longer body."
@@ -1018,6 +1022,19 @@
               "type": "string",
               "description": "The question, one or two sentences, self-contained: the person may read it hours later."
             },
+            "class": {
+              "type": "string",
+              "enum": [
+                "visual",
+                "money",
+                "public",
+                "people",
+                "irreversible",
+                "decision",
+                "technical"
+              ],
+              "description": "Why this is the person's call: visual, money, public, people, irreversible, decision. `technical` (or nothing) is refused: decide it yourself, or ask the agent that owns the resource."
+            },
             "images": {
               "type": "array",
               "description": "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them there first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
@@ -1055,7 +1072,8 @@
             }
           },
           "required": [
-            "question"
+            "question",
+            "class"
           ]
         },
         "annotations": {
@@ -1983,7 +2001,7 @@
       },
       {
         "name": "ask_user_question",
-        "description": "Ask the HUMAN a multiple-choice question IN THIS CHAT and BLOCK until they answer — the reply comes back to you as this tool's result, no new user message. Use it when you need a decision to proceed (which approach, which option, yes/no with context) and want a clickable panel instead of a free-text prompt. Renders natively in the chat thread: each question shows its options as buttons plus an always-present 'Other' free-text. 1–4 questions per call, 2–4 options each. This is the in-chat panel — it is NOT the board quick-reply (that's comment_task with options). Prefer this over asking in prose when the answer is a choice.",
+        "description": "Ask the HUMAN a multiple-choice question IN THIS CHAT and BLOCK until they answer — the reply comes back to you as this tool's result, no new user message. Use it when you need a decision to proceed (which approach, which option, yes/no with context) and want a clickable panel instead of a free-text prompt. Renders natively in the chat thread: each question shows its options as buttons plus an always-present 'Other' free-text. 1–4 questions per call, 2–4 options each. This is the in-chat panel — it is NOT the board quick-reply (that's comment_task with options). Prefer this over asking in prose when the answer is a choice. Every question must be SELF-CONTAINED: the person may read only the panel, and text you wrote before the call may never appear in the chat. Never point at it («the four points», «the plan above»): write what you mean inside the question and its options.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1995,7 +2013,20 @@
                 "properties": {
                   "question": {
                     "type": "string",
-                    "description": "The question text shown to the human."
+                    "description": "The question text shown to the human, self-contained: what is being decided, without referring to any text outside the panel."
+                  },
+                  "class": {
+                    "type": "string",
+                    "enum": [
+                      "visual",
+                      "money",
+                      "public",
+                      "people",
+                      "irreversible",
+                      "decision",
+                      "technical"
+                    ],
+                    "description": "Why this is the person's call: visual, money, public, people, irreversible, decision. `technical` (or nothing) is refused: decide it yourself, or ask the agent that owns the resource."
                   },
                   "header": {
                     "type": "string",
@@ -2057,6 +2088,7 @@
                 },
                 "required": [
                   "question",
+                  "class",
                   "options"
                 ]
               }
@@ -3786,6 +3818,10 @@
               "type": "string",
               "description": "Task title / one-line description."
             },
+            "cure_repo": {
+              "type": "string",
+              "description": "For a fault (a broken CI job, a runner): the repo that holds the cure (owner/name or project folder). The card is born on that project, and the same fault reported again joins it."
+            },
             "description": {
               "type": "string",
               "description": "Optional longer body."
@@ -3951,6 +3987,19 @@
               "type": "string",
               "description": "The question, one or two sentences, self-contained: the person may read it hours later."
             },
+            "class": {
+              "type": "string",
+              "enum": [
+                "visual",
+                "money",
+                "public",
+                "people",
+                "irreversible",
+                "decision",
+                "technical"
+              ],
+              "description": "Why this is the person's call: visual, money, public, people, irreversible, decision. `technical` (or nothing) is refused: decide it yourself, or ask the agent that owns the resource."
+            },
             "images": {
               "type": "array",
               "description": "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them there first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
@@ -3988,7 +4037,8 @@
             }
           },
           "required": [
-            "question"
+            "question",
+            "class"
           ]
         },
         "annotations": {
@@ -4916,7 +4966,7 @@
       },
       {
         "name": "ask_user_question",
-        "description": "Ask the HUMAN a multiple-choice question IN THIS CHAT and BLOCK until they answer — the reply comes back to you as this tool's result, no new user message. Use it when you need a decision to proceed (which approach, which option, yes/no with context) and want a clickable panel instead of a free-text prompt. Renders natively in the chat thread: each question shows its options as buttons plus an always-present 'Other' free-text. 1–4 questions per call, 2–4 options each. This is the in-chat panel — it is NOT the board quick-reply (that's comment_task with options). Prefer this over asking in prose when the answer is a choice.",
+        "description": "Ask the HUMAN a multiple-choice question IN THIS CHAT and BLOCK until they answer — the reply comes back to you as this tool's result, no new user message. Use it when you need a decision to proceed (which approach, which option, yes/no with context) and want a clickable panel instead of a free-text prompt. Renders natively in the chat thread: each question shows its options as buttons plus an always-present 'Other' free-text. 1–4 questions per call, 2–4 options each. This is the in-chat panel — it is NOT the board quick-reply (that's comment_task with options). Prefer this over asking in prose when the answer is a choice. Every question must be SELF-CONTAINED: the person may read only the panel, and text you wrote before the call may never appear in the chat. Never point at it («the four points», «the plan above»): write what you mean inside the question and its options.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -4928,7 +4978,20 @@
                 "properties": {
                   "question": {
                     "type": "string",
-                    "description": "The question text shown to the human."
+                    "description": "The question text shown to the human, self-contained: what is being decided, without referring to any text outside the panel."
+                  },
+                  "class": {
+                    "type": "string",
+                    "enum": [
+                      "visual",
+                      "money",
+                      "public",
+                      "people",
+                      "irreversible",
+                      "decision",
+                      "technical"
+                    ],
+                    "description": "Why this is the person's call: visual, money, public, people, irreversible, decision. `technical` (or nothing) is refused: decide it yourself, or ask the agent that owns the resource."
                   },
                   "header": {
                     "type": "string",
@@ -4990,6 +5053,7 @@
                 },
                 "required": [
                   "question",
+                  "class",
                   "options"
                 ]
               }
@@ -6710,6 +6774,10 @@
               "type": "string",
               "description": "Task title / one-line description."
             },
+            "cure_repo": {
+              "type": "string",
+              "description": "For a fault (a broken CI job, a runner): the repo that holds the cure (owner/name or project folder). The card is born on that project, and the same fault reported again joins it."
+            },
             "description": {
               "type": "string",
               "description": "Optional longer body."
@@ -7540,7 +7608,7 @@
       },
       {
         "name": "ask_user_question",
-        "description": "Ask the HUMAN a multiple-choice question IN THIS CHAT and BLOCK until they answer — the reply comes back to you as this tool's result, no new user message. Use it when you need a decision to proceed (which approach, which option, yes/no with context) and want a clickable panel instead of a free-text prompt. Renders natively in the chat thread: each question shows its options as buttons plus an always-present 'Other' free-text. 1–4 questions per call, 2–4 options each. This is the in-chat panel — it is NOT the board quick-reply (that's comment_task with options). Prefer this over asking in prose when the answer is a choice.",
+        "description": "Ask the HUMAN a multiple-choice question IN THIS CHAT and BLOCK until they answer — the reply comes back to you as this tool's result, no new user message. Use it when you need a decision to proceed (which approach, which option, yes/no with context) and want a clickable panel instead of a free-text prompt. Renders natively in the chat thread: each question shows its options as buttons plus an always-present 'Other' free-text. 1–4 questions per call, 2–4 options each. This is the in-chat panel — it is NOT the board quick-reply (that's comment_task with options). Prefer this over asking in prose when the answer is a choice. Every question must be SELF-CONTAINED: the person may read only the panel, and text you wrote before the call may never appear in the chat. Never point at it («the four points», «the plan above»): write what you mean inside the question and its options.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -7552,7 +7620,20 @@
                 "properties": {
                   "question": {
                     "type": "string",
-                    "description": "The question text shown to the human."
+                    "description": "The question text shown to the human, self-contained: what is being decided, without referring to any text outside the panel."
+                  },
+                  "class": {
+                    "type": "string",
+                    "enum": [
+                      "visual",
+                      "money",
+                      "public",
+                      "people",
+                      "irreversible",
+                      "decision",
+                      "technical"
+                    ],
+                    "description": "Why this is the person's call: visual, money, public, people, irreversible, decision. `technical` (or nothing) is refused: decide it yourself, or ask the agent that owns the resource."
                   },
                   "header": {
                     "type": "string",
@@ -7614,6 +7695,7 @@
                 },
                 "required": [
                   "question",
+                  "class",
                   "options"
                 ]
               }
@@ -9111,6 +9193,10 @@
               "type": "string",
               "description": "Task title / one-line description."
             },
+            "cure_repo": {
+              "type": "string",
+              "description": "For a fault (a broken CI job, a runner): the repo that holds the cure (owner/name or project folder). The card is born on that project, and the same fault reported again joins it."
+            },
             "description": {
               "type": "string",
               "description": "Optional longer body."
@@ -9941,7 +10027,7 @@
       },
       {
         "name": "ask_user_question",
-        "description": "Ask the HUMAN a multiple-choice question IN THIS CHAT and BLOCK until they answer — the reply comes back to you as this tool's result, no new user message. Use it when you need a decision to proceed (which approach, which option, yes/no with context) and want a clickable panel instead of a free-text prompt. Renders natively in the chat thread: each question shows its options as buttons plus an always-present 'Other' free-text. 1–4 questions per call, 2–4 options each. This is the in-chat panel — it is NOT the board quick-reply (that's comment_task with options). Prefer this over asking in prose when the answer is a choice.",
+        "description": "Ask the HUMAN a multiple-choice question IN THIS CHAT and BLOCK until they answer — the reply comes back to you as this tool's result, no new user message. Use it when you need a decision to proceed (which approach, which option, yes/no with context) and want a clickable panel instead of a free-text prompt. Renders natively in the chat thread: each question shows its options as buttons plus an always-present 'Other' free-text. 1–4 questions per call, 2–4 options each. This is the in-chat panel — it is NOT the board quick-reply (that's comment_task with options). Prefer this over asking in prose when the answer is a choice. Every question must be SELF-CONTAINED: the person may read only the panel, and text you wrote before the call may never appear in the chat. Never point at it («the four points», «the plan above»): write what you mean inside the question and its options.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -9953,7 +10039,20 @@
                 "properties": {
                   "question": {
                     "type": "string",
-                    "description": "The question text shown to the human."
+                    "description": "The question text shown to the human, self-contained: what is being decided, without referring to any text outside the panel."
+                  },
+                  "class": {
+                    "type": "string",
+                    "enum": [
+                      "visual",
+                      "money",
+                      "public",
+                      "people",
+                      "irreversible",
+                      "decision",
+                      "technical"
+                    ],
+                    "description": "Why this is the person's call: visual, money, public, people, irreversible, decision. `technical` (or nothing) is refused: decide it yourself, or ask the agent that owns the resource."
                   },
                   "header": {
                     "type": "string",
@@ -10015,6 +10114,7 @@
                 },
                 "required": [
                   "question",
+                  "class",
                   "options"
                 ]
               }
@@ -11550,6 +11650,10 @@
               "type": "string",
               "description": "Task title / one-line description."
             },
+            "cure_repo": {
+              "type": "string",
+              "description": "For a fault (a broken CI job, a runner): the repo that holds the cure (owner/name or project folder). The card is born on that project, and the same fault reported again joins it."
+            },
             "description": {
               "type": "string",
               "description": "Optional longer body."
@@ -12380,7 +12484,7 @@
       },
       {
         "name": "ask_user_question",
-        "description": "Ask the HUMAN a multiple-choice question IN THIS CHAT and BLOCK until they answer — the reply comes back to you as this tool's result, no new user message. Use it when you need a decision to proceed (which approach, which option, yes/no with context) and want a clickable panel instead of a free-text prompt. Renders natively in the chat thread: each question shows its options as buttons plus an always-present 'Other' free-text. 1–4 questions per call, 2–4 options each. This is the in-chat panel — it is NOT the board quick-reply (that's comment_task with options). Prefer this over asking in prose when the answer is a choice.",
+        "description": "Ask the HUMAN a multiple-choice question IN THIS CHAT and BLOCK until they answer — the reply comes back to you as this tool's result, no new user message. Use it when you need a decision to proceed (which approach, which option, yes/no with context) and want a clickable panel instead of a free-text prompt. Renders natively in the chat thread: each question shows its options as buttons plus an always-present 'Other' free-text. 1–4 questions per call, 2–4 options each. This is the in-chat panel — it is NOT the board quick-reply (that's comment_task with options). Prefer this over asking in prose when the answer is a choice. Every question must be SELF-CONTAINED: the person may read only the panel, and text you wrote before the call may never appear in the chat. Never point at it («the four points», «the plan above»): write what you mean inside the question and its options.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -12392,7 +12496,20 @@
                 "properties": {
                   "question": {
                     "type": "string",
-                    "description": "The question text shown to the human."
+                    "description": "The question text shown to the human, self-contained: what is being decided, without referring to any text outside the panel."
+                  },
+                  "class": {
+                    "type": "string",
+                    "enum": [
+                      "visual",
+                      "money",
+                      "public",
+                      "people",
+                      "irreversible",
+                      "decision",
+                      "technical"
+                    ],
+                    "description": "Why this is the person's call: visual, money, public, people, irreversible, decision. `technical` (or nothing) is refused: decide it yourself, or ask the agent that owns the resource."
                   },
                   "header": {
                     "type": "string",
@@ -12454,6 +12571,7 @@
                 },
                 "required": [
                   "question",
+                  "class",
                   "options"
                 ]
               }
@@ -13867,6 +13985,10 @@
               "type": "string",
               "description": "Task title / one-line description."
             },
+            "cure_repo": {
+              "type": "string",
+              "description": "For a fault (a broken CI job, a runner): the repo that holds the cure (owner/name or project folder). The card is born on that project, and the same fault reported again joins it."
+            },
             "description": {
               "type": "string",
               "description": "Optional longer body."
@@ -14697,7 +14819,7 @@
       },
       {
         "name": "ask_user_question",
-        "description": "Ask the HUMAN a multiple-choice question IN THIS CHAT and BLOCK until they answer — the reply comes back to you as this tool's result, no new user message. Use it when you need a decision to proceed (which approach, which option, yes/no with context) and want a clickable panel instead of a free-text prompt. Renders natively in the chat thread: each question shows its options as buttons plus an always-present 'Other' free-text. 1–4 questions per call, 2–4 options each. This is the in-chat panel — it is NOT the board quick-reply (that's comment_task with options). Prefer this over asking in prose when the answer is a choice.",
+        "description": "Ask the HUMAN a multiple-choice question IN THIS CHAT and BLOCK until they answer — the reply comes back to you as this tool's result, no new user message. Use it when you need a decision to proceed (which approach, which option, yes/no with context) and want a clickable panel instead of a free-text prompt. Renders natively in the chat thread: each question shows its options as buttons plus an always-present 'Other' free-text. 1–4 questions per call, 2–4 options each. This is the in-chat panel — it is NOT the board quick-reply (that's comment_task with options). Prefer this over asking in prose when the answer is a choice. Every question must be SELF-CONTAINED: the person may read only the panel, and text you wrote before the call may never appear in the chat. Never point at it («the four points», «the plan above»): write what you mean inside the question and its options.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -14709,7 +14831,20 @@
                 "properties": {
                   "question": {
                     "type": "string",
-                    "description": "The question text shown to the human."
+                    "description": "The question text shown to the human, self-contained: what is being decided, without referring to any text outside the panel."
+                  },
+                  "class": {
+                    "type": "string",
+                    "enum": [
+                      "visual",
+                      "money",
+                      "public",
+                      "people",
+                      "irreversible",
+                      "decision",
+                      "technical"
+                    ],
+                    "description": "Why this is the person's call: visual, money, public, people, irreversible, decision. `technical` (or nothing) is refused: decide it yourself, or ask the agent that owns the resource."
                   },
                   "header": {
                     "type": "string",
@@ -14771,6 +14906,7 @@
                 },
                 "required": [
                   "question",
+                  "class",
                   "options"
                 ]
               }
