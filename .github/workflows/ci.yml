@@ -781,6 +781,16 @@ jobs:
         if: ${{ matrix.os == 'macos-latest' }}
         timeout-minutes: 5
         run: bun test server/lib/home-files-save.test.ts server/lib/home-files-copies.test.ts server/routes/home-files.loss-and-secrets.test.ts --timeout 60000
+      # A worktree born on APFS shares its blocks with the main checkout, and only a Mac can
+      # say so: the test asks the disk for the private size and is red without clones.
+      - name: Build the turn host (worktree birth on macOS)
+        if: ${{ matrix.os == 'macos-latest' }}
+        timeout-minutes: 5
+        uses: ./.github/actions/prepare-turn-host
+      - name: Worktree birth on APFS
+        if: ${{ matrix.os == 'macos-latest' }}
+        timeout-minutes: 5
+        run: bun test server/services/worktree-add.test.ts --timeout 60000
 
   # EVERY MEASUREMENT THAT IS NOT THE UNIT SUITE, STARTED WITH THE UNIT JOBS.
   #
