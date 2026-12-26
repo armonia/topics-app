@@ -7,7 +7,7 @@ use topics_server_core::js::iso_time;
 
 use super::js;
 use super::nocode::{judge_no_code, NoCodeDecision, NoCodeInput};
-use super::ports::{ReviewDoors, ReviewPolicy};
+use super::ports::{PrCi, ReviewDoors, ReviewPolicy};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -424,6 +424,15 @@ fn pass_on_card<D: ReviewDoors + ?Sized>(card: &ScheduledReviewCard, deps: &mut 
             return verdict(Outcome::Person, "the card carries a question");
         }
         return if deps.land(card) { verdict(Outcome::Landed, "the land was asked again") } else { verdict(Outcome::Held, "the land verdict still refuses") };
+    }
+
+    match deps.0.pr_ci(card) {
+        Some(PrCi::Red(name)) => {
+            let message = format!("{}. The pull request CI is red on `{}`: check `{name}`.\n\nFix it on your branch, commit, push and put the card back in review.", "Rimandata dal ripasso a orario", short(commit)); // allow-italian: the mark the bounce cap counts
+            return if deps.bounce(card, &message) { verdict(Outcome::Bounced, format!("pull request CI red: {name}")) } else { skipped() };
+        }
+        Some(PrCi::Held(why)) => return verdict(Outcome::Held, format!("pull request CI: {why}")),
+        None => {}
     }
 
     let report = deps.0.inspect(card, &files).unwrap_or_else(|why| InspectionReport::Unmeasured { why });

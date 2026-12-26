@@ -559,7 +559,7 @@ pub(crate) fn review_delivery_gate_now(
     call.ports.forget_delivery_memo(json!(task_id))?;
     call.ports.clear_checks_wait(json!(task_id))?;
     if !outcome.is_null() && !truthy(&outcome["ok"]) {
-        return Ok(Some(reply(&crate::call::object([("error", outcome.get("comment").cloned()), ("code", Some(json!("review_needs_green_checks")))]), 409)));
+        return Ok(Some(reply(&crate::call::object([("error", outcome.get("comment").cloned()), ("code", Some(outcome.get("code").cloned().unwrap_or_else(|| json!("review_needs_green_checks"))))]), 409)));
     }
     Ok(None)
 }

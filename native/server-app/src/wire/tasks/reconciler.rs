@@ -25,7 +25,7 @@ use topics_server_shared::shared::workflow;
 use topics_server_tasks::pure::comment_author;
 use topics_server_tasks::reconciler::{
     same_commit, BranchFact, CardFacts, ChecksFact, ChecksState, Fact, FactsPort, Holds, LandState, Policy, PrFact, PrState,
-    ReconcilerPass, ReviewFact, ReviewState, Status, TurnState, READ_TIMEOUT_MS,
+    ReconcilerPass, ReviewCi, ReviewFact, ReviewState, Status, TurnState, READ_TIMEOUT_MS,
 };
 use topics_server_core::step_owners;
 use topics_server_tasks::side::cards::workflow::read_workflow_rules;
@@ -34,6 +34,7 @@ use topics_server_tasks::ListTasksInput;
 use super::{date_ms, thread, Board};
 use crate::wire::capacity::ResourceBlock;
 use crate::wire::landing::LandingDesk;
+use crate::wire::review_ci::{read_review_ci, Asked};
 use crate::wire::shared::SharedPorts;
 use crate::App;
 
@@ -194,6 +195,23 @@ impl TopicsFacts {
     }
 }
 
+impl TopicsFacts {
+    fn review_ci(&self, t: &Value, project_id: &str, pr: &Fact<PrFact>) -> Option<ReviewCi> {
+        let Fact::Known(pr) = pr else { return None };
+        if pr.state == PrState::Merged {
+            return None;
+        }
+        let (commit, branch) = (filled(t, "deliveryCommit")?, filled(t, "deliveryBranch")?);
+        let repo = (self.0.repo_of)(text(t, "id").unwrap_or(""), project_id)?;
+        let since = filled(t, "reviewAt").and_then(date_ms).map(|ms| ms as i64);
+        let run = |argv: &[&str], cwd: &str| {
+            let (code, out, _) = (self.0.run)(argv, cwd);
+            (code, out)
+        };
+        Some(read_review_ci(&Asked { repo: &repo, branch, commit, since, now: js::now_ms() }, &run))
+    }
+}
+
 impl FactsPort for TopicsFacts {
     fn open_cards(&self, project_id: &str) -> Result<Vec<String>, String> {
         let input = ListTasksInput { scope: "project".into(), project_id: Some(project_id.to_string()), roots_only: Some(true), ..Default::default() };
@@ -262,6 +280,13 @@ impl FactsPort for TopicsFacts {
         let (branch, pr) = self.repo_facts(card_id, &t);
         let auto_merge = settings["dispatchAutoMerge"] == Value::Bool(true);
 
+        let review_required = (self.0.review_required)(&project_id)?;
+        let reviewed = review_of(&t);
+        // Asked only while a reviewer is about to start: GitHub is not polled for a card already reviewed.
+        let review_ci = (review_required && owners.owners.review.as_str() != "person" && reviewed.state == ReviewState::None)
+            .then(|| self.review_ci(&t, &project_id, &pr))
+            .flatten();
+
         Ok(Some(CardFacts {
             card_id: card_id.to_string(),
             status,
@@ -278,7 +303,7 @@ impl FactsPort for TopicsFacts {
             policy: Policy {
                 dispatch_on: settings["autoDispatch"] == Value::Bool(true) && settings["dispatchPaused"] != Value::Bool(true),
                 checks_declared: settings["reviewChecks"].as_array().is_some_and(|c| !c.is_empty()),
-                review_required: (self.0.review_required)(&project_id)?,
+                review_required,
                 // Where the AI does its part and then asks a person, no land of this server stands in for the yes.
                 merge_approved: intent != "no"
                     && intent != "ai_ask"
@@ -300,7 +325,8 @@ impl FactsPort for TopicsFacts {
             branch,
             pr,
             checks: Fact::Known(checks_of(&t)),
-            review: Fact::Known(review_of(&t)),
+            review_ci,
+            review: Fact::Known(reviewed),
             land: Fact::Known(if (self.0.land_pending)(card_id) || (review && text(&t, "stage") == Some("ci")) {
                 LandState::Queued
             } else {

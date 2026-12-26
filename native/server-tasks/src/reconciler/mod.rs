@@ -92,6 +92,19 @@ pub struct ReviewFact {
     pub commit: Option<String>,
 }
 
+/// The pull request CI of the delivered commit, as an automatic reviewer about
+/// to start sees it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReviewCi {
+    /// Green, no CI in the repository, or a state another step owns: the reviewer starts.
+    Go { conflict: bool },
+    /// No open pull request, or GitHub did not answer: the reviewer starts, and the card says so.
+    Unread,
+    Red { name: String },
+    Waiting { why: String },
+    Expired { why: String },
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Holds {
     /// A question only a person can answer.
@@ -149,6 +162,8 @@ pub struct CardFacts {
     pub pr: Fact<PrFact>,
     pub checks: Fact<ChecksFact>,
     pub review: Fact<ReviewFact>,
+    /// Read only while a reviewer is about to start; `None` = not asked.
+    pub review_ci: Option<ReviewCi>,
     pub land: Fact<LandState>,
 }
 

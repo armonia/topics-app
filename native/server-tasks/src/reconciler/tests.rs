@@ -44,6 +44,7 @@ fn card() -> CardFacts {
         pr: pr(PrState::Open, false),
         checks: checks(ChecksState::Pass, Some(C1), 1),
         review: review(ReviewState::Pass, Some(C1)),
+        review_ci: None,
         land: Fact::Known(LandState::Idle),
     }
 }
@@ -482,4 +483,23 @@ fn shadow_records_what_today_did_instead_and_a_step_nobody_takes_once() {
     let logged = r.ledger(|l| l.divergences("p").unwrap());
     assert_eq!((logged[0].divergence.kind, logged[0].divergence.today.as_str()), (DivergenceKind::TodayActed, "bounce"));
     assert!(r.performed().is_empty() && r.open_states().is_empty());
+}
+
+#[test]
+fn a_reviewer_starts_only_on_a_green_pull_request() {
+    let decided = |review_ci| {
+        let mut facts = card();
+        facts.policy.review_required = true;
+        facts.review = review(ReviewState::None, None);
+        facts.review_ci = review_ci;
+        decide(&facts, 0)
+    };
+    let step = |d: &Decision| match d {
+        Decision::Act { step, .. } => Some(*step),
+        _ => None,
+    };
+    assert_eq!(step(&decided(Some(ReviewCi::Go { conflict: false }))), Some(Step::Review));
+    assert_eq!(step(&decided(Some(ReviewCi::Red { name: "e2e".into() }))), Some(Step::Bounce));
+    assert!(matches!(decided(Some(ReviewCi::Waiting { why: "running".into() })), Decision::Wait { .. }));
+    assert_eq!(step(&decided(Some(ReviewCi::Expired { why: "stuck".into() }))), None);
 }
