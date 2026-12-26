@@ -139,6 +139,17 @@ async fn a_planted_delivery_green_on_github_is_measured_on_its_commit_and_lands(
     card.github("completed", "success", &[]);
 
     reconcile(&card.app).await;
+    card.until("measured", |c| value(&c.app, "SELECT checks_state FROM tasks WHERE id = 't1'").as_deref() == Some("pass")).await;
+    assert_eq!(status_of_card(&card.app), "review", "nobody has cleared it yet");
+    // What the reviewer writes when it clears the commit.
+    sql(
+        &card.app,
+        format!(
+            "UPDATE tasks SET checks_json = json_insert(checks_json, '$[#]', json('{{\"name\":\"Review\",\"cmd\":\"scheduled-review:{}\",\"ok\":true}}')) WHERE id = 't1';",
+            &card.commit[..8]
+        ),
+    );
+    blocking(&desk(&card.app), |desk| desk.sweep_auto_land()).await.unwrap();
     card.until("landed", |c| status_of_card(&c.app) == "done").await;
 
     // The CI let it in review with no measure here; the bar then ran on the delivered commit.
@@ -284,6 +295,7 @@ async fn a_planted_delivery_in_conflict_goes_back_before_review() {
     let folder = Folder::new("node-conflict");
     let card = planted(&folder, "true");
     commit(&card.repo, "card.txt", "somebody else\n");
+    on_github(&folder, &card.repo);
     card.github("completed", "success", &[]);
 
     reconcile(&card.app).await;
