@@ -260,8 +260,9 @@ impl World {
         let board = topics_server_tasks::pure::board_base::project_id_for_path(&path);
         let db = Connection::open(topics_server_db::database_file_path(&app.ctx.data_dir, false)).unwrap();
         db.execute("INSERT INTO projects (id, name, slug, path, created_at, updated_at) VALUES ('p', 'project', 'project', ?1, 'x', 'x')", [&path]).unwrap();
-        // The global switch of auto-dispatch.
-        db.execute_batch("INSERT OR IGNORE INTO app_settings (id) VALUES (1); UPDATE app_settings SET auto_dispatch = 1").unwrap();
+        // The global switch of auto-dispatch, and the lowest disk floor: how full
+        // the disk of the test runner is must not decide the test.
+        db.execute_batch("INSERT OR IGNORE INTO app_settings (id) VALUES (1); UPDATE app_settings SET auto_dispatch = 1, worktree_disk_floor_gb = 1").unwrap();
         db.execute(
             "INSERT INTO tasks (id, project_id, text, status, requires, created_at, updated_at) VALUES ('card', ?1, 'build it on linux', 'todo', ?2, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
             [board.as_str(), &json!(["os:linux", format!("tool:{NODE_TOOL}")]).to_string()],
