@@ -1,4 +1,4 @@
-/** «Elimina per sempre»: la voce di menu e la conferma. A fragment of its own: the catalogues sit near their size ceiling. */
+/** The delete-forever menu row and its confirmation. A fragment of its own: the catalogues sit near their size ceiling. */
 import type { Dict } from './i18n-types';
 
 const DELETE_CHAT_IT: Dict = {

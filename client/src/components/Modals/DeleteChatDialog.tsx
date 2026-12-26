@@ -23,7 +23,7 @@ export function DeleteChatDialog({ topic, onClose }: { topic: { id: string; name
     let live = true;
     void load(() => live);
     return () => { live = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- one survey per chat
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `load` is new on every render, the survey runs once per chat
   }, [topic.id]);
 
   const confirm = async () => {
