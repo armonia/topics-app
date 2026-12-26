@@ -10,6 +10,7 @@ use crate::App;
 
 mod backfill;
 mod browser;
+mod browser_open;
 pub(crate) mod card_wake;
 mod goals;
 mod outbound;

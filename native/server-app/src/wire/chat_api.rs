@@ -44,6 +44,7 @@ pub fn start(app: &Arc<App>) {
     turn::start(app);
 }
 
+pub(crate) use turn::mark_navigated;
 pub(crate) use topics::{archive_for_system, post_closed_work};
 
 /// A new id for a row of `messages` (`crypto.randomUUID`).

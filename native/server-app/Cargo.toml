@@ -61,3 +61,4 @@ topics-server-worktrees = { path = "../server-worktrees" }
 libc = "0.2"
 
 [dev-dependencies]
+futures-util = { version = "0.3", default-features = false }

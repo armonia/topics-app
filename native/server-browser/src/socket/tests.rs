@@ -13,7 +13,7 @@ use super::*;
 use crate::{Frame, FrameMetadata, Screencast};
 
 #[derive(Default)]
-struct Fake {
+pub(super) struct Fake {
     calls: Mutex<Vec<String>>,
     cast: Mutex<Vec<mpsc::Sender<Frame>>>,
 }
@@ -88,14 +88,14 @@ impl PaneBrowser for Fake {
     }
 }
 
-struct Peer {
-    socket: Arc<Socket>,
+pub(super) struct Peer {
+    pub(super) socket: Arc<Socket>,
     out: UnboundedReceiver<Out>,
 }
 
 impl Peer {
     /// Everything queued since the last call.
-    fn take(&mut self) -> Vec<Value> {
+    pub(super) fn take(&mut self) -> Vec<Value> {
         std::iter::from_fn(|| self.out.try_recv().ok())
             .filter_map(|m| match m {
                 Out::Text(t) => serde_json::from_str(&t).ok(),
@@ -110,14 +110,14 @@ fn types(frames: &[Value]) -> Vec<&str> {
     frames.iter().filter_map(|f| f["type"].as_str()).collect()
 }
 
-fn setup() -> (Arc<PaneHub>, Arc<Fake>) {
+pub(super) fn setup() -> (Arc<PaneHub>, Arc<Fake>) {
     let hub = PaneHub::new(StateStore::new(std::env::temp_dir().join(format!("topics-socket-{}", uuid()))), None);
     let fake = Arc::new(Fake::default());
     hub.attach(fake.clone());
     (hub, fake)
 }
 
-fn open_with(hub: &PaneHub, info: Upgrade) -> Peer {
+pub(super) fn open_with(hub: &PaneHub, info: Upgrade) -> Peer {
     let (tx, out) = mpsc::unbounded_channel();
     Peer { socket: hub.open(info, tx).expect("the hub is alive"), out }
 }
@@ -126,7 +126,7 @@ fn viewer(hub: &PaneHub, device: &str) -> Peer {
     open_with(hub, Upgrade { context: "c".into(), device_id: Some(device.into()), remote: true, ..Default::default() })
 }
 
-fn say(hub: &PaneHub, peer: &Peer, frame: Value) {
+pub(super) fn say(hub: &PaneHub, peer: &Peer, frame: Value) {
     hub.message(&peer.socket, frame.to_string().as_bytes());
 }
 
@@ -136,7 +136,7 @@ fn executor(hub: &PaneHub) -> Peer {
     pane
 }
 
-async fn pass(ms: u64) {
+pub(super) async fn pass(ms: u64) {
     tokio::time::sleep(Duration::from_millis(ms)).await;
 }
 

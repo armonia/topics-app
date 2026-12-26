@@ -50,6 +50,11 @@ impl PaneHub {
             }
             return;
         }
+        if raw["type"] == "release_native_executor" {
+            // Let go on purpose: nothing to wait for.
+            self.delegates.unregister(&context, Some(socket.n));
+            return;
+        }
         if raw["type"] == "browser_op_result" && raw["opId"].is_string() {
             self.delegates.resolve_op(&raw, socket.n);
             return;
