@@ -130,6 +130,8 @@ export type LandSkipCode =
   | "no-branch"
   /** Il branch non esiste più o non è confrontabile con l'integrazione. */
   | "branch-missing"
+  /** The integration branch exists neither locally nor on origin: nothing to compare the card with. Not the card's fault. */
+  | "main-missing"
   /** La card DICHIARA un ramo, ma non si trova il checkout del suo progetto: il ramo resta fuori da main. */
   | "repo-unresolved"
   /** Non si sa QUALI commit siano della card: la sottrazione non ha risposto, o ha risposto vuoto. */
@@ -234,7 +236,7 @@ const REBASE_INSTRUCTION =
   "Il land del tuo branch su main non è riuscito: dal ramo non si riesce a isolare il lavoro di questa card " +
   "(porta anche commit che non sono suoi, o non se ne distingue nessuno). Rifai la BASE del tuo ramo sul main " +
   "aggiornato (`git rebase main`: il tronco è il main LOCALE, perché è lì che il land fonde, e il land ci porta " +
-  "dentro `origin/main` da solo prima di toccare il tuo ramo), NON un merge di main dentro il ramo: dopo la rebase " +
+  "dentro `origin/main` da solo prima di toccare il tuo ramo; se il repo non ha `main` in locale: `git fetch origin main && git rebase origin/main`), NON un merge di main dentro il ramo: dopo la rebase " +
   "il ramo deve portare SOLO i tuoi commit. Poi rimetti in review con update_task(status=\"review\"). " +
   "Resta vietato toccare main: niente push, niente merge verso main.";
 
@@ -324,6 +326,8 @@ export function landFallout(
       return { status: "review", reason: "il worktree su cui atterrare non si è potuto creare" };
     case "merge-failed":
       return { status: "review", reason: "git non ha completato il merge, senza file in conflitto: il motivo è nel commento" };
+    case "main-missing":
+      return { status: "review", reason: "il ramo principale non esiste né in locale né su origin" };
     case "base-diverged":
       return { status: "review", reason: "origin/main non si fonde col main locale: va riconciliato a mano prima del land" };
     case "realign-blocked":
@@ -1296,6 +1300,16 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     return `il land non ha trovato niente da portare, ma il commit consegnato \`${sha.slice(0, 8)}\` non è su ${mainRef}: niente è atterrato, e la card non si accetta così`;
   }
 
+  /**
+   * The ref "is it on main?" is asked of: the local integration branch, or
+   * `origin/<branch>` in a checkout that has no local one (a repo that only
+   * merges through pull requests). Only a definite "no such ref" switches.
+   */
+  async function comparableMain(repo: string, branch: string): Promise<string> {
+    const local = await runGit(repo, ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`]);
+    return local.code === 1 ? `origin/${branch}` : branch;
+  }
+
   async function tryMerge(taskId: string, title: string, delivery?: DeliverySnapshot): Promise<AutoMergeResult> {
     // A node round that came back with nothing planted and no commit: whatever
     // branch this checkout holds is an earlier round, or none exists at all.
@@ -1313,7 +1327,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
       const sha = delivery?.commit?.trim();
       const repo = declared?.repoPath?.trim();
       if (choice.code === "no-branch" && sha) {
-        const missing = repo ? await notOnMain(repo, sha, deps.defaultBranchOf?.(repo) ?? "main", declared?.branch?.trim() || delivery?.branch?.trim() || undefined) : `il checkout del progetto non si trova, quindi non so se il commit \`${sha.slice(0, 8)}\` sia su main`;
+        const missing = repo ? await notOnMain(repo, sha, await comparableMain(repo, deps.defaultBranchOf?.(repo) ?? "main"), declared?.branch?.trim() || delivery?.branch?.trim() || undefined) : `il checkout del progetto non si trova, quindi non so se il commit \`${sha.slice(0, 8)}\` sia su main`;
         if (missing) return { status: "skipped", code: "not-on-main", reason: missing };
       }
       return { status: "skipped", code: choice.code, reason: choice.reason };
@@ -1322,6 +1336,9 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     const { repoPath, defaultBranch } = target;
     /** What the branch is compared with: `origin/main` (`resolveLandingBaseFresh`, refused when stale). `defaultBranch` is where the result lands. */
     let base = defaultBranch;
+    /** What "already on main" is asked of: `defaultBranch`, or `base` when this checkout has no local one. */
+    let mainRef = defaultBranch;
+    let hasLocalMain = true;
 
     // Riempiti da `resolveLanding` prima di qualunque merge: `branch` è il ramo
     // che si pubblica davvero, `drift` la frase da mettere nel thread.
@@ -1334,8 +1351,8 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     /** Every "nothing to land" answer, which accepts the card: refused while the delivered commit is not on main. */
     async function nothingToLand(): Promise<AutoMergeResult> {
       const sha = delivery?.commit?.trim() ?? "";
-      const missing = sha ? await notOnMain(repoPath, sha, defaultBranch, branch) : null;
-      const onMain = missing ? await contentProof(runGit, repoPath, sha, defaultBranch, taskId) : null;
+      const missing = sha ? await notOnMain(repoPath, sha, mainRef, branch) : null;
+      const onMain = missing ? await contentProof(runGit, repoPath, sha, mainRef, taskId) : null;
       return missing && !onMain ? { status: "skipped", code: "not-on-main", reason: missing } : { status: "nothing", branch, deliveryDrift: drift, ...(onMain && { onMain }) };
     }
 
@@ -1423,7 +1440,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     // inesistente. Costo letto sul posto: 18 turni di agente, $27,50, spesi a
     // rifare lavoro gia' su main. Un cancello che scatta sempre non protegge:
     // si aggira.
-    const migrationCollision = () => migrationNumberCollision(runGit, repoPath, branch, defaultBranch);
+    const migrationCollision = () => migrationNumberCollision(runGit, repoPath, branch, mainRef);
 
     /**
      * The FOREIGN commits - reachable from another local branch - that are NOT
@@ -1459,13 +1476,13 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
     const FOREIGN_PROBE_CAP = 200;
     const MAIN_FINGERPRINT_CAP = 400;
     async function foreignNotOnMain(cwd: string, own: { others: string[] }): Promise<string[] | null> {
-      const all = await runGit(cwd, ["rev-list", "--reverse", "--no-merges", `${defaultBranch}..${branch}`]);
+      const all = await runGit(cwd, ["rev-list", "--reverse", "--no-merges", `${mainRef}..${branch}`]);
       // Exclusions via stdin: a thousand branches overflow argv on Windows.
       const mine = own.others.length
-        ? await runGit(cwd, ["rev-list", "--no-merges", `${defaultBranch}..${branch}`, "--stdin"], {
+        ? await runGit(cwd, ["rev-list", "--no-merges", `${mainRef}..${branch}`, "--stdin"], {
             stdin: excludeStdin(own.others),
           })
-        : await runGit(cwd, ["rev-list", "--no-merges", `${defaultBranch}..${branch}`]);
+        : await runGit(cwd, ["rev-list", "--no-merges", `${mainRef}..${branch}`]);
       if (all.code !== 0 || mine.code !== 0) return null;
       const ownSet = new Set(mine.stdout.split("\n").map((s) => s.trim()).filter(Boolean));
       const foreign = all.stdout.split("\n").map((s) => s.trim()).filter((s) => s && !ownSet.has(s));
@@ -1474,9 +1491,9 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
 
       // 1. Fingerprints of what main gained since the oldest foreign commit left it.
       const onMain = new Set<string>();
-      const base = await runGit(cwd, ["merge-base", defaultBranch, foreign[0]!]);
+      const base = await runGit(cwd, ["merge-base", mainRef, foreign[0]!]);
       if (base.code === 0 && base.stdout.trim()) {
-        const since = await runGit(cwd, ["rev-list", "--no-merges", `${base.stdout.trim()}..${defaultBranch}`]);
+        const since = await runGit(cwd, ["rev-list", "--no-merges", `${base.stdout.trim()}..${mainRef}`]);
         const shas = since.code === 0 ? since.stdout.split("\n").map((s) => s.trim()).filter(Boolean) : [];
         if (shas.length <= MAIN_FINGERPRINT_CAP) {
           for (const sha of shas) {
@@ -1499,7 +1516,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
         if (r.code !== 0 || staged === null || staged.code !== 0) missing.push(sha);
       }
       if (missing.length === 0) {
-        log(`[automerge] ${taskId}: ${foreign.length} foreign commit(s) on '${branch}' are already on '${defaultBranch}' (${byPatch} by patch, ${foreign.length - byPatch} by content): plain merge`);
+        log(`[automerge] ${taskId}: ${foreign.length} foreign commit(s) on '${branch}' are already on '${mainRef}' (${byPatch} by patch, ${foreign.length - byPatch} by content): plain merge`);
       }
       return missing;
     }
@@ -1582,6 +1599,17 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
               `i commit di '${defaultBranch}' non ancora visti sembrerebbero di '${branch}'. Non giudico il ramo: riprovo al prossimo giro`,
           };
         }
+        hasLocalMain = (await comparableMain(repoPath, defaultBranch)) === defaultBranch;
+        if (!hasLocalMain) {
+          // `base` is still the bare name when origin has no such branch either.
+          if (base === defaultBranch) {
+            return {
+              status: "skipped", code: "main-missing",
+              reason: `il ramo principale '${defaultBranch}' non esiste né in locale né su origin: non ho niente con cui confrontare '${branch}'`,
+            };
+          }
+          mainRef = base;
+        }
         const head = await runGit(repoPath, ["symbolic-ref", "--short", "-q", "HEAD"]);
         const cur = head.stdout.trim();
 
@@ -1640,7 +1668,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
         // Does the branch exist and have commits main doesn't? (Refs are shared
         // across every worktree, so this reads the same from the shared checkout.)
         // "To land" = neither on origin/main nor on the local main (a land not yet published).
-        let ahead = await runGit(repoPath, ["rev-list", "--count", `${base}..${branch}`, `^${defaultBranch}`]);
+        let ahead = await runGit(repoPath, ["rev-list", "--count", `${base}..${branch}`, `^${mainRef}`]);
         if (ahead.code !== 0) {
           // Il ramo non c'è più, e NON vuol dire che il lavoro non sia atterrato:
           // dopo un land riuscito il ramo viene POTATO. Da quel momento ogni
@@ -1696,12 +1724,12 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
            * elenca e non ne ha bisogno. */
           const sha = delivery?.commit?.trim();
           if (sha) {
-            if ((await commitIsIn(repoPath, sha, defaultBranch, { runGit })) === true) {
+            if ((await commitIsIn(repoPath, sha, mainRef, { runGit })) === true) {
               return nothingToLand();
             }
             const toccati = await runGit(repoPath, ["diff", "--name-only", `${sha}^`, sha]);
             const visti = toccati.code === 0 && toccati.stdout.trim().length > 0;
-            if (visti && (await commitStatusFromRepo(repoPath, sha, defaultBranch, runGit)) === "merged") {
+            if (visti && (await commitStatusFromRepo(repoPath, sha, mainRef, runGit)) === "merged") {
               return nothingToLand();
             }
           }
@@ -1726,7 +1754,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
           // lavoro successivo sarebbe raggiungibile. La stessa funzione che usa
           // il drawer per mostrare il diff di un land, non una seconda copia
           // della regola.
-          if ((await landedMergeRange(repoPath, taskId, { runGit, mainRef: defaultBranch })) !== null) {
+          if ((await landedMergeRange(repoPath, taskId, { runGit, mainRef })) !== null) {
             return nothingToLand();
           }
           /* LA TERZA PROVA: il TITOLO della card fra i soggetti di main.
@@ -1758,13 +1786,13 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
           const titolo = (title ?? "").trim();
           if (titolo) {
             const perTitle = await runGit(repoPath, [
-              "log", defaultBranch, "-n", "1", "-F", `--grep=${titolo}`, "--format=%H",
+              "log", mainRef, "-n", "1", "-F", `--grep=${titolo}`, "--format=%H",
             ]);
             if (perTitle.code === 0 && perTitle.stdout.trim()) {
               return nothingToLand();
             }
           }
-          return { status: "skipped", code: "branch-missing", reason: `branch '${branch}' non trovato o non confrontabile con '${defaultBranch}'` };
+          return { status: "skipped", code: "branch-missing", reason: `branch '${branch}' non trovato o non confrontabile con '${mainRef}'` };
         }
         if (ahead.stdout.trim() === "0") {
           return nothingToLand();
@@ -1774,8 +1802,8 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
         // so `ahead` is > 0 even though main already holds the same content. If
         // every real file the branch changed is identical on main there is
         // nothing to land; stop before touching the (possibly dirty) checkout.
-        if (await branchContentIsOnMain(repoPath, branch, defaultBranch, runGit)) {
-          console.log(`[task-automerge] ${branch}: content already on ${defaultBranch} (squash-merged), nothing to land`);
+        if (await branchContentIsOnMain(repoPath, branch, mainRef, runGit)) {
+          console.log(`[task-automerge] ${branch}: content already on ${mainRef} (squash-merged), nothing to land`);
           return nothingToLand();
         }
         // The same squash, after which main kept editing those files: the tip no longer
@@ -1808,7 +1836,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
           // commits origin has not seen. A branch that has `origin/main` but not
           // that tip was measured on a tree that is not the one that lands.
           let behind: string | null = null;
-          for (const tipRef of new Set([base, defaultBranch])) {
+          for (const tipRef of new Set([base, mainRef])) {
             const upToDate = await runGit(repoPath, ["merge-base", "--is-ancestor", tipRef, branch]);
             if (upToDate.code !== 0) { behind = tipRef; break; }
           }
@@ -1821,15 +1849,17 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
             };
           }
         }
-        const realign = await realignOnMain();
+        // With no local main only the pull request merges, and it merges the head GitHub
+        // has: a realign commit made here would never reach it.
+        const realign = hasLocalMain ? await realignOnMain() : null;
         if (realign) return realign;
         if (realigned) {
           // Il ramo si è mosso: tutto ciò che segue deve contare i commit di
           // ADESSO. Senza questa riletura i cancelli girerebbero sulla misura
           // precedente al merge, cioè su un ramo che non esiste più.
-          ahead = await runGit(repoPath, ["rev-list", "--count", `${base}..${branch}`, `^${defaultBranch}`]);
+          ahead = await runGit(repoPath, ["rev-list", "--count", `${base}..${branch}`, `^${mainRef}`]);
           if (ahead.code !== 0) {
-            return { status: "skipped", code: "branch-missing", reason: `branch '${branch}' non più confrontabile con '${defaultBranch}' dopo il riallineamento` };
+            return { status: "skipped", code: "branch-missing", reason: `branch '${branch}' non più confrontabile con '${mainRef}' dopo il riallineamento` };
           }
         }
 
@@ -2026,6 +2056,8 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
           | { ok: false; reason: string; waiting?: boolean; note?: string; code?: LandSkipCode };
         async function mergeBranchHere(cwd: string): Promise<{ ok: true; viaPr?: boolean } | MergeRefusal> {
           const tip = pinnedSha ?? (await runGit(cwd, ["rev-parse", "--verify", `${branch}^{commit}`])).stdout.trim();
+          /** Why GitHub did not merge a pull request, said when there is no local merge to fall back on. */
+          let prMiss = "nessuna pull request del ramo che GitHub possa unire così com'è";
           if (tip) {
             // GitHub writes this merge commit, so the repo's pre-push never sees it: ask the hook first.
             const refused = await mergeMessageRefused(cwd, tip, mergeMsg).catch(() => true);
@@ -2060,9 +2092,19 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
               if (viaPr.noLocalMerge) return { ok: false, reason: viaPr.reason, ...(viaPr.ownRed ? { code: "merge-group-red" as const } : {}) };
               // Only a real conflict reported by GitHub stops the land; any other refusal (a repo setting, gh answering oddly) falls back to the local merge.
               if (GITHUB_CONFLICT.test(viaPr.reason)) return { ok: false, reason: viaPr.reason };
+              prMiss = viaPr.reason.slice(0, 200);
               realigned = `GitHub did not take the pull request (${viaPr.reason.slice(0, 200)}), so the land merged locally and main will rerun the CI`;
             }
             // "no-pr", "head-differs", "base-differs", "main-ahead" or a refusal: nothing GitHub can merge as is, fall through to the local merge.
+          }
+          // No local main: this repo is not merged here, and creating the branch to merge
+          // onto it would publish nothing. The card waits for its pull request.
+          if (!hasLocalMain) {
+            return {
+              ok: false, waiting: true,
+              reason: `il checkout non ha '${defaultBranch}' in locale e '${branch}' porta commit che non sono su '${base}' (${prMiss}): ` +
+                "si unisce solo dalla sua pull request. Uniscila, poi premi di nuovo «Landa su main»",
+            };
           }
           const merge = await runGit(cwd, ["merge", "--no-ff", "-m", mergeMsg, mergeRef()]);
           if (merge.code === 0) return { ok: true };
@@ -2228,7 +2270,8 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
         const wtPath = join(scratchDir("land"), scratchId(repoPath));
         // Clear any leftover from a previous crashed land before re-adding.
         await discardWorktree(runGit, repoPath, wtPath);
-        const add = await runGit(repoPath, ["worktree", "add", wtPath, defaultBranch]);
+        // `worktree add <path> main` would CREATE a missing local main from origin's: detach instead.
+        const add = await runGit(repoPath, hasLocalMain ? ["worktree", "add", wtPath, defaultBranch] : ["worktree", "add", "--detach", wtPath, base]);
         if (add.code !== 0) {
           return { status: "skipped", code: "worktree-add-failed", reason: `impossibile creare il worktree di land su '${defaultBranch}': ${(add.stderr || add.stdout).trim().slice(-200) || "git worktree add fallito"}` };
         }

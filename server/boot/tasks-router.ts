@@ -17,7 +17,7 @@ import { branchInMain, commitInMain, releasedDeliverySafe } from "./released-del
 import { listRepoWorktrees } from "../services/worktree-owner";
 import { folderTrash } from "../services/topics-trash";
 import { killAgentProcessTree } from "../lib/kill-agent-tree";
-import { integrationBranchSync } from "../services/integration-branch";
+import { integrationBranchSync, landedRefSync } from "../services/integration-branch";
 import { branchStatusFromRepo, commitIsAncestor, publishedMainRef, resolveCommit } from "../services/branch-status";
 import { commitOutsideMain } from "../services/branch-outside-main";
 import { carriedByMain } from "../services/reconciler-topics-carried";
@@ -327,7 +327,7 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
     // `main` di quel checkout, riletto da git dopo il merge. `defaultBranch` è
     // "main" ovunque qui (vedi `resolveTaskMerge` sopra), quindi la domanda è
     // esattamente quella che il land ha provato a rendere vera.
-    confirmLandedOnMain: (repoPath, commit) => commitIsAncestor(repoPath, commit, integrationBranchSync(repoPath)),
+    confirmLandedOnMain: (repoPath, commit) => commitIsAncestor(repoPath, commit, landedRefSync(repoPath)),
     // THE SAME THREE QUESTIONS THE AUDIT ASKS (`landing-audit-pass.ts`), here
     // asked BEFORE the merge, on a card the unmeasured-delivery gate would
     // otherwise block forever: is the commit already an ancestor of the

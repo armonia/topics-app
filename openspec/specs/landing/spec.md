@@ -255,6 +255,11 @@ fuso con `--no-ff` come un ramo pulito.
 - **THEN** l'esito SHALL essere `skipped` con le ultime righe dette da git, non `conflict`
 - **AND** se invece restano file non fusi, l'esito SHALL essere `conflict` e nominarli, letti PRIMA di `merge --abort`
 
+#### Scenario: il checkout non ha `main` in locale
+- **GIVEN** un checkout con `origin/main` e senza `main` locale, e un ramo di card con commit che `origin/main` non ha
+- **THEN** il land SHALL confrontare il ramo con `origin/main` e unirlo solo dalla sua pull request: NON SHALL creare un `main` locale né fondere in locale
+- **AND** se la pull request non si può unire la card SHALL restare dov'è, in attesa, senza tornare in review
+
 #### Scenario: conflitto solo su una baseline generata
 - **GIVEN** un riallineamento il cui UNICO conflitto sta in una baseline scritta da uno script (bloat, identificatori, commenti)
 - **THEN** il land SHALL risolverla da sé: la copia di `main`, poi lo script che la scrive rieseguito nel ramo
