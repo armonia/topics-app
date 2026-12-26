@@ -1,4 +1,5 @@
 /**
+ * @covers RUSTSRV-05
  * The Rust scheduled review against Bun's own code, on the same inputs. The
  * rules owned by other cards (places, approvals, authors, the board's words)
  * are answered by Bun's functions and handed to the Rust side as tables.
@@ -29,6 +30,7 @@ import { ALWAYS_PERSON_CLASSES, asksOnlyApproval } from "../../shared/workflow";
 import { newestClaudeId } from "../../server/providers/native/model-catalog";
 import { spawn } from "node:child_process";
 import { DRIVER } from "./driver";
+import { gitEnv } from "../../tests/setup/bun-test-preload";
 
 /**
  * The driver's client, here because answers carry raw U+2028 (as
@@ -353,7 +355,7 @@ test("the dry replay", async () => {
 }, 120_000);
 
 const git = (cwd: string, ...args: string[]) => {
-  const r = Bun.spawnSync(["git", "-C", cwd, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...args]);
+  const r = Bun.spawnSync(["git", "-C", cwd, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...args], { env: gitEnv() });
   if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
   return r.stdout.toString().trim();
 };
@@ -370,8 +372,8 @@ function commit(repo: string, files: Record<string, string>, message: string): s
 function fixture() {
   const origin = join(root, "origin.git"), repo = join(root, "repo");
   mkdirSync(origin, { recursive: true });
-  Bun.spawnSync(["git", "init", "-q", "--bare", "-b", "main", origin]);
-  Bun.spawnSync(["git", "clone", "-q", origin, repo]);
+  Bun.spawnSync(["git", "init", "-q", "--bare", "-b", "main", origin], { env: gitEnv() });
+  Bun.spawnSync(["git", "clone", "-q", origin, repo], { env: gitEnv() });
   git(repo, "checkout", "-q", "-B", "main");
   const merged = commit(repo, { "a.txt": "one\n", ".gitignore": "node_modules\n" }, "base");
   git(repo, "push", "-q", "origin", "main");

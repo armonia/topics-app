@@ -52,6 +52,7 @@ import { startDevBundleReload } from "../../server/lib/dev-bundle-reload";
 import { clearReloadDeferred, touchReloadDeferred } from "../../server/lib/reload-deferred";
 import { applyCleanup } from "../../server/lib/media-cleanup";
 import { startDriver } from "./driver_housekeeping";
+import { gitEnv } from "../../tests/setup/bun-test-preload";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "parity-housekeeping-")));
 process.env.TZ = "UTC";
@@ -354,7 +355,7 @@ describe("own ignored files", () => {
     const base = dir();
     const main = join(base, "main");
     const worktree = join(base, "wt");
-    const git = (cwd: string, ...args: string[]) => spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8" });
+    const git = (cwd: string, ...args: string[]) => spawnSync("git", ["-C", cwd, ...args], { env: gitEnv(), encoding: "utf8" });
     mkdirSync(worktree, { recursive: true });
     mkdirSync(main, { recursive: true });
     git(worktree, "init", "-q");
@@ -1128,7 +1129,7 @@ describe("the cases of Bun's own tests: the rest", () => {
     }
     for (const files of [{ "build/out.js": "x", "build/.env": "SECRET=1\n", "node_modules/a/i.js": "x" }, { ".cache/x.sqlite": "db" }, { "node_modules/a/i.js": "x", "build/out.js": "x" }]) {
       const repo = dir();
-      spawnSync("git", ["-C", repo, "init", "-q"]);
+      spawnSync("git", ["-C", repo, "init", "-q"], { env: gitEnv() });
       write(join(repo, ".gitignore"), "build/\nnode_modules/\n.cache/\n");
       for (const [name, body] of Object.entries(files)) write(join(repo, name), body);
       expect(await driver.call("ownIgnored", { worktree: repo, main: null })).toMatchObject({ result: await findOwnIgnoredFile(repo, null) });

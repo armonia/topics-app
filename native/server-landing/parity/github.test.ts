@@ -32,6 +32,7 @@ import { createPersonOkLand } from "../../../server/services/person-ok-land";
 import { citedFiles, failLinesOf, sameRedGate, sameRedRefusal } from "../../../server/services/same-red-redelivery";
 import { isMergeWaitAfterFailedLand, MERGE_WAIT_REFUSED } from "../../../server/lib/wait-after-failed-land";
 import { dice, Script, sorted, startDriver, type Json } from "./github-driver";
+import { gitEnv } from "../../../tests/setup/bun-test-preload";
 
 // Thousands of cases per test, each a round trip to the driver: five seconds are not enough.
 setDefaultTimeout(300_000);
@@ -504,7 +505,7 @@ test("the last look before the merge", async () => {
   const pinned = git(repo, "rev-parse", "HEAD");
   for (const branch of ["main", "nowhere"]) for (const sha of [pinned, O]) for (const wanted of [null, ok(null), ok(""), ok("archived"), err("db is locked")] as Json[]) {
     const bun = await lastLook({
-      runGit: async (cwd, args) => { const r = Bun.spawnSync(["git", "-C", cwd, ...args]); return { code: r.exitCode, stdout: r.stdout.toString() }; }, cwd: repo, branch, pinned: sha,
+      runGit: async (cwd, args) => { const r = Bun.spawnSync(["git", "-C", cwd, ...args], { env: gitEnv() }); return { code: r.exitCode, stdout: r.stdout.toString() }; }, cwd: repo, branch, pinned: sha,
       ...(wanted ? { beforeMerge: async () => { if (!wanted.ok) throw new Error(wanted.error); return wanted.value; } } : {}),
     });
     expect(await driver.ask({ op: "lastLook", repo, branch, pinned: sha, wanted })).toEqual(bun as Json);
@@ -583,7 +584,7 @@ test("the visual proof of a node delivery, on real worktrees", async () => {
         const s = new Script(script), lending = createWorktreeLending();
         const prover = createNodeProver({
           repoPathOf: () => repo, root: scratch, floorBlock: () => { s.calls.push(["floor"]); return s.next("floor"); }, touchesUi: () => script.touches, lend: lending.lend, abortSettled: async () => {},
-          runGit: async (cwd, args) => { const r = Bun.spawnSync(["git", "-C", cwd, ...args]); return { code: r.exitCode, stdout: r.stdout.toString(), stderr: r.stderr.toString() } as Json; },
+          runGit: async (cwd, args) => { const r = Bun.spawnSync(["git", "-C", cwd, ...args], { env: gitEnv() }); return { code: r.exitCode, stdout: r.stdout.toString(), stderr: r.stderr.toString() } as Json; },
           prepare: async (t) => {
             s.calls.push(["prepare"]);
             const cwd = lending.resolve(t, null)!.absPath;
@@ -596,7 +597,7 @@ test("the visual proof of a node delivery, on real worktrees", async () => {
         }, { floorWaitMs: 1, floorPollMs: 1 });
         answer = { tip: await prover.prove({ taskId: "0123456789", projectId: "p", branch: "topics/card" }), calls: s.calls };
       }
-      const log = Bun.spawnSync(["git", "log", "--format=%s", "topics/card", "--"], { cwd: repo }).stdout.toString();
+      const log = Bun.spawnSync(["git", "log", "--format=%s", "topics/card", "--"], { env: gitEnv(), cwd: repo }).stdout.toString();
       got.push({ tip: answer.tip === null ? null : answer.tip === git(repo, "rev-parse", "topics/card"), calls: answer.calls, log, trees: git(repo, "worktree", "list").split("\n").length });
     }
     expect({ n, ...got[1] }).toEqual({ n, ...got[0] });

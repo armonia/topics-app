@@ -1,3 +1,4 @@
+/** @covers RUSTSRV-05 */
 import { afterAll, describe, expect, test } from "bun:test";
 import { startDriver } from "./driver-guard";
 import { dumpParse } from "./parity-guard-dump";
@@ -17,6 +18,7 @@ import { scratchId } from "../../server/services/worktree-scratch";
 import { rmGuardRefusal } from "../../server/providers/native/rm-guard";
 import { killGuardReason } from "../../server/providers/native/kill-guard";
 import { liveCheckoutRefusal } from "../../server/lib/live-checkout-branch-guard";
+import { gitEnv } from "../../tests/setup/bun-test-preload";
 
 const driver = startDriver();
 afterAll(() => driver.stop());
@@ -220,7 +222,7 @@ describe("the rest of the guard files", () => {
   });
 
   test("the chat bound to the production checkout gets one of its own", async () => {
-    const git = (cwd: string, ...args: string[]) => Bun.spawnSync(["git", "-C", cwd, "-c", "user.email=t@t", "-c", "user.name=t", "-c", "core.hooksPath=/dev/null", ...args]);
+    const git = (cwd: string, ...args: string[]) => Bun.spawnSync(["git", "-C", cwd, "-c", "user.email=t@t", "-c", "user.name=t", "-c", "core.hooksPath=/dev/null", ...args], { env: gitEnv() });
     const sides = ["ts", "rs"].map((side) => {
       const prod = join(fx.base, `iso-${side}`);
       mkdirSync(prod);

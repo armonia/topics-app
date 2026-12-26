@@ -1,4 +1,5 @@
 /**
+ * @covers RUSTSRV-05
  * Group g1 of the shared crate, Rust against Bun: the same inputs into both.
  *
  *   bun test ./parity/g1.test.ts     (from native/server-shared)

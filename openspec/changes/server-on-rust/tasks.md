@@ -38,9 +38,8 @@ tengono lo stato in memoria, contengono dispatcher e migrazioni.
 | libreria, parità con Bun, CI | circa 20 minuti, compilazioni comprese |
 | in tutto | circa 30 minuti di un agente, una card |
 
-Non misurato: l'aggancio al server Rust (rotte servite dal front, spegnimento da
-impostazione, `load.ts`, contratto via HTTP sul server Rust), che aspetta lo
-scheletro di S1.
+Misurati dopo, sull'aggancio al server Rust: `load.ts` e il contratto via HTTP
+(sotto S3). Il tempo dell'aggancio non è stato misurato.
 
 La regola di prima era una card ogni circa 4.000 righe più una per i casi di
 contratto. Su S3 contratto e traduzione sono stati in **una** card da 4.461
@@ -135,6 +134,62 @@ e 370 di test; circa un'ora e mezza di una sessione di agente, più circa un'ora
       Restano in Bun: `ai-commit-message`, `branches`, `open`, `readable-view`,
       `tool-phrase`, `disk-space`, `media-cleanup` e i file di contesto, che
       leggono il database o chiamano un modello.
+
+- [x] `files.test.ts` sul server Rust **senza Bun** (`TOPICS_RUST_SOLO=1`):
+      182 casi su 182, e in CI è un cancello (job `contract (without-bun)`).
+      Coperte le 48 rotte di `files_slice.rs`, compresa
+      `GET /api/media-cleanup/removed`, che non aveva un caso. Passano anche le
+      rotte elencate sopra come rimaste in Bun: senza Bun le serve il cablaggio
+      del server intero, quindi nessun caso è escluso.
+- [x] `load.ts` su Bun e su Rust, numeri qui sotto.
+- [ ] `git status` via HTTP non più lento di Bun: oggi il p95 è peggiore. Bun
+      tiene lo stato in cache 5 minuti quando i due watcher sono attivi
+      (`server/lib/git-status-cache.ts`), la libreria sempre 5 secondi
+      (`STATUS_TTL`, `native/server-files/src/git.rs`): sul clone di prova ogni
+      ricalcolo costa circa 560 ms, 3 chiamate su 20 distanti circa 5 s l'una
+      dall'altra; su Bun è lenta solo la prima.
+
+**Carico di S3** (26/12, container Linux x64 a 4 core, Bun 1.4.5, due giri per
+lato, `load.ts` tutte le fasi col client web). Lato Bun: nessuna variabile. Lato
+Rust: `TOPICS_RUST_FRONT=1 TOPICS_RUST_GATE=1 TOPICS_RUST_SLICES=files`, Bun
+resta dietro per tutto il resto. Il cancello è necessario: spento, la guardia
+rimanda a Bun ogni `/api/files` e `/api/git`. Nella fase «files and git» del lato
+Rust Bun ha visto 1 richiesta a `/api/files` e 1 a `git/status` (la richiesta di
+accendere il watcher) e nessuna a `branches`, `log`, `diff`: ha risposto Rust.
+
+ms visti dal chiamante, p50 / p95 (giro 1; giro 2):
+
+| rotta | n | Bun | Rust |
+| --- | --- | --- | --- |
+| `/api/files` | 20 | 1,71 / 2,67; 1,52 / 3,70 | 1,16 / 6,57; 1,18 / 6,15 |
+| `/api/git/status` | 20 | 0,78 / 1,61; 0,67 / 1,01 | 0,63 / 277; 0,56 / 349 |
+| `/api/git/branches` | 20 | 3,80 / 4,49; 3,10 / 3,90 | 3,37 / 3,57; 3,36 / 3,68 |
+| `/api/git/log` | 20 | 6,42 / 7,19; 4,87 / 5,94 | 6,05 / 7,94; 5,66 / 6,40 |
+| `/api/git/diff` | 20 | 8,18 / 9,69; 6,14 / 8,13 | 7,74 / 8,99; 7,25 / 8,21 |
+| dispositivo appaiato: `/api/auth/session` | 400 | 0,96 / 1,36; 0,95 / 1,40 | 2,62 / 5,63; 1,23 / 1,82 |
+| dispositivo appaiato: `/api/version` | 400 | 1,52 / 506; 1,51 / 507 | 3,02 / 6,02; 1,64 / 507 |
+| dispositivo appaiato: `/api/topics/:id` | 400 | 1,00 / 1,62; 0,98 / 1,63 | 2,52 / 5,36; 1,24 / 1,98 |
+
+Le tre rotte del dispositivo appaiato restano in Bun anche sul lato Rust
+(passano dal front). Il p95 di circa 506 ms di `/api/version` compare in tre giri
+su quattro, sui due lati: non viene dal front, causa non cercata.
+
+PSS in MB e CPU in % di un core, Bun + front (giro 1; giro 2):
+
+| fase | Bun: PSS | Bun: CPU | Rust: PSS Bun + front | Rust: CPU Bun + front |
+| --- | --- | --- | --- | --- |
+| a riposo, nessuna finestra | 192; 196 | 5,5; 5,1 | 199+19; 195+19 | 5,5+0; 5,2+0 |
+| a riposo, una finestra | 202; 204 | 5,1; 4,8 | 209+20; 204+20 | 5,4+0; 5,1+0 |
+| navigazione fra chat e board | 258; 265 | 19,9; 18,6 | 281+22; 261+23 | 20,2+2,2; 19,6+2,1 |
+| file e git | 272; 265 | 7,9; 6,3 | 290+44; 278+43 | 9,1+5,6; 8,7+6,3 |
+| turni in streaming | 283; 298 | 11,1; 10,6 | 293+44; 340+39 | 10,7+0,9; 13,0+1,0 |
+| fine giro (terminale) | 289; 301 | 8,3; 7,6 | 310+44; 348+39 | 8,6+0,2; 7,9+0,2 |
+
+In breve: sulle cinque rotte di file e git il p50 sta nella stessa fascia sui
+due lati (gli scarti sono quelli fra un giro e l'altro di Bun), tranne il p95 di
+`git/status` qui sopra. Il front costa 19-44 MB di PSS in più, e nella fase «file
+e git» la CPU sommata sale da 6,3-7,9% a 14,7-15,0%: Bun non scende e il front
+ricalcola lo stato git.
 
 Difetti di Bun trovati dal contratto, riprodotti tali e quali in Rust (la
 parità viene prima; vanno corretti in entrambi, registrando di nuovo):
