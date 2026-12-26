@@ -58,7 +58,12 @@ impl Setup {
     }
 
     async fn event(&self, matches: impl Fn(&Value) -> bool) -> Option<Value> {
-        for _ in 0..100 {
+        self.event_within(Duration::from_secs(5), matches).await
+    }
+
+    async fn event_within(&self, limit: Duration, matches: impl Fn(&Value) -> bool) -> Option<Value> {
+        let deadline = tokio::time::Instant::now() + limit;
+        while tokio::time::Instant::now() < deadline {
             if let Some(v) = self.seen.lock().unwrap().iter().find(|v| matches(v)) {
                 return Some(v.clone());
             }
@@ -117,7 +122,9 @@ async fn viewers_downloads_mirror_and_state() {
 
     // A download lands in the media folder and the viewers get its link.
     engine.click_selector("a", "#d", None).await.unwrap();
-    let done = t.event(|v| v["type"] == "download" && v["state"] != "started").await.expect("download");
+    // The Intel Mac of the CI takes over ten times as long on this test as a Linux box.
+    let done = t.event_within(Duration::from_secs(30), |v| v["type"] == "download" && v["state"] != "started").await;
+    let done = done.unwrap_or_else(|| panic!("no finished download, seen: {:?}", t.seen.lock().unwrap().iter().filter(|v| v["type"] == "download").collect::<Vec<_>>()));
     assert_eq!(done["state"], "completed", "{done}");
     assert_eq!((done["filename"].as_str(), done["size"].as_u64()), (Some("rep ort.txt"), Some(5)));
     let file = done["href"].as_str().unwrap().rsplit('/').next().unwrap();
