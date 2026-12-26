@@ -70,10 +70,16 @@ fn views_dir(ctx: &Ctx) -> PathBuf {
     ctx.data_dir.join("views")
 }
 
-/// `publicUrl(req).origin`: the scheme of the public listeners and the `Host`.
-fn public_origin(app: &App, request: &Request) -> Option<String> {
+/// A tunnel that only has the plain listener never carries TLS.
+fn client_speaks_tls(tls: bool, via_tunnel: bool, tls_tunnel: Option<String>) -> bool {
+    tls && !(via_tunnel && tls_tunnel.is_none_or(|port| port.is_empty()))
+}
+
+/// `publicUrl(req).origin`: `http` or `https` as the client spoke it, and the `Host`.
+fn public_origin(app: &App, ctx: &Ctx, request: &Request) -> Option<String> {
     let tls_dir = std::env::var_os("TOPICS_TLS_DIR").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| app.root.join("certs"));
     let tls = std::env::var_os("NO_TLS").is_none_or(|v| v.is_empty()) && tls_dir.is_dir();
+    let tls = client_speaks_tls(tls, ctx.caller.via_tunnel, std::env::var("TOPICS_TUNNEL_PORT").ok());
     origin(tls, http::header_text(request.headers(), header::HOST.as_str())?)
 }
 
@@ -135,7 +141,7 @@ async fn publish(ctx: Ctx, Extension(app): Extension<Arc<App>>, request: Request
     }
     let Some(session) = request.uri().path().rsplit('/').nth(1).and_then(decode_uri_component) else { return http::failed("views", "URI malformed") };
     let language = Language::of(query_param(request.uri().query(), "lang").as_deref());
-    let Some(origin) = public_origin(&app, &request) else { return http::failed("views", "no Host") };
+    let Some(origin) = public_origin(&app, &ctx, &request) else { return http::failed("views", "no Host") };
     let (_, bytes) = match http::read(request, http::BODY_CAP).await {
         Ok(read) => read,
         Err(response) => return response,
@@ -181,10 +187,23 @@ async fn view(ctx: Ctx, request: Request) -> Response {
 async fn view_app(ctx: Ctx, Extension(app): Extension<Arc<App>>, request: Request) -> Response {
     let Some(view) = stored(&ctx, request.uri().path().rsplit('/').nth(1).unwrap_or("")) else { return http::error(404, "view not found") };
     let language = Language::of(query_param(request.uri().query(), "lang").as_deref());
-    let Some(origin) = public_origin(&app, &request) else { return http::failed("views", "no Host") };
+    let Some(origin) = public_origin(&app, &ctx, &request) else { return http::failed("views", "no Host") };
     let mut local = local_images(app.root.clone());
     match views::app_of(&view, &origin, language, Some(&mut local)) {
         Ok(drawn) => http::ok(drawn),
         Err(_) => not_drawn(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::client_speaks_tls;
+
+    #[test]
+    fn a_client_of_the_plain_tunnel_door_is_told_http() {
+        assert!(client_speaks_tls(true, false, None));
+        assert!(client_speaks_tls(true, true, Some("4400".into())));
+        assert!(!client_speaks_tls(true, true, None));
+        assert!(!client_speaks_tls(false, false, None));
     }
 }

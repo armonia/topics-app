@@ -202,6 +202,29 @@ async fn after_a_restart_whoever_only_reads_collects_the_delivery() {
 }
 
 #[tokio::test]
+async fn a_restart_between_the_delivery_report_and_the_bundle_reports_the_same_delivery_again() {
+    let stage = Stage::new("delivered");
+    let first = stage.node();
+    let sid = stage.start(&first).await;
+    first.read_run(&sid).await.unwrap();
+    let (_, tip) = stage.work();
+    stage.emit(result("r1", "done"));
+    assert_eq!(first.read_run(&sid).await.unwrap().delivery_commit.as_deref(), Some(tip.as_str()));
+
+    let second = stage.node();
+    assert_eq!(second.live_count(), 0, "a delivered session weighs on nobody");
+    second.read_run(&sid).await.unwrap();
+    let again = second.read_run(&sid).await.unwrap();
+    assert_eq!((again.status, again.delivery_commit.as_deref()), ("review", Some(tip.as_str())));
+    assert!(matches!(second.fetch_bundle(&sid).unwrap(), BundleResult::Bytes(_)));
+
+    // Cancelled by the board (the card moved on): forgotten.
+    stage.node().cancel_run(&sid).await.unwrap();
+    let left: Value = serde_json::from_slice(&std::fs::read(stage.root.join("state").join("runs.json")).unwrap()).unwrap();
+    assert_eq!(left, json!({}));
+}
+
+#[tokio::test]
 async fn after_a_restart_a_session_still_at_work_counts_as_live() {
     let stage = Stage::new("live");
     let first = stage.node();

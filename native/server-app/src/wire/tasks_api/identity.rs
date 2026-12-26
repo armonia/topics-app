@@ -12,6 +12,7 @@ use super::{arg, Env};
 mod delegated;
 mod grants;
 mod signer;
+pub(crate) use signer::request_author;
 mod store;
 
 pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
