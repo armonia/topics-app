@@ -295,7 +295,7 @@
   "min_clone_lines": 20,
   "duplicated_lines": 706,
   "clone_groups": 26,
-  "max_over_files": 236,
+  "max_over_files": 237,
   "files": {
     "client/src/App.tsx": 1140,
 
@@ -605,6 +605,8 @@
     "native/server-worktrees/tests/cleanup.rs": 1123,
 
     "playwright.config.ts": 1019,
+
+    "native/turn-host/src/rm_guard.rs": 819,
 
     "relay/ponte-ws.test.ts": 969,
 
@@ -944,8 +946,8 @@
 
   "exceptions": {
     "client/src/components/Shared/CommandPalette.tsx": {
-      "why": "2026-12-26: main moved this file to client/src/ui/shell/ (#5615) and topics/rust-port still has the old path, so main's baseline no longer lists it. The port branch did not grow it; the entry goes away when the port takes that move.",
-      "expires": "2027-01-15"
+      "why": "2026-12-26: main deleted this file (#5615, the palette is client/src/ui/shell/CommandPalette.tsx) and the Rust port branch still holds it, so it reads as a new entry against main; drop when the branch takes main in.",
+      "expires": "2027-02-28"
     },
 
     "client/src/hooks/usePanelLifecycle.ts": {
@@ -1154,6 +1156,11 @@
 
     "native/server-native-agent/src/access/auth.rs": {
       "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/turn-host/src/rm_guard.rs": {
+      "why": "2026-12-26: main's command guards, ported to the Rust server on this branch, took it to 819 lines; splitting the guard is its own change, after the switch.",
       "expires": "2027-02-28"
     },
 

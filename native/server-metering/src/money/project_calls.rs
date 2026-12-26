@@ -66,9 +66,9 @@ pub struct QuotaCall {
     pub project_path: Option<String>,
     pub chat_id: Option<String>,
     pub family: &'static str,
-    /// Its counts are on a message, which the rates read from there.
-    pub on_message: bool,
     pub points: Option<f64>,
+    /// The same spend also sits on a row of `messages`: whoever counts those rows skips this call.
+    pub on_message: bool,
 }
 
 impl Weighed for QuotaCall {
@@ -353,7 +353,7 @@ impl Collect<'_> {
         (r.id, Some(r.path))
     }
 
-    fn call(&self, ts: f64, weight: f64, surface: &'static str, topic: Option<&Topic>, folder: Option<&str>, strict: bool) -> QuotaCall {
+    fn call(&self, ts: f64, weight: f64, surface: &'static str, topic: Option<&Topic>, folder: Option<&str>, strict: bool, on_message: bool) -> QuotaCall {
         let (project_id, project_path) = self.place(topic, folder, strict);
         let automated = topic.is_some_and(|t| self.owners.automated.contains(&t.id));
         QuotaCall {
@@ -364,8 +364,8 @@ impl Collect<'_> {
             family: usage_family(surface, automated),
             project_id,
             project_path,
-            on_message: false,
             points: None,
+            on_message,
         }
     }
 
@@ -405,8 +405,8 @@ impl Collect<'_> {
             let tokens = CallTokens { input: (p - cr - cw).max(0.0), output: out, cache_write: cw, cache_read: cr, cache_write1h: cw1h };
             let weight = self.weight(model.as_deref(), tokens);
             let surface = self.chat_surface(root.topic, root.via_subagent);
-            let call = self.call(ts, weight, surface, root.topic, root.sub.map(|s| s.cwd.as_str()), false);
-            self.calls.push(QuotaCall { on_message: true, ..call });
+            let call = self.call(ts, weight, surface, root.topic, root.sub.map(|s| s.cwd.as_str()), false, true);
+            self.calls.push(call);
         }
         Ok(())
     }
@@ -433,10 +433,9 @@ impl Collect<'_> {
                 out.push(match topic {
                     Some(topic) => {
                         let folder = c.cwd.as_deref().or_else(|| sub.map(|s| s.cwd.as_str()));
-                        let call = self.call(c.ts, weight, self.chat_surface(Some(topic), subagent), Some(topic), folder, false);
-                        QuotaCall { on_message: !subagent, ..call }
+                        self.call(c.ts, weight, self.chat_surface(Some(topic), subagent), Some(topic), folder, false, !subagent)
                     }
-                    None => self.call(c.ts, weight, "outside", None, c.cwd.as_deref(), true),
+                    None => self.call(c.ts, weight, "outside", None, c.cwd.as_deref(), true, false),
                 });
             }
         }
@@ -464,8 +463,8 @@ impl Collect<'_> {
             let topic = by_id.or_else(|| self.owners.root_of(&sk).topic);
             let input = if purpose.as_deref() == Some("subagent") { (i - cr - cw).max(0.0) } else { i };
             let weight = self.weight(model.as_deref(), CallTokens { input, output: out, cache_write: cw, cache_read: cr, cache_write1h: cw1h });
-            let call = self.call(ts, weight, "single", topic, filled(folder.as_deref()), false);
-            self.calls.push(QuotaCall { on_message: purpose.as_deref() == Some("subagent"), ..call });
+            let call = self.call(ts, weight, "single", topic, filled(folder.as_deref()), false, purpose.as_deref() == Some("subagent"));
+            self.calls.push(call);
         }
         Ok(())
     }
@@ -501,8 +500,8 @@ impl Collect<'_> {
                         family: "topics",
                         project_id: project_id.clone(),
                         project_path: project_path.clone(),
-                        on_message: false,
                         points: None,
+                        on_message: false,
                     });
                 }
             }
