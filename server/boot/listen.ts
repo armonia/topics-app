@@ -13,7 +13,7 @@ import { topicsHome, listenWithSquatterFallback, PortTakenError, daemonStateFile
 import { setLocalFileServing } from "../browser-local-file-url";
 import { markViaTunnel, tunnelPort, httpTunnelPort } from "../lib/tunnel";
 import { adoptFrontCaller, answerFrontGate, answerFrontPing, closeChannel, frontPublicPort, openChannel, type FrontGateInfo } from "../lib/front-channel";
-import { rustFrontBinary, rustFrontEnabled, rustGateEnabled, startRustFront } from "../lib/rust-front";
+import { rustFrontBinary, rustFrontEnabled, rustGateEnabled, setRustFrontState, startRustFront } from "../lib/rust-front";
 import { nodeStateHeaders, stampNodeState } from "../lib/primary-boot-hold";
 import { compressJson } from "../lib/compress-json";
 import { PERSON_SIGNATURE_HEADER, rememberRequestBody } from "../lib/person-signature";
@@ -211,6 +211,7 @@ export async function bootListen(scope: AfterFront) {
 
   // The front is gone for good: Bun opens every door the front was holding.
   const takeDoorsBack = async () => {
+    setRustFrontState("failed");
     closeChannel();
     late.rescueListeners.push(await bindPublic(publicPort));
     const tunnel = tunnelPort(process.env);
@@ -225,8 +226,10 @@ export async function bootListen(scope: AfterFront) {
   let behindOwnFront: Server<WSData> | null = null;
   if (frontedAt === null && rustFrontEnabled(process.env, frontSetting())) {
     const binary = rustFrontBinary(process.env, rootDir);
-    if (!binary) console.warn("[front] the Rust front is switched on but not built: Bun serves alone");
-    else {
+    if (!binary) {
+      setRustFrontState("not-built");
+      console.warn("[front] the Rust front is switched on but not built: Bun serves alone");
+    } else {
       const behind = bindPrivate(0);
       ownFront = await startRustFront({
         binary,
@@ -245,6 +248,7 @@ export async function bootListen(scope: AfterFront) {
       if (ownFront) behindOwnFront = behind;
       else {
         console.warn("[front] the Rust front did not start: Bun serves alone");
+        setRustFrontState("failed");
         closeChannel();
         behind.stop(true);
       }
@@ -262,6 +266,7 @@ export async function bootListen(scope: AfterFront) {
     publicPort = server.port ?? PORT;
   }
   const fronted = frontedAt !== null || ownFront !== null;
+  if (fronted) setRustFrontState("up");
 
 
   // THE REAL PORT IS THE ONE THE CHILDREN MUST USE. `PORT` in the environment is

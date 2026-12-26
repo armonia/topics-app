@@ -1,7 +1,7 @@
 /**
  * Binds the channel-messages requirements to the Rust tests that prove them: the service tests run in the
  * `channels` CI job (`cargo test --lib`), this file fails when one of them is renamed or removed.
- * @covers CHANNELS-01, CHANNELS-02, CHANNELS-03, CHANNELS-04, CHANNELS-PROGRESS-01, CHANNELS-STEER-01, CHANNELS-STALE-01, CHANNELS-CONFIRM-01, CHANNELS-05, CHANNELS-ACCESS-01, CHANNELS-UNTAGGED-01, CHANNELS-CLI-01, CHANNELS-LATER-01
+ * @covers CHANNELS-01, CHANNELS-02, CHANNELS-03, CHANNELS-04, CHANNELS-PROGRESS-01, CHANNELS-STEER-01, CHANNELS-STALE-01, CHANNELS-CONFIRM-01, CHANNELS-05, CHANNELS-ACCESS-01, CHANNELS-UNTAGGED-01, CHANNELS-CLI-01, CHANNELS-LATER-01, CHANNELS-CHECK-01
  */
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -95,4 +95,11 @@ test("the outcome that comes after the job was closed keeps its Rust tests", () 
   const file = readFileSync(join(SRC, "../tests/wake.rs"), "utf8");
   expect(file).toContain("fn the_turns_an_agent_closes_after_its_job_was_closed_still_reach_the_chat");
   expect(file).toContain("fn a_quiet_later_wake_does_not_hide_the_words_before_it_and_a_message_already_sent_is_not_repeated");
+});
+
+test("the check on a reply to the owner keeps its Rust tests", () => {
+  const file = readFileSync(join(SRC, "../tests/follow_up.rs"), "utf8");
+  expect(file).toContain("fn a_reply_the_check_refuses_goes_back_to_the_agent_and_only_the_new_one_leaves");
+  expect(file).toContain("fn a_refused_reply_still_leaves_when_the_agent_has_nothing_better");
+  expect(file).toContain("fn a_check_that_breaks_and_a_guest_turn_let_the_reply_leave");
 });
