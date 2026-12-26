@@ -41,7 +41,7 @@ use topics_server_review::api::evidence as evidence_api;
 use topics_server_shared::server::quiet_mode::is_quiet_mode;
 use topics_server_shared::shared::workflow;
 use topics_server_tasks::ports::QueryPorts;
-use topics_server_tasks::pure::{board_base, board_contract, comment_author, task_labels::who_closes};
+use topics_server_tasks::pure::{board_base, board_contract, board_questions, comment_author, task_labels::who_closes};
 use topics_server_tasks::{AddCommentArgs, ListTasksInput, ReviewDecisionArgs, TaskService, UpdateArgs};
 use topics_server_worktrees::api as trees;
 
@@ -706,7 +706,7 @@ impl ThreadRules for Host {
         !matches!(comment.kind.as_deref(), Some("service" | "status" | "review-note"))
     }
     fn is_person_speech(&self, comment: &ThreadComment) -> bool {
-        comment_author::comment_author_label(comment.author.as_deref()).kind == "user"
+        board_questions::is_person_speech(comment.kind.as_deref(), comment.author.as_deref(), comment.quiet)
     }
     fn author_kind(&self, author: Option<&str>) -> String {
         comment_author::comment_author_label(author).kind.to_string()

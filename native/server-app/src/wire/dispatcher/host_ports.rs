@@ -7,18 +7,15 @@
 //! futures of other areas run on the server's runtime ([`set_main_runtime`]).
 
 use std::collections::HashSet;
-use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{json, Value};
-use tokio::runtime::Handle;
 use topics_server_chat::ports::HeadlessHost;
-use topics_server_chat::turn::headless_turns::{run_headless_reattach, run_headless_turn, HeadlessOptions};
-use topics_server_claude_code::api::{ClaudeCode, SessionTracker};
+use topics_server_chat::turn::headless_turns::{run_headless_reattach, run_headless_turn};
+use topics_server_claude_code::api::SessionTracker;
 use topics_server_claude_code::session::tracker::Tracker;
 use topics_server_dispatcher::ports::{CreatedTopic, HostPorts, LiveWorktree, PortError, PortFuture, PortResult, ResolvedProject};
-use topics_server_native_agent::host::NativeAgent;
 use topics_server_providers::registry::snapshot::SnapshotManager;
 use topics_server_providers::registry::Registry;
 use topics_server_tasks::ports::CardPorts;
@@ -31,17 +28,13 @@ mod chats;
 mod delivery;
 mod machine;
 mod projects;
+mod runtime;
 mod store;
 #[cfg(test)]
 mod tests;
 
-static MAIN: OnceLock<Handle> = OnceLock::new();
-
-/// The server's runtime, for the futures of other areas. `dispatcher::start`
-/// calls it with `Handle::current()` before the engine is spawned.
-pub(super) fn set_main_runtime(handle: Handle) {
-    let _ = MAIN.set(handle);
-}
+pub(super) use runtime::set_main_runtime;
+use runtime::{headless, headless_options, live_turn_owner, missing_headless, on_main, on_thread, wait};
 
 /// One log line per missing neighbour; the text is what the caller may throw.
 fn not_wired(what: &str) -> String {
@@ -51,39 +44,6 @@ fn not_wired(what: &str) -> String {
         eprintln!("[dispatcher] {line}");
     }
     line
-}
-
-/// Waits for a future from a synchronous port, on a thread of its own.
-fn wait<F>(future: F) -> Result<F::Output, String>
-where
-    F: Future + Send,
-    F::Output: Send,
-{
-    let runtime = match MAIN.get() {
-        Some(main) => main.clone(),
-        None => Handle::try_current().map_err(|e| e.to_string())?,
-    };
-    std::thread::scope(|scope| scope.spawn(move || runtime.block_on(future)).join().map_err(|_| "the call stopped".to_string()))
-}
-
-/// A future that runs on the server's runtime and is awaited by the engine.
-fn on_main<T: Send + 'static>(future: impl Future<Output = PortResult<T>> + Send + 'static) -> PortFuture<PortResult<T>> {
-    Box::pin(async move {
-        let Some(main) = MAIN.get() else { return Err(PortError::new(not_wired("dispatcher::host_ports::set_main_runtime"))) };
-        main.spawn(future).await.unwrap_or_else(|e| Err(PortError::new(e.to_string())))
-    })
-}
-
-/// Blocking work (git, a turn followed to its end) on a thread outside every runtime.
-fn on_thread<T: Send + 'static>(work: impl FnOnce() -> PortResult<T> + Send + 'static) -> PortFuture<PortResult<T>> {
-    let (answer, wait) = tokio::sync::oneshot::channel();
-    let spawned = std::thread::Builder::new().name("dispatcher-work".into()).spawn(move || {
-        let _ = answer.send(work());
-    });
-    Box::pin(async move {
-        spawned.map_err(|e| PortError::new(e.to_string()))?;
-        wait.await.unwrap_or_else(|_| Err(PortError::new("the call stopped")))
-    })
 }
 
 fn refused(message: String) -> PortError {
@@ -102,36 +62,6 @@ fn worktree_failed(error: WorktreeError) -> PortError {
 /// `WorktreeRefusalError`: the card parks with the reason instead of retrying.
 fn no_worktrees() -> PortError {
     PortError { message: not_wired("server-worktrees::WorktreeManager"), code: None, name: Some("WorktreeRefusalError".into()) }
-}
-
-fn headless_options(opts: &Value) -> HeadlessOptions {
-    let ms = |key: &str| opts[key].as_f64().filter(|n| n.is_finite()).map(|n| n as i64);
-    HeadlessOptions { timeout_ms: ms("timeoutMs").unwrap_or(0), idle_ms: ms("idleMs") }
-}
-
-/// The providers that keep a turn alive across a restart, as `liveTurnOwner` asks them.
-async fn live_turn_owner(app: Arc<crate::App>, session_key: String) -> Option<&'static str> {
-    let mut claims: Vec<(&'static str, bool)> = Vec::new();
-    if let Some(native) = app.services.find::<NativeAgent>().and_then(|agent| agent.current()) {
-        if native.has_live_session(&session_key).await {
-            let alive = native.live_detached_sessions().await.map_or(true, |live| live.contains(&session_key));
-            claims.push(("topics", alive));
-        }
-    }
-    if let Some(claude) = app.services.find::<super::super::claude_code::ClaudeCodeEngine>().and_then(|e| e.get()) {
-        if claude.has_live_session(&session_key).await {
-            claims.push(("claude-code", true));
-        }
-    }
-    claims.iter().find(|(_, alive)| *alive).or_else(|| claims.first()).map(|(name, _)| *name)
-}
-
-fn missing_headless() -> PortError {
-    PortError::new(not_wired("server-app::wire::chat::Headless"))
-}
-
-fn headless(app: &crate::App) -> Option<Arc<super::super::chat::Headless>> {
-    app.services.find::<super::super::chat::Headless>()
 }
 
 impl DispatcherHost {

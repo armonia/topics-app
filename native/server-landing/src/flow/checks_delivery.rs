@@ -123,6 +123,13 @@ impl Flow {
         out
     }
 
+    /// The same for a write.
+    fn change_store<T: Default>(&self, work: impl Fn(&topics_server_core::rusqlite::Connection) -> T) -> T {
+        let mut out = T::default();
+        self.ports.store.write(&mut |db| out = work(db));
+        out
+    }
+
     /// A delivery answered 202: remembered here and in `pending_deliveries`, so
     /// that it outlives the process.
     pub fn remember_delivery(&self, task_id: &str, pathname: &str, body: Map<String, Value>) {
@@ -133,7 +140,7 @@ impl Flow {
             delivery.round_commit.get(task_id).cloned().flatten()
         };
         let entry = PendingDelivery { task_id: task_id.to_owned(), pathname: pathname.to_owned(), body, commit };
-        self.with_store(|db| save_pending_delivery(db, &entry));
+        self.change_store(|db| save_pending_delivery(db, &entry));
     }
 
     pub fn forget_delivery_memo(&self, task_id: &str) {
@@ -142,7 +149,7 @@ impl Flow {
             delivery.pending.remove(task_id);
             delivery.round_commit.remove(task_id);
         }
-        self.with_store(|db| forget_pending_delivery(db, task_id));
+        self.change_store(|db| forget_pending_delivery(db, task_id));
     }
 
     /// One line in the running tool call of the agent's stream while a leg waits.
@@ -229,7 +236,7 @@ impl Flow {
 
     /// The round is not restarted a fourth time: the card is told, once.
     pub fn give_up_on_delivery(&self, task_id: &str, rounds: i64) {
-        self.with_store(|db| forget_pending_delivery(db, task_id));
+        self.change_store(|db| forget_pending_delivery(db, task_id));
         self.log(&format!("[Tasks] consegna di {}: {rounds} giri di check ripartiti da zero senza verdetto, il giro non riparte", head(task_id, 8))); // allow-italian: line of the server log
         if self.task(task_id, None).is_none() {
             return;
@@ -274,7 +281,7 @@ impl Flow {
     }
 
     fn dropped(&self, task_id: &str, line: &str) {
-        self.with_store(|db| forget_pending_delivery(db, task_id));
+        self.change_store(|db| forget_pending_delivery(db, task_id));
         self.log(&format!("[Tasks] consegna di {} dimenticata{line}: la card non è più in lavorazione, nessun check lanciato", head(task_id, 8))); // allow-italian: line of the server log
     }
 
@@ -291,7 +298,7 @@ impl Flow {
             // Same for a board with no commands, whose whole round is that wait.
             let wait_only = entry.commit.as_deref().is_some_and(|c| !c.is_empty() && self.awaiting_ci_on(&entry.task_id, c))
                 || self.with_store(|db| db.query_row("SELECT review_wait_key LIKE 'pr:%' FROM tasks WHERE id = ?1", [&entry.task_id], |r| r.get::<_, Option<bool>>(0)).ok().flatten() == Some(true));
-            let round = if wait_only { 0 } else { self.with_store(|db| bump_pending_delivery_round(db, &entry.task_id)) };
+            let round = if wait_only { 0 } else { self.change_store(|db| bump_pending_delivery_round(db, &entry.task_id)) };
             if round > MAX_DELIVERY_ROUNDS {
                 self.give_up_on_delivery(&entry.task_id, round);
                 continue;

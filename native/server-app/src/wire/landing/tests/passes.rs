@@ -471,6 +471,19 @@ async fn a_quiet_copy_restarts_no_delivery() {
     assert!(super::sweeps::arm_pending_deliveries(&app, &env("")).is_some());
 }
 
+/// A guest's word on the delivery holds the land as a person's does.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_word_of_a_guest_after_the_delivery_holds_the_land() {
+    let folder = Folder::new("guest");
+    let app = app(&folder);
+    let repo = folder.0.join("repo");
+    repository(&repo);
+    green_card(&app, &repo);
+    dispatcher(&app);
+    sql(&app, "UPDATE tasks SET review_at = '2026-01-01T00:00:00.000Z' WHERE id = 't1'; INSERT INTO task_comments (id, task_id, author, content, kind, created_at) VALUES ('g1', 't1', 'guest:Ada', 'wait, not like this', 'comment', '2026-01-02T00:00:00.000Z');".into());
+    assert!(!swept_onto_main(&app, &repo, STAYS).await, "{}", status_of_card(&app));
+}
+
 /// The agent's own `update_task(status="review")`: a 202 while the bar runs,
 /// and the server sends the same PATCH again when nobody else does.
 #[tokio::test(flavor = "multi_thread")]
@@ -508,6 +521,8 @@ async fn a_delivery_whose_client_stopped_asking_reaches_review_when_the_bar_ends
     let said = axum::body::to_bytes(answer.into_body(), usize::MAX).await.unwrap();
     assert_eq!(status, 202, "{}", String::from_utf8_lossy(&said));
     assert_eq!(status_of_card(&app), "in_progress");
+    // Written, so that a restart in the middle of the bar finds it.
+    assert_eq!(value(&app, "SELECT group_concat(task_id) FROM pending_deliveries").as_deref(), Some("t1"));
 
     until(|| status_of_card(&app) == "review").await;
     assert_eq!(checks_of_card(&app).0.as_deref(), Some("pass"));
