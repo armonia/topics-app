@@ -153,7 +153,8 @@ const COMPARE_FILE_CAP = 300;
 function canCure(path: string, tests: readonly FailedTest[]): boolean {
   if (tests.some((t) => t.file === path)) return true;
   // Rewritten by every branch that touches the workflows, as main moves.
-  if (path === ".github/ci-queue-changes.txt") return false;
+  // The single list before the folder: branches cut then still carry it.
+  if (path === ".github/ci-queue-changes.txt" || path.startsWith(".github/ci-queue-changes/")) return false;
   if (!tests.length) return true;
   if (/\.md$|^(?:docs|openspec)\/|\.(?:test|spec)\.[cm]?[tj]sx?$/.test(path)) return false;
   return !path.startsWith("scripts/") || tests.some((t) => t.file.startsWith("scripts/"));
