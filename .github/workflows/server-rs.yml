@@ -22,7 +22,9 @@ permissions:
 jobs:
   build:
     name: build (${{ matrix.os }})
-    timeout-minutes: 75
+    # The Intel Mac runner spends 35 minutes on the release build alone and was cut off at 75 while
+    # still testing (run 51901736652).
+    timeout-minutes: ${{ matrix.os == 'macos-latest' && 150 || 75 }}
     # One test binary per crate and per test file: with LTO the three systems spent their whole
     # budget linking them and never ran a test (runs 51578709220, 51586057091).
     env:
