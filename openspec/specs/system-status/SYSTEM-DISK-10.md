@@ -10,3 +10,5 @@ rootless degli utenti dei runner, senza toccare immagini e volumi.
 - **GIVEN** un `target` di Cargo sotto la cartella di un lavoro, fermo da 25 ore
 - **WHEN** gira il guardiano
 - **THEN** il `target` viene tolto e i sorgenti e i risultati del lavoro restano
+
+L'installazione sul nodo Topics SHALL spegnere la compilazione incrementale e ridurre i simboli di debug alle righe nelle build di sviluppo dell'utente `topics`, senza sovrascrivere una configurazione di Cargo già presente.
