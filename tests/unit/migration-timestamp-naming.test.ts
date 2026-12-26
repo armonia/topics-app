@@ -75,15 +75,12 @@ function repoConLegacy(): string {
   mkdirSync(join(dir, MIGRATIONS_DIR), { recursive: true });
   mkdirSync(join(dir, "scripts"), { recursive: true });
   for (const f of LEGACY) writeFileSync(join(dir, MIGRATIONS_DIR, f), sqlDi(f));
-  for (const s of ["new-migration.ts", "gen-migrations-manifest.ts"]) {
-    copyFileSync(join(REPO_ROOT, "scripts", s), join(dir, "scripts", s));
+  copyFileSync(join(REPO_ROOT, "scripts", "new-migration.ts"), join(dir, "scripts", "new-migration.ts"));
+  // The real manifest and its macro: two cards merge because neither has to touch them.
+  for (const f of ["migrations-embedded.ts", "migrations-embedded.macro.ts"]) {
+    copyFileSync(join(REPO_ROOT, "server", "db", f), join(dir, "server", "db", f));
   }
-  // Il `.gitattributes` VERO: è lì che il manifest è marcato `merge=union`, ed
-  // è metà del motivo per cui due card in parallelo si fondono senza conflitto.
-  copyFileSync(join(REPO_ROOT, ".gitattributes"), join(dir, ".gitattributes"));
   git(dir, "init", "-q", "-b", "main");
-  // Il manifest esiste già su main, come nel repo vero: le due card lo MODIFICANO.
-  Bun.spawnSync(["bun", "run", join(dir, "scripts", "gen-migrations-manifest.ts")], { cwd: dir });
   git(dir, "add", "-A");
   git(dir, "commit", "-qm", "main");
   return dir;
@@ -107,11 +104,6 @@ function agentWritesMigration(repo: string, slug: string): string {
   // osservabile, che è quello che farebbe l'agente subito dopo.
   const file = creati[0]!;
   writeFileSync(join(repo, MIGRATIONS_DIR, file), sqlDi(file), { flag: "a" });
-  // The generator embeds the file EMPTY at creation time; writing the real SQL
-  // right after it (what an agent does next) leaves the manifest stale unless
-  // it regenerates too — exactly the drift scripts/check-migration-numbers.ts
-  // now catches.
-  Bun.spawnSync(["bun", "run", join(repo, "scripts", "gen-migrations-manifest.ts")], { cwd: repo });
   return file;
 }
 
@@ -191,12 +183,12 @@ describe("prefisso timestamp", () => {
     expect(suMain).toContain(b);
     expect(cancello(repo, "HEAD~2").code).toBe(0);
 
-    // Il merge non è solo "senza conflitto": il manifest embedded — l'unico file
-    // che ENTRAMBE le card toccano — deve contenere tutte e due le migration, o
-    // il binario compilato partirebbe con lo schema di una sola.
-    const manifest = readFileSync(join(repo, "server", "db", "migrations-embedded.ts"), "utf8");
-    for (const f of [...LEGACY, a, b]) expect(manifest).toContain(`"${f}"`);
-    expect(manifest).not.toContain("<<<<<<<");
+    // And the embedded manifest of the merged tree, with no regeneration, carries
+    // both: the compiled binary would otherwise boot with the schema of one.
+    const read = Bun.spawnSync([process.execPath, "-e",
+      `const { EMBEDDED_MIGRATIONS } = await import(${JSON.stringify(join(repo, "server", "db", "migrations-embedded.ts"))});` +
+      `console.log(JSON.stringify(EMBEDDED_MIGRATIONS.map((m) => m.name)));`], { cwd: repo });
+    expect(JSON.parse(read.stdout.toString())).toEqual([...LEGACY.slice().sort(), ...[a, b].sort()]);
 
     // E il runner le applica entrambe, dopo le legacy, in ordine deterministico.
     const registro = applica([...LEGACY, a, b], sqlDi);
