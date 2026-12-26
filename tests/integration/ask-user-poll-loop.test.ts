@@ -54,7 +54,7 @@ describe("ask_user_question — anello bridge ⇄ route", () => {
     const counting = routerFetch(async (...a) => { legs.push(1); return router(...a); });
 
     const questions = [{
-      question: "Cosa affrontiamo adesso?",
+      class: "decision", question: "Cosa affrontiamo adesso?",
       header: "Prossimo",
       options: [{ label: "Coda review" }, { label: "Divari chat" }],
     }];
@@ -93,7 +93,7 @@ describe("ask_user_question — anello bridge ⇄ route", () => {
 
     const asked = callAskUserQuestion(
       { baseUrl: "http://h", sessionKey },
-      { questions: [{ question: "Q?", header: "Q", options: [{ label: "A" }, { label: "B" }] }] },
+      { questions: [{ class: "decision", question: "Q?", header: "Q", options: [{ label: "A" }, { label: "B" }] }] },
       routerFetch(router),
       { legMs: LEG_MS },
     );

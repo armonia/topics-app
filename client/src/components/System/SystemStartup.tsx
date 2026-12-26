@@ -170,7 +170,7 @@ export function SystemStartup() {
       {row.skills!.map((skill) => (
         <li key={skill.name} data-testid="startup-skill" data-skill={skill.name} data-state={skill.state ?? 'other'}>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="min-w-0 flex-1 basis-32 truncate text-mini text-app-text" title={skill.name}>{skill.name}</span>
+            <span className="min-w-0 flex-1 basis-32 truncate text-mini text-app-text">{skill.name}</span>
             {skill.tokens !== null && <span className="flex-shrink-0 text-mini tabular-nums text-app-text-muted">{tokens(skill.tokens)}</span>}
             {savingLine(`skill:${skill.name}`)}
             <Segmented<SkillState>

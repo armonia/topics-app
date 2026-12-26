@@ -50,7 +50,7 @@ export function deriveWorkLongevity(lastUpdate: number | undefined, now: number)
 }
 
 /**
- * Minute-granularity duration for the sidebar chip: "2m", "18m", "1h 02m". No
+ * Minute-granularity duration for the sidebar chip: "2 min", "18 min", "1 h 02". No
  * seconds on purpose — the readout only appears past WORK_ELAPSED_AFTER_MS and a
  * seconds-ticking label in the sidebar reads as noise (and would force a 1s tick).
  */
@@ -139,10 +139,10 @@ export function deriveSubjectTime(
 }
 
 /**
- * Durata col SECONDO quando conta e senza quando è rumore: "8s", "45s", "12m",
- * "1h 02m". Sotto il minuto i secondi sono l'informazione (un turno appena
- * partito), sopra no — e `formatElapsedCompact`, che parte da "1m", li perdeva
- * tutti mostrando "1m" a un turno di tre secondi.
+ * Durata col SECONDO quando conta e senza quando è rumore: "8 s", "45 s", "12 min",
+ * "1 h 02". Sotto il minuto i secondi sono l'informazione (un turno appena
+ * partito), sopra no — e `formatElapsedCompact`, che parte da "1 min", li perdeva
+ * tutti mostrando "1 min" a un turno di tre secondi.
  */
 export function formatElapsedShort(ms: number): string {
   return formatRunningFor(ms);

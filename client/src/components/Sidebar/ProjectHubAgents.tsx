@@ -53,7 +53,7 @@ function AgentRow({ a, now, onOpened }: { a: HubAgent; now: number; onOpened?: (
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-baseline gap-1">
           <b className="flex-none text-mini font-semibold text-app-text">{a.model || PROVIDER_NAMES[a.provider] || a.provider}</b>
-          {a.title && <span className="truncate text-mini text-app-text-secondary" title={a.title}>{a.title}</span>}
+          {a.title && <span className="truncate text-mini text-app-text-secondary">{a.title}</span>}
         </div>
         <div data-testid="project-hub-agent-meta" className="text-mini leading-snug tabular-nums text-app-text-tertiary">{meta}</div>
       </div>

@@ -41,7 +41,6 @@ const HUB_CONTEXT_IT: Dict = {
   'hubContext.check.runningHint': 'le contraddizioni arrivano qui e nella campanella',
   'hubContext.check.failed': 'Il controllo non è partito: {why}',
   'hubContext.check.lastFailed': "L'ultimo controllo non è finito: {why}",
-  'hubContext.check.vs': 'contro',
   'hubContext.files': "Letti all'avvio",
   'hubContext.files.hint': 'tocca per leggere',
   'hubContext.skills': 'Elenco delle skill',

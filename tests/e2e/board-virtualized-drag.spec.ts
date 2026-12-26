@@ -62,8 +62,8 @@ test.describe("Board: drag across the virtual window", () => {
     await projectRow(page, /e2e-board-virtual-drag/).click();
     const project = page.locator(`[data-testid="project-window"][data-project-path="${PROJECT_PATH}"]`);
     await expect(project).toBeVisible({ timeout: 30_000 });
-    await project.getByTestId("pane-add-menu-trigger").click();
-    await page.getByTestId("pane-add-menu-kanban").click();
+    await project.getByTestId("new-tab-button").click();
+    await page.getByTestId("new-tab-create-kanban").click();
     await expect(project.getByTestId("kanban-board")).toBeVisible({ timeout: 30_000 });
   }
 

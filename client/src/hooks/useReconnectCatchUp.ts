@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import type { RefObject } from 'react';
-import { subscribeReconnect } from '../lib/wsFrameBus';
+import { subscribeFirstOpen, subscribeReconnect } from '../lib/wsFrameBus';
+import { whenIdle } from '../lib/whenIdle';
 import { getExtraTopicIds, withExtraTopics } from '../state/topicSubscriptions';
 
 /**
@@ -23,6 +24,11 @@ import { getExtraTopicIds, withExtraTopics } from '../state/topicSubscriptions';
  * The socket itself has no such smoothing: `subscribeReconnect` fires inside
  * `ws.onopen`, and only for the RE-opens, so the cold start (already served by
  * the mount effects of the chat pane and of the topic list) is not doubled.
+ *
+ * EXCEPT FOR THE LIST, once. At boot it is read before the socket opens, and a
+ * chat moved, renamed or made in between reached neither: the column showed it
+ * where it was until a reload (300 ms on a fast machine, longer on a slow line).
+ * So the first open reads the list again, when the first frames are done.
  *
  * THE OPEN CHATS ARE NOT ONLY THE PANES. A chat inside a project pane is held
  * by its mounted `ChatPane` (`state/topicSubscriptions.ts`) and is not in
@@ -51,6 +57,7 @@ export function useReconnectCatchUp(args: {
   refreshPreviews?: () => Promise<unknown> | unknown;
 }): void {
   const { drainQueue, loadTopics, loadHistory, openPanelsRef, topicsRef, refreshPreviews } = args;
+  useEffect(() => subscribeFirstOpen(() => whenIdle(() => { void loadTopics(); })), [loadTopics]);
   useEffect(() => subscribeReconnect(() => {
     drainQueue();
     void loadTopics();

@@ -16,7 +16,8 @@
  */
 import { isAbsolute, resolve } from "node:path";
 import { lineCommands } from "./shell-line";
-import { below, namesSecret, opensOwnPath, realPath } from "./read-paths";
+import { namesSecret } from "../../shared/secret-names";
+import { below, opensOwnPath, realPath } from "./read-paths";
 
 interface Place {
   /** The agent's folder, as the server knows it. */

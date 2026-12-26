@@ -129,9 +129,17 @@ export function buildHistoryRows(input: {
     });
   }
 
+  return findHistoryRows(rows, input);
+}
+
+/** The history's one search rule (HISTORY-04) and its filters, over rows already built. */
+export function findHistoryRows(
+  rows: readonly HistoryRow[],
+  input: { query?: string; kind?: HistoryRowKind; range?: HistoryRange; now?: number; limit?: number },
+): HistoryRow[] {
   const range = input.range ?? 'all';
   const now = input.now ?? Date.now();
-  const inRange = range === 'all' ? rows : rows.filter((r) => historyRangeOf(r.at, now) === range);
+  const inRange = rows.filter((r) => (!input.kind || r.kind === input.kind) && (range === 'all' || historyRangeOf(r.at, now) === range));
 
   const terms = (input.query ?? '').toLowerCase().split(/\s+/).filter(Boolean);
   const filtered = terms.length === 0

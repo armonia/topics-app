@@ -148,14 +148,13 @@ test("DIALOG-01c: on the phone a dialog is a sheet on the bottom edge", async ({
   }
 });
 
-test("DIALOG-01e: the palettes take their width from the same scale", async ({ page }) => {
+test("DIALOG-01e: the field over the page and the search in the files keep their width", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await goToApp(page);
   await expect(row(page)).toBeVisible({ timeout: 15_000 });
   const palettes = [
-    { chord: "Meta+k", card: page.getByTestId("command-palette").locator(".native-occlude"), width: 880 },
-    { chord: "Meta+p", card: page.getByTestId("file-search").getByRole("dialog"), width: 560 },
-    { chord: "Meta+n", card: page.getByTestId("pane-add-menu"), width: 240 },
+    { chord: "Meta+k", card: page.getByTestId("command-palette").locator(".native-occlude"), width: 712 },
+    { chord: "Meta+Shift+f", card: page.getByTestId("file-search").getByRole("dialog"), width: 560 },
   ];
   for (const { chord, card, width } of palettes) {
     await page.keyboard.press(chord);
