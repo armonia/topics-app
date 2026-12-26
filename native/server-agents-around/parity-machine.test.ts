@@ -1,4 +1,5 @@
 /**
+ * @covers RUSTSRV-05
  * Parity of the `machine` area: Bun's code and the Rust translation answer the
  * same inputs, error cases included.
  *

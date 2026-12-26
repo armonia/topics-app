@@ -1,4 +1,5 @@
 /**
+ * @covers RUSTSRV-05
  * The OpenAI and configured-endpoint providers of Bun against `src/openai`, on
  * the same fake server: request bodies, headers and emitted events.
  *
