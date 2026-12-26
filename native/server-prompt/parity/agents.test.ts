@@ -1,4 +1,5 @@
 /**
+ * @covers RUSTSRV-05
  * The agents part of the crate against Bun, on the same inputs, files and rows.
  *
  *   cargo build --release --manifest-path native/server-prompt/Cargo.toml

@@ -1,4 +1,5 @@
 /**
+ * @covers RUSTSRV-05
  * The cleanup in Bun and in Rust on the same inputs. What changes the disk runs on
  * twin worlds, built alike and with the same commit ids, one per side: answers and
  * what is left on disk must match.

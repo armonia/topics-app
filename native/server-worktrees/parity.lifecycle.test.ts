@@ -1,4 +1,5 @@
 /**
+ * @covers RUSTSRV-05
  * Bun and Rust on the same inputs, for the lifecycle of a worktree: every case
  * runs the server's own function and the Rust driver, errors included. The
  * repositories and the databases are made here.
@@ -13,6 +14,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startDriver } from "./driver";
+import { gitEnv } from "../../tests/setup/bun-test-preload";
 
 // Before any module of the server is loaded: nothing here may see a real home.
 const home = mkdtempSync(join(tmpdir(), "parity-life-home-"));
@@ -57,7 +59,7 @@ afterAll(async () => {
 const plain = (value: unknown) => JSON.parse(JSON.stringify(value ?? null));
 
 function sh(cwd: string, ...args: string[]): string {
-  return execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@localhost", ...args], { cwd, encoding: "utf8", stdio: "pipe" }).trim();
+  return execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@localhost", ...args], { env: gitEnv(), cwd, encoding: "utf8", stdio: "pipe" }).trim();
 }
 
 function commit(dir: string, file: string, content = file) {
