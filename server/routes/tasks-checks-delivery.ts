@@ -10,6 +10,7 @@ import { deliveryInterruptionCount, forgetDelivery, reviewChecksStopping, swapIn
 import { bumpPendingDeliveryRound, forgetPendingDelivery, loadPendingDeliveries, savePendingDelivery, type PendingDelivery } from "../services/pending-delivery-store";
 import { ciNotMeasured, ciRemeasurable, ciRowOfThisHead, spawnCapped } from "../services/ci-evidence"; import { attachCardEvidence } from "../services/ci-card-evidence"; import type { TasksCore, TasksLate } from "./tasks-scope"; import { sameRedGate, settleSameRed } from "../services/same-red-redelivery"; import { ownCommitsSince } from "./tasks-git";
 import { createDeliveryReissue } from "./tasks-delivery-reissue";
+import { ENTRY_CI_WAIT_KEY } from "../services/entry-ci-gate"; import { sqliteReviewWaitStore } from "../services/node-review-gate";
 import { gateFreeDelivery } from "../services/free-gate"; import { MERGED_GATE_RED_NOTE, REALIGN_FAILED_NOTE } from "../services/rework-notes";
 
 /** How many pre-review check runs may execute at once (see `createChecksGate`). */
@@ -333,7 +334,9 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
       // few `gh` reads, not minutes of commands: counting it gave up on 10
       // deliveries after three restarts that had measured everything but the
       // CI, which kept running on GitHub without anybody reading it.
-      const waitOnly = !!entry.commit && awaitingCiOn(entry.taskId, entry.commit);
+      // Same for a board with no commands, whose whole round is that wait (`entry-ci-gate.ts`).
+      const waitOnly = (!!entry.commit && awaitingCiOn(entry.taskId, entry.commit))
+        || !!sqliteReviewWaitStore(ctx.db).read(entry.taskId)?.key.startsWith(ENTRY_CI_WAIT_KEY);
       const round = waitOnly ? 0 : bumpPendingDeliveryRound(ctx.db, entry.taskId);
       if (round > MAX_DELIVERY_ROUNDS) {
         giveUpOnDelivery(entry.taskId, round);
@@ -362,7 +365,7 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
         console.warn(
           `[Tasks] consegna di ${entry.taskId.slice(0, 8)} ripresa dopo il riavvio: ` +
           (waitOnly
-            ? `riprende l'attesa della CI sullo stesso commit (${entry.commit!.slice(0, 7)}), senza rifare i comandi locali`
+            ? `riprende l'attesa della CI sullo stesso commit${entry.commit ? ` (${entry.commit.slice(0, 7)})` : ""}, senza rifare i comandi locali`
             : "i check ripartono " + (entry.commit
               ? `sullo stesso commit (${entry.commit.slice(0, 7)}), nessun riallineamento in più`
               : "con un riallineamento su main: il giro tagliato non era arrivato a farlo")),
