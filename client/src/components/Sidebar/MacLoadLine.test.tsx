@@ -13,7 +13,7 @@ const at = (pct: number) => publishLoad({ livello: pct / 100, misurato: true, to
 test('before the first sample it says it cannot tell, and draws no green', () => {
   const html = renderToStaticMarkup(<MacLoadLine />);
   expect(html).toContain('data-tone="unknown"');
-  expect(html).toContain('inset 0 0 0 1px');
+  expect(html).toContain('ring-1 ring-inset');
 });
 
 test('the figure and the word go with the tone', () => {
