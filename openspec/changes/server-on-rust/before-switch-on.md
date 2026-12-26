@@ -4,8 +4,30 @@ Raccolto dalle consegne delle card. Una riga esce solo con la prova accanto.
 
 ## Bloccanti
 
-Nessuno aperto fra quelli raccolti fino al 26/12. Le condizioni per accendere
-(funzioni mancanti, rotte a 501, Mac) stanno in `switch-on.md`.
+### Aperti
+
+1. **Funzioni di Bun che il server Rust non ha** (rotte a 404 o 501). Ognuna va
+   portata o rinunciata per iscritto prima di accendere:
+   - prendere e ridare una card, scelta di chi fa ogni passo, `review-ok`
+     (`step-owners`; in Rust ci sono solo le regole);
+   - stato di chiusura delle chat (`/api/close-states`, `declare_close_state`);
+   - card grandi e previsione del piano (`big_card`, `/api/plan/*`), e
+     `hand_card_to_person`;
+   - pausa per carico della macchina (`/api/machine/heat*`);
+   - `/api/all-boards/to-merge`, `/api/chat/askable-jobs`,
+     `/api/history-prompts`, `/api/mcp/gateway/settings`;
+   - lancio di un sotto-agente su un nodo (501; portate solo le regole di #5731);
+   - pagine native per le chat senza finestra (#5743);
+   - revisione del riconciliatore e passo del conflitto, revisione programmata,
+     CI sulle consegne da un nodo, verificatore nel processo (#5717, #5773: il
+     riconciliatore in Rust legge soltanto).
+2. **Dalle consegne precedenti, non ricontrollati**: pulizia dei worktree a tre
+   modi e accensione dei lavori programmati dalla chat.
+3. **macOS e Windows**: il codice aggiunto il 26/12 non vi è mai stato compilato
+   né eseguito. Sui rami di una card la CI non parte.
+4. **Prova sulla copia del database vero** (`switch-on.md`, riga 9).
+
+### Chiusi
 
 - Chiuso il 26/12: **un solo scrittore**. Le scritture sciolte di `tasks` del cablaggio sono in `server-tasks` (`rows.rs` e i metodi del servizio); erano doppie, e ora sono una sola, l'avvio delegato, il freno di spesa di un progetto, la riscrittura dei pannelli all'avvio e lo stato del browser di una chat. La chiusura di un merge usa `release_waits_on_blocker` e `child_left_flight`, che prima non chiamava. Per le sei tabelle i file che scrivono sono elencati con il motivo, e uno nuovo fa rosso: `cargo test --manifest-path native/server-core/Cargo.toml --test single_writer`. Restano più file per tabella (colonne e gesti diversi), ognuno nell'elenco.
 - Chiuso il 26/12: **`/__daemon/idle` e `restart-when-idle` rispondevano 501** senza Bun: nessun aggiornamento senza tagliare un turno. Il conteggio include card, merge, chat con un turno aperto e chat ferme su una domanda; l'attesa non ha tetto, perché nessun turno sopravvive al riavvio. Anche il censimento dei timer ora conta le card. Prova: `the_wait_ends_only_when_nothing_is_in_flight`, `a_parked_question_holds_the_restart_and_is_not_work` (`server-app`), e dal vivo 200 e 202 con uscita 0. Manca rispetto a Bun l'avviso alla persona quando l'attesa è lunga.
@@ -13,7 +35,13 @@ Nessuno aperto fra quelli raccolti fino al 26/12. Le condizioni per accendere
 - Chiuso: **comandi degli agenti al governor e congelatore di memoria**. Il governor riceve i comandi (`GovernorHost::agent_commands`) e il congelatore ha il suo `FreezerWorld` con il battito di 10 s (`wire/system_around/jobs/freezer.rs`), che chiama `work_frozen` e `work_thawed`. Prova: `the_governor_is_given_the_commands_of_the_agents` e `swap_stops_the_command_of_a_card_until_it_is_released` (`server-app`, su Linux con impronta di memoria e connessioni finte: il comando va davvero in stato `T`). L'orologio fermato dal governor: `a_frozen_command_of_a_card_stops_its_work_clock_until_it_is_let_go` (`server-metering`). Non provati: macOS vero, e l'orologio fermato dal congelatore di memoria (il dispatcher ferma solo le card che ha in volo). Manca il freno dei giri di check sotto swap: in Rust non gira, il congelatore agisce senza aspettarlo.
 - Chiuso: **risveglio per esito di una card** (`wire/chat_around/card_wake.rs`). Un frame di card sveglia la chat che l'ha aperta, una volta per consegna, e il risveglio dei sotto-agenti non la ripete. Prova: `a_card_in_review_wakes_the_chat_that_opened_it_once` (`server-app`).
 
-- **Riferimenti inesistenti** (main, #5698, ROUTE-ACCESS-02): Bun ora rifiuta, Rust ha portato solo l'import dei transcript. Da portare: indice di ramo senza messaggio, pin di un messaggio che la chat non ha, handoff per una card che non esiste, archiviazione di una memoria assente, condivisione di card o chat assenti, indice di checkpoint come `0junk`.
+- Chiuso il 26/12: **riferimenti inesistenti** (#5698, ROUTE-ACCESS-02). Prova: `tests/contract/references.test.ts`, verde sui due server; la condivisione di card o chat assenti in `server-people/tests/solo.rs`.
+- Chiuso il 26/12: **chi può chiamare le rotte che scrivono** (ROUTE-ACCESS-01). Prova: `tests/contract/person-routes.test.ts` e `tests/unit/route-access.test.ts`, che ora legge anche le rotte montate in Rust.
+- Chiuso il 26/12: **le domande alla persona dichiarano la classe** (#5615, OPENQ-12). Prova: `tests/contract/slices/s11.ts`.
+- Chiuso il 26/12: **ripresa dei turni dopo un riavvio**. Riprodotto sul solo Rust: motore nativo 0 su 4, riga ferma a `partial=1`; ora 4 su 4. Mancavano il riaggancio al boot (`wire/chat/reattach.rs`), l'ordine con i provider, lo spegnimento ordinato (un gestore di segnale usciva prima) e `chatTakesTurns` (#5599, #5651). Prova: `server-rs/tests/resume_after_restart.rs` (5 casi, riavvia il binario vero). Diverso da Bun: un turno di un motore interno al server, tagliato da un arresto pulito, qui si riprende; in Bun, dalla lettura del codice, resta «interrotto». Non provati: riaggancio nativo con un test committato, CLI ferma su una domanda, turni di card.
+- Chiuso il 26/12: **un consenso salvato non salta la revisione di PowerShell** (#5725). Prova: `server-native-agent/tests/guard_powershell.rs` e i test di `server-chat-api/src/approvals`.
+- Chiuso il 26/12: **registro delle azioni sulle card** senza Bun: nessuno lo scriveva, e nessuna riga `[HTTP]` finiva nel log (`wire/request_log.rs`). Prova: `tests/contract` sul solo Rust, `card-actions`.
+- Chiuso il 26/12: **feed delle board ed elenco dei progetti** (`dispatchAttempts`, `orphanedMembers`, `linkedCheckout`). Prova: `bun run test:contract` sul solo Rust.
 - Chiuso il 26/12: **ritorno a Bun** (`bun run server:bun`). La voce diceva che il server Rust non sa aspettare i turni: falso, `restart-when-idle` risponde 202 (voce sopra). A mentire era lo strumento, che chiedeva `shutdown`: ora aspetta i turni, `--now` li taglia, e se il server non risponde lo ferma. L'andata chiede a Bun `?zeroTurns=1`. Prova: `bun test ./scripts/server-sentinel.test.ts` («the way back by hand»). La copia del database (`~/.topics/backups/before-rust.db`) non viene ripristinata da sola.
 
 ## Difetti di Bun riprodotti, da correggere nei due server
@@ -67,34 +95,26 @@ Nessuno aperto fra quelli raccolti fino al 26/12. Le condizioni per accendere
 - Chiuso il 25/12: **chi fa i passi di una card**, le regole di main (`server-core/src/step_owners.rs`): card presa in mano o lavoro a una persona non partono e non riprendono, `ai_ask` non è più letto come `board`, approvazione e merge automatico chiedono la persona dove la chiede main. Le scritte le fa solo Bun; le rotte in Rust non ci sono. Prova: `cargo test --manifest-path native/server-core/Cargo.toml step_owners` e `every_protection_alone_keeps_the_card_in_review` (`server-landing`).
 - Chiuso il 26/12: **guardia sui comandi allineata a main**. `server-native-agent` compila i file di guardia di `turn-host` (find, git, cartella protetta, spostamenti, rm, kill) e tiene il porting di `unbash` come secondo parere: un comando passa solo se passa entrambi. Portati anche `inline-scripts`, `shell-inline-code`, la riscrittura PowerShell, il controllo dei comandi programmati (`scheduled_command_refusal`), `watchTurnCreations` e la cartella occupata di `production-isolation`. Prova, con `TOPICS_BUN_ROOT` su un checkout di main fuori da `/tmp`: `bun test ./native/server-native-agent/parity-review.test.ts` 6/6 e, copiato in quel checkout, `parity-guard.test.ts` 20/20, nessun caso più permissivo (Rust è più severo su stringhe rotte o annidate a fondo); `cargo test --manifest-path native/server-native-agent/Cargo.toml` exit 0.
 - Chiuso il 26/12 (#5615): **`/api/home-files` e `?latest=1`** sono in Rust (`server-files/src/home`, `wire/files/home.rs`). Prove: `cargo test --manifest-path native/server-files/Cargo.toml --lib home`, `bun test ./native/server-files/parity-secrets.test.ts` (contenuti segreti e nomi giudicati come in Bun) e `parity.test.ts` per `latest`. Non provati: macOS (cestino, Quick Look, Spotlight, scambio e clone dei file), Windows (lì il file si riconosce dal percorso, non dal numero), e una sessione vera dell'app con la firma.
-- **Arrivato con main il 26/12 (#5615), non portato**: il rifiuto di `ask_user_question` quando una domanda non dichiara una classe da persona (`permission.ts`).
 - **Turni programmati senza firma** (`commandStartRefusal`, `unsigned-start.ts`): Rust scrive `unsigned_start` e `switched_off_by` come Bun (`provenance_tests`, `server-metering`, dal 26/12) e solo la persona accende o cambia un lavoro acceso, ma non rilegge il giudizio dei lavori avviati da un agente sotto Bun. Prima di accendere devono essere zero (`switch-on.md`, riga 8).
-- **Funzioni di main del 24 e 25/12 non portate**: chiusura delle chat (`close-state`), revisione del riconciliatore e passo del conflitto, le rotte di `step-owners` (prendi, ridai, scelta per passo: in Rust solo le regole, vedi sotto), albero dei consumi, previsione del piano, pausa per carico della macchina (`machine-heat`), accensione dei lavori programmati dalla chat, pulizia dei worktree a tre modi (`saved`). Senza Bun le loro rotte non rispondono, e con `bun` nel PATH `server-worktrees` `parity_on_the_disk` e `parity_of_the_collector` sono rossi.
-## Entrato in `server/` su main dopo l'ultima fusione (45feeab08), non portato
+- **Funzioni di main del 24 e 25/12**: ciò che manca è fra i bloccanti aperti. Con `bun` nel PATH `server-worktrees` `parity_on_the_disk` e `parity_of_the_collector` erano rossi (consegna precedente, non rilanciati).
+- Chiuso il 26/12: **righe di main dal 26/12**: #5730, #5737, #5711, #5712, #5747, #5777, #5806, #5816, #5787, #5745 con la sua migrazione, ognuna con un test che porta il nome della regola (`git log --grep '#NNNN'`). #5720 non serve (l'icona si ricontrolla ogni 2 s); #5774 vale per lo script MCP di Bun, che il server Rust avvia. #5731, #5717 e #5773 sono portate in parte (bloccante 1).
+- **Senza Bun**: il `get_task` di `server-mcp` stampa i commenti senza i tag di #5774, e il confronto del catalogo MCP con Bun ha rossi (strumenti di Bun che Rust non ha).
 
-Elenco del 26/12 (`git log 45feeab08..origin/main -- server shared server.ts`).
+## Entrato in `server/` su main e non portato
+
+Elenco del 26/12 a fine lavoro (`git log HEAD..origin/main -- server shared server.ts`, main a fe3280a30). Il ramo contiene main fino a 07f46fa92.
 
 | PR | cosa | in Rust |
 | --- | --- | --- |
-| #5698 | ogni rotta che scrive dice chi può chiamarla, con un test; riferimenti inesistenti rifiutati | da portare (accessi) |
-| #5725 | rifiuti fissi su una riga PowerShell, e il consenso salvato non salta la revisione | da portare (guardia) |
-| #5730 | un ramo vuoto su una board senza repo non blocca la consegna | da portare |
-| #5731 | sotto-agenti: il lancio su un nodo prova il successivo e dice perché ha fallito | da portare |
-| #5737, #5711 | la consegna in review non trattiene l'agente; un rifiuto lo sveglia una volta | da portare |
-| #5712 | il ciclo obiettivo legge le card aperte della chat dalla board | da portare |
-| #5717 | il verificatore cerca nella cartella `dir:` della card | da portare |
-| #5743 | una chat senza finestra ha una pagina nativa | da portare |
-| #5747 | una card si integra in un checkout senza `main` locale | da portare |
-| #5773 | il revisore automatico parte solo su una PR verde | da portare |
-| #5774 | `get_task` stampa i tag del feedback | da portare (script MCP di Bun) |
-| #5777 | il limite di sessione del cloud non è pagato dal Mac | da portare |
-| #5720 | un'icona di progetto cambiata si vede in pochi secondi | da portare |
-| #5745 e la migrazione `20261226090000-task-fault-reporters` | arrivati durante il lavoro | da portare |
+| #5825 | una card con la PR non basata sul ramo principale non si integra, e il motivo è detto | da portare (integrazione) |
+| #5775 | Health segnala la porta Rust che non resta su | la parte è di Bun con la porta accesa; `rust-front` in `/api/system/health` di Rust da controllare |
+| #5822 | l'elenco delle migrazioni incorporate di Bun non sta più in git | niente da portare: `server-db` legge la cartella |
 
 ## Da misurare
 
 - Ogni crate su macOS e Windows, non solo compilato. Ultima CI finita (d9d1bb484, 26/12): Ubuntu, Windows e arm64 (solo compilato) verdi, Mac Intel 1870 verdi e 6 rossi (`the_real_live_checkout_guard_judges_git_commands`, `a_change_reaches_the_windows_and_noise_does_not`, `the_gestures_that_remove_files_are_the_persons`, `a_stage_outside_the_app_is_told_once`, `a_connection_is_added_by_the_person_only`, `viewers_downloads_mirror_and_state`).
 - La parità di ogni crate sull'albero unito: la CI fa `cargo test`, la parità con Bun oggi si lancia a mano.
+- Misurato il 26/12 su Linux, sull'albero unito: contratto senza Bun 1796 verdi, 91 rossi, tutti ganci di prova (`s6-test`); con `TOPICS_RUST_GATE=1 TOPICS_RUST_SLICES=all` 1888 verdi e 0 rossi. `cargo test --workspace` aveva tre rossi: uno vero (un secondo scrittore di `tasks`, corretto), uno che vuole il turn host compilato e uno instabile; gli ultimi due passano rilanciati da soli.
 - Migrazione su una copia del database vero, confrontata riga per riga: lo strumento c'è (`scripts/rust-port/db-check.ts`), la copia sta sul Mac.
 - Una giornata su una copia, con turni veri, riavvii a metà e terminali aperti.
 - Test instabile, anche prima del 26/12: `a_card_on_a_github_repository_lands_through_its_pull_request` passa da solo e fallisce insieme agli altri tre di `landing::tests::pulls`.
