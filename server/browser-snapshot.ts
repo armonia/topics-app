@@ -20,6 +20,7 @@
 import type { Page } from "playwright-core";
 import {
   SNAPSHOT_FN,
+  capEvalResult,
   serialize,
   diff,
   type Snapshot,
@@ -207,16 +208,5 @@ export async function evalOnPage(
       }
     }
   }
-  let result: unknown = r;
-  if (typeof r === "string") {
-    result = r.length > 8000 ? r.slice(0, 8000) + "…[truncated]" : r;
-  } else {
-    try {
-      const s = JSON.stringify(r);
-      if (s && s.length > 8000) result = s.slice(0, 8000) + "…[truncated]";
-    } catch {
-      result = String(r);
-    }
-  }
-  return { result };
+  return { result: capEvalResult(r) };
 }
