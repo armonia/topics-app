@@ -556,6 +556,11 @@ impl HostPorts for DispatcherHost {
         Some(Ok(gate.map_or(0, |gate| u32::try_from(gate.running_count()).unwrap_or(u32::MAX))))
     }
 
+    fn delivery_in_flight(&self, task_id: &str) -> bool {
+        let api = self.app.services.find::<topics_server_tasks_api::TasksApi>();
+        api.is_some_and(|api| api.delivering(task_id)) || self.app.services.find::<crate::wire::landing::LandingDesk>().is_some_and(|desk| desk.is_delivering(task_id))
+    }
+
     fn checks_off_lane(&self, task_id: &str) -> bool {
         self.app.services.find::<super::super::review::ChecksGate>().is_some_and(|gate| gate.is_off_lane(task_id))
     }

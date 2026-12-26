@@ -858,7 +858,7 @@ impl FlowChecks for World {
 }
 
 impl FlowRouter for World {
-    fn patch(&self, pathname: &str, body: &Value, headers: &[(&str, String)]) -> Result<Option<u16>, String> {
+    fn patch(&self, _task_id: &str, pathname: &str, body: &Value, headers: &[(&str, String)]) -> Result<Option<u16>, String> {
         self.log_call(json!(["patch", pathname, body, headers.iter().map(|(n, _)| *n).collect::<Vec<_>>()]));
         Ok(Some(200))
     }

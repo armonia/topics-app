@@ -344,6 +344,10 @@ pub trait HostPorts: Send + Sync {
     fn checks_running(&self) -> Option<PortResult<u32>> {
         None
     }
+    /// A delivery of this card is being gated with no turn open: not a missed one.
+    fn delivery_in_flight(&self, _task_id: &str) -> bool {
+        false
+    }
     fn checks_off_lane(&self, _task_id: &str) -> bool {
         false
     }

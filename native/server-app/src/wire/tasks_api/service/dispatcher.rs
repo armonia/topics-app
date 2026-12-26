@@ -27,7 +27,7 @@ fn absent(method: &str, args: &[Value]) -> Answer {
             Ok(Value::Null)
         }
         // `dispatcher?.x?.() ?? null`: Bun's own answer without a dispatcher.
-        "on_leave_todo" | "on_blocker_done" | "dispatch_work" | "memory_queue_snapshot" | "night_status" | "admission_holds" | "start_anyway" => {
+        "on_leave_todo" | "on_blocker_done" | "on_enter_review" | "dispatch_work" | "memory_queue_snapshot" | "night_status" | "admission_holds" | "start_anyway" => {
             eprintln!("[tasks] not wired: server-dispatcher::engine::Handle ({method})");
             Ok(Value::Null)
         }
@@ -44,6 +44,10 @@ fn live(dispatcher: &Handle, method: &str, args: &[Value]) -> Answer {
         }
         "on_leave_todo" => {
             dispatcher.on_leave_todo(text(0));
+            Value::Null
+        }
+        "on_enter_review" => {
+            dispatcher.on_enter_review(text(0));
             Value::Null
         }
         "on_blocker_done" => {
