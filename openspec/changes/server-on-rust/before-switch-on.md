@@ -103,6 +103,8 @@ Elenco del 26/12 (`git log 45feeab08..origin/main -- server shared server.ts`).
 - Una giornata su una copia, con turni veri, riavvii a metà e terminali aperti.
 - Test instabile, anche prima del 26/12: `a_card_on_a_github_repository_lands_through_its_pull_request` passa da solo e fallisce insieme agli altri tre di `landing::tests::pulls`.
 
+- Un messaggio per tutte le finestre può mancare a una appena aperta: `server-hub` risponde 101 al client e solo dopo registra la finestra presso Bun (`Hub::serve`), dove Bun da solo fa le due cose insieme. Visto due volte il 26/12, a macchina carica, nei casi `app socket` di `tests/contract/ws.test.ts` con `TOPICS_RUST_SLICES=all`. Da correggere registrandola prima della risposta.
+
 ## Database, dalla verifica del 24/12
 
 - Chiuso: **due server sullo stesso database**. Il lucchetto `daemon-process.lock` è lo stesso di Bun e si prende prima di aprire il file. Prova dal vivo il 26/12: con Bun acceso il server Rust esce 1 con «Another Topics server is already running», e al contrario lo stesso. Due home diverse sulla stessa cartella dati non sono coperte, in nessuno dei due.

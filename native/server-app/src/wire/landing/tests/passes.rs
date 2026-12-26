@@ -89,6 +89,57 @@ async fn a_merged_pull_request_closes_its_card_and_a_silent_github_changes_nothi
     assert!(said.contains("#7") && said.contains("abc1234"), "{said}");
 }
 
+/// The rule itself is held to Bun in `server-worktrees`: here, that GitHub is asked.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_squashed_branch_is_on_main_by_the_word_of_its_pull_request() {
+    let folder = Folder::new("squashed");
+    let app = app(&folder);
+    let repo = folder.0.join("repo");
+    repository(&repo);
+    git(&repo, &["remote", "add", "origin", "git@github.com:owner/name.git"]);
+    git(&repo, &["merge", "-q", "--squash", "topics/card"]);
+    git(&repo, &["commit", "-qm", "A card (#7)"]);
+    let (merge, head) = (git(&repo, &["rev-parse", "main"]), git(&repo, &["rev-parse", "topics/card"]));
+    commit(&repo, "card.txt", "main moved on\n");
+    let (desk, bin) = (desk(&app), folder.0.join("bin"));
+    fake_path(&desk, &bin);
+    let asked = |script: String| {
+        program(&bin, "gh", &script);
+        let (desk, repo) = (desk.clone(), repo.clone());
+        async move {
+            tokio::task::spawn_blocking(move || {
+                let status = desk.merged_branches.status(&desk.host, &repo, Some("topics/card"));
+                (status, desk.merged_branches.note(&repo, Some("topics/card")), desk.host.merged_pulls(&repo))
+            })
+            .await
+            .unwrap()
+        }
+    };
+    let (status, note, all) = asked("exit 1".into()).await;
+    assert_eq!((status, note), (trees::BranchStatus::Unmerged, None), "a silent GitHub proves nothing");
+    assert!(all.is_err());
+
+    let node = format!(r#"{{"number":7,"baseRefName":"main","headRefOid":"{head}","mergeCommit":{{"oid":"{merge}"}}}}"#);
+    let answers = format!(
+        r#"case "$2" in
+  graphql) echo '{{"data":{{"repository":{{"defaultBranchRef":{{"name":"main"}},"pullRequests":{{"nodes":[{node}]}}}}}}}}' ;;
+  repos/owner/name/pulls*) printf '7\t2026-01-02T00:00:00Z\t2026-01-02T00:00:00Z\t{merge}\ttopics/card\t{head}\towner/name\tmain\tmain\n' ;;
+  *) exit 1 ;;
+esac"#
+    );
+    let (status, note, all) = asked(answers.clone()).await;
+    assert_eq!((status, note), (trees::BranchStatus::Merged, None));
+    let pull = trees::MergedPull { number: 7, merge_commit: Some(merge), head_ref_oid: Some(head), into_default: true };
+    assert_eq!(all.unwrap().get("topics/card"), Some(&vec![pull]));
+
+    git(&repo, &["switch", "-q", "topics/card"]);
+    commit(&repo, "late.txt", "after the merge\n");
+    git(&repo, &["switch", "-q", "main"]);
+    let (status, note, _) = asked(answers).await;
+    assert_eq!(status, trees::BranchStatus::Unmerged);
+    assert!(note.is_some_and(|note| note.contains("#7") && note.contains("`late.txt`")));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_audit_says_what_is_on_main_and_what_is_not() {
     let folder = Folder::new("audit");
