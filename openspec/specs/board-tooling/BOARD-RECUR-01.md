@@ -6,7 +6,7 @@ la card non abbia già sentito, cioè quando ripete la sua descrizione (o il tit
 per una richiesta senza descrizione) oppure una ricaduta già annotata. La card
 SHALL ricevere una sola nota di servizio. Con un testo nuovo SHALL riaprirsi. I
 controlli interni del server SHALL riaprirla anche a testo uguale: lì lo stesso
-testo dopo un verde è un guasto tornato.
+testo dopo un verde è un guasto tornato. Vale lo stesso per le card di guasto CI\n(`BOARD-CURE-01`): una segnalazione ripetuta a card conclusa SHALL riaprirla.
 
 #### Scenario: la stessa richiesta due volte
 - **GIVEN** una card conclusa da poco
@@ -19,4 +19,8 @@ testo dopo un verde è un guasto tornato.
 
 #### Scenario: un controllo del server
 - **WHEN** un controllo interno ripete lo stesso testo
+- **THEN** la card torna in todo
+
+#### Scenario: un guasto CI che torna
+- **WHEN** il guasto viene segnalato di nuovo con le stesse parole
 - **THEN** la card torna in todo
