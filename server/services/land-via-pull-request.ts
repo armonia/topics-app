@@ -41,6 +41,7 @@
  */
 import { runGit } from "../lib/run-git";
 import type { GithubPort, QueuedPullRequest } from "./ci-evidence";
+import { otherBaseReason } from "./card-pull-request";
 import { QUEUE_UNKNOWN_REASON } from "./merge-queue";
 import { classifyMergeGroup, groupRedReport } from "./merge-group-verdict";
 
@@ -283,6 +284,10 @@ export async function landThroughQueue(
   if (!got.ok) return { status: "queue-unknown", reason: `stato della PR di ${input.branch} illeggibile su GitHub (${got.error.slice(0, 200)}): il land riprova al giro successivo` };
   const last = got.value;
   const isCard = last?.headRefOid === input.expectedHead;
+  // Another base is not the board's merge: "conflicting" would mean with that base, and MERGED would not be on main.
+  if (last && last.intoDefault === false && last.state !== "CLOSED") {
+    return { status: "failed", reason: otherBaseReason(last.number, last.base, last.state === "MERGED") };
+  }
 
   if (last?.state === "MERGED") {
     let contained = isCard;

@@ -41,7 +41,7 @@ export function parseQueueState(out: string): QueuedPullRequest | null {
   // Removals since the head's last push: a new head starts the re-enqueue budget over.
   const lastPush = Math.max(events.lastIndexOf("HeadRefForcePushedEvent"), events.lastIndexOf("PullRequestCommit"));
   const dequeues = events.slice(lastPush + 1).filter((t) => t === "RemovedFromMergeQueueEvent").length;
-  return { number: p.number, state, mergeCommit: p.mergeCommit?.oid ?? null, headRefOid: p.headRefOid ?? null, armed: Boolean(p.autoMergeRequest || p.mergeQueueEntry), dequeued: last === "RemovedFromMergeQueueEvent", dequeues, intoDefault: Boolean(p.baseRefName) && p.baseRefName === parsed.data?.repository?.defaultBranchRef?.name };
+  return { number: p.number, state, mergeCommit: p.mergeCommit?.oid ?? null, headRefOid: p.headRefOid ?? null, armed: Boolean(p.autoMergeRequest || p.mergeQueueEntry), dequeued: last === "RemovedFromMergeQueueEvent", dequeues, intoDefault: Boolean(p.baseRefName) && p.baseRefName === parsed.data?.repository?.defaultBranchRef?.name, base: p.baseRefName };
 }
 
 /** Reads REQUEUE_STATE_QUERY's answer. Only required checks count: an optional red never blocks a re-enqueue. */

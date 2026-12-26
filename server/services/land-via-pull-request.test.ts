@@ -308,3 +308,41 @@ describe("landThroughQueue: a pull request the queue merged with a squash", () =
     expect(res).toEqual({ status: "queued", pr: 9 });
   });
 });
+
+/** @covers LAND-23 */
+describe("landThroughQueue: a pull request whose base is not the default branch", () => {
+  const head = "h".repeat(40);
+  const squash = "s".repeat(40);
+  const onOtherBase = (over: Partial<QueuedPullRequest> = {}): QueuedPullRequest =>
+    ({ number: 5735, state: "OPEN", mergeCommit: null, headRefOid: head, armed: false, dequeued: false, intoDefault: false, base: "topics/rust-port", ...over });
+
+  /** A port that records every write the land could make on GitHub. */
+  const watched = (pr: QueuedPullRequest) => {
+    const writes: string[] = [];
+    const port = fakePort({
+      queueState: async () => ({ ok: true, value: pr }),
+      push: async () => { writes.push("push"); return { ok: true, value: "pushed" }; },
+      draftPullRequest: async () => { writes.push("draft"); return { ok: true, value: { number: 1, url: "u" } }; },
+      markReady: async () => { writes.push("ready"); return { ok: true, value: "ready" }; },
+      enableAutoMerge: async () => { writes.push("auto"); return { ok: true, value: "enabled" }; },
+      pullRequestState: async () => ({ ok: true, value: { isDraft: true, merged: false, mergeCommit: null, checksPending: true } }),
+    });
+    return { port, writes };
+  };
+  const ffNever = async (): Promise<{ ok: true }> => { throw new Error("main must not move"); };
+
+  for (const [label, over] of [
+    ["open", {}],
+    ["open and armed", { armed: true }],
+    ["open with a head behind the card", { headRefOid: "o".repeat(40) }],
+    ["merged", { state: "MERGED" as const, mergeCommit: squash }],
+    ["merged with a head behind the card", { state: "MERGED" as const, mergeCommit: squash, headRefOid: "o".repeat(40) }],
+  ] as const) {
+    test(`${label}: the land fails naming the base, writes nothing and is never merged`, async () => {
+      const { port, writes } = watched(onOtherBase(over));
+      const res = await landThroughQueue(input, port, "o/r", ffNever, async () => ({ ok: true }));
+      expect(res).toMatchObject({ status: "failed", reason: expect.stringContaining("'topics/rust-port'") });
+      expect(writes).toEqual([]);
+    });
+  }
+});
