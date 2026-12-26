@@ -8,6 +8,7 @@ use serde_json::Value;
 
 use super::words::{MAX_TECHNICAL_BOUNCES, TECHNICAL_ASK_NOTE};
 use super::{filled, head, lock, text, Flow};
+use crate::api::LandingPhase;
 use crate::auto_merge::person_spoke_since_review;
 use crate::ports::flow::thread_comment;
 use crate::ports::{Card, ThreadComment};
@@ -65,6 +66,12 @@ impl Flow {
         self.ports.ci.bounce_with_reason(project, id, &self.ports.review.technical_ask_note(&question), "answer")
     }
 
+    /// A land of this card is queued, running or in the CI lane.
+    fn land_in_flight(&self, project_id: &str, task_id: &str) -> bool {
+        let queued = self.landings().status(task_id).is_some_and(|t| matches!(t.phase, LandingPhase::Queued | LandingPhase::Running));
+        queued || self.ports.ci.pending(project_id).iter().any(|p| p == task_id)
+    }
+
     /// Returns how many cards were offered to the automatic land.
     pub fn sweep_auto_land(self: &Arc<Self>) -> Result<usize, String> {
         let mut asked = 0;
@@ -113,6 +120,11 @@ impl Flow {
                     continue;
                 }
             }
+            // A decided land is asked before the measure: GitHub runs no CI on a conflicting pull request, so it may never end.
+            let decided = filled(card, "landIntent").is_some();
+            if decided && !self.card_turn_is_live(card) && !self.land_in_flight(project, id) && self.ports.review.probe_conflict(card) {
+                continue;
+            }
             if self.ports.review.unmeasured_in_review(card) && !self.covered_without_bar(card) {
                 let queued = self.node_meter().is_some_and(|m| m.is_measuring(id) || m.is_queued(id));
                 if !self.ports.review.is_measuring(id) && !queued && self.ports.review.has_free_slot() && !self.card_turn_is_live(card) {
@@ -120,7 +132,7 @@ impl Flow {
                 }
                 continue;
             }
-            if state == Some("pass") && !self.card_turn_is_live(card) && self.ports.review.probe_conflict(card) {
+            if !decided && state == Some("pass") && !self.card_turn_is_live(card) && self.ports.review.probe_conflict(card) {
                 continue;
             }
             // The CI phase lives in memory: a person's decision in no queue is put back.

@@ -160,3 +160,19 @@ fn a_deploy_runs_once_per_proposal() {
     assert!(thread(&db, "a").iter().any(|c| c.starts_with("Deploy fallito.\n\nexit 1"))); // allow-italian
     assert_eq!(svc.finish_deploy("nothing", true, "").unwrap_err().code, "not_found");
 }
+
+#[test]
+fn a_send_back_the_cap_refuses_does_not_write_that_it_was_sent_back() {
+    let db = database();
+    let mut ports = FakePorts::at("2026-02-01T00:00:00.000Z");
+    ports.answers = json!({ "bounce": { "refused": true, "note": "stopped" } });
+    let svc = TaskService::new(&db, &ports);
+    card(&db, "a", "review", "");
+    let mut sent = decision("a", "reject", Some("Rimandata da sola all'agente: i check sono rossi (giro 1)."));
+    sent.by = "system".into();
+    svc.review_decision(&sent).unwrap();
+    assert_eq!(thread(&db, "a"), vec!["stopped".to_string()]);
+    // A person's words are kept.
+    svc.review_decision(&decision("a", "reject", Some("try again"))).unwrap();
+    assert!(thread(&db, "a").contains(&"try again".to_string()));
+}

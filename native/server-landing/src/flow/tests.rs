@@ -354,3 +354,15 @@ fn a_delivery_waits_for_every_gate_before_it_is_sent_again() {
 fn lanes_follow_the_setting_then_the_machine() {
     assert_eq!((checks_lanes(None, 8), checks_lanes(None, 12), checks_lanes(Some("3.7"), 4), checks_lanes(Some("0"), 16)), (1, 2, 3, 2));
 }
+
+#[test]
+fn a_decided_land_is_asked_about_its_conflict_before_the_measure() {
+    let intent = json!({ "landIntent": "human", "checksState": "unknown" });
+    let c = case(intent.clone(), json!({ "unmeasured": [true], "freeSlot": [true], "conflictProbe": [true] }), json!({}));
+    c.flow.sweep_auto_land().unwrap();
+    assert_eq!((c.called("remeasure"), c.called("returnToCiPhase")), (0, 0));
+    // With no conflict it is measured as before.
+    let c = case(intent, json!({ "unmeasured": [true], "freeSlot": [true], "conflictProbe": [false] }), json!({}));
+    c.flow.sweep_auto_land().unwrap();
+    assert_eq!(c.called("remeasure"), 1);
+}

@@ -706,6 +706,37 @@ impl cp::ReviewDesk for ReviewHost {
             commit_ci_green(&RunnerSpawn(desk.runner().clone()), &found.repo_path, &commit).await
         })
     }
+    fn conflict_for_person(&self, task_id: &str, decided_land: bool) -> bool {
+        let read = self.read_now(|db| {
+            let owner: Option<String> = topics_server_core::step_owners::land_owners(db, task_id, false)?.map(|o| o.owners.conflict);
+            Ok(owner.as_deref() == Some("person") || (decided_land && topics_server_core::step_owners::agent_barred(db, task_id)?))
+        });
+        read.unwrap_or_else(|e| {
+            eprintln!("[review-sweep] owners of {task_id} unreadable: {e}");
+            false
+        })
+    }
+    fn drop_land_for_conflict(&self, project_id: &str, task_id: &str) {
+        let dropped = self.board().and_then(|board| records::set_land_intent(&board, task_id, None, false));
+        if let Err(error) = dropped {
+            eprintln!("[review-sweep] {task_id}: the land was not dropped: {error}");
+            return;
+        }
+        let id = task_id.to_string();
+        let noted = self.change(move |svc| {
+            svc.add_comment(&AddCommentArgs {
+                task_id: id.clone(),
+                author: "system".into(),
+                kind: Some("service".into()),
+                content: "Card ferma: il conflitto con main tocca a una persona. Il land deciso è tolto: richiedilo dopo aver risolto.".into(), // allow-italian: note on the card
+                ..Default::default()
+            })
+        });
+        match noted {
+            Ok(_) => self.broadcast_updated(project_id, task_id),
+            Err(error) => eprintln!("[review-sweep] {task_id}: {error}"),
+        }
+    }
     fn ask_person(&self, task_id: &str, project_id: &str, question: &str) -> Result<(), String> {
         let args: UpdateArgs = reshape!(json!({
             "taskId": task_id, "actor": "human", "by": "system", "projectId": project_id, "patch": { "humanAsk": question },
