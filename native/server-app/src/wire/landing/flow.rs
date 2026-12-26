@@ -26,6 +26,7 @@ use topics_server_dispatcher::api::{Dispatch, Resume};
 use topics_server_dispatcher::engine::Handle;
 use topics_server_landing::api::{Flow, FlowOptions, FlowPorts, LandingState};
 use topics_server_landing::auto_merge::{RealignOutcome, TaskAutoMerge};
+use topics_server_landing::github::node_delivery_meter::{CiFirst, NodeDeliveryCheckout};
 use topics_server_landing::github::same_red_redelivery::CommitFiles;
 use topics_server_landing::history::landing_files::referenced_by_the_judge;
 use topics_server_landing::history::Git;
@@ -379,6 +380,18 @@ impl FlowHost for Host {
             tokio::time::sleep(delay).await;
             runtime.spawn_blocking(job);
         });
+    }
+    fn can_node_checkout(&self) -> bool {
+        self.desk().is_ok()
+    }
+    fn node_checkout(&self, task_id: &str) -> Result<Option<Arc<dyn NodeDeliveryCheckout>>, String> {
+        self.entered(|| self.desk()?.open_node_checkout(task_id))
+    }
+    fn node_ci(&self) -> Option<Arc<dyn CiFirst>> {
+        Some(self.desk().ok()?.node_ci())
+    }
+    fn node_entry_ci(&self, task_id: &str) -> Result<Option<String>, String> {
+        self.desk()?.node_entry_ci(task_id)
     }
     fn integration_repo(&self, task_id: &str) -> Option<String> {
         self.desk().ok()?.delivery_ref(task_id).map(|found| found.repo_path)
