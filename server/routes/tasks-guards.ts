@@ -505,14 +505,12 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
     }, 409);
   }
 
-  const waitForEntryCi = createEntryCiGate({
-    store: sqliteReviewWaitStore(db), run: opts?.reviewCiRun, pollMs: opts?.entryCiPollMs,
-    note: (taskId, content) => {
-      svc.addComment({ taskId, author: "system", kind: "comment", content, replaces: REVIEW_CI_NOTE_PREFIX, once: true });
-      const task = svc.get(taskId)?.task;
-      if (task) broadcastToAll({ type: "task:updated", projectId: task.projectId, task });
-    },
-  });
+  const noteEntryCi = (taskId: string, content: string): void => {
+    svc.addComment({ taskId, author: "system", kind: "comment", content, replaces: REVIEW_CI_NOTE_PREFIX, once: true });
+    const task = svc.get(taskId)?.task;
+    if (task) broadcastToAll({ type: "task:updated", projectId: task.projectId, task });
+  };
+  const waitForEntryCi = createEntryCiGate({ store: sqliteReviewWaitStore(db), run: opts?.reviewCiRun, pollMs: opts?.entryCiPollMs, note: noteEntryCi });
   /** One wait per card, joined by every leg of its delivery; it holds no CPU, so it needs no lane. */
   const entryCiGate = createChecksGate({ maxConcurrent: 1000 });
   late.registerDeliveryGate((id) => entryCiGate.isRunning(id));
@@ -531,10 +529,15 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
     pathname: string,
   ): Promise<Response | null> {
     if (svc.getBoardSettings(projectId).reviewChecks.length) return null;
-    const ref = await opts?.taskDeliveryRef?.(taskId).catch(() => null);
-    const repo = ref?.commit ? await opts?.integrationRepo?.(taskId).catch(() => null) : null;
-    if (!ref?.commit || !repo) return null;
-    const delivery = { repo, branch: ref.branch, commit: ref.commit };
+    // Under the ceiling of every other delivery step: a lookup that never answers must not hold the reply.
+    const found = await withinDeadline((async () => {
+      const ref = await opts?.taskDeliveryRef?.(taskId).catch(() => null);
+      const repo = ref?.commit ? await opts?.integrationRepo?.(taskId).catch(() => null) : null;
+      return ref?.commit && repo ? { repo, branch: ref.branch, commit: ref.commit } : null;
+    })(), opts?.stepTimeoutMs ?? DELIVERY_STEP_TIMEOUT_MS);
+    if (found === "timeout") noteEntryCi(taskId, `${REVIEW_CI_NOTE_PREFIX} non letta (la lettura della consegna non ha risposto). Entra in review senza.`); // allow-italian: user-facing board comment
+    if (!found || found === "timeout") return null;
+    const delivery = found;
     const enteredAs = svc.get(taskId, { projectId })?.task.status;
     const leg = await entryCiGate.leg(taskId, {
       commit: delivery.commit,

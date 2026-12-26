@@ -13,7 +13,7 @@ const COMMIT = "abc1234";
 const RUNNING = { state: "OPEN", headRefOid: COMMIT, statusCheckRollup: [{ name: "unit", status: "IN_PROGRESS", conclusion: "" }] };
 const concluded = (conclusion: string) => ({ state: "OPEN", headRefOid: COMMIT, statusCheckRollup: [{ name: "unit (7)", status: "COMPLETED", conclusion }] });
 
-async function board(initial: object | null) {
+async function board(initial: object | null, over: Record<string, unknown> = {}) {
   const db = freshDb();
   const gh = { pr: initial, reads: 0 };
   const router = createTasksRouter(makeCtx(db, []), undefined, {
@@ -25,6 +25,7 @@ async function board(initial: object | null) {
       gh.reads += 1;
       return gh.pr ? { code: 0, out: JSON.stringify(gh.pr) } : { code: 1, out: "" };
     },
+    ...over,
   } as never);
   db.run("INSERT INTO topics (id) VALUES ('top-s1')");
   const { id } = await (await call(router, "POST", "/api/sessions/s1/tasks", { text: "consegna" }))!.json();
@@ -92,6 +93,12 @@ describe("the door of review on a board with no commands", () => {
 
   test("no pull request: it enters as before, and the card says so", async () => {
     const b = await board(null);
+    expect((await b.deliver()).status).toBe(200);
+    expect(await b.said()).toContain("non letta");
+  });
+
+  test("a delivery lookup that never answers does not hold the reply, and the card says the CI was not read", async () => {
+    const b = await board(concluded("FAILURE"), { taskDeliveryRef: () => new Promise(() => {}), stepTimeoutMs: 40 });
     expect((await b.deliver()).status).toBe(200);
     expect(await b.said()).toContain("non letta");
   });
