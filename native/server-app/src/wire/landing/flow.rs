@@ -6,6 +6,7 @@
 //! that leaves the card and its work where they are. A card whose turn may be
 //! live is never merged, and no worktree or branch is ever reaped.
 
+use topics_server_metering::review::api as review_sense;
 use std::path::Path;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
@@ -675,6 +676,17 @@ impl FlowScheduled for Host {
     }
     fn diff_is_clipped(&self, _diff: &str) -> bool {
         true
+    }
+    fn pr_body(&self, repo: &str, branch: &str) -> Option<String> {
+        let system = review_sense::HostSystem { scratch: Default::default(), claude: None };
+        review_sense::delivery_pr_body(std::path::Path::new(repo), branch, &system)
+    }
+    fn pr_mark(&self, body: Option<&str>) -> String {
+        review_sense::pr_mark(body)
+    }
+    /// Needs the thread rules the pass is not wired with yet (`NOT_SCHEDULED`).
+    fn earlier_send_back(&self, _thread: &[Value], _marker: &str, _pr_body: &dyn Fn() -> Option<String>) -> Option<String> {
+        None
     }
     fn run_sense(&self, _ask: &SenseAsk<'_>) -> Result<Value, String> {
         Err(not_wired(NOT_SCHEDULED))

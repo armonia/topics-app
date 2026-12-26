@@ -307,6 +307,11 @@ pub fn call(op: &str, args: &Value) -> Option<Value> {
         }
         "parseSense" => json!(parse_sense(text(&args["raw"]), text(&args["nonce"]))),
         "prompt" => json!(build_sense_prompt(&read(&args["input"]), &table())),
+        "prMark" => json!(pr_mark(args["body"].as_str())),
+        "earlierSendBack" => {
+            let comments: Vec<ReplayComment> = read(&args["comments"]);
+            json!(earlier_send_back(&comments, text(&args["marker"]), || args["body"].as_str().map(String::from), &table()))
+        }
         "diff" => {
             let diff = text(&args["diff"]);
             json!({ "split": split_diff(diff, args["max"].as_u64().map(|m| m as usize)), "clipped": diff_is_clipped(diff) })

@@ -243,6 +243,29 @@ fn a_diff_the_reviewer_could_not_read_whole_is_never_cleared() {
     assert_eq!(door(&c)["kind"], "person");
 }
 
+// @covers KANBAN-REVIEW-REQUESTS-01
+#[test]
+fn the_reviewer_reads_the_pr_body_and_its_send_back_is_marked() {
+    let mut answers = pass_answers("sense");
+    merge(&mut answers, json!({ "diff": ["short"], "prBody": ["the reason is X"], "sense": [{ "kind": "reject", "why": "fix it" }] }));
+    let c = case(json!({ "deliveryBranch": "topics/x" }), answers, json!({}));
+    c.flow.sweep_auto_land().unwrap();
+    assert!(c.world.calls().contains(&json!(["sensePrBody", "the reason is X"])));
+    assert_eq!(door(&c)["mark"], "[pr:the reason is X]");
+}
+
+// @covers KANBAN-REVIEW-REQUESTS-01
+#[test]
+fn the_row_of_a_cleared_card_keeps_the_whole_list_of_requests() {
+    let note = "fatta: a\n".repeat(100);
+    let mut answers = pass_answers("clear");
+    merge(&mut answers, json!({ "note": [note] }));
+    let c = case(json!({}), answers, json!({}));
+    c.flow.sweep_auto_land().unwrap();
+    let row = c.world.calls().into_iter().find(|call| call[0] == "recordChecks").expect("no row written");
+    assert!(row[4].as_array().is_some_and(|runs| runs.iter().any(|run| run[2] == note.as_str())), "{row}");
+}
+
 #[test]
 fn the_pass_does_not_close_a_card_that_waits_for_a_person() {
     for (task, rows) in [(json!({ "humanAsk": "which?" }), json!({})), (json!({}), json!({ "archived": 1 }))] {
