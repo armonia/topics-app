@@ -135,6 +135,8 @@ impl Runner for BoundedRunner {
         let Some(runtime) = spawner() else { return failed("no runtime to start a program") };
         let argv: Vec<String> = command.argv.iter().map(|a| a.to_string()).collect();
         let extra = self.extra();
+        // The `gh` of a test is a script on its own `PATH`: it takes no turn from the others at the gate.
+        let paced = extra.is_empty() && is_github_call(&argv);
         let added = !extra.is_empty() || !command.env.is_empty();
         let env = added.then(|| {
             let own = std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)));
@@ -148,7 +150,7 @@ impl Runner for BoundedRunner {
             grace: None,
         };
         let run = async {
-            if is_github_call(&argv) {
+            if paced {
                 if let Err(why) = github_gate().acquire(github_lane(&argv)).await {
                     return Output { code: QUEUE_FULL_CODE as i32, stdout: String::new(), stderr: why };
                 }

@@ -1,5 +1,6 @@
 //! Public surface of the review area.
 
+pub use super::duplicate::duplicate_said;
 pub use super::inspect::{conflicted_files, failed_test_names, inspect_delivery};
 pub use super::nocode::{judge_no_code, person_spoke_after_delivery, proof_line, touches_people_or_money, NoCodeDecision, NoCodeInput, Role, ThreadLine};
 pub use super::pass::{
