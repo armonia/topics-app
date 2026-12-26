@@ -391,7 +391,7 @@ test.describe("Kanban board", () => {
     // waiting for an answer while its card says `in_progress`.
     const leg = page.request.post(`${BASE}/api/sessions/${encodeURIComponent(sessionKey!)}/ask-user`, {
       data: {
-        questions: [{ key: "scope", question: "Tengo il caso vuoto fuori dallo scope?", options: [{ label: "Tienilo fuori" }, { label: "Mettilo dentro" }] }],
+        questions: [{ class: "decision", key: "scope", question: "Tengo il caso vuoto fuori dallo scope?", options: [{ label: "Tienilo fuori" }, { label: "Mettilo dentro" }] }],
         legMs: 30_000,
       },
     });
