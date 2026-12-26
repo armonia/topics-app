@@ -18,7 +18,8 @@ import { listRepoWorktrees } from "../services/worktree-owner";
 import { folderTrash } from "../services/topics-trash";
 import { killAgentProcessTree } from "../lib/kill-agent-tree";
 import { landedRefSync } from "../services/integration-branch";
-import { branchStatusFromRepo, commitIsAncestor, publishedMainRef, resolveCommit } from "../services/branch-status";
+import { commitIsAncestor, publishedMainRef, resolveCommit } from "../services/branch-status";
+import { createMergedBranchReader } from "../services/merged-pr-files";
 import { commitOutsideMain } from "../services/branch-outside-main";
 import { carriedByMain } from "../services/reconciler-topics-carried";
 import { runGit } from "../lib/run-git";
@@ -116,6 +117,7 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
   // quiet copy those checkouts and their registrations in the repos belong to the real primary.
   if (!quietSkip("boot sweep of scratch and node-check checkouts")) sweepThrowawayCheckouts(nodeChecks);
   const cardTrash = folderTrash(ctx.db);
+  const mergedBranches = createMergedBranchReader();
   const tasksRouter = createTasksRouter(ctx, taskDispatcher, {
     mailWaits: () => late.mailWaits,
     prWaits: () => late.prWaits,
@@ -227,7 +229,11 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
       if (!wt || wt.mode !== "branch" || !wt.branchName) return null;
       const repoPath = ctx.projectStore.get(wt.projectId)?.path;
       if (!repoPath) return null;
-      return branchStatusFromRepo(repoPath, wt.branchName);
+      return mergedBranches.status(repoPath, wt.branchName);
+    },
+    taskMergedPrNote: (taskId) => {
+      const wt = worktreeOfTask(taskId);
+      return mergedBranches.note(wt && ctx.projectStore.get(wt.projectId)?.path, wt?.branchName);
     },
     // Delivery snapshot, taken when the task enters review: the branch plus the
     // most recent commit that is the task's OWN. The branch dies with the reap,
