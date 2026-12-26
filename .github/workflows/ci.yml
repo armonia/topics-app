@@ -3225,7 +3225,7 @@ jobs:
             test-results/**/*.webm
             !test-results/html-report*/**
           if-no-files-found: ignore
-          retention-days: 3
+          retention-days: 7
           compression-level: 0
           # A re-run of this job uploads the same name again: without this, 409 and red.
           overwrite: true
@@ -3246,6 +3246,7 @@ jobs:
     continue-on-error: true
     permissions:
       contents: read
+      actions: write
     steps:
       - uses: actions/checkout@v5
         with:
@@ -3279,15 +3280,27 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload e2e-screens
+        id: upload
         if: ${{ steps.review.outputs.count != '0' }}
         uses: actions/upload-artifact@v4
         with:
           name: e2e-screens
           path: test-results/
           if-no-files-found: ignore
-          retention-days: 1
+          retention-days: 7
           compression-level: 0
           overwrite: true
+
+      # Only on an all-green matrix: a re-run of a failed shard merges again, and
+      # needs the copies of the shards that passed.
+      - name: Delete the shard copies of the screens
+        if: ${{ needs.e2e.result == 'success' && steps.upload.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" \
+            --jq '.artifacts[] | select(.name | startswith("e2e-screens-shard-")) | .id' |
+            while read -r id; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"; done
 
   # THE LIVING-DOC ON specflow.armonia.io, REPUBLISHED BY EVERY PUSH TO MAIN.
   #
