@@ -20,7 +20,7 @@ import { mkdirSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createTasksRouter } from "../../server/routes/tasks";
-import { TASKS_DDL, TASKS_FK_STUBS_DDL, TASK_LABELS_DDL } from "../../server/db/test-schema";
+import { FAULT_REPORTERS_DDL, TASKS_DDL, TASKS_FK_STUBS_DDL, TASK_LABELS_DDL } from "../../server/db/test-schema";
 import type { RouteHandler } from "../../server/types";
 
 const PROJECT_ID = "proj-test-preview";
@@ -32,6 +32,7 @@ function freshDb(): Database {
   db.run(TASKS_FK_STUBS_DDL);
   db.run(TASKS_DDL);
   db.run(TASK_LABELS_DDL);
+  db.run(FAULT_REPORTERS_DDL);
   db.run(`CREATE TABLE IF NOT EXISTS task_comments (
     id TEXT PRIMARY KEY, task_id TEXT NOT NULL, author TEXT NOT NULL DEFAULT 'user',
     content TEXT NOT NULL, mentions TEXT, media TEXT, created_at TEXT NOT NULL,
