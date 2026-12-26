@@ -908,8 +908,8 @@
     "2026-12-26 (second design group, the merge queue of the morning): total_assets 11.099.551 raw, measured with `bun run build:client` + `check:bundle` on Linux; 11.101.073 with the fifteen cards ahead in the queue applied on top (#5763 to #5757; #5673, #5734, #5743 and #5698 are the ones that touch the client), 1.433 over the ceiling although each passes alone. No text without a reader was left to take out. entry_eager is 401.982 gz with the queue, within its ceiling, and is not raised; nor is critical_path. The least that covers them: 10.882.000 -> 10.884.000, ceiling 11.101.680.",
     "2026-12-26 (second design group, #5786 merged in): the queue of the morning left 607 bytes of margin and #5786 adds a chip and seven strings per language to the client. Baseline 10.884.000 to 10.886.000, for that card only.",
     "2026-12-26, group 3 of the design (the column, a project's channels, the bell, the consumption tree):",
-    "    total_assets 10.882.000 -> 10.942.305: measured 11.159.103 with main in it, plus 2 KB, over the 2% tolerance. 17 unused",
-    "    words left the catalogues first. entry_eager and critical_path are NOT raised: 1.245.768 and 1.897.699 raw."
+    "    total_assets 10.886.000 -> 10.944.877: measured 11.161.726 with main and #5786 in it, plus 2 KB, over the 2% tolerance. 17 unused",
+    "    words left the catalogues first. entry_eager and critical_path are NOT raised: 1.246.341 and 1.898.272 raw."
   ],
   "updated": "2026-12-26",
   "tolerance_pct": 2,
@@ -923,6 +923,6 @@
     "files": 5
   },
   "total_assets": {
-    "raw": 10942305
+    "raw": 10944877
   }
 }
