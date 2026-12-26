@@ -93,7 +93,7 @@ function writeStoreCli(name: string): string {
     lines.push(`printf '{"type":"assistant","message":{"content":[{"type":"text","text":"${PADDING}"}]}}\\n'`);
   }
   lines.push(`printf '{"type":"result","result":"turno-vecchio","usage":{"input_tokens":1,"output_tokens":1},"duration_ms":1,"total_cost_usd":0}\\n'`);
-  lines.push(`printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_boot","name":"mcp__topics__ask_user_question","input":{"questions":[{"question":"Riprendo?","header":"Boot","options":[{"label":"Sì"}]}]}}]}}\\n'`);
+  lines.push(`printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_boot","name":"mcp__topics__ask_user_question","input":{"questions":[{"class":"decision","question":"Riprendo?","header":"Boot","options":[{"label":"Sì"}]}]}}]}}\\n'`);
   lines.push("sleep 30");
   writeFileSync(p, `#!/bin/sh\nread line\n${lines.join("\n")}\n`);
   chmodSync(p, 0o755);

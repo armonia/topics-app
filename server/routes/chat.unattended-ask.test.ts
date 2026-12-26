@@ -42,7 +42,7 @@ afterAll(() => { try { removeProvider("openai"); } catch { /* already gone */ } 
 
 const ASK_TOOL = "mcp__topics__ask_user_question";
 const QUESTION = "Which branch?";
-const SCHEMA = { kind: "questions" as const, questions: [{ question: QUESTION, header: "Branch", options: [{ label: "site" }, { label: "app" }] }] };
+const SCHEMA = { kind: "questions" as const, questions: [{ class: "decision" as const, question: QUESTION, header: "Branch", options: [{ label: "site" }, { label: "app" }] }] };
 
 /**
  * What the provider's turn does: the nth run (a send or a re-adoption) follows
@@ -94,7 +94,7 @@ async function harness(sessionKey: string, script: Script | Script[]) {
     handler.onToolExecStart?.(id);
     handler.onUserInputRequired?.(id, ASK_TOOL, SCHEMA);
     const leg = (await (await post(permissionRouter, `/api/sessions/${sessionKey}/ask-user`, {
-      questions: [{ key: "branch", question: QUESTION, options: ["site", "app"] }],
+      questions: [{ key: "branch", class: "decision", question: QUESTION, options: ["site", "app"] }],
       legMs: 200,
     })).json()) as Record<string, unknown>;
     legs.push(leg);
