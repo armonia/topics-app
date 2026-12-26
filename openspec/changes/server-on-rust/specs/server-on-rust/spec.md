@@ -182,3 +182,15 @@ The database SHALL be copied before the Rust server opens it.
 - **GIVEN** the Rust server running
 - **WHEN** the command that selects Bun is run
 - **THEN** the Rust server SHALL stop and the Bun server SHALL answer
+
+### Requirement: RUSTSRV-07 - The port reaches main without refused trailers and keeps its own branch
+
+The branch proposed to main SHALL carry the tree of the port without the commit
+trailers main refuses, made without rewriting the branch of the port, and in a
+repeatable way: the same commits give the same hashes, so later commits of the
+port can be merged on top.
+
+#### Scenario: more commits land on the port
+- **GIVEN** a clean branch already made from the port
+- **WHEN** the clean history is made again after new commits
+- **THEN** the old commits SHALL have the same hashes as before
