@@ -462,8 +462,9 @@ impl HostPorts for DispatcherHost {
     }
 
     fn memory_history(&self) -> Option<Value> {
-        not_wired("server-fleet::dispatch memory history");
-        None
+        let history = self.app.services.find::<crate::wire::capacity::DispatchHistory>()?;
+        let points = history.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).read(topics_server_core::js::now_ms() as f64);
+        serde_json::to_value(points).ok()
     }
 
     fn memory_consumers(&self) -> Option<Value> {

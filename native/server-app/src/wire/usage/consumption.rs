@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use indexmap::IndexMap;
 use serde_json::Value;
 use topics_server_chat::checks::session_attribution::{AttrRoot, AttrRow};
-use topics_server_chat::checks::session_consumption::{ConsumptionTable, OwnedPid, TerminalOwner, UsageReading};
+use topics_server_chat::checks::session_consumption::{ConsumptionTable, OwnedPid, RemoteReport, TerminalOwner, UsageReading};
 use topics_server_chat::checks::session_consumption_wiring::LiveConsumption;
 use topics_server_chat::checks::shared_session_consumption::ConsumptionAnswer;
 use topics_server_chat::ports::ConsumptionSources;
@@ -63,13 +63,13 @@ impl Sources {
     }
 
     /// Runs one read of `service` over these sources. Blocking.
-    pub fn read(&self, db: &Db, service: &topics_server_chat::api::SessionConsumptionService) -> Result<ConsumptionAnswer, String> {
+    pub fn read(&self, db: &Db, service: &topics_server_chat::api::SessionConsumptionService, remote: Option<&RemoteReport>) -> Result<ConsumptionAnswer, String> {
         // `machineStore.upsertLocal().id`: asked before the reader is taken.
         let row = tokio::runtime::Handle::current().block_on(self.machines.upsert_local());
         let local = row.ok().and_then(|row| row.id.as_str().map(str::to_string));
         db.read_blocking(|db| {
             let sources = OnConnection { db, of: self, local: local.clone() };
-            Ok(service.read(&LiveConsumption { db, sources: &sources }, None))
+            Ok(service.read(&LiveConsumption { db, sources: &sources }, remote))
         })
         .map_err(|e| e.to_string())
     }
