@@ -119,6 +119,11 @@ const register: Before = (side) => {
   worlds[side].db.run("INSERT OR IGNORE INTO projects (id, name, path) VALUES ('11111111-2222-3333-4444-555555555555', 'alpha', ?)", [plain]);
 };
 
+/** The project that holds the cure of the CI faults. */
+const registerFleet: Before = (side) => {
+  worlds[side].db.run("INSERT OR IGNORE INTO projects (id, name, path) VALUES ('66666666-2222-3333-4444-555555555555', 'fleet', ?)", [join(root, "fleet")]);
+};
+
 /** `swept` delivered two branches; `keeper`, still open, starts from one of them. */
 const branches: Before = (side) => {
   const { db } = worlds[side];
@@ -286,6 +291,11 @@ const steps: Step[] = [
   { name: "session create without text", method: "POST", path: s("/tasks"), body: {} },
   { name: "session create with a foreign token", method: "POST", path: s("/tasks"), body: { text: "forged" }, headers: { "X-Topics-Session-Token": "0000" }, bare: true },
   { name: "session create without a token", method: "POST", path: s("/tasks"), body: { text: "Anonymous card" }, bare: true },
+  { name: "a fault with no description waits", method: "POST", path: b("/tasks"), body: { text: "CI job orphaned on runner box-1", fingerprint: "guasto-maint-ci-orfano-box-1", createdBy: "cron:maintainer" }, keep: "fault", before: registerFleet },
+  { name: "its description takes it to the cure", method: "PATCH", path: b("/tasks/{fault}"), body: { description: "The fix is in fleet." } },
+  { name: "the second runner joins it", method: "POST", path: b("/tasks"), body: { text: "CI job orphaned on runner box-2", description: "The fix is in fleet.", fingerprint: "guasto-maint-ci-orfano-box-2", createdBy: "cron:maintainer" } },
+  { name: "one runner back leaves it open", method: "PATCH", path: b("/tasks/{fault}"), body: { status: "done" } },
+  { name: "session fault with the cure declared", method: "POST", path: s("/tasks"), body: { text: "CI job orphaned on runner box-3", cure_repo: "acme/fleet" } },
   { name: "session of no project", method: "GET", path: "/api/sessions/nobody/tasks" },
   { name: "session list", method: "GET", path: s("/tasks") },
   { name: "session list of every board", method: "GET", path: s("/tasks?scope=all&status=backlog") },

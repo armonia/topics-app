@@ -289,6 +289,15 @@ ports! {
     fn confirm_card_origin(input);
     fn absorb_repeated_request(input, opts);
     fn gate_automation_card(input);
+    // `card-cure-project.ts`: a fault card is born where its cure is.
+    fn place_cure_card(input);
+    fn record_fault_reporter(input);
+    /// `{task, movedFrom?, absorbed?}`, `null` when nothing moves.
+    fn settle_cure_card(task_id);
+    /// `{taskId, projectId}` for a fault card, `null` for any other.
+    fn fault_card_target(task_id);
+    fn has_several_reporters(task_id);
+    fn hold_automated_close(input);
     fn is_automation_creator(created_by);
     fn note_and_wire_blocker(input);
     fn topic_is_node_run(topic_id);

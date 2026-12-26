@@ -17,6 +17,7 @@ use topics_server_tasks::pure::{board_parking, js_text};
 use topics_server_tasks::side::cards::{origin_notice, task_id_prefix};
 use topics_server_tasks::side::misc::{board_actions, dedupe};
 use topics_server_tasks::side::runs::ask_routing::RoutedAsks;
+use topics_server_tasks::side::misc::cure;
 use topics_server_tasks::side::runs::{intake, title};
 use topics_server_tasks_api::{Answer, PortError};
 
@@ -30,6 +31,12 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
         "confirm_card_origin" => confirm_card_origin(env, arg(args, 0)),
         "absorb_repeated_request" => absorb(env, arg(args, 0), arg(args, 1)),
         "gate_automation_card" => gate_automation(env, arg(args, 0)),
+        "place_cure_card" => place_cure(env, arg(args, 0)),
+        "record_fault_reporter" => record_reporter(env, arg(args, 0)),
+        "settle_cure_card" => settle_cure(env, first(args)),
+        "fault_card_target" => fault_target(env, first(args)),
+        "has_several_reporters" => several_reporters(env, first(args)),
+        "hold_automated_close" => hold_close(env, arg(args, 0)),
         "is_automation_creator" => Ok(json!(dedupe::is_automation_creator(args.first().and_then(Value::as_str)))),
         "note_and_wire_blocker" => note_and_wire(env, arg(args, 0)),
         "topic_is_node_run" => topic_is_node_run(env, first(args)),
@@ -109,6 +116,37 @@ fn gate_automation(env: &Env, raw: &Value) -> Answer {
     let request: dedupe::AutomationCardRequest = serde_json::from_value(given(raw)).map_err(failed)?;
     let gate = dedupe::GateEnv::from_env();
     value!(with_service(env, move |_, svc, _| dedupe::gate_automation_card(svc, &request, now_ms(), &gate))?)
+}
+
+fn place_cure(env: &Env, raw: &Value) -> Answer {
+    let request: cure::CureRequest = serde_json::from_value(given(raw)).map_err(failed)?;
+    let gate = dedupe::GateEnv::from_env();
+    value!(with_service(env, move |_, svc, _| cure::place_cure_card(svc, &request, &gate))?)
+}
+
+fn record_reporter(env: &Env, raw: &Value) -> Answer {
+    let (id, fingerprint) = (text(&raw["taskId"]).to_string(), raw["fingerprint"].as_str().map(str::to_string));
+    value!(with_service(env, move |_, svc, _| cure::record_reporter(svc, &id, &id, fingerprint.as_deref()))?)
+}
+
+fn settle_cure(env: &Env, task_id: &str) -> Answer {
+    let (id, gate) = (task_id.to_string(), dedupe::GateEnv::from_env());
+    value!(with_service(env, move |_, svc, _| cure::settle_cure_card(svc, &id, &gate, now_ms()))?)
+}
+
+fn fault_target(env: &Env, task_id: &str) -> Answer {
+    let id = task_id.to_string();
+    value!(with_service(env, move |_, svc, _| cure::fault_card_target(svc, &id))?)
+}
+
+fn several_reporters(env: &Env, task_id: &str) -> Answer {
+    let id = task_id.to_string();
+    value!(with_service(env, move |_, svc, _| cure::has_several_reporters(svc, &id))?)
+}
+
+fn hold_close(env: &Env, raw: &Value) -> Answer {
+    let [id, project, born] = ["taskId", "projectId", "bornId"].map(|k| text(&raw[k]).to_string());
+    value!(with_service(env, move |_, svc, _| cure::hold_automated_close(svc, &id, &project, &born))?)
 }
 
 fn note_and_wire(env: &Env, raw: &Value) -> Answer {
