@@ -1,5 +1,23 @@
 [
   {
+    "version": "2.5.171",
+    "date": "2026-12-26",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "a refused delivery wakes the agent once per run (#5737)",
+          "scope": "board"
+        },
+        {
+          "text": "the cloud's session limit no longer pays for the Mac (#5777)",
+          "scope": "dispatch"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
     "version": "2.5.170",
     "date": "2026-12-26",
     "sections": {
