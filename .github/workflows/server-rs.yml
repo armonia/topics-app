@@ -160,6 +160,14 @@ jobs:
           path: bin/topics-server-rs
           retention-days: 7
 
+      # Installed once with scripts/install-askpass.sh (CHAT-RUN-06).
+      - uses: actions/upload-artifact@v4
+        if: matrix.part == 'without-bun'
+        with:
+          name: topics-askpass-Linux
+          path: server-rs/target/release/topics-askpass
+          retention-days: 7
+
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version
