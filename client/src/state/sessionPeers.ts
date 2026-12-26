@@ -70,10 +70,10 @@ const peerOf = (p: SessionPeer): PeerNow => ({ state: p.archived ? 'archived' : 
 export function usePeerNow(party: MessageParty): PeerNow {
   const topics = useTopics();
   const terminals = useTerminalSessions();
-  const chatId = party.topicId ?? (party.kind === 'chat' || party.kind === 'subagent' ? party.id ?? undefined : undefined);
-  const held = chatId ? topics[chatId] : undefined;
+  const peerId = party.topicId ?? (party.kind === 'chat' || party.kind === 'subagent' ? party.id ?? undefined : undefined);
+  const held = peerId ? topics[peerId] : undefined;
   // A sub-agent with a chat has the chat's id; the ones without are known by their own.
-  const key = held || !chatId ? null : party.kind === 'subagent' && !party.topicId ? `a:${chatId}` : `t:${chatId}`;
+  const key = held || !peerId ? null : party.kind === 'subagent' && !party.topicId ? `a:${peerId}` : `t:${peerId}`;
   useEffect(() => { if (key) want(key); }, [key]);
   const subscribe = useCallback((fn: () => void) => (key ? listeners.subscribe(key, fn) : () => {}), [key]);
   const read = useCallback(() => (key ? known.get(key) : undefined), [key]);
@@ -81,7 +81,7 @@ export function usePeerNow(party: MessageParty): PeerNow {
 
   if (held) return { state: held.archived ? 'archived' : 'here', name: held.name, projectPath: held.projectPath ?? undefined, topicId: held.id };
   if (key) {
-    if (party.kind === 'subagent' && terminals.some((s) => s.id === chatId)) return { state: 'here', name: got?.peer?.name };
+    if (party.kind === 'subagent' && terminals.some((s) => s.id === peerId)) return { state: 'here', name: got?.peer?.name };
     if (!got) return { state: 'unread', topicId: party.topicId };
     if (!got.peer) return { state: 'gone' };
     // A sub-agent that ran in a terminal which is no longer there.

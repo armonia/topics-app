@@ -6,7 +6,8 @@ import { reasoningTextsOf } from './reasoningTexts';
 import { backgroundNoticeOf, processExitOf, subagentResultOf } from './machineRow';
 import { ReceivedMessages } from './ReceivedMessages';
 import { ShownResultsLine } from './ShownResultsLine';
-import { AnsweredPeersContext } from './answeredPeersContext';
+import { ReplyCallsContext } from './replyCallsContext';
+import { getDateSeparator } from './dateSeparator';
 import { holdsSessionMessage, receivedEntries } from './sessionMessageEntry';
 import type { SessionRunItem } from './sessionRuns';
 import { ProcessExitRow } from './ProcessExitRow';
@@ -85,28 +86,6 @@ const formatTimestamp = (ts: string, tr: (key: string, vars?: Record<string, str
   }
 };
 
-const getDateSeparator = (ts: string, prevTs: string | undefined, tr: (key: string) => string, loc: string): string | null => {
-  try {
-    const date = new Date(ts);
-    const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const yesterday = new Date(today.getTime() - 86400000);
-    const msgDate = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-
-    if (prevTs) {
-      const prevDate = new Date(prevTs);
-      const prevMsgDate = new Date(prevDate.getFullYear(), prevDate.getMonth(), prevDate.getDate());
-      if (msgDate.getTime() === prevMsgDate.getTime()) return null;
-    }
-
-    if (msgDate.getTime() === today.getTime()) return tr('chat.date.today');
-    if (msgDate.getTime() === yesterday.getTime()) return tr('chat.date.yesterday');
-    return date.toLocaleDateString([loc], { weekday: 'long', month: 'short', day: 'numeric' });
-  } catch {
-    return null;
-  }
-};
-
 interface MessageBubbleProps {
   msg: SessionRunItem;
   prev?: ChatMessage;
@@ -142,8 +121,8 @@ interface MessageBubbleProps {
   /** Which prompt of the person this bubble is in the whole thread («#50»),
    *  or undefined when it is not a person prompt or is not known yet. */
   promptNumber?: number;
-  /** The sessions whose messages opened this answer's turn (`answeredPeers`). */
-  answers?: readonly string[];
+  /** The calls of this answer that reply to another session (`replyCalls`). */
+  answers?: string;
   /** The message just came in while the list was on screen: its row plays the
    *  entrance. False for every row of history (see `messageEntrance.ts`). */
   entering?: boolean;
@@ -165,8 +144,6 @@ function FoldWork({ fold, msg, children }: { fold: boolean; msg: ChatMessage; ch
   );
 }
 
-
-const NO_ANSWERS: readonly string[] = [];
 
 /** pointer-events-none: purely decorative; must never win hit-tests against the
  *  floating message-action toolbars that overlap this row. */
@@ -202,7 +179,7 @@ export const MessageBubble = memo(function MessageBubble({
   onRetry,
   isLast,
   promptNumber,
-  answers = NO_ANSWERS,
+  answers,
   entering,
 }: MessageBubbleProps) {
   const tr = useT();
@@ -603,7 +580,7 @@ export const MessageBubble = memo(function MessageBubble({
               <TurnHeaderContext.Provider value={turnHeader}>
               <FoldWork fold={foldWork} msg={msg}>
               <MediaSizesContext.Provider value={msg.mediaSizes}>
-              <AnsweredPeersContext.Provider value={answers}>
+              <ReplyCallsContext.Provider value={answers}>
               <MessageContent
                 content={msg.content}
                 role={msg.role}
@@ -617,7 +594,7 @@ export const MessageBubble = memo(function MessageBubble({
                 messageId={msg.id}
                 runnable
               />
-              </AnsweredPeersContext.Provider>
+              </ReplyCallsContext.Provider>
               </MediaSizesContext.Provider>
               </FoldWork>
               </TurnHeaderContext.Provider>

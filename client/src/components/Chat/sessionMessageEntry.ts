@@ -140,13 +140,12 @@ export function sendParty(tc: ToolCall): MessageParty {
 export function sentEntries(tc: ToolCall, ctx: {
   messageId?: string;
   at?: string | number;
-  /** Peers whose message opened this turn: writing back to them is a reply. */
-  answers?: readonly string[];
+  /** The first message sent back to a session after its own (`replyCalls`). */
+  reply?: boolean;
   spawn?: { state: SpawnCardState; refusal: string | null; result: SubagentResultCard | null; later?: SubagentResultCard | null };
 }): SessionMessageEntry[] {
   const d = resolveToolDetail(tc);
   const party = sendParty(tc);
-  const peer = partyKey(party);
   const failed = tc.status === 'error';
   const live = !failed && (tc.status === 'running' || tc.status === 'pending');
   // The page ships the beginning of a long text, and says of which one.
@@ -155,7 +154,7 @@ export function sentEntries(tc: ToolCall, ctx: {
     : d.type === 'sub_agent' && typeof tc.args?.prompt === 'string' ? tc.args.prompt : d.type === 'sub_agent' ? d.description ?? '' : '';
   const base = {
     key: `call:${tc.id}`, direction: 'to' as const, party,
-    what: (peer !== null && ctx.answers?.includes(peer) ? 'reply' : 'request') as SessionMessageWhat,
+    what: (ctx.reply ? 'reply' : 'request') as SessionMessageWhat,
     at: tc.startedAt ?? ctx.at,
     sent: { text, ...(ctx.messageId ? { messageId: ctx.messageId } : {}), ...(tc.startedAt ? { at: tc.startedAt } : {}) },
   };

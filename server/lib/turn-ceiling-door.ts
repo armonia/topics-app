@@ -11,7 +11,15 @@
  */
 import { sharedTurnCeiling, type TurnCeiling } from "../services/turn-ceiling";
 
-export interface HeldTurn { id: string; sessionKey: string; payload: string }
+export interface HeldTurn {
+  id: string; sessionKey: string; payload: string;
+  /** The server built the request: its marks (a goal nudge) are taken again when it is sent. */
+  internal?: true;
+}
+
+/** Requests of the server whose sender keeps no copy: parked on disk like an outside one. */
+const withoutCopy = new WeakSet<Request>();
+export function parkWhenFull(req: Request): Request { withoutCopy.add(req); return req; }
 
 export interface HeldTurnStore {
   put(turn: HeldTurn): void;
@@ -19,7 +27,7 @@ export interface HeldTurnStore {
   all(): HeldTurn[];
 }
 
-type SendHeld = (sessionKey: string, payload: string) => Promise<void>;
+type SendHeld = (sessionKey: string, payload: string, internal: boolean) => Promise<void>;
 
 const waiting = new Set<string>();
 let store: HeldTurnStore | null = null;
@@ -36,7 +44,7 @@ function park(ceiling: TurnCeiling, turn: HeldTurn, send: SendHeld): void {
     .then(() => {
       // Out before the send: a send the route parks again takes the entry back.
       waiting.delete(turn.id);
-      return send(turn.sessionKey, turn.payload);
+      return send(turn.sessionKey, turn.payload, turn.internal === true);
     })
     .then(() => { if (!waiting.has(turn.id)) store?.delete(turn.id); })
     .catch((err) => {
@@ -50,6 +58,7 @@ function park(ceiling: TurnCeiling, turn: HeldTurn, send: SendHeld): void {
 export async function holdAtCeiling(input: {
   ceiling: TurnCeiling | null;
   sessionKey: string;
+  req: Request;
   internal: boolean;
   /** Identifies a message, so a repeated send is parked once. */
   key: string;
@@ -59,11 +68,11 @@ export async function holdAtCeiling(input: {
 }): Promise<boolean> {
   const { ceiling, sessionKey, internal } = input;
   if (!ceiling || ceiling.tryAdmit(sessionKey)) return false;
-  if (internal) {
+  if (internal && !withoutCopy.has(input.req)) {
     await ceiling.admit(sessionKey);
     return false;
   }
-  const turn = { id: `${sessionKey}\u0000${input.key}`, sessionKey, payload: input.payload };
+  const turn = { id: `${sessionKey}\u0000${input.key}`, sessionKey, payload: input.payload, ...(internal ? { internal } : {}) };
   store?.put(turn);
   park(ceiling, turn, input.send);
   return true;
@@ -77,7 +86,7 @@ export function restoreHeldTurns(): void {
   for (const turn of store?.all() ?? []) {
     if (ceiling) { park(ceiling, turn, send); continue; }
     // The ceiling was turned off since they were parked: nothing to wait for.
-    void send(turn.sessionKey, turn.payload)
+    void send(turn.sessionKey, turn.payload, turn.internal === true)
       .then(() => store?.delete(turn.id))
       .catch((err) => console.warn(`[turn-ceiling] the held turn of ${turn.sessionKey} did not start:`, err));
   }

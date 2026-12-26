@@ -8,7 +8,7 @@ from a channel, a comment an agent signed.
 
 - The header SHALL say the way (from, to), the name, the project, what it is
   and the time. What it is: a result for a sub-agent or a card, a notice for an
-  automation, a reply when the row names what it answers, a request otherwise.
+  automation, a reply for the first message sent back to a session after its own, a request otherwise.
 - Under it, the first three lines of the text, in the size of the chat's text
   and with its markdown. A text of four lines or fewer SHALL be shown whole; a
   longer one SHALL offer «Show all» at the end of the third line and open in

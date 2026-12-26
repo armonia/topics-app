@@ -396,7 +396,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
   }
   // THE SAVING-PHASE BRAKE for a message typed by hand in a non-work project (`services/saving-hold.ts`).
   const savingHold = wireSavingHold(ctx, resendHeldChat);
-  registerHeldSender(resendHeldChat);
+  registerHeldSender((key, held, internal) => resendHeldChat(key, held, undefined, internal));
 
   return chatRouter;
 
@@ -780,11 +780,11 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
         // A key of its own, so a message sent again after a restart is never taken twice.
         const replayBody = JSON.stringify({ ...body, clientMessageId: idempotencyKey ?? `held-${crypto.randomUUID()}`, ...(sentByAgent ? { fromAgent: true } : {}), ...(sentByPerson ? {} : { origin: "automation" }) });
         const parked = await holdAtCeiling({
-          ceiling: sharedTurnCeiling(), sessionKey, internal: isInternalRequest(req),
+          ceiling: sharedTurnCeiling(), sessionKey, req, internal: isInternalRequest(req),
           key: idempotencyKey ?? (typeof last?.content === "string" ? last.content : ""),
           payload: replayBody,
           // After a restart the row is sent by `registerHeldSender`: the sender it was proven to have is not stored.
-          send: (key, held) => resendHeldChat(key, held, messageSender, isInternalRequest(req)),
+          send: (key, held, internal) => resendHeldChat(key, held, messageSender, internal),
         });
         if (parked) {
           console.log(`[HTTP] POST /api/chat 202 — turn waits its place on ${sessionKey}: the machine is full`);

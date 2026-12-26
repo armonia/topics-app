@@ -11,7 +11,7 @@ import { itemEntries, type SessionRunItem } from './sessionRuns';
 export function ReceivedMessages({ msg, fontSize, answers, pinned = false, onTogglePin, onReply }: {
   msg: SessionRunItem;
   fontSize?: number;
-  answers?: readonly string[];
+  answers?: string;
   pinned?: boolean;
   onTogglePin?: (msg: ChatMessage) => void;
   onReply?: (msg: ChatMessage) => void;

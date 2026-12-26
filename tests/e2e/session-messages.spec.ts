@@ -231,6 +231,21 @@ test.describe("messages between sessions", () => {
     await expect(run.getByTestId("session-message")).toHaveCount(6);
   });
 
+  test("only the first message back is a reply, also after a reload", async ({ page, request }) => {
+    const design = await chatOf(request, "Design");
+    const closing = await chatOf(request, "Closing");
+    const send = (id: string, message: string) => ({ kind: "tool", toolCall: { id, name: "mcp__topics__send_chat_message", args: { topic_id: design.id, message }, status: "success", startedAt: Date.now(), detail: { type: "agent_message", via: "send_chat_message", to: design.id, message, result: "Seen." } } });
+    await received(request, design, closing, "Four are left.");
+    await seedMessage(request, { sessionKey: closing.key, role: "assistant", content: "Told Design.", blocks: [send("first", "Taken, all four."), { kind: "text", text: "One more thing." }, send("next", "Redo the reference pictures."), { kind: "text", text: "Told Design." }] });
+    await resetPaneStore(request, [closing.id]);
+    await open(page, closing);
+    for (const again of [false, true]) {
+      if (again) { await page.reload(); await show(page, closing); }
+      await expect(row(page, "Taken, all four.")).toHaveAttribute("data-what", "reply", { timeout: 30_000 });
+      await expect(row(page, "Redo the reference pictures.")).toHaveAttribute("data-what", "request");
+    }
+  });
+
   test("an archived chat reopens, one that is gone offers no link", async ({ page, request }) => {
     const old = await chatOf(request, "Old menu");
     // An id no chat answers for, as after a restore from another machine.
