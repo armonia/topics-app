@@ -63,6 +63,97 @@ impl Projects {
     }
 }
 
+/// The migration that adds `cost_estimated` and the only writer of it.
+const ESTIMATE_MIGRATION: &str = "20261024180000-reprice-5-5-history.sql";
+const MESSAGE_WINDOW: &str = " AND m.timestamp >= date('now', ? || ' days')";
+
+/// What the messages of one project path add up to.
+#[derive(Debug, Default, PartialEq)]
+struct MessageRow {
+    path: String,
+    tokens: f64,
+    usd: f64,
+    messages: f64,
+    unpriced: f64,
+    estimated: f64,
+    estimated_usd: f64,
+}
+
+/// `columns` of `source`, one row per project path, in path order.
+fn by_path(columns: &str, source: &str, only: &str, days: Option<u32>) -> String {
+    let window = if days.is_some() { MESSAGE_WINDOW } else { "" };
+    format!(
+        "SELECT tp.project_path, {columns} FROM {source} m JOIN topics tp ON tp.session_key = m.session_key {LEDGER_JOIN} \
+         WHERE {only}tp.project_path IS NOT NULL AND tp.project_path <> '' AND {LEDGER_UNCOVERED}{window} \
+         GROUP BY tp.project_path ORDER BY tp.project_path"
+    )
+}
+
+/// How many messages. No index holds both the session and the time, so two
+/// indexes are read whole and matched by row.
+fn count_query(days: Option<u32>) -> String {
+    let source = "(SELECT keyed.session_key, dated.timestamp FROM dated JOIN keyed ON keyed.id = dated.id)";
+    format!(
+        "WITH keyed AS MATERIALIZED (SELECT rowid AS id, session_key FROM messages), \
+         dated AS MATERIALIZED (SELECT rowid AS id, timestamp FROM messages) {}",
+        by_path("COUNT(*)", source, "", days)
+    )
+}
+
+/// What they cost, from `idx_messages_spend`: only an assistant row carries usage.
+fn cost_query(days: Option<u32>) -> String {
+    let columns = format!(
+        "SUM({}), SUM(CASE WHEN m.cache_read_tokens IS NOT NULL THEN COALESCE(m.cost_cents, 0) ELSE 0 END) / 100.0, \
+         SUM(CASE WHEN m.cache_read_tokens IS NULL AND COALESCE(m.cost_cents, 0) > 0 THEN 1 ELSE 0 END)",
+        cost_from_message()
+    );
+    by_path(&columns, "messages", "m.role = 'assistant' AND ", days)
+}
+
+/// Which costs are estimates. `cost_estimated` is in no index, but no row newer
+/// than its migration can have it: only the older ones are opened. The `+` keeps
+/// SQLite off `idx_messages_timestamp`, which would open the rows to filter them.
+fn estimate_query(days: Option<u32>) -> String {
+    let only = format!(
+        "m.rowid IN (SELECT rowid FROM messages WHERE role = 'assistant' AND cache_read_tokens IS NOT NULL \
+         AND +timestamp <= (SELECT applied_at FROM schema_migrations WHERE name = '{ESTIMATE_MIGRATION}')) AND m.cost_estimated = 1 AND "
+    );
+    by_path("COUNT(*), SUM(COALESCE(m.cost_cents, 0)) / 100.0", "messages", &only, days)
+}
+
+/// The first statement of `projectUsage`, split in three so that none reads the
+/// `messages` table. Its usage columns sit after `content` and `blocks`: each row
+/// walks its overflow pages, most of the file, seconds when the system has not
+/// cached it. Bun hides that because its start reads every message anyway.
+fn message_rows(db: &Connection, days: Option<u32>) -> rusqlite::Result<Vec<MessageRow>> {
+    let arg: Vec<String> = days.iter().map(|d| format!("-{d}")).collect();
+    let mut out: Vec<MessageRow> = Vec::new();
+    let mut at = HashMap::new();
+    let mut statement = db.prepare(&count_query(days))?;
+    let mut rows = statement.query(params_from_iter(&arg))?;
+    while let Some(r) = rows.next()? {
+        let path = sql::text(r, 0).unwrap_or_default();
+        at.insert(path.clone(), out.len());
+        out.push(MessageRow { path, messages: sql::figure(r, 1), ..MessageRow::default() });
+    }
+    let mut statement = db.prepare(&cost_query(days))?;
+    let mut rows = statement.query(params_from_iter(&arg))?;
+    while let Some(r) = rows.next()? {
+        let Some(&i) = at.get(&sql::text(r, 0).unwrap_or_default()) else { continue };
+        out[i].tokens = sql::figure(r, 1);
+        out[i].usd = sql::figure(r, 2);
+        out[i].unpriced = sql::figure(r, 3);
+    }
+    let mut statement = db.prepare(&estimate_query(days))?;
+    let mut rows = statement.query(params_from_iter(&arg))?;
+    while let Some(r) = rows.next()? {
+        let Some(&i) = at.get(&sql::text(r, 0).unwrap_or_default()) else { continue };
+        out[i].estimated = sql::figure(r, 1);
+        out[i].estimated_usd = sql::figure(r, 2);
+    }
+    Ok(out)
+}
+
 /// `days` is `None` for the whole history.
 pub fn usage(db: &Connection, days: Option<u32>, unpriced_models: &[String]) -> rusqlite::Result<Value> {
     let arg: Vec<String> = days.iter().map(|d| format!("-{d}")).collect();
@@ -70,28 +161,14 @@ pub fn usage(db: &Connection, days: Option<u32>, unpriced_models: &[String]) -> 
     let mut projects = Projects::default();
     let mut estimated_usd = 0.0;
 
-    let query = format!(
-        "SELECT tp.project_path, SUM({}) AS cost_tokens, \
-         SUM(CASE WHEN m.cache_read_tokens IS NOT NULL THEN COALESCE(m.cost_cents, 0) ELSE 0 END) / 100.0, COUNT(*), \
-         SUM(CASE WHEN m.cache_read_tokens IS NULL AND COALESCE(m.cost_cents, 0) > 0 THEN 1 ELSE 0 END), \
-         SUM(CASE WHEN m.cost_estimated = 1 AND m.cache_read_tokens IS NOT NULL THEN 1 ELSE 0 END), \
-         SUM(CASE WHEN m.cost_estimated = 1 AND m.cache_read_tokens IS NOT NULL THEN COALESCE(m.cost_cents, 0) ELSE 0 END) / 100.0 \
-         FROM messages m JOIN topics tp ON tp.session_key = m.session_key {LEDGER_JOIN} \
-         WHERE tp.project_path IS NOT NULL AND tp.project_path <> '' AND {LEDGER_UNCOVERED}{} GROUP BY tp.project_path",
-        cost_from_message(),
-        window(" AND m.timestamp >= date('now', ? || ' days')"),
-    );
-    let mut statement = db.prepare(&query)?;
-    let mut rows = statement.query(params_from_iter(&arg))?;
-    while let Some(r) = rows.next()? {
-        let path = sql::text(r, 0).unwrap_or_default();
-        let row = projects.row(&project_id_for_path(&path), Some(&path));
-        row.chat += js::round(sql::figure(r, 1));
-        row.usd += sql::figure(r, 2);
-        row.messages += sql::figure(r, 3);
-        row.unpriced += sql::figure(r, 4);
-        row.estimated += sql::figure(r, 5);
-        estimated_usd += sql::figure(r, 6);
+    for m in message_rows(db, days)? {
+        let row = projects.row(&project_id_for_path(&m.path), Some(&m.path));
+        row.chat += js::round(m.tokens);
+        row.usd += m.usd;
+        row.messages += m.messages;
+        row.unpriced += m.unpriced;
+        row.estimated += m.estimated;
+        estimated_usd += m.estimated_usd;
     }
 
     let query = format!(
@@ -203,16 +280,126 @@ fn side_calls(db: &Connection, days: Option<u32>) -> rusqlite::Result<Value> {
 mod tests {
     use super::*;
 
+    /// The columns, their order and the indexes `messages` has after the migrations.
+    const SCHEMA: &str = "
+        CREATE TABLE messages (id TEXT PRIMARY KEY, session_key TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL DEFAULT '', timestamp TEXT NOT NULL,
+            sort_order INTEGER NOT NULL DEFAULT 0, parent_id TEXT, usage_prompt_tokens INTEGER, usage_completion_tokens INTEGER, cost_cents INTEGER,
+            blocks TEXT, cache_read_tokens INTEGER, cache_creation_tokens INTEGER, cost_estimated INTEGER);
+        CREATE INDEX idx_messages_session ON messages(session_key);
+        CREATE INDEX idx_messages_session_order ON messages(session_key, sort_order);
+        CREATE INDEX idx_messages_session_parent ON messages(session_key, parent_id);
+        CREATE INDEX idx_messages_timestamp ON messages(timestamp);
+        CREATE TABLE topics (id TEXT PRIMARY KEY, session_key TEXT UNIQUE NOT NULL, project_path TEXT);
+        CREATE INDEX idx_topics_session ON topics(session_key);
+        CREATE INDEX idx_topics_project_path ON topics(project_path);
+        CREATE TABLE tasks (project_id TEXT, agent_tokens INT, agent_cache_read_tokens INT, completed_at TEXT, updated_at TEXT);
+        CREATE TABLE usage_records (session_key TEXT, topic_id TEXT, project_path TEXT, timestamp INT, purpose TEXT, measured INT, error TEXT,
+            input_tokens INT, output_tokens INT, cache_read_tokens INT, cost_usd REAL, total_tokens INT);
+        CREATE INDEX idx_usage_session ON usage_records(session_key);
+        CREATE TABLE schema_migrations (version INTEGER NOT NULL, name TEXT PRIMARY KEY, applied_at TEXT NOT NULL);";
+    const SPEND_INDEX: &str = include_str!("../../../server/db/migrations/20261222223953-messages-spend-index.sql");
+
+    fn database() -> Connection {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(SCHEMA).unwrap();
+        db.execute_batch(SPEND_INDEX).unwrap();
+        db.execute("INSERT INTO schema_migrations VALUES (20261024180000, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-3 days'))", [ESTIMATE_MIGRATION]).unwrap();
+        db
+    }
+
+    /// The statement of `projectUsage` in `server/usage/project-usage.ts`.
+    fn rows_of_bun(db: &Connection, days: Option<u32>) -> Vec<MessageRow> {
+        let query = format!(
+            "SELECT tp.project_path, SUM({}), \
+             SUM(CASE WHEN m.cache_read_tokens IS NOT NULL THEN COALESCE(m.cost_cents, 0) ELSE 0 END) / 100.0, COUNT(*), \
+             SUM(CASE WHEN m.cache_read_tokens IS NULL AND COALESCE(m.cost_cents, 0) > 0 THEN 1 ELSE 0 END), \
+             SUM(CASE WHEN m.cost_estimated = 1 AND m.cache_read_tokens IS NOT NULL THEN 1 ELSE 0 END), \
+             SUM(CASE WHEN m.cost_estimated = 1 AND m.cache_read_tokens IS NOT NULL THEN COALESCE(m.cost_cents, 0) ELSE 0 END) / 100.0 \
+             FROM messages m JOIN topics tp ON tp.session_key = m.session_key {LEDGER_JOIN} \
+             WHERE tp.project_path IS NOT NULL AND tp.project_path <> '' AND {LEDGER_UNCOVERED}{} GROUP BY tp.project_path",
+            cost_from_message(),
+            if days.is_some() { MESSAGE_WINDOW } else { "" },
+        );
+        let arg: Vec<String> = days.iter().map(|d| format!("-{d}")).collect();
+        let mut statement = db.prepare(&query).unwrap();
+        let rows = statement.query_map(params_from_iter(&arg), |r| {
+            Ok(MessageRow {
+                path: sql::text(r, 0).unwrap(),
+                tokens: sql::figure(r, 1),
+                usd: sql::figure(r, 2),
+                messages: sql::figure(r, 3),
+                unpriced: sql::figure(r, 4),
+                estimated: sql::figure(r, 5),
+                estimated_usd: sql::figure(r, 6),
+            })
+        });
+        rows.unwrap().map(Result::unwrap).collect()
+    }
+
+    #[test]
+    fn the_messages_add_up_as_in_the_statement_of_bun() {
+        let db = database();
+        db.execute_batch(
+            "INSERT INTO topics VALUES ('a', 'sa', '/work/alpha'), ('b', 'sb', '/work/beta'), ('c', 'sc', '/work/alpha'), ('d', 'sd', NULL), ('e', 'se', '/work/only-asked');
+             INSERT INTO usage_records (session_key, purpose, timestamp) VALUES ('sb', 'subagent', CAST(strftime('%s', 'now', '-5 days') AS INTEGER) * 1000);
+             WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 399)
+             INSERT INTO messages (id, session_key, role, timestamp, sort_order, usage_prompt_tokens, usage_completion_tokens, cost_cents, cache_read_tokens, cost_estimated)
+             SELECT 'm' || i, substr('sasbscsd', 1 + 2 * (i % 4), 2), iif(i % 8 < 4, 'user', 'assistant'),
+                    strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-' || (i / 40) || ' days', '-1 minutes'), i,
+                    iif(i % 8 < 4, NULL, 1000 + i * 7), iif(i % 8 < 4, NULL, i * 3), iif(i % 8 < 4 OR i % 24 = 5, NULL, 1 + i),
+                    iif(i % 8 < 4 OR i % 40 > 30, NULL, i * 11), iif(i % 8 >= 4 AND i >= 200 AND i % 5 = 0, 1, NULL)
+             FROM n;
+             INSERT INTO messages (id, session_key, role, timestamp) VALUES ('asked', 'se', 'user', strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 minutes'));",
+        )
+        .unwrap();
+        for days in [None, Some(7), Some(1)] {
+            let rows = message_rows(&db, days).unwrap();
+            assert_eq!(rows, rows_of_bun(&db, days), "window {days:?}");
+            assert_eq!(rows.len(), 3);
+        }
+        let all = message_rows(&db, None).unwrap();
+        assert!(all.iter().any(|r| r.estimated > 0.0) && all.iter().any(|r| r.unpriced > 0.0));
+    }
+
+    #[test]
+    fn the_messages_are_counted_without_reading_the_table() {
+        let db = database();
+        for days in [None, Some(7)] {
+            for query in [count_query(days), cost_query(days), estimate_query(days)] {
+                let arg: Vec<String> = days.iter().map(|d| format!("-{d}")).collect();
+                let mut statement = db.prepare(&format!("EXPLAIN QUERY PLAN {query}")).unwrap();
+                let plan: Vec<String> = statement.query_map(params_from_iter(&arg), |r| r.get(3)).unwrap().map(Result::unwrap).collect();
+                let reads: Vec<&String> = plan.iter().filter(|l| matches!(l.split(' ').nth(1), Some("m" | "messages"))).collect();
+                assert!(!reads.is_empty(), "{plan:#?}");
+                for read in reads {
+                    // The rows older than the estimates are opened one by one.
+                    assert!(read.contains("COVERING INDEX") || read.contains("INTEGER PRIMARY KEY (rowid=?)"), "{read}\n{plan:#?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn one_migration_marks_the_estimates() {
+        // `estimate_query` skips the rows newer than it: another writer has to change that query.
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../server/db/migrations");
+        let mut writers: Vec<String> = std::fs::read_dir(folder)
+            .unwrap()
+            .map(|file| file.unwrap())
+            .filter(|file| std::fs::read_to_string(file.path()).is_ok_and(|text| text.contains("cost_estimated =")))
+            .map(|file| file.file_name().to_string_lossy().into_owned())
+            .collect();
+        writers.sort();
+        assert_eq!(writers, [ESTIMATE_MIGRATION]);
+    }
+
     #[test]
     fn a_folder_and_its_board_are_one_project() {
-        let db = Connection::open_in_memory().unwrap();
+        let db = database();
         db.execute_batch(
-            "CREATE TABLE messages (session_key TEXT, timestamp TEXT, cost_cents REAL, cost_estimated INT, usage_prompt_tokens INT, usage_completion_tokens INT, cache_read_tokens INT);
-             CREATE TABLE topics (id TEXT, session_key TEXT, project_path TEXT);
-             CREATE TABLE tasks (project_id TEXT, agent_tokens INT, agent_cache_read_tokens INT, completed_at TEXT, updated_at TEXT);
-             CREATE TABLE usage_records (session_key TEXT, topic_id TEXT, project_path TEXT, timestamp INT, purpose TEXT, measured INT, error TEXT, input_tokens INT, output_tokens INT, cache_read_tokens INT, cost_usd REAL, total_tokens INT);
-             INSERT INTO topics VALUES ('t', 's', '/work/alpha');
-             INSERT INTO messages VALUES ('s', datetime('now'), 150, 0, 100, 10, 50);",
+            "INSERT INTO topics VALUES ('t', 's', '/work/alpha');
+             INSERT INTO messages (id, session_key, role, timestamp, cost_cents, usage_prompt_tokens, usage_completion_tokens, cache_read_tokens)
+             VALUES ('m', 's', 'assistant', datetime('now'), 150, 100, 10, 50);",
         )
         .unwrap();
         db.execute("INSERT INTO tasks VALUES (?, 7, 0, datetime('now'), datetime('now'))", [project_id_for_path("/work/alpha")]).unwrap();

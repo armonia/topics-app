@@ -3,7 +3,6 @@
 use std::collections::{HashMap, HashSet};
 
 use serde_json::{json, Value};
-use topics_server_core::rusqlite::ToSql;
 use topics_server_core::step_owners;
 
 use super::core::*;
@@ -20,6 +19,8 @@ const CARD_CONTEXT_CHARS: usize = 620;
 const FENCE: &str = "```";
 const QUESTION_FENCE: &str = "```question";
 const WAITING_MEMORY_REASON: &str = "waiting-memory";
+/// The chats a card can name, the one linked on purpose first.
+const CHANNEL_COLUMNS: [&str; 3] = ["channel_topic_id", "origin_topic_id", "created_by_topic_id"];
 
 /// 1 for a row that says something, 0 for the machine's bookkeeping.
 const SQL_PAROLA: &str = "CASE WHEN COALESCE(c.kind, 'comment') = 'review-note' THEN 0 \
@@ -259,6 +260,7 @@ struct Batch {
     heavy: bool,
     queue_readable: bool,
     ownership: HashMap<String, Value>,
+    briefs: HashMap<String, TopicBrief>,
 }
 
 fn column_values(rows: &[Row], key: &str) -> Vec<String> {
@@ -347,7 +349,7 @@ fn build_batch(svc: &TaskService, found: &[Row]) -> Result<Batch> {
     let elsewhere_rows: Vec<Value> = found
         .iter()
         .filter(|r| text(r, "status").as_deref() == Some("in_progress") && !board::is_agent_working(text(r, "dispatch_state").as_deref()))
-        .map(|r| Value::Object(r.clone()))
+        .map(Row::to_value)
         .collect();
     let mut review_minutes = HashMap::new();
     for r in found.iter().filter(|r| text(r, "status").as_deref() == Some("review")) {
@@ -378,6 +380,7 @@ fn build_batch(svc: &TaskService, found: &[Row]) -> Result<Batch> {
         heavy: false,
         queue_readable: true,
         ownership: read_ownership(svc, found)?,
+        briefs: topic_briefs(svc, found),
     };
     for r in rows(
         svc.db,
@@ -568,37 +571,49 @@ fn agent_of_path(path: Option<&str>) -> Option<String> {
     rest.split('/').next().filter(|a| !a.is_empty()).map(String::from)
 }
 
-fn topic_brief(svc: &TaskService, id: &str) -> Option<TopicBrief> {
-    let t = one(svc.db, "SELECT name, icon, project_path FROM topics WHERE id = ?", &[&id as &dyn ToSql]).ok()??;
-    Some(TopicBrief {
-        name: text(&t, "name"),
-        kind: channel_kind_of_icon(text(&t, "icon").as_deref()),
-        agent: agent_of_path(text(&t, "project_path").as_deref()),
-    })
+/// The chats the cards came from, in one read: compiling the query once per
+/// card costs a long board more than running it.
+fn topic_briefs(svc: &TaskService, found: &[Row]) -> HashMap<String, TopicBrief> {
+    let ids: Vec<String> = CHANNEL_COLUMNS.iter().flat_map(|column| column_values(found, column)).collect();
+    if ids.is_empty() {
+        return HashMap::new();
+    }
+    let sql = "SELECT id, name, icon, project_path FROM topics WHERE id IN (SELECT value FROM json_each(?))";
+    let Ok(topics) = rows(svc.db, sql, &[&id_param(ids)]) else { return HashMap::new() };
+    topics
+        .iter()
+        .filter_map(|t| {
+            let brief = TopicBrief {
+                name: text(t, "name"),
+                kind: channel_kind_of_icon(text(t, "icon").as_deref()),
+                agent: agent_of_path(text(t, "project_path").as_deref()),
+            };
+            Some((text(t, "id")?, brief))
+        })
+        .collect()
 }
 
-fn opener_of(svc: &TaskService, r: &Row, task: &mut Task) {
+fn opener_of(b: &Batch, r: &Row, task: &mut Task) {
     let Some(id) = text(r, "origin_topic_id").or_else(|| text(r, "created_by_topic_id")).filter(|id| !id.is_empty()) else { return };
-    if let Some(t) = topic_brief(svc, &id) {
+    if let Some(t) = b.briefs.get(&id) {
         task.opener_topic_id = Some(id);
-        task.opener_name = t.name.filter(|n| !n.is_empty());
-        task.opener_agent = t.agent;
+        task.opener_name = t.name.clone().filter(|n| !n.is_empty());
+        task.opener_agent = t.agent.clone();
     }
 }
 
-fn channel_of(svc: &TaskService, r: &Row) -> Option<Value> {
+fn channel_of(svc: &TaskService, r: &Row, b: &Batch) -> Option<Value> {
     let own = text(r, "channel_topic_id");
-    for column in ["channel_topic_id", "origin_topic_id", "created_by_topic_id"] {
+    for column in CHANNEL_COLUMNS {
         let Some(id) = truthy_text(r, column) else { continue };
-        let brief = topic_brief(svc, &id);
-        if let Some(t) = brief {
+        if let Some(t) = b.briefs.get(&id) {
             if let Some(kind) = t.kind {
-                let name = t.name.unwrap_or_default();
+                let name = t.name.clone().unwrap_or_default();
                 let mut channel = json!({ "topicId": id, "name": name, "kind": kind });
                 if let Some(place) = svc.ports.channel_place_of(&name) {
                     channel["place"] = place;
                 }
-                if let Some(agent) = t.agent {
+                if let Some(agent) = &t.agent {
                     channel["agent"] = json!(agent);
                 }
                 return Some(channel);
@@ -716,7 +731,7 @@ fn map_row(svc: &TaskService, r: &Row, b: &Batch) -> Result<Task> {
         created_source: truthy_text(r, "created_source"),
         bar: truthy_text(r, "bar"),
         created_missing: live_card_gaps(r),
-        channel: channel_of(svc, r),
+        channel: channel_of(svc, r, b),
         stage: truthy_text(r, "stage"),
         human_ask_class: human_ask.as_ref().and_then(|_| truthy_text(r, "human_ask_class")),
         human_ask,
@@ -762,7 +777,7 @@ fn map_row(svc: &TaskService, r: &Row, b: &Batch) -> Result<Task> {
         recent_comments: b.comments.get(&id).cloned().unwrap_or_default(),
         ..Default::default()
     };
-    opener_of(svc, r, &mut task);
+    opener_of(b, r, &mut task);
     Ok(task)
 }
 
@@ -828,8 +843,9 @@ pub(crate) fn with_subtask_counts(svc: &TaskService, mut tasks: Vec<Task>) -> Re
         user_comments.insert(text(&r, "tid").unwrap_or_default(), int(&r, "n").unwrap_or(0));
     }
     let mut actors: HashMap<String, (Option<String>, Option<String>)> = HashMap::new();
+    // A range and not a LIKE: the range narrows the (task_id, author) index by both columns.
     let actor_sql = "WITH guest AS MATERIALIZED (SELECT rowid AS rid FROM task_comments \
-         WHERE task_id IN (SELECT value FROM json_each(?)) AND author LIKE 'guest:%') \
+         WHERE task_id IN (SELECT value FROM json_each(?)) AND author >= 'guest:' AND author < 'guest;') \
          SELECT g.tid AS tid, d.name AS device_name, p.display_name AS person_name FROM (\
          SELECT c.task_id AS tid, c.author AS author, row_number() OVER (PARTITION BY c.task_id ORDER BY c.created_at DESC, c.rowid ASC) AS rn \
          FROM task_comments c WHERE c.rowid IN (SELECT rid FROM guest)) g \
