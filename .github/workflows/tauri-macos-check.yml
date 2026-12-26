@@ -57,6 +57,10 @@ jobs:
         run: cargo test --lib person_key
         working-directory: desktop-tauri/src-tauri
 
+      - name: Cargo test (the app's sleep while it hosts an agent's page)
+        run: cargo test --lib browser_background
+        working-directory: desktop-tauri/src-tauri
+
       - name: Cargo test (windows)
         run: cargo test --lib window_
         working-directory: desktop-tauri/src-tauri

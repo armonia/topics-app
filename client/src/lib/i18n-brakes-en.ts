@@ -7,6 +7,8 @@
  */
 import type { Dict } from './i18n-types';
 
+import { HEAT_WORDS_EN } from '../../../shared/machine-heat-words';
+
 const BRAKES_EN: Dict = {
   'brake.chip': 'Held',
   'brake.both': '{a} and {b}',
@@ -61,6 +63,7 @@ const BRAKES_EN: Dict = {
   'brake.column.spendOpen': 'They start when the 24-hour usage falls back under the cap.',
   'brake.column.spendOpenOne': 'It starts when the 24-hour usage falls back under the cap.',
   'brake.card.spend': 'Waits for the usage cap',
+  ...HEAT_WORDS_EN,
 };
 
 export default BRAKES_EN;

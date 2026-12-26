@@ -9,7 +9,7 @@ import { DISPATCH_CHIP_QUEUED, isAgentWorking, QUEUE_REASON_UNKNOWN, type QueueR
 import { projectIsPaused } from "../project-pause";
 import { readElsewhere } from "../task-elsewhere";
 import { machineNoun } from "../turn-ceiling";
-import { cloudPaceHoldOf, cloudRefusalHoldOf, MACHINE_TURNS_FULL, type DispatchBlock, currentDispatchBlock, currentMemoryWait, heldResumeBlock, nodeWakingOf } from "../dispatch-block-signal";
+import { cloudPaceHoldOf, cloudRefusalHoldOf, MACHINE_HOT, MACHINE_TURNS_FULL, type DispatchBlock, currentDispatchBlock, currentMemoryWait, heldResumeBlock, nodeWakingOf } from "../dispatch-block-signal";
 import { type Task } from "../task-shapes";
 import { waitOnPerson, type WaitOnPerson } from "../../../shared/waits-on-person";
 import { readWorkflowRules } from "../board-workflow";
@@ -27,12 +27,14 @@ import type { SharedCardRead } from "./shared-card-read";
 import { requiresFromColumn } from "../machine-capabilities";
 
 
-export function createSharedTaskMapping(db: Database, _opts: ServiceOpts, { heavyInFlight, idParam, liveCardGaps, now, readGlobalDispatch, tasksHaveStage }: SharedCore, { previewImagesFor, previewOf, rejectedPaths }: SharedPreviews, { awaitingAnswerFor, cardCommentsFor, drawsCardComments, labelsFor, rankQueue, resolveSubtaskWork, topicsHasEffort, topicsHasModel }: SharedCardRead) {
+export function createSharedTaskMapping(db: Database, _opts: ServiceOpts, { heavyInFlight, idParam, liveCardGaps, now, readGlobalDispatch, tasksHaveStage }: SharedCore, { previewImagesFor, previewOf, rejectedPaths }: SharedPreviews, { awaitingAnswerFor, cardCommentsFor, drawsCardComments, labelsFor, workCutsFor, rankQueue, resolveSubtaskWork, topicsHasEffort, topicsHasModel }: SharedCardRead) {
 
 
-/** The turn ceiling's block gets its own sentence on the card, in the reader's language. */
-const namedBlock = (block: DispatchBlock | null): (DispatchBlock & { machine?: string }) | null =>
-  block?.reason === MACHINE_TURNS_FULL ? { ...block, machine: machineNoun() } : block;
+/** The turn ceiling's and the heat's blocks get their own line on the card, in the reader's language. */
+const namedBlock = (block: DispatchBlock | null): (DispatchBlock & { machine?: string; heat?: boolean }) | null => {
+  if (block?.reason === MACHINE_HOT) return { ...block, heat: true };
+  return block?.reason === MACHINE_TURNS_FULL ? { ...block, machine: machineNoun() } : block;
+};
 
 /** The scheduled review interval of every board that has a card in review; a schema with no rules table reads as «no reviewer». */
 function reviewMinutesOf(rows: readonly { status?: unknown; project_id: string }[]): Map<string, number> {
@@ -52,6 +54,7 @@ function buildBatch(rows: readonly any[], opts: { reasonsOnly?: boolean } = {}):
     const b: TaskBatch = {
       nowIso: new Date().toISOString(),
       labels: light ? new Map() : labelsFor(ids),
+      workCuts: light ? new Map() : workCutsFor(ids),
       waitingOn: new Map(),
       topics: new Map(),
       blockers: new Map(),
@@ -423,6 +426,7 @@ function mapRow(r: any, b: TaskBatch): Task {
       ...(r.work_since && r.status === "in_progress" ? { workSince: r.work_since } : {}),
       ...(r.work_held_at && r.status === "in_progress" ? { workHeld: { since: r.work_held_at, reason: r.work_hold_reason } } : {}),
       ...(r.estimate_first_ms ? { estimate: { firstMs: r.estimate_first_ms, reviseAtMs: r.estimate_revise_at_ms, revisedMs: r.estimate_revised_ms } } : {}),
+      ...(b.workCuts.has(r.id) ? { workCuts: b.workCuts.get(r.id) } : {}),
       agentTokens: r.agent_tokens ?? 0,
       agentCacheReadTokens: r.agent_cache_read_tokens ?? 0,
       agentCostCents: r.agent_cost_cents ?? 0,

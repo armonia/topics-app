@@ -221,7 +221,7 @@ test.describe.serial("Context ring — contesto reale + avviso accanto all'anell
     // niente, «450k» sì.
     await expect(notice).toHaveText("450k");
     // La spiegazione intera sta nel tooltip, e dice CONSUMO, non capienza.
-    await expect(ring).toHaveAttribute("title", /consumo per chiamata/);
+    await expect(ring).toHaveAttribute("title", /Ogni chiamata .* è un costo, non mancanza di spazio/);
     await expect(ring).not.toHaveAttribute("title", /quasi pieno/);
   });
 

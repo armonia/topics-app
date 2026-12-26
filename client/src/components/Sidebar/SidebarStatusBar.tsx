@@ -1,4 +1,5 @@
 import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { BackgroundPagesChip } from './BackgroundPagesChip';
 import { ConnectionStatusRow } from './ConnectionStatusRow';
 import { IdentityBlock } from './IdentityBlock';
 import type { SidebarCommands } from './ProfileMenu';
@@ -183,7 +184,7 @@ export function TransportAlarms({ wsStatus, dataNotice, inset, hidden = false, f
         </div>
       )}
 
-
+      <BackgroundPagesChip row={row} padLeft={padLeft} padRight={padRight} floating={floating} />
     </>
   );
 }

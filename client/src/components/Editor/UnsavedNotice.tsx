@@ -1,6 +1,6 @@
 /**
  * Over a file whose text is not saved and needs a word (WINDOW-08): it was taken
- * up again, there is no room to keep it, or the file changed on disk meanwhile.
+ * up again, there is no room to keep it, the file may hold keys, or the file changed on disk meanwhile.
  *
  * The editor is its next sibling and hides while the two versions are compared
  * (`peer/unsaved`): it would repeat the right side.
@@ -11,7 +11,6 @@ import { Button } from '../../ui/primitives/Button';
 import { useT } from '../../hooks/useT';
 import { WARNING_TEXT } from '../../lib/popoverStyles';
 import type { FileNotice } from '../../lib/fileEdits';
-import { isNeverKept } from '../../lib/unsavedText';
 import { addCatalogue } from '../../lib/i18n';
 import UNSAVED_IT from '../../lib/i18n-unsaved-it';
 import UNSAVED_EN from '../../lib/i18n-unsaved-en';
@@ -38,7 +37,7 @@ export function UnsavedNotice({ notice, text, filename, darkMode, onSave, onThro
   const conflict = notice.kind === 'conflict';
   const words = conflict
     ? t(disk === null ? 'editor.unsaved.gone' : 'editor.unsaved.conflict')
-    : t(notice.kind === 'restored' ? 'editor.unsaved.restored' : isNeverKept(filename) ? 'editor.unsaved.neverKept' : 'editor.unsaved.unprotected');
+    : t(`editor.unsaved.${notice.kind}`);
   return (
     <>
       <div data-testid="unsaved-notice" data-kind={notice.kind} data-comparing={comparing && disk !== null} role="status" className="peer/unsaved flex flex-shrink-0 flex-wrap items-center gap-2 border-b border-app-border bg-elevated px-3 py-1.5 text-compact text-app-text-secondary">

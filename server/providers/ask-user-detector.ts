@@ -24,7 +24,9 @@
  */
 
 import type { UserInputSchema, AskUserQuestionItem } from "../types";
+import { parsePersonAskClass } from "../../shared/ask-class";
 import { cleanImageRef, cleanImageRefs } from "../../shared/ask-images";
+import { cleanEnableJobIds } from "../lib/chat-job-enable";
 import { cleanApproveTaskIds } from "../lib/chat-card-approval";
 
 export interface ToolUseLike {
@@ -70,6 +72,10 @@ export function detectUserInputRequest(toolUse: ToolUseLike): UserInputSchema | 
       // Malformed: fall through to raw so the user can still answer.
       return { kind: "raw", rawInput: toolUse.input };
     }
+    // The Topics tool refuses a call with no person class, so no panel (and no
+    // notification) for it. The built-in one has no `class` to declare.
+    const unclassed = (q: unknown) => !parsePersonAskClass((q as { class?: unknown } | null)?.class);
+    if (toolUse.name !== "AskUserQuestion" && input.questions.some(unclassed)) return null;
     const cleanedQuestions: AskUserQuestionItem[] = [];
     for (const raw of input.questions) {
       const q = sanitiseQuestion(raw);
@@ -129,12 +135,14 @@ function sanitiseQuestion(raw: unknown): AskUserQuestionItem | null {
           const image = cleanImageRef(rec.image);
           // The cards picking it approves travel to the panel, which names them under the option.
           const approveTaskIds = cleanApproveTaskIds(rec.approve_task_ids);
+          const enableJobIds = cleanEnableJobIds(rec.enable_job_ids);
           return {
             label,
             description,
             ...(rec.recommended === true ? { recommended: true } : {}),
             ...(image ? { image } : {}),
             ...(approveTaskIds.length ? { approve_task_ids: approveTaskIds } : {}),
+            ...(enableJobIds.length ? { enable_job_ids: enableJobIds } : {}),
           };
         })
         .filter((o): o is NonNullable<typeof o> => o !== null)
@@ -146,5 +154,6 @@ function sanitiseQuestion(raw: unknown): AskUserQuestionItem | null {
   const clamped = options.slice(0, 4);
   const multiSelect = r.multiSelect === true;
   const images = cleanImageRefs(r.images);
-  return { question, header, ...(images.length ? { images } : {}), options: clamped, multiSelect };
+  const askClass = parsePersonAskClass(r.class);
+  return { question, header, ...(askClass ? { class: askClass } : {}), ...(images.length ? { images } : {}), options: clamped, multiSelect };
 }

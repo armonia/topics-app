@@ -281,6 +281,18 @@ test("isolation:'worktree' never takes the remote fast path, even with a free no
     // ...and with no worktree, the call fails outright: never a 200 with the
     // parent's own cwd and a branch that is not a worktree.
     expect(response?.status).not.toBe(200);
+    // Asking for a node AND a worktree is refused by name, before any local checkout.
+    const both = await router(
+      new Request(url, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-daemon-token": AGENT_TOKEN },
+        body: JSON.stringify({ prompt: "do it", cwd: childRepo, isolation: "worktree", machine: "node" }),
+      }),
+      url, url.pathname, "POST",
+    );
+    expect(both?.status).toBe(400);
+    expect((await both!.json() as { error: string }).error).toContain('machine "node"');
+    expect(created).toBe(0);
   } finally {
     try { closeDatabase(); } catch { /* best effort */ }
   }

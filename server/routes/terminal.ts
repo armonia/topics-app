@@ -22,6 +22,7 @@ import { createRemoteSubagentWiring } from "../lib/subagent-remote-wiring";
 import { decodeLogSince, encodeLogOffset, randomLogEpoch } from "../lib/subagent-remote-log-epoch";
 import { readNodeToken } from "../services/node-client";
 import { raiseSpendCap } from "../lib/native-subagent-spend";
+import { loadWaitOf } from "../lib/load-wait";
 import { childRuntimeFor, engineLaunchOf, liveNativeChildren, moveCliChildToEngine, nativeChildPlace, outsideCwdPreamble, placeableUnderKnownProject, readNativeChildOutput, sendToNativeChild, spawnNativeChild, stopNativeChild } from "../lib/native-subagents";
 import { FOREGROUND_WAIT_MS, bootChildSweep, childPhase, holdForeground, noteChildSeeded, noteChildSteered, chatParentModel, parentTranscriptModel, readAgentOutput, releaseForeground, startChildWatch, subagentLimitRefusal, waitForegroundLeg } from "../lib/subagent-runtime";
 import { promptAsPaste } from "../lib/subagent-seed";
@@ -851,19 +852,20 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
         // The caller's isolation request must only ever answer with a real
         // worktree or an error, so it skips this fast path entirely and falls
         // through to the worktree creation below, which already holds that bar.
-        if (isolation !== "worktree") {
+        // Asked together with machine "node" it is refused there, never run here.
+        if (isolation !== "worktree" || body.machine === "node") {
           const chosenNameForRemote = typeof body.name === "string" && body.name ? body.name : null;
           const remote = await remoteChildren.trySpawnRemote({
             cwd, prompt, name: chosenNameForRemote ?? `agent ${crypto.randomUUID().slice(0, 8)}`,
             model: launch.model, modelSource: launch.modelSource, modelNote: launch.modelNote,
             effort: launch.effort, agentType: launch.agent,
-            runtime: body.runtime,
+            runtime: body.runtime, isolation,
             machine: body.machine === "local" || body.machine === "node" ? body.machine : null,
             runtimeReason: body.runtime === "topics" ? "asked" : "default",
             parentSessionKey: parentKey,
           });
           if (remote) {
-            if (!remote.ok) return errorResponse(502, `Failed to start sub-agent on a node: ${remote.reason}`);
+            if (!remote.ok) return errorResponse(remote.status ?? 502, `Failed to start sub-agent on a node: ${remote.reason}`);
             broadcastTerminalSessions();
             return json({
               agentId: remote.agentId, name: remote.name, cwd: remote.cwd, branch: remote.branch, runtime: "topics",
@@ -1023,7 +1025,12 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
         const ended = endedSubagents(getDatabase(), parentKey)
           .filter((r) => !liveIds.has(r.id))
           .map((r) => ({ agentId: r.id, machine: machineOf(r.remoteMachineId), name: r.name, cwd: r.cwd, branch: r.branch, claudeSessionId: r.claudeSessionId, busy: false, state: r.state, phase: null }));
-        return json({ agents: [...live, ...ended] });
+        // A child held for load is said as held, so its parent does not start it again.
+        const held = live.map((a) => {
+          const waiting = loadWaitOf((a as { sessionKey?: string | null }).sessionKey ?? a.agentId);
+          return waiting ? { ...a, waiting } : a;
+        });
+        return json({ agents: [...held, ...ended] });
       }
 
       if (sendM && method === "POST") {
@@ -1064,6 +1071,8 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
           // "send more input" on it, so this is a clear refusal, not a 404.
           if (row?.remoteMachineId && row.remoteRunId) {
             if (row.parentSessionKey !== parentKey) return errorResponse(404, subAgentNotFound(agentId));
+            // The unblock a ceiling refusal points at: a chat whose children all ran on nodes has no other id to name.
+            if (body.raiseCap === true) return json({ ok: true, sent: 0, raised: raiseSpendCap(getDatabase(), parentKey) > 0 });
             return errorResponse(409, `sub-agent "${row.name}" runs on a paired node: it cannot take more input mid-run, stop it and spawn a new one`);
           }
           if (row?.runtime === "topics") {

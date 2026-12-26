@@ -64,8 +64,8 @@ export function uiPut(key: string, value: unknown, keepalive: boolean): Promise<
 }
 
 /** Stores with a queue of their own, flushed with the others. */
-const exitFlushes = new Set<() => void>();
-export const onDraftFlush = (flush: () => void): void => { exitFlushes.add(flush); };
+const exitFlushes = new Set<(leaving: boolean) => void>();
+export const onDraftFlush = (flush: (leaving: boolean) => void): void => { exitFlushes.add(flush); };
 
 export function uiPutDebounced(key: string, value: unknown, ms = 800): void {
   const t = draftTimers.get(key);
@@ -85,8 +85,8 @@ export function uiPutDebounced(key: string, value: unknown, ms = 800): void {
  * (measured: unload 300 ms after typing, 0 PUTs sent). Same shape as the
  * pagehide flush of the pane store and of the per-record browser stores.
  */
-export function flushBoardDrafts(): void {
-  for (const flush of exitFlushes) flush();
+export function flushBoardDrafts(leaving = false): void {
+  for (const flush of exitFlushes) flush(leaving);
   if (!draftTimers.size) return;
   const pending = [...draftPending];
   for (const t of draftTimers.values()) clearTimeout(t);
@@ -96,7 +96,7 @@ export function flushBoardDrafts(): void {
 }
 
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-  window.addEventListener('pagehide', flushBoardDrafts);
+  window.addEventListener('pagehide', () => flushBoardDrafts(true));
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') flushBoardDrafts();

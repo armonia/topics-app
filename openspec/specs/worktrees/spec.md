@@ -354,7 +354,9 @@ In `saved` every road SHALL ask one rule (`worktree-gc-saved.ts`, through `clean
 before anything is written or stopped for the folder and again right before it goes. The
 folder SHALL stay when any of these holds, or when a read fails: a changed or untracked file,
 tool leftovers included; ANY ignored file but `node_modules`, judged by presence and never by
-a name that looks regenerable; a symbolic link of the main checkout that points into it; a submodule; a commit of its HEAD or of
+a name that looks regenerable, unless every file at that ignored path has the exact whole path of a
+known script output or is byte-identical to the main checkout's (a precious name, a link, an
+unreadable folder or a passed ceiling keeps it); a symbolic link of the main checkout that points into it; a submodule; a commit of its HEAD or of
 its branch that no remote holds NOW (asked to the remote, not to `refs/remotes`), a commit on
 a local branch included; a process that works inside, or has a file of it open from anywhere, a running agent or one that can still be resumed,
 an open chat; a card that is not closed; somebody else's lock; no registration in git. In
@@ -476,6 +478,46 @@ server down with it.
 #### Scenario: clean but unmerged
 - **GIVEN** a clean worktree whose branch is not in `main`
 - **THEN** the action SHALL NEVER be `reap`
+
+#### Scenario: squash-merged pull request, main edited the same files since
+- **GIVEN** a branch whose pull request is MERGED into the default branch
+- **AND** every file the branch changed is identical in the merge commit, also
+  counting the branch replayed on `main` as it was just before the merge, whose
+  whole tree SHALL then equal the merge commit, so that later work moved by a
+  rename on `main` still counts
+- **AND** commits added to the pull request that the branch is only behind SHALL
+  NOT count as a difference
+- **THEN** it SHALL count as on `main`: no warning, folder and branch cleaned
+- **AND** one differing file SHALL keep the branch and be named in the warning
+- **AND** a `topics/*` branch already left without a worktree, held by no open
+  card, SHALL be judged by the same rule
+- **AND** one pass SHALL judge at most 100 of them per repository, and the next
+  one SHALL resume where it stopped, also after a restart
+- **AND** a branch without a merged pull request SHALL NOT count toward that bound
+- **AND** a project in a subfolder of its repository SHALL be judged on the same
+  files as one at its root
+
+#### Scenario: the branch took main again after the merge
+- **GIVEN** a merged pull request whose merge commit is an ancestor of the branch
+- **THEN** only what differs from the point the branch shares with `main` SHALL
+  count as the branch's own: nothing of its own counts as on `main`, and one
+  such file keeps the branch
+
+#### Scenario: main took the merged changes back
+- **GIVEN** a merged pull request and a later commit on `main` that restores a
+  file to what it was before the merge
+- **THEN** the branch SHALL be kept and that file named
+
+#### Scenario: list-only and saved mode and the branches with no worktree
+- **GIVEN** the mode in force is `list` or `saved`, where the branch always stays
+- **THEN** the pass SHALL delete no such branch: only `remove` does
+- **AND** the ones that would be SHALL appear in the pass log and in the cleanup preview
+
+#### Scenario: the cleanup deletes a branch and no work goes with it
+- **GIVEN** a commit added after the merge, an untracked or ignored file, a
+  detached HEAD, a stash, a branch another open card names, or a GitHub that does
+  not answer
+- **THEN** after the pass the work SHALL still be reachable
 
 #### Scenario: the probe cannot answer
 - **GIVEN** a worktree whose `git status` exits non-zero

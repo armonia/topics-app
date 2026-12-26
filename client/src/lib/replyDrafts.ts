@@ -69,19 +69,24 @@ function confirm(sent: ReadonlyMap<string, string>): void {
 }
 
 /** Read just before writing: the other devices' replies are not ours to undo. */
-async function write(): Promise<void> {
+async function write(keepalive = false): Promise<void> {
   if (!unsent.size) return;
   if (!(await read())) return retry();
   const sent = new Map(unsent);
-  if (!(await uiPut(KEY, cache, false))) return retry();
+  if (!(await uiPut(KEY, cache, keepalive))) return retry();
   confirm(sent);
 }
 
-/** The page is going: no time to read first, but never without one read. */
-function flush(): void {
-  if (!loaded || !unsent.size) return;
+/**
+ * A window only hidden has time to read first. A page that is going has not: it
+ * sends what it last read, and never without one read.
+ */
+function flush(leaving: boolean): void {
+  if (!unsent.size) return;
   clearTimeout(timer);
   timer = undefined;
+  if (!leaving) { void enqueue(() => write(true)); return; }
+  if (!loaded) return;
   const sent = new Map(unsent);
   void uiPut(KEY, cache, true).then((ok) => (ok ? confirm(sent) : retry()));
 }

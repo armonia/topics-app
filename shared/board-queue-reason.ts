@@ -204,7 +204,7 @@ export interface QueueContext {
    * not the published one (`heldResumeBlock` in `dispatch-block-signal.ts`).
    */
   /** `machine` marks the block of the turn ceiling, and names the computer ("Mac" or "computer"). */
-  dispatchBlock?: { kind: 'resources' | 'pressure' | 'spend' | 'plan' | 'paused'; reason: string; machine?: string } | null;
+  dispatchBlock?: { kind: 'resources' | 'pressure' | 'spend' | 'plan' | 'paused'; reason: string; machine?: string; heat?: boolean } | null;
   /** A sleeping node is being woken for this card (a probe, never a card move): its name and the next probe instant (ISO). */
   nodeWaking?: { node: string; nextAt: string } | null;
   /** The cloud spend pace holds this card in the local queue: the sentence that says why. */
@@ -681,6 +681,8 @@ function machineBlockReason(
   // whatever is busy stops. Tone `waiting`, not `stalled`: nobody has to do
   // anything, unlike a full disk or a spend cap a person has to raise.
   if (block.kind === 'paused') return PROJECT_PAUSED_REASON;
+  // Drawn by the card as the heat line with «Resume now» (`HeatCardLine`); these words are for a list.
+  if (block.heat) return { kind: 'resource_pressure', tone: 'waiting', key: 'board.queue.heat' };
   if (block.machine) return { kind: 'resource_pressure', tone: 'waiting', key: 'board.queue.machineTurns', params: { machine: block.machine } };
   const kind: QueueReasonKind =
     block.kind === 'spend' ? 'spend_cap'

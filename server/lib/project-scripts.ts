@@ -56,16 +56,26 @@ export const MANIFESTS = [
  */
 export type PackageManager = "bun" | "pnpm" | "yarn" | "npm";
 
-export function pickPackageManager(presenti: (f: string) => boolean): PackageManager {
+export function pickPackageManager(presenti: (f: string) => boolean, declared?: PackageManager): PackageManager {
   if (presenti("bun.lock") || presenti("bun.lockb")) return "bun";
   if (presenti("pnpm-lock.yaml")) return "pnpm";
   if (presenti("yarn.lock")) return "yarn";
+  if (declared) return declared;
   return "npm";
 }
 
-/** The package manager of the project in `dir`, read from its lockfiles. */
+/** Corepack's `packageManager` field (`pnpm@9.1.0`), for a project with no lockfile yet. */
+function declaredPackageManager(dir: string): PackageManager | undefined {
+  try {
+    const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as { packageManager?: unknown };
+    const name = typeof pkg.packageManager === "string" ? pkg.packageManager.split("@")[0] : "";
+    return name === "bun" || name === "pnpm" || name === "yarn" || name === "npm" ? name : undefined;
+  } catch { return undefined; }
+}
+
+/** The package manager of the project in `dir`: its lockfile, or the one it declares. */
 export function packageManagerFor(dir: string): PackageManager {
-  return pickPackageManager(rel => existsSync(join(dir, rel)));
+  return pickPackageManager(rel => existsSync(join(dir, rel)), declaredPackageManager(dir));
 }
 
 /**

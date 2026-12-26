@@ -28,9 +28,9 @@ Tutti i testi SHALL venire dai cataloghi. Un controllo SHALL fallire se nasce un
 dialogo fuori dal guscio, un pannello che galleggia con una larghezza sua o un
 `<select>` nativo non dichiarato. Restano fuori dal guscio, dichiarati col
 perché: i visori a schermo intero, la pagina di benvenuto e le palette. La
-pagina di benvenuto SHALL tenere la stessa larghezza nei suoi due passi, e anche
-le palette SHALL prenderla dalla scala: 880 px ⌘K, 560 px la ricerca nei file,
-240 px l'elenco di ⌘N, come il menu «+» che mostra le stesse voci.
+pagina di benvenuto SHALL tenere la stessa larghezza nei suoi due passi. La
+ricerca nei file SHALL essere larga 560 px, dalla scala; il campo della nuova tab
+aperto sopra la pagina (⌘K, ⌘P) SHALL essere largo 712 px, come nella sua tab.
 
 #### Scenario: una scorciatoia apre e chiude un dialogo
 - **GIVEN** il fuoco nel campo del messaggio

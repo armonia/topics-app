@@ -5,6 +5,8 @@
  * a full quota) would drop what was typed with no trace, so the write keeps
  * that failure visible instead of swallowing it silently.
  */
+import { writeTypedText } from '@/lib/typedTextStorage';
+
 let warnedOnce = false;
 
 /** @internal Reset between tests; production never calls this. */
@@ -29,7 +31,7 @@ export function readStoredDraft(key: string): string | null {
 export function writeStoredDraft(key: string, text: string | null): void {
   try {
     if (text === null) localStorage.removeItem(key);
-    else localStorage.setItem(key, text);
+    else writeTypedText(text.length, () => localStorage.setItem(key, text));
   } catch (e) {
     if (warnedOnce) return;
     warnedOnce = true;

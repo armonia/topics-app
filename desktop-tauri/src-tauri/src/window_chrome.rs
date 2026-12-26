@@ -316,7 +316,7 @@ pub(crate) fn set_theme(app: tauri::AppHandle, theme: String) {
             // seguire il Mac. Nessun errore da nessuna parte: `set_theme`
             // tornava Ok.
             for (label, win) in app.windows() {
-                if label != "main" && !label.starts_with("detach-") {
+                if !hosts_topics(&label) {
                     continue;
                 }
                 let win2 = win.clone();
@@ -1841,6 +1841,12 @@ pub(crate) fn space_window_label(space: &str) -> String {
     format!("space-{h:016x}-{n}")
 }
 
+/// Whether `label` is a window that shows Topics itself: the main one, a detached
+/// one, a group's one. Any other view belongs to a site.
+pub(crate) fn hosts_topics(label: &str) -> bool {
+    label == "main" || label.starts_with("detach-") || label.starts_with("space-")
+}
+
 /// Toglie dalla mappa le finestre-gruppo che non esistono più.
 ///
 /// La mappa si pulisce da sé sull'evento `Destroyed`, ma quell'evento non è
@@ -2198,6 +2204,23 @@ mod geometry_throttle_tests {
         // where the user actually left the window.
         writes += 1;
         assert_eq!(writes, 2, "one leading write and one trailing write");
+    }
+}
+
+#[cfg(test)]
+mod hosts_topics_tests {
+    use super::{detach_label, hosts_topics, space_window_label};
+
+    /// The labels come from the functions that make them: a new prefix turns this
+    /// red instead of leaving a window of Topics out of the navigation guard.
+    #[test]
+    fn every_window_of_topics_is_one_and_a_view_of_a_site_is_not() {
+        for label in ["main".to_string(), detach_label(), space_window_label("group")] {
+            assert!(hosts_topics(&label), "{label} shows Topics");
+        }
+        for label in ["browserpane-1", "page-popup-0"] {
+            assert!(!hosts_topics(label), "{label} shows a site");
+        }
     }
 }
 

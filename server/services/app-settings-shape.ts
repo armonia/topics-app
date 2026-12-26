@@ -47,6 +47,8 @@ export interface AppSettings {
   turnCheckpointsEnabled: boolean | null;
   /** Hold off idle sleep while an agent works. NULL = never touched = ON. */
   keepAwakeEnabled: boolean | null;
+  /** Slow work down when the computer is busy. NULL = never touched = ON. */
+  heatControlEnabled: boolean | null;
   /** Also hold off idle sleep this many minutes before the next scheduled job.
    *  NULL = never touched = 0 = off: it changes nothing until someone sets it. */
   preJobAwakeMinutes: number | null;

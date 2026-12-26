@@ -75,6 +75,7 @@ describe("POST /api/auth/shares · il livello", () => {
 
   beforeEach(() => {
     db = dbFresco();
+    task(conTasks(db), "t1", null);
   });
 
   test("il default resta `read`, come prima di questo cambio", async () => {

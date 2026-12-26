@@ -15,9 +15,14 @@
  * finché la richiesta non è finita. Vuol dire che l'ordine è quello vero (una
  * socket consegna in ordine) e che nessun test dipende da un tempo.
  *
- * @covers RELAY-E2E-06, RELAY-E2E-07, RELAY-E2E-09, RELAY-05
+ * @covers RELAY-E2E-06, RELAY-E2E-07, RELAY-E2E-09, RELAY-E2E-14, RELAY-05
  */
-import { describe, expect, it } from "bun:test";
+import { afterAll, describe, expect, it } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createMediaRouter } from "../server/routes/media";
+import type { AppContext } from "../server/types";
 import worker from "./src/worker";
 import { SessioneRelay } from "./src/relay-do";
 import { creaPonte, SID_PONTE } from "./src/ponte";
@@ -806,4 +811,88 @@ describe("ponte · l'instradamento di prima non si muove", () => {
     expect(await r.text()).not.toContain("Can't call WebSocket send()");
   });
 
+});
+
+// ───────────────────────────────────────────────────────────────────────────
+// LARGE MEDIA
+// ───────────────────────────────────────────────────────────────────────────
+
+describe("ponte · a media file above the response ceiling is served in ranges", () => {
+  const SIZE = 40 * 1024 * 1024;
+  const dir = mkdtempSync(join(tmpdir(), "ponte-media-"));
+  const file = join(dir, "clip.mp4");
+  const content = new Uint8Array(SIZE).map((_, i) => i % 251);
+  const ready = Bun.write(file, content);
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  // The real `/api/media` route behind the tunnel port, not an imitation of it.
+  const media = createMediaRouter({
+    isPathAllowed: (p: string) => p.startsWith(dir),
+    resolveProjectPath: () => null,
+    getMimeType: () => "video/mp4",
+  } as unknown as AppContext);
+  const serveMedia = async (a: Arrivata): Promise<Response> => {
+    await ready;
+    const url = new URL(a.percorso, "http://127.0.0.1");
+    const req = new Request(url, { method: a.metodo, headers: a.intestazioni });
+    return (await media(req, url, url.pathname, a.metodo))!;
+  };
+  const path = `/i/inst-1/api/media?path=${encodeURIComponent(file)}`;
+
+  /** One ranged GET: status, the bounds the answer declares, and its bytes. */
+  async function ranged(s: ReturnType<typeof scena>, range: string) {
+    const r = await s.chiedi(path, { headers: { range } });
+    const m = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(r.headers.get("content-range") ?? "");
+    const body = new Uint8Array(await r.arrayBuffer());
+    return { status: r.status, start: Number(m?.[1]), end: Number(m?.[2]), total: Number(m?.[3]), body };
+  }
+  const sameAsFile = (body: Uint8Array, start: number) =>
+    Buffer.from(body).equals(content.subarray(start, start + body.length));
+
+  it("the player's first request (`bytes=0-`) gets a 206 slice, not a 502", async () => {
+    const s = scena({ servi: serveMedia });
+    const r = await ranged(s, "bytes=0-");
+    expect(r.status).toBe(206);
+    expect(r.start).toBe(0);
+    expect(r.total).toBe(SIZE);
+    expect(r.body.length).toBe(r.end + 1);
+    expect(r.body.length).toBeLessThanOrEqual(16 * 1024 * 1024);
+    expect(sameAsFile(r.body, 0)).toBe(true);
+  }, 30_000);
+
+  it("following the slices rebuilds the whole 40 MB", async () => {
+    const s = scena({ servi: serveMedia });
+    let next = 0;
+    while (next < SIZE) {
+      const r = await ranged(s, `bytes=${next}-`);
+      expect(r.status).toBe(206);
+      expect(r.start).toBe(next);
+      expect(sameAsFile(r.body, next)).toBe(true);
+      next = r.end + 1;
+    }
+    expect(next).toBe(SIZE);
+  }, 60_000);
+
+  it("seeking, an explicit end past the ceiling and a long suffix are all served", async () => {
+    const s = scena({ servi: serveMedia });
+    const seek = await ranged(s, `bytes=${30 * 1024 * 1024}-`);
+    expect([seek.status, seek.start]).toEqual([206, 30 * 1024 * 1024]);
+    expect(sameAsFile(seek.body, seek.start)).toBe(true);
+    // Safari asks for the whole file by naming its last byte.
+    const whole = await ranged(s, `bytes=0-${SIZE - 1}`);
+    expect([whole.status, whole.start, whole.total]).toEqual([206, 0, SIZE]);
+    const suffix = await ranged(s, `bytes=-${SIZE}`);
+    expect(suffix.status).toBe(206);
+    // A range that already fits travels as it was asked.
+    const small = await ranged(s, "bytes=100-199");
+    expect([small.status, small.start, small.end]).toEqual([206, 100, 199]);
+    expect(s.arrivate.at(-1)!.intestazioni["range"]).toBe("bytes=100-199");
+  }, 30_000);
+
+  it("a GET without a range is left alone: whole file, still refused above the ceiling", async () => {
+    const s = scena({ servi: serveMedia });
+    const r = await s.chiedi(path);
+    expect(r.status).toBe(502);
+    expect(s.arrivate[0]!.intestazioni["range"]).toBeUndefined();
+  }, 30_000);
 });

@@ -48,14 +48,18 @@ export function setDraftBase(key: string, base: string | null): void {
   notify();
 }
 
-/** `from`: the saved value in front of the person, kept by the first write only. */
-export function setFieldDraft(key: string, text: string | null, from?: string): void {
+/**
+ * `from`: the saved value in front of the person, kept by the first write only.
+ * `memoryOnly`: the text is a secret, shared by this window and never written.
+ */
+export function setFieldDraft(key: string, text: string | null, from?: string, memoryOnly = false): void {
   if (getFieldDraft(key) === text) return;
   if (text === null) setDraftBase(key, null);
   else if (from !== undefined && getDraftBase(key) === null) setDraftBase(key, from);
   cache.set(key, text);
-  writeStoredDraft(PREFIX + key, text);
-  writeStoredDraft(AT + key, text === null ? null : String(Date.now()));
+  const kept = memoryOnly ? null : text;
+  writeStoredDraft(PREFIX + key, kept);
+  writeStoredDraft(AT + key, kept === null ? null : String(Date.now()));
   notify();
 }
 

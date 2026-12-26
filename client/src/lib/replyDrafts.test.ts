@@ -71,6 +71,16 @@ describe('reply drafts', () => {
     expect(server['task-d']).toBe('long reply');
   });
 
+  test('a window going to the background reads the map before writing it', async () => {
+    server = { 'task-e': 'sent from the phone soon' };
+    await refreshReplyDrafts();
+    setReplyDraft('task-f', 'typed here');
+    server = { 'task-g': 'written on the phone' };
+    flushBoardDrafts();
+    await settle();
+    expect(server).toEqual({ 'task-g': 'written on the phone', 'task-f': 'typed here' });
+  });
+
   test('after a failed first read nothing is written over the other cards', async () => {
     server = { 'task-other': 'kept' };
     down.get = true;

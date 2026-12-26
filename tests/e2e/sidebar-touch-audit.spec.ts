@@ -896,7 +896,7 @@ test.describe("Sidebar col dito — audit misurato", () => {
     const fila = page.locator('[data-testid="mobile-chrome-bar"]');
     await expect(fila.locator("button")).toHaveCount(5);
     const cerca = (await fila.locator('[data-testid="mobile-chrome-search"]').boundingBox())!;
-    const piu = (await fila.locator('[data-testid="pane-add-menu-trigger"]').boundingBox())!;
+    const piu = (await fila.locator('[data-testid="new-tab-button"]').boundingBox())!;
     const board = (await fila.locator('[data-testid="mobile-chrome-board"]').boundingBox())!;
     const attesa = (await fila.locator('[data-testid="mobile-chrome-waiting"]').boundingBox())!;
     const profilo = (await fila.locator('[data-testid="mobile-chrome-profile"]').boundingBox())!;

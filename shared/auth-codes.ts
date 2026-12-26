@@ -133,6 +133,8 @@ export const CODICI_AUTH = [
   // porta unica, e un codice d'errore che la contiene lo fa scattare a vuoto.
   'unknown_subject_kind',
   'resource_id_required',
+  /** The card or the chat to share does not exist (any more). */
+  'unknown_resource',
   'subject_required',
   'bad_person_id',
 

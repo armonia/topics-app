@@ -186,7 +186,7 @@ export interface ProvidersLevelsProps {
 export function ProvidersLevels({ target, onBackToModels, onClose, closeTestId }: ProvidersLevelsProps) {
   const tr = useT();
   const rootRef = useRef<HTMLDivElement>(null);
-  const { snapshot, error, refresh, retry } = useProvidersSnapshot();
+  const { snapshot, loading, error, refresh, retry } = useProvidersSnapshot();
   const entries = useMemo(() => snapshot?.providers ?? [], [snapshot]);
   const { settings, saving, error: settingsError, save, apply } = useBehaviorSettings();
   const { testing, results, test } = useProviderTest(entries, refresh);
@@ -398,6 +398,7 @@ export function ProvidersLevels({ target, onBackToModels, onClose, closeTestId }
         onClose={onBackToModels ? undefined : onClose}
         closeTestId={closeTestId}
         busy={new Set(testing ? [testing] : [])}
+        loading={loading}
         loadError={error && entries.length === 0 ? error.message : null}
         onRetryLoad={() => { void retry(); }}
         missingDefault={snapshot && settings?.aiProvider && !names.has(settings.aiProvider) ? settings.aiProvider : null}
