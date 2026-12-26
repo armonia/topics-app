@@ -382,6 +382,11 @@ fn run<T>(board: &Arc<Board>, ask: impl FnOnce(&Records) -> Result<T, RecordErro
     run_on(board, &board.app.ctx.db, ask)
 }
 
+/// The card whose work reached main is closed. The card as it is after.
+pub(crate) fn settle_landed(board: &Arc<Board>, task_id: &str, by: &str, reason: &str) -> Result<Option<Value>, String> {
+    run_on(board, &own_readers(board), |records| records.settle_landed(task_id, Some(by), reason))
+}
+
 /// Who decided to land the card, or nobody any more. The card as it is after.
 pub(crate) fn set_land_intent(board: &Arc<Board>, task_id: &str, who: Option<&str>, in_ci: bool) -> Result<Value, String> {
     run(board, |records| records.set_land_intent(task_id, who, in_ci))
