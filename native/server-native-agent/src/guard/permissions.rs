@@ -1,16 +1,20 @@
 //! `permissions.ts`: who can do what, for the native runtime. Not a sandbox: a
 //! shell command can always get out of any perimeter. It stops mistakes.
+//!
+//! The guards themselves are the turn host's files (`native/turn-host`,
+//! compiled into this crate by `lib.rs`): one text for the in-process and the
+//! detached turn, so a rule ported there holds here too.
 
 use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
 use super::js::{self, re};
-use super::kill::kill_guard_reason;
-use super::push::REASON_PUSH;
-use super::rm::{rm_guard_refusal, REASON_UNPARSED};
+use super::rm;
 use super::{ToolDecision, TurnScope};
 use crate::api::AutonomyLevel;
+use crate::guards::{Scope, GATE_STACK};
 use crate::shell;
 
 /// The level of whoever never chose: not `yolo`.
@@ -55,17 +59,53 @@ fn destructive(command: &str, leased_push_is_reviewed: bool) -> Option<&'static 
     list.iter().filter(|(_, what)| !(leased_push_is_reviewed && *what == FORCED_PUSH)).find(|(pattern, _)| pattern.is_match(command)).map(|(_, what)| *what)
 }
 
-/// The rm guard on a thread of its own, closed when it could not read it all.
-fn rm_refusal(command: &str, scope: Option<&TurnScope>) -> Option<&'static str> {
+/// The parser recurses once per nesting level: a thread with the gate's stack.
+/// `None` when the guard did not come back.
+fn on_gate_stack<T: Send>(work: impl FnOnce() -> T + Send) -> Option<T> {
+    std::thread::scope(|threads| std::thread::Builder::new().stack_size(GATE_STACK).spawn_scoped(threads, work).ok()?.join().ok())
+}
+
+/// The turn host's rm guard: main's rules, on its own parser.
+fn turn_host_refusal(command: &str, scope: Option<&TurnScope>) -> Option<&'static str> {
+    on_gate_stack(|| {
+        let Some(scope) = scope else { return crate::rm_guard::rm_guard_refusal(command, None) };
+        let given = |text: &Option<String>| text.clone().filter(|t| !t.is_empty());
+        let (cwd, temp_dir) = (given(&scope.cwd), PathBuf::from(given(&scope.temp_dir).unwrap_or_default()));
+        let (production, worktrees) = (given(&scope.live_checkout), given(&scope.worktree_root));
+        let created: HashSet<PathBuf> = scope.created_paths.iter().map(PathBuf::from).collect();
+        let gate = Scope {
+            cwd: cwd.as_deref().map(Path::new),
+            created: &created,
+            temp_dir: &temp_dir,
+            production_root: production.as_deref(),
+            worktree_root: worktrees.as_deref(),
+            deletable: &scope.deletable_folders,
+            leased_push_is_reviewed: scope.leased_push_is_reviewed,
+        };
+        crate::rm_guard::rm_guard_refusal(command, Some(&gate))
+    })
+    .unwrap_or(Some(crate::rm_guard::REASON_UNPARSED))
+}
+
+/// The guard on the port of `unbash`, the server's own parser: it reads broken
+/// and very deep input as the server does, closed when it could not read it all.
+fn unbash_refusal(command: &str, scope: Option<&TurnScope>) -> Option<&'static str> {
     shell::with_parser_stack(|| {
-        let verdict = rm_guard_refusal(command, scope);
+        let verdict = rm::rm_guard_refusal(command, scope);
         if shell::blown() {
-            verdict.or(Some(REASON_UNPARSED))
+            verdict.or(Some(rm::REASON_UNPARSED))
         } else {
             verdict
         }
     })
-    .unwrap_or(Some(REASON_UNPARSED))
+    .unwrap_or(Some(rm::REASON_UNPARSED))
+}
+
+/// `rmGuardRefusal`: a command passes only when both guards let it through, so
+/// neither parser's blind spot makes this server looser than Bun. The turn
+/// host's reason comes first: it holds main's newer rules.
+pub fn rm_guard_refusal(command: &str, scope: Option<&TurnScope>) -> Option<&'static str> {
+    turn_host_refusal(command, scope).or_else(|| unbash_refusal(command, scope))
 }
 
 /// May this tool run with these arguments? A refusal carries a reason the agent
@@ -92,11 +132,15 @@ ma non modificare né eseguire. Descrivi cosa faresti e lascia decidere all'uten
     }
     // `String(input.command ?? "")` throws on some objects: nothing runs then.
     let Some(command) = js::string(input.get("command")) else { return deny("invalid bash command".into()) };
-    // Not an autonomy matter: these kill or move what is not ours, at every level.
+    // Not an autonomy matter: these kill, open or move what is not ours, at every level.
     if let Some(reason) = kill_guard_reason(&command) {
         return deny(reason);
     }
     let cwd = scope.and_then(|s| s.cwd.as_deref()).filter(|c| !c.is_empty());
+    let folder = cwd.map_or_else(js::home, str::to_string);
+    if let Some(reason) = crate::folder_guard::reason(&command, Path::new(&folder)) {
+        return deny(reason.into());
+    }
     let live = scope.and_then(|s| s.live_checkout.as_deref().filter(|c| !c.is_empty()).map(|root| (s, root)));
     if let (Some((scope, root)), Some(cwd)) = (live, cwd) {
         let reason = match &scope.live_guard {
@@ -119,9 +163,9 @@ ma non modificare né eseguire. Descrivi cosa faresti e lascia decidere all'uten
 conversazione non è in modalità «yolo». Se serve davvero, chiedilo all'utente."
         ));
     }
-    if let Some(what) = rm_refusal(&command, scope) {
+    if let Some(what) = rm_guard_refusal(&command, scope) {
         // allow-italian: the refusal the model reads, byte for byte the Bun one.
-        let hint = if what == REASON_PUSH { "" } else { " rm su /tmp e sulle cartelle temporanee, con un percorso scritto per intero, è invece permesso." };
+        let hint = if what.starts_with("git ") { "" } else { " rm su /tmp e sulle cartelle temporanee, con un percorso scritto per intero, è invece permesso." };
         return deny(format!(
             // allow-italian: the refusal the model reads, byte for byte the Bun one.
             "Comando bloccato ({what}): è un'operazione che non si annulla, e questa \
@@ -131,39 +175,38 @@ conversazione non è in modalità «yolo». Se serve davvero, chiedilo all'utent
     ToolDecision::Allow
 }
 
-/// Best-effort paths a successful `bash` call just created: `mkdir` and `git
-/// worktree add`. It only widens what an `rm` may remove, never narrows.
-pub fn paths_created_by(command: &str, cwd: &str) -> Vec<String> {
-    let mut found = Vec::new();
-    let absolute = |p: &str| if js::is_absolute(p) { js::resolve(&[p]) } else { js::resolve(&[cwd, p]) };
-    let args = |m: &str| -> Vec<String> { re!(r"[%s]+").split(js::trim(m)).map(str::to_string).collect() };
-    for m in re!(r"(?-u:\b)mkdir(?-u:\b)([^;&|\n]*)").captures_iter(command) {
-        for arg in args(m.get(1).map_or("", |m| m.as_str())) {
-            if arg.is_empty() || arg.starts_with('-') {
-                continue;
-            }
-            found.push(absolute(&arg));
-        }
-    }
-    for m in re!(r"(?-u:\b)git[%s]+worktree[%s]+add[%s]+([^;&|\n]*)").captures_iter(command) {
-        let path = args(m.get(1).map_or("", |m| m.as_str())).into_iter().find(|a| !a.starts_with('-'));
-        if let Some(path) = path.filter(|p| !p.is_empty()) {
-            found.push(absolute(&path));
-        }
-    }
-    found
+/// `killGuardReason`: `pkill`, `pgrep` and `killall` with options after the pattern.
+pub fn kill_guard_reason(command: &str) -> Option<String> {
+    crate::guards::kill_guard_reason(command)
 }
 
-/// The turn owns what a SUCCESSFUL call just made: call it after each non-error result.
-pub fn record_turn_created_paths(created: &mut HashSet<String>, tool: &str, input: &Map<String, Value>, workspace: &str) {
+/// `pathsCreatedBy`: the paths a `bash` call sets out to create (`mkdir`,
+/// `git worktree add`), absolute, read from the parsed command.
+pub fn paths_created_by(command: &str, cwd: &str) -> Vec<String> {
+    let made = on_gate_stack(|| crate::guards::paths_created_by(command, cwd)).unwrap_or_default();
+    made.into_iter().map(|p| p.to_string_lossy().into_owned()).collect()
+}
+
+/// `watchTurnCreations`, first half, BEFORE the tool runs: what the call sets
+/// out to create that is not there yet. Overwriting a file or `mkdir -p` on a
+/// folder creates nothing.
+pub fn watch_turn_creations(tool: &str, input: &Map<String, Value>, workspace: &str) -> Vec<String> {
     let absolute = |p: &str| if js::is_absolute(p) { js::resolve(&[p]) } else { js::resolve(&[workspace, p]) };
-    if tool == "write_file" || tool == "edit_file" {
-        if let Some(raw) = js::string(input.get("path")).filter(|r| !r.is_empty()) {
-            created.insert(absolute(&raw));
-        }
+    let named = if tool == "write_file" || tool == "edit_file" {
+        js::string(input.get("path")).filter(|raw| !raw.is_empty()).map(|raw| absolute(&raw)).into_iter().collect()
     } else if tool == "bash" {
         let cwd = if js::truthy(input.get("cwd")) { js::string(input.get("cwd")) } else { Some(workspace.to_string()) };
-        let (Some(cwd), Some(command)) = (cwd, js::string(input.get("command"))) else { return };
-        created.extend(paths_created_by(&command, &absolute(&cwd)));
-    }
+        match (cwd, js::string(input.get("command"))) {
+            (Some(cwd), Some(command)) => paths_created_by(&command, &absolute(&cwd)),
+            _ => Vec::new(),
+        }
+    } else {
+        Vec::new()
+    };
+    named.into_iter().filter(|p| crate::moved_paths::missing(Path::new(p))).collect()
+}
+
+/// Second half, after a SUCCESSFUL call: the turn owns what is there now.
+pub fn record_turn_created_paths(created: &mut HashSet<String>, absent: Vec<String>) {
+    created.extend(absent.into_iter().filter(|p| !crate::moved_paths::missing(Path::new(p))));
 }

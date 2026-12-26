@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use serde_json::{json, Map, Value};
 use topics_server_native_agent::api::AutonomyLevel;
+use topics_server_native_agent::guard::review;
 use topics_server_native_agent::guard::*;
 use topics_server_native_agent::ports::{ChatCheckouts, HostFacts, LiveCheckout, ProtectedRoots};
 use topics_server_native_agent::shell;
@@ -150,21 +151,38 @@ fn handle(request: &Value, runtime: &tokio::runtime::Runtime) -> String {
         "rm" => {
             let scope = scope(request);
             let command = text(request, "command");
-            match shell::with_parser_stack(|| (rm_guard_refusal(command, scope.as_ref()), shell::blown())) {
-                Some((reason, blown)) => json!({ "reason": reason, "blown": blown }),
-                None => json!({ "panic": true }),
-            }
+            json!({ "reason": rm_guard_refusal(command, scope.as_ref()), "blown": false })
         }
         "kill" => json!({ "reason": kill_guard_reason(text(request, "command")) }),
         "created" => json!(paths_created_by(text(request, "command"), text(request, "cwd"))),
         "record" => {
             let mut created = HashSet::new();
-            record_turn_created_paths(&mut created, text(request, "tool"), &object(request, "input"), text(request, "workspace"));
+            let input = object(request, "input");
+            // The call is taken as done: what was missing and is there now was created by it.
+            let absent = watch_turn_creations(text(request, "tool"), &input, text(request, "workspace"));
+            record_turn_created_paths(&mut created, absent);
             let mut created: Vec<_> = created.into_iter().collect();
             created.sort();
             json!(created)
         }
+        "watch" => json!(watch_turn_creations(text(request, "tool"), &object(request, "input"), text(request, "workspace"))),
         "level" => json!(level(request)),
+        "linesToJudge" => json!(review::lines_to_judge(text(request, "command"))),
+        "inlineScripts" => json!(review::inline_scripts(&list(request, "argv"))),
+        "withInlineCode" => json!(review::with_inline_code(text(request, "command"))),
+        "powershell" => json!(review::powershell_as_shell(text(request, "command"))),
+        "fixedRefusal" => {
+            let asked = review::ReviewRequest {
+                tool_name: text(request, "tool").to_string(),
+                input: json!({ "command": text(request, "command") }),
+                cwd: opt(request, "cwd"),
+                production_root: opt(request, "productionRoot"),
+                ..review::ReviewRequest::default()
+            };
+            let flag = |key: &str| request.get(key).and_then(Value::as_bool).unwrap_or(false);
+            json!(review::fixed_refusal(&asked, review::Chat { free: flag("free"), reviewed: flag("reviewed") }))
+        }
+        "scheduledRefusal" => json!(review::scheduled_command_refusal(&list(request, "argv"), opt(request, "stdin").as_deref(), text(request, "cwd"), opt(request, "productionRoot").as_deref())),
         "turnTempDir" => json!(turn_temp_dir(text(request, "id"))),
         "writeRoots" => json!(load_write_roots(text(request, "workspace"), text(request, "file"))),
         "insideAnyRoot" => json!(inside_any_root(text(request, "abs"), &list(request, "roots"))),
