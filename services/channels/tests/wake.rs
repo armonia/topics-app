@@ -3995,3 +3995,70 @@ async fn a_message_within_a_minute_of_the_stale_closure_is_not_a_return() {
     assert!(has_note(&h, id, "fermo"));
     h.done();
 }
+
+/// 24/12, job 3528: an agent waiting for its own sub-agent closes a turn that does not look like progress, the job is
+/// closed, and it comes back twice more. The answers to those wakes, the outcome included, stayed in Topics: the owner
+/// wrote «attendo» 17 hours later. One line per wake answered with words, in the chat of the job, and never twice.
+#[tokio::test]
+async fn the_turns_an_agent_closes_after_its_job_was_closed_still_reach_the_chat() {
+    let h = Harness::new("later-turns", "printf mai");
+    let id = h.job("1", "dm", &owner_dm(), "agent", "ag1", "Luce della sala");
+    set_live(&h, vec![live_agent("ag1", "Luce della sala", "ended", day(), Some(day() + 5 * MIN))]);
+    let mut rows = vec![
+        wake_result("w1", "ag1", "completed", "Scatti pronti. Non chiuderla: aspetta le misure.", day() + 6 * MIN),
+        answer("a1", "w1", Some("done"), "Scatti pronti, mancano le misure.", day() + 6 * MIN),
+    ];
+    h.set_messages(rows.clone());
+    h.tick(day() + 7 * MIN).await;
+    assert_eq!(h.state(id), ("closed".into(), Some("w1".into())));
+    rows.extend([wake_result("w2", "ag1", "completed", "PC occupato. Non chiuderla: aspetta le misure.", day() + 40 * MIN), answer("a2", "w2", Some("done"), "Il primo giro è fallito, riparte.", day() + 40 * MIN)]);
+    h.set_messages(rows.clone());
+    h.tick(day() + 41 * MIN).await;
+    // a wake the parent keeps for itself moves the mark and says nothing, not even «finito»
+    rows.extend([wake_result("w3", "ag1", "completed", "Ancora occupato.", day() + 60 * MIN), answer("a3", "w3", Some("done"), "NO_REPLY", day() + 60 * MIN)]);
+    h.set_messages(rows.clone());
+    h.tick(day() + 61 * MIN).await;
+    assert_eq!(h.state(id), ("closed".into(), Some("w3".into())));
+    // the answer still in flight is waited for, then it goes
+    rows.extend([wake_result("w4", "ag1", "completed", "Misure fatte. Puoi chiuderla.", day() + 200 * MIN), answer("a4", "w4", None, "", day() + 200 * MIN)]);
+    h.set_messages(rows.clone());
+    h.tick(day() + 201 * MIN).await;
+    assert_eq!(h.state(id).1.as_deref(), Some("w3"));
+    *rows.last_mut().unwrap() = answer("a4", "w4", Some("done"), "Fluidità misurata: perde al massimo 2 fps.", day() + 200 * MIN);
+    h.set_messages(rows);
+    for m in [204, 207, 210] {
+        h.tick(day() + m * MIN).await;
+    }
+    assert_eq!(h.texts(), ["Scatti pronti, mancano le misure.", "Il primo giro è fallito, riparte.", "Fluidità misurata: perde al massimo 2 fps."]);
+    assert!(h.lines().iter().all(|l| l.1 == "1" && l.2.as_deref() == Some("th1")), "{:?}", h.lines());
+    assert_eq!(h.logged("esito_dopo_chiusura"), 2);
+    h.done();
+}
+
+/// Two later wakes between two looks, the last one kept quiet: the words of the first are not lost. And what the agent
+/// already sent by itself after the wake is not said twice.
+#[tokio::test]
+async fn a_quiet_later_wake_does_not_hide_the_words_before_it_and_a_message_already_sent_is_not_repeated() {
+    let h = Harness::new("later-quiet", "printf mai");
+    let id = h.job("1", "dm", &owner_dm(), "agent", "ag1", "Luce della sala");
+    h.db.lock().unwrap().execute("UPDATE bg_jobs SET state = 'closed', ended = ?2, wake_msg = 'w1' WHERE id = ?1", (id, day() + 5 * MIN)).unwrap();
+    let mut rows = vec![
+        wake_agents("w1", &["ag1"], day() + 6 * MIN),
+        answer("a1", "w1", Some("done"), "Già detto.", day() + 6 * MIN),
+        wake_agents("w2", &["ag1"], day() + 10 * MIN),
+        answer("a2", "w2", Some("done"), "Le misure sono pronte.", day() + 10 * MIN),
+        wake_agents("w3", &["ag1"], day() + 11 * MIN),
+        answer("a3", "w3", Some("done"), "NO_REPLY", day() + 11 * MIN),
+    ];
+    h.set_messages(rows.clone());
+    h.tick(day() + 12 * MIN).await;
+    assert_eq!(h.texts(), ["Le misure sono pronte."]);
+    assert_eq!(h.state(id).1.as_deref(), Some("w3"));
+    rows.extend([wake_agents("w4", &["ag1"], day() + 20 * MIN), answer("a4", "w4", Some("done"), "Mandato.", day() + 20 * MIN)]);
+    h.set_messages(rows);
+    h.agent_sent(9, "1", "th1", day() + 21 * MIN);
+    h.tick(day() + 22 * MIN).await;
+    assert_eq!(h.texts(), ["Le misure sono pronte."]);
+    assert_eq!(h.state(id).1.as_deref(), Some("w4"));
+    h.done();
+}

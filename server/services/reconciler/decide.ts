@@ -10,6 +10,10 @@ import type { ActionKey, CardFacts, Decision, Fact, Step } from "./types";
 /** Why a card is sent back for its conflict: the port tells this bounce from a rejection by it. */
 export const CONFLICT_BOUNCE_REASON = "the branch conflicts with main";
 
+/** Head of the reason of a send-back for a red pull request CI; the check's name follows. */
+export const PR_CI_RED_REASON = "the pull request CI is red";
+/** Reason of a review started although the pull request CI could not be read. */
+export const REVIEW_CI_UNREAD_REASON = "no review of the delivered commit, pull request CI not read";
 export const RETRY_UNREADABLE_MS = 5 * 60_000;
 export const RETRY_BUSY_MS = 5 * 60_000;
 export const RETRY_DEPENDENCY_MS = 30 * 60_000;
@@ -93,7 +97,7 @@ export function decide(f: CardFacts, now: number): Decision {
     if (ci.attempt > 0 && again > now) return until("CI failed for a machine reason: rerun soon", again);
     return { kind: "act", step: "rerun_ci", commit: ci.head ?? f.commit, round: ci.attempt, reason: "CI failed for a reason outside the code" };
   }
-  if (ci?.head && ci.state === "running") return busy("CI is running on the pull request");
+  if (ci?.head && ci.state === "running" && f.reviewCi?.kind !== "expired") return busy("CI is running on the pull request");
 
   if (f.policy.checksDeclared) {
     if (!f.checks.known) return unread("the checks", f.checks);
@@ -109,7 +113,14 @@ export function decide(f: CardFacts, now: number): Decision {
   } else if (f.policy.reviewRequired) {
     if (!f.review.known) return unread("the review", f.review);
     const r = f.review.value;
-    if (!sameCommit(r.commit, f.commit) || r.state === "none") return act("review", "no review of the delivered commit");
+    if (!sameCommit(r.commit, f.commit) || r.state === "none") {
+      // The reviewer starts on a green pull request only (`review-ci-gate.ts`).
+      const pr = f.reviewCi;
+      if (pr?.kind === "red") return act("bounce", `${PR_CI_RED_REASON}: ${pr.name}`);
+      if (pr?.kind === "waiting") return wait(`waiting for the pull request CI before the review: ${pr.why}`);
+      if (pr?.kind === "expired") return person(`the pull request CI did not conclude, no reviewer started: ${pr.why}`);
+      return act("review", pr?.kind === "unread" ? REVIEW_CI_UNREAD_REASON : "no review of the delivered commit");
+    }
     if (r.state === "running") return busy("the review is running");
     if (r.state === "reject") return act("bounce", "the review rejected the delivery");
   }
