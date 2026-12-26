@@ -37,7 +37,7 @@ function shareText(s: ConsumptionShare, tr: Tr): string {
 function Metric({ label, value, note, title, testId, tone = '' }: { label: string; value: string; note?: ReactNode; title?: string; testId: string; tone?: string }) {
   return (
     <div className="min-w-0 px-2.5 pb-2 pt-1.5" title={title} data-testid={testId}>
-      <div className={`text-mini uppercase tracking-[0.04em] ${FAINT}`}>{label}</div>
+      <div className={`text-mini uppercase tracking-wider ${FAINT}`}>{label}</div>
       <div className={`mt-0.5 whitespace-nowrap text-body-lg tabular-nums text-app-text ${tone}`} data-testid={`${testId}-value`}>{value}</div>
       <div className={`h-4 truncate text-mini tabular-nums ${FAINT}`}>{note}</div>
     </div>
