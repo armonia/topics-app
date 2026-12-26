@@ -133,28 +133,24 @@ pub fn list_quarantine(root: &Path) -> Vec<QuarantinedFolder> {
     out
 }
 
-/// Deletes what has been in quarantine for `days`. Links and files are left alone.
-pub fn purge_quarantine(root: &Path, days: i64, now_ms: i64) -> Result<usize, String> {
-    purge_quarantine_unless(root, days, now_ms, &|_| false)
-}
-
-/// The same, keeping a folder somebody holds: a process that worked in it when it
-/// was moved followed it here.
-pub fn purge_quarantine_unless(root: &Path, days: i64, now_ms: i64, held: &dyn Fn(&Path) -> bool) -> Result<usize, String> {
+/// Takes away what has been in quarantine for `days`. Links and files are left
+/// alone. `take_away` answers false when the folder stays; a folder somebody
+/// holds stays too: a process that worked in it when it was moved followed it
+/// here. Answers how many went.
+pub fn purge_quarantine(root: &Path, days: i64, now_ms: i64, take_away: &dyn Fn(&Path) -> bool, held: &dyn Fn(&Path) -> bool) -> usize {
     let mut purged = 0;
     for folder in list_quarantine(root) {
         let path = Path::new(&folder.path);
-        if now_ms - folder.since_ms < days * DAY_MS || !fs::symlink_metadata(path).is_ok_and(|m| m.is_dir()) || held(path) {
+        if now_ms - folder.since_ms < days * DAY_MS || !fs::symlink_metadata(path).is_ok_and(|m| m.is_dir()) || held(path) || !take_away(path) {
             continue;
         }
-        fs::remove_dir_all(path).map_err(|error| error.to_string())?;
         purged += 1;
         // Only empty folders go.
         for dir in path.ancestors().skip(1).take(2) {
             let _ = fs::remove_dir(dir);
         }
     }
-    Ok(purged)
+    purged
 }
 
 pub fn find_quarantined(root: &Path, path: &str) -> Option<QuarantinedFolder> {

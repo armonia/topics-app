@@ -84,6 +84,7 @@ pub enum SkipReason {
     ActiveCard,
     NotOnOrigin,
     OwnIgnoredFile,
+    NotFullySaved,
 }
 
 impl SkipReason {
@@ -102,6 +103,7 @@ impl SkipReason {
             SkipReason::ActiveCard => "active-card",
             SkipReason::NotOnOrigin => "not-on-origin",
             SkipReason::OwnIgnoredFile => "own-ignored-file",
+            SkipReason::NotFullySaved => "not-fully-saved",
         }
     }
 }

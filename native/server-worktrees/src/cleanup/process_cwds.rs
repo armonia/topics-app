@@ -88,8 +88,24 @@ const LOOKS: u32 = 3;
 #[cfg(target_os = "linux")]
 const MAX_LOOKS: u32 = 9;
 
+/// What one process holds open besides its directory: its program and its
+/// descriptors. One that cannot be read is nobody's of ours.
 #[cfg(target_os = "linux")]
-fn read_proc(proc: &Path, uid: u32) -> ProcessRead {
+fn open_files(proc: &Path, pid: &str) -> Vec<ProcessCwd> {
+    let folder = proc.join(pid);
+    let command = std::fs::read_to_string(folder.join("comm")).unwrap_or_default().trim().to_owned();
+    let descriptors = std::fs::read_dir(folder.join("fd")).into_iter().flatten().flatten().map(|e| e.path());
+    std::iter::once(folder.join("exe"))
+        .chain(descriptors)
+        .filter_map(|link| std::fs::read_link(link).ok())
+        .map(|target| target.to_string_lossy().into_owned())
+        .filter(|target| target.starts_with('/'))
+        .map(|cwd| ProcessCwd { command: command.clone(), cwd })
+        .collect()
+}
+
+#[cfg(target_os = "linux")]
+fn read_proc(proc: &Path, uid: u32, files: bool) -> ProcessRead {
     let entries = std::fs::read_dir(proc).map_err(|e| e.to_string())?;
     let pids: Vec<String> = entries
         .flatten()
@@ -98,6 +114,12 @@ fn read_proc(proc: &Path, uid: u32) -> ProcessRead {
         .collect();
     let reader = std::fs::read_to_string(proc.join("self/status")).unwrap_or_default();
     let mut seen = Vec::new();
+    if files {
+        for pid in &pids {
+            seen.extend(open_files(proc, pid));
+        }
+    }
+    let held_open = seen.len();
     let mut waiting: Vec<(Refused, u32)> = Vec::new();
     let sort = |found: Look, before: Option<(&str, u32)>, seen: &mut Vec<ProcessCwd>, waiting: &mut Vec<(Refused, u32)>| match found {
         Look::Seen(one) => seen.push(one),
@@ -124,7 +146,8 @@ fn read_proc(proc: &Path, uid: u32) -> ProcessRead {
         eprintln!("[process-cwds] partial read: {} {} pid {}", first.comm, first.code, first.pid);
         return Err(format!("{}: {}", first.comm, first.code));
     }
-    if seen.is_empty() {
+    // Not one directory was read: the list is not to be believed.
+    if seen.len() <= held_open {
         return Err(proc.to_string_lossy().into_owned());
     }
     Ok(seen)
@@ -173,6 +196,29 @@ pub fn parse_lsof_cwds(text: &str) -> Vec<(u32, ProcessCwd)> {
     out
 }
 
+/// `lsof -Fpcfn` as one entry per path, and the pids whose directory was named:
+/// a process without it was not read in full.
+pub fn parse_lsof_paths(text: &str) -> (Vec<ProcessCwd>, std::collections::HashSet<u32>) {
+    let (mut paths, mut read) = (Vec::new(), std::collections::HashSet::new());
+    let (mut pid, mut command, mut fd) = (0, String::new(), "");
+    for line in text.lines() {
+        if let Some(number) = line.strip_prefix('p') {
+            pid = number.parse().unwrap_or(0);
+            command.clear();
+        } else if let Some(name) = line.strip_prefix('c') {
+            command = decode_lsof_name(name);
+        } else if let Some(name) = line.strip_prefix('f') {
+            fd = name;
+        } else if pid > 0 && line.starts_with("n/") {
+            if fd == "cwd" {
+                read.insert(pid);
+            }
+            paths.push(ProcessCwd { command: command.clone(), cwd: decode_lsof_name(&line[1..]) });
+        }
+    }
+    (paths, read)
+}
+
 /// The living processes of `uid` (0: everybody's) in a `ps` listing; a zombie or
 /// an exiting one works nowhere.
 #[cfg(all(unix, not(target_os = "linux")))]
@@ -190,48 +236,66 @@ fn living_pids(ps: &str, uid: u32) -> HashMap<u32, String> {
 }
 
 #[cfg(all(unix, not(target_os = "linux")))]
-fn read_with_lsof(uid: u32) -> ProcessRead {
+fn read_with_lsof(uid: u32, files: bool) -> ProcessRead {
     use topics_server_files::exec;
     let run = |argv: &[&str]| exec::run(argv, exec::Run::default(), std::time::Duration::from_secs(20)).ok().filter(|out| !out.timed_out);
     let ps: [&str; 3] = ["/bin/ps", "-axo", "pid=,uid=,stat=,ucomm="];
     let before = run(&ps);
-    let list = run(&["/usr/sbin/lsof", "-w", "-n", "-P", "+c", "0", "-d", "cwd", "-Fpcn"]);
+    let mut lsof = vec!["/usr/sbin/lsof", "-w", "-n", "-P", "+c", "0"];
+    lsof.extend(if files { &["-Fpcfn"][..] } else { &["-d", "cwd", "-Fpcn"][..] });
+    let list = run(&lsof);
     let after = run(&ps);
     let (Some(before), Some(after)) = (before.filter(|o| o.code == Some(0)), after.filter(|o| o.code == Some(0))) else { return Err("ps".into()) };
     // lsof exits 1 with a good answer when it could not look into some process: the count below judges it.
     let list = list.filter(|o| matches!(o.code, Some(0 | 1))).ok_or("lsof")?;
-    let found: HashMap<u32, ProcessCwd> = parse_lsof_cwds(&list.stdout).into_iter().collect();
+    let (found, named): (Vec<ProcessCwd>, std::collections::HashSet<u32>) = if files {
+        parse_lsof_paths(&list.stdout)
+    } else {
+        let cwds: HashMap<u32, ProcessCwd> = parse_lsof_cwds(&list.stdout).into_iter().collect();
+        let named = cwds.keys().copied().collect();
+        (cwds.into_values().collect(), named)
+    };
     let still = living_pids(&after.stdout, uid);
     // Alive on both sides of the read and not in it: the read is partial.
     let lived: Vec<(u32, String)> = living_pids(&before.stdout, uid).into_iter().filter(|(pid, _)| still.contains_key(pid)).collect();
     if lived.is_empty() {
         return Err("ps".into());
     }
-    match lived.into_iter().find(|(pid, _)| !found.contains_key(pid)) {
-        None => Ok(found.into_values().collect()),
+    match lived.into_iter().find(|(pid, _)| !named.contains(pid)) {
+        None => Ok(found),
         Some((_, name)) => Err(if name.is_empty() { "lsof".into() } else { name }),
     }
 }
 
-/// The read of production.
-pub fn read_process_cwds() -> ProcessRead {
+fn read_machine(files: bool) -> ProcessRead {
     #[cfg(target_os = "linux")]
     {
         // SAFETY: a plain system call with no argument.
-        read_proc(Path::new("/proc"), unsafe { libc::geteuid() })
+        read_proc(Path::new("/proc"), unsafe { libc::geteuid() }, files)
     }
     #[cfg(all(unix, not(target_os = "linux")))]
     {
         // SAFETY: a plain system call with no argument.
         let uid = unsafe { libc::geteuid() };
         // One process caught between two states makes a read partial: look twice.
-        read_with_lsof(uid).or_else(|_| read_with_lsof(uid))
+        read_with_lsof(uid, files).or_else(|_| read_with_lsof(uid, files))
     }
     #[cfg(not(unix))]
     {
-        let _ = Path::new("");
+        let _ = (Path::new(""), files);
         Err("Windows".into())
     }
+}
+
+/// The directory every process works in.
+pub fn read_process_cwds() -> ProcessRead {
+    read_machine(false)
+}
+
+/// Who holds what: the directory a process works in, and every file it has open
+/// from anywhere, one entry per path in `cwd`.
+pub fn read_open_paths() -> ProcessRead {
+    read_machine(true)
 }
 
 #[cfg(test)]
