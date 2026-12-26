@@ -113,7 +113,7 @@ async function press(page: Page, command: string, button: "code-run" | "command-
 async function openChat(page: Page) {
   await page.waitForTimeout(2000);
   if (await block(page, OK).count()) return;
-  await page.mouse.click(190, 23); // the search button of the column
+  await page.keyboard.press("Control+k");
   await page.waitForTimeout(500);
   await page.keyboard.type("Administrator password", { delay: 20 });
   await page.waitForTimeout(800);
