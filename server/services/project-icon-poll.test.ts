@@ -51,7 +51,11 @@ describe("arming the icon watch", () => {
 describe("the pause between two rounds", () => {
   test("a quick round is looked at again soon, a long one is paid with a longer rest", () => {
     expect(pollRestMs(2)).toBe(1_500);
-    // 382 ms a round, measured on 74 real folders: the watch stays under 3% of the time.
-    expect(382 / (382 + pollRestMs(382))).toBeLessThan(0.03);
+    expect(pollRestMs(50)).toBe(2_000);
+  });
+  test("a slow round on a loaded machine does not keep a changed icon waiting", () => {
+    // 382 ms a round and 81 ms of CPU, measured on 74 real folders: under 3% of a core.
+    expect(pollRestMs(382)).toBe(3_000);
+    expect(81 / (382 + pollRestMs(382))).toBeLessThan(0.03);
   });
 });
