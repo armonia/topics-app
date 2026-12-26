@@ -58,3 +58,6 @@ topics-server-voice-call = { path = "../server-voice-call" }
 topics-server-worktrees = { path = "../server-worktrees" }
 
 [dev-dependencies]
+base64 = "0.22"
+ed25519-dalek = "2"
+sha2 = "0.10"

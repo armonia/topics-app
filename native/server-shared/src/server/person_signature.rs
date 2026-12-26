@@ -201,7 +201,7 @@ async fn decide(req: &PersonRequest, ctx: &PersonContext<'_>, port: &impl Person
     let registered = port.current_person_key(ctx.home).await;
     match registered.as_deref().and_then(public_key) {
         Some(key) => signature_is_valid(req, &key, ctx.now),
-        None => !no_key_refuses(port.root_anchored(), ctx.require_signature),
+        None => !port.person_key_awaits_confirmation() && !no_key_refuses(port.root_anchored(), ctx.require_signature),
     }
 }
 
@@ -230,7 +230,7 @@ pub async fn is_person_for_own_setting(req: &PersonRequest, ctx: &PersonContext<
     if ctx.require_signature == Some("1") || !is_person_by_interface(&req.headers, ctx.db, ctx.home, port) {
         return false;
     }
-    port.current_person_key(ctx.home).await.is_none()
+    port.current_person_key(ctx.home).await.is_none() && !port.person_key_awaits_confirmation()
 }
 
 /// `personOnlyBody`: `relay_url` is `leggiRelayUrl` of the relay configuration.
@@ -328,8 +328,8 @@ pub async fn enroll_person_key(
     // Refused with nobody to ask answers 409: the app stops instead of asking again.
     if let Err(not_written) = port.write_person_key(home, next, had_key).await {
         let why = match not_written {
-            _ if !anchored => "a key was registered a moment ago: retry".to_string(),
             Some(why) => why,
+            None if !anchored => "a key was registered a moment ago: retry".to_string(),
             None => "the key was not installed: it needs the person at the administrator prompt".to_string(),
         };
         return refused(if anchored && !prompt_alone { 403 } else { 409 }, why);

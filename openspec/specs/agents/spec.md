@@ -1253,7 +1253,7 @@ The server's internal calls (digest replies, the board) SHALL pass without a sig
 
 ### Requirement: PERSON-SIG-04 — Registering the key
 
-The server keeps the public key in one file of its home. The first key wins; a different one needs the current key's signature over `enroll\n<new key>` or a one-time code sent on the owner's verified channel (PERSON-SIG-05). Every change is broadcast to the person. This describes the home-file store used where the root anchor is off (not macOS); on macOS PERSON-SIG-11 replaces it: no code, the phone approves and the replace signature carries a nonce and an expiry.
+The server keeps the public key in one file of its home. The first key wins; a different one needs the current key's signature over `enroll\n<new key>` or a one-time code sent on the owner's verified channel (PERSON-SIG-05). Every change is broadcast to the person. This describes the home-file store used where the root anchor is off (not macOS); on macOS PERSON-SIG-11 replaces it: no code, the phone approves and the replace signature carries a nonce and an expiry. On Linux and Windows, where the person can be asked, the administrator's copy takes the home file's place (PERSON-SIG-17).
 
 #### Scenario: Agent tries to register
 - **GIVEN** no key
