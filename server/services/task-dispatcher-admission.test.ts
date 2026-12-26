@@ -810,3 +810,50 @@ describe("the ramp across an awaited probe", () => {
     expect(h.svc.get("alpha-delivered")?.task.status).toBe("todo");
   });
 });
+
+describe("this Mac over its budget does not hold a card with a free seat elsewhere", () => {
+  const HERE = "this-mac";
+  const REMOTE = "cloud-row";
+  /** A Mac whose CPU budget is spent, with our work on it (no first-agent exemption), and a cloud with `slots` seats. */
+  async function overBudget(placement: "cloud_first" | "mac_first", slots: number) {
+    const node = {
+      localMachineId: () => HERE,
+      baseUrlOf: (id: string) => (id === REMOTE ? "https://cloud.example.test" : null),
+      tokenOf: () => "tok",
+      nameOf: () => "Cloud",
+      originUrlOf: async () => "https://github.com/acme/alpha.git",
+      createRun: () => new Promise<never>(() => {}),
+    } as unknown as NonNullable<DispatcherDeps["node"]>;
+    const h = harness({
+      agentCostSamples: () => [1], node, githubOriginOf: async () => true, cloudCredit: () => true,
+      overflowMachines: () => [{ id: REMOTE, name: "Cloud", kind: "cloud", online: true, slots, capabilities: { os: "linux", tools: [], secrets: [] } }],
+    });
+    for (const id of [HERE, REMOTE]) h.db.run("INSERT INTO machines (id) VALUES (?)", [id]);
+    h.db.run("ALTER TABLE board_settings ADD COLUMN dispatch_placement TEXT");
+    h.svc.updateBoardSettings(PID, { dispatchPlacement: placement });
+    h.svc.setGlobalCap({ mode: "resources", budgetShare: 0.5 });
+    h.machine.sample = () => ({ ...QUIET, otherCoreUnits: 11, running: 1 });
+    seedTodo(h.db, "for-the-cloud");
+    seedTodo(h.db, "for-this-mac");
+    h.db.run("UPDATE tasks SET stay_local = 1 WHERE id = 'for-this-mac'");
+    // The first round only asks the project's origin.
+    for (let i = 0; i < 2; i++) { await h.dispatcher.tick(PID); await flush(); }
+    expect(h.lines("coda in attesa per budget")).toHaveLength(1);
+    // Whatever happens to the other card, the one that runs here waits.
+    expect(h.svc.get("for-this-mac")!.task).toMatchObject({ status: "todo", machineId: null });
+    expect(h.turns).toHaveLength(0);
+    return h.svc.get("for-the-cloud")!.task;
+  }
+
+  it("cloud first: the card for the cloud starts, the one for the Mac waits", async () => {
+    expect(await overBudget("cloud_first", 2)).toMatchObject({ status: "in_progress", machineId: REMOTE });
+  });
+
+  it("Mac first: a Mac over budget is a held Mac, so the card takes the free seat", async () => {
+    expect(await overBudget("mac_first", 2)).toMatchObject({ status: "in_progress", machineId: REMOTE });
+  });
+
+  it("no free seat on the cloud: both wait", async () => {
+    expect(await overBudget("cloud_first", 0)).toMatchObject({ status: "todo", machineId: null });
+  });
+});

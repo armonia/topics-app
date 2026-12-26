@@ -291,24 +291,42 @@ function rowsWithReadResets(pace: CloudPace | null, seats: CloudSeat[], nowMs: n
   return { rows, shares, pool };
 }
 
+/** An account's burn in pool points an hour, not rounded: a session's third of a point would lose a tenth. */
+function poolBurn(rows: Map<string, AccountPace>, s: CloudSeat): number {
+  const burn = rows.get(s.account)?.burn;
+  return burn ? (burn.points / burn.hours) * planWeight(s.tier) : 0;
+}
+
+/**
+ * What one cloud session burns in an hour, in pool points: the cheapest account observed. An account the
+ * Mac and people also spend shows their burn too, so its average overprices a session. Null = no measure.
+ */
+function observedSessionCost(rows: Map<string, AccountPace>, seats: CloudSeat[]): number | null {
+  const costs = seats.flatMap((s) => {
+    const rate = poolBurn(rows, s);
+    const old = s.live - s.young;
+    return old > 0 && rate > 0 ? [rate / old] : [];
+  });
+  return costs.length ? Math.min(...costs) : null;
+}
+
 /**
  * The sessions the accounts' pace holds together: what they may all burn (a full 5-hour window included,
- * its sessions are still alive), over what one session burns. At least one while there is something to spend: the per-account pace stops it in time.
+ * its sessions are still alive), less what the Mac and people burn (each account's rate beyond its own
+ * cloud sessions), over what one session burns. At least one while there is something to spend: the per-account pace stops it in time.
  */
 function sessionLimit(rows: Map<string, AccountPace>, pool: PoolAccount[], seats: CloudSeat[], nowMs: number): CloudSessionLimit | null {
   if (!pool.some((a) => a.canSpend)) return null;
   const total = [...poolShares(pool.map((a) => ({ ...a, canSpend: true })), nowMs).values()].reduce((sum, share) => sum + share, 0);
-  let burnt = 0;
-  let burners = 0;
-  for (const s of seats) {
-    const rate = rows.get(s.account)?.ratePerHour ?? 0;
-    const old = s.live - s.young;
-    if (old > 0 && rate > 0) { burnt += rate * planWeight(s.tier); burners += old; }
-  }
-  const cost = burners ? Math.min(SESSION_COST_BOUNDS[1], Math.max(SESSION_COST_BOUNDS[0], burnt / burners)) : PRUDENT_SESSION_COST;
-  const sessions = total > 0 ? Math.max(1, Math.floor(total / cost + 1e-6)) : 0;
+  const observed = observedSessionCost(rows, seats);
+  const cost = observed === null ? PRUDENT_SESSION_COST : Math.min(SESSION_COST_BOUNDS[1], Math.max(SESSION_COST_BOUNDS[0], observed));
+  const inPool = new Set(pool.map((a) => a.account));
+  const others = seats.filter((s) => inPool.has(s.account))
+    .reduce((sum, s) => sum + Math.max(0, poolBurn(rows, s) - (s.live - s.young) * cost), 0);
+  const sessions = total > 0 ? Math.max(1, Math.floor((total - others) / cost + 1e-6)) : 0;
   const round = (n: number) => Math.round(n * 10) / 10;
-  const reason = `il ritmo regge ${sessions} sessioni: ${round(total)} punti all'ora su tutti gli account, ${round(cost)} a sessione (${burners ? "misurati" : "valore prudente"})`; // allow-italian: text a person reads
+  const spentElsewhere = round(others) > 0 ? `, ${round(others)} li spendono già il Mac e le persone` : ""; // allow-italian: text a person reads
+  const reason = `il ritmo regge ${sessions} sessioni: ${round(total)} punti all'ora su tutti gli account${spentElsewhere}, ${Math.round(cost * 100) / 100} a sessione (${observed === null ? "valore prudente" : "misurati"})`; // allow-italian: text a person reads
   return { sessions, live: seats.reduce((sum, s) => sum + s.live, 0), reason };
 }
 
@@ -331,13 +349,8 @@ const isFull = (limit: CloudSessionLimit | null): boolean => limit !== null && l
  */
 export function chooseCloudSeats(pace: CloudPace | null, seats: CloudSeat[], nowMs: number): CloudChoice {
   const { rows, shares, pool } = rowsWithReadResets(pace, seats, nowMs);
-  // What one session burns in an hour, in pool points: the cheapest observed, so the projection holds only what clearly will not fit.
-  const costs = seats.flatMap((s) => {
-    const rate = rows.get(s.account)?.ratePerHour ?? 0;
-    const old = s.live - s.young;
-    return old > 0 && rate > 0 ? [(rate * planWeight(s.tier)) / old] : [];
-  });
-  const cost = costs.length ? Math.min(...costs) : null;
+  // The cheapest observed, so the projection holds only what clearly will not fit.
+  const cost = observedSessionCost(rows, seats);
   const usable = seats.filter((s) => !s.blocked).map((seat) => {
     const row = rows.get(seat.account);
     // 2 = the pace is judged, 1 = only the usage is known, 0 = nothing is.
