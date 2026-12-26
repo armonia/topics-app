@@ -64,7 +64,8 @@ impl Rig {
             format!(
                 "INSERT OR IGNORE INTO app_settings (id) VALUES (1);
                  UPDATE app_settings SET worktree_root = '{}' WHERE id = 1;
-                 UPDATE tasks SET review_at = '{hour_ago}', text = 'sum of an empty list' WHERE id = 't1';",
+                 -- Green, and no reviewer has seen it yet.
+                 UPDATE tasks SET review_at = '{hour_ago}', text = 'sum of an empty list', checks_json = '[{{\"name\":\"t\",\"cmd\":\"true\",\"ok\":true}}]' WHERE id = 't1';",
                 folder.0.join("trees").display()
             ),
         );

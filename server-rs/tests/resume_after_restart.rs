@@ -11,110 +11,17 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use serde_json::{json, Value};
+use serde_json::json;
 use topics_server_core::rusqlite::Connection;
 
-const WAIT: Duration = Duration::from_secs(90);
-
-struct Server {
-    child: Option<Child>,
-    root: PathBuf,
-    /// Names this run's sockets, so that its daemons can be ended with it.
-    tag: String,
-    checkout: bool,
-    port: u16,
-}
+mod support;
+use support::{Server, WAIT};
 
 impl Server {
-    /// `checkout`: the server finds `server/ai-bridge.mjs`, the daemon that
-    /// keeps the CLI sessions, which needs `node`.
-    fn new(name: &str, checkout: bool) -> Self {
-        let tag = format!("rr-{name}-{}", std::process::id());
-        let root = std::env::temp_dir().join(&tag);
-        let _ = std::fs::remove_dir_all(&root);
-        for dir in ["home/.local/bin", "topics", "data", "app", "public"] {
-            std::fs::create_dir_all(root.join(dir)).unwrap();
-        }
-        Self { child: None, root, tag, checkout, port: 0 }
-    }
-
-    fn start(&mut self) {
-        let state = self.root.join("topics/daemon-state.json");
-        let _ = std::fs::remove_file(&state);
-        let front = if self.checkout { Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf() } else { self.root.clone() };
-        let log = std::fs::OpenOptions::new().create(true).append(true).open(self.root.join("server.log")).unwrap();
-        let child = Command::new(env!("CARGO_BIN_EXE_topics-server-rs"))
-            .env_clear()
-            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
-            .env("SHELL", "/bin/sh")
-            .env("TOPICS_RUST_SOLO", "1")
-            .env("TOPICS_E2E", "1")
-            .env("TOPICS_AUTOMATION_GATE", "off")
-            .env("TOPICS_HEAVY_SLOT_PRESSURE", "off")
-            .env("TOPICS_CREDENTIALS_KEYCHAIN", "0")
-            .env("ANTHROPIC_BASE_URL", "http://127.0.0.1:9")
-            .env("NO_TLS", "1")
-            .env("SERVER_HOST", "127.0.0.1")
-            .env("PORT", "0")
-            .env("HOME", self.root.join("home"))
-            .env("TOPICS_HOME", self.root.join("topics"))
-            .env("DATA_DIR", self.root.join("data"))
-            .env("APP_DATA_DIR", self.root.join("app"))
-            .env("TOPICS_PUBLIC_DIR", self.root.join("public"))
-            .env("TOPICS_FRONT_ROOT", front)
-            .env("TOPICS_AI_BRIDGE_SOCKET", format!("/tmp/{}-ai.sock", self.tag))
-            .env("TOPICS_PTY_SOCKET", format!("/tmp/{}-pty.sock", self.tag))
-            .stdout(Stdio::from(log.try_clone().unwrap()))
-            .stderr(Stdio::from(log))
-            .spawn()
-            .unwrap();
-        self.child = Some(child);
-        let deadline = Instant::now() + WAIT;
-        loop {
-            let written = std::fs::read_to_string(&state).ok().and_then(|text| serde_json::from_str::<Value>(&text).ok());
-            if let Some(port) = written.and_then(|v| v["port"].as_u64()) {
-                self.port = port as u16;
-                return;
-            }
-            let exited = self.child.as_mut().unwrap().try_wait().unwrap();
-            assert!(exited.is_none() && Instant::now() < deadline, "the server did not start:\n{}", self.log());
-            std::thread::sleep(Duration::from_millis(100));
-        }
-    }
-
-    fn restart(&mut self, signal: &str) {
-        let mut child = self.child.take().unwrap();
-        assert!(Command::new("kill").args([signal, &child.id().to_string()]).status().unwrap().success());
-        child.wait().unwrap();
-        self.start();
-    }
-
-    fn log(&self) -> String {
-        std::fs::read_to_string(self.root.join("server.log")).unwrap_or_default()
-    }
-
-    fn open(&self, method: &str, path: &str, body: &Value) -> TcpStream {
-        let body = body.to_string();
-        let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
-        stream.set_read_timeout(Some(WAIT)).unwrap();
-        write!(stream, "{method} {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
-        stream
-    }
-
-    fn api(&self, method: &str, path: &str, body: Value) -> Value {
-        let mut answer = Vec::new();
-        self.open(method, path, &body).read_to_end(&mut answer).unwrap();
-        let text = String::from_utf8_lossy(&answer);
-        let status = text.split(' ').nth(1).unwrap_or_default();
-        assert!(status.starts_with('2'), "{method} {path}: {text}");
-        text.find('{').and_then(|at| serde_json::Deserializer::from_str(&text[at..]).into_iter::<Value>().next()?.ok()).unwrap_or_default()
-    }
-
     /// A chat on `provider`, its id and session.
     fn chat(&self, provider: &str) -> (String, String) {
         let topic = self.api("POST", "/api/topics", json!({ "name": "Resume" }));
@@ -157,24 +64,6 @@ impl Server {
             assert!(Instant::now() < deadline, "the turn was not taken up again: {rows:?}\n{}", self.log());
             std::thread::sleep(Duration::from_millis(200));
         }
-    }
-}
-
-impl Drop for Server {
-    fn drop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-        // The broker, the terminal bridge and the fake CLI are detached: they are
-        // the processes that name this run.
-        let _ = Command::new("pkill").args(["-KILL", "-f", &self.tag]).status();
-        for kind in ["ai", "pty"] {
-            for ext in ["sock", "pid", "log"] {
-                let _ = std::fs::remove_file(format!("/tmp/{}-{kind}.{ext}", self.tag));
-            }
-        }
-        let _ = std::fs::remove_dir_all(&self.root);
     }
 }
 

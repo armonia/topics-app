@@ -241,6 +241,8 @@ async fn a_ci_red_of_the_machine_is_rerun_up_to_the_cap_and_one_of_the_code_neve
     rig.pass(0).await;
     assert_eq!(rig.gh_calls("run rerun"), 0);
 
+    // Another card: the first one now has a review under way, which nothing overtakes.
+    let rig = Rig::on_github("recon-ci-machine", ReconcilerMode::On);
     red_of_the_machine(&rig, "Set up job");
     for minutes in [16, 32, 48] {
         rig.pass(minutes).await;
