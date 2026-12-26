@@ -72,7 +72,7 @@ export function replyCalls(items: readonly SessionRunItem[]): Map<string, string
   const owed = new Set<string>();
   let answering = false;
   for (const item of items) {
-    const replies: string[] = [];
+    const replyIds: string[] = [];
     for (const m of item.sessionRun ?? [item]) {
       const received = receivedEntries(m);
       if (m.role === 'user') {
@@ -89,16 +89,16 @@ export function replyCalls(items: readonly SessionRunItem[]): Map<string, string
         if (!isSessionSend(tc) || resolveToolDetail(tc).type !== 'agent_message') continue;
         const peer = partyKey(sendParty(tc));
         if (!peer || !owed.has(peer)) continue;
-        replies.push(tc.id);
+        replyIds.push(tc.id);
         if (!didNotLeave(tc)) owed.delete(peer);
       }
     }
-    if (replies.length) out.set(item.id, replies.join(' '));
+    if (replyIds.length) out.set(item.id, replyIds.join(' '));
   }
   return out;
 }
 
-export const isReplyCall = (replies: string | undefined, callId: string): boolean => !!replies?.split(' ').includes(callId);
+export const isReplyCall = (replyIds: string | undefined, callId: string): boolean => !!replyIds?.split(' ').includes(callId);
 
 /** The messages an item holds, in order. */
 export function itemEntries(item: SessionRunItem, answers: string | undefined = replyCalls([item]).get(item.id)): SessionMessageEntry[] {
