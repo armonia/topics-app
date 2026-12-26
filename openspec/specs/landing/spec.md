@@ -250,6 +250,11 @@ fuso con `--no-ff` come un ramo pulito.
 - **AND** un conflitto in fase di riallineamento SHALL nominare i file, non dire
   genericamente «conflitto»
 
+#### Scenario: la fusione locale fallisce senza file in conflitto
+- **GIVEN** un `git merge` del land che esce diverso da zero senza lasciare file non fusi (un hook che rifiuta, un file non tracciato, l'indice bloccato)
+- **THEN** l'esito SHALL essere `skipped` con le ultime righe dette da git, non `conflict`
+- **AND** se invece restano file non fusi, l'esito SHALL essere `conflict` e nominarli, letti PRIMA di `merge --abort`
+
 #### Scenario: conflitto solo su una baseline generata
 - **GIVEN** un riallineamento il cui UNICO conflitto sta in una baseline scritta da uno script (bloat, identificatori, commenti)
 - **THEN** il land SHALL risolverla da sé: la copia di `main`, poi lo script che la scrive rieseguito nel ramo

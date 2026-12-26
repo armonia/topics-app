@@ -1,4 +1,5 @@
 /**
+ * @covers RUSTSRV-05
  * `stop-reason.ts` and `normalize-history.ts` against `src/core`, on the same inputs.
  *
  *   cargo build --release --manifest-path native/server-providers/Cargo.toml
