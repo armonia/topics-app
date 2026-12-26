@@ -112,6 +112,10 @@ pub trait Server: Send + Sync {
     fn board_refusal(&self, parent_key: &str) -> Result<Option<(u16, String)>, Refusal>;
     /// The dispatcher's answer for one more child; `None`: the machine cannot be measured.
     fn machine_room(&self) -> Option<ChildRoom>;
+    /// `loadWaitOf`: why the child of this session is held for load.
+    fn load_wait(&self, _session_key: &str) -> Option<String> {
+        None
+    }
     /// `raiseSpendCap` and the native children; `None`: the engine is not wired.
     fn natives(&self) -> Option<Arc<NativeSubagents>>;
     /// The result of a child for a chat parent (`setSubAgentExitHandler`).

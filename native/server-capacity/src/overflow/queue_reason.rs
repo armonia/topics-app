@@ -111,6 +111,9 @@ pub struct DispatchBlock {
     /// `resources`, `pressure`, `spend`, `plan` or `paused`.
     pub kind: String,
     pub reason: String,
+    /// The computer is hot: the card draws its own line, with «Resume now».
+    #[serde(default)]
+    pub heat: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -387,6 +390,9 @@ fn machine_block_reason(block: &DispatchBlock, memory: Option<MemoryWait>) -> Op
             ),
             None => said(ResourceFloor, Waiting, "board.queue.memory.measuring", Value::Null),
         };
+    }
+    if block.heat && block.kind != "paused" {
+        return said(ResourcePressure, Waiting, "board.queue.heat", Value::Null);
     }
     let (kind, tone, key) = match block.kind.as_str() {
         "paused" => return Some(project_paused_reason()),

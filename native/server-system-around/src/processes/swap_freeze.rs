@@ -233,6 +233,14 @@ fn guard_roles_for(world: &dyn FreezerWorld, rows: &[PsRow]) -> GuardRoles {
     GuardRoles { native_root_pids: world.natives().iter().map(|n| n.pid).collect(), ..world.guard_roles(rows) }
 }
 
+/// No agent CLI, nothing guarded and nobody from outside connected.
+fn passes_screen(world: &mut dyn FreezerWorld, table: &[PsRow], guard: &Pids, tree: &[i64]) -> bool {
+    contains_agent_cli(table, tree).is_none()
+        && !tree.iter().any(|p| guard.contains(p))
+        && !allowed_groups(table, tree, guard).iter().any(|g| g.members.iter().any(|p| guard.contains(p)))
+        && world.outside_peers(tree).is_some_and(|p| p.is_empty())
+}
+
 impl Default for SwapFreezer {
     fn default() -> Self {
         Self::new()
@@ -470,18 +478,21 @@ impl SwapFreezer {
                 continue;
             }
             let tree = descendant_pids(&table, root.pid);
-            if contains_agent_cli(&table, &tree).is_some()
-                || tree.iter().any(|p| guard.contains(p))
-                || allowed_groups(&table, &tree, &guard).iter().any(|g| g.members.iter().any(|p| guard.contains(p)))
-            {
-                continue;
-            }
-            if world.outside_peers(&tree).is_none_or(|p| !p.is_empty()) {
+            if !passes_screen(world, &table, &guard, &tree) {
                 continue;
             }
             out.push(FreezableCommand { started_at: parse_lstart(lstart).unwrap_or(0), root });
         }
         out
+    }
+
+    /// The same screen for a tree that is not one of the commands (a detached
+    /// job). False when in doubt.
+    pub fn stoppable(&mut self, world: &mut dyn FreezerWorld, pid: i64) -> bool {
+        let Some(table) = world.process_table().filter(|_| !self.disabled) else { return false };
+        let guard = guard_set(&table, &guard_roles_for(world, &table));
+        let tree = descendant_pids(&table, pid);
+        passes_screen(world, &table, &guard, &tree)
     }
 
     fn freeze(&mut self, world: &mut dyn FreezerWorld, candidate: &FreezeCandidate, swap: &SwapVerdict, held: &HeldMemory) -> bool {

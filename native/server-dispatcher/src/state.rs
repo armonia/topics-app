@@ -122,6 +122,7 @@ pub struct Core {
     /// The human-hold subscription was dropped (`shutdown`).
     pub human_hold_off: Cell<bool>,
     pub shared: RefCell<Shared>,
+    pub heat_gate: RefCell<crate::heat_card_gate::HeatCardGate>,
 }
 
 /// A card whose turn just ended is not an orphan for this long.
@@ -164,6 +165,7 @@ impl Core {
             live_turns: Default::default(),
             recently_ended: Default::default(),
             human_hold_off: Cell::new(false),
+            heat_gate: Default::default(),
             shared: RefCell::new(Shared {
                 board_cursor: 0,
                 resume_stagger: 0,

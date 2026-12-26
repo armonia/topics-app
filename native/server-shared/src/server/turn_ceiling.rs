@@ -68,6 +68,10 @@ pub trait TurnCeilingHost: Send + Sync {
     fn active_sessions(&self) -> Vec<String>;
     /// 1-minute load divided by the cores; `None` when not measured (never blocks).
     fn load_per_core(&self) -> Option<f64>;
+    /// Why the machine is too hot for turns that start by themselves.
+    fn heat(&self) -> Option<String> {
+        None
+    }
     /// A session entered or left the line.
     fn on_queued(&self, _session_key: &str, _queued: bool) {}
 }
@@ -117,6 +121,9 @@ impl TurnCeiling {
     fn full_of(&self, taken: usize) -> Option<String> {
         if taken == 0 {
             return None;
+        }
+        if let Some(hot) = self.host.heat() {
+            return Some(hot);
         }
         if taken >= self.config.max_active {
             return Some(format!("{taken} turns already working (ceiling {})", self.config.max_active));
@@ -190,6 +197,22 @@ impl TurnCeiling {
         let mut state = self.state();
         let taken = self.taken(&mut state, open).len();
         self.full_of(taken)
+    }
+
+    /// «Resume now»: this session stops waiting, whatever the ceiling says.
+    pub fn release(&self, session_key: &str) {
+        let waiter = {
+            let mut state = self.state();
+            self.grant(&mut state, session_key);
+            let now = self.host.now_ms();
+            state.waited.insert(session_key.to_string(), now);
+            let at = state.line.iter().position(|w| w.session_key == session_key);
+            at.and_then(|at| state.line.remove(at))
+        };
+        if let Some(waiter) = waiter {
+            self.host.on_queued(session_key, false);
+            let _ = waiter.went.send(true);
+        }
     }
 
     /// The sessions in line, first one first.
@@ -280,6 +303,7 @@ mod tests {
         now: AtomicI64,
         active: Mutex<Vec<String>>,
         load: Mutex<Option<f64>>,
+        hot: Mutex<Option<String>>,
     }
 
     impl TurnCeilingHost for Rig {
@@ -291,6 +315,9 @@ mod tests {
         }
         fn load_per_core(&self) -> Option<f64> {
             *self.load.lock().unwrap()
+        }
+        fn heat(&self) -> Option<String> {
+            self.hot.lock().unwrap().clone()
         }
     }
 
@@ -332,6 +359,22 @@ mod tests {
         assert_eq!(went, [true, true, true, true, false]);
         host.now.fetch_add(30_000, Ordering::SeqCst);
         assert!(ceiling.try_admit("s5"));
+    }
+
+    /// @covers TURN-CEILING-05
+    #[tokio::test]
+    async fn a_hot_machine_holds_a_turn_until_a_person_releases_it() {
+        let (ceiling, host) = rig(None);
+        host.active.lock().unwrap().push("person".into());
+        *host.hot.lock().unwrap() = Some("too hot".into());
+        assert_eq!(ceiling.full().as_deref(), Some("too hot"));
+        let (woken, other) = (tokio::spawn(ceiling.admit("woken")), tokio::spawn(ceiling.admit("other")));
+        ceiling.pump();
+        assert!(!settled(&woken).await);
+        ceiling.release("woken");
+        assert!(settled(&woken).await && !settled(&other).await);
+        assert_eq!(ceiling.queued(), ["other"]);
+        assert!(ceiling.try_admit("woken"), "a busy chat does not send it back to the line");
     }
 
     #[tokio::test]

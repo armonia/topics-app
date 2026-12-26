@@ -29,6 +29,8 @@ mod terminals;
 mod timers;
 mod translation;
 
+#[cfg(test)]
+pub(crate) use freezer::Probes;
 pub(crate) use freezer::{Freezer, SwapLedger};
 pub(super) use discord::presence_counts;
 pub(super) use follow::route_sessions;

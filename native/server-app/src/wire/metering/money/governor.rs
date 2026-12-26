@@ -151,15 +151,37 @@ impl Governed {
         Self { app: Arc::downgrade(app) }
     }
 
-    fn with_ledger<T>(&self, step: impl FnOnce(&mut SwapFreezeLedger<FileLedgerIo<fn(&str)>>) -> T) -> Result<T, String> {
+    pub(super) fn with_ledger<T>(&self, step: impl FnOnce(&mut SwapFreezeLedger<FileLedgerIo<fn(&str)>>) -> T) -> Result<T, String> {
         let app = self.app.upgrade().ok_or("the server is closing")?;
         let ledger = app.services.find::<SwapLedger>().ok_or("not wired: the swap freeze ledger")?;
         Ok(ledger.with(&app, step))
     }
+
+    /// Writes a tree to the freezer's ledger before it is stopped: a boot
+    /// continues what is left in it.
+    pub(super) fn record_tree(&self, tree_id: String, pid: i32) -> Result<(), String> {
+        let mut pids = vec![i64::from(pid)];
+        pids.extend(Descendants.descendants(pid).into_iter().map(i64::from));
+        let starts = start_times(&pids).unwrap_or_default();
+        let Some(root_start) = starts.get(&i64::from(pid)).cloned() else { return Err(format!("no identity for pid {pid}")) };
+        let batch = LedgerBatch {
+            groups: vec![(i64::from(pid), root_start.clone())],
+            pids: pids.iter().filter_map(|p| starts.get(p).map(|s| LedgerPidRef { pid: *p, lstart: s.clone() })).collect(),
+        };
+        self.with_ledger(|ledger| {
+            ledger.begin(LedgerTree {
+                tree_id: tree_id.clone(),
+                session_key: tree_id.clone(),
+                frozen_at: js::now_ms() as f64,
+                root: LedgerPidRef { pid: i64::from(pid), lstart: root_start },
+            });
+            ledger.add_batch(&tree_id, &batch)
+        })?
+    }
 }
 
 /// `readStartTimes`: `ps -o lstart=` of each pid.
-fn start_times(pids: &[i64]) -> Option<HashMap<i64, String>> {
+pub(super) fn start_times(pids: &[i64]) -> Option<HashMap<i64, String>> {
     let list = pids.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
     let answer = capture_with_deadline(&["/bin/ps", "-o", "pid=,lstart=", "-p", &list], 4_000, &[("LC_ALL", "C")])?;
     Some(parse_start_times(&answer.text))
@@ -243,24 +265,7 @@ impl GovernorHost for Governed {
     }
 
     fn record(&self, id: &str, pid: i32) -> Result<(), String> {
-        let mut pids = vec![i64::from(pid)];
-        pids.extend(Descendants.descendants(pid).into_iter().map(i64::from));
-        let starts = start_times(&pids).unwrap_or_default();
-        let Some(root_start) = starts.get(&i64::from(pid)).cloned() else { return Err(format!("no identity for pid {pid}")) };
-        let tree_id = format!("governor:{id}");
-        let batch = LedgerBatch {
-            groups: vec![(i64::from(pid), root_start.clone())],
-            pids: pids.iter().filter_map(|p| starts.get(p).map(|s| LedgerPidRef { pid: *p, lstart: s.clone() })).collect(),
-        };
-        self.with_ledger(|ledger| {
-            ledger.begin(LedgerTree {
-                tree_id: tree_id.clone(),
-                session_key: tree_id.clone(),
-                frozen_at: js::now_ms() as f64,
-                root: LedgerPidRef { pid: i64::from(pid), lstart: root_start },
-            });
-            ledger.add_batch(&tree_id, &batch)
-        })?
+        self.record_tree(format!("governor:{id}"), pid)
     }
 
     fn work_frozen(&self, task_id: &str, pid: i32) {

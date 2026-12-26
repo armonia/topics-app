@@ -228,6 +228,7 @@ export function ports(world: World): (name: string, args: any[]) => unknown {
     dispatcher_memory_queue_snapshot: () => null,
     dispatcher_night_status: () => null,
     dispatcher_admission_holds: () => null,
+    dispatcher_heat_holds: () => false,
     dispatcher_start_anyway: () => null,
 
     host_has: (door) => doors.has(door),

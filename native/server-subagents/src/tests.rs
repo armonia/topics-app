@@ -63,6 +63,9 @@ impl Terminals for Fake {
 
 struct Plain;
 
+/// The children held for load.
+static HELD: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
 impl Server for Plain {
     fn launch_gate(&self, _: &str, _: &Launcher<'_>, _: Option<&str>) -> Gate {
         Gate { allowed: true, reason: None, message: None }
@@ -81,6 +84,9 @@ impl Server for Plain {
     }
     fn natives(&self) -> Option<Arc<NativeSubagents>> {
         None
+    }
+    fn load_wait(&self, session_key: &str) -> Option<String> {
+        lock(&HELD).iter().any(|held| held == session_key).then(|| "waiting its turn".into())
     }
     fn deliver_result(&self, _: ExitInfo) -> Result<(), String> {
         Ok(())
@@ -123,6 +129,17 @@ impl World {
         assert_eq!(answer.status, 200, "{}", answer.body);
         answer.body["agentId"].as_str().expect("id").to_string()
     }
+}
+
+/// @covers TURN-CEILING-05
+#[tokio::test(flavor = "multi_thread")]
+async fn a_child_held_for_load_is_said_as_held() {
+    let w = world("subagents-held");
+    let (held, free) = (w.spawn().await, w.spawn().await);
+    lock(&HELD).push(held.clone());
+    let listed = w.ask(Verb::List, PARENT, "", Value::Null).await;
+    let waiting = |id: &str| listed.body["agents"].as_array().unwrap().iter().find(|a| a["agentId"] == id).unwrap()["waiting"].clone();
+    assert_eq!((waiting(&held), waiting(&free)), (json!("waiting its turn"), Value::Null));
 }
 
 #[tokio::test(flavor = "multi_thread")]

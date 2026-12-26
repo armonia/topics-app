@@ -51,6 +51,8 @@ pub struct TickPlan {
     pub resource_floor: Option<String>,
     pub pressure: Option<String>,
     pub floor_block: Option<String>,
+    /// The block is the heat's: a card can wait it out.
+    pub heat_holds: bool,
     pub floor_note: Option<String>,
     pub floor_note_key: Option<String>,
     /// `(key, reason)` of the block held cards are sent with.
@@ -388,8 +390,20 @@ Il motivo di ogni tentativo è nel thread, in fondo.", // allow-italian: user-fa
         let resource_floor = floor_now.get("reason").and_then(Value::as_str).map(str::to_string);
         let day_spend_block = if resource_floor.is_some() { None } else { self.spend_day_block() };
         // The turn ceiling counts chats too, so a new card waits for them as well.
-        let pressure = if resource_floor.is_some() || day_spend_block.is_some() { None } else { self.pressure_block().or_else(|| self.ports.machine_turns_full()) };
+        let hot = self.ports.machine_hot();
+        let pressure = if resource_floor.is_some() || day_spend_block.is_some() { None } else { self.pressure_block().or_else(|| hot.clone()).or_else(|| self.ports.machine_turns_full()) };
         let floor_block = resource_floor.clone().or_else(|| day_spend_block.clone()).or_else(|| pressure.clone()).filter(|b| !b.is_empty());
+        let heat_holds = pressure.is_some() && pressure == hot;
+        {
+            let mut gate = self.core.heat_gate.borrow_mut();
+            gate.holds_queue = heat_holds;
+            if hot.is_none() {
+                gate.cooled();
+            } else if heat_holds {
+                // The heat's wait has a ceiling: it starts here for every card it holds.
+                todos.iter().filter(|t| !remote_ids.contains(t.id())).for_each(|t| gate.note(t.id(), now_ms));
+            }
+        }
         let floor_note = self.ports.publish_dispatch_block(resource_floor.as_deref(), day_spend_block.as_deref(), pressure.as_deref());
         // The 120 s memory warm-up gets no thread line.
         let floor_kind = floor_now.get("kind").and_then(Value::as_str);
@@ -448,6 +462,7 @@ Il motivo di ogni tentativo è nel thread, in fondo.", // allow-italian: user-fa
             resource_floor,
             pressure,
             floor_block,
+            heat_holds,
             floor_note,
             floor_note_key,
             floor_sent,

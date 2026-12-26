@@ -153,6 +153,8 @@ ports! {
     /// `nightStatus(projectId)`, or `null` without it.
     fn dispatcher_night_status(project_id);
     fn dispatcher_admission_holds();
+    /// Is the queue held because the computer is hot? `null` without a dispatcher.
+    fn dispatcher_heat_holds();
     /// `startAnyway(projectId, taskId)`: `{ok, code?}`, or `null` without it.
     fn dispatcher_start_anyway(project_id, task_id);
 

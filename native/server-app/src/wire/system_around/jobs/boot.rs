@@ -111,6 +111,7 @@ fn thaw_what_was_frozen(state_dir: &std::path::Path) {
             _ => Err("gone".into()),
         }
     };
+    ledger.unslow_at_boot(lstart_of, |pid| topics_server_shared::server::low_priority::set_background(pid, false));
     if let Err(error) = ledger.thaw_at_boot(lstart_of, signal, |line| eprintln!("{line}")) {
         eprintln!("[freeze] boot thaw failed: {error}");
     }

@@ -95,6 +95,8 @@ pub trait Dispatch: Send + Sync {
     fn memory_queue_snapshot(&self) -> Value;
     fn dispatch_work(&self) -> Value;
     fn sample_card_weight(&self, tree_gb: Option<f64>);
+    /// Is the whole queue held because the computer is hot?
+    fn heat_holds(&self) -> bool;
     fn start_anyway(&self, project_id: &str, task_id: &str) -> impl std::future::Future<Output = StartAnyway> + Send;
     fn shutdown(&self);
     fn is_in_flight(&self, task_id: &str) -> bool;

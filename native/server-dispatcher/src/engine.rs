@@ -432,6 +432,10 @@ impl Dispatch for Handle {
         self.call(|e| e.dispatch_work()).unwrap_or(Value::Null)
     }
 
+    fn heat_holds(&self) -> bool {
+        self.call(|e| e.core.heat_gate.borrow().holds_queue).unwrap_or(false)
+    }
+
     fn sample_card_weight(&self, tree_gb: Option<f64>) {
         self.call(move |e| {
             let cards = e.local_cards_in_flight();
