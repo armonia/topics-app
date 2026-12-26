@@ -14,6 +14,7 @@
  * payload says `stop_hook_active`, and the fourth request in a row is ignored.
  * @covers HOOKS-04
  */
+import { chatRequest } from "../lib/chat-request-test-support";
 import { describe, expect, test, beforeAll, afterAll } from "bun:test";
 import { setupTestDataDir, createTestAppContext, cleanupTestDataDir, testTmpDir } from "../../tests/integration/helpers";
 import { createChatRouter } from "./chat";
@@ -84,7 +85,7 @@ async function harness(opts: { providerName: string; answer: () => Promise<HookO
   const post = async (sessionKey: string, content: string, extra: Record<string, unknown> = {}) => {
     const before = captured;
     const url = new URL("http://topics.test/api/chat");
-    const resp = await chatRouter(new Request(url.toString(), {
+    const resp = await chatRouter(chatRequest(url.toString(), {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ sessionKey, messages: [{ role: "user", content }], ...extra }),
@@ -105,7 +106,7 @@ async function harness(opts: { providerName: string; answer: () => Promise<HookO
     ctx.saveSingleTopic(topic);
     captured = undefined;
     const url = new URL("http://topics.test/api/chat");
-    const req = new Request(url.toString(), {
+    const req = chatRequest(url.toString(), {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ sessionKey, messages: [{ role: "user", content: "hello" }] }),
@@ -382,8 +383,8 @@ describe("a turn-end hook that asks to carry on (HOOKS-04)", () => {
     const hookTurn = await nextTurn(h, t0);
     hookTurn!.onError("upstream connection reset");
     await settle();
-    // The client's Retry: the text alone, no marks on the body.
-    await h.post(sk, "run the retrospective");
+    // The client's Retry: the text, and that it is a repeat.
+    await h.post(sk, "run the retrospective", { retry: true });
     await settle();
     const copies = h.userRows(sk).filter((u) => u.content === "run the retrospective");
     expect(copies.length).toBe(2);

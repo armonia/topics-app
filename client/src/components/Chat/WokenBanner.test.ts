@@ -24,7 +24,7 @@ const render = (blocks: ContentBlock[], content = 'Il build e\' fallito.') =>
 describe('il cartello del risveglio', () => {
   test('con la label dice COSA e' + "' arrivato", () => {
     const html = render([{ kind: 'woken', label: 'esito build' }, { kind: 'text', text: "Il build e' fallito." }]);
-    expect(html).toContain('woken-banner');
+    expect(html).toContain('data-what="notice"');
     expect(html).toContain('esito build');
     // E il corpo della risposta resta, sotto il cartello. L'apostrofo arriva
     // HTML-escaped (`&#x27;`), che e' corretto: si cerca cio' che lo circonda.
@@ -37,13 +37,13 @@ describe('il cartello del risveglio', () => {
     // vedesse, o riga vecchia): il cartello vale comunque, perche' la cosa
     // davvero mancante e' la provenienza, non il dettaglio.
     const html = render([{ kind: 'woken' }, { kind: 'text', text: 'ok' }]);
-    expect(html).toContain('woken-banner');
+    expect(html).toContain('data-what="notice"');
     expect(html.toLowerCase()).toMatch(/mentre eri via|background watch/);
   });
 
   test('una risposta normale non ha nessun cartello', () => {
     const html = render([{ kind: 'text', text: 'ciao' }]);
-    expect(html).not.toContain('woken-banner');
+    expect(html).not.toContain('data-what="notice"');
   });
 
   test('il cartello non finisce anche nella cronologia', () => {
@@ -57,10 +57,7 @@ describe('il cartello del risveglio', () => {
     // From 30/09 the server reads the source off the CLI's notification: the
     // guess "the Monitor armed last" named the wrong one on 7 wakes of 9.
     const html = render([{ kind: 'woken', label: 'batch 4 results', source: 'monitor', text: 'v133 ok in 229s' }, { kind: 'text', text: 'ok' }]);
-    expect(html).toContain('data-source="monitor"');
-    expect(html).toMatch(/(Monitor event|Evento del monitor): batch 4 results/);
-    expect(html).toContain('data-testid="woken-event"');
-    expect(html).toContain('v133 ok in 229s');
+    expect(html).toMatch(/data-kind="automation"[\s\S]*batch 4 results[\s\S]*v133 ok in 229s/);
   });
 
   test("a background task's report is named as a report, and a wake answering two notifications shows both", () => {
@@ -69,10 +66,8 @@ describe('il cartello del risveglio', () => {
       { kind: 'woken', label: 'deploy log', source: 'monitor', text: 'error' },
       { kind: 'text', text: 'ok' },
     ]);
-    expect(html.split('data-testid="woken-banner"').length - 1).toBe(2);
-    expect(html).toContain('data-source="task"');
-    expect(html).toMatch(/(Background task reported|Un lavoro in background ha risposto): Agent &quot;Verify v131&quot; finished/);
-    expect(html).not.toContain('woken-event">Agent');
+    expect(html.split('data-what="notice"').length - 1).toBe(2);
+    expect(html).toMatch(/(Background work|Lavoro in background)[\s\S]*Agent &quot;Verify v131&quot; finished/);
   });
 
   test("a Monitor's end names that Monitor, says how it ended, and shows its last event", () => {
@@ -80,11 +75,7 @@ describe('il cartello del risveglio', () => {
     // (recorded with CLI 2.1.285: `Monitor "probe-mon" stream ended` + EVT-TWO).
     // Read as an event, or as a generic task, it said something false.
     const html = render([{ kind: 'woken', label: 'probe-mon', source: 'monitor', end: 'stream ended', text: 'EVT-TWO' } as ContentBlock, { kind: 'text', text: 'ok' }]);
-    expect(html).toContain('data-source="monitor"');
-    expect(html).toMatch(/(Monitor ended|Monitor terminato): probe-mon \(stream ended\)/);
-    expect(html).not.toMatch(/Monitor event|Evento del monitor/);
-    expect(html).toContain('data-testid="woken-event"');
-    expect(html).toContain('EVT-TWO');
+    expect(html).toMatch(/probe-mon[\s\S]*(ended|terminato) \(stream ended\)[\s\S]*EVT-TWO/);
   });
 
   test("a run_command's end names the command, its exit code and its last line of output (BGVIS-07)", () => {

@@ -26,6 +26,7 @@
  * we wanted to do AFTER it.
  */
 
+import { internalRequest } from "../lib/abort-cause";
 import { sessionAwaitsCardOutcome } from "../lib/card-outcome-registry";
 import { hasOpenCardOf } from "../lib/open-cards-of-chat";
 import { prWaitState } from "../pr-waits/service";
@@ -617,7 +618,7 @@ export function goalContinuationForChatRoute(deps: {
     // then parks the nudge on disk (`lib/turn-ceiling-door.ts`), where a restart
     // finds it. Waiting in memory, a spent attempt left the goal mute for good.
     const resp = await route(
-      new Request(url, {
+      internalRequest(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sessionKey, messages: [{ role: "user", content: text }], ...marks, ...(goalId ? { goalId } : {}), ...(askedBy ? { hookAsker: askedBy } : {}) }),

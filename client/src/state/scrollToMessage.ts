@@ -66,6 +66,11 @@ export function markScrollToMessageFired(topicId: string): void {
   if (entry && entry.firedAt === undefined) entry.firedAt = Date.now();
 }
 
+/** Whether the jump already ran once: what follows only corrects where it landed. */
+export function scrollToMessageHasFired(topicId: string): boolean {
+  return targets.get(topicId)?.firedAt !== undefined;
+}
+
 /** Drop the pending target (after scrolling, or when it's unfindable). */
 export function consumeScrollToMessage(topicId: string): void {
   targets.delete(topicId);

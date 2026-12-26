@@ -341,7 +341,7 @@ const OBJECT_FILES: Record<string, string> = {
   'components/Agents/AgentsPane.tsx': 'an agent: its activity, configure, copy its name and id',
   'components/Features/FeaturesPane.tsx': 'a feature: open, copy',
   'components/Chat/TaskCardStrip.tsx': 'the task of a chat: open task, copy link',
-  'components/Chat/SubAgentResultCard.tsx': 'a sub-agent result: open, copy',
+  'components/Chat/SessionMessage.tsx': 'a message between sessions: open, copy',
   'components/Settings/OrgProjectsSection.tsx': 'a project of the organization',
   'components/Context/ContextSourceRow.tsx': 'a context source',
 };

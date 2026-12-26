@@ -196,6 +196,7 @@ export function useSendPipeline(ctx: SendPipelineCtx) {
       if (options?.fastMode) chatRequest.fastMode = true;
       if (options?.provider) chatRequest.provider = options.provider;
       if (options?.model) chatRequest.model = options.model;
+      if (options?.retry) chatRequest.retry = true;
 
       const stream = await chatApi.sendMessage(chatRequest, abortController.signal);
 
