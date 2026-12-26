@@ -269,7 +269,7 @@ test("MOBILE-CHROME-10: Cerca nel design system e dentro la safe area", async ({
   const sheet = page.locator('[data-testid="command-palette-sheet"]');
   await expect(sheet).toHaveAttribute("data-door-sheet", "");
   const m = await sheet.evaluate((panel) => {
-    const input = panel.querySelector("input")!;
+    const input = panel.querySelector('[data-testid="browser-new-tab-input"]')!;
     // Every node as SEEN must end above the indicator: a row scrolled past the
     // body's edge is clipped by its scroller, so it counts only up to that edge.
     const seenBottom = (el: Element): number => {
