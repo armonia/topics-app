@@ -74,8 +74,29 @@ fn iso_seconds() -> String {
     format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}", rest / 3600, rest / 60 % 60, rest % 60)
 }
 
-fn manual(target: &Path, root: &Path) -> Result<(), String> {
-    let xdg = !cfg!(target_os = "macos");
+/// Whether somebody can see and empty a Trash here. A headless Linux has the XDG
+/// path but nobody to open it: folders moved there would fill the disk unseen. The
+/// folder already in use, or a desktop session, says there is one. The e2e server
+/// says no: its folders must not fill the Trash of whoever runs it.
+pub fn has_trash(env: &dyn Fn(&str) -> Option<String>) -> bool {
+    let set = |name: &str| env(name).filter(|v| !v.is_empty());
+    if env("TOPICS_E2E").as_deref() == Some("1") {
+        return false;
+    }
+    if cfg!(target_os = "macos") {
+        return true;
+    }
+    if !cfg!(target_os = "linux") {
+        return false;
+    }
+    let Some(home) = set("HOME") else { return false };
+    let base = set("XDG_DATA_HOME").map_or_else(|| Path::new(&home).join(".local/share"), PathBuf::from);
+    base.join("Trash").exists() || ["XDG_CURRENT_DESKTOP", "DISPLAY", "WAYLAND_DISPLAY"].iter().any(|name| set(name).is_some())
+}
+
+/// The move by hand into a Trash folder given by the caller; `xdg` is the Linux
+/// layout (`files/` and `info/`), else a flat folder as on macOS.
+pub fn move_to_trash_dir(target: &Path, root: &Path, xdg: bool) -> Result<(), String> {
     let files = if xdg { root.join("files") } else { root.to_path_buf() };
     let moved = std::fs::create_dir_all(&files).and_then(|_| {
         let name = free_name(&files, &target.file_name().unwrap_or_default().to_string_lossy());
@@ -104,5 +125,5 @@ pub fn move_to_trash(path: &Path) -> Result<(), String> {
         return done;
     }
     let root = trash_root().ok_or("Nessun cestino disponibile su questo sistema")?;
-    manual(path, &root)
+    move_to_trash_dir(path, &root, !cfg!(target_os = "macos"))
 }

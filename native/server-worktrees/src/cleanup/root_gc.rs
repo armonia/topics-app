@@ -342,9 +342,9 @@ pub fn plan_root(input: &RootPlanInput) -> Vec<RootPlanEntry> {
     for held in input.quarantined {
         let due = input.now_ms - held.since_ms >= days * DAY_MS;
         let (action, reason) = if due {
-            (RootAction::Purge, format!("in quarantine for {days} days: deleted on this pass"))
+            (RootAction::Purge, format!("in quarantine for {days} days: to the Trash on this pass, where there is one"))
         } else {
-            (RootAction::Wait, format!("in quarantine, deleted after {days} days; move it back to {} to restore it", held.from))
+            (RootAction::Wait, format!("in quarantine, to the Trash after {days} days; move it back to {} to restore it", held.from))
         };
         out.push(RootPlanEntry {
             verdict: RootVerdict { cls: RootClass::Quarantined, action, reason },

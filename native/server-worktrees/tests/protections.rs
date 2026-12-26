@@ -272,6 +272,9 @@ impl CleanupPorts for Host {
     fn stamp_delivery_branch(&self, _: &str, _: &str) -> Result<(), String> {
         Ok(())
     }
+    fn can_slim(&self) -> bool {
+        true
+    }
     fn slim(&self, _: &GcWorktree) -> Result<u64, String> {
         Ok(0)
     }
