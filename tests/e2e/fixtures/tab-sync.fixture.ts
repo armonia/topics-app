@@ -69,8 +69,8 @@ export class TabSyncPage {
         return;
       }
     }
-    // Fallback: click first option
-    await menuButtons.first().click();
+    // Never the first one instead: it opened a chat where a page was asked for.
+    throw new Error(`no «${typeName}» among what a new tab creates`);
   }
 
   /** Get draggable tab locators from first tab bar */
