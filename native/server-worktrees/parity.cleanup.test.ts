@@ -1,11 +1,10 @@
 /**
+ * @covers RUSTSRV-05
  * The cleanup in Bun and in Rust on the same inputs. What changes the disk runs on
  * twin worlds, built alike and with the same commit ids, one per side: answers and
  * what is left on disk must match.
  *
  * `cargo test` runs it in parts, from `tests/cleanup.rs`.
- *
- * @covers RUSTSRV-01
  */
 import { afterAll, afterEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";

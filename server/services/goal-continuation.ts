@@ -27,6 +27,7 @@
  */
 
 import { sessionAwaitsCardOutcome } from "../lib/card-outcome-registry";
+import { prWaitState } from "../pr-waits/service";
 import type { Database } from "bun:sqlite";
 import type { OutboundMessage } from "../../shared/ws-outbound";
 import type { Topic } from "../types";
@@ -247,6 +248,17 @@ export function createGoalContinuation(deps: GoalContinuationDeps) {
   });
   const clearTimer = deps.clearTimer ?? ((h: unknown) => clearTimeout(h as ReturnType<typeof setTimeout>));
 
+  /** `wait_for_pr` is a database row, not work of a process: the loop reads it itself. */
+  const prWait = (sessionKey: string) => prWaitState(deps.db, sessionKey, new Date(now()));
+
+  /** A turn's background work, with the chat's pull request waits counted in. */
+  function withPrWait(info: TurnEndInfo): TurnEndInfo {
+    const pr = prWait(info.sessionKey);
+    if (pr === "none") return info;
+    const wakeOnly = pr === "wake-queued" && (!info.backgroundWork || info.backgroundWakeOnly === true);
+    return { ...info, backgroundWork: true, backgroundWakeOnly: wakeOnly };
+  }
+
   function dropWaiting(sessionKey: string): Waiting | null {
     const w = deferred.get(sessionKey);
     if (!w) return null;
@@ -292,7 +304,7 @@ export function createGoalContinuation(deps: GoalContinuationDeps) {
     // stays for it: if that turn is the empty last wake, it is the one to judge.
     if (deps.isBusy?.(sessionKey)) { w.timer = null; return; }
     // A task just reported and its wake is about to start: look again then.
-    if (deps.wakeQueued?.(sessionKey)) { w.timer = setTimer(() => { void checkIn(sessionKey); }, GOAL_WAKE_RECHECK_MS); return; }
+    if (deps.wakeQueued?.(sessionKey) || prWait(sessionKey) === "wake-queued") { w.timer = setTimer(() => { void checkIn(sessionKey); }, GOAL_WAKE_RECHECK_MS); return; }
     // A paused project spends no check-in: re-arm and look again later, or the
     // three-check-in budget would burn away during the pause.
     if (!turnGateForTopic(deps.db, automation("goal-nudge"), w.info.topicId).allowed) { w.timer = setTimer(() => { void checkIn(sessionKey); }, GOAL_WAKE_RECHECK_MS); return; }
@@ -304,8 +316,9 @@ export function createGoalContinuation(deps: GoalContinuationDeps) {
       : "checking in on the goal after its background work ran without reporting"));
     // The judge takes 18 to 25 s: a Monitor event can wake the CLI meanwhile,
     // and a nudge sent then is refused with a 409 (second review of 25/09).
-    const free = () => !deps.isBusy?.(sessionKey) && !deps.wakeQueued?.(sessionKey);
-    const outcome = await judge({ ...w.info, backgroundWork: false }, deps.backgroundWork?.(sessionKey) === true, free)
+    const free = () => !deps.isBusy?.(sessionKey) && !deps.wakeQueued?.(sessionKey) && prWait(sessionKey) !== "wake-queued";
+    const stillRunning = deps.backgroundWork?.(sessionKey) === true || prWait(sessionKey) === "running";
+    const outcome = await judge({ ...w.info, backgroundWork: false }, stillRunning, free)
       .catch((err) => { log(`goal-loop: the check-in failed (${err instanceof Error ? err.message : String(err)})`); return "error"; });
     if (outcome === "busy") {
       // The turn that took the session ends by itself and decides. The judge
@@ -336,7 +349,8 @@ export function createGoalContinuation(deps: GoalContinuationDeps) {
     try { setGoalLoop(deps.db, goal.id, { idleTurns: 0 }); } catch { /* the next judged turn counts again */ }
   }
 
-  const onTurnEnd = async function onTurnEnd(info: TurnEndInfo): Promise<string> {
+  const onTurnEnd = async function onTurnEnd(turn: TurnEndInfo): Promise<string> {
+    const info = withPrWait(turn);
     const sk = info.sessionKey;
     if (info.end === "end_turn") resumedAfterBudget.delete(sk);
     // Claude Code clears its idle check-ins at the person's own prompt: a

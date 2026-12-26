@@ -1468,7 +1468,7 @@ describe("bun cases: backlog triage", () => {
 
   test.skipIf(process.platform === "win32")("on main means on the landing base, not on the local branch only", async () => {
     const t = await import("../../server/services/backlog-triage");
-    const g = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env: gitEnv() }).trim();
+    const g = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { env: gitEnv(), cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
     const origin = join(root, "tri-origin.git");
     const work = join(root, "tri-work");
     g(root, "init", "--bare", "-b", "main", origin);
@@ -1658,7 +1658,7 @@ describe("bun cases: release", () => {
 
   test.skipIf(process.platform === "win32")("real checkouts: queued merge, asked once, already current, local ahead", async () => {
     const d = await import("../../server/lib/release-deploy");
-    const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env: gitEnv() }).trim();
+    const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { env: gitEnv(), cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
     const commit = (repo: string, name: string) => { writeFileSync(join(repo, name), name); git(repo, "add", "-A"); git(repo, "commit", "-q", "-m", name); return git(repo, "rev-parse", "HEAD"); };
     let n = 0;
     const world = () => {

@@ -223,7 +223,7 @@ fn the_clock_of_this_machine_advances() {
 #[test]
 fn the_signature_of_the_documented_example() {
     let credentials =
-        S3Credentials { access_key_id: "AKIAIOSFODNN7EXAMPLE".into(), secret_access_key: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY".into() }; // allow-secret: public example key of the AWS SigV4 documentation
+        S3Credentials { access_key_id: "AKIAIOSFODNN7EXAMPLE".into(), secret_access_key: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY".into() }; // allow-secret: the public example key of the AWS signature documentation
     let headers = [("range".to_string(), "bytes=0-9".to_string())];
     let signed =
         sign_s3_request("GET", "https://examplebucket.s3.amazonaws.com/test.txt", &headers, "", &credentials, "us-east-1", 1_369_353_600_000)

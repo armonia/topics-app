@@ -732,7 +732,7 @@ describe("what a chat touched", () => {
   test("a task's topic reads its range", async () => {
     const repo = fresh("taskrepo");
     const wt = join(fresh("wts"), "wt-a");
-    const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe", encoding: "utf8", env: gitEnv() });
+    const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { env: gitEnv(), cwd, stdio: "pipe", encoding: "utf8" });
     git(repo, "init", "-q", "-b", "main");
     git(repo, "config", "user.email", "t@example.com");
     git(repo, "config", "user.name", "t");
@@ -769,7 +769,7 @@ describe("what a chat touched", () => {
 
   test("a repository, a folder outside one and no folder", async () => {
     const repo = fresh("repo");
-    const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, stdio: "pipe", env: gitEnv() });
+    const git = (...args: string[]) => execFileSync("git", args, { env: gitEnv(), cwd: repo, stdio: "pipe" });
     const bunGit = async () => {
       writeFileSync(join(repo, "mod.ts"), "one\ntwo\n");
       writeFileSync(join(repo, "del.ts"), "x\n");
