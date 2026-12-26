@@ -101,3 +101,25 @@ that has to cover it. **Missing** means no crate has the Rust code yet.
 | `server/boot/timers-shutdown.ts` | the shutdown (`boot.rs`, `ShutdownHooks`) | idle GC and heap census are the JavaScript runtime's own; incremental vacuum, keep-awake, loop lag: `wire/system_around.rs`; tool output backfill: `wire/chat_around.rs`; turns, providers, check trees and frozen processes to stop: their crates, through `ShutdownHooks` |
 | `server/boot/tracker.ts` | | `wire/claude_code.rs`; usage store: `wire/metering.rs` |
 | `server/sidecar-entry.ts` | the binary is its own entry | the `--ai-bridge-daemon` and MCP bridge arguments are not read: `wire/mcp.rs` if its bridge is to be this binary |
+
+## Switching production on, and back
+
+Off by default: `scripts/start-prod.sh` runs `bun server.ts` until told otherwise.
+
+| command | what it does |
+| --- | --- |
+| `bun run server:rust` | builds the binary (or takes `TOPICS_RUST_FRONT_BIN`), waits for the turns in flight, restarts on the Rust server without Bun and waits for the health verdict |
+| `bun run server:bun` | back to Bun at once: the Rust server cannot wait for quiet turns |
+| `bun run server:engine` | what is selected, what is running, the last verdict |
+
+The health check is run by the supervisor beside every Rust server it starts
+(`scripts/server-engine.ts`): healthy within 120 s and for 60 s more, or Bun is
+selected again. The database is copied to `~/.topics/backups/before-rust.db`
+before each Rust start. Going back does not restore it: what was written on
+Rust stays.
+
+Once, before the first switch: restart the supervisor, so that the running bash
+is the one that reads the switch (`launchctl kickstart -k
+gui/$(id -u)/com.armonia.topics-server` on macOS, `systemctl restart
+topics.service` on Linux). Read `openspec/changes/server-on-rust/before-switch-on.md`
+first: what is listed there as not ported does not answer without Bun.

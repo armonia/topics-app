@@ -526,7 +526,6 @@
 
     "native/server-landing/src/testing/flow.rs": 865,
 
-    "native/server-metering/src/money/cloud.rs": 892,
 
     "native/server-native-agent/parity-engine.test.ts": 817,
 
@@ -605,6 +604,8 @@
     "native/server-worktrees/src/cleanup/runner.rs": 853,
 
     "native/server-worktrees/tests/cleanup.rs": 1123,
+
+    "native/turn-host/src/rm_guard.rs": 819,
 
     "playwright.config.ts": 1019,
 
@@ -945,6 +946,11 @@
   },
 
   "exceptions": {
+    "native/turn-host/src/rm_guard.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
     "client/src/hooks/usePanelLifecycle.ts": {
       "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
       "expires": "2027-01-15"
@@ -1140,11 +1146,6 @@
     },
 
     "native/server-landing/src/testing/flow.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-
-    "native/server-metering/src/money/cloud.rs": {
       "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
       "expires": "2027-02-28"
     },

@@ -129,6 +129,11 @@ source "$CODE_DIR/scripts/lib/server-env.sh"
 server_env_snapshot
 [ -f "$HOME/.topics-server-env" ] && source "$HOME/.topics-server-env"
 
+# Which server this supervisor starts is read at every launch from
+# $TOPICS_HOME/server-engine (scripts/server-engine.ts). The pid file below is how
+# `bun run server:rust` knows a supervisor that reads it is running.
+ENGINE_HOME="${TOPICS_HOME:-$HOME/.topics}"
+
 # Optional: proxy for Claude Code sessions opened OUTSIDE Topics (the Claude
 # desktop app). `export TOPICS_EXTERNAL_PROXY_PORT=3350` in ~/.topics-server-env
 # turns it on; unset (the default) nothing listens. The listener lives INSIDE the
@@ -165,6 +170,7 @@ if [ "$WINNER" != "$$" ]; then
   echo "[start-prod] Lost race to PID $WINNER. Exiting."
   exit 0
 fi
+mkdir -p "$ENGINE_HOME" && echo $$ > "$ENGINE_HOME/server-engine-supervisor"
 
 # Clean up the lockfile + any child processes on exit so a future restart
 # isn't blocked by a stale PID. SIGTERM from launchd (`bootout`) lands here.
@@ -477,7 +483,22 @@ while [ "$SHUTTING_DOWN" != 1 ]; do
     TOPICS_TURN_HOST_TARGET_DIR="$_turn_host_target" /bin/bash "$RUN_DIR/scripts/ensure-turn-host.sh" "$RUN_DIR" || echo "[start-prod] turn host not built: starting the server anyway"
   fi
   _boot_t="$(date +%s)"
-  if [ -n "${TOPICS_SERVER_BUN_OPTIONS:-}" ]; then
+  # The Rust server without Bun, only while the switch says so (off by default).
+  ENGINE=bun
+  if [ "$(cat "$ENGINE_HOME/server-engine" 2>/dev/null)" = rust ]; then
+    if [ -x "$ENGINE_HOME/server-rs/topics-server-rs" ]; then
+      ENGINE=rust
+    else
+      env "${RUN_ENV[@]}" "$BUN" "$CODE_DIR/scripts/server-engine.ts" revert "no Rust binary to run"
+    fi
+  fi
+  if [ "$ENGINE" = rust ]; then
+    echo "[start-prod] Rust server (without Bun); back with: bun run server:bun"
+    env "${RUN_ENV[@]}" "$BUN" "$CODE_DIR/scripts/server-engine.ts" backup \
+      || echo "[start-prod] database copy failed: starting anyway"
+    env -u BUN_OPTIONS "${RUN_ENV[@]}" TOPICS_RUST_SOLO=1 TOPICS_FRONT_ROOT="$RUN_DIR" \
+      "$ENGINE_HOME/server-rs/topics-server-rs" &
+  elif [ -n "${TOPICS_SERVER_BUN_OPTIONS:-}" ]; then
     echo "[start-prod] server with BUN_OPTIONS='${TOPICS_SERVER_BUN_OPTIONS}' (from ~/.topics-server-env)"
     env "${RUN_ENV[@]}" BUN_OPTIONS="$TOPICS_SERVER_BUN_OPTIONS" "$BUN" run "$RUN_DIR/server.ts" &
   else
@@ -485,6 +506,10 @@ while [ "$SHUTTING_DOWN" != 1 ]; do
   fi
   SERVER_PID=$!
   echo "$SERVER_PID" > "$SERVER_PIDFILE"
+  # Healthy in time and for its first minute, or Bun is selected again.
+  if [ "$ENGINE" = rust ]; then
+    (exec 9>&-; env "${RUN_ENV[@]}" "$BUN" "$CODE_DIR/scripts/server-engine.ts" check --pid "$SERVER_PID") &
+  fi
   # The health check of a release lives HERE, on the real restart (release.sh switch only
   # moves `current` and asks for a restart, which may wait for the agents). A release that
   # does not answer healthz on its own commit within the boot window goes back to the

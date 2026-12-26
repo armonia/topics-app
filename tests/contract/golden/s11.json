@@ -361,7 +361,7 @@
   },
   "body": {
    "imported": 2,
-   "sessionKey": "contract-import"
+   "sessionKey": "external:contract-import"
   }
  },
  "POST find in the imported transcript": {
@@ -386,6 +386,17 @@
    ],
    "total": 2,
    "truncated": false
+  }
+ },
+ "POST import under a chat key nobody has": {
+  "request": "POST /api/transcripts/import",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "no chat has this session key"
   }
  },
  "POST import for an unknown provider": {
