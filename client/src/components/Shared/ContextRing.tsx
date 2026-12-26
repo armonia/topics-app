@@ -4,6 +4,7 @@
  * visual semantics (blue → amber → red) apply everywhere.
  */
 import { contextLevel, type ContextLevel } from '../../../../shared/context-thresholds';
+import { useT } from '../../hooks/useT';
 
 interface ContextRingProps {
   percent: number;
@@ -27,6 +28,7 @@ interface ContextRingProps {
 }
 
 export function ContextRing({ percent, level, onClick, size = 14 }: ContextRingProps) {
+  const tr = useT();
   const r = (size / 14) * 5;
   const cx = size / 2;
   const cy = size / 2;
@@ -49,7 +51,7 @@ export function ContextRing({ percent, level, onClick, size = 14 }: ContextRingP
       className={`flex-shrink-0 ${onClick ? 'cursor-pointer hover:opacity-80' : ''}`}
       viewBox={`0 0 ${size} ${size}`}
       onClick={onClick ? (e) => { e.stopPropagation(); onClick(); } : undefined}
-      aria-label="Context Inspector"
+      aria-label={tr('names.contextInspector')}
       data-testid="context-ring"
     >
       <circle cx={cx} cy={cy} r={r} fill="none" stroke={bgColor} strokeWidth="2" />

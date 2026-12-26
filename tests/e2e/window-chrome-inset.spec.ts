@@ -58,12 +58,12 @@ const TITLE_LABEL = '[data-testid="sidebar-topics-title"]';
 const BELL = '[data-testid="inbox-button"]';
 const HEADER_TOGGLE = '[data-testid="sidebar-collapse"]';
 /** A column wide enough for the word next to the four buttons: it hides
- *  whole below about 302 (`.sidebar-header` in index.css). */
-const WORD_COLUMN = 320;
-const SEARCH = `${SIDEBAR} [aria-label="Search, open the command palette"]`;
-const ADD = `${SIDEBAR} [data-testid="pane-add-menu-trigger"]`;
+ *  whole below about 333 (`.sidebar-header` in index.css). */
+const WORD_COLUMN = 340;
+const FORWARD = `${SIDEBAR} [data-testid="nav-forward"]`;
+const ADD = `${SIDEBAR} [data-testid="new-tab-button"]`;
 const BAR = ".pane-chrome-bar";
-const BAR_TOGGLE = `${BAR} button[aria-label="Toggle sidebar"]`;
+const BAR_TOGGLE = `${BAR} button[aria-label="Mostra o nascondi la colonna"]`;
 const BAR_FIRST_TAB = `${BAR} [data-testid^="pane-tab-"]`;
 
 type Rect = { left: number; right: number; top: number; bottom: number; width: number; height: number };
@@ -185,7 +185,7 @@ test.describe("The room for the native lights", () => {
     expect(Math.abs(box.left - LIGHTS_LEFT), `box left ${box.left} vs ${LIGHTS_LEFT}`).toBeLessThanOrEqual(TOL);
   });
 
-  test("one step along the header: lights, word, toggle, bell, and search to add", async ({ page }) => {
+  test("one step along the header: lights, word, toggle, bell, and forward to add", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "WINCTL-02" });
     await loadMacChrome(page);
     await page.evaluate(({ sidebar, width }) => {
@@ -193,19 +193,19 @@ test.describe("The room for the native lights", () => {
       bar.style.transition = "none";
       bar.style.width = `${width}px`;
     }, { sidebar: SIDEBAR, width: WORD_COLUMN });
-    const [box, word, toggle, bell, search, add] = await Promise.all([
+    const [box, word, toggle, bell, forward, add] = await Promise.all([
       rectOf(page, BOX),
       rectOf(page, TITLE_LABEL),
       rectOf(page, HEADER_TOGGLE),
       rectOf(page, BELL),
-      rectOf(page, SEARCH),
+      rectOf(page, FORWARD),
       rectOf(page, ADD),
     ]);
     const gaps = {
       "lights to word": word.left - box.right,
       "word to toggle": toggle.left - word.right,
       "toggle to bell": bell.left - toggle.right,
-      "search to add": add.left - search.right,
+      "forward to add": add.left - forward.right,
     };
     const values = Object.values(gaps);
     const spread = Math.max(...values) - Math.min(...values);
@@ -245,7 +245,7 @@ test.describe("The room for the native lights", () => {
           { name: "gap", left: box.right, right: word.left, top: word.top, height: word.height },
           { name: "gap", left: word.right, right: toggle.left, top: toggle.top, height: toggle.height },
           { name: "gap", left: toggle.right, right: bell.left, top: bell.top, height: bell.height },
-          { name: "gap", left: search.right, right: add.left, top: add.top, height: add.height },
+          { name: "gap", left: forward.right, right: add.left, top: add.top, height: add.height },
         ],
       },
     );
@@ -263,17 +263,17 @@ test.describe("The room for the native lights", () => {
       (document.querySelector(sidebar) as HTMLElement).style.width = "256px";
     }, { sidebar: SIDEBAR });
     await expect(page.locator(TITLE_LABEL)).toBeHidden();
-    const [box256, toggle256, bell256, search256, add256] = await Promise.all([
+    const [box256, toggle256, bell256, forward256, add256] = await Promise.all([
       rectOf(page, BOX),
       rectOf(page, HEADER_TOGGLE),
       rectOf(page, BELL),
-      rectOf(page, SEARCH),
+      rectOf(page, FORWARD),
       rectOf(page, ADD),
     ]);
     const gaps256 = {
       "lights to toggle": toggle256.left - box256.right,
       "toggle to bell": bell256.left - toggle256.right,
-      "search to add": add256.left - search256.right,
+      "forward to add": add256.left - forward256.right,
     };
     for (const [name, v] of Object.entries(gaps256)) {
       expect(Math.abs(v - GAP), `at 256, ${name} = ${v.toFixed(1)}, expected ${GAP}`).toBeLessThanOrEqual(TOL);
@@ -326,9 +326,9 @@ test.describe("The room for the native lights", () => {
     await loadMacChrome(page);
     await page.keyboard.press("Meta+b");
     await expect.poll(() => sidebarIsAway(page)).toBe(true);
-    const toggle = page.getByTitle(/Expand sidebar/);
+    const toggle = page.getByTitle(/Apri la colonna/);
     await expect(toggle).toBeVisible();
-    const r = await rectOf(page, 'button[title^="Expand sidebar"]');
+    const r = await rectOf(page, 'button[title^="Apri la colonna"]');
     expect(r.left, `floating toggle left ${r.left} < ${CLEAR}`).toBeGreaterThanOrEqual(CLEAR - TOL);
   });
 });

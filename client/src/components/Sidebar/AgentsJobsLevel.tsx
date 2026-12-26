@@ -36,7 +36,7 @@ import AGENTS_JOBS_IT from '../../lib/i18n-agents-jobs-it';
 import AGENTS_JOBS_EN from '../../lib/i18n-agents-jobs-en';
 import { apiFetch } from '../../lib/shell/net';
 import { useSharedNow } from '../../state/useSharedNow';
-import { ChildWorkMeter } from '../Board/ChildWorkMeter';
+import { AgentMeter } from '../Board/WorkMeter';
 import { openAutomation, openAutomationsCalendar } from '../../state/automationTarget';
 import { peekAgentsJobsFilter, takeAgentsJobsFilter } from '../../lib/agentsJobsLink';
 import { useQuotaShare } from '../../state/quotaRate';
@@ -489,7 +489,7 @@ function Row({ row, tr, isMobile, meta, right, failedWithdraw, onOpen, onWithdra
       </span>
       <span className="min-w-0 flex-1 text-left">
         <span className="flex min-w-0 items-center gap-1.5">
-          <span className={`min-w-0 truncate text-app-text ${isMobile ? 'text-body-lg' : 'text-compact'}`} title={title}>{title}</span>
+          <span className={`min-w-0 truncate text-app-text ${isMobile ? 'text-body-lg' : 'text-compact'}`}>{title}</span>
           {row.fold && row.fold > 1 && (
             <span className="flex-none rounded-xs border border-app-border-light px-1 text-mini tabular-nums text-app-text-secondary">×{row.fold}</span>
           )}
@@ -498,12 +498,12 @@ function Row({ row, tr, isMobile, meta, right, failedWithdraw, onOpen, onWithdra
           {row.tone === 'failed' && <span className={`flex-none rounded-xs px-1 text-mini font-semibold ${STATUS_CHIP.danger}`}>{tr('agentsJobs.chip.failed')}</span>}
         </span>
         {meta && (
-          <span className="flex min-w-0 items-center gap-1 text-mini text-app-text-secondary" title={meta}>
+          <span className="flex min-w-0 items-center gap-1 text-mini text-app-text-secondary">
             <JobProjectIcon iconPath={row.iconPath} hubIcon={row.hubIcon} />
             <span className="min-w-0 truncate">{meta}</span>
           </span>
         )}
-        {row.target && live && <span className="mt-0.5 block"><ChildWorkMeter id={row.target.id} /></span>}
+        {row.target && live && <span className="mt-0.5 block"><AgentMeter id={row.target.id} /></span>}
         {timelineOpen && row.timeline && (
           <span data-testid="agents-jobs-timeline" className="mt-1 block border-l border-app-border-light pl-2">
             {row.timeline.map((line, i) => <span key={i} className="block text-mini text-app-text-secondary">{line}</span>)}

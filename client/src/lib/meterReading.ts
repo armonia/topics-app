@@ -16,6 +16,8 @@ export interface MeterWork {
   clock: WorkClock;
   state: MeterState;
   held?: { since: string; reason: WorkHoldReason } | null;
+  /** Work done at each stop it was taken up from. */
+  cuts?: readonly number[];
 }
 
 const MIN = 60_000;
@@ -42,11 +44,17 @@ export interface MeterReading {
     mark: number;
     /** Past the FIRST estimate: this stretch, and nothing else, is amber. */
     late: boolean;
+    /** Where the work stopped and went on, in percent of the line. */
+    cuts: number[];
   } | null;
 }
 
 const minutes = (ms: number) => Math.max(1, Math.round(ms / MIN));
 const percent = (part: number, whole: number) => Math.round(Math.min(1, part / whole) * 1000) / 10;
+
+/** Cuts closer than this read as a smudge: the first of a crowd stands for it. */
+const CUTS_APART = 3;
+const apart = (at: number[]) => at.reduce<number[]>((kept, x) => (x - (kept.at(-1) ?? 0) >= CUTS_APART ? [...kept, x] : kept), []);
 
 export function meterReading(work: MeterWork, now: number): MeterReading {
   const { workedMs, estimate } = workMeasure(work.clock, now);
@@ -68,6 +76,7 @@ export function meterReading(work: MeterWork, now: number): MeterReading {
       first: percent(estimate.firstMs, axis),
       mark: percent(againstMs, axis),
       late: workedMs > estimate.firstMs,
+      cuts: apart((work.cuts ?? []).filter((ms) => ms < workedMs).map((ms) => percent(ms, axis))),
     },
   };
 }
@@ -107,5 +116,5 @@ export function cardWork(card: MeterCard): MeterWork {
       // Handed over and not moved yet: its chip says «delivered», and «stopped» next to it was a second story.
       : card.status === 'review' || (card.dispatchState === 'delivered' && !card.workSince) ? 'done'
         : card.workSince && !card.workHeld ? 'working' : 'still';
-  return { clock: cardClock(card), state, held: card.workHeld ?? null };
+  return { clock: cardClock(card), state, held: card.workHeld ?? null, cuts: card.workCuts };
 }

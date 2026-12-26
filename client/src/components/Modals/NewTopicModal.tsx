@@ -9,35 +9,35 @@ import { Dialog, DialogButton } from '../Shared/Dialog';
 import { Select } from '../Shared/Select';
 import { Spinner } from '../Shared/Spinner';
 
-/** `name` and `description` are catalogue keys; the prompt is what the model reads. */
+/** `name` and `descriptionKey` are catalogue keys; the prompt is what the model reads. */
 const TEMPLATES: TopicTemplate[] = [
   {
     name: 'dialogs.newChat.template.review',
     icon: 'Search',
     color: '#7c3aed',
     systemPrompt: 'You are an expert code reviewer. Focus on code quality, best practices, potential bugs, performance issues, and security concerns. Provide specific, actionable feedback.',
-    description: 'dialogs.newChat.template.reviewHint',
+    descriptionKey: 'dialogs.newChat.template.reviewHint',
   },
   {
     name: 'dialogs.newChat.template.brainstorm',
     icon: 'Lightbulb',
     color: '#eab308',
     systemPrompt: 'You are a creative brainstorming partner. Help generate ideas, explore possibilities, and think outside the box. Build on ideas and suggest creative combinations.',
-    description: 'dialogs.newChat.template.brainstormHint',
+    descriptionKey: 'dialogs.newChat.template.brainstormHint',
   },
   {
     name: 'dialogs.newChat.template.debug',
     icon: 'Bug',
     color: '#dc2626',
     systemPrompt: 'You are a debugging expert. Help identify root causes, suggest debugging strategies, and provide solutions. Ask clarifying questions when needed to narrow down the issue.',
-    description: 'dialogs.newChat.template.debugHint',
+    descriptionKey: 'dialogs.newChat.template.debugHint',
   },
   {
     name: 'dialogs.newChat.template.writing',
     icon: 'PenLine',
     color: '#059669',
     systemPrompt: 'You are a writing assistant. Help with drafting, editing, and improving text. Focus on clarity, tone, and structure. Suggest improvements while maintaining the author\'s voice.',
-    description: 'dialogs.newChat.template.writingHint',
+    descriptionKey: 'dialogs.newChat.template.writingHint',
   },
 ];
 
@@ -276,7 +276,7 @@ export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktree
                       <TopicIcon name={template.icon} size={16} color={template.color} />
                       <span className="text-prose font-medium text-app-text">{tr(template.name)}</span>
                     </div>
-                    <p className="text-mini text-app-text-muted">{tr(template.description)}</p>
+                    <p className="text-mini text-app-text-muted">{tr(template.descriptionKey)}</p>
                   </button>
                 ))}
               </div>
@@ -300,7 +300,7 @@ export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktree
                   {tr('dialogs.newChat.changeTemplate')}
                 </button>
               </div>
-              <p className="text-mini text-app-text-muted">{tr(selectedTemplate.description)}</p>
+              <p className="text-mini text-app-text-muted">{tr(selectedTemplate.descriptionKey)}</p>
             </div>
           )}
 

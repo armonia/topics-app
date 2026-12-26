@@ -377,7 +377,7 @@ test.describe("split reorganisation budget", () => {
       const before = await treeSignature(page);
       const scrollBefore = await chatFromBottom(page);
       const marks = await beginGesture(page);
-      await startDrag(page, '[data-split-surface]:last-of-type [title="Drag to reorder row 2"], [title="Drag to reorder row 2"]', null, null);
+      await startDrag(page, '[data-split-surface]:last-of-type [title="Trascina per spostare la riga 2"], [title="Trascina per spostare la riga 2"]', null, null);
       const firstRow = await box(page, `[data-split-leaf="${await leafOf(page, terminalPane)}"]`);
       const target = { x: firstRow.x + firstRow.width / 2, y: firstRow.y + 8 };
       expect(await dragOverPoint(page, target), "swap: the first row must accept the row").toBe(true);

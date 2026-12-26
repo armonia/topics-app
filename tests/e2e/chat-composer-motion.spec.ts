@@ -310,8 +310,8 @@ test.describe("composer motion, desktop", () => {
     await installProbe(page);
     await openAtRest(page, request, host, "NEWCHAT-HOST-END");
 
-    await page.getByTestId("pane-add-menu-trigger").filter({ visible: true }).last().click();
-    const item = page.getByTestId("pane-add-menu-new-chat");
+    await page.getByTestId("new-tab-button").filter({ visible: true }).last().click();
+    const item = page.getByTestId("new-tab-create-new-chat");
     await expect(item).toBeVisible();
     await startProbe(page);
     await item.click();
@@ -469,8 +469,8 @@ test.describe("composer motion, phone", () => {
     // chat, so the menu this probe starts from opens with the second gesture —
     // here the right button, which opens the same menu as the long press. The
     // measured window (from the item down) does not move.
-    await page.getByTestId("pane-add-menu-trigger").filter({ visible: true }).first().click({ button: "right" });
-    const item = page.getByTestId("pane-add-menu-new-chat");
+    await page.getByTestId("new-tab-button").filter({ visible: true }).first().click({ button: "right" });
+    const item = page.getByTestId("new-tab-create-new-chat");
     await expect(item).toBeVisible();
     await startProbe(page);
     await item.tap();

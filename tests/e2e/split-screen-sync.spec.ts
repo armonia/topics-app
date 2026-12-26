@@ -163,12 +163,12 @@ test.describe("Split Screen Sync & Correctness", () => {
     // Add 2 more panes for nested splits
     const startCount = await tabs.count();
     for (let n = 0; n < 2; n++) {
-      const addPaneBtn = page.getByTitle("Add pane");
+      const addPaneBtn = page.locator('[role="main"] [data-testid="new-tab-button"]');
       if ((await addPaneBtn.count()) > 0) {
         await addPaneBtn.first().click();
-        const addMenu = page.locator('[data-testid="pane-add-menu"]').first();
+        const addMenu = page.locator('[data-testid="new-tab-create"]').first();
         await expect(addMenu).toBeVisible({ timeout: 5000 });
-        const menuButtons = addMenu.locator("button");
+        const menuButtons = addMenu.locator('[role="option"]');
         for (let i = 0; i < (await menuButtons.count()); i++) {
           const text = ((await menuButtons.nth(i).textContent()) || "").trim();
           if (!/Chat/i.test(text)) {

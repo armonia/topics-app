@@ -140,10 +140,10 @@ test.describe.serial("Tool-call UI rewrite (Slice 7)", () => {
     const assistant = page.locator('[data-testid="message-content-assistant"]').last();
     await assistant.waitFor({ state: "visible", timeout: RENDER });
 
-    // Reasoning row is present (collapsed by default).
+    // The reasoning is there as plain text (THINK-07).
     const reasoning = assistant.locator('[data-testid="reasoning-row"]');
     await expect(reasoning).toBeVisible();
-    await expect(reasoning).toContainText("Ragionamento");
+    await expect(reasoning).toContainText("I should list the files");
 
     // Both tool-call rows are present, each labelled with the tool name.
     const bashRow = assistant.locator('[data-testid="tool-call-row-tc-bash-1"]');
@@ -169,7 +169,7 @@ test.describe.serial("Tool-call UI rewrite (Slice 7)", () => {
     const bubble = page.locator('[data-testid="chat-message"][data-role="assistant"]').last();
     const footer = bubble.locator('[data-testid="message-meta-footer"]');
     await expect(footer).toBeVisible();
-    await expect(footer).toContainText("3,9s");
+    await expect(footer).toContainText("3,9 s");
     await expect(footer).toContainText("432 token letti");
     await expect(footer).toContainText("354 token prodotti");
     await expect(footer.getByTestId("message-usage")).toHaveText("786 token");
@@ -476,7 +476,7 @@ test.describe.serial("Tool grouping + highlighting (chat-tool-experience)", () =
       await expect(group).toContainText("5 azioni");
       await expect(group).toContainText("Lettura ×3");
       // Wall-clock span: first startedAt → last endedAt = 41s.
-      await expect(group).toContainText("41s");
+      await expect(group).toContainText("41 s");
       // The errored call stays IN the aggregate but its count is surfaced
       // on the collapsed summary (red ✗ badge).
       await expect(group.locator('[data-testid="tool-group-errors"]')).toContainText("1");
@@ -491,7 +491,7 @@ test.describe.serial("Tool grouping + highlighting (chat-tool-experience)", () =
       // Per-call duration renders from startedAt/endedAt (g-b1: 20s).
       await expect(
         page.locator('[data-testid="tool-call-row-g-b1"] [data-testid="tool-duration"]'),
-      ).toContainText("20s");
+      ).toContainText("20 s");
     } finally {
       await deleteTopic(request, fresh.id);
     }

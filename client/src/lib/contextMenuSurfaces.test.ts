@@ -62,6 +62,10 @@ const MENU_RENDERED_BY: Record<string, string> = {
 
 /** Files that take the gesture on purpose and open no menu. Each says why. */
 const NO_MENU_ON_PURPOSE: Record<string, string> = {
+  'components/Shared/NewTabButton.tsx':
+    "the phone's pencil: the hold opens the field of a new tab (NEWTAB-ARC-06), not a menu",
+  'components/Shared/NavArrows.tsx':
+    'the right-click lists the places to go back to, hung from the arrow (`Menu`) as in a browser: no commands on an object',
   'components/Browser/DomCoBrowse.tsx':
     'the right-click is forwarded to the shared remote page, which opens its own',
   'hooks/useTalkGesture.ts':
@@ -77,13 +81,7 @@ const NO_MENU_ON_PURPOSE: Record<string, string> = {
  * the shared Menu primitive already has that contract, so it registers here
  * with its why instead of in the cursor menu's list.
  */
-const MENU_NOT_CURSOR: Record<string, string> = {
-  // The pencil door (mobile-chrome-feedback A6): the right-click — the mouse's
-  // version of the long press — opens the whole add menu, which is the shared
-  // Menu primitive (dropdown on desktop, sheet on the phone), not a cursor
-  // menu and not an ad-hoc card.
-  'components/Shared/PaneAddMenu.tsx': 'the shared add menu on the Menu primitive',
-};
+const MENU_NOT_CURSOR: Record<string, string> = {};
 
 function stripComments(source: string): string {
   return source
@@ -336,7 +334,6 @@ const OBJECT_FILES: Record<string, string> = {
   'components/Sidebar/InboxPanel.tsx': 'a notification: open, mark read',
   'components/Sidebar/BellRows.tsx': 'a bell row: open, mark read',
   'components/Sidebar/BellHistory.tsx': 'a past notification: open, copy',
-  'components/Sidebar/TopicsMenuItems.tsx': 'a topic in the topics menu: open, copy link',
   'components/Sidebar/DevicesLevel.tsx': 'a device: open, copy its name',
   'components/Sidebar/MachineSecurityMark.tsx': 'a machine row (this computer, a node): its checks, its name',
   'components/Sidebar/AgentsJobsLevel.tsx': 'an agent or a job: open, copy',
@@ -356,7 +353,8 @@ const OBJECT_FILES: Record<string, string> = {
 const NOT_AN_OBJECT: Record<string, string> = {
   // Choices inside a picker that is open: the picker IS the menu, and a choice has one verb, «pick».
   'components/Shared/Select.tsx#option': 'a choice in an open select',
-  'components/Shared/CommandPalette.tsx#option': 'a result in the command palette: the palette is itself a list of verbs',
+  'components/Browser/NewTabRows.tsx#option': 'a result of the new-tab field: like the palette, the list is itself made of verbs',
+  'components/Browser/NewTabPage.tsx#option': 'a kind of tab to create, one verb',
   'components/Board/ProjectPicker.tsx#option': 'a choice in the project picker',
   'components/Board/TaskMetadata.tsx#option': 'a choice in a metadata picker (owner, model, priority)',
   'components/Board/TaskHeader.tsx#option': 'a choice in a header picker',

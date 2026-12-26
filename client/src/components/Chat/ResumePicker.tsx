@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { isComposingKey } from '../../lib/isComposingKey';
 import { ChevronsDown, History, SquareTerminal } from 'lucide-react';
 import { SuggestionMenu } from '../Shared/SuggestionMenu';
 import { Spinner } from '../Shared/Spinner';
@@ -118,7 +119,7 @@ export function ResumePicker({ topicId, filter, inputRef, isMobile, onClose, onA
     const field = inputRef.current;
     if (!field) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.isComposing) return;
+      if (isComposingKey(e)) return;
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
         e.stopPropagation();

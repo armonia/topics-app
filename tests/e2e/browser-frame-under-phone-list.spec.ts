@@ -75,11 +75,11 @@ test.describe.serial("a browser tab behind the phone's list", () => {
       await resetPaneStore(page.request, []);
       await page.goto("/");
       await page.keyboard.press("Escape");
-      await page.getByTestId("pane-add-menu-trigger").first().click();
-      await page.getByTestId("pane-add-menu-browser").click();
+      await page.getByTestId("new-tab-button").first().click();
+      await page.getByTestId("new-tab-create-browser").click();
       const pane = page.locator("[data-browser-pane]").first();
       await expect(pane).toBeVisible({ timeout: 10_000 });
-      const address = pane.getByRole("textbox").first();
+      const address = pane.getByTestId("browser-new-tab-input");
       await address.fill("example.com");
       await address.press("Enter");
       // The tab and its address must be in the server's pane store before this
@@ -116,7 +116,7 @@ test.describe.serial("a browser tab behind the phone's list", () => {
       await expect(page.getByTestId("bundle-stale-toast")).toHaveCount(0);
 
       // Closing the list: the browser tab is in front again, and so is its page.
-      await list.getByText("Browser", { exact: true }).first().tap();
+      await list.getByText("example.com", { exact: true }).first().tap();
       await expect(page.locator("[data-drawer]")).toHaveAttribute("data-drawer", "closed");
       const slot = page.locator("[data-browser-pane]").first();
       await expect(slot).toBeVisible({ timeout: 10_000 });

@@ -11,11 +11,13 @@
  * Driven through the real hook with `reactHarness` (no DOM in this project).
  *
  * @covers LAYOUT-01
+ * @covers TOPIC-BROWSER-01
  */
 import { describe, test, expect } from 'bun:test';
 import { createElement, useEffect } from 'react';
 import { mount } from '../../../test/reactHarness';
 import { useProjectChatSync } from './useProjectChatSync';
+import { publishTopicPages } from '../../../state/topicBrowserPages';
 import type { ChatReconciliation } from './types';
 import type { Pane, PaneGroup, Topic } from '../../../types';
 
@@ -146,6 +148,14 @@ describe('useProjectChatSync, remote panes and their identity', () => {
 
   test('a remote legacy singleton this device already has open is not added again', () => {
     expect(hydrateWith([view(GIT_ID, 'git')], [view('git:old-random-id', 'git')])).toEqual([]);
+  });
+
+  test('a page a chat window holds here is not taken back as a tab; one it let go is', () => {
+    const page = view('browser:lent', 'browser');
+    publishTopicPages('T1', [{ contextId: 'lent', url: 'https://example.com', title: 'Lent' }]);
+    expect(hydrateWith([], [page])).toEqual([]);
+    publishTopicPages('T1', []);
+    expect(hydrateWith([], [page]).map(p => p.id)).toEqual(['browser:lent']);
   });
 
   test('a type that mints its id per device is still skipped while one is open here', () => {
