@@ -794,6 +794,8 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
   /** The gates of a delivery still running after their request was answered, one per card. */
   const deliveryJobs = new Map<string, Promise<Response | null>>();
   late.registerDeliveryGate((id) => deliveryJobs.has(id));
+  /** Timed-out requests of one job share one follower; it re-issues the latest of them. */
+  const followedJobs = new WeakMap<Promise<Response | null>, { pathname: string; body: Record<string, unknown> }>();
 
   /**
    * THE DELIVERY NEVER HOLDS THE AGENT. The inner legs already answer 202 for
@@ -818,15 +820,21 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
       return answered?.status === 202 ? pending((await answered.clone().json()) as object) : answered?.clone() ?? null;
     }
     rememberDelivery(taskId, pathname, body);
-    void job.then((refusal) => {
-      if (!refusal) {
-        // The inner gates drop the memo on a pass: written again, then re-issued.
-        rememberDelivery(taskId, pathname, body);
-        settleDelivery(taskId);
-      } else if (refusal.status !== 202) {
-        return late.refuseDelivery(taskId, refusal.clone());
-      }
-    }).catch((err) => console.warn(`[review-gate] background delivery of ${taskId} failed`, err));
+    const followed = followedJobs.has(job);
+    followedJobs.set(job, { pathname, body });
+    if (!followed) {
+      const running = job;
+      void running.then((refusal) => {
+        if (!refusal) {
+          // The inner gates drop the memo on a pass: written again, then re-issued.
+          const last = followedJobs.get(running)!;
+          rememberDelivery(taskId, last.pathname, last.body);
+          settleDelivery(taskId);
+        } else if (refusal.status !== 202) {
+          return late.refuseDelivery(taskId, refusal.clone());
+        }
+      }).catch((err) => console.warn(`[review-gate] background delivery of ${taskId} failed`, err));
+    }
     const task = svc.get(taskId, { projectId })?.task;
     return pending({ pending: true, code: "review_checks_running", legMs, status: task?.status ?? null, checksState: task?.checksState ?? null });
   }
