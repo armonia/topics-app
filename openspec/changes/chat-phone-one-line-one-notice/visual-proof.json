@@ -1,0 +1,42 @@
+[
+  {
+    "component": "client/src/components/Chat/ChangedFilesStrip.tsx",
+    "widths": {
+      "375": "strip-375.jpg",
+      "768": "strip-768.jpg",
+      "1440": "strip-1440.jpg",
+      "3440": "strip-3440.jpg"
+    },
+    "reference": "before-after-strip.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/ToolCallRow.tsx",
+    "widths": {
+      "375": "queued-375.jpg",
+      "768": "queued-768.jpg",
+      "1440": "queued-1440.jpg",
+      "3440": "queued-3440.jpg"
+    },
+    "reference": "before-after-queued.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/ChatErrorLine.tsx",
+    "widths": {
+      "375": "error-375.jpg",
+      "768": "error-768.jpg",
+      "1440": "error-1440.jpg",
+      "3440": "error-3440.jpg"
+    },
+    "reference": "before-after-error.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/ChatInput.tsx",
+    "widths": {
+      "375": "error-375.jpg",
+      "768": "error-768.jpg",
+      "1440": "error-1440.jpg",
+      "3440": "error-3440.jpg"
+    },
+    "reference": "before-after-error.jpg"
+  }
+]

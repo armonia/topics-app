@@ -163,6 +163,15 @@ export function useConnectionProgress(): ConnectionProgress {
   return useSyncExternalStore(connectionProgress.subscribe, connectionProgress.get, connectionProgress.get);
 }
 
+/** No server to talk to right now: the link is down, or the server said it is restarting. */
+export function isServerUnreachable(p: Pick<ConnectionProgress, 'link' | 'serverRestarting'>): boolean {
+  return p.link !== 'connected' || p.serverRestarting;
+}
+
+export function useServerUnreachable(): boolean {
+  return isServerUnreachable(useConnectionProgress());
+}
+
 /** Is the link down for long enough to say so? The one rule, for the row and for the dots. */
 function outageShown(p: ConnectionProgress, now: number): boolean {
   if (p.link === 'connected') return false;
