@@ -207,6 +207,31 @@ export function isSubagentEngaged(db: Db, id: string): boolean {
   });
 }
 
+/** `machine: "local"`: the caller asked for this machine, so a child in line never leaves it. */
+export function pinSubagentLocal(db: Db, id: string): void {
+  attempt(undefined, () => { db.run("UPDATE subagents SET pinned_local = 1 WHERE id = ?", [id]); });
+}
+
+export function isSubagentPinnedLocal(db: Db, id: string): boolean {
+  return attempt(false, () => {
+    const r = db.query("SELECT pinned_local AS v FROM subagents WHERE id = ?").get(id) as { v: number | null } | null;
+    return !!r?.v;
+  });
+}
+
+/**
+ * A native child still in line left for a paired node (SUBAGENT-42): its row becomes a node
+ * child's, with no chat and no queued prompt, so nothing here sends its task a second time.
+ */
+export function moveQueuedSubagentToNode(db: Db, id: string, to: { machineId: string; runId: string; branch: string }): void {
+  attempt(undefined, () => {
+    db.run(
+      "UPDATE subagents SET runtime = 'claude-code', session_key = NULL, queued_prompt = NULL, branch = ?, remote_machine_id = ?, remote_run_id = ? WHERE id = ?",
+      [to.branch, to.machineId, to.runId, id],
+    );
+  });
+}
+
 /** This child's run moved to a paired node (sottoagenti-nodo, trace 2/3): both set together, never one without the other. */
 export function markSubagentRemote(db: Db, id: string, remote: { machineId: string; runId: string }): void {
   attempt(undefined, () => {
