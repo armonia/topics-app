@@ -353,12 +353,13 @@ async fn a_child_dead_between_turns_is_replaced() {
 /// `claude-code-kill-releases-send`: the send watchdog, and a wait on a person.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_watchdog_counts_silence_not_a_persons_wait() {
-    let h = H::with(|o| o.timing.turn_watchdog_ms = 200);
+    // Wide margins: with 200 ms the Windows runner fired the watchdog before the hold.
+    let h = H::with(|o| o.timing.turn_watchdog_ms = 1_000);
     let a = Tape::new();
     let held = h.send("w", "work", &a);
     h.wrote("w", 1).await;
     h.host.hold("w");
-    pause(400).await;
+    pause(1_500).await;
     h.host.release("w");
     pause(100).await;
     assert!(a.methods().is_empty(), "a permission wait is not silence");
