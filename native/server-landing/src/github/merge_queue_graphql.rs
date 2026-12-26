@@ -51,6 +51,7 @@ pub fn parse_queue_state(out: &str) -> Got<Option<QueuedPullRequest>> {
     let since = events.iter().rposition(|e| matches!(*e, "HeadRefForcePushedEvent" | "PullRequestCommit")).map_or(0, |at| at + 1);
     let removed = |e: &&&str| **e == "RemovedFromMergeQueueEvent";
     let base = text(p, "baseRefName").filter(|b| !b.is_empty());
+    let main = repository.and_then(|r| r.get("defaultBranchRef")).and_then(|b| text(b, "name")).filter(|b| !b.is_empty());
     Ok(Some(QueuedPullRequest {
         number: p.get("number").and_then(Value::as_u64).ok_or("no pull request number in the answer")?,
         state,
@@ -59,7 +60,9 @@ pub fn parse_queue_state(out: &str) -> Got<Option<QueuedPullRequest>> {
         armed: present(p.get("autoMergeRequest")) || present(p.get("mergeQueueEntry")),
         dequeued: events.last().as_ref().is_some_and(removed),
         dequeues: events.iter().skip(since).filter(removed).count(),
-        into_default: base.is_some() && base == repository.and_then(|r| r.get("defaultBranchRef")).and_then(|b| text(b, "name")),
+        // Unknown is not "another base": without both names the answer says neither yes nor no.
+        into_default: base.as_ref().zip(main).map(|(base, main)| *base == main),
+        base,
     }))
 }
 
@@ -260,6 +263,20 @@ mod tests {
         let removed = "RemovedFromMergeQueueEvent";
         assert_eq!(answer(&["PullRequestCommit", "AddedToMergeQueueEvent", removed, removed]), (true, 2));
         assert_eq!(answer(&[removed, "HeadRefForcePushedEvent"]), (false, 0));
+    }
+
+    #[test]
+    fn a_base_is_named_and_a_partial_answer_is_unknown_not_another_branch() {
+        let answer = |base: Value, main: Value| {
+            let out = json!({ "data": { "repository": { "defaultBranchRef": main, "pullRequests": { "nodes": [{ "number": 9, "state": "OPEN", "baseRefName": base }] } } } });
+            let got = parse_queue_state(&out.to_string()).unwrap().unwrap();
+            (got.into_default, got.base)
+        };
+        let main = || json!({ "name": "main" });
+        assert_eq!(answer(json!("main"), main()), (Some(true), Some("main".into())));
+        assert_eq!(answer(json!("topics/rust-port"), main()), (Some(false), Some("topics/rust-port".into())));
+        assert_eq!(answer(Value::Null, main()).0, None);
+        assert_eq!(answer(json!("main"), Value::Null).0, None);
     }
 
     #[test]

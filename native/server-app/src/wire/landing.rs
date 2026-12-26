@@ -560,7 +560,8 @@ impl QueueDoor for LandingHost {
                         armed: false,
                         dequeued: false,
                         dequeues: 0,
-                        into_default: pr.into_default == Some(true),
+                        into_default: pr.into_default,
+                        base: None,
                     })
                 })
                 .collect()
@@ -620,7 +621,7 @@ impl LandingSteps for LandingHost {
                 },
                 merge_commit: pr.merge_commit.clone(),
                 head_ref_oid: pr.head_ref_oid.clone(),
-                into_default: Some(pr.into_default),
+                into_default: pr.into_default,
             };
             pulls.iter().map(proof).collect()
         });

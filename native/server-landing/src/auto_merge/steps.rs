@@ -91,7 +91,7 @@ impl LandingSteps for CrateSteps {
                     },
                     merge_commit: pr.merge_commit.clone(),
                     head_ref_oid: pr.head_ref_oid.clone(),
-                    into_default: Some(pr.into_default),
+                    into_default: pr.into_default,
                 })
                 .collect()
         });

@@ -178,6 +178,7 @@ impl card_pr::QueueReturn for Back<'_> {
 fn hold_of(said: Value) -> Option<QueueHold> {
     let code = match said["code"].as_str()? {
         "merge-queue-ejected-red" => LandSkipCode::MergeQueueEjectedRed,
+        "pull-request-land-failed" => LandSkipCode::PullRequestLandFailed,
         _ => LandSkipCode::PullRequestWaitingCi,
     };
     let reason = said["reason"].as_str()?.to_string();
