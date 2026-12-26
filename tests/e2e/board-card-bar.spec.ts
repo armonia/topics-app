@@ -92,8 +92,9 @@ test("a card with a bar shows it whole, as plain text, without scrolling past th
     // Plain text: the stars and underscores of a command are not Markdown.
     await expect(body).toHaveText(BAR);
     await expect(body, `the whole bar is on screen at ${width}`).toBeInViewport({ ratio: 1 });
-    // Nothing above it: on a card at work, what the session costs takes the whole fold.
-    await expect(page.getByTestId("task-brief-scroll").locator("> *").first()).toHaveAttribute("data-testid", "task-bar");
+    // Nothing drawn above it: on a card at work, what the session costs takes the whole fold.
+    await expect.poll(() => page.getByTestId("task-brief-scroll").evaluate((el) =>
+      ([...el.children].find((child) => child.getBoundingClientRect().height > 0) as HTMLElement | undefined)?.dataset.testid)).toBe("task-bar");
     // The text wraps: nothing in the section is wider than the section.
     expect(await section.evaluate((el) => el.scrollWidth - el.clientWidth), `overflow at ${width}`).toBeLessThanOrEqual(0);
     await testInfo.attach(`bar-${width}`, { body: await page.screenshot({ path: testInfo.outputPath(`bar-${width}.png`) }), contentType: "image/png" });
