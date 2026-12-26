@@ -12,6 +12,7 @@ mod backfill;
 mod browser;
 mod browser_open;
 pub(crate) mod card_wake;
+pub(crate) mod close_state;
 mod goals;
 mod outbound;
 mod person_key;
@@ -21,6 +22,7 @@ pub(crate) mod http;
 pub(crate) mod person;
 
 pub fn install(app: &Arc<App>) {
+    close_state::install(app);
     person_key::install(app);
     turn_services::install(app);
     wakes::install(app);
@@ -29,6 +31,7 @@ pub fn install(app: &Arc<App>) {
 pub fn router(app: &Arc<App>) -> Router<Ctx> {
     Router::new()
         .merge(browser::router(app))
+        .merge(close_state::router(app))
         .merge(goals::router(app))
         .merge(outbound::router(app))
         .merge(person_key::router(app))
@@ -39,6 +42,7 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
 /// sub-agent wake and the goal loop's boot check-ins start here (`wakes`).
 pub fn start(app: &Arc<App>) {
     backfill::start(app);
+    close_state::start(app);
     turn_services::start(app);
     wakes::start(app);
 }

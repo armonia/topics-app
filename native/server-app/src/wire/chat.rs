@@ -25,6 +25,7 @@ mod state;
 mod sweeps;
 mod turns;
 
+pub(crate) use sweeps::busy_sessions;
 pub(crate) use turns::Headless;
 pub(crate) use state::TurnEnds;
 

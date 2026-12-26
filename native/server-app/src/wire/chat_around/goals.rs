@@ -84,7 +84,7 @@ fn session_topic(db: &Connection, session_key: &str, guarded_topic: bool) -> Res
 }
 
 /// `matchRoute` decodes the session key, and the route decodes it again.
-fn twice(session_key: String) -> String {
+pub(super) fn twice(session_key: String) -> String {
     let decoded = topics_server_chat_around::utils::match_route(&format!("/{session_key}"), "/:key");
     decoded.ok().flatten().and_then(|m| m.get("key").and_then(Value::as_str).map(str::to_string)).unwrap_or(session_key)
 }

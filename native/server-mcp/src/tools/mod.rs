@@ -4,6 +4,7 @@ mod agent;
 mod board;
 mod browser;
 mod chat;
+mod close_state;
 mod goal;
 mod process;
 mod project;

@@ -1053,6 +1053,9 @@ impl StreamPorts for Ports {
             if let Some(text) = answer.continue_with {
                 verdict["continueWith"] = text.into();
             }
+            if let Some(asked_by) = answer.asked_by {
+                verdict["askedBy"] = json!(asked_by);
+            }
             // One turn per turn end: the hook yields only when the goal loop bought one.
             let goal_bought = match goal {
                 Some(outcome) => outcome.await.is_ok_and(|o| goal_bought_turn(&o)),
@@ -1075,10 +1078,10 @@ impl StreamPorts for Ports {
             pending_ask: flag("pendingAsk"),
             goal_owns_turn: flag("goalOwnsTurn"),
         };
-        let app = self.app.clone();
+        let (app, asked_by) = (self.app.clone(), Some(request["askedBy"].clone()).filter(Value::is_object));
         tokio::spawn(async move {
             let db = app.ctx.db.clone();
-            continue_after_turn_end_hook(&input, &db, Arc::new(Columns), &around::Resender(app)).await;
+            continue_after_turn_end_hook(&input, &db, Arc::new(Columns), &around::Resender(app, asked_by)).await;
         });
     }
 
