@@ -654,6 +654,9 @@ impl HostPorts for Fake {
     fn capacity(&self) -> Option<Value> {
         self.machine().readings().capacity.clone()
     }
+    fn machine_turns_full(&self) -> Option<String> {
+        self.rule("machineTurnsFull", json!([])).and_then(|v| v.as_str().map(str::to_string))
+    }
     fn delivery_in_flight(&self, task_id: &str) -> bool {
         self.rule("deliveryInFlight", json!([task_id])).is_some_and(|v| v == Value::Bool(true))
     }
