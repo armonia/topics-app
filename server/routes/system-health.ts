@@ -23,6 +23,7 @@ import { collectHealth, HEALTH_PROBLEM_TYPES, type HealthAgentInput, type Health
 import type { AppContext, RouteHandler } from "../types";
 import { currentWakeStatus } from "../services/power-schedule";
 import { createStaleCache } from "../lib/stale-cache";
+import { rustFrontHealth } from "../lib/rust-front";
 
 const BASE_SOUL = join(import.meta.dir, "..", "agents", "base", "SOUL.md");
 
@@ -59,6 +60,11 @@ export function jobsInput(db: AppContext["db"]): HealthInput["jobs"] {
   return jobs;
 }
 
+function rustFrontDown(db: AppContext["db"]): boolean {
+  const row = db.query("SELECT value FROM ui_state WHERE key = 'settings'").get() as { value?: string } | null;
+  return rustFrontHealth(process.env, row?.value)?.state === "error";
+}
+
 async function readHealth(db: AppContext["db"]) {
   const home = registryHome();
   const records = readAgents(home, expandTilde);
@@ -81,6 +87,7 @@ async function readHealth(db: AppContext["db"]) {
     tools,
     sharedRulesPresent: existsSync(join(home, "RULES.md")),
     consistency: readConsistency(db),
+    rustFrontDown: rustFrontDown(db),
   });
   return { problems, count: problems.length, types: Object.keys(HEALTH_PROBLEM_TYPES) };
 }

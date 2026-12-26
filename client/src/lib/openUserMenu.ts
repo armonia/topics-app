@@ -27,6 +27,8 @@ export type UserMenuLevel =
   | 'appearance'
   | 'notifications'
   | 'view'
+  /** The activity level with its Performance branch open (Health's Rust front row). */
+  | 'performance'
   /** System > the agents and jobs level (the palette, HUBBR-19). */
   | 'agents'
   /** System > the agents' context level (the palette, HUBBR-19). */
