@@ -58,6 +58,11 @@ export interface MeasureBeforeReviewOpts {
 interface NodeDeliveryMeterDeps {
   readTask(taskId: string): { status: string; projectId: string; deliveryBranch: string | null; deliveryCommit: string | null; nodeRunId?: string | null } | undefined;
   declaredChecks(projectId: string): readonly ReviewCheck[];
+  /**
+   * The measure before review of a board with no commands: the pull request CI of the delivery, waited for with
+   * no slot. The answer is the one of `redComment`.
+   */
+  entryCi?: (taskId: string) => Promise<string | null>;
   checkout?: (taskId: string) => Promise<NodeDeliveryCheckout | null>;
   /** The router's own gate, pointed at the throwaway checkout. */
   runGate(
@@ -437,7 +442,8 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
     }
     const first = deps.readTask(taskId);
     if (!first || !first.deliveryBranch || !first.deliveryCommit || !deps.redComment) return null;
-    if (!deps.declaredChecks(first.projectId).length || !deps.checkout) return null;
+    if (!deps.declaredChecks(first.projectId).length) return deps.entryCi ? deps.entryCi(taskId) : null;
+    if (!deps.checkout) return null;
     const checkout = deps.checkout;
     const redComment = deps.redComment;
     const body = async () => {
