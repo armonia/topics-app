@@ -87,7 +87,8 @@ pub struct TurnUsageWire {
 pub use super::budget::{budget_folder_for_launch, budget_folder_for_session, is_agent_home, is_coordinator_folder};
 pub use super::cloud::{
     choose_cloud_seats, cloud_hold_reason, cloud_launch_accounts, cloud_pace, cloud_seats, pace_bypass, pace_wait_reason,
-    parse_cloud_quota, parse_cloud_weekly_limit, read_cloud_pace, CloudPaceBrake, CloudQuota, CloudQuotaReader, CloudSeat,
+    paced_slots, parse_cloud_quota, parse_cloud_weekly_limit, read_cloud_pace, CloudPaceBrake, CloudQuota, CloudQuotaReader, CloudSeat,
+    CloudSessionLimit, PRUDENT_SESSION_COST,
     CLOUD_HOLD_KEY, CLOUD_WEEKLY_LIMIT_FALLBACK_MS,
 };
 pub use super::context::{

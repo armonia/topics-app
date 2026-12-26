@@ -68,6 +68,8 @@ fn fields() -> Vec<(&'static str, Rule)> {
         ("profileShareToken", Text),
         ("turnCheckpointsEnabled", Flag),
         ("keepAwakeEnabled", Flag),
+        ("heatControlEnabled", Flag),
+        ("relayedTurnOpenings", Normalized(|raw, _| relayed_turn_openings(raw))),
         ("preJobAwakeMinutes", Dial(|n| topics_server_metering::schedule::power::normalize_pre_job_awake_minutes(Some(n)))),
         ("scheduleWakeEnabled", Flag),
         ("calendarEnabled", Flag),
@@ -361,6 +363,16 @@ pub fn removes_delivery(current: &Map<String, Value>, patch: &Map<String, Value>
     }
     let (was, next) = (delivery_of(current), delivery_of(patch));
     (was.owner.is_some() && next.owner.is_none()) || (was.adapter.is_some() && next.adapter.is_none())
+}
+
+/// `parseRelayedTurnOpenings` joined back: one opening a line, 100 UTF-16 units each.
+fn relayed_turn_openings(raw: &str) -> Option<String> {
+    let lines: Vec<String> = raw
+        .split('\n')
+        .map(|l| String::from_utf16_lossy(&trim(l).encode_utf16().take(100).collect::<Vec<_>>()))
+        .filter(|l| !l.is_empty())
+        .collect();
+    (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
 #[cfg(test)]

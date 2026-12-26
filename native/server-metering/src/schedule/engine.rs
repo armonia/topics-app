@@ -221,7 +221,8 @@ impl Engine {
     }
 
     fn has_open_run(db: &Connection, job_id: &str) -> Result<bool, Fail> {
-        exists(db, "SELECT 1 FROM scheduled_job_runs WHERE job_id = ? AND status IN ('pending','starting','running') LIMIT 1", [job_id])
+        // `INDEXED BY`: by `job_id` alone a job with no open run reads its whole history.
+        exists(db, "SELECT 1 FROM scheduled_job_runs INDEXED BY scheduled_job_runs_open WHERE job_id = ? AND status IN ('pending','starting','running') LIMIT 1", [job_id])
     }
 
     /// `pending` to `starting` to the action.
@@ -598,7 +599,7 @@ impl Engine {
     /// R25: the run in flight is `cancelled` first, then stopped.
     pub fn cancel_open_runs(&self, db: &Connection, job_id: &str, reason: &str) -> Result<usize, Fail> {
         let job = store::job(db, job_id)?;
-        let open = all(db, "SELECT * FROM scheduled_job_runs WHERE job_id = ? AND status IN ('pending','starting','running')", [job_id], RunRow::read)?;
+        let open = all(db, "SELECT * FROM scheduled_job_runs INDEXED BY scheduled_job_runs_open WHERE job_id = ? AND status IN ('pending','starting','running')", [job_id], RunRow::read)?;
         let mut cancelled = 0;
         for row in open {
             if !close_if_open(db, &row.id, "cancelled", Some(reason), Closing::default(), self.host.now_ms())? {

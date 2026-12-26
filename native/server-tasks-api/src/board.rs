@@ -644,6 +644,16 @@ fn review(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> Ro
             return status(409, json!({ "error": hold, "code": "visual_ok_missing" }));
         }
         let in_review = |c: &Value| str_of(c, "status") == Some("review");
+        // Before that restore: a card with nothing recorded may hold a LATER round's branch, and
+        // putting the one sent back in its place would approve the old code.
+        if let Some(current) = card.clone() {
+            if in_review(&current) && !superseded && !truthy(&call.ports.landed_on_main(current.clone())?) {
+                let unrecorded = call.ports.unrecorded_work_reason(current)?;
+                if truthy(&unrecorded) {
+                    return status(409, json!({ "error": unrecorded, "code": "delivery_missing" }));
+                }
+            }
+        }
         // Sent back and returned to review by hand: the work is on `prior_branch`.
         if let Some(current) = card.clone() {
             let prior = str_of(&current, "priorBranch").map(js_trim).unwrap_or("");

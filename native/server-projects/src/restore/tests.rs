@@ -274,6 +274,34 @@ fn a_folder_turned_into_a_link_is_not_followed() {
 }
 
 #[test]
+fn a_name_with_a_leading_space_edited_after_the_turn_is_skipped() {
+    let chat = Chat::new();
+    // Sorts first in git's listing: the one a trimmed output would mangle.
+    chat.repo.write(" notes", "before");
+    let before = chat.turn(|r| r.write(" notes", "by the turn"));
+    chat.repo.write(" notes", "by somebody else");
+    let (status, body) = chat.restore(&before);
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(paths(&body["skipped"]), [" notes"]);
+    assert_eq!(chat.repo.read(" notes").unwrap(), "by somebody else");
+}
+
+#[test]
+fn the_plan_of_a_subfolder_names_paths_from_the_project_and_lists_nothing_outside() {
+    let chat = Chat::on("pkg");
+    chat.repo.write("pkg/a", "before");
+    let before = chat.turn(|r| {
+        r.write("pkg/a", "turn");
+        r.write("outside", "turn");
+    });
+    let (status, body) = chat.restore(&before);
+    assert_eq!(status, 200, "{body}");
+    assert_eq!((body["restored"].clone(), body["skipped"].clone()), (json!(1), json!([])), "{body}");
+    assert_eq!(chat.repo.read("pkg/a").unwrap(), "before");
+    assert_eq!(chat.repo.read("outside").unwrap(), "turn");
+}
+
+#[test]
 fn a_project_in_a_subfolder_touches_its_own_paths() {
     let chat = Chat::on("app");
     chat.repo.write("app/app/kept", "mine");

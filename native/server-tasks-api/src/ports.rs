@@ -306,6 +306,8 @@ ports! {
     fn parked_edge_event(task);
     fn record_path_event(task_id, event);
     fn resolve_task_id_ref(reference, scope);
+    /// The name of the store project whose folder is this board; `null` when none is.
+    fn project_name_of_board(board_id);
     fn is_merge_wait_after_failed_land(comments, reason);
     /// `{mode, cards, divergences}` of the card reconciler on one board.
     fn reconciler_view(project_id);
@@ -335,6 +337,8 @@ ports! {
     fn pass_queue_gate(project_id, task_id, force);
     fn gate_then_load_before_land(project_id, task_id, force);
     fn approve_delivery_guard(task);
+    /// `unrecordedWorkReason`: the refusal text, or `null`.
+    fn unrecorded_work_reason(task);
     fn landed_on_main(task);
     /// The mail reading tools: `{status, body}` of `handleMailRead`.
     fn mail_read(op, body);

@@ -276,6 +276,40 @@ fn origin_site(origin: &str) -> Option<String> {
     site_of(url::Url::parse(origin).ok()?.host_str()?)
 }
 
+/// Drops the IndexedDB records a restore cannot replay: one such record fails
+/// the whole context, so the pane opens with no page and no session.
+///
+/// Unpatched Playwright 1.60 saved falsy keys and values with neither the field
+/// nor its encoded form (see `patches/`), and those files are still on disk. The
+/// lost key cannot be guessed, so the record goes and the rest of the site stays.
+pub fn restorable_state(mut state: Option<Value>) -> Option<Value> {
+    let mut dropped = 0;
+    let stores = state
+        .as_mut()
+        .and_then(|s| s.get_mut("origins"))
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+        .filter_map(|o| o.get_mut("indexedDB").and_then(Value::as_array_mut))
+        .flatten()
+        .filter_map(|db| db.get_mut("stores").and_then(Value::as_array_mut))
+        .flatten();
+    for store in stores {
+        let needs_key = store.get("keyPath").is_none() && store.get("keyPathArray").is_none() && store["autoIncrement"] != true;
+        let Some(records) = store.get_mut("records").and_then(Value::as_array_mut) else { continue };
+        let before = records.len();
+        records.retain(|r| {
+            let has = |a: &str, b: &str| r.get(a).is_some() || r.get(b).is_some();
+            has("value", "valueEncoded") && (!needs_key || has("key", "keyEncoded"))
+        });
+        dropped += before - records.len();
+    }
+    if dropped > 0 {
+        eprintln!("[browser-state-store] dropped {dropped} unrestorable IndexedDB record(s)");
+    }
+    state
+}
+
 fn array<'a>(v: &'a Value, key: &str) -> &'a [Value] {
     v.get(key).and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[])
 }
@@ -446,5 +480,26 @@ mod tests {
     fn only_private_dead_hosts_are_forgotten() {
         assert!(should_forget_last_url("http://127.0.0.1:9/", "net::ERR_CONNECTION_REFUSED"));
         assert!(!should_forget_last_url("https://example.com/", "net::ERR_CONNECTION_REFUSED"));
+    }
+}
+
+#[cfg(test)]
+mod restorable_tests {
+    use serde_json::json;
+
+    use super::restorable_state;
+
+    #[test]
+    fn a_record_without_its_value_or_key_goes_and_the_rest_stays() {
+        let state = json!({ "cookies": [1], "origins": [{ "origin": "o", "indexedDB": [{ "name": "d", "stores": [
+            { "name": "inline", "keyPath": "id", "autoIncrement": false, "records": [{ "value": 0 }, { "key": 1 }] },
+            { "name": "out", "autoIncrement": false, "records": [{ "value": 1 }, { "keyEncoded": 0, "valueEncoded": 0 }] },
+        ] }] }] });
+        let got = restorable_state(Some(state)).unwrap_or_default();
+        let stores = &got["origins"][0]["indexedDB"][0]["stores"];
+        assert_eq!(stores[0]["records"], json!([{ "value": 0 }]));
+        assert_eq!(stores[1]["records"], json!([{ "keyEncoded": 0, "valueEncoded": 0 }]));
+        assert_eq!(restorable_state(Some(json!({ "cookies": [] }))), Some(json!({ "cookies": [] })));
+        assert_eq!(restorable_state(None), None);
     }
 }

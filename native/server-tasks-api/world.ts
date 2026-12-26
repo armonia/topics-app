@@ -369,6 +369,9 @@ export function ports(world: World): (name: string, args: any[]) => unknown {
     forget_delivery_memo: () => note("forgetDeliveryMemo"),
     clear_checks_wait: () => null,
     resolve_task_id_ref: (ref, scope) => resolveTaskIdRef(db, ref, scope ?? undefined),
+    project_name_of_board: (boardId) =>
+      (db.query("SELECT name, path FROM projects").all() as Array<{ name: string | null; path: string | null }>)
+        .find((p) => p.path && projectIdForPath(p.path) === boardId)?.name ?? null,
     is_merge_wait_after_failed_land: (comments, reason) => isMergeWaitAfterFailedLand(comments, reason),
     delegated_sight_approvals: (id) => listDelegatedSightApprovals(db, id),
     record_path_event: () => null,
@@ -384,6 +387,7 @@ export function ports(world: World): (name: string, args: any[]) => unknown {
     pass_queue_gate: () => ({ force: null, warning: null }),
     landed_on_main: (task) => landedOnMain(db, task),
     approve_delivery_guard: (task) => ({ task, refusal: null }),
+    unrecorded_work_reason: () => null,
     enter_ci_phase: () => false,
     enqueue_land: (projectId, taskId) => { note("enqueueLand", projectId, taskId); return { taskId, phase: "queued" }; },
     hold_done_for_silent_ci: () => false,
