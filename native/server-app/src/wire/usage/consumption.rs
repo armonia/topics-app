@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use indexmap::IndexMap;
 use serde_json::Value;
 use topics_server_chat::checks::session_attribution::{AttrRoot, AttrRow};
-use topics_server_chat::checks::session_consumption::{ConsumptionTable, OwnedPid, RemoteReport, SubagentLink, TerminalOwner, UsageReading};
+use topics_server_chat::checks::session_consumption::{ConsumptionTable, OwnedPid, RemoteReport, TerminalOwner, UsageReading};
 use topics_server_chat::checks::session_consumption_wiring::LiveConsumption;
 use topics_server_chat::checks::shared_session_consumption::ConsumptionAnswer;
 use topics_server_chat::ports::ConsumptionSources;
@@ -19,8 +19,6 @@ use topics_server_metering::api::{DispatchUsageReader, TranscriptUsageReader};
 use topics_server_metering::machine::fleet::{responsible_pid, Fleet};
 use topics_server_native_agent::host::NativeAgent;
 use topics_server_providers::registry::small::NATIVE_USAGE;
-use topics_server_shared::services::daemon_state::date_parse;
-use topics_server_shared::server::subagent_store::{running_subagents, SubagentRow};
 use topics_server_tasks::api::{ListTasksInput, TaskService};
 use topics_server_terminals::api::TerminalPort;
 use topics_server_terminals::live::Terminals;
@@ -77,16 +75,10 @@ impl Sources {
     }
 }
 
-pub(super) struct OnConnection<'a> {
+struct OnConnection<'a> {
     db: &'a Connection,
     of: &'a Sources,
     local: Option<String>,
-}
-
-impl<'a> OnConnection<'a> {
-    pub(super) fn new(db: &'a Connection, of: &'a Sources, local: Option<String>) -> Self {
-        Self { db, of, local }
-    }
 }
 
 fn pid_of(session_key: String, pid: i64) -> OwnedPid {
@@ -123,17 +115,6 @@ impl ConsumptionSources for OnConnection<'_> {
 
     fn responsible_of(&self, pid: i64) -> Option<i64> {
         responsible_pid(pid)
-    }
-
-    fn subagents(&self) -> Vec<SubagentLink> {
-        let link = |s: SubagentRow| SubagentLink {
-            key: s.session_key.filter(|k| !k.is_empty()).unwrap_or(s.id),
-            parent_key: s.parent_session_key,
-            name: s.name,
-            machine: s.remote_machine_id,
-            started_at: Some(date_parse(&s.created_at)).filter(|at| at.is_finite()).map(|at| at as i64),
-        };
-        running_subagents(self.db, None).into_iter().map(link).collect()
     }
 
     fn in_progress_tasks(&self) -> Vec<Value> {
