@@ -5,8 +5,11 @@
 //! there binds this server too. A read error is an error, never "nothing chosen":
 //! nothing automatic runs on a card whose owners could not be read.
 
+use std::collections::{HashMap, HashSet};
+
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
 
 /// The owners in force on one card: `ai`, `person` or `ai_ask`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -142,6 +145,114 @@ pub fn land_owners(db: &Connection, card_id: &str, board_auto_merge: bool) -> ru
         conflict_asked: conflict_asked(db, card_id, &owners)?,
         owners,
     }))
+}
+
+/// What a card carries about its owners when it is read (`CardOwnership`).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Ownership {
+    board: Map<String, Value>,
+    card: Map<String, Value>,
+    board_auto_merge: bool,
+    hold: Option<Value>,
+    changed: Map<String, Value>,
+    review_ok_commit: Option<String>,
+    conflict_commit: Option<String>,
+    conflict_by_ai: bool,
+    person_look_commit: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    conflict_stuck_commit: Option<Option<String>>,
+}
+
+impl Ownership {
+    /// The default ("the AI works, a person approves") travels as nothing.
+    fn chosen(&self) -> bool {
+        let said = |commit: &Option<String>| commit.as_deref().is_some_and(|c| !c.is_empty());
+        self.hold.is_some()
+            || self.board_auto_merge
+            || said(&self.review_ok_commit)
+            || self.conflict_stuck_commit.as_ref().is_some_and(said)
+            || !(self.board.is_empty() && self.card.is_empty() && self.changed.is_empty())
+    }
+}
+
+/// `readOwnership` over `(card id, project id)`, in a fixed number of queries:
+/// only the cards somebody chose something about.
+pub fn read_ownership(db: &Connection, cards: &[(String, String)], auto_merge_boards: &HashSet<String>) -> rusqlite::Result<HashMap<String, Value>> {
+    if cards.is_empty() || !has_tables(db)? {
+        return Ok(HashMap::new());
+    }
+    let ids = json!(cards.iter().map(|c| &c.0).collect::<Vec<_>>()).to_string();
+    let of_cards = |select: &str, tail: &str| format!("{select} WHERE card_id IN (SELECT value FROM json_each(?)){tail}");
+    let mut boards: HashMap<String, Map<String, Value>> = HashMap::new();
+    let mut query = db.prepare("SELECT project_id, step, owner FROM board_step_owners")?;
+    let mut rows = query.query([])?;
+    while let Some(r) = rows.next()? {
+        boards.entry(r.get(0)?).or_default().insert(r.get(1)?, Value::String(r.get(2)?));
+    }
+    let mut out: HashMap<&str, Ownership> = cards
+        .iter()
+        .map(|(id, project)| {
+            let ownership = Ownership {
+                board: boards.get(project).cloned().unwrap_or_default(),
+                card: Map::new(),
+                board_auto_merge: auto_merge_boards.contains(project),
+                hold: None,
+                changed: Map::new(),
+                review_ok_commit: None,
+                conflict_commit: None,
+                conflict_by_ai: false,
+                person_look_commit: None,
+                conflict_stuck_commit: None,
+            };
+            (id.as_str(), ownership)
+        })
+        .collect();
+
+    let mut query = db.prepare(&of_cards("SELECT card_id, step, owner FROM card_step_owners", ""))?;
+    let mut rows = query.query([&ids])?;
+    while let Some(r) = rows.next()? {
+        if let Some(o) = out.get_mut(r.get::<_, String>(0)?.as_str()) {
+            o.card.insert(r.get(1)?, Value::String(r.get(2)?));
+        }
+    }
+    let mut query = db.prepare(&of_cards("SELECT card_id, held_by, quote, held_at FROM card_holds", ""))?;
+    let mut rows = query.query([&ids])?;
+    while let Some(r) = rows.next()? {
+        if let Some(o) = out.get_mut(r.get::<_, String>(0)?.as_str()) {
+            o.hold = Some(json!({ "by": r.get::<_, String>(1)?, "quote": r.get::<_, Option<String>>(2)?, "at": r.get::<_, String>(3)? }));
+        }
+    }
+    let mut query = db.prepare(&of_cards("SELECT card_id, step, quote, at FROM card_step_log", " ORDER BY rowid"))?;
+    let mut rows = query.query([&ids])?;
+    while let Some(r) = rows.next()? {
+        let Some(o) = out.get_mut(r.get::<_, String>(0)?.as_str()) else { continue };
+        let (step, quote): (String, Option<String>) = (r.get(1)?, r.get(2)?);
+        match step.as_str() {
+            "work" | "review" | "approval" | "conflict" => {
+                o.changed.insert(step, json!({ "at": r.get::<_, String>(3)?, "quote": quote }));
+            }
+            "conflict_waiting" => o.conflict_commit = quote,
+            "conflict_by_ai" => o.conflict_by_ai = true,
+            "conflict_exhausted" => o.conflict_stuck_commit = Some(quote),
+            "person_look" => o.person_look_commit = quote,
+            _ => {}
+        }
+    }
+    let mut query = db.prepare(&of_cards("SELECT card_id, commit_sha FROM card_review_oks", ""))?;
+    let mut rows = query.query([&ids])?;
+    while let Some(r) = rows.next()? {
+        if let Some(o) = out.get_mut(r.get::<_, String>(0)?.as_str()) {
+            o.review_ok_commit = r.get(1)?;
+        }
+    }
+    out.into_iter()
+        .filter(|(_, o)| o.chosen())
+        .map(|(id, o)| {
+            let value = serde_json::to_value(o).map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?;
+            Ok((id.to_string(), value))
+        })
+        .collect()
 }
 
 #[cfg(test)]

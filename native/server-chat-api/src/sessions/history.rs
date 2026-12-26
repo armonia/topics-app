@@ -5,7 +5,7 @@ use rusqlite::Connection;
 use serde_json::{json, Map, Value};
 use topics_server_core::js;
 
-use crate::topics::previews::machine_row_sql;
+use crate::topics::previews::not_person_row_sql;
 use super::{decoded, js_number, js_string, js_trim, match_route, set, text_of, truthy, Answer};
 use crate::policy::{is_turn_still_live, should_consult_broker, BrokerTurnState, HistoryCleanupInput};
 use crate::ports::{HistoryPorts, MessageColumns};
@@ -225,7 +225,7 @@ fn answer(ports: &dyn HistoryPorts, db: &Connection, key: &str, query: &[(String
             }
             None => stubs,
         };
-        let machine = ids(db, &format!("SELECT id FROM messages WHERE session_key = ? AND role = 'user' AND {}", machine_row_sql("blocks")), key)?;
+        let machine = ids(db, &format!("SELECT id FROM messages WHERE session_key = ? AND role = 'user' AND {}", not_person_row_sql("blocks")), key)?;
         let numbers = ports.prompt_numbers(&complete, &machine);
         let stream = ports.is_streaming(key);
         let content = stream.as_ref().and_then(|_| ports.stream_content(key));
