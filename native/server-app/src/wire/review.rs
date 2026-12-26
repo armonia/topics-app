@@ -10,9 +10,10 @@
 //! writer), the landing columns through `server-landing` (`landing::records`).
 //!
 //! In the registry: [`ReviewHost`], [`ChecksGate`], [`Previews`], [`ChatWiring`],
-//! [`PreviewTexts`] and `PrWaits`. Not there on purpose: `CiPhase` (no resume: a
-//! card sent back from it would have no agent; [`ci_run`] builds one for the
-//! watch of main alone) and `ReviewSweep` (no checks round can be started).
+//! [`PreviewTexts`] and `PrWaits`. Not there on purpose: `CiPhase` (its rounds and
+//! its resume are not wired: a card entered in it would never leave; [`ci_run`]
+//! builds one for the watch of main alone) and `ReviewSweep` (no checks round can
+//! be started).
 //!
 //! No route: every route that reaches this crate is in the router of
 //! `server-tasks-api` (card land, preview, checks) or `server-chat-api`
@@ -268,8 +269,9 @@ impl ReviewHost {
     }
 }
 
-/// The one git question `own_changes_between` of `server-tasks-api` asks of its ports.
-fn git_ports(db: Db) -> topics_server_tasks_api::Forward<impl Fn(&str, Vec<Value>) -> topics_server_tasks_api::Answer + Send + Sync> {
+/// The git questions `own_changes_between` and the own files of a branch
+/// (`server-tasks-api`) ask of their ports.
+pub(super) fn git_ports(db: Db) -> topics_server_tasks_api::Forward<impl Fn(&str, Vec<Value>) -> topics_server_tasks_api::Answer + Send + Sync> {
     let call = |name: &str, args: Vec<Value>| match name {
         "constants" => Ok(json!({ "SPAWN_TIMEOUT": { "write": 120_000 } })),
         "run_git" => {
@@ -279,6 +281,17 @@ fn git_ports(db: Db) -> topics_server_tasks_api::Forward<impl Fn(&str, Vec<Value
             let ms = args.get(2).and_then(Value::as_u64).unwrap_or(120_000);
             let out = topics_server_worktrees::api::run_git(Path::new(&text(args.first())), &words, Vec::new(), Duration::from_millis(ms));
             Ok(json!({ "code": out.code, "stdout": out.stdout, "stderr": out.stderr }))
+        }
+        "list_own_commits" => {
+            let text = |i: usize| args.get(i).and_then(Value::as_str).unwrap_or_default().to_string();
+            let main = text(2);
+            let options = topics_server_worktrees::api::OwnCommitsOptions { main_ref: &main, ..Default::default() };
+            Ok(json!(topics_server_worktrees::api::list_own_commits(Path::new(&text(0)), &text(1), &options)))
+        }
+        "merge_name_status" => {
+            let outputs: Vec<&str> = args.first().and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+            let files = topics_server_worktrees::api::merge_name_status(&outputs);
+            Ok(Value::Array(files.iter().map(|f| json!({ "path": f.path, "added": f.added })).collect()))
         }
         other => Err(topics_server_tasks_api::PortError::new(not_wired(other))),
     };
@@ -582,8 +595,9 @@ impl cp::ReviewDesk for ReviewHost {
     fn run_checks_gate(&self, _task_id: &str, _project_id: &str, _leg_ms: i64, _first: bool) -> cp::BoxFuture<Result<topics_server_review::api::checks::ChecksLeg, String>> {
         Box::pin(async { refuse("server-landing::LandingDesk::run_checks_gate") })
     }
-    fn capture_delivery(&self, _task_id: &str) -> cp::BoxFuture<Result<(), String>> {
-        Box::pin(async { refuse("server-landing::LandingDesk::capture_delivery") })
+    fn capture_delivery(&self, task_id: &str) -> cp::BoxFuture<Result<(), String>> {
+        let (host, task) = (self.clone(), task_id.to_string());
+        Box::pin(async move { host.desk(move |desk| desk.capture_delivery(&task)).await? })
     }
     fn node_measure(&self, _task_id: &str) -> cp::BoxFuture<Result<(), String>> {
         Box::pin(async { refuse("server-landing::LandingDesk::measure_node_delivery") })
@@ -1825,7 +1839,7 @@ pub fn router(_app: &Arc<App>) -> Router<Ctx> {
 }
 
 /// Said once at start: the watchers Bun arms for this area that stay off here.
-const NOT_ARMED: &str = "[review] not armed: review sweep (not wired: server-landing::LandingDesk::run_checks_gate, capture_delivery, measure_node_delivery, server-dispatcher resume, and so no CI phase); auto-land sweep (not wired: server-landing::LandingDesk::sweep_auto_land); periodic sweep of the checks lights (not wired: server-landing::LandingDesk::settle_delivery)";
+const NOT_ARMED: &str = "[review] not armed: review sweep (not wired: server-landing::LandingDesk::run_checks_gate, measure_node_delivery and the resume of server-review::ports::checks::ReviewDesk, and so no CI phase); periodic sweep of the checks lights (not wired: server-landing::LandingDesk::settle_delivery)";
 
 pub fn start(app: &Arc<App>) {
     static SAID: std::sync::Once = std::sync::Once::new();
@@ -2009,7 +2023,8 @@ mod tests {
         let host = host(&app);
         let said = |e: String| assert!(e.starts_with("not wired: server-"), "{e}");
         said(ReviewDesk::bounce_red(&*host, "p", "t").await.unwrap_err());
-        said(Lands::try_auto_land(&*host, "p", "t").await.unwrap_err());
+        // The automatic land is wired: a card nobody can read is not landed.
+        assert_eq!(Lands::try_auto_land(&*host, "p", "t").await.unwrap_err(), "the card is unreadable");
         // No land was ever queued: there is none to wait for and none to report.
         assert!(Lands::when_landed(&*host, "t").await.is_none());
         assert!(Lands::land_status(&*host, "t").await.is_none());

@@ -1,11 +1,10 @@
 //! `server-landing::flow::Flow` over this server: the ports of the land of a card.
 //!
-//! Only the land a person asks for runs through it. What a checks round, the
-//! review sweep, the scheduled review or the CI phase ask is refused at the door of
-//! [`super::LandingDesk`], so the ports only those reach say `not wired` or give
-//! the answer that leaves the card and its work where they are. Turns in flight
-//! belong to the dispatcher, and there is none: a card whose turn may be live is
-//! refused before the flow is entered, and no worktree or branch is ever reaped.
+//! The land a person asks for and the automatic one, with its sweep of the review
+//! cards. What a checks round, the scheduled review or the CI phase ask is not
+//! wired: those ports say so or give the answer that leaves the card and its work
+//! where they are. A card whose turn may be live is never merged, and no worktree
+//! or branch is ever reaped.
 
 use std::path::Path;
 use std::sync::{Arc, Weak};
@@ -14,21 +13,31 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use topics_server_core::js;
 use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
+use topics_server_core::step_owners;
+use topics_server_dispatcher::api::{Dispatch, Resume};
+use topics_server_dispatcher::engine::Handle;
 use topics_server_landing::api::{Flow, FlowOptions, FlowPorts, LandingState, LandingTicket};
 use topics_server_landing::auto_merge::{RealignOutcome, TaskAutoMerge};
 use topics_server_landing::github::same_red_redelivery::CommitFiles;
+use topics_server_landing::history::landing_files::referenced_by_the_judge;
+use topics_server_landing::history::Git;
 use topics_server_landing::ports::flow::*;
 use topics_server_landing::ports::{Card, QueueMode, ThreadComment, ThreadRules};
 use topics_server_landing::records::queue::LandingQueue;
 use topics_server_review::api::ci as ci_api;
+use topics_server_review::checks::api::is_held_by_bounce_cap;
 use topics_server_review::api::evidence as evidence_api;
-use topics_server_tasks::pure::{board_base, board_contract, comment_author};
-use topics_server_tasks::{AddCommentArgs, ReviewDecisionArgs, TaskService, UpdateArgs};
+use topics_server_shared::server::quiet_mode::is_quiet_mode;
+use topics_server_shared::shared::workflow;
+use topics_server_tasks::ports::QueryPorts;
+use topics_server_tasks::pure::{board_base, board_contract, comment_author, task_labels::who_closes};
+use topics_server_tasks::{AddCommentArgs, ListTasksInput, ReviewDecisionArgs, TaskService, UpdateArgs};
 use topics_server_worktrees::api as trees;
 
 use super::super::review::{hostname, on_board, Previews, ReviewHost};
+use super::super::shared::SharedPorts;
 use super::super::tasks::Board;
-use super::{records, LandingDesk};
+use super::{live, records, LandingDesk};
 use crate::App;
 
 const NOT_DISPATCHER: &str = "server-dispatcher::TaskDispatcher (none in the registry)";
@@ -110,6 +119,22 @@ impl Host {
         found.map_or(true, |(state, running)| running > 0 || board_base::is_agent_working(state.as_deref()))
     }
 
+    /// Is a turn of the chat this card is assigned to open. `true` when unreadable.
+    pub(super) fn assigned_session_is_live(&self, task_id: &str) -> bool {
+        let topic = self.read(|db| db.query_row("SELECT assigned_topic_id FROM tasks WHERE id = ?", [task_id], |r| r.get::<_, Option<String>>(0)).optional());
+        match topic.map(Option::flatten) {
+            Ok(Some(topic)) if !topic.is_empty() => self.app().map_or(true, |app| live::session_is_live(&app, &format!("topic:{}", topic.chars().take(8).collect::<String>()))),
+            Ok(_) => false,
+            Err(_) => true,
+        }
+    }
+
+    /// The dispatcher that can put a card's agent back to work. A quiet copy has
+    /// one that works no card.
+    fn dispatcher(&self) -> Option<Arc<Handle>> {
+        self.find::<Handle>().filter(|_| !is_quiet_mode(&topics_server_shared::api::process_env()))
+    }
+
     /// `boardCiMode`: `off` unless the board lands itself and declares a CI check.
     pub(super) fn ci_mode(&self, project_id: &str) -> Result<String, String> {
         let rules = self.read(|db| Ok(topics_server_tasks::side::cards::workflow::read_workflow_rules(db, project_id)))?.map_err(|e| e.to_string())?;
@@ -129,7 +154,7 @@ pub(super) fn build(host: Host, queue: LandingQueue) -> Arc<Flow> {
         store: shared.clone(),
         cards: shared.clone(),
         attempts: shared.clone(),
-        dispatcher: None,
+        dispatcher: Some(shared.clone()),
         host: shared.clone(),
         ci: shared.clone(),
         review: shared.clone(),
@@ -142,8 +167,51 @@ pub(super) fn build(host: Host, queue: LandingQueue) -> Arc<Flow> {
     Flow::new(ports, FlowOptions::default(), queue)
 }
 
+impl Host {
+    /// Why the card's repository keeps it from a land here, `None` for a local
+    /// one and for a card with no repository at all.
+    fn origin_refusal(&self, task_id: &str) -> Option<String> {
+        let desk = match self.desk() {
+            Ok(desk) => desk,
+            Err(error) => return Some(error),
+        };
+        desk.origin_refusal(task_id)
+    }
+
+    fn is_sweepable(&self, card: &Value) -> bool {
+        let (Some(id), Some(project)) = (card["id"].as_str(), card["projectId"].as_str()) else { return false };
+        let held = self.read(|db| Ok(step_owners::is_held(db, id).ok())).ok().flatten();
+        held == Some(false) && self.ci_mode(project).is_ok_and(|mode| mode == "off") && self.origin_refusal(id).is_none()
+    }
+}
+
 pub(super) fn host(app: Weak<App>, runtime: tokio::runtime::Handle, merger: Arc<TaskAutoMerge>) -> Host {
     Host { app, runtime, merger }
+}
+
+/// The dispatcher of the registry, looked up when asked.
+impl FlowDispatcher for Host {
+    fn resume(&self, task_id: &str, message: &str) -> Result<(), String> {
+        let handle = self.dispatcher().ok_or_else(|| not_wired(NOT_DISPATCHER))?;
+        // Posted here, not awaited: the turn is the dispatcher's.
+        drop(self.entered(|| Dispatch::resume(&*handle, task_id, message, Resume::default())));
+        Ok(())
+    }
+    fn on_enter_todo(&self, project_id: &str, task_id: &str) {
+        if let Some(handle) = self.dispatcher() {
+            handle.on_enter_todo(project_id, task_id);
+        }
+    }
+    fn on_leave_todo(&self, task_id: &str) {
+        if let Some(handle) = self.dispatcher() {
+            handle.on_leave_todo(task_id);
+        }
+    }
+    fn on_blocker_done(&self, task_id: &str) {
+        if let Some(handle) = self.dispatcher() {
+            handle.on_blocker_done(task_id);
+        }
+    }
 }
 
 impl FlowStore for Host {
@@ -166,10 +234,10 @@ impl FlowCards for Host {
         let found = board.read(|svc| svc.get(task_id, project_id)).map_err(|e| eprintln!("[landing] card {task_id}: {e}")).ok()??;
         reshape!(found).map_err(|e| eprintln!("[landing] card {task_id}: {e}")).ok()
     }
-    /// A card in review is never sent back to its agent: nothing can resume one, so
-    /// it would sit in progress with nobody on it. The land says why instead.
+    /// A card in review goes back to its agent only when one can be resumed: else
+    /// it would sit in progress with nobody on it, and the land says why instead.
     fn retract(&self, change: &Retraction<'_>) -> Result<Value, String> {
-        if change.status == "in_progress" && FlowCards::get(self, change.task_id, None).is_none_or(|b| b.task["status"] == "review") {
+        if change.status == "in_progress" && self.dispatcher().is_none() && FlowCards::get(self, change.task_id, None).is_none_or(|b| b.task["status"] == "review") {
             let why = change.status_reason.unwrap_or("the land stopped");
             return Err(not_wired(&format!("server-dispatcher::TaskDispatcher::resume, so the card stays in review ({why})")));
         }
@@ -222,10 +290,16 @@ impl FlowCards for Host {
             scheduled_review_minutes: rules.scheduled_review_minutes,
         })
     }
-    /// Only the sweep asks, and the sweep is refused at the desk.
+    /// The review cards the sweep looks at. Left out, so that nothing moves them:
+    /// those a person took, those of a board with a CI phase and those whose
+    /// repository has a server origin (their land is not wired here).
     fn list_review(&self) -> Vec<Value> {
-        said("server-landing::LandingDesk::sweep_auto_land");
-        Vec::new()
+        let listed = self.board().and_then(|board| {
+            let input = ListTasksInput { scope: "all".into(), status: Some("review".into()), roots_only: Some(true), ..Default::default() };
+            board.read(|svc| svc.list(&input)).map_err(|e| e.to_string())
+        });
+        let cards = listed.map_err(|e| eprintln!("[auto-land] review cards unreadable: {e}")).unwrap_or_default();
+        cards.iter().filter_map(|card| serde_json::to_value(card).ok()).filter(|card| self.is_sweepable(card)).collect()
     }
     /// The boot pass on the lights is review's: one owner.
     fn clear_stale_checks_runs(&self) -> Result<Vec<String>, String> {
@@ -268,6 +342,20 @@ impl FlowHost for Host {
     fn log(&self, line: &str) {
         eprintln!("{line}");
     }
+    fn has_live_turn(&self, session_key: &str) -> bool {
+        self.app().map_or(true, |app| live::session_is_live(&app, session_key))
+    }
+    fn land_refusal(&self, task_id: &str) -> Option<String> {
+        match self.desk() {
+            Ok(desk) => desk.auto_land_refusal(task_id),
+            Err(error) => Some(error),
+        }
+    }
+    fn delivery_referenced(&self, task_id: &str, commit: &str, files: &[String]) -> Option<Result<Option<Vec<String>>, String>> {
+        let desk = self.desk().ok()?;
+        let Some(found) = desk.delivery_ref(task_id) else { return Some(Ok(None)) };
+        Some(Ok(referenced_by_the_judge(Git::query(desk.runner().as_ref()), &found.repo_path, commit, files)))
+    }
     fn hostname(&self) -> String {
         hostname().unwrap_or_default()
     }
@@ -288,9 +376,8 @@ impl FlowHost for Host {
     fn integration_repo(&self, task_id: &str) -> Option<String> {
         self.desk().ok()?.delivery_ref(task_id).map(|found| found.repo_path)
     }
-    /// Not wired: `server-landing::LandingDesk::capture_delivery`.
-    fn capture_delivery(&self, _task_id: &str) -> Result<(), String> {
-        Err(not_wired("server-landing::LandingDesk::capture_delivery"))
+    fn capture_delivery(&self, task_id: &str) -> Result<(), String> {
+        self.entered(|| self.desk()?.capture_delivery(task_id))
     }
     fn kill_agent_tree(&self, _session_key: &str) {
         said(NOT_DISPATCHER);
@@ -345,9 +432,8 @@ impl FlowHost for Host {
         let review = self.find::<ReviewHost>()?;
         Some(self.wait(topics_server_review::ports::evidence::DeliveryFiles::files(&*review, task_id, commit)).and_then(|found| found))
     }
-    /// Nobody counts the open turns of the server.
-    fn live_turns(&self, _inside_land: bool) -> Option<Result<u64, String>> {
-        Some(Err(not_wired(NOT_DISPATCHER)))
+    fn live_turns(&self, inside_land: bool) -> Option<Result<u64, String>> {
+        Some(self.app().and_then(|app| live::open_turns(&app, inside_land)))
     }
     /// Not wired: `tasks-git.ts` own commit files. The only reader closes a card on
     /// an empty branch, so "cannot tell" keeps the card open.
@@ -437,7 +523,8 @@ impl FlowCiPhase for Host {
     fn land_then_measure(&self, _project_id: &str, _task_id: &str) -> Option<LandingTicket> {
         None
     }
-    /// A board with a CI phase is refused at the desk: nothing is put in one.
+    /// A board with a CI phase is left out of the sweep and refused at the desk:
+    /// nothing is put in one.
     fn enter(&self, _project_id: &str, _task_id: &str, _forced: bool, _automatic: bool) -> bool {
         false
     }
@@ -448,8 +535,11 @@ impl FlowCiPhase for Host {
     fn board_mode(&self, project_id: &str) -> String {
         self.ci_mode(project_id).unwrap_or_else(|_| "off".into())
     }
-    fn bounce_red(&self, _project_id: &str, _task_id: &str) -> Result<bool, String> {
-        Err(not_wired(NOT_CI_PHASE))
+    /// Not bounced: the red card stays in review. An error would stop the sweep
+    /// for every card behind this one.
+    fn bounce_red(&self, _project_id: &str, task_id: &str) -> Result<bool, String> {
+        eprintln!("[auto-land] {task_id}: red, stays in review ({})", not_wired(NOT_CI_PHASE));
+        Ok(false)
     }
     fn after_delivery(&self, _project_id: &str, _task_id: &str) -> Result<(), String> {
         Err(not_wired(NOT_CI_PHASE))
@@ -466,15 +556,13 @@ impl FlowCiPhase for Host {
         said(NOT_CI_PHASE);
         false
     }
-    fn return_to_ci_phase(&self, _project_id: &str, _task_id: &str) {
-        said(NOT_CI_PHASE);
-    }
+    /// The sweep reaches no board with a phase: there is none to go back to.
+    fn return_to_ci_phase(&self, _project_id: &str, _task_id: &str) {}
     fn red_comment_of(&self, _task_id: &str) -> Result<Option<String>, String> {
         Err(not_wired(NOT_CI_PHASE))
     }
-    fn sweep_after_land(&self) {
-        said(NOT_CI_PHASE);
-    }
+    /// The CI of main has its own watch, armed by the review wiring.
+    fn sweep_after_land(&self) {}
 }
 
 impl FlowReview for Host {
@@ -492,11 +580,14 @@ impl FlowReview for Host {
     fn has_free_slot(&self) -> bool {
         false
     }
-    /// `true`: the card is taken as in conflict, so nothing is offered.
-    fn probe_conflict(&self, _card: &Value) -> bool {
-        true
+    /// It asks about a conflicting pull request, and a repository with no server
+    /// origin has none. Elsewhere `true`: the card is taken as in conflict.
+    fn probe_conflict(&self, card: &Value) -> bool {
+        card["id"].as_str().is_none_or(|id| self.origin_refusal(id).is_some())
     }
-    fn order_for_sweep(&self, rows: Vec<Value>) -> Vec<Value> {
+    /// Arrival order.
+    fn order_for_sweep(&self, mut rows: Vec<Value>) -> Vec<Value> {
+        rows.sort_by(|a, b| a["createdAt"].as_str().cmp(&b["createdAt"].as_str()));
         rows
     }
     fn ask_ci_to_run_again(&self, _card: &Value) {
@@ -533,20 +624,21 @@ impl FlowReview for Host {
     }
 }
 
-/// Only the sweep and the scheduled review read these: the answer that keeps a
-/// card with a person.
+/// What the automatic land and its sweep read off a card and its thread.
 impl ThreadRules for Host {
-    fn ask_needs_person(&self, _text: &str, _class: Option<&str>) -> bool {
-        true
+    fn ask_needs_person(&self, text: &str, class: Option<&str>) -> bool {
+        workflow::ask_needs_person(&SharedPorts, text, class)
     }
-    fn agent_asks(&self, _thread: &[ThreadComment]) -> bool {
-        true
+    /// Unreadable counts as a question.
+    fn agent_asks(&self, thread: &[ThreadComment]) -> bool {
+        let comments: Vec<Value> = thread.iter().map(|c| json!({ "author": c.author, "kind": c.kind, "content": c.content })).collect();
+        self.board().map_or(true, |board| board.agent_ask_in_thread(&Value::Array(comments)).is_some())
     }
-    fn held_by_bounce_cap(&self, _description: Option<&str>) -> bool {
-        true
+    fn held_by_bounce_cap(&self, description: Option<&str>) -> bool {
+        is_held_by_bounce_cap(description)
     }
-    fn closes_alone(&self, _labels: &[String], _checks_state: Option<&str>) -> bool {
-        false
+    fn closes_alone(&self, labels: &[String], checks_state: Option<&str>) -> bool {
+        who_closes(labels, checks_state) == "conductor"
     }
     fn is_ci_evidence(&self, cmd: &str) -> bool {
         board_contract::is_ci_evidence_check(cmd)
