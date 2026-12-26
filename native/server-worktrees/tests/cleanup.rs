@@ -182,11 +182,15 @@ fn slimming_and_purging_never_follow_a_link() {
     let held = b.root.join(".quarantine/2020-01-01-1577836800000/app");
     fs::create_dir_all(&held).expect("mkdir");
     std::os::unix::fs::symlink(b.repo.join("elsewhere"), held.join("ghost")).expect("link");
-    assert_eq!(purge_quarantine(&b.root, 1, js::now_ms()), Ok(0));
+    assert_eq!(purge(&b.root, 1, js::now_ms()), 0);
     assert!(b.repo.join("elsewhere/x.js").exists());
 }
 
 // ---- quarantine ----
+
+fn purge(root: &Path, days: i64, now: i64) -> usize {
+    purge_quarantine(root, days, now, &|path| fs::remove_dir_all(path).is_ok(), &|_| false)
+}
 
 fn ghost(b: &Bench) -> PathBuf {
     let ghost = b.root.join("app").join("ghost");
@@ -202,13 +206,13 @@ fn a_ghost_goes_to_quarantine_and_can_come_back() {
     let now = js::now_ms();
     let held = quarantine_ghost_folder(&b.root, &folder, now, true).expect("moved");
     assert!(!folder.exists() && held.join("left.txt").exists());
-    assert_eq!(purge_quarantine(&b.root, 7, now + 7 * DAY - 1), Ok(0), "not before its days");
+    assert_eq!(purge(&b.root, 7, now + 7 * DAY - 1), 0, "not before its days");
     assert_eq!(restore_quarantined(&b.root, &text(&held)), Some(text(&folder)));
     assert!(folder.join("left.txt").exists());
     let held = quarantine_folder(&b.root, &folder, now).expect("moved");
     write(folder.join("new.txt"), "somebody took the place");
     assert_eq!(restore_quarantined(&b.root, &text(&held)), None, "never over something");
-    assert_eq!(purge_quarantine(&b.root, 7, now + 7 * DAY), Ok(1));
+    assert_eq!(purge(&b.root, 7, now + 7 * DAY), 1);
     assert!(!held.exists() && folder.join("new.txt").exists());
 }
 
@@ -270,6 +274,8 @@ fn scripted(b: &Bench, more: Value) -> ScriptedHost {
         "roots": { "root": text(&b.root), "extraRoots": [] },
         "projects": [{ "id": "p", "slug": "app", "path": text(&b.repo) }],
         "rows": [row(b, json!({}))],
+        "trash": text(&b.dir.path().join("trash")),
+        "foldersStay": true,
     });
     merge(&mut host, more);
     serde_json::from_value(host).expect("host")
@@ -288,7 +294,7 @@ fn row(b: &Bench, more: Value) -> Value {
 }
 
 fn root_pass(host: &ScriptedHost, live: &dyn LiveInside, now_ms: i64) -> RootPassResult {
-    RootPass { host, live, quarantine_days: 7, abandon_days: 7.0, now_ms }.run().expect("pass").expect("a root")
+    RootPass { host, live, quarantine_days: 7, abandon_days: 7.0, now_ms, saved_only: false, trash: host.trash() }.run().expect("pass").expect("a root")
 }
 
 #[test]
@@ -756,6 +762,7 @@ fn sweep_after(b: &Bench, host: &Night, days: i64, change: impl FnOnce(&mut Swee
         list_only: &|| false,
         env: &env,
         switch_dir: Some(b.dir.path().to_path_buf()),
+        gate: None,
     };
     change(&mut options);
     run_idle_sweep(&StandIn::default(), host, &b.entries(), &options)
@@ -919,6 +926,7 @@ impl Session {
             switch_dir: Some(self.b.dir.path().to_path_buf()),
             open_paths: &|| self.open.clone(),
             stop_inside: &|_| {},
+            gate: None,
         };
         reap.reap(&self.b.listed())
     }
@@ -1011,6 +1019,7 @@ fn the_main_checkout_is_never_a_session_worktree() {
         switch_dir: Some(s.b.dir.path().to_path_buf()),
         open_paths: &|| Some(vec![]),
         stop_inside: &|_| {},
+        gate: None,
     };
     assert_eq!(reap.reap(&text(&s.b.repo)).reason.as_deref(), Some("main-checkout"));
     assert!(s.b.repo.join("a.txt").exists());

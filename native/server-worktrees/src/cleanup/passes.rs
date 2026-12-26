@@ -27,6 +27,16 @@ pub struct GcSettings {
     /// Work out the plan and log it, remove nothing.
     #[serde(default)]
     pub list_only: bool,
+    /// Remove only what is saved in full (`saved.rs`); neither this nor
+    /// `list_only` is the whole plan.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub saved_only: bool,
+    /// Why the round may only list although nobody chose `list`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held: Option<String>,
+    /// Nobody has been told about the cleanup yet: this round lists and tells.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub first_round: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -148,6 +158,9 @@ impl CleanupPorts for DryRun<'_> {
     fn stamp_delivery_branch(&self, _: &str, _: &str) -> Result<(), String> {
         Ok(())
     }
+    fn can_slim(&self) -> bool {
+        self.0.can_slim()
+    }
     fn slim(&self, _: &GcWorktree) -> Result<u64, String> {
         Ok(1)
     }
@@ -191,16 +204,28 @@ pub struct GcPlan {
     pub settings: GcSettings,
 }
 
+/// Does this entry of a plan take something away?
+fn goes(e: &GcPlanEntry) -> bool {
+    use super::root_gc::RootAction;
+    match (&e.planned, e.entry.verdict.action) {
+        (Some(planned), RootAction::Judge) => !matches!(planned.action, PlannedAction::Keep | PlannedAction::Error),
+        (_, action) => matches!(action, RootAction::Quarantine | RootAction::Purge | RootAction::CloseRow),
+    }
+}
+
+/// The folders a plan would take away.
+pub fn planned_to_go(plan: &GcPlan) -> Vec<String> {
+    use super::root_gc::RootAction;
+    plan.entries.iter().filter(|e| goes(e) && e.entry.verdict.action != RootAction::CloseRow).map(|e| e.entry.abs_path.clone()).collect()
+}
+
 /// A list-only pass: the plan, logged, in the shape of a pass that kept everything.
 pub fn list_only_summary(plan: &GcPlan, log: &dyn Fn(&str)) -> GcRunSummary {
     use super::root_gc::RootAction;
     let mut sweep = SweepSummary { total: plan.entries.len(), kept: plan.entries.len(), ..SweepSummary::default() };
     let mut would_go = 0;
     for e in &plan.entries {
-        let goes = match (&e.planned, e.entry.verdict.action) {
-            (Some(planned), RootAction::Judge) => !matches!(planned.action, PlannedAction::Keep | PlannedAction::Error),
-            (_, action) => matches!(action, RootAction::Quarantine | RootAction::Purge | RootAction::CloseRow),
-        };
+        let goes = goes(e);
         let reason = if goes {
             would_go += 1;
             let how = match &e.planned {
