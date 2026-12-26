@@ -1,5 +1,5 @@
 import type { ComponentPropsWithRef, ReactNode, Ref } from 'react';
-import type { LucideIcon } from 'lucide-react';
+import { CircleHelp, type LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import type { Action } from '../types';
 
@@ -130,6 +130,39 @@ export function IconButton({ icon: Icon, label, onClick, pressed, children, clas
     >
       <Icon size={15} aria-hidden="true" />
       {children}
+    </button>
+  );
+}
+
+/**
+ * The mark beside a setting that opens its explanation as a line under it. A
+ * `title` alone exists only under a mouse; on a touch device the target is 44px.
+ */
+export function HelpToggle({ label, text, open, controls, onClick, testId }: {
+  label: string;
+  /** The explanation, also the hover tooltip. */
+  text: string;
+  open: boolean;
+  /** Id of the line it opens, while open. */
+  controls?: string;
+  onClick: () => void;
+  testId?: string;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-expanded={open}
+      aria-controls={controls}
+      title={text}
+      data-testid={testId}
+      onClick={onClick}
+      className={clsx(
+        'tap-expand flex shrink-0 items-center justify-center rounded-sm p-0.5 hover:bg-app-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 coarse:h-11 coarse:w-11',
+        open ? 'text-app-text' : 'text-app-text-muted',
+      )}
+    >
+      <CircleHelp size={14} aria-hidden="true" />
     </button>
   );
 }
