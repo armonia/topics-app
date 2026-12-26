@@ -12,6 +12,7 @@ use topics_server_core::rusqlite::{self, Connection};
 
 use super::history::{points_per_hour, read_history, split_points, HOUR_MS};
 use super::js::{self, column_text, filled, num, opt_num, round1};
+use super::message_quota::{self, message_quota_pct, message_spend, quota_hours, quota_rates, QuotaRates, Spend};
 use super::ports::Workspace;
 use super::project_calls::{collect_project_calls, CollectOptions, TranscriptFile};
 use super::project_limit::{LimitUnit, ProjectLimits};
@@ -203,6 +204,44 @@ pub struct QuotaSources<'a> {
     pub transcripts: &'a mut TranscriptCalls,
 }
 
+/// One count: the table, and the hourly factors a single message is priced with.
+#[derive(Debug, Clone)]
+pub struct Counted {
+    pub data: Value,
+    pub rates: Option<Arc<QuotaRates>>,
+}
+
+/// The share of each chat with messages of its own, summed as the chat shows
+/// them; `None` for a chat whose messages cannot be priced.
+fn message_shares(db: &Connection, rates: Option<&QuotaRates>, since_ms: f64, until_ms: f64) -> rusqlite::Result<Vec<(String, Option<f64>)>> {
+    let mut stmt = db.prepare(
+        "SELECT t.id, t.provider, m.timestamp, m.model, m.usage_prompt_tokens, m.usage_completion_tokens,
+        m.cache_read_tokens, m.cache_creation_tokens, m.cache_creation_1h_tokens
+     FROM messages m JOIN topics t ON t.session_key = m.session_key
+     WHERE m.role = 'assistant' AND m.timestamp > ? AND m.timestamp <= ? AND (m.usage_prompt_tokens > 0 OR m.usage_completion_tokens > 0)",
+    )?;
+    let mut rows = stmt.query([js::iso(since_ms), js::iso(until_ms)])?;
+    let mut shares: Vec<(String, Option<f64>)> = Vec::new();
+    let mut index: HashMap<String, usize> = HashMap::new();
+    while let Some(r) = rows.next()? {
+        let topic = column_text(r, 0)?.unwrap_or_default();
+        let provider = column_text(r, 1)?;
+        let mut message = js::object([("timestamp", column_text(r, 2)?.into()), ("model", column_text(r, 3)?.into())]);
+        for (at, key) in ["usagePromptTokens", "usageCompletionTokens", "cacheReadTokens", "cacheCreationTokens", "cacheCreation1hTokens"].iter().enumerate() {
+            message.insert((*key).into(), num(js::column_f64(r, at + 4)?));
+        }
+        let pct = rates.and_then(|rates| message_quota_pct(&Value::Object(message), rates, provider.as_deref()));
+        let at = *index.entry(topic.clone()).or_insert_with(|| {
+            shares.push((topic, None));
+            shares.len() - 1
+        });
+        if let Some(pct) = pct {
+            shares[at].1 = Some(shares[at].1.unwrap_or(0.0) + message_quota::rounded(pct));
+        }
+    }
+    Ok(shares)
+}
+
 /// `ProjectQuotaResult`: points of the last 24 h and 7 d per project.
 pub fn project_quota(
     db: &Connection,
@@ -210,7 +249,7 @@ pub fn project_quota(
     limits: &ProjectLimits,
     sources: QuotaSources<'_>,
     now: f64,
-) -> rusqlite::Result<Value> {
+) -> rusqlite::Result<Counted> {
     let since = now - 7.0 * 24.0 * HOUR_MS;
     let since_24h = now - 24.0 * HOUR_MS;
     let folders = build_folder_resolver(db, workspace.clone(), sources.home, &workspace.worktrees_root())?;
@@ -218,8 +257,14 @@ pub fn project_quota(
     let mut calls = collect_project_calls(db, &*workspace, &folders, sources.transcripts, &options)?;
     let history = read_history(sources.history_file);
     let quota_history = history.is_some();
+    let mut rates = None;
     if let Some(history) = &history {
-        split_points(&mut calls, &points_per_hour(history, since, now));
+        let hour_points = points_per_hour(history, since, now);
+        split_points(&mut calls, &hour_points);
+        let newest_opus = workspace.newest_claude_opus();
+        let mut spend = message_spend(db, since, now, &newest_opus)?;
+        spend.extend(calls.iter().filter(|c| !c.on_message).map(|c| Spend { ts: c.ts, weight: c.weight }));
+        rates = Some(Arc::new(quota_rates(&spend, &hour_points, quota_hours(history), since, now, &newest_opus)));
     }
 
     let mut table = Table::default();
@@ -253,6 +298,15 @@ pub fn project_quota(
             });
             e.chats[at].2.add(c.weight, points, in_24h);
         }
+    }
+
+    // Every chat's points, not only each project's top ones.
+    let mut chat_points = Map::new();
+    if quota_history {
+        let split = table.rows.iter().flat_map(|e| e.chats.iter().map(|(chat, _, b)| (chat.clone(), Some(round1(b.p24))))).collect::<Vec<_>>();
+        let mut points: HashMap<String, Option<f64>> = split.into_iter().collect();
+        points.extend(message_shares(db, rates.as_deref(), since_24h, now)?);
+        chat_points.extend(points.into_iter().filter_map(|(chat, p)| p.map(|p| (chat, num(p)))));
     }
 
     let descending = |x: f64, y: f64| y.partial_cmp(&x).unwrap_or(std::cmp::Ordering::Equal);
@@ -313,8 +367,11 @@ pub fn project_quota(
     let result = js::object([
         ("quotaHistory", quota_history.into()),
         ("projects", rows.into_iter().map(|(_, v)| v).collect::<Vec<_>>().into()),
+        ("rates", rates.as_deref().map_or(Value::Null, QuotaRates::to_value)),
+        ("chatPoints24h", Value::Object(chat_points)),
     ]);
-    with_limits(db, &*workspace, limits, Value::Object(result))
+    let data = with_limits(db, &*workspace, limits, Value::Object(result))?;
+    Ok(Counted { data, rates })
 }
 
 /// Each row's current limit, apart from the count: a minute-old count still
@@ -337,7 +394,7 @@ pub fn with_limits(db: &Connection, workspace: &dyn Workspace, limits: &ProjectL
 pub const PROJECT_QUOTA_TTL_MS: f64 = 5.0 * 60_000.0;
 
 /// One count, run off the caller's thread. Blocking.
-pub type QuotaRunner = Arc<dyn Fn(f64) -> Result<Value, String> + Send + Sync>;
+pub type QuotaRunner = Arc<dyn Fn(f64) -> Result<Counted, String> + Send + Sync>;
 /// The limits applied to a count, on the main connection.
 pub type ApplyLimits = Arc<dyn Fn(Value) -> Result<Value, String> + Send + Sync>;
 
@@ -345,6 +402,7 @@ pub type ApplyLimits = Arc<dyn Fn(Value) -> Result<Value, String> + Send + Sync>
 pub struct Reading {
     pub at: f64,
     pub data: Value,
+    pub rates: Option<Arc<QuotaRates>>,
 }
 
 #[derive(Default)]
@@ -384,12 +442,15 @@ impl SharedProjectQuota {
         drop(slot);
         let this = self.clone();
         std::thread::spawn(move || {
-            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (this.runner)(now).and_then(|raw| (this.limits)(raw))))
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let counted = (this.runner)(now)?;
+                Ok::<_, String>(Counted { data: (this.limits)(counted.data)?, ..counted })
+            }))
                 .unwrap_or_else(|_| Err("the count panicked".into()));
             let mut slot = this.lock();
             match outcome {
-                Ok(data) => {
-                    slot.reading = Some(Reading { at: now, data });
+                Ok(Counted { data, rates }) => {
+                    slot.reading = Some(Reading { at: now, data, rates });
                     slot.stale = false;
                 }
                 Err(why) => eprintln!("[project-quota] recompute failed: {why}"),
@@ -407,6 +468,14 @@ impl SharedProjectQuota {
             slot = self.slot.1.wait(slot).unwrap_or_else(|e| e.into_inner());
         }
         slot.reading.clone()
+    }
+
+    /// `messageQuotaField`: the message's share to four decimals, `None` when it
+    /// cannot be told. From the last reading, without starting one: every history
+    /// page and every usage frame asks.
+    pub fn message_quota_pct(&self, message: &Value, provider: Option<&str>) -> Option<f64> {
+        let rates = self.lock().reading.as_ref().and_then(|r| r.rates.clone())?;
+        message_quota_pct(message, &rates, provider).map(message_quota::rounded)
     }
 
     /// Recomputes (or joins the run in flight) and waits for it.
@@ -450,7 +519,7 @@ impl SharedProjectQuota {
         let Some(reading) = self.lock().reading.clone() else { return };
         let Ok(data) = (self.limits)(reading.data) else { return };
         let mut slot = self.lock();
-        slot.reading = Some(Reading { at: reading.at, data });
+        slot.reading = Some(Reading { at: reading.at, data, rates: reading.rates });
         slot.stale = true;
     }
 }
@@ -471,7 +540,7 @@ mod tests {
         let runs = Arc::new(AtomicUsize::new(0));
         let counted = runs.clone();
         let shared = SharedProjectQuota::new(
-            Arc::new(move |_| Ok(Value::from(counted.fetch_add(1, Ordering::SeqCst)))),
+            Arc::new(move |_| Ok(Counted { data: Value::from(counted.fetch_add(1, Ordering::SeqCst)), rates: None })),
             Arc::new(Ok),
         );
         assert_eq!(shared.shared_or_wait(1_000.0).map(|r| r.data), Some(Value::from(0)));

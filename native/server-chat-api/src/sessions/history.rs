@@ -249,7 +249,12 @@ fn answer(ports: &dyn HistoryPorts, db: &Connection, key: &str, query: &[(String
             if stream.is_some() && Some(i) == last && live(&row) {
                 row = ports.with_live_tool_tails(row, key);
             }
-            ports.with_media_sizes(ports.lean_row(row))
+            let quota = ports.quota_pct(&row, key);
+            let mut row = ports.lean_row(row);
+            if let Some(pct) = quota {
+                set(&mut row, "quotaPct", json!(pct));
+            }
+            ports.with_media_sizes(row)
         };
         let orphaned = complete.last().is_some_and(|m| m["role"] == "user");
         let stripped: Vec<Value> = if wants_all {

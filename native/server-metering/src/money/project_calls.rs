@@ -66,6 +66,8 @@ pub struct QuotaCall {
     pub project_path: Option<String>,
     pub chat_id: Option<String>,
     pub family: &'static str,
+    /// Its counts are on a message, which the rates read from there.
+    pub on_message: bool,
     pub points: Option<f64>,
 }
 
@@ -362,6 +364,7 @@ impl Collect<'_> {
             family: usage_family(surface, automated),
             project_id,
             project_path,
+            on_message: false,
             points: None,
         }
     }
@@ -403,7 +406,7 @@ impl Collect<'_> {
             let weight = self.weight(model.as_deref(), tokens);
             let surface = self.chat_surface(root.topic, root.via_subagent);
             let call = self.call(ts, weight, surface, root.topic, root.sub.map(|s| s.cwd.as_str()), false);
-            self.calls.push(call);
+            self.calls.push(QuotaCall { on_message: true, ..call });
         }
         Ok(())
     }
@@ -430,7 +433,8 @@ impl Collect<'_> {
                 out.push(match topic {
                     Some(topic) => {
                         let folder = c.cwd.as_deref().or_else(|| sub.map(|s| s.cwd.as_str()));
-                        self.call(c.ts, weight, self.chat_surface(Some(topic), subagent), Some(topic), folder, false)
+                        let call = self.call(c.ts, weight, self.chat_surface(Some(topic), subagent), Some(topic), folder, false);
+                        QuotaCall { on_message: !subagent, ..call }
                     }
                     None => self.call(c.ts, weight, "outside", None, c.cwd.as_deref(), true),
                 });
@@ -461,7 +465,7 @@ impl Collect<'_> {
             let input = if purpose.as_deref() == Some("subagent") { (i - cr - cw).max(0.0) } else { i };
             let weight = self.weight(model.as_deref(), CallTokens { input, output: out, cache_write: cw, cache_read: cr, cache_write1h: cw1h });
             let call = self.call(ts, weight, "single", topic, filled(folder.as_deref()), false);
-            self.calls.push(call);
+            self.calls.push(QuotaCall { on_message: purpose.as_deref() == Some("subagent"), ..call });
         }
         Ok(())
     }
@@ -497,6 +501,7 @@ impl Collect<'_> {
                         family: "topics",
                         project_id: project_id.clone(),
                         project_path: project_path.clone(),
+                        on_message: false,
                         points: None,
                     });
                 }

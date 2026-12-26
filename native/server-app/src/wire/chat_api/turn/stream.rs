@@ -37,6 +37,7 @@ use topics_server_shared::services::lifecycle_hooks::LifecycleHooks;
 use super::{around, background};
 use super::ports::{lock, skipped, Ports, Writer};
 use crate::wire::chat::TurnEnds;
+use crate::wire::metering::money::message_quota_pct;
 
 /// How a row's compressed columns are read.
 pub(super) struct Columns;
@@ -136,6 +137,10 @@ fn merged(snapshot: &Value, current: &Value, phase: MergePhase) -> Value {
 }
 
 impl StreamPorts for Ports {
+    fn quota_pct(&self, figures: &Value, provider: Option<&str>) -> Option<f64> {
+        message_quota_pct(&self.app, figures, provider)
+    }
+
     fn effective_policy(&self, topic: &Value) -> Option<&'static str> {
         self.db("permission policy", |db| Ok(crate::wire::chat_api::effective_policy(db, topic)))?
     }
@@ -1127,4 +1132,23 @@ fn times_value(times: &tool_call_times::ToolTimes) -> Value {
         out["endedAt"] = at.into();
     }
     out
+}
+
+#[cfg(test)]
+mod quota_tests {
+    use axum::http::HeaderMap;
+
+    use super::*;
+
+    /// The frames of a turn ask the server for their share: the reading answers.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_frames_figures_are_priced_by_the_last_reading() {
+        let app = crate::wire::nodes::test_app("quota-frame");
+        crate::wire::metering::money::quota_fixture::priced_chats(&app).await;
+        let ports = Ports::new(app, HeaderMap::new(), None, false, false).expect("ports");
+        let figures = json!({ "timestamp": iso_time(topics_server_core::js::now_ms()), "model": "claude-opus-5-5", "usagePromptTokens": 50_000, "usageCompletionTokens": 500 });
+        let pct = StreamPorts::quota_pct(&ports, &figures, Some("topics")).expect("a priced frame");
+        assert!(pct > 0.0, "{pct}");
+        assert_eq!(StreamPorts::quota_pct(&ports, &figures, Some("claude")), None, "billed on a key");
+    }
 }
