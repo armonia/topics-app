@@ -192,7 +192,7 @@ fn a_reason_that_is_gone_starts_the_card_again() {
     let db = board();
     add(&db, "stale", "todo");
     add(&db, "silent", "in_progress");
-    sql(&db, "UPDATE tasks SET dispatch_state = 'waiting', assigned_to = 'agent' WHERE id = 'stale'");
+    sql(&db, "UPDATE tasks SET dispatch_state = 'waiting' WHERE id = 'stale'; UPDATE tasks SET assigned_to = 'agent'");
     let found = breaks(&db);
     assert!(found.contains(&("stale".into(), "no_reason".into())), "{found:?}");
     assert!(found.contains(&("silent".into(), "no_reason".into())), "{found:?}");
@@ -240,6 +240,18 @@ fn a_step_nobody_works_becomes_a_card_of_its_own() {
     assert_eq!(heal(&db), vec!["s1".to_string()]);
     assert_eq!(column(&db, "s1", "parent_task_id"), None);
     assert_eq!(column(&db, "s2", "parent_task_id").as_deref(), Some("running"));
+}
+
+#[test]
+fn the_checklist_of_a_parked_card_and_a_card_dragged_by_hand_stay_where_they_are() {
+    let db = board();
+    add(&db, "parked", "backlog");
+    add(&db, "step", "todo");
+    add(&db, "dragged", "in_progress");
+    sql(&db, "UPDATE tasks SET parent_task_id = 'parked' WHERE id = 'step'");
+    assert!(breaks(&db).is_empty(), "{:?}", breaks(&db));
+    assert!(heal(&db).is_empty());
+    assert_eq!(read(&db, "dragged")["waitsOn"]["kind"], "person");
 }
 
 // 6. The chain, both ways, and the link that holds it.

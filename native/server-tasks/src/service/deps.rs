@@ -167,14 +167,15 @@ impl<'a> Look<'a> {
         Some(format!("{}#{}", text(&row, "repo")?, int(&row, "pr_number")?))
     }
 
-    /// A step is worked when its parent is queued or has an agent on it.
+    /// A step is left with its parent while that one is queued, has an agent on
+    /// it, or was parked whole in backlog with its checklist.
     fn parent_works(&mut self, parent_id: &str) -> Result<bool> {
         let Some(parent) = self.row(parent_id)? else { return Ok(false) };
         if truthy(&parent, "archived") {
             return Ok(false);
         }
         Ok(match text(&parent, "status").as_deref() {
-            Some("todo") => true,
+            Some("todo" | "backlog") => true,
             Some("in_progress") => truthy(&parent, "assigned_topic_id") || chip_is_working(&parent),
             _ => false,
         })
@@ -222,6 +223,8 @@ impl<'a> Look<'a> {
             "backlog" => person("parked"),
             "in_progress" if truthy(row, "assigned_topic_id") => person("stopped"),
             "in_progress" if is_person(text(row, "assigned_to").as_deref()) => person("assignee"),
+            // Never dispatched and nobody named: a person moved it here by hand.
+            "in_progress" if !truthy(row, "assigned_to") && int(row, "dispatch_attempts").unwrap_or(0) == 0 => person("stopped"),
             "in_progress" if truthy(row, "node_run_open") || truthy_text(row, "claude_task_id").is_some_and(|c| c.starts_with("node-run:")) => {
                 person("elsewhere")
             }
