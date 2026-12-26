@@ -399,6 +399,11 @@ fn parity_of_what_is_on_main() {
 }
 
 #[test]
+fn parity_of_merged_pull_requests() {
+    parity("the merged pull request of a branch");
+}
+
+#[test]
 fn parity_of_pushes() {
     parity("origin: pushes");
 }

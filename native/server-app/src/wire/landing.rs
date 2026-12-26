@@ -73,7 +73,7 @@ use topics_server_system_around::integrations::{change_undone, realign_collision
 use topics_server_tasks::side::cards::branches::{card_own_branches_of, CardBranches, OwnBranchWiring};
 use topics_server_tasks::side::cards::worktree_discard;
 use topics_server_worktrees::api as trees;
-use topics_server_worktrees::ports::BranchPorts;
+use topics_server_worktrees::ports::{BranchPorts, MergedPullPorts};
 
 use super::tasks::Board;
 use crate::App;
@@ -175,6 +175,8 @@ pub(crate) struct LandingHost {
     runtime: tokio::runtime::Handle,
     /// What GitHub answered about the merge queue of each repository.
     modes: Arc<MergeQueue>,
+    /// Every merged pull request already read, by repository.
+    merged_index: Arc<trees::MergedPrIndex>,
 }
 
 fn project_path(db: &Connection, project_id: &str) -> topics_server_core::rusqlite::Result<Option<String>> {
@@ -683,6 +685,32 @@ impl BranchPorts for LandingHost {
     }
 }
 
+/// GitHub for the branches a squash merge leaves behind.
+impl MergedPullPorts for LandingHost {
+    fn merged_pulls_of(&self, repo: &Path, branch: &str) -> Result<Vec<trees::MergedPull>, String> {
+        let cwd = repo.to_string_lossy();
+        let slug = self.repo(&cwd).map_err(|thrown| thrown.0)??;
+        let pulls = fetch_merged_pull_requests(self.runner.as_ref(), &cwd, &slug, branch, timeouts::QUERY)?;
+        let merged = |pr: BranchPullRequest| {
+            let number = u64::try_from(pr.number?).ok()?;
+            Some(trees::MergedPull { number, merge_commit: pr.merge_commit, head_ref_oid: pr.head_ref_oid, into_default: pr.into_default == Some(true) })
+        };
+        Ok(pulls.into_iter().filter_map(merged).collect())
+    }
+    fn merged_pulls(&self, repo: &Path) -> Result<trees::MergedPullsByBranch, String> {
+        let cwd = repo.to_string_lossy();
+        let slug = self.repo(&cwd).map_err(|thrown| thrown.0)??;
+        self.merged_index.read(&slug, &|argv| {
+            let out = self.runner.run(&Command { argv, cwd: Some(&cwd), timeout: timeouts::QUERY, ..Command::default() });
+            trees::GitResult { code: out.code, stdout: out.stdout, stderr: out.stderr }
+        })
+    }
+    fn fetch_origin(&self, repo: &Path) {
+        let cwd = repo.to_string_lossy();
+        self.runner.git(&cwd, &["fetch", "--quiet", "--no-tags", "origin"], timeouts::WRITE);
+    }
+}
+
 impl UndoGit for LandingHost {
     fn git(&self, cwd: &str, args: &[&str], env: &[(&str, &str)]) -> Result<GitOut, String> {
         let mut argv = vec!["git", "-C", cwd];
@@ -798,6 +826,8 @@ impl QueueStateFile for QueueFile {
 /// reads runs git or `gh`: call it off the async threads.
 pub(crate) struct LandingDesk {
     pub(crate) host: LandingHost,
+    /// What the merged pull requests say of the branches of closing cards.
+    pub(crate) merged_branches: trees::MergedBranchReader,
     /// The lanes of the lands.
     pub(crate) queue: LandingQueue,
     merge_queue: Arc<MergeQueue>,
@@ -817,7 +847,7 @@ impl LandingDesk {
     fn new(ctx: Ctx, app: Weak<App>, state_dir: &Path, runtime: tokio::runtime::Handle) -> Self {
         let runner = Arc::new(BoundedRunner::default());
         let merge_queue = Arc::new(MergeQueue::new(runner.clone(), Arc::new(QueueFile(state_dir.join(".state").join("merge-queue.json")))));
-        let host = LandingHost { ctx, app, runner: runner.clone(), runtime, modes: merge_queue.clone() };
+        let host = LandingHost { ctx, app, runner: runner.clone(), runtime, modes: merge_queue.clone(), merged_index: Arc::default() };
         let shared = Arc::new(host.clone());
         let signing: Arc<dyn Runner> = Arc::new(SigningRunner { runner: runner.clone(), identity: shared.clone() });
         let auto_merge = Arc::new(TaskAutoMerge::new(MergePorts {
@@ -832,7 +862,7 @@ impl LandingDesk {
             steps: shared,
             log: Arc::new(|line, thrown| eprintln!("{line} {}", thrown.map_or("", |t| t.0.as_str()))),
         }));
-        Self { host, queue: LandingQueue::default(), merge_queue, published: PublishMemory::default(), auto_merge, flow: OnceLock::new(), held: Mutex::default() }
+        Self { host, merged_branches: Default::default(), queue: LandingQueue::default(), merge_queue, published: PublishMemory::default(), auto_merge, flow: OnceLock::new(), held: Mutex::default() }
     }
 
     fn flow_host(&self) -> flow::Host {

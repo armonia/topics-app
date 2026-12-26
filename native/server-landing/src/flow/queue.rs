@@ -8,7 +8,7 @@ use topics_server_core::js;
 use super::words::FRESH_SESSION_NOTE;
 use super::{attempts::session_key, filled, text, Flow};
 use crate::api::{LandingPhase, LandingTicket};
-use crate::ports::flow::Retraction;
+use crate::ports::flow::{FlowNote, Retraction};
 use crate::ports::BeforeMerge;
 
 /// What a queued land is asked besides landing.
@@ -114,7 +114,16 @@ impl Flow {
             self.log(&format!("[land] timbro di attesa fallito per {task_id}: {error}")); // allow-italian: line of the server log
         }
         // The request leaves a trace: the queue lives in memory and a restart loses it.
-        match self.note(task_id, Some("service"), "Land accodato: la card si chiude solo quando il merge è CONFERMATO su main.") { // allow-italian: receipt on the card
+        // One row per card, rewritten at every attempt.
+        let receipt = FlowNote {
+            task_id,
+            author: "system",
+            kind: Some("service"),
+            content: "Land accodato: la card si chiude solo quando il merge è CONFERMATO su main.", // allow-italian: receipt on the card
+            replaces: Some("Land accodato:"), // allow-italian: the opening of that receipt
+            ..FlowNote::default()
+        };
+        match self.ports.cards.add_comment(&receipt) {
             Ok(()) => self.publish(project_id, task_id),
             Err(error) => self.log(&format!("[land] traccia della richiesta non scritta per {task_id}: {error}")), // allow-italian: line of the server log
         }

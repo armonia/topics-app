@@ -188,6 +188,8 @@ ports! {
     fn task_has_branch_attempt(task_id);
     fn task_released_delivery_safe(task_id, project_id, timeout_ms);
     fn task_branch_status(task_id);
+    /// `taskMergedPrNote`: why the branch is `unmerged` although its pull request was merged, or `null`.
+    fn task_merged_pr_note(task_id);
     fn delete_task_worktree(task_id);
     fn integration_repo(task_id);
     /// `readPrChecksNow(repo, branch)`: `{kind, head?, name?}`.
