@@ -354,7 +354,7 @@ impl Priority for Low {
     }
 }
 
-pub(super) fn spawner() -> Arc<Capped> {
+pub(in crate::wire::tasks_api) fn spawner() -> Arc<Capped> {
     Arc::new(Capped { priority: Arc::new(Low) })
 }
 

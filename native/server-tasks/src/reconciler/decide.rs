@@ -2,7 +2,7 @@
 //! network. A fact that could not be read stops at the first place it is needed:
 //! the answer is then "wait", never an action.
 
-use super::{ActionKey, CardFacts, ChecksState, Decision, Fact, LandState, PrState, ReviewState, Status, Step, TurnState};
+use super::{ReviewCi, ActionKey, CardFacts, ChecksState, Decision, Fact, LandState, PrState, ReviewState, Status, Step, TurnState};
 
 pub const RETRY_UNREADABLE_MS: i64 = 5 * 60_000;
 pub const RETRY_BUSY_MS: i64 = 5 * 60_000;
@@ -16,6 +16,11 @@ pub fn same_commit(a: Option<&str>, b: Option<&str>) -> bool {
     let n = a.len().min(b.len());
     n >= 7 && a.as_bytes()[..n].eq_ignore_ascii_case(&b.as_bytes()[..n])
 }
+
+/// Head of the reason of a send-back for a red pull request CI.
+pub const PR_CI_RED_REASON: &str = "the pull request CI is red";
+/// Reason of a review started although the pull request CI could not be read.
+pub const REVIEW_CI_UNREAD_REASON: &str = "no review of the delivered commit, pull request CI not read";
 
 pub fn decide(f: &CardFacts, now: i64) -> Decision {
     let wait_after = |reason: String, after: i64| Decision::Wait { reason, resume_at: now + after };
@@ -118,7 +123,14 @@ pub fn decide(f: &CardFacts, now: i64) -> Decision {
     if f.policy.review_required {
         let r = read!(f.review, "the review");
         if !same_commit(r.commit.as_deref(), Some(commit)) || r.state == ReviewState::None {
-            return act(Step::Review, "no review of the delivered commit");
+            // The reviewer starts on a green pull request only.
+            return match &f.review_ci {
+                Some(ReviewCi::Red { name }) => act(Step::Bounce, &format!("{PR_CI_RED_REASON}: {name}")),
+                Some(ReviewCi::Waiting { why }) => wait(&format!("waiting for the pull request CI before the review: {why}")),
+                Some(ReviewCi::Expired { why }) => person(format!("the pull request CI did not conclude, no reviewer started: {why}")),
+                Some(ReviewCi::Unread) => act(Step::Review, REVIEW_CI_UNREAD_REASON),
+                _ => act(Step::Review, "no review of the delivered commit"),
+            };
         }
         if r.state == ReviewState::Running {
             return wait("the review is running");

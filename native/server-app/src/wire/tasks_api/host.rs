@@ -24,6 +24,7 @@ use super::super::review::{ChatWiring, Previews};
 use super::{arg, not_wired, Env};
 
 mod card;
+pub(in crate::wire::tasks_api) use card::spawner;
 mod git;
 mod pr_waits;
 pub(super) use pr_waits::arm as arm_pr_waits;

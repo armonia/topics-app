@@ -18,7 +18,7 @@ use super::tasks::Board;
 use crate::App;
 
 mod board;
-mod host;
+pub(in crate::wire::tasks_api) mod host;
 mod identity;
 pub(crate) use identity::request_author;
 mod service;
@@ -57,7 +57,7 @@ pub(crate) fn arg(args: &[Value], i: usize) -> &Value {
     args.get(i).unwrap_or(&Value::Null)
 }
 
-fn call(env: &Env, name: &str, args: Vec<Value>) -> Answer {
+pub(in crate::wire::tasks_api) fn call(env: &Env, name: &str, args: Vec<Value>) -> Answer {
     service::call(env, name, &args)
         .or_else(|| identity::call(env, name, &args))
         .or_else(|| board::call(env, name, &args))

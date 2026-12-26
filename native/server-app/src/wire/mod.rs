@@ -39,6 +39,7 @@ mod relay;
 mod remote_agents;
 pub mod restart;
 mod review;
+mod review_ci;
 pub(crate) mod shared;
 #[cfg(test)]
 mod switch_on_tests;

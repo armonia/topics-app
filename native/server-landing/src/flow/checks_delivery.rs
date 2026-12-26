@@ -288,7 +288,9 @@ impl Flow {
                 continue;
             }
             // Counted before it restarts, but a round that was only waiting on GitHub costs nothing.
-            let wait_only = entry.commit.as_deref().is_some_and(|c| !c.is_empty() && self.awaiting_ci_on(&entry.task_id, c));
+            // Same for a board with no commands, whose whole round is that wait.
+            let wait_only = entry.commit.as_deref().is_some_and(|c| !c.is_empty() && self.awaiting_ci_on(&entry.task_id, c))
+                || self.with_store(|db| db.query_row("SELECT review_wait_key LIKE 'pr:%' FROM tasks WHERE id = ?1", [&entry.task_id], |r| r.get::<_, Option<bool>>(0)).ok().flatten() == Some(true));
             let round = if wait_only { 0 } else { self.with_store(|db| bump_pending_delivery_round(db, &entry.task_id)) };
             if round > MAX_DELIVERY_ROUNDS {
                 self.give_up_on_delivery(&entry.task_id, round);

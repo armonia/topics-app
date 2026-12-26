@@ -122,7 +122,8 @@ fn run_checks_gate(env: &Env, task_id: &str, project_id: &str, leg_ms: &Value) -
     let leg_ms = leg_ms.as_u64().unwrap_or(0);
     let desk = env.app.services.find::<LandingDesk>();
     match desk.map_or_else(|| Err("not wired: server-landing::LandingDesk".to_string()), |desk| desk.run_checks_gate(task_id, project_id, leg_ms, false)) {
-        Ok(None) => Ok(Value::Null),
+        // No round of checks: the pull request CI is what holds the door.
+        Ok(None) => Ok(super::entry_ci::gate(env, task_id, project_id)),
         Ok(Some(ChecksLeg::Pending)) => Ok(json!({ "pending": true })),
         Ok(Some(ChecksLeg::Interrupted(_))) => Ok(json!({ "interrupted": true })),
         Ok(Some(ChecksLeg::Verdict(v))) => Ok(json!({ "ok": v.ok, "comment": v.comment })),
