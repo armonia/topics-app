@@ -1396,7 +1396,7 @@ pub(crate) fn tasks_router(call: &mut Call) -> Routed {
             "GET" => match proven_session(call, &key)? {
                 Ok(session) => match call.get(task_id, Some(&session.project_id))? {
                     Some(got) => ok(got),
-                    None => task_not_found(),
+                    None => crate::other_board::answer_missing_card(call, task_id),
                 },
                 Err(refusal) => Ok(Some(refusal)),
             },

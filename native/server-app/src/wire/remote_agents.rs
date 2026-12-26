@@ -40,7 +40,7 @@ use topics_server_core::{dirs, js, Ctx, Reply};
 use topics_server_db::{notification_log::update_notification_by_dedupe_key, SystemEnv};
 use topics_server_fleet::machine::store::MachineStore;
 use topics_server_fleet::ports::machine::CpuGate;
-use topics_server_metering::money::cloud::{cloud_launch_accounts, cloud_seats, CloudPaceBrake, CloudSeat};
+use topics_server_metering::money::cloud::{cloud_launch_accounts, cloud_seats, paced_slots, CloudPaceBrake, CloudSeat};
 use topics_server_metering::money::history::{usage_history_file, ReadingsCache};
 use topics_server_metering::money::hub_budget::HubBudget;
 use topics_server_metering::money::ports::{CloudAccountRow as PaceRow, DeviceClock};
@@ -410,13 +410,22 @@ pub(crate) fn cloud_capacity_input(app: &Arc<App>) -> Option<CloudCapacityInput>
     let env = lane.logins.env();
     let dirs = env.cloud_config_dirs().len();
     let switcher = if dirs > 0 { SwitcherAccounts::new(switcher_accounts_dir(&env.home), log()).list().len() } else { 0 };
-    let pace = lock(&lane.brake).current(js::now_ms() as f64);
+    let now = js::now_ms() as f64;
+    let (pace, limit) = {
+        let mut brake = lock(&lane.brake);
+        (brake.current(now), brake.session_limit(now))
+    };
+    let (measured_slots, slots_reason) = paced_slots(
+        lane.node.slots().slots().and_then(|s| i64::try_from(s).ok()),
+        lane.node.slots().snapshot().reason,
+        limit.as_ref(),
+    );
     Some(CloudCapacityInput {
         live_sessions: i64::from(lane.node.live_count()),
         accounts: lane.rotation.as_ref().map(|r| r.rows(&|a| lane.node.live_count_of(a))),
         quota_left: lane.logins.cloud_quota_left(),
-        measured_slots: lane.node.slots().slots().and_then(|s| i64::try_from(s).ok()),
-        slots_reason: lane.node.slots().snapshot().reason,
+        measured_slots,
+        slots_reason,
         pace: pace
             .map(|p| p.accounts)
             .unwrap_or_default()

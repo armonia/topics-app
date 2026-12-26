@@ -35,7 +35,13 @@ pub(crate) fn git_env(cwd: &str, args: &[&str], env: &[(&str, String)]) -> Git {
         stdin: None,
     };
     match exec::run(&argv, run, GIT_TIMEOUT) {
-        Ok(out) => Git { ok: out.ok(), stdout: out.stdout.trim().to_owned(), stderr: out.stderr.trim().to_owned() },
+        // NUL-separated output is raw data: trimming it would eat the leading
+        // space of the first file name, and the restore would miss that file.
+        Ok(out) => {
+            let ok = out.ok();
+            let stdout = if args.contains(&"-z") { out.stdout } else { out.stdout.trim().to_owned() };
+            Git { ok, stdout, stderr: out.stderr.trim().to_owned() }
+        }
         Err(e) => failed(format!("cannot start git: {e}")),
     }
 }

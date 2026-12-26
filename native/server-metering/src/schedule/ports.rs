@@ -164,6 +164,10 @@ pub struct CronCliError {
 pub trait ScheduleRouteHost: Send + Sync {
     /// `isVerifiedPerson(req, db)`.
     fn verified_person(&self) -> bool;
+    /// `resolveRequestSigner(req, db).author`; `None` when the transport cannot tell.
+    fn author(&self) -> Option<String> {
+        None
+    }
     /// `personOnlyBody(what)` of `server/lib/person-signature.ts`.
     fn person_only_body(&self, what: &str) -> Value;
     /// Every model id the providers list; empty means nothing can be checked.

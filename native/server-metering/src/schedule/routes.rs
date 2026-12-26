@@ -137,8 +137,13 @@ impl ScheduledJobsRouter<'_> {
                 }
                 "POST" => {
                     let mut input = req.object();
+                    // Who the request is from wins over what its body declares.
+                    if let Some(author) = self.host.author() {
+                        input.insert("createdBy".into(), json!(author));
+                    }
                     // What nobody verified is born off.
                     if !self.host.verified_person() {
+                        self.jobs.check_start_without_person(&input)?;
                         input.insert("enabled".into(), json!(false));
                     }
                     self.check_model(&input)?;

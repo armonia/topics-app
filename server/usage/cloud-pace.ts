@@ -2,9 +2,11 @@
  * THE CLOUD'S SPENDING PACE (card 5837be63): the cloud spends an account's
  * week as fast as cards arrive, so the account runs dry days before its reset.
  *
- * Per account: what is left of the week is spread up to the FIRST reset of
- * another account (when that one renews, the pool has fresh quota again), and
- * the rate it actually burns over the last hours is compared with that.
+ * THE PACE IS OF THE ACCOUNTS TOGETHER (`poolShares`): the highest steady burn that
+ * never empties their total before the renewals to come, spending first what
+ * expires first. Each account gets a share of it, and the rate it actually burns
+ * over the last hours is compared with that share. The same total, over what one
+ * session burns, is how many sessions the cloud takes now (`CloudSessionLimit`).
  *
  * WHICH ACCOUNT takes a session is decided at every launch, over all of them
  * (`chooseCloudSeats`): the one with the most weekly quota per hour left to its
@@ -33,17 +35,22 @@ export const PACE_BYPASS_PRIORITY = 3;
 export const YOUNG_SESSION_MS = 30 * 60_000;
 /** An account that reports no weekly reset has its whole window ahead. */
 const WEEK_HOURS = 168;
+/** Weekly points an hour one session is priced at while nothing measures it: on the dear side. */
+export const PRUDENT_SESSION_COST = 1;
+/**
+ * A measure outside these bounds says more about who else spends the account (or about sessions that
+ * ended inside the window) than about one session.
+ */
+const SESSION_COST_BOUNDS = [0.25, 3] as const;
 
 export interface AccountPace {
   account: string;
   usedPct: number;
   /** Points an hour burnt over the window; 0 when the history is too short to say. */
   ratePerHour: number;
-  /** Points an hour that make what is left last to the pace horizon. */
+  /** This account's share, in points an hour, of what the accounts together may burn. */
   allowedPerHour: number;
   resetsAtMs: number | null;
-  /** The instant the left quota must last until (first reset of another account, else its own). */
-  horizonMs: number | null;
   over: boolean;
   /** When an over account is back under pace at the latest, if it burns nothing more; null when not over. */
   reopensAtMs: number | null;
@@ -77,20 +84,80 @@ function windowBurn(samples: QuotaHistorySample[], key: string, nowMs: number): 
   return { points: last.v - first.v, fromMs: first.t * 1000, hours };
 }
 
-/** One account against its own renewal and the first renewal of another: the horizon, and whether it burns past it. */
-function judgePace(usedPct: number, burn: AccountPace["burn"], resetsAtMs: number | null, otherResets: number[], nowMs: number) {
-  const upcoming = otherResets.filter((r) => r > nowMs);
-  const nextOther = upcoming.length ? Math.min(...upcoming) : null;
-  const horizon = resetsAtMs === null ? nextOther : nextOther === null ? resetsAtMs : Math.min(resetsAtMs, nextOther);
-  const left = Math.max(0, 100 - usedPct);
-  const hours = horizon === null ? null : Math.max(1, (horizon - nowMs) / HOUR_MS);
-  const allowed = hours === null ? Number.POSITIVE_INFINITY : left / hours;
+/** One account of the pool, as the pace counts it. */
+interface PoolAccount {
+  account: string;
+  usedPct: number;
+  resetsAtMs: number | null;
+  /** It may take a session now; otherwise its quota still counts as supply to come. */
+  canSpend: boolean;
+}
+
+/**
+ * Burns `rate` points an hour from now to the last first renewal, always from the quota that expires
+ * first; each renewal brings a fresh week. Returns what was drawn from each account before it renews,
+ * or null when the total runs out on the way.
+ */
+function drain(week: { left: number; endsAt: number }[], rate: number): number[] | null {
+  const buckets = week.map((w, i) => ({ ...w, of: i }));
+  const drawn = week.map(() => 0);
+  let t = 0;
+  for (const next of [...buckets].sort((a, b) => a.endsAt - b.endsAt)) {
+    let need = rate * (next.endsAt - t);
+    for (const b of [...buckets].sort((x, y) => x.endsAt - y.endsAt)) {
+      const take = Math.min(need, b.left);
+      b.left -= take;
+      need -= take;
+      if (b.of >= 0) drawn[b.of]! += take;
+    }
+    if (need > 1e-9) return null;
+    t = next.endsAt;
+    Object.assign(buckets[next.of]!, { left: 100, endsAt: t + WEEK_HOURS, of: -1 });
+  }
+  return drawn;
+}
+
+/**
+ * What each account may burn now, in points an hour. The total is the highest steady rate `drain`
+ * sustains, handed out to who expires first; on top of it, what would be lost at an account's renewal
+ * is free to use before it.
+ */
+function poolShares(pool: PoolAccount[], nowMs: number): Map<string, number> {
+  const week = pool.map((a) => ({
+    left: Math.max(0, 100 - a.usedPct),
+    endsAt: a.resetsAtMs !== null && a.resetsAtMs > nowMs ? Math.max(1, (a.resetsAtMs - nowMs) / HOUR_MS) : WEEK_HOURS,
+  }));
+  let rate = 0;
+  let tooMuch = 100 * pool.length + 1;
+  for (let i = 0; i < 50; i++) {
+    const mid = (rate + tooMuch) / 2;
+    if (drain(week, mid)) rate = mid; else tooMuch = mid;
+  }
+  const drawn = drain(week, rate) ?? week.map(() => 0);
+  const caps = week.map((w) => w.left / w.endsAt);
+  const shares = new Map(pool.map((a, i) => [a.account, caps[i]!]));
+  // The part of the rate no quota of today covers: it rests on a renewal to come.
+  let unbacked = Math.max(0, rate - caps.reduce((sum, c) => sum + c, 0));
+  let budget = rate;
+  const spenders = pool.map((_, i) => i).filter((i) => pool[i]!.canSpend).sort((a, b) => week[a]!.endsAt - week[b]!.endsAt);
+  for (const i of spenders) {
+    const base = Math.min(budget, caps[i]!);
+    budget -= base;
+    const wasted = Math.max(0, week[i]!.left - drawn[i]!);
+    shares.set(pool[i]!.account, Math.min(caps[i]!, base + wasted / week[i]!.endsAt) + unbacked);
+    unbacked = 0;
+  }
+  return shares;
+}
+
+/** One account's burn against its share. */
+function judgePace(burn: AccountPace["burn"], resetsAtMs: number | null, allowed: number, nowMs: number) {
   const rate = burn ? burn.points / burn.hours : 0;
-  const over = hours !== null && rate > allowed + PACE_SLACK;
+  const over = rate > allowed + PACE_SLACK;
   return {
     ratePerHour: Math.round(rate * 10) / 10,
-    allowedPerHour: Number.isFinite(allowed) ? Math.round(allowed * 10) / 10 : 0,
-    resetsAtMs, horizonMs: horizon, over,
+    allowedPerHour: Math.round(allowed * 10) / 10,
+    resetsAtMs, over,
     // With no further burn the average since the window's first reading falls to the allowed one; past the window it is zero.
     reopensAtMs: over && burn ? Math.min(nowMs + PACE_WINDOW_HOURS * HOUR_MS, burn.fromMs + (burn.points / (allowed + PACE_SLACK)) * HOUR_MS) : null,
   };
@@ -99,14 +166,14 @@ function judgePace(usedPct: number, burn: AccountPace["burn"], resetsAtMs: numbe
 export function cloudPace(samples: QuotaHistorySample[], nowMs: number): CloudPace {
   const weeks = accountsFromHistory(samples, nowMs);
   const readings = latestReadings(samples).filter((r) => r.provider === "claude" && r.week && nowMs - r.week.t * 1000 <= MAX_READING_AGE_MS); // same filter as accountsFromHistory: rows and weeks line up by index
-  const rows: AccountPace[] = readings.map((r, i) => {
-    const week = weeks[i]!;
-    const others = weeks.flatMap((w, j) => (j !== i && w.resetsAtMs !== null ? [w.resetsAtMs] : []));
-    const burn = windowBurn(samples, `claude|${r.account}|7d`, nowMs);
-    return { account: r.account, usedPct: week.usedPct, burn, ...judgePace(week.usedPct, burn, week.resetsAtMs, others, nowMs) };
-  });
   // A reading nobody refreshed lately is an account the sampler no longer follows: it must not lead.
   const fresh = new Set(readings.filter((r) => r.week!.t >= nowMs / 1000 - STALE_READING_HOURS * 3600).map((r) => r.account));
+  const shares = poolShares(readings.map((r, i) => ({ account: r.account, ...weeks[i]!, canSpend: fresh.has(r.account) && weeks[i]!.usedPct < 100 })), nowMs);
+  const rows: AccountPace[] = readings.map((r, i) => {
+    const week = weeks[i]!;
+    const burn = windowBurn(samples, `claude|${r.account}|7d`, nowMs);
+    return { account: r.account, usedPct: week.usedPct, burn, ...judgePace(burn, week.resetsAtMs, shares.get(r.account)!, nowMs) };
+  });
   const open = rows.filter((r) => r.usedPct < 100 && fresh.has(r.account));
   const lead = [...open].sort((a, b) => a.usedPct - b.usedPct)[0] ?? null;
   return { accounts: rows, open, lead, over: lead?.over ?? false };
@@ -119,7 +186,7 @@ export interface CloudSeat {
   /** The key its history readings carry. */
   account: string;
   /** Why it cannot open a session at all (spent window, refused, not linked), and until when. */
-  blocked: { why: string; untilMs: number | null; repo?: boolean; unpaid?: boolean } | null;
+  blocked: { why: string; untilMs: number | null; repo?: boolean; unpaid?: boolean; unlinked?: boolean } | null;
   /** Sessions alive on it, launches in flight included; `young` are those the burn rate cannot show yet. */
   live: number;
   young: number;
@@ -135,6 +202,17 @@ export interface CloudChoice {
   over: string[];
   /** Every account that may not take a session, with why and when it may again. */
   held: { account: string; why: string; reopensAtMs: number | null }[];
+  /** How many sessions the accounts together hold now; null when no account's quota is known. */
+  limit: CloudSessionLimit | null;
+}
+
+/** The sessions the cloud accepts now, as the pace of all the accounts sets them. */
+export interface CloudSessionLimit {
+  sessions: number;
+  /** Sessions alive now, launches in flight included. */
+  live: number;
+  /** Why that number, in words a person reads. */
+  reason: string;
 }
 
 /**
@@ -154,6 +232,7 @@ export function cloudSeats(
     name: r.account,
     account: r.label ?? r.account,
     blocked: r.state === "ok" ? repoBlock(r.account) : r.state === "billing" ? { why: "abbonamento non pagato o disdetto", untilMs: null, unpaid: true } : { // allow-italian: text a person reads
+      ...(r.state === "github" ? { unlinked: true } : {}),
       why: r.state === "github" ? "GitHub non collegato" // allow-italian: text a person reads
         : r.state === "refused" ? "avvio rifiutato" // allow-italian: text a person reads
           : (r.fiveHour ?? 0) >= ACCOUNT_QUOTA_THRESHOLD ? "quota di 5 ore esaurita" // allow-italian: text a person reads
@@ -167,30 +246,69 @@ export function cloudSeats(
 }
 
 /**
- * The open rows, judged again with the renewals the accounts' own tokens just read: the history rarely
- * carries them, and one deduced from a past drop can be days off.
+ * The open rows, judged again over the rotation's accounts, with what their own tokens just read: the
+ * history rarely carries the renewals, and one deduced from a past drop can be days off. `shares` also
+ * covers the accounts the history never sampled.
  */
-function rowsWithReadResets(pace: CloudPace | null, seats: CloudSeat[], nowMs: number): Map<string, AccountPace> {
-  const resets = new Map<string, number>();
-  for (const a of pace?.accounts ?? []) if (a.resetsAtMs !== null) resets.set(a.account, a.resetsAtMs);
-  for (const s of seats) if (s.weekResetsAtMs !== null && s.weekResetsAtMs > nowMs) resets.set(s.account, s.weekResetsAtMs);
-  // An unpaid account renews nothing: its date must not shorten the others' horizon and open the brake.
-  for (const s of seats) if (s.blocked?.unpaid) resets.delete(s.account);
-  return new Map((pace?.open ?? []).map((a) => {
-    const others = [...resets].filter(([account]) => account !== a.account).map(([, at]) => at);
-    return [a.account, { ...a, ...judgePace(a.usedPct, a.burn, resets.get(a.account) ?? null, others, nowMs) }];
+function rowsWithReadResets(pace: CloudPace | null, seats: CloudSeat[], nowMs: number): { rows: Map<string, AccountPace>; shares: Map<string, number>; pool: PoolAccount[] } {
+  const history = new Map((pace?.accounts ?? []).map((a) => [a.account, a]));
+  // An account that cannot open a session at all (unpaid, not linked) is no supply and renews nothing for the cloud.
+  const pool: PoolAccount[] = seats.filter((s) => !s.blocked?.unpaid && !s.blocked?.unlinked).flatMap((s) => {
+    const past = history.get(s.account);
+    if (!past && s.sevenDay === null) return [];
+    const usedPct = Math.max(past?.usedPct ?? 0, s.sevenDay ?? 0);
+    const resetsAtMs = s.weekResetsAtMs !== null && s.weekResetsAtMs > nowMs ? s.weekResetsAtMs : past?.resetsAtMs ?? null;
+    return [{ account: s.account, usedPct, resetsAtMs, canSpend: !s.blocked && usedPct < 100 }];
+  });
+  const shares = poolShares(pool, nowMs);
+  const inPool = new Map(pool.map((a) => [a.account, a]));
+  const rows = new Map((pace?.open ?? []).flatMap((a) => {
+    const now = inPool.get(a.account);
+    return now ? [[a.account, { ...a, ...judgePace(a.burn, now.resetsAtMs, shares.get(a.account)!, nowMs) }] as const] : [];
   }));
+  return { rows, shares, pool };
 }
 
 /**
- * Who takes the next session. Room = weekly points left per hour to the account's own renewal, over the
- * sessions already alive on it plus one (ties keep the rotation's order, i.e. its priority). An account
+ * The sessions the accounts' pace holds together: what they may all burn (a full 5-hour window included,
+ * its sessions are still alive), over what one session burns. At least one while there is something to spend: the per-account pace stops it in time.
+ */
+function sessionLimit(rows: Map<string, AccountPace>, pool: PoolAccount[], seats: CloudSeat[], nowMs: number): CloudSessionLimit | null {
+  if (!pool.some((a) => a.canSpend)) return null;
+  const total = [...poolShares(pool.map((a) => ({ ...a, canSpend: true })), nowMs).values()].reduce((sum, share) => sum + share, 0);
+  let burnt = 0;
+  let burners = 0;
+  for (const s of seats) {
+    const rate = rows.get(s.account)?.ratePerHour ?? 0;
+    const old = s.live - s.young;
+    if (old > 0 && rate > 0) { burnt += rate; burners += old; }
+  }
+  const cost = burners ? Math.min(SESSION_COST_BOUNDS[1], Math.max(SESSION_COST_BOUNDS[0], burnt / burners)) : PRUDENT_SESSION_COST;
+  const sessions = total > 0 ? Math.max(1, Math.floor(total / cost + 1e-6)) : 0;
+  const round = (n: number) => Math.round(n * 10) / 10;
+  const reason = `il ritmo regge ${sessions} sessioni: ${round(total)} punti all'ora su tutti gli account, ${round(cost)} a sessione (${burners ? "misurati" : "valore prudente"})`; // allow-italian: text a person reads
+  return { sessions, live: seats.reduce((sum, s) => sum + s.live, 0), reason };
+}
+
+/** The cloud row's seats and their reason, once the pace has had its say over the measured ones. */
+export function pacedSlots(measured: number | null, measuredReason: string | null, limit: CloudSessionLimit | null): { slots: number | null; reason: string | null } {
+  if (!limit || (measured !== null && measured < limit.sessions)) return { slots: measured, reason: measuredReason };
+  return { slots: limit.sessions, reason: limit.reason };
+}
+
+/** Whether the accounts' pace takes no further session. */
+const isFull = (limit: CloudSessionLimit | null): boolean => limit !== null && limit.live >= limit.sessions;
+
+/**
+ * Who takes the next session. Room = the account's share of the pool's pace (so who expires first goes
+ * first), over the sessions already alive on it plus one; then weekly points left per hour to its own
+ * renewal, then the rotation's order, i.e. its priority. An account
  * over its pace takes none; one whose young sessions would push it over takes none either. An account
  * whose pace cannot be judged (history stopped, or never sampled) is usable, after the judged ones: first
  * those whose usage was just read, last those nobody can read.
  */
 export function chooseCloudSeats(pace: CloudPace | null, seats: CloudSeat[], nowMs: number): CloudChoice {
-  const rows = rowsWithReadResets(pace, seats, nowMs);
+  const { rows, shares, pool } = rowsWithReadResets(pace, seats, nowMs);
   // What one session burns in an hour: the cheapest observed, so the projection holds only what clearly will not fit.
   const costs = seats.flatMap((s) => {
     const rate = rows.get(s.account)?.ratePerHour ?? 0;
@@ -206,21 +324,23 @@ export function chooseCloudSeats(pace: CloudPace | null, seats: CloudSeat[], now
     const reset = seat.weekResetsAtMs ?? row?.resetsAtMs;
     const hours = reset && reset > nowMs ? Math.max(1, (reset - nowMs) / HOUR_MS) : WEEK_HOURS;
     const room = known ? Math.max(0, 100 - used) / hours / (1 + seat.live) : 0;
+    const share = known ? (shares.get(seat.account) ?? 0) / (1 + seat.live) : 0;
     let why: string | null = null;
     let reopensAtMs: number | null = null;
     if (row?.over) {
       why = `sopra il ritmo (brucia ${row.ratePerHour} punti all'ora, ne può spendere ${row.allowedPerHour})`; // allow-italian: text a person reads
       reopensAtMs = row.reopensAtMs;
-    } else if (row && row.horizonMs !== null && cost !== null && seat.young > 0 && row.ratePerHour + (seat.young + 1) * cost > row.allowedPerHour + PACE_SLACK) {
+    } else if (row && cost !== null && seat.young > 0 && row.ratePerHour + (seat.young + 1) * cost > row.allowedPerHour + PACE_SLACK) {
       why = `al limite del ritmo con ${seat.young} sessioni appena partite`; // allow-italian: text a person reads
       reopensAtMs = nowMs + YOUNG_SESSION_MS;
     }
-    return { seat, known, room, why, reopensAtMs };
-  }).sort((a, b) => b.known - a.known || b.room - a.room);
+    return { seat, known, share, room, why, reopensAtMs };
+  }).sort((a, b) => b.known - a.known || (Math.abs(b.share - a.share) > 1e-6 ? b.share - a.share : b.room - a.room));
   const shut = usable.filter((u) => u.why !== null);
   return {
     open: usable.filter((u) => u.why === null).map((u) => u.seat.name),
     over: shut.map((u) => u.seat.name),
+    limit: sessionLimit(rows, pool, seats, nowMs),
     held: [
       ...shut.map((u) => ({ account: u.seat.account, why: u.why!, reopensAtMs: u.reopensAtMs })),
       ...seats.filter((s) => s.blocked).map((s) => ({ account: s.account, why: s.blocked!.why, reopensAtMs: s.blocked!.unpaid ? null : s.blocked!.untilMs ?? s.weekResetsAtMs })),
@@ -231,7 +351,8 @@ export function chooseCloudSeats(pace: CloudPace | null, seats: CloudSeat[], now
 /** The accounts a launch of this card may try, best first; a card the brake lets through also gets the held ones, last. */
 export function cloudLaunchAccounts(pace: CloudPace | null, seats: CloudSeat[], priority: number | null | undefined, isClient = false, nowMs: number = Date.now()): string[] {
   const c = chooseCloudSeats(pace, seats, nowMs);
-  return isClient || paceBypass(priority) ? [...c.open, ...c.over] : c.open;
+  if (isClient || paceBypass(priority)) return [...c.open, ...c.over];
+  return isFull(c.limit) ? [] : c.open;
 }
 
 const clockLabel = (ms: number): string =>
@@ -245,7 +366,9 @@ export function cloudHoldReason(pace: CloudPace | null, seats: CloudSeat[], nowM
   const usable = seats.filter((s) => !s.blocked?.unpaid);
   if (usable.length > 0 && usable.every((s) => s.blocked?.repo)) return null;
   const c = chooseCloudSeats(pace, seats, nowMs);
-  if (c.open.length > 0) return null;
+  if (c.open.length > 0) {
+    return isFull(c.limit) ? `Il cloud aspetta: ${c.limit!.live} sessioni vive, ${c.limit!.reason}.` : null; // allow-italian: text a person reads
+  }
   const times = c.held.flatMap((h) => (h.reopensAtMs && h.reopensAtMs > nowMs ? [h.reopensAtMs] : []));
   const next = times.length ? ` Il primo si riapre entro ${clockLabel(Math.min(...times))}.` : ""; // allow-italian: text a person reads
   return `Il cloud aspetta, nessun account può partire adesso. ${c.held.map((h) => `${h.account}: ${h.why}`).join("; ")}.${next}`; // allow-italian: text a person reads
@@ -277,6 +400,12 @@ export function currentCloudPace(nowMs: number = Date.now()): CloudPace | null {
   if (cached && nowMs - cached.at < 60_000) return cached.pace;
   cached = { at: nowMs, pace: readCloudPace(nowMs) };
   return cached.pace;
+}
+
+/** The session limit of the accounts as they stand, for the cloud row; null without a rotation. */
+export function currentCloudSessionLimit(nowMs: number = Date.now()): CloudSessionLimit | null {
+  const seats = seatsNow(null);
+  return seats.length ? chooseCloudSeats(currentCloudPace(nowMs), seats, nowMs).limit : null;
 }
 
 let seatsNow: (slug: string | null) => CloudSeat[] = () => [];
