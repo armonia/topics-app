@@ -103,9 +103,9 @@ test.describe("Disk space, two machines", () => {
     const games = volume.locator('[data-testid="disk-use"][data-use="games"]');
     await games.getByRole("button").first().click();
     await games.getByTestId("disk-folder").first().getByRole("button").first().click();
-    const deepest = volume.getByTestId("disk-folder").filter({ hasText: "Library" }).last();
-    await expect(deepest).toContainText("150 GB");
-    await expect(deepest).toContainText("149 GB");
+    const leaf = volume.getByTestId("disk-folder").filter({ hasText: "Library" }).last();
+    await expect(leaf).toContainText("150 GB");
+    await expect(leaf).toContainText("149 GB");
     await expect(panel.getByTestId("disk-grown")).toContainText("e2e-disk-project");
     await expect(panel.getByTestId("disk-grown")).toContainText("+25 GB");
     await page.screenshot({ path: testInfo.outputPath("2-node.png") });
