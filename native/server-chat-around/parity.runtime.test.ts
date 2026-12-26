@@ -1,10 +1,9 @@
 /**
+ * @covers RUSTSRV-05
  * The runtime helpers in Rust against the Bun modules, on the same inputs.
  *
  *   cargo build --release --manifest-path native/server-chat-around/Cargo.toml
  *   bun test ./native/server-chat-around/parity.runtime.test.ts
- *
- * @covers RUSTSRV-01
  */
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";

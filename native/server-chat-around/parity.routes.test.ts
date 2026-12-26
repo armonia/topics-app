@@ -1,4 +1,5 @@
 /**
+ * @covers RUSTSRV-05
  * The routes and commands of `chat-around`: the Rust handlers against Bun's, on
  * the same inputs. Collaborators are replaced on both sides by the same `world`,
  * and both sides must call them in the same order with the same arguments.
@@ -6,8 +7,6 @@
  *
  *   cargo build --release --manifest-path native/server-chat-around/Cargo.toml
  *   bun test ./native/server-chat-around/parity.routes.test.ts
- *
- * @covers RUSTSRV-01
  */
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";

@@ -1,9 +1,8 @@
 /**
+ * @covers RUSTSRV-05
  * Group g1 of the shared crate, Rust against Bun: the same inputs into both.
  *
  *   bun test ./parity/g1.test.ts     (from native/server-shared)
- *
- * @covers RUSTSRV-01
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";

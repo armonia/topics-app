@@ -28,6 +28,8 @@ export interface RemoteChildSpawnInput {
   /** `git remote get-url origin` of `cwd`, or null when the repo has none yet. */
   originUrl: string | null;
   nodes: readonly ChildNodeCandidate[];
+  /** Why the parent may not start a child now, asked once a node would take it. Null = it may. */
+  refusal?: () => string | null;
   /** Called once, with the node picked, while the run is still starting. */
   holdSeat?: (machineId: string) => void;
   baseUrlOf: (machineId: string) => string | null;
@@ -63,7 +65,7 @@ export function nodeModelOf(model: string | null, available: readonly string[]):
 
 export type RemoteChildSpawnResult =
   | { ok: true; machineId: string; runId: string; branch: string }
-  | { ok: false; reason: string };
+  | { ok: false; reason: string; status?: number };
 
 /** Largest parent snapshot a child carries to a node (raw bytes, before base64): 64 MiB. */
 export const MAX_CHILD_BUNDLE_BYTES = 64 * 1024 * 1024;
@@ -114,6 +116,8 @@ export async function spawnRemoteChild(input: RemoteChildSpawnInput): Promise<Re
   if (!input.originUrl) return null;
   const node = pickNodeForChild(input.nodes);
   if (!node) return null;
+  const refused = input.refusal?.();
+  if (refused) return { ok: false, reason: refused, status: 429 };
   // Before the first await below: whoever picks next must see this seat taken (SUBAGENT-27).
   input.holdSeat?.(node.machineId);
   const branch = `topics-child-${input.id}`;

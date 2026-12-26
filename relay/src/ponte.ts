@@ -96,6 +96,34 @@ const SENZA_CORPO = new Set([101, 204, 205, 304]);
  *  far crescere. */
 const MAX_CORPO = 16 * 1024 * 1024;
 
+/**
+ * The largest slice one ranged GET asks the machine for.
+ *
+ * A player opens a video with `bytes=0-`, which asks for the whole file: above
+ * `MAX_CORPO` that answer is refused, and the clip never starts. HTTP allows a
+ * 206 shorter than what was asked, and the player requests the rest from there.
+ * Well below the ceiling because `SCADENZA_MS` covers the whole slice, and a
+ * slow uplink has to get it through in time.
+ */
+const MAX_RANGE_BYTES = 4 * 1024 * 1024;
+
+/**
+ * A `range` header narrowed to at most `max` bytes. Anything that already fits,
+ * or is not a single well-formed range, comes back as it was: judging it is the
+ * machine's job.
+ */
+function capRange(value: string, max: number): string {
+  const m = /^bytes=(\d*)-(\d*)$/.exec(value.trim());
+  if (!m) return value;
+  const [, first, last] = m;
+  // `-N`: the last N bytes.
+  if (!first) return Number(last) > max ? `bytes=-${max}` : value;
+  const start = Number(first);
+  const end = last ? Number(last) : Infinity;
+  if (!Number.isSafeInteger(start + max) || end - start < max) return value;
+  return `bytes=${start}-${start + max - 1}`;
+}
+
 /** Quante risposte possono essere in volo insieme. Una pagina apre decine di
  *  richieste in parallelo, quindi il tetto di serie del riassemblatore (64)
  *  sarebbe stretto proprio nel caso normale. */
@@ -195,6 +223,8 @@ export interface PonteOpts {
   max?: number;
   maxCorpo?: number;
   maxRisposta?: number;
+  /** Slice size for ranged GETs; never above the response ceiling. */
+  maxRangeBytes?: number;
   scadenzaMs?: number;
   /** Quanti socket vivi insieme. Abbassabile nei test: provare un tetto
    *  aprendo sedici socket è un test che nessuno legge. */
@@ -419,6 +449,7 @@ export function creaPonte(opts: PonteOpts) {
   const max = Math.min(opts.max ?? TUBO_BYTE_PER_FRAME, TUBO_BYTE_PER_FRAME);
   const maxCorpo = opts.maxCorpo ?? MAX_CORPO;
   const maxRisposta = opts.maxRisposta ?? MAX_CORPO;
+  const maxRangeBytes = Math.min(opts.maxRangeBytes ?? MAX_RANGE_BYTES, maxRisposta);
   const scadenzaMs = opts.scadenzaMs ?? SCADENZA_MS;
   const maxSocket = opts.maxSocket ?? MAX_SOCKET;
 
@@ -656,11 +687,12 @@ export function creaPonte(opts: PonteOpts) {
       // può vedere è la macchina, con le stesse regole della rete locale, e le
       // toglie lei quelle che non le spettano (`intestazioniRichiesta`).
       //
-      // UNA eccezione, e sta qui perché è l'unica cosa che la macchina non può
-      // decidere da sola: i cookie di un'ALTRA installazione. Di là non si
-      // distinguono dai propri (stesso nome, stessa origine), e girarglieli
-      // significherebbe mostrare a una macchina il gettone di sessione di
-      // un'altra. Vedi `soloCookieNostri`.
+      // Two exceptions. A `range` on a GET is narrowed to a slice that fits the
+      // response ceiling (see `MAX_RANGE_BYTES`), which only this end knows.
+      // And, the one the machine cannot decide on its own: the cookies of
+      // ANOTHER installation. Over there they look like its own (same name, same
+      // origin), and passing them on would show one machine the session token of
+      // another. See `soloCookieNostri`.
       const intestazioni: Intestazioni = [];
       for (const [n, v] of req.headers) {
         if (n === "cookie") {
@@ -668,7 +700,7 @@ export function creaPonte(opts: PonteOpts) {
           if (nostri !== null) intestazioni.push([n, nostri]);
           continue;
         }
-        intestazioni.push([n, v]);
+        intestazioni.push([n, n === "range" && req.method === "GET" ? capRange(v, maxRangeBytes) : v]);
       }
 
       // L'indirizzo VERO di chi ha bussato. Qui e' l'unico posto che lo sa: la

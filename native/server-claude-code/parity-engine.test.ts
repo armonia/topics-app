@@ -1,4 +1,5 @@
 /**
+ * @covers RUSTSRV-05
  * The `engine` area of the Rust port against Bun's `ClaudeCodeProvider`: both
  * run the same scenarios against the same scripted fake CLI, directly and
  * through the real ai-bridge daemon, and the handler calls, the argv and stdin
@@ -7,8 +8,6 @@
  *
  *   cargo build --manifest-path native/server-claude-code/Cargo.toml --bin driver_engine --bin topics-ai-bridge
  *   bun test ./native/server-claude-code/parity-engine.test.ts
- *
- * @covers RUSTSRV-01
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
