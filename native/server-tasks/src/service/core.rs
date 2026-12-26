@@ -6,6 +6,7 @@
 #![allow(dead_code)]
 
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::Arc;
 
 use serde_json::{Map, Value};
@@ -48,11 +49,36 @@ pub(crate) fn child_agent_coming() -> String {
     ACTIVE_DISPATCH_STATES.map(|s| format!("'{s}'")).join(", ")
 }
 
+/// FNV-1a. A board looks a column up by name tens of thousands of times, and the
+/// names are the schema's own: nothing here needs the hash that resists an attacker.
+#[derive(Clone)]
+struct ColumnHash(u64);
+
+impl Default for ColumnHash {
+    fn default() -> Self {
+        Self(0xcbf2_9ce4_8422_2325)
+    }
+}
+
+impl Hasher for ColumnHash {
+    fn write(&mut self, bytes: &[u8]) {
+        for byte in bytes {
+            self.0 = (self.0 ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
+type Columns = HashMap<String, usize, BuildHasherDefault<ColumnHash>>;
+
 /// One row as `SELECT *` gives it to Bun. The column names are stored once for
 /// the whole answer: a board is thousands of rows of more than a hundred columns.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Row {
-    columns: Arc<HashMap<String, usize>>,
+    columns: Arc<Columns>,
     values: Vec<Value>,
 }
 
@@ -77,7 +103,7 @@ impl Row {
 pub(crate) fn rows(db: &Connection, sql: &str, params: &[&dyn ToSql]) -> topics_server_core::rusqlite::Result<Vec<Row>> {
     let mut statement = db.prepare(sql)?;
     // Of two columns with one name the last wins, as in Bun.
-    let columns: Arc<HashMap<String, usize>> = Arc::new(statement.column_names().enumerate().map(|(i, name)| (name.to_string(), i)).collect());
+    let columns: Arc<Columns> = Arc::new(statement.column_names().enumerate().map(|(i, name)| (name.to_string(), i)).collect());
     let width = statement.column_count();
     let mut answered = statement.query(params_from_iter(params.iter()))?;
     let mut out = Vec::new();
