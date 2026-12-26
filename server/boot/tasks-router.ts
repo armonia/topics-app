@@ -13,7 +13,7 @@ import { pushMainToOrigin } from "../services/main-on-origin";
 import { CI_BASE_BRANCH, awaitCiEvidence, githubPort, spawnCapped } from "../services/ci-evidence";
 import { supersedeEarlierRounds } from "../services/ci-supersede";
 import { defaultRunGit, worktreeDirtProbe, worktreeRealDirt } from "../services/task-automerge";
-import { branchInMain, commitInMain, releasedDeliverySafe } from "./released-delivery";
+import { attemptsLeftNothing, branchInMain, commitInMain, releasedDeliverySafe } from "./released-delivery";
 import { listRepoWorktrees } from "../services/worktree-owner";
 import { folderTrash } from "../services/topics-trash";
 import { killAgentProcessTree } from "../lib/kill-agent-tree";
@@ -220,6 +220,11 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
         branchIsMerged: (b) => branchInMain(repo as string, b),
         listWorktrees: () => listRepoWorktrees(defaultRunGit, repo as string),
         dirtProbe: (p) => worktreeDirtProbe(p),
+        nothingToDeliver: () => attemptsLeftNothing({
+          db: ctx.db,
+          worktreeExists: (id) => !!ctx.worktreeStore.get(id),
+          localMachineId: () => ctx.machineStore.upsertLocal().id,
+        }, taskId),
       });
     },
     // Post-landing reap guard: the branch's state relative to main read by
