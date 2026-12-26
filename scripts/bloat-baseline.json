@@ -295,7 +295,7 @@
   "min_clone_lines": 20,
   "duplicated_lines": 706,
   "clone_groups": 26,
-  "max_over_files": 237,
+  "max_over_files": 236,
   "files": {
     "client/src/App.tsx": 1140,
 
@@ -605,8 +605,6 @@
     "native/server-worktrees/tests/cleanup.rs": 1123,
 
     "playwright.config.ts": 1019,
-
-    "native/turn-host/src/rm_guard.rs": 819,
 
     "relay/ponte-ws.test.ts": 969,
 
@@ -1156,11 +1154,6 @@
 
     "native/server-native-agent/src/access/auth.rs": {
       "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-
-    "native/turn-host/src/rm_guard.rs": {
-      "why": "2026-12-26: main's command guards, ported to the Rust server on this branch, took it to 819 lines; splitting the guard is its own change, after the switch.",
       "expires": "2027-02-28"
     },
 
