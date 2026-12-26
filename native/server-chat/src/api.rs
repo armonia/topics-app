@@ -105,7 +105,7 @@ pub use crate::external::topic_changes::{compute_topic_changes, resolve_topic_ch
 pub use crate::external::transcript_keeper::{keep_live_transcripts, restore_swept_transcript};
 
 // Self-check, session settings and consumption, agent prompt.
-pub use crate::checks::session_consumption::SessionConsumptionService;
+pub use crate::checks::session_consumption::{ConsumptionReading, SessionConsumptionService};
 pub use crate::checks::topics_agent_prompt::topics_agent_system_prompt;
 pub use crate::checks::topics_check;
 pub use crate::checks::topics_check_cures::Cures;

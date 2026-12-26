@@ -955,7 +955,7 @@
     },
 
     "client/src/components/Shared/CommandPalette.tsx": {
-      "why": "2026-12-26: main split this file after the point topics/rust-port took it in, so the base has no entry for it. Goes away when the port merges main.",
+      "why": "2026-12-26: main deleted this file (#5615, the palette is client/src/ui/shell/CommandPalette.tsx) and the Rust port branch still holds it, so it reads as a new entry against main; drop when the branch takes main in.",
       "expires": "2027-02-28"
     },
 
@@ -1189,11 +1189,6 @@
       "expires": "2027-02-28"
     },
 
-    "native/server-metering/src/money/cloud.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-
     "native/server-native-agent/parity-engine.test.ts": {
       "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
       "expires": "2027-02-28"
@@ -1201,6 +1196,11 @@
 
     "native/server-native-agent/src/access/auth.rs": {
       "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+
+    "native/turn-host/src/rm_guard.rs": {
+      "why": "2026-12-26: main's command guards, ported to the Rust server on this branch, took it to 819 lines; splitting the guard is its own change, after the switch.",
       "expires": "2027-02-28"
     },
 
