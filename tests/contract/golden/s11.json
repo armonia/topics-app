@@ -2484,6 +2484,7 @@
   },
   "body": {
    "question": {
+    "class": "visual",
     "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
     "id": "<uuid>",
     "options": [
@@ -2509,6 +2510,7 @@
   "body": {
    "questions": [
     {
+     "class": "visual",
      "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
      "id": "<uuid>",
      "options": [
@@ -2535,6 +2537,7 @@
   "body": {
    "questions": [
     {
+     "class": "visual",
      "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
      "id": "<uuid>",
      "options": [

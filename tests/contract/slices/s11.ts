@@ -281,9 +281,9 @@ export function cases(target: Target, repo: string): Case[] {
     seed("panel", "main", "assistant", "", 10, {
       toolCalls: [{ id: "contract-ask", name: "mcp__topics__ask_user_question", args: { questions: [{ question: "Go on?" }] }, status: "waiting_for_input" }],
     }),
-    at("ask the person, one leg", "POST", sessionPath("main", "/ask-user"), { questions: [{ question: "Go on?" }], legMs: 100 }),
+    at("ask the person, one leg", "POST", sessionPath("main", "/ask-user"), { questions: [{ question: "Go on?", class: "decision" }], legMs: 100 }),
     at("answer the question", "POST", "/api/chat/tool-response", () => ({ sessionKey: id("mainKey"), toolCallId: "contract-ask", response: { kind: "questions", answers: { "Go on?": "yes" } } })),
-    at("the next leg has the answer", "POST", sessionPath("main", "/ask-user"), { questions: [{ question: "Go on?" }], legMs: 100 }),
+    at("the next leg has the answer", "POST", sessionPath("main", "/ask-user"), { questions: [{ question: "Go on?", class: "decision" }], legMs: 100 }),
     at("ask without questions", "POST", sessionPath("main", "/ask-user"), {}),
     at("tool response without its fields", "POST", "/api/chat/tool-response", {}),
     at("ask a permission, one leg", "POST", sessionPath("main", "/permission"), { toolName: "ContractTool", toolUseId: "contract-use", legMs: 100 }),
@@ -350,7 +350,7 @@ export function cases(target: Target, repo: string): Case[] {
     // --- Open questions ---
     at("open questions of a chat, none", "GET", topicPath("main", "/open-questions")),
     at("open questions of no chat", "GET", `/api/topics/${NOBODY}/open-questions`),
-    at("pin a question", "POST", sessionPath("main", "/open-questions"), { question: "Which colour?", options: ["red", "blue"] }, { keep: keep("qid", (b) => b.question.id) }),
+    at("pin a question", "POST", sessionPath("main", "/open-questions"), { question: "Which colour?", class: "visual", options: ["red", "blue"] }, { keep: keep("qid", (b) => b.question.id) }),
     at("open questions of the session", "GET", sessionPath("main", "/open-questions")),
     at("open questions of the chat", "GET", topicPath("main", "/open-questions")),
     at("pin an empty question", "POST", sessionPath("main", "/open-questions"), {}),
