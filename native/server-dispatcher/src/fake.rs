@@ -600,6 +600,9 @@ impl TaskStore for Fake {
     fn project_paused(&self, project_id: Option<&str>) -> PortResult<bool> {
         Ok(self.rule("projectPaused", json!([project_id])).and_then(|v| v.as_bool()) == Some(true))
     }
+    fn chain_heal(&self, _busy: &dyn Fn(&str) -> bool) -> PortResult<Value> {
+        Ok(self.rule("chainHeal", json!([])).unwrap_or(Value::Null))
+    }
     fn sweep_machine_waited_out(&self, _eligible: &dyn Fn(&str) -> bool) -> PortResult<Vec<Value>> {
         Ok(Vec::new())
     }

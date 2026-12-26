@@ -532,11 +532,29 @@ impl Engine {
             "rientro delle card fermate dalla macchina fallito", // allow-italian: operator log line
         );
         self.sweep_stuck();
+        self.heal_chain();
         announce(
             self.ports.sweep_unresolved_project_parked(&|project_id| on(project_id) && self.ports.resolve_project(project_id).is_some()),
             &|id| format!("cartella del progetto di nuovo trovata: {id} rimessa in coda"), // allow-italian: operator log line
             "rientro delle card senza cartella fallito", // allow-italian: operator log line
         );
+    }
+
+    /// No card stays still without a reason, and a freed one queues by itself.
+    fn heal_chain(self: &Rc<Self>) {
+        let healed = match self.ports.chain_heal(&|id| self.is_ours(id)) {
+            Ok(healed) => healed,
+            Err(error) => return self.log_error("dependency chain heal failed", &error),
+        };
+        let list = |key: &str| healed.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
+        list("changed").iter().for_each(|t| self.emit(t));
+        for card in list("enterTodo") {
+            let (Some(project), Some(id)) = (text(&card, "projectId"), text(&card, "id")) else { continue };
+            if self.auto_dispatch(project) {
+                self.log(&format!("dependency chain: {id} enters the queue"));
+                self.on_enter_todo(project, id);
+            }
+        }
     }
 
     /// A card stuck for an hour with no reason gets one note, and leaves a machine that does not answer.

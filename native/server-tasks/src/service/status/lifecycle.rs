@@ -111,10 +111,10 @@ pub(crate) fn claim(svc: &TaskService, args: &Value) -> Result<Option<Task>> {
          dispatch_attempts = dispatch_attempts + 1, dispatch_error = NULL, dispatch_deferred_until = NULL, updated_at = ? \
          WHERE id = ? AND status = 'todo' AND assigned_topic_id IS NULL AND dispatch_attempts < ? \
          AND (dispatch_deferred_until IS NULL OR dispatch_deferred_until <= ?) AND scheduled_by IS NULL {} {} \
-         AND (blocked_by_task_id IS NULL OR EXISTS (SELECT 1 FROM tasks bk WHERE bk.id = tasks.blocked_by_task_id \
-         AND (bk.status = 'done' OR bk.archived = 1 OR (bk.status = 'review' AND bk.landing_state = 'landed'))))",
+         AND {}",
         svc.ports.mail_wait_hold_sql(svc.db),
-        topics_server_core::step_owners::agent_bar_sql(svc.db)?
+        topics_server_core::step_owners::agent_bar_sql(svc.db)?,
+        crate::service::deps::unblocked_sql!("tasks")
     );
     let agent = said(args, "agentId");
     if run(svc.db, &sql, &[&agent, &ts, &ts, &task_id, &max_attempts, &ts])? != 1 {

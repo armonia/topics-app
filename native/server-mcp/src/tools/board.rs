@@ -115,6 +115,7 @@ impl Bridge {
         }
         copy(&mut patch, args, "human_ask", "humanAsk", is_text);
         copy(&mut patch, args, "human_ask_class", "human_ask_class", is_text);
+        copy(&mut patch, args, "blockedByTaskIds", "blockedByTaskIds", Value::is_array);
         if let Some(by) = blocked_by(args) {
             patch.insert("blockedByTaskId".into(), if by.is_empty() { Value::Null } else { json!(by) });
         }
@@ -183,6 +184,7 @@ impl Bridge {
         if let Some(by) = blocked_by(args).filter(|b| !b.is_empty()) {
             body.insert("blockedByTaskId".into(), json!(by));
         }
+        copy(&mut body, args, "blockedByTaskIds", "blockedByTaskIds", Value::is_array);
         copy(&mut body, args, "requires", "requires", Value::is_array);
         copy(&mut body, args, "bar", "bar", has_words);
         match js::string(args, "auto_merge_intent") {

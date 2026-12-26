@@ -17,6 +17,7 @@ use crate::api::{AddCommentArgs, Result, TaskError, TaskService};
 use crate::pure::agent_card_contract::{agent_card_gaps, INCOMPLETE_CARD_NOTICE_PREFIX};
 use crate::pure::board::{self, ACTIVE_DISPATCH_STATES, ARCHIVE_PARKED_LABEL, PROMOTE_PARKED_LABEL, REQUEUE_PARKED_LABEL};
 use crate::pure::js_text;
+use crate::service::deps;
 
 pub(crate) const UNASSIGNED_PROJECT_ID: &str = "_none";
 pub(crate) const AUTO_PROJECT_ID: &str = "_auto";
@@ -310,24 +311,14 @@ pub(crate) fn log_status(svc: &TaskService, task_id: &str, from: &str, to: &str,
 
 /// `assertBlockerValid`: the blocker exists and the chain stays acyclic.
 pub(crate) fn assert_blocker_valid(svc: &TaskService, task_id: &str, blocker_id: &str) -> Result<()> {
-    let blocker = get_task_row(svc, blocker_id)?.filter(|b| !truthy(b, "archived"));
-    let Some(blocker) = blocker else {
+    if get_task_row(svc, blocker_id)?.is_none_or(|b| truthy(&b, "archived")) {
         return Err(TaskError::new("not_found", format!("blocker task {blocker_id} not found")));
-    };
+    }
     if blocker_id == task_id {
         return Err(invalid("a task cannot be blocked by itself"));
     }
-    let mut current = truthy_text(&blocker, "blocked_by_task_id");
-    let mut hops = 0;
-    while let Some(id) = current {
-        if hops >= 100 {
-            break;
-        }
-        if id == task_id {
-            return Err(invalid("blocked-by chain would form a cycle"));
-        }
-        current = get_task_row(svc, &id)?.and_then(|r| truthy_text(&r, "blocked_by_task_id"));
-        hops += 1;
+    if deps::depends_on(svc, blocker_id, task_id)? {
+        return Err(invalid("blocked-by chain would form a cycle"));
     }
     Ok(())
 }
@@ -358,8 +349,8 @@ pub(crate) fn assert_no_live_dependents(svc: &TaskService, task_id: &str, extra_
     exclude.extend(extra_exclude.iter().cloned());
     let marks = vec!["?"; open.len()].join(", ");
     let sql = format!(
-        "SELECT id, text, project_id AS projectId, blocked_by_task_id AS blockerId FROM tasks \
-         WHERE blocked_by_task_id IN ({marks}) AND archived = 0 AND status != 'done'"
+        "SELECT t.id, t.text, t.project_id AS projectId, d.blocker_id AS blockerId FROM task_dependencies d \
+         JOIN tasks t ON t.id = d.task_id WHERE d.blocker_id IN ({marks}) AND t.archived = 0 AND t.status != 'done' GROUP BY t.id"
     );
     let params: Vec<&dyn ToSql> = open.iter().map(|s| s as &dyn ToSql).collect();
     let dependents = rows(svc.db, &sql, &params)?;
@@ -662,7 +653,7 @@ pub(crate) fn resolve_until_card(svc: &TaskService, waiter_id: &str, reference: 
     if int(hit, "archived") == Some(1) || text(hit, "status").as_deref() == Some("done") {
         return Err(invalid(format!("card {reference} is already closed: there is nothing to wait for, carry on")));
     }
-    if text(hit, "blocked_by_task_id").as_deref() == Some(waiter_id) {
+    if deps::depends_on(svc, &text(hit, "id").unwrap_or_default(), waiter_id)? {
         return Err(invalid(format!("card {reference} is blocked by this one: waiting for it would be a loop")));
     }
     Ok(text(hit, "id").unwrap_or_default())
@@ -672,6 +663,8 @@ pub(crate) fn resolve_until_card(svc: &TaskService, waiter_id: &str, reference: 
 pub(crate) fn apply_until_card_blocker(svc: &TaskService, waiter_id: &str, blocker_id: &str) -> Result<()> {
     let Some(row) = one(svc.db, "SELECT blocked_by_task_id FROM tasks WHERE id = ?", &[&waiter_id])? else { return Ok(()) };
     if truthy_text(&row, "blocked_by_task_id").is_some_and(|b| b != blocker_id) {
+        run(svc.db, "INSERT OR IGNORE INTO task_blockers (task_id, blocker_id) VALUES (?, ?)", &[&waiter_id, &blocker_id])?;
+        run(svc.db, "UPDATE tasks SET wait_source = ? WHERE id = ?", &[&"card", &waiter_id])?;
         return Ok(());
     }
     run(svc.db, "UPDATE tasks SET blocked_by_task_id = ?, wait_source = ? WHERE id = ?", &[&blocker_id, &"card", &waiter_id])?;
@@ -682,10 +675,13 @@ pub(crate) fn apply_until_card_blocker(svc: &TaskService, waiter_id: &str, block
 pub(crate) fn release_waits_on_blocker(svc: &TaskService, blocker_id: &str, ts: &str) -> Result<()> {
     run(
         svc.db,
-        "UPDATE tasks SET wait_reason = NULL, wait_since = NULL, wait_streak = 0, dispatch_deferred_until = NULL, \
-         wait_source = NULL, dispatch_state = 'queued', dispatch_error = NULL, updated_at = ? \
-         WHERE blocked_by_task_id = ? AND status = 'todo' AND archived = 0 AND wait_source = ? \
-         AND wait_reason IS NOT NULL AND wait_reason NOT LIKE 'mail-wait:%'",
+        concat!(
+            "UPDATE tasks SET wait_reason = NULL, wait_since = NULL, wait_streak = 0, dispatch_deferred_until = NULL, \
+             wait_source = NULL, dispatch_state = 'queued', dispatch_error = NULL, updated_at = ? \
+             WHERE id IN (SELECT task_id FROM task_dependencies WHERE blocker_id = ?) AND status = 'todo' AND archived = 0 AND wait_source = ? \
+             AND wait_reason IS NOT NULL AND wait_reason NOT LIKE 'mail-wait:%' AND ",
+            deps::unblocked_sql!("tasks")
+        ),
         &[&ts, &blocker_id, &"card"],
     )?;
     Ok(())

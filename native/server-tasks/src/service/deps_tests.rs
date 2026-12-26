@@ -1,0 +1,264 @@
+//! The dependency system, point by point: several blockers, the agent of a todo
+//! card, what a still card waits for, orphan steps and the chain as read.
+
+use serde_json::{json, Value};
+use topics_server_core::rusqlite::Connection;
+
+use crate::api::{CreateTaskInput, UpdateArgs};
+use crate::fake::FakePorts;
+use crate::service::write::tests::database;
+use crate::TaskService;
+
+const T0: &str = "2026-12-23T10:00:00.000Z";
+const OLD: &str = "2026-12-23T08:00:00.000Z";
+
+fn board() -> Connection {
+    let db = database();
+    db.execute_batch(&format!(
+        "INSERT INTO projects (id, name, slug, path, created_at, updated_at) VALUES ('p', 'p', 'p', '/w/p', '{T0}', '{T0}');
+         UPDATE app_settings SET auto_dispatch = 1;
+         INSERT OR IGNORE INTO app_settings (id, auto_dispatch) VALUES (1, 1);"
+    ))
+    .unwrap();
+    db
+}
+
+fn add(db: &Connection, id: &str, status: &str) {
+    db.execute(
+        "INSERT INTO tasks (id, project_id, text, status, created_at, updated_at) VALUES (?1, 'p', ?1, ?2, ?3, ?3)",
+        [id, status, OLD],
+    )
+    .unwrap();
+}
+
+fn sql(db: &Connection, statement: &str) {
+    db.execute_batch(statement).unwrap();
+}
+
+fn patch(db: &Connection, id: &str, patch: Value) -> crate::api::Result<crate::api::Task> {
+    let args: UpdateArgs = serde_json::from_value(json!({ "taskId": id, "actor": "human", "by": "attilio", "patch": patch })).unwrap();
+    TaskService::new(db, &FakePorts::at(T0)).update(&args)
+}
+
+fn blocked(db: &Connection, id: &str) -> bool {
+    TaskService::new(db, &FakePorts::at(T0)).is_dispatch_blocked(id).unwrap()
+}
+
+fn read(db: &Connection, id: &str) -> Value {
+    let detail = TaskService::new(db, &FakePorts::at(T0)).get(id, None).unwrap().unwrap();
+    serde_json::to_value(detail).unwrap()["task"].clone()
+}
+
+fn column(db: &Connection, id: &str, name: &str) -> Option<String> {
+    db.query_row(&format!("SELECT CAST({name} AS TEXT) FROM tasks WHERE id = ?1"), [id], |r| r.get(0)).unwrap()
+}
+
+fn heal(db: &Connection) -> Vec<String> {
+    let healed = TaskService::new(db, &FakePorts::at(T0)).chain_heal(&|_| false).unwrap();
+    healed.enter_todo.iter().map(|t| t.id.clone()).collect()
+}
+
+fn breaks(db: &Connection) -> Vec<(String, String)> {
+    TaskService::new(db, &FakePorts::at(T0)).chain_check().unwrap().into_iter().map(|b| (b.task_id, b.kind.to_string())).collect()
+}
+
+// 1. Several blockers.
+
+#[test]
+fn a_card_starts_only_when_every_blocker_is_finished() {
+    let db = board();
+    add(&db, "a", "in_progress");
+    add(&db, "b", "in_progress");
+    add(&db, "c", "todo");
+    patch(&db, "c", json!({ "blockedByTaskIds": ["a", "b"] })).unwrap();
+    assert!(blocked(&db, "c"));
+    sql(&db, "UPDATE tasks SET status = 'done' WHERE id = 'a'");
+    assert!(blocked(&db, "c"), "b is still open");
+    let claim = TaskService::new(&db, &FakePorts::at(T0)).claim(&json!({ "taskId": "c", "maxAttempts": 2 })).unwrap();
+    assert!(claim.is_none(), "claimed with an open blocker");
+    sql(&db, "UPDATE tasks SET status = 'done' WHERE id = 'b'");
+    assert!(!blocked(&db, "c"));
+}
+
+#[test]
+fn a_cycle_is_refused_when_written_through_any_blocker() {
+    let db = board();
+    for id in ["a", "b", "c", "d"] {
+        add(&db, id, "todo");
+    }
+    patch(&db, "c", json!({ "blockedByTaskIds": ["a", "b"] })).unwrap();
+    patch(&db, "d", json!({ "blockedByTaskId": "c" })).unwrap();
+    assert!(patch(&db, "b", json!({ "blockedByTaskId": "d" })).is_err(), "b -> d -> c -> b");
+    assert!(patch(&db, "a", json!({ "blockedByTaskIds": ["d"] })).is_err());
+    assert!(patch(&db, "a", json!({ "blockedByTaskIds": ["a"] })).is_err());
+    // Nothing of a refused list is written.
+    assert!(patch(&db, "a", json!({ "blockedByTaskIds": ["d", "b"] })).is_err());
+    assert!(!blocked(&db, "a"));
+}
+
+#[test]
+fn a_new_card_takes_a_list_and_a_single_id_replaces_it() {
+    let db = board();
+    add(&db, "a", "todo");
+    add(&db, "b", "todo");
+    let input: CreateTaskInput =
+        serde_json::from_value(json!({ "projectId": "p", "text": "after both", "status": "todo", "blockedByTaskIds": ["a", "b"] })).unwrap();
+    let made = TaskService::new(&db, &FakePorts::at(T0)).create(&input).unwrap();
+    sql(&db, "UPDATE tasks SET status = 'done' WHERE id = 'a'");
+    assert!(blocked(&db, &made.id));
+    patch(&db, &made.id, json!({ "blockedByTaskId": "a" })).unwrap();
+    assert!(!blocked(&db, &made.id), "the single id replaces the whole list");
+}
+
+#[test]
+fn a_wait_on_cards_is_released_only_when_the_last_one_is_done() {
+    let db = board();
+    add(&db, "a", "review");
+    add(&db, "b", "review");
+    add(&db, "c", "todo");
+    patch(&db, "c", json!({ "blockedByTaskIds": ["a", "b"] })).unwrap();
+    sql(&db, "UPDATE tasks SET wait_source = 'card', wait_reason = 'x', dispatch_state = 'waiting' WHERE id = 'c'");
+    patch(&db, "a", json!({ "status": "done" })).unwrap();
+    assert_eq!(column(&db, "c", "wait_reason").as_deref(), Some("x"));
+    patch(&db, "b", json!({ "status": "done" })).unwrap();
+    assert_eq!(column(&db, "c", "wait_reason"), None);
+}
+
+// 2. Todo means an agent, and a freed card queues by itself.
+
+#[test]
+fn a_card_that_reaches_todo_gets_the_agent() {
+    let db = board();
+    add(&db, "a", "backlog");
+    add(&db, "mine", "backlog");
+    sql(&db, "UPDATE tasks SET assigned_to = 'attilio' WHERE id = 'mine'");
+    assert_eq!(patch(&db, "a", json!({ "status": "todo" })).unwrap().assigned_to.as_deref(), Some("agent"));
+    assert_eq!(patch(&db, "mine", json!({ "status": "todo" })).unwrap().assigned_to.as_deref(), Some("attilio"));
+    let input: CreateTaskInput = serde_json::from_value(json!({ "projectId": "p", "text": "born todo", "status": "todo" })).unwrap();
+    let made = TaskService::new(&db, &FakePorts::at(T0)).create(&input).unwrap();
+    assert_eq!(made.assigned_to.as_deref(), Some("agent"));
+}
+
+#[test]
+fn a_free_todo_card_that_nobody_queued_is_queued() {
+    let db = board();
+    add(&db, "blocker", "backlog");
+    add(&db, "free", "todo");
+    patch(&db, "free", json!({ "blockedByTaskId": "blocker" })).unwrap();
+    // The blocker goes away without ever reaching done.
+    sql(&db, "UPDATE tasks SET archived = 1 WHERE id = 'blocker'; UPDATE tasks SET assigned_to = NULL, updated_at = '2026-12-23T08:00:00.000Z' WHERE id = 'free'");
+    assert!(breaks(&db).iter().any(|(id, _)| id == "free"));
+    assert_eq!(heal(&db), vec!["free".to_string()]);
+    assert_eq!(column(&db, "free", "assigned_to").as_deref(), Some("agent"));
+}
+
+// 3. A still card says what it waits for, and starts again when that goes away.
+
+#[test]
+fn a_still_card_says_cards_time_proposal_or_person() {
+    let db = board();
+    add(&db, "root", "review");
+    add(&db, "mid", "todo");
+    add(&db, "top", "todo");
+    patch(&db, "mid", json!({ "blockedByTaskId": "root" })).unwrap();
+    patch(&db, "top", json!({ "blockedByTaskId": "mid" })).unwrap();
+    let top = read(&db, "top");
+    assert_eq!(top["waitsOn"]["kind"], "cards", "{top}");
+    assert_eq!(top["waitsOn"]["cards"][0]["id"], "mid");
+    assert_eq!(read(&db, "root")["waitsOn"]["kind"], "person");
+
+    add(&db, "later", "todo");
+    sql(&db, "UPDATE tasks SET dispatch_deferred_until = '2026-12-23T12:00:00.000Z' WHERE id = 'later'");
+    let later = read(&db, "later");
+    assert_eq!((later["waitsOn"]["kind"].as_str(), later["waitsOn"]["until"].as_str()), (Some("time"), Some("2026-12-23T12:00:00.000Z")));
+
+    add(&db, "pr", "todo");
+    sql(&db, &format!(
+        "INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES ('t', 't', 't', 'topic:t', '{T0}', '{T0}');
+         UPDATE tasks SET topic_id = 't' WHERE id = 'pr';
+         INSERT INTO pr_waits (id, session_key, repo, pr_number, until_event, expires_at, created_at)
+           VALUES ('w', 'topic:t', 'o/r', 7, 'merged', '2026-12-30T00:00:00.000Z', '{T0}')"
+    ));
+    let pr = read(&db, "pr");
+    assert_eq!(pr["waitsOn"]["kind"], "proposal", "{pr}");
+    assert_eq!(pr["waitsOn"]["detail"], "o/r#7");
+
+    add(&db, "parked", "backlog");
+    assert_eq!(read(&db, "parked")["waitsOn"]["kind"], "person");
+}
+
+#[test]
+fn a_reason_that_is_gone_starts_the_card_again() {
+    let db = board();
+    add(&db, "stale", "todo");
+    add(&db, "silent", "in_progress");
+    sql(&db, "UPDATE tasks SET dispatch_state = 'waiting', assigned_to = 'agent' WHERE id = 'stale'");
+    let found = breaks(&db);
+    assert!(found.contains(&("stale".into(), "no_reason".into())), "{found:?}");
+    assert!(found.contains(&("silent".into(), "no_reason".into())), "{found:?}");
+    let entered = heal(&db);
+    assert!(entered.contains(&"stale".to_string()) && entered.contains(&"silent".to_string()), "{entered:?}");
+    assert_eq!(column(&db, "silent", "status").as_deref(), Some("todo"));
+    assert_eq!(column(&db, "stale", "dispatch_state"), None);
+}
+
+#[test]
+fn a_card_a_person_holds_in_progress_is_left_alone() {
+    let db = board();
+    add(&db, "hand", "in_progress");
+    sql(&db, "UPDATE tasks SET assigned_to = 'attilio' WHERE id = 'hand'");
+    assert!(heal(&db).is_empty());
+    assert_eq!(read(&db, "hand")["waitsOn"]["kind"], "person");
+}
+
+#[test]
+fn a_blocker_parked_in_backlog_is_queued_for_who_waits_on_it() {
+    let db = board();
+    add(&db, "parked", "backlog");
+    add(&db, "waits", "todo");
+    patch(&db, "waits", json!({ "blockedByTaskId": "parked" })).unwrap();
+    sql(&db, "UPDATE tasks SET assigned_to = 'agent'");
+    assert!(breaks(&db).contains(&("waits".into(), "stalled_blocker".into())));
+    assert_eq!(heal(&db), vec!["parked".to_string()]);
+    assert_eq!(column(&db, "parked", "status").as_deref(), Some("todo"));
+    assert!(breaks(&db).is_empty(), "{:?}", breaks(&db));
+}
+
+// 4. A step nobody works becomes a normal card.
+
+#[test]
+fn a_step_nobody_works_becomes_a_card_of_its_own() {
+    let db = board();
+    add(&db, "closed", "done");
+    add(&db, "running", "in_progress");
+    add(&db, "s1", "todo");
+    add(&db, "s2", "todo");
+    sql(&db, "UPDATE tasks SET parent_task_id = 'closed' WHERE id = 's1';
+              UPDATE tasks SET parent_task_id = 'running' WHERE id = 's2';
+              UPDATE tasks SET assigned_topic_id = 'chat', dispatch_state = 'working' WHERE id = 'running'");
+    assert!(breaks(&db).contains(&("s1".into(), "orphan_step".into())));
+    assert_eq!(heal(&db), vec!["s1".to_string()]);
+    assert_eq!(column(&db, "s1", "parent_task_id"), None);
+    assert_eq!(column(&db, "s2", "parent_task_id").as_deref(), Some("running"));
+}
+
+// 6. The chain, both ways, and the link that holds it.
+
+#[test]
+fn the_card_reads_what_comes_before_after_and_what_holds_it() {
+    let db = board();
+    add(&db, "a", "backlog");
+    add(&db, "b", "done");
+    add(&db, "c", "todo");
+    add(&db, "d", "todo");
+    patch(&db, "c", json!({ "blockedByTaskIds": ["a", "b"] })).unwrap();
+    patch(&db, "d", json!({ "blockedByTaskId": "c" })).unwrap();
+    let c = read(&db, "c");
+    let ids = |v: &Value| v.as_array().unwrap().iter().map(|x| x["id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert_eq!(ids(&c["blockers"]), ["a", "b"]);
+    assert_eq!(c["blockers"][1]["done"], true);
+    assert_eq!(ids(&c["blocking"]), ["d"]);
+    let d = read(&db, "d");
+    assert_eq!(d["waitsOn"]["holding"]["id"], "a", "{d}");
+    assert_eq!(d["waitsOn"]["holding"]["why"], "parked");
+}

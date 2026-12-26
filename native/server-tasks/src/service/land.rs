@@ -4,7 +4,7 @@
 
 
 use super::core::*;
-use super::{comments, mapping};
+use super::{comments, deps, mapping};
 use crate::api::*;
 use crate::pure::board_base::is_agent_working;
 use crate::pure::board_questions::DEPLOY_ACTION_LABEL;
@@ -177,11 +177,12 @@ pub(crate) fn merge(svc: &TaskService, task_id: &str, into_task_id: &str, by: &s
     // The survivor and whoever is in its own waiting chain are not repointed:
     // that would close a ring nobody leaves.
     let mut kept = vec![into_task_id.to_string()];
-    let mut up = truthy_text(&winner, "blocked_by_task_id");
-    for _ in 0..100 {
-        let Some(id) = up else { break };
-        up = get_task_row(svc, &id)?.and_then(|r| truthy_text(&r, "blocked_by_task_id"));
-        kept.push(id);
+    let mut queue = deps::blocker_ids(svc, into_task_id)?;
+    while let Some(id) = queue.pop() {
+        if !kept.contains(&id) {
+            queue.extend(deps::blocker_ids(svc, &id)?);
+            kept.push(id);
+        }
     }
     let kept = id_param(kept.iter().map(String::as_str));
 
@@ -196,6 +197,13 @@ pub(crate) fn merge(svc: &TaskService, task_id: &str, into_task_id: &str, by: &s
              WHERE blocked_by_task_id = ? AND archived = 0 AND id NOT IN (SELECT value FROM json_each(?))",
             &[&into_task_id, &ts, &task_id, &kept],
         )?;
+        let extra = run(
+            svc.db,
+            "UPDATE OR IGNORE task_blockers SET blocker_id = ? WHERE blocker_id = ? AND task_id NOT IN (SELECT value FROM json_each(?))",
+            &[&into_task_id, &task_id, &kept],
+        )?;
+        run(svc.db, "DELETE FROM task_blockers WHERE blocker_id = ? AND (task_id = ? OR task_id NOT IN (SELECT value FROM json_each(?)))", &[&task_id, &into_task_id, &kept])?;
+        let blockers = blockers + extra;
         // The survivor waited for the card it absorbs: nothing is left to wait for.
         run(svc.db, "UPDATE tasks SET blocked_by_task_id = NULL, updated_at = ? WHERE id = ? AND blocked_by_task_id = ?", &[&ts, &into_task_id, &task_id])?;
         // After the children left: the cascade would archive them.

@@ -162,13 +162,15 @@ fn a_merge_main_does_not_hold_closes_nothing() {
 }
 
 #[test]
-fn a_failed_land_takes_a_card_out_of_done_but_never_one_a_person_closed() {
+fn a_failed_land_never_reopens_a_closed_card() {
     let failures = [json!({ "status": "conflict", "branch": "b" }), json!({ "status": "skipped", "reason": "r", "code": "dirty-checkout" }), json!({ "throw": "git exploded" })];
     for merge in failures {
-        for (actor, after) in [("agent", "not done"), ("human", "done")] {
+        for actor in ["agent", "system", "human"] {
             let c = case(json!({ "status": "done", "doneActor": actor }), json!({ "merge": [merge.clone()] }), json!({}));
             let _ = c.land();
-            assert_eq!(c.status() == "done", after == "done", "{actor} {merge}");
+            assert_eq!(c.status(), "done", "{actor} {merge}");
+            assert_eq!(c.called("retract"), 0, "{actor} {merge}");
+            assert!(c.world.calls().iter().any(|call| call == &json!(["stampLanding", "t1", "unlanded"])), "{actor} {merge}");
         }
     }
 }
