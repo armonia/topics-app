@@ -13,11 +13,11 @@ import { pushMainToOrigin } from "../services/main-on-origin";
 import { CI_BASE_BRANCH, awaitCiEvidence, githubPort, spawnCapped } from "../services/ci-evidence";
 import { supersedeEarlierRounds } from "../services/ci-supersede";
 import { defaultRunGit, worktreeDirtProbe, worktreeRealDirt } from "../services/task-automerge";
-import { branchInMain, commitInMain, releasedDeliverySafe } from "./released-delivery";
+import { attemptsLeftNothing, branchInMain, commitInMain, hasBranchAttempt, releasedDeliverySafe } from "./released-delivery";
 import { listRepoWorktrees } from "../services/worktree-owner";
 import { folderTrash } from "../services/topics-trash";
 import { killAgentProcessTree } from "../lib/kill-agent-tree";
-import { integrationBranchSync } from "../services/integration-branch";
+import { landedRefSync } from "../services/integration-branch";
 import { branchStatusFromRepo, commitIsAncestor, publishedMainRef, resolveCommit } from "../services/branch-status";
 import { commitOutsideMain } from "../services/branch-outside-main";
 import { carriedByMain } from "../services/reconciler-topics-carried";
@@ -203,14 +203,7 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
     // Usato dal cancello `review_needs_commit` per distinguere «non ho trovato
     // il worktree» da «questo task non ha mai avuto un ramo»: un task senza
     // ramo (in-place) non deve essere bloccato quando la sonda torna null.
-    taskHasBranchAttempt: (taskId) => {
-      try {
-        const row = ctx.db.prepare(
-          `SELECT 1 FROM task_attempts WHERE task_id = ? AND worktree_id IS NOT NULL LIMIT 1`,
-        ).get(taskId);
-        return !!row;
-      } catch { return false; }
-    },
+    taskHasBranchAttempt: (taskId) => hasBranchAttempt(ctx.db, taskId),
     taskReleasedDeliverySafe: async (taskId, projectId) => {
       const repo = deliveryBranchDeps().boardRepoPath(projectId);
       const row = ctx.db.prepare(`SELECT delivery_commit AS c, delivery_branch AS b FROM tasks WHERE id = ?`).get(taskId) as { c: string | null; b: string | null } | undefined;
@@ -221,6 +214,11 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
         branchIsMerged: (b) => branchInMain(repo as string, b),
         listWorktrees: () => listRepoWorktrees(defaultRunGit, repo as string),
         dirtProbe: (p) => worktreeDirtProbe(p),
+        nothingToDeliver: () => attemptsLeftNothing({
+          db: ctx.db,
+          worktreeExists: (id) => !!ctx.worktreeStore.get(id),
+          localMachineId: () => ctx.machineStore.upsertLocal().id,
+        }, taskId),
       });
     },
     // Post-landing reap guard: the branch's state relative to main read by
@@ -328,7 +326,7 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
     // `main` di quel checkout, riletto da git dopo il merge. `defaultBranch` è
     // "main" ovunque qui (vedi `resolveTaskMerge` sopra), quindi la domanda è
     // esattamente quella che il land ha provato a rendere vera.
-    confirmLandedOnMain: (repoPath, commit) => commitIsAncestor(repoPath, commit, integrationBranchSync(repoPath)),
+    confirmLandedOnMain: (repoPath, commit) => commitIsAncestor(repoPath, commit, landedRefSync(repoPath)),
     // THE SAME THREE QUESTIONS THE AUDIT ASKS (`landing-audit-pass.ts`), here
     // asked BEFORE the merge, on a card the unmeasured-delivery gate would
     // otherwise block forever: is the commit already an ancestor of the

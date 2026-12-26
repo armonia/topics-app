@@ -2743,7 +2743,7 @@
                 "local",
                 "node"
               ],
-              "description": "Where the child runs. Omit it: a working directory of this machine (the server's own checkout, its data folder, /tmp) or a prompt that names 127.0.0.1 stays here, anything else may go to a paired node. 'local' forces this machine; 'node' asks for a paired node even from one of those places."
+              "description": "Where the child runs. Omit it: a working directory of this machine (the server's own checkout, its data folder, /tmp) or a prompt that names 127.0.0.1 stays here, anything else may go to a paired node. 'local' forces this machine; 'node' asks for a paired node even from one of those places, and even when the prompt only mentions something of this machine; it never starts here instead: the call is refused with the reason (a `gh` command, isolation 'worktree', runtime 'claude-code', no node taking the run)."
             },
             "runtime": {
               "type": "string",
@@ -5727,7 +5727,7 @@
                 "local",
                 "node"
               ],
-              "description": "Where the child runs. Omit it: a working directory of this machine (the server's own checkout, its data folder, /tmp) or a prompt that names 127.0.0.1 stays here, anything else may go to a paired node. 'local' forces this machine; 'node' asks for a paired node even from one of those places."
+              "description": "Where the child runs. Omit it: a working directory of this machine (the server's own checkout, its data folder, /tmp) or a prompt that names 127.0.0.1 stays here, anything else may go to a paired node. 'local' forces this machine; 'node' asks for a paired node even from one of those places, and even when the prompt only mentions something of this machine; it never starts here instead: the call is refused with the reason (a `gh` command, isolation 'worktree', runtime 'claude-code', no node taking the run)."
             },
             "runtime": {
               "type": "string",
@@ -8346,7 +8346,7 @@
                 "local",
                 "node"
               ],
-              "description": "Where the child runs. Omit it: a working directory of this machine (the server's own checkout, its data folder, /tmp) or a prompt that names 127.0.0.1 stays here, anything else may go to a paired node. 'local' forces this machine; 'node' asks for a paired node even from one of those places."
+              "description": "Where the child runs. Omit it: a working directory of this machine (the server's own checkout, its data folder, /tmp) or a prompt that names 127.0.0.1 stays here, anything else may go to a paired node. 'local' forces this machine; 'node' asks for a paired node even from one of those places, and even when the prompt only mentions something of this machine; it never starts here instead: the call is refused with the reason (a `gh` command, isolation 'worktree', runtime 'claude-code', no node taking the run)."
             },
             "runtime": {
               "type": "string",
@@ -10798,7 +10798,7 @@
                 "local",
                 "node"
               ],
-              "description": "Where the child runs. Omit it: a working directory of this machine (the server's own checkout, its data folder, /tmp) or a prompt that names 127.0.0.1 stays here, anything else may go to a paired node. 'local' forces this machine; 'node' asks for a paired node even from one of those places."
+              "description": "Where the child runs. Omit it: a working directory of this machine (the server's own checkout, its data folder, /tmp) or a prompt that names 127.0.0.1 stays here, anything else may go to a paired node. 'local' forces this machine; 'node' asks for a paired node even from one of those places, and even when the prompt only mentions something of this machine; it never starts here instead: the call is refused with the reason (a `gh` command, isolation 'worktree', runtime 'claude-code', no node taking the run)."
             },
             "runtime": {
               "type": "string",

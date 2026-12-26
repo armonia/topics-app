@@ -1,7 +1,7 @@
 import { lazy, Suspense, useState, type ComponentProps } from 'react';
 import { getLoadedCommandPalette, importCommandPalette } from './commandPaletteChunk';
 import { lazyWarm } from '../lib/lazyWarm';
-import { retryingChunk } from '../lib/chunkReloadGuard';
+import { retryingNamed } from '../lib/chunkReloadGuard';
 import { loadTopicTree } from '../state/pane/panePreload';
 
 // Lazy-load components that are only shown on demand
@@ -44,28 +44,28 @@ export function CommandPaletteHost(props: ComponentProps<typeof CommandPalette>)
 export const KeyboardShortcuts = lazy(() => import('../components/Shared/KeyboardShortcuts').then(m => ({ default: m.KeyboardShortcuts })));
 export const FileSearch = lazy(() => import('../components/Project/FileSearch').then(m => ({ default: m.FileSearch })));
 export const TopicTree = lazyWarm(loadTopicTree, (m) => m.TopicTree);
-export const Inbox = lazy(retryingChunk('Inbox', async () => {
-  const { Inbox: Component } = await import('../components/Sidebar/Inbox');
-  return { default: Component };
-}));
-export const PairingApproval = lazy(retryingChunk('PairingApproval', async () => {
-  const { PairingApproval: Component } = await import('../components/Auth/PairingApproval');
-  return { default: Component };
-}));
-export const InAppBanners = lazy(retryingChunk('InAppBanners', async () => {
-  const { InAppBanners: Component } = await import('../components/Notifications/InAppBanners');
-  return { default: Component };
-}));
+export const Inbox = lazy(retryingNamed('Inbox', async () => {
+  const { Inbox } = await import('../components/Sidebar/Inbox');
+  return { Inbox };
+}, 'Inbox'));
+export const PairingApproval = lazy(retryingNamed('PairingApproval', async () => {
+  const { PairingApproval } = await import('../components/Auth/PairingApproval');
+  return { PairingApproval };
+}, 'PairingApproval'));
+export const InAppBanners = lazy(retryingNamed('InAppBanners', async () => {
+  const { InAppBanners } = await import('../components/Notifications/InAppBanners');
+  return { InAppBanners };
+}, 'InAppBanners'));
 // The boot wait of this server as primary: shown only while writes are held.
-export const PrimaryHoldBanner = lazy(retryingChunk('PrimaryHoldBanner', async () => {
-  const { PrimaryHoldBanner: Component } = await import('../components/Layout/PrimaryHoldBanner');
-  return { default: Component };
-}));
-export const PushEnrollPrompt = lazy(retryingChunk('PushEnrollPrompt', async () => {
-  const { PushEnrollPrompt: Component } = await import('../components/Notifications/PushEnrollPrompt');
-  return { default: Component };
-}));
-export const TopicContextMenu = lazy(retryingChunk('ContextMenu', async () => {
-  const { ContextMenu: Component } = await import('../components/Modals/ContextMenu');
-  return { default: Component };
-}));
+export const PrimaryHoldBanner = lazy(retryingNamed('PrimaryHoldBanner', async () => {
+  const { PrimaryHoldBanner } = await import('../components/Layout/PrimaryHoldBanner');
+  return { PrimaryHoldBanner };
+}, 'PrimaryHoldBanner'));
+export const PushEnrollPrompt = lazy(retryingNamed('PushEnrollPrompt', async () => {
+  const { PushEnrollPrompt } = await import('../components/Notifications/PushEnrollPrompt');
+  return { PushEnrollPrompt };
+}, 'PushEnrollPrompt'));
+export const TopicContextMenu = lazy(retryingNamed('ContextMenu', async () => {
+  const { ContextMenu } = await import('../components/Modals/ContextMenu');
+  return { ContextMenu };
+}, 'ContextMenu'));
