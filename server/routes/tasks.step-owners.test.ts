@@ -59,6 +59,8 @@ beforeEach(() => {
     liveTurnCount: () => 0,
     autoLandPollMs: 5,
     onAutoLand: (api: { sweepAutoLand: () => Promise<number> }) => { sweep = api.sweepAutoLand; },
+    // No pull request here: a real `gh` can outlast the fixed waits of `settle`.
+    reviewCiRun: async () => ({ code: 1, out: "" }),
     scheduledReviewDoors: {
       inspect: async () => ({ kind: "green", tested: ["a.test.ts"] }),
       sense: async (c: { deliveryCommit: string | null }) => { reviews.push(c.deliveryCommit!); return { kind: "ok", note: "does what the card asks" }; },

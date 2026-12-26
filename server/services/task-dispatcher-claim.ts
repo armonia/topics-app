@@ -136,9 +136,10 @@ export function createClaim(ctx: DispatcherCtx) {
       // doing. There is no hold to wait out any more: the card does not answer
       // to the floor over there, so a free seat always beats a wait here.
       // CLOUD FIRST is the board default (06/12/2026): a free seat elsewhere wins even with the Mac
-      // free. A «Mac first» board moves a card only while this Mac is held by its floor.
+      // free. A «Mac first» board moves a card only while this Mac is held: by its floor, or by its CPU
+      // and memory budget (`pressure`), which a card running elsewhere does not weigh on.
       const macFirst = settings.dispatchPlacement === "mac_first";
-      if (!remoteCard(t) && !manualMemoryStartSelected && (!macFirst || memoryFloorHolds || !!resourceFloor)
+      if (!remoteCard(t) && !manualMemoryStartSelected && (!macFirst || memoryFloorHolds || !!resourceFloor || !!pressure)
         && ctx.overflow.overflowCardToFreeSeat(t, settings, overflowRound)) {
         remoteIds.add(t.id);
       }

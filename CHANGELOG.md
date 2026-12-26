@@ -2,10 +2,27 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.171 — 2026-12-26
+
+### Sotto il cofano
+- claude/card-967570df-c7ad-9q041q (card 967570df) (#5731)
+- claude/card-fb62f2d7-b362 (card fb62f2d7) (#5730)
+
 ## 2.5.170 — 2026-12-26
+
+### Correzioni
+- **projects** · a changed icon shows within seconds on a loaded machine too (#5720)
+- **release** · a red version PR is re-run once, then closed (#5723)
 
 ### Sotto il cofano
 - Video aperti fermi, muti e col primo fotogramma visibile (card 1aa95101) (#5677)
+- claude/card-de1f7edb-f79e (card de1f7edb) (#5711)
+- claude/card-e01c04bb-5eda-zxtbfh (card e01c04bb) (#5712)
+- claude/card-680c2aca-d17d (card 680c2aca) (#5717)
+- bound and retry the Linux webview deps install (#5721)
+- **e2e** · the provider spec leaves the server's default model as it was (#5763)
+- claude/card-c48cd8bb-6acb-44rqcq (card c48cd8bb) (#5673)
+- claude/card-35f3193b-338e-r0qf9g (card 35f3193b) (#5725)
 
 ## 2.5.169 — 2026-12-26
 

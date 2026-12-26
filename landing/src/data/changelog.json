@@ -1,5 +1,23 @@
 [
   {
+    "version": "2.5.170",
+    "date": "2026-12-26",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "a changed icon shows within seconds on a loaded machine too (#5720)",
+          "scope": "projects"
+        },
+        {
+          "text": "a red version PR is re-run once, then closed (#5723)",
+          "scope": "release"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
     "version": "2.5.169",
     "date": "2026-12-26",
     "sections": {
