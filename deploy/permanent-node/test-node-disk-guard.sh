@@ -65,6 +65,23 @@ touch -d '-8 days' "$w/extracted/.offload-manifest" "$w/extracted"
 out=$(fake 60)
 ck extracted drop "over the threshold the 7 day rule stays"
 
+# Build output outside the offload copies: only a cargo target, idle a day.
+b=$t/stray
+tag() { mkdir -p "$1"; echo '# This file is a cache directory tag created by cargo.' > "$1/CACHEDIR.TAG"; }
+tag "$b/job/repo/services/x/target"; tag "$b/.cache/rust-target-1"; tag "$b/w/copy/target"; tag "$b/running/target"
+mkdir -p "$b/job/repo/node_modules/dep" "$b/job/repo/out" "$b/other/target"
+: > "$b/job/repo/package.json"; : > "$b/job/repo/out/result"; : > "$b/other/target/result"
+( cd "$b/running" && exec sleep 300 >/dev/null 2>&1 ) & holders+=("$!"); sleep 1
+strays() {  # hours from now
+  env NODE_DISK_OFFLOAD="$b" NODE_DISK_STATE="$t/b.json" NODE_DISK_DRY=1 NODE_DISK_FREE_PCT=60 \
+    NODE_DISK_TMP="$t/no-tmp" NODE_DISK_TOPICS_HOME="$t/no-home" NODE_DISK_CARGO_SHARED="$t/no-cargo" \
+    NODE_DISK_NOW=$(( $(date +%s) + $1 * 3600 )) "$G" | grep ' stray-build ' | awk '{print $NF}'
+}
+out=$(strays 25)
+want=$(printf '%s\n' "$b/.cache/rust-target-1" "$b/job/repo/services/x/target" | sort)
+[ "$(printf '%s\n' "$out" | sort)" = "$want" ] && echo "ok   idle builds outside the copies go, nothing else" || { echo "FAIL strays: $out"; fail=1; }
+[ -z "$(strays 23)" ] && echo "ok   written 23 hours ago: kept" || { echo "FAIL strays under a day"; fail=1; }
+
 # Real removal on fake trees, sourcing the guard's functions. A guard without them would fail here, not run a round.
 grep -q '^offload_pressure()' "$G" || { echo "FAIL $G has no offload_pressure"; exit 1; }
 real() (  # fake root, scenario function
