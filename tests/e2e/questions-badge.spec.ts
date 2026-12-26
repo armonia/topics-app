@@ -16,13 +16,14 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from "@
 import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
 import { createTopic, deleteTask, deleteTopic, resetPaneStore, seedPaneStore, seedProjectInnerChats, seedProjectPane } from "./helpers/api-fixtures";
-import { attentionUpdated, markSeenNow, sessionKeyOf, stageAttention } from "./helpers/attention";
+import { attentionUpdated, expectAttention, markSeenNow, recordAttentionFrames, sessionKeyOf, stageAttention } from "./helpers/attention";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { AA_GRAFICA, AA_TESTO, drawnContrast, paintedContrast } from "./helpers/contrast";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { waitForLayoutSettled } from "./helpers/layout";
+import { openSocket } from "./helpers/node-websocket";
 import { seedMessage } from "./helpers/seed-messages";
-import { E2E_BASE } from "./helpers/test-server";
+import { E2E_BASE, E2E_WS_BASE } from "./helpers/test-server";
 import { interceptWebSocket } from "./helpers/ws-helpers";
 import { videoAt } from "./video-evidence";
 
@@ -74,14 +75,25 @@ async function seedTabs(request: APIRequestContext, names: readonly string[]) {
 }
 
 /** The app with the project open in the sidebar, the rows of these chats drawn. */
+/**
+ * The app unfolds the project of an open pane by itself, one frame after drawing it: a press meant to
+ * unfold can land after that and fold it, and a project read as folded can open a moment later.
+ */
+async function unfold(chevron: Locator): Promise<void> {
+  await expect(async () => {
+    if ((await chevron.getAttribute("aria-expanded")) !== "true") await chevron.click();
+    await expect(chevron).toHaveAttribute("aria-expanded", "true", { timeout: 1_000 });
+  }).toPass({ timeout: 20_000 });
+}
+
 async function openSidebar(page: Page, request: APIRequestContext, names: readonly string[] = [PINNED, STOPPED, QUIET]) {
   await seedTabs(request, names);
   const ws = await interceptWebSocket(page, /\/ws(?:\?|$)/);
   await goToApp(page);
   const chevron = page.getByTestId(`project-chevron-${PROJECT}`);
   await expect(chevron).toBeVisible({ timeout: 20_000 });
-  if ((await chevron.getAttribute("aria-expanded")) !== "true") await chevron.click();
-  await expect(row(page, names[0]!)).toBeVisible();
+  await unfold(chevron);
+  for (const name of names) await expect(row(page, name)).toBeVisible();
   return ws;
 }
 
@@ -122,6 +134,21 @@ const linesInside = (l: Locator) => l.evaluate((el) => {
   return { above: Math.min(...parts.map((r) => r.top)) - row.top, below: row.bottom - Math.max(...parts.map((r) => r.bottom)) };
 });
 
+/**
+ * A card in review wakes the chat that opened it, about 1.5 s later: a real turn, whose end is a real
+ * «finished» that took the place of the state staged by the first test after this setup.
+ */
+async function cardNewsRead(topicId: string): Promise<void> {
+  const frames = recordAttentionFrames();
+  const ws = openSocket(`${E2E_WS_BASE}/ws`);
+  ws.addEventListener("message", (e) => { if (typeof e.data === "string") frames.feed(e.data); });
+  try {
+    await expectAttention(frames, `topic:${topicId}`, { state: "finished" }, "the chat never read the news of its card");
+  } finally {
+    ws.close();
+  }
+}
+
 test.beforeAll(async ({ request }) => {
   const root = canonicalTmpDir("e2e-questions-badge");
   dir = join(root, PROJECT);
@@ -147,6 +174,7 @@ test.beforeAll(async ({ request }) => {
   expect(res.status(), await res.text()).toBe(201);
   card = [board, ((await res.json()) as { id: string }).id];
   await request.post(`${E2E_BASE}/api/test/tasks/${card[1]}/bind-topic`, { data: { topicId: chat[STOPPED]!.id } });
+  await cardNewsRead(chat[PINNED]!.id);
   const options = [{ label: "Con IVA" }, { label: "Senza IVA" }];
   await seedMessage(request, { sessionKey: chat[STOPPED]!.key, role: "user", content: "Sistema la pagina dei prezzi" });
   await seedMessage(request, {
@@ -441,7 +469,8 @@ test("a merged project's question is on the parent's row while it is folded", as
   await expect(chevron).toBeVisible({ timeout: 20_000 });
   const kid = page.locator('[data-folder-member="vetrina"] .row-card', { has: page.getByTestId("project-toggle-vetrina") });
   const kidChevron = page.getByTestId("project-chevron-vetrina");
-  if ((await chevron.getAttribute("aria-expanded")) === "true") await chevron.click();
+  await unfold(chevron);
+  await chevron.click();
   await expect(page.getByTestId("project-toggle-vetrina")).toHaveCount(0);
   await expect(row(page, IN_KID)).toHaveCount(0);
   await expect(count(header)).toHaveText("1");
@@ -450,7 +479,8 @@ test("a merged project's question is on the parent's row while it is folded", as
   await chevron.click();
   await expect(kid).toBeVisible();
   await expect(chip(header)).toHaveCount(0);
-  if ((await kidChevron.getAttribute("aria-expanded")) === "true") await kidChevron.click();
+  await unfold(kidChevron);
+  await kidChevron.click();
   await expect(row(page, IN_KID)).toHaveCount(0);
   await expect(count(kid)).toHaveText("1");
   expect(await inColumn(page)).toBe(1);
