@@ -53,7 +53,7 @@ const SCRIPTS: Record<string, FakeRound[]> = {
   ask: [{
     tools: [{
       name: "ask_user_question",
-      input: { questions: [{ question: "Quale strada prendo?", header: "Strada", options: [{ label: "Uno" }, { label: "Due" }], multiSelect: false }] },
+      input: { questions: [{ class: "decision", question: "Quale strada prendo?", header: "Strada", options: [{ label: "Uno" }, { label: "Due" }], multiSelect: false }] },
     }],
   }],
 };

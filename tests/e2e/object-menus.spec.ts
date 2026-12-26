@@ -216,7 +216,7 @@ test.describe("Object menus (CTXMENU-02)", () => {
     test("OBJ-05 board card row", async ({ page }, testInfo) => {
       await recordContextMenus(page);
       await goToApp(page);
-      await (await openAddMenuItem(page, "pane-add-menu-board")).click();
+      await (await openAddMenuItem(page, "new-tab-create-board")).click();
       await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15_000 });
       await page.getByTestId("board-view-table").click();
       const row = page.locator(`[data-testid="board-table-row"][data-task-id="${taskId}"]`);
