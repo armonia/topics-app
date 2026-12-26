@@ -114,6 +114,8 @@ export interface CatalogOptions {
   groupEngines?: Readonly<Record<string, string>>;
   /** Only this provider's models (the default model of one provider). */
   onlyProvider?: string;
+  /** The model that answers now when nothing is saved: it never folds either. */
+  inUse?: AiExecutionSelection | null;
 }
 
 const LONG = /\[1m\]$/i;
@@ -287,8 +289,10 @@ export function buildModelCatalog(
   };
   for (const row of [...automatic, ...list]) {
     const group = groupOf(row.maker, labelOfMaker(row.maker));
-    // An older model that is the stored value stays in sight, not folded.
-    if (row.older && !row.stale && !rowSelected(row, value)) group.older.push(row);
+    // An older model that is the stored value stays in sight, not folded; so
+    // does the one a chat on its default runs, or its check would be hidden.
+    const chosen = rowSelected(row, value) || (!!options.inUse && rowSelected(row, options.inUse));
+    if (row.older && !row.stale && !chosen) group.older.push(row);
     else group.rows.push(row);
   }
 
@@ -430,10 +434,10 @@ export function useModelCatalog(
 ): { snapshot: ProvidersSnapshot | null; groups: CatalogGroup[] } {
   const { snapshot: live } = useProvidersSnapshot();
   const snapshot = snapshotOverride ?? live;
-  const { routing, hidden, groupEngines, onlyProvider } = options;
+  const { routing, hidden, groupEngines, onlyProvider, inUse } = options;
   const groups = useMemo(
-    () => buildModelCatalog(snapshot, scope, value, { routing, hidden, groupEngines, onlyProvider }),
-    [snapshot, scope, value, routing, hidden, groupEngines, onlyProvider],
+    () => buildModelCatalog(snapshot, scope, value, { routing, hidden, groupEngines, onlyProvider, inUse }),
+    [snapshot, scope, value, routing, hidden, groupEngines, onlyProvider, inUse],
   );
   return { snapshot, groups };
 }
