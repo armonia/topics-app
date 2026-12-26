@@ -50,7 +50,7 @@
 export { SessioneRelay } from "./relay-do";
 import { PAGINA_OSPITE } from "./pagina-ospite";
 import { PAGINA_SENZA_CASA } from "./pagina-senza-casa";
-import { PERCORSO_PONTE } from "./ponte";
+import { isReplayable, PERCORSO_PONTE, REPLAY_HEADER, WIRE_LOST_HEADER } from "./ponte";
 import { HOST_PROOF_HEADER, verifyHostProof } from "../../shared/relay-identita";
 
 /** Quale installazione sta guardando questo browser. */
@@ -78,6 +78,30 @@ export function leggiInstallazione(cookie: string | null): string | null {
 
 interface Env {
   SESSIONE: DurableObjectNamespace;
+}
+
+/**
+ * A browser request to the installation's object, sent a second time when the
+ * machine wire was lost under it. Also when the object itself throws (reset or
+ * moved mid-request). Each attempt takes a fresh stub: an orphaned instance
+ * never hears from the machine again, the current one does.
+ */
+async function forward(env: Env, installationId: string, req: Request): Promise<Response> {
+  const send = (r: Request) => env.SESSIONE.get(env.SESSIONE.idFromName(installationId)).fetch(r);
+  if (!isReplayable(req)) return send(req);
+  try {
+    const first = await send(req);
+    if (!first.headers.has(WIRE_LOST_HEADER)) return first;
+  } catch {
+    // Same remedy as a lost wire.
+  }
+  const again = new Request(req);
+  again.headers.set(REPLAY_HEADER, "1");
+  const second = await send(again);
+  if (!second.headers.has(WIRE_LOST_HEADER)) return second;
+  const res = new Response(second.body, second);
+  res.headers.delete(WIRE_LOST_HEADER);
+  return res;
 }
 
 export default {
@@ -149,7 +173,7 @@ export default {
         && (req.headers.get("sec-fetch-dest") === "document"
           || (req.headers.get("accept") ?? "").includes("text/html"));
       if (!navigazione) {
-        return env.SESSIONE.get(env.SESSIONE.idFromName(iid)).fetch(req);
+        return forward(env, iid, req);
       }
       return new Response(null, {
         status: 302,
@@ -176,7 +200,7 @@ export default {
       // chi apre il link se lo debba vedere.
       const dentro = new URL(url.toString());
       dentro.pathname = `/i/${ricordata}${url.pathname}`;
-      return env.SESSIONE.get(env.SESSIONE.idFromName(ricordata)).fetch(new Request(dentro, req));
+      return forward(env, ricordata, new Request(dentro, req));
     }
 
     const m = url.pathname.match(/^\/(agent|s|d)\/([A-Za-z0-9_-]{1,128})$/);
