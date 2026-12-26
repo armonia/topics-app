@@ -54,6 +54,11 @@ fn live(dispatcher: &Handle, method: &str, args: &[Value]) -> Answer {
             dispatcher.on_blocker_done(text(0));
             Value::Null
         }
+        "cancel_remote_run" => {
+            // Posted at the call, as `resume`.
+            drop(dispatcher.cancel_taken_run(text(0)));
+            Value::Null
+        }
         "resume" => {
             // Posted at the call: the turn runs on the dispatcher's thread, nobody waits.
             drop(dispatcher.resume(text(0), text(1), resume_options(arg(args, 2))));

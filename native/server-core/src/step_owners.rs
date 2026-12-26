@@ -1,8 +1,8 @@
 //! Who does each step of a card (`server/services/step-owners.ts` and
 //! `shared/step-owners.ts`, KANBAN-RECON-03, 04): the reads every gate asks.
 //!
-//! The rows are written by Bun: the same database serves both, so a choice made
-//! there binds this server too. A read error is an error, never "nothing chosen":
+//! The rows are written by `server-tasks` (`side/cards/step_owners.rs`), or by Bun on
+//! the same database. A read error is an error, never "nothing chosen":
 //! nothing automatic runs on a card whose owners could not be read.
 
 use std::collections::{HashMap, HashSet};

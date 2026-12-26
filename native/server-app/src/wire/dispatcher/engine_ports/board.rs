@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use topics_server_core::rusqlite::{params, OptionalExtension};
 use topics_server_dispatcher::api::Task;
 use topics_server_dispatcher::carryover::{probe_resume_git, ProbeInput};
-use topics_server_dispatcher::ports::{HostPorts, PortError, PortFuture, PortResult};
+use topics_server_dispatcher::ports::{HostPorts, PortError, PortFuture, PortResult, TaskStore};
 use topics_server_dispatcher::ports_fallback::FallbackPorts;
 use topics_server_dispatcher::ports_fanout::FanoutPorts;
 use topics_server_dispatcher::ports_helpers::{BoxFut, GitOutput, ResumeGit};
@@ -462,6 +462,8 @@ impl CardService for Cards<'_> {
         // A pinned card is judged by its machine's seats, which the board's ports
         // cannot count yet: judged without them it would be moved on a guess.
         cards.retain(|c| c.machine_id.as_deref().is_none_or(str::is_empty));
+        // A card a person holds, or whose work is a person's, is not stuck: it is theirs.
+        cards.retain(|c| !self.0.agent_barred(&c.id).unwrap_or(true));
         Ok(cards)
     }
     fn update(&self, args: &UpdateArgs) -> Result<topics_server_tasks::Task, TaskError> {

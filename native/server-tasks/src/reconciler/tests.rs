@@ -12,7 +12,10 @@ use super::*;
 
 const C1: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const C2: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
-const SCHEMA: &str = include_str!("../../../../server/db/migrations/20261223100000-reconciler.sql");
+const SCHEMA: &str = concat!(
+    include_str!("../../../../server/db/migrations/20261223100000-reconciler.sql"),
+    include_str!("../../../../server/db/migrations/20261224090000-reconciler-pulls.sql")
+);
 
 fn checks(state: ChecksState, commit: Option<&str>, attempt: i64) -> Fact<ChecksFact> {
     Fact::Known(ChecksFact { state, commit: commit.map(str::to_string), attempt })
@@ -502,4 +505,45 @@ fn a_reviewer_starts_only_on_a_green_pull_request() {
     assert_eq!(step(&decided(Some(ReviewCi::Red { name: "e2e".into() }))), Some(Step::Bounce));
     assert!(matches!(decided(Some(ReviewCi::Waiting { why: "running".into() })), Decision::Wait { .. }));
     assert_eq!(step(&decided(Some(ReviewCi::Expired { why: "stuck".into() }))), None);
+}
+
+struct Github(Mutex<Option<Vec<ReadyPull>>>);
+
+impl FactsPort for Github {
+    fn open_cards(&self, _: &str) -> Result<Vec<String>, String> {
+        Ok(vec![])
+    }
+    fn read(&self, _: &str) -> Result<Option<CardFacts>, String> {
+        Ok(None)
+    }
+    fn ready_pulls(&self, _: &str) -> Option<Vec<ReadyPull>> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
+#[test]
+fn the_pull_requests_to_merge_keep_their_age_and_a_silent_github_empties_nothing() {
+    let r = Rig::new(card());
+    let pull = |number: i64, next: &str| ReadyPull { number, title: format!("pull {number}"), url: "u".into(), owner: "ann".into(), next: next.into() };
+    let github = Arc::new(Github(Mutex::new(Some(vec![pull(9, "review")]))));
+    let mut p = r.boot();
+    p.facts = github.clone();
+    let listed = || r.ledger(|l| l.pulls(None).unwrap()).into_iter().map(|p| (p.pull.number, p.pull.next, p.since)).collect::<Vec<_>>();
+    p.run();
+    let first = r.now();
+    assert_eq!(listed(), [(9, "review".to_string(), first)]);
+
+    r.advance(60_000);
+    *github.0.lock().unwrap() = Some(vec![pull(3, "review"), pull(9, "merge")]);
+    p.run();
+    // The oldest first, whatever its number.
+    let both = [(9, "merge".to_string(), first), (3, "review".to_string(), first + 60_000)];
+    assert_eq!(listed(), both);
+
+    *github.0.lock().unwrap() = None;
+    p.run();
+    assert_eq!(listed(), both);
+
+    r.ledger(|l| l.set_mode("p", ReconcilerMode::Off, first).unwrap());
+    assert!(listed().is_empty(), "a board switched off lists nothing");
 }

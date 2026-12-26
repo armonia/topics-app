@@ -1437,6 +1437,9 @@ pub(crate) fn board_routes(call: &mut Call, path: &str) -> Routed {
             _ => Ok(None),
         };
     }
+    if let Some(answer) = crate::owners::owner_routes(call, path)? {
+        return answer;
+    }
     macro_rules! card_route {
         ($pattern:literal, $verb:expr, |$project:ident, $task:ident| $answer:expr) => {
             if let Some(p) = match_route(path, $pattern)?.filter(|_| $verb) {

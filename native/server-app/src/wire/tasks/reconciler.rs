@@ -25,12 +25,13 @@ use topics_server_shared::shared::workflow;
 use topics_server_tasks::pure::comment_author;
 use topics_server_tasks::reconciler::{
     same_commit, BranchFact, CardFacts, ChecksFact, ChecksState, Fact, FactsPort, Holds, LandState, Policy, PrFact, PrState,
-    ReconcilerPass, ReviewCi, ReviewFact, ReviewState, Status, TurnState, READ_TIMEOUT_MS,
+    ReadyPull, ReconcilerPass, ReviewCi, ReviewFact, ReviewState, Status, TurnState, READ_TIMEOUT_MS,
 };
 use topics_server_core::step_owners;
 use topics_server_tasks::side::cards::workflow::read_workflow_rules;
 use topics_server_tasks::ListTasksInput;
 
+use super::open_pulls::{ready_pulls, Card};
 use super::{date_ms, thread, Board};
 use crate::wire::capacity::ResourceBlock;
 use crate::wire::landing::LandingDesk;
@@ -217,6 +218,15 @@ impl FactsPort for TopicsFacts {
         let input = ListTasksInput { scope: "project".into(), project_id: Some(project_id.to_string()), roots_only: Some(true), ..Default::default() };
         let cards = self.0.board.read(|svc| svc.list(&input)).map_err(|e| e.message)?;
         Ok(cards.into_iter().filter(|t| t.status != "done").map(|t| t.id).collect())
+    }
+
+    fn ready_pulls(&self, project_id: &str) -> Option<Vec<ReadyPull>> {
+        let Some(repo) = (self.0.repo_of)("", project_id) else { return Some(Vec::new()) };
+        let input = ListTasksInput { scope: "project".into(), project_id: Some(project_id.to_string()), roots_only: Some(true), ..Default::default() };
+        let cards = self.0.board.read(|svc| svc.list(&input)).map_err(|e| eprintln!("[reconciler] cards of {project_id} not read: {}", e.message)).ok()?;
+        // A done card is no longer looked at: only an open one carries its request.
+        let open: Vec<Card> = cards.into_iter().filter(|t| t.status != "done").map(|t| Card { id: t.id, branch: t.delivery_branch }).collect();
+        ready_pulls(&self.0.run, &repo, &open)
     }
 
     fn read(&self, card_id: &str) -> Result<Option<CardFacts>, String> {

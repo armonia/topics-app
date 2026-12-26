@@ -18,7 +18,7 @@ pub use decide::{
     decide, effect_state, same_commit, EffectState, MAX_CI_ATTEMPTS, PERSON_REMINDER_MS, RETRY_BUSY_MS, RETRY_DEPENDENCY_MS,
     RETRY_UNREADABLE_MS,
 };
-pub use ledger::{ActionRow, ActionState, CardRecord, CardView, Divergence, DivergenceKind, Ledger, LoggedDivergence};
+pub use ledger::{ActionRow, ActionState, CardRecord, CardView, Divergence, DivergenceKind, Ledger, ListedPull, LoggedDivergence, ReadyPull};
 pub use pass::{FactsPort, ReconcilerPass, EFFECT_GRACE_MS, FAILED_RETRY_MS, MAX_ATTEMPTS, READ_TIMEOUT_MS};
 
 /// A fact read from the outside world, or "could not tell" with the reason.

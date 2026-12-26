@@ -11,7 +11,7 @@ use topics_server_core::rusqlite::{self, Connection};
 use topics_server_core::Db;
 
 use super::{
-    compare, decide, effect_state, observe, ActionKey, ActionState, CardFacts, Decision, EffectPort, EffectState, Ledger, ReconcilerMode,
+    compare, decide, effect_state, observe, ActionKey, ActionState, CardFacts, Decision, EffectPort, EffectState, Ledger, ReadyPull, ReconcilerMode,
     Status, RETRY_BUSY_MS, RETRY_UNREADABLE_MS,
 };
 
@@ -27,6 +27,11 @@ pub trait FactsPort: Send + Sync {
     fn open_cards(&self, project_id: &str) -> Result<Vec<String>, String>;
     /// `None` = the card does not exist any more. Must not write anything.
     fn read(&self, card_id: &str) -> Result<Option<CardFacts>, String>;
+    /// Ready pull requests of the board no card carries. `None` = GitHub did not
+    /// answer, or nobody can ask it: the stored list stays.
+    fn ready_pulls(&self, _project_id: &str) -> Option<Vec<ReadyPull>> {
+        None
+    }
 }
 
 type Now = Box<dyn Fn() -> i64 + Send + Sync>;
@@ -201,6 +206,11 @@ impl ReconcilerPass {
             for id in ids {
                 if let Err(error) = self.reconcile_card(&id, &project_id, mode == ReconcilerMode::On) {
                     (self.log)(&format!("[reconciler] card {}: {error}", id.chars().take(8).collect::<String>()));
+                }
+            }
+            if let Some(pulls) = self.facts.ready_pulls(&project_id) {
+                if let Err(error) = self.ledger(|l| l.save_pulls(&project_id, &pulls, self.now())) {
+                    (self.log)(&format!("[reconciler] pull requests of {project_id} not written: {error}"));
                 }
             }
         }
