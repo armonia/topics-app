@@ -39,7 +39,9 @@ them: the field then looks among the projects, and a name that is not there
 creates one; in the desktop app the system's folder panel is offered too. The
 word for a project SHALL do the same. Among what to resume SHALL be one row with the number of the
 project's cards that wait for the person, which opens the Board, and the file
-of the project changed last; each only when there is one. The terminal agents
+of the project changed last; each only when there is one. An empty tab that was closed
+SHALL NOT be among them, and a page SHALL never be called «Browser»: without a title of
+its own its address names it. The terminal agents
 SHALL be one box with their menu: only the agents installed on this machine,
 the last one used first. The name of an installed agent typed in the field
 SHALL start it. A script SHALL run with the project's own package manager: its
@@ -50,6 +52,11 @@ be on the rows of pages seen that a text proposes.
 What the server answers after the page appeared SHALL NOT move anything already
 drawn: a row still to come has its place kept, or waits for the next time the
 page is shown.
+
+In a wide pane the page SHALL sit in the middle of the pane's height, not against its
+top: the field starts where a page of its usual length, 32rem, is centred. The field SHALL stay where it is when the page's
+code lands and when a text is typed. In a narrow pane, as on a phone, it stays on top,
+above the keyboard.
 
 The page SHALL be laid out on the width of its pane, not of the window. It
 SHALL travel in its own chunk, fetched once the app has drawn its first frame.
@@ -88,6 +95,11 @@ method SHALL start nothing, and the system SHALL NOT correct the field.
 - **WHEN** they arrive
 - **THEN** every choice already on screen SHALL be where it was
 
+#### Scenario: the page is in the middle
+- **GIVEN** a tall window
+- **WHEN** the empty page is shown and a text is typed
+- **THEN** the field SHALL start where 32rem are centred, and SHALL NOT move
+
 #### Scenario: a long text has room
 - **GIVEN** the new-tab field
 - **WHEN** ten lines are typed
@@ -124,7 +136,8 @@ SHALL choosing another project or reopening the tab.
 ### Requirement: NEWTAB-ARC-03 — What Enter does, and what never runs by itself
 
 Enter SHALL do the first row: a sentence or a question goes to a new chat; an
-address opens; an existing file opens in the editor; a file name that does not
+address opens, and the name of a file is not one unless real sites end like it (`bun.sh`);
+an existing file opens in the editor; a file name that does not
 exist is created; the name of a page of Topics opens it; the word for the
 history lists its latest entries and a row for all of it, with its filters
 (the user menu has no history of its own); an empty field opens an empty chat. A `/name` command SHALL be
