@@ -13,7 +13,7 @@ import { isNodeAllowedRequest, markNodeDevice, shouldLearnNodeDevice } from "../
 import { isBillingWebhookPath } from "../routes/billing";
 import { isPrimaryConfirmPath } from "../routes/nodes-primary";
 import { evaluateAuth, isLoopbackAddress, isOriginGatedPath, resolveAllowedOrigins } from "../lib/auth-gate";
-import { isViaTunnel, isLocalTransport } from "../lib/tunnel";
+import { isViaTunnel, isLocalTransport, markLocalTransport } from "../lib/tunnel";
 import { frontVerdict, peerAddress, type FrontVerdict } from "../lib/front-channel";
 import type { Server } from "bun";
 import type { WSData } from "../types";
@@ -65,6 +65,10 @@ export function createAccessGate(scope: Pick<AfterHttp, "corsAllowOrigin" | "ctx
     // Il preflight OPTIONS è esente (gli si risponde sotto). Botola di recupero:
     // TOPICS_AUTH_OFF=1 + kickstart.
     if (method !== "OPTIONS" && isOriginGatedPath(pathname)) {
+      // Before the front's verdict too: the files of this Mac ask who called, whoever decided.
+      const peerIp = peerAddress(server, req);
+      if (isLocalTransport(req, peerIp, isLoopbackAddress)) markLocalTransport(req);
+
       // The Rust front already decided (slice S2): write what it could not, answer as it said.
       // A verdict about another request or another database is not used; the gate below is.
       const front = frontVerdict(req);
@@ -77,7 +81,6 @@ export function createAccessGate(scope: Pick<AfterHttp, "corsAllowOrigin" | "ctx
       // Le due sole esenzioni sono i percorsi che SERVONO a ottenere l'identita':
       // esentarne uno di troppo e' un buco, uno di meno un vicolo cieco in cui
       // non ci si puo' appaiare.
-      const peerIp = peerAddress(server, req);
       // Il webhook di Stripe non ha — e non può avere — un'identità di
       // dispositivo: arriva da un server, non da un browser appaiato. Si
       // autentica da sé, con un HMAC sul corpo ESATTO (`server/lib/stripe.ts`),

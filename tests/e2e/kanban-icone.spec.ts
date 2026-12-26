@@ -97,7 +97,7 @@ async function apriBoard(page: Page): Promise<void> {
   // singleton. Il secondo test di questo file falliva proprio cosi': la board
   // lasciata aperta dal primo. Se e' li', il lavoro e' fatto.
   if (await page.locator('[data-testid^="kanban-column-"]').first().isVisible().catch(() => false)) return;
-  const voce = await openAddMenuItem(page, 'pane-add-menu-kanban');
+  const voce = await openAddMenuItem(page, 'new-tab-create-kanban');
   await voce.click();
 }
 

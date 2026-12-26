@@ -97,6 +97,8 @@ export interface CardWorkFields {
   workHeld?: { since: string; reason: WorkHoldReason };
   /** What the card left with. Absent = it has no first estimate, and none is made up. */
   estimate?: EstimatePlan;
+  /** The work done each time its agent stopped and was sent on again, in order: the time never started over. */
+  workCuts?: number[];
 }
 
 export function cardClock(card: CardWorkFields): WorkClock {

@@ -306,7 +306,7 @@ test.describe("File Explorer — breadcrumb e processi", () => {
     await expect(runningIndicator).toBeVisible({ timeout: 5000 });
 
     // Click stop button
-    const stopBtn = scriptRunner.locator('button[title="Stop"]');
+    const stopBtn = scriptRunner.locator('button[title="Ferma"]');
     await expect(stopBtn).toBeVisible();
     await stopBtn.click();
 

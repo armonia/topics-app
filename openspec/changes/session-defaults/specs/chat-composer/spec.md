@@ -16,12 +16,17 @@ Il composer SHALL mostrare modello, effort e Fast in un solo controllo, la pillo
 
 ### Requirement: SPROF-02 - Un pannello, quattro sezioni allo stesso livello
 
-Un clic sulla pillola, `/model`, `/effort` e ⌘⇧M SHALL aprire lo stesso pannello, con sfondo opaco (alpha 1), e dentro quattro sezioni senza livelli annidati: modelli (spunta sul modello in uso, i vecchi sotto «Altri modelli» chiuso), effort a pulsanti affiancati (il default torna a seguire il profilo), Fast con il suo costo, «Delega a» col modello dei sotto-agenti del progetto. «Esegui in Topics» SHALL stare in fondo al pannello.
+Un clic sulla pillola, `/model`, `/effort` e ⌘⇧M SHALL aprire lo stesso pannello, con sfondo opaco (alpha 1), e dentro quattro sezioni senza livelli annidati: modelli (spunta sul modello in uso, i vecchi sotto «Altri modelli» chiuso, tranne quello in uso che resta in vista), effort a pulsanti affiancati (il default torna a seguire il profilo), Fast con il suo costo, «Delega a» col modello dei sotto-agenti del progetto. «Esegui in Topics» SHALL stare in fondo al pannello.
 
 #### Scenario: la spunta va sul modello che risponde
 - **GIVEN** una chat che segue il default, che è Opus 5.5
 - **WHEN** la persona apre il pannello
 - **THEN** la sola spunta è sulla riga di Opus 5.5, non su «Automatico»
+
+#### Scenario: il default è un modello vecchio
+- **GIVEN** una chat che segue il default, che è Sonnet 4.6, con Sonnet 5.5 disponibile
+- **WHEN** la persona apre il pannello
+- **THEN** la riga di Sonnet 4.6 è in vista con la spunta, non sotto «Altri modelli»
 
 #### Scenario: poco spazio, le sezioni del profilo si ripiegano
 - **GIVEN** una pillola a metà schermo, con meno di 560 px sul lato più ampio

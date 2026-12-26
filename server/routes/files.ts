@@ -1,4 +1,5 @@
 import { readFileSync, realpathSync, writeFileSync, existsSync, statSync, mkdirSync, renameSync, rmSync } from "fs";
+import { latestFile } from "../lib/latest-file";
 import { isOwnGitRoot } from "../lib/git-own-root";
 import type * as fs from "fs";
 import { readdir as readdirAsync } from "fs/promises";
@@ -1326,6 +1327,7 @@ export function createFilesRouter(ctx: AppContext, fileManager: FileManagerPort 
       }
       try {
         await walkFlat(resolvedPath);
+        if (url.searchParams.get("latest") === "1") return json({ latest: await latestFile(resolvedPath, files) });
         return json({ files });
       } catch (err) {
         return json({ error: "Failed to list files: " + (err instanceof Error ? err.message : String(err)) }, 500);

@@ -36,7 +36,7 @@ export function projectWindow(page: Page): Locator {
 /**
  * Add a pane INSIDE the project window.
  *
- * The "+" is taken there and not with `getByTitle("Add pane").first()`: the
+ * The "+" is taken there and not with the first trigger of the page: the
  * first one on the page belongs to the STANDALONE bar above the window, and
  * the pane it creates is born at app level, next to the project's tab instead
  * of inside it. A test that asks for "the project" and clicks that one
@@ -45,11 +45,13 @@ export function projectWindow(page: Page): Locator {
  */
 export async function addPaneInProject(page: Page, itemTestId: string): Promise<void> {
   const trigger = projectWindow(page)
-    .locator('[data-testid="pane-add-menu-trigger"]:visible')
+    .locator('[data-testid="new-tab-button"]:visible')
     .first();
   await expect(trigger).toBeVisible({ timeout: 10000 });
   await trigger.click();
   const item = page.getByTestId(itemTestId).first();
   await expect(item).toBeVisible({ timeout: 5000 });
   await item.click();
+  // The tab has become what was asked for: until then it is still the empty one, with fewer commands.
+  await expect(item).toBeHidden({ timeout: 10000 });
 }

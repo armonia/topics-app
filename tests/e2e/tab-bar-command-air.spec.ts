@@ -51,6 +51,10 @@ const ROW_INSET = 6;
 const BOX_MOUSE = 28;
 const BOX_FINGER = 36;
 
+/** The phone's back arrow stands beside the column's command: a 44 finger box of its own
+ *  (`TAB_BUTTON`), from 50, and the name 2 after it (`StandaloneChatGroup`, `pl-14 -ml-1.5 mr-0.5`). */
+const BACK = { left: 50, box: 44, gap: 2 };
+
 /** La riserva che un capo della riga si tiene per il suo comando:
  *  bordo + box + bordo. È `CHROME_ROW_ACTION_RESERVE_LEFT` (`pl-[48px]
  *  md:pl-[40px]`) e la riserva derivata a destra, dette in numeri. */
@@ -305,28 +309,30 @@ test.describe("La riga della superficie a 390px", () => {
 
   test("ARIA-TEL-2: every command in the row has the FINGER box and the same breathing", async () => {
     // The «+» is not here (its twin is in the bottom row). What is left is the
-    // command that reopens the column, at the left end, and, for a pane with a
-    // finder, «Cerca» at the right end (FIND-04): the chat in front has one.
-    // Both take the finger box, and the vertical air stays derived:
-    // (row height - box) / 2. Each sits ROW_INSET from its own edge.
-    expect(m.comandi.length, "comandi nella riga").toBe(2);
+    // command that reopens the column, at the left end, the back arrow beside
+    // it, and, for a pane with a finder, «Cerca» at the right end (FIND-04): the
+    // chat in front has one. The two ends take the finger box, and the vertical
+    // air stays derived: (row height - box) / 2. Each sits ROW_INSET from its edge.
+    expect(m.comandi.length, "comandi nella riga").toBe(3);
+    const back = m.comandi.find((c) => c.titolo.startsWith("Indietro"));
+    expect(back, "the back arrow").toMatchObject({ w: BACK.box, h: BACK.box, daSx: BACK.left });
+    expect(back!.sopra, "the arrow is centred in the row").toBe(back!.sotto);
+    const ends = m.comandi.filter((c) => c !== back);
     const expected = (m.barra.h - BOX_FINGER) / 2;
-    for (const c of m.comandi) {
+    for (const c of ends) {
       expect(c.w, `larghezza di «${c.titolo}»`).toBe(BOX_FINGER);
       expect(c.h, `altezza di «${c.titolo}»`).toBe(BOX_FINGER);
       expect(c.sopra, `aria sopra «${c.titolo}»`).toBe(expected);
       expect(c.sotto, `aria sotto «${c.titolo}»`).toBe(expected);
     }
-    const [leftEnd, rightEnd] = [...m.comandi].sort((a, b) => a.daSx - b.daSx);
+    const [leftEnd, rightEnd] = [...ends].sort((a, b) => a.daSx - b.daSx);
     expect(leftEnd.daSx, `«${leftEnd.titolo}» dal bordo sinistro`).toBe(ROW_INSET);
     expect(rightEnd.daDx, `«${rightEnd.titolo}» dal bordo destro`).toBe(ROW_INSET);
   });
 
   test("ARIA-TEL-3: la riga si svuota ma non si sposta", async () => {
-    // Il nome parte dove partiva la striscia: stessa riserva, bordo + box +
-    // bordo. È il contratto scritto accanto al ramo mobile di
-    // `StandaloneChatGroup` — togliere le tab non doveva spostare niente.
+    // The name starts right after the back arrow.
     expect(m.titolo, "manca il nome della superficie").not.toBeNull();
-    expect(m.titolo?.daSx, "bordo → prima lettera del nome").toBe(riserva(BOX_FINGER));
+    expect(m.titolo?.daSx, "bordo → prima lettera del nome").toBe(BACK.left + BACK.box + BACK.gap);
   });
 });

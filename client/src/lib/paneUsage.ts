@@ -259,26 +259,15 @@ export function getBrowserPaneUsage(paneId: string | null | undefined): PaneUsag
 /**
  * La riga di consumo da appendere al `title` di una tab.
  *
- * TRE STATI, mai collassati in uno zero o in un trattino (RES-ATTR-05):
- * - `hasOwnProcess === false` → la pane vive nel renderer condiviso (topic,
- *   kanban, chat, file, editor): non esiste una misura in MB, e una quota
- *   stimata sarebbe un numero inventato con l'aria di un dato. Si dice invece
- *   cosa quella scheda TRATTIENE — vedi sotto.
- * - misura assente → ha un processo ma non lo abbiamo ancora letto.
- * - misura presente, `cpuPercent === null` → processo appena nato, senza
- *   ancora un delta di CPU: "CPU non misurata", non "CPU 0%".
+ * Never a zero or a dash in place of a number (RES-ATTR-05), and no line that
+ * only says there is nothing to say (TOOLTIP-02):
+ * - no process of its own (file, editor, board, empty chat) → nothing; a chat
+ *   with messages says how many it holds;
+ * - a process not read yet → nothing;
+ * - measured, `cpuPercent === null` → "CPU not measured", never "CPU 0%".
  *
- * COSA DICEVA PRIMA, e perche' non bastava. Su una chat usciva solo «questa
- * scheda non ha un processo proprio»: vero, e inutile. Segnalato dall'utente
- * come «non vedo dove esce il consumo» — e aveva ragione: quella frase risponde
- * a una domanda che nessuno ha fatto (com'e' implementata la scheda) invece di
- * quella vera (cosa mi costa questa scheda).
- *
- * Adesso una chat dice quanti messaggi tiene in memoria. E' un CONTEGGIO, non
- * MB, ed e' la stessa distinzione dell'inventario del peso: i megabyte non si
- * possono attribuire a un componente dentro un renderer condiviso, il numero di
- * messaggi si' — ed e' esatto. La riga sui MB resta per chi un processo ce
- * l'ha davvero.
+ * A chat counts its messages instead of its MB: inside the shared renderer the
+ * megabytes cannot be attributed, the count is exact.
  */
 export function formatPaneUsageLine(
   sessionId: string | null | undefined,
@@ -286,7 +275,7 @@ export function formatPaneUsageLine(
   /** Pane browser: il consumo si cerca per label di webview, non per sessione. */
   browserPaneId?: string | null,
   /** Chat: la sua `sessionKey`, per contare i messaggi che tiene in memoria.
-   *  Assente ⇒ si ricade sulla riga generica, come prima. */
+   *  Assente ⇒ nessuna riga. */
   chatSessionKey?: string | null,
   /** Project tab: it has its own sum line, so the per-pane line would only
    *  contradict it ("no process of its own" next to "549 MB"). */
@@ -306,10 +295,10 @@ export function formatPaneUsageLine(
       return `\nIn memoria: ${n} ${n === 1 ? 'messaggio' : 'messaggi'}`
         + '\nNessun processo proprio: vive nella finestra, i MB non si attribuiscono';
     }
-    return '\nConsumo: questa scheda non ha un processo proprio';
+    return '';
   }
   const u = browserPaneId ? getBrowserPaneUsage(browserPaneId) : getPaneUsage(sessionId);
-  if (!u) return '\nConsumo: non ancora misurato';
+  if (!u) return '';
   const cpu = u.cpuPercent === null
     ? 'CPU non ancora misurata'
     : `CPU ${u.cpuPercent < 1 && u.cpuPercent > 0 ? '<1' : Math.round(u.cpuPercent)}%`;

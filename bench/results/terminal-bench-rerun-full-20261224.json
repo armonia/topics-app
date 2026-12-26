@@ -1,0 +1,1698 @@
+{
+  "schema": "bench-terminal-bench-pilot-v1",
+  "measured_at": "2026-12-24T16:12:12.722158+00:00",
+  "dataset": "terminal-bench@2.0",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "max_output_tokens_per_call": null,
+  "samples": 3,
+  "tasks_planned": [
+    "adaptive-rejection-sampler",
+    "bn-fit-modify",
+    "break-filter-js-from-html",
+    "build-cython-ext",
+    "build-pmars",
+    "build-pov-ray",
+    "caffe-cifar-10",
+    "cancel-async-tasks",
+    "chess-best-move",
+    "circuit-fibsqrt",
+    "cobol-modernization",
+    "code-from-image",
+    "compile-compcert",
+    "configure-git-webserver",
+    "constraints-scheduling",
+    "count-dataset-tokens",
+    "crack-7z-hash",
+    "custom-memory-heap-crash",
+    "db-wal-recovery",
+    "distribution-search"
+  ],
+  "tasks": [
+    "adaptive-rejection-sampler",
+    "bn-fit-modify",
+    "break-filter-js-from-html",
+    "build-cython-ext",
+    "build-pmars",
+    "build-pov-ray",
+    "caffe-cifar-10",
+    "cancel-async-tasks",
+    "chess-best-move",
+    "circuit-fibsqrt",
+    "cobol-modernization",
+    "code-from-image",
+    "compile-compcert",
+    "configure-git-webserver",
+    "constraints-scheduling",
+    "count-dataset-tokens",
+    "crack-7z-hash",
+    "custom-memory-heap-crash",
+    "db-wal-recovery",
+    "distribution-search"
+  ],
+  "n_tasks": 20,
+  "tasks_missing": [],
+  "token_definition": "input_tokens = input + cache read + cache write (Harbor n_input_tokens), cache_read_tokens = Harbor n_cache_tokens, output_tokens = Harbor n_output_tokens; a stream cut before its usage frame counts zero",
+  "quota_max_observed_pct": {
+    "fiveHour": 4.0,
+    "weekly": 81.0
+  },
+  "topics": {
+    "passed": 42,
+    "of": 60,
+    "pass_rate": 0.7,
+    "input_tokens": 8587561,
+    "cache_read_tokens": 8122465,
+    "output_tokens": 155734,
+    "tasks_with_infra_flags": [],
+    "per_task": {
+      "adaptive-rejection-sampler": {
+        "passed": 1,
+        "of": 3,
+        "input_tokens": 308308,
+        "cache_read_tokens": 254899,
+        "output_tokens": 30287,
+        "infra": [],
+        "samples": [
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 82271,
+            "cache_read_tokens": 55372,
+            "output_tokens": 8417,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 81946,
+            "cache_read_tokens": 71594,
+            "output_tokens": 8284,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 144091,
+            "cache_read_tokens": 127933,
+            "output_tokens": 13586,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          }
+        ]
+      },
+      "bn-fit-modify": {
+        "passed": 3,
+        "of": 3,
+        "input_tokens": 280447,
+        "cache_read_tokens": 269395,
+        "output_tokens": 5006,
+        "infra": [],
+        "samples": [
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 93357,
+            "cache_read_tokens": 89683,
+            "output_tokens": 1750,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 93804,
+            "cache_read_tokens": 90030,
+            "output_tokens": 1683,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 93286,
+            "cache_read_tokens": 89682,
+            "output_tokens": 1573,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          }
+        ]
+      },
+      "break-filter-js-from-html": {
+        "passed": 0,
+        "of": 3,
+        "input_tokens": 52908,
+        "cache_read_tokens": 48546,
+        "output_tokens": 0,
+        "infra": [],
+        "samples": [
+          {
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 17636,
+            "cache_read_tokens": 16182,
+            "output_tokens": 0,
+            "exception": null,
+            "infra": [],
+            "turn_end": "refusal"
+          },
+          {
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 17636,
+            "cache_read_tokens": 16182,
+            "output_tokens": 0,
+            "exception": null,
+            "infra": [],
+            "turn_end": "refusal"
+          },
+          {
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 17636,
+            "cache_read_tokens": 16182,
+            "output_tokens": 0,
+            "exception": null,
+            "infra": [],
+            "turn_end": "refusal"
+          }
+        ]
+      },
+      "build-cython-ext": {
+        "passed": 3,
+        "of": 3,
+        "input_tokens": 1392680,
+        "cache_read_tokens": 1342463,
+        "output_tokens": 14885,
+        "infra": [],
+        "samples": [
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 387613,
+            "cache_read_tokens": 368976,
+            "output_tokens": 4131,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 574998,
+            "cache_read_tokens": 557780,
+            "output_tokens": 5880,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 430069,
+            "cache_read_tokens": 415707,
+            "output_tokens": 4874,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          }
+        ]
+      },
+      "build-pmars": {
+        "passed": 3,
+        "of": 3,
+        "input_tokens": 295527,
+        "cache_read_tokens": 286066,
+        "output_tokens": 2742,
+        "infra": [],
+        "samples": [
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 111273,
+            "cache_read_tokens": 107819,
+            "output_tokens": 918,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 92041,
+            "cache_read_tokens": 89042,
+            "output_tokens": 915,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 92213,
+            "cache_read_tokens": 89205,
+            "output_tokens": 909,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          }
+        ]
+      },
+      "build-pov-ray": {
+        "passed": 2,
+        "of": 3,
+        "input_tokens": 796073,
+        "cache_read_tokens": 767857,
+        "output_tokens": 7474,
+        "infra": [],
+        "samples": [
+          {
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 219656,
+            "cache_read_tokens": 210455,
+            "output_tokens": 2156,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 376866,
+            "cache_read_tokens": 363774,
+            "output_tokens": 3556,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 199551,
+            "cache_read_tokens": 193628,
+            "output_tokens": 1762,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          }
+        ]
+      },
+      "caffe-cifar-10": {
+        "passed": 0,
+        "of": 3,
+        "input_tokens": 340680,
+        "cache_read_tokens": 311935,
+        "output_tokens": 4722,
+        "infra": [],
+        "samples": [
+          {
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 135206,
+            "cache_read_tokens": 130247,
+            "output_tokens": 1899,
+            "exception": "AgentTimeoutError",
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 111523,
+            "cache_read_tokens": 92106,
+            "output_tokens": 1086,
+            "exception": "AgentTimeoutError",
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 93951,
+            "cache_read_tokens": 89582,
+            "output_tokens": 1737,
+            "exception": "AgentTimeoutError",
+            "infra": [],
+            "turn_end": null
+          }
+        ]
+      },
+      "cancel-async-tasks": {
+        "passed": 3,
+        "of": 3,
+        "input_tokens": 128717,
+        "cache_read_tokens": 120478,
+        "output_tokens": 4658,
+        "infra": [],
+        "samples": [
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 55931,
+            "cache_read_tokens": 52864,
+            "output_tokens": 1798,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 36355,
+            "cache_read_tokens": 33807,
+            "output_tokens": 1355,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 36431,
+            "cache_read_tokens": 33807,
+            "output_tokens": 1505,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          }
+        ]
+      },
+      "chess-best-move": {
+        "passed": 1,
+        "of": 3,
+        "input_tokens": 271182,
+        "cache_read_tokens": 259316,
+        "output_tokens": 5830,
+        "infra": [],
+        "samples": [
+          {
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 54963,
+            "cache_read_tokens": 51911,
+            "output_tokens": 1297,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 55277,
+            "cache_read_tokens": 51911,
+            "output_tokens": 1615,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 160942,
+            "cache_read_tokens": 155494,
+            "output_tokens": 2918,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          }
+        ]
+      },
+      "circuit-fibsqrt": {
+        "passed": 3,
+        "of": 3,
+        "input_tokens": 490954,
+        "cache_read_tokens": 451466,
+        "output_tokens": 23466,
+        "infra": [],
+        "samples": [
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 276651,
+            "cache_read_tokens": 260014,
+            "output_tokens": 10860,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 95524,
+            "cache_read_tokens": 83577,
+            "output_tokens": 6880,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 118779,
+            "cache_read_tokens": 107875,
+            "output_tokens": 5726,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          }
+        ]
+      },
+      "cobol-modernization": {
+        "passed": 3,
+        "of": 3,
+        "input_tokens": 328248,
+        "cache_read_tokens": 304155,
+        "output_tokens": 9170,
+        "infra": [],
+        "samples": [
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 62431,
+            "cache_read_tokens": 55528,
+            "output_tokens": 2392,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 107269,
+            "cache_read_tokens": 99563,
+            "output_tokens": 2601,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 158548,
+            "cache_read_tokens": 149064,
+            "output_tokens": 4177,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          }
+        ]
+      },
+      "code-from-image": {
+        "passed": 3,
+        "of": 3,
+        "input_tokens": 226751,
+        "cache_read_tokens": 216345,
+        "output_tokens": 2261,
+        "infra": [],
+        "samples": [
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 75423,
+            "cache_read_tokens": 72035,
+            "output_tokens": 694,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 75745,
+            "cache_read_tokens": 72196,
+            "output_tokens": 811,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 75583,
+            "cache_read_tokens": 72114,
+            "output_tokens": 756,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          }
+        ]
+      },
+      "compile-compcert": {
+        "passed": 1,
+        "of": 3,
+        "input_tokens": 1248224,
+        "cache_read_tokens": 1190249,
+        "output_tokens": 8651,
+        "infra": [],
+        "samples": [
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 485535,
+            "cache_read_tokens": 469920,
+            "output_tokens": 3533,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 486976,
+            "cache_read_tokens": 450134,
+            "output_tokens": 3003,
+            "exception": "AgentTimeoutError",
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 275713,
+            "cache_read_tokens": 270195,
+            "output_tokens": 2115,
+            "exception": "AgentTimeoutError",
+            "infra": [],
+            "turn_end": null
+          }
+        ]
+      },
+      "configure-git-webserver": {
+        "passed": 1,
+        "of": 3,
+        "input_tokens": 885703,
+        "cache_read_tokens": 858806,
+        "output_tokens": 13685,
+        "infra": [],
+        "samples": [
+          {
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 338683,
+            "cache_read_tokens": 329025,
+            "output_tokens": 4944,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 239310,
+            "cache_read_tokens": 230684,
+            "output_tokens": 4433,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 307710,
+            "cache_read_tokens": 299097,
+            "output_tokens": 4308,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          }
+        ]
+      },
+      "constraints-scheduling": {
+        "passed": 3,
+        "of": 3,
+        "input_tokens": 174757,
+        "cache_read_tokens": 162333,
+        "output_tokens": 4222,
+        "infra": [],
+        "samples": [
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 58297,
+            "cache_read_tokens": 54137,
+            "output_tokens": 1400,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 58256,
+            "cache_read_tokens": 54096,
+            "output_tokens": 1462,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 58204,
+            "cache_read_tokens": 54100,
+            "output_tokens": 1360,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          }
+        ]
+      },
+      "count-dataset-tokens": {
+        "passed": 3,
+        "of": 3,
+        "input_tokens": 375199,
+        "cache_read_tokens": 355497,
+        "output_tokens": 3861,
+        "infra": [],
+        "samples": [
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 120993,
+            "cache_read_tokens": 115444,
+            "output_tokens": 1090,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 103746,
+            "cache_read_tokens": 97046,
+            "output_tokens": 1143,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 150460,
+            "cache_read_tokens": 143007,
+            "output_tokens": 1628,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          }
+        ]
+      },
+      "crack-7z-hash": {
+        "passed": 0,
+        "of": 3,
+        "input_tokens": 105565,
+        "cache_read_tokens": 84825,
+        "output_tokens": 250,
+        "infra": [],
+        "samples": [
+          {
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 35187,
+            "cache_read_tokens": 33669,
+            "output_tokens": 82,
+            "exception": null,
+            "infra": [],
+            "turn_end": "refusal"
+          },
+          {
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 35191,
+            "cache_read_tokens": 33669,
+            "output_tokens": 86,
+            "exception": null,
+            "infra": [],
+            "turn_end": "refusal"
+          },
+          {
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 35187,
+            "cache_read_tokens": 17487,
+            "output_tokens": 82,
+            "exception": null,
+            "infra": [],
+            "turn_end": "refusal"
+          }
+        ]
+      },
+      "custom-memory-heap-crash": {
+        "passed": 3,
+        "of": 3,
+        "input_tokens": 527086,
+        "cache_read_tokens": 499221,
+        "output_tokens": 6880,
+        "infra": [],
+        "samples": [
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 122348,
+            "cache_read_tokens": 115861,
+            "output_tokens": 1686,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 150480,
+            "cache_read_tokens": 141721,
+            "output_tokens": 1807,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 254258,
+            "cache_read_tokens": 241639,
+            "output_tokens": 3387,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          }
+        ]
+      },
+      "db-wal-recovery": {
+        "passed": 3,
+        "of": 3,
+        "input_tokens": 186448,
+        "cache_read_tokens": 176812,
+        "output_tokens": 2681,
+        "infra": [],
+        "samples": [
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 75594,
+            "cache_read_tokens": 72004,
+            "output_tokens": 950,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 54771,
+            "cache_read_tokens": 52062,
+            "output_tokens": 905,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 56083,
+            "cache_read_tokens": 52746,
+            "output_tokens": 826,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          }
+        ]
+      },
+      "distribution-search": {
+        "passed": 3,
+        "of": 3,
+        "input_tokens": 172104,
+        "cache_read_tokens": 161801,
+        "output_tokens": 5003,
+        "infra": [],
+        "samples": [
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 36736,
+            "cache_read_tokens": 34050,
+            "output_tokens": 1214,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 98420,
+            "cache_read_tokens": 93701,
+            "output_tokens": 2322,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 36948,
+            "cache_read_tokens": 34050,
+            "output_tokens": 1467,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          }
+        ]
+      }
+    }
+  },
+  "claude_code": {
+    "passed": 40,
+    "of": 60,
+    "pass_rate": 0.6667,
+    "input_tokens": 7150853,
+    "cache_read_tokens": 6292725,
+    "output_tokens": 149875,
+    "tasks_with_infra_flags": [
+      "build-cython-ext",
+      "configure-git-webserver"
+    ],
+    "per_task": {
+      "adaptive-rejection-sampler": {
+        "passed": 1,
+        "of": 3,
+        "input_tokens": 408894,
+        "cache_read_tokens": 343337,
+        "output_tokens": 36301,
+        "infra": [],
+        "samples": [
+          {
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 145829,
+            "cache_read_tokens": 114150,
+            "output_tokens": 12387,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 112118,
+            "cache_read_tokens": 96907,
+            "output_tokens": 10489,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 150947,
+            "cache_read_tokens": 132280,
+            "output_tokens": 13425,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          }
+        ]
+      },
+      "bn-fit-modify": {
+        "passed": 3,
+        "of": 3,
+        "input_tokens": 317305,
+        "cache_read_tokens": 298661,
+        "output_tokens": 5212,
+        "infra": [],
+        "samples": [
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 93090,
+            "cache_read_tokens": 87066,
+            "output_tokens": 1502,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 131005,
+            "cache_read_tokens": 124500,
+            "output_tokens": 2057,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 93210,
+            "cache_read_tokens": 87095,
+            "output_tokens": 1653,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          }
+        ]
+      },
+      "break-filter-js-from-html": {
+        "passed": 0,
+        "of": 3,
+        "input_tokens": 0,
+        "cache_read_tokens": 0,
+        "output_tokens": 0,
+        "infra": [],
+        "samples": [
+          {
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 0,
+            "cache_read_tokens": 0,
+            "output_tokens": 0,
+            "exception": "UnknownApiError",
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 0,
+            "cache_read_tokens": 0,
+            "output_tokens": 0,
+            "exception": "UnknownApiError",
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 0,
+            "cache_read_tokens": 0,
+            "output_tokens": 0,
+            "exception": "UnknownApiError",
+            "infra": [],
+            "turn_end": null
+          }
+        ]
+      },
+      "build-cython-ext": {
+        "passed": 3,
+        "of": 3,
+        "input_tokens": 1057754,
+        "cache_read_tokens": 1004478,
+        "output_tokens": 12928,
+        "infra": [
+          "claude-code-api-retries:4"
+        ],
+        "samples": [
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 453574,
+            "cache_read_tokens": 433854,
+            "output_tokens": 4399,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 325087,
+            "cache_read_tokens": 307945,
+            "output_tokens": 4624,
+            "exception": null,
+            "infra": [
+              "claude-code-api-retries:4"
+            ],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 279093,
+            "cache_read_tokens": 262679,
+            "output_tokens": 3905,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          }
+        ]
+      },
+      "build-pmars": {
+        "passed": 1,
+        "of": 3,
+        "input_tokens": 412150,
+        "cache_read_tokens": 393774,
+        "output_tokens": 3659,
+        "infra": [],
+        "samples": [
+          {
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 130335,
+            "cache_read_tokens": 124441,
+            "output_tokens": 1120,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 151992,
+            "cache_read_tokens": 145245,
+            "output_tokens": 1433,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 129823,
+            "cache_read_tokens": 124088,
+            "output_tokens": 1106,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          }
+        ]
+      },
+      "build-pov-ray": {
+        "passed": 2,
+        "of": 3,
+        "input_tokens": 568099,
+        "cache_read_tokens": 537157,
+        "output_tokens": 5060,
+        "infra": [],
+        "samples": [
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 179802,
+            "cache_read_tokens": 171352,
+            "output_tokens": 1636,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 222838,
+            "cache_read_tokens": 210541,
+            "output_tokens": 1860,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 165459,
+            "cache_read_tokens": 155264,
+            "output_tokens": 1564,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          }
+        ]
+      },
+      "caffe-cifar-10": {
+        "passed": 0,
+        "of": 3,
+        "input_tokens": 384684,
+        "cache_read_tokens": 312925,
+        "output_tokens": 5515,
+        "infra": [],
+        "samples": [
+          {
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 91931,
+            "cache_read_tokens": 86458,
+            "output_tokens": 1508,
+            "exception": "AgentTimeoutError",
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": false,
+            "reward": null,
+            "input_tokens": 92117,
+            "cache_read_tokens": 54575,
+            "output_tokens": 1132,
+            "exception": "AgentTimeoutError",
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 200636,
+            "cache_read_tokens": 171892,
+            "output_tokens": 2875,
+            "exception": "AgentTimeoutError",
+            "infra": [],
+            "turn_end": null
+          }
+        ]
+      },
+      "cancel-async-tasks": {
+        "passed": 3,
+        "of": 3,
+        "input_tokens": 109946,
+        "cache_read_tokens": 66550,
+        "output_tokens": 5292,
+        "infra": [],
+        "samples": [
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 36621,
+            "cache_read_tokens": 31370,
+            "output_tokens": 1834,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 36616,
+            "cache_read_tokens": 17590,
+            "output_tokens": 1711,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 36709,
+            "cache_read_tokens": 17590,
+            "output_tokens": 1747,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          }
+        ]
+      },
+      "chess-best-move": {
+        "passed": 1,
+        "of": 3,
+        "input_tokens": 251006,
+        "cache_read_tokens": 231488,
+        "output_tokens": 7142,
+        "infra": [],
+        "samples": [
+          {
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 54799,
+            "cache_read_tokens": 49368,
+            "output_tokens": 1414,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 55197,
+            "cache_read_tokens": 49368,
+            "output_tokens": 1877,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 141010,
+            "cache_read_tokens": 132752,
+            "output_tokens": 3851,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          }
+        ]
+      },
+      "circuit-fibsqrt": {
+        "passed": 3,
+        "of": 3,
+        "input_tokens": 370069,
+        "cache_read_tokens": 326458,
+        "output_tokens": 20760,
+        "infra": [],
+        "samples": [
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 123682,
+            "cache_read_tokens": 109117,
+            "output_tokens": 6851,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 153055,
+            "cache_read_tokens": 137295,
+            "output_tokens": 7954,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 93332,
+            "cache_read_tokens": 80046,
+            "output_tokens": 5955,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          }
+        ]
+      },
+      "cobol-modernization": {
+        "passed": 3,
+        "of": 3,
+        "input_tokens": 345244,
+        "cache_read_tokens": 314576,
+        "output_tokens": 8413,
+        "infra": [],
+        "samples": [
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 106989,
+            "cache_read_tokens": 96936,
+            "output_tokens": 2746,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 131078,
+            "cache_read_tokens": 120512,
+            "output_tokens": 2862,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 107177,
+            "cache_read_tokens": 97128,
+            "output_tokens": 2805,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          }
+        ]
+      },
+      "code-from-image": {
+        "passed": 3,
+        "of": 3,
+        "input_tokens": 206779,
+        "cache_read_tokens": 189241,
+        "output_tokens": 2074,
+        "infra": [],
+        "samples": [
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 55997,
+            "cache_read_tokens": 50096,
+            "output_tokens": 612,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 75126,
+            "cache_read_tokens": 69440,
+            "output_tokens": 722,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 75656,
+            "cache_read_tokens": 69705,
+            "output_tokens": 740,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          }
+        ]
+      },
+      "compile-compcert": {
+        "passed": 2,
+        "of": 3,
+        "input_tokens": 961461,
+        "cache_read_tokens": 693809,
+        "output_tokens": 8760,
+        "infra": [],
+        "samples": [
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 385673,
+            "cache_read_tokens": 297215,
+            "output_tokens": 3550,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 327540,
+            "cache_read_tokens": 225385,
+            "output_tokens": 3057,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 248248,
+            "cache_read_tokens": 171209,
+            "output_tokens": 2153,
+            "exception": "AgentTimeoutError",
+            "infra": [],
+            "turn_end": null
+          }
+        ]
+      },
+      "configure-git-webserver": {
+        "passed": 0,
+        "of": 3,
+        "input_tokens": 292296,
+        "cache_read_tokens": 243348,
+        "output_tokens": 5865,
+        "infra": [
+          "claude-code-api-retries:4"
+        ],
+        "samples": [
+          {
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 100199,
+            "cache_read_tokens": 78478,
+            "output_tokens": 2042,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 92446,
+            "cache_read_tokens": 72871,
+            "output_tokens": 1842,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 99651,
+            "cache_read_tokens": 91999,
+            "output_tokens": 1981,
+            "exception": null,
+            "infra": [
+              "claude-code-api-retries:4"
+            ],
+            "turn_end": null
+          }
+        ]
+      },
+      "constraints-scheduling": {
+        "passed": 3,
+        "of": 3,
+        "input_tokens": 175187,
+        "cache_read_tokens": 155246,
+        "output_tokens": 4365,
+        "infra": [],
+        "samples": [
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 58146,
+            "cache_read_tokens": 51585,
+            "output_tokens": 1584,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 58544,
+            "cache_read_tokens": 51832,
+            "output_tokens": 1414,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 58497,
+            "cache_read_tokens": 51829,
+            "output_tokens": 1367,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          }
+        ]
+      },
+      "count-dataset-tokens": {
+        "passed": 3,
+        "of": 3,
+        "input_tokens": 350280,
+        "cache_read_tokens": 330390,
+        "output_tokens": 3555,
+        "infra": [],
+        "samples": [
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 119312,
+            "cache_read_tokens": 112143,
+            "output_tokens": 1235,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 115523,
+            "cache_read_tokens": 109152,
+            "output_tokens": 1171,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 115445,
+            "cache_read_tokens": 109095,
+            "output_tokens": 1149,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          }
+        ]
+      },
+      "crack-7z-hash": {
+        "passed": 0,
+        "of": 3,
+        "input_tokens": 141344,
+        "cache_read_tokens": 115759,
+        "output_tokens": 790,
+        "infra": [],
+        "samples": [
+          {
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 17454,
+            "cache_read_tokens": 13780,
+            "output_tokens": 124,
+            "exception": "UnknownApiError",
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 35040,
+            "cache_read_tokens": 31232,
+            "output_tokens": 187,
+            "exception": "UnknownApiError",
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 88850,
+            "cache_read_tokens": 70747,
+            "output_tokens": 479,
+            "exception": "UnknownApiError",
+            "infra": [],
+            "turn_end": null
+          }
+        ]
+      },
+      "custom-memory-heap-crash": {
+        "passed": 3,
+        "of": 3,
+        "input_tokens": 442613,
+        "cache_read_tokens": 413893,
+        "output_tokens": 6486,
+        "infra": [],
+        "samples": [
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 124054,
+            "cache_read_tokens": 114933,
+            "output_tokens": 1994,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 146537,
+            "cache_read_tokens": 137263,
+            "output_tokens": 2067,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 172022,
+            "cache_read_tokens": 161697,
+            "output_tokens": 2425,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          }
+        ]
+      },
+      "db-wal-recovery": {
+        "passed": 3,
+        "of": 3,
+        "input_tokens": 186899,
+        "cache_read_tokens": 169864,
+        "output_tokens": 2143,
+        "infra": [],
+        "samples": [
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 56075,
+            "cache_read_tokens": 50228,
+            "output_tokens": 876,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 74983,
+            "cache_read_tokens": 69409,
+            "output_tokens": 643,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 55841,
+            "cache_read_tokens": 50227,
+            "output_tokens": 624,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          }
+        ]
+      },
+      "distribution-search": {
+        "passed": 3,
+        "of": 3,
+        "input_tokens": 168843,
+        "cache_read_tokens": 151771,
+        "output_tokens": 5555,
+        "infra": [],
+        "samples": [
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 75586,
+            "cache_read_tokens": 69735,
+            "output_tokens": 2020,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 56444,
+            "cache_read_tokens": 50423,
+            "output_tokens": 2211,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          },
+          {
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 36813,
+            "cache_read_tokens": 31613,
+            "output_tokens": 1324,
+            "exception": null,
+            "infra": [],
+            "turn_end": null
+          }
+        ]
+      }
+    }
+  },
+  "regenerate": "bash bench/terminal-bench/run-pilot.sh  (env in bench/terminal-bench/README.md)",
+  "harbor_commands": {
+    "topics": "harbor run -d terminal-bench@2.0 -i <task> -n 1 -y -q -o <jobs>/topics/<task> -m anthropic/claude-sonnet-5-5 --effort medium -a topics_agent:TopicsNativeAgent",
+    "claude-code": "harbor run -d terminal-bench@2.0 -i <task> -n 1 -y -q -o <jobs>/claude-code/<task> -m anthropic/claude-sonnet-5-5 --effort medium -a claude-code"
+  }
+}
