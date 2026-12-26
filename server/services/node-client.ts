@@ -240,7 +240,7 @@ export interface NodeRunReport {
   aliveAt?: number | null; // last sign of life, ms (`node-run-liveness.ts`, or the last cloud event); absent from an older node
 }
 
-export type BundleResult = { empty: true } | { empty: false; bytes: Uint8Array };
+export type BundleResult = { empty: true; baseSha?: string | null } | { empty: false; bytes: Uint8Array };
 
 export interface NodeClient {
   pairRequest(baseUrl: string): Promise<PairRequestResult>;
@@ -689,13 +689,13 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
       // body would otherwise be verified as a bundle and fail with git's words).
       const type = (res.headers.get("content-type") ?? "").toLowerCase();
       if (type.includes("application/json")) {
-        let body: { empty?: unknown };
+        let body: { empty?: unknown; baseSha?: unknown }; // `baseSha`: the fork point the node counted no commit past
         try {
-          body = (await res.json()) as { empty?: unknown };
+          body = (await res.json()) as typeof body;
         } catch (err) {
           throw new NodeError("server_error", `fetch bundle: body is not JSON (${messageOf(err)})`, res.status);
         }
-        if (body.empty === true) return { empty: true };
+        if (body.empty === true) return { empty: true, ...(typeof body.baseSha === "string" ? { baseSha: body.baseSha } : {}) };
         throw new NodeError("server_error", "fetch bundle: JSON answer that is not {empty:true}", res.status);
       }
       const bytes = new Uint8Array(await res.arrayBuffer());

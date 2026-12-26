@@ -18,9 +18,10 @@ import { emitChildResult } from "./subagent-runtime";
 import { countRunningRemoteChildren, getSubagent, insertSubagent, markSubagentRemote, runningSubagents, setSubagentState, type SubagentRow } from "./subagent-store";
 import { settleRemoteChildBranch } from "./subagent-remote-return";
 import { isChildVoice } from "./subagent-remote-read";
-import { type ChildNodeCandidate } from "./subagent-remote-run";
-import { spawnRemoteChild } from "./subagent-remote-spawn";
-import { localPlaceOf, type MacOnlyResource } from "./subagent-remote-decision";
+import { pickNodeForChild, type ChildNodeCandidate } from "./subagent-remote-run";
+import { ISOLATED_CHILD_BRANCH_PREFIX, spawnRemoteChild } from "./subagent-remote-spawn";
+import { moveQueuedChild, queuedNativeChildren } from "./native-subagents";
+import { localPlaceOf, mandateTieOf, relativeToCheckout, type MacOnlyResource } from "./subagent-remote-decision";
 import { stayLocalMatch } from "../services/stay-local-sweep";
 import { recordRemoteChildSpend, spawnCapVerdict } from "./native-subagent-spend";
 
@@ -51,7 +52,20 @@ export interface SpawnRemoteChildAttemptInput {
   isolation?: "inherit" | "worktree";
   runtimeReason: "asked" | "default";
   parentSessionKey: string;
+  /**
+   * Why this machine cannot start the child now (heat, ceiling, cap, memory): only what the
+   * MANDATE names of this machine keeps it here, wherever its checkout is (SUBAGENT-42).
+   */
+  macBlocked?: string | null;
+  /** Told why, each time the child stays on this machine. */
+  onStayLocal?: (reason: string) => void;
 }
+
+/** One watch per process: a second router replaces the first, or two would move the same queued child. */
+let stopActiveWatch: (() => void) | null = null;
+
+/** How long a queued child waits before a node that did not take it is asked again. */
+export const QUEUED_RETRY_MS = 5 * 60_000;
 
 /** Failed settles in a row (bundle not arriving, adopt refused, node unpaired) before the parent hears "failed": ~1 min at the 5 s watch. */
 export const SETTLE_TRIES = 12;
@@ -108,7 +122,7 @@ export function childAnswerOf(comments: readonly NodeRunComment[]): string {
 }
 
 export type SpawnRemoteChildAttemptResult =
-  | { ok: true; agentId: string; name: string; cwd: string; branch: string }
+  | { ok: true; agentId: string; name: string; cwd: string | null; branch: string; machine: string }
   | { ok: false; reason: string; status?: number };
 
 /** What the parent reads when a node stayed silent past the give-up window. */
@@ -142,44 +156,61 @@ export function createRemoteSubagentWiring(ctx: AppContext, road: () => RemoteRo
       }));
   }
 
-  /** `null` = never eligible (`spawnRemoteChild` said no): the caller's local spawn runs unchanged. */
-  async function trySpawnRemote(input: SpawnRemoteChildAttemptInput): Promise<SpawnRemoteChildAttemptResult | null> {
+  /** Runs `launch` with the seats it takes held until it is over: by then the row has taken them over. */
+  async function withSeats<T>(launch: (holdSeat: (machineId: string) => void) => Promise<T>): Promise<T> {
     const held: string[] = [];
     const holdSeat = (machineId: string) => {
       held.push(machineId);
       starting.set(machineId, (starting.get(machineId) ?? 0) + 1);
     };
     try {
-      return await startOnNode(input, holdSeat);
+      return await launch(holdSeat);
     } finally {
-      // The row, when there is one, is already written: it takes over the seat.
       for (const machineId of held) starting.set(machineId, starting.get(machineId)! - 1);
     }
   }
 
-  async function startOnNode(input: SpawnRemoteChildAttemptInput, holdSeat: (machineId: string) => void): Promise<SpawnRemoteChildAttemptResult | null> {
-    const wantsNode = input.machine === "node";
-    // An explicit "node" is never answered with a child of this machine: it starts there or says why not.
-    const refused = (why: string, status?: number) => ({ ok: false as const, reason: `machine "node" cannot be honoured: ${why}`, status });
-    // A node run works on its own snapshot and returns a branch name, never a local worktree (WORKTREE-17).
-    if (wantsNode && input.isolation === "worktree") return refused("isolation \"worktree\" is a checkout on this machine; drop one of the two", 400);
-    if (input.runtime === "claude-code" && !wantsNode) return null; // decideRemoteSpawn would say the same, skip the git probe
-    // An unknown runtime is the local path's 400 (`childRuntimeFor`), never a remote start.
-    if (input.runtime !== undefined && input.runtime !== null && input.runtime !== "topics" && input.runtime !== "claude-code") return null;
-    const id = randomUUID();
+  /** `null` = never eligible (`spawnRemoteChild` said no): the caller's local spawn runs unchanged. */
+  async function trySpawnRemote(input: SpawnRemoteChildAttemptInput): Promise<SpawnRemoteChildAttemptResult | null> {
+    return withSeats((holdSeat) => startOnNode(input, holdSeat));
+  }
+
+  /** The branch of origin an isolated child is born from, as this checkout knows it. */
+  async function originBaseBranch(cwd: string): Promise<string | null> {
+    const head = await runGit(["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], cwd);
+    if (head.code === 0 && head.stdout.trim().startsWith("origin/")) return head.stdout.trim().slice("origin/".length);
+    for (const name of ["main", "master"]) {
+      if ((await runGit(["rev-parse", "--verify", "-q", `refs/remotes/origin/${name}`], cwd)).code === 0) return name;
+    }
+    return null;
+  }
+
+  /** Eligibility and the run on a node, with no row written: a new spawn and a child leaving the line share it. */
+  async function launchOnNode(id: string, input: SpawnRemoteChildAttemptInput, holdSeat: (machineId: string) => void) {
+    const blocked = !!input.macBlocked;
+    const home = homedir();
+    const prompt = blocked ? relativeToCheckout(input.prompt, input.cwd, home) : input.prompt;
+    const ownCheckout = resolve(import.meta.dir, "../..");
+    const dataDirs = [ctx.APP_DATA_DIR, join(home, ".topics")].filter((d): d is string => !!d);
+    const scratchDirs = ["/tmp", "/private/tmp", tmpdir()];
     const originCheck = await runGit(["remote", "get-url", "origin"], input.cwd);
-    const macOnly = macOnlyMatchOf(input.prompt, input.agentType);
+    const macOnly = macOnlyMatchOf(prompt, input.agentType);
+    const isolated = input.isolation === "worktree";
+    const isolatedBase = isolated ? await originBaseBranch(input.cwd) : null;
     let stayed = "";
+    if (isolated && !isolatedBase) {
+      stayed = "origin's default branch is unknown in this checkout, so a node has nothing to start the worktree from";
+      return { remote: null, stayed };
+    }
     const remote = await spawnRemoteChild({
-      id, cwd: input.cwd, prompt: input.prompt, name: input.name, model: input.model, effort: input.effort,
-      runtime: input.runtime ?? undefined, isGitRepo: await isGitRepo(input.cwd),
+      id, cwd: input.cwd, prompt, name: input.name, model: input.model, effort: input.effort,
+      runtime: input.runtime as "topics" | "claude-code" | undefined, isGitRepo: await isGitRepo(input.cwd),
       macOnlyResource: macOnly?.resource, macOnlyWord: macOnly?.word,
       machine: input.machine ?? null,
-      localPlace: localPlaceOf({
-        cwd: input.cwd, prompt: input.prompt, ownCheckout: resolve(import.meta.dir, "../.."),
-        dataDirs: [ctx.APP_DATA_DIR, join(homedir(), ".topics")].filter((d): d is string => !!d),
-        scratchDirs: ["/tmp", "/private/tmp", tmpdir()],
-      }),
+      localPlace: blocked
+        ? mandateTieOf(prompt, [ownCheckout, ...dataDirs, ...scratchDirs, home])
+        : localPlaceOf({ cwd: input.cwd, prompt, ownCheckout, dataDirs, scratchDirs }),
+      isolatedBase,
       originUrl: originCheck.code === 0 && originCheck.stdout ? originCheck.stdout : null,
       nodes: childNodeCandidates(), refreshNodes: childNodeCandidates, holdSeat,
       onStayLocal: (why) => { stayed = why; },
@@ -190,7 +221,22 @@ export function createRemoteSubagentWiring(ctx: AppContext, road: () => RemoteRo
       },
       baseUrlOf: road().baseUrlOf, tokenOf: road().tokenOf, createRun: road().createRun, nodeModels: road().codingModels,
     });
-    if (!remote) return wantsNode ? refused(stayed) : null;
+    return { remote, stayed };
+  }
+
+  async function startOnNode(input: SpawnRemoteChildAttemptInput, holdSeat: (machineId: string) => void): Promise<SpawnRemoteChildAttemptResult | null> {
+    const wantsNode = input.machine === "node";
+    // An explicit "node" is never answered with a child of this machine: it starts there or says why not.
+    const refused = (why: string, status?: number) => ({ ok: false as const, reason: `machine "node" cannot be honoured: ${why}`, status });
+    if (input.runtime === "claude-code" && !wantsNode) return null; // decideRemoteSpawn would say the same, skip the git probe
+    // An unknown runtime is the local path's 400 (`childRuntimeFor`), never a remote start.
+    if (input.runtime !== undefined && input.runtime !== null && input.runtime !== "topics" && input.runtime !== "claude-code") return null;
+    const id = randomUUID();
+    const { remote, stayed } = await launchOnNode(id, input, holdSeat);
+    if (!remote) {
+      input.onStayLocal?.(stayed);
+      return wantsNode ? refused(stayed) : null;
+    }
     if (!remote.ok) return remote;
     insertSubagent(getDatabase(), {
       id, parentSessionKey: input.parentSessionKey, name: input.name, model: input.model, agentType: input.agentType,
@@ -198,7 +244,48 @@ export function createRemoteSubagentWiring(ctx: AppContext, road: () => RemoteRo
       claudeSessionId: null, createdAt: new Date().toISOString(), runtimeReason: input.runtimeReason,
     });
     markSubagentRemote(getDatabase(), id, { machineId: remote.machineId, runId: remote.runId });
-    return { ok: true, agentId: id, name: input.name, cwd: input.cwd, branch: remote.branch };
+    // An isolated child's checkout is on the node: the parent's folder is not its `cwd`.
+    return { ok: true, agentId: id, name: input.name, cwd: input.isolation === "worktree" ? null : input.cwd, branch: remote.branch, machine: nodeNameOf(remote.machineId) };
+  }
+
+  // A node that refused a queued child is not asked again at every tick.
+  const notBefore = new Map<string, number>();
+  let movingQueued = false;
+
+  /** A child already in line leaves it for a node with a free seat (SUBAGENT-42). */
+  async function moveQueued(): Promise<void> {
+    if (movingQueued) return;
+    movingQueued = true;
+    try {
+      for (const { row, prompt } of queuedNativeChildren()) {
+        if (!pickNodeForChild(childNodeCandidates())) return;
+        if ((notBefore.get(row.id) ?? 0) > Date.now()) continue;
+        await withSeats(async (holdSeat) => {
+          let runId: { machineId: string; runId: string } | null = null;
+          const outcome = await moveQueuedChild(row.id, async () => {
+            const { remote } = await launchOnNode(row.id, {
+              cwd: row.cwd, prompt, name: row.name, model: row.model, modelSource: "default", effort: row.effort,
+              agentType: row.agentType, isolation: row.branch ? "worktree" : "inherit", runtimeReason: "default",
+              parentSessionKey: row.parentSessionKey, macBlocked: "the child is waiting its turn here",
+            }, holdSeat);
+            if (!remote?.ok) return null;
+            runId = remote;
+            return remote;
+          });
+          if (outcome === "stayed") notBefore.set(row.id, Date.now() + QUEUED_RETRY_MS);
+          else if (outcome === "stopped" && runId) await cancelOnNode(runId);
+        });
+      }
+    } finally {
+      movingQueued = false;
+    }
+  }
+
+  async function cancelOnNode({ machineId, runId }: { machineId: string; runId: string }): Promise<void> {
+    const r = road();
+    const baseUrl = r.baseUrlOf(machineId);
+    const token = r.tokenOf(machineId);
+    if (r.cancelRun && baseUrl && token) await r.cancelRun({ baseUrl, token, runId }).catch(() => {});
   }
 
   /**
@@ -254,10 +341,12 @@ export function createRemoteSubagentWiring(ctx: AppContext, road: () => RemoteRo
         finish(row, { failed: true, text: lastText, detail: report.dispatchError || report.reason || "the node parked the run" });
         return;
       }
+      let branch = row.branch;
       if (row.branch) {
         const settled = await settleRemoteChildBranch({
           repoPath: row.cwd, branch: row.branch, deliveredBranch: report.deliveryBranch,
           fetchBundle: () => r.fetchBundle({ baseUrl, token, runId }),
+          publish: row.branch.startsWith(ISOLATED_CHILD_BRANCH_PREFIX),
         });
         if (!settled.ok) {
           // A network hiccup must not lose the child's work: the row stays `running` and the next
@@ -269,8 +358,9 @@ export function createRemoteSubagentWiring(ctx: AppContext, road: () => RemoteRo
           }
           return;
         }
+        if (settled.noBranch) branch = null;
       }
-      finish(row, { failed: false, text: lastText });
+      finish({ ...row, branch }, { failed: false, text: lastText });
       // The branch is home: the node's card is archived, so its worktree (~0.9 GB with the
       // dependencies) goes with the node's own GC instead of piling up (16/11: 130 of them on
       // the PC, 12 GB, until its disk floor refused every new child). Best effort: the work
@@ -314,6 +404,7 @@ export function createRemoteSubagentWiring(ctx: AppContext, road: () => RemoteRo
    * would wait for nothing until the hold's own deadline.
    */
   function startWatch(intervalMs = 5_000): () => void {
+    stopActiveWatch?.();
     const timer = setInterval(() => {
       // A tick that lands while the database is closed (shutdown, or a test that
       // closed it) has nothing to settle: skip it instead of throwing from a timer.
@@ -322,10 +413,12 @@ export function createRemoteSubagentWiring(ctx: AppContext, road: () => RemoteRo
       for (const row of rows) {
         if (row.remoteMachineId && row.remoteRunId) settleIfDone(row).catch(() => {});
       }
+      moveQueued().catch((err: unknown) => console.warn(`[spawn] moving a queued child to a node: ${err instanceof Error ? err.message : String(err)}`));
     }, intervalMs);
     timer.unref?.();
-    return () => clearInterval(timer);
+    stopActiveWatch = () => clearInterval(timer);
+    return stopActiveWatch;
   }
 
-  return { childNodeCandidates, trySpawnRemote, settleIfDone, startWatch };
+  return { childNodeCandidates, trySpawnRemote, moveQueued, settleIfDone, startWatch };
 }

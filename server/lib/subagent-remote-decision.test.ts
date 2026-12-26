@@ -1,8 +1,8 @@
 /**
  * @covers SUBAGENT-25
  */
-import { expect, test } from "bun:test";
-import { decideRemoteSpawn, localPlaceOf } from "./subagent-remote-decision";
+import { expect, test , describe } from "bun:test";
+import { decideRemoteSpawn, localPlaceOf, mandateTieOf, relativeToCheckout } from "./subagent-remote-decision";
 
 test("a git repo with no mac-only resource and no explicit CLI runtime may go remote", () => {
   const decision = decideRemoteSpawn({ isGitRepo: true });
@@ -64,4 +64,22 @@ test("a place that exists only on this machine keeps the child here unless a nod
   expect(localPlaceOf({ cwd: "/work/p", prompt: "curl http://127.0.0.1:3333/api", ownCheckout: "/srv/app", dataDirs: [], scratchDirs: [] })).toContain("127.0.0.1");
   expect(localPlaceOf({ cwd: "/work/p", prompt: "refactor", ownCheckout: "/srv/app", dataDirs: [], scratchDirs: ["/tmp"] })).toBeNull();
   expect(localPlaceOf({ cwd: "/srv/app2/x", prompt: "x", ownCheckout: "/srv/app", dataDirs: [], scratchDirs: [] })).toBeNull();
+});
+
+describe("SUBAGENT-42 — what a mandate names of this machine", () => {
+  const dirs = ["/Users/me/.topics", "/tmp", "/Users/me"];
+  test("a port or a folder of this machine keeps the child here", () => {
+    for (const mandate of ["read http://127.0.0.1:3333/x", "the server listens on port 4173", "the API answers on :8080", "look at /tmp/run.log", "open /Users/me/notes.md"]) {
+      expect(mandateTieOf(mandate, dirs)).not.toBeNull();
+    }
+    for (const mandate of ["refactor server/lib/a.ts", "line 12:5 of a.ts", "the tmp folder of the project"]) {
+      expect(mandateTieOf(mandate, dirs)).toBeNull();
+    }
+  });
+  test("the parent's own checkout reads as relative paths, a sibling of it does not", () => {
+    const cwd = "/Users/me/.topics/worktrees/app/card";
+    expect(relativeToCheckout(`work in ${cwd}: fix ${cwd}/server/a.ts and ~/.topics/worktrees/app/card/b.ts`, cwd, "/Users/me"))
+      .toBe("work in .: fix server/a.ts and b.ts");
+    expect(relativeToCheckout(`${cwd}-old/a.ts`, cwd, "/Users/me")).toBe(`${cwd}-old/a.ts`);
+  });
 });
