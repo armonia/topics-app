@@ -523,6 +523,10 @@ impl TaskService<'_> {
     pub fn list(&self, input:&ListTasksInput) -> Result<Vec<Task>> {
         crate::service::query::list(self, input)
     }
+    /// The rows a project board draws, already written as JSON.
+    pub fn project_list_json(&self, input:&ListTasksInput) -> Result<String> {
+        crate::service::query::project_list_json(self, input)
+    }
     pub fn count_done(&self, input:&ListTasksInput) -> Result<i64> {
         crate::service::query::count_done(self, input)
     }
