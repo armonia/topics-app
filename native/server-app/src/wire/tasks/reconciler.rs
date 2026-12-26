@@ -10,7 +10,7 @@ use topics_server_core::js;
 use topics_server_core::reconciler_mode::is_reconciler_on;
 use topics_server_dispatcher::api::Dispatch;
 use topics_server_dispatcher::engine::Handle as Dispatcher;
-use topics_server_fleet::primary::role::PrimaryRole;
+use topics_server_dispatcher::ports::HostPorts;
 use topics_server_landing::api::LandingPhase;
 use topics_server_landing::history::carried::{carried_by_main, commit_outside_main};
 use topics_server_landing::history::delivery_branch_ref::DeliveryBranchDeps;
@@ -25,6 +25,7 @@ use topics_server_tasks::side::cards::workflow::read_workflow_rules;
 
 use super::Board;
 use crate::wire::capacity::ResourceBlock;
+use crate::wire::dispatcher::DispatcherHost;
 use crate::wire::landing::LandingDesk;
 use crate::wire::review::reconciler_reviews::TopicsReviews;
 use crate::App;
@@ -177,14 +178,14 @@ fn topics_deps(app: &Arc<App>) -> Deps {
 /// The pass over this server's own board, git, GitHub and doors. `run` it off the
 /// async threads, on a blocking thread of the runtime.
 pub(crate) fn pass_of(app: &Arc<App>) -> ReconcilerPass {
-    let active = app.clone();
+    let host = DispatcherHost { app: app.clone() };
     let deps = Arc::new(topics_deps(app));
     ReconcilerPass {
         db: app.ctx.db.clone(),
         facts: Arc::new(TopicsFacts::new(deps.clone())),
         effects: Some(Arc::new(TopicsEffects { app: app.clone(), deps })),
-        // Only the primary server reconciles.
-        is_active: Box::new(move || active.services.find::<PrimaryRole>().is_none_or(|role| role.is_primary())),
+        // Only the primary server reconciles: the same answer the dispatcher acts on.
+        is_active: Box::new(move || HostPorts::is_active(&host)),
         now: Box::new(js::now_ms),
         log: Box::new(|line| eprintln!("{line}")),
         read_timeout_ms: READ_TIMEOUT_MS,

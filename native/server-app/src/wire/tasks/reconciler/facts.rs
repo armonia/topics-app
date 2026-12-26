@@ -71,7 +71,7 @@ impl Deps {
         }
     }
 
-    /// The open cards of a board with these statuses, in this order.
+    /// The cards of a board with these statuses, in this order.
     pub fn cards_in(&self, project_id: &str, statuses: &[&str]) -> Result<Vec<Task>, String> {
         let list = |status: &&str| {
             let input = ListTasksInput {
