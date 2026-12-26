@@ -114,16 +114,26 @@ fn a_held_child_is_told_when_it_goes_on() {
     assert!(load_wait_words(None, true, "s").unwrap().contains("the computer is full"));
 }
 
+/// Ended even when the test fails: a stopped one would hold the output for ever.
+struct Spin(std::process::Child);
+
+impl Drop for Spin {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_command_is_stopped_on_the_books_and_goes_on_when_let_go() {
     let (_at, app) = built("heat-stop").await;
     // Two readings only macOS gives.
     app.services.swap(Arc::new(Freezer::new(&app, Probes { footprint_kb: |_| None, outside_peers: |_| Some(Vec::new()) })));
-    let mut child = std::process::Command::new("/bin/sh").args(["-c", "while :; do :; done"]).process_group(0).spawn().unwrap();
-    let pid = i64::from(child.id());
+    let spin = Spin(std::process::Command::new("/bin/sh").args(["-c", "while :; do :; done"]).process_group(0).spawn().unwrap());
+    let pid = i64::from(spin.0.id());
     let forget = app.services.get::<NativeAgent>().commands.register(NativeCommand {
         session_key: "topic:t".into(),
-        pid: child.id(),
+        pid: spin.0.id(),
         command: "spin".into(),
         started_at: now_ms(),
         on_freeze: Box::new(|| ()),
@@ -157,8 +167,6 @@ async fn a_command_is_stopped_on_the_books_and_goes_on_when_let_go() {
     tokio::task::spawn_blocking(move || host.resume(&job)).await.unwrap().unwrap();
     let let_go = (cfg!(target_os = "macos") || state() != Some('T'), !on_the_books());
     forget();
-    let _ = child.kill();
-    let _ = child.wait();
     assert_eq!((stopped, let_go), ((true, true), (true, true)));
 }
 
