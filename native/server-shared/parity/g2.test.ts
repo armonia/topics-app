@@ -93,8 +93,8 @@ describe("escape_html and secret_redaction", () => {
   const TOKENS = [
     "sshpass -p ", "sshpass  -p", "--password", "--pass", "--passwd", "=", " ", "'se cret'", '"x y"', "hunter2", "mysql", "mysqldump", "mariadb", " -p", " -u root", "|", ";", "\n",
     "Authorization", "authorization", "AUTHORIZATION", "Authorizatıon", ":", "Bearer ", "bearer ", "Baſic ", "ToKen ", "Digest ", '"', "'", "\\", "git log -p",
-    "-----BEGIN RSA PRIVATE KEY-----", "-----BEGIN PRIVATE KEY-----", "-----END PRIVATE KEY-----", "MIIEabc", "ghp_" + "a".repeat(36), "github_pat_" + "B".repeat(45),
-    "sk-ant-" + "c".repeat(24), "sk-" + "d".repeat(40), "xoxb-1234567890-ab", "AKIA" + "Z".repeat(16), "AIza" + "e".repeat(35), "glpat-" + "f".repeat(20), "npm_" + "g".repeat(36), "è", "_", "-", "\u00a0", "\u0085",
+    "-----BEGIN RSA PRIVATE KEY-----", "-----BEGIN PRIVATE KEY-----", "-----END PRIVATE KEY-----", "MIIEabc", "ghp_" + "a".repeat(36), "github_pat_" + "B".repeat(45), // allow-secret: made-up fragments fed to the redaction parity fuzz
+    "sk-ant-" + "c".repeat(24), "sk-" + "d".repeat(40), "xoxb-1234567890-ab", "AKIA" + "Z".repeat(16), "AIza" + "e".repeat(35), "glpat-" + "f".repeat(20), "npm_" + "g".repeat(36), "è", "_", "-", "\u00a0", "\u0085", // allow-secret: made-up fragments fed to the redaction parity fuzz
   ];
   test("redactSecrets on the cases of the Bun test and on random lines", async () => {
     const fixed = ["sshpass -p 'S3gr3ta!' ssh u@h", "curl -H 'Authorization: Bearer abc.def' https://x", "mysql -u root -pSuperSecret db", "mysql -p", "git log -p", "grep -p foo"];

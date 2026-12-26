@@ -1,4 +1,5 @@
 /**
+ * @covers RUSTSRV-05
  * The Rust attention area against Bun's own code, on the same inputs: the pure
  * pieces, the store on a real SQLite database with Bun's migrations (frames,
  * effects and table rows), the card sync, the boot, the external waits and the

@@ -1,4 +1,5 @@
 /**
+ * @covers RUSTSRV-05
  * Area `security`: Bun's code and Rust's on the same inputs, errors included.
  * No real service: runners, upstreams and keys are made here.
  *

@@ -1,4 +1,5 @@
 /**
+ * @covers RUSTSRV-05
  * The `engine` area of the Rust port against Bun's `ClaudeCodeProvider`: both
  * run the same scenarios against the same scripted fake CLI, directly and
  * through the real ai-bridge daemon, and the handler calls, the argv and stdin

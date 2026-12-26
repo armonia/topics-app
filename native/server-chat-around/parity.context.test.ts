@@ -1,4 +1,5 @@
 /**
+ * @covers RUSTSRV-05
  * `src/utils.rs` against `server/utils.ts`: the same database, the same inputs,
  * both sides run. Writes go to two copies of the database and the rows are compared.
  *
