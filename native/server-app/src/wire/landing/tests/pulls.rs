@@ -7,7 +7,7 @@ use super::passes::{dispatcher, green_card, review, delivering, status_of_card, 
 
 /// `repo` published: its `origin` reads as `ssh://git@github.com/o/r.git` and is the
 /// bare repository returned.
-fn on_github(folder: &Folder, repo: &Path) -> PathBuf {
+pub(super) fn on_github(folder: &Folder, repo: &Path) -> PathBuf {
     let origin = folder.0.join("origin.git");
     let at = origin.to_str().unwrap();
     git(&folder.0, &["init", "-q", "--bare", "-b", "main", at]);
