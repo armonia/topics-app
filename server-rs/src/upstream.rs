@@ -47,8 +47,8 @@ pub async fn connect(config: &Config) -> Result<Upstream, Error> {
         }
     }
     let secret = new_secret()?;
-    // A free port for Bun. Taken between here and its bind, Bun fails loudly and we exit.
-    let port = std::net::TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
+    // Taken between here and its bind, Bun fails loudly and we exit.
+    let port = free_port()?;
     let command: Vec<String> = match std::env::var("TOPICS_FRONT_BUN_CMD") {
         Ok(json) => serde_json::from_str(&json)?,
         Err(_) => ["bun", "--no-env-file", "server.ts"].map(String::from).to_vec(),
@@ -172,6 +172,23 @@ fn terminate(pid: u32) {
     let _ = std::process::Command::new("taskkill").args(["/PID", &pid.to_string(), "/T", "/F"]).status();
 }
 
+/// Below the ephemeral range of every system (Linux starts at 32768, macOS and Windows
+/// at 49152). Bun binds its port seconds after we choose it, and one the kernel had
+/// handed out could go to an outgoing connection in between: "is port 40333 in use?".
+const UPSTREAM_PORTS: std::ops::Range<u16> = 30_000..32_768;
+
+/// A free port for Bun, from a random place so that two servers do not try the same.
+fn free_port() -> Result<u16, Error> {
+    let mut bytes = [0u8; 2];
+    getrandom::fill(&mut bytes).map_err(|e| format!("no randomness: {e}"))?;
+    first_free(UPSTREAM_PORTS, usize::from(u16::from_ne_bytes(bytes))).ok_or_else(|| "no free port for Bun".into())
+}
+
+fn first_free(ports: std::ops::Range<u16>, start: usize) -> Option<u16> {
+    let start = start % ports.len().max(1);
+    ports.clone().cycle().skip(start).take(ports.len()).find(|port| std::net::TcpListener::bind(("127.0.0.1", *port)).is_ok())
+}
+
 fn new_secret() -> Result<String, Error> {
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).map_err(|e| format!("no randomness: {e}"))?;
@@ -236,4 +253,21 @@ fn write_state(path: &PathBuf, port: u16, secret: &str) -> Result<(), Error> {
     let body = serde_json::json!({ "port": port, "secret": secret }).to_string();
     std::io::Write::write_all(&mut options.open(path)?, body.as_bytes())?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_port_of_bun_is_free_and_no_outgoing_connection_can_take_it() {
+        for _ in 0..50 {
+            assert!(UPSTREAM_PORTS.contains(&free_port().unwrap()));
+        }
+        let held = std::net::TcpListener::bind(("127.0.0.1", free_port().unwrap())).unwrap();
+        let taken = held.local_addr().unwrap().port();
+        assert_ne!(first_free(taken..taken + 2, 0), Some(taken));
+        assert_eq!(first_free(taken..taken + 1, 7), None);
+        assert_eq!(first_free(taken..taken, 0), None);
+    }
 }
