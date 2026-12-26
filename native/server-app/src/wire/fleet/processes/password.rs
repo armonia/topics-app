@@ -8,9 +8,8 @@
 //! request carrying that key sees the question and may answer it.
 
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
-use std::time::Duration;
 
 use axum::http::HeaderMap;
 use serde_json::{json, Value};
@@ -19,14 +18,14 @@ use topics_server_core::{dirs, Ctx};
 use topics_server_fleet::api::commands::*;
 
 use super::host::guard;
+#[cfg(unix)]
+use super::mac_service;
 use super::Fleet;
 use crate::wire::chat_around::person::Person;
 use crate::App;
 
 /// The key of the window that pressed Run, sent to read and answer its question.
 pub(super) const KEY_HEADER: &str = "x-topics-run-key";
-/// How the Mac service's client says nobody confirmed (`services/admin-mac`).
-pub(super) const REFUSED_EXIT: i64 = 77;
 const KEY_MIN: usize = 32;
 const PASSWORD_MAX: usize = 1024;
 
@@ -39,8 +38,12 @@ struct Ask {
 enum Way {
     #[cfg(target_os = "linux")]
     Password(Arc<PasswordChannel>),
-    /// The file the Mac client creates once the person confirmed.
-    Mac(PathBuf),
+    /// The call to the Mac service.
+    #[cfg(unix)]
+    Mac(mac_service::Open),
+    /// Windows offers neither.
+    #[cfg(not(unix))]
+    Never(std::convert::Infallible),
 }
 
 /// The runs that ask, or may ask, for administrator rights. Memory only.
@@ -116,46 +119,30 @@ pub(super) struct Prepared {
     about: About,
     #[cfg(target_os = "linux")]
     channel: Option<(Arc<PasswordChannel>, Arc<OnceLock<String>>)>,
-    mac: Option<PathBuf>,
+    #[cfg(unix)]
+    mac: Option<mac_service::Call>,
     /// What runs instead of the command, on a Mac.
     pub command: Option<String>,
+    /// And what that reads.
+    pub stdin: Option<Arc<std::io::PipeReader>>,
     pub env: Vec<(String, String)>,
 }
 
-/// The Mac service's client, installed by root. A debug build also takes the
-/// stand-in of the tests.
-fn mac_client() -> Option<PathBuf> {
-    if cfg!(debug_assertions) {
-        if let Some(fake) = std::env::var_os("TOPICS_ADMIN_BENCH") {
-            return Some(PathBuf::from(fake));
-        }
-    }
-    let path = Path::new("/usr/local/libexec/topics-admin");
+fn mac_service_socket() -> Option<PathBuf> {
     #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        let sealed = std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.uid() == 0 && m.mode() & 0o022 == 0);
-        (cfg!(target_os = "macos") && sealed).then(|| path.to_path_buf())
-    }
+    return mac_service::socket();
     #[cfg(not(unix))]
-    {
-        let _ = path;
-        None
-    }
-}
-
-fn quoted(text: &str) -> String {
-    format!("'{}'", text.replace('\'', "'\\''"))
+    None
 }
 
 /// Can this server offer administrator rights to a run at all?
 pub(super) fn available() -> bool {
-    mac_client().is_some() || AskpassTrust::find().is_some()
+    mac_service_socket().is_some() || AskpassTrust::find().is_some()
 }
 
 /// `None` when this run gets nothing: no key, no person, no installed helper.
 #[allow(unused_variables)]
-pub(super) fn prepare(app: &Arc<App>, fleet: &Arc<Fleet>, ctx: &Ctx, headers: &HeaderMap, about: About, command: &str, key: &str) -> Option<Prepared> {
+pub(super) fn prepare(app: &Arc<App>, fleet: &Arc<Fleet>, ctx: &Ctx, headers: &HeaderMap, about: About, cwd: &str, command: &str, key: &str) -> Option<Prepared> {
     // Only a click of the person's: a request carrying an agent's credential gets nothing.
     if key.len() < KEY_MIN || !Person::new(app, ctx).by_interface(headers) {
         return None;
@@ -165,20 +152,24 @@ pub(super) fn prepare(app: &Arc<App>, fleet: &Arc<Fleet>, ctx: &Ctx, headers: &H
         about,
         #[cfg(target_os = "linux")]
         channel: None,
+        #[cfg(unix)]
         mac: None,
         command: None,
+        stdin: None,
         env: Vec::new(),
     };
-    if let Some(client) = mac_client() {
+    #[cfg(unix)]
+    if let Some(socket) = mac_service_socket() {
         if !wants_admin(command) {
             return None;
         }
         let mut bytes = [0u8; 12];
         getrandom::fill(&mut bytes).ok()?;
         let name: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-        let mark = dirs::topics_home().join(format!("admin-{name}.ok"));
-        prepared.command = Some(format!("{} run --approved-mark {} -- {}", quoted(&client.to_string_lossy()), quoted(&mark.to_string_lossy()), quoted(command)));
-        prepared.mac = Some(mark);
+        let (runs, input, call) = mac_service::call(&socket, dirs::topics_home().join(format!("admin-{name}.exit")), cwd, command)?;
+        prepared.command = Some(runs);
+        prepared.stdin = Some(Arc::new(input));
+        prepared.mac = Some(call);
         return Some(prepared);
     }
     #[cfg(target_os = "linux")]
@@ -197,28 +188,30 @@ pub(super) fn prepare(app: &Arc<App>, fleet: &Arc<Fleet>, ctx: &Ctx, headers: &H
 impl Prepared {
     /// The run is started and recorded: from here its question can appear.
     pub fn started(self, app: &Arc<App>, fleet: &Arc<Fleet>, run_id: &str, leader: u32) {
-        #[cfg(target_os = "linux")]
-        let way = match (self.channel, self.mac) {
-            (Some((channel, run)), _) => {
-                let _ = run.set(run_id.to_string());
-                channel.lead(leader);
-                Way::Password(channel)
+        #[cfg(not(unix))]
+        let _ = (app, fleet, run_id, leader);
+        #[cfg(unix)]
+        {
+            #[cfg(target_os = "linux")]
+            let way = match (self.channel, self.mac) {
+                (Some((channel, run)), _) => {
+                    let _ = run.set(run_id.to_string());
+                    channel.lead(leader);
+                    Way::Password(channel)
+                }
+                (None, Some(call)) => Way::Mac(ask_mac(app, self.about.clone(), run_id.to_string(), call)),
+                (None, None) => return,
+            };
+            #[cfg(all(unix, not(target_os = "linux")))]
+            let way = match self.mac {
+                Some(call) => Way::Mac(ask_mac(app, self.about.clone(), run_id.to_string(), call)),
+                None => return,
+            };
+            guard(&fleet.host.asks.runs).insert(run_id.to_string(), Ask { session: self.about.session, key: self.key, way });
+            // A command already over closed its row before there was anything to close.
+            if fleet.commands.row(run_id).is_none_or(|row| row.status != Status::Running) {
+                close(&fleet.host.asks, run_id);
             }
-            (None, Some(mark)) => Way::Mac(mark),
-            (None, None) => return,
-        };
-        #[cfg(not(target_os = "linux"))]
-        let way = match self.mac {
-            Some(mark) => Way::Mac(mark),
-            None => return,
-        };
-        if let Way::Mac(mark) = &way {
-            watch_mac(app, fleet, self.about.clone(), run_id.to_string(), mark.clone());
-        }
-        guard(&fleet.host.asks.runs).insert(run_id.to_string(), Ask { session: self.about.session, key: self.key, way });
-        // A command already over closed its row before there was anything to close.
-        if fleet.commands.row(run_id).is_none_or(|row| row.status != Status::Running) {
-            close(&fleet.host.asks, run_id);
         }
     }
 
@@ -230,37 +223,32 @@ impl Prepared {
     }
 }
 
-/// Says to the chat when the person has confirmed on the Mac.
-fn watch_mac(app: &Arc<App>, fleet: &Arc<Fleet>, about: About, run: String, mark: PathBuf) {
-    let (app, fleet) = (Arc::downgrade(app), Arc::downgrade(fleet));
-    std::thread::spawn(move || {
-        let Some(app_now) = app.upgrade() else { return };
-        hold(&app_now, about.topic.as_deref(), &run, Some((&run, "sudo")));
-        drop(app_now);
-        loop {
-            std::thread::sleep(Duration::from_millis(200));
-            let (Some(app), Some(fleet)) = (app.upgrade(), fleet.upgrade()) else { return };
-            let running = fleet.commands.row(&run).is_some_and(|row| row.status == Status::Running);
-            if mark.exists() || !running {
-                hold(&app, about.topic.as_deref(), &run, None);
-                if running {
-                    publish(&app, &about.session, &about.message, &run);
-                }
-                return;
-            }
+/// Asks the Mac, and says to the chat while the question waits there.
+#[cfg(unix)]
+fn ask_mac(app: &Arc<App>, about: About, run: String, call: mac_service::Call) -> mac_service::Open {
+    hold(app, about.topic.as_deref(), &run, Some((&run, "sudo")));
+    let app = Arc::downgrade(app);
+    call.open(move |approved| {
+        let Some(app) = app.upgrade() else { return };
+        hold(&app, about.topic.as_deref(), &run, None);
+        if approved {
+            publish(&app, &about.session, &about.message, &run);
         }
-    });
+    })
 }
 
 /// The run is over. When the person refused the rights it asked for, the exit
-/// code to record: the Mac client's, none for a password never given.
+/// code to record: the Mac service's, none for a password never given.
 pub(super) fn finished(asks: &Asks, run: &str, exit_code: Option<i64>) -> Option<Option<i64>> {
-    let refused_on_mac = exit_code == Some(REFUSED_EXIT) && matches!(guard(&asks.runs).get(run), Some(Ask { way: Way::Mac(mark), .. }) if !mark.exists());
+    #[cfg(unix)]
+    let refused_on_mac = exit_code == Some(mac_service::REFUSED_EXIT) && matches!(guard(&asks.runs).get(run), Some(Ask { way: Way::Mac(call), .. }) if !call.approved());
+    #[cfg(not(unix))]
+    let refused_on_mac = false;
     close(asks, run);
     let no_password = guard(&asks.cancelled).remove(run);
     match (no_password, refused_on_mac) {
         (true, _) => Some(None),
-        (false, true) => Some(Some(REFUSED_EXIT)),
+        (false, true) => Some(exit_code),
         (false, false) => None,
     }
 }
@@ -270,9 +258,10 @@ fn close(asks: &Asks, run: &str) {
     match ask.way {
         #[cfg(target_os = "linux")]
         Way::Password(channel) => channel.close(),
-        Way::Mac(mark) => {
-            let _ = std::fs::remove_file(mark);
-        }
+        #[cfg(unix)]
+        Way::Mac(call) => call.close(),
+        #[cfg(not(unix))]
+        Way::Never(never) => match never {},
     }
 }
 
@@ -300,8 +289,12 @@ pub(super) fn decorate(fleet: &Fleet, headers: &HeaderMap, run_id: &str, run: &m
             Some(_) => run["waitingPassword"] = json!(true),
             None => {}
         },
-        Way::Mac(mark) if !mark.exists() => run["waitingMac"] = json!(true),
+        #[cfg(unix)]
+        Way::Mac(call) if !call.approved() => run["waitingMac"] = json!(true),
+        #[cfg(unix)]
         Way::Mac(_) => {}
+        #[cfg(not(unix))]
+        Way::Never(never) => match *never {},
     }
 }
 
@@ -384,12 +377,5 @@ mod tests {
         for no in ["ls", "visudo", "echo sudoku", "pseudo-sudo_x"] {
             assert!(!wants_admin(no), "{no}");
         }
-    }
-
-    #[test]
-    fn a_quoted_command_reaches_the_client_as_it_was() {
-        let command = "sudo sh -c 'echo \"$HOME\"' # it's";
-        let out = std::process::Command::new("sh").arg("-c").arg(format!("printf %s {}", quoted(command))).output().unwrap();
-        assert_eq!(String::from_utf8_lossy(&out.stdout), command);
     }
 }

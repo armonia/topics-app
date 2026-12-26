@@ -73,6 +73,8 @@ pub struct StartCommand {
     pub origin: Option<String>,
     /// Added to the run's environment (the password channel, CHAT-RUN-06).
     pub extra_env: Vec<(String, String)>,
+    /// What the run reads, when something feeds it; nothing otherwise.
+    pub stdin: Option<Arc<std::io::PipeReader>>,
 }
 
 /// The input of a scheduled command (R11).
@@ -634,7 +636,11 @@ impl Commands {
         let log_path = self.log_path(&process_id);
         let log = append_to(&log_path)?;
         let errors = log.try_clone().map_err(|e| StartError::Spawn(e.to_string()))?;
-        let mut child = spawn_detached(&argv, &o.cwd, &env, Stdio::null(), log, errors)?;
+        let stdin = match &o.stdin {
+            Some(pipe) => pipe.try_clone().map_err(|e| StartError::Spawn(e.to_string()))?.into(),
+            None => Stdio::null(),
+        };
+        let mut child = spawn_detached(&argv, &o.cwd, &env, stdin, log, errors)?;
         let pid = i64::from(child.id());
         let started_at = js::iso_time(js::now_ms());
         let card_id = lifecycle::card_id_for_topic(db, o.topic_id.as_deref());
