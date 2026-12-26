@@ -11,7 +11,7 @@ use super::{filled, head, open_steps, owned, text, Flow, LandRunOpts};
 use crate::api::LandOutcome;
 use crate::auto_merge::{land_fallout, AutoMergeResult, CardStatus, DeliverySnapshot, FalloutContext, LandSkipCode, Merged, RealignConflict, Skipped};
 use crate::github::land_stall::{bar_not_queued_why, clock, land_hand_to_person, StallAnswer};
-use crate::ports::flow::{FlowCards, FlowHost, FlowNote, Merger, Retraction};
+use crate::ports::flow::{FlowCards, FlowHost, FlowNote, LandConflict, Merger, Retraction};
 use crate::ports::{BeforeMerge, Card, CardNote, Cards, LandIntent, Thrown};
 use crate::records::queue::LandResult;
 
@@ -426,6 +426,22 @@ impl Flow {
             let first = behind.unwrap_or(pr_line);
             return self.note(task, None, &format!("{first}La card resta chiusa (l'ha chiusa una persona): landa a mano dal branch, o riapri tu stesso la card se va rifatta.")); // allow-italian: note on the card
         }
+        let row = self.task(task, Some(project));
+        let commit = row.as_ref().and_then(|c| text(c, "deliveryCommit"));
+        let planned = self.ports.review.plan_land_conflict(project, task, files, commit);
+        match &planned {
+            LandConflict::Person => {
+                let first = behind.clone().unwrap_or_else(|| pr_line.clone());
+                return self.note(task, None, &format!("{first}Non ho portato niente su main: il conflitto tocca a una persona.")); // allow-italian: note on the card
+            }
+            LandConflict::Held => {
+                if row.as_ref().is_some_and(|c| text(c, "status") == Some("done")) {
+                    self.ports.cards.retract(&Retraction { task_id: task, project_id: project, status: "review", status_reason: Some("il land ha fatto conflitto con main") })?; // allow-italian: history of the card
+                }
+                return Ok(());
+            }
+            _ => {}
+        }
         let status_reason = match realign {
             Some(rc) => format!("riportare main nel ramo (indietro di {}) ha fatto conflitto", rc.behind), // allow-italian: history of the card
             None => "il land ha fatto conflitto con main".to_owned(), // allow-italian: history of the card
@@ -433,6 +449,9 @@ impl Flow {
         let sent_back = self.ports.cards.retract(&Retraction { task_id: task, project_id: project, status: "in_progress", status_reason: Some(&status_reason) })?;
         // The bounce cap can refuse the move: the card stays with the owner.
         if text(&sent_back, "status") != Some("in_progress") {
+            if text(&sent_back, "status") == Some("review") {
+                self.ports.review.answer_land_conflict(task, false);
+            }
             return Ok(());
         }
         let note = match behind {
@@ -447,7 +466,15 @@ impl Flow {
                 format!("Il merge automatico del tuo branch su main è andato in conflitto{on}. Rifai la BASE del tuo ramo sul main aggiornato (`git rebase main`: il tronco è il main LOCALE, perché è lì che il land fonde, e il land ci porta dentro `origin/main` da solo prima di toccare il tuo ramo), NON un merge di main dentro il ramo: risolvi i conflitti durante la rebase, ricommitta, poi rimetti in review con update_task(status=\"review\"). Resta vietato toccare main: niente push, niente merge verso main.") // allow-italian: wording the agent reads
             }
         };
+        let taken = matches!(planned, LandConflict::Send(_));
+        let message = match planned {
+            LandConflict::Send(planned) => planned,
+            _ => message,
+        };
         self.send_back_after_land(project, task, &message);
+        if taken {
+            self.ports.review.answer_land_conflict(task, true);
+        }
         Ok(())
     }
 

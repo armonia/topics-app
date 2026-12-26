@@ -662,6 +662,10 @@ impl ReviewDesk for Review {
         self.say(json!({ "after": [project, id] }));
         Box::pin(async { Ok(()) })
     }
+    fn return_conflict(&self, project: &str, id: &str) -> BoxFuture<Result<bool, String>> {
+        self.say(json!({ "returnConflict": [project, id] }));
+        Box::pin(std::future::ready(Ok(true)))
+    }
     fn bounce_with_reason(&self, project: &str, id: &str, why: &str, no_outcome: bool) -> Result<bool, String> {
         self.say(json!({ "bounce": [project, id, why, no_outcome] }));
         Ok(self.q["bounceRefused"] != true)

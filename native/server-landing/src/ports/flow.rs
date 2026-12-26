@@ -337,6 +337,19 @@ pub trait FlowCiPhase: Send + Sync {
     fn sweep_after_land(&self);
 }
 
+/// What a land does with its conflict.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LandConflict {
+    /// The conflict is a person's: the card stays where it is.
+    Person,
+    /// Cured with no agent, or past the cap: the card waits in review.
+    Held,
+    /// Back to the author with these words.
+    Send(String),
+    /// No conflict step: the land's own words.
+    Unknown,
+}
+
 /// The review sweep, the CI rerun ask and the question sorter (the review card).
 pub trait FlowReview: Send + Sync {
     fn unmeasured_in_review(&self, card: &Value) -> bool;
@@ -345,6 +358,16 @@ pub trait FlowReview: Send + Sync {
     fn is_measuring(&self, task_id: &str) -> bool;
     fn has_free_slot(&self) -> bool;
     fn probe_conflict(&self, card: &Value) -> bool;
+    /// The conflict step asked by a land that met a conflict (KANBAN-RECON-07).
+    fn plan_land_conflict(&self, _project_id: &str, _task_id: &str, _files: &[String], _commit: Option<&str>) -> LandConflict {
+        LandConflict::Unknown
+    }
+    /// The board took (`true`) or refused the send back of [`LandConflict::Send`].
+    fn answer_land_conflict(&self, _task_id: &str, _taken: bool) {}
+    /// A card back in review after a conflict; `true` = it changed.
+    fn settle_conflict(&self, _project_id: &str, _task_id: &str) -> bool {
+        false
+    }
     fn order_for_sweep(&self, rows: Vec<Value>) -> Vec<Value>;
     fn ask_ci_to_run_again(&self, card: &Value);
     /// `ciVerdictMissing` of `shared/board.ts`.

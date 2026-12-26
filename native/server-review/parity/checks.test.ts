@@ -491,6 +491,7 @@ describe("the gate and the sweep", () => {
             afterDelivery: async (project: string, id: string) => { events.push({ after: [project, id] }); },
             bounceWithReason: (project: string, id: string, why: string, how: Json) => { events.push({ bounce: [project, id, why, how?.as === "no-outcome"] }); return !q.bounceRefused; },
             reviewPrMergeable: async () => q.mergeable ?? null,
+            returnConflict: async (project: string, id: string) => { events.push({ returnConflict: [project, id] }); return true; },
             reviewerCovers: () => !!q.covers, githubCiGreen: async () => !!q.ciGreen, maxConcurrent: 1,
             remeasureStore: { get: (id: string) => store.get(id), set: (id: string, r: Json) => { events.push({ store: [id, r.commit, r.at, r.tries] }); store.set(id, r); } },
           } as unknown as Parameters<typeof createReviewSweep>[0];

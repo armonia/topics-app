@@ -257,28 +257,53 @@ fn a_quiet_copy_arms_no_auto_land_sweep() {
     assert_eq!((first, every), (Duration::from_secs(90), Duration::from_secs(600)));
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_conflicting_land_sends_the_card_back_when_an_agent_can_be_resumed() {
-    let folder = Folder::new("conflict-resume");
+/// A card whose branch and main changed the same file, landed by hand.
+async fn conflicting_land(name: &str, extra: &str) -> (Folder, Arc<App>, PathBuf) {
+    let folder = Folder::new(name);
     let app = app(&folder);
     let repo = folder.0.join("repo");
     repository(&repo);
     commit(&repo, "card.txt", "theirs\n");
     delivered_card(&app, &repo);
     dispatcher(&app);
-    // Taken by a person: whoever is asked to resume it starts no agent.
-    sql(&app, "UPDATE tasks SET assigned_topic_id = 'abcdef12-topic' WHERE id = 't1'; INSERT INTO card_holds (card_id, held_by, held_at) VALUES ('t1', 'me', 'x');".into());
+    sql(&app, format!("UPDATE tasks SET assigned_topic_id = 'abcdef12-topic' WHERE id = 't1'; {extra}"));
     let desk = desk(&app);
     let project = value(&app, "SELECT project_id FROM tasks WHERE id = 't1'").unwrap();
     blocking(&desk, move |desk| desk.land_direct(&project, "t1", false, "me").map(|_| ())).await.unwrap();
+    (folder, app, repo)
+}
+
+async fn wait_until(done: impl Fn() -> bool) {
     let until = std::time::Instant::now() + LANDS;
-    while status_of_card(&app) != "in_progress" && std::time::Instant::now() < until {
+    while !done() && std::time::Instant::now() < until {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_conflicting_land_sends_the_card_back_when_an_agent_can_be_resumed() {
+    let (_folder, app, repo) = conflicting_land("conflict-resume", "").await;
+    wait_until(|| status_of_card(&app) == "in_progress").await;
     assert_eq!(status_of_card(&app), "in_progress");
     assert_eq!(std::fs::read_to_string(repo.join("card.txt")).unwrap(), "theirs\n");
 }
 
+/// @covers KANBAN-RECON-07
+#[tokio::test(flavor = "multi_thread")]
+async fn a_conflict_on_a_card_a_person_took_is_left_to_that_person() {
+    let held = "INSERT INTO card_holds (card_id, held_by, held_at) VALUES ('t1', 'me', 'x');";
+    let (_folder, app, repo) = conflicting_land("conflict-held", held).await;
+    let said = || value(&app, "SELECT content FROM task_comments WHERE task_id = 't1' AND content LIKE '%tocca a una persona%'"); // allow-italian: the card's note
+    // Counted, since `value` needs a row and the land has not written one yet.
+    let written = "SELECT CAST(COUNT(*) AS TEXT) FROM card_step_log WHERE card_id = 't1' AND step = 'conflict_waiting'";
+    wait_until(|| value(&app, written).as_deref() != Some("0")).await;
+    // The note follows the mark in the same land.
+    tokio::time::sleep(STAYS).await;
+    assert!(said().is_some());
+    assert_eq!(status_of_card(&app), "review");
+    assert_eq!(value(&app, "SELECT owner FROM card_step_log WHERE card_id = 't1' AND step = 'conflict_waiting'"), Some("person".into()));
+    assert_eq!(std::fs::read_to_string(repo.join("card.txt")).unwrap(), "theirs\n");
+}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_delivery_is_photographed_from_the_cards_own_commit() {

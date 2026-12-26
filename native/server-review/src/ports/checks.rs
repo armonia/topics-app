@@ -324,6 +324,8 @@ pub trait ReviewDesk: Send + Sync {
     fn after_delivery(&self, project_id: &str, task_id: &str) -> BoxFuture<Result<(), String>>;
     /// `bounceWithReason`; `no_outcome` is its `{ as: "no-outcome" }`.
     fn bounce_with_reason(&self, project_id: &str, task_id: &str, why: &str, no_outcome: bool) -> Result<bool, String>;
+    /// The conflict step (KANBAN-RECON-07); `true` when the card moved.
+    fn return_conflict(&self, project_id: &str, task_id: &str) -> BoxFuture<Result<bool, String>>;
     /// `None` when no reader of pull requests is configured or it failed.
     fn review_pr_mergeable(&self, task_id: &str, branch: &str) -> BoxFuture<Option<String>>;
     fn reviewer_covers(&self, project_id: &str) -> bool;

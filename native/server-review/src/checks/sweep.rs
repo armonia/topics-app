@@ -144,7 +144,7 @@ impl ReviewSweep {
         Ok(Step::Measure { slot: Slot { inner: inner.clone(), task_id: t.id.clone() }, tries, now })
     }
 
-    /// A green card whose pull request conflicts with main goes back to its agent.
+    /// A green card whose pull request conflicts with main: the conflict step takes it.
     pub async fn probe_conflict(&self, t: &SweepTask) -> Result<bool, String> {
         let inner = &self.0;
         let Some(branch) = filled(&t.delivery_branch).filter(|_| !has_ask(t) && filled(&t.land_intent).is_none()) else { return Ok(false) };
@@ -159,12 +159,8 @@ impl ReviewSweep {
         if inner.desk.review_pr_mergeable(&t.id, branch).await.as_deref() != Some("CONFLICTING") {
             return Ok(false);
         }
-        inner.desk.warn(&format!("[review-sweep] {}: verde ma la PR è in conflitto con main, torna all'agente", head16(&t.id, 8)));
-        let why = format!(
-            "La pull request di `{branch}` è in conflitto con main: così non può atterrare. \
-             Rifai la base del ramo (`git fetch origin main && git rebase origin/main`, mai un merge di main nel ramo), risolvi durante la rebase, `git rebase --continue` e rimetti in review."
-        );
-        inner.desk.bounce_with_reason(&t.project_id, &t.id, &why, false)
+        inner.desk.warn(&format!("[review-sweep] {}: verde ma la PR è in conflitto con main", head16(&t.id, 8)));
+        inner.desk.return_conflict(&t.project_id, &t.id).await
     }
 }
 
