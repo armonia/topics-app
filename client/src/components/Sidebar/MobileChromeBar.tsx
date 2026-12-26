@@ -383,9 +383,10 @@ function PortaProfilo({ onClick, forma, loadAlarm }: { onClick: () => void; form
   const { nome, avatarUrl } = useProfileIdentity();
   const sigla = nome ? iniziali(nome) : '';
   const title = nome ? tr('sidebar.profileDoorTitleNamed', { nome }) : tr('sidebar.profileDoorTitle');
-  // The bell moved into the Profile pane with the home's top row, so its count
-  // rides on this door, like an iOS tab bar badge: the same reading and the
-  // same NotificationBadge as InboxBell, never a second count.
+  // The bell moved into the Profile pane with the home's top row, so this door
+  // speaks for it, from the same reading as InboxBell. The figure is what waits
+  // for an answer alone; the total (530 on a real phone, over the face) stays
+  // inside the bell, and a neutral dot says there is something to look at.
   const inbox = useInboxBadge();
 
   return (
@@ -424,12 +425,15 @@ function PortaProfilo({ onClick, forma, loadAlarm }: { onClick: () => void; form
           <TopicsLoadDot alarm={loadAlarm} />
         </span>
         <NotificationBadge
-          count={inbox.badge.count}
-          variant={inbox.variant}
+          count={inbox.decideCount}
+          variant="needsYou"
           className="absolute -top-1.5 left-3"
           ariaLabel={inbox.label}
           testId="mobile-chrome-profile-count"
         />
+        {inbox.decideCount === 0 && inbox.badge.count > 0 && (
+          <span aria-hidden="true" data-testid="mobile-chrome-profile-dot" className="absolute -top-0.5 -right-1 h-2 w-2 rounded-full bg-app-text-tertiary" />
+        )}
         </span>
       </span>
     </BottoneFila>
