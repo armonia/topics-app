@@ -79,6 +79,8 @@ impl TurnDoor {
             place.await;
             // Out before the send: a send the route parks again takes the entry back.
             lock(&door.waiting).remove(&turn.id);
+            // The copy on disk is the newest: the same key may have been parked again with another body.
+            let turn = door.held().into_iter().find(|t| t.id == turn.id).unwrap_or(turn);
             door.deliver(turn, send).await;
         });
     }
