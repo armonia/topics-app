@@ -2,54 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "board-recapture-preview.spec.ts",
-      "title": "RECAPTURE-02: niente da avviare → nessuna foto finta, una nota col motivo",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(received).toHaveLength(expected)\n\nExpected length: 0\nReceived length: 1\nReceived array:  [{\"actorDeviceName\": null, \"actorPersonName\": null, \"agentNote\": null, \"author\": \"system\", \"content\": \"🧹 Cartella del worktree liberata: il ramo `topics/daring-bamboo` è già in origin/main, la cartella era una copia in più. Per ripartire: `git switch topics/daring-bamboo` (il ramo è intatto).\", \"createdAt\": \"2026-12-23T14:22:06.529Z\", \"id\": \"f7688a34-04f6-49f2-9683-9efee5e7774e\", \"kind\": \"comment\", \"media\": [], \"mentions\": [], \"messageId\": null, \"origin\": \"system\", \"quiet\": null, \"taskId\": \"…",
-      "sha": "b6ae0f2774a3f3bf74b7f654342f410a1b0c1bf4",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51353410508",
-      "shard": "6",
-      "at": "2026-12-23T14:35:33.053Z"
-    },
-    {
-      "file": "history-filters.spec.ts",
-      "title": "the project finder (⌘⇧P) has no filter bar",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator: getByTestId('command-palette')\nExpected: \"projects\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for getByTestId('command-palette')",
-      "sha": "e16860e9b83adabe5ccd2e31f6cd9dcd9e45dcb4",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51359042041",
-      "shard": "2",
-      "at": "2026-12-23T15:01:00.997Z"
-    },
-    {
-      "file": "history-filters.spec.ts",
-      "title": "⌘K searches the whole history too, not its 40 newest rows",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator: getByTestId('command-palette')\nExpected: \"all\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for getByTestId('command-palette')",
-      "sha": "e16860e9b83adabe5ccd2e31f6cd9dcd9e45dcb4",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51359042041",
-      "shard": "2",
-      "at": "2026-12-23T15:01:00.997Z"
-    },
-    {
-      "file": "question-survives-reload.spec.ts",
-      "title": "an answer queued behind a turn in flight says it is on its way, across a reload",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13911/\", waiting until \"load\"",
-      "sha": "e16860e9b83adabe5ccd2e31f6cd9dcd9e45dcb4",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51359042041",
-      "shard": "8",
-      "at": "2026-12-23T15:02:09.938Z"
-    },
-    {
       "file": "project-chat-live-turn.spec.ts",
       "title": "the focus leaves the chat mid-turn: the bubble still ends whole",
       "project": "webkit",
@@ -24000,6 +23952,54 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/51982795367",
       "shard": "6",
       "at": "2026-12-26T18:27:29.804Z"
+    },
+    {
+      "file": "topic-browser-window-remote-return.spec.ts",
+      "title": "TOPIC-BROWSER-01w: ripresa dalla finestra sul desktop, la pagina esce dal progetto anche sul telefono",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Test timeout of 30000ms exceeded.",
+      "sha": "1cdb97813e071dc051d732295c1ee9a4f13b8599",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51986246703",
+      "shard": "2",
+      "at": "2026-12-26T18:37:27.678Z"
+    },
+    {
+      "file": "sidebar-one-motion.spec.ts",
+      "title": "rows in the column are one step apart, inside a project and out",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator:  locator('[aria-label=\"Topics sidebar\"]').getByTestId('project-chevron-crm-clienti')\nExpected: \"false\"\nReceived: \"true\"\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for locator('[aria-label=\"Topics sidebar\"]').getByTestId('project-chevron-crm-clienti')\n    24 × locator resolved to <button aria-expanded=\"true\" aria-label=\"Collapse crm-clienti\" data-testid=\"project-chevron-crm-clienti\" class=\"w-3 self-stretch shrink-0 flex items-center justify-center w-6 -ml-2 -mr-3.5 pointer-coarse:w-…",
+      "sha": "1cdb97813e071dc051d732295c1ee9a4f13b8599",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51986246703",
+      "shard": "4",
+      "at": "2026-12-26T18:41:49.805Z"
+    },
+    {
+      "file": "chat-silent-tool-live-relight.spec.ts",
+      "title": "a viewer that took a live turn for over is lit again by its next line and by its next tool",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13911/\", waiting until \"load\"",
+      "sha": "1cdb97813e071dc051d732295c1ee9a4f13b8599",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51986246703",
+      "shard": "3",
+      "at": "2026-12-26T18:36:36.300Z"
+    },
+    {
+      "file": "agents-navigation.spec.ts",
+      "title": "permessi agenti e registro dei fermati (AGENTS-05)",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TypeError: Cannot read properties of null (reading 'x')",
+      "sha": "1cdb97813e071dc051d732295c1ee9a4f13b8599",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51986246703",
+      "shard": "6",
+      "at": "2026-12-26T18:38:15.502Z"
     }
   ]
 }
