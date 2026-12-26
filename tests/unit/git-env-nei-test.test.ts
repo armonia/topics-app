@@ -150,12 +150,16 @@ function openRegex(t: string, lastCode: string, lastCodeAt: number): boolean {
  * that appears AFTER the end of the call is not this call's.
  */
 function spawnsWithoutEnv(text: string): number {
-  const mask = nonCodeMask(text);
+  // Built on the first candidate only: the character walk is the cost of this
+  // gate, and most test files hold no `git` spawn at all. Masking all of them
+  // overran the timeout on a loaded machine.
+  let mask: Uint8Array | undefined;
   const re =
     /(?:Bun\.)?(?:spawnSync|spawn|execFileSync|execFile|execSync|exec)\(\s*(?:\[\s*)?["']git(?:["']|\s)/g;
   let count = 0;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text))) {
+    mask ??= nonCodeMask(text);
     if (mask[m.index]) continue; // text, not a call
     // `re.exec("git...")` and any other method: the collision is with `exec`,
     // which is also a method of RegExp. `Bun.spawnSync` is the one dotted name
