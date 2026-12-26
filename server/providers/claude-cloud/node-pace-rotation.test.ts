@@ -101,8 +101,8 @@ function setup(accounts: Record<string, Account>, opts: Options = {}) {
 
 describe("the account of each cloud launch", () => {
   test("six launches in a row spread in proportion to each account's room", async () => {
-    // 60, 40 and 20 points left, same renewal: 3 to 2 to 1.
-    const t = setup({ a: flat(40), b: flat(60), c: flat(80) });
+    // 60, 40 and 20 points left, same renewal: 3 to 2 to 1. It is 20 h away, so the pace holds six sessions.
+    const t = setup({ a: flat(40), b: flat(60), c: flat(80) }, { resetInHours: 20 });
     for (let i = 0; i < 6; i++) await t.launch();
     expect(t.count()).toEqual({ a: 3, b: 2, c: 1 });
   });
@@ -128,7 +128,7 @@ describe("the account of each cloud launch", () => {
 
   test("two launches at once never both take an account's last room", async () => {
     // `a` has room for one new session on top of its old one; `b` has little quota but is under pace.
-    const t = setup({ a: burning(10, 13), b: flat(90) }, { resetInHours: 40 });
+    const t = setup({ a: burning(10, 13), b: flat(65) }, { resetInHours: 40 });
     await t.launch();
     t.tick(31 * 60_000);
     await Promise.all([t.launch(), t.launch()]);
@@ -137,7 +137,7 @@ describe("the account of each cloud launch", () => {
 
   test("an account that runs out drops out at the next launch", async () => {
     const accounts = { a: flat(10), b: flat(60) };
-    const t = setup(accounts);
+    const t = setup(accounts, { resetInHours: 20 });
     await t.launch();
     accounts.a.live = { fiveHour: 10, sevenDay: 96 };
     await t.launch();
@@ -273,7 +273,7 @@ const cancelled = JSON.stringify({ status: "canceled", invoiceUrl: "https://clau
 describe("an account with a payment block", () => {
   const run = async (names: Record<string, Account>, billing: Record<string, string>, body: (t: ReturnType<typeof setup>) => Promise<void>) => {
     const dir = switcherDir(Object.keys(names), billing);
-    try { await body(setup(names, { list: () => listSwitcherCloudAccounts(dir) })); } finally { rmSync(dir, { recursive: true }); }
+    try { await body(setup(names, { list: () => listSwitcherCloudAccounts(dir), resetInHours: 20 })); } finally { rmSync(dir, { recursive: true }); }
   };
 
   test("with more room than anybody it is never chosen", async () => {
