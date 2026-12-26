@@ -174,6 +174,10 @@ impl DispatcherHost {
 }
 
 impl HostPorts for DispatcherHost {
+    fn runs_on_another_computer(&self, card: &topics_server_dispatcher::api::Task) -> bool {
+        self.waits_for_its_node(card)
+    }
+
     fn log(&self, message: &str, error: Option<&str>) {
         match error {
             Some(error) => eprintln!("{message} {error}"),
@@ -396,9 +400,13 @@ impl HostPorts for DispatcherHost {
 
     // Delivery.
 
-    fn capture_delivery(&self, _task_id: &str) -> Option<PortFuture<PortResult<bool>>> {
-        not_wired("server-landing::capture_delivery");
-        None
+    fn capture_delivery(&self, task_id: &str) -> Option<PortFuture<PortResult<bool>>> {
+        let Some(desk) = self.app.services.find::<super::super::landing::LandingDesk>() else {
+            not_wired("server-landing::LandingDesk (capture_delivery)");
+            return None;
+        };
+        let task = task_id.to_string();
+        Some(on_thread(move || Ok(desk.capture_delivery_for_edge(&task))))
     }
 
     fn prepare_preview(&self, task_id: &str) -> Option<PortFuture<PortResult<()>>> {

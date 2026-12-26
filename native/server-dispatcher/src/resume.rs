@@ -266,6 +266,12 @@ impl Engine {
         }
         // "I'll take it" and `work = person` hold every resume, a person's message included: it
         // stays in the thread and is read when the card is given back (KANBAN-RECON-04).
+        // Another computer holds it and nobody here can talk to it: the message stays in the thread.
+        if self.ports.runs_on_another_computer(&t) {
+            self.clear_slot_wait(task_id, false);
+            forget_person();
+            return Ok(());
+        }
         if self.ports.agent_barred(task_id)? {
             self.clear_slot_wait(task_id, false);
             forget_person();

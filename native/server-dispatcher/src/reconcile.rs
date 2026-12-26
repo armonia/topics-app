@@ -225,6 +225,7 @@ impl Engine {
         if !self.ports.is_active() {
             running.retain(|t| is_mirror_card(Some(t)));
         }
+        running.retain(|t| !self.ports.runs_on_another_computer(t));
         let mut recovered = Recovered::default();
         for t in &running {
             self.recover_orphan(t, boot, why, &just_buried, &mut recovered).await?;
