@@ -21,12 +21,8 @@
  * letto solo quando un turno arriva davvero in review).
  */
 import { taskOfWorktree } from "./worktree-task-of";
-import { existsSync, readdirSync } from "node:fs";
-import { dirname } from "node:path";
-import { createCardCloser } from "./card-close-cleanup";
-import { cardEvidenceDir } from "./card-close";
-import { readOpenPaths } from "./worktree-gc-saved";
-import type { LifecycleHookRunner } from "./lifecycle-hooks";
+import { existsSync } from "node:fs";
+import { createCardCloseRoad, type CardCloseDeps, type CardCloseRoad } from "./card-close-cleanup";
 import type { Database } from "bun:sqlite";
 import type { Topic } from "../types";
 import { sweepWorktrees, type WorktreeGcDeps as SweepDeps, type WorktreeGcSummary } from "./worktree-gc";
@@ -39,7 +35,7 @@ import { commitWorktreeResidue } from "./worktree-residue";
 import { isTopicsSpawned } from "../lib/ghost-script";
 import { createOnlyCopyGuard } from "./worktree-gc-salvage";
 import { cleanupMode, resolveWorktreeGcMode } from "./worktree-gc-mode";
-import { anyInsideDir, isInsideDir } from "../lib/path-containment";
+import { isInsideDir } from "../lib/path-containment";
 import { taskIdleDays, transcriptMtime } from "./worktree-task-idle";
 import { headIsOnBranch, headStatusOfCheckout } from "./worktree-head-status";
 
@@ -67,7 +63,7 @@ export type { GcPlan, GcSettings };
 /** How long after a sub-agent ended its worktree is still kept (it can be resumed). */
 const SUBAGENT_GRACE_MS = 24 * 3600_000;
 
-export interface WorktreeGcDeps {
+export interface WorktreeGcDeps extends CardCloseDeps {
   db: Database;
   /**
    * The worktree store: the population to judge. `update` repairs a row left
@@ -161,12 +157,6 @@ export interface WorktreeGcDeps {
   trash?: CleanupGateOptions["trash"];
   /** Tells the person, once, what the cleanup will take from the next round (`cleanup-announce.ts`). */
   announce?: (paths: string[]) => Promise<unknown>;
-  /** The machine's lifecycle hooks, for `task-close`. */
-  hooks?: LifecycleHookRunner;
-  /** A land of this card is queued or running. */
-  landPending?: (taskId: string) => boolean;
-  /** Waits before each attempt of a card's close (tests shorten them). */
-  closeDelaysMs?: number[];
   /** The clock of the failed-pass rest (tests only). Default `Date.now`. */
   now?: () => number;
 }
@@ -180,7 +170,7 @@ export type GcRunSummary = WorktreeGcSummary & {
   listOnly?: true;
 };
 
-export interface WorktreeGcRunner {
+export interface WorktreeGcRunner extends CardCloseRoad {
   runWorktreeGc: () => Promise<GcRunSummary | null>;
   /** The same pass as `runWorktreeGc`, read-only. `weigh` adds the on-disk size of each folder. */
   planWorktreeGc: (opts?: { weigh?: boolean }) => Promise<GcPlan | null>;
@@ -193,10 +183,6 @@ export interface WorktreeGcRunner {
   /** Frees room in a project over its worktree cap: slim, then reap the oldest the contract admits. */
   enforceCap: (projectId?: string) => Promise<number>;
   slimWorktreeOfTask: (taskId: string) => Promise<void>;
-  /** A card just became done or archived: its checkouts and evidence folder go (`card-close-cleanup.ts`). */
-  closeCard: (taskId: string) => void;
-  /** Evidence folders of cards that closed while the server was down. */
-  closeLeftovers: () => void;
   /** Ogni quanto passa la scopa. Il timer resta in `server.ts`: e' avvio, non logica. */
   readonly intervalMs: number;
   /** Quanto si aspetta dopo il boot prima del primo giro. */
@@ -794,56 +780,8 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
       return null;
     }
   }
-
-  // No process list on Windows: the closer asks each folder whether it can be moved instead.
-  const closeProcesses = deps.readProcesses ?? (platform === "win32" ? async () => [] : readOpenPaths);
-  const closeGate = createCleanupGate({
-    road: "card-close", db: deps.db, git, readProcesses: closeProcesses, reportDir: deps.reportDir, trash: deps.trash,
-    held: () => readSettings().held ?? null,
-    mode: () => readSettings().listOnly ? "list" : "saved",
-  });
-  const closer = createCardCloser({
-    db: deps.db,
-    worktrees: () => deps.worktreeStore.list() as GcRow[],
-    repoOf,
-    isOurs,
-    gate: closeGate,
-    branchMerged: async (w) => (await sweepDeps([w as GcRow], readSettings()).branchStatus(w as GcRow)) === "merged",
-    held: (w) => {
-      const cwds = [...runningSubagentCwds(), ...(deps.liveCwds?.() ?? [])];
-      if (anyInsideDir(cwds, w.absPath, platform) || anyInsideDir(cwds, canonicalPath(w.absPath), platform)) return "un terminale o un agente lavora nella cartella";
-      if (topicsProcessRunsIn(w.absPath)) return "uno script avviato da Topics gira nella cartella";
-      return deps.externalActiveAt?.(w.absPath) ? "una sessione esterna lavora nella cartella" : null;
-    },
-    deleteWorktree: (id, opts) => deps.worktreeManager.delete(id, opts),
-    trash: deps.trash,
-    readProcessesInside: async (absPath) => {
-      const read = await closeProcesses();
-      if ("unread" in read) return `processi non leggibili: ${read.unread}`;
-      const inside = read.find((p) => isInsideDir(p.cwd, absPath, platform) || isInsideDir(p.cwd, canonicalPath(absPath), platform));
-      return inside ? `processo nella cartella: ${inside.command || "senza nome"}` : null;
-    },
-    isBusy: (taskId) => deps.isInFlight(taskId),
-    landPending: (taskId) => deps.landPending?.(taskId) ?? false,
-    teardownPreview: (taskId) => deps.previewTeardown(taskId),
-    note: (taskId, message) => {
-      try { deps.svc.addComment({ taskId, author: "system", content: message, once: true }); }
-      catch (err) { console.warn("[card-close] comment failed", err); }
-      annuncia(taskId);
-    },
-    hooks: deps.hooks,
-    platform,
-    delaysMs: deps.closeDelaysMs,
-  });
-  const closeLeftovers = (): void => {
-    const root = dirname(cardEvidenceDir("any"));
-    if (!existsSync(root)) return;
-    for (const id of readdirSync(root)) closer.close(id);
-  };
-
   return {
-    closeCard: closer.close,
-    closeLeftovers,
+    ...createCardCloseRoad(deps, { git, platform, readSettings, repoOf, isOurs, runningSubagentCwds, topicsProcessRunsIn, announce: annuncia, sweepDeps }),
     runWorktreeGc,
     planWorktreeGc,
     isBusyInside: (absPath) => holders.busy(absPath, rowIdAt(absPath)),
