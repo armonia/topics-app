@@ -23,7 +23,9 @@ function run(hangs: number) {
   mkdirSync(join(dir, "scripts"));
   writeFileSync(join(dir, "scripts/ci-apt-drop-microsoft.sh"), "");
   const stubs = {
-    sudo: 'exec "$@"',
+    // What the step removes as root are real system paths: on a runner whose user has no sudo, running
+    // that `rm` for real failed and `bash -e` stopped the step before its first apt-get.
+    sudo: '[ "$1" = rm ] && exit 0\nexec "$@"',
     timeout: 'shift 3\nUNDER_TIMEOUT=1 exec "$@"',
     chown: "",
     dpkg: 'echo "dpkg $*" >> "$LOG"',
