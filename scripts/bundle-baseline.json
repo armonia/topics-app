@@ -906,7 +906,8 @@
     "2026-12-25 (PR 5644, merge group of the evening): the merge group CI measured total_assets 10.988.848 raw against a ceiling of 10.988.460 (10.773.000 +2%), 388 bytes over. The growth is the sum of what landed today, the board goal card above all; the queue storage fix itself is about 2 KB. No static import turned eager: entry_eager is 1.229.068 against 1.224.360.",
     "2026-12-25 (second design group with #5644 in it): total_assets 11.097.291 raw, measured with `bun run build:client` + `check:bundle` on Linux; 11.098.567 with the cards ahead in the merge queue too. Of those #5651, #5663, #5656, #5659 and #5661 add nothing to the client and #5657 adds 1.276, so one number covers them all and the group does not turn red when they land. #5644 had written its measure as the baseline (10.988.848, a ceiling of 11.208.624): this number takes its place, since the 2% goes on top of it. entry_eager is 401.226 gz, within its ceiling, and is not raised; nor is critical_path. 10.878.000 -> 10.882.000, ceiling 11.099.640.",
     "2026-12-26 (second design group, the merge queue of the morning): total_assets 11.099.551 raw, measured with `bun run build:client` + `check:bundle` on Linux; 11.101.073 with the fifteen cards ahead in the queue applied on top (#5763 to #5757; #5673, #5734, #5743 and #5698 are the ones that touch the client), 1.433 over the ceiling although each passes alone. No text without a reader was left to take out. entry_eager is 401.982 gz with the queue, within its ceiling, and is not raised; nor is critical_path. The least that covers them: 10.882.000 -> 10.884.000, ceiling 11.101.680.",
-    "2026-12-26 (second design group, #5786 merged in): the queue of the morning left 607 bytes of margin and #5786 adds a chip and seven strings per language to the client. Baseline 10.884.000 to 10.886.000, for that card only."
+    "2026-12-26 (second design group, #5786 merged in): the queue of the morning left 607 bytes of margin and #5786 adds a chip and seven strings per language to the client. Baseline 10.884.000 to 10.886.000, for that card only.",
+    "2026-12-26 (phone fixes on the second design group: one-row file strip, queued command, one notice during a restart): total_assets 11.106.384 raw on this branch against 11.103.155 on its base (+3.229), measured with `bun run build:client` + `check:bundle` on Linux. Bought by the chat error line with its Retry and eight sentences per language. 10.886.000 -> 10.889.000, ceiling 11.106.780."
   ],
   "updated": "2026-12-26",
   "tolerance_pct": 2,
@@ -920,6 +921,6 @@
     "files": 5
   },
   "total_assets": {
-    "raw": 10886000
+    "raw": 10889000
   }
 }
