@@ -76,7 +76,7 @@ export function NewTabProjectButton({ buttonRef, name, expanded, tall, onClick }
       expanded={expanded}
       title={tr('newTab.project.pick', { name })}
       testId="new-tab-project"
-      className={`max-w-40 ${tall ? 'h-11' : 'coarse:h-11'}`}
+      className={`max-w-52 ${tall ? 'h-11' : 'coarse:h-11'}`}
     >
       <span className="min-w-0 truncate @max-xl/newtab:sr-only">{name}</span>
     </Button>

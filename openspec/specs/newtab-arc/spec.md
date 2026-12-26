@@ -39,7 +39,9 @@ them: the field then looks among the projects, and a name that is not there
 creates one; in the desktop app the system's folder panel is offered too. The
 word for a project SHALL do the same. Among what to resume SHALL be one row with the number of the
 project's cards that wait for the person, which opens the Board, and the file
-of the project changed last; each only when there is one. The terminal agents
+of the project changed last; each only when there is one. An empty tab that was closed
+SHALL NOT be among them, and a page SHALL never be called «Browser»: without a title of
+its own its address names it. The terminal agents
 SHALL be one box with their menu: only the agents installed on this machine,
 the last one used first. The name of an installed agent typed in the field
 SHALL start it. A script SHALL run with the project's own package manager: its
@@ -134,7 +136,8 @@ SHALL choosing another project or reopening the tab.
 ### Requirement: NEWTAB-ARC-03 — What Enter does, and what never runs by itself
 
 Enter SHALL do the first row: a sentence or a question goes to a new chat; an
-address opens; an existing file opens in the editor; a file name that does not
+address opens, and the name of a file is not one unless real sites end like it (`bun.sh`);
+an existing file opens in the editor; a file name that does not
 exist is created; the name of a page of Topics opens it; the word for the
 history lists its latest entries and a row for all of it, with its filters
 (the user menu has no history of its own); an empty field opens an empty chat. A `/name` command SHALL be
