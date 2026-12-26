@@ -26,7 +26,8 @@ use super::root_pass::*;
 use super::salvage::{only_in_folder, salvage_refused};
 use super::slim::*;
 use super::sweep::{sweep_worktrees, SweepSummary};
-use crate::branches::{branch_status_from_repo, BranchStatus};
+use crate::ports::NoteKind;
+use crate::branches::{branch_status_from_repo, BranchStatus, LeftoverBranch, LeftoverDeps, LeftoverMode, LeftoverRepo, LeftoverSweep, MergedBranchReader, difference_note};
 use crate::lifecycle::{plan_over_cap, CapRow};
 use crate::ports::*;
 
@@ -111,6 +112,10 @@ pub struct GcRunSummary {
     /// The pass only worked out the plan: nothing was removed.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub list_only: bool,
+    /// Branches with no worktree whose merged pull request holds them: deleted,
+    /// or in a list-only pass the ones that would be.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub leftover_branches: Option<Vec<String>>,
 }
 
 pub struct GcRunner {
@@ -128,6 +133,8 @@ pub struct GcRunner {
     failed: Mutex<HashMap<String, (u32, i64)>>,
     pass: Flight<Option<GcRunSummary>>,
     cap: Flight<usize>,
+    merged: MergedBranchReader,
+    leftover: LeftoverSweep,
 }
 
 impl GcRunner {
@@ -161,6 +168,8 @@ impl GcRunner {
             failed: Mutex::default(),
             pass: Flight::new(),
             cap: Flight::new(),
+            merged: MergedBranchReader::default(),
+            leftover: LeftoverSweep::default(),
         }
     }
 
@@ -429,7 +438,7 @@ impl GcRunner {
         let present = exists(&row.abs_path);
         let branch = match (row.mode, self.repo_of(&row.project_id), row.branch_name.as_deref()) {
             (Mode::Reuse | Mode::Detached, ..) => BranchState::Merged,
-            (Mode::Branch, Some(repo), Some(name)) if !name.is_empty() => branch_state(&repo, name),
+            (Mode::Branch, Some(repo), Some(name)) if !name.is_empty() => state_of(branch_status_from_repo(&repo, Some(name), "main")),
             _ => BranchState::Gone,
         };
         let name = row.branch_name.as_deref().unwrap_or(&row.id);
@@ -510,7 +519,8 @@ impl GcRunner {
             if settings.first_round && !plan.entries.is_empty() {
                 self.host.announce(&planned_to_go(&plan));
             }
-            return Ok(listed);
+            let leftover = self.leftover(LeftoverMode::List).into_iter().map(|b| b.branch).collect();
+            return Ok(GcRunSummary { leftover_branches: Some(leftover), ..listed });
         }
         self.refresh_holders();
         // The disk first: register orphans, move ghosts, prune what git forgot.
@@ -526,7 +536,72 @@ impl GcRunner {
         };
         let capped = Some(self.enforce_cap(None));
         self.gate.report(&sweep.kept_reasons, &[]);
-        Ok(GcRunSummary { sweep, root, foreign_removed, capped, list_only: false })
+        // Read again: a `list` written while the round ran holds here too.
+        let mode = match self.gate.mode() {
+            GcMode::Remove => LeftoverMode::Remove,
+            GcMode::Saved => LeftoverMode::Saved,
+            GcMode::List => LeftoverMode::List,
+        };
+        let branches = self.leftover(mode);
+        // Only `remove` deletes a branch: elsewhere the pass has just logged what would go.
+        let leftover_branches = (mode == LeftoverMode::Remove).then(|| branches.into_iter().map(|b| b.branch).collect());
+        Ok(GcRunSummary { sweep, root, foreign_removed, capped, list_only: false, leftover_branches })
+    }
+
+    /// The pass over the branches with no worktree. A branch an open card names,
+    /// or a worktree row holds, is not looked at; a database that cannot say
+    /// means no pass.
+    fn leftover(&self, mode: LeftoverMode) -> Vec<LeftoverBranch> {
+        let cards = self.db.read_blocking(|c| {
+            c.prepare("SELECT id, status, COALESCE(archived, 0), delivery_branch, prior_branch, base_branch, past_delivery_branches FROM tasks")?
+                .query_map([], |r| {
+                    let text = |i: usize| r.get::<_, Option<String>>(i);
+                    Ok((r.get::<_, String>(0)?, text(1)?, r.get::<_, i64>(2)?, [text(3)?, text(4)?, text(5)?], text(6)?))
+                })?
+                .collect::<Result<Vec<_>, _>>()
+        });
+        let (cards, rows) = match cards.map_err(|e| e.to_string()).and_then(|cards| Ok((cards, self.host.rows()?))) {
+            Ok(found) => found,
+            Err(error) => {
+                // The line Bun logs: SQLite's own words, without the statement.
+                let said = error.trim_start_matches("database: ").split(" in SELECT").next().unwrap_or_default();
+                self.host.warn(&format!("[worktree-gc] leftover branches skipped, cards unreadable:: SQLiteError: {said}"));
+                return Vec::new();
+            }
+        };
+        let mut held: HashSet<String> = rows.into_iter().filter_map(|r| r.branch_name).collect();
+        let mut card_of: HashMap<String, String> = HashMap::new();
+        for (id, status, archived, branches, past) in cards {
+            if let Some(delivered) = branches[0].as_ref().filter(|b| !b.is_empty()) {
+                card_of.insert(delivered.clone(), id);
+            }
+            if archived != 0 || status.as_deref() == Some("done") {
+                continue;
+            }
+            held.extend(branches.into_iter().flatten());
+            held.extend(past.iter().flat_map(|p| p.split_whitespace()).map(str::to_owned));
+        }
+        let mut repos: Vec<LeftoverRepo> = Vec::new();
+        for project in self.host.projects() {
+            let path = std::path::PathBuf::from(&project.path);
+            if !project.path.is_empty() && path.exists() && !repos.iter().any(|r| r.repo_path == path) {
+                repos.push(LeftoverRepo { repo_path: path, project_id: Some(project.id) });
+            }
+        }
+        let deps = LeftoverDeps {
+            index: &|repo| self.host.merged_index(repo),
+            now_ms: (self.clock)(),
+            log: &|line| self.host.log(line),
+            on_differs: &|branch, difference| {
+                let Some(task) = card_of.get(branch) else { return };
+                let note = format!("⚠️ Il ramo `{branch}` resta: {}.", difference_note(difference)); // allow-italian: note on the card
+                match self.host.comment(task, &note, NoteKind::ServiceOnce) {
+                    Ok(()) => self.host.announce_task(task),
+                    Err(error) => self.host.warn(&format!("[worktree-gc] leftover branch note failed: {error}")),
+                }
+            },
+        };
+        self.leftover.sweep(&repos, &held, mode, &deps)
     }
 
     fn cap_pass(&self, project_id: Option<&str>) -> Result<usize, String> {
@@ -635,12 +710,15 @@ impl GcRunner {
             }
         }
         over_cap.retain(|o| o.count > o.max);
-        Ok(GcPlan { entries, scan_ms, over_cap, settings })
+        // Asked with the weights, that is by somebody who opened the list: the
+        // first read of the pull requests is slow.
+        let branches = if weigh { self.leftover(LeftoverMode::List) } else { Vec::new() };
+        Ok(GcPlan { entries, branches, scan_ms, over_cap, settings })
     }
 }
 
-fn branch_state(repo: &Path, branch: &str) -> BranchState {
-    match branch_status_from_repo(repo, Some(branch), "main") {
+fn state_of(status: BranchStatus) -> BranchState {
+    match status {
         BranchStatus::Gone => BranchState::Gone,
         BranchStatus::Merged => BranchState::Merged,
         BranchStatus::Unmerged => BranchState::Unmerged,
@@ -736,9 +814,13 @@ impl CleanupPorts for PassHost<'_> {
         let r = self.runner;
         let Some(repo) = r.repo_of(&wt.project_id) else { return Ok(BranchState::Gone) };
         let Some(branch) = wt.branch_name.as_deref().filter(|b| !b.is_empty()) else { return Ok(BranchState::Gone) };
-        let status = branch_state(&repo, branch);
+        let status = state_of(r.merged.status(&repo, branch, |repo, branch| r.host.merged_pulls(repo, branch)));
         let off_branch = status != BranchState::Unmerged && holds_work_off_branch(&*r.ports, wt, &repo);
         Ok(if off_branch { BranchState::Unmerged } else { status })
+    }
+    fn merged_pr_note(&self, wt: &GcWorktree) -> Option<String> {
+        let repo = self.runner.repo_of(&wt.project_id)?;
+        self.runner.merged.note(&repo, wt.branch_name.as_deref()?)
     }
     fn head_status(&self, wt: &GcWorktree) -> Result<BranchState, String> {
         let repo = self.runner.repo_of(&wt.project_id);

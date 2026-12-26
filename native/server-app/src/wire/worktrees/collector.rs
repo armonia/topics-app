@@ -12,6 +12,7 @@ use topics_server_core::rusqlite::{self, OptionalExtension};
 use topics_server_db::{notification_log::update_notification_by_dedupe_key, SystemEnv};
 use topics_server_tasks::{AddCommentArgs, TaskService};
 use topics_server_worktrees::api::{
+    MergedByBranch, MergedPull,
     self as wt, GcSettings, NewRow, NewWorktree, OwnedRoots, WorktreeManager, WorktreePatch,
 };
 use topics_server_worktrees::cleanup::disk::parse_date;
@@ -20,6 +21,7 @@ use topics_server_worktrees::ports::{Dirt, KnownProject, NoteKind, OwnedScript, 
 use super::super::review::{card_worktree, hostname, on_board, updated_frame, Previews};
 use super::super::tasks::Board;
 use super::host::{Branches, Neighbours};
+use super::merged_pulls;
 
 pub struct Collector(pub Arc<Neighbours>);
 
@@ -82,6 +84,12 @@ impl Collector {
 }
 
 impl RunnerPorts for Collector {
+    fn merged_pulls(&self, repo: &Path, branch: &str) -> Result<Vec<MergedPull>, String> {
+        merged_pulls::of_branch(&*self.0.app().ok_or("the server is closing")?, repo, branch)
+    }
+    fn merged_index(&self, repo: &Path) -> Result<MergedByBranch, String> {
+        merged_pulls::index(&*self.0.app().ok_or("the server is closing")?, repo)
+    }
     fn settings(&self) -> GcSettings {
         self.0.gc_settings()
     }

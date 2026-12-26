@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::api::Worktree;
-use crate::branches::ProjectRow;
+use crate::branches::{MergedByBranch, MergedPull, ProjectRow};
 use crate::cleanup::{BranchState, FolderBranch, GcSettings, Mode, NewRow, OwnedRoots, ProcessRead, TaskStatus, TrashDoor};
 
 /// Needed by [`crate::git`].
@@ -189,6 +189,11 @@ pub trait CleanupPorts: Send + Sync {
     fn disk_present(&self, abs_path: &str) -> bool;
     fn real_dirt(&self, abs_path: &str) -> Result<Dirt, String>;
     fn branch_status(&self, wt: &GcWorktree) -> Result<BranchState, String>;
+    /// The files that keep a branch unmerged although its pull request was
+    /// merged, as asked by `branch_status`.
+    fn merged_pr_note(&self, _wt: &GcWorktree) -> Option<String> {
+        None
+    }
     /// For a checkout with no branch of its own.
     fn head_status(&self, wt: &GcWorktree) -> Result<BranchState, String>;
     fn idle_days(&self, task_id: &str) -> Option<f64>;
@@ -365,6 +370,14 @@ pub trait RunnerPorts: Send + Sync {
     fn real_dirt(&self, path: &str) -> Result<Dirt, String>;
     fn log(&self, message: &str);
     fn warn(&self, message: &str);
+    /// The merged pull requests of one branch, newest first; an error proves nothing.
+    fn merged_pulls(&self, _repo: &Path, _branch: &str) -> Result<Vec<MergedPull>, String> {
+        Err("no reader of pull requests".into())
+    }
+    /// Every merged pull request of a repository, for the leftover branches.
+    fn merged_index(&self, _repo: &Path) -> Result<MergedByBranch, String> {
+        Err("no reader of pull requests".into())
+    }
 }
 
 /// Needed by the reaper of finished sessions.

@@ -16,7 +16,8 @@ use topics_server_review::api::ci::{self, Capped, Gh};
 use topics_server_review::ports::ci::Priority;
 use topics_server_tasks::side::cards::worktree_of::{worktree_of_task, TaskWorktreeDeps};
 use topics_server_tasks_api::{Answer, PortError};
-use topics_server_worktrees::api::{branch_status_from_repo, commit_is_ancestor, list_repo_worktrees, BranchStatus, WorktreeManager};
+use topics_server_worktrees::api::{branch_status_from_repo, commit_is_ancestor, list_repo_worktrees, BranchStatus, MergedBranchReader, WorktreeManager};
+use crate::wire::worktrees::merged_pulls;
 
 use super::{block, board_path, git, not_wired, read, Env};
 use crate::wire::tasks_api::identity::store::local_machine_id;
@@ -212,9 +213,24 @@ fn project_path(env: &Env, project_id: &str) -> Option<String> {
 /// `taskBranchStatus`: the branch against main, read by content; `null` when
 /// there is no branch worktree to protect.
 pub(super) fn branch_status(env: &Env, task_id: &str) -> Value {
-    let Some(wt) = branch_worktree(env, task_id) else { return Value::Null };
-    let (Some(branch), Some(repo)) = (wt.branch.filter(|b| !b.is_empty()), project_path(env, &wt.project_id)) else { return Value::Null };
-    json!(branch_status_from_repo(Path::new(&repo), Some(&branch), "main"))
+    let Some((repo, branch)) = branch_of(env, task_id) else { return Value::Null };
+    let lookup = |repo: &Path, branch: &str| merged_pulls::of_branch(&env.app, repo, branch);
+    match env.app.services.find::<MergedBranchReader>() {
+        Some(reader) => json!(reader.status(&repo, &branch, lookup)),
+        None => json!(branch_status_from_repo(&repo, Some(&branch), "main")),
+    }
+}
+
+/// `taskMergedPrNote`.
+pub(super) fn merged_pr_note(env: &Env, task_id: &str) -> Value {
+    let note = branch_of(env, task_id).and_then(|(repo, branch)| env.app.services.find::<MergedBranchReader>()?.note(&repo, &branch));
+    json!(note)
+}
+
+fn branch_of(env: &Env, task_id: &str) -> Option<(PathBuf, String)> {
+    let wt = branch_worktree(env, task_id)?;
+    let branch = wt.branch.filter(|b| !b.is_empty())?;
+    Some((PathBuf::from(project_path(env, &wt.project_id)?), branch))
 }
 
 /// `deleteTaskWorktree`: worktree, branch and row, through the manager.
