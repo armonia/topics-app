@@ -17,8 +17,9 @@
 #             the PR carries `aggiorna-screenshot`). See scripts/visual-pr.sh.
 #   publish   before / after / diff of the PR's change in a PR comment, green or red.
 #   refresh   on main after a merge: rewrites the declared baselines and pushes them
-#             when the merge queue is empty; the schedule retries. An undeclared
-#             screen turns it red. Run by hand with update=true to accept all.
+#             directly when the merge queue is empty, else as a PR through the
+#             queue; the schedule resumes it. An undeclared screen turns it red.
+#             Run by hand with update=true to accept all.
 #             See scripts/visual-refresh.sh.
 #
 # The PR code runs only in `screens`, with a read-only token. `publish` runs no
@@ -101,6 +102,8 @@ jobs:
         env:
           HOME: /root
           LABELLED: ${{ contains(github.event.pull_request.labels.*.name, 'aggiorna-screenshot') }}
+          # Lets the refresh bot's own PR commit baselines; a fork can never claim the name.
+          HEAD_BRANCH: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref || '' }}
         run: |
           git config --global --add safe.directory '*'
           start=$(date +%s)
@@ -121,13 +124,14 @@ jobs:
           path: visual-diff/**/*.png
           retention-days: 7
 
-  # The schedule only retries a push that had to wait: without a declaration on main there is nothing to build for.
+  # The schedule only finishes what had to wait: without a declaration on main or an open baseline PR there is nothing to do.
   pending:
     if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
       contents: read
+      pull-requests: read
     outputs:
       work: ${{ steps.look.outputs.work }}
     steps:
@@ -136,13 +140,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           declared=$(gh api "repos/$GITHUB_REPOSITORY/contents/tests/visual/expected?ref=main" -q '[.[] | select(.name | endswith(".txt"))] | length')
-          if [ "$GITHUB_EVENT_NAME" != schedule ] || [ "$declared" -gt 0 ]; then echo "work=true" >> "$GITHUB_OUTPUT"; fi
+          open=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&head=${GITHUB_REPOSITORY%%/*}:visual-baselines/main" -q length)
+          if [ "$GITHUB_EVENT_NAME" != schedule ] || [ "$declared" -gt 0 ] || [ "$open" -gt 0 ]; then echo "work=true" >> "$GITHUB_OUTPUT"; fi
 
   refresh:
     needs: pending
     if: ${{ needs.pending.outputs.work == 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # Up to 25 minutes of it waiting on the baseline PR (BOT_PUSH_ENQUEUE_TIMEOUT_MIN).
+    timeout-minutes: 45
     container:
       image: mcr.microsoft.com/playwright:v1.60.0-noble
     permissions:
@@ -176,7 +182,10 @@ jobs:
       - name: Rewrite the baselines on main
         env:
           HOME: /root
-          GH_TOKEN: ${{ github.token }}
+          # The same tokens as the release bump: a GITHUB_TOKEN PR starts no CI and would
+          # never leave the queue. With neither, a busy queue means "next run".
+          GH_TOKEN: ${{ secrets.RELEASE_BUMP_TOKEN || secrets.RUNNER_ADMIN_TOKEN || github.token }}
+          BOT_PUSH_ENQUEUE: ${{ (secrets.RELEASE_BUMP_TOKEN != '' || secrets.RUNNER_ADMIN_TOKEN != '') && '1' || '' }}
           MAIN_PUSH_DEPLOY_KEY: ${{ secrets.MAIN_PUSH_DEPLOY_KEY }}
           ACCEPT_ALL: ${{ inputs.update }}
         run: |
