@@ -14,7 +14,7 @@ import { workCountText } from './workCountText';
 
 /* The chip is 24 wide at least, and under a finger it answers on 44 without
  * taking them in the flow: the name keeps its width. */
-const CHIP_CLASS = 'flex-shrink-0 min-w-6 coarse:after:left-1/2 coarse:after:right-auto coarse:after:w-full coarse:after:min-w-11 coarse:after:-translate-x-1/2';
+const CHIP_CLASS = 'flex-shrink-0 min-w-6 coarse:min-w-9 coarse:after:left-0 coarse:after:right-auto coarse:after:w-full coarse:after:min-w-11';
 
 interface Fit { full: boolean; minWidth: number }
 /** What the chip last looked like, per project: a chip drawn again starts from there. */

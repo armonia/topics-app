@@ -285,7 +285,7 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
                   type="button"
                   tabIndex={-1}
                   onClick={() => setTab('history')}
-                  className="flex-shrink-0 font-medium text-primary hover:underline"
+                  className="tap-expand flex-shrink-0 font-medium text-blue-800 dark:text-blue-300 hover:underline"
                   data-testid="inbox-empty-history"
                 >
                   {tr('inbox.tab.history')}
