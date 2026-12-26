@@ -7,6 +7,7 @@ license = "MIT"
 description = "The Topics server without Bun: every crate of the port, wired to the others."
 
 [dependencies]
+tower = { version = "0.5", default-features = false, features = ["util"] }
 getrandom = "0.3"
 axum = { version = "0.8", default-features = false }
 indexmap = "2"
@@ -56,4 +57,3 @@ topics-server-voice-call = { path = "../server-voice-call" }
 topics-server-worktrees = { path = "../server-worktrees" }
 
 [dev-dependencies]
-tower = { version = "0.5", default-features = false, features = ["util"] }

@@ -13,13 +13,15 @@
 //! run through `server-landing::flow::Flow` (`flow.rs`). Refused at the desk,
 //! before anything is written:
 //! - a card whose turn may be live (nothing here cuts it);
-//! - a board with a CI phase (`server-review::CiPhase` is not installed: a card
-//!   entered in it would never leave);
+//! - a board with a CI phase (its land is the pull request one, so no card is
+//!   entered in the phase, which only sends red cards back);
 //! - a repository whose origin is a server: the pull request land and GitHub's
 //!   merge queue (`server-review::api::ci::Gh` as `server-landing::GithubPulls`,
 //!   `card-pull-request.ts`) are not wired;
-//! - `run_checks_gate`, `measure_node_delivery`, `settle_delivery` (each says
-//!   what it misses).
+//! - `measure_node_delivery` (it says what it misses).
+//!
+//! The pre-review gate and its delivery rounds are in `checks.rs` and
+//! `server-landing::flow`.
 //!
 //! The automatic land also leaves a card somebody took, and a quiet copy lands
 //! nothing on its own.
@@ -43,7 +45,8 @@ use topics_server_core::{dirs, Ctx};
 use topics_server_attention::api::{merge_message_refused, neutralize_refused_merge_message};
 use topics_server_attention::ports::{GitOutput as HookGit, HookOutput, PrePushRunner};
 use topics_server_fleet::api::processes::{run_bounded, SpawnOptions};
-use topics_server_landing::api::{CommitStatus, Flow, LandRunOpts, LandingTicket};
+use topics_server_landing::api::{CommitStatus, Flow, LandRunOpts, LandingTicket, LegRequest};
+use topics_server_landing::ports::flow::{CheckoutRef, ChecksLeg};
 use topics_server_landing::auto_merge::{
     declared_delivery_for, req_id_collisions, AutoMergeResult, BuildOutcome, DeclaredTask, LandSkipCode, MergePorts, ProjectScripts, RealignOutcome, RunnerGit,
     SigningRunner, SpecText, TaskAutoMerge, TaskMergeTarget,
@@ -77,6 +80,7 @@ use super::tasks::Board;
 use crate::App;
 
 mod capture;
+mod checks;
 mod flow;
 mod live;
 pub(super) mod records;
@@ -832,9 +836,7 @@ pub(crate) struct LandingDesk {
     flow: OnceLock<Arc<Flow>>,
 }
 
-const NOT_GATE: &str = "server-landing::LandingDesk::run_checks_gate (the checks runner behind server-landing::ports::flow::FlowChecks)";
 const NOT_MEASURE: &str = "server-landing::LandingDesk::measure_node_delivery (needs run_checks_gate and server-worktrees::NodeCheckouts)";
-const NOT_SETTLE: &str = "server-landing::LandingDesk::settle_delivery (needs run_checks_gate: no delivery is ever pending)";
 
 // Several of these are for `server-tasks-api` and `server-dispatcher`, which do
 // not call them yet.
@@ -961,8 +963,50 @@ impl LandingDesk {
         Ok(())
     }
 
-    pub(crate) fn run_checks_gate(&self, _task_id: &str, _project_id: &str, _leg_ms: u64) -> Result<(), String> {
-        Err(not_wired(NOT_GATE))
+    /// One leg of the pre-review gate (`runChecksGate`). `None`: no gate applies.
+    pub(crate) fn run_checks_gate(&self, task_id: &str, project_id: &str, leg_ms: u64, fresh: bool) -> Result<Option<ChecksLeg>, String> {
+        // The gate and the brakes are review's: without them no round can start.
+        let app = self.host.app.upgrade().ok_or("the server is closing")?;
+        if app.services.find::<super::review::ChecksGate>().is_none() || app.services.find::<topics_server_review::api::checks::Brakes>().is_none() {
+            return Err(not_wired("server-review::ChecksGate"));
+        }
+        let mut request = LegRequest::new(task_id, project_id, leg_ms);
+        request.fresh = fresh;
+        Ok(self.flow().run_checks_gate(&request))
+    }
+
+    pub(crate) fn ci_mode(&self, project_id: &str) -> Result<String, String> {
+        self.flow_host().ci_mode(project_id)
+    }
+
+    /// A turn of the card's agent may be open. `true` when unreadable.
+    pub(crate) fn turn_is_live(&self, task_id: &str) -> bool {
+        let known = self.host.read(|db| db.query_row("SELECT 1 FROM tasks WHERE id = ?1", [task_id], |_| Ok(())).optional());
+        !matches!(known, Ok(Some(()))) || self.flow_host().turn_may_be_live(task_id) || self.flow_host().assigned_session_is_live(task_id)
+    }
+
+    /// The card's branch worktree on this machine and its HEAD.
+    fn checkout_of(&self, task_id: &str) -> Result<Option<CheckoutRef>, String> {
+        let worktree = self.host.worktree_of(task_id).map_err(|t| t.0)?;
+        let Some(worktree) = worktree.filter(|w| w.mode == "branch" && Path::new(&w.abs_path).is_dir()) else { return Ok(None) };
+        let head = self.host.runner.git(&worktree.abs_path, &["rev-parse", "HEAD"], timeouts::QUERY);
+        let commit = (head.code == 0).then(|| head.stdout.trim().to_string()).filter(|sha| !sha.is_empty());
+        Ok(Some(CheckoutRef { cwd: worktree.abs_path, commit }))
+    }
+
+    /// A delivery answered 202 is remembered, so that it outlives the client and
+    /// the process (`rememberDelivery`).
+    pub(crate) fn remember_delivery(&self, task_id: &str, pathname: &str, body: serde_json::Map<String, serde_json::Value>) {
+        self.flow().remember_delivery(task_id, pathname, body);
+    }
+    pub(crate) fn forget_delivery_memo(&self, task_id: &str) {
+        self.flow().forget_delivery_memo(task_id);
+    }
+    pub(crate) fn clear_checks_wait(&self, task_id: &str) {
+        self.flow().clear_checks_wait(task_id);
+    }
+    pub(crate) fn tell_chat_about_checks_wait(&self, session_key: &str, topic_id: Option<&str>, task_id: &str, project_id: &str, task: Option<&serde_json::Value>) {
+        self.flow().tell_chat_about_checks_wait(session_key, topic_id, task_id, project_id, task);
     }
 
     /// The snapshot of a delivery. Best effort, as in Bun: a delivery is never
@@ -987,8 +1031,15 @@ impl LandingDesk {
         Err(not_wired(NOT_MEASURE))
     }
 
-    pub(crate) fn settle_delivery(&self, _task_id: &str) -> Result<(), String> {
-        Err(not_wired(NOT_SETTLE))
+    /// Sends the remembered PATCH again once nothing is running for the card.
+    pub(crate) fn settle_delivery(&self, task_id: &str) -> Result<(), String> {
+        self.flow().settle_delivery(task_id);
+        Ok(())
+    }
+
+    /// At boot: the deliveries the previous process was still waiting on.
+    fn resume_pending_deliveries(&self) {
+        self.flow().resume_pending_deliveries();
     }
 
     /// The last ticket of the card; `None` when no land was ever queued for it.
@@ -1264,9 +1315,10 @@ mod tests {
             assert!(desk.try_auto_land("p", "t1").is_err());
             // The sweep leaves a card of a server origin where it is.
             assert_eq!(desk.sweep_auto_land(), Ok(0));
-            assert!(desk.run_checks_gate("t1", "p", 1).is_err());
+            // No such card: the gate does not apply, and nothing is remembered to send again.
+            assert_eq!(desk.run_checks_gate("t1", "p", 1, false), Ok(None));
             assert!(desk.measure_node_delivery("t1").is_err());
-            assert!(desk.settle_delivery("t1").is_err());
+            assert_eq!(desk.settle_delivery("t1"), Ok(()));
         })
         .await;
         assert_eq!(desk.status("t1"), None);
@@ -1823,5 +1875,194 @@ esac"#,
         sql(&app, "UPDATE tasks SET delivery_branch = 'topics/gone' WHERE id = 't1';".into());
         assert_eq!(blocking(&desk(&app), |desk| desk.capture_delivery("t1")).await, Ok(()));
         assert_eq!(value(&app, "SELECT delivery_commit FROM tasks WHERE id = 't1'"), Some(head));
+    }
+
+    /// What the two review wirings register, with no timer.
+    fn review(app: &Arc<App>) {
+        dispatcher(app);
+    }
+
+    /// The card of `delivered_card`, in progress in a branch worktree of `repo`, on
+    /// a board whose bar is one command.
+    fn delivering(app: &Arc<App>, folder: &Folder, repo: &Path, cmd: &str) -> PathBuf {
+        delivered_card(app, repo);
+        let tree = folder.0.join("tree");
+        git(repo, &["worktree", "add", "-q", tree.to_str().unwrap(), "topics/card"]);
+        let board = topics_server_usage::projects::project_id_for_path(&repo.to_string_lossy());
+        sql(
+            app,
+            format!(
+                r#"INSERT INTO board_settings (project_id, max_agents, review_checks) VALUES ('{board}', 0, '[{{"name":"bar","cmd":"{cmd}"}}]');
+                   INSERT INTO worktrees (id, project_id, name, branch_name, mode, abs_path, status, created_at, updated_at)
+                     VALUES ('w1','p1','one','topics/card','branch','{}','ready','x','x');
+                   INSERT INTO task_attempts (id, task_id, idx, worktree_id, state, created_at) VALUES ('a1','t1',0,'w1','done','x');
+                   UPDATE tasks SET status = 'in_progress' WHERE id = 't1';"#,
+                tree.display()
+            ),
+        );
+        tree
+    }
+
+    async fn legs(app: &Arc<App>) -> ChecksLeg {
+        let project = value(app, "SELECT project_id FROM tasks WHERE id = 't1'").unwrap();
+        for _ in 0..600 {
+            let project = project.clone();
+            let leg = blocking(&desk(app), move |desk| desk.run_checks_gate("t1", &project, 500, false)).await.unwrap().expect("a gate applies");
+            if leg != ChecksLeg::Pending {
+                return leg;
+            }
+        }
+        panic!("the round never ended");
+    }
+
+    fn checks_of_card(app: &Arc<App>) -> (Option<String>, Option<String>) {
+        (value(app, "SELECT checks_state FROM tasks WHERE id = 't1'"), value(app, "SELECT checks_commit FROM tasks WHERE id = 't1'"))
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_delivery_is_measured_by_its_commands_and_a_red_one_is_refused() {
+        for (cmd, ok, state) in [("test -f card.txt", true, "pass"), ("test -f absent.txt", false, "fail")] {
+            let folder = Folder::new("gate");
+            let app = app(&folder);
+            let repo = folder.0.join("repo");
+            repository(&repo);
+            let tree = delivering(&app, &folder, &repo, cmd);
+            review(&app);
+
+            let ChecksLeg::Verdict(verdict) = legs(&app).await else { panic!("no verdict for {cmd}") };
+            assert_eq!(verdict.ok, ok, "{}", verdict.comment);
+            assert_eq!(checks_of_card(&app), (Some(state.into()), Some(git(&tree, &["rev-parse", "HEAD"]))));
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_card_in_review_with_no_verdict_is_measured_by_the_sweep() {
+        let folder = Folder::new("sweep-measure");
+        let app = app(&folder);
+        let repo = folder.0.join("repo");
+        repository(&repo);
+        delivering(&app, &folder, &repo, "test -f card.txt");
+        review(&app);
+        sql(&app, "UPDATE tasks SET status = 'review' WHERE id = 't1';".into());
+
+        blocking(&desk(&app), |desk| desk.sweep_auto_land()).await.unwrap();
+        until(|| checks_of_card(&app).0.as_deref() == Some("pass")).await;
+        assert_eq!(status_of_card(&app), "review");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_red_card_in_review_goes_back_to_its_agent() {
+        let folder = Folder::new("sweep-red");
+        let app = app(&folder);
+        let repo = folder.0.join("repo");
+        repository(&repo);
+        delivering(&app, &folder, &repo, "test -f card.txt");
+        review(&app);
+        let head = git(&repo, &["rev-parse", "topics/card"]);
+        sql(
+            &app,
+            format!(r#"UPDATE tasks SET status = 'review', delivery_commit = '{head}', checks_state = 'fail', checks_commit = '{head}', checks_json = '[{{"name":"bar","cmd":"c","ok":false,"code":1}}]' WHERE id = 't1';"#),
+        );
+
+        blocking(&desk(&app), |desk| desk.sweep_auto_land()).await.unwrap();
+        until(|| status_of_card(&app) != "review").await;
+        assert!(["in_progress", "todo"].contains(&status_of_card(&app).as_str()), "{}", status_of_card(&app));
+        assert_eq!(git(&repo, &["rev-parse", "main"]), git(&repo, &["rev-parse", "topics/card~1"]), "nothing was merged");
+    }
+
+    async fn until(holds: impl Fn() -> bool) {
+        let end = std::time::Instant::now() + LANDS;
+        while !holds() {
+            assert!(std::time::Instant::now() < end, "it never held");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_quiet_copy_restarts_no_delivery() {
+        let folder = Folder::new("quiet-delivery");
+        let app = app(&folder);
+        let env = |quiet: &str| topics_server_shared::api::Env::from([("TOPICS_QUIET".to_string(), quiet.to_string())]);
+        assert!(super::sweeps::arm_pending_deliveries(&app, &env("1")).is_none());
+        assert!(super::sweeps::arm_pending_deliveries(&app, &env("")).is_some());
+    }
+
+    /// The agent's own `update_task(status="review")`: a 202 while the bar runs,
+    /// and the server sends the same PATCH again when nobody else does.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_delivery_whose_client_stopped_asking_reaches_review_when_the_bar_ends() {
+        use tower::ServiceExt;
+
+        let folder = Folder::new("reissue");
+        let app = app(&folder);
+        let repo = folder.0.join("repo");
+        repository(&repo);
+        delivering(&app, &folder, &repo, "sleep 1");
+        review(&app);
+        sql(
+            &app,
+            "INSERT INTO topics (id, name, slug, session_key, worktree_id, created_at, updated_at) VALUES ('abcdef12-topic','t','t','topic:abcdef12','w1','x','x');
+             UPDATE tasks SET assigned_topic_id = 'abcdef12-topic' WHERE id = 't1';"
+                .into(),
+        );
+
+        let mut request = axum::http::Request::builder()
+            .method("PATCH")
+            .uri("/api/sessions/topic%3Aabcdef12/tasks/t1")
+            .header("content-type", "application/json")
+            .body(axum::body::Body::from(r#"{"status":"review","summary":"card.txt aggiunto, si guarda nel ramo","legMs":100}"#))
+            .unwrap();
+        let owner = topics_server_core::Caller {
+            role: Some(topics_server_core::Role::Owner),
+            address: std::net::Ipv4Addr::LOCALHOST.into(),
+            via_tunnel: false,
+            ..topics_server_core::Caller::unknown()
+        };
+        request.extensions_mut().insert(owner);
+        let answer = app.router().with_state(app.ctx.clone()).oneshot(request).await.unwrap();
+        let status = answer.status().as_u16();
+        let said = axum::body::to_bytes(answer.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(status, 202, "{}", String::from_utf8_lossy(&said));
+        assert_eq!(status_of_card(&app), "in_progress");
+
+        until(|| status_of_card(&app) == "review").await;
+        assert_eq!(checks_of_card(&app).0.as_deref(), Some("pass"));
+        until(|| value(&app, "SELECT CAST(COUNT(*) AS TEXT) FROM pending_deliveries").as_deref() == Some("0")).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_green_bar_of_a_free_model_is_not_a_pass() {
+        let folder = Folder::new("free");
+        let app = app(&folder);
+        let repo = folder.0.join("repo");
+        repository(&repo);
+        delivering(&app, &folder, &repo, "test -f card.txt");
+        review(&app);
+        sql(&app, "UPDATE tasks SET model = 'free-auto:x' WHERE id = 't1';".into());
+
+        let ChecksLeg::Verdict(verdict) = legs(&app).await else { panic!("no verdict") };
+        assert!(!verdict.ok, "{}", verdict.comment);
+        assert_ne!(checks_of_card(&app).0.as_deref(), Some("pass"));
+    }
+
+    /// The CI phase's automatic land carries no look of its own: it merges nothing.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_phase_merges_nothing_on_the_automatic_path() {
+        let folder = Folder::new("phase-auto");
+        let app = app(&folder);
+        let repo = folder.0.join("repo");
+        repository(&repo);
+        delivered_card(&app, &repo);
+        dispatcher(&app);
+        let head = git(&repo, &["rev-parse", "main"]);
+        let project = value(&app, "SELECT project_id FROM tasks WHERE id = 't1'").unwrap();
+        let host = app.services.get::<ReviewHost>();
+        let automatic = topics_server_review::ports::ci::LandOptions { recheck: true, force: false };
+
+        let answer = Lands::land_direct(&*host, &project, "t1", &automatic).await;
+
+        assert!(answer["error"].is_string(), "{answer}");
+        assert!(desk(&app).status("t1").is_none(), "nothing was queued");
+        assert_eq!(git(&repo, &["rev-parse", "main"]), head);
     }
 }
