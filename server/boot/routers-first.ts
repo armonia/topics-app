@@ -16,6 +16,7 @@ import type { WSData } from "../types";
 import { createTopicsRouter, purgeTopicFromUiState, reopenDepsFor } from "../routes/topics";
 import { createOrchestratorSessionsRouter } from "../routes/orchestrator-sessions";
 import { archiveTopicFully, reopenTopicFully } from "../services/archive-topic";
+import { closeAskedTurn } from "../lib/close-asked-turn";
 import { clearRetirement, recordRetirement, type ReconcileDeps } from "../services/retirement";
 import { isGlobalOrchestratorTopic } from "../services/global-orchestrator-session";
 import { tabCloseArchives } from "../lib/tab-close-policy";
@@ -563,6 +564,7 @@ export function bootRoutersFirst(scope: AfterTracker) {
           purgeTopicFromUiState(ctx.db, ctx.broadcastToAll, id, (c) => browserService.destroyContext(c)),
         parkClaudeSession: parkTopicSession,
         recordRetirement: (id, at) => recordRetirement(ctx.db, "topic", id, at, reason),
+        cancelPendingAsk: (sk, why) => closeAskedTurn({ ctx, abortRoute: topicsRouter }, sk, why),
         // The automatic sweep stops only the preview: work the session left detached survives.
         stopProcesses: reason === "finished-session" ? stopTopicPreview : stopTopicProcessesAndPreview,
       }, topicId);

@@ -5,7 +5,7 @@ import { type ChatGoalLoop } from "../services/goal-continuation";
 import { turnEnded } from "../attention/store";
 import { topicSubject } from "../../shared/attention";
 import { logMachineStop, logStopPressed } from "../db/activity-log";
-import { isMachineStop, machineStopToolError, stopCauseOf, stopReachesSubagents } from "../lib/abort-cause";
+import { isInternalRequest, isMachineStop, machineStopToolError, stopCauseOf, stopReachesSubagents } from "../lib/abort-cause";
 import { leaveMachineStopNotice } from "../lib/machine-stop-notice";
 import { isEligibleGlobalOrchestratorSession, isGlobalOrchestratorSession } from "../services/global-orchestrator-session";
 import { shouldHonorClearMessages } from "../../shared/clear-messages-policy";
@@ -223,7 +223,9 @@ export function createChatAbortRoutes(
       const closedBecause = isMachineStop(cause) ? machineStopToolError(cause) : undefined;
       // A Stop ends the question on screen too: it is the one explicit cancel
       // a person has, and the panel then says so (`askEnded: 'cancelled'`).
-      for (const tc of endStream(sessionKey, { ...(closedBecause ? { closedBecause } : {}), cancelQuestions: true })) {
+      // Not the server's own close of an archived chat (`lib/close-asked-turn.ts`).
+      const cancelQuestions = !(isInternalRequest(req) && body.keepQuestions === true);
+      for (const tc of endStream(sessionKey, { ...(closedBecause ? { closedBecause } : {}), cancelQuestions })) {
         broadcastToAll({
           type: "stream:tool_result", sessionKey, topicId, toolCallId: tc.id, status: "error",
           result: tc.result, error: tc.error, endedAt: tc.endedAt,

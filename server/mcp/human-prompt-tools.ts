@@ -156,6 +156,9 @@ export async function callAskUserQuestion(
   let transportFailures = 0;
   const outage = createOutageClock(now);
   for (let leg = 0; leg < maxLegs; leg++) {
+    // The turn that asked is gone (a native turn's host hung up): another leg
+    // would reopen its question and collect the answer for nobody.
+    if (args.turnSignal?.aborted) throw new Error("ask_user_question: the turn was stopped while waiting");
     let body: AskLegResponse | null | undefined;
     try {
       // NB: the cancelled signal uses `reason`, NOT `error` — httpJson

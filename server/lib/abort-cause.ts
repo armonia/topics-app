@@ -88,11 +88,14 @@ export function stopReachesSubagents(req: Request, declared: unknown): boolean {
   return stopCauseOf(req, declared) === "user" && declared !== SEND_NOW_STOP_CAUSE;
 }
 
-/** The request a caller inside the server sends to `/api/chat/abort`. */
-export function internalAbortRequest(sessionKey: string, cause: StopCause): Request {
+/**
+ * The request a caller inside the server sends to `/api/chat/abort`.
+ * `keepQuestions` ends the turn and leaves its question answerable.
+ */
+export function internalAbortRequest(sessionKey: string, cause: StopCause, opts: { keepQuestions?: boolean } = {}): Request {
   return internalRequest("http://localhost/api/chat/abort", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ sessionKey, cause }),
+    body: JSON.stringify({ sessionKey, cause, ...opts }),
   });
 }
