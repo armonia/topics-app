@@ -22,8 +22,8 @@ permissions:
 jobs:
   build:
     name: build (${{ matrix.os }})
-    # The Intel Mac runner spends 35 minutes on the release build alone and was cut off at 75 while
-    # still testing (run 51901736652).
+    # The Intel Mac spends 40 minutes building, so its tests never ended within 75 (four runs on
+    # 25/12, all cancelled): it gets its own ceiling.
     timeout-minutes: ${{ matrix.os == 'macos-latest' && 150 || 75 }}
     # One test binary per crate and per test file: with LTO the three systems spent their whole
     # budget linking them and never ran a test (runs 51578709220, 51586057091).
@@ -193,6 +193,14 @@ jobs:
           done
           # Red cases are the measure; a slice with none passed is a server that never answered.
           if [ -n "$dead" ]; then echo "::error::no case passed in:$dead"; exit 1; fi
+
+      # A gate, unlike the measure above: the green of the run with Bun behind does not say who
+      # answered, because a request the guard forwards to Bun answers the same.
+      - name: Files and git without Bun
+        if: matrix.part == 'without-bun' && !cancelled()
+        run: |
+          TOPICS_CONTRACT_SERVER_CMD="[\"env\",\"TOPICS_RUST_SOLO=1\",\"$PWD/bin/topics-server-rs\"]" \
+            bun test ./tests/contract/files.test.ts --timeout 30000
 
       - uses: actions/upload-artifact@v4
         if: matrix.part == 'without-bun' && !cancelled()

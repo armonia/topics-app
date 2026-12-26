@@ -2292,6 +2292,17 @@
    "error": "file required"
   }
  },
+ "GET media the cleanup has removed": {
+  "request": "GET /api/media-cleanup/removed",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "removedAt": null
+  }
+ },
  "GET media outside every folder": {
   "request": "GET /api/media",
   "status": 403,

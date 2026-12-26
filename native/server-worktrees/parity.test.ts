@@ -1,11 +1,10 @@
 /**
+ * @covers RUSTSRV-05
  * Bun and Rust on the same inputs: every case runs the server's own function and
  * the Rust driver, and compares the answers. Repositories are made here.
  *
  *   cargo build --release --manifest-path native/server-worktrees/Cargo.toml
  *   bun test native/server-worktrees/parity.test.ts
- *
- * @covers RUSTSRV-01
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
@@ -36,7 +35,7 @@ afterAll(() => {
 });
 
 function sh(cwd: string, ...args: string[]): string {
-  return execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@localhost", ...args], { cwd, encoding: "utf8", env: gitEnv() }).trim();
+  return execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@localhost", ...args], { env: gitEnv(), cwd, encoding: "utf8" }).trim();
 }
 
 function commit(dir: string, file: string, content = file) {

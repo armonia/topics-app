@@ -597,7 +597,7 @@ test("the visual proof of a node delivery, on real worktrees", async () => {
         }, { floorWaitMs: 1, floorPollMs: 1 });
         answer = { tip: await prover.prove({ taskId: "0123456789", projectId: "p", branch: "topics/card" }), calls: s.calls };
       }
-      const log = Bun.spawnSync(["git", "log", "--format=%s", "topics/card", "--"], { cwd: repo, env: gitEnv() }).stdout.toString();
+      const log = Bun.spawnSync(["git", "log", "--format=%s", "topics/card", "--"], { env: gitEnv(), cwd: repo }).stdout.toString();
       got.push({ tip: answer.tip === null ? null : answer.tip === git(repo, "rev-parse", "topics/card"), calls: answer.calls, log, trees: git(repo, "worktree", "list").split("\n").length });
     }
     expect({ n, ...got[1] }).toEqual({ n, ...got[0] });

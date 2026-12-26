@@ -1,10 +1,9 @@
 /**
+ * @covers RUSTSRV-05
  * Parity of the `machine` area: Bun's code and the Rust translation answer the
  * same inputs, error cases included.
  *
  *   bun test ./native/server-agents-around/parity-machine.test.ts
- *
- * @covers RUSTSRV-01
  */
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { Database } from "bun:sqlite";

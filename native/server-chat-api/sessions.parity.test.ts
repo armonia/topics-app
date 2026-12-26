@@ -1,11 +1,10 @@
 /**
+ * @covers RUSTSRV-05
  * The session routes, Rust against the code of Bun on the same inputs: status,
  * body (byte for byte) and every effect asked of the other modules.
  *
  *   cargo build --manifest-path native/server-chat-api/Cargo.toml
  *   bun test ./native/server-chat-api/sessions.parity.test.ts
- *
- * @covers RUSTSRV-01
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";

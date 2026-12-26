@@ -674,7 +674,7 @@ describe("what the other slices ask of the resume", () => {
   });
 
   test("idle native checkouts: clean and pushed go, the rest stays with its reason", async () => {
-    const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd, stdio: "pipe", env: gitEnv() });
+    const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { env: gitEnv(), cwd, stdio: "pipe" });
     const build = (side: string) => {
       const base = join(root, `checkouts-${side}`);
       const origin = join(base, "origin.git");
@@ -682,7 +682,7 @@ describe("what the other slices ask of the resume", () => {
       const dir = scratchDir("native-chat", base);
       mkdirSync(dir, { recursive: true });
       execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin], { env: gitEnv() });
-      execFileSync("git", ["clone", "-q", origin, repo], { stdio: "pipe", env: gitEnv() });
+      execFileSync("git", ["clone", "-q", origin, repo], { env: gitEnv(), stdio: "pipe" });
       writeFileSync(join(repo, "a"), "a");
       writeFileSync(join(repo, ".gitignore"), "node_modules\nignored\n");
       git(repo, "add", ".");

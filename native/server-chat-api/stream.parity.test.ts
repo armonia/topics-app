@@ -1,12 +1,11 @@
 /**
+ * @covers RUSTSRV-05
  * The streaming half of the chat turn, Bun against Rust: the same scripted
  * provider events run through Bun's real `chat-{stream-setup,handler,timers,
  * finalize,failure}.ts` and through `stream_driver`, with the same fakes for
  * everything those files call. The two traces of calls and SSE frames must match.
  *
  * Run: bun test ./native/server-chat-api/stream.parity.test.ts
- *
- * @covers RUSTSRV-01
  */
 import { beforeAll, describe, expect, mock, test } from "bun:test";
 import { join } from "node:path";

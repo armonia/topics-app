@@ -5663,6 +5663,11 @@ When the redelivered commit is bit-identical to the head of one of the card's ow
 - **WHEN** the board publishes the card's branch and opens (or finds) its draft
 - **THEN** the draft title SHALL carry the card tag (an existing draft of that branch without it SHALL be retitled), the card's drafts of earlier rounds SHALL be closed with a «superseded by» comment, and pull requests of other cards, untagged ones, ones marked ready or in the merge queue, `main` and the current branch SHALL NOT be touched; the cleanup SHALL run in the background and SHALL NOT delay the review answer
 
+#### Scenario: the branch tip is already merged
+- **GIVEN** a pull request merged into the default branch whose head is the tip of the card's branch on origin
+- **WHEN** the board publishes the card's branch for review
+- **THEN** no draft SHALL be opened and the card SHALL close as done with that pull request as its proof; a card reopened after that merge, or one with open steps, SHALL NOT be closed by it; a branch with commits beyond the merged head SHALL get its draft, and an unreadable lookup SHALL open the draft as for any branch
+
 ### Requirement: KANBAN-117 - A card in done is never picked up again
 
 A card in `done` SHALL NOT go back to the queue: `release` with `requeue` SHALL leave its status as it is, and a system delivery or a deferral SHALL NOT move it. A remote run still alive when the card is closed SHALL be cancelled on the node and its `dispatchState` cleared, and a report or a bundle that arrives afterwards SHALL NOT reopen the card.
@@ -6292,12 +6297,17 @@ a comment, and the session-scoped `create_task` and `update_task` routes SHALL p
 
 ### Requirement: KANBAN-125 — The backlog sorts itself twice a day, off by default, per board
 
-A board with the setting on SHALL, once per half-day slot, read each backlog card with a cheap model and decide one of four things: move it to todo (workable by an agent, not blocked by an open card, still current), ask a person (the question goes on the card in review with the system signature, through the task service; feedback whose author already wrote what to change and how it should look is todo, never a question of taste, and the person approves the result in review), close it as already done, or leave it with a one-line reason. A card SHALL close as already done only when the code found a proof (a commit on the project's origin main after a fetch, or the id of the card that did it) AND a second model confirmed it; the closing is signed by the system, never by a person. A subtask SHALL keep its parent. The setting SHALL be off by default and no name or path of a user SHALL appear in it.
+A board with the setting on SHALL, once per half-day slot, read each backlog card with a cheap model and decide one of four things: move it to todo (workable by an agent, not blocked by an open card, still current), ask a person (the question goes on the card in review with the system signature, through the task service; feedback whose author already wrote what to change and how it should look is todo, never a question of taste, and the person approves the result in review), close it as already done, or leave it with a one-line reason. A card SHALL close as already done only when the code found a proof (a commit on the project's origin main after a fetch, or the id of the card that did it) AND a second model confirmed it; the closing is signed by the system, never by a person. A subtask SHALL keep its parent. A card that a person, or an agent acting for one, moved into the backlog is deferred: the triage SHALL NOT sort, move or archive it until somebody moves it out, or the card it is blocked by finishes after that move. A card born in the backlog or parked there by the board itself SHALL be sorted. The setting SHALL be off by default and no name or path of a user SHALL appear in it.
 
 #### Scenario: workable, human decision, done without proof
 - **GIVEN** three backlog cards: one workable, one needing a human decision, one that looks done but has no verified proof
 - **WHEN** the triage runs
 - **THEN** the first SHALL move to todo, the second SHALL move to review with its question, and the third SHALL stay in backlog
+
+#### Scenario: a deferral by hand is kept
+- **GIVEN** a card a person moved back to the backlog
+- **WHEN** the triage runs and the model would answer todo
+- **THEN** the card SHALL stay in backlog
 
 ### Requirement: KANBAN-126 — No announced page, no photo
 
@@ -6511,6 +6521,11 @@ When a card in a branch worktree moves to review, the server SHALL push the card
 - **GIVEN** a push that fails with an error or outlives the step ceiling
 - **WHEN** the agent sets the card to review
 - **THEN** the server SHALL answer 409 `review_branch_unpublished` and the card SHALL stay in progress
+
+#### Scenario: resumed on a new branch
+- **GIVEN** a card that records the delivery commit of a sent-back round, and was resumed on another branch
+- **WHEN** the agent sets the card to review
+- **THEN** the server SHALL publish the new branch and SHALL NOT refuse the move because that earlier commit is not on it
 
 #### Scenario: a node delivers
 - **GIVEN** a delivery planted from a node whose branch cannot be published

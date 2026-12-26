@@ -1,11 +1,10 @@
 /**
+ * @covers RUSTSRV-05
  * The OpenAI and configured-endpoint providers of Bun against `src/openai`, on
  * the same fake server: request bodies, headers and emitted events.
  *
  *   cargo build --release --manifest-path native/server-providers/Cargo.toml
  *   bun test ./native/server-providers/parity
- *
- * @covers RUSTSRV-01
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { OpenAIProvider } from "../../../server/providers/openai";

@@ -1,12 +1,11 @@
 /**
+ * @covers RUSTSRV-05
  * The Rust scheduled review against Bun's own code, on the same inputs. The
  * rules owned by other cards (places, approvals, authors, the board's words)
  * are answered by Bun's functions and handed to the Rust side as tables.
  *
  *   cargo build --release --manifest-path native/server-metering/Cargo.toml
  *   bun test ./native/server-metering/parity_review.test.ts
- *
- * @covers RUSTSRV-01
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
