@@ -2,6 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { createSessionConsumption, type ConsumptionDeps, type ConsumptionTask, type UsageReading } from "./session-consumption";
 import { topicSessionKey } from "./agent-census";
+import { createDetachedLineage } from "../lib/detached-lineage";
 import { projectIdForPath } from "../../shared/board";
 
 /**
@@ -53,6 +54,20 @@ function deps(over: Partial<ConsumptionDeps> = {}, clock = { t: 2_000_000 }): Co
 }
 
 describe("session consumption", () => {
+  test("a server once registered as a chat's process is shared again once released", async () => {
+    const clock = { t: 2_000_000 };
+    let released = false;
+    const svc = createSessionConsumption(deps({
+      lineage: createDetachedLineage(() => null),
+      cliPids: () => (released ? [] : [{ sessionKey: topicSessionKey(TOPIC_C), pid: 100 }]),
+    }, clock));
+    await svc.read();
+    released = true;
+    clock.t += 5_000;
+    const cardA = (await svc.read()).sessions.find((s) => s.key === "card:A")!;
+    expect(cardA.shares.map((s) => [s.id, s.of])).toEqual([["server", 2]]);
+  });
+
   test("a card is billed its tools and its sub-agent's tree, plus a slice of what it shares", async () => {
     const svc = createSessionConsumption(deps());
     const a = await svc.read();
