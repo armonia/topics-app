@@ -316,8 +316,9 @@ test.describe("Seen on any focus: one event clears a pane's marks everywhere", (
     // The TAB focuses it: the seen clears it.
     await tab(page, termPane).click();
     await expect(tab(page, termPane)).toHaveAttribute("data-focused", "true", { timeout: 10_000 });
-    await expectInboxIsServer(page, frames, "the tab click left the terminal in the inbox");
+    // The server first: the bell opened before the seen has come lists the row, and an open bell keeps it.
     await expectLit(frames, terminalSubject(term.id), false, "the tab click did not see the terminal");
+    await expectInboxIsServer(page, frames, "the tab click left the terminal in the inbox");
 
     // Away from it, a new turn of the same terminal (already seen once).
     await tab(page, focusChat.id).click();
@@ -328,6 +329,7 @@ test.describe("Seen on any focus: one event clears a pane's marks everywhere", (
     // The sidebar ROW focuses it: the same event clears it.
     await terminalRow(page, term.id).click();
     await expect(tab(page, termPane)).toHaveAttribute("data-focused", "true", { timeout: 10_000 });
+    await expectLit(frames, terminalSubject(term.id), false, "the row click did not see the terminal");
     await expectInboxIsServer(page, frames, "the row click left the terminal in the inbox");
   });
 
