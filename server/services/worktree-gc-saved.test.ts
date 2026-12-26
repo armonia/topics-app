@@ -94,6 +94,20 @@ describe("saved in full", () => {
     expect(await ask()).toBeNull();
   });
 
+  // The remote deletes the branch after a squash merge and still holds its tip under the pull request's ref.
+  test("a deleted branch whose tip the remote keeps in refs/pull/7/head: it may go", async () => {
+    const origin = join(root, "origin.git");
+    expect(git(origin, "update-ref", "refs/pull/7/head", "refs/heads/topics/own").code).toBe(0);
+    expect(git(origin, "update-ref", "-d", "refs/heads/topics/own").code).toBe(0);
+    expect(await ask()).toBeNull();
+  });
+
+  test("a commit made after the pull request's tip is still only here: it stays", async () => {
+    expect(git(join(root, "origin.git"), "update-ref", "refs/pull/7/head", "refs/heads/topics/own").code).toBe(0);
+    commit(wt, "local");
+    expect(await ask()).toContain("commit non pubblicati: 1");
+  });
+
   test("installed dependencies do not hold it, at any depth", async () => {
     own("node_modules/.bin/acorn");
     own("client/node_modules/pkg/index.js");
