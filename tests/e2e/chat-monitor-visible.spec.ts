@@ -84,7 +84,7 @@ test.describe("a Monitor in the chat", () => {
       await expect(monitor).toContainText("MONWATCH-JOB", { timeout: 5_000 });
       await expect(page.getByText("ARMED").first()).toBeVisible({ timeout: 30_000 });
       await expect(monitor.getByRole("img", { name: /Monitor/ })).toHaveCount(1);
-      await expect(monitor.getByTestId("background-work-running")).toHaveText(/^\s*\d+(s|m)$/);
+      await expect(monitor.getByTestId("background-work-running")).toHaveText(/^\s*\d+ (s|min)$/);
       await expect(page.locator(STOP).first()).toBeVisible();
 
       // The turn ends; the Monitor still runs.

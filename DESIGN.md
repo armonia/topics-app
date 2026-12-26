@@ -195,6 +195,8 @@ barra dei menu.
 - «Finita quando» nella scheda del task (01/12 «Sì, unisci» sulle foto prima e dopo, #2127): la riga
   è la prima dei dettagli, sopra la descrizione e mai ripiegata, si scrive toccandola; in review sta
   anche sopra i bottoni che decidono. Sulle card chiuse o archiviate, se è vuota, non c'è.
+- La domanda in chat e il ragionamento grigio (ok il 24/12 sul confronto a 1440, f1f1a0ce); sul telefono
+  il fondo dell'elenco sfuma finché ci sono opzioni da scorrere.
 
 ## Feedback di Attilio
 
@@ -338,6 +340,17 @@ barra dei menu.
 - 22/12 «sembrano progetti» (76c69af7, desktop) → dentro la card di un progetto il riquadro di una chat
   rientra di 4 px ed è più chiaro dell'intestazione, con 4 px fra tutte le righe; nelle tessere numeri e
   cerchio di chiusura stanno a destra del glifo, sulla sua linea di mezzo.
+- 23/12 «ci sono tooltip a volte invasivi inutili che si mettono davanti alle scatole. dall'altra parte a
+  volte se il testo è trimmato, passando il mouse su potrebbe scorrere tipo per leggerlo (vedi come farlo
+  al top)» → un suggerimento compare solo se dice qualcosa che non si legge già, dopo 600 ms (subito sul
+  vicino), largo al massimo 280 px, sempre a 4-8 px dal suo elemento, mai sopra, sul lato che copre meno;
+  al primo gesto se ne va e non torna finché il puntatore non esce. Un testo tagliato scorre da solo dopo mezzo secondo, a
+  40 px al secondo, col bordo sfumato, da qualunque punto della riga; con movimento ridotto o su più righe
+  c'è il suggerimento. Mai le due cose insieme. Un `title` che ripete il testo non si scrive. Da macOS: il
+  testo intero solo dove è tagliato, e il secondo suggerimento immediato. Da Apple Music e Spotify: lo
+  scorrimento lento col bordo sfumato, ma qui solo al passaggio e una volta sola, non a ciclo.
+- 23/12 (dalla regia) «Search (Ctrl+K)» e «New (Ctrl+N)» con l'app in italiano → ogni nome che si legge o si sente passa
+  dalle traduzioni, anche `title` e `aria-label`; il cancello `check:ui-language` ferma quelli scritti a mano.
 - 23/12 «i progetti aperti in sidebar cambiano border radius e non dovrebbero» → un elemento che cambia
   stato (aperto, attivo, al passaggio) tiene la sua forma: raggio, altezza e rientro non cambiano mai.
 - 23/12 «sembra che qualcosa si animi e altre scattano quando apro e chiudo» → un gesto è un solo
@@ -371,6 +384,8 @@ barra dei menu.
 - 23/12 «una nuova tab faccia fare qualsiasi cosa [...] autocomplete intelligente sul contesto,
   eventualmente se è in dubbio dando più opzioni per l'invio» → un solo campo per tutto; la tab diventa
   del tipo giusto dopo l'invio.
+- 24/12 sì di Attilio: nella nuova tab Invio su un testo libero apre una chat, non la ricerca sul web,
+  perché qui si scrive quasi sempre a un agente. La ricerca resta nello stesso campo, una riga più sotto.
 - 23/12 «la tab che si vede sulla finestra sia un breadcrumb fatto bene» → il titolo dice dove sei
   (progetto, poi oggetto) e ogni pezzo si clicca.
 - 23/12 «se da una finestra clicchi su una tab di un'altra finestra poi metteva in focus quella» → un
@@ -404,6 +419,13 @@ barra dei menu.
 - 23/12 «la tray ora ha il dropdown ma ha spazio vuoto a destra mi sa sbagliato» → il menu è largo
   quanto le sue schede: nessuna riga lo allarga, nessun vuoto a destra. Un testo lungo si accorcia coi
   puntini, il riepilogo va a capo, e i numeri finiscono tutti sullo stesso bordo destro.
+- 23/12 «mi stai facendo la domanda ma non leggo bene.. [...] vedo solo ragionamento che in realtà avevo
+  chiesto no nfosse wrappato tipo tool, ma semplicemente grigio [...] puoi fare ricerca su come fare tutto
+  meglio e anche farmi capire meglio le cose» (f1f1a0ce) → il ragionamento è testo grigio senza
+  contenitore: niente testata, icona, filetto o altezza massima; a turno finito si piegano solo i comandi.
+  Una domanda si capisce da sola, senza rimandi a testo che in chat non c'è; la domanda usa il ruolo
+  `title`, le opzioni `body-lg`, le descrizioni `prose` attenuato, e «Altro» è sempre raggiungibile. Sulla
+  proposta v2 ha detto «Certo»: «Altro» sta su una riga, nome e casella accanto.
 - 24/12 «se è top ux ui ok» (913d0259, card che raccoglie un traguardo del Piano) → si apre nel pannello a destra;
   il sì vale solo se la qualità è alta: si prova nell'app vera coi dati veri, e non si unisce prima che sia stata vista.
 - 23/12 «quando si sviluppa qualcosa con audio non devo sentirlo né deve darmi fastidio» (1aa95101)

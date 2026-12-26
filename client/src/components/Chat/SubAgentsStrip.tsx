@@ -1,23 +1,19 @@
-import { memo, useState, type MouseEvent } from 'react';
-import { AlarmClock, ExternalLink, Server, Square, SquareTerminal, X } from 'lucide-react';
+import { memo, useState } from 'react';
+import { AlarmClock, ExternalLink, Server, Square, SquareTerminal } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { scriptsApi } from '../../lib/api';
 import { useToast } from '../Shared/Toast';
 import { listenLabel, listenUrl, reachableFromNetwork } from '../../../../shared/background-work';
-import type { LiveAgentRow, LiveCommandRow, LiveWorkRow } from '../../../../shared/live-work';
-import { dismissSubAgent, useDismissedSubAgents } from '../../state/endedSubAgents';
+import type { LiveCommandRow, LiveWorkRow } from '../../../../shared/live-work';
+import { useDismissedSubAgents } from '../../state/endedSubAgents';
 import { useLiveWork, visibleRows } from '../../state/liveWork';
 import { CHAT_STRIP_NEUTRAL } from '../../lib/chatStripStyles';
-import { STATUS_ICON, STATUS_INK } from '../../lib/statusVisual';
+import { STATUS_INK } from '../../lib/statusVisual';
 import { openLink, isExternalLinkGesture } from '../../lib/openLink';
-import { WorkMeter } from '../Board/WorkMeter';
 import { DisclosureBody } from './DisclosureBody';
 import { ProcessTail } from './LiveShellTail';
 import { useDisclosureToggle } from './transcriptDisclosure';
-import { SparkLoader } from '../Layout/StreamingIndicator';
-import { loaderActivityForAction } from '../Layout/loaderState';
-import { useTerminalAction, useTopicAction } from '../../state/agentActionHooks';
-import { childLoaderState, useAgentsAtWork } from '../../state/childWork';
+import { LIVE_ROW, SubAgentRow } from './SubAgentRow';
 import { useSubagentResultIds } from './subagentResult';
 
 /**
@@ -81,72 +77,9 @@ import { useSubagentResultIds } from './subagentResult';
  * landed after the terminal's and took the front back.
  */
 
-const ROW = 'flex min-w-0 flex-1 items-center gap-1.5 px-2.5 py-1 text-left text-mini hover:bg-app-hover transition-colors';
 /** An open command's row and its log, one surface. */
 const OPEN_ROW = 'bg-app-hover/70';
 const SIDE_BUTTON = 'flex flex-shrink-0 items-center gap-1 rounded px-1.5 py-0.5 mr-1 text-mini text-app-text-secondary hover:bg-app-hover hover:text-app-text';
-
-function AgentRow({ row }: { row: LiveAgentRow }) {
-  const tr = useT();
-  const { id, name } = row;
-  // A native child's id is its chat, a CLI child's its terminal: the loader plays what it is doing.
-  const chatAction = useTopicAction(row.runtime === 'topics' ? id : undefined);
-  const terminalAction = useTerminalAction(row.runtime === 'cli' ? id : undefined);
-  // A child that closed its turn waits on its own work (agents, a command, a
-  // job, an owed result): the pending loader, the same answer as its own tab
-  // and its sidebar row (`childLoaderState`). Its agents work on their rows.
-  const agents = useAgentsAtWork(row.runtime === 'topics' ? id : undefined);
-  const glyph = childLoaderState(row.state);
-  const state = row.state;
-  const title = state === 'working' ? tr('subagent.busy', { name })
-    : state === 'waiting' ? tr('subagent.waiting', { name })
-    : state === 'awaiting' ? tr('subagent.awaiting', { name })
-    : tr('subagent.ended', { name });
-  const open = (e: MouseEvent) => {
-    e.stopPropagation();
-    // A native child has no terminal: its agentId is its chat's topic id.
-    if (row.runtime === 'topics') {
-      window.dispatchEvent(new CustomEvent('topics:open-topic', { detail: { topicId: id, mode: 'permanent', reveal: true } }));
-    } else {
-      window.dispatchEvent(new CustomEvent('topics:open-terminal-pane', { detail: { sessionId: id, name } }));
-    }
-  };
-  // A child waiting on its own work says so: its last line is the report it
-  // already gave. With agents of its own at work, it says how many.
-  const preview = state === 'ended' ? row.preview || tr('livework.finished')
-    : state === 'awaiting' && agents > 0 ? tr(agents === 1 ? 'topic.waitLine.agentsOne' : 'topic.waitLine.agentsMany', { n: agents })
-    : state === 'awaiting' ? tr('livework.awaiting')
-    : row.preview;
-  return (
-    <div data-testid="subagent-row" data-subagent-id={id} data-state={state} data-loader-state={glyph === 'ended' ? undefined : glyph} data-agents={agents || undefined} data-runtime={row.runtime} className="flex min-w-0 items-center">
-      <button type="button" onClick={open} title={title} aria-label={title} className={ROW}>
-        {glyph === 'working'
-          ? <SparkLoader size={12} activity={loaderActivityForAction(chatAction ?? terminalAction) ?? 'think'} className="flex-shrink-0" />
-          : glyph === 'waiting'
-            ? <STATUS_ICON.wait size={11} aria-hidden="true" className={`${STATUS_INK.wait} flex-shrink-0`} />
-            // Not the amber «your turn» mark: nobody has to act, its own work will wake it.
-            : glyph === 'pending'
-              ? <SparkLoader size={12} state="pending" className="flex-shrink-0" />
-              : <STATUS_ICON.ok size={11} aria-hidden="true" className={`${STATUS_INK.ok} flex-shrink-0`} />}
-        <span className={`max-w-[40%] flex-shrink-0 truncate ${state === 'ended' ? 'text-app-text-muted' : 'text-app-text'}`}>{name}</span>
-        {preview && <span data-testid="live-work-preview" className="min-w-0 flex-1 truncate text-app-text-tertiary">{preview}</span>}
-        {state !== 'ended' && <WorkMeter startedAt={row.startedAt} estimate={row.estimate} weight={row.weight} className="ml-auto" />}
-      </button>
-      {state === 'ended' && (
-        <button
-          type="button"
-          data-testid="subagent-dismiss"
-          onClick={(e) => { e.stopPropagation(); dismissSubAgent(id); }}
-          title={tr('subagent.dismiss', { name })}
-          aria-label={tr('subagent.dismiss', { name })}
-          className="flex-shrink-0 rounded-full p-1 mr-1 text-app-text-muted hover:bg-app-hover hover:text-app-text transition-colors"
-        >
-          <X size={11} aria-hidden="true" />
-        </button>
-      )}
-    </div>
-  );
-}
 
 function CommandRow({ row, open, ended, onToggle, onStop }: {
   row: LiveCommandRow;
@@ -176,7 +109,7 @@ function CommandRow({ row, open, ended, onToggle, onStop }: {
   return (
     <div data-testid="live-command-row" data-process-id={row.id} data-open={open ? 'true' : 'false'} className={open ? OPEN_ROW : undefined}>
       <div className="flex min-w-0 items-center" title={row.command}>
-        <button type="button" aria-expanded={open} aria-controls={open ? logId : undefined} aria-label={title} aria-describedby={wakesId} onClick={(e) => { e.stopPropagation(); onToggle(e.currentTarget); }} className={ROW}>
+        <button type="button" aria-expanded={open} aria-controls={open ? logId : undefined} aria-label={title} aria-describedby={wakesId} onClick={(e) => { e.stopPropagation(); onToggle(e.currentTarget); }} className={LIVE_ROW}>
           {first
             ? <Server size={11} aria-hidden="true" className={`${STATUS_INK.ok} flex-shrink-0`} />
             : <SquareTerminal size={11} aria-hidden="true" className="text-app-text-secondary flex-shrink-0" />}
@@ -255,7 +188,7 @@ export const SubAgentsStrip = memo(function SubAgentsStrip({ topicId, sessionKey
   return (
     <div data-testid="subagents-strip" className={`${CHAT_STRIP_NEUTRAL} overflow-hidden`}>
       {rows.map((row) => (row.kind === 'agent'
-        ? <AgentRow key={row.id} row={row} />
+        ? <SubAgentRow key={row.id} row={row} />
         : (
           <CommandRow
             key={row.id}

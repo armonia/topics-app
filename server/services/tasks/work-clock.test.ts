@@ -2,7 +2,7 @@
  * The clock of a card on the real service: what `agent_ms` says at any moment,
  * the estimate it left with, and the marks both leave behind.
  *
- * @covers KANBAN-WORK-CLOCK-01
+ * @covers KANBAN-WORK-CLOCK-01, KANBAN-WORK-METER-03
  */
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
@@ -106,6 +106,20 @@ describe("the time worked", () => {
     at(600);
     const adopted = svc.startWork({ taskId: id });
     expect(adopted && workedMs(cardClock(adopted), nowMs()) / MIN).toBe(2);
+  });
+
+  test("the card carries where its work was taken up again, and a wait inside a turn is not such a place", () => {
+    const id = atWork();
+    svc.startWork({ taskId: id });
+    expect(card(id).workCuts).toBeUndefined();
+    at(4); svc.holdWork({ taskId: id, reason: "question" });
+    at(9); svc.startWork({ taskId: id, reason: "answered" });
+    at(12); svc.stopWork({ taskId: id });
+    at(60); svc.startWork({ taskId: id });
+    at(62); svc.stopWork({ taskId: id });
+    at(70); svc.startWork({ taskId: id });
+    expect(card(id).workCuts).toEqual([7 * MIN, 9 * MIN]);
+    expect(svc.list({ scope: "project", projectId: PID }).find((t) => t.id === id)?.workCuts).toEqual([7 * MIN, 9 * MIN]);
   });
 
   test("a card left on a question keeps its wait until somebody takes it up", () => {

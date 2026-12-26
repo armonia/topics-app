@@ -99,7 +99,7 @@ async function showGlobalBoard(page: Page) {
     localStorage.setItem("topics.board.showDone", "true");
   });
   await page.reload();
-  const item = await openAddMenuItem(page, "pane-add-menu-board");
+  const item = await openAddMenuItem(page, "new-tab-create-board");
   await item.click();
   // The boards of earlier steps stay mounted behind their tabs (a device copy of the pane store
   // brings them back on reload): only the one on screen is this step's, so every handle is scoped to it.
@@ -137,7 +137,7 @@ async function showParentBoard(page: Page) {
   if ((await tab.count()) > 0) {
     await tab.first().click();
   } else {
-    const item = await openAddMenuItem(page, "pane-add-menu-kanban");
+    const item = await openAddMenuItem(page, "new-tab-create-kanban");
 await item.click();
   }
   await expect(projectBoard).toBeVisible({ timeout: 15_000 });

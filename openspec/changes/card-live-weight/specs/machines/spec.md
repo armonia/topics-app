@@ -52,15 +52,15 @@ MISURA: `bun test server/services/dispatch-card-price.live.test.ts server/servic
 - **GIVEN** three CLI cards whose server tree showed 0.05 GB each and whose sessions peaked at 0.7 GB
 - **THEN** the board's measured price SHALL be 0.7 GB
 
-### Requirement: MACHINE-44 - The live weight is visible on the row of every card in progress and in the board's load gauge
+### Requirement: MACHINE-44 - The live weight is visible in the panel of every card in progress and in the board's load gauge
 
-`GET /api/usage/live-weights` SHALL return the cards measured on the last beat and the sampling cost. Each card in progress SHALL show its memory (session plus pre-review check tree) and CPU on its row (peak and disk in the tooltip), from one poll shared by the whole board. The load gauge's details SHALL show the sum over the cards in flight and the sampling cost, never a misleading "0.00%".
+`GET /api/usage/live-weights` SHALL return the cards measured on the last beat and the sampling cost. The panel of a card in progress SHALL show its memory (session plus pre-review check tree, the checks named in the hover) and its processor, from one poll shared by the whole board; the card's face SHALL NOT. The load gauge's details SHALL show the sum over the cards in flight and the sampling cost, never a misleading "0.00%".
 
 MISURA: `vitest run client/src/components/Board/liveWeight.test.ts` green; `tests/e2e/board-card-live-weight.spec.ts` on the CI.
 
 #### Scenario: a measured card
 - **GIVEN** a card in progress measured at 587 MB and 2.34% CPU
-- **THEN** its row SHALL read "587 MB · 2.3% CPU"
+- **THEN** its panel SHALL read 587 MB of memory and 2.3% of processor
 
 #### Scenario: cost under the second decimal
 - **GIVEN** a sampling cost of 0.003% of the machine
@@ -68,4 +68,4 @@ MISURA: `vitest run client/src/components/Board/liveWeight.test.ts` green; `test
 
 #### Scenario: the check tree is part of the card
 - **GIVEN** a card whose session holds 587 MB while its pre-review check tree holds 1024 MB
-- **THEN** its row SHALL read the sum (1.6 GB) once, and the tooltip SHALL name the checks' share and peak; a GB SHALL be 1024 MB everywhere
+- **THEN** its panel SHALL read the sum (1.6 GB) once, and the hover SHALL name the checks' share and peak; a GB SHALL be 1024 MB everywhere

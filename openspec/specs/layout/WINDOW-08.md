@@ -18,6 +18,19 @@ them, and SHALL choose. While an editor holds text not saved, its pane SHALL NOT
 unmounted to make room. If there is no room to keep the text, the
 person SHALL be told at once.
 
+The text of a file that may hold keys, by its name (`.env*`, `*.pem`, `*.key`, `id_*`,
+`credentials*`, `.netrc`, `.npmrc` and the like, not their public examples), by its
+folder or by what the server found in it, SHALL NOT be written on the device, neither
+the text not saved nor the copy that makes an opening faster. It SHALL stay in the memory
+of its window, so closing and opening its tab loses nothing. The editor SHALL say, while
+there is text not saved, that only a save keeps it, and the browser SHALL ask before a reload.
+
+#### Scenario: a file of keys
+- **GIVEN** text not saved in the `.env` of a project
+- **WHEN** the person looks at the editor, then reloads
+- **THEN** the editor SHALL say that the text is not kept, the reload SHALL ask first
+- **AND** nothing of the file SHALL be in the storage of the device
+
 #### Scenario: a project dragged out
 - **GIVEN** a project with text not saved in one of its files
 - **WHEN** the project is dragged into a window, and that window is closed
@@ -55,3 +68,12 @@ touches SHALL NOT read the store: it looks again when another window writes or e
 - **GIVEN** a card with its title in edit and a subtask half typed
 - **WHEN** its window goes and the card is opened in another one
 - **THEN** both SHALL be there, and the card SHALL be as it was until the person confirms
+
+A title taken up again, or in edit, while the card got another one SHALL NOT be saved by
+leaving the field: the person SHALL see both and choose. A title whose save failed SHALL
+be there when the field opens again, and one being saved SHALL NOT open in edit elsewhere.
+
+#### Scenario: the title changed meanwhile
+- **GIVEN** a title half written, and another one written on the card since
+- **WHEN** the person clicks outside the field
+- **THEN** the card SHALL keep its title, and the person SHALL be able to save either

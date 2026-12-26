@@ -76,6 +76,22 @@ export function isLocalTransport(
 }
 
 /**
+ * The requests the access gate found to come from this machine. A router gets a
+ * bare `Request` and cannot ask the socket, so the gate notes the answer here. A
+ * request nobody noted is a remote one: whoever forgets the gate gets a refusal.
+ */
+const fromThisMachine = new WeakSet<Request>();
+
+/** Only the access gate calls it, with the kernel's word on the peer. */
+export function markLocalTransport(req: Request): void {
+  fromThisMachine.add(req);
+}
+
+export function cameFromThisMachine(req: Request): boolean {
+  return fromThisMachine.has(req) && !isViaTunnel(req);
+}
+
+/**
  * L'indirizzo VERO di chi ha chiesto.
  *
  * Attraverso il tunnel il peer è sempre `127.0.0.1`, quindi senza questo il

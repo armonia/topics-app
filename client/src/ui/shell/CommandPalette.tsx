@@ -1,4 +1,5 @@
 import { useId, type KeyboardEvent, type ReactNode } from 'react';
+import { isComposingKey } from '../../lib/isComposingKey';
 import { ChevronRight, CornerDownLeft, Search, type LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import type { UiCopy } from '../copy/types';
@@ -83,7 +84,7 @@ export function CommandPalette({ query, onQuery, groups, words = NO_WORDS, activ
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       move(e.key === 'ArrowDown' ? 1 : -1);
-    } else if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+    } else if (e.key === 'Enter' && !isComposingKey(e)) {
       e.preventDefault();
       if (active) onOpen(active);
     }

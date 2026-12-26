@@ -166,3 +166,53 @@ describe('a queued message on a full storage', () => {
     expect(getQueue('two-windows').map((i) => i.content)).toEqual(['mine', 'b', 'mine too']);
   });
 });
+
+describe('what is typed in the new tab, in a new chat and in a file, on a storage full of copies', () => {
+  const full = () => {
+    store.removeItem('messages-cache-big');
+    store.removeItem('board-rows-cache:all');
+    seed('all', 1_250_000);
+    store.fill('messages-cache-big');
+  };
+
+  test('each of them is saved', async () => {
+    const { closeDraft, keepText, keptText } = await import('./newTabDraft');
+    const { carryDraftText, returnFirstSend, savePendingFirstSend } = await import('../state/pendingFirstSend');
+    const { draftTextKey } = await import('../state/draftPane');
+    const long = 'word '.repeat(200);
+    full();
+    keepText('tab-1', long);
+    expect(store.getItem('new-tab-text:tab-1')).toBe(long);
+    full();
+    closeDraft('tab-1');
+    expect(keptText('tab-1')).toBe(long);
+    full();
+    savePendingFirstSend('draft:full', long);
+    returnFirstSend('draft:full', long);
+    expect(store.getItem(draftTextKey('draft:full'))).toBe(long);
+    full();
+    carryDraftText('draft:full', 'topic-1', 'something else');
+    expect(store.getItem(draftTextKey('topic-1'))).toBe(long);
+  });
+
+  test('a file too, but never one that may hold keys', async () => {
+    const { createUnsavedText } = await import('./unsavedText');
+    const editor = createUnsavedText();
+    full();
+    expect(editor.typed('/p/notes.txt', '/p/notes.txt', 'a', 'typed '.repeat(200))).toBe(true);
+    expect(store.used('unsaved-text:')).toBeGreaterThan(1_000);
+    editor.settle('/p/notes.txt');
+    full();
+    const before = new Map(store.map);
+    const had = Object.getOwnPropertyDescriptor(globalThis, 'window');
+    Object.defineProperty(globalThis, 'window', { value: new EventTarget(), configurable: true });
+    try {
+      expect(editor.typed('/p/.env', '/p/.env', 'a', 'KEY=1')).toBe(true);
+      expect(store.map).toEqual(before);
+      editor.settle('/p/.env');
+    } finally {
+      if (had) Object.defineProperty(globalThis, 'window', had);
+      else delete (globalThis as { window?: unknown }).window;
+    }
+  });
+});

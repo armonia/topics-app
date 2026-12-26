@@ -566,7 +566,8 @@ test.describe("Drawer del task — un solo scroll", () => {
     // frame), and frames can be pushed back as the server would push them.
     const sent: string[] = [];
     let inject: ((data: string) => void) | null = null;
-    await page.routeWebSocket(/\/ws/, (ws) => {
+    // The app's own socket alone: the new tab «+» opens has one of its own (/ws/browser/…).
+    await page.routeWebSocket(/\/ws(?:\?|$)/, (ws) => {
       const server = ws.connectToServer();
       ws.onMessage((m) => { sent.push(String(m)); server.send(m); });
       server.onMessage((m) => ws.send(m));
@@ -741,10 +742,12 @@ test.describe("Drawer del task — un solo scroll", () => {
     await expect.poll(
       async () => {
         send({ type: "stream:end", messageId: MSG, completed: true, latencyMs: 900 });
-        return again.getByTestId("task-comment-delivered").count();
+        // Both: a read that lands between the envelope and the step has the first alone,
+        // and the end of the turn asked for right after it is dropped by the dedup.
+        return (await again.getByTestId("task-comment-delivered").count()) > 0 && (await again.getByText(spoken).count()) > 0;
       },
       { timeout: 40_000, intervals: [1_000, 2_000, 3_000, 3_000, 3_000] },
-    ).toBeGreaterThan(0);
+    ).toBe(true);
 
     // The envelope is not on screen, and the chip says it arrived.
     await expect(again.getByTestId("task-comment-delivered").last()).toBeVisible({ timeout: 20_000 });

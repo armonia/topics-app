@@ -55,12 +55,28 @@ const row = (name: string) => `${SIDEBAR} [role="treeitem"][aria-label="${name}"
 const projectRowSelector = `${SIDEBAR} [data-testid="project-toggle-${PROJECT_NAME}"]`;
 
 interface Box { x: number; y: number; w: number; h: number; o: number }
-type Frame = { t: number } & Record<string, Box | null>;
+type Frame = Record<string, Box | null>;
+
+/** What one painted frame is worth on the clock of the motion: 60 Hz. */
+const FRAME_MS = 1000 / 60;
 
 /**
- * Samples every animation frame for `ms`, while `act` runs. The sampler is
- * armed (first frame recorded) BEFORE the gesture, so the first frame after it
- * is never missed.
+ * Samples every painted frame while `act` runs and for `ms` after it. The
+ * sampler is armed (first frame recorded) BEFORE the gesture, so the first
+ * frame after it is never missed.
+ *
+ * THE MOTION RUNS ON THE FRAMES, NOT ON THE WALL CLOCK. A browser animation
+ * follows the time of day: on a loaded machine that paints 10 frames a second a
+ * 150 ms fade is over in one or two of them, and a correct animation reads like
+ * a jump (26/12/2026: four e2e shards on one PC, load 38 on 16 threads, this
+ * file red in 4 runs out of 4 and green on every other machine). So each painted
+ * frame moves every running animation by exactly 1/60 s, which is what a person
+ * sees on a machine that keeps up. Nothing is smoothed: a change with no
+ * animation behind it still lands whole in one frame, whatever the clock.
+ *
+ * The page's short timers follow the same clock, because the app pairs them
+ * with its animations (`useSidebarFlipPush` drops the slide's styles 60 ms after
+ * its end, and would cut a slide still on its way).
  */
 async function sampleDuring(
   page: Page,
@@ -68,12 +84,12 @@ async function sampleDuring(
   ms: number,
   act: () => Promise<unknown>,
 ): Promise<Frame[]> {
-  await page.evaluate(() => { (window as unknown as { __sbArmed?: boolean }).__sbArmed = false; });
+  await page.evaluate(() => { Object.assign(window, { __sbArmed: false, __sbActed: false }); });
   const run = page.evaluate(
-    ({ targets, ms }) =>
+    ({ targets, ms, FRAME_MS }) =>
       new Promise<Frame[]>((resolve) => {
+        const flags = window as unknown as { __sbArmed: boolean; __sbActed: boolean };
         const out: Frame[] = [];
-        const t0 = performance.now();
         const read = (sel: string): Box | null => {
           const all = Array.from(document.querySelectorAll(sel)) as HTMLElement[];
           const el = all.find((e) => { const r = e.getBoundingClientRect(); return r.width > 0 || r.height > 0; }) ?? all[0];
@@ -84,50 +100,82 @@ async function sampleDuring(
           for (let n: Element | null = el; n; n = n.parentElement) o *= Number(getComputedStyle(n).opacity);
           return { x: r.x, y: r.y, w: r.width, h: r.height, o };
         };
+
+        let clock = 0;
+        const realSet = window.setTimeout;
+        const realClear = window.clearTimeout;
+        const timers = new Map<number, { due: number; fire: () => void }>();
+        let lastId = 0;
+        window.setTimeout = ((fn: TimerHandler, delay = 0, ...args: unknown[]) => {
+          if (typeof fn !== "function" || !(delay > 0 && delay <= 1000)) return realSet(fn, delay, ...args);
+          timers.set(--lastId, { due: clock + delay, fire: () => fn(...args) });
+          return lastId;
+        }) as typeof window.setTimeout;
+        window.clearTimeout = ((id?: number) => {
+          if (id === undefined || !timers.delete(id)) realClear(id);
+        }) as typeof window.clearTimeout;
+
+        /** Where each animation stands on the clock of the frames. */
+        const at = new Map<Animation, number>();
+        const step = () => {
+          clock += FRAME_MS;
+          for (const [id, timer] of timers) {
+            if (timer.due > clock) continue;
+            timers.delete(id);
+            realSet(timer.fire, 0);
+          }
+          for (const a of document.getAnimations()) {
+            const end = Number(a.effect?.getComputedTiming().endTime ?? 0);
+            if (a.playState === "finished" || a.playState === "idle" || !Number.isFinite(end)) continue;
+            // First seen after the sampler was armed: no frame has shown more than
+            // its start, however long the machine took to get here.
+            const now = Number(a.currentTime ?? 0);
+            const next = (at.get(a) ?? (out.length === 0 ? now : Math.min(now, 0))) + FRAME_MS;
+            at.set(a, next);
+            if (next >= end) { a.finish(); continue; }
+            a.pause();
+            a.currentTime = next;
+          }
+        };
+        const release = () => {
+          window.setTimeout = realSet;
+          window.clearTimeout = realClear;
+          for (const timer of timers.values()) realSet(timer.fire, 0);
+          for (const a of at.keys()) if (a.playState === "paused") a.play();
+        };
+
+        let actedAt: { clock: number; wall: number } | null = null;
         const tick = () => {
-          const now = performance.now();
-          const f = { t: now - t0 } as Frame;
-          for (const [k, sel] of Object.entries(targets)) f[k] = read(sel);
-          out.push(f);
-          (window as unknown as { __sbArmed?: boolean }).__sbArmed = true;
-          if (now - t0 >= ms) resolve(out);
+          step();
+          out.push(Object.fromEntries(Object.entries(targets).map(([k, sel]) => [k, read(sel)])));
+          flags.__sbArmed = true;
+          if (flags.__sbActed) actedAt ??= { clock, wall: performance.now() };
+          // Both clocks: the frames for the motion, the wall for what the server answers.
+          if (actedAt && clock - actedAt.clock >= ms && performance.now() - actedAt.wall >= ms) { release(); resolve(out); }
           else requestAnimationFrame(tick);
         };
         requestAnimationFrame(tick);
       }),
-    { targets, ms },
+    { targets, ms, FRAME_MS },
   );
-  await page.waitForFunction(() => (window as unknown as { __sbArmed?: boolean }).__sbArmed === true);
-  await act();
+  await page.waitForFunction(() => (window as unknown as { __sbArmed: boolean }).__sbArmed);
+  try {
+    await act();
+  } finally {
+    // The window counts from the END of the gesture: counted from its start, a slow
+    // tap was still on its way when the sampling closed.
+    await page.evaluate(() => { (window as unknown as { __sbActed: boolean }).__sbActed = true; });
+  }
   return run;
 }
 
-/**
- * A frame later than this after the previous one means the main thread was
- * stalled (a loaded runner), not that the animation jumped: the page painted
- * nothing in between, so whatever moved in that gap shows up as one big step.
- * 3 frames at 60Hz.
- */
-const STALL_MS = 50;
-
-/** Values of one axis of one target, with the clock of the frames they were read in. */
-type Track = number[] & { times: number[] };
-
 /** Positions of one axis of one target, frames where it exists. */
-function track(frames: Frame[], key: string, axis: keyof Box): Track {
-  const seen = frames.filter((f) => !!f[key]);
-  const values = seen.map((f) => (f[key] as Box)[axis]);
-  return Object.assign(values, { times: seen.map((f) => f.t) });
+function track(frames: Frame[], key: string, axis: keyof Box): number[] {
+  return frames.flatMap((f) => (f[key] ? [f[key][axis]] : []));
 }
 
-/**
- * The judgement: did it TRAVEL from its first to its last value? A step that
- * spans a stalled gap (see STALL_MS) is not one frame carrying the move, so it
- * is left out of `maxStep`; every step between two frames painted on time still
- * counts, and a real one-frame jump is one of those.
- */
-function travel(values: number[] | Track) {
-  const times = (values as Partial<Track>).times;
+/** The judgement: did it TRAVEL from its first to its last value? */
+function travel(values: number[]) {
   const start = values[0];
   const end = values[values.length - 1];
   const distance = Math.abs(end - start);
@@ -135,10 +183,7 @@ function travel(values: number[] | Track) {
   const hi = Math.max(start, end) - 2;
   const intermediate = new Set(values.filter((v) => v > lo && v < hi).map((v) => Math.round(v))).size;
   let maxStep = 0;
-  for (let i = 1; i < values.length; i++) {
-    if (times && times[i] - times[i - 1] > STALL_MS) continue;
-    maxStep = Math.max(maxStep, Math.abs(values[i] - values[i - 1]));
-  }
+  for (let i = 1; i < values.length; i++) maxStep = Math.max(maxStep, Math.abs(values[i] - values[i - 1]));
   return { start: Math.round(start), end: Math.round(end), distance: Math.round(distance), intermediate, maxStep: Math.round(maxStep) };
 }
 
@@ -310,14 +355,7 @@ test.describe("Sidebar motion contract", () => {
       const ghostOpacity = track(frames, "ghost", "o");
       const ghostX = track(frames, "ghost", "x");
       expect(ghostOpacity.length, "the leaving row is drawn for some frames").toBeGreaterThan(2);
-      // The copy is removed the moment its fade ends, so a stalled frame can be
-      // the one that skips the deep part of the curve: if the last frame that drew
-      // it was followed by a gap, only "it started to fade" can be asked.
-      const ghostSeen = frames.filter((f) => f.ghost);
-      const last = ghostSeen[ghostSeen.length - 1];
-      const next = frames.find((f) => f.t > last.t);
-      const starvedAtEnd = !!next && next.t - last.t > STALL_MS;
-      expect(Math.min(...ghostOpacity), `it fades (${ghostOpacity.slice(0, 8).join(",")})`).toBeLessThan(starvedAtEnd ? 0.95 : 0.6);
+      expect(Math.min(...ghostOpacity), `it fades (${ghostOpacity.slice(0, 8).join(",")})`).toBeLessThan(0.6);
       expect(ghostX[ghostX.length - 1], "it slides towards the column's edge").toBeLessThan(ghostX[0]);
       expectTravel(track(frames, "below", "y"), "row below an archived one", 10);
       // Two steps: while the copy is still clearly drawn, the rows below have
@@ -477,7 +515,7 @@ test.describe("Sidebar motion contract", () => {
       // The pencil (mobile-chrome-feedback A6): the tap IS the new chat, so
       // there is no menu step any more — the drawer closes over the draft
       // straight from the door, which is what this probe samples.
-      await page.getByTestId("pane-add-menu-trigger").tap();
+      await page.getByTestId("new-tab-button").tap();
       // Judged on the FIRST frame the drawer is off screen, sampled in the page:
       // that is the moment the user sees the draft and reaches for it. A poll
       // from the test lands on whichever frame it happens to hit, and the scrim

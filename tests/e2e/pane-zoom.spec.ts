@@ -64,6 +64,7 @@ import { openTwoDevices } from "./helpers/multi-client";
 import { attentionUpdated } from "./helpers/attention";
 import { interceptWebSocket } from "./helpers/ws-helpers";
 import { E2E_BASE } from "./helpers/test-server";
+import { newEmptyChat } from "./helpers/new-chat";
 import { hermetic } from "./fixtures/hermetic";
 import { mkdirSync, writeFileSync } from "fs";
 import { closeTabSheet, findInTabSheet, findRowInTabSheet, openSheetLevel } from "./helpers/tab-sheet";
@@ -457,7 +458,7 @@ test.describe("Ingrandire una conversazione", () => {
 
     // ⌘T = a fresh chat, i.e. a draft: opened permanent, so `preview` is false
     // and without an explicit rule it would fall straight into the zoom branch.
-    await page.keyboard.press("Meta+t");
+    await newEmptyChat(page);
     const draftTab = page.locator('[data-testid="panel-tab-bar"]').first().getByText(/^New Chat$/);
     await expect(draftTab).toHaveCount(1, { timeout: 10_000 });
     const composer = page.getByRole("textbox", { name: /Campo del messaggio per New Chat|Message input for New Chat/ });
@@ -535,7 +536,7 @@ test.describe("Ingrandire una conversazione", () => {
     // in and never its membership of the set: a draft belongs to no set at all,
     // and it is still already on screen, so leaving would throw away the revealed
     // layout with nobody gaining anything.
-    await page.keyboard.press("Meta+t");
+    await newEmptyChat(page);
     const draftTab = page.locator('[data-testid="panel-tab-bar"]').getByText(/^New Chat$/);
     await expect(draftTab).toHaveCount(1, { timeout: 10_000 });
 
@@ -872,14 +873,13 @@ test.describe("Ingrandimento della sola cella", () => {
     }
   });
 
-  test("uscire dallo zoom non fa riaprire da sola la scheda di una pane browser vuota", async ({ page, request }) => {
+  test("uscire dallo zoom non apre da sola la scheda di una pane browser vuota", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "LAYOUT-40" });
-    // WHY THIS LIVES IN THE ZOOM FILE. An empty browser pane puts the caret in
-    // its address sheet by itself, which is right ON THE PANE YOU JUST OPENED
-    // and wrong as a consequence of a LAYOUT change: leaving the zoom hands the
-    // hidden panes their cells back, and the sheet used to surface ~50ms later,
-    // over whatever gesture came next. It then ate the Escape aimed at the zoom,
-    // which is the intermittent red of the scenario above (card c4d48d3e).
+    // WHY THIS LIVES IN THE ZOOM FILE. An empty browser pane takes the caret
+    // when it is opened, and must not take it again as a consequence of a LAYOUT
+    // change: leaving the zoom hands the hidden panes their cells back, and the
+    // address sheet used to surface ~50ms later over whatever came next. It then
+    // ate the Escape aimed at the zoom (card c4d48d3e).
     // The pane has to be a browser NOBODY's conversation owns: `browser:${t1}`
     // is t1's own, so the zoom set would keep its cell on screen and the cell
     // would never lose - and regain - its box, which is the whole mechanism.
@@ -890,11 +890,10 @@ test.describe("Ingrandimento della sola cella", () => {
     });
     const sheet = page.getByTestId("tab-sheet");
 
-    // The wanted half, first, and it is the precondition of the rest: a pane
-    // born empty DOES open its sheet, and one Escape is enough to be rid of it.
-    await expect(sheet, "una pane vuota apre la sua scheda alla nascita").toBeVisible({ timeout: 10_000 });
-    await page.keyboard.press("Escape");
-    await expect(sheet).toHaveCount(0);
+    // The precondition: the empty pane is there, on its own field, sheet closed.
+    const field = page.locator(`[data-browser-pane="zoomempty-${STAMP}"]`).getByTestId("browser-new-tab-input");
+    await expect(field).toBeVisible({ timeout: 10_000 });
+    await expect(sheet, "una pane vuota ha il suo campo, non la scheda").toHaveCount(0);
 
     await pinTab(page, t1);
     await zoomKey(page, t1);
@@ -934,7 +933,7 @@ test.describe("Entrare e uscire non rimonta niente", () => {
     // born where the focus is, so the focus goes to the POOL cell first and the
     // anchor is t2 — that way the pool is the cell that collapses.
     await tab(page, t1).click();
-    await page.keyboard.press("Meta+t");
+    await newEmptyChat(page);
     const composer = page.getByRole("textbox", { name: /Campo del messaggio per New Chat|Message input for New Chat/ });
     await expect(composer).toBeVisible({ timeout: 10_000 });
     await composer.fill("marcatore della bozza");
@@ -1661,7 +1660,7 @@ test.describe("Le uscite automatiche", () => {
 
       // THE GUARD: something that DOES write has to make the counter rise, or
       // "zero PUT" only says the listener was never wired.
-      await dev.pageA.keyboard.press("Meta+t");
+      await newEmptyChat(dev.pageA);
       await expect(dev.pageA.locator('[data-testid="panel-tab-bar"]').first().getByText(/^New Chat$/)).toHaveCount(1, { timeout: 10_000 });
       await expect.poll(() => puts, { timeout: 15_000 }).toBeGreaterThan(0);
     } finally {
@@ -1721,7 +1720,7 @@ test.describe("Il cassetto di un task", () => {
     await row.click();
     await expect(page.getByTestId("project-window")).toBeVisible({ timeout: 15_000 });
 
-    const item = await openAddMenuItem(page, "pane-add-menu-kanban");
+    const item = await openAddMenuItem(page, "new-tab-create-kanban");
     await item.click();
     await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15_000 });
 
@@ -1737,15 +1736,12 @@ test.describe("Il cassetto di un task", () => {
     const drawerTab = body.locator('[data-testid^="pane-tab-"]').first();
     await expect(drawerTab, "il cassetto monta lo stesso tiling, con la sua barra").toBeVisible({ timeout: 15_000 });
 
-    // The new tab is a BLANK browser pane, and a blank pane opens its own sheet
-    // on the address (TOPIC-BROWSER-02). A right click on a tab whose sheet is
-    // open closes it (TABSHEET-01), so that sheet is closed first, with one
-    // Esc: one press closes one thing (TABSHEET-02), and the drawer under the
-    // sheet stays open.
-    await expect(page.getByTestId("tab-sheet"), "the blank tab opens its sheet by itself").toBeVisible({ timeout: 15_000 });
+    // The new tab is a BLANK browser pane with the caret in its own field
+    // (NEWTAB-ARC-01), which keeps its Esc: the drawer under it stays open.
+    await expect(body.getByTestId("browser-new-tab-input")).toBeFocused({ timeout: 15_000 });
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("tab-sheet")).toHaveCount(0);
-    await expect(page.getByTestId("task-detail-drawer"), "the Esc of the address field left the drawer open").toBeVisible();
+    await expect(page.getByTestId("task-detail-drawer"), "the Esc of the new tab's field left the drawer open").toBeVisible();
 
     // THE POINT: the same tab bar, and neither entry. The drawer is already an
     // overlaid surface; two nested "outsides" are not an interface.
