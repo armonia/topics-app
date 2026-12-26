@@ -90,11 +90,13 @@ pub(crate) unsafe fn adopt(webview: Id) {
 }
 
 extern "C-unwind" fn alert_panel(_: Id, _: Sel, webview: Id, message: Id, frame: Id, done: &block2::Block<dyn Fn()>) {
+    eprintln!("DBG delegate called");
     let done = done.copy();
     unsafe { show(webview, frame, message, false, None, move |_, _| done.call(())) }
 }
 
 extern "C-unwind" fn confirm_panel(_: Id, _: Sel, webview: Id, message: Id, frame: Id, done: &block2::Block<dyn Fn(Bool)>) {
+    eprintln!("DBG delegate called");
     let done = done.copy();
     unsafe { show(webview, frame, message, true, None, move |ok, _| done.call((Bool::new(ok),))) }
 }
@@ -108,6 +110,7 @@ extern "C-unwind" fn prompt_panel(
     frame: Id,
     done: &block2::Block<dyn Fn(Id)>,
 ) {
+    eprintln!("DBG delegate called");
     let done = done.copy();
     unsafe {
         let preset = text_of(default_text).unwrap_or_default();
@@ -130,6 +133,7 @@ unsafe fn show(
     preset: Option<String>,
     answer: impl Fn(bool, Id) + 'static,
 ) {
+    eprintln!("DBG step 0");
     let url: Id = msg_send![webview, URL];
     let address: Id = if url.is_null() { url } else { msg_send![url, absoluteString] };
     let page = text_of(address).unwrap_or_else(|| "about:blank".into());
@@ -145,6 +149,7 @@ unsafe fn show(
         return;
     }
 
+    eprintln!("DBG step 1");
     let origin: Id = msg_send![frame, securityOrigin];
     let host: Id = msg_send![origin, host];
     let title = match text_of(host) {
@@ -160,6 +165,7 @@ unsafe fn show(
         // AppKit gives Escape to a button with this title.
         let _: Id = msg_send![&*alert, addButtonWithTitle: &*NSString::from_str("Cancel")];
     }
+    eprintln!("DBG step 2");
     let field: Option<objc2::rc::Retained<AnyObject>> = preset.map(|preset| {
         let rect = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(260.0, 24.0));
         let field: objc2::rc::Allocated<AnyObject> = msg_send![class!(NSTextField), alloc];
@@ -170,6 +176,7 @@ unsafe fn show(
         let _: () = msg_send![sheet, setInitialFirstResponder: &*field];
         field
     });
+    eprintln!("DBG step 3");
     // From the second dialog of a page on, the person can end a dialog loop: the
     // sheet blocks its window, so closing the pane is not a way out.
     let again = read(webview, &raw const SEEN).as_deref() == Some(page.as_str());
@@ -194,5 +201,7 @@ unsafe fn show(
         let field = field.as_ref().map_or(std::ptr::null_mut(), |f| objc2::rc::Retained::as_ptr(f).cast_mut());
         answer(response == FIRST_BUTTON, field);
     });
+    eprintln!("DBG step 4");
     let _: () = msg_send![&*alert, beginSheetModalForWindow: window, completionHandler: &*done];
+    eprintln!("DBG sheet begun");
 }

@@ -77,7 +77,16 @@ fn main() {
             let _: () = msg_send![found, performClick: std::ptr::null_mut::<AnyObject>()];
             let _ = tx.send(true);
         });
-        rx.recv_timeout(Duration::from_secs(5)).unwrap_or(false)
+        rx.recv_timeout(Duration::from_secs(5)).unwrap_or_else(|e| {
+            println!("DBG press: {e}");
+            let out = std::process::Command::new("/usr/bin/sample").args([&std::process::id().to_string(), "1"]).output();
+            if let Ok(out) = out {
+                for line in String::from_utf8_lossy(&out.stdout).lines().take(150) {
+                    println!("{line}");
+                }
+            }
+            std::process::exit(2);
+        })
     }
 
     /// Call `expression` in the page, press the button, read what it returned.

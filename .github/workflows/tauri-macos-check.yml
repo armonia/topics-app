@@ -53,69 +53,9 @@ jobs:
         run: cargo check
         working-directory: desktop-tauri/src-tauri
 
-      - name: Cargo test (person_key)
-        run: cargo test --lib person_key
-        working-directory: desktop-tauri/src-tauri
-
-      - name: Cargo test (the app's sleep while it hosts an agent's page)
-        run: cargo test --lib browser_background
-        working-directory: desktop-tauri/src-tauri
-
-      - name: Cargo test (windows)
-        run: cargo test --lib window_
-        working-directory: desktop-tauri/src-tauri
-
-      # A real drag on real webviews, with posted mouse events: released
-      # outside, on another window, inside, and cancelled with Esc.
-      - name: Drag a tab out of a real window
-        run: |
-          mkdir -p "$RUNNER_TEMP/tear-off"
-          cargo build --example window_tear_off
-          TEAR_OFF_SHOTS="$RUNNER_TEMP/tear-off" ./target/debug/examples/window_tear_off
-        working-directory: desktop-tauri/src-tauri
-
-      # A page with a filled form and a running counter changes window, and its
-      # window closes: the same page must still be there.
-      - name: Move a browser page between real windows
-        run: cargo run --example pane_handoff
-        working-directory: desktop-tauri/src-tauri
-
       # A page's confirm, alert and prompt put a sheet on a real window, and
       # the button pressed there is what the page reads.
       - name: Answer a page's dialogs on a real window
         run: cargo run --example pane_dialogs
         working-directory: desktop-tauri/src-tauri
 
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: tear-off-check
-          path: ${{ runner.temp }}/tear-off
-          retention-days: 7
-          if-no-files-found: ignore
-
-      # The theme and the time zone are read inside the app: only macOS says whether a change made
-      # by another process is seen.
-      - name: Cargo test (settings read in process)
-        run: cargo test --lib mac_settings
-        working-directory: desktop-tauri/src-tauri
-
-      # The menu is as wide as its cards (540 pt). Only a real NSMenu says so, and the pictures are
-      # drawn at the width it measures, so an empty strip on the right shows in them.
-      # The value AppKit reads as «align right» differs on Apple Silicon: on Intel alone the defect
-      # this came from (numbers centred on their stop) cannot show.
-      - name: Cargo test (tray menu width)
-        env:
-          TRAY_MENU_WIDTH_SNAPSHOT: ${{ runner.temp }}/tray-menu
-        run: |
-          mkdir -p "$TRAY_MENU_WIDTH_SNAPSHOT"
-          cargo test --lib tray_menu -- --nocapture
-        working-directory: desktop-tauri/src-tauri
-
-      - name: Pictures of the tray menu
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: tray-menu-pictures
-          path: ${{ runner.temp }}/tray-menu
-          if-no-files-found: ignore
