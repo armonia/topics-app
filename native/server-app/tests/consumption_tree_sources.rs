@@ -240,7 +240,7 @@ async fn what_nobodys_chat_asked_for_has_a_row_of_its_own() {
     // A real hook, while it runs, is on the register under its event.
     let tree = Arc::new(NoTree);
     let log: topics_server_shared::services::lifecycle_hooks::Log = Arc::new(|_| {});
-    let entry = topics_server_shared::services::lifecycle_hooks::HookEntry { event: "turn-end".into(), cmd: "sleep 1".into(), timeout_ms: Some(5_000.0), tool: None };
+    let entry = topics_server_shared::services::lifecycle_hooks::HookEntry { end_of_work: false, event: "turn-end".into(), cmd: "sleep 1".into(), timeout_ms: Some(5_000.0), tool: None };
     let running = tokio::spawn(async move { topics_server_shared::services::lifecycle_hooks::run_hook_command(&entry, &Default::default(), tree, &log).await });
     let job = loop {
         if let Some(job) = list_server_jobs().into_iter().next() {
