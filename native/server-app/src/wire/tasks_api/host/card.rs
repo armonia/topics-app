@@ -19,6 +19,7 @@ use topics_server_tasks_api::{Answer, PortError};
 use topics_server_worktrees::api::{branch_status_from_repo, commit_is_ancestor, list_repo_worktrees, BranchStatus, WorktreeManager};
 
 use super::{block, board_path, git, not_wired, read, Env};
+use crate::wire::tasks_api::identity::store::local_machine_id;
 
 #[derive(Clone)]
 struct Worktree {
@@ -259,7 +260,9 @@ impl ReleasedDeliveryDeps for Released {
 /// `taskReleasedDeliverySafe`: a released card goes to review only when its
 /// delivery is on main and nothing uncommitted is left on it.
 pub(super) fn released_delivery(env: &Env, task_id: &str, project_id: &str, timeout: &Value) -> Value {
-    let Some(repo) = board_path(env, project_id) else { return json!(false) };
+    // A board with no repo has no main to read: the only yes there is a card
+    // whose branch attempts left nothing.
+    let Some(repo) = board_path(env, project_id) else { return json!(attempts_left_nothing(env, task_id)) };
     let row = read(env, |c| {
         c.query_row("SELECT delivery_commit, delivery_branch FROM tasks WHERE id = ?", [task_id], |r| {
             Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?))
@@ -275,6 +278,39 @@ pub(super) fn released_delivery(env: &Env, task_id: &str, project_id: &str, time
         let deps = Released { repo: PathBuf::from(&repo) };
         json!(released_delivery_safe(&deps, Some(&repo), commit.as_deref(), branch.as_deref()))
     })
+}
+
+/// `attemptsLeftNothing`: every attempt that had a worktree finished with a
+/// measured zero and its worktree is gone, and the card records no delivery of
+/// its own. An unmeasured attempt is unknown, not zero; a card of another
+/// machine has its round there.
+fn attempts_left_nothing(env: &Env, task_id: &str) -> bool {
+    let card = read(env, |c| {
+        c.query_row("SELECT delivery_commit, delivery_files_changed, machine_id FROM tasks WHERE id = ?", [task_id], |r| {
+            Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<i64>>(1)?, r.get::<_, Option<String>>(2)?))
+        })
+        .optional()
+    })
+    .flatten();
+    let Some((commit, files, machine)) = card else { return false };
+    if commit.is_some_and(|c| !c.is_empty()) || files.unwrap_or(0) > 0 {
+        return false;
+    }
+    if let Some(machine) = machine.filter(|m| !m.is_empty()) {
+        if !local_machine_id(env).is_ok_and(|local| local == machine) {
+            return false;
+        }
+    }
+    read(env, |c| {
+        c.query_row(
+            "SELECT COUNT(*), COUNT(*) FILTER (WHERE files_changed IS 0 AND IFNULL(commit_sha, '') = ''
+                AND NOT EXISTS (SELECT 1 FROM worktrees w WHERE w.id = a.worktree_id))
+             FROM task_attempts a WHERE task_id = ? AND worktree_id IS NOT NULL",
+            [task_id],
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
+        )
+    })
+    .is_some_and(|(all, empty)| all > 0 && all == empty)
 }
 
 pub(super) struct DeliveryRef {
