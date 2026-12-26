@@ -40,6 +40,12 @@ pub struct HttpReply {
 /// of the TypeScript side (camelCase). A `None` argument is `undefined` there.
 #[allow(async_fn_in_trait)]
 pub trait IntakePort {
+    /// A turn the machine owes may still start in this chat: an open one, or an
+    /// archived one the port knows is still written in.
+    fn chat_takes_turns(&self, topic: &Value, _session_key: &str) -> bool {
+        matches!(topic["archived"], Value::Null | Value::Bool(false))
+    }
+
     // the request
     fn is_internal(&self) -> bool;
     fn agent_auth_ok(&self) -> bool;

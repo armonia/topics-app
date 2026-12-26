@@ -178,4 +178,6 @@ pub fn start(app: &Arc<App>) {
     usage::start(app);
     voice_call::start(app);
     worktrees::start(app);
+    // Last: the turns a restart left need every area wired.
+    chat::start_resume(app);
 }

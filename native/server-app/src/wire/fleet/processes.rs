@@ -17,7 +17,9 @@ use std::sync::Arc;
 use axum::Router;
 use topics_server_core::{dirs, Ctx, Db};
 use topics_server_fleet::api::commands::Commands;
+#[cfg(unix)]
 use topics_server_fleet::api::processes::reap_bounded_groups;
+use topics_server_shared::server::shutdown_hooks::ShutdownHooks;
 
 use crate::App;
 use host::WireHost;
@@ -69,20 +71,19 @@ pub fn start(app: &Arc<App>) {
     });
     fleet.host.wakes.start();
     loops::start(app, fleet);
-    close_groups_on_shutdown(app.services.get::<Commands>());
+    close_groups_on_shutdown(app);
 }
 
 /// `reapBoundedGroups` on exit: the groups of bounded spawns do not outlive the
-/// server, and a save of the registry still pending is written.
-fn close_groups_on_shutdown(commands: Arc<Commands>) {
-    #[cfg(unix)]
-    tokio::spawn(async move {
-        use tokio::signal::unix::{signal, SignalKind};
-        let (Ok(mut term), Ok(mut int)) = (signal(SignalKind::terminate()), signal(SignalKind::interrupt())) else { return };
-        let number = tokio::select! { _ = term.recv() => 15, _ = int.recv() => 2 };
+/// server, and a save of the registry still pending is written. A step of the
+/// shutdown, not a signal handler of its own: one that exits the process would
+/// cut short every other step.
+fn close_groups_on_shutdown(app: &App) {
+    let Some(hooks) = app.services.find::<ShutdownHooks>() else { return };
+    let commands = app.services.get::<Commands>();
+    hooks.register("command groups", move || async move {
         commands.flush_state();
+        #[cfg(unix)]
         reap_bounded_groups(None);
-        // Listening replaced the default action: exit as the signal would have.
-        std::process::exit(128 + number);
     });
 }
