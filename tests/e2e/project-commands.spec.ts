@@ -111,7 +111,7 @@ async function openTopicFromPalette(
   if (!opened) return false;
 
   const query = typeof name === "string" ? name : name.source;
-  await overlay.getByRole("textbox").fill(query);
+  await overlay.getByTestId("browser-new-tab-input").fill(query);
   const option = overlay.getByRole("option", { name }).first();
   const hasOption = await option.waitFor({ state: "visible", timeout: 5000 }).then(() => true).catch(() => false);
   if (!hasOption) {

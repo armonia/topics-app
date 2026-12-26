@@ -1,4 +1,4 @@
-/** @covers KANBAN-WORK-METER-01 */
+/** @covers KANBAN-WORK-METER-01, KANBAN-WORK-METER-03 */
 import { describe, expect, test } from 'bun:test';
 import { cardIsMetered, cardWork, childWork, meterReading, meterStepMs, type MeterWork } from './meterReading';
 
@@ -30,6 +30,11 @@ describe('meterReading', () => {
     expect(l.now).toBe(95);
     expect(l.mark).toBeCloseTo(47.5, 1);
     expect(l.pastMin).toBe(65);
+  });
+
+  test('taken up again, the line is cut where the work had stopped, and a crowd of cuts is one', () => {
+    expect(line(at(20)).cuts).toEqual([]);
+    expect(line(at(20, { cuts: [10 * MIN, 10.2 * MIN, 15 * MIN, 20 * MIN] })).cuts).toEqual([19.5, 29.3]);
   });
 
   test('finished work is held against the FIRST estimate', () => {

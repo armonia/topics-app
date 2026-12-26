@@ -54,10 +54,8 @@ import { prefersReducedMotion } from '../../lib/reducedMotion';
 import { PRIORITY_DOT, PRIORITY_LABEL, DISPATCH_CHIP, COMPACT_MD_CLS, COMMENTO_PIEGA_CHARS, RICHIESTA_PIEGA_CHARS, mediaPaneIdFor, type LiveUsage, type OpenTask } from './constants';
 import { copyText } from '../../lib/clipboard';
 import { canOpenTaskSession, shouldExplainMissingSession, type TaskSessionState } from '../../lib/taskSession';
-import { WorkMeter } from './WorkMeter';
+import { CardWork } from './CardWork';
 import { cardIsMetered, cardWork } from '../../lib/meterReading';
-import { TaskContextChip } from './TaskContextChip';
-import { TaskChildrenChip } from './TaskChildrenChip';
 import { WorkedTime } from './WorkedTime';
 import { useCardRenderer } from './useCardRenderer';
 import { useQuotaShare, useUsageText } from '../../state/quotaRate';
@@ -67,7 +65,6 @@ import { StatusIcon, DispatchChip, QueueReasonChip, TaskIdChip, LabelChip } from
 import { BrakeCardLine, BrakeColumnNote, useBrakeHeld } from './BrakeChip';
 import { HeatCardLine, useHeatHeld } from './HeatCardLine';
 import { LiveEffortChip, RETRY_NOW_MESSAGE, RetryWaitChip } from './CardLive';
-import { CardLiveWeightChip } from './CardLiveWeightChip';
 import { SessionPeek } from './SessionPeek';
 import { CardMenu, type CardMenuAnchor, type CardSnoozeDraft } from './CardMenu';
 import { CardSteps } from './CardSteps';
@@ -1931,7 +1928,6 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
             <p
               data-testid="card-progress-line"
               className="truncate text-compact leading-snug text-app-text-heading"
-              title={progressLine}
             >{progressLine}</p>
           )}
           {/* La nota della macchina non sta mai da sola nel corpo: è ripiegata. */}
@@ -1973,7 +1969,10 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
           // scritta dal server. Vince sul chip di stato («in coda», «in
           // attesa»): sono la stessa informazione, ma quella è una parola
           // sola e uguale per sei motivi diversi.
-          <QueueReasonChip reason={task.queueReason} />
+          <QueueReasonChip reason={task.queueReason} stateSaid={metered && cardWork(task).state === 'still'} />
+        ) : (metered && choiceState === 'parked' && task.dispatchState === 'failed' && task.dispatchError) ? (
+          // The meter says it failed and the reason is printed under it: the same word a third time told nothing.
+          null
         ) : (task.dispatchState && DISPATCH_CHIP[task.dispatchState]) ? (
           <DispatchChip state={task.dispatchState} error={task.dispatchError} deliveredBy={task.deliveredBy} hasWork={taskHasWork(task)} />
         ) : showsStoppedChip(task) ? (
@@ -2032,19 +2031,12 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
               : tr('board.card.modelTitle', { model: modelLine })}
             data-testid="card-measure"
             className="flex w-full min-w-0 max-w-full flex-wrap items-center justify-between gap-x-2 gap-y-0.5 rounded-lg bg-black/[0.12] px-2.5 py-1.5 text-compact leading-4 md:text-mini text-app-text-secondary dark:bg-white/[0.16] tabular-nums"
-          ><span className="min-w-32 flex-1 break-words" title={measureLine}>{measureLine}</span>{/* THE DOLLARS, when the card has a priced spend: the token figure is the
+          ><span className="min-w-32 flex-1 break-words">{measureLine}</span>{/* THE DOLLARS, when the card has a priced spend: the token figure is the
               cost-weighted volume, this is what it came to. Right side: never wrapped, never cut. The
               last update closes the band too: «ora» on a line of its own under it was a second row. */}<span className="flex shrink-0 items-center gap-2 whitespace-nowrap"><span className="inline-flex items-center gap-1">{!metered && (task.agentMs > 0 || !!task.workSince || costo > 0) && <><Timer size={STATUS_GLYPH_PX} className="shrink-0" aria-hidden /><WorkedTime card={task} />{costo > 0 && ' · '}</>}{costo > 0 && fmtTok(costo)}{cardUsage && <span data-testid="card-spend"> · {cardUsage}</span>}</span>{task.status !== 'in_progress' && updatedAgo('')}</span></span>
         ) : null}
         {/* TIME AGAINST ESTIMATE: the one place the card says how long, so the band above keeps model and tokens. */}
-        {metered && <WorkMeter size="card" work={cardWork(task)} />}
-        {/* THE WEIGHT, on a row of its own: inside the band it squeezed the description block to one letter per
-            line and ran past the card's edge. Wraps, never overflows. */}
-        {task.status === 'in_progress' && (
-          <div data-testid="card-work-row" className="flex min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1 overflow-hidden text-compact leading-4 md:text-mini">
-            {task.status === 'in_progress' && task.assignedTopicId && <TaskChildrenChip assignedTopicId={task.assignedTopicId} />}{task.status === 'in_progress' && <TaskContextChip assignedTopicId={task.assignedTopicId} />}{task.status === 'in_progress' && <CardLiveWeightChip taskId={task.id} />}
-          </div>
-        )}
+        <CardWork task={task} />
         {/* WHICH MACHINE it runs on, next to the model it runs with. Only when
             a node is named: an absent one means "here", and saying that on
             every card would be noise on all of them to inform one. */}
@@ -2108,7 +2100,6 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
             <p
               data-testid="card-dispatch-error"
               className={`${compact ? 'line-clamp-1' : 'line-clamp-3'} break-words text-compact md:text-mini leading-snug text-app-text-muted`}
-              title={task.dispatchError}
             >{task.dispatchError}</p>
           )}
           {!compact && (

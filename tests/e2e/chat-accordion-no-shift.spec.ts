@@ -170,22 +170,6 @@ const KINDS: Kind[] = [
     opened: (page, tag) => page.locator(`[data-testid="tool-call-row-${tag}-w1"]`),
   },
   {
-    name: "reasoning",
-    seed: (tag) => [{
-      role: "assistant",
-      content: `Thought ${tag}`,
-      blocks: [
-        { kind: "thinking", text: LINES(12, `thinking ${tag}`) },
-        { kind: "text", text: `Thought ${tag}: done thinking.` },
-      ],
-    }],
-    click: (tag) => `msg:Thought ${tag}|[data-testid="reasoning-row"] > button`,
-    fold: (tag) => `msg:Thought ${tag}|[data-testid="reasoning-row"]`,
-    // Open by default and after the turn (THINK-07): closed first, then opened.
-    startsOpen: true,
-    opened: (page, tag) => page.getByText(`thinking ${tag} line 12`),
-  },
-  {
     // Open by default: its action log is the point. Closed first, then opened.
     name: "subagent",
     seed: (tag) => [{

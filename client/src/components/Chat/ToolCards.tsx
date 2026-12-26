@@ -39,6 +39,7 @@ import { useWaitedProcess } from '../../hooks/useWaitedProcess';
 import { LaunchedProcessTail, LiveShellTail } from './LiveShellTail';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import { liveShellTail } from './runningShellTail';
+import { durationText } from '../../../../shared/duration';
 import { subAgentBodyDescription } from './toolDetail';
 import { friendlyModelLabel } from '../../lib/modelLabel';
 
@@ -539,11 +540,7 @@ function elapsedLabel(fromIso: string | undefined, nowMs: number): string | unde
   if (!fromIso) return undefined;
   const started = Date.parse(fromIso);
   if (!Number.isFinite(started)) return undefined;
-  const secs = Math.max(0, Math.round((nowMs - started) / 1000));
-  if (secs < 60) return `${secs}s`;
-  const mins = Math.floor(secs / 60);
-  if (mins < 60) return `${mins}m ${secs % 60}s`;
-  return `${Math.floor(mins / 60)}h ${mins % 60}m`;
+  return durationText(nowMs - started, { seconds: true, round: true });
 }
 
 export function WaitCard({ processId, until, timeoutMs, result, sessionKey }: {

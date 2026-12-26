@@ -85,6 +85,18 @@ describe('a file open in an editor', () => {
   });
 });
 
+describe('a file that may hold keys', () => {
+  test('says at every change that only a save keeps the text, by its name or by what it holds', () => {
+    const { unsaved } = fake();
+    const plain = fileOn({ text: 'a' }, 'a');
+    expect(typed(unsaved, plain, 'ab', null)).toBeNull();
+    for (const source of [{ ...plain, file: '/sito/.env' }, { ...plain, openAs: '/sito/id_github' }, { ...plain, secret: true }]) {
+      expect(typed(unsaved, source, 'ab', { kind: 'restored' })).toEqual({ kind: 'secret' });
+      expect(typed(unsaved, source, 'a', { kind: 'secret' })).toBeNull();
+    }
+  });
+});
+
 describe('the editors that can write a file', () => {
   const src = join(import.meta.dir, '..');
   const sources = readdirSync(src, { recursive: true, encoding: 'utf8' })
@@ -101,7 +113,7 @@ describe('the editors that can write a file', () => {
 
   test('are these, and each keeps what is typed in it', () => {
     const editors = filesWith(/<CodeEditor\b|method: 'POST'[^\n]*JSON\.stringify\(\{ content(: \w+)? \}\)/);
-    expect(editors).toEqual(['components/Editor/EditorTabs.tsx', 'components/Editor/FilePane.tsx', 'components/System/SystemMemory.tsx']);
+    expect(editors).toEqual(['components/Editor/EditorTabs.tsx', 'components/Editor/FilePane.tsx', 'components/HomeFiles/HomeFilePane.tsx', 'components/System/SystemMemory.tsx']);
     for (const file of editors) {
       const { text } = sources.find((s) => s.file === file)!;
       const missing = ['useUnsavedText(', 'typed(unsaved', 'saveFile(unsaved', '<UnsavedNotice'].filter((need) => !text.includes(need));

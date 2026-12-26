@@ -6,7 +6,7 @@
  * aprendo col MOUSE il pointerdown sul nuovo trigger chiudeva il precedente —
  * un effetto collaterale del puntatore, non una regola. Ogni superficie aperta
  * da TASTIERA lo aggirava: ⌘N (`useKeyboardShortcuts` → evento window →
- * `PaneAddMenu`) non tocca nessun pointer, così la palette si aggiungeva alla
+ * ⌘K) non tocca nessun pointer, così la palette si aggiungeva alla
  * pila e i dropdown già aperti restavano montati. Misurato sull'app viva:
  * dropdown della tab bar aperto = 1 menu, poi ⌘N = 2 menu contemporanei.
  *

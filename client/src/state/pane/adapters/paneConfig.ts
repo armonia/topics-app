@@ -78,6 +78,9 @@ export const PANE_CONFIG: Partial<Record<PaneType, PaneConfig>> = {
   // The hub's feature map (HUBBR-18): opened from System and the palette only,
   // never from the «+» nor from a row of its own in the sidebar.
   'system-page': { icon: 'Stethoscope',   label: 'Sistema', color: '#0066ff', singleton: true }, // allow-italian: a tab title the pane store keeps, like every label above
+  // The files of this computer (HOME-FILE-07) and one of them. Named after the computer in front of the person.
+  'home-files':  { icon: 'HardDrive',     label: /mac/i.test(globalThis.navigator?.platform ?? '') ? 'File del Mac' : 'File del computer', color: '#0066ff', singleton: true, addableScopes: ['standalone'] }, // allow-italian: a tab title the pane store keeps, like every label above
+  'home-file':   { icon: 'FileText',      label: 'File',         color: '#f59e0b' },
   features:      { icon: 'Blocks',        label: 'Funzionalità', color: '#0066ff', singleton: true }, // allow-italian: a tab title the pane store keeps, like every label above
 };
 

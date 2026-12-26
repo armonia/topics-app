@@ -109,6 +109,19 @@ export function promotedTo(draftId: string): string | undefined {
   return draftPromotedTo.get(draftId);
 }
 
+/** Chats whose first message left before their pane existed (the new tab,
+ *  NEWTAB-ARC-05). One small entry per send, for this window's life. */
+const bornSending = new Set<string>();
+
+export function noteBornSending(topicId: string): void {
+  bornSending.add(topicId);
+}
+
+/** Its first frame already has the message: nothing to wait for behind a skeleton. */
+export function wasBornSending(topicId: string): boolean {
+  return bornSending.has(topicId);
+}
+
 /**
  * The identity of the CONVERSATION a pane shows, as opposed to the id of its
  * topic: a topic promoted from a draft keeps the draft's id here. The pane that

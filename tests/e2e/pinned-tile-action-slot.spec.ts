@@ -195,7 +195,7 @@ test.describe("Sidebar — lo slot del «+» sulla tessera fissata", () => {
     await expect(tessera.locator("img"), "la favicon regge l'ingombro a sinistra").toHaveCount(1, { timeout: 15000 });
 
     const cella = cellNamed(page, nome);
-    const piu = cella.getByTestId("pane-add-menu-trigger");
+    const piu = cella.getByTestId("new-tab-button");
     // Il «+» esiste (è una tessera di PROGETTO, l'unica che porta comandi) ma a
     // riposo non si vede: è tutta la ragione per cui lo slot deve cedere.
     await expect(piu, "la tessera di un progetto porta il «+»").toHaveCount(1, { timeout: 15000 });
@@ -258,7 +258,7 @@ test.describe("Sidebar — lo slot del «+» sulla tessera fissata", () => {
     await expect(tessera.locator("img")).toHaveCount(1, { timeout: 15000 });
 
     const cella = cellNamed(page, nome);
-    const piu = cella.getByTestId("pane-add-menu-trigger");
+    const piu = cella.getByTestId("new-tab-button");
     await expect(piu).toHaveCount(1, { timeout: 15000 });
 
     const riposo = await misura(page, nome);
@@ -322,7 +322,7 @@ test.describe("Sidebar — lo slot del «+» sulla tessera fissata", () => {
         await expect(tessera).toBeVisible({ timeout: 15000 });
         await expect(tessera.locator("img")).toHaveCount(1, { timeout: 15000 });
         const cella = cellNamed(p, nome);
-        const piu = cella.getByTestId("pane-add-menu-trigger");
+        const piu = cella.getByTestId("new-tab-button");
 
         // 1. A riposo: nessun «+», il nome arriva al bordo.
         await p.waitForTimeout(3000);

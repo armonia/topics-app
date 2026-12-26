@@ -75,6 +75,10 @@ describe("normalizeAsk", () => {
     expect(normalizeAsk([{ key: "scelta", question: "A o B?", options: ["A", { label: "B" }] }]))
       .toEqual({ key: "scelta", text: "A o B?", options: ["A", "B"], images: [], optionImages: [] });
   });
+  // @covers OPENQ-12
+  test("the declared class travels with the question", () => {
+    expect(normalizeAsk([{ question: "Spend 40?", class: "money" }])?.askClass).toBe("money");
+  });
   test("senza chiave ripiega sull'header, poi su 'answer'", () => {
     expect(normalizeAsk([{ header: "Rotta", question: "Dove?" }])?.key).toBe("Rotta");
     expect(normalizeAsk([{ question: "Dove?" }])?.key).toBe("answer");

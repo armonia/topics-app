@@ -147,6 +147,6 @@ async function openProjectWindow(page: Page): Promise<void> {
 /** Add the board pane to the open project window. */
 async function openBoardPane(page: Page): Promise<void> {
   if (await page.locator('[data-testid^="kanban-column-"]').first().isVisible().catch(() => false)) return;
-  const entry = await openAddMenuItem(page, 'pane-add-menu-kanban');
+  const entry = await openAddMenuItem(page, 'new-tab-create-kanban');
   await entry.click();
 }

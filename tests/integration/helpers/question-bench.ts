@@ -54,7 +54,7 @@ export const streamEnds: Array<(sessionKey: string) => void> = [];
 
 export const HOUR = 60 * 60 * 1000;
 export const QUESTION = "Which branch do we ship?";
-export const QUESTIONS = [{ question: QUESTION, header: "Branch", options: [{ label: "main" }, { label: "next" }], multiSelect: false }];
+export const QUESTIONS = [{ class: "decision" as const, question: QUESTION, header: "Branch", options: [{ label: "main" }, { label: "next" }], multiSelect: false }];
 let seq = 0;
 
 function seedTopic(sessionKey: string): void {
