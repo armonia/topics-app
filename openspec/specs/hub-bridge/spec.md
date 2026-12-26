@@ -364,12 +364,12 @@ A machine that takes the load (the PC) SHALL be able to show, full screen on its
 
 ### Requirement: HUBBR-22 — Processes: the sessions at the centre, the backup in one line
 
-«Processi» SHALL open on the SESSIONS, as the PC's screen (`/schermo`) does: every card, chat or terminal at work with its title, project, model, tokens, tokens per second, a running clock, CPU and memory with the shared part named, and the processes it launched only inside it, behind its own toggle. The machine (the Mac's gauges, the PC, the services and the proxy's log) SHALL be context beside the sessions, narrower than them. The Mac's process list SHALL be folded on open and read-only when opened: no search, no order, no Close on any process, and nothing that closes Topics itself. The one command SHALL be «Ferma» on a card or a chat, after an inline confirmation that names the session; a card is stopped through the board's own Stop, a chat's turn is aborted, and a refusal is shown on the row. The Mac backup SHALL be one line at the foot of the view: the last outcome and when, the service's detail, and when the last run failed, the date of the last good one; no backup file is said in words.
+«Processi» SHALL open on the TREE of what weighs on the machine (USAGE-38): Topics by project, chat, card and agent, the rest of the machine, and what nobody can claim, with the processes a session launched only inside it. The machine (the Mac's gauges, the PC, the services and the proxy's log) SHALL be context beside the tree, narrower than them. The Mac's process list SHALL be folded on open and read-only when opened: no search, no order, no Close on any process, and nothing that closes Topics itself. The one command SHALL be «Ferma» on a card or a chat, after an inline confirmation that names the session; a card is stopped through the board's own Stop, a chat's turn is aborted, and a refusal is shown on the row. The Mac backup SHALL be one line at the foot of the view: the last outcome and when, the service's detail, and when the last run failed, the date of the last good one; no backup file is said in words.
 
 #### Scenario: The centre is the sessions
 - **GIVEN** «Processi» with a card at work and a hub whose census lists eight units
 - **WHEN** the view opens
-- **THEN** the session SHALL be on the left and wider than the Mac, no process row SHALL be drawn, and the Mac's fold SHALL name the eight processes; opened, its rows SHALL carry no Close
+- **THEN** the tree SHALL be on the left and wider than the Mac, no process row SHALL be drawn, and the Mac's fold SHALL name the eight processes; opened, its rows SHALL carry no Close
 
 #### Scenario: Stop asks first
 - **GIVEN** a card at work in «Processi»
