@@ -1,10 +1,11 @@
 /**
- * The notification count on the phone's Profile door (MOBILE-CHROME-16).
+ * What the phone's Profile door says of the bell (MOBILE-CHROME-16).
  *
  * The home lost its top row and the bell moved into the Profile pane, so the
- * count must still be readable from the home: it rides on the Profile door as
- * a corner badge (iOS tab bar), the same NotificationBadge as InboxBell, next
- * to the load dot without covering it, and the door's name carries the number.
+ * door still speaks for it: a corner badge (iOS tab bar) with what waits for an
+ * answer, next to the load dot without covering it. The bell's total stays
+ * inside the bell; with nothing to decide the door has a neutral dot at most.
+ * The door's name carries both figures.
  *
  * @covers LAYOUT-02
  */
@@ -13,6 +14,7 @@ import { hermetic } from "./fixtures/hermetic";
 import { deleteTask } from "./helpers/api-fixtures";
 import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
 import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
+import { openPhoneHomeTools } from "./helpers/phone-home-tools";
 
 hermetic(test);
 test.describe.configure({ timeout: 90_000 });
@@ -20,7 +22,7 @@ test.use({ viewport: { width: 402, height: 874 }, hasTouch: true, isMobile: true
 
 const DOOR = '[data-testid="mobile-chrome-profile"]';
 
-test("MOBILE-CHROME-16 — the Profile door shows the notification count", async ({ page, request }) => {
+test("MOBILE-CHROME-16 — the Profile door shows what waits for an answer", async ({ page, request }) => {
   const boardId = boardIdFor(`${canonicalTmpRoot()}/e2e-profile-door-badge`);
   await ensureBoardProject(request, boardId);
   const created = await request.post(`${E2E_BASE}/api/boards/${boardId}/tasks`, { data: { text: "Review the door badge", status: "review" } });
@@ -55,6 +57,9 @@ test("MOBILE-CHROME-16 — the Profile door shows the notification count", async
 
     const bar = (await page.getByTestId("mobile-chrome-bar").boundingBox())!;
     await page.screenshot({ path: "test-results/mobile-profile-door-badge-402.png", clip: { x: 0, y: bar.y - 8, width: 402, height: 874 - bar.y + 8 } });
+
+    // The total is the bell's, inside the Profile pane.
+    await expect((await openPhoneHomeTools(page)).getByTestId("inbox-button")).toBeVisible();
   } finally {
     await request.put(`${E2E_BASE}/api/app-settings`, { data: { dockCount: before.settings.dockCount } });
     await deleteTask(request, boardId, cardId).catch(() => {});
