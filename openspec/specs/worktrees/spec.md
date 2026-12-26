@@ -479,6 +479,46 @@ server down with it.
 - **GIVEN** a clean worktree whose branch is not in `main`
 - **THEN** the action SHALL NEVER be `reap`
 
+#### Scenario: squash-merged pull request, main edited the same files since
+- **GIVEN** a branch whose pull request is MERGED into the default branch
+- **AND** every file the branch changed is identical in the merge commit, also
+  counting the branch replayed on `main` as it was just before the merge, whose
+  whole tree SHALL then equal the merge commit, so that later work moved by a
+  rename on `main` still counts
+- **AND** commits added to the pull request that the branch is only behind SHALL
+  NOT count as a difference
+- **THEN** it SHALL count as on `main`: no warning, folder and branch cleaned
+- **AND** one differing file SHALL keep the branch and be named in the warning
+- **AND** a `topics/*` branch already left without a worktree, held by no open
+  card, SHALL be judged by the same rule
+- **AND** one pass SHALL judge at most 100 of them per repository, and the next
+  one SHALL resume where it stopped, also after a restart
+- **AND** a branch without a merged pull request SHALL NOT count toward that bound
+- **AND** a project in a subfolder of its repository SHALL be judged on the same
+  files as one at its root
+
+#### Scenario: the branch took main again after the merge
+- **GIVEN** a merged pull request whose merge commit is an ancestor of the branch
+- **THEN** only what differs from the point the branch shares with `main` SHALL
+  count as the branch's own: nothing of its own counts as on `main`, and one
+  such file keeps the branch
+
+#### Scenario: main took the merged changes back
+- **GIVEN** a merged pull request and a later commit on `main` that restores a
+  file to what it was before the merge
+- **THEN** the branch SHALL be kept and that file named
+
+#### Scenario: list-only and saved mode and the branches with no worktree
+- **GIVEN** the mode in force is `list` or `saved`, where the branch always stays
+- **THEN** the pass SHALL delete no such branch: only `remove` does
+- **AND** the ones that would be SHALL appear in the pass log and in the cleanup preview
+
+#### Scenario: the cleanup deletes a branch and no work goes with it
+- **GIVEN** a commit added after the merge, an untracked or ignored file, a
+  detached HEAD, a stash, a branch another open card names, or a GitHub that does
+  not answer
+- **THEN** after the pass the work SHALL still be reachable
+
 #### Scenario: the probe cannot answer
 - **GIVEN** a worktree whose `git status` exits non-zero
 - **THEN** it SHALL be treated as dirty, and kept with a reason
