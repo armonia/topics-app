@@ -46,7 +46,9 @@ import { invalidateProbeCache } from "../services/url-probe-cache";
 import { staleTaskModelError, isStaleModelChange, taskModelIsCurrent } from "../services/task-model-catalog";
 import { decodeMemoryQueueRef } from "../services/dispatch-memory-reference";
 import { gateAutomationCard, isAutomationCreator, noteAndWireBlocker } from "../services/card-dedupe";
-import { placeCureCard } from "../services/card-cure-project";
+import {
+  faultCardTarget, hasSeveralReporters, holdAutomatedClose, placeCureCard, recordReporter, settleCureCard,
+} from "../services/card-cure-project";
 import { isReminderSyncSource } from "../../shared/agent-card-contract";
 import { NODE_RUN_CREATE_REFUSAL, topicIsNodeRun } from "../lib/node-run-create-gate";
 import { knownTopicId, resolveCreatedBy, resolveCreatedSource } from "../lib/created-by";
@@ -411,7 +413,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           if (cure?.kind === "merged") {
             if (cure.movedFrom) broadcastToAll({ type: "task:updated", projectId: cure.movedFrom, task: cure.task });
             broadcastToAll({ type: "task:updated", projectId: cure.task.projectId, task: cure.task });
-            return json({ ...cure.task, merged: true }, 200);
+            return json({ ...cure.task, id: cure.answerId, merged: true }, 200);
           }
           const effectiveProjectId = cure?.projectId ?? openedOn;
           // A step of a checklist is the agent's own plan, not a new card.
@@ -421,6 +423,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
             description: typeof body?.description === "string" ? body.description : null,
             createdBy,
             fingerprint: cure?.fingerprint ?? fingerprint,
+            noNearTitle: cure?.pending,
             blocks: typeof body?.blocks === "string" ? body.blocks : null,
             source: resolveCreatedSource(req, body),
             kind: typeof body?.kind === "string" ? body.kind : null,
@@ -473,6 +476,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
               return v === "yes" || v === "no" ? v : undefined;
             })(),
           });
+          if (cure) recordReporter(ctx.db, task.id, task.id, fingerprint);
           if (gate.kind === "proceed" && gate.warning) {
             try {
               svc.addComment({ taskId: task.id, author: "system", kind: "service", quiet: true, projectId: effectiveProjectId, content: gate.warning });
@@ -1498,7 +1502,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
 
     const bItem = matchRoute(pathname, "/api/boards/:projectId/tasks/:taskId");
     if (bItem) {
-      const { projectId, taskId } = bItem;
+      let { projectId, taskId } = bItem;
       if (method === "GET") {
         const got = svc.get(taskId, { projectId });
         if (!got) return json({ error: "task not found", code: "not_found" }, 404);
@@ -1520,18 +1524,21 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // sé), e quella riga vale più del codice di stato.
         const noDelivery = rejectDeliveryPatch(body);
         if (noDelivery) return noDelivery;
+        // An automation may hold the id and board it got before its fault card was moved or folded.
+        const fault = actionOrigin !== "interface" ? faultCardTarget(ctx.db, taskId) : null;
+        if (fault) ({ projectId, taskId } = fault);
         // Ogni altra chiave la legge `parseTaskPatch`, che conosce i nomi doppi
         // (`parent_task_id`, `output_url`) e rifiuta con 400 ciò che questa
         // rotta non sa applicare: `archived` archiviava zero card rispondendo
         // 200, ed è indistinguibile dall'aver funzionato. Vedi task-patch.ts.
         const parsed = parseTaskPatch(body, "human", acceptPreview, resolveReservedAskClasses());
         if (parsed.ok && parsed.patch.status === "done") {
-          const refused = personsApproval(req, bItem.taskId);
+          const refused = personsApproval(req, taskId);
           if (refused) return refused;
         }
         // The card's `approval` choice (KANBAN-RECON-03): only `no` tightens, anything else can take the person away.
         if (parsed.ok && parsed.patch.autoMergeIntent !== undefined) {
-          const before = svc.get(bItem.taskId, { projectId: bItem.projectId })?.task.autoMergeIntent;
+          const before = svc.get(taskId, { projectId })?.task.autoMergeIntent;
           if (parsed.patch.autoMergeIntent !== before) {
             const allowed = parsed.patch.autoMergeIntent === "no" ? isPersonByInterface(req, ctx.db) : await isVerifiedPerson(req, ctx.db);
             if (!allowed) return json(personOnlyBody("changing who approves the merge"), 403);
@@ -1578,9 +1585,30 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           // A silent CI would hold the land of a card closed here: it stays in review instead of closing unmerged.
           const heldForCi = parsed.patch.status === "done" && prevStatus === "review" && deps.holdDoneForSilentCi(projectId, taskId);
           if (heldForCi) delete parsed.patch.status;
+          if (fault && parsed.patch.status === "done" && holdAutomatedClose(ctx.db, svc, fault, bItem.taskId)) delete parsed.patch.status;
+          // One runner's facts do not replace the card the others share: they are a comment on it.
+          if (fault && parsed.patch.description && prevTask?.description?.trim() && hasSeveralReporters(ctx.db, taskId)) {
+            svc.addComment({ taskId, author: "system", kind: "service", quiet: true, once: true, projectId, content: parsed.patch.description });
+            delete parsed.patch.description;
+          }
+          if (fault && taskId !== bItem.taskId) delete parsed.patch.text;
           let task = Object.keys(parsed.patch).length
             ? svc.update({ taskId, actor: "human", by: signer, projectId, origin: actionOrigin, patch: parsed.patch })
             : svc.get(taskId, { projectId })!.task;
+          // The maintainer sends the description after the create: only now can a fault card find its cure.
+          const settled = actionOrigin !== "interface" && parsed.patch.description ? settleCureCard(ctx.db, svc, taskId) : null;
+          if (settled) {
+            const { task: home, absorbed, movedFrom } = settled;
+            if (absorbed) {
+              dispatcher?.onLeaveTodo(absorbed.id);
+              broadcastToAll({ type: "task:deleted", projectId: absorbed.projectId, taskId: absorbed.id, taskIds: [absorbed.id] });
+            }
+            if (movedFrom) broadcastToAll({ type: "task:updated", projectId: movedFrom, task: home });
+            broadcastToAll({ type: "task:updated", projectId: home.projectId, task: home });
+            if (movedFrom && home.status === "todo") dispatcher?.onEnterTodo(home.projectId, home.id);
+            // The caller keeps the id it has: that is what tells its recovery from the others'.
+            return json({ ...home, id: bItem.taskId, merged: !!absorbed });
+          }
           if (prevStatus !== "done" && task.status === "done") requestCardProcessStop(taskId);
           task = await captureDelivery(task, prevStatus);
           broadcastToAll({ type: "task:updated", projectId, task });
@@ -1615,7 +1643,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           if (prevStatus !== "done" && task.status === "done" && task.deliveryBranch && !archived) {
             enqueueLandOnDone(projectId, taskId, task.deliveryBranch);
           }
-          return json(task);
+          return json(fault ? { ...task, id: bItem.taskId } : task);
         } catch (e) { return fail(e); }
       }
       if (method === "DELETE") {
