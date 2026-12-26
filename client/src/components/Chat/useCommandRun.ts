@@ -11,7 +11,7 @@ import { apiErrorCode, commandRunsApi, ApiError } from '../../lib/api';
 import { commandBlockKey, type CommandRunTarget } from './commandRunContext';
 import { runnableCommand } from './runnableCommand';
 import { commandRisk, type RiskReason } from './commandRisk';
-import { putStartedRun, useMessageRuns } from './commandRunStore';
+import { putStartedRun, refreshMessageRuns, useMessageRuns } from './commandRunStore';
 import { isCommandCut } from '../../../../shared/cut-fence';
 
 /** A refusal of Run, said in the reader's language: the server's text never reaches the screen. */
@@ -56,6 +56,8 @@ export function useCommandRun(target: CommandRunTarget | null, language: string,
         runId: started.runId, blockKey, command, cwd: started.cwd, status: 'running', exitCode: null,
         startedAt: started.startedAt, endedAt: null, output: null, droppedLines: 0,
       });
+      // Its `sudo` may have asked already: the list carries the question.
+      refreshMessageRuns(target.sessionKey, target.messageId);
     } catch (err) {
       toast.error(commandRunRefusal(err, tr), 6000);
     } finally {
