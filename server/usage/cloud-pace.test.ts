@@ -4,7 +4,7 @@
  * @covers KANBAN-132, KANBAN-CLOUD-PACE-01
  */
 import { describe, expect, test } from "bun:test";
-import { cloudPace, cloudPaceHoldReason, paceBypass } from "./cloud-pace";
+import { chooseCloudSeats, cloudHoldReason, cloudLaunchAccounts, cloudPace, cloudPaceHoldReason, pacedSlots, paceBypass, type CloudSeat } from "./cloud-pace";
 import type { QuotaHistorySample } from "./person-usage";
 
 const HOUR = 3_600_000;
@@ -38,8 +38,8 @@ describe("cloudPace", () => {
     const full = series("full@example.test", 100, 100, NOW + 24 * HOUR);
     const p = cloudPace(merge(hi, full), NOW);
     expect(p.lead?.account).toBe("hi@example.test");
-    // 73 points left, spread to the full account's renewal in 24 h (not hi's own, 72 h).
-    expect(p.lead?.allowedPerHour).toBe(3);
+    // 73 points now and the full account's 100 from 24 h: the two last to hi's renewal (72 h) at 2.4 an hour.
+    expect(p.lead?.allowedPerHour).toBe(2.4);
     const old = series("old@example.test", 0, 0, NOW + 24 * HOUR).map((x) => ({ ...x, t: x.t - 10 * 3600 }));
     expect(cloudPace([...old, ...hi], NOW).lead?.account).toBe("hi@example.test");
   });
@@ -58,6 +58,80 @@ describe("a week reading older than a day", () => {
     const p = cloudPace([...idle, ...hi], NOW);
     expect(p.accounts.map((a) => a.account)).toEqual(["hi@example.test"]);
     expect(p.over).toBe(true);
+  });
+});
+
+/** A seat with a renewal in `hours`, and its history: `burn` points over the last three hours. */
+function seat(name: string, used: number, hours: number, o: { burn?: number; live?: number } = {}) {
+  const resetsAtMs = NOW + hours * HOUR;
+  const s: CloudSeat = { name, account: name, blocked: null, live: o.live ?? 0, young: 0, sevenDay: used, weekResetsAtMs: resetsAtMs };
+  return { seat: s, history: series(name, used - (o.burn ?? 0), used, resetsAtMs) };
+}
+
+function choose(...parts: ReturnType<typeof seat>[]) {
+  const samples = parts[0]!.history.map((x, i) => ({ t: x.t, s: Object.assign({}, ...parts.map((p) => p.history[i]!.s)), r: Object.assign({}, ...parts.map((p) => p.history[i]!.r)) }));
+  const pace = cloudPace(samples, NOW);
+  const seats = parts.map((p) => p.seat);
+  return { pace, seats, choice: chooseCloudSeats(pace, seats, NOW) };
+}
+
+const allowed = (pace: ReturnType<typeof cloudPace>) => Object.fromEntries(pace.accounts.map((a) => [a.account, a.allowedPerHour]));
+
+describe("the pace of the accounts together", () => {
+  // The four accounts as they stood on 25/12: one renews in 18.65 h, three in a week.
+  const four = () => [seat("a", 7, 18.65), seat("b", 7, 162), seat("c", 16, 162), seat("d", 44, 162)];
+
+  test("four accounts together never burn past what takes them to their renewals", () => {
+    const { pace } = choose(...four());
+    const total = Object.values(allowed(pace)).reduce((sum, v) => sum + v, 0);
+    // Only what is about to be lost goes fast: the first account's 93 points in 18.65 h. It was 17 an hour.
+    expect(total).toBeLessThanOrEqual(5.05);
+    expect(total).toBeGreaterThan(4.9);
+    // After that renewal the three others and the fresh week still last the remaining 143 h.
+    const after = choose(seat("a", 0, 18.65 + 168), seat("b", 7, 162), seat("c", 16, 162), seat("d", 44, 162));
+    const rate = Object.values(allowed(after.pace)).reduce((sum, v) => sum + v, 0);
+    expect(rate * 162).toBeLessThanOrEqual(93 + 84 + 56 + 100 + 1);
+  });
+
+  test("a renewal close by raises the share of the account that expires, not of the others", () => {
+    const far = choose(seat("a", 20, 100), seat("b", 20, 100));
+    expect(allowed(far.pace)).toEqual({ a: 0.8, b: 0.8 });
+    const near = choose(seat("a", 20, 10), seat("b", 20, 100));
+    expect(allowed(near.pace).a).toBe(8);
+    expect(allowed(near.pace).b).toBeLessThanOrEqual(0.8);
+    expect(near.choice.open[0]).toBe("a");
+  });
+});
+
+describe("the sessions the cloud takes now", () => {
+  // Two accounts with 80 points and 20 h each: 8 points an hour together.
+  const two = (burn: number) => choose(seat("a", 20, 20, { burn, live: 4 }), seat("b", 20, 20, { burn, live: 4 }));
+
+  test("fewer as each session burns more, more again when it burns less", () => {
+    const sessions = [1.5, 6, 1.5].map((burn) => two(burn).choice.limit!.sessions);
+    expect(sessions[0]!).toBeGreaterThan(sessions[1]!);
+    expect(sessions[2]).toBe(sessions[0]!);
+  });
+
+  test("with no measure a session is priced at the prudent value, and the number says why", () => {
+    const { choice } = choose(seat("a", 20, 20), seat("b", 20, 20));
+    expect(choice.limit).toMatchObject({ sessions: 8, live: 0 });
+    expect(choice.limit!.reason).toContain("1 a sessione (valore prudente)");
+  });
+
+  test("at the number a normal card waits with the reason, an urgent one passes", () => {
+    const { pace, seats } = choose(seat("a", 90, 20, { live: 1 }), seat("b", 90, 20));
+    expect(cloudLaunchAccounts(pace, seats, 2, false, NOW)).toEqual([]);
+    expect(cloudHoldReason(pace, seats, NOW)).toContain("il ritmo regge 1 sessioni");
+    expect(cloudLaunchAccounts(pace, seats, 4, false, NOW)).toHaveLength(2);
+  });
+
+  test("the cloud row shows the lower of the measured seats and the paced ones, with its reason", () => {
+    const limit = { sessions: 5, live: 0, reason: "pace" };
+    expect(pacedSlots(32, "measured", limit)).toEqual({ slots: 5, reason: "pace" });
+    expect(pacedSlots(null, null, limit)).toEqual({ slots: 5, reason: "pace" });
+    expect(pacedSlots(0, "quota", limit)).toEqual({ slots: 0, reason: "quota" });
+    expect(pacedSlots(32, "measured", null)).toEqual({ slots: 32, reason: "measured" });
   });
 });
 
@@ -110,5 +184,38 @@ describe("empty run blocks survive a restart", () => {
       const b = new EmptyRunBlocks(); b.persistTo(join(dir, "b.json"));
       expect(b.get("t1")).toBe("blk");
     } finally { rmSync(dir, { recursive: true }); }
+  });
+});
+
+describe("the pool is weighed by each account's plan", () => {
+  const MAX_20X = "default_claude_max_20x";
+  const MAX_5X = "default_claude_max_5x";
+  const four = (tiers: (string | null)[]) => tiers.map((tier, i) => {
+    const part = seat(`acc${i}`, 20, 100);
+    return { ...part, seat: { ...part.seat, tier } };
+  });
+
+  test("three 20x and one 5x together stay within the pace that lasts to the renewal", () => {
+    const { pace, seats, choice } = choose(...four([MAX_20X, MAX_20X, MAX_20X, MAX_5X]));
+    // 80 points on each 20x and a quarter of that on the 5x, over 100 hours.
+    expect(choice.limit?.sessions).toBe(2);
+    expect(choice.limit?.reason).toContain("2.6 punti all'ora");
+    const two = seats.map((s, i) => ({ ...s, live: i < 2 ? 1 : 0 }));
+    expect(cloudHoldReason(pace, two, NOW)).toContain("2 sessioni vive");
+  });
+
+  test("an unknown plan weighs as a whole account", () => {
+    for (const tiers of [[null, null, null, null], ["default_claude_pro", "other", null, MAX_20X]]) {
+      expect(choose(...four(tiers)).choice.limit?.sessions).toBe(3);
+    }
+  });
+
+  test("a 5x account is judged in its own percent, against its share of the pool", () => {
+    const big = seat("big", 100, 24);
+    const small = seat("small", 0, 72);
+    const samples = big.history.map((x, i) => ({ t: x.t, s: { ...x.s, ...small.history[i]!.s }, r: { ...x.r, ...small.history[i]!.r } }));
+    const p = cloudPace(samples, NOW, (account) => (account === "small" ? MAX_5X : MAX_20X));
+    // The 5x only has to last until the 20x renews at 24 h: its whole week, 100 of its own percent, over 24 h.
+    expect(allowed(p).small).toBe(4.2);
   });
 });

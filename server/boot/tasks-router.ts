@@ -1,7 +1,7 @@
 /**
  * The tasks router and the process detection and presence that start with it.
  */
-import { createPublishCardBranch } from "../services/publish-card-branch";
+import { cardFromBoard, createPublishCardBranch } from "../services/publish-card-branch";
 import { strayBranches, strayBranchesReason } from "../services/stray-branches";
 import { workRefRefusal } from "../services/work-ref-gate";
 import { basename } from "path";
@@ -96,10 +96,17 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
   // The card's branch on origin, and its pull request on the card: the one check a local delivery and a node's both pass.
   const publishCardBranch = createPublishCardBranch({
     resolveRef: (taskId) => resolveDeliveryBranch(deliveryBranchDeps(), taskId),
-    card: (taskId) => dispatcherSvc.get(taskId)?.task,
+    card: cardFromBoard(dispatcherSvc),
     // The mode is a project setting (`projects.publish_mode`); the board project id is not the store's, so it is read by the repo path.
     publishModeOf: (repoPath) => ctx.projectStore.getByPath(repoPath)?.publishMode,
     addComment: (input) => { dispatcherSvc.addComment(input); },
+    landed: {
+      svc: dispatcherSvc,
+      changed: (taskId) => {
+        const task = dispatcherSvc.get(taskId)?.task;
+        if (task) ctx.broadcastToAll({ type: "task:updated", projectId: task.projectId, task });
+      },
+    },
   });
   // The throwaway checkouts node deliveries are measured on. No measure is in
   // flight at boot, so whatever the previous process left (cut mid-measure by a
