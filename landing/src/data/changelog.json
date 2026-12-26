@@ -1,5 +1,33 @@
 [
   {
+    "version": "2.5.173",
+    "date": "2026-12-26",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "the cloud's session limit keeps its measured cost and uses unused quota (#5806)",
+          "scope": "dispatch"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.172",
+    "date": "2026-12-26",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "a chat moved while the page connects is no longer lost until a reload (#5795)",
+          "scope": "sidebar"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
     "version": "2.5.171",
     "date": "2026-12-26",
     "sections": {
