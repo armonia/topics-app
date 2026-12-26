@@ -30,6 +30,7 @@ import {
   listOpenQuestions,
   normalizeOptions,
 } from "../services/open-questions";
+import { parsePersonAskClass, USER_ASK_REFUSAL } from "../../shared/ask-class";
 import {
   isGlobalOrchestratorSession,
   isGlobalOrchestratorTopic,
@@ -113,7 +114,9 @@ export function createGoalsRouter(ctx: AppContext): RouteHandler {
         const body = await readJSON(req);
         const question = typeof body?.question === "string" ? body.question.trim() : "";
         if (!question) return errorResponse(400, "question required");
-        const created = askOpenQuestion(db, { topicId: topic.id, question, images: cleanImageRefs(body?.images), options: normalizeOptions(body?.options) });
+        const askClass = parsePersonAskClass(body?.class);
+        if (!askClass) return errorResponse(400, USER_ASK_REFUSAL);
+        const created = askOpenQuestion(db, { topicId: topic.id, question, class: askClass, images: cleanImageRefs(body?.images), options: normalizeOptions(body?.options) });
         announceQuestions(topic.id);
         return json({ question: created }, 201);
       }
