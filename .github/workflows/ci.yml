@@ -2774,9 +2774,8 @@ jobs:
       # The pull request's bundle cache (steps `bundle-key`, `bundle-cache`) went with the
       # pull request's e2e on 18/12/2026: the two references below now read empty on every
       # event, so BUNDLE_OUTCOME is the outcome of `bundle` and TOPICS_BUILD_SHA is empty,
-      # exactly what the merge group and push always got. The text stays as it was because
-      # the queue's drift gate (GATE-37) cannot declare this step's line again: it is
-      # already in .github/ci-queue-changes.txt on main. Drop them with the next declared change here.
+      # exactly what the merge group and push always got. Drop them with the next declared
+      # change to this step (.github/ci-queue-changes/).
       - name: Build client, and install Playwright browsers (Chromium + WebKit) meanwhile
         if: ${{ needs.changes.outputs.e2e != 'false' }}
         shell: bash scripts/e2e-stop-on-red.sh {0}
