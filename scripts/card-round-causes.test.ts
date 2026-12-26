@@ -11,6 +11,7 @@
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { formatStatusEvent } from "../shared/board";
+import { githubRedMessage } from "../server/services/node-review-gate";
 import { nodePreReviewRedMessage, redBounceMessage } from "../server/services/red-bounce";
 import { formatChecksComment, formatChecksThreadSummary, type CheckRun } from "../server/services/review-checks";
 import { cardRounds, failedStep, render, roundStats, type ThreadRow } from "./card-round-causes";
@@ -24,6 +25,11 @@ const run = (name: string, tail = ""): CheckRun => ({ name, cmd: `bun run ${name
 const bloat = run("gates:fast", 'error: script "check:bloat" exited with code 1');
 
 const rounds = (...rows: ThreadRow[]) => cardRounds(rows).causes;
+const delivery = status("in_progress", "review");
+const sendBack = status("review", "in_progress", "user");
+const requeue = [status("in_progress", "todo"), status("todo", "in_progress")];
+const githubRed = (...failed: string[]) =>
+  system(nodePreReviewRedMessage(1, githubRedMessage("abcdef1234", { state: "red", failed, url: null })));
 
 describe("cardRounds", () => {
   test("one round has no cause", () => {
@@ -42,19 +48,49 @@ describe("cardRounds", () => {
     expect(rounds(start, status("in_progress", "review"), status("review", "in_progress", "user"))).toEqual(["review"]);
   });
 
-  test("a restart is a restart, unless something about the work happened in the same round", () => {
+  test("a send-back that goes through the queue counts one round", () => {
+    expect(cardRounds([start, delivery, sendBack, ...requeue])).toMatchObject({ rounds: 2, entries: 3, causes: ["review"] });
+    expect(cardRounds([start, delivery, sendBack, ...requeue, delivery, sendBack, ...requeue])).toMatchObject({ rounds: 3, entries: 5 });
+  });
+
+  test("a reason written on the second leg names the round of the first", () => {
+    const back = status("review", "in_progress");
+    expect(cardRounds([start, delivery, back, system("il land ha fatto conflitto con main"), ...requeue]))
+      .toMatchObject({ rounds: 2, causes: ["conflict"], unexplained: [] });
+  });
+
+  test("a return to work with no delivery before it is not a round", () => {
     const restart = system("Server ripartito a metà turno: riprendo la stessa sessione, nessun tentativo consumato.");
-    expect(rounds(start, restart, start)).toEqual(["restart"]);
+    expect(cardRounds([start, restart, ...requeue])).toMatchObject({ rounds: 1, entries: 2, causes: [] });
+    expect(rounds(start, delivery, restart, start)).toEqual(["restart"]);
     expect(rounds(start, system(formatChecksThreadSummary([bloat])), restart, start)).toEqual(["gate"]);
   });
 
+  test("a red with no check name is divided by the CI jobs its note names, shards folded", () => {
+    const jobs = (row: ThreadRow) => cardRounds([start, row, ...requeue]).redJobs;
+    expect(jobs(githubRed("unit (1)", "unit (2)"))).toEqual(["unit"]);
+    expect(jobs(githubRed("unit (1)", "gates"))).toEqual(["gates+unit"]);
+    expect(jobs(githubRed("gates"))).toEqual(["gates"]);
+    expect(jobs(system(redBounceMessage(1, "comando e log sono nei check della card.")))).toEqual([""]);
+  });
+
+  test("a later note that names no check keeps the red that did", () => {
+    const bare = system(redBounceMessage(1, "comando e log sono nei check della card."));
+    expect(rounds(start, system(formatChecksThreadSummary([bloat])), bare, ...requeue)).toEqual(["gate"]);
+  });
+
+  test("the send-back after a red main stays a red main", () => {
+    const bounce = system(redBounceMessage(1, "CI rossa") + "\n\nIl compito è un commit di correzione SOPRA main sul passo rosso.");
+    expect(rounds(start, delivery, status("review", "done"), bounce, status("done", "todo"), start)).toEqual(["main-ci"]);
+  });
+
   test("a red that went green inside the round is not the cause of the next one", () => {
-    expect(rounds(start, system(formatChecksThreadSummary([bloat])), system("Checks pre-review verdi."), system("Spostata da A a B: A non dà segni di vita da 9 minuti."), start)).toEqual(["restart"]);
+    expect(rounds(start, system(formatChecksThreadSummary([bloat])), system("Checks pre-review verdi."), delivery, system("Spostata da A a B: A non dà segni di vita da 9 minuti."), start)).toEqual(["restart"]);
   });
 
   test("a conflict is read from the status reason, and 'nessun conflitto' is not one", () => {
     expect(rounds(start, status("in_progress", "review"), status("review", "in_progress", "system", "il land ha fatto conflitto con main"))).toEqual(["conflict"]);
-    expect(rounds(start, system("fusione pulita, nessun conflitto"), start)).toEqual(["unknown"]);
+    expect(rounds(start, delivery, system("fusione pulita, nessun conflitto"), start)).toEqual(["unknown"]);
   });
 });
 
@@ -74,6 +110,8 @@ describe("roundStats", () => {
     expect(s).toMatchObject({ cards: 2, firstPass: 1, meanRounds: 1.5, deliveredRedOnFastGates: ["twice"] });
     expect(s.byCause.review).toEqual({ rounds: 1, cards: 1 });
     expect(render(s)).toContain("al primo giro 1 (50%)");
+    card("ci", [start, githubRed("unit (1)", "gates"), ...requeue], "abcdef1");
+    expect(render(roundStats(db, { limit: 100 }))).toContain("| check rosso in CI, job gates+unit | 1 | 50% | 1 |");
     expect(roundStats(db, { limit: 100, createdAfter: "2026-06-01" }).cards).toBe(0);
   });
 
