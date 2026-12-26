@@ -4,6 +4,9 @@
 
 pub(in crate::wire) mod alerts;
 mod governor;
+
+pub(crate) use governor::{record_frozen_tree, release_frozen_tree, start_times};
+pub(crate) use machine::Descendants;
 pub(in crate::wire) mod host;
 mod machine;
 mod routes;

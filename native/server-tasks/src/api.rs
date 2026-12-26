@@ -791,6 +791,11 @@ pub fn machine_turns_full_reason() -> String {
     format!("Il {} è pieno: troppi turni al lavoro insieme. Riparte appena si libera un posto, o passa a un'altra macchina.", machine_noun()) // allow-italian: task queue reason
 }
 
+/// `MACHINE_HOT`: the same wait while the computer is hot.
+pub fn machine_hot_reason() -> String {
+    format!("Il {} è molto carico: la card aspetta che scenda e riparte da sola, o passa a un'altra macchina.", machine_noun()) // allow-italian: task queue reason
+}
+
 fn machine_noun() -> &'static str {
     if cfg!(target_os = "macos") {
         "Mac"
@@ -801,7 +806,9 @@ fn machine_noun() -> &'static str {
 
 /// The card says which machine is full (`withMachine`).
 pub(crate) fn with_machine(mut block: Value) -> Value {
-    if block["reason"].as_str() == Some(machine_turns_full_reason().as_str()) {
+    if block["reason"].as_str() == Some(machine_hot_reason().as_str()) {
+        block["heat"] = true.into();
+    } else if block["reason"].as_str() == Some(machine_turns_full_reason().as_str()) {
         block["machine"] = machine_noun().into();
     }
     block

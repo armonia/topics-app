@@ -1,0 +1,90 @@
+{
+ "GET a calm computer": {
+  "request": "GET /api/machine/heat",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "cause": null,
+   "level": 0,
+   "machine": "string",
+   "ownerName": null,
+   "paused": [],
+   "resumeAt": null,
+   "signal": null,
+   "since": null,
+   "stuckSince": null,
+   "waiting": []
+  }
+ },
+ "POST a choice from no person": {
+  "request": "POST /api/machine/heat/choice",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "person_only",
+   "error": "choosing what to pause for load is a control on the agents: only the person can do it, from the Topics app. A request carrying an agent credential is refused"
+  }
+ },
+ "POST a choice that is neither": {
+  "request": "POST /api/machine/heat/choice",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "choice must be pause or leave"
+  }
+ },
+ "POST leave, with nothing to leave": {
+  "request": "POST /api/machine/heat/choice",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": false
+  }
+ },
+ "POST resume from no person": {
+  "request": "POST /api/machine/heat/resume",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "person_only",
+   "error": "resuming work held for load is a control on the agents: only the person can do it, from the Topics app. A request carrying an agent credential is refused"
+  }
+ },
+ "POST resume without a session": {
+  "request": "POST /api/machine/heat/resume",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "sessionKey required"
+  }
+ },
+ "POST resume a session nobody holds": {
+  "request": "POST /api/machine/heat/resume",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ }
+}

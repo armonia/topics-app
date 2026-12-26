@@ -150,16 +150,10 @@ impl Governed {
     pub(super) fn new(app: &Arc<App>) -> Self {
         Self { app: Arc::downgrade(app) }
     }
-
-    fn with_ledger<T>(&self, step: impl FnOnce(&mut SwapFreezeLedger<FileLedgerIo<fn(&str)>>) -> T) -> Result<T, String> {
-        let app = self.app.upgrade().ok_or("the server is closing")?;
-        let ledger = app.services.find::<SwapLedger>().ok_or("not wired: the swap freeze ledger")?;
-        Ok(ledger.with(&app, step))
-    }
 }
 
 /// `readStartTimes`: `ps -o lstart=` of each pid.
-fn start_times(pids: &[i64]) -> Option<HashMap<i64, String>> {
+pub(crate) fn start_times(pids: &[i64]) -> Option<HashMap<i64, String>> {
     let list = pids.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
     let answer = capture_with_deadline(&["/bin/ps", "-o", "pid=,lstart=", "-p", &list], 4_000, &[("LC_ALL", "C")])?;
     Some(parse_start_times(&answer.text))
@@ -243,24 +237,8 @@ impl GovernorHost for Governed {
     }
 
     fn record(&self, id: &str, pid: i32) -> Result<(), String> {
-        let mut pids = vec![i64::from(pid)];
-        pids.extend(Descendants.descendants(pid).into_iter().map(i64::from));
-        let starts = start_times(&pids).unwrap_or_default();
-        let Some(root_start) = starts.get(&i64::from(pid)).cloned() else { return Err(format!("no identity for pid {pid}")) };
-        let tree_id = format!("governor:{id}");
-        let batch = LedgerBatch {
-            groups: vec![(i64::from(pid), root_start.clone())],
-            pids: pids.iter().filter_map(|p| starts.get(p).map(|s| LedgerPidRef { pid: *p, lstart: s.clone() })).collect(),
-        };
-        self.with_ledger(|ledger| {
-            ledger.begin(LedgerTree {
-                tree_id: tree_id.clone(),
-                session_key: tree_id.clone(),
-                frozen_at: js::now_ms() as f64,
-                root: LedgerPidRef { pid: i64::from(pid), lstart: root_start },
-            });
-            ledger.add_batch(&tree_id, &batch)
-        })?
+        let app = self.app.upgrade().ok_or("the server is closing")?;
+        record_frozen_tree(&app, &format!("governor:{id}"), pid)
     }
 
     fn work_frozen(&self, task_id: &str, pid: i32) {
@@ -276,9 +254,42 @@ impl GovernorHost for Governed {
     }
 
     fn release(&self, id: &str) {
-        if let Err(error) = self.with_ledger(|ledger| ledger.release(&format!("governor:{id}"))) {
-            eprintln!("[budget] ledger not released: {error}");
+        match self.app.upgrade() {
+            Some(app) => release_frozen_tree(&app, &format!("governor:{id}")),
+            None => eprintln!("[budget] ledger not released: the server is closing"),
         }
+    }
+}
+
+fn with_ledger<T>(app: &App, step: impl FnOnce(&mut SwapFreezeLedger<FileLedgerIo<fn(&str)>>) -> T) -> Result<T, String> {
+    let ledger = app.services.find::<SwapLedger>().ok_or("not wired: the swap freeze ledger")?;
+    Ok(ledger.with(app, step))
+}
+
+/// Writes a tree down before it is stopped, so that a boot can thaw it.
+pub(crate) fn record_frozen_tree(app: &App, tree_id: &str, pid: i32) -> Result<(), String> {
+    let mut pids = vec![i64::from(pid)];
+    pids.extend(Descendants.descendants(pid).into_iter().map(i64::from));
+    let starts = start_times(&pids).unwrap_or_default();
+    let Some(root_start) = starts.get(&i64::from(pid)).cloned() else { return Err(format!("no identity for pid {pid}")) };
+    let batch = LedgerBatch {
+        groups: vec![(i64::from(pid), root_start.clone())],
+        pids: pids.iter().filter_map(|p| starts.get(p).map(|s| LedgerPidRef { pid: *p, lstart: s.clone() })).collect(),
+    };
+    with_ledger(app, |ledger| {
+        ledger.begin(LedgerTree {
+            tree_id: tree_id.to_string(),
+            session_key: tree_id.to_string(),
+            frozen_at: js::now_ms() as f64,
+            root: LedgerPidRef { pid: i64::from(pid), lstart: root_start },
+        });
+        ledger.add_batch(tree_id, &batch)
+    })?
+}
+
+pub(crate) fn release_frozen_tree(app: &App, tree_id: &str) {
+    if let Err(error) = with_ledger(app, |ledger| ledger.release(tree_id)) {
+        eprintln!("[freeze] ledger not released: {error}");
     }
 }
 

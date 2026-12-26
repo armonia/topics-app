@@ -7,7 +7,7 @@ use topics_server_core::Ctx;
 
 use crate::App;
 
-pub(super) mod money;
+pub(in crate::wire) mod money;
 pub(in crate::wire) mod schedule;
 pub(super) use schedule::test_advance;
 

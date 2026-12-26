@@ -514,6 +514,7 @@ impl Engine {
             }
         };
         self.bind_run_session(task_id, run_id, &session_key);
+        self.release_heat_place(task_id, &session_key);
         if delegated {
             deadline = self.begin_delegated(&task, "dispatch", Some(&session_key))?;
         }

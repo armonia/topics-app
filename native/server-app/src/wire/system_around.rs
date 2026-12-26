@@ -54,9 +54,11 @@ mod forecast;
 mod forecast_cards;
 mod forecast_math;
 mod health;
+mod heat;
 mod reads;
 mod jobs;
 mod status;
+pub(crate) use heat::level as heat_level;
 pub(crate) use jobs::{Freezer, SwapLedger};
 
 /// The armed Discord presence, absent where it is not. A round may be holding it
@@ -418,6 +420,7 @@ pub fn install(app: &Arc<App>) {
     app.services.put(Arc::new(ModelTokens::new(installation.state_dir.clone())));
     app.services.put(Arc::new(installation));
     jobs::install(app);
+    heat::install(app);
 }
 
 // ---- routes ----
@@ -667,6 +670,7 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
     router
         .route("/public/profile/{*token}", get(move |ctx: Ctx, method: Method, uri: Uri| profile_route(profile.clone(), ctx, method, uri)))
         .merge(jobs::router(app))
+        .merge(heat::router(app))
         .merge(status::router(app))
         .merge(bridge::router(app))
         .merge(health::router(app))
@@ -723,6 +727,7 @@ pub fn start(app: &Arc<App>) {
     start_model_proxy(app);
     reads::start(app);
     jobs::start(app);
+    heat::start(app);
     forecast::start(app);
 }
 

@@ -68,6 +68,10 @@ pub trait TurnCeilingHost: Send + Sync {
     fn active_sessions(&self) -> Vec<String>;
     /// 1-minute load divided by the cores; `None` when not measured (never blocks).
     fn load_per_core(&self) -> Option<f64>;
+    /// Why the machine is too hot for self-started turns (`machine-heat.ts`).
+    fn heat(&self) -> Option<String> {
+        None
+    }
     /// A session entered or left the line.
     fn on_queued(&self, _session_key: &str, _queued: bool) {}
 }
@@ -117,6 +121,9 @@ impl TurnCeiling {
     fn full_of(&self, taken: usize) -> Option<String> {
         if taken == 0 {
             return None;
+        }
+        if let Some(hot) = self.host.heat() {
+            return Some(hot);
         }
         if taken >= self.config.max_active {
             return Some(format!("{taken} turns already working (ceiling {})", self.config.max_active));
@@ -199,6 +206,22 @@ impl TurnCeiling {
 
     pub fn is_queued(&self, session_key: &str) -> bool {
         self.state().line.iter().any(|w| w.session_key == session_key)
+    }
+
+    /// A person asked: this session starts now, over the ceiling or not.
+    pub fn release(&self, session_key: &str) {
+        let went = {
+            let mut state = self.state();
+            self.grant(&mut state, session_key);
+            let now = self.host.now_ms();
+            state.waited.insert(session_key.to_string(), now);
+            let at = state.line.iter().position(|w| w.session_key == session_key);
+            at.and_then(|at| state.line.remove(at)).map(|w| w.went)
+        };
+        if let Some(went) = went {
+            self.host.on_queued(session_key, false);
+            let _ = went.send(true);
+        }
     }
 
     /// Looks at the line again (a turn closed, the load moved).

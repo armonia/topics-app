@@ -388,8 +388,26 @@ Il motivo di ogni tentativo è nel thread, in fondo.", // allow-italian: user-fa
         let resource_floor = floor_now.get("reason").and_then(Value::as_str).map(str::to_string);
         let day_spend_block = if resource_floor.is_some() { None } else { self.spend_day_block() };
         // The turn ceiling counts chats too, so a new card waits for them as well.
-        let pressure = if resource_floor.is_some() || day_spend_block.is_some() { None } else { self.pressure_block().or_else(|| self.ports.machine_turns_full()) };
+        let pressure = if resource_floor.is_some() || day_spend_block.is_some() { None } else { self.pressure_block().or_else(|| self.ports.machine_hot()).or_else(|| self.ports.machine_turns_full()) };
         let floor_block = resource_floor.clone().or_else(|| day_spend_block.clone()).or_else(|| pressure.clone()).filter(|b| !b.is_empty());
+        // The heat's wait has a ceiling: it starts here for every card the heat holds.
+        let hot = self.ports.machine_hot();
+        {
+            let now = self.clock();
+            let held_by_heat: Vec<String> = if hot.is_some() && pressure == hot {
+                todos.iter().filter(|t| !self.is_remote_task(t)).map(|t| t.id().to_string()).collect()
+            } else {
+                Vec::new()
+            };
+            let mut shared = self.core.shared.borrow_mut();
+            if hot.is_none() {
+                shared.heat_gate.cooled();
+            }
+            for id in &held_by_heat {
+                shared.heat_gate.note(id, now);
+            }
+            shared.floor_block_now = floor_block.clone();
+        }
         let floor_note = self.ports.publish_dispatch_block(resource_floor.as_deref(), day_spend_block.as_deref(), pressure.as_deref());
         // The 120 s memory warm-up gets no thread line.
         let floor_kind = floor_now.get("kind").and_then(Value::as_str);

@@ -184,6 +184,11 @@ impl Freezer {
         .unwrap_or_default()
     }
 
+    /// The screen of one tree that is not an agent's command (`heat.rs`).
+    pub(crate) fn stoppable(&self, pid: i64) -> bool {
+        self.with(|freezer, world| freezer.stoppable(world, pid)).unwrap_or(false)
+    }
+
     /// One beat of the memory freezer. The freezer acts only after the check
     /// brake had nothing to interrupt; no brake runs in this server, so that is
     /// what it is told.

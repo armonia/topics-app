@@ -78,6 +78,11 @@ pub fn set_active_budget_governor(governor: Option<Arc<BudgetGovernor>>) {
     *lock(&ACTIVE) = governor;
 }
 
+/// What the CPU budget holds stopped now.
+pub fn active_frozen_ids() -> Vec<String> {
+    lock(&ACTIVE).as_ref().map_or_else(Vec::new, |g| g.frozen_ids())
+}
+
 pub fn active_frozen_count() -> usize {
     lock(&ACTIVE).as_ref().map_or(0, |g| g.frozen_count())
 }

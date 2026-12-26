@@ -146,6 +146,26 @@ impl<I: LedgerIo> SwapFreezeLedger<I> {
         Ok(())
     }
 
+    /// The processes moved to the efficiency cores, written before the move.
+    pub fn slowed(&self) -> Vec<LedgerPidRef> {
+        self.state["slowed"].as_array().map_or_else(Vec::new, |list| list.iter().filter_map(read_ref).collect())
+    }
+
+    pub fn slow(&mut self, process: &LedgerPidRef) {
+        let list = self.list("slowed");
+        list.retain(|p| p["pid"].as_i64() != Some(process.pid));
+        list.push(ref_json(process));
+        self.flush();
+    }
+
+    pub fn unslow(&mut self, pid: i64) {
+        if !self.slowed().iter().any(|p| p.pid == pid) {
+            return;
+        }
+        self.list("slowed").retain(|p| p["pid"].as_i64() != Some(pid));
+        self.flush();
+    }
+
     pub fn release(&mut self, tree_id: &str) {
         self.list("active").retain(|t| t["treeId"].as_str() != Some(tree_id));
         self.flush();
