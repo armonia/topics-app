@@ -20,7 +20,7 @@ mod work_probe;
 pub use base_ref::*;
 pub use custody::{custody_ref_name, guard_branch_delete, worktree_has_uncommitted, BranchCustody, CUSTODY_REF_PREFIX};
 pub use finished::*;
-pub use integration::integration_branch;
+pub use integration::{integration_branch, landed_ref};
 pub use inventory::*;
 pub use node_checkout::*;
 pub use node_plant::*;

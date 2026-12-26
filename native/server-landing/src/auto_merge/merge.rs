@@ -73,7 +73,10 @@ impl Landing<'_> {
         let cwd = self.scratch(&[])?;
         let main = self.main.clone();
         let failed = format!("impossibile creare il worktree di land su '{main}'"); // allow-italian: shown on the card
-        self.in_scratch(&cwd, &[&cwd, &main], &failed, |land| {
+        // `worktree add <path> main` would CREATE a missing local main from origin's: detach instead.
+        let base = self.base.clone();
+        let at = if self.has_local_main { vec![cwd.as_str(), main.as_str()] } else { vec!["--detach", cwd.as_str(), base.as_str()] };
+        self.in_scratch(&cwd, &at, &failed, |land| {
             if let Some(stopped) = land.sync_base(&cwd)? {
                 return Ok(stopped);
             }
@@ -200,7 +203,7 @@ impl Landing<'_> {
 
     fn foreign_commits(&self, cwd: &str, isolated: bool) -> Answer<Stop> {
         let Some(mixed) = &self.mixed else { return Ok(None) };
-        let probe = Probe { ports: self.ports, repo: &self.repo, task_id: self.task_id, main: &self.main, branch: &self.branch };
+        let probe = Probe { ports: self.ports, repo: &self.repo, task_id: self.task_id, main: &self.main_ref, branch: &self.branch };
         let missing = if isolated { probe.not_on_main_isolated(cwd, mixed)? } else { probe.not_on_main(cwd, mixed)? };
         probe.refusal(cwd, mixed, missing)
     }
@@ -219,6 +222,15 @@ impl Landing<'_> {
             Some(pinned) => Some(pinned.clone()),
             None => self.ports.word(cwd, &["rev-parse", "--verify", &format!("{}^{{commit}}", self.branch)])?,
         };
+        // No local main: the repo merges by its own procedure, which may check
+        // more than GitHub does, so the board merges nothing, here or on GitHub.
+        if !self.has_local_main {
+            const SCRIPT: &str = "scripts/unisci-se-verde.sh";
+            let has_script = self.git(cwd, &["cat-file", "-e", &format!("{}:{SCRIPT}", self.base)])?.code == 0;
+            let named = if has_script { format!(" ({SCRIPT})") } else { String::new() };
+            let reason = format!("il checkout non ha '{}' in locale e '{}' porta commit che non sono su '{}': la board non unisce. Unisci la sua pull request con la procedura del repo{named}, poi premi di nuovo «Landa su main»", self.main, self.branch, self.base); // allow-italian: shown on the card
+            return Ok(Handed::Refused(AutoMergeResult::skipped(LandSkipCode::PullRequestWaitingCi, reason)));
+        }
         if let Some(tip) = tip {
             // GitHub writes that merge commit, so the pre-push hook is asked about its message first.
             let refused = self.ports.messages.refused(cwd, &tip, &self.merge_message).unwrap_or(true);

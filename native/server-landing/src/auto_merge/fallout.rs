@@ -65,6 +65,7 @@ pub fn land_fallout(code: Option<Code>, context: &FalloutContext) -> LandFallout
         Code::DirtyOverlap => review("il checkout condiviso ha modifiche non committate a file che il land cambia e che non si fondono: il lavoro è salvato in un ref"), // allow-italian: the card's history
         Code::UntrackedCollision => review("il checkout condiviso ha un file non tracciato dove la card ne aggiunge uno"), // allow-italian: the card's history
         Code::WorktreeAddFailed => review("il worktree su cui atterrare non si è potuto creare"), // allow-italian: the card's history
+        Code::MainMissing => review("il ramo principale non esiste né in locale né su origin"), // allow-italian: the card's history
         Code::BaseDiverged => review("origin/main non si fonde col main locale: va riconciliato a mano prima del land"), // allow-italian: the card's history
         Code::RealignBlocked => review("il ramo è indietro su main e il riallineamento non si è potuto provare"), // allow-italian: the card's history
         Code::RealignNeeded => review("il ramo è indietro su main: l'atterraggio automatico non lo riallinea"), // allow-italian: the card's history

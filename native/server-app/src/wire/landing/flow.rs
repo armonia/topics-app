@@ -419,7 +419,7 @@ impl FlowHost for Host {
     }
     fn confirm_landed_on_main(&self, repo: &str, commit: &str) -> Option<Result<Option<bool>, String>> {
         let repo = Path::new(repo);
-        Some(Ok(trees::commit_is_ancestor(repo, commit, &trees::integration_branch(repo))))
+        Some(Ok(trees::commit_is_ancestor(repo, commit, &trees::landed_ref(repo))))
     }
     fn already_landed_proof(&self, repo: &str, task_id: &str, commit: &str) -> Option<Result<Option<String>, String>> {
         let at = Path::new(repo);

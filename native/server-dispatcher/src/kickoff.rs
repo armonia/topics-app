@@ -229,7 +229,7 @@ pub fn render_fanout_kickoff(task: &Task, facts: &KickoffFacts, idx: u32, total:
     say(&format!("- Do NOT create subtasks and do NOT rename the task: the board is ONE and shared between the {total} attempts \u{2014} you would get {total} copies of everything."));
     say("- Do NOT write in the task thread (it is shared): your report is the LAST message of this turn, and that is what goes into the comparison.");
     say("- COMMIT everything on your branch before you finish: an attempt with uncommitted work counts as 'no changes' and is discarded.");
-    say("- DO NOT TOUCH main: no push, no merge TOWARDS main \u{2014} landing is a human decision. Rebasing YOUR branch onto the trunk (`git rebase main` \u{2014} the LOCAL main, which is where the land merges and into which the land brings `origin/main` by itself) is allowed instead, and it is the right move when the land says your commits collide \u{2014} the rebase onto the UPDATED main, not a merge of main into the branch.");
+    say("- DO NOT TOUCH main: no push, no merge TOWARDS main \u{2014} landing is a human decision. Rebasing YOUR branch onto the trunk (`git rebase main` \u{2014} the LOCAL main, which is where the land merges and into which the land brings `origin/main` by itself; in a repo with no local `main`, rebase onto `origin/main`) is allowed instead, and it is the right move when the land says your commits collide \u{2014} the rebase onto the UPDATED main, not a merge of main into the branch.");
     if js_trim(&facts.kickoff_rules).is_empty() {
         say(&format!("- {}", board(facts, "genericGatesRule")));
     }
