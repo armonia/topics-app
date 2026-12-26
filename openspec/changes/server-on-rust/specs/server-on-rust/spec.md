@@ -134,3 +134,23 @@ already marked as a node SHALL follow the guest rules while it belongs to a gues
 - **GIVEN** a caller going through the front
 - **WHEN** it asks what only the front may ask of Bun
 - **THEN** it SHALL not be answered with it
+
+### Requirement: RUSTSRV-05 - The server without Bun answers the app's readings as Bun does
+
+The server started without Bun SHALL answer the system, usage and dispatch
+readings with the status and the fields Bun answers, and SHALL answer 404 for a
+path that neither server serves.
+
+#### Scenario: a reading the app asks for at every screen
+- **GIVEN** the server started without Bun
+- **WHEN** the app reads the system status, the quota rate or the memory queue
+- **THEN** the answer SHALL be 200 with the fields Bun sends
+
+#### Scenario: a path nobody serves
+- **WHEN** a caller asks for a path that Bun does not serve
+- **THEN** the server SHALL answer 404 and not 501
+
+#### Scenario: a chat renamed by a person
+- **GIVEN** a chat whose name the app chose
+- **WHEN** a person renames it and a proposed name arrives later
+- **THEN** the person's name SHALL stay and the mark of a chosen name SHALL be gone

@@ -573,6 +573,11 @@ impl Provider for MuseProvider {
         Some(models::default_model(configured.as_deref(), &self.catalog()))
     }
 
+    // An engine that declares windows says so even when it has none, as Bun does.
+    fn declared_context_windows(&self) -> Option<serde_json::Value> {
+        Some(crate::api::windows_value(self.model_context_windows()))
+    }
+
     fn model_context_windows(&self) -> BTreeMap<String, f64> {
         models::context_windows(&self.catalog())
     }

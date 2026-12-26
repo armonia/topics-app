@@ -171,6 +171,12 @@ jobs:
 
       # How much of the contract the server answers without Bun. A measure while the areas are
       # being wired, not a gate: it becomes one when the count reaches the whole contract.
+      - name: Readings the app asks for, without Bun
+        if: matrix.part == 'without-bun' && !cancelled()
+        run: |
+          TOPICS_CONTRACT_SERVER_CMD="[\"env\",\"TOPICS_RUST_SOLO=1\",\"$PWD/bin/topics-server-rs\"]" \
+            bun test ./tests/contract/parity.test.ts --timeout 60000
+
       - name: Contract without Bun, by slice
         if: matrix.part == 'without-bun' && !cancelled()
         run: |

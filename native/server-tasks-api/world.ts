@@ -12,6 +12,7 @@ import { createTaskService, commentAsksHuman, isLandActionLabel, isPublishAction
 import { createTaskAttemptStore } from "../../server/services/task-attempts";
 import { makeSheetWriter } from "../../server/services/delivery-sheet";
 import { branchAheadOfMain } from "../../server/services/own-branch";
+import { machinePayment } from "../../server/providers/machine-payment";
 import { resolveBoardPath } from "../../server/lib/board-alias";
 import { capMode, budgetShare, hasCodeToLand, isLandedWork, isThreadSpeech, pendingQuestion, pressedADeadQuickReply, ciEvidenceNamesAJob, TASK_STATUSES, NOTE_ARCHIVED_BY_HUMAN, NOTE_STOPPED_BY_HUMAN, NOTE_UNQUEUED_BY_HUMAN, PARKED_STOPPED, PARKED_WAITED_OUT } from "../../shared/board";
 import { formatAttemptStat } from "../../shared/task-attempt";
@@ -188,6 +189,7 @@ export function ports(world: World): (name: string, args: any[]) => unknown {
     svc_set_checks_mem_floor_gb: (gb) => svc.setChecksMemFloorGB(gb),
     svc_get_spend_caps: () => svc.getSpendCaps(),
     svc_agent_spend: () => svc.agentSpend(),
+    machine_payment: () => machinePayment(),
     svc_set_spend_caps: (patch) => svc.setSpendCaps(patch),
     svc_get_board_settings: (id) => svc.getBoardSettings(id),
     svc_update_board_settings: (id, patch) => svc.updateBoardSettings(id, patch),

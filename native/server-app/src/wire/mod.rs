@@ -141,7 +141,6 @@ pub fn start(app: &Arc<App>) {
     attention::start(app);
     browser::start(app);
     browser_api::start(app);
-    capacity::start(app);
     chat::start(app);
     chat_api::start(app);
     chat_around::start(app);
@@ -149,6 +148,8 @@ pub fn start(app: &Arc<App>) {
     context::start(app);
     db::start(app);
     dispatcher::start(app);
+    // After the dispatcher: the first memory beat records how many cards it has at work.
+    capacity::start(app);
     files::start(app);
     fleet::start(app);
     free_router::start(app);
