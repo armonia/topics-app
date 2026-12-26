@@ -56,6 +56,22 @@ impl Flow {
         Ok(card)
     }
 
+    /// The host is asked again a moment before the merge, ahead of the recheck:
+    /// nothing is noted as landed alone over its refusal.
+    fn refusing_recheck(self: &Arc<Self>, task_id: &str, recheck: BeforeMerge) -> BeforeMerge {
+        let (flow, task) = (Arc::downgrade(self), task_id.to_owned());
+        Arc::new(move |sha: Option<&str>| {
+            let Some(flow) = flow.upgrade() else { return Ok(Some("the router is gone".to_owned())) };
+            if let Some(why) = flow.ports.host.land_refusal(&task) {
+                if let Some(lander) = flow.auto_lander() {
+                    lander.forget(&task);
+                }
+                return Ok(Some(why));
+            }
+            recheck(sha)
+        })
+    }
+
     pub(super) fn wire_auto_lander(self: &Arc<Self>) {
         let deps = Arc::new(Wired(Arc::downgrade(self)));
         let lander = AutoLander::new(deps, self.ports.thread_rules.clone(), Arc::new(LandStall::new(Some(3), None)), self.options.auto_land);
@@ -85,8 +101,14 @@ impl AutoLandDeps for Wired {
         self.flow()?.auto_land_board(project_id).map_err(Thrown)
     }
     fn land(&self, project_id: &str, task_id: &str, recheck: BeforeMerge) -> Answer<()> {
+        let flow = self.flow()?;
+        if let Some(why) = flow.ports.host.land_refusal(task_id) {
+            flow.log(&format!("[auto-land] {task_id}: {why}"));
+            return Ok(());
+        }
+        let recheck = flow.refusing_recheck(task_id, recheck);
         let opts = LandRunOpts { no_realign: true, recheck: Some(recheck), ..LandRunOpts::default() };
-        self.flow()?.enqueue_land(project_id, task_id, opts);
+        flow.enqueue_land(project_id, task_id, opts);
         Ok(())
     }
     fn note(&self, task_id: &str, note: &str) -> Answer<()> {

@@ -97,7 +97,7 @@ impl Sweep<'_> {
     }
 
     fn slim_kept(&mut self, wt: &GcWorktree, status: Option<TaskStatus>, archived: bool, present: bool) {
-        if !present || !should_slim_on_keep(status, archived) {
+        if !self.host.can_slim() || !present || !should_slim_on_keep(status, archived) {
             return;
         }
         match self.host.slim(wt) {

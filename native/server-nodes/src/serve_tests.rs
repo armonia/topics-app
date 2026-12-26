@@ -305,6 +305,11 @@ async fn letting_the_cleanup_remove_needs_the_person() {
     let ask = json!({ "gcMode": "remove" });
     let (status, body, _) = send(&nodes, "PUT", "/api/nodes/worktree-policy", ask, owner(), &[]).await;
     assert_eq!((status, body["error"].as_str()), (403, Some("letting the cleanup remove worktrees")), "{body}");
+    // Clearing a `list` falls back to the default, which removes: the preview
+    // says so, and the write needs the same signature.
+    let (status, body, _) = send(&nodes, "PUT", "/api/nodes/worktree-policy", json!({ "gcMode": "saved", "dryRun": true }), owner(), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    assert!(body["gcModeLoosens"].is_boolean(), "{body}");
     // Back to `list` is free: it reaches the write.
     let (status, _, _) = send(&nodes, "PUT", "/api/nodes/worktree-policy", json!({ "gcMode": "list" }), owner(), &[]).await;
     assert_eq!(status, 501);

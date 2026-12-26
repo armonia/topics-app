@@ -1,8 +1,10 @@
 //! Cleanup: what may be removed, and in which order it is made safe first.
 
+mod announce;
 mod decide;
 pub mod disk;
 pub mod driver;
+mod gate;
 mod gc_mode;
 mod head_status;
 mod holders;
@@ -22,6 +24,7 @@ mod root_gc;
 mod root_pass;
 mod runner;
 mod salvage;
+mod saved;
 mod scratch;
 mod session_reap;
 mod slim;
@@ -29,7 +32,9 @@ pub mod stand_in;
 mod summary;
 mod sweep;
 
+pub use announce::*;
 pub use decide::*;
+pub use gate::*;
 pub use gc_mode::*;
 pub use head_status::{head_holds_commits_off_branch, head_is_on_branch, head_status_of_checkout, other_branch_off_main};
 pub use holders::{LIVE_SESSION_REASON, PROCESS_INSIDE_REASON};
@@ -49,6 +54,7 @@ pub use root_gc::*;
 pub use root_pass::*;
 pub use runner::{GcRunSummary, GcRunner, GC_BOOT_DELAY, GC_INTERVAL};
 pub use salvage::*;
+pub use saved::*;
 pub use scratch::*;
 pub use session_reap::*;
 pub use slim::*;

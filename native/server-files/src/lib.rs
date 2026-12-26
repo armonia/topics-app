@@ -28,6 +28,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 pub use files::invalidate_file_tree;
+pub use trash::{has_trash, move_to_trash, move_to_trash_dir};
 pub use git::{invalidate_status, refresh_status};
 use serde_json::{json, Value};
 

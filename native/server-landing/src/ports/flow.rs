@@ -274,6 +274,11 @@ pub trait FlowHost: Send + Sync {
         None
     }
     /// Turns open right now; `None`: nobody counts them here.
+    /// Why this host must not merge the card on its own, asked at the last look
+    /// before an automatic merge. `None`: nothing stands in the way.
+    fn land_refusal(&self, _task_id: &str) -> Option<String> {
+        None
+    }
     fn live_turns(&self, _inside_land: bool) -> Option<Result<u64, String>> {
         None
     }

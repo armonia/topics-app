@@ -9,10 +9,9 @@
 //! Cards are read and written through [`Board`] (`TaskService` on the one
 //! writer), the landing columns through `server-landing` (`landing::records`).
 //!
-//! In the registry: [`ReviewHost`], [`ChecksGate`], [`Previews`], [`ChatWiring`],
-//! [`PreviewTexts`] and `PrWaits`. Not there on purpose: `CiPhase` (no resume: a
-//! card sent back from it would have no agent; [`ci_run`] builds one for the
-//! watch of main alone) and `ReviewSweep` (no checks round can be started).
+//! In the registry: [`ReviewHost`], [`ChecksGate`], the checks `Brakes`,
+//! [`ReviewSweep`], `CiPhase` (no card is entered in it, see `landing::flow`),
+//! [`Previews`], [`ChatWiring`], [`PreviewTexts`] and `PrWaits`.
 //!
 //! No route: every route that reaches this crate is in the router of
 //! `server-tasks-api` (card land, preview, checks) or `server-chat-api`
@@ -32,6 +31,9 @@ use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use topics_server_system_around::processes::tcp_watch::{has_visitor, read_tcp_table};
 use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
+use topics_server_dispatcher::api::{Dispatch, Resume};
+use topics_server_dispatcher::engine::Handle;
+use topics_server_landing::ports::flow::{ChecksLeg as LandingLeg, Interrupt};
 use topics_server_core::{Caller, Ctx, Db, Role};
 use topics_server_attention::post::waits::wake::{ChatWakeTarget, Wake as ChatWake};
 use topics_server_fleet::primary::role::PrimaryRole;
@@ -68,6 +70,7 @@ pub(crate) type Previews = preview_api::PreviewManager<ReviewHost>;
 pub(crate) type ChatWiring = preview_api::ChatPreviewWiring<ReviewHost, ReviewHost>;
 pub(crate) type PreviewTexts = evidence_api::TopicPreviews<ReviewHost>;
 pub(crate) type ChecksGate = checks_api::ChecksGate;
+pub(crate) type ReviewSweep = checks_api::ReviewSweep;
 
 const KILL_GRACE: Duration = Duration::from_secs(5);
 const ORPHAN_SWEEP_DELAY: Duration = Duration::from_secs(10);
@@ -183,7 +186,16 @@ impl ReviewHost {
 
     /// The CI phase, once somebody puts it in the registry.
     fn phase(&self) -> Result<Arc<ci_api::CiPhase>, String> {
-        self.find::<ci_api::CiPhase>().ok_or_else(|| not_wired("server-review::CiPhase (needs server-dispatcher resume: a card sent back would have no agent)"))
+        let phase = self.find::<ci_api::CiPhase>().ok_or_else(|| not_wired("server-review::CiPhase"))?;
+        // A card sent back with no dispatcher to resume it would have nobody on it.
+        self.dispatcher().map(|_| phase)
+    }
+
+    /// The dispatcher that can put a card's agent back to work. A quiet copy has
+    /// one that works no card.
+    fn dispatcher(&self) -> Result<Arc<Handle>, String> {
+        let quiet = quiet_mode::is_quiet_mode(&topics_server_shared::api::process_env());
+        self.find::<Handle>().filter(|_| !quiet).ok_or_else(|| not_wired("server-dispatcher::TaskDispatcher (none in the registry)"))
     }
 
     /// One write of the board, from a synchronous port.
@@ -268,8 +280,9 @@ impl ReviewHost {
     }
 }
 
-/// The one git question `own_changes_between` of `server-tasks-api` asks of its ports.
-fn git_ports(db: Db) -> topics_server_tasks_api::Forward<impl Fn(&str, Vec<Value>) -> topics_server_tasks_api::Answer + Send + Sync> {
+/// The git questions `own_changes_between` and the own files of a branch
+/// (`server-tasks-api`) ask of their ports.
+pub(super) fn git_ports(db: Db) -> topics_server_tasks_api::Forward<impl Fn(&str, Vec<Value>) -> topics_server_tasks_api::Answer + Send + Sync> {
     let call = |name: &str, args: Vec<Value>| match name {
         "constants" => Ok(json!({ "SPAWN_TIMEOUT": { "write": 120_000 } })),
         "run_git" => {
@@ -279,6 +292,17 @@ fn git_ports(db: Db) -> topics_server_tasks_api::Forward<impl Fn(&str, Vec<Value
             let ms = args.get(2).and_then(Value::as_u64).unwrap_or(120_000);
             let out = topics_server_worktrees::api::run_git(Path::new(&text(args.first())), &words, Vec::new(), Duration::from_millis(ms));
             Ok(json!({ "code": out.code, "stdout": out.stdout, "stderr": out.stderr }))
+        }
+        "list_own_commits" => {
+            let text = |i: usize| args.get(i).and_then(Value::as_str).unwrap_or_default().to_string();
+            let main = text(2);
+            let options = topics_server_worktrees::api::OwnCommitsOptions { main_ref: &main, ..Default::default() };
+            Ok(json!(topics_server_worktrees::api::list_own_commits(Path::new(&text(0)), &text(1), &options)))
+        }
+        "merge_name_status" => {
+            let outputs: Vec<&str> = args.first().and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+            let files = topics_server_worktrees::api::merge_name_status(&outputs);
+            Ok(Value::Array(files.iter().map(|f| json!({ "path": f.path, "added": f.added })).collect()))
         }
         other => Err(topics_server_tasks_api::PortError::new(not_wired(other))),
     };
@@ -519,8 +543,15 @@ impl cp::ChecksLights for ReviewHost {
     fn announce(&self, task_id: &str) {
         self.tell(task_id);
     }
+    /// The round is gone: only the remembered delivery can start another one.
     fn resume(&self, task_id: &str) {
-        eprintln!("[review] resume {task_id}: {}", not_wired("server-landing::LandingDesk::settle_delivery"));
+        let done = match self.find::<LandingDesk>() {
+            Some(desk) => desk.settle_delivery(task_id),
+            None => refuse("server-landing::LandingDesk"),
+        };
+        if let Err(error) = done {
+            eprintln!("[review] resume {task_id}: {error}");
+        }
     }
     fn warn(&self, line: &str) {
         eprintln!("{line}");
@@ -579,11 +610,26 @@ fn sweep_task(db: &Connection, id: &str) -> rusqlite::Result<Option<cp::SweepTas
 }
 
 impl cp::ReviewDesk for ReviewHost {
-    fn run_checks_gate(&self, _task_id: &str, _project_id: &str, _leg_ms: i64, _first: bool) -> cp::BoxFuture<Result<topics_server_review::api::checks::ChecksLeg, String>> {
-        Box::pin(async { refuse("server-landing::LandingDesk::run_checks_gate") })
+    fn run_checks_gate(&self, task_id: &str, project_id: &str, leg_ms: i64, first: bool) -> cp::BoxFuture<Result<checks_api::ChecksLeg, String>> {
+        let (host, task, project) = (self.clone(), task_id.to_string(), project_id.to_string());
+        Box::pin(async move {
+            let leg_ms = u64::try_from(leg_ms).unwrap_or(0);
+            let leg = host.desk(move |desk| desk.run_checks_gate(&task, &project, leg_ms, first)).await??;
+            Ok(match leg {
+                None => checks_api::ChecksLeg::Nothing,
+                Some(LandingLeg::Pending) => checks_api::ChecksLeg::Pending,
+                Some(LandingLeg::Verdict(v)) => checks_api::ChecksLeg::Verdict(checks_api::ChecksVerdict { ok: v.ok, comment: v.comment }),
+                Some(LandingLeg::Interrupted(why)) => checks_api::ChecksLeg::Interrupted(match why {
+                    Some(Interrupt::Swap) => checks_api::InterruptReason::Swap,
+                    Some(Interrupt::Cancelled) => checks_api::InterruptReason::Cancelled,
+                    _ => checks_api::InterruptReason::Shutdown,
+                }),
+            })
+        })
     }
-    fn capture_delivery(&self, _task_id: &str) -> cp::BoxFuture<Result<(), String>> {
-        Box::pin(async { refuse("server-landing::LandingDesk::capture_delivery") })
+    fn capture_delivery(&self, task_id: &str) -> cp::BoxFuture<Result<(), String>> {
+        let (host, task) = (self.clone(), task_id.to_string());
+        Box::pin(async move { host.desk(move |desk| desk.capture_delivery(&task)).await? })
     }
     fn node_measure(&self, _task_id: &str) -> cp::BoxFuture<Result<(), String>> {
         Box::pin(async { refuse("server-landing::LandingDesk::measure_node_delivery") })
@@ -592,9 +638,19 @@ impl cp::ReviewDesk for ReviewHost {
         let (phase, project, task) = (self.phase(), project_id.to_string(), task_id.to_string());
         Box::pin(async move { phase?.bounce_red(&project, &task).await })
     }
+    /// A board with a CI phase enters no card in it here: the automatic land alone.
     fn after_delivery(&self, project_id: &str, task_id: &str) -> cp::BoxFuture<Result<(), String>> {
-        let (phase, project, task) = (self.phase(), project_id.to_string(), task_id.to_string());
-        Box::pin(async move { phase?.after_delivery(&project, &task).await })
+        let (host, project, task) = (self.clone(), project_id.to_string(), task_id.to_string());
+        Box::pin(async move {
+            let ci_mode = {
+                let project = project.clone();
+                host.desk(move |desk| desk.ci_mode(&project)).await??
+            };
+            if ci_mode != "off" {
+                return host.desk(move |desk| desk.try_auto_land(&project, &task)).await?;
+            }
+            host.phase()?.after_delivery(&project, &task).await
+        })
     }
     fn bounce_with_reason(&self, project_id: &str, task_id: &str, why: &str, no_outcome: bool) -> Result<bool, String> {
         let phase = self.phase()?;
@@ -881,20 +937,23 @@ impl Spawn for RunnerSpawn {
 impl ci::Lands for ReviewHost {
     /// The doors this host has. No dispatcher: nothing is resumed or launched.
     fn offers(&self) -> ci::Offers {
-        ci::Offers { integration_repo: true, merge_queue_mode: true, landed_by_pull_request: true, main_ci: true, files_between: true, dispatcher: false }
+        ci::Offers { integration_repo: true, merge_queue_mode: true, landed_by_pull_request: true, main_ci: true, files_between: true, dispatcher: true }
     }
-    // True: a card whose turn cannot be read is left alone.
-    asynk!(fn turn_is_live<'a>(&'z self, _task: &'a ci::Task) -> bool {
-        true
+    // A card whose turn cannot be read is left alone.
+    asynk!(fn turn_is_live<'a>(&'z self, task: &'a ci::Task) -> bool {
+        let id = task.id().to_string();
+        self.desk(move |desk| desk.turn_is_live(&id)).await.unwrap_or(true)
     });
     // The answer of `landDirect`: the ticket of the queued land, or why nothing was queued.
     asynk!(fn land_direct<'a, 'b, 'c>(&'z self, project_id: &'a str, task_id: &'b str, options: &'c ci::LandOptions) -> Value {
         let (project, task, force, automatic) = (project_id.to_string(), task_id.to_string(), options.force, options.recheck);
         let queued = self
             .desk(move |desk| {
-                // The automatic land carries its last look, which needs the open turns counted.
+                // The automatic land is asked of the lander, which takes its last
+                // look: never merged from here without it.
                 if automatic {
                     desk.try_auto_land(&project, &task)?;
+                    return Err("the automatic land is offered to the lander".to_string());
                 }
                 desk.land_direct(&project, &task, force, "")
             })
@@ -954,11 +1013,17 @@ impl ci::Lands for ReviewHost {
         let repo = self.desk(move |desk| desk.delivery_ref(&task_id).map(|found| found.repo_path)).await.ok().flatten()?;
         tokio::task::spawn_blocking(move || own_changes_between(&git_ports(db), &repo, &from, &to).ok().flatten()).await.ok().flatten()
     });
-    asynk!(fn resume<'a, 'b>(&'z self, _task_id: &'a str, _message: &'b str) -> ci::Got<()> {
-        refuse("server-dispatcher::TaskDispatcher::resume (no dispatcher in the registry)")
+    asynk!(fn resume<'a, 'b>(&'z self, task_id: &'a str, message: &'b str) -> ci::Got<()> {
+        let handle = self.dispatcher()?;
+        // Posted here, not awaited: the turn is the dispatcher's.
+        drop(Dispatch::resume(&*handle, task_id, message, Resume::default()));
+        Ok(())
     });
-    asynk!(fn enter_todo<'a, 'b>(&'z self, _project_id: &'a str, task_id: &'b str) -> () {
-        eprintln!("[review] enter todo {task_id}: {}", not_wired("server-dispatcher::TaskDispatcher::on_enter_todo (no dispatcher in the registry)"));
+    asynk!(fn enter_todo<'a, 'b>(&'z self, project_id: &'a str, task_id: &'b str) -> () {
+        match self.dispatcher() {
+            Ok(handle) => handle.on_enter_todo(project_id, task_id),
+            Err(error) => eprintln!("[review] enter todo {task_id}: {error}"),
+        }
     });
 }
 
@@ -1794,6 +1859,9 @@ pub fn install(app: &Arc<App>) {
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
     let lanes = checks_lanes(std::env::var("TOPICS_CHECKS_LANES").ok().as_deref(), cores);
     app.services.put(Arc::new(ChecksGate::new(Arc::new(host.clone()), lanes)));
+    app.services.put(checks_api::Brakes::new(Arc::new(host.clone())));
+    app.services.put(Arc::new(ReviewSweep::new(Arc::new(host.clone()), lanes)));
+    app.services.put(Arc::new(ci_run::ci_phase(&host)));
     let shared = Arc::new(host.clone());
     let reader = ci_api::GhPrReader { spawn: host.capped(), cwd: app.root.to_string_lossy().into_owned() };
     // The chat reads its open waits again at the next periodic reading of `wire/attention`.
@@ -1825,7 +1893,10 @@ pub fn router(_app: &Arc<App>) -> Router<Ctx> {
 }
 
 /// Said once at start: the watchers Bun arms for this area that stay off here.
-const NOT_ARMED: &str = "[review] not armed: review sweep (not wired: server-landing::LandingDesk::run_checks_gate, capture_delivery, measure_node_delivery, server-dispatcher resume, and so no CI phase); auto-land sweep (not wired: server-landing::LandingDesk::sweep_auto_land); periodic sweep of the checks lights (not wired: server-landing::LandingDesk::settle_delivery)";
+const NOT_ARMED: &str = "[review] not armed: the CI phase land (not wired: server-review::api::ci::Gh as server-landing::ports::GithubPulls), the measure of a node's delivery (not wired: server-worktrees::NodeCheckouts) and the memory floor of the checks (not wired: serverChecksMemoryFloor)";
+
+/// How often the `running` lights of rounds the gate no longer has are looked for.
+const LIGHTS_EVERY: Duration = Duration::from_secs(30);
 
 pub fn start(app: &Arc<App>) {
     static SAID: std::sync::Once = std::sync::Once::new();
@@ -1833,6 +1904,7 @@ pub fn start(app: &Arc<App>) {
     clear_dead_lights(app);
     arm_orphan_sweep(app, ORPHAN_SWEEP_DELAY);
     arm_idle_sweep(app);
+    arm_lights_sweep(app, &topics_server_shared::api::process_env(), LIGHTS_EVERY);
     if !quiet("pull request waits") {
         if let Some(waits) = app.services.find::<PrWaits>() {
             waits.start();
@@ -1867,6 +1939,27 @@ fn clear_dead_lights(app: &Arc<App>) {
         Ok(_) => {}
         Err(error) => eprintln!("[checks] boot pass on the 'running' lights failed: {error}"),
     }
+}
+
+/// `sweepStaleChecksLights`: a round that died with the process up, and the
+/// delivery it left. A restarted delivery runs commands: not on a quiet copy.
+fn arm_lights_sweep(app: &Arc<App>, env: &topics_server_shared::api::Env, every: Duration) -> Option<tokio::task::JoinHandle<()>> {
+    if quiet_mode::quiet_skip("checks lights sweep", env) {
+        return None;
+    }
+    let (host, gate) = (app.services.find::<ReviewHost>()?, app.services.find::<ChecksGate>()?);
+    Some(tokio::spawn(async move {
+        let mut beat = tokio::time::interval(every);
+        beat.tick().await;
+        loop {
+            beat.tick().await;
+            let (host, gate) = (host.clone(), gate.clone());
+            let swept = tokio::task::spawn_blocking(move || checks_api::sweep_stale_checks_lights(&*host, Some(&|id| gate.is_running(id))));
+            if let Err(error) = swept.await {
+                eprintln!("[checks] sweep of the lights failed: {error}");
+            }
+        }
+    }))
 }
 
 /// Previews nobody has opened for half an hour go to sleep until somebody does.
@@ -1997,8 +2090,9 @@ mod tests {
         assert!(app.services.find::<ChatWiring>().is_some());
         assert!(app.services.find::<PreviewTexts>().is_some());
         assert!(app.services.find::<PrWaits>().is_some());
-        // Not there: a card entered in it would never leave.
-        assert!(app.services.find::<ci_api::CiPhase>().is_none());
+        assert!(app.services.find::<ci_api::CiPhase>().is_some());
+        assert!(app.services.find::<checks_api::Brakes>().is_some());
+        assert!(app.services.find::<ReviewSweep>().is_some());
         assert!(app.services.find::<Previews>().unwrap().list_chats().is_empty());
     }
 
@@ -2009,7 +2103,8 @@ mod tests {
         let host = host(&app);
         let said = |e: String| assert!(e.starts_with("not wired: server-"), "{e}");
         said(ReviewDesk::bounce_red(&*host, "p", "t").await.unwrap_err());
-        said(Lands::try_auto_land(&*host, "p", "t").await.unwrap_err());
+        // The automatic land is wired: a card nobody can read is not landed.
+        assert_eq!(Lands::try_auto_land(&*host, "p", "t").await.unwrap_err(), "the card is unreadable");
         // No land was ever queued: there is none to wait for and none to report.
         assert!(Lands::when_landed(&*host, "t").await.is_none());
         assert!(Lands::land_status(&*host, "t").await.is_none());
@@ -2490,5 +2585,23 @@ mod tests {
     fn lanes_and_the_cap_of_chat_previews_read_as_in_bun() {
         assert_eq!((checks_lanes(None, 8), checks_lanes(None, 12), checks_lanes(Some("3.7"), 1), checks_lanes(Some("0"), 16)), (1, 2, 3, 2));
         assert_eq!((chat_preview_cap(None), chat_preview_cap(Some("5")), chat_preview_cap(Some("x"))), (2, 5, 2));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_light_nobody_runs_is_switched_off_again_and_not_on_a_quiet_copy() {
+        let folder = Folder::new("lights-again");
+        let app = app(&folder);
+        sql(&app, CARDS.into()).await;
+        let env = |quiet: &str| topics_server_shared::api::Env::from([("TOPICS_QUIET".to_string(), quiet.to_string())]);
+        assert!(arm_lights_sweep(&app, &env("1"), Duration::from_millis(20)).is_none());
+        let armed = arm_lights_sweep(&app, &env(""), Duration::from_millis(20)).expect("armed");
+        for _ in 0..200 {
+            if column(&app, "SELECT checks_state FROM tasks WHERE id = 't1'").as_deref() != Some("running") {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        armed.abort();
+        assert_ne!(column(&app, "SELECT checks_state FROM tasks WHERE id = 't1'").as_deref(), Some("running"));
     }
 }

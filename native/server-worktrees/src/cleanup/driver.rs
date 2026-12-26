@@ -83,7 +83,89 @@ impl SessionPorts for Scripted<'_> {
     }
 }
 
+/// The gate of a scripted round: `gate` says the mode, the road, the Trash, the
+/// processes and where the trace goes.
+fn scripted_gate(args: &Value, ports: &StandIn, db: &Db) -> CleanupGate {
+    let gate = &args["gate"];
+    let text = |key: &str| gate[key].as_str().map(str::to_owned);
+    let mode = match gate["mode"].as_str() {
+        Some("saved") => GcMode::Saved,
+        Some("remove") => GcMode::Remove,
+        _ => GcMode::List,
+    };
+    let trash: Option<TrashDoor> = match (text("trash"), text("trashRefuses")) {
+        (_, Some(why)) => Some(Arc::new(move |_: &Path| Err(why.clone()))),
+        (Some(into), None) => Some(Arc::new(move |path: &Path| topics_server_files::move_to_trash_dir(path, into.as_ref(), false))),
+        (None, None) => None,
+    };
+    let processes: Vec<(String, String)> = read(&gate["processes"]).unwrap_or_default();
+    let unread = text("processesUnread");
+    let own = ports.clone();
+    CleanupGate::new(GateOptions {
+        road: match gate["road"].as_str() {
+            Some("session-end") => CleanupRoad::SessionEnd,
+            Some("native-chat") => CleanupRoad::NativeChat,
+            Some("nightly") => CleanupRoad::Nightly,
+            _ => CleanupRoad::Gc,
+        },
+        mode: Box::new(move || mode),
+        held: Box::new(|| None),
+        db: args["db"].as_str().map(|_| db.clone()),
+        trash,
+        read_processes: Box::new(move || {
+            let all = || processes.iter().map(|(command, cwd)| ProcessCwd { command: command.clone(), cwd: cwd.clone() }).collect();
+            unread.clone().map_or_else(|| Ok(all()), Err)
+        }),
+        own_ignored: Box::new(move |path, repo| own.own_ignored(path, Some(repo))),
+        clock: topics_server_core::js::now_ms,
+        report_dir: text("reportDir").map(Into::into),
+    })
+}
+
+/// The mode, the notice and the words of the first round.
+fn modes(name: &str, args: &Value) -> Option<Value> {
+    let env = |k: &str| args["env"][k].as_str().map(str::to_owned);
+    let dir = Path::new(args["dir"].as_str().unwrap_or_default());
+    let now = args["now"].as_i64().unwrap_or(0);
+    let chosen = |key: &str| resolve_worktree_gc_mode(args[key].as_str(), &env);
+    Some(match name {
+        "resolveWorktreeGcMode" => json!(chosen("setting").as_str()),
+        "worktreeGcModeLoosens" => json!(worktree_gc_mode_loosens(args["before"].as_str(), args["after"].as_str(), &env)),
+        "cleanupMode" => {
+            let mode = args["chosen"].as_str().map_or_else(|| chosen("setting"), |c| resolve_worktree_gc_mode(Some(c), &|_| None));
+            let found = cleanup_mode(dir, mode, &env, now);
+            json!({ "mode": found.mode.as_str(), "chosen": found.chosen.as_str(), "held": found.held, "firstRound": found.first_round })
+        }
+        "markAnnounced" => json!(mark_announced(dir, args["folders"].as_u64().unwrap_or(0) as usize, args["bytes"].as_u64().unwrap_or(0), now).is_ok()),
+        "recordServerEnvMode" => json!(record_server_env_mode(dir, &env).is_ok()),
+        "announcementText" => {
+            let (title, body) = announcement_text(args["folders"].as_u64().unwrap_or(0) as usize, args["bytes"].as_u64().unwrap_or(0), dir, args["english"] == true, args["own"] == true);
+            json!({ "title": title, "body": body })
+        }
+        // One question to a gate, then the removal when nothing holds the folder, then the report.
+        "gate" => {
+            let ports: StandIn = read(args.get("standIn").unwrap_or(&json!({}))).unwrap_or_default();
+            let db = Db::new(args["db"].as_str().map(Into::into), []);
+            let gate = scripted_gate(args, &ports, &db);
+            let folder = CleanupFolder {
+                path: args["folder"]["path"].as_str().unwrap_or_default().to_owned(),
+                repo: args["folder"]["repo"].as_str().unwrap_or_default().to_owned(),
+                branch: args["folder"]["branch"].as_str().map(str::to_owned),
+                id: args["folder"]["id"].as_str().map(str::to_owned),
+            };
+            gate.begin();
+            let unsaved = gate.unsaved(&folder, args["preview"] == true);
+            let stayed = (unsaved.is_none() && args["remove"] == true).then(|| gate.remove(&folder)).flatten();
+            json!({ "unsaved": unsaved, "stayed": stayed, "report": gate.report(&[], &[]) })
+        }
+        _ => return None,
+    })
+}
+
 pub fn call(name: &str, args: &Value) -> Option<Value> {
+    if let Some(answer) = modes(name, args) {
+        return Some(answer);
+    }
     decisions(name, args).or_else(|| on_disk(name, args)).or_else(|| rounds(name, args))
 }
 
@@ -168,7 +250,11 @@ fn on_disk(name: &str, args: &Value) -> Option<Value> {
         "quarantineFolder" => json!(quarantine_folder(root, path, now)),
         "quarantineGhostFolder" => json!(quarantine_ghost_folder(root, path, now, args["requireMarker"] != false)),
         "listQuarantine" => json!(list_quarantine(root)),
-        "purgeQuarantine" => json!(purge_quarantine(root, args["days"].as_i64().unwrap_or(0), now)),
+        "purgeQuarantine" => {
+            let into = Path::new(text("trash"));
+            let take_away = |path: &Path| !text("trash").is_empty() && topics_server_files::move_to_trash_dir(path, into, false).is_ok();
+            json!(purge_quarantine(root, args["days"].as_i64().unwrap_or(0), now, &take_away, &|_| false))
+        }
         "restoreQuarantined" => json!(restore_quarantined(root, text("path"))),
         "pastRootsFromRows" => json!(past_roots_from_rows(&list(&args["rows"]), &list(&args["slugs"]).into_iter().collect())),
         "scanWorktreeRoot" => {
@@ -208,6 +294,7 @@ fn rounds(name: &str, args: &Value) -> Option<Value> {
     let env = |k: &str| args["env"][k].as_str().map(str::to_owned);
     let db = Db::new(args["db"].as_str().map(Into::into), []);
     let host = Scripted { args, ports: &ports, acts: Mutex::default() };
+    let gate = args.get("gate").map(|_| scripted_gate(args, &ports, &db));
     let now_ms = args["now"].as_i64().unwrap_or(0);
     let switch_dir = args["switchDir"].as_str().map(Into::into);
     Some(match name {
@@ -222,6 +309,7 @@ fn rounds(name: &str, args: &Value) -> Option<Value> {
                 unlock_topics_locks: args["unlock"] == true,
                 env: &env,
                 switch_dir,
+                gate: gate.as_ref(),
             };
             let report = run_idle_sweep(&ports, &host, &entries, &options);
             json!({ "summary": summarize_sweep(&report), "report": report, "log": host.acts.into_inner().unwrap_or_default() })
@@ -231,7 +319,7 @@ fn rounds(name: &str, args: &Value) -> Option<Value> {
             ActiveCard::Held(id) => json!({ "card": id }),
             ActiveCard::Unknown => json!({ "unknown": true }),
         }),
-        "finishedSessionPaths" | "sessionOwners" | "reapSession" => {
+        "finishedSessionPaths" | "sessionOwners" | "reapSession" | "reapRound" => {
             let reap = SessionReap {
                 db: &db,
                 ports: &ports,
@@ -242,6 +330,7 @@ fn rounds(name: &str, args: &Value) -> Option<Value> {
                 switch_dir,
                 open_paths: &|| host.open(),
                 stop_inside: &|_| {},
+                gate: gate.as_ref(),
             };
             match name {
                 "finishedSessionPaths" => json!(reap.finished_session_paths()),
@@ -249,6 +338,10 @@ fn rounds(name: &str, args: &Value) -> Option<Value> {
                     Ok(bound) => json!({ "reason": null, "bound": bound }),
                     Err(reason) => json!({ "reason": reason, "bound": false }),
                 },
+                "reapRound" => {
+                    let (removed, kept) = reap.round();
+                    json!({ "removed": removed, "kept": kept })
+                }
                 _ => {
                     let outcome = reap.reap(args["path"].as_str().unwrap_or_default());
                     json!({ "outcome": outcome, "acts": host.acts.into_inner().unwrap_or_default() })
