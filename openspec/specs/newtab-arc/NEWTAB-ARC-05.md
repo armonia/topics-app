@@ -46,3 +46,8 @@ first message.
 #### Scenario: the same inside a project
 - **WHEN** the chat is refused in a project window
 - **THEN** the new tab SHALL stay with its text and its pictures, with the same notice
+
+#### Scenario: the list read again while the chat is being made
+- **GIVEN** a message sent from a new tab, and the request that makes its chat not answered yet
+- **WHEN** the app reads the whole list again and the new chat is in it
+- **THEN** no frame draws the chat beside the tab it is about to replace
