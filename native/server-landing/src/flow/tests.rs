@@ -132,6 +132,24 @@ fn a_recheck_that_stops_or_breaks_stops_the_merge() {
     }
 }
 
+/// The verdict says yes and the host says no: nothing is queued. With no
+/// refusal the same card reaches the merge.
+#[test]
+fn what_the_host_refuses_the_automatic_land_never_merges() {
+    let merged_times = |refusal: Value| {
+        let invisible = json!({ "labels": [{ "label": "invisibile" }] });
+        let c = case(invisible, json!({ "files": [["docs/note.md"]], "landRefusal": [refusal] }), json!({}));
+        c.flow.auto_lander().unwrap().try_land("p1", "t1", false).unwrap();
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while c.called("tryMerge") == 0 && std::time::Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        c.called("tryMerge")
+    };
+    assert_eq!(merged_times(Value::Null), 1);
+    assert_eq!(merged_times(json!("not wired: the host cannot merge this one")), 0);
+}
+
 #[test]
 fn a_merge_main_does_not_hold_closes_nothing() {
     let c = case(json!({}), json!({ "confirm": [false] }), json!({}));
