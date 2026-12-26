@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { chatApi } from '../lib/api';
 import type { ChatMessage, HistoryMessage } from '../types';
 // "Un turno che non ha prodotto niente non lascia niente" — la STESSA regola che
@@ -26,6 +26,7 @@ import { cleanInvisibleMarkers, generateMessageId, isContextMessage, setLoading,
 import { LiveTurnIds, type LateDelta } from './liveTurn';
 import { afterUnfinishedSend } from './ownBubble';
 import { TextPaintGate } from './textPaintGate';
+import { chatFailure } from '../lib/chatNetworkError';
 
 
 
@@ -69,6 +70,7 @@ export function useBranchActions(ctx: BranchActionsCtx) {
     sessionKey: string,
     openStream: (signal: AbortSignal) => Promise<ReadableStream<Uint8Array> | null>,
     label: string,
+    operation: 'edit' | 'regenerate',
   ): Promise<boolean> => {
     // Prevent concurrent edits/sends for the same session
     if (isSendLocked(sessionKey)) {
@@ -85,6 +87,8 @@ export function useBranchActions(ctx: BranchActionsCtx) {
     // thread is read again once the session is released, `finally`).
     let placeholderId: string | undefined;
     let streamed = false;
+    // Set once the server has answered: from there on a retry only reads again.
+    let accepted = false;
 
     try {
       setError(prev => (prev[sessionKey] == null ? prev : { ...prev, [sessionKey]: null }));
@@ -93,6 +97,7 @@ export function useBranchActions(ctx: BranchActionsCtx) {
 
       const stream = await openStream(abortController.signal);
       if (!stream) throw new Error('No stream received');
+      accepted = true;
 
       // Reload the full thread from server (the edit endpoint created the branch)
       // We do this to get the updated thread with the new branch
@@ -214,7 +219,11 @@ export function useBranchActions(ctx: BranchActionsCtx) {
         return true;
       }
       console.error(`Failed to ${label}:`, err);
-      setError(prev => ({ ...prev, [sessionKey]: err instanceof Error ? err.message : `Failed to ${label}` }));
+      const failure = chatFailure(sessionKey, err, accepted ? 'reply' : operation, `Failed to ${label}`, () => {
+        if (accepted) void loadHistoryRef.current?.(sessionKey, { fresh: true });
+        else void runRef.current?.(sessionKey, openStream, label, operation);
+      });
+      setError(prev => ({ ...prev, [sessionKey]: failure }));
       return false;
     } finally {
       releaseSendLock(sessionKey); // Release send lock
@@ -230,9 +239,13 @@ export function useBranchActions(ctx: BranchActionsCtx) {
     }
   }, [addMessage, updateLastMessage, bufferLiveDelta, flushLiveDeltas, clearSSEFailsafe, beginStreaming, withRowsArrivedDuringOwnSse, abortControllersRef, acquireSendLock, drainTurnQueueRef, hydratedSessionsRef, isSendLocked, loadHistoryRef, localSSESessionsRef, releaseSendLock, setError, streamMessageIdRef, textPaintGateRef, wsRowsDuringOwnSseRef]);
 
+  // The retry of a failed branch runs the same runner, read at click time.
+  const runRef = useRef<typeof runBranchStream | null>(null);
+  useEffect(() => { runRef.current = runBranchStream; }, [runBranchStream]);
+
   const editMessage = useCallback(
     (sessionKey: string, messageId: string, newContent: string): Promise<boolean> =>
-      runBranchStream(sessionKey, (signal) => chatApi.editMessage(messageId, newContent, signal), 'edit message'),
+      runBranchStream(sessionKey, (signal) => chatApi.editMessage(messageId, newContent, signal), 'edit message', 'edit'),
     [runBranchStream],
   );
 
@@ -241,7 +254,7 @@ export function useBranchActions(ctx: BranchActionsCtx) {
    *  branch arrows — nothing is destroyed. */
   const regenerateMessage = useCallback(
     (sessionKey: string, messageId: string): Promise<boolean> =>
-      runBranchStream(sessionKey, (signal) => chatApi.regenerateMessage(messageId, signal), 'regenerate message'),
+      runBranchStream(sessionKey, (signal) => chatApi.regenerateMessage(messageId, signal), 'regenerate message', 'regenerate'),
     [runBranchStream],
   );
 
@@ -272,10 +285,14 @@ export function useBranchActions(ctx: BranchActionsCtx) {
       return true;
     } catch (err) {
       console.error('Failed to delete message:', err);
-      setError(prev => ({ ...prev, [sessionKey]: err instanceof Error ? err.message : 'Failed to delete message' }));
+      const failure = chatFailure(sessionKey, err, 'delete', 'Failed to delete message', () => { void deleteRef.current?.(sessionKey, messageId); });
+      setError(prev => ({ ...prev, [sessionKey]: failure }));
       return false;
     }
   }, [setError]);
+
+  const deleteRef = useRef<typeof deleteMessage | null>(null);
+  useEffect(() => { deleteRef.current = deleteMessage; }, [deleteMessage]);
 
   /** Switch to a different branch at a message fork point. */
   const switchBranch = useCallback(async (sessionKey: string, messageId: string, branchIndex: number): Promise<boolean> => {
@@ -303,10 +320,13 @@ export function useBranchActions(ctx: BranchActionsCtx) {
       return true;
     } catch (err) {
       console.error('Failed to switch branch:', err);
-      setError(prev => ({ ...prev, [sessionKey]: err instanceof Error ? err.message : 'Failed to switch branch' }));
+      const failure = chatFailure(sessionKey, err, 'switch', 'Failed to switch branch', () => { void switchRef.current?.(sessionKey, messageId, branchIndex); });
+      setError(prev => ({ ...prev, [sessionKey]: failure }));
       return false;
     }
   }, [setError]);
+  const switchRef = useRef<typeof switchBranch | null>(null);
+  useEffect(() => { switchRef.current = switchBranch; }, [switchBranch]);
 
   return { editMessage, regenerateMessage, deleteMessage, switchBranch };
 }

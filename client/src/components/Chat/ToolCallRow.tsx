@@ -263,6 +263,9 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
   // call queued behind a long shell reads as stuck on a command that never
   // ran. A row with no status at all (old rows) keeps reading as running.
   const isQueued = toolCall.status === 'pending';
+  // A shell call with no command yet is not waiting for its turn: it is being
+  // written, even before the first piece of the command has arrived.
+  const isWriting = isQueued && (!!toolCall.inputStreaming || (detail.type === 'shell' && !detail.command));
   const isRunning = status === 'running' || toolCall.status === undefined;
   // A row born during the live turn fades in where it stands; a row from the
   // history (already settled when it mounts) just is there.
@@ -499,7 +502,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
           {isError && <X size={11} className="flex-shrink-0 text-red-500 self-center" aria-label={tr('tool.failed')} />}
           <span
             data-testid="tool-call-name"
-            className={`flex-shrink-0 max-w-[55%] truncate font-medium ${isRunning ? 'text-primary' : isError ? 'text-red-500' : 'text-app-text'}`}
+            className={`flex-shrink-0 truncate font-medium ${display.summary ? 'max-w-[55%]' : ''} ${isRunning ? 'text-primary' : isError ? 'text-red-500' : 'text-app-text'}`}
           >
             {label ?? toolNameLabel(isQuestionTool ? 'AskUserQuestion' : display.name, tr)}
           </span>
@@ -548,11 +551,11 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
           {isQueued && (
             <span
               data-testid="tool-queued"
-              data-phase={toolCall.inputStreaming ? 'writing' : 'queued'}
+              data-phase={isWriting ? 'writing' : 'queued'}
               className="inline-flex items-center gap-1 text-mini text-app-text-muted"
             >
-              {toolCall.inputStreaming ? <PenLine size={11} aria-hidden="true" /> : <Clock size={11} aria-hidden="true" />}
-              {tr(toolCall.inputStreaming ? 'tool.writingInput' : 'tool.queued')}
+              {isWriting ? <PenLine size={11} aria-hidden="true" /> : <Clock size={11} aria-hidden="true" />}
+              {tr(isWriting ? 'tool.writingInput' : 'tool.queued')}
             </span>
           )}
           {!isRunning && !isHumanTurn && typeof toolCall.startedAt === 'number' && typeof toolCall.endedAt === 'number' && toolCall.endedAt >= toolCall.startedAt && (
