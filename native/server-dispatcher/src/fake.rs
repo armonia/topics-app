@@ -600,7 +600,12 @@ impl TaskStore for Fake {
     fn project_paused(&self, project_id: Option<&str>) -> PortResult<bool> {
         Ok(self.rule("projectPaused", json!([project_id])).and_then(|v| v.as_bool()) == Some(true))
     }
-    fn chain_heal(&self, _busy: &dyn Fn(&str) -> bool) -> PortResult<Value> {
+    fn chain_heal(&self, busy: &dyn Fn(&str) -> bool) -> PortResult<Value> {
+        // The cards a test asks about, answered as the store would hear it.
+        if let Some(Value::Array(ids)) = self.rule("chainAsks", json!([])) {
+            let held: Vec<&str> = ids.iter().filter_map(Value::as_str).filter(|id| busy(id)).collect();
+            self.rule("chainBusy", json!(held));
+        }
         Ok(self.rule("chainHeal", json!([])).unwrap_or(Value::Null))
     }
     fn sweep_machine_waited_out(&self, _eligible: &dyn Fn(&str) -> bool) -> PortResult<Vec<Value>> {

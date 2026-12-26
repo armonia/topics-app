@@ -9,9 +9,10 @@ const PERSON_WHY = ['review', 'question', 'parked', 'attempts', 'failed', 'stopp
 export function cardWaitLine(wait: CardWait, tr: Translate, locale: string): string {
   if (wait.kind === 'time') {
     const when = wait.until ? new Date(wait.until).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' }) : wait.detail ?? '';
-    return tr('board.chain.waits.time', { when });
+    return wait.why === 'ci' ? tr('board.chain.waits.ci', { when }) : tr('board.chain.waits.time', { when });
   }
   if (wait.kind === 'proposal') {
+    if (wait.why === 'delivery') return tr('board.chain.waits.delivery');
     return wait.detail ? tr('board.chain.waits.proposal', { ref: wait.detail }) : tr('board.chain.waits.landing');
   }
   if (wait.kind === 'cards') {
