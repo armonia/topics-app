@@ -448,7 +448,13 @@ impl TopicsPorts for Ports<'_> {
         }) else {
             return (Vec::new(), 0);
         };
-        let messages = window.messages.into_iter().map(|m| lean_tool_call::lean_message_for_wire(&Value::Object(m)).into_owned()).collect();
+        let messages = window.messages.into_iter().map(|mut m| {
+            // A partial goes out whole and the hydration does not rebuild its calls from the blocks.
+            if m.get("partial").and_then(Value::as_bool) == Some(true) {
+                topics_server_prompt::thread::restore_tool_calls_from_blocks(&mut m);
+            }
+            lean_tool_call::lean_message_for_wire(&Value::Object(m)).into_owned()
+        }).collect();
         (messages, window.total as i64)
     }
     fn message_session_key(&self, message_id: &str) -> Option<String> {

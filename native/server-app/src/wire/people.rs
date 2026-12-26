@@ -551,3 +551,8 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
     });
     routes.route("/api/test/orgs/{org}/members", any(test_member))
 }
+
+/// The pairing requests live in memory: a test reset forgets them.
+pub(super) fn forget_pairing_requests(app: &App) {
+    app.services.get::<People>().pairing.entries().clear();
+}

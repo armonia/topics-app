@@ -43,7 +43,7 @@ pub fn read_commands(pids: &[u32]) -> Vec<(u32, String)> {
 
 /// The `backgroundShellBanner` of `shared/background-shell-registry.ts`.
 pub fn shell_banner(shell_id: &str) -> String {
-    format!("[shell in background {shell_id}]")
+    format!("[shell in background dell'agente, id {shell_id}]")
 }
 
 /// `shellProcessKey`.
