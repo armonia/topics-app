@@ -54,7 +54,7 @@ fn wyhash(input: &[u8]) -> u64 {
 }
 
 /// The quoted `ETag` of a body.
-pub(crate) fn tag(body: &[u8]) -> String {
+pub fn tag(body: &[u8]) -> String {
     let mut n = wyhash(body);
     let mut digits = Vec::new();
     loop {

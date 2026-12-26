@@ -1,5 +1,9 @@
 //! Local CONNECT proxy that dials every address of a host and keeps the first
 //! one that answers (`server/lib/egress-proxy.ts`, Happy Eyeballs).
+//!
+//! With `accept` it is also an address guard: a host that resolves to a refused
+//! address gets 403, and the address checked is the address dialed, so no second
+//! DNS answer can slip in between.
 
 use std::collections::{HashMap, HashSet};
 use std::io::{self, Read, Write};
@@ -56,6 +60,23 @@ pub struct DialOptions {
     pub dialer: Arc<dyn Dialer>,
     pub attempt_delay: Duration,
     pub timeout: Duration,
+    /// When set, one resolved address it rejects refuses the whole host.
+    pub accept: Option<Accept>,
+}
+
+pub type Accept = Arc<dyn Fn(&str) -> bool + Send + Sync>;
+
+/// Why no socket came back. `refused` is the guard's verdict, not the network's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DialError {
+    pub refused: bool,
+    pub message: String,
+}
+
+impl From<String> for DialError {
+    fn from(message: String) -> Self {
+        Self { refused: false, message }
+    }
 }
 
 impl Default for DialOptions {
@@ -64,6 +85,7 @@ impl Default for DialOptions {
             dialer: Arc::new(SystemDialer),
             attempt_delay: Duration::from_millis(ATTEMPT_DELAY_MS),
             timeout: Duration::from_millis(CONNECT_TIMEOUT_MS),
+            accept: None,
         }
     }
 }
@@ -77,10 +99,13 @@ fn report_detour(host: &str, port: u16, first: &str, used: &str) {
 }
 
 /// Race the host's addresses, staggered; a refused one hands over at once.
-pub fn connect_first_reachable(host: &str, port: u16, opts: &DialOptions) -> Result<TcpStream, String> {
+pub fn connect_first_reachable(host: &str, port: u16, opts: &DialOptions) -> Result<TcpStream, DialError> {
     let addresses = opts.dialer.resolve(host)?;
     if addresses.is_empty() {
-        return Err(format!("{host}: the resolver returned no address"));
+        return Err(format!("{host}: the resolver returned no address").into());
+    }
+    if let Some(ip) = opts.accept.as_ref().and_then(|accept| addresses.iter().find(|ip| !accept(ip))) {
+        return Err(DialError { refused: true, message: format!("{host}:{port}: refused address {ip}") });
     }
     let deadline = Instant::now() + opts.timeout;
     let (send, receive) = mpsc::channel();
@@ -114,14 +139,14 @@ pub fn connect_first_reachable(host: &str, port: u16, opts: &DialOptions) -> Res
                 pending -= 1;
                 failures.push(format!("{ip}: {error}"));
                 if pending == 0 && next >= addresses.len() {
-                    return Err(format!("{host}:{port}: every address failed ({})", failures.join("; ")));
+                    return Err(format!("{host}:{port}: every address failed ({})", failures.join("; ")).into());
                 }
                 start = true;
             }
             Err(_) => {
                 if Instant::now() >= deadline {
                     let ms = opts.timeout.as_millis();
-                    return Err(format!("{host}:{port}: no address answered within {ms} ms ({})", addresses.join(", ")));
+                    return Err(format!("{host}:{port}: no address answered within {ms} ms ({})", addresses.join(", ")).into());
                 }
                 start = true;
             }
@@ -195,8 +220,9 @@ fn handle_client(mut client: TcpStream, expected_auth: &str, opts: &DialOptions)
     let mut upstream = match connect_first_reachable(&host, port, opts) {
         Ok(upstream) => upstream,
         Err(error) => {
-            eprintln!("[egress-proxy] {error}");
-            return reply(&mut client, "HTTP/1.1 502 Bad Gateway\r\n\r\n");
+            eprintln!("[egress-proxy] {}", error.message);
+            let head = if error.refused { "HTTP/1.1 403 Forbidden\r\n\r\n" } else { "HTTP/1.1 502 Bad Gateway\r\n\r\n" };
+            return reply(&mut client, head);
         }
     };
     if client.set_read_timeout(None).is_err() || client.write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n").is_err() {
@@ -318,7 +344,7 @@ mod tests {
     }
 
     fn options(addresses: Vec<&'static str>, timeout: u64) -> DialOptions {
-        DialOptions { dialer: Arc::new(Scripted(addresses)), attempt_delay: Duration::from_millis(20), timeout: Duration::from_millis(timeout) }
+        DialOptions { dialer: Arc::new(Scripted(addresses)), attempt_delay: Duration::from_millis(20), timeout: Duration::from_millis(timeout), accept: None }
     }
 
     #[test]
@@ -326,9 +352,9 @@ mod tests {
         let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind");
         let port = listener.local_addr().expect("addr").port();
         assert!(connect_first_reachable("h", port, &options(vec!["dead", "ok"], 2000)).is_ok());
-        let failed = connect_first_reachable("h", port, &options(vec!["refused", "refused"], 2000)).err();
+        let failed = connect_first_reachable("h", port, &options(vec!["refused", "refused"], 2000)).err().map(|e| e.message);
         assert_eq!(failed.as_deref(), Some(&*format!("h:{port}: every address failed (refused: refused; refused: refused)")));
-        let silent = connect_first_reachable("h", port, &options(vec!["dead"], 60)).err();
+        let silent = connect_first_reachable("h", port, &options(vec!["dead"], 60)).err().map(|e| e.message);
         assert_eq!(silent.as_deref(), Some(&*format!("h:{port}: no address answered within 60 ms (dead)")));
         assert!(connect_first_reachable("h", port, &options(vec![], 60)).is_err());
     }
@@ -339,6 +365,18 @@ mod tests {
         let mut head = [0u8; 256];
         let n = socket.read(&mut head).expect("read");
         String::from_utf8_lossy(&head[..n]).into_owned()
+    }
+
+    #[test]
+    fn one_refused_address_refuses_the_whole_host_with_403() {
+        let guarded = DialOptions { accept: Some(Arc::new(|ip: &str| ip != "private")), ..options(vec!["ok", "private"], 2000) };
+        let error = connect_first_reachable("h", 80, &guarded).err();
+        assert_eq!(error, Some(DialError { refused: true, message: "h:80: refused address private".into() }));
+        let proxy = start_egress_proxy(guarded).expect("start");
+        let secret = proxy.url.trim_start_matches("http://topics:").split('@').next().unwrap_or_default().to_owned();
+        let auth = base64::engine::general_purpose::STANDARD.encode(format!("topics:{secret}"));
+        assert!(ask(&proxy, &format!("CONNECT h:80 HTTP/1.1\r\nProxy-Authorization: Basic {auth}\r\n\r\n")).starts_with("HTTP/1.1 403"));
+        proxy.close();
     }
 
     #[test]
