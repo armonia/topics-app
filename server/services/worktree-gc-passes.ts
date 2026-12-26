@@ -50,6 +50,8 @@ export interface GcPlan {
   /** Projects over their cap. */
   overCap: Array<{ projectId: string; count: number; max: number }>;
   settings: GcSettings;
+  /** Branches with no worktree whose pull request is merged and holds them: a `remove` pass deletes them. */
+  branches?: Array<{ repoPath: string; branch: string; pr: number; projectId: string | null }>;
 }
 
 export interface PassesCtx {
