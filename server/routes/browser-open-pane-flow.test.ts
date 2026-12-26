@@ -26,6 +26,7 @@ import { upgradeWebSocket } from "../lib/ws-upgrade";
 import type { BrowserService } from "../browser-service";
 import type { WSData } from "../types";
 import { startNativeExecutorSocket } from "../../client/src/hooks/nativeExecutorSocket";
+import { createBackgroundPages, setBackgroundPages, type BackgroundOrder } from "../browser-background-host";
 
 const CTX = "ctx-registering";
 const URL_OPENED = "https://example.com/opened-while-registering";
@@ -135,4 +136,81 @@ test("a call that lands while the pane's register frame is on the wire navigates
   } finally {
     pane.stop();
   }
+});
+
+/**
+ * A chat opens a page at night: no window has a pane for it, and the app's own
+ * page is suspended, so only the order through the shell reaches it.
+ *
+ * @covers NATDEL-06
+ */
+async function openFromChatWithNoWindow(contextId: string, shellAnswers: boolean) {
+  const sent: BackgroundOrder[] = [];
+  const native: string[] = [];
+  const headless: string[] = [];
+  let hosted = false;
+  setBackgroundPages(createBackgroundPages({
+    registry: nativeDelegateRegistry,
+    link: {
+      connected: () => true,
+      onClosed: () => {},
+      send(order) {
+        sent.push(order);
+        if (order.op !== "host" || !shellAnswers) return true;
+        // The executor of the page the app mounted: it answers each delegated op.
+        nativeDelegateRegistry.register(order.contextId, (frame) => {
+          const op = frame as { opId: string; tool: string; args: { url?: string } };
+          native.push(op.tool);
+          nativeDelegateRegistry.resolveOp({ opId: op.opId, result: { url: op.args.url, title: "Native" } }, "host");
+        }, "host");
+        hosted = true;
+        return true;
+      },
+    },
+    isBackground: () => true,
+    urlFor: () => "about:blank",
+    agentOf: () => null,
+    chatOf: (id) => ({ windowTopicId: id, sessionKey: `session-${id}` }),
+    hasPane: () => false,
+    isWorking: () => false,
+    waitMs: 40,
+    pollMs: 2,
+  }));
+  const service = {
+    setAgentAction: () => {},
+    broadcastAgentActive: () => {},
+    navigate: async (id: string, url: string) => {
+      headless.push(id);
+      return { url, title: "Headless" };
+    },
+  } as unknown as BrowserService;
+  const flow = makeOpenPaneFlow({
+    json: (body, status = 200) => Response.json(body, { status }),
+    broadcastToAll: () => {},
+    waitForAttachedPane: async () => hosted,
+    paneWaitMs: 5,
+    portOwnershipWarning: async () => undefined,
+  });
+  try {
+    const res = await flow({ contextId, url: URL_OPENED, projectPath: null, service, announce: () => {} });
+    return { body: (await res.json()) as Record<string, unknown>, sent, native, headless };
+  } finally {
+    setBackgroundPages(null);
+    nativeDelegateRegistry.unregister(contextId);
+  }
+}
+
+test("a chat with no window attached gets a native page through the shell, and the navigation goes to it", async () => {
+  const { body, sent, native, headless } = await openFromChatWithNoWindow("chat-asleep", true);
+  expect(sent.map((o) => o.op)).toEqual(["host"]);
+  expect(native[0]).toBe("browser_open");
+  expect(headless).toEqual([]);
+  expect(body).toMatchObject({ url: URL_OPENED, title: "Native", visible: true });
+});
+
+test("a shell that stays mute leaves the chat on the headless page, after one wait", async () => {
+  const { body, sent, headless } = await openFromChatWithNoWindow("chat-mute", false);
+  expect(sent.map((o) => o.op)).toEqual(["host", "release"]);
+  expect(headless).toEqual(["chat-mute"]);
+  expect(body).toMatchObject({ url: URL_OPENED, title: "Headless", visible: false });
 });

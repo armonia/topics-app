@@ -14,8 +14,8 @@
  * SHARING WITH A REAL PANE. The view is the same one a pane mounts (same id), so
  * the host is one more holder in `nativeBrowserViews`: a pane that mounts adopts
  * the live page, and closing that pane does not close it. While a pane holds the
- * view the host steps aside and the app may sleep again; when it is alone again it
- * parks the view and registers back.
+ * view the host steps aside and ends its hold (the server asks for one again while
+ * the agent works); when it is alone again it parks the view and registers back.
  */
 import type { DelegatedOpOutcome, NativeExecutorSocketRun } from '../../hooks/nativeExecutorSocket';
 import {
