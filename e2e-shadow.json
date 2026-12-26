@@ -2,18 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "chat-infinite-scroll.spec.ts",
-      "title": "Home, con il resto in ritardo di 1500 ms: la fusione cade a lista ferma e le righe lette non si muovono",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: raf: from the frame before the merge, the messages read do not move\n\nexpect(received).toBeLessThanOrEqual(expected)\n\nExpected: <= 1\nReceived:    Infinity",
-      "sha": "84acdc73b8ba62eb006e7bd348e81b71649a2467",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51371576607",
-      "shard": "2",
-      "at": "2026-12-23T15:59:17.655Z"
-    },
-    {
       "file": "board-settings-dropdown.spec.ts",
       "title": "DROP-09: the board's own workflow rules, CI phase switch and paths a person must look at, are written and come back after a reload",
       "project": "chromium",
@@ -24000,6 +23988,18 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/51995556763",
       "shard": "1",
       "at": "2026-12-26T20:19:58.468Z"
+    },
+    {
+      "file": "sidebar-one-motion.spec.ts",
+      "title": "what sits on the header and the foot stays readable with rows under them",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: dark, scrolled 30\n\nexpect(received).toEqual(expected) // deep equality\n\n- Expected  - 1\n+ Received  + 7\n\n- Array []\n+ Array [\n+   \"Chiudi la colonna (Ctrl+B): 2.53\",\n+   \"Da guardare: 2.15\",\n+   \"Indietro: 2.52\",\n+   \"Avanti: 2.29\",\n+   \"Nuova tab (Ctrl+T): 2.52\",\n+ ]",
+      "sha": "c42e2c9b569fb886e41210c5f97e5b47ee1d224a",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51995566101",
+      "shard": "4",
+      "at": "2026-12-26T21:02:24.849Z"
     }
   ]
 }
