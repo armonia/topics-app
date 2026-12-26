@@ -50,7 +50,8 @@ test("Cancel and Esc leave everything; confirmed, nothing is left after a restar
   await expect(dialog(page)).toHaveCount(0);
 
   await ask();
-  await dialog(page).getByRole("checkbox").check();
+  await dialog(page).getByText(/^scheda /).click();
+  await expect(dialog(page).getByRole("checkbox")).toBeChecked();
   await dialog(page).getByRole("button", { name: "Elimina per sempre" }).click();
   await expect(dialog(page)).toHaveCount(0);
   await expect(row(page, s.gone.name)).toHaveCount(0);
