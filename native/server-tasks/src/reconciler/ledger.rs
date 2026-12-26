@@ -8,7 +8,7 @@
 use serde::Serialize;
 use topics_server_core::rusqlite::{params, Connection, OptionalExtension, Result, Row};
 
-use super::{words, ActionKey, Decision, ReconcilerMode, Step};
+use super::{words, ActionKey, Decision, PullStep, ReadyPull, ReconcilerMode, Step};
 
 words!(
     /// `intent` = key written, outcome of the call unknown (a restart can leave it);
@@ -24,6 +24,7 @@ pub struct ActionRow {
     pub state: ActionState,
     pub attempts: i64,
     pub updated_at: i64,
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,6 +68,16 @@ pub struct CardView {
     pub since: i64,
 }
 
+/// A ready pull request of a board, and since when it is ready.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListedPull {
+    pub project_id: String,
+    #[serde(flatten)]
+    pub pull: ReadyPull,
+    pub since: i64,
+}
+
 fn action_row(r: &Row) -> Result<ActionRow> {
     let step: String = r.get("step")?;
     let state: String = r.get("state")?;
@@ -80,6 +91,7 @@ fn action_row(r: &Row) -> Result<ActionRow> {
         state: ActionState::parse(&state).unwrap_or(ActionState::Dropped),
         attempts: r.get("attempts")?,
         updated_at: r.get("updated_at")?,
+        note: r.get("note")?,
     })
 }
 
@@ -102,8 +114,41 @@ impl Ledger<'_> {
         // A board switched off forgets its snapshots: switching it on again must not compare with old ones.
         if mode == ReconcilerMode::Off {
             self.0.execute("DELETE FROM reconciler_cards WHERE project_id = ?", [project_id])?;
+            self.0.execute("DELETE FROM reconciler_pulls WHERE project_id = ?", [project_id])?;
         }
         Ok(())
+    }
+
+    /// Replaces a board's list; a pull request already on it keeps the time it was first seen ready.
+    pub fn save_pulls(&self, project_id: &str, pulls: &[ReadyPull], now: i64) -> Result<()> {
+        let at_once = self.0.unchecked_transaction()?;
+        let seen = self.pulls(Some(project_id))?;
+        self.0.execute("DELETE FROM reconciler_pulls WHERE project_id = ?", [project_id])?;
+        for p in pulls {
+            let since = seen.iter().find(|s| s.pull.number == p.number).map_or(now, |s| s.since);
+            self.0.execute(
+                "INSERT OR REPLACE INTO reconciler_pulls (project_id, number, title, url, owner, next_step, since) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                params![project_id, p.number, p.title, p.url, p.owner, p.next.as_str(), since],
+            )?;
+        }
+        at_once.commit()
+    }
+
+    /// Oldest first; every board when none is named.
+    pub fn pulls(&self, project_id: Option<&str>) -> Result<Vec<ListedPull>> {
+        let mut query = self.0.prepare(
+            "SELECT project_id, number, title, url, owner, next_step, since
+               FROM reconciler_pulls WHERE ?1 IS NULL OR project_id = ?1 ORDER BY since, number",
+        )?;
+        let rows = query.query_map([project_id], |r| {
+            let next: String = r.get(5)?;
+            Ok(ListedPull {
+                project_id: r.get(0)?,
+                pull: ReadyPull { number: r.get(1)?, title: r.get(2)?, url: r.get(3)?, owner: r.get(4)?, next: PullStep::parse(&next).unwrap_or(PullStep::Review) },
+                since: r.get(6)?,
+            })
+        })?;
+        rows.collect()
     }
 
     pub fn active_boards(&self) -> Result<Vec<(String, ReconcilerMode)>> {
@@ -153,6 +198,12 @@ impl Ledger<'_> {
         Ok(())
     }
 
+    /// Forgets the attempts of one key: a new request starts the count again.
+    pub fn reset(&self, key: &ActionKey) -> Result<()> {
+        self.0.execute(&format!("DELETE FROM reconciler_actions WHERE {WHERE_KEY}"), params![key.card_id, key.step.as_str(), key.commit, key.round])?;
+        Ok(())
+    }
+
     pub fn card(&self, card_id: &str) -> Result<Option<CardRecord>> {
         self.0
             .query_row("SELECT * FROM reconciler_cards WHERE card_id = ?", [card_id], |r| {
@@ -166,7 +217,7 @@ impl Ledger<'_> {
                         round: r.get::<_, Option<i64>>("round")?.unwrap_or(0),
                         reason,
                     },
-                    "wait" => Decision::Wait { reason, resume_at },
+                    "wait" => Decision::Wait { reason, resume_at, busy: false },
                     "person" => Decision::Person { reason, resume_at },
                     _ => Decision::None,
                 };
@@ -211,7 +262,7 @@ impl Ledger<'_> {
         }
         let (kind, step, commit, round, reason, resume_at) = match &d {
             Decision::Act { step, commit, round, reason } => ("act", Some(step.as_str()), Some(commit.as_str()), Some(*round), Some(reason.as_str()), None),
-            Decision::Wait { reason, resume_at } => ("wait", None, None, None, Some(reason.as_str()), Some(*resume_at)),
+            Decision::Wait { reason, resume_at, .. } => ("wait", None, None, None, Some(reason.as_str()), Some(*resume_at)),
             Decision::Person { reason, resume_at } => ("person", None, None, None, Some(reason.as_str()), Some(*resume_at)),
             Decision::None => ("none", None, None, None, None, None),
         };
