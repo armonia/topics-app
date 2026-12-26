@@ -358,3 +358,59 @@ async fn an_owner_message_closed_in_silence_after_work_gets_one_round_even_witho
     assert_eq!((s.logged("proprietario_senza_risposta"), s.logged("proprietario_silenzio_condiviso")), (0, 1));
     s.done();
 }
+
+/// An instance check that refuses the reply (exit 2, reason on stderr) and keeps what it was given in `check.in`.
+fn refusing(h: &Harness, exit: i32) {
+    use std::os::unix::fs::PermissionsExt;
+    let path = h.dir.join("reply-check");
+    let script = format!("#!/bin/sh\ncat > '{}/check.in'\necho 'the code is already in the keychain' >&2\nexit {exit}\n", h.dir.display());
+    std::fs::write(&path, script).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    h.queue.set_reply_check(&path);
+}
+
+// 25/12/2026, Dance Room: «Mi serve solo che metti il codice del telefono», and the code was in the keychain. The reply was on
+// Discord before any `turn-end` hook could read it.
+#[tokio::test]
+async fn a_reply_the_check_refuses_goes_back_to_the_agent_and_only_the_new_one_leaves() {
+    let h = Harness::new("refused", "printf '%s' 'Mi serve il codice del telefono.'", "printf '%s' 'Il codice ce l abbiamo: lo metto io.'");
+    refusing(&h, 2);
+    owner(&h, "f:g:th", "group", "che ti serve?");
+    h.queue.idle().await;
+    let calls = h.calls();
+    assert_eq!(calls.len(), 2, "one more round, no more");
+    assert!(calls[1].contains("the code is already in the keychain"), "{}", calls[1]);
+    let turn: i64 = h.count("SELECT id FROM turns");
+    assert_eq!(h.outbox(), [(format!("turno:{turn}"), "Il codice ce l abbiamo: lo metto io.".to_string())]);
+    let given: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(h.dir.join("check.in")).unwrap()).unwrap();
+    assert_eq!((given["hook_event_name"].as_str(), given["turn_id"].as_i64(), given["text"].as_str()), (Some("channel-reply"), Some(turn), Some("Mi serve il codice del telefono.")));
+    assert_eq!((h.logged("risposta_trattenuta"), h.logged("ospite_senza_risposta")), (1, 0));
+    h.done();
+}
+
+#[tokio::test]
+async fn a_refused_reply_still_leaves_when_the_agent_has_nothing_better() {
+    let h = Harness::new("refused-silent", "printf '%s' 'Mi serve il codice.'", "printf NO_REPLY");
+    refusing(&h, 2);
+    owner(&h, "f:g:th", "group", "che ti serve?");
+    h.queue.idle().await;
+    let texts: Vec<String> = h.outbox().into_iter().map(|(_, t)| t).collect();
+    assert_eq!(texts, ["Mi serve il codice."], "a check never costs a lost reply");
+    h.done();
+}
+
+#[tokio::test]
+async fn a_check_that_breaks_and_a_guest_turn_let_the_reply_leave() {
+    let h = Harness::new("check-broken", "printf '%s' 'Fatto.'", FINAL);
+    refusing(&h, 1);
+    owner(&h, "f:g:th", "group", "a che punto è?");
+    h.queue.idle().await;
+    assert_eq!((h.calls().len(), h.outbox().len()), (1, 1), "only exit 2 sends it back");
+    h.done();
+    let g = Harness::new("check-guest", "\"$BIN\" s 'ciao'", FINAL);
+    refusing(&g, 2);
+    g.guest("mi serve una cosa");
+    g.queue.idle().await;
+    assert!(!g.dir.join("check.in").exists(), "the check is for the owner's turns");
+    g.done();
+}
