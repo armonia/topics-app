@@ -142,7 +142,7 @@ test.describe("Pictures of a question", () => {
     test(`pinned question: two pictures are large, enlarge, fold and leave the answer in reach at ${width}`, async ({ page, request, chatPage }) => {
       const sent = await stubChat(page);
       const posed = await request.post(base, {
-        data: { question: "Which of the two screens goes on the home page?", images: [file("board.jpg"), file("chat.jpg")], options: [{ label: "The board", recommended: true }, { label: "The chat" }] },
+        data: { class: "decision", question: "Which of the two screens goes on the home page?", images: [file("board.jpg"), file("chat.jpg")], options: [{ label: "The board", recommended: true }, { label: "The chat" }] },
       });
       expect(posed.status()).toBe(201);
       await openChat(page, size, chatPage.messageInput);
@@ -192,7 +192,7 @@ test.describe("Pictures of a question", () => {
     test(`blocking question: two option pictures are large and enlarge without choosing at ${width}`, async ({ page, request, chatPage }) => {
       const id = `ask-images-${width}`;
       const questions = [{
-        question: "Which of the two screens goes on the home page?",
+        class: "decision", question: "Which of the two screens goes on the home page?",
         header: "Screen",
         options: [{ label: "The board", image: file("board.jpg"), description: "The cards of a project, column by column." }, { label: "The chat", image: file("chat.jpg") }],
         multiSelect: false,
@@ -226,7 +226,7 @@ test.describe("Pictures of a question", () => {
 
   for (const size of [[375, 812], [1440, 900]] as const) {
     test(`one picture alone takes the card's width at ${size[0]}`, async ({ page, request, chatPage }) => {
-      expect((await request.post(base, { data: { question: "Is this the right screen?", images: [file("wide.png")], options: ["Yes", "No"] } })).status()).toBe(201);
+      expect((await request.post(base, { data: { class: "decision", question: "Is this the right screen?", images: [file("wide.png")], options: ["Yes", "No"] } })).status()).toBe(201);
       await openChat(page, size, chatPage.messageInput);
       const card = page.getByTestId("open-question");
       const image = card.getByTestId("ask-question-image");
@@ -238,7 +238,7 @@ test.describe("Pictures of a question", () => {
     test(`the bell says there are pictures, opens them and stays open at ${size[0]}`, async ({ page, request, chatPage }) => {
       const sent = await stubChat(page);
       expect((await request.post(base, {
-        data: { question: "Which screen?", options: [{ label: "Board", image: file("board.jpg") }, { label: "Chat", image: file("chat.jpg") }] },
+        data: { class: "decision", question: "Which screen?", options: [{ label: "Board", image: file("board.jpg") }, { label: "Chat", image: file("chat.jpg") }] },
       })).status()).toBe(201);
       await openChat(page, size, chatPage.messageInput);
       const card = page.getByTestId("open-question");

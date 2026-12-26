@@ -9,6 +9,7 @@
  */
 import type { Database } from "bun:sqlite";
 
+import { parsePersonAskClass } from "../../shared/ask-class";
 import { cleanImageRef, cleanImageRefs, questionImageRefs } from "../../shared/ask-images";
 import { answersOpenQuestion, type OpenQuestion } from "../../shared/open-questions";
 export type { OpenQuestion };
@@ -17,32 +18,34 @@ export type OpenQuestionOption = OpenQuestion["options"][number];
 const MAX_OPTIONS = 6;
 const MAX_QUESTION_CHARS = 600;
 
-type QuestionBody = Pick<OpenQuestion, "options" | "images">;
+type QuestionBody = Pick<OpenQuestion, "class" | "options" | "images">;
 
 /**
- * `options_json` holds the option list, or `{ images, options }` when the
- * question carries pictures of its own: every row written before the pictures
- * is a list, and stays one.
+ * `options_json` holds `{ class, images, options }`. Rows written before the
+ * class are a plain option list, or `{ images, options }`, and still read.
  */
-function encodeBody({ images, options }: QuestionBody): string {
-  return JSON.stringify(images?.length ? { images, options } : options);
+function encodeBody({ class: askClass, images, options }: QuestionBody): string {
+  if (!askClass && !images?.length) return JSON.stringify(options);
+  return JSON.stringify({ ...(askClass ? { class: askClass } : {}), ...(images?.length ? { images } : {}), options });
 }
 
 function decodeBody(json: string): QuestionBody {
   try {
     const body = JSON.parse(json) as OpenQuestionOption[] | QuestionBody;
-    return Array.isArray(body) ? { options: body } : { images: cleanImageRefs(body.images), options: body.options ?? [] };
+    if (Array.isArray(body)) return { options: body };
+    return { class: parsePersonAskClass(body.class) ?? undefined, images: cleanImageRefs(body.images), options: body.options ?? [] };
   } catch {
     return { options: [] }; // a bad row shows no options
   }
 }
 
 function mapRow(r: Record<string, unknown>): OpenQuestion {
-  const { images, options } = decodeBody(String(r.options_json));
+  const { class: askClass, images, options } = decodeBody(String(r.options_json));
   return {
     id: String(r.id),
     topicId: String(r.topic_id),
     question: String(r.question),
+    ...(askClass ? { class: askClass } : {}),
     ...(images?.length ? { images } : {}),
     options,
     createdAt: String(r.created_at),
@@ -95,8 +98,9 @@ export function askOpenQuestion(
   // Asked again WITH pictures, it is the agent adding the ones it forgot.
   const same = listOpenQuestions(db, input.topicId).find((q) => q.question === question);
   if (same) {
-    if (questionImageRefs([input]).length === 0) return same;
-    db.prepare("UPDATE open_questions SET options_json = ? WHERE id = ?").run(encodeBody(input), same.id);
+    // Without pictures only the class moves: options and pictures already there stay.
+    const body = questionImageRefs([input]).length > 0 ? input : { ...same, class: input.class };
+    db.prepare("UPDATE open_questions SET options_json = ? WHERE id = ?").run(encodeBody(body), same.id);
     return read(same.id);
   }
   const id = crypto.randomUUID();

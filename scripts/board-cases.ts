@@ -631,7 +631,7 @@ async function build(only?: string): Promise<void> {
           must(names.includes("comment_task"), "comment_task deve esserci nel profilo dispatch");
           const detected = detectUserInputRequest({
             name: "mcp__topics__ask_user_question",
-            input: { questions: [{ question: "q?", options: [{ label: "a" }, { label: "b" }] }] },
+            input: { questions: [{ class: "decision", question: "q?", options: [{ label: "a" }, { label: "b" }] }] },
           });
           must(detected?.kind === "questions", "il rilevatore non riconosce il tool bridge");
           return `profilo dispatch: ${names.length} tool, ask_user_question incluso; il rilevatore lo classifica 'questions'`;
