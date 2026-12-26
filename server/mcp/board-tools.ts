@@ -179,7 +179,7 @@ export async function callCreateTask(
  * agent cannot tell which text each one stands for. Same pick as the gate.
  */
 function threadLines(comments: NonNullable<GetTaskResp["comments"]>): string[] {
-  const rows = comments.map((c) => ({ id: c.id ?? "", author: c.author ?? "", content: c.content ?? "", kind: c.kind, createdAt: c.createdAt ?? "" }));
+  const rows = comments.map((c) => ({ id: c.id ?? "", author: c.author ?? "", content: c.content ?? "", kind: c.kind, origin: c.origin, createdAt: c.createdAt ?? "" }));
   const tags = new Map(pickFeedback(rows).map((f) => [f.commentId, f.tag]));
   return rows.map((c) => {
     const tag = tags.get(c.id);
