@@ -1,0 +1,1264 @@
+{
+ "runs": [
+  {
+   "id": 51937462142,
+   "created_at": "2026-12-26T10:54:02Z",
+   "conclusion": "failure",
+   "head_sha": "c176b12437b04f81328c12d9d33978a11c3d3722",
+   "head_branch": "gh-readonly-queue/main/pr-5757-f00423922162e7da72fcdde66586044955ffb468",
+   "html_url": "https://github.com/armonia/topics-app/actions/runs/51937462142"
+  },
+  {
+   "id": 51937460561,
+   "created_at": "2026-12-26T10:54:01Z",
+   "conclusion": "failure",
+   "head_sha": "f00423922162e7da72fcdde66586044955ffb468",
+   "head_branch": "gh-readonly-queue/main/pr-5698-b38e21e04c287200c9e1b171f0043d6988114a63",
+   "html_url": "https://github.com/armonia/topics-app/actions/runs/51937460561"
+  },
+  {
+   "id": 51937458614,
+   "created_at": "2026-12-26T10:54:00Z",
+   "conclusion": "failure",
+   "head_sha": "b38e21e04c287200c9e1b171f0043d6988114a63",
+   "head_branch": "gh-readonly-queue/main/pr-5699-6483961940516624ad7d03c3f44a861d6de68441",
+   "html_url": "https://github.com/armonia/topics-app/actions/runs/51937458614"
+  },
+  {
+   "id": 51931188756,
+   "created_at": "2026-12-26T09:55:56Z",
+   "conclusion": "failure",
+   "head_sha": "365a8ac938edc2169dd35483368d3f8febdf7fe5",
+   "head_branch": "gh-readonly-queue/main/pr-5699-4c53d189c12114101c1722294160869038f974da",
+   "html_url": "https://github.com/armonia/topics-app/actions/runs/51931188756"
+  },
+  {
+   "id": 51931186526,
+   "created_at": "2026-12-26T09:55:55Z",
+   "conclusion": "failure",
+   "head_sha": "4c53d189c12114101c1722294160869038f974da",
+   "head_branch": "gh-readonly-queue/main/pr-5756-6483961940516624ad7d03c3f44a861d6de68441",
+   "html_url": "https://github.com/armonia/topics-app/actions/runs/51931186526"
+  },
+  {
+   "id": 51931184516,
+   "created_at": "2026-12-26T09:55:54Z",
+   "conclusion": "failure",
+   "head_sha": "6483961940516624ad7d03c3f44a861d6de68441",
+   "head_branch": "gh-readonly-queue/main/pr-5753-79acace52fceec07535c8de6bb04a202e6fcf69d",
+   "html_url": "https://github.com/armonia/topics-app/actions/runs/51931184516"
+  },
+  {
+   "id": 51927316934,
+   "created_at": "2026-12-26T09:19:41Z",
+   "conclusion": "failure",
+   "head_sha": "5f04160a78eadf60078109680f5d41c67dc4f75f",
+   "head_branch": "gh-readonly-queue/main/pr-5698-5c6fc1f2959fcac93dca855b446d3e9c71da4c8e",
+   "html_url": "https://github.com/armonia/topics-app/actions/runs/51927316934"
+  },
+  {
+   "id": 51927160751,
+   "created_at": "2026-12-26T09:18:11Z",
+   "conclusion": "failure",
+   "head_sha": "5c6fc1f2959fcac93dca855b446d3e9c71da4c8e",
+   "head_branch": "gh-readonly-queue/main/pr-5699-c45d8346f54d29bd543331acb2ee9150e395fa0e",
+   "html_url": "https://github.com/armonia/topics-app/actions/runs/51927160751"
+  },
+  {
+   "id": 51924069405,
+   "created_at": "2026-12-26T08:49:26Z",
+   "conclusion": "failure",
+   "head_sha": "c45d8346f54d29bd543331acb2ee9150e395fa0e",
+   "head_branch": "gh-readonly-queue/main/pr-5756-64fd6b10c02a6f780f61b182af5a88c21ba8d301",
+   "html_url": "https://github.com/armonia/topics-app/actions/runs/51924069405"
+  },
+  {
+   "id": 51922770172,
+   "created_at": "2026-12-26T08:37:02Z",
+   "conclusion": "failure",
+   "head_sha": "64fd6b10c02a6f780f61b182af5a88c21ba8d301",
+   "head_branch": "gh-readonly-queue/main/pr-5753-b8f0cdbaaf93a7de545c1683d1cc6aaba5816e7d",
+   "html_url": "https://github.com/armonia/topics-app/actions/runs/51922770172"
+  },
+  {
+   "id": 51922767109,
+   "created_at": "2026-12-26T08:37:01Z",
+   "conclusion": "failure",
+   "head_sha": "b8f0cdbaaf93a7de545c1683d1cc6aaba5816e7d",
+   "head_branch": "gh-readonly-queue/main/pr-5745-79acace52fceec07535c8de6bb04a202e6fcf69d",
+   "html_url": "https://github.com/armonia/topics-app/actions/runs/51922767109"
+  }
+ ],
+ "jobs": {
+  "51937462142": [
+   {
+    "id": 160580402383,
+    "name": "unit (5)",
+    "conclusion": "failure",
+    "runner_name": "topics-permanent-node-light-2",
+    "labels": [
+     "permanent-light"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Unit + integration tests (one process per file, this shard's share)",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160581696554,
+    "name": "e2e (2)",
+    "conclusion": "cancelled",
+    "runner_name": "pc-51937462142-1-2",
+    "labels": [
+     "pc-51937462142-1"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Run E2E tests (Playwright)",
+      "status": "completed",
+      "conclusion": "cancelled"
+     }
+    ]
+   },
+   {
+    "id": 160581696569,
+    "name": "e2e (3)",
+    "conclusion": "cancelled",
+    "runner_name": "pc-51937462142-1-3",
+    "labels": [
+     "pc-51937462142-1"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Run E2E tests (Playwright)",
+      "status": "completed",
+      "conclusion": "cancelled"
+     }
+    ]
+   },
+   {
+    "id": 160581696571,
+    "name": "e2e (1)",
+    "conclusion": "failure",
+    "runner_name": "pc-51937462142-1-1",
+    "labels": [
+     "pc-51937462142-1"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Run E2E tests (Playwright)",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160592746986,
+    "name": "unit",
+    "conclusion": "failure",
+    "runner_name": "GitHub Actions 1000365706",
+    "labels": [
+     "ubuntu-24.04"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Every shard green",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160592949753,
+    "name": "check",
+    "conclusion": "failure",
+    "runner_name": "GitHub Actions 1000365718",
+    "labels": [
+     "ubuntu-24.04"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Unit + integration tests",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160595528770,
+    "name": "living-doc",
+    "conclusion": "failure",
+    "runner_name": "topics-permanent-node-2",
+    "labels": [
+     "permanent-light"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Merge the shard reports",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160595528787,
+    "name": "verdict",
+    "conclusion": "failure",
+    "runner_name": "GitHub Actions 1000365810",
+    "labels": [
+     "ubuntu-24.04"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Red when a blocking job failed or was cancelled",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   }
+  ],
+  "51937460561": [
+   {
+    "id": 160580926373,
+    "name": "unit (5)",
+    "conclusion": "failure",
+    "runner_name": "topics-permanent-node-merge-2",
+    "labels": [
+     "permanent-merge"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Unit + integration tests (one process per file, this shard's share)",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160580926416,
+    "name": "unit (6)",
+    "conclusion": "failure",
+    "runner_name": "topics-permanent-node-merge-2",
+    "labels": [
+     "permanent-merge"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Unit + integration tests (one process per file, this shard's share)",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160580926479,
+    "name": "unit (3)",
+    "conclusion": "failure",
+    "runner_name": "topics-permanent-node-merge-3",
+    "labels": [
+     "permanent-merge"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Unit + integration tests (one process per file, this shard's share)",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160593314790,
+    "name": "unit",
+    "conclusion": "failure",
+    "runner_name": "GitHub Actions 1000365746",
+    "labels": [
+     "ubuntu-24.04"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Every shard green",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160593854731,
+    "name": "check",
+    "conclusion": "failure",
+    "runner_name": "GitHub Actions 1000365759",
+    "labels": [
+     "ubuntu-24.04"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Unit + integration tests",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160596054877,
+    "name": "verdict",
+    "conclusion": "failure",
+    "runner_name": "GitHub Actions 1000365827",
+    "labels": [
+     "ubuntu-24.04"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Red when a blocking job failed or was cancelled",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   }
+  ],
+  "51937458614": [
+   {
+    "id": 160580373535,
+    "name": "growth",
+    "conclusion": "failure",
+    "runner_name": "topics-permanent-node-merge-4",
+    "labels": [
+     "permanent-overflow"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Long-session growth budget",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160580474888,
+    "name": "unit (5)",
+    "conclusion": "failure",
+    "runner_name": "topics-permanent-node-2",
+    "labels": [
+     "permanent-overflow"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Unit + integration tests (one process per file, this shard's share)",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160582205064,
+    "name": "e2e (1)",
+    "conclusion": "failure",
+    "runner_name": "pc-51937458614-1-4",
+    "labels": [
+     "pc-51937458614-1"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Run E2E tests (Playwright)",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160590530974,
+    "name": "unit",
+    "conclusion": "failure",
+    "runner_name": "GitHub Actions 1000365680",
+    "labels": [
+     "ubuntu-24.04"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Every shard green",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160591795566,
+    "name": "check",
+    "conclusion": "failure",
+    "runner_name": "GitHub Actions 1000365687",
+    "labels": [
+     "ubuntu-24.04"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Unit + integration tests",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160593304862,
+    "name": "verdict",
+    "conclusion": "failure",
+    "runner_name": "GitHub Actions 1000365738",
+    "labels": [
+     "ubuntu-24.04"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Red when a blocking job failed or was cancelled",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   }
+  ],
+  "51931188756": [
+   {
+    "id": 160560534326,
+    "name": "unit (5)",
+    "conclusion": "failure",
+    "runner_name": "ci-dynamic-light-1",
+    "labels": [
+     "permanent-light"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Unit + integration tests (one process per file, this shard's share)",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160565695969,
+    "name": "unit",
+    "conclusion": "failure",
+    "runner_name": "GitHub Actions 1000365254",
+    "labels": [
+     "ubuntu-24.04"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Every shard green",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160565825442,
+    "name": "check",
+    "conclusion": "failure",
+    "runner_name": "GitHub Actions 1000365255",
+    "labels": [
+     "ubuntu-24.04"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Unit + integration tests",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160570986880,
+    "name": "verdict",
+    "conclusion": "failure",
+    "runner_name": "GitHub Actions 1000365348",
+    "labels": [
+     "ubuntu-24.04"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Red when a blocking job failed or was cancelled",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   }
+  ],
+  "51931186526": [
+   {
+    "id": 160560604002,
+    "name": "unit (5)",
+    "conclusion": "failure",
+    "runner_name": "ci-dynamic-merge-2",
+    "labels": [
+     "permanent-merge"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Unit + integration tests (one process per file, this shard's share)",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160569810815,
+    "name": "unit",
+    "conclusion": "failure",
+    "runner_name": "GitHub Actions 1000365295",
+    "labels": [
+     "ubuntu-24.04"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Every shard green",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160569917037,
+    "name": "check",
+    "conclusion": "failure",
+    "runner_name": "GitHub Actions 1000365296",
+    "labels": [
+     "ubuntu-24.04"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Unit + integration tests",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160570538346,
+    "name": "verdict",
+    "conclusion": "failure",
+    "runner_name": "GitHub Actions 1000365301",
+    "labels": [
+     "ubuntu-24.04"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Red when a blocking job failed or was cancelled",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   }
+  ],
+  "51931184516": [
+   {
+    "id": 160560618553,
+    "name": "unit (0)",
+    "conclusion": "failure",
+    "runner_name": "topics-permanent-node-merge-1",
+    "labels": [
+     "permanent-merge"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Unit + integration tests (one process per file, this shard's share)",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160560618600,
+    "name": "unit (5)",
+    "conclusion": "failure",
+    "runner_name": "topics-permanent-node-merge-2",
+    "labels": [
+     "permanent-merge"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Unit + integration tests (one process per file, this shard's share)",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160568971185,
+    "name": "unit",
+    "conclusion": "failure",
+    "runner_name": "GitHub Actions 1000365293",
+    "labels": [
+     "ubuntu-24.04"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Every shard green",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160569069335,
+    "name": "check",
+    "conclusion": "failure",
+    "runner_name": "GitHub Actions 1000365294",
+    "labels": [
+     "ubuntu-24.04"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Unit + integration tests",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160570662785,
+    "name": "verdict",
+    "conclusion": "failure",
+    "runner_name": "GitHub Actions 1000365306",
+    "labels": [
+     "ubuntu-24.04"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Red when a blocking job failed or was cancelled",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   }
+  ],
+  "51927316934": [
+   {
+    "id": 160548542312,
+    "name": "unit (5)",
+    "conclusion": "failure",
+    "runner_name": "ci-dynamic-1",
+    "labels": [
+     "permanent-light"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Unit + integration tests (one process per file, this shard's share)",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160553916319,
+    "name": "unit",
+    "conclusion": "failure",
+    "runner_name": "GitHub Actions 1000365092",
+    "labels": [
+     "ubuntu-24.04"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Every shard green",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160555039486,
+    "name": "check",
+    "conclusion": "failure",
+    "runner_name": "GitHub Actions 1000365098",
+    "labels": [
+     "ubuntu-24.04"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Unit + integration tests",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160560187158,
+    "name": "verdict",
+    "conclusion": "failure",
+    "runner_name": "GitHub Actions 1000365147",
+    "labels": [
+     "ubuntu-24.04"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Red when a blocking job failed or was cancelled",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   }
+  ],
+  "51927160751": [
+   {
+    "id": 160547973514,
+    "name": "unit (5)",
+    "conclusion": "failure",
+    "runner_name": "topics-permanent-node-merge-4",
+    "labels": [
+     "permanent-merge"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Unit + integration tests (one process per file, this shard's share)",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160549719202,
+    "name": "e2e (0)",
+    "conclusion": "failure",
+    "runner_name": "GitHub Actions 1000364978",
+    "labels": [
+     "ubuntu-24.04"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "E2E dei file toccati, anche fuori dal tier (merge group)",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160550875989,
+    "name": "unit",
+    "conclusion": "failure",
+    "runner_name": "GitHub Actions 1000365033",
+    "labels": [
+     "ubuntu-24.04"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Every shard green",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160551757775,
+    "name": "check",
+    "conclusion": "failure",
+    "runner_name": "GitHub Actions 1000365059",
+    "labels": [
+     "ubuntu-24.04"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Unit + integration tests",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160559853549,
+    "name": "verdict",
+    "conclusion": "failure",
+    "runner_name": "GitHub Actions 1000365139",
+    "labels": [
+     "ubuntu-24.04"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Red when a blocking job failed or was cancelled",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   }
+  ],
+  "51924069405": [
+   {
+    "id": 160538051359,
+    "name": "unit (5)",
+    "conclusion": "failure",
+    "runner_name": "ci-dynamic-merge-1",
+    "labels": [
+     "permanent-merge"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Unit + integration tests (one process per file, this shard's share)",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160538530484,
+    "name": "e2e (7)",
+    "conclusion": "failure",
+    "runner_name": "GitHub Actions 1000364746",
+    "labels": [
+     "ubuntu-24.04"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Run E2E tests (Playwright)",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160540510237,
+    "name": "unit",
+    "conclusion": "failure",
+    "runner_name": "GitHub Actions 1000364756",
+    "labels": [
+     "ubuntu-24.04"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Every shard green",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160542048557,
+    "name": "check",
+    "conclusion": "failure",
+    "runner_name": "GitHub Actions 1000364793",
+    "labels": [
+     "ubuntu-24.04"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Unit + integration tests",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160547224867,
+    "name": "verdict",
+    "conclusion": "failure",
+    "runner_name": "GitHub Actions 1000364920",
+    "labels": [
+     "ubuntu-24.04"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Red when a blocking job failed or was cancelled",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   }
+  ],
+  "51922770172": [
+   {
+    "id": 160534272265,
+    "name": "unit (5)",
+    "conclusion": "failure",
+    "runner_name": "topics-permanent-node-2",
+    "labels": [
+     "permanent-light"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Unit + integration tests (one process per file, this shard's share)",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160535553647,
+    "name": "e2e (1)",
+    "conclusion": "failure",
+    "runner_name": "pc-51922770172-1-4",
+    "labels": [
+     "pc-51922770172-1"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Run E2E tests (Playwright)",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160538211455,
+    "name": "unit",
+    "conclusion": "failure",
+    "runner_name": "GitHub Actions 1000364738",
+    "labels": [
+     "ubuntu-24.04"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Every shard green",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160538299749,
+    "name": "check",
+    "conclusion": "failure",
+    "runner_name": "GitHub Actions 1000364739",
+    "labels": [
+     "ubuntu-24.04"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Unit + integration tests",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160547714143,
+    "name": "verdict",
+    "conclusion": "failure",
+    "runner_name": "GitHub Actions 1000364930",
+    "labels": [
+     "ubuntu-24.04"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Red when a blocking job failed or was cancelled",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   }
+  ],
+  "51922767109": [
+   {
+    "id": 160534154484,
+    "name": "unit (5)",
+    "conclusion": "failure",
+    "runner_name": "ci-dynamic-merge-3",
+    "labels": [
+     "permanent-merge"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Unit + integration tests (one process per file, this shard's share)",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160535499366,
+    "name": "e2e (1)",
+    "conclusion": "failure",
+    "runner_name": "pc-51922767109-1-1",
+    "labels": [
+     "pc-51922767109-1"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Run E2E tests (Playwright)",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160535499368,
+    "name": "e2e (3)",
+    "conclusion": "cancelled",
+    "runner_name": "pc-51922767109-1-3",
+    "labels": [
+     "pc-51922767109-1"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Run E2E tests (Playwright)",
+      "status": "completed",
+      "conclusion": "cancelled"
+     }
+    ]
+   },
+   {
+    "id": 160535499408,
+    "name": "e2e (2)",
+    "conclusion": "cancelled",
+    "runner_name": "pc-51922767109-1-2",
+    "labels": [
+     "pc-51922767109-1"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Run E2E tests (Playwright)",
+      "status": "completed",
+      "conclusion": "cancelled"
+     }
+    ]
+   },
+   {
+    "id": 160537134035,
+    "name": "unit",
+    "conclusion": "failure",
+    "runner_name": "GitHub Actions 1000364710",
+    "labels": [
+     "ubuntu-24.04"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Every shard green",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160538370659,
+    "name": "check",
+    "conclusion": "failure",
+    "runner_name": "GitHub Actions 1000364740",
+    "labels": [
+     "ubuntu-24.04"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Unit + integration tests",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160549272725,
+    "name": "living-doc",
+    "conclusion": "failure",
+    "runner_name": "ci-dynamic-merge-1",
+    "labels": [
+     "permanent-merge"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Merge the shard reports",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   },
+   {
+    "id": 160549272762,
+    "name": "verdict",
+    "conclusion": "failure",
+    "runner_name": "GitHub Actions 1000364992",
+    "labels": [
+     "ubuntu-24.04"
+    ],
+    "status": "completed",
+    "steps": [
+     {
+      "name": "Red when a blocking job failed or was cancelled",
+      "status": "completed",
+      "conclusion": "failure"
+     }
+    ]
+   }
+  ]
+ },
+ "logs": {
+  "160580402383": "2026-12-26T11:18:49.5887526Z (fail) Install Linux webview deps is bounded and retried once > first attempt succeeds: no retry [17.26ms]\n2026-12-26T11:18:49.5900922Z (fail) Install Linux webview deps is bounded and retried once > a hung install: dpkg repaired, second attempt passes [15.20ms]\n2026-12-26T11:18:49.5912476Z (fail) Install Linux webview deps is bounded and retried once > two hung installs: the step is red [11.37ms]\n2026-12-26T11:18:49.5918195Z   ✗ scripts/ci-webview-deps-retry.test.ts › Install Linux webview deps is bounded and retried once > first attempt succeeds: no retry | Install Linux webview deps is bounded and retried once > a hung install: dpkg repaired, second attempt passes | Install Linux webview d\n2026-12-26T11:18:49.5920000Z   FAIL  3511 file (3505 par / 6 ser) in 4 shard  wall 179.5s  (exit 1)",
+  "160581696571": "2026-12-26T11:30:38.1476358Z [p2]   3 failed\n2026-12-26T11:30:38.1478367Z [p2]     [chromium] › tests/e2e/sidebar-motion.spec.ts:253:9 › Sidebar motion contract › desktop › new activity lifts a row over the others: it travels there\n2026-12-26T11:30:38.1484674Z [p2]     [chromium] › tests/e2e/sidebar-motion.spec.ts:266:9 › Sidebar motion contract › desktop › pinning a chat: the tiles fade in and the rows below make room smoothly\n2026-12-26T11:30:38.1487016Z [p2]     [chromium] › tests/e2e/sidebar-motion.spec.ts:293:9 › Sidebar motion contract › desktop › archiving a chat from the column: the row slides out as it fades\n2026-12-26T11:30:38.1488248Z [p2]   5 flaky\n2026-12-26T11:30:38.1490009Z [p2]     [chromium] › tests/e2e/command-palette-open.spec.ts:37:7 › Command Palette, opening and typing › PALETTE-17: Enter on a chat that has to mount paints the palette away first, with the history already asked for\n2026-12-26T11:30:38.1493400Z [p2]     [chromium] › tests/e2e/command-palette-open.spec.ts:105:7 › Command Palette, opening and typing › PALETTE-18: the palette keeps one size while typing, and the selected row stays in view\n2026-12-26T11:30:38.1497039Z [p2]     [chromium] › tests/e2e/sidebar-motion.spec.ts:237:9 › Sidebar motion contract › desktop › an accordion closing and opening moves the rows below, it does not snap them\n2026-12-26T11:30:38.1499364Z [p2]     [chromium] › tests/e2e/sidebar-motion.spec.ts:411:9 › Sidebar motion contract › phone › the drawer slides on transform alone, at a constant width\n2026-12-26T11:30:38.1501883Z [p2]     [chromium] › tests/e2e/sidebar-motion.spec.ts:521:9 › Sidebar motion contract › phone, reduced motion › the drawer does not slide at all under reduced motion",
+  "160595528770": "",
+  "160580926373": "2026-12-26T11:08:01.3605316Z (fail) Install Linux webview deps is bounded and retried once > first attempt succeeds: no retry [13.76ms]\n2026-12-26T11:08:01.3626415Z (fail) Install Linux webview deps is bounded and retried once > a hung install: dpkg repaired, second attempt passes [24.30ms]\n2026-12-26T11:08:01.3664666Z (fail) Install Linux webview deps is bounded and retried once > two hung installs: the step is red [15.06ms]\n2026-12-26T11:08:01.3672849Z   ✗ scripts/ci-webview-deps-retry.test.ts › Install Linux webview deps is bounded and retried once > first attempt succeeds: no retry | Install Linux webview deps is bounded and retried once > a hung install: dpkg repaired, second attempt passes | Install Linux webview d\n2026-12-26T11:08:01.3675842Z   FAIL  3511 file (3505 par / 6 ser) in 2 shard  wall 300.5s  (exit 1)",
+  "160580926416": "2026-12-26T11:30:08.2220224Z (fail) the guard script passes against the repo guard [90017.55ms]\n2026-12-26T11:30:08.2233740Z   ✗ tests/unit/node-disk-guard-offload.test.ts › the guard script passes against the repo guard\n2026-12-26T11:30:08.2235628Z   FAIL  3511 file (3505 par / 6 ser) in 2 shard  wall 407.3s  (exit 1)",
+  "160580926479": "2026-12-26T11:31:15.5149908Z (fail) the runner basins script passes against the repo guard [90015.56ms]\n2026-12-26T11:31:15.5159469Z   ✗ tests/unit/node-disk-guard-runners.test.ts › the runner basins script passes against the repo guard\n2026-12-26T11:31:15.5184131Z   FAIL  3511 file (3505 par / 6 ser) in 4 shard  wall 318.7s  (exit 1)",
+  "160580373535": "",
+  "160580474888": "2026-12-26T11:14:46.9919163Z (fail) Install Linux webview deps is bounded and retried once > first attempt succeeds: no retry [8.04ms]\n2026-12-26T11:14:46.9937571Z (fail) Install Linux webview deps is bounded and retried once > a hung install: dpkg repaired, second attempt passes [6.92ms]\n2026-12-26T11:14:46.9953727Z (fail) Install Linux webview deps is bounded and retried once > two hung installs: the step is red [7.12ms]\n2026-12-26T11:14:46.9962291Z   ✗ scripts/ci-webview-deps-retry.test.ts › Install Linux webview deps is bounded and retried once > first attempt succeeds: no retry | Install Linux webview deps is bounded and retried once > a hung install: dpkg repaired, second attempt passes | Install Linux webview d\n2026-12-26T11:14:46.9971021Z   FAIL  3509 file (3503 par / 6 ser) in 2 shard  wall 270.1s  (exit 1)",
+  "160582205064": "2026-12-26T11:32:03.9232442Z [p2]   2 failed\n2026-12-26T11:32:03.9235499Z [p2]     [chromium] › tests/e2e/sidebar-motion.spec.ts:293:9 › Sidebar motion contract › desktop › archiving a chat from the column: the row slides out as it fades\n2026-12-26T11:32:03.9237857Z [p2]     [chromium] › tests/e2e/sidebar-motion.spec.ts:521:9 › Sidebar motion contract › phone, reduced motion › the drawer does not slide at all under reduced motion\n2026-12-26T11:32:03.9238863Z [p2]   3 flaky\n2026-12-26T11:32:03.9240132Z [p2]     [chromium] › tests/e2e/sidebar-motion.spec.ts:266:9 › Sidebar motion contract › desktop › pinning a chat: the tiles fade in and the rows below make room smoothly\n2026-12-26T11:32:03.9242083Z [p2]     [chromium] › tests/e2e/sidebar-motion.spec.ts:280:9 › Sidebar motion contract › desktop › archiving a chat: the rows below close the gap smoothly\n2026-12-26T11:32:03.9244855Z [p2]     [chromium] › tests/e2e/sidebar-motion.spec.ts:411:9 › Sidebar motion contract › phone › the drawer slides on transform alone, at a constant width",
+  "160560534326": "2026-12-26T10:01:55.6060039Z (fail) Install Linux webview deps is bounded and retried once > first attempt succeeds: no retry [13.83ms]\n2026-12-26T10:01:55.6067131Z (fail) Install Linux webview deps is bounded and retried once > a hung install: dpkg repaired, second attempt passes [10.92ms]\n2026-12-26T10:01:55.6073600Z (fail) Install Linux webview deps is bounded and retried once > two hung installs: the step is red [9.21ms]\n2026-12-26T10:01:55.6076774Z   ✗ scripts/ci-webview-deps-retry.test.ts › Install Linux webview deps is bounded and retried once > first attempt succeeds: no retry | Install Linux webview deps is bounded and retried once > a hung install: dpkg repaired, second attempt passes | Install Linux webview d\n2026-12-26T10:01:55.6078392Z   FAIL  3509 file (3503 par / 6 ser) in 4 shard  wall 145.0s  (exit 1)",
+  "160560604002": "2026-12-26T10:04:38.9887145Z (fail) Install Linux webview deps is bounded and retried once > first attempt succeeds: no retry [11.35ms]\n2026-12-26T10:04:38.9898820Z (fail) Install Linux webview deps is bounded and retried once > a hung install: dpkg repaired, second attempt passes [11.19ms]\n2026-12-26T10:04:38.9908838Z (fail) Install Linux webview deps is bounded and retried once > two hung installs: the step is red [8.62ms]\n2026-12-26T10:04:38.9914662Z   ✗ scripts/ci-webview-deps-retry.test.ts › Install Linux webview deps is bounded and retried once > first attempt succeeds: no retry | Install Linux webview deps is bounded and retried once > a hung install: dpkg repaired, second attempt passes | Install Linux webview d\n2026-12-26T10:04:38.9916167Z   FAIL  3509 file (3503 par / 6 ser) in 2 shard  wall 224.7s  (exit 1)",
+  "160560618553": "2026-12-26T10:20:44.4794492Z (fail) the guard script passes against the repo guard [90007.33ms]\n2026-12-26T10:20:44.4807571Z   ✗ tests/unit/node-disk-guard-offload.test.ts › the guard script passes against the repo guard\n2026-12-26T10:20:44.4815495Z   FAIL  3509 file (3503 par / 6 ser) in 2 shard  wall 371.5s  (exit 1)",
+  "160560618600": "2026-12-26T10:20:33.7367144Z (fail) Install Linux webview deps is bounded and retried once > first attempt succeeds: no retry [90.32ms]\n2026-12-26T10:20:33.7385116Z (fail) Install Linux webview deps is bounded and retried once > a hung install: dpkg repaired, second attempt passes [24.18ms]\n2026-12-26T10:20:33.7401372Z (fail) Install Linux webview deps is bounded and retried once > two hung installs: the step is red [56.65ms]\n2026-12-26T10:20:33.7415892Z   ✗ scripts/ci-webview-deps-retry.test.ts › Install Linux webview deps is bounded and retried once > first attempt succeeds: no retry | Install Linux webview deps is bounded and retried once > a hung install: dpkg repaired, second attempt passes | Install Linux webview d\n2026-12-26T10:20:33.7418562Z   FAIL  3509 file (3503 par / 6 ser) in 4 shard  wall 274.2s  (exit 1)",
+  "160548542312": "2026-12-26T09:25:49.4698485Z (fail) Install Linux webview deps is bounded and retried once > first attempt succeeds: no retry [10.03ms]\n2026-12-26T09:25:49.4709947Z (fail) Install Linux webview deps is bounded and retried once > a hung install: dpkg repaired, second attempt passes [7.93ms]\n2026-12-26T09:25:49.4720823Z (fail) Install Linux webview deps is bounded and retried once > two hung installs: the step is red [8.39ms]\n2026-12-26T09:25:49.4726433Z   ✗ scripts/ci-webview-deps-retry.test.ts › Install Linux webview deps is bounded and retried once > first attempt succeeds: no retry | Install Linux webview deps is bounded and retried once > a hung install: dpkg repaired, second attempt passes | Install Linux webview d\n2026-12-26T09:25:49.4731782Z   FAIL  3512 file (3506 par / 6 ser) in 4 shard  wall 138.5s  (exit 1)",
+  "160547973514": "2026-12-26T09:27:14.4917324Z (fail) Install Linux webview deps is bounded and retried once > first attempt succeeds: no retry [26.38ms]\n2026-12-26T09:27:14.4918317Z   FAIL  3510 file (3504 par / 6 ser) in 4 shard  wall 223.8s  (exit 1)\n2026-12-26T09:27:14.4932827Z (fail) Install Linux webview deps is bounded and retried once > a hung install: dpkg repaired, second attempt passes [23.41ms]\n2026-12-26T09:27:14.4945632Z (fail) Install Linux webview deps is bounded and retried once > two hung installs: the step is red [10.73ms]\n2026-12-26T09:27:14.4955615Z   ✗ scripts/ci-webview-deps-retry.test.ts › Install Linux webview deps is bounded and retried once > first attempt succeeds: no retry | Install Linux webview deps is bounded and retried once > a hung install: dpkg repaired, second attempt passes | Install Linux webview d",
+  "160549719202": "2026-12-26T09:29:43.5221771Z   1 flaky\n2026-12-26T09:29:43.5223455Z     [chromium] › tests/e2e/sidebar-tab-states.spec.ts:396:7 › @sidebar-tab-states closed rows and door rows › a closed row shows no command at rest and the archive glyph with Shift",
+  "160538051359": "2026-12-26T08:54:52.8171750Z (fail) Install Linux webview deps is bounded and retried once > first attempt succeeds: no retry [9.13ms]\n2026-12-26T08:54:52.8179057Z (fail) Install Linux webview deps is bounded and retried once > a hung install: dpkg repaired, second attempt passes [8.73ms]\n2026-12-26T08:54:52.8184915Z (fail) Install Linux webview deps is bounded and retried once > two hung installs: the step is red [7.67ms]\n2026-12-26T08:54:52.8188417Z   ✗ scripts/ci-webview-deps-retry.test.ts › Install Linux webview deps is bounded and retried once > first attempt succeeds: no retry | Install Linux webview deps is bounded and retried once > a hung install: dpkg repaired, second attempt passes | Install Linux webview d\n2026-12-26T08:54:52.8203551Z   FAIL  3510 file (3504 par / 6 ser) in 4 shard  wall 139.5s  (exit 1)",
+  "160538530484": "2026-12-26T09:06:35.9072156Z [p1]   2 flaky\n2026-12-26T09:06:35.9073043Z [p1]     [chromium] › tests/e2e/right-click-menus.spec.ts:330:7 › Right-click across the app (CTXMENU-01) › RC-08 editor tab: the file tab has its own menu\n2026-12-26T09:06:35.9074170Z [p1]     [webkit] › tests/e2e/home-panel-server-down.spec.ts:48:5 › a panel first opened with the server down opens with one Reload once it is back\n2026-12-26T09:10:11.8397065Z [p2]   1 failed\n2026-12-26T09:10:11.8397553Z [p2]     [chromium] › tests/e2e/questions-badge.spec.ts:486:7 › every chip of a lit row reads on its fill, light at 375\n2026-12-26T09:10:11.8397963Z [p2]   1 flaky\n2026-12-26T09:10:11.8398483Z [p2]     [chromium] › tests/e2e/questions-badge.spec.ts:419:5 › a merged project's question is on the parent's row while it is folded",
+  "160534272265": "2026-12-26T08:47:58.5896753Z (fail) Install Linux webview deps is bounded and retried once > first attempt succeeds: no retry [12.16ms]\n2026-12-26T08:47:58.5923170Z (fail) Install Linux webview deps is bounded and retried once > a hung install: dpkg repaired, second attempt passes [6.80ms]\n2026-12-26T08:47:58.5938059Z (fail) Install Linux webview deps is bounded and retried once > two hung installs: the step is red [8.56ms]\n2026-12-26T08:47:58.5943729Z   ✗ scripts/ci-webview-deps-retry.test.ts › Install Linux webview deps is bounded and retried once > first attempt succeeds: no retry | Install Linux webview deps is bounded and retried once > a hung install: dpkg repaired, second attempt passes | Install Linux webview d\n2026-12-26T08:47:58.5949632Z   FAIL  3510 file (3504 par / 6 ser) in 2 shard  wall 245.2s  (exit 1)",
+  "160535553647": "2026-12-26T09:08:19.8414666Z [p1]   1 flaky\n2026-12-26T09:08:19.8417403Z [p1]     [chromium] › tests/e2e/topics-archive-boot.spec.ts:50:7 › Topics — the archive is off the boot path › ARCHIVE-BOOT-01: an archived topic leaves the boot list and the live cache; «Mostra archiviati» brings it back and reopening restores it\n2026-12-26T09:17:37.1352375Z [p2]   2 failed\n2026-12-26T09:17:37.1353993Z [p2]     [chromium] › tests/e2e/sidebar-motion.spec.ts:266:9 › Sidebar motion contract › desktop › pinning a chat: the tiles fade in and the rows below make room smoothly\n2026-12-26T09:17:37.1356229Z [p2]     [chromium] › tests/e2e/sidebar-motion.spec.ts:293:9 › Sidebar motion contract › desktop › archiving a chat from the column: the row slides out as it fades\n2026-12-26T09:17:37.1357342Z [p2]   1 flaky\n2026-12-26T09:17:37.1358882Z [p2]     [chromium] › tests/e2e/sidebar-motion.spec.ts:237:9 › Sidebar motion contract › desktop › an accordion closing and opening moves the rows below, it does not snap them",
+  "160534154484": "2026-12-26T08:46:57.0113087Z (fail) Install Linux webview deps is bounded and retried once > first attempt succeeds: no retry [7.67ms]\n2026-12-26T08:46:57.0158531Z (fail) Install Linux webview deps is bounded and retried once > a hung install: dpkg repaired, second attempt passes [8.41ms]\n2026-12-26T08:46:57.0183813Z (fail) Install Linux webview deps is bounded and retried once > two hung installs: the step is red [7.76ms]\n2026-12-26T08:46:57.0189632Z   ✗ scripts/ci-webview-deps-retry.test.ts › Install Linux webview deps is bounded and retried once > first attempt succeeds: no retry | Install Linux webview deps is bounded and retried once > a hung install: dpkg repaired, second attempt passes | Install Linux webview d\n2026-12-26T08:46:57.0196915Z   FAIL  3510 file (3504 par / 6 ser) in 4 shard  wall 142.3s  (exit 1)",
+  "160535499366": "2026-12-26T09:16:20.4823775Z [p2]   1 failed\n2026-12-26T09:16:20.4825557Z [p2]     [chromium] › tests/e2e/sidebar-motion.spec.ts:293:9 › Sidebar motion contract › desktop › archiving a chat from the column: the row slides out as it fades\n2026-12-26T09:16:20.4827228Z [p2]   1 flaky\n2026-12-26T09:16:20.4829043Z [p2]     [chromium] › tests/e2e/sidebar-motion.spec.ts:266:9 › Sidebar motion contract › desktop › pinning a chat: the tiles fade in and the rows below make room smoothly",
+  "160549272725": ""
+ },
+ "pulls": {
+  "5698": {
+   "files": [
+    "client/src/lib/i18n-identity-en.ts",
+    "client/src/lib/i18n-identity-it.ts",
+    "openspec/specs/remote-access/ROUTE-ACCESS-01.md",
+    "openspec/specs/remote-access/ROUTE-ACCESS-02.md",
+    "scripts/check-route-shadowing.ts",
+    "scripts/route-inventory.ts",
+    "server/memory/handoff.test.ts",
+    "server/memory/stores.ts",
+    "server/routes/auth.shares-level.test.ts",
+    "server/routes/auth.ts",
+    "server/routes/branches.ts",
+    "server/routes/checkpoints.ts",
+    "server/routes/memory-stores.ts",
+    "server/routes/topics-update.ts",
+    "server/routes/transcript-import.ts",
+    "shared/auth-codes.ts",
+    "tests/integration/auth-routes.test.ts",
+    "tests/integration/route-references.test.ts",
+    "tests/unit/route-access.list.ts",
+    "tests/unit/route-access.test.ts"
+   ],
+   "commits": [
+    "231ff38580a82c8563ac42f36e7e31ba22db3ce7",
+    "ab493f38ff273c0c7db119e5511ff6ed6faef927",
+    "06804bf7d4e3d435d24ada5adfd962036ea88ec7",
+    "93ebe1c475c0a55c3a7ef98611a5e49c7cc5d0ab"
+   ]
+  },
+  "5699": {
+   "files": [
+    "tests/e2e/browser-ws-mock.spec.ts",
+    "tests/e2e/fixtures/browser-v2.fixture.ts"
+   ],
+   "commits": [
+    "fcdf39147b1a2e3bce251bbe7b3484969a2e9fa0"
+   ]
+  },
+  "5745": {
+   "files": [
+    "openspec/specs/board-tooling/BOARD-CURE-01.md",
+    "server/db/migrations-embedded.ts",
+    "server/db/migrations/20261226090000-task-fault-reporters.sql",
+    "server/db/test-schema.ts",
+    "server/mcp/board-tools.ts",
+    "server/mcp/tool-catalog.ts",
+    "server/mcp/tool-surface.golden.json",
+    "server/routes/tasks-board.ts",
+    "server/routes/tasks-test-support.ts",
+    "server/routes/tasks.ts",
+    "server/services/card-cure-project.ts",
+    "server/services/card-dedupe.ts",
+    "tests/integration/preview-image-nonexistent.test.ts",
+    "tests/unit/guard-card-project.test.ts"
+   ],
+   "commits": [
+    "3e4c03032cf41723bfa4536ceb6168960cc0c3c8",
+    "d4c474c4656ff24f21201758d2653cbf85d311e9",
+    "ebc336cb73c4c9325f90e8b14bc27de43db50d3f",
+    "312bc75c57f1ebea87805b26151dfdffc82751d0",
+    "2cb5a5efb6e1acc5051b60ca191d68e46e954268",
+    "d461bcfcb996114c63fb56e222e6267f0801b895"
+   ]
+  },
+  "5753": {
+   "files": [
+    "openspec/specs/quality-gates/spec.md",
+    "scripts/ci-rerun-starved.sh",
+    "scripts/ci-rerun-starved.test.sh"
+   ],
+   "commits": [
+    "f4287dde2c7c952d2f130288fb819b70b7476749"
+   ]
+  },
+  "5756": {
+   "files": [
+    "openspec/specs/channel-messages/CHANNELS-LATER-01.md",
+    "scripts/ci-webview-deps-retry.test.ts",
+    "services/channels/README.md",
+    "services/channels/scripts/undelivered-wakes.py",
+    "services/channels/src/tick.rs",
+    "services/channels/src/wake.rs",
+    "services/channels/tests/wake.rs",
+    "tests/unit/channel-messages.test.ts"
+   ],
+   "commits": [
+    "0edbbe92bb8341f72b8f1e2c385ce41ccc6ccd41",
+    "35daf4f6ee31af2cd766622179fb7db630e296f2"
+   ]
+  },
+  "5757": {
+   "files": [
+    "openspec/specs/performance/spec.md",
+    "scripts/bench/streaming.test.ts",
+    "scripts/bench/streaming.ts"
+   ],
+   "commits": [
+    "000b03536ad9ba235c0a4b0aab20b5c3810ffc08"
+   ]
+  }
+ }
+}

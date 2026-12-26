@@ -18,7 +18,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CI_CONFIG_PATH, conditionalApi, githubPort, spawnCapped } from "./ci-evidence";
 import { runGit } from "../lib/run-git";
-import { alarms, MAX_AGE_DAYS, parseState, RELEASE_AFTER_GREENS } from "../../shared/ci-quarantine";
+import { alarms, MAX_AGE_DAYS, parseState, RELEASE_AFTER_GREENS, type QueueRed, type RunnerKind } from "../../shared/ci-quarantine";
 import { newestClaudeId } from "../providers/native/model-catalog";
 
 export type MainCiState = "pass" | "fail" | "pending" | "none";
@@ -173,10 +173,33 @@ export const mainRedTitle = (sha: string): string => `CI rossa su main dopo ${sh
 export const mainRedKey = (projectId: string, sha: string): string => `main-ci-red:${projectId}:${sha}`;
 
 /** One card the board owes the CI quarantine: a file that stopped blocking, or the cap crossed. */
-export interface QuarantineCard { key: string; title: string; description: string; bar: string }
+export interface QuarantineCard { key: string; title: string; description: string; bar: string; /** What dedupes it across entries; the key when absent. */ fingerprint?: string }
 
 /** How long a quarantined red may wait for its repair before the cap alarm says so. */
 const deadlineOf = (since: string): string => new Date(Date.parse(since) + MAX_AGE_DAYS * 86_400_000).toISOString().slice(0, 10);
+
+const RUNNERS_OF: Record<RunnerKind, string> = { "self-hosted": "sui runner nostri", "github-hosted": "sui runner di GitHub", pc: "sui runner del PC" };
+
+/** The repair card of a red the merge queue saw on independent pull requests: one per test. */
+function queueRedCard(projectId: string, q: QueueRed): QuarantineCard {
+  return {
+    key: `ci-queue-red:${projectId}:${q.id}:${q.since}`,
+    fingerprint: `ci-queue-red:${projectId}:${q.id}`,
+    title: `Riparare il rosso della merge queue: ${q.id.split("/").pop()}`,
+    description: [
+      `\`${q.id}\` è rosso nella merge queue su PR indipendenti che non lo toccano. PR colpite: ${q.prs.map((n) => `#${n}`).join(", ")}.`,
+      q.onlyOn ? `**Cade solo su un tipo di runner:** nei gruppi letti è rosso solo ${RUNNERS_OF[q.onlyOn]}.` : "È rosso su tipi di runner diversi.",
+      `Runner: ${q.runners.join(", ")}.`,
+      "Non è ripetuto né risparmiato: blocca ancora. Le card colpite restano approvate e le loro PR rientrano in coda quando questa card è chiusa con la cura su main.",
+      `Run: ${q.url}`,
+      "Log del rosso:",
+      "```",
+      q.log.trim(),
+      "```",
+    ].join("\n\n"),
+    bar: `La causa del rosso di \`${q.id}\` è rimossa (non ripetuta né saltata) e la cura è su main.`,
+  };
+}
 
 /**
  * The cards the quarantine state asks for (scripts/ci-quarantine.ts): one per entry, keyed by id and
@@ -200,6 +223,7 @@ export function quarantineCards(projectId: string, stateText: string | null, now
     ].filter(Boolean).join("\n\n"),
     bar: `\`${e.id}\` verde in modo stabile: la causa del rosso è rimossa e il file esce dalla quarantena.`,
   }));
+  cards.push(...(state.queue ?? []).map((q) => queueRedCard(projectId, q)));
   const list = alarms(state, now);
   if (list.length) {
     cards.push({
