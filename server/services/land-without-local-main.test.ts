@@ -37,7 +37,7 @@ describe("land in a checkout with only origin/main", () => {
   let bare: string;
 
   beforeEach(() => {
-    root = mkdtempSync(join(tmpdir(), "land-no-local-main-"));
+    root = mkdtempSync(join(tmpdir(), "land-without-local-main-"));
     const seed = join(root, "seed");
     bare = join(root, "origin.git");
     clone = join(root, "clone");

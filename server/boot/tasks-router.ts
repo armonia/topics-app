@@ -17,7 +17,7 @@ import { branchInMain, commitInMain, releasedDeliverySafe } from "./released-del
 import { listRepoWorktrees } from "../services/worktree-owner";
 import { folderTrash } from "../services/topics-trash";
 import { killAgentProcessTree } from "../lib/kill-agent-tree";
-import { integrationBranchSync, landedRefSync } from "../services/integration-branch";
+import { landedRefSync } from "../services/integration-branch";
 import { branchStatusFromRepo, commitIsAncestor, publishedMainRef, resolveCommit } from "../services/branch-status";
 import { commitOutsideMain } from "../services/branch-outside-main";
 import { carriedByMain } from "../services/reconciler-topics-carried";
