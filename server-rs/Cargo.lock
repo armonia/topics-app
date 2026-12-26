@@ -4765,6 +4765,7 @@ name = "topics-server-tasks-api"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "tokio",
  "topics-server-core",
 ]
 
