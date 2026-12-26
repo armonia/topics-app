@@ -36,7 +36,7 @@ impl ReviewHost {
         Arc::new(ci_api::Capped { priority: Arc::new(self.clone()) })
     }
 
-    fn github(&self) -> Arc<ci_api::Gh> {
+    pub(crate) fn github(&self) -> Arc<ci_api::Gh> {
         Arc::new(ci_api::Gh { spawn: self.capped(), home: self.0.root.to_string_lossy().into_owned() })
     }
 
@@ -242,9 +242,8 @@ impl ci_api::MainCi for ReviewHost {
     });
 }
 
-/// The CI phase over this host. It is not in the registry: the resume of an agent
-/// is not wired, so a card it sends back would have nobody on it. Only its watch
-/// of main is armed.
+/// The CI phase over this host: the watch of main and the send-back of a red card.
+/// No card is entered in it (`landing::flow`).
 pub(super) fn ci_phase(host: &ReviewHost) -> ci_api::CiPhase {
     let shared = Arc::new(host.clone());
     let events = host.0.ctx.events.clone();

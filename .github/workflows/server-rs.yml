@@ -71,9 +71,22 @@ jobs:
             !**/*.d
           retention-days: 7
 
+      # The worktree parity tests run Bun's own code against this build. Without Bun they pass
+      # having compared nothing, so one system has it and there a skip is a failure.
+      - uses: oven-sh/setup-bun@v2
+        if: matrix.os == 'ubuntu-latest'
+        with:
+          bun-version-file: .bun-version
+
+      - name: Server dependencies of the parity tests
+        if: matrix.os == 'ubuntu-latest'
+        run: bun install --frozen-lockfile --ignore-scripts
+
       # Every crate, found by name, in one workspace: one lock and one build for all of them.
       - name: Tests of the server and of every crate
         shell: bash
+        env:
+          TOPICS_PARITY_REQUIRED: ${{ matrix.os == 'ubuntu-latest' && '1' || '0' }}
         run: |
           python3 scripts/rust-port/one-workspace.py
           cargo nextest run --release --workspace --manifest-path server-rs/Cargo.toml --config-file server-rs/.config/nextest.toml

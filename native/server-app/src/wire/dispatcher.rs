@@ -41,22 +41,6 @@ pub fn router(_app: &Arc<App>) -> Router<Ctx> {
     Router::new()
 }
 
-/// Cards running on a paired computer. Without the remote lane the engine would
-/// take them for local runs and could start them a second time here.
-fn runs_on_nodes(app: &App) -> Option<i64> {
-    app.ctx
-        .db
-        .read_blocking(|c| {
-            c.query_row(
-                "SELECT count(*) FROM tasks t JOIN machines m ON m.id = t.machine_id \
-                 WHERE t.status = 'in_progress' AND coalesce(m.base_url, '') <> ''",
-                [],
-                |r| r.get(0),
-            )
-        })
-        .ok()
-}
-
 /// Bun has its owner's first name written in the pattern of the private boards;
 /// here the names come from the `ownerNames` setting and, empty, from the owner's
 /// profile: the first name, and the full one when it is longer. Read when asked,
@@ -95,17 +79,9 @@ pub fn start(app: &Arc<App>) {
     };
     // `isActive` of the boot: the same answer the engine asks before a launch.
     let host = DispatcherHost { app: app.clone() };
-    let node_ports = host.node_ports();
-    if node_ports.is_none() {
+    if host.node_ports().is_none() {
+        // The other cards still go: the engine leaves alone the ones another computer holds.
         eprintln!("[dispatcher] not wired: server-dispatcher::RemoteNodePorts (no card runs on a paired computer or in the cloud)");
-        match runs_on_nodes(app) {
-            Some(0) => {}
-            found => {
-                let why = found.map_or_else(|| "the board could not be read".to_string(), |n| format!("{n} card(s) run on a paired computer"));
-                eprintln!("[dispatcher] not started: {why}; no card will be launched");
-                return;
-            }
-        }
     }
 
     let state = app.services.get::<engine_ports::EngineState>();
