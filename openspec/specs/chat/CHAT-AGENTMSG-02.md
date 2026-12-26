@@ -31,6 +31,7 @@ other end only when that chat or card is shared with them, and never its folder.
 - **GIVEN** a turn of chat B opened by a message from chat A
 - **WHEN** that turn writes back to chat A
 - **THEN** the row SHALL name the row in B it answers and the row it left from
+- **AND** a second message to chat A, with nothing new from A, SHALL name no row it answers
 
 #### Scenario: A sub-agent's prompt is not the person's
 - **GIVEN** `spawn_agent` or `send_to_agent` called by a session

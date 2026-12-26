@@ -27,6 +27,7 @@
  */
 
 import { internalRequest } from "../lib/abort-cause";
+import { parkWhenFull } from "../lib/turn-ceiling-door";
 import { sessionAwaitsCardOutcome } from "../lib/card-outcome-registry";
 import { hasOpenCardOf } from "../lib/open-cards-of-chat";
 import { prWaitState } from "../pr-waits/service";
@@ -614,15 +615,14 @@ export function goalContinuationForChatRoute(deps: {
     // uses, because a turn cut by our tool budget IS a resume, not a goal;
     // `hookNudge` draws the line of the hook that asked for the turn.
     const marks = continuationMarkFields(mark, attempt);
-    // Deliberately NOT `internalRequest`: over the machine ceiling the route
-    // then parks the nudge on disk (`lib/turn-ceiling-door.ts`), where a restart
+    // `parkWhenFull`: over the machine ceiling the route then parks the nudge on disk (`lib/turn-ceiling-door.ts`), where a restart
     // finds it. Waiting in memory, a spent attempt left the goal mute for good.
     const resp = await route(
-      internalRequest(url, {
+      parkWhenFull(internalRequest(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sessionKey, messages: [{ role: "user", content: text }], ...marks, ...(goalId ? { goalId } : {}), ...(askedBy ? { hookAsker: askedBy } : {}) }),
-      }),
+      })),
       url, "/api/chat", "POST",
     );
     // Refused (a 409: a wake took the session while the judge thought) is not

@@ -9,10 +9,11 @@
  * The run keeps the id of its first item, and the ids of the others in
  * `mergedIds`, so a jump to any of them finds it (as `coalesceToolRuns`).
  */
-import type { ChatMessage } from '../../types';
+import type { ChatMessage, ToolCall } from '../../types';
 import type { CoalescedMessage } from './coalesceToolRun';
-import { receivedEntries, sentEntries, soloPeer, type SessionMessageEntry } from './sessionMessageEntry';
-import { partyKey } from '../../../../shared/session-message';
+import { isSessionSend, receivedEntries, sendParty, sentEntries, soloPeer, type SessionMessageEntry } from './sessionMessageEntry';
+import { resolveToolDetail } from './toolDetail';
+import { bridgeOutcome, partyKey } from '../../../../shared/session-message';
 
 /** An item that is a run of messages with one session. */
 export interface SessionRunItem extends CoalescedMessage {
@@ -50,43 +51,57 @@ export function groupSessionRuns(items: readonly CoalescedMessage[], carrierById
   return carriers ? { items: out, carrierById: carriers } : { items: items as SessionRunItem[], carrierById };
 }
 
+const callsOf = (m: ChatMessage) => (m.blocks?.length ? m.blocks.flatMap((b) => (b.kind === 'tool' ? [b.toolCall] : [])) : m.toolCalls ?? []);
+
+/** The message never left: the next one is still the first back. */
+function didNotLeave(tc: ToolCall): boolean {
+  if (tc.status === 'error') return true;
+  const d = resolveToolDetail(tc);
+  return d.type === 'agent_message' && !!d.via && !!d.result && bridgeOutcome(d.result.trim()) === 'notSent';
+}
+
 /**
- * For each answer, the sessions whose messages opened its turn: a message it
- * sends back to one of them is a reply. Same rule as the server's `replyTo`.
+ * For each item, the ids of the calls that REPLY: the first message a turn
+ * sends back to a session after one of its messages. What it sends the same
+ * session next is a new request, until that one writes again. Same rule as the
+ * server's `replyTo`. The ids are one string, so an item that did not change
+ * gets an equal prop and is not drawn again at every word of a live answer.
  */
-export function answeredPeers(items: readonly CoalescedMessage[]): Map<string, readonly string[]> {
-  const out = new Map<string, readonly string[]>();
-  let opened: string[] = [];
+export function replyCalls(items: readonly SessionRunItem[]): Map<string, string> {
+  const out = new Map<string, string>();
+  const owed = new Set<string>();
   let answering = false;
-  for (const m of items) {
-    if (m.role === 'user') {
-      if (answering) { opened = []; answering = false; }
-      for (const e of receivedEntries(m) ?? []) {
-        const id = e.party.topicId ?? e.party.id;
-        if (id) opened = [...opened, id];
+  for (const item of items) {
+    const replies: string[] = [];
+    for (const m of item.sessionRun ?? [item]) {
+      const received = receivedEntries(m);
+      if (m.role === 'user') {
+        if (answering) owed.clear();
+        answering = false;
       }
-      continue;
+      if (received || m.role === 'user') {
+        for (const e of received ?? []) { const peer = partyKey(e.party); if (peer) owed.add(peer); }
+        continue;
+      }
+      answering = true;
+      if (!owed.size) continue;
+      for (const tc of callsOf(m)) {
+        if (!isSessionSend(tc) || resolveToolDetail(tc).type !== 'agent_message') continue;
+        const peer = partyKey(sendParty(tc));
+        if (!peer || !owed.has(peer)) continue;
+        replies.push(tc.id);
+        if (!didNotLeave(tc)) owed.delete(peer);
+      }
     }
-    answering = true;
-    if (opened.length) out.set(m.id, opened);
+    if (replies.length) out.set(item.id, replies.join(' '));
   }
   return out;
 }
 
-const callsOf = (m: ChatMessage) => (m.blocks?.length ? m.blocks.flatMap((b) => (b.kind === 'tool' ? [b.toolCall] : [])) : m.toolCalls ?? []);
+export const isReplyCall = (replies: string | undefined, callId: string): boolean => !!replies?.split(' ').includes(callId);
 
-/** The messages an item holds, in order. In a run, writing back after one received there is a reply too. */
-export function itemEntries(item: SessionRunItem, answers?: readonly string[]): SessionMessageEntry[] {
-  let answered = answers;
-  const out: SessionMessageEntry[] = [];
-  for (const m of item.sessionRun ?? [item]) {
-    const received = receivedEntries(m);
-    if (received) {
-      answered = received.flatMap((e) => partyKey(e.party) ?? []);
-      out.push(...received);
-    } else {
-      for (const tc of callsOf(m)) out.push(...sentEntries(tc, { messageId: m.id, at: m.timestamp, answers: answered }));
-    }
-  }
-  return out;
+/** The messages an item holds, in order. */
+export function itemEntries(item: SessionRunItem, answers: string | undefined = replyCalls([item]).get(item.id)): SessionMessageEntry[] {
+  return (item.sessionRun ?? [item]).flatMap((m) => receivedEntries(m)
+    ?? callsOf(m).flatMap((tc) => sentEntries(tc, { messageId: m.id, at: m.timestamp, reply: isReplyCall(answers, tc.id) })));
 }

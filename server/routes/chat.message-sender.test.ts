@@ -190,7 +190,7 @@ describe("the sender of a message between sessions", () => {
     expect(routeOf(to, "from the card")?.from).toEqual({ kind: "card", id: "card-1", name: "Fix the sidebar", topicId: "worker", projectPath: PROJECT });
   });
 
-  test("a reply names the message it answers and the row it left from", async () => {
+  test("the first message back names the message it answers and the row it left from", async () => {
     const a = topic("asker");
     const b = topic("answerer");
     await post(b, "question", { fromAgent: true }, as(a));
@@ -200,10 +200,15 @@ describe("the sender of a message between sessions", () => {
     ctx.activeStreams.set(b, { sessionKey: b, messageId: turn.id } as never);
     try {
       await post(a, "answer", { fromAgent: true }, as(b));
+      ctx.activeStreams.delete(a);
+      await post(a, "one more thing", { fromAgent: true }, as(b));
     } finally {
       ctx.activeStreams.delete(b);
     }
     expect(routeOf(a, "answer")).toMatchObject({ sourceMessageId: turn.id, replyTo: received });
+    // Only the first message back is the reply: the next one asks something new.
+    expect(routeOf(a, "one more thing")).toMatchObject({ sourceMessageId: turn.id });
+    expect(routeOf(a, "one more thing")?.replyTo).toBeUndefined();
   });
 
   test("a request the server builds declares its sender", async () => {

@@ -139,17 +139,25 @@ function partyOfRow(db: Database, topic: TopicRow): MessageParty {
 /**
  * The row in the sender's chat that this message answers: one the running turn
  * was opened with, or had steered in, that came from the chat now written to.
+ * Only the first message back answers it: the next ones are requests of their own.
  */
-function replyTarget(db: Database, fromSessionKey: string, turnRowId: string, toTopicId: string): string | undefined {
+function replyTarget(db: Database, fromSessionKey: string, turnRowId: string, toTopicId: string, toSessionKey: string): string | undefined {
   const rows = db.query(
     `SELECT id, blocks FROM messages WHERE session_key = ?1 AND role = 'user' AND sort_order >= (
        SELECT p.sort_order FROM messages t JOIN messages p ON p.id = t.parent_id WHERE t.id = ?2
      ) ORDER BY sort_order DESC`,
   ).all(fromSessionKey, turnRowId) as Array<{ id: string; blocks: unknown }>;
-  return rows.find((r) => {
+  const target = rows.find((r) => {
     const blocks = JSON.parse(decodeCol(r.blocks) ?? "[]") as ContentBlock[];
     return blocks.some((b) => (b.kind === "agent-message" || b.kind === "steered") && b.route?.from.topicId === toTopicId);
   })?.id;
+  if (!target) return undefined;
+  // A row with a route is never compressed (`encodeCol`), so its text can be searched.
+  const answered = db.query(
+    `SELECT 1 FROM messages WHERE session_key = ?1 AND role = 'user' AND typeof(blocks) = 'text'
+       AND instr(blocks, ?2) > 0 LIMIT 1`,
+  ).get(toSessionKey, `"replyTo":${JSON.stringify(target)}`);
+  return answered ? undefined : target;
 }
 
 function messageRoute(db: Database, turns: LiveTurns, sender: DeclaredSender, toSessionKey: string): MessageRoute {
@@ -159,7 +167,7 @@ function messageRoute(db: Database, turns: LiveTurns, sender: DeclaredSender, to
   const from = sender.party ?? (fromKey ? partyOfSession(db, fromKey) : unknownParty());
   const sourceMessageId = sender.sourceMessageId ?? (fromKey ? turns.get(fromKey)?.messageId : undefined);
   const replyTo = fromKey && sourceMessageId && to.topicId
-    ? replyTarget(db, fromKey, sourceMessageId, to.topicId) : undefined;
+    ? replyTarget(db, fromKey, sourceMessageId, to.topicId, toSessionKey) : undefined;
   return { from, to, ...(sourceMessageId ? { sourceMessageId } : {}), ...(replyTo ? { replyTo } : {}) };
 }
 

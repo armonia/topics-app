@@ -7,11 +7,12 @@
 import { useContext, type ReactNode } from 'react';
 import { useTerminalSessions } from '../../contexts/TopicsContext';
 import type { ToolCall } from '../../types';
-import { AnsweredPeersContext } from './answeredPeersContext';
+import { ReplyCallsContext } from './replyCallsContext';
 import { SessionMessages } from './SessionMessage';
 import { sendParty, sentEntries } from './sessionMessageEntry';
 import { resolveToolDetail } from './toolDetail';
 import { foregroundSpawnResult, spawnCardState, spawnRefusal, useSubagentResult } from './subagentResult';
+import { isReplyCall } from './sessionRuns';
 import { partyKey } from '../../../../shared/session-message';
 
 interface SentProps { sessionKey?: string; messageId?: string }
@@ -32,7 +33,7 @@ function SpawnMessage({ tool, sessionKey, messageId }: SentProps & { tool: ToolC
 }
 
 export function SentMessages({ tools, sessionKey, messageId }: SentProps & { tools: readonly ToolCall[] }) {
-  const answers = useContext(AnsweredPeersContext);
+  const answers = useContext(ReplyCallsContext);
   const rows: ReactNode[] = [];
   for (let i = 0; i < tools.length;) {
     const tool = tools[i]!;
@@ -44,7 +45,7 @@ export function SentMessages({ tools, sessionKey, messageId }: SentProps & { too
     const peer = partyKey(sendParty(tool));
     let end = i + 1;
     while (peer !== null && end < tools.length && resolveToolDetail(tools[end]!).type !== 'sub_agent' && partyKey(sendParty(tools[end]!)) === peer) end++;
-    rows.push(<SessionMessages key={tool.id} entries={tools.slice(i, end).flatMap((tc) => sentEntries(tc, { messageId, answers }))} />);
+    rows.push(<SessionMessages key={tool.id} entries={tools.slice(i, end).flatMap((tc) => sentEntries(tc, { messageId, reply: isReplyCall(answers, tc.id) }))} />);
     i = end;
   }
   return <div data-testid="sent-messages" className="my-1 space-y-1">{rows}</div>;

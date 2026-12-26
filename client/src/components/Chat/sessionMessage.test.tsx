@@ -10,7 +10,7 @@ import { MessageBubble } from './MessageBubble';
 import { MessageContent } from '../MessageContent';
 import { CommentBubble } from '../Board/TaskComments';
 import { SentMessages } from './SentMessages';
-import { groupSessionRuns } from './sessionRuns';
+import { groupSessionRuns, replyCalls } from './sessionRuns';
 import { __resetSessionPeersForTest, pickReceived } from '../../state/sessionPeers';
 import type { ChatMessage, ContentBlock, ToolCall, Topic } from '../../types';
 import type { MessageParty } from '../../../../shared/types';
@@ -252,6 +252,26 @@ describe('messages with one session, one after the other', () => {
     const { items } = run([row('Four left.', [from(design)]), sentRow]);
     expect(items).toHaveLength(1);
     expect(bubble(items[0]!)).toMatch(/data-direction="to"[^>]*data-what="reply"/);
+  });
+
+  test('only the first message back is a reply, until the other session writes again', () => {
+    const say = (id: string, message: string, over: Partial<ToolCall> = {}) => row(message, [
+      { kind: 'tool', toolCall: call('send_chat_message', { topic_id: 'design', message }, { id, ...over }) }, { kind: 'text', text: 'Told.' },
+    ], { role: 'assistant' });
+    const rows = [
+      row('Four left.', [from(design)]), say('failed', 'Taken.', { status: 'error' }), say('first', 'Taken.'), say('next', 'Redo the pictures.'),
+      row('They are done.', [from(design)]), say('again', 'Thanks.'),
+      row('Ask Design for more.', []), say('asked', 'One more?'),
+    ];
+    expect([...replyCalls(rows).values()]).toEqual(['failed', 'first', 'again']);
+    const shown = (at: number) => bubble(rows[at]!, { answers: replyCalls(rows).get(rows[at]!.id) });
+    expect(shown(2)).toContain('data-what="reply"');
+    expect(shown(3)).toContain('data-what="request"');
+    // In a run too, with both ways in one row.
+    const solo = (message: string) => row('', [{ kind: 'tool', toolCall: call('send_chat_message', { topic_id: 'design', message }) }], { role: 'assistant' });
+    const { items } = run([row('Four left.', [from(design)]), solo('Taken.'), solo('Redo the pictures.')]);
+    expect(items).toHaveLength(1);
+    expect([...bubble(items[0]!).matchAll(/data-direction="to"[^>]*data-what="(\w+)"/g)].map((m) => m[1])).toEqual(['reply', 'request']);
   });
 
   test('a message elsewhere rebuilds no run', () => {

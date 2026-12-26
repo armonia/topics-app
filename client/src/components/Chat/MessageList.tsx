@@ -40,7 +40,7 @@ import {
   type ScrollEvent,
 } from './scrollAuthority';
 import { coalesceToolRuns, itemHolds, type CoalescedMessage } from './coalesceToolRun';
-import { answeredPeers, groupSessionRuns, type SessionRunItem } from './sessionRuns';
+import { groupSessionRuns, replyCalls, type SessionRunItem } from './sessionRuns';
 import { SkeletonChatMessages } from '../Shared/Skeleton';
 import { PreviewTail } from './PreviewTail';
 import { listPaintedAndWhole } from './listPaintedAndWhole';
@@ -510,8 +510,8 @@ export function MessageList({
     () => (liveTail ? [...settledItems, liveTail as SessionRunItem] : settledItems),
     [settledItems, liveTail],
   );
-  /** The sessions each answer is answering: what it sends them back is a reply. */
-  const answersOf = useMemo(() => answeredPeers(filteredMessages), [filteredMessages]);
+  /** The calls of each answer that reply to another session. */
+  const answersOf = useMemo(() => replyCalls(filteredMessages), [filteredMessages]);
   /** The chat's last word, past a background notice after it: where Retry and a plan's buttons go. */
   const lastWord = useMemo(() => lastConversationMessage(filteredMessages), [filteredMessages]);
 
