@@ -72,11 +72,20 @@ test("an explicit node wins over a bare mention of something of this machine", a
   }
 });
 
-test("isolation:\"worktree\" with machine \"node\" is refused, not started here", async () => {
+test("isolation:\"worktree\" with machine \"node\" starts there, with no checkout of this machine as its cwd", async () => {
+  git(join(root, "repo"), "update-ref", "refs/remotes/origin/main", "HEAD");
   const { trySpawnRemote, runs } = wiring();
   const result = await trySpawnRemote(attempt({ isolation: "worktree" }));
-  expect(result).toMatchObject({ ok: false, status: 400 });
-  expect((result as { reason: string }).reason).toContain("isolation");
+  expect(result).toMatchObject({ ok: true, cwd: null, machine: "PC" });
+  expect((result as { branch: string }).branch).toStartWith("topics-child-wt-");
+  expect(runs).toEqual(["pc"]);
+});
+
+test("an isolated child needs origin's default branch: without one the refusal says so", async () => {
+  const { trySpawnRemote, runs } = wiring();
+  const result = await trySpawnRemote(attempt({ isolation: "worktree" }));
+  expect(result).toMatchObject({ ok: false });
+  expect((result as { reason: string }).reason).toContain("default branch");
   expect(runs).toEqual([]);
 });
 
