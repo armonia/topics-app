@@ -747,13 +747,19 @@ export function createE2eRouter(ctx: AppContext, hooks: E2eRouterHooks = {}): Ro
         { content?: string; author?: string; messageId?: string; kind?: "comment" | "review-note" | "service" } | null;
       if (!body?.content || !body?.messageId) return json({ error: "content and messageId required" }, 400);
       try {
-        const comment = createTaskService(db).addComment({
-          taskId: decodeURIComponent(anchored[1]),
+        const svc = createTaskService(db);
+        const taskId = decodeURIComponent(anchored[1]);
+        const comment = svc.addComment({
+          taskId,
           author: body.author ?? "agent",
           content: body.content,
           messageId: body.messageId,
           ...(body.kind ? { kind: body.kind } : {}),
         });
+        // Said to every window, as the real `comment_task` does: an open card reads
+        // itself again on this frame alone.
+        const task = svc.get(taskId)?.task;
+        if (task) ctx.broadcastToAll({ type: "task:updated", projectId: task.projectId, task });
         return json({ ok: true, comment });
       } catch (e) {
         return json({ error: (e as Error).message }, 400);

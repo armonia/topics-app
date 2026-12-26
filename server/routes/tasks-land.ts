@@ -13,6 +13,8 @@ import { REVIEWER_ANSWER_NOTE } from "../services/red-bounce";
 import { ciVerdictMissing, type CheckRun } from "../../shared/board";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
 import { landFallout, type TaskAutoMerge } from "../services/task-automerge";
+import { spawnCapped } from "../services/ci-evidence";
+import { createEntryCiGate, entryCiRefusal } from "../services/entry-ci-gate";
 import type { LandingState } from "../services/landing-audit";
 import { mainRedStop } from "../services/main-ci-watch";
 import { sqliteZeroJobRerunStore } from "../services/ci-zero-job-rerun";
@@ -22,6 +24,7 @@ import { createLandingQueue, type LandingTicket, type LandOutcomeResult } from "
 import { createAttemptLiveness } from "./tasks-land-attempts";
 import { autoLandVerdict, createAutoLander, personSpokeSinceReview, SCHEDULED_REVIEW_PREFIX, sameCommit, scheduledReviewCmd, type AutoLandBoard } from "../services/auto-land";
 import { readWorkflowRules } from "../services/board-workflow";
+import { readReviewCi, REVIEW_CI_NOTE_PREFIX, REVIEW_CI_UNREAD_NOTE, reviewCiExpiredNote } from "../services/review-ci-gate";
 import type { Task } from "../services/tasks";
 import { CI_WAIT_POLL_MS, createNodeDeliveryMeter } from "../services/node-delivery-meter";
 import type { StopCause } from "../lib/abort-cause";
@@ -46,6 +49,7 @@ import { memoryBrakeHolds } from "../services/review-checks-brakes";
 import { isHeldByBounceCap } from "../services/tasks/review-bounce";
 import { inspectDelivery } from "../services/scheduled-review-inspect";
 import { buildSensePrompt, deliveryClaimWords, deliveryDiff, diffIsClipped, newSenseNonce, falseMainClaims, isOnMain, runSense, senseModelFor, splitDiff, threadLinesOf } from "../services/scheduled-review-sense";
+import { cardWorkDirs } from "../services/card-work-dirs";
 import { askIsAgentsOwn, classifyAsk, MAX_TECHNICAL_BOUNCES, openQuestionOf, TECHNICAL_ASK_NOTE, technicalAskNote } from "../services/review-ask-classifier";
 import { isReconcilerOn } from "../services/bounce-rounds"; import { inCiPhase, reviewScheduled, scheduledReviewDue, type ScheduledReviewCard, type ScheduledReviewOutcome, type SenseOptions } from "../services/scheduled-review";
 
@@ -290,10 +294,25 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     return { state: "red", failed: ci.failed, red: inherited ? null : githubRedMessage(t.deliveryCommit, ci) };
   };
 
+  const waitForNodeEntryCi = createEntryCiGate({
+    store: sqliteReviewWaitStore(db), run: opts?.reviewCiRun, pollMs: opts?.entryCiPollMs,
+    note: (taskId, content) => svc.addComment({ taskId, author: "system", kind: "comment", content, replaces: REVIEW_CI_NOTE_PREFIX, once: true }),
+  });
   const nodeMeter = createNodeDeliveryMeter({
     readTask: (taskId) => {
       const t = svc.get(taskId)?.task;
       return t && { ...t, nodeRunId: svc.nodeRunOf(taskId) };
+    },
+    entryCi: async (taskId) => {
+      const t = svc.get(taskId)?.task;
+      const repo = t?.deliveryCommit && t.deliveryBranch ? await opts?.integrationRepo?.(taskId).catch(() => null) : null;
+      if (!t?.deliveryCommit || !t.deliveryBranch || !repo) return null;
+      // The node sends a bundle: without the push there is no pull request CI to wait for.
+      const refused = await opts?.publishNodeBranch?.(taskId).catch((err: unknown) => String(err));
+      if (refused) console.warn(`[node-meter] ${taskId.slice(0, 8)}: branch not published before the CI gate: ${refused}`);
+      const delivery = { repo, branch: t.deliveryBranch, commit: t.deliveryCommit };
+      const ci = await waitForNodeEntryCi(taskId, delivery, () => svc.get(taskId)?.task.status === t.status);
+      return ci ? entryCiRefusal(ci, delivery.commit) : null;
     },
     beforeSlot: { ci: deliveryCi, wait: sqliteReviewWaitStore(db), pollMs: opts?.nodeCiPollMs, publish: opts?.publishNodeBranch },
     declaredChecks: (projectId) => svc.getBoardSettings(projectId).reviewChecks,
@@ -514,7 +533,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
         try {
           const lines = thread().map((m) => `${commentAuthorLabel(m.author).kind}: ${m.content}`).join("\n\n");
           const nonce = newSenseNonce();
-          const prompt = buildSensePrompt({ title: t.text, description: t.description ?? "", thread: lines, humanAsk: c.humanAsk ?? "", diff: shown, nonce, options: o });
+          const prompt = buildSensePrompt({ title: t.text, description: t.description ?? "", thread: lines, humanAsk: c.humanAsk ?? "", diff: shown, nonce, options: o, workDirs: cardWorkDirs(t.description) });
           // The writer is the card's own model, or the board's dispatch model when the card has none.
           let boardModel: string | null = null;
           try { const m = svc.getBoardSettings(t.projectId).dispatchModel; boardModel = m && m !== "auto" ? m : null; } catch { /* no board settings: the card's own model decides */ }
@@ -536,6 +555,12 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       record: (entry) => {
         try { db.run("INSERT INTO scheduled_review_outcomes (task_id, commit_sha, outcome, reason, at) VALUES (?, ?, ?, ?, ?)", [entry.taskId, entry.commit, entry.outcome, entry.reason, entry.at]); }
         catch (err) { console.warn(`[scheduled-review] ${entry.taskId.slice(0, 8)} esito non scritto in tabella:`, err); }
+      },
+      prCi: async (c) => {
+        const ci = await readReviewCi({ repo, branch: c.deliveryBranch!, commit: c.deliveryCommit!, since: c.reviewAt, now: Date.now(), run: opts?.reviewCiRun ?? spawnCapped });
+        const content = ci.kind === "expired" ? reviewCiExpiredNote(ci.why) : ci.kind === "unread" ? REVIEW_CI_UNREAD_NOTE : null;
+        if (content) svc.addComment({ taskId: c.id, author: "system", kind: "service", content, replaces: REVIEW_CI_NOTE_PREFIX, once: true });
+        return ci;
       },
       turnIsLive: () => cardTurnIsLive(t),
       decidedSince: (c) => { const f = svc.get(c.id, { projectId: c.projectId })?.task; return !f || f.status !== "review" || inCiPhase(f); },
@@ -1363,7 +1388,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
           ? (res.status === "conflict"
             ? (res.realignConflict
               ? `il ramo era indietro di ${res.realignConflict.behind} commit e il realign ha fatto conflitto`
-              : res.conflictFiles ? `la PR della card è in conflitto con main${res.conflictFiles.length > 0 ? ` (${res.conflictFiles.slice(0, 20).join(", ")})` : ""}` : "il merge ha fatto conflitto con main")
+              : res.conflictFiles ? `la PR della card è in conflitto con main${res.conflictFiles.length > 0 ? ` (${res.conflictFiles.slice(0, 20).join(", ")})` : ""}` : `il merge ha fatto conflitto con main${res.mergeConflictFiles ? ` (${res.mergeConflictFiles.slice(0, 20).join(", ")})` : ""}`)
             : res.status === "skipped" ? (res.reason ?? null) : null)
           : res.status === "skipped" && res.code === "no-branch"
             // Never let a caller read an empty reason as "accepted": nothing was landed.

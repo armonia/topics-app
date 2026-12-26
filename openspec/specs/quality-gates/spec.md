@@ -218,6 +218,19 @@ concordano non sono rumore.
 Una linea di partenza ILLEGGIBILE SHALL essere DENUNCIATA, non saltata, e un
 numero scritto come testo NON SHALL spegnere in silenzio la voce che descrive.
 
+Il banco delle rotte SHALL, quando ha il commit di base, servirlo e misurarlo
+nello stesso giro di HEAD sulla stessa macchina: la linea di partenza è quella.
+Una rotta passa con due coppie di server nuovi in regola ed è rossa con tre coppie
+lente, così una sola coppia disturbata non decide né in un senso né nell'altro.
+
+#### Scenario: lo stesso commit su runner di velocità diverse
+- **GIVEN** un runner più lento di quello su cui è stata registrata la cifra
+- **THEN** il confronto con la base SHALL dare lo stesso esito
+
+#### Scenario: un rallentamento nella rotta
+- **GIVEN** un ritardo finto nel solo HEAD
+- **THEN** SHALL essere rosso
+
 #### Scenario: una macchina più lenta della linea di partenza
 - **GIVEN** una cadenza troppo bassa per il budget
 - **THEN** SHALL essere dichiarato non misurabile
@@ -1515,6 +1528,12 @@ scartato NON SHALL essere rilanciati.
 #### Scenario: un rosso vero accanto all'affamato
 - **THEN** nessun rilancio
 
+I job che riassumono i loro `needs` (`verdict`, `check`, `unit`) e finiscono in `failure` NON SHALL contare
+come rosso vero quando almeno un altro job rosso non ha mai avuto un runner.
+
+#### Scenario: `changes` mai preso e `verdict` rosso di conseguenza
+- **THEN** la run SHALL essere rilanciata
+
 #### Scenario: un gruppo della merge queue affamato
 - **THEN** nessun rilancio
 
@@ -1538,6 +1557,17 @@ due gruppi della merge queue (#4327, #4218): la PR uscì dalla coda e i gruppi d
 
 #### Scenario: un passo setup-node senza tempo massimo o senza secondo tentativo
 - **THEN** `scripts/ci-setup-node-retry.test.ts` SHALL essere rosso
+
+Lo stesso vale per le dipendenze webview Linux del job `tauri`: il passo `Install Linux webview deps` SHALL avere
+un `timeout-minutes` sotto quello del job, SHALL interrompere ogni `apt-get` con `sudo timeout` e SHALL ritentare
+una volta, dopo `dpkg --configure -a`. Il 25/12 il passo restò appeso fino al tetto di 45 minuti del job (run
+51725539654): la PR #5599 uscì dalla merge queue e ripartì da capo.
+
+#### Scenario: l'installazione appesa al primo tentativo
+- **THEN** il secondo tentativo SHALL partire e il passo può passare
+
+#### Scenario: l'installazione appesa due volte
+- **THEN** il passo SHALL essere rosso
 
 ### Requirement: GATE-36 — Un push del bot non cambia la base della merge queue
 
@@ -1567,6 +1597,11 @@ dati SHALL prenderli da `ci-state` e ripiegare sulla copia nel checkout quando i
 - **GIVEN** la CI della punta di `main` verde e la merge queue sempre a 1-3 gruppi (21/12/2026: quattro verdi in cinque ore, mai coda vuota, nessuna versione)
 - **WHEN** `auto-bump.yml` ha un bump da pubblicare
 - **THEN** `scripts/bot-push-main.sh` con `BOT_PUSH_ENQUEUE=1` SHALL aprire una PR `release-bump/<versione>` e metterla nella coda come una PR qualunque, senza nessun push su `main`, e SHALL aspettarne l'unione (tetto `BOT_PUSH_ENQUEUE_TIMEOUT_MIN`, 120) e scrivere il commit di unione in `BOT_PUSH_RESULT_FILE`, che e' quello che la release costruisce. Scaduto il tetto o PR uscita dalla coda SHALL uscire 4 (il tick dopo riprende la stessa PR o ricomincia). La PR SHALL essere aperta con un token i cui eventi avviano la CI (`RELEASE_BUMP_TOKEN`, in tampone `RUNNER_ADMIN_TOKEN`; senza nessuno dei due vale la vecchia regola, coda occupata = tick dopo) e, se entro 15 minuti non ha il check `verdict` o, in coda, il suo gruppo non ha una run `merge_group`, SHALL essere tolta dalla coda, chiusa, con exit 4 (mai una coda ferma per il bump). Con la coda illeggibile SHALL restare rosso (exit 1)
+
+#### Scenario: PR di versione con la CI rossa
+- **GIVEN** la PR `release-bump/<versione>` aperta e la run di `ci.yml` sul suo commit conclusa rossa (25/12/2026: un download scaduto, nessuna versione per ore)
+- **WHEN** `scripts/bot-push-main.sh` la sta aspettando
+- **THEN** SHALL rilanciare i job falliti una volta sola (`run_attempt` 1); se e' rossa di nuovo, o il rilancio e' rifiutato (al token serve `actions: write`), SHALL chiudere la PR, cancellare il ramo e uscire 4, senza aspettare la scadenza: il tick dopo la rifa'
 
 #### Scenario: l'ultimo gruppo della coda fallisce
 - **GIVEN** il bump in attesa di una coda vuota e un solo gruppo nella merge queue

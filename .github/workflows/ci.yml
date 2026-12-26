@@ -1313,9 +1313,16 @@ jobs:
         # spunta finche' i runner restano rumorosi. Ora l'astensione lascia un
         # warning annotato sulla run: la pipeline prosegue, ma nessuno puo' leggere
         # quel verde come «le latenze sono a posto».
+        # The yardstick is the BASE COMMIT, served and measured next to HEAD on this same runner:
+        # the group base on merge_group, the first parent on a push (checkout depth 2). A recorded
+        # number judged the runner's CPU instead: 3.53 to 6.57 ms for one same route on 25-26/12.
+        env:
+          GROUP_BASE_SHA: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || '' }}
         run: |
+          base="${GROUP_BASE_SHA:-HEAD^1}"
+          git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$base"
           set +e
-          bun run check:route-latency
+          bun run check:route-latency -- --base="$base"
           rc=$?
           set -e
           # A self-hosted light node with no baseline of its own is compared against
@@ -3535,15 +3542,27 @@ jobs:
       # their users have no sudo, and this step would turn the job red there.
       - name: Install Linux webview deps
         if: ${{ matrix.os == 'ubuntu-latest' && runner.environment == 'github-hosted' }}
+        timeout-minutes: 32
+        # On 25/12 this step hung up to the job's 45 minute ceiling (run 51725539654) and dropped the PR
+        # from the merge queue: each attempt is now cut off and tried once more.
+        # `sudo timeout`, not `timeout sudo`: the kill has to reach apt and dpkg, which run as root.
         run: |
           mkdir -p ~/apt-debs/partial
           sudo rm -f /var/lib/man-db/auto-update
           bash scripts/ci-apt-drop-microsoft.sh
-          sudo apt-get update
-          sudo apt-get install -y -o Dir::Cache::Archives="$HOME/apt-debs" \
-            libwebkit2gtk-4.1-dev libgtk-3-dev \
-            libsoup-3.0-dev libjavascriptcoregtk-4.1-dev libappindicator3-dev \
-            librsvg2-dev patchelf
+          for attempt in 1 2; do
+            if sudo timeout -k 30s 3m apt-get update &&
+              sudo timeout -k 30s 10m apt-get install -y -o Dir::Cache::Archives="$HOME/apt-debs" \
+                libwebkit2gtk-4.1-dev libgtk-3-dev \
+                libsoup-3.0-dev libjavascriptcoregtk-4.1-dev libappindicator3-dev \
+                librsvg2-dev patchelf; then
+              break
+            fi
+            if [ "$attempt" = 2 ]; then exit 1; fi
+            echo "::warning::webview deps: attempt $attempt failed or timed out, retrying"
+            # A killed install leaves dpkg half-configured and every later apt-get refuses to run.
+            sudo timeout -k 30s 2m dpkg --configure -a || true
+          done
           sudo chown -R "$USER" ~/apt-debs
           rm -rf ~/apt-debs/partial ~/apt-debs/lock
 

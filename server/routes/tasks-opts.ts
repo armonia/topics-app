@@ -155,6 +155,10 @@ export interface TasksRouterOpts {
   conflictGithub?: () => import("../services/ci-evidence").GithubPort;
   /** Test seam: the merge queue state behind a card (default: asked to GitHub through the repo's origin). */
   mergeQueueMode?: (taskId: string) => Promise<"on" | "off" | "unknown">;
+  /** How often a CI still running is read again at the door of review (default one minute). */
+  entryCiPollMs?: number;
+  /** The git and gh reads of the CI gates before a review; absent = the real ones. */
+  reviewCiRun?: (argv: string[], cwd: string) => Promise<{ code: number; out: string }>;
   /** Reads the checks the PR of a branch shows now; the real `gh` read by default. Tests inject it. */
   readPrChecksNow?: (cwd: string, branch: string) => Promise<import("../services/pr-checks-reread").PrChecksNow>;
   /** Replaces the scheduled review's own doors (checkout and tests, the reviewer model, git proofs); absent = the real ones. */
@@ -405,10 +409,12 @@ export interface TasksRouterOpts {
    * restarts a round whose gate key is gone, and the boot resume now gives up
    * after three rounds (`MAX_DELIVERY_ROUNDS`). It is a no-op for a card this
    * process holds no delivery for.
+   * `hooks.isDelivering` tells the dispatcher that a card without a turn is not
+   * stuck: its agent was answered and the gates are still working on it.
    */
   onChecksGate?: (
     gate: import("../services/checks-gate").ChecksGate,
-    hooks: { settleDelivery: (taskId: string) => void },
+    hooks: { settleDelivery: (taskId: string) => void; isDelivering: (taskId: string) => boolean },
   ) => void;
   /**
    * The memory a pre-review command waits for before it starts: a delivery's

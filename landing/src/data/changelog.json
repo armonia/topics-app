@@ -1,5 +1,59 @@
 [
   {
+    "version": "2.5.170",
+    "date": "2026-12-26",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "a changed icon shows within seconds on a loaded machine too (#5720)",
+          "scope": "projects"
+        },
+        {
+          "text": "a red version PR is re-run once, then closed (#5723)",
+          "scope": "release"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.169",
+    "date": "2026-12-26",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "a redelivery replaces the CI shot of the earlier commit (#5687)",
+          "scope": "board"
+        },
+        {
+          "text": "Topics' own processes are never billed to one chat (#5714)",
+          "scope": "usage"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.168",
+    "date": "2026-12-25",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "a site's camera and microphone requests ask first (#5629)",
+          "scope": "browser"
+        },
+        {
+          "text": "the reset between spec files drops the cached health list (#5663)",
+          "scope": "e2e"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
     "version": "2.5.167",
     "date": "2026-12-25",
     "sections": {

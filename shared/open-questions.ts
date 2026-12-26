@@ -1,8 +1,12 @@
+import type { PersonAskClass } from './ask-class';
+
 /** A question the agent pinned above the chat without blocking its turn. */
 export interface OpenQuestion {
   id: string;
   topicId: string;
   question: string;
+  /** Why it is the person's call. Absent on rows asked before the class was required. */
+  class?: PersonAskClass;
   /** Pictures the question is about, as `ask_user_question` carries them (`shared/ask-images.ts`). */
   images?: string[];
   options: { label: string; description?: string; recommended?: boolean; image?: string }[];

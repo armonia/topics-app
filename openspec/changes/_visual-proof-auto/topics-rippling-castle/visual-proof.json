@@ -18,5 +18,15 @@
       "3440": "media-delivery-band-3440.jpg"
     },
     "reference": "Before: identical. Only the address of the download link changed, nothing visible."
+  },
+  {
+    "component": "client/src/components/MediaBlocks.tsx",
+    "widths": {
+      "375": "chat-video-row-375.jpg",
+      "768": "chat-video-row-768.jpg",
+      "1440": "chat-video-row-1440.jpg",
+      "3440": "chat-video-row-3440.jpg"
+    },
+    "reference": "Before: identical (same box as card 3f3fe5c6, whose photos these are). Only the address of the download row changed, nothing visible."
   }
 ]

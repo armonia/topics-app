@@ -392,6 +392,9 @@ altre no: la macchina non è mai principale. Barra: `cargo test --release --test
   il suo esito. Un sottoagente che chiude il turno con un avanzamento (⏳, turno non completato o tagliato) non è «finito»:
   il lavoro resta aperto finché arriva l'esito vero o l'agente sparisce (allora si dice con la sua ultima frase). Dove la
   chat tace, la riga di ripiego porta l'esito scritto dall'agente, non «finito».
+  Un sottoagente che torna ancora dopo che il suo lavoro è chiuso (aspettava lavori suoi) non è perso: per 24 ore
+  dall'ultimo risveglio letto, la risposta a ogni risveglio nuovo va nella chat del lavoro (`wake.rs`, `later_turns`;
+  registro `esito_dopo_chiusura`). Il 24/12 l'esito delle 21:32 era rimasto in Topics e il proprietario ha aspettato 17 ore.
 - Ospiti nel muro (14/12): una riga `MEDIA:` di `jc s` non allega mai niente, nemmeno un file delle cartelle del
   turno: `send` la toglie, l'ospite lo legge e il registro ha `allegato_dal_muro_tolto` (murato: `turn::origin_walled`,
   o le cartelle del turno nell'ambiente dell'invio); nel testo finale di un turno murato resta testo. I file degli ospiti
