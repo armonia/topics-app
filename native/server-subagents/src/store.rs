@@ -36,7 +36,7 @@ fn now_iso() -> String {
 }
 
 /// The two row types spell the same fields.
-pub(crate) fn native_row(r: rows::SubagentRow) -> SubagentRow {
+pub fn native_row(r: rows::SubagentRow) -> SubagentRow {
     SubagentRow {
         id: r.id,
         parent_session_key: r.parent_session_key,

@@ -3,7 +3,7 @@
 //! Two halves with no state in common: `processes` (commands, scripts, reapers)
 //! and `machines` (other computers, pairing, health, memory, primary).
 
-mod machines;
+pub(crate) mod machines;
 pub(crate) mod processes;
 
 use std::sync::Arc;

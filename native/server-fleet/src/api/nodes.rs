@@ -34,7 +34,7 @@ pub use crate::nodes::run_rules::{
 };
 pub use crate::nodes::silent_nodes::{paused_board_notes, run_silent_node_cure, CureReport, SampledMachine, OWNED_TABLES};
 pub use crate::nodes::stale_sweep::StaleSweep;
-pub use crate::nodes::stay_local::{classify_origin, classify_stay_local, decide_stay_local, run_stay_local_sweep, StayLocalSweep, StayLocalVerdict};
+pub use crate::nodes::stay_local::{classify_origin, classify_stay_local, decide_stay_local, mac_only_word, run_stay_local_sweep, StayLocalSweep, StayLocalVerdict};
 pub use crate::nodes::transport::{FetchRequest, FetchResponse, HttpTransport, Transport};
 pub use crate::nodes::ui_state_cleanup::{
     drop_archived_browser_panes, drop_archived_browser_panes_in_db, purge_archived_browser_panes, purge_orphan_topic_refs,
