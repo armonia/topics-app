@@ -58,6 +58,29 @@ struct Statement {
     sql: String,
     values: Vec<Sql>,
     best_effort: bool,
+    /// Whether its rows are part of the change's count.
+    counted: bool,
+}
+
+/// `task_blockers` after a merge: what waited for `from` waits for `to`, except
+/// the survivor's own chain, where that would close a ring.
+fn move_extra_blockers(from: &str, to: &str, except: &[String]) -> [Statement; 2] {
+    let marks = vec!["?"; except.len()].join(", ");
+    let kept = except.iter().map(|id| text(id));
+    let moved = Statement {
+        sql: format!("UPDATE OR IGNORE task_blockers SET blocker_id = ? WHERE blocker_id = ? AND task_id NOT IN ({marks})"),
+        values: [text(to), text(from)].into_iter().chain(kept.clone()).collect(),
+        best_effort: false,
+        counted: true,
+    };
+    // What the update skipped as already there, and the survivor's own wait.
+    let dropped = Statement {
+        sql: format!("DELETE FROM task_blockers WHERE blocker_id = ? AND (task_id = ? OR task_id NOT IN ({marks}))"),
+        values: [text(from), text(to)].into_iter().chain(kept).collect(),
+        best_effort: false,
+        counted: false,
+    };
+    [moved, dropped]
 }
 
 /// The board as `server-landing` asks for it.
@@ -70,8 +93,8 @@ fn not_wired(what: &str) {
 impl Cards {
     /// The SQL of `services/tasks/{land,delivery,shared-delivery-claims}.ts`.
     fn statement(&self, change: &BoardWrite<'_>) -> Statement {
-        let strict = |sql: &str, values: Vec<Sql>| Statement { sql: sql.into(), values, best_effort: false };
-        let lenient = |sql: &str, values: Vec<Sql>| Statement { sql: sql.into(), values, best_effort: true };
+        let strict = |sql: &str, values: Vec<Sql>| Statement { sql: sql.into(), values, best_effort: false, counted: true };
+        let lenient = |sql: &str, values: Vec<Sql>| Statement { sql: sql.into(), values, best_effort: true, counted: true };
         match change {
             BoardWrite::Card { id, set, only_if } => {
                 let columns = set.iter().map(|(c, _)| format!("{c} = ?")).collect::<Vec<_>>().join(", ");
@@ -141,19 +164,30 @@ impl Cards {
 
 impl TaskBoard for Cards {
     fn write(&self, changes: &[BoardWrite<'_>]) -> Result<Vec<usize>, String> {
-        let statements: Vec<Statement> = changes.iter().map(|c| self.statement(c)).collect();
+        // One list per change: its count is the sum of what its statements did.
+        let statements: Vec<Vec<Statement>> = changes
+            .iter()
+            .map(|c| {
+                let mut list = vec![self.statement(c)];
+                if let BoardWrite::Waiting { from, to, except, .. } = c {
+                    list.extend(move_extra_blockers(from, to, except));
+                }
+                list
+            })
+            .collect();
         on_board(self.0.clone(), move |svc| {
             svc.db.execute_batch("SAVEPOINT landing_write")?;
-            let done: Result<Vec<usize>, _> = statements
-                .into_iter()
-                .map(|s| match svc.db.execute(&s.sql, params_from_iter(s.values)) {
-                    Err(error) if s.best_effort => {
-                        eprintln!("[landing] board write: {error}");
-                        Ok(0)
-                    }
-                    done => done,
-                })
-                .collect();
+            let run = |s: Statement| match svc.db.execute(&s.sql, params_from_iter(s.values)) {
+                Err(error) if s.best_effort => {
+                    eprintln!("[landing] board write: {error}");
+                    Ok(0)
+                }
+                done => done,
+            };
+            let done: Result<Vec<usize>, _> = statements.into_iter().map(|list| list.into_iter().try_fold(0, |sum, s| {
+                let counted = s.counted;
+                run(s).map(|n| if counted { sum + n } else { sum })
+            })).collect();
             if done.is_err() {
                 svc.db.execute_batch("ROLLBACK TO landing_write")?;
             }
@@ -220,16 +254,12 @@ impl TaskBoard for Cards {
     fn child_left_flight(&self, _parent: &str, _by: &str) {
         not_wired("server-tasks::TaskService::child_left_flight");
     }
-    /// `releaseWaitsOnBlocker`, which `server-tasks` keeps private.
     fn release_waits_on(&self, blocker: &str, at: &str) {
-        self.quietly(
-            "waits on a blocker",
-            "UPDATE tasks SET wait_reason = NULL, wait_since = NULL, wait_streak = 0, dispatch_deferred_until = NULL, \
-             wait_source = NULL, dispatch_state = 'queued', dispatch_error = NULL, updated_at = ? \
-             WHERE blocked_by_task_id = ? AND status = 'todo' AND archived = 0 AND wait_source = 'card' \
-             AND wait_reason IS NOT NULL AND wait_reason NOT LIKE 'mail-wait:%'",
-            vec![text(at), text(blocker)],
-        );
+        let (blocker, at) = (blocker.to_string(), at.to_string());
+        let done = on_board(self.0.clone(), move |svc| svc.release_waits_on_blocker(&blocker, &at));
+        if let Err(error) = done {
+            eprintln!("[landing] waits on a blocker: {error}");
+        }
     }
     fn cap_review_bounce(&self, id: &str, to: &str, by: &str) -> Result<BounceVerdict, String> {
         let host = self.0.app.services.find::<ReviewHost>().ok_or("not wired: server-review::ports::checks::BounceDesk")?;
