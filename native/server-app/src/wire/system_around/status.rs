@@ -91,6 +91,7 @@ async fn status(app: Arc<App>, started_at: i64) -> Response {
     }
     // This process is what answers on the public port.
     server.insert("rustFront".into(), json!("serving"));
+    let (native_git, native_file_tree) = topics_server_files::native_snapshots();
 
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
     let loads = load_averages();
@@ -128,6 +129,8 @@ async fn status(app: Arc<App>, started_at: i64) -> Response {
         "cronJobs": { "enabled": 0, "disabled": 0, "total": 0 },
         "sessions": { "total": 0, "byType": {} },
         "processSpawns": server_spawn_counts(None),
+        "nativeGit": native_git,
+        "nativeFileTree": native_file_tree,
     }))
 }
 
