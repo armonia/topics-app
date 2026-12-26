@@ -113,7 +113,8 @@ export const loadAccountQuotas = retryingChunk('AccountQuotasPane', async () => 
   return { AccountQuotasPane };
 });
 export const loadChannel = retryingChunk('ChannelPane', async () => {
-  return import('../../components/Channel/ChannelPane');
+  const { ChannelPane } = await import('../../components/Channel/ChannelPane');
+  return { ChannelPane };
 });
 export const loadAgents = retryingChunk('AgentsPane', async () => {
   const { AgentsPane } = await import('../../components/Agents/AgentsPane');

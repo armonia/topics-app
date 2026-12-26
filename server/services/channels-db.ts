@@ -10,7 +10,12 @@ import { constants, Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
+const untouched = (path: string) => new Database(`${pathToFileURL(path).href}?immutable=1`, constants.SQLITE_OPEN_READONLY | constants.SQLITE_OPEN_URI);
+const atWork = (path: string) => existsSync(`${path}-wal`) || existsSync(`${path}-shm`);
+
 export function openChannelsDb(path: string): Database {
+  // Asked first: some builds of SQLite do make the two files again, beside a service that is stopped.
+  if (existsSync(path) && !atWork(path)) return untouched(path);
   const live = new Database(path, { readonly: true });
   try {
     // The failure comes with the first read, not with the opening.
@@ -18,7 +23,7 @@ export function openChannelsDb(path: string): Database {
     return live;
   } catch (error) {
     live.close();
-    if (existsSync(`${path}-wal`) || existsSync(`${path}-shm`)) throw error;
-    return new Database(`${pathToFileURL(path).href}?immutable=1`, constants.SQLITE_OPEN_READONLY | constants.SQLITE_OPEN_URI);
+    if (atWork(path)) throw error;
+    return untouched(path);
   }
 }
