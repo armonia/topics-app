@@ -18,6 +18,7 @@ use topics_server_chat::turn::headless_turns::{run_headless_reattach, run_headle
 use topics_server_claude_code::api::{ClaudeCode, SessionTracker};
 use topics_server_claude_code::session::tracker::Tracker;
 use topics_server_dispatcher::ports::{CreatedTopic, HostPorts, LiveWorktree, PortError, PortFuture, PortResult, ResolvedProject};
+use topics_server_dispatcher::ports_remote::RemoteNodePorts;
 use topics_server_native_agent::host::NativeAgent;
 use topics_server_providers::registry::snapshot::SnapshotManager;
 use topics_server_providers::registry::Registry;
@@ -25,6 +26,7 @@ use topics_server_tasks::ports::CardPorts;
 use topics_server_tasks::pure::task_coding_models as models;
 use topics_server_worktrees::api::{self as worktrees, WorktreeError, WorktreeManager};
 
+use super::remote;
 use super::DispatcherHost;
 
 mod chats;
@@ -44,7 +46,7 @@ pub(super) fn set_main_runtime(handle: Handle) {
 }
 
 /// One log line per missing neighbour; the text is what the caller may throw.
-fn not_wired(what: &str) -> String {
+pub(super) fn not_wired(what: &str) -> String {
     static SAID: Mutex<Option<HashSet<String>>> = Mutex::new(None);
     let line = format!("not wired: {what}");
     if SAID.lock().unwrap_or_else(PoisonError::into_inner).get_or_insert_with(HashSet::new).insert(line.clone()) {
@@ -54,7 +56,7 @@ fn not_wired(what: &str) -> String {
 }
 
 /// Waits for a future from a synchronous port, on a thread of its own.
-fn wait<F>(future: F) -> Result<F::Output, String>
+pub(super) fn wait<F>(future: F) -> Result<F::Output, String>
 where
     F: Future + Send,
     F::Output: Send,
@@ -67,7 +69,7 @@ where
 }
 
 /// A future that runs on the server's runtime and is awaited by the engine.
-fn on_main<T: Send + 'static>(future: impl Future<Output = PortResult<T>> + Send + 'static) -> PortFuture<PortResult<T>> {
+pub(super) fn on_main<T: Send + 'static>(future: impl Future<Output = PortResult<T>> + Send + 'static) -> PortFuture<PortResult<T>> {
     Box::pin(async move {
         let Some(main) = MAIN.get() else { return Err(PortError::new(not_wired("dispatcher::host_ports::set_main_runtime"))) };
         main.spawn(future).await.unwrap_or_else(|e| Err(PortError::new(e.to_string())))
@@ -75,7 +77,7 @@ fn on_main<T: Send + 'static>(future: impl Future<Output = PortResult<T>> + Send
 }
 
 /// Blocking work (git, a turn followed to its end) on a thread outside every runtime.
-fn on_thread<T: Send + 'static>(work: impl FnOnce() -> PortResult<T> + Send + 'static) -> PortFuture<PortResult<T>> {
+pub(super) fn on_thread<T: Send + 'static>(work: impl FnOnce() -> PortResult<T> + Send + 'static) -> PortFuture<PortResult<T>> {
     let (answer, wait) = tokio::sync::oneshot::channel();
     let spawned = std::thread::Builder::new().name("dispatcher-work".into()).spawn(move || {
         let _ = answer.send(work());
@@ -721,8 +723,64 @@ impl HostPorts for DispatcherHost {
         Some(on_thread(move || headless.abort(&key, cause.as_str().unwrap_or("watchdog")).map_err(refused)))
     }
 
-    // The remote lane. No node client is wired: a card that names another
-    // machine parks and says so.
+    // The remote lane: `dispatcher/remote*`.
+    fn node_ports(&self) -> Option<Arc<dyn RemoteNodePorts>> {
+        Some(Arc::new(remote::RemoteNodes { app: self.app.clone() }))
+    }
+    fn overflow_machines(&self) -> Option<PortResult<Vec<Value>>> {
+        remote::machines::overflow_machines(&self.app)
+    }
+    fn local_capabilities(&self) -> Option<Value> {
+        remote::machines::local_capabilities(&self.app)
+    }
+    fn mac_bridge_covers(&self, task: &Value, roots: &[String]) -> Option<bool> {
+        remote::machines::mac_bridge_covers(&self.app, task, roots)
+    }
+    fn cloud_credit(&self) -> Option<bool> {
+        remote::machines::cloud_credit(&self.app)
+    }
+    fn cloud_paced(&self, task: &Value) -> Option<bool> {
+        remote::machines::cloud_paced(&self.app, task)
+    }
+    fn cloud_pace_reason(&self, task: &Value) -> Option<String> {
+        remote::machines::cloud_pace_reason(&self.app, task)
+    }
+    fn cloud_quota(&self) -> Option<Value> {
+        remote::machines::cloud_quota(&self.app)
+    }
+    fn github_origin_of(&self, project_id: &str) -> Option<PortFuture<PortResult<bool>>> {
+        remote::machines::github_origin_of(&self.app, project_id)
+    }
+    fn cloud_refuses_project(&self, project_id: &str) -> Option<Value> {
+        remote::machines::cloud_refuses_project(&self.app, project_id)
+    }
+    fn has_work_ref_check(&self) -> bool {
+        remote::delivery::has_work_ref_check(&self.app)
+    }
+    fn work_ref_before_review(&self, task_id: &str, branch: &str) -> Option<PortFuture<PortResult<Option<String>>>> {
+        remote::delivery::work_ref_before_review(&self.app, task_id, branch)
+    }
+    fn measure_delivery(&self, task_id: &str) -> Option<PortFuture<PortResult<()>>> {
+        remote::delivery::measure_delivery(&self.app, task_id)
+    }
+    fn prove_delivery(&self, task_id: &str, branch: &str) -> Option<PortFuture<PortResult<Option<String>>>> {
+        remote::delivery::prove_delivery(&self.app, task_id, branch)
+    }
+    fn has_publish_delivery(&self) -> bool {
+        remote::delivery::has_publish_delivery(&self.app)
+    }
+    fn publish_delivery(&self, task_id: &str) -> Option<PortFuture<PortResult<Option<String>>>> {
+        remote::delivery::publish_delivery(&self.app, task_id)
+    }
+    fn has_measure_red(&self) -> bool {
+        remote::delivery::has_measure_red(&self.app)
+    }
+    fn measure_ceiling_ms(&self) -> Option<i64> {
+        remote::delivery::measure_ceiling_ms(&self.app)
+    }
+    fn measure_delivery_red(&self, task_id: &str, wait_ceiling_ms: i64, on_slot: Box<dyn FnOnce() + Send>) -> PortFuture<PortResult<Value>> {
+        remote::delivery::measure_delivery_red(&self.app, task_id, wait_ceiling_ms, on_slot)
+    }
     fn has_media_save(&self) -> bool {
         true
     }
