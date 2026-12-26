@@ -137,10 +137,15 @@ pub(crate) fn event(kind: &str, project_id: &str, task: Value) -> Value {
 
 /// `ctx.json(data, status)`.
 pub(crate) fn reply(data: &Value, status: u16) -> Reply {
+    reply_text(js::stringify(data), status)
+}
+
+/// [`reply`] for a body already written as JSON.
+pub(crate) fn reply_text(body: String, status: u16) -> Reply {
     Reply {
         status,
         headers: vec![("Content-Type".into(), "application/json".into()), ("Cache-Control".into(), "no-store".into())],
-        body: js::stringify(data).into_bytes(),
+        body: body.into_bytes(),
     }
 }
 

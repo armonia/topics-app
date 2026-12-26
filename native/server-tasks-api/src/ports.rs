@@ -87,6 +87,8 @@ ports! {
     /// `svc.get(id, {projectId}?)`: `{task, comments, children, ...}` or `null`.
     fn svc_get(task_id, project_id);
     fn svc_list(input);
+    /// `JSON.stringify(svc.list(input).map(toProjectListTask))`, as a string.
+    fn svc_project_list_json(input);
     fn svc_count_done(input);
     fn svc_create(input);
     fn svc_update(input);
@@ -247,7 +249,6 @@ ports! {
     fn cap_mode(cap);
     fn budget_share(cap);
     fn to_feed_task(tasks);
-    fn to_project_list_task(tasks);
     fn select_task_session_peek(task, messages, tool_name, stream);
     fn decode_memory_queue_ref(reference);
     fn is_task_label(label);
