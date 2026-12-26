@@ -265,6 +265,7 @@ export const TOOLS = [
       type: "object",
       properties: {
         text: { type: "string", description: "Task title / one-line description." },
+        cure_repo: { type: "string", description: "For a fault (a broken CI job, a runner): the repo that holds the cure (owner/name or project folder). The card is born on that project, and the same fault reported again joins it." },
         description: { type: "string", description: "Optional longer body." },
         priority: { type: "number", description: "0–4 (default 2)." },
         assignee: { type: "string", description: "Optional agent/person to assign." },
