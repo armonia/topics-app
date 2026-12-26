@@ -8,6 +8,7 @@ use serde_json::Value;
 
 use super::{checks_delivery::LegRequest, filled, owned, text, Flow, LandRunOpts};
 use crate::auto_merge::{AutoLandBoard, AutoLandCard, AutoLander};
+use crate::conflict::git::BranchHead;
 use crate::github::land_stall::LandStall;
 use crate::github::node_delivery_meter::{CheckoutAt, MeterPorts, MeteredCard, NodeDeliveryCheckout, NodeDeliveryMeter};
 use topics_server_core::step_owners;
@@ -35,7 +36,7 @@ impl Flow {
 
     pub(super) fn auto_land_board(&self, project_id: &str) -> Result<AutoLandBoard, String> {
         let settings = self.ports.cards.board_settings(project_id)?;
-        Ok(AutoLandBoard { auto_merge: settings.dispatch_auto_merge, declared_checks: settings.review_checks.len(), scheduled_review: Some(self.scheduled_minutes(project_id) > 0) })
+        Ok(AutoLandBoard { auto_merge: settings.dispatch_auto_merge, declared_checks: settings.review_checks.len(), scheduled_review: Some(self.reviewer_runs(project_id)), require_verdict: true })
     }
 
     /// The card as the verdict reads it, with the `archived` flag of the row.
@@ -130,6 +131,26 @@ impl AutoLandDeps for Wired {
     fn card_turn_live(&self, task_id: &str) -> Answer<bool> {
         let flow = self.flow()?;
         Ok(flow.task(task_id, None).is_some_and(|c| flow.card_turn_is_live(&c)))
+    }
+    fn head(&self, task_id: &str) -> Answer<BranchHead> {
+        Ok(self.flow()?.head_of(task_id))
+    }
+    fn head_moved(&self, task_id: &str) {
+        let Ok(flow) = self.flow() else { return };
+        let task = task_id.to_owned();
+        flow.clone().ports.host.spawn(Box::new(move || match flow.ports.host.capture_delivery(&task) {
+            Ok(()) => {
+                if let Some(card) = flow.task(&task, None) {
+                    flow.updated_frame(text(&card, "projectId").unwrap_or(""), &card);
+                }
+            }
+            Err(error) => flow.log(&format!("[auto-land] {task}: new head not captured: {error}")),
+        }));
+    }
+    fn left_to_person(&self, task_id: &str, commit: &str) {
+        if let Ok(flow) = self.flow() {
+            flow.left_to_person(task_id, Some(commit));
+        }
     }
     fn sight_delegated(&self, task_id: &str, project_id: &str) -> Answer<bool> {
         Ok(self.flow()?.ports.host.sight_delegated(task_id, project_id))

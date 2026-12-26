@@ -238,6 +238,14 @@ impl LandingHost {
         Git::land(self.runner.as_ref())
     }
 
+    /// The registry names the branch a worktree is on now.
+    fn name_worktree_branch(&self, id: &str, branch: &str) -> Result<(), String> {
+        let store = trees::WorktreeStore::new(self.ctx.db.clone(), self.runtime.clone());
+        let patch = trees::WorktreePatch { branch_name: Some(branch.to_string()), ..Default::default() };
+        // A thread of its own: the store blocks, and the caller may be on the runtime.
+        std::thread::scope(|scope| scope.spawn(|| store.update(id, patch).map(drop).map_err(|e| e.to_string())).join()).map_err(|_| "the write stopped".to_string())?
+    }
+
     /// `None` when the card is unknown or unreadable.
     fn worktree_of(&self, task_id: &str) -> Answer<Option<topics_server_review::api::preview::PreviewWorktree>> {
         let host = super::review::hostname();
@@ -772,6 +780,22 @@ impl DeliveryBranchDeps for LandingHost {
     fn branch_exists(&self, repo: &str, branch: &str) -> bool {
         self.runner.git(repo, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{branch}")], timeouts::QUERY).code == 0
     }
+    /// A base redone after a conflict: the card and the registry still name the old branch.
+    fn redone_as(&self, task_id: &str, branch: &str) -> String {
+        self.read(|db| topics_server_landing::conflict::redone_branch(db, task_id, branch)).unwrap_or_else(|error| {
+            eprintln!("[landing] ordered branch of {task_id}: {}", error.0);
+            branch.to_string()
+        })
+    }
+    fn adopt_branch(&self, task_id: &str, branch: &str) {
+        let adopted = self.worktree_of(task_id).map_err(|t| t.0).and_then(|found| match found {
+            Some(worktree) => self.name_worktree_branch(&worktree.id, branch),
+            None => Ok(()),
+        });
+        if let Err(error) = adopted {
+            eprintln!("[landing] {task_id}: worktree not moved to {branch}: {error}");
+        }
+    }
 }
 
 // ---- the desk ----
@@ -837,7 +861,8 @@ impl LandingDesk {
     }
 
     fn flow_host(&self) -> flow::Host {
-        flow::host(self.host.app.clone(), self.host.runtime.clone(), self.auto_merge.clone())
+        let signing = Arc::new(SigningRunner { runner: self.host.runner.clone(), identity: Arc::new(self.host.clone()) });
+        flow::host(self.host.app.clone(), self.host.runtime.clone(), self.auto_merge.clone(), signing)
     }
 
     fn flow(&self) -> &Arc<Flow> {
@@ -1055,6 +1080,18 @@ impl LandingDesk {
             return Err(why);
         }
         self.auto_merge.try_merge(task_id, title, None).map_err(|t| t.0)
+    }
+
+    /// `switchTaskBranch`: the card's live worktree moves to a branch of this name.
+    /// The same name asked twice (a retried round) lands on the branch already made.
+    fn switch_task_branch(&self, task_id: &str, branch: &str) -> Result<bool, String> {
+        let worktree = self.host.worktree_of(task_id).map_err(|t| t.0)?;
+        let Some(worktree) = worktree.filter(|w| w.mode == "branch") else { return Ok(false) };
+        let made = self.host.runner.git(&worktree.abs_path, &["switch", "-C", branch], timeouts::QUERY);
+        if made.code != 0 {
+            return Err(made.stderr.trim().to_string());
+        }
+        self.host.name_worktree_branch(&worktree.id, branch).map(|()| true)
     }
 
     pub(crate) fn realign(&self, task_id: &str) -> Result<RealignOutcome, String> {

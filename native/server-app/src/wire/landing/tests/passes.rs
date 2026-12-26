@@ -145,17 +145,23 @@ fn turn(app: &Arc<App>, session_key: &str, on: bool) {
     ledger.lock().unwrap().set(session_key, topics_server_chat::api::TurnSource::Route, on);
 }
 
-/// The card of `delivered_card`, green on its commit, invisible, on a board that lands alone.
+/// The row a reviewer other than the author leaves on the commit it cleared.
+pub(super) fn cleared_row(commit: &str) -> String {
+    format!(r#"{{"name":"review","cmd":"{}","ok":true}}"#, topics_server_landing::auto_merge::scheduled_review_cmd(commit))
+}
+
+/// The card of `delivered_card`, green on its commit, reviewed, invisible, on a board that lands alone.
 pub(super) fn green_card(app: &Arc<App>, repo: &Path) {
     delivered_card(app, repo);
     let board = topics_server_usage::projects::project_id_for_path(&repo.to_string_lossy());
     let head = git(repo, &["rev-parse", "topics/card"]);
+    let cleared = cleared_row(&head);
     sql(
         app,
         format!(
             r#"INSERT INTO board_settings (project_id, max_agents, dispatch_auto_merge, review_checks) VALUES ('{board}', 2, 1, '[{{"name":"t","cmd":"true"}}]');
                INSERT INTO task_labels (task_id, label, source, created_at) VALUES ('t1', 'invisibile', 'agent', 'x');
-               UPDATE tasks SET checks_state = 'pass', checks_commit = '{head}', checks_json = '[{{"name":"t","cmd":"true","ok":true}}]' WHERE id = 't1';"#
+               UPDATE tasks SET checks_state = 'pass', checks_commit = '{head}', checks_json = '[{{"name":"t","cmd":"true","ok":true}},{cleared}]' WHERE id = 't1';"#
         ),
     );
 }
@@ -192,6 +198,29 @@ async fn the_sweep_lands_a_green_card_nobody_has_to_look_at() {
     green_card(&app, &repo);
     dispatcher(&app);
     assert!(swept_onto_main(&app, &repo, LANDS).await, "{}", status_of_card(&app));
+}
+
+/// A green card nobody but its author saw stays in review; so does one whose
+/// branch moved past the delivery, which is captured again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_no_reviewer_cleared_on_its_head_does_not_land_alone() {
+    let folder = Folder::new("unreviewed");
+    let app = app(&folder);
+    let repo = folder.0.join("repo");
+    repository(&repo);
+    green_card(&app, &repo);
+    dispatcher(&app);
+    sql(&app, r#"UPDATE tasks SET checks_json = '[{"name":"t","cmd":"true","ok":true}]' WHERE id = 't1';"#.into());
+    assert!(!swept_onto_main(&app, &repo, STAYS).await);
+
+    let head = git(&repo, &["rev-parse", "topics/card"]);
+    sql(&app, format!(r#"UPDATE tasks SET checks_json = '[{{"name":"t","cmd":"true","ok":true}},{}]' WHERE id = 't1';"#, cleared_row(&head)));
+    git(&repo, &["switch", "-q", "topics/card"]);
+    commit(&repo, "late.txt", "late\n");
+    git(&repo, &["switch", "-q", "main"]);
+    assert!(!swept_onto_main(&app, &repo, STAYS).await);
+    let moved = git(&repo, &["rev-parse", "topics/card"]);
+    assert_eq!(value(&app, "SELECT delivery_commit FROM tasks WHERE id = 't1'"), Some(moved));
 }
 
 /// A card that touches the interface, green and reviewed by another agent, on a
@@ -282,28 +311,32 @@ fn a_quiet_copy_arms_no_auto_land_sweep() {
     assert_eq!((first, every), (Duration::from_secs(90), Duration::from_secs(600)));
 }
 
+/// A card somebody took is theirs on a conflict too: it says so and stays where
+/// it is (`conflicts.rs` has the ones that go back to their agent).
 #[tokio::test(flavor = "multi_thread")]
-async fn a_conflicting_land_sends_the_card_back_when_an_agent_can_be_resumed() {
-    let folder = Folder::new("conflict-resume");
+async fn a_conflicting_land_leaves_a_taken_card_to_its_person() {
+    let folder = Folder::new("conflict-taken");
     let app = app(&folder);
     let repo = folder.0.join("repo");
     repository(&repo);
     commit(&repo, "card.txt", "theirs\n");
     delivered_card(&app, &repo);
     dispatcher(&app);
-    // Taken by a person: whoever is asked to resume it starts no agent.
-    sql(&app, "UPDATE tasks SET assigned_topic_id = 'abcdef12-topic' WHERE id = 't1'; INSERT INTO card_holds (card_id, held_by, held_at) VALUES ('t1', 'me', 'x');".into());
+    sql(&app, "INSERT INTO card_holds (card_id, held_by, held_at) VALUES ('t1', 'me', 'x');".into());
     let desk = desk(&app);
     let project = value(&app, "SELECT project_id FROM tasks WHERE id = 't1'").unwrap();
-    blocking(&desk, move |desk| desk.land_direct(&project, "t1", false, "me").map(|_| ())).await.unwrap();
-    let until = std::time::Instant::now() + LANDS;
-    while status_of_card(&app) != "in_progress" && std::time::Instant::now() < until {
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    assert_eq!(status_of_card(&app), "in_progress");
+    blocking(&desk, move |desk| {
+        desk.land_direct(&project, "t1", false, "me").unwrap();
+        desk.queue.when_settled("t1")
+    })
+    .await
+    .unwrap();
+    assert_eq!(status_of_card(&app), "review");
+    let said = value(&app, "SELECT content FROM task_comments WHERE task_id = 't1' AND content LIKE '%tocca a una persona%'").unwrap(); // allow-italian: the note on the card
+    assert!(said.contains("Non ho portato niente su main"), "{said}"); // allow-italian: the note on the card
+    assert_eq!(value(&app, "SELECT COUNT(*) || '' FROM card_step_log WHERE step = 'conflict_waiting'").as_deref(), Some("1"));
     assert_eq!(std::fs::read_to_string(repo.join("card.txt")).unwrap(), "theirs\n");
 }
-
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_delivery_is_photographed_from_the_cards_own_commit() {

@@ -3,6 +3,7 @@
 //! fake implementations for the tests live next to the tests.
 
 mod auto_merge;
+mod conflict;
 mod github;
 pub mod history;
 pub mod flow;
@@ -10,6 +11,7 @@ mod process;
 mod records;
 
 pub use auto_merge::*;
+pub use conflict::*;
 pub use github::*;
 pub use process::*;
 pub use records::*;
