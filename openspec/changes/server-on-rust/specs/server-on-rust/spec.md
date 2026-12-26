@@ -84,6 +84,14 @@ serve every door the front was holding.
 - **THEN** Bun SHALL answer on the public port and on the tunnel ports, and who
   enters from a tunnel SHALL NOT be the owner
 
+The server SHALL report who answers on the public port and why, and the panel
+SHALL show it beside the switch.
+
+#### Scenario: the switch is on and Bun is answering
+- **GIVEN** the setting on and a front that does not stay up
+- **WHEN** the system status is read
+- **THEN** it SHALL report that the front was given up, or that it never started
+
 ### Requirement: RUSTSRV-04 - The access gate decides the same on both servers
 
 The access gate SHALL exist as a library without network, and it SHALL decide
@@ -126,3 +134,63 @@ already marked as a node SHALL follow the guest rules while it belongs to a gues
 - **GIVEN** a caller going through the front
 - **WHEN** it asks what only the front may ask of Bun
 - **THEN** it SHALL not be answered with it
+
+### Requirement: RUSTSRV-05 - A ported library answers as the Bun code it ports
+
+A library of the Rust server that ports a part of the Bun server SHALL give, for
+the same input and the same starting state, what that part gives: the same value
+or refusal, and the same writes.
+
+The comparison SHALL run both implementations side by side, so that a change on
+the Bun side that the port did not follow turns it red.
+
+#### Scenario: Bun changes a rule the port copies
+- **GIVEN** a ported library and the Bun code it ports
+- **WHEN** one of the two answers a case differently and their parity test runs
+- **THEN** the test SHALL turn red
+
+### Requirement: RUSTSRV-06 - One command switches to the server without Bun, one brings Bun back
+
+The production supervisor SHALL start the Bun server unless the Rust server
+without Bun was selected, and SHALL offer one command that selects it and one
+that selects Bun again.
+
+A Rust server that the supervisor starts SHALL be checked for health: it must
+answer its health route with a readable database and a whole app bundle, serve
+the routes the app cannot live without, and keep doing so for its first minute.
+When it does not, Bun SHALL be selected again without anybody acting, and the
+reason SHALL be kept.
+
+The database SHALL be copied before the Rust server opens it.
+
+#### Scenario: nothing was selected
+- **GIVEN** a machine where the switch was never used
+- **WHEN** the supervisor starts the server
+- **THEN** it SHALL start the Bun server
+
+#### Scenario: the Rust server does not come up
+- **GIVEN** the Rust server selected
+- **WHEN** it ends or is not healthy in time
+- **THEN** Bun SHALL be selected again and started
+
+#### Scenario: the Rust server stops answering in its first minute
+- **GIVEN** a Rust server that answered healthy once
+- **WHEN** its health check then fails three times in a row
+- **THEN** Bun SHALL be selected again and started
+
+#### Scenario: the person goes back
+- **GIVEN** the Rust server running
+- **WHEN** the command that selects Bun is run
+- **THEN** the Rust server SHALL stop and the Bun server SHALL answer
+
+### Requirement: RUSTSRV-07 - The port reaches main without refused trailers and keeps its own branch
+
+The branch proposed to main SHALL carry the tree of the port without the commit
+trailers main refuses, made without rewriting the branch of the port, and in a
+repeatable way: the same commits give the same hashes, so later commits of the
+port can be merged on top.
+
+#### Scenario: more commits land on the port
+- **GIVEN** a clean branch already made from the port
+- **WHEN** the clean history is made again after new commits
+- **THEN** the old commits SHALL have the same hashes as before

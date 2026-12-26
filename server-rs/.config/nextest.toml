@@ -1,0 +1,11 @@
+# A test that hangs is stopped and named: on 24/12 one held the Linux job for 45 minutes, and the
+# contract behind it was never measured.
+[profile.default]
+fail-fast = false
+slow-timeout = { period = "30s", terminate-after = 4 }
+failure-output = "final"
+
+# Replays every migration from every starting version: one file flush per step, slow on NTFS.
+[[profile.default.overrides]]
+filter = 'test(every_starting_version_reaches_the_same_schema)'
+slow-timeout = { period = "60s", terminate-after = 8 }

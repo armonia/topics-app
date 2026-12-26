@@ -1,0 +1,288 @@
+//! A UI card does not land without a person's sight-ok, or without the verdict
+//! of an independent reviewer where the board delegates it.
+
+use serde::{Deserialize, Serialize};
+
+use super::text::{group, is_match, js_regexes, replace_all, trim, units};
+use crate::ports::evidence::{CommentAuthors, DeliveryFiles, PortResult};
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct VisualOkComment {
+    pub id: Option<String>,
+    pub content: Option<String>,
+    pub media: Option<Vec<String>>,
+    pub author: Option<String>,
+    pub kind: Option<String>,
+    pub created_at: Option<String>,
+    pub quiet: Option<bool>,
+}
+
+js_regexes! {
+    SIGHT_OK = r"\bok a vista\b", "i";
+    // The plain yes a person writes under a delivery.
+    SIGHT_OK_YES = concat!(
+        "^(?:ok(?:ay)?|k|va bene|approva(?:ta|to)?|approvo|s[i\u{ec}]|lgtm|perfetto|ottimo|ok a vista)",
+        r"(?:[\s,.!]+(?:ok(?:ay)?|k|va bene|approva(?:ta|to)?|approvo|s[i", "\u{ec}", r"]|lgtm|perfetto|ottimo|ok a vista))*[\s.!]*$"
+    ), "i";
+    // Quoted text is a citation of an earlier gate, not a request.
+    QUOTED = r#"«[^»\n]*»|“[^”\n]*”|"[^"\n]*""#, "";
+    // The brief, or a reviewer, asks for a person's own eye.
+    HUMAN_EYE = r"scelta di prodotto|decisione di prodotto|product (?:choice|decision)|occhio umano|human eye|(?:tuo|suo) occhio", "i";
+    // A verdict is a line that starts with the word.
+    VERDICT_LINE = r"^[\s>*_#\-]*(?:verdetto|verdict)\s*[:\-]?\s*[*_]*\s*([\p{L}]+)", "imu";
+    VISUAL_PROOF = r"\.(png|jpe?g|webp|gif|webm|mp4|mov)(?:[?#].*)?$", "i";
+    FILE_LINE = r"(?<![\w/.-])(?:[\w.-]+\/)*[\w.-]+\.[a-z]{1,5}:\d+(?::\d+)?\b", "i";
+    TEST_COMMAND = r"\b(?:bun|npm|pnpm|yarn|npx|bunx|cargo|go|deno)\s+(?:run\s+)?test\b|\b(?:pytest|vitest|jest)\b", "i";
+    MUTATION = r"\bmutazion[ei]\b|\bmutations?\b|\bmutant[ie]?\b", "i";
+}
+
+const MERGE_WORDS: [&str; 2] = ["unire", "merge"];
+
+/// A question that asks a person for the sight-ok.
+pub fn asks_sight_ok(ask: Option<&str>) -> bool {
+    is_match(&SIGHT_OK, ask.unwrap_or_default())
+}
+
+/// On a card waiting for the sight-ok this word is the ok; anything longer is feedback.
+pub fn is_sight_ok_yes(text: Option<&str>) -> bool {
+    let text = trim(text.unwrap_or_default());
+    !text.is_empty() && units(text) <= 40 && is_match(&SIGHT_OK_YES, text)
+}
+
+/// A request carrying an agent's credential: a comment it writes is never the sight-ok.
+/// `header` answers a header by its lowercase name.
+pub fn carries_agent_credential<'h>(header: impl Fn(&str) -> Option<&'h str>) -> bool {
+    ["authorization", "x-daemon-token", "x-gateway-token", "x-agent-token"].iter().any(|name| header(name).is_some_and(|v| !trim(v).is_empty()))
+}
+
+/// Any mention outside quotes holds the card.
+pub fn brief_asks_sight_ok(brief: &str) -> bool {
+    is_match(&SIGHT_OK, &replace_all(&QUOTED, brief, |_| " "))
+}
+
+/// True when the card is one a person must look at before it lands.
+pub fn needs_sight_ok(brief: &str, files: Option<&[String]>) -> bool {
+    brief_asks_sight_ok(brief) || files.unwrap_or_default().iter().any(|f| f.starts_with("client/src/"))
+}
+
+/// The list in `TOPICS_SIGHT_OK_APPROVERS`; empty means any person.
+pub fn approvers_from(env: Option<&str>) -> Vec<String> {
+    env.unwrap_or_default().split(',').map(|a| trim(a).to_lowercase()).filter(|a| !a.is_empty()).collect()
+}
+
+fn since(comment: &VisualOkComment, review_at: Option<&str>) -> bool {
+    match review_at.filter(|at| !at.is_empty()) {
+        None => true,
+        Some(at) => comment.created_at.as_deref().is_some_and(|c| !c.is_empty() && c >= at),
+    }
+}
+
+/// True when a person spoke on the card after the delivery entered review.
+pub fn has_sight_ok(authors: &impl CommentAuthors, review_at: Option<&str>, thread: &[VisualOkComment], approvers: &[String]) -> bool {
+    thread.iter().any(|c| {
+        authors.is_person_speech(c.kind.as_deref(), c.author.as_deref(), c.quiet.unwrap_or(false))
+            && (approvers.is_empty() || approvers.contains(&trim(c.author.as_deref().unwrap_or_default()).to_lowercase()))
+            && since(c, review_at)
+    })
+}
+
+/// The last verdict word a comment carries, lowercased.
+fn verdict_word_of(content: Option<&str>) -> Option<String> {
+    let text = content.unwrap_or_default();
+    VERDICT_LINE.find_iter(text).last().and_then(|m| group(&m, text, 1).map(str::to_lowercase))
+}
+
+fn push_new(list: &mut Vec<String>, item: &str) {
+    if !list.iter().any(|known| known == item) {
+        list.push(item.to_owned());
+    }
+}
+
+/// The non-visual evidence a verdict names (`file:line`, a test command,
+/// mutations), at most five, in order of appearance.
+pub fn non_visual_evidence_of(content: Option<&str>) -> Vec<String> {
+    let text = content.unwrap_or_default();
+    let mut found: Vec<(usize, &str)> =
+        [&*FILE_LINE, &*TEST_COMMAND, &*MUTATION].iter().flat_map(|re| re.find_iter(text).map(|m| (m.start(), &text[m.range()]))).collect();
+    found.sort_by_key(|(at, _)| *at);
+    let mut out = Vec::new();
+    found.iter().for_each(|(_, what)| push_new(&mut out, what));
+    out.truncate(5);
+    out
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DelegatedSightOk {
+    /// The reviewer's comment that carried the verdict.
+    pub verdict_id: Option<String>,
+    pub reviewer: String,
+    pub proofs: Vec<String>,
+}
+
+/// What the gate reads of a card.
+#[derive(Debug, Clone, Copy)]
+pub struct SightAsk<'a> {
+    pub brief: &'a str,
+    pub review_at: Option<&'a str>,
+    pub thread: &'a [VisualOkComment],
+}
+
+/// The sight-ok given by an independent reviewer: a standing merge verdict of an
+/// agent that did not write the delivery, with a proof, and nobody asking for a
+/// person's eye.
+pub fn delegated_sight_ok(
+    authors: &impl CommentAuthors,
+    ask: SightAsk<'_>,
+    delivery_authors: &[Option<String>],
+    preview_image: Option<&str>,
+) -> Option<DelegatedSightOk> {
+    if is_match(&HUMAN_EYE, &replace_all(&QUOTED, ask.brief, |_| " ")) {
+        return None;
+    }
+    let mine: Vec<String> = delivery_authors.iter().filter_map(|a| authors.canonical_agent_author(a.as_deref())).collect();
+    let unnamed: Vec<String> = authors.unnamed_agent_ids().iter().map(|id| authors.agent_author(Some(id)).to_lowercase()).collect();
+    let after: Vec<&VisualOkComment> = ask.thread.iter().filter(|c| since(c, ask.review_at)).collect();
+    let agent_words: Vec<(&VisualOkComment, String)> = after
+        .iter()
+        .filter(|c| !matches!(c.kind.as_deref(), Some("status" | "service")))
+        .filter_map(|c| Some((*c, authors.canonical_agent_author(c.author.as_deref())?)))
+        .filter(|(_, who)| !unnamed.contains(&who.to_lowercase()))
+        .collect();
+    let others = || agent_words.iter().filter(|(_, who)| !mine.contains(who));
+    if others().any(|(c, _)| is_match(&HUMAN_EYE, c.content.as_deref().unwrap_or_default())) {
+        return None;
+    }
+    // Only the last verdict of each reviewer counts. A reviewer keeps the place
+    // of their first verdict, as a key of a JavaScript `Map` does.
+    let mut standing: Vec<(&str, &VisualOkComment, String)> = Vec::new();
+    for (comment, who) in others() {
+        let Some(word) = verdict_word_of(comment.content.as_deref()) else { continue };
+        match standing.iter_mut().find(|(known, ..)| known == who) {
+            Some(slot) => (slot.1, slot.2) = (comment, word),
+            None => standing.push((who, comment, word)),
+        }
+    }
+    if standing.iter().any(|(.., word)| !MERGE_WORDS.contains(&word.as_str())) {
+        return None;
+    }
+    let (reviewer, verdict, _) = standing.last()?;
+    let mut proofs = Vec::new();
+    let media = after.iter().flat_map(|c| c.media.iter().flatten()).map(String::as_str);
+    media.chain(preview_image.filter(|p| !p.is_empty())).filter(|m| is_match(&VISUAL_PROOF, m)).for_each(|m| push_new(&mut proofs, m));
+    for (_, comment, _) in &standing {
+        non_visual_evidence_of(comment.content.as_deref()).iter().for_each(|e| push_new(&mut proofs, e));
+    }
+    (!proofs.is_empty()).then(|| DelegatedSightOk { verdict_id: verdict.id.clone(), reviewer: (*reviewer).to_owned(), proofs })
+}
+
+/// The reason to hold the land, or `None` when it may go ahead.
+pub fn visual_ok_hold(
+    authors: &impl CommentAuthors,
+    ask: SightAsk<'_>,
+    files: Option<&[String]>,
+    approvers: &[String],
+    delegate: Option<&dyn Fn() -> Option<DelegatedSightOk>>,
+) -> Option<&'static str> {
+    if !needs_sight_ok(ask.brief, files)
+        || has_sight_ok(authors, ask.review_at, ask.thread, approvers)
+        || delegate.is_some_and(|given| given().is_some())
+    {
+        return None;
+    }
+    Some("this card touches the interface or asks for a sight-ok: it stays in review until a person writes their ok on it")
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HoldTask {
+    pub status: String,
+    pub text: String,
+    pub assigned_topic_id: Option<String>,
+    pub preview_image: Option<String>,
+    pub description: Option<String>,
+    pub delivery_commit: Option<String>,
+    pub checks_state: Option<String>,
+    pub checks_commit: Option<String>,
+    pub review_at: Option<String>,
+    pub land_intent: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct HoldCard {
+    pub task: HoldTask,
+    pub comments: Vec<VisualOkComment>,
+}
+
+impl HoldTask {
+    fn brief(&self) -> String {
+        format!("{}\n{}", self.text, self.description.as_deref().unwrap_or_default())
+    }
+}
+
+fn commit_of(raw: Option<&str>) -> String {
+    trim(raw.unwrap_or_default()).to_lowercase()
+}
+
+/// The delegated sight-ok of a card in review, read from the card alone. Checks
+/// red on the delivered commit deny it; checks not measured yet do not.
+pub fn delegated_sight_of_card(authors: &impl CommentAuthors, card: &HoldCard) -> Option<DelegatedSightOk> {
+    let task = &card.task;
+    let delivered = commit_of(task.delivery_commit.as_deref());
+    if units(&delivered) < 7 {
+        return None;
+    }
+    if task.checks_state.as_deref() == Some("fail") {
+        let measured = commit_of(task.checks_commit.as_deref());
+        if units(&measured) < 7 || delivered.starts_with(&measured) || measured.starts_with(&delivered) {
+            return None;
+        }
+    }
+    let mut delivery_authors = vec![Some(authors.agent_author(task.assigned_topic_id.as_deref()))];
+    delivery_authors.extend(card.comments.iter().filter(|c| c.kind.as_deref() == Some("delivery")).map(|c| c.author.clone()));
+    let ask = SightAsk { brief: &task.brief(), review_at: task.review_at.as_deref(), thread: &card.comments };
+    delegated_sight_ok(authors, ask, &delivery_authors, task.preview_image.as_deref())
+}
+
+/// Writes the audit note of a delegated sight-ok.
+pub type SightOkTrace<'a> = &'a (dyn Fn(&DelegatedSightOk) -> PortResult<()> + Sync);
+
+/// The board's delegation: `enabled` is the person's switch, `trace` writes the
+/// audit note on the card (its failure never blocks the land).
+#[derive(Clone, Copy)]
+pub struct Delegation<'a> {
+    pub enabled: bool,
+    pub trace: Option<SightOkTrace<'a>>,
+}
+
+/// The hold for a card in review, reading the delivered files itself. Files that
+/// cannot be read count as UI until verified.
+pub async fn sight_ok_hold_of(
+    authors: &(impl CommentAuthors + Sync),
+    card: Option<&HoldCard>,
+    task_id: &str,
+    delivery_files: Option<&impl DeliveryFiles>,
+    approvers: &[String],
+    delegation: Option<Delegation<'_>>,
+) -> Option<&'static str> {
+    let card = card.filter(|c| c.task.status == "review")?;
+    // A person's decision already passed this gate: not asked twice.
+    if card.task.land_intent.as_deref() == Some("human") {
+        return None;
+    }
+    let files = match (card.task.delivery_commit.as_deref().filter(|c| !c.is_empty()), delivery_files) {
+        (Some(commit), Some(port)) => port.files(task_id, commit).await.unwrap_or_else(|_| Some(vec!["client/src/(unverified)".into()])),
+        _ => None,
+    };
+    let delegate = || {
+        let found = delegated_sight_of_card(authors, card)?;
+        if let Some(trace) = delegation.and_then(|d| d.trace) {
+            let _ = trace(&found);
+        }
+        Some(found)
+    };
+    let ask = SightAsk { brief: &card.task.brief(), review_at: card.task.review_at.as_deref(), thread: &card.comments };
+    visual_ok_hold(authors, ask, files.as_deref(), approvers, delegation.is_some_and(|d| d.enabled).then_some(&delegate as _))
+}

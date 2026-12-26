@@ -43,6 +43,11 @@ export function closeChannel(): void {
 
 const callers = new WeakMap<Request, { address: string; secure: boolean }>();
 
+/** Was this request forwarded by a front that holds the secret? Set by `adoptFrontCaller`. */
+export function cameThroughFront(req: Request): boolean {
+  return callers.has(req);
+}
+
 /**
  * What the front's access gate decided (`server-rs/src/gate.rs`). The front reads
  * the database and never writes it: `touch` and `markNode` are written here.
@@ -85,6 +90,19 @@ export function answerFrontGate(req: Request, info: () => FrontGateInfo): Respon
   return askedByFront(req, "/__front/gate") ? Response.json(info()) : null;
 }
 
+/** A socket frame a slice of the front wants every client to get: Bun holds the sockets. `null` for any other request. */
+export function answerFrontPublish(req: Request, publish: (frame: object) => void): Promise<Response> | null {
+  if (req.method !== "POST" || !askedByFront(req, "/__front/publish")) return null;
+  return req.json().then(
+    (frame: unknown) => {
+      if (!frame || typeof frame !== "object" || Array.isArray(frame)) return new Response("Bad Request", { status: 400 });
+      publish(frame);
+      return new Response(null, { status: 204 });
+    },
+    () => new Response("Bad Request", { status: 400 }),
+  );
+}
+
 function holds(presented: string): boolean {
   if (!secret) return false;
   const a = Buffer.from(presented);
@@ -119,7 +137,7 @@ export function adoptFrontCaller(req: Request): void {
  * secret and no caller. Every forwarded request carries the secret too, so
  * without the second half anybody could ask through the front.
  */
-function askedByFront(req: Request, path: string): boolean {
+export function askedByFront(req: Request, path: string): boolean {
   const presented = req.headers.get(SECRET_HEADER);
   return presented !== null && !req.headers.has(PEER_HEADER) && new URL(req.url).pathname === path && holds(presented);
 }

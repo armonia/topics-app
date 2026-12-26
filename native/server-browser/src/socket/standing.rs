@@ -1,0 +1,60 @@
+//! SECURITY: the identity of a socket is checked once, at the upgrade, and this
+//! one drives a page with its logins. Bun closes it when the device is revoked or
+//! changes hands (`closeDeviceSockets`); nothing calls [`PaneHub::close_device`]
+//! here yet, so a paired device's socket looks for itself, as the terminal's does.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use topics_server_core::rusqlite::OptionalExtension;
+use topics_server_core::Db;
+
+use super::{PaneHub, Socket};
+
+/// How often the socket of a paired device looks at what that device still is.
+pub const STANDING_EVERY: Duration = Duration::from_secs(2);
+const DEVICE_REVOKED: u16 = 4003;
+
+/// What a device is now: revoked, whose, and whether that person owns this
+/// server. `None`: the database could not be asked.
+fn standing(db: &Db, device: &str) -> Option<String> {
+    let device = device.to_owned();
+    let found = db.read_blocking(move |c| {
+        c.query_row(
+            "SELECT json_array(d.revoked_at, d.person_id, p.revoked_at, io.person_id IS NOT NULL)
+               FROM devices d
+               LEFT JOIN people p ON p.id = d.person_id
+               LEFT JOIN installation_owners io ON io.person_id = d.person_id
+              WHERE d.id = ?",
+            [device],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()
+    });
+    found.ok().map(|row| row.unwrap_or_else(|| "gone".to_owned()))
+}
+
+impl PaneHub {
+    /// Where devices are looked up. Sockets opened before are not watched.
+    pub fn watch_devices(&self, db: Db) {
+        let _ = self.devices.set(db);
+    }
+
+    pub(super) fn watch_standing(&self, socket: &Arc<Socket>) {
+        let (Some(db), Some(device)) = (self.devices.get().cloned(), socket.info.device_id.clone()) else { return };
+        let admitted = standing(&db, &device);
+        let socket = Arc::downgrade(socket);
+        let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + STANDING_EVERY, STANDING_EVERY);
+        tokio::spawn(async move {
+            loop {
+                tick.tick().await;
+                let Some(socket) = socket.upgrade().filter(|s| s.is_open()) else { return };
+                let now = standing(&db, &device);
+                if now.is_some() && now != admitted {
+                    socket.close(DEVICE_REVOKED, "device revoked");
+                    return;
+                }
+            }
+        });
+    }
+}

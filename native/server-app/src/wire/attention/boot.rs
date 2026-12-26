@@ -1,0 +1,300 @@
+//! The attention state at every start, and the waits of a chat that live outside
+//! its CLI (`server/boot/reattach.ts`, `server/attention/boot-reader.ts` and the
+//! external waits of `server/boot/tracker.ts`).
+//!
+//! In the registry, for the neighbours: `Mutex<ExternalWaits>` (the last reading
+//! per session).
+//!
+//! Bun rereads the waits when a frame says one moved. The frames of this process
+//! cannot be listened to, so the database is read on a short beat instead.
+
+use std::cell::{OnceCell, RefCell};
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde_json::{json, Value};
+use topics_server_attention::api::{
+    chat_background_changed, read_external_waits, topic_id_of_subject, topic_subject, with_command_task, with_external_waits,
+    with_subagent_task, AttentionStore, DbBootReader, ExternalWaits, TaskMap,
+};
+use topics_server_attention::ports::{BootSources, CardTasks, ExternalWaitsHost, SessionSubjects};
+use topics_server_chat::turn::shared_message_blob::decode_col;
+use topics_server_chat::resume::question_outlives_asker::{tool_call_waiting_on_rows, AskRow};
+use topics_server_chat_around::ask_answer_routing::recent_active_rows;
+use topics_server_chat_around::ports::RowCodec;
+use topics_server_claude_code::api::ClaudeCode;
+use topics_server_claude_code::bridge::client::AiBridgeClient;
+use topics_server_core::js;
+use topics_server_core::rusqlite::types::ValueRef;
+use topics_server_core::rusqlite::{Connection, OptionalExtension};
+use topics_server_fleet::api::commands::Commands;
+use topics_server_prompt::service::PromptService;
+use topics_server_shared::server::subagent_store::{parent_has_pending_results, running_subagents};
+use topics_server_tasks::pure::board_questions::{is_thread_speech, parse_question_block, question_asks_human};
+
+use super::notices::{locked, open_connection};
+use super::Questions;
+use crate::wire::claude_code::ClaudeCodeEngine;
+use crate::wire::tasks::Board;
+use crate::App;
+
+/// How often the database is asked what the external waits are now.
+const WAITS_EVERY: Duration = Duration::from_secs(2);
+/// The rows a plan panel is looked for in (`recentActiveRows`).
+const RECENT_ROWS: usize = 20;
+
+struct Codec;
+
+impl RowCodec for Codec {
+    fn decompress(&self, blob: &[u8]) -> Result<String, String> {
+        decode_col(ValueRef::Blob(blob)).map(Option::unwrap_or_default)
+    }
+    fn machine_row_kinds(&self) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+/// What the recomposition and the waits read, over one connection of their own.
+/// Every method blocks: call them off the async threads.
+struct Sources<'a> {
+    app: &'a Arc<App>,
+    db: &'a Connection,
+    runtime: tokio::runtime::Handle,
+    /// The CLIs the daemon still holds, asked once. `None`: nobody can say.
+    children: OnceCell<Option<HashSet<String>>>,
+}
+
+impl Sources<'_> {
+    fn children(&self) -> Option<&HashSet<String>> {
+        self.children
+            .get_or_init(|| {
+                // No daemon client: this process starts no CLI that could outlive it.
+                let Some(broker) = self.app.services.find::<AiBridgeClient>() else { return Some(HashSet::new()) };
+                match self.runtime.block_on(broker.list_sessions()) {
+                    Ok(list) => Some(list.into_iter().filter(|s| s.alive).map(|s| s.id).collect()),
+                    Err(error) => {
+                        eprintln!("[attention] the CLIs still alive are unknown, no background work is ended: {error:?}");
+                        None
+                    }
+                }
+            })
+            .as_ref()
+    }
+
+    fn card(&self, task_id: &str) -> Result<Option<(Value, Vec<Value>)>, String> {
+        let board = self.app.services.find::<Board>().ok_or("not wired: server-tasks::TaskService::get")?;
+        let got = board.read(|svc| svc.get(task_id, None)).map_err(|e| e.message)?;
+        got.map(|got| {
+            let task = serde_json::to_value(&got.task).map_err(|e| e.to_string())?;
+            let comments = got.comments.iter().filter_map(|c| serde_json::to_value(c).ok()).collect();
+            Ok((task, comments))
+        })
+        .transpose()
+    }
+}
+
+impl CardTasks for Sources<'_> {
+    fn wait_on_person(&self, task_id: &str) -> Result<Option<String>, String> {
+        Ok(self.card(task_id)?.and_then(|(task, _)| task["waitOnPerson"]["reason"].as_str().map(str::to_string)))
+    }
+
+    fn review_words(&self, task_id: &str) -> Result<(Value, bool), String> {
+        use topics_server_attention::ports::QuestionRules;
+        let comments = self.card(task_id)?.map(|(_, comments)| comments).unwrap_or_default();
+        let question = Questions.pending_question_comment(&comments).unwrap_or(Value::Null);
+        let last = comments.iter().rev().find(|c| is_thread_speech(c["kind"].as_str()));
+        let asks = last.and_then(|c| c["content"].as_str()).is_some_and(|content| match parse_question_block(content) {
+            Some(parsed) => question_asks_human(Some(&parsed.options)),
+            None => content.contains("```question"),
+        });
+        Ok((question, asks))
+    }
+}
+
+impl BootSources for Sources<'_> {
+    fn topic(&self, topic_id: &str) -> Option<(Option<String>, bool)> {
+        self.db
+            .query_row("SELECT session_key, archived FROM topics WHERE id = ?", [topic_id], |r| {
+                Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<i64>>(1)?.unwrap_or(0) != 0))
+            })
+            .optional()
+            .map_err(|e| eprintln!("[attention] topic: {e}"))
+            .ok()
+            .flatten()
+    }
+
+    fn cli_has_work(&self, session_key: &str) -> bool {
+        let engine = self.app.services.find::<ClaudeCodeEngine>().and_then(|e| e.get());
+        if engine.is_some_and(|e| e.has_background_work(session_key)) {
+            return true;
+        }
+        // A child that outlived the restart is not adopted by this process: what
+        // it runs cannot be asked, so a live one keeps its tasks.
+        self.children().is_none_or(|alive| alive.contains(session_key))
+    }
+
+    fn command_owes_wake(&self, session_key: &str) -> bool {
+        self.app.services.find::<Commands>().is_some_and(|c| c.command_wake_state(session_key, None).as_str() != "none")
+    }
+
+    fn subagent_owes_wake(&self, session_key: &str) -> bool {
+        !running_subagents(self.db, Some(session_key)).is_empty() || parent_has_pending_results(self.db, session_key)
+    }
+
+    fn plan_waiting(&self, session_key: &str, tool_call_id: &str) -> bool {
+        let Some(prompt) = self.app.services.find::<PromptService>() else { return false };
+        let ids: Vec<String> = match prompt.thread(self.db).load_thread_skeleton(session_key, false) {
+            Ok(skeleton) => skeleton.iter().filter_map(|m| m.get("id").and_then(Value::as_str).map(str::to_string)).collect(),
+            Err(error) => {
+                eprintln!("[attention] thread: {error}");
+                return false;
+            }
+        };
+        let rows = recent_active_rows(self.db, &Codec, &ids, RECENT_ROWS).unwrap_or_default();
+        let rows: Vec<AskRow> = rows.into_iter().map(|r| AskRow { id: r.id.unwrap_or_default(), tool_calls: r.tool_calls, blocks: r.blocks }).collect();
+        tool_call_waiting_on_rows(&rows, tool_call_id)
+    }
+
+    fn dispatched_subjects(&self) -> Vec<String> {
+        // The dispatcher does not run in this process: it has no agent in flight.
+        Vec::new()
+    }
+}
+
+struct Subjects<'a>(&'a Connection);
+
+impl SessionSubjects for Subjects<'_> {
+    fn subject_for_session_key(&self, session_key: &str) -> Option<String> {
+        let found = self.0.query_row("SELECT id FROM topics WHERE session_key = ?", [session_key], |r| r.get::<_, String>(0)).optional();
+        found.map_err(|e| eprintln!("[attention] topic: {e}")).ok().flatten().map(|id| topic_subject(&id))
+    }
+
+    fn card_for_session(&self, _session_key: &str) -> Option<String> {
+        None
+    }
+}
+
+/// The task map the store holds for a subject, by task id.
+fn background_of(store: &mut AttentionStore, subject: &str) -> TaskMap {
+    let mut row = store.get_attention(subject);
+    let mut map = TaskMap::new();
+    for mut task in row["background"].as_array_mut().map(std::mem::take).unwrap_or_default() {
+        if let Some(id) = task.as_object_mut().and_then(|t| t.remove("id")).and_then(|id| id.as_str().map(str::to_string)) {
+            map.insert(id, task);
+        }
+    }
+    map
+}
+
+/// `syncChatBackgroundTasks` and `announceBackgroundChanged`, for the sessions whose waits moved.
+struct Host<'a> {
+    app: &'a Arc<App>,
+    db: &'a Connection,
+    store: &'a Mutex<AttentionStore>,
+    /// The sessions of the reading being applied.
+    changed: RefCell<Vec<String>>,
+}
+
+impl ExternalWaitsHost for Host<'_> {
+    fn checks_running(&self, _task_id: &str) -> Option<bool> {
+        None
+    }
+
+    fn changed(&mut self, session_key: &str) {
+        self.changed.borrow_mut().push(session_key.to_string());
+    }
+
+    fn persisted(&self) -> Vec<String> {
+        let subjects = locked(self.store).subjects_with_external_waits();
+        subjects
+            .iter()
+            .filter_map(|s| topic_id_of_subject(s))
+            .filter_map(|id| {
+                let found = self.db.query_row("SELECT session_key FROM topics WHERE id = ?", [id], |r| r.get::<_, Option<String>>(0)).optional();
+                found.ok().flatten().flatten().filter(|k| !k.is_empty())
+            })
+            .collect()
+    }
+}
+
+impl Host<'_> {
+    fn apply(&self, waits: &ExternalWaits) {
+        for session_key in self.changed.take() {
+            let subjects = Subjects(self.db);
+            let Some(subject) = subjects.subject_for_session_key(&session_key) else { continue };
+            let commands = self.app.services.find::<Commands>().map_or("none", |c| c.command_wake_state(&session_key, None).as_str());
+            let subagents = if !running_subagents(self.db, Some(&session_key)).is_empty() {
+                "running"
+            } else if parent_has_pending_results(self.db, &session_key) {
+                "wake-queued"
+            } else {
+                "none"
+            };
+            let at = js::iso_time(js::now_ms());
+            {
+                let mut store = locked(self.store);
+                let base = background_of(&mut store, &subject);
+                let base = with_command_task(&base, commands, &at).tasks;
+                let base = with_subagent_task(&base, subagents, &at).tasks;
+                let tasks = with_external_waits(&base, &waits.of(&session_key));
+                chat_background_changed(&mut store, &subjects, &session_key, &tasks);
+            }
+            if let Some(topic_id) = topic_id_of_subject(&subject) {
+                self.app.ctx.events.publish(json!({ "type": "background:changed", "topicId": topic_id, "sessionKey": session_key }));
+            }
+        }
+    }
+}
+
+/// One reading of the waits, applied. `boot` also rewrites every map that still
+/// holds a wait from before the restart.
+fn read_waits(app: &Arc<App>, db: &Connection, boot: bool) {
+    let (Some(waits), Some(store)) = (app.services.find::<Mutex<ExternalWaits>>(), app.services.find::<Mutex<AttentionStore>>()) else { return };
+    let next = read_external_waits(db, js::now_ms(), &|_| false);
+    let mut host = Host { app, db, store: &store, changed: RefCell::default() };
+    let mut waits = locked(&waits);
+    if boot {
+        waits.rebuild(next, &mut host);
+    } else {
+        waits.refresh(next, &mut host);
+    }
+    host.apply(&waits);
+}
+
+/// The store reads its table again, the re-read inputs from where they live,
+/// ends the subjects whose process is gone and recomposes everything.
+fn recompose(app: &Arc<App>, db: &Connection, runtime: tokio::runtime::Handle) {
+    let Some(store) = app.services.find::<Mutex<AttentionStore>>() else { return };
+    let sources = Sources { app, db, runtime, children: OnceCell::new() };
+    // Asked before the store is locked: the daemon can be slow to answer.
+    sources.children();
+    let done = locked(&store).recompose_on_boot(&DbBootReader { db, sources: &sources });
+    if let Err(error) = done {
+        eprintln!("[attention] boot recomposition failed: {error}");
+    }
+}
+
+pub fn install(app: &Arc<App>) {
+    app.services.put(Arc::new(Mutex::new(ExternalWaits::default())));
+}
+
+pub fn start(app: &Arc<App>) {
+    let Some(db) = open_connection(app) else { return };
+    let app = app.clone();
+    let runtime = tokio::runtime::Handle::current();
+    tokio::task::spawn_blocking(move || {
+        recompose(&app, &db, runtime.clone());
+        read_waits(&app, &db, true);
+        runtime.spawn(async move {
+            let db = Arc::new(Mutex::new(db));
+            loop {
+                tokio::time::sleep(WAITS_EVERY).await;
+                let (app, db) = (app.clone(), db.clone());
+                if let Err(error) = tokio::task::spawn_blocking(move || read_waits(&app, &locked(&db), false)).await {
+                    eprintln!("[attention] external waits: {error}");
+                }
+            }
+        });
+    });
+}

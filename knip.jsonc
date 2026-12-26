@@ -57,6 +57,7 @@
         "scripts/topics-trash.ts!", // run by hand on a node with no Trash: bun run scripts/topics-trash.ts list | restore <id>
         "scripts/release-warm-indexes.ts!", // run by release.sh switch: bun scripts/release-warm-indexes.ts <release> <db>
         "scripts/rust-port/probe.ts!", // preloaded by scripts/rust-port/load.ts through BUN_OPTIONS
+        "scripts/rust-port/strip-trailers.ts!", // run by hand before proposing the port: bun run scripts/rust-port/strip-trailers.ts <base> <head>
         "scripts/rust-port/gate-diff.ts!", // run by hand: bun run scripts/rust-port/gate-diff.ts [requests] [seed]
         "scripts/replay-automation-gate.ts!", // run by hand: bun run scripts/replay-automation-gate.ts <db-copy>
         "scripts/replay-scheduled-review.ts!", // run by hand: bun run scripts/replay-scheduled-review.ts <db-copy> --days 14 --sample 40
@@ -409,6 +410,7 @@
         "scripts/*.test.ts",             // run by `bun test ./scripts` in test:unit
         "scripts/git-hooks/*.test.ts",   // idem: `bun test ./scripts` walks the folder, the hook scripts have no other caller
         "scripts/mail-adapters/*.test.ts", // idem: `bun test ./scripts` walks the folder
+        "scripts/rust-port/*.test.ts",   // idem: `bun test ./scripts` walks the folder
         // `bun scripts/backfill-project-parents.ts [--db <path>] [--apply]` - the
         // manual door of the project-family backfill the server also runs at boot.
         // Dry run unless `--apply`; run by hand, imported by nobody.
