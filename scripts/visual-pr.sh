@@ -9,14 +9,41 @@
 # what differs is the branch's own change, and it passes only when the branch
 # declares every such screen (tests/visual/expected/) or carries the label.
 #
+# The one exception to "no baseline on a branch" is the refresh bot's own PR
+# (visual-refresh.sh, busy merge queue): from its branch and by its author, it may
+# change baselines and drop declarations, nothing else, and only with the pictures
+# this very checkout draws, so it cannot smuggle in a visual change.
+#
 # Leaves the before/after/diff of the branch's change in $VISUAL_OUT.
-# Env: LABELLED=true|false, VISUAL_OUT, VISUAL_BASE_SETUP (prepares a checkout).
+# Env: LABELLED=true|false, HEAD_BRANCH (empty for a fork), VISUAL_OUT, VISUAL_BASE_SETUP (prepares a checkout).
 set -euo pipefail
 . "$(dirname "$0")/visual-lib.sh"
 VISUAL_OUT=${VISUAL_OUT:-visual-diff}
 BASE_SETUP=${VISUAL_BASE_SETUP:-"bun install --frozen-lockfile --ignore-scripts && npm rebuild node-pty && bun run scripts/fix-node-pty-exec-bit.ts && (cd client && bun install --frozen-lockfile) && bun run build:client"}
 
 committed=$(git diff --name-only HEAD^1 HEAD -- "$SHOTS")
+if [ "${HEAD_BRANCH:-}" = "$BASELINE_BRANCH" ] && [ "$(git log -1 --format=%ae HEAD^2)" = "$BOT_EMAIL" ]; then
+  other=$({ git diff --name-only --no-renames HEAD^1 HEAD -- . ":(exclude)$SHOTS" ":(exclude)$DECLARED"
+    git diff --name-only --no-renames --diff-filter=d HEAD^1 HEAD -- "$DECLARED"; })
+  if [ -n "$other" ]; then
+    echo "::error::the baseline PR changes more than baselines and consumed declarations:"
+    echo "$other"
+    exit 1
+  fi
+  tmp=$(mktemp -d)
+  cp -R "$SHOTS" "$tmp/before"
+  $VISUAL_TEST --update-snapshots=changed || { echo "::error::red beyond the pixels: the test log says why"; exit 1; }
+  # Screens it did not commit may differ (undeclared on main: the refresh there is red for them).
+  stale=$(changed_shots "$tmp/before" "$SHOTS" | sed "s#^#$SHOTS/#" | grep -Fxf <(printf '%s\n' "$committed") || true)
+  git checkout -q -- "$SHOTS" && git clean -qfd -- "$SHOTS"
+  if [ -n "$stale" ]; then
+    echo "::error::these baselines are not what the code draws:"
+    echo "$stale"
+    exit 1
+  fi
+  echo "baseline PR: every committed picture is what the code draws"
+  exit 0
+fi
 if [ -n "$committed" ]; then
   echo "::error::This branch changes reference screenshots, which only main writes. Undo with 'git checkout origin/main -- $SHOTS' and declare the screens in $DECLARED/<branch>.txt:"
   echo "$committed"

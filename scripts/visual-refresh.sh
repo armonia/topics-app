@@ -2,18 +2,43 @@
 # Rewrites the baselines on main after a merge (.github/workflows/visual.yml, job `refresh`).
 #
 # Only the screens a merged pull request declared are rewritten; another screen
-# that differs keeps its old baseline and turns this run red. The push waits for
-# an empty merge queue, since any push to main restarts every group in flight: a
-# later run (next merge, or the schedule) picks it up, and pull requests do not
-# depend on these files being fresh (scripts/visual-pr.sh).
+# that differs keeps its old baseline and turns this run red.
 #
-# Env: ACCEPT_ALL=true (manual run), GITHUB_REPOSITORY, GH_TOKEN, VISUAL_PUSH.
+# Any push to main restarts every merge group in flight, so the push is direct only
+# with an empty queue. The queue is almost never empty: with groups in it the commit
+# enters it as a PR from $BASELINE_BRANCH (bot-push-main.sh, BOT_PUSH_ENQUEUE=1,
+# which needs a token whose PRs start CI). Without that token a later run retries.
+# Pull requests do not depend on these files being fresh (scripts/visual-pr.sh).
+#
+# Env: ACCEPT_ALL=true (manual run), BOT_PUSH_ENQUEUE, GITHUB_REPOSITORY, GH_TOKEN, VISUAL_PUSH.
 set -euo pipefail
 . "$(dirname "$0")/visual-lib.sh"
 PUSH=${VISUAL_PUSH:-"bash scripts/bot-push-main.sh"}
 accept_all=${ACCEPT_ALL:-false}
 
+export BOT_PUSH_WAIT_QUEUE=1 BOT_PUSH_BRANCH="$BASELINE_BRANCH" BOT_PUSH_WHAT="screen baselines"
+export BOT_PUSH_BODY="Screens redrawn on main after a merge, through the merge queue because it was busy. Only the refresh bot may commit them."
+# A tick waits less than the schedule's period and the next one resumes. The guard is
+# the queue's own check timeout: a healthy PR waiting for a build slot has no
+# merge_group run yet, and pulling it out after 15 minutes would mean it never lands.
+export BOT_PUSH_ENQUEUE_TIMEOUT_MIN=${BOT_PUSH_ENQUEUE_TIMEOUT_MIN:-25} BOT_PUSH_GUARD_MIN=${BOT_PUSH_GUARD_MIN:-180}
+
+# A refresh PR still on its way: wait on it, redrawing now would only duplicate it.
+if [ "${BOT_PUSH_ENQUEUE:-}" = 1 ]; then
+  open=$(gh pr list --head "$BASELINE_BRANCH" --state open --json number --jq '.[0].number // empty')
+  if [ -n "$open" ]; then
+    rc=0; BOT_PUSH_RESUME=1 $PUSH || rc=$?
+    case "$rc" in 0 | 4) exit 0 ;; *) exit "$rc" ;; esac
+  fi
+fi
+
 since=$(git log -1 --format=%H --grep="^$REFRESH_SUBJECT")
+# A refresh that went through the queue lands after merges it never drew: start from what it did draw.
+if [ -n "$since" ]; then
+  drawn=$(git log -1 --format=%B "$since" | sed -n 's/^Rendered-From: //p' | tail -1)
+  since=${drawn:-$since}
+fi
+drawn=$(git rev-parse HEAD)
 labelled=()
 for sha in $(git log --format=%H -50 ${since:+"$since..HEAD"} -- client tests/visual); do
   for pr in $(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/pulls" -q ".[] | select(.labels | map(.name) | index(\"$LABEL\")) | .number" 2>/dev/null || true); do
@@ -44,14 +69,15 @@ fi
 git add -A "$SHOTS"
 if git diff --cached --quiet; then echo "baselines already current"; exit "$code"; fi
 list=$(git diff --cached --name-only -- "$SHOTS" | sed 's#.*__screenshots__/##;s/^/- /')
-export GIT_COMMITTER_NAME="visual-bot" GIT_COMMITTER_EMAIL="visual-bot@users.noreply.github.com"
-git commit --author="$GIT_COMMITTER_NAME <$GIT_COMMITTER_EMAIL>" -qm "$REFRESH_SUBJECT [skip ci]" -m "$list"
+export GIT_COMMITTER_NAME="$BOT_NAME" GIT_COMMITTER_EMAIL="$BOT_EMAIL"
+git commit --author="$BOT_NAME <$BOT_EMAIL>" -qm "$REFRESH_SUBJECT [skip ci]" -m "$list" \
+  -m "Req: LAYOUT-44"$'\n'"Rendered-From: $drawn"
 # main may have moved while the screens were drawn; the newer merge has a run of its own.
 git pull -q --rebase origin main
-rc=0; BOT_PUSH_WAIT_QUEUE=1 $PUSH || rc=$?
+rc=0; $PUSH || rc=$?
 case "$rc" in
   0) for pr in ${labelled[@]+"${labelled[@]}"}; do gh pr edit "$pr" -R "$GITHUB_REPOSITORY" --remove-label "$LABEL" || true; done ;;
-  2 | 4) echo "::notice::main moved or the merge queue is busy: a later run writes the baselines" ;;
+  2 | 4) echo "::notice::main moved, or the merge queue is busy or still holds the baseline PR: a later run finishes" ;;
   *) exit "$rc" ;;
 esac
 exit "$code"

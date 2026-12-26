@@ -1,5 +1,5 @@
 /**
- * The two scripts of visual.yml on real git repositories, with a renderer that
+ * The two scripts of visual.yml (and bot-push-main.sh) on real git repositories, with a renderer that
  * draws each "png" from a source file instead of a browser.
  *
  * @covers LAYOUT-44
@@ -32,7 +32,24 @@ for d in ui/*/; do
 done
 exit $code
 `);
-tool("gh", "exit 0\n");
+// The merge queue and the PR API, as far as bot-push-main.sh asks: queue size in
+// QUEUE, one PR whose merge squashes its branch into origin/main, held back while QUEUE_HOLD=1.
+tool("gh", `case "$*" in
+  "api graphql"*) echo "\${QUEUE:-0}" ;;
+  *head_sha=*) [[ "$*" == *workflows/ci.yml* ]] || echo 1 ;;
+  "pr list"*) if [ -f "$PR_STATE/open" ]; then echo 7; fi ;;
+  "pr create"*) echo x >> "$PR_STATE/created"; touch "$PR_STATE/open"; echo https://github.com/o/r/pull/7 ;;
+  "pr merge"*) [ "\${QUEUE_HOLD:-}" = 1 ] && exit 0
+    q=$(mktemp -d); git clone -q "$(git remote get-url origin)" "$q/c"; cd "$q/c"
+    git merge -q --squash origin/visual-baselines/main
+    git -c user.name=queue -c user.email=q@q commit -qm "$(git log -1 --format=%B origin/visual-baselines/main)"
+    git push -q origin main; git rev-parse HEAD > "$PR_STATE/merged"; rm "$PR_STATE/open" ;;
+  *headRefOid*) echo deadbeef ;;
+  *isInMergeQueue*) echo true ;;
+  "pr view"*) if [ -f "$PR_STATE/merged" ]; then echo "MERGED $(cat "$PR_STATE/merged")"; else echo "OPEN "; fi ;;
+esac
+exit 0
+`);
 tool("push", 'echo "$BOT_PUSH_WAIT_QUEUE" > "$PUSH_LOG"; [ "${QUEUE_BUSY:-}" = 1 ] && exit 4; git push -q origin HEAD:main\n');
 
 let n = 0;
@@ -63,7 +80,7 @@ function project() {
   git(tmp, "init", "-q", "--bare", "-b", "main", origin);
   git(tmp, "clone", "-q", origin, dir);
   git(dir, "checkout", "-qb", "main");
-  for (const f of ["visual-lib.sh", "visual-pr.sh", "visual-refresh.sh", "visual-expected.ts"]) {
+  for (const f of ["visual-lib.sh", "visual-pr.sh", "visual-refresh.sh", "visual-expected.ts", "bot-push-main.sh"]) {
     mkdirSync(join(dir, "scripts"), { recursive: true });
     cpSync(join(repo, "scripts", f), join(dir, "scripts", f));
   }
@@ -98,6 +115,19 @@ const merge = (dir: string, name: string) => {
 };
 const refresh = (dir: string, env: Record<string, string> = {}) =>
   sh(dir, ["bash", "scripts/visual-refresh.sh"], { PUSH_LOG: join(tmp, "push.log"), ...env });
+/** Busy queue with the enqueue token: the real bot-push-main.sh, against the fake gh. */
+function queued(dir: string, env: Record<string, string> = {}) {
+  const state = join(tmp, `pr-${n}`);
+  mkdirSync(state, { recursive: true });
+  const res = sh(dir, ["bash", "scripts/visual-refresh.sh"], {
+    VISUAL_PUSH: "bash scripts/bot-push-main.sh", BOT_PUSH_ENQUEUE: "1", QUEUE: "3",
+    BOT_PUSH_POLL_SEC: "0", PR_STATE: state, MAIN_PUSH_DEPLOY_KEY: "", RUNNER_TEMP: tmp, ...env,
+  });
+  git(dir, "checkout", "-qf", "main");
+  git(dir, "fetch", "-q", "origin");
+  git(dir, "reset", "-q", "--hard", "origin/main");
+  return { ...res, state };
+}
 const shot = (dir: string, s: string) => readFileSync(join(dir, SHOTS, `${s}.png`), "utf8");
 const declare = (name: string, screen: string) => ({ [`tests/visual/expected/${name}.txt`]: `visual-desktop/${screen}.png\n` });
 
@@ -170,7 +200,60 @@ describe("visual baselines without png on branches", () => {
     expect(shot(dir, "home")).toBe("oops\n");
   });
 
-  test("a busy merge queue pushes nothing and is not a failure", () => {
+  test("with the queue busy the baselines reach main through a PR", () => {
+    const dir = project();
+    branch(dir, "a", { "ui/chat/header": "header A", ...declare("a", "chat") });
+    merge(dir, "a");
+    const res = queued(dir);
+    expect(res.out).toContain("landed as");
+    expect(res.code).toBe(0);
+    expect(shot(dir, "chat")).toBe("footerheader A\n");
+    expect(existsSync(join(dir, "tests/visual/expected/a.txt"))).toBe(false);
+    const message = git(dir, "log", "-1", "--format=%B");
+    expect(message).toContain("Req: LAYOUT-44");
+    expect(message).not.toContain("[skip ci]");
+  });
+
+  test("an open baseline PR is waited on, not duplicated, and passes its own screens job", () => {
+    const dir = project();
+    branch(dir, "a", { "ui/chat/header": "header A", ...declare("a", "chat") });
+    merge(dir, "a");
+    const hold = { QUEUE_HOLD: "1", BOT_PUSH_ENQUEUE_TIMEOUT_MIN: "0" };
+    const first = queued(dir, hold);
+    expect(first.code).toBe(0);
+    const tip = git(dir, "rev-parse", "origin/visual-baselines/main");
+    git(dir, "branch", "-qf", "visual-baselines/main", "origin/visual-baselines/main");
+    // What the queue CI of the bot's own PR runs.
+    const own = screens(dir, "visual-baselines/main", { HEAD_BRANCH: "visual-baselines/main" });
+    expect(own.out).toContain("every committed picture is what the code draws");
+    expect(own.code).toBe(0);
+    // Even with an empty queue the next tick waits on the PR: nothing goes to main beside it.
+    expect(queued(dir, { ...hold, QUEUE: "0" }).code).toBe(0);
+    expect(git(dir, "rev-parse", "origin/visual-baselines/main")).toBe(tip);
+    expect(readFileSync(join(first.state, "created"), "utf8")).toBe("x\n");
+    expect(shot(dir, "chat")).toBe("footerheader\n");
+    expect(queued(dir).code).toBe(0);
+    expect(shot(dir, "chat")).toBe("footerheader A\n");
+  });
+
+  test("the bot's branch opens no door to a picture or a change of anyone else", () => {
+    const dir = project();
+    const env = { HEAD_BRANCH: "visual-baselines/main" };
+    const asBot = (name: string, files: Record<string, string>) => {
+      branch(dir, name, files);
+      git(dir, "checkout", "-q", name);
+      git(dir, "commit", "-q", "--amend", "--no-edit", "--author=visual-bot <visual-bot@users.noreply.github.com>");
+      git(dir, "checkout", "-q", "main");
+    };
+    asBot("forged", { [`${SHOTS}/chat.png`]: "forged\n" });
+    expect(screens(dir, "forged", env).out).toContain("not what the code draws");
+    asBot("code", { "ui/chat/header": "header X", [`${SHOTS}/chat.png`]: "footerheader X\n" });
+    expect(screens(dir, "code", env).out).toContain("changes more than baselines");
+    branch(dir, "person", { [`${SHOTS}/chat.png`]: "mine\n" });
+    expect(screens(dir, "person", env).out).toContain("only main writes");
+  });
+
+  test("without the enqueue token a busy queue pushes nothing and is not a failure", () => {
     const dir = project();
     branch(dir, "a", { "ui/chat/header": "header A", ...declare("a", "chat") });
     merge(dir, "a");
