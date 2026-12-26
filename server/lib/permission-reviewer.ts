@@ -24,6 +24,7 @@ import { decide as nativeDecide, type TurnScope } from "../providers/native/perm
 import { checkedOutBranch } from "./checked-out-branch";
 import { isLeasedPushToOwnBranch } from "./leased-push";
 import { PRODUCTION_CHECKOUT_ROOT } from "./live-checkout-branch-guard";
+import { powershellAsShell } from "./powershell-line";
 import { readToolNeedsReview } from "./read-paths";
 import { withInlineCode } from "./shell-inline-code";
 import { isReadOnlyShell } from "./shell-read-only";
@@ -63,8 +64,10 @@ const maxReviewedChars = (req: ReviewRequest): number => (req.onCard ? MAX_REVIE
 
 /** Topics' own tool that runs any command line. */
 export const RUN_COMMAND_TOOL = "mcp__topics__run_command";
+/** The CLI's second shell: its line is rewritten as a bash one before the rules read it. */
+const POWERSHELL_TOOL = "PowerShell";
 /** The tools whose `command` is a free shell line: all judged as a `Bash`. */
-export const SHELL_TOOLS: ReadonlySet<string> = new Set(["Bash", "Monitor", RUN_COMMAND_TOOL]);
+export const SHELL_TOOLS: ReadonlySet<string> = new Set(["Bash", "Monitor", POWERSHELL_TOOL, RUN_COMMAND_TOOL]);
 const READ_ONLY_CLI_TOOLS = new Set(["Read", "Glob", "Grep", "LS", "NotebookRead", "TodoWrite", "ToolSearch"]);
 
 function asRecord(input: unknown): Record<string, unknown> {
@@ -85,8 +88,10 @@ function requestPayload(req: ReviewRequest): string {
 export function fixedRefusal(req: ReviewRequest, chat: { free?: boolean; reviewed?: boolean } = { reviewed: true }): string | null {
   if (!SHELL_TOOLS.has(req.toolName)) return null;
   const input = asRecord(req.input);
+  const written = String(input.command ?? "");
+  const line = req.toolName === POWERSHELL_TOOL ? powershellAsShell(written) : written;
   // The line itself, then every script it carries inline: any refusal is enough.
-  for (const command of linesToJudge(String(input.command ?? ""))) {
+  for (const command of linesToJudge(line)) {
     const refusal = lineRefusal(req, { ...input, command }, chat);
     if (refusal) return refusal;
   }
@@ -120,7 +125,8 @@ export function fixedVerdict(req: ReviewRequest): ReviewResult | null {
   if (SHELL_TOOLS.has(tool)) {
     const refusal = fixedRefusal(req);
     if (refusal) return { verdict: "deny", reason: refusal, source: "fixed" };
-    if (req.newShellIn !== "elsewhere" && isReadOnlyShell(String(input.command ?? ""), req.cwd, req.newShellIn === "agent-folder")) return { verdict: "allow", reason: "read-only command", source: "fixed" };
+    // The list of reads knows bash only: a PowerShell line always goes to the model.
+    if (tool !== POWERSHELL_TOOL && req.newShellIn !== "elsewhere" && isReadOnlyShell(String(input.command ?? ""), req.cwd, req.newShellIn === "agent-folder")) return { verdict: "allow", reason: "read-only command", source: "fixed" };
   }
   return null;
 }

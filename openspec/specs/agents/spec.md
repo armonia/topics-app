@@ -973,12 +973,17 @@ A headless Topics session (claude-code chat or card, native engine chat with a p
 
 ### Requirement: SUBAGENT-25 — Which children may leave this Mac is one pure decision
 
-Before a `spawn_agent` child can run on a paired node, `decideRemoteSpawn` (`server/lib/subagent-remote-decision.ts`) SHALL say whether it may and why, with no fs, db or process access of its own. An explicit `runtime: "claude-code"` SHALL stay here. A child that needs a live mac-only resource (macOS, a browser pane, a session, Jarvis: the reasons a card's `stayLocal` protects) SHALL stay here. Otherwise a git working tree, GitHub-hosted or local-only, MAY go remote, and a folder with no `.git` SHALL stay here. Each answer SHALL carry its reason in words.
+Before a `spawn_agent` child can run on a paired node, `decideRemoteSpawn` (`server/lib/subagent-remote-decision.ts`) SHALL say whether it may and why, with no fs, db or process access of its own. An explicit `runtime: "claude-code"` SHALL stay here. A child that needs a live mac-only resource (macOS, a browser pane, a session, Jarvis: the reasons a card's `stayLocal` protects) SHALL stay here, and the reason SHALL quote the word of the prompt it was read from. These are read off words, so an explicit `machine: "node"` SHALL win over them, except over a `gh` command, whose login a node does not have. Otherwise a git working tree, GitHub-hosted or local-only, MAY go remote, and a folder with no `.git` SHALL stay here. Each answer SHALL carry its reason in words.
 
 #### Scenario: A git repo with nothing mac-only
 - **GIVEN** a spawn in a git working tree with no runtime preference and no mac-only resource
 - **WHEN** the decision is asked
 - **THEN** it answers remote, with the reason that a node can clone and push to it
+
+#### Scenario: A bare mention against an explicit node
+- **GIVEN** a prompt that mentions WhatsApp or a `~/` path, with `machine: "node"`
+- **WHEN** the decision is asked
+- **THEN** it answers remote
 
 #### Scenario: A folder that is not a repository
 - **GIVEN** a spawn whose `cwd` has no `.git`
@@ -987,12 +992,17 @@ Before a `spawn_agent` child can run on a paired node, `decideRemoteSpawn` (`ser
 
 ### Requirement: SUBAGENT-27 — A child on a node takes the first free seat and is stopped, read and refused like a node run
 
-A child that may go remote SHALL take the first online paired node with a free seat on `machines.slots` (`pickNodeForChild`, `server/lib/subagent-remote-run.ts`), else stay on this Mac. A run still starting SHALL hold its seat, so spawns arriving together take no more seats than the node has. Its run SHALL start through the same `createRun` door a card uses, and the child row SHALL record the node and run (`subagents.remote_machine_id`, `remote_run_id`, both or neither). On such a child `stop_agent` SHALL cancel the run on the node and mark the child stopped here even when the node cannot be reached, `read_agent` SHALL return the node's report on the run, and `send_to_agent` SHALL be refused with 409, since a node run takes no input mid-run.
+A child that may go remote SHALL take the first online paired node with a free seat on `machines.slots` (`pickNodeForChild`, `server/lib/subagent-remote-run.ts`), else stay on this Mac. A node that refuses the run, or lists no model for it, SHALL NOT end the search: the next free node SHALL be asked. A run still starting SHALL hold its seat, so spawns arriving together take no more seats than the node has. Its run SHALL start through the same `createRun` door a card uses, and the child row SHALL record the node and run (`subagents.remote_machine_id`, `remote_run_id`, both or neither). On such a child `stop_agent` SHALL cancel the run on the node and mark the child stopped here even when the node cannot be reached, `read_agent` SHALL return the node's report on the run, and `send_to_agent` SHALL be refused with 409, since a node run takes no input mid-run.
 
 #### Scenario: Every node is full
 - **GIVEN** two online nodes whose children already fill their slots
 - **WHEN** a seat is picked for a new child
 - **THEN** none is picked and the child stays on this Mac
+
+#### Scenario: The first node refuses the run
+- **GIVEN** two free nodes, the first of which refuses the run
+- **WHEN** the child is spawned
+- **THEN** it starts on the second
 
 #### Scenario: A burst takes no more seats than there are
 - **GIVEN** a node with 2 free seats
@@ -1033,9 +1043,14 @@ The `/agents/spawn` route SHALL sequence `decideRemoteSpawn` (SUBAGENT-25), the 
 - **THEN** the answer carries the node's run, no local worktree or process is created, and the child's row records the node and run
 
 #### Scenario: Never eligible, the local path is untouched
-- **GIVEN** a `spawn_agent` call with `runtime: "claude-code"`, or whose cwd has no origin, or with no node free
+- **GIVEN** a `spawn_agent` call without `machine: "node"`, with `runtime: "claude-code"`, or whose cwd has no origin, or with no node free
 - **WHEN** the call is made
 - **THEN** the child starts locally exactly as it did before this wiring existed
+
+#### Scenario: An explicit node is never answered with a local child
+- **GIVEN** `machine: "node"` together with `isolation: "worktree"`, `runtime: "claude-code"`, a `gh` command, or nodes that all refuse
+- **WHEN** the call is made
+- **THEN** it fails with the reason, and no child or worktree is created on this Mac
 
 #### Scenario: The node's run reaches review
 - **GIVEN** a remote child whose node answers `review` with a delivery branch
