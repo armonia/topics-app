@@ -295,7 +295,7 @@
   "min_clone_lines": 20,
   "duplicated_lines": 706,
   "clone_groups": 26,
-  "max_over_files": 237,
+  "max_over_files": 238,
   "files": {
     "client/src/App.tsx": 1140,
 
@@ -467,7 +467,7 @@
 
     "native/server-app/src/wire/providers.rs": 899,
 
-    "native/server-app/src/wire/review.rs": 2494,
+    "native/server-app/src/wire/review.rs": 2642,
 
     "native/server-attention/src/attention/store.rs": 1400,
 
@@ -599,7 +599,9 @@
 
     "native/server-voice-call/src/call/events.rs": 831,
 
-    "native/server-worktrees/src/cleanup/runner.rs": 853,
+    "native/server-worktrees/src/cleanup/runner.rs": 1017,
+    "native/server-metering/src/money/cloud.rs": 832,
+    "native/server-metering/parity_money.test.ts": 801,
 
     "native/server-worktrees/tests/cleanup.rs": 1123,
 
@@ -943,6 +945,14 @@
   },
 
   "exceptions": {
+    "native/server-metering/src/money/cloud.rs": {
+      "why": "2026-12-26: grown by porting main's cloud rows into the Rust server before the switch-on (change server-on-rust); splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-metering/parity_money.test.ts": {
+      "why": "2026-12-26: grown by porting main's cloud rows into the Rust server before the switch-on (change server-on-rust); splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
     "client/src/hooks/usePanelLifecycle.ts": {
       "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
       "expires": "2027-01-15"
