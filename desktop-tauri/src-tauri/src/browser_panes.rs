@@ -795,8 +795,18 @@ pub(crate) fn open_page_popup(
             false
         })
         .build()
+        .inspect(|_popup| {
+            #[cfg(target_os = "macos")]
+            install_page_dialogs(_popup.as_ref());
+        })
         .map_err(|e| eprintln!("[browser_open] popup {label}: {e}"))
         .ok()
+}
+
+/// `alert`, `confirm` and `prompt` of a pane or of its popup: see `browser_dialogs`.
+#[cfg(target_os = "macos")]
+fn install_page_dialogs(wv: &tauri::Webview) {
+    let _ = wv.with_webview(|platform| unsafe { crate::browser_dialogs::adopt(platform.inner().cast()) });
 }
 
 /// Drain the tabs `id`'s page asked to open. Empty is the normal answer.
@@ -1991,6 +2001,7 @@ pub(crate) fn browser_open_inner(
         // After the failure hook: that one populates the pointer→pane map both
         // read, and the KVO callback drops anything it cannot resolve to a pane.
         install_nav_state_observer(&wv, &id);
+        install_page_dialogs(&wv);
         if let Some((win_w, win_h)) = webview_window_logical_size(&wv) {
             // Card radius unknown at create; the client's first bounds push carries it.
             apply_browser_corner_mask(&wv, &id, x, y, width, height, win_w, win_h, 0.0, false);
