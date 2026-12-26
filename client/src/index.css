@@ -2551,6 +2551,16 @@ input[type="range"]::-webkit-slider-thumb {
   .row-card > .row-tail { order: 1; }
 }
 
+/* A ROW WITH THE STOP HAS TWO COMMANDS OVER ITS END, more than its quiet signals are wide: the square sat on the
+ * sub-agents' count. The end keeps that room while the turn runs, not on hover: a count is a button, and it must not
+ * move under the pointer that goes to it. Two command boxes less the row's padding. */
+@media (hover: hover) {
+  .row-card:has(> .row-actions[data-stop]) > .row-tail { min-width: 66px; }
+}
+@media (hover: hover) and (min-width: 768px) {
+  .row-card:has(> .row-actions[data-stop]) > .row-tail { min-width: 50px; }
+}
+
 /* THE PROJECT ROW'S SHARE OF THE WEEK, ON HOVER (HUBBR-16). The hint is a
  * direct child of the row (ProjectHub.tsx): hidden at rest, it shows on hover
  * and the quiet rail leaves the flow, so the hint ends where the command rail
