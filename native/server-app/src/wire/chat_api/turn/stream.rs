@@ -1053,6 +1053,9 @@ impl StreamPorts for Ports {
             if let Some(text) = answer.continue_with {
                 verdict["continueWith"] = text.into();
             }
+            if let Some(asked_by) = answer.asked_by {
+                verdict["askedBy"] = asked_by;
+            }
             // One turn per turn end: the hook yields only when the goal loop bought one.
             let goal_bought = match goal {
                 Some(outcome) => outcome.await.is_ok_and(|o| goal_bought_turn(&o)),
@@ -1074,6 +1077,7 @@ impl StreamPorts for Ports {
             ended_cleanly: flag("endedCleanly"),
             pending_ask: flag("pendingAsk"),
             goal_owns_turn: flag("goalOwnsTurn"),
+            asked_by: request.get("askedBy").filter(|by| by.is_object()).cloned(),
         };
         let app = self.app.clone();
         tokio::spawn(async move {

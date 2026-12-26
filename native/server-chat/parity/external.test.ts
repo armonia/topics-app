@@ -621,20 +621,6 @@ describe("small readers", () => {
 });
 
 describe("finished chats", () => {
-  test("the phrases and the rules", async () => {
-    const phrases = [null, "", "You can close this, puoi chiuderla\n done for good "];
-    const texts = [
-      "All delivered: you can close this.", "you can close this", "**You can close this**!", "You can close this?", "You can close this. Anything else?", "If it is v2, you can close this.",
-      "When done. You can close this.", "\"you can close this\".", "`you can close this`", "```\nyou can close this\n```", "```\nunclosed you can close this", "you can\n  close this.",
-      "you can close this, then", "you can close this https://x.test/a?b=1 .", "see [x](https://y/?q) you can close this\nmore", "do not close. you can close this.", "da decidere: puoi chiuderla",
-      "Puoi chiuderla.", "done for good", "«done for good»", "si, puoi chiuderla_ .", "you can close this\u00a0\u2003 ok", "else if\tyou can close this",
-    ];
-    for (const raw of phrases) for (const text of texts) {
-      const parsed = finished.parsePhrases(raw);
-      expect(await rust("finishedText", { phrases: raw, text })).toEqual({ phrases: parsed, normalized: finished.normalizeMessage(text), says: finished.saysFinished(text, parsed) });
-    }
-  });
-
   test("the sweep and the open todos", async () => {
     const path = join(fresh("finished"), "t.db");
     const db = new Database(path);
@@ -659,10 +645,11 @@ describe("finished chats", () => {
     db.run("INSERT INTO messages VALUES ('k:todo', 'assistant', '', 'x', 1, ?)", [todos]);
     db.run("INSERT INTO messages VALUES ('k:bad', 'assistant', '', 'x', 1, ?)", ['{"name":"todowrite"']);
     for (const todoKey of ["k:todo", "k:bad", "k:done"]) {
+      const archivable = ["done", "fresh", "offset", "answered", "undated", "live", "archived", "fails", "empty"];
       const bunDone = finished.sweepFinishedSessions({
-        db, phrases: () => [say.slice(0, -1)], now: () => now, isLive: (k) => k === "k:live", archive: (id) => { if (id === "fails") throw new Error("no"); },
+        db, phrases: () => [say.slice(0, -1)], verdicts: () => new Map(archivable.map((id) => [id, { archivable: true }])), now: () => now, isLive: (k) => k === "k:live", archive: (id) => { if (id === "fails") throw new Error("no"); },
       });
-      expect(await rust("finishedSweep", { db: path, phrases: [say.slice(0, -1)], now, live: ["k:live"], fail: "fails", todoKey })).toEqual({ done: bunDone, todos: finished.hasOpenTodos(db, todoKey) });
+      expect(await rust("finishedSweep", { db: path, archivable, now, live: ["k:live"], fail: "fails", todoKey })).toEqual({ done: bunDone, todos: finished.hasOpenTodos(db, todoKey) });
     }
   });
 });

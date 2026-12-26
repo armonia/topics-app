@@ -39,7 +39,7 @@ pub fn catalog() -> &'static Catalog {
 /// Never offered to a dispatched board agent.
 const DISPATCH_EXCLUDED: &[&str] = &[
     "get_goal", "close_goal", "set_goal", "update_goal_steps", "ask_open_question", "withdraw_open_question",
-    "list_agents", "send_chat_message", "new_topic", "switch_topic", "import_chrome", "move_session_to_project",
+    "declare_close_state", "list_agents", "send_chat_message", "new_topic", "switch_topic", "import_chrome", "move_session_to_project",
     "move_chat", "create_project", "open_project", "review_task",
 ];
 

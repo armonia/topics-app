@@ -620,7 +620,7 @@ impl QuestionText for Questions {
 
 struct Hooks(Arc<Fake>);
 impl HookResend for Hooks {
-    fn resend<'a>(&'a self, s: &'a str, text: &'a str, attempt: usize, mark: &'a str) -> PortFuture<'a, Result<(), String>> {
+    fn resend<'a>(&'a self, s: &'a str, text: &'a str, attempt: usize, mark: &'a str, _asked_by: Option<&'a Value>) -> PortFuture<'a, Result<(), String>> {
         self.0.push(json!({ "resend": [s, text, attempt, mark] }));
         let fail = self.0.flag("resendFails");
         Box::pin(async move { if fail { Err("the chat route answered 409".into()) } else { Ok(()) } })
@@ -670,13 +670,14 @@ pub fn call(name: &str, args: &[Value]) -> Result<Value, String> {
                 ended_cleanly: v["endedCleanly"] == true,
                 pending_ask: v["pendingAsk"] == true,
                 goal_owns_turn: v["goalOwnsTurn"] == true,
+                asked_by: v.get("askedBy").filter(|by| by.is_object()).cloned(),
             };
             let db = Db::new(Some(str_of(&arg(0)).into()), []);
             let codec: Arc<dyn RowCodec> = Arc::new(codec(2));
             let result = run(hook::continue_after_turn_end_hook(&input, &db, codec, &Hooks(fake.clone())))?;
             json!([result, fake.take_log()])
         }
-        "body" => continuation_body(&Resend { session_key: str_of(&arg(0)).into(), text: str_of(&arg(1)).into(), attempt: arg(2).as_i64().unwrap_or(0), mark: arg(3).as_str().map(str::to_owned) }),
+        "body" => continuation_body(&Resend { session_key: str_of(&arg(0)).into(), text: str_of(&arg(1)).into(), attempt: arg(2).as_i64().unwrap_or(0), mark: arg(3).as_str().map(str::to_owned), hook_asker: None }),
         "background" => {
             let v = arg(0);
             let (work, wake_only) = background_of_turn(v["state"].as_str(), v["has"] == true, str_of(&v["command"]), str_of(&v["subagent"]), str_of(&v["card"]));
