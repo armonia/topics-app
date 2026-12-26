@@ -35,7 +35,7 @@ describe("the scheduled review, end to end through the sweep", () => {
   beforeEach(() => { db = freshDb(); svc = createTaskService(db); merges = []; });
   afterAll(() => { rmSync(cwd, { recursive: true, force: true }); });
 
-  async function deliverAndSweep(doors: { inspect: InspectionReport; sense?: SenseVerdict; onMain?: boolean; sentBack?: boolean }, files: string[] = ["server/lib/git-numstat.ts", "server/lib/git-numstat.test.ts"]) {
+  async function deliverAndSweep(doors: { inspect: InspectionReport; sense?: SenseVerdict; onMain?: boolean; sentBack?: boolean; ci?: object }, files: string[] = ["server/lib/git-numstat.ts", "server/lib/git-numstat.test.ts"]) {
     const router = createTasksRouter(makeCtx(db, []), undefined, {
       taskCheckoutRef: async () => ({ cwd, commit: "abc1234" }),
       realignForChecks: async () => ({ ok: true, note: null }),
@@ -45,6 +45,7 @@ describe("the scheduled review, end to end through the sweep", () => {
       deliveryReferenced: async () => [],
       integrationRepo: async () => "/repo",
       liveTurnCount: () => 0,
+      reviewCiRun: async () => (doors.ci ? { code: 0, out: JSON.stringify(doors.ci) } : { code: 1, out: "" }),
       autoLandPollMs: 5,
       scheduledReviewDoors: {
         inspect: async () => doors.inspect,
@@ -85,6 +86,22 @@ describe("the scheduled review, end to end through the sweep", () => {
     await Bun.sleep(200);
     return { id: task.id as string, read: () => svc.get(task.id)! };
   }
+
+  const pr = (status: string, conclusion: string) =>
+    ({ state: "OPEN", mergeable: "MERGEABLE", headRefOid: "abc1234", statusCheckRollup: [{ name: "unit", status, conclusion }] });
+
+  test("a red pull request goes back to its agent before the reviewer model", async () => {
+    const d = await deliverAndSweep({ inspect: { kind: "green", tested: [] }, ci: pr("COMPLETED", "FAILURE") });
+    expect(merges).toEqual([]);
+    expect(d.read().task.status).not.toBe("review");
+    expect(d.read().comments.some((c) => c.content.includes("check `unit`"))).toBe(true);
+  });
+
+  test("a running CI holds the reviewer", async () => {
+    const d = await deliverAndSweep({ inspect: { kind: "green", tested: [] }, ci: pr("IN_PROGRESS", "") });
+    expect(merges).toEqual([]);
+    expect(d.read().task.status).toBe("review");
+  });
 
   test("a technical card with a green bar and a green review lands with no person in between", async () => {
     const d = await deliverAndSweep({ inspect: { kind: "green", tested: ["server/lib/git-numstat.test.ts"] } });
