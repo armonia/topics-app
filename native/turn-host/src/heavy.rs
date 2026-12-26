@@ -2,7 +2,8 @@
 //! of the client in `scripts/heavy-slot-client.ts`). A suite, a build or a type
 //! check asks the server for a place before it starts (`POST
 //! <server.baseUrl>/api/heavy-slot/acquire`, broker in `services/heavy-slot.ts`)
-//! and gives it back when it ends. A light command never asks.
+//! and gives it back when it ends. A light command never asks. A command that
+//! stood in line says so in its result: how long, why, and how it ended.
 //!
 //! It fails open: no server, an odd answer or a wait past the ceiling, and the
 //! command just runs. The place is tied to this process's pid, so the broker
@@ -91,50 +92,75 @@ impl Drop for Place {
     }
 }
 
-/// Asks until the place is granted. `None` = run anyway; a place half-taken is given back on the way out.
-async fn stand(line: Line, label: String, max: Duration, abort: watch::Receiver<Option<String>>) -> Option<Place> {
+/// What standing in line gave: the place, and the line the command's result carries about the wait.
+#[derive(Default)]
+pub struct Queued {
+    pub place: Option<Place>,
+    pub note: Option<String>,
+}
+
+/// A wait shorter than this is not worth a line in the result.
+const NOTE_FROM: Duration = Duration::from_secs(1);
+
+/// `reason` is what the broker last said held the command; none means it never stood in line.
+fn waited_note(waited: Duration, reason: Option<&str>, granted: bool) -> Option<String> {
+    let reason = reason.filter(|_| waited >= NOTE_FROM)?;
+    let end = if granted { "then got its place" } else { "gave up and ran without a place" };
+    Some(format!("[heavy commands queue: waited {}s ({reason}), {end}]", waited.as_secs()))
+}
+
+/// Asks until the place is granted. No place = run anyway; a place half-taken is given back on the way out.
+async fn stand(line: Line, label: String, max: Duration, abort: watch::Receiver<Option<String>>) -> Queued {
     let started = Instant::now();
     let mut place: Option<Place> = None;
-    loop {
+    let mut reason: Option<String> = None;
+    let granted = loop {
         let mut body = json!({"label": label, "pid": std::process::id()});
         if let Some(p) = &place {
             body["id"] = json!(p.id);
         }
-        let answer = line.post("acquire", body, ACQUIRE_TIMEOUT).await?;
-        let id = answer["id"].as_str()?.to_string();
+        let Some(answer) = line.post("acquire", body, ACQUIRE_TIMEOUT).await else { break false };
+        let Some(id) = answer["id"].as_str().map(str::to_string) else { break false };
         match &mut place {
             Some(p) => p.id = id,
             None => place = Some(Place { line: line.clone(), id }),
         }
-        match answer["state"].as_str() {
-            Some("granted") => return place,
-            Some("waiting") if started.elapsed() < max && abort.borrow().is_none() => {}
-            _ => return None,
+        // A grant carries the reason too when the whole wait fitted in one held request.
+        if let Some(r) = answer["reason"].as_str() {
+            reason = Some(r.to_string());
         }
-    }
+        match answer["state"].as_str() {
+            Some("granted") => break true,
+            Some("waiting") if started.elapsed() < max && abort.borrow().is_none() => {}
+            _ => break false,
+        }
+    };
+    let note = waited_note(started.elapsed(), reason.as_deref(), granted);
+    Queued { place: place.filter(|_| granted), note }
 }
 
-/// `acquireHeavySlotForCommand`: waits for a place on the server at `base`, or
-/// answers `None` when the command should simply run. A Stop answers at once;
-/// the request in flight ends on its own and gives back what it was granted.
-pub async fn place_for(base: &str, command: &str, abort: &watch::Receiver<Option<String>>) -> Option<Place> {
+/// `acquireHeavySlotForCommand`: waits for a place on the server at `base`; with
+/// no place the command should simply run. A Stop answers at once; the request in
+/// flight ends on its own and gives back what it was granted.
+pub async fn place_for(base: &str, command: &str, abort: &watch::Receiver<Option<String>>) -> Queued {
     let max = max_wait();
     let base = base.trim_end_matches('/');
     if max.is_zero() || base.is_empty() || !is_heavy(command) {
-        return None;
+        return Queued::default();
     }
-    let line = Line { http: crate::mcp::client()?, base: base.to_string() };
+    let Some(http) = crate::mcp::client() else { return Queued::default() };
+    let line = Line { http, base: base.to_string() };
     let mut stop = abort.clone();
     let asking = tokio::spawn(stand(line, label(command), max, abort.clone()));
     let stopped = async move { drop(stop.wait_for(Option::is_some).await) };
     tokio::select! {
-        got = asking => got.ok().flatten(),
-        () = stopped => None,
+        got = asking => got.unwrap_or_default(),
+        () = stopped => Queued::default(),
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// The cases of `heavy-command.matrix.test.ts` and `heavy-slot-default.test.ts`.
@@ -159,6 +185,50 @@ mod tests {
         for c in ["ls", "ls -la", "git status", "echo next developer", "colima status", "cargo fmt", "tsc --lsp", "cat package.json"] {
             assert!(!is_heavy(c), "{c}");
         }
+    }
+
+    /// A server that answers one `acquire` per entry, after its delay; anything later (the release) gets `{}`.
+    pub(crate) fn fake_line(answers: Vec<(u64, Value)>) -> String {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let mut answers = answers.into_iter();
+            for stream in listener.incoming() {
+                let mut reader = BufReader::new(stream.unwrap());
+                let (mut line, mut length) = (String::new(), 0);
+                while reader.read_line(&mut line).unwrap() > 0 && line != "\r\n" {
+                    if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = v.trim().parse().unwrap();
+                    }
+                    line.clear();
+                }
+                reader.read_exact(&mut vec![0; length]).unwrap();
+                let (delay, body) = answers.next().unwrap_or((0, json!({})));
+                std::thread::sleep(Duration::from_millis(delay));
+                let body = body.to_string();
+                let _ = write!(reader.get_mut(), "HTTP/1.1 200 OK\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{body}", body.len());
+            }
+        });
+        base
+    }
+
+    #[test]
+    fn a_wait_past_its_ceiling_is_told_with_its_reason() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let waiting = json!({"state": "waiting", "id": "w1", "position": 1, "reason": "cpu busy (92%)"});
+        let base = fake_line(vec![(1_100, waiting)]);
+        let line = Line { http: crate::mcp::client().unwrap(), base };
+        let (_tx, abort) = watch::channel(None);
+        let got = rt.block_on(stand(line, "cargo test".into(), Duration::from_secs(1), abort));
+        assert!(got.place.is_none());
+        assert_eq!(got.note.as_deref(), Some("[heavy commands queue: waited 1s (cpu busy (92%)), gave up and ran without a place]"));
+    }
+
+    #[test]
+    fn a_command_that_did_not_stand_in_line_says_nothing() {
+        assert_eq!(waited_note(Duration::from_secs(5), None, true), None);
+        assert_eq!(waited_note(Duration::from_millis(400), Some("cpu busy (92%)"), true), None);
     }
 
     #[test]

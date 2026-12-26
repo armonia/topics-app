@@ -370,10 +370,10 @@ pub(crate) async fn run_command(
             }
         }
     }
-    // Held to the end of this function: dropped with the command's answer.
-    let _place = match (line, announce) {
+    // The place is held to the end of this function: dropped with the command's answer.
+    let crate::heavy::Queued { place: _place, note } = match (line, announce) {
         (Some(server), Some(command)) => crate::heavy::place_for(server, command, &abort).await,
-        _ => None,
+        _ => Default::default(),
     };
     if abort.borrow().is_some() {
         return Ran { out: CANCELLED.into(), code: None, cancelled: true };
@@ -510,7 +510,11 @@ pub(crate) async fn run_command(
     if announce.is_some() {
         emit(json!({"e":"cmd_end","pid":pid}));
     }
-    Ran { out: collected.text(), code, cancelled }
+    let out = match note {
+        Some(note) => format!("{note}\n{}", collected.text()),
+        None => collected.text(),
+    };
+    Ran { out, code, cancelled }
 }
 
 /// One `bash` call, `call` its id. `abort` flips on a Stop; `ctl` carries freeze and thaw lines.
@@ -624,6 +628,21 @@ mod tests {
         assert!(took < Duration::from_secs(10), "the call or its pipes outlived the kill: {took:?}");
         std::thread::sleep(Duration::from_secs(3));
         assert!(!marker.exists(), "a child outlived the kill");
+    }
+
+    #[test]
+    fn the_wait_in_the_heavy_line_is_in_the_result_of_the_command() {
+        let granted = json!({"state": "granted", "id": "w1", "reason": "load high (2.4 per core)"});
+        let base = crate::heavy::tests::fake_line(vec![(1_100, granted)]);
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let dir = std::env::temp_dir();
+        let (_abort_tx, abort) = watch::channel(None);
+        let (_ctl_tx, ctl) = mpsc::unbounded_channel();
+        // Heavy to the recogniser, instant to run: `cargo` is never reached.
+        let input = json!({"command": "echo ran; true || cargo test"});
+        let spec = json!({"sessionKey": "s", "server": {"baseUrl": base}});
+        let out = rt.block_on(run("call", &input, &dir, &dir, &spec, abort, ctl, &mut |_: Value| {}));
+        assert_eq!(out.content, "[heavy commands queue: waited 1s (load high (2.4 per core)), then got its place]\nran");
     }
 
     #[test]
