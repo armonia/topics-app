@@ -57,7 +57,7 @@ export type ReviewFact = { state: "none" | "running" | "pass" | "reject"; commit
 /** The pull request CI of the delivered commit, as an automatic reviewer about to start sees it. */
 export type ReviewCi =
   /** Green, no CI in the repository, or a state another step owns (conflict, merged): the reviewer starts. */
-  | { kind: "go" }
+  | { kind: "go"; conflict?: true }
   /** No open pull request, or GitHub did not answer: the reviewer starts as before, and the card says so. */
   | { kind: "unread" }
   | { kind: "red"; name: string }

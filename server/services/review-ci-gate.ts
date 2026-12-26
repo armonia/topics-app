@@ -41,7 +41,8 @@ export async function readReviewCi(a: { repo: string; branch: string; commit: st
   } catch {
     return { kind: "unread" };
   }
-  if (pr.state === "MERGED" || pr.mergeable === "CONFLICTING") return { kind: "go" };
+  if (pr.state === "MERGED") return { kind: "go" };
+  if (pr.mergeable === "CONFLICTING") return { kind: "go", conflict: true };
   if (pr.state !== "OPEN") return { kind: "unread" };
 
   const waited = a.now - Date.parse(a.since ?? "");
