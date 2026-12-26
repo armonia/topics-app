@@ -35,6 +35,17 @@ export async function releasedDeliverySafe(deps: ReleasedDeliveryDeps): Promise<
   return true;
 }
 
+/** Has the card (or had it) an attempt with a branch worktree of its own? */
+export function hasBranchAttempt(db: Database, taskId: string): boolean {
+  try {
+    return !!db.prepare(
+      `SELECT 1 FROM task_attempts WHERE task_id = ? AND worktree_id IS NOT NULL LIMIT 1`,
+    ).get(taskId);
+  } catch {
+    return false;
+  }
+}
+
 export interface EmptyAttemptsDeps {
   db: Database;
   worktreeExists: (worktreeId: string) => boolean;
