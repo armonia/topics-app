@@ -113,9 +113,41 @@ fn waiting(reason: String) -> Value {
     json!({ "code": "pull-request-waiting-ci", "reason": reason })
 }
 
+/// What a hold does about a pull request the queue threw out.
+pub trait QueueReturn {
+    fn enqueue_pull_request(&self, number: i64, head: &str) -> Result<String, String>;
+    /// Repository slug, ejection evidence and `decideEjection` of the landing.
+    fn queue_ejection(&self, request: Value) -> Value;
+}
+
+impl QueueReturn for &dyn CardPorts {
+    fn enqueue_pull_request(&self, number: i64, head: &str) -> Result<String, String> {
+        CardPorts::enqueue_pull_request(*self, number, head)
+    }
+    fn queue_ejection(&self, request: Value) -> Value {
+        CardPorts::queue_ejection(*self, request)
+    }
+}
+
+/// What the read of a branch's pull request asks of the server.
+pub trait PullRequestSource {
+    /// `owner/name` of the repository at `cwd`.
+    fn github_repo(&self, cwd: &str) -> Result<String, String>;
+    fn run_command(&self, argv: &[String], cwd: &str) -> Ran;
+}
+
+impl PullRequestSource for &dyn CardPorts {
+    fn github_repo(&self, cwd: &str) -> Result<String, String> {
+        CardPorts::github_repo(*self, cwd)
+    }
+    fn run_command(&self, argv: &[String], cwd: &str) -> Ran {
+        CardPorts::run_command(*self, argv, cwd)
+    }
+}
+
 /// `None` when the queue has nothing to say about this branch. `rearm` allows
 /// the board to put the pull request back once.
-pub fn merge_queue_hold(ports: &dyn CardPorts, pr: &PullRequestRead, repo_path: &str, branch: &str, local_tip: Option<&str>, rearm: Option<&Rearm>) -> Option<Value> {
+pub fn merge_queue_hold(ports: &dyn QueueReturn, pr: &PullRequestRead, repo_path: &str, branch: &str, local_tip: Option<&str>, rearm: Option<&Rearm>) -> Option<Value> {
     let pr = pr.as_ref().ok()?.as_ref()?;
     let number = pr.number.filter(|n| *n != 0);
     if pr.in_merge_queue {
@@ -154,7 +186,7 @@ pub fn merge_queue_hold(ports: &dyn CardPorts, pr: &PullRequestRead, repo_path: 
 
 const QUERY: &str = "query($o:String!,$n:String!,$b:String!){repository(owner:$o,name:$n){defaultBranchRef{name} pullRequests(headRefName:$b,first:1,orderBy:{field:CREATED_AT,direction:DESC}){nodes{number state mergedAt baseRefName headRefOid mergeQueueEntry{state position} mergeCommit{oid} timelineItems(last:20,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT,HEAD_REF_FORCE_PUSHED_EVENT,PULL_REQUEST_COMMIT]){nodes{__typename ... on RemovedFromMergeQueueEvent{reason createdAt}}}}}}}";
 
-pub fn read_card_pull_request(ports: &dyn CardPorts, cwd: &str, branch: &str) -> PullRequestRead {
+pub fn read_card_pull_request(ports: &dyn PullRequestSource, cwd: &str, branch: &str) -> PullRequestRead {
     let name = text::trim(branch.strip_prefix("origin/").unwrap_or(branch));
     if name.is_empty() {
         return Ok(None);
