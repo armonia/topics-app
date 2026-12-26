@@ -11,6 +11,7 @@ import { expect } from "@playwright/test";
 import { test } from "./fixtures/chat.fixture";
 import { hermetic } from "./fixtures/hermetic";
 import { dialog, expectGoneAfterRestart, expectUntouched, row, seed } from "./helpers/chat-delete";
+import { beat } from "./helpers/evidence";
 import { openTabSheet, revealInTabSheet } from "./helpers/tab-sheet";
 import { goToApp } from "./helpers";
 import { DESKTOP_VIEWPORT, VIDEO_ON } from "./video-evidence";
@@ -27,8 +28,10 @@ test("Cancel and Esc leave everything; confirmed, nothing is left after a restar
   await expect(row(page, s.gone.name)).toBeVisible({ timeout: 15_000 });
   const ask = async () => {
     await row(page, s.gone.name).click({ button: "right" });
+    await beat(page);
     await page.getByRole("menuitem", { name: "Elimina per sempre" }).click();
     await expect(dialog(page)).toBeVisible();
+    await beat(page);
     await expect(dialog(page).getByRole("checkbox")).not.toBeChecked();
   };
 
@@ -52,6 +55,7 @@ test("Cancel and Esc leave everything; confirmed, nothing is left after a restar
   await ask();
   await dialog(page).getByText(/^scheda /).click();
   await expect(dialog(page).getByRole("checkbox")).toBeChecked();
+  await beat(page);
   await dialog(page).getByRole("button", { name: "Elimina per sempre" }).click();
   await expect(dialog(page)).toHaveCount(0);
   await expect(row(page, s.gone.name)).toHaveCount(0);

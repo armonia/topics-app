@@ -9,6 +9,7 @@ import { expect } from "@playwright/test";
 import { test } from "./fixtures/chat.fixture";
 import { hermetic } from "./fixtures/hermetic";
 import { dialog, expectGoneAfterRestart, expectUntouched, row, seed } from "./helpers/chat-delete";
+import { beat } from "./helpers/evidence";
 import { longPress } from "./helpers/long-press";
 import { SIDEBAR_SELECTOR } from "./helpers/surfaces";
 import { E2E_BASE } from "./helpers/test-server";
@@ -35,8 +36,10 @@ test("a long press offers it, for an archived chat too", async ({ page, request 
   await openDrawer();
   const entry = page.getByRole("menuitem", { name: "Elimina per sempre" });
   await longPress(page, item);
+  await beat(page);
   await entry.click();
   await expect(dialog(page)).toContainText(s.gone.name);
+  await beat(page, 2500);
   await dialog(page).getByRole("button", { name: "Annulla" }).click();
   await expectUntouched(request, s);
 
@@ -46,7 +49,10 @@ test("a long press offers it, for an archived chat too", async ({ page, request 
   await openDrawer();
   await longPress(page, item);
   await expect(page.getByRole("menuitem", { name: "Ripristina" })).toBeVisible();
+  await beat(page);
   await entry.click();
+  await expect(dialog(page)).toContainText(s.gone.name);
+  await beat(page);
   await dialog(page).getByRole("button", { name: "Elimina per sempre" }).click();
   await expect(dialog(page)).toHaveCount(0);
   await expect(row(page, s.gone.name)).toHaveCount(0);
