@@ -357,7 +357,8 @@ tool leftovers included; ANY ignored file but `node_modules`, judged by presence
 a name that looks regenerable, unless every file at that ignored path has the exact whole path of a
 known script output or is byte-identical to the main checkout's (a precious name, a link, an
 unreadable folder or a passed ceiling keeps it); a symbolic link of the main checkout that points into it; a submodule; a commit of its HEAD or of
-its branch that no remote holds NOW (asked to the remote, not to `refs/remotes`), a commit on
+its branch that no remote holds NOW (asked to the remote, not to `refs/remotes`; held means
+reachable from a branch of it or from a `refs/pull/<n>/head` it exposes), a commit on
 a local branch included; a process that works inside, or has a file of it open from anywhere, a running agent or one that can still be resumed,
 an open chat; a card that is not closed; somebody else's lock; no registration in git. In
 `saved` the branch SHALL always stay, a kept folder SHALL NOT be slimmed, folders without
@@ -414,6 +415,11 @@ server down with it.
 - **GIVEN** a `done` or archived task whose worktree holds real uncommitted changes
 - **THEN** the action SHALL be `keep`, with the task's `topics:` lock left in place
 - **AND** nothing SHALL be committed for it: the person who closed the card decides what those files are (card 06f34e5c, 2026-12-18)
+
+#### Scenario: the branch was deleted after a squash merge
+- **GIVEN** `saved`, a clean folder whose branch the remote has deleted, and whose tip the remote keeps in `refs/pull/7/head`
+- **THEN** its commits SHALL count as published and the folder MAY go
+- **AND** a commit made after that tip SHALL keep it
 
 #### Scenario: a process nobody registered works in the folder
 - **GIVEN** a clean folder already on main, no card, and a shell or a script started outside Topics in one of its subfolders

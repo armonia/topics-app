@@ -52,6 +52,8 @@ export type RemoteTips = (repo: string) => Promise<{ tips: string[]; unread: str
 /**
  * Asked to the remotes themselves (`ls-remote`), never to `refs/remotes`: those still name a branch
  * that was deleted over there, and refreshing them would write in the person's repository.
+ * The head a forge keeps for each pull request counts too: after a squash merge and a deleted branch
+ * it is what still holds the commits. A remote without those refs answers with its branches only.
  */
 export function createRemoteTips(git: GitRunner = defaultRunGit, now: () => number = Date.now): RemoteTips {
   const memo = new Map<string, { at: number; answer: ReturnType<RemoteTips> }>();
@@ -61,7 +63,7 @@ export function createRemoteTips(git: GitRunner = defaultRunGit, now: () => numb
     const tips = new Set<string>();
     const unread: string[] = [];
     for (const name of list.stdout.split("\n").map((l) => l.trim()).filter(Boolean)) {
-      const r = await git(repo, ["ls-remote", "--heads", name], { env: { GIT_TERMINAL_PROMPT: "0" }, timeoutMs: LS_REMOTE_TIMEOUT_MS });
+      const r = await git(repo, ["ls-remote", name, "refs/heads/*", "refs/pull/*/head"], { env: { GIT_TERMINAL_PROMPT: "0" }, timeoutMs: LS_REMOTE_TIMEOUT_MS });
       if (r.code !== 0) { unread.push(name); continue; }
       for (const line of r.stdout.split("\n")) {
         const sha = line.split("\t")[0]!;
