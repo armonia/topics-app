@@ -42,7 +42,7 @@
  *  - DROP-11  an explanation is not only a tooltip: a tap on the button beside
  *    a field writes it under the row.
  *
- * @covers KANBAN-75, KANBAN-12, KANBAN-KICKOFF-RULES-01
+ * @covers KANBAN-75, KANBAN-12, KANBAN-KICKOFF-RULES-01, KANBAN-FIELD-HELP-01
  */
 import { test } from "./fixtures/layout.fixture";
 import { expect, type Page } from "@playwright/test";

@@ -1,7 +1,7 @@
 /**
  * AICTRL-05: due difetti veri, eseguiti e non letti nel sorgente. Un `!!` sul default della board collassava a OFF una board mai toccata col prefisso legacy acceso; e un toggle che si portasse dietro `dispatchModel` fonderebbe due assi separati. allow-italian: i due difetti che il file impedisce
  * Il pannello si monta davvero (`renderToStaticMarkup`), ma la riga dello switch vive in un `Menu` chiuso al primo paint: il mount prova che la risoluzione gira, il comportamento del toggle si esegue su `boardTopicsRoutingSwitch`. allow-italian: dice cosa prova il mount e cosa no
- * @covers AICTRL-05
+ * @covers AICTRL-05, KANBAN-FIELD-HELP-01
  */
 import { describe, test, expect } from "bun:test";
 import { readFileSync } from "node:fs";
