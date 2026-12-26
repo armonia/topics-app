@@ -663,6 +663,9 @@ impl HostPorts for Fake {
         }
         self.machine().readings().machines.clone().map(Ok)
     }
+    fn runs_on_another_computer(&self, card: &crate::api::Task) -> bool {
+        self.script("farCards").as_array().is_some_and(|ids| ids.iter().any(|id| card["id"] == *id))
+    }
     fn node_ports(&self) -> Option<Arc<dyn crate::ports_remote::RemoteNodePorts>> {
         self.machine().readings().node.clone()
     }

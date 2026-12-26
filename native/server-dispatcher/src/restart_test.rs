@@ -155,6 +155,27 @@ fn a_resume_pending_at_the_restart_runs_once_after_it() {
 }
 
 #[test]
+fn a_card_that_runs_on_another_computer_is_neither_recovered_nor_resumed_here() {
+    let fake = Fake::new();
+    add_at_work(&fake, "c1", "working");
+    // Claimed with no session yet: on this computer it would go back to the queue.
+    fake.add_card("c2", "p", json!({ "status": "in_progress", "dispatchState": "starting", "dispatchAttempts": 1 }));
+    fake.state().script["farCards"] = json!(["c1", "c2"]);
+    with_engine(fake, |engine, fake| async move {
+        engine.reconcile(true).await;
+        settle().await;
+        assert!(turns(&fake).is_empty(), "the restart started it a second time");
+        assert_eq!(fake.card("c1")["dispatchState"], "working");
+        assert_eq!(fake.card("c2")["status"], "in_progress", "the other computer's claim was taken back");
+        // Not awaited: a turn started here by mistake would hang the test instead of failing it.
+        tokio::task::spawn_local(async move { engine.resume("c1", "fix the title", ResumeOpts { from_person: true, ..ResumeOpts::default() }).await });
+        settle().await;
+        assert!(turns(&fake).is_empty(), "a message started it here");
+        assert_eq!(fake.card("c1")["status"], "in_progress");
+    });
+}
+
+#[test]
 fn with_dispatch_off_the_session_is_held_and_said_once() {
     let fake = Fake::new();
     add_at_work(&fake, "c1", "working");
