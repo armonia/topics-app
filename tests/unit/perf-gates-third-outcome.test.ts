@@ -68,7 +68,7 @@ function stepRunning(script: string): string {
     while (j < end && !/^ {6}- name: /.test(lines[j]!)) j++;
     const body = lines.slice(i, j).join("\n");
     // Only the step that RUNS it, not the one that records its baseline.
-    if (new RegExp(`bun run ${script}\\s*$`, "m").test(body)) bodies.push(body);
+    if (new RegExp(`bun run ${script}( -- --base=\\S+)?$`, "m").test(body)) bodies.push(body);
   }
   if (bodies.length !== 1) {
     throw new Error(`expected exactly one step running \`${script}\`, found ${bodies.length}`);
@@ -87,7 +87,7 @@ function shellOf(script: string, code: number): string {
   const body = lines.slice(at + 1);
   const indent = body.find((l) => l.trim().length > 0)?.match(/^\s*/)?.[0] ?? "";
   const dedented = body.map((l) => (l.startsWith(indent) ? l.slice(indent.length) : l));
-  const gate = dedented.findIndex((l) => l.trim() === `bun run ${script}`);
+  const gate = dedented.findIndex((l) => l.trim() === `bun run ${script}` || l.trim().startsWith(`bun run ${script} -- --base=`));
   if (gate < 0) throw new Error(`gate line for \`${script}\` not found in its run: block`);
   dedented[gate] = `( exit ${code} )`;
   return dedented.join("\n");
@@ -98,7 +98,8 @@ function runStep(script: string, code: number): { code: number; out: string } {
   const run = spawnSync("bash", ["-c", shellOf(script, code)], {
     encoding: "utf8",
     // The step branches on the runner kind: do not inherit it from the machine running the test.
-    env: { ...process.env, RUNNER_ENVIRONMENT: "github-hosted" },
+    // GROUP_BASE_SHA=HEAD: the step fetches a base it cannot find, and a shallow checkout has no HEAD^1.
+    env: { ...process.env, RUNNER_ENVIRONMENT: "github-hosted", GROUP_BASE_SHA: "HEAD" },
   });
   return { code: run.status ?? -1, out: `${run.stdout ?? ""}${run.stderr ?? ""}` };
 }
@@ -138,6 +139,10 @@ describe("i cancelli di performance hanno un terzo esito, e si vede", () => {
       expect(out).not.toContain("::warning");
     });
   }
+
+  it("check:route-latency riceve il commit di base: senza, giudica la CPU del runner", () => {
+    expect(stepRunning("check:route-latency")).toMatch(/^\s*bun run check:route-latency -- --base="\$base"$/m);
+  });
 
   it("check:bundle NON si astiene: e' deterministico, e blocca sempre", () => {
     // Same bytes on any machine, so "not measurable" does not exist for it.
