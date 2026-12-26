@@ -1,4 +1,6 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useId, useMemo, lazy, Suspense } from 'react';
+import { ChatErrorLine } from './ChatErrorLine';
+import { useServerUnreachable } from '../../lib/connectionProgress';
 import { isComposingKey } from '../../lib/isComposingKey';
 import { useT } from '../../hooks/useT';
 import { createPortal } from 'react-dom';
@@ -477,6 +479,8 @@ export function ChatInput({
    * agente al lavoro. Vedi `turnLooksUnanswered`.
    */
   const serverTurnOpen = useTopicLoading(topic?.id);
+  // With no server to ask, the connection notice is the one that speaks.
+  const serverUnreachable = useServerUnreachable();
   // The work a closed turn left running, from the attention state: the Stop
   // is offered while there is any the CLI can stop, whatever the tier (even a
   // `finished(error)` with a Bash still in flight, ATTN-12).
@@ -1354,7 +1358,7 @@ export function ChatInput({
           Il secondo testimone è il registro del server, che sopravvive:
           `GET /api/topics/streaming` → `hydratedStreamTopics` → `useTopicLoading`.
           La regola sta in `turnLooksUnanswered`, con i suoi test. */}
-      {turnLooksUnanswered({
+      {(stoppedByUser || !serverUnreachable) && turnLooksUnanswered({
         lastMessageIsUser: lastConversationMessage(currentMessages)?.role === 'user',
         locallyStreaming: currentStreaming,
         serverSaysOpen: serverTurnOpen,
@@ -1976,7 +1980,7 @@ export function ChatInput({
             <input ref={fileInputRef} type="file" multiple className="hidden" onChange={onFileSelect} />
           </>
         )}
-        {chatError && <div className="text-red-500 text-mini px-3 pb-1.5">{chatError}</div>}
+        <ChatErrorLine error={chatError} sessionKey={topic.sessionKey} onResend={() => { void onSubmit(); }} />
       </form>
 
       {/* Context Inspector popover — anchored to the ring on desktop, a bottom

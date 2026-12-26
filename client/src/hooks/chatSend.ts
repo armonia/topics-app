@@ -46,6 +46,7 @@ type QueuedMessage
 import { afterUnfinishedSend, namedByServer, placeOwnBubble } from './ownBubble';
 import { toolCallFromSse, withSseToolResult, type SseToolCallDelta, type SseToolResultDelta } from './sseToolFrames';
 import { TextPaintGate } from './textPaintGate';
+import { chatFailure, isNetworkFailureText } from '../lib/chatNetworkError';
 
 
 
@@ -567,7 +568,10 @@ export function useSendPipeline(ctx: SendPipelineCtx) {
       // failing: the message goes back under its key, alone (`mayBeStored`).
       if (backToQueue) restoreOnFailure(undefined, true);
 
-      setError(prev => ({ ...prev, [sessionKey]: err instanceof Error ? err.message : 'Failed to send message' }));
+      // A dropped connection here means the reply was cut (an unsent message was
+      // queued above): the retry reads the thread again, it never sends twice.
+      const failure = chatFailure(sessionKey, err, 'reply', 'Failed to send message', () => { void loadHistoryRef.current?.(sessionKey, { fresh: true }); });
+      setError(prev => ({ ...prev, [sessionKey]: failure }));
       leave(backToQueue ? 'withdraw' : 'keep');
 
       return false;
@@ -703,7 +707,8 @@ export function useSendPipeline(ctx: SendPipelineCtx) {
         // prosegue per la sua strada. Gli altri errori li vede l'umano.
         const msg = e instanceof Error ? e.message : String(e);
         if (!/no pending input/i.test(msg)) {
-          setError(prev => ({ ...prev, [sessionKey]: `Risposta non consegnata: ${msg}` }));
+          const failure = isNetworkFailureText(msg) ? chatFailure(sessionKey, e, 'answer', msg) : `Risposta non consegnata: ${msg}`;
+          setError(prev => ({ ...prev, [sessionKey]: failure }));
           return false;
         }
       }
