@@ -18,7 +18,7 @@ use super::tasks::Board;
 use crate::App;
 
 mod board;
-pub(in crate::wire::tasks_api) mod host;
+pub(in crate::wire) mod host;
 mod identity;
 pub(crate) use identity::request_author;
 mod service;

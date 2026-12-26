@@ -163,8 +163,8 @@ pub(super) fn stray_branches(env: &Env, task_id: &str, timeout: &Value) -> Value
     })
 }
 
-struct WorkRef {
-    root: PathBuf,
+pub(in crate::wire) struct WorkRef {
+    pub(in crate::wire) root: PathBuf,
 }
 
 impl WorkRefRunner for WorkRef {
