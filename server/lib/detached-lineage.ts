@@ -23,8 +23,10 @@ export interface DetachedLineage {
   /**
    * The processes of each chat that are no longer under one of its live heads.
    * Call with every process-table reading.
+   * `roots` are the pids of Topics itself (the server, its bridges): every chat uses them, so none
+   * is ever remembered as one chat's, whatever head or environment names it.
    */
-  observe(rows: readonly LineageRow[], heads: readonly LineageHead[]): Map<string, number[]>;
+  observe(rows: readonly LineageRow[], heads: readonly LineageHead[], roots: readonly number[]): Map<string, number[]>;
 }
 
 const MARKER = "TOPICS_SESSION_KEY=";
@@ -74,14 +76,15 @@ export function createDetachedLineage(readEnv: (pid: number) => string | null = 
   const unmarked = new Map<number, string>();
 
   return {
-    observe(rows, heads) {
+    observe(rows, heads, roots) {
+      const shared = new Set(roots);
       const byPid = new Map(rows.map((r) => [r.pid, r]));
       const children = new Map<number, number[]>();
       for (const r of rows) {
         const kids = children.get(r.ppid);
         if (kids) kids.push(r.pid); else children.set(r.ppid, [r.pid]);
       }
-      for (const [pid, o] of owner) if (byPid.get(pid)?.command !== o.command) owner.delete(pid);
+      for (const [pid, o] of owner) if (shared.has(pid) || byPid.get(pid)?.command !== o.command) owner.delete(pid);
       for (const [pid, command] of unmarked) if (byPid.get(pid)?.command !== command) unmarked.delete(pid);
 
       const underHead = new Set<number>();
@@ -90,7 +93,7 @@ export function createDetachedLineage(readEnv: (pid: number) => string | null = 
         const done = new Set<number>();
         while (stack.length) {
           const pid = stack.pop()!;
-          if (done.has(pid)) continue;
+          if (done.has(pid) || shared.has(pid)) continue;
           done.add(pid);
           const row = byPid.get(pid);
           if (!row) continue;
@@ -107,7 +110,7 @@ export function createDetachedLineage(readEnv: (pid: number) => string | null = 
 
       // Orphans with no memory of them: ask their environment, once each.
       for (const row of rows) {
-        if (row.ppid !== 1 || underHead.has(row.pid) || owner.has(row.pid) || unmarked.has(row.pid)) continue;
+        if (row.ppid !== 1 || shared.has(row.pid) || underHead.has(row.pid) || owner.has(row.pid) || unmarked.has(row.pid)) continue;
         const sessionKey = readEnv(row.pid);
         if (sessionKey) walk(row.pid, (r) => { if (!underHead.has(r.pid)) owner.set(r.pid, { sessionKey, command: r.command }); });
         else unmarked.set(row.pid, row.command);
