@@ -1539,6 +1539,17 @@ due gruppi della merge queue (#4327, #4218): la PR uscì dalla coda e i gruppi d
 #### Scenario: un passo setup-node senza tempo massimo o senza secondo tentativo
 - **THEN** `scripts/ci-setup-node-retry.test.ts` SHALL essere rosso
 
+Lo stesso vale per le dipendenze webview Linux del job `tauri`: il passo `Install Linux webview deps` SHALL avere
+un `timeout-minutes` sotto quello del job, SHALL interrompere ogni `apt-get` con `sudo timeout` e SHALL ritentare
+una volta, dopo `dpkg --configure -a`. Il 25/12 il passo restò appeso fino al tetto di 45 minuti del job (run
+51725539654): la PR #5599 uscì dalla merge queue e ripartì da capo.
+
+#### Scenario: l'installazione appesa al primo tentativo
+- **THEN** il secondo tentativo SHALL partire e il passo può passare
+
+#### Scenario: l'installazione appesa due volte
+- **THEN** il passo SHALL essere rosso
+
 ### Requirement: GATE-36 — Un push del bot non cambia la base della merge queue
 
 I dati che la CI misura e che non sono codice (le durate degli shard e2e, la baseline della mutation) SHALL vivere sul
