@@ -716,6 +716,16 @@ impl cp::ReviewDesk for ReviewHost {
             false
         })
     }
+    fn return_conflict(&self, project_id: &str, task_id: &str) -> cp::BoxFuture<Result<bool, String>> {
+        let (host, project, task) = (self.clone(), project_id.to_string(), task_id.to_string());
+        Box::pin(async move { host.desk(move |desk| desk.return_conflict(&project, &task)).await? })
+    }
+    fn leave_conflict_to_person(&self, _project_id: &str, task_id: &str, commit: Option<&str>) {
+        let left = self.find::<LandingDesk>().ok_or_else(|| "not wired: server-landing::LandingDesk".to_string());
+        if let Err(error) = left.and_then(|desk| desk.leave_conflict_to_person(task_id, commit)) {
+            eprintln!("[review-sweep] {task_id}: conflict not left to a person: {error}");
+        }
+    }
     fn drop_land_for_conflict(&self, project_id: &str, task_id: &str) {
         let dropped = self.board().and_then(|board| records::set_land_intent(&board, task_id, None, false));
         if let Err(error) = dropped {

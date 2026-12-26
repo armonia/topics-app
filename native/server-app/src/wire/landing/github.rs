@@ -95,6 +95,12 @@ impl GithubPulls for Github {
     }
 }
 
+impl ConflictPulls for Github {
+    fn close_pull_request(&self, cwd: &str, repo: &str, pr: u64, comment: &str) -> Got<()> {
+        self.ask(self.port().close_pull_request(cwd, repo, number(pr)?, comment))
+    }
+}
+
 impl DraftPullRequests for Github {
     fn repo(&self, cwd: &str) -> Result<String, String> {
         GithubPulls::repo(self, cwd)
