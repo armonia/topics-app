@@ -74,9 +74,11 @@ test.describe("a spent quota", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     const door = page.getByTestId("mobile-chrome-profile");
     await expect(door).not.toContainText("%");
-    await bellSaysIt(page, "mobile-chrome-profile-count", async () => {
-      await page.evaluate((name) => window.dispatchEvent(new CustomEvent(name)), OPEN_INBOX_EVENT);
-    });
+    // A quota asks no answer: the door has the neutral dot, the figure is in the bell.
+    await expect(page.getByTestId("mobile-chrome-profile-dot")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId("mobile-chrome-profile-count")).toHaveCount(0);
+    await page.evaluate((name) => window.dispatchEvent(new CustomEvent(name)), OPEN_INBOX_EVENT);
+    await expect(page.getByTestId("inbox-panel").getByTestId("bell-group-quota").getByTestId("bell-row")).toContainText("Codex: settimana finita", { timeout: 15_000 });
     await page.screenshot({ path: testInfo.outputPath("after-390.png") });
   });
 });
