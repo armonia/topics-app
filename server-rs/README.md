@@ -115,7 +115,7 @@ Off by default: `scripts/start-prod.sh` runs `bun server.ts` until told otherwis
 The health check is run by the supervisor beside every Rust server it starts
 (`scripts/server-engine.ts`): healthy within 120 s and for 60 s more, or Bun is
 selected again. The database is copied to `~/.topics/backups/before-rust.db`
-before each Rust start. Going back does not restore it: what was written on
+before the first Rust start of each switch. Going back does not restore it: what was written on
 Rust stays.
 
 Once, before the first switch: restart the supervisor, so that the running bash
