@@ -9,6 +9,10 @@ non leggibile SHALL risultare non leggibile, mai zero. Su macOS i dati di altre 
 multimediali NON SHALL essere letti finché la persona non lo abilita. Ciò che è cresciuto in un giorno SHALL
 essere elencato con il progetto, la card o la chat che ci lavora, quando si sa.
 
+Il giro SHALL girare a priorità minima. Dove il sistema dice cosa è cambiato (macOS, Windows), un
+giro successivo SHALL rileggere solo le cartelle cambiate, e SHALL rileggere tutto dopo un riavvio,
+quando il sistema dice di aver perso degli avvisi e almeno una volta alla settimana.
+
 `GET /api/disk-space` SHALL rispondere dall'ultima misura salvata, senza aspettare una cartella
 né un altro computer. Il server principale SHALL tenere l'ultima mappa ricevuta da ogni nodo.
 La mappa e lo strumento `disk_usage` degli agenti NON SHALL rimuovere niente.
@@ -20,6 +24,11 @@ La mappa e lo strumento `disk_usage` degli agenti NON SHALL rimuovere niente.
 #### Scenario: cartella di cloni
 - **GIVEN** un file e cinque suoi cloni APFS
 - **THEN** la cartella SHALL pesare quanto un file solo
+
+#### Scenario: un file che cresce
+- **GIVEN** un giro già fatto su cartelle osservate
+- **WHEN** un file cresce in una di esse
+- **THEN** il giro dopo SHALL darne il nuovo peso rileggendo solo le cartelle toccate
 
 #### Scenario: nodo spento
 - **GIVEN** un nodo che ha già mandato la sua mappa e ora non risponde

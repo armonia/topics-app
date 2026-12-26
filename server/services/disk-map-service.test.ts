@@ -22,9 +22,20 @@ const HOUR = 3_600_000;
 const node = (name: string, bytes: number, children: ScannedNode[] = [], extra: Partial<ScannedNode> = {}): ScannedNode =>
   ({ name, dir: true, bytes, reclaim: bytes, files: 1, unreadable: 0, children, ...extra });
 
+/** A session that watches what it is given and records how each round was begun. */
+function session(scan: (root: string, exclude: string[]) => Promise<ScannedNode | null>, calls: string[] = []) {
+  return {
+    watch: (roots: string[]) => { calls.push(`watch ${roots.join(",")}`); return roots.length; },
+    beginRound: () => { calls.push("begin"); },
+    forget: () => { calls.push("forget"); },
+    round: () => ({ listed: 0, reused: 0 }),
+    scan,
+  };
+}
+
 /** A scanner that answers from a table, and records what it was told to skip. */
 function scripted(sizes: Record<string, () => ScannedNode | null>, skipped: Record<string, string[]> = {}): NewScanSession {
-  return () => ({ scan: async (root: string, exclude: string[]) => { skipped[root] = exclude; return sizes[root]?.() ?? null; } });
+  return () => session(async (root, exclude) => { skipped[root] = exclude; return sizes[root]?.() ?? null; });
 }
 
 const disk = (used: number) => () => [{ mount: "/", totalBytes: 100 * GB, freeBytes: 100 * GB - used, usedBytes: used }];
@@ -90,7 +101,7 @@ describe("disk map", () => {
     const map = createDiskMapService({
       dataDir: fresh(),
       roots: () => [{ use: "apps", path: "/slow" }],
-      scanner: () => ({ scan: async () => { await blocked; return node("slow", GB); } }),
+      scanner: () => session(async () => { await blocked; return node("slow", GB); }),
       volumes: disk(2 * GB),
     });
     const round = map.measure();
@@ -99,6 +110,40 @@ describe("disk map", () => {
     expect(performance.now() - started).toBeLessThan(200);
     release();
     await round;
+  });
+
+  test("a watching scanner is kept and reads everything again only once a week", async () => {
+    let time = Date.parse("2026-01-01T00:00:00Z");
+    const calls: string[] = [];
+    let made = 0;
+    const map = createDiskMapService({
+      dataDir: fresh(),
+      now: () => time,
+      watch: true,
+      roots: () => [{ use: "files", path: "/a" }, { use: "messages", path: "/shut" }],
+      closed: () => ["/shut"],
+      scanner: () => { made++; return session(async () => node("a", GB), calls); },
+      volumes: disk(2 * GB),
+    });
+    const round = async (after: number) => { calls.length = 0; time += after; await map.measure(); return [...calls]; };
+    expect(await round(0)).toEqual(["watch /a", "forget", "begin"]);
+    expect(await round(HOUR)).toEqual(["watch /a", "begin"]);
+    expect(await round(7 * 24 * HOUR)).toEqual(["watch /a", "forget", "begin"]);
+    expect(made).toBe(1);
+  });
+
+  test("a scanner that does not watch reads everything at every round", async () => {
+    const calls: string[] = [];
+    const map = createDiskMapService({
+      dataDir: fresh(),
+      watch: false,
+      roots: () => [{ use: "files", path: "/a" }],
+      scanner: () => session(async () => node("a", GB), calls),
+      volumes: disk(2 * GB),
+    });
+    await map.measure();
+    await map.measure();
+    expect(calls).toEqual(["forget", "begin", "forget", "begin"]);
   });
 
   test.skipIf(!diskScanner())("the built scanner weighs a real folder", async () => {
@@ -139,7 +184,7 @@ describe("other apps' data", () => {
       dataDir,
       roots: () => [{ use: "messages", path: "/Users/someone/Library/Messages" }],
       closed: () => catalogClosed(dataDir, at),
-      scanner: () => ({ scan: async (root: string) => { asked.push(root); return node("x", GB); } }),
+      scanner: () => session(async (root) => { asked.push(root); return node("x", GB); }),
       volumes: disk(2 * GB),
     });
     await map.measure();
