@@ -14,7 +14,10 @@ import { isBlankLikeImage } from "../services/image-shape";
 import { parseTaskPatch, unapplicableFieldsBody, checkConstraintBody, type FieldRead } from "./task-patch";
 import { getTerminalSessionById } from "./terminal";
 import { AUTO_PROJECT_ID, commentAsksHuman, projectIdForPath, TaskServiceError, UNASSIGNED_PROJECT_ID, type Task } from "../services/tasks";
-import { clampLegMs, createChecksGate } from "../services/checks-gate";
+import { ChecksInterruptedError, clampLegMs, createChecksGate } from "../services/checks-gate";
+import { createEntryCiGate, entryCiRefusal, type EntryCi } from "../services/entry-ci-gate";
+import { REVIEW_CI_NOTE_PREFIX } from "../services/review-ci-gate";
+import { sqliteReviewWaitStore } from "../services/node-review-gate";
 import { readPrChecksNow, type PrChecksNow } from "../services/pr-checks-reread";
 import type { CheckRun } from "../services/review-checks";
 import { checksLanes } from "./tasks-checks-delivery";
@@ -502,6 +505,60 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
     }, 409);
   }
 
+  const waitForEntryCi = createEntryCiGate({
+    store: sqliteReviewWaitStore(db), run: opts?.reviewCiRun, pollMs: opts?.entryCiPollMs,
+    note: (taskId, content) => {
+      svc.addComment({ taskId, author: "system", kind: "comment", content, replaces: REVIEW_CI_NOTE_PREFIX, once: true });
+      const task = svc.get(taskId)?.task;
+      if (task) broadcastToAll({ type: "task:updated", projectId: task.projectId, task });
+    },
+  });
+  /** One wait per card, joined by every leg of its delivery; it holds no CPU, so it needs no lane. */
+  const entryCiGate = createChecksGate({ maxConcurrent: 1000 });
+  late.registerDeliveryGate((id) => entryCiGate.isRunning(id));
+
+  /**
+   * THE DOOR OF REVIEW ON A BOARD WITH NO COMMANDS (`entry-ci-gate.ts`): a red
+   * pull request goes back to its author, a CI still running keeps the card out
+   * of review. Same legs as the checks round: 202 while it waits, and the server
+   * re-issues the PATCH when GitHub has settled.
+   */
+  async function entryCiLeg(
+    taskId: string,
+    projectId: string,
+    body: Record<string, unknown> | null,
+    legMs: number,
+    pathname: string,
+  ): Promise<Response | null> {
+    if (svc.getBoardSettings(projectId).reviewChecks.length) return null;
+    const ref = await opts?.taskDeliveryRef?.(taskId).catch(() => null);
+    const repo = ref?.commit ? await opts?.integrationRepo?.(taskId).catch(() => null) : null;
+    if (!ref?.commit || !repo) return null;
+    const delivery = { repo, branch: ref.branch, commit: ref.commit };
+    const enteredAs = svc.get(taskId, { projectId })?.task.status;
+    const leg = await entryCiGate.leg(taskId, {
+      commit: delivery.commit,
+      legMs,
+      run: async () => {
+        const ci = await waitForEntryCi(taskId, delivery, () => svc.get(taskId, { projectId })?.task.status === enteredAs);
+        if (!ci) throw new ChecksInterruptedError("cancelled");
+        settleDelivery(taskId);
+        return { ok: !entryCiRefusal(ci, delivery.commit), comment: JSON.stringify(ci) };
+      },
+    });
+    if (!leg) return null;
+    if ("pending" in leg || "interrupted" in leg) {
+      if (body) rememberDelivery(taskId, pathname, body);
+      return json({ pending: true, code: "review_ci_running", legMs, status: enteredAs ?? null }, 202);
+    }
+    // Read once: the same commit delivered again asks GitHub again.
+    entryCiGate.forget(taskId);
+    const refusal = entryCiRefusal(JSON.parse(leg.comment) as EntryCi, delivery.commit);
+    if (!refusal) return null;
+    forgetDeliveryMemo(taskId);
+    return json({ error: refusal, code: "review_ci_red" }, 409);
+  }
+
   /**
    * The two structural gates a DELIVERY passes before the store sees the
    * PATCH, shared by the session route and the global coordinator route so
@@ -788,7 +845,7 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
     if (outcome && !outcome.ok) {
       return json({ error: outcome.comment, code: "review_needs_green_checks" }, 409);
     }
-    return null;
+    return outcome ? null : entryCiLeg(taskId, projectId, body, legMs, pathname);
   }
 
   /** The gates of a delivery still running after their request was answered, one per card. */

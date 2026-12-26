@@ -159,6 +159,13 @@ Con `review` su `ai` o `ai_ask`, ogni consegna SHALL avere una revisione sul com
 
 Prima di avviare un revisore automatico su una consegna con pull request, il sistema SHALL leggere la CI sul commit consegnato, anche sulle board senza comandi di controllo propri. Rossa: la card SHALL tornare all'autore col nome del controllo rosso. In corso o non ancora partita: nessun revisore. L'attesa SHALL avere una fine, contata dall'ingresso in review, dopo la quale tocca a una persona. Senza pull request o senza risposta di GitHub la revisione SHALL partire come prima, e la card SHALL dirlo.
 
+Su una board senza comandi di controllo la stessa lettura SHALL avvenire anche all'ingresso in review, per le consegne locali e per quelle di un nodo, così che un revisore esterno al server non trovi la card prima del verde. Rossa o in conflitto: la consegna SHALL tornare all'autore. In corso: la card SHALL restare fuori da review ed entrarci da sola al verde. Scaduta l'attesa, la card SHALL entrare in review dicendo che tocca a una persona.
+
+#### Scenario: CI in corso all'ingresso in review
+- **GIVEN** una board senza comandi e una consegna con la CI della pull request in corso
+- **WHEN** l'agente consegna
+- **THEN** la card resta fuori da review finché la CI è verde
+
 #### Scenario: CI rossa su una board senza comandi
 - **GIVEN** una consegna con la CI della pull request rossa sul commit consegnato
 - **WHEN** si decide la revisione

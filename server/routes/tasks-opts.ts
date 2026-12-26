@@ -155,7 +155,9 @@ export interface TasksRouterOpts {
   conflictGithub?: () => import("../services/ci-evidence").GithubPort;
   /** Test seam: the merge queue state behind a card (default: asked to GitHub through the repo's origin). */
   mergeQueueMode?: (taskId: string) => Promise<"on" | "off" | "unknown">;
-  /** The git and gh reads of the CI gate before the scheduled reviewer; absent = the real ones. */
+  /** How often a CI still running is read again at the door of review (default one minute). */
+  entryCiPollMs?: number;
+  /** The git and gh reads of the CI gates before a review; absent = the real ones. */
   reviewCiRun?: (argv: string[], cwd: string) => Promise<{ code: number; out: string }>;
   /** Reads the checks the PR of a branch shows now; the real `gh` read by default. Tests inject it. */
   readPrChecksNow?: (cwd: string, branch: string) => Promise<import("../services/pr-checks-reread").PrChecksNow>;

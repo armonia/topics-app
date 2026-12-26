@@ -14,6 +14,7 @@ import { ciVerdictMissing, type CheckRun } from "../../shared/board";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
 import { landFallout, type TaskAutoMerge } from "../services/task-automerge";
 import { spawnCapped } from "../services/ci-evidence";
+import { createEntryCiGate, entryCiRefusal } from "../services/entry-ci-gate";
 import type { LandingState } from "../services/landing-audit";
 import { mainRedStop } from "../services/main-ci-watch";
 import { sqliteZeroJobRerunStore } from "../services/ci-zero-job-rerun";
@@ -293,10 +294,25 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     return { state: "red", failed: ci.failed, red: inherited ? null : githubRedMessage(t.deliveryCommit, ci) };
   };
 
+  const waitForNodeEntryCi = createEntryCiGate({
+    store: sqliteReviewWaitStore(db), run: opts?.reviewCiRun, pollMs: opts?.entryCiPollMs,
+    note: (taskId, content) => svc.addComment({ taskId, author: "system", kind: "comment", content, replaces: REVIEW_CI_NOTE_PREFIX, once: true }),
+  });
   const nodeMeter = createNodeDeliveryMeter({
     readTask: (taskId) => {
       const t = svc.get(taskId)?.task;
       return t && { ...t, nodeRunId: svc.nodeRunOf(taskId) };
+    },
+    entryCi: async (taskId) => {
+      const t = svc.get(taskId)?.task;
+      const repo = t?.deliveryCommit && t.deliveryBranch ? await opts?.integrationRepo?.(taskId).catch(() => null) : null;
+      if (!t?.deliveryCommit || !t.deliveryBranch || !repo) return null;
+      // The node sends a bundle: without the push there is no pull request CI to wait for.
+      const refused = await opts?.publishNodeBranch?.(taskId).catch((err: unknown) => String(err));
+      if (refused) console.warn(`[node-meter] ${taskId.slice(0, 8)}: branch not published before the CI gate: ${refused}`);
+      const delivery = { repo, branch: t.deliveryBranch, commit: t.deliveryCommit };
+      const ci = await waitForNodeEntryCi(taskId, delivery, () => svc.get(taskId)?.task.status === t.status);
+      return ci ? entryCiRefusal(ci, delivery.commit) : null;
     },
     beforeSlot: { ci: deliveryCi, wait: sqliteReviewWaitStore(db), pollMs: opts?.nodeCiPollMs, publish: opts?.publishNodeBranch },
     declaredChecks: (projectId) => svc.getBoardSettings(projectId).reviewChecks,
