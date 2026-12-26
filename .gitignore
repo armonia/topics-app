@@ -538,3 +538,4 @@ __pycache__/
 
 /native/gate/target/
 /native/server-files/target/
+/native/server-app/target/

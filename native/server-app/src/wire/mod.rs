@@ -207,4 +207,8 @@ pub fn start(app: &Arc<App>) {
     close_state::start(app);
     voice_call::start(app);
     worktrees::start(app);
+    // Last: a turn picked up or resumed goes through the chat route, which needs
+    // the providers, and a cut child's parent is told by `NativeSubagents`.
+    let adopting = app.clone();
+    chat::resume_turns(app, move || native_agent::adopt_children(&adopting));
 }
