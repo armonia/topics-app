@@ -23,9 +23,14 @@ function run(hangs: number) {
   mkdirSync(join(dir, "scripts"));
   writeFileSync(join(dir, "scripts/ci-apt-drop-microsoft.sh"), "");
   const stubs = {
-    sudo: 'exec "$@"',
+    // What the step removes as root are real system paths: on a runner whose user has no sudo, running
+    // that `rm` for real failed and `bash -e` stopped the step before its first apt-get.
+    sudo: '[ "$1" = rm ] && exit 0\nexec "$@"',
     timeout: 'shift 3\nUNDER_TIMEOUT=1 exec "$@"',
     chown: "",
+    // The script removes a root-owned file under /var/lib: it exists on our own runners, whose users
+    // cannot delete it, so the real `rm` stopped the script before the first apt-get.
+    rm: 'case "$*" in *" /var/"*) ;; *) exec /bin/rm "$@" ;; esac',
     dpkg: 'echo "dpkg $*" >> "$LOG"',
     "apt-get": [
       'echo "apt-get $1 ${UNDER_TIMEOUT:-unbounded}" >> "$LOG"',

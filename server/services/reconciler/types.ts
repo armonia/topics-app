@@ -54,6 +54,16 @@ export interface ReadyPull {
 
 export type ReviewFact = { state: "none" | "running" | "pass" | "reject"; commit: string | null };
 
+/** The pull request CI of the delivered commit, as an automatic reviewer about to start sees it. */
+export type ReviewCi =
+  /** Green, no CI in the repository, or a state another step owns (conflict, merged): the reviewer starts. */
+  | { kind: "go"; conflict?: true }
+  /** No open pull request, or GitHub did not answer: the reviewer starts as before, and the card says so. */
+  | { kind: "unread" }
+  | { kind: "red"; name: string }
+  | { kind: "waiting"; why: string }
+  | { kind: "expired"; why: string };
+
 export interface CardFacts {
   cardId: string;
   projectId: string;
@@ -101,6 +111,8 @@ export interface CardFacts {
   /** Read for a card in review with no commit. */
   noCode?: Fact<NoCodeFact>;
   review: Fact<ReviewFact>;
+  /** The pull request CI, read only while a reviewer is about to start; absent = not asked. */
+  reviewCi?: ReviewCi;
   land: Fact<"idle" | "queued">;
   /** The delivered commit still conflicts after the capped rounds (KANBAN-RECON-07). */
   conflictStuck?: boolean;

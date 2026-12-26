@@ -12,7 +12,8 @@
  * Every other step stays with the automation that takes it today.
  */
 import type { EffectPort, Fact, NoCodeFact } from "./reconciler/types";
-import { CONFLICT_BOUNCE_REASON, MAX_CI_ATTEMPTS } from "./reconciler/decide";
+import { CONFLICT_BOUNCE_REASON, MAX_CI_ATTEMPTS, PR_CI_RED_REASON, REVIEW_CI_UNREAD_REASON } from "./reconciler/decide";
+import { REVIEW_CI_NOTE_PREFIX, REVIEW_CI_UNREAD_NOTE } from "./review-ci-gate";
 import type { TaskService } from "./tasks";
 
 export interface TopicsEffectsDeps {
@@ -33,6 +34,8 @@ export interface TopicsEffectsDeps {
   requestReview?(taskId: string, commit: string): void;
   /** Send a rejected delivery back to its author with the reviewer's finding. */
   bounceRejected?(taskId: string, commit: string): void;
+  /** Send a delivery whose pull request CI is red back to its author; false = it did not move. */
+  bounceCiRed?(taskId: string, commit: string, check: string): boolean;
   /** The card changed: redraw it. */
   changed(taskId: string): void;
   now?: () => number;
@@ -47,6 +50,9 @@ const REASONS: Array<[RegExp, string]> = [
   [/^the bounce cap.*$/, "ha esaurito i rimandi"],
   [/^declared wait$/, "attesa dichiarata"],
   [/^waiting on another card$/, "aspetta un'altra card"],
+  [/^waiting for the pull request CI before the review: (.*)$/s, "aspetta la CI della PR prima della revisione ($1)"],
+  [/^the pull request CI did not conclude, no reviewer started: (.*)$/s, "la CI della PR non è arrivata in fondo e il revisore non è partito ($1)"],
+  [/^the pull request head is not the delivered commit$/, "la testa della PR non è il commit consegnato"],
   [/^parked in backlog.*$/, "parcheggiata in backlog finché una persona non la sposta in Todo"],
   [/^delivered, not in review yet$/, "consegnata, non ancora in review"],
   [/^the machine that runs it.*$/, "la riavvia la macchina che la sta facendo"],
@@ -105,6 +111,7 @@ export function createTopicsEffects(deps: TopicsEffectsDeps): EffectPort {
       // Two bounces are taken here, a conflict and the reviewer's rejection: a red stays with today's sweep.
       if (step === "bounce") {
         if (facts.pr.known && facts.pr.value.conflicting) return !!deps.returnConflict;
+        if (facts.reviewCi?.kind === "red") return !!deps.bounceCiRed;
         return !!deps.bounceRejected && facts.review.known && facts.review.value.state === "reject";
       }
       // Only the pull request's own runs: a bar the machine could not measure is re-measured by today's sweep.
@@ -132,11 +139,17 @@ export function createTopicsEffects(deps: TopicsEffectsDeps): EffectPort {
       }
       if (key.step === "review") {
         deps.requestReview!(key.cardId, key.commit);
+        if (reason === REVIEW_CI_UNREAD_REASON) say(key.cardId, REVIEW_CI_UNREAD_NOTE, REVIEW_CI_NOTE_PREFIX);
         return;
       }
       if (key.step === "bounce") {
         if (reason === CONFLICT_BOUNCE_REASON) {
           if (!await deps.returnConflict?.(task.projectId, key.cardId)) throw new Error("the card was not sent back for its conflict");
+          return;
+        }
+        if (reason.startsWith(PR_CI_RED_REASON)) {
+          const check = reason.slice(PR_CI_RED_REASON.length + 2);
+          if (!deps.bounceCiRed?.(key.cardId, key.commit, check)) throw new Error("the card was not sent back for its red CI");
           return;
         }
         deps.bounceRejected!(key.cardId, key.commit);
