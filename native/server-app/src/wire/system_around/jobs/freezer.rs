@@ -35,6 +35,7 @@ use topics_server_system_around::processes::ports::{
     SwapVerdict,
 };
 use topics_server_system_around::processes::probes::{self, capture_with_deadline, XpcAttribution};
+use crate::wire::review::SwapBeat;
 use topics_server_system_around::processes::swap_freeze::{one_line, Brake, FreezeEvent, SwapFreezeView, SwapFreezer};
 use topics_server_tasks::AddCommentArgs;
 use topics_server_terminals::live::Terminals;
@@ -184,12 +185,10 @@ impl Freezer {
         .unwrap_or_default()
     }
 
-    /// One beat of the memory freezer. The freezer acts only after the check
-    /// brake had nothing to interrupt; no brake runs in this server, so that is
-    /// what it is told.
-    pub(crate) fn tick(&self, swap: &SwapVerdict, held: &HeldMemory) {
-        let brake = Brake { interrupted: false, skipped: Some("noHeavyRun".into()) };
-        self.with(|freezer, world| freezer.tick(world, swap, held, &brake));
+    /// One beat of the memory freezer. It acts only after the check brake had
+    /// nothing to interrupt, so it is told what that brake just did.
+    pub(crate) fn tick(&self, swap: &SwapVerdict, held: &HeldMemory, brake: &Brake) {
+        self.with(|freezer, world| freezer.tick(world, swap, held, brake));
     }
 
     fn read<T>(&self, ask: impl FnOnce(&SwapFreezer) -> T) -> T {
@@ -559,6 +558,13 @@ pub(super) fn install(app: &Arc<App>) {
     app.services.put(freezer);
 }
 
+/// The check brake first: what it did decides whether the freezer acts.
+fn beat_once(freezer: &Freezer, checks: Option<&mut SwapBeat>) -> Brake {
+    let Some(checks) = checks else { return Brake { interrupted: false, skipped: Some("noHeavyRun".into()) } };
+    let did = checks.tick(freezer.read(SwapFreezer::last_action_at));
+    Brake { interrupted: did.interrupted, skipped: did.skipped.map(|why| why.as_str().to_string()) }
+}
+
 /// The memory samples are taken by the capacity beat; here they are only read.
 pub(super) fn start(app: &Arc<App>) {
     let (freezer, weak) = (app.services.get::<Freezer>(), Arc::downgrade(app));
@@ -566,6 +572,7 @@ pub(super) fn start(app: &Arc<App>) {
         let mut beat = tokio::time::interval(BEAT);
         beat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         beat.tick().await;
+        let mut checks = weak.upgrade().and_then(|app| SwapBeat::new(&app));
         loop {
             beat.tick().await;
             let Some(signal) = weak.upgrade().and_then(|app| app.services.find::<MemSignal>()) else { return };
@@ -577,9 +584,18 @@ pub(super) fn start(app: &Arc<App>) {
                 swap_pct: swap.swap_pct,
             };
             let (freezer, held) = (freezer.clone(), HeldMemory { held_gb: held.held_gb });
-            if let Err(error) = tokio::task::spawn_blocking(move || freezer.tick(&swap, &held)).await {
-                eprintln!("[freeze] tick failed: {error}");
-            }
+            let done = tokio::task::spawn_blocking(move || {
+                let brake = beat_once(&freezer, checks.as_mut());
+                freezer.tick(&swap, &held, &brake);
+                checks
+            });
+            checks = match done.await {
+                Ok(checks) => checks,
+                Err(error) => {
+                    eprintln!("[freeze] tick failed: {error}");
+                    weak.upgrade().and_then(|app| SwapBeat::new(&app))
+                }
+            };
         }
     });
 }
@@ -604,6 +620,10 @@ mod tests {
     fn built(name: &str) -> (Scratch, Arc<App>) {
         let at = Scratch(std::env::temp_dir().join(format!("topics-freezer-{name}-{}", std::process::id())));
         std::fs::create_dir_all(&at.0).unwrap();
+        built_in(at)
+    }
+
+    fn built_in(at: Scratch) -> (Scratch, Arc<App>) {
         let data = at.0.join("data");
         let options = topics_server_db::OpenOptions { data_dir: data.clone(), migrations: topics_server_db::MigrationSource::Embedded, retired: false, fenced: false };
         drop(topics_server_db::Database::open(&options, &topics_server_db::SystemEnv).unwrap());
@@ -716,9 +736,9 @@ mod tests {
         let swap = SwapVerdict { sustained: true, pages_read_back_per_s: Some(500.0), debt_gb_per_min: Some(1.0), swap_pct: None };
         let held = HeldMemory { held_gb: Some(0.0) };
         // The first beat is the base the CPU of the second is measured on.
-        freezer.tick(&swap, &held);
+        freezer.tick(&swap, &held, &Brake { interrupted: false, skipped: Some("noHeavyRun".into()) });
         tokio::time::sleep(Duration::from_millis(2_500)).await;
-        freezer.tick(&swap, &held);
+        freezer.tick(&swap, &held, &Brake { interrupted: false, skipped: Some("noHeavyRun".into()) });
 
         assert!(of_card.state().starts_with('T'), "not stopped: {:?}", of_card.state());
         assert!(!other.state().starts_with('T'));
@@ -731,4 +751,38 @@ mod tests {
         assert_eq!(of_card.let_go.load(Ordering::SeqCst), 1);
         assert!(lock(&freezer.views).is_empty());
     }
+
+    /// Under sustained swap the beat interrupts the heavy round of checks: the
+    /// tree is killed, the delivery counts one interruption, the card says why.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_beat_interrupts_a_heavy_round_of_checks_under_sustained_swap() {
+        use topics_server_review::ports::checks::{FreezableRun, RunRegistry};
+
+        let at = Scratch(std::env::temp_dir().join(format!("topics-swap-brake-{}", std::process::id())));
+        std::fs::create_dir_all(&at.0).unwrap();
+        crate::wire::review::stage_sustained_swap(&at.0);
+        let (_scratch, app) = built_in(at);
+        let rows = topics_server_core::rusqlite::Connection::open(topics_server_db::database_file_path(&app.ctx.data_dir, false)).unwrap();
+        rows.execute_batch("PRAGMA foreign_keys = OFF; INSERT INTO tasks (id, project_id, text, created_at, updated_at) VALUES ('t1','p','x','x','x');").unwrap();
+        let mut round = std::process::Command::new("sleep").arg("60").process_group(0).spawn().unwrap();
+        let run = FreezableRun { id: "t1:e2e:1".into(), pid: round.id(), name: "e2e".into(), task_id: Some("t1".into()), commit: Some("c1".into()), ..FreezableRun::default() };
+        run.set_tree_kb(3_000_000.0);
+        app.services.get::<crate::wire::review::ReviewHost>().register_run(Arc::new(run));
+
+        start(&app);
+
+        let brakes = app.services.get::<topics_server_review::api::checks::Brakes>();
+        let end = std::time::Instant::now() + BEAT * 3;
+        while round.try_wait().unwrap().is_none() && std::time::Instant::now() < end {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        let killed = round.try_wait().unwrap().is_some();
+        let _ = round.kill();
+        assert!(killed, "the check tree is still running");
+        assert_eq!(brakes.delivery_interruptions("t1", Some("c1")), 1);
+        let note = || rows.query_row("SELECT content FROM task_comments WHERE task_id = 't1'", [], |r| r.get::<_, String>(0));
+        assert!(until(|| note().is_ok()).await, "no note on the card");
+        assert!(note().unwrap().starts_with("Check interrotti, non rossi"), "{:?}", note()); // allow-italian: the note on the card
+    }
 }
+
