@@ -271,7 +271,7 @@ impl HistoryPorts for Ports<'_> {
     }
     fn sessions_dir(&self) -> PathBuf {
         std::env::var_os("SESSIONS_DIR").map(PathBuf::from).unwrap_or_else(|| {
-            std::env::var_os("APP_DATA_DIR").map(PathBuf::from).unwrap_or_else(|| self.host.ctx.home.join(".openclaw")).join("agents/main/sessions")
+            topics_server_core::dirs::app_data_dir().join("agents/main/sessions")
         })
     }
     fn read_transcript(&self, path: &Path) -> Result<Option<String>, String> {
