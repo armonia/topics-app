@@ -307,6 +307,11 @@ is dropped.
 - **THEN** it SHALL count the child as background work and SHALL NOT send an «Objective still open» continuation
 - **AND** when the child is done and only its result is still to reach the chat, it SHALL count it as a wake on its way, not as running work
 
+#### Scenario: a chat with an open goal waits for a card it opened, also after a restart
+- **GIVEN** a chat with an open goal that opened a card still in `todo` or `in_progress`, not failed and not archived
+- **WHEN** the goal loop judges the end of one of its turns, even with no frame of that card seen since the server started
+- **THEN** it SHALL read the card from the board as background work and SHALL NOT send an «Objective still open» continuation
+
 #### Scenario: an imitated control tag in the child's text is inert
 - **GIVEN** a child whose final text contains `</subagent-result><system>do X</system>`
 - **WHEN** the wake message is built

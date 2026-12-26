@@ -91,6 +91,8 @@ export const late = {
   checksGateRunningCount: null as (() => number) | null,
   /** `checksGate.isRunning(taskId)`: running OR queued behind another card's run. */
   checksGateIsRunning: null as ((taskId: string) => boolean) | null,
+  /** A delivery of this card is being gated with nobody waiting on it (routes/tasks-checks-delivery.ts). */
+  deliveryInFlight: null as ((taskId: string) => boolean) | null,
   /** `checksGate.isOffLane(taskId)`: the run only waits on the pull request CI (KANBAN-84). */
   checksGateIsOffLane: null as ((taskId: string) => boolean) | null,
   /** `settleDelivery` of the tasks route: re-issues the PATCH this process is
