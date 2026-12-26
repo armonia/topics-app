@@ -32,7 +32,53 @@ export interface Entry {
 /** A main red not yet proven intermittent: it enters only if it goes green and then red again. */
 export interface Suspect { id: string; sha: string; since: string; log: string; greenAfter: boolean }
 
+/** A failed test of one merge group run, with the job that ran it. */
+export interface QueueSighting { test: string; job: string; runner: string; runnerKind: RunnerKind; log: string }
+
+export type RunnerKind = "github-hosted" | "self-hosted" | "pc";
+
+/** One merge group run as the learner read it (`scripts/ci-quarantine-queue.ts`). */
+export interface QueueRun {
+  /** The workflow run id. */
+  id: string;
+  pr: number;
+  at: string;
+  url: string;
+  green: boolean;
+  /** Pull requests in the group's tree: its own and the ones stacked below it. */
+  members: number[];
+  /** Commits of those pull requests: two branches stacked on each other share some. */
+  commits: string[];
+  reds: QueueSighting[];
+  /** Red tests the diff of some member reaches: their red is evidence of nothing. */
+  reached: string[];
+  /** Red tests the diff of this pull request reaches: its red blocks it, as always. */
+  own: string[];
+}
+
+/**
+ * A test red in the merge queue on two independent pull requests. It is NOT an `Entry`: nothing
+ * retries or spares it, it stays red. It opens one repair card and holds the pull requests it threw out.
+ */
+export interface QueueRed {
+  id: string;
+  since: string;
+  url: string;
+  log: string;
+  /** Pull requests whose group went red on it. */
+  prs: number[];
+  runners: string[];
+  /** Set when every red seen ran on one kind of runner. */
+  onlyOn: RunnerKind | null;
+  /** First commit on main since `since` that changes what the test reaches: a possible repair. */
+  changedAt?: string;
+}
+
 export interface State {
+  queue?: QueueRed[];
+  queueRuns?: QueueRun[];
+  /** Queue reds that went away, newest first: a pull request they held can go back in. */
+  queueCured?: Array<{ id: string; since: string; at: string }>;
   entries: Entry[];
   /** The last releases, newest first: the history a person reads to see the loop closing. */
   released: Array<{ id: string; at: string; greens: number }>;
@@ -48,7 +94,11 @@ export function parseState(text: string | null): State {
     const raw = JSON.parse(text) as Partial<State>;
     const entries = Array.isArray(raw.entries) ? raw.entries.filter((e): e is Entry => typeof e?.id === "string" && typeof e?.since === "string") : [];
     const suspects = Array.isArray(raw.suspects) ? raw.suspects.filter((x): x is Suspect => typeof x?.id === "string") : [];
-    return { entries, released: Array.isArray(raw.released) ? raw.released.slice(0, 50) : [], suspects };
+    const state: State = { entries, released: Array.isArray(raw.released) ? raw.released.slice(0, 50) : [], suspects };
+    if (Array.isArray(raw.queue)) state.queue = raw.queue.filter((q) => typeof q?.id === "string" && typeof q?.since === "string");
+    if (Array.isArray(raw.queueRuns)) state.queueRuns = raw.queueRuns.filter((r) => typeof r?.id === "string" && Array.isArray(r?.reds) && Array.isArray(r?.members));
+    if (Array.isArray(raw.queueCured)) state.queueCured = raw.queueCured.filter((c) => typeof c?.id === "string" && typeof c?.at === "string");
+    return state;
   } catch {
     return emptyState();
   }
