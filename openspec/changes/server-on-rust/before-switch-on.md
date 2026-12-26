@@ -10,25 +10,26 @@ Raccolto dalle consegne delle card. Una riga esce solo con la prova accanto.
    portata o rinunciata per iscritto prima di accendere:
    - prendere e ridare una card, scelta di chi fa ogni passo, `review-ok`
      (`step-owners`; in Rust ci sono solo le regole);
-   - stato di chiusura delle chat (`/api/close-states`, `declare_close_state`);
    - card grandi e previsione del piano (`big_card`, `/api/plan/*`), e
      `hand_card_to_person`;
-   - pausa per carico della macchina (`/api/machine/heat*`);
-   - `/api/all-boards/to-merge`, `/api/chat/askable-jobs`,
-     `/api/history-prompts`, `/api/mcp/gateway/settings`;
+   - `/api/all-boards/to-merge`;
    - lancio di un sotto-agente su un nodo (501; portate solo le regole di #5731);
-   - pagine native per le chat senza finestra (#5743);
    - revisione del riconciliatore e passo del conflitto, revisione programmata,
      CI sulle consegne da un nodo, verificatore nel processo (#5717, #5773: il
      riconciliatore in Rust legge soltanto).
-2. **Dalle consegne precedenti, non ricontrollati**: pulizia dei worktree a tre
-   modi e accensione dei lavori programmati dalla chat.
+2. **Dalle consegne precedenti, non ricontrollato**: pulizia dei worktree a tre
+   modi.
 3. **macOS e Windows**: il codice aggiunto il 26/12 non vi è mai stato compilato
    né eseguito. Sui rami di una card la CI non parte.
 4. **Prova sulla copia del database vero** (`switch-on.md`, riga 9).
 
 ### Chiusi
 
+- Chiuso il 26/12: **accensione dei lavori programmati dalla chat** (SCHED-16) e `/api/chat/askable-jobs`. Ricontrollata: mancava del tutto, il pannello perdeva `enable_job_ids` e la risposta non accendeva niente. Ora la scelta della persona accende i lavori che l'opzione nomina, com'erano quando la domanda è stata fatta; un agente no, e con una chiave registrata serve la firma. Le rotte dei lavori leggono anche `seen`: un lavoro cambiato dopo che la persona l'ha letto risponde 409 `job_changed`, prima si accendeva lo stesso. Prova: `tests/contract/slices/s13-chat.ts`, 27 su 27 sui due server (16 rossi senza la cura); `cargo test --manifest-path native/server-metering/Cargo.toml --lib chat_switch`.
+- Chiuso il 26/12: **`/api/history-prompts`** (CHAT-MYPROMPTS-01, `sessions/history_prompts.rs`), stessa prova; **`/api/mcp/gateway/settings`** rispondeva già, era l'elenco `NOT_PORTED` a mentire (nella stessa fetta, verde anche prima).
+- Chiuso il 26/12: **stato di chiusura delle chat** (CHAT-CLOSE-02). `/api/close-states`, `declare_close_state`, passaggio delle attese a un'altra chat e annullamento rispondono senza Bun, e ogni frame che sposta un fatto rifà il verdetto (`wire/chat_around/close_state.rs`, regole in `server-chat/src/close_state`). L'archiviazione automatica legge il verdetto e non più le sole parole: prima archiviava una chat che aspettava ancora una card, e non guardava il lavoro non salvato. Il turno di fine lavoro di un hook (`endOfWork`) ora è scritto sulla riga. Prova: `tests/contract/slices/s13-close.ts`, 46 su 46 sui due server (38 rossi senza la cura); `cargo test --manifest-path native/server-app/Cargo.toml --lib close_state`; `named_pulls` (`server-review`), `end_of_work_hook` (`server-shared`), `hook_asker` (`server-chat-around`). Diverso da Bun: dopo un'attesa di PR creata o annullata il verdetto si aggiorna entro 2 s, non subito. Non provati: macOS, Windows, un hook `turn-end` vero su un turno vivo.
+- Chiuso il 26/12: **pausa per carico della macchina** (`/api/machine/heat`, `choice`, `resume`). La scala di Bun è in `server-metering/src/machine/heat`: compilazioni sui core di efficienza (solo macOS), card nuove e turni automatici in attesa, comandi riprendibili in pausa, tutto restituito quando la macchina scende o il server si ferma. Una card parte comunque dopo mezz'ora, una alla volta; «Riprendi ora» è solo della persona. Prova: `tests/contract/slices/s13-heat.ts`, 11 su 11 sui due server (10 rossi senza la cura); `cargo test --manifest-path native/server-metering/Cargo.toml --lib heat`; `a_hot_computer_is_seen_by_every_neighbour` e `a_command_is_stopped_on_the_books_and_goes_on_when_let_go` (`server-app`); `a_computer_that_stays_hot_lets_one_card_go_after_half_an_hour` (`server-dispatcher`). Non provati: macOS (`taskpolicy`, GPU, stato termico) e un carico vero. Manca l'attesa della prova visiva di un nodo: in Rust quella prova non è collegata.
+- Chiuso il 26/12: **pagine native per le chat senza finestra** (#5743, NATDEL-06), e con loro **gli strumenti browser degli agenti**, che senza Bun rispondevano tutti 501 (mancava il dispatcher) e non erano in questo elenco. L'app del Mac legge gli ordini da `/__daemon/background-browser`; `open_browser_pane` aspetta la pagina prima di navigare; l'app resta sveglia finché gira un turno e la pagina si lascia alla fine. Una pane caduta si aspetta, e un'azione non finisce di nascosto sulla pagina headless (NATDEL-05). Prova: `tests/contract/background-browser.test.ts`, 3 su 3 sui due server (3 rossi senza la cura); `cargo test --manifest-path native/server-browser/Cargo.toml --lib background`; `a_page_is_asked_for_its_chat_or_card_and_let_go_when_the_turn_ends` (`server-app`). Non provati: macOS vero, e gli strumenti browser per i provider che li ricevono in linea (in Rust non li hanno).
 - Chiuso il 26/12: **un solo scrittore**. Le scritture sciolte di `tasks` del cablaggio sono in `server-tasks` (`rows.rs` e i metodi del servizio); erano doppie, e ora sono una sola, l'avvio delegato, il freno di spesa di un progetto, la riscrittura dei pannelli all'avvio e lo stato del browser di una chat. La chiusura di un merge usa `release_waits_on_blocker` e `child_left_flight`, che prima non chiamava. Per le sei tabelle i file che scrivono sono elencati con il motivo, e uno nuovo fa rosso: `cargo test --manifest-path native/server-core/Cargo.toml --test single_writer`. Restano più file per tabella (colonne e gesti diversi), ognuno nell'elenco.
 - Chiuso il 26/12: **`/__daemon/idle` e `restart-when-idle` rispondevano 501** senza Bun: nessun aggiornamento senza tagliare un turno. Il conteggio include card, merge, chat con un turno aperto e chat ferme su una domanda; l'attesa non ha tetto, perché nessun turno sopravvive al riavvio. Anche il censimento dei timer ora conta le card. Prova: `the_wait_ends_only_when_nothing_is_in_flight`, `a_parked_question_holds_the_restart_and_is_not_work` (`server-app`), e dal vivo 200 e 202 con uscita 0. Manca rispetto a Bun l'avviso alla persona quando l'attesa è lunga.
 - Chiuso: **dispositivi abbinati** senza Bun. HEAD, richieste firmate, `touch` e `markNode` non finiscono nel 501. Prova: `cargo test --manifest-path server-rs/Cargo.toml --test solo_gate`.
