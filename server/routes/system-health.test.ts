@@ -97,6 +97,22 @@ describe("GET /api/system/agents-health: ?fresh=1", () => {
   });
 });
 
+describe("GET /api/system/agents-health: the Rust front", () => {
+  test("its problem type is listed only with the switch on", async () => {
+    const db = getDatabase();
+    const oldFlag = process.env.TOPICS_RUST_FRONT;
+    delete process.env.TOPICS_RUST_FRONT;
+    try {
+      expect((await read()).types).not.toContain("rust-front-down");
+      db.run("INSERT INTO ui_state (key, value) VALUES ('settings', ?)", [JSON.stringify({ rustFrontEnabled: true })]);
+      expect((await read()).types).toContain("rust-front-down");
+    } finally {
+      db.run("DELETE FROM ui_state WHERE key = 'settings'");
+      if (oldFlag !== undefined) process.env.TOPICS_RUST_FRONT = oldFlag;
+    }
+  });
+});
+
 describe("the e2e reset and the cached health list", () => {
   test("a job without agent read before the reset is not served after it", async () => {
     const env = { TOPICS_E2E: process.env.TOPICS_E2E, DATA_DIR: process.env.DATA_DIR };
