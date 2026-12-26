@@ -73,8 +73,7 @@ import { readWorkflowRules, readOwnWorkflowRules, writeWorkflowRules } from "../
 import { dispatchDefaultFields, hasDispatchDefaultPatch, applyDispatchDefaultPatch } from "../../server/routes/dispatch-defaults";
 import { dispatchBrakes, liftClaudeEarlyStop, planUsage } from "../../server/lib/provider-hold";
 import { listPickerProjects, loadRegisteredProjects } from "../../server/services/project-display-name";
-import { familyLinks } from "../../shared/project-family";
-import { loadFamilyRows } from "../../server/services/project-family-rows";
+import { loadBoardFamilyLinks, loadOrphanedMembers } from "../../server/services/project-family-rows";
 import { newProjectParentDir } from "../../server/services/project-path-resolver";
 import { canonicalBoardIdForPath } from "../../server/lib/board-alias";
 import { runBounded } from "../../server/lib/bounded-spawn";
@@ -413,7 +412,8 @@ export function ports(world: World): (name: string, args: any[]) => unknown {
 
     new_project_parent_dir: (dirs, workspaceDir) => newProjectParentDir(dirs, { workspaceDir, homeDir: "/nonexistent" }),
     list_picker_projects: (dirs) => listPickerProjects(loadRegisteredProjects(db), dirs),
-    project_families: () => familyLinks(loadFamilyRows(db)),
+    project_families: () => loadBoardFamilyLinks(db),
+    orphaned_members: () => loadOrphanedMembers(db),
     canonical_board_id_for_path: (path) => canonicalBoardIdForPath(path),
     parse_review_checks: (value) => parseReviewChecks(value),
     read_workflow_rules: (scope) => readWorkflowRules(db, scope),
