@@ -3,6 +3,7 @@
  *
  * @covers LAYOUT-USAB-08
  * @covers LAYOUT-45
+ * @covers RUNTIME-20
  */
 import { expect, test } from "@playwright/test";
 import { goToApp } from "./helpers";
@@ -77,6 +78,29 @@ test("the arrow of a waiting parent takes the ink of its name, light and dark", 
         await page.screenshot({ path: test.info().outputPath(`waiting-parent-${theme}.png`) });
       }).toPass({ timeout: 15_000 });
     }
+  } finally {
+    await deleteTopic(request, child.id);
+    await deleteTopic(request, parent.id);
+  }
+});
+
+test("a chat moved between the reading of the list and the opening of the socket is nested without a reload", async ({ page, request }) => {
+  const parent = await createTopic(request, "Trasloco");
+  const child = await createTopic(request, "Chiamare la ditta");
+  try {
+    await resetPaneStore(request, [parent.id, child.id]);
+    // The list is read, the chat moves, and only then the socket opens: neither carries the move.
+    const listRead = page.waitForResponse((r) => r.request().method() === "GET" && r.url().endsWith("/api/topics"));
+    let moved = 0;
+    await page.routeWebSocket(/\/ws(?:\?|$)/, async (ws) => {
+      await (await listRead).finished();
+      const res = await request.post(`${E2E_BASE}/api/topics/${child.id}/move`, { data: { parent: parent.id }, headers: { "X-Topics-Action-Origin": "interface" } });
+      moved = res.status();
+      ws.connectToServer();
+    });
+    await goToApp(page);
+    await expect.poll(() => moved, { message: "the move, made before the socket opened" }).toBe(200);
+    await expect(page.getByRole("treeitem", { name: parent.name, exact: true }).getByTestId("subagents-accordion")).toBeVisible({ timeout: 10_000 });
   } finally {
     await deleteTopic(request, child.id);
     await deleteTopic(request, parent.id);
