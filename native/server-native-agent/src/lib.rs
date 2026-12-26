@@ -22,6 +22,8 @@ pub mod host;
 // Files of the turn host (`native/turn-host`), the other Rust home of these
 // rules, compiled here too: one text for the in-process and the detached turn.
 // They name each other from the crate root.
+#[path = "../../turn-host/src/command_text.rs"]
+mod command_text;
 #[path = "../../turn-host/src/find_guard.rs"]
 #[allow(dead_code)]
 mod find_guard;

@@ -8,6 +8,8 @@
  * `git status`) never touches the line.
  */
 
+import { withoutQuotedData } from "./command-text";
+
 const END = String.raw`([\s;&|)\`]|$)`;
 const PKG = String.raw`(pnpm|npm|yarn|bun)\s+(run\s+)?`;
 
@@ -29,9 +31,9 @@ const HEAVY: RegExp[] = [
   /(^|[^\w-])next\s+dev(\s|[;&|)`'"]|$)/,
 ];
 
-/** A language server is not a check: `tsc --lsp` stays light. */
+/** A language server is not a check: `tsc --lsp` stays light. A command only named in a quoted text is not run. */
 export function isHeavyCommand(command: string): boolean {
-  const text = command.replace(/(tsgo|tsc)\s+--lsp/g, "");
+  const text = withoutQuotedData(command).replace(/(tsgo|tsc)\s+--lsp/g, "");
   return HEAVY.some((re) => re.test(text));
 }
 
