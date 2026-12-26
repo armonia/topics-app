@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { openInTopicWindow, registerTopicWindowDoor } from '../../lib/topicWindowDoor';
 import { usePaneStore } from '../../state/pane/store';
-import { claimAgentPage, closeAgentSheet, installUnmountedChatFiler, reuniteDoubledPages, type AgentPageDeps } from './agentPageFiling';
+import { claimAgentPage, closeAgentSheet, fileOrderedChatPage, installUnmountedChatFiler, reuniteDoubledPages, type AgentPageDeps } from './agentPageFiling';
 import { loadTopicWindowStore } from './topicBrowserWindowLazy';
 import { __resetTopicWindows } from '../../state/topicBrowserWindow';
 import { getOffScreenPages, releaseOffScreenPages } from '../../state/offScreenAgentPages';
@@ -171,5 +171,28 @@ describe('an agent page belongs to its chat, on screen or not', () => {
     await sheetsOf(PARENT);
     await closeAgentSheet('child', PARENT);
     expect((await sheetsOf(PARENT)).tabs).toEqual([]);
+  });
+});
+
+/** @covers NATDEL-06 */
+describe('the server orders a background page for a chat', () => {
+  const held = () => getOffScreenPages().map(({ topicId, contextId, card }) => ({ topicId, contextId, card }));
+
+  it('files it in the chat window and holds it off screen, not as a card page', async () => {
+    deps.holdsNativeView = () => true;
+    expect(fileOrderedChatPage({ chatTopicId: PARENT, contextId: 'child', url: 'about:blank' })).toBe(true);
+    expect((await sheetsOf(PARENT)).tabs).toMatchObject([{ contextId: 'child', openedBy: 'agent' }]);
+    expect(held()).toEqual([{ topicId: PARENT, contextId: 'child', card: undefined }]);
+  });
+
+  it('keeps the address the sheet has when the server has none', async () => {
+    fileOrderedChatPage({ chatTopicId: CHAT, contextId: CHAT, url: 'https://example.test/a' });
+    await sheetsOf(CHAT);
+    fileOrderedChatPage({ chatTopicId: CHAT, contextId: CHAT, url: 'about:blank' });
+    expect((await sheetsOf(CHAT)).tabs).toMatchObject([{ url: 'https://example.test/a' }]);
+  });
+
+  it('says so when nothing takes it', () => {
+    expect(fileOrderedChatPage({ chatTopicId: 'unknown-chat', contextId: 'unknown-chat', url: 'about:blank' })).toBe(false);
   });
 });
