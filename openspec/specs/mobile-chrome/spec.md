@@ -25,10 +25,7 @@ l'app di Claude). La lista SHALL partire a `--sat` più un passo della colonna
   SHALL stare in testa alla pane Profilo (`profile-home-tools`);
 - il pallino del carico (`connection-status`) SHALL stare sulla porta Profilo
   della fila in basso, sempre montato;
-- il numero sulla porta Profilo (`MOBILE-CHROME-16`) SHALL contare solo le
-  cose da decidere, con l'ambra; se sono zero e la campanella non è vuota la
-  porta SHALL portare al massimo un punto neutro. Il totale SHALL stare nella
-  campanella, e il nome accessibile della porta li SHALL dire entrambi;
+- il numero sulla porta Profilo segue `MOBILE-CHROME-16`;
 - il foglio dell'Inbox SHALL restare montato, così «In attesa» e ogni
   `OPEN_INBOX_EVENT` lo aprono ancora.
 Il desktop non cambia.
