@@ -405,10 +405,12 @@ export interface TasksRouterOpts {
    * restarts a round whose gate key is gone, and the boot resume now gives up
    * after three rounds (`MAX_DELIVERY_ROUNDS`). It is a no-op for a card this
    * process holds no delivery for.
+   * `hooks.isDelivering` tells the dispatcher that a card without a turn is not
+   * stuck: its agent was answered and the gates are still working on it.
    */
   onChecksGate?: (
     gate: import("../services/checks-gate").ChecksGate,
-    hooks: { settleDelivery: (taskId: string) => void },
+    hooks: { settleDelivery: (taskId: string) => void; isDelivering: (taskId: string) => boolean },
   ) => void;
   /**
    * The memory a pre-review command waits for before it starts: a delivery's

@@ -1364,7 +1364,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
           ? (res.status === "conflict"
             ? (res.realignConflict
               ? `il ramo era indietro di ${res.realignConflict.behind} commit e il realign ha fatto conflitto`
-              : res.conflictFiles ? `la PR della card è in conflitto con main${res.conflictFiles.length > 0 ? ` (${res.conflictFiles.slice(0, 20).join(", ")})` : ""}` : "il merge ha fatto conflitto con main")
+              : res.conflictFiles ? `la PR della card è in conflitto con main${res.conflictFiles.length > 0 ? ` (${res.conflictFiles.slice(0, 20).join(", ")})` : ""}` : `il merge ha fatto conflitto con main${res.mergeConflictFiles ? ` (${res.mergeConflictFiles.slice(0, 20).join(", ")})` : ""}`)
             : res.status === "skipped" ? (res.reason ?? null) : null)
           : res.status === "skipped" && res.code === "no-branch"
             // Never let a caller read an empty reason as "accepted": nothing was landed.
