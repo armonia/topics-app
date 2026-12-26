@@ -344,7 +344,8 @@ fn outside_todo(task: &QueueTask, ctx: &QueueContext, words: &dyn CardWords) -> 
     if !in_progress {
         return out_of_queue_promise(task, "board.queue.parked.backlog");
     }
-    if filled(task.assigned_to.as_deref()).is_some() {
+    // The agent's own name is not somebody working it.
+    if filled(task.assigned_to.as_deref()).is_some_and(|a| !["agent", "agents", "agente", "agenti", "ai", "bot"].iter().any(|w| a.eq_ignore_ascii_case(w))) { // allow-italian
         return None;
     }
     no_agent_reason(task.updated_at.as_deref(), ctx)

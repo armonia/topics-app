@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 use topics_server_core::step_owners;
 
 use super::core::*;
+use super::deps;
 use crate::api::{Result, Task, TaskComment, TaskService};
 use crate::pure::board::{self, parse_question_block, question_asks_human, SubtaskWork, DISPATCH_CHIP_QUEUED};
 use crate::pure::board_parking::{derive_subtask_work, is_unattributed_subtask, WorkRow};
@@ -31,8 +32,8 @@ const RANK_QUEUE_SQL: &str = "SELECT t.priority AS priority, t.created_at AS cre
      WHERE +t.archived = 0 AND t.status = 'todo' AND +t.parent_task_id IS NULL AND t.project_id != ? \
      AND t.assigned_topic_id IS NULL AND t.dispatch_attempts < COALESCE(bs.dispatch_retry_cap, 2) \
      AND (t.dispatch_deferred_until IS NULL OR t.dispatch_deferred_until <= ?) AND t.scheduled_by IS NULL \
-     AND (t.blocked_by_task_id IS NULL OR EXISTS (SELECT 1 FROM tasks bk WHERE bk.id = t.blocked_by_task_id \
-     AND (bk.status = 'done' OR bk.archived = 1 OR (bk.status = 'review' AND bk.landing_state = 'landed')))) \
+     AND NOT EXISTS (SELECT 1 FROM task_dependencies dep JOIN tasks bk ON bk.id = dep.blocker_id WHERE dep.task_id = t.id \
+     AND bk.archived = 0 AND bk.status != 'done' AND NOT (bk.status = 'review' AND COALESCE(bk.landing_state, '') = 'landed')) \
      ORDER BY t.priority DESC, t.created_at ASC";
 
 /// `commentAsksHuman`.
@@ -242,7 +243,9 @@ struct Batch {
     labels: HashMap<String, Vec<Value>>,
     waiting_on: HashMap<String, i64>,
     topics: HashMap<String, (Option<String>, Option<String>)>,
+    /// The blocker a card names, by the id of the waiting card.
     blockers: HashMap<String, Value>,
+    chain: Option<deps::Chain>,
     parent_status: HashMap<String, String>,
     retry_cap: HashMap<String, i64>,
     open_children: HashMap<String, i64>,
@@ -363,6 +366,7 @@ fn build_batch(svc: &TaskService, found: &[Row]) -> Result<Batch> {
         waiting_on: HashMap::new(),
         topics: HashMap::new(),
         blockers: HashMap::new(),
+        chain: None,
         parent_status: HashMap::new(),
         retry_cap: HashMap::new(),
         open_children: HashMap::new(),
@@ -384,19 +388,21 @@ fn build_batch(svc: &TaskService, found: &[Row]) -> Result<Batch> {
     };
     for r in rows(
         svc.db,
-        "SELECT blocked_by_task_id AS bid, COUNT(*) AS n FROM tasks WHERE blocked_by_task_id IN (SELECT value FROM json_each(?)) \
-         AND archived = 0 AND status != 'done' GROUP BY blocked_by_task_id",
+        "SELECT d.blocker_id AS bid, COUNT(*) AS n FROM task_dependencies d JOIN tasks t ON t.id = d.task_id \
+         WHERE d.blocker_id IN (SELECT value FROM json_each(?)) AND t.archived = 0 AND t.status != 'done' GROUP BY d.blocker_id",
         &[&id_param(&ids)],
     )? {
         b.waiting_on.insert(text(&r, "bid").unwrap_or_default(), int(&r, "n").unwrap_or(0));
     }
-    let blockers = column_values(found, "blocked_by_task_id");
-    if !blockers.is_empty() {
-        for r in rows(svc.db, "SELECT id, text, status, archived FROM tasks WHERE id IN (SELECT value FROM json_each(?))", &[&id_param(blockers)])? {
-            let id = text(&r, "id").unwrap_or_default();
-            b.blockers.insert(id, json!({ "id": raw(&r, "id"), "text": raw(&r, "text"), "status": raw(&r, "status"), "archived": truthy(&r, "archived") }));
+    let chain = deps::chain_of(svc, found)?;
+    for (id, list) in &chain.blockers {
+        // The first still open names the wait; all done, the first of the list.
+        let shown = list.iter().find(|b| b["done"] == false).or_else(|| list.first());
+        if let Some(b0) = shown {
+            b.blockers.insert(id.clone(), json!({ "id": b0["id"], "text": b0["text"], "status": b0["status"], "archived": b0["archived"] }));
         }
     }
+    b.chain = Some(chain);
     let topic_ids = column_values(found, "assigned_topic_id");
     if !topic_ids.is_empty() {
         let has = columns(svc.db, "topics");
@@ -433,7 +439,7 @@ fn queue_reason_of(svc: &TaskService, r: &Row, b: &Batch) -> Option<Value> {
     let in_queue = status == "todo" && !child;
     let held_resume = status == "in_progress" && queued_chip && !child;
     let error = text(r, "dispatch_error");
-    let blocker = truthy_text(r, "blocked_by_task_id").and_then(|id| b.blockers.get(&id).cloned());
+    let blocker = b.blockers.get(&id).cloned();
     let machine = truthy_text(r, "machine_id");
     let project = text(r, "project_id").unwrap_or_default();
     let priority = int(r, "priority").unwrap_or(0);
@@ -449,7 +455,7 @@ fn queue_reason_of(svc: &TaskService, r: &Row, b: &Batch) -> Option<Value> {
         "dispatchError": raw(r, "dispatch_error"),
         "scheduledBy": raw(r, "scheduled_by"),
         "deliveredReason": raw(r, "delivered_reason"),
-        "blockedByTaskId": raw(r, "blocked_by_task_id"),
+        "blockedByTaskId": blocker.as_ref().map_or_else(|| raw(r, "blocked_by_task_id"), |b| b["id"].clone()),
         "blockedBy": blocker,
         "assignedTo": raw(r, "assigned_to"),
         "machineId": raw(r, "machine_id"),
@@ -643,7 +649,6 @@ fn map_row(svc: &TaskService, r: &Row, b: &Batch) -> Result<Task> {
     let machine = truthy_text(r, "machine_id");
     let person = truthy_text(r, "run_initiator_person_id");
     let device = truthy_text(r, "run_initiator_device_id");
-    let blocked_by = truthy_text(r, "blocked_by_task_id");
     let human_ask = truthy_text(r, "human_ask");
     let count = |key: &str| int(r, key).unwrap_or(0);
     let amount = |key: &str| int(r, key);
@@ -744,7 +749,10 @@ fn map_row(svc: &TaskService, r: &Row, b: &Batch) -> Result<Task> {
         run_initiator_device_name: device.as_ref().map(|d| b.device_names.get(d).unwrap_or(d).clone()),
         run_initiator_device_id: device,
         effort: topic.and_then(|t| t.1.clone()),
-        blocked_by: blocked_by.as_ref().and_then(|id| b.blockers.get(id).cloned()),
+        blocked_by: b.blockers.get(&id).cloned(),
+        blockers: b.chain.as_ref().and_then(|c| c.blockers.get(&id).cloned()).unwrap_or_default(),
+        blocking: b.chain.as_ref().and_then(|c| c.blocking.get(&id).cloned()).unwrap_or_default(),
+        waits_on: b.chain.as_ref().and_then(|c| c.waits.get(&id).cloned()),
         blocked_by_task_id: text(r, "blocked_by_task_id"),
         subtask_work: resolve_subtask_work(svc, r)?.and_then(|w| serde_json::to_value(w).ok()),
         waiting_on_count: b.waiting_on.get(&id).copied().unwrap_or(0),

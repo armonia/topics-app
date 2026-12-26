@@ -62,6 +62,28 @@ pub enum Actor {
     Agent,
 }
 
+/// One broken link of the dependency chain.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChainBreak {
+    pub task_id: String,
+    pub project_id: String,
+    /// `no_reason`, `unassigned`, `unqueued`, `stalled_blocker` or `orphan_step`.
+    pub kind: &'static str,
+    /// The card the cure acts on, when it is not this one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub at: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChainHeal {
+    /// Todo cards the dispatcher has to take in (`on_enter_todo`).
+    pub enter_todo: Vec<Task>,
+    /// Every card written, for the board.
+    pub changed: Vec<Task>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Task {
@@ -207,8 +229,17 @@ pub struct Task {
     pub run_initiator_device_name: Option<String>,
     pub effort: Option<String>,
     pub blocked_by_task_id: Option<String>,
-    /// `{ id, text, status, archived }`.
+    /// `{ id, text, status, archived }`: the first blocker still open, else the first.
     pub blocked_by: Option<Value>,
+    /// Every card this one comes after, with `done` on each.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub blockers: Vec<Value>,
+    /// The cards that come after this one.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub blocking: Vec<Value>,
+    /// What a still card waits for (`cards`, `proposal`, `time`, `person`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub waits_on: Option<Value>,
     pub subtask_work: Option<Value>,
     pub waiting_on_count: i64,
     pub awaiting_answer: bool,
@@ -300,6 +331,8 @@ pub struct CreateTaskInput {
     pub stay_local_reason: Option<String>,
     pub base_branch: Option<String>,
     pub blocked_by_task_id: Option<String>,
+    /// The whole list; wins over `blocked_by_task_id`.
+    pub blocked_by_task_ids: Option<Vec<String>>,
     pub reuse_blocker_context: Option<bool>,
     pub created_by_topic_id: Option<String>,
     pub created_by: Option<String>,
@@ -360,6 +393,8 @@ pub struct UpdateTaskPatch {
     pub channel_topic_id: Patch<String>,
     #[serde(deserialize_with = "present")]
     pub blocked_by_task_id: Patch<String>,
+    /// The whole list of blockers; wins over `blocked_by_task_id`.
+    pub blocked_by_task_ids: Option<Vec<String>>,
     pub reuse_blocker_context: Option<bool>,
     pub plan_first: Option<bool>,
     #[serde(deserialize_with = "present")]
@@ -558,6 +593,14 @@ impl TaskService<'_> {
     }
     pub fn queue_cards(&self, ids:&[String]) -> Result<Vec<Value>> {
         crate::service::query::queue_cards(self, ids)
+    }
+    /// The links of the chain that are broken right now.
+    pub fn chain_check(&self) -> Result<Vec<ChainBreak>> {
+        crate::service::deps::chain_check(self)
+    }
+    /// Mends what `chain_check` finds; `busy` names the cards a turn is on.
+    pub fn chain_heal(&self, busy: &dyn Fn(&str) -> bool) -> Result<ChainHeal> {
+        crate::service::deps::chain_heal(self, busy)
     }
     pub fn list_blocked_by(&self, task_id:&str) -> Result<Vec<Task>> {
         crate::service::query::list_blocked_by(self, task_id)

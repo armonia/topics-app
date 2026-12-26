@@ -855,6 +855,7 @@ fn session_create(call: &mut Call, session_key: &str, project_id: &str, topic_id
             ("bar", Some(json!(str_of(&body, "bar")))),
             ("autoMergeIntent", (auto_merge_intent(&body) == Some("no")).then(|| json!("no"))),
             ("blockedByTaskId", Some(json!(blocked_by))),
+            ("blockedByTaskIds", body.get("blockedByTaskIds").filter(|v| v.is_array()).cloned()),
             ("requires", requires.get("value").cloned()),
         ]))?;
         let shown = defer_new_card(call, &task, &body, "agent:session")?;
@@ -1234,6 +1235,9 @@ pub(crate) fn tasks_router(call: &mut Call) -> Routed {
     }
     if path == "/api/system/dispatch-capacity" && m == "GET" {
         return capacity(call);
+    }
+    if path == "/api/all-boards/chain-check" && m == "GET" {
+        return ok(json!({ "broken": call.ports.svc_chain_check()? }));
     }
     if path == "/api/all-boards/publish-status" && m == "GET" {
         return publish_status(call);

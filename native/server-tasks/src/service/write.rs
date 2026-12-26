@@ -7,6 +7,7 @@ use topics_server_core::rusqlite::types::Value as Sql;
 use crate::api::*;
 use crate::pure::{agent_card_contract::agent_card_gaps, board_base, js_text, task_labels};
 use crate::service::core::{self, one, rows, run, text, truthy, truthy_text};
+use crate::service::deps;
 use crate::service::mapping;
 use crate::side::cards::workflow::{check_stage, WORKFLOW_COLUMNS};
 use crate::side::misc::timer_reads::CHECKS_RUNNING_SQL;
@@ -105,9 +106,11 @@ pub(crate) fn create(svc: &TaskService, input: &CreateTaskInput) -> Result<Task>
     let ts = svc.ports.now();
     let priority = input.priority.unwrap_or(2.0);
     let order = next_order(svc, &input.project_id)?;
-    if let Some(blocker) = input.blocked_by_task_id.as_deref().filter(|b| !b.is_empty()) {
-        core::assert_blocker_valid(svc, &id, blocker)?;
-    }
+    let blockers = match &input.blocked_by_task_ids {
+        Some(list) => deps::clean_list(list),
+        None => input.blocked_by_task_id.iter().filter(|b| !b.is_empty()).cloned().collect(),
+    };
+    deps::assert_blockers_valid(svc, &id, &blockers)?;
 
     let born_ask = trimmed_or_none(input.human_ask.as_deref());
     let birth_stage = match input.stage.as_deref().filter(|s| !s.is_empty()) {
@@ -150,7 +153,7 @@ pub(crate) fn create(svc: &TaskService, input: &CreateTaskInput) -> Result<Task>
             &input.parent_task_id,
             &i64::from(input.plan_first.unwrap_or(false)),
             &input.model,
-            &input.blocked_by_task_id,
+            &blockers.first(),
             &i64::from(input.reuse_blocker_context.unwrap_or(false)),
             &input.created_by_topic_id,
             &i64::from(input.priority.is_none()),
@@ -167,6 +170,8 @@ pub(crate) fn create(svc: &TaskService, input: &CreateTaskInput) -> Result<Task>
             &auto_merge,
         ],
     )?;
+    deps::set_extra_blockers(svc, &id, &blockers)?;
+    deps::assign_agent_in_todo(svc, &id)?;
     if let Some(requires) = &input.requires {
         run(svc.db, "UPDATE tasks SET requires = ? WHERE id = ?", &[&js::stringify(&json!(requires)), &id])?;
     }
@@ -617,4 +622,4 @@ pub(crate) fn update_board_settings(svc: &TaskService, project_id: &str, patch: 
 
 #[cfg(test)]
 #[path = "write_tests.rs"]
-mod tests;
+pub(crate) mod tests;

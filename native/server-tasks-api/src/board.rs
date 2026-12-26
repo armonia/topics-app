@@ -322,6 +322,7 @@ fn create_card(call: &mut Call, board: &Board, project_id: &str) -> Routed {
             ("model", text_of("model")),
             ("topicsRouting", Some(json!(flag(&body, "topicsRouting")))),
             ("blockedByTaskId", text_of("blockedByTaskId")),
+            ("blockedByTaskIds", body.get("blockedByTaskIds").filter(|v| v.is_array()).cloned()),
             ("reuseBlockerContext", Some(json!(get("reuseBlockerContext") == &json!(true)))),
             ("machineId", machine),
             ("stayLocal", Some(json!(get("stayLocal") == &json!(true)))),

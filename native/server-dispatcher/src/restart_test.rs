@@ -298,3 +298,16 @@ fn the_empty_run_blocks_are_read_back_at_boot() {
     let _ = std::fs::remove_file(file);
     assert_eq!(read.as_deref(), Some("no tools here"));
 }
+
+#[test]
+fn a_card_the_chain_check_frees_is_queued_by_the_periodic_pass() {
+    let fake = Fake::new();
+    fake.add_card("freed", "p", json!({}));
+    let card = fake.card("freed");
+    *fake.other::<crate::fake::FakeRules>().0.lock().unwrap_or_else(PoisonError::into_inner) =
+        Some(Arc::new(move |name, _| (name == "chainHeal").then(|| json!({ "enterTodo": [card.clone()], "changed": [] }))));
+    with_engine(fake, |engine, fake| async move {
+        engine.reconcile(false).await;
+        assert_eq!(fake.card("freed")["dispatchState"], "queued");
+    });
+}

@@ -81,6 +81,21 @@ pub(crate) fn resolve(call: &mut Call, path: &str) -> Result<Resolved, PortError
                 Err(conflict) => return Ok(Resolved::Refused(conflict)),
             }
         }
+        // The list of blockers names cards too.
+        if let Some(list) = body.get("blockedByTaskIds").and_then(Value::as_array).cloned() {
+            let mut named = Vec::with_capacity(list.len());
+            for entry in list {
+                let Some(value) = entry.as_str().map(js_trim).filter(|v| !v.is_empty()) else {
+                    named.push(entry);
+                    continue;
+                };
+                match hit(call, value, scope.as_deref())? {
+                    Ok(id) => named.push(Value::from(id)),
+                    Err(conflict) => return Ok(Resolved::Refused(conflict)),
+                }
+            }
+            body["blockedByTaskIds"] = Value::from(named);
+        }
     }
     call.set_body(body);
     Ok(Resolved::Path(resolved))

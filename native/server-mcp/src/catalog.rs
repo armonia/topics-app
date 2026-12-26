@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 pub struct Catalog {
     pub tools: Vec<Value>,
@@ -20,6 +20,7 @@ pub fn catalog() -> &'static Catalog {
     CATALOG.get_or_init(|| {
         // Built into the binary and checked by the tests: it always parses.
         let mut raw: Value = serde_json::from_str(include_str!("catalog.json")).unwrap_or_default();
+        add_blocker_list(&mut raw["tools"]);
         let strings = |v: Value| v.as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();
         Catalog {
             tools: raw["tools"].take().as_array().cloned().unwrap_or_default(),
@@ -34,6 +35,19 @@ pub fn catalog() -> &'static Catalog {
             read_only_endpoints: strings(raw["readOnlyBrowserEndpoints"].take()),
         }
     })
+}
+
+/// The one argument the Rust board has and Bun's list does not: several blockers.
+fn add_blocker_list(tools: &mut Value) {
+    for tool in tools.as_array_mut().into_iter().flatten() {
+        if matches!(tool["name"].as_str(), Some("create_task" | "update_task")) {
+            tool["inputSchema"]["properties"]["blockedByTaskIds"] = json!({
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "Every card this one waits for: it starts only when all are done. Replaces blocked_by_task_id; [] clears.",
+            });
+        }
+    }
 }
 
 /// Never offered to a dispatched board agent.

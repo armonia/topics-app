@@ -90,6 +90,7 @@ ports! {
     /// `JSON.stringify(svc.list(input).map(toProjectListTask))`, as a string.
     fn svc_project_list_json(input);
     fn svc_count_done(input);
+    fn svc_chain_check();
     fn svc_create(input);
     fn svc_update(input);
     fn svc_add_comment(input);

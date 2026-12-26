@@ -13,6 +13,7 @@ use crate::pure::comment_author::recorded_actor;
 use crate::pure::js_text;
 use crate::service::core::*;
 use crate::service::comments;
+use crate::service::deps;
 
 /// `STAGE_CI` of `shared/workflow.ts`, the one column that is not a status.
 const STAGE_CI: &str = "ci";
@@ -499,12 +500,15 @@ pub(crate) fn update(svc: &TaskService, args: &UpdateArgs) -> Result<Task> {
         sets.raw("overflow_skip_machine", &part("machineId"));
         sets.raw("overflow_skip_until", &part("until"));
     }
-    if let Some(v) = &patch.blocked_by_task_id {
-        let blocker = v.as_deref().filter(|b| !b.is_empty());
-        if let Some(blocker) = blocker {
-            assert_blocker_valid(svc, task_id, blocker)?;
-        }
-        sets.put("blocked_by_task_id", sql_text(blocker));
+    // A single id replaces the whole list, as it always did.
+    let blockers: Option<Vec<String>> = match (&patch.blocked_by_task_ids, &patch.blocked_by_task_id) {
+        (Some(list), _) => Some(deps::clean_list(list)),
+        (None, Some(one)) => Some(one.iter().filter(|b| !b.is_empty()).cloned().collect()),
+        (None, None) => None,
+    };
+    if let Some(list) = &blockers {
+        deps::assert_blockers_valid(svc, task_id, list)?;
+        sets.put("blocked_by_task_id", sql_text(list.first()));
     }
     let new_parent = patch.parent_task_id.clone().flatten().filter(|p| !p.is_empty());
     if patch.parent_task_id.is_some() {
@@ -694,6 +698,12 @@ pub(crate) fn update(svc: &TaskService, args: &UpdateArgs) -> Result<Task> {
         &format!("UPDATE tasks SET {} WHERE id = ?", assignments.join(", ")),
         params_from_iter(sets.values.iter().map(|v| v as &dyn ToSql)),
     )?;
+    if let Some(list) = &blockers {
+        deps::set_extra_blockers(svc, task_id, list)?;
+    }
+    if to == Some("todo") {
+        deps::assign_agent_in_todo(svc, task_id)?;
+    }
 
     // A permanent pin says why on the thread.
     if patch.stay_local == Some(true) && patch.stay_local_until.is_none() && by != "dispatcher" {
