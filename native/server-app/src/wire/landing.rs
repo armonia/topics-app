@@ -80,6 +80,7 @@ use crate::App;
 
 mod capture;
 mod checks;
+mod doors;
 mod flow;
 mod github;
 mod live;

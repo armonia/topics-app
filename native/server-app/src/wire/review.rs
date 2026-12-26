@@ -790,6 +790,7 @@ macro_rules! asynk {
 // Declared here: they use `reshape!` and `asynk!`.
 mod brakes;
 mod ci_run;
+pub(crate) mod reconciler_reviews;
 mod rounds;
 pub(crate) use rounds::bounces_of;
 
@@ -1888,6 +1889,7 @@ fn chat_preview_cap(forced: Option<&str>) -> usize {
 }
 
 pub fn install(app: &Arc<App>) {
+    app.services.put(Arc::new(reconciler_reviews::TopicsReviews::new(app)));
     let host = ReviewHost::new(app);
     app.services.put(Arc::new(host.clone()));
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get());

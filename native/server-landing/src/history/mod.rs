@@ -1,6 +1,7 @@
 //! What a delivery is, whether it reached main, and the protections of a land
 //! that read or move git history.
 
+pub mod carried;
 pub mod delivery_branch_ref;
 pub mod delivery_conflict_gate;
 pub mod delivery_ref_keep;
