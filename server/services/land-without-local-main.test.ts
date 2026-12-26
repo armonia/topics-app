@@ -4,7 +4,7 @@
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { createTaskAutoMerge, landFallout } from "./task-automerge";
 import { landedRefSync } from "./integration-branch";
-import { mkdtempSync, rmSync, writeFileSync } from "fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
@@ -69,6 +69,8 @@ describe("land in a checkout with only origin/main", () => {
     // The waiting code is the one the route leaves the card where it is for.
     expect(res.code).toBe("pull-request-waiting-ci");
     expect(res.reason).toContain("origin/main");
+    // This repo has no merge script, so none is named.
+    expect(res.reason).not.toContain("unisci-se-verde");
     expect(localMain()).toBe("");
     expect(git(bare, "rev-parse", "main")).toBe(originTip);
     expect(git(clone, "rev-parse", "origin/main")).toBe(originTip);
@@ -79,25 +81,32 @@ describe("land in a checkout with only origin/main", () => {
     const res = await land();
     expect(res.status).toBe("nothing");
     expect(localMain()).toBe("");
+    // The confirmation the route asks for must have a ref to read.
+    expect(landedRefSync(clone)).toBe("origin/main");
   });
 
-  test("GitHub merging the pull request lands the card without creating a local main", async () => {
-    let landedIn = "";
+  test("the board never asks GitHub to merge: the repo merges by its own procedure", async () => {
+    // `work` sits on origin/main: the repo's merge script reaches main from there.
+    mkdirSync(join(clone, "scripts"));
+    commit(clone, "scripts/unisci-se-verde.sh");
+    git(clone, "push", "-q", "origin", "work:main");
+    const originTip = git(bare, "rev-parse", "main");
+    let asked = 0;
     const res = await createTaskAutoMerge({
       resolveTaskMerge: () => ({ repoPath: clone, branch: "topics/card", defaultBranch: "main" }),
-      landViaPullRequest: async ({ cwd, expectedHead }) => {
-        git(cwd, "push", "-q", "origin", `${expectedHead}:main`);
-        git(cwd, "fetch", "-q", "origin", "main");
-        git(cwd, "merge", "-q", "--ff-only", expectedHead);
-        landedIn = cwd;
+      landViaPullRequest: async ({ expectedHead }) => {
+        asked++;
         return { status: "merged", commit: expectedHead };
       },
     }).tryMerge("t1", "card work");
-    expect(res.status).toBe("merged");
-    expect(landedIn).not.toBe(clone);
+    expect(asked).toBe(0);
+    expect(res.status).toBe("skipped");
+    if (res.status !== "skipped") return;
+    expect(res.code).toBe("pull-request-waiting-ci");
+    expect(res.reason).toContain("scripts/unisci-se-verde.sh");
+    expect(git(bare, "rev-parse", "main")).toBe(originTip);
+    expect(git(clone, "rev-parse", "origin/main")).toBe(originTip);
     expect(localMain()).toBe("");
-    // The confirmation the route asks for must have a ref to read.
-    expect(landedRefSync(clone)).toBe("origin/main");
   });
 
   test("a card branch that is really gone is still branch-missing, measured against origin/main", async () => {

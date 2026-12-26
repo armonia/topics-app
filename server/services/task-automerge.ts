@@ -1849,7 +1849,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
             };
           }
         }
-        // With no local main only the pull request merges, and it merges the head GitHub
+        // With no local main the pull request is merged outside the board, on the head GitHub
         // has: a realign commit made here would never reach it.
         const realign = hasLocalMain ? await realignOnMain() : null;
         if (realign) return realign;
@@ -2056,8 +2056,18 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
           | { ok: false; reason: string; waiting?: boolean; note?: string; code?: LandSkipCode };
         async function mergeBranchHere(cwd: string): Promise<{ ok: true; viaPr?: boolean } | MergeRefusal> {
           const tip = pinnedSha ?? (await runGit(cwd, ["rev-parse", "--verify", `${branch}^{commit}`])).stdout.trim();
-          /** Why GitHub did not merge a pull request, said when there is no local merge to fall back on. */
-          let prMiss = "nessuna pull request del ramo che GitHub possa unire così com'è";
+          // No local main: the repo merges by its own procedure, which may check more than GitHub
+          // does, so the board merges nothing, here or on GitHub. The card waits.
+          if (!hasLocalMain) {
+            const script = "scripts/unisci-se-verde.sh";
+            const hasScript = (await runGit(cwd, ["cat-file", "-e", `${base}:${script}`])).code === 0;
+            return {
+              ok: false, waiting: true,
+              reason: `il checkout non ha '${defaultBranch}' in locale e '${branch}' porta commit che non sono su '${base}': ` +
+                `la board non unisce. Unisci la sua pull request con la procedura del repo${hasScript ? ` (${script})` : ""}, ` +
+                "poi premi di nuovo «Landa su main»",
+            };
+          }
           if (tip) {
             // GitHub writes this merge commit, so the repo's pre-push never sees it: ask the hook first.
             const refused = await mergeMessageRefused(cwd, tip, mergeMsg).catch(() => true);
@@ -2092,19 +2102,9 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
               if (viaPr.noLocalMerge) return { ok: false, reason: viaPr.reason, ...(viaPr.ownRed ? { code: "merge-group-red" as const } : {}) };
               // Only a real conflict reported by GitHub stops the land; any other refusal (a repo setting, gh answering oddly) falls back to the local merge.
               if (GITHUB_CONFLICT.test(viaPr.reason)) return { ok: false, reason: viaPr.reason };
-              prMiss = viaPr.reason.slice(0, 200);
               realigned = `GitHub did not take the pull request (${viaPr.reason.slice(0, 200)}), so the land merged locally and main will rerun the CI`;
             }
             // "no-pr", "head-differs", "base-differs", "main-ahead" or a refusal: nothing GitHub can merge as is, fall through to the local merge.
-          }
-          // No local main: this repo is not merged here, and creating the branch to merge
-          // onto it would publish nothing. The card waits for its pull request.
-          if (!hasLocalMain) {
-            return {
-              ok: false, waiting: true,
-              reason: `il checkout non ha '${defaultBranch}' in locale e '${branch}' porta commit che non sono su '${base}' (${prMiss}): ` +
-                "si unisce solo dalla sua pull request. Uniscila, poi premi di nuovo «Landa su main»",
-            };
           }
           const merge = await runGit(cwd, ["merge", "--no-ff", "-m", mergeMsg, mergeRef()]);
           if (merge.code === 0) return { ok: true };
