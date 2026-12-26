@@ -19,6 +19,7 @@ import {
   type Corpus,
   type RouteKey,
 } from "./check-route-latency";
+import { relativeVerdict, type PairedPass } from "./route-latency-base";
 import { readRouteFault, applyRouteFault, currentRouteFault, setRouteFault } from "../server/lib/route-fault";
 import { baselineEnvKey, baselineCandidates, pickBaselinePath } from "./route-latency-baseline-pick";
 
@@ -154,6 +155,69 @@ describe("regressions", () => {
     const said = regressions(at({ topics: 900 }), quoted);
     expect(said).toHaveLength(1);
     expect(said[0]).toContain("non puo' giudicare");
+  });
+});
+
+describe("judged against the base in the same run", () => {
+  const verdict = (...passes: PairedPass<RouteKey>[]) => relativeVerdict(ROUTE_KEYS, passes);
+  /** A runner `speed` times slower than the reference: every route stretches together. */
+  const onRunner = (speed: number, extra: Partial<Record<RouteKey, number>> = {}): Record<RouteKey, number> =>
+    Object.fromEntries(
+      ROUTE_KEYS.map((k) => [k, baseline.routes[k].median_ms * speed + (extra[k] ?? 0)]),
+    ) as Record<RouteKey, number>;
+  const pair = (speed: number, extra: Partial<Record<RouteKey, number>> = {}): PairedPass<RouteKey> => ({
+    base: onRunner(speed),
+    head: onRunner(speed, extra),
+  });
+
+  const settled = { red: [], open: [] };
+
+  test("the same commit is green on a fast runner and on a slow one", () => {
+    // all_boards_tasks read 3.53 and 6.09 ms on the same head: a fixed ceiling split them.
+    for (const speed of [0.85, 1, 1.86]) expect(verdict(pair(speed), pair(speed))).toEqual(settled);
+  });
+
+  test("a fake delay in HEAD is red on a fast runner and on a slow one", () => {
+    for (const speed of [0.85, 1.86]) {
+      const slow = pair(speed, { all_boards_tasks: 40 });
+      const { red, open } = verdict(slow, slow, slow);
+      expect(red).toHaveLength(1);
+      expect(red[0]).toStartWith("all_boards_tasks:");
+      expect(open).toEqual([]);
+    }
+  });
+
+  test("two slow pairs ask for a third before saying red", () => {
+    const slow = pair(1, { all_boards_tasks: 40 });
+    expect(verdict(slow, slow)).toEqual({ red: [], open: ["all_boards_tasks"] });
+  });
+
+  test("one disturbed base pass does not acquit a slow route", () => {
+    const slow = pair(1, { all_boards_tasks: 4 });
+    const stalledBase: PairedPass<RouteKey> = { base: onRunner(1, { all_boards_tasks: 3 }), head: slow.head };
+    expect(verdict(slow, slow, stalledBase)).toEqual({ red: [], open: ["all_boards_tasks"] });
+    expect(verdict(slow, slow, stalledBase, slow).red).toHaveLength(1);
+  });
+
+  test("one disturbed HEAD pass does not accuse: two pairs in line settle it", () => {
+    const slow = pair(1, { all_boards_tasks: 40 });
+    expect(verdict(slow, pair(1))).toEqual({ red: [], open: ["all_boards_tasks"] });
+    expect(verdict(slow, pair(1), pair(1))).toEqual(settled);
+  });
+
+  test("a small route is not slow for a few tenths of a millisecond", () => {
+    const jitter = pair(1, { dispatch_capacity: 0.35 });
+    expect(verdict(jitter, jitter)).toEqual(settled);
+  });
+
+  test("a route that was not measured is slow, not skipped", () => {
+    const hole = pair(1);
+    delete (hole.head as Partial<Record<RouteKey, number>>).files;
+    expect(verdict(hole, hole, hole).red).toHaveLength(1);
+  });
+
+  test("no pass at all does not certify a green", () => {
+    expect(() => verdict()).toThrow();
   });
 });
 
