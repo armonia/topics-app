@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use crate::api::Worktree;
 use crate::branches::ProjectRow;
-use crate::cleanup::{BranchState, FolderBranch, GcSettings, Mode, NewRow, OwnedRoots, ProcessRead, TaskStatus};
+use crate::cleanup::{BranchState, FolderBranch, GcSettings, Mode, NewRow, OwnedRoots, ProcessRead, TaskStatus, TrashDoor};
 
 /// Needed by [`crate::git`].
 pub trait GitPorts: Send + Sync {
@@ -206,6 +206,8 @@ pub trait CleanupPorts: Send + Sync {
     fn own_ignored(&self, wt: &GcWorktree) -> Result<Option<String>, String>;
     fn note_on_task(&self, task_id: &str, message: &str, kind: NoteKind);
     fn stamp_delivery_branch(&self, task_id: &str, branch: &str) -> Result<(), String>;
+    /// False in `saved`: a kept worktree stays whole.
+    fn can_slim(&self) -> bool;
     /// Bytes given back.
     fn slim(&self, wt: &GcWorktree) -> Result<u64, String>;
     fn can_commit_residue(&self) -> bool;
@@ -316,10 +318,28 @@ pub trait RunnerPorts: Send + Sync {
     /// Creates a `ready` row and answers its id.
     fn register_row(&self, row: &NewRow) -> Result<String, String>;
     fn names_of_project(&self, project_id: &str) -> Result<Vec<String>, String>;
-    /// The manager asks `held_now` again inside its queue, where a removal can wait.
-    fn delete_worktree(&self, id: &str, delete_branch: bool, include_foreign: bool, held_now: &dyn Fn() -> Option<String>) -> Result<bool, String>;
+    /// The manager asks `held_now` again inside its queue, where a removal can
+    /// wait; `take` is the gate taking the folder itself (`null`: it is gone,
+    /// else why it stayed).
+    fn delete_worktree(
+        &self,
+        id: &str,
+        delete_branch: bool,
+        include_foreign: bool,
+        held_now: &dyn Fn() -> Option<String>,
+        take: Option<&dyn Fn() -> Option<String>>,
+    ) -> Result<bool, String>;
     /// Where every process of the machine works.
     fn read_processes(&self) -> ProcessRead;
+    /// The same, with every file a process holds open (`read_open_paths`).
+    fn read_open_paths(&self) -> ProcessRead;
+    /// `None`: this system has no Trash, and no folder goes.
+    fn trash(&self) -> Option<TrashDoor>;
+    /// Where the cleanup leaves its reports and the trace of what it removes;
+    /// `None`: nowhere.
+    fn report_dir(&self) -> Option<PathBuf>;
+    /// Tells the person, once, what the cleanup will take from the next round.
+    fn announce(&self, paths: &[String]);
     fn is_materialising(&self, id: &str) -> bool;
     fn roots(&self) -> Option<OwnedRoots>;
     fn external_active(&self, path: &str) -> bool;

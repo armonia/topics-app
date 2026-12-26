@@ -1,11 +1,15 @@
 //! `RunnerPorts` of the collector over this server.
 
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use serde_json::json;
+use topics_server_attention::api::{system_subject, AttentionStore};
 use topics_server_core::js;
+use topics_server_dispatcher::api::Dispatch;
+use topics_server_dispatcher::engine::Handle;
 use topics_server_core::rusqlite::{self, OptionalExtension};
+use topics_server_db::{notification_log::update_notification_by_dedupe_key, SystemEnv};
 use topics_server_tasks::{AddCommentArgs, TaskService};
 use topics_server_worktrees::api::{
     self as wt, GcSettings, NewRow, NewWorktree, OwnedRoots, WorktreeManager, WorktreePatch,
@@ -41,6 +45,24 @@ fn transcript_mtime(home: &Path, session: &str) -> Option<i64> {
 impl Collector {
     fn manager(&self) -> Result<Arc<WorktreeManager>, String> {
         self.0.find::<WorktreeManager>().ok_or_else(|| "not wired: server-worktrees::WorktreeManager".into())
+    }
+
+    /// `recordSystemNotice`: one row per cause and cycle. False when it was not written.
+    fn system_notice(&self, notice: &wt::Notice) -> bool {
+        let dedupe = format!("system:{}:{}", notice.key, notice.cycle);
+        let (title, body, key) = (notice.title.clone(), notice.body.clone(), dedupe.clone());
+        let rewritten = self
+            .0
+            .block_on(self.0.db.write(move |c| Ok(update_notification_by_dedupe_key(c, &SystemEnv, &key, &title, Some(&body)))))
+            .unwrap_or(false);
+        if rewritten {
+            return true;
+        }
+        let Some(store) = self.0.find::<Mutex<AttentionStore>>() else { return false };
+        let row = json!({ "kind": "system", "title": notice.title, "body": notice.body, "targetKind": null, "targetId": null,
+            "groupKey": system_subject(notice.key), "dedupeKey": dedupe, "source": "push" });
+        let written = store.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).record_history_row(&row);
+        written.is_some()
     }
 
     /// One write on a card, then the card as it is now to the open boards.
@@ -116,12 +138,43 @@ impl RunnerPorts for Collector {
     fn names_of_project(&self, project_id: &str) -> Result<Vec<String>, String> {
         self.manager()?.store.names_for_project(project_id).map(|names| names.into_iter().collect()).map_err(|e| e.to_string())
     }
-    fn delete_worktree(&self, id: &str, delete_branch: bool, include_foreign: bool, held_now: &dyn Fn() -> Option<String>) -> Result<bool, String> {
+    fn delete_worktree(
+        &self,
+        id: &str,
+        delete_branch: bool,
+        include_foreign: bool,
+        held_now: &dyn Fn() -> Option<String>,
+        take: Option<&dyn Fn() -> Option<String>>,
+    ) -> Result<bool, String> {
         let options = wt::DeleteWorktree { delete_branch: Some(delete_branch), include_foreign, discard: false };
-        self.manager()?.delete_unless_held(id, options, held_now).map_err(|e| e.to_string())
+        self.manager()?.delete_unless_held(id, options, held_now, take).map_err(|e| e.to_string())
     }
     fn read_processes(&self) -> wt::ProcessRead {
         wt::read_process_cwds()
+    }
+    fn read_open_paths(&self) -> wt::ProcessRead {
+        wt::read_open_paths()
+    }
+    fn trash(&self) -> Option<wt::TrashDoor> {
+        super::gate::trash_door()
+    }
+    fn report_dir(&self) -> Option<std::path::PathBuf> {
+        Some(super::gate::report_dir())
+    }
+    fn announce(&self, paths: &[String]) {
+        // The e2e server never tells, so it never gets past the first round.
+        if std::env::var("TOPICS_E2E").is_ok_and(|v| v == "1") {
+            return;
+        }
+        let dir = super::gate::report_dir();
+        let language = self.0.settings().output_language;
+        wt::announce_cleanup(paths, &wt::Announce {
+            dir: &dir,
+            language: language.as_deref(),
+            trash: super::gate::trash_door().is_some(),
+            notify: &|notice| self.system_notice(notice),
+            now_ms: js::now_ms(),
+        });
     }
     fn is_materialising(&self, id: &str) -> bool {
         self.manager().map_or(true, |m| m.is_materialising(id))
@@ -143,10 +196,13 @@ impl RunnerPorts for Collector {
     fn chat_active(&self, session_key: &str) -> bool {
         self.0.chat_active(session_key)
     }
-    /// Only the dispatcher knows its turns, and there is none: every card is
-    /// taken as having one.
-    fn is_in_flight(&self, _task_id: &str) -> bool {
-        true
+    /// Only the dispatcher knows its turns: with none, or with one that no
+    /// longer answers, every card is taken as having one.
+    fn is_in_flight(&self, task_id: &str) -> bool {
+        match self.0.find::<Handle>() {
+            Some(dispatcher) => dispatcher.call(|_| ()).is_none() || dispatcher.is_in_flight(task_id),
+            None => true,
+        }
     }
     fn checkout_of_task(&self, task_id: &str) -> Option<TaskCheckout> {
         self.0

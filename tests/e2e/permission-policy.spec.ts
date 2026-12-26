@@ -25,9 +25,12 @@ async function proofShots(page: Page, name: string, ready?: Locator) {
   for (const width of PROOF_WIDTHS) {
     await page.setViewportSize({ width, height: 900 });
     // The surface must be in the frame at THIS width before the shot, never skeletons from the resize.
+    // A new width can replace the node between finding it and scrolling to it: find it again.
     if (ready) {
-      await ready.scrollIntoViewIfNeeded();
-      await expect(ready).toBeVisible();
+      await expect(async () => {
+        await ready.scrollIntoViewIfNeeded({ timeout: 2_000 });
+        await expect(ready).toBeVisible({ timeout: 2_000 });
+      }).toPass({ timeout: 15_000 });
     }
     await page.screenshot({ path: `${SHOTS}/${name}-${width}.png` });
   }

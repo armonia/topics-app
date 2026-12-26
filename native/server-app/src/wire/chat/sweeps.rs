@@ -1,6 +1,7 @@
 //! Two sweeps on a timer: the chats that said they are done are archived, and
 //! the idle checkouts of native chats are removed.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -14,19 +15,21 @@ use topics_server_chat::external::finished_session_archive::{
 };
 use topics_server_chat::ports::{Checkouts, GitOut};
 use topics_server_chat::resume::native_chat_lock::NativeChatLocks;
-use topics_server_chat::resume::native_chat_sweep::{NativeChatSweeper, SweepOptions, NATIVE_CHAT_SWEEP_EVERY_MS};
+use topics_server_chat::resume::native_chat_sweep::{NativeChatSweeper, SweepGate, SweepOptions, NATIVE_CHAT_SWEEP_EVERY_MS};
 use topics_server_core::js::now_ms;
 use topics_server_core::rusqlite::{Connection, OptionalExtension};
 use topics_server_prompt::service::PromptService;
 use topics_server_providers::registry::Registry;
 use topics_server_shared::services::app_settings::get_app_settings;
 use topics_server_shared::shared::direct_endpoints::is_direct_provider_name;
+use topics_server_worktrees::api as wt;
 
 use super::git::{read_git, Changes};
 use super::ports::Role;
 use super::resume::open_connection;
 use super::route;
 use super::state::lock;
+use crate::wire::worktrees::cleanup_gate;
 use crate::App;
 use topics_server_chat::ports::ResumeRole;
 
@@ -198,6 +201,7 @@ pub(super) fn start(app: Arc<App>, handle: Handle) {
     }
     std::thread::spawn(move || {
         let sweeper = NativeChatSweeper::new(NATIVE_CHAT_SWEEP_EVERY_MS);
+        let gate = Arc::new(NativeChatGate(cleanup_gate(&app.ctx.db, wt::CleanupRoad::NativeChat)));
         std::thread::sleep(CHECKOUTS_FIRST_AFTER);
         loop {
             let locks = app.services.get::<NativeChatLocks>();
@@ -205,7 +209,9 @@ pub(super) fn start(app: Arc<App>, handle: Handle) {
                 Ok(db) => {
                     let folders = Folders { scratch: scratch_dir(&db) };
                     let live = || busy_sessions(&app);
-                    if let Some(report) = sweeper.maybe_sweep(&folders, &locks, &live, SweepOptions { list_only: Arc::new(lists_only(&app)), ..SweepOptions::default() }) {
+                    let listed = gate.clone();
+                    let options = SweepOptions { list_only: Arc::new(move || listed.0.list_only()), gate: Some(gate.clone()), ..SweepOptions::default() };
+                    if let Some(report) = sweeper.maybe_sweep(&folders, &locks, &live, options) {
                         eprintln!("[native-chat-sweep] {report:?}");
                     }
                 }
@@ -216,14 +222,37 @@ pub(super) fn start(app: Arc<App>, handle: Handle) {
     });
 }
 
-/// `resolveWorktreeGcMode() === "list"`, read again at every question. A failed
-/// read is not "never set": the environment does not decide then.
-fn lists_only(app: &Arc<App>) -> impl Fn() -> bool + Send + Sync {
-    use topics_server_worktrees::api::{resolve_worktree_gc_mode, GcMode};
-    let db = app.ctx.db.clone();
-    move || {
-        let stored = db.read_blocking(|c| Ok(get_app_settings(c))).map_or(Some("list".to_owned()), |s| s.worktree_gc_mode);
-        resolve_worktree_gc_mode(stored.as_deref(), &|name| std::env::var(name).ok()) == GcMode::List
+/// The native-chat road's gate: the mode in force, the rule and the Trash.
+struct NativeChatGate(wt::CleanupGate);
+
+impl NativeChatGate {
+    fn folder(path: &Path, repo: &Path, branch: Option<&str>) -> wt::CleanupFolder {
+        let text = |p: &Path| p.to_string_lossy().into_owned();
+        wt::CleanupFolder { path: text(path), repo: text(repo), branch: branch.map(str::to_owned), id: None }
+    }
+}
+
+impl SweepGate for NativeChatGate {
+    fn begin(&self) {
+        self.0.begin();
+    }
+    fn unsaved(&self, path: &Path, repo: &Path, branch: Option<&str>) -> Option<String> {
+        self.0.unsaved(&Self::folder(path, repo, branch), false)
+    }
+    fn remove(&self, path: &Path, repo: &Path, branch: Option<&str>) -> Option<String> {
+        self.0.remove(&Self::folder(path, repo, branch))
+    }
+    fn report(&self, kept: &[(PathBuf, Cow<'static, str>)]) {
+        let mut reasons: Vec<(String, usize)> = Vec::new();
+        for (_, why) in kept {
+            match reasons.iter_mut().find(|(known, _)| known == why) {
+                Some(entry) => entry.1 += 1,
+                None => reasons.push((why.to_string(), 1)),
+            }
+        }
+        let folders: Vec<wt::KeptFolder> =
+            kept.iter().map(|(path, why)| wt::KeptFolder { path: path.to_string_lossy().into_owned(), reason: why.to_string() }).collect();
+        self.0.report(&reasons, &folders);
     }
 }
 

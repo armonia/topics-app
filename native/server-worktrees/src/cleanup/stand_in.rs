@@ -3,11 +3,12 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use serde::Deserialize;
 
 use super::decide::TaskStatus;
+use super::gate::TrashDoor;
 use super::junk::real_dirt_paths;
 use super::passes::GcSettings;
 use super::root::OwnedRoots;
@@ -115,6 +116,17 @@ pub struct ScriptedHost {
     /// Why they cannot be read.
     #[serde(default)]
     pub processes_unread: Option<String>,
+    /// The Trash: a folder to move into. `None`: the system has none.
+    #[serde(default)]
+    pub trash: Option<String>,
+    /// A removal is only written in `acts`: the gate is not asked to take the folder.
+    #[serde(default)]
+    pub folders_stay: bool,
+    /// The Trash refuses with this.
+    #[serde(default)]
+    pub trash_refuses: Option<String>,
+    #[serde(default)]
+    pub report_dir: Option<String>,
     #[serde(skip)]
     pub acts: Mutex<Vec<String>>,
 }
@@ -150,13 +162,50 @@ impl RunnerPorts for ScriptedHost {
         let all = || self.processes.iter().map(|(command, cwd)| ProcessCwd { command: command.clone(), cwd: cwd.clone() }).collect();
         self.processes_unread.clone().map_or_else(|| Ok(all()), Err)
     }
-    fn delete_worktree(&self, id: &str, delete_branch: bool, include_foreign: bool, held_now: &dyn Fn() -> Option<String>) -> Result<bool, String> {
+    fn delete_worktree(
+        &self,
+        id: &str,
+        delete_branch: bool,
+        include_foreign: bool,
+        held_now: &dyn Fn() -> Option<String>,
+        take: Option<&dyn Fn() -> Option<String>>,
+    ) -> Result<bool, String> {
         if let Some(why) = held_now() {
             self.act(format!("held {id} {why}"));
             return Ok(false);
         }
         self.act(format!("delete {id} branch={delete_branch} foreign={include_foreign}"));
-        self.delete_error.clone().map_or(Ok(!self.delete_refused), Err)
+        if let Some(error) = &self.delete_error {
+            return Err(error.clone());
+        }
+        if self.delete_refused {
+            return Ok(false);
+        }
+        // The manager hands the gate a folder that is there, never one already gone.
+        let there = self.rows.iter().any(|row| row.id == id && Path::new(&row.abs_path).exists());
+        match take.filter(|_| there && !self.folders_stay).and_then(|take| take()) {
+            Some(why) => {
+                self.act(format!("stays {id} {why}"));
+                Ok(false)
+            }
+            None => Ok(true),
+        }
+    }
+    fn read_open_paths(&self) -> ProcessRead {
+        self.read_processes()
+    }
+    fn trash(&self) -> Option<TrashDoor> {
+        if let Some(why) = self.trash_refuses.clone() {
+            return Some(Arc::new(move |_: &Path| Err(why.clone())));
+        }
+        let into = PathBuf::from(self.trash.as_ref()?);
+        Some(Arc::new(move |path: &Path| topics_server_files::move_to_trash_dir(path, &into, false)))
+    }
+    fn report_dir(&self) -> Option<PathBuf> {
+        self.report_dir.as_ref().map(PathBuf::from)
+    }
+    fn announce(&self, paths: &[String]) {
+        self.act(format!("cleanup notice {}", serde_json::to_string(paths).unwrap_or_default()));
     }
     fn is_materialising(&self, id: &str) -> bool {
         self.materialising.iter().any(|m| m == id)

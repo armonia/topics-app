@@ -78,7 +78,7 @@ impl DispatcherHost {
 
     /// A card pinned to another computer while this process has no remote lane:
     /// launched here it would run where Bun never runs it.
-    fn waits_for_its_node(&self, card: &Task) -> bool {
+    pub(in crate::wire::dispatcher) fn waits_for_its_node(&self, card: &Task) -> bool {
         if self.node_ports().is_some() || text(card, "agentId").is_some() {
             return false;
         }
