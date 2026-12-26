@@ -8,6 +8,7 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
+use base64::Engine;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -157,6 +158,8 @@ pub struct AdminAnchor {
 }
 
 pub const NOT_CONFIRMED: &str = "the administrator prompt was not confirmed: the key is not registered";
+/// The start of the refusal where the prompt of this system cannot show the key.
+pub const CANNOT_SHOW: &str = "this system's administrator prompt cannot show the key";
 const NOBODY_TO_ASK: &str = "the key is kept where only an administrator can write, and nobody can be asked from here";
 
 /// Where the key sits on Linux: one file per user, in a folder of root.
@@ -187,7 +190,23 @@ fn process_names() -> Vec<String> {
         .collect()
 }
 
-/// The shell script `pkexec` runs, after refusing anything that could leave its quotes.
+/// Does the prompt of this `pkexec` show the command it runs? From polkit 123 on
+/// it does; before, it names the program alone ("0.105", "122").
+pub fn pkexec_shows_command(version_output: &str) -> bool {
+    version_output.split_whitespace().last().and_then(|v| v.parse::<u32>().ok()).is_some_and(|v| v >= 123)
+}
+
+/// What the person runs by hand where the prompt cannot show the key.
+pub fn linux_manual_install(path: &str, raw_key: &str) -> String {
+    format!(
+        "{CANNOT_SHOW}: check that the fingerprint is {} and run: sudo install -d -m 755 {LINUX_ANCHOR_DIR} && echo '{raw_key}' | sudo install -m 644 /dev/stdin {path}",
+        key_fingerprint(raw_key)
+    )
+}
+
+/// The shell script `pkexec` runs, after refusing anything that could leave its
+/// quotes. It opens with the key's fingerprint: the prompt shows the first 38
+/// bytes of `/bin/sh -c <script>` (`cmdline_short` in `pkexec.c`).
 pub fn linux_install_script(path: &str, raw_key: &str) -> Result<String, String> {
     let key_ok = !raw_key.is_empty() && raw_key.chars().all(|c| c.is_ascii_alphanumeric() || "+/=".contains(c));
     let Some((dir, _)) = path.rsplit_once('/').filter(|(dir, _)| !dir.is_empty()) else { return Err("unsafe key or path".into()) };
@@ -195,7 +214,8 @@ pub fn linux_install_script(path: &str, raw_key: &str) -> Result<String, String>
         return Err("unsafe key or path".into());
     }
     let tmp = format!("{path}.tmp");
-    let steps = format!("mkdir -p \"{dir}\" && chmod 755 \"{dir}\" && rm -f \"{tmp}\" && printf '%s\\n' '{raw_key}' > \"{tmp}\" && chown root:root \"{tmp}\" && chmod 644 \"{tmp}\" && mv -f \"{tmp}\" \"{path}\"");
+    let fingerprint = key_fingerprint(raw_key);
+    let steps = format!(": Topics {fingerprint}; mkdir -p \"{dir}\" && chmod 755 \"{dir}\" && rm -f \"{tmp}\" && printf '%s\\n' '{raw_key}' > \"{tmp}\" && chown root:root \"{tmp}\" && chmod 644 \"{tmp}\" && mv -f \"{tmp}\" \"{path}\"");
     Ok(format!("{steps} || {{ rm -f \"{tmp}\"; exit 1; }}"))
 }
 
@@ -226,6 +246,10 @@ fn linux_anchor() -> AdminAnchor {
     let prompt = Mutex::new(());
     let install = move |path: &Path, raw: &str| {
         let script = linux_install_script(&path.to_string_lossy(), raw)?;
+        let version = Command::new("/usr/bin/pkexec").arg("--version").stderr(Stdio::null()).output();
+        if !version.is_ok_and(|o| pkexec_shows_command(&String::from_utf8_lossy(&o.stdout))) {
+            return Err(linux_manual_install(&path.to_string_lossy(), raw));
+        }
         let mut command = Command::new("/usr/bin/pkexec");
         // No textual agent on a terminal nobody watches.
         command.args(["--disable-internal-agent", "/bin/sh", "-c", &script]);
@@ -252,14 +276,25 @@ pub fn windows_value_of(output: &str, name: &str) -> Option<String> {
     })
 }
 
-/// The PowerShell line that writes the value behind a UAC prompt.
+/// The PowerShell line that writes the value behind a UAC prompt. The UAC prompt
+/// cannot carry our text, so the elevated process asks again, naming the key, and
+/// writes only on a yes: no process of the user can click an elevated window.
 pub fn windows_install_script(name: &str, raw_key: &str) -> Result<String, String> {
     let ok = |text: &str, extra: &str| !text.is_empty() && text.chars().all(|c| c.is_ascii_alphanumeric() || extra.contains(c));
     if !ok(name, "-_") || !ok(raw_key, "+/=") {
         return Err("unsafe key or name".into());
     }
-    let add = format!("add {WINDOWS_ANCHOR_KEY} /v {name} /t REG_SZ /d {raw_key} /f /reg:64");
-    Ok(format!("$ErrorActionPreference='Stop'; $p = Start-Process -FilePath \"$env:SystemRoot\\System32\\reg.exe\" -ArgumentList '{add}' -Verb RunAs -WindowStyle Hidden -Wait -PassThru; exit $p.ExitCode"))
+    let question = admin_prompt_text(raw_key);
+    // No cmdlet and no environment variable: a process of the user can redirect both.
+    let elevated = format!(
+        "$ErrorActionPreference='Stop'; [void][Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms'); \
+         $owner = [Windows.Forms.Form]::new(); $owner.TopMost = $true; \
+         if ([Windows.Forms.MessageBox]::Show($owner, '{question}', 'Topics', 'OKCancel', 'Warning', 'Button2') -ne 'OK') {{ exit 1 }}; \
+         & ([Environment]::SystemDirectory + '\\reg.exe') add {WINDOWS_ANCHOR_KEY} /v {name} /t REG_SZ /d {raw_key} /f /reg:64; exit $LASTEXITCODE"
+    );
+    let utf16: Vec<u8> = elevated.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let encoded = base64::engine::general_purpose::STANDARD.encode(utf16);
+    Ok(format!("$ErrorActionPreference='Stop'; $p = Start-Process -FilePath \"$env:SystemRoot\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -ArgumentList '-NoProfile -STA -EncodedCommand {encoded}' -Verb RunAs -WindowStyle Hidden -Wait -PassThru; exit $p.ExitCode"))
 }
 
 fn windows_anchor() -> AdminAnchor {
@@ -328,10 +363,11 @@ impl PersonKeys {
         read_trimmed(&self.home_file()).filter(|raw| is_public_key(raw))
     }
 
-    /// A key sits in the home file and the administrator never confirmed it,
-    /// where they can be asked: it signs nothing, and nothing opens without it.
+    /// The person can be asked and the administrator has installed no key yet:
+    /// no key signs, and the mark alone opens nothing. The home file does not
+    /// matter, since any process of the user can write it or delete it.
     pub fn awaits_confirmation(&self) -> bool {
-        self.anchor.is_none() && self.admin.as_ref().is_some_and(|a| a.can_ask) && self.admin_key().is_none() && self.home_key().is_some()
+        self.anchor.is_none() && self.admin.as_ref().is_some_and(|a| a.can_ask) && self.admin_key().is_none()
     }
 
     fn home_file(&self) -> PathBuf {

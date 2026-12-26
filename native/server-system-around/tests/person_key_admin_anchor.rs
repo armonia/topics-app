@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 
 use base64::Engine;
 use topics_server_system_around::security::person_key::{
-    file_anchor, linux_can_ask, linux_install_script, windows_install_script, windows_value_name, windows_value_of, AdminAnchor, PersonKeys, NOT_CONFIRMED,
+    file_anchor, key_fingerprint, linux_can_ask, linux_install_script, linux_manual_install, pkexec_shows_command, windows_install_script, windows_value_name, windows_value_of, AdminAnchor, PersonKeys, CANNOT_SHOW, NOT_CONFIRMED,
 };
 
 fn key(seed: u8) -> String {
@@ -78,7 +78,10 @@ fn a_key_the_user_wrote_is_no_key_where_the_person_can_be_asked() {
 fn a_prompt_that_is_not_confirmed_registers_nothing() {
     let (anchor, _) = simulated(true, false);
     let keys = keys("refused", anchor);
+    // With no key in any file the mark alone is already not the person.
+    assert!(keys.awaits_confirmation());
     assert_eq!(keys.write(&key(2), false), Err(NOT_CONFIRMED.to_string()));
+    assert!(keys.awaits_confirmation());
     assert_eq!(keys.read(), None);
     assert!(!keys.home.join("person-key.pub").exists());
 }
@@ -129,10 +132,55 @@ fn the_install_scripts_take_nothing_that_leaves_their_quotes() {
     assert!(linux_install_script("/etc/$(id)/k", &key(7)).is_err());
 
     let windows = windows_install_script(&windows_value_name("Ada Lovelace"), &key(7)).unwrap();
-    assert!(windows.contains("-Verb RunAs") && windows.contains(r"HKLM\SOFTWARE\Topics /v person-key-Ada_Lovelace"));
+    assert!(windows.contains("-Verb RunAs") && elevated(&windows).contains(r"HKLM\SOFTWARE\Topics /v person-key-Ada_Lovelace"));
     assert!(windows_install_script("person-key-a", "a' -x '").is_err());
 
     let output = format!("\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Topics\r\n    person-key-ada    REG_SZ    {}\r\n", key(7));
     assert_eq!(windows_value_of(&output, "person-key-ada"), Some(key(7)));
     assert_eq!(windows_value_of(&output, "person-key-bob"), None);
+}
+
+/// What a polkit prompt shows of the command `pkexec` runs: `cmdline_short` of
+/// `pkexec.c` (polkit 124 and later), the first 38 bytes and the last 37.
+fn shown_by_pkexec(script: &str) -> String {
+    let line = format!("/bin/sh -c {script}");
+    if line.len() <= 80 {
+        return line;
+    }
+    format!("{} ... {}", &line[..38], &line[line.len() - 37..])
+}
+
+#[test]
+fn the_linux_prompt_shows_the_fingerprint_of_the_key() {
+    for path in ["/etc/topics/person-key-1000.pub", "/etc/topics/person-key-4294967294.pub"] {
+        let shown = shown_by_pkexec(&linux_install_script(path, &key(8)).unwrap());
+        assert!(shown.contains(&key_fingerprint(&key(8))), "{shown}");
+    }
+}
+
+/// The PowerShell that runs elevated: the `-EncodedCommand` of the launcher.
+fn elevated(launcher: &str) -> String {
+    let encoded = launcher.split("-EncodedCommand ").nth(1).and_then(|rest| rest.split('\'').next()).unwrap_or_default();
+    let bytes = base64::engine::general_purpose::STANDARD.decode(encoded).unwrap_or_default();
+    String::from_utf16_lossy(&bytes.chunks_exact(2).map(|p| u16::from_le_bytes([p[0], p[1]])).collect::<Vec<_>>())
+}
+
+#[test]
+fn the_windows_request_shows_the_fingerprint_before_it_writes() {
+    let script = elevated(&windows_install_script("person-key-ada", &key(8)).unwrap());
+    let (asked, written) = (script.find(&key_fingerprint(&key(8))), script.find("reg.exe"));
+    assert!(script.contains("MessageBox") && asked.is_some() && asked < written, "{script}");
+    assert!(script.contains("exit 1"), "a no writes nothing: {script}");
+}
+
+#[test]
+fn a_polkit_whose_prompt_hides_the_command_is_told_apart() {
+    for shows in ["pkexec version 123\n", "pkexec version 126\n"] {
+        assert!(pkexec_shows_command(shows), "{shows}");
+    }
+    for hides in ["pkexec version 0.105\n", "pkexec version 122\n", ""] {
+        assert!(!pkexec_shows_command(hides), "{hides}");
+    }
+    let by_hand = linux_manual_install("/etc/topics/person-key-1000.pub", &key(9));
+    assert!(by_hand.starts_with(CANNOT_SHOW) && by_hand.contains(&key_fingerprint(&key(9))), "{by_hand}");
 }
