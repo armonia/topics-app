@@ -11,9 +11,9 @@ import { CI_E2E_DEADLINE_MS } from "./ci-evidence";
 import { judgeRollup } from "./pr-checks-reread";
 import { sameCommit } from "./reconciler/decide";
 import type { ReviewCi } from "./reconciler/types";
+import { SCHEDULED_BOUNCE_NOTE } from "./red-bounce";
 
 export type { ReviewCi };
-import { SCHEDULED_BOUNCE_NOTE } from "./red-bounce";
 
 /** A workflow that has not reported a single check by now did not start. */
 export const REVIEW_CI_NEVER_STARTED_MS = 15 * 60_000;
