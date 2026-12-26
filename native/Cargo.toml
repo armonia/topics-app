@@ -12,6 +12,7 @@ crate-type = ["cdylib"]
 [dependencies]
 napi = { version = "3.14.2", default-features = false, features = ["napi8"] }
 napi-derive = "3.6.9"
+topics-disk = { path = "disk" }
 gix = { version = "0.89.0", default-features = false, features = ["blob-diff", "revision", "sha1", "sha256", "status"] }
 ignore = "0.4.24"
 time = { version = "0.3.44", features = ["formatting", "parsing"] }

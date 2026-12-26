@@ -700,6 +700,20 @@
         }
       },
       {
+        "name": "disk_usage",
+        "description": "What takes the disk space of this computer and of the paired ones: free space, size per use and folder, what is not measured, what grew in the last day and which project, card or chat wrote it, and what can be freed. Reads the last saved measure: use it before running du or any scan of your own. Changes nothing.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {}
+        },
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "list_processes",
         "description": "List processes started via run_script or run_command (running + recent) with status, processId, pid, exit code and any listening ports. Also lists the ports in use on this machine with the project holding each: read it before starting a server.",
         "inputSchema": {
@@ -3619,6 +3633,20 @@
         }
       },
       {
+        "name": "disk_usage",
+        "description": "What takes the disk space of this computer and of the paired ones: free space, size per use and folder, what is not measured, what grew in the last day and which project, card or chat wrote it, and what can be freed. Reads the last saved measure: use it before running du or any scan of your own. Changes nothing.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {}
+        },
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "list_processes",
         "description": "List processes started via run_script or run_command (running + recent) with status, processId, pid, exit code and any listening ports. Also lists the ports in use on this machine with the project holding each: read it before starting a server.",
         "inputSchema": {
@@ -6529,6 +6557,20 @@
         }
       },
       {
+        "name": "disk_usage",
+        "description": "What takes the disk space of this computer and of the paired ones: free space, size per use and folder, what is not measured, what grew in the last day and which project, card or chat wrote it, and what can be freed. Reads the last saved measure: use it before running du or any scan of your own. Changes nothing.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {}
+        },
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "list_processes",
         "description": "List processes started via run_script or run_command (running + recent) with status, processId, pid, exit code and any listening ports. Also lists the ports in use on this machine with the project holding each: read it before starting a server.",
         "inputSchema": {
@@ -8912,6 +8954,20 @@
           "readOnlyHint": false,
           "destructiveHint": false,
           "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "disk_usage",
+        "description": "What takes the disk space of this computer and of the paired ones: free space, size per use and folder, what is not measured, what grew in the last day and which project, card or chat wrote it, and what can be freed. Reads the last saved measure: use it before running du or any scan of your own. Changes nothing.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {}
+        },
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
           "openWorldHint": false
         }
       },
@@ -11341,6 +11397,20 @@
         }
       },
       {
+        "name": "disk_usage",
+        "description": "What takes the disk space of this computer and of the paired ones: free space, size per use and folder, what is not measured, what grew in the last day and which project, card or chat wrote it, and what can be freed. Reads the last saved measure: use it before running du or any scan of your own. Changes nothing.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {}
+        },
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "list_processes",
         "description": "List processes started via run_script or run_command (running + recent) with status, processId, pid, exit code and any listening ports. Also lists the ports in use on this machine with the project holding each: read it before starting a server.",
         "inputSchema": {
@@ -13644,6 +13714,20 @@
         }
       },
       {
+        "name": "disk_usage",
+        "description": "What takes the disk space of this computer and of the paired ones: free space, size per use and folder, what is not measured, what grew in the last day and which project, card or chat wrote it, and what can be freed. Reads the last saved measure: use it before running du or any scan of your own. Changes nothing.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {}
+        },
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "list_processes",
         "description": "List processes started via run_script or run_command (running + recent) with status, processId, pid, exit code and any listening ports. Also lists the ports in use on this machine with the project holding each: read it before starting a server.",
         "inputSchema": {
@@ -15793,6 +15877,7 @@
     "create_task",
     "declare_close_state",
     "delete_scheduled_job",
+    "disk_usage",
     "get_global_task",
     "get_goal",
     "get_task",
@@ -15872,6 +15957,7 @@
       "create_task",
       "declare_close_state",
       "delete_scheduled_job",
+      "disk_usage",
       "get_goal",
       "get_task",
       "google_call",
@@ -15943,6 +16029,7 @@
       "create_scheduled_job",
       "create_task",
       "delete_scheduled_job",
+      "disk_usage",
       "get_task",
       "google_call",
       "hand_card_to_person",
@@ -16001,6 +16088,7 @@
       "create_scheduled_job",
       "create_task",
       "delete_scheduled_job",
+      "disk_usage",
       "get_task",
       "google_call",
       "hand_card_to_person",
