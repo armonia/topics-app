@@ -98,9 +98,17 @@ pub fn patch(ports: &dyn TopicsPorts, db: &Connection, req: &Request, id: &str) 
         ));
     }
 
-    if let Some(name) = field("name").and_then(Value::as_str).filter(|n| !n.is_empty()) {
+    // A name is the person's unless the window says it is the provisional one,
+    // and a provisional name never lands on one the person wrote.
+    let provisional = field("nameSource").is_some_and(|source| source == "auto");
+    let written = field("name").and_then(Value::as_str).filter(|n| !n.is_empty());
+    if let Some(name) = written.filter(|_| !provisional || topic["nameSource"] == "auto") {
         js::set(&mut topic, "name", Some(json!(name)));
         js::set(&mut topic, "slug", Some(json!(ports.slugify(name))));
+        if !provisional {
+            js::set(&mut topic, "nameSource", None);
+            js::set(&mut topic, "nameRounds", None);
+        }
     }
     for key in ["color", "icon"] {
         if let Some(value) = field(key) {

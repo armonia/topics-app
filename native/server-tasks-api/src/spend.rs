@@ -23,6 +23,7 @@ pub(crate) fn spend_snapshot(call: &Call) -> Result<Value, PortError> {
             "agentSpendCentsTotal": spend["centsTotal"],
             "agentUnpricedCostTokens24h": spend["unpricedCostTokens24h"],
             "agentUnpricedCostTokensTotal": spend["unpricedCostTokensTotal"],
+            "agentPayment": call.ports.machine_payment()?,
         }),
     ))
 }
