@@ -23,6 +23,27 @@ pub const MACHINE_ROW_KINDS: [&str; 9] = [
 /// The gateway's context envelope: a user-role row that is not a prompt.
 pub const CONTEXT_PREFIX: &str = "[Chat messages since your last reply";
 
+/// How a user-role row nobody typed and nobody marked opens: the envelope above,
+/// the server's own continuations and its board's. Whole sentences, not words, so
+/// a person who writes about them is still counted.
+pub const MACHINE_TEXT_PREFIXES: [&str; 6] = [
+    CONTEXT_PREFIX,
+    "[Topics] The server restarted in the middle of your previous turn.",
+    "[Topics] Your previous turn was cut by an error before it finished.",
+    "Interrupted again (resume #",
+    "LAST TURN on `",
+    "<system-reminder>",
+];
+
+/// A row another agent wrote: shown as a message, but not the person's.
+fn is_agent_block(block: &Value) -> bool {
+    match get(block, "kind").and_then(Value::as_str) {
+        Some("agent-message") => true,
+        Some("steered") => get(block, "byAgent").and_then(Value::as_bool) == Some(true),
+        _ => false,
+    }
+}
+
 fn is_machine_block(block: &Value) -> bool {
     get(block, "kind").and_then(Value::as_str).is_some_and(|k| MACHINE_ROW_KINDS.contains(&k))
 }
@@ -45,7 +66,7 @@ pub fn is_person_prompt(m: &Value, machine_ids: Option<&HashSet<String>>) -> Res
     if get(m, "role").and_then(Value::as_str) != Some("user") || marked() {
         return Ok(false);
     }
-    if get(m, "content").and_then(Value::as_str).is_some_and(|c| c.starts_with(CONTEXT_PREFIX)) {
+    if get(m, "content").and_then(Value::as_str).is_some_and(|c| MACHINE_TEXT_PREFIXES.iter().any(|p| c.starts_with(p))) {
         return Ok(false);
     }
     let blocks = get(m, "blocks").filter(|b| truthy(Some(b))).and_then(Value::as_array);
@@ -53,7 +74,7 @@ pub fn is_person_prompt(m: &Value, machine_ids: Option<&HashSet<String>>) -> Res
         if block.is_null() {
             return Err("null is not an object (evaluating 'b.kind')".into());
         }
-        if is_machine_block(block) {
+        if is_machine_block(block) || is_agent_block(block) {
             return Ok(false);
         }
     }

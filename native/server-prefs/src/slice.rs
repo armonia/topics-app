@@ -238,7 +238,7 @@ fn try_answer(env: &Env, route: &Route, req: &Request<'_>, body: &[u8]) -> Optio
             client_trace::write(&lines, now);
             Some(Answer::Reply(Reply { status: 204, json: None }))
         }
-        Route::UiState => ok(with_db(db_path, |db| ui_state::all(db, &env.home, now).ok())?),
+        Route::UiState => ok(with_db(db_path, |db| ui_state::all(db, &req.param("prefix").unwrap_or_default(), &env.home, now).ok())?),
         Route::UiStateKey(key) => ok(with_db(db_path, |db| ui_state::one(db, key, &env.home, now).ok())?),
         Route::SessionDefaults => ok(with_db(db_path, |db| settings::session_defaults(db).ok())?),
         Route::AppSettings => ok(with_db(db_path, |db| settings::app_settings(db).ok())?),

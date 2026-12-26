@@ -16,7 +16,7 @@ use topics_server_core::rusqlite::{self, Connection};
 
 use crate::ports::ThreadPorts;
 
-pub use reads::{load_history, messages_path, restore_tool_calls_from_blocks, LoadOpts, ThreadWindow};
+pub use reads::{load_history, messages_path, restore_tool_calls_from_blocks, LoadOpts, ThreadWindow, MACHINE_TEXT_PREFIXES};
 pub use streams::{ActiveStream, EndStreamOpts, StreamRegistry};
 pub use writes::Author;
 

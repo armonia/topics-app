@@ -1,5 +1,5 @@
-//! The rules of `shared/*` that the card reads need and no crate has: owner
-//! names, what waits for a person, the question left in a thread.
+//! The rules of `shared/*` that the card reads need and no crate has: what waits
+//! for a person, the question left in a thread.
 
 use serde_json::{json, Value};
 use topics_server_tasks::pure::board_parking::{normalize_action_label, LAND_ACTION_LABEL, PLAN_REVISE_LABEL};
@@ -13,29 +13,6 @@ const REVIEW_STALE_INTERVALS: f64 = 2.0;
 const ASK_CLASSES: [&str; 8] = ["visual", "money", "public", "people", "irreversible", "decision", "technical", "system"];
 /// The prefix of a waits line: data people write into task text.
 const WAITS: &str = "aspetta:";
-
-/// `parseOwnerNames` of the `ownerNames` setting.
-pub(super) fn owner_names_from(raw: &Value) -> Vec<String> {
-    let list: Vec<Value> = match raw {
-        Value::String(text) => {
-            let text = text.trim();
-            if text.starts_with('[') {
-                serde_json::from_str::<Vec<Value>>(text).unwrap_or_default()
-            } else {
-                text.split(',').map(|s| json!(s)).collect()
-            }
-        }
-        Value::Array(items) => items.clone(),
-        _ => Vec::new(),
-    };
-    let mut out: Vec<String> = Vec::new();
-    for name in list.iter().filter_map(Value::as_str).map(str::trim) {
-        if !name.is_empty() && !out.iter().any(|n| n.to_lowercase() == name.to_lowercase()) {
-            out.push(name.to_string());
-        }
-    }
-    out
-}
 
 fn is_word(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_'

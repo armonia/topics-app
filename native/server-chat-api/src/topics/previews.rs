@@ -40,6 +40,14 @@ pub(crate) fn machine_row_sql(column: &str) -> String {
     format!("(typeof({column}) = 'text' AND ({}))", marks.join(" OR "))
 }
 
+/// `NOT_PERSON_ROW_SQL`: the rows `isPersonPrompt` refuses by their blocks.
+pub(crate) fn not_person_row_sql(column: &str) -> String {
+    format!(
+        "({machine} OR (typeof({column}) = 'text' AND ({column} LIKE '%\"kind\":\"agent-message\"%' OR ({column} LIKE '%\"kind\":\"steered\"%' AND {column} LIKE '%\"byAgent\":true%'))))",
+        machine = machine_row_sql(column)
+    )
+}
+
 /// The patterns of the pruning, in the order they apply, with their replacement.
 static PRUNE: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
     [
