@@ -2,7 +2,56 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.170 — 2026-12-26
+
+### Sotto il cofano
+- Video aperti fermi, muti e col primo fotogramma visibile (card 1aa95101) (#5677)
+
+## 2.5.169 — 2026-12-26
+
+### Correzioni
+- **board** · a redelivery replaces the CI shot of the earlier commit (#5687)
+- **usage** · Topics' own processes are never billed to one chat (#5714)
+
+### Sotto il cofano
+- claude/card-a1ba7998-c9d4-p2uu3j (card a1ba7998) (#5686)
+- claude/card-8753d737-c471-m55mtq (card 8753d737) (#5683)
+- claude/card-3f3fe5c6-ea7d-5uzwpq (card 3f3fe5c6) (#5685)
+- claude/card-73f4b264-898f-71dj6b (card 73f4b264) (#5692)
+- claude/card-2ecdc1d6-0459 (card 2ecdc1d6) (#5695)
+- claude/card-c205c23c-bd16-rw7oy0 (card c205c23c) (#5694)
+- claude/card-a2ac8c24-212a-8xwcwr (card a2ac8c24) (#5701)
+- claude/card-a4232e9f-6d71-oaeqct (card a4232e9f) (#5703)
+- claude/card-670c3e54-b44e-h451io (card 670c3e54) (#5684)
+
+## 2.5.168 — 2026-12-25
+
+### Correzioni
+- **browser** · a site's camera and microphone requests ask first (#5629)
+- **e2e** · the reset between spec files drops the cached health list (#5663)
+
+### Sotto il cofano
+- claude/card-ec9cfa8d-c2d9-qsc2cm (card ec9cfa8d) (#5625)
+- claude/card-b8a1dce2-0cc4-3cfjo0 (card b8a1dce2) (#5637)
+- claude/card-e30a1a74-8263-qq4iz4 (card e30a1a74) (#5642)
+- claude/card-22ac9f2a-6bce-cqg0ai (card 22ac9f2a) (#5646)
+- Queued messages are saved even when the browser storage is full (#5644)
+- dopo un guasto di rete una chat archiviata ma viva riprende prima dell'esito del comando (#5651)
+- claude/card-a74a8892-5e78 (card a74a8892) (#5656)
+- claude/card-2aecb557-baae-108f7a (card 2aecb557) (#5659)
+- claude/card-46ca9344-8792-t8pdfj (card 46ca9344) (#5661)
+- claude/card-9bfb831a-0c6f-mgte09 (card 9bfb831a) (#5657)
+- claude/card-2beccf16-b7b0-m5mcqp (card 2beccf16) (#5671)
+- topics/nimble-granite (card c2bd1c06) (#5640)
+- claude/card-c4bb183f-53cc-j2foa6 (card c4bb183f) (#5666)
+- claude/card-c9805651-7524-84x472 (card c9805651) (#5675)
+- claude/card-339a2777-3a43-11fhbv (card 339a2777) (#5672)
+- claude/card-8094c6f1-f0ae-b10z0n (card 8094c6f1) (#5678)
+
 ## 2.5.167 — 2026-12-25
+
+### Correzioni
+- **machine-health** · a service up for 10 minutes is not in a crash loop (#5628)
 
 ### Sotto il cofano
 - topics/rugged-canary (card 6221856c) (#5598)

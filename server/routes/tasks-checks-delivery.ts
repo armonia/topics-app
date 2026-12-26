@@ -3,14 +3,13 @@
  */
 import { cpus } from "node:os";
 import { isCiEvidenceCheck, NOT_MEASURED_EXIT } from "../../shared/board";
-import { mintSessionToken, SESSION_TOKEN_HEADER } from "../lib/session-token";
-import { topicsHome } from "../services/daemon-state";
 import { type Task } from "../services/tasks"; import { type RealignOutcome } from "../services/task-automerge";
 import { readQueueMode } from "../services/land-merge-queue"; import { ownReviewChecks, TOUCHED_TESTS_CHECK, hasTouchedTests, isMacOnlyDiff, checksVerdict, unmeasuredDelegatedToQueue, queueSkipsRealign, QUEUE_DELEGATED_NOTE, formatChecksComment, formatChecksThreadSummary, formatChecksWait, runReviewChecks, type CheckRun, type ReviewCheck } from "../services/review-checks";
 import { ChecksInterruptedError, createChecksGate, type ChecksLane, type ChecksLeg } from "../services/checks-gate";
 import { deliveryInterruptionCount, forgetDelivery, reviewChecksStopping, swapInterruptedDelivery, throwIfStopping, SWAP_INTERRUPTS_PER_DELIVERY } from "../services/review-checks-brakes";
 import { bumpPendingDeliveryRound, forgetPendingDelivery, loadPendingDeliveries, savePendingDelivery, type PendingDelivery } from "../services/pending-delivery-store";
-import { ciNotMeasured, ciRemeasurable, ciRowOfThisHead, spawnCapped } from "../services/ci-evidence"; import { attachCardEvidence } from "../services/ci-card-evidence"; import type { TasksCore, TasksLate } from "./tasks-scope"; import { sameRedGate } from "../services/same-red-redelivery"; import { ownCommitsSince } from "./tasks-git";
+import { ciNotMeasured, ciRemeasurable, ciRowOfThisHead, spawnCapped } from "../services/ci-evidence"; import { attachCardEvidence } from "../services/ci-card-evidence"; import type { TasksCore, TasksLate } from "./tasks-scope"; import { sameRedGate, settleSameRed } from "../services/same-red-redelivery"; import { ownCommitsSince } from "./tasks-git";
+import { createDeliveryReissue } from "./tasks-delivery-reissue";
 import { gateFreeDelivery } from "../services/free-gate"; import { MERGED_GATE_RED_NOTE, REALIGN_FAILED_NOTE } from "../services/rework-notes";
 
 /** How many pre-review check runs may execute at once (see `createChecksGate`). */
@@ -45,7 +44,7 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
   // `runningCount` al dispatcher senza accoppiamenti circolari.
   // `settleDelivery` is a hoisted declaration below: the hook only stores the
   // reference, and nothing calls it before the router is finished being built.
-  try { opts?.onChecksGate?.(checksGate, { settleDelivery: (taskId) => settleDelivery(taskId) }); } catch { /* best-effort */ }
+  try { opts?.onChecksGate?.(checksGate, { settleDelivery: (taskId) => settleDelivery(taskId), isDelivering: (taskId) => isDelivering(taskId) }); } catch { /* best-effort */ }
 
   /**
    * OTHER GATES A DELIVERY CAN BE WAITING ON, besides `checksGate` itself.
@@ -61,6 +60,11 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
   function registerDeliveryGate(isRunning: (taskId: string) => boolean): void {
     extraRunningGates.push(isRunning);
   }
+  /** A delivery is on its way for this card, with or without a turn open on it. */
+  function isDelivering(taskId: string): boolean {
+    return deliveryStillRunning(taskId) || pendingDeliveries.has(taskId) || isBeingReissued(taskId);
+  }
+
   function deliveryStillRunning(taskId: string): boolean {
     return checksGate.isRunning(taskId) || extraRunningGates.some((isRunning) => isRunning(taskId));
   }
@@ -101,8 +105,8 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
    * A DELIVERY WHOSE CLIENT GAVE UP STILL LANDS ITS VERDICT.
    *
    * The checks run in the registry and the status moves only when a leg comes
-   * back with the verdict - and the leg is the MCP client polling every 25 s,
-   * for at most 100 minutes (`CHECKS_MAX_LEGS`). On 2026-09-04 at 12:37 three
+   * back with the verdict - and the leg was then the MCP client polling every
+   * 25 s, for at most 100 minutes. On 2026-09-04 at 12:37 three
    * cards resumed together, delivered at once, and sat in the gate's slot
    * queue past that cap: `update_task` threw, each agent ended its turn saying
    * "consegnato", the checks finished green minutes later and NOBODY applied
@@ -115,6 +119,10 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
    * already wrote. The client's polling becomes a courtesy, not a condition.
    */
   const pendingDeliveries = new Map<string, { pathname: string; body: Record<string, unknown> }>();
+  const { reissueDelivery, refuseDelivery, wakesOnRefusal, isReissue, isBeingReissued } = createDeliveryReissue(core, {
+    tasksRouter, forgetDeliveryMemo,
+    forgetChecksWait: (taskId) => checksWaitSince.delete(taskId),
+  });
 
   /**
    * AND IT OUTLIVES THE PROCESS, since 2026-09-16.
@@ -228,25 +236,6 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
       if (!pendingDeliveries.delete(taskId)) return;
       reissueDelivery(taskId, pending.pathname, pending.body, "client andato");
     }, attempt === 0 ? 0 : 250);
-  }
-
-  /** The remembered PATCH, sent back through the router's own front door. The
-   *  leg is short: nobody is waiting on this answer, the card and the thread are. */
-  function reissueDelivery(taskId: string, pathname: string, body: Record<string, unknown>, why: string): void {
-    const url = new URL(`http://localhost${pathname}`);
-    // The coordinator must prove who it is here too (provenGlobalOrchestrator): the
-    // remembered PATCH already passed that proof, so the server re-signs it for the same
-    // session. Session routes stay tokenless as before: anonymous, not refused.
-    const coordinator = pathname.match(/^\/api\/orchestrator-sessions\/([^/]+)\//)?.[1];
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (coordinator) headers[SESSION_TOKEN_HEADER] = mintSessionToken(topicsHome(), decodeURIComponent(coordinator));
-    const req = new Request(url, {
-      method: "PATCH", headers,
-      body: JSON.stringify({ ...body, legMs: 1_000 }),
-    });
-    tasksRouter(req, url, pathname, "PATCH")
-      .then((resp) => console.log(`[Tasks] consegna di ${taskId.slice(0, 8)} completata dal server (${why}): HTTP ${resp?.status ?? "nessuna risposta"}`))
-      .catch((err) => console.warn(`[Tasks] consegna di ${taskId.slice(0, 8)}: il PATCH riemesso dal server è fallito:`, err));
   }
 
   /**
@@ -547,9 +536,8 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
     // Past the realign, on a known checkout: from here on THIS is the commit
     // the delivery is measuring, and the one a restart has to carry over.
     roundCommit.set(taskId, ref.commit ?? null);
-    // Same red as the card already has, no commit of its own since: refused before any command runs.
-    const refusal = await sameRedGate(svc, taskId, projectId, ref, opts.commitsSince ?? ownCommitsSince);
-    if (refusal) { roundCommit.delete(taskId); return { ok: false, comment: refusal }; }
+    const sameRed = await sameRedGate(svc, taskId, projectId, ref, opts.commitsSince ?? ownCommitsSince);
+    if (sameRed && !sameRed.awaitsCi) { roundCommit.delete(taskId); return { ok: false, comment: sameRed.refusal }; }
     // The fast static guards run FIRST, so a missing @covers or a stray sleep
     // costs seconds here instead of a queued CI run. The list lives in the
     // `gates:fast` script, the one CI runs as well. A project without it
@@ -750,10 +738,11 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
       let ok = runs.length === checks.length && runs.every((r) => r.ok);
       const delegated = !ok && unmeasuredDelegatedToQueue(runs, checks.length, queueMode); // judged by the merge group
       ok ||= delegated;
+      const owed = settleSameRed(sameRed, runs, checksVerdict(runs, checks.length)); ok &&= !owed.uncured;
       // A free model's delivery also needs a paid reader of its diff (free-gate.ts).
       if (ok && opts?.freeGateVerifier) ok = await gateFreeDelivery({ svc, taskId, projectId, cwd: ref.cwd, runs, verify: opts.freeGateVerifier });
-      const comment = formatChecksComment(runs, { commit: ref.commit });
-      const threadSummary = formatChecksThreadSummary(runs, { commit: ref.commit }) + (delegated ? `\n\n${QUEUE_DELEGATED_NOTE}` : "");
+      const comment = owed.note + formatChecksComment(runs, { commit: ref.commit });
+      const threadSummary = owed.note + formatChecksThreadSummary(runs, { commit: ref.commit }) + (delegated && !owed.uncured ? `\n\n${QUEUE_DELEGATED_NOTE}` : "");
       try {
         // TRE ESITI, non due. `checksVerdict` e' lo stesso predicato che sceglie
         // la parola del commento: uno SCADUTO non ha misurato niente, e
@@ -761,7 +750,7 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
         // Misurate il 18/08 sul DB vivo: 6 card su 15 marcate rosse erano solo
         // scadute. `checks` e' l'elenco DICHIARATO — se ne sono tornati meno,
         // qualcuno non e' arrivato in fondo.
-        svc.recordChecks({ taskId, state: checksVerdict(runs, checks.length), commit: ref.commit, runs });
+        svc.recordChecks(owed.kept ? { taskId, state: "fail", commit: owed.kept.commit, runs: owed.kept.runs } : { taskId, state: checksVerdict(runs, checks.length), commit: ref.commit, runs });
         if (ok && ref.commit && runs.some((r) => isCiEvidenceCheck(r) && r.ok)) void attachCardEvidence({ svc, taskId, run: (a, d) => spawnCapped(a, d), at: { sha: ref.commit, cwd: ref.cwd } });
         forgetDelivery(taskId);
         // Measured: whatever brought this delivery back, it is no longer a
@@ -788,13 +777,18 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
           // Interrupted for swap: no verdict, and nothing else would restart the
           // round if no client leg comes back. The remembered PATCH is re-issued
           // once the key is gone, and its first command waits for the swap to end.
-          if (err instanceof ChecksInterruptedError && err.reason === "swap") setTimeout(() => settleDelivery(taskId), 0);
+          if (err instanceof ChecksInterruptedError) {
+            if (err.reason === "swap") setTimeout(() => settleDelivery(taskId), 0);
+          } else if (pendingDeliveries.has(taskId)) {
+            // No verdict and no client to ask again: the agent is told.
+            void refuseDelivery(taskId, Response.json({ error: `the pre-review checks could not run: ${err instanceof Error ? err.message : String(err)}` }, { status: 500 }));
+          }
           throw err;
         }
       },
     });
   }
 
-  const checksRunning = () => checksGate.runningCount(), cancelChecks = (taskId: string) => { roundCommit.delete(taskId); return checksGate.cancel(taskId); };
-  return { checksGate, checksRunning, cancelChecks, rememberDelivery, forgetDeliveryMemo, tellChatAboutChecksWait, settleDelivery, registerDeliveryGate, reissueDelivery, giveUpOnDelivery, resumePendingDeliveries, stillDelivering, runChecksGate, pendingDeliveries, roundCommit, restoredDeliveries, checksWaitSince } satisfies Partial<TasksLate> & Record<string, unknown>;
+  const checksRunning = () => checksGate.runningCount(), cancelChecks = (taskId: string) => { roundCommit.delete(taskId); pendingDeliveries.delete(taskId); return checksGate.cancel(taskId); };
+  return { checksGate, checksRunning, cancelChecks, rememberDelivery, forgetDeliveryMemo, tellChatAboutChecksWait, settleDelivery, registerDeliveryGate, reissueDelivery, refuseDelivery, wakesOnRefusal, isReissue, giveUpOnDelivery, resumePendingDeliveries, stillDelivering, runChecksGate, pendingDeliveries, roundCommit, restoredDeliveries, checksWaitSince } satisfies Partial<TasksLate> & Record<string, unknown>;
 }

@@ -17,5 +17,13 @@ nessuno, la consegna SHALL dirlo invece di lasciare il topic di esempio.
 - **THEN** l'anteprima è lo scatto che quello spec scrive (1440 per primo), non un nome di componente simile
 
 #### Scenario: l'anteprima dell'agente resta
-- **WHEN** la card ha già un'anteprima
+- **WHEN** la card ha già un'anteprima messa da un agente
 - **THEN** gli scatti della CI sono allegati ma non la sostituiscono
+
+#### Scenario: la riconsegna sostituisce lo scatto CI del commit vecchio
+- **WHEN** l'anteprima è uno scatto CI di questa card per un commit precedente e la CI nuova ne ha uno pertinente
+- **THEN** l'anteprima diventa quello nuovo
+
+#### Scenario: la riconsegna non ha uno scatto pertinente
+- **WHEN** l'anteprima è uno scatto CI di un commit precedente e la CI nuova non ne ha uno pertinente
+- **THEN** l'anteprima non cambia e un commento di sistema dice che è di un commit precedente

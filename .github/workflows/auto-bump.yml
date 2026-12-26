@@ -185,7 +185,7 @@ jobs:
           BOT_PUSH_RESULT_FILE: ${{ runner.temp }}/bump-merged-sha
           # A token whose events start runs (a GITHUB_TOKEN PR gets no CI, so the required
           # check `verdict` never appears): RELEASE_BUMP_TOKEN (fine-grained PAT or App,
-          # contents + pull_requests on this repo), RUNNER_ADMIN_TOKEN as the declared
+          # contents + pull_requests, plus actions: write to re-run a red PR, on this repo), RUNNER_ADMIN_TOKEN as the declared
           # stopgap. With neither, the bump keeps the old rule: busy queue = next tick.
           GH_TOKEN: ${{ secrets.RELEASE_BUMP_TOKEN || secrets.RUNNER_ADMIN_TOKEN || github.token }}
           ENQUEUE_TOKEN_SET: ${{ (secrets.RELEASE_BUMP_TOKEN != '' || secrets.RUNNER_ADMIN_TOKEN != '') && '1' || '' }}

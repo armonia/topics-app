@@ -11,7 +11,9 @@ const OTHER = "task-5678abcd-a9999";
 
 const settle = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-function setup(opts: { connected?: boolean; mute?: string[]; background?: boolean; restMaxMs?: number; working?: () => boolean } = {}) {
+const CHAT = "chat-1";
+
+function setup(opts: { connected?: boolean; mute?: string[]; background?: boolean; restMaxMs?: number; working?: () => boolean; viewed?: boolean } = {}) {
   const registry = createNativeDelegateRegistry();
   const sent: BackgroundOrder[] = [];
   let clock = 0;
@@ -30,6 +32,8 @@ function setup(opts: { connected?: boolean; mute?: string[]; background?: boolea
     isBackground: () => opts.background !== false,
     urlFor: () => "https://example.com/",
     agentOf: (contextId) => ({ topicId: `topic-${contextId}`, sessionKey: `session-${contextId}` }),
+    chatOf: (contextId) => (contextId === CHAT ? { windowTopicId: "parent-chat", sessionKey: `session-${contextId}` } : null),
+    hasPane: () => !!opts.viewed,
     isWorking: () => opts.working?.() ?? false,
     restMaxMs: opts.restMaxMs,
     waitMs: 30,
@@ -47,12 +51,61 @@ describe("background native pane for a card tab", () => {
     expect(registry.isDelegated(CTX)).toBe(true);
   });
 
-  test("asks nothing without a desktop app, or for a chat tab", async () => {
+  test("asks nothing without a desktop app, or for a context that is no chat's and no card's", async () => {
     const none = setup({ connected: false });
     expect(none.pages.ensure(CTX)).toBeNull();
-    const chat = setup();
-    expect(chat.pages.ensure("topic-1")).toBeNull();
-    expect([...none.sent, ...chat.sent]).toEqual([]);
+    expect(none.pages.ensure(CHAT)).toBeNull();
+    const other = setup();
+    expect(other.pages.ensure("term-1")).toBeNull();
+    expect([...none.sent, ...other.sent]).toEqual([]);
+  });
+
+  test("a chat's page is asked for with the chat whose window takes it", async () => {
+    const { registry, sent, pages, ops } = setup();
+    await pages.ensure(CHAT);
+    expect(sent).toEqual([{ op: "host", contextId: CHAT, url: "https://example.com/", chatTopicId: "parent-chat" }]);
+    expect(registry.isDelegated(CHAT)).toBe(true);
+    pages.restSession(`session-${CHAT}`);
+    expect(ops().slice(1)).toEqual([`rest ${CHAT}`]);
+    pages.release(CHAT);
+  });
+
+  test("a chat page somebody already has a pane on is not asked for", () => {
+    const { pages, sent } = setup({ viewed: true });
+    expect(pages.ensure(CHAT)).toBeNull();
+    expect(sent).toEqual([]);
+  });
+
+  for (const [kind, contextId] of [["chat", CHAT], ["card tab", CTX]] as const) {
+    test(`a real pane of a ${kind} is not a screen in sight: the app stays awake until the turn ends`, async () => {
+      const { pages, sent, ops } = setup({ background: false, working: () => true });
+      await pages.ensure(contextId);
+      expect(ops()).toEqual([`host ${contextId}`, `hold ${contextId}`]);
+      // The app lets its hold go when a pane takes a background page: said again.
+      expect(pages.ensure(contextId)).toBeNull();
+      expect(ops().slice(2)).toEqual([`hold ${contextId}`]);
+      pages.restSession(`session-${contextId}`);
+      // The hold ends, the page the app may still keep does not.
+      expect(sent.slice(3)).toEqual([{ op: "release", contextId, keepPage: true }]);
+      pages.restSession(`session-${contextId}`);
+      expect(sent.length).toBe(4);
+    });
+  }
+
+  test("a pane closed before the turn ends does not leave the app awake", async () => {
+    const { pages, sent, registry } = setup({ background: false, working: () => true });
+    await pages.ensure(CHAT);
+    registry.unregister(CHAT);
+    pages.restSession(`session-${CHAT}`);
+    expect(sent.at(-1)).toEqual({ op: "release", contextId: CHAT, keepPage: true });
+  });
+
+  test("with no turn running nothing would end a pane's hold, so none is kept", async () => {
+    const { pages, sent } = setup({ background: false });
+    await pages.ensure(CHAT);
+    expect(sent.slice(1)).toEqual([{ op: "release", contextId: CHAT, keepPage: true }]);
+    expect(pages.ensure(CHAT)).toBeNull();
+    expect(sent.length).toBe(2);
   });
 
   test("a page that does not come is let go, and only that page is not asked again", async () => {
@@ -120,7 +173,7 @@ describe("background native pane for a card tab", () => {
     expect(ops()).toEqual([`host ${CTX}`, `release ${CTX}`]);
   });
 
-  test("a page that outlived the connection keeps the app awake again; a real pane does not", async () => {
+  test("a page that outlived the connection keeps the app awake again; a pane with no turn running does not", async () => {
     const { pages, ops, loseLink } = setup();
     await pages.ensure(CTX);
     expect(pages.ensure(CTX)).toBeNull();

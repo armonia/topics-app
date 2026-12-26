@@ -38,6 +38,7 @@ import { confirmCardOrigin } from "../services/card-origin-notice";
 import { absorbRepeatedRequest } from "../services/card-dedupe";
 import { logActivity } from "../db/activity-log";
 import { createCardRefs } from "./tasks-card-refs";
+import { answerMissingCard } from "./tasks-other-board";
 import { sessionBigCards } from "./plan";
 import { refuseArchived } from "./tasks-archived";
 import { handleMailRead } from "../mail/read/route";
@@ -1615,7 +1616,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
 
       if (method === "GET") {
         const got = svc.get(item.taskId, { projectId: sess.projectId });
-        return got ? json(got) : json({ error: "task not found", code: "not_found" }, 404);
+        return got ? json(got) : answerMissingCard({ db, svc, json }, item.taskId);
       }
       if (method === "PATCH") {
         const archived = refuseArchived(svc.get(item.taskId, { projectId: sess.projectId }), json);
@@ -1681,6 +1682,8 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
           if (prevStatus !== "done" && task.status === "done") requestCardProcessStop(opts, item.taskId);
           task = await captureWithin(captureDelivery(task, prevStatus), task, opts?.stepTimeoutMs ?? 30_000,
             (t) => announceDelivery(broadcastToAll, afterDelivery, sess.projectId, prevStatus, t));
+          // After the capture: settling may slim the worktree it reads.
+          if (prevStatus !== "review" && task.status === "review") dispatcher?.onEnterReview?.(item.taskId);
           // È QUESTA la porta che conta per i tasti del banner: l'agente commenta
           // la domanda con `options` e poi si sposta in review da qui (MCP
           // update_task). Al momento del fronte la domanda è l'ultima riga del
