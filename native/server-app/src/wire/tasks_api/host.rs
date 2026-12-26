@@ -94,6 +94,17 @@ fn prepare_preview(env: &Env, task_id: String, options: &Value) -> Answer {
     Ok(Value::Null)
 }
 
+/// A checkout git answers for and that has no `origin`, on a project not
+/// published by its own script: there is nowhere to push the branch.
+fn nowhere_to_publish(env: &Env, task_id: &str) -> bool {
+    let Some(delivery) = card::delivery_ref(env, task_id) else { return false };
+    let repo = delivery.repo_path;
+    let scripted = read(env, |c| c.query_row("SELECT publish_mode FROM projects WHERE path = ?", [&repo], |r| r.get::<_, Option<String>>(0)).optional())
+        .map(|mode| mode.flatten().is_some_and(|mode| mode == "publish-script"));
+    let remotes = topics_server_worktrees::api::run_git(std::path::Path::new(&repo), &["remote"], Vec::new(), std::time::Duration::from_secs(30));
+    scripted == Some(false) && remotes.code == 0 && !remotes.stdout.lines().any(|name| name.trim() == "origin")
+}
+
 /// `publishCardBranch`, as far as it goes without the push: `null` where Bun has
 /// nothing to publish, a refusal where it would have pushed the branch.
 fn publish_refusal(env: &Env, task_id: &str, timeout: &Value) -> Value {
@@ -117,7 +128,7 @@ fn publish_refusal(env: &Env, task_id: &str, timeout: &Value) -> Value {
             .flatten()
             .is_some_and(|mode| mode == "none")
     });
-    if unpublished {
+    if unpublished || nowhere_to_publish(env, task_id) {
         return Value::Null;
     }
     json!(not_wired("server-tasks::publish_delivery_branch").message)
