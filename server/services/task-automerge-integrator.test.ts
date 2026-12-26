@@ -91,6 +91,16 @@ describe("land of a card a train branch already merged", () => {
     expect(sh(repo, "log", "--format=%s", "main")).toContain("add two.txt");
     expect(sh(repo, "log", "--format=%s", "main")).not.toContain("add train.txt");
   });
+
+  test("with a pull request and a merge queue it goes in the queue", async () => {
+    const repo = cardRepo();
+    trainBranch(repo);
+    const tip = sh(repo, "rev-parse", "topics/card");
+    const pr = greenPr(tip, "queued");
+    const res = await land(repo, pr);
+    expect(res.status === "skipped" && res.code).toBe("pull-request-waiting-ci");
+    expect(pr.asked).toEqual([tip]);
+  });
 });
 
 describe("open, green, approved pull request: never back to the agent over whose commits these are", () => {
