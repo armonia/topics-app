@@ -5,9 +5,10 @@
  * the answers, which stay in reach. Touching a picture only opens it: an
  * answer here leaves at once, so it takes the button, never a picture.
  */
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useT } from '../../hooks/useT';
 import { useTextDraft } from '../../hooks/useTextDraft';
+import { holdsSecretAnswer } from '../../lib/secretAnswer';
 import { questionDraftKey } from '../../state/textDrafts';
 import type { OpenQuestion } from '../../types';
 import { Button } from '../../ui/primitives/Button';
@@ -36,7 +37,8 @@ export function OpenQuestionAnswer({ question, onAnswer, className = '', options
   const tr = useT();
   const [busy, setBusy] = useState(false);
   // A card question has no free field and no chat: nothing to keep.
-  const [other, setOther, clearOther] = useTextDraft(allowOther ? questionDraftKey(question) : null);
+  const secret = useCallback((text: string) => holdsSecretAnswer(question.question, text), [question.question]);
+  const [other, setOther, clearOther] = useTextDraft(allowOther ? questionDraftKey(question) : null, '', secret);
   const send = (answer: string) => {
     const text = answer.trim();
     if (busy || disabled || !text) return;

@@ -11,6 +11,7 @@ import { AUTO_PREVIEW_DIR } from "../../shared/media-kind";
 import { worktreeTouchesInterface } from "../services/chat-preview-diff";
 import { mkdirSync, readFileSync, statSync, readlinkSync, realpathSync } from "fs";
 import { runGit } from "../lib/run-git";
+import { sharedMachineHeat } from "../services/machine-heat";
 import { createNodeProver, createWorktreeLending } from "../services/node-delivery-proof";
 import { ensureScratchDir } from "../services/worktree-scratch";
 import { createTaskAutoMerge, declaredDeliveryFor, worktreeRealDirt } from "../services/task-automerge";
@@ -321,6 +322,7 @@ export function bootPreviewDelivery(scope: AfterQuiescence) {
     runGit,
     root: ensureScratchDir("node-proofs"),
     floorBlock: () => late.resourceBlock?.() ?? null,
+    hot: () => (sharedMachineHeat()?.level() ?? 0) >= 2,
     touchesUi: (id, repo, branch) => hasTouchedUiFiles(
       { diffNames: (cwd, baseRef) => gitDiffNames(cwd, baseRef, `refs/heads/${branch}`) },
       { cwd: repo, baseRef: proofBaseRef(dispatcherSvc.get(id)?.task.baseBranch) },

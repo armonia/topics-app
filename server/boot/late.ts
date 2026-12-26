@@ -12,6 +12,8 @@
  *    which start empty exactly as their `let` did;
  *  - `taskDispatcher` and `resumeCtx`, built in their own stage and assigned right after.
  */
+import type { Server } from "bun";
+import type { WSData } from "../types";
 import type { PrWaits } from "../pr-waits/service";
 import type { CloseStates } from "../close-state/service";
 import type { ChatGoalLoop } from "../services/goal-continuation";
@@ -33,6 +35,8 @@ export const late = {
   reviewBounce: null as ((projectId: string, taskId: string, why: string) => boolean) | null,
   tryAutoLand: null as ((projectId: string, taskId: string) => Promise<unknown>) | null,
   returnConflict: null as ((projectId: string, taskId: string) => Promise<boolean>) | null,
+  /** The listeners Bun takes back when the Rust front does not stay up. */
+  rescueListeners: [] as Server<WSData>[],
   scheduledCardTestNow: null as Date | null,
   // Assigned just below (after worktreeOfTask is defined); the dispatcher only
   // calls it lazily at review-time, so the late binding is safe.
@@ -87,6 +91,8 @@ export const late = {
   checksGateRunningCount: null as (() => number) | null,
   /** `checksGate.isRunning(taskId)`: running OR queued behind another card's run. */
   checksGateIsRunning: null as ((taskId: string) => boolean) | null,
+  /** A delivery of this card is being gated with nobody waiting on it (routes/tasks-checks-delivery.ts). */
+  deliveryInFlight: null as ((taskId: string) => boolean) | null,
   /** `checksGate.isOffLane(taskId)`: the run only waits on the pull request CI (KANBAN-84). */
   checksGateIsOffLane: null as ((taskId: string) => boolean) | null,
   /** `settleDelivery` of the tasks route: re-issues the PATCH this process is

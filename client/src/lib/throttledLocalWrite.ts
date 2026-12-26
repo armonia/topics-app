@@ -63,6 +63,11 @@ export interface ThrottledWriterOptions {
    * it), and what the window saves is the stream of rewrites after that.
    */
   firstWriteImmediate?: boolean;
+  /**
+   * Called right before a value that differs from the stored one is written;
+   * `false` gives the write up. A family of keys under one budget makes room here.
+   */
+  beforeWrite?: (value: string) => boolean;
   /** Injectable for the tests. Defaults to `localStorage`. */
   storage?: WriterStorage;
   /** Injectable for the tests. Defaults to the global `setTimeout`. */
@@ -86,6 +91,8 @@ export interface ThrottledWriter {
   write(value: WriterValue): void;
   /** Writes the pending value now, if it differs from what is stored. */
   flush(): void;
+  /** Forgets the pending value: its key was removed on purpose and must not come back. */
+  discard(): void;
 }
 
 const DEFAULT_DEBOUNCE_MS = 2000;
@@ -161,11 +168,20 @@ export function createThrottledLocalWriter(opts: ThrottledWriterOptions): Thrott
         const value = typeof source === 'function' ? source() : source;
         // The read that saves the write. See the header.
         if (storage.getItem(opts.key) === value) return;
+        if (opts.beforeWrite && !opts.beforeWrite(value)) return;
         storage.setItem(opts.key, value);
       } catch {
         /* quota, denied storage, or a thunk that threw: the server is the
            source of truth for every key that goes through here */
       }
+    },
+
+    discard(): void {
+      if (timer !== null) {
+        cancel(timer);
+        timer = null;
+      }
+      pending = null;
     },
   };
 

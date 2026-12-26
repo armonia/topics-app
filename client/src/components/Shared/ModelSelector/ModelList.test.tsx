@@ -248,6 +248,14 @@ describe('the session profile panel reads the model in use (SPROF-02)', () => {
     const automatic = /<button[^>]*data-testid="model-row-automatic"[^>]*>.*?<\/button>/s.exec(markup)?.[0] ?? '';
     expect(automatic).not.toContain('lucide-check');
   });
+  test('a default on an older model is in sight with its check, not folded away', () => {
+    const inUse = { provider: 'claude-code', model: 'claude-sonnet-4-6' };
+    expect(rowOf(draw({ value: { provider: 'claude-code', model: null } }), inUse.model)).toBe('');
+    const markup = draw({ value: { provider: 'claude-code', model: null }, inUse });
+    expect(checks(markup)).toBe(1);
+    expect(rowOf(markup, inUse.model)).toContain('Sonnet 4.6');
+    expect(rowOf(markup, inUse.model)).toContain('session-profile-model-check');
+  });
   test('the band leaves the top when the surface draws it elsewhere, the footer closes the panel', () => {
     const markup = draw({
       topicsRouting: { enabled: true, onToggle: () => {} }, hideRoutingBand: true, sectionTestId: 'session-profile-section-model',

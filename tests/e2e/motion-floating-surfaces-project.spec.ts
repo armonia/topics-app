@@ -268,7 +268,7 @@ test.describe("The board's lightbox and the task drawer's folds", () => {
     const win = page.locator('[data-testid="project-window"][data-project-path*="e2e-motion-board"]');
     await expect(win).toBeVisible({ timeout: 20_000 });
     // The project's «+» lives on its sidebar row since LAYOUT-43, so the whole page is searched.
-    await (await openAddMenuItem(page, "pane-add-menu-kanban")).click();
+    await (await openAddMenuItem(page, "new-tab-create-kanban")).click();
     await expect(page.locator(`[data-task-card="${taskId}"]`)).toBeVisible({ timeout: 20_000 });
   }
 
@@ -298,6 +298,8 @@ test.describe("The board's lightbox and the task drawer's folds", () => {
     await thumb.click();
     const lightbox = page.getByTestId("preview-lightbox");
     await expect(lightbox).toBeVisible();
+    // It opens stopped and muted (MEDIA-05): the person turns the sound on and plays it.
+    await lightbox.locator("video").evaluate(async (v: HTMLVideoElement) => { v.muted = false; await v.play(); });
     // The clip is really playing, with a frame on screen and its sound on.
     await expect.poll(() => lightbox.locator("video").evaluate((v: HTMLVideoElement) =>
       v.readyState >= 2 && !v.paused && !v.muted && v.currentTime > 0.2), { timeout: 15_000 }).toBe(true);

@@ -250,6 +250,16 @@ fuso con `--no-ff` come un ramo pulito.
 - **AND** un conflitto in fase di riallineamento SHALL nominare i file, non dire
   genericamente «conflitto»
 
+#### Scenario: la fusione locale fallisce senza file in conflitto
+- **GIVEN** un `git merge` del land che esce diverso da zero senza lasciare file non fusi (un hook che rifiuta, un file non tracciato, l'indice bloccato)
+- **THEN** l'esito SHALL essere `skipped` con le ultime righe dette da git, non `conflict`
+- **AND** se invece restano file non fusi, l'esito SHALL essere `conflict` e nominarli, letti PRIMA di `merge --abort`
+
+#### Scenario: il checkout non ha `main` in locale
+- **GIVEN** un checkout con `origin/main` e senza `main` locale, e un ramo di card con commit che `origin/main` non ha
+- **THEN** il land SHALL confrontare il ramo con `origin/main` e NON SHALL unire da sé la pull request, né creare un `main` locale o fondere in locale
+- **AND** la card SHALL restare in attesa, senza tornare in review, finché la pull request non viene unita con la procedura del repo
+
 #### Scenario: conflitto solo su una baseline generata
 - **GIVEN** un riallineamento il cui UNICO conflitto sta in una baseline scritta da uno script (bloat, identificatori, commenti)
 - **THEN** il land SHALL risolverla da sé: la copia di `main`, poi lo script che la scrive rieseguito nel ramo
@@ -649,6 +659,12 @@ Un rifiuto con commento di una persona SHALL togliere `land_intent`.
 #### Scenario: una nota dell'automazione non è la parola di una persona
 - **GIVEN** una card in fase CI su cui scrive un'automazione a nome dell'utente (origine `api` o `mcp`: il revisore automatico, un coordinatore)
 - **THEN** il land SHALL proseguire; solo un commento di una persona scritto durante la fase SHALL fermarlo
+
+#### Scenario: card silenziosa con la PR nella merge queue di GitHub
+- **GIVEN** una card in fase CI senza una parola da oltre 60 minuti, consegnata alla merge queue di GitHub
+- **THEN** la spazzata NON SHALL scrivere un `human_ask`, e SHALL togliere quello di fase ferma già scritto
+- **AND** l'allarme SHALL restare per una card che non è né nella coda del server né in quella di GitHub
+- **AND** se GitHub non risponde, una card fuori dalla coda del server NON SHALL essere dichiarata persa
 
 ### Requirement: LAND-17 — Le card tecniche atterrano da sole
 

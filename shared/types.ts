@@ -26,6 +26,7 @@
 // Type-only: erased at build time, so this module still has no runtime
 // dependency (and no zod on the client through the back door).
 import type { STOP_CAUSES } from './ws-outbound';
+import type { PersonAskClass } from './ask-class';
 import type { MovedOutputMark } from './lean-tool-call';
 import type { ViewSpec } from './views';
 
@@ -392,6 +393,8 @@ export interface AskUserQuestionItem {
   question: string;
   /** Short label, ≤ 12 chars by SDK convention. */
   header: string;
+  /** Why it is the person's call (`ask_user_question`); the built-in SDK tool has none. */
+  class?: PersonAskClass;
   /**
    * Pictures the question is about: absolute paths (or `/api/media` refs) of
    * files the agent already wrote. At most 4, shown above the options.
@@ -420,6 +423,8 @@ export interface AskUserQuestionItem {
      * label like "Yes, go ahead" alone does not say what it approves.
      */
     approve_task_ids?: string[];
+    /** Scheduled jobs that picking this option switches on (SCHED-16). The panel lists them before the click. */
+    enable_job_ids?: string[];
   }[];
   multiSelect?: boolean;
   /**
@@ -1805,3 +1810,15 @@ export interface ClaudeSessionState {
 }
 // Goal of the chat (3.4): see `./goal-types`.
 export * from './goal-types';
+
+/** A scheduled job named on an option, as the panel shows it before the click (SCHED-16). */
+export interface AskableJobView {
+  jobId: string;
+  verdict: "switchable" | "already_on" | "changed" | "not_found";
+  name?: string;
+  schedule?: { kind: string; at?: string; minutes?: number; expr?: string; tz?: string };
+  next?: string | null;
+  deliver?: unknown;
+  /** What it runs: the command or the prompt, cut short. */
+  runs?: string;
+}

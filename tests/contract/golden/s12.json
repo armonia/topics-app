@@ -4520,6 +4520,7 @@
     "firstRunDoneAt": "null",
     "gcForeign": "null",
     "keepAwakeEnabled": "null",
+    "heatControlEnabled": "null",
     "machineHealth": "null",
     "mailboxes": "string",
     "memGateCompressorPct": "null",

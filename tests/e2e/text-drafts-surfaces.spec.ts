@@ -426,7 +426,7 @@ test("a file of secrets says it is not kept, and nothing of it is stored", async
     };
     await goToApp(page);
     await typeSecret();
-    await expect(notice).toContainText(/file of secrets|File di segreti/);
+    await expect(notice).toContainText(/may hold keys|può contenere chiavi/);
     expect(await page.evaluate(() => Object.values(localStorage).filter((v) => v.includes("nobody should keep")))).toEqual([]);
     await shoot(page, "secret-file", notice, typeSecret);
   } finally {

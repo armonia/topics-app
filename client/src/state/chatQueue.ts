@@ -55,6 +55,7 @@ import { useSyncExternalStore } from 'react';
 import type { SendMessageOptions } from '../hooks/useChat';
 import type { MediaSizes } from '../../../shared/media-sizes';
 import type { QueueStorage } from '../hooks/outboundQueue';
+import { writeTypedText } from '../lib/typedTextStorage';
 import { lastStopOf, onStopHeard, serverTurnOf, type ServerTurn, type TurnRef } from './serverTurn';
 
 /** Un messaggio in attesa del suo turno, con le opzioni con cui è stato SCRITTO. */
@@ -126,7 +127,7 @@ const browserStorage: QueueStorage = {
   // that one propagates, where swallowing it here lost an undelivered
   // message queue silently on reload. The caller (`setQueue`) catches,
   // warns and marks the session so it can be surfaced.
-  setItem: (k, v) => { if (typeof localStorage !== 'undefined') localStorage.setItem(k, v); },
+  setItem: (k, v) => { if (typeof localStorage !== 'undefined') writeTypedText(v.length, () => localStorage.setItem(k, v)); },
   removeItem: (k) => { try { localStorage.removeItem(k); } catch {} },
 };
 
@@ -136,6 +137,8 @@ let storage: QueueStorage = typeof localStorage === 'undefined' ? memoryStorage(
 export function __setQueueStorage(next: QueueStorage | null): void {
   storage = next ?? (typeof localStorage === 'undefined' ? memoryStorage() : browserStorage);
   cache.clear();
+  persistErrors.clear();
+  scheduleUnsavedRetry();
 }
 
 // ---------------------------------------------------------------------------
@@ -228,7 +231,24 @@ export function storedQueueSessions(): string[] {
 
 /** Rilegge dallo STORAGE ignorando la cache: usata dove un'altra finestra può aver scritto. */
 function readFresh(sessionKey: string): QueuedTurn[] {
-  return parseQueue(storage.getItem(queueKey(sessionKey)));
+  const stored = parseQueue(storage.getItem(queueKey(sessionKey)));
+  const seen = persistErrors.get(sessionKey);
+  if (!seen) return stored;
+  // The last write did not reach the disk: read alone, it would lose the
+  // messages that live only here at the next change. What this window holds
+  // stays, minus what another window has taken off the disk since, plus what
+  // another window has added.
+  const mine = cache.get(sessionKey) ?? EMPTY;
+  const storedIds = new Set(stored.map((i) => i.id));
+  const mineIds = new Set(mine.map((i) => i.id));
+  return [
+    ...mine.filter((i) => !seen.has(i.id) || storedIds.has(i.id)),
+    ...stored.filter((i) => !seen.has(i.id) && !mineIds.has(i.id)),
+  ];
+}
+
+function storedIdsOf(sessionKey: string): Set<string> {
+  return new Set(parseQueue(storage.getItem(queueKey(sessionKey))).map((i) => i.id));
 }
 
 /**
@@ -250,8 +270,46 @@ export function queueCount(): { entries: number; items: number } {
   return { entries, items };
 }
 
-/** Sessions whose last persist to storage failed (quota, denied access): `hasQueuePersistError`. */
-const persistErrors = new Set<string>();
+/**
+ * Sessions whose last persist to storage failed (quota, denied access):
+ * `hasQueuePersistError`. The value is what the disk held at that moment, the
+ * base `readFresh` compares with.
+ */
+const persistErrors = new Map<string, Set<string>>();
+
+/** How often an unsaved queue is written again, for as long as there is one. */
+const UNSAVED_RETRY_MS = 10_000;
+let unsavedRetry: ReturnType<typeof setTimeout> | null = null;
+
+/** Nothing announces that storage has room again, so an unsaved queue asks. */
+function scheduleUnsavedRetry(): void {
+  if (persistErrors.size === 0) {
+    if (unsavedRetry !== null) clearTimeout(unsavedRetry);
+    unsavedRetry = null;
+    return;
+  }
+  unsavedRetry ??= setTimeout(() => {
+    unsavedRetry = null;
+    for (const sessionKey of [...persistErrors.keys()]) {
+      const items = readFresh(sessionKey);
+      try {
+        writeStored(sessionKey, items);
+      } catch {
+        continue; // still no room: the notice stays, already warned about
+      }
+      persistErrors.delete(sessionKey);
+      // A new array: the notice is drawn again only when the queue's snapshot changes.
+      cache.set(sessionKey, items.length ? items : EMPTY);
+      emit(sessionKey);
+    }
+    scheduleUnsavedRetry();
+  }, UNSAVED_RETRY_MS);
+}
+
+function writeStored(sessionKey: string, items: QueuedTurn[]): void {
+  if (items.length) storage.setItem(queueKey(sessionKey), JSON.stringify(items));
+  else storage.removeItem(queueKey(sessionKey));
+}
 
 /** Whether the queue for this session may be missing from disk after the last write. */
 export function hasQueuePersistError(sessionKey: string): boolean {
@@ -273,13 +331,13 @@ function setQueue(sessionKey: string, items: QueuedTurn[]): void {
   const next = items.length ? items : EMPTY;
   cache.set(sessionKey, next);
   try {
-    if (items.length) storage.setItem(queueKey(sessionKey), JSON.stringify(items));
-    else storage.removeItem(queueKey(sessionKey));
+    writeStored(sessionKey, items);
     persistErrors.delete(sessionKey);
   } catch (e) {
     console.warn('[chat-queue] failed to persist queue', e);
-    persistErrors.add(sessionKey);
+    persistErrors.set(sessionKey, storedIdsOf(sessionKey));
   }
+  scheduleUnsavedRetry();
   emit(sessionKey);
 }
 
@@ -692,8 +750,10 @@ function ensureStorageListener(): void {
     if (!e.key || !e.key.startsWith(QUEUE_PREFIX)) return;
     const sessionKey = e.key.slice(QUEUE_PREFIX.length);
     // Un'altra finestra ha toccato la coda: la cache locale è vecchia.
-    const items = parseQueue(e.newValue);
+    const unsaved = persistErrors.has(sessionKey);
+    const items = unsaved ? readFresh(sessionKey) : parseQueue(e.newValue);
     cache.set(sessionKey, items.length ? items : EMPTY);
+    if (unsaved) persistErrors.set(sessionKey, storedIdsOf(sessionKey));
     emit(sessionKey);
   });
 }

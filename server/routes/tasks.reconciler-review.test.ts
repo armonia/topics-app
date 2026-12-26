@@ -14,6 +14,7 @@ import { gitEnv } from "../../tests/setup/bun-test-preload";
 import { createTasksRouter } from "./tasks";
 import { createCiPhase } from "./tasks-ci-phase";
 import { clearProviderHold, setProviderHold } from "../lib/provider-hold";
+import { ciRedMessage } from "../services/review-ci-gate";
 import { UNIT_CI_CHECK } from "../../shared/board-contract";
 import { call, freshDb, makeCtx } from "./tasks-test-support";
 import { runMigrations } from "../db";
@@ -44,7 +45,7 @@ describe("a delivery reviewed by the reconciler", () => {
     return repo;
   }
 
-  async function deliver(k: { files?: string[]; intent?: "no"; bar?: string; checksCommit?: string; verdict?: "ok" | "reject"; headMoves?: boolean; carried?: boolean; carriedAtLand?: boolean; spent?: boolean; during?: (w: { db: Database; svc: ReturnType<typeof createTaskService>; id: string }) => void } = {}) {
+  async function deliver(k: { files?: string[]; intent?: "no"; bar?: string; checksCommit?: string; verdict?: "ok" | "reject"; headMoves?: boolean; carried?: boolean; carriedAtLand?: boolean; spent?: boolean; noBar?: boolean; ci?: { pr: object | null; workflows?: boolean }; during?: (w: { db: Database; svc: ReturnType<typeof createTaskService>; id: string }) => void } = {}) {
     const db = new Database(":memory:");
     db.run("PRAGMA foreign_keys = OFF");
     runMigrations(db, join(import.meta.dir, "../.."));
@@ -118,28 +119,40 @@ describe("a delivery reviewed by the reconciler", () => {
     const task = await (await call(router, "POST", "/api/sessions/s1/tasks", { text: "sum of an empty list" }))!.json() as { id: string; projectId: string };
     cardId = task.id;
     db.prepare("UPDATE tasks SET status = 'in_progress', auto_merge_intent = ? WHERE id = ?").run(k.intent ?? "board", task.id);
-    svc.updateBoardSettings(task.projectId, { dispatchAutoMerge: true, reviewChecks: [{ name: "ok", cmd: k.bar ?? "true" }] });
+    svc.updateBoardSettings(task.projectId, { dispatchAutoMerge: true, reviewChecks: k.noBar ? [] : [{ name: "ok", cmd: k.bar ?? "true" }] });
     createLedger(db).setMode(task.projectId, "on", Date.now());
     await call(router, "POST", `/api/sessions/s1/tasks/${task.id}/comments`, { content: "done" });
     await call(router, "PATCH", `/api/sessions/s1/tasks/${task.id}`, { status: "review", summary: "fixed", legMs: 10_000 });
     await Bun.sleep(80);
 
+    let ciNow = k.ci;
+    let later = 0;
     const facts = createTopicsFacts({
       svc, reviews, reviewRequired: () => true, turnAlive: () => false, machineBlock: () => null, quotaSpentUntil: () => null,
       landPending: () => false, repoOf: async () => "/repo", branchExists: async () => true, onMain: async () => false,
-      outsideMain: async () => null, run: async () => ({ code: 1, out: "", err: "no such remote" }),
+      outsideMain: async () => null,
+      now: () => Date.now() + later,
+      // GitHub as the case tells it: `ci.pr` is what `gh pr view` answers, null = no answer.
+      run: async (argv) => {
+        if (argv[0] === "gh" && argv[2] === "view" && ciNow?.pr) return { code: 0, out: JSON.stringify(ciNow.pr), err: "" };
+        if (argv[1] === "ls-tree") return { code: 0, out: ciNow?.workflows === false ? "" : ".github/workflows/ci.yml\n", err: "" };
+        return { code: 1, out: "", err: "no such remote" };
+      },
       carried: async () => !!k.carried,
     });
     const effects = createTopicsEffects({
       svc, recover: async () => {}, relaunchLand: async () => {}, outsideMain: async () => null, changed: () => {},
       requestReview: (id, commit) => reviews.request(id, commit),
       bounceRejected: () => {},
+      bounceCiRed: (id, commit, check) => api!.reviewBounce(svc.get(id)!.task.projectId, id, ciRedMessage(commit, check)),
     });
     const pass = createReconcilerPass({ ledger: createLedger(db), facts, effects, isActive: () => true });
     const round = async () => { reviews.pump(); await reviews.idle(); await pass(); await reviews.idle(); await Bun.sleep(80); };
     await round();
     const judgments = () => (db.query("SELECT COUNT(*) AS n FROM scheduled_review_judgments").get() as { n: number }).n;
-    return { id: task.id, db, merges, reviewed, round, judgments, reopenPlan: () => { spent = false; clearProviderHold(); }, sweep: async () => { await api!.sweepAutoLand(); await Bun.sleep(80); }, read: () => svc.get(task.id)!, reviews };
+    const setCi = (next: typeof k.ci) => { ciNow = next; };
+    const pass_ = (ms: number) => { later += ms; };
+    return { setCi, wait: pass_, id: task.id, db, merges, reviewed, round, judgments, reopenPlan: () => { spent = false; clearProviderHold(); }, sweep: async () => { await api!.sweepAutoLand(); await Bun.sleep(80); }, read: () => svc.get(task.id)!, reviews };
   }
 
   test("reaches done with no chat and no person, with the proof on the thread", async () => {
@@ -148,6 +161,59 @@ describe("a delivery reviewed by the reconciler", () => {
     expect(d.merges).toEqual([d.id]);
     expect(d.read().task.status).toBe("done");
     expect(d.read().comments.some((c) => c.content.includes("zz-review-probe-1.test.ts` -> exit 0"))).toBe(true);
+  }, 60_000);
+
+  const prWith = (checks: Array<{ status: string; conclusion: string }>, head = COMMIT) =>
+    ({ pr: { state: "OPEN", mergeable: "MERGEABLE", headRefOid: head, statusCheckRollup: checks.map((c) => ({ name: "unit", ...c })) } });
+  const RED = prWith([{ status: "COMPLETED", conclusion: "FAILURE" }]);
+  const RUNNING = prWith([{ status: "IN_PROGRESS", conclusion: "" }]);
+  const GREEN = prWith([{ status: "COMPLETED", conclusion: "SUCCESS" }]);
+  const MINUTE = 60_000;
+
+  test("a board with no commands: a red pull request goes back to its author, no reviewer", async () => {
+    const d = await deliver({ noBar: true, ci: RED });
+    expect(d.reviewed).toEqual([]);
+    expect(d.read().task.status).not.toBe("review");
+    expect(d.read().comments.some((c) => c.content.includes("check `unit`"))).toBe(true);
+  }, 60_000);
+
+  test("a running CI holds the reviewer, which starts once it is green", async () => {
+    const d = await deliver({ noBar: true, ci: RUNNING });
+    await d.round();
+    expect(d.reviewed).toEqual([]);
+    expect(d.read().task.status).toBe("review");
+    d.setCi(GREEN);
+    await d.round();
+    expect(d.reviewed).toEqual([COMMIT]);
+  }, 60_000);
+
+  test("a green of another head is not the delivery's", async () => {
+    const d = await deliver({ noBar: true, ci: prWith([{ status: "COMPLETED", conclusion: "SUCCESS" }], "fff9999") });
+    expect(d.reviewed).toEqual([]);
+  }, 60_000);
+
+  for (const [what, ci, minutes] of [
+    ["a run that never ends", RUNNING, 61],
+    ["a CI that never starts", prWith([]), 16],
+  ] as const) {
+    test(`the wait for ${what} expires to a person, still without a reviewer`, async () => {
+      const d = await deliver({ noBar: true, ci });
+      d.wait(minutes * MINUTE);
+      await d.round();
+      expect(d.reviewed).toEqual([]);
+      expect(d.db.query("SELECT reason FROM reconciler_cards").all().map((r) => (r as { reason: string }).reason).join(" ")).toContain("did not conclude");
+    }, 60_000);
+  }
+
+  test("a repository with no workflow has no CI to wait for", async () => {
+    const d = await deliver({ noBar: true, ci: { ...prWith([]), workflows: false } });
+    expect(d.reviewed).toEqual([COMMIT]);
+  }, 60_000);
+
+  test("no pull request or a silent GitHub: reviewed as before, and the card says so", async () => {
+    const d = await deliver({ noBar: true, ci: { pr: null } });
+    expect(d.reviewed).toEqual([COMMIT]);
+    expect(d.read().comments.some((c) => c.content.startsWith("CI della PR: non letta"))).toBe(true);
   }, 60_000);
 
   test("is not merged with a red bar", async () => {

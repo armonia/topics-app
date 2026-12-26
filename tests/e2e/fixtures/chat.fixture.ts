@@ -28,7 +28,7 @@ export class ChatPage {
   }
 
   get scrollToBottomButton() {
-    return this.page.getByRole("button", { name: /Scroll to bottom/ });
+    return this.page.getByRole("button", { name: /Vai all’ultimo messaggio/ });
   }
 
   async sendMessage(text: string) {

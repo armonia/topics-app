@@ -5,7 +5,7 @@
  * Real component, mounted through `test/reactHarness`; `localStorage` is a map
  * that outlives the mounts, as the browser's one outlives a reload.
  *
- * @covers OPENQ-12
+ * @covers OPENQ-13
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { OpenQuestionAnswer } from './OpenQuestionAnswer';
@@ -84,6 +84,15 @@ describe('the free answer to an open question', () => {
     await enter(h);
     expect(field(h).value).toBe('');
     expect(stored('gone once sent')).toBe(false);
+  });
+
+  test('never writes a password, and still shows it in both places', () => {
+    const q = { ...question('q-password'), question: 'What is the admin password?' };
+    const strip = mount(<OpenQuestionAnswer question={q} onAnswer={delivered} />);
+    const bell = mount(<OpenQuestionAnswer question={q} onAnswer={delivered} />);
+    type(strip, 'correct horse');
+    expect(field(bell).value).toBe('correct horse');
+    expect(stored('correct horse')).toBe(false);
   });
 
   test('leaves no draft behind once the question is withdrawn or answered', () => {

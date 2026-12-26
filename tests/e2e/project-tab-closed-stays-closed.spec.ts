@@ -60,7 +60,7 @@ test.describe("@project-tab-closed project tab closed by the user", () => {
     // A click on the chat in the sidebar reopens the project tab.
     // The project row is folded: its chevron unfolds the chat rows without opening a tab.
     const sidebar = page.locator('[aria-label="Topics sidebar"]');
-    await sidebar.locator("svg.lucide-chevron-right").first().click();
+    await sidebar.getByRole("tree").locator("svg.lucide-chevron-right").first().click();
     expect(await projectPaneIds(request)).toEqual([]);
     const row = sidebar.getByText(topic.name).first();
     await expect(row).toBeVisible({ timeout: 10_000 });

@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
+import { mayHoldKeys } from '../../../../shared/secret-names';
 import { ChevronRight, ChevronDown, Copy, Eye, EyeOff, Edit3, FileText, Save, X } from 'lucide-react';
 import { CONTEXT_PREVIEW_CHARS } from '../../../../shared/context-layers';
 import type { ContextSource } from '../../lib/api';
@@ -33,7 +34,7 @@ export function ContextSourceRow({ source, onToggle, edit, emptyText, draftKey }
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [savedContent, setSavedContent] = useState('');
-  const [editContent, setEditContent, clearEditContent, contentConflict] = useTextDraft(draftKey ?? null, savedContent);
+  const [editContent, setEditContent, clearEditContent, contentConflict] = useTextDraft(draftKey && !mayHoldKeys(source.label) ? draftKey : null, savedContent);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {

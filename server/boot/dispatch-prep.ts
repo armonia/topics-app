@@ -11,12 +11,14 @@ import { claudeReadingOf } from "../usage/quota-readings";
 import { isClientFolder } from "../usage/hub-project-budget";
 import { cachedQuotaReader, createCloudAccountRotation, listSwitcherCloudAccounts } from "../providers/claude-cloud/accounts";
 import { cloudConfigDirs, cloudQuotaLeft, switcherAccountQuota } from "../providers/claude-cloud/creds";
-import { cloudLaunchAccounts, cloudPaceHoldReason, cloudSeats, currentCloudPace, resetCloudPaceCache, setCloudPaceSeats } from "../usage/cloud-pace";
+import { setCloudPaceMemory } from "../usage/cloud-pace-memory";
+import { cloudLaunchAccounts, cloudPaceHoldReason, cloudSeats, currentCloudPace, currentCloudSessionLimit, pacedSlots, resetCloudPaceCache, setCloudPaceSeats } from "../usage/cloud-pace";
 import { runtimeStatePath } from "../lib/runtime-state";
-import { CLAUDE_CLOUD_RUNS, instanceEntryPath } from "../lib/instance-files";
+import { CLAUDE_CLOUD_PACE, CLAUDE_CLOUD_RUNS, instanceEntryPath } from "../lib/instance-files";
 import { createSwapFreezeLedger, fileLedgerIo, thawLedgerAtBoot } from "../services/swap-freeze-ledger";
 import { createMemoryPressureSignal } from "../services/memory-pressure";
 import { readStartTimes } from "../lib/process-snapshot";
+import { setBackgroundTree } from "../lib/low-priority";
 import { existsSync } from "fs";
 import { setTerminalMemPressure, setChildAdmissionPreview, liveTerminalCwds } from "../routes/terminal";
 import { createTaskService, projectIdForPath } from "../services/tasks";
@@ -564,6 +566,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   };
 
   ctx.remoteNode = remoteNodeRoad;
+  setCloudPaceMemory(instanceEntryPath(CLAUDE_CLOUD_PACE, { stateDir: ctx.STATE_DIR }));
   setCloudPaceSeats((slug) => cloudSeats(cloudRotation?.rows(() => 0) ?? [], cloudNode.loadOf, (name) => (slug ? cloudNode.repoRefusedUntil(name, slug) : null)));
 
   // Quiet mode: no cloud machine row, so the heartbeat never probes the cloud environment.
@@ -572,21 +575,24 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   const cloudEnabled = cloudGate.enabled;
 
   // What the tray reads on the cloud row: live sessions and, when it is off, why.
-  setCloudCapacityReader(() => ({
-    liveSessions: cloudNode.liveCount(),
-    accounts: cloudRotation?.rows((a) => cloudNode.liveCountOf(a)) ?? null,
-    quotaLeft: cloudQuotaLeft(),
-    measuredSlots: cloudNode.slots.slots(),
-    slotsReason: cloudNode.slots.snapshot().reason,
-    pace: (currentCloudPace()?.accounts ?? []).map(({ account, usedPct, ratePerHour, allowedPerHour, resetsAtMs, over }) => ({ account, usedPct, ratePerHour, allowedPerHour, resetsAtMs, over })),
-    offReason: cloudOffReason({
-      enabled: cloudEnabled(),
-      switchedOff: process.env.TOPICS_CLAUDE_CLOUD === "0",
-      configDirs: cloudConfigDirs().length,
-      env: cloudNode.environmentReady(),
-      switcherAccounts: cloudConfigDirs().length > 0 ? listSwitcherCloudAccounts().length : 0,
-    }),
-  }));
+  setCloudCapacityReader(() => {
+    const seats = pacedSlots(cloudNode.slots.slots(), cloudNode.slots.snapshot().reason, currentCloudSessionLimit());
+    return {
+      liveSessions: cloudNode.liveCount(),
+      accounts: cloudRotation?.rows((a) => cloudNode.liveCountOf(a)) ?? null,
+      quotaLeft: cloudQuotaLeft(),
+      measuredSlots: seats.slots,
+      slotsReason: seats.reason,
+      pace: (currentCloudPace()?.accounts ?? []).map(({ account, usedPct, ratePerHour, allowedPerHour, resetsAtMs, over }) => ({ account, usedPct, ratePerHour, allowedPerHour, resetsAtMs, over })),
+      offReason: cloudOffReason({
+        enabled: cloudEnabled(),
+        switchedOff: process.env.TOPICS_CLAUDE_CLOUD === "0",
+        configDirs: cloudConfigDirs().length,
+        env: cloudNode.environmentReady(),
+        switcherAccounts: cloudConfigDirs().length > 0 ? listSwitcherCloudAccounts().length : 0,
+      }),
+    };
+  });
 
   const ensureCloudRow = () => {
     // Un nodo accoppiato che si chiama proprio «claude-cloud» resta suo: non gli si riscrive l'indirizzo.
@@ -622,6 +628,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
     ledger: swapFreezeLedger,
     lstartOf: readStartTimes,
     signal: (pid, sig) => { process.kill(pid, sig); },
+    unslow: (pid) => { void setBackgroundTree(pid, false); },
     log: (line) => console.warn(line),
   }).catch((err) => console.warn("[freeze] boot thaw failed:", err));
 

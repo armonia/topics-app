@@ -126,6 +126,12 @@ export function createUsageLedger(ctx: DispatcherCtx) {
     } catch { /* metrics never break the loop */ }
   }
 
+  /** `bookUsageFloor` for the turn in flight on a card; nothing when none is. */
+  function bookLiveUsage(taskId: string): void {
+    const lt = liveTurns.get(taskId);
+    if (lt) bookUsageFloor(taskId, lt.sessionKey, lt.model);
+  }
+
   /**
    * THE WORK CLOCK of a run on this machine. The service keeps it on the card
    * (`tasks/work-clock.ts`); here it is started, stopped and held.
@@ -343,5 +349,5 @@ export function createUsageLedger(ctx: DispatcherCtx) {
       });
     } catch { /* best-effort */ }
   }
-  return { anchorUsage, bookUsageFloor, broadcastRetryWait, currentMachineBlock, endLiveTurn, forgetUsage, holdWork, keepWork, noteCurrentMachineBlock, releaseWork, sessionUsage, startWork, stopWork, startLiveTurn };
+  return { anchorUsage, bookLiveUsage, bookUsageFloor, broadcastRetryWait, currentMachineBlock, endLiveTurn, forgetUsage, holdWork, keepWork, noteCurrentMachineBlock, releaseWork, sessionUsage, startWork, stopWork, startLiveTurn };
 }

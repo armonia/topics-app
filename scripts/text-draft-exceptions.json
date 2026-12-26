@@ -99,9 +99,6 @@
   "client/src/components/Board/TaskMetadata.tsx": {
     "subDraft": "value owned by TaskDetail, which keeps it with useUnsavedField (lib/unsavedText.ts)"
   },
-  "client/src/components/Board/TaskHeader.tsx": {
-    "titleDraft": "value owned by TaskDetail, which keeps it with useUnsavedField (lib/unsavedText.ts)"
-  },
   "client/src/components/Board/ProjectPicker.tsx": {
     "query": "search box: retyped in a second, never sent anywhere"
   },
@@ -145,9 +142,6 @@
   "client/src/state/pane/devOverlay/MutationLogOverlay.tsx": {
     "filter": "search box: retyped in a second, never sent anywhere"
   },
-  "client/src/components/Shared/CommandPalette.tsx": {
-    "query": "search box: retyped in a second, never sent anywhere"
-  },
   "client/src/components/Modals/ContextMenu.tsx": {
     "filter": "search box: retyped in a second, never sent anywhere"
   },
@@ -182,6 +176,23 @@
     "draft.timeZone": "short name or identifier, not a sentence"
   },
   "client/src/components/Board/BoardSettingsPanel.tsx": {
-    "text": { "reason": "deploy and check commands: a command may carry a token, never stored in the browser", "count": 2 }
+    "text": {
+      "reason": "deploy and check commands: a command may carry a token, never stored in the browser",
+      "count": 2
+    }
+  },
+  "client/src/components/Board/TaskHeader.tsx": {
+    "titleEdit.draft": "kept by lib/unsavedText.ts (useTitleEdit) until saved or thrown away with Esc"
+  },
+  "client/src/components/Browser/NewTabFrame.tsx": {
+    "textarea": "kept per tab by lib/newTabDraft.ts (NewTabPage owns the text)"
+  },
+  "client/src/components/HomeFiles/HomeFilesList.tsx": {
+    "name": "a file name, pre-filled from the file: short name, not a sentence"
+  },
+  "client/src/components/Board/GoalPanel.tsx": {
+    "value": "short name of a goal or of a group, not a sentence",
+    "title": "short name of a goal or of a group, not a sentence",
+    "group": "short name of a goal or of a group, not a sentence"
   }
 }

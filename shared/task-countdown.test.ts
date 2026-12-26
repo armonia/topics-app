@@ -3,7 +3,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { CONTEXT_CRITICAL_PERCENT } from "./context-thresholds";
-import { contextMeasure, estimateBasis, foldChildren, ownOfCounter, sessionWeight } from "./task-countdown";
+import { contextMeasure, estimateBasis, foldChildren, sessionWeight } from "./task-countdown";
 
 const MIN = 60_000;
 
@@ -64,13 +64,9 @@ describe("sessionWeight context", () => {
   });
 });
 
-describe("foldChildren and ownOfCounter", () => {
+describe("foldChildren", () => {
   test("sums the children", () => {
     expect(foldChildren([{ billableTokens: 100, costCents: 5 }, { billableTokens: 50, costCents: 0 }])).toEqual({ count: 2, billableTokens: 150, costCents: 5 });
     expect(foldChildren([])).toEqual({ count: 0, billableTokens: 0, costCents: 0 });
-  });
-  test("the counter already carries the children: own is what is left", () => {
-    expect(ownOfCounter(1000, 300)).toBe(700);
-    expect(ownOfCounter(100, 300)).toBe(0);
   });
 });

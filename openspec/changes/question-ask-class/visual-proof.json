@@ -1,0 +1,12 @@
+[
+  {
+    "component": "client/src/components/Chat/AskClassChip.tsx",
+    "widths": {
+      "375": "proof/375.jpg",
+      "768": "proof/768.jpg",
+      "1440": "proof/1440.jpg",
+      "3440": "proof/3440.jpg"
+    },
+    "reference": "No earlier version: the chip is new. It is the existing Chip primitive, placed at the end of the open question card header, with the class the agent declared."
+  }
+]

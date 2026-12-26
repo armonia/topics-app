@@ -11,7 +11,7 @@
  * must be a copy of the main checkout's (WORKTREE-19).
  */
 import { existsSync } from "node:fs";
-import { open, readdir, stat } from "node:fs/promises";
+import { lstat, open, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { worktreeHasNoGit, worktreeRegistrationLost } from "../services/worktree-registration";
 import { runBounded } from "./bounded-spawn";
@@ -100,6 +100,23 @@ async function listFiles(dir: string, rel = "", out: string[] = []): Promise<str
 }
 
 /**
+ * The exact files the scripts of this repo write, whole path anchored. Unlike `DISPOSABLE_IGNORED` no
+ * folder is trusted by its name: a file that is not listed here counts as somebody's.
+ *   .cache/checks/              the tsconfig `tsBuildInfoFile`s and `cachePath` in scripts/lint.ts
+ *   src-tauri/binaries/         build-{server,turn-host}-sidecar.sh, build-{pty,webrtc}-bridge.sh
+ *   design-conformity.json      `bun run lint:design-system`
+ *   openspec/coverage-map.json  `bun run lint:openspec`
+ * The sidecars still have to be byte copies to go: `firstOwnIgnored` asks that after this (WORKTREE-19).
+ */
+const SCRIPT_OUTPUTS: readonly RegExp[] = [
+  /^\.cache\/checks\/(client-app|client-node|client-tests|server|e2e|relay)\.tsbuildinfo$/,
+  /^\.cache\/checks\/eslint-(client|relay|server)-[0-9a-f]{16}\.cache$/,
+  /^desktop-tauri\/src-tauri\/binaries\/(topics-server|turn-host|pty-bridge|webrtc-bridge)-((aarch64|x86_64|universal)-apple-darwin|x86_64-pc-windows-msvc\.exe|x86_64-unknown-linux-gnu)$/,
+  /^design-conformity\.json$/,
+  /^openspec\/coverage-map\.json$/,
+];
+
+/**
  * True when every file in the ignored folder `p` is regenerable by rule or a byte copy of the same
  * path in the main checkout (the Tauri sidecars a worktree gets cloned in). A precious name inside is
  * always the worktree's own, and so is anything we could not read in full: fail-closed.
@@ -116,6 +133,28 @@ async function folderIsNotOwn(p: string, worktreePath: string, mainPath: string)
       if (isPrecious(rel)) return false;
       if (DISPOSABLE_IGNORED.test(rel)) continue;
       if (!(await sameFile(join(worktreePath, rel), join(mainPath, rel), budget))) return false;
+    }
+    return true;
+  } catch { return false; }
+}
+
+/**
+ * The strict question of the `saved` mode: is EVERY file at the ignored path `p` a script output by exact
+ * name, or a byte copy of the same path in the main checkout? A precious name, a link (even at `p`
+ * itself), an unreadable folder or a ceiling passed answers no: the folder stays.
+ */
+export async function isRebuiltOrCopied(p: string, worktreePath: string, mainPath: string): Promise<boolean> {
+  try {
+    const rel = p.replace(/\/$/, "");
+    const top = await lstat(join(worktreePath, rel));
+    const inside = top.isDirectory() ? await listFiles(join(worktreePath, rel)) : top.isFile() ? [""] : null;
+    if (!inside) return false;
+    const budget: Budget = { files: FOLDER_COMPARE_MAX_FILES, bytes: FOLDER_COMPARE_MAX_BYTES };
+    for (const f of inside) {
+      const file = f ? `${rel}/${f}` : rel;
+      if (isPrecious(file)) return false;
+      if (SCRIPT_OUTPUTS.some((re) => re.test(file))) continue;
+      if (!(await sameFile(join(worktreePath, file), join(mainPath, file), budget))) return false;
     }
     return true;
   } catch { return false; }

@@ -5,7 +5,7 @@ import type { Topic, ChatMessage, WSMessage, UpdateTopicRequest, Pane, PaneType,
 import { LazyPane } from './LazyPane';
 import { ProjectToolPane } from './ProjectToolPane';
 import { lazyWarm } from '../../lib/lazyWarm';
-import { loadBrowser, loadChatPane, loadProjectSidebar, loadTerminal } from '../../state/pane/panePreload';
+import { loadChatPane, loadProjectSidebar, loadTerminal } from '../../state/pane/panePreload';
 import { useTopics, useTopicsPending } from '../../contexts/TopicsContext';
 import { readProjectSidebarWidth } from '../Project/projectSidebarHeights';
 import { GroupLayout } from './GroupLayout';
@@ -31,13 +31,14 @@ import type { SendMessageOptions, StopSessionOptions } from '@/hooks/useChat';
 import { useRefMirror } from '../../hooks/useRefMirror';
 import { draftWithMission, missionPrompt, type Mission } from '../../lib/missions';
 import { pickMissionSession } from '../../lib/missionTarget';
+import { writeTypedText } from '../../lib/typedTextStorage';
 import { useConfirmTerminalStop } from '../../lib/subagentStopGuard';
 import { BrowserIsland } from '../Browser/BrowserIsland';
+import { BrowserPanel } from '../Browser/BrowserPanel';
 
 // The tiles are `lazyWarm`, not `lazy`: their chunks are asked for at boot from
 // the project's local tab record (`state/pane/panePreload`), and a warm chunk
 // renders in the same pass as the window, with no spinner. See `lib/lazyWarm`.
-const RemoteBrowserPanel = lazyWarm(loadBrowser, (m) => m.RemoteBrowserPanel);
 const SingleTerminalPane = lazyWarm(loadTerminal, (m) => m.SingleTerminalPane);
 const TopicSettingsModal = lazy(() => import('../Modals/TopicSettingsModal').then(m => ({ default: m.TopicSettingsModal })));
 // THE COLUMN IS A CHUNK TOO, and it was not some rare corner: it was a STATIC
@@ -78,6 +79,7 @@ export interface ProjectWindowPaneProps {
   pendingTerminalSessionId?: string;
   pendingTerminalType?: TerminalAgentType;
   pendingNearPaneId?: string;
+  pendingPaneRequest?: object | null; // by identity: served once however many times it is drawn
   onPendingPaneConsumed?: () => void;
   // groupId = the tab bar whose "+ new chat" was clicked, so the chat lands there
   onNewChat?: (groupId?: string) => void;
@@ -154,7 +156,7 @@ export function ProjectWindowPane({
   onFocusPanel, onClosePanel: _onClosePanel,
   getSessionMessages, getCompactionMarkers, isSessionLoading, isSessionStreaming, wasSessionStopped, stopSession,
   sendMessage, editMessage, regenerateMessage, deleteMessage, switchBranch, loadHistory, chatError, sendWS, onWSMessage, onUpdateTopic,
-  pendingPane, pendingTerminalSessionId, pendingTerminalType, pendingNearPaneId, onPendingPaneConsumed, onNewChat,
+  pendingPane, pendingTerminalSessionId, pendingTerminalType, pendingNearPaneId, pendingPaneRequest, onPendingPaneConsumed, onNewChat,
   pendingFocusTopicId, pendingFocusTargetGroupId, pendingFocusPreview, onPendingFocusConsumed,
   onActiveTopicChange, onOpenPanesChange, onToggleFissato, isFissato, isVisible: windowVisible = true,
   chromeless = false, titleSlot = null, titleTabSlot = null, onTitleTab,
@@ -212,8 +214,7 @@ export function ProjectWindowPane({
     focusedPanelId,
     pendingPane,
     pendingTerminalSessionId,
-    pendingTerminalType,
-    pendingNearPaneId,
+    pendingTerminalType, pendingNearPaneId, pendingPaneRequest,
     onPendingPaneConsumed,
     pendingFocusTopicId,
     pendingFocusTargetGroupId,
@@ -476,7 +477,7 @@ export function ProjectWindowPane({
     try {
       const existing = localStorage.getItem(`draft:${topicId}`) || '';
       seeded = draftWithMission(existing, text);
-      localStorage.setItem(`draft:${topicId}`, seeded);
+      writeTypedText(seeded.length, () => localStorage.setItem(`draft:${topicId}`, seeded));
     } catch { /* private mode: la bozza vive comunque nell'evento qui sotto */ }
     // The pane may ALREADY be mounted on that topic, and a mounted pane reads
     // the draft only when it mounts or changes topic: without this event the
@@ -561,7 +562,7 @@ export function ProjectWindowPane({
                 consumed. Gated on `isVisible` so an inactive browser pane
                 doesn't steal navigation from the focused one. */}
             <BrowserIsland on={browserIsland} besideColumn={!sidebarCollapsed}>
-            <RemoteBrowserPanel
+            <BrowserPanel
               // The contextId MUST be the one encoded in the pane id (term-<id>
               // for a terminal-opened pane, topic.id for a chat-opened one) so the
               // native CDP target registers under the SAME id the agent's
@@ -598,8 +599,8 @@ export function ProjectWindowPane({
               // Same convention as the chat pane above: focused group AND this
               // project window is the focused panel.
               hasFocus={onScreen && isFocused && focusedPanelId === wrapperPaneId}
-              // A new-tab note lands in this window's own folder (NEWTAB-ARC-04).
               projectPath={projectPath}
+              newTab={{ paneId: pane.id, projectPath, replace: (next) => layout.handlers.replacePane(pane.id, next) }}
             />
             </BrowserIsland>
           </LazyPane>
@@ -630,7 +631,7 @@ export function ProjectWindowPane({
     topics, focusedPanelId, projectPath, wrapperPaneId,
     getSessionMessages, getCompactionMarkers, isSessionLoading, isSessionStreaming, wasSessionStopped, stopSession,
     sendMessage, editMessage, regenerateMessage, deleteMessage, switchBranch, loadHistory, chatError, sendWS, onWSMessage, onUpdateTopic,
-    handleOpenFile, pinPaneById, previewSenderFor, onFocusPanel, browserNavigate, chatSync.reopenTopic, updatePane,
+    handleOpenFile, pinPaneById, previewSenderFor, onFocusPanel, browserNavigate, chatSync.reopenTopic, updatePane, layout.handlers.replacePane,
     windowVisible, startMission, browserIsland, sidebarCollapsed,
   ]);
 
