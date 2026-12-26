@@ -120,7 +120,9 @@ fn node_json(mut node: FileNode) -> Value {
 }
 
 fn walk(root: &Path, depth: u32) -> String {
-    let mut nodes = topics_native::compute_file_tree(&paths::text(root), depth, Some(&paths::text(&exec::home_dir()))).unwrap_or_default();
+    let walked = topics_native::compute_file_tree(&paths::text(root), depth, Some(&paths::text(&exec::home_dir())));
+    crate::native::tree(&walked);
+    let mut nodes = walked.unwrap_or_default();
     sort(&mut nodes);
     Value::from_iter(nodes.into_iter().map(node_json)).to_string()
 }

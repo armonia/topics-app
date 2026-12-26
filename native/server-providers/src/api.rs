@@ -520,6 +520,11 @@ pub struct HttpStream {
     pub body: futures_util::stream::BoxStream<'static, Result<Vec<u8>, ProviderError>>,
 }
 
+/// The declared windows as the snapshot writes them.
+pub fn windows_value(windows: BTreeMap<String, f64>) -> Value {
+    Value::Object(windows.into_iter().map(|(k, v)| (k, Value::from(v))).collect())
+}
+
 /// `AIProvider`. The methods Bun declares optional have the default of a
 /// provider that does not implement them; [`Provider::reattaches`] and
 /// [`Provider::resumes_tool_responses`] say whether one does, where the caller
@@ -647,7 +652,7 @@ pub trait Provider: Send + Sync {
     /// The declared windows as they are written in the snapshot.
     fn declared_context_windows(&self) -> Option<Value> {
         let windows = self.model_context_windows();
-        (!windows.is_empty()).then(|| Value::Object(windows.into_iter().map(|(k, v)| (k, Value::from(v))).collect()))
+        (!windows.is_empty()).then(|| windows_value(windows))
     }
     fn model_info(&self, _models: &[String]) -> Option<Value> {
         None

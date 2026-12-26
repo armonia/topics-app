@@ -30,6 +30,8 @@ mod timers;
 mod translation;
 
 pub(crate) use freezer::{Freezer, SwapLedger};
+pub(super) use discord::presence_counts;
+pub(super) use follow::route_sessions;
 
 pub fn install(app: &Arc<App>) {
     boot::install(app);

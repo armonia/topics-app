@@ -102,6 +102,8 @@ ports! {
     fn svc_set_checks_mem_floor_gb(gb);
     fn svc_get_spend_caps();
     fn svc_agent_spend();
+    /// `machinePayment()` of `providers/machine-payment.ts`: a string.
+    fn machine_payment();
     fn svc_set_spend_caps(patch);
     fn svc_get_board_settings(project_id);
     fn svc_update_board_settings(project_id, patch);
