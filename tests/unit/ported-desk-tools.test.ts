@@ -1,7 +1,7 @@
 /**
  * Card 06559fa7: the estimate tool, the call-history export and the desk jobs moved into the repo.
  *
- * @covers DESK-TOOLS-01
+ * @covers DESK-TOOLS-01, DESK-ESTIMATE-01
  */
 import { describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
