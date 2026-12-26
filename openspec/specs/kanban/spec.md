@@ -753,6 +753,11 @@ rapporto di consegna, senza esprimere giudizi sulla qualità del lavoro:
 5. ogni card citata (`card <id8>`, `task <id8>`) DEVE esistere sulla board: un
    rinvio a una card inesistente non è una citazione, è un lavoro perso.
 
+I repository in cui cercare DEVONO comprendere quello di ogni riga `dir:` della
+descrizione della card, anche se non è un progetto né ha un worktree registrato.
+Quando il ramo consegnato non porta diff, il mandato del revisore DEVE nominare
+quelle cartelle.
+
 Un rapporto che non cita **niente di verificabile** NON DEVE essere trattato come
 un rapporto che ha superato i controlli: "niente da controllare" e "controllato e
 a posto" sono fatti diversi, e confonderli è il modo in cui un cancello diventa
