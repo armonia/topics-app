@@ -48,7 +48,9 @@ use topics_server_system_around::security::upstream::{HttpUpstream, ModelLogin};
 use super::shared::SharedPorts;
 use crate::App;
 
+mod bridge;
 mod jobs;
+mod status;
 pub(crate) use jobs::{Freezer, SwapLedger};
 
 /// The armed Discord presence, absent where it is not. A round may be holding it
@@ -610,6 +612,8 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
     router
         .route("/public/profile/{*token}", get(move |ctx: Ctx, method: Method, uri: Uri| profile_route(profile.clone(), ctx, method, uri)))
         .merge(jobs::router(app))
+        .merge(status::router(app))
+        .merge(bridge::router(app))
 }
 
 // ---- start ----

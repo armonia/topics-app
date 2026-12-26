@@ -132,6 +132,11 @@ pub(crate) fn uuid() -> String {
 }
 
 impl Terminals {
+    /// `getPtyBridgeRuntimeStatus`.
+    pub fn bridge_status(&self) -> serde_json::Value {
+        self.bridge.runtime_status()
+    }
+
     /// Every agent pane with the pid of its CLI, for the swap freezer.
     pub fn agent_cli_pids(&self) -> Vec<serde_json::Value> {
         queries::agent_pty_cli_pids(&lock(&self.inner).state)
