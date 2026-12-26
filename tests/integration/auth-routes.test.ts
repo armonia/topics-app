@@ -984,6 +984,7 @@ describe("rotte auth · i link di condivisione", () => {
 
   test("su uno schema più vecchio della 085 non esplode", async () => {
     const db = dbFresco();
+    db.run("INSERT INTO tasks (id, project_id, text, status, created_at, updated_at) VALUES ('t1', 'p', 'a card', 'todo', 1, 1)");
     const router = createAuthRouter(creaCtx(db).ctx);
     const r = await chiama(router, "/api/auth/share-links", "POST", { body: { resourceType: "task", resourceId: "t1" } });
     expect(r?.status).toBe(400);
