@@ -393,13 +393,22 @@ pub(super) fn attach_media(ports: &Ports, request: &Value) {
 
 // ---- the continuation a turn-end hook asked for ----
 
-pub(super) struct Resender(pub Arc<App>);
+pub(super) struct Resender {
+    pub app: Arc<App>,
+    /// The row the hook's verdict is about: a nudge that waits at the machine
+    /// ceiling is only good while this is still the chat's last one.
+    pub decided_on: Option<String>,
+}
 
 impl HookResend for Resender {
     fn resend<'a>(&'a self, session_key: &'a str, text: &'a str, attempt: usize, mark: &'a str, asked_by: Option<&'a serde_json::Value>) -> PortFuture<'a, Result<(), String>> {
         Box::pin(async move {
             let resend = Resend { session_key: session_key.to_string(), text: text.to_string(), attempt: attempt as i64, mark: Some(mark.to_string()), hook_asker: asked_by.cloned() };
-            let response = crate::wire::chat::route::post(&self.0, "/api/chat", continuation_body(&resend).to_string()).await?;
+            let mut body = continuation_body(&resend);
+            if let Some(row) = &self.decided_on {
+                body[crate::wire::turn_ceiling::HOOK_NUDGE_AFTER] = row.as_str().into();
+            }
+            let response = crate::wire::chat::route::post(&self.app, "/api/chat", body.to_string()).await?;
             let status = response.status().as_u16();
             if !response.status().is_success() {
                 return Err(format!("the chat route answered {status}"));
