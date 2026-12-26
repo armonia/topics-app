@@ -178,6 +178,14 @@ impl AppleTranslator {
         AppleTranslator { cache_dir: cache_dir.into(), helper_path, helper: None, failed_at: None, running: None, next_id: 1, request_timeout: REQUEST_TIMEOUT, last_used: Instant::now() }
     }
 
+    /// Another helper from the next sentence on: the running one is closed.
+    pub fn set_helper(&mut self, helper_path: Option<PathBuf>) {
+        self.stop();
+        self.helper_path = helper_path;
+        self.helper = None;
+        self.failed_at = None;
+    }
+
     pub fn with_request_timeout(mut self, timeout: Duration) -> Self {
         self.request_timeout = timeout;
         self

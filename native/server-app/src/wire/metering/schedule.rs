@@ -10,12 +10,15 @@ mod routes;
 mod timers;
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use axum::Router;
 use topics_server_core::rusqlite::{Connection, OpenFlags};
+use topics_server_core::js::iso_time;
 use topics_server_core::Ctx;
+use topics_server_dispatcher::api::Dispatch;
+use topics_server_dispatcher::engine::Handle;
 use topics_server_metering::schedule::agent::{AgentAction, Store};
 use topics_server_metering::schedule::card_action::CardAction;
 use topics_server_metering::schedule::cards::CardsService;
@@ -26,11 +29,13 @@ use topics_server_metering::schedule::deliver::adapter::{SpawnAdapter, ADAPTER_T
 use topics_server_metering::schedule::deliver::owner_alert::OwnerAlert;
 use topics_server_metering::schedule::deliver::run_delivery::RunDelivery;
 use topics_server_metering::schedule::deliver::send::Sender;
-use topics_server_metering::schedule::engine::{Engine, Executor, DEFAULT_MAX_CONCURRENT};
+use topics_server_metering::schedule::engine::{Engine, Executor, TickResult, DEFAULT_MAX_CONCURRENT};
 use topics_server_metering::schedule::jobs::JobsService;
 use topics_server_metering::schedule::ports::{Board, ScheduleHost};
 use topics_server_metering::schedule::store::Fail;
 use topics_server_providers::registry::Registry;
+use topics_server_tasks::side::cards::wake::release_waking_tasks;
+use topics_server_tasks::TaskError;
 
 use crate::App;
 
@@ -39,6 +44,8 @@ struct Schedule {
     app: Weak<App>,
     db: SchedDb,
     host: Arc<dyn ScheduleHost>,
+    /// The instant a test pins the scheduler to, `NO_CLOCK` for the real one.
+    test_now: Arc<AtomicI64>,
     board: Arc<dyn Board>,
     engine: Arc<Engine>,
     jobs: Arc<JobsService>,
@@ -101,13 +108,40 @@ impl Store for SchedDb {
 }
 
 impl Schedule {
-    /// One engine tick, then what leaves the database lock.
-    fn tick(self: &Arc<Self>) {
-        match self.db.run(|db| self.engine.tick(db)) {
-            Ok(done) => self.announce(&done.created),
-            Err(error) => eprintln!("[scheduled-jobs] tick failed: {error}"),
-        }
+    /// The postponed cards that are due, one engine tick, then what leaves the database lock.
+    fn tick(self: &Arc<Self>) -> TickResult {
+        self.release_waking();
+        let done = match self.db.run(|db| self.engine.tick(db)) {
+            Ok(done) => {
+                self.announce(&done.created);
+                done
+            }
+            Err(error) => {
+                eprintln!("[scheduled-jobs] tick failed: {error}");
+                TickResult::default()
+            }
+        };
         self.after_tick();
+        done
+    }
+
+    /// `releaseWakingCards`: a card postponed with `wakeAt` goes back to Todo when its time comes.
+    fn release_waking(&self) {
+        let Some(app) = self.app.upgrade() else { return };
+        let Some(board) = app.services.find::<crate::wire::tasks::Board>() else { return };
+        let now = iso_time(self.host.now_ms());
+        let released = board.write(move |svc| release_waking_tasks(svc.db, svc, &now).map_err(|e| TaskError::new("database", e.to_string())));
+        match released {
+            Ok(cards) => {
+                for card in cards {
+                    app.ctx.events.publish(serde_json::json!({ "type": "task:updated", "projectId": card.project_id, "task": card }));
+                    if card.status == "todo" {
+                        enter_todo(&app, &card.project_id, &card.id);
+                    }
+                }
+            }
+            Err(error) => eprintln!("[wake-card] beat failed: {}", error.message),
+        }
     }
 
     /// `announceTick`: the cards a tick created reach the windows like a person's new card.
@@ -121,7 +155,7 @@ impl Schedule {
             Ok(cards) => {
                 for card in cards {
                     if card.status == "todo" {
-                        eprintln!("[schedule] not wired: server-dispatcher::TaskDispatcher::on_enter_todo (card {} is queued)", card.id);
+                        enter_todo(&app, &card.project_id, &card.id);
                     }
                     app.ctx.events.publish(serde_json::json!({ "type": "task:created", "projectId": card.project_id, "task": card }));
                 }
@@ -153,9 +187,27 @@ impl Schedule {
         let me = self.clone();
         tokio::task::spawn_blocking(move || {
             me.tick_queued.store(false, Ordering::SeqCst);
-            me.tick();
+            let _ = me.tick();
         });
     }
+}
+
+fn enter_todo(app: &App, project_id: &str, task_id: &str) {
+    match app.services.find::<Handle>() {
+        Some(dispatcher) => dispatcher.on_enter_todo(project_id, task_id),
+        None => eprintln!("[schedule] not wired: server-dispatcher::engine::Handle (card {task_id} waits in Todo)"),
+    }
+}
+
+/// The test surface's clock and beat: with no instant the clock goes back to
+/// the real one and nothing runs, so a late timer cannot tick in the past.
+pub(in crate::wire) fn test_advance(app: &Arc<App>, now: Option<i64>) -> Option<TickResult> {
+    let schedule = app.services.find::<Schedule>()?;
+    schedule.test_now.store(now.unwrap_or(ports::NO_CLOCK), Ordering::SeqCst);
+    Some(match now {
+        Some(_) => schedule.tick(),
+        None => TickResult::default(),
+    })
 }
 
 fn process_env() -> BTreeMap<String, String> {
@@ -172,7 +224,8 @@ fn child_env() -> BTreeMap<String, String> {
 
 fn build(app: &Arc<App>) -> Arc<Schedule> {
     let weak = Arc::downgrade(app);
-    let host: Arc<dyn ScheduleHost> = Arc::new(ports::Host { ctx: app.ctx.clone() });
+    let test_now = Arc::new(AtomicI64::new(ports::NO_CLOCK));
+    let host: Arc<dyn ScheduleHost> = Arc::new(ports::Host { ctx: app.ctx.clone(), test_now: test_now.clone() });
     let board: Arc<dyn Board> = Arc::new(ports::Board { app: weak.clone() });
     let on_closed = |weak: Weak<App>| {
         Box::new(move || {
@@ -239,6 +292,7 @@ fn build(app: &Arc<App>) -> Arc<Schedule> {
         app: weak,
         db: SchedDb { ctx: app.ctx.clone(), connection: Mutex::new(None) },
         host,
+        test_now,
         board,
         engine,
         jobs,

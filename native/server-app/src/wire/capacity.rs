@@ -18,6 +18,7 @@ mod heavy;
 mod host;
 mod rules;
 mod sources;
+pub(super) use sources::stage_mac_reading;
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;

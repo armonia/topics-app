@@ -8,6 +8,9 @@ use serde_json::Value;
 use topics_server_core::js;
 use topics_server_core::rusqlite::{params_from_iter, types::Value as Sql, Connection, OptionalExtension};
 use topics_server_core::Db;
+use topics_server_landing::api::LandingState;
+use topics_server_landing::ports::DiffStat;
+use topics_server_landing::records::SystemDelivery;
 use topics_server_landing::ports::{BoardRules, BoardWrite, BounceVerdict, NewComment, StatusEvent, TaskBoard};
 use topics_server_landing::records::path::{record_path_event, PathEvent, PATH_CATEGORY};
 use topics_server_landing::records::{RecordError, Records};
@@ -391,6 +394,19 @@ pub(super) fn run_on<T>(board: &Arc<Board>, readers: &Db, ask: impl FnOnce(&Reco
 
 fn run<T>(board: &Arc<Board>, ask: impl FnOnce(&Records) -> Result<T, RecordError>) -> Result<T, String> {
     run_on(board, &board.app.ctx.db, ask)
+}
+
+/// The three records the test surface writes the way a delivery does.
+pub(in crate::wire) fn record_delivery(board: &Arc<Board>, task_id: &str, branch: Option<&str>, commit: Option<&str>, stat: Option<DiffStat>) -> Result<(), String> {
+    run(board, |records| records.record_delivery(task_id, branch, commit, stat))
+}
+
+pub(in crate::wire) fn record_landing_state(board: &Arc<Board>, task_id: &str, state: LandingState, checked_at: &str) -> Result<(), String> {
+    run(board, |records| records.record_landing_state(task_id, state, checked_at, false))
+}
+
+pub(in crate::wire) fn deliver_to_review_by_system(board: &Arc<Board>, delivery: &SystemDelivery<'_>) -> Result<Value, String> {
+    run(board, |records| records.deliver_to_review_by_system(delivery))
 }
 
 /// Who decided to land the card, or nobody any more. The card as it is after.

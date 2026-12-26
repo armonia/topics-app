@@ -170,7 +170,7 @@ async fn answer(api: Arc<TasksApi>, ctx: Ctx, req: Request) -> Response {
 }
 
 /// Bun's last answer, for what no router takes.
-fn not_found() -> Response {
+pub(super) fn not_found() -> Response {
     let mut response = Response::new(Body::from("Not Found"));
     *response.status_mut() = StatusCode::NOT_FOUND;
     response.headers_mut().insert(axum::http::header::CONTENT_TYPE, HeaderValue::from_static("text/plain;charset=utf-8"));
@@ -183,7 +183,7 @@ async fn card_session(ctx: Ctx, body: axum::body::Bytes) -> Response {
     let body: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
     let text = |key: &str| body.get(key).and_then(Value::as_str).filter(|v| !v.is_empty()).map(str::to_string);
     let (Some(task), Some(topic)) = (text("taskId"), text("topicId")) else {
-        return Reply::error(400, "taskId and topicId required");
+        return Reply::json_status(400, json!({ "error": "taskId and topicId required" }));
     };
     let (model, chat) = (text("model"), topic.clone());
     let written = ctx

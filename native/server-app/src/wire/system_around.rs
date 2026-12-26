@@ -675,3 +675,17 @@ pub fn start(app: &Arc<App>) {
 #[cfg(test)]
 #[path = "system_around/plan_tests.rs"]
 mod plan_tests;
+
+/// The socket the health probe of the pty bridge asks, `None` for the real one.
+pub(super) fn set_pty_bridge_socket(app: &App, path: Option<String>) {
+    if app.services.find::<health::PtyBridgeSocket>().is_none() {
+        app.services.put(std::sync::Arc::new(health::PtyBridgeSocket::default()));
+    }
+    let staged = app.services.get::<health::PtyBridgeSocket>();
+    *staged.0.lock().unwrap_or_else(|p| p.into_inner()) = path;
+}
+
+/// A ready-made translation helper for a test, `None` for the configured one.
+pub(super) fn set_reasoning_helper(app: &App, path: Option<String>) {
+    jobs::set_reasoning_helper(app, path);
+}

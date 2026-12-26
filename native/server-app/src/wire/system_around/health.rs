@@ -63,8 +63,13 @@ async fn bridge(path: &str) -> Value {
     }
 }
 
+/// The socket a test points the pty bridge probe at, in place of the real one.
+#[derive(Default)]
+pub(super) struct PtyBridgeSocket(pub(super) std::sync::Mutex<Option<String>>);
+
 async fn pty_bridge(app: &App) -> Value {
-    let socket = app.services.find::<Fleet>().and_then(|f| f.socket_path("pty-bridge")).unwrap_or_default();
+    let staged = app.services.find::<PtyBridgeSocket>().and_then(|s| s.0.lock().unwrap_or_else(|p| p.into_inner()).clone());
+    let socket = staged.or_else(|| app.services.find::<Fleet>().and_then(|f| f.socket_path("pty-bridge"))).unwrap_or_default();
     if !Path::new(&socket).exists() {
         return with("error", "socket-missing", json!({ "path": socket }));
     }

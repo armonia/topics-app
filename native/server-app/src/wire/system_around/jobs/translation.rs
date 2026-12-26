@@ -118,8 +118,19 @@ async fn translate(ctx: Ctx, Extension(translation): Extension<Arc<Translation>>
 
 pub(super) fn install(app: &Arc<App>) {
     let cache = topics_server_core::dirs::app_data_dir().join("cache");
-    let helper = std::env::var_os("TOPICS_REASONING_HELPER").filter(|v| !v.is_empty()).map(Into::into);
+    let helper = configured_helper();
     app.services.put::<Translation>(Arc::new(Mutex::new((TranslationService::default(), AppleTranslator::new(&cache, helper)))));
+}
+
+/// Points the translation at another helper, `None` back to the configured one.
+pub(super) fn set_helper(app: &App, path: Option<String>) {
+    let translation = app.services.get::<Translation>();
+    let mut state = translation.lock().unwrap_or_else(PoisonError::into_inner);
+    state.1.set_helper(path.map(Into::into).or_else(configured_helper));
+}
+
+fn configured_helper() -> Option<std::path::PathBuf> {
+    std::env::var_os("TOPICS_REASONING_HELPER").filter(|v| !v.is_empty()).map(Into::into)
 }
 
 pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {

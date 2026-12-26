@@ -23,38 +23,38 @@ pub fn is_claude(kind: &str) -> bool {
     kind == "claude-code" || kind == "claude-code-team"
 }
 
-/// `Err` carries the log label of the refusal (`refusalLabel`).
+/// `Err` carries the refusal as Bun names it (`ParkRefusal`), which the park sweep answers.
 pub fn decide_park(c: &ParkCandidate, threshold_ms: i64) -> Result<(), &'static str> {
     if !is_claude(c.kind) {
-        return Err("type not resumable");
+        return Err("not-resumable-type");
     }
     if c.claude_session_id.is_none_or(str::is_empty) {
-        return Err("no claude_session_id");
+        return Err("no-resume-id");
     }
     if !c.has_transcript {
-        return Err("transcript missing on disk");
+        return Err("no-transcript");
     }
     if c.busy {
-        return Err("PTY busy now");
+        return Err("busy");
     }
     if c.attached_clients > 0 {
-        return Err("someone is watching it");
+        return Err("watched");
     }
     if c.has_open_tab {
-        return Err("has an open tab in Topics");
+        return Err("open-tab");
     }
     if c.phase.is_some_and(|p| ACTIVE_PHASES.contains(&p)) {
-        return Err("turn in progress");
+        return Err("phase-active");
     }
     if c.awaiting_human {
-        return Err("a question is waiting for its person");
+        return Err("awaiting-human");
     }
-    let Some(idle) = c.idle_ms else { return Err("idle time not measured") };
+    let Some(idle) = c.idle_ms else { return Err("idle-unknown") };
     if c.has_frozen_tree {
-        return Err("has a frozen command");
+        return Err("frozen-tree");
     }
     if idle < threshold_ms {
-        return Err("idle for too short");
+        return Err("too-recent");
     }
     Ok(())
 }

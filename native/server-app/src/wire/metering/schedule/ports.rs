@@ -1,5 +1,6 @@
 //! The port traits of `schedule/ports.rs` over what the neighbours offer.
 
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
@@ -43,11 +44,21 @@ pub fn setting<T: topics_server_core::rusqlite::types::FromSql + Send + 'static>
         .flatten()
 }
 
+/// No instant pinned: the scheduler reads the system clock.
+pub const NO_CLOCK: i64 = i64::MIN;
+
 pub struct Host {
     pub ctx: Ctx,
+    pub test_now: Arc<AtomicI64>,
 }
 
 impl ports::ScheduleHost for Host {
+    fn now_ms(&self) -> i64 {
+        match self.test_now.load(Ordering::SeqCst) {
+            NO_CLOCK => topics_server_core::js::now_ms(),
+            pinned => pinned,
+        }
+    }
     fn device_zone(&self) -> String {
         topics_server_prefs::zone::device(setting::<String>(&self.ctx, "time_zone").as_deref()).name().to_string()
     }

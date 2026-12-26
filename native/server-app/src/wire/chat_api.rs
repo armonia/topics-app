@@ -108,6 +108,26 @@ mod read_tests {
         assert_eq!(body["messages"][0]["blocks"][0]["toolCall"]["detail"]["output"], json!(output), "{body}");
     }
 
+    /// The turn in flight is read back with its tool calls, which its row keeps
+    /// only inside the blocks.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_messages_of_a_turn_in_flight_carry_its_tool_calls() {
+        let app = app_with_a_chat("partial-calls").await;
+        app.ctx
+            .db
+            .write(|db| {
+                db.execute_batch(
+                    r#"INSERT INTO messages (id, session_key, role, content, partial, timestamp, sort_order, tool_calls, blocks)
+                       VALUES ('m','s','assistant','half',1,'x',0,'[]','[{"kind":"tool","toolCall":{"id":"t1","name":"Bash","status":"running"}}]');"#,
+                )
+            })
+            .await
+            .expect("row");
+
+        let body = get(&app, "/api/topics/t/messages").await;
+        assert_eq!(body["messages"][0]["toolCalls"][0]["id"], json!("t1"), "{body}");
+    }
+
     /// `promptNumber` counts what the person typed: not the rows that open like
     /// the machine's, nor the ones another agent wrote.
     #[tokio::test(flavor = "multi_thread")]

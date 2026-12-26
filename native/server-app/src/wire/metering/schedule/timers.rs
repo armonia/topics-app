@@ -74,7 +74,10 @@ async fn run(schedule: Arc<Schedule>) {
             continue;
         }
         let me = schedule.clone();
-        let _ = tokio::task::spawn_blocking(move || me.tick()).await;
+        let _ = tokio::task::spawn_blocking(move || {
+            let _ = me.tick();
+        })
+        .await;
     }
 }
 

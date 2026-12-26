@@ -68,3 +68,7 @@ fn quiet_skip(what: &str) -> bool {
     println!("[quiet] {what}: off (TOPICS_QUIET=1)");
     true
 }
+
+pub(super) fn set_reasoning_helper(app: &App, path: Option<String>) {
+    translation::set_helper(app, path);
+}
