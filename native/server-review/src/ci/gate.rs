@@ -27,7 +27,7 @@ pub const QUEUE_FULL_CODE: i64 = 75;
 const BULK_PER_CALL_MS: u64 = 30_000;
 pub const BULK_MARK: &str = "__topics_github_bulk__";
 
-/// The time a gate lives in. The real one is tokio's.
+/// The time a gate lives in.
 pub trait GateClock: Send + Sync {
     fn now(&self) -> i64;
     fn later(&self, call: Box<dyn FnOnce() + Send>, ms: u64);
@@ -40,8 +40,11 @@ impl GateClock for RealClock {
         now_ms()
     }
     fn later(&self, call: Box<dyn FnOnce() + Send>, ms: u64) {
-        tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_millis(ms)).await;
+        // A thread, not a task: the gate is one per process, and a task dies with the
+        // runtime of whoever queued first, leaving every later caller waiting for good.
+        // At most one per gate is asleep.
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(ms));
             call();
         });
     }
@@ -351,4 +354,28 @@ pub async fn cancel_runs_in_bulk(repo: &str, run_ids: &[i64], cwd: &str, local: 
     let calls: Vec<Vec<String>> = run_ids.iter().map(|id| argv(&["gh", "run", "cancel", &id.to_string(), "--repo", repo])).collect();
     let (_, results) = run_github_bulk(&calls, cwd, local, &GateConfig::of_process(), &RemoteCommand).await;
     calls.into_iter().zip(results).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The first caller to queue stops its runtime while the gate waits for the
+    /// next turn: the calls after it are still let through.
+    #[test]
+    fn the_gate_outlives_the_runtime_that_queued_first() {
+        let runtime = || tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().expect("runtime");
+        let gate = RateGate::new(20.0, 1.0, None);
+        let first = runtime();
+        first.block_on(gate.acquire(Lane::High)).expect("the burst");
+        let queued = gate.clone();
+        first.spawn(async move { queued.acquire(Lane::High).await });
+        while gate.queued() == 0 {
+            std::thread::yield_now();
+        }
+        first.shutdown_background();
+
+        let after = runtime().block_on(async { tokio::time::timeout(Duration::from_secs(5), gate.acquire(Lane::High)).await });
+        assert_eq!(after, Ok(Ok(())));
+    }
 }

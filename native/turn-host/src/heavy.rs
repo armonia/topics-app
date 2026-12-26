@@ -8,6 +8,7 @@
 //! command just runs. The place is tied to this process's pid, so the broker
 //! frees it if the host dies first.
 
+use crate::command_text::without_quoted_data;
 use regex::RegexSet;
 use serde_json::{json, Value};
 use std::sync::OnceLock;
@@ -45,10 +46,11 @@ fn patterns() -> &'static RegexSet {
 }
 
 /// `isHeavyCommand`. A language server is not a check: `tsc --lsp` stays light.
+/// A command only named in a quoted text is not run.
 pub fn is_heavy(command: &str) -> bool {
     static LSP: OnceLock<regex::Regex> = OnceLock::new();
     let lsp = LSP.get_or_init(|| regex::Regex::new(r"(tsgo|tsc)\s+--lsp").expect("lsp pattern"));
-    patterns().is_match(&lsp.replace_all(command, ""))
+    patterns().is_match(&lsp.replace_all(&without_quoted_data(command), ""))
 }
 
 /// `heavyLabel`: one line for the queue, 80 characters at most.
@@ -158,6 +160,40 @@ mod tests {
         }
         for c in ["ls", "ls -la", "git status", "echo next developer", "colima status", "cargo fmt", "tsc --lsp", "cat package.json"] {
             assert!(!is_heavy(c), "{c}");
+        }
+        // A heavy command named in a text the program only reads or writes.
+        for c in [
+            r##"git grep "cargo test""##,
+            "rg 'cargo test' .",
+            r##"git commit -m "fix cargo test""##,
+            r##"cd app && git grep -n "bun test" -- .github | head -20"##,
+            r##"board-card "cargo test waits in the line""##,
+            r##"echo "run bun test later" > notes.md"##,
+            r##"x=$(grep -c "bun test" package.json)"##,
+            r##"sed -i "s/bun test/bun run test/" README.md"##,
+            "cat > notes.md <<'EOF'\nRun cargo test first.\nEOF",
+            r##"git commit -m "$(cat <<'EOF'
+fix: cargo test waits
+EOF
+)""##,
+        ] {
+            assert!(!is_heavy(c), "{c}");
+        }
+        // The same text where something runs it.
+        for c in [
+            r##"bash -c "cargo test""##,
+            r##"ssh host "cargo test""##,
+            r##"offload "cargo test""##,
+            r##"node -e "require('child_process').execSync('bun test')""##,
+            r##"echo "bun test" | sh"##,
+            r##"git rebase -x "bun test" main"##,
+            r##"echo "$(bun test)""##,
+            r##"bash -c "$(echo 'bun test')""##,
+            "bash <<'EOF'\ncargo test\nEOF",
+            "cat > run.sh <<'EOF'\nbun test\nEOF\nbash run.sh",
+            r##"git grep "x" && cargo test"##,
+        ] {
+            assert!(is_heavy(c), "{c}");
         }
     }
 

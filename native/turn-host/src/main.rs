@@ -7,6 +7,7 @@
 mod auth;
 mod bash;
 mod cache;
+mod command_text;
 mod find_guard;
 mod git_guard;
 mod guards;
@@ -37,6 +38,7 @@ mod rm_floor;
 mod rm_guard;
 mod rm_opaque;
 mod rm_proof;
+mod rm_shell;
 mod rm_stdin;
 mod rm_targets;
 mod rm_words;
