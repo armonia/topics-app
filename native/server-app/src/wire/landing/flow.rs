@@ -6,6 +6,7 @@
 //! that leaves the card and its work where they are. A card whose turn may be
 //! live is never merged, and no worktree or branch is ever reaped.
 
+use topics_server_tasks::rows;
 use std::path::Path;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
@@ -109,9 +110,6 @@ impl Host {
         self.entered(|| on_board(board, change))
     }
 
-    fn sql(&self, query: &'static str, values: Vec<Option<String>>) -> Result<(), String> {
-        self.change(move |svc| Ok(svc.db.execute(query, rusqlite::params_from_iter(values)).map(drop)?))
-    }
 
     pub(super) fn read<T>(&self, query: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, String> {
         self.app()?.ctx.db.read_blocking(query).map_err(|e| e.to_string())
@@ -307,10 +305,12 @@ impl FlowCards for Host {
         Ok(Vec::new())
     }
     fn mark_review_person(&self, task_id: &str, commit: &str) -> Result<(), String> {
-        self.sql("UPDATE tasks SET ai_review_person_commit = ? WHERE id = ?", vec![Some(commit.into()), Some(task_id.into())])
+        let (id, commit) = (task_id.to_string(), commit.to_string());
+        on_board(self.board()?, move |svc| Ok(rows::mark_review_person(svc.db, &id, &commit).map(drop)?))
     }
     fn stamp_review_pass(&self, task_id: &str, at: &str) -> Result<(), String> {
-        self.sql("UPDATE tasks SET ai_review_reminded_at = ? WHERE id = ?", vec![Some(at.into()), Some(task_id.into())])
+        let (id, at) = (task_id.to_string(), at.to_string());
+        on_board(self.board()?, move |svc| Ok(rows::stamp_review_pass(svc.db, &id, &at).map(drop)?))
     }
 }
 

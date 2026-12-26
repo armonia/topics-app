@@ -11,6 +11,7 @@ pub mod parity;
 pub mod ports;
 pub mod pure;
 pub mod reconciler;
+pub mod rows;
 mod service;
 pub mod side;
 

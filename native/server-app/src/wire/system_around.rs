@@ -41,7 +41,7 @@ use topics_server_system_around::product::ports::{PlanRules, ProjectIds};
 use topics_server_system_around::security::billing::{self, StripeConfig};
 use topics_server_system_around::security::model_proxy::{self, ModelProxy};
 use topics_server_system_around::security::ports::{AtomicWrite, ProfileSource};
-use topics_server_system_around::security::public_profile::public_profile;
+use topics_server_system_around::security::public_profile::{is_shared_token, public_profile};
 pub use topics_server_system_around::security::services::{ModelTokens, OutboundConfig, Secrets};
 use topics_server_system_around::security::upstream::{HttpUpstream, ModelLogin};
 
@@ -116,7 +116,7 @@ impl Profile {
         let sql = "SELECT p.display_name FROM installation_owners io JOIN people p ON p.id = io.person_id ORDER BY io.is_default DESC LIMIT 1";
         let owner = db.query_row(sql, [], |r| r.get::<_, Option<String>>(0)).ok().flatten();
         let shared = settings["profileShareToken"].as_str().filter(|t| !t.is_empty());
-        let stats = shared.filter(|t| path.strip_prefix("/public/profile/") == Some(*t)).map(|_| {
+        let stats = shared.filter(|t| path.strip_prefix("/public/profile/").is_some_and(|asked| is_shared_token(asked, t))).map(|_| {
             let mut cache = cache.lock().unwrap_or_else(PoisonError::into_inner);
             serde_json::to_value(cache.profile_stats_cached(db, now_ms())).map_err(|e| e.to_string())
         });

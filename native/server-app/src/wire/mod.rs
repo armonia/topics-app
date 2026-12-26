@@ -37,6 +37,7 @@ mod prompt;
 mod providers;
 mod relay;
 mod remote_agents;
+pub mod restart;
 mod review;
 mod shared;
 #[cfg(test)]

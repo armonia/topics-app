@@ -9,6 +9,12 @@ use super::{js, ports::ProfileSource};
 const PREFIX: &str = "/public/profile/";
 const MONTHS: [&str; 12] = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"];
 
+/// Whether `asked` is the shared token, compared in constant time: the token is
+/// the only thing between a stranger and the page.
+pub fn is_shared_token(asked: &str, shared: &str) -> bool {
+    asked.len() == shared.len() && asked.bytes().zip(shared.bytes()).fold(0u8, |diff, (a, b)| diff | (a ^ b)) == 0
+}
+
 /// `lib/escape-html.ts`.
 fn escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#39;")
@@ -142,7 +148,7 @@ pub fn public_profile(source: &dyn ProfileSource, pathname: &str, method: &str) 
     let settings = source.app_settings();
     // Read at every request: a revocation holds at once.
     let text = "text/plain;charset=utf-8";
-    if settings["profileShareToken"].as_str().filter(|t| !t.is_empty()) != Some(token) {
+    if !settings["profileShareToken"].as_str().is_some_and(|shared| !shared.is_empty() && is_shared_token(token, shared)) {
         return Some(PageAnswer { status: 404, headers: vec![("Content-Type", text)], body: "Not Found".into() });
     }
     Some(match source.profile_stats() {
@@ -156,4 +162,17 @@ pub fn public_profile(source: &dyn ProfileSource, pathname: &str, method: &str) 
             PageAnswer { status: 500, headers: vec![("Content-Type", text)], body: "Errore nel calcolo delle statistiche".into() }
         }
     })
+}
+
+#[cfg(test)]
+mod token_tests {
+    use super::is_shared_token;
+
+    #[test]
+    fn only_the_shared_token_matches() {
+        assert!(is_shared_token("abc", "abc"));
+        for asked in ["abd", "ab", "abcd", ""] {
+            assert!(!is_shared_token(asked, "abc"), "{asked}");
+        }
+    }
 }

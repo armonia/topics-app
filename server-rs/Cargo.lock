@@ -4634,6 +4634,7 @@ dependencies = [
  "topics-server-browser-api",
  "topics-server-chat",
  "topics-server-chat-api",
+ "topics-server-chat-around",
  "topics-server-context",
  "topics-server-core",
  "topics-server-db",

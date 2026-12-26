@@ -91,7 +91,7 @@ that has to cover it. **Missing** means no crate has the Rust code yet.
 | `server/boot/mac-bridge-wiring.ts` | | `wire/agents_around.rs` |
 | `server/boot/post-listen.ts` | state file, banner, port probe (`boot.rs`), planner statistics (`wire/db.rs`) | turn host: `wire/native_agent.rs`; production release, triage, model follow, memory watch, media and temp cleanup: `wire/system_around.rs`; orphan census, process reaper, machine health: `wire/fleet.rs`; quota sweep and sampler, external limit resume: `wire/metering.rs`; self-check rounds: `wire/chat.rs`; browser restore: `wire/browser.rs` |
 | `server/boot/production-release-wiring.ts` | | `wire/system_around.rs` |
-| `server/boot/quiescence.ts` | | **Missing** (`whatIsStillWorking`, the quiescent wait): `wire/dispatcher.rs` with `wire/chat.rs`. Until then `/__daemon/idle` and `restart-when-idle` answer 501 |
+| `server/boot/quiescence.ts` | `/__daemon/idle` and `restart-when-idle` (`wire/restart.rs`, `daemon.rs`) | the notice to the person when a wait is long: **missing** |
 | `server/boot/reattach.ts` | | `wire/chat.rs` |
 | `server/boot/relay.ts` | | `wire/relay.rs`; licence switch `wire/system_around.rs` |
 | `server/boot/routers-first.ts` | | each crate's `router`; attention aging and finished-session sweep: `wire/attention.rs`, `wire/chat.rs`; hub live feed: `wire/system_around.rs` |

@@ -2,6 +2,7 @@
 //! card. They read on a reader and write through the board's one writer, so:
 //! never inside `Board::write`.
 
+use topics_server_tasks::rows;
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -74,27 +75,23 @@ impl Cards {
         let lenient = |sql: &str, values: Vec<Sql>| Statement { sql: sql.into(), values, best_effort: true };
         match change {
             BoardWrite::Card { id, set, only_if } => {
-                let columns = set.iter().map(|(c, _)| format!("{c} = ?")).collect::<Vec<_>>().join(", ");
-                let held: String = only_if.iter().map(|(c, _)| format!(" AND {c} IS ?")).collect();
-                let mut values: Vec<Sql> = set.iter().map(|(_, v)| sql(v)).collect();
-                values.push(text(id));
-                values.extend(only_if.iter().map(|(_, v)| sql(v)));
-                strict(&format!("UPDATE tasks SET {columns} WHERE id = ?{held}"), values)
+                let (query, values) = rows::update_statement(id, set.iter().map(|(c, v)| (*c, sql(v))).collect(), only_if.iter().map(|(c, v)| (*c, sql(v))).collect());
+                strict(&query, values)
             }
-            BoardWrite::Children { from, to, at } => strict("UPDATE tasks SET parent_task_id = ?, updated_at = ? WHERE parent_task_id = ?", vec![text(to), text(at), text(from)]),
+            BoardWrite::Children { from, to, at } => {
+                let (query, values) = rows::reparent_children_statement(from, to, at);
+                strict(&query, values)
+            }
             BoardWrite::Thread { from, to } => strict("UPDATE task_comments SET task_id = ? WHERE task_id = ?", vec![text(to), text(from)]),
             BoardWrite::Waiting { from, to, except, at } => {
-                let marks = vec!["?"; except.len()].join(", ");
-                let mut values = vec![text(to), text(at), text(from)];
-                values.extend(except.iter().map(|id| text(id)));
-                strict(&format!("UPDATE tasks SET blocked_by_task_id = ?, updated_at = ? WHERE blocked_by_task_id = ? AND archived = 0 AND id NOT IN ({marks})"), values)
+                let except: Vec<&str> = except.iter().map(|id| id.as_ref()).collect();
+                let (query, values) = rows::repoint_waits_statement(from, to, &except, at);
+                strict(&query, values)
             }
-            BoardWrite::ArchiveSubtree { id, at } => strict(
-                "WITH RECURSIVE subtree(id) AS (SELECT id FROM tasks WHERE id = ? UNION ALL SELECT t.id FROM tasks t JOIN subtree s ON t.parent_task_id = s.id) \
-                 UPDATE tasks SET archived = 1, updated_at = ?, dispatch_state = CASE WHEN dispatch_state = 'queued' THEN NULL ELSE dispatch_state END \
-                 WHERE id IN (SELECT id FROM subtree)",
-                vec![text(id), text(at)],
-            ),
+            BoardWrite::ArchiveSubtree { id, at } => {
+                let (query, values) = rows::archive_subtree_statement(id, at);
+                strict(&query, values)
+            }
             BoardWrite::CommentKind { id, kind } => strict("UPDATE task_comments SET kind = ? WHERE id = ?", vec![text(kind), text(id)]),
             BoardWrite::DropNotes { task_id, prefix } => {
                 strict("DELETE FROM task_comments WHERE task_id = ? AND kind = 'review-note' AND content LIKE ?", vec![text(task_id), text(&format!("{prefix}%"))])
@@ -116,14 +113,6 @@ impl Cards {
                 "INSERT INTO activity_log (id, timestamp, category, level, title, entity_type, entity_id) VALUES (?, ?, ?, 'info', ?, 'task', ?)",
                 [self.0.uuid().as_str(), at, PATH_CATEGORY, event, task_id].iter().map(|v| text(v)).collect(),
             ),
-        }
-    }
-
-    /// One write on the board's writer. Best effort: a failure is said in the log.
-    fn quietly(&self, what: &'static str, sql: &'static str, values: Vec<Sql>) {
-        let done = on_board(self.0.clone(), move |svc| Ok(svc.db.execute(sql, params_from_iter(values))?));
-        if let Err(error) = done {
-            eprintln!("[landing] {what}: {error}");
         }
     }
 
@@ -193,19 +182,17 @@ impl TaskBoard for Cards {
         };
         on_board(self.0.clone(), move |svc| svc.add_comment(&args).map(drop))
     }
-    /// `logStatus`, which `server-tasks` keeps private: the same row, best effort.
     fn log_status(&self, event: &StatusEvent<'_>) {
-        let recorded = event.origin.or_else(|| matches!(event.by, "system" | "dispatcher" | "verifier").then_some("system"));
-        let author = if event.by.is_empty() { "system" } else { event.by };
-        let values = vec![
-            text(&self.0.uuid()),
-            text(event.task_id),
-            text(author),
-            text(&board_base::format_status_event(event.from, event.to, event.reason)),
-            text(&self.0.now()),
-            recorded.map_or(Sql::Null, text),
-        ];
-        self.quietly("status line", "INSERT INTO task_comments (id, task_id, author, content, kind, created_at, origin) VALUES (?, ?, ?, ?, 'status', ?, ?)", values);
+        let owned = |v: Option<&str>| v.map(str::to_string);
+        let (id, from, to, by) = (event.task_id.to_string(), event.from.to_string(), event.to.to_string(), event.by.to_string());
+        let (reason, origin) = (owned(event.reason), owned(event.origin));
+        let done = on_board(self.0.clone(), move |svc| {
+            svc.log_status(&id, &from, &to, &by, reason.as_deref(), origin.as_deref());
+            Ok(())
+        });
+        if let Err(error) = done {
+            eprintln!("[landing] status line: {error}");
+        }
     }
     fn ask_parked_children(&self, id: &str) -> Option<Value> {
         let id = id.to_string();
@@ -217,19 +204,21 @@ impl TaskBoard for Cards {
         let open = "SELECT COUNT(*) FROM tasks WHERE parent_task_id = ? AND archived = 0 AND status != 'done'";
         self.0.side(|db| db.query_row(open, [id], |r| r.get::<_, i64>(0))).is_none_or(|n| n > 0)
     }
-    fn child_left_flight(&self, _parent: &str, _by: &str) {
-        not_wired("server-tasks::TaskService::child_left_flight");
+    fn child_left_flight(&self, parent: &str, by: &str) {
+        let (parent, by) = (parent.to_string(), by.to_string());
+        let done = on_board(self.0.clone(), move |svc| {
+            svc.child_left_flight(&parent, &by);
+            Ok(())
+        });
+        if let Err(error) = done {
+            eprintln!("[landing] child left flight: {error}");
+        }
     }
-    /// `releaseWaitsOnBlocker`, which `server-tasks` keeps private.
     fn release_waits_on(&self, blocker: &str, at: &str) {
-        self.quietly(
-            "waits on a blocker",
-            "UPDATE tasks SET wait_reason = NULL, wait_since = NULL, wait_streak = 0, dispatch_deferred_until = NULL, \
-             wait_source = NULL, dispatch_state = 'queued', dispatch_error = NULL, updated_at = ? \
-             WHERE blocked_by_task_id = ? AND status = 'todo' AND archived = 0 AND wait_source = 'card' \
-             AND wait_reason IS NOT NULL AND wait_reason NOT LIKE 'mail-wait:%'",
-            vec![text(at), text(blocker)],
-        );
+        let (blocker, at) = (blocker.to_string(), at.to_string());
+        if let Err(error) = on_board(self.0.clone(), move |svc| svc.release_waits_on_blocker(&blocker, &at)) {
+            eprintln!("[landing] waits on a blocker: {error}");
+        }
     }
     fn cap_review_bounce(&self, id: &str, to: &str, by: &str) -> Result<BounceVerdict, String> {
         let host = self.0.app.services.find::<ReviewHost>().ok_or("not wired: server-review::ports::checks::BounceDesk")?;
