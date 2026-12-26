@@ -466,20 +466,30 @@ async fn worktree_policy(Extension(m): St, ctx: Ctx, method: Method, Path(id): P
         Ok(policy) => policy,
         Err(errors) => return answer(400, json!({ "error": "invalid worktree policy", "code": "invalid_input", "errors": errors })),
     };
-    // The node trusts its primary, so the person is asked for here.
-    if !policy.dry_run && policy.fields.get("gcMode").and_then(Value::as_str) == Some("remove") {
+    let (base, token) = match worktree_node(&m, &id).await {
+        Ok(node) => node,
+        Err(refused) => return refused,
+    };
+    // The node trusts its primary, so the person is asked for here. Only the node
+    // knows the mode it runs in: it is asked whether this one removes more. A node
+    // too old to say counts as yes.
+    let gc_mode = policy.fields.get("gcMode");
+    if !policy.dry_run && gc_mode.is_some_and(|mode| mode.as_str() != Some("list")) {
         const WHAT: &str = "letting a machine's cleanup remove worktrees";
-        let Some(app) = m.app.upgrade() else { return answer(501, json!({ "error": "not wired: people::person" })) };
-        let person = crate::wire::chat_around::person::Person::new(&app, &ctx);
-        let target = format!("/api/machines/{id}/worktree-policy");
-        if !tokio::task::block_in_place(|| person.verified(method.as_str(), &target, &headers, &body)) {
-            return answer(403, crate::wire::chat_around::person::Person::only_body(WHAT));
+        let probe = match m.client.put_worktree_policy(&base, &token, &policy.fields, true).await {
+            Ok(probe) => probe,
+            Err(error) => return worktree_answer(Err(error)),
+        };
+        if probe["gcModeLoosens"] != Value::Bool(false) {
+            let Some(app) = m.app.upgrade() else { return answer(501, json!({ "error": "not wired: people::person" })) };
+            let person = crate::wire::chat_around::person::Person::new(&app, &ctx);
+            let target = format!("/api/machines/{id}/worktree-policy");
+            if !tokio::task::block_in_place(|| person.verified(method.as_str(), &target, &headers, &body)) {
+                return answer(403, crate::wire::chat_around::person::Person::only_body(WHAT));
+            }
         }
     }
-    match worktree_node(&m, &id).await {
-        Ok((base, token)) => worktree_answer(m.client.put_worktree_policy(&base, &token, &policy.fields, policy.dry_run).await),
-        Err(refused) => refused,
-    }
+    worktree_answer(m.client.put_worktree_policy(&base, &token, &policy.fields, policy.dry_run).await)
 }
 
 async fn worktree_gc(Extension(m): St, ctx: Ctx, method: Method, Path(id): Path<String>, req: Request) -> Response {
