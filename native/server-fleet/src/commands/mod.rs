@@ -1,5 +1,6 @@
 //! See `api::commands`. This file is `routes/processes-commands.ts`.
 
+pub(crate) mod askpass;
 pub(crate) mod detection;
 pub(crate) mod groups;
 pub(crate) mod hooks;
@@ -70,6 +71,8 @@ pub struct StartCommand {
     pub wake: bool,
     /// `Some("person")` for a run a person started from the chat.
     pub origin: Option<String>,
+    /// Added to the run's environment (the password channel, CHAT-RUN-06).
+    pub extra_env: Vec<(String, String)>,
 }
 
 /// The input of a scheduled command (R11).
@@ -620,6 +623,7 @@ impl Commands {
         let colors: &[(&str, &str)] = if person { &[("FORCE_COLOR", "1"), ("CLICOLOR_FORCE", "1")] } else { &[("FORCE_COLOR", "0"), ("NO_COLOR", "1")] };
         let mut extra: Vec<(String, String)> = colors.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
         extra.push(("TOPICS_SESSION_KEY".into(), o.session_key.clone()));
+        extra.extend(o.extra_env.iter().cloned());
         let mut env = self.host.command_env(extra);
         if person {
             env.remove("NO_COLOR");

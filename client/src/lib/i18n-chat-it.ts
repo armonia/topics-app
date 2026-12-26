@@ -338,6 +338,21 @@ const CHAT_IT: Dict = {
   'chat.tool.usageTitle': 'Consumo di questa azione. {tokens}',
   'chat.meta.inTools': 'in strumenti {duration}',
   'chat.meta.turnDurationTitle': "Durata del turno: dalla richiesta all'ultima uscita",
+  // The administrator password of a run (CHAT-RUN-06).
+  'run.waitingPassword': 'Aspetta la password',
+  'run.cancelled': 'Annullato: password non inserita',
+  'run.waitingMac': 'Aspetta la tua conferma sul Mac',
+  'run.cancelledMac': 'Annullato',
+  'pass.elsewhere': 'La password si scrive nella finestra dove è stato premuto Esegui',
+  'pass.unavailable': 'Qui non si può inserire la password: usa «Apri nel terminale»',
+  'pass.title': 'Il comando chiede la password di {user} su {host}',
+  'pass.field': 'Password',
+  'pass.confirm': 'Conferma',
+  'pass.cancel': 'Annulla',
+  'pass.wrong': 'Password sbagliata, riprova',
+  'pass.failed': 'La password non è arrivata, riprova',
+  'pass.insecure': 'Per inserire la password serve una connessione cifrata',
+  'pass.unsigned': 'Serve la tua conferma per inviare la password da questo dispositivo',
   ...VIEWS_IT,
 };
 
