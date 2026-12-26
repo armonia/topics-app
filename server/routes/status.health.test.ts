@@ -2,14 +2,15 @@
 /** @covers D3F-02 */
 import { afterEach, describe, expect, test } from "bun:test";
 import { createStatusRouter, _setPtyBridgeHealthSocketForTest } from "./status";
+import { setRustFrontState } from "../lib/rust-front";
 import { HEALTH_SUBSYSTEMS } from "../../shared/system-health";
 import type { AppContext } from "../types";
 import { setKeychainRunnerForTests, type KeychainRunResult } from "../providers/native/auth";
 import { nativeFileTreeSnapshot, setNativeFileTreeTestOverrides } from "../lib/native-file-tree";
 
-function makeRouter() {
+function makeRouter(settings?: string) {
   const ctx = {
-    db: { prepare: () => ({ get: () => ({ total: 0, active: 0 }) }) },
+    db: { prepare: () => ({ get: () => ({ total: 0, active: 0, value: settings }) }) },
     wsClients: new Set(),
     activeStreams: new Map(),
     STATE_DIR: "/tmp/topics-health-test",
@@ -29,12 +30,35 @@ describe("GET /api/system/health", () => {
     const router = makeRouter();
     const response = await router(new Request("http://topics/api/system/health"), new URL("http://topics/api/system/health"), "/api/system/health", "GET");
     const body = await response!.json() as { subsystems: Array<{ id: string; state: string; reason: string; params?: Record<string, string | number> }> };
-    expect(body.subsystems.map(({ id }) => id)).toEqual(HEALTH_SUBSYSTEMS.map(({ id }) => id));
+    expect(body.subsystems.map(({ id }) => id)).toEqual(HEALTH_SUBSYSTEMS.map(({ id }) => id).filter((id) => id !== "rust-front"));
     expect(body.subsystems.find(({ id }) => id === "pty-bridge")).toMatchObject({
       state: "error",
       reason: "socket-missing",
       params: { path: "/tmp/topics-health-missing-pty.sock" },
     });
+  });
+
+  test("lists the Rust front only with its switch on, in error when it is not up", async () => {
+    const rows = async (settings?: string) => {
+      const response = await makeRouter(settings)(new Request("http://topics/api/system/health"), new URL("http://topics/api/system/health"), "/api/system/health", "GET");
+      return ((await response!.json()) as { subsystems: Array<{ id: string; state: string; reason: string }> }).subsystems;
+    };
+    const today = ["server", "pty-bridge", "ai-bridge", "browser-engines", "relay", "watcher", "claude-cli", "database"];
+    const oldFlag = process.env.TOPICS_RUST_FRONT;
+    delete process.env.TOPICS_RUST_FRONT;
+    try {
+      setRustFrontState("failed");
+      for (const off of [undefined, `{"rustFrontEnabled":false}`]) expect((await rows(off)).map((s) => s.id)).toEqual(today);
+      const on = `{"rustFrontEnabled":true}`;
+      expect((await rows(on)).find((s) => s.id === "rust-front")).toMatchObject({ state: "error", reason: "front-down" });
+      setRustFrontState("not-built");
+      expect((await rows(on)).find((s) => s.id === "rust-front")).toMatchObject({ state: "error", reason: "front-not-built" });
+      setRustFrontState("up");
+      expect((await rows(on)).find((s) => s.id === "rust-front")).toMatchObject({ state: "ok", reason: "front-running" });
+    } finally {
+      setRustFrontState("not-tried");
+      if (oldFlag !== undefined) process.env.TOPICS_RUST_FRONT = oldFlag;
+    }
   });
 
   test.skipIf(process.platform !== "darwin")("reads the Claude login cache twice without invoking security twice", async () => {
