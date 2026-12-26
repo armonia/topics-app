@@ -44,6 +44,9 @@ const received = (chat: string, title: string, who: string, text: string, ago: n
   `INSERT INTO turns VALUES (${turnId++}, '${service}', '${chat}', '', 'group', '${text}', '${status}', ${start - ago}, '${JSON.stringify({ chat_title: title, sender_name: who, agent: "ada", owner: false })}');`;
 const logged = (chat: string, who: string, text: string, ago: number, service = "discord") => `INSERT INTO chat_log VALUES ('${service}', '${chat}', '', ${start - ago}, '${who}', '${text}');`;
 
+/** Said right now, whatever time the run has taken: a channel already read is read up to now. */
+const sinceStart = () => start - Date.now();
+
 const row = (page: Page, chat: string) => page.locator(`[data-testid="channel-side-row"][data-chat="${chat}"]`);
 const rows = (page: Page) => page.getByTestId("channel-side-row");
 const more = (page: Page) => page.getByTestId("channel-more");
@@ -155,7 +158,7 @@ test("a message arrives with the page open: the row counts it, the folded projec
   await expect(row(page, "800")).toBeVisible({ timeout: 20_000 });
   // The baseline is written before anything new comes.
   await expect.poll(async () => (await (await page.request.get(`${E2E_BASE}/api/ui-state/channel-reads`)).json() as { value?: Record<string, number> }).value?.["800"] ?? 0).toBeGreaterThan(0);
-  sql(received("800", "#lancio", "Leo", "Sul telefono il pulsante va a capo.", -MIN), received("800", "#lancio", "Marta", "Va bene così?", -2 * MIN, "pending"));
+  sql(received("800", "#lancio", "Leo", "Sul telefono il pulsante va a capo.", sinceStart()), received("800", "#lancio", "Marta", "Va bene così?", sinceStart() - 1_000, "pending"));
   await expect(row(page, "800").getByTestId("channel-side-unread")).toHaveText("2", { timeout: 20_000 });
   await expect(row(page, "800").getByRole("img", { name: "Sta rispondendo" })).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/channel-rows-news-1440.png` });
@@ -173,7 +176,7 @@ test("a message arrives with the page open: the row counts it, the folded projec
   await expect.poll(async () => (await (await page.request.get(`${E2E_BASE}/api/ui-state/channel-reads`)).json() as { value: Record<string, number> }).value["800"]).toBeGreaterThan(start);
 
   // The answer comes in while it is being read.
-  sql(`UPDATE turns SET status = 'done';`, logged("800", "Ada", "Fatto: il pulsante resta su una riga.", -3 * MIN));
+  sql(`UPDATE turns SET status = 'done';`, logged("800", "Ada", "Fatto: il pulsante resta su una riga.", sinceStart() - 1_000));
   await expect(pane.getByTestId("channel-line").last()).toContainText("Fatto: il pulsante resta su una riga.", { timeout: 20_000 });
   await expect(pane.getByTestId("channel-answering")).toHaveCount(0);
 });
@@ -212,10 +215,12 @@ test("none, one and twelve, at the four widths in both themes", async ({ page })
 const shapeAndEnd = (l: Locator) => l.evaluate((el) => {
   const r = el.getBoundingClientRect();
   const css = getComputedStyle(el);
-  const box = (s: string) => { const b = el.querySelector(`:scope > .row-tail ${s}`)?.getBoundingClientRect(); return b && b.width > 0 ? b : null; };
+  // What gave its place is on a line the tail's height hides (`RowTail`): with no room the time goes and the count takes the edge.
+  const clip = el.querySelector(":scope > .row-tail")!.getBoundingClientRect();
+  const box = (s: string) => { const b = el.querySelector(`:scope > .row-tail ${s}`)?.getBoundingClientRect(); return b && b.width > 0 && b.top < clip.bottom - 1 && b.bottom > clip.top + 1 ? b : null; };
   const [count, time] = [box("[data-notification-count]"), box(".tabular-nums:not([data-notification-count])")];
   const edge = r.right - parseFloat(css.paddingRight) - parseFloat(css.borderRightWidth);
-  return { height: r.height, radius: css.borderRadius, right: r.right, timeOff: time && Math.round(edge - time.right), ordered: count && time ? count.right <= time.left : null };
+  return { height: r.height, radius: css.borderRadius, right: r.right, endOff: Math.round(edge - ((time ?? count)?.right ?? 0)), ordered: !count || !time || count.right <= time.left };
 });
 
 for (const view of [
@@ -243,8 +248,8 @@ for (const view of [
       for (const id of [counted, chat]) {
         const seen = await shapeAndEnd(row(page, id));
         expect({ height: seen.height, radius: seen.radius, right: seen.right }, id).toEqual({ height: ofChat.height, radius: ofChat.radius, right: ofChat.right });
-        expect(Math.abs(seen.timeOff ?? 99), `${id}: the time ends at the right edge`).toBeLessThanOrEqual(1);
-        if (id === counted) expect(seen.ordered, "the count, then the time").toBe(true);
+        expect(Math.abs(seen.endOff), `${id}: the last of the row ends at the right edge`).toBeLessThanOrEqual(1);
+        expect(seen.ordered, "the count, then the time").toBe(true);
       }
       await expectEvenRhythm(shell(page, "bosco").locator(".row-card"), 6, `the rows of a project with channels (${view.name})`);
       for (const colorScheme of ["light", "dark"] as const) {
