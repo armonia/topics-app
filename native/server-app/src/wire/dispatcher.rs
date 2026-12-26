@@ -38,6 +38,10 @@ pub(crate) struct DispatcherHost {
     pub app: Arc<App>,
 }
 
+/// The node client of a test, when it put one in the registry.
+#[cfg(test)]
+pub(crate) struct FakeNode(pub topics_server_dispatcher::ports_remote::Bridge);
+
 pub fn install(app: &Arc<App>) {
     engine_ports::install(app);
 }
