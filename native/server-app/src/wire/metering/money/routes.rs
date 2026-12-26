@@ -106,16 +106,27 @@ async fn quota(app: Arc<App>, ctx: Ctx) -> Response {
     }
 }
 
+/// `GET /api/usage/quota-rate`: the one number of the quota reading the card
+/// views need, null while it cannot be told.
+async fn quota_rate(app: Arc<App>) -> Response {
+    let services = app.services.get::<MoneyServices>();
+    match tokio::task::spawn_blocking(move || services.quota.shared_or_wait(now())).await {
+        Ok(reading) => Reply::json(serde_json::json!({ "pointsPerUsd": reading.map_or(serde_json::Value::Null, |r| r.data["rates"]["pointsPerUsd"].clone()) })),
+        Err(error) => failed(error),
+    }
+}
+
 pub fn router(app: &Arc<App>) -> Router<Ctx> {
     let brake = |verb: &'static str| {
         let app = app.clone();
         post(move |ctx: Ctx, req: Request| answer_brake(app, ctx, req, verb))
     };
-    let (reading, counting) = (app.clone(), app.clone());
+    let (reading, counting, rate) = (app.clone(), app.clone(), app.clone());
     Router::new()
         .route("/api/usage/weekly-budgets", get(move |ctx: Ctx, req: Request| budgets(reading, ctx, req)))
         .route("/api/usage/weekly-budgets/{project}/continue", brake("continue"))
         .route("/api/usage/weekly-budgets/{project}/raise", brake("raise"))
         .route("/api/usage/weekly-budgets/{project}/leave", brake("leave"))
         .route("/api/usage/projects/quota", get(move |ctx: Ctx| quota(counting, ctx)))
+        .route("/api/usage/quota-rate", get(move || quota_rate(rate)))
 }

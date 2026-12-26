@@ -102,6 +102,19 @@ impl Person {
         verdict.unwrap_or(false)
     }
 
+    /// `isPersonForOwnSetting`: a verified person, or the interface itself while
+    /// no key of the person is enrolled and no signature is required.
+    pub fn own_setting(&self, method: &str, target: &str, headers: &HeaderMap, body: &[u8]) -> bool {
+        if self.verified(method, target, headers, body) {
+            return true;
+        }
+        if std::env::var("TOPICS_REQUIRE_PERSON_SIGNATURE").is_ok_and(|v| v == "1") || !self.by_interface(headers) {
+            return false;
+        }
+        let home = Self::home();
+        tokio::runtime::Handle::current().block_on(PersonPort::current_person_key(self, &home)).is_none()
+    }
+
     pub fn only_body(what: &str) -> Value {
         // `leggiRelayUrl`: an http(s) address without query, or nothing.
         let relay = std::env::var("TOPICS_RELAY_URL").ok().map(|u| u.trim().trim_end_matches('/').to_string());

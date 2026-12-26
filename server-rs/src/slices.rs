@@ -187,10 +187,7 @@ async fn front_door(State(app): State<Arc<App>>, ConnectInfo(caller): ConnectInf
     let uri = req.uri();
     match app.assets.answer(req.method(), uri.path(), uri.query(), req.headers()).await {
         Some(res) => res,
-        None => match app.solo.as_ref().and_then(|_| solo::after_the_bundle(&app, &req)) {
-            Some(res) => res,
-            None => app.proxy.forward(req, caller).await,
-        },
+        None => app.proxy.forward(req, caller).await,
     }
 }
 
