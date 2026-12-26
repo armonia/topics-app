@@ -85,7 +85,8 @@ impl World {
 
 fn git(dir: &str, args: &[&str]) {
     let ok = Command::new("git")
-        .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+        // Background maintenance leaves lock files that a snapshot can catch.
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "maintenance.auto=false", "-c", "gc.auto=0"])
         .args(args)
         .current_dir(dir)
         .env("HOME", dir)
