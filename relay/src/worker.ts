@@ -81,27 +81,40 @@ interface Env {
 }
 
 /**
- * A browser request to the installation's object, sent a second time when the
- * machine wire was lost under it. Also when the object itself throws (reset or
- * moved mid-request). Each attempt takes a fresh stub: an orphaned instance
- * never hears from the machine again, the current one does.
+ * A browser request to the installation's object, sent again when the machine
+ * wire was lost under it. Also when the object itself throws (reset or moved
+ * mid-request). Each attempt takes a fresh stub: an orphaned instance never
+ * hears from the machine again, the current one does.
+ *
+ * A dropped wire is retried once. Silence is counted apart, because a slow
+ * machine trips it on a healthy wire and must not use up that retry; the bridge
+ * stops reporting it after a few times, which bounds the loop.
  */
 async function forward(env: Env, installationId: string, req: Request): Promise<Response> {
   const send = (r: Request) => env.SESSIONE.get(env.SESSIONE.idFromName(installationId)).fetch(r);
   if (!isReplayable(req)) return send(req);
-  try {
-    const first = await send(req);
-    if (!first.headers.has(WIRE_LOST_HEADER)) return first;
-  } catch {
-    // Same remedy as a lost wire.
+  let dropped = false;
+  let silences = 0;
+  let attempt = req;
+  for (;;) {
+    let res: Response | undefined;
+    try {
+      res = await send(attempt);
+    } catch (err) {
+      // Same remedy as a dropped wire, and the same single retry.
+      if (dropped) throw err;
+    }
+    const lost = res ? res.headers.get(WIRE_LOST_HEADER) : "dropped";
+    if (lost === "silent") silences++;
+    else if (lost === "dropped" && !dropped) dropped = true;
+    else {
+      const out = new Response(res!.body, res);
+      out.headers.delete(WIRE_LOST_HEADER);
+      return out;
+    }
+    attempt = new Request(req);
+    attempt.headers.set(REPLAY_HEADER, String(silences));
   }
-  const again = new Request(req);
-  again.headers.set(REPLAY_HEADER, "1");
-  const second = await send(again);
-  if (!second.headers.has(WIRE_LOST_HEADER)) return second;
-  const res = new Response(second.body, second);
-  res.headers.delete(WIRE_LOST_HEADER);
-  return res;
 }
 
 export default {
