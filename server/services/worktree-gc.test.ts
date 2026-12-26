@@ -5,7 +5,10 @@
  *
  * @covers WORKTREE-09, WORKTREE-14, WORKTREE-STD-04
  */
-import { describe, test, it, expect } from "bun:test";
+import { describe, test, it, expect, beforeEach, afterEach } from "bun:test";
+import { branchStatusFromRepo } from "./branch-status";
+import { createMergedBranchReader, type MergedPrLookup } from "./merged-pr-files";
+import { squashRepo, type SquashRepo } from "./merged-pr.harness";
 import { decidePostLandReap, decideWorktreeReap, normalizeKeepReason, REVIEW_ON_MAIN_REASON, shouldSlimOnKeep, sweepWorktrees, type GcWorktree, type WorktreeGcDeps } from "./worktree-gc";
 import { decideGhostRow } from "./worktree-gc-ghost";
 
@@ -971,5 +974,56 @@ describe("worktree bloccato da un altro (git worktree lock)", () => {
     expect(reaped).toEqual([]);
     expect(s.kept).toBe(1);
     expect(Object.keys(s.keptReasons)[0]).toContain("bloccato");
+  });
+});
+
+// Card d09be015: the merge queue squashes, so a landed branch whose files main
+// edited again read "NOT merged". The merged pull request answers instead.
+describe("a squash-merged pull request on a real repo", () => {
+  let fx: SquashRepo;
+  beforeEach(() => { fx = squashRepo(); });
+  afterEach(() => { fx.dispose(); });
+
+  /** One sweep over a `done` card on `branch`, with the branch read as the runner reads it. */
+  async function sweepClosedCard(branch: string, lookup: MergedPrLookup) {
+    const reader = createMergedBranchReader({ lookup });
+    const did = { reaped: [] as string[], notes: [] as string[] };
+    await sweepWorktrees(makeDeps({
+      listWorktrees: () => [wt("w1", { branchName: branch })],
+      resolveTask: () => ({ taskId: "t1", status: "done", archived: false }),
+      diskPresent: () => false,
+      branchStatus: (w) => reader.status(fx.repo, w.branchName),
+      mergedPrNote: (w) => reader.note(fx.repo, w.branchName),
+      archiveBranch: async () => true,
+      reap: async (id) => { did.reaped.push(id); return true; },
+      freeCheckout: async () => true,
+      noteOnTask: (_id, message) => { did.notes.push(message); },
+    }));
+    return { ...did, reader };
+  }
+
+  test("main moved on after the squash → reaped, no warning", async () => {
+    const pr = fx.squashedBranch();
+    expect(await branchStatusFromRepo(fx.repo, pr.branch)).toBe("unmerged"); // the old answer
+    const got = await sweepClosedCard(pr.branch, fx.lookupOf(pr));
+    expect(got.reaped).toEqual(["w1"]);
+    expect(got.notes).toEqual([]);
+    expect(decidePostLandReap({ outcome: "landed", branchAfter: await got.reader.status(fx.repo, pr.branch), dirtAfter: [] }).action).toBe("reap");
+  });
+
+  test("one file differs from the merge commit → branch kept and the file named", async () => {
+    const pr = fx.squashedBranch();
+    fx.commitOn(pr.branch, "b.txt", "edited after the merge\n");
+    const got = await sweepClosedCard(pr.branch, fx.lookupOf(pr));
+    expect(got.reaped).toEqual([]);
+    expect(fx.branchExists(pr.branch)).toBe(true);
+    expect(got.notes.join("\n")).toContain("`b.txt`");
+    expect(got.notes.join("\n")).not.toContain("`a.txt`");
+    const post = decidePostLandReap({
+      outcome: "landed", branchAfter: await got.reader.status(fx.repo, pr.branch), dirtAfter: [],
+      mergedPrNote: got.reader.note(fx.repo, pr.branch),
+    });
+    expect(post.action).toBe("free-checkout");
+    expect(post.reason).toContain("`b.txt`");
   });
 });

@@ -80,7 +80,7 @@ test.describe.serial("Pannello AskUserQuestion nativo", () => {
         {
           id: toolCallId,
           name: "mcp__topics__ask_user_question",
-          args: { questions: [{ question, header: "Scelta", options }] },
+          args: { questions: [{ class: "decision", question, header: "Scelta", options }] },
           status: "waiting_for_input",
           // Il turno è partito qualche secondo fa: la riga deve mostrare da
           // quanto l'agente aspetta (vedi il test sull'orologio più sotto).
@@ -88,7 +88,7 @@ test.describe.serial("Pannello AskUserQuestion nativo", () => {
           // Persisted verbatim → drives the clickable panel on load.
           userInputSchema: {
             kind: "questions",
-            questions: [{ question, header: "Scelta", options, multiSelect: false }],
+            questions: [{ class: "decision", question, header: "Scelta", options, multiSelect: false }],
           },
         },
       ],
@@ -133,7 +133,7 @@ test.describe.serial("Pannello AskUserQuestion nativo", () => {
     await seedAsk(request, toolCallId, question, options);
 
     // The MCP bridge subprocess is now blocked waiting for the human.
-    const bridge = registerBridgeAsk(request, [{ question, header: "Scelta", options }]);
+    const bridge = registerBridgeAsk(request, [{ class: "decision", question, header: "Scelta", options }]);
 
     // Proxy the WS so we can inject the CLI's follow-up (tool_result) that a
     // real turn would emit once the answer is delivered — this is what visibly
@@ -166,11 +166,11 @@ test.describe.serial("Pannello AskUserQuestion nativo", () => {
     const row = page.locator(`[data-testid="tool-call-row-${toolCallId}"]`);
     await expect(row.locator('[data-testid="tool-elapsed"]')).toHaveCount(0);
 
-    // E il testo su cui l'umano deve DECIDERE è grande come il corpo della
-    // chat, non come il chrome del log: la domanda a 13px, non a 11.
+    // The text a person DECIDES on reads as text, not as the chrome of the log: the
+    // question in the `title` role, its options in `body-lg` (DESIGN.md, 23/12).
     const legend = form.locator("legend").first();
-    await expect(legend).toHaveCSS("font-size", "13px");
-    await expect(form.locator("label").first()).toHaveCSS("font-size", "13px");
+    await expect(legend).toHaveCSS("font-size", "16px");
+    await expect(form.locator("label").first()).toHaveCSS("font-size", "14px");
 
     // Un umano legge prima di scegliere: qui è anche il tempo che rende il
     // video guardabile, e attraversa più di una gamba di poll del bridge.
@@ -258,7 +258,7 @@ test.describe.serial("Pannello AskUserQuestion nativo", () => {
       { label: "Node", description: "Il più diffuso" },
     ];
     await seedAsk(request, toolCallId, question, options);
-    const bridge = registerBridgeAsk(request, [{ question, header: "Runtime", options }]);
+    const bridge = registerBridgeAsk(request, [{ class: "decision", question, header: "Runtime", options }]);
 
     await goToApp(page);
     await page.keyboard.press("Escape");
@@ -291,9 +291,9 @@ test.describe.serial("Pannello AskUserQuestion nativo", () => {
     // Sul filo non cambia niente: l'invio parte una volta sola, alla fine.
     const toolCallId = "toolu_ask_steps";
     const qs = [
-      { question: "Quale runtime?", header: "Runtime", options: [{ label: "Bun" }, { label: "Node" }], multiSelect: false },
-      { question: "Quale database?", header: "Database", options: [{ label: "SQLite" }, { label: "Postgres" }], multiSelect: false },
-      { question: "Quale deploy?", header: "Deploy", options: [{ label: "Locale" }, { label: "Cloud" }], multiSelect: false },
+      { class: "decision", question: "Quale runtime?", header: "Runtime", options: [{ label: "Bun" }, { label: "Node" }], multiSelect: false },
+      { class: "decision", question: "Quale database?", header: "Database", options: [{ label: "SQLite" }, { label: "Postgres" }], multiSelect: false },
+      { class: "decision", question: "Quale deploy?", header: "Deploy", options: [{ label: "Locale" }, { label: "Cloud" }], multiSelect: false },
     ];
     await seedMessage(request, { sessionKey, role: "user", content: "decidiamo lo stack" });
     await seedMessage(request, {
@@ -377,7 +377,7 @@ test.describe.serial("Pannello AskUserQuestion nativo", () => {
       { label: "SQLite" },
     ];
     await seedAsk(request, toolCallId, question, options);
-    const bridge = registerBridgeAsk(request, [{ question, header: "Scelta", options }]);
+    const bridge = registerBridgeAsk(request, [{ class: "decision", question, header: "Scelta", options }]);
 
     await goToApp(page);
     await page.keyboard.press("Escape");
@@ -415,7 +415,7 @@ test.describe.serial("Pannello AskUserQuestion nativo", () => {
     const options = [{ label: "Bun" }, { label: "Node" }];
     await seedAsk(request, toolCallId, question, options);
 
-    const bridge = registerBridgeAsk(request, [{ question, header: "Scelta", options }], 150);
+    const bridge = registerBridgeAsk(request, [{ class: "decision", question, header: "Scelta", options }], 150);
 
     await goToApp(page);
     await page.keyboard.press("Escape");
@@ -458,7 +458,7 @@ test.describe.serial("Pannello AskUserQuestion nativo", () => {
     const question = "Quale runtime?";
     const options = [{ label: "Bun" }, { label: "Node" }];
     await seedAsk(request, toolCallId, question, options);
-    const bridge = registerBridgeAsk(request, [{ question, header: "Scelta", options }]);
+    const bridge = registerBridgeAsk(request, [{ class: "decision", question, header: "Scelta", options }]);
 
     await goToApp(page);
     await page.keyboard.press("Escape");

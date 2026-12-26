@@ -35,7 +35,7 @@ import { join } from "node:path";
  * SQLite esige che la tabella-genitore ESISTA per qualsiasi DML sulla figlia,
  * anche inserendo NULL: chi accende le FK esegue anche `TASKS_FK_STUBS_DDL`.
  */
-export const TASKS_DDL = `CREATE TABLE IF NOT EXISTS tasks (
+export const TASKS_TABLE_DDL = `CREATE TABLE IF NOT EXISTS tasks (
   id TEXT PRIMARY KEY,
   project_id TEXT NOT NULL,
   text TEXT NOT NULL,
@@ -263,6 +263,14 @@ export const TASK_WORK_MARKS_DDL = `CREATE TABLE IF NOT EXISTS task_work_marks (
 )`;
 
 /**
+ * What a test that reads cards creates: the table and the marks of its work
+ * clock. Every read of a card asks for its marks, so a harness with the table
+ * alone answers 500 on all of them (947 red tests in one round, 2026-12-25).
+ */
+export const TASKS_DDL = `${TASKS_TABLE_DDL};
+${TASK_WORK_MARKS_DDL}`;
+
+/**
  * `agent_spend` — the DATED ledger of agent spend (migration 20260828094441).
  *
  * It lives here and not in one harness because `raiseAgentUsage` writes into it
@@ -437,6 +445,9 @@ export function alterMigrationsAfter(dopo: string, tabelle: string[], radice: st
  */
 export const PLAN_HIERARCHY_DDL = ["20261107200000-plan-hierarchy.sql", "20261224151301-plan-big-cards.sql"]
   .map((file) => readFileSync(join(import.meta.dir, "migrations", file), "utf8")).join("\n");
+
+/** Who reported each fault card: every automated PATCH reads it. */
+export const FAULT_REPORTERS_DDL = readFileSync(join(import.meta.dir, "migrations", "20261226090000-task-fault-reporters.sql"), "utf8");
 
 /** The tables of "who does each step" (the migration's CREATE statements: the rest of it rebuilds a column). */
 export const STEP_OWNERS_DDL = readFileSync(join(import.meta.dir, "migrations", "20261224040000-card-step-owners.sql"), "utf8")

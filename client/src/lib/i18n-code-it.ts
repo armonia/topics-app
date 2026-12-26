@@ -34,8 +34,6 @@ const CODE_IT: Dict = {
   'git.initHere': 'Crea un repository qui',
   'git.refreshAndFetch': 'Aggiorna (e sincronizza col remote)',
   'git.nothingToCommit': 'Niente da committare',
-  'git.originalHead': 'Originale (HEAD)',
-  'git.modifiedWorking': 'Modificato (in lavorazione)',
   'git.selectFile': 'Scegli un file modificato per vederne il diff',
   'git.discardWarning': 'Le modifiche non committate verranno buttate per sempre.',
   'git.discardUntrackedOnly': 'Non sono tracciati da git: li sposto nel cestino di sistema, da lì puoi rimetterli a posto.',

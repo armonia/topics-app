@@ -41,7 +41,7 @@ const SCRIPTS: Record<string, FakeRound[]> = {
   // A question queued behind a shell in the same round.
   askq: [{ tools: [
     { name: "bash", input: { command: "sleep 2; echo first" } },
-    { name: "ask_user_question", input: { questions: [{ question: "Which one?", header: "Pick", options: [{ label: "One" }, { label: "Two" }], multiSelect: false }] } },
+    { name: "ask_user_question", input: { questions: [{ class: "decision", question: "Which one?", header: "Pick", options: [{ label: "One" }, { label: "Two" }], multiSelect: false }] } },
   ] }],
   // The model takes 10 s to write one long command.
   slowargs: [{ tools: [{ name: "bash", argStreamMs: 10_000, input: { command: LONG_COMMAND } }] }],
@@ -303,7 +303,7 @@ test.describe("native runtime: a call that has not started is not shown running"
     await expect(second.getByTestId("tool-elapsed")).toHaveCount(0);
     await expect(first.getByTestId("tool-elapsed")).toBeVisible();
     // Three seconds into the first shell's sleep, nothing has changed for the second.
-    await expect(first.getByTestId("tool-elapsed")).toHaveText(/^[34]\.\ds$/, { timeout: 5_000 });
+    await expect(first.getByTestId("tool-elapsed")).toHaveText(/^[34]\.\d s$/, { timeout: 5_000 });
     await expect(first).toHaveAttribute("data-status", "running");
     await expect(second).toHaveAttribute("data-status", "pending");
     await expect(second.getByTestId("tool-elapsed")).toHaveCount(0);
