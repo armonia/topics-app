@@ -202,6 +202,7 @@ impl KickoffPorts for DispatcherHost {
                 author: field(c, "author"),
                 content: field(c, "content"),
                 kind: text(c, "kind").map(str::to_string),
+                origin: text(c, "origin").map(str::to_string),
                 created_at: field(c, "createdAt"),
             })
             .collect();
