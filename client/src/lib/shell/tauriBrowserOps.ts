@@ -41,6 +41,7 @@ import {
   ACT_ACTIONS,
   isStaleRefError,
   refAfterResnapshot,
+  capScriptResult,
   type Snapshot,
 } from '../../../../shared/browser-snapshot-core';
 import {
@@ -431,8 +432,16 @@ export async function executeNativeBrowserOp(
       }
       case 'browser_eval': {
         const expression = typeof a.expression === 'string' ? a.expression : '';
-        const r = await invoke<string>('browser_eval_js', { id, js: expression });
-        return { result: r };
+        // The native engine stringifies what it gets with the ObjC `description`
+        // (an object came back as `{ a = 1; }`, a boolean as `1`), so the page
+        // encodes the value itself. A `.then` chain and not `await`: the
+        // non-Apple wrapper evaluates this inside a sync function. The newlines
+        // keep a trailing `//` comment from swallowing the closing parens.
+        const js = `Promise.resolve((\n${expression}\n)).then(function(v){try{return JSON.stringify({v:v})}catch(e){return JSON.stringify({v:String(v)})}})`;
+        const raw = await invoke<string>('browser_eval_js', { id, js });
+        const { v } = JSON.parse(raw) as { v?: unknown };
+        // `{ result }` is the headless engine's answer shape.
+        return { result: { result: capScriptResult(v) } };
       }
       case 'browser_get_text': {
         const max = typeof a.max === 'number' && a.max > 0 ? Math.floor(a.max) : 50000;

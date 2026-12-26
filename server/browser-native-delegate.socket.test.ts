@@ -59,7 +59,7 @@ test('native-delegate round-trips a browser_op over a REAL WebSocket (literal JS
 
     // The native executor end: a REAL WebSocket that registers + runs each
     // browser_op through the REAL executeNativeBrowserOp with a mock Tauri invoke.
-    const invoke: Invoke = async (cmd) => (cmd === 'browser_eval_js' ? '42' : '') as never;
+    const invoke: Invoke = async (cmd) => (cmd === 'browser_eval_js' ? '{"v":42}' : '') as never;
     const client = new WebSocket(wsUrl);
     client.onmessage = (ev) => {
       const m = JSON.parse(String(ev.data));
@@ -81,7 +81,7 @@ test('native-delegate round-trips a browser_op over a REAL WebSocket (literal JS
     // Trigger an op over HTTP → it must travel out over the real socket to the
     // client, execute, and travel back as browser_op_result.
     const resp = (await fetch(`${base}/trigger?ctx=test-ctx&tool=browser_eval`).then((r) => r.json())) as { r: unknown };
-    expect(resp.r).toBe('42');
+    expect(resp.r).toEqual({ result: 42 });
 
     client.close();
     await Bun.sleep(50);

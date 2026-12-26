@@ -1166,6 +1166,10 @@ strutturato.
 - **GIVEN** un dump illeggibile
 - **THEN** i cookie SHALL mancare, e la memoria locale SHALL uscire lo stesso
 
+#### Scenario: la valutazione di uno script rende lo stesso valore del motore headless
+- **GIVEN** un'espressione che vale un oggetto, un booleano o un numero
+- **THEN** il pane nativo SHALL rendere il valore stesso, nella stessa forma del motore headless e con lo stesso tetto di lunghezza, non una sua descrizione testuale
+
 ### Requirement: NATIVEOPS-02 — I due motori non-Apple portano lo STESSO insieme di operazioni
 
 `NATIVEOPS-01` chiede che ogni operazione abbia una mappatura dichiarata, ma lo
