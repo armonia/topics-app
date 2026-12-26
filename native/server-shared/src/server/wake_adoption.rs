@@ -126,6 +126,23 @@ pub fn launched_since_retired(db: &Connection, topic_id: &str, session_key: &str
     }
 }
 
+/// May the server carry on, after a restart, the turn this chat has in flight?
+/// An open chat always. An archived one when its last message arrived after a
+/// person archived it: a channel chat is archived to stay out of the sidebar
+/// while people keep writing in it. Archived with the turn already in flight, it
+/// stays closed.
+pub fn chat_takes_turns(db: &Connection, topic_id: Option<&str>, archived: bool, session_key: &str) -> bool {
+    if !archived {
+        return true;
+    }
+    let Some(topic_id) = topic_id.filter(|id| !id.is_empty()) else { return false };
+    let last = db
+        .query_row("SELECT timestamp FROM messages WHERE session_key = ? AND role = 'user' ORDER BY rowid DESC LIMIT 1", [session_key], |r| r.get::<_, Option<String>>(0))
+        .optional();
+    let Ok(Some(Some(started_at))) = last else { return false };
+    launched_since_retired(db, topic_id, session_key, Some(&WakeLaunch::StartedAt { started_at }))
+}
+
 /// What [`launching_chat_can_wake`] asks its caller.
 pub trait CanWakeDeps {
     fn topic_by_session_key(&self, session_key: &str) -> Option<WakeTopic>;
@@ -159,5 +176,32 @@ pub fn launching_chat_can_wake(
         "wait"
     } else {
         "wake"
+    }
+}
+
+#[cfg(test)]
+mod chat_takes_turns_tests {
+    use super::*;
+
+    #[test]
+    fn an_archived_chat_takes_turns_only_while_it_is_written_in() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE messages (session_key TEXT, role TEXT, timestamp TEXT);
+             CREATE TABLE retirements (kind TEXT, ref_id TEXT, reason TEXT, retired_at TEXT);
+             CREATE TABLE system_chats (topic_id TEXT, kind TEXT, created_at TEXT);
+             INSERT INTO retirements VALUES ('topic', 't', 'tab-close', '2026-01-02T00:00:00.000Z');
+             INSERT INTO messages VALUES ('s', 'user', '2026-01-01T00:00:00.000Z');",
+        )
+        .unwrap();
+        let takes = |archived| chat_takes_turns(&db, Some("t"), archived, "s");
+        assert!(takes(false));
+        assert!(!takes(true), "archived with the turn already in flight");
+        db.execute_batch("INSERT INTO messages VALUES ('s', 'assistant', '2026-01-03T00:00:00.000Z');").unwrap();
+        assert!(!takes(true), "the machine's own rows do not reopen it");
+        db.execute_batch("INSERT INTO messages VALUES ('s', 'user', '2026-01-03T00:00:00.000Z');").unwrap();
+        assert!(takes(true));
+        mark_system_chat(&db, "t", "task", "2026-01-01T00:00:00.000Z");
+        assert!(!takes(true), "a chat the system made was never archived by a person");
     }
 }

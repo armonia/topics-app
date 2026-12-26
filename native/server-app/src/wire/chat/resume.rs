@@ -18,6 +18,7 @@ use topics_server_chat::turn::turn_gate::project_folder_of_topic;
 use topics_server_chat_around::steered_row::NOT_STEERED_ROW;
 use topics_server_chat_around::utils::topics::topic_by_session_key;
 use topics_server_chat_around::waiting_ask::waiting_ask_started_at;
+use topics_server_claude_code::api::SessionInfo;
 use topics_server_claude_code::bridge::client::AiBridgeClient;
 use topics_server_core::js::now_ms;
 use topics_server_core::rusqlite::{self, Connection};
@@ -46,6 +47,21 @@ const ORPHAN_ERRORS: [&str; 2] = [
     "Interrotto: la sessione è terminata prima del risultato", // allow-italian: text Bun stores
     "Interrotto: la sessione si è chiusa mentre il permesso era a schermo", // allow-italian: text Bun stores
 ];
+
+/// The daemon's sessions, asked a few times while it comes up.
+pub(super) async fn list_broker_sessions(broker: &AiBridgeClient) -> Option<Vec<SessionInfo>> {
+    for _ in 0..4 {
+        let ask = async {
+            broker.ensure_connected().await?;
+            broker.list_sessions().await
+        };
+        if let Ok(Ok(sessions)) = tokio::time::timeout(BROKER_ANSWER, ask).await {
+            return Some(sessions);
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    None
+}
 
 /// A connection for a sweep. `Db::write` cannot serve it: a sweep waits for the
 /// turns it resends, and those write through the same door.
@@ -81,13 +97,30 @@ pub(crate) struct Resume {
     booted_at_ms: f64,
     /// Sessions held in the ledger since boot, until the sweep has decided about them.
     boot_holds: Mutex<HashSet<String>>,
+    /// Sessions whose turn may have outlived the restart, until the reattach
+    /// has decided about each: the sweep reads them as still answering.
+    pub(super) survivor_holds: Mutex<HashSet<String>>,
+    /// Sessions with a half-written row when this process started.
+    pub(super) mid_turn: Mutex<HashSet<String>>,
+    /// Native turns that ended while no server listened.
+    pub(super) ended_while_down: Mutex<HashSet<String>>,
     /// The chats whose resume waits under the machine ceiling.
     in_line: Mutex<HashSet<String>>,
 }
 
 impl Resume {
     pub(crate) fn new(app: Arc<App>, handle: Handle) -> Arc<Self> {
-        Arc::new(Self { app, handle, sweeper: ResumeSweeper::default(), booted_at_ms: now_ms() as f64, boot_holds: Mutex::default(), in_line: Mutex::default() })
+        Arc::new(Self {
+            app,
+            handle,
+            sweeper: ResumeSweeper::default(),
+            booted_at_ms: now_ms() as f64,
+            boot_holds: Mutex::default(),
+            survivor_holds: Mutex::default(),
+            mid_turn: Mutex::default(),
+            ended_while_down: Mutex::default(),
+            in_line: Mutex::default(),
+        })
     }
 
     /// One pass, on the calling thread (never a runtime one). `only` limits it
@@ -102,6 +135,16 @@ impl Resume {
         };
         let sweep = Sweep { db: &db, host: &Host(self.clone()), blobs: &MessageColumns, notices: &CutNotices };
         resume_interrupted_turns(&self.sweeper, &sweep, Ceilings::default(), only);
+    }
+
+    pub(super) fn app_handle(&self) -> (&Arc<App>, &Handle) {
+        (&self.app, &self.handle)
+    }
+
+    pub(super) fn release_survivor_hold(&self, session_key: &str) {
+        if lock(&self.survivor_holds).remove(session_key) {
+            set_turn(&self.app, session_key, TurnSource::Boot, false);
+        }
     }
 
     fn release_boot_hold(&self, session_key: &str) {
@@ -127,6 +170,18 @@ impl Resume {
         // Only a turn the broker confirms dead is closed; with no confirmed
         // list every half-written row is kept (`boot/boot-sweeps.ts`).
         let (confirmed, may_live) = self.broker_sessions(&db);
+        let mid_turn: HashSet<String> = sessions.iter().map(|(session, _)| session.clone()).collect();
+        // A native turn that ended while down counts only for a row it left open.
+        let survivors: Vec<String> = {
+            let ended = lock(&self.ended_while_down);
+            may_live.iter().filter(|s| !ended.contains(*s) || mid_turn.contains(*s)).cloned().collect()
+        };
+        *lock(&self.mid_turn) = mid_turn;
+        for session in survivors {
+            lock(&self.boot_holds).remove(&session);
+            lock(&self.survivor_holds).insert(session.clone());
+            set_turn(&self.app, &session, TurnSource::Boot, true);
+        }
         let kept = self.app.services.get::<KeptPartials>();
         let swept = kept.run_boot_partial_sweep(&db, confirmed, &may_live).map_err(|e| e.to_string())?;
         Ok((swept.cleared, swept.kept))
@@ -143,21 +198,7 @@ impl Resume {
         if self.handle.runtime_flavor() != RuntimeFlavor::MultiThread {
             return (false, live);
         }
-        let listed = tokio::task::block_in_place(|| {
-            self.handle.block_on(async {
-                for _ in 0..4 {
-                    let ask = async {
-                        broker.ensure_connected().await?;
-                        broker.list_sessions().await
-                    };
-                    if let Ok(Ok(sessions)) = tokio::time::timeout(BROKER_ANSWER, ask).await {
-                        return Some(sessions);
-                    }
-                    tokio::time::sleep(Duration::from_millis(250)).await;
-                }
-                None
-            })
-        });
+        let listed = tokio::task::block_in_place(|| self.handle.block_on(list_broker_sessions(&broker)));
         let Some(sessions) = listed else {
             eprintln!("[ripresa] ai-bridge list() unavailable: every half-written row is kept");
             return (false, live);
@@ -173,6 +214,7 @@ impl Resume {
         let env = std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))).collect();
         let boot = classify_native_boot_sessions(&native, native_detached_enabled(&env), |session| open_row_since(db, session));
         live.extend(boot.alive);
+        lock(&self.ended_while_down).extend(boot.ended_while_down.iter().cloned());
         live.extend(boot.ended_while_down);
         for id in boot.kill {
             eprintln!("[ripresa] forgetting native turn {id}");
@@ -189,6 +231,8 @@ impl Resume {
         let me = self.clone();
         let started = clock.clone();
         std::thread::spawn(move || {
+            // Turns still running are adopted before the cut ones are judged.
+            super::reattach::reattach_surviving_turns(&me);
             me.pass(None);
             started.start();
             // The messages the last run left in line, only where a resume is allowed.
@@ -226,7 +270,9 @@ impl ResumeHost for Host {
     }
 
     fn is_streaming(&self, session_key: &str) -> bool {
-        self.app().services.find::<PromptService>().is_some_and(|p| p.streams().is_streaming(session_key).is_some())
+        // A turn the reattach has not decided about yet may be answering.
+        lock(&self.0.survivor_holds).contains(session_key)
+            || self.app().services.find::<PromptService>().is_some_and(|p| p.streams().is_streaming(session_key).is_some())
     }
 
     fn turn_open(&self, session_key: &str) -> bool {
