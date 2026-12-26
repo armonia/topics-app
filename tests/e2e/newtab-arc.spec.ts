@@ -29,7 +29,7 @@ import {
   deleteAllTerminalSessions,
 } from "./helpers/api-fixtures";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
-import { fixtureSnapshot, pastePicture, recordChat, TAB_DOCS, TAB_GUIDE } from "./helpers/newtab-field";
+import { fixtureSnapshot, pastePicture, readListWhileMaking, recordChat, TAB_DOCS, TAB_GUIDE, watchEveryFrame } from "./helpers/newtab-field";
 import { hermetic } from "./fixtures/hermetic";
 
 // Hermetic boundary: this file starts from the globalSetup baseline, not from
@@ -264,67 +264,20 @@ test.describe("newtab-arc", () => {
     expect(after[before.indexOf(EMPTY_INNER_ID)]).toMatch(/^file:/);
   });
 
-  /**
-   * Counts, at EVERY frame from here on, the tabs of the project window and the
-   * rows of the column. The answer that creates the object is held back while
-   * its announcement goes through: the order that drew both for a moment.
-   */
-  async function watchEveryFrame(page: Page): Promise<() => Promise<{ tabs: number[]; rows: number[]; terminalNames: string[] }>> {
-    for (const url of ["**/api/topics", "**/api/terminal/sessions"]) {
-      await page.route(url, async (route) => {
-        if (route.request().method() !== "POST") return route.fallback();
-        const response = await route.fetch();
-        await new Promise((r) => setTimeout(r, 600));
-        await route.fulfill({ response });
-      });
-    }
-    await page.evaluate(() => {
-      const seen = { tabs: new Set<number>(), rows: new Set<number>(), names: new Set<string>(), frames: 0 };
-      (window as unknown as { __seen: typeof seen }).__seen = seen;
-      const look = () => {
-        seen.frames += 1;
-        seen.tabs.add(document.querySelectorAll('[data-testid="project-window"] [data-testid^="pane-tab-"][data-pane-id]').length);
-        seen.rows.add(document.querySelectorAll("[data-row-name]").length);
-        const terminal = document.querySelector('[data-testid="project-window"] [data-testid^="pane-tab-terminal:"]');
-        if (terminal) seen.names.add(terminal.textContent?.trim() ?? "");
-        requestAnimationFrame(look);
-      };
-      look();
-    });
-    return () => page.evaluate(() => {
-      const { tabs, rows, names } = (window as unknown as { __seen: { tabs: Set<number>; rows: Set<number>; names: Set<string> } }).__seen;
-      return { tabs: [...tabs], rows: [...rows], terminalNames: [...names] };
-    });
-  }
-
   test("NEWTAB-ARC-05d: the list read again while the chat is being made does not draw it beside its tab", async ({ page, browserProcessPageV2 }) => {
     test.info().annotations.push({ type: "spec", description: "NEWTAB-ARC-05" });
     test.setTimeout(90_000);
     await recordChat(page);
-    // The app reads the list a second time, a moment after the first frames: here that reading starts once the chat
-    // is made on the server, and lands before the answer to its request (held 600 ms by `watchEveryFrame`).
-    let making = () => {};
-    const made = new Promise<void>((resolve) => { making = resolve; });
-    let reads = 0;
-    let landed = false;
-    await page.route((url) => url.pathname === "/api/topics" && !url.search, async (route) => {
-      if (route.request().method() !== "GET" || ++reads !== 2) return route.fallback();
-      await made;
-      await new Promise((r) => setTimeout(r, 150));
-      const response = await route.fetch();
-      landed = true;
-      await route.fulfill({ response });
-    });
-    page.on("request", (r) => { if (r.method() === "POST" && new URL(r.url()).pathname === "/api/topics") making(); });
+    const second = await readListWhileMaking(page);
     const { scope } = await openNewTab(page, browserProcessPageV2);
-    await expect.poll(() => reads, { timeout: 15_000, message: "the list is read again after the start" }).toBeGreaterThanOrEqual(2);
+    await expect.poll(second.reads, { timeout: 15_000, message: "the list is read again after the start" }).toBeGreaterThanOrEqual(2);
     const input = scope.getByTestId("browser-new-tab-input");
     await input.fill("why does the cloud stutter?");
     const before = await tabsOf(page);
     const seen = await watchEveryFrame(page);
     await input.press("Enter");
     await expect.poll(async () => (await tabsOf(page))[before.indexOf(EMPTY_INNER_ID)] ?? "", { timeout: 30_000 }).toMatch(/^chat:/);
-    expect(landed, "the second reading landed while the chat was being made").toBe(true);
+    expect(second.landed(), "the second reading landed while the chat was being made").toBe(true);
     expect((await seen()).tabs, "tabs in the bar, every frame").toEqual([before.length]);
   });
 
