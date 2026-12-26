@@ -7,7 +7,7 @@
  * inside the bell; with nothing to decide the door has a neutral dot at most.
  * The door's name carries both figures.
  *
- * @covers LAYOUT-02
+ * @covers LAYOUT-02, MOBILE-CHROME-16
  */
 import { expect, test } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
