@@ -227,6 +227,8 @@ impl Engine {
         }
         running.retain(|t| !self.ports.runs_on_another_computer(t));
         let mut recovered = Recovered::default();
+        // A delivery being gated with no turn open is no orphan.
+        running.retain(|t| !self.ports.delivery_in_flight(t.id()));
         for t in &running {
             self.recover_orphan(t, boot, why, &just_buried, &mut recovered).await?;
         }

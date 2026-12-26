@@ -547,7 +547,8 @@ pub enum CiFailure {
 /// The router itself, for a delivery the server sends again (`tasks.ts`, `session-token.ts`).
 pub trait FlowRouter: Send + Sync {
     /// The PATCH through the front door; the answer's status, `None` for no answer.
-    fn patch(&self, pathname: &str, body: &Value, headers: &[(&str, String)]) -> Result<Option<u16>, String>;
+    /// `task_id` is the card the PATCH delivers: a refusal is its to hear.
+    fn patch(&self, task_id: &str, pathname: &str, body: &Value, headers: &[(&str, String)]) -> Result<Option<u16>, String>;
     /// `mintSessionToken(topicsHome(), session)`.
     fn session_token(&self, session: &str) -> String;
 }

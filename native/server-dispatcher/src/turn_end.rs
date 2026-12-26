@@ -144,6 +144,23 @@ impl Engine {
         self.preview_then_slim(task_id);
     }
 
+    /// A card entering review through an agent's PATCH. With a turn open, its end
+    /// settles the review; a delivery gated in the background lands after that
+    /// turn is gone. Only a card wearing a dispatch chip: a chat delivering its
+    /// own card keeps its worktree.
+    pub fn on_enter_review(self: &Rc<Self>, task_id: &str) {
+        if self.core.in_flight.borrow().contains_key(task_id) {
+            return;
+        }
+        let Ok(found) = self.ports.get(task_id, None) else { return };
+        let Some(card) = found.and_then(|f| f.get("task").cloned()) else { return };
+        if card.status() != "review" || card.dispatch_state().is_none_or(str::is_empty) {
+            return;
+        }
+        self.core.provider_errors.borrow_mut().shift_remove(task_id);
+        self.settle_review(task_id);
+    }
+
     fn service_note(self: &Rc<Self>, task_id: &str, content: &str) {
         let _ = self.ports.add_comment(json!({ "taskId": task_id, "author": "system", "kind": "service", "content": content }));
     }
@@ -223,6 +240,11 @@ impl Engine {
         }
         if cur.status() == "review" {
             return self.settle_review(task_id);
+        }
+        // Delivered, gates still running: the agent was told to stop. The pass
+        // moves the card, a refusal wakes it. Nothing to nudge or count.
+        if cur.status() == "in_progress" && self.ports.delivery_in_flight(task_id) {
+            return;
         }
         if cur.status() == "in_progress" {
             // The conversation is still there: CONTINUE it instead of re-kicking.

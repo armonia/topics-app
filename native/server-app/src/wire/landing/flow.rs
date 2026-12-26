@@ -6,6 +6,8 @@
 //! that leaves the card and its work where they are. A card whose turn may be
 //! live is never merged, and no worktree or branch is ever reaped.
 
+use crate::wire::tasks_api::ServerReissue;
+use topics_server_tasks_api::TasksApi;
 use topics_server_tasks::rows;
 use std::path::Path;
 use std::sync::{Arc, Weak};
@@ -160,6 +162,7 @@ impl Host {
 
 /// The flow over `host`, with the lanes of the desk.
 pub(super) fn build(host: Host, queue: LandingQueue) -> Arc<Flow> {
+    let server = host.app.clone();
     let shared = Arc::new(host);
     let ports = FlowPorts {
         store: shared.clone(),
@@ -175,7 +178,10 @@ pub(super) fn build(host: Host, queue: LandingQueue) -> Arc<Flow> {
         checks: shared.clone(),
         router: shared,
     };
-    Flow::new(ports, FlowOptions::default(), queue)
+    let flow = Flow::new(ports, FlowOptions::default(), queue);
+    // A re-issue waits for the delivery job of the task routes too.
+    flow.register_delivery_gate(Arc::new(move |task| server.upgrade().and_then(|app| app.services.find::<TasksApi>()).is_some_and(|api| api.gating(task))));
+    flow
 }
 
 impl Host {
@@ -689,7 +695,7 @@ impl FlowScheduled for Host {
 
 /// The remembered delivery, back through the server's own front door.
 impl FlowRouter for Host {
-    fn patch(&self, pathname: &str, body: &Value, headers: &[(&str, String)]) -> Result<Option<u16>, String> {
+    fn patch(&self, task_id: &str, pathname: &str, body: &Value, headers: &[(&str, String)]) -> Result<Option<u16>, String> {
         let app = self.app()?;
         let mut request = Request::builder().method("PATCH").uri(pathname);
         for (name, value) in headers {
@@ -698,9 +704,22 @@ impl FlowRouter for Host {
         let mut request = request.body(Body::from(body.to_string())).map_err(|e| e.to_string())?;
         // What the server asks of itself: the owner, on this machine.
         request.extensions_mut().insert(Caller { role: Some(Role::Owner), address: std::net::Ipv4Addr::LOCALHOST.into(), via_tunnel: false, ..Caller::unknown() });
+        request.extensions_mut().insert(ServerReissue);
         let routes = app.router().with_state(app.ctx.clone());
-        let answer = self.wait(async move { routes.oneshot(request).await })?.unwrap_or_else(|never| match never {});
-        Ok(Some(answer.status().as_u16()))
+        let api = app.services.find::<TasksApi>();
+        if let Some(api) = &api {
+            api.reissue_started(task_id);
+        }
+        let answered = self.wait(async move {
+            let answer = routes.oneshot(request).await.unwrap_or_else(|never| match never {});
+            let status = answer.status().as_u16();
+            (status, axum::body::to_bytes(answer.into_body(), 1 << 20).await.unwrap_or_default())
+        });
+        if let Some(api) = &api {
+            let (status, body) = answered.as_ref().map_or((0, &[][..]), |(status, body)| (*status, body));
+            api.reissue_answered(task_id, status, body);
+        }
+        Ok(Some(answered?.0))
     }
     fn session_token(&self, session: &str) -> String {
         topics_server_metering::machine::session_token::mint_session_token(&topics_server_core::dirs::topics_home(), session).unwrap_or_else(|error| {

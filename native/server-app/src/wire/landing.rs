@@ -1027,6 +1027,10 @@ impl LandingDesk {
         Err(not_wired(NOT_MEASURE))
     }
 
+    pub(crate) fn is_delivering(&self, task_id: &str) -> bool {
+        self.flow().is_delivering(task_id)
+    }
+
     /// Sends the remembered PATCH again once nothing is running for the card.
     pub(crate) fn settle_delivery(&self, task_id: &str) -> Result<(), String> {
         self.flow().settle_delivery(task_id);

@@ -85,6 +85,8 @@ pub trait Dispatch: Send + Sync {
     fn admission_holds(&self) -> AdmissionHolds;
     fn night_status(&self, project_id: &str) -> NightStatus;
     fn on_blocker_done(&self, task_id: &str);
+    /// A card an agent's PATCH moved to review.
+    fn on_enter_review(&self, task_id: &str);
     fn resume(&self, task_id: &str, message: &str, options: Resume) -> impl std::future::Future<Output = ()> + Send;
     fn reconcile(&self, boot: bool) -> impl std::future::Future<Output = ()> + Send;
     fn mark_interrupted(&self, by: &str) -> u32;

@@ -368,6 +368,15 @@ impl Dispatch for Handle {
         })
     }
 
+    fn on_enter_review(&self, task_id: &str) {
+        let task = task_id.to_string();
+        self.call(move |e| {
+            if !e.quiet() {
+                e.on_enter_review(&task);
+            }
+        });
+    }
+
     fn on_blocker_done(&self, task_id: &str) {
         let task = task_id.to_string();
         self.call(move |e| {

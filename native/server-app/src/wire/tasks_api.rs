@@ -12,7 +12,7 @@ use axum::Router;
 use serde_json::{json, Value};
 use topics_server_core::{Ctx, Reply, Role};
 use topics_server_shared::server::abort_cause::STOP_CAUSE_HEADER;
-use topics_server_tasks_api::{Answer, Forward, Identity, PortError, TasksApi, NAMES, ROUTES};
+use topics_server_tasks_api::{Answer, Forward, Identity, PortError, TasksApi, NAMES, ROUTES, REISSUE_HEADER};
 
 use super::tasks::Board;
 use crate::App;
@@ -135,10 +135,15 @@ fn query_pairs(query: &str) -> Vec<(String, String)> {
 fn client_headers(headers: &HeaderMap) -> Vec<(String, String)> {
     headers
         .iter()
-        .filter(|(name, _)| !name.as_str().eq_ignore_ascii_case(STOP_CAUSE_HEADER))
+        .filter(|(name, _)| !name.as_str().eq_ignore_ascii_case(STOP_CAUSE_HEADER) && !name.as_str().eq_ignore_ascii_case(REISSUE_HEADER))
         .map(|(k, v)| (k.as_str().to_string(), String::from_utf8_lossy(v.as_bytes()).into_owned()))
         .collect()
 }
+
+/// Marks the PATCH a delivery sends back to this server: only a request built in
+/// this process can carry it.
+#[derive(Clone)]
+pub(crate) struct ServerReissue;
 
 async fn answer(api: Arc<TasksApi>, ctx: Ctx, req: Request) -> Response {
     let (head, body) = req.into_parts();
@@ -147,7 +152,13 @@ async fn answer(api: Arc<TasksApi>, ctx: Ctx, req: Request) -> Response {
         method: head.method.as_str().to_string(),
         path: head.uri.path().to_string(),
         query: query_pairs(head.uri.query().unwrap_or("")),
-        headers: client_headers(&head.headers),
+        headers: {
+            let mut headers = client_headers(&head.headers);
+            if head.extensions.get::<ServerReissue>().is_some() {
+                headers.push((REISSUE_HEADER.to_string(), "1".to_string()));
+            }
+            headers
+        },
         body: body.to_vec(),
         identity: identity_of(&ctx),
     };

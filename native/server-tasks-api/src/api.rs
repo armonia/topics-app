@@ -63,14 +63,16 @@ pub(crate) struct PublishCache {
 }
 
 /// The task and board routes, over the neighbours in [`Ports`].
+#[derive(Clone)]
 pub struct TasksApi {
+    pub(crate) deliveries: Arc<crate::delivery::Deliveries>,
     pub(crate) ports: Arc<dyn Ports>,
     pub(crate) publish_cache: Arc<Mutex<Option<PublishCache>>>,
 }
 
 impl TasksApi {
     pub fn new(ports: Arc<dyn Ports>) -> Self {
-        Self { ports, publish_cache: Arc::default() }
+        Self { ports, publish_cache: Arc::default(), deliveries: Arc::default() }
     }
 
     /// `None`: not a route of this crate, so whoever asked goes on (to Bun).

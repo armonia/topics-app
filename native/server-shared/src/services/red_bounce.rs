@@ -8,13 +8,15 @@ pub const RED_BOUNCE_NOTE: &str = "Rimandata da sola all'agente: i check sono ro
 pub const NODE_PRE_REVIEW_RED_NOTE: &str = "Consegna dal nodo non entrata in review: i check sono rossi";
 pub const SCHEDULED_BOUNCE_NOTE: &str = "Rimandata dal ripasso a orario";
 pub const REVIEWER_ANSWER_NOTE: &str = "Risposta del revisore alla tua domanda";
+/// A delivery refused in the background, for any reason but a red check.
+pub const DELIVERY_REFUSED_NOTE: &str = "Consegna rifiutata in background";
 pub const MAIN_RED_NOTE: &str = "La CI su main è rossa dopo il land";
 pub const INHERITED_RED_WAIT: &str = "rosso ereditato da main: ";
 const INHERITED_RED_CARDS: usize = 3;
 pub const INHERITED_RED_WINDOW_MS: i64 = 3 * 3_600_000;
 
 pub fn is_system_send_back(content: &str) -> bool {
-    [RED_BOUNCE_NOTE, NODE_PRE_REVIEW_RED_NOTE, SCHEDULED_BOUNCE_NOTE, REVIEWER_ANSWER_NOTE].iter().any(|note| content.starts_with(note))
+    [RED_BOUNCE_NOTE, NODE_PRE_REVIEW_RED_NOTE, SCHEDULED_BOUNCE_NOTE, REVIEWER_ANSWER_NOTE, DELIVERY_REFUSED_NOTE].iter().any(|note| content.starts_with(note))
 }
 
 pub fn node_pre_review_red_message(round: usize, red: &str) -> String {
@@ -153,7 +155,7 @@ fn same_commit(a: Option<&str>, b: Option<&str>) -> bool {
 
 /// Bounces since the last word a person wrote on the card.
 pub fn bounces_since_human(board: &dyn BoardText, comments: &[RedBounceComment]) -> usize {
-    count_back_to(comments, |c| is_person_word(board, c), |c| from_system(c, &[RED_BOUNCE_NOTE, SCHEDULED_BOUNCE_NOTE]))
+    count_back_to(comments, |c| is_person_word(board, c), |c| from_system(c, &[RED_BOUNCE_NOTE, SCHEDULED_BOUNCE_NOTE, DELIVERY_REFUSED_NOTE]))
 }
 
 pub fn red_bounce_verdict(board: &dyn BoardText, card: &RedBounceCard, comments: &[RedBounceComment], turn_live: bool) -> RedBounceVerdict {

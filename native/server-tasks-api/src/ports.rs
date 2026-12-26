@@ -138,6 +138,7 @@ ports! {
     fn dispatcher_on_enter_todo(project_id, task_id);
     fn dispatcher_on_leave_todo(task_id);
     fn dispatcher_on_blocker_done(task_id);
+    fn dispatcher_on_enter_review(task_id);
     /// `dispatcher.resume(id, message, opts)`: STARTS it and returns, never waits for the turn.
     fn dispatcher_resume(task_id, message, opts);
     /// `dispatcher.deferWait(id, reason, minutes, by, deadline, untilTaskId)`.
@@ -304,6 +305,10 @@ ports! {
     fn forget_delivery_memo(task_id);
     fn settle_delivery(task_id);
     fn clear_checks_wait(task_id);
+    /// `svc.agentBarred`: a person holds the card or its step.
+    fn agent_barred(task_id);
+    /// `bouncesSinceHuman(comments)`.
+    fn delivery_bounces(comments);
     fn tell_chat_about_checks_wait(session_key, topic_id, task_id, project_id, task);
     fn preview_forget(task_id);
     fn parked_edge_event(task);

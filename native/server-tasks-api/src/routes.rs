@@ -1138,6 +1138,8 @@ fn session_patch(call: &mut Call, session_key: &str, task_id: &str, path: &str, 
         }
         let timeout = json!(step_timeout(call)?);
         let task = crate::shared::capture_within_and_announce(call, project, prev_status.clone(), task, timeout)?;
+        // After the capture: settling may slim the worktree it reads.
+        crate::guards::entered_review(call, task_id, prev_status.as_deref(), str_of(&task, "status"))?;
         after_agent_update(call, project, task_id, &task, prev_status.as_deref())?;
         ok(task)
     })

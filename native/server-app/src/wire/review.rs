@@ -760,6 +760,7 @@ macro_rules! asynk {
 mod brakes;
 mod ci_run;
 mod rounds;
+pub(crate) use rounds::bounces_of;
 
 impl ci::Contract for ReviewHost {
     fn is_ci_check(&self, cmd: &str) -> bool {

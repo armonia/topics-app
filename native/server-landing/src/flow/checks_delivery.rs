@@ -217,7 +217,8 @@ impl Flow {
         body.insert("legMs".into(), 1_000.into());
         let (router, host) = (self.ports.router.clone(), self.ports.host.clone());
         let (pathname, task, why) = (pathname.to_owned(), head(task_id, 8), why.to_owned());
-        self.ports.host.spawn(Box::new(move || match router.patch(&pathname, &Value::Object(body), &headers) {
+        let card = task_id.to_owned();
+        self.ports.host.spawn(Box::new(move || match router.patch(&card, &pathname, &Value::Object(body), &headers) {
             Ok(status) => {
                 let status = status.map_or_else(|| "nessuna risposta".to_owned(), |s| s.to_string()); // allow-italian: line of the server log
                 host.log(&format!("[Tasks] consegna di {task} completata dal server ({why}): HTTP {status}")); // allow-italian: line of the server log
@@ -331,8 +332,17 @@ impl Flow {
         self.ports.gate.running_count()
     }
 
+    /// A delivery is on its way for this card, with or without a turn open on it.
+    pub fn is_delivering(&self, task_id: &str) -> bool {
+        self.delivery_still_running(task_id) || lock(&self.delivery).pending.contains_key(task_id)
+    }
+
     pub fn cancel_checks(&self, task_id: &str) -> bool {
-        lock(&self.delivery).round_commit.remove(task_id);
+        {
+            let mut delivery = lock(&self.delivery);
+            delivery.round_commit.remove(task_id);
+            delivery.pending.remove(task_id);
+        }
         self.ports.gate.cancel(task_id)
     }
 
