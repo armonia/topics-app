@@ -8,7 +8,8 @@ import { RefreshCw, TriangleAlert, Check } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
 import { BTN } from '../Agents/AgentConfigPieces';
-import { healthTarget, openHealthTarget } from './systemNav';
+import { healthTarget } from './systemNav';
+import { openHealthTarget } from './openHealthTarget';
 import { healthSentence } from './healthSentence';
 import type { HealthProblem } from '../../../../shared/agents-health';
 
