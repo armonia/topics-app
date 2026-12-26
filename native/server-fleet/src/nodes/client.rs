@@ -705,7 +705,12 @@ impl<T: Transport, W: NodeWiring> NodeClient<T, W> {
             return Err(shape_error("worktree policy"));
         }
         let object = |k: &str| if out[k].is_null() { Value::Object(Map::new()) } else { out[k].clone() };
-        Ok(serde_json::json!({ "dryRun": out["dryRun"] == Value::Bool(true), "before": object("before"), "after": object("after") }))
+        let mut result = serde_json::json!({ "dryRun": out["dryRun"] == Value::Bool(true), "before": object("before"), "after": object("after") });
+        // Absent on an older node.
+        if out["gcModeLoosens"].is_boolean() {
+            result["gcModeLoosens"] = out["gcModeLoosens"].clone();
+        }
+        Ok(result)
     }
 
     pub async fn worktree_gc(&self, base_url: &str, token: &str, dry_run: bool) -> Result<Value, NodeCallError> {
