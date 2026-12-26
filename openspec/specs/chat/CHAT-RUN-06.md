@@ -44,12 +44,24 @@ come root, esegue quel comando intero, una volta sola. Topics non chiede, non
 riceve e non trasporta la password. Rifiutata: «Annullato». Dal telefono con
 Face ID: non ancora scritto.
 
+- Il servizio SHALL ascoltare solo il server Topics: si collega il server
+  stesso, e il servizio ne controlla la firma del codice (il requisito scritto
+  da `install.sh`, con hardened runtime). Ogni altro processo è scartato senza
+  risposta e senza finestra. La finestra la apre solo il servizio, da root.
+- La finestra SHALL mostrare prima il comando, poi la cartella. Se il testo non
+  ci sta tutto (1.000 caratteri, 30 righe da 35) il comando è rifiutato con una
+  riga che lo dice.
+- Chi è accettato ha 5 secondi per mandare la richiesta intera, poi è chiuso.
+- Stop, o un riavvio del server, chiude la chiamata: il servizio uccide il
+  comando.
+
 #### Limiti dichiarati
 
 Il codice che la persona esegue con quel clic (uno script chiamato dal comando)
-può chiamare `sudo` lui: il campo mostra la riga di quel `sudo`. Un processo
-dello stesso utente può chiedere una finestra al servizio del Mac, non
-confermarla. `ssh`, `gpg` e le cartelle protette da macOS restano fuori.
+può chiamare `sudo` lui: il campo mostra la riga di quel `sudo`. Sul Mac il
+controllo è sul programma del server: un processo dello stesso utente che ne
+avvii una seconda copia, o che si presenti al server come la sua interfaccia,
+può far comparire la finestra, non confermarla. `ssh`, `gpg` e le cartelle protette da macOS restano fuori.
 
 #### Scenario: sbagliata, poi giusta
 - **GIVEN** un blocco `sudo …` di una risposta, con l'helper installato
@@ -65,5 +77,6 @@ confermarla. `ssh`, `gpg` e le cartelle protette da macOS restano fuori.
 - **GIVEN** un'esecuzione che aspetta
 - **THEN** un ospite è rifiutato con 403 e un'altra finestra non ha il campo
 
-Prove: `server-rs/tests/askpass.rs`, `server-rs/tests/admin_mac.rs` (CI) e
+Prove: `server-rs/tests/askpass.rs`, `server-rs/tests/admin_mac.rs`,
+`server-rs/tests/admin_mac_service.rs` (CI; serve `swiftc`) e
 `scripts/e2e-command-password.ts` (a mano, Linux, `sudo` vero).

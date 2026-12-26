@@ -1,0 +1,160 @@
+//! What the Mac administrator service does with a connection (CHAT-RUN-06),
+//! built from its own Swift sources with `services/admin-mac/bench.swift` for a
+//! window: who gets one, what it shows, and how long a silent caller is waited
+//! for. On a Mac the caller is checked by its code signature; on Linux by the
+//! stand-in of `caller.swift`. Skipped where there is no Swift compiler.
+#![cfg(unix)]
+
+use std::io::{Read, Write};
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command};
+use std::time::{Duration, Instant};
+
+struct Service {
+    child: Child,
+    dir: PathBuf,
+    program: PathBuf,
+}
+
+impl Drop for Service {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn output_of(command: &mut Command) -> String {
+    let out = command.output().unwrap();
+    assert!(out.status.success(), "{command:?}: {}", String::from_utf8_lossy(&out.stderr));
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+/// `pinned`: serve only the bench's own program, as the installed service
+/// serves only the server. Otherwise serve whoever connects.
+fn start(name: &str, pinned: bool) -> Option<Service> {
+    let mac = cfg!(target_os = "macos");
+    let compiler: &[&str] = if mac { &["xcrun", "swiftc"] } else { &["swiftc"] };
+    if !mac && Command::new("swiftc").arg("--version").output().is_err() {
+        eprintln!("skipped: no swiftc on this machine");
+        return None;
+    }
+    let dir = std::env::temp_dir().join(format!("adm-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let dir = dir.canonicalize().unwrap();
+    let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("../services/admin-mac");
+    let program = dir.join("bench");
+    output_of(Command::new(compiler[0]).args(&compiler[1..]).arg("-parse-as-library").args(["request.swift", "caller.swift", "bench.swift"].map(|f| sources.join(f))).arg("-o").arg(&program));
+    let requirement = match (pinned, mac) {
+        (false, _) => "any".to_string(),
+        (true, false) => program.to_string_lossy().into_owned(),
+        (true, true) => {
+            output_of(Command::new("codesign").args(["--force", "--sign", "-", "--options", "runtime"]).arg(&program));
+            let shown = output_of(Command::new("codesign").args(["-d", "-r-"]).arg(&program));
+            shown.lines().find_map(|l| l.split_once("designated => ")).expect("a designated requirement").1.to_string()
+        }
+    };
+    let child = Command::new(&program).arg("serve").arg(dir.join("s")).arg(requirement).arg(dir.join("windows")).spawn().unwrap();
+    let service = Service { child, dir, program };
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !service.dir.join("s").exists() {
+        assert!(Instant::now() < deadline, "the service did not start");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    Some(service)
+}
+
+impl Service {
+    fn connect(&self) -> UnixStream {
+        let stream = UnixStream::connect(self.dir.join("s")).unwrap();
+        stream.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+        stream
+    }
+
+    /// The bench's own program asking, as the server would: the frames it got.
+    fn call(&self, cwd: &str, command: &str) -> String {
+        output_of(Command::new(&self.program).arg("call").arg(self.dir.join("s")).args([cwd, command]))
+    }
+
+    /// The text of every window opened so far.
+    fn windows(&self) -> Vec<String> {
+        let log = std::fs::read_to_string(self.dir.join("windows")).unwrap_or_default();
+        log.split_terminator('\u{1e}').map(String::from).collect()
+    }
+}
+
+/// The service itself, which only a Mac can compile.
+#[cfg(target_os = "macos")]
+#[test]
+fn the_service_builds() {
+    let program = std::env::temp_dir().join(format!("adm-build-{}", std::process::id()));
+    let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("../services/admin-mac");
+    output_of(Command::new("xcrun").args(["swiftc", "-parse-as-library"]).args(["request.swift", "caller.swift", "topics-admin.swift"].map(|f| sources.join(f))).arg("-o").arg(&program));
+    let _ = std::fs::remove_file(program);
+}
+
+/// This test process is not the server: it writes all a server would, and must
+/// get nothing back.
+#[test]
+fn only_the_server_gets_a_window() {
+    let Some(service) = start("who", true) else { return };
+    let mut stranger = service.connect();
+    let mut request = vec![0u8; 16];
+    request.extend_from_slice(b"/tmp\0id\0");
+    let _ = stranger.write_all(&request);
+    let mut answer = Vec::new();
+    let _ = stranger.read_to_end(&mut answer);
+    assert!(answer.is_empty(), "a stranger was answered: {answer:?}");
+    assert!(service.windows().is_empty(), "a stranger opened a window: {:?}", service.windows());
+
+    let frames = service.call("/tmp", "id");
+    assert!(frames.contains("A \n") && frames.contains("O ran:id") && frames.contains("X 0"), "{frames}");
+    assert_eq!(service.windows().len(), 1);
+}
+
+#[test]
+fn a_request_written_without_the_challenge_opens_nothing() {
+    let Some(service) = start("challenge", false) else { return };
+    let mut caller = service.connect();
+    caller.write_all(b"0123456789abcdef/tmp\0id\0").unwrap();
+    let mut answer = Vec::new();
+    let _ = caller.read_to_end(&mut answer);
+    assert!(service.windows().is_empty(), "{:?}", service.windows());
+}
+
+#[test]
+fn the_command_comes_first_and_is_refused_when_it_does_not_fit() {
+    let Some(service) = start("fits", false) else { return };
+    assert!(service.call("/tmp", "id -u").contains("A \n"));
+    assert_eq!(service.windows(), ["run as administrator:\nid -u\n\nin folder /tmp"]);
+
+    let long_folder = format!("/{}", "a".repeat(4000));
+    let long_command = format!("echo {}", "x".repeat(1200));
+    let tall_command = format!("true{}rm -rf /x", "\n".repeat(60));
+    for (cwd, command) in [(long_folder.as_str(), "id"), ("/tmp", long_command.as_str()), ("/tmp", tall_command.as_str())] {
+        let frames = service.call(cwd, command);
+        assert!(frames.contains("R \n") && !frames.contains("A \n"), "{frames}");
+        assert!(frames.contains("cannot show all of this command"), "{frames}");
+    }
+    assert_eq!(service.windows().len(), 1, "a window was opened for what it cannot show");
+}
+
+#[test]
+fn a_silent_caller_is_dropped_and_the_next_one_is_served() {
+    let Some(service) = start("silent", false) else { return };
+    let mut silent = service.connect();
+    let mut challenge = [0u8; 21];
+    silent.read_exact(&mut challenge).unwrap();
+    let began = Instant::now();
+    let mut next = service.connect();
+    next.read_exact(&mut challenge).expect("the next caller was never served");
+    assert!(began.elapsed() < Duration::from_secs(9), "waited {:?}", began.elapsed());
+
+    // A byte now and then buys no more time.
+    let began = Instant::now();
+    while next.write_all(b"a").is_ok() && began.elapsed() < Duration::from_secs(12) {
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    assert!(began.elapsed() < Duration::from_secs(9), "a trickle held the service for {:?}", began.elapsed());
+}

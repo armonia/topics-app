@@ -4,15 +4,33 @@ A command run from the chat that names `sudo` is confirmed on the Mac: a root
 service shows the exact command, asks Touch ID (or macOS's own password
 window) and runs that command as root. Topics never sees a password.
 
-Install once: `sudo sh services/admin-mac/install.sh path/to/icon.icns`.
+Only the Topics server is heard: it connects itself, and the service checks its
+code signature against the designated requirement `install.sh` wrote into the
+root owned bundle. Anybody else gets no answer and no window. The server must be
+signed with the hardened runtime, and install once:
 
-**Not yet tried on a Mac.** The Swift file has not been compiled. To check there:
+    codesign --force --sign - --options runtime path/to/topics-server-rs
+    sudo sh services/admin-mac/install.sh path/to/topics-server-rs path/to/icon.icns
+
+An ad hoc signature names one build: after building the server anew, sign and
+install again. A Developer ID signature lasts across builds.
+
+| file | what |
+| --- | --- |
+| `request.swift` | one connection: caller, challenge, 5 second deadline, window text |
+| `caller.swift` | is the caller the server? |
+| `topics-admin.swift` | the service and the window |
+| `bench.swift` | the first two with a stand-in window, for `server-rs/tests/admin_mac_service.rs` |
+
+**Not yet tried on a Mac.** The first two files and the bench are compiled and
+tested on Linux; the Mac branch of `caller.swift` and `topics-admin.swift` have
+only been parsed (the macOS job of CI compiles them). To check on a Mac:
 
 1. it compiles, and `launchctl print system/app.topics.admin` shows it running;
 2. a window started by `launchctl asuser` from a root daemon offers Touch ID;
 3. the window says "Topics" with its icon;
-4. a command of several hundred characters is shown whole (tried only up to
-   about 110; the limit is `commandLimit`);
+4. a text at the limit (`windowRows`, `windowRowLength`, `windowLimit` in
+   `request.swift`: estimates, not measured) is shown whole;
 5. Cancel records the run as cancelled, Stop kills the command.
 
 Confirming from a phone with Face ID (a passkey signing the command, verified by

@@ -433,6 +433,7 @@ async fn run_command(state: State, session: String, bytes: Bytes) -> Response {
             wake: body["wake"] != Value::Bool(false),
             origin: None,
             extra_env: Vec::new(),
+            stdin: None,
         };
         match state.own.read_blocking(|db| Ok(state.commands().start_command_process(db, input))) {
             Ok(Ok(Some(s))) => Reply::json(json!({ "processId": s.process_id, "scriptName": s.script_name, "pid": s.pid, "startedAt": s.started_at, "wake": s.wake })),
@@ -589,14 +590,17 @@ async fn command_run(ctx: Ctx, state: State, session: String, headers: HeaderMap
         let cwd = agent_workspace(&state, &session);
         let topic_id = state.topic(&session).map(|t| t.id);
         // Administrator rights only for a command the reply holds, to the character.
-        let admin = is_command_in_reply(&command, &texts)
+        let mut admin = is_command_in_reply(&command, &texts)
             .then(|| password::About { session: session.clone(), message: message.clone(), topic: topic_id.clone() })
-            .and_then(|about| password::prepare(&state.app, &state.fleet, &ctx, &headers, about, &command, &key));
+            .and_then(|about| password::prepare(&state.app, &state.fleet, &ctx, &headers, about, &cwd, &command, &key));
         let input = StartCommand {
             project_path: cwd.clone(),
             cwd: cwd.clone(),
             command: admin.as_ref().and_then(|a| a.command.clone()).unwrap_or_else(|| command.clone()),
             extra_env: admin.as_ref().map(|a| a.env.clone()).unwrap_or_default(),
+            stdin: admin.as_mut().and_then(|a| a.stdin.take()),
+            // The panel names the person's command, not what stands in for it on a Mac.
+            description: admin.as_ref().and_then(|a| a.command.as_ref()).map(|_| command.clone()),
             topic_id,
             session_key: session.clone(),
             origin: Some("person".into()),
