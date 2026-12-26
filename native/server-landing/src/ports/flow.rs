@@ -233,6 +233,15 @@ pub trait FlowHost: Send + Sync {
     fn node_checkout(&self, _task_id: &str) -> Result<Option<std::sync::Arc<dyn crate::github::node_delivery_meter::NodeDeliveryCheckout>>, String> {
         Ok(None)
     }
+    /// GitHub's CI of a node delivery, asked before a measuring place is taken.
+    fn node_ci(&self) -> Option<std::sync::Arc<dyn crate::github::node_delivery_meter::CiFirst>> {
+        None
+    }
+    /// The pull request CI of a node delivery on a board with no commands, waited for. `Some`: the
+    /// red the agent has to read.
+    fn node_entry_ci(&self, _task_id: &str) -> Result<Option<String>, String> {
+        Ok(None)
+    }
     /// `integrationRepo`: the checkout the card's commit lives in.
     fn integration_repo(&self, _task_id: &str) -> Option<String> {
         None

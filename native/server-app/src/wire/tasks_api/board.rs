@@ -21,7 +21,7 @@ macro_rules! value {
 mod cards;
 mod mail;
 mod projects;
-mod entry_ci;
+pub(super) mod entry_ci;
 mod review;
 mod settings;
 
