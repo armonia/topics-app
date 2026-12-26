@@ -427,6 +427,15 @@ impl HostPorts for DispatcherHost {
         Some(on_thread(move || Ok(desk.prove_node_delivery(&task, &branch))))
     }
 
+    fn has_work_ref_check(&self) -> bool {
+        self.landing().is_some()
+    }
+
+    fn work_ref_before_review(&self, task_id: &str, branch: &str) -> Option<PortFuture<PortResult<Option<String>>>> {
+        let (desk, task, branch) = (self.landing()?, task_id.to_string(), branch.to_string());
+        Some(on_thread(move || desk.work_ref_before_review(&task, &branch).map_err(refused)))
+    }
+
     fn has_publish_delivery(&self) -> bool {
         self.landing().is_some()
     }

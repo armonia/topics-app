@@ -3,7 +3,11 @@
 
 use topics_server_landing::ports::flow::FlowCiPhase;
 
+use topics_server_agents_around::services::work_ref_gate;
+use topics_server_landing::history::delivery_branch_ref::DeliveryBranchDeps;
+
 use super::LandingDesk;
+use crate::wire::tasks_api::host::card::WorkRef;
 
 impl LandingDesk {
     /// `relaunchLand`: a land that was decided and did not reach main, asked again.
@@ -24,9 +28,21 @@ impl LandingDesk {
     }
     /// The conflict step at the door of a delivery made on another machine
     /// (`workRefBeforeReview`): the message for the run, or `None` to go on.
-    #[allow(dead_code)] // For the wiring of the paired computers, which does not ask yet.
-    pub(crate) fn conflict_before_review(&self, task_id: &str, repo: &str, branch: &str) -> Result<Option<String>, String> {
+    fn conflict_before_review(&self, task_id: &str, repo: &str, branch: &str) -> Result<Option<String>, String> {
         self.flow().conflict_before_review(&self.host, task_id, repo, branch)
+    }
+    /// `workRefBeforeReview`: what a planted branch must have before its card enters
+    /// review: the work it is about, and a merge into main.
+    pub(crate) fn work_ref_before_review(&self, task_id: &str, branch: &str) -> Result<Option<String>, String> {
+        let task = topics_server_landing::ports::flow::FlowCards::get(&self.flow_host(), task_id, None);
+        let project = task.and_then(|b| b.task["projectId"].as_str().map(str::to_string));
+        let Some(repo) = project.and_then(|p| self.host.board_repo_path(&p)) else { return Ok(None) };
+        let root = self.host.app.upgrade().ok_or("the server is closing")?.root.clone();
+        let missing = work_ref_gate::work_ref_refusal_for_branch(&WorkRef { root }, std::path::Path::new(&repo), branch).map_err(|e| e.to_string())?;
+        match missing {
+            Some(missing) => Ok(Some(missing)),
+            None => self.conflict_before_review(task_id, &repo, branch),
+        }
     }
     /// `reviewBounce`: the card goes back to its author with these words; `false` = the board kept it.
     pub(crate) fn review_bounce(&self, project_id: &str, task_id: &str, why: &str) -> bool {

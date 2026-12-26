@@ -277,3 +277,20 @@ async fn the_boot_removes_the_checkouts_a_dead_process_left_and_a_quiet_copy_non
     super::super::node_delivery::arm_checkout_sweep(&card.app, &env("")).unwrap().await.unwrap();
     assert_eq!((card.checkouts(), git(&card.repo, &["worktree", "list"]).lines().count()), (0, 1));
 }
+
+/// A planted branch that does not merge never enters review: its run gets the files.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_planted_delivery_in_conflict_goes_back_before_review() {
+    let folder = Folder::new("node-conflict");
+    let card = planted(&folder, "true");
+    commit(&card.repo, "card.txt", "somebody else\n");
+    card.github("completed", "success", &[]);
+
+    reconcile(&card.app).await;
+    card.until("sent back", |c| status_of_card(&c.app) == "todo").await;
+
+    let said = card.said();
+    assert!(said.contains("in conflitto con main") && said.contains("card.txt"), "{said}"); // allow-italian: the comment under test
+    assert_eq!(value(&card.app, "SELECT review_at FROM tasks WHERE id = 't1'"), None);
+    assert_eq!(value(&card.app, "SELECT COUNT(*) || '' FROM card_step_log WHERE card_id = 't1' AND step = 'conflict_round'").as_deref(), Some("1"));
+}
