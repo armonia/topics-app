@@ -120,7 +120,7 @@ function makeHarness(row: Row) {
   /** One poll leg of the bridge's generic question. */
   const askLeg = (sessionKey: string, question: string, legMs: number) =>
     call(permissionRouter, "POST", `/api/sessions/${sessionKey}/ask-user`, {
-      questions: [{ key: "piano", question, options: ["Si", "No"] }],
+      questions: [{ key: "piano", class: "decision", question, options: ["Si", "No"] }],
       legMs,
     });
 

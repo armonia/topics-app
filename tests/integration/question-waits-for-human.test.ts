@@ -395,7 +395,7 @@ describe("a question ends only because of a person, and says why", () => {
 
 describe("an answer is bound to its own question, from the click to the model", () => {
   const Q_B = "Which database do we use?";
-  const QUESTIONS_B = [{ question: Q_B, header: "DB", options: [{ label: "sqlite" }, { label: "postgres" }], multiSelect: false }];
+  const QUESTIONS_B = [{ class: "decision", question: Q_B, header: "DB", options: [{ label: "sqlite" }, { label: "postgres" }], multiSelect: false }];
 
   /** A new turn's row with a live question on it, as the detector paints it. */
   function askOnNewRow(sessionKey: string, toolCallId: string, questions: unknown[]): string {
