@@ -50,7 +50,7 @@ test.describe("Questions deck", () => {
       await page.setViewportSize({ width, height });
       for (const q of ["Name of the module?", "Keep the old API?", "Which region?"]) {
         const res = await request.post(`/api/sessions/${encodeURIComponent(sessionKey)}/open-questions`, {
-          data: { question: q, options: [{ label: "Yes" }, { label: "No" }] },
+          data: { class: "decision", question: q, options: [{ label: "Yes" }, { label: "No" }] },
         });
         expect(res.status()).toBe(201);
       }
@@ -64,10 +64,10 @@ test.describe("Questions deck", () => {
         toolCalls: [{
           id: `deck-ask-${width}`,
           name: "mcp__topics__ask_user_question",
-          args: { questions: [{ question, header: "DB", options }] },
+          args: { questions: [{ class: "decision", question, header: "DB", options }] },
           status: "waiting_for_input",
           startedAt: Date.now() - 4_000,
-          userInputSchema: { kind: "questions", questions: [{ question, header: "DB", options, multiSelect: false }] },
+          userInputSchema: { kind: "questions", questions: [{ class: "decision", question, header: "DB", options, multiSelect: false }] },
         }],
       });
 

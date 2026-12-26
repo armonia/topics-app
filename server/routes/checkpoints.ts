@@ -58,6 +58,11 @@ const STOPS_THE_GESTURE: ReadonlySet<RestoreBlockerCode> = new Set([
   "no-checkpoint",
 ]);
 
+/** `0junk` is no index: `parseInt` would read it as the first checkpoint and roll the chat back to it. */
+function checkpointIndex(raw: string | undefined): number {
+  return /^\d+$/.test(raw ?? "") ? Number(raw) : -1;
+}
+
 /**
  * What the route lets the gesture do, next to the plan. A manual rollback has
  * a conversation half that survives a files-only blocker; a turn restore
@@ -207,7 +212,7 @@ export function createCheckpointsRouter(ctx: AppContext): RouteHandler {
       if (params && method === "POST") {
         const topic = getTopicById(params.id);
         if (!topic) return json({ error: "Topic not found" }, 404);
-        const checkpoint = loadCheckpoints(STATE_DIR, params.id)[parseInt(params.idx)];
+        const checkpoint = loadCheckpoints(STATE_DIR, params.id)[checkpointIndex(params.idx)];
         if (!checkpoint) return json({ error: "Checkpoint not found" }, 404);
         const plan = await planForManual(topic, checkpoint);
         return json({ checkpoint, plan, ...verdictFor(plan, "manual") });
@@ -222,7 +227,7 @@ export function createCheckpointsRouter(ctx: AppContext): RouteHandler {
         if (!topic) return json({ error: "Topic not found" }, 404);
 
         const checkpoints = loadCheckpoints(STATE_DIR, params.id);
-        const idx = parseInt(params.idx);
+        const idx = checkpointIndex(params.idx);
         const checkpoint = checkpoints[idx];
         if (!checkpoint) return json({ error: "Checkpoint not found" }, 404);
 

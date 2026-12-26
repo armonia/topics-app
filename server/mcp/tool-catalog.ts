@@ -1,5 +1,5 @@
 /** The tool list every profile is filtered from: names, descriptions and input schemas the models read. */
-import { HUMAN_ASK_CLASS_SCHEMA } from "../../shared/ask-class";
+import { HUMAN_ASK_CLASS_SCHEMA, USER_ASK_CLASS_SCHEMA } from "../../shared/ask-class";
 import { mcpBrowserTools, type McpToolAnnotations } from "../browser-tool-spec";
 import { PREVIEW_RULE, RECOMMENDED_OPTION_RULE, REVIEW_CARD_RULE, TASK_STATUSES } from "../../shared/board";
 import { GOAL_STEP_STATUSES } from "../../shared/types";
@@ -336,6 +336,7 @@ export const TOOLS = [
       type: "object",
       properties: {
         question: { type: "string", description: "The question, one or two sentences, self-contained: the person may read it hours later." },
+        class: USER_ASK_CLASS_SCHEMA,
         images: QUESTION_IMAGES_PROPERTY,
         options: {
           type: "array",
@@ -352,7 +353,7 @@ export const TOOLS = [
           },
         },
       },
-      required: ["question"],
+      required: ["question", "class"],
     },
     annotations: MODIFICA,
   },
@@ -618,6 +619,7 @@ export const TOOLS = [
             type: "object",
             properties: {
               question: { type: "string", description: "The question text shown to the human, self-contained: what is being decided, without referring to any text outside the panel." },
+              class: USER_ASK_CLASS_SCHEMA,
               header: { type: "string", description: "Very short label/category (≤12 chars) shown above the question." },
               multiSelect: { type: "boolean", description: "Allow selecting more than one option (default false = single choice)." },
               images: QUESTION_IMAGES_PROPERTY,
@@ -649,7 +651,7 @@ export const TOOLS = [
                 },
               },
             },
-            required: ["question", "options"],
+            required: ["question", "class", "options"],
           },
         },
       },
@@ -767,7 +769,7 @@ export const TOOLS = [
         machine: {
           type: "string",
           enum: ["local", "node"],
-          description: "Where the child runs. Omit it: a working directory of this machine (the server's own checkout, its data folder, /tmp) or a prompt that names 127.0.0.1 stays here, anything else may go to a paired node. 'local' forces this machine; 'node' asks for a paired node even from one of those places.",
+          description: "Where the child runs. Omit it: a working directory of this machine (the server's own checkout, its data folder, /tmp) or a prompt that names 127.0.0.1 stays here, anything else may go to a paired node. 'local' forces this machine; 'node' asks for a paired node even from one of those places, and even when the prompt only mentions something of this machine; it never starts here instead: the call is refused with the reason (a `gh` command, isolation 'worktree', runtime 'claude-code', no node taking the run).",
         },
         runtime: {
           type: "string",

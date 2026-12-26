@@ -14,7 +14,10 @@ import { isBlankLikeImage } from "../services/image-shape";
 import { parseTaskPatch, unapplicableFieldsBody, checkConstraintBody, type FieldRead } from "./task-patch";
 import { getTerminalSessionById } from "./terminal";
 import { AUTO_PROJECT_ID, commentAsksHuman, projectIdForPath, TaskServiceError, UNASSIGNED_PROJECT_ID, type Task } from "../services/tasks";
-import { clampLegMs, createChecksGate } from "../services/checks-gate";
+import { ChecksInterruptedError, clampLegMs, createChecksGate } from "../services/checks-gate";
+import { createEntryCiGate, entryCiRefusal, type EntryCi } from "../services/entry-ci-gate";
+import { REVIEW_CI_NOTE_PREFIX } from "../services/review-ci-gate";
+import { sqliteReviewWaitStore } from "../services/node-review-gate";
 import { readPrChecksNow, type PrChecksNow } from "../services/pr-checks-reread";
 import type { CheckRun } from "../services/review-checks";
 import { checksLanes } from "./tasks-checks-delivery";
@@ -25,6 +28,8 @@ import type { TasksCore, TasksLate } from "./tasks-scope";
 
 /** Ceiling for a delivery step that has no poll leg of its own (user hook, worktree probe). */
 const DELIVERY_STEP_TIMEOUT_MS = 30_000;
+/** What the whole gate may take on top of the leg the client asked for, before the request is answered anyway. */
+const DELIVERY_ANSWER_MARGIN_MS = 2_000;
 
 /** Resolves `"timeout"` when `work` is still running after `ms`; the work is left to finish alone. */
 async function withinDeadline<T>(work: Promise<T>, ms: number): Promise<T | "timeout"> {
@@ -500,6 +505,63 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
     }, 409);
   }
 
+  const noteEntryCi = (taskId: string, content: string): void => {
+    svc.addComment({ taskId, author: "system", kind: "comment", content, replaces: REVIEW_CI_NOTE_PREFIX, once: true });
+    const task = svc.get(taskId)?.task;
+    if (task) broadcastToAll({ type: "task:updated", projectId: task.projectId, task });
+  };
+  const waitForEntryCi = createEntryCiGate({ store: sqliteReviewWaitStore(db), run: opts?.reviewCiRun, pollMs: opts?.entryCiPollMs, note: noteEntryCi });
+  /** One wait per card, joined by every leg of its delivery; it holds no CPU, so it needs no lane. */
+  const entryCiGate = createChecksGate({ maxConcurrent: 1000 });
+  late.registerDeliveryGate((id) => entryCiGate.isRunning(id));
+
+  /**
+   * THE DOOR OF REVIEW ON A BOARD WITH NO COMMANDS (`entry-ci-gate.ts`): a red
+   * pull request goes back to its author, a CI still running keeps the card out
+   * of review. Same legs as the checks round: 202 while it waits, and the server
+   * re-issues the PATCH when GitHub has settled.
+   */
+  async function entryCiLeg(
+    taskId: string,
+    projectId: string,
+    body: Record<string, unknown> | null,
+    legMs: number,
+    pathname: string,
+  ): Promise<Response | null> {
+    if (svc.getBoardSettings(projectId).reviewChecks.length) return null;
+    // Under the ceiling of every other delivery step: a lookup that never answers must not hold the reply.
+    const found = await withinDeadline((async () => {
+      const ref = await opts?.taskDeliveryRef?.(taskId).catch(() => null);
+      const repo = ref?.commit ? await opts?.integrationRepo?.(taskId).catch(() => null) : null;
+      return ref?.commit && repo ? { repo, branch: ref.branch, commit: ref.commit } : null;
+    })(), opts?.stepTimeoutMs ?? DELIVERY_STEP_TIMEOUT_MS);
+    if (found === "timeout") noteEntryCi(taskId, `${REVIEW_CI_NOTE_PREFIX} non letta (la lettura della consegna non ha risposto). Entra in review senza.`); // allow-italian: user-facing board comment
+    if (!found || found === "timeout") return null;
+    const delivery = found;
+    const enteredAs = svc.get(taskId, { projectId })?.task.status;
+    const leg = await entryCiGate.leg(taskId, {
+      commit: delivery.commit,
+      legMs,
+      run: async () => {
+        const ci = await waitForEntryCi(taskId, delivery, () => svc.get(taskId, { projectId })?.task.status === enteredAs);
+        if (!ci) throw new ChecksInterruptedError("cancelled");
+        settleDelivery(taskId);
+        return { ok: !entryCiRefusal(ci, delivery.commit), comment: JSON.stringify(ci) };
+      },
+    });
+    if (!leg) return null;
+    if ("pending" in leg || "interrupted" in leg) {
+      if (body) rememberDelivery(taskId, pathname, body);
+      return json({ pending: true, code: "review_ci_running", legMs, status: enteredAs ?? null }, 202);
+    }
+    // Read once: the same commit delivered again asks GitHub again.
+    entryCiGate.forget(taskId);
+    const refusal = entryCiRefusal(JSON.parse(leg.comment) as EntryCi, delivery.commit);
+    if (!refusal) return null;
+    forgetDeliveryMemo(taskId);
+    return json({ error: refusal, code: "review_ci_red" }, 409);
+  }
+
   /**
    * The two structural gates a DELIVERY passes before the store sees the
    * PATCH, shared by the session route and the global coordinator route so
@@ -520,7 +582,7 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
    *
    * Returns the refusal (or the 202) to send, `null` when the PATCH may go on.
    */
-  async function reviewDeliveryGate(
+  async function reviewDeliveryGateNow(
     taskId: string,
     projectId: string,
     body: Record<string, unknown> | null,
@@ -786,7 +848,55 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
     if (outcome && !outcome.ok) {
       return json({ error: outcome.comment, code: "review_needs_green_checks" }, 409);
     }
-    return null;
+    return outcome ? null : entryCiLeg(taskId, projectId, body, legMs, pathname);
+  }
+
+  /** The gates of a delivery still running after their request was answered, one per card. */
+  const deliveryJobs = new Map<string, Promise<Response | null>>();
+  late.registerDeliveryGate((id) => deliveryJobs.has(id));
+  /** Timed-out requests of one job share one follower; it re-issues the latest of them. */
+  const followedJobs = new WeakMap<Promise<Response | null>, { pathname: string; body: Record<string, unknown> }>();
+
+  /**
+   * THE DELIVERY NEVER HOLDS THE AGENT. The inner legs already answer 202 for
+   * the preview and the checks, but everything before them (hook, publish,
+   * realign on main) ran inside the request. Past `legMs` plus a margin the
+   * request is answered 202 and the gates go on alone: a pass re-issues the
+   * same PATCH, a refusal is written on the card and wakes the agent.
+   * A PATCH the server re-issued itself has nobody waiting and is never cut.
+   */
+  async function reviewDeliveryGate(...args: Parameters<typeof reviewDeliveryGateNow>): Promise<Response | null> {
+    const [taskId, projectId, body, legMs, pathname] = args;
+    if (body?.status !== "review" || late.isReissue()) return reviewDeliveryGateNow(...args);
+    // Every pending answer says whether a refusal will wake the agent.
+    const pending = (payload: object) => json({ ...payload, wakes: late.wakesOnRefusal(taskId) }, 202);
+    let job = deliveryJobs.get(taskId);
+    if (!job) {
+      job = reviewDeliveryGateNow(...args).finally(() => deliveryJobs.delete(taskId));
+      deliveryJobs.set(taskId, job);
+    }
+    const answered = await withinDeadline(job, legMs + DELIVERY_ANSWER_MARGIN_MS);
+    if (answered !== "timeout") {
+      return answered?.status === 202 ? pending((await answered.clone().json()) as object) : answered?.clone() ?? null;
+    }
+    rememberDelivery(taskId, pathname, body);
+    const followed = followedJobs.has(job);
+    followedJobs.set(job, { pathname, body });
+    if (!followed) {
+      const running = job;
+      void running.then((refusal) => {
+        if (!refusal) {
+          // The inner gates drop the memo on a pass: written again, then re-issued.
+          const last = followedJobs.get(running)!;
+          rememberDelivery(taskId, last.pathname, last.body);
+          settleDelivery(taskId);
+        } else if (refusal.status !== 202) {
+          return late.refuseDelivery(taskId, refusal.clone());
+        }
+      }).catch((err) => console.warn(`[review-gate] background delivery of ${taskId} failed`, err));
+    }
+    const task = svc.get(taskId, { projectId })?.task;
+    return pending({ pending: true, code: "review_checks_running", legMs, status: task?.status ?? null, checksState: task?.checksState ?? null });
   }
 
   /**
@@ -859,6 +969,7 @@ export function createTasksGuards(core: TasksCore, late: TasksLate) {
         if (task.status === "todo") dispatcher.onEnterTodo(projectId, taskId);
         else if (prevStatus === "todo") dispatcher.onLeaveTodo(taskId);
         if (task.status === "done") dispatcher.onBlockerDone(taskId);
+        if (task.status === "review") dispatcher.onEnterReview?.(taskId);
       }
       emitReviewReadyEdge(broadcastToAll, projectId, task, prevStatus, undefined,
         () => svc.get(task.id)?.comments);

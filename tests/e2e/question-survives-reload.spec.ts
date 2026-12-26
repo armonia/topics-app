@@ -58,7 +58,7 @@ test.describe.serial("a question survives a reload", () => {
     request: APIRequestContext, toolCallId: string, question: string,
     opts: { askerGone?: boolean; answeredAndQueued?: string } = {},
   ) {
-    const questions = [{ question, header: "Choice", options: [{ label: "Alpha" }, { label: "Beta" }], multiSelect: false }];
+    const questions = [{ class: "decision", question, header: "Choice", options: [{ label: "Alpha" }, { label: "Beta" }], multiSelect: false }];
     await seedMessage(request, { sessionKey, role: "user", content: "help me pick one" });
     await seedMessage(request, {
       sessionKey,
@@ -246,7 +246,7 @@ test.describe.serial("a question survives a reload", () => {
     // with its answer went into the fold with the rest.
     const askId = "toolu_fold_ask";
     const question = "Which database for the cache?";
-    const questions = [{ question, header: "Database", multiSelect: false, options: [{ label: "SQLite" }, { label: "Redis" }] }];
+    const questions = [{ class: "decision", question, header: "Database", multiSelect: false, options: [{ label: "SQLite" }, { label: "Redis" }] }];
     const now = Date.now();
     const read = { id: "toolu_fold_read", name: "Read", args: { file_path: "/tmp/fold/config.ts" }, status: "success" as const, result: "export {}", startedAt: now - 9_000, endedAt: now - 8_500 };
     // Two calls before the question: a single command is not folded.
@@ -289,8 +289,8 @@ test.describe.serial("a question survives a reload", () => {
     const qChecks = "Which checks do we run before every push to main?";
     const qDb = "Quale database usiamo per la cache locale?";
     const questions = [
-      { question: qChecks, header: "Checks", multiSelect: true, options: [{ label: "Lint" }, { label: "Typecheck" }, { label: "E2E" }] },
-      { question: qDb, header: "Database", multiSelect: false, options: [{ label: "SQLite" }, { label: "Redis" }] },
+      { class: "decision", question: qChecks, header: "Checks", multiSelect: true, options: [{ label: "Lint" }, { label: "Typecheck" }, { label: "E2E" }] },
+      { class: "decision", question: qDb, header: "Database", multiSelect: false, options: [{ label: "SQLite" }, { label: "Redis" }] },
     ];
     const freeChecks = "the copy check, only on landing pages";
     const freeDb = "DuckDB, per l'analitica in locale";
