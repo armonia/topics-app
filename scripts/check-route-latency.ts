@@ -80,8 +80,16 @@
  * · `--selftest` proves the gate can go red, inside the SAME process just
  *   measured: it arms a fault hot, measures again, and demands the red.
  *
+ * TWO WAYS OF JUDGING. With `--base=<ref>` the yardstick is the
+ * base commit, served and measured next to HEAD in the same run; CI uses this. Without it the
+ * yardstick is the recorded baseline file, which only means something on the machine that wrote
+ * it: GitHub runners of one same image spread about 1.85x (all_boards_tasks read 3.53 to 6.57 ms
+ * over 95 merge groups of 25-26/12, every route moving together), wider than any fixed ceiling
+ * that can still see a regression.
+ *
  * Usage:
  *   bun run check:route-latency
+ *   bun run check:route-latency -- --base=origin/main    judge against that commit, not the file
  *   bun run check:route-latency -- --update-baseline     record the new numbers
  *   bun run check:route-latency -- --samples=25          more samples, less noise
  *   bun run check:route-latency -- --selftest            prove it can go red
@@ -93,6 +101,20 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { resolveBaselinePaths } from "./route-latency-baseline-pick";
+import {
+  RELATIVE_FLOOR_MS,
+  RELATIVE_TOLERANCE_PCT,
+  budgetMs,
+  checkoutBase,
+  relativeVerdict,
+  round2,
+  type Medians as MediansOf,
+  type PairedPass as PairedPassOf,
+} from "./route-latency-base";
+
+export { budgetMs, round2 };
+type Medians = MediansOf<RouteKey>;
+type PairedPass = PairedPassOf<RouteKey>;
 import { connect } from "node:net";
 import { cpus, loadavg } from "node:os";
 
@@ -218,37 +240,10 @@ export function median(xs: number[]): number {
   return s[Math.floor((s.length - 1) / 2)]!;
 }
 
-/**
- * The cap for one route: the percentage OR the floor, whichever grants more.
- * Without the floor a half-millisecond route would fail on scheduler jitter;
- * without the percentage a 200 ms route could double without anyone noticing.
- *
- * THE FLOOR IS PER-ROUTE AND THE NOISE DICTATES IT, not a constant. With 1.5 ms
- * the same for everyone - the first version - the arithmetic ran like this:
- * `/api/topics` sits at 0.36 ms, so the cap came out at 1.86 and the route could
- * get 5.17 times worse and stay green; `dispatch_capacity` at 0.18 ms reached
- * 9.33 times. An absolute floor over sub-millisecond routes is NOT a wide
- * threshold: it is a threshold that cannot fire.
- *
- * The real noise is something this bench already measures, and it is the gap
- * between the two passes: `noise_ms` in the baseline carries it route by route.
- * The floor is twice that gap, with a minimum of 0.05 ms because a perfectly
- * stable route must not end up with a cap of zero. On `/api/topics` (measured
- * gap 0.01 ms) the cap drops from 1.86 to 0.58: from 5.17x to 1.6x.
- */
-export function budgetMs(baseMs: number, tolerancePct: number, floorMs: number): number {
-  return Math.max(baseMs * (1 + tolerancePct / 100), baseMs + Math.max(0.05, floorMs));
-}
-
 /** The floor of ONE route: twice the noise its own measurement showed. */
 export function floorFor(baseline: Baseline, key: RouteKey): number {
   const noise = baseline.routes[key]?.noise_ms;
   return Math.max(0.05, typeof noise === "number" && Number.isFinite(noise) ? noise * 2 : baseline.floor_ms);
-}
-
-/** Rounds to 2 decimals: below a hundredth of a ms there is no signal. */
-export function round2(n: number): number {
-  return Math.round(n * 100) / 100;
 }
 
 /**
@@ -333,6 +328,8 @@ export function regressions(
  */
 export const ROUTE_BENCH_PORT_BASE = 15200;
 export const ROUTE_BENCH_PORT_SPAN = 100;
+/** The base server sits two bands up (15400-15499): 15300 belongs to other benches. */
+const BASE_PORT_OFFSET = 2 * ROUTE_BENCH_PORT_SPAN;
 
 export function benchPortFor(checkoutRoot: string): number {
   let h = 0x811c9dc5;
@@ -651,38 +648,187 @@ async function measuredCorpus(base: string, topicId: string, gitPath: string, fi
  * One pass: `samples` calls per route, round robin across the routes, with the
  * first `WARMUP` rounds thrown away. Returns the median per route.
  */
-async function runPass(base: string, probes: Probe[], samples: number): Promise<Record<RouteKey, number>> {
-  const acc = new Map<RouteKey, number[]>(probes.map((p) => [p.key, []]));
+interface Side {
+  url: string;
+  probes: Probe[];
+  stop: () => void;
+}
+
+/** One timed call. Throws when the answer is not the expected one. */
+async function timedCall(url: string, probe: Probe): Promise<number> {
+  const t0 = performance.now();
+  const res = await fetch(`${url}${probe.path}`);
+  const text = await res.text(); // the body must be DRAINED, or half a response gets timed
+  const dt = performance.now() - t0;
+
+  if (res.status !== 200) throw new Error(`${probe.path} ha risposto ${res.status}: la rotta non e' misurabile.`);
+  let body: ProbeBody | null;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    throw new Error(`${probe.path} non ha risposto JSON: la rotta non e' misurabile.`);
+  }
+  if (!probe.ok(body)) {
+    throw new Error(
+      `${probe.path} ha risposto 200 ma con la forma sbagliata.\n` +
+        `  Una risposta vuota o d'errore e' VELOCE: cronometrarla darebbe verde a vuoto.`,
+    );
+  }
+  return dt;
+}
+
+/**
+ * One pass: `samples` calls per route, round robin across the routes, with the
+ * first `WARMUP` rounds thrown away. Returns the median per route, one per side.
+ * With two sides the calls of one route are back to back and the order flips every
+ * round, so whatever the machine is doing lands on both.
+ */
+async function runPass(sides: Side[], samples: number): Promise<Medians[]> {
+  const acc = sides.map(() => new Map<RouteKey, number[]>(ROUTE_KEYS.map((k) => [k, []])));
 
   for (let round = 0; round < samples + WARMUP; round++) {
-    for (const probe of probes) {
-      const t0 = performance.now();
-      const res = await fetch(`${base}${probe.path}`);
-      const text = await res.text(); // the body must be DRAINED, or half a response gets timed
-      const dt = performance.now() - t0;
-
-      if (res.status !== 200) die(`✗ ${probe.path} ha risposto ${res.status}: la rotta non e' misurabile.`, 2);
-      let body: ProbeBody | null;
-      try {
-        body = JSON.parse(text);
-      } catch {
-        die(`✗ ${probe.path} non ha risposto JSON: la rotta non e' misurabile.`, 2);
+    for (let p = 0; p < sides[0]!.probes.length; p++) {
+      const order = sides.map((_, i) => i);
+      if (round % 2 === 1) order.reverse();
+      for (const i of order) {
+        const probe = sides[i]!.probes[p]!;
+        const dt = await timedCall(sides[i]!.url, probe);
+        if (round >= WARMUP) acc[i]!.get(probe.key)!.push(dt);
       }
-      if (!probe.ok(body)) {
-        die(
-          `✗ ${probe.path} ha risposto 200 ma con la forma sbagliata.\n` +
-            `  Una risposta vuota o d'errore e' VELOCE: cronometrarla darebbe verde a vuoto.`,
-          2,
-        );
-      }
-
-      if (round >= WARMUP) acc.get(probe.key)!.push(dt);
     }
   }
 
-  const out = {} as Record<RouteKey, number>;
-  for (const [key, xs] of acc) out[key] = median(xs);
-  return out;
+  return acc.map((byRoute) => Object.fromEntries([...byRoute].map(([k, xs]) => [k, median(xs)])) as Medians);
+}
+
+/** Starts a server from the code in `root`, seeds it and hands back its probes. */
+async function startSide(root: string, port: number, faultEnv: boolean): Promise<Side> {
+  const dataDir = `/tmp/topics-route-latency-bench-${port}`;
+  rmSync(dataDir, { recursive: true, force: true }); // fresh DB: the corpus has to be ours alone
+
+  if (!(await waitForPortFree(port, 10_000))) {
+    log(`  port ${port} is still taken after 10s: if that is the previous bench, it never stopped.`);
+  }
+
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    BUN_PORT: String(port),
+    DATA_DIR: dataDir,
+    TOPICS_HOME: `${dataDir}/.topics-home`,
+    APP_DATA_DIR: `${dataDir}/.app-data`,
+    // Dedicated sockets: without them the bench server would derive them from
+    // the cwd, which it shares with the development one, and its reconcile
+    // would see development's live PTYs as orphans and kill them.
+    TOPICS_PTY_SOCKET: `/tmp/topics-pty-bridge-route-latency-${port}.sock`,
+    TOPICS_AI_BRIDGE_SOCKET: `/tmp/topics-ai-bridge-route-latency-${port}.sock`,
+    NO_TLS: "1",
+    TOPICS_E2E: "1",
+    // The bench seeds 40 cards with no `blocks`/`source`/`kind`: since 2026-12-04
+    // the automation gate refuses them with 409 and the bench abstained in
+    // silence. Same switch as the e2e test server (tests/e2e/helpers/test-server.ts).
+    TOPICS_AUTOMATION_GATE: "off",
+    TOPICS_E2E_GIT_STATUS_TTL_MS: "0",
+    // No turn runs here. Without this each boot compiles the Rust turn host under the measurement.
+    TOPICS_TURN_HOST_BIN: Bun.which("true") ?? "/usr/bin/true",
+  };
+  // The synthetic fault belongs to the code under test: armed on the base too it would cancel out.
+  if (!faultEnv) {
+    delete env.TOPICS_ROTTE_FAULT_MS;
+    delete env.TOPICS_ROTTE_FAULT_PATH;
+  }
+
+  const child = spawn("bash", [resolve(root, "scripts/start-test-server.sh")], {
+    cwd: root,
+    detached: true,
+    stdio: ["ignore", "pipe", "pipe"],
+    env,
+  });
+  let serverLog = "";
+  child.stdout?.on("data", (d: Buffer) => { serverLog += d.toString(); });
+  child.stderr?.on("data", (d: Buffer) => { serverLog += d.toString(); });
+
+  // One single cleanup, hooked onto `exit` as well: `die()` leaves through
+  // `process.exit`, which does NOT run the `finally` blocks. Without this hook a
+  // bench that stops halfway would leave a live server on that port, and the next
+  // run would find the port taken by itself.
+  let cleaned = false;
+  const stop = () => {
+    if (cleaned) return;
+    cleaned = true;
+    try { if (child.pid) process.kill(-child.pid, "SIGTERM"); } catch { /* already dead */ }
+    rmSync(dataDir, { recursive: true, force: true });
+  };
+  process.on("exit", stop);
+
+  try {
+    if (!(await waitForPort(port, 40_000))) {
+      throw new Error(`Il server del banco non si e' aperto sulla ${port} in 40s.\n${serverLog.slice(-1500)}`);
+    }
+
+    // Is the thing answering actually OUR child? Two witnesses, neither costs anything.
+    if (/EADDRINUSE/i.test(serverLog)) {
+      throw new Error(`Il server del banco ha detto EADDRINUSE sulla ${port}: sta rispondendo un altro processo.`);
+    }
+    const pgids = listenerPgids(port);
+    if (pgids === null) {
+      log(`⚠ Non ho potuto leggere chi ascolta sulla ${port} (lsof assente): resta un testimone in meno.`);
+    } else {
+      const mine = child.pid ?? -1;
+      const foreign = pgids.filter((g) => g !== mine);
+      if (foreign.length > 0) {
+        throw new Error(
+          `Sulla ${port} ascolta un processo che non e' del banco (gruppo ${foreign.join(", ")}, il mio e' ${mine}).\n` +
+            `  Misurarlo vorrebbe dire confrontare la baseline di questo codice con un altro server.`,
+        );
+      }
+    }
+
+    const url = `http://127.0.0.1:${port}`;
+    const { topicId, gitPath, filesPath } = await seed(url, dataDir);
+
+    const corpus = await measuredCorpus(url, topicId, gitPath, filesPath);
+    log(`corpus         ${corpus.topics} topic · ${corpus.messages} messaggi · ${corpus.tasks} task · git ${corpus.git_files}/${corpus.git_changes} · files ${corpus.file_entries}`);
+    const seedGap = corpusMismatch(corpus, CORPUS);
+    if (seedGap) throw new Error(`La semina non e' andata a buon fine (${seedGap}). Misura non valida.`);
+
+    const probes: Probe[] = [
+      { key: "topics", path: "/api/topics", ok: (b) => Object.keys(b?.topics ?? {}).length === CORPUS.topics },
+      {
+        key: "topic_messages",
+        path: `/api/topics/${topicId}/messages?limit=200`,
+        ok: (b) => Array.isArray(b?.messages) && b?.messages?.length === 200 && b?.total === CORPUS.messages,
+      },
+      { key: "all_boards_tasks", path: "/api/all-boards/tasks", ok: (b) => (b?.tasks ?? []).length === CORPUS.tasks },
+      { key: "dispatch_capacity", path: "/api/system/dispatch-capacity", ok: (b) => typeof b?.recommended === "number" },
+      { key: "git_status", path: `/api/git/status?path=${encodeURIComponent(gitPath)}`, ok: (b) => Array.isArray(b?.files) && b?.files?.length === CORPUS.git_changes },
+      { key: "files", path: `/api/files?path=${encodeURIComponent(filesPath)}&depth=1`, ok: (b) => Array.isArray(b) && b.length === CORPUS.file_entries },
+      { key: "scripts", path: "/api/scripts", ok: (b) => Array.isArray(b?.scripts) },
+      { key: "system_status", path: "/api/system/status", ok: (b) => typeof b?.server?.uptimeMs === "number" },
+    ];
+    // One call each now: a route this code does not have must fail here, not in the middle of a pass.
+    for (const probe of probes) await timedCall(url, probe);
+    return { url, probes, stop };
+  } catch (err) {
+    stop();
+    throw err;
+  }
+}
+
+/**
+ * The base checkout and its first server, or `null` with the reason said out loud: the run then
+ * judges on the recorded file. Only the base may fail this softly.
+ */
+async function startBaseSide(ref: string, port: number): Promise<{ root: string; side: Side } | null> {
+  try {
+    const root = checkoutBase(REPO_ROOT, ref);
+    return { root, side: await startSide(root, port, false) };
+  } catch (err) {
+    console.log(
+      `::warning title=Base not measurable::${ref} could not be served by this bench ` +
+        `(${String((err as Error)?.message ?? err).split("\n")[0]}): judging on the recorded baseline instead.`,
+    );
+    return null;
+  }
 }
 
 async function main(): Promise<void> {
@@ -691,6 +837,7 @@ async function main(): Promise<void> {
   // `--selftest`: proves this gate CAN go red. See the bottom of main().
   const selftest = args.includes("--selftest");
   if (update && selftest) die("✗ --update-baseline e --selftest non stanno insieme: uno scrive la baseline, l'altro la usa per giudicare.", 2);
+  const baseRef = args.find((a) => a.startsWith("--base="))?.slice("--base=".length) ?? "";
   const samples = Number(args.find((a) => a.startsWith("--samples="))?.split("=")[1]) || DEFAULT_SAMPLES;
   const portArg = Number(args.find((a) => a.startsWith("--port="))?.split("=")[1]);
   // THE `TOPICS_ROTTE_*` KEEP THEIR OLD NAME, and that is a choice.
@@ -718,10 +865,10 @@ async function main(): Promise<void> {
     if (update) die("✗ --update-baseline e' rifiutato mentre il guasto e' armato.", 2);
   }
 
-  if (!existsSync(BASELINE_PATH) && !update) {
+  if (!existsSync(BASELINE_PATH) && !update && !baseRef) {
     die(`✗ Manca ${BASELINE_PATH}. Registralo con: bun run check:route-latency -- --update-baseline`, 2);
   }
-  if (!update) {
+  if (!update && !baseRef) {
     const baseline = JSON.parse(readFileSync(BASELINE_PATH, "utf8")) as Partial<Baseline>;
     const missingRoutes = ROUTE_KEYS.filter((key) =>
       typeof baseline.routes?.[key]?.median_ms !== "number" || !Number.isFinite(baseline.routes[key]!.median_ms),
@@ -731,104 +878,18 @@ async function main(): Promise<void> {
     }
   }
 
-  const dataDir = `/tmp/topics-route-latency-bench-${port}`;
-  rmSync(dataDir, { recursive: true, force: true }); // fresh DB: the corpus has to be ours alone
-
-  log(`Banco rotte · porta ${port} · DATA_DIR ${dataDir} · ${samples} campioni x 2 passate`);
-
-  if (!(await waitForPortFree(port, 10_000))) {
-    log(`  port ${port} is still taken after 10s: if that is the previous bench, it never stopped.`);
-  }
-
-  const child = spawn("bash", [resolve(REPO_ROOT, "scripts/start-test-server.sh")], {
-    cwd: REPO_ROOT,
-    detached: true,
-    stdio: ["ignore", "pipe", "pipe"],
-    env: {
-      ...process.env,
-      BUN_PORT: String(port),
-      DATA_DIR: dataDir,
-      TOPICS_HOME: `${dataDir}/.topics-home`,
-      APP_DATA_DIR: `${dataDir}/.app-data`,
-      // Dedicated sockets: without them the bench server would derive them from
-      // the cwd, which it shares with the development one, and its reconcile
-      // would see development's live PTYs as orphans and kill them.
-      TOPICS_PTY_SOCKET: `/tmp/topics-pty-bridge-route-latency-${port}.sock`,
-      TOPICS_AI_BRIDGE_SOCKET: `/tmp/topics-ai-bridge-route-latency-${port}.sock`,
-      NO_TLS: "1",
-      TOPICS_E2E: "1",
-      // The bench seeds 40 cards with no `blocks`/`source`/`kind`: since 2026-12-04
-      // the automation gate refuses them with 409 and the bench abstained in
-      // silence. Same switch as the e2e test server (tests/e2e/helpers/test-server.ts).
-      TOPICS_AUTOMATION_GATE: "off",
-      TOPICS_E2E_GIT_STATUS_TTL_MS: "0",
-    },
-  });
-  let serverLog = "";
-  child.stdout?.on("data", (d: Buffer) => { serverLog += d.toString(); });
-  child.stderr?.on("data", (d: Buffer) => { serverLog += d.toString(); });
-
-  // One single cleanup, hooked onto `exit` as well: `die()` leaves through
-  // `process.exit`, which does NOT run the `finally` blocks. Without this hook a
-  // bench that stops halfway would leave a live server on that port, and the next
-  // run would find the port taken by itself.
-  let cleaned = false;
-  const stop = () => {
-    if (cleaned) return;
-    cleaned = true;
-    try { if (child.pid) process.kill(-child.pid, "SIGTERM"); } catch { /* already dead */ }
-    rmSync(dataDir, { recursive: true, force: true });
-  };
-  process.on("exit", stop);
-  process.on("SIGINT", () => { stop(); process.exit(130); });
+  log(`Banco rotte · porta ${port} · ${samples} campioni x 2 passate`);
+  process.on("SIGINT", () => process.exit(130)); // the `exit` hooks stop the servers
 
   let exitCode = 0;
+  let head: Side | null = null;
+  let base: Side | null = null;
   try {
-    if (!(await waitForPort(port, 40_000))) {
-      die(`✗ Il server del banco non si e' aperto sulla ${port} in 40s.\n${serverLog.slice(-1500)}`, 2);
-    }
-
-    // Is the thing answering actually OUR child? Two witnesses, neither costs anything.
-    if (/EADDRINUSE/i.test(serverLog)) {
-      die(`✗ Il server del banco ha detto EADDRINUSE sulla ${port}: sta rispondendo un altro processo.`, 2);
-    }
-    const pgids = listenerPgids(port);
-    if (pgids === null) {
-      log(`⚠ Non ho potuto leggere chi ascolta sulla ${port} (lsof assente): resta un testimone in meno.`);
-    } else {
-      const mine = child.pid ?? -1;
-      const foreign = pgids.filter((g) => g !== mine);
-      if (foreign.length > 0) {
-        die(
-          `✗ Sulla ${port} ascolta un processo che non e' del banco (gruppo ${foreign.join(", ")}, il mio e' ${mine}).\n` +
-            `  Misurarlo vorrebbe dire confrontare la baseline di questo codice con un altro server.`,
-          2,
-        );
-      }
-    }
-
-    const base = `http://127.0.0.1:${port}`;
-    const { topicId, gitPath, filesPath } = await seed(base, dataDir);
-
-    const corpus = await measuredCorpus(base, topicId, gitPath, filesPath);
-    log(`corpus         ${corpus.topics} topic · ${corpus.messages} messaggi · ${corpus.tasks} task · git ${corpus.git_files}/${corpus.git_changes} · files ${corpus.file_entries}`);
-    const seedGap = corpusMismatch(corpus, CORPUS);
-    if (seedGap) die(`✗ La semina non e' andata a buon fine (${seedGap}). Misura non valida.`, 2);
-
-    const probes: Probe[] = [
-      { key: "topics", path: "/api/topics", ok: (b) => Object.keys(b?.topics ?? {}).length === CORPUS.topics },
-      {
-        key: "topic_messages",
-        path: `/api/topics/${topicId}/messages?limit=200`,
-        ok: (b) => Array.isArray(b?.messages) && b?.messages?.length === 200 && b?.total === CORPUS.messages,
-      },
-      { key: "all_boards_tasks", path: "/api/all-boards/tasks", ok: (b) => (b?.tasks ?? []).length === CORPUS.tasks },
-      { key: "dispatch_capacity", path: "/api/system/dispatch-capacity", ok: (b) => typeof b?.recommended === "number" },
-      { key: "git_status", path: `/api/git/status?path=${encodeURIComponent(gitPath)}`, ok: (b) => Array.isArray(b?.files) && b?.files?.length === CORPUS.git_changes },
-      { key: "files", path: `/api/files?path=${encodeURIComponent(filesPath)}&depth=1`, ok: (b) => Array.isArray(b) && b.length === CORPUS.file_entries },
-      { key: "scripts", path: "/api/scripts", ok: (b) => Array.isArray(b?.scripts) },
-      { key: "system_status", path: "/api/system/status", ok: (b) => typeof b?.server?.uptimeMs === "number" },
-    ];
+    head = await startSide(REPO_ROOT, port, true);
+    // A recording measures HEAD alone.
+    const basePort = port + BASE_PORT_OFFSET;
+    const started = baseRef && !update ? await startBaseSide(baseRef, basePort) : null;
+    base = started?.side ?? null;
 
     // THE LOAD THAT DISQUALIFIES A RECORDING IS THE OTHERS', read BEFORE the
     // passes. It used to be read after them, so it included the bench itself:
@@ -847,15 +908,38 @@ async function main(): Promise<void> {
       }
     }
 
-    const passA = await runPass(base, probes, samples);
-    const passB = await runPass(base, probes, samples);
+    const [passA, baseA] = (await runPass(base ? [head, base] : [head], samples)) as [Medians, Medians?];
+    // Two processes of one same code can read steadily apart (seen: 1.9x on the pipe), and two
+    // passes on the same pair would agree about it. Every later pass gets a new pair, started in
+    // alternating order, so a red needs HEAD slower in each of them.
+    const newPair = async (round: number) => {
+      if (!started || !head || !base) return;
+      head.stop();
+      base.stop();
+      const baseFirst = round % 2 === 0;
+      if (baseFirst) base = await startSide(started.root, basePort, false);
+      head = await startSide(REPO_ROOT, port, true);
+      if (!baseFirst) base = await startSide(started.root, basePort, false);
+    };
+    await newPair(0);
+    const [passB, baseB] = (await runPass(base ? [head, base] : [head], samples)) as [Medians, Medians?];
+    const paired: PairedPass[] = base ? [{ head: passA, base: baseA! }, { head: passB, base: baseB! }] : [];
+    // A route the pairs disagree on, or a suspected red, is asked again on a fresh pair.
+    while (base && relativeVerdict(ROUTE_KEYS, paired).open.length > 0) {
+      log(`▸ not settled yet: ${relativeVerdict(ROUTE_KEYS, paired).open.join(", ")}. Measuring on a new pair of servers.`);
+      await newPair(paired.length + 1);
+      const [h, b] = (await runPass([head, base], samples)) as [Medians, Medians];
+      paired.push({ head: h, base: b });
+    }
     // Between the two passes the WORST one is kept: if a route is slow in even
     // one of them, it is slow. That way the bench gains nothing from repeating
     // itself until the answer suits it.
-    const measured = {} as Record<RouteKey, number>;
+    const measured = {} as Medians;
     for (const key of ROUTE_KEYS) measured[key] = Math.max(passA[key]!, passB[key]!);
 
-    const gitMissMarginMs = 3;
+    // A cached answer reads like the pipe. 3 ms was too wide: on a fast runner a real miss is
+    // 2.9 ms above it, and 15 of 95 merge groups of 25-26/12 abstained here for nothing.
+    const gitMissMarginMs = 1.5;
     if (measured.git_status <= measured.dispatch_capacity + gitMissMarginMs) {
       die(
         `✗ Misura git_status non valida: ${round2(measured.git_status)} ms non supera ` +
@@ -921,6 +1005,33 @@ async function main(): Promise<void> {
       writeFileSync(BASELINE_WRITE_PATH, `${JSON.stringify(next, null, 2)}\n`);
       for (const key of ROUTE_KEYS) log(`${key.padEnd(18)} ${round2(measured[key]!)} ms`);
       log(`\n✓ Baseline registrata in ${BASELINE_WRITE_PATH} (ambiente: ${ENV_KEY}).`);
+      return;
+    }
+
+    if (base) {
+      log(`compared with: ${baseRef} (same run, same machine)`);
+      for (const key of ROUTE_KEYS) {
+        log(`${key.padEnd(18)} ${paired.map((p) => `${round2(p.head[key])} ms (base ${round2(p.base[key])})`).join(" · ")}`);
+      }
+      const { red } = relativeVerdict(ROUTE_KEYS, paired);
+      if (red.length > 0) {
+        console.error(
+          `\n✗ Slower than the base (+${RELATIVE_TOLERANCE_PCT}% and +${RELATIVE_FLOOR_MS} ms allowed):\n  - ${red.join("\n  - ")}`,
+        );
+        exitCode = 1;
+        return;
+      }
+      // The two faulty passes against the first base pairs, the first one counted twice: red
+      // (three votes) only when BOTH found the delay.
+      const againstBase = (p: Medians[]) => {
+        const faulty = p.map((m, i) => ({ head: m, base: paired[i]!.base }));
+        return relativeVerdict(ROUTE_KEYS, [...faulty, faulty[0]!]).red;
+      };
+      if (selftest && !(await selftestGoesRed(head, samples, againstBase))) {
+        exitCode = 1;
+        return;
+      }
+      log("\n✓ No route slower than the base.");
       return;
     }
 
@@ -1009,49 +1120,14 @@ async function main(): Promise<void> {
       return;
     }
 
-    // ── THE SELF-TEST ────────────────────────────────────────────────────────
-    //
-    // A gate nobody has ever seen fail is not a gate. Here the proof is made inside the SAME
-    // process just measured: a 40 ms fault is armed on the topic routes, the measurement is
-    // taken again, and a red is demanded. If it stays green, the gate is blind - and it says so
-    // instead of letting you believe otherwise.
-    //
-    // Arming through the environment would not do: it would force a restart, and then the
-    // healthy measurement and the faulty one would come from two different processes, which
-    // have different numbers anyway.
-    if (selftest) {
-      const arm = async (body: unknown) =>
-        fetch(`${base}/api/test/route-fault`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(body),
-        });
-      const armed = await arm({ delayMs: 40, pathPrefix: "/api/topics" });
-      if (!armed.ok) {
-        die(`✗ Non ho potuto armare il guasto (${armed.status}): senza, l'autoprova non prova niente.`, 2);
-      }
-      log("\n▸ autoprova: guasto di 40 ms armato su /api/topics — mi aspetto un ROSSO.");
-      const faultPassA = await runPass(base, probes, samples);
-      const faultPassB = await runPass(base, probes, samples);
-      const faultMeasured = {} as Record<RouteKey, number>;
-      for (const key of ROUTE_KEYS) faultMeasured[key] = Math.max(faultPassA[key]!, faultPassB[key]!);
-      await arm(null).catch(() => {});
-
-      const red = regressions(faultMeasured, baseline);
-      for (const key of ROUTE_KEYS) {
-        log(`  ${key.padEnd(18)} ${String(round2(faultMeasured[key]!)).padStart(7)} ms (era ${round2(measured[key]!)})`);
-      }
-      if (red.length === 0) {
-        console.error(
-          `\n✗ AUTOPROVA FALLITA: con 40 ms di guasto su /api/topics il cancello e' rimasto VERDE.\n` +
-            `  Vuol dire che i tetti sono cosi' larghi da non poter piu' vedere niente: una\n` +
-            `  regressione vera passerebbe allo stesso modo. Il numero da guardare e'\n` +
-            `  tolerance_pct in ${BASELINE_PATH}.`,
-        );
-        exitCode = 1;
-        return;
-      }
-      log(`\n✓ Autoprova: il cancello e' diventato rosso su ${red.length} rotta/e. Sa mordere.`);
+    const judge = (passes: Medians[]) => {
+      const worst = {} as Medians;
+      for (const key of ROUTE_KEYS) worst[key] = Math.max(...passes.map((p) => p[key]));
+      return regressions(worst, baseline);
+    };
+    if (selftest && !(await selftestGoesRed(head, samples, judge))) {
+      exitCode = 1;
+      return;
     }
 
     const won = ROUTE_KEYS.filter((k) => measured[k]! < baseline.routes[k]!.median_ms * 0.7);
@@ -1060,9 +1136,46 @@ async function main(): Promise<void> {
     }
     log("\n✓ Rotte dentro il budget.");
   } finally {
-    stop();
+    head?.stop();
+    base?.stop();
     if (exitCode !== 0) process.exit(exitCode);
   }
+}
+
+/**
+ * THE SELF-TEST. A gate nobody has ever seen fail is not a gate. The proof is made on the SAME
+ * process just measured: a 40 ms fault is armed on the topic routes, the measurement is taken
+ * again, and a red is demanded. Arming through the environment would not do: it would force a
+ * restart, and the healthy and the faulty measurement would come from two different processes.
+ */
+async function selftestGoesRed(head: Side, samples: number, judge: (passes: Medians[]) => string[]): Promise<boolean> {
+  const arm = async (body: unknown) =>
+    fetch(`${head.url}/api/test/route-fault`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  const armed = await arm({ delayMs: 40, pathPrefix: "/api/topics" });
+  if (!armed.ok) {
+    die(`✗ Non ho potuto armare il guasto (${armed.status}): senza, l'autoprova non prova niente.`, 2);
+  }
+  log("\n▸ autoprova: guasto di 40 ms armato su /api/topics — mi aspetto un ROSSO.");
+  const [a] = (await runPass([head], samples)) as [Medians];
+  const [b] = (await runPass([head], samples)) as [Medians];
+  await arm(null).catch(() => {});
+
+  const red = judge([a, b]);
+  for (const key of ROUTE_KEYS) log(`  ${key.padEnd(18)} ${String(round2(Math.max(a[key], b[key]))).padStart(7)} ms`);
+  if (red.length === 0) {
+    console.error(
+      `\n✗ AUTOPROVA FALLITA: con 40 ms di guasto su /api/topics il cancello e' rimasto VERDE.\n` +
+        `  Vuol dire che i tetti sono cosi' larghi da non poter piu' vedere niente: una\n` +
+        `  regressione vera passerebbe allo stesso modo.`,
+    );
+    return false;
+  }
+  log(`\n✓ Autoprova: il cancello e' diventato rosso su ${red.length} rotta/e. Sa mordere.`);
+  return true;
 }
 
 if (import.meta.main) {
