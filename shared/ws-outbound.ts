@@ -1046,6 +1046,12 @@ const mailWaitChangedSchema = z.looseObject({
   waitId: z.string(),
 });
 
+/** A wait for a file, a process or a launchd job was made or ended: the screens that show waits read them again. */
+const localWaitChangedSchema = z.looseObject({
+  type: z.literal('local-wait:changed'),
+  waitId: z.string(),
+});
+
 const taskDeletedSchema = z.looseObject({
   type: z.literal('task:deleted'),
   projectId: z.string(),
@@ -1625,6 +1631,7 @@ const OUTBOUND_SCHEMAS = {
   'task:updated': taskUpdatedSchema,
   'task:deleted': taskDeletedSchema,
   'mail-wait:changed': mailWaitChangedSchema,
+  'local-wait:changed': localWaitChangedSchema,
   'task:review-ready': taskReviewReadySchema,
   'task:parked': taskParkedSchema,
   'task:unowned': taskUnownedSchema,
@@ -1772,6 +1779,7 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'task:created': 'board',
   'task:deleted': 'board',
   'mail-wait:changed': 'board',
+  'local-wait:changed': 'board',
   'task:parked': 'board',
   'task:unowned': 'board',
   'task:review-ready': 'board',
