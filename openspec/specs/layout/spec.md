@@ -4791,3 +4791,9 @@ A card branch whose `screens` job is red for pixel differences SHALL have its ba
 - **GIVEN** a PR that declares `visual-phone/board.png` and only that screen changes
 - **WHEN** the regeneration classifies the changed screens
 - **THEN** that baseline is rewritten, committed on the branch, and the comparison restarts
+
+#### Scenario: A delivery waits for the regenerated baselines
+- **GIVEN** a delivery whose `screens` job is red and whose baselines the CI committed on top of the delivered commit
+- **WHEN** the board reads the delivery's CI
+- **THEN** it SHALL wait for the screens of the CI's commit, SHALL stay red if they are red, and otherwise SHALL ask for a delivery that holds that commit
+

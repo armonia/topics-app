@@ -78,6 +78,8 @@ import type { QueueMode } from "./merge-queue";
 import { mergeQueuePort, type RequeueState } from "./merge-queue-graphql";
 import type { MergeGroupRun } from "./merge-group-verdict";
 import { redLogRows } from "./ci-fail-log";
+import { baselinesCommitted, isBaselineCommit, readVisualEvidence, visualRuns, VISUAL_WORKFLOW, type CommitFacts, type Regenerated } from "./ci-evidence-visual";
+export { readVisualEvidence, visualRuns, VISUAL_WORKFLOW };
 
 /** No verdict this long after the push is NOT MEASURED (42 min measured in a 10-PR burst). */
 export const CI_E2E_DEADLINE_MS = 60 * 60_000;
@@ -195,7 +197,7 @@ export type CiEvidence =
   | { kind: "pending"; run: GithubRun | null }
   | { kind: "pass"; run: GithubRun; jobs: GithubJob[] }
   | { kind: "fail"; run: GithubRun; jobs: GithubJob[]; failed: GithubJob[]; redElsewhere?: string }
-  | { kind: "notMeasured"; run: GithubRun | null; reason: string }
+  | { kind: "notMeasured"; redoneOn?: string; run: GithubRun | null; reason: string }
   /** The pull request run left every e2e job to the merge group on purpose: nothing to read here, nothing missing either. */
   | { kind: "deferred"; run: GithubRun; reason: string };
 
@@ -453,51 +455,11 @@ export function readGenericJobEvidence(
   return { kind: "notMeasured", run, reason: `the job "${jobName}" concluded ${job.conclusion ?? "without a conclusion"}` };
 }
 
-/** The workflow of the visual screens: its jobs are not in ci.yml, so the e2e row reads them from here. */
-export const VISUAL_WORKFLOW = "visual.yml";
-
-/** Every pull request run of the visual workflow for `sha`, newest first. */
-export function visualRuns(sha: string, runs: GithubRun[]): GithubRun[] {
-  const config = `.github/workflows/${VISUAL_WORKFLOW}`;
-  return runs.filter((r) => r.head_sha === sha && r.event === "pull_request" && (r.path === config || r.path.startsWith(`${config}@`)))
-    .sort((a, b) => b.id - a.id);
-}
-
-/**
- * The visual workflow of `sha` as a verdict on the e2e row. A pull request whose
- * `screens` job is red, or whose `regenerate` could not redo the baselines
- * ("a person looks"), is a red delivery: reading only ci.yml called it green and
- * woke a reviewer on it (card b5ee95ea, run 50779036948). No visual run at all
- * is no opinion, never a red.
- */
-export function readVisualEvidence(sha: string, runs: GithubRun[], jobsOfRun: Map<number, GithubJob[]>): CiEvidence | null {
-  // A `labeled` event makes a newer run with `screens` skipped: it must not hide the real one.
-  const candidates = visualRuns(sha, runs);
-  const run = candidates.find((r) => {
-    const s = (jobsOfRun.get(r.id) ?? []).find((j) => j.name === "screens");
-    return s && s.conclusion !== "skipped";
-  }) ?? candidates[0];
-  if (!run) return null;
-  const jobs = jobsOfRun.get(run.id) ?? [];
-  const screens = jobs.find((j) => j.name === "screens");
-  const regenerate = jobs.find((j) => j.name === "regenerate");
-  if (!screens) return run.status === "completed" ? null : { kind: "pending", run };
-  if (screens.status !== "completed" || (regenerate && regenerate.status !== "completed")) return { kind: "pending", run };
-  if (regenerate?.conclusion === "failure") return { kind: "fail", run, jobs: [screens, regenerate], failed: [regenerate] };
-  if (screens.conclusion === "failure") {
-    // `regenerate` exits 0 even when it redid nothing: only a committed baseline cures a red screens.
-    const commit = jobs.find((j) => j.name === "commit-baselines");
-    if (commit && commit.status !== "completed") return { kind: "pending", run };
-    if (commit?.conclusion !== "success") return { kind: "fail", run, jobs: [screens], failed: [screens] };
-  }
-  return null;
-}
-
 /** The outcome a declared CI row reads from the same run. */
-export function readCiEvidence(check: ReviewCheck, sha: string, runs: GithubRun[], jobs: GithubJob[], jobsOfRun?: Map<number, GithubJob[]>): CiEvidence {
+export function readCiEvidence(check: ReviewCheck, sha: string, runs: GithubRun[], jobs: GithubJob[], jobsOfRun?: Map<number, GithubJob[]>, regenerated?: Regenerated): CiEvidence {
   const base = readCiEvidenceOfCi(check, sha, runs, jobs, jobsOfRun);
   if (check.cmd.trim() !== E2E_CI_CHECK.cmd || (base.kind !== "pass" && base.kind !== "deferred")) return base;
-  return readVisualEvidence(sha, runs, jobsOfRun ?? new Map()) ?? base;
+  return readVisualEvidence(sha, runs, jobsOfRun ?? new Map(), regenerated) ?? base;
 }
 
 function readCiEvidenceOfCi(check: ReviewCheck, sha: string, runs: GithubRun[], jobs: GithubJob[], jobsOfRun?: Map<number, GithubJob[]>): CiEvidence {
@@ -623,6 +585,8 @@ export interface GithubPort {
   push(cwd: string, sha: string, branch: string, lease?: string): Promise<Got<"pushed" | "non-fast-forward">>;
   remoteHead(cwd: string, branch: string): Promise<Got<string | null>>;
   inReflog(cwd: string, branch: string, sha: string): Promise<Got<boolean>>;
+  /** The head of `branch` when it is the CI's baseline commit on top of `sha`, else null. Optional: older fakes keep compiling. */
+  baselineCommit?(cwd: string, repo: string, branch: string, sha: string): Promise<Got<string | null>>;
   /**
    * True when `sha` is an ancestor of `of` in THIS checkout's object store.
    *
@@ -828,6 +792,8 @@ export function githubPort(): GithubPort {
   // Hoisted out of the literal because `draftPullRequest` calls it: the draft is
   // opened only when this lookup finds none, and the cleanup closes whatever it
   // finds, so both doors ask GitHub the same question.
+  const remoteHead: GithubPort["remoteHead"] = (cwd, branch) => call(["git", "ls-remote", "origin", `refs/heads/${branch}`], cwd,
+    (o) => o.trim().split(/\s+/)[0] || null);
   const openPullRequest: GithubPort["openPullRequest"] = (cwd, repo, branch) => call(
     ["gh", "pr", "list", "--repo", repo, "--head", branch, "--state", "open", "--json", "number,url,headRefOid,baseRefOid", "--limit", "1"], cwd,
     (o) => (JSON.parse(o) as PullRequestRef[])[0] ?? null);
@@ -854,8 +820,14 @@ export function githubPort(): GithubPort {
       if (!lease && pushRejectedAsNonFastForward(`${r.out}\n${r.err}`)) return { ok: true, value: "non-fast-forward" };
       return failed(argv, r);
     },
-    remoteHead: (cwd, branch) => call(["git", "ls-remote", "origin", `refs/heads/${branch}`], cwd,
-      (o) => o.trim().split(/\s+/)[0] || null),
+    remoteHead,
+    baselineCommit: async (cwd, repo, branch, sha) => {
+      const head = await remoteHead(cwd, branch);
+      if (!head.ok) return head;
+      if (!head.value || head.value === sha) return { ok: true, value: null };
+      return call(["gh", "api", `repos/${repo}/commits/${head.value}`], cwd,
+        (o) => (isBaselineCommit(JSON.parse(o) as CommitFacts, sha) ? head.value : null));
+    },
     inReflog: (cwd, branch, sha) => call(["git", "reflog", "show", "--format=%H", `refs/heads/${branch}`], cwd,
       (o) => o.split("\n").some((l) => l.trim() === sha)),
     contains: async (cwd, sha, of) => {
@@ -1104,7 +1076,7 @@ export async function awaitCiEvidence(
   for (;;) {
     halt();
     const runs = await port.runs(repo.value, sha);
-    let read: { runs: GithubRun[]; jobs: GithubJob[]; extra: Map<number, GithubJob[]> } | null = null;
+    let read: { runs: GithubRun[]; jobs: GithubJob[]; extra: Map<number, GithubJob[]>; regenerated?: Regenerated } | null = null;
     if (runs.ok) {
       const run = latestCiRun(sha, runs.value);
       const jobs = run ? await port.jobs(repo.value, run.id) : { ok: true as const, value: [] };
@@ -1120,9 +1092,30 @@ export async function awaitCiEvidence(
           else extraError = got.error;
         }
       }
+      // The CI redid the screen baselines: the verdict is the one of its commit, so read that run too.
+      let allRuns = runs.value;
+      let regenerated: Regenerated | undefined;
+      if (visual.length > 0 && port.baselineCommit && baselinesCommitted(sha, runs.value, extra)) {
+        const head = await port.baselineCommit(cwd, repo.value, branchName, sha);
+        const headRuns = head.ok && head.value ? await port.runs(repo.value, head.value) : null;
+        if (!head.ok) extraError = head.error;
+        else if (headRuns && !headRuns.ok) extraError = headRuns.error;
+        else {
+          regenerated = { head: head.value };
+          if (head.value && headRuns?.ok) {
+            const redone = visualRuns(head.value, headRuns.value);
+            for (const other of redone) {
+              const got = await port.jobs(repo.value, other.id);
+              if (got.ok) extra.set(other.id, got.value);
+              else extraError = got.error;
+            }
+            allRuns = [...allRuns, ...redone];
+          }
+        }
+      }
       if (jobs.ok && !extraError) {
         errors = 0;
-        read = { runs: runs.value, jobs: jobs.value, extra };
+        read = { runs: allRuns, jobs: jobs.value, extra, regenerated };
       } else {
         errors += 1;
         lastError = jobs.ok ? (extraError ?? "") : jobs.error;
@@ -1153,7 +1146,12 @@ export async function awaitCiEvidence(
       else rerunAwaited = []; // the grace is spent: read the run as it is
     }
     if (page && rerunAwaited.length === 0) {
-      const readNow = (check: ReviewCheck) => readCiEvidence(check, sha, page.runs, page.jobs, page.extra);
+      const readNow = (check: ReviewCheck) => readCiEvidence(check, sha, page.runs, page.jobs, page.extra, page.regenerated);
+      // Green on the CI's own commit: this checkout does not hold it, so no row of `sha` is the one to review.
+      for (const check of open()) {
+        const outcome = readNow(check);
+        if (outcome.kind === "notMeasured" && outcome.redoneOn) return notMeasured(outcome.reason, { ...ctx, run: outcome.run });
+      }
       // Rows with no verdict on this run, the ones already closed included: a
       // row read as not measured while the run was still going (a `prepare-e2e`
       // that failed, a `check` job that died before its unit step) used to be
