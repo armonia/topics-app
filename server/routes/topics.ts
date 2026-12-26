@@ -461,6 +461,7 @@ export function createTopicsRouter(
   const personKeyRoutes = createPersonKeyRoutes(ctx);
   const topicUpdateRoutes = createTopicUpdateRoutes(ctx, {
     resolveProvider, broadcastContextForModelChange, browserService, stopTopicProcesses: extra.stopTopicProcesses,
+    abortRoute: (...a) => chatAbortRoutes(...a),
   });
   const sessionControlRoutes = createSessionControlRoutes(ctx, { projects });
   const chatAbortRoutes = createChatAbortRoutes(ctx, { resolveProvider, goalLoop });
