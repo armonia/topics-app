@@ -432,6 +432,9 @@ impl FlowHost for World {
     fn delivery_referenced(&self, _task_id: &str, _commit: &str, _files: &[String]) -> Option<Result<Option<Vec<String>>, String>> {
         Some(Ok(Some(Vec::new())))
     }
+    fn land_refusal(&self, _task_id: &str) -> Option<String> {
+        self.answer("landRefusal").as_str().map(str::to_owned)
+    }
     fn live_turns(&self, _inside_land: bool) -> Option<Result<u64, String>> {
         self.answer("liveTurns").as_u64().map(Ok)
     }
