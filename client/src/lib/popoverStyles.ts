@@ -48,6 +48,78 @@ import { STATUS_INK } from './statusVisual';
  */
 export const POPOVER_MARGIN = 8;
 
+/**
+ * HOW WIDE A MENU IS: one scale, by ROLE, never by content.
+ *
+ * Every menu used to declare a floor (27 different numbers) and grow to its
+ * longest row, so the same menu changed width while it was used: the chat menu
+ * measured 200, 218, 302 and 687 px as its steps replaced each other, and a list
+ * jumped when its data arrived. The width is now fixed before the content is
+ * known: a long name truncates, a sentence wraps. `Menu` and
+ * `ContextMenuPortal` apply it; a level inherits the role of the panel it opens
+ * from (`LevelFrame`). `menuWidth.test.ts` refuses a number at a call site.
+ */
+export const MENU_WIDTH = {
+  /** Commands, and every level of a menu of commands. */
+  menu: 240,
+  /** A list to search or read, or a short form. */
+  list: 320,
+  /** A form with buttons beside its fields, a panel of data. */
+  panel: 420,
+  /** A dropdown that stays inside the sidebar: its narrowest (248) less the
+   *  window margin on both sides, hung from the right edge of its trigger. */
+  column: 232,
+  // The declared exceptions: surfaces that are not menus and only hang like one.
+  /** The board's grouped table, drawn in columns. */
+  table: 650,
+  /** The providers sheet, a centred dialog on the desktop. */
+  sheet: 704,
+  /** The task's file viewer: a diff needs its columns. */
+  viewer: 736,
+} as const;
+
+/** A role of the scale, or the trigger's own width (`Select`, as a native one does). */
+export type MenuWidth = keyof typeof MENU_WIDTH | { anchor: number };
+
+/** How far a list may follow its trigger. */
+const ANCHOR_WIDTH = { min: 160, max: 320 } as const;
+
+/** The width in px, before the window's ceiling. */
+export function menuWidthPx(width: MenuWidth): number {
+  return typeof width === 'string'
+    ? MENU_WIDTH[width]
+    : Math.round(Math.min(ANCHOR_WIDTH.max, Math.max(ANCHOR_WIDTH.min, width.anchor)));
+}
+
+/** The CSS width: never wider than the window minus its margins. */
+export function menuWidthCss(width: MenuWidth): string {
+  return `min(${menuWidthPx(width)}px, calc(100vw - ${2 * POPOVER_MARGIN}px))`;
+}
+
+/**
+ * HOW WIDE A DIALOG IS: three roles, the first one being the menus' own panel.
+ * Nine dialogs used to write seven numbers.
+ */
+const DIALOG_WIDTH = {
+  /** A question, or a short form: as wide as a menu's panel. */
+  ask: MENU_WIDTH.panel,
+  /** A form with several sections. */
+  form: 560,
+  /** Something to read in columns. */
+  reader: 880,
+} as const;
+
+export type DialogWidth = keyof typeof DIALOG_WIDTH;
+
+/** How tall a dialog's card may grow, and the fixed height of one that lays its own columns out. */
+export const DIALOG_MAX_H = '86vh';
+export const DIALOG_COLUMNS_H = `min(640px, ${DIALOG_MAX_H})`;
+
+/** Never wider than the window minus the layer's 16 px on each side. */
+export function dialogWidthCss(width: DialogWidth): string {
+  return `min(${DIALOG_WIDTH[width]}px, calc(100vw - 32px))`;
+}
+
 export const Z_POPOVER = 9999;
 export const Z_CONTEXT_MENU = 9999; // same plane as popovers, by design
 export const Z_POPOVER_SCRIM = 9998; // mobile bottom-sheet backdrop, just under the sheet
@@ -62,14 +134,16 @@ export const Z_POPOVER_SCRIM = 9998; // mobile bottom-sheet backdrop, just under
  * modo in cui `z-[60]` era finito 9939 sotto un dropdown.
  */
 export const Z_MODAL = 10000;
+/** Toasts and hints: over the dialog too, because the dialog is what they talk about (a save that failed). */
+export const Z_NOTICE = Z_MODAL + 1;
 
 /**
  * The floating panel itself, for menus whose container ALSO provides its own
  * `py-1` vertical rhythm around a list of items (dropdowns, context menus).
- * Add positioning (absolute/fixed + coords), `min-w-*` and `z-*` per call site.
+ * Add positioning (absolute/fixed + coords), `menuWidthCss` and `z-*` per call site.
  */
 export const POPOVER_SURFACE =
-  'glass-surface border border-app-border rounded-lg shadow-lg py-1 popover-enter';
+  'glass-surface popover-more border border-app-border rounded-lg shadow-lg py-1 popover-enter';
 
 /**
  * Same surface WITHOUT the `py-1` list padding, for panels that manage their
@@ -77,7 +151,7 @@ export const POPOVER_SURFACE =
  * the console panel, the model picker, the slash-command menu, etc.
  */
 export const POPOVER_PANEL =
-  'glass-surface border border-app-border rounded-lg shadow-lg popover-enter';
+  'glass-surface popover-more border border-app-border rounded-lg shadow-lg popover-enter';
 
 /**
  * Una riga di menu: icona + etichetta. **45px dove c'è un dito**, 30px dove c'è
@@ -180,11 +254,4 @@ export const MOBILE_SHEET_MAX_H = 'calc(100dvh - max(3rem, var(--sat) + 12px))';
  * call site's safe-area padding.
  */
 export const POPOVER_SHEET =
-  'glass-surface border-t border-app-border rounded-t-xl shadow-lg py-2 bottom-sheet';
-
-/**
- * Add to a popover that must hide what is under it: the frost lets the text
- * of the pane show through, which a panel of dense rows cannot afford. The
- * rule is in `index.css` (`.popover-opaque`).
- */
-export const POPOVER_OPAQUE = 'popover-opaque';
+  'glass-surface popover-more border-t border-app-border rounded-t-xl shadow-lg py-2 bottom-sheet';

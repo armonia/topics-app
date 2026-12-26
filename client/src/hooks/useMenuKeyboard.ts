@@ -1,4 +1,5 @@
 import { useCallback } from 'react';
+import { LEVEL_COVERED_ATTR } from '../components/Shared/levelFrameContext';
 
 /**
  * useMenuKeyboard — la tastiera di un menu, in un posto solo.
@@ -31,9 +32,23 @@ const ITEM_SELECTOR =
   // reached through the control, never by the arrows of the menu.
   + 'button:not([disabled]):not([data-roving-skip]):not([role="radio"][aria-checked="false"])';
 
+/** The rows of `panel` in sight: not those a level drawn inside it has covered. */
+function reachable(panel: HTMLElement, selector: string): HTMLElement[] {
+  return Array.from(panel.querySelectorAll<HTMLElement>(selector)).filter((el) => {
+    const covered = el.closest(`[${LEVEL_COVERED_ATTR}]`);
+    return !covered || !panel.contains(covered);
+  });
+}
+
 /** The first row the arrows would reach in `panel`, or null when it has none. */
 export function firstMenuItem(panel: HTMLElement): HTMLElement | null {
-  return panel.querySelector<HTMLElement>(ITEM_SELECTOR);
+  return reachable(panel, ITEM_SELECTOR)[0] ?? null;
+}
+
+/** The field a panel wants the focus on when it opens: the search of a list,
+ *  under an element marked `data-level-focus`. */
+export function openingField(panel: HTMLElement): HTMLElement | null {
+  return panel.querySelector<HTMLElement>('[data-level-focus] input');
 }
 
 /** L'attributo che una riga usa per dichiarare la propria lettera. */
@@ -81,10 +96,14 @@ export function useMenuKeyboard({ panelRef, enabled = true }: UseMenuKeyboardOpt
       if (isTypingSurface(e.target)) return;
 
       if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
-        const items = Array.from(panel.querySelectorAll<HTMLElement>(ITEM_SELECTOR));
+        const items = reachable(panel, ITEM_SELECTOR);
         if (items.length === 0) return;
         e.preventDefault();
-        const idx = items.indexOf(document.activeElement as HTMLElement);
+        // A radio in focus without being the checked one is not a stop: its
+        // group is, and the arrows go on from there.
+        const active = document.activeElement as HTMLElement;
+        const group = active?.getAttribute('role') === 'radio' ? active.closest('[role="radiogroup"]') : null;
+        const idx = items.findIndex((el) => el === active || !!group?.contains(el));
         const target =
           e.key === 'Home' ? 0
           : e.key === 'End' ? items.length - 1
@@ -96,7 +115,7 @@ export function useMenuKeyboard({ panelRef, enabled = true }: UseMenuKeyboardOpt
 
       // Mnemonic: tasto nudo, fuori da un campo di testo.
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      const rows = Array.from(panel.querySelectorAll<HTMLElement>(`[${MNEMONIC_ATTR}]`));
+      const rows = reachable(panel, `[${MNEMONIC_ATTR}]`);
       if (rows.length === 0) return;
       const hit = mnemonicMatch(rows.map((r) => r.getAttribute(MNEMONIC_ATTR)), e.key);
       if (hit < 0) return;

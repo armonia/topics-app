@@ -11,6 +11,7 @@
  */
 import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
+import type { WorktreeGcMode } from "../../shared/worktree-settings";
 import { guardBranchDelete } from "./branch-custody";
 import { checkMergedPr, differenceNote, type MergedPrDifference, type MergedPrVerdict } from "./merged-pr-files";
 import { createMergedPrIndex, type MergedPrIndex } from "./merged-pr-index";
@@ -93,10 +94,12 @@ export function createLeftoverBranchSweep(deps: LeftoverBranchDeps = {}) {
   const asked = new Map<string, { at: number; verdict: MergedPrVerdict }>();
 
   /**
-   * Deletes what the rule allows and returns it. With `listOnly` it deletes and
-   * writes nothing, and returns what would go.
+   * `remove` deletes what the rule allows and returns it. `saved`, where a branch
+   * always stays (WORKTREE-09), and `list` delete nothing and return what would
+   * go; `list` also writes nothing.
    */
-  return async function sweep(repos: LeftoverRepo[], { listOnly = false }: { listOnly?: boolean } = {}): Promise<LeftoverBranch[]> {
+  return async function sweep(repos: LeftoverRepo[], mode: WorktreeGcMode): Promise<LeftoverBranch[]> {
+    const dry = mode !== "remove";
     const gone: LeftoverBranch[] = [];
     for (const { repoPath, held, onDiffers } of repos) {
       const refs = await run(repoPath, ["for-each-ref", "--format=%(refname:short)%09%(objectname)", "refs/heads/topics/"]);
@@ -114,8 +117,8 @@ export function createLeftoverBranchSweep(deps: LeftoverBranchDeps = {}) {
       const fetchOnce: GitRunner = (cwd, args, opts) => (args[0] === "fetch" ? (fetched ??= run(cwd, args, opts)) : run(cwd, args, opts));
       const cursor = (await run(repoPath, ["config", "--local", "--get", CURSOR_KEY])).stdout.trim();
       free.sort(([a], [b]) => (a < b ? -1 : 1));
-      // A list starts from the top every time: what it already judged costs nothing.
-      const next = listOnly ? 0 : Math.max(0, free.findIndex(([b]) => b > cursor));
+      // A dry pass starts from the top every time: what it already judged costs nothing.
+      const next = dry ? 0 : Math.max(0, free.findIndex(([b]) => b > cursor));
       let judged = 0;
       let last = "";
       for (const [branch, tip] of [...free.slice(next), ...free.slice(0, next)]) {
@@ -124,14 +127,14 @@ export function createLeftoverBranchSweep(deps: LeftoverBranchDeps = {}) {
         const key = `${repoPath}\0${branch}\0${tip}\0${pulls[0]!.number}`;
         const before = asked.get(key);
         // A "keep" is trusted for a day. A "goes" is judged again before anything is
-        // deleted (main may have taken the work back), and only a list reuses it.
-        const fresh = before && now() - before.at < ASK_AGAIN_MS && (listOnly || before.verdict.state !== "on-main");
+        // deleted (main may have taken the work back), and only a dry pass reuses it.
+        const fresh = before && now() - before.at < ASK_AGAIN_MS && (dry || before.verdict.state !== "on-main");
         let verdict: MergedPrVerdict;
         if (fresh) verdict = before.verdict;
         else {
           // The bound: the rest waits for the next pass, which starts after `last`.
           if (judged === PER_PASS) {
-            if (!listOnly) await run(repoPath, ["config", "--local", CURSOR_KEY, last]);
+            if (!dry) await run(repoPath, ["config", "--local", CURSOR_KEY, last]);
             break;
           }
           judged += 1;
@@ -140,9 +143,9 @@ export function createLeftoverBranchSweep(deps: LeftoverBranchDeps = {}) {
           asked.set(key, { at: now(), verdict });
           if (verdict.state === "differs") log(`[worktree-gc] ramo ${branch} tenuto: ${differenceNote(verdict)}`);
         }
-        if (verdict.state === "differs" && !listOnly) onDiffers?.(branch, verdict);
+        if (verdict.state === "differs" && mode !== "list") onDiffers?.(branch, verdict);
         if (verdict.state !== "on-main") continue;
-        if (listOnly) { gone.push({ repoPath, branch, pr: verdict.pr }); continue; }
+        if (dry) { gone.push({ repoPath, branch, pr: verdict.pr }); continue; }
         const guard = await guardBranchDelete({ repoPath, branch, run });
         if (guard.verdict === "refuse") { log(`[worktree-gc] ramo ${branch} tenuto: ${guard.reason}`); continue; }
         // The expected old value makes this a no-op if the branch moved meanwhile.

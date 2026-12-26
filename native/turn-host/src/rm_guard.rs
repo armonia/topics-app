@@ -4,14 +4,20 @@
 //! does not own, wherever it sits; the FLOOR (`rm_floor.rs`) is the older text
 //! guard, and a command it refuses passes only when `rm_proof.rs` proves it safe.
 
+use crate::rm_find::{judge_find, judge_find_runs};
 use crate::guards::Scope;
-use crate::js_path::{basename, exists, from_bash, in_windows_temp, inside, join, realpath, resolve, resolve_abs};
-use crate::rm_floor::{build_output_in_worktree, legacy_refusal, under_erasable_folder, REASON_FORCED, REASON_ROOT};
+use crate::js_path::{basename, from_bash, resolve, resolve_abs};
+use crate::moved_paths::{held_by_move, moves_of, Move};
+use crate::rm_floor::{legacy_refusal, REASON_FORCED, REASON_ROOT};
 use crate::rm_opaque::{evaluated_argument_code, evaluates_arguments, hidden_code, literal_code, looks_destructive, opaque_command_index, opaque_parts, skeleton, ssh_remote_words};
+use crate::rm_stdin::{names_stdin, output_feed, redirect_feeds, redirect_words, Feed};
+use crate::rm_targets::{absolute_target, glob_allowed, glob_target, has_glob, is_root_or_home, target_allowed, Glob};
 use crate::shell_lexer::{Part, Word};
-use crate::shell_parser::{nested_scripts, parse, Command, Node, Script};
+use crate::shell_parser::{nested_scripts, parse, Command, Node, Redirect, Script};
 use regex::Regex;
 use std::borrow::Cow;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::sync::OnceLock;
 
 pub const REASON_UNRESOLVED: &str = "rm con un bersaglio o un'opzione che non si risolve in un percorso letterale";
@@ -26,6 +32,8 @@ const SOURCE_COMMANDS: &[&str] = &["source", "."];
 const TARGET_FEEDERS: &[&str] = &["xargs", "find", "parallel"];
 const HARMLESS_LONG: &[&str] = &["interactive", "verbose", "dir", "one-file-system", "preserve-root", "help", "version"];
 const PID_PLACEHOLDER: &str = "1";
+/// Commands behind a launcher that matter for what they move, make or lose.
+const EFFECT_COMMANDS: &[&str] = &["git", "mv", "ln", "mkdir"];
 
 pub type Reason = Option<&'static str>;
 
@@ -41,6 +49,14 @@ pub struct St<'a> {
     pub scope: Option<&'a Scope<'a>>,
     /// Array assignments handed to a command (`declare x=(...)`) read again around this point.
     pub arrays: usize,
+    /// The text on stdin at this point, as far as the command shows it; empty when nothing in the command feeds it.
+    pub stdin: Rc<Vec<Feed>>,
+    /// Shells fed from stdin so far, one count for the whole command.
+    pub fed: Rc<Cell<usize>>,
+    /// `ln -s` and `mv` seen so far in this command: shared by every copy of the state.
+    pub moves: Rc<RefCell<Vec<Move>>>,
+    /// Set to read what the command creates (`mkdir`, `git worktree add`) instead of judging it.
+    pub made: Option<Rc<RefCell<Vec<String>>>>,
 }
 
 fn re(cell: &'static OnceLock<Regex>, pattern: &str) -> &'static Regex {
@@ -128,10 +144,6 @@ pub fn word_values(w: &Word, st: &St, braces: bool) -> Option<Vec<String>> {
     Some(outs)
 }
 
-fn has_glob(s: &str) -> bool {
-    s.contains(['*', '?', '['])
-}
-
 fn literal_part(part: &Part, leading: bool, st: &St) -> Option<String> {
     match part {
         Part::Literal { value, text } => {
@@ -172,135 +184,45 @@ fn parameter_value(part: &Part, leading: bool, st: &St) -> Option<String> {
     }
 }
 
-/// `realTarget`: the path rm acts on, symlinks of the parents followed (and the last one after a trailing `/`).
-pub fn real_target(abs: &str, follow_last: bool) -> Option<String> {
-    let mut head = abs.to_string();
-    let mut tail: Vec<String> = Vec::new();
-    if !follow_last && abs != "/" {
-        tail.push(basename(abs).to_string());
-        head = crate::js_path::dirname(abs);
-    }
-    while head != "/" && !exists(&head) {
-        tail.insert(0, basename(&head).to_string());
-        head = crate::js_path::dirname(&head);
-    }
-    let real = realpath(&head)?;
-    let refs: Vec<&str> = tail.iter().map(String::as_str).collect();
-    Some(join(&real, &refs))
-}
-
-fn follows_last(t: &str) -> bool {
-    t.ends_with('/') || t.ends_with("/.")
-}
-
-fn absolute_target(t: &str, cwd: Option<&str>) -> Option<String> {
-    if t.starts_with('/') {
-        Some(resolve_abs(&from_bash(t)))
-    } else {
-        cwd.map(|c| resolve(c, t))
-    }
-}
-
-/// `TEMP_ROOT`: its `.+$` takes no line terminator, so `/tmp/x\r` is not a temp path there.
-pub fn temp_root(p: &str) -> bool {
-    ["/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/"]
-        .iter()
-        .any(|r| p.strip_prefix(r).is_some_and(|rest| !rest.is_empty() && !rest.contains(crate::js_text::is_js_line_terminator)))
-        || (in_windows_temp(p) && !p.contains(crate::js_text::is_js_line_terminator))
-}
-
-fn owned(path: &str, scope: Option<&Scope>, include_created: bool) -> bool {
-    if temp_root(path) {
-        return true;
-    }
-    if include_created {
-        if let Some(s) = scope {
-            if build_output_in_worktree(path, s.worktree_root) || under_erasable_folder(path, s.deletable) {
-                return true;
-            }
-        }
-    }
-    let Some(s) = scope else { return false };
-    let temp = s.temp_dir.to_string_lossy();
-    if !temp.is_empty() {
-        if inside(path, &temp) {
-            return true;
-        }
-        // The real folder counts only while it is still a temp folder (macOS: /var -> /private/var).
-        if let Some(real_temp) = real_target(&resolve_abs(&temp), true) {
-            if temp_root(&real_temp) && inside(path, &real_temp) {
-                return true;
-            }
-        }
-    }
-    if !include_created {
-        return false;
-    }
-    s.created.iter().any(|c| {
-        let c = c.to_string_lossy();
-        c == path || real_target(&c, false).as_deref() == Some(path)
-    })
-}
-
-/// `targetAllowed`: both the written path and the real one belong to the turn.
-pub fn target_allowed(t: &str, cwd: Option<&str>, scope: Option<&Scope>) -> bool {
-    if t.split('/').any(|s| s == "..") {
-        return false;
-    }
-    let Some(abs) = absolute_target(t, cwd) else { return false };
-    match real_target(&abs, follows_last(t)) {
-        Some(real) => owned(&abs, scope, true) && owned(&real, scope, true),
-        None => false,
-    }
-}
-
-pub struct Glob {
-    dir: String,
-    prefix: String,
-}
-
-/// `globTarget`: an unquoted glob that only widens the last component past a literal prefix.
-pub fn glob_target(w: &Word) -> Option<Glob> {
+/// `partialWord`: `dir/pre*` for a word whose name is only partly known, or none when not even its folder is.
+pub fn partial_word(w: &Word, st: &St) -> Option<String> {
     let parts = parts_of(w);
-    let mut value = String::new();
-    for p in parts.iter() {
-        match p {
-            Part::Literal { value: v, .. } => value.push_str(v),
-            _ => return None,
+    let pieces = parts.iter().flat_map(|p| match p {
+        Part::Double { parts, .. } => parts.iter().collect::<Vec<_>>(),
+        other => vec![other],
+    });
+    let pieces: Vec<&Part> = pieces.collect();
+    let mut known = String::new();
+    let mut read = 0;
+    for &piece in &pieces {
+        let glob = matches!(piece, Part::Literal { value, .. } if value.contains(['*', '?', '[']));
+        if let Some(value) = (!glob).then(|| literal_part(piece, known.is_empty(), st)).flatten() {
+            known.push_str(&value);
+            read += 1;
+            continue;
         }
+        // A glob still says where it starts; an expansion with nothing before it can be anything.
+        match piece {
+            Part::Literal { value, .. } if !value.starts_with('~') => known.push_str(&value[..value.find(['*', '?', '[']).unwrap_or(0)]),
+            _ if known.is_empty() => return None,
+            _ => {}
+        }
+        break;
     }
-    if value.contains('~') || value.ends_with('/') {
+    // A `..` folder written after the unknown part can climb anywhere; `$A..$B` or one inside `$(...)` climbs nothing.
+    let rest: String = pieces[read..].iter().map(|p| match p {
+        Part::Literal { value, .. } | Part::Single { value, .. } | Part::AnsiC { value, .. } => value.as_str(),
+        _ => "_",
+    }).collect();
+    if rest.split('/').any(|segment| segment == "..") {
         return None;
     }
-    let slash = value.rfind('/');
-    let dir = match slash {
-        None => ".".to_string(),
-        Some(0) => "/".to_string(),
-        Some(i) => value[..i].to_string(),
+    let (folder, name) = match known.rfind('/') {
+        Some(0) => ("", &known[1..]),
+        Some(at) => (&known[..at], &known[at + 1..]),
+        None => (".", known.as_str()),
     };
-    let last = &value[slash.map_or(0, |i| i + 1)..];
-    let glob = last.find(['*', '?', '['])?;
-    if has_glob(&dir) {
-        return None;
-    }
-    let prefix = &last[..glob];
-    (!prefix.starts_with('.')).then(|| Glob { dir, prefix: prefix.to_string() })
-}
-
-pub fn glob_allowed(g: &Glob, cwd: Option<&str>, scope: Option<&Scope>) -> bool {
-    if g.dir.split('/').any(|s| s == "..") {
-        return false;
-    }
-    let Some(dir) = absolute_target(&g.dir, cwd) else { return false };
-    let Some(real_dir) = real_target(&dir, true) else { return false };
-    owned(&join(&dir, &[&g.prefix]), scope, false) && owned(&join(&real_dir, &[&g.prefix]), scope, false)
-}
-
-fn is_root_or_home(t: &str, cwd: Option<&str>) -> bool {
-    let Some(abs) = absolute_target(t, cwd) else { return false };
-    let home = resolve_abs(&home());
-    let real = real_target(&abs, follows_last(t));
-    [Some(abs), real].into_iter().flatten().any(|p| p == "/" || p == home)
+    Some(format!("{folder}/{name}*"))
 }
 
 fn harmful_option(option: &str) -> bool {
@@ -346,6 +268,9 @@ fn rm_verdict(args: &[Word], st: &St, cwd: Option<&str>, feeder: bool) -> Reason
         }
         targets.extend(values.into_iter().filter(|v| !v.is_empty()));
     }
+    if st.made.is_some() {
+        return None;
+    }
     if targets.iter().any(|t| is_root_or_home(t, cwd)) {
         return Some(REASON_ROOT);
     }
@@ -355,7 +280,8 @@ fn rm_verdict(args: &[Word], st: &St, cwd: Option<&str>, feeder: bool) -> Reason
     if unresolved {
         return Some(REASON_UNRESOLVED);
     }
-    let allowed = targets.iter().all(|t| target_allowed(t, cwd, st.scope)) && globs.iter().all(|g| glob_allowed(g, cwd, st.scope));
+    let moves = st.moves.borrow();
+    let allowed = targets.iter().all(|t| target_allowed(t, cwd, st.scope, &moves)) && globs.iter().all(|g| glob_allowed(g, cwd, st.scope, &moves));
     (!allowed).then_some(REASON_FORCED)
 }
 
@@ -379,6 +305,10 @@ fn judge_nested(words: &[Option<&Word>], st: &St) -> Reason {
 /// `MAX_ARRAY_NESTING`: array assignments handed to a command, each read again
 /// inside the one before, past which the command is refused (the walk's stack).
 const MAX_ARRAY_NESTING: usize = 4;
+
+/// `MAX_FED_SHELLS`: how many times one command may hand text on stdin to a shell:
+/// each is judged again, and shells inside that text multiply.
+const MAX_FED_SHELLS: usize = 64;
 
 /// `NAME[...]=` or `NAME[...]+=`: an assignment to an index, whatever quotes the index holds.
 fn indexed_assignment_word(text: &str) -> bool {
@@ -418,7 +348,7 @@ fn judge_array_arguments(args: &[Word], st: &St) -> Reason {
 }
 
 fn judge_opaque_run(args: &[Word], st: &St, cwd: Option<&str>) -> Reason {
-    looks_destructive(args, |w| literal_word(w, st), |t| target_allowed(t, cwd, st.scope), cwd).then_some(REASON_OPAQUE)
+    looks_destructive(args, |w| literal_word(w, st), |t| target_allowed(t, cwd, st.scope, &st.moves.borrow()), cwd).then_some(REASON_OPAQUE)
 }
 
 fn judge_opaque_source(words: &[&Word], st: &St) -> Reason {
@@ -434,6 +364,48 @@ pub fn judge_source(source: &str, st: &St) -> Reason {
         return Some(REASON_UNPARSED);
     }
     judge_script(&script, &mut St { source, ..st.clone() })
+}
+
+/// `judgeStdin`: the text a shell reads from stdin, judged as the commands it is. Text
+/// the guard could not read in full is judged for what it shows, and refused when
+/// the command names rm, quotes and backslashes inside the name put aside.
+fn judge_stdin(st: &St) -> Reason {
+    for feed in st.stdin.iter() {
+        st.fed.set(st.fed.get() + 1);
+        if st.fed.get() > MAX_FED_SHELLS || feed.too_long {
+            return Some(REASON_UNPARSED);
+        }
+        let script = parse(&feed.source);
+        if script.errors {
+            if feed.known {
+                return Some(REASON_UNPARSED);
+            }
+        } else if let Some(v) = judge_script(&script, &mut St { source: &feed.source, stdin: Rc::default(), ..st.clone() }) {
+            return Some(v);
+        }
+        if !feed.known && mentions_rm(&st.root.replace(['\'', '"', '\\'], "")) {
+            return Some(REASON_UNRESOLVED);
+        }
+    }
+    None
+}
+
+/// `judgeRedirected`: the redirects' own words, then `node` with the text they put on stdin.
+/// A `cd` in the node stays, the text on stdin does not.
+fn judge_redirected(redirects: &[Redirect], st: &mut St, node: impl FnOnce(&mut St) -> Reason) -> Reason {
+    if let Some(v) = judge_redirect_words(redirects, st) {
+        return Some(v);
+    }
+    let Some(own) = redirect_feeds(redirects, st) else { return node(st) };
+    let outer = std::mem::replace(&mut st.stdin, Rc::new(own));
+    let verdict = node(st);
+    st.stdin = outer;
+    verdict
+}
+
+fn judge_redirect_words(redirects: &[Redirect], st: &St) -> Reason {
+    let words = redirect_words(redirects);
+    judge_nested(&words.iter().map(|w| Some(w.as_ref())).collect::<Vec<_>>(), st)
 }
 
 fn change_dir(args: &[Word], st: &mut St, name: &str) {
@@ -454,9 +426,18 @@ fn change_dir(args: &[Word], st: &mut St, name: &str) {
     };
 }
 
-/// `shellOperand`: where a shell's own options end, and whether `-c` was among them.
-pub fn shell_operand(args: &[Word], st: &St) -> (usize, bool) {
+/// `shellOperand`: where a shell's own options end, and what they say about its code.
+struct ShellOperand {
+    index: usize,
+    /// `-c`: the first operand is the code, else a script file.
+    inline: bool,
+    /// `-s`: the operands are only arguments, the code comes from stdin.
+    stdin: bool,
+}
+
+fn shell_operand(args: &[Word], st: &St) -> ShellOperand {
     let mut inline = false;
+    let mut stdin = false;
     let mut i = 0;
     while i < args.len() {
         let Some(v) = literal_word(&args[i], st) else { break };
@@ -476,21 +457,28 @@ pub fn shell_operand(args: &[Word], st: &St) -> (usize, bool) {
             i += 1;
             continue;
         }
-        if b[0] == b'-' && b[1..].iter().take_while(|c| c.is_ascii_alphabetic()).any(|c| *c == b'c') {
-            inline = true;
-        }
+        let letters: &[u8] = if b[0] == b'-' { &b[1..] } else { &[] };
+        let has = |letter: u8| letters.iter().take_while(|c| c.is_ascii_alphabetic()).any(|c| *c == letter);
+        inline |= has(b'c');
+        stdin |= has(b's');
         if v.ends_with('o') || v.ends_with('O') {
             i += 1;
         }
         i += 1;
     }
-    (i, inline)
+    ShellOperand { index: i, inline, stdin: stdin && !inline }
 }
 
 fn judge_shell(args: &[Word], st: &St) -> Reason {
-    let (index, inline) = shell_operand(args, st);
-    let operand = args.get(index)?;
-    match literal_word(operand, st) {
+    let ShellOperand { index, inline, stdin } = shell_operand(args, st);
+    let Some(operand) = args.get(index) else { return judge_stdin(st) };
+    let value = literal_word(operand, st);
+    if stdin || (!inline && value.as_deref().is_none_or(names_stdin)) {
+        if let Some(v) = judge_stdin(st) {
+            return Some(v);
+        }
+    }
+    match value {
         None if inline => judge_opaque_source(&[operand], st),
         None => mentions_rm(st.root).then_some(REASON_UNRESOLVED),
         Some(v) if inline => judge_source(&v, st),
@@ -512,6 +500,45 @@ fn judge_env_split(args: &[Word], st: &St) -> Option<Reason> {
     Some(judge_source(&joined.join(" "), st))
 }
 
+/// What a command leaves behind or loses without rm: git's work, moved and linked paths, new folders.
+pub fn judge_effects(name: &str, args: &[Word], st: &St, cwd: Option<&str>, fed: bool) -> Reason {
+    let values: Vec<Option<String>> = args.iter().map(|w| literal_word(w, st)).collect();
+    let make = |path: &str| {
+        if let (Some(made), Some(abs)) = (&st.made, absolute_target(path, cwd)) {
+            if !held_by_move(&abs, &st.moves.borrow()) {
+                made.borrow_mut().push(abs);
+            }
+        }
+    };
+    if name == "git" {
+        if st.made.is_some() {
+            if let Some(p) = crate::git_guard::worktree_path(&values) {
+                make(&p);
+            }
+            return None;
+        }
+        return crate::git_guard::refusal(&values);
+    }
+    if name == "mv" || name == "ln" {
+        let sources: Vec<Option<String>> = args.iter().zip(values).map(|(w, v)| v.or_else(|| partial_word(w, st))).collect();
+        let found = moves_of(name, &sources, cwd, fed);
+        st.moves.borrow_mut().extend(found);
+        return None;
+    }
+    if name == "mkdir" && st.made.is_some() {
+        let mut i = 0;
+        while i < values.len() {
+            match values[i].as_deref() {
+                Some("-m" | "--mode") => i += 1,
+                Some(v) if !v.is_empty() && !v.starts_with('-') => make(v),
+                _ => {}
+            }
+            i += 1;
+        }
+    }
+    None
+}
+
 fn judge_invocation(name: &str, args: &[Word], st: &St, cwd: Option<&str>, feeder: bool) -> Reason {
     if name == "rm" {
         return rm_verdict(args, st, cwd, feeder);
@@ -531,11 +558,23 @@ fn judge_invocation(name: &str, args: &[Word], st: &St, cwd: Option<&str>, feede
         return judge_source(&code.into_iter().flatten().collect::<Vec<_>>().join(" "), &moved);
     }
     if SOURCE_COMMANDS.contains(&name) {
-        let unknown = args.first().is_some_and(|w| literal_word(w, st).is_none());
+        let file = args.first().map(|w| literal_word(w, st));
+        if file.as_ref().is_some_and(|f| f.as_deref().is_some_and(names_stdin)) {
+            return judge_stdin(&St { cwd: cwd.map(str::to_string), ..st.clone() });
+        }
+        let unknown = file.is_some_and(|f| f.is_none());
         return (unknown && mentions_rm(st.root)).then_some(REASON_UNRESOLVED);
     }
     if evaluated_argument_code(name, args, array_assignment) {
         return Some(REASON_UNPARSED);
+    }
+    if EFFECT_COMMANDS.contains(&name) {
+        return judge_effects(name, args, st, cwd, feeder);
+    }
+    if name == "find" {
+        if let Some(v) = judge_find(args, st, cwd).or_else(|| judge_find_runs(args, st, cwd)) {
+            return Some(v);
+        }
     }
     if !LAUNCHERS.contains(&name) {
         return None;
@@ -552,15 +591,22 @@ fn judge_invocation(name: &str, args: &[Word], st: &St, cwd: Option<&str>, feede
         })
     });
     let Some(at) = at else {
-        let opaque = opaque_command_index(name, args, |w| literal_word(w, st))?;
-        return judge_opaque_run(&args[opaque + 1..], st, cwd);
+        if let Some(opaque) = opaque_command_index(name, args, |w| literal_word(w, st)) {
+            return judge_opaque_run(&args[opaque + 1..], st, cwd);
+        }
+        if name == "find" {
+            return None;
+        }
+        let effect = args.iter().position(|w| literal_word(w, st).is_some_and(|v| EFFECT_COMMANDS.contains(&basename(&v))))?;
+        let inner = literal_word(&args[effect], st).unwrap();
+        return judge_effects(basename(&inner), &args[effect + 1..], st, cwd, feeder || TARGET_FEEDERS.contains(&name));
     };
     let moved = args[..at].iter().any(|w| w.value.starts_with("-C") || w.value.starts_with("-D") || w.value.starts_with("--chdir"));
     let inner = literal_word(&args[at], st).unwrap();
     judge_invocation(basename(&inner), &args[at + 1..], st, if moved { None } else { cwd }, feeder || TARGET_FEEDERS.contains(&name))
 }
 
-/// `ssh [options] host command...`: every suffix of the arguments is judged as a remote command.
+/// `ssh [options] host command...`: the remote command is its words joined, read once.
 fn judge_ssh(args: &[Word], st: &St, may_prove: bool) -> Reason {
     if may_prove {
         let values: Option<Vec<String>> = args.iter().map(|w| crate::rm_proof::plain_word(w, st)).collect();
@@ -569,27 +615,27 @@ fn judge_ssh(args: &[Word], st: &St, may_prove: bool) -> Reason {
         }
     }
     let words: Vec<Option<String>> = args.iter().map(|w| literal_word(w, st)).collect();
-    let remote = St { cwd: None, scope: None, ..st.clone() };
+    let remote = St { cwd: None, scope: None, moves: Rc::default(), made: None, ..st.clone() };
+    let remote_words = ssh_remote_words(args, |w| literal_word(w, st));
+    // With no command the remote login shell runs what it reads.
+    if remote_words.is_empty() {
+        if let Some(v) = judge_stdin(&remote) {
+            return Some(v);
+        }
+    }
     if words.iter().any(Option::is_none) {
         if mentions_rm(st.root) {
             return Some(REASON_UNRESOLVED);
         }
-        let remote_words = ssh_remote_words(args, |w| literal_word(w, st));
         let verdict = if remote_words.is_empty() { None } else { judge_opaque_source(&remote_words, &remote) };
-        return (verdict == Some(REASON_OPAQUE)).then_some(REASON_OPAQUE);
+        return verdict.filter(|v| *v == REASON_OPAQUE || !st.stdin.is_empty());
     }
-    let words: Vec<String> = words.into_iter().flatten().collect();
-    for k in 0..words.len() {
-        let source = words[k..].join(" ");
-        let script = parse(&source);
-        if script.errors {
-            return Some(REASON_UNPARSED);
-        }
-        if let Some(v) = judge_script(&script, &mut St { source: &source, ..remote.clone() }) {
-            return Some(v);
-        }
+    let source = remote_words.iter().filter_map(|w| literal_word(w, st)).collect::<Vec<_>>().join(" ");
+    let script = parse(&source);
+    if script.errors {
+        return Some(REASON_UNPARSED);
     }
-    None
+    judge_script(&script, &mut St { source: &source, ..remote.clone() })
 }
 
 fn judge_command(c: &Command, st: &mut St) -> Reason {
@@ -598,7 +644,8 @@ fn judge_command(c: &Command, st: &mut St) -> Reason {
     words.extend(c.prefix.iter().map(Option::as_ref));
     words.extend(c.indexes.iter().map(Some));
     words.extend(c.arrays.iter().map(Some));
-    words.extend(c.redirects.iter().map(|r| r.target.as_ref()));
+    let redirected = redirect_words(&c.redirects);
+    words.extend(redirected.iter().map(|w| Some(w.as_ref())));
     // An index, or an element `[i]=v` of an array list, is arithmetic: text with code in it is not read.
     // `a['...']=1` stays one word here, where unbash reads an assignment: the whole word is checked.
     let quoted_index = c.name.as_ref().filter(|n| indexed_assignment_word(&n.text));
@@ -632,11 +679,12 @@ fn judge_command(c: &Command, st: &mut St) -> Reason {
             }
         }
     }
+    let own = redirect_feeds(&c.redirects, st);
+    let fed = St { stdin: own.map_or_else(|| st.stdin.clone(), Rc::new), ..st.clone() };
     if name == "ssh" {
-        return judge_ssh(&c.suffix, st, c.redirects.is_empty());
+        return judge_ssh(&c.suffix, &fed, c.redirects.is_empty());
     }
-    let cwd = st.cwd.clone();
-    judge_invocation(name, &c.suffix, st, cwd.as_deref(), false)
+    judge_invocation(name, &c.suffix, &fed, st.cwd.as_deref(), false)
 }
 
 fn shell_fed_by_pipe(n: &Node, st: &St) -> bool {
@@ -646,7 +694,7 @@ fn shell_fed_by_pipe(n: &Node, st: &St) -> bool {
     if !SHELLS.contains(&name) && !SOURCE_COMMANDS.contains(&name) {
         return false;
     }
-    let (index, inline) = shell_operand(&c.suffix, st);
+    let ShellOperand { index, inline, .. } = shell_operand(&c.suffix, st);
     let reads_stdin = !inline && (c.suffix.get(index).is_none() || SOURCE_COMMANDS.contains(&name));
     reads_stdin && mentions_rm(st.root)
 }
@@ -666,19 +714,18 @@ fn judge_branches(bodies: &[Option<&Node>], st: &mut St) -> Reason {
 
 fn judge_node(n: &Node, st: &mut St) -> Reason {
     match n {
-        Node::Statement { command, redirects } => {
-            let targets: Vec<Option<&Word>> = redirects.iter().map(|r| r.target.as_ref()).collect();
-            judge_nested(&targets, st).or_else(|| judge_node(command, st))
-        }
+        Node::Statement { command, redirects } => judge_redirected(redirects, st, |st| judge_node(command, st)),
         Node::Command(c) => judge_command(c, st),
         Node::Pipeline(items) => {
+            let mut stdin = st.stdin.clone();
             for (i, e) in items.iter().enumerate() {
                 if i > 0 && shell_fed_by_pipe(e, st) {
                     return Some(REASON_UNRESOLVED);
                 }
-                if let Some(v) = judge_node(e, &mut st.clone()) {
+                if let Some(v) = judge_node(e, &mut St { stdin: stdin.clone(), ..st.clone() }) {
                     return Some(v);
                 }
+                stdin = Rc::new(vec![output_feed(e, &stdin, st)]);
             }
             None
         }
@@ -691,11 +738,12 @@ fn judge_node(n: &Node, st: &mut St) -> Reason {
             let words: Vec<Option<&Word>> = wordlist.iter().map(Some).collect();
             judge_nested(&words, st).or_else(|| judge_branches(&[Some(body)], st))
         }
-        Node::Case { word, items } => {
+        Node::Case { word, patterns, items } => {
+            let words: Vec<Option<&Word>> = std::iter::once(word).chain(patterns).map(Some).collect();
             let bodies: Vec<Option<&Node>> = items.iter().map(Some).collect();
-            judge_nested(&[Some(word)], st).or_else(|| judge_branches(&bodies, st))
+            judge_nested(&words, st).or_else(|| judge_branches(&bodies, st))
         }
-        Node::Body(b) => judge_branches(&[Some(b)], st),
+        Node::Body { body, redirects } => judge_redirected(redirects, st, |st| judge_branches(&[Some(body)], st)),
         Node::Opaque { pos, end, words, evaluated } => {
             let words: Vec<Option<&Word>> = words.iter().map(Some).collect();
             judge_nested(&words, st)
@@ -718,7 +766,15 @@ pub fn assigns_guard_variable(command: &str) -> bool {
 }
 
 pub fn initial_state<'a>(command: &'a str, scope: Option<&'a Scope<'a>>) -> St<'a> {
-    St { cwd: scope.map(|s| resolve_abs(&s.cwd.to_string_lossy())), tainted: assigns_guard_variable(command), source: command, root: command, scope, arrays: 0 }
+    St { cwd: scope.map(|s| resolve_abs(&s.cwd.to_string_lossy())), tainted: assigns_guard_variable(command), source: command, root: command, scope, arrays: 0, stdin: Rc::default(), fed: Rc::default(), moves: Rc::default(), made: None }
+}
+
+/// `createdByCommand`: the absolute paths `command` sets out to create, wherever its `cd`s take it.
+pub fn created_by_command(command: &str, cwd: &str) -> Vec<String> {
+    let made: Rc<RefCell<Vec<String>>> = Rc::default();
+    let mut st = St { cwd: Some(resolve_abs(cwd)), made: Some(made.clone()), ..initial_state(command, None) };
+    judge_script(&parse(command), &mut st);
+    made.take()
 }
 
 /// `rmGuardRefusal`: refused when the parser finds a danger, or when the floor refuses and the proof fails.

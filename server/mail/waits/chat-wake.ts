@@ -11,12 +11,15 @@
  * person saying it.
  */
 import type { MailWait } from "./store";
+import { internalRequest } from "../../lib/abort-cause";
+import { sharedTurnCeiling } from "../../services/turn-ceiling";
 import { sleep } from "../../lib/unref-sleep";
 
 type ChatRoute = (req: Request, url: URL, pathname: string, method: string) => Response | null | Promise<Response | null>;
 
 const END_GRACE_MS = 20_000;
 export const MAIL_WAKE_KEY_PREFIX = "mail-wait:";
+type Verdict = "done" | "retry" | "gone";
 
 export interface ChatWakeDeps {
   route: ChatRoute;
@@ -33,14 +36,16 @@ export interface ChatWakeDeps {
 /** What a wake needs of its subject: the key it is delivered under, the chat, the words. A wait and a rule action both fit. */
 export type ChatWakeTarget = Pick<MailWait, "id" | "ownerId" | "wakeText">;
 
-export function chatWake(deps: ChatWakeDeps): (wait: ChatWakeTarget) => Promise<"done" | "retry" | "gone"> {
-  return async (wait) => {
+export function chatWake(deps: ChatWakeDeps): (wait: ChatWakeTarget) => Promise<Verdict> {
+  /** Wakes waiting their place under the machine ceiling, and how they ended. The wait stays owed meanwhile. */
+  const inLine = new Map<string, { verdict?: Verdict }>();
+  const send = async (wait: ChatWakeTarget): Promise<Verdict> => {
     const sessionKey = wait.ownerId;
     if (!deps.chatOpen(sessionKey)) return "gone";
     if (deps.isBusy(sessionKey) || deps.providerHeld?.(sessionKey)) return "retry";
     const url = new URL("http://localhost/api/chat");
     const resp = await deps.route(
-      new Request(url, {
+      internalRequest(url, {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-idempotency-key": `${MAIL_WAKE_KEY_PREFIX}${wait.id}` },
         body: JSON.stringify({ sessionKey, messages: [{ role: "user", content: wait.wakeText ?? "" }], cardOutcome: true }),
@@ -74,5 +79,23 @@ export function chatWake(deps: ChatWakeDeps): (wait: ChatWakeTarget) => Promise<
       }
     }
     return "done";
+  };
+  // The sweeps that call this are serial: waiting here would stop every other wake behind it.
+  return async (wait) => {
+    const parked = inLine.get(wait.id);
+    if (parked) {
+      if (!parked.verdict) return "retry";
+      inLine.delete(wait.id);
+      return parked.verdict;
+    }
+    const ceiling = sharedTurnCeiling();
+    if (!ceiling || !deps.chatOpen(wait.ownerId) || deps.isBusy(wait.ownerId) || ceiling.tryAdmit(wait.ownerId)) return send(wait);
+    const entry: { verdict?: Verdict } = {};
+    inLine.set(wait.id, entry);
+    void ceiling.admit(wait.ownerId)
+      .then(() => send(wait))
+      .then((verdict) => { entry.verdict = verdict; })
+      .catch((err) => { inLine.delete(wait.id); deps.log?.(`${wait.id}: ${err instanceof Error ? err.message : String(err)}`); });
+    return "retry";
   };
 }

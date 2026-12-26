@@ -258,11 +258,10 @@ echo "$token" >"$req" 2>/dev/null || exit 0
     # At agent priority (KANBAN-78): the hook fires after EVERY commit of EVERY
     # agent worktree, and a full AST re-extraction at normal priority was one of
     # the loads that made the desktop crawl on 2026-09-06 (four of them at once,
-    # 30 % CPU each). nice everywhere, plus the macOS background QoS (-b) where
-    # it exists.
-    lowprio="nice -n 15"
-    command -v taskpolicy >/dev/null 2>&1 && lowprio="taskpolicy -b $lowprio"
-    $lowprio graphify update "$repo"
+    # 30 % CPU each). nice only, never `taskpolicy -b`: a process born in the
+    # macOS background class can stay half started for seconds on a loaded Mac
+    # (7 s seen), and every program that lists processes waits for it.
+    nice -n 15 graphify update "$repo"
     rc=$?
     if [ "$rc" -eq 0 ]; then
       # Stamp only a successful run: a failed one must not hold off the next.

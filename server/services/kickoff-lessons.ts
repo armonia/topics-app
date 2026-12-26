@@ -44,7 +44,8 @@ export function lessonsBlock(dataDir: string = resolveAppDataDir()): string[] {
   catch { return []; }
   const lines: string[] = [];
   let used = 0;
-  for (const l of raw.split(LINE_BREAKS).map((x) => x.trim()).filter(Boolean)) {
+  const content = raw.split(LINE_BREAKS).map((x) => x.trim()).filter(Boolean);
+  for (const l of content) {
     if (lines.length >= LESSONS_MAX_LINES) break;
     const room = LESSONS_MAX_BYTES - used - 1; // 1 = the newline joining it
     const quoted = cutBytes(LESSONS_LINE_PREFIX + l.slice(0, LESSONS_MAX_LINE_CHARS), room);
@@ -53,5 +54,8 @@ export function lessonsBlock(dataDir: string = resolveAppDataDir()): string[] {
     used += Buffer.byteLength(quoted) + 1;
   }
   if (!lines.length) return [];
-  return [LESSONS_OPEN, LESSONS_NOTE, ...lines, LESSONS_CLOSE];
+  // Said out loud: a silent cut reads as "this is the whole file".
+  const dropped = content.length - lines.length;
+  const cut = dropped > 0 ? [`(${dropped} more ${dropped === 1 ? "line" : "lines"} of ${LESSONS_FILE_NAME} not shown)`] : [];
+  return [LESSONS_OPEN, LESSONS_NOTE, ...lines, ...cut, LESSONS_CLOSE];
 }

@@ -207,13 +207,15 @@ impl<'a> Parser<'a> {
         if !self.enter() {
             return Node::List(Vec::new());
         }
+        let mut patterns = Vec::new();
         let mut items = Vec::new();
         let mut t = self.peek(Ctx::CommandStart);
         while t != Tk::Esac && t != Tk::Eof {
             self.accept(Tk::LParen, Ctx::Normal);
             t = self.peek(Ctx::Normal);
             while t != Tk::RParen && t != Tk::Eof {
-                self.lx.next(Ctx::Normal);
+                // bash expands a pattern before it compares it.
+                patterns.extend(self.lx.next(Ctx::Normal).word);
                 t = self.peek(Ctx::Normal);
             }
             self.accept(Tk::RParen, Ctx::Normal);
@@ -227,7 +229,7 @@ impl<'a> Parser<'a> {
         self.leave();
         self.expect(Tk::Esac, Ctx::CommandStart);
         self.trailing_redirects();
-        Node::Case { word, items }
+        Node::Case { word, patterns, items }
     }
 
     pub(crate) fn test_command(&mut self) -> Node {
@@ -372,10 +374,17 @@ impl<'a> Parser<'a> {
         self.function(body)
     }
 
-    /// A function's trailing redirects apply when it is called: nothing to judge here.
+    /// A function's trailing redirects are expanded, and feed its body, when it is called.
     pub(crate) fn function(&mut self, body: Node) -> Node {
-        self.pending_redirects.clear();
-        Node::Body(Box::new(body))
+        Node::Body { body: Box::new(body), redirects: std::mem::take(&mut self.pending_redirects) }
+    }
+
+    /// The redirects of a coproc: those its pipeline left behind, then those that follow.
+    fn coproc_node(&mut self, body: Node) -> Node {
+        let mut redirects = std::mem::take(&mut self.pending_redirects);
+        self.trailing_redirects();
+        redirects.append(&mut self.pending_redirects);
+        Node::Body { body: Box::new(body), redirects }
     }
 
     pub(crate) fn command_as_body(&mut self) -> Node {
@@ -394,10 +403,7 @@ impl<'a> Parser<'a> {
         let t = self.peek(Ctx::CommandStart);
         if !matches!(t, Tk::Word | Tk::Assignment | Tk::Redirect) {
             let body = self.pipeline().unwrap_or(Node::List(Vec::new()));
-            self.pending_redirects.clear();
-            self.trailing_redirects();
-            self.pending_redirects.clear();
-            return Node::Body(Box::new(body));
+            return self.coproc_node(body);
         }
         let tentative = self.lx.next(Ctx::CommandStart);
         let body = match self.pipeline() {
@@ -415,10 +421,7 @@ impl<'a> Parser<'a> {
             }
             Some(other) => other,
         };
-        self.pending_redirects.clear();
-        self.trailing_redirects();
-        self.pending_redirects.clear();
-        Node::Body(Box::new(body))
+        self.coproc_node(body)
     }
 
 }

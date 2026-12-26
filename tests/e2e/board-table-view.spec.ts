@@ -36,8 +36,8 @@ import { homedir } from "os";
 import { join } from "path";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
-import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 
 hermetic(test);
 
@@ -46,8 +46,8 @@ const STAMP = Date.now();
 const RUN_DIR = `${canonicalTmpRoot()}/e2e-table-${STAMP}`;
 const PATH_A = `${RUN_DIR}/sito-vetrina`;
 const PATH_B = `${RUN_DIR}/app-mobile`;
-const ID_A = boardIdForPath(PATH_A);
-const ID_B = boardIdForPath(PATH_B);
+const ID_A = boardIdFor(PATH_A);
+const ID_B = boardIdFor(PATH_B);
 const MEDIA_DIR = join(homedir(), ".topics", "media", "board-tabella");
 const WIDTHS = [375, 768, 1440, 3440] as const;
 
@@ -65,6 +65,7 @@ const SEEDS: Seed[] = [
 const ids: Record<string, string> = {};
 
 async function createTask(request: Req, seed: Seed): Promise<string> {
+  await ensureBoardProject(request, seed.board);
   const res = await request.post(`${BASE}/api/boards/${seed.board}/tasks`, { data: { text: seed.text, status: seed.status } });
   expect(res.ok(), `POST ${seed.text}`).toBe(true);
   const { id } = (await res.json()) as { id: string };

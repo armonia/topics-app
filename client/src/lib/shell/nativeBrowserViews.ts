@@ -58,7 +58,25 @@ type Invoke = (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
  *  seconds, while an early one costs the page. */
 export const NATIVE_VIEW_MOVE_TIMEOUT_MS = 10_000;
 
+/** A move to another WINDOW waits for a whole app to start there, not for a pane
+ *  to mount. Shorter than the shell's grace for a view nobody claims (60 s). */
+export const NATIVE_VIEW_WINDOW_MOVE_TIMEOUT_MS = 45_000;
+
 const openedViews = new Set<string>();
+
+/** Views that came here from a window that closed, not mounted yet: their tab
+ *  may stay in the background for hours, and the page must be there when it is
+ *  opened (WINDOW-06). */
+const carriedViews = new Set<string>();
+
+export function carryNativeViews(ids: Iterable<string>): void {
+  for (const id of ids) carriedViews.add(id);
+}
+
+/** What the claim heartbeat adds to the mounted ones. */
+export function carriedNativeViews(): ReadonlySet<string> {
+  return carriedViews;
+}
 
 /** One `browser_open` that has left and not answered yet. */
 export interface PendingNativeOpen { readonly id: string }
@@ -100,6 +118,7 @@ function endNativeViewOpen(open: PendingNativeOpen): boolean {
  */
 export function settleNativeViewOpen(open: PendingNativeOpen, invoke: Invoke): boolean {
   if (endNativeViewOpen(open)) {
+    carriedViews.delete(open.id);
     openedViews.add(open.id);
     return true;
   }
@@ -122,6 +141,7 @@ export function isNativeViewOpened(id: string): boolean {
 /** The view is gone (or about to be): forget it, any move it was in, and any
  *  open still in flight for it, which has lost to this close. */
 export function forgetNativeView(id: string): void {
+  carriedViews.delete(id);
   openedViews.delete(id);
   opensInFlight.delete(id);
   const move = pendingMoves.get(id);
@@ -157,7 +177,7 @@ export function beginNativeViewMove(id: string, toAnotherWindow = false): void {
       if (pendingMoves.get(id) !== move) return;
       pendingMoves.delete(id);
       move.parkedClose?.();
-    }, NATIVE_VIEW_MOVE_TIMEOUT_MS),
+    }, toAnotherWindow ? NATIVE_VIEW_WINDOW_MOVE_TIMEOUT_MS : NATIVE_VIEW_MOVE_TIMEOUT_MS),
   };
   pendingMoves.set(id, move);
 }
@@ -256,4 +276,46 @@ export function hideNativeViewsOnPageExit(ids: Iterable<string>, invoke: Invoke)
 export function installHideOnPageExit(heldIds: () => Iterable<string>, invoke: Invoke): void {
   if (typeof window === 'undefined') return;
   window.addEventListener('pagehide', () => hideNativeViewsOnPageExit(heldIds(), invoke));
+}
+
+/**
+ * Who holds each view: every mounted pane, plus the background host of an agent's
+ * card tab (`backgroundPaneHost`). The view is closed by whoever lets go LAST.
+ */
+const viewHolders = new Map<string, number>();
+const holderListeners = new Map<string, Set<(holders: number) => void>>();
+
+function setViewHolders(id: string, holders: number): void {
+  if (holders > 0) viewHolders.set(id, holders);
+  else viewHolders.delete(id);
+  for (const listener of holderListeners.get(id) ?? []) listener(holders);
+}
+
+export function retainNativeView(id: string): void {
+  setViewHolders(id, (viewHolders.get(id) ?? 0) + 1);
+}
+
+/** Returns how many holders are left. */
+export function releaseNativeViewHolder(id: string): number {
+  const left = Math.max(0, (viewHolders.get(id) ?? 1) - 1);
+  setViewHolders(id, left);
+  return left;
+}
+
+export function nativeViewHolders(id: string): number {
+  return viewHolders.get(id) ?? 0;
+}
+
+export function heldNativeViews(): IterableIterator<string> {
+  return viewHolders.keys();
+}
+
+export function onNativeViewHolders(id: string, listener: (holders: number) => void): () => void {
+  let set = holderListeners.get(id);
+  if (!set) { set = new Set(); holderListeners.set(id, set); }
+  set.add(listener);
+  return () => {
+    set.delete(listener);
+    if (set.size === 0) holderListeners.delete(id);
+  };
 }

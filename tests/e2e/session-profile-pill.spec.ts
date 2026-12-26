@@ -17,9 +17,10 @@ import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { unfoldProfile } from "./helpers/profile-panel";
 import type { ProvidersSnapshot, ProviderSnapshotEntry } from "../../shared/types";
+import { videoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
-test.use({ video: "on" });
+test.use({ video: videoIfAllowed("on") });
 
 const at = new Date().toISOString();
 const CLAUDE_CODE_IDS = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-4-5", "claude-opus-4-8"];

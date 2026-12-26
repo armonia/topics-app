@@ -1,0 +1,42 @@
+[
+  {
+    "component": "client/src/components/Chat/PromptRail.tsx",
+    "widths": {
+      "375": "binario-375.jpg",
+      "768": "binario-768.jpg",
+      "1440": "binario-1440.jpg",
+      "3440": "binario-3440.jpg"
+    },
+    "reference": "binario-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/PromptNav.tsx",
+    "widths": {
+      "375": "binario-375.jpg",
+      "768": "binario-768.jpg",
+      "1440": "binario-1440.jpg",
+      "3440": "binario-3440.jpg"
+    },
+    "reference": "binario-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/PromptList.tsx",
+    "widths": {
+      "375": "binario-375.jpg",
+      "768": "binario-768.jpg",
+      "1440": "binario-1440.jpg",
+      "3440": "binario-3440.jpg"
+    },
+    "reference": "binario-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/MessageList.tsx",
+    "widths": {
+      "375": "binario-375.jpg",
+      "768": "binario-768.jpg",
+      "1440": "binario-1440.jpg",
+      "3440": "binario-3440.jpg"
+    },
+    "reference": "binario-before-1440.jpg"
+  }
+]

@@ -4,6 +4,7 @@
  * Minimal `:memory:` schema (same pattern as `task-tab-teardown.test.ts`): the
  * columns that appear here ARE this service's contract.
  * @covers TOPIC-BROWSER-01
+ * @covers TOPIC-BROWSER-06
  */
 import { describe, test, expect, beforeEach } from "bun:test";
 import { Database } from "bun:sqlite";
@@ -98,6 +99,18 @@ describe("purgeTopicBrowserState", () => {
     expect(report.keysDeleted).toHaveLength(1);
     expect(report.contextsReleased).toEqual([]);
     expect(keys()).toEqual([]);
+  });
+
+  test("an archived sub-agent takes its sheet out of the parent's window, and only that one", () => {
+    putWindow("parent", ["parent", "child"]);
+
+    const report = purgeTopicBrowserState(deps(), ["child"]);
+
+    expect(report.contextsReleased).toEqual(["child"]);
+    expect(destroyed).toEqual(["child"]);
+    const row = db.query("SELECT value FROM ui_state WHERE key = ?").get(topicBrowserKeyFor("parent")) as { value: string };
+    expect(JSON.parse(row.value).tabs.map((t: { contextId: string }) => t.contextId)).toEqual(["parent"]);
+    expect(broadcasts.map((m) => m.type)).toEqual(["ui-state:updated", "browser:close-pane"]);
   });
 
   test("several topics in one call, deduplicated", () => {

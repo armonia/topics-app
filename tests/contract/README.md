@@ -15,11 +15,19 @@ TOPICS_CONTRACT_SERVER_CMD='["bun","tests/contract/naive-front.ts"]' bun run tes
   Headers include cookies (every attribute, without the secret), CSP, `Vary` and
   CORS (`headersOf` in `normalize.ts`). Recorded on Linux. A change of behaviour
   in Bun means recording it again and reading the diff.
+- `slices/<id>.ts` + `golden/<id>.json`: the cases of one slice of the port (`s6`,
+  `s7`...), run by `slices.test.ts` on a server of their own. New cases go here,
+  not in `cases.ts`: slices are written in parallel and must not share a file.
+  One slice alone: `TOPICS_CONTRACT_SLICE=s6 bun test ./tests/contract/slices.test.ts`,
+  with `TOPICS_CONTRACT_RECORD=1` to record it. `map.ts` counts both goldens.
 - `boundary.test.ts`: who gets in. Needs a non-loopback IPv4 on the machine;
   `TOPICS_CONTRACT_NO_LAN=1` skips those cases, and then they are not measured.
 - `boundary.test.ts` also pairs a device from the LAN: the server must see its
   real address, whatever is in front.
 - `ws.test.ts`: the app socket and the terminal socket, binary frames included.
+- `roles.test.ts`: one case per role of a paired token (owner, guest, node,
+  screen) and the revocation while a socket is open. The full matrix of the gate
+  is not here but in `tests/gate-table`.
 - `chat.test.ts`: `/api/chat` over SSE, each piece delivered before the model
   sends the next. The model is an endpoint served by the test.
 
@@ -30,7 +38,7 @@ engine, is masked). It needs
 `git`, `node` (PTY bridge) and `ps` on the PATH.
 
 Not covered yet: POST/PATCH/DELETE of most routes, routes with a parameter in the
-path, `Range` requests on media (206), `/ws/browser`, `/ws/voice`, TLS, the tunnel listener, guests. The coverage
+path, `Range` requests on media (206), `/ws/browser`, `/ws/voice`, TLS, the tunnel listener. The coverage
 per slice is the "under contract" column of
 `openspec/changes/server-on-rust/map.md`.
 

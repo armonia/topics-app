@@ -41,7 +41,7 @@ const TAB_SHEET = /<TabSheet\b/;
 const TAB_SHEET_SURFACES = new Set([
   'components/Layout/PaneTabBar.tsx',
   'components/Browser/TopicBrowserWindow.tsx',
-  'components/Layout/StandaloneChatGroup.tsx',
+  'components/Layout/PhoneTitle.tsx',
 ]);
 
 /** Does `code`, the source of `file`, render a menu the rule accepts? */
@@ -243,7 +243,7 @@ describe('right-click surfaces (CTXMENU-01)', () => {
     const planted = [
       { file: 'components/Layout/PaneTabBar.tsx', text: takes },
       { file: 'components/Browser/TopicBrowserWindow.tsx', text: takes },
-      { file: 'components/Layout/StandaloneChatGroup.tsx', text: takes },
+      { file: 'components/Layout/PhoneTitle.tsx', text: takes },
       // Any other file, the file editor's tabs included, needs the cursor menu.
       { file: 'components/Project/EditorTabs.tsx', text: takes },
       { file: 'components/Planted/Elsewhere.tsx', text: takes },
@@ -340,7 +340,8 @@ const OBJECT_FILES: Record<string, string> = {
   'components/Sidebar/DevicesLevel.tsx': 'a device: open, copy its name',
   'components/Sidebar/MachineSecurityMark.tsx': 'a machine row (this computer, a node): its checks, its name',
   'components/Sidebar/AgentsJobsLevel.tsx': 'an agent or a job: open, copy',
-  'components/Automations/AutomationsPane.tsx': 'an automation: open, run',
+  'components/Automations/AutomationItemRow.tsx': 'an automation: open, run',
+  'components/Agents/AgentsPane.tsx': 'an agent: its activity, configure, copy its name and id',
   'components/Features/FeaturesPane.tsx': 'a feature: open, copy',
   'components/Chat/TaskCardStrip.tsx': 'the task of a chat: open task, copy link',
   'components/Chat/SubAgentResultCard.tsx': 'a sub-agent result: open, copy',
@@ -365,8 +366,6 @@ const NOT_AN_OBJECT: Record<string, string> = {
   'components/Chat/FileMentionMenu.tsx#option': 'a file suggestion while typing @',
   'components/Chat/ResumePicker.tsx#option': 'a choice in the resume picker',
   // View switches: a tab of a segmented control is a filter on the pane, not a thing.
-  'components/Agents/AgentDetail.tsx#tab': 'the view switch of the agent detail',
-  'components/Automations/AutomationsPane.tsx#tab': 'the view switch of the automations pane',
   'components/Features/FeaturesPane.tsx#tab': 'the view switch of the features pane',
   'components/Sidebar/InboxPanel.tsx#tab': 'the view switch of the inbox',
 };

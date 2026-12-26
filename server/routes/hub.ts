@@ -22,6 +22,8 @@
  *
  * Guests never get here: `/api/hub` is not in `isGuestAllowedPath`'s allowlist.
  */
+import { senderAllowed } from "../lib/person-identities";
+import { isPersonForOwnSetting, personOnlyBody } from "../lib/person-signature";
 import type { AppContext, RouteHandler } from "../types";
 import { validateWaitingOpen, type WaitingStore } from "../attention/waiting-items";
 import { aggregateProxyUsage, localMidnight, proxyUsageCsv } from "../usage/proxy-usage";
@@ -82,7 +84,15 @@ const FORWARDED_REQUEST_HEADERS = ["content-type", "accept", "last-event-id"];
 // both would describe bytes that are no longer the ones being sent.
 const FORWARDED_RESPONSE_HEADERS = ["content-type"];
 
-export function createHubRouter(ctx: Pick<AppContext, "json">, deps: HubBridgeDeps = {}): RouteHandler {
+/**
+ * The bridged write that holds the weekly caps (`budgetPct`, and `priority`,
+ * which picks the default cap). Matched on either upstream and with a trailing
+ * slash, so no spelling of the path goes round the check.
+ */
+const isCapWrite = (rest: string, method: string): boolean =>
+  method !== "GET" && method !== "HEAD" && rest.replace(/\/+$/, "").toLowerCase() === "project-settings";
+
+export function createHubRouter(ctx: Pick<AppContext, "json" | "db" | "requestIdentity">, deps: HubBridgeDeps = {}): RouteHandler {
   const { json } = ctx;
   const fetchImpl = deps.fetchImpl ?? fetch;
   const hubBase = deps.hubBase ?? (() => upstreamBase("TOPICS_HUB_URL", HUB_DEFAULT_URL));
@@ -186,6 +196,10 @@ export function createHubRouter(ctx: Pick<AppContext, "json">, deps: HubBridgeDe
 
     const clean = safeRest(rest);
     if (clean === null) return json({ error: "invalid path", upstream }, 400);
+    if (isCapWrite(clean, method)) {
+      if (!senderAllowed(ctx.requestIdentity?.(req) ?? null)) return json({ error: "owner only" }, 403);
+      if (!(await isPersonForOwnSetting(req, ctx.db))) return json(personOnlyBody("changing a project's weekly budget"), 403);
+    }
     const base = upstream === "hub" ? hubBase() : swBase();
     if (!base) return json({ error: `${upstream} not available on this server`, upstream }, 503);
 

@@ -39,6 +39,14 @@ describe('Segmented', () => {
     expect(html).toContain('data-testid="seg-dark"');
   });
 
+  test('columns wraps a long list, and the indicator follows onto the second row', () => {
+    const steps = ['none', '5', '10', '20', '30', '40', '50'].map((v) => ({ value: v, label: v }));
+    const html = renderToStaticMarkup(<Segmented value="40" options={steps} onChange={() => {}} ariaLabel="Limit" columns={5} />);
+    expect(html).toContain('repeat(5, minmax(0, 1fr))');
+    expect(html).toContain('translate(0%, 100%)');
+    expect(renderToStaticMarkup(<Segmented value="40" options={steps} onChange={() => {}} ariaLabel="Limit" />)).toContain('translate(500%, 0%)');
+  });
+
   test('left and right move and wrap; up and down are left to the menu', () => {
     expect(segmentTarget('ArrowRight', 0, 3)).toBe(1);
     expect(segmentTarget('ArrowRight', 2, 3)).toBe(0);
@@ -47,6 +55,17 @@ describe('Segmented', () => {
     expect(segmentTarget('ArrowDown', 1, 3)).toBeNull();
     expect(segmentTarget('ArrowUp', 1, 3)).toBeNull();
     expect(segmentTarget('a', 1, 3)).toBeNull();
+  });
+
+  test('nine steps on two lines: right reaches them all, up and down cross the lines and then leave', () => {
+    const walked = [0];
+    for (let i = 0; i < 8; i++) walked.push(segmentTarget('ArrowRight', walked.at(-1)!, 9, 5)!);
+    expect(walked).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(segmentTarget('ArrowDown', 2, 9, 5)).toBe(7);
+    expect(segmentTarget('ArrowDown', 4, 9, 5)).toBe(8);
+    expect(segmentTarget('ArrowDown', 7, 9, 5)).toBeNull();
+    expect(segmentTarget('ArrowUp', 7, 9, 5)).toBe(2);
+    expect(segmentTarget('ArrowUp', 2, 9, 5)).toBeNull();
   });
 
   test('the indicator slides on the shared tokens, no duration written by hand', () => {

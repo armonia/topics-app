@@ -44,9 +44,10 @@ import { createClaudeTerminal, postHook, sessionKeyOf, type ClaudeTerminal } fro
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { seedMessage } from "./helpers/seed-messages";
 import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
-import { projectIdForPath } from "../../shared/board";
 import { taskSubject, terminalSubject, topicSubject } from "../../shared/attention";
 import { VIDEO_ON } from "./video-evidence";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
+import { recordVideoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
@@ -154,7 +155,8 @@ async function buildScene(request: APIRequestContext, root: string): Promise<Sce
   const decided = askPermission(request, sessionKey, toolCallId);
 
   // A card of acme-web in review.
-  const boardId = projectIdForPath(web);
+  const boardId = boardIdFor(web);
+  await ensureBoardProject(request, boardId);
   const created = await request.post(`${E2E_BASE}/api/boards/${boardId}/tasks`, { data: { text: "Sign release builds", status: "review" } });
   expect(created.ok(), await created.text()).toBe(true);
   const cardId = ((await created.json()) as { id: string }).id;
@@ -207,7 +209,7 @@ test.describe("the bell in groups", () => {
   test("phone, 390 px: the same groups in the bottom sheet, the waits of Topics among the hub's", async ({ browser, request }, testInfo) => {
     const ctx = await browser.newContext({
       baseURL: E2E_BASE, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: "dark", locale: "it-IT",
-      recordVideo: { dir: testInfo.outputPath("phone-video"), size: { width: 390, height: 844 } },
+      ...recordVideoIfAllowed({ dir: testInfo.outputPath("phone-video"), size: { width: 390, height: 844 } }),
     });
     const page = await ctx.newPage();
     try {

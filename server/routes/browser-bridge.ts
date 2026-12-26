@@ -45,7 +45,7 @@ import type { BrowserService } from "../browser-service";
 import { dispatchBrowserToolCallByContext, resolveContextIdForTopic } from "../browser-tool-dispatcher";
 import { announceLoginRequest, routeLoginDone } from "./browser-login-request";
 import { makeFocusPaneFlow } from "./browser-bridge-focus";
-import { makeOpenPaneFlow, type OpenPaneFlowOptions } from "./browser-open-pane-flow";
+import { filingChatOf, makeOpenPaneFlow, type OpenPaneFlowOptions } from "./browser-open-pane-flow";
 import { maybeOpenPaneForPageOp } from "./browser-auto-open";
 import { isAgentOwnedTopic } from "../../shared/agent-owned";
 import { BRIDGED_BROWSER_ENDPOINTS } from "../browser-tool-spec";
@@ -499,17 +499,15 @@ export function createBrowserBridgeRouter(
         // guarantees it) so the client mounts/seeds the pane under the SAME id
         // the agent's `browser_*` tools resolve to. Inverted, Playwright drove
         // a phantom while the visible pane stayed on about:blank.
-        // A chat an agent opened (sub-agent, Jarvis channel or cron, dispatched
-        // card) keeps its browser in its own section (10/11): no pane in the
-        // project layout, no forced window. The page loads on its headless
-        // context and the chat marker brings it on screen when Attilio asks.
+        // A chat an agent opened (10/11) gets no pane and no forced window: its
+        // page is filed in a chat window and loads on its headless context.
         if (isAgentOwnedTopic(topic)) {
           return openPaneAnswer({
             contextId: ctxId,
             url,
             projectPath: topic.projectPath ?? null,
             service: browserService,
-            announce: () => {},
+            announce: (u) => broadcastToAll({ type: "browser:file-sheet", contextId: ctxId, url: u, hostTopicId: filingChatOf(topic, deps.browserHostTopicOf) }),
             forceOpen: false,
             surface: "agent",
           });
@@ -520,6 +518,7 @@ export function createBrowserBridgeRouter(
           projectPath: topic.projectPath ?? null,
           service: browserService,
           announce: (u) => broadcastToAll({ type: "browser:navigate", topicId: topic.id, contextId: ctxId, url: u, ...hostField }),
+          ...hostField,
         });
       }
     }
@@ -542,10 +541,10 @@ export function createBrowserBridgeRouter(
       if ((byTopic || bySession) && method === "POST") {
         const body = (await readJSON(req)) as { contextId?: unknown } | null;
         let ctxId = typeof body?.contextId === "string" && body.contextId ? body.contextId : "";
+        const topic: Topic | null = byTopic
+          ? getTopicById(byTopic.id)
+          : bySession ? getTopicBySessionKey(decodeURIComponent(bySession.sessionKey)) : null;
         if (!ctxId) {
-          let topic: Topic | null = null;
-          if (byTopic) topic = getTopicById(byTopic.id);
-          else if (bySession) topic = getTopicBySessionKey(decodeURIComponent(bySession.sessionKey));
           if (topic) {
             ctxId = resolveContextIdForTopic(topic);
           } else if (bySession) {
@@ -554,7 +553,7 @@ export function createBrowserBridgeRouter(
           }
         }
         if (!ctxId) return json({ error: "No browser context resolvable for this session (pass contextId)" }, 404);
-        broadcastToAll({ type: "browser:close-pane", contextId: ctxId });
+        broadcastToAll({ type: "browser:close-pane", contextId: ctxId, closeSheet: true, ...(topic ? { hostTopicId: filingChatOf(topic, deps.browserHostTopicOf) } : {}) });
         if (browserService) {
           try { await browserService.destroyContext(ctxId); } catch { /* no headless context — native-only pane */ }
         }

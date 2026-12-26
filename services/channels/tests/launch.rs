@@ -12,6 +12,24 @@ use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+/// The whole request, body included. The client sends headers and body in two writes: closing with the body still
+/// unread resets the connection, and on Linux the client can lose the answer.
+fn read_request(c: &mut std::net::TcpStream) -> String {
+    let (mut got, mut buf) = (Vec::new(), [0u8; 8192]);
+    loop {
+        let n = c.read(&mut buf).unwrap_or(0);
+        got.extend_from_slice(&buf[..n]);
+        let text = String::from_utf8_lossy(&got).to_string();
+        let whole = text.split_once("\r\n\r\n").is_some_and(|(head, body)| {
+            let want = head.to_lowercase().lines().find_map(|l| l.strip_prefix("content-length:").and_then(|v| v.trim().parse::<usize>().ok())).unwrap_or(0);
+            body.len() >= want
+        });
+        if n == 0 || whole {
+            return text;
+        }
+    }
+}
+
 /// Un Topics finto: risponde con ciò che c'è in `scripts` e `live`, e ricorda ogni richiesta (riga e intestazioni).
 struct FakeTopics {
     base: String,
@@ -32,9 +50,7 @@ impl FakeTopics {
         std::thread::spawn(move || {
             for conn in l.incoming() {
                 let Ok(mut c) = conn else { continue };
-                let mut buf = vec![0u8; 8192];
-                let n = c.read(&mut buf).unwrap_or(0);
-                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let req = read_request(&mut c);
                 sn.lock().unwrap().push(req.clone());
                 let (code, body) = if req.starts_with("GET /api/scripts") {
                     s.lock().unwrap().clone()

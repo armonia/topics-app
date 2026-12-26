@@ -388,7 +388,8 @@ restare com'era. Il principale che prende la lease dopo l'avvio SHALL riprendere
 anticipato (20 s), non al giro dei 5 minuti. Con `TOPICS_QUIET=1` il server SHALL partire, servire
 le API e scrivere il proprio DB, e SHALL NOT avviare niente verso l'esterno: ripresa dei turni,
 sveglie delle chat, dispatcher, card programmate, canali e notifiche, replica, lease, relay e
-tunnel, chiamate ai nodi, a GitHub e ai provider, né le pulizie che scrivono su disco fuori dalla
+tunnel, chiamate ai nodi, a GitHub e ai provider, controllo e reinvio delle mail interrotte a metà
+invio, né le pulizie che scrivono su disco fuori dalla
 propria cartella dati (GC dei worktree e dei checkout delle chat native, spazzate d'avvio dei
 checkout `_scratch` e `node-checks`, la cui radice può venire da `app_settings.worktree_root`,
 potatura dei ref di consegna e di land-carry nei repo dei progetti, giri orfani dell'offload: i

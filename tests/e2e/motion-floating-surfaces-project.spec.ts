@@ -100,7 +100,7 @@ test.describe("The surfaces of a project enter and leave on the same mechanism",
     await ready(page, explorer);
     await openFileMenu(explorer, page);
     const dialog = '[role="dialog"][aria-label="Sposta nel cestino"]';
-    await watch(page, `:has(> ${dialog})`);
+    await watch(page, `:has(> ${dialog}) > :first-child`);
     await page.getByRole("menu").getByRole("menuitem", { name: /Delete|Sposta nel cestino|Elimina/ }).first().click();
     await expect(page.locator(dialog)).toBeVisible();
     await expectEntrance(page, "confirm veil", MODAL_MAX_MS, ["opacity"]);
@@ -155,7 +155,7 @@ test.describe("The surfaces of a project enter and leave on the same mechanism",
     const row = projectRow(page, new RegExp(project!.tmpDir.split("/").pop()!));
     await expect(row).toBeVisible({ timeout: 15_000 });
     await row.click({ button: "right" });
-    await watch(page, '[data-testid="project-share-panel"]');
+    await watch(page, ':has(> [data-testid="project-share-panel"]) > :first-child');
     await page.getByTestId("project-share").click();
     await expect(page.getByTestId("project-share-panel")).toBeVisible();
     await expectEntrance(page, "share veil", MODAL_MAX_MS, ["opacity"]);
@@ -298,6 +298,8 @@ test.describe("The board's lightbox and the task drawer's folds", () => {
     await thumb.click();
     const lightbox = page.getByTestId("preview-lightbox");
     await expect(lightbox).toBeVisible();
+    // It opens stopped and muted (MEDIA-05): the person turns the sound on and plays it.
+    await lightbox.locator("video").evaluate(async (v: HTMLVideoElement) => { v.muted = false; await v.play(); });
     // The clip is really playing, with a frame on screen and its sound on.
     await expect.poll(() => lightbox.locator("video").evaluate((v: HTMLVideoElement) =>
       v.readyState >= 2 && !v.paused && !v.muted && v.currentTime > 0.2), { timeout: 15_000 }).toBe(true);

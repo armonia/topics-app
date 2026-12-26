@@ -7,9 +7,11 @@ import { OUTBOUND_TOOLS } from "./outbound-tools";
 import { COMMAND_TOOLS } from "./command-tools";
 import { SCHEDULE_TOOLS } from "./schedule-tools";
 import { MAIL_TOOLS } from "./mail-read-tools";
+import { BIG_CARD_TOOLS } from "./big-card-tools";
 import { BIND_LOOPBACK_NOTE, runScriptBindNote } from "../../shared/background-work";
 import { SHOW_VIEW_TOOL } from "./view-tools";
 import { PHONE_TEST_TOOL } from "./phone-tools";
+import { CLOSE_STATE_TOOLS } from "./close-state-tools";
 
 /**
  * L'annotazione dei tool che LEGGONO e basta.
@@ -273,7 +275,7 @@ export const TOOLS = [
         bar: { type: "string", description: "Executable acceptance bar: the check that says the work is done (a command or a test). A card without it is flagged incomplete." },
         auto_merge_intent: { type: "string", enum: ["no"], description: "Per-card automatic merge: no = the card stays in review even if the board switch is on. Omit to follow the board. Turning it on (yes) is a person's gesture, not an agent's." },
         allow_duplicate: { type: "boolean", description: "Set true to open the card even though an existing one says the same thing (the board answers 409 with the twin's id otherwise). Only after reading that card and deciding it is a different job." },
-        blocked_by_task_id: { type: "string", description: "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too." },
+        blocked_by_task_id: { type: "string", description: "A future step is a card with this set, not a promise in a comment: this card stays blocked on the board until the one named here is `done` or archived. `blockedByTaskId` is accepted too." },
         requires: { type: "array", items: { type: "string" }, description: "What the card needs from the machine that runs it (MACHINE-20): tokens os:macos|os:linux|os:windows, tool:<name>, secret:<name>. An empty list declares it needs nothing in particular, so the dispatcher stops reading its text for this machine's paths. Omit when unsure." },
       },
       required: ["text"],
@@ -388,6 +390,7 @@ export const TOOLS = [
     },
     annotations: MODIFICA,
   },
+  ...CLOSE_STATE_TOOLS,
   {
     name: "update_task",
     description:
@@ -419,7 +422,7 @@ export const TOOLS = [
             "WITH a delivery (status='review'): the question the PERSON has to answer or the thing they have to see. Leave it out when there is nothing to decide.",
         },
         human_ask_class: HUMAN_ASK_CLASS_SCHEMA,
-        blocked_by_task_id: { type: "string", description: "A FUTURE STEP IS A CARD WITH THIS SET, NEVER A PROMISE IN A COMMENT: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too." },
+        blocked_by_task_id: { type: "string", description: "A future step is a card with this set, not a promise in a comment: this card stays blocked until the one named here is `done` or archived. Empty string clears it. `blockedByTaskId` is accepted too." },
         requires: { type: "array", items: { type: "string" }, description: "What the card needs from the machine that runs it (MACHINE-20): tokens os:macos|os:linux|os:windows, tool:<name>, secret:<name>. An empty list declares it needs nothing in particular, so the dispatcher stops reading its text for this machine's paths. Omit when unsure." },
       },
       required: ["task_id"],
@@ -443,6 +446,22 @@ export const TOOLS = [
     annotations: MODIFICA,
   },
   ...MAIL_TOOLS,
+  ...BIG_CARD_TOOLS,
+  {
+    name: "hand_card_to_person",
+    description:
+      "Use ONLY when the person, in this chat, says they will do a card (or one step of it) themselves (\"questa la faccio io\"). `quote` is their sentence, verbatim: it stays on the card. Without `step` the whole card is theirs and every automation stops, the running agent included; files and branch stay. You cannot give anything back to the AI: that is their gesture on the card.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        task_id: { type: "string", description: "Task id from list_tasks (the 8-character short id works)." },
+        quote: { type: "string", description: "The person's own words, verbatim." },
+        step: { type: "string", enum: ["work", "review", "approval", "conflict"], description: "Only when they named one step." },
+      },
+      required: ["task_id", "quote"],
+    },
+    annotations: MODIFICA,
+  },
   {
     name: "label_task",
     description:
@@ -614,6 +633,11 @@ export const TOOLS = [
                     recommended: {
                       type: "boolean",
                       description: "Mark THE option you'd pick — at most one per question. It renders as a 'consigliato' chip next to the label; it does NOT preselect anything, the human still chooses. Use it whenever you have a view: hiding your recommendation doesn't make the choice freer, it makes it slower.",
+                    },
+                    enable_job_ids: {
+                      type: "array",
+                      items: { type: "string" },
+                      description: "Scheduled job ids (full ids) that picking THIS option switches on. The panel lists each with name, time and recipient before the click; the server switches them on in the person's name, only as they were when you asked (change a job BEFORE asking, never after). The only way to switch on a job you are refused. Never on a 'no' or 'later' option.",
                     },
                     approve_task_ids: {
                       type: "array",

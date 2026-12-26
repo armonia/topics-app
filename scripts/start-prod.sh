@@ -211,6 +211,26 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
+# systemd watchdog (deploy/primary/): the server pings from its event loop, and on
+# a stopped loop systemd sends SIGABRT to THIS process only (KillMode=process). A
+# frozen server cannot answer SIGTERM and still holds the daemon lock, so it is
+# killed here; the detached ai-bridge broker is another process and survives. The
+# unit restarts (Restart=always).
+on_watchdog() {
+  echo "[start-prod] watchdog: the server stopped pinging, killing pid $SERVER_PID"
+  [ -n "$SERVER_PID" ] && kill -KILL "$SERVER_PID" 2>/dev/null
+  SERVER_PID=""
+  exit 70
+}
+trap on_watchdog ABRT
+# Builds, migrations and backoff take longer than the running server's window:
+# wide while no server is up, narrowed again by the server once it is.
+widen_watchdog() {
+  [ -n "${NOTIFY_SOCKET:-}" ] && systemd-notify WATCHDOG_USEC=900000000 2>/dev/null
+  return 0
+}
+widen_watchdog
+
 # Reap watcher stragglers orphaned by a previously SIGKILL'd instance. `launchctl
 # kickstart -k` SIGKILLs this script, bypassing the EXIT trap above, so each
 # restart leaked the background fswatch LOOP SUBSHELLS (reparented to launchd,
@@ -382,6 +402,7 @@ BACKOFF_MAX=30      # tetto del backoff (secondi)
 _backoff_cur=0      # ritardo corrente; 0 = primo giro / nessun boot-failure recente
 
 while [ "$SHUTTING_DOWN" != 1 ]; do
+  widen_watchdog
   # LA CONFIGURAZIONE SI RILEGGE A OGNI AVVIO DEL SERVER, non solo la prima
   # volta. Il 16/09/2026 il proprietario ha aggiunto a ~/.topics-server-env le
   # variabili della posta e di Google; il `source` stava solo sopra questo loop,

@@ -39,6 +39,8 @@ import {
   callBrowserBridge, callCloseBrowserPane, callFocusBrowserTab, callImportChrome, callListBrowserTabs, callOpenBrowserPane, callRequestLogin,
 } from "./browser-pane-tools";
 import { callAskOpenQuestion, callWithdrawOpenQuestion, callCloseGoal, callGetGoal, callSetGoal, callUpdateGoalSteps } from "./goal-tools";
+import { callBigCard } from "./big-card-tools";
+import { callDeclareCloseState } from "./close-state-tools";
 import { callListProcesses, callReadProcessOutput, callRunScript, callStopProcess, callWaitForProcess } from "./process-tools";
 import { callPhoneTest } from "./phone-tools";
 import { callCreateProject, callMoveChat, callMoveToProject, callNewTopic, callOpenProject, callResolveTab, callSwitchTopic } from "./topic-tools";
@@ -46,7 +48,7 @@ import { callListAgents, callReadAgent, callSendToAgent, callSpawnAgent, callSto
 import { callReadChatMessages, callSendChatMessage } from "./chat-tools";
 import {
   callCommentGlobalTask, callCommentTask, callCreateGlobalTask, callCreateTask, callGetGlobalTask, callGetTask,
-  callLabelTask, callListGlobalTasks, callListTasks, callUpdateGlobalTask, callUpdateTask, callWaitForCondition, callWaitForMail, callWaitForPr, callCancelMailWait, callReadMail, callSearchMail,
+  callLabelTask, callListGlobalTasks, callListTasks, callUpdateGlobalTask, callUpdateTask, callWaitForCondition, callHandCardToPerson, callWaitForMail, callWaitForPr, callCancelMailWait, callReadMail, callSearchMail,
 } from "./board-tools";
 import { callReviewTask } from "./review-tools";
 import { callApprovalPrompt, callAskUserQuestion } from "./human-prompt-tools";
@@ -55,6 +57,7 @@ import { callApprovalPrompt, callAskUserQuestion } from "./human-prompt-tools";
 // their import lines: the handlers moved to one module per tool family.
 export * from "./browser-pane-tools";
 export * from "./goal-tools";
+export * from "./close-state-tools";
 export * from "./process-tools";
 export * from "./topic-tools";
 export * from "./agent-tools";
@@ -128,6 +131,8 @@ const DISPATCH_EXCLUDED_TOOLS = new Set([
   "update_goal_steps",
   "ask_open_question",
   "withdraw_open_question",
+  // A card run has its own closing flow (review), and its topic shows no close state.
+  "declare_close_state",
   "list_agents",
   "send_chat_message",
   "new_topic",
@@ -370,12 +375,7 @@ export const TOOL_HANDLERS: Record<
   list_global_tasks: (a, t) => callListGlobalTasks(a, t),
   get_global_task: (a, t) => callGetGlobalTask(a, t),
   create_global_task: (a, t) => callCreateGlobalTask(a, t),
-  update_global_task: (a, t, ctx) =>
-    callUpdateGlobalTask(a, t, fetch, {
-      onProgress: ctx?.onProgress
-        ? (leg) => ctx.onProgress?.(leg, "i check pre-review stanno girando")
-        : undefined,
-    }),
+  update_global_task: (a, t) => callUpdateGlobalTask(a, t),
   comment_global_task: (a, t) => callCommentGlobalTask(a, t),
   get_goal: (a) => callGetGoal(a),
   close_goal: (a, t) => callCloseGoal(a, t as { status?: unknown; summary?: unknown }),
@@ -383,18 +383,12 @@ export const TOOL_HANDLERS: Record<
   update_goal_steps: (a, t) => callUpdateGoalSteps(a, t as { steps?: unknown }),
   ask_open_question: (a, t) => callAskOpenQuestion(a, t as { question?: unknown; images?: unknown; options?: unknown }),
   withdraw_open_question: (a, t) => callWithdrawOpenQuestion(a, t as { id?: unknown }),
-  // `onProgress` come per le domande all'umano, e per lo stesso motivo: una
-  // consegna fa girare i check pre-review, che durano minuti, e un client MCP
-  // che non sente niente dichiara piantata la chiamata.
-  update_task: (a, t, ctx) =>
-    callUpdateTask(a, t, fetch, {
-      onProgress: ctx?.onProgress
-        ? (leg) => ctx.onProgress?.(leg, "i check pre-review stanno girando")
-        : undefined,
-    }),
+  declare_close_state: (a, t) => callDeclareCloseState(a, t as { state?: unknown; reason?: unknown; waits?: unknown }),
+  update_task: (a, t) => callUpdateTask(a, t),
   comment_task: (a, t) => callCommentTask(a, t),
   review_task: (a, t) => callReviewTask(a, t),
   label_task: (a, t) => callLabelTask(a, t),
+  big_card: (a, t) => callBigCard(a, t),
   send_mail: (a, t, ctx) =>
     callSendMail(a, t, fetch, {
       onProgress: ctx?.onProgress
@@ -424,6 +418,7 @@ export const TOOL_HANDLERS: Record<
         : undefined,
     }),
   wait_for_condition: (a, t) => callWaitForCondition(a, t),
+  hand_card_to_person: (a, t) => callHandCardToPerson(a, t),
   wait_for_mail: (a, t) => callWaitForMail(a, t),
   wait_for_pr: (a, t) => callWaitForPr(a, t),
   cancel_mail_wait: (a, t) => callCancelMailWait(a, t),

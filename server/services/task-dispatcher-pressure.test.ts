@@ -26,8 +26,9 @@ import { Database } from "bun:sqlite";
 import { BUDGET_SHARE_DEFAULT, BUDGET_SHARE_MAX, budgetShare, capMode, type MachineBudgetSample } from "../../shared/board";
 import { createTaskService, type TaskService } from "./tasks";
 import { createTaskDispatcher, type DispatcherDeps } from "./task-dispatcher";
-import { currentDispatchBlock, heldResumeBlock, setDispatchBlock } from "./dispatch-block-signal";
+import { currentDispatchBlock, heldResumeBlock, MACHINE_HOT, setDispatchBlock } from "./dispatch-block-signal";
 import { readGlobalCap, type ResourceFloorVerdict } from "./dispatch-capacity";
+import { createHeatCardGate, HEAT_CARD_WAIT_MS } from "./heat-card-gate";
 
 /**
  * A sentence as the floor VERDICT the dispatcher now takes: these tests inject
@@ -410,7 +411,7 @@ describe("the cap by resources: over the budget nothing starts, under it it does
       spend.agentSpend = () => ({ cents24h: 1_200, centsTotal: 1_200, unpricedCostTokens24h: 0, unpricedCostTokensTotal: 0 });
       await h.dispatcher.resume("rh1", "");
       expect(h.task("rh1")!.queueReason).toMatchObject({ kind: "spend_cap" });
-      expect(h.task("rh1")!.dispatchError).toStartWith("Tetto di spesa giornaliero raggiunto");
+      expect(h.task("rh1")!.dispatchError).toStartWith("Tetto di consumo giornaliero raggiunto");
       // Room again: it starts, and the hold's entry goes with the wait.
       const heldText = h.task("rh1")!.dispatchError;
       spend.getSpendCaps = () => ({ perTaskCents: 0, perDayCents: 0 });
@@ -669,5 +670,75 @@ describe("the row round-trips", () => {
     expect(back.mode).toBeUndefined();
     expect(capMode(back)).toBe("count");
     expect(back.budgetShare).toBe(BUDGET_SHARE_MAX);
+  });
+});
+
+// @covers TURN-CEILING-05
+describe("a card held because the computer is hot", () => {
+  it("waits, and «Resume now» starts that card alone", async () => {
+    const h = harness({ machineTurns: { hold: () => false, full: () => false, hot: () => true } });
+    boardOn(h);
+    seedTask(h.db, "hot1");
+    seedTask(h.db, "hot2");
+
+    await h.dispatcher.tick(PID);
+    await flush();
+    expect(h.topicsCreated).toHaveLength(0);
+    expect(currentDispatchBlock()?.reason).toBe(MACHINE_HOT);
+
+    expect(await h.dispatcher.startAnyway(PID, "hot2")).toEqual({ ok: true });
+    await flush();
+    expect(h.topicsCreated).toHaveLength(1);
+    expect(h.task("hot2")!.status).toBe("in_progress");
+    expect(h.task("hot1")!.status).toBe("todo");
+    setDispatchBlock(null);
+  });
+});
+
+// @covers TURN-CEILING-05
+describe("a computer that stays hot does not hold the board for ever", () => {
+  it("after half an hour one card starts, and the next waits for that one to stop", async () => {
+    let at = 1_000_000;
+    const released: string[] = [];
+    const h = harness({ now: () => at, machineTurns: { hold: () => false, full: () => false, hot: () => true, release: (sk) => { released.push(sk); } } });
+    boardOn(h);
+    seedTask(h.db, "wait1");
+    seedTask(h.db, "wait2");
+
+    await h.dispatcher.tick(PID);
+    at += 29 * 60_000;
+    await h.dispatcher.tick(PID);
+    await flush();
+    expect(h.topicsCreated).toHaveLength(0);
+
+    at += 2 * 60_000;
+    await h.dispatcher.tick(PID);
+    await flush();
+    expect(h.topicsCreated).toHaveLength(1);
+    // Its first turn does not wait at the ceiling for the same heat.
+    expect(released).toEqual(["topic:sk1"]);
+
+    at += 60 * 60_000;
+    await h.dispatcher.tick(PID);
+    await flush();
+    expect(h.topicsCreated).toHaveLength(1);
+    setDispatchBlock(null);
+  });
+});
+
+// @covers TURN-CEILING-05
+describe("the one seat past the half hour", () => {
+  it("is not held by a card that another brake keeps here", () => {
+    let at = 0;
+    const gate = createHeatCardGate({ now: () => at, running: () => false });
+    expect(gate.lets("blocked")).toBe(false);
+    expect(gate.lets("free")).toBe(false);
+    at = HEAT_CARD_WAIT_MS;
+    // Asked and never started: it took nothing.
+    expect(gate.lets("blocked")).toBe(true);
+    expect(gate.lets("free")).toBe(true);
+    gate.took("free");
+    expect(gate.has("free")).toBe(true);
+    expect(gate.has("blocked")).toBe(false);
   });
 });

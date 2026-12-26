@@ -149,6 +149,20 @@ export function createTurnEnd(ctx: DispatcherCtx) {
     } catch { /* best-effort */ }
   }
 
+  /**
+   * A card entering review through an agent's PATCH. With a turn open, its end
+   * settles the review. A delivery gated in the background lands after that turn
+   * is gone, so preview and worktree slimming start here. Only a card wearing a
+   * dispatch chip: a chat delivering its own card keeps its worktree.
+   */
+  function onEnterReview(taskId: string): void {
+    if (inFlight.has(taskId)) return;
+    const t = deps.svc.get(taskId)?.task;
+    if (!t || t.status !== "review" || !t.dispatchState) return;
+    providerErrors.delete(taskId);
+    settleReview(taskId);
+  }
+
   /** `afterCommandWait`: called by `pollCommandWaits`, whose wait is over and must not start again. */
   function onTurnEnd(taskId: string, turnMs?: number, turnEnd?: TurnEndInfo, afterCommandWait = false): void {
     recentlyEnded.set(taskId, Date.now());
@@ -176,6 +190,11 @@ export function createTurnEnd(ctx: DispatcherCtx) {
     // who is about to open it anyway.
     const queued = pendingResume.get(taskId) ?? [];
     pendingResume.delete(taskId);
+    // Taken mid-turn (the take cut it): the card stays as it is, with its topic and worktree.
+    if (cur.status === "in_progress" && deps.svc.agentBarred(taskId)) {
+      try { ctx.queue.emit(deps.svc.setDispatchState({ taskId, state: null })); } catch { /* best-effort */ }
+      return;
+    }
     if (queued.length && cur.assignedTopicId) {
       if (cur.status === "review") {
         const answering = reviewChipFor(taskId) === CHIP_NEEDS_INPUT;
@@ -260,6 +279,9 @@ export function createTurnEnd(ctx: DispatcherCtx) {
       settleReview(taskId);
       return;
     }
+    // Delivered, gates still running: the agent was told to stop. The pass moves
+    // the card, a refusal wakes it (`refuseDelivery`). Nothing to nudge or count.
+    if (cur.status === "in_progress" && deps.deliveryInFlight?.(taskId)) return;
     if (cur.status === "in_progress") {
       // Turn ended without reaching review — typically the wall-clock timeout
       // cutting a busy agent mid-work. The conversation is still there: CONTINUE
@@ -580,5 +602,5 @@ export function createTurnEnd(ctx: DispatcherCtx) {
     }
     try { ctx.queue.emit(deps.svc.setDispatchState({ taskId, state: null })); } catch { /* best-effort */ }
   }
-  return { onTurnEnd, settleStrandedReviewChip };
+  return { onTurnEnd, onEnterReview, settleStrandedReviewChip };
 }

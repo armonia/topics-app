@@ -36,7 +36,8 @@ import type { MergedPrIndex } from "./merged-pr-index";
 import { commitWorktreeResidue } from "./worktree-residue";
 import { isTopicsSpawned } from "../lib/ghost-script";
 import { createOnlyCopyGuard } from "./worktree-gc-salvage";
-import { resolveWorktreeGcMode } from "./worktree-gc-mode";
+import { cleanupMode, resolveWorktreeGcMode } from "./worktree-gc-mode";
+import type { WorktreeGcMode } from "../../shared/worktree-settings";
 import { isInsideDir } from "../lib/path-containment";
 import { taskIdleDays, transcriptMtime } from "./worktree-task-idle";
 import { headIsOnBranch, headStatusOfCheckout } from "./worktree-head-status";
@@ -45,9 +46,11 @@ export { taskIdleDays };
 import { defaultRunGit, type GitRunner } from "./own-commits";
 import { resolveGcForeign, resolveWorktreeAbandonDays, resolveWorktreeMaxPerProject, resolveWorktreeQuarantineDays } from "./app-settings";
 import { runRootPass, type RootPassDeps, type RootPassResult, type StoredWorktree } from "./worktree-gc-root-pass";
-import { capPass, foreignPass, listOnlySummary, previewPass, type GcPlan, type GcRow, type GcSettings, type PassesCtx } from "./worktree-gc-passes";
+import { capPass, foreignPass, listOnlySummary, plannedToGo, previewPass, type GcPlan, type GcRow, type GcSettings, type PassesCtx } from "./worktree-gc-passes";
 import { MIN_REMOVAL_AGE_MS, canonicalPath } from "./worktree-root-gc";
 import { createBurstReads } from "./worktree-gc-burst";
+import { createCleanupGate, type CleanupGateOptions } from "./cleanup-gate";
+import { createFailureRest } from "./worktree-gc-failure-rest";
 import { createFolderHolders, type ReadProcesses } from "./worktree-gc-holders";
 import { readProcessCwds } from "../lib/process-cwds";
 
@@ -151,6 +154,12 @@ export interface WorktreeGcDeps {
    * Closure deliberata (nasce dopo: lo stesso schema di previewList).
    */
   listOwnedScripts?: () => Array<{ processId: string; pid: number | null; projectPath: string; source?: string; status: string }>;
+  /** Where the cleanup leaves its reports and the trace of what it removes; absent = nowhere (tests). */
+  reportDir?: string;
+  /** The system's Trash, when it has one (`cleanup-gate.ts`). */
+  trash?: CleanupGateOptions["trash"];
+  /** Tells the person, once, what the cleanup will take from the next round (`cleanup-announce.ts`). */
+  announce?: (paths: string[]) => Promise<unknown>;
   /** The merged pull requests of a branch (tests). Default: asked of GitHub. */
   mergedPrLookup?: MergedPrLookup;
   /** Every merged pull request of a repository, for the leftover branches (tests). Default: asked of GitHub. */
@@ -204,15 +213,32 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
   // resolver when the setting is empty.
   const readSettings = (): GcSettings => {
     if (deps.settings) return deps.settings();
+    // `savedOnly` is the rule that was chosen, also while a round may only list: the preview judges by it.
+    const { mode, chosen, held, firstRound } = deps.reportDir ? cleanupMode(deps.reportDir) : { mode: resolveWorktreeGcMode(), chosen: resolveWorktreeGcMode(), held: null, firstRound: false };
     return {
       abandonDays: resolveWorktreeAbandonDays(), gcForeign: resolveGcForeign(), maxPerProject: resolveWorktreeMaxPerProject(),
-      quarantineDays: resolveWorktreeQuarantineDays(), listOnly: resolveWorktreeGcMode() === "list",
+      quarantineDays: resolveWorktreeQuarantineDays(), listOnly: mode === "list", savedOnly: chosen === "saved", held, firstRound,
     };
   };
   const git: GitRunner = deps.git ?? defaultRunGit;
   const mergedBranches = createMergedBranchReader({ lookup: deps.mergedPrLookup, run: git });
   const leftoverSweep = createLeftoverBranchSweep({ index: deps.mergedPrIndex, run: git, now: deps.now });
   const platform = deps.platform ?? process.platform;
+  const gate = createCleanupGate({
+    road: "gc", db: deps.db, git, readProcesses: deps.readProcesses, reportDir: deps.reportDir, trash: deps.trash,
+    held: () => readSettings().held ?? null,
+    mode: () => { const s = readSettings(); return s.listOnly ? "list" : s.savedOnly ? "saved" : "remove"; },
+  });
+  const gateFolder = (id: string) => {
+    const row = (deps.worktreeStore.list() as GcRow[]).find((w) => w.id === id);
+    const repo = row && repoOf(row);
+    return row && repo ? { id: row.id, path: row.absPath, repo, branch: row.branchName } : null;
+  };
+  const askGate = async (wt: { id: string; absPath: string }, opts?: { preview?: boolean }): Promise<string | null> => {
+    const folder = gateFolder(wt.id);
+    return folder ? gate.unsaved(folder, opts) : opts?.preview || gate.savedOnly() ? "progetto sconosciuto" : null;
+  };
+  const heldOrUnsaved = async (wt: { id: string; absPath: string }) => await holders.heldNow(wt.absPath, wt.id) ?? await askGate(wt);
 
   /**
    * La card com'e' ADESSO, a tutti i client aperti.
@@ -354,22 +380,7 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
    */
   const WORKTREE_PENDING_GRACE_MS = 10 * 60_000;
 
-  /**
-   * Rows whose removal failed MAX_FAILED_PASSES passes running are left alone
-   * for FAILED_PASS_REST_MS, said once in the log, then retried: a node never restarts.
-   */
-  const MAX_FAILED_PASSES = 3;
-  const FAILED_PASS_REST_MS = 6 * 3600_000;
-  const failedPasses = new Map<string, { n: number; lastAt: number }>();
-  const now = deps.now ?? Date.now;
-  /** The row is resting after MAX_FAILED_PASSES failures; a rest that is over clears it. */
-  const resting = (id: string): boolean => {
-    const f = failedPasses.get(id);
-    if (!f || f.n < MAX_FAILED_PASSES) return false;
-    if (now() - f.lastAt < FAILED_PASS_REST_MS) return true;
-    failedPasses.delete(id);
-    return false;
-  };
+  const { resting, withFailureCount } = createFailureRest(deps.now);
 
   async function collectPopulation(opts: { repair?: boolean } = {}): Promise<GcRow[]> {
     const out: GcRow[] = [];
@@ -490,7 +501,10 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
   /** Every removal of this file: the manager asks `heldNow` again inside its queue, where a removal can wait behind an install. */
   const removeRow = (id: string, opts: { deleteBranch?: boolean; includeForeign?: boolean } = {}): Promise<boolean> => {
     const row = (deps.worktreeStore.list() as GcRow[]).find((w) => w.id === id);
-    return deps.worktreeManager.delete(id, { ...opts, ...(row ? { heldNow: () => holders.heldNow(row.absPath, id) } : {}) });
+    // The gate takes the folder itself, after one last look at its files.
+    const folder = gateFolder(id);
+    // `saved` never takes the branch along: it is what the folder is put back from.
+    return deps.worktreeManager.delete(id, { ...opts, ...(gate.savedOnly() ? { deleteBranch: false } : {}), ...(row ? { heldNow: () => heldOrUnsaved(row) } : {}), ...(folder ? { takeFolder: () => gate.remove(folder) } : {}) });
   };
 
   const repoOf = (wt: { projectId: string }): string | null => deps.projectStore.get(wt.projectId)?.path ?? null;
@@ -501,17 +515,6 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
     const repoPath = repoOf(wt);
     if (wt.mode !== "branch" || !repoPath) return true;
     return pinBeforeFree(wt, repoPath, resolveTaskOf(wt.id).taskId ?? `wt-${wt.id}`, git);
-  };
-
-  /** Counts consecutive failed passes per row; a success clears the count. */
-  const tracked = (id: string, ok: boolean): boolean => {
-    if (ok) failedPasses.delete(id);
-    else {
-      const n = (failedPasses.get(id)?.n ?? 0) + 1;
-      failedPasses.set(id, { n, lastAt: now() });
-      if (n === MAX_FAILED_PASSES) console.warn(`[worktree-gc] ${id}: ${n} passes failed in a row, left alone for ${FAILED_PASS_REST_MS / 3600_000} h`);
-    }
-    return ok;
   };
 
   /** The sweep's dependencies over a population, with the real effects. */
@@ -527,8 +530,9 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
       lockedByOthers: (w) => lockedByOthers.has(canonicalPath(w.absPath)),
       // A `spawn_agent` child has a worktree but no card and no terminal: its
       // folder stays while it runs and for 24h after it ended (see `worktree-gc-holders.ts`).
-      liveInside: (w) => holders.seen(w.absPath, w.id),
-      heldNow: (w) => holders.heldNow(w.absPath, w.id),
+      // In `saved` a row without its folder stays: closing it prunes git's memory of every missing folder of the repository.
+      liveInside: (w) => holders.seen(w.absPath, w.id) ?? (settings.savedOnly && !existsSync(w.absPath) ? "cartella assente: la riga resta" : null),
+      heldNow: heldOrUnsaved,
       diskPresent: (absPath) => existsSync(absPath),
       realDirt: (absPath) => worktreeDirtProbe(absPath),
       branchStatus: async (w) => {
@@ -643,7 +647,7 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
       // quando ci abbiamo provato. Stesse tre condizioni di `slimWorktreeOfTask`
       // — che è la funzione stessa, raggiunta via il task del worktree.
       commitResidue,
-      slim: async (wt) => {
+      slim: settings.savedOnly ? undefined : async (wt) => {
         if (qualcosaVivoDentro(wt)) {
           console.log(`[worktree-slim] ${wt.branchName ?? wt.id}: qualcosa gira dentro — slim rimandato`);
           return 0;
@@ -687,20 +691,6 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
     };
   }
 
-  /** Wraps the removing effects so a row that keeps failing is counted, then left alone (see `failedPasses`). */
-  function withFailureCount(d: SweepDeps): SweepDeps {
-    const guard = async (id: string, run: () => Promise<boolean>): Promise<boolean> => {
-      try { return tracked(id, await run()); } catch (err) { tracked(id, false); throw err; }
-    };
-    return {
-      ...d,
-      reap: (id) => guard(id, () => d.reap(id)),
-      freeCheckout: d.freeCheckout ? (id) => guard(id, () => d.freeCheckout!(id)) : undefined,
-      abandon: d.abandon ? (taskId, wt, reason) => guard(wt.id, () => d.abandon!(taskId, wt, reason)) : undefined,
-      unbind: d.unbind ? (taskId, wt, reason, landed) => guard(wt.id, () => d.unbind!(taskId, wt, reason, landed)) : undefined,
-    };
-  }
-
   /** What the root pass needs from this host. */
   const rootPassDeps = (): RootPassDeps => ({
     roots: rootsOf,
@@ -712,26 +702,33 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
     abandonDays: () => readSettings().abandonDays,
     liveInside: (absPath) => holders.seen(absPath, rowIdAt(absPath)),
     heldNow: (absPath) => holders.heldNow(absPath, rowIdAt(absPath)),
+    savedOnly: gate.savedOnly, trash: deps.trash,
     log: (msg) => console.log(msg),
   });
   const canScanRoot = (): boolean => (!!deps.roots || !!deps.worktreeManager.worktreesDir) && !!deps.projectStore.list && !!deps.worktreeStore.create;
 
   /** The pass over the branches with no worktree (`leftover-branches.ts`). */
-  const leftover = (opts?: { listOnly?: boolean }) => leftoverSweep(leftoverRepos({
+  const leftover = (mode: WorktreeGcMode) => leftoverSweep(leftoverRepos({
     db: deps.db, worktrees: deps.worktreeStore.list(), projects: deps.projectStore.list?.() ?? [],
     svc: deps.svc, announce: annuncia,
-  }), opts);
+  }), mode);
 
   // `null` when the pass failed: the `catch` below turns the failure into a result
   // instead of a rejection, so a timer that starts a pass has nothing to handle.
   async function sweepOnce(): Promise<GcRunSummary | null> {
     try {
       const settings = readSettings();
+      gate.begin();
       if (settings.listOnly) {
-        const listed = listOnlySummary(await previewPass(passesCtx));
-        const branches = await leftover({ listOnly: true });
-        for (const b of branches) console.log(`[worktree-gc] list only, would go: branch ${b.branch} of ${b.repoPath} (PR #${b.pr} merged)`);
-        return { ...listed, leftoverBranches: branches.map((b) => b.branch) };
+        const plan = await previewPass(passesCtx);
+        const listed = listOnlySummary(plan);
+        await gate.report(listed.keptReasons);
+        if (settings.firstRound && plan.entries.length > 0) await deps.announce?.(plannedToGo(plan));
+        const branches = (await leftover("list")).map((b) => {
+          console.log(`[worktree-gc] list only, would go: branch ${b.branch} of ${b.repoPath} (PR #${b.pr} merged)`);
+          return b.branch;
+        });
+        return { ...listed, leftoverBranches: branches };
       }
       await holders.refresh();
       // The disk first: register orphans, remove ghosts, prune what git forgot.
@@ -741,7 +738,13 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
       if (root) { const { plan: _plan, ...rest } = root; summary.root = rest; }
       if (settings.gcForeign === "merged") summary.foreignRemoved = await foreignPass(passesCtx);
       summary.capped = await enforceCap();
-      summary.leftoverBranches = (await leftover()).map((b) => b.branch);
+      await gate.report(summary.keptReasons);
+      // Read again: a `list` written while the round ran holds here too.
+      const mode = gate.mode();
+      const branches = (await leftover(mode)).map((b) => b.branch);
+      // Only `remove` deletes a branch; otherwise these are the ones that would go.
+      if (mode === "remove") summary.leftoverBranches = branches;
+      else for (const b of branches) console.log(`[worktree-gc] ${mode}, would go: branch ${b}`);
       return summary;
     } catch (err) {
       console.error("[worktree-gc] sweep failed", err);
@@ -758,6 +761,7 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
     taskOf: resolveTaskOf,
     isInFlight: (taskId) => deps.isInFlight(taskId),
     refreshHolders: () => holders.refresh(),
+    unsavedInPreview: (w) => askGate(w, { preview: true }),
     heldAsRead: (absPath, rowId) => holders.held(absPath, rowId) ?? onlyCopy.refused(rowId),
     liveInside: (absPath) => holders.seen(absPath, rowIdAt(absPath)) !== null,
     busyInside: (wt) => qualcosaVivoDentro(wt),
@@ -778,7 +782,7 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
         const dirt = await worktreeDirtProbe(w.absPath);
         return dirt.ok && dirt.paths.length === 0 && dirt.unregistered !== true; },
       ownIgnored: onlyCopy.keeps,
-      heldNow: (w) => holders.heldNow(w.absPath, w.id),
+      heldNow: heldOrUnsaved,
       remove: (id) => removeRow(id, { deleteBranch: false, includeForeign: true }).then(Boolean),
       log: (msg) => console.log(msg),
     },
@@ -802,7 +806,7 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
       // Asked with the weights, that is by somebody who opened the list: the first read of the pull requests is slow.
       if (!opts.weigh) return plan;
       const projectOf = new Map((deps.projectStore.list?.() ?? []).map((p) => [p.path, p.id]));
-      const branches = (await leftover({ listOnly: true })).map((b) => ({ ...b, projectId: projectOf.get(b.repoPath) ?? null }));
+      const branches = (await leftover("list")).map((b) => ({ ...b, projectId: projectOf.get(b.repoPath) ?? null }));
       return { ...plan, branches };
     } catch (err) {
       console.error("[worktree-gc] preview failed", err);

@@ -115,6 +115,11 @@ async function turnPreloadOff(page: import("@playwright/test").Page) {
  *  serviva durante un riavvio. */
 async function seedStaleShell(page: import("@playwright/test").Page) {
   const cacheName = await swCacheName(page);
+  // The worker takes its copy after the page is open: seeded before that, the marker
+  // would be overwritten by it.
+  await expect
+    .poll(() => page.evaluate(async () => Boolean(await caches.match("/"))), { timeout: 15_000 })
+    .toBe(true);
   await page.evaluate(async ([name, marker]) => {
     const cache = await caches.open(name);
     const html =

@@ -11,8 +11,10 @@ import { markAnswerOwed } from "../lib/owed-answers";
 import { isPlanApprovalAnswer } from "../lib/plan-approval";
 import { decodeCol } from "../../shared/message-blob";
 import { getSavingHold } from "../services/saving-hold";
+import { cleanEnableJobIds, jobsInAnswer, switchNote, type JobSwitchOutcome } from "../lib/chat-job-enable";
 import { approvalComment, approvalsInAnswer, cleanApproveTaskIds, type CardApprovalOutcome } from "../lib/chat-card-approval";
-import { isPersonByInterface, personOnlyBody } from "../lib/person-signature";
+import { isPersonByInterface, personOnlyBody, carriesPersonSignature, isPersonForOwnSetting, isVerifiedPerson } from "../lib/person-signature";
+import { resolveRequestSigner } from "../lib/request-signer";
 import { answersConfirm, isOutboundConfirmationTool, outboundHoldOfSession } from "../lib/outbound-gate";
 
 /** POST /api/chat/tool-response: resume a paused AskUserQuestion / MCP elicitation. */
@@ -44,6 +46,17 @@ export function createToolResponseRoutes(
       return json({ cards: check ? check(sessionKey, ids) : ids.map((taskId) => ({ taskId, verdict: "not_found" })) });
     }
 
+    // The jobs an option switches on, named under it before the click (SCHED-16). The time of the question
+    // is read from its stored call, never from the client.
+    if (method === "GET" && pathname === "/api/chat/askable-jobs") {
+      const sessionKey = url.searchParams.get("sessionKey") ?? "";
+      const toolCallId = url.searchParams.get("toolCallId") ?? "";
+      const ids = cleanEnableJobIds((url.searchParams.get("ids") ?? "").split(","));
+      if (!sessionKey || !toolCallId) return errorResponse(400, "sessionKey and toolCallId required");
+      const asked = storedToolCall(recentActiveRows(ctx, sessionKey, QUESTION_LOOKBACK_ROWS), toolCallId, decodeCol);
+      return json({ jobs: ctx.chatJobs?.look(ids, asked?.startedAt) ?? ids.map((jobId) => ({ jobId, verdict: "not_found" })) });
+    }
+
     // --- Tool response (resume a paused AskUserQuestion / MCP elicitation) ---
     //
     // Companion endpoint to the `onUserInputRequired` callback wired into
@@ -55,6 +68,8 @@ export function createToolResponseRoutes(
     // result. Status transitions waiting_for_input → running; the next
     // `tool_result` from the CLI will flip it to success/error normally.
     if (method === "POST" && pathname === "/api/chat/tool-response") {
+      // A signature covers the body: it is checked before the body is read.
+      if (carriesPersonSignature(req)) await isVerifiedPerson(req, db);
       const body = await readJSON(req);
       const sessionKey = body?.sessionKey;
       const toolCallId = body?.toolCallId;
@@ -228,8 +243,26 @@ export function createToolResponseRoutes(
           // and hand the model an answer to nothing.
           return json({ error: ASK_NOT_CURRENT_LINE, code: "ask_not_current" }, 409);
         }
+        const picked = (response.answers || {}) as Record<string, string>;
+        // A PICK THAT NAMES JOBS SWITCHES THEM ON, in the person's name (SCHED-16). With a key registered the
+        // app is told `person_only` and sends the answer again, signed. An agent's answer is only an answer.
+        const switches = asked && ctx.chatJobs ? jobsInAnswer(asked.args, picked) : [];
+        const own = switches.length > 0 && await isPersonForOwnSetting(req, db);
+        if (switches.length > 0 && !own && isPersonByInterface(req, db)) {
+          return json(personOnlyBody("switching scheduled jobs on"), 403);
+        }
+        const answers = { ...picked };
+        const jobSwitches: JobSwitchOutcome[] = [];
+        if (own) {
+          const author = resolveRequestSigner(req, db).author;
+          for (const s of switches) {
+            const outcomes = ctx.chatJobs!.switchOn(s.jobIds, asked!.startedAt, author);
+            jobSwitches.push(...outcomes);
+            // Under the answer, so the person and the model both read what happened.
+            answers[s.question] = `${picked[s.question]}\n${switchNote(outcomes)}`;
+          }
+        }
         const submittedAt = new Date().toISOString();
-        const answers = (response.answers || {}) as Record<string, string>;
         const normalised = {
           kind: 'questions' as const,
           answers,
@@ -268,7 +301,7 @@ export function createToolResponseRoutes(
           const approve = ctx.approveCardAsPerson;
           if (!asked || !approve || !isPersonByInterface(req, db)) return [];
           const outcomes: CardApprovalOutcome[] = [];
-          for (const a of approvalsInAnswer(asked.args, answers)) {
+          for (const a of approvalsInAnswer(asked.args, picked)) {
             try { outcomes.push(await approve({ taskId: a.taskId, content: approvalComment(a, topic?.name), sessionKey })); }
             catch (err) { outcomes.push({ taskId: a.taskId, outcome: "held", reason: err instanceof Error ? err.message : String(err) }); }
           }
@@ -277,7 +310,7 @@ export function createToolResponseRoutes(
         if (route === 'message') {
           deliverAsMessage(answers);
           const cardApprovals = await approveNamedCards();
-          return json({ ok: true, submittedAt, deliveredAs: 'message', ...(cardApprovals.length ? { cardApprovals } : {}) });
+          return json({ ok: true, submittedAt, deliveredAs: 'message', ...(cardApprovals.length ? { cardApprovals } : {}), ...(jobSwitches.length ? { jobSwitches } : {}) });
         }
         // Unblock the bridge handler → it returns the answers as its tool
         // result → the CLI resumes the turn. Bound to this panel and its
@@ -316,7 +349,7 @@ export function createToolResponseRoutes(
           userResponse: normalised,
         });
         const cardApprovals = await approveNamedCards();
-        return json({ ok: true, submittedAt, ...(cardApprovals.length ? { cardApprovals } : {}) });
+        return json({ ok: true, submittedAt, ...(cardApprovals.length ? { cardApprovals } : {}), ...(jobSwitches.length ? { jobSwitches } : {}) });
       }
 
       // --- Approvazione di un piano ---

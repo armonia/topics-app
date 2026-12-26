@@ -1,6 +1,7 @@
 import { defineConfig } from "@playwright/test";
 import { E2E_BASE } from "./tests/e2e/helpers/test-server";
 import { CHROMIUM_LAUNCH } from "./tests/e2e/helpers/remote-gpu";
+import { recordingAllowed, settleRecording } from "./tests/e2e/helpers/recording";
 import { suiteStorageState } from "./tests/e2e/helpers/tabs-position";
 import { DESKTOP_VIEWPORT, videoAt } from "./tests/e2e/video-evidence";
 import { quarantinedGlobs } from "./scripts/e2e-quarantine";
@@ -111,6 +112,8 @@ const QUARANTINED_SPECS = IS_PR ? quarantinedGlobs() : [];
 //
 // `video: "on"` registra e SALVA una clip anche per i test verdi, che nessuno
 // guarda; "retain-on-failure" tiene solo quelle diagnosticamente utili.
+// It still records every test and deletes the green ones afterwards: on a Mac
+// that recording is what helpers/recording.ts holds back.
 const EVIDENCE = process.env.E2E_EVIDENCE === "1";
 
 // I TRE PEZZI DELL'EVIDENZA SI PAGANO SEPARATAMENTE, perché costano in modo
@@ -207,7 +210,7 @@ if (
   throw new Error(
     "E2E does not run on this Mac: no Chromium here. Commit the spec and read the e2e jobs of the pull request CI " +
       "(the board does it for a delivery: github-ci:e2e), or run it on the Windows PC. " +
-      "A WebKit clip of a gesture is the exception: `--project=webkit`, which launches no Chromium.",
+      "A WebKit clip of a gesture is the exception: `E2E_VIDEO=1` with `--project=webkit`, screen unlocked.",
   );
 }
 
@@ -261,6 +264,11 @@ const VISUAL_PROJECTS = [
     use: { browserName: "chromium" as const, viewport: { width: 1280, height: 800 } },
   },
 ];
+
+// On a Mac outside CI, WebKit records only when asked and only while the screen
+// is unlocked (helpers/recording.ts). Decided here, by the main process: workers
+// find the answer in the environment. `--list` launches nothing.
+if (process.env.TOPICS_E2E_LIST_ONLY !== "1") settleRecording();
 
 export default defineConfig({
   globalSetup: "./tests/e2e/global-setup.ts",
@@ -399,11 +407,15 @@ export default defineConfig({
       ? {
           mode: "on",
           sources: false,
-          screenshots: TRACE_SCREENCAST,
+          // Trace screenshots are a screencast, like the video.
+          screenshots: TRACE_SCREENCAST && recordingAllowed(),
           snapshots: true,
           attachments: traceKeepsAttachments(process.versions.node),
         }
-      : "on-first-retry",
+      : recordingAllowed()
+        ? "on-first-retry"
+        : // A bare "on-first-retry" records screenshots too.
+          { mode: "on-first-retry", screenshots: false, snapshots: true },
     viewport: DESKTOP_VIEWPORT,
     launchOptions: SLOWMO ? { slowMo: 300 } : {},
     permissions: ["clipboard-read", "clipboard-write"],
@@ -695,6 +707,13 @@ export default defineConfig({
         // No hub, or the hub down, leaves no trace: the desktop shell and phone
         // Safari are WebKit, and it is the engine this Mac may film on.
         "**/hub-off.spec.ts",
+        // Unsaved text crosses windows through storage events: the engine of the desktop app has its own.
+        "**/unsaved-text.spec.ts",
+        "**/window-restart.spec.ts",
+        "**/window-elsewhere.spec.ts",
+        // The request leaves at the end of a turn, read from a stream: the desktop
+        // shell reads it with this engine.
+        "**/chat-names.spec.ts",
         // A project a sub-agent made stays in the column: the desktop shell is WebKit.
         "**/sidebar-subagent-project.spec.ts",
         // System > Memories: the page is filmed and shot on the engine the desktop app ships in.
@@ -702,6 +721,9 @@ export default defineConfig({
         // The provisional chat tab of a project window: the clip of the gesture
         // is filmed on the engine the desktop app ships in.
         "**/tab-anteprima.spec.ts",
+        // Every dialog: the focus, the sheet and the popover over the card, on the shell's engine.
+        "**/dialog-shell.spec.ts",
+        "**/dialog-guards.spec.ts",
         // The bell in groups, with the hub's items beside the waits of Topics.
         "**/bell-groups.spec.ts",
         // The Claude proxy's activity in the bell (the hub's Activity page), same reason as the bell.
@@ -720,6 +742,10 @@ export default defineConfig({
         "**/dashboard-consumi.spec.ts",
         // The project row with the hub's state and its menu, same reason as the bell.
         "**/project-row-hub.spec.ts",
+        // The questions chip of a row, a closed project and a tab (OPENQ-11): the engine that ships.
+        "**/questions-badge.spec.ts",
+        // The menus and their levels: hover, placement and the frosted panels are read on the engine that ships.
+        "**/menu-levels.spec.ts",
         // The palette's entries for the hub's places and the board's brake chip, same reason as the bell.
         "**/palette-hub.spec.ts",
         // The Board's origin filters, owner chips and Workflow view, shot on the engine the desktop app ships in.
@@ -802,6 +828,9 @@ export default defineConfig({
         // The tab sheet grows out of its tab: the seam, the shared fill and the
         // levels beside it are painted and focused by the engine that ships.
         "**/tab-sheet.spec.ts",
+        // The title sizes itself to its content inside nested flex boxes and a
+        // container query: the engine of the desktop shell has the last word.
+        "**/window-title.spec.ts",
         "**/drag-preview.spec.ts",
         "**/swap-freeze-ice.spec.ts",
         "**/split-dnd-matrix.spec.ts",
@@ -941,6 +970,9 @@ export default defineConfig({
         // the engine that ships (CHAT-FIELD-01, OPENQ-07).
         "**/composer-field-height.spec.ts",
         "**/queued-answer.spec.ts",
+        // The person's own messages: the jump writes the scroll by hand, and the
+        // two engines settle it differently (CHAT-MYPROMPTS-01).
+        "**/chat-my-messages.spec.ts",
         // The dispatch dashboard panel: the DOM reading runs in both engines, the
         // webkit run also gives the screenshot taken on the engine the app ships in.
         "**/board-dispatch-dashboard.spec.ts",
@@ -963,7 +995,14 @@ export default defineConfig({
         // WebKit kept the time off its title line where Chromium did not.
         "**/sidebar-row-trail.spec.ts",
         "**/pane-unsaved-work.spec.ts",
+        // The line of the work meter is parts placed by fractions of a pixel, twenty at a time: read on the engine that ships.
+        "**/sidebar-work-line.spec.ts",
+        // The folder's drag and drop (TOPIC-FOLDER-02, 02b): WKWebView reads a drop with no `dropEffect` as refused.
+        "**/sidebar-project-folder.spec.ts",
       ],
+      // Only the two drag tests of the folder spec: the rest of it (01*) does not depend on the engine.
+      // A project `grepInvert` replaces the global one, so the PR tier repeats `@nightly`.
+      grepInvert: IS_PR ? [/@nightly/, /TOPIC-FOLDER-01/] : /TOPIC-FOLDER-01/,
       use: {
         browserName: "webkit",
         /* I permessi del `use` globale sono quelli della clipboard, e WebKit non

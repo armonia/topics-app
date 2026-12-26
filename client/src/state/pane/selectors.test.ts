@@ -140,6 +140,8 @@ describe("Spazi: filterVisiblePaneIds / selectVisiblePaneIds (the visiblePanels 
 
   test("a user space shows only its members, preserving order", () => {
     expect(filterVisiblePaneIds(order, panes, spaces, "space:a")).toEqual(["chat:a"]);
+    // A group whose window is not here is drawn in the main one.
+    expect(filterVisiblePaneIds(order, panes, spaces, "space:default", () => "space:default")).toEqual(order);
   });
 
   test("selectVisiblePaneIds reads group:default through the store's active space", () => {

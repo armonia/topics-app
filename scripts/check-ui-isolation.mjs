@@ -42,6 +42,8 @@ const PACKAGES = new Set(["react", "react/jsx-runtime", "lucide-react", "clsx"])
 const PURE_MODULES = new Set([
   "client/src/lib/selectionStyles.ts",
   "client/src/lib/attentionSurfaces.ts",
+  "client/src/lib/popoverStyles.ts",
+  "client/src/lib/statusVisual.ts",
   "client/src/components/Shared/Segmented.tsx",
   "client/src/components/Shared/controlKeys.ts",
 ]);

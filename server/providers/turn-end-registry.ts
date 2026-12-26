@@ -54,6 +54,16 @@ export function recordTurnEnd(sessionKey: string, info: TurnEndInfo): void {
 }
 
 /**
+ * For the engine, after its loop returned: whoever finalized the turn inside
+ * `onDone` may know more than the loop does (an `end_turn` with no text and no
+ * tool is recorded as an error), so an end already there for this turn stays.
+ */
+export function recordUnlessDeposited(sessionKey: string, info: TurnEndInfo): void {
+  if (info.turnId && lastTurnEnd.get(sessionKey)?.info.turnId === info.turnId) return;
+  recordTurnEnd(sessionKey, info);
+}
+
+/**
  * Who opened the turn. `byPerson`: a message a person typed, not one the
  * machine produced (a wake, a resume, a goal nudge, a turn the server sends
  * itself). `key`: the send's own key (`clientMessageId`), when it carried one.

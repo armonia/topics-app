@@ -33,11 +33,11 @@ fn is_delegation(name: &str) -> bool {
 }
 
 /// `delegationNudgeText`.
-pub fn nudge_text(inline_calls: u64, context_k: u64) -> String {
+pub fn nudge_text(inline_calls: u64) -> String {
     format!(
-        "Topics: {inline_calls} tool calls in a row in this context (now ~{context_k}k tokens) without a sub-agent. \
-If what follows is more exploring, reading or running, hand it to `mcp__topics__spawn_agent` with a self-contained mandate and ask for paths, line ranges and exit codes back. \
-Waiting on CI and driving the browser are work too, not a last step: hand them over as well. Carry on here only for the one edit that needs the whole picture."
+        "Topics: {inline_calls} tool calls in a row in this context without a sub-agent. \
+If what follows is a long stretch of exploring, reading, running, waiting on CI or driving the browser, consider handing it to `mcp__topics__spawn_agent` with a self-contained mandate, asking for paths, line ranges and exit codes back. \
+If it is nearly done, or needs the whole picture, carry on here."
     )
 }
 
@@ -84,7 +84,7 @@ impl Tracker {
         }
         self.next = self.inline + EVERY_INLINE_CALLS;
         // `Math.round(tokens / 1000)`: half rounds up, as for any positive number in JS.
-        Some(nudge_text(self.inline, (context_tokens as f64 / 1000.0).round() as u64))
+        Some(nudge_text(self.inline))
     }
 }
 
@@ -112,7 +112,7 @@ mod tests {
         assert_eq!(t.observe(&["read_file"], 10), None);
         assert_eq!(t.state(), json!({"inline":25,"next":30}));
         let mut t = Tracker::from_spec(&json!({"delegation":{"inline":24,"next":25}})).unwrap();
-        assert_eq!(t.observe(&["read_file"], 150_500), Some(nudge_text(25, 151)));
+        assert_eq!(t.observe(&["read_file"], 150_500), Some(nudge_text(25)));
         assert_eq!(t.state(), json!({"inline":25,"next":50}));
         assert_eq!(t.observe(&["read_file", "spawn_agent"], 200_000), None);
         assert_eq!(t.state(), json!({"inline":0,"next":25}));

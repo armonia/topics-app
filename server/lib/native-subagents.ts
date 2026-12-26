@@ -21,14 +21,13 @@
  * and then retires; a native one is already `retired` when its turn ends: it
  * holds no slot, and `send_to_agent` sends it the next turn.
  */
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { getDatabase } from "../db";
 import { childPolicyPin, effectivePolicyForTopic, legacyAutonomyForPolicy } from "./permission-policy";
 import type { StoredMessage, Topic } from "../types";
 import type { SubAgentOutcome } from "./subagent-result";
 import { cancelled, type TurnEndInfo } from "../providers/stop-reason";
-import { claimTurnReport, endedNativeChildren, getSubagent, getSubagentBySessionKey, insertSubagent, isAdoptedSubagent, isSubagentEngaged, lastReportedTurnStatus, lastUnreportedTurn, moveSubagentToEngine, recordTurnStarted, runningSubagents, setSubagentState, subagentRuntimeReason, SUBAGENT_RESUME_WINDOW_MS, turnWasReported, type SubagentRow } from "./subagent-store";
+import { loadWaitOf } from "./load-wait";
+import { claimTurnReport, endedNativeChildren, getSubagent, getSubagentBySessionKey, insertSubagent, isAdoptedSubagent, isSubagentEngaged, lastReportedTurnStatus, lastUnreportedTurn, moveSubagentToEngine, recordTurnStarted, runningSubagents, setSubagentState, subagentRuntimeReason, SUBAGENT_RESUME_WINDOW_MS, turnWasReported, type SubagentRow, queuedPromptOf, setQueuedPrompt } from "./subagent-store";
 import { migratedChildPromptFor } from "./subagent-migration";
 import { childPhase, cliChildPhaseNow, noteChildSeeded, reportNativeChildTurn, setChildPhase, subagentWakeOwed } from "./subagent-runtime";
 import { onTurnEnd, onTurnStart, type TurnStartMeta } from "../providers/turn-end-registry";
@@ -38,7 +37,9 @@ import { isSqliteBusy, writeWhenFree } from "./sqlite-busy";
 import { engineToolsOfProfile } from "./subagent-tool-policy";
 import { sleep } from "./unref-sleep";
 import { recordChildTurnUsage, spendCapVerdict } from "./native-subagent-spend";
+import { sendInLine } from "./native-subagent-line";
 import { newestClaudeId } from "../providers/native/model-catalog";
+import { nativeChildPlace, outsideCwdPreamble, placeableUnderKnownProject } from "./subagent-place";
 
 type ChatRoute = (req: Request, url: URL, pathname: string, method: string) => Response | null | Promise<Response | null>;
 
@@ -102,7 +103,7 @@ export function nativeSubagentsAvailable(): boolean {
   try { return deps.engineReady(); } catch { return false; }
 }
 
-export { engineToolsOfProfile };
+export { engineToolsOfProfile, nativeChildPlace, outsideCwdPreamble, placeableUnderKnownProject };
 
 /**
  * What a child takes from its profile and its model on the engine: the
@@ -140,98 +141,6 @@ export function engineModelOf(model: string | null): string | null {
   return m[2] && (m[1] === "opus" || m[1] === "sonnet") ? `${id}[1m]` : id;
 }
 
-/**
- * A folder a native child may call home: a project Topics knows, a folder
- * inside one, or a git worktree checked out from one. The first two are
- * already inside the file routes; a worktree is the same repository in another
- * checkout. Anything else (`~/Projects`, `~`, `/tmp`) stays out, and its child
- * on the CLI: that is the fence `nativeChildPlace` keeps.
- *
- * Before this only an exact project path passed, and the agents' children went
- * to the CLI in their worktrees: a third of the week's spawns (08/11), all in
- * repositories Topics knew.
- */
-export function placeableUnderKnownProject(
-  dir: string,
-  isProject: (path: string) => boolean,
-  gitCommonDir: (dir: string) => string | null = readGitCommonDir,
-): boolean {
-  if (!isAbsolute(dir)) return false;
-  const abs = resolve(dir);
-  for (let cur = abs; ;) {
-    if (isProject(cur)) return true;
-    const up = dirname(cur);
-    if (up === cur) break;
-    cur = up;
-  }
-  const common = gitCommonDir(abs);
-  return !!common && basename(common) === ".git" && isProject(dirname(common));
-}
-
-/**
- * The repository's shared `.git` of a checkout (absolute), or null. Read from
- * the files git itself writes, no process: a worktree's `.git` is a file that
- * names its folder under the repository (`gitdir: …/.git/worktrees/<name>`),
- * and that folder's `commondir` names the shared `.git`. A spawn of `git` here
- * would block the server on every `spawn_agent`.
- */
-function readGitCommonDir(dir: string): string | null {
-  try {
-    for (let cur = dir; ;) {
-      const dotGit = join(cur, ".git");
-      if (existsSync(dotGit)) {
-        if (statSync(dotGit).isDirectory()) return dotGit;
-        const m = /^gitdir:\s*(.+)$/m.exec(readFileSync(dotGit, "utf8"));
-        if (!m) return null;
-        const gitDir = resolve(cur, m[1]!.trim());
-        const common = join(gitDir, "commondir");
-        return existsSync(common) ? resolve(gitDir, readFileSync(common, "utf8").trim()) : gitDir;
-      }
-      const up = dirname(cur);
-      if (up === cur) return null;
-      cur = up;
-    }
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Where a native child lives: its chat's project (and worktree). The engine
- * works in the chat's project, not in any folder, and a `projectPath` widens
- * the file routes to that folder: so a `cwd` that is not a known project, a
- * folder inside one or a worktree of one (`knownProject`, built on
- * `placeableUnderKnownProject`) never becomes a native child's project.
- *
- * Such a child still runs on the engine (15/11: 58 children in two weeks went
- * to a Claude CLI nobody asked for, ~300 MB each, only because the parent
- * named a folder like `~/Projects` or a docs subfolder): it stands where its
- * parent stands, or in no project, and `outsideCwd` tells it which folder the
- * parent meant, to be reached with absolute paths.
- */
-export function nativeChildPlace(input: {
-  explicitCwd: string | null;
-  parentTopic: Pick<Topic, "projectPath" | "worktreeId"> | null;
-  parentCwd: string | null;
-  knownProject: (path: string) => boolean;
-}): { ok: true; projectPath: string | null; worktreeId: string | null; outsideCwd?: string } {
-  const { explicitCwd, parentTopic, parentCwd, knownProject } = input;
-  const parentPlace = parentTopic
-    ? { projectPath: parentTopic.projectPath ?? null, worktreeId: parentTopic.worktreeId ?? null }
-    : parentCwd && knownProject(parentCwd) ? { projectPath: parentCwd, worktreeId: null } : { projectPath: null, worktreeId: null };
-  if (explicitCwd) {
-    if (explicitCwd === parentTopic?.projectPath || knownProject(explicitCwd)) return { ok: true, projectPath: explicitCwd, worktreeId: null };
-    return { ok: true, ...parentPlace, outsideCwd: explicitCwd };
-  }
-  if (!parentTopic && parentCwd && !knownProject(parentCwd)) return { ok: true, ...parentPlace, outsideCwd: parentCwd };
-  return { ok: true, ...parentPlace };
-}
-
-/** The line a child placed outside its folder reads before its task. */
-export function outsideCwdPreamble(cwd: string): string {
-  return `Your parent asked you to work in ${cwd}. That folder is not a Topics project, so it is not your workspace: reach it with absolute paths, and \`cd ${cwd}\` at the start of each bash command.\n\n`;
-}
-
 export type ChildRuntime =
   | { ok: true; runtime: "topics"; place: { projectPath: string | null; worktreeId: string | null; outsideCwd?: string } }
   | { ok: true; runtime: "claude-code"; note: string | null }
@@ -261,6 +170,8 @@ export function childRuntimeFor(asked: unknown, place: () => ReturnType<typeof n
 
 /** Children whose turn this process is sending (`send_to_agent`, the spawn): a second send is refused. */
 const driving = new Set<string>();
+/** Children whose task waits its place: no turn of theirs is open yet. */
+const taskInLine = new Set<string>();
 /** The key each driven turn carries in its request (`clientMessageId`): only that turn is the driven one. */
 const drivenKeys = new Map<string, string>();
 /** Driven keys whose turn the chat route opened: a route that answered without one sent nothing. */
@@ -422,6 +333,8 @@ export async function moveCliChildToEngine(row: SubagentRow, input: string, from
 export async function sendToNativeChild(row: SubagentRow, input: string): Promise<{ ok: true; resumed: boolean } | { ok: false; status: number; error: string }> {
   if (!deps) return { ok: false, status: 503, error: "native sub-agents are not wired" };
   if (!row.sessionKey) return { ok: false, status: 410, error: `sub-agent "${row.name}" has no chat` };
+  const waiting = loadWaitOf(row.sessionKey);
+  if (waiting) return { ok: false, status: 409, error: `sub-agent "${row.name}" is ${waiting}` };
   // A report still on its way is the same answer: the result arrives by itself.
   if (driving.has(row.id) || deps.isBusy(row.sessionKey) || reportChains.has(row.id)) {
     return { ok: false, status: 409, error: `sub-agent "${row.name}" is still working on its turn: its result will arrive by itself` };
@@ -603,6 +516,8 @@ export function nativeTurnOutcome(input: {
   return { status: "failed", partial: true, text, reason: { code: "api-error", detail: input.end.detail ? `${input.end.end}: ${input.end.detail}` : input.end.end } };
 }
 
+type DriveOpts = { refusalIsResult: boolean; retryBusy?: boolean };
+
 type RouteAnswer = { ok: true } | { ok: false; status: number; error: string };
 
 /**
@@ -633,14 +548,14 @@ function watchSpend(id: string): () => void {
   return () => clearInterval(timer);
 }
 
-function driveTurn(id: string, text: string, opts: { refusalIsResult: boolean }): Promise<RouteAnswer> {
+function driveTurn(id: string, text: string, opts: DriveOpts): Promise<RouteAnswer> {
   let answered!: (a: RouteAnswer) => void;
   const answer = new Promise<RouteAnswer>((r) => { answered = r; });
   void runDrivenTurn(id, text, opts, answered);
   return answer;
 }
 
-async function runDrivenTurn(id: string, text: string, opts: { refusalIsResult: boolean }, answered: (a: RouteAnswer) => void): Promise<void> {
+async function runDrivenTurn(id: string, text: string, opts: DriveOpts, answered: (a: RouteAnswer) => void): Promise<void> {
   const d = deps;
   const db = getDatabase();
   const row0 = getSubagent(db, id);
@@ -656,6 +571,9 @@ async function runDrivenTurn(id: string, text: string, opts: { refusalIsResult: 
   noteChildSeeded(id, { working: true });
   let routeError: string | null = null;
   let status = 0;
+  let refusalIsResult = opts.refusalIsResult;
+  setQueuedPrompt(db, id, text); // until the chat opens the turn: a restart sends it again
+  if (opts.retryBusy) taskInLine.add(id);
   capHits.delete(id);
   const stopWatching = watchSpend(id);
   try {
@@ -663,14 +581,17 @@ async function runDrivenTurn(id: string, text: string, opts: { refusalIsResult: 
     const pre = spendCapVerdict(db, sessionKey);
     if (pre.over) throw new Error(pre.detail);
     const url = new URL("http://localhost/api/chat");
-    const resp = await d.route(
-      internalRequest(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
+    // Whoever sent the message is answered as soon as the task has to wait: a later refusal is the turn's result.
+    const resp = await sendInLine({
+      sessionKey, parentSessionKey: row0.parentSessionKey, retryBusy: opts.retryBusy,
+      isBusy: d.isBusy, pollMs: d.waitPollMs,
+      onQueued: () => { taskInLine.add(id); answered({ ok: true }); refusalIsResult = true; },
+      stopped: () => getSubagent(db, id)?.state === "stopped",
+      send: () => d.route(internalRequest(url, {
+        method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sessionKey, messages: [{ role: "user", content: text }], clientMessageId: key }),
-      }),
-      url, "/api/chat", "POST",
-    );
+      }), url, "/api/chat", "POST"),
+    });
     status = resp?.status ?? 0;
     if (!resp?.ok) {
       const body = resp ? await resp.json().catch(() => null) as { error?: unknown } | null : null;
@@ -693,8 +614,9 @@ async function runDrivenTurn(id: string, text: string, opts: { refusalIsResult: 
   } catch (err) {
     routeError = err instanceof Error ? err.message : String(err);
   }
+  setQueuedPrompt(db, id, null); // answered, well or badly: nothing left to send again
   try {
-    if (routeError && !opts.refusalIsResult) {
+    if (routeError && !refusalIsResult) {
       // Nothing was sent: the parent hears it from its own call, and the child
       // goes back to how it was, unless another turn holds its chat now.
       answered({ ok: false, status: status >= 400 ? status : 502, error: routeError });
@@ -726,6 +648,7 @@ async function runDrivenTurn(id: string, text: string, opts: { refusalIsResult: 
     // Never left behind: an id stuck here refused every later send with a 409.
     stopWatching();
     driving.delete(id);
+    taskInLine.delete(id);
     drivenKeys.delete(id);
     startedKeys.delete(key);
   }
@@ -1038,7 +961,9 @@ function onNativeChildChatTurnStart(sessionKey: string, turnId: string, meta: Tu
   const row = getSubagentBySessionKey(db, sessionKey);
   if (!row || row.runtime !== "topics") return;
   const driven = driving.has(row.id) && meta.key != null && meta.key === drivenKeys.get(row.id);
-  if (driven) startedKeys.add(meta.key!);
+  // The task is still in line: whatever else opens on the chat is not its turn, and reports nothing.
+  if (!driven && taskInLine.has(row.id)) return;
+  if (driven) { startedKeys.add(meta.key!); taskInLine.delete(row.id); setQueuedPrompt(db, row.id, null); }
   openTurn.set(row.id, { turnId, driven });
   recordTurnStarted(db, row.id, turnId);
   if (row.state === "stopped") {
@@ -1156,6 +1081,12 @@ export async function adoptNativeChildrenAtBoot(opts: { waitMs?: number; pollMs?
   for (const row of rows) adopting.add(row.id);
   await Promise.all(rows.map(async (row) => {
     const sessionKey = row.sessionKey!;
+    // Its task never opened a turn (in line at the machine ceiling): it is sent again.
+    const queued = queuedPromptOf(db, row.id);
+    if (queued != null) {
+      if (adopting.delete(row.id)) await driveTurn(row.id, queued, { refusalIsResult: true, retryBusy: true });
+      return;
+    }
     // Only a turn its parent never heard of can be at work after a restart.
     // One that reported and waits on its own work is drawn waiting from the
     // first look, not `working` for the adoption's minute and beyond.
@@ -1241,6 +1172,7 @@ export function readNativeChildOutput(row: SubagentRow, since: number): { events
 /** @internal Test seam: forget what this process drives. */
 export function _resetNativeSubagents(): void {
   driving.clear();
+  taskInLine.clear();
   drivenKeys.clear();
   startedKeys.clear();
   removedEngineTurns.clear();

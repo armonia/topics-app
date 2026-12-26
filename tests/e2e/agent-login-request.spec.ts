@@ -3,13 +3,14 @@ import { goToApp } from "./helpers";
 import { E2E_BASE, daemonAuthHeaders } from "./helpers/test-server";
 import { createTopic, deleteTopic, waitForTopicVisible, closeAllBrowserContexts } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
+import { videoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
 
 // request_login on a 1440 px window: the login tab opens, the topic pops out
 // into a detached window above the main one, and the history gets a notice
 // that links to the topic. The clip is the proof of the window appearing.
-test.use({ viewport: { width: 1440, height: 900 }, video: { mode: "on", size: { width: 1440, height: 900 } } });
+test.use({ viewport: { width: 1440, height: 900 }, video: videoIfAllowed({ mode: "on", size: { width: 1440, height: 900 } }) });
 
 test("request_login raises a detached window and records a linked notice", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "BROWSER-LOGIN-01" });

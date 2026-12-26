@@ -1,7 +1,7 @@
 import type { ComponentType } from 'react';
 import {
-  Brain, ChevronsDownUp, Cpu, Download, FolderOpen, Gauge, GitBranch, Globe, HelpCircle, History, Info, PenLine,
-  Plug, RotateCcw, Settings2, ShieldCheck, Target, Trash2, Wallet, Zap,
+  BarChart3, Brain, ChevronsDownUp, Cpu, Download, FolderOpen, Gauge, GitBranch, Globe, HelpCircle, History, Info, PenLine,
+  Plug, RotateCcw, Settings2, ShieldCheck, Target, Trash2, Zap,
 } from 'lucide-react';
 import { forkModeFor } from '../../../../shared/chat-fork';
 
@@ -62,7 +62,7 @@ export const SLASH_COMMANDS: readonly SlashCommandEntry[] = [
   { cmd: '/context', descriptionKey: 'chat.slash.context.description', icon: Gauge, kind: 'control', opensKey: 'chat.slash.opens.context' },
   { cmd: '/permissions', descriptionKey: 'chat.slash.permissions.description', icon: ShieldCheck, kind: 'control', opensKey: 'chat.slash.opens.autonomy' },
   { cmd: '/fast', descriptionKey: 'chat.slash.fast.description', icon: Zap, kind: 'control', opensKey: 'chat.slash.opens.fast', onlyOn: ['claude-code', 'claude-code-team'] },
-  { cmd: '/usage', descriptionKey: 'chat.slash.usage.description', icon: Wallet, kind: 'control', opensKey: 'chat.slash.opens.providers' },
+  { cmd: '/usage', descriptionKey: 'chat.slash.usage.description', icon: BarChart3, kind: 'control', opensKey: 'chat.slash.opens.providers' },
   { cmd: '/mcp', descriptionKey: 'chat.slash.mcp.description', icon: Plug, kind: 'control', opensKey: 'chat.slash.opens.tools' },
   { cmd: '/config', descriptionKey: 'chat.slash.config.description', icon: Settings2, kind: 'control', opensKey: 'chat.slash.opens.userMenu' },
   // Compaction already existed and the app draws its outcome (the «context

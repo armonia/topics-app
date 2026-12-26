@@ -43,7 +43,8 @@ import { POINTER } from "./ui-app/walk-runner.mjs";
 
 const ENTRY = arg("entry") ?? "orbit";
 const DIST = arg("dist") ?? "dist-ui";
-const VIDEO = arg("video") ? resolve(arg("video")) : undefined;
+// Not while a Mac's screen is locked: tests/e2e/helpers/recording.ts.
+const VIDEO = arg("video") && (process.platform !== "darwin" || (await import("../tests/e2e/helpers/recording.ts")).settleRecording(true, false)) ? resolve(arg("video")) : undefined;
 const SHOTS = arg("shots") ? resolve(arg("shots")) : undefined;
 const ONLY = arg("only")?.split(",");
 const IDS = ["p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8", "p9"];

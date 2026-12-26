@@ -11,6 +11,7 @@ import { upgradeWebSocket } from "../lib/ws-upgrade";
 import { isThisMachine, openInDesktopApp } from "../lib/desktop-handoff";
 import { OPEN_IN_APP_PATH } from "../../shared/desktop-handoff";
 import { isViaTunnel } from "../lib/tunnel";
+import { peerAddress } from "../lib/front-channel";
 import { VOICE_BRIDGE_PATH } from "../services/voice-call/bridge";
 import { currentRouteFault, applyRouteFault } from "../lib/route-fault";
 import type { WSData } from "../types";
@@ -123,7 +124,7 @@ export function createFrontDoor(scope: AfterHttp) {
 
       // Asked here and not in a router: it needs the peer address of the connection.
       if (pathname === OPEN_IN_APP_PATH && method === "POST") {
-        const fromThisMachine = !isViaTunnel(req) && isThisMachine(server.requestIP(req)?.address ?? null);
+        const fromThisMachine = !isViaTunnel(req) && isThisMachine(peerAddress(server, req));
         return openInDesktopApp(req, { fromThisMachine, sockets: wsClients });
       }
 

@@ -87,6 +87,15 @@ fn outside_error(p: &str) -> String {
     format!("percorso fuori dalla workspace: {p}")
 }
 
+fn protected_error(p: &str) -> String {
+    format!("a protected folder of Topics, not opened: {p}")
+}
+
+/// For a file about to be opened, links followed (`requireNotTopicsSecret`).
+fn is_protected(p: &Path) -> bool {
+    crate::search::names_topics_folder(p) || crate::search::reaches_topics_folder(p)
+}
+
 /// `safePath` for the other tools of the host (bash's `cwd`).
 pub fn resolve_in_workspace(workspace: &Path, p: &str) -> Result<PathBuf, String> {
     safe_path(workspace, p)
@@ -103,10 +112,12 @@ pub fn normalized(p: &Path) -> PathBuf {
 
 fn safe_path(workspace: &Path, p: &str) -> Result<PathBuf, String> {
     let abs = absolute(p, workspace);
-    if abs.starts_with(normalize(workspace)) {
-        Ok(abs)
-    } else {
+    if !abs.starts_with(normalize(workspace)) {
         Err(outside_error(p))
+    } else if crate::search::names_topics_folder(&abs) {
+        Err(protected_error(p))
+    } else {
+        Ok(abs)
     }
 }
 
@@ -122,6 +133,9 @@ fn scratch_roots() -> Vec<PathBuf> {
 /// `safeWritePath`: the workspace, the OS scratch dir, and the roots `native-write-roots.json` declares for this workspace.
 fn safe_write_path(workspace: &Path, raw: &str, home: &Path, roots_file: Option<&str>) -> Result<PathBuf, String> {
     let expanded = expand_home(raw, home);
+    if is_protected(&absolute(&expanded, workspace)) {
+        return Err(protected_error(raw));
+    }
     safe_path(workspace, &expanded).or_else(|e| {
         let abs = absolute(&expanded, workspace);
         if scratch_roots().iter().any(|r| abs.starts_with(r)) {
@@ -181,6 +195,9 @@ fn read_file(input: &Value, workspace: &Path, home: &Path) -> ToolOut {
         }
     };
     let Ok(meta) = std::fs::metadata(&path) else { return err(format!("file non trovato: {}", if outside { path.display().to_string() } else { shown.clone() })) };
+    if is_protected(&path) {
+        return err(protected_error(&shown));
+    }
     if meta.is_dir() {
         return err(format!("{shown} è una directory, non un file"));
     }

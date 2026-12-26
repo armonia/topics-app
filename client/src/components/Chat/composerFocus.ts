@@ -14,9 +14,11 @@ const CONTROL = 'button, a, input, textarea, select, summary, [role="button"], [
 
 /**
  * Whether the composer may take the focus from `active` (what holds it as the
- * pane becomes active): not from a control inside the pane itself.
+ * pane becomes active): not from a control inside the pane itself, nor from a
+ * name being typed: the pane can finish loading while its title is renamed.
  */
 export function composerMayTakeFocus(active: Element | null, paneRoot: Element | null): boolean {
+  if (active?.matches('[data-rename-field]')) return false;
   if (!active || !paneRoot || !paneRoot.contains(active)) return true;
   return !active.matches(CONTROL);
 }

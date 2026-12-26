@@ -2,7 +2,7 @@
  * @covers USAGE-29
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -64,6 +64,24 @@ describe("POST /api/usage/top-sessions/send", () => {
     const owner = router("owner", root);
     await call(owner, "/api/usage/top-sessions");
     expect((await send(owner))!.status).toBe(200);
+  });
+
+  // The CLI reads anything that starts with a dash as one of its options,
+  // unless it comes after `--`.
+  test("a text that starts with -- reaches the binary as text, after the end of options", async () => {
+    const root = fixture(3_600_000);
+    const argvFile = join(root, "argv");
+    const bin = join(root, "fake-claude");
+    writeFileSync(bin, `#!/bin/sh\nprintf '%s\\0' "$@" > '${argvFile}.tmp'\nmv '${argvFile}.tmp' '${argvFile}'\n`);
+    chmodSync(bin, 0o755);
+    process.env.TOPICS_CLAUDE_BIN = bin;
+    const owner = router("owner", root);
+    await call(owner, "/api/usage/top-sessions");
+    const text = "--dangerously-skip-permissions";
+    const res = await call(owner, "/api/usage/top-sessions/send", { method: "POST", body: JSON.stringify({ sessionId: ID, text }) });
+    expect(res!.status).toBe(200);
+    for (let i = 0; i < 500 && !existsSync(argvFile); i++) await Bun.sleep(10);
+    expect(readFileSync(argvFile, "utf8").split("\0").slice(0, -1)).toEqual(["--resume", ID, "-p", "--", text]);
   });
 
   test("a session written to in the last minutes is refused with 409", async () => {

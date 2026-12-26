@@ -14,6 +14,8 @@
  */
 import { parseOpenQuestionAnswer } from '../../lib/openQuestionAnswer';
 import { readableAnswers } from '../../../../shared/open-questions';
+import { unwrapPrompt } from '../../../../shared/prompt-index';
+
 export interface PromptHistoryState {
   /** Index into `entries` (0 = oldest); null = not browsing. */
   index: number | null;
@@ -61,10 +63,7 @@ export function onArrow(state: PromptHistoryState, i: ArrowInput): ArrowResult {
  * recalling those would resend stale attachments as text.
  */
 export function typedText(content: string): string {
-  let s = content;
-  s = s.replace(/^\[Context files\][\s\S]*?\[\/Context files\]\s*/, '');
-  s = s.replace(/^(?:\[Attached file: [^\]\n]*\]\n?)+/, '');
-  s = s.replace(/^(?:> .*\n)+\n/, '');
+  const s = unwrapPrompt(content);
   // The answer to an open question: what was typed is the answer alone.
   return parseOpenQuestionAnswer(s)?.answer ?? readableAnswers(s.trim());
 }

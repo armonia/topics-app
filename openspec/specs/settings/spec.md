@@ -532,9 +532,10 @@ pill che ne apra uno, né una sezione «Impostazioni» in nessun posto. Le
 preferenze di tutti i giorni (Aspetto, Notifiche, Vista) e i due moduli che
 SONO l'account e le sue macchine (Piano, sotto l'account; Macchine, dentro
 Dispositivi: aggiungere un nodo, MACHINE-02, e le richieste da altri computer)
-SHALL essere livelli del menu utente: i moduli larghi 400 px e mai più della
-finestra meno i margini, con l'intestazione fissa e il corpo che scorre sotto
-l'altezza massima del menu; sul telefono fogli dal basso a tutta larghezza.
+SHALL essere livelli del menu utente: i moduli larghi quanto un pannello (420 px,
+`MENU-01`) e mai più della finestra meno i margini, con l'intestazione fissa e il corpo che scorre sotto
+l'altezza massima del menu; sul telefono prendono il posto delle righe del
+foglio, a tutta larghezza (`MENU-02`).
 Provider e chiavi, Strumenti MCP e Calendario SHALL vivere dove si usano
 (SETHOME-01).
 
@@ -598,7 +599,8 @@ giù, Home ed End. Nei livelli di preferenze il segmento SHALL essere un
 
 Sotto 768 px i livelli del menu utente (Piano, Dispositivi, Nodi, Provider AI,
 Strumenti, Calendario, Aspetto, Notifiche, Vista) SHALL essere nel menu del
-titolo, aperti come foglio a tutta larghezza, con bersagli di almeno 44 px.
+titolo, aperti dentro il foglio a tutta larghezza con «‹ Titolo» in cima
+(`MENU-02`), con bersagli di almeno 44 px.
 
 #### Scenario: tutto da tastiera
 - **WHEN** apro il menu dalla card, scendo con le frecce fino ad Aspetto, premo freccia destra e poi freccia giù
@@ -608,7 +610,7 @@ titolo, aperti come foglio a tutta larghezza, con bersagli di almeno 44 px.
 #### Scenario: telefono
 - **GIVEN** 390x844
 - **WHEN** apro il menu del titolo e tocco Aspetto
-- **THEN** il livello è un foglio e nessun bersaglio è sotto 44 px
+- **THEN** il livello prende il posto delle righe del foglio, «‹ Aspetto» riporta indietro e nessun bersaglio è sotto 44 px
 
 ### Requirement: USERMENU-08 — Il menu si muove poco, e con il meccanismo di tutti
 

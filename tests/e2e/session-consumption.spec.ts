@@ -149,7 +149,8 @@ test.describe("what each session costs", () => {
     await expect(block).toBeVisible({ timeout: 30_000 });
     await expect(block.getByTestId("session-tokens")).toContainText("↓38k");
     await expect(block.getByTestId("session-memory-value")).not.toHaveText("-");
-    await expect(block.getByTestId("session-clock")).toBeVisible();
+    // The time of the card is above it, once: a second clock here counted from the birth of the session.
+    await expect(block.getByTestId("session-clock")).toHaveCount(0);
     // It is THIS card's session, not the other one: the other card's title is nowhere in the block.
     await expect(block).not.toContainText("Migrare le notifiche push");
     const shot = testInfo.outputPath("vero-sessioni-scheda.png");

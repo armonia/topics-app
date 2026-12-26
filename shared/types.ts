@@ -420,6 +420,8 @@ export interface AskUserQuestionItem {
      * label like "Yes, go ahead" alone does not say what it approves.
      */
     approve_task_ids?: string[];
+    /** Scheduled jobs that picking this option switches on (SCHED-16). The panel lists them before the click. */
+    enable_job_ids?: string[];
   }[];
   multiSelect?: boolean;
   /**
@@ -1145,8 +1147,9 @@ export type ContentBlock =
    * `attempt` is the consecutive hook continuation (1 = the first), the number
    * the ceiling of 3 counts.
    */
-  /* `byPerson` as on `goal-nudge`. */
-  | { kind: 'hook-nudge'; attempt: number; byPerson?: true }
+  /* `byPerson` as on `goal-nudge`. `hook` names who asked; `endOfWork` when that
+     hook is the one its owner declared as the end-of-work turn (HOOKS-04). */
+  | { kind: 'hook-nudge'; attempt: number; byPerson?: true; hook?: string; endOfWork?: true }
   /* The one resume after our tool budget cut a turn (`services/goal-continuation.ts`):
    * it continues the turn before it, so it is told by this mark, never by its
    * words. Not a machine row for the reader (no line of its own); `byPerson` as
@@ -1323,6 +1326,10 @@ export type PermissionPolicy = 'review' | 'ask' | 'auto-apply' | 'yolo';
 export interface Topic {
   id: string;
   name: string;
+  /** 'auto' = the machine wrote the name and may better it (`shared/chat-name.ts`). Absent = the person's. */
+  nameSource?: "auto" | "user";
+  /** Where the AI stands with an automatic name (`nextNameRounds` in `shared/chat-name.ts`). */
+  nameRounds?: number;
   slug: string;
   parentId: string | null;
   links: string[];
@@ -1509,8 +1516,8 @@ export interface Project {
   mergeMode?: 'accorpa' | 'separa';
   /** How the delivered branch is published; absent = `github`. */
   publishMode?: PublishMode;
-  /** The channel bridge chat shown in the project view; null = none. */
-  channelChat?: string | null;
+  /** The channel bridge chats under this project, in the order they were linked; empty = none. */
+  channelChats?: string[];
   /** The project's default permission policy; null/absent = follows the app-wide default. */
   permissionPolicy?: PermissionPolicy | null;
   /** Plain-words rules the permission reviewer reads ("ask me before every deploy"). */
@@ -1798,75 +1805,17 @@ export interface ClaudeSessionState {
   createdAt: number;
   updatedAt: number;
 }
+// Goal of the chat (3.4): see `./goal-types`.
+export * from './goal-types';
 
-// ────────────────────────────────────────────────────────────────────────────
-// Goal della chat (3.4)
-// ────────────────────────────────────────────────────────────────────────────
-
-export const GOAL_STATUSES = ['active', 'achieved', 'abandoned'] as const;
-export type GoalStatus = (typeof GOAL_STATUSES)[number];
-
-export const GOAL_STEP_STATUSES = ['pending', 'in_progress', 'completed'] as const;
-export type GoalStepStatus = (typeof GOAL_STEP_STATUSES)[number];
-
-/**
- * The state of the AUTO-CONTINUATION loop, which is not the state of the goal.
- *
- * A goal can be `active` with its loop `stopped`: the objective stays in the
- * context of every turn, nobody chases it on its own any more. Keeping the two
- * apart is what lets the human press Stop without abandoning the goal, and lets
- * the ceiling fire without pretending the goal is over.
- */
-export const GOAL_LOOP_STATES = ['running', 'blocked', 'stopped'] as const;
-export type GoalLoopState = (typeof GOAL_LOOP_STATES)[number];
-
-/** Un passo del piano dichiarato dall'agente, nell'ordine in cui l'ha scritto. */
-export interface GoalStep {
-  id: string;
-  goalId: string;
-  position: number;
-  content: string;
-  status: GoalStepStatus;
-  updatedAt: string;
-}
-
-/**
- * L'obiettivo di una conversazione: l'equivalente in chat di un task di board.
- *
- * Vive fuori dal transcript apposta — un messaggio verrebbe compattato, editato
- * e ramificato, e finirebbe per esistere in tre versioni. Da qui l'envelope lo
- * inietta come system block a ogni turno, quindi sopravvive alla compattazione:
- * è l'unico pezzo di contesto di cui il modello non perde mai il filo.
- */
-export interface TopicGoal {
-  id: string;
-  topicId: string;
-  content: string;
-  status: GoalStatus;
-  /** Chi l'ha scritto: 'human' (dettato) o 'agent' (proposto dal suo piano). */
-  createdBy: 'human' | 'agent';
-  createdAt: string;
-  /** Quando è passato a uno stato finale; null finché è `active`. */
-  closedAt: string | null;
-  steps: GoalStep[];
-  /** Auto-continuations already spent on this goal, consecutive. */
-  continuations: number;
-  /** Turns in a row that ran no tool. Two of them stop the loop. */
-  idleTurns: number;
-  /** Whether the end-of-turn loop still chases this goal. */
-  loopState: GoalLoopState;
-}
-
-/**
- * Forma del broadcast WS `goal:updated`.
- *
- * Porta il goal INTERO, non il solo id: è un oggetto piccolo che cambia di
- * rado, e mandare un puntatore costringerebbe ogni finestra aperta a una GET
- * per un dato che avevamo già in mano. `null` è lo stato legittimo «non c'è un
- * obiettivo attivo» — spegne la barra senza bisogno di un evento a parte.
- */
-export interface WSGoalUpdatedMessage {
-  type: 'goal:updated';
-  topicId: string;
-  goal: TopicGoal | null;
+/** A scheduled job named on an option, as the panel shows it before the click (SCHED-16). */
+export interface AskableJobView {
+  jobId: string;
+  verdict: "switchable" | "already_on" | "changed" | "not_found";
+  name?: string;
+  schedule?: { kind: string; at?: string; minutes?: number; expr?: string; tz?: string };
+  next?: string | null;
+  deliver?: unknown;
+  /** What it runs: the command or the prompt, cut short. */
+  runs?: string;
 }

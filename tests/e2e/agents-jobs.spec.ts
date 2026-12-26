@@ -49,8 +49,12 @@ import { openProfileMenu } from "./helpers/open-perf-panel";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { E2E_BASE } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
+import { stubQuotaRate } from "./helpers/quota-rate";
+import { recordVideoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
+
+test.beforeEach(({ page }) => stubQuotaRate(page));
 test.use({ video: VIDEO_ON });
 test.describe.configure({ mode: "serial", timeout: 150_000 });
 
@@ -230,7 +234,7 @@ test.describe("agents and jobs", () => {
     await expect(level).not.toContainText("Jarvis su WhatsApp");
     // The ended session: its estimated cost, and its timeline (the summaries, never the prompt) on demand.
     const ended = level.getByTestId("agents-jobs-row").filter({ hasText: "Opus 5.5 · acme-docs" });
-    await expect(ended).toContainText(/circa [\d,]+\s?€|circa €/);
+    await expect(ended).toContainText(/(≈[\d,.]+%|<0,01%|-) sett\./);
     await ended.getByTestId("agents-jobs-timeline-toggle").click();
     await expect(ended.getByTestId("agents-jobs-timeline")).toHaveText("Ha aggiornato l'indice dei documenti di acme-docs.");
     await expect(level).not.toContainText("PROMPT GREZZO");
@@ -269,14 +273,14 @@ test.describe("agents and jobs", () => {
     await level.getByTestId("agents-jobs-filter-waiting").click();
     const gate = level.getByTestId("agents-jobs-decide-card").filter({ hasText: "Pubblica la landing di acme-web" });
     await gate.getByTestId("agents-jobs-open-hub").click();
-    const pane = page.getByTestId("automations-pane");
+    const pane = page.getByTestId("agents-pane");
     await expect(pane).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("agents-jobs-level")).toHaveCount(0);
 
     // The footer's «Automazioni» opens it on its Calendar tab.
     const again = await openLevel(page);
     await again.level.getByTestId("agents-jobs-automations").click();
-    await expect(pane.getByTestId("automations-tab-calendar")).toHaveAttribute("aria-selected", "true", { timeout: 15_000 });
+    await expect(pane.getByTestId("now-week")).toHaveAttribute("aria-expanded", "true", { timeout: 15_000 });
     const cal = pane.getByTestId("automations-calendar");
     const items = cal.getByTestId("automations-calendar-item");
     await expect(items).toHaveCount(3, { timeout: 20_000 });
@@ -329,7 +333,7 @@ test.describe("agents and jobs", () => {
   test("phone, 390 px: the level is a sheet, nothing wider than the screen", async ({ browser }, testInfo) => {
     const ctx = await browser.newContext({
       baseURL: E2E_BASE, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: "dark", locale: "it-IT",
-      recordVideo: { dir: testInfo.outputPath("phone-video"), size: { width: 390, height: 844 } },
+      ...recordVideoIfAllowed({ dir: testInfo.outputPath("phone-video"), size: { width: 390, height: 844 } }),
     });
     const page = await ctx.newPage();
     try {
@@ -364,7 +368,7 @@ test.describe("agents and jobs", () => {
       await expect(level.getByTestId("agents-jobs-close")).toBeVisible();
       const covered = await page.evaluate(() => {
         const el = document.querySelector<HTMLElement>('[data-testid="agents-jobs-level"]')!;
-        const sheet = el.closest<HTMLElement>("[data-popover]")!;
+        const sheet = el.closest<HTMLElement>('[data-testid="sidebar-topics-menu-panel"]')!;
         const top = sheet.getBoundingClientRect().top;
         // What is on top just below the sheet's edge is the sheet itself, not the profile menu.
         const hit = document.elementFromPoint(195, top + 30);

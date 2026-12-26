@@ -33,7 +33,7 @@ describe('the live turn dock', () => {
       <LiveTurnDock messages={[row('u', 'user'), row('a', 'assistant', true)]} streaming containerRef={{ current: null }} bottomInset={80} sessionKey="s" topicId="t" />,
     );
     expect(html).toContain('data-testid="live-turn-dock"');
-    expect(html).toContain('bottom:80px');
+    expect(html).toContain('bottom:calc(80px + var(--chat-notice-h, 0px))'); // Above the composer, and above a notice standing on it.
   });
 
   test('the dock is an opaque band across the column, not a pill over the first words of a line', () => {

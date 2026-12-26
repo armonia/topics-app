@@ -22,7 +22,7 @@ describe("delegation tracker", () => {
     for (let i = 0; i < DELEGATION_NUDGE.everyInlineCalls * 2; i++) seen.push(t.observe(["Bash"], BIG));
     const at = seen.flatMap((s, i) => (s ? [i + 1] : []));
     expect(at).toEqual([DELEGATION_NUDGE.everyInlineCalls, DELEGATION_NUDGE.everyInlineCalls * 2]);
-    expect(seen[DELEGATION_NUDGE.everyInlineCalls - 1]).toContain("~200k tokens");
+    expect(seen[DELEGATION_NUDGE.everyInlineCalls - 1]).not.toContain("tokens");
   });
 
   test("a delegation resets the run", () => {
@@ -56,18 +56,18 @@ describe("delegation in the prompts", () => {
   test("headless sessions get the policy, the interactive pane does not", () => {
     expect(topicsAgentSystemPrompt("auto", "darwin", false, true)).toContain(delegationPolicy());
     expect(topicsAgentSystemPrompt("auto", "darwin", true, true)).toContain(delegationPolicy());
-    expect(topicsAgentSystemPrompt()).not.toContain("DELEGATE THE WORK");
+    expect(topicsAgentSystemPrompt()).not.toContain("Delegate when it pays");
     // A child at the depth cap: spawn_agent would refuse it.
-    expect(topicsAgentSystemPrompt("auto", "darwin", false, true, false)).not.toContain("DELEGATE THE WORK");
+    expect(topicsAgentSystemPrompt("auto", "darwin", false, true, false)).not.toContain("Delegate when it pays");
     expect(topicsAgentSystemPrompt("auto", "darwin", false, true, false)).not.toContain("spawn_agent");
   });
 
   test("the native engine adds it only where spawn_agent exists", () => {
     const language = "L";
-    expect(nativeSystemPrompt({ workspace: true, globalOrchestrator: false, language, delegate: true })).toContain("DELEGATE THE WORK");
-    expect(nativeSystemPrompt({ workspace: true, globalOrchestrator: false, language })).not.toContain("DELEGATE THE WORK");
-    expect(nativeSystemPrompt({ workspace: false, globalOrchestrator: false, language, delegate: true })).not.toContain("DELEGATE THE WORK");
-    expect(nativeSystemPrompt({ workspace: true, globalOrchestrator: true, language, delegate: true })).not.toContain("DELEGATE THE WORK");
+    expect(nativeSystemPrompt({ workspace: true, globalOrchestrator: false, language, delegate: true })).toContain("Delegate when it pays");
+    expect(nativeSystemPrompt({ workspace: true, globalOrchestrator: false, language })).not.toContain("Delegate when it pays");
+    expect(nativeSystemPrompt({ workspace: false, globalOrchestrator: false, language, delegate: true })).not.toContain("Delegate when it pays");
+    expect(nativeSystemPrompt({ workspace: true, globalOrchestrator: true, language, delegate: true })).not.toContain("Delegate when it pays");
   });
 
   test("the mandate asks for evidence, parallel pieces and a cheaper profile for mechanical work", () => {
@@ -122,7 +122,7 @@ describe("CLI hook", () => {
       const last = JSON.parse(outs.at(-1)!);
       expect(last.hookSpecificOutput.hookEventName).toBe("PostToolUse");
       expect(last.hookSpecificOutput.additionalContext).toContain(`${DELEGATION_NUDGE.everyInlineCalls} tool calls`);
-      expect(last.hookSpecificOutput.additionalContext).toContain("~182k tokens");
+      expect(last.hookSpecificOutput.additionalContext).not.toContain("tokens");
       // Another session has its own count; a delegation resets this one.
       expect(run("Bash", "s2").stdout).toBe("");
       expect(run("mcp__topics__spawn_agent").stdout).toBe("");

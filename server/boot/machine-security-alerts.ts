@@ -11,6 +11,7 @@ import type { MachineSecurity } from "../../shared/machine-health";
 import { writeJsonAtomic } from "../lib/machine-health";
 import { ALERT_KEY_PREFIX, securityAlerts, type TrackedChecks } from "../lib/machine-security-alerts";
 import type { TaskService } from "../services/tasks-service-types";
+import { resolveAlertProject } from "./dependency-audit-alert";
 
 /** A card's idempotency key is `<alert key>@<time>`: one episode per key, so a check that goes red again after a close opens a new card. */
 const EPISODE_SEP = "@";
@@ -37,8 +38,10 @@ export interface AlertBoardDeps {
 
 export function createSecurityAlertsRound(deps: AlertBoardDeps) {
   return async (machines: Record<string, { name: string; security: MachineSecurity }>): Promise<void> => {
-    const projectId = deps.projectId();
-    if (!projectId) return;
+    const ref = deps.projectId();
+    if (!ref) return;
+    // The setting may hold the project's own id: cards filed under it sit on a board with no folder.
+    const projectId = resolveAlertProject(deps.db, ref)?.id ?? ref;
     let prev: TrackedChecks = {};
     try { prev = JSON.parse(await readFile(deps.statePath, "utf8")) as TrackedChecks; } catch { /* first round */ }
 

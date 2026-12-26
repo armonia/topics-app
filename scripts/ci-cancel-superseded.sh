@@ -5,7 +5,7 @@
 #   ci-cancel-superseded.sh sweep          every rule below, over the active runs of the repo
 #   ci-cancel-superseded.sh pr <number> <head sha> <head repo> <head ref> <closed at>
 #                                          the runs of one pull request that just closed
-#   ci-cancel-superseded.sh dequeued <number>        the merge groups of a PR that left the queue
+#   ci-cancel-superseded.sh dequeued <number> <at>   the merge groups of a PR that left the queue at that time
 #
 # WHY (17/12/2026, card ba91c2b0). When the merge queue invalidates a group (a PR ahead of it
 # failed, was dequeued, or a new group was built) it deletes the group's ref
@@ -196,10 +196,15 @@ pr_closed() {  # <number> <head sha> <head repo> <head ref> <closed at>
 # GitHub runs late under load, would catch them. Its pull_request runs stay: the PR is open.
 # A group whose commit is on main merged (GitHub also dequeues a PR when it merges): untouched,
 # and so is one whose comparison with main cannot be read.
-pr_dequeued() {  # <number>
-  local n=$1 runs id sha
+#
+# Only runs created BEFORE it left: a PR put back at once has a new group by the time this job gets
+# a runner. 24/12, #5375: out and back in at 00:42:23Z, the group of 00:42:40Z cancelled at 00:43:42Z
+# by the exit, and the head of the queue waited for a run that no longer existed.
+pr_dequeued() {  # <number> <dequeued at>
+  local n=$1 at=${2:-} runs id sha
+  [ -n "$at" ] || { echo "::warning::no time for the exit of #$n, nothing cancelled"; return 0; }
   runs=$(active_runs) || { echo "::warning::runs not read, nothing cancelled"; return 0; }
-  jq -r --argjson n "$n" --arg path "$CI_PATH" '.[] | select(.event == "merge_group" and .path == $path
+  jq -r --argjson n "$n" --arg at "$at" --arg path "$CI_PATH" '.[] | select(.event == "merge_group" and .path == $path and .created_at < $at
       and (.head_branch | test("^gh-readonly-queue/[^/]+/pr-\($n)-"))) | "\(.id) \(.head_sha)"' <<<"$runs" |
     while read -r id sha; do cancel_group "$id" "$sha" "PR #$n left the merge queue (merge group run)"; done
 }
@@ -208,7 +213,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   case "${1:-}" in
     sweep) sweep ;;
     pr) pr_closed "${2:?pr number}" "${3:-}" "${4:-}" "${5:-}" "${6:-}" ;;
-    dequeued) pr_dequeued "${2:?pr number}" ;;
-    *) echo "usage: $0 sweep | pr <number> <head sha> <head repo> <head ref> <closed at> | dequeued <number>" >&2; exit 2 ;;
+    dequeued) pr_dequeued "${2:?pr number}" "${3:-}" ;;
+    *) echo "usage: $0 sweep | pr <number> <head sha> <head repo> <head ref> <closed at> | dequeued <number> <at>" >&2; exit 2 ;;
   esac
 fi

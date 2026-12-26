@@ -30,19 +30,20 @@ import { listRunningScriptPids } from "../routes/processes-snapshot";
 import { getFleetSessionRefs } from "../routes/terminal-queries";
 import { getListeningPorts } from "../lib/listening-ports";
 import { quietSkip } from "../lib/quiet-mode";
+import { startChatLeftoverSweep } from "./chat-leftovers-wiring";
 import { nativeDetachedEnabled, nativeTurnsInServer } from "../providers/native/detached-turn";
 import { BROKER_OFF_MESSAGE, bootTurnHost } from "../providers/native/turn-host-binary";
 import type { AfterRelay } from "./scope";
 
 export function bootPostListen(scope: AfterRelay) {
-  const { PORT, browserService, ctx, diskSpace, dispatcherSvc, memSignal, taskDispatcher, server, tlsCert, useTls } = scope;
+  const { browserService, ctx, diskSpace, dispatcherSvc, memSignal, taskDispatcher, publicPort, tlsCert, useTls } = scope;
   const proto = useTls ? "https" : "http";
 
   const wsProto = useTls ? "wss" : "ws";
 
-  console.log(`🚀 Topics App running at ${proto}://localhost:${server.port ?? PORT}`);
+  console.log(`🚀 Topics App running at ${proto}://localhost:${publicPort}`);
 
-  console.log(`📡 WebSocket available at ${wsProto}://localhost:${server.port ?? PORT}/ws`);
+  console.log(`📡 WebSocket available at ${wsProto}://localhost:${publicPort}/ws`);
 
   if (useTls) console.log(`🔒 TLS enabled (cert: ${tlsCert})`);
 
@@ -51,7 +52,7 @@ export function bootPostListen(scope: AfterRelay) {
 
   // Phase B · DAEMON-01: finalise state file once Bun.serve owns a port.
   // `server.port` reflects the *actual* port (Bun resolves 0 → ephemeral).
-  const daemonState = writeState(server.port ?? PORT);
+  const daemonState = writeState(publicPort);
 
   // Before anything that can start a turn: a turn that finds no binary waits for the build this starts.
   if (nativeDetachedEnabled()) void bootTurnHost();
@@ -82,7 +83,7 @@ export function bootPostListen(scope: AfterRelay) {
   // siamo lo DICE col pid e col comando. Non uccide niente: quel processo e' di
   // qualcun altro. Vedi `server/lib/port-squatter.ts`.
   setTimeout(() => {
-    const porta = server.port ?? PORT;
+    const porta = publicPort;
     void probePort(porta, realProbeDeps(process.pid))
       .then((esito) => { const msg = verdictMessage(porta, esito); if (msg) console.warn(msg); })
       .catch(() => { /* una sonda che fallisce non deve disturbare il boot */ });
@@ -194,12 +195,12 @@ export function bootPostListen(scope: AfterRelay) {
   if (!quietSkip("process reaper (signals leftover processes)")) startProcessReaper({
     settings: () => parseProcessReaperSettings(getAppSettings().processReaper),
     trackedPids: () => [...listRunningScriptPids(), ...getFleetSessionRefs().map((r) => r.pid)],
-    protectedPorts: () => [server.port ?? PORT],
+    protectedPorts: () => [publicPort],
     listeners: () => getListeningPorts(),
   });
 
   // Project daily limits: opens pauses and tells every window, the bell and the owner channel.
-  if (!quietSkip("project quota sweep (owner alerts)")) startProjectQuotaSweep(ctx, `${proto}://localhost:${server.port ?? PORT}`);
+  if (!quietSkip("project quota sweep (owner alerts)")) startProjectQuotaSweep(ctx, `${proto}://localhost:${publicPort}`);
 
   // Machines' health for the tray: security probes, CPU and memory, cards of today.
   // Nodes over HTTP, ssh servers and the GitHub dependency audit: all outside.
@@ -238,6 +239,11 @@ export function bootPostListen(scope: AfterRelay) {
     }));
     // Hourly memory reading of the live install: one line an hour, one card over the threshold.
     startMemoryWatch(dispatcherSvc, (t) => taskDispatcher.emitTask(t));
+  }
+
+  // What a stopped chat left listening, unused for 12 hours, is closed with a line in the chat.
+  if (process.env.TOPICS_E2E !== "1" && !quietSkip("closing previews left by chats")) {
+    startChatLeftoverSweep(ctx, (sk) => scope.activeStreams.has(sk) || scope.turnLedger.isOpen(sk));
   }
 
   // Standing attachments cleanup: does nothing until the rule is turned on in Settings; useless files go to the Trash.

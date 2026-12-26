@@ -12,7 +12,7 @@ import { homedir } from "os";
 import { join } from "path";
 import { readAgents, registryHome } from "../agents/registry";
 import { planSoulSplit } from "../agents/soul-sections";
-import { claudeProjectsHome, discoverStores, readMemoryStoresConfig } from "../memory/stores";
+import { claudeProjectsHome, discoverStoresYielding, readMemoryStoresConfig } from "../memory/stores";
 import { readRolesConfig } from "../memory/roles";
 import { mcpFleetStatus } from "../providers/native/mcp-fleet";
 import { channelsDbPath, readChannelTitles, readTurnChannels } from "./agent-channels";
@@ -59,7 +59,7 @@ export function jobsInput(db: AppContext["db"]): HealthInput["jobs"] {
   return jobs;
 }
 
-function readHealth(db: AppContext["db"]) {
+async function readHealth(db: AppContext["db"]) {
   const home = registryHome();
   const records = readAgents(home, expandTilde);
   const agents: HealthAgentInput[] = records.map((a) => ({
@@ -68,7 +68,7 @@ function readHealth(db: AppContext["db"]) {
     missingPersonaFiles: personaGaps(a.workspace),
     hasOwnRules: soulHoldsRules(a.workspace),
   }));
-  const stores = discoverStores(records, { claudeProjectsHome: claudeProjectsHome(), config: readMemoryStoresConfig(home) });
+  const stores = await discoverStoresYielding(records, { claudeProjectsHome: claudeProjectsHome(), config: readMemoryStoresConfig(home) });
   const registry = registryHealthInput(home, readChannelTitles(channelsDbPath()));
   const tools = mcpFleetStatus().servers.map((s) => ({ name: s.name, ok: s.state === "ready" || s.state === "excluded", reason: s.reason }));
   const problems = collectHealth({
@@ -87,10 +87,21 @@ function readHealth(db: AppContext["db"]) {
 
 export const HEALTH_TTL_MS = 30_000;
 
+let dropCachedHealth: () => void = () => {};
+
+/**
+ * Drops the cached list. For whoever replaces the database under the running
+ * server (the e2e reset): the next read must not answer from the old rows.
+ */
+export function forgetSystemHealth(): void {
+  dropCachedHealth();
+}
+
 export function createSystemHealthRouter(ctx: Pick<AppContext, "json" | "db">): RouteHandler {
   // 30 s, was 5: one load reads every agent and memory store on the loop
   // (~1k folders, ~3k cards), and its problems change in minutes, not seconds.
   const health = createStaleCache({ ttlMs: HEALTH_TTL_MS, timeoutMs: 30_000, firstWaitMs: 1_500, load: () => readHealth(ctx.db) });
+  dropCachedHealth = () => health.delete("all");
   return async function systemHealthRouter(_req, url, pathname, method) {
     if (method !== "GET") return null;
     // The channel engine's log tail, for System > Log.

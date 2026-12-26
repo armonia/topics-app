@@ -388,8 +388,9 @@ describe("the lists against the import closure of what each job runs", () => {
 
   const missing = (files: string[], patterns: readonly RegExp[]) => files.filter((f) => !patterns.some((re) => re.test(f)));
 
-  it("process-groups: every file the four tests import is a trigger", () => {
+  it("process-groups: every file the five tests import is a trigger", () => {
     const files = closure([
+      "server/services/disk-space-rust.test.ts",
       "server/lib/command-process-groups.test.ts",
       "server/lib/command-process.test.ts",
       "server/routes/processes.command.test.ts",

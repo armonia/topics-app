@@ -17,6 +17,8 @@ export interface LoginRequest {
 }
 
 export interface LoginRequestEffects {
+  /** The page may be in the window of a chat that is not on screen: open it. */
+  showChat?(contextId: string, topicId?: string): Promise<void>;
   /** Brings the tab to the front wherever it lives (layout, task drawer, sheet). */
   focusTab(contextId: string): void;
   /** Pops the topic out into its own window. True when a window opened. */
@@ -38,6 +40,8 @@ export interface LoginRequestOutcome {
 }
 
 export async function handleLoginRequest(req: LoginRequest, fx: LoginRequestEffects): Promise<LoginRequestOutcome> {
+  // A popped-out window brings the chat with it: nothing to open here then.
+  if (!req.detached) await fx.showChat?.(req.contextId, req.topicId);
   fx.focusTab(req.contextId);
   // Raise first: a detached window born after it stays on top of the main one.
   fx.raiseWindow();

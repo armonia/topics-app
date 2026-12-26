@@ -3,12 +3,18 @@ import { PARKED_WAITED_OUT, acceptanceBarLine } from "../../shared/board";
 import { questionAsksHuman } from "../../shared/board-questions";
 import { commentAuthorLabel } from "../../shared/comment-author";
 import { archivedSentence } from "../../shared/card-merge-note";
-import { CHECKS_LEG_MS } from "../services/checks-gate";
-import { createOutageClock, httpJson } from "./topics-http";
+import { httpJson } from "./topics-http";
 import type { ParsedArgs } from "./topics-http";
-import { ASK_RETRY_BACKOFF_MS, ASK_TRANSPORT_GRACE_MS, assertPicturesAttached } from "./human-prompt-tools";
+import { assertPicturesAttached } from "./human-prompt-tools";
 import { filterListedTasks, formatTaskList } from "./task-list-lines";
-import { sleep, type CommentResp, type CreateTaskResp, type GetTaskResp, type TaskRow, type TasksResp, type UpdateTaskResp } from "./bridge-shared";
+import { type CommentResp, type CreateTaskResp, type GetTaskResp, type TaskRow, type TasksResp, type UpdateTaskResp } from "./bridge-shared";
+
+/**
+ * How long a delivery waits for a verdict before it is left to the server. Short:
+ * a red that shows at once still reaches the agent in this turn, and the answer
+ * stays within 5 s even with a preview leg and a checks leg back to back.
+ */
+export const DELIVERY_ANSWER_LEG_MS = 1_500;
 
 export async function callListTasks(
   args: ParsedArgs,
@@ -33,20 +39,9 @@ export async function callUpdateTask(
   args: ParsedArgs,
   toolArgs: { task_id?: unknown; status?: unknown; priority?: unknown; assignee?: unknown; output_url?: unknown; text?: unknown; description?: unknown; preview_image?: unknown; previewImage?: unknown; summary?: unknown; human_ask?: unknown; human_ask_class?: unknown; bar?: unknown; source?: unknown; blockedByTaskId?: unknown; blocked_by_task_id?: unknown; requires?: unknown },
   fetchImpl: typeof fetch = fetch,
-  /**
-   * Le manopole del ciclo a gambe: servono quando la consegna fa girare i check
-   * pre-review, che durano minuti. I test le accorciano per non dormirci dentro.
-   */
-  opts: {
-    legMs?: number;
-    maxLegs?: number;
-    transportGraceMs?: number;
-    backoffMs?: number[];
-    now?: () => number;
-    /** Una riga per gamba mentre i check girano: e' cio' che tiene vivo il client. */
-    onProgress?: (leg: number) => void;
-  } = {},
-  /** Narrow wrappers can reuse the same review-check polling protocol safely. */
+  /** How long this request may wait for a verdict; tests shorten it. */
+  opts: { legMs?: number } = {},
+  /** Narrow wrappers can reuse the same delivery protocol safely. */
   endpointPath?: string,
 ): Promise<string> {
   if (typeof toolArgs?.task_id !== "string" || !toolArgs.task_id) {
@@ -110,73 +105,23 @@ export async function callUpdateTask(
     ?? `/api/sessions/${encodeURIComponent(args.sessionKey)}/tasks/${encodeURIComponent(toolArgs.task_id)}`;
   // La gamba viaggia nel corpo e il server la strappa via prima di leggere la
   // patch: e' trasporto, non un campo del task.
-  const legMs = opts.legMs ?? CHECKS_LEG_MS;
+  const legMs = opts.legMs ?? DELIVERY_ANSWER_LEG_MS;
   // Solo la consegna può far girare i check, quindi solo la consegna porta la
   // gamba: ogni altra patch resta identica al byte a com'era prima.
   const payload = patch.status === "review" ? { ...patch, legMs } : patch;
-  const maxLegs = opts.maxLegs ?? CHECKS_MAX_LEGS;
-  const graceMs = opts.transportGraceMs ?? ASK_TRANSPORT_GRACE_MS;
-  const backoff = opts.backoffMs ?? ASK_RETRY_BACKOFF_MS;
-  const now = opts.now ?? Date.now;
-
-  let transportFailures = 0;
-  const outage = createOutageClock(now);
-  for (let leg = 0; leg < maxLegs; leg++) {
-    let body: UpdateTaskResp | undefined;
-    try {
-      body = await httpJson<UpdateTaskResp>(args, "PATCH", path, payload, fetchImpl);
-      transportFailures = 0;
-      outage.reset();
-    } catch (err) {
-      // Il server HA parlato (un 409 di check rossi, un 400): quello e' l'esito,
-      // e ritentarlo sarebbe solo rumore. Si ritenta il silenzio, e solo mentre
-      // c'e' una corsa da non buttare via: alla prima gamba il comportamento
-      // resta quello di sempre, l'errore esce subito.
-      const spoke = err instanceof Error && /^HTTP \d/.test(err.message);
-      if (spoke || leg === 0) throw err;
-      transportFailures++;
-      const downMs = outage.fail();
-      if (downMs > graceMs) {
-        throw new Error(
-          `update_task: lost contact with topics-app for ${Math.round(downMs / 1000)}s over ${transportFailures} attempts (${err instanceof Error ? err.message : String(err)})`,
-        );
-      }
-      await sleep(backoff[Math.min(transportFailures - 1, backoff.length - 1)] ?? 0);
-      continue;
-    }
-
-    if (body?.pending) {
-      // I check pre-review stanno ancora girando nel worktree. Dirlo AD ALTA
-      // VOCE a ogni gamba: il silenzio e' cio' che un client MCP legge come
-      // chiamata piantata, ed e' l'unica moneta con cui un gate da dieci minuti
-      // si compra il tempo che gli serve.
-      opts.onProgress?.(leg + 1);
-      continue;
-    }
-    // The title travels with the answer: the chat names the card by it, not by the id.
-    const title = body?.text ? ` «${body.text}»` : "";
-    return `task ${toolArgs.task_id} → ${body?.status ?? (typeof patch.status === "string" ? patch.status : "updated")}${title}`;
+  const body = await httpJson<UpdateTaskResp>(args, "PATCH", path, payload, fetchImpl);
+  // The gates are still running: the server finishes the delivery by itself, so
+  // the agent is answered now instead of being held for their whole length.
+  if (body?.pending) {
+    return `task ${toolArgs.task_id}: delivery accepted, checks and preview are running in the background. ` +
+      "The card moves to review by itself when they are green; if they fail, the reason is written on the card" +
+      (body.wakes ? " and you are woken with it. " : ". Nothing will wake you for this card. ") +
+      "Do NOT wait, poll or call update_task again: end your turn now.";
   }
-  throw new Error(
-    `update_task: i check pre-review girano da oltre ${Math.round((maxLegs * legMs) / 60_000)} minuti e non hanno ancora un esito. La consegna si completa DA SOLA quando finiscono: la card passa in review se sono verdi, resta in lavorazione con il rosso nel thread se no. Non richiamare update_task e non consegnare di nuovo: chiudi il turno.`,
-  );
+  // The title travels with the answer: the chat names the card by it, not by the id.
+  const title = body?.text ? ` «${body.text}»` : "";
+  return `task ${toolArgs.task_id} → ${body?.status ?? (typeof patch.status === "string" ? patch.status : "updated")}${title}`;
 }
-
-/**
- * Tetto ANTI-GIRO A VUOTO sulle gambe di `update_task`, non la vita dei check.
- *
- * A dire che i check sono finiti e' il SERVER, che risponde con l'esito (verde:
- * il task passa in review; rosso: un 409 con l'output). Questo numero esiste
- * solo perche' un server incastrato che risponde `pending` per sempre non faccia
- * girare qui dentro un ciclo eterno.
- *
- * 240 legs of 25 s are 100 minutes (15/09/2026): above the 60-minute deadline of
- * the pull request CI wait (`CI_E2E_DEADLINE_MS`, KANBAN-84) plus the slowest
- * local round measured between 08/09 and 15/09 (29.2 minutes), and below the
- * `MCP_TOOL_TIMEOUT` that `buildSafeEnv` gives the CLI (`ASK_TRANSPORT_CEILING_MS`), so
- * the agent gets the bridge's "it completes by itself" message, not a transport error.
- */
-export const CHECKS_MAX_LEGS = 240;
 
 export async function callCreateTask(
   args: ParsedArgs,
@@ -285,6 +230,26 @@ export async function callWaitForCondition(
   }
   const until = res?.dispatchDeferredUntil ? ` until ${res.dispatchDeferredUntil}` : "";
   return `task ${toolArgs.task_id} released to the queue, waiting${until}. It will be re-dispatched automatically. Your turn is done — do not move it to review.`;
+}
+
+/**
+ * "I'll do this one": the chat hands the card (or one step) to the person, with their words.
+ * There is no way back from here: giving it to the AI again is the person's, on the card.
+ */
+export async function callHandCardToPerson(
+  args: ParsedArgs,
+  toolArgs: { task_id?: unknown; quote?: unknown; step?: unknown },
+  fetchImpl: typeof fetch = fetch,
+): Promise<string> {
+  if (typeof toolArgs?.task_id !== "string" || !toolArgs.task_id) throw new Error("hand_card_to_person: 'task_id' (string) is required");
+  if (typeof toolArgs?.quote !== "string" || !toolArgs.quote.trim()) throw new Error("hand_card_to_person: 'quote' (the person's own words) is required");
+  const body: Record<string, unknown> = { quote: toolArgs.quote };
+  if (typeof toolArgs.step === "string" && toolArgs.step) body.step = toolArgs.step;
+  const path = `/api/sessions/${encodeURIComponent(args.sessionKey)}/tasks/${encodeURIComponent(toolArgs.task_id)}/person`;
+  await httpJson(args, "POST", path, body, fetchImpl);
+  return body.step
+    ? `the ${String(body.step)} step of task ${toolArgs.task_id} is now the person's. Only they can give it back to the AI, from the card.`
+    : `task ${toolArgs.task_id} is now in the person's hands: no automation touches it. Only they can give it back, from the card.`;
 }
 
 export async function callWaitForMail(
@@ -515,20 +480,13 @@ export async function callUpdateGlobalTask(
   args: ParsedArgs,
   toolArgs: { task_id?: unknown; status?: unknown; priority?: unknown; assignee?: unknown; text?: unknown; description?: unknown; summary?: unknown; human_ask?: unknown; human_ask_class?: unknown; bar?: unknown; source?: unknown },
   fetchImpl: typeof fetch = fetch,
-  opts: {
-    legMs?: number;
-    maxLegs?: number;
-    transportGraceMs?: number;
-    backoffMs?: number[];
-    now?: () => number;
-    onProgress?: (leg: number) => void;
-  } = {},
+  opts: { legMs?: number } = {},
 ): Promise<string> {
   if (typeof toolArgs?.task_id !== "string" || !toolArgs.task_id) {
     throw new Error("update_global_task: 'task_id' (string) is required");
   }
-  // Build a positive allowlist before delegating to the shared review/check
-  // polling logic. A raw MCP caller cannot smuggle preview URLs or any future
+  // Build a positive allowlist before delegating to the shared delivery
+  // logic. A raw MCP caller cannot smuggle preview URLs or any future
   // ordinary-task-only field through this focused profile.
   const allowed = {
     task_id: toolArgs.task_id,

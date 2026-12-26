@@ -106,6 +106,13 @@ describe("the leftover branches of squash-merged pull requests", () => {
     expect(fx.git("for-each-ref", "refs/topics/")).toBe("");
   });
 
+  test("saved, the default mode: a branch always stays, and the pass deletes and reports none", async () => {
+    const got = await sweep({ settings: () => ({ abandonDays: 7, gcForeign: "off", maxPerProject: 50, savedOnly: true }) });
+    expect(got.leftoverBranches).toBeUndefined();
+    expect(fx.branchExists(pr.branch)).toBe(true);
+    expect(fx.git("for-each-ref", "refs/topics/")).toBe("");
+  });
+
   test("a commit added after the merge keeps the branch", async () => {
     fx.commitOn(pr.branch, "late.txt", "late\n");
     expect((await sweep()).leftoverBranches).toEqual([]);

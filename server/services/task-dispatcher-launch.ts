@@ -296,6 +296,8 @@ export function createLaunch(ctx: DispatcherCtx) {
             mcpPolicy: settings.mcp === "inherit" ? undefined : "bridge-only",
           });
       ctx.runs.bindRunSession(taskId, runId, sessionKey);
+      // A card let through the heat must not wait for it again at its first turn.
+      if (ctx.core.shared.heatGate.has(taskId)) deps.machineTurns?.release?.(sessionKey);
       if (delegated) delegatedDeadlineAt = beginDelegated(task, "dispatch", sessionKey);
 
       // Il tentativo nasce QUI e non prima: adesso ci sono il topic, il ramo e

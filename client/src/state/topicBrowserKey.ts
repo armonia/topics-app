@@ -8,7 +8,7 @@
  * whether a frame belongs to it has to answer synchronously.
  */
 
-const TOPIC_BROWSER_KEY_PREFIX = 'topic-browser:';
+export const TOPIC_BROWSER_KEY_PREFIX = 'topic-browser:';
 
 export const topicBrowserKeyFor = (topicId: string): string => `${TOPIC_BROWSER_KEY_PREFIX}${topicId}`;
 

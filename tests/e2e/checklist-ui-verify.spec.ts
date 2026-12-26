@@ -239,12 +239,22 @@ test.describe("Checklist UI verification", () => {
         "pop-out entry must be present on the topic row",
       ).toBeVisible();
 
-      // Exercise Rename: opening the inline editor must reveal a text input
-      // prefilled with the current name (proves the submenu wires up).
+      // Rename closes the menu and happens in the row (MENU-03), up to the
+      // server: the new name is still there after a reload.
       await menu.getByRole("menuitem", { name: "Rinomina" }).click();
-      const input = menu.locator('input[type="text"]');
-      await expect(input, "rename editor input must appear").toBeVisible({ timeout: 2000 });
-      await expect(input).toHaveValue(/CHK10-Menu-/);
+      await expect(menu, "the menu leaves the name to its row").toHaveCount(0);
+      const input = row.getByTestId("rename-field");
+      await expect(input, "the field opens in the row").toBeFocused({ timeout: 2000 });
+      await expect(input).toHaveValue(topicName);
+      const renamed = topicName.replace("CHK10-Menu-", "CHK10-Renamed-");
+      await input.fill(renamed);
+      await input.press("Enter");
+      const renamedRow = page.getByRole("treeitem", { name: renamed });
+      await expect(renamedRow).toBeVisible();
+      await expect(page.getByRole("treeitem", { name: topicName })).toHaveCount(0);
+      await expect.poll(async () => (await (await page.request.get(`/api/topics/${topicId}`)).json()).topic.name).toBe(renamed);
+      await page.reload();
+      await expect(renamedRow, "the new name survives a reload").toBeVisible({ timeout: 15_000 });
     });
 
     // NOTE: the terminal-tab "Rinomina" inline editor is covered in

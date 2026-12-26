@@ -24,9 +24,9 @@ import { createTopic, deleteTask, deleteTopic, resetPaneStore } from "./helpers/
 import { E2E_BASE } from "./helpers/test-server";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { goToApp } from "./helpers";
-import { projectIdForPath } from "../../shared/board";
 import { videoAt } from "./video-evidence";
 import { waitForLayoutSettled } from "./helpers/layout";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 
 hermetic(test);
 const VIEWPORT = { width: 1440, height: 900 };
@@ -91,7 +91,7 @@ function expectSmooth(frames: Frame[], label: string) {
 test("a chat with two cards and a sub-agent is one row, its children counted in two chips of the same kind, open and closed smoothly", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "LAYOUT-43" });
   mkdirSync(PROJECT_PATH, { recursive: true });
-  const projectId = projectIdForPath(PROJECT_PATH);
+  const projectId = boardIdFor(PROJECT_PATH);
   const parent = await createTopic(request, `E2E madre card ${STAMP}`);
   const child = await createTopic(request, `E2E figlia card ${STAMP}`);
   const cardIds: string[] = [];
@@ -100,6 +100,7 @@ test("a chat with two cards and a sub-agent is one row, its children counted in 
     const moved = await request.post(`${E2E_BASE}/api/topics/${child.id}/move`, { headers: { "X-Topics-Action-Origin": "interface" }, data: { parent: parent.id } });
     expect(moved.ok(), await moved.text()).toBe(true);
     for (const text of ["E2E card uno", "E2E card due"]) {
+      await ensureBoardProject(request, projectId);
       const res = await request.post(`${E2E_BASE}/api/boards/${projectId}/tasks`, {
         data: { text: `${text} ${STAMP}`, status: "review", originTopicId: parent.id },
       });

@@ -9,11 +9,19 @@
 /**
  * Which option an arrow key moves to, or `null` when the key is not ours.
  *
- * Left and right only. Up and down belong to the menu the control sits in
- * (they move between rows), so a segment never swallows them.
+ * Left and right walk every option in order. Up and down belong to the menu the
+ * control sits in (they move between rows), except between the lines of a
+ * control that has more than one (`perRow`): there they reach the line below or
+ * above, and leave from the last and the first. A short last line is reached at
+ * its end.
  */
-export function segmentTarget(key: string, index: number, count: number): number | null {
+export function segmentTarget(key: string, index: number, count: number, perRow: number = count): number | null {
   if (count <= 0) return null;
+  if (key === 'ArrowUp') return index >= perRow ? index - perRow : null;
+  if (key === 'ArrowDown') {
+    const line = Math.floor(index / perRow);
+    return line < Math.ceil(count / perRow) - 1 ? Math.min(index + perRow, count - 1) : null;
+  }
   if (key === 'ArrowRight') return (index + 1) % count;
   if (key === 'ArrowLeft') return (index - 1 + count) % count;
   return null;

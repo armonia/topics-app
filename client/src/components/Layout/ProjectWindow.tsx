@@ -3,8 +3,9 @@ import { pinKeyFromPaneId } from '../../state/pane/adapters/paneConfig';
 import type { TerminalAgentType } from '../../../../shared/terminal-session-types';
 import type { Topic, ChatMessage, WSMessage, UpdateTopicRequest, Pane, PaneType, CompactionMarker } from '../../types';
 import { LazyPane } from './LazyPane';
+import { ProjectToolPane } from './ProjectToolPane';
 import { lazyWarm } from '../../lib/lazyWarm';
-import { loadBoard, loadBrowser, loadChatPane, loadDashboard, loadFileExplorer, loadFilePane, loadGitChanges, loadProcessLog, loadProjectSidebar, loadTerminal } from '../../state/pane/panePreload';
+import { loadBrowser, loadChatPane, loadProjectSidebar, loadTerminal } from '../../state/pane/panePreload';
 import { useTopics, useTopicsPending } from '../../contexts/TopicsContext';
 import { readProjectSidebarWidth } from '../Project/projectSidebarHeights';
 import { GroupLayout } from './GroupLayout';
@@ -30,6 +31,7 @@ import type { SendMessageOptions, StopSessionOptions } from '@/hooks/useChat';
 import { useRefMirror } from '../../hooks/useRefMirror';
 import { draftWithMission, missionPrompt, type Mission } from '../../lib/missions';
 import { pickMissionSession } from '../../lib/missionTarget';
+import { writeTypedText } from '../../lib/typedTextStorage';
 import { useConfirmTerminalStop } from '../../lib/subagentStopGuard';
 import { BrowserIsland } from '../Browser/BrowserIsland';
 
@@ -38,13 +40,7 @@ import { BrowserIsland } from '../Browser/BrowserIsland';
 // renders in the same pass as the window, with no spinner. See `lib/lazyWarm`.
 const RemoteBrowserPanel = lazyWarm(loadBrowser, (m) => m.RemoteBrowserPanel);
 const SingleTerminalPane = lazyWarm(loadTerminal, (m) => m.SingleTerminalPane);
-const FileExplorer = lazyWarm(loadFileExplorer, (m) => m.FileExplorer);
-const FilePane = lazyWarm(loadFilePane, (m) => m.FilePane);
-const GitChanges = lazyWarm(loadGitChanges, (m) => m.GitChanges);
-const DashboardPane = lazyWarm(loadDashboard, (m) => m.DashboardPane);
-const KanbanBoardPane = lazyWarm(loadBoard, (m) => m.KanbanBoardPane);
 const TopicSettingsModal = lazy(() => import('../Modals/TopicSettingsModal').then(m => ({ default: m.TopicSettingsModal })));
-const ProcessLogPane = lazyWarm(loadProcessLog, (m) => m.ProcessLogPane);
 // THE COLUMN IS A CHUNK TOO, and it was not some rare corner: it was a STATIC
 // import, so it and `FileExplorer` sat in the eager entry - 52 kB parsed on
 // every boot with no project window open at all - and `loadFileExplorer` was a
@@ -124,7 +120,7 @@ export interface ProjectWindowPaneProps {
    */
   chromeless?: boolean;
   titleSlot?: HTMLElement | null;
-  /** Where the browser in front puts its own tab on the title row, and the
+  /** Where the pane in front puts its own tab on the title row, and the
    *  call that tells the row (see `GroupLayout`'s `titleTabSlot`). */
   titleTabSlot?: HTMLElement | null;
   onTitleTab?: (taken: boolean) => void;
@@ -237,7 +233,7 @@ export function ProjectWindowPane({
     gateRefs: loaded.gateRefs,
     onBrowserNavigateUrl: (url, paneId) => setBrowserNavigate({ url, paneId }),
     // Without a bar of its own the surface in front can be the window's title:
-    // its close must not move it away mid-countdown (see `takesTheTitle`).
+    // its close must not move it away mid-countdown.
     frontOnlyOnTop: chromeless,
   });
   const { panes, groups, rows, rowHeights, focusedGroupId, sidebarCollapsed } = layout.state;
@@ -373,7 +369,7 @@ export function ProjectWindowPane({
     groups,
     focusedGroupId,
     applyChatReconciliation: layout.applyChatReconciliation,
-    reopenChatPane: layout.reopenChatPane,
+    reopenChatPane: layout.reopenChatPane, pendingFocusTopicId,
     gateRefs: loaded.gateRefs,
     markChatSyncDone: loaded.markChatSyncDone,
   });
@@ -481,7 +477,7 @@ export function ProjectWindowPane({
     try {
       const existing = localStorage.getItem(`draft:${topicId}`) || '';
       seeded = draftWithMission(existing, text);
-      localStorage.setItem(`draft:${topicId}`, seeded);
+      writeTypedText(seeded.length, () => localStorage.setItem(`draft:${topicId}`, seeded));
     } catch { /* private mode: la bozza vive comunque nell'evento qui sotto */ }
     // The pane may ALREADY be mounted on that topic, and a mounted pane reads
     // the draft only when it mounts or changes topic: without this event the
@@ -618,56 +614,18 @@ export function ProjectWindowPane({
           </LazyPane>
         );
       }
-      case 'file':
-        return pane.filePath ? (
-          <LazyPane kind="file">
-            <FilePane
-              filePath={pane.filePath}
-              projectPath={projectPath}
-              diff={pane.diff}
-              diffProjectPath={pane.diffProjectPath}
-              onPin={pane.preview ? () => pinPaneById(pane.id) : undefined}
-            />
-          </LazyPane>
-        ) : null;
-      case 'files':
-        return (
-          <LazyPane>
-            <FileExplorer projectPath={projectPath} />
-          </LazyPane>
-        );
-      case 'git':
-        return (
-          <LazyPane>
-            <GitChanges projectPath={projectPath} />
-          </LazyPane>
-        );
-      case 'dashboard':
-        return (
-          <LazyPane kind="dashboard">
-            <DashboardPane onMessage={onWSMessage} />
-          </LazyPane>
-        );
-      case 'kanban':
-        return (
-          <LazyPane kind="board">
-            <KanbanBoardPane
-              projectPath={projectPath}
-              onMessage={onWSMessage}
-              loadHistory={loadHistory}
-              onOpenTopic={chatSync.reopenTopic}
-              onStartMission={startMission}
-            />
-          </LazyPane>
-        );
-      case 'process-log':
-        return pane.processId ? (
-          <LazyPane>
-            <ProcessLogPane processId={pane.processId} scriptName={pane.title} onMessage={onWSMessage} />
-          </LazyPane>
-        ) : null;
       default:
-        return null;
+        return (
+          <ProjectToolPane
+            pane={pane}
+            projectPath={projectPath}
+            onWSMessage={onWSMessage}
+            loadHistory={loadHistory}
+            onOpenTopic={chatSync.reopenTopic}
+            onStartMission={startMission}
+            onPin={pane.preview ? () => pinPaneById(pane.id) : undefined}
+          />
+        );
     }
   }, [
     topics, focusedPanelId, projectPath, wrapperPaneId,

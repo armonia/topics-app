@@ -47,6 +47,8 @@ import { isInternalRequest } from "../lib/abort-cause";
 import { chatTurnOrigin, isMachineBody, isPersonSender } from "../lib/chat-turn-origin";
 import { quietSkip } from "../lib/quiet-mode";
 import { holdUntilResumed, projectIdOfTopic, turnGate } from "../services/turn-gate";
+import { sharedTurnCeiling } from "../services/turn-ceiling";
+import { holdAtCeiling, registerHeldSender } from "../lib/turn-ceiling-door";
 import { agentAuthOk } from "../lib/agent-auth";
 import { getSubagentBySessionKey, isAdoptedSubagent } from "../lib/subagent-store";
 import { stopTurnBodyOf } from "../lib/turn-body-flush";
@@ -394,6 +396,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
   }
   // THE SAVING-PHASE BRAKE for a message typed by hand in a non-work project (`services/saving-hold.ts`).
   const savingHold = wireSavingHold(ctx, resendHeldChat);
+  registerHeldSender(resendHeldChat);
 
   return chatRouter;
 
@@ -757,6 +760,34 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
         return json({ held: true, code: "quiet" }, 202);
       }
 
+      // MACHINE CEILING: a turn that starts by itself waits for room on the Mac; a person's message never does.
+      // A card's turn (`dispatched`) is gated by the dispatcher, which knows who asked for it.
+      // The channels send `dispatched` too: `turnKind: "auto"` marks the ones no person wrote
+      // (services/channels). Without the mark it starts at once, so a person never waits.
+      const gated = !adottaTurnoVivo && (dispatched
+        ? !personDispatch && body.turnKind === "auto"
+        : !sentByPerson || chatTurnOrigin({ internal: isInternalRequest(req), sentByAgent, channelSender: senderTrusted && sender?.owner !== true, body }).kind === "automation");
+      // A steer that finds no room is refused, not parked: its sender then queues it
+      // as a turn of its own, and a parked copy would deliver it twice.
+      if (gated && dispatched && body.steer === true && sharedTurnCeiling()?.tryAdmit(sessionKey) === false) {
+        return json({ error: "the machine is full", code: "machine_busy" }, 409);
+      }
+      if (gated) {
+        const last = messages[messages.length - 1];
+        // A key of its own, so a message sent again after a restart is never taken twice.
+        const replayBody = JSON.stringify({ ...body, clientMessageId: idempotencyKey ?? `held-${crypto.randomUUID()}`, ...(sentByAgent ? { fromAgent: true } : {}), ...(sentByPerson ? {} : { origin: "automation" }) });
+        const parked = await holdAtCeiling({
+          ceiling: sharedTurnCeiling(), sessionKey, internal: isInternalRequest(req),
+          key: idempotencyKey ?? (typeof last?.content === "string" ? last.content : ""),
+          payload: replayBody,
+          send: resendHeldChat,
+        });
+        if (parked) {
+          console.log(`[HTTP] POST /api/chat 202 — turn waits its place on ${sessionKey}: the machine is full`);
+          return json({ held: true, code: "machine_busy" }, 202);
+        }
+      }
+
       // SAVING PHASE: a message the app's composer sent from a chat of a non-work project asks first.
       // Only the composer's own mark opens this door (a wake, a cron, a channel or an agent never sends it),
       // so no other origin can be held here.
@@ -842,6 +873,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
         }
       }
 
+      if (gated) sharedTurnCeiling()?.started(sessionKey);
       if (body.steer !== true) registerRecall(); // a steer that found no turn runs as its own: its sender reads this stream, a recall would post it twice
       const lastUserMsg = messages[messages.length - 1];
       turn.lastUserMsg = lastUserMsg;

@@ -15,9 +15,10 @@ import { createTopic, deleteTask, deleteTopic, resetPaneStore } from "./helpers/
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { testServerEnv } from "./helpers/test-server";
 import { projectIdForPath } from "../../shared/board";
+import { videoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
-test.use({ video: "on", viewport: { width: 1440, height: 900 } });
+test.use({ video: videoIfAllowed("on"), viewport: { width: 1440, height: 900 } });
 
 // Unique in the parent folder: the board shows the last one, and a demo must
 // read like a real board.

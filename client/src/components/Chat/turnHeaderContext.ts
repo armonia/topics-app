@@ -13,6 +13,10 @@ export interface TurnHeaderInfo {
   model?: string;
   /** Wall-clock duration of the whole turn. */
   durationMs?: number;
+  /** The turn ran on an API key billed per call: its cost is real money. */
+  metered?: boolean;
+  /** The turn took from a Claude account's week: only then a list price can be said as a share of it. */
+  onPlan?: boolean;
   /** The turn ended in an error. */
   failed?: boolean;
 }

@@ -4,8 +4,9 @@
  * The chat creates a card through the same door the `create_task` tool uses
  * (`/api/sessions/:key/tasks`, which stamps the opener), and its transcript
  * carries the tool call. The card drawn there must follow the board without a
- * reload (todo, in progress, review), and the waiting line under the last
- * message must name the card while an agent has it and leave when it reaches review.
+ * reload (todo, in progress, review). The row under the last message that says
+ * what the chat waits for (CHAT-CLOSE-02) names the card, and the background
+ * work line, which used to, does not say it a second time.
  *
  * The phase is drawn by the status glyph (`data-testid="status-glyph"` with
  * `data-status`), never by the four-dot spinner.
@@ -21,6 +22,8 @@ import { createTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { seedMessage } from "./helpers/seed-messages";
 import { E2E_BASE } from "./helpers/test-server";
 import { videoAt } from "./video-evidence";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
+import { canonicalTmpRoot } from "./helpers/test-server";
 
 hermetic(test);
 test.use({ video: videoAt("on", { width: 1440, height: 900 }), viewport: { width: 1440, height: 900 } });
@@ -29,7 +32,7 @@ test.use({ video: videoAt("on", { width: 1440, height: 900 }), viewport: { width
 const EVIDENCE_DIR = process.env.CHAT_TASK_CARD_EVIDENCE_DIR ?? join(homedir(), ".topics", "media", "card-in-chat-214ac2a7");
 
 /** Ad-hoc board id, so the card does not land in anybody else's column. */
-const BOARD_ID = "cardchat-e2e001";
+const BOARD_ID = boardIdFor(`${canonicalTmpRoot()}/e2e-cardchat`);
 
 async function sessionKeyOf(request: APIRequestContext, topicId: string): Promise<string> {
   const res = await request.get(`${E2E_BASE}/api/topics`);
@@ -46,6 +49,7 @@ test("the card in the transcript and the waiting line follow the board without a
 
   const title = `Chat card ${stamp}`;
   // The board API takes the chat as the opener: the same stamp `create_task` leaves.
+  await ensureBoardProject(request, BOARD_ID);
   const created = await request.post(`${E2E_BASE}/api/boards/${BOARD_ID}/tasks`, { data: { text: title, status: "todo", originTopicId: topic.id } });
   expect(created.ok(), "the board API refused to open the card").toBe(true);
   const { id } = (await created.json()) as { id: string };
@@ -65,6 +69,7 @@ test("the card in the transcript and the waiting line follow the board without a
 
   const card = page.locator(`[data-testid="task-tool-card"][data-task-id="${id}"]`);
   const line = page.locator('[data-testid="background-work-line"]');
+  const waiting = page.getByTestId("close-chat-waiting");
   await expect(card).toBeVisible({ timeout: 20_000 });
   // The title is said once, by the row; the card under it does not repeat it.
   await expect(page.getByTestId(`tool-call-row-ct-${stamp}`)).toContainText(title);
@@ -72,7 +77,8 @@ test("the card in the transcript and the waiting line follow the board without a
   await expect(card).toHaveAttribute("data-phase", "todo", { timeout: 20_000 });
   await expect(card).toHaveAttribute("data-action", "created");
   await expect(card.getByTestId("status-glyph")).toHaveAttribute("data-status", "todo");
-  await expect(line).toContainText(title);
+  await expect(waiting).toContainText(title);
+  await expect(line).toHaveCount(0);
 
   const patch = (data: Record<string, unknown>) =>
     request.patch(`${E2E_BASE}/api/boards/${BOARD_ID}/tasks/${id}`, { data });
@@ -96,7 +102,8 @@ test("the card in the transcript and the waiting line follow the board without a
   await page.waitForSelector('[aria-label="Topics sidebar"]', { state: "visible", timeout: 20_000 });
   if (!(await card.isVisible())) await page.locator(`[data-pane-id="${topic.id}"]`).first().click();
   await expect(card).toHaveAttribute("data-phase", "working", { timeout: 20_000 });
-  await expect(line).toContainText(title, { timeout: 20_000 });
+  await expect(waiting).toContainText(title, { timeout: 20_000 });
+  await expect(line).toHaveCount(0);
 
   expect((await patch({ status: "review" })).ok()).toBe(true);
   await expect(card).toHaveAttribute("data-phase", "review", { timeout: 20_000 });
@@ -153,6 +160,7 @@ test("the card and the sub-agent card, side by side at four widths", async ({ pa
   const cardTopic = await createTopic(request, `Card chat wide ${stamp}`);
   const cardKey = await sessionKeyOf(request, cardTopic.id);
   const title = `Add the export button to the report ${stamp}`;
+  await ensureBoardProject(request, BOARD_ID);
   const created = await request.post(`${E2E_BASE}/api/boards/${BOARD_ID}/tasks`, { data: { text: title, status: "in_progress", originTopicId: cardTopic.id } });
   expect(created.ok(), "the board API refused to open the card").toBe(true);
   const { id } = (await created.json()) as { id: string };
@@ -178,6 +186,7 @@ test("the card tools say the card's title, not its id", async ({ page, request }
   const topic = await createTopic(request, `Card titles ${stamp}`);
   const sessionKey = await sessionKeyOf(request, topic.id);
   const open = async (title: string) => {
+    await ensureBoardProject(request, BOARD_ID);
     const created = await request.post(`${E2E_BASE}/api/boards/${BOARD_ID}/tasks`, { data: { text: title, status: "backlog" } });
     expect(created.ok(), "the board API refused to open the card").toBe(true);
     return ((await created.json()) as { id: string }).id;

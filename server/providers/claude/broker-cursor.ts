@@ -182,6 +182,10 @@ export function closeAfterTail(
     )
     // A rewind sent while the tail was on its way dropped the tail's frames and folds them itself:
     // the close waits for it too, or it lands in the middle of its replay (`exit-first` in CI).
+    // A re-adoption asks for it a few microtasks after its scan's ack, and that ack can sit right
+    // before the tail's in one chunk: looked for on the next macrotask, or the row closed with the
+    // rewind not yet sent, and its replay reached no handler (50 numbers out of 400).
+    .then(() => new Promise<void>((r) => setImmediate(r)))
     .then(() => c.rewinding)
     .then(() => { c.exitTail = undefined; close(wasAlive); })
     .catch((err) => console.error(`[claude-code] closing ${c.sessionKey} after its tail threw:`, err));

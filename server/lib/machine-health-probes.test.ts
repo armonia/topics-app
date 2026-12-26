@@ -84,6 +84,15 @@ describe("services: user agents in a crash loop", () => {
     expect(r.status).not.toBe("ok");
   });
 
+  test("running again for a while after one kill is not a loop; just restarted, or of unknown age, still is", async () => {
+    const list = res(["PID\tStatus\tLabel", "700\t-9\tcom.example.settled", "701\t-9\tcom.example.fresh", "702\t1\tcom.example.unaged"].join("\n"));
+    const names = ["settled", "fresh", "unaged"];
+    const files = Object.fromEntries([...names.map((n) => [`${AGENTS}/${n}.plist`, "x"]), ["/opt/a", 1]]);
+    const plists = Object.fromEntries(names.map((n) => [`plutil -convert json -o - ${AGENTS}/${n}.plist`, plist(`com.example.${n}`, "/opt/a")]));
+    const r = await probeMachineSecurity(envOf("darwin", { "launchctl list": list, "ps -o pid=,etime= -p 700,701,702": res("  700 1-02:51:16\n  701    01:05\n"), ...plists }, { files }));
+    expect(r.checks.find((x) => x.key === "services")).toMatchObject({ status: "warn", msgs: [{ code: "services.crashLoop", params: { n: 2, names: "com.example.fresh, com.example.unaged" } }] });
+  });
+
   test("macOS with healthy agents is ok; launchctl not answering is unknown", async () => {
     const files = { [`${AGENTS}/healthy.plist`]: "x", "/opt/b": 1 };
     const ok = await probeMachineSecurity(envOf("darwin", { "launchctl list": res(LIST), [`plutil -convert json -o - ${AGENTS}/healthy.plist`]: plist("com.example.healthy", "/opt/b") }, { files }));

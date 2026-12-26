@@ -24,6 +24,7 @@
  * @covers KANBAN-137
  */
 import { describe, it, expect } from "bun:test";
+import { CloudApiError, CloudSetupError } from "../providers/claude-cloud/api";
 import { MIRROR_CANCEL_TIMEOUT_MS, NODE_REATTACH_PATIENCE_MS } from "./task-dispatcher-remote-node";
 import { createDeliveryCapture, type DeliveryCapture, type DeliveryRef } from "./task-delivery-capture";
 import { NodeError, type NodeRunReport } from "./node-client";
@@ -349,6 +350,32 @@ describe("una corsa sul nodo sopravvive al riavvio del server", () => {
     expect(h.task().status).toBe("todo");
     expect(h.comments().some((c) => c.content.includes(RESTART_NOTE))).toBe(true);
   }, 40_000);
+
+  for (const [what, err] of [
+    ["un 429 del servizio", new CloudApiError(429, "GET /events → 429")],
+    ["un 500 del nodo", new NodeError("server_error", "read run: 500", 500)],
+    ["credenziali illeggibili", new CloudSetupError("credenziali del cloud non leggibili", { account: null })], // allow-italian: the message the server writes
+  ] as const) {
+    it(`${what} alla prima lettura dopo il riavvio: la corsa resta della card e si riaggancia`, async () => {
+      const service = { up: false };
+      const h = harness({
+        bundle: new Uint8Array([1]),
+        readRun: () => service.up ? Promise.resolve(report({ status: "in_progress" })) : Promise.reject(err),
+      });
+      h.seed();
+      await dispatch(h);
+      const afterRestart = h.restart();
+      await afterRestart.reconcile({ reason: "boot" });
+      await flush();
+      expect(h.task().status).toBe("in_progress");
+      service.up = true;
+      await afterRestart.reconcile({ reason: "poll" });
+      await flush();
+      expect(h.task().status).toBe("in_progress");
+      expect(h.calls.some((c) => c.startsWith("cancel"))).toBe(false);
+      expect(h.calls.filter((c) => c === "create")).toHaveLength(1);
+    });
+  }
 
   // 04-05/12: right after every restart the node's road was still coming back («Unable to
   // connect»), the card went back to the queue and its live run was cancelled to start over.

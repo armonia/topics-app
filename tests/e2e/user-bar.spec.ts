@@ -110,6 +110,12 @@ test.describe("the user bar", () => {
     await stage(page, PROBLEMS);
     // The job with no agent asks; the memory nobody receives is housekeeping.
     await expect(page.getByTestId("inbox-count")).toHaveText("1", { timeout: 20_000 });
+    // The number never rises above its button (the window's edge cut it) and leaves the bell in sight.
+    const chip = (await page.getByTestId("inbox-count").boundingBox())!;
+    const button = (await page.getByTestId("inbox-button").boundingBox())!;
+    const glyph = (await page.getByTestId("inbox-button").locator("svg").boundingBox())!;
+    expect(chip.y).toBeGreaterThanOrEqual(button.y);
+    expect(chip.x).toBeGreaterThan(glyph.x + glyph.width / 3);
     await page.getByTestId("inbox-button").click();
     const group = page.getByTestId("inbox-panel").getByTestId("bell-group-system");
     await expect(group).toBeVisible({ timeout: 15_000 });
@@ -188,8 +194,8 @@ const SHOTS_DIR = process.env.USER_BAR_SHOTS_DIR;
 /** The page is still: every running animation (a menu opening, a sheet sliding) has finished, then two frames painted. */
 async function settled(page: Page) {
   await page.evaluate(async () => {
-    // An endless animation (a spinner, a pulsing dot) never finishes: only the finite ones are waited for.
-    const finite = document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity);
+    // An endless animation (a spinner, a pulsing dot) never finishes, nor does one driven by the scroll: only the finite ones on the clock are waited for.
+    const finite = document.getAnimations().filter((a) => a.timeline === document.timeline && a.effect?.getComputedTiming().iterations !== Infinity);
     await Promise.all(finite.map((a) => a.finished.catch(() => {})));
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   });

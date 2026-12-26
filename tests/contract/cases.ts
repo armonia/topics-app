@@ -74,16 +74,27 @@ function writeServedFiles(target: Target): void {
   writeFileSync(join(downloads, "page.html"), "<script>1</script>\n");
 }
 
-export function scenarios(target: Target, repo: string): Case[] {
+/** What one case keeps for the ones after it, e.g. the id of what it created. */
+export function memory() {
   const kept: Record<string, string> = {};
-  const q = encodeURIComponent(repo);
-  const keep = (name: string, pick: (body: any) => string) => (body: any) => { kept[name] = pick(body); };
+  const keep = (name: string, pick: (body: any) => string) => (body: any) => {
+    const value = pick(body);
+    // Caught here, where the answer is still at hand, and not as `undefined` in a later path.
+    if (value === undefined) throw new Error(`nothing to keep as "${name}"`);
+    kept[name] = value;
+  };
   /** A path with the ids of this run; built when the case runs, after the case that kept them. */
   const later = (c: Omit<Case, "path" | "body"> & { path: () => string; body?: () => unknown }): Case => ({
     ...c,
     get path() { return c.path(); },
     get body() { return c.body?.(); },
   });
+  return { kept, keep, later };
+}
+
+export function scenarios(target: Target, repo: string): Case[] {
+  const { kept, keep, later } = memory();
+  const q = encodeURIComponent(repo);
   const topic = () => kept.topic!;
   const session = () => encodeURIComponent(kept.session!);
   const card = () => kept.card!;

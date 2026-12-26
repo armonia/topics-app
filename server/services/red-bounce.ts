@@ -28,6 +28,8 @@ export const MAX_AUTO_BOUNCES = 3;
 
 /** The first words of the note every bounce leaves: it is also how bounces are counted. */
 export const RED_BOUNCE_NOTE = "Rimandata da sola all'agente: i check sono rossi";
+/** First words of the note a delivery refused in the background leaves, for any reason but a red check. */
+export const DELIVERY_REFUSED_NOTE = "Consegna rifiutata in background"; // allow-italian: the agent-facing wording is the data
 /** The note a node delivery gets when its bar is red BEFORE it enters review: it uses no review round, but is capped by the same number. */
 export const NODE_PRE_REVIEW_RED_NOTE = "Consegna dal nodo non entrata in review: i check sono rossi"; // allow-italian: the agent-facing wording is the data
 /** The scheduled review's own note: its send-backs are not about a red bar, but they count in the same rounds. */
@@ -42,7 +44,8 @@ export const REVIEWER_ANSWER_NOTE = "Risposta del revisore alla tua domanda"; //
  */
 export function isSystemSendBack(content: string): boolean {
   return content.startsWith(RED_BOUNCE_NOTE) || content.startsWith(NODE_PRE_REVIEW_RED_NOTE)
-    || content.startsWith(SCHEDULED_BOUNCE_NOTE) || content.startsWith(REVIEWER_ANSWER_NOTE);
+    || content.startsWith(SCHEDULED_BOUNCE_NOTE) || content.startsWith(REVIEWER_ANSWER_NOTE)
+    || content.startsWith(DELIVERY_REFUSED_NOTE);
 }
 
 /** What the agent reads when its node delivery is refused before review: the round and the check's own text. */
@@ -110,6 +113,9 @@ const MAIN_JOBS_OF_CHECK: Record<string, RegExp> = {
   "e2e-ci": /^e2e(?: \(\d+\))?$/,
   "gates-ci": /^gates(?:-\d+)?$/,
   "gates:fast": /^gates(?:-\d+)?$/,
+  // The pull request's own jobs of ci.yml: main runs the same tests and guards under other names.
+  "pr-unit": /^unit(?: \(\d+\))?$/,
+  "pr-guards": /^gates-2$/,
 };
 
 /** True when one of main's red jobs is the one this card check runs in. */
@@ -172,7 +178,7 @@ export function isPersonWord(c: Omit<RedBounceComment, "content">): boolean {
 
 /** Bounces since the last word a person wrote on the card. */
 export function bouncesSinceHuman(comments: readonly RedBounceComment[]): number {
-  return countBackTo(comments, isPersonWord, (c) => c.author === "system" && (c.content.startsWith(RED_BOUNCE_NOTE) || c.content.startsWith(SCHEDULED_BOUNCE_NOTE)));
+  return countBackTo(comments, isPersonWord, (c) => c.author === "system" && (c.content.startsWith(RED_BOUNCE_NOTE) || c.content.startsWith(SCHEDULED_BOUNCE_NOTE) || c.content.startsWith(DELIVERY_REFUSED_NOTE)));
 }
 
 /** The comments that `counts`, read from the newest back to the first one that `stops` (excluded). */
@@ -185,7 +191,8 @@ function countBackTo(comments: readonly RedBounceComment[], stops: (c: RedBounce
 export function redBounceVerdict(
   card: RedBounceCard,
   comments: readonly RedBounceComment[],
-  opts: { turnLive: boolean },
+  /** `uncapped` = the single count of the reconciler caps the send-back, not this one (`bounce-rounds.ts`). */
+  opts: { turnLive: boolean; uncapped?: boolean },
 ): RedBounceVerdict {
   const no = (reason: string, exhausted = false): RedBounceVerdict => ({ bounce: false, reason, ...(exhausted ? { exhausted } : {}) });
   if (card.archived) return no("archived");
@@ -197,7 +204,7 @@ export function redBounceVerdict(
   if (opts.turnLive) return no("an agent turn is open on the card");
   if ((card.humanAsk ?? "").trim()) return no("the card asks a person something");
   const done = bouncesSinceHuman(comments);
-  if (done >= MAX_AUTO_BOUNCES) return no(`${done} bounces already, a person decides`, true);
+  if (!opts.uncapped && done >= MAX_AUTO_BOUNCES) return no(`${done} bounces already, a person decides`, true);
   return { bounce: true, round: done + 1 };
 }
 

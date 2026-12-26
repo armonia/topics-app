@@ -38,6 +38,8 @@ export interface FleetSessionRef {
    * `projectPath`, and so does a chat whose topic row was not resolved.
    */
   topicId?: string;
+  /** Processes of the session no longer under `pid`: left detached (`detached-lineage.ts`). */
+  extraPids?: number[];
   /** Working directory of the session's root process, when the producer knows it. */
   cwd?: string;
   /**
@@ -475,9 +477,10 @@ export function summarizeFleet(
   const sessionUsages: FleetSessionUsage[] = [];
   const billed = new Set<number>();
   for (const s of sessions) {
-    if (!byPid.has(s.pid)) continue; // sessione registrata ma processo gia' morto
+    const extra = (s.extraPids ?? []).filter((pid) => byPid.has(pid));
+    if (!byPid.has(s.pid) && extra.length === 0) continue; // sessione registrata ma processo gia' morto
     let procs = 0, memKB = 0, cpu = 0, measured = 0;
-    const stack = [s.pid];
+    const stack = [s.pid, ...extra];
     const seenHere = new Set<number>();
     while (stack.length) {
       const pid = stack.pop()!;

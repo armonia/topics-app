@@ -1758,5 +1758,7 @@
   "⇧⌘T reopen-closed-tab, ⌘K history unification, fix reopen swap": "⇧⌘T reopen-closed-tab, ⌘K history unification, fix reopen swap",
   "⌘R / ⌘⇧R reload via renderer (native menu accelerator is swallowed by WKWebView)": "⌘R / ⌘⇧R reload via renderer (native menu accelerator is swallowed by WKWebView)",
   "⌘R ricarica l'app anche con focus in un pane/terminale": "⌘R reloads the app even with focus in a pane/terminal",
-  "⌘W chiudeva la tab qui e la lasciava aperta sul telefono": "⌘W closed the tab here and left it open on the phone"
+  "⌘W chiudeva la tab qui e la lasciava aperta sul telefono": "⌘W closed the tab here and left it open on the phone",
+  "Le cartelle dei lavori finiti e già salvati si puliscono da sole: il primo giro avvisa soltanto, poi vanno nel Cestino (#5500)": "Finished work folders that are already saved are cleaned up by themselves: the first round only tells you, then they go to the Trash",
+  "Le cartelle dei lavori finiti e già salvati si puliscono da sole: il primo giro avvisa soltanto, poi vanno nel Cestino": "Finished work folders that are already saved are cleaned up by themselves: the first round only tells you, then they go to the Trash"
 }

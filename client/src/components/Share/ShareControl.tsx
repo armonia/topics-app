@@ -327,11 +327,10 @@ export function ShareControl({ resourceType, resourceId, deepLink }: {
         anchorRef={ancoraRef}
         onClose={() => setAperto(false)}
         align="right"
-        minWidth={resourceType === 'project' ? 360 : 280}
+        width={resourceType === 'project' ? 'panel' : 'list'}
         unmanagedFocus
         ariaLabel={t(KEY_TITLE[resourceType])}
         testId="share-panel"
-        className={resourceType === 'project' ? 'w-[min(360px,calc(100vw-16px))]' : 'w-70'}
       >
         <>
           {errore && <p className="mb-2 px-2.5 text-mini text-red-500">{errore}</p>}

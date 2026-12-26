@@ -96,4 +96,13 @@ describe("PATCH /api/machines/:id with slots", () => {
     expect((await patch(machines, "gone", { slots: 2 }))!.status).toBe(404);
     expect(machines.get(node.id)!.slots).toBe(4);
   });
+
+  it("the cloud row takes a limit up to the measurement ceiling", async () => {
+    const machines = store();
+    const cloud = machines.upsertNode({ hostname: "claude-cloud", name: "Cloud", baseUrl: "claude-cloud://" });
+    expect((await patch(machines, cloud.id, { slots: 24 }))!.status).toBe(200);
+    expect((await patch(machines, cloud.id, { slots: 32 }))!.status).toBe(200);
+    expect((await patch(machines, cloud.id, { slots: 33 }))!.status).toBe(400);
+    expect(machines.get(cloud.id)!.slots).toBe(32);
+  });
 });

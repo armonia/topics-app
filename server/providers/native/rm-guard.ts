@@ -9,25 +9,28 @@
  * floor stopped it (card 41206288).
  */
 
-import { basename, dirname, isAbsolute, join, resolve } from "path";
-import { existsSync, realpathSync, statSync } from "fs";
-import { parse, type Command, type Node, type Script, type Word, type WordPart } from "unbash";
-import { homedir } from "os";
+import { basename, isAbsolute, resolve } from "path";
+import { realpathSync, statSync } from "fs";
+import { parse, type Command, type Node, type Redirect, type Script, type Word, type WordPart } from "unbash";
 import type { TurnScope } from "./permissions";
+import { readFind } from "./find-guard";
+import { gitRefusal, gitWorktreePath } from "./git-guard";
+import { heldByMove, movesOf } from "./moved-paths";
 import { REASON_PUSH, rewritesRemote } from "./push-guard";
-import { REASON_FORCED, REASON_ROOT, buildOutputInWorktree, insideDir, legacyRmRefusal, proveSshRm, underErasableFolder } from "./rm-guard-allow";
+import { REASON_FORCED, REASON_ROOT, legacyRmRefusal, proveSshRm } from "./rm-guard-allow";
 import { arithmeticWord, assignsArray, evaluatedArgumentCode, evaluatesArguments, hiddenCode, literalCode, looksDestructive, nestedScripts, opaqueCommandIndex, opaqueParts, plainEscapes, sshRemoteWords, strandedSubstitution, testArithmeticWords, testWords, wordSkeleton } from "./rm-guard-opaque";
-
-const TEMP_ROOT = /^(\/tmp|\/private\/tmp|\/var\/folders|\/private\/var\/folders)\/.+$/;
+import { namesStdin, outputFeed, redirectFeeds, redirectWords } from "./rm-guard-stdin";
+import { envValue, literalWord, mentionsRm, partialWord, plainParameter, wordValues, type ShellState } from "./rm-guard-words";
+import { absoluteTarget, followsLast, globAllowed, globTarget, isRootOrHome, targetAllowed, type GlobTarget } from "./rm-guard-targets";
 
 const REASON_UNRESOLVED = "rm con un bersaglio o un'opzione che non si risolve in un percorso letterale";
 const REASON_OPAQUE = "comando dal nome non letterale con opzioni -r/-f o bersagli fuori dal progetto: non si sa cosa esegue";
 const REASON_UNPARSED = "comando che non si riesce ad analizzare";
 /** Array assignments handed to a command, each read again inside the one before, past which the walk stops (its stack). */
 const MAX_ARRAY_NESTING = 4;
+/** How many times one command may hand text on stdin to a shell: each is judged again, and shells inside that text multiply. */
+const MAX_FED_SHELLS = 64;
 
-/** Variables a target may start with, resolved from the environment the agent's shell inherits. */
-const RESOLVED_VARIABLES = new Set(["HOME", "TMPDIR", "TMP"]);
 /** Interpreters that run a string or their stdin as shell code. */
 const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh"]);
 /**
@@ -42,215 +45,11 @@ const LAUNCHERS = new Set([
 const SOURCE_COMMANDS = new Set(["source", "."]);
 /** Commands that feed rm targets nobody wrote in the command line. */
 const TARGET_FEEDERS = new Set(["xargs", "find", "parallel"]);
+/** Commands behind a launcher that matter for what they move, make or lose, looked for after the ones above. */
+const EFFECT_COMMANDS = new Set(["git", "mv", "ln", "mkdir"]);
 /** rm options that remove nothing more than plain `rm` does. */
 const HARMLESS_LONG = ["interactive", "verbose", "dir", "one-file-system", "preserve-root", "help", "version"];
 const HARMLESS_SHORT = /^-[idvI]+$/;
-
-type ShellState = {
-  /** Where a relative path lands; null once a `cd` went somewhere this guard cannot name. */
-  cwd: string | null;
-  /** True when the command assigns HOME, TMPDIR or TMP: their value is then unknown. */
-  envTainted: boolean;
-  source: string;
-  /** The whole command as the agent wrote it, before any `bash -c` or `eval` unwrapping. */
-  root: string;
-  /** Array assignments handed to a command (`declare x=(…)`) read again around this point. */
-  arrays: number;
-  scope?: TurnScope;
-};
-
-function envValue(name: string, state: ShellState): string | null {
-  if (state.envTainted || !RESOLVED_VARIABLES.has(name)) return null;
-  const value = name === "HOME" ? process.env.HOME ?? homedir() : process.env[name];
-  return value && isAbsolute(value) ? value : null;
-}
-
-/** Whether the command as a whole mentions rm: then code the guard cannot read is refused. */
-function mentionsRm(state: ShellState): boolean {
-  return /\brm\b/.test(state.root);
-}
-
-function plainParameter(part: WordPart): string | null {
-  if (part.type === "SimpleExpansion") return part.text.slice(1);
-  if (part.type !== "ParameterExpansion") return null;
-  const p = part;
-  if (p.operator || p.index !== undefined || p.indirect || p.length || p.slice || p.replace) return null;
-  return p.parameter;
-}
-
-/**
- * The value the shell gives `word`, or null when it depends on an expansion
- * this guard does not resolve: `$(…)`, backticks, globs, braces, a `~` that is
- * not the leading one, any variable but a leading HOME / TMPDIR / TMP.
- */
-function literalWord(word: Word, state: ShellState): string | null {
-  const values = wordValues(word, state, false);
-  return values ? values[0]! : null;
-}
-
-/** `{a,b}` with plain names only: its alternatives, or null for ranges, nesting or anything else. */
-function braceAlternatives(text: string): string[] | null {
-  const inner = text.slice(1, -1);
-  return /^([\w+][\w.+-]*)?(,([\w+][\w.+-]*)?)+$/.test(inner) && !inner.includes("..") ? inner.split(",") : null;
-}
-
-/** `$$` is the shell's pid: digits only, so it can neither split nor climb a folder. */
-const PID_PLACEHOLDER = "1";
-
-/**
- * Every value the shell gives `word`, or null when one depends on an expansion
- * this guard does not resolve. With `braces`, a plain `{a,b}` yields one value
- * per alternative (`rm -rf /tmp/x-{a,b}` removes two literal paths).
- */
-function wordValues(word: Word, state: ShellState, braces: boolean): string[] | null {
-  const parts: WordPart[] = word.parts ?? [{ type: "Literal", value: word.value, text: word.text }];
-  let outs = [""];
-  for (const part of parts) {
-    if (part.type === "BraceExpansion") {
-      const alternatives = braces ? braceAlternatives(part.text) : null;
-      if (alternatives === null) return null;
-      outs = outs.flatMap((o) => alternatives.map((a) => o + a));
-      continue;
-    }
-    const piece = literalPart(part, part === parts[0], state);
-    if (piece === null) return null;
-    outs = outs.map((o) => o + piece);
-  }
-  return outs;
-}
-
-/** The value of one part of a word; `leading` says it starts the word. */
-function literalPart(part: WordPart, leading: boolean, state: ShellState): string | null {
-  let out = "";
-  if (part.type === "Literal") {
-    if (/[*?[]/.test(part.value)) return null;
-    if (!part.text.includes("~")) return part.value;
-    const home = leading && /^~(\/|$)/.test(part.text) ? envValue("HOME", state) : null;
-    return home === null ? null : home + part.value.slice(1);
-  }
-  if (part.type === "SingleQuoted" || part.type === "AnsiCQuoted") return part.value;
-  if (part.type === "DoubleQuoted") {
-    for (const child of part.parts) {
-      if (child.type === "Literal") { out += child.value; continue; }
-      const value = parameterValue(child, leading && out === "", state);
-      if (value === null) return null;
-      out += value;
-    }
-    return out;
-  }
-  const value = parameterValue(part, leading, state);
-  // Unquoted, a value with blanks or glob characters would split or expand.
-  return value === null || /[\s*?[]/.test(value) ? null : value;
-}
-
-/** A leading HOME / TMPDIR / TMP, or `$$` past the start; null for any other expansion. */
-function parameterValue(part: WordPart, leading: boolean, state: ShellState): string | null {
-  const name = plainParameter(part);
-  if (name === "$" && !leading) return PID_PLACEHOLDER;
-  return name !== null && leading ? envValue(name, state) : null;
-}
-
-/**
- * The real path `rm` acts on: symlinks in the parent folders followed, and the
- * last component followed too when the target ends in `/` or `/.` (that is how
- * `rm -r link/` empties the folder the link points to). The part that does not
- * exist yet is appended as written. Null when the filesystem refuses to answer.
- */
-function realTarget(abs: string, followLast: boolean): string | null {
-  let head = abs;
-  const tail: string[] = [];
-  if (!followLast && abs !== "/") { tail.push(basename(abs)); head = dirname(abs); }
-  while (head !== "/" && !existsSync(head)) { tail.unshift(basename(head)); head = dirname(head); }
-  try {
-    return join(realpathSync(head), ...tail);
-  } catch {
-    return null;
-  }
-}
-
-/** A trailing `/` or `/.` makes rm act on what the last component points to. */
-function followsLast(target: string): boolean {
-  return /\/\.?$/.test(target);
-}
-
-function absoluteTarget(target: string, cwd: string | null): string | null {
-  if (isAbsolute(target)) return resolve(target);
-  return cwd ? resolve(cwd, target) : null;
-}
-
-function owned(path: string, scope?: TurnScope, includeCreated = true): boolean {
-  if (TEMP_ROOT.test(path)) return true;
-  if (includeCreated && (buildOutputInWorktree(path, scope?.worktreeRoot) || underErasableFolder(path, scope?.deletableFolders))) return true;
-  if (scope?.tempDir) {
-    if (insideDir(path, scope.tempDir)) return true;
-    // The real folder counts only while it is still a temp folder (macOS: /var -> /private/var).
-    const realTemp = realTarget(resolve(scope.tempDir), true);
-    if (realTemp && TEMP_ROOT.test(realTemp) && insideDir(path, realTemp)) return true;
-  }
-  if (!includeCreated) return false;
-  for (const created of scope?.createdPaths ?? []) {
-    if (created === path || realTarget(created, false) === path) return true;
-  }
-  return false;
-}
-
-/**
- * True when `target` is something this turn is allowed to remove: a path
- * under the generic `/tmp`-style roots, under THIS turn's own temp folder, or
- * a path this turn itself created (tracked in `scope.createdPaths`).
- *
- * A relative target is resolved against the shell's cwd at that point of the
- * command (the bash call's own cwd, moved by any `cd` before it). Both the
- * written path and the real one (symlinks followed) must qualify: a link in
- * /tmp that points at a project does not make the project a temp folder.
- */
-function targetAllowed(target: string, cwd: string | null, scope?: TurnScope): boolean {
-  if (target.split("/").includes("..")) return false;
-  const abs = absoluteTarget(target, cwd);
-  if (abs === null) return false;
-  const real = realTarget(abs, followsLast(target));
-  return real !== null && owned(abs, scope) && owned(real, scope);
-}
-
-type GlobTarget = { dir: string; prefix: string };
-
-/**
- * An unquoted glob that only widens the LAST component past a literal prefix
- * (`/tmp/build-*`, `/tmp/mywork/*`): every match is `<dir>/<prefix>…`, so the
- * prefix is what is judged. Anything else (a glob in a folder, a bare `*`, a dot prefix that can
- * match `..`, braces, extglobs, `~`) is not one.
- */
-function globTarget(word: Word): GlobTarget | null {
-  const parts: WordPart[] = word.parts ?? [{ type: "Literal", value: word.value, text: word.text }];
-  if (!parts.every((p) => p.type === "Literal")) return null;
-  const value = parts.map((p) => (p as { value: string }).value).join("");
-  if (value.includes("~") || value.endsWith("/")) return null;
-  const slash = value.lastIndexOf("/");
-  const dir = slash < 0 ? "." : value.slice(0, slash) || "/";
-  const last = value.slice(slash + 1);
-  const glob = last.search(/[*?[]/);
-  // An empty prefix (`/tmp/mywork/*`) leaves the folder itself to be judged: `/tmp/*` is not a temp folder.
-  if (/[*?[]/.test(dir) || glob < 0) return null;
-  const prefix = last.slice(0, glob);
-  return prefix.startsWith(".") ? null : { dir, prefix };
-}
-
-/** A glob target passes when its literal prefix sits under a temp root or the turn folder, symlinks followed. */
-function globAllowed(glob: GlobTarget, cwd: string | null, scope?: TurnScope): boolean {
-  if (glob.dir.split("/").includes("..")) return false;
-  const dir = absoluteTarget(glob.dir, cwd);
-  if (dir === null) return false;
-  const realDir = realTarget(dir, true);
-  if (realDir === null) return false;
-  return owned(join(dir, glob.prefix), scope, false) && owned(join(realDir, glob.prefix), scope, false);
-}
-
-function isRootOrHome(target: string, cwd: string | null): boolean {
-  const abs = absoluteTarget(target, cwd);
-  if (abs === null) return false;
-  const home = resolve(process.env.HOME ?? homedir());
-  return [abs, realTarget(abs, followsLast(target))].some((p) => p === "/" || p === home);
-}
 
 /** Whether an rm option removes more than plain `rm` would: recursive, forced, or unknown. */
 function harmfulOption(option: string): boolean {
@@ -284,22 +83,24 @@ function rmVerdict(args: Word[], state: ShellState, cwd: string | null, feeder: 
     if (values.length === 1 && !optionsOver && value.length > 1 && value.startsWith("-")) { harmful ||= harmfulOption(value); continue; }
     targets.push(...values.filter(Boolean));
   }
+  if (state.made) return null;
   if (targets.some((t) => isRootOrHome(t, cwd))) return REASON_ROOT;
   if (!harmful) return null;
   if (unresolved) return REASON_UNRESOLVED;
-  const allowed = targets.every((t) => targetAllowed(t, cwd, state.scope)) && globs.every((g) => globAllowed(g, cwd, state.scope));
+  const allowed = targets.every((t) => targetAllowed(t, cwd, state.scope, state.moves)) && globs.every((g) => globAllowed(g, cwd, state.scope, state.moves));
   return allowed ? null : REASON_FORCED;
 }
 
 /** Every `$(…)`, backtick and `<(…)` in these words runs too, in arithmetic and `[[ ]]` as well: each judged as on its own. */
 function judgeNested(words: (Word | undefined)[], state: ShellState): string | null {
   const scripts: Script[] = [];
-  for (const word of words) if (word) nestedScripts(word.parts, scripts);
+  const reread: string[] = [];
+  for (const word of words) if (word) nestedScripts(word.parts, scripts, reread);
   for (const script of scripts) {
     const verdict = judgeScript(script, { ...state });
     if (verdict) return verdict;
   }
-  for (const source of words.map((w) => w && strandedSubstitution(w))) {
+  for (const source of [...reread, ...words.map((w) => w && strandedSubstitution(w))]) {
     const verdict = source ? judgeSource(source, state) : null;
     if (verdict) return verdict;
   }
@@ -327,14 +128,14 @@ function judgeArrayArguments(args: Word[], state: ShellState): string | null {
 
 /** A command nobody can name, run with arguments that look destructive. */
 function judgeOpaqueRun(args: Word[], state: ShellState, cwd: string | null): string | null {
-  return looksDestructive(args, (w) => literalWord(w, state), (t) => targetAllowed(t, cwd, state.scope), cwd) ? REASON_OPAQUE : null;
+  return looksDestructive(args, (w) => literalWord(w, state), (t) => targetAllowed(t, cwd, state.scope, state.moves), cwd) ? REASON_OPAQUE : null;
 }
 
 /** Code given as words that are not all literal: each unknown piece is read as an opaque variable, so a command word made of one is judged too. */
 function judgeOpaqueSource(words: Word[], state: ShellState): string | null {
   const source = words.map(wordSkeleton).join(" ");
   const script = parse(source);
-  const verdict = script.errors?.length ? null : judgeScript(script, { ...state, source });
+  const verdict = script.errors?.length ? null : judgeScript(script, { ...state, source, redirectAt: null });
   return verdict ?? (words.some((w) => literalWord(w, state) === null) && mentionsRm(state) ? REASON_UNRESOLVED : null);
 }
 
@@ -342,7 +143,60 @@ function judgeOpaqueSource(words: Word[], state: ShellState): string | null {
 function judgeSource(source: string, state: ShellState): string | null {
   const script = parse(source);
   if (script.errors?.length) return REASON_UNPARSED;
-  return judgeScript(script, { ...state, source });
+  return judgeScript(script, { ...state, source, redirectAt: null });
+}
+
+/**
+ * The text a shell reads from stdin, judged as the commands it is. Text the
+ * guard could not read in full is judged for what it shows, and refused when
+ * the command names rm, quotes and backslashes inside the name put aside.
+ */
+function judgeStdin(state: ShellState): string | null {
+  for (const feed of state.stdin) {
+    if (++state.fed.count > MAX_FED_SHELLS || feed.tooLong) return REASON_UNPARSED;
+    const inner: ShellState = { ...state, stdin: [], source: feed.source, redirectAt: null };
+    const script = parse(feed.source);
+    if (feed.known && script.errors?.length) return REASON_UNPARSED;
+    const verdict = script.errors?.length ? null : judgeScript(script, inner);
+    if (verdict) return verdict;
+    if (!feed.known && /\brm\b/.test(state.root.replace(/['"\\]/g, ""))) return REASON_UNRESOLVED;
+  }
+  return null;
+}
+
+/** Judges what runs under these redirects: their own words, then `run` with the text they put on stdin. */
+function judgeRedirected(redirects: Redirect[], state: ShellState, run: () => string | null): string | null {
+  const verdict = judgeNested(redirectWords(redirects), state);
+  if (verdict) return verdict;
+  // `state` is shared with what follows (a `cd` in a group stays): put back what is only true in here.
+  const { stdin, redirectAt } = state;
+  state.stdin = redirectFeeds(redirects, (w) => literalWord(w, state)) ?? stdin;
+  state.redirectAt = redirects[0]?.pos ?? redirectAt;
+  const inside = run();
+  state.stdin = stdin;
+  state.redirectAt = redirectAt;
+  return inside;
+}
+
+/**
+ * `(( … )) > f`: unbash 4 gives such a node the position and the text of what
+ * follows the redirect. The real one ends where the redirects start, so every
+ * `((` before them that reads as one arithmetic command up to there is judged:
+ * the real one is always among those.
+ */
+function judgeDisplacedArithmetic(state: ShellState): string | null {
+  const before = state.source.slice(0, state.redirectAt ?? 0).trimEnd();
+  let found = false;
+  for (let at = before.lastIndexOf("(("); at >= 0; at = at > 0 ? before.lastIndexOf("((", at - 1) : -1) {
+    const text = before.slice(at);
+    const script = parse(text);
+    const node = script.commands[0]?.command;
+    if (script.errors?.length || node?.type !== "ArithmeticCommand" || node.end !== text.length) continue;
+    found = true;
+    const verdict = judgeScript(script, { ...state, source: text, redirectAt: null });
+    if (verdict) return verdict;
+  }
+  return found ? null : REASON_UNPARSED;
 }
 
 function changeDir(args: Word[], state: ShellState, name: string): void {
@@ -358,9 +212,11 @@ function changeDir(args: Word[], state: ShellState, name: string): void {
 /**
  * Where a shell's own options end (`bash -e -o pipefail -c -- '…'`) and whether
  * `-c` was among them: the first operand is then the code, else a script file.
+ * With `-s` the operands are only arguments: the code comes from stdin.
  */
-function shellOperand(args: Word[], state: ShellState): { index: number; inline: boolean } {
+function shellOperand(args: Word[], state: ShellState): { index: number; inline: boolean; stdin: boolean } {
   let inline = false;
+  let stdin = false;
   let i = 0;
   for (; i < args.length; i++) {
     const value = literalWord(args[i]!, state);
@@ -372,16 +228,19 @@ function shellOperand(args: Word[], state: ShellState): { index: number; inline:
       continue;
     }
     if (/^-[a-zA-Z]*c/.test(value)) inline = true;
+    if (/^-[a-zA-Z]*s/.test(value)) stdin = true;
     if (/[oO]$/.test(value)) i++;
   }
-  return { index: i, inline };
+  return { index: i, inline, stdin: stdin && !inline };
 }
 
 function judgeShell(args: Word[], state: ShellState): string | null {
-  const { index, inline } = shellOperand(args, state);
+  const { index, inline, stdin } = shellOperand(args, state);
   const operand = args[index];
-  if (!operand) return null;
+  if (!operand) return judgeStdin(state);
   const value = literalWord(operand, state);
+  const fed = stdin || (!inline && (value === null || namesStdin(value))) ? judgeStdin(state) : null;
+  if (fed) return fed;
   // `bash -c "$C"`, `bash <(echo rm …)`: the code that will run is not in the command.
   if (value === null) return inline ? judgeOpaqueSource([operand], state) : mentionsRm(state) ? REASON_UNRESOLVED : null;
   return inline ? judgeSource(value, state) : null;
@@ -395,6 +254,88 @@ function judgeEnvSplit(args: Word[], state: ShellState): string | null | undefin
   const words = args.slice(at + 1).map((w) => literalWord(w, state));
   if (words.some((w) => w === null)) return mentionsRm(state) ? REASON_UNRESOLVED : null;
   return judgeSource([attached, ...words].filter(Boolean).join(" "), state);
+}
+
+/** `find … -delete` and `find … -exec rm`: an rm of everything under the starting folders. */
+function judgeFind(args: Word[], state: ShellState, cwd: string | null): string | null {
+  const values = args.map((w) => literalWord(w, state));
+  const plan = readFind(values, args.map((w) => w.text));
+  if (!plan.deletes || state.made) return null;
+  if (plan.embedded || (plan.followAll && !plan.onlyEmpty)) return REASON_UNRESOLVED;
+  for (const at of plan.extras) {
+    const value = values[at];
+    if (value === null || value === undefined) return REASON_UNRESOLVED;
+    if (isRootOrHome(value, cwd)) return REASON_ROOT;
+    // `-execdir` runs in each folder found: a relative operand lands somewhere nobody wrote.
+    if ((plan.execdir && !isAbsolute(value)) || !targetAllowed(value, cwd, state.scope, state.moves)) return REASON_FORCED;
+  }
+  if (plan.onlyEmpty) return null;
+  for (const word of plan.roots.length ? plan.roots.map((i) => args[i]!) : [null]) {
+    const value = word ? literalWord(word, state) : ".";
+    if (value === null) {
+      const glob = globTarget(word!);
+      if (!glob) return REASON_UNRESOLVED;
+      if (!globAllowed(glob, cwd, state.scope, state.moves)) return REASON_FORCED;
+      continue;
+    }
+    if (isRootOrHome(value, cwd)) return REASON_ROOT;
+    // `.` is where the shell is, through a link if it went in by one.
+    const follow = plan.follow || value === "." || followsLast(value);
+    if (!targetAllowed(value, cwd, state.scope, state.moves, follow)) return REASON_FORCED;
+  }
+  return null;
+}
+
+/** `find … -exec git|mv|ln`: judged as the command it runs, `{}` standing for anything under the starting folders. */
+function judgeFindRuns(args: Word[], state: ShellState, cwd: string | null): string | null {
+  const values = args.map((w) => literalWord(w, state));
+  const plan = readFind(values, args.map((w) => w.text));
+  for (const run of plan.runs) {
+    const name = basename(values[run.at]!);
+    const words = values.slice(run.at + 1, run.end);
+    const from = plan.execdir ? null : cwd;
+    // Where the found things land, whatever their names: the destination of a move fed by others.
+    const named = words.map((v, i) => v ?? partialWord(args[run.at + 1 + i]!, state));
+    const found = (name === "mv" || name === "ln") && words.includes("{}") ? movesOf(name, named, from, true) : [];
+    if (found.length === 0 || basename(found[0]!.dest) === "{}") {
+      const verdict = judgeEffects(name, args.slice(run.at + 1, run.end), state, from, false);
+      if (verdict) return verdict;
+      continue;
+    }
+    for (const at of plan.roots.length ? plan.roots : [null]) {
+      const glob = at !== null && values[at] === null ? globTarget(args[at]!) : null;
+      const root = at === null ? "." : values[at] ?? (glob && `${glob.dir}/${glob.prefix}*`);
+      const src = root === null ? null : absoluteTarget(root, cwd);
+      state.moves.push(...found.map((move) => ({ ...move, src })));
+    }
+  }
+  return null;
+}
+
+/** What a command leaves behind or loses without rm: git's work, moved and linked paths, new folders. */
+function judgeEffects(name: string, args: Word[], state: ShellState, cwd: string | null, fed: boolean): string | null {
+  const values = args.map((w) => literalWord(w, state));
+  const made = (path: string) => {
+    const abs = absoluteTarget(path, cwd);
+    if (abs !== null && !heldByMove(abs, state.moves)) state.made!.push(abs);
+  };
+  if (name === "git") {
+    const worktree = gitWorktreePath(values);
+    if (state.made) { if (worktree) made(worktree); return null; }
+    return gitRefusal(values);
+  }
+  if (name === "mv" || name === "ln") {
+    state.moves.push(...movesOf(name, args.map((w, i) => values[i] ?? partialWord(w, state)), cwd, fed));
+    return null;
+  }
+  if (name === "mkdir" && state.made) {
+    for (let i = 0; i < values.length; i++) {
+      const value = values[i];
+      if (value === "-m" || value === "--mode") i++;
+      else if (value && !value.startsWith("-")) made(value);
+    }
+  }
+  return null;
 }
 
 /**
@@ -413,9 +354,15 @@ function judgeInvocation(name: string, args: Word[], state: ShellState, cwd: str
   }
   if (SOURCE_COMMANDS.has(name)) {
     const file = args[0] ? literalWord(args[0], state) : "";
+    if (file && namesStdin(file)) return judgeStdin({ ...state, cwd });
     return file === null && mentionsRm(state) ? REASON_UNRESOLVED : null;
   }
   if (evaluatedArgumentCode(name, args)) return REASON_UNPARSED;
+  if (EFFECT_COMMANDS.has(name)) return judgeEffects(name, args, state, cwd, feeder);
+  if (name === "find") {
+    const found = judgeFind(args, state, cwd) ?? judgeFindRuns(args, state, cwd);
+    if (found) return found;
+  }
   if (!LAUNCHERS.has(name)) return null;
   if (name === "env") {
     const split = judgeEnvSplit(args, state);
@@ -429,7 +376,11 @@ function judgeInvocation(name: string, args: Word[], state: ShellState, cwd: str
   });
   if (at < 0) { // `env $X -rf /etc`: an opaque word where the command goes
     const opaque = opaqueCommandIndex(name, args, (w) => literalWord(w, state));
-    return opaque < 0 ? null : judgeOpaqueRun(args.slice(opaque + 1), state, cwd);
+    if (opaque >= 0) return judgeOpaqueRun(args.slice(opaque + 1), state, cwd);
+    if (name === "find") return null;
+    const effect = args.findIndex((w) => EFFECT_COMMANDS.has(basename(literalWord(w, state) ?? "")));
+    if (effect < 0) return null;
+    return judgeEffects(basename(literalWord(args[effect]!, state)!), args.slice(effect + 1), state, cwd, feeder || TARGET_FEEDERS.has(name));
   }
   // `env -C dir`, `sudo -D dir`: the command does not run where the shell is.
   const movedCwd = args.slice(0, at).some((w) => /^(-C|-D|--chdir)/.test(w.value));
@@ -438,9 +389,8 @@ function judgeInvocation(name: string, args: Word[], state: ShellState, cwd: str
 }
 
 /**
- * `ssh [options] host command…`: the remote shell joins the arguments with spaces and parses them again, so
- * they go through the same parser and floor as a local command. Where the host ends is not read (options
- * take values), so every suffix of the arguments is judged: the host itself is a harmless command word.
+ * `ssh [options] host command…`: the remote shell joins the command's words with spaces and parses them again, so
+ * they go through the same parser and floor as a local command, once.
  * The remote machine owns none of this turn's folders, so no allowance of the local scope applies there;
  * the one way through is `proveSshRm`, a closed list of plain absolute paths under a listed folder.
  */
@@ -448,22 +398,21 @@ function judgeSsh(args: Word[], state: ShellState, mayProve: boolean): string | 
   const values = args.map((w) => plainWord(w, state));
   if (mayProve && values.every((v): v is string => v !== null) && proveSshRm(values, state.scope)) return null;
   const words = args.map((w) => literalWord(w, state));
-  const remote: ShellState = { ...state, cwd: null, scope: undefined };
+  const remote: ShellState = { ...state, cwd: null, redirectAt: null, scope: undefined, moves: [], made: undefined };
+  const remoteWords = sshRemoteWords(args, (w) => literalWord(w, state));
+  // With no command the remote login shell runs what it reads.
+  const fed = remoteWords.length ? null : judgeStdin(remote);
+  if (fed) return fed;
   if (words.some((w) => w === null)) {
     if (mentionsRm(state)) return REASON_UNRESOLVED;
-    // `ssh host '$X -rf /etc'`, `ssh host $X -rf /etc`: only an opaque command word on the remote side is judged here.
-    const remoteWords = sshRemoteWords(args, (w) => literalWord(w, state));
+    // `ssh host '$X -rf /etc'`, `ssh host $X -rf /etc`: only an opaque command word on the remote side is judged here, and the text sent to it.
     const verdict = remoteWords.length ? judgeOpaqueSource(remoteWords, remote) : null;
-    return verdict === REASON_OPAQUE ? verdict : null;
+    return verdict === REASON_OPAQUE || state.stdin.length ? verdict : null;
   }
-  for (let k = 0; k < words.length; k++) {
-    const source = words.slice(k).join(" ");
-    const script = parse(source);
-    if (script.errors?.length) return REASON_UNPARSED;
-    const verdict = judgeScript(script, { ...remote, source });
-    if (verdict) return verdict;
-  }
-  return null;
+  const source = remoteWords.map((w) => literalWord(w, state)).join(" ");
+  const script = parse(source);
+  if (script.errors?.length) return REASON_UNPARSED;
+  return judgeScript(script, { ...remote, source });
 }
 
 function judgeCommand(command: Command, state: ShellState): string | null {
@@ -471,7 +420,7 @@ function judgeCommand(command: Command, state: ShellState): string | null {
   const indexes = command.prefix.map((a): Word | undefined => (a.index !== undefined ? { text: a.index, value: plainEscapes(a.index), pos: a.pos, end: a.end, parts: a.indexParts ?? undefined } : undefined));
   // `x=($(…))`: the elements of an array are expanded when it is assigned.
   const elements = command.prefix.flatMap((a) => a.array ?? []);
-  const words = [command.name, ...command.suffix, ...command.prefix.map((a) => a.value), ...indexes, ...elements, ...command.redirects.map((r) => r.target)];
+  const words = [command.name, ...command.suffix, ...command.prefix.map((a) => a.value), ...indexes, ...elements, ...redirectWords(command.redirects)];
   // An index, or an element `[i]=v` of an array list, is arithmetic: text with code in it is not read.
   const evaluated = [...indexes, ...elements.filter((w) => w.text.startsWith("["))].some(literalCode);
   const nested = judgeNested(words, state) ?? judgeArrayArguments(command.suffix, state) ?? (evaluated ? REASON_UNPARSED : null);
@@ -492,8 +441,10 @@ function judgeCommand(command: Command, state: ShellState): string | null {
       }
     }
   }
-  if (name === "ssh") return judgeSsh(args, state, command.redirects.length === 0);
-  return judgeInvocation(name, args, state, state.cwd, false);
+  const own = redirectFeeds(command.redirects, (w) => literalWord(w, state));
+  const fed: ShellState = own ? { ...state, stdin: own } : state;
+  if (name === "ssh") return judgeSsh(args, fed, command.redirects.length === 0);
+  return judgeInvocation(name, args, fed, state.cwd, false);
 }
 
 /** A shell at the end of a pipe runs whatever the pipe writes: unverifiable if the command mentions rm. */
@@ -521,17 +472,20 @@ function judgeBranches(bodies: (Node | undefined)[], state: ShellState): string 
 function judgeNode(node: Node, state: ShellState): string | null {
   switch (node.type) {
     case "Statement":
-      return judgeNested(node.redirects.map((r) => r.target), state) ?? judgeNode(node.command, state);
+      return judgeRedirected(node.redirects, state, () => judgeNode(node.command, state));
     case "Command":
       return judgeCommand(node, state);
-    case "Pipeline":
+    case "Pipeline": {
+      let stdin = state.stdin;
       for (let i = 0; i < node.commands.length; i++) {
         const element = node.commands[i]!;
         if (i > 0 && shellFedByPipe(element, state)) return REASON_UNRESOLVED;
-        const verdict = judgeNode(element, { ...state });
+        const verdict = judgeNode(element, { ...state, stdin });
         if (verdict) return verdict;
+        stdin = [outputFeed(element, stdin, (w) => literalWord(w, state))];
       }
       return null;
+    }
     case "AndOr":
     case "CompoundList":
       for (const child of node.commands) {
@@ -551,7 +505,7 @@ function judgeNode(node: Node, state: ShellState): string | null {
     case "Select":
       return judgeNested(node.wordlist, state) ?? judgeBranches([node.body], state);
     case "Case":
-      return judgeNested([node.word], state) ?? judgeBranches(node.items.map((item) => item.body), state);
+      return judgeNested([node.word], state) ?? judgeNested(node.items.flatMap((item) => item.pattern), state) ?? judgeBranches(node.items.map((item) => item.body), state);
     case "ArithmeticFor": {
       const header = [node.initialize, node.test, node.update].map((e) => e && arithmeticWord(e, state.source.slice(e.pos, e.end)));
       return judgeNested(header, state) ?? judgeBranches([node.body], state);
@@ -559,17 +513,21 @@ function judgeNode(node: Node, state: ShellState): string | null {
     case "TestCommand":
       return judgeNested(testWords(node.expression), state) ?? (testArithmeticWords(node.expression).some(literalCode) ? REASON_UNPARSED : null) ?? mentionsRmIn(node, state);
     case "ArithmeticCommand":
+      // Past the redirect another `((` may start there, in code whose errors only the nested script knows.
+      if (!state.source.startsWith("((", node.pos) || (state.redirectAt !== null && node.pos >= state.redirectAt)) return judgeDisplacedArithmetic(state);
       return judgeNested([arithmeticWord(node.expression, node.body)], state) ?? mentionsRmIn(node, state);
     case "Function":
     case "Coproc":
-      return judgeBranches([node.body], state);
+      return judgeRedirected(node.redirects, state, () => judgeBranches([node.body], state));
     default:
       // A node this walk does not know: with rm in the command it cannot be cleared.
       return mentionsRmIn(node, state);
   }
 }
 
-function judgeScript(script: Script, state: ShellState): string | null {
+function judgeScript(script: Script & { source?: string }, outer: ShellState): string | null {
+  // A script rebuilt from backticks owns its text: its positions index that, not the caller's.
+  const state = script.source === undefined ? outer : { ...outer, source: script.source, redirectAt: null };
   for (const statement of script.commands) {
     const verdict = judgeNode(statement, state);
     if (verdict) return verdict;
@@ -586,6 +544,22 @@ function assignsGuardVariable(command: string): boolean {
   return /\b(HOME|TMPDIR|TMP)\b/.test(command.replace(/\$\{?(HOME|TMPDIR|TMP)\b/g, ""));
 }
 
+/** The shell as the command finds it. */
+function startingState(command: string, scope?: TurnScope): ShellState {
+  return {
+    cwd: scope?.cwd ? resolve(scope.cwd) : null,
+    envTainted: assignsGuardVariable(command),
+    source: command,
+    root: command,
+    arrays: 0,
+    stdin: [],
+    fed: { count: 0 },
+    redirectAt: null,
+    scope,
+    moves: [],
+  };
+}
+
 /**
  * Why this `bash` command must not run in `auto-apply` because of an rm in it,
  * or null. The command is parsed as the shell would parse it (`unbash`), so
@@ -598,15 +572,19 @@ function rmRefusal(command: string, scope?: TurnScope): string | null {
   const script = parse(command);
   // Fail-closed: what the parser cannot read, this guard cannot judge.
   if (script.errors?.length) return REASON_UNPARSED;
-  const state: ShellState = {
-    cwd: scope?.cwd ? resolve(scope.cwd) : null,
-    envTainted: assignsGuardVariable(command),
-    source: command,
-    root: command,
-    arrays: 0,
-    scope,
-  };
-  return judgeScript(script, state);
+  return judgeScript(script, startingState(command, scope));
+}
+
+/** The absolute paths `command` sets out to create with `mkdir` or `git worktree add`, wherever its `cd`s take it. */
+export function createdByCommand(command: string, cwd: string): string[] {
+  const made: string[] = [];
+  // A command nobody can walk creates nothing the turn may own; it never fails the turn.
+  try {
+    judgeScript(parse(command), { ...startingState(command), cwd: resolve(cwd), made });
+  } catch {
+    return [];
+  }
+  return made;
 }
 
 /** Words that carry no code: literals, quotes, plain `$x`, plain braces. */
@@ -780,7 +758,7 @@ function provenSafe(command: string, scope?: TurnScope): boolean {
   const script = parse(command);
   if (script.errors?.length) return false;
   const proof: Proof = {
-    shell: { cwd: scope?.cwd ? resolve(scope.cwd) : null, envTainted: assignsGuardVariable(command), source: command, root: command, arrays: 0, scope },
+    shell: startingState(command, scope),
     spans: [],
   };
   if (!script.commands.every((statement) => proveNode(statement, proof, false))) return false;

@@ -41,7 +41,7 @@
  * della palette era falso pure lì — a palette aperta ⌘N la CHIUDE. Ogni riga
  * porta invece la sua lettera nuda, che è vera in tutte e due le presentazioni.
  */
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Plus, SquarePen, SquarePlus } from 'lucide-react';
 import { useClaudeSkipPermissions } from '../../hooks/useClaudePrefs';
@@ -53,10 +53,10 @@ import { useT } from '../../hooks/useT';
 import { type PaneScope } from '../../state/pane/adapters';
 import { NO_DRAG_REGION } from '../../lib/shell/dragRegion';
 import { MODAL_BACKDROP, MODAL_PANEL, MODAL_LAYER } from '../../lib/modalStyles';
-import { POPOVER_ITEM, POPOVER_DIVIDER } from '../../lib/popoverStyles';
+import { menuWidthCss, POPOVER_ITEM, POPOVER_DIVIDER } from '../../lib/popoverStyles';
 import { BAR_GLYPH, BAR_LABEL_TOP, GLYPH_KBD_PADDING, RAISED_CONTROL, ROW_ACTION_BOX, TAB_BUTTON, TAB_BUTTON_SQUARE, tabButton } from '../../lib/selectionStyles';
 import { Menu } from './Menu';
-import { LiveTerminalsLevel } from './LiveTerminalsLevel';
+import { LiveTerminalsLevel } from './liveTerminalsLazy';
 import { loadSettings } from '../../lib/settings';
 import { useExitGhost } from '../../lib/exitGhost';
 import { buildAddMenuItems, type AddMenuItem } from './addMenuItems';
@@ -206,7 +206,7 @@ export function PaneAddMenuItems({
       {withLiveTerminals && loadSettings().showLiveTerminals !== false && (
         <>
           <div className={POPOVER_DIVIDER} />
-          <LiveTerminalsLevel onClose={onClose} />
+          <Suspense fallback={null}><LiveTerminalsLevel onClose={onClose} /></Suspense>
         </>
       )}
     </>
@@ -491,7 +491,6 @@ export function PaneAddMenu({
         open={open && (isMobile || presentation === 'dropdown')}
         anchorRef={buttonRef}
         onClose={close}
-        minWidth={150}
         testId="pane-add-menu"
         ariaLabel="New"
         // From the bottom bar it is one of the doors: the same sheet as
@@ -536,7 +535,9 @@ export function PaneAddMenu({
                browser. Ci e' gia' cascato l'header (ESC a 16px accanto a
                lettere da 12px, misurato). Una base esplicita chiude la CLASSE
                di bug, non solo l'istanza. */
-            className={`relative w-full max-w-75 mx-4 ${MODAL_PANEL} py-1 text-compact outline-none`}
+            className={`relative shrink-0 ${MODAL_PANEL} py-1 text-compact outline-none`}
+            // The same list as the «+» dropdown, so the same width.
+            style={{ width: menuWidthCss('menu') }}
             onClick={(e) => e.stopPropagation()}
             data-testid="pane-add-menu"
           >

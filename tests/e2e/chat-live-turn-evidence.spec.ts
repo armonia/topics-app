@@ -18,6 +18,7 @@ import { hermetic } from "./fixtures/hermetic";
 import { E2E_BASE, E2E_HOME } from "./helpers/test-server";
 import { nativeRuntime, nativeTopic, openChat } from "./helpers/turn-end-sampler";
 import { installFakeAnthropic, startFakeAnthropic, type FakeAnthropic, type FakeRound } from "./helpers/fake-anthropic-api";
+import { videoIfAllowed } from "./helpers/recording";
 
 // Uploaded by the CI as `visual-proof-shots-<shard>`: the design-system gate wants
 // these four widths committed as the visual proof of the chat surfaces this card touched.
@@ -25,7 +26,7 @@ const SHOTS = "test-results/visual-proof";
 const PROOF_WIDTHS = [375, 768, 1440, 3440] as const;
 
 hermetic(test);
-test.use({ video: "on", viewport: { width: 1280, height: 800 } });
+test.use({ video: videoIfAllowed("on"), viewport: { width: 1280, height: 800 } });
 
 const REASONING = Array.from({ length: 30 }, (_, i) => `Step ${i + 1}: weigh the next part of the question.`).join("\n");
 const ANSWER = "LIVE-EVIDENCE the answer, after a long reasoning.";

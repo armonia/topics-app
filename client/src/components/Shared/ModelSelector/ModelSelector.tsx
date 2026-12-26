@@ -8,8 +8,7 @@
  * `ModelRouteText` (variant `chip`) and opens the compact one.
  *
  * It owns the `Menu` around the list, so width, height, placement and the
- * phone sheet are decided here and nowhere else: the four `minWidth` the
- * callers used to pass were dead (the panel was fixed at 22rem), and a
+ * phone sheet are decided here and nowhere else: a
  * difference between two surfaces that does not come from the variant or the
  * scope is a defect. The trigger stays with the caller: its look and its
  * `data-testid` belong to the surface.
@@ -115,7 +114,6 @@ export function ModelSelector({ open, anchorRef, align, testId, ariaLabel, onClo
     }));
   };
 
-  const panelWidth = isMobile ? undefined : 'min(22rem, calc(100vw - 1rem))';
   return (
     <Menu
       open={open && ready}
@@ -123,7 +121,7 @@ export function ModelSelector({ open, anchorRef, align, testId, ariaLabel, onClo
       onClose={close}
       align={align}
       role="dialog"
-      minWidth={0}
+      width="panel"
       className={`overflow-hidden ${className}`}
       testId={testId}
       ariaLabel={ariaLabel}
@@ -138,7 +136,6 @@ export function ModelSelector({ open, anchorRef, align, testId, ariaLabel, onClo
         initialLevel={initialLevel ?? null}
         isMobile={isMobile}
         style={{
-          width: panelWidth,
           // The phone sheet keeps `Menu`'s own ceiling; inside it the sections
           // scroll, so the band and the search stay put while the list moves.
           maxHeight: isMobile ? 'calc(100dvh - 5.5rem)' : maxHeight ?? undefined,

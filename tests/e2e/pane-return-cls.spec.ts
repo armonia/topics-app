@@ -5,7 +5,6 @@ import { goToApp } from "./helpers";
 import { hermetic } from "./fixtures/hermetic";
 import { FileExplorerPage, projectRowSelector } from "./fixtures/file-explorer.fixture";
 import { E2E_BASE } from "./helpers/test-server";
-import { projectIdForPath } from "../../shared/board";
 import { resetPaneStore, seedProjectPane, waitForPaneStoreQuiet } from "./helpers/api-fixtures";
 import {
   seedFileProject,
@@ -31,6 +30,7 @@ import {
   writeReport,
   type ClsReport,
 } from "./helpers/cls-return";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 
 hermetic(test);
 
@@ -129,13 +129,14 @@ function expectQuietAndFull(report: ClsReport): void {
 
 /** A board with rows on it: an empty board cannot shift, and cannot prove anything. */
 async function seedBoardTasks(request: APIRequestContext, projectPath: string): Promise<void> {
-  const projectId = projectIdForPath(projectPath);
+  const projectId = boardIdFor(projectPath);
   const rows = [
     { text: "Return without a jump", status: "todo" },
     { text: "The columns keep their height", status: "in_progress" },
     { text: "Cards drawn from the local copy", status: "review" },
   ];
   for (const row of rows) {
+    await ensureBoardProject(request, projectId);
     await request.post(`${E2E_BASE}/api/boards/${projectId}/tasks`, { data: row });
   }
 }

@@ -33,8 +33,8 @@ import { waitForLayoutSettled } from "./helpers/layout";
 import { hermetic } from "./fixtures/hermetic";
 import { E2E_BASE } from "./helpers/test-server";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
-import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { COLUMN_GAP } from "../../client/src/lib/selectionStyles";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 
 hermetic(test);
 const SIDE_TABS = { cookies: [], origins: [{ origin: E2E_BASE, localStorage: [{ name: "app-settings", value: JSON.stringify({ tabsPosition: "side" }) }] }] };
@@ -142,18 +142,20 @@ test.describe("sidebar: an open project is one card", () => {
     const agentDir = join(root, ".topics", "agents", "jarvis");
     mkdirSync(agentDir, { recursive: true });
     made.push((await createTopic(request, "Punto del mattino", { projectPath: agentDir, provider: "claude-code" })).id);
-    const board = boardIdForPath(paths[OPEN]!);
+    const board = boardIdFor(paths[OPEN]!);
     // STATUSLINE-02: one card in progress, two queued and one closed. Only the
     // open work is counted on the Board tile: one in-progress count, nothing else.
     // The first chat opened the in-progress card, a queued one and the closed one.
     const opener = ids[OPEN]![0]!;
     for (const [text, status, originTopicId] of [["Sistemare il footer", "in_progress", opener], ["Testi della home", "todo", opener], ["SEO delle pagine", "todo", undefined], ["Logo nuovo", "done", opener]] as const) {
+      await ensureBoardProject(request, board);
       const res = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, { data: { text, status, ...(originTopicId ? { originTopicId } : {}) } });
       if (res.ok()) tasks.push([board, ((await res.json()) as { id: string }).id]);
     }
     // Twelve cards awaiting you, opened by no chat: the Board tile's badge has two
     // figures, as in the owner's shot of 18/12 («26» over the glyph).
     for (let i = 1; i <= REVIEW_CARDS; i++) {
+      await ensureBoardProject(request, board);
       const res = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, { data: { text: `Rivedere la pagina ${i}`, status: "review" } });
       if (res.ok()) tasks.push([board, ((await res.json()) as { id: string }).id]);
     }
@@ -230,7 +232,7 @@ test.describe("sidebar: an open project is one card", () => {
       }
 
       // Both badges drawn before the picture and the measures.
-      await expect(page.getByTestId("sidebar-automations-tail")).toHaveAttribute("data-notification-count", "4", { timeout: 20_000 });
+      await expect(page.getByTestId("sidebar-agents-waiting")).toHaveAttribute("data-notification-count", "4", { timeout: 20_000 });
       await expect(page.getByTestId("sidebar-board-generale").getByTestId("board-count-review")).toHaveAttribute("data-notification-count", String(REVIEW_CARDS), { timeout: 20_000 });
       await waitForLayoutSettled(page, '[aria-label="Topics sidebar"]');
       const m = await readIsland(page, OPEN);
@@ -309,7 +311,7 @@ test.describe("sidebar: an open project is one card", () => {
         }),
       );
       test.info().annotations.push({ type: "nav", description: JSON.stringify(nav) });
-      expect(nav.map((n) => n.id).sort(), "all three nav tiles drawn").toEqual(["sidebar-agents", "sidebar-automations", "sidebar-board-generale"]);
+      expect(nav.map((n) => n.id).sort(), "both nav tiles drawn").toEqual(["sidebar-agents", "sidebar-board-generale"]);
       expect(new Set(nav.map((n) => n.top)).size, `nav tiles on one line: ${JSON.stringify(nav)}`).toBe(1);
       for (const n of nav) expect(Math.min(n.w, n.h), `${n.id} is ${n.w.toFixed(0)}x${n.h.toFixed(0)}`).toBeGreaterThanOrEqual(43.5);
       for (const n of nav) {
@@ -541,7 +543,9 @@ test.describe("sidebar: an open project is one card", () => {
       expect(spread(tiles.map((t) => t.w)), `tiles of one width: ${JSON.stringify(tiles)}`).toBeLessThanOrEqual(1);
       // Beside two figures it is the group that is centred, not the glyph.
       const grouped = (t: (typeof tiles)[number]) => t.figures.length === 2;
-      for (const t of tiles.filter((x) => !grouped(x))) expect(Math.abs(t.glyphOffCentre), `${t.id} glyph centred: ${JSON.stringify(t)}`).toBeLessThanOrEqual(1);
+      // Under a finger the closing circle is always drawn: with a figure it is a group too.
+      const beside = (t: (typeof tiles)[number]) => vp.touch && t.circle !== null && t.figures.length > 0;
+      for (const t of tiles.filter((x) => !grouped(x) && !beside(x))) expect(Math.abs(t.glyphOffCentre), `${t.id} glyph centred: ${JSON.stringify(t)}`).toBeLessThanOrEqual(1);
       // Owner, 22/12: a figure on each side of the glyph did not read; the closing circle in the corner was detached.
       expect(tiles.filter(grouped).map((t) => t.id), "the Board tile draws its two figures").toEqual(["sidebar-board-generale"]);
       for (const t of tiles) {
@@ -555,8 +559,10 @@ test.describe("sidebar: an open project is one card", () => {
         }
         if (grouped(t)) expect(Math.abs(t.glyphOffCentre - 7 + (14 + edge) / 2), `${t.id} glyph and figures centred together: ${JSON.stringify(t)}`).toBeLessThanOrEqual(4);
         if (!t.circle) continue;
-        expect(t.circle.from, `${t.id} closing circle beside the glyph: ${JSON.stringify(t)}`).toBeGreaterThanOrEqual(1);
-        expect(t.circle.from, `${t.id} closing circle beside the glyph: ${JSON.stringify(t)}`).toBeLessThanOrEqual(6);
+        // Beside the glyph, or beside the figure under a finger; a mouse's circle takes the figure's place.
+        const from = beside(t) ? t.circle.from - edge : t.circle.from;
+        expect(from, `${t.id} closing circle beside the glyph: ${JSON.stringify(t)}`).toBeGreaterThanOrEqual(1);
+        expect(from, `${t.id} closing circle beside the glyph: ${JSON.stringify(t)}`).toBeLessThanOrEqual(beside(t) ? 8 : 6);
         expect(Math.abs(t.circle.offLine), `${t.id} closing circle on the glyph's middle line: ${JSON.stringify(t)}`).toBeLessThanOrEqual(1);
       }
       expect(tiles.find((t) => t.id === "sidebar-agents")?.circle, "the open Agenti tile has its closing circle").not.toBeNull();
@@ -582,8 +588,8 @@ test.describe("sidebar: an open project is one card", () => {
       // Under a finger the closing button keeps its 44px target; only the circle in it is small.
       if (vp.touch) for (const t of tiles) if (t.closeTarget !== null) expect(t.closeTarget, `${t.id} closing target: ${JSON.stringify(t)}`).toBeGreaterThanOrEqual(43.5);
       for (const t of tiles) expect(t.marks.filter((m) => m.overlap > 0), `${t.id}: a badge or indicator covers the glyph: ${JSON.stringify(t)}`).toEqual([]);
-      const badged = tiles.filter((t) => t.marks.some((m) => m.id === "board-count-review" || m.id === "sidebar-automations-tail")).map((t) => t.id).sort();
-      expect(badged, "the badges measured are the ones drawn").toEqual(["sidebar-automations", "sidebar-board-generale"]);
+      const badged = tiles.filter((t) => t.marks.some((m) => m.id === "board-count-review" || m.id === "sidebar-agents-waiting")).map((t) => t.id).sort();
+      expect(badged, "the badges measured are the ones drawn").toEqual(["sidebar-agents", "sidebar-board-generale"]);
       const labelTops = tiles.map((t) => t.labelTop).filter((v): v is number => v !== null);
       if (labelTops.length) expect(spread(labelTops), `names at one height: ${JSON.stringify(tiles)}`).toBeLessThanOrEqual(1);
       // A 44px tile with no line under the name holds glyph and name in its middle.
@@ -603,9 +609,11 @@ test.describe("sidebar: an open project is one card", () => {
           const c = circle && getComputedStyle(circle.closest(".row-actions")!).opacity !== "0" ? circle.getBoundingClientRect() : null;
           return Array.from(tileEl.querySelectorAll<HTMLElement>('[data-notification-count], [data-testid="board-count-in_progress"]')).map((m) => {
             const r = m.getBoundingClientRect();
+            // A figure that gave way to the circle is not drawn: nothing covers it.
+            const drawn = getComputedStyle(m).opacity !== "0";
             return {
               id: m.dataset.testid, top: r.top - t.top, h: r.height,
-              onCircle: c ? Math.max(0, Math.min(r.right, c.right) - Math.max(r.left, c.left)) * Math.max(0, Math.min(r.bottom, c.bottom) - Math.max(r.top, c.top)) : 0,
+              onCircle: c && drawn ? Math.max(0, Math.min(r.right, c.right) - Math.max(r.left, c.left)) * Math.max(0, Math.min(r.bottom, c.bottom) - Math.max(r.top, c.top)) : 0,
             };
           });
         }),
@@ -642,6 +650,8 @@ test.describe("sidebar: an open project is one card", () => {
         await projectRow(page, OPEN).hover();
         expectOnNameLine(await placeOfChip(page, OPEN), false);
         await page.locator(`[aria-label="Topics sidebar"] button[aria-label="Expand ${OPEN}"]`).click();
+        // The chip re-measures while the row reopens: read it once it is still.
+        await waitForLayoutSettled(page, '[aria-label="Topics sidebar"]');
       }
 
       // The chip opens the board filtered on the project, without folding it:
@@ -692,9 +702,10 @@ test.describe("sidebar: an open project is one card", () => {
   // Last on purpose: it adds cards to the board the tests above count.
   test("three two-digit counts: the most urgent beside the name, the rest in a dropdown", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "LAYOUT-43" });
-    const board = boardIdForPath(paths[OPEN]!);
+    const board = boardIdFor(paths[OPEN]!);
     for (const status of ["review", "in_progress", "todo"]) {
       for (let i = 1; i <= 12; i++) {
+        await ensureBoardProject(request, board);
         const res = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, { data: { text: `${status} ${i}`, status } });
         expect(res.ok(), `card ${status} ${i} created`).toBe(true);
         const id = ((await res.json()) as { id: string }).id;
@@ -727,6 +738,12 @@ test.describe("sidebar: an open project is one card", () => {
     for (const kind of ["needsYou", "working", "pending"]) {
       await expect(menu.getByTestId(`project-board-menu-${kind}`)).toHaveText(/\d{2}/);
     }
+    await waitForLayoutSettled(page, '[data-testid="project-board-menu"]');
+    const column = (await page.locator('[aria-label="Topics sidebar"]').boundingBox())!;
+    const panel = (await menu.boundingBox())!;
+    expect(panel.x, "the dropdown starts inside the column").toBeGreaterThanOrEqual(column.x);
+    expect(panel.x + panel.width, "the dropdown ends inside the column").toBeLessThanOrEqual(column.x + column.width);
+    expect(await menu.evaluate((n) => n.scrollWidth - n.clientWidth), "a long line wraps, it is not cut").toBeLessThanOrEqual(0);
     await expect(projectBoard, "the chip that hides numbers opens the dropdown, not the board").toHaveCount(0);
     await page.screenshot({ path: test.info().outputPath("three-counts-menu-1440.png") });
     await page.getByTestId("project-board-menu-open").click();

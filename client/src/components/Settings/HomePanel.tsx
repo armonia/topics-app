@@ -19,7 +19,7 @@ import { LevelCloseContext } from '../Shared/levelClose';
 import { ConfirmInsidePopoverContext } from '@/hooks/confirmInsidePopover';
 import { useMobile } from '@/hooks/useMobile';
 import { useExitGhost } from '@/lib/exitGhost';
-import { POPOVER_MARGIN, Z_POPOVER_SCRIM } from '@/lib/popoverStyles';
+import { POPOVER_MARGIN, Z_POPOVER_SCRIM, menuWidthCss, type MenuWidth } from '@/lib/popoverStyles';
 import type { PanelHome } from '@/lib/openHome';
 import type { ProvidersTarget } from './AIProvidersSection';
 import { useT } from '@/hooks/useT';
@@ -59,13 +59,7 @@ const QuotaDefaultSection = lazy(async () => {
   return { default: Body };
 });
 
-/** Wide enough for an API key with its button. */
-const PANEL_WIDTH = 420;
-
-/** Providers and keys as a sheet is as wide as the model selector it stands
- *  in for (model selector revision 2026-10-04, §5.1). */
-const PROVIDERS_WIDTH = 704;
-/** And as tall as the selector at most, with the levels scrolling inside. */
+/** As tall as the model selector at most, with the levels scrolling inside. */
 const PROVIDERS_HEIGHT = 'min(456px, calc(88vh - 2rem))';
 
 /** Where the centred sheet's top edge sits: the palette's own height. */
@@ -127,11 +121,10 @@ function ProvidersSheet({ request, onClose }: { request: HomeRequest; onClose: (
   const { isMobile } = useMobile();
   const anchorRef = useRef<HTMLElement | null>(null);
   const testId = 'home-panel-providers';
-  const width = Math.max(260, Math.min(PROVIDERS_WIDTH, window.innerWidth - 2 * POPOVER_MARGIN));
   useFocusBack(request, testId);
   return (
     <ConfirmInsidePopoverContext.Provider value={true}>
-      {!isMobile && <CenteredAnchor anchorRef={anchorRef} width={width} />}
+      {!isMobile && <CenteredAnchor anchorRef={anchorRef} width="sheet" />}
       <Menu
         open
         anchorRef={anchorRef}
@@ -139,8 +132,7 @@ function ProvidersSheet({ request, onClose }: { request: HomeRequest; onClose: (
         gap={0}
         role="dialog"
         ariaLabel={tr('home.providers')}
-        minWidth={width}
-        maxWidth={width}
+        width="sheet"
         unmanagedFocus
         restoreFocus={false}
         testId={testId}
@@ -167,7 +159,6 @@ function FormPanel({ request, home, onClose }: { request: HomeRequest; home: Exc
   const panel = PANELS[home];
   const label = tr(panel.label);
   const testId = `home-panel-${home}`;
-  const width = Math.max(260, Math.min(PANEL_WIDTH, window.innerWidth - 2 * POPOVER_MARGIN));
   // BESIDE THE ANCHOR, NEVER OVER IT. The menu flips above when there is no
   // room below, but a form taller than either side was clamped to the window
   // and covered the selector it hangs from (measured: a 570 px panel over a
@@ -180,7 +171,7 @@ function FormPanel({ request, home, onClose }: { request: HomeRequest; home: Exc
     // A question a form asks («remove this key?») is part of the panel: it
     // opens inside it and answering it is not a press outside.
     <ConfirmInsidePopoverContext.Provider value={true}>
-      {centered && <CenteredAnchor anchorRef={anchorRef} width={width} />}
+      {centered && <CenteredAnchor anchorRef={anchorRef} width="panel" />}
       <Menu
         open
         anchorRef={anchorRef}
@@ -190,8 +181,7 @@ function FormPanel({ request, home, onClose }: { request: HomeRequest; home: Exc
         // announced as items): a dialog named after the form.
         role="dialog"
         ariaLabel={label}
-        minWidth={width}
-        maxWidth={width}
+        width="panel"
         unmanagedFocus
         restoreFocus={false}
         testId={testId}
@@ -241,7 +231,7 @@ function FocusOnOpen() {
  * centred under the top of the window, for the panel to hang from; and a light
  * veil under it. A press on the veil is a press outside, which closes.
  */
-function CenteredAnchor({ anchorRef, width }: { anchorRef: React.MutableRefObject<HTMLElement | null>; width: number }) {
+function CenteredAnchor({ anchorRef, width }: { anchorRef: React.MutableRefObject<HTMLElement | null>; width: MenuWidth }) {
   const veil = useRef<HTMLDivElement>(null);
   // The veil fades out with the panel instead of vanishing in one frame.
   useExitGhost(veil, true, 'modal');
@@ -258,7 +248,7 @@ function CenteredAnchor({ anchorRef, width }: { anchorRef: React.MutableRefObjec
         aria-hidden="true"
         data-testid="home-panel-centre"
         className="pointer-events-none fixed h-0"
-        style={{ top: CENTERED_TOP, left: `calc(50% - ${width / 2}px)`, width }}
+        style={{ top: CENTERED_TOP, left: '50%', width: menuWidthCss(width), transform: 'translateX(-50%)' }}
       />
     </>,
     document.body,

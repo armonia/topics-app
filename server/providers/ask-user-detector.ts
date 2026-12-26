@@ -25,6 +25,7 @@
 
 import type { UserInputSchema, AskUserQuestionItem } from "../types";
 import { cleanImageRef, cleanImageRefs } from "../../shared/ask-images";
+import { cleanEnableJobIds } from "../lib/chat-job-enable";
 import { cleanApproveTaskIds } from "../lib/chat-card-approval";
 
 export interface ToolUseLike {
@@ -129,12 +130,14 @@ function sanitiseQuestion(raw: unknown): AskUserQuestionItem | null {
           const image = cleanImageRef(rec.image);
           // The cards picking it approves travel to the panel, which names them under the option.
           const approveTaskIds = cleanApproveTaskIds(rec.approve_task_ids);
+          const enableJobIds = cleanEnableJobIds(rec.enable_job_ids);
           return {
             label,
             description,
             ...(rec.recommended === true ? { recommended: true } : {}),
             ...(image ? { image } : {}),
             ...(approveTaskIds.length ? { approve_task_ids: approveTaskIds } : {}),
+            ...(enableJobIds.length ? { enable_job_ids: enableJobIds } : {}),
           };
         })
         .filter((o): o is NonNullable<typeof o> => o !== null)

@@ -40,6 +40,7 @@ import { bootRelay } from "./server/boot/relay";
 import { bootPostListen } from "./server/boot/post-listen";
 import { bootTimersShutdown } from "./server/boot/timers-shutdown";
 import { applyFencedReadOnly, isFencedWriteError } from "./server/db";
+import { serviceWatchdog } from "./server/lib/primary-watchdog";
 
 
 // The checkout's HEAD when this process started. Read once: the scripts that
@@ -63,6 +64,9 @@ const BOOT_COMMIT: string | null = (() => {
 // owned yet (no provider children attached, no clients), so a clean exit(0)
 // is the correct response; once init finishes, `onTermSignal` is repointed
 // to gracefulShutdown below.
+// Under a systemd unit with WatchdogSec (MACHINE-18). Read here, before anything spawns a child.
+const watchdog = serviceWatchdog(process.env);
+
 let onTermSignal: (signal: string) => void = (signal) => {
   console.log(`[Shutdown] ${signal} received during init — exiting cleanly (nothing owned yet)`);
   process.exit(0);
@@ -241,4 +245,6 @@ applyFencedReadOnly();
 
 // Init is complete: repoint the early-registered signal listeners (top of
 // file) from the exit-clean stub to the real teardown.
-onTermSignal = (signal) => { void afterTimersShutdown.gracefulShutdown(signal); };
+onTermSignal = (signal) => { watchdog.disarm(); void afterTimersShutdown.gracefulShutdown(signal); };
+// From here the event loop must keep turning, or systemd restarts this server.
+watchdog.arm();

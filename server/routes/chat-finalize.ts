@@ -26,7 +26,19 @@ import { attachMediaOfTurn } from "../lib/attach-media-of-turn";
 import { resolveTurnCheckpointsEnabled } from "../services/app-settings";
 import { captureTurnCheckpoint } from "../services/turn-checkpoints";
 import type { ChatTurnScope } from "./chat-turn-scope";
+import { messageQuotaField } from "../usage/project-quota";
 import { onChatTurnEnd } from "../boot/chat-preview";
+
+/** The persisted blocks minus the thinking ones; unreadable JSON is left as it is. */
+function withoutThinkingBlocks(json: string | null): string | null {
+  if (!json) return json;
+  try {
+    const parsed = JSON.parse(json);
+    return Array.isArray(parsed) ? JSON.stringify(parsed.filter((b) => b?.kind !== "thinking")) : json;
+  } catch {
+    return json;
+  }
+}
 
 /** Builds `finalizeStream`, the one place a streamed turn ends. */
 export function createFinalizeStream(turn: ChatTurnScope): void {
@@ -91,9 +103,6 @@ export function createFinalizeStream(turn: ChatTurnScope): void {
         : reason === "aborted"
         ? { end: "cancelled" }
         : { end: "end_turn" });
-    // Depositata PRIMA di chiudere l'SSE: chi guida un turno headless la
-    // ritira appena il drain finisce, e il drain finisce con `[DONE]`.
-    recordTurnEnd(sessionKey, { ...endInfo, turnId });
     // A land, a delegation's deadline, the stall judge (lib/abort-cause.ts).
     // The silence cap shares `wall-clock` but ends through `onError`.
     const wantedByMachine = reason === "aborted" && isMachineStop(endInfo.cause);
@@ -336,7 +345,22 @@ export function createFinalizeStream(turn: ChatTurnScope): void {
     const cutNotice = reason === "done" && (endInfo.end === "max_tokens" || endInfo.end === "refusal" || endInfo.end === "error")
       ? avvisoPerTurno(endInfo, { haProdotto: turn.fullContent.trim().length > 0 || rowHasWorkAfterMerge(), riprendeDaSolo: resumesOnItsOwn })
       : null;
-    if (reason === "done" && !cutNotice && !turn.fullContent.trim() && !rowHasWorkAfterMerge() && !askingPlanApproval && !onlyCompaction && !(isReattach && !reusedRow)) {
+    // Thinking alone is not an answer: no text and no tool is an empty response.
+    // Except on a sub-agent's results, where reading them is all there may be to do.
+    const answeredAfterMerge = () => {
+      if (trackedToolCallIds.length > 0 || blocks.some((b) => b.kind !== "thinking")) return true;
+      const row = readRowForNotice(partialMsg.id) ?? { toolCallsJson: null, blocksJson: null };
+      return rowCarriesWork({ ...row, content: "", blocksJson: withoutThinkingBlocks(row.blocksJson ?? null) });
+    };
+    const emptyResponse = reason === "done" && !cutNotice && !turn.fullContent.trim() && !(body.subagentResults ? rowHasWorkAfterMerge() : answeredAfterMerge()) && !askingPlanApproval && !onlyCompaction && !(isReattach && !reusedRow);
+    // Deposited BEFORE the SSE closes: whoever drives a headless turn takes it
+    // as soon as the drain ends on `[DONE]`. Decided after the merge, because an
+    // empty response is recorded as such and not as a finished turn. Nothing
+    // above awaits, so no reader can get in between.
+    recordTurnEnd(sessionKey, emptyResponse && !isWoken
+      ? { end: "error", cause: "provider-error", detail: "empty response: no text and no tool call", turnId }
+      : { ...endInfo, turnId });
+    if (emptyResponse) {
       const emptyErrorMsg = "⚠️ Nessuna risposta: il turno si è chiuso senza produrre niente. Il tuo messaggio è ancora qui: «Riprova» lo rimanda.";
       turn.fullContent = emptyErrorMsg;
       blocks.push({ kind: "error", text: "Nessuna risposta: il turno si è chiuso senza produrre niente." });
@@ -538,6 +562,10 @@ export function createFinalizeStream(turn: ChatTurnScope): void {
         usagePromptTokens: turn.usagePromptTokens,
         usageCompletionTokens: turn.usageCompletionTokens,
         costCents: turn.costCents,
+        ...messageQuotaField(db, {
+          timestamp: partialMsg.timestamp, model: turn.usageModel, usagePromptTokens: turn.usagePromptTokens, usageCompletionTokens: turn.usageCompletionTokens,
+          cacheReadTokens: turn.cacheReadTokens, cacheCreationTokens: turn.cacheCreationTokens, cacheCreation1hTokens: turn.cacheCreation1hTokens,
+        }, matchedTopic?.provider),
         ...(turn.usageModel ? { model: turn.usageModel } : {}),
         // Lo scorporo della cache va anche sul filo, non solo nella riga
         // salvata: la UI mostra il piede del messaggio appena il turno
@@ -648,6 +676,7 @@ export function createFinalizeStream(turn: ChatTurnScope): void {
                 sessionKey,
                 subagentChat: turn.nativeChildChat === true,
                 text: verdict.continueWith,
+                askedBy: verdict.askedBy,
                 chainLength,
                 turnLastRowId,
                 endedCleanly: goalTurn.end === "end_turn" && !goalTurn.discarded && !turnError,

@@ -40,8 +40,6 @@ import {
   FREEZE_MIN_CORES,
   FREEZE_MIN_GB,
   NO_EFFECT_FROM_MS,
-  NO_EFFECT_RATIO,
-  NO_EFFECT_TO_MS,
   SWAP_ACTION_SPACING_MS,
   SWAP_EPISODE_CALM_MS,
   type SwapFreezeView,
@@ -62,6 +60,7 @@ import {
   type ToolRoot,
 } from "../lib/agent-tool-children";
 import { looksLikeAppExecutable } from "../lib/xpc-attribution";
+import { thawReason } from "./swap-freeze-thaw";
 import type { LedgerBatch, LedgerPidRef, SwapFreezeLedger } from "./swap-freeze-ledger";
 import { signed, swapReasonIt, swapSigns, type HeldMemory, type SwapVerdict } from "./mem-signal";
 
@@ -105,43 +104,7 @@ export function pickVictim(candidates: readonly FreezeCandidate[], inFlight = Nu
   return { victim, skipped: null };
 }
 
-/** What a frozen tree is asked on every beat. The first answer that holds wins. */
-export function thawReason(i: {
-  now: number;
-  frozenAt: number;
-  ownerGone: boolean;
-  sustained: boolean;
-  /** How long the swap has been calm without a break, 0 while sustained. */
-  calmForMs: number;
-  heldGB: number | null;
-  /** The two-minute held reading on the beat of the freeze. */
-  heldGBAtFreeze: number | null;
-  residentGBAtFreeze: number;
-  pagesReadBackPerS: number | null;
-  pagesReadBackAtFreeze: number | null;
-  /** The no-effect question is asked once per freeze. */
-  effectAlreadyRead: boolean;
-}): ThawReason | null {
-  if (i.ownerGone) return "owner gone";
-  const age = i.now - i.frozenAt;
-  // ROOM IS RELATIVE TO THE FREEZE. A stop gives no memory back, so an
-  // absolute floor (6 GB plus the tree) was only ever reached when the OTHER
-  // apps let go: 13 thaws measured, none of them for room (card cda99908,
-  // finding 27). Room is now the machine having gained what the tree will
-  // take back since it was stopped, or a calm that outlasted a whole episode.
-  if (!i.sustained) {
-    if (i.calmForMs >= SWAP_EPISODE_CALM_MS) return "room";
-    const backGB = Math.max(i.residentGBAtFreeze, FREEZE_MIN_GB);
-    if (i.heldGB != null && i.heldGBAtFreeze != null && i.heldGB - i.heldGBAtFreeze >= backGB) return "room";
-  }
-  if (
-    !i.effectAlreadyRead && age >= NO_EFFECT_FROM_MS && age < NO_EFFECT_TO_MS &&
-    i.pagesReadBackPerS != null && i.pagesReadBackAtFreeze != null && i.pagesReadBackAtFreeze > 0 &&
-    i.pagesReadBackPerS >= NO_EFFECT_RATIO * i.pagesReadBackAtFreeze
-  ) return "no effect";
-  if (age >= FREEZE_MAX_MS) return "max";
-  return null;
-}
+export { thawReason };
 
 /** A tree this server has stopped. */
 interface FrozenTree {
@@ -227,6 +190,8 @@ export interface SwapFreezer {
    * doubt: a `ps` or `lsof` that did not answer is not a clearance.
    */
   freezableCommands(): Promise<FreezableCommand[]>;
+  /** The same screen for a tree that is not one of the commands (a detached job). False when in doubt. */
+  stoppable(pid: number): Promise<boolean>;
 }
 
 /** A command the CPU governor may pause. `startedAt` is epoch ms, 0 when unreadable. */
@@ -509,15 +474,26 @@ export function createSwapFreezer(deps: SwapFreezerDeps): SwapFreezer {
       const lstart = starts.get(root.pid);
       if (!lstart || frozenRoots.has(root.pid)) continue;
       if (root.kind === "claude-background" && !recordClaimsProcess(root.recordedAt, lstart)) continue;
-      const tree = descendantPids(table, root.pid);
-      if (containsAgentCli(table, tree) !== null) continue;
-      if ([...tree].some((p) => guard.has(p))) continue;
-      if (allowedGroups(table, tree, guard).some((g) => g.members.some((p) => guard.has(p)))) continue;
-      const peers = await deps.outsidePeers([...tree]).catch(() => null);
-      if (peers === null || peers.length > 0) continue;
+      if (!(await passesScreen(table, guard, root.pid))) continue;
       out.push({ root, startedAt: parseLstart(lstart) ?? 0 });
     }
     return out;
+  }
+
+  /** Never an agent's CLI, never a guarded process or its group, never a tree somebody outside talks to. */
+  async function passesScreen(table: PsRow[], guard: ReadonlySet<number>, rootPid: number): Promise<boolean> {
+    const tree = descendantPids(table, rootPid);
+    if (containsAgentCli(table, tree) !== null) return false;
+    if ([...tree].some((p) => guard.has(p))) return false;
+    if (allowedGroups(table, tree, guard).some((g) => g.members.some((p) => guard.has(p)))) return false;
+    const peers = await deps.outsidePeers([...tree]).catch(() => null);
+    return peers !== null && peers.length === 0;
+  }
+
+  async function stoppable(pid: number): Promise<boolean> {
+    const table = await deps.processTable();
+    if (table === null || disabled) return false;
+    return passesScreen(table, guardSet(table, guardRolesFor(table)), pid);
   }
 
   async function freeze(candidate: FreezeCandidate, swap: SwapVerdict, held: HeldMemory): Promise<boolean> {
@@ -794,6 +770,7 @@ export function createSwapFreezer(deps: SwapFreezerDeps): SwapFreezer {
     },
     frozenCount: () => frozen.size,
     freezableCommands,
+    stoppable,
     frozenGB: () => [...frozen.values()].reduce((sum, t) => sum + t.footprintGB, 0),
     lastActionAt: () => lastFreezeAt,
   };

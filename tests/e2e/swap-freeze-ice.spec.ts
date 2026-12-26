@@ -54,6 +54,7 @@ import { projectPanesKey } from "../../shared/project-keys";
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from "fs";
 import { join } from "path";
 import { openAddMenuItem } from "./helpers/add-menu";
+import { recordVideoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
 
@@ -134,7 +135,7 @@ function openContext(browser: Browser, opts: { dark?: boolean; reduced?: boolean
     locale: "it-IT",
     colorScheme: opts.dark ? "dark" : "light",
     reducedMotion: opts.reduced ? "reduce" : "no-preference",
-    recordVideo: { dir: SHOTS, size: VIEWPORT },
+    ...recordVideoIfAllowed({ dir: SHOTS, size: VIEWPORT }),
   });
 }
 

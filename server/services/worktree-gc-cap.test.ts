@@ -1,9 +1,9 @@
 /**
- * The per-project worktree cap (moved out of `worktree-gc.test.ts`, which was at its size ceiling).
+ * The per-project worktree cap: the plan and the pass that applies it.
  *
- * @covers WORKTREE-09
+ * @covers WORKTREE-STD-04
  */
-import { describe, expect, test } from "bun:test";
+import { describe, test, expect } from "bun:test";
 import { planOverCap, type CapRow } from "./worktree-cap";
 import { capPass, type GcRow, type GcSettings, type PassesCtx } from "./worktree-gc-passes";
 
@@ -47,7 +47,7 @@ describe("tetto per progetto", () => {
       isInFlight: () => false,
       liveInside: () => false,
       busyInside: () => false,
-      refreshHolders: async () => {},
+    refreshHolders: async () => {},
       slim: async (p) => { log.push(`slim:${p}`); },
       sweepOne: async (wt) => {
         log.push(`sweep:${wt.id}`);

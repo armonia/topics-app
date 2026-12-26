@@ -97,6 +97,11 @@ import { useProjectBrowserPanes } from './useProjectBrowserPanes';
 import { useProjectTerminalSync } from './useProjectTerminalSync';
 import { reconcileRowsWithGroups } from './rowLayoutReconcile';
 import { popOutTopic } from '../../../lib/popOutTopic';
+import { usePaneStore } from '../../../state/pane/store';
+import { useShallow } from 'zustand/react/shallow';
+import { isWindowSpace, requestTearOff } from '../../../lib/windowTabs';
+import { isStrayProjectPane, registerProjectPanes } from '../../../lib/projectPanes';
+import { releaseStray } from '../spaceHelpers';
 import { createTerminalSession } from '../../../lib/terminalActions';
 import { dismissSubAgent } from '../../../state/endedSubAgents';
 import { useToast } from '../../Shared/Toast';
@@ -106,7 +111,8 @@ import { apiFetch } from '../../../lib/shell/net';
 import { createProjectSingletonPaneId, isProjectSingletonPaneType } from '../../../state/pane/adapters/paneConfig';
 import { migrateProjectPaneIdentity } from './projectPaneIdentity';
 import { CLOSE_PROJECT_INNER_PANE_EVENT, type CloseProjectInnerPaneDetail } from '../../../lib/closedRows';
-import { takesTheTitle } from '../titleTab';
+import { isInProject } from '../../../state/projectRoots';
+import { ADOPT_TABS_EVENT, type AdoptTabsDetail } from './adoptWorktreeTabs';
 
 // --- Module-local helpers (mirrors of ProjectWindow.tsx helpers) ---
 
@@ -172,7 +178,7 @@ export interface UseProjectLayoutArgs {
   onBrowserNavigateUrl?: (url: string, paneId?: string) => void;
   /**
    * The window draws no bar of its own (tabs at the side): with one group the
-   * surface in front may BE the window's title (`takesTheTitle`), and its close
+   * surface in front IS the window's title, and its close
    * keeps it in front while the countdown runs, or the countdown would leave
    * the screen with it. Same rule as the standalone cells' `frontOnlyOnTop`.
    */
@@ -321,7 +327,7 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
       // project's only topic left a permanent ghost pane — the chat-sync
       // transient-empty guard (useProjectChatSync) skips the removal pass
       // when topicIds is empty, so nothing ever cleaned it up.
-      if (t && (t.projectPath !== projectPath || t.archived)) continue;
+      if (t && (!isInProject(t.projectPath, projectPath) || t.archived)) continue;
       // Sub-agents live in the sidebar under their parent, never as a restored tab.
       if (t?.subagentOf) continue;
       const id = createPaneId('chat', topicId);
@@ -462,6 +468,21 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
   });
 
 
+  // Tabs of a worktree window that moved here (`adoptWorktreeTabs`); orphan-sync places them.
+  useEffect(() => {
+    const onAdopt = (e: Event) => {
+      const detail = (e as CustomEvent<AdoptTabsDetail>).detail;
+      if (detail?.projectPath !== projectPath) return;
+      setPanes(prev => {
+        const ids = new Set(prev.map(p => p.id));
+        const add = detail.panes.filter(p => !ids.has(p.id));
+        return add.length ? [...prev, ...add] : prev;
+      });
+    };
+    window.addEventListener(ADOPT_TABS_EVENT, onAdopt);
+    return () => window.removeEventListener(ADOPT_TABS_EVENT, onAdopt);
+  }, [projectPath]);
+
   // --- Sync groups with panes (orphan-sync, immutable, no mutations) ---
   // La regola sta in `reconcileGroupsWithPanes` (puro, testato); qui resta solo
   // il ponte verso lo stato: leggere il fuoco dalla ref e parcheggiare la chat
@@ -571,7 +592,7 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
       // every project's external-focus effect picks up newly-focused topics
       // (e.g. after promoteDraft on a standalone draft) and adds them as
       // chat panes — duplicating the same chat across every open project.
-      if (topic.projectPath !== projectPath) return;
+      if (!isInProject(topic.projectPath, projectPath)) return;
       const paneId = createPaneId('chat', topicId);
       setPanes(prev => {
         if (prev.some(p => p.id === paneId)) return prev;
@@ -600,7 +621,7 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
     if (
       focusedPanelId &&
       topics[focusedPanelId] &&
-      topics[focusedPanelId].projectPath === projectPath &&
+      isInProject(topics[focusedPanelId].projectPath, projectPath) &&
       focusedPanelId !== lastFocusedPanelRef.current
     ) {
       lastFocusedPanelRef.current = focusedPanelId;
@@ -644,7 +665,7 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
   useEffect(() => {
     if (!pendingFocusTopicId) return;
     const t = topics[pendingFocusTopicId];
-    if (!t || t.projectPath !== projectPath) {
+    if (!t || !isInProject(t.projectPath, projectPath)) {
       // Cross-project: not for us. Consume to break the App-level loop.
       onPendingFocusConsumed?.();
       return;
@@ -946,7 +967,7 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
       // tab must not steal focus), and when the pane is the window's title:
       // moving the front would take the countdown off screen with it.
       const targetGroup = groups.find(g => g.id === groupId);
-      const isTitle = frontOnlyOnTop && groups.length === 1 && takesTheTitle(pane);
+      const isTitle = frontOnlyOnTop && groups.length === 1;
       let activeBeforeClose: string | null = null;
       if (targetGroup && targetGroup.activePaneId === paneId && !isTitle) {
         const remaining = targetGroup.paneIds.filter(id => id !== paneId);
@@ -1034,7 +1055,7 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
   useEffect(() => {
     const handler = (e: Event) => {
       const record = (e as CustomEvent<ClosedTabRecord>).detail;
-      if (!record || record.projectPath !== projectPath) return; // not ours
+      if (!record || !isInProject(record.projectPath, projectPath)) return; // not ours
       e.preventDefault(); // claim — dispatcher removes the record from the stack
       void restoreClosedRecord(record);
     };
@@ -1484,10 +1505,46 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
     [panes, onOpenPaneSettings],
   );
 
+  // A tab torn off into its own window leaves the project, whatever started it
+  // and whether or not this project was mounted then: drawn here as well, it
+  // would be two live copies of the same tab (WINDOW-01, WINDOW-06).
+  const tornOff = usePaneStore(useShallow((s) => Object.values(s.panes)
+    .filter((p) => isInProject(p.projectPath, projectPath) && p.type !== 'project'
+      && isWindowSpace(p.spaceId) && s.spaces[p.spaceId!] && !s.spaces[p.spaceId!].deleted)
+    .map((p) => p.topicId ?? p.id)));
+  useEffect(() => {
+    if (tornOff.length === 0) return;
+    const away = (p: Pane) => tornOff.includes(p.topicId ?? p.id);
+    setPanes(prev => (prev.some(away) ? prev.filter(p => !away(p)) : prev));
+  }, [tornOff, panes]);
+
+  // And comes back when its window is gone. In two steps, so the tab is always
+  // in one place at least: first it is in this layout, only then it stops being
+  // a tab of the main window.
+  const strays = usePaneStore(useShallow((s) => (s.groups['group:default']?.paneIds ?? [])
+    .map((id) => s.panes[id])
+    .filter((p) => isStrayProjectPane(p) && isInProject(p.projectPath, projectPath)
+      && !(isWindowSpace(p.spaceId) && s.spaces[p.spaceId!] && !s.spaces[p.spaceId!].deleted))));
+  useEffect(() => {
+    const missing = strays.filter((s) => !panes.some((p) => p.id === s.id));
+    if (missing.length > 0) {
+      setPanes(prev => [...prev, ...missing
+        .filter((m) => !prev.some((p) => p.id === m.id))
+        .map(({ spaceId: _space, stableKey: _brand, ...pane }) => ({ ...pane, title: pane.title ?? '', preview: false }))]);
+    }
+    for (const s of strays) {
+      if (panes.some((p) => p.id === s.id)) releaseStray(s.id);
+    }
+  }, [strays, panes]);
+
+  useEffect(() => registerProjectPanes(projectPath, () => panesRef.current ?? []), [projectPath, panesRef]);
+
   const handlePanePopOut = useCallback(
     (paneId: string) => {
       const pane = panes.find(p => p.id === paneId);
-      if (!pane?.topicId) return;
+      if (!pane) return;
+      if (requestTearOff([pane.topicId ?? pane.id])) return;
+      if (!pane.topicId) return;
       const topicId = pane.topicId;
       // Remove the source pane only if a window actually opened — see popOutTopic.
       void popOutTopic(topicId).then((opened) => {
@@ -1919,7 +1976,12 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
         activePaneId: paneId,
         type: 'chat',
       };
-      setGroups(prev => [...prev, newGroup]);
+      // As the window mounts there is no group yet, and the orphan sync of this
+      // same commit places every restored chat in one: a second group would
+      // lose to it as a duplicate, and leave another chat in front.
+      setGroups(prev => prev.some(g => g.paneIds.includes(paneId))
+        ? prev.map(g => (g.paneIds.includes(paneId) ? { ...g, activePaneId: paneId } : g))
+        : [...prev, newGroup]);
       setRows(prev => {
         if (prev.length === 0) {
           return [{ groupIds: [newGroupId], widths: [1] }];

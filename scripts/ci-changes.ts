@@ -119,7 +119,7 @@ const TEST_RUNTIME: readonly RegExp[] = [
   /^shared\//,
 ];
 
-/** The four test files of the `process-groups` job, plus what they import (see the closure test). */
+/** The five test files of the `process-groups` job, plus what they import (see the closure test). */
 export const PROCESS_GROUPS_TRIGGERS: readonly RegExp[] = [
   ...TEST_RUNTIME,
   /^scripts\/(gate-slot|heavy-slot-client|stray-ai-bridges|fix-node-pty-exec-bit|pr-overlap-lib|check-e2e-touched|e2e-quarantine)\.ts$/,
@@ -167,6 +167,9 @@ export const TAURI_EVERY_SYSTEM: readonly RegExp[] = [
 /** The files whose import closure the macOS and Windows legs execute with per-system branches. */
 export const OS_SENSITIVE_ENTRIES: readonly string[] = [
   "native/parity.test.ts",
+  // The lock of Cargo and the list of open files are asked of the system.
+  "server/lib/disk-space-rust.ts",
+  "server/lib/disk-space-use.ts",
   "server/lib/git-status.native.test.ts",
   "server/lib/native-addon.ts",
   "server/pty-bridge.mjs",

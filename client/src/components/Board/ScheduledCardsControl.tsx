@@ -98,7 +98,7 @@ export function ScheduledCardsControl({ projectId }: { projectId: string }) {
         <CalendarClock className="h-3.5 w-3.5" />
         {waiting > 0 && <span aria-hidden="true" data-testid="scheduled-cards-waiting-dot" className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-amber-500" />}
       </button>
-      <Menu open={open} anchorRef={buttonRef} onClose={() => setOpen(false)} align="right" minWidth={390} unmanagedFocus ariaLabel={tr('board.scheduled.title')} testId="scheduled-cards-menu">
+      <Menu open={open} anchorRef={buttonRef} onClose={() => setOpen(false)} align="right" width="panel" unmanagedFocus ariaLabel={tr('board.scheduled.title')} testId="scheduled-cards-menu">
         <div className="max-h-[min(75vh,640px)] overflow-y-auto p-3 text-compact">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="font-medium text-app-text">{tr('board.scheduled.title')}</h2>

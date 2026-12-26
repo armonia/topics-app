@@ -4,9 +4,11 @@
 import { test, expect } from '@playwright/test';
 import { hermetic } from './fixtures/hermetic';
 import { deleteTask, resetPaneStore } from './helpers/api-fixtures';
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
+import { canonicalTmpRoot } from "./helpers/test-server";
 
 hermetic(test);
-const projectId = 'comment-live-fixture';
+const projectId = boardIdFor(`${canonicalTmpRoot()}/e2e-comment-live-fixture`);
 const tasks: string[] = [];
 test.beforeEach(async ({ request }) => { await resetPaneStore(request, []); });
 test.afterAll(async ({ request }) => {
@@ -14,6 +16,7 @@ test.afterAll(async ({ request }) => {
 });
 
 test('a POST acknowledgement appears immediately and an earlier GET cannot erase it', async ({ page, request }, testInfo) => {
+  await ensureBoardProject(request, projectId);
   const created = await request.post(`/api/boards/${projectId}/tasks`, { data: { text: 'Review a source editor', status: 'review' } });
   expect(created.ok()).toBe(true);
   const task = await created.json();
@@ -85,6 +88,7 @@ test('a POST acknowledgement appears immediately and an earlier GET cannot erase
 });
 
 test('a failed revalidation keeps the saved reply and offers retry without resending', async ({ page, request }, testInfo) => {
+  await ensureBoardProject(request, projectId);
   const created = await request.post(`/api/boards/${projectId}/tasks`, { data: { text: 'Saved reply with a failed refresh', status: 'review' } });
   expect(created.ok()).toBe(true);
   const task = await created.json();
@@ -114,6 +118,7 @@ test('a failed revalidation keeps the saved reply and offers retry without resen
 });
 
 test('another client updates the open conversation through the task broadcast', async ({ page, request }, testInfo) => {
+  await ensureBoardProject(request, projectId);
   const created = await request.post(`/api/boards/${projectId}/tasks`, { data: { text: 'Shared task conversation', status: 'review' } });
   expect(created.ok()).toBe(true);
   const task = await created.json();

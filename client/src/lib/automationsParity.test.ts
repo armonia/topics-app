@@ -12,9 +12,7 @@
  * @covers HUBBR-15
  */
 import { describe, expect, test } from 'bun:test';
-import {
-  areaGroups, failStreak, feedbackRowId, ifBrokenToYou, gatesWaiting, matchesQuery, matchesStatus, readAutomations, sortRows, toDecide, undoBody,
-} from './automations';
+import { failStreak, feedbackRowId, ifBrokenToYou, matchesQuery, readAutomations, undoBody } from './automations';
 import { silentSources, usageTotal } from './automationsHead';
 import { prettyModel, readCronRuns, runsSummary } from './automationRuns';
 import { modelStory, noIds, readGraph } from './automationGraph';
@@ -140,40 +138,12 @@ describe('a card read whole', () => {
 describe('what the lists show', () => {
   const rows = readAutomations(MODEL)!.rows;
 
-  test('a workflow step waiting for an ok is not in «Decidi tu», and is counted apart', () => {
-    expect(rows.find((r) => r.key === 'lobster:release')!.gate).toBe(true);
-    expect(toDecide(rows).map((r) => r.key)).toEqual(['cron:job-docs', 'gh:acme/acme-web/nightly.yml']);
-    expect(gatesWaiting(rows)).toBe(1);
-  });
-
-  test('the status filter: all, the ones in order, the problems', () => {
-    expect(rows.filter((r) => matchesStatus(r, 'ok')).map((r) => r.key)).toEqual(['cron:job-mail']);
-    expect(rows.filter((r) => matchesStatus(r, 'problems'))).toHaveLength(3);
-    expect(rows.filter((r) => matchesStatus(r, 'all'))).toHaveLength(4);
-  });
-
   test('the search finds by who runs it, what it writes and the system\'s name', () => {
     const docs = rows.find((r) => r.key === 'cron:job-docs')!;
     expect(matchesQuery(docs, 'muse spark')).toBe(true);
     expect(matchesQuery(docs, 'va tutto bene')).toBe(true);
     expect(matchesQuery(docs, 'jarvis', 'Jarvis')).toBe(true);
     expect(matchesQuery(docs, 'backup')).toBe(false);
-  });
-
-  test('by purpose: the areas with a problem first, each with its counts', () => {
-    const groups = areaGroups(rows);
-    expect(groups.map((g) => [g.area, g.ok, g.decide, g.broken])).toEqual([
-      ['sviluppo-topics', 0, 0, 1],
-      ['jarvis-agenti', 0, 0, 1],
-      ['manutenzione', 0, 1, 0],
-      ['posta-avvisi', 1, 0, 0],
-    ]);
-  });
-
-  test('the costliest rows first among the ones in order', () => {
-    const a = { ...rows.find((r) => r.key === 'cron:job-mail')!, key: 'a', title: 'A', usage: null };
-    const b = { ...a, key: 'b', title: 'B', usage: { kind: 'tokens' as const, d1: {}, d7: { claude: 10 } } };
-    expect(sortRows([a, b]).map((r) => r.key)).toEqual(['b', 'a']);
   });
 });
 

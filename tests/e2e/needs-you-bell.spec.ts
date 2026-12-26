@@ -15,15 +15,16 @@ import { hermetic } from "./fixtures/hermetic";
 import { inboxBell } from "./helpers/phone-home-tools";
 import { deleteTask } from "./helpers/api-fixtures";
 import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
-import { projectIdForPath } from "../../shared/board";
 import { VIDEO_ON } from "./video-evidence";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
 test.describe.configure({ timeout: 90_000 });
 
 test("the bell lists what /api/needs-you lists, and the pill counts it", async ({ page, request }, testInfo) => {
-  const boardId = projectIdForPath(`${canonicalTmpRoot()}/e2e-needs-you-bell`);
+  const boardId = boardIdFor(`${canonicalTmpRoot()}/e2e-needs-you-bell`);
+  await ensureBoardProject(request, boardId);
   const created = await request.post(`${E2E_BASE}/api/boards/${boardId}/tasks`, { data: { text: "Sign release builds", status: "review" } });
   expect(created.ok(), await created.text()).toBe(true);
   const cardId = ((await created.json()) as { id: string }).id;
