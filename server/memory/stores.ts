@@ -392,6 +392,8 @@ export function writeCard(storePath: string, file: string, content: string): { b
 /** Moves a card's content into the store's `ARCHIVE.md` (appended, backed up) and removes the card file (backed up first too). */
 export function archiveCard(storePath: string, file: string): { archivePath: string; backup: string | null } {
   const path = safeCardPath(storePath, file);
+  // A card that is not there would still create and rewrite ARCHIVE.md.
+  if (!existsSync(path)) throw new Error("unknown card");
   const content = readSafe(path);
   const archivePath = join(storePath, ARCHIVE_FILE);
   const existingArchive = readSafe(archivePath);
