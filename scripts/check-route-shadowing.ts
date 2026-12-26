@@ -98,7 +98,7 @@ function stripParens(node: ts.Node): ts.Node {
 const EQ = new Set([ts.SyntaxKind.EqualsEqualsEqualsToken, ts.SyntaxKind.EqualsEqualsToken]);
 const NOT_EQUAL = new Set([ts.SyntaxKind.ExclamationEqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsToken]);
 
-interface Atom {
+export interface Atom {
   node: ts.Node;
   kind: ClaimKind;
   value: string;
@@ -109,7 +109,7 @@ interface Atom {
  * Per-file constants: `const X = "lit"` and `const RE = /.../` at any depth,
  * so `pathname.startsWith(PREFIX)` and `RE.exec(pathname)` resolve.
  */
-function collectConstants(sf: ts.SourceFile): { strings: Map<string, string>; regexes: Map<string, string> } {
+export function collectConstants(sf: ts.SourceFile): { strings: Map<string, string>; regexes: Map<string, string> } {
   const strings = new Map<string, string>();
   const regexes = new Map<string, string>();
   const visit = (n: ts.Node) => {
@@ -181,7 +181,7 @@ function atomOf(n: ts.Node, constants: ReturnType<typeof collectConstants>): Omi
   return null;
 }
 
-function atomsIn(expr: ts.Node, constants: ReturnType<typeof collectConstants>, bindings: Map<string, Atom[]>): Atom[] {
+export function atomsIn(expr: ts.Node, constants: ReturnType<typeof collectConstants>, bindings: Map<string, Atom[]>): Atom[] {
   const out: Atom[] = [];
   const visit = (n: ts.Node) => {
     const a = atomOf(n, constants);
