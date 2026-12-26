@@ -10,6 +10,7 @@ use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 use topics_server_core::rusqlite::OptionalExtension;
+use topics_server_core::js;
 use serde_json::{json, Value};
 use topics_server_core::rusqlite::{self, Connection};
 use topics_server_landing::api::LandingTicket;
@@ -169,7 +170,7 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
         "close_delivery" => card::close_delivery(env, arg(args, 0)),
 
         // ── Land, publish and diff ──
-        "cut_live_turn" => cut_live_turn(env, arg(args, 0)),
+        "cut_live_turn" => cut_live_turn(env, arg(args, 0), &text(1), &text(2)),
         "enqueue_land" => enqueue_land(env, &text(0), &text(1), arg(args, 2)),
         "land_direct" => Err(not_wired("server-landing::land_direct")),
         "enqueue_land_on_done" => Err(not_wired("server-landing::enqueue_land_on_done")),
@@ -401,21 +402,54 @@ fn card_of(env: &Env, project_id: &str, task_id: &str) -> Result<Value, PortErro
     serde_json::to_value(got).map(|v| v["task"].clone()).map_err(|e| PortError::new(e.to_string()))
 }
 
-/// `cutLiveTurn`. Only its "there is nothing to cut" answer can be given here:
-/// a card with a live turn needs the abort, which is the land module's.
-fn cut_live_turn(env: &Env, task: &Value) -> Answer {
+/// `cutLiveTurn`: the card's turns are aborted and its running attempts closed.
+/// The processes an agent left are not killed here: nothing does that yet.
+fn cut_live_turn(env: &Env, task: &Value, reason: &str, cause: &str) -> Answer {
     let id = task["id"].as_str().unwrap_or("").to_string();
-    let running = read(env, |c| c.query_row("SELECT COUNT(*) FROM task_attempts WHERE task_id = ? AND state = 'running'", [&id], |r| r.get::<_, i64>(0)));
-    let mut live = is_agent_working(task["dispatchState"].as_str()) || running.is_none_or(|n| n > 0);
-    if let Some(topic) = task["assignedTopicId"].as_str().filter(|t| !t.is_empty() && !live) {
-        let key = format!("topic:{}", topic.chars().take(8).collect::<String>());
+    let running = read(env, |c| {
+        let mut query = c.prepare("SELECT id, topic_id FROM task_attempts WHERE task_id = ? AND state = 'running'")?;
+        let rows = query.query_map([&id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)))?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+    });
+    let topic_key = |topic: &str| format!("topic:{}", topic.chars().take(8).collect::<String>());
+    let assigned = task["assignedTopicId"].as_str().filter(|t| !t.is_empty());
+    // An unreadable table reads as live: stopping nothing is the worse answer.
+    let mut live = is_agent_working(task["dispatchState"].as_str()) || running.as_ref().is_none_or(|r| !r.is_empty());
+    if let Some(topic) = assigned.filter(|_| !live) {
         // The chat area knows the streams; when it cannot say, this cannot either.
-        live = !super::call(env, "stream_of", vec![json!(key)])?.is_null();
+        live = !super::call(env, "stream_of", vec![json!(topic_key(topic))])?.is_null();
     }
-    if live {
-        return Err(not_wired("server-landing::cut_live_turn"));
+    if !live {
+        return Ok(json!(false));
     }
-    Ok(json!(false))
+    use topics_server_chat::ports::HeadlessHost;
+    use topics_server_dispatcher::api::Dispatch;
+    let Some(headless) = env.app.services.find::<crate::wire::chat::Headless>() else {
+        return Err(not_wired("server-app::wire::chat::Headless"));
+    };
+    let running = running.unwrap_or_default();
+    if let Some(dispatcher) = env.app.services.find::<topics_server_dispatcher::engine::Handle>() {
+        dispatcher.on_leave_todo(&id);
+    }
+    let ended = js::iso_time(js::now_ms());
+    for (attempt, _) in &running {
+        let done = env.app.ctx.db.write_blocking(|c| c.execute("UPDATE task_attempts SET state = 'failed', error = ?, ended_at = ? WHERE id = ?", [reason, &ended, attempt]));
+        if let Err(error) = done {
+            eprintln!("[tasks] attempt {attempt} not closed: {error}");
+        }
+    }
+    let mut keys: Vec<String> = assigned.into_iter().chain(running.iter().filter_map(|(_, t)| t.as_deref())).map(topic_key).collect();
+    keys.sort();
+    keys.dedup();
+    for key in keys {
+        let (headless, cause) = (headless.clone(), cause.to_string());
+        std::thread::spawn(move || {
+            if let Err(error) = headless.abort(&key, &cause) {
+                eprintln!("[tasks] turn of {key} not aborted: {error}");
+            }
+        });
+    }
+    Ok(json!(true))
 }
 
 /// `createSilentDoneHold`: the cards it never holds are answered; the others

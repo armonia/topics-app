@@ -1355,6 +1355,13 @@ pub(crate) fn tasks_router(call: &mut Call) -> Routed {
         }
         return set_labels(call, &session.project_id, param(&p, "taskId"), "agent", raw);
     }
+    // "I'll do this one", typed by a person in the chat.
+    if let Some(p) = match_route(path, "/api/sessions/:sessionKey/tasks/:taskId/person")?.filter(|_| m == "POST") {
+        return match proven_session(call, &crate::call::decode_component(param(&p, "sessionKey"))?)? {
+            Ok(session) => crate::owners_routes::hand_card_to_person(call, &session.project_id, param(&p, "taskId")),
+            Err(refusal) => Ok(Some(refusal)),
+        };
+    }
     if let Some(p) = match_route(path, "/api/sessions/:sessionKey/mail-waits")?.filter(|_| m == "POST") {
         let key = crate::call::decode_component(param(&p, "sessionKey"))?;
         return match proven_session(call, &key)? {
