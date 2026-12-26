@@ -4,6 +4,8 @@
  * to other cards is faked in Rust with Bun's own answers.
  *
  *   bun test ./parity/g5.test.ts
+ *
+ * @covers RUSTSRV-01
  */
 import { Database } from "bun:sqlite";
 import { afterAll, describe, test, expect, setDefaultTimeout } from "bun:test";
