@@ -292,7 +292,14 @@ impl AttentionStore {
     fn ensure_loaded(&mut self) {
         let generation = self.ports.db_generation();
         let mut loaded = None;
-        let ran = self.ports.with_db(&mut |db| loaded = Some(load_rows(db)));
+        let stale = self.loaded_from != Some(Some(generation));
+        // The table is read only when it is going to be used: every write asks
+        // here first, and reading it each time kept the boot from ever ending.
+        let ran = self.ports.with_db(&mut |db| {
+            if stale {
+                loaded = Some(load_rows(db));
+            }
+        });
         let source = ran.then_some(generation);
         if self.loaded_from == Some(source) {
             return;
