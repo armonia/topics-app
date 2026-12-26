@@ -27,8 +27,8 @@ Mole è GPL-3.0 e non si incorpora (Topics è MIT).
 
 ## La scelta
 
-Misuratore proprio: un file di conteggio e uno per le chiamate di sistema, con le sole
-dipendenze `libc` e `windows-sys`. Nessuna delle due librerie risponde al punto 2, che è
+Misuratore proprio: un file di conteggio, uno per le chiamate di sistema e uno per gli
+avvisi di cambiamento, con le dipendenze `libc`, `windows-sys` e `notify` (CC0). Nessuna delle due librerie risponde al punto 2, che è
 il peso che la schermata mostra accanto a ogni voce.
 
 `dua-core` resta l'alternativa per il solo **attraversamento**: porterebbe la lettura a
@@ -36,8 +36,42 @@ blocchi di macOS, più veloce, e lascerebbe a noi il conteggio e la parte privat
 seconda chiamata per file come oggi. Vale la pena riprenderla se un giro completo su Mac
 risulta troppo lento.
 
+## Il giro che rilegge solo ciò che è cambiato
+
+La data di modifica di una cartella non basta: un file che cresce (un registro, una base
+di dati) non la cambia, ed è proprio la crescita che si cerca. Servono gli avvisi del
+sistema: FSEvents su macOS, `ReadDirectoryChangesW` su Windows. `notify` 9 li porta
+entrambi e dice quando ne ha persi (la 8 su Windows li perdeva in silenzio).
+
+La sessione resta in memoria fra un giro e l'altro e di ogni cartella tiene il riassunto:
+la somma dei file, i più pesanti per nome, i file con dati condivisi e le sottocartelle.
+Il conteggio unico si rifà a ogni giro da quei riassunti.
+
+- Con gli avvisi: un giro l'ora, e uno completo dopo un riavvio, dopo avvisi persi e ogni
+  sette giorni.
+- Su Linux non si osserva: ogni cartella occuperebbe uno dei pochi osservatori del sistema,
+  tolti agli strumenti di sviluppo. Resta un giro completo ogni sei ore.
+
+Per misurare tempo, CPU e RAM di un giro completo e di uno successivo:
+
+```sh
+cargo run --release --manifest-path native/disk/Cargo.toml --example round -- <cartella>...
+```
+
+Su Linux (contenitore a 4 core, 26/12/2026), 172.151 file in 25.874 cartelle, 10,3 GB:
+
+| Giro | Tempo | CPU | RAM di picco | Cartelle lette |
+|---|---|---|---|---|
+| completo | 0,89 s | 1,14 s | 35 MB | 25.874 |
+| solo i cambiamenti, a disco fermo | 0,03 s | 0,03 s | 35 MB | 0 |
+
+La cache del sistema era già calda o quasi: un primo giro a freddo dura di più. Su Mac ogni
+file costa una chiamata in più (la parte privata): i numeri del Mac vanno misurati lì.
+
 ## Cosa il misuratore non vede
 
 - I blocchi condivisi dai reflink di Linux.
 - I cloni modificati dopo la copia, che hanno un flusso dati proprio: i blocchi ancora
   comuni sono contati in ognuno.
+- In un giro che riusa i riassunti, un clone creato altrove cambia quanto di un vecchio file
+  è solo suo senza nessun avviso su quel file: lo corregge il giro completo.

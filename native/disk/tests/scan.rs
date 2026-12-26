@@ -134,3 +134,66 @@ fn a_folder_that_cannot_be_read_is_said_not_zeroed() {
         assert!(root_of_locked.is_none());
     }
 }
+
+/// Rounds until `good` says the change arrived: events travel on their own thread.
+fn rounds_until(session: &mut Session, root: &Path, good: impl Fn(&topics_disk::Node) -> bool) -> topics_disk::Node {
+    for _ in 0..200 {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        session.begin_round();
+        let node = session.scan(root, &options(&[])).unwrap();
+        if good(&node) {
+            return node;
+        }
+    }
+    panic!("the change never arrived");
+}
+
+#[test]
+fn a_watched_round_reads_only_what_changed() {
+    let t = Temp::new("watch");
+    t.file("still/deeper/a", MB);
+    t.file("busy/b", MB);
+    let mut session = Session::new();
+    assert_eq!(session.watch(std::slice::from_ref(&t.0)), 1);
+    session.begin_round();
+    session.scan(&t.0, &options(&[])).unwrap();
+    assert_eq!((session.round().listed, session.round().reused), (4, 0));
+
+    // FSEvents may still deliver the writes that made the folder: let them pass.
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    session.begin_round();
+    session.scan(&t.0, &options(&[])).unwrap();
+    session.begin_round();
+    let quiet = session.scan(&t.0, &options(&[])).unwrap();
+    assert_eq!((session.round().listed, session.round().reused), (0, 4));
+    about(quiet.bytes, 2 * MB);
+
+    // A file that grows changes no folder's own date: the event is what says it.
+    t.file("busy/b", 3 * MB);
+    let grown = rounds_until(&mut session, &t.0, |n| n.bytes >= 4 * MB);
+    about(grown.bytes, 4 * MB);
+    assert!(session.round().reused >= 2, "{:?}", session.round());
+
+    fs::remove_dir_all(t.0.join("still")).unwrap();
+    let removed = rounds_until(&mut session, &t.0, |n| n.files == 1);
+    about(removed.bytes, 3 * MB);
+
+    fs::rename(t.0.join("busy"), t.0.join("moved")).unwrap();
+    rounds_until(&mut session, &t.0, |n| n.children.iter().any(|c| c.name == "moved" && c.bytes >= 3 * MB));
+}
+
+#[test]
+fn a_reused_round_charges_shared_data_as_a_full_one() {
+    let t = Temp::new("replay");
+    let original = t.file("one/data", 2 * MB);
+    fs::create_dir_all(t.0.join("two")).unwrap();
+    fs::hard_link(&original, t.0.join("two/data")).unwrap();
+    let mut session = Session::new();
+    session.watch(std::slice::from_ref(&t.0));
+    session.begin_round();
+    let first = session.scan(&t.0, &options(&[])).unwrap();
+    session.begin_round();
+    let again = session.scan(&t.0, &options(&[])).unwrap();
+    assert_eq!(first, again);
+    about(again.bytes, 2 * MB);
+}

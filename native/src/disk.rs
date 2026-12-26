@@ -31,7 +31,14 @@ fn wire(node: topics_disk::Node) -> DiskNode {
     }
 }
 
+#[napi(object)]
+pub struct DiskRound {
+    pub listed: f64,
+    pub reused: f64,
+}
+
 /// One round of measures: what an earlier folder counted is not counted again by a later one.
+/// `watch` keeps what it read, so the next `begin_round` leaves only what changed to read.
 #[napi]
 pub struct DiskScanSession {
     session: Arc<Mutex<topics_disk::Session>>,
@@ -43,6 +50,32 @@ impl DiskScanSession {
     #[allow(clippy::new_without_default)]
     pub fn new() -> Self {
         DiskScanSession { session: Arc::default() }
+    }
+
+    #[napi]
+    pub fn watch(&self, roots: Vec<String>) -> u32 {
+        let roots: Vec<PathBuf> = roots.into_iter().map(PathBuf::from).collect();
+        self.lock().watch(&roots) as u32
+    }
+
+    #[napi]
+    pub fn begin_round(&self) {
+        self.lock().begin_round();
+    }
+
+    #[napi]
+    pub fn forget(&self) {
+        self.lock().forget();
+    }
+
+    #[napi]
+    pub fn round(&self) -> DiskRound {
+        let round = self.lock().round();
+        DiskRound { listed: round.listed as f64, reused: round.reused as f64 }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, topics_disk::Session> {
+        self.session.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     #[napi]

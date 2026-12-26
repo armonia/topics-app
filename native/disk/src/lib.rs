@@ -8,13 +8,20 @@
 //! One `Session` keeps what it has already met, so folders weighed one after the
 //! other never count the same data twice.
 //!
+//! After `watch`, a session keeps what each folder held and the next round reads
+//! only the folders the system says changed. A round starts with `begin_round`.
+//!
 //! What is not seen: blocks shared by Linux reflinks, and clones that were
-//! modified after cloning and got a data stream of their own.
+//! modified after cloning and got a data stream of their own. And in a round that
+//! reuses a folder: a clone made elsewhere changes how much of an old file is its
+//! own without any event there, so `forget` from time to time.
 
 use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 mod platform;
+mod watch;
 
 pub use platform::lower_priority;
 
@@ -53,9 +60,79 @@ struct Linked {
     bytes: u64,
 }
 
+/// A file whose data another name may hold: who is charged for it is decided at each round.
+struct Shared {
+    name: Option<OsString>,
+    id: (u64, u64),
+    bytes: u64,
+    reclaim: u64,
+    own: u64,
+    links: u64,
+}
+
+struct Sub {
+    name: OsString,
+    bytes: u64,
+    reclaim: u64,
+}
+
+/// What a folder held when it was read, as small as a later round allows.
+#[derive(Default)]
+struct Listing {
+    /// The files that are nobody else's, added up.
+    bytes: u64,
+    reclaim: u64,
+    files: u64,
+    /// The heaviest of them by name, and how many were asked for: zero keeps no name.
+    heaviest: Vec<(OsString, u64, u64)>,
+    named: usize,
+    shared: Vec<Shared>,
+    dirs: Vec<Sub>,
+}
+
+impl Listing {
+    fn new(entries: Vec<Entry>, named: usize) -> Self {
+        let mut listing = Listing { named, ..Listing::default() };
+        for entry in entries {
+            if entry.skip {
+            } else if entry.dir {
+                listing.dirs.push(Sub { name: entry.name, bytes: entry.bytes, reclaim: entry.reclaim });
+            } else if let Some(id) = entry.shared {
+                let name = (named > 0).then_some(entry.name);
+                listing.shared.push(Shared { name, id, bytes: entry.bytes, reclaim: entry.reclaim, own: entry.own, links: entry.links });
+            } else {
+                listing.bytes += entry.bytes;
+                listing.reclaim += entry.reclaim;
+                listing.files += 1;
+                if named > 0 {
+                    listing.heaviest.push((entry.name, entry.bytes, entry.reclaim));
+                }
+            }
+        }
+        listing.heaviest.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        listing.heaviest.truncate(named);
+        listing.heaviest.shrink_to_fit();
+        // The order decides who is charged for shared data: the same on every round.
+        listing.shared.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
+        listing.dirs.sort_by(|a, b| a.name.cmp(&b.name));
+        listing
+    }
+}
+
+/// Folders read from the disk, and folders taken from an earlier round.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Round {
+    pub listed: u64,
+    pub reused: u64,
+}
+
 #[derive(Default)]
 pub struct Session {
     seen: HashSet<(u64, u64)>,
+    /// What watched folders held, kept from one round to the next.
+    cache: HashMap<PathBuf, Listing>,
+    watchers: watch::Watchers,
+    round: Round,
 }
 
 pub struct Options<'a> {
@@ -74,73 +151,121 @@ impl Session {
         Self::default()
     }
 
+    /// Follows changes under these folders, and no other, so that the next round
+    /// reads only what changed there. Returns how many trees are watched.
+    pub fn watch(&mut self, roots: &[PathBuf]) -> usize {
+        let added = self.watchers.follow(roots);
+        let watchers = &self.watchers;
+        self.cache.retain(|path, _| watchers.covers(path) && !added.iter().any(|root| path.starts_with(root)));
+        watchers.count()
+    }
+
+    /// Before the first folder of a round: takes in what changed since the last one.
+    pub fn begin_round(&mut self) {
+        let changes = std::mem::take(&mut *self.watchers.changes.lock().unwrap_or_else(|e| e.into_inner()));
+        changes.apply(&mut self.cache);
+        self.seen.clear();
+        self.round = Round::default();
+    }
+
+    /// The next round reads everything again.
+    pub fn forget(&mut self) {
+        self.cache.clear();
+    }
+
+    pub fn round(&self) -> Round {
+        self.round
+    }
+
     /// `None` when `root` itself cannot be read: not measured, never zero.
     pub fn scan(&mut self, root: &Path, options: &Options) -> Option<Node> {
         let volume = platform::volume_of(root)?;
-        let entries = platform::read_dir(root, volume).ok()?;
+        let listing = self.listing(root, volume, options.depth > 0, options.top).ok()?;
         let name = root.file_name().unwrap_or(root.as_os_str()).to_string_lossy().into_owned();
         let mut linked = HashMap::new();
-        let mut node = self.weigh(root, name, entries, volume, options, &mut linked, 0);
+        let mut node = self.weigh(root, name, listing, volume, options, &mut linked, 0);
         // A file whose every name is under the root does go with it. Only the root can tell.
         node.reclaim += linked.values().filter(|l: &&Linked| l.met == l.links).map(|l| l.bytes).sum::<u64>();
         Some(node)
     }
 
+    /// Taken out of the cache while it is weighed; `weigh` puts it back.
+    fn listing(&mut self, path: &Path, volume: u64, names: bool, top: usize) -> std::io::Result<Listing> {
+        let named = if names { top } else { 0 };
+        if let Some(kept) = self.cache.remove(path) {
+            if kept.named >= named {
+                self.round.reused += 1;
+                return Ok(kept);
+            }
+        }
+        let entries = platform::read_dir(path, volume)?;
+        self.round.listed += 1;
+        Ok(Listing::new(entries, named))
+    }
+
     #[allow(clippy::too_many_arguments)]
-    fn weigh(&mut self, path: &Path, name: String, mut entries: Vec<Entry>, volume: u64, options: &Options, linked: &mut HashMap<(u64, u64), Linked>, level: usize) -> Node {
-        let mut node = Node { name, dir: true, ..Node::default() };
-        // The order decides who is charged for shared data: the same on every round.
-        entries.sort_by(|a, b| a.name.cmp(&b.name));
-        for entry in entries {
-            if entry.skip {
+    fn weigh(&mut self, path: &Path, name: String, listing: Listing, volume: u64, options: &Options, linked: &mut HashMap<(u64, u64), Linked>, level: usize) -> Node {
+        let keep = level < options.depth;
+        let mut node = Node { name, dir: true, bytes: listing.bytes, reclaim: listing.reclaim, files: listing.files, ..Node::default() };
+        if keep {
+            node.children.extend(listing.heaviest.iter().map(|(name, bytes, reclaim)| Node {
+                name: name.to_string_lossy().into_owned(),
+                bytes: *bytes,
+                reclaim: *reclaim,
+                files: 1,
+                ..Node::default()
+            }));
+        }
+        for file in &listing.shared {
+            let first = self.seen.insert(file.id);
+            if file.links > 1 {
+                linked.entry(file.id).or_insert(Linked { met: 0, links: file.links, bytes: file.bytes }).met += 1;
+            }
+            let bytes = if first { file.bytes } else { file.own };
+            node.bytes += bytes;
+            node.reclaim += file.reclaim;
+            node.files += 1;
+            if keep {
+                let name = file.name.as_ref().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                node.children.push(Node { name, bytes, reclaim: file.reclaim, files: 1, ..Node::default() });
+            }
+        }
+        for sub in &listing.dirs {
+            let child_path = path.join(&sub.name);
+            if options.exclude.contains(&child_path) {
                 continue;
             }
-            let child = if entry.dir {
-                let child_path = path.join(&entry.name);
-                if options.exclude.contains(&child_path) {
-                    continue;
-                }
-                let child_name = entry.name.to_string_lossy().into_owned();
-                let listed = if is_closed(&child_path, &child_name, options.closed) {
-                    Err(std::io::ErrorKind::PermissionDenied.into())
-                } else {
-                    platform::read_dir(&child_path, volume)
-                };
-                match listed {
-                    Ok(inside) => {
-                        let mut child = self.weigh(&child_path, child_name, inside, volume, options, linked, level + 1);
-                        // The folder's own blocks: a tree of many small folders holds many of them.
-                        child.bytes += entry.bytes;
-                        child.reclaim += entry.reclaim;
-                        child
-                    }
-                    // Gone between the listing and now: nothing to report.
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-                    Err(_) => Node { name: child_name, dir: true, unreadable: 1, ..Node::default() },
-                }
+            let child_name = sub.name.to_string_lossy().into_owned();
+            let listed = if is_closed(&child_path, &child_name, options.closed) {
+                Err(std::io::ErrorKind::PermissionDenied.into())
             } else {
-                let first = entry.shared.map_or(true, |id| self.seen.insert(id));
-                if let (Some(id), true) = (entry.shared, entry.links > 1) {
-                    linked.entry(id).or_insert(Linked { met: 0, links: entry.links, bytes: entry.bytes }).met += 1;
+                self.listing(&child_path, volume, level + 1 < options.depth, options.top)
+            };
+            let child = match listed {
+                Ok(inside) => {
+                    let mut child = self.weigh(&child_path, child_name, inside, volume, options, linked, level + 1);
+                    // The folder's own blocks: a tree of many small folders holds many of them.
+                    child.bytes += sub.bytes;
+                    child.reclaim += sub.reclaim;
+                    child
                 }
-                Node {
-                    name: if level < options.depth { entry.name.to_string_lossy().into_owned() } else { String::new() },
-                    bytes: if first { entry.bytes } else { entry.own },
-                    reclaim: entry.reclaim,
-                    files: 1,
-                    ..Node::default()
-                }
+                // Gone between the listing and now: nothing to report.
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(_) => Node { name: child_name, dir: true, unreadable: 1, ..Node::default() },
             };
             node.bytes += child.bytes;
             node.reclaim += child.reclaim;
             node.files += child.files;
             node.unreadable += child.unreadable;
-            if level < options.depth {
+            if keep {
                 node.children.push(child);
             }
         }
         node.children.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.name.cmp(&b.name)));
         node.children.truncate(options.top);
+        if self.watchers.covers(path) {
+            self.cache.insert(path.to_path_buf(), listing);
+        }
         node
     }
 }
@@ -151,4 +276,30 @@ fn is_closed(path: &Path, name: &str, closed: &[String]) -> bool {
         Some(suffix) => name.ends_with(suffix),
         None => path == Path::new(c),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_mark_forgets_the_folder_or_the_tree() {
+        let cache = || ["/a", "/a/b", "/a/b/c", "/a/d"].iter().map(|p| (PathBuf::from(p), ())).collect::<HashMap<_, _>>();
+        let left = |changes: watch::Changes| {
+            let mut cache = cache();
+            changes.apply(&mut cache);
+            let mut left: Vec<String> = cache.keys().map(|p| p.to_string_lossy().into_owned()).collect();
+            left.sort();
+            left
+        };
+        let mut written = watch::Changes::default();
+        written.written(Path::new("/a/b/file"));
+        assert_eq!(left(written), ["/a", "/a/b/c", "/a/d"]);
+        let mut moved = watch::Changes::default();
+        moved.replaced(Path::new("/a/b"));
+        assert_eq!(left(moved), ["/a/d"]);
+        let mut lost = watch::Changes::default();
+        lost.everything();
+        assert!(left(lost).is_empty());
+    }
 }

@@ -112,6 +112,8 @@ pub fn lower_priority() {
     unsafe {
         // On Linux the nice value belongs to the thread.
         libc::setpriority(libc::PRIO_PROCESS, 0, 19);
+        // IOPRIO_WHO_PROCESS = 1, class IDLE = 3: disk reads wait for everybody else's.
+        libc::syscall(libc::SYS_ioprio_set, 1, 0, 3 << 13);
     }
     #[cfg(windows)]
     unsafe {
