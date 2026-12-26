@@ -135,7 +135,7 @@ Once per machine, with the person's password:
 | system | install | then |
 | --- | --- | --- |
 | Linux | `sudo sh scripts/install-askpass.sh <topics-askpass>` | the password is typed under the run |
-| macOS | `sudo sh services/admin-mac/install.sh` (**not yet tried on a Mac**) | macOS asks Touch ID, showing the command |
+| macOS | `sudo sh services/admin-mac/install.sh <signed server>` (**not yet tried on a Mac**, see its README) | macOS asks Touch ID, showing the command |
 | Windows | none | "Open in terminal" |
 
 Without it a `sudo` of a run fails and the chat says to use the terminal.

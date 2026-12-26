@@ -1,14 +1,16 @@
 //! The Mac confirmation of a run (CHAT-RUN-06) against a stand-in of the
-//! installed service: the server without Bun hands it the command, says it
-//! waits, and records a refusal as such. The real window and Touch ID need a
-//! Mac (`services/admin-mac`). Debug builds only: a release build does not read
-//! `TOPICS_ADMIN_BENCH`.
+//! installed service: the server without Bun calls it itself, says it waits,
+//! records a refusal as such and hangs up on a Stop. The service and its window
+//! are tested in `admin_mac_service.rs`; Touch ID needs a Mac. Debug builds
+//! only: a release build does not read `TOPICS_ADMIN_BENCH`.
 #![cfg(all(unix, debug_assertions))]
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{channel, Receiver};
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
@@ -18,19 +20,77 @@ const KEY: &str = "0123456789abcdef0123456789abcdef";
 const APPROVED: &str = "echo sudo approved";
 const REFUSED: &str = "echo sudo refused";
 
-const FAKE: &str = r#"#!/bin/sh
-# run --approved-mark <file> -- <command>
-dir=$(dirname "$0")
-while [ ! -f "$dir/answer" ]; do sleep 0.1; done
-[ "$(cat "$dir/answer")" = yes ] || exit 77
-: > "$3"
-printf 'service got:%s\n' "$5"
-"#;
+const CHALLENGE: [u8; 16] = *b"0123456789abcdef";
+
+/// One call the service got: the connection, who made it and what it asked.
+struct Call {
+    stream: UnixStream,
+    pid: u32,
+    cwd: String,
+    command: String,
+}
+
+impl Call {
+    fn frame(&mut self, kind: u8, data: &str) {
+        let header = [&[kind][..], &u32::try_from(data.len()).unwrap().to_be_bytes()].concat();
+        self.stream.write_all(&[header, data.as_bytes().to_vec()].concat()).unwrap();
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn peer_of(stream: &UnixStream) -> u32 {
+    use std::os::fd::AsRawFd;
+    let mut peer = libc::ucred { pid: 0, uid: 0, gid: 0 };
+    let mut length = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    // SAFETY: `peer` and `length` are ours and sized for the option.
+    let ok = unsafe { libc::getsockopt(stream.as_raw_fd(), libc::SOL_SOCKET, libc::SO_PEERCRED, (&mut peer as *mut libc::ucred).cast(), &mut length) };
+    assert_eq!(ok, 0);
+    peer.pid as u32
+}
+
+#[cfg(target_vendor = "apple")]
+fn peer_of(stream: &UnixStream) -> u32 {
+    use std::os::fd::AsRawFd;
+    let mut pid: libc::pid_t = 0;
+    let mut length = std::mem::size_of::<libc::pid_t>() as libc::socklen_t;
+    // SAFETY: `pid` and `length` are ours and sized for the option.
+    let ok = unsafe { libc::getsockopt(stream.as_raw_fd(), libc::SOL_LOCAL, libc::LOCAL_PEERPID, (&mut pid as *mut libc::pid_t).cast(), &mut length) };
+    assert_eq!(ok, 0);
+    pid as u32
+}
+
+fn serve(listener: UnixListener) -> Receiver<Call> {
+    let (sender, receiver) = channel();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            stream.write_all(&[&[b'C', 0, 0, 0, 16][..], &CHALLENGE].concat()).unwrap();
+            let mut echoed = [0u8; 16];
+            stream.read_exact(&mut echoed).unwrap();
+            assert_eq!(echoed, CHALLENGE);
+            let mut text = || {
+                let (mut bytes, mut byte) = (Vec::new(), [0u8; 1]);
+                while stream.read_exact(&mut byte).is_ok() && byte[0] != 0 {
+                    bytes.push(byte[0]);
+                }
+                String::from_utf8(bytes).unwrap()
+            };
+            let (cwd, command) = (text(), text());
+            let pid = peer_of(&stream);
+            if sender.send(Call { stream, pid, cwd, command }).is_err() {
+                return;
+            }
+        }
+    });
+    receiver
+}
 
 struct Server {
     child: Child,
     root: PathBuf,
     port: u16,
+    calls: Receiver<Call>,
 }
 
 impl Drop for Server {
@@ -47,16 +107,15 @@ fn start() -> Server {
     for dir in ["home", "topics", "data", "app", "public"] {
         std::fs::create_dir_all(root.join(dir)).unwrap();
     }
-    let fake = root.join("topics-admin");
-    std::fs::write(&fake, FAKE).unwrap();
-    std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let socket = root.join("admin.sock");
+    let calls = serve(UnixListener::bind(&socket).unwrap());
     let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let child = Command::new(env!("CARGO_BIN_EXE_topics-server-rs"))
         .env_clear()
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .env("TOPICS_RUST_SOLO", "1")
         .env("TOPICS_E2E", "1")
-        .env("TOPICS_ADMIN_BENCH", &fake)
+        .env("TOPICS_ADMIN_BENCH", &socket)
         .env("NO_TLS", "1")
         .env("SERVER_HOST", "127.0.0.1")
         .env("PORT", port.to_string())
@@ -71,7 +130,7 @@ fn start() -> Server {
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
-    let mut server = Server { child, root, port };
+    let mut server = Server { child, root, port, calls };
     let deadline = Instant::now() + Duration::from_secs(90);
     while !server.root.join("topics/daemon-state.json").is_file() || TcpStream::connect(("127.0.0.1", port)).is_err() {
         assert!(server.child.try_wait().unwrap().is_none() && Instant::now() < deadline, "the server did not start");
@@ -81,6 +140,10 @@ fn start() -> Server {
 }
 
 impl Server {
+    fn asked(&self) -> Call {
+        self.calls.recv_timeout(Duration::from_secs(20)).expect("the service was not called")
+    }
+
     fn call(&self, method: &str, path: &str, extra: &[(&str, &str)], body: &str) -> (u16, Value) {
         let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
         stream.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
@@ -94,12 +157,13 @@ impl Server {
         (status, serde_json::from_str(body).unwrap_or(Value::Null))
     }
 
-    fn press_run(&self, command: &str, extra: &[(&str, &str)]) {
+    fn press_run(&self, command: &str, extra: &[(&str, &str)]) -> String {
         let body = json!({ "command": command, "blockKey": 1, "messageId": "reply", "askKey": KEY }).to_string();
         let mut headers = vec![("X-Topics-Action-Origin", "interface")];
         headers.extend_from_slice(extra);
         let (status, answer) = self.call("POST", "/api/sessions/s1/command-runs", &headers, &body);
         assert_eq!(status, 200, "{answer}");
+        answer["runId"].as_str().unwrap().to_string()
     }
 
     fn run_of(&self, until: impl Fn(&Value) -> bool) -> Value {
@@ -117,7 +181,7 @@ impl Server {
 }
 
 #[test]
-fn a_run_waits_for_the_mac_and_a_refusal_is_recorded_as_one() {
+fn the_server_itself_calls_the_mac_and_records_what_it_says() {
     let server = start();
     let db = Connection::open(server.root.join("data/topics.db")).unwrap();
     db.busy_timeout(Duration::from_secs(10)).unwrap();
@@ -127,30 +191,48 @@ fn a_run_waits_for_the_mac_and_a_refusal_is_recorded_as_one() {
         params![reply],
     )
     .unwrap();
-    let answer = server.root.join("answer");
+    let is = |id: String, status: &'static str| move |r: &Value| r["runId"] == id.as_str() && r["status"] == status;
 
-    server.press_run(APPROVED, &[]);
+    let id = server.press_run(APPROVED, &[]);
     server.run_of(|r| r["waitingMac"] == true);
-    std::fs::write(&answer, "yes").unwrap();
-    let done = server.run_of(|r| r["status"] == "done");
-    assert!(done["output"].as_str().unwrap().contains(&format!("service got:{APPROVED}")), "{done}");
+    let mut call = server.asked();
+    assert_eq!(call.pid, server.child.id(), "the server calls, no process it starts");
+    assert_eq!(call.command, APPROVED);
+    assert!(!call.cwd.is_empty());
+    call.frame(b'A', "");
+    call.frame(b'O', "service ran it\n");
+    call.frame(b'X', "0");
+    let done = server.run_of(is(id, "done"));
+    assert!(done["output"].as_str().unwrap().contains("service ran it"), "{done}");
     assert_eq!(done["command"], APPROVED, "the row keeps the command of the reply");
 
-    std::fs::remove_file(&answer).unwrap();
-    server.press_run(REFUSED, &[]);
-    server.run_of(|r| r["waitingMac"] == true);
-    std::fs::write(&answer, "no").unwrap();
-    let refused = server.run_of(|r| r["status"] == "cancelled");
+    let id = server.press_run(REFUSED, &[]);
+    server.asked().frame(b'R', "");
+    let refused = server.run_of(is(id, "cancelled"));
     assert_eq!(refused["exitCode"], 77);
 
-    // A command the reply does not hold to the character goes to no service.
-    std::fs::write(&answer, "yes").unwrap();
-    server.press_run("echo sudo approved  ", &[]);
-    let plain = server.run_of(|r| r["status"] == "done" && r["command"] == "echo sudo approved  ");
-    assert!(!plain["output"].as_str().unwrap().contains("service got"), "{plain}");
+    // The command's own exit code is the run's.
+    let id = server.press_run(APPROVED, &[]);
+    let mut call = server.asked();
+    call.frame(b'A', "");
+    call.frame(b'X', "3");
+    drop(call);
+    assert_eq!(server.run_of(is(id, "error"))["exitCode"], 3);
 
+    // Stop hangs up: the service kills what it runs.
+    let id = server.press_run(APPROVED, &[]);
+    let mut call = server.asked();
+    call.frame(b'A', "");
+    server.run_of(|r| r["runId"] == id.as_str() && r["waitingMac"].is_null());
+    let (status, answer) = server.call("POST", &format!("/api/scripts/{id}/stop"), &[("X-Topics-Action-Origin", "interface")], "");
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(call.stream.read(&mut [0u8; 1]).unwrap(), 0, "the server did not hang up");
+
+    // A command the reply does not hold to the character goes to no service.
+    let id = server.press_run("echo sudo approved  ", &[]);
+    server.run_of(is(id, "done"));
     // Nor does a request that carries an agent's credential.
-    server.press_run(APPROVED, &[("X-Topics-Session-Token", "agent")]);
-    let agent = server.run_of(|r| r["status"] == "done" && r["command"] == APPROVED);
-    assert!(!agent["output"].as_str().unwrap().contains("service got"), "{agent}");
+    let id = server.press_run(APPROVED, &[("X-Topics-Session-Token", "agent")]);
+    server.run_of(is(id, "done"));
+    assert!(server.calls.try_recv().is_err(), "the service was called");
 }
