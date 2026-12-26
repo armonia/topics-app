@@ -5,6 +5,7 @@ pub mod api;
 pub mod driver;
 pub mod ports;
 
+mod duplicate;
 mod inspect;
 mod js;
 mod nocode;
