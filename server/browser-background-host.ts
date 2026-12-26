@@ -1,5 +1,5 @@
 /**
- * A native page for an agent's card tab that nobody is showing.
+ * A native page for an agent's card tab, or chat, that nobody is showing.
  *
  * Without one the call runs on the server's headless Chromium, which some sites
  * refuse, and the only way to get WKWebView was to open the tab on the person's
@@ -17,7 +17,8 @@ import type { NativeDelegateRegistry } from "./browser-native-delegate";
 import type { BackgroundHostKind } from "../shared/browser-ws-messages";
 
 export type BackgroundOrder =
-  | { op: "host"; contextId: string; url: string; agentTopicId?: string }
+  /** `chatTopicId`: not a card's tab, a page to file in that chat's window. */
+  | { op: "host"; contextId: string; url: string; agentTopicId?: string; chatTopicId?: string }
   /** The page is mounted, but the app no longer knows it has to stay awake. */
   | { op: "hold"; contextId: string }
   /** The agent's turn is over: the page closes unless closing it would lose
@@ -89,6 +90,10 @@ export interface BackgroundHostDeps {
   urlFor: (contextId: string) => string;
   /** The agent working on the card, whose turn keeps the page. */
   agentOf: (contextId: string) => { topicId: string; sessionKey: string } | null;
+  /** The chat a context that is no card's belongs to, and whose window takes its page. */
+  chatOf: (contextId: string) => { windowTopicId: string; sessionKey: string } | null;
+  /** Does a pane, native or web, already show the context? */
+  hasPane: (contextId: string) => boolean;
   /** Is a turn of that session running right now? */
   isWorking: (sessionKey: string) => boolean;
   /** How long a page may wait for the next turn: the time a chat's page with typed text has (`LOGIN_HOLD_MAX_MS`). */
@@ -157,22 +162,34 @@ export function createBackgroundPages(deps: BackgroundHostDeps): BackgroundPages
     deps.link.send({ op: "rest", contextId });
   }
 
-  async function ask(contextId: string): Promise<void> {
-    const agent = deps.agentOf(contextId);
+  const isCardTab = (contextId: string): boolean => contextId.startsWith("task-");
+  const sessionOf = (contextId: string): string | null =>
+    (isCardTab(contextId) ? deps.agentOf(contextId) : deps.chatOf(contextId))?.sessionKey ?? null;
+
+  /** `chatTopicId`: the window of a chat's page; absent for a card's tab. */
+  async function ask(contextId: string, chatTopicId?: string): Promise<void> {
+    const agent = chatTopicId ? null : deps.agentOf(contextId);
+    const sessionKey = sessionOf(contextId);
     const waited = endRest(contextId);
-    held.set(contextId, agent?.sessionKey ?? null);
+    held.set(contextId, sessionKey);
     deps.link.send({
       op: "host", contextId, url: deps.urlFor(contextId),
       ...(agent ? { agentTopicId: agent.topicId } : {}),
+      ...(chatTopicId ? { chatTopicId } : {}),
     });
     const deadline = now() + waitMs;
     while (now() < deadline) {
       // Let go meanwhile (the turn ended, the app quit): nothing to wait for.
-      if (deps.registry.isDelegated(contextId) || !held.has(contextId)) return;
+      if (!held.has(contextId)) return;
+      if (deps.registry.isDelegated(contextId)) {
+        // A real pane answered: the hold the order took would outlive it.
+        if (!deps.isBackground(contextId)) release(contextId);
+        return;
+      }
       await new Promise((r) => setTimeout(r, pollMs));
     }
     // One that was waiting may hold a form: it waits again instead of closing.
-    if (waited && agent) rest(contextId, agent.sessionKey);
+    if (waited && sessionKey) rest(contextId, sessionKey);
     else release(contextId);
     // Only this page: the others may be answering.
     silentUntil.set(contextId, now() + retryAfterMs);
@@ -185,13 +202,13 @@ export function createBackgroundPages(deps: BackgroundHostDeps): BackgroundPages
       if (deps.registry.isDelegated(contextId)) {
         // The page outlived the connection (a server restart): awake again.
         if (!held.has(contextId) && deps.isBackground(contextId)) {
-          held.set(contextId, deps.agentOf(contextId)?.sessionKey ?? null);
+          held.set(contextId, sessionOf(contextId));
           deps.link.send({ op: "hold", contextId });
         }
         return null;
       }
-      // Card tabs only. A pane that just dropped is waited for by the recovery.
-      if (!contextId.startsWith("task-") || deps.registry.paneState(contextId) === "dropped") return null;
+      // A pane that just dropped is waited for by the recovery.
+      if (deps.registry.paneState(contextId) === "dropped") return null;
       const until = silentUntil.get(contextId);
       if (until !== undefined) {
         if (now() < until) return null;
@@ -199,7 +216,14 @@ export function createBackgroundPages(deps: BackgroundHostDeps): BackgroundPages
       }
       let pending = asking.get(contextId);
       if (!pending) {
-        pending = ask(contextId).finally(() => asking.delete(contextId));
+        let chatTopicId: string | undefined;
+        if (!isCardTab(contextId)) {
+          // A card's tab is shown nowhere until mounted; a chat's page may be on a screen already.
+          const chat = deps.chatOf(contextId);
+          if (!chat || deps.hasPane(contextId)) return null;
+          chatTopicId = chat.windowTopicId;
+        }
+        pending = ask(contextId, chatTopicId).finally(() => asking.delete(contextId));
         asking.set(contextId, pending);
       }
       return pending;

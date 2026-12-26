@@ -4,6 +4,9 @@
 import { backgroundShellLink, createBackgroundPages, setBackgroundPages } from "../browser-background-host";
 import { nativeDelegateRegistry } from "../browser-native-delegate";
 import { findTaskTabOwner } from "../services/task-tab-persist";
+import { resolveContextTopic } from "./resolve-context-topic";
+import { filingChatOf } from "../routes/browser-open-pane-flow";
+import { rootSessionKeyOf } from "../lib/subagent-store";
 import { join } from "path";
 import { instanceEntryPath, WAITING_ITEMS } from "../lib/instance-files";
 import { announceTurnEnded, onTurnEnded } from "../lib/turn-ended";
@@ -121,15 +124,29 @@ export function bootRoutersFirst(scope: AfterTracker) {
     ensureChatPreview,
   });
 
-  // A card tab no window is showing gets a native page from the desktop app of
-  // this Mac instead of the headless Chromium (browser-background-host.ts).
+  // A card tab or a chat no window is showing gets a native page from the desktop
+  // app of this Mac instead of the headless Chromium (browser-background-host.ts).
+  const chatOfContext = (contextId: string) => resolveContextTopic(
+    { db: ctx.db, getTopicById: ctx.getTopicById, getTopicBySessionKey: ctx.getTopicBySessionKey }, contextId);
   const backgroundPages = createBackgroundPages({
     registry: nativeDelegateRegistry,
     link: backgroundShellLink,
     isBackground: (contextId) => [...(browserWsClients.get(contextId) ?? [])].some((ws) => ws.data._nativeDelegate && ws.data.backgroundHost),
     urlFor: (contextId) => browserService.listContexts().find((c) => c.id === contextId)?.url
       || findTaskTabOwner(ctx.db, contextId)?.tab.url
+      || chatOfContext(contextId)?.browserState?.url
       || "about:blank",
+    hasPane: paneAttachedTo,
+    chatOf: (contextId) => {
+      const topic = chatOfContext(contextId);
+      if (!topic || topic.archived) return null;
+      // A sub-agent's page goes to its parent's window (`filingChatOf`).
+      const windowTopicId = filingChatOf(topic, (child) => {
+        const root = rootSessionKeyOf(ctx.db, child.sessionKey);
+        return root === child.sessionKey ? null : ctx.getTopicBySessionKey(root)?.id;
+      });
+      return { windowTopicId, sessionKey: topic.sessionKey };
+    },
     isWorking: (sessionKey) => activeStreams.has(sessionKey),
     agentOf: (contextId) => {
       const taskId = findTaskTabOwner(ctx.db, contextId)?.taskId;
