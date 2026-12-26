@@ -5,6 +5,7 @@
 //! offers nothing usable, the call answers `not wired: <crate>::<function>`.
 
 mod chat;
+pub(crate) mod chat_switch;
 mod ports;
 mod routes;
 mod timers;

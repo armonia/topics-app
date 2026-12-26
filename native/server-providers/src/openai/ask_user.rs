@@ -1,6 +1,7 @@
 //! `ask-user-detector.ts`: is this `tool_use` waiting for a human answer?
 
 use serde_json::{Map, Value};
+use topics_server_shared::server::chat_job_enable::clean_enable_job_ids;
 use topics_server_shared::shared::ask_class::parse_person_ask_class;
 
 use super::ports::ApproveTaskIds;
@@ -56,6 +57,11 @@ fn sanitise_option(option: &Value, approve: &dyn ApproveTaskIds) -> Option<Value
     let ids = approve.clean(option.get("approve_task_ids").unwrap_or(&Value::Null));
     if !ids.is_empty() {
         out.insert("approve_task_ids".into(), ids.into());
+    }
+    // The jobs picking it switches on: the panel names them under the option.
+    let jobs = clean_enable_job_ids(option.get("enable_job_ids").unwrap_or(&Value::Null));
+    if !jobs.is_empty() {
+        out.insert("enable_job_ids".into(), jobs.into());
     }
     Some(Value::Object(out))
 }
@@ -119,5 +125,13 @@ mod tests {
         };
         assert_eq!(drawn("mcp__topics__ask_user_question", json!("money")), Some(json!("money")));
         assert_eq!(drawn("AskUserQuestion", Value::Null), None);
+    }
+
+    /// SCHED-16: the panel names the jobs an option switches on.
+    #[test]
+    fn an_option_keeps_the_jobs_it_switches_on() {
+        let input = json!({ "questions": [{ "question": "Which?", "class": "decision", "options": [{ "label": "Yes", "enable_job_ids": [" a ", "a", "", 3, "b"] }, { "label": "No", "enable_job_ids": [] }] }] });
+        let Some(UserInputSchema::Questions { questions }) = detect_user_input_request("mcp__topics__ask_user_question", &input, &NoIds) else { panic!("no panel") };
+        assert_eq!(questions[0]["options"], json!([{ "label": "Yes", "enable_job_ids": ["a", "b"] }, { "label": "No" }]));
     }
 }

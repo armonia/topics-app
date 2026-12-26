@@ -113,6 +113,45 @@ async fn an_answer_nobody_collects_becomes_the_next_message() {
     assert!(names.iter().any(|n| n == "markAnswerOwed") && names.iter().any(|n| n == "enqueue"));
 }
 
+/// SCHED-16: the click of the person switches on the jobs of the option, says it
+/// under the answer, and an agent's own answer is only an answer.
+#[tokio::test]
+async fn an_answer_that_names_jobs_switches_them_on_only_for_the_person() {
+    let run = |who: Value, label: &'static str| {
+        let mut script = json!({
+            "recentActiveRows": [[{ "id": "r1" }]], "rowCarryingTool": ["r1"], "rowCarryingAsk": ["r1"], "askStillPolled": [true], "routeAnswer": ["live"],
+            "storedToolCall": [{ "startedAt": 7, "args": { "questions": [{ "question": "q", "options": [{ "label": "yes", "enable_job_ids": ["j"] }, { "label": "no" }] }] } }],
+            "switchJobsOn": [[{ "jobId": "j", "name": "Nightly", "outcome": "switched_on" }]], "personOnlyBody": [{ "code": "person_only" }],
+        });
+        for (name, value) in who.as_object().into_iter().flatten() {
+            script[name] = json!([value]);
+        }
+        let fake = Scripted::new(&script);
+        async move {
+            let body = json!({ "sessionKey": "a", "toolCallId": "t", "response": { "kind": "questions", "answers": { "q": label } } });
+            let answer = tool_response::tool_response(Arc::new(fake.clone()), &RequestInfo::default(), &body).await;
+            let call = |name: &str| fake.calls().into_iter().find(|c| c[0] == name);
+            (answer, call("switchJobsOn"), call("deliverAnswer"))
+        }
+    };
+    let person = json!({ "isPersonForOwnSetting": true, "isPersonByInterface": true });
+    let (answer, switched, delivered) = run(person.clone(), "yes").await;
+    assert_eq!(switched, Some(json!(["switchJobsOn", ["j"], 7.0])));
+    assert_eq!(answer.body["jobSwitches"][0]["outcome"], "switched_on");
+    assert_eq!(delivered.unwrap()[2]["q"], "yes\nAccesi: Nightly"); // allow-italian: line shown in the chat
+
+    let (answer, switched, delivered) = run(person, "no").await;
+    assert_eq!((answer.body.get("jobSwitches"), switched, delivered.is_some()), (None, None, true));
+
+    // With a key registered the app is told to sign: nothing is delivered yet.
+    let (answer, switched, delivered) = run(json!({ "isPersonByInterface": true }), "yes").await;
+    assert_eq!((answer.status, answer.body["code"].as_str(), switched, delivered), (403, Some("person_only"), None, None));
+
+    let (answer, switched, delivered) = run(json!({}), "yes").await;
+    assert_eq!((answer.status, answer.body.get("jobSwitches"), switched), (200, None, None));
+    assert_eq!(delivered.unwrap()[2]["q"], "yes");
+}
+
 #[test]
 fn three_spawn_errors_recycle_the_bridge_and_a_duplicate_create_does_not_count() {
     let fake = Scripted::new(&json!({}));
