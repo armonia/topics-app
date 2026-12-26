@@ -70,7 +70,10 @@ fn person_for_own_setting(person: &Person, parts: &axum::http::request::Parts, b
     if std::env::var("TOPICS_REQUIRE_PERSON_SIGNATURE").is_ok_and(|v| v == "1") || !person.by_interface(&parts.headers) {
         return false;
     }
-    tokio::task::block_in_place(|| person.keys().read()).is_none()
+    tokio::task::block_in_place(|| {
+        let keys = person.keys();
+        keys.read().is_none() && !keys.awaits_confirmation()
+    })
 }
 
 fn refused(what: &str) -> Response {

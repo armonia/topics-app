@@ -19,9 +19,9 @@ use topics_server_core::js::now_ms;
 use topics_server_core::{dirs, Ctx, Reply};
 use topics_server_shared::server::person_signature::{self, EnrollOutcome};
 use topics_server_system_around::security::passkey::{install_passkey, parse_passkey_registration, passkey_fingerprint, read_passkeys};
-use topics_server_system_around::security::person_key::{key_fingerprint, PersonKeyCode};
+use topics_server_system_around::security::person_key::{key_fingerprint, PersonKeyCode, PersonKeys};
 
-use super::person::{headers_of, Person};
+use super::person::{headers_of, system_keys, Person};
 use crate::App;
 
 /// `{ok: false, status, error}` as the pair a route answers with.
@@ -189,6 +189,11 @@ pub(super) fn announce_change(app: &Arc<App>, change: Value) {
 }
 
 pub(super) fn install(app: &Arc<App>) {
+    // One store per process: it can open the prompt, and remembers the key it last saw.
+    // A test names its own store (the registry takes one of a type), or reads the fallback.
+    if !cfg!(test) && app.services.find::<PersonKeys>().is_none() {
+        app.services.put(Arc::new(system_keys(dirs::topics_home())));
+    }
     // One sender per process: it holds the code it last sent (`consume` is asked in `person.rs`).
     if app.services.find::<PersonKeyCode>().is_none() {
         app.services.put(Arc::new(PersonKeyCode::new(std::env::var("TOPICS_PERSON_KEY_CODE_COMMAND").ok())));
