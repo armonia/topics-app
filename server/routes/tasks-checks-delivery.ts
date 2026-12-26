@@ -10,7 +10,7 @@ import { readQueueMode } from "../services/land-merge-queue"; import { ownReview
 import { ChecksInterruptedError, createChecksGate, type ChecksLane, type ChecksLeg } from "../services/checks-gate";
 import { deliveryInterruptionCount, forgetDelivery, reviewChecksStopping, swapInterruptedDelivery, throwIfStopping, SWAP_INTERRUPTS_PER_DELIVERY } from "../services/review-checks-brakes";
 import { bumpPendingDeliveryRound, forgetPendingDelivery, loadPendingDeliveries, savePendingDelivery, type PendingDelivery } from "../services/pending-delivery-store";
-import { ciNotMeasured, ciRemeasurable, ciRowOfThisHead, spawnCapped } from "../services/ci-evidence"; import { attachCardEvidence } from "../services/ci-card-evidence"; import type { TasksCore, TasksLate } from "./tasks-scope"; import { sameRedGate } from "../services/same-red-redelivery"; import { ownCommitsSince } from "./tasks-git";
+import { ciNotMeasured, ciRemeasurable, ciRowOfThisHead, spawnCapped } from "../services/ci-evidence"; import { attachCardEvidence } from "../services/ci-card-evidence"; import type { TasksCore, TasksLate } from "./tasks-scope"; import { sameRedGate, settleSameRed } from "../services/same-red-redelivery"; import { ownCommitsSince } from "./tasks-git";
 import { gateFreeDelivery } from "../services/free-gate"; import { MERGED_GATE_RED_NOTE, REALIGN_FAILED_NOTE } from "../services/rework-notes";
 
 /** How many pre-review check runs may execute at once (see `createChecksGate`). */
@@ -547,9 +547,8 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
     // Past the realign, on a known checkout: from here on THIS is the commit
     // the delivery is measuring, and the one a restart has to carry over.
     roundCommit.set(taskId, ref.commit ?? null);
-    // Same red as the card already has, no commit of its own since: refused before any command runs.
-    const refusal = await sameRedGate(svc, taskId, projectId, ref, opts.commitsSince ?? ownCommitsSince);
-    if (refusal) { roundCommit.delete(taskId); return { ok: false, comment: refusal }; }
+    const sameRed = await sameRedGate(svc, taskId, projectId, ref, opts.commitsSince ?? ownCommitsSince);
+    if (sameRed && !sameRed.awaitsCi) { roundCommit.delete(taskId); return { ok: false, comment: sameRed.refusal }; }
     // The fast static guards run FIRST, so a missing @covers or a stray sleep
     // costs seconds here instead of a queued CI run. The list lives in the
     // `gates:fast` script, the one CI runs as well. A project without it
@@ -750,10 +749,11 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
       let ok = runs.length === checks.length && runs.every((r) => r.ok);
       const delegated = !ok && unmeasuredDelegatedToQueue(runs, checks.length, queueMode); // judged by the merge group
       ok ||= delegated;
+      const owed = settleSameRed(sameRed, runs, checksVerdict(runs, checks.length)); ok &&= !owed.uncured;
       // A free model's delivery also needs a paid reader of its diff (free-gate.ts).
       if (ok && opts?.freeGateVerifier) ok = await gateFreeDelivery({ svc, taskId, projectId, cwd: ref.cwd, runs, verify: opts.freeGateVerifier });
-      const comment = formatChecksComment(runs, { commit: ref.commit });
-      const threadSummary = formatChecksThreadSummary(runs, { commit: ref.commit }) + (delegated ? `\n\n${QUEUE_DELEGATED_NOTE}` : "");
+      const comment = owed.note + formatChecksComment(runs, { commit: ref.commit });
+      const threadSummary = owed.note + formatChecksThreadSummary(runs, { commit: ref.commit }) + (delegated && !owed.uncured ? `\n\n${QUEUE_DELEGATED_NOTE}` : "");
       try {
         // TRE ESITI, non due. `checksVerdict` e' lo stesso predicato che sceglie
         // la parola del commento: uno SCADUTO non ha misurato niente, e
@@ -761,7 +761,7 @@ export function createTasksChecksDelivery(core: TasksCore, late: TasksLate) {
         // Misurate il 18/08 sul DB vivo: 6 card su 15 marcate rosse erano solo
         // scadute. `checks` e' l'elenco DICHIARATO — se ne sono tornati meno,
         // qualcuno non e' arrivato in fondo.
-        svc.recordChecks({ taskId, state: checksVerdict(runs, checks.length), commit: ref.commit, runs });
+        svc.recordChecks(owed.kept ? { taskId, state: "fail", commit: owed.kept.commit, runs: owed.kept.runs } : { taskId, state: checksVerdict(runs, checks.length), commit: ref.commit, runs });
         if (ok && ref.commit && runs.some((r) => isCiEvidenceCheck(r) && r.ok)) void attachCardEvidence({ svc, taskId, run: (a, d) => spawnCapped(a, d), at: { sha: ref.commit, cwd: ref.cwd } });
         forgetDelivery(taskId);
         // Measured: whatever brought this delivery back, it is no longer a

@@ -566,7 +566,8 @@ test.describe("Drawer del task — un solo scroll", () => {
     // frame), and frames can be pushed back as the server would push them.
     const sent: string[] = [];
     let inject: ((data: string) => void) | null = null;
-    await page.routeWebSocket(/\/ws/, (ws) => {
+    // The app's own socket alone: the new tab «+» opens has one of its own (/ws/browser/…).
+    await page.routeWebSocket(/\/ws(?:\?|$)/, (ws) => {
       const server = ws.connectToServer();
       ws.onMessage((m) => { sent.push(String(m)); server.send(m); });
       server.onMessage((m) => ws.send(m));
@@ -756,6 +757,8 @@ test.describe("Drawer del task — un solo scroll", () => {
     // than on matching elements, because a bubble nests: two nodes carrying one
     // sentence is one drawing, and it is the DRAWINGS that must not be two.
     await expect(again.getByTestId(`tool-call-row-${COMMENT_TOOL_ID}`)).toHaveCount(0);
+    // The comment comes with the card's own read, which can land after the transcript's.
+    await expect(again.getByText(spoken).first()).toBeAttached({ timeout: 15_000 });
     const drawn = await again.evaluate((el, arg: { id: string; needle: string }) => {
       const step = el.querySelector(`[data-message-id="${arg.id}"]`);
       const leaf = [...el.querySelectorAll("*")].find((n) => n.children.length === 0 && (n.textContent ?? "").includes(arg.needle));

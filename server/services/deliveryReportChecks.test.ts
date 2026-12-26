@@ -45,7 +45,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync, readdirSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { extractClaims, checkReport, declaredSymbols, gitQuestions, type RepoProbe } from "./deliveryReportChecks";
 import { probeForRoot } from "./deliveryReportProbe";
@@ -322,10 +322,14 @@ describe("la sonda vera distingue «no» da «non lo so»", () => {
 
   test("uno sha vero esiste", async () => {
     const head = execFileSync("git", ["rev-parse", "--short", "HEAD"], { env: gitEnv(), cwd: ROOT, encoding: "utf8" }).trim();
-    const parent = mkdtempSync(join(tmpdir(), "delivery-probe-real-"));
+    // Borrow the real objects instead of cloning: CI's checkout is shallow, so
+    // `clone --shared` copies everything and writes the whole tree, past the
+    // 30 s ceiling on a loaded runner. The question needs no file and no ref.
+    const objects = execFileSync("git", ["rev-parse", "--git-path", "objects"], { env: gitEnv(), cwd: ROOT, encoding: "utf8" }).trim();
+    const parent = createIsolatedRepo("delivery-probe-real");
     const repo = join(parent, "repo");
     try {
-      execFileSync("git", ["clone", "--shared", ROOT, repo], { env: gitEnv(), stdio: "ignore" });
+      writeFileSync(join(repo, ".git", "objects", "info", "alternates"), `${resolve(ROOT, objects)}\n`);
       const p = await prepared(probeForRoot(repo), `Fatto (commit ${head}).`);
       expect(p.shaExists(head)).toBe(true);
     } finally {

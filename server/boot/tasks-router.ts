@@ -100,6 +100,13 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
     // The mode is a project setting (`projects.publish_mode`); the board project id is not the store's, so it is read by the repo path.
     publishModeOf: (repoPath) => ctx.projectStore.getByPath(repoPath)?.publishMode,
     addComment: (input) => { dispatcherSvc.addComment(input); },
+    landed: {
+      svc: dispatcherSvc,
+      changed: (taskId) => {
+        const task = dispatcherSvc.get(taskId)?.task;
+        if (task) ctx.broadcastToAll({ type: "task:updated", projectId: task.projectId, task });
+      },
+    },
   });
   // The throwaway checkouts node deliveries are measured on. No measure is in
   // flight at boot, so whatever the previous process left (cut mid-measure by a
