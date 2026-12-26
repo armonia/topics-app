@@ -30,6 +30,8 @@ use topics_server_worktrees::api::{self as wt, is_valid_worktree_name, GcRunner,
 use crate::App;
 
 mod collector;
+mod gate;
+pub(super) use gate::cleanup_gate;
 mod host;
 mod lifecycle;
 mod register;
