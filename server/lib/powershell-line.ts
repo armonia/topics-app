@@ -32,7 +32,7 @@ const UNKNOWN = '"$PS"';
 
 const REMOVE = new Set(["remove-item", "ri", "rm", "rmdir", "rd", "del", "erase"]);
 const CHANGE_DIR = new Set(["set-location", "sl", "chdir", "cd", "push-location", "pushd"]);
-const EVAL = new Set(["invoke-expression", "iex"]);
+const INVOKE_EXPRESSION = new Set(["invoke-expression", "iex"]);
 const POWERSHELLS = new Set(["powershell", "pwsh"]);
 /** Syntax, not a command: what it runs sits in blocks and parentheses, read on their own. Bash would not parse them. */
 const KEYWORDS = new Set(["if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done", "case", "esac", "function", "select", "in", "time", "coproc"]);
@@ -183,7 +183,7 @@ function removal(args: PsWord[], fed: boolean): string {
 /** The code a command runs from a string, or null. */
 function codeArgument(name: string, args: PsWord[]): string | null {
   const text = (words: PsWord[]) => words.map((word) => word.value).join(" ");
-  if (EVAL.has(name)) return text(args.filter((word) => !parameter(word)));
+  if (INVOKE_EXPRESSION.has(name)) return text(args.filter((word) => !parameter(word)));
   if (name === "cmd") {
     const at = args.findIndex((word) => /^\/[ck]$/i.test(word.value));
     return at < 0 ? null : text(args.slice(at + 1));
