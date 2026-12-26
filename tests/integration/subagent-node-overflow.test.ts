@@ -21,6 +21,7 @@ const ORIGIN = `${ROOT}/origin.git`;
 const REPO = `${ROOT}/repo`;
 const NODE_REPO = `${ROOT}/node-checkout`;
 let TOKEN = "";
+let previousStateDir: string | undefined;
 // A fake bridge on a socket: no real one starts, and no PTY is ever opened here.
 const SOCKET = `/tmp/tno-${crypto.randomUUID().slice(0, 8)}.sock`;
 let fakeBridge: net.Server;
@@ -72,6 +73,10 @@ async function until(what: string, probe: () => boolean, ms = 15_000): Promise<v
 
 beforeAll(async () => {
   setupTestDataDir(join(ROOT, "data"));
+  // TOPICS_DATA_DIR wins over DATA_DIR, and the scheduled review runs each touched
+  // file with one inside its checkout: pin it too, or the context opens "live" state.
+  previousStateDir = process.env.TOPICS_DATA_DIR;
+  process.env.TOPICS_DATA_DIR = join(ROOT, "data");
   TOKEN = installDaemonToken();
   fs.mkdirSync(ORIGIN, { recursive: true });
   git(ORIGIN, "init", "-q", "--bare", "-b", "main");
@@ -159,6 +164,8 @@ afterAll(async () => {
   fakeBridge.close();
   delete process.env.TOPICS_DISABLE_PTY_BRIDGE;
   await cleanupTestDataDir(ROOT);
+  if (previousStateDir === undefined) delete process.env.TOPICS_DATA_DIR;
+  else process.env.TOPICS_DATA_DIR = previousStateDir;
 });
 
 describe("SUBAGENT-42 — a child this machine cannot start leaves for a node", () => {
