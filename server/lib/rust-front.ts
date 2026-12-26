@@ -6,6 +6,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import type { HealthReading } from "../../shared/system-health";
 
 /**
  * Does the front also run the access gate (slice S2)? Off by default, and only
@@ -18,6 +19,27 @@ export function rustGateEnabled(env: Record<string, string | undefined>, setting
 /** `TOPICS_RUST_FRONT=1|0` wins over the setting. */
 export function rustFrontEnabled(env: Record<string, string | undefined>, settingsRow: string | null | undefined): boolean {
   return switchedOn(env.TOPICS_RUST_FRONT, settingsRow, "rustFrontEnabled");
+}
+
+/** What the boot made of the switch in this process. `not-tried`: it was off then. */
+export type RustFrontState = "not-tried" | "up" | "not-built" | "failed";
+
+let frontState: RustFrontState = "not-tried";
+
+export function setRustFrontState(state: RustFrontState): void {
+  frontState = state;
+}
+
+const FRONT_READINGS: Record<RustFrontState, HealthReading> = {
+  up: { state: "ok", reason: "front-running" },
+  "not-tried": { state: "off", reason: "front-next-start" },
+  "not-built": { state: "error", reason: "front-not-built" },
+  failed: { state: "error", reason: "front-down" },
+};
+
+/** The front's health row, or `null` with the switch off: no row then. */
+export function rustFrontHealth(env: Record<string, string | undefined>, settingsRow: string | null | undefined): HealthReading | null {
+  return rustFrontEnabled(env, settingsRow) ? FRONT_READINGS[frontState] : null;
 }
 
 function switchedOn(override: string | undefined, settingsRow: string | null | undefined, key: string): boolean {
