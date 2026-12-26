@@ -234,3 +234,21 @@ impl Drop for Scratch {
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_child_asked_on_a_node_is_refused_and_never_started_here() {
+    let w = world("subagents-node");
+    let cwd = w.home.0.to_string_lossy().into_owned();
+    for (extra, status, why) in [
+        (json!({ "isolation": "worktree" }), 400, "isolation \"worktree\""),
+        (json!({ "runtime": "claude-code" }), 502, "runtime \"claude-code\""),
+        (json!({}), 502, "cwd is not a git repository"),
+    ] {
+        let mut body = json!({ "prompt": "x", "cwd": cwd, "machine": "node" });
+        body.as_object_mut().expect("object").extend(extra.as_object().expect("object").clone());
+        let answer = w.ask(Verb::Spawn, PARENT, "", body).await;
+        assert_eq!(answer.status, status, "{}", answer.body);
+        assert!(answer.body["error"].as_str().is_some_and(|e| e.contains("machine \"node\"") && e.contains(why)), "{}", answer.body);
+    }
+    assert!(lock(&w.ptys.requests).is_empty());
+}
