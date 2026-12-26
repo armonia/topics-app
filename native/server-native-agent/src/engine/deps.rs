@@ -91,8 +91,13 @@ pub trait AgentDeps: Send + Sync {
     fn decide(&self, _tool: &str, _input: &Map<String, Value>, _level: AutonomyLevel, _scope: &TurnScope) -> ToolDecision {
         ToolDecision::Deny { reason: "permissions are not wired".into() }
     }
-    /// `recordTurnCreatedPaths`.
-    fn record_turn_created_paths(&self, _created: &mut HashSet<String>, _tool: &str, _input: &Map<String, Value>, _workspace: &str) {}
+    /// `watchTurnCreations`, before the tool runs: what the call sets out to
+    /// create that is not there yet.
+    fn watch_turn_creations(&self, _tool: &str, _input: &Map<String, Value>, _workspace: &str) -> Vec<String> {
+        Vec::new()
+    }
+    /// After a successful call: the turn owns what is there now of `absent`.
+    fn record_turn_created_paths(&self, _created: &mut HashSet<String>, _absent: Vec<String>) {}
 }
 
 #[cfg(test)]

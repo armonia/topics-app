@@ -1,5 +1,6 @@
 //! The port traits of `schedule/ports.rs` over what the neighbours offer.
 
+use topics_server_native_agent::guard::review;
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
@@ -148,6 +149,12 @@ fn tail(path: &Path, max_bytes: usize) -> String {
 
 impl ProcessRegistry for Processes {
     fn start(&self, spec: &CommandSpec) -> Result<String, String> {
+        let app = self.app.upgrade().ok_or(NO_PROCESSES)?;
+        // Judged at every start, on the command that is about to run, whoever switched the job on.
+        let production = crate::wire::fleet::processes::refusal::production_root(&app.root);
+        if let Some(refusal) = review::scheduled_command_refusal(&spec.argv, spec.stdin.as_deref(), &spec.cwd, production.as_deref()) {
+            return Err(format!("Not started, refused by a fixed rule: {refusal}"));
+        }
         let commands = commands(&self.app).ok_or(NO_PROCESSES)?;
         let spec = JobCommandSpec {
             job_id: spec.job_id.clone(),
