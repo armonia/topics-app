@@ -9,9 +9,9 @@ import { spawnCapped, type Got, type QueuedPullRequest } from "./ci-evidence";
 /** How many merged pull requests of one branch are read. Past this the answer is not trusted (fail closed). */
 export const MERGED_PR_LIMIT = 20;
 
-const QUERY = `query($o:String!,$n:String!,$b:String!){repository(owner:$o,name:$n){defaultBranchRef{name} pullRequests(headRefName:$b,states:[MERGED],first:${MERGED_PR_LIMIT},orderBy:{field:CREATED_AT,direction:DESC}){pageInfo{hasNextPage} nodes{number baseRefName headRefOid mergeCommit{oid}}}}}`;
+const QUERY = `query($o:String!,$n:String!,$b:String!){repository(owner:$o,name:$n){defaultBranchRef{name} pullRequests(headRefName:$b,states:[MERGED],first:${MERGED_PR_LIMIT},orderBy:{field:CREATED_AT,direction:DESC}){pageInfo{hasNextPage} nodes{number baseRefName headRefOid mergedAt mergeCommit{oid}}}}}`;
 
-type Node = { number: number; baseRefName?: string; headRefOid?: string; mergeCommit?: { oid: string } | null };
+type Node = { number: number; baseRefName?: string; headRefOid?: string; mergedAt?: string | null; mergeCommit?: { oid: string } | null };
 type Answer = { data?: { repository?: { defaultBranchRef?: { name?: string } | null; pullRequests?: { pageInfo?: { hasNextPage?: boolean }; nodes?: Node[] } } | null } };
 
 /** Parses the GraphQL answer. Throws when it is incomplete or truncated: a partial list could miss the merge. */
@@ -24,6 +24,7 @@ export function parseMergedPullRequests(out: string): QueuedPullRequest[] {
   return pulls.nodes.map((p) => ({
     number: p.number, state: "MERGED" as const, mergeCommit: p.mergeCommit?.oid ?? null, headRefOid: p.headRefOid ?? null,
     armed: false, dequeued: false, intoDefault: Boolean(p.baseRefName) && p.baseRefName === main,
+    ...(p.mergedAt ? { mergedAt: p.mergedAt } : {}),
   }));
 }
 

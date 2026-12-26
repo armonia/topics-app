@@ -1,6 +1,6 @@
 /**
- * The player of a clip in a message, loaded when a message has one: stopped,
- * muted, on its first frame (the `src` comes from `getMediaUrl`), and played in
+ * The player of a clip in a message: stopped on its first frame (the `src` comes
+ * from `getMediaUrl`), with sound when the person presses play, and played in
  * place on a phone. Its box is its parent's.
  */
 import { useEffect, useRef } from 'react';
@@ -36,10 +36,8 @@ export default function ClipPlayer({ src, name, onNoPicture, onFail }: Props) {
   return (
     <video
       ref={ref}
-      data-testid="media-video"
       aria-label={name}
       controls
-      muted
       playsInline
       preload="metadata"
       className="block h-full w-full object-contain"

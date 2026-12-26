@@ -1,6 +1,6 @@
 /**
- * A clip in a chat, on a phone: a player, stopped and muted, that moves nothing
- * when it loads; and one row, the same for every media, when its file is gone.
+ * A clip in a chat, on a phone: a player, stopped, with sound once played, that
+ * moves nothing when it loads; and one row, the same for every media, when its file is gone.
  *
  * Runs on Chromium and on WebKit. The WebKit of Playwright has no video decoder
  * (`NotSupportedError` on any clip): there the player is held on its element by
@@ -80,11 +80,11 @@ async function withoutDecoder(page: Page, browserName: string): Promise<void> {
   });
 }
 
-/** What a person gets from the element: is it a stopped, silent player with its first frame asked for? */
+/** What a person gets from the element: is it a stopped player, sound on, with its first frame asked for? */
 const read = (clip: Locator) => clip.evaluate((v: HTMLVideoElement) => ({
   paused: v.paused, muted: v.muted, controls: v.controls, inline: v.playsInline, autoplay: v.autoplay, firstFrame: v.src.endsWith("#t=0.001"),
 }));
-const STOPPED = { paused: true, muted: true, controls: true, inline: true, autoplay: false, firstFrame: true };
+const STOPPED = { paused: true, muted: false, controls: true, inline: true, autoplay: false, firstFrame: true };
 
 /** Different colours in the picture on screen: a blank player has one. */
 const colorCount = (clip: Locator) => clip.evaluate((v: HTMLVideoElement) => {
@@ -108,9 +108,10 @@ for (const name of ["recording.webm", "walk.mp4"]) {
       await page.route((url) => url.pathname === "/api/media" && url.search.includes(name), async (route) => { await held; await route.continue(); });
     }
     const answer = await openAnswer(page, request, `Here it is.\nMEDIA:${file(name)}\nThe line under the clip.`);
-    const clip = answer.getByTestId("media-video");
+    const clip = answer.getByTestId("media-video").locator("video");
     await expect(clip).toBeVisible({ timeout: 15_000 });
-    await expect(answer.locator("audio, [data-testid='media-file']")).toHaveCount(0);
+    await expect(answer.locator("audio")).toHaveCount(0);
+    await expect(answer.getByTestId("media-file")).toHaveAttribute("download", name);
     expect(await read(clip)).toEqual(STOPPED);
 
     const box = (await clip.boundingBox())!;
@@ -132,7 +133,7 @@ for (const name of ["recording.webm", "walk.mp4"]) {
 test("a clip named by a link or by the image syntax is the same player", async ({ page, request, browserName }) => {
   await withoutDecoder(page, browserName);
   const answer = await openAnswer(page, request, `Watch [the walk](${file("walk.mp4")}) first.\n\n![the recording](${file("recording.webm")})`);
-  const clips = answer.getByTestId("media-video");
+  const clips = answer.getByTestId("media-video").locator("video");
   await expect(clips).toHaveCount(2, { timeout: 15_000 });
   for (const clip of await clips.all()) {
     expect(await read(clip)).toEqual(STOPPED);
@@ -140,7 +141,7 @@ test("a clip named by a link or by the image syntax is the same player", async (
     if (browserName === "chromium") await expect.poll(() => colorCount(clip), { timeout: 15_000 }).toBeGreaterThan(4);
   }
   await expect(answer).toContainText("Watch the walk");
-  await expect(answer.locator("a, img")).toHaveCount(0);
+  await expect(answer.locator("a:not([download]), img")).toHaveCount(0);
 });
 
 test("a webm with no picture stays a sound", async ({ page, request }) => {
@@ -174,9 +175,6 @@ for (const [name, how] of [["odd.mp4", "the player reports it"], ["vp9.webm", "t
       });
     }
     const answer = await openAnswer(page, request, `Try this.\nMEDIA:${file(name)}`);
-    // The WebKit of Playwright reports no error on a file it cannot decode; the
-    // one of iOS does (read on the simulator), so here the test hands it over.
-    if (name === "odd.mp4" && browserName === "webkit") await answer.locator("video").dispatchEvent("error");
     const row = answer.getByTestId("media-unplayable");
     await expect(row).toBeVisible({ timeout: 15_000 });
     await expect(row).toContainText(/non riproduce questo formato|cannot play this format/);

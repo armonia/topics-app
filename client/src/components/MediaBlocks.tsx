@@ -1,4 +1,4 @@
-import { Suspense, lazy, useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useActiveLocale, useT } from '../hooks/useT';
 import { CircleSlash, Download, Music, X } from 'lucide-react';
 import { getFileIconDef } from '../lib/fileIcons';
@@ -7,13 +7,11 @@ import { isImagePath, isVideoPath } from '../lib/mediaKind';
 import { openLink } from '../lib/openLink';
 import { basename } from '../lib/path-utils';
 import { releaseAudio } from '../lib/releaseAudio';
+import ClipPlayer from './ClipPlayer';
 import { ImageLightbox, ZoomableImage } from './Shared/ImageLightbox';
 import { MediaSizesContext, clipBoxStyle, useMediaBox } from './Chat/mediaBox';
 
 const AUDIO_RE = /\.(ogg|mp3|wav|m4a|aac|opus)$/i;
-
-// Only a message with a clip draws one: the player stays out of the first load.
-const ClipPlayer = lazy(() => import('./ClipPlayer'));
 
 function getExtension(path: string): string {
   return /\.([a-zA-Z0-9]+)$/.exec(path)?.[1] ?? '';
@@ -292,34 +290,46 @@ function FileRow({ path, unplayable, gone }: { path: string; unplayable?: boolea
 }
 
 /**
- * A clip in its final box from the first frame: nothing moves when it loads.
- * Without a size from the server the file may not be there at all, so it is
- * asked for first; `[0, 0]` is a recording with no picture.
+ * A video that may have been taken off the disk: the one row of a missing file,
+ * with the date of the standing cleanup, instead of a player that cannot play.
+ * Asked once, and the answer handed down to the row under the player.
  */
-function MediaVideo({ path }: { path: string }) {
+function MediaRemovableVideo({ path, children }: { path: string; children: (gone: null | undefined) => ReactNode }) {
+  const gone = useGone(path);
+  return typeof gone === 'string' ? <FileRow path={path} gone={gone} /> : <>{children(gone)}</>;
+}
+
+/**
+ * A clip in a message: stopped until the person presses play, sound on when they
+ * do (no `autoPlay`, no `muted`), and the file to save underneath. The player is
+ * in its final box from the first frame (the server's size, 16:9 without one),
+ * so nothing moves when it loads. `[0, 0]` is a recording with no picture.
+ */
+function MediaVideo({ path, gone }: { path: string; gone: null | undefined }) {
   const size = useContext(MediaSizesContext)?.[path];
-  const gone = useGone(path, !size);
   const [turned, setTurned] = useState<'audio' | 'unplayable'>();
-  if (gone !== null) return <FileRow path={path} gone={gone} />;
-  if (turned === 'unplayable') return <MediaFile path={path} unplayable />;
+  if (turned === 'unplayable') return <FileRow path={path} unplayable gone={gone} />;
   if (turned || size?.[0] === 0) return <MediaAudio path={path} />;
   return (
-    <span className="block my-1 max-w-full rounded-lg overflow-hidden bg-app-hover dark:bg-elevated" style={clipBoxStyle(size)}>
-      <Suspense fallback={null}>
+    <span data-testid="media-video" className="block my-1">
+      <span className="block max-w-full rounded-lg overflow-hidden bg-app-hover dark:bg-elevated" style={clipBoxStyle(size)}>
         <ClipPlayer
           src={getMediaUrl(path)}
           name={getFileName(path)}
           onNoPicture={() => setTurned(size ? 'unplayable' : 'audio')}
           onFail={() => setTurned('unplayable')}
         />
-      </Suspense>
+      </span>
+      <FileRow path={path} gone={gone} />
     </span>
   );
 }
 
 export function MediaRenderer({ path, isVoice, isUserMessage }: { path: string; isVoice?: boolean; isUserMessage?: boolean }) {
   if (isVoice) return <VoiceMessagePlayer path={path} isUserMessage={isUserMessage} />;
-  if (isVideoPath(path)) return <MediaVideo path={path} />;
+  if (isVideoPath(path)) {
+    return <MediaRemovableVideo key={path} path={path}>{(gone) => <MediaVideo path={path} gone={gone} />}</MediaRemovableVideo>;
+  }
   if (isImagePath(path)) return <MediaImage path={path} />;
   if (AUDIO_RE.test(path)) return <MediaAudio path={path} />;
   return <MediaFile path={path} />;

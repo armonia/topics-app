@@ -2,15 +2,17 @@
 
 A video file named by a message (the `MEDIA:` marker, an `[Attached file: …]`,
 the `media` array, a markdown link to a file on this disk, a markdown image)
-SHALL be drawn as a player: stopped, muted, with its controls, on its first
-frame, played in place on a phone, as wide as the column and at most 60vh tall.
+SHALL be drawn as a player: stopped, with its controls, on its first frame,
+with sound once the person presses play (CHAT-MEDIA-VIDEO-01), played in place
+on a phone, as wide as the column and at most 60vh tall, with the file to save
+under it.
 A link SHALL keep its words in the sentence, with the player under them. A link
 to a clip of the web stays a link.
 
 The player SHALL have its final box before its bytes: the server sends the size
 of a clip in `mediaSizes` (CHAT-MEDIA-BOX-01), read from its header, turned when
-the clip was filmed upright. Without a size the box is 16:9. The code of the
-player SHALL be loaded only when a message has a clip.
+the clip was filmed upright. Without a size the box is 16:9. The player
+comes with the code of the messages, not with the first load.
 
 A `.webm` SHALL be a player or a sound by its CONTENT, not by its extension: the
 server sends `[0, 0]` for a file with no picture. A voice message stays a voice
@@ -29,7 +31,7 @@ refuses to play by itself.
 #### Scenario: a screen recording attached to an answer, on a phone
 - **GIVEN** a `.webm` or an `.mp4` in an allowed folder
 - **WHEN** a chat that names it is opened
-- **THEN** a stopped, muted player as wide as the column shows its first frame
+- **THEN** a stopped player as wide as the column shows its first frame, with sound once played
 - **AND** what is under it does not move when its bytes arrive
 
 #### Scenario: a clip named by a link or by the image syntax

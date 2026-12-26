@@ -25,12 +25,13 @@ describe('a clip of a message', () => {
     ] as const) {
       const html = render(content, { [path]: [1280, 720] });
       expect(html, content).toContain(BOX);
-      expect(html, content).not.toMatch(/<audio|<img|download=/);
+      expect(html, content).toContain('<video');
+      expect(html, content).not.toMatch(/<audio|<img| muted=| autoplay=/i);
     }
   });
 
   test('a link keeps its words in the sentence', () => {
-    expect(render('Look at [the clip](/m/a.mp4) now', { '/m/a.mp4': [1280, 720] })).toMatch(/Look at the clip<span[^>]*aspect-ratio/);
+    expect(render('Look at [the clip](/m/a.mp4) now', { '/m/a.mp4': [1280, 720] })).toMatch(/Look at the clip<span data-testid="media-video"[^>]*><span[^>]*aspect-ratio/);
   });
 
   test('a webm with no picture is a sound, by the word of the server', () => {
@@ -43,11 +44,11 @@ describe('a clip of a message', () => {
     expect(render('[Voice message: /m/note.webm]')).toContain('data-testid="voice-player"');
   });
 
-  test('no size: the file may not be there, so nothing is promised until the server answers', () => {
+  test('no size: a 16:9 player at once, and the file to save under it', () => {
     const html = render('MEDIA:/m/a.mp4');
-    expect(html).toContain('data-testid="media-file"');
-    expect(html).toContain('invisible');
-    expect(html).not.toContain('aspect-ratio');
+    expect(html).toContain('width:calc(60vh * 16 / 9)');
+    expect(html).toContain('<video');
+    expect(html).toContain('download="a.mp4"');
   });
 
   test('a clip of the web written as an image is a player at once: nobody can ask that site about it', () => {
