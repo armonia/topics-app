@@ -1,6 +1,7 @@
 //! The first half of `tasks-land.ts`: the queue in front of the land, the switch
 //! of the drag into Done, and what a retreat does with the agent.
 
+use crate::ports::flow::FlowNote;
 use std::sync::Arc;
 
 use topics_server_core::js;
@@ -114,7 +115,10 @@ impl Flow {
             self.log(&format!("[land] timbro di attesa fallito per {task_id}: {error}")); // allow-italian: line of the server log
         }
         // The request leaves a trace: the queue lives in memory and a restart loses it.
-        match self.note(task_id, Some("service"), "Land accodato: la card si chiude solo quando il merge è CONFERMATO su main.") { // allow-italian: receipt on the card
+        // One row per card, rewritten at every attempt.
+        let content = "Land accodato: la card si chiude solo quando il merge è CONFERMATO su main."; // allow-italian: receipt on the card
+        let receipt = FlowNote { task_id, author: "system", kind: Some("service"), content, replaces: Some("Land accodato:"), ..FlowNote::default() };
+        match self.ports.cards.add_comment(&receipt) {
             Ok(()) => self.publish(project_id, task_id),
             Err(error) => self.log(&format!("[land] traccia della richiesta non scritta per {task_id}: {error}")), // allow-italian: line of the server log
         }

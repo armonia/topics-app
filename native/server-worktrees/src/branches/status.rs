@@ -166,7 +166,7 @@ pub fn resolve_commit(repo: &Path, reference: &str) -> Option<String> {
 
 /// The paths of a `diff --name-only -z`, as pathspecs taken to the letter.
 fn literal_paths(diff: &str) -> Vec<String> {
-    diff.split('\0').filter(|p| !p.is_empty()).map(|p| format!(":(literal){p}")).collect()
+    diff.split('\0').filter(|p| !p.is_empty()).map(|p| format!(":(top,literal){p}")).collect()
 }
 
 /// `git -c core.precomposeunicode=false <args> -- <paths>`: macOS would compare

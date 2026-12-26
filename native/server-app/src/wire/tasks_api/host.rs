@@ -175,6 +175,7 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
         "task_has_branch_attempt" => Ok(card::has_branch_attempt(env, &text(0))),
         "task_released_delivery_safe" => Ok(card::released_delivery(env, &text(0), &text(1), arg(args, 2))),
         "task_branch_status" => Ok(card::branch_status(env, &text(0))),
+        "task_merged_pr_note" => Ok(card::merged_pr_note(env, &text(0))),
         "delete_task_worktree" => card::delete_worktree(env, &text(0)),
         "integration_repo" => Ok(card::delivery_ref(env, &text(0)).map_or(Value::Null, |r| json!(r.repo_path))),
         "read_pr_checks_now" => card::read_pr_checks_now(env, &text(0), &text(1)),

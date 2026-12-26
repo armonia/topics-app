@@ -774,7 +774,9 @@ pub(super) fn who_decided(options: &LandOptions) -> &'static str {
 /// One slot per kind of news: a CI that stays unmeasured is retried at every
 /// sweep and must not pile a row each time.
 pub(super) async fn news(phase: &Phase, task_id: &str, text: &str) {
-    let _ = phase.d.board.add_comment(NewComment::service(task_id, text).replacing(&["CI non misurata", "CI rossa su", "CI verde su"])).await;
+    // Two slots: the merge queue's line has its own.
+    let slots: &[&str] = if text.starts_with("La merge queue di GitHub") { &["La merge queue di GitHub"] } else { &["CI non misurata", "CI rossa su", "CI verde su"] };
+    let _ = phase.d.board.add_comment(NewComment::service(task_id, text).replacing(slots)).await;
 }
 
 struct BeforeHooks(Weak<Phase>);

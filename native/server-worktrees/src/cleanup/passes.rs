@@ -1,6 +1,7 @@
 //! The preview of a pass (`worktree-gc-dryrun.ts`, `worktree-gc-passes.ts`): the
 //! real decisions, with every act replaced by a "yes" that does nothing.
 
+use crate::branches::LeftoverBranch;
 use serde::{Deserialize, Serialize};
 
 use super::decide::{normalize_keep_reason, BranchState};
@@ -115,6 +116,9 @@ impl CleanupPorts for DryRun<'_> {
     fn branch_status(&self, wt: &GcWorktree) -> Result<BranchState, String> {
         self.0.branch_status(wt)
     }
+    fn merged_pr_note(&self, wt: &GcWorktree) -> Option<String> {
+        self.0.merged_pr_note(wt)
+    }
     fn head_status(&self, wt: &GcWorktree) -> Result<BranchState, String> {
         self.0.head_status(wt)
     }
@@ -199,6 +203,10 @@ pub struct OverCap {
 #[serde(rename_all = "camelCase")]
 pub struct GcPlan {
     pub entries: Vec<GcPlanEntry>,
+    /// Branches with no worktree whose merged pull request holds them: a
+    /// `remove` pass deletes them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub branches: Vec<LeftoverBranch>,
     pub scan_ms: f64,
     pub over_cap: Vec<OverCap>,
     pub settings: GcSettings,
@@ -244,5 +252,5 @@ pub fn list_only_summary(plan: &GcPlan, log: &dyn Fn(&str)) -> GcRunSummary {
         }
     }
     log(&format!("[worktree-gc] list only: {would_go} of {} would go, nothing removed", sweep.total));
-    GcRunSummary { sweep, root: None, foreign_removed: None, capped: None, list_only: true }
+    GcRunSummary { leftover_branches: None, sweep, root: None, foreign_removed: None, capped: None, list_only: true }
 }
