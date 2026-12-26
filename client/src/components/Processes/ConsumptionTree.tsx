@@ -32,6 +32,7 @@ import { STATUS_ICON, STATUS_INK } from '../../lib/statusVisual';
 import { useChildren } from '../../state/childWork';
 import { useSubjectWork } from '../../state/subjectWork';
 import { useSharedNowSelect } from '../../state/useSharedNow';
+import { Button } from '../../ui/primitives/Button';
 import { WorkCell } from '../Board/WorkMeter';
 import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
 import { SECTION, SECTION_HEAD } from './processesStyles';
@@ -117,7 +118,8 @@ function Bar({ row }: { row: TreeRow }) {
   );
 }
 
-const ACTION = 'inline-flex h-6 items-center gap-1 rounded-sm bg-black/[0.05] px-2 text-compact text-app-text hover:bg-black/[0.1] disabled:opacity-60 dark:bg-white/[0.1] dark:hover:bg-white/[0.2] pointer-coarse:h-9 pointer-coarse:px-3';
+/** A finger needs a taller command than a row of the list. */
+const ACTION = 'pointer-coarse:h-9 pointer-coarse:px-3';
 
 function Row({ row, active, subject, branch, onToggle, onFocus, onAsk }: {
   row: TreeRow; active: boolean; subject: Subject; branch: boolean; onToggle: (id: string) => void; onFocus: (id: string) => void; onAsk: (id: string) => void;
@@ -176,9 +178,14 @@ function Row({ row, active, subject, branch, onToggle, onFocus, onAsk }: {
       <span role="gridcell" data-testid="consumption-memory" className={`truncate text-right ${QUIET} @max-md/consumption:hidden`}>{treeMem(n.memMB)}</span>
       <span role="gridcell" data-testid="consumption-quota" className={`truncate text-right ${QUIET} @max-xl/consumption:hidden`}>{treePct(n.quotaPct)}</span>
       {(show || stop) && (
-        <span role="gridcell" className="consumption-actions @max-md/consumption:bg-surface invisible flex items-center gap-1 group-hover/row:visible group-focus-visible/row:visible group-has-[:focus-visible]/row:visible pointer-coarse:group-focus-within/row:visible">
-          {show && <button type="button" tabIndex={active ? 0 : -1} className={ACTION} aria-label={tr('consumption.openTitle', { title })} title={tr('consumption.openTitle', { title })} onClick={(e) => { e.stopPropagation(); show(); }} data-testid="consumption-open"><ArrowUpRight size={13} aria-hidden="true" /><span className="@max-3xl/consumption:hidden">{tr('consumption.open')}</span></button>}
-          {stop && <button type="button" tabIndex={active ? 0 : -1} className={ACTION} aria-label={tr('consumption.stopTitle', { title })} onClick={(e) => { e.stopPropagation(); onAsk(n.id); }} data-testid="session-stop"><Square size={12} aria-hidden="true" />{tr('consumption.stop')}</button>}
+        // A press on a command is not a press on the row, which opens and closes it.
+        <span role="gridcell" onClick={(e) => e.stopPropagation()} className="consumption-actions @max-md/consumption:bg-surface invisible flex items-center gap-1 group-hover/row:visible group-focus-visible/row:visible group-has-[:focus-visible]/row:visible pointer-coarse:group-focus-within/row:visible">
+          {show && (
+            <Button size="compact" icon={ArrowUpRight} tabIndex={active ? 0 : -1} className={ACTION} label={tr('consumption.openTitle', { title })} title={tr('consumption.openTitle', { title })} onClick={show} testId="consumption-open">
+              <span className="@max-3xl/consumption:hidden">{tr('consumption.open')}</span>
+            </Button>
+          )}
+          {stop && <Button size="compact" icon={Square} tabIndex={active ? 0 : -1} className={ACTION} label={tr('consumption.stopTitle', { title })} onClick={() => onAsk(n.id)} testId="session-stop">{tr('consumption.stop')}</Button>}
         </span>
       )}
       {menu.menu}
@@ -210,9 +217,9 @@ function StopConfirm({ target, title, onClose }: { target: StopTarget; title: st
           {ask}
           {failure && <span role="alert" className={`block text-mini ${DANGER_TEXT}`} data-testid="session-stop-failed">{tr('consumption.stopFailed', { why: failure })}</span>}
         </span>
-        <button type="button" className={ACTION} disabled={busy} onClick={() => void stop()} data-testid="session-stop-confirm-yes">{tr('consumption.stop')}</button>
+        <Button size="compact" className={ACTION} onClick={busy ? false : () => void stop()} testId="session-stop-confirm-yes">{tr('consumption.stop')}</Button>
         {/* The question is what one came for: the focus goes to the answer that changes nothing. */}
-        <button type="button" autoFocus className={ACTION} disabled={busy} onClick={onClose} data-testid="session-stop-confirm-cancel">{tr('consumption.stopCancel')}</button>
+        <Button size="compact" autoFocus className={ACTION} onClick={busy ? false : onClose} testId="session-stop-confirm-cancel">{tr('consumption.stopCancel')}</Button>
       </div>
     </div>
   );
