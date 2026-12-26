@@ -776,8 +776,9 @@ un'altra finestra, l'apertura dalla inbox. Un turno nuovo lo porta in `working`.
 
 Se la chat è a fuoco in una finestra sveglia quando il turno finisce, l'epoca SHALL
 nascere vista: niente numero, niente riga non vista, niente movimento del Dock. Una chat
-a fuoco in una finestra dietro un'altra app non è davanti a nessuno: SHALL accendersi e
-contare, e spegnersi quando la finestra torna davanti e passa la soglia.
+a fuoco in una finestra dietro un'altra app non è davanti a nessuno: il suo segno SHALL
+accendersi, e spegnersi quando la finestra torna davanti e passa la soglia. Il numero del
+Dock conta ciò che aspetta la persona (NOTIF-ONE-02): una chat finita NON SHALL muoverlo.
 
 #### Scenario: chat senza hook che finisce dietro un'altra tab
 - **GIVEN** una chat senza hook aperta in una tab, e un'altra tab attiva
@@ -789,7 +790,7 @@ contare, e spegnersi quando la finestra torna davanti e passa la soglia.
 - **WHEN** finiscono cinque suoi turni
 - **THEN** le righe di cronologia SHALL essere già viste e il Dock NON SHALL cambiare
 - **WHEN** la finestra passa dietro un'altra app e un turno finisce
-- **THEN** il numero SHALL salire di uno, e SHALL tornare giù quando la finestra torna davanti
+- **THEN** la tab SHALL segnarsi `done`, e spegnersi quando la finestra torna davanti; il Dock NON SHALL cambiare
 
 #### Scenario: aprire la chat spegne il segno
 - **WHEN** la tab della chat segnata viene attivata e resta a fuoco per la soglia
