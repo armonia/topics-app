@@ -122,35 +122,35 @@ test('browser_open on a non-http url waits on readyState alone (no origin to mat
 /** Runs the script the way the macOS command does: as the body of an async
  *  function, returning what the page produced. */
 const AsyncFunction = (async () => {}).constructor as new (body: string) => () => Promise<string>;
-const evaluatingInvoke: Invoke = async (_cmd, args) =>
+const pageInvoke: Invoke = async (_cmd, args) =>
   (await new AsyncFunction(`return await (${(args as { js: string }).js});`)()) as never;
 
-async function evalNative(expression: string) {
-  return executeNativeBrowserOp('ctx', 'browser_eval', { expression }, evaluatingInvoke);
+async function runNative(expression: string) {
+  return executeNativeBrowserOp('ctx', 'browser_eval', { expression }, pageInvoke);
 }
 
 test('browser_eval returns the value itself, in the headless answer shape', async () => {
-  expect(await evalNative('({a:1, b:[true]})')).toEqual({ result: { result: { a: 1, b: [true] } } });
-  expect(await evalNative('true')).toEqual({ result: { result: true } });
-  expect(await evalNative('6*7')).toEqual({ result: { result: 42 } });
-  expect(await evalNative('null')).toEqual({ result: { result: null } });
-  expect(await evalNative('undefined')).toEqual({ result: { result: undefined } });
-  expect(await evalNative("'{\"a\":1}'")).toEqual({ result: { result: '{"a":1}' } });
+  expect(await runNative('({a:1, b:[true]})')).toEqual({ result: { result: { a: 1, b: [true] } } });
+  expect(await runNative('true')).toEqual({ result: { result: true } });
+  expect(await runNative('6*7')).toEqual({ result: { result: 42 } });
+  expect(await runNative('null')).toEqual({ result: { result: null } });
+  expect(await runNative('undefined')).toEqual({ result: { result: undefined } });
+  expect(await runNative("'{\"a\":1}'")).toEqual({ result: { result: '{"a":1}' } });
 });
 
 test('browser_eval awaits promises and survives a trailing line comment', async () => {
-  expect(await evalNative('Promise.resolve([1])')).toEqual({ result: { result: [1] } });
-  expect(await evalNative('(async () => 2)() // two')).toEqual({ result: { result: 2 } });
+  expect(await runNative('Promise.resolve([1])')).toEqual({ result: { result: [1] } });
+  expect(await runNative('(async () => 2)() // two')).toEqual({ result: { result: 2 } });
 });
 
 test('browser_eval caps long values and stringifies what JSON refuses', async () => {
-  const long = (await evalNative("'x'.repeat(9000)")).result as { result: string };
+  const long = (await runNative("'x'.repeat(9000)")).result as { result: string };
   expect(long.result).toBe(`${'x'.repeat(8000)}…[truncated]`);
-  expect(await evalNative('10n')).toEqual({ result: { result: '10' } });
+  expect(await runNative('10n')).toEqual({ result: { result: '10' } });
 });
 
 test('browser_eval reports a throwing expression as an error', async () => {
-  expect((await evalNative("(() => { throw new Error('boom') })()")).error).toContain('boom');
+  expect((await runNative("(() => { throw new Error('boom') })()")).error).toContain('boom');
 });
 
 test('browser_get_text reads document text capped at max', async () => {

@@ -20,7 +20,7 @@
 import type { Page } from "playwright-core";
 import {
   SNAPSHOT_FN,
-  capEvalResult,
+  capScriptResult,
   serialize,
   diff,
   type Snapshot,
@@ -208,5 +208,5 @@ export async function evalOnPage(
       }
     }
   }
-  return { result: capEvalResult(r) };
+  return { result: capScriptResult(r) };
 }

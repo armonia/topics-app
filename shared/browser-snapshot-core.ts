@@ -607,7 +607,7 @@ export const UPLOAD_FN = (p: {
 };
 
 /** Cap on what `browser_eval` hands back, the same on every engine. */
-export function capEvalResult(value: unknown): unknown {
+export function capScriptResult(value: unknown): unknown {
   const cap = (s: string) => `${s.slice(0, 8000)}…[truncated]`;
   if (typeof value === 'string') return value.length > 8000 ? cap(value) : value;
   try {

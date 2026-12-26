@@ -41,7 +41,7 @@ import {
   ACT_ACTIONS,
   isStaleRefError,
   refAfterResnapshot,
-  capEvalResult,
+  capScriptResult,
   type Snapshot,
 } from '../../../../shared/browser-snapshot-core';
 import {
@@ -441,7 +441,7 @@ export async function executeNativeBrowserOp(
         const raw = await invoke<string>('browser_eval_js', { id, js });
         const { v } = JSON.parse(raw) as { v?: unknown };
         // `{ result }` is the headless engine's answer shape.
-        return { result: { result: capEvalResult(v) } };
+        return { result: { result: capScriptResult(v) } };
       }
       case 'browser_get_text': {
         const max = typeof a.max === 'number' && a.max > 0 ? Math.floor(a.max) : 50000;
