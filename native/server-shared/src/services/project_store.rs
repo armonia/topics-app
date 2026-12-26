@@ -54,11 +54,17 @@ pub(crate) fn sql_message(error: &rusqlite::Error) -> String {
 
 /// The rows of a query as `bun:sqlite` hands them over: an object per row.
 pub(crate) fn rows(db: &Connection, sql: &str, params: impl Params) -> rusqlite::Result<Vec<Map<String, Value>>> {
+    let mut out = Vec::new();
+    each_row(db, sql, params, |row| out.push(row))?;
+    Ok(out)
+}
+
+/// [`rows`] one at a time, for a table that is read whole and mostly dropped.
+pub(crate) fn each_row(db: &Connection, sql: &str, params: impl Params, mut each: impl FnMut(Map<String, Value>)) -> rusqlite::Result<()> {
     use rusqlite::types::ValueRef;
     let mut statement = db.prepare(sql)?;
     let names: Vec<String> = statement.column_names().into_iter().map(String::from).collect();
     let mut cursor = statement.query(params)?;
-    let mut out = Vec::new();
     while let Some(row) = cursor.next()? {
         let mut object = Map::new();
         for (i, name) in names.iter().enumerate() {
@@ -72,9 +78,9 @@ pub(crate) fn rows(db: &Connection, sql: &str, params: impl Params) -> rusqlite:
             };
             object.insert(name.clone(), value);
         }
-        out.push(object);
+        each(object);
     }
-    Ok(out)
+    Ok(())
 }
 
 #[derive(Clone, Debug, serde::Serialize)]

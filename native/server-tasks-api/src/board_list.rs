@@ -1,6 +1,7 @@
-//! `board-list.ts`: the rows a project board draws.
+//! `board-list.ts`: the rows a project board draws, answered as JSON text.
 
 use serde_json::{json, Value};
+use topics_server_core::js;
 
 use crate::call::{object, Call};
 use crate::ports::PortError;
@@ -39,7 +40,7 @@ pub(crate) struct ListQuery<'a> {
     pub done_limit: Option<u64>,
 }
 
-pub(crate) fn board_list_body(call: &Call, q: ListQuery) -> Result<Value, PortError> {
+pub(crate) fn board_list_body(call: &Call, q: ListQuery) -> Result<String, PortError> {
     let input = object([
         ("scope", Some(json!("project"))),
         ("projectId", Some(json!(q.project_id))),
@@ -53,9 +54,11 @@ pub(crate) fn board_list_body(call: &Call, q: ListQuery) -> Result<Value, PortEr
         ("doneLimit", q.done_limit.map(|n| json!(n))),
         ("keepReadDone", Some(json!(q.done_limit.unwrap_or(0) > 0))),
     ]);
-    let tasks = call.ports.to_project_list_task(call.ports.svc_list(input.clone())?)?;
+    let Value::String(tasks) = call.ports.svc_project_list_json(input.clone())? else {
+        return Err(PortError::new("the board list is not text"));
+    };
     Ok(match q.done_limit {
-        None => json!({ "tasks": tasks }),
-        Some(_) => json!({ "tasks": tasks, "doneTotal": call.ports.svc_count_done(input)? }),
+        None => format!("{{\"tasks\":{tasks}}}"),
+        Some(_) => format!("{{\"tasks\":{tasks},\"doneTotal\":{}}}", js::stringify(&call.ports.svc_count_done(input)?)),
     })
 }
