@@ -6,6 +6,7 @@ import {
   BUSY_GAP_FLOOR_US,
   HARNESS_BOUND_DRAIN_MS,
   LIMITS,
+  confirm,
   judge,
   ratio,
   readMeasurement,
@@ -355,6 +356,51 @@ describe("judge", () => {
     const missing = { ...scenario("text", "long"), loaf_supported: false };
     const v = judge(withPatch({ scenarios: { text_long: missing } }));
     expect(v.notes.join(" ")).toContain("not available here");
+  });
+});
+
+describe("confirm: one reading over a limit is measured again", () => {
+  const healthy = judge(HEALTHY);
+  const spike = (key: "text_long" | "tool_long", cost: number) =>
+    judge(withPatch({ scenarios: { [key]: scenario(key === "text_long" ? "text" : "tool", "long", { cost_us_per_chunk: cost }) } }));
+  // The runner's tail, as CI read it: the text row at 1.72x on code that is flat.
+  const noisy = spike("text_long", MEDIAN.cost_us_per_chunk * 1.72);
+  // A fake delay on the long side only: what a per-message cost does to every measurement.
+  const slow = spike("text_long", MEDIAN.cost_us_per_chunk + 8000);
+
+  it("takes a clean first measurement as it is", () => {
+    expect(confirm([healthy])).toEqual({ again: false, code: 0, exceeded: [], unconfirmed: [] });
+  });
+
+  it("is green when the overrun does not come back", () => {
+    expect(confirm([noisy])).toEqual({ again: true });
+    expect(confirm([noisy, healthy])).toEqual({ again: true });
+    expect(confirm([noisy, healthy, healthy])).toEqual({
+      again: false,
+      code: 0,
+      exceeded: [],
+      unconfirmed: noisy.exceeded,
+    });
+  });
+
+  it("keeps a real slowdown red, on the second measurement", () => {
+    expect(confirm([slow])).toEqual({ again: true });
+    expect(confirm([slow, slow])).toMatchObject({ again: false, code: 1, exceeded: slow.exceeded });
+  });
+
+  it("is red when two of three go over, whatever the order", () => {
+    expect(confirm([slow, healthy, slow])).toMatchObject({ again: false, code: 1 });
+  });
+
+  it("does not add up two different rows that spiked once each", () => {
+    const other = spike("tool_long", 684 * 1.72);
+    expect(confirm([noisy, other])).toEqual({ again: true });
+    expect(confirm([noisy, other, healthy])).toMatchObject({ again: false, code: 0 });
+  });
+
+  it("stays unmeasurable when a later measurement cannot be judged", () => {
+    const broken = judge(withPatch({ witness: { long_scroll_run_px: 0 } }));
+    expect(confirm([noisy, broken])).toMatchObject({ again: false, code: 2 });
   });
 });
 
