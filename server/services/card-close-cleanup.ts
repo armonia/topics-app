@@ -6,12 +6,19 @@
  * the timed roads do not have: the card's own chats are over, and a branch already merged needs no remote.
  */
 import type { Database } from "bun:sqlite";
-import { existsSync, renameSync } from "node:fs";
-import type { CleanupGate, CleanupGateOptions } from "./cleanup-gate";
+import { existsSync, readdirSync, renameSync } from "node:fs";
+import { dirname } from "node:path";
+import { anyInsideDir, isInsideDir } from "../lib/path-containment";
+import { createCleanupGate, type CleanupGate, type CleanupGateOptions } from "./cleanup-gate";
 import { cardAttachmentsDir, cardEvidenceDir } from "./card-close";
 import { removeCardEvidence } from "./card-evidence";
 import type { LifecycleHookRunner } from "./lifecycle-hooks";
-import type { CleanupFolder } from "./worktree-gc-saved";
+import type { GitRunner } from "./own-commits";
+import type { WorktreeGcDeps as SweepDeps } from "./worktree-gc";
+import type { GcRow, GcSettings } from "./worktree-gc-passes";
+import type { WorktreeGcDeps } from "./worktree-gc-runner";
+import { readOpenPaths, type CleanupFolder } from "./worktree-gc-saved";
+import { canonicalPath } from "./worktree-root-gc";
 
 export interface ClosingWorktree { id: string; projectId: string; absPath: string; branchName: string | null; mode: string; archivedCheckoutRef?: string | null }
 
@@ -153,6 +160,88 @@ export function createCardCloser(deps: CardCloserDeps): CardCloser {
       if (pending.has(taskId)) return;
       pending.add(taskId);
       schedule(taskId, 0, 0, false);
+    },
+  };
+}
+
+/** What the closing of a card asks of the server, on top of what the rounds already take. */
+export interface CardCloseDeps {
+  /** The machine's lifecycle hooks, for `task-close`. */
+  hooks?: LifecycleHookRunner;
+  /** A land of this card is queued or running. */
+  landPending?: (taskId: string) => boolean;
+  /** Waits before each attempt of a card's close (tests shorten them). */
+  closeDelaysMs?: number[];
+}
+
+/** What the worktree GC runner already knows: the closer judges a folder with the same facts as the rounds. */
+export interface CardCloseRoadContext {
+  git: GitRunner;
+  platform: NodeJS.Platform;
+  readSettings: () => GcSettings;
+  repoOf: CardCloserDeps["repoOf"];
+  isOurs: CardCloserDeps["isOurs"];
+  sweepDeps: (population: GcRow[], settings: GcSettings) => Pick<SweepDeps, "branchStatus">;
+  runningSubagentCwds: () => string[];
+  topicsProcessRunsIn: (absPath: string) => boolean;
+  /** Tells the board that a card changed. */
+  announce: (taskId: string) => void;
+}
+
+export interface CardCloseRoad {
+  closeCard: CardCloser["close"];
+  /** Evidence folders of cards that closed while the server was down. */
+  closeLeftovers: () => void;
+}
+
+export function createCardCloseRoad(deps: WorktreeGcDeps, ctx: CardCloseRoadContext): CardCloseRoad {
+  const { platform, readSettings } = ctx;
+  // No process list on Windows: the closer asks each folder whether it can be moved instead.
+  const closeProcesses = deps.readProcesses ?? (platform === "win32" ? async () => [] : readOpenPaths);
+  const closeGate = createCleanupGate({
+    road: "card-close", db: deps.db, git: ctx.git, readProcesses: closeProcesses, reportDir: deps.reportDir, trash: deps.trash,
+    held: () => readSettings().held ?? null,
+    mode: () => readSettings().listOnly ? "list" : "saved",
+  });
+  const closer = createCardCloser({
+    db: deps.db,
+    worktrees: () => deps.worktreeStore.list() as GcRow[],
+    repoOf: ctx.repoOf,
+    isOurs: ctx.isOurs,
+    gate: closeGate,
+    branchMerged: async (w) => (await ctx.sweepDeps([w as GcRow], readSettings()).branchStatus(w as GcRow)) === "merged",
+    held: (w) => {
+      const cwds = [...ctx.runningSubagentCwds(), ...(deps.liveCwds?.() ?? [])];
+      if (anyInsideDir(cwds, w.absPath, platform) || anyInsideDir(cwds, canonicalPath(w.absPath), platform)) return "un terminale o un agente lavora nella cartella";
+      if (ctx.topicsProcessRunsIn(w.absPath)) return "uno script avviato da Topics gira nella cartella";
+      return deps.externalActiveAt?.(w.absPath) ? "una sessione esterna lavora nella cartella" : null;
+    },
+    deleteWorktree: (id, opts) => deps.worktreeManager.delete(id, opts),
+    trash: deps.trash,
+    readProcessesInside: async (absPath) => {
+      const read = await closeProcesses();
+      if ("unread" in read) return `processi non leggibili: ${read.unread}`;
+      const inside = read.find((p) => isInsideDir(p.cwd, absPath, platform) || isInsideDir(p.cwd, canonicalPath(absPath), platform));
+      return inside ? `processo nella cartella: ${inside.command || "senza nome"}` : null;
+    },
+    isBusy: (taskId) => deps.isInFlight(taskId),
+    landPending: (taskId) => deps.landPending?.(taskId) ?? false,
+    teardownPreview: (taskId) => deps.previewTeardown(taskId),
+    note: (taskId, message) => {
+      try { deps.svc.addComment({ taskId, author: "system", content: message, once: true }); }
+      catch (err) { console.warn("[card-close] comment failed", err); }
+      ctx.announce(taskId);
+    },
+    hooks: deps.hooks,
+    platform,
+    delaysMs: deps.closeDelaysMs,
+  });
+  return {
+    closeCard: closer.close,
+    closeLeftovers: () => {
+      const root = dirname(cardEvidenceDir("any"));
+      if (!existsSync(root)) return;
+      for (const id of readdirSync(root)) closer.close(id);
     },
   };
 }
