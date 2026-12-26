@@ -332,6 +332,15 @@ pub struct TopicChangeInputs {
 #[derive(Debug, Clone)]
 pub struct DiffTarget(pub serde_json::Value);
 
+/// The answer of `TopicsPorts::written_topics`.
+#[derive(Debug, Default)]
+pub struct WrittenTopics {
+    /// `{id: topic}` as `JSON.stringify` writes it.
+    pub json: Vec<u8>,
+    /// The project folder of every chat read, side questions included.
+    pub project_paths: Vec<String>,
+}
+
 /// What the topics routes need. Topics travel as the objects of the API
 /// (camelCase). Every write is here: no table of these has Rust as its writer.
 pub trait TopicsPorts: Send + Sync {
@@ -350,6 +359,11 @@ pub trait TopicsPorts: Send + Sync {
     fn topic_by_session_key(&self, session_key: &str) -> Option<serde_json::Value>;
     /// `loadTopics({ archived, listShape: true }).topics`.
     fn load_topics(&self, archived: bool) -> serde_json::Value;
+    /// The same list already written, without the side questions. `None`: the
+    /// route builds it from `load_topics`.
+    fn written_topics(&self, _archived: bool) -> Option<WrittenTopics> {
+        None
+    }
     fn count_topics(&self) -> i64;
     fn topic_ids_in_project(&self, project_path: &str) -> Vec<String>;
     fn slugify(&self, name: &str) -> String;

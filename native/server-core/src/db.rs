@@ -12,6 +12,9 @@ use rusqlite::{Connection, OpenFlags};
 /// `PRAGMA busy_timeout` of `server/db.ts`.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
 const READERS: usize = 4;
+/// Page cache of one reader, in KiB. Bun holds 64 MB on its one connection; with
+/// SQLite's own 2 MB a big board is read from the file again at every request.
+const READER_CACHE_KIB: i64 = 16_000;
 
 #[derive(Debug)]
 pub enum DbError {
@@ -122,7 +125,9 @@ impl Db {
         drop(pool);
         let mut borrowed = Borrowed { inner, db: idle };
         if borrowed.db.is_none() {
-            borrowed.db = Some(topics_gate::open_read_only(path)?);
+            let db = topics_gate::open_read_only(path)?;
+            db.pragma_update(None, "cache_size", -READER_CACHE_KIB)?;
+            borrowed.db = Some(db);
         }
         let Some(connection) = &borrowed.db else { return Err(DbError::Unavailable) };
         Ok(query(connection)?)

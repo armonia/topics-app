@@ -3,7 +3,7 @@
 //! are in the header of the first.
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -176,6 +176,16 @@ impl Authors {
     }
 }
 
+/// The calls of the native engine. The sessions are listed first, so that each
+/// seeks its window in `idx_messages_spend`, which covers the statement: asked
+/// row by row with `EXISTS`, the planner walks the whole history of every chat.
+const NATIVE_ROWS: &str = "SELECT m.session_key, m.timestamp, COALESCE(m.usage_prompt_tokens,0), COALESCE(m.usage_completion_tokens,0), \
+     COALESCE(m.cache_read_tokens,0), COALESCE(m.cache_creation_tokens,0) FROM messages m \
+     WHERE m.role = 'assistant' AND m.timestamp > ? AND m.timestamp <= ? \
+     AND (m.usage_prompt_tokens > 0 OR m.usage_completion_tokens > 0) \
+     AND m.session_key IN (SELECT session_key FROM topics WHERE provider = 'topics' \
+     UNION SELECT session_key FROM subagents WHERE runtime = 'topics')";
+
 fn collect(db: &Connection, home: &Path, cache: &transcripts::Cache, since: i64, until: i64) -> rusqlite::Result<Vec<Call>> {
     let week_before = since - 7 * 24 * HOUR_MS;
     let mut authors = Authors { lines: HashMap::new(), parent: HashMap::new() };
@@ -225,14 +235,7 @@ fn collect(db: &Connection, home: &Path, cache: &transcripts::Cache, since: i64,
         .query_map([], |r| Ok((sql::text(r, 0).unwrap_or_default(), sql::figure(r, 1))))?
         .collect::<rusqlite::Result<_>>()?;
 
-    let mut statement = db.prepare(
-        "SELECT m.session_key, m.timestamp, COALESCE(m.usage_prompt_tokens,0), COALESCE(m.usage_completion_tokens,0), \
-         COALESCE(m.cache_read_tokens,0), COALESCE(m.cache_creation_tokens,0) FROM messages m \
-         WHERE m.role = 'assistant' AND m.timestamp > ? AND m.timestamp <= ? \
-         AND (m.usage_prompt_tokens > 0 OR m.usage_completion_tokens > 0) \
-         AND (EXISTS (SELECT 1 FROM topics t WHERE t.session_key = m.session_key AND t.provider = 'topics') \
-         OR EXISTS (SELECT 1 FROM subagents s WHERE s.session_key = m.session_key AND s.runtime = 'topics'))",
-    )?;
+    let mut statement = db.prepare(NATIVE_ROWS)?;
     let mut rows = statement.query([iso_time(since), iso_time(until)])?;
     while let Some(r) = rows.next()? {
         let session = sql::text(r, 0).unwrap_or_default();
@@ -247,15 +250,22 @@ fn collect(db: &Connection, home: &Path, cache: &transcripts::Cache, since: i64,
     }
 
     // Claude Code subagents: the calls live in their transcript.
+    let mut finder = transcripts::Finder::new(home);
+    let (mut files, mut born_of) = (Vec::new(), Vec::new());
     for s in &subs {
         let Some(id) = s.claude_session.as_deref().filter(|id| !id.is_empty()) else { continue };
         if s.runtime.as_deref() == Some("topics") {
             continue;
         }
         let Some(born) = s.born.filter(|born| *born <= until && *born >= week_before) else { continue };
-        let Some(file) = transcripts::find(home, &s.cwd, id) else { continue };
+        let Some(file) = finder.find(&s.cwd, id) else { continue };
+        files.push(file);
+        born_of.push((s, born));
+    }
+    let paths: Vec<&Path> = files.iter().map(PathBuf::as_path).collect();
+    for ((s, born), read) in born_of.into_iter().zip(cache.read_all(&paths)) {
         let mark = authors.at(&s.parent, Some(born));
-        for c in cache.read(&file).iter() {
+        for c in read.iter() {
             if c.ts <= since || c.ts > until {
                 continue;
             }
@@ -495,6 +505,23 @@ mod tests {
         assert_eq!(request_text("  two\n\nlines "), "two lines");
         assert_eq!(request_text("x <messaggio da=\"a\" t=\"1\">old</messaggio> <messaggio da=\"b\">new   one</messaggio> tail"), "new one");
         assert_eq!(request_text("Richiesta del gruppo «g», fatta da Ada, riassunta così: do it"), "do it"); // allow-italian: the preamble the channels write
+    }
+
+    #[test]
+    fn the_native_rows_are_sought_in_the_spend_index() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE messages (id TEXT PRIMARY KEY, session_key TEXT NOT NULL, role TEXT NOT NULL, content TEXT, timestamp TEXT NOT NULL,
+                 cost_cents INTEGER, usage_prompt_tokens INTEGER, usage_completion_tokens INTEGER, cache_read_tokens INTEGER, cache_creation_tokens INTEGER);
+             CREATE INDEX idx_messages_timestamp ON messages(timestamp);
+             CREATE TABLE topics (session_key TEXT UNIQUE, provider TEXT);
+             CREATE TABLE subagents (session_key TEXT, runtime TEXT);",
+        )
+        .unwrap();
+        db.execute_batch(include_str!("../../../server/db/migrations/20261222223953-messages-spend-index.sql")).unwrap();
+        let mut statement = db.prepare(&format!("EXPLAIN QUERY PLAN {NATIVE_ROWS}")).unwrap();
+        let plan: Vec<String> = statement.query_map(["a", "b"], |r| r.get(3)).unwrap().map(Result::unwrap).collect();
+        assert!(plan.iter().any(|l| l.contains("COVERING INDEX idx_messages_spend (session_key=? AND timestamp>?")), "{plan:#?}");
     }
 
     #[test]
