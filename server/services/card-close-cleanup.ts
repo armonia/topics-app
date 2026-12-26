@@ -2,8 +2,8 @@
  * A CARD CLOSES, ITS FOLDERS GO. No timer: `card-close.ts` says which card closed, and within a minute its
  * checkouts and its evidence folder are in the Trash, or the card says why one stayed.
  *
- * A checkout goes only when the `saved` rule finds nothing to lose (`worktree-gc-saved.ts`), with two facts
- * the timed roads do not have: the card's own chats are over, and a branch already merged needs no remote.
+ * A checkout goes only when the `saved` rule finds nothing to lose (`worktree-gc-saved.ts`), with one fact
+ * the timed roads do not have: the card's own chats are over.
  */
 import type { Database } from "bun:sqlite";
 import { existsSync, readdirSync, renameSync } from "node:fs";
@@ -12,9 +12,7 @@ import { anyInsideDir, isInsideDir } from "../lib/path-containment";
 import { createCleanupGate, type CleanupGate, type CleanupGateOptions } from "./cleanup-gate";
 import { cardAttachmentsDir, cardEvidenceDir } from "./card-close";
 import { removeCardEvidence } from "./card-evidence";
-import type { LifecycleHookRunner } from "./lifecycle-hooks";
 import type { GitRunner } from "./own-commits";
-import type { WorktreeGcDeps as SweepDeps } from "./worktree-gc";
 import type { GcRow, GcSettings } from "./worktree-gc-passes";
 import type { WorktreeGcDeps } from "./worktree-gc-runner";
 import { readOpenPaths, type CleanupFolder } from "./worktree-gc-saved";
@@ -29,7 +27,6 @@ export interface CardCloserDeps {
   /** A checkout under Topics' own roots: one a person made elsewhere is never touched. */
   isOurs: (absPath: string) => boolean;
   gate: CleanupGate;
-  branchMerged: (w: ClosingWorktree) => Promise<boolean>;
   /** A terminal, script or session at work in the folder, or null. */
   held: (w: ClosingWorktree) => string | null;
   deleteWorktree: (id: string, opts: { deleteBranch: false; heldNow: () => Promise<string | null>; takeFolder: () => Promise<string | null> }) => Promise<boolean>;
@@ -40,7 +37,6 @@ export interface CardCloserDeps {
   landPending: (taskId: string) => boolean;
   teardownPreview: (taskId: string) => Promise<void>;
   note: (taskId: string, message: string) => void;
-  hooks?: LifecycleHookRunner;
   platform?: NodeJS.Platform;
   /** Waits before each attempt. Their sum stays under a minute. */
   delaysMs?: number[];
@@ -88,10 +84,7 @@ export function createCardCloser(deps: CardCloserDeps): CardCloser {
   async function removeCheckout(taskId: string, w: ClosingWorktree): Promise<string | null> {
     const repo = deps.repoOf(w);
     if (!repo) return "progetto sconosciuto";
-    const folder: CleanupFolder = {
-      id: w.id, path: w.absPath, repo, branch: w.branchName, closedCard: taskId,
-      merged: w.mode === "branch" && await deps.branchMerged(w),
-    };
+    const folder: CleanupFolder = { id: w.id, path: w.absPath, repo, branch: w.branchName, closedCard: taskId };
     let why = deps.held(w) ?? await deps.gate.unsaved(folder) ?? (platform === "win32" ? refusesToMove(w.absPath) : null);
     if (why) return why;
     const gone = await deps.deleteWorktree(w.id, {
@@ -123,17 +116,6 @@ export function createCardCloser(deps: CardCloserDeps): CardCloser {
     return kept;
   }
 
-  /** The `task-close` hook of this machine; a non-zero exit keeps the folders. */
-  async function vetoOf(taskId: string): Promise<string | null> {
-    if (!deps.hooks) return null;
-    const first = checkoutsOf(taskId)[0];
-    const verdict = await deps.hooks.run("task-close", {
-      hook_event_name: "task-close", session_id: "", cwd: first?.absPath ?? "", task_id: taskId,
-      worktree_paths: checkoutsOf(taskId).map((w) => w.absPath), evidence_dir: cardEvidenceDir(taskId),
-    });
-    return verdict.ok ? null : verdict.reason;
-  }
-
   function after(ms: number, run: () => Promise<void>, taskId: string): void {
     const timer = setTimeout(() => {
       void run().catch((err) => { pending.delete(taskId); console.warn(`[card-close] ${taskId}`, err); });
@@ -141,15 +123,14 @@ export function createCardCloser(deps: CardCloserDeps): CardCloser {
     timer.unref?.();
   }
 
-  function schedule(taskId: string, attempt: number, waits: number, hooked: boolean): void {
+  function schedule(taskId: string, attempt: number, waits: number): void {
     const landing = waits > 0;
     after(landing ? deps.landWaitMs ?? LAND_WAIT_MS : delays[attempt]!, async () => {
       // Reopened meanwhile: the folders are the card's again.
       if (!isClosed(taskId)) return void pending.delete(taskId);
-      if (deps.landPending(taskId) && waits < MAX_LAND_WAITS) return schedule(taskId, attempt, waits + 1, hooked);
-      const veto = hooked ? null : await vetoOf(taskId);
-      const kept = veto ? [`le cartelle restano: l'hook \`task-close\` dice «${veto}»`] : await clean(taskId);
-      if (kept.length > 0 && !veto && attempt + 1 < delays.length) return schedule(taskId, attempt + 1, 0, true);
+      if (deps.landPending(taskId) && waits < MAX_LAND_WAITS) return schedule(taskId, attempt, waits + 1);
+      const kept = await clean(taskId);
+      if (kept.length > 0 && attempt + 1 < delays.length) return schedule(taskId, attempt + 1, 0);
       pending.delete(taskId);
       if (kept.length > 0) deps.note(taskId, `Pulizia alla chiusura:\n${kept.map((k) => `- ${k}`).join("\n")}`);
     }, taskId);
@@ -159,15 +140,13 @@ export function createCardCloser(deps: CardCloserDeps): CardCloser {
     close: (taskId) => {
       if (pending.has(taskId)) return;
       pending.add(taskId);
-      schedule(taskId, 0, 0, false);
+      schedule(taskId, 0, 0);
     },
   };
 }
 
 /** What the closing of a card asks of the server, on top of what the rounds already take. */
 export interface CardCloseDeps {
-  /** The machine's lifecycle hooks, for `task-close`. */
-  hooks?: LifecycleHookRunner;
   /** A land of this card is queued or running. */
   landPending?: (taskId: string) => boolean;
   /** Waits before each attempt of a card's close (tests shorten them). */
@@ -181,7 +160,6 @@ export interface CardCloseRoadContext {
   readSettings: () => GcSettings;
   repoOf: CardCloserDeps["repoOf"];
   isOurs: CardCloserDeps["isOurs"];
-  sweepDeps: (population: GcRow[], settings: GcSettings) => Pick<SweepDeps, "branchStatus">;
   runningSubagentCwds: () => string[];
   topicsProcessRunsIn: (absPath: string) => boolean;
   /** Tells the board that a card changed. */
@@ -209,7 +187,6 @@ export function createCardCloseRoad(deps: WorktreeGcDeps, ctx: CardCloseRoadCont
     repoOf: ctx.repoOf,
     isOurs: ctx.isOurs,
     gate: closeGate,
-    branchMerged: async (w) => (await ctx.sweepDeps([w as GcRow], readSettings()).branchStatus(w as GcRow)) === "merged",
     held: (w) => {
       const cwds = [...ctx.runningSubagentCwds(), ...(deps.liveCwds?.() ?? [])];
       if (anyInsideDir(cwds, w.absPath, platform) || anyInsideDir(cwds, canonicalPath(w.absPath), platform)) return "un terminale o un agente lavora nella cartella";
@@ -232,7 +209,6 @@ export function createCardCloseRoad(deps: WorktreeGcDeps, ctx: CardCloseRoadCont
       catch (err) { console.warn("[card-close] comment failed", err); }
       ctx.announce(taskId);
     },
-    hooks: deps.hooks,
     platform,
     delaysMs: deps.closeDelaysMs,
   });

@@ -31,9 +31,9 @@ names of the payload.
 ### Requirement: HOOKS-01 — Closed vocabulary, tolerant configuration, boot never blocked
 
 The system SHALL read hook declarations from a single user-level file
-`hooks.json` under the Topics home directory, and SHALL recognise exactly EIGHT
+`hooks.json` under the Topics home directory, and SHALL recognise exactly SEVEN
 event names: `pre-tool`, `post-tool`, `session-start`, `turn-end`, `task-deliver`,
-`worktree-create`, `node-run`, `task-close`. An
+`worktree-create`, `node-run`. An
 entry naming any other event SHALL be discarded with a named warning, and the
 vocabulary SHALL be closed the way the control-tool vocabulary is closed
 (CTRLTOOL-01): unknown means dropped, never guessed.
