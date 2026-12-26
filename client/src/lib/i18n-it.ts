@@ -203,7 +203,6 @@ const IT: Dict = {
 
   'sidebar.board.brake': 'Frenato',
   'sidebar.board.brakeTitle': 'Card in Todo che aspettano il freno di {who}: {n}',
-  'sidebar.board.brakeSpendTitle': 'Card in Todo ferme per il tetto di consumo delle 24 ore: {n}',
   'sidebar.subagents.one': '1 sotto-agente',
   'sidebar.subagents.many': '{n} sotto-agenti',
   'sidebar.subagents.atWork': '{n} al lavoro',
@@ -300,7 +299,9 @@ const IT: Dict = {
   'tool.readable.readable': 'Leggibile',
   'tool.readable.original': 'Originale',
   'tool.readable.switchLabel': 'Vista del risultato',
-  'chat.media.cleaned': 'Allegato tolto dalla pulizia del {date}',
+  'chat.media.missing': "Il file non c'è più",
+  'chat.media.cleaned': 'tolto dalla pulizia del {date}',
+  'chat.media.unplayable': 'Questo dispositivo non riproduce questo formato',
   'tool.result.showLess': 'Mostra meno',
   'kpi.noSource': 'Dato non disponibile: nessuna fonte per questa metrica',
   'dev.newerBuild': 'Build più recente pronta',
@@ -1094,7 +1095,6 @@ const IT: Dict = {
   'swapFreeze.title': 'Comando: {command} ({gb} GB). Topics lo ha fermato perché il Mac era in swap e rileggeva {rate} pagine al secondo dal disco. Riprende da solo entro 10 minuti, o prima se si libera memoria. Un test o una richiesta con un timeout in corso può scadere alla ripresa.',
   'swapFreeze.short': 'pausa',
   'swapFreeze.rowLine': 'In pausa: poca memoria',
-  'board.card.liveToolTitle': 'Sta eseguendo {tool} da {since}',
   'board.task.deliveryBand': 'Consegna',
   'board.task.deliveryDetails': 'Dettagli',
   'board.task.deliveryRisk': 'Rischio',
@@ -1138,13 +1138,10 @@ const IT: Dict = {
   'board.task.origin.api': 'via API',
   'board.task.origin.system': 'sistema',
   'board.task.statusTrail': 'Passaggi di stato',
-  'board.task.statusTrailTitle': '{who} · {when}',
   'board.task.copyText': 'Copia il task',
   'board.task.copyTextTitle': 'Copia il task (titolo + descrizione) negli appunti',
   'board.task.copyTextDone': 'Task copiato',
   'board.task.copyLink': 'Copia il link',
-  'board.task.copyLinkTitle': 'Copia il link al task (deep-link apribile, per debug/condivisione)',
-  'board.task.copyLinkDone': 'Link copiato',
   'board.task.closeDetail': 'Chiudi il dettaglio del task',
   'board.task.closeError': "Chiudi l'errore",
   'board.task.parentTask': 'Task padre',
@@ -1362,7 +1359,6 @@ const IT: Dict = {
    * riga sopra, chiamando il bottone col suo nome vero, che su una card mai
    * consegnata e' «Rimandalo avanti».
    */
-  'board.task.sendBackReplyTitle': "Rimanda il task all'agent con questa nota. Riparte e la card torna In Progress.",
   'board.task.quietNote': 'Nota',
   'board.task.quietNoteTitle': "Salva la nota sulla card. L'agent non riparte e il task resta in Review.",
   'board.task.steerPlaceholder': "Scrivi all'agent mentre lavora. Lo riceve al prossimo turno.",

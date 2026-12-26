@@ -231,6 +231,8 @@ test.describe.serial("Real Tool Call & Media Rendering", () => {
 
   test("REAL-TC-02b: file media renders MediaFile with filename", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "REAL-TC-02" });
+    // The file has to be there: a row whose file is gone is not a download (MEDIA-06).
+    await mockUploadsRoute(page);
     await goToApp(page);
     await page.keyboard.press("Escape");
     await openTopic(page, new RegExp(topicName));

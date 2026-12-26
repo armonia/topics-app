@@ -287,7 +287,7 @@ export function createMediaRouter(ctx: AppContext): RouteHandler {
         const cleanedAt = ctx.APP_DATA_DIR ? removedAt(ctx.APP_DATA_DIR, resolved) : null;
         if (cleanedAt) {
           const day = cleanedAt.slice(0, 10);
-          if (!asHtml) return new Response(JSON.stringify({ error: "removed", removedByCleanup: cleanedAt, message: `attachment removed by the cleanup of ${day}` }), { status: 410, headers: { "Content-Type": "application/json", "X-Media-Removed": cleanedAt } });
+          if (!asHtml) return new Response(JSON.stringify({ error: "removed", removedByCleanup: cleanedAt, message: `attachment removed by the cleanup of ${day}` }), { status: 410, headers: { "Content-Type": "application/json", "X-Media-Removed": cleanedAt, "Access-Control-Expose-Headers": "X-Media-Removed" } });
           return new Response(
             mediaErrorHtml({ path: resolved, title: `Attachment removed by the cleanup of ${day}`, detail: "The standing cleanup moved it to the Trash. Empty the Trash by hand only when you are sure." }),
             { status: 410, headers: { "Content-Type": "text/html; charset=utf-8", "X-Media-Removed": cleanedAt } },

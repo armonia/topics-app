@@ -244,6 +244,8 @@ test.describe.serial("Tool Call & Attachment Rendering", () => {
     page,
   }) => {
     test.info().annotations.push({ type: "spec", description: "CHAT-04" });
+    // The file has to be there: a row whose file is gone offers no download (MEDIA-06).
+    await mockImageRoute(page);
     // Mock history with a PDF file
     await mockHistoryWithMedia(page, {
       mediaPaths: ["/uploads/report.pdf"],

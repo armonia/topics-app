@@ -49,7 +49,7 @@ export function MediaViewer({ url, path }: { url: string; path: string }) {
   if (isVideoPath(path)) {
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center bg-app-inset p-3">
-        <video src={url} controls playsInline preload="metadata" className="max-h-full max-w-full rounded" />
+        <video src={url} controls muted playsInline preload="metadata" className="max-h-full max-w-full rounded" />
       </div>
     );
   }

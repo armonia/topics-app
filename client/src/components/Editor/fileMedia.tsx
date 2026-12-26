@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Download, ZoomIn, ZoomOut } from 'lucide-react';
 import { getPreviewUrl } from '../../lib/api';
 import { useT } from '../../hooks/useT';
+import { withFirstFrame } from '../../../../shared/media-kind';
 
 const IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'ico', 'avif']);
 const VIDEO_EXTS = new Set(['mp4', 'webm', 'mov', 'avi', 'mkv', 'ogv']);
@@ -81,13 +82,13 @@ export function MediaViewer({ filePath, mediaType, filename, url }: { filePath: 
     return (
       <div className="flex-1 flex items-center justify-center bg-black h-full">
         <video
-          src={mediaUrl}
+          src={url ? withFirstFrame(url, filename) : mediaUrl}
           controls
+          muted
+          playsInline
           className="max-w-full max-h-full"
           preload="metadata"
-        >
-          Your browser does not support video playback.
-        </video>
+        />
       </div>
     );
   }

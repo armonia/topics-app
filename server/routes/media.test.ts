@@ -43,6 +43,7 @@ import {
 } from "./media";
 import type { AppContext } from "../types";
 import { closeDatabase } from "../db";
+import { cleanupLogFile } from "../services/media-cleanup-service";
 
 /* DATA_DIR E' AMBIENTE CONDIVISO, e questo file lo scrive.
  *
@@ -89,6 +90,7 @@ type ContextTopic = { id: string; contextFiles?: string[]; updatedAt?: string };
 type MediaRouterOptions = {
   topics?: Map<string, ContextTopic>;
   rawGlobalTopicIds?: ReadonlySet<string>;
+  appDataDir?: string;
 };
 
 function router(mime: (p: string) => string = getMimeType, options: MediaRouterOptions = {}) {
@@ -118,6 +120,7 @@ function router(mime: (p: string) => string = getMimeType, options: MediaRouterO
     getMimeType: mime,
     UPLOADS_DIR: uploadsDir,
     CONTEXT_DIR: contextDir,
+    APP_DATA_DIR: options.appDataDir,
   } as unknown as AppContext;
   return createMediaRouter(ctx);
 }
@@ -600,6 +603,25 @@ afterAll(() => {
   closeDatabase();
   if (DATA_DIR_PRIMA === undefined) delete process.env.DATA_DIR;
   else process.env.DATA_DIR = DATA_DIR_PRIMA;
+});
+
+/** @covers MEDIA-06 */
+describe("/api/media · a file that is gone", () => {
+  test("404, or 410 with the date the cleanup took it, readable by the desktop shell too", async () => {
+    const at = "2026-12-20T03:00:00.000Z";
+    const dataDir = mkdtempSync(join(tmpRoot, "gone-"));
+    const gone = join(mediaDir, "gone.mp4");
+    writeFileSync(cleanupLogFile(dataDir), JSON.stringify({ removed: { [gone]: at }, runs: [] }));
+    const ask = async (path: string) => {
+      const url = new URL(`http://localhost/api/media?path=${encodeURIComponent(path)}&raw=1`);
+      return (await router(getMimeType, { appDataDir: dataDir })(new Request(url, { headers: { range: "bytes=0-0" } }), url, url.pathname, "GET"))!;
+    };
+    const taken = await ask(gone);
+    expect([taken.status, taken.headers.get("x-media-removed")]).toEqual([410, at]);
+    // The shell asks from another origin: a header that is not exposed reads as null there.
+    expect(taken.headers.get("access-control-expose-headers")).toBe("X-Media-Removed");
+    expect((await ask(join(mediaDir, "never.mp4"))).status).toBe(404);
+  });
 });
 
 /** @covers MEDIA-05 */

@@ -7,7 +7,8 @@
  */
 import { useContext } from 'react';
 import { serverHttpBase } from '../lib/shell/net';
-import { MediaImage } from './MediaBlocks';
+import { isVideoPath, localClipPath, pathOfHref } from '../../../shared/media-kind';
+import { MediaRenderer } from './MediaBlocks';
 import { ZoomableImage } from './Shared/ImageLightbox';
 import { MarkdownBaseDirContext, MarkdownImageResolverContext } from './markdownImageContext';
 
@@ -18,8 +19,9 @@ export function MarkdownImage({ src, alt }: { src?: unknown; alt?: string }) {
   const resolveImage = useContext(MarkdownImageResolverContext);
   if (!src || typeof src !== 'string') return null;
 
-  // Pass-through for data/blob/http(s): no rewriting, no MediaImage.
+  // Pass-through for data/blob/http(s): no rewriting, no MediaRenderer.
   if (/^(data|blob|https?):/i.test(src)) {
+    if (/^http/i.test(src) && isVideoPath(src)) return <MediaRenderer path={src} />;
     return <img src={src} alt={alt || ''} className={IMAGE_CLASS} loading="lazy" />;
   }
 
@@ -45,7 +47,8 @@ export function MarkdownImage({ src, alt }: { src?: unknown; alt?: string }) {
     }
   }
 
-  if (/^\/(uploads|Users|tmp)\//.test(normalizedSrc)) return <MediaImage path={normalizedSrc} />;
+  const path = localClipPath(normalizedSrc) ?? pathOfHref(normalizedSrc);
+  if (isVideoPath(path) || /^\/(uploads|Users|tmp)\//.test(path)) return <MediaRenderer path={path} />;
   // Any other rooted path is a route of the data server (`/media/…`, `/api/media?path=…`).
   // Relative, it resolves against `tauri://localhost` in the desktop shell, where nothing
   // answers. Not through `getMediaUrl`: it takes DISK paths, and `/media/…` is one on Linux.

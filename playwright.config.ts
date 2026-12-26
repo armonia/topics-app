@@ -708,6 +708,8 @@ export default defineConfig({
         // The page a chat points at, from a phone: the phone is Safari.
         "**/phone-page.spec.ts",
         "**/chat-running-action-no-jump.spec.ts",
+        // A clip in a chat on a phone: the row, the box and the attributes of the player where Safari reads them.
+        "**/phone-clips-in-chat.spec.ts",
         // No hub, or the hub down, leaves no trace: the desktop shell and phone
         // Safari are WebKit, and it is the engine this Mac may film on.
         "**/hub-off.spec.ts",

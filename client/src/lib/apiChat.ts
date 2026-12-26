@@ -448,6 +448,8 @@ function mediaFileUrl(path: string): string {
   // contro tauri://localhost → 404 dell'asset protocol → immagine rotta "?".
   // serverHttpBase() = '' sul web (comportamento invariato), proxy loopback
   // sul desktop.
+  // A clip of the web named by a markdown image is its own address.
+  if (/^https?:/i.test(path)) return path;
   // /uploads/ paths are served directly by the Topics server
   if (path.startsWith('/uploads/')) return `${serverHttpBase()}${path}`;
   return `${serverHttpBase()}${API_BASE}/media?path=${encodeURIComponent(path)}`;
@@ -456,7 +458,7 @@ function mediaFileUrl(path: string): string {
 /** The `href` of a download link: always the file itself, never the player page a navigation gets. */
 export function getMediaDownloadUrl(path: string): string {
   const url = mediaFileUrl(path);
-  return url.includes('?') ? `${url}&raw=1` : url;
+  return url.includes('/media?path=') ? `${url}&raw=1` : url;
 }
 
 /**

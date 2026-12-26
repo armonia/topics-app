@@ -86,6 +86,9 @@ const ROOTS = ["client/src", "server", "shared", "scripts", "tests"];
  * itself.
  */
 export const PROJECT_WORDS = new Set([
+  // EBML, moov: the header of a Matroska/WebM file and the index box of an MP4 (`server/lib/clip-shape.ts`).
+  "ebml",
+  "moov",
   // breadcrumb: the trail of levels before a name (`client/src/components/Shared/BreadcrumbTrail.tsx`, LAYOUT-TITLE-02).
   "breadcrumb",
   // began: past tense of "begin", which the list lacks (`server/services/machine-heat.test.ts`).

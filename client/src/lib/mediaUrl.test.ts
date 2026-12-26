@@ -14,4 +14,9 @@ describe('MEDIA-05: a stopped clip shows its first frame', () => {
     expect(getMediaUrl('/m/a.mp3')).not.toContain('#');
     expect(getMediaDownloadUrl('/m/a.mp4').endsWith('path=%2Fm%2Fa.mp4&raw=1')).toBe(true);
   });
+
+  test('a clip of the web is its own address, and its download keeps the signature whole', () => {
+    expect(getMediaUrl('https://example.com/a.mp4')).toBe('https://example.com/a.mp4#t=0.001');
+    expect(getMediaDownloadUrl('https://example.com/a.mp4?sig=1')).toBe('https://example.com/a.mp4?sig=1');
+  });
 });

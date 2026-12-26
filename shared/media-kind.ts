@@ -37,6 +37,24 @@ export function withFirstFrame(url: string, path: string): string {
   return isVideoPath(path) ? `${url}#t=0.001` : url;
 }
 
+/** A path as it is on disk: the markdown parser percent-encodes the addresses it hands over. */
+export function pathOfHref(href: string, decode = decodeURI): string {
+  try { return decode(href); } catch { return href; /* a stray `%`: taken as written */ }
+}
+
+/**
+ * The file on disk of a clip named by a markdown link or image, or null when it
+ * is not one: a web address, a file that is not a clip, any other route of the
+ * app. An agent may write the address the server gives the file instead of its
+ * path.
+ */
+export function localClipPath(href: string): string | null {
+  const served = /^\/api\/media\?path=([^&#]+)/.exec(href)?.[1];
+  let path = served ? pathOfHref(served, decodeURIComponent) : pathOfHref(href);
+  if (/^(\.\/)?uploads\//.test(path)) path = `/uploads/${path.split('uploads/').pop()}`;
+  return /^\/(?!\/|api\/|preview\/).*\.(webm|mp4|mov|m4v)$/i.test(path) ? path : null;
+}
+
 export function isImagePath(path: string | null | undefined): boolean {
   return !!path && IMAGE_RE.test(path);
 }

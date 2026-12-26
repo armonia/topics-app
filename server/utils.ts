@@ -1345,6 +1345,7 @@ export function createAppContext(baseDir: string): AppContext {
     const types: Record<string, string> = {
       png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif",
       webp: "image/webp", svg: "image/svg+xml", mp4: "video/mp4", webm: "video/webm",
+      m4v: "video/mp4", mov: "video/quicktime",
       mp3: "audio/mpeg", wav: "audio/wav", ogg: "audio/ogg", m4a: "audio/mp4",
       aac: "audio/aac", opus: "audio/opus", pdf: "application/pdf",
       json: "application/json", txt: "text/plain", md: "text/markdown",

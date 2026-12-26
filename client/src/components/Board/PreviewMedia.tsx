@@ -112,7 +112,14 @@ export function PreviewMedia({ path, paths, variant, onOpenTab }: {
     if (!cardVideo) return;
     const el = wrapRef.current;
     if (!el) return;
-    const play = () => { void videoRef.current?.play().catch(() => {}); };
+    const play = () => {
+      const clip = videoRef.current;
+      if (!clip) return;
+      // An iPhone saving battery refuses to play by itself: with `none` the card
+      // would stay empty, with the metadata it shows the first frame.
+      clip.preload = 'metadata';
+      void clip.play().catch(() => {});
+    };
     // Nessun observer (jsdom, motori vecchi): si torna al comportamento di
     // prima invece di lasciare una miniatura ferma per sempre.
     if (typeof IntersectionObserver === 'undefined') { play(); return; }
