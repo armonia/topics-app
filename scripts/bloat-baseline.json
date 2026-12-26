@@ -944,6 +944,10 @@
   },
 
   "exceptions": {
+    "client/src/components/Shared/CommandPalette.tsx": {
+      "why": "2026-12-26: main moved this file to client/src/ui/shell/ (#5615), so its recorded size reads as new against origin/main on a branch that still has the old path; the entry goes away with the next merge of main into the Rust port.",
+      "expires": "2027-02-28"
+    },
     "client/src/hooks/usePanelLifecycle.ts": {
       "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
       "expires": "2027-01-15"
