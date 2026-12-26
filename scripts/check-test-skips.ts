@@ -170,8 +170,13 @@ const SKIP_DIRS = new Set(["node_modules", "test-results"]);
  * criterion, a photo for the review. They run only with `USER_BAR_SHOTS_DIR`
  * set; the bar's criteria (STATUSLINE-04) are the other tests of that file and
  * always run.
+ *
+ * 32 (2026-12-24): `drag-outside.spec.ts` lights a drop zone with a real mouse,
+ * and WebKit for Windows hides our types during a drag, so no zone can light
+ * there. The skip looks at the types the page received, not at the platform:
+ * Chromium and WebKit on the Mac run every case.
  */
-const BASELINE = 31;
+const BASELINE = 32;
 
 /** `test.skip(` e `test.fixme(` — non `test.describe.skip`, che disattiva un blocco intero. */
 const SKIP_CALL = /\btest\.(skip|fixme)\s*\(/g;

@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect, useRef, useMemo, lazy, Suspense, type HTMLAttributes } from 'react';
+import { NEW_TAB_LABEL } from '../../lib/browserTabLabel';
 import { createPortal } from 'react-dom';
 import { useT } from '../../hooks/useT';
 import { chatStopTarget, parentLabel, useConfirmSubagentStop, useConfirmTerminalStop } from '../../lib/subagentStopGuard';
@@ -7,7 +8,7 @@ import { boardIdForPath } from '../../lib/board';
 import { Dialog } from '../Shared/Dialog';
 import type { TerminalAgentType } from '../../../../shared/terminal-session-types';
 import { STATUS_ICON } from '../../lib/statusVisual';
-import { FileCode, FolderTree, GitBranch, ChevronRight, ArrowUpRight, Archive, ArchiveRestore, TerminalSquare, Globe, FolderOpen, MoreHorizontal, Plus, X, CheckCheck, Pin, PinOff, LayoutGrid, Activity, BookOpen, Cpu, BarChart3, Workflow, Kanban, UserRound, BellOff, BellRing, type LucideIcon, Share2, Gauge } from 'lucide-react';
+import { FileCode, FolderTree, GitBranch, ChevronRight, ArrowUpRight, Archive, ArchiveRestore, TerminalSquare, Globe, FolderOpen, MoreHorizontal, Plus, X, CheckCheck, Pin, PinOff, LayoutGrid, Activity, BookOpen, Cpu, BarChart3, Workflow, Kanban, UserRound, BellOff, BellRing, HardDrive, FileText, type LucideIcon, Share2, Gauge } from 'lucide-react';
 import {
   usePendingActionStatus,
   useTerminalPendingStatus,
@@ -15,7 +16,7 @@ import {
 } from '../../contexts/PendingActionContext';
 import { PendingActionRing } from '../Shared/PendingActionRing';
 import { PendingActionProgressOverlay } from '../Shared/PendingActionProgressOverlay';
-import { PaneAddMenu, PaneAddMenuItems } from '../Shared/PaneAddMenu';
+import { NewTabButton } from '../Shared/NewTabButton';
 import { TopicItem } from './TopicItem';
 import { createPaneId, getProjectPathFromPaneId, getTerminalSessionFromPaneId, pinKeyFromPaneId, resolvePinnedBrowserOrigin, useClosedTabs, type BrowserOrigin } from '@/state/pane/adapters';
 import { PinnedTiles, type PinnedExternalTouch, type PinnedTileMeta } from './PinnedTiles';
@@ -179,7 +180,7 @@ function describeChildAttention(children: SidebarItem[] | undefined): string | u
 // PANE_CONFIG — one lookup shared with the tab bar's config, no re-mapping
 // per utility type at the call sites.
 const UTILITY_ROW_ICONS: Record<string, LucideIcon> = {
-  Kanban, BarChart3, Activity, BookOpen, Cpu, Workflow, UserRound, LayoutGrid, Gauge,
+  Kanban, BarChart3, Activity, BookOpen, Cpu, Workflow, UserRound, LayoutGrid, Gauge, HardDrive, FileText,
   // A project's own views, when one is in another window (WINDOW-06).
   FileCode, FolderTree, GitBranch, Terminal: TerminalSquare,
 };
@@ -579,11 +580,6 @@ export function TopicTree({
   const tr = useT();
   const toast = useToast();
   const hubPresent = useHubEverRead();
-  // Claude "yolo" toggle state lives inside <PaneAddMenu> now (via
-  // useClaudeSkipPermissions in PaneAddMenuItems). No longer threaded
-  // through here. The legacy `projectAddMenu` / `addBtnRef` state is
-  // also gone — the canonical <PaneAddMenu> component owns its own
-  // button ref and open/close state.
   const [projectContextMenu, setProjectContextMenu] = useState<{ x: number; y: number; projectPath: string; projectName: string; allArchived: boolean; unseenSubjects: string[]; pinned: boolean; muted: boolean; hubKnown: boolean; closeTab?: () => void; forgetClosed?: () => void } | null>(null);
   // In its place when the hub was known as the menu opened (`hubKnown`), at the
   // end of the menu when it is heard after: a row already drawn never moves.
@@ -705,6 +701,14 @@ export function TopicTree({
     return m;
   }));
   const paneTitleById = useMemo(() => new Map(Object.entries(browserPaneTitles)), [browserPaneTitles]);
+  // Only where there is no title yet: a navigation between titled pages does
+  // not repaint the tree.
+  const browserPaneUrls = usePaneStore(useShallow((s) => {
+    const m: Record<string, string> = {};
+    for (const p of Object.values(s.panes)) if (p.type === 'browser' && p.url && !p.title?.trim()) m[p.id] = p.url;
+    return m;
+  }));
+  const paneUrlById = useMemo(() => new Map(Object.entries(browserPaneUrls)), [browserPaneUrls]);
   // Durable origin for pinned browsers whose tab is CLOSED — resolved from the
   // origin store ∪ closedStack so the row nests back under its project WITH its
   // title instead of leaking to the top-level Fissati block. Recomputes when a
@@ -737,11 +741,12 @@ export function TopicTree({
     pinnedIds,
     detachedTopicIds,
     paneTitleById,
+    paneUrlById,
     browserOriginById,
     sessionLastActivityById,
     closedRecords,
     closedProjectChatIds: closedProjectChats,
-  }), [topics, workspaceProjects, worktreeRoots, terminalSessions, browserContexts, showArchived, openPanels, projectOpenPanes, litAttention, pinnedIds, detachedTopicIds, paneTitleById, browserOriginById, sessionLastActivityById, closedRecords, closedProjectChats, projectPanesRev]));
+  }), [topics, workspaceProjects, worktreeRoots, terminalSessions, browserContexts, showArchived, openPanels, projectOpenPanes, litAttention, pinnedIds, detachedTopicIds, paneTitleById, paneUrlById, browserOriginById, sessionLastActivityById, closedRecords, closedProjectChats, projectPanesRev]));
 
   // Union of every open pane id — top-level panes AND panes open inside any
   // project window. The sidebar used to check only the top-level `openPanels`,
@@ -1437,7 +1442,8 @@ export function TopicTree({
       <BrowserSidebarItem
         key={item.id}
         bc={bc}
-        itemName={item.name}
+        itemName={item.name === NEW_TAB_LABEL ? tr('newTab.title') : item.name}
+        isNewTab={item.name === NEW_TAB_LABEL}
         worktree={folderChip(item)}
         depth={depth}
         isFocused={isFocused}
@@ -1927,7 +1933,7 @@ export function TopicTree({
           <button
             onClick={() => toggleSection(sectionKey)}
             aria-expanded={!isCollapsed}
-            aria-label={`sezione ${label}`}
+            aria-label={tr('names.section', { label })}
             className={`flex items-center ${ROW_GAP} flex-1 min-w-0 h-full text-left`}
           >
             <Icon size={14} className="text-app-text-secondary flex-shrink-0" />
@@ -2101,7 +2107,7 @@ export function TopicTree({
         if (!sfissa || !sfissaDalDito(x, y) || !pinnedIds.has(key)) return;
         sfissaConRete(key, sfissa);
       }}
-      // Il «+» della tessera: la STESSA `PaneAddMenu` della riga del progetto,
+      // Il «+» della tessera: lo STESSO tasto della riga del progetto,
       // con gli stessi callback. Solo per i progetti — sono l'unica cosa
       // fissabile che contiene tab: un «+» su una chat fissata non avrebbe
       // niente da creare dentro. Su touch niente, come per la riga: lì il menu
@@ -2127,12 +2133,7 @@ export function TopicTree({
          */
         const pp = item.projectPath;
         return (
-          <PaneAddMenu
-            scope="project"
-            onNewChat={onNewTopicInProject ? () => onNewTopicInProject(pp) : undefined}
-            onAddPane={onAddProjectPane ? (type, subType) => onAddProjectPane(pp, type, subType) : undefined}
-            triggerTitle="Aggiungi al progetto"
-          />
+          <NewTabButton onNewTab={() => { onAddProjectPane?.(pp, 'browser'); }} triggerTitle={tr('sidebar.newInProject')} />
         );
       }}
       // Serve a disegnare l'anteprima con la cosa VERA, e quindi deve cercare
@@ -2550,7 +2551,7 @@ export function TopicTree({
 
         {filteredItems.length === 0 && (
           <div className="px-4 py-8 text-center text-compact text-app-text-muted">
-            {searchQuery ? 'No results' : 'No active items'}
+            {tr(searchQuery ? 'sidebar.noResults' : 'sidebar.empty')}
           </div>
         )}
 
@@ -2931,10 +2932,10 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
             size={ROW_ACTION_GLYPH}
             boxClassName={ROW_ACTION_BOX}
             onIdleClick={() => onCloseTerminal(s.id)}
-            idleTitle="Chiudi terminale"
-            idleAriaLabel={`Chiudi terminale ${s.name}`}
-            pendingTitle="Annulla chiusura"
-            pendingAriaLabel={`Annulla chiusura ${s.name}`}
+            idleTitle={tr('names.closeTerminal')}
+            idleAriaLabel={tr('names.closeTerminalNamed', { name: s.name })}
+            pendingTitle={tr('names.undoClose')}
+            pendingAriaLabel={tr('names.undoCloseNamed', { name: s.name })}
           />
         </span>
       )}
@@ -3003,8 +3004,6 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
 interface TouchProjectAddMenuProps {
   pp: string;
   allArchived: boolean;
-  // Note: claudeSkipPermissions state is owned inside PaneAddMenuItems via
-  // useClaudeSkipPermissions(); we don't thread it through here anymore.
   onNewTopicInProject?: (projectPath: string) => void;
   onAddProjectPane?: (projectPath: string, type: PaneType, subType?: string) => void;
   onArchiveProject?: (projectPath: string, archive: boolean) => Promise<boolean>;
@@ -3043,14 +3042,12 @@ function TouchProjectAddMenu({ pp, allArchived, onNewTopicInProject, onAddProjec
         <Plus size={14} />
       </button>
       <DropdownPortal open={open} anchorRef={overflowBtnRef} onClose={close}>
-        {/* Add-pane rows: same shared component as the desktop "+" menu so a
-            new pane type added to PANE_CONFIG appears here automatically. */}
-        <PaneAddMenuItems
-          scope="project"
-          onNewChat={onNewTopicInProject ? () => onNewTopicInProject(pp) : undefined}
-          onAddPane={onAddProjectPane ? (type, subType) => onAddProjectPane(pp, type, subType) : undefined}
-          onClose={close}
-        />
+        {onAddProjectPane && (
+          <button onClick={(e) => { e.stopPropagation(); onAddProjectPane(pp, 'browser'); close(); }} className={POPOVER_ITEM} data-testid="project-new-tab">
+            <Plus size={14} className="flex-shrink-0" />
+            <span className="flex-1 text-left">{tr('newTab.title')}</span>
+          </button>
+        )}
         {/* Divider before project-level actions — only when both halves render. */}
         {hasAddItems && hasProjectActions && <div className="h-px bg-app-border mx-2 my-1" />}
         {/* `POPOVER_ITEM`, non le sue classi ricopiate: erano la stessa stringa
@@ -3111,10 +3108,10 @@ function ProjectArchiveButton({ projectPath, allArchived, onArchive }: ProjectAr
       boxClassName={ROW_ACTION_BOX}
       onIdleClick={() => onArchive(projectPath, true)}
       onDoneClick={() => onArchive(projectPath, false)}
-      idleTitle="Archivia progetto"
-      idleAriaLabel={`Archivia progetto ${projectPath}`}
-      pendingTitle="Annulla archiviazione"
-      pendingAriaLabel={`Annulla archiviazione progetto ${projectPath}`}
+      idleTitle={tr('names.archiveProject')}
+      idleAriaLabel={tr('names.archiveProjectNamed', { name: projectPath })}
+      pendingTitle={tr('names.undoArchive')}
+      pendingAriaLabel={tr('names.undoArchiveNamed', { name: projectPath })}
       doneTitle={tr('sidebar.restoreProject')}
       doneAriaLabel={`${tr('sidebar.restoreProject')} ${projectPath}`}
     />
@@ -3159,6 +3156,7 @@ function ProjectRowActions({
   onNewTopicInProject?: (projectPath: string) => void;
   onAddProjectPane?: (projectPath: string, type: PaneType, subType?: string) => void;
 }) {
+  const tr = useT();
   const archiveStatus = usePendingActionStatus(allArchived ? null : `archive-project:${pp}`);
   const forgetStatus = usePendingActionStatus(onForgetClosed ? `forget-closed:${paneId}` : null);
   const status = archiveStatus ?? forgetStatus;
@@ -3181,12 +3179,7 @@ function ProjectRowActions({
           isExpanded && (
             /* Same canonical add-pane affordance as the top tab bar's "+" —
                single component, single rendering contract. */
-            <PaneAddMenu
-              scope="project"
-              onNewChat={onNewTopicInProject ? () => onNewTopicInProject(pp) : undefined}
-              onAddPane={onAddProjectPane ? (type, subType) => onAddProjectPane(pp, type, subType) : undefined}
-              triggerTitle="Add to project"
-            />
+            <NewTabButton onNewTab={() => { onAddProjectPane?.(pp, 'browser'); }} triggerTitle={tr('sidebar.newInProject')} />
           )
         )
       )}
@@ -3230,6 +3223,8 @@ interface BrowserSidebarItemProps {
   worktree?: WorktreeLabel | null;
   bc: BrowserContextInfo;
   itemName: string;
+  /** Never been anywhere: a «+», not a page's globe. */
+  isNewTab: boolean;
   depth: number;
   isFocused: boolean;
   isOpen: boolean;
@@ -3243,7 +3238,7 @@ interface BrowserSidebarItemProps {
   tab?: 'open' | 'closed';
 }
 
-function BrowserSidebarItem({ bc, itemName, depth, isFocused, isOpen, pinned, onOpenBrowser, onCloseBrowser, onTogglePin, onArchiveClosed, tab, worktree }: BrowserSidebarItemProps) {
+function BrowserSidebarItem({ bc, itemName, isNewTab, depth, isFocused, isOpen, pinned, onOpenBrowser, onCloseBrowser, onTogglePin, onArchiveClosed, tab, worktree }: BrowserSidebarItemProps) {
   const tr = useT();
   // v3 sidebar↔topbar sync: also check `close-tab:browser:<id>` so the
   // sidebar browser row shows the countdown when the close is initiated
@@ -3300,7 +3295,7 @@ function BrowserSidebarItem({ bc, itemName, depth, isFocused, isOpen, pinned, on
           contavano sull'assenza del gap — e non ci contano più, stanno fuori dal
           flusso. */}
       <span className={ROW_GLYPH_SLOT} data-row-glyph-slot="glyph">
-        <Globe size={ROW_GLYPH} className="opacity-60" />
+        {isNewTab ? <Plus size={ROW_GLYPH} className="opacity-60" /> : <Globe size={ROW_GLYPH} className="opacity-60" />}
       </span>
       <span data-row-name="browser" className="flex-1 truncate" title={bc.url}>
         {itemName}
@@ -3345,10 +3340,10 @@ function BrowserSidebarItem({ bc, itemName, depth, isFocused, isOpen, pinned, on
             // mouse); il GLIFO resta piccolo: il bersaglio cresce, il disegno no.
             boxClassName={ROW_ACTION_BOX}
             onIdleClick={() => onCloseBrowser(bc.id)}
-            idleTitle="Chiudi browser"
-            idleAriaLabel={`Chiudi browser ${itemName}`}
-            pendingTitle="Annulla chiusura"
-            pendingAriaLabel={`Annulla chiusura browser ${itemName}`}
+            idleTitle={tr('names.closeBrowser')}
+            idleAriaLabel={tr('names.closeBrowserNamed', { name: itemName })}
+            pendingTitle={tr('names.undoClose')}
+            pendingAriaLabel={tr('names.undoCloseBrowserNamed', { name: itemName })}
           />
         </span>
       )}

@@ -24,8 +24,8 @@ describe("leadingSleepMs", () => {
 describe("sleepLeftMs and formatTimeLeft", () => {
   test("what is left of the wait, rounded up to the second", () => {
     expect(sleepLeftMs("sleep 30; echo ok", 11_200)).toBe(18_800);
-    expect(formatTimeLeft(18_800)).toBe("19s");
-    expect(formatTimeLeft(125_000)).toBe("2m 05s");
+    expect(formatTimeLeft(18_800)).toBe("19 s");
+    expect(formatTimeLeft(125_000)).toBe("2 min 05 s");
   });
 
   test("a wait that is over, or none, leaves no countdown", () => {

@@ -111,7 +111,7 @@ test.describe.serial("La domanda porta l'immagine", () => {
       const toolCallId = `toolu_img_${size.name}`;
       const question = "Quale delle quattro proposte?";
       const options = PROPOSALS.map((p) => ({ label: p.label, image: join(MEDIA_DIR, p.file) }));
-      const questions = [{ question, header: "Design", images: [join(MEDIA_DIR, "overview.png")], options, multiSelect: false }];
+      const questions = [{ class: "decision", question, header: "Design", images: [join(MEDIA_DIR, "overview.png")], options, multiSelect: false }];
       await seedMessage(request, { sessionKey, role: "user", content: "scegli la grafica" });
       await seedMessage(request, {
         sessionKey,
