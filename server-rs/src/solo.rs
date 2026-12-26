@@ -1,8 +1,9 @@
 //! The server without Bun (`TOPICS_RUST_SOLO=1`).
 //!
 //! Whatever still asks Bun something, by proxy or by `Bun::call`, reaches a
-//! listener of this process that answers 501 and says so in the log: a route not
-//! ported is seen, never hidden. When nothing gets there any more, the port is done.
+//! listener of this process. A route of Bun still to port (`NOT_PORTED`) answers
+//! 501 and says so in the log: it is seen, never hidden. Anything else is the 404
+//! Bun gives a path nobody serves. When `NOT_PORTED` is empty, the port is done.
 
 use std::path::PathBuf;
 
@@ -35,7 +36,33 @@ pub async fn stand_in() -> Result<u16, Error> {
     Ok(port)
 }
 
+/// The routes Bun serves and this server does not yet: the whole gap, by name.
+const NOT_PORTED: [&str; 15] = [
+    "/api/all-boards/to-merge",
+    "/api/chat/askable-jobs",
+    "/api/close-states",
+    "/api/external-sessions",
+    "/api/history-prompts",
+    "/api/hub-live",
+    "/api/machine/heat",
+    "/api/machine/heat/choice",
+    "/api/machine/heat/resume",
+    "/api/mcp/gateway/settings",
+    "/api/plan/big-cards",
+    "/api/plan/forecast",
+    "/api/system/health",
+    "/api/tabs/resolve",
+    "/api/usage/consumption/tree",
+];
+
+/// Test-only routes of Bun, and the internal calls between the two processes.
+const NOT_PORTED_UNDER: [&str; 2] = ["/api/test/", "/__"];
+
 async fn not_ported(request: Request) -> Response {
+    let path = request.uri().path();
+    if !NOT_PORTED.contains(&path) && !NOT_PORTED_UNDER.iter().any(|p| path.starts_with(p)) {
+        return bun_not_found();
+    }
     let line = format!("{} {}", request.method(), request.uri().path());
     eprintln!("[solo] not ported: {line}");
     let body = json!({ "error": format!("not ported: {line}") }).to_string();
@@ -62,24 +89,6 @@ pub fn before_the_bundle(_app: &App, req: &Request) -> Option<Response> {
     head.insert(header::ACCESS_CONTROL_MAX_AGE, HeaderValue::from_static("86400"));
     head.insert(header::VARY, HeaderValue::from_static("Origin, Access-Control-Request-Headers"));
     Some(res)
-}
-
-/// Paths whose only method in Bun is ported: any other one is its 404, not a
-/// route still to port (`routes/heavy-slot.ts`).
-const POST_ONLY: [&str; 3] = ["/api/heavy-slot/acquire", "/api/heavy-slot/renew", "/api/heavy-slot/release"];
-
-/// A bundle file that is not there is not an unported route: Bun says 404.
-pub fn after_the_bundle(app: &App, req: &Request) -> Option<Response> {
-    let path = req.uri().path();
-    if POST_ONLY.contains(&path) && req.method() != Method::POST {
-        return Some(bun_not_found());
-    }
-    let bundled = path.starts_with("/assets/") || path.starts_with("/icons/");
-    let reading = req.method() == Method::GET || req.method() == Method::HEAD;
-    // Only plain names are looked up: anything else keeps its 501.
-    let plain = !path.contains(['%', '\\', '\0']) && path.split('/').all(|s| s != "..");
-    (bundled && reading && plain && !app.config.public_dir.join(path.trim_start_matches('/')).is_file())
-        .then(bun_not_found)
 }
 
 /// The 404 of Bun's last handler, header for header.

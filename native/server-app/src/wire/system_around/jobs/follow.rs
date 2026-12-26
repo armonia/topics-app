@@ -33,7 +33,7 @@ use crate::App;
 const NOT_WIRED_PROBE: &str = "not wired: server-native-agent::NativeAgent::probe_model";
 
 /// The keys of `activeStreams`: the sessions the route holds open.
-pub(super) fn route_sessions(app: &App) -> Vec<String> {
+pub(in crate::wire::system_around) fn route_sessions(app: &App) -> Vec<String> {
     let Some(ledger) = app.services.find::<Mutex<TurnLedger>>() else { return Vec::new() };
     let ledger = ledger.lock().unwrap_or_else(PoisonError::into_inner);
     let open = ledger.snapshot().open;

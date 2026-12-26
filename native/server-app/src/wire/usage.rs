@@ -163,7 +163,7 @@ fn sample_card_weights(app: &Arc<App>) {
     };
     let service = app.services.get::<SessionConsumptionService>();
     let before = own_cpu_ms();
-    if let Err(error) = sources.read(&app.ctx.db, &service) {
+    if let Err(error) = sources.read(&app.ctx.db, &service, None) {
         return eprintln!("[card-live-weight] sample failed: {error}");
     }
     let spent = own_cpu_ms().zip(before).map_or(0.0, |(after, before)| after - before);
@@ -391,7 +391,7 @@ async fn consumption(app: Option<Arc<App>>, ctx: Ctx) -> Response {
     let asked = tokio::task::spawn_blocking(move || {
         let sources = consumption::Sources::find(&app).map_err(Some)?;
         let service = app.services.get::<SessionConsumptionService>();
-        sources.read(&ctx.db, &service).map_err(|error| {
+        sources.read(&ctx.db, &service, None).map_err(|error| {
             eprintln!("[usage] {error}");
             None
         })
@@ -402,6 +402,17 @@ async fn consumption(app: Option<Arc<App>>, ctx: Ctx) -> Response {
         Ok(Err(None)) => failed("the consumption could not be read"),
         Err(error) => failed(error),
     }
+}
+
+/// The consumption as the load screen reads it: with what the paired machine
+/// says of the work sent to it. `Err` names what is missing or what failed.
+/// Blocking.
+pub(crate) fn consumption_with(app: &Arc<App>, remote: Option<&Value>) -> Result<Value, String> {
+    let sources = consumption::Sources::find(app).map_err(|missing| format!("not wired: {missing}"))?;
+    let service = app.services.get::<SessionConsumptionService>();
+    let remote = remote.map(|r| serde_json::from_value(r.clone())).transpose().map_err(|e| e.to_string())?;
+    let answer = sources.read(&app.ctx.db, &service, remote.as_ref())?;
+    serde_json::to_value(answer).map_err(|e| e.to_string())
 }
 
 /// The cards in flight, as the dispatcher's beat measured them: its instance.
