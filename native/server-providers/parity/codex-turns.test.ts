@@ -2,6 +2,8 @@
  * Whole turns: `CodexProvider` of Bun and of Rust drive the same fake `codex`
  * CLI, on two homes with the same content. Events, stored thread ids, forks and
  * the argv and prompt each process received must be equal.
+ *
+ * @covers RUSTSRV-01
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";

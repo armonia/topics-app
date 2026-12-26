@@ -4,6 +4,8 @@
  *
  *   cargo build --manifest-path native/server-chat-api/Cargo.toml
  *   bun test ./native/server-chat-api/sessions.parity.test.ts
+ *
+ * @covers RUSTSRV-01
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";

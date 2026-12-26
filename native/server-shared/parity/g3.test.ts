@@ -4,6 +4,8 @@
  * inputs, refusals first.
  *
  *   bun test ./parity/g3.test.ts
+ *
+ * @covers RUSTSRV-01
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";

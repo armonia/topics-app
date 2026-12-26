@@ -5,6 +5,8 @@
  *
  *   cargo build --manifest-path native/server-people/Cargo.toml --example parity_answer
  *   bun test ./native/server-people/tests/parity/people.parity.test.ts
+ *
+ * @covers RUSTSRV-01
  */
 import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
