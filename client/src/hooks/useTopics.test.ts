@@ -22,21 +22,23 @@ const listWith = (over: Partial<Topic>) =>
 const settle = () => new Promise((resolve) => { setTimeout(resolve, 0); });
 
 test('the boot reading that answers after a newer one does not undo it', async () => {
-  let seen: ReturnType<typeof useTopics> | undefined;
+  const renders: Array<ReturnType<typeof useTopics>> = [];
+  const keep = (value: ReturnType<typeof useTopics>) => { renders.push(value); };
+  const seen = () => renders[renders.length - 1]!;
   function Probe(): null {
-    seen = useTopics();
+    keep(useTopics());
     return null;
   }
   const h = mount(createElement(Probe));
-  void seen!.loadTopics();
+  void seen().loadTopics();
   expect(answers.length).toBe(2);
 
   answers[1]!(listWith({ adoptedBy: 's-mother' }));
   await settle();
-  expect(seen!.topics.kid?.adoptedBy).toBe('s-mother');
+  expect(seen().topics.kid?.adoptedBy).toBe('s-mother');
 
   answers[0]!(listWith({}));
   await settle();
-  expect(seen!.topics.kid?.adoptedBy).toBe('s-mother');
+  expect(seen().topics.kid?.adoptedBy).toBe('s-mother');
   h.unmount();
 });
