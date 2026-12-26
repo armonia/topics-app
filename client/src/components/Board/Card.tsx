@@ -85,6 +85,7 @@ import { OriginChipView } from './OriginChipView';
 import { ownerChip } from './ownerChip';
 import { useOwnerName } from '../../hooks/useOwnerName';
 import { channelChip } from './channelChip';
+import { CardChain } from './CardChain';
 import { ChannelChipView } from './ChannelChipView';
 import { STATUS_CHIP, STATUS_ICON } from '../../lib/statusVisual';
 import { SparkLoader } from '../Layout/StreamingIndicator';
@@ -1128,7 +1129,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   // Il legame, non la lista: il chip nasce da `blockedByTaskId` + il bloccante
   // risolto dal server, così vale anche quando il bloccante non è fra i task
   // fetchati (sottotask, altro progetto, archiviato).
-  const blockedChip = blockedByChip(task, tr);
+  const blockedChip = task.blockers?.length ? null : blockedByChip(task, tr);
   // «Riaperta»: la card ERA in Done e non c'è più. Il fatto vive sulla card
   // (l'API lo dice), non solo nel thread — dalla colonna si vedeva solo il buco.
   const reopened = reopenedChip(task, tr, locale);
@@ -1160,7 +1161,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   // dipendente che è un sottotask o sta in un altro progetto non è fra le card,
   // ma aspetta lo stesso. Le due frasi non condividono una parola: vedi il
   // blocco «i due versi dell'attesa» in lib/board.ts.
-  const waitingOnThis = waitingOnThisChip(task, tr);
+  const waitingOnThis = task.blocking?.length ? null : waitingOnThisChip(task, tr);
   const runInitiator = runInitiatorName(task);
   // WHOSE work the card is (the person, the board, an agent, a chat, a schedule): the same rule as the filter bar.
   const owner = ownerChip(task, tr, personName);
@@ -1754,6 +1755,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
       {compact && !titleOnly && task.status === 'review' && pending && (
         <CompactQuestion question={pending.question} options={replyOptions} busy={busy} onAnswer={answer} />
       )}
+      {!titleOnly && <CardChain task={task} onOpen={onOpen} />}
       {!compact && <CardSteps task={task} steps={children} onOpen={onOpen} />}
       {/* Description preview — plain text, clamped (the full markdown lives in
           the drawer). The update time closes the body — but on a REVIEW card the

@@ -555,7 +555,33 @@ export function priorityAwaitingAgent(task: { status: TaskStatus; priorityAuto: 
 }
 
 
+/** A card before or after this one in its dependency chain. */
+export interface ChainCard {
+  id: string;
+  text: string;
+  status: TaskStatus;
+  archived: boolean;
+  /** It no longer holds anybody back. */
+  done: boolean;
+}
+
+/** What a still card waits for. `work` only describes the bottom of a chain. */
+export interface CardWait {
+  kind: 'cards' | 'proposal' | 'time' | 'person' | 'work';
+  why?: string;
+  until?: string;
+  detail?: string;
+  cards?: { id: string; text: string }[];
+  /** The card at the bottom of the chain, with what it waits for itself. */
+  holding?: CardWait & { id: string; text: string };
+}
+
 export interface BoardTask extends CardWorkFields {
+  /** Every card this one comes after. */
+  blockers?: ChainCard[];
+  /** The cards that come after this one. */
+  blocking?: ChainCard[];
+  waitsOn?: CardWait;
   id: string;
   projectId: string;
   text: string;
@@ -957,6 +983,7 @@ export interface CreateTaskBody {
   topicsRouting?: boolean | null;
   /** Gate: don't dispatch until this root task is done. */
   blockedByTaskId?: string | null;
+  blockedByTaskIds?: string[];
   /** When blocked, hand the new agent the blocker's session context. */
   reuseBlockerContext?: boolean;
   /** "Mac only" at birth: the overflow dispatch never moves the card off this Mac. */
@@ -1016,6 +1043,8 @@ export interface UpdateTaskBody {
   autoMergeIntent?: 'board' | 'yes' | 'no' | 'ai_ask';
   /** Gate: don't dispatch until this root task is done; null clears it. */
   blockedByTaskId?: string | null;
+  /** The whole list of blockers; wins over `blockedByTaskId`. */
+  blockedByTaskIds?: string[];
   /** When blocked, hand the new agent the blocker's session context. */
   reuseBlockerContext?: boolean;
   /** Agent delivers a plan to approve before implementing. */

@@ -1,4 +1,5 @@
 import { AlertTriangle, Trash2, ArrowUpRight, ChevronRight, X, Bot, Check, ChevronDown, Copy, Globe, Lock, Maximize2, MessageSquare, Minimize2, MoreHorizontal, Plus, RotateCcw, ShieldCheck } from 'lucide-react';
+import { CardChain } from './CardChain';
 import { Spinner } from '../Shared/Spinner';
 import { type TaskSessionState, canOpenTaskSession, shouldExplainMissingSession } from '../../lib/taskSession';
 import { type BoardTask, type TaskStatus, type BoardProjectRef, STATUS_GLYPH_PX, STATUS_LABEL, TASK_STATUSES } from '../../lib/board';
@@ -176,6 +177,7 @@ export function IdentityCard({ blockedChip, blockerAnchorRef, blockerCandidates,
             entry in the header menu, which anchors to whichever opened it. */}
         {task && (
           <>
+            {onOpenTask && <CardChain task={task} onOpen={onOpenTask} />}
             {blockedChip && (
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                 <button
