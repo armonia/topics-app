@@ -16,7 +16,7 @@ set -euo pipefail
 PUSH=${VISUAL_PUSH:-"bash scripts/bot-push-main.sh"}
 accept_all=${ACCEPT_ALL:-false}
 
-export BOT_PUSH_WAIT_QUEUE=1 BOT_PUSH_BRANCH="$BASELINE_BRANCH" BOT_PUSH_WHAT="screen baselines"
+export BOT_PUSH_WAIT_QUEUE=1 BOT_PUSH_BRANCH="$BASELINE_BRANCH" BOT_PUSH_WHAT="baseline refresh"
 export BOT_PUSH_BODY="Screens redrawn on main after a merge, through the merge queue because it was busy. Only the refresh bot may commit them."
 # A tick waits less than the schedule's period and the next one resumes. The guard is
 # the queue's own check timeout: a healthy PR waiting for a build slot has no
