@@ -2,12 +2,27 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
-## 2.5.169 — 2026-12-25
+## 2.5.170 — 2026-12-26
+
+### Sotto il cofano
+- Video aperti fermi, muti e col primo fotogramma visibile (card 1aa95101) (#5677)
+
+## 2.5.169 — 2026-12-26
+
+### Correzioni
+- **board** · a redelivery replaces the CI shot of the earlier commit (#5687)
+- **usage** · Topics' own processes are never billed to one chat (#5714)
 
 ### Sotto il cofano
 - claude/card-a1ba7998-c9d4-p2uu3j (card a1ba7998) (#5686)
 - claude/card-8753d737-c471-m55mtq (card 8753d737) (#5683)
 - claude/card-3f3fe5c6-ea7d-5uzwpq (card 3f3fe5c6) (#5685)
+- claude/card-73f4b264-898f-71dj6b (card 73f4b264) (#5692)
+- claude/card-2ecdc1d6-0459 (card 2ecdc1d6) (#5695)
+- claude/card-c205c23c-bd16-rw7oy0 (card c205c23c) (#5694)
+- claude/card-a2ac8c24-212a-8xwcwr (card a2ac8c24) (#5701)
+- claude/card-a4232e9f-6d71-oaeqct (card a4232e9f) (#5703)
+- claude/card-670c3e54-b44e-h451io (card 670c3e54) (#5684)
 
 ## 2.5.168 — 2026-12-25
 

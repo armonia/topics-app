@@ -30,6 +30,10 @@
  * (`FormPanelFrame`), on the same `Menu` primitive.
  */
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { ErrorBoundary } from '../Shared/ErrorBoundary';
+import { useT } from '@/hooks/useT';
+import { onBeforeBundleReload } from '@/lib/devBundleReload';
+import { Dialog } from '../Shared/Dialog';
 import { closeAllPopovers, closePopoversAround } from '@/lib/popoverRegistry';
 import {
   HOME_ANCHOR_ATTR, HOME_ANCHOR_FOCUSED_ATTR, OPEN_HOME_EVENT, OPEN_MODEL_SELECTOR_EVENT, isPanelHome,
@@ -78,6 +82,7 @@ function onScreen(r: DOMRect): boolean {
 }
 
 export function HomePanelHost() {
+  const tr = useT();
   const [request, setRequest] = useState<HomeRequest | null>(null);
   const close = useCallback(() => setRequest(null), []);
 
@@ -123,11 +128,36 @@ export function HomePanelHost() {
     return () => window.removeEventListener(OPEN_HOME_EVENT, onRequest);
   }, []);
 
+  // A reload asked while a panel is up (its «Ricarica») comes back with it
+  // open: `useOpenHomeFromUrl` reads the parameter.
+  const home = request?.home;
+  useEffect(() => {
+    if (!home) return;
+    return onBeforeBundleReload(() => {
+      const url = new URL(window.location.href);
+      url.searchParams.set('home', home);
+      window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+    });
+  }, [home]);
+
   if (!request) return null;
+  // ITS OWN NET, like the other panels: without it a panel whose chunk did not
+  // load went up to the app's boundary and took the sidebar with it. The box is
+  // the shared dialog: the panel's own frame may be what failed to load.
   return (
-    <Suspense fallback={null}>
-      <HomePanel key={request.n} request={request} onClose={close} />
-    </Suspense>
+    <ErrorBoundary
+      key={request.n}
+      fallbackMessageKey="crash.settings"
+      frame={(fallback) => (
+        // The mail rules' words load with their own section, which may be what is missing.
+        <Dialog title={tr(request.home === 'mailRules' ? 'crash.settings' : `home.${request.home}`)} onClose={close} testId="home-panel-failed">
+          {fallback}
+        </Dialog>
+      )}
+    >
+      <Suspense fallback={null}>
+        <HomePanel request={request} onClose={close} />
+      </Suspense>
+    </ErrorBoundary>
   );
 }
-
