@@ -138,8 +138,8 @@ vuota SHALL costare zero.
 - **THEN** il segnaposto SHALL dire che l'immagine è già stata vista e che valgono
   le conclusioni scritte, senza invitare a rileggerla; un'immagine caduta prima di
   essere mandata al modello SHALL dirsi «non mostrata» e non contare
-- **AND** la stessa immagine (stesso contenuto) SHALL potersi aprire tre volte
-  nella stessa chat: la quarta lettura SHALL essere rifiutata con una riga che
+- **AND** la stessa immagine (stesso contenuto) SHALL potersi aprire otto volte
+  nella stessa chat (le chat sane arrivano lì): la nona lettura SHALL essere rifiutata con una riga che
   dice di concludere. Un file riscritto è un'immagine nuova
 
 ### Requirement: RT-04 — La storia si ricostruisce dal database, e si RIPARA senza inventare risposte
