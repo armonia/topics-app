@@ -2211,6 +2211,7 @@
     "cpuCeilingPct": "number",
     "criticalMemGB": "number",
     "leaseTtlMs": "number",
+    "loadCeilingPerCore": "number",
     "maxRunMs": "number",
     "maxSlots": "number",
     "memFloorGB": "number",

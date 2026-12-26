@@ -78,10 +78,12 @@ describe("turn host, the line of heavy commands", () => {
       expect(s.broker.status().waiting[0]!.label).toBe(`sleep 1; ${HEAVY}`);
       await new Promise((r) => setTimeout(r, 700));
       expect(started(h)).toBe(false);
+      // Past one second in line, the result says so.
+      await new Promise((r) => setTimeout(r, 500));
       s.broker.release(other.id);
       await h.until(() => started(h));
       expect(s.broker.status().held).toMatchObject([{ label: `sleep 1; ${HEAVY}`, pid: h.child.pid }]);
-      expect((await finish(h))[0]!.r).toBe("ran");
+      expect((await finish(h))[0]!.r).toMatch(/^\[heavy commands queue: waited \d+s \(1 heavy commands already running\), then got its place\]\nran$/);
       expect(s.broker.status().held).toHaveLength(0);
     } finally { h.close(); s.server.stop(true); }
   }, 40_000);
@@ -118,7 +120,8 @@ describe("turn host, the line of heavy commands", () => {
     const s = line();
     s.broker.request({ label: "another session", pid: 1 });
     try {
-      expect((await finish(start("heavy-one", s.url, { TOPICS_HEAVY_MAX_WAIT_MS: "1000" })))[0]!.r).toBe("ran");
+      const late = (await finish(start("heavy-one", s.url, { TOPICS_HEAVY_MAX_WAIT_MS: "1000" })))[0]!.r;
+      expect(late).toMatch(/^\[heavy commands queue: waited \d+s \(1 heavy commands already running\), gave up and ran without a place\]\nran$/);
       expect(s.broker.status().waiting).toHaveLength(0);
     } finally { s.server.stop(true); }
   }, 60_000);

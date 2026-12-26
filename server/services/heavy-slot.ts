@@ -13,8 +13,8 @@
  * admitted when a slot is free AND the pressure reader says there is room.
  *
  * PROGRESS IS GUARANTEED, NOT IMMEDIATE. With nothing held, the first request
- * still waits when memory is critically low or CPU is already past the
- * ceiling (an external load, not just our own holders, can push it there),
+ * still waits when memory is critically low, or CPU or load is already past its
+ * ceiling (an external load, not just our own holders, can push them there),
  * and the client gives up waiting after a deadline (fail-open, see
  * `scripts/heavy-slot.ts`): a queue that can block work forever is worse than
  * no queue, but one that always lets the first one through at any load is no
@@ -46,8 +46,10 @@ export interface HeavySlotConfig {
   warmupMs: number;
   /** Even the first holder waits below this (the machine is swapping). */
   criticalMemGB: number;
-  /** Nobody is admitted above this machine-wide CPU percentage; the load per core counts as one. */
+  /** Nobody is admitted above this machine-wide CPU percentage. */
   cpuCeilingPct: number;
+  /** Nobody is admitted above this 1-minute load per core. */
+  loadCeilingPerCore: number;
   /** A lease WITHOUT a pid not renewed for this long is gone (one with a pid lives while the pid does). */
   leaseTtlMs: number;
   /** A lease older than this is gone whatever it says. */
@@ -69,6 +71,10 @@ export const HEAVY_SLOT_DEFAULTS: HeavySlotConfig = {
   checkCostGB: 4,
   warmupMs: 90_000,
   cpuCeilingPct: 85,
+  // Load is not a percentage: it counts every runnable process, so the agents alone keep it at 1.3-1.7 per core
+  // with a third of the CPU free (measured 26/12, 16-20 on 12 cores). At 0.85 nobody got in and every command
+  // waited out its deadline. Same value as `LOAD_CEILING_PER_CORE` of the review checks.
+  loadCeilingPerCore: 2,
   leaseTtlMs: 90_000,
   maxRunMs: 60 * 60_000,
   waiterTtlMs: 45_000,
@@ -81,10 +87,10 @@ export interface HeavySlotDeps {
 }
 
 interface Lease { id: string; label: string; pid: number | null; since: number; renewed: number }
-interface Waiter { id: string; label: string; pid: number | null; since: number; polled: number }
+interface Waiter { id: string; label: string; pid: number | null; since: number; polled: number; reason?: string }
 
 export type HeavySlotAnswer =
-  | { state: "granted"; id: string; waitedMs: number }
+  | { state: "granted"; id: string; waitedMs: number; reason?: string }
   | { state: "waiting"; id: string; position: number; reason: string };
 
 export function admits(held: number, p: HeavyPressure, cfg: HeavySlotConfig, warming = 0): { ok: boolean; reason: string } {
@@ -98,7 +104,7 @@ export function admits(held: number, p: HeavyPressure, cfg: HeavySlotConfig, war
     return { ok: false, reason: `cpu busy (${Math.round(p.cpuPct)}%)` };
   }
   // A queue of processes does not show in the CPU percentage, which stops at 100: the load does.
-  if (p.loadPerCore != null && p.loadPerCore * 100 > cfg.cpuCeilingPct) {
+  if (p.loadPerCore != null && p.loadPerCore > cfg.loadCeilingPerCore) {
     return { ok: false, reason: `load high (${p.loadPerCore.toFixed(1)} per core)` };
   }
   if (held === 0) return { ok: true, reason: "idle" };
@@ -127,7 +133,7 @@ export function createHeavySlotBroker(deps: HeavySlotDeps, overrides: Partial<He
   const held = new Map<string, Lease>();
   const line: Waiter[] = [];
   // Waiters admitted by someone else's drain, read once by their next poll.
-  const granted = new Map<string, number>();
+  const granted = new Map<string, { waitedMs: number; reason?: string }>();
   let seq = 0;
 
   function warming(): number {
@@ -159,7 +165,7 @@ export function createHeavySlotBroker(deps: HeavySlotDeps, overrides: Partial<He
       const w = line.shift()!;
       const t = deps.now();
       held.set(w.id, { id: w.id, label: w.label, pid: w.pid, since: t, renewed: t });
-      granted.set(w.id, t - w.since);
+      granted.set(w.id, { waitedMs: t - w.since, ...(w.reason && { reason: w.reason }) });
     }
   }
 
@@ -168,11 +174,11 @@ export function createHeavySlotBroker(deps: HeavySlotDeps, overrides: Partial<He
       reap();
       const t = deps.now();
       if (id && granted.has(id)) {
-        const waitedMs = granted.get(id)!;
+        const admitted = granted.get(id)!;
         granted.delete(id);
         const l = held.get(id);
         if (l) l.renewed = t;
-        return { state: "granted", id, waitedMs };
+        return { state: "granted", id, ...admitted };
       }
       if (id && held.has(id)) {
         held.get(id)!.renewed = t;
@@ -186,13 +192,16 @@ export function createHeavySlotBroker(deps: HeavySlotDeps, overrides: Partial<He
       w.polled = t;
       drain();
       if (granted.has(w.id)) {
-        const waitedMs = granted.get(w.id)!;
+        const admitted = granted.get(w.id)!;
         granted.delete(w.id);
-        return { state: "granted", id: w.id, waitedMs };
+        return { state: "granted", id: w.id, ...admitted };
       }
       const position = line.indexOf(w) + 1;
       const head = admits(held.size, deps.pressure(), cfg, warming());
-      return { state: "waiting", id: w.id, position, reason: position > 1 ? `${position - 1} ahead in line` : head.reason };
+      const ahead = `${position - 1} ahead in line`;
+      // Behind others, what holds the head is the real cause of the wait.
+      w.reason = position === 1 ? head.reason : head.ok ? ahead : `${ahead} (${head.reason})`;
+      return { state: "waiting", id: w.id, position, reason: w.reason };
     },
     renew(id) {
       const l = held.get(id);
