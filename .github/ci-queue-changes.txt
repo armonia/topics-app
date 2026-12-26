@@ -218,3 +218,6 @@ push: gates step Access gate in Rust, on the truth table of the Bun gate runs di
 # The route latency budget is judged against the base commit, measured in the same job, instead of a recorded number.
 merge_group: gates step Route latency budget changed
 push: gates step Route latency budget changed
+# The disk scanner crate is tested on each native runner: APFS clones only show on macOS, the listing by file id only on Windows (SYSTEM-DISK-10).
+merge_group: tauri step Disk scanner tests runs differently
+push: tauri step Disk scanner tests runs differently

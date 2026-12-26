@@ -1,6 +1,7 @@
 import '../../lib/i18n-settings-words';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
+import { Button, RowButton } from '@/ui/primitives/Button';
 import { useT } from '../../hooks/useT';
 import { diskApi } from '../../lib/apiDisk';
 import { formatSize } from '../Browser/downloadsModel';
@@ -12,7 +13,8 @@ const IDLE_POLL_MS = 30_000;
 
 const size = (bytes: number) => formatSize(bytes) ?? '';
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' });
-const BUTTON = 'rounded-md border border-app-border px-2.5 py-1 text-compact text-app-text transition-opacity hover:opacity-80 disabled:opacity-40 coarse:min-h-11 coarse:px-3';
+/** A finger needs the 44px a compact control does not have. */
+const TOUCH = 'coarse:min-h-11 coarse:px-3';
 
 /**
  * DISK SPACE: for each machine and disk, what takes the space, down to the
@@ -61,16 +63,17 @@ export function DiskSection() {
       {machines.length > 1 && (
         <div className="flex flex-wrap gap-1.5">
           {machines.map((m) => (
-            <button
+            <Button
               key={m.id}
-              type="button"
-              data-testid="disk-machine"
-              aria-pressed={(peer?.machineId ?? 'local') === m.id}
+              size="compact"
+              variant={(peer?.machineId ?? 'local') === m.id ? 'primary' : 'outline'}
+              pressed={(peer?.machineId ?? 'local') === m.id}
+              testId="disk-machine"
+              className={TOUCH}
               onClick={() => setMachine(m.id)}
-              className={`${BUTTON} ${(peer?.machineId ?? 'local') === m.id ? 'bg-app-hover font-medium' : ''}`}
             >
               {m.name}
-            </button>
+            </Button>
           ))}
         </div>
       )}
@@ -84,9 +87,9 @@ export function DiskSection() {
               {map.measuredAt ? t('disk.measuredAt', { when: when(map.measuredAt) }) : t('disk.neverMeasured')}
             </span>
             {!peer && (
-              <button type="button" data-testid="disk-measure" className={BUTTON} disabled={busy} onClick={() => { void load(diskApi.measure); }}>
+              <Button size="compact" variant="outline" testId="disk-measure" className={TOUCH} onClick={busy ? false : () => { void load(diskApi.measure); }}>
                 {state.measuring || map.measuring ? t('disk.measuring') : t('disk.measure')}
-              </button>
+              </Button>
             )}
           </div>
           {!map.scanner && <p className="text-compact text-app-text-muted">{t('disk.noScanner')}</p>}
@@ -145,19 +148,16 @@ function Row({ label, bytes, total, note, unmeasured, testId, id, children }: {
         <span className="min-w-0 flex-1 break-all text-compact text-app-text">{label}</span>
         <span className="flex-shrink-0 text-compact tabular-nums text-app-text">{bytes === null ? t('disk.unreadable') : size(bytes)}</span>
       </span>
-      <span className="ml-[18px] block h-1.5 overflow-hidden rounded-full bg-app-hover" aria-hidden="true">
-        <span
-          className={`block h-full rounded-full ${unmeasured ? 'bg-app-text-muted/50' : 'bg-primary'}`}
-          style={{ width: `${share}%`, ...(unmeasured && { backgroundImage: 'repeating-linear-gradient(45deg, transparent 0 3px, rgb(127 127 127 / 0.6) 3px 6px)' }) }}
-        />
+      <span className="ml-4.5 block h-1.5 overflow-hidden rounded-full bg-app-hover" aria-hidden="true">
+        <span className={`block h-full rounded-full ${unmeasured ? 'bg-app-text-muted/50' : 'bg-primary'}`} style={{ width: `${share}%` }} />
       </span>
-      {note && <span className="ml-[18px] text-mini break-words text-app-text-muted">{note}</span>}
+      {note && <span className="ml-4.5 text-mini break-words text-app-text-muted">{note}</span>}
     </span>
   );
   return (
     <li data-testid={testId} data-use={id}>
       {opens
-        ? <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="w-full rounded-md py-1 text-left hover:bg-app-hover coarse:min-h-11">{head}</button>
+        ? <RowButton aria-expanded={open} onClick={() => setOpen(!open)} className="rounded-md py-1">{head}</RowButton>
         : <div className="py-1">{head}</div>}
       {open && <ul className="ml-3 space-y-0.5 border-l border-app-border pl-2">{children}</ul>}
     </li>
@@ -241,9 +241,9 @@ function Clearable({ entries, busy, failed, onClear }: { entries: DiskEntry[]; b
               </span>
             </span>
             {e.command && !e.shownOnly && (
-              <button type="button" data-testid="disk-entry-clear" className={BUTTON} disabled={busy} title={e.command} onClick={() => onClear(e.id)}>
+              <Button size="compact" variant="outline" testId="disk-entry-clear" className={TOUCH} title={busy ? undefined : e.command} onClick={busy ? false : () => onClear(e.id)}>
                 {t('disk.clear')}
-              </button>
+              </Button>
             )}
           </li>
         ))}
