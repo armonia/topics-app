@@ -387,6 +387,8 @@ fn parity(names: &str) {
         .status();
     match run {
         Ok(status) => assert!(status.success(), "parity of «{names}»"),
+        // The job that measures parity says so: there a skip would read as green.
+        Err(error) if std::env::var("TOPICS_PARITY_REQUIRED").is_ok_and(|on| on == "1") => panic!("parity needs bun: {error}"),
         Err(error) => eprintln!("parity skipped, no bun: {error}"),
     }
 }
