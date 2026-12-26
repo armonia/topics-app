@@ -1083,14 +1083,15 @@ fn the_summary_survives_a_failed_measure() {
 
 // ---- Bun and Rust on the same inputs ----
 
-/// The part of `parity.cleanup.test.ts` whose names match, with the driver of this
-/// very build. Skipped without Bun.
+/// The part of `parity.cleanup.test.ts` or `parity.rounds.test.ts` whose names
+/// match, with the driver of this very build. Skipped without Bun.
 fn parity(names: &str) {
+    let file = if names.starts_with("rounds:") { "rounds" } else { "cleanup" };
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     // Git must not climb from the disk of the build into this very checkout.
     let temp = env!("CARGO_TARGET_TMPDIR");
     let run = Command::new("bun")
-        .args(["test", "./native/server-worktrees/parity.cleanup.test.ts", "-t", names])
+        .args(["test", &format!("./native/server-worktrees/parity.{file}.test.ts"), "-t", names])
         .env("TOPICS_WORKTREES_DRIVER", env!("CARGO_BIN_EXE_driver_worktrees"))
         .envs(["TMPDIR", "TEMP", "TMP", "GIT_CEILING_DIRECTORIES"].map(|name| (name, temp)))
         .current_dir(repo)

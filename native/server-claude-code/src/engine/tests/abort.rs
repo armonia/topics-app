@@ -396,6 +396,8 @@ async fn a_pending_send_is_read_off_the_queue() {
     lock(&h.broker.0).spawn_delay_ms = 100;
     let (a, b) = (Tape::new(), Tape::new());
     let first = h.send("p", "one", &a);
+    // Two spawned sends queue in either order: the second starts once the first is in.
+    until("the first send queued", || h.p.has_pending_send("p")).await;
     let second = h.send("p", "two", &b);
     pause(30).await;
     assert!(h.p.has_pending_send("p"));
