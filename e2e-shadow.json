@@ -2,54 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "popup-opener-keeps-opener.spec.ts",
-      "title": "window.close() in the popup closes it",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: page.click: Target page, context or browser has been closed\nCall log:\n  - waiting for locator('#close')\n    - locator resolved to <button id=\"close\" type=\"button\">Close this window</button>\n  - attempting click action\n    - waiting for element to be visible, enabled and stable\n    - element is visible, enabled and stable\n    - scrolling into view if needed\n    - done scrolling\n    - performing click action",
-      "sha": "b6ae0f2774a3f3bf74b7f654342f410a1b0c1bf4",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51353410508",
-      "shard": "7",
-      "at": "2026-12-23T14:35:40.689Z"
-    },
-    {
-      "file": "hub-off.spec.ts",
-      "title": "desktop, hub up and then down: the sidebar stays the same, no console error",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(received).toEqual(expected) // deep equality\n\n- Expected  - 1\n+ Received  + 4\n\n- Array []\n+ Array [\n+   \"request http://localhost:13911/api/hub/contesto\",\n+   \"request http://localhost:13911/api/hub/hub-config\",\n+ ]",
-      "sha": "b6ae0f2774a3f3bf74b7f654342f410a1b0c1bf4",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51353410508",
-      "shard": "3",
-      "at": "2026-12-23T14:36:53.890Z"
-    },
-    {
-      "file": "sidebar-tab-states.spec.ts",
-      "title": "a closed row shows no command at rest and the archive glyph with Shift",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"27d94cc2-38ea-4382-9b94-70f09adfa332\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1798036221979\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
-      "sha": "b6ae0f2774a3f3bf74b7f654342f410a1b0c1bf4",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51353410508",
-      "shard": "3",
-      "at": "2026-12-23T14:36:53.890Z"
-    },
-    {
-      "file": "sheet-finger-follow.spec.ts",
-      "title": "SHEET-02: al rilascio decide il gesto, e una corsa breve e LENTA non chiude niente",
-      "project": "chromium-touch",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "TimeoutError: locator.tap: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('profile-home-tools').getByTestId('sidebar-topics-menu')\n    - locator resolved to <button type=\"button\" data-testid=\"sidebar-topics-menu\" class=\"inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 h-7 gap-1.5 rounded-lg px-2.5 text-prose font-medium text-app-text-secondary hover:bg-black/[0.05] hover:text-app-text dark:hover:bg-white/[0.08] min-h-11 -ml-2\">…</button>\n  - attempting tap action\n …",
-      "sha": "b6ae0f2774a3f3bf74b7f654342f410a1b0c1bf4",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51353410508",
-      "shard": "1",
-      "at": "2026-12-23T14:28:45.168Z"
-    },
-    {
       "file": "board-recapture-preview.spec.ts",
       "title": "RECAPTURE-02: niente da avviare → nessuna foto finta, una nota col motivo",
       "project": "chromium",
@@ -24000,6 +23952,54 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/51980916922",
       "shard": "6",
       "at": "2026-12-26T17:47:54.265Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "07f46fa924d6fbc6abf046008b9635ebc560b1dc",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51982795367",
+      "shard": "4",
+      "at": "2026-12-26T18:29:51.254Z"
+    },
+    {
+      "file": "browser-nothing-over-the-page.spec.ts",
+      "title": "la pane streaming: niente steso sopra la pagina, e i due commutatori nel foglio",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: qualcosa è piantato sopra la pagina della pane streaming — sopra la pagina: browser-page-opening (absolute, 512x760 @ 769,40)\n\nexpect(received).toEqual(expected) // deep equality\n\n- Expected  -  1\n+ Received  + 12\n\n- Array []\n+ Array [\n+   Object {\n+     \"position\": \"absolute\",\n+     \"rect\": Object {\n+       \"height\": 760,\n+       \"width\": 512,\n+       \"x\": 769,\n+       \"y\": 40,\n+     },\n+     \"what\": \"browser-page-opening\",\n+   },\n+ ]",
+      "sha": "07f46fa924d6fbc6abf046008b9635ebc560b1dc",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51982795367",
+      "shard": "4",
+      "at": "2026-12-26T18:29:51.254Z"
+    },
+    {
+      "file": "topics-archive-boot.spec.ts",
+      "title": "ARCHIVE-BOOT-01: an archived topic leaves the boot list and the live cache; «Mostra archiviati» brings it back and reopening restores it",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).not.toContain(expected) // indexOf\n\nExpected substring: not \"94f19f9a-99da-4213-99be-77db6ba1c306\"\nReceived string:        \"{\\\"95e86cb5-d861-4340-a572-88c0790f5eac\\\":{\\\"id\\\":\\\"95e86cb5-d861-4340-a572-88c0790f5eac\\\",\\\"name\\\":\\\"Web Search Test\\\",\\\"slug\\\":\\\"web-search-test\\\",\\\"parentId\\\":null,\\\"links\\\":[],\\\"sessionKey\\\":\\\"topic:95e86cb5\\\",\\\"color\\\":\\\"#5865f2\\\",\\\"icon\\\":\\\"MessageSquare\\\",\\\"createdAt\\\":\\\"2026-12-26T17:56:23.453Z\\\",\\\"updatedAt\\\":\\\"2026-12-26T17:56:23.453Z\\\",\\\"archived\\\":false,\\\"sortOrder\\\":0,\\\"autonomyLevel\\\":\\\"auto-apply\\\"},\\\"ac074791-ac6e-4805-a78c-b13faaa5…",
+      "sha": "07f46fa924d6fbc6abf046008b9635ebc560b1dc",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51982795367",
+      "shard": "3",
+      "at": "2026-12-26T18:17:03.679Z"
+    },
+    {
+      "file": "agents-navigation.spec.ts",
+      "title": "permessi agenti e registro dei fermati (AGENTS-05)",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TypeError: Cannot read properties of null (reading 'x')",
+      "sha": "07f46fa924d6fbc6abf046008b9635ebc560b1dc",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51982795367",
+      "shard": "6",
+      "at": "2026-12-26T18:27:29.804Z"
     }
   ]
 }
