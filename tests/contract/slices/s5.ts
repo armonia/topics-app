@@ -12,8 +12,8 @@
  *   environment, which `target.ts` fixes for the whole run. Only the pass-through
  *   of those two entries is recorded;
  * - the 503 of the roster warming up after a boot: a window of a few hundred ms;
- * - `spawn` on the Topics engine (the default runtime), on a paired node or in a
- *   worktree: it calls a model or another machine. Only the CLI runtime runs;
+ * - `spawn` on the Topics engine (the default runtime) or on a paired node: it
+ *   calls a model or another machine. Only the CLI runtime runs;
  * - the 400 "bad id" of a live terminal (an id that is not valid percent
  *   encoding): `runner.ts` decodes the path to name the route and throws on it.
  *   Common change needed: fall back to the raw path there;
@@ -219,5 +219,13 @@ export function cases(target: Target, repo: string): Case[] {
     get("environment of no chat", () => `/api/topics/${unknown}/environment`),
 
     ask({ name: "delete the last terminal", method: "DELETE", path: session("one") }),
+
+    // A child in a worktree of its own (WORKTREE-14). The generated names make the answer a shape.
+    post("isolated spawn from a folder of no project", () => `${parent}/spawn`, () => ({ prompt: "nothing", cwd: repo, runtime: "claude-code", isolation: "worktree" }), { headers: auth }),
+    post("register the project", () => "/api/projects", () => ({ name: "contract", path: repo }), { match: "shape" }),
+    post("isolated spawn", () => `${parent}/spawn`, () => ({ prompt: "Say nothing.", name: "isolated child", cwd: repo, runtime: "claude-code", isolation: "worktree" }), {
+      headers: auth, match: "shape", keep: (b) => { if (b.cwd === repo || !b.branch) throw new Error(`not isolated: ${b.cwd} ${b.branch}`); kept.isolated = b.agentId; },
+    }),
+    post("stop the isolated child", agent("stop", () => id("isolated")), () => ({}), { headers: auth, match: "shape" }),
   ];
 }

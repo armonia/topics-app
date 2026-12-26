@@ -41,5 +41,7 @@ for (const id of wanted) {
   failed += ko;
   const note = run.signal ? `  (stopped: ${run.signal})` : ok + ko === 0 ? "  (did not run)" : skipped ? `  (${skipped} skipped)` : "";
   console.log(`${id.padEnd(12)} ${String(ok).padStart(4)} / ${String(ok + ko).padEnd(4)}${note}`);
+  // A red that does not come back on its own can only be read here.
+  if (ko) console.log(output.trimEnd().split("\n").filter((line) => !line.startsWith("(pass)")).slice(-80).join("\n"));
 }
 console.log(`${"total".padEnd(12)} ${String(passed).padStart(4)} / ${passed + failed}`);
