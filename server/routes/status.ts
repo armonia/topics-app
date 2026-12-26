@@ -14,10 +14,10 @@ import { nativeFileTreeSnapshot } from "../lib/native-file-tree";
 import { unknownPricedModels } from "../usage/pricing";
 import { getProvider } from "../providers";
 import { detectAgents } from "../lib/detect-agents";
+import { rustFrontAnswer } from "../lib/rust-front";
 import { computePresenceCounts } from "../services/profile-stats";
 import { countBusyAgentTerminals, getPtyBridgeRuntimeStatus } from "./terminal";
-import { getRustFrontState } from "../lib/rust-front";
-import { inspectHealth, ProbeTimeoutError, type HealthProbe, type HealthReading, type HealthSubsystemId } from "../../shared/system-health";
+import { inspectHealth, ProbeTimeoutError, type HealthProbes, type HealthReading } from "../../shared/system-health";
 import { registeredFleetSocketPath } from "../lib/fleet-usage";
 import { fileWatcherLastError, watchedProjectPaths } from "../file-watcher";
 import { browserEngineIsRunning, browserEngineLastLaunchFailure } from "../browser-engine-registry";
@@ -29,6 +29,7 @@ import { createScreenDataRoute, createScreenSessionsRoute } from "./screen";
 import { SCREEN_DATA_PATH, SCREEN_SESSIONS_PATH } from "../lib/screen-scope";
 import { createCpuBusyReader } from "../lib/cpu-busy";
 import { createStaleCache } from "../lib/stale-cache";
+import { rustFrontHealth } from "../lib/rust-front";
 
 /** One reader per process: its delta spans the primary's heartbeat probes. */
 const readNodeCpuBusy = createCpuBusyReader();
@@ -159,7 +160,7 @@ export function createStatusRouter(ctx: AppContext): RouteHandler {
     return claudeLogin.source;
   };
 
-  const healthProbes: Record<HealthSubsystemId, HealthProbe> = {
+  const healthProbes: HealthProbes = {
     server: () => ({ state: "ok", reason: "ready", params: { seconds: Math.floor((Date.now() - SERVER_START_TIME) / 1000) } }),
     "pty-bridge": () => {
       const socket = ptyBridgeHealthSocketOverride ?? registeredFleetSocketPath("pty-bridge");
@@ -233,10 +234,16 @@ export function createStatusRouter(ctx: AppContext): RouteHandler {
   if (typeof backgroundCheckTimer.unref === "function") backgroundCheckTimer.unref();
   runBackgroundChecks();
 
+  const probesNow = (): HealthProbes => {
+    const row = db.prepare("SELECT value FROM ui_state WHERE key = ?").get("settings") as { value?: string } | null;
+    const front = rustFrontHealth(process.env, row?.value);
+    return front ? { ...healthProbes, "rust-front": () => front } : healthProbes;
+  };
+
   return async function statusRouter(_req: Request, _url: URL, pathname: string, method: string): Promise<Response | null> {
 
     if (method === "GET" && pathname === "/api/system/health") {
-      return json({ checkedAt: new Date().toISOString(), subsystems: await inspectHealth(healthProbes) });
+      return json({ checkedAt: new Date().toISOString(), subsystems: await inspectHealth(probesNow()) });
     }
 
     // Runtime app version — read fresh from package.json (mtime-cached). The
@@ -396,7 +403,7 @@ export function createStatusRouter(ctx: AppContext): RouteHandler {
           // tariffato.
           unpricedModels: unknownPricedModels(),
           ptyBridge: getPtyBridgeRuntimeStatus(),
-          rustFront: getRustFrontState(),
+          rustFront: rustFrontAnswer(),
         },
         cpu: {
           cores,

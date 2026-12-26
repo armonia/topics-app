@@ -159,15 +159,21 @@ describe("the setting is on and the front does not stay up", () => {
       env: { TOPICS_RUST_FRONT: "1", TOPICS_RUST_FRONT_BIN: fake, FAKE_FRONT_MODE: mode, TOPICS_TUNNEL_PORT: String(tunnel), TOPICS_TUNNEL_HTTP_PORT: String(tunnelHttp) },
     });
     try {
+      // The panel says who answers, not what the switch asks for.
+      const why = mode === "silent" ? "notStarted" : "gaveUp";
+      await until(`the status says ${why}`, async () => (await call(target, "/api/system/status")).server.rustFront === why);
       // A server started from a linked worktree leaves the TLS tunnel door shut, to keep off production.
       for (const port of statSync(join(REPO, ".git")).isDirectory() ? [tunnel, tunnelHttp] : [tunnelHttp]) {
         const status = await until(`the tunnel door ${port} answers`, async () => (await fetch(`http://127.0.0.1:${port}/api/topics`)).status);
         // Whoever comes through a tunnel is not the owner.
         expect(status).toBe(401);
       }
-      // The panel says who answers, not what the switch asks for.
-      const why = mode === "silent" ? "notStarted" : "gaveUp";
-      await until(`the status says ${why}`, async () => (await call(target, "/api/system/status")).server.rustFront === why);
+      // RUSTSRV-03: a front that did not stay up is a health row in error (the dying one gives up after its retries).
+      await until("health reports the front in error", async () => {
+        const body = (await (await fetch(`${target.base}/api/system/health`)).json()) as { subsystems: Array<{ id: string; state: string; reason: string }> };
+        const front = body.subsystems.find((s) => s.id === "rust-front");
+        return front?.state === "error" && front.reason === "front-down";
+      });
     } finally {
       await target.stop();
     }

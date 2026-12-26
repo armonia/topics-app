@@ -75,6 +75,14 @@ next start of the front otherwise, and the turns in flight SHALL complete.
 - **WHEN** the front process is killed and brought back
 - **THEN** the service SHALL answer again and the whole turn SHALL be in the history
 
+The server SHALL report who answers on the public port and why, and the panel
+SHALL show it beside the switch.
+
+#### Scenario: the switch is on and Bun is answering
+- **GIVEN** the setting on and a front that does not stay up
+- **WHEN** the system status is read
+- **THEN** it SHALL report that the front was given up, or that it never started
+
 When Bun started the front and it never comes up, or keeps dying, Bun SHALL
 serve every door the front was holding.
 
@@ -84,13 +92,14 @@ serve every door the front was holding.
 - **THEN** Bun SHALL answer on the public port and on the tunnel ports, and who
   enters from a tunnel SHALL NOT be the owner
 
-The server SHALL report who answers on the public port and why, and the panel
-SHALL show it beside the switch.
+With the switch on, the front SHALL be a health subsystem and, when it is not
+serving, a problem of the Health view that opens the switch. With the switch off
+the health list SHALL be the same as without a front.
 
-#### Scenario: the switch is on and Bun is answering
-- **GIVEN** the setting on and a front that does not stay up
-- **WHEN** the system status is read
-- **THEN** it SHALL report that the front was given up, or that it never started
+#### Scenario: a front that is not up, in health
+- **GIVEN** the setting on and a front that never starts
+- **WHEN** `/api/system/health` is read
+- **THEN** it SHALL report `rust-front` in error
 
 ### Requirement: RUSTSRV-04 - The access gate decides the same on both servers
 
