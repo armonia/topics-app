@@ -4778,16 +4778,28 @@ numero.
   conta 2; aperto, mostra sotto la riga le due card aperte e non quella chiusa, e
   nessuna riga esce dalla card del progetto
 
-### Requirement: LAYOUT-44 — The CI regenerates only the screen baselines a PR declared
+### Requirement: LAYOUT-44 — Only main writes screen baselines, and a PR declares the screens it changes
 
-A card branch whose `screens` job is red for pixel differences SHALL have its baselines rewritten by the CI only when every changed screen is listed in `tests/visual/expected-changes.txt`. A changed screen outside the list SHALL leave `screens` red and every baseline untouched.
+A pull request SHALL NOT commit files under `tests/visual/__screenshots__`: its `screens` job SHALL be red when it does. When its screens differ from the committed baselines, the job SHALL compare the branch with main rendered in the same job, and SHALL be green only if every screen that differs from main is declared in a `tests/visual/expected/*.txt` file added or changed by that pull request (or the pull request carries `aggiorna-screenshot`). The before, after and diff of the branch's change SHALL be posted on the pull request. After a merge the CI SHALL rewrite on main only the declared baselines, SHALL leave an undeclared one untouched with a red run, and SHALL push only while the merge queue is empty.
 
-#### Scenario: A diff outside the declared list
-- **GIVEN** a PR that declares `visual-phone/board.png` and also changes `visual-phone/chat.png`
-- **WHEN** the regeneration classifies the changed screens
-- **THEN** nothing is regenerated and `screens` stays red
+#### Scenario: Two pull requests change the same screen
+- **GIVEN** two branches that change `visual-desktop/chat.png`, each with its own declaration file
+- **WHEN** they are merged one after the other
+- **THEN** git merges both without a conflict, and the refresh on main writes a baseline that carries both changes
 
-#### Scenario: Only declared screens differ
-- **GIVEN** a PR that declares `visual-phone/board.png` and only that screen changes
-- **WHEN** the regeneration classifies the changed screens
-- **THEN** that baseline is rewritten, committed on the branch, and the comparison restarts
+#### Scenario: An undeclared change behind a stale baseline
+- **GIVEN** main already draws a screen differently from its committed baseline
+- **AND** a PR that changes another screen without declaring it
+- **WHEN** the `screens` job runs
+- **THEN** it is red and names only the screen the PR changed
+
+#### Scenario: A branch behind nothing but stale baselines
+- **GIVEN** committed baselines older than main and a PR that changes no screen
+- **WHEN** the `screens` job runs
+- **THEN** it is green
+
+#### Scenario: A busy merge queue
+- **GIVEN** merge groups in flight
+- **WHEN** the refresh has baselines to push
+- **THEN** nothing is pushed and a later run retries
+
