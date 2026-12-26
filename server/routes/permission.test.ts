@@ -9,6 +9,7 @@
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { clearTestKey, enrollTestKey, INTERFACE_MARK, personRequest } from "../lib/person-signature-test-support";
 import { createPermissionRouter, permissionLabel } from "./permission";
+import { USER_ASK_REFUSAL } from "../../shared/ask-class";
 import { beginAsk, deliverAnswer, hasPendingAsk, cancelAsk, waitForAnswer } from "../lib/ask-user-bridge";
 import { beginPermission, cancelPermission, hasPendingPermission, sessionHasPendingPermission } from "../lib/permission-bridge";
 import { _resetRoutedAsks, pendingRoutedAsk, routeAskToTaskThread } from "../services/board-ask-routing";
@@ -117,12 +118,33 @@ describe("POST /api/sessions/:sessionKey/ask-user", () => {
   test("SUBAGENT-23 estesa alla CLI: un figlio spawn_agent è annullato, non aperto nel suo topic", async () => {
     const sk = "cli-child-1";
     const h = makeHarness(undefined, { childSessionKeys: [sk] });
-    const resp = (await h.call("POST", `/api/sessions/${sk}/ask-user`, { questions: [{ q: "?" }] }))!;
+    const resp = (await h.call("POST", `/api/sessions/${sk}/ask-user`, { questions: [{ q: "?", class: "decision" }] }))!;
     expect(resp.status).toBe(200);
     expect(await resp.json()).toMatchObject({ cancelled: true });
     // No rendez-vous left open: no panel should sit anywhere waiting for an
     // answer that will never reach it there.
     expect(hasPendingAsk(sk)).toBe(false);
+  });
+
+  // @covers OPENQ-12
+  test("a question with no class, or a technical one, is refused and opens no wait", async () => {
+    const h = makeHarness();
+    for (const [i, classes] of [[undefined], ["technical"], ["money", "technical"]].entries()) {
+      const sk = `ask:unclassed-${i}`;
+      const resp = (await h.call("POST", `/api/sessions/${sk}/ask-user`, { questions: classes.map((c) => ({ question: "?", class: c })) }))!;
+      expect(await resp.json()).toEqual({ cancelled: true, reason: USER_ASK_REFUSAL });
+      expect(hasPendingAsk(sk)).toBe(false);
+    }
+  });
+
+  // @covers OPENQ-12
+  test("a question with a person class is waited on", async () => {
+    const h = makeHarness();
+    const sk = "ask:money";
+    const resp = (await h.call("POST", `/api/sessions/${sk}/ask-user`, { questions: [{ question: "Spend 40?", class: "money" }], legMs: 100 }))!;
+    expect(await resp.json()).toEqual({ pending: true });
+    expect(hasPendingAsk(sk)).toBe(true);
+    cancelAsk(sk, "test over");
   });
 
   test("senza domande è 400 e NON apre nessuna attesa", async () => {
@@ -139,7 +161,7 @@ describe("POST /api/sessions/:sessionKey/ask-user", () => {
     const h = makeHarness();
     const sk = "ask:leg";
     try {
-      const resp = (await h.call("POST", `/api/sessions/${sk}/ask-user`, { questions: [{ q: "?" }], legMs: 100 }))!;
+      const resp = (await h.call("POST", `/api/sessions/${sk}/ask-user`, { questions: [{ q: "?", class: "decision" }], legMs: 100 }))!;
       expect(resp.status).toBe(200);
       expect(await resp.json()).toEqual({ pending: true });
       // La scadenza è della GAMBA, non dell'ask: se chiudesse la domanda, il
@@ -152,7 +174,7 @@ describe("POST /api/sessions/:sessionKey/ask-user", () => {
     const h = makeHarness();
     const sk = "ask:answered";
     // Ordine reale: la gamba è già in attesa quando la persona preme invia.
-    const inFlight = h.call("POST", `/api/sessions/${sk}/ask-user`, { questions: [{ q: "?" }], legMs: 5_000 });
+    const inFlight = h.call("POST", `/api/sessions/${sk}/ask-user`, { questions: [{ q: "?", class: "decision" }], legMs: 5_000 });
     await Bun.sleep(20);
     expect(deliverAnswer(sk, { colore: "blu" })).toBe(true);
     const resp = (await inFlight)!;
@@ -176,7 +198,7 @@ describe("la domanda che esce nel THREAD della card", () => {
     const sk = "topic:abcd1234";
     try {
       const first = h.call("POST", `/api/sessions/${sk}/ask-user`, {
-        questions: [{ key: "k1", question: "Prima domanda?", options: ["Sì", "No"] }],
+        questions: [{ key: "k1", class: "decision", question: "Prima domanda?", options: ["Sì", "No"] }],
         legMs: 5_000,
       });
       await Bun.sleep(20);
@@ -186,7 +208,7 @@ describe("la domanda che esce nel THREAD della card", () => {
       expect(await (await first)!.json()).toEqual({ answers: { k1: "Sì" } });
 
       const second = h.call("POST", `/api/sessions/${sk}/ask-user`, {
-        questions: [{ key: "k2", question: "Seconda domanda?", options: ["Sì", "No"] }],
+        questions: [{ key: "k2", class: "decision", question: "Seconda domanda?", options: ["Sì", "No"] }],
         legMs: 5_000,
       });
       await Bun.sleep(20);
@@ -235,7 +257,7 @@ describe("la domanda che esce nel THREAD della card", () => {
       beginAsk(sk);
       const confirmation = routeAskToTaskThread(routing, {
         sessionKey: sk,
-        questions: [{ key: "outbound:aaa", question: "Preventivo -> cliente@esempio.test. Confermi?", options: ["Conferma", "Annulla"] }],
+        questions: [{ key: "outbound:aaa", class: "decision", question: "Preventivo -> cliente@esempio.test. Confermi?", options: ["Conferma", "Annulla"] }],
       })!;
       const sendLeg = waitForAnswer(sk, { timeoutMs: 3_000 });
       let sendDied: string | null = null;
@@ -243,7 +265,7 @@ describe("la domanda che esce nel THREAD della card", () => {
 
       const startedAt = Date.now();
       const genericLeg = (await h.call("POST", `/api/sessions/${sk}/ask-user`, {
-        questions: [{ key: "piano", question: "Procedo col piano B?", options: ["Si", "No"] }],
+        questions: [{ key: "piano", class: "decision", question: "Procedo col piano B?", options: ["Si", "No"] }],
         legMs: 120,
       }))!;
       expect(await genericLeg.json()).toEqual({ pending: true });
@@ -297,7 +319,7 @@ describe("la domanda che esce nel THREAD della card", () => {
       beginAsk(otherSession);
       const held = routeAskToTaskThread(routing, {
         sessionKey: otherSession,
-        questions: [{ key: "k-altra", question: "Domanda dell'altra sessione?", options: ["Si", "No"] }],
+        questions: [{ key: "k-altra", class: "decision", question: "Domanda dell'altra sessione?", options: ["Si", "No"] }],
       })!;
       const otherLeg = waitForAnswer(otherSession, { timeoutMs: 3_000 });
       let otherDied: string | null = null;
@@ -306,7 +328,7 @@ describe("la domanda che esce nel THREAD della card", () => {
       // Mine registers anyway: the rendez-vous is keyed by SESSION, and this one
       // is mine.
       const inFlight = h.call("POST", `/api/sessions/${mine}/ask-user`, {
-        questions: [{ key: "mia", question: "E la mia?", options: ["Si", "No"] }],
+        questions: [{ key: "mia", class: "decision", question: "E la mia?", options: ["Si", "No"] }],
         legMs: 2_000,
       });
       await Bun.sleep(20);
@@ -368,7 +390,7 @@ describe("la domanda che esce nel THREAD della card", () => {
 
       const startedAt = Date.now();
       const generic = (await h.call("POST", `/api/sessions/${sk}/ask-user`, {
-        questions: [{ key: "piano", question: "Procedo col piano B?", options: ["Si", "No"] }],
+        questions: [{ key: "piano", class: "decision", question: "Procedo col piano B?", options: ["Si", "No"] }],
         legMs: 120,
       }))!;
       expect(await generic.json()).toEqual({ pending: true });
@@ -532,7 +554,7 @@ describe("global coordinator human-bridge isolation", () => {
     const sk = "topic:registered-coordinator";
     const h = makeHarness(undefined, { rawGlobalSessions: [sk] });
 
-    const ask = (await h.call("POST", `/api/sessions/${sk}/ask-user`, { questions: [{ question: "?" }] }))!;
+    const ask = (await h.call("POST", `/api/sessions/${sk}/ask-user`, { questions: [{ question: "?", class: "decision" }] }))!;
     expect(ask.status).toBe(403);
     expect((await ask.json()).code).toBe("orchestrator_topic_invariant");
     expect(hasPendingAsk(sk)).toBe(false);

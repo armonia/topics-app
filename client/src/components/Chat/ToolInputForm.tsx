@@ -8,6 +8,7 @@ import type { ToolUserResponse, UserInputSchema, AskUserQuestionItem } from '../
 import { isActionsPanel, isPlanApprovalSchema, PLAN_EDIT_KEY } from '../../../../shared/plan-decision';
 import { Select } from '../Shared/Select';
 import { OptionImage, QuestionImages } from './AskImages';
+import { AskClassChip } from './AskClassChip';
 import { PHOTO_ROW, optionsInRow } from './askPhotoLayout';
 import { questionImageRefs } from '../../../../shared/ask-images';
 import { Spinner } from '../Shared/Spinner';
@@ -378,6 +379,7 @@ function QuestionsForm({
                 {q.header}
               </span>
             )}
+            <AskClassChip askClass={q.class} className="ml-2 align-middle font-normal" />
             {q.multiSelect && (
               <span className="ml-2 text-mini normal-case tracking-normal text-app-text-muted">(scelta multipla)</span>
             )}
