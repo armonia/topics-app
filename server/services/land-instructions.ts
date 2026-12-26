@@ -7,7 +7,7 @@ export const ATTRIBUTION_INSTRUCTION =
   "`user.email`), sul tuo ramo (`git rebase` con `git commit --amend --reset-author` o un reword). Non scrivere mai " +
   "quella riga nei messaggi. Poi rimetti in review con update_task(status=\"review\"). Resta vietato toccare main.";
 
-/** L'istruzione per l'agente quando è il suo ramo a non essere pubblicabile. */
+/** The instruction for the agent when it is its own branch that cannot be published. */
 export const REBASE_INSTRUCTION =
   "Il land del tuo branch su main non è riuscito: dal ramo non si riesce a isolare il lavoro di questa card " +
   "(porta anche commit che non sono suoi, o non se ne distingue nessuno). Rifai la BASE del tuo ramo sul main " +
