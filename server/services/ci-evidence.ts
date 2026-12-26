@@ -634,6 +634,8 @@ export interface GithubPort {
   /** The open pull request whose head is `branch`, or null. The SAME lookup that opens the draft and the one that closes it. */
   openPullRequest(cwd: string, repo: string, branch: string): Promise<Got<PullRequestRef | null>>;
   draftPullRequest(cwd: string, repo: string, branch: string, title: string, body: string): Promise<Got<PullRequestRef>>;
+  /** The MERGED pull requests of `branch`, newest first (`merged-pr-proof.ts`). */
+  mergedPullRequests?(cwd: string, repo: string, branch: string): Promise<Got<QueuedPullRequest[]>>;
   closePullRequest(cwd: string, repo: string, pr: number, comment: string): Promise<Got<"closed">>;
   /**
    * Moves the label that asks for the reference screenshots to be regenerated from the card's
@@ -695,7 +697,7 @@ export type PullRequestState = {
   checksGreen?: boolean;
 };
 /** `armed`: auto-merge on or in the queue. `dequeued`: the last queue event after the head's last push is a removal. */
-export type QueuedPullRequest = { number: number; state: "OPEN" | "CLOSED" | "MERGED"; mergeCommit: string | null; headRefOid: string | null; armed: boolean; dequeued: boolean; /** The pull request targets the repository's default branch, as GitHub says; absent when not asked. */ intoDefault?: boolean; /** Removals from the merge queue since the head's last push; absent when not asked. */ dequeues?: number };
+export type QueuedPullRequest = { number: number; state: "OPEN" | "CLOSED" | "MERGED"; mergeCommit: string | null; headRefOid: string | null; armed: boolean; dequeued: boolean; /** The pull request targets the repository's default branch, as GitHub says; absent when not asked. */ intoDefault?: boolean; /** Removals from the merge queue since the head's last push; absent when not asked. */ dequeues?: number; /** When it was merged; absent when not asked or not merged. */ mergedAt?: string };
 export type OpenPullRequest = PullRequestRef & { headRefName: string; title: string; isDraft?: boolean };
 
 type Spawned = { code: number; out: string; err: string };
@@ -898,6 +900,10 @@ export function githubPort(): GithubPort {
       // can reach the same card.
       if (/remote ref does not exist/i.test(`${r.out}\n${r.err}`)) return { ok: true, value: "absent" };
       return failed(argv, r);
+    },
+    mergedPullRequests: async (cwd, repo, branch) => {
+      const { fetchMergedPullRequests } = await import("./merged-pr-proof");
+      return fetchMergedPullRequests(cwd, repo, branch);
     },
     draftPullRequest: async (cwd, repo, branch, title, body) => {
       const open = await openPullRequest(cwd, repo, branch);

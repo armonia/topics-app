@@ -163,6 +163,56 @@ describe("attachCardEvidence on the sample of a real run", () => {
   });
 });
 
+describe("attachCardEvidence on a redelivery", () => {
+  const taskId = "t-redelivery";
+  const spec = "tests/e2e/machine-health-checks.spec.ts";
+
+  /** `previewAt` gives the card's current preview, as path segments under the topics home. */
+  async function redeliver(previewAt: string[], ciShots = ["visual-proof/machine-health-checks-1440.png"]) {
+    const prev = process.env.TOPICS_HOME;
+    const home = mkdtempSync(join(tmpdir(), "cev-home-"));
+    process.env.TOPICS_HOME = home;
+    try {
+      const current = join(home, ...previewAt);
+      mkdirSync(join(current, ".."), { recursive: true });
+      writeFileSync(current, "old");
+      const { attachCardEvidence } = await import("./ci-card-evidence");
+      const comments: { content?: string }[] = [];
+      const patches: { previewImage?: string }[] = [];
+      const svc = {
+        get: () => ({ task: { previewImage: current } }),
+        addComment: (c: { content?: string }) => { comments.push(c); },
+        update: (u: { patch: { previewImage?: string } }) => { patches.push(u.patch); },
+      } as never;
+      await attachCardEvidence({ svc, taskId, run: realRunMock(ciShots, ["client/src/components/Layout/Panel.tsx", spec]), at: { sha: "deadbeefcafe0000", cwd: "/repo" } });
+      return { comments, patches };
+    } finally {
+      if (prev === undefined) delete process.env.TOPICS_HOME; else process.env.TOPICS_HOME = prev;
+    }
+  }
+
+  const earlierShot = ["media", "ci-evidence", taskId, "0123456789ab", "old-1440.png"];
+
+  test("the CI shot of an earlier commit is replaced by the new one", async () => {
+    const { patches } = await redeliver(earlierShot);
+    expect(patches).toHaveLength(1);
+    expect(patches[0]!.previewImage).toContain(join(taskId, "deadbeefcafe", "machine-health-checks-1440.png"));
+  });
+
+  test("a preview an agent put on the card is kept", async () => {
+    const { patches } = await redeliver(["media", "agent-shot.png"]);
+    expect(patches).toHaveLength(0);
+  });
+
+  test("with no relevant new shot the card says the preview is from an earlier commit", async () => {
+    for (const ciShots of [["a-spec/a-spec-1440.png"], []]) {
+      const { comments, patches } = await redeliver(earlierShot, ciShots);
+      expect(patches).toHaveLength(0);
+      expect(comments.filter((c) => /è di un commit precedente/.test(c.content ?? ""))).toHaveLength(1);
+    }
+  });
+});
+
 describe("pickEvidencePreview", () => {
   test("a card touching only Board components gets a board shot, not an unrelated one", () => {
     const shots = ["a/sidebar-row/after-1440.png", "a/board-card-stop/after-375.png", "a/board-card-stop/after-1440.png"];
