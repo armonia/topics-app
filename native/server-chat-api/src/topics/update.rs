@@ -43,6 +43,23 @@ pub fn clean_initial_message(value: &Value) -> String {
     js::trim(&text).to_string()
 }
 
+/// A NEW pin is a message of this chat. The ones already stored pass, even if their row has since gone.
+fn pins_of_this_chat(db: &Connection, topic: &Value, pins: &Value) -> rusqlite::Result<bool> {
+    let Some(pins) = pins.as_array() else { return Ok(false) };
+    let kept = topic["pinnedMessages"].as_array();
+    let mut of_this_chat = db.prepare("SELECT 1 FROM messages WHERE id = ?1 AND session_key = ?2")?;
+    for pin in pins {
+        let Some(id) = pin.as_str() else { return Ok(false) };
+        if kept.is_some_and(|kept| kept.contains(pin)) {
+            continue;
+        }
+        if !of_this_chat.exists([id, js::text(topic, "sessionKey").unwrap_or_default()])? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 fn coerce_null(value: &Value) -> Value {
     if js::truthy(value) {
         value.clone()
@@ -136,10 +153,16 @@ pub fn patch(ports: &dyn TopicsPorts, db: &Connection, req: &Request, id: &str) 
         }
         js::set(&mut topic, "parentId", Some(parent));
     }
-    for key in ["systemPrompt", "contextFiles", "pinnedMessages"] {
+    for key in ["systemPrompt", "contextFiles"] {
         if let Some(value) = field(key) {
             js::set(&mut topic, key, Some(value.clone()));
         }
+    }
+    if let Some(value) = field("pinnedMessages") {
+        if !pins_of_this_chat(db, &topic, value)? {
+            return Ok(Answer::coded(400, "a pinned message is not of this chat", "unknown_message"));
+        }
+        js::set(&mut topic, "pinnedMessages", Some(value.clone()));
     }
     if field("archived").is_some() {
         return Ok(Answer::coded(400, "usa DELETE /api/topics/:id con {archived:true|false}", "wrong_route"));

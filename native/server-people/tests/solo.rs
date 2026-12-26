@@ -238,6 +238,23 @@ fn a_grant_reaches_the_guest_inventory_and_a_link_is_minted_once() {
     assert_eq!(link.body["ref"].as_str().map(str::len), Some(22));
 }
 
+// ROUTE-ACCESS-02
+#[test]
+fn a_card_or_a_chat_that_does_not_exist_is_not_shared() {
+    let bench = Bench::new("ghost-shares");
+    bench.db.execute("INSERT INTO devices (id, name, token_hash, created_at, role) VALUES ('guest-1', 'Tablet', 'h', 1, 'guest')", []).expect("device");
+    for kind in ["task", "topic"] {
+        for (path, body) in [
+            ("/api/auth/share-links", json!({ "resourceType": kind, "resourceId": "ghost" })),
+            ("/api/auth/shares", json!({ "resourceType": kind, "resourceId": "ghost", "deviceId": "guest-1" })),
+        ] {
+            let refused = bench.send("POST", path, body);
+            assert_eq!((refused.status, refused.body["error"].as_str()), (404, Some("unknown_resource")), "{kind} {path}");
+        }
+    }
+    assert_eq!(bench.one("SELECT ((SELECT COUNT(*) FROM share_links) + (SELECT COUNT(*) FROM grants)) || ''"), "0");
+}
+
 #[test]
 fn the_capability_routes_are_the_owners_and_say_what_is_missing() {
     let bench = Bench::new("capabilities");
