@@ -115,14 +115,16 @@ export function compareCards(a: Pick<ProviderCard, 'name' | 'label'>, b: Pick<Pr
 
 /**
  * Every provider of the snapshot once, `topics` included, plus the local
- * programs installed but not registered, as cards still to connect.
+ * programs installed but not registered, as cards still to connect. None before
+ * the snapshot: a program already connected would read «to connect».
  */
 export function providerCards(
   snapshot: ProvidersSnapshot | null,
   unregistered: readonly UnregisteredProgram[] = [],
   hosts: Readonly<Record<string, string>> = {},
 ): ProviderCard[] {
-  const entries = snapshot?.providers ?? [];
+  if (!snapshot) return [];
+  const entries = snapshot.providers;
   const names = new Set(entries.map((entry) => entry.name));
   const cards: ProviderCard[] = entries.map((entry) => ({
     name: entry.name,
@@ -140,7 +142,7 @@ export function providerCards(
   // Topics is the engine of the band: its card holds the settings for every
   // chat (the agents' engine, the checkpoint), so it stays even when the
   // engine is not registered on this server, as a card still to connect.
-  if (snapshot && !names.has('topics')) {
+  if (!names.has('topics')) {
     cards.push({
       name: 'topics', label: 'Topics', status: 'unavailable', kind: 'engine', makers: ['Anthropic'], modelCount: 0,
       action: null, isDefault: false, reason: null, registered: false, host: null,

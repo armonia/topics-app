@@ -30,6 +30,7 @@ import { CI_WAIT_POLL_MS, createNodeDeliveryMeter } from "../services/node-deliv
 import type { StopCause } from "../lib/abort-cause";
 import { createCiPhase, landedOnMain } from "./tasks-ci-phase";
 import { githubMergeQueueMode } from "../services/land-merge-queue";
+import { readCardPullRequest } from "../services/card-pull-request";
 import { createStaleChecksNoter } from "../services/stale-checks-note";
 import { ownChangesBetween } from "./tasks-git";
 import { isServerRepo, requestCardProcessStop } from "./tasks-shared";
@@ -188,6 +189,8 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
         // Ricevuta interna, e il commento qui accanto lo dice: esiste perché la
         // coda vive in RAM e un riavvio la perderebbe. È un log, non una parola.
         kind: "service",
+        // One row per card, rewritten at every attempt (60 copies on bf70eede).
+        replaces: "Land accodato:",
         content: "Land accodato: la card si chiude solo quando il merge è CONFERMATO su main.",
       });
       const t = svc.get(taskId, { projectId })?.task;
@@ -353,6 +356,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       ? async (taskId, commit) => !!(await (opts.autoMerge as TaskAutoMerge).landedPullRequestProof(taskId, commit).catch(() => null))
       : undefined,
     deliveryCarried: opts?.deliveryCarried,
+    cardPullRequest: opts?.integrationRepo ? readCardPullRequest : undefined,
     mergeQueueMode: opts?.mergeQueueMode ?? (opts?.integrationRepo ? githubMergeQueueMode(opts.integrationRepo) : undefined),
     filesBetween: opts?.integrationFilesBetween ?? (opts?.integrationRepo
       ? async (taskId, from, to) => {

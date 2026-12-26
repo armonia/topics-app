@@ -194,7 +194,7 @@ function Ranking({ view, tr, fmt }: { view: FeaturesView; tr: Tr; fmt: ReturnTyp
           return (
             <div key={s.id} data-testid="features-system" data-ours={ours} className="flex items-center gap-2 py-0.75 text-compact">
               <span className="w-5 flex-none text-right text-mini tabular-nums text-app-text-muted">{s.rank}</span>
-              <span className={`w-28 flex-none truncate ${ours ? 'font-semibold text-app-text' : 'text-app-text-body'}`} title={s.name}>{s.name}</span>
+              <span className={`w-28 flex-none truncate ${ours ? 'font-semibold text-app-text' : 'text-app-text-body'}`}>{s.name}</span>
               <span className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-app-border">
                 <span className={`block h-full rounded-full ${ours ? 'bg-primary' : 'bg-app-text-faint/60'}`} style={{ width: `${Math.max(2, s.pct ?? 0)}%` }} />
               </span>
@@ -292,7 +292,7 @@ function Leaf({ leaf, tr, fmt, open, onToggle }: { leaf: FeatureLeaf; tr: Tr; fm
               </span>
             )}
           </span>
-          {sub && <span className="mt-0.5 block truncate text-mini text-app-text-secondary" title={sub}>{sub}</span>}
+          {sub && <span className="mt-0.5 block truncate text-mini text-app-text-secondary">{sub}</span>}
         </span>
         <span className="flex flex-none items-center gap-2.5 @max-2xl:w-full @max-2xl:pl-5.75">
           <span data-testid="features-ours" className={`rounded-xs px-1.5 py-px text-mini font-medium ${STATUS_CHIP[leaf.ours]}`}>{tr('feat.ourStatus')}: {tr(`feat.status.${leaf.ours}`)}</span>
@@ -310,7 +310,7 @@ function Leaf({ leaf, tr, fmt, open, onToggle }: { leaf: FeatureLeaf; tr: Tr; fm
             {leaf.cells.map((c) => (
               <span key={c.name} data-testid="features-cell" data-status={c.status} className="flex min-w-0 items-center gap-1.5">
                 <span className={`w-13 flex-none truncate rounded-xs px-1 py-px text-center font-medium ${STATUS_CHIP[c.status]}`}>{c.status === 'unknown' ? '?' : tr(`feat.status.${c.status}`)}</span>
-                <span className="truncate text-app-text-body" title={c.name}>{c.name}</span>
+                <span className="truncate text-app-text-body">{c.name}</span>
               </span>
             ))}
           </div>

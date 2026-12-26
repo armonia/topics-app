@@ -100,7 +100,7 @@ async function openBoard(page: Page) {
   await expect(row).toBeVisible({ timeout: 15_000 });
   await row.click();
   await expect(page.getByTestId('project-window')).toBeVisible({ timeout: 15_000 });
-  const item = await openAddMenuItem(page, 'pane-add-menu-kanban');
+  const item = await openAddMenuItem(page, 'new-tab-create-kanban');
   await item.click();
   await expect(page.getByTestId('kanban-board')).toBeVisible({ timeout: 15_000 });
 }

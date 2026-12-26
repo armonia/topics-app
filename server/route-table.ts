@@ -30,6 +30,7 @@ export const API_ROUTER_ORDER = [
   "nodeWorktreesRouter",
   "nodesRouter",
   "filesRouter",
+  "homeFilesRouter",
   "browserRouter",
   "cronRouter",
   "contextRouter",

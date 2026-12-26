@@ -9,7 +9,7 @@
 import { describe, expect, test } from "bun:test";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
-import { keepFunctionScopes, topLevelFunctionNames } from "../../client/keepFunctionScopes";
+import { functionsUsedOnce, keepFunctionScopes } from "../../client/keepFunctionScopes";
 
 const req = createRequire(resolve(import.meta.dir, "../../client/package.json"));
 type Minify = (fileName: string, code: string, options: object) => Promise<{ code: string }>;
@@ -29,8 +29,24 @@ const compressed = async (code: string): Promise<string> =>
   (await minify("chunk.js", code, { compress: true, mangle: false, codegen: { removeWhitespace: false } })).code;
 
 describe("keepFunctionScopes", () => {
-  test("names the top-level function declarations, exported ones too", () => {
-    expect(topLevelFunctionNames("chunk.js", CHUNK)).toEqual(["createSender", "Window"]);
+  test("names the top-level function declarations used once, exported ones too", () => {
+    expect(functionsUsedOnce("chunk.js", CHUNK)).toEqual(["createSender", "Window"]);
+  });
+
+  test("one named twice is left out, unless another thing in the chunk has its name", () => {
+    const twice = `${CHUNK}\nexport const other = () => createSender({ current: 1 });`;
+    expect(functionsUsedOnce("chunk.js", twice)).toEqual(["Window"]);
+    // A property of that name is not a use, and an export is.
+    expect(functionsUsedOnce("chunk.js", `${CHUNK}\nconsole.log({ createSender: 1 }.createSender);`)).toContain("createSender");
+    expect(functionsUsedOnce("chunk.js", `${CHUNK}\nexport { createSender as x };`)).not.toContain("createSender");
+    for (const shadow of ["(createSender) => createSender(1)", "() => { const { createSender } = window; return createSender; }", "function createSender() { return createSender; }"]) {
+      expect(functionsUsedOnce("chunk.js", `${CHUNK}\nexport const y = ${shadow};`)).toContain("createSender");
+    }
+  });
+
+  test("the minifier leaves alone what is named twice, which is why it needs no help", async () => {
+    const out = await compressed(`${CHUNK}\nexport const other = () => useState(() => createSender({ current: 1 }));`);
+    expect(out).toContain("createSender(ref)");
   });
 
   test("without it the minifier still copies a single-use factory into the component", async () => {

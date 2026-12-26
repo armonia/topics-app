@@ -232,6 +232,8 @@ export interface PostLandInput {
    * distrugge: non sapere vale quanto sporco.
    */
   dirtReadable?: boolean;
+  /** Why an `unmerged` branch is so although its pull request was merged (`differenceNote`). */
+  mergedPrNote?: string | null;
 }
 
 /**
@@ -283,7 +285,9 @@ export function decidePostLandReap(input: PostLandInput): WorktreeReapDecision {
   if (input.branchAfter === "unmerged") {
     return {
       action: "free-checkout",
-      reason: `land '${input.outcome}' ma il contenuto NON risulta su main: branch conservato, checkout liberato`,
+      reason: input.mergedPrNote
+        ? `land '${input.outcome}': ${input.mergedPrNote}`
+        : `land '${input.outcome}' ma il contenuto NON risulta su main: branch conservato, checkout liberato`,
     };
   }
   return { action: "reap", reason: `land '${input.outcome}' verificato su main` };
@@ -389,6 +393,8 @@ export interface WorktreeGcDeps {
    * worktrees into the root, so the host must answer. `gone` is never returned.
    */
   headStatus?: (wt: GcWorktree) => Promise<"merged" | "unmerged">;
+  /** The files that keep a branch `unmerged` although its pull request was merged, as asked by `branchStatus`. */
+  mergedPrNote?: (wt: GcWorktree) => string | null;
   /**
    * Days since the last sign of life on the task, or `null` when unmeasurable.
    * Absent ⇒ the abandon TTL is off entirely.
@@ -879,7 +885,9 @@ export async function sweepWorktrees(deps: WorktreeGcDeps): Promise<WorktreeGcSu
           summary.archived += 1;
           deps.log(`[worktree-gc] archived ${wt.branchName ?? wt.id} under the task's archive ref (not merged into main)`);
         }
-        if (archived && await freeCheckout(wt, taskId, "task chiuso con commit non su main: archiviati, NON uniti a main")) continue;
+        const differs = deps.mergedPrNote?.(wt);
+        const why = differs ? `task chiuso, ${differs}; commit archiviati` : "task chiuso con commit non su main: archiviati, NON uniti a main";
+        if (archived && await freeCheckout(wt, taskId, why)) continue;
         keep(archived ? "archiviato ma checkout non liberabile" : "commit non su main e archivio non riuscito");
         await slimKept(wt, taskStatus, taskArchived, present);
         continue;

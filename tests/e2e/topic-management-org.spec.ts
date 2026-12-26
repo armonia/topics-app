@@ -352,7 +352,7 @@ test.describe("Topic Management - Settings & Organization", () => {
     // The unread badge shows the count inside a styled span. Target by aria-label
     // (NotificationBadge renders aria-label=`${count} unread`) — the broad
     // span+hasText:"3" also matched the topic-name span (strict-mode violation).
-    const badge = alphaTopic.locator('span[aria-label="3 unread"]');
+    const badge = alphaTopic.locator('span[aria-label="Non letti: 3"]');
     await expect(badge).toBeVisible({ timeout: 5000 });
   });
 
