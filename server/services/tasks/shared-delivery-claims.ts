@@ -8,6 +8,7 @@ import { statusEventEnters } from "../../../shared/board";
 import { type RepoProbe, checkReport as checkDeliveryReport, gitQuestions } from "../deliveryReportChecks";
 import { agentAuthorSql } from "../../../shared/comment-author";
 import { probeForRoot, repoProbe } from "../deliveryReportProbe";
+import { cardWorkDirs } from "../card-work-dirs";
 import { trackDeliveryNote } from "./shared-constants";
 import type { SharedCore } from "./shared-core";
 
@@ -119,6 +120,8 @@ export function createSharedDeliveryClaims(db: Database, opts: ServiceOpts, { ge
         if (knownRoots.length === 0) {
           try { knownRoots = opts.listProjectDirs?.() ?? []; } catch { /* best-effort */ }
         }
+        // Ahead of the others: the probe caps how many repositories it asks.
+        knownRoots = [...cardWorkDirs(row?.description as string | null | undefined), ...knownRoots];
         if (root) knownRoots.unshift(root);
       } catch { /* the server's own checkout, as before */ }
       const reports = rows.map((r) => r.content ?? "");
