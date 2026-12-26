@@ -6,10 +6,11 @@ use serde_json::{json, Value};
 
 use super::jsval::{self, set, truthy};
 use super::Answer;
+use super::job_switch::{switch_named_jobs, Switched};
 use crate::ports::{AnswerBinding, RequestInfo, ToolResponsePorts};
 
 /// How far back an answer looks for its question when the short window misses it.
-const QUESTION_LOOKBACK_ROWS: u32 = 400;
+pub(super) const QUESTION_LOOKBACK_ROWS: u32 = 400;
 
 pub fn approvable_cards<P: ToolResponsePorts>(ports: &P, session_key: Option<&str>, ids: Option<&str>) -> Answer {
     let session_key = session_key.unwrap_or("");
@@ -95,9 +96,12 @@ async fn approve_named_cards<P: ToolResponsePorts>(
     outcomes
 }
 
-fn with_approvals(mut body: Value, approvals: Vec<Value>) -> Answer {
+fn with_outcomes(mut body: Value, approvals: Vec<Value>, jobs: Vec<Value>) -> Answer {
     if !approvals.is_empty() {
         set(&mut body, "cardApprovals", Some(approvals.into()));
+    }
+    if !jobs.is_empty() {
+        set(&mut body, "jobSwitches", Some(jobs.into()));
     }
     Answer::ok(body)
 }
@@ -197,9 +201,14 @@ pub async fn tool_response<P: ToolResponsePorts>(ports: Arc<P>, request: &Reques
         if route == "not-current" {
             return Answer::status(409, json!({ "error": p.ask_not_current_line(), "code": "ask_not_current" }));
         }
+        let picked = answers_or_empty();
+        let Switched { answers, outcomes } = match switch_named_jobs(p, request, asked.as_ref(), &picked) {
+            Ok(switched) => switched,
+            Err(refusal) => return refusal,
+        };
         let at = submitted_at();
-        let answers = answers_or_empty();
-        let normalised = normalised_questions(&at);
+        let mut normalised = normalised_questions(&at);
+        set(&mut normalised, "answers", Some(answers.clone()));
         let topic = p.topic_by_session_key(sk);
         let late = Late {
             sk: sk.to_string(),
@@ -211,8 +220,8 @@ pub async fn tool_response<P: ToolResponsePorts>(ports: Arc<P>, request: &Reques
         };
         if route == "message" {
             deliver_as_message(p, &late, answers.clone());
-            let approvals = approve_named_cards(p, request, sk, topic.as_ref(), asked.as_ref(), &answers).await;
-            return with_approvals(json!({ "ok": true, "submittedAt": at, "deliveredAs": "message" }), approvals);
+            let approvals = approve_named_cards(p, request, sk, topic.as_ref(), asked.as_ref(), &picked).await;
+            return with_outcomes(json!({ "ok": true, "submittedAt": at, "deliveredAs": "message" }), approvals, outcomes);
         }
         let unclaimed = Arc::clone(&ports);
         let binding = AnswerBinding {
@@ -228,8 +237,8 @@ pub async fn tool_response<P: ToolResponsePorts>(ports: Arc<P>, request: &Reques
         set(&mut update, "status", Some("running".into()));
         set(&mut update, "userResponse", Some(normalised));
         p.broadcast(update);
-        let approvals = approve_named_cards(p, request, sk, topic.as_ref(), asked.as_ref(), &answers).await;
-        return with_approvals(json!({ "ok": true, "submittedAt": at }), approvals);
+        let approvals = approve_named_cards(p, request, sk, topic.as_ref(), asked.as_ref(), &picked).await;
+        return with_outcomes(json!({ "ok": true, "submittedAt": at }), approvals, outcomes);
     }
 
     // A plan approval: the turn is over, only the answer is recorded.

@@ -898,6 +898,12 @@ pub trait ToolResponsePorts: ChatRows {
     fn clean_approve_task_ids(&self, ids: &[String]) -> Vec<String>;
     /// `None`: there is no board to ask (`ctx.approvableCards` unset).
     fn approvable_cards(&self, session_key: &str, ids: &[String]) -> Option<serde_json::Value>;
+    /// `ctx.chatJobs.look`: what each scheduled job is now. `None`: there is no jobs service.
+    fn askable_jobs(&self, ids: &[String], asked_at: Option<f64>) -> Option<Result<Vec<serde_json::Value>, String>>;
+    /// `ctx.chatJobs.switchOn`, in the name of who asks.
+    fn switch_jobs_on(&self, ids: &[String], asked_at: Option<f64>, request: &RequestInfo) -> Result<Vec<serde_json::Value>, String>;
+    /// `isPersonForOwnSetting`: must be false when in doubt.
+    fn is_person_for_own_setting(&self, request: &RequestInfo) -> bool;
     /// `None`: the saving hold does not own this panel. `Some(None)`: neither button.
     fn saving_hold_answer(&self, session_key: &str, tool_call_id: &str, answers: &serde_json::Value) -> Option<Option<serde_json::Value>>;
     fn row_carrying_ask(&self, rows: &[serde_json::Value], tool_call_id: &str) -> Option<String>;

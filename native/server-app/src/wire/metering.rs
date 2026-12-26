@@ -8,7 +8,7 @@ use topics_server_core::Ctx;
 use crate::App;
 
 pub(super) mod money;
-mod schedule;
+pub(crate) mod schedule;
 
 pub fn install(app: &Arc<App>) {
     money::install(app);

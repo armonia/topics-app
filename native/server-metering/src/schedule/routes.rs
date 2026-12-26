@@ -125,6 +125,19 @@ impl ScheduledJobsRouter<'_> {
         Ok(())
     }
 
+    /// The signature covers the bytes of the request, and `{enabled: true}` says
+    /// nothing of what it turns on. The app sends back the `contentDigest` it read
+    /// as `seen`: one that differs from the job of now is refused, and a signed
+    /// request that starts something must carry it.
+    fn outdated(&self, db: &Connection, id: &str, seen: Option<&Value>, starts: bool) -> Result<Answer, JobsError> {
+        let current = match seen {
+            None => !(starts && self.host.carries_signature()),
+            Some(seen) => *seen == self.jobs.get(db, id)?["contentDigest"],
+        };
+        let error = "This job changed since it was read, or the request does not say which version it means. Reload it and look again.";
+        Ok((!current).then(|| (409, json!({ "error": error, "code": "job_changed" }))))
+    }
+
     fn route(&self, db: &Connection, req: &RouteRequest, parts: &[&str]) -> Result<Answer, JobsError> {
         let method = req.method;
         let person_only = |what: &str| Some((403, self.host.person_only_body(what)));
@@ -176,10 +189,14 @@ impl ScheduledJobsRouter<'_> {
                 }
                 // Rewriting what a job that is on will do is starting it. Stricter than
                 // Bun, which lets agents do it where the owner chose `agentJobs: auto`.
-                if input.keys().any(|k| k != "enabled") && self.jobs.get(db, id)?["enabled"] == json!(true) && !self.host.verified_person() {
+                if input.keys().any(|k| k != "enabled" && k != "seen") && self.jobs.get(db, id)?["enabled"] == json!(true) && !self.host.verified_person() {
                     return Ok(person_only("starting or changing a scheduled job"));
                 }
                 self.check_model(&input)?;
+                let starts = input.get("enabled") == Some(&json!(true)) || input.get("shadow") == Some(&json!(false));
+                if let Some(stale) = self.outdated(db, id, input.get("seen"), starts)? {
+                    return Ok(Some(stale));
+                }
                 let before = job_row(db, id)?.map(|row| parse_job(&row)).transpose()?;
                 let view = self.jobs.update(db, id, &input)?;
                 if let Some(before) = &before {
@@ -193,8 +210,12 @@ impl ScheduledJobsRouter<'_> {
             }
             (2, "POST", Some("run")) => {
                 // Running a job that is off is switching it on for one run.
-                if self.jobs.get(db, id)?["enabled"] != json!(true) && !self.host.verified_person() {
+                let off = self.jobs.get(db, id)?["enabled"] != json!(true);
+                if off && !self.host.verified_person() {
                     return Ok(person_only("running a job that is switched off"));
+                }
+                if let Some(stale) = self.outdated(db, id, req.object().get("seen"), off)? {
+                    return Ok(Some(stale));
                 }
                 Some((202, self.jobs.run_now(db, id)?))
             }
@@ -205,6 +226,9 @@ impl ScheduledJobsRouter<'_> {
                     return Ok(person_only("converting a scheduled job into a card"));
                 }
                 let body = req.object();
+                if let Some(stale) = self.outdated(db, id, body.get("seen"), true)? {
+                    return Ok(Some(stale));
+                }
                 convert_agent_job_to_card(db, self.board, id, body.get("projectId").and_then(Value::as_str), self.jobs.host.now_ms())?;
                 Some((200, self.jobs.get(db, id)?))
             }

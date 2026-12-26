@@ -339,6 +339,9 @@ impl ports::ScheduleRouteHost for RouteHost {
     fn person_only_body(&self, what: &str) -> Value {
         Person::only_body(what)
     }
+    fn carries_signature(&self) -> bool {
+        ["x-topics-person-signature", "x-topics-passkey"].iter().any(|name| self.headers.get(*name).and_then(|v| v.to_str().ok()).is_some_and(|v| !v.trim().is_empty()))
+    }
     fn known_models(&self) -> Vec<String> {
         self.models.clone()
     }
