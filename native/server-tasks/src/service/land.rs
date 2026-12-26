@@ -3,6 +3,7 @@
 //! `tasks/delivery.ts` lives here too.
 
 
+use topics_server_shared::services::red_bounce::{RED_BOUNCE_NOTE, SCHEDULED_BOUNCE_NOTE};
 use super::core::*;
 use super::{comments, mapping};
 use crate::api::*;
@@ -69,7 +70,12 @@ pub(crate) fn review_decision(svc: &TaskService, args: &ReviewDecisionArgs) -> R
             );
         }
         if verdict.refused {
-            say(svc, args)?;
+            // The board's own «sent back» note is not written when nothing was
+            // sent: the thread would say the opposite of the card.
+            let announces = by == "system" && args.comment.as_deref().is_some_and(|c| c.starts_with(RED_BOUNCE_NOTE) || c.starts_with(SCHEDULED_BOUNCE_NOTE));
+            if !announces {
+                say(svc, args)?;
+            }
             run(svc.db, "UPDATE tasks SET description = ?, updated_at = ? WHERE id = ?", &[&verdict.description, &ts, &task_id])?;
             return mapping::task_by_id(svc, task_id);
         }

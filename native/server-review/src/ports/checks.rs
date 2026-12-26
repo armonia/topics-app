@@ -327,6 +327,14 @@ pub trait ReviewDesk: Send + Sync {
     /// `None` when no reader of pull requests is configured or it failed.
     fn review_pr_mergeable(&self, task_id: &str, branch: &str) -> BoxFuture<Option<String>>;
     fn reviewer_covers(&self, project_id: &str) -> bool;
+    /// The conflict of this card is a person's to resolve (`conflict = person`);
+    /// with a decided land, also a card a person holds (`svc.agentBarred`).
+    fn conflict_for_person(&self, _task_id: &str, _decided_land: bool) -> bool {
+        false
+    }
+    /// Nobody automatic resolves this conflict: the decided land is dropped with
+    /// the reason, or it is queued again for ever.
+    fn drop_land_for_conflict(&self, _project_id: &str, _task_id: &str) {}
     /// False when there is no reader or it failed.
     fn github_ci_green(&self, task: &SweepTask) -> BoxFuture<bool>;
     /// `svc.update` of `humanAsk` (actor human, by system) and its broadcast.
