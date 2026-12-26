@@ -30,6 +30,7 @@ import { sessionIsFree, switchSessionToFree } from "../../../server/lib/session-
 import { configureSessionParkingForTracker, parkTopicSession } from "../../../server/lib/session-parking";
 import { createRateTracker } from "../../../server/lib/session-rate";
 import { attachRemoteJobs, attributeProcesses, jobOwners, programOf } from "../../../server/lib/session-attribution";
+import { buildConsumptionTree } from "../../../server/lib/consumption-tree";
 import { createSessionConsumption } from "../../../server/services/session-consumption";
 import { resolveSessionProjects } from "../../../server/lib/session-project-map";
 import * as defaults from "../../../server/lib/session-defaults";
@@ -350,6 +351,59 @@ describe("attribution and consumption", () => {
       const rustAnswers = await rust("consumption", variant);
       const boardFree = (v: unknown) => JSON.parse(JSON.stringify(v));
       expect(boardFree(rustAnswers)).toEqual(boardFree(answers));
+    }
+  });
+
+  // @covers USAGE-37
+  test("the consumption tree: sessions, sub-agents, what no chat carries, the machine's totals", async () => {
+    const usage = { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, billableTokens: 1, source: "native" };
+    const row = (pid: number, ppid: number, cpu: number | null, command: string) => ({ pid, ppid, memKB: pid * 100, cpu, command });
+    const rows = [
+      row(1, 0, 1, "/sbin/init"), row(10, 1, 20, "claude --flag"), row(11, 10, 30, "bun test"), row(12, 11, null, "tsc -p ."),
+      row(20, 1, 4, "topics-server"), row(21, 20, 2, "git status"), row(40, 1, 3, "ai-bridge"), row(41, 40, 50, "cargo build"),
+      row(60, 1, 7, "/Applications/Topics.app/Contents/MacOS/topics"), row(61, 60, 1, "helper"), row(70, 1, 9, "vite"), row(71, 70, 2, "esbuild"),
+      row(80, 1, 5, "postgres"), row(90, 2, 60, "/usr/bin/browser --tab"), row(91, 90, 40, "/usr/bin/browser --gpu"), row(95, 1, 3, "node watch.js"),
+    ];
+    const base = {
+      now: NOW, table: { rows, roots: [{ id: "server", pid: 20 }, { id: "bridge", pid: 40 }], cores: 4 },
+      tasks: [{ id: "c1", text: "card c1", projectId: "board:app", model: null, machineId: null, assignedTopicId: "aaaaaaaa-1", inProgressAt: iso(NOW - H), updatedAt: null, agentTokens: 0, awaitingAnswer: false, from: null }],
+      terminals: [{ id: "term1", name: "shell", topicId: null, parentSessionKey: null, createdAt: iso(NOW - H), busy: false, pid: 95 }],
+      cliPids: [{ sessionKey: "topic:aaaaaaaa", pid: 10 }], nativeCommands: [], scriptOwners: [], unownedScripts: [21],
+      subagents: [
+        { key: "topic:child", parentKey: "topic:aaaaaaaa", name: "reader", machine: null, startedAt: NOW - 1000 },
+        { key: "far", parentKey: "topic:aaaaaaaa", name: "remote", machine: "Cloud", startedAt: null },
+      ],
+      usage: { "topic:aaaaaaaa": usage }, turnStarted: { "topic:aaaaaaaa": NOW - 5000 }, topics: {}, boardNames: { "board:app": "App" }, responsible: {},
+    };
+    const facts = {
+      reaped: [[1, 6], [11, 8], [20, 5], [40, 2], [90, 3]], reapedMeasured: true, folders: { "70": "App", "80": "Other", "95": "App" }, supervised: [80],
+      totalCpuPct: 90, totalMemMB: 4000, started: { "10": NOW - H, "41": NOW - 500 }, responsible: {}, cloud: ["Cloud"],
+      quota: {}, queuedCommands: [{ pid: 12, position: 2 }],
+      queuedCards: [{ id: "q1", title: "waiting", project: "App", boardId: "board:app", position: 1, code: "memory" }, { id: "q2", title: "far", project: null, boardId: "board:x", position: 1, code: "node" }],
+    };
+    // Second variant: rows within the total, and nothing measured by the machine.
+    for (const variant of [facts, { ...facts, totalCpuPct: 400, reapedMeasured: false }, { ...facts, totalCpuPct: null, totalMemMB: null }]) {
+      const service = createSessionConsumption({
+        now: () => NOW,
+        table: async () => null,
+        tasks: () => base.tasks as never, terminals: () => base.terminals, cliPids: () => base.cliPids,
+        nativeCommands: () => base.nativeCommands, scriptOwners: () => base.scriptOwners, unownedScripts: () => base.unownedScripts,
+        subagents: () => base.subagents,
+        usageOf: (k) => ((base.usage as Record<string, typeof usage>)[k] as never) ?? null,
+        turnStartedAt: (k) => (base.turnStarted as Record<string, number>)[k] ?? null,
+        topicsBySessionKey: () => new Map(),
+        projectName: (src) => (src.boardId ? (base.boardNames as Record<string, string>)[src.boardId] ?? null : src.path?.split("/").pop() ?? null),
+        remoteMachineName: (id) => (id ? `machine ${id}` : null),
+      });
+      const reading = await service.compute({ ...base.table, responsibleOf: () => null }, null);
+      const built = buildConsumptionTree({
+        reading, rows, cores: 4, reaped: new Map(variant.reaped as [number, number][]), reapedMeasured: variant.reapedMeasured, finished: new Map(),
+        projectOfPid: (pid) => (variant.folders as Record<string, string>)[pid] ?? null, supervised: new Set(variant.supervised),
+        totalCpuPct: variant.totalCpuPct, totalMemMB: variant.totalMemMB, startedAt: (pid) => (variant.started as Record<string, number>)[pid] ?? null,
+        responsibleOf: () => null, quota: variant.quota, queuedCommands: variant.queuedCommands, queuedCards: variant.queuedCards as never,
+        isCloud: (m) => variant.cloud.includes(m), redact: (s) => s,
+      });
+      expect(await rust("tree", { ...base, tree: variant })).toEqual(plain(built));
     }
   });
 

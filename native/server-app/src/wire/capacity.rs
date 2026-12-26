@@ -108,6 +108,11 @@ async fn record_history(app: &App, signal: &MemSignal) {
     history.0.lock().unwrap_or_else(PoisonError::into_inner).record(at, free, running.map(|n| n as f64));
 }
 
+/// The heavy commands waiting for a slot, `(pid, place)`. Blocking.
+pub(crate) fn waiting_heavy_commands(app: &App) -> Vec<(i64, usize)> {
+    app.services.find::<HeavySlots>().map(|slots| slots.waiting_pids()).unwrap_or_default()
+}
+
 pub fn router(app: &Arc<App>) -> Router<Ctx> {
     heavy::router(app.services.get::<HeavySlots>())
 }

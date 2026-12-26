@@ -40,6 +40,36 @@ pub fn redact_secrets(text: &str) -> String {
     out.into_owned()
 }
 
+/// Shapes that only matter in a command line shown as a title: a generic option
+/// or assignment would mask too much in the text being worked on.
+static COMMAND_LINE_RULES: LazyLock<Vec<(Regex, Replace)>> = LazyLock::new(|| {
+    let head: Replace = |m| format!("{}{REDACTED}", &m[1]);
+    let rules: [(&str, Replace); 5] = [
+        // `--token x`, `--api-key=x`, `--client-secret x`.
+        (r#"(?i)(--?[0-9a-z_-]*(?:token|api-?key|access-key|private-key|password|passwd|(?:secret|credential)s?)(?:=|\s+))(?:'[^']*'|"[^"]*"|[^\s'"-][^\s'"]*)"#, head),
+        // `NAME=value` as in the environment, and lower-case names saying what they hold.
+        (r#"((?:^|[^0-9A-Za-z_-])(?:[A-Z][A-Z0-9_]+|[0-9A-Za-z_-]*(?:[Tt]oken|[Ss]ecret|[Pp]assw(?:or)?d|[Aa]pi[_-]?[Kk]ey)[0-9A-Za-z_-]*)=)(?:'[^']*'|"[^"]*"|[^\s'"&]+)"#, head),
+        // The user part of an address: a password after the colon, or a bare token.
+        (r#"(?i)((?-u:\b)[a-z][a-z0-9+.-]*://(?:[^\s/:@'"]*:)?)[^\s/@'"]+@"#, |m| format!("{}{REDACTED}@", &m[1])),
+        // `curl -u name:password`.
+        (r#"((?-u:\b)curl(?-u:\b)[^\n|;&]*?\s(?:-u|--user)(?:\s+|=)?['"]?[^\s:'"]+:)[^\s'"]+"#, head),
+        // `X-Api-Key: value`, `Cookie: value`.
+        (r#"(?i)((?-u:\b)(?:x-[0-9a-z_-]*(?:key|token|secret)|cookie)\s*:\s*)[^"'\n]+"#, head),
+    ];
+    rules.into_iter().map(|(pattern, replace)| (Regex::new(pattern).expect("a literal pattern"), replace)).collect()
+});
+
+/// A command line safe to show: the stored-output rules plus the shapes a title can carry.
+pub fn redact_command_line(text: &str) -> String {
+    let mut out = redact_secrets(text);
+    for (pattern, replace) in COMMAND_LINE_RULES.iter() {
+        if let Cow::Owned(next) = pattern.replace_all(&out, replace) {
+            out = next;
+        }
+    }
+    out
+}
+
 pub fn redact_deep(value: Value) -> Value {
     fn walk(value: Value, depth: u32) -> Value {
         match value {
@@ -56,6 +86,27 @@ pub fn redact_deep(value: Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_command_line_shown_as_a_title_hides_what_it_carries() {
+        for (line, shown) in [
+            ("x --token abc123 -v", "x --token @ -v"),
+            ("x --api-key=abc123", "x --api-key=@"),
+            ("x --client-secret 'a b'", "x --client-secret @"),
+            ("API_TOKEN=abc123 bun run x", "API_TOKEN=@ bun run x"), // allow-secret: made-up fixture
+            ("curl https://h/p?access_token=abc123&n=1", "curl https://h/p?access_token=@&n=1"), // allow-secret: made-up fixture
+            ("git clone https://me:abc123@host/r.git", "git clone https://me:@@host/r.git"), // allow-secret: made-up fixture
+            ("git clone https://abc123@host/r.git", "git clone https://@@host/r.git"), // allow-secret: made-up fixture
+            ("curl -u me:abc123 https://h", "curl -u me:@ https://h"), // allow-secret: made-up fixture
+            ("curl -H \"X-Api-Key: abc123\" h", "curl -H \"X-Api-Key: @\" h"), // allow-secret: made-up fixture
+        ] {
+            // The marker stands as `@` above: it is the first one of each replaced value.
+            assert_eq!(redact_command_line(line), shown.replacen('@', REDACTED, 1), "{line}");
+        }
+        for plain in ["git log -p --max-tokens 5", "sort -u list.txt", "bun test --timeout=5000 https://host/a@b"] {
+            assert_eq!(redact_command_line(plain), plain);
+        }
+    }
 
     #[test]
     fn each_shape_of_secret_is_masked_and_a_plain_flag_is_not() {

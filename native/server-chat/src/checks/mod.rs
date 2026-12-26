@@ -1,4 +1,5 @@
 pub mod global_orchestrator_session;
+pub mod consumption_tree;
 pub mod session_attribution;
 pub mod session_consumption;
 pub mod session_consumption_wiring;

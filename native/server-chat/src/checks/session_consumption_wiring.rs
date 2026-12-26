@@ -50,14 +50,14 @@ pub fn topics_by_session_key(db: &Connection, keys: &[String]) -> IndexMap<Strin
         return out;
     }
     let holes = vec!["?"; keys.len()].join(",");
-    let sql = format!("SELECT id, name, session_key, project_path, model FROM topics WHERE session_key IN ({holes})");
+    let sql = format!("SELECT id, name, session_key, project_path, model, icon FROM topics WHERE session_key IN ({holes})");
     // A topic that cannot be read is a session without a name: its key stands in.
     let Ok(found) = rows(db, &sql, params_from_iter(keys)) else { return out };
     for r in found {
         let get = |k| text(&r, k).map(str::to_string);
         out.insert(
             get("session_key").unwrap_or_default(),
-            ConsumptionTopic { id: get("id").unwrap_or_default(), name: get("name").unwrap_or_default(), project_path: get("project_path"), model: get("model") },
+            ConsumptionTopic { id: get("id").unwrap_or_default(), name: get("name").unwrap_or_default(), project_path: get("project_path"), model: get("model"), icon: get("icon") },
         );
     }
     out
@@ -118,6 +118,11 @@ impl ConsumptionDeps for LiveConsumption<'_> {
     fn remote_machine_name(&self, machine_id: Option<&str>) -> Option<String> {
         let id = machine_id.filter(|m| !m.is_empty())?;
         Some(self.sources.machine_name(id).unwrap_or_else(|| id.to_string()))
+    }
+    fn subagents(&self) -> Vec<SubagentLink> {
+        // The sources say the machine's id; the reader wants its name.
+        let named = |s: SubagentLink| SubagentLink { machine: s.machine.map(|id| self.sources.machine_name(&id).unwrap_or(id)), ..s };
+        self.sources.subagents().into_iter().map(named).collect()
     }
     fn topic_session_key(&self, topic_id: &str) -> String {
         self.sources.topic_session_key(topic_id)

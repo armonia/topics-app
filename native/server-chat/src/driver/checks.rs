@@ -13,6 +13,7 @@ use serde_json::{json, Value};
 use topics_server_core::rusqlite::Connection;
 
 use crate::checks::session_attribution::*;
+use crate::checks::consumption_tree::{build_consumption_tree, QueuedCard, QueuedCommand, TreeInput};
 use crate::checks::session_consumption::*;
 use crate::checks::shared_session_defaults::SessionDefaults;
 use crate::checks::topics_check::*;
@@ -190,6 +191,9 @@ impl ConsumptionDeps for Deps<'_> {
     }
     fn tasks(&self) -> Vec<ConsumptionTask> {
         self.list("tasks")
+    }
+    fn subagents(&self) -> Vec<SubagentLink> {
+        self.list("subagents")
     }
     fn terminals(&self) -> Vec<TerminalOwner> {
         self.list("terminals")
@@ -603,6 +607,11 @@ fn run(op: &str, a: &Value) -> Result<Value, String> {
             }
             Value::Array(answers)
         }
+        "tree" => {
+            let deps = Deps { args: a, now: RefCell::new(a["now"].as_i64().unwrap_or(0)) };
+            let reading = SessionConsumptionService::default().compute(&deps, parse(&a["table"])?);
+            tree_of(&reading, &parse::<ConsumptionTable>(&a["table"])?, &a["tree"])?
+        }
         "wiring" => {
             let db = open(&a["db"])?;
             let keys = strings(&a["keys"]);
@@ -753,7 +762,7 @@ fn run(op: &str, a: &Value) -> Result<Value, String> {
 
 const OPS: &[&str] = &[
     "browser_ws", "exit_reason", "resolve_defaults", "secret_path", "hooks", "hook_script", "system_prompt", "language", "efforts",
-    "topic_effort", "free_mode", "park", "rate", "attribution", "jobs", "consumption", "wiring", "project_map", "defaults",
+    "topic_effort", "free_mode", "park", "rate", "attribution", "jobs", "consumption", "tree", "wiring", "project_map", "defaults",
     "switch_topic", "create_topic", "detached_topic", "orchestrator", "check_settings", "move_target", "sample", "voices", "tick",
     "cures", "floor", "daily_settings", "signature", "verdict", "daily_reads", "run_daily", "perf", "profile_key", "log_tail", "ci",
 ];
@@ -761,4 +770,35 @@ const OPS: &[&str] = &[
 /// `None`: not an operation of this group.
 pub fn dispatch(op: &str, args: &Value) -> Option<Result<Value, String>> {
     OPS.contains(&op).then(|| run(op, args))
+}
+
+/// The tree of a reading, with the machine's facts as the test states them.
+fn tree_of(reading: &ConsumptionReading, table: &ConsumptionTable, a: &Value) -> Result<Value, String> {
+    let of_pid = |key: &str, pid: i64| a[key][pid.to_string()].clone();
+    let reaped: HashMap<i64, f64> = parse::<Vec<(i64, f64)>>(&a["reaped"])?.into_iter().collect();
+    let supervised = parse::<Vec<i64>>(&a["supervised"])?.into_iter().collect();
+    let cloud = strings(&a["cloud"]);
+    let commands: Vec<QueuedCommand> = parse(&a["queuedCommands"])?;
+    let cards: Vec<QueuedCard> = parse(&a["queuedCards"])?;
+    let quota: HashMap<String, f64> = parse(&a["quota"])?;
+    let (root, over_pct) = build_consumption_tree(&TreeInput {
+        reading,
+        rows: &table.rows,
+        cores: table.cores,
+        reaped: &reaped,
+        reaped_measured: a["reapedMeasured"] == true,
+        project_of_pid: &|pid| of_pid("folders", pid).as_str().map(str::to_string),
+        supervised: &supervised,
+        total_cpu_pct: a["totalCpuPct"].as_f64(),
+        total_mem_mb: a["totalMemMB"].as_f64(),
+        started_at: &|pid| of_pid("started", pid).as_i64(),
+        responsible_of: &|pid| of_pid("responsible", pid).as_i64(),
+        quota: &quota,
+        queued_commands: &commands,
+        queued_cards: &cards,
+        is_cloud: &|machine| cloud.iter().any(|name| name == machine),
+        is_channel: &|_| false,
+        redact: &str::to_string,
+    });
+    Ok(json!({ "root": root, "overPct": over_pct }))
 }
