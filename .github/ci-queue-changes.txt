@@ -216,7 +216,7 @@ push: gates step Server contract (HTTP, WebSocket, SSE) runs differently
 merge_group: gates step Access gate in Rust, on the truth table of the Bun gate runs differently
 push: gates step Access gate in Rust, on the truth table of the Bun gate runs differently
 
-# The Rust port (server-on-rust): the macOS/Linux/Windows build legs also cache and test the files-and-git crate (one added check).
+# Server on Rust: the `tauri` job also builds and tests the files and git crate, and caches its build folders.
 merge_group: tauri step Rust build cache changed
 merge_group: tauri step Rust files and git runs differently
 push: tauri step Rust build cache changed

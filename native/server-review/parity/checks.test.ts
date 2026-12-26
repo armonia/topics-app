@@ -175,7 +175,7 @@ describe("rules on values", () => {
 
   test("what the checkout declares and what its diff touches", async () => {
     const git = (cwd: string, ...args: string[]) => {
-      const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", ...args], { cwd, env: gitEnv() });
+      const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", ...args], { env: gitEnv(), cwd });
       if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${String(r.stderr)}`);
     };
     const put = (path: string, body: string) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, body); };

@@ -1,10 +1,9 @@
 /**
+ * @covers RUSTSRV-05
  * The g4 modules (settings, daemon state, data folders, process helpers)
  * against Bun on the same inputs. Every file lives under a temp folder.
  *
  *   bun test ./parity/g4.test.ts
- *
- * @covers RUSTSRV-01
  */
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";

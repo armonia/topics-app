@@ -88,10 +88,11 @@ export function createLandConflicts(deps: LandConflictDeps) {
     const rc = res.realignConflict;
     // A pull request GitHub refuses to merge: no realign, but the files are known all the same.
     const prFiles = res.conflictFiles;
-    const files = rc?.files ?? prFiles ?? [];
+    const localFiles = res.mergeConflictFiles;
+    const files = rc?.files ?? prFiles ?? localFiles ?? [];
     const prConflictLine = prFiles
       ? `La PR della card è in conflitto con main${prFiles.length > 0 ? ` su ${prFiles.length} file: ${prFiles.slice(0, 20).join(", ")}` : ""}. Non ho landato niente. `
-      : "Merge automatico in conflitto con main. ";
+      : `Merge automatico in conflitto con main${localFiles ? ` su ${localFiles.length} file: ${localFiles.slice(0, 20).join(", ")}` : ""}. `;
     const fileNames = files.length > 0 ? files.slice(0, 20).join(", ") : "nessun file elencabile";
     // Re-read AFTER the await: the owner may have closed or reopened the
     // card while the land ran, and the value taken before it is stale.

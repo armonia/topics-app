@@ -1,4 +1,5 @@
 /**
+ * @covers RUSTSRV-05
  * The `session` area in Rust against Bun's own code.
  *
  *  1. Bun's test files of the area run again with `bun test --preload` of THIS
@@ -10,8 +11,6 @@
  *
  *   cargo build --release --manifest-path native/server-claude-code/Cargo.toml --bin driver_session
  *   bun test ./native/server-claude-code/parity-session.test.ts
- *
- * @covers RUSTSRV-01
  */
 import { drainMicrotasks } from "bun:jsc";
 import { Database } from "bun:sqlite";
