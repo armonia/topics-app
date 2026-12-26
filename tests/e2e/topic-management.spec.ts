@@ -220,7 +220,8 @@ test.describe("Topic Management", () => {
     await expect(paletteInput).toBeVisible({ timeout: 5000 });
     await paletteInput.fill(name);
     const palette = page.locator('[data-testid="command-palette"]');
-    const option = palette.getByText(new RegExp(name)).first();
+    // The chat's own row: the same words are offered as a new chat and as a search too.
+    const option = palette.locator('[data-testid="new-tab-row"][data-kind="chat"]').filter({ hasText: name }).first();
     await expect(option).toBeVisible({ timeout: 5000 });
     await option.click();
 

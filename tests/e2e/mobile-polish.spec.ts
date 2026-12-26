@@ -142,7 +142,10 @@ test("MOBILE-POLISH-04: a pane stacked under another in the same cell is shown a
   await page.getByTestId("new-tab-create-shell").tap();
   await expect(page.locator(".xterm").first()).toBeVisible({ timeout: 20_000 });
   await page.getByTestId("mobile-chrome-search").tap();
+  // A web page is asked for by its address, in the same field.
   await page.getByTestId("new-tab-create-browser").tap();
+  await page.getByTestId("command-palette").getByTestId("browser-new-tab-input").fill("example.com");
+  await page.getByTestId("command-palette").getByTestId("new-tab-row").filter({ hasText: "example.com" }).first().tap();
   await expect(page.getByTestId("browser-pane").first()).toBeVisible({ timeout: 20_000 });
   await waitForLayoutSettled(page);
   const visible = await page.evaluate(() => {
