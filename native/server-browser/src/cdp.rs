@@ -63,7 +63,9 @@ impl Connection {
 
     /// Connect to a `ws://…/devtools/browser/…` endpoint.
     pub async fn websocket(endpoint: &str) -> EngineResult<Arc<Self>> {
-        let (ws, _) = tokio::time::timeout(Duration::from_secs(30), tokio_tungstenite::connect_async(endpoint))
+        // A full-page shot through the bridge to the PC is one large message.
+        let config = tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default().max_message_size(None).max_frame_size(None);
+        let (ws, _) = tokio::time::timeout(Duration::from_secs(30), tokio_tungstenite::connect_async_with_config(endpoint, Some(config), false))
             .await
             .map_err(|_| err(format!("connectOverCDP: timeout connecting to {endpoint}")))?
             .map_err(|e| err(format!("connectOverCDP: {e}")))?;
@@ -71,6 +73,10 @@ impl Connection {
         let (conn, mut rx) = Self::new();
         tokio::spawn(async move {
             while let Some(text) = rx.recv().await {
+                // An empty message is the request to hang up.
+                if text.is_empty() {
+                    break;
+                }
                 if sink.send(Message::text(text)).await.is_err() {
                     break;
                 }
