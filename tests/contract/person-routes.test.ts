@@ -48,12 +48,6 @@ const NO_HANDLER = new Set([
   "PUT /api/notifications/test", "PUT /api/notifications/test/abc/answer",
 ]);
 
-/**
- * Routes the Rust server does not have yet. It may answer 404 or 501 there, which writes
- * nothing either. Once one is served it has to answer 403 like the rest.
- */
-const NOT_PORTED = /^\/api\/home-files\//;
-const rust = Boolean(process.env.TOPICS_CONTRACT_SERVER_CMD);
 
 /** Does `key` (`<METHOD> <path as the router tests it>`) name this request? */
 function names(key: string, method: string, path: string): boolean {
@@ -92,7 +86,7 @@ describe("a door of the person", () => {
       body: JSON.stringify(body),
     });
     const said = await res.text();
-    const nothingThere = NO_HANDLER.has(`${method} ${path}`) ? [404] : rust && NOT_PORTED.test(path) ? [404, 501] : [];
+    const nothingThere = NO_HANDLER.has(`${method} ${path}`) ? [404] : [];
     expect([403, ...nothingThere], `${res.status} ${said.slice(0, 300)}`).toContain(res.status);
   });
 });

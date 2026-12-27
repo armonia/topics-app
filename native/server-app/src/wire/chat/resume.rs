@@ -61,6 +61,8 @@ pub(crate) fn open_connection(app: &App) -> Result<Connection, String> {
     let db = Connection::open(path).map_err(|e| e.to_string())?;
     db.busy_timeout(Duration::from_secs(10)).map_err(|e| e.to_string())?;
     db.pragma_update(None, "foreign_keys", true).map_err(|e| e.to_string())?;
+    // As the writer of `server-core`: a transaction that reads first must still write.
+    db.set_transaction_behavior(rusqlite::TransactionBehavior::Immediate);
     Ok(db)
 }
 
