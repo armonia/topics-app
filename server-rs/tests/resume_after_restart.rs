@@ -160,6 +160,31 @@ fn an_archived_chat_still_written_in_is_resumed() {
     an_endpoint_turn_is_sent_again("archived", "-TERM", true);
 }
 
+/// The providers register in the background: on a busy machine they are ready after the first
+/// resume pass has started. Here the stored session of one of them is a pipe that answers late.
+#[test]
+fn a_cut_turn_waits_for_the_providers_of_the_boot() {
+    let (model_port, asked) = model();
+    let mut server = Server::new("late-providers", false);
+    let stored = server.root.join("muse-auth.json");
+    server.env = vec![("MUSE_BIN".into(), "/bin/sh".into()), ("MUSE_AUTH_PATH".into(), stored.display().to_string())];
+    server.start();
+    server.api("POST", "/api/providers/endpoints", json!({ "label": "Test", "baseUrl": format!("http://127.0.0.1:{model_port}/v1") }));
+    let (_, session) = server.chat("direct-test");
+    let open = server.send_until(&session, "cut-here");
+    assert!(Command::new("mkfifo").arg(&stored).status().unwrap().success());
+    std::thread::spawn(move || {
+        while let Ok(mut pipe) = std::fs::OpenOptions::new().write(true).open(&stored) {
+            std::thread::sleep(Duration::from_secs(2));
+            let _ = pipe.write_all(b"{}");
+        }
+    });
+    server.restart("-KILL");
+    drop(open);
+    server.rows_when(&session, |rows| rows.iter().any(|r| r.content == "whole answer" && !r.partial));
+    assert_eq!(asked.load(Ordering::SeqCst), 2);
+}
+
 /// A CLI that answers in two pieces, the second once `gate` exists. It notes
 /// each process of a session in `spawned`.
 fn fake_cli(root: &Path) -> (PathBuf, PathBuf) {
