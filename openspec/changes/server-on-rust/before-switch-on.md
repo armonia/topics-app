@@ -25,9 +25,20 @@ Riletto il 27/12 sull'albero che unisce tutti i rami: qui c'è solo ciò che nes
    Rust chiede sempre la persona (`server-metering/src/schedule/routes.rs`). È più stretto, non più largo.
 5. **Prova sulla copia del database vero** (`switch-on.md`, riga 9): la seconda, il 27/12 su `ae0812250d`,
    ha chiuso la ripresa delle chat e le card sui nodi; la terza gira su `550328d72c`.
+6. **Browser sul PC** (`server/lib/browser-remote-pc.ts`): su macOS Bun apre il browser
+   headless sul PC Linux, di default (`TOPICS_BROWSER_ON_PC`); in Rust non c'è niente di
+   tutto questo, quindi col server Rust il browser torna a girare sul Mac. Da portare, o da
+   rinunciare per iscritto prima di accendere. Con lui mancano le due cure di #5902 sulle
+   pagine di questa macchina (`expectUrl`, i visitatori rimessi sulla pagina ricostruita).
 
 ### Chiusi
 
+- Chiuso il 27/12: **firma sul pagamento** (#5934, PERSON-SIG-17): con una chiave registrata `POST /api/billing/checkout` risponde 403 `person_only` prima di Stripe; la firma vale una volta. Prova: `with_a_key_only_the_person_opens_a_checkout` (`server-app`). Il requisito dell'ancora dell'amministratore, nato su questo ramo, è diventato PERSON-SIG-18: main ha preso il 17.
+- Chiuso il 27/12: **la fila del tetto ai turni** (#6008, ancora aperta su main): chi sta lavorando esce dalla fila dovunque sia, chi aspetta una persona non occupa posto, l'età della fila resta dopo un riavvio, e le righe che Bun scrive in `held-turns.json` non svuotano più l'elenco dei messaggi trattenuti (lo facevano). Prova: `turn_ceiling::tests`, `the_marks_of_the_line_and_the_held_messages_share_the_file` (`server-shared`), `a_chat_that_waits_for_a_person_takes_no_place` (`server-app`); le prime due nuove rosse senza la cura.
+- Chiuso il 27/12: **sotto-agente che parte per un nodo quando la macchina non lo può avviare** (#5947, SUBAGENT-42), con la migrazione `20261226154000`. Prova: `wire::agents_around::remote_children` (11 casi, nodi finti, git vero). Non provato con un nodo vero.
+- Chiuso il 27/12: **messaggio a un figlio di un progetto in pausa** (#5921). Qui era peggio: rispondeva 501, la coda non esisteva. Prova: `a_message_to_a_child_of_a_paused_project_is_held_until_it_goes_on` (`server-subagents`). Come in Bun, un riavvio la perde.
+- Chiuso il 27/12: **integrazione parziale** (#5866, LAND-02). Prova: `a_branch_that_merged_the_card_is_not_subtracted_and_one_born_from_it_is` (`server-worktrees`), `a_green_pull_request_lands_what_cannot_be_told_and_nothing_is_merged_here` e `a_failed_land_takes_a_card_out_of_done_but_never_one_a_person_closed` (`server-landing`). Non provato: la PR verde presa davvero da GitHub.
+- Chiuso il 27/12: **clip, file e tetto delle pagine** (#5902, MEDIA-06 e BROWSER-LIMIT-01). Prova: `clip_size::tests` e `clip_tests` (`server-chat-around`), `parity.results.test.ts` 18 su 18, `at_the_ceiling_only_a_page_nobody_would_miss_is_closed` (`server-browser`, Chromium vero). La parte sulle pagine di questa macchina è al punto 6 degli aperti.
 - Chiuso il 27/12: **ok dalla scelta in chat** (`approve_task_ids`), che rispondeva 501, e con lui **il controllo della coda di unione** (LAND-33), che non era collegato neanche alla board: approvare o premere «Landa su main» su una card con un ramo consegnato rispondeva 501. Ora tutte e tre le strade passano da `queue_gate` (`wire/tasks_api/board/review.rs`, `wire/landing/approval.rs`). Come in Bun, approvare accetta soltanto: a unire sono il bottone e l'ok dato in chat. Prova: `cargo test --manifest-path server-rs/Cargo.toml -p topics-server-app --lib person_ok`, quattro casi su un repository GitHub finto (tre rossi senza la cura). Non provato: con un `gh` vero.
 - Chiuso il 27/12: **il programma Rust di ogni release** (RUSTSRV-11, `switch-on.md` riga 2). Prova: `bun test ./scripts/server-program.test.ts`, con `gh`, server e programma finti e `release.sh` vero. Nello stesso giro: `server-rs/Cargo.lock` era vecchio e ogni corsa cadeva su `--locked` (`52046943137`). Non provati: il Mac e un artefatto vero.
 - Chiuso il 27/12: **gli ultimi gesti della board**, collegati in `server-app/src/wire`. Le prove con il nome sul binario vero stanno in `server-rs/tests/delivery_to_main.rs`; ognuna è stata vista rossa senza il suo collegamento.
@@ -161,16 +172,15 @@ Contract intero senza Bun: `bun tests/contract/solo-count.ts` (tutte le fette e 
 
 ## Entrato in `server/` su main e non portato
 
-Riletto il 27/12 con `main` a 7ffbe83ed (`git log HEAD..origin/main -- server shared server.ts`).
-#5825, #5775, #5845 e #5870 sono nel ramo; #5822 non riguarda Rust. Entrate dopo, **da portare**:
+Riletto il 27/12 con `main` a 8f64ca65. #5934, #5947, #5921, #5866 e #5902 sono nel ramo
+con la loro parte Rust (sopra). Resta:
 
 | PR | cosa | tocca |
 | --- | --- | --- |
-| #5934 | l'acquisto dell'abbonamento chiede la firma della persona | accessi: per prima |
-| #5947 | sotto-agenti sui nodi, «resta su questo computer», con la migrazione `20261226154000` | dati: con la migrazione, un binario senza rifiuta di partire |
-| #5921 | un messaggio al figlio di un progetto in pausa è trattenuto, chiunque lo mandi | sotto-agenti |
-| #5866 | integrazione parziale e file propri di un ramo | integrazione (vedi punto 2) |
-| #5902 | pagine, clip e file si vedono dal telefono | browser e media |
+| #5970 | la board dichiara il requisito di un ramo consegnato dal cloud che ne tocca uno solo | consegne dai nodi (`wire/dispatcher/remote`): da portare |
+
+#5971 è solo uno script di misura. #6008 è portata qui prima che entri su `main`: quando
+entra, il ramo va ricontrollato contro la versione unita.
 
 ## Da misurare
 
