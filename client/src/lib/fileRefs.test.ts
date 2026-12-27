@@ -1,6 +1,6 @@
 /** @covers CHAT-USAB-19 */
 import { describe, expect, test } from 'bun:test';
-import { resolveFileRef, splitFileRefs } from './fileRefs';
+import { chatRootOf, resolveFileRef, splitFileRefs } from './fileRefs';
 
 describe('resolveFileRef', () => {
   test('a relative path is read from the project of the chat, without its line number', () => {
@@ -21,4 +21,13 @@ describe('resolveFileRef', () => {
 test('a sentence is cut around its file references, leaving the punctuation outside', () => {
   expect(splitFileRefs('Guarda (src/a.ts), poi basta.', '/p')).toEqual(['Guarda (', { ref: 'src/a.ts', path: '/p/src/a.ts' }, '), poi basta.']);
   expect(splitFileRefs('niente qui', '/p')).toEqual(['niente qui']);
+});
+
+test('a chat in a worktree reads from the worktree, and from nowhere while it is unknown', () => {
+  expect(chatRootOf('/p', null, undefined)).toBe('/p');
+  expect(chatRootOf(null, null, undefined)).toBeNull();
+  expect(chatRootOf('/p', 'w1', undefined)).toBeNull();
+  expect(chatRootOf('/p', 'w1', { absPath: '/w/one', status: 'ready' })).toBe('/w/one');
+  expect(chatRootOf('/p', 'w1', { absPath: '/w/one', status: 'archived' })).toBe('/p');
+  expect(chatRootOf('/p', 'w1', null)).toBe('/p');
 });
