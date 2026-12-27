@@ -39,6 +39,8 @@ pub(super) struct World {
     pub undone: Option<String>,
     pub attribution: AttributionReading,
     pub last_look: Option<LastLookStop>,
+    /// The tip of an open, green pull request.
+    pub green_head: Option<String>,
     pub proof: Option<OnMainProof>,
     pub carried: bool,
     pub github: LandViaPr,
@@ -77,6 +79,7 @@ impl Default for World {
             undone: None,
             attribution: AttributionReading { violations: Some(Vec::new()), new_tip: None },
             last_look: None,
+            green_head: None,
             proof: None,
             carried: false,
             github: LandViaPr::NoPr,
@@ -315,6 +318,9 @@ impl QueueDoor for World {
 }
 
 impl LandingSteps for World {
+    fn green_pull_request_head(&self, _: &str, _: &str, _: &str) -> Answer<Option<String>> {
+        Ok(self.green_head.clone())
+    }
     fn undo_merge(&self, _: LandMerge<'_>) -> Answer<Option<String>> {
         self.asked.lock().expect("git log").push("undo".into());
         Ok(self.undone.clone())

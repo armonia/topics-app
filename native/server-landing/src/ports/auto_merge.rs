@@ -347,6 +347,11 @@ pub trait LandingSteps: Send + Sync {
     fn merged_pull_request_carries(&self, got: &Got<Vec<QueuedPullRequest>>, sha: &str, is_ancestor: IsAncestor<'_>) -> Answer<bool>;
     /// `land-via-pull-request.ts`.
     fn land_via_pull_request(&self, request: LandViaPrRequest<'_>) -> Answer<LandViaPr>;
+    /// `tip`, when the branch's open pull request points at exactly it and its checks
+    /// concluded green.
+    fn green_pull_request_head(&self, _repo: &str, _branch: &str, _tip: &str) -> Answer<Option<String>> {
+        Ok(None)
+    }
     fn requeue_note(&self, pr: u64, requeued: &Requeued) -> Answer<String>;
     /// `land-carry.ts`: the ref that keeps the work, or `None`.
     fn photograph_work(&self, cwd: &str, task_id: &str) -> Answer<Option<String>>;

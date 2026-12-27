@@ -85,13 +85,8 @@ fn ref_name(name: &str) -> String {
 /// `otherLocalBranches`: the local branches that are not the card's, main's or
 /// an integration one.
 fn other_branches(repo: &str, branch: &str, main_ref: &str) -> Option<Vec<String>> {
-    let res = ask(repo, &["for-each-ref", "--format=%(refname)", "refs/heads/"]);
-    if res.code != 0 {
-        return None;
-    }
-    let excluded = [ref_name(branch), ref_name(main_ref)];
-    let integration = ref_name("topics/integrazione-");
-    Some(lines(&res.stdout).filter(|r| !excluded.iter().any(|e| e == r) && !r.starts_with(&integration)).map(String::from).collect())
+    let opts = topics_server_worktrees::api::OwnCommitsOptions { main_ref, others: None, own_refs: &[], own_ref_prefixes: &[] };
+    topics_server_worktrees::api::other_local_branches(std::path::Path::new(repo), branch, &opts)
 }
 
 /// `listOwnCommits`: newest first; `None` when git cannot say.
