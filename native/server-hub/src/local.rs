@@ -16,22 +16,19 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use bytes::Bytes;
 use serde_json::{json, Map, Value};
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::sync::mpsc;
 use topics_server_chat_around::ports::FanoutPorts;
 use topics_server_chat_around::utils::fanout::{self, Client, Delivery};
 use topics_server_core::js;
 
 use crate::inbound::{self, Action};
-use crate::presence::{self, Window};
-use crate::transport::{self, Control, Controls, Outbox, Queue, BACKPRESSURE};
+use crate::local_socket::Socket;
+use crate::presence;
+use crate::transport::{self, Controls, Outbox, Queue};
 use crate::wire;
 
 /// `SERVER_PROTOCOL_VERSION` and `SERVER_CAPABILITIES` of `server/ws-capabilities.ts`.
 const PROTOCOL_VERSION: u8 = 1;
 const CAPABILITIES: [&str; 6] = ["ws-validation-v1", "browser-ws-v1", "tool-detail-v1", "chat-fast-mode", "ask-user-tool", "stream-catchup-v1"];
-
-/// `MIN_COMPRESS_BYTES` of `server/lib/compress-json.ts`.
-const MIN_COMPRESS_BYTES: usize = 1400;
 
 /// `GUEST_SAFE_FRAMES` of `server/lib/grants.ts`.
 const GUEST_SAFE_FRAMES: [&str; 13] = [
@@ -202,60 +199,6 @@ fn may_receive(world: &dyn World, visitor: &Visitor, message: &Value) -> bool {
     match (resource, &visitor.principals) {
         (Some((kind, id)), Some(p)) => world.has_grant(&p.list, kind, id),
         _ => false,
-    }
-}
-
-struct Socket {
-    visitor: Visitor,
-    remote: bool,
-    webkit: bool,
-    deflate: bool,
-    closing: bool,
-    focused: Option<String>,
-    /// `None` until the first `subscribe`: such a window gets every delta.
-    open_topics: Option<HashSet<String>>,
-    window: Option<Window>,
-    out: Outbox,
-    control: mpsc::UnboundedSender<Control>,
-    /// Frames that arrive while the greeting is being composed leave after it.
-    held: Option<Vec<Bytes>>,
-}
-
-impl Socket {
-    fn push(&mut self, frame: Bytes) {
-        match &mut self.held {
-            Some(held) => {
-                if held.iter().map(Bytes::len).sum::<usize>() <= BACKPRESSURE {
-                    held.push(frame);
-                }
-            }
-            None => self.out.push(frame),
-        }
-    }
-
-    /// `shouldCompressFrame`; Bun counts the UTF-16 units of the payload.
-    fn compresses(&self, payload: &str, kind: &str) -> bool {
-        self.deflate && self.remote && !self.webkit && kind != "frame" && payload.len() >= MIN_COMPRESS_BYTES && payload.encode_utf16().count() >= MIN_COMPRESS_BYTES
-    }
-
-    /// Closes it as the socket of a revoked device.
-    fn revoke(&mut self) {
-        let (code, reason) = fanout::DEVICE_REVOKED;
-        self.closing = true;
-        // Nothing held for it may follow the revocation.
-        self.held = None;
-        // Past the bound too: a revoked device must hear the close.
-        let _ = self.out.frames.send(wire::close_frame(code, reason, false));
-        let _ = self.control.send(Control::Closing(code, reason.to_string()));
-    }
-
-    fn send(&mut self, payload: &str, kind: &str) {
-        let packed = if self.compresses(payload, kind) { wire::deflate(payload.as_bytes()) } else { None };
-        let frame = match packed {
-            Some(small) => wire::encode(wire::TEXT, &small, true, false),
-            None => wire::encode(wire::TEXT, payload.as_bytes(), false, false),
-        };
-        self.push(frame);
     }
 }
 
