@@ -52,7 +52,7 @@ export function FilePathPreview({ path, children }: { path: string; children: Re
     <span
       ref={anchor}
       data-testid="file-path-preview"
-      className="tap-expand-y min-w-0 flex items-baseline"
+      className="tap-expand-y min-w-0 pointer-coarse:min-w-11 flex items-baseline"
       tabIndex={0}
       onMouseEnter={() => setOpen(true)}
       onMouseLeave={() => setOpen(false)}
