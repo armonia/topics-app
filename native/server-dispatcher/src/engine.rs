@@ -294,6 +294,13 @@ impl Handle {
         self.call(move |e| e.release_work(&id, &source));
     }
 
+    /// `cancelRemoteRun` of a card a person took; `None` = no run on another computer.
+    pub fn cancel_taken_run(&self, task_id: &str) -> impl std::future::Future<Output = Option<bool>> + Send {
+        let id = task_id.to_string();
+        let answer = self.run(move |e| async move { e.remote_lane().cancel_taken_run(&id).await });
+        async move { answer.await.flatten() }
+    }
+
     /// `onProjectResumed`: a person pressed "Continua" on a paused project.
     pub fn project_resumed(&self, project_id: &str) {
         let id = project_id.to_string();

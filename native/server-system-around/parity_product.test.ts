@@ -42,6 +42,9 @@ import { announceLoginDone, announceLoginRequest, DETACHED_LOGIN_TTL_MS, resetDe
 import { createHubLive } from "../../server/lib/hub-live";
 import * as planService from "../../server/services/plan";
 import { createPlanRouter } from "../../server/routes/plan";
+import { createPlanForecaster } from "../../server/services/plan-forecast";
+import { saveBigCard } from "../../server/services/plan-big-card";
+import { resolveTaskIdRef } from "../../server/lib/task-id-prefix";
 import * as displayName from "../../server/services/project-display-name";
 import { backfillProjectParents } from "../../server/services/project-family-backfill";
 import { knownProjectDirs, isInsideKnownProject, projectPathTokensIn, topicProjectPathsOf } from "../../server/services/known-project-dirs";
@@ -54,7 +57,7 @@ import { canonicalProjectFor, projectsInsideWorktrees, scanWorkspaceProjects } f
 import { isBroadCwd, homeDir } from "../../server/lib/broad-cwd";
 import { isMediaRef } from "../../server/browser-local-file-url";
 import { escapeHtml } from "../../server/lib/escape-html";
-import { projectIdForPath, isAgentWorking } from "../../shared/board";
+import { parseStatusEvent, projectIdForPath, isAgentWorking } from "../../shared/board";
 import { projectPanesKey } from "../../shared/project-keys";
 import { familyLinks, formatProjectFamilyLabel, mergedParentMap, projectFamilyLabel, refuseParent } from "../../shared/project-family";
 import { unregisteredProjectName } from "../../shared/project-name";
@@ -540,6 +543,11 @@ function planPorts(db: Database, projectNames: Record<string, never> = {}): Port
     sortProjectGroups: (items: Array<[string, string, boolean]>) =>
       sortProjectGroups(items.map(([projectId, name, waiting], i) => ({ projectId, name, waiting, i })), (p) => p.name, (p) => p.waiting).map((p) => p.i),
     planSourceKinds: () => PLAN_SOURCE_KINDS,
+    resolveCard: (ref: string, project: string) => {
+      const found = resolveTaskIdRef(db, ref, project);
+      return "conflict" in found ? { conflict: found.conflict.error } : found;
+    },
+    parseStatusEvent: (content: string) => { const e = parseStatusEvent(content); return e && [e.from, e.to]; },
     projectIdForPath: (p) => projectIdForPath(p),
   };
 }
@@ -673,7 +681,7 @@ describe("plan", () => {
       const url = new URL("http://x" + fill("rust", pathname));
       const rust = await driver.out("planRequest", {
         db: file, method, pathname: fill("rust", pathname).split("?")[0], body: parsed,
-        projectId: url.searchParams.get("projectId"), includeDone: url.searchParams.get("includeDone"), knownDirs: [],
+        projectId: url.searchParams.get("projectId"), includeDone: url.searchParams.get("includeDone"), view: url.searchParams.get("view"), title: url.searchParams.get("title"), knownDirs: [],
       }, planPorts(bunDb));
       for (const [side, reply] of [["bun", bun], ["rust", rust]] as const) {
         const id = (reply?.body as { id?: string } | undefined)?.id;
@@ -725,6 +733,17 @@ describe("plan", () => {
     await call("POST", "/api/plan/sources", { taskId: "mom", kind: "pr", label: "l", url: 2 });
     await call("DELETE", "/api/plan/sources/$3");
     await call("DELETE", "/api/plan/sources/$3");
+    await call("PUT", "/api/plan/big-cards", { projectId: "p1", title: " Big  One ", branches: [{ area: "Money", cards: ["mom", "work"] }, { area: null, cards: ["old"] }] });
+    await call("PUT", "/api/plan/big-cards", { projectId: "p1", title: "big one", branches: [{ area: "money", cards: ["work"] }, { area: "New", cards: ["old"] }, { area: null }] });
+    await call("PUT", "/api/plan/big-cards", { projectId: "p1", title: "big one", branches: [{ area: "money", cards: ["z1"] }] });
+    await call("PUT", "/api/plan/big-cards", { projectId: "p1", title: "N", newTitle: "Big one" });
+    await call("PUT", "/api/plan/big-cards", { projectId: "p1", title: "Big one", newTitle: "Bigger", branches: [[]] });
+    await call("PUT", "/api/plan/big-cards", [1]);
+    await call("GET", "/api/plan/big-cards?projectId=p1");
+    await call("GET", "/api/plan/big-cards?projectId=p1&title=BIGGER");
+    await call("DELETE", "/api/plan/big-cards?projectId=p1");
+    await call("GET", "/api/plan?projectId=p1&includeDone=1&view=goals");
+    await call("PUT", "/api/plan/links/old", { milestoneId: "$2" });
     await call("DELETE", "/api/plan/links/mom");
     await call("DELETE", "/api/plan/milestones/$2");
     await call("DELETE", "/api/plan/milestones/$2");
@@ -735,12 +754,85 @@ describe("plan", () => {
     await call("PUT", "/api/plan");
 
     const dump = (db: Database, side: "bun" | "rust") =>
-      ["plan_areas", "plan_milestones", "plan_task_links", "plan_sources"].map((t) =>
+      ["plan_areas", "plan_milestones", "plan_task_links", "plan_sources", "plan_loose_cards"].map((t) =>
         (clean(side, db.query(`SELECT * FROM ${t}`).all()) as object[]).map((r) => JSON.stringify(r)).sort(),
       );
     const after = new Database(file);
     expect(dump(after, "rust")).toEqual(dump(bunDb, "bun"));
     after.close();
+  });
+});
+
+describe("forecast", () => {
+  /** A repeatable draw: the same boards on every run. */
+  function dice(seed: number) {
+    let state = seed;
+    return (n: number) => { state = (Math.imul(state, 1103515245) + 12345) >>> 0; return (state >>> 8) % n; };
+  }
+
+  function board(seed: number): Database {
+    const db = planDb();
+    // A blocker may be a card written after the one it blocks.
+    db.run("PRAGMA foreign_keys = OFF");
+    db.run("CREATE TABLE IF NOT EXISTS board_workflow_rules (scope TEXT PRIMARY KEY, ci_phase INTEGER, person_paths TEXT, scheduled_review_minutes INTEGER, reviewer_models TEXT, updated_at TEXT NOT NULL)");
+    const roll = dice(seed);
+    const ago = (hours: number) => new Date(NOW - hours * 3_600_000).toISOString();
+    if (seed % 2) db.run("INSERT INTO board_workflow_rules (scope, scheduled_review_minutes, updated_at) VALUES ('p1', 30, 'now')");
+    const one = <T>(list: readonly T[]): T => list[roll(list.length)]!;
+    const count = 4 + roll(60);
+    for (let i = 0; i < count; i++) {
+      const status = one(["done", "done", "done", "todo", "in_progress", "review", "backlog"]);
+      const row: Record<string, unknown> = {
+        id: `card${i}`, project_id: roll(12) ? "p1" : "p2", text: `card ${i}`, status, created_at: ago(100 + roll(900) / 7), updated_at: ago(roll(90)), archived: roll(15) ? 0 : 1,
+        completed_at: status === "done" && roll(12) ? ago(roll(1_000) / 9) : null, parent_task_id: i > 3 && !roll(5) ? `card${roll(i)}` : null,
+        dispatch_state: one([null, null, "working", "queued", "waiting", "delivered", "waited_out"]), human_ask: roll(9) ? null : "which one?",
+        review_at: status === "review" && roll(3) ? ago(roll(50)) : null, wait_since: roll(3) ? null : ago(roll(70)), blocked_by_task_id: roll(6) ? null : `card${roll(count)}`,
+        description: roll(10) ? null : "aspetta: Ann, which color?", // allow-italian: data written by users into task text
+      };
+      const keys = Object.keys(row);
+      db.query(`INSERT INTO tasks (${keys.join(",")}) VALUES (${keys.map(() => "?").join(",")})`).run(...(keys.map((k) => row[k]) as never[]));
+      for (let c = roll(5); c > 0; c--) {
+        const kind = one(["status", "status", "comment"]);
+        const content = kind === "status" ? one(["review→done", "review→in_progress", "todo→in_progress", "in_progress→review · ok", "nothing"]) : one(["fine", "```question\nThis or that?\n- this\n- that\n```"]);
+        db.query("INSERT INTO task_comments (id, task_id, author, content, kind, created_at) VALUES (?,?,?,?,?,?)").run(`c${i}-${c}`, `card${i}`, one(["agent", "user", "system"]), content, kind, ago(roll(400)));
+      }
+    }
+    const here = (db.query("SELECT id FROM tasks WHERE project_id = 'p1'").all() as { id: string }[]).map((r) => r.id).filter(() => roll(6) > 0);
+    const cut = roll(here.length + 1);
+    saveBigCard(db, "p1", { title: "Search", branches: [{ area: "API", cards: here.slice(0, cut) }, { area: "UI", cards: here.slice(cut, cut + 6) }, { area: null, cards: here.slice(cut + 6) }] });
+    saveBigCard(db, "p1", { title: "Nothing in it", branches: [{ area: "UI" }] });
+    if (roll(2)) db.run("INSERT INTO plan_forecasts (project_id, title_key, payload, computed_at) VALUES ('p1', 'gone', '{}', 'x')");
+    return db;
+  }
+
+  const stored = (db: Database) => db.query("SELECT * FROM plan_forecasts ORDER BY project_id, title_key").all();
+
+  test("a pass over boards drawn at random: the same words, the same rows, and a later one keeps the first estimate", async () => {
+    let estimated = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const bunDb = board(seed);
+      const file = toFile(bunDb);
+      for (const now of [NOW, NOW + 7 * 3_600_000, NOW + 30 * 3_600_000]) {
+        const bun = createPlanForecaster(bunDb, { now: () => now, ownerNames: () => ["Ann"] }).pass();
+        const rust = await driver.out("forecastPass", { db: file, now }, { ...planPorts(bunDb), ownerNames: () => ["Ann"] });
+        expect({ seed, now, told: rust }).toEqual({ seed, now, told: bun });
+        const after = new Database(file);
+        expect({ seed, now, rows: stored(after) }).toEqual({ seed, now, rows: stored(bunDb) });
+        after.close();
+        estimated += bun.filter((f) => f.eta90).length;
+      }
+    }
+    // Boards with no pace would compare nothing.
+    expect(estimated).toBeGreaterThan(20);
+  }, 60_000);
+
+  test("one read computes what was never seen", async () => {
+    const bunDb = board(3);
+    const file = toFile(bunDb);
+    for (const title of ["  search ", "SEARCH", "nowhere"]) {
+      const bun = createPlanForecaster(bunDb, { now: () => NOW, ownerNames: () => [] }).read("p1", title);
+      expect(await driver.out("forecastRead", { db: file, now: NOW, projectId: "p1", title }, planPorts(bunDb))).toEqual(bun);
+    }
   });
 });
 

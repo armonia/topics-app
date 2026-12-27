@@ -705,3 +705,18 @@ fn ready_pull_requests_keep_the_time_they_were_first_seen_and_go_with_the_switch
     r.ledger(|l| l.set_mode("p", ReconcilerMode::Off, 0).unwrap());
     assert!(listed(&r).is_empty());
 }
+
+#[test]
+fn the_pull_requests_to_merge_are_oldest_first_and_carry_their_latest_step() {
+    let pull = |number, next| ReadyPull { number, title: "t".into(), url: "u".into(), owner: "ann".into(), next };
+    let r = Rig::new(card());
+    let listed = || r.ledger(|l| l.pulls(None).unwrap()).into_iter().map(|p| (p.pull.number, p.pull.next, p.since)).collect::<Vec<_>>();
+    let first = r.now();
+    *r.world.pulls.lock().unwrap() = Some(vec![pull(9, PullStep::Review)]);
+    r.boot().run();
+    r.advance(60_000);
+    *r.world.pulls.lock().unwrap() = Some(vec![pull(3, PullStep::Review), pull(9, PullStep::Merge)]);
+    r.boot().run();
+    // The oldest first, whatever its number.
+    assert_eq!(listed(), [(9, PullStep::Merge, first), (3, PullStep::Review, first + 60_000)]);
+}

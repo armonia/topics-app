@@ -889,7 +889,15 @@ impl ci::Board for ReviewHost {
             project_id: Some(project_id.into()),
             ..Default::default()
         };
-        reshape!(self.write_card(move |svc| svc.review_decision(&args)).await?)
+        // A person holds the card or does its work: no agent to send it to, it stays in review.
+        reshape!(self
+            .write_card(move |svc| {
+                if args.decision == "reject" && topics_server_core::step_owners::agent_barred(svc.db, &args.task_id)? {
+                    return Err(TaskError::new("invalid_transition", "the card is a person's"));
+                }
+                svc.review_decision(&args)
+            })
+            .await?)
     });
     asynk!(fn settings<'a>(&'z self, project_id: &'a str) -> ci::Got<ci::BoardSettings> {
         let project = project_id.to_string();

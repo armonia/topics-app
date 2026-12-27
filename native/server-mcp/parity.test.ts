@@ -259,6 +259,15 @@ add("wait_for_pr", [
 ]);
 add("read_mail", [{ args: {} }, { args: { mailbox: "m", id: "1" }, replies: [ok({ text: "body" })] }]);
 add("search_mail", [{ args: {} }, { args: { mailbox: "m", from: "a", limit: 3 }, replies: [ok({ text: "rows" })] }]);
+const search = { title: "Search", branches: [{ area: "API", cards: [{ id: "aaaaaaaa-1", text: "One", status: "done" }, { id: "bbbbbbbb-2", text: "Two", status: "todo" }] }, { area: null, cards: [] }] };
+add("big_card", [
+  { args: {}, replies: [ok({ bigCards: [] })] }, { args: {}, replies: [ok({ bigCards: [search, search] })] }, { args: { title: " a b " }, replies: [ok({ bigCards: [search] })] },
+  { args: { new_title: "x" } }, { args: { branches: [] } }, { args: { title: "Search", branches: [{ area: "API" }] }, replies: [ok({ bigCard: search })] },
+  { args: { title: "Search", new_title: "Find" }, replies: [ok({ bigCard: null })] }, { args: { title: 3, new_title: "" }, replies: [ok({})] },
+]);
+add("hand_card_to_person", [
+  { args: {} }, { args: { task_id: "t" } }, { args: { task_id: "t", quote: "  " } }, { args: { task_id: "a b", quote: "mine" }, replies: [ok({})] }, { args: { task_id: "t", quote: "mine", step: "review" }, replies: [ok({})] }, { args: { task_id: "t", quote: "mine", step: 3 }, replies: [ok({})] },
+]);
 add("label_task", [{ args: {} }, { args: { task_id: "t" } }, { args: { task_id: "t", labels: ["a", " ", 1] }, replies: [ok({ labels: [{ label: "a" }, { label: "b" }] })] }, { args: { task_id: "t", labels: [] } }]);
 add("comment_task", [
   { args: {} }, { args: { task_id: "t", content: " " } },

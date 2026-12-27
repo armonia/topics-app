@@ -187,6 +187,8 @@ impl Engine {
         }
         // A scheduled run outside Topics works it: not part of this queue.
         todos.retain(|t| !flag(t, "scheduled"));
+        // Taken by a person, or its work is a person's (KANBAN-RECON-03): no chip, no claim, no parking.
+        todos.retain(|t| !self.held_by_a_person(t.id()));
         let now_iso = js::iso_time(self.clock());
         // Ready now: a card inside its wait window, or blocked, has not failed.
         let ready = |t: &Task| t.assigned_topic_id().is_none() && !flag(t, "scheduled") && !deferred(t, &now_iso) && self.unblocked(t);
