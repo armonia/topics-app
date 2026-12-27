@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
-import { dropRowScene, openRowScene, ROWS, seedRowScene, type RowScene } from "./helpers/row-scene";
+import { dropRowScene, openRowScene, PHOTOS, RECIPES, ROWS, seedRowScene, STUDIO, type RowScene } from "./helpers/row-scene";
 import { waitForLayoutSettled } from "./helpers/layout";
 
 hermetic(test);
@@ -43,7 +43,14 @@ for (const view of VIEWS) for (const theme of ["dark", "light"] as const) {
       await shoot("");
       const style = await page.addStyleTag({ content: SOBER });
       await shoot("-b");
+      const rows = async (suffix: string) => {
+        if (view.name !== "computer") return;
+        for (const [key, name] of Object.entries(ROWS)) await page.getByRole("treeitem", { name, exact: true }).screenshot({ path: join(SHOTS!, `riga-${theme}-${key}${suffix}.png`) });
+        for (const project of [STUDIO, RECIPES, PHOTOS]) await page.locator(`.row-card:has([data-testid="project-toggle-${project}"])`).screenshot({ path: join(SHOTS!, `riga-${theme}-${project}${suffix}.png`) });
+      };
+      await rows("-b");
       await style.evaluate((el) => (el as HTMLElement).remove());
+      await rows("");
       if (!view.touch && theme === "dark") {
         await family.hover();
         await page.waitForTimeout(300);

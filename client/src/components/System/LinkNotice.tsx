@@ -21,7 +21,7 @@ export function linkWords(progress: ConnectionProgress, now: number, dataNotice:
   const view = describeConnection(progress, now);
   if (!view) {
     return progress.link === 'connected' && dataNotice
-      ? { phase: 'cachedData' as const, title: dataNotice, detail: tr('ws.detail.cached'), danger: false, canRetry: false, waiting: false } : null;
+      ? { phase: 'cachedData' as const, lead: undefined, title: dataNotice, detail: tr('ws.detail.cached'), danger: false, canRetry: false, waiting: false } : null;
   }
   const elapsed = (s: number) => (s < 60
     ? tr('ws.elapsed.seconds', { s })
@@ -37,11 +37,14 @@ export function linkWords(progress: ConnectionProgress, now: number, dataNotice:
     if (view.attempt >= ATTEMPT_SHOWN_FROM) details.push(tr('ws.detail.attempt', { n: view.attempt }));
   }
   const waiting = view.retryInS != null && view.retryInS > 0;
-  // On the line: what happens and when it is tried again. The rest is in the explanation.
-  const name = view.phase === 'resync' ? tr('ws.phase.resync', { n: view.step ?? 2, m: RESYNC_STEPS }) : tr(`ws.phase.${view.phase}`);
+  // On the line: what happened and when it is tried again. The rest is in the explanation.
+  const name = view.phase === 'resync' ? tr('ws.phase.resync', { n: view.step ?? 2, m: RESYNC_STEPS })
+    : view.phase === 'reconnecting' ? tr('notices.link.lost') : tr(`ws.phase.${view.phase}`);
+  const next = view.phase === 'reconnecting' || (waiting && view.phase !== 'refused') ? (waiting ? tr('notices.link.retryIn', { s: view.retryInS! }) : tr('notices.link.retrying')) : null;
   return {
     phase: view.phase,
-    title: waiting && view.phase !== 'refused' ? `${name} · ${tr('ws.detail.retryIn', { s: view.retryInS! })}` : name,
+    lead: next ? name : undefined,
+    title: next ?? name,
     detail: details.join(' · '),
     danger: view.phase === 'offline' || view.phase === 'refused',
     canRetry: view.phase !== 'resync',
@@ -88,6 +91,7 @@ export function LinkNotice({ dataNotice = null }: { /** A data fetch failed whil
       id="link"
       tone={words.danger ? 'danger' : 'wait'}
       icon={Icon ? <Icon size={14} aria-hidden="true" /> : <SparkLoader size={12} activity="sync" className={words.waiting ? 'opacity-60' : ''} />}
+      lead={words.lead}
       title={words.title}
       testId="ws-connection-status"
       actions={words.canRetry ? [{ label: tr('ws.retryNow'), testId: 'ws-retry-now', run: () => connectionProgress.retryNow() }] : []}

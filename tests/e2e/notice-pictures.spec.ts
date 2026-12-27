@@ -18,7 +18,7 @@ const heat = (over: object = {}) => ({
   type: "heat:state", level: 3, since: Date.now() - 6 * MIN, resumeAt: Date.now() + 4 * MIN, causeSince: Date.now() - 12 * MIN, waiting: 3, outside: null,
   cause: { name: "swift-build", kind: "compile", project: "app-ricette", sessionKey: null }, paused: [], stuckSince: null, machine: "Mac", ...over,
 });
-const plan = { type: "provider:hold", window: "five_hour", untilMs: Date.now() + 95 * MIN };
+const plan = { type: "provider:hold", window: "five_hour", untilMs: Date.now() + 95 * MIN, reason: "", sinceMs: Date.now() };
 const stale = (page: Page) => page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:bundle-stale")));
 
 const VIEWS = [
@@ -55,10 +55,9 @@ for (const view of VIEWS) for (const theme of ["dark", "light"] as const) {
       await bar.click();
       await shoot("tre-insieme-aperto");
       await page.keyboard.press("Escape");
-      if (theme === "dark" && view.name === "computer") {
-        // Each kind alone, one under the other in the table of the kinds.
-        app.send(heat({ level: 0 }));
-        await shoot("tipo-piano");
+      if (view.name === "computer") {
+        await page.getByRole("button", { name: "Chiudi la colonna" }).first().click();
+        await shoot("colonna-chiusa");
       }
     } finally { await context.close(); }
   });
@@ -77,8 +76,16 @@ test("notices, each kind alone", async ({ browser, request }) => {
     await hold(page, false);
     await page.reload();
     await page.waitForTimeout(1500);
+    app.send(heat());
+    await shoot("mac-carico");
+    app.send(heat({ level: 0 }));
+    app.send(plan);
+    await shoot("piano");
+    app.send({ ...plan, untilMs: null, window: null });
     await stale(page);
     await shoot("versione");
+    await page.reload();
+    await page.waitForTimeout(1500);
     app.drop();
     await page.waitForTimeout(6000);
     await shoot("collegamento");

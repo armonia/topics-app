@@ -41,6 +41,9 @@ const COLUMN_IT: Dict = {
   'notices.degraded': 'Il server non parte da solo',
   'notices.chunkFailed': 'Una parte dell\u2019app manca',
   'notices.build.why': 'Ricarica quando ti va: non perdi niente di ciò che hai scritto.',
+  'notices.link.lost': 'Connessione persa',
+  'notices.link.retryIn': 'riprovo fra {s} s',
+  'notices.link.retrying': 'riprovo adesso',
 };
 
 export default COLUMN_IT;

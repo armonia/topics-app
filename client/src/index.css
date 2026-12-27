@@ -2559,7 +2559,7 @@ input[type="range"]::-webkit-slider-thumb {
 .row-count { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 2px; height: 100%; font-variant-numeric: tabular-nums; border-radius: 4px; }
 button.row-count { cursor: pointer; }
 button.row-count:hover { color: var(--text); }
-.row-count:focus-visible { outline: 2px solid color-mix(in srgb, var(--color-primary) 60%, transparent); outline-offset: 1px; }
+.row-count:focus-visible { outline: 2px solid color-mix(in srgb, var(--primary) 60%, transparent); outline-offset: 1px; }
 /* A segment that finds no room for the name's first letters beside it leaves whole: the difference in pixels, multiplied
  * until it is a yes or a no. `cqi` is the width of the row's content (`@container/row`). */
 .row-count[data-fold] {
@@ -2614,7 +2614,7 @@ button.row-count:hover { color: var(--text); }
 .system-notice:hover { --notice-tint: color-mix(in srgb, var(--text) 8%, transparent); }
 .system-notice[data-tone="wait"]:hover { --notice-tint: color-mix(in srgb, var(--color-amber-500) 22%, transparent); }
 .system-notice[data-tone="danger"]:hover { --notice-tint: color-mix(in srgb, var(--color-red-500) 22%, transparent); }
-.system-notice:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+.system-notice:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 .system-notice[data-floating] { box-shadow: 0 4px 16px rgb(0 0 0 / 0.18); }
 /* A column has no room for everything beside «+1»: «Mac busy» goes, the thermometer says it. */
 .system-notice { container-type: inline-size; }
@@ -2623,7 +2623,8 @@ button.row-count:hover { color: var(--text); }
   .system-notice[data-more] .notice-title { display: block; overflow: hidden; text-overflow: ellipsis; }
   .system-notice[data-more] .notice-title::first-letter { text-transform: uppercase; }
 }
-.notice-icon { display: inline-flex; flex: none; width: 14px; justify-content: center; color: var(--color-primary); }
+.notice-icon { display: inline-flex; flex: none; width: 14px; justify-content: center; color: var(--primary); }
+.notice-icon > span { color: inherit; }
 .notice-icon[data-tone="wait"] { color: var(--color-amber-700); }
 .notice-icon[data-tone="danger"] { color: var(--color-red-600); }
 .dark .notice-icon[data-tone="wait"] { color: var(--color-amber-400); }
