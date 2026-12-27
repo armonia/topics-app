@@ -7,9 +7,11 @@ interface BreadcrumbNavProps {
   projectPath: string;
   openFile: (path: string, name: string) => void;
   actions?: React.ReactNode;
+  /** On a strip of tabs: the folders alone, in the bar's own row. The name is on the tab. */
+  foldersOnly?: boolean;
 }
 
-export function BreadcrumbNav({ filePath, projectPath, openFile, actions }: BreadcrumbNavProps) {
+export function BreadcrumbNav({ filePath, projectPath, openFile, actions, foldersOnly }: BreadcrumbNavProps) {
   const relativePath = filePath.replace(projectPath, '').replace(/^\//, '');
   const segments = relativePath.split('/');
   const fileName = segments[segments.length - 1];
@@ -53,7 +55,7 @@ export function BreadcrumbNav({ filePath, projectPath, openFile, actions }: Brea
   };
 
   return (
-    <div data-testid="breadcrumb-nav" className="flex items-center px-3 py-1 border-b border-app-border bg-elevated dark:bg-app-panel flex-shrink-0 overflow-hidden">
+    <div data-testid="breadcrumb-nav" className={foldersOnly ? 'flex min-w-0 items-center overflow-hidden' : 'flex items-center px-3 py-1 border-b border-app-border bg-elevated dark:bg-app-panel flex-shrink-0 overflow-hidden'}>
       <div className="flex items-center min-w-0 flex-1 overflow-hidden">
         {folders.length > 0 && (
           <div ref={foldersRef} className="relative flex items-center justify-end min-w-0 shrink overflow-hidden">
@@ -61,7 +63,7 @@ export function BreadcrumbNav({ filePath, projectPath, openFile, actions }: Brea
               <span
                 data-testid="breadcrumb-ellipsis"
                 aria-hidden="true"
-                className="absolute left-0 top-0 bottom-0 z-10 flex items-center pr-1 text-mini text-app-text-muted bg-elevated dark:bg-app-panel"
+                className={`absolute left-0 top-0 bottom-0 z-10 flex items-center pr-1 text-mini text-app-text-muted ${foldersOnly ? 'bg-surface' : 'bg-elevated dark:bg-app-panel'}`}
               >
                 …
               </span>
@@ -71,8 +73,8 @@ export function BreadcrumbNav({ filePath, projectPath, openFile, actions }: Brea
             </div>
           </div>
         )}
-        {folders.length > 0 && <BreadcrumbSeparator />}
-        {renderSegment(fileName, segments.length - 1, true)}
+        {!foldersOnly && folders.length > 0 && <BreadcrumbSeparator />}
+        {!foldersOnly && renderSegment(fileName, segments.length - 1, true)}
       </div>
 
       {actions && (
