@@ -18,12 +18,8 @@ hermetic(test);
 test.use({ video: VIDEO_ON });
 
 const MOD_ENTER = "ControlOrMeta+Enter";
-/**
- * DELIBERATE FIXED WAIT. The rule under test is a clock: an Enter within 400 ms
- * of the opening is ignored, and an Enter that does nothing leaves no trace to
- * wait for. No condition on the page means "the guard is over".
- */
-const settle = (page: Page) => page.waitForTimeout(500);
+/** Past the reflex guard (400 ms), on the page's own clock. */
+const settle = (page: Page) => page.clock.fastForward(500);
 
 /** An Enter the keyboard cannot send on demand: held down, inside a composition. */
 const rawEnter = (page: Page, init: { repeat?: boolean; isComposing?: boolean }) => page.evaluate((extra) => {
@@ -36,7 +32,8 @@ test.describe("Keys that answer", () => {
   let sessionKey: string;
   let call = 0;
 
-  test.beforeEach(async ({ request }) => {
+  test.beforeEach(async ({ page, request }) => {
+    await page.clock.install();
     topicName = `keys-${Date.now()}`;
     topicId = (await createTopic(request, topicName)).id;
     const full = await (await request.get(`/api/topics/${topicId}`)).json();
@@ -241,7 +238,8 @@ test.describe("Keys that answer", () => {
     await question.getByTestId("open-question-option").first().focus();
     await page.keyboard.press("2");
     await expect(question).toHaveCount(0, { timeout: 10_000 });
-    expect(sent.at(-1)).toContain("Milan");
+    expect(sent, "the first Enter sent nothing").toHaveLength(1);
+    expect(sent[0]).toContain("Milan");
   });
 
   test("a question about money takes Cmd+Enter", async ({ page, request, chatPage }) => {
@@ -261,7 +259,8 @@ test.describe("Keys that answer", () => {
     expect(sent).toEqual([]);
     await page.keyboard.press(MOD_ENTER);
     await expect(question).toHaveCount(0, { timeout: 10_000 });
-    expect(sent.at(-1)).toContain("Buy");
+    expect(sent, "only Cmd+Enter answered").toHaveLength(1);
+    expect(sent[0]).toContain("Buy");
   });
 
   test("multiple choice: Space marks, Enter does nothing, Cmd+Enter sends", async ({ page, request, chatPage }) => {
