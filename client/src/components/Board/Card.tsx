@@ -19,7 +19,6 @@ import { deferredToFoot } from './deferredCards';
 import { splitReadyWaiting, readWaitingOpen, writeWaitingOpen } from './todoSplit';
 import { recallColumnPages, rememberColumnPages } from '../../lib/columnPages';
 import { cardCommentsFromRow, cardDetailNeed, isMachineVoice, selectCardComments, showsCardThread, type CardComments } from './cardComments';
-import { useConfirm } from '../../hooks/useConfirm';
 import { useLongPress, openContextMenuAt, type LongPressTarget } from '../../hooks/useLongPress';
 import { useLoadOnReach } from '../../hooks/useLoadOnReach';
 import { useMobile } from '../../hooks/useMobile';
@@ -49,17 +48,16 @@ import { taskTriggerLine } from '../../lib/modelLabel';
 import { machineLabel, useMachines } from '../../state/machinesStore';
 import { stripMarkdown } from '../../lib/stripMarkdown';
 import { EASE, MOTION } from '../../lib/motion';
-import { COLUMN_FRAME, COLUMN_FRAME_BARE, columnWidthClass, type BoardDensity } from './boardGeometry';
+import { COLUMN_FRAME, COLUMN_FRAME_BARE, COLUMN_WIDTH, columnWidthClass, type BoardDensity } from './boardGeometry';
 import { prefersReducedMotion } from '../../lib/reducedMotion';
 import { PRIORITY_DOT, PRIORITY_LABEL, DISPATCH_CHIP, COMPACT_MD_CLS, COMMENTO_PIEGA_CHARS, RICHIESTA_PIEGA_CHARS, mediaPaneIdFor, type LiveUsage, type OpenTask } from './constants';
-import { copyText } from '../../lib/clipboard';
 import { canOpenTaskSession, shouldExplainMissingSession, type TaskSessionState } from '../../lib/taskSession';
 import { CardWork } from './CardWork';
 import { cardIsMetered, cardWork } from '../../lib/meterReading';
 import { WorkedTime } from './WorkedTime';
 import { useCardRenderer } from './useCardRenderer';
 import { useQuotaShare, useUsageText } from '../../state/quotaRate';
-import { fmtMs, fmtTok, fmtAttesa, taskCopyText } from './format';
+import { fmtMs, fmtTok, fmtAttesa } from './format';
 import { UpdatedAgo } from './UpdatedAgo';
 import { StatusIcon, DispatchChip, QueueReasonChip, TaskIdChip, LabelChip } from './atoms';
 import { BrakeCardLine, BrakeColumnNote, useBrakeHeld } from './BrakeChip';
@@ -101,11 +99,20 @@ export function Column(props: ColumnProps) {
   // the plain columns, so on the default workflow nothing here changes.
   // In a project lane the column carries its lane in the id (`laneDropId`): one
   // droppable id per lane, or every lane but the first would be unreachable.
-  const { setNodeRef, isOver, active } = useDroppable({ id: props.dropId ?? props.columnId ?? props.status });
+  const { setNodeRef, isOver, active } = useDroppable({
+    id: props.dropId ?? props.columnId ?? props.status,
+    // A folded column opens under the carried card and moves the ones beside it: dnd-kit measures only what
+    // changed size, so every target is measured again (an empty list means all of them), or a drop would land by the old places.
+    resizeObserverConfig: props.foldEmpty ? MEASURE_EVERY_TARGET : undefined,
+  });
   return <ColumnBody {...props} setNodeRef={setNodeRef} isOver={isOver} dragging={active !== null} activeId={active ? String(active.id) : null} />;
 }
 
+const MEASURE_EVERY_TARGET = { updateMeasurementsFor: [], timeout: 0 };
+
 export type ColumnProps = {
+  /** With no card, draw only the head, one finger wide: the room goes to the columns that hold work. A card carried over it opens it. */
+  foldEmpty?: boolean;
   /** Present while the board shows «For you»: an empty column then offers the way to the whole board. */
   onShowAll?: () => void;
   status: TaskStatus; tasks: BoardTask[];
@@ -168,7 +175,7 @@ export type ColumnProps = {
   unloaded?: number;
 };
 
-const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: allTasks, onOpen, onCreate, canCreate, showProject, cardError, onCardError, onRefetch, onOpenTopic, paneBoardId, paneSettings, resolveSession, tasksById, projectPathById, liveById, awaitingHuman, justMoved, justCreated, archived = false, draft, onOpenSettings, layout = 'grid', viewKey, density = 'full', inLane = false, setNodeRef, isOver, dragging, activeId, onShowAll, unloaded = 0, lead }: ColumnProps & {
+const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: allTasks, onOpen, onCreate, canCreate, showProject, cardError, onCardError, onRefetch, onOpenTopic, paneBoardId, paneSettings, resolveSession, tasksById, projectPathById, liveById, awaitingHuman, justMoved, justCreated, archived = false, draft, onOpenSettings, layout = 'grid', viewKey, density = 'full', inLane = false, setNodeRef, isOver, dragging, activeId, onShowAll, unloaded = 0, lead, foldEmpty = false }: ColumnProps & {
   setNodeRef: (element: HTMLElement | null) => void; isOver: boolean; dragging: boolean;
 }) {
   const tr = useT();
@@ -302,7 +309,10 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
   // The width lands in one pass and the columns it shifts glide there with a
   // transform (`slideLanes` in `useBoardMotion`).
   const reviewHasWork = isReview && (tasks.length > 0 || !!draft);
-  const widthCls = columnWidthClass(layout, isReview, reviewHasWork);
+  const empty = allTasks.length === 0 && !draft && !lead && unloaded === 0;
+  // Only the column the carried card is over opens: opening them all at the lift would move every target under the pointer.
+  const folded = foldEmpty && layout === 'grid' && !inLane && empty && !isOver && !adding;
+  const widthCls = folded ? COLUMN_WIDTH.folded : columnWidthClass(layout, isReview, reviewHasWork);
   // A section with no tasks and no draft in flight carries nothing to read in
   // a vertical list (unlike the grid, where an empty column is still a visible
   // drop target): skip it, so when only one status is populated the list is
@@ -312,6 +322,23 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
   // shifts) but paints no fill and no line, to lighten the board. While a card
   // is carried the frame comes back, so every column is visible as a target.
   const bare = allTasks.length === 0 && !draft && !lead && !dragging;
+  if (folded) return (
+    <div
+      ref={setNodeRef} data-testid={`kanban-column-${colKey}`} data-empty="true" data-folded="true"
+      title={tr('board.column.nothingForYou')}
+      className={`${bare ? COLUMN_FRAME_BARE : COLUMN_FRAME} ${widthCls} shrink-0 items-center gap-2 py-2 ${snapCls}`}
+    >
+      <StatusIcon status={status} />
+      <span data-testid={`kanban-column-count-${colKey}`} className="rounded bg-black/5 px-1.5 text-compact leading-4 text-app-text-secondary dark:bg-white/10">0</span>
+      {/* Reads downwards, like the name on the spine of a book. */}
+      <span className="whitespace-nowrap text-compact font-semibold uppercase leading-4 tracking-wide text-app-text-heading [writing-mode:vertical-rl]">{label ?? STATUS_LABEL[status]}</span>
+      {canCreate && (
+        <button onClick={() => setAdding(true)} aria-label={tr('board.column.add')} title={tr('board.column.add')} className="grid h-7 w-7 place-items-center rounded-md text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5 coarse:h-11 coarse:w-11">
+          <Plus className="h-3.5 w-3.5" />
+        </button>
+      )}
+    </div>
+  );
   return (
     <div
       ref={setNodeRef}
@@ -627,7 +654,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   // un secondo. NB: la board monta un `DndContext` con `TouchSensor` a 200ms
   // (KanbanBoardPane), quindi qui i due gesti convivono: vedi
   // `onCardTouchStart`, che e' il punto in cui si spartiscono il dito.
-  const { isTouch } = useMobile();
+  const { isTouch, isMobile } = useMobile();
   const cardLongPress = useLongPress((target) => {
     if (task.assignedTopicId) {
       releaseTouchDrag(target.touched);
@@ -670,7 +697,6 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
     dragTouchStart?.(e);
     cardLongPress.handlers.onTouchStart(e);
   }, [dragTouchStart, cardLongPress.handlers]);
-  const confirm = useConfirm();
   const tr = useT();
   const usageText = useUsageText();
   // The bare share: with its «sett.» the band wrapped to a second line on a phone. The tooltip says of what.
@@ -723,37 +749,6 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   // Il testo del corpo: l'anteprima della lista, o la descrizione intera quando
   // a rispondere è un server che l'anteprima non la manda.
   const descriptionText = task.descriptionPreview ?? task.description;
-  // «Copia» vuole la descrizione INTERA, che la lista non porta più. Si chiede
-  // quando il menu si APRE, non al click: `navigator.clipboard.writeText` deve
-  // girare nello stesso task del gesto (in WebKit un `await` in mezzo perde il
-  // permesso), quindi al momento del click il testo dev'essere già qui.
-  const [fullDescription, setFullDescription] = useState<string | null | undefined>(undefined);
-  // Si chiede ogni volta che c'è un'anteprima senza il testo dietro, anche
-  // quando l'anteprima è già tutta la descrizione: dedurlo dalla lunghezza
-  // vorrebbe dire scrivere qui il numero di caratteri del taglio del server, e
-  // il giorno che quel numero cambia si copierebbe un testo tagliato senza che
-  // niente lo dica. Una richiesta in più su un tasto destro non si sente.
-  const wantsFullDescription = task.description === null && !!task.descriptionPreview;
-  useEffect(() => {
-    if (!ctxMenu || !wantsFullDescription || fullDescription !== undefined) return;
-    let alive = true;
-    boardApi.get(task.projectId, task.id)
-      .then(({ task: full }) => { if (alive) setFullDescription(full.description); })
-      .catch(() => {});
-    return () => { alive = false; };
-  }, [ctxMenu, wantsFullDescription, fullDescription, task.projectId, task.id]);
-  const copyTask = async (): Promise<void> => {
-    const description = task.description ?? fullDescription;
-    if (wantsFullDescription && description === undefined) {
-      toast.error(tr('browser.menu.copyFailed'));
-      return;
-    }
-    if (await copyText(taskCopyText({ text: task.text, description: description ?? null }))) {
-      toast.success(tr('board.task.copyTextDone'));
-    } else {
-      toast.error(tr('browser.menu.copyFailed'));
-    }
-  };
   // La riga della lista comanda; il fetch è la ricaduta per un server vecchio.
   const rowThread = useMemo(() => cardCommentsFromRow(task), [task]);
   const lastComment = rowThread?.latest ?? thread?.latest ?? null;
@@ -777,6 +772,8 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   const metered = cardIsMetered(task);
   const measureShown = (!!live && !live.retry && task.dispatchState === 'working')
     || !!(task.model || task.agentMs > 0 || !!task.workSince || task.agentTokens > 0);
+  // On a phone the time closes the chips' row: alone at the foot it was a fifth row, and one card fewer on the screen.
+  const agoUp = isMobile && density === 'full' && !measureShown;
   const updatedAgo = (tone: string) => (
     <span
       className={`shrink-0 whitespace-nowrap text-compact leading-4 md:text-mini ${tone}`}
@@ -909,59 +906,6 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
     } catch (e) {
       fail(e, tr('board.card.actionFailed', { action: prima.label }));
     } finally { setBusy(false); }
-  };
-  const archive = async () => {
-    // Archiviare un task con l'agent al lavoro gli taglia il turno (il server lo
-    // stacca prima di archiviare, altrimenti resterebbe a girare per nessuno).
-    // Il turno non torna indietro, quindi si chiede — ma solo quando c'è
-    // davvero un agent da fermare: su una card ferma la domanda sarebbe rumore.
-    if (isAgentWorking(task.dispatchState)) {
-      const ok = await confirm({
-        title: tr('board.card.archiveRunning'),
-        confirmLabel: tr('board.card.archiveRunningConfirm'),
-        body: <p>{tr('board.card.archiveRunningBody')}</p>,
-      });
-      if (!ok) return;
-    }
-    clearError();
-    try { await boardApi.archive(task.projectId, task.id); onRefetch(); }
-    catch (e) { fail(e, failedWord('drop')); }
-  };
-  // Il ritorno dall'archivio. Niente conferma: è il gesto che RIMETTE una card
-  // dove stava, e chi si pente riarchivia con lo stesso menu.
-  const restore = async () => {
-    try { await boardApi.restore(task.projectId, task.id); onRefetch(); }
-    catch (e) { fail(e, failedWord('restore')); }
-  };
-  // «Rimanda a»: parks the card in backlog with a date. The server sends it
-  // back to todo on its own once it passes (card 975aba21) — the same thing an
-  // external script used to do by hand, outside Topics.
-  // Default proposal for the picker: tomorrow at 09:00, local time.
-  const snoozeFailed = tr('board.card.actionFailed', { action: tr('board.task.snooze') });
-  const snooze = async (at: string) => {
-    const iso = new Date(at).toISOString();
-    clearError();
-    try { await boardApi.update(task.projectId, task.id, { status: 'backlog', wakeAt: iso }); onRefetch(); }
-    catch (e) { fail(e, snoozeFailed); }
-  };
-  const cancelSnooze = async () => {
-    clearError();
-    try { await boardApi.update(task.projectId, task.id, { wakeAt: null }); onRefetch(); }
-    catch (e) { fail(e, snoozeFailed); }
-  };
-  // «Aspetta» senza buttare via: interrompe il turno e basta. Prima l'unica
-  // voce del menu era «Archivia», che su un task vivo chiede «Archivia e
-  // ferma» — un gesto solo per due intenzioni, con quella distruttiva
-  // obbligatoria per chi voleva solo guardare. Stesso endpoint del bottone nel
-  // drawer, quindi stesso esito: il task viene PARCHEGGIATO in Backlog (chip
-  // «fermato», non «fallito») e non riparte da solo — chi ferma vuole vedere
-  // dove stava andando, non farlo ripartire mentre guarda.
-  const stop = async () => {
-    if (busy) return;
-    setBusy(true); clearError();
-    try { await boardApi.stop(task.projectId, task.id); onRefetch(); }
-    catch (e) { fail(e, failedWord('stop')); }
-    finally { setBusy(false); }
   };
   // Steer a WORKING agent: a comment on an in_progress task is buffered by the
   // dispatcher and handed over at the next turn (Claude-Code style). Same
@@ -1713,6 +1657,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
               ariaLabel={tr('board.card.blockedActions')}
             />
           )}
+          {agoUp && updatedAgo('ml-auto text-app-text-muted')}
         </div>
       )}
       {!titleOnly && <CardTurnLine task={task} locale={locale} />}
@@ -1946,7 +1891,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
           controls: the card reads top down (name, how it stands, what it asks)
           and closes with the measure of whoever is working it. The row is
           always there, because the last update always is: no state hides it. */}
-      <div className={`${titleOnly ? 'hidden' : compact ? 'mt-1' : 'mt-1.5'} flex flex-wrap items-center gap-1.5`} data-testid="card-foot">
+      <div className={`${titleOnly ? 'hidden' : compact ? 'mt-1' : 'mt-1.5'} flex flex-wrap items-center gap-1.5 empty:hidden`} data-testid="card-foot">
         {/* The live chip's pulse dot already says "working": while it ticks,
             the 'al lavoro' state chip is redundant — one chip, not two. */}
         {awaiting ? (
@@ -2067,7 +2012,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
         {/* The last update closes the row, on the right: it is the weakest of
             the four measures and does not belong among the others. With a
             measure band it sits inside the band instead (above). */}
-        {!measureShown && updatedAgo('ml-auto text-app-text-muted')}
+        {!measureShown && !agoUp && updatedAgo('ml-auto text-app-text-muted')}
       </div>
       {/* The tool the session is running is NOT drawn again here: the progress
           line under the title already says `name · input`. Drawing it twice
@@ -2130,7 +2075,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
               onChange={(e) => setFreeText(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter' && freeText.trim()) { e.preventDefault(); steer(freeText); } }}
               placeholder={tr('board.card.steerPlaceholder')}
-              className="min-w-0 flex-1 rounded-md bg-black/30 px-2.5 py-1.5 text-compact leading-4 text-app-text outline-none placeholder:text-app-placeholder coarse:min-h-11"
+              className="min-w-0 flex-1 rounded-md bg-app-inset px-2.5 py-1.5 text-compact leading-4 text-app-text outline-none placeholder:text-app-placeholder coarse:min-h-11"
             />
             <button
               disabled={busy || !freeText.trim()} onClick={() => steer(freeText)}
@@ -2213,7 +2158,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
               // «Rimanda indietro» ma «Rimandalo avanti», e un placeholder che
               // nomina un bottone inesistente e' peggio di uno generico.
               placeholder={tr('board.card.commentPlaceholder')}
-              className="min-w-0 flex-1 rounded-md bg-black/30 px-2.5 py-1.5 text-compact leading-4 text-app-text outline-none placeholder:text-app-placeholder coarse:min-h-11"
+              className="min-w-0 flex-1 rounded-md bg-app-inset px-2.5 py-1.5 text-compact leading-4 text-app-text outline-none placeholder:text-app-placeholder coarse:min-h-11"
             />
             {/* L'INVIO SI VEDE. È la stessa azione del primo bottone qui sopra,
                 con dentro la frase appena scritta: stessa icona, e il tooltip
@@ -2281,11 +2226,9 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
       )}
       {(ctxMenu || snoozeAt) && (
         <CardMenu
-          task={task} live={live} archived={archived} busy={busy}
-          canOpenSession={canOpenSession} sessionEnded={sessionEnded} agentBusy={agentBusy}
+          task={task} live={live} archived={archived} sessionState={sessionState}
           menu={ctxMenu} setMenu={setCtxMenu} snoozeDraft={snoozeAt} setSnoozeDraft={setSnoozeAt}
-          onOpen={onOpen} onOpenTopic={onOpenTopic} onCopy={copyTask} onStop={stop}
-          onSnooze={snooze} onCancelSnooze={cancelSnooze} onRestore={restore} onArchive={archive}
+          onOpen={onOpen} onOpenTopic={onOpenTopic} onRefetch={onRefetch} onError={(message) => onError(task.id, message)}
         />
       )}
     </div>

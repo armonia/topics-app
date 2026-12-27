@@ -35,6 +35,9 @@ export const COLUMN_WIDTH = {
   working: 'min-w-0 grow basis-full sm:basis-72 max-w-[26rem]',
   reviewWithWork: 'min-w-0 grow basis-full sm:basis-[24rem] max-w-[36rem] lg:basis-[35rem] lg:max-w-[44rem]',
   review: 'min-w-0 grow basis-full sm:basis-[22rem] max-w-[34rem] lg:basis-[32rem] lg:max-w-[44rem]',
+  // An empty column of «For you»: its head alone, one finger wide. Never on a
+  // phone, where a column is a whole slide.
+  folded: 'basis-11 grow-0',
 } as const;
 
 export function columnWidthClass(layout: BoardLayout, isReview: boolean, reviewHasWork: boolean): string {

@@ -11,13 +11,15 @@ interface FilterPanelProps {
   onFiltersChange: (filters: BoardFilters) => void;
   tasks: readonly BoardTask[];
   mode: 'project' | 'all';
+  /** The phone's bar: the project picker sits in the sheet with the other filters. */
+  searchOnly?: boolean;
 }
 
 /** Filters shown INLINE in the board header. Built from the SAME picker primitive
  *  as the task composer (`Menu` chip + dropdown), just multi-select - no separate
  *  bespoke widgets. Priority/assignee/project have no "auto" entry: filtering by
  *  "let the agent decide" makes no sense, so it's dropped. */
-export function InlineFilters({ filters, onFiltersChange, tasks, mode }: FilterPanelProps) {
+export function InlineFilters({ filters, onFiltersChange, tasks, mode, searchOnly = false }: FilterPanelProps) {
   const tr = useT();
   // The reset clears the search field's axes and the project; who follows the
   // card and the channel have their own bar (`OriginFilterBar`) and stay.
@@ -82,12 +84,12 @@ export function InlineFilters({ filters, onFiltersChange, tasks, mode }: FilterP
           See `ProjectFilterPicker.tsx`. It sits at the end of the row because it
           is the only filter that grows: it takes the width that is left to push
           projects out of the menu, and when none is left the chip remains. */}
-      <ProjectFilterPicker
+      {!searchOnly && <ProjectFilterPicker
         tasks={tasks}
         mode={mode}
         selectedIds={filters.projectId}
         onChange={(projectId) => onFiltersChange({ ...filters, projectId })}
-      />
+      />}
     </div>
   );
 }
