@@ -6,8 +6,9 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use rusqlite::types::Value as Sql;
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::Connection;
 use serde_json::{Map, Value};
+use topics_server_core::open_channels_db;
 
 use super::js;
 
@@ -115,7 +116,7 @@ fn load(path: &Path) -> Result<Option<Rows>, String> {
     if !path.exists() {
         return Ok(None);
     }
-    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| e.to_string())?;
+    let db = open_channels_db(path).map_err(|e| e.to_string())?;
     Ok(rows(&db).ok())
 }
 

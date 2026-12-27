@@ -92,20 +92,21 @@ export function trayChatItems(
   terminalSessions: readonly TerminalSessionInfo[],
 ): TrayChatItem[] {
   const names = new Map(terminalSessions.map((t) => [t.id, t.name || t.type || 'Terminal']));
-  const listed: { item: TrayChatItem; rank: number; since: number }[] = [];
+  const listed: { item: TrayChatItem; since: number }[] = [];
   for (const s of subjects) {
     const a = attentionOf(rows, s.key);
-    const rank = a.tier === 'needs-you' ? 2 : 1;
+    // A finished chat waits in History, not in the menu: it is not in the number either.
+    if (a.tier !== 'needs-you') continue;
     if (s.kind === 'chat') {
       const t = topics[s.id];
       if (!t || t.archived) continue;
-      listed.push({ item: { id: s.id, title: t.name || s.id }, rank, since: a.since });
+      listed.push({ item: { id: s.id, title: t.name || s.id }, since: a.since });
     } else if (s.kind === 'terminal') {
-      listed.push({ item: { id: s.key, title: names.get(s.id) ?? s.id }, rank, since: a.since });
+      listed.push({ item: { id: s.key, title: names.get(s.id) ?? s.id }, since: a.since });
     }
   }
   return listed
-    .sort((x, y) => y.rank - x.rank || y.since - x.since)
+    .sort((x, y) => y.since - x.since)
     .slice(0, TRAY_CHAT_ROWS)
     .map((x) => x.item);
 }

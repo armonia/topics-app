@@ -39,7 +39,7 @@ test("a chat created by an agent inside a project is a closed row under it, neve
     // accordion if it starts collapsed, the gesture a person would make.
     const projectName = projectPath.split("/").pop()!;
     await expect(page.getByTestId(`project-toggle-${projectName}`)).toBeVisible({ timeout: 15_000 });
-    const expand = page.getByRole("button", { name: `Expand ${projectName}` });
+    const expand = page.getByRole("button", { name: `Espandi ${projectName}` });
     if (await expand.isVisible()) await expand.click();
     const chatRow = row(page, chat.name);
     await expect(chatRow).toBeVisible({ timeout: 15_000 });

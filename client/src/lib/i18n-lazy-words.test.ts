@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import IT from './i18n-it';
+import BELL_IT from './i18n-bell-it';
 import BOARD_TOOLS_IT from './i18n-board-it';
 import CODE_IT from './i18n-code-it';
 import FIRST_RUN_IT from './i18n-first-run-it';
@@ -15,7 +16,7 @@ import SETTINGS_IT from './i18n-settings-it';
  * @covers I18N-01
  */
 const SRC = join(import.meta.dir, '..');
-const GROUPS = { settings: SETTINGS_IT, code: CODE_IT, 'first-run': FIRST_RUN_IT, board: BOARD_TOOLS_IT };
+const GROUPS = { settings: SETTINGS_IT, code: CODE_IT, 'first-run': FIRST_RUN_IT, board: BOARD_TOOLS_IT, bell: BELL_IT };
 
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {

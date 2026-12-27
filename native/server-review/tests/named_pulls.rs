@@ -83,3 +83,40 @@ async fn a_named_pull_request_is_looked_at_and_its_end_is_told_with_nobody_woken
     assert_eq!(*world.asked.lock().unwrap(), [7, 1, 2, 1, 2]);
     let _ = std::fs::remove_file(&file);
 }
+
+/// One chat, one pull request, one event: one wait (NOTIF-ONE-02).
+#[tokio::test(flavor = "multi_thread")]
+async fn the_same_wait_asked_again_is_renewed_and_twins_become_one() {
+    let file = std::env::temp_dir().join(format!("twin-waits-{}.db", std::process::id()));
+    let _ = std::fs::remove_file(&file);
+    let schema = include_str!("../../../server/db/migrations/20261221182438-pr-waits.sql");
+    let side = topics_server_core::rusqlite::Connection::open(&file).unwrap();
+    side.execute_batch(&format!("PRAGMA journal_mode = WAL; {schema}")).unwrap();
+    let world = Arc::new(World::default());
+    let changed = Arc::new(Mutex::new(Vec::<String>::new()));
+    let heard = changed.clone();
+    let waits = PrWaits::new(Db::new(Some(file.clone()), [PR_WAITS_TABLE.to_string()]), world.clone(), world.clone(), Arc::new(move |id: &str| heard.lock().unwrap().push(id.into())));
+    let hours = |n: i64| topics_server_core::js::iso_time(topics_server_core::js::now_ms() + n * 3_600_000);
+    let ask = |repo: &str, until: &str, at: &str| NewPrWait { session_key: "chat".into(), repo: repo.into(), pr_number: 1.0, until: until.into(), expires_at: at.into() };
+
+    let first = waits.create(ask("o/r", "merged", &hours(1))).await.unwrap();
+    let later = hours(3);
+    let again = waits.create(ask("O/R", "merged", &later)).await.unwrap();
+    assert_eq!((&again.id, &again.repo, &again.expires_at), (&first.id, &first.repo, &later));
+    assert_eq!(*changed.lock().unwrap(), [first.id.clone(), first.id.clone()], "a renewal is told too");
+    let other = waits.create(ask("o/r", "checks_done", &later)).await.unwrap();
+    assert_ne!(other.id, first.id, "another event is another wait");
+
+    let row = |id: &str, expires: &str, created: &str| {
+        let sql = "INSERT INTO pr_waits (id, session_key, repo, pr_number, until_event, expires_at, created_at) VALUES (?, 'twins', 'o/r', 1, 'merged', ?, ?)";
+        side.execute(sql, [id, expires, created]).unwrap();
+    };
+    let longest = hours(9);
+    row("new", &longest, "2026-12-21T09:00:00.000Z");
+    row("old", &hours(2), "2026-12-21T08:00:00.000Z");
+    waits.sweep().await.unwrap();
+    let old = waits.get("old").await.unwrap().unwrap();
+    assert_eq!((old.state.as_str(), &old.expires_at), ("open", &longest));
+    assert_eq!(waits.get("new").await.unwrap().unwrap().state, "cancelled");
+    let _ = std::fs::remove_file(&file);
+}
