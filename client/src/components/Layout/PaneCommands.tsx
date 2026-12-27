@@ -20,7 +20,7 @@ import { Menu } from '../Shared/Menu';
 import { TitleCommandsSlot } from './titleCommandsSlot';
 
 /** The project before the name, on a title that also carries the project's tools. */
-const PROJECT_CRUMB = 110;
+const PROJECT_CRUMB = 150;
 const TAB_GAP = 6;
 
 /** How many steps the bar reaches, and the pixels it has past the last of them. */
