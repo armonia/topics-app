@@ -58,7 +58,7 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
         "is_sight_ok_yes" => Ok(json!(sight::is_sight_ok_yes(args.first().and_then(Value::as_str)))),
         "sight_ok_hold" => sight_ok_hold(env, arg(args, 0), text(arg(args, 1)), filled(arg(args, 2))),
         "land_after_person_ok" => land_after_person_ok(env, first(args), text(arg(args, 1)), text(arg(args, 2))),
-        "pass_queue_gate" => pass_queue_gate(env, first(args), text(arg(args, 1)), arg(args, 2)),
+        "pass_queue_gate" => super::queue_gate::pass(env, first(args), text(arg(args, 1)), arg(args, 2)),
         "gate_then_load_before_land" => gate_then_load(env, first(args), text(arg(args, 1)), arg(args, 2), true),
         "approve_delivery_guard" => approve_delivery_guard(env, arg(args, 0)),
         "unrecorded_work_reason" => unrecorded_work(env, arg(args, 0)),
@@ -257,23 +257,13 @@ fn trace_delegated(env: &Env, project: &str, task_id: &str, got: &Value, given: 
     }
 }
 
-fn landed_on_main(env: &Env, task: &Value) -> Result<bool, topics_server_tasks_api::PortError> {
+pub(super) fn landed_on_main(env: &Env, task: &Value) -> Result<bool, topics_server_tasks_api::PortError> {
     if task["landingState"] != json!("landed") {
         return Ok(false);
     }
     let id = text(&task["id"]).to_string();
     let witnessed = read(env, move |c| c.query_row("SELECT landing_witnessed FROM tasks WHERE id = ?1", [id], |r| r.get::<_, Option<i64>>(0)).optional())?;
     Ok(witnessed.flatten() == Some(1))
-}
-
-/// The merge queue's gate over a card that has something to land (`createApprovalCiGate`).
-fn pass_queue_gate(env: &Env, project_id: &str, task_id: &str, force: &Value) -> Answer {
-    let task = card(env, task_id, Some(project_id))?;
-    let clear = json!({ "force": force, "warning": null });
-    if filled(&task["deliveryBranch"]).is_none() || landed_on_main(env, &task)? || board_repo_path(env, project_id)?.is_none() {
-        return Ok(clear);
-    }
-    missing("server-landing::github::ApprovalCiGate (merge queue gate)")
 }
 
 /// The red checks of the card, then the merge queue: `{response: {status, body}}`
@@ -284,7 +274,7 @@ pub(super) fn gate_then_load(env: &Env, project_id: &str, task_id: &str, force: 
         let body: Value = serde_json::from_slice(&reply.body).map_err(failed)?;
         return Ok(json!({ "response": { "status": reply.status, "body": body } }));
     }
-    let mut passed = if with_queue { pass_queue_gate(env, project_id, task_id, force)? } else { json!({ "force": force, "warning": null }) };
+    let mut passed = if with_queue { super::queue_gate::pass(env, project_id, task_id, force)? } else { json!({ "force": force, "warning": null }) };
     if !passed["response"].is_null() {
         return Ok(passed);
     }

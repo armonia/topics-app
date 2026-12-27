@@ -22,6 +22,7 @@ mod cards;
 mod mail;
 mod owners;
 mod projects;
+mod queue_gate;
 pub(super) mod entry_ci;
 mod review;
 mod settings;
