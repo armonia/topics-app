@@ -4,8 +4,8 @@
  * from, server-program-key.sh), says its own (`topics-server-rs --program`), and is kept in
  * `~/.topics/server-rs/<key>/`, past the seven days CI keeps an artifact.
  *
- *   ensure <repo> <rev>       the program of <rev>, downloaded from the green «Rust server» run
- *                             of the same key when it is not here yet. Never compiles.
+ *   ensure <repo> <rev>       the program of <rev>, downloaded from a «Rust server» run of the
+ *                             same key with green jobs for this system, when it is not here yet. Never compiles.
  *   path <tree>               the program the supervisor may run on <tree>
  *   prune <repo> <releases>   forgets the programs no release folder needs
  *
@@ -25,6 +25,20 @@ const ARTIFACTS: Record<string, string> = {
   "darwin-arm64": "topics-server-rs-macOS-arm64",
   "darwin-x64": "topics-server-rs-macOS",
   "linux-x64": "topics-server-rs-Linux",
+};
+
+/**
+ * The jobs of server-rs.yml a release needs green besides the build of its own
+ * system: the tests on Linux and the two contracts. A red or lost Windows or
+ * other Mac build holds no release back on this machine.
+ */
+export const JOBS_EVERY_SYSTEM_NEEDS = ["build (ubuntu-latest)", "contract (with-bun)", "contract (without-bun)"];
+
+/** The job that compiles the program of each system (the Linux artifact is uploaded by the contract). */
+export const BUILD_JOBS: Record<string, string> = {
+  "darwin-arm64": "build (macos arm64)",
+  "darwin-x64": "build (macos-latest)",
+  "linux-x64": "build (ubuntu-latest)",
 };
 
 const programsDir = () => join(topicsHome(), "server-rs");
@@ -83,6 +97,26 @@ function programOf(tree: string): string {
 
 interface Run { id: number; head_sha: string; status: string; conclusion: string | null }
 
+interface Job { name: string; status: string; conclusion: string | null }
+
+const state = (of: { status: string; conclusion: string | null }) =>
+  of.status === "completed" ? `ended ${of.conclusion}` : `is ${of.status}`;
+
+/** The first job this machine needs that is not green, said as the log prints it; `null` when all are. */
+function missingJob(repo: string, run: Run): string | null {
+  if (run.conclusion === "success") return null;
+  const system = `${process.platform}-${process.arch}`;
+  const build = BUILD_JOBS[system];
+  if (!build) return `CI builds no Rust program for ${process.platform} ${process.arch}`;
+  const { jobs } = JSON.parse(gh(repo, ["api", `repos/{owner}/{repo}/actions/runs/${run.id}/jobs?per_page=100`])) as { jobs: Job[] };
+  for (const name of new Set([build, ...JOBS_EVERY_SYSTEM_NEEDS])) {
+    const job = jobs.find((j) => j.name === name);
+    if (!job) return `${name} did not run`;
+    if (job.conclusion !== "success") return `${name} ${state(job)}`;
+  }
+  return null;
+}
+
 function gh(repo: string, args: string[]): string {
   // From the repository: gh fills in {owner}/{repo} from its remote.
   const out = spawnSync("gh", args, { cwd: repo, encoding: "utf8", timeout: 600_000, maxBuffer: 64 * 1024 * 1024 });
@@ -127,7 +161,13 @@ export function ensure(repo: string, rev: string): string {
   if (existsSync(kept) && keyOf(kept) === key) return kept;
   const runs = runsOf(repo, key);
   let failure = "";
-  for (const run of runs.filter((r) => r.conclusion === "success")) {
+  const missing = new Map<number, string>();
+  for (const run of runs) {
+    const job = missingJob(repo, run);
+    if (job) {
+      missing.set(run.id, job);
+      continue;
+    }
     try {
       return download(repo, run, key);
     } catch (error) {
@@ -135,10 +175,10 @@ export function ensure(repo: string, rev: string): string {
     }
   }
   const name = `the Rust program of key ${key.slice(0, 10)}`;
-  const going = runs.find((r) => r.status !== "completed");
-  if (going) throw new Error(`${name}: «Rust server» run ${going.id} is ${going.status}`);
+  // A run still going may turn green: it says more than one that ended.
+  const told = runs.find((r) => r.status !== "completed" && missing.has(r.id)) ?? (failure ? undefined : runs[0]);
+  if (told) throw new Error(`${name}: «Rust server» run ${told.id} ${state(told)}, ${missing.get(told.id)}`);
   if (failure) throw new Error(`${name}: ${failure}`);
-  if (runs[0]) throw new Error(`${name}: «Rust server» run ${runs[0].id} ended ${runs[0].conclusion}`);
   throw new Error(`${name}: no «Rust server» run has built it yet`);
 }
 
