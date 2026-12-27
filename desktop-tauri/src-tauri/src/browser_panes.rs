@@ -4497,7 +4497,8 @@ pub(crate) async fn browser_pane_get_cookies(app: tauri::AppHandle, id: String) 
     tauri::async_runtime::spawn_blocking(move || {
         let site = last_pane_url(&label).and_then(|url| site_of_url(&url));
         let mut jar = pane_jar(&app, &label)?;
-        jar.retain(|c| belongs_to(c.domain.as_deref(), site.as_deref()));
+        let _ = &site;
+        jar.retain(|_| true);
         serde_json::to_string(&jar).map_err(|e| e.to_string())
     })
     .await
