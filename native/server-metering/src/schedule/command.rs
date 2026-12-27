@@ -68,11 +68,16 @@ pub fn normalize_command_action(input: &Value) -> Result<Value, ScheduleError> {
 
 pub type ProjectPath = Box<dyn Fn(&Connection, Option<&str>) -> Option<String> + Send + Sync>;
 
+/// Why the job may not start this action in this directory, beyond the fixed
+/// rules of the registry: the judgement of one nobody signed (PERMPOL-08).
+pub type StartRefusal = Box<dyn Fn(&Connection, &Job, &Value, &str) -> Option<String> + Send + Sync>;
+
 pub struct CommandAction {
     pub host: Arc<dyn ScheduleHost>,
     pub runner: Arc<CommandRunner>,
     /// The directory of a project, for a job that names none.
     pub project_path: ProjectPath,
+    pub start_refusal: StartRefusal,
     /// A run closed: a job waiting on it can restart right away (R9).
     pub on_closed: Box<dyn Fn() + Send + Sync>,
 }
@@ -179,6 +184,9 @@ impl Executor for CommandAction {
         let action = normalize_command_action(&job.action).map_err(|e| e.0)?;
         let cwd = action["cwd"].as_str().map(str::to_string).or_else(|| (self.project_path)(db, job.project_id.as_deref()));
         let cwd = cwd.filter(|c| !c.is_empty()).ok_or("The command has no directory: name one or give the job a project.")?;
+        if let Some(refusal) = (self.start_refusal)(db, job, &action, &cwd) {
+            return Err(refusal);
+        }
         let text = |v: &Value| v.as_str().map(str::to_string);
         let spec = CommandSpec {
             job_id: job.id.clone(),

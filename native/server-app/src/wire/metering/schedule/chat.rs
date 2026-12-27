@@ -9,6 +9,7 @@ use axum::http::Method;
 use serde_json::{json, Value};
 use tokio::runtime::Handle;
 use topics_server_chat::api::TurnLedger;
+use topics_server_chat::checks::permission_policy::legacy_autonomy_for_policy;
 use topics_server_chat::resume::ripresa_boot::{MAX_RESUME_ATTEMPTS, RESUME_WINDOW_MS};
 use topics_server_chat::turn::shared_message_blob::decode_col;
 use topics_server_chat::turn::turn_ledger::TurnSource;
@@ -25,6 +26,7 @@ use topics_server_shared::server::provider_hold::ProviderHolds;
 use topics_server_shared::server::resend_count::resend_chain_of;
 
 use super::ports::{project_path, registry_home};
+use super::unsigned;
 use crate::wire::chat::route;
 use crate::App;
 
@@ -182,6 +184,18 @@ impl ChatRuntime for Chat {
         wait_on(&handle, app.ctx.db.write(move |db| save_single_topic(db, &row))).map_err(|e| e.to_string())?;
         app.ctx.events.publish(json!({ "type": "topic:created", "topic": topic }));
         Ok(session)
+    }
+
+    fn too_loose(&self, db: &Connection, job_id: &str, session_key: &str) -> bool {
+        unsigned::chat_is_looser(db, job_id, session_key)
+    }
+
+    // On the engine's own connection: it may be inside the transaction of the run.
+    fn pin_chat(&self, db: &Connection, job_id: &str, session_key: &str) -> Result<(), String> {
+        let path: Option<String> = db.query_row("SELECT project_path FROM topics WHERE session_key = ?", [session_key], |r| r.get(0)).map_err(|e| e.to_string())?;
+        let Some(policy) = unsigned::agent_chat_pin(db, job_id, path.as_deref()) else { return Ok(()) };
+        let sql = "UPDATE topics SET permission_policy = ?, autonomy_level = ? WHERE session_key = ?";
+        db.execute(sql, [policy, legacy_autonomy_for_policy(policy), session_key]).map(drop).map_err(|e| e.to_string())
     }
 
     fn archive_chat(&self, session_key: &str) {
