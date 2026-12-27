@@ -63,7 +63,13 @@ test.afterAll(async ({ request }) => {
   clearHome();
 });
 test.afterEach(() => { forgetKey(); });
-test.beforeEach(({ page }) => page.addInitScript(() => { try { localStorage.removeItem("pane-store-v2"); } catch { /* about:blank has none */ } }));
+// The seed alone says what is open: every tab, layout and choice the scene before left on the device goes.
+test.beforeEach(({ page }) => page.addInitScript(() => {
+  try {
+    for (const key of Object.keys(localStorage)) if (key !== "app-settings") localStorage.removeItem(key);
+    localStorage.setItem("topics-mobile-drawer-collapsed", "1");
+  } catch { /* about:blank has none */ }
+}));
 
 const seed = (request: APIRequestContext, panes: SeededPane[]) => seedPaneStore(request, () => ({
   panes: Object.fromEntries(panes.map((p) => [p.id, { openedAt: Date.now(), ...p }])),
