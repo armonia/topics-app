@@ -11,24 +11,10 @@ import { SessionProfilePill } from '../Chat/SessionProfilePill';
 import { useProvidersSnapshot } from '../../hooks/useProvidersSnapshot';
 import { useProjectIdForPath } from '../../hooks/useProjectIdForPath';
 import { useSessionDefaults } from '../../hooks/useSessionDefaults';
-import { readLastEffort, readLastProviderSelection, safeStore, type ChatPicks, type ProviderSelection } from '../../lib/composerMemory';
+import { picksOf, type ProviderSelection, type WhoAnswers } from '../../lib/composerMemory';
 import { resolveEffectiveProvider } from '../../lib/effortTiers';
 import { catalogModelLabel } from '../../lib/modelLabel';
 import { useT } from '../../hooks/useT';
-
-/** What was chosen here; a field left out was not touched, null is the default asked for. */
-export interface WhoAnswers { model?: Pick<ChatPicks, 'provider' | 'only'>; effort?: string | null }
-
-/** What the chat is asked to start with; nothing when nothing was chosen, and it is born as any other. */
-export function picksOf({ model, effort }: WhoAnswers, projectPath: string | undefined): ChatPicks | undefined {
-  if (!model && effort === undefined) return undefined;
-  // A chat of a project follows its profile, never the last choice made elsewhere.
-  const store = projectPath ? null : safeStore();
-  return {
-    ...(model ?? { provider: store && readLastProviderSelection(store) }),
-    effort: effort === undefined ? store && readLastEffort(store) : effort,
-  };
-}
 
 export function NewTabWho({ value, onChange, projectPath, openRef, fieldRef }: {
   value: WhoAnswers;

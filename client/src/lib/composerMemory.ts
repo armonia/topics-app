@@ -141,6 +141,21 @@ export interface ChatPicks {
   effort: string | null;
 }
 
+/** What was chosen beside the new-tab field; a part left out was not touched,
+ *  null is the default asked for. */
+export interface WhoAnswers { model?: Pick<ChatPicks, 'provider' | 'only'>; effort?: string | null }
+
+/** What the chat is asked to start with; nothing when nothing was chosen, and it is born as any other. */
+export function picksOf({ model, effort }: WhoAnswers, projectPath: string | undefined, from: KeyValueStore = safeStore()): ChatPicks | undefined {
+  if (!model && effort === undefined) return undefined;
+  // A chat of a project follows its profile, never the last choice made elsewhere.
+  const store = projectPath ? null : from;
+  return {
+    ...(model ?? { provider: store && readLastProviderSelection(store) }),
+    effort: effort === undefined ? store && readLastEffort(store) : effort,
+  };
+}
+
 /** What was picked beside the new-tab field, for the chat born from it alone:
  *  the draft's own memory, and never the last choice new chats inherit. */
 export function writeDraftPicks(store: KeyValueStore, draftId: string, picks: ChatPicks): void {

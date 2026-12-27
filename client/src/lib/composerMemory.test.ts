@@ -9,6 +9,7 @@ import {
   autonomyKey,
   bornWith,
   draftBornWith,
+  picksOf,
   writeDraftPicks,
   effortKey,
   providerOnlyKey,
@@ -176,5 +177,14 @@ describe('what a chat is born with', () => {
     writeDraftPicks(store, 'draft:a', { provider: null, only: 'muse', effort: 'turbo' });
     expect(draftBornWith(store, 'draft:a')).toEqual({ provider: 'muse' });
     expect(bornWith({ provider: null, effort: null })).toEqual({});
+  });
+
+  it('only the part chosen beside the field departs, and a project does not inherit', () => {
+    const store = fakeStore(last);
+    expect(picksOf({}, undefined, store)).toBeUndefined();
+    expect(picksOf({ effort: 'high' }, undefined, store)).toEqual({ provider: SONNET, effort: 'high' });
+    expect(picksOf({ model: { provider: CODEX } }, undefined, store)).toEqual({ provider: CODEX, effort: 'low' });
+    expect(picksOf({ model: { provider: CODEX } }, '/p', store)).toEqual({ provider: CODEX, effort: null });
+    expect(picksOf({ model: { provider: null } }, undefined, store)).toEqual({ provider: null, effort: 'low' });
   });
 });
