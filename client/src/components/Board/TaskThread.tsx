@@ -8,7 +8,7 @@ import { getMediaUrl } from '../../lib/api';
 import { MAX_ATTACHMENTS, type StagedAttachment, dragCarriesFiles, filesFromDrop, imagesFromClipboard } from '../../lib/attachments';
 import { isResolvedParkedQuestion } from '../../../../shared/parked-question';
 import { type TaskSessionState, canOpenTaskSession } from '../../lib/taskSession';
-import { isThreadSpeech, parseQuestionBlock, boardDrafts, type BoardTask, type TaskComment } from '../../lib/board';
+import { isThreadSpeech, parseQuestionBlock, type BoardTask, type TaskComment } from '../../lib/board';
 import { taskActionWord } from './taskActionWords';
 import { type TimelineItem } from './taskTimeline';
 import { ChevronRight, X, Paperclip, ArrowUp, Square, StickyNote } from 'lucide-react';
@@ -45,7 +45,9 @@ import { type TaskSessionRunItem } from './taskSessionRuns';
 import { TaskWorkAccordion } from '../Chat/TaskWorkAccordion';
 import { TaskWorkFoldContext } from '../Chat/taskWorkFoldContext';
 import { machineStopOf, subagentResultOf, backgroundNoticeOf } from '../Chat/machineRow';
-import { SubAgentResultRow } from '../Chat/SubAgentResultCard';
+import { ReceivedMessages } from '../Chat/ReceivedMessages';
+import { ShownResultsLine } from '../Chat/ShownResultsLine';
+import { receivedEntries } from '../Chat/sessionMessageEntry';
 import { MachineStopLine } from '../Chat/MachineStopLine';
 import { BackgroundNoticeLine } from '../Chat/BackgroundNoticeLine';
 import type { Topic } from '../../types';
@@ -104,8 +106,10 @@ export const SessionRun = memo(function SessionRun({ items, sessionKey }: {
   }, [items]);
   return <div className={`text-body-lg leading-5 text-app-text ${COMPACT_MD_CLS}`} data-testid="task-session-item" data-message-id={items[0].msg.id}>
     {groups.map(({ folded, parts, summary, key }) => {
-      const content = parts.map(({ message, originalId }) => subagentResultOf(message.blocks)
-        ? <SubAgentResultRow key={message.id} messageId={message.id} block={subagentResultOf(message.blocks)!} />
+      const content = parts.map(({ message, originalId }) => receivedEntries(message)
+        ? <ReceivedMessages key={message.id} msg={message} />
+        : subagentResultOf(message.blocks)
+        ? <ShownResultsLine key={message.id} messageId={message.id} block={subagentResultOf(message.blocks)!} />
         : machineStopOf(message.blocks)
         ? <MachineStopLine key={message.id} cause={machineStopOf(message.blocks)!} closed={backgroundNoticeOf(message.blocks)} />
         : backgroundNoticeOf(message.blocks)
@@ -135,7 +139,7 @@ export const SessionRun = memo(function SessionRun({ items, sessionKey }: {
     && item.hasThreadReply === next.items[index].hasThreadReply
     && item.foldProgress === next.items[index].foldProgress));
 
-export function TaskComposer({ dock, agentBusy, attachments, busy, commentCursorKey, commentRef, composerAreaRef, composerPlaceholder, composerSendTitle, draft, error, fileDragOver, fileInputRef, canSendToAgent, sendToAgentWord, isAgentReview, isMobile, load, loadFailedMessage, onOpenTopic, saveCommentCursor, send, sending, sessionState, sessionTopic, setAttachments, setDraft, setError, setFileDragOver, shownEffort, stopAgent, task, taskId, tr, twoCol, uploadFiles, uploading, workspaceOpen }: {
+export function TaskComposer({ dock, agentBusy, attachments, busy, commentCursorKey, commentRef, composerAreaRef, composerPlaceholder, composerSendTitle, draft, error, fileDragOver, fileInputRef, canSendToAgent, sendToAgentWord, isAgentReview, isMobile, load, loadFailedMessage, onOpenTopic, saveCommentCursor, send, sending, sessionState, sessionTopic, setAttachments, setDraft, setError, setFileDragOver, shownEffort, stopAgent, task, tr, twoCol, uploadFiles, uploading, workspaceOpen }: {
   dock?: ReactNode;
   agentBusy: boolean;
   attachments: StagedAttachment[];
@@ -168,7 +172,6 @@ export function TaskComposer({ dock, agentBusy, attachments, busy, commentCursor
   shownEffort: string | null;
   stopAgent: () => Promise<void>;
   task: BoardTask;
-  taskId: string;
   tr: (key: string, vars?: Record<string, string | number>) => string;
   twoCol: boolean;
   uploadFiles: (files: FileList | File[]) => Promise<void>;
@@ -282,10 +285,6 @@ export function TaskComposer({ dock, agentBusy, attachments, busy, commentCursor
                 ref={commentRef}
                 data-testid="task-reply-input"
                 value={draft} onChange={(e) => {
-                  // A responsive remount can precede the save effect. Preserve
-                  // the edit in the local draft cache before that can happen;
-                  // network persistence remains debounced by boardDrafts.
-                  boardDrafts.putTaskDraft(taskId, e.target.value);
                   setDraft(e.target.value);
                   saveCommentCursor();
                 }} rows={1}
@@ -463,7 +462,7 @@ export function ThreadRows({ details, agentBusy, answerOption, busy, children, c
           </div>
         );
       }
-      if (item.envelope) return <DispatchEnvelopeRow key={item.id} messageId={item.msg.id} content={item.msg.content} />;
+      if (item.envelope && !receivedEntries(item.msg)) return <DispatchEnvelopeRow key={item.id} messageId={item.msg.id} content={item.msg.content} />;
       // Typed into the topic itself, or a command's wake (`TaskSessionUserRow`).
       if (item.msg.role === 'user') return <TaskSessionUserRow key={item.id} message={item.msg} />;
       // Imported system/session notices remain readable too.

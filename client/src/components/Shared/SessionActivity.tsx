@@ -229,6 +229,7 @@ function TopicPreviewLine({ topicId, onFill, className = '' }: {
   onFill?: boolean;
   className?: string;
 }) {
+  const tr = useT();
   const preview = useTopicPreview(topicId);
   const settled = usePreviewsSettled();
   // NIENTE DA DIRE ≠ NIENTE SPAZIO. Rendendo `null` il blocco nome+subline si
@@ -263,7 +264,9 @@ function TopicPreviewLine({ topicId, onFill, className = '' }: {
         // E2E anchor: the preview text is the last message, so it cannot be found by string.
         data-testid="topic-preview"
       >
-        {preview.role === 'user' && <span className="opacity-70">Tu: </span>}
+        {preview.from
+          ? <span className="opacity-70" data-testid="topic-preview-from">{preview.from.kind === 'unknown' ? `${tr('sessionMessage.unknown')}: ` : tr('sessionMessage.fromName', { name: preview.from.name ?? tr(`sessionMessage.untitled.${preview.from.kind}`) })}</span>
+          : preview.role === 'user' && <span className="opacity-70">Tu: </span>}
         {preview.text}
       </span>
       <FinishedAgo topicId={topicId} />

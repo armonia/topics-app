@@ -331,7 +331,7 @@ function QuestionsForm({
   return (
     <form
       ref={formRef}
-      style={inDeck ? { maxHeight: questionImageRefs(questions).length > 0 ? '65dvh' : 'min(26rem, 38dvh)' } : room !== null ? { maxHeight: room } : undefined}
+      style={inDeck ? { maxHeight: questionImageRefs(questions).length > 0 ? 'calc(var(--visible-h) * 0.65)' : 'min(26rem, calc(var(--visible-h) * 0.38))' } : room !== null ? { maxHeight: room } : undefined}
       onSubmit={(e) => {
         e.preventDefault();
         if (submitting) return;

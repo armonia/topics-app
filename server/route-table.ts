@@ -75,6 +75,7 @@ export const API_ROUTER_ORDER = [
   "projectLinksRouter",
   "mailRulesRouter",
   "topicsCheckRouter",
+  "sessionPeersRouter",
   "agentChannelsRouter",
   "agentConfigRouter",
   "agentPermissionsRouter",

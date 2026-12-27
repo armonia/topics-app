@@ -25,6 +25,7 @@
  * decides (`GET /api/chat/steer`).
  */
 
+import type { MessageRoute } from "../../shared/types";
 /** What the server needs to write the row of a steered message, whoever writes it. */
 export interface SteerMeta {
   /** The sender's idempotency key; the row carries it. */
@@ -36,6 +37,8 @@ export interface SteerMeta {
   into: string | null;
   /** Fields of the first request its own turn reuses if the running turn never reads it (sender kind, model, provider). */
   replay?: Record<string, unknown>;
+  /** Who wrote it and to whom, worked out when it arrived; kept off `replay`, which travels as a request body. */
+  route?: MessageRoute;
 }
 
 export interface SteerItem {

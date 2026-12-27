@@ -10,7 +10,6 @@ import { runningShellOutput } from './runningShellTail';
 import { RowSummary } from './RowSummary';
 import { SilentShellStatus } from './SilentShellStatus';
 import { ToolCardBody } from './ToolCards';
-import { spawnRefusal } from './subagentResult';
 import { toolCardHasBody } from './toolCardBody';
 import { iconForCall } from './toolIcons';
 import { isEmptySubAgent, workKindOf } from './workKind';
@@ -268,6 +267,9 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
   // call queued behind a long shell reads as stuck on a command that never
   // ran. A row with no status at all (old rows) keeps reading as running.
   const isQueued = toolCall.status === 'pending';
+  // A shell call with no command yet is not waiting for its turn: it is being
+  // written, even before the first piece of the command has arrived.
+  const isWriting = isQueued && (!!toolCall.inputStreaming || (detail.type === 'shell' && !detail.command));
   const isRunning = status === 'running' || toolCall.status === undefined;
   // A row born during the live turn fades in where it stands; a row from the
   // history (already settled when it mounts) just is there.
@@ -280,8 +282,6 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
   const isAwaitingPermission = status === 'awaiting_permission';
   const isHumanTurn = isAwaitingHuman(status);
   const isError = status === 'error';
-  // A refused spawn_agent says its refusal as the card's own state.
-  const refusedSpawn = detail.type === 'sub_agent' && spawnRefusal(detail, isError, toolCall.error) !== null;
 
   // True when the whole point of the call is the question — the SDK's
   // `AskUserQuestion`, its Topics MCP bridge twin, or the BARE name the native
@@ -502,7 +502,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
           {isError && <X size={11} className="flex-shrink-0 text-red-500 self-center" aria-label={tr('tool.failed')} />}
           <span
             data-testid="tool-call-name"
-            className={`${sentence ? 'min-w-0' : 'flex-shrink-0 max-w-[55%]'} truncate font-medium ${isRunning ? 'text-primary' : isError ? 'text-red-500' : 'text-app-text'}`}
+            className={`${sentence ? 'min-w-0' : `flex-shrink-0 ${display.summary ? 'max-w-[55%]' : ''}`} truncate font-medium ${isRunning ? 'text-primary' : isError ? 'text-red-500' : 'text-app-text'}`}
           >
             {sentence?.text ?? label ?? toolNameLabel(isQuestionTool ? 'AskUserQuestion' : display.name, tr)}
           </span>
@@ -551,11 +551,11 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
           {isQueued && (
             <span
               data-testid="tool-queued"
-              data-phase={toolCall.inputStreaming ? 'writing' : 'queued'}
+              data-phase={isWriting ? 'writing' : 'queued'}
               className="inline-flex items-center gap-1 text-mini text-app-text-muted"
             >
-              {toolCall.inputStreaming ? <PenLine size={11} aria-hidden="true" /> : <Clock size={11} aria-hidden="true" />}
-              {tr(toolCall.inputStreaming ? 'tool.writingInput' : 'tool.queued')}
+              {isWriting ? <PenLine size={11} aria-hidden="true" /> : <Clock size={11} aria-hidden="true" />}
+              {tr(isWriting ? 'tool.writingInput' : 'tool.queued')}
             </span>
           )}
           {!isRunning && !isHumanTurn && typeof toolCall.startedAt === 'number' && typeof toolCall.endedAt === 'number' && toolCall.endedAt >= toolCall.startedAt && (
@@ -782,7 +782,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
           )}
           {/* A shell shows its failure in its own red output; one cut before it
               printed anything has only the error to say why (CHAT-TOOL-10). */}
-          {toolCall.error && status === 'error' && (detail.type !== 'shell' || !detail.output) && !questionEndedText && !refusedSpawn && (
+          {toolCall.error && status === 'error' && (detail.type !== 'shell' || !detail.output) && !questionEndedText && (
             <div className="mt-1.5">
               <div className="text-mini uppercase tracking-wide text-red-500 mb-0.5">Error</div>
               <pre data-testid="tool-call-error" className="text-mini font-mono text-red-500 whitespace-pre-wrap overflow-auto max-h-40 bg-red-500/5 rounded px-2 py-1.5">

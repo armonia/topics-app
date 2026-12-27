@@ -172,8 +172,8 @@ export interface CreateRunBody {
    */
   branchBundle?: string;
   gitIdentity?: { name: string; email: string }; // origin's commit identity, for the cloud lane (no hook)
-  /** The ORIGIN project is paused by its quota limit: the node starts nothing for it. */
-  originPaused?: boolean;
+  roundAt?: string; // last delivery or send-back: an older cloud session is not resumed
+  originPaused?: boolean; // the ORIGIN project is paused by its quota limit: the node starts nothing for it
 }
 
 /** Immutable authority envelope for the confined delegated-node path. */

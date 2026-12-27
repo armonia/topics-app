@@ -123,6 +123,13 @@ describe("classify: what each kind of change reaches", () => {
     expect(shape(["desktop-tauri/src-tauri/src/lib.rs"])).toEqual({ e2e: false, tauri: true, processGroups: false, systems: 3 });
   });
 
+  it("what a worktree birth is made of runs the macOS leg of process-groups", () => {
+    for (const file of ["native/turn-host/src/worktree_add.rs", "server/services/worktree-add.ts", "server/services/worktree-add.test.ts", "scripts/claude-hooks/worktree-hook.sh"]) {
+      const verdict = classify([file], OS_CLOSURE);
+      expect([file, verdict.run.processGroups, verdict.macos]).toEqual([file, true, true]);
+    }
+  });
+
   it("the workflow, and this file, re-judge everything", () => {
     expect(shape([".github/workflows/ci.yml"])).toEqual({ e2e: true, tauri: true, processGroups: true, systems: 3 });
     expect(shape(["scripts/ci-changes.ts"])).toEqual({ e2e: true, tauri: true, processGroups: true, systems: 3 });
@@ -398,6 +405,7 @@ describe("the lists against the import closure of what each job runs", () => {
       "server/lib/command-process.test.ts",
       "server/routes/processes.command.test.ts",
       "server/routes/tasks.process-groups.test.ts",
+      "server/services/worktree-add.test.ts",
       "tests/setup/bun-test-preload.ts",
     ]);
     expect(files.length).toBeGreaterThan(100);

@@ -45,6 +45,24 @@ describe("turn ceiling", () => {
     expect(went).toBe(true);
   });
 
+  test("a chat in line that starts working because a person wrote leaves the line at once, wherever it stands", async () => {
+    const state = { active: ["other"] as string[] };
+    const said: [string, boolean][] = [];
+    const ceiling = createTurnCeiling(
+      { now: () => 0, activeSessions: () => state.active, loadPerCore: () => null, setTimer: () => 1, clearTimer: () => {}, onQueued: (sk, queued) => said.push([sk, queued]) },
+      { ...turnCeilingDefaults(12, {}), maxActive: 1 },
+    );
+    let went = false;
+    void ceiling.admit("first");
+    void ceiling.admit("written-in").then(() => { went = true; });
+    state.active = ["other", "written-in"];
+    ceiling.pump();
+    await Promise.resolve();
+    expect(ceiling.queued()).toEqual(["first"]);
+    expect(said.at(-1)).toEqual(["written-in", false]);
+    expect(went).toBe(true);
+  });
+
   test("an admission that never opens a turn gives its place back", () => {
     const { ceiling, state } = rig({ maxActive: 2 });
     state.active = ["a"];

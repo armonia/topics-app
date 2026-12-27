@@ -5,6 +5,7 @@
  * zero turns started) and goes out on "Continua"; a person's message, which the
  * app's composer sends with none of the markers, always starts. @covers USAGE-32, USAGE-30
  */
+import { chatRequest } from "../lib/chat-request-test-support";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { cleanupTestDataDir, createTestAppContext, setupTestDataDir, testTmpDir } from "../../tests/integration/helpers";
 import { createChatRouter } from "./chat";
@@ -72,7 +73,7 @@ function chatInProject(paused: boolean, sharedFolder?: string): { sessionKey: st
 
 async function post(sessionKey: string, content: string, extra: Record<string, unknown> = {}): Promise<Response> {
   const url = new URL("http://topics.test/api/chat");
-  const req = new Request(url, {
+  const req = chatRequest(url, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ sessionKey, messages: [{ role: "user", content }], ...extra }),

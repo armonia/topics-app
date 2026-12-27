@@ -2,7 +2,7 @@
  * @covers SUBAGENT-25
  */
 import { expect, test , describe } from "bun:test";
-import { decideRemoteSpawn, localPlaceOf, mandateTieOf, relativeToCheckout } from "./subagent-remote-decision";
+import { checkoutMentions, decideRemoteSpawn, localPlaceOf, mandateTieOf, readBrowserWords, relativeToCheckout } from "./subagent-remote-decision";
 
 test("a git repo with no mac-only resource and no explicit CLI runtime may go remote", () => {
   const decision = decideRemoteSpawn({ isGitRepo: true });
@@ -81,5 +81,35 @@ describe("SUBAGENT-42 — what a mandate names of this machine", () => {
     expect(relativeToCheckout(`work in ${cwd}: fix ${cwd}/server/a.ts and ~/.topics/worktrees/app/card/b.ts`, cwd, "/Users/me"))
       .toBe("work in .: fix server/a.ts and b.ts");
     expect(relativeToCheckout(`${cwd}-old/a.ts`, cwd, "/Users/me")).toBe(`${cwd}-old/a.ts`);
+  });
+  test("the paths of the checkout a mandate cites, with what may be punctuation around them", () => {
+    const cwd = "/Users/me/app";
+    const cited = (mandate: string) => checkoutMentions(mandate, cwd, "/Users/me").map((m) => m.candidates.at(-1));
+    expect(cited(`Fix ${cwd}/a.ts:12:5, (~/app/b.ts) and **$HOME/app/c.ts**; work in ${cwd}.`)).toEqual(["a.ts", "b.ts", "c.ts", ""]);
+    expect(cited(`${cwd}/app/[id]`)).toEqual(["app/[id"]);
+    expect(checkoutMentions(`${cwd}/app/[id]`, cwd, "/Users/me")[0]!.candidates[0]).toBe("app/[id]");
+    expect(cited(`${cwd}-old/a.ts ${cwd}.bak /Volumes/x${cwd}/a.ts`)).toEqual([]);
+    expect(relativeToCheckout(`/Volumes/x${cwd}/a.ts`, cwd, "/Users/me")).toBe(`/Volumes/x${cwd}/a.ts`);
+  });
+});
+
+describe("SUBAGENT-42 — the browser words of a mandate on a full machine", () => {
+  const free = { holds: null, playwright: null };
+  test("a forbidden word counts for nothing", () => {
+    for (const mandate of ["Nessun browser.", "Niente build né browser", "Mai vitest o playwright sul Mac.", "Senza aprire il browser", "Non usare il browser pane", "Don't launch Chrome", "no headless browser", "never take a screenshot"]) {
+      expect({ mandate, ...readBrowserWords(mandate) }).toEqual({ mandate, ...free });
+    }
+  });
+  test("in doubt the word holds", () => {
+    for (const mandate of ["il bottone non apre il browser", "Nessun test, apri il browser", "senza vitest, usa il browser", "Nessun browser tranne per il check finale", "Mai playwright sul Mac: guarda il browser pane", "headless Chrome", "screenshot con Playwright"]) {
+      expect({ mandate, held: readBrowserWords(mandate).holds !== null }).toEqual({ mandate, held: true });
+    }
+  });
+  test("headless Playwright work is told apart, and a signed-in session holds it", () => {
+    for (const mandate of ["run playwright", "a headless browser", "usa i browser di Playwright", "Playwright headless, nessun login"]) {
+      const read = readBrowserWords(mandate);
+      expect({ mandate, holds: read.holds, headless: read.playwright !== null }).toEqual({ mandate, holds: null, headless: true });
+    }
+    expect(readBrowserWords("Playwright sulla sessione loggata").holds).toBe("loggata");
   });
 });

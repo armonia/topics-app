@@ -89,7 +89,7 @@ export function Dialog({
     <div
       ref={attachLayer}
       data-dialog-layer=""
-      className={`fixed inset-0 ${MODAL_LAYER} flex justify-center ${isMobile ? 'items-end' : 'items-center p-4'}`}
+      className={`fixed inset-x-0 top-(--visible-top) bottom-(--visible-bottom) ${MODAL_LAYER} flex justify-center ${isMobile ? 'items-end' : 'items-center p-4'}`}
       // A portal still bubbles through React to the row that opened it.
       onClick={(e) => e.stopPropagation()}
     >

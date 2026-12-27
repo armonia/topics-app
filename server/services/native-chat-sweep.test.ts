@@ -229,6 +229,7 @@ describe("worktree_gc_mode and what only the checkout remembers", () => {
       mode: () => "saved" as const, listOnly: () => false, savedOnly: () => true, begin: () => {},
       unsaved: async (f: { path: string }) => { asked.push(f.path); return f.path === mine ? "commit non pubblicati: 1" : null; },
       usesTrash: false,
+      removePlain: async () => null,
       remove: async (f: { path: string; repo: string }) => { git(f.repo, "worktree", "remove", f.path); return null; },
       report: async (reasons?: unknown) => { reported = reasons; return {} as never; },
     };
