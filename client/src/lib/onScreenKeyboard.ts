@@ -36,6 +36,8 @@ export interface VisibleArea {
 const MIN_COVERED_PX = 40;
 /** Under this scale the page is not zoomed: iOS reports 1.0001 after a rotation. */
 const ZOOMED = 1.01;
+/** A phone on its side: 126 points left, header included. What is not the field gives way (`.yields-to-keyboard`). */
+const TIGHT_PX = 240;
 
 export function readVisibleArea(
   layoutHeight: number,
@@ -64,15 +66,17 @@ function publish(next: VisibleArea): void {
     root.style.setProperty('--visible-bottom', `${next.bottom}px`);
     root.style.setProperty('--visible-h', `${next.height}px`);
     root.dataset.keyboard = 'open';
+    root.toggleAttribute('data-keyboard-tight', next.height < TIGHT_PX);
   } else if (was.open) {
     for (const name of ['--visible-top', '--visible-bottom', '--visible-h']) root.style.removeProperty(name);
     delete root.dataset.keyboard;
+    root.removeAttribute('data-keyboard-tight');
     // Whatever Safari scrolled to show the field goes back at once: the page's
     // smooth scrolling would slide it for a second. Only on closing, never while
     // the keyboard is up, where it fights the scroll that shows the field.
     if (window.scrollY !== 0) window.scrollTo({ top: 0, behavior: 'instant' });
   }
-  if (next.open && (!was.open || next.height !== was.height)) revealFocused();
+  if (next.open !== was.open || next.height !== was.height) followFocused();
   if (next.open !== was.open) for (const listener of listeners) listener();
 }
 
@@ -82,24 +86,48 @@ function measure(): void {
   publish(next);
 }
 
+/** Where the caret's line ends inside a textarea, from the top of its text. A textarea does not say: the same text is laid out in a twin. */
+function caretLineEnd(field: HTMLTextAreaElement): number {
+  const style = getComputedStyle(field);
+  const twin = document.createElement('div');
+  for (const name of ['font', 'letter-spacing', 'line-height', 'padding', 'word-break', 'tab-size']) twin.style.setProperty(name, style.getPropertyValue(name));
+  twin.style.cssText += `;position:fixed;top:0;left:0;visibility:hidden;box-sizing:border-box;width:${field.clientWidth}px;white-space:pre-wrap;overflow-wrap:break-word`;
+  twin.textContent = field.value.slice(0, field.selectionEnd) + '\u200b';
+  document.body.appendChild(twin);
+  const end = twin.offsetHeight;
+  twin.remove();
+  return end;
+}
+
 /**
- * The focused field, whole and with the caret in view, after its surface has
- * become shorter. Only the scrollers around it move, never the page.
+ * The focused field, whole and with the caret's line in view, after its surface
+ * has become shorter. Only the scrollers around it move, never the page.
  */
 function revealFocused(): void {
-  requestAnimationFrame(() => requestAnimationFrame(() => {
-    const field = document.activeElement;
-    if (!area.open || !(field instanceof HTMLElement)) return;
-    if (field instanceof HTMLTextAreaElement && field.selectionEnd === field.value.length) field.scrollTop = field.scrollHeight;
-    if (!(field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement || field.isContentEditable)) return;
-    for (let box = field.parentElement; box && box !== document.body; box = box.parentElement) {
-      if (!/auto|scroll/.test(getComputedStyle(box).overflowY)) continue;
-      const around = box.getBoundingClientRect();
-      const at = field.getBoundingClientRect();
-      const under = at.bottom - Math.min(around.bottom, visibleBottom());
-      if (under > 0) box.scrollTop += Math.min(under, Math.max(0, at.top - around.top));
-    }
-  }));
+  const field = document.activeElement;
+  if (!area.open || !(field instanceof HTMLElement)) return;
+  if (!(field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement || field.isContentEditable)) return;
+  if (field instanceof HTMLTextAreaElement && field.scrollHeight > field.clientHeight) {
+    field.scrollTop = Math.max(field.scrollTop, caretLineEnd(field) - field.clientHeight);
+  }
+  for (let box = field.parentElement; box && box !== document.body; box = box.parentElement) {
+    if (!/auto|scroll/.test(getComputedStyle(box).overflowY)) continue;
+    const around = box.getBoundingClientRect();
+    const at = field.getBoundingClientRect();
+    const under = at.bottom - Math.min(around.bottom, visibleBottom());
+    if (under > 0) box.scrollTop += Math.min(under, Math.max(0, at.top - around.top));
+  }
+}
+
+/** A field changes height a few frames after the room does (its own surface measures itself first): it is followed while it holds the focus. */
+let followed: ResizeObserver | null = null;
+function followFocused(): void {
+  followed?.disconnect();
+  followed = null;
+  const field = document.activeElement;
+  if (!area.open || !(field instanceof HTMLElement) || field === document.body) return;
+  followed = new ResizeObserver(revealFocused);
+  followed.observe(field);
 }
 
 /** Installed once, before the app mounts, so its variables are written before any other listener reads a box. */
@@ -114,7 +142,7 @@ export function installOnScreenKeyboard(): void {
   // background, and brings it back the same way.
   window.addEventListener('pageshow', measure);
   document.addEventListener('visibilitychange', measure);
-  document.addEventListener('focusin', () => { measure(); if (area.open) revealFocused(); });
+  document.addEventListener('focusin', () => { measure(); followFocused(); });
   document.addEventListener('focusout', measure);
   measure();
 }
