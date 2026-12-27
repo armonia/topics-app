@@ -131,12 +131,7 @@ Le barre che stanno sopra una lista hanno la forma di una tab e compaiono solo q
 ci passa sotto. Così si capisce che le righe scorrono dietro un oggetto, e a riposo non c'è
 niente in più da guardare (`tests/e2e/sidebar-one-motion.spec.ts`).
 
-## Components
-
-Righe dense di lista, card della board, chip di stato, tab, tendine, modali, la tray della
-barra dei menu.
-
-### I tasti che rispondono
+## I tasti che rispondono
 
 Una regola sola per ogni dialogo e ogni domanda, in `client/src/lib/answerKeys.ts`
 (requisiti DIALOG-02 e ASK-16). Il tasto è scritto dentro il pulsante che aziona. ⌘ è Ctrl fuori
@@ -157,6 +152,11 @@ dal Mac.
 
 Non rispondono mai: un tasto tenuto premuto, uno dentro una composizione di testo, un Invio nei
 primi 400 ms. Una conferma nuova dichiara `irreversible`; nel dubbio è `true`.
+
+## Components
+
+Righe dense di lista, card della board, chip di stato, tab, tendine, modali, la tray della
+barra dei menu.
 
 ## Do's and Don'ts
 
