@@ -23,7 +23,7 @@ type Named = (named: boolean) => ReactNode;
 export function BoardCommands({ filters, onFiltersChange, tasks, mode, personName, doneShown, origins, scope, view, draw, group, goals, load, more, gear }: {
   filters: BoardFilters;
   onFiltersChange: (next: BoardFilters) => void;
-  tasks: BoardTask[];
+  tasks: readonly BoardTask[];
   mode: 'project' | 'all';
   personName: string | null;
   doneShown: boolean;
