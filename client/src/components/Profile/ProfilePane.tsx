@@ -81,14 +81,14 @@ export function ProfilePane() {
   }, []);
 
   return (
-    <div data-testid="profile-pane" className="flex flex-1 flex-col min-h-0 overflow-hidden">
+    <div data-testid="profile-pane" className="under-chrome flex flex-1 flex-col min-h-0 overflow-hidden">
       {/* THE IDENTITY BAND IS NOT HERE, and that is not an oversight.
           It lives at the bottom of the sidebar (`Sidebar/SidebarStatusBar`),
           which is where you look at it while you work: nobody opens a tab to
           find out who is around right now. Repeating the live strip here would
           render it twice in the same app: two `identity-block` in the DOM, and
           every measurement that looks for one becomes ambiguous. */}
-      <div className="scroll-under-chrome min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 md:px-5">
+      <div className="under-chrome-scroll scroll-under-chrome min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 md:px-5">
         <ProfileHomeTools />
         {page === 'organization' ? (
           <OrganizationPage />

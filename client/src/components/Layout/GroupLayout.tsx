@@ -1315,7 +1315,8 @@ export function GroupLayout({
   if (rows.length === 0) {
     const emptyAvailableTypes = availableTypesForGroup('chat', '');
     return (
-      <div className={`relative flex-1 flex flex-col min-h-0 min-w-0 ${cardVar(true).className}`} style={cardVar(true).style}>
+      <div className={`relative flex-1 flex flex-col min-h-0 min-w-0 ${tabsBeside ? 'mt-[var(--chrome-bar-h,0px)]' : ''}`}>
+        <div className={`relative flex-1 flex flex-col min-h-0 min-w-0 ${cardVar(true).className}`} style={cardVar(true).style}>
         {/* Match the populated branch's chrome row (h-10) so the empty
             project tab bar aligns with the sidebar header. */}
         <div className={barraSub(true)}>
@@ -1350,6 +1351,7 @@ export function GroupLayout({
           )}
         </div>
         )}
+        </div>
       </div>
     );
   }
@@ -1399,6 +1401,10 @@ export function GroupLayout({
     const isFullyFocused = isFocusedGroup && isAppFocused;
     // No bar at all (see `chromeless`): the body starts at the top of the cell.
     const bareLead = chromeless && soloGroup && gid === leadingGid;
+    // Its bar is the window's title row, over the whole project: the height to
+    // clear is that row's, inherited, and the panes pass under it (CHROME-UNDER-01).
+    const underTitle = bareLead && tabsBeside;
+    const card = underTitle ? { className: '', style: undefined } : cardVar(rowIdx === 0);
     const edgeDrop = edgeDropTarget?.groupId === gid ? edgeDropTarget.edge : null;
     // Shared split gating (splitRules.ts, one predicate with the standalone
     // surface): splitting the only pane of a group into itself is a visual
@@ -1504,7 +1510,7 @@ export function GroupLayout({
           />
     );
     return (
-      <div data-split-card className={`relative flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden ${cardVar(rowIdx === 0).className}`} style={cardVar(rowIdx === 0).style}>
+      <div data-split-card className={`relative flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden ${card.className}`} style={card.style}>
         {/* Per-group tab bar — h-10 to match the project sidebar header
             and the StandaloneChatGroup header (consistent chrome row). */}
         {!bareLead && <div className={barraSub(rowIdx === 0)} onDragOverCapture={handleTabBarDragOver(gid)}>
@@ -1523,7 +1529,7 @@ export function GroupLayout({
             di fascia vuota, misurati. La condizione è la STESSA della riga qui
             sopra, o si azzererebbe in gruppi che la riga non ce l'hanno. */}
         <div
-          className={`flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden relative ${(belowSlot && gid === leadingGid) || bareLead ? CHROME_BAR_CONSUMED : ''}`}
+          className={`flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden relative ${(belowSlot && gid === leadingGid) || (bareLead && !underTitle) ? CHROME_BAR_CONSUMED : ''}`}
           data-pane-content=""
           onMouseDownCapture={contentHandlers.onMouseDownCapture}
           onDragOver={contentHandlers.onDragOver}
@@ -1877,7 +1883,8 @@ export function GroupLayout({
       // The panes this window holds: the top-level grid leaves a row of the
       // column for one of them to this window (SPLIT-01).
       data-project-panes={heldPaneIds}
-      className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden relative"
+      // Several cells: each has a bar of its own, below the window's title row.
+      className={`flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden relative ${tabsBeside && !soloGroup ? 'mt-[var(--chrome-bar-h,0px)]' : ''}`}
       onDragEnd={resetDndOverlays}
       onDragEnterCapture={(e) => { if (isPaneTabDrag(e)) setDragActive(true); }}
     >

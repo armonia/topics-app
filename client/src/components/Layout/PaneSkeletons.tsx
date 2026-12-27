@@ -26,7 +26,7 @@ const KPI_CARDS = 9;
 /** `DashboardPane`: header, the 5-column KPI grid (9 cards) and the chart box. */
 export function DashboardSkeleton() {
   return (
-    <div data-testid="pane-skeleton-dashboard" aria-hidden="true" className="flex-1 flex flex-col min-h-0 overflow-auto">
+    <div data-testid="pane-skeleton-dashboard" aria-hidden="true" className="under-chrome under-chrome-scroll flex-1 flex flex-col min-h-0 overflow-auto">
       <div className="flex items-center justify-between px-4 py-2 border-b border-app-border flex-shrink-0">
         <div className="flex items-center gap-2">
           <div className={`w-3.5 h-3.5 ${BAR}`} />

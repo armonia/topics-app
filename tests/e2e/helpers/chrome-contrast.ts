@@ -275,7 +275,7 @@ async function meanOf(
 
 export async function sweepChromeLabels(
   page: Page,
-  opts: { bar: Locator; body: Locator; dark: boolean; offsets?: number; wheelStep?: number },
+  opts: { bar: Locator; body: Locator; dark: boolean; offsets?: number; wheelStep?: number; labels?: string },
 ): Promise<SweepResult> {
   const offsets = opts.offsets ?? SWEEP_OFFSETS;
   const wheelStep = opts.wheelStep ?? SWEEP_WHEEL_STEP;
@@ -285,7 +285,7 @@ export async function sweepChromeLabels(
   const barRect = await opts.bar.boundingBox();
   expect(barRect, "the chrome bar has no measurable rect").not.toBeNull();
 
-  const labels = page.locator(TAB_LABELS);
+  const labels = page.locator(opts.labels ?? TAB_LABELS);
   const howMany = await labels.count();
   expect(howMany, "no tab label to measure").toBeGreaterThan(0);
 

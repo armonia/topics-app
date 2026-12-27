@@ -11,7 +11,7 @@ import { promptText, type PromptEntry } from '../../../../shared/prompt-index';
 import type { ChatMessage } from '../../types';
 import { PromptList } from './PromptList';
 import { PromptRail } from './PromptRail';
-import { promptEdge, promptLineHeight, promptLineRise, promptLineTop } from './promptLanding';
+import { promptEdge, promptLineHeight, promptLineTop } from './promptLanding';
 import { usePromptIndex } from './usePromptIndex';
 import { useReadingPrompt } from './useReadingPrompt';
 
@@ -97,7 +97,6 @@ export const PromptNav = memo(function PromptNav({ topicId, sessionKey, items, n
     if (!list || !nav) return;
     const place = () => {
       nav.style.top = `${promptLineTop(list)}px`;
-      nav.style.setProperty('--prompt-line-rise', `${promptLineRise(list)}px`);
       nav.style.left = `${list.offsetLeft}px`;
       nav.style.width = `${list.offsetWidth}px`;
       nav.style.height = `${list.offsetTop + list.offsetHeight - promptLineTop(list)}px`;
@@ -142,13 +141,10 @@ export const PromptNav = memo(function PromptNav({ topicId, sessionKey, items, n
       {/* Mounted only while it shows: hidden, it would say every message twice to whoever reads the page. */}
       {shown && (
         <div className="transition-opacity duration-instant starting:opacity-0 motion-reduce:transition-none">
-          {/* The transcript goes on under the title bar: above the line it would show as a strip of cut text. The
-              chat's own ground covers it, short of the scroll bar. On the phone the fade at the top already does. */}
-          <div aria-hidden data-testid="my-prompt-ground" className="absolute left-0 right-1.5 bottom-full h-(--prompt-line-rise) bg-surface max-md:hidden" />
           <div
             data-testid="my-prompt-line"
             data-prompt-number={current.n}
-            className="pointer-events-auto chat-measure bg-surface border border-t-0 border-app-border rounded-b-md max-md:border-x-0 max-md:rounded-none overflow-hidden"
+            className="pointer-events-auto chat-measure bg-surface border border-app-border rounded-md max-md:border-t-0 max-md:border-x-0 max-md:rounded-none overflow-hidden"
           >
             <div className="flex items-stretch" style={{ height: promptLineHeight(isMobile) }}>
               <Button

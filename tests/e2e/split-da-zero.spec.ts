@@ -431,15 +431,20 @@ test.describe("split, from zero", () => {
         return null;
       });
       expect(cut, "badge cut by an ancestor").toBeNull();
-      // The body starts under the title, with no empty band where the bar was.
+      // The body starts BEHIND the title, at the top of the window, and its pane
+      // clears exactly the bar: no empty band, and what scrolls passes under it
+      // (CHROME-UNDER-01).
       const gap = await page.evaluate((name) => {
         const handle = [...document.querySelectorAll<HTMLElement>('[data-testid="cell-title-crumb"] [role="tab"]')].find((el) => el.textContent?.includes(name));
         const bar = handle?.closest<HTMLElement>(".pane-chrome-bar");
         const body = document.querySelector<HTMLElement>('[data-testid="project-window"] [data-pane-content]');
         if (!bar || !body) return Number.NaN;
-        return body.getBoundingClientRect().top - bar.getBoundingClientRect().bottom;
+        const cell = body.querySelector<HTMLElement>('[data-pane-shell][data-pane-visible="1"]');
+        if (!cell) return Number.NaN;
+        const box = bar.getBoundingClientRect();
+        return Math.max(Math.abs(body.getBoundingClientRect().top - box.top), Math.abs(parseFloat(getComputedStyle(cell).paddingTop) - box.height));
       }, projectName);
-      expect(Math.abs(gap), `band between title and body: ${gap}px`).toBeLessThan(2);
+      expect(gap, `body and bar apart by ${gap}px`).toBeLessThan(2);
 
       // At rest a title; under the pointer the tab's fill.
       await page.mouse.move(700, 600);
@@ -598,12 +603,11 @@ test.describe("split, from zero", () => {
       const [t, k] = await Promise.all([title.boundingBox(), tools.boundingBox()]);
       if (!t || !k) throw new Error("no geometry for the title row");
       // 25/11, the owner: "the tab in the top bar should be bigger, now it is
-      // tiny". A row's height, at least as wide as the active browser tab of a
-      // strip (300), and the address beside the name, always on.
+      // tiny". A row's height, and the address beside the name. As wide as what
+      // it says (26/12): its commands come right after the words.
       expect(Math.round(t.height), "the title tab is a row tall").toBe(34);
-      expect(t.width, "the title tab is as wide as an active browser tab").toBeGreaterThanOrEqual(300);
       // As a strip shows it (`prettyUrl`): https is dropped, http is said.
-      await expect(title.getByTestId("cell-title-tab-address")).toHaveText("http://gtm.sito-vetrina.test/container");
+      await expect(title.getByTestId("pane-tab-address")).toHaveText("http://gtm.sito-vetrina.test/container");
       expect(Math.abs((t.y + t.height / 2) - (k.y + k.height / 2)), "title and project commands on one row").toBeLessThan(2);
       expect(k.x, "the project commands at the right of the title").toBeGreaterThan(t.x + t.width);
       // Its menu and commands under the pointer, as on a cell's title.

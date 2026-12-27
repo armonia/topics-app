@@ -196,7 +196,7 @@ export function AccountQuotasPane() {
   const strategy = settings ? strategyLabel(settings.rotationStrategy, tr) : null;
 
   return (
-    <div className="@container h-full overflow-auto bg-app-bg" data-testid="accounts-pane">
+    <div className="under-chrome under-chrome-scroll @container min-h-0 flex-1 overflow-auto bg-app-bg" data-testid="accounts-pane">
       <div className="mx-auto max-w-190 px-4 pb-4 pt-3 @max-2xl:px-3 @max-2xl:pb-5">
         <header className="mb-3 flex items-center gap-2.5">
           <h1 className="m-0 text-title font-semibold text-app-text-heading @max-2xl:hidden">{tr('accounts.open')}</h1>
