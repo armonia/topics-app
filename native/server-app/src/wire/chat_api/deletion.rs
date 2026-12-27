@@ -27,7 +27,7 @@ use topics_server_attention::api::{topic_subject, AttentionStore};
 use topics_server_chat::external::archive_topic;
 use topics_server_chat::external::transcript_keeper::keeper_dir_for;
 use topics_server_chat_api::deletion::{self, Card, CardStore, Chat, Decode, DeletionHost, FileRoots, Folders, TranscriptHomes};
-use topics_server_core::rusqlite::types::ValueRef;
+use topics_server_core::rusqlite::types::{Value as Sql, ValueRef};
 use topics_server_core::rusqlite::{self, Connection, OpenFlags};
 use topics_server_core::{dirs, js, paths, Ctx, Reply};
 use topics_server_metering::machine::session_token;
@@ -250,7 +250,12 @@ fn remove(work: &Work<'_>, deletions: &Deletions, db: &Connection, body: &Bytes)
 
 /// The column whole, however large: a cut one would hide who names a file.
 fn decode(value: ValueRef<'_>) -> Result<Option<String>, String> {
-    topics_server_db::decode_col(&value.into()).map_err(|e| e.to_string())
+    match value {
+        ValueRef::Blob(bytes) => topics_server_db::decode_col(&Sql::Blob(bytes.to_vec())).map_err(|e| e.to_string()),
+        // Not `Value::from`, which panics on a text that is not UTF-8.
+        ValueRef::Text(bytes) => Ok(Some(String::from_utf8_lossy(bytes).into_owned())),
+        ValueRef::Null | ValueRef::Integer(_) | ValueRef::Real(_) => Ok(None),
+    }
 }
 
 /// One chat, with the services that hold a piece of it.
