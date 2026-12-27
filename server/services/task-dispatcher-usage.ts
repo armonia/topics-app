@@ -10,7 +10,7 @@ import type { WorkHoldReason } from "../../shared/work-measure";
 import { daySpendSentence } from "./dispatch-block-signal";
 import { bookSessionCost, type SessionLedger } from "./task-dispatcher-spend-cap";
 import { describeTurnEnd, type TurnEndInfo } from "../providers/stop-reason";
-import { readShell, type ShellReading } from "../../shared/shell-reading";
+import { commandPreview } from "../../shared/command-preview";
 import { summarizeToolInput, RESUME_WAIT_OPENINGS } from "./task-dispatcher-support";
 import { ASK_BUFFER_TTL_MS } from "../lib/ask-user-bridge";
 import { isHumanHold } from "../lib/human-hold";
@@ -262,15 +262,12 @@ export function createUsageLedger(ctx: DispatcherCtx) {
   }
 
   /** The running tool of a session as the card prints it, or `null`. */
-  function liveTool(sessionKey: string): { name: string; input: string | null; since: number; reading?: ShellReading } | null {
+  function liveTool(sessionKey: string): { name: string; input: string | null; since: number } | null {
     try {
       const a = deps.sessionActivity?.(sessionKey);
       if (!a || !a.name) return null;
-      const input = summarizeToolInput(a.name, a.input);
-      // The card says what the command does in words, and what counts in a chain is often past the cut line: read whole, here.
-      const { command } = (a.input ?? {}) as { command?: unknown };
-      const reading = typeof command === "string" && command !== input ? readShell(command) : null;
-      return { name: a.name, input, since: a.since, ...(reading ? { reading } : {}) };
+      // A command goes with its lines: the card reads it into words (`shared/shell-reading.ts`).
+      return { name: a.name, input: commandPreview(a.input) ?? summarizeToolInput(a.name, a.input), since: a.since };
     } catch { return null; }
   }
 

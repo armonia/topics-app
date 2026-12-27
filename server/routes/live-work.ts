@@ -11,6 +11,7 @@
  * messages (`isGuestAllowedPath`).
  */
 import type { AppContext, StoredMessage, Topic } from "../types";
+import { commandPreview } from "../../shared/command-preview";
 import type { ChildAgentRow, LiveChildren, LiveWork, LiveWorkRow } from "../../shared/live-work";
 import { getDatabase } from "../db";
 import { endedSubagents, lastUnreportedTurn, runningSubagents } from "../lib/subagent-store";
@@ -22,13 +23,9 @@ import { summarizeToolInput } from "../services/task-dispatcher";
 import { liveCommandsOf } from "./processes";
 import { liveCliChildren } from "./terminal";
 
-/** How much of a command the preview carries: the client reads it into words, and what counts in a chain is often far in. */
-const COMMAND_CHARS = 1_024;
-
 /** A tool as `Bash: npm test`: a command keeps its lines, the client reads them (`shared/shell-reading.ts`). */
 function toolLine(name: string, input: unknown): string {
-  const { command } = (input ?? {}) as { command?: unknown };
-  const what = typeof command === "string" && command.trim() ? command.trim().slice(0, COMMAND_CHARS) : summarizeToolInput(name, input);
+  const what = commandPreview(input) ?? summarizeToolInput(name, input);
   return what ? `${name}: ${what}` : name;
 }
 
@@ -51,7 +48,8 @@ function lastActivityOf(ctx: AppContext, sessionKey: string | null): string {
     for (let i = msgs.length - 1; i >= 0 && !last; i--) if (msgs[i]!.role === "assistant") last = msgs[i];
     if (!last) return "";
     ctx.hydrateMessageBodies([last]);
-    const call = last.toolCalls?.[last.toolCalls.length - 1];
+    // A row still being written has its calls in the blocks alone (`toolCallsColumnForRow`).
+    const call = last.toolCalls?.at(-1) ?? last.blocks?.findLast((b) => b.kind === "tool")?.toolCall;
     if (call && (last.partial || !last.content.trim())) return toolLine(call.name, call.args);
     return lastLine(last.content) || (call ? toolLine(call.name, call.args) : "");
   } catch {

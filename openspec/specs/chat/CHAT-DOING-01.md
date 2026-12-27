@@ -21,11 +21,17 @@ col suo titolo, o «una card» se la finestra non lo conosce.
   ciò che lanciano davvero.
 - Se il modello ha scritto a cosa serve il comando (`description`), vince quella.
 - Il comando vero resta accanto, più quieto, e intero a un tocco.
-- La cronologia taglia i comandi lunghi: la lettura SHALL essere fatta sul
-  comando intero prima del taglio (`reading`), così la frase non cambia al ricarico.
+- Il server NON SHALL leggere i comandi: ne manda l'inizio, fino a 2.048
+  caratteri e con i suoi a capo, e li legge il client. La soglia è una sola
+  (`COMMAND_PREVIEW_CHARS`, `shared/command-preview.ts`) per la cronologia, la
+  striscia sotto la chat e la card. Su 20.793 comandi veri la frase cambia rispetto
+  al comando intero nel 24,5% dei casi con 512 caratteri, 11,4% con 1.024, 4,9%
+  con 2.048, che costa 269 byte in più a comando.
+- Quei caratteri NON SHALL comparire a schermo: la riga resta una, e il riquadro
+  del comando ne mostra sei righe.
 
 MISURA: `bun test shared/shell-reading.test.ts shared/tool-phrase.test.ts
-client/src/lib/doing.test.ts` verde. Su 300 comandi veri presi a caso: 262 dicono
+client/src/lib/doing.test.ts tests/integration/command-preview.test.ts` verde. Su 300 comandi veri presi a caso: 262 dicono
 cosa fanno, 37 solo il nome dello script, 1 nulla (prima 50, in inglese e solo al
 passaggio del mouse); 0,04 ms a comando.
 
@@ -33,6 +39,11 @@ passaggio del mouse); 0,04 ms a comando.
 - **GIVEN** un turno che lancia `cd client && rg -n "HeatRow" src | head`
 - **WHEN** la riga del turno lo mostra
 - **THEN** dice «Cerca «HeatRow» in src»
+
+#### Scenario: il pezzo che conta è in fondo a un comando lungo
+- **GIVEN** un comando di 1.900 caratteri che pubblica un ramo dopo i primi 1.024
+- **WHEN** lo mostrano la cronologia ricaricata, la striscia o la card
+- **THEN** tutte e tre dicono «Pubblica il ramo topics/column»
 
 #### Scenario: uno strumento di Topics
 - **GIVEN** un turno che chiama `update_goal_steps` con un passo in corso

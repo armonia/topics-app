@@ -26,7 +26,6 @@
 // Type-only: erased at build time, so this module still has no runtime
 // dependency (and no zod on the client through the back door).
 import type { STOP_CAUSES } from './ws-outbound';
-import type { ShellReading } from './shell-reading';
 import type { PersonAskClass } from './ask-class';
 import type { MovedOutputMark } from './lean-tool-call';
 import type { ViewSpec } from './views';
@@ -904,8 +903,8 @@ export interface ToolCall {
    *
    * `GET /api/history/:sessionKey` blanks the three big text fields inside
    * `detail` (`output`, `content`, `result`) and cuts every other string
-   * longer than `WIRE_STRING_PREVIEW_CHARS` to its head (a Bash `command`
-   * beyond its first lines, an Edit's `oldString`/`newString`, an MCP `args`
+   * longer than `WIRE_STRING_PREVIEW_CHARS` to its head (the `command` of a
+   * shell beyond `COMMAND_PREVIEW_CHARS`, an Edit's `oldString`/`newString`, an MCP `args`
    * value) before putting the thread on the wire: a closed tool row never
    * reads past that, and those strings are most of the weight of opening a
    * chat. This counter is what the row has left to know that a body EXISTED,
@@ -943,8 +942,6 @@ export interface ToolCall {
    * fetch, when the row opens.
    */
   argsBytes?: number;
-  /** What a command cut for the history wire does, read from the whole of it (`shared/shell-reading.ts`). */
-  reading?: ShellReading;
   /**
    * The texts of this call that travel as their beginning (`message`, `result`,
    * `prompt`), on a call that writes to another session: its row draws them, and

@@ -1,3 +1,4 @@
+import { LONG_COMMAND, LONG_COMMAND_SAYS } from "../helpers/long-command";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -30,7 +31,7 @@ hermetic(test);
  * With `ROWS_SHOT_DIR` set, the page is also photographed at 1440, 768 and
  * 375 px (`ROWS_SHOT_TAG` names the files), for the before/after pictures.
  *
- * @covers CHAT-TOOL-14
+ * @covers CHAT-TOOL-14, CHAT-DOING-01
  */
 
 test.describe("Chat rows: one grid, no row without words", () => {
@@ -76,6 +77,8 @@ test.describe("Chat rows: one grid, no row without words", () => {
         tool({ id: "rw-sub-two", name: "Agent", args: { description: "Riassumi il log", subagent_type: "general-purpose" }, status: "success", result: "ok", endedAt: now - 3950,
           detail: { type: "sub_agent", subAgentType: "general-purpose", description: "Riassumi il log", actions: [], result: "ok" } }),
         tool({ id: "rw-bg-bash", name: "Bash", args: { command: "sleep 600", description: "Server di prova", run_in_background: true }, status: "success", result: "Command running in background with ID: bg1", endedAt: now - 3900 }),
+        // What counts is past the first 1,024 characters: the history has to carry it (CHAT-DOING-01).
+        tool({ id: "rw-long", name: "Bash", args: { command: LONG_COMMAND }, status: "success", result: "ok", endedAt: now - 3800, detail: { type: "shell", command: LONG_COMMAND, output: "ok" } }),
         tool({ id: "rw-run", name: "Bash", args: { command: "bun test", description: "Lancio i test" }, status: "running" }),
         { kind: "thinking", text: "Aspetto l'esito dei controlli.\n".repeat(2) },
       ],
@@ -185,5 +188,25 @@ test.describe("Chat rows: one grid, no row without words", () => {
     expect.soft([sub.label, cmd.label, bash.label]).toEqual(["Sotto-agente", "In background: avvia il server", "In background: server di prova"]);
     expect.soft(sub.icon, "another icon").not.toBe(cmd.icon);
 
+  });
+
+  test("a long command is one row that says the piece that counts, and its card stays small", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+    await page.waitForSelector('[aria-label="Topics sidebar"]', { state: "visible", timeout: 20_000 });
+    await page.getByRole("treeitem", { name: new RegExp(topicName) }).first().click();
+    const row = page.getByTestId("tool-call-row-rw-long");
+    await expect(row.getByTestId("tool-call-name")).toHaveText(LONG_COMMAND_SAYS, { timeout: 15_000 });
+    const height = async (id: string) => (await page.getByTestId(`tool-call-row-${id}`).boundingBox())!.height;
+    for (const width of [1440, 375]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect.poll(async () => (await height("rw-long")) - (await height("rw-read")), { message: `one line at ${width}` }).toBe(0);
+      expect(await row.evaluate((el) => el.getBoundingClientRect().right <= document.documentElement.clientWidth), `inside the page at ${width}`).toBe(true);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await row.getByTestId("shell-command-hover").focus();
+    const card = page.getByTestId("shell-command-card");
+    await expect(card).toContainText(LONG_COMMAND_SAYS);
+    expect((await card.boundingBox())!.height, "six lines of the command and its words").toBeLessThan(180);
   });
 });
