@@ -155,6 +155,15 @@ pub fn init_providers(registry: &Registry, sources: &dyn BootSources, runtime: &
     started
 }
 
+/// `init_providers` on a thread of its own. `Registry::wait_booted` waits for it.
+pub fn init_in_background(registry: &Arc<Registry>, sources: Arc<dyn BootSources>, runtime: String) {
+    let (background, booting) = (registry.clone(), registry.begin_boot());
+    tokio::task::spawn_blocking(move || {
+        let _booting = booting;
+        init_providers(&background, sources.as_ref(), &runtime);
+    });
+}
+
 /// The legacy entry of the boot: starts `config` as the default, then detects
 /// the others in the background.
 pub fn init_provider(
@@ -179,10 +188,7 @@ pub fn init_provider(
         }
         None => None,
     };
-    let background = registry.clone();
-    tokio::task::spawn_blocking(move || {
-        init_providers(&background, sources.as_ref(), &runtime);
-    });
+    init_in_background(registry, sources, runtime);
     match primary {
         Some(provider) => Ok(provider),
         None => registry.default_provider(),

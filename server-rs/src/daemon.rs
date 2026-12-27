@@ -100,7 +100,9 @@ async fn answer(State(control): State<Control>, ConnectInfo(caller): ConnectInfo
                     "bundle": { "ok": ok, "missing": missing, "since": since },
                     // Nothing runs detached from this server yet: a restart can lose a turn.
                     "losslessRestart": false,
+                    // The release it runs on, then what was compiled: same key, not always same commit.
                     "commit": control.commit,
+                    "programCommit": crate::program::commit(),
             });
             if let Some(answers) = db {
                 body["db"] = json!(if answers { "ok" } else { "failed" });

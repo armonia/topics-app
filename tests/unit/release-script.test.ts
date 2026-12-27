@@ -51,6 +51,8 @@ function sandbox() {
     TOPICS_RELEASE_REPO: repo,
     TOPICS_RELEASES_DIR: releases,
     TOPICS_STATE_ROOT: repo,
+    // Never the switch of this computer: with the Rust server on, a release also needs its program.
+    TOPICS_HOME: join(root, "home"),
     RELEASE_LOG: join(root, "release.log"),
     RELEASE_NO_RESTART: "1",
     TOPICS_RELEASE_DAEMON_STATE: join(root, "daemon-state.json"),

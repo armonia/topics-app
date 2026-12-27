@@ -5,9 +5,10 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
+use base64::Engine;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -142,20 +143,231 @@ fn read_trimmed(path: &Path) -> Option<String> {
     fs::read(path).ok().map(|b| js::trim(&String::from_utf8_lossy(&b)).to_string())
 }
 
+/// Off macOS: the copy of the public key that only an administrator can write
+/// (PERSON-SIG-18). It takes the home file's place wherever the person can be
+/// asked for the administrator's confirmation.
+#[derive(Clone)]
+pub struct AdminAnchor {
+    /// The key an administrator installed, `None` when there is none.
+    pub read: Arc<dyn Fn() -> Option<String> + Send + Sync>,
+    /// Installs a key; `Ok` only if the person confirmed.
+    pub install: Arc<dyn Fn(&str) -> Result<(), String> + Send + Sync>,
+    /// Is there somebody to ask? False on a headless or unattended machine,
+    /// which keeps registering in the home file.
+    pub can_ask: bool,
+}
+
+pub const NOT_CONFIRMED: &str = "the administrator prompt was not confirmed: the key is not registered";
+/// The start of the refusal where the prompt of this system cannot show the key.
+pub const CANNOT_SHOW: &str = "this system's administrator prompt cannot show the key";
+const NOBODY_TO_ASK: &str = "the key is kept where only an administrator can write, and nobody can be asked from here";
+
+/// Where the key sits on Linux: one file per user, in a folder of root.
+pub const LINUX_ANCHOR_DIR: &str = "/etc/topics";
+
+/// What a polkit agent is called: with none running, `pkexec` has nobody to ask.
+const POLKIT_AGENTS: [&str; 17] = [
+    "gnome-shell", "cinnamon", "phosh", "lxpolkit", "xfce-polkit", "hyprpolkitagent", "polkit-dumb-agent",
+    "polkit-gnome-authentication-agent-1", "polkit-kde-authentication-agent-1", "polkit-mate-authentication-agent-1",
+    "lxqt-policykit-agent", "budgie-polkit-dialog", "ukui-polkit", "dde-polkit-agent", "deepin-polkit-agent",
+    "pantheon-agent-polkit", "io.elementary.desktop.agent-polkit",
+];
+
+/// Can a Linux user be asked: not root (who needs no prompt), a graphical
+/// session, `pkexec`, and an agent that shows its prompt.
+pub fn linux_can_ask(uid: u32, display: bool, pkexec: bool, processes: &[String]) -> bool {
+    let agent = |argv0: &String| argv0.rsplit('/').next().is_some_and(|name| POLKIT_AGENTS.contains(&name));
+    uid != 0 && display && pkexec && processes.iter().any(agent)
+}
+
+/// The program each process was started as.
+fn process_names() -> Vec<String> {
+    let Ok(entries) = fs::read_dir("/proc") else { return vec![] };
+    entries
+        .flatten()
+        .filter_map(|e| fs::read(e.path().join("cmdline")).ok())
+        .filter_map(|line| line.split(|b| *b == 0).next().map(|a| String::from_utf8_lossy(a).into_owned()))
+        .collect()
+}
+
+/// Does the prompt of this `pkexec` show the command it runs? From polkit 123 on
+/// it does; before, it names the program alone ("0.105", "122").
+pub fn pkexec_shows_command(version_output: &str) -> bool {
+    version_output.split_whitespace().last().and_then(|v| v.parse::<u32>().ok()).is_some_and(|v| v >= 123)
+}
+
+/// What the person runs by hand where the prompt cannot show the key.
+pub fn linux_manual_install(path: &str, raw_key: &str) -> String {
+    format!(
+        "{CANNOT_SHOW}: check that the fingerprint is {} and run: sudo install -d -m 755 {LINUX_ANCHOR_DIR} && echo '{raw_key}' | sudo install -m 644 /dev/stdin {path}",
+        key_fingerprint(raw_key)
+    )
+}
+
+/// The shell script `pkexec` runs, after refusing anything that could leave its
+/// quotes. It opens with the key's fingerprint: the prompt shows the first 38
+/// bytes of `/bin/sh -c <script>` (`cmdline_short` in `pkexec.c`).
+pub fn linux_install_script(path: &str, raw_key: &str) -> Result<String, String> {
+    let key_ok = !raw_key.is_empty() && raw_key.chars().all(|c| c.is_ascii_alphanumeric() || "+/=".contains(c));
+    let Some((dir, _)) = path.rsplit_once('/').filter(|(dir, _)| !dir.is_empty()) else { return Err("unsafe key or path".into()) };
+    if !key_ok || path.contains(['"', '\'', '\\', '$', '`', '\n']) {
+        return Err("unsafe key or path".into());
+    }
+    let tmp = format!("{path}.tmp");
+    let fingerprint = key_fingerprint(raw_key);
+    let steps = format!(": Topics {fingerprint}; mkdir -p \"{dir}\" && chmod 755 \"{dir}\" && rm -f \"{tmp}\" && printf '%s\\n' '{raw_key}' > \"{tmp}\" && chown root:root \"{tmp}\" && chmod 644 \"{tmp}\" && mv -f \"{tmp}\" \"{path}\"");
+    Ok(format!("{steps} || {{ rm -f \"{tmp}\"; exit 1; }}"))
+}
+
+/// The anchor kept in a file: read only when it and its folder belong to `trusted_owner`.
+pub fn file_anchor(path: PathBuf, trusted_owner: u32, install: impl Fn(&Path, &str) -> Result<(), String> + Send + Sync + 'static, can_ask: bool) -> AdminAnchor {
+    let file = path.clone();
+    AdminAnchor {
+        read: Arc::new(move || {
+            let closed = owned_and_closed(&file, false, trusted_owner) && file.parent().is_some_and(|d| owned_and_closed(d, true, trusted_owner));
+            read_trimmed(&file).filter(|_| closed)
+        }),
+        install: Arc::new(move |raw| install(&path, raw)),
+        can_ask,
+    }
+}
+
+fn linux_anchor() -> AdminAnchor {
+    #[cfg(unix)]
+    let uid = unsafe { libc::getuid() };
+    #[cfg(not(unix))]
+    let uid = 0;
+    // Asked once per process: an agent killed later does not reopen the home file.
+    static CAN_ASK: OnceLock<bool> = OnceLock::new();
+    let can_ask = *CAN_ASK.get_or_init(|| {
+        let display = ["DISPLAY", "WAYLAND_DISPLAY"].iter().any(|v| std::env::var_os(v).is_some_and(|d| !d.is_empty()));
+        linux_can_ask(uid, display, Path::new("/usr/bin/pkexec").exists(), &process_names())
+    });
+    let prompt = Mutex::new(());
+    let install = move |path: &Path, raw: &str| {
+        let script = linux_install_script(&path.to_string_lossy(), raw)?;
+        let version = Command::new("/usr/bin/pkexec").arg("--version").stderr(Stdio::null()).output();
+        if !version.is_ok_and(|o| pkexec_shows_command(&String::from_utf8_lossy(&o.stdout))) {
+            return Err(linux_manual_install(&path.to_string_lossy(), raw));
+        }
+        let mut command = Command::new("/usr/bin/pkexec");
+        // No textual agent on a terminal nobody watches.
+        command.args(["--disable-internal-agent", "/bin/sh", "-c", &script]);
+        let Ok(_one) = prompt.try_lock() else { return Err("an administrator prompt is already open".into()) };
+        run_with_stdin(command, b"", PROMPT_LIMIT).then_some(()).ok_or_else(|| NOT_CONFIRMED.into())
+    };
+    file_anchor(Path::new(LINUX_ANCHOR_DIR).join(format!("person-key-{uid}.pub")), 0, install, can_ask)
+}
+
+/// Only an administrator writes under `HKLM\SOFTWARE`, so Windows needs no check of an owner or an ACL.
+const WINDOWS_ANCHOR_KEY: &str = r"HKLM\SOFTWARE\Topics";
+
+/// The registry value of one user.
+pub fn windows_value_name(user: &str) -> String {
+    let safe: String = user.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+    format!("person-key-{safe}")
+}
+
+/// The data of `name` in the output of `reg query`.
+pub fn windows_value_of(output: &str, name: &str) -> Option<String> {
+    output.lines().find_map(|line| {
+        let mut words = line.split_whitespace();
+        (words.next() == Some(name) && words.next() == Some("REG_SZ")).then(|| words.next().map(str::to_string))?
+    })
+}
+
+/// The PowerShell line that writes the value behind a UAC prompt. The UAC prompt
+/// cannot carry our text, so the elevated process asks again, naming the key, and
+/// writes only on a yes: no process of the user can click an elevated window.
+pub fn windows_install_script(name: &str, raw_key: &str) -> Result<String, String> {
+    let ok = |text: &str, extra: &str| !text.is_empty() && text.chars().all(|c| c.is_ascii_alphanumeric() || extra.contains(c));
+    if !ok(name, "-_") || !ok(raw_key, "+/=") {
+        return Err("unsafe key or name".into());
+    }
+    let question = admin_prompt_text(raw_key);
+    // No cmdlet and no environment variable: a process of the user can redirect both.
+    let elevated = format!(
+        "$ErrorActionPreference='Stop'; [void][Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms'); \
+         $owner = [Windows.Forms.Form]::new(); $owner.TopMost = $true; \
+         if ([Windows.Forms.MessageBox]::Show($owner, '{question}', 'Topics', 'OKCancel', 'Warning', 'Button2') -ne 'OK') {{ exit 1 }}; \
+         & ([Environment]::SystemDirectory + '\\reg.exe') add {WINDOWS_ANCHOR_KEY} /v {name} /t REG_SZ /d {raw_key} /f /reg:64; exit $LASTEXITCODE"
+    );
+    let utf16: Vec<u8> = elevated.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let encoded = base64::engine::general_purpose::STANDARD.encode(utf16);
+    Ok(format!("$ErrorActionPreference='Stop'; $p = Start-Process -FilePath \"$env:SystemRoot\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -ArgumentList '-NoProfile -STA -EncodedCommand {encoded}' -Verb RunAs -WindowStyle Hidden -Wait -PassThru; exit $p.ExitCode"))
+}
+
+fn windows_anchor() -> AdminAnchor {
+    let system = || PathBuf::from(std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into())).join("System32");
+    let name = windows_value_name(&std::env::var("USERNAME").unwrap_or_default());
+    let value = name.clone();
+    let prompt = Mutex::new(());
+    AdminAnchor {
+        read: Arc::new(move || {
+            let mut command = Command::new(system().join("reg.exe"));
+            command.args(["query", WINDOWS_ANCHOR_KEY, "/v", &value, "/reg:64"]).stderr(Stdio::null());
+            let output = command.output().ok().filter(|o| o.status.success())?;
+            windows_value_of(&String::from_utf8_lossy(&output.stdout), &value)
+        }),
+        install: Arc::new(move |raw| {
+            let script = windows_install_script(&name, raw)?;
+            let mut command = Command::new(system().join(r"WindowsPowerShell\v1.0\powershell.exe"));
+            command.args(["-NoProfile", "-NonInteractive", "-Command", &script]);
+            let Ok(_one) = prompt.try_lock() else { return Err("an administrator prompt is already open".into()) };
+            run_with_stdin(command, b"", PROMPT_LIMIT).then_some(()).ok_or_else(|| NOT_CONFIRMED.into())
+        }),
+        // A service has no session, so nobody sees a UAC prompt.
+        can_ask: std::env::var_os("SESSIONNAME").is_some(),
+    }
+}
+
+/// The administrator's anchor of a system without the macOS one.
+pub fn system_admin_anchor(platform: &str) -> Option<AdminAnchor> {
+    match platform {
+        "linux" => Some(linux_anchor()),
+        "windows" | "win32" => Some(windows_anchor()),
+        _ => None,
+    }
+}
+
 /// Where the public key lives: the root-owned file where the anchor is on, else
-/// one file in the Topics home.
+/// the administrator's copy, else one file in the Topics home.
 pub struct PersonKeys {
     pub home: PathBuf,
     pub anchor: Option<PathBuf>,
     /// The uid the root files must belong to: 0, another one in tests.
     pub trusted_owner: u32,
     pub installer: Option<RootInstaller>,
+    /// Off macOS only; never set together with `anchor`.
+    pub admin: Option<AdminAnchor>,
     last_seen: Mutex<Option<Option<String>>>,
 }
 
 impl PersonKeys {
     pub fn new(home: PathBuf, anchor: Option<PathBuf>, installer: Option<RootInstaller>) -> Self {
-        Self { home, anchor, trusted_owner: 0, installer, last_seen: Mutex::default() }
+        Self { home, anchor, trusted_owner: 0, installer, admin: None, last_seen: Mutex::default() }
+    }
+
+    /// The store of this machine.
+    pub fn system(home: PathBuf, platform: &str) -> Self {
+        let mut keys = Self::new(home, root_anchor_path(platform), system_root_installer(platform));
+        keys.admin = system_admin_anchor(platform);
+        keys
+    }
+
+    fn admin_key(&self) -> Option<String> {
+        self.admin.as_ref().and_then(|a| (a.read)()).filter(|raw| is_public_key(raw))
+    }
+
+    fn home_key(&self) -> Option<String> {
+        read_trimmed(&self.home_file()).filter(|raw| is_public_key(raw))
+    }
+
+    /// The person can be asked and the administrator has installed no key yet:
+    /// no key signs, and the mark alone opens nothing. The home file does not
+    /// matter, since any process of the user can write it or delete it.
+    pub fn awaits_confirmation(&self) -> bool {
+        self.anchor.is_none() && self.admin.as_ref().is_some_and(|a| a.can_ask) && self.admin_key().is_none()
     }
 
     fn home_file(&self) -> PathBuf {
@@ -173,7 +385,10 @@ impl PersonKeys {
             Some(anchor) => read_trimmed(anchor)
                 .filter(|_| self.closed(anchor))
                 .filter(|raw| js::base64_lenient(raw).len() == 64 && is_public_key(raw)),
-            None => read_trimmed(&self.home_file()).filter(|raw| is_public_key(raw)),
+            None => self.admin_key().or_else(|| {
+                // Any process of the user writes the home file: it counts only with nobody to ask.
+                self.home_key().filter(|_| !self.admin.as_ref().is_some_and(|a| a.can_ask))
+            }),
         }
     }
 
@@ -182,6 +397,18 @@ impl PersonKeys {
             let install = self.installer.as_ref().ok_or("no way to install the key behind an administrator prompt on this system")?;
             install(anchor, raw, None)?;
             return self.read_back(anchor, raw);
+        }
+        if let Some(admin) = &self.admin {
+            if admin.can_ask {
+                (admin.install)(raw)?;
+                return match (admin.read)() {
+                    Some(found) if found == raw => Ok(()),
+                    _ => Err(NOT_WRITTEN.into()),
+                };
+            }
+            if self.admin_key().is_some() {
+                return Err(NOBODY_TO_ASK.into());
+            }
         }
         let path = self.home_file();
         fs::create_dir_all(&self.home).map_err(|e| e.to_string())?;

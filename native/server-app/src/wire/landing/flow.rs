@@ -3,10 +3,10 @@
 //! The land a person asks for, the automatic one with its sweep of the review
 //! cards, and the delivery rounds (`checks.rs` has the gate and the runner). The
 //! scheduled review is in `scheduled.rs`. A card whose turn may be live is never
-//! merged, and no worktree or branch is ever reaped.
+//! merged, and its worktree is not reaped.
 
 use crate::wire::tasks_api::ServerReissue;
-use topics_server_tasks_api::TasksApi;
+use topics_server_tasks_api::{Sweep, TasksApi};
 use topics_server_tasks::rows;
 use std::path::Path;
 use std::sync::{Arc, Weak};
@@ -39,6 +39,9 @@ use topics_server_review::ports::ci;
 use topics_server_review::checks::api::is_held_by_bounce_cap;
 use topics_server_review::api::evidence as evidence_api;
 use topics_server_shared::server::quiet_mode::is_quiet_mode;
+use topics_server_system_around::integrations::release_deploy::MainRelease;
+
+use super::release::request_release;
 use topics_server_shared::shared::workflow;
 use topics_server_tasks::ports::QueryPorts;
 use topics_server_tasks::pure::{board_base, board_contract, board_questions, comment_author, task_labels::who_closes};
@@ -97,6 +100,10 @@ impl Host {
 
     fn board(&self) -> Result<Arc<Board>, String> {
         self.find::<Board>().ok_or_else(|| not_wired("server-tasks (no board)"))
+    }
+
+    fn tasks_api(&self) -> Result<Arc<TasksApi>, String> {
+        self.find::<TasksApi>().ok_or_else(|| not_wired("server-tasks-api::TasksApi"))
     }
 
     pub(super) fn desk(&self) -> Result<Arc<LandingDesk>, String> {
@@ -442,14 +449,25 @@ impl FlowHost for Host {
         let previews = self.find::<Previews>().ok_or_else(|| not_wired("server-review::preview::PreviewManager"))?;
         self.wait(previews.teardown(task_id))
     }
-    /// The worktree and the branch of a landed card stay: who is in them cannot be
-    /// told. An error here would send a merged card back to its agent.
-    fn reap_after_land(&self, task_id: &str, _outcome: &str) -> Result<(), String> {
-        eprintln!("[landing] {task_id}: worktree kept, {}", not_wired(NOT_DISPATCHER));
+    /// The worktree and the branch of a landed card go when nothing in them is
+    /// unsaved. A turn that started meanwhile keeps them: nothing here can cut it,
+    /// and the periodic cleanup comes back. Never an error: it would send a merged
+    /// card back to its agent.
+    fn reap_after_land(&self, task_id: &str, outcome: &str) -> Result<(), String> {
+        if self.turn_may_be_live(task_id) || self.assigned_session_is_live(task_id) {
+            eprintln!("[landing] {task_id}: worktree kept, a turn may be open in it");
+            return Ok(());
+        }
+        let done = self.tasks_api().and_then(|api| self.entered(|| api.reap_after_land(task_id, outcome)).map_err(|e| e.to_string()));
+        if let Err(error) = done {
+            eprintln!("[landing] {task_id}: worktree not cleaned after the land: {error}");
+        }
         Ok(())
     }
-    fn sweep_remote_delivery(&self, _project_id: &str, _task_id: &str, _comment: &str, _cwd: &str, _landed: Option<&str>) -> Result<(), String> {
-        Err(not_wired("server-landing remote delivery cleanup (pull request and origin branch)"))
+    fn sweep_remote_delivery(&self, project_id: &str, task_id: &str, comment: &str, cwd: &str, landed: Option<&str>) -> Result<(), String> {
+        let over = Sweep { cwd: Some(cwd.to_string()), landed: landed.map(str::to_string), ..Sweep::default() };
+        let api = self.tasks_api()?;
+        self.entered(|| api.sweep_remote_delivery(project_id, task_id, comment, over)).map_err(|e| e.to_string())
     }
     /// `ask` is left to the landing audit, which is armed.
     fn stamp_landing(&self, task_id: &str, verdict: &str) -> Result<(), String> {
@@ -484,16 +502,23 @@ impl FlowHost for Host {
     fn live_turns(&self, inside_land: bool) -> Option<Result<u64, String>> {
         Some(self.app().and_then(|app| live::open_turns(&app, inside_land)))
     }
-    /// Not wired: `tasks-git.ts` own commit files. The only reader closes a card on
-    /// an empty branch, so "cannot tell" keeps the card open.
-    fn own_commit_files(&self, _cwd: &str) -> Result<Option<usize>, String> {
-        Err(not_wired("server-tasks::own_commit_files"))
+    /// The only reader closes a card on an empty branch: "cannot tell" keeps it open.
+    fn own_commit_files(&self, cwd: &str) -> Result<Option<usize>, String> {
+        let db = self.app()?.ctx.db.clone();
+        let found = topics_server_tasks_api::own_commit_files(&git_ports(db), cwd, "main").map_err(|e| e.to_string())?;
+        Ok(found.and_then(|files| files.as_array().map(Vec::len)))
     }
     fn release_after_land(&self, _repo: &str, _commit: &str) {
         said("server-system-around release to production after a land");
     }
-    fn release_main(&self, _repo: &str, _commit: Option<&str>) -> Result<Release, String> {
-        Err(not_wired("server-system-around::requestMainRelease"))
+    fn release_main(&self, repo: &str, commit: Option<&str>) -> Result<Release, String> {
+        let env = topics_server_shared::api::process_env();
+        // A copy on trial never deploys the production of whoever it was copied from.
+        if is_quiet_mode(&env) {
+            return Ok(Release::Off);
+        }
+        let asked = self.find::<MainRelease>().ok_or_else(|| not_wired("server-system-around::MainRelease"))?;
+        Ok(request_release(&asked, env.into_iter().collect(), &self.app()?.ctx.home, repo, commit))
     }
     fn push_main_after_land(&self, repo: &str) -> Option<Option<String>> {
         let failed = |why: String| Some(Some(why));

@@ -34,8 +34,6 @@ fn boot(folder: &Folder) -> Arc<App> {
         _ => serde_json::json!({ "absent": true }),
     };
     app.services.put(Arc::new(FakeNode(Bridge::new(words))));
-    // Never the root of this machine: the boot sweep empties it.
-    app.services.put(Arc::new(super::super::super::review::WorktreeRoot(folder.0.join("trees"))));
     dispatcher(&app);
     let desk = desk(&app);
     desk.nodes.hurry(POLL);
@@ -299,7 +297,8 @@ async fn a_planted_delivery_in_conflict_goes_back_before_review() {
     card.github("completed", "success", &[]);
 
     reconcile(&card.app).await;
-    card.until("sent back", |c| status_of_card(&c.app) == "todo").await;
+    // The reason is written after the status.
+    card.until("sent back", |c| status_of_card(&c.app) == "todo" && c.said().contains("in conflitto con main")).await; // allow-italian: the comment under test
 
     let said = card.said();
     assert!(said.contains("in conflitto con main") && said.contains("card.txt"), "{said}"); // allow-italian: the comment under test

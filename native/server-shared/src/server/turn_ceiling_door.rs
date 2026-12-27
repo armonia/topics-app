@@ -12,6 +12,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use super::atomic_write::write_file_atomic;
 use super::turn_ceiling::TurnCeiling;
@@ -24,15 +25,91 @@ pub struct HeldTurn {
     pub payload: String,
 }
 
+/// One row of the file: a message in line, or since when its session has been.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(untagged)]
+enum Row {
+    #[serde(rename_all = "camelCase")]
+    Mark { session_key: String, since: i64 },
+    Turn(HeldTurn),
+}
+
+/// Serialises every read-modify-write of the file.
+static FILE: Mutex<()> = Mutex::new(());
+
+/// The messages in line that nobody else keeps, and since when each session has
+/// been in line, in one JSON file both servers write: the server restarts often.
+#[derive(Debug, Clone)]
+pub struct HeldFile(PathBuf);
+
+impl HeldFile {
+    pub fn new(path: PathBuf) -> Self {
+        HeldFile(path)
+    }
+
+    /// A row of another shape is left out, never the rows beside it.
+    fn rows(&self) -> Vec<Row> {
+        let raw: Vec<Value> = std::fs::read(&self.0).ok().and_then(|raw| serde_json::from_slice(&raw).ok()).unwrap_or_default();
+        raw.into_iter().filter_map(|row| serde_json::from_value(row).ok()).collect()
+    }
+
+    fn rewrite(&self, edit: impl FnOnce(&mut Vec<Row>) -> bool) {
+        let _held = lock(&FILE);
+        let mut rows = self.rows();
+        if !edit(&mut rows) {
+            return;
+        }
+        let written = serde_json::to_vec(&rows).map_err(|e| e.to_string()).and_then(|body| {
+            if let Some(dir) = self.0.parent() {
+                std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+            }
+            write_file_atomic(&self.0, &body, None).map_err(|e| e.to_string())
+        });
+        if let Err(error) = written {
+            eprintln!("[turn-ceiling] held turns not written: {error}");
+        }
+    }
+
+    pub fn turns(&self) -> Vec<HeldTurn> {
+        self.rows().into_iter().filter_map(|row| if let Row::Turn(turn) = row { Some(turn) } else { None }).collect()
+    }
+
+    fn change(&self, id: &str, add: Option<&HeldTurn>) {
+        self.rewrite(|rows| {
+            rows.retain(|row| !matches!(row, Row::Turn(turn) if turn.id == id));
+            rows.extend(add.cloned().map(Row::Turn));
+            true
+        });
+    }
+
+    pub fn marks(&self) -> Vec<(String, i64)> {
+        self.rows().into_iter().filter_map(|row| if let Row::Mark { session_key, since } = row { Some((session_key, since)) } else { None }).collect()
+    }
+
+    pub fn mark(&self, session: &str, since: i64) {
+        self.rewrite(|rows| {
+            rows.retain(|row| !matches!(row, Row::Mark { session_key, .. } if session_key == session));
+            rows.push(Row::Mark { session_key: session.to_string(), since });
+            true
+        });
+    }
+
+    pub fn forget(&self, session: &str) {
+        self.rewrite(|rows| {
+            let before = rows.len();
+            rows.retain(|row| !matches!(row, Row::Mark { session_key, .. } if session_key == session));
+            rows.len() != before
+        });
+    }
+}
+
 pub type SendHeld = Arc<dyn Fn(String, String) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send>> + Send + Sync>;
 
 /// The ceiling and the messages waiting at it. `ceiling` is `None` when it is
 /// off: messages parked before must still go.
 pub struct TurnDoor {
     ceiling: Option<Arc<TurnCeiling>>,
-    file: PathBuf,
-    /// Serialises the read-modify-write of `file`.
-    store: Mutex<()>,
+    file: HeldFile,
     waiting: Mutex<HashSet<String>>,
 }
 
@@ -42,7 +119,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl TurnDoor {
     pub fn new(ceiling: Option<Arc<TurnCeiling>>, file: PathBuf) -> Self {
-        TurnDoor { ceiling, file, store: Mutex::default(), waiting: Mutex::default() }
+        TurnDoor { ceiling, file: HeldFile::new(file), waiting: Mutex::default() }
     }
 
     pub fn ceiling(&self) -> Option<&Arc<TurnCeiling>> {
@@ -51,23 +128,7 @@ impl TurnDoor {
 
     /// The messages still on disk.
     pub fn held(&self) -> Vec<HeldTurn> {
-        std::fs::read(&self.file).ok().and_then(|raw| serde_json::from_slice(&raw).ok()).unwrap_or_default()
-    }
-
-    fn change(&self, id: &str, add: Option<&HeldTurn>) {
-        let _held = lock(&self.store);
-        let mut turns = self.held();
-        turns.retain(|t| t.id != id);
-        turns.extend(add.cloned());
-        let written = serde_json::to_vec(&turns).map_err(|e| e.to_string()).and_then(|body| {
-            if let Some(dir) = self.file.parent() {
-                std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-            }
-            write_file_atomic(&self.file, &body, None).map_err(|e| e.to_string())
-        });
-        if let Err(error) = written {
-            eprintln!("[turn-ceiling] held turns not written: {error}");
-        }
+        self.file.turns()
     }
 
     fn park(self: &Arc<Self>, ceiling: &Arc<TurnCeiling>, turn: HeldTurn, send: SendHeld) {
@@ -89,7 +150,7 @@ impl TurnDoor {
         match send(turn.session_key.clone(), turn.payload).await {
             Ok(()) => {
                 if !lock(&self.waiting).contains(&turn.id) {
-                    self.change(&turn.id, None);
+                    self.file.change(&turn.id, None);
                 }
             }
             // Still on disk: the next boot sends it.
@@ -105,7 +166,7 @@ impl TurnDoor {
             return false;
         }
         let turn = HeldTurn { id: format!("{session_key}\u{0}{key}"), session_key: session_key.to_string(), payload };
-        self.change(&turn.id.clone(), Some(&turn));
+        self.file.change(&turn.id, Some(&turn));
         self.park(&ceiling, turn, send);
         true
     }
@@ -189,6 +250,24 @@ mod tests {
         }
         assert_eq!(*sent.lock().unwrap(), [("topic:a".to_string(), "body".to_string())]);
         assert!(after.held().is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Bun writes the line marks in the same file: they are not messages, and
+    /// they never cost the messages beside them.
+    #[test]
+    fn the_marks_of_the_line_and_the_held_messages_share_the_file() {
+        let dir = std::env::temp_dir().join(format!("turn-marks-{}", uuid::Uuid::new_v4()));
+        let file = HeldFile::new(dir.join("held-turns.json"));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("held-turns.json"), r#"[{"id":"m","sessionKey":"a","payload":"{}"},{"sessionKey":"a","since":1},{"odd":true}]"#).unwrap();
+        assert_eq!(file.turns().iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["m"]);
+        assert_eq!(file.marks(), [("a".to_string(), 1)]);
+        file.change("m", None);
+        assert_eq!(file.marks(), [("a".to_string(), 1)]);
+        file.mark("b", 2);
+        file.forget("a");
+        assert_eq!(file.marks(), [("b".to_string(), 2)]);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

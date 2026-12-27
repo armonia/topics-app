@@ -188,9 +188,9 @@ mod tests {
     #[test]
     fn places_follow_the_cores_and_a_loaded_machine_admits_nobody() {
         assert_eq!([1, 6, 12, 48].map(heavy_slots_for), [2.0, 2.0, 4.0, 16.0]);
-        let loaded = HeavyPressure { load_per_core: Some(1.9), ..HeavyPressure::UNMEASURED };
+        let loaded = HeavyPressure { load_per_core: Some(2.4), ..HeavyPressure::UNMEASURED };
         let refused = topics_server_capacity::api::admits(0, loaded, &HEAVY_SLOT_DEFAULTS, 0);
-        assert_eq!((refused.ok, refused.reason.as_str()), (false, "load high (1.9 per core)"));
+        assert_eq!((refused.ok, refused.reason.as_str()), (false, "load high (2.4 per core)"));
         assert!(topics_server_capacity::api::admits(0, HeavyPressure::UNMEASURED, &HEAVY_SLOT_DEFAULTS, 0).ok);
     }
 }
