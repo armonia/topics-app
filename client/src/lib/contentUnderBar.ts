@@ -6,7 +6,7 @@
  * The card that owns the bar carries `data-content-under` while the pane in
  * front is scrolled, and index.css draws the veil of the title row only then.
  * Its value is the ground of the page below, so the veil has the same colour;
- * `data-line-under` says that the chat's line starts right where the bar ends,
+ * `data-line-under` says that a still line (the chat's, a table's head) starts right where the bar ends,
  * and the veil then stops there instead of fading past it.
  *
  * One listener for the whole app and one attribute, no state: a scroll that
@@ -15,6 +15,8 @@
 
 /** What scrolls under a bar: the panes' scrollers and the chat's list. */
 const SCROLLERS = '.under-chrome-scroll, [data-testid="chat-message-list"]';
+/** What stands still right where the bar ends: the chat's line, the head of a table or of a column. */
+const LINES = '[data-testid="my-prompt-line"], [data-line-at-bar]';
 const UNDER = 'data-content-under';
 const LINE_UNDER = 'data-line-under';
 
@@ -40,7 +42,7 @@ export function syncContentUnder(el: Element): void {
     .find((scroller) => isUnder(scroller) && barCard(scroller) === card);
   if (under) card.setAttribute(UNDER, under.closest('.bg-app-bg, .bg-surface, [data-pane-shell]')?.matches('.bg-app-bg') ? 'app' : 'surface');
   else card.removeAttribute(UNDER);
-  card.toggleAttribute(LINE_UNDER, Array.from(card.querySelectorAll('[data-testid="my-prompt-line"]'))
+  card.toggleAttribute(LINE_UNDER, Array.from(card.querySelectorAll(LINES))
     .some((line) => line.getClientRects().length > 0 && barCard(line) === card));
 }
 

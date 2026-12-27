@@ -1,4 +1,5 @@
 import { useState, useLayoutEffect, useRef, Fragment } from 'react';
+import { Files } from 'lucide-react';
 import { BreadcrumbSegment, BreadcrumbSeparator } from '../Shared/BreadcrumbTrail';
 import { FolderChoices } from './FolderChoices';
 
@@ -7,9 +8,11 @@ interface BreadcrumbNavProps {
   projectPath: string;
   openFile: (path: string, name: string) => void;
   actions?: React.ReactNode;
+  /** On the bar that already says the file's name: the folders alone, and what is beside the file behind an icon. */
+  onBar?: boolean;
 }
 
-export function BreadcrumbNav({ filePath, projectPath, openFile, actions }: BreadcrumbNavProps) {
+export function BreadcrumbNav({ filePath, projectPath, openFile, actions, onBar = false }: BreadcrumbNavProps) {
   const relativePath = filePath.replace(projectPath, '').replace(/^\//, '');
   const segments = relativePath.split('/');
   const fileName = segments[segments.length - 1];
@@ -45,7 +48,8 @@ export function BreadcrumbNav({ filePath, projectPath, openFile, actions }: Brea
           // Another folder is another level: its menu starts from there.
           key={parentDir}
           label={seg}
-          className={`flex-shrink-0 text-mini transition-colors hover:text-primary hover:underline ${isLast ? 'text-app-text-secondary' : 'text-app-text-muted'}`}
+          icon={isLast && onBar ? <Files size={13} aria-hidden="true" /> : undefined}
+          className={`flex-shrink-0 text-mini transition-colors hover:text-primary hover:underline ${isLast ? 'text-app-text-secondary' : 'text-app-text-muted'} ${onBar ? 'flex h-6 min-w-6 items-center justify-center' : ''}`}
           menu={(close) => <FolderChoices dir={parentDir} current={seg} openFile={openFile} close={close} />}
         />
       </Fragment>
@@ -53,15 +57,15 @@ export function BreadcrumbNav({ filePath, projectPath, openFile, actions }: Brea
   };
 
   return (
-    <div data-testid="breadcrumb-nav" className="flex items-center px-3 py-1 border-b border-app-border bg-elevated dark:bg-app-panel flex-shrink-0 overflow-hidden">
-      <div className="flex items-center min-w-0 flex-1 overflow-hidden">
+    <div data-testid="breadcrumb-nav" className={`flex items-center overflow-hidden ${onBar ? 'max-w-full' : 'px-3 py-1 border-b border-app-border bg-elevated dark:bg-app-panel flex-shrink-0'}`}>
+      <div className={`flex items-center min-w-0 flex-1 overflow-hidden ${onBar ? 'max-w-[34cqw]' : ''}`}>
         {folders.length > 0 && (
           <div ref={foldersRef} className="relative flex items-center justify-end min-w-0 shrink overflow-hidden">
             {clipped && (
               <span
                 data-testid="breadcrumb-ellipsis"
                 aria-hidden="true"
-                className="absolute left-0 top-0 bottom-0 z-10 flex items-center pr-1 text-mini text-app-text-muted bg-elevated dark:bg-app-panel"
+                className={`absolute left-0 top-0 bottom-0 z-10 flex items-center pr-1 text-mini text-app-text-muted ${onBar ? 'bg-surface' : 'bg-elevated dark:bg-app-panel'}`}
               >
                 …
               </span>

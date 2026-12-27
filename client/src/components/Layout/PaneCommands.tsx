@@ -1,0 +1,66 @@
+/**
+ * The commands of the pane in front, on the bar that carries its name
+ * (CHROME-UNDER-04): the window's title row, the strip of tabs, the phone's
+ * title, the bar of a cell inside a project. No pane keeps a fixed row of its
+ * own under the bar, so what scrolls in it can pass behind.
+ *
+ * `tiers` are widths of that bar, ascending: `children` receives how many of
+ * them it reaches, and draws what fits. 0 is «no room»: one button that opens
+ * everything (`CommandsMenu`). The strip and the phone are always 0.
+ */
+import '../../lib/i18n-pane-commands';
+import { SlidersHorizontal } from 'lucide-react';
+import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { useT } from '../../hooks/useT';
+import { usePaneAlive } from '../../state/paneLiveness';
+import { Button } from '../../ui/primitives/Button';
+import { Menu } from '../Shared/Menu';
+import { TitleCommandsSlot } from './titleCommandsSlot';
+
+function useTier(slot: HTMLElement | null, tiers: readonly number[]): number {
+  const [tier, setTier] = useState(0);
+  const key = tiers.join();
+  useLayoutEffect(() => {
+    const row = slot?.closest('[data-command-row="title"]');
+    if (!row) { setTier(0); return; }
+    const steps = key.split(',').map(Number);
+    const read = () => setTier(steps.filter((w) => row.clientWidth >= w).length);
+    const ro = new ResizeObserver(read);
+    ro.observe(row);
+    read();
+    return () => ro.disconnect();
+  }, [slot, key]);
+  return tier;
+}
+
+export function PaneCommands({ tiers, children }: { tiers: readonly number[]; children: (tier: number) => ReactNode }) {
+  const slot = useContext(TitleCommandsSlot);
+  const alive = usePaneAlive();
+  const tier = useTier(slot, tiers);
+  // The bar is one for all the panes of the cell: only the one in front writes on it.
+  return slot && alive ? createPortal(children(tier), slot) : null;
+}
+
+/** Everything the bar has no room for, behind one button; `count` says how much of it is in force. */
+export function CommandsMenu({ label, count = 0, testId, children }: { label?: string; count?: number; testId: string; children: ReactNode }) {
+  const tr = useT();
+  const anchorRef = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const name = label ?? tr('paneCommands.open');
+  return (
+    <>
+      <Button
+        buttonRef={anchorRef} testId={`${testId}-open`} hasPopup="dialog" expanded={open} size="sm"
+        label={count ? `${name}, ${tr('paneCommands.active', { n: count })}` : name} title={name}
+        onClick={() => setOpen((v) => !v)} className="relative w-8 coarse:h-11 coarse:w-11"
+      >
+        <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+        {count > 0 && <span data-testid={`${testId}-count`} className="absolute right-0 top-0 min-w-4 rounded-full bg-primary px-1 text-center text-mini leading-4 text-white">{count}</span>}
+      </Button>
+      <Menu open={open} anchorRef={anchorRef} onClose={() => setOpen(false)} align="right" width="panel" role="dialog" unmanagedFocus ariaLabel={name} testId={`${testId}-sheet`}>
+        {children}
+      </Menu>
+    </>
+  );
+}
