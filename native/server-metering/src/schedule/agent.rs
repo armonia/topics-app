@@ -251,7 +251,7 @@ impl AgentAction {
             body["model"] = json!(model);
         }
         body["scheduledJob"] = json!({ "jobId": job.id, "runId": run_id });
-        let reply = match self.door.runtime.post("/api/chat", &body) {
+        let reply = match self.door.runtime.post(&body, &json!({ "party": { "kind": "automation", "id": job.id, "name": job.name } })) {
             Ok(reply) => reply,
             Err(error) => {
                 self.door.host.warn(&format!("[schedule:agent] send failed: {error}"));

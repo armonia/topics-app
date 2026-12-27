@@ -162,12 +162,12 @@ impl IntakePort for FakePort {
     fn new_uuid(&self) -> String { "uuid".into() }
     fn chat_turn_origin(&self, input: Value) -> Value { self.some("origin").unwrap_or_else(|| json!({ "kind": "person" })) }
     fn turn_gate_allowed(&self, origin: &Value, project_id: &str) -> bool { !self.flag("projectPaused") }
-    fn hold_until_resumed(&self, project_id: &str, hold_key: &str, session_key: &str, payload: String) {
+    fn hold_until_resumed(&self, project_id: &str, hold_key: &str, session_key: &str, payload: String, sender: &Value) {
         self.record("hold", json!({ "projectId": project_id, "key": hold_key, "payload": payload }))
     }
     fn quiet_skip(&self) -> bool { self.flag("quiet") }
     fn machine_has_room(&self, key: &str) -> bool { !self.flag("machineFull") }
-    fn hold_at_ceiling(&self, session_key: &str, key: &str, payload: String) -> bool {
+    fn hold_at_ceiling(&self, session_key: &str, key: &str, payload: String, sender: &Value) -> bool {
         let full = self.flag("machineFull");
         if full {
             self.record("park", json!({ "sessionKey": session_key, "key": key, "payload": payload }));
