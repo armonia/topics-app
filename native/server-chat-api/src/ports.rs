@@ -1138,6 +1138,8 @@ pub trait HistoryPorts: SessionStore {
     /// `getStreamContent`: `{content, thinking}`.
     fn stream_content(&self, session_key: &str) -> Option<Value>;
     fn broker_turn_state(&self, session_key: &str) -> BrokerTurnState;
+    /// The boot still decides about this chat's turn, or is picking it up.
+    fn boot_held(&self, session_key: &str) -> bool;
     /// The one writer of `messages` must run, in this order:
     /// `UPDATE messages SET parent_id = <parent of id> WHERE parent_id = <id>` and `DELETE FROM messages WHERE id = <id>`.
     fn delete_message_reparenting(&self, id: &str);

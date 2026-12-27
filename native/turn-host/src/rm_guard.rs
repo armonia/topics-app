@@ -10,6 +10,7 @@ use crate::js_path::{basename, from_bash, resolve, resolve_abs};
 use crate::moved_paths::{held_by_move, moves_of, Move};
 use crate::rm_floor::{legacy_refusal, REASON_FORCED, REASON_ROOT};
 use crate::rm_opaque::{evaluated_argument_code, evaluates_arguments, hidden_code, literal_code, looks_destructive, opaque_command_index, opaque_parts, skeleton, ssh_remote_words, stranded_substitution};
+use crate::rm_shell::{judge_shell, shell_operand, ShellOperand};
 use crate::rm_stdin::{names_stdin, output_feed, redirect_feeds, redirect_words, Feed};
 use crate::rm_targets::{absolute_target, glob_allowed, glob_target, has_glob, is_root_or_home, target_allowed, Glob};
 use crate::shell_lexer::{Part, Word};
@@ -375,7 +376,7 @@ fn too_much_to_reread(source: &str, st: &St) -> bool {
     st.read.get() > MAX_REREAD
 }
 
-fn judge_opaque_source(words: &[&Word], st: &St) -> Reason {
+pub fn judge_opaque_source(words: &[&Word], st: &St) -> Reason {
     let source: String = words.iter().map(|w| skeleton(w)).collect::<Vec<_>>().join(" ");
     if too_much_to_reread(&source, st) {
         return Some(REASON_UNPARSED);
@@ -399,7 +400,7 @@ pub fn judge_source(source: &str, st: &St) -> Reason {
 /// `judgeStdin`: the text a shell reads from stdin, judged as the commands it is. Text
 /// the guard could not read in full is judged for what it shows, and refused when
 /// the command names rm, quotes and backslashes inside the name put aside.
-fn judge_stdin(st: &St) -> Reason {
+pub fn judge_stdin(st: &St) -> Reason {
     for feed in st.stdin.iter() {
         st.fed.set(st.fed.get() + 1);
         if st.fed.get() > MAX_FED_SHELLS || feed.too_long || too_much_to_reread(&feed.source, st) {
@@ -454,66 +455,6 @@ fn change_dir(args: &[Word], st: &mut St, name: &str) {
         Some(d) if d.starts_with('/') => Some(resolve_abs(&from_bash(&d))),
         Some(d) => st.cwd.as_deref().map(|c| resolve(c, &d)),
     };
-}
-
-/// `shellOperand`: where a shell's own options end, and what they say about its code.
-struct ShellOperand {
-    index: usize,
-    /// `-c`: the first operand is the code, else a script file.
-    inline: bool,
-    /// `-s`: the operands are only arguments, the code comes from stdin.
-    stdin: bool,
-}
-
-fn shell_operand(args: &[Word], st: &St) -> ShellOperand {
-    let mut inline = false;
-    let mut stdin = false;
-    let mut i = 0;
-    while i < args.len() {
-        let Some(v) = literal_word(&args[i], st) else { break };
-        if v == "--" || v == "-" {
-            i += 1;
-            break;
-        }
-        let b = v.as_bytes();
-        // `/^[-+]./`: the second character is no line terminator.
-        if !((b.first() == Some(&b'-') || b.first() == Some(&b'+')) && v[1..].chars().next().is_some_and(|c| !crate::js_text::is_js_line_terminator(c))) {
-            break;
-        }
-        if v.starts_with("--") {
-            if v == "--rcfile" || v == "--init-file" {
-                i += 1;
-            }
-            i += 1;
-            continue;
-        }
-        let letters: &[u8] = if b[0] == b'-' { &b[1..] } else { &[] };
-        let has = |letter: u8| letters.iter().take_while(|c| c.is_ascii_alphabetic()).any(|c| *c == letter);
-        inline |= has(b'c');
-        stdin |= has(b's');
-        if v.ends_with('o') || v.ends_with('O') {
-            i += 1;
-        }
-        i += 1;
-    }
-    ShellOperand { index: i, inline, stdin: stdin && !inline }
-}
-
-fn judge_shell(args: &[Word], st: &St) -> Reason {
-    let ShellOperand { index, inline, stdin } = shell_operand(args, st);
-    let Some(operand) = args.get(index) else { return judge_stdin(st) };
-    let value = literal_word(operand, st);
-    if stdin || (!inline && value.as_deref().is_none_or(names_stdin)) {
-        if let Some(v) = judge_stdin(st) {
-            return Some(v);
-        }
-    }
-    match value {
-        None if inline => judge_opaque_source(&[operand], st),
-        None => mentions_rm(st.root).then_some(REASON_UNRESOLVED),
-        Some(v) if inline => judge_source(&v, st),
-        Some(_) => None,
-    }
 }
 
 /// `env -S '...'` splits its string into the command it runs; `None` outer = no split.

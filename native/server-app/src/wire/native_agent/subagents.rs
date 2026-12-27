@@ -15,7 +15,7 @@ use axum::http::{header, Method, Request, StatusCode};
 use axum::routing::any_service;
 use serde_json::{json, Value};
 use tokio::runtime::Handle;
-use topics_server_chat::api::{TurnEnded, TurnLedger};
+use topics_server_chat::api::{TurnEnded, TurnLedger, TurnSource};
 use topics_server_chat::checks::global_orchestrator_session::list_global_orchestrator_topic_ids;
 use topics_server_chat::checks::permission_policy;
 use topics_server_chat::external::chat_tools;
@@ -246,9 +246,11 @@ impl NativeHost for Host {
         })
     }
 
+    /// A turn at work. The boot hold is none: the boot's own pass asks while it
+    /// still holds the chat it gives up (Bun asks its open streams).
     fn is_busy(&self, session_key: &str) -> bool {
         let ledger = self.app().and_then(|app| app.services.find::<std::sync::Mutex<TurnLedger>>());
-        ledger.is_some_and(|l| l.lock().unwrap_or_else(|p| p.into_inner()).is_open(session_key, &[]))
+        ledger.is_some_and(|l| l.lock().unwrap_or_else(|p| p.into_inner()).is_open(session_key, &[TurnSource::Boot]))
     }
 
     fn topic_by_session_key(&self, session_key: &str) -> Result<Option<Topic>, HostError> {
@@ -432,6 +434,13 @@ pub(super) fn start(app: &Arc<App>) {
         _ => eprintln!("[native] not wired: server-chat::TurnEnded, the end of a child's turn is not heard"),
     }
 
+}
+
+/// The adoption of the children a restart left `running`, then the clock of the
+/// ended ones. Needs a tokio runtime.
+pub(super) fn adopt_children(app: &Arc<App>) {
+    let Some(natives) = app.services.find::<NativeSubagents>() else { return };
+    let natives = (*natives).clone();
     tokio::spawn(async move {
         // Ended children nobody will come back to leave the sidebar: once now,
         // for what piled up while the server was down, then every hour.
@@ -466,6 +475,7 @@ mod archive_tests {
             .await
             .expect("rows");
         start(&app);
+        adopt_children(&app);
         // No call of the sweep here: the start itself owes it.
         for _ in 0..200 {
             let done = app.ctx.db.read(|c| c.query_row("SELECT archived FROM topics WHERE id = 'c'", [], |r| r.get::<_, i64>(0))).await.expect("read");

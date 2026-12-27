@@ -110,6 +110,12 @@ pub fn start(app: &Arc<App>) {
     subagents::start(app);
 }
 
+/// The sub-agents still `running` after the restart, once the boot's resume has
+/// had its say (`survivingTurnsAdopted` then `adoptNativeChildrenAtBoot`).
+pub(crate) fn adopt_children(app: &Arc<App>) {
+    subagents::adopt_children(app);
+}
+
 /// What `wire/providers.rs` asks when it builds one of this area's providers.
 pub(crate) fn build_provider(app: &Arc<App>, config: &ProviderConfig) -> Result<Arc<dyn Provider>, String> {
     let agent = app.services.find::<NativeAgent>().ok_or("the native agent is not installed")?;
