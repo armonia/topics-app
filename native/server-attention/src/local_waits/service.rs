@@ -12,7 +12,7 @@ use topics_server_core::rusqlite::{self, params, Connection, OptionalExtension, 
 use topics_server_core::{Db, DbError};
 
 use super::probe::{baseline_of, look, LocalKind, LocalProbes, LocalSubject};
-use crate::attention::js::parse_date;
+use crate::inbox::js::date_parse;
 use crate::ports::BoxFuture;
 use crate::post::waits::wake::{ChatWakeTarget, Wake, MAIL_WAKE_KEY_PREFIX};
 
@@ -234,7 +234,7 @@ impl LocalWaits {
         let refuse = |why: &str| Err(LocalWaitError::Refused(why.into()));
         let now = self.ports.now_ms();
         let deadline = match (&input.expires_at, input.expires_in_minutes) {
-            (Some(at), _) => parse_date(at).map(|at| at as f64),
+            (Some(at), _) => date_parse(at).map(|at| at as f64),
             (None, minutes) => minutes.map(|m| now as f64 + m * 60_000.0),
         };
         let Some(deadline) = deadline.filter(|d| d.is_finite()) else { return refuse("a deadline is required (a valid time)") };
@@ -325,7 +325,7 @@ impl LocalWaits {
             let what = subject_text(&w.subject);
             if let Some(happened) = seen.happened {
                 self.close(&w.id, "matched", format!("The wait for {what} is over: {happened} (wait {}). You decide what to do now.", w.id)).await?;
-            } else if parse_date(&w.expires_at).is_some_and(|at| at <= self.ports.now_ms()) {
+            } else if date_parse(&w.expires_at).is_some_and(|at| at <= self.ports.now_ms()) {
                 let text = format!("The wait for {what} reached its deadline without the event (wait {}). Last state seen: {}. You decide what to do now.", w.id, seen.seen);
                 self.close(&w.id, "expired", text).await?;
             }
