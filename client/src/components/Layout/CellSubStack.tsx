@@ -4,7 +4,7 @@ import { equalizeWidths } from './gridWidths';
 import { MIN_PANE_FRACTION } from './constants';
 import { DRAG_SLOP_PX } from '../../hooks/useGridResize';
 import { useT } from '../../hooks/useT';
-import { takeEdge } from '../../lib/edgeGrip';
+import { holdsEdge, takeEdge } from '../../lib/edgeGrip';
 import { EdgeGripMark } from './EdgeGripMark';
 
 /**
@@ -187,7 +187,7 @@ function SubStackResizeDivider({ slotIdx, heights, onResize }: SubStackResizeDiv
       let latestHeights: number[] | null = null;
 
       const onMove = (ev: PointerEvent) => {
-        if (!ev.isPrimary) return; // a second finger
+        if (!holdsEdge(ev)) return;
         // Lost-mouseup recovery: button no longer down (released over another
         // app / native view) — finish instead of leaving the overlay armed.
         if ((ev.buttons & 1) === 0) { finish(); return; }
@@ -213,8 +213,8 @@ function SubStackResizeDivider({ slotIdx, heights, onResize }: SubStackResizeDiv
         latestHeights = next;
       };
       let finished = false;
-      const finish = () => {
-        if (finished) return;
+      const finish = (ev?: PointerEvent) => {
+        if (finished || (ev && !holdsEdge(ev))) return;
         finished = true;
         cleanupRef.current = null;
         setActive(false);

@@ -20,13 +20,27 @@ const DECIDE_PX = 8;
 /** From the border of the screen the system has a gesture of its own («back»): there the first movement decides. */
 const SCREEN_EDGE_PX = 28;
 
+/** The pointer the last edge was taken with. Kept after the release: whoever ends the drag still asks. */
+let holder: number | null = null;
+
+/**
+ * Is this event the pointer that holds the edge? A mouse left resting on the page sends movements of its own when
+ * the page moves under it, with no button down: a drag that listened to them took it for the finger letting go, and
+ * stopped halfway. A second finger is the same.
+ */
+export function holdsEdge(e: PointerEvent): boolean {
+  return e.pointerId === holder;
+}
+
 /** The press on an edge. `start` runs here: on a mouse's press, or once a finger has crossed the line. */
 export function takeEdge(e: ReactPointerEvent<HTMLElement>, start: (e: ReactPointerEvent<HTMLElement>) => void): void {
   // Refused on a pointer that is already gone: the drag then lives on the window's events alone.
   try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* not an active pointer */ }
+  holder = e.pointerId;
   // Its mark is lit for as long as it is held.
   const edge = e.currentTarget;
-  const release = () => {
+  const release = (up: PointerEvent) => {
+    if (!holdsEdge(up)) return;
     edge.removeAttribute('data-held');
     window.removeEventListener('pointerup', release);
     window.removeEventListener('pointercancel', release);

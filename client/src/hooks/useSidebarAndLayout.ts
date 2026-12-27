@@ -28,6 +28,7 @@ import { loadSettings, saveSettings, SETTINGS_CHANGED_EVENT } from '../lib/setti
 import { generateUUID } from '../utils/uuid';
 import { DRAG_SLOP_PX } from './useGridResize';
 import { clampSidebarWidth, columnDragAt, type ColumnDrag } from '../lib/columnDrag';
+import { holdsEdge } from '../lib/edgeGrip';
 import { isDesktop } from '../lib/shell';
 import { showTrafficLights } from '../lib/shell/window';
 import { usePaneStore } from '../state/pane/store';
@@ -359,7 +360,7 @@ export function useSidebarAndLayout(args: UseSidebarAndLayoutArgs): UseSidebarAn
     };
     const onMove = (e: PointerEvent) => {
       const drag = sidebarDrag.current;
-      if (!drag || !e.isPrimary) return;
+      if (!drag || !holdsEdge(e)) return;
       // Lost-mouseup recovery: button no longer down — end the drag instead
       // of leaving the overlay armed and the resize tracking the pointer.
       if ((e.buttons & 1) === 0) { onUp(); return; }
@@ -390,9 +391,9 @@ export function useSidebarAndLayout(args: UseSidebarAndLayoutArgs): UseSidebarAn
       const content = document.getElementById('main-content');
       if (content) content.style.paddingLeft = `${drag.pad + moved}px`;
     };
-    const onUp = () => {
+    const onUp = (e?: PointerEvent) => {
       const drag = sidebarDrag.current;
-      if (!drag) return;
+      if (!drag || (e && !holdsEdge(e))) return;
       sidebarDrag.current = null;
       document.body.style.cursor = '';
       document.body.style.userSelect = '';

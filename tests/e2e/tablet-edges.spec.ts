@@ -99,6 +99,21 @@ test.describe("with a finger", () => {
     await drawFinger(page, [[line + 14, 500], [line + 74, 500]]);
     await expect.poll(async () => Math.round((await panel.boundingBox())!.width)).toBe(before.width + 60);
   });
+
+  test("the line between two panes moves under a finger too", async ({ page }) => {
+    await page.getByRole("treeitem", { name: /Preventivo per la fiera/ }).first().click({ button: "right" });
+    await page.getByRole("menuitem", { name: /^(Disposizione|Layout)$/ }).click();
+    await page.getByRole("menuitem", { name: /destra|right/i }).first().click();
+    const line = page.locator('[data-split-divider="row"]').filter({ visible: true }).first();
+    await expect(line).toBeVisible();
+    await expect(line.getByTestId("edge-grip-mark")).toBeVisible();
+    const x = () => line.evaluate((el) => Math.round(el.getBoundingClientRect().left));
+    const from = await x();
+    // A mouse resting on the page speaks halfway through, with no button down: the drag is not its own.
+    const mouse = () => page.evaluate(() => window.dispatchEvent(new PointerEvent("pointermove", { pointerId: 1, pointerType: "mouse", isPrimary: true, buttons: 0, clientX: 500, clientY: 500 })));
+    await drawFinger(page, [[from + 12, 300], [from - 28, 300], [from - 68, 300]], { halfway: mouse });
+    await expect.poll(async () => Math.abs((await x()) - (from - 80)), { message: "80 to the left, a pixel of rounding" }).toBeLessThanOrEqual(2);
+  });
 });
 
 test.describe("with a mouse", () => {

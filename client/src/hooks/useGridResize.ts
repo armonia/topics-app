@@ -2,6 +2,7 @@ import { useRef, useEffect, useCallback } from 'react';
 import { equalizeWidths, weightedWidths } from '../components/Layout/gridWidths';
 import { MIN_PANE_FRACTION } from '../components/Layout/constants';
 import { useRefMirror } from './useRefMirror';
+import { holdsEdge } from '../lib/edgeGrip';
 
 interface ResizeCallbacks {
   onHorizontalResize: (rowIdx: number, divIdx: number, newWidths: number[]) => void;
@@ -149,10 +150,10 @@ export function useGridResize(
     let rafId = 0;
     // A cancelled pointer has no place of its own: its drag ends where it last was.
     let last: PointerEvent | null = null;
-    const onCancel = () => { if (last) onUp(last); };
+    const onCancel = (e: PointerEvent) => { if (last && holdsEdge(e)) onUp(last); };
 
     const onMove = (e: PointerEvent) => {
-      if (!e.isPrimary || (!hResizing.current && !vResizing.current)) return;
+      if (!holdsEdge(e) || (!hResizing.current && !vResizing.current)) return;
       last = e;
 
       // Lost-mouseup recovery: if the primary button is no longer down (the
@@ -237,6 +238,7 @@ export function useGridResize(
     };
 
     const onUp = (e: PointerEvent) => {
+      if (!holdsEdge(e)) return;
       last = null;
       cancelAnimationFrame(rafId);
 

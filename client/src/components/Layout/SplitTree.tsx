@@ -26,7 +26,7 @@ import { type LayoutNode, type SplitChild, type SplitDir, isLeaf } from '../../s
 import { gapHasDivider } from './splitDivider';
 import { dividerKeyAction } from './splitKeyboard';
 import { assignSplitKeys, EMPTY_SPLIT_KEYS, type SplitKeyState } from './splitKeys';
-import { takeEdge } from '../../lib/edgeGrip';
+import { holdsEdge, takeEdge } from '../../lib/edgeGrip';
 import { EdgeGripMark } from './EdgeGripMark';
 
 const NO_CHILDREN: readonly SplitChild[] = [];
@@ -263,7 +263,7 @@ function Divider({ dir, gutter, onResize, onEqualize, share }: DividerProps): Re
 
     let latestDelta = 0;
     const onMove = (ev: PointerEvent): void => {
-      if (!ev.isPrimary) return; // a second finger
+      if (!holdsEdge(ev)) return;
       // Lost-mouseup recovery: released over another app / native view.
       if ((ev.buttons & 1) === 0) { finish(); return; }
       const cur = horizontal ? ev.clientX : ev.clientY;
@@ -280,8 +280,8 @@ function Divider({ dir, gutter, onResize, onEqualize, share }: DividerProps): Re
       latestDelta = rawDelta;
     };
     let finished = false;
-    function finish(): void {
-      if (finished) return;
+    function finish(ev?: PointerEvent): void {
+      if (finished || (ev && !holdsEdge(ev))) return;
       finished = true;
       cleanupRef.current = null;
       setActive(false);

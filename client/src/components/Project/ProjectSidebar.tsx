@@ -14,7 +14,7 @@ import { useGitStatus } from '../../hooks/useGitStatus';
 import { isRecentFailure } from '../../lib/processFailure';
 import { hasGitStateToShow } from '../../lib/gitVisibility';
 import { DRAG_SLOP_PX } from '../../hooks/useGridResize';
-import { takeEdge } from '../../lib/edgeGrip';
+import { holdsEdge, takeEdge } from '../../lib/edgeGrip';
 import { EdgeGripMark } from '../Layout/EdgeGripMark';
 import type { WSMessage } from '../../types';
 import { useHoverReveal } from '../../hooks/useHoverReveal';
@@ -801,7 +801,7 @@ export function ProjectSidebar({
       window.dispatchEvent(new Event('topics:pane-resize-start'));
     };
     const onMove = (e: PointerEvent) => {
-      if (!e.isPrimary) return; // a second finger
+      if (!holdsEdge(e)) return;
       const w = widthDragRef.current;
       if (w) {
         if ((e.buttons & 1) === 0) { onUp(); return; }
@@ -846,8 +846,8 @@ export function ProjectSidebar({
         ? { ...prev, [r.below]: r.startBelow - d, [r.above]: r.startAbove! + d }
         : { ...prev, [r.below]: r.startBelow - d });
     };
-    const onUp = () => {
-      if (!dragRef.current && !widthDragRef.current) return;
+    const onUp = (e?: PointerEvent) => {
+      if ((!dragRef.current && !widthDragRef.current) || (e && !holdsEdge(e))) return;
       dragRef.current = null;
       widthDragRef.current = null;
       document.body.style.cursor = '';
