@@ -285,7 +285,7 @@ struct Chat {
 }
 
 impl ChatRuntime for Chat {
-    fn post(&self, _path: &str, body: &Value) -> Result<ChatReply, String> {
+    fn post(&self, body: &Value, _sender: &Value) -> Result<ChatReply, String> {
         self.posted.lock().unwrap_or_else(|p| p.into_inner()).push(body.clone());
         Ok(ChatReply { status: self.reply["status"].as_u64().unwrap_or(200) as u16, code: self.reply["code"].as_str().map(str::to_string), stream: None })
     }

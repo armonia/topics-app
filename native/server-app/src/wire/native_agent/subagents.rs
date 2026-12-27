@@ -40,7 +40,7 @@ use topics_server_subagents::Subagents;
 use crate::wire::chat::route::{drain, next_chunk};
 use crate::wire::chat::TurnEnds;
 use crate::wire::chat_api::archive_for_system;
-use crate::wire::chat_api::turn::ServerBuilt;
+use crate::wire::chat_api::turn::{OwnWords, ServerBuilt};
 use crate::App;
 
 /// `ENDED_CHILD_SWEEP_MS`.
@@ -126,6 +126,11 @@ fn host_error(message: String) -> HostError {
 
 /// A request the server makes to itself (`internalRequest`).
 async fn call(app: Arc<App>, method: Method, path: &str, body: String) -> Result<axum::http::Response<Body>, String> {
+    call_as(app, method, path, body, None).await
+}
+
+/// The same with the sender the server declares for a message.
+async fn call_as(app: Arc<App>, method: Method, path: &str, body: String, sender: Option<Value>) -> Result<axum::http::Response<Body>, String> {
     let router = app.router().with_state(app.ctx.clone());
     let mut request = Request::builder()
         .method(method)
@@ -135,6 +140,7 @@ async fn call(app: Arc<App>, method: Method, path: &str, body: String) -> Result
         .map_err(|e| e.to_string())?;
     request.extensions_mut().insert(Caller::new(None, std::net::IpAddr::from([127, 0, 0, 1]), false));
     request.extensions_mut().insert(ServerBuilt);
+    request.extensions_mut().insert(OwnWords(sender));
     Ok(Handler::call(any_service(router), request, ()).await)
 }
 
@@ -184,7 +190,7 @@ impl MovingChildren {
 /// `sendInLine` (`native-subagent-line.ts`): a child's task waits its place
 /// under the machine ceiling, and a chat somebody wrote in meanwhile is waited
 /// out instead of failing the task.
-async fn send_in_line(app: &Arc<App>, session_key: &str, body: String, retry_busy: bool, place: Option<PlaceInLine>) -> Result<axum::http::Response<Body>, String> {
+async fn send_in_line(app: &Arc<App>, session_key: &str, body: String, retry_busy: bool, place: Option<PlaceInLine>, sender: Option<Value>) -> Result<axum::http::Response<Body>, String> {
     let child = || {
         let key = session_key.to_string();
         app.ctx.db.read_blocking(move |db| Ok(get_subagent_by_session_key(db, &key))).ok().flatten()
@@ -204,7 +210,7 @@ async fn send_in_line(app: &Arc<App>, session_key: &str, body: String, retry_bus
         }
     }
     loop {
-        let response = call(app.clone(), Method::POST, "/api/chat", body.clone()).await?;
+        let response = call_as(app.clone(), Method::POST, "/api/chat", body.clone(), sender.clone()).await?;
         if response.status() != StatusCode::CONFLICT || !(waited || retry_busy) {
             return Ok(response);
         }
@@ -227,14 +233,14 @@ async fn send_in_line(app: &Arc<App>, session_key: &str, body: String, retry_bus
 }
 
 impl Host {
-    fn send(&self, session_key: &str, text: &str, client_message_id: &str, retry_busy: bool) -> PortFuture<Result<Option<RouteResponse>, String>> {
+    fn send(&self, session_key: &str, text: &str, client_message_id: &str, retry_busy: bool, sender: Option<&Value>) -> PortFuture<Result<Option<RouteResponse>, String>> {
         let host = self.clone();
-        let (key, id) = (session_key.to_owned(), client_message_id.to_owned());
+        let (key, id, sender) = (session_key.to_owned(), client_message_id.to_owned(), sender.cloned());
         let body = json!({ "sessionKey": key, "messages": [{ "role": "user", "content": text }], "clientMessageId": id }).to_string();
         let place = self.app().and_then(|app| tokio::task::block_in_place(|| place_in_line(&app, &key)));
         Box::pin(async move {
             let app = host.app().ok_or("the server is closing")?;
-            let response = send_in_line(&app, &key, body, retry_busy, place).await?;
+            let response = send_in_line(&app, &key, body, retry_busy, place, sender).await?;
             let status: StatusCode = response.status();
             let streaming = response.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("text/event-stream"));
             let mut body = response.into_body();
@@ -271,12 +277,12 @@ impl Host {
 }
 
 impl NativeHost for Host {
-    fn send_turn(&self, session_key: &str, text: &str, client_message_id: &str) -> PortFuture<Result<Option<RouteResponse>, String>> {
-        self.send(session_key, text, client_message_id, false)
+    fn send_turn(&self, session_key: &str, text: &str, client_message_id: &str, sender: Option<&Value>) -> PortFuture<Result<Option<RouteResponse>, String>> {
+        self.send(session_key, text, client_message_id, false, sender)
     }
 
     fn send_queued_turn(&self, session_key: &str, text: &str, client_message_id: &str) -> PortFuture<Result<Option<RouteResponse>, String>> {
-        self.send(session_key, text, client_message_id, true)
+        self.send(session_key, text, client_message_id, true, None)
     }
 
     fn abort_turn(&self, session_key: &str) -> PortFuture<Result<(), String>> {
