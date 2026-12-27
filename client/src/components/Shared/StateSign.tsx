@@ -1,9 +1,15 @@
 import type { MouseEvent } from 'react';
 import { BellRing, TriangleAlert } from 'lucide-react';
 import { useT } from '../../hooks/useT';
+import { addCatalogue } from '../../lib/i18n';
+import ROW_STATE_EN from '../../lib/i18n-row-state-en';
+import ROW_STATE_IT from '../../lib/i18n-row-state-it';
 import type { RowState } from '../../lib/rowState';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import { formatBadgeCount } from './NotificationBadge';
+
+addCatalogue('it', ROW_STATE_IT);
+addCatalogue('en', ROW_STATE_EN);
 
 /**
  * THE SIGN OF A STATE, told apart by SHAPE before colour: a full amber disc with
