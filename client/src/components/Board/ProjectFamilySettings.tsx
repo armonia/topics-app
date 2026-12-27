@@ -3,6 +3,7 @@ import type { useProjectFamily } from '../../hooks/useProjectFamily';
 import { projectDisplayName } from '../../lib/projectFamilyApi';
 import { Segmented } from '../Shared/Segmented';
 import type { MergeMode } from '../../../../shared/project-family';
+import { FIELD_FILL } from '../../ui/primitives/Field';
 
 /**
  * The board settings rows for accorpa / separa. The state and the gestures come
@@ -51,7 +52,7 @@ export function ProjectFamilySettings({ family }: { family: ReturnType<typeof us
         disabled={busy}
         value=""
         onChange={(e) => { if (e.target.value) void apply({ parentId: e.target.value, mergeMode: 'accorpa' }); }}
-        className="w-full rounded bg-black/5 dark:bg-white/5 px-1.5 py-1 text-compact text-app-text outline-none coarse:min-h-11"
+        className={`w-full px-1.5 py-1 text-compact coarse:min-h-11 ${FIELD_FILL}`}
         data-testid="project-family-parent"
       >
         <option value="">{tr('family.panel.choose')}</option>
