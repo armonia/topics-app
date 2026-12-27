@@ -1090,7 +1090,8 @@ html:not(.dark) [data-update-kind] .text-primary {
 :is(.bg-primary, .bg-emerald-700, .bg-violet-600):focus-visible { outline-color: currentColor; }
 @utility focus-mark { outline: 2px solid var(--focus); outline-offset: 2px; }
 @media (forced-colors: active) {
-  [data-sole-field]:focus { outline: 1px solid; outline-offset: -1px; }
+  /* `:root` so that it wins over the rule above that takes every outline off. */
+  :root [data-sole-field]:focus { outline: 1px solid; outline-offset: -1px; }
 }
 
 /* Prevent pull-to-refresh on mobile (we handle it ourselves) */
