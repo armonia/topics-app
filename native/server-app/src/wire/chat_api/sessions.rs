@@ -66,7 +66,8 @@ async fn session_peers(ctx: Ctx, uri: Uri) -> Response {
     let found = if uri.path().ends_with("/received") {
         let (from, to, text) = (param("from"), param("to"), param("text"));
         if from.is_empty() || to.is_empty() {
-            return Reply::error(400, "from and to required");
+            // `ctx.json` on Bun, so never stored: `Reply::error` carries no such header.
+            return Reply::json_status(400, serde_json::json!({ "error": "from and to required" }));
         }
         ctx.db.read(move |db| peers::received_rows(db, &from, &to, &text)).await
     } else {
