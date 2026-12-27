@@ -129,6 +129,10 @@ async fn spend(base: &str, body: &[u8], timeout: Duration) -> Response {
         let why = said["error"].as_str().map_or_else(|| format!("hub answered {status}"), ToString::to_string);
         return refused(502, "failed", why);
     }
+    // Only the hub's own yes counts as used: any other 200 leaves it unknown.
+    if said["ok"] != true {
+        return refused(504, "unknown", "the hub did not say whether the reset was used");
+    }
     Reply::json(json!({ "ok": true }))
 }
 
@@ -261,6 +265,8 @@ mod tests {
         assert_eq!(ask(&base, "codex", "two@example.test", USE_TIMEOUT).await.1["code"], "hub-cannot");
         let (base, _) = hub(200, json!({ "ok": false, "error": "too early" }), Duration::ZERO).await;
         assert_eq!(ask(&base, "codex", "two@example.test", USE_TIMEOUT).await.1, json!({ "error": "too early", "code": "failed" }));
+        let (base, _) = hub(200, json!({}), Duration::ZERO).await;
+        assert_eq!(ask(&base, "codex", "two@example.test", USE_TIMEOUT).await.1["code"], "unknown");
         let (base, _) = hub(200, json!({ "ok": true }), Duration::from_secs(2)).await;
         assert_eq!(ask(&base, "codex", "two@example.test", Duration::from_millis(100)).await.1["code"], "unknown");
     }
