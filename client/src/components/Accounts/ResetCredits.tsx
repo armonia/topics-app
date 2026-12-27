@@ -1,7 +1,6 @@
 /**
- * «Reset disponibili: N» on an account's card (HUBBR-23). At zero the row says
- * it in grey with no button. «Usa un reset» asks first: a spent reset does not
- * come back. After a use, or when its outcome is unknown, the button stays off
+ * The resets row on an account's card (HUBBR-23). At zero the row says it in
+ * grey with no button. Using one asks first: a spent reset does not come back. After a use, or when its outcome is unknown, the button stays off
  * until the hub's number moves, so an old reading cannot spend a second one.
  */
 import { useState } from 'react';
