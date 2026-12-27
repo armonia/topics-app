@@ -726,7 +726,7 @@ lo SHALL scrivere solo la finestra principale (ATTN-08).
 
 ### Requirement: NOTIF-PERM-01 — Il permesso di sistema si legge E si concede da dentro l'app
 
-Il livello Notifiche del menu utente (USERMENU-03), che prende il posto della
+La pagina Notifiche delle Impostazioni (USERMENU-03), che prende il posto della
 voce Notifiche del pannello Impostazioni, SHALL dire lo stato vero della catena
 dei banner nativi e SHALL offrire l'azione che quello stato consente. Uno stato
 in sola lettura lascia la persona davanti a una diagnosi senza porta: «non
@@ -756,7 +756,7 @@ vedere la stessa diagnosi di prima e' indistinguibile dal non aver fatto nulla.
 - **THEN** NON SHALL comparire nessun tasto
 
 #### Scenario: la casa del permesso
-- **WHEN** apro il menu utente sul livello Notifiche
+- **WHEN** apro la pagina Notifiche delle Impostazioni
 - **THEN** lo stato del permesso e il suo tasto sono lì
 - **AND** il pannello Impostazioni non ha una voce Notifiche
 

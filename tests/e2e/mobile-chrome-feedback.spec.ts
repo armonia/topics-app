@@ -157,7 +157,7 @@ test("MOBILE-CHROME-07b: il menu Topics si raggiunge dal menu utente", async ({ 
   // The entry goes down to the Topics level: back + the rows.
   await entry.tap();
   await expect(page.locator('[data-testid="user-menu-topics-back"]')).toBeVisible();
-  await expect(page.locator('[data-testid="topics-menu-view"]')).toBeVisible();
+  await expect(page.locator('[data-testid="topics-menu-settings-sidebar"]')).toBeVisible();
   await expect(entry).toHaveCount(0);
 
   // And back climbs to the root.

@@ -23,7 +23,7 @@ import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { openProfileMenu } from "./helpers/open-perf-panel";
-import { openOrganizationPage, openOwnProfile, openUserMenuLevel } from "./helpers/user-menu";
+import { openOrganizationPage, openOwnProfile, openUserMenuLevel, openSettingsFromMenu } from "./helpers/user-menu";
 
 hermetic(test);
 
@@ -78,28 +78,23 @@ async function fakeDevices(page: Page, people: Array<{ id: string; name: string;
   return calls;
 }
 
-test.describe("il menu utente: le preferenze come controlli diretti", () => {
-  test("USERMENU-01: tema e testo si cambiano dal livello Aspetto, e il menu resta aperto", async ({ page, request }) => {
+test.describe("il menu utente: le preferenze sono le pagine delle Impostazioni", () => {
+  test("USERMENU-01: tema e testo si cambiano dalla pagina Aspetto, a due clic dal menu", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "USERMENU-01" });
     await request.put("/api/ui-state/theme", { data: JSON.stringify("system"), headers: { "Content-Type": "application/json" } });
     try {
       await goToApp(page);
-      const level = await openUserMenuLevel(page, "appearance");
-      const dark = level.getByTestId("appearance-theme-dark");
-      await expect(level.getByTestId("appearance-theme-system")).toHaveAttribute("aria-checked", "true");
+      const level = await openSettingsFromMenu(page, "appearance");
+      const dark = level.getByTestId("settings-theme-dark");
+      await expect(level.getByTestId("settings-theme-system")).toHaveAttribute("aria-checked", "true");
       await dark.click();
 
       await expect(page.locator("html")).toHaveClass(/(^|\s)dark(\s|$)/);
       await expect(dark).toHaveAttribute("aria-checked", "true");
-      await expect(level).toBeVisible();
-      await expect(page.getByTestId("profile-menu").or(page.getByTestId("sidebar-topics-menu-panel")).first()).toBeVisible();
-      await expect(page.getByTestId("topics-menu-appearance-tail")).toContainText("Scuro");
       await expect.poll(async () => JSON.stringify(await (await request.get("/api/ui-state/theme")).json()), { timeout: 10_000 })
         .toContain("dark");
-      // No preview: the menu does not cover the chat, the change is seen live.
-      await expect(level.getByText("Hello! How are you?")).toHaveCount(0);
       // The text size from the keyboard: two steps up, then back.
-      const size = level.getByTestId("appearance-font-size");
+      const size = level.locator('[data-setting="fontSize"] [role="slider"]');
       const start = Number(await size.getAttribute("aria-valuenow"));
       expect(start).toBe(13);
       await size.focus();
@@ -117,7 +112,7 @@ test.describe("il menu utente: le preferenze come controlli diretti", () => {
     }
   });
 
-  test("USERMENU-02: Vista dice l'ordine attivo, e la riga della board sta qui", async ({ page }) => {
+  test("USERMENU-02: la pagina Colonna dice l'ordine attivo, e la riga della board sta qui", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "USERMENU-02" });
     // One chat with a tab, so the state view has a row to draw: since
     // notifications-redesign a chat with unread and no tab is not in the
@@ -125,9 +120,9 @@ test.describe("il menu utente: le preferenze come controlli diretti", () => {
     const chat = await createTopic(page.request, `View Mode Chat ${Date.now()}`);
     await resetPaneStore(page.request, [chat.id]);
     await goToApp(page);
-    const level = await openUserMenuLevel(page, "view");
-    const timeline = level.getByTestId("topics-menu-view-mode-timeline");
-    const byState = level.getByTestId("topics-menu-view-mode-state");
+    const level = await openSettingsFromMenu(page, "view");
+    const timeline = level.getByTestId("settings-order-timeline");
+    const byState = level.getByTestId("settings-order-state");
     await expect(timeline).toHaveAttribute("aria-checked", "true");
     await byState.click();
     await expect(byState).toHaveAttribute("aria-checked", "true");
@@ -135,7 +130,7 @@ test.describe("il menu utente: le preferenze come controlli diretti", () => {
     await timeline.click();
     await expect(timeline).toHaveAttribute("aria-checked", "true");
 
-    const boardRow = level.getByTestId("topics-menu-board-row");
+    const boardRow = level.getByTestId("settings-boardRow");
     await expect(boardRow).toHaveAttribute("aria-checked", "true");
     await expect(page.getByTestId("sidebar-board-generale")).toBeVisible();
     await boardRow.click();
@@ -144,23 +139,18 @@ test.describe("il menu utente: le preferenze come controlli diretti", () => {
     await boardRow.click();
     await expect(page.getByTestId("sidebar-board-generale")).toBeVisible();
 
-    // And Appearance no longer has it.
-    await page.keyboard.press("Escape");
-    const appearance = await openUserMenuLevel(page, "appearance");
-    await expect(appearance.getByTestId("topics-menu-board-row")).toHaveCount(0);
     await deleteTopic(page.request, chat.id);
   });
 
-  test("USERMENU-03: l'ingranaggio del campanello apre il livello Notifiche, e un progetto silenziato si riattiva da lì", async ({ page, request }) => {
+  test("USERMENU-03: l'ingranaggio del campanello apre la pagina Notifiche, e un progetto silenziato si riattiva da lì", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "USERMENU-03" });
     await goToApp(page);
     await page.getByTestId("inbox-button").click();
     await expect(page.getByTestId("inbox-panel")).toBeVisible({ timeout: 10_000 });
     await page.getByTestId("notification-settings-button").click();
 
-    const level = page.getByTestId("topics-menu-notifications-menu");
+    const level = page.getByTestId("settings-section-notifications");
     await expect(level).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByTestId("settings-panel")).toHaveCount(0);
     await expect(level.getByTestId("notif-enabled")).toHaveAttribute("role", "switch");
     // The push block is two levels: this device always, the others when there are some.
     await level.getByTestId("notif-this-device").click();
@@ -178,7 +168,7 @@ test.describe("il menu utente: le preferenze come controlli diretti", () => {
     });
     try {
       await goToApp(page);
-      const again = await openUserMenuLevel(page, "notifications");
+      const again = await openSettingsFromMenu(page, "notifications");
       const row = again.getByTestId(`muted-project-${muted}`);
       await expect(row).toBeVisible({ timeout: 10_000 });
       await expect(row).toContainText("progetto-silenziato");
@@ -351,38 +341,25 @@ test.describe("chi sei sta nella tab Profilo", () => {
 });
 
 test.describe("il menu da tastiera", () => {
-  test("USERMENU-07: dalla card, con le frecce, fino al segmento del tema", async ({ page, request }) => {
+  test("USERMENU-07: dalla card, con le frecce, fino alla pagina Aspetto e al tema", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "USERMENU-07" });
     await request.put("/api/ui-state/theme", { data: JSON.stringify("system"), headers: { "Content-Type": "application/json" } });
     try {
       await goToApp(page);
       await openProfileMenu(page);
-      const row = page.getByTestId("topics-menu-appearance");
+      const row = page.getByTestId("topics-menu-settings-appearance");
       // Down the first level until the Appearance row holds the focus.
       for (let i = 0; i < 40; i += 1) {
         if (await row.evaluate((el) => el === document.activeElement)) break;
         await page.keyboard.press("ArrowDown");
       }
       await expect(row).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(page.getByTestId("settings-section-appearance")).toBeVisible();
+      const system = page.getByTestId("settings-theme-system");
+      await system.focus();
       await page.keyboard.press("ArrowRight");
-      await expect(page.getByTestId("topics-menu-appearance-menu")).toBeVisible();
-      const system = page.getByTestId("appearance-theme-system");
-      // The level's body is a chunk of its own: the arrow waits for its rows.
-      await expect(system).toBeVisible();
-      await page.keyboard.press("ArrowDown");
-      await expect(system).toBeFocused();
-      await page.keyboard.press("ArrowRight");
-      await expect(page.getByTestId("appearance-theme-light")).toHaveAttribute("aria-checked", "true");
-      await expect(page.getByTestId("appearance-theme-light")).toBeFocused();
-      // Down goes row by row, through the steppers too: an arrow down on the
-      // text size moves on to the chat width and leaves the size as it was.
-      const size = page.getByTestId("appearance-font-size");
-      const sizeBefore = await size.getAttribute("aria-valuenow");
-      await page.keyboard.press("ArrowDown");
-      await expect(size).toBeFocused();
-      await page.keyboard.press("ArrowDown");
-      await expect(page.getByTestId("appearance-chat-width")).toBeFocused();
-      await expect(size).toHaveAttribute("aria-valuenow", sizeBefore ?? "");
+      await expect(page.getByTestId("settings-theme-light")).toHaveAttribute("aria-checked", "true");
     } finally {
       await request.put("/api/ui-state/theme", { data: JSON.stringify("system"), headers: { "Content-Type": "application/json" } });
     }
@@ -418,25 +395,21 @@ test.describe("sul telefono il menu del titolo è il menu utente", () => {
     await goToApp(page);
     // A level takes the place of the sheet's rows, with the way back on top and
     // no target under 44px (USERMENU-07 on the phone).
-    const appearance = await openUserMenuLevel(page, "appearance");
-    await expect(appearance.getByTestId("appearance-font-size")).toBeVisible();
-    await expect(appearance.getByTestId("level-back")).toBeVisible();
+    const devices = await openUserMenuLevel(page, "devices");
+    await expect(devices.getByTestId("level-back")).toBeVisible();
     const box = await page.getByTestId("sidebar-topics-menu-panel").boundingBox();
     expect(box, "the level is laid out").not.toBeNull();
     expect(Math.round(box!.width)).toBe(390);
     expect(Math.round(box!.y + box!.height)).toBeGreaterThanOrEqual(840);
-    const small = await appearance.evaluate((el) => Array.from(
+    const small = await devices.evaluate((el) => Array.from(
       el.querySelectorAll<HTMLElement>('button, [role="spinbutton"], [role="radio"], [role="switch"], [role="combobox"]'),
     ).filter((b) => b.getBoundingClientRect().height > 0 && b.getBoundingClientRect().height < 44)
       .map((b) => `${b.getAttribute("data-testid") ?? b.getAttribute("aria-label") ?? b.textContent}: ${Math.round(b.getBoundingClientRect().height)}`));
     expect(small).toEqual([]);
     await page.keyboard.press("Escape");
-    await expect(appearance).toBeHidden({ timeout: 10_000 });
+    await expect(devices).toBeHidden({ timeout: 10_000 });
 
     const sheet = page.getByTestId("sidebar-topics-menu-panel");
-    // The sheet stays on the Topics floor once the level closes (A1): a
-    // person taps Back to climb to the identity root, where sign-in lives.
-    await sheet.getByTestId("user-menu-topics-back").click();
     // Sign in: the account block is at the top of the title menu.
     const addressField = sheet.getByTestId("account-email");
     await expect(addressField).toBeVisible({ timeout: 15_000 });
@@ -483,19 +456,17 @@ test.describe("in a 390 window with a mouse the menu is a sheet, and its levels 
     // Where the sheet is going to rise: the pointer rests in the lower half.
     await page.mouse.move(195, 700);
     await page.keyboard.press("Control+,");
-    // On the two-floor sheet (A1) Appearance lives on the Topics floor: walk
-    // down, then out and back onto the row — leaving and re-entering makes
-    // sure the hover measured below is a true entry, not the row born under a
-    // pointer that sat there already.
-    await page.getByTestId("user-menu-topics-entry").click();
-    const row = page.getByTestId("topics-menu-appearance");
+    // Devices is a row of the sheet's root that opens a level. Out and back onto
+    // it, so the hover measured below is a true entry and not a row born under
+    // a pointer that sat there already.
+    const row = page.getByTestId("profile-menu-devices");
     await expect(row).toBeVisible({ timeout: 15_000 });
     const box = await row.boundingBox();
     expect(box, "the row is laid out").not.toBeNull();
     await page.mouse.move(10, 10, { steps: 2 });
     // The person moves onto the row, as the hand does after a shortcut.
     await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2, { steps: 4 });
-    const level = page.getByTestId("topics-menu-appearance-menu");
+    const level = page.getByTestId("profile-menu-devices-menu");
     // A NEGATIVE needs a happens-after: hover opened a level 120 ms after the
     // pointer came to rest, so the absence is read well past that.
     const restedAt = Date.now();

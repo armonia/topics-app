@@ -7,6 +7,7 @@ import { Select } from '../Shared/Select';
 import { NotificationsLevelBody } from '../Sidebar/NotificationsLevelBody';
 import { PreferenceRow } from '../Sidebar/PreferenceRow';
 import { SettingSpot } from './SettingSpot';
+import { NoticeTypes } from './NoticeTypes';
 import { useSettingsPageState } from './settingsPageContext';
 
 const SEEN_AFTER_HOURS = [0, 6, 12, 24, 48, 72] as const;
@@ -24,6 +25,9 @@ export function NotificationSettings() {
         <SettingGroup title={tr('settingsPage.item.notices')}>
           <NotificationsLevelBody preferences={preferences} />
         </SettingGroup>
+      </SettingSpot>
+      <SettingSpot id="noticeTypes">
+        <NoticeTypes />
       </SettingSpot>
       <SettingGroup title={tr('settingsPage.bell')}>
         <PreferenceRow setting="dockCount" label={tr('settingsPage.item.dockCount')} hint={tr('settingsPage.dockCount.hint')}>

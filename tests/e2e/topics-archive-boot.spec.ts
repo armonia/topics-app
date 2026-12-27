@@ -94,7 +94,7 @@ test.describe("Topics — the archive is off the boot path", () => {
     // since card 022db87b (on the phone, the title button): `openProfileMenu`
     // picks the trigger for the screen.
     await openColumnViewMenu(page);
-    const archiveToggle = page.getByTestId("topics-menu-archived");
+    const archiveToggle = page.getByTestId("settings-archived");
     await expect(archiveToggle).toBeVisible({ timeout: 3000 });
     await archiveToggle.click();
     await closeProfileMenu(page);
