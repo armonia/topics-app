@@ -71,6 +71,25 @@ test.beforeEach(({ page }) => page.addInitScript(() => {
   } catch { /* about:blank has none */ }
 }));
 
+/**
+ * Playwright's WebKit refuses the compression the server offers on its sockets
+ * («Sec-WebSocket-Extensions header is invalid»): no terminal ever attaches
+ * there. The messages of a terminal go through the runner, untouched.
+ */
+async function carryTerminals(page: Page): Promise<void> {
+  await page.routeWebSocket(/\/ws\/terminal\//, (inPage) => {
+    const server = new WebSocket(inPage.url());
+    server.binaryType = "arraybuffer";
+    const early: (string | Buffer)[] = [];
+    inPage.onMessage((m) => { if (server.readyState === WebSocket.OPEN) server.send(m); else early.push(m); });
+    server.onopen = () => { for (const m of early.splice(0)) server.send(m); };
+    server.onmessage = (e: MessageEvent<string | ArrayBuffer>) => inPage.send(typeof e.data === "string" ? e.data : Buffer.from(e.data));
+    server.onclose = () => { void inPage.close(); };
+    inPage.onClose(() => server.close());
+  });
+}
+test.beforeEach(async ({ page, browserName }) => { if (browserName === "webkit") await carryTerminals(page); });
+
 const seed = (request: APIRequestContext, panes: SeededPane[]) => seedPaneStore(request, () => ({
   panes: Object.fromEntries(panes.map((p) => [p.id, { openedAt: Date.now(), ...p }])),
   groups: { "group:default": { id: "group:default", paneIds: panes.map((p) => p.id), splitRatio: 1, splitAxis: "horizontal" } },
