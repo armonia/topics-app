@@ -60,7 +60,7 @@ import { CloseChatButton } from './CloseChatButton';
 import { ROW_RESIZE_SLACK_MS, TranscriptRowResizeContext } from './transcriptRowResize';
 import type { LiveFloor } from './transcriptDisclosure';
 import { ANCHOR_SLACK_PROPERTY, TranscriptDisclosureContext, useDisclosureAnchor } from './useDisclosureAnchor';
-import { TURN_END_GRACE_MS, useSteadyTail } from './useSteadyTail';
+import { useSteadyTail, useTurnTail } from './useSteadyTail';
 import { aboveChatNotice } from '../../lib/selectionStyles';
 import { CHAT_BOTTOM_GUTTER_PX, COMPOSER_HEIGHT_PROPERTY, type ComposerResizeHandler } from './useComposerDock';
 import { conversationViewKey } from '../../state/composerHandoff';
@@ -877,23 +877,10 @@ export function MessageList({
   }, [dispatchScroll, pinToBottom]);
   const disclosure = useDisclosureAnchor({ scrollerElRef, scrollerEl, holdingRef: disclosureHoldingRef, onHold: onDisclosureHold, onSettled: onDisclosureSettled });
   useLayoutEffect(() => { consumeSlackRef.current = disclosure.consumeSlack; }, [disclosure]);
-  /** Until when a turn that ended still counts as running for `steadyTail`. */
-  const turnGraceUntilRef = useRef(0);
-  /** Puts back what came down while a turn runs, or has just ended (`useSteadyTail`). */
-  const settleTail = useCallback((el: HTMLElement) => {
-    const held = (streamingRef.current || Date.now() < turnGraceUntilRef.current)
-      && shouldPin(authorityRef.current, { jumpPending: jumpPending() }) && !disclosure.holding();
-    steadyTail.settle(el, held, disclosure.moveTo);
-  }, [steadyTail, disclosure, jumpPending]);
+  /** The view follows the bottom of a running turn, or of one that has just ended (`settling`). */
+  const followsTurn = useCallback((settling: boolean) => (streamingRef.current || settling) && shouldPin(authorityRef.current, { jumpPending: jumpPending() }), [jumpPending]);
+  const { settleTail, turnEnded, transcript } = useTurnTail({ steadyTail, disclosure, scrollerElRef, liveFloorRef, followsTurn });
   useLayoutEffect(() => { settleTailRef.current = settleTail; }, [settleTail]);
-  const transcript = useMemo(() => ({ ...disclosure, keepsHeight: (floor: LiveFloor) => {
-    liveFloorRef.current = floor;
-    return () => { if (liveFloorRef.current === floor) liveFloorRef.current = null; };
-  }, turnSettling: () => {
-    turnGraceUntilRef.current = Date.now() + TURN_END_GRACE_MS;
-    // In the task of the commit that let the floor go: a frame that reads the layout before the observers never sees the drop.
-    queueMicrotask(() => { if (scrollerElRef.current) settleTail(scrollerElRef.current); });
-  } }), [disclosure, settleTail]);
 
   /**
    * While the reader holds the scroll, nobody takes the view to the bottom,
@@ -1652,9 +1639,9 @@ export function MessageList({
   useLayoutEffect(() => {
     streamingRef.current = _currentStreaming;
     if (_currentStreaming && !prevStreamingRef.current) dispatchScroll({ type: 'stream-start' });
-    if (!_currentStreaming && prevStreamingRef.current) turnGraceUntilRef.current = Date.now() + TURN_END_GRACE_MS;
+    if (!_currentStreaming && prevStreamingRef.current) turnEnded();
     prevStreamingRef.current = _currentStreaming;
-  }, [_currentStreaming, dispatchScroll]);
+  }, [_currentStreaming, dispatchScroll, turnEnded]);
 
   // Auto-scroll during streaming: the last message content grows in-place
   // (no new items added), so Virtuoso's followOutput doesn't trigger.

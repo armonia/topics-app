@@ -16,11 +16,13 @@
  * Only for a reader at the bottom, only while a turn runs or has just ended:
  * anywhere else a list that gets shorter is the reader's own doing.
  */
-import { useMemo, useRef } from 'react';
+import { useCallback, useMemo, useRef, type RefObject } from 'react';
 import { BOTTOM_RELEASE_PX } from './scrollAuthority';
+import type { LiveFloor } from './transcriptDisclosure';
+import type { useDisclosureAnchor } from './useDisclosureAnchor';
 
 /** The end of a turn is still the turn: the live bubble lets go of its floor there. */
-export const TURN_END_GRACE_MS = 1_000;
+const TURN_END_GRACE_MS = 1_000;
 
 /** How many rows are remembered: the window that sent the message reads the history again at the end of the turn, and its last rows are drawn anew. */
 const REMEMBERED_ROWS = 6;
@@ -68,4 +70,34 @@ export function useSteadyTail(): SteadyTail {
     },
   };
   }, []);
+}
+
+/** What the transcript does with it: when the tail is held, and what the rows hear of it (`TranscriptDisclosureContext`). */
+export function useTurnTail({ steadyTail, disclosure, scrollerElRef, liveFloorRef, followsTurn }: {
+  steadyTail: SteadyTail;
+  disclosure: ReturnType<typeof useDisclosureAnchor>;
+  scrollerElRef: RefObject<HTMLElement | null>;
+  liveFloorRef: RefObject<LiveFloor | null>;
+  followsTurn: (settling: boolean) => boolean;
+}) {
+  /** Until when a turn that ended still counts as running. */
+  const graceUntilRef = useRef(0);
+  const turnEnded = useCallback(() => { graceUntilRef.current = Date.now() + TURN_END_GRACE_MS; }, []);
+  /** Puts back what came down while a turn runs, or has just ended. */
+  const settleTail = useCallback((el: HTMLElement) => {
+    steadyTail.settle(el, followsTurn(Date.now() < graceUntilRef.current) && !disclosure.holding(), disclosure.moveTo);
+  }, [steadyTail, disclosure, followsTurn]);
+  const transcript = useMemo(() => ({
+    ...disclosure,
+    keepsHeight: (floor: LiveFloor) => {
+      liveFloorRef.current = floor;
+      return () => { if (liveFloorRef.current === floor) liveFloorRef.current = null; };
+    },
+    turnSettling: () => {
+      turnEnded();
+      // In the task of the commit that let the floor go: a frame that reads the layout before the observers never sees the drop.
+      queueMicrotask(() => { if (scrollerElRef.current) settleTail(scrollerElRef.current); });
+    },
+  }), [disclosure, liveFloorRef, scrollerElRef, settleTail, turnEnded]);
+  return { settleTail, turnEnded, transcript };
 }
