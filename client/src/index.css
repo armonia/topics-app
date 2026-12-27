@@ -39,6 +39,11 @@
  * affordance touch → isTouch. */
 @custom-variant coarse (@media (any-pointer: coarse));
 
+/* `any-hover:`: something here can pass over without pressing, so there are keys
+   beside it too (a Mac, a PC, a tablet with its keyboard). For what only a
+   keyboard reads: the captions of the keys. */
+@custom-variant any-hover (@media (any-hover: hover));
+
 @utility scrollbar-hide {
   -ms-overflow-style: none;
   scrollbar-width: none;

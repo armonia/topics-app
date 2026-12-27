@@ -80,6 +80,7 @@ export function DoorSheetHeader({ title, actions, onClose, closeLabel }: {
           onClick={onClose}
           aria-label={closeLabel}
           data-testid="door-sheet-close"
+          data-dialog-close=""
           className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-md text-app-text-secondary hover:bg-app-hover hover:text-app-text"
         >
           <X size={20} aria-hidden="true" />
