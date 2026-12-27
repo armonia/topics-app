@@ -52,7 +52,7 @@ fn play(steps: &[Value]) -> Value {
     let answers = steps.iter().map(|step| {
         if let Ok(mut m) = current.lock() {
             m.now = step["now"].as_i64().unwrap_or(m.now);
-            m.pressure = Pressure { available_mem_gb: step["mem"].as_f64(), cpu_pct: step["cpu"].as_f64() };
+            m.pressure = Pressure { available_mem_gb: step["mem"].as_f64(), cpu_pct: step["cpu"].as_f64(), load_per_core: step["load"].as_f64() };
             m.dead = step["dead"].as_array().into_iter().flatten().filter_map(Value::as_i64).collect();
         }
         let id = step["id"].as_str();
