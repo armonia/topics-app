@@ -38,6 +38,7 @@ import { healthSentence } from '../System/healthSentence';
 import { healthTarget } from '../System/systemNav';
 import { openHealthTarget } from '../System/openHealthTarget';
 import { openTaskInApp } from '../../lib/openTaskLink';
+import { openChatSubject } from '../../lib/openSubject';
 import { WARNING_TEXT, DANGER_TEXT, SUCCESS_TEXT } from '../../lib/popoverStyles';
 import { STATUS_CHIP, STATUS_DOT } from '../../lib/statusVisual';
 import { useSharedNow } from '../../state/useSharedNow';
@@ -408,6 +409,9 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
     case 'needs-you': {
       // One row of the list `/api/needs-you`: a card, a registry entry or a chat, once.
       const r = entry.row;
+      const web = !!r.link && /^https?:\/\//.test(r.link) ? r.link : null;
+      // A chat has no card and no address of its own: without this its row was the one that opened nothing.
+      const inApp = r.taskId ? () => openTaskInApp({ taskId: r.taskId! }) : r.source === 'chat' ? () => openChatSubject(r.key, r.title) : null;
       return (
         <RowShell
           attrs={{ ...attrs, 'data-needs-you-source': r.source }}
@@ -418,8 +422,7 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
           at={r.since}
           full={r.title}
           verbs={[
-            r.taskId ? openVerb(() => openTaskInApp({ taskId: r.taskId! }))
-              : !!r.link && /^https?:\/\//.test(r.link) && { id: 'open', label: tr('bell.open'), icon: ExternalLink, run: () => openExternalOnce(r.link!) },
+            inApp ? openVerb(inApp) : !!web && { id: 'open', label: tr('bell.open'), icon: ExternalLink, run: () => openExternalOnce(web) },
           ]}
           second={(
             <>
@@ -432,10 +435,10 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
               <span className={`flex-shrink-0 px-1.25 rounded-xs font-semibold text-mini leading-4 ${STATUS_CHIP.wait}`} data-testid="bell-reason">{tr(`bell.reason.${r.reason}`)}</span>
             </>
           )}
-          actions={r.taskId ? (
-            <OpenButton onOpen={() => { onNavigate?.(); openTaskInApp({ taskId: r.taskId! }); }} target="task" label={tr('bell.open')} className={button.primary} />
-          ) : r.link && /^https?:\/\//.test(r.link) ? (
-            <a href={r.link} target="_blank" rel="noopener noreferrer" className={button.primary} data-testid="bell-open">{tr('bell.open')}</a>
+          actions={inApp ? (
+            <OpenButton onOpen={() => { onNavigate?.(); inApp(); }} target={r.taskId ? 'task' : 'chat'} label={tr('bell.open')} className={button.primary} />
+          ) : web ? (
+            <a href={web} target="_blank" rel="noopener noreferrer" className={button.primary} data-testid="bell-open">{tr('bell.open')}</a>
           ) : undefined}
         />
       );
