@@ -1,0 +1,255 @@
+/**
+ * With the Rust server on, a release runs the program of its own sources or is not switched
+ * on. `release.sh` and the launch block of `start-prod.sh` are the real ones; `gh`, the
+ * server and the program are stand-ins.
+ *
+ * @covers RUSTSRV-11
+ */
+import { Database } from "bun:sqlite";
+import { afterEach, describe, expect, test } from "bun:test";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
+import { gitEnv } from "../tests/setup/bun-test-preload";
+import { treeKey } from "./server-program";
+
+const SCRIPTS = import.meta.dir;
+const folders: string[] = [];
+const children: ReturnType<typeof Bun.spawn>[] = [];
+afterEach(() => {
+  for (const child of children.splice(0)) child.kill("SIGKILL");
+  for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
+});
+
+const put = (path: string, text: string, mode = 0o644) => {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, text);
+  chmodSync(path, mode);
+};
+
+/** Says its key when asked, else writes down that it ran, and on what. */
+const program = (key: string) => `#!/bin/bash
+if [ "$1" = --program ]; then echo '{"commit":"c","key":"${key}"}'; exit 0; fi
+echo "$0 $1" > "$TOPICS_HOME/ran"
+`;
+
+/** `runs.json` is what the workflow answers, `artifact-<run>` what a run left; every call is written down. */
+const GH = `#!/bin/bash
+cd "$FAKE_GH"; echo "$*" >> calls
+[ "$1" = api ] && exec cat runs.json
+if [ "$1 $2" = "run download" ] && [ -f "artifact-$3" ]; then
+  mkdir -p "$7/server-rs/target/release" && cp "artifact-$3" "$7/server-rs/target/release/topics-server-rs"
+  chmod a-x "$7/server-rs/target/release/topics-server-rs"; exit 0
+fi
+echo "no valid artifacts found to download" >&2; exit 1
+`;
+
+/** healthz answers for the old release until a restart is asked for, then for `current`. */
+const SERVER = `
+const { appendFileSync, readlinkSync } = require("node:fs"); const { basename } = require("node:path");
+const [dir, old] = process.argv.slice(1); let restarts = 0;
+const s = Bun.serve({ port: 0, fetch(req) {
+  if (req.method === "POST") { restarts++; appendFileSync(dir + "/restarts", "x"); return new Response("", { status: 202 }); }
+  return Response.json(restarts ? { pid: 111 + restarts, commit: basename(readlinkSync(dir + "/releases/current")) } : { pid: 111, commit: old });
+} });
+console.log(s.port);`;
+
+interface FakeRun { commit: string; status?: string; conclusion?: string | null; programKey?: string }
+
+/** A repository with two ready releases, `old` in service, and the Rust server on. */
+async function machine(change: "server-rs/main.rs" | "native/a.rs" | "server/db/migrations/2.sql" | "client/app.ts") {
+  const root = mkdtempSync(join(tmpdir(), "server-program-"));
+  folders.push(root);
+  const [repo, releases, home, ghDir] = ["repo", "releases", "home", "gh"].map((name) => join(root, name)) as [string, string, string, string];
+  for (const dir of [repo, releases, home, ghDir]) mkdirSync(dir);
+  const git = (...args: string[]) => {
+    const out = spawnSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8", env: gitEnv() });
+    if (out.status !== 0) throw new Error(out.stderr);
+    return out.stdout.trim();
+  };
+  const commit = (path: string) => {
+    put(join(repo, path), `${path} ${Math.random()}`);
+    git("add", "-A");
+    git("commit", "-qm", path);
+    return git("rev-parse", "HEAD");
+  };
+  git("init", "-q", "-b", "main");
+  for (const path of ["server-rs/lib.rs", "native/lib.rs", "server/db/migrations/1.sql"]) put(join(repo, path), path);
+  const old = commit("client/index.ts");
+  const next = commit(change);
+  for (const sha of [old, next]) {
+    git("worktree", "add", "-q", "--detach", join(releases, sha), sha);
+    put(join(releases, sha, ".release-ok"), "{}");
+  }
+  spawnSync("ln", ["-s", join(releases, old), join(releases, "current")]);
+  writeFileSync(join(home, "server-engine"), "rust\n");
+  put(join(root, "bin/gh"), GH, 0o755);
+  put(join(home, "daemon-state.json"), JSON.stringify({ token: "t" }));
+  const key = (sha: string) => treeKey(repo, sha);
+  const cached = (sha: string) => join(home, "server-rs", key(sha), "topics-server-rs");
+  put(cached(old), program(key(old)), 0o755);
+
+  const server = Bun.spawn([process.execPath, "-e", SERVER, root, old], { stdout: "pipe", stderr: "inherit" });
+  children.push(server);
+  const port = new TextDecoder().decode((await server.stdout.getReader().read()).value).trim();
+  const env: Record<string, string> = {
+    ...(process.env as Record<string, string>), PATH: `${join(root, "bin")}:${process.env.PATH}`, FAKE_GH: ghDir, TOPICS_HOME: home,
+    TOPICS_RELEASE_REPO: repo, TOPICS_RELEASES_DIR: releases, TOPICS_STATE_ROOT: repo, RELEASE_LOG: join(root, "release.log"), DATA_DIR: join(root, "data"),
+    TOPICS_DATA_DIR: join(root, "data"), TOPICS_RELEASE_DAEMON_STATE: join(home, "daemon-state.json"), TOPICS_RELEASE_URL: `http://127.0.0.1:${port}`,
+    RELEASE_BOOT_S: "10", RELEASE_MIRROR_WAIT_S: "0",
+  };
+  const runs = (list: FakeRun[]) => {
+    writeFileSync(join(ghDir, "runs.json"), JSON.stringify({ workflow_runs: list.map((run, i) => ({
+      id: i + 1, head_sha: run.commit, status: run.status ?? "completed", conclusion: run.conclusion === undefined ? "success" : run.conclusion })) }));
+    list.forEach((run, i) => put(join(ghDir, `artifact-${i + 1}`), program(run.programKey ?? key(run.commit))));
+  };
+  const read = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : "");
+  return {
+    root, repo, releases, home, old, next, env, git, commit, key, cached, runs,
+    release: (...args: string[]) => spawnSync("bash", [join(SCRIPTS, "release.sh"), ...args], { env, encoding: "utf8" }),
+    current: () => basename(readlinkSync(join(releases, "current"))),
+    log: () => read(join(root, "release.log")),
+    calls: () => read(join(ghDir, "calls")),
+    restarts: () => read(join(root, "restarts")),
+    ran: () => read(join(home, "ran")).trim(),
+  };
+}
+type Machine = Awaited<ReturnType<typeof machine>>;
+
+/** The launch block of the supervisor, as it is in the file, run once on the release in service. */
+function launch(m: Machine): string {
+  const supervisor = readFileSync(join(SCRIPTS, "start-prod.sh"), "utf8");
+  const start = supervisor.indexOf("  ENGINE=bun\n");
+  const end = supervisor.indexOf('  elif [ -n "${TOPICS_SERVER_BUN_OPTIONS:-}" ]; then', start);
+  expect(start).toBeGreaterThan(0);
+  expect(end).toBeGreaterThan(start);
+  const block = `while true; do\n${supervisor.slice(start, end)}  fi\n  wait; echo "ENGINE=$ENGINE"; break\ndone`;
+  mkdirSync(join(m.root, "data"), { recursive: true });
+  new Database(join(m.root, "data/topics.db")).run("CREATE TABLE IF NOT EXISTS t (id INTEGER)");
+  const env = { ...m.env, ENGINE_HOME: m.home, BUN: process.execPath, CODE_DIR: join(SCRIPTS, ".."), RUN_DIR: join(m.releases, m.current()) };
+  const out = spawnSync("bash", ["-c", `RUN_ENV=(X=1)\n${block}`], { env, encoding: "utf8" });
+  return out.stdout + out.stderr;
+}
+
+describe.skipIf(process.platform === "win32")("release.sh with the Rust server on", () => {
+  test("same key: the program of the release in service is used again, and CI is not asked", async () => {
+    const m = await machine("client/app.ts");
+    const done = m.release("switch", m.next);
+    expect(done.stdout).toContain(`live ${m.next}`);
+    expect(m.current()).toBe(m.next);
+    expect(m.calls()).toBe("");
+    expect(launch(m)).toContain("ENGINE=rust");
+    expect(m.ran()).toBe(`${m.cached(m.old)} ${join(m.releases, m.next)}/`);
+  });
+
+  for (const change of ["server-rs/main.rs", "native/a.rs", "server/db/migrations/2.sql"] as const) {
+    test(`new key (${change}), green run: its program is downloaded, kept and started`, async () => {
+      const m = await machine(change);
+      // A later commit with the same key was built, not the released one: that is enough.
+      const later = m.commit("client/later.ts");
+      m.runs([{ commit: m.old }, { commit: later }]);
+      expect(m.release("switch", m.next).stdout).toContain(`live ${m.next}`);
+      expect(m.calls()).toContain("run download 2 -n topics-server-rs-");
+      expect(m.calls()).not.toContain("run download 1 ");
+      launch(m);
+      expect(m.ran()).toStartWith(`${m.cached(m.next)} `);
+      // CI forgets the artifact after seven days, the cache does not.
+      m.runs([]);
+      expect(m.release("switch", m.next).status).toBe(0);
+    });
+  }
+
+  for (const [name, run, said] of [
+    ["still going", { status: "in_progress", conclusion: null }, "run 1 is in_progress"],
+    ["red", { conclusion: "failure" }, "run 1 ended failure"],
+    ["cancelled", { conclusion: "cancelled" }, "run 1 ended cancelled"],
+    ["never started", null, "no «Rust server» run has built it yet"],
+  ] as const) {
+    test(`new key, run ${name}: the release waits, the log says for what, the next round tries again`, async () => {
+      const m = await machine("server-rs/main.rs");
+      m.runs(run ? [{ commit: m.next, ...run }] : []);
+      expect(m.release("switch", m.next).status).toBe(5);
+      expect(m.current()).toBe(m.old);
+      expect(m.restarts()).toBe("");
+      expect(m.log()).toContain("WAITING");
+      expect(m.log()).toContain(said);
+      m.runs([{ commit: m.next }]);
+      expect(m.release("switch", m.next).stdout).toContain(`live ${m.next}`);
+      expect(m.current()).toBe(m.next);
+    });
+  }
+
+  test("an artifact built from other sources, or gone, is not kept", async () => {
+    const m = await machine("native/a.rs");
+    m.runs([{ commit: m.next, programKey: "f".repeat(40) }]);
+    expect(m.release("switch", m.next).status).toBe(5);
+    expect(m.log()).toContain("built for key ffffffffff");
+    expect(existsSync(m.cached(m.next))).toBe(false);
+    rmSync(join(m.root, "gh/artifact-1"));
+    expect(m.release("switch", m.next).status).toBe(5);
+    expect(m.log()).toContain("no valid artifacts found to download");
+  });
+
+  test("only pushes are read, never what a pull request built", async () => {
+    const m = await machine("native/a.rs");
+    m.runs([]);
+    m.release("switch", m.next);
+    expect(m.calls()).toContain("/server-rs.yml/runs?event=push&");
+  });
+
+  test("prune keeps the program of every release folder and of the release a live program runs", async () => {
+    const m = await machine("native/a.rs");
+    const orphan = "e".repeat(40);
+    put(join(m.home, "server-rs", orphan, "topics-server-rs"), "x", 0o755);
+    m.runs([{ commit: m.next }]);
+    expect(m.release("switch", m.next).status).toBe(0);
+    expect([m.old, m.next].map((sha) => existsSync(m.cached(sha)))).toEqual([true, true]);
+    expect(existsSync(join(m.home, "server-rs", orphan))).toBe(false);
+    // The server still runs `old`, named by the argument the supervisor gives it.
+    rmSync(join(m.releases, "previous"));
+    const live = Bun.spawn(["bash", "-c", "sleep 30; true", "topics-server-rs", `${join(m.releases, m.old)}/`]);
+    children.push(live);
+    await Bun.sleep(300);
+    m.release("prune", "0");
+    expect(existsSync(join(m.releases, m.old))).toBe(true);
+    expect(existsSync(m.cached(m.old))).toBe(true);
+    live.kill("SIGKILL");
+    await live.exited;
+    m.release("prune", "0");
+    expect(existsSync(join(m.releases, m.old))).toBe(false);
+    expect(existsSync(m.cached(m.old))).toBe(false);
+  });
+});
+
+describe.skipIf(process.platform === "win32")("the supervisor", () => {
+  test("refuses a program of another key and starts Bun", async () => {
+    const m = await machine("server-rs/main.rs");
+    put(m.cached(m.old), program("f".repeat(40)), 0o755);
+    expect(launch(m)).toContain("ENGINE=bun");
+    expect(m.ran()).toBe("");
+    expect(existsSync(join(m.home, "server-engine"))).toBe(false);
+    expect(readFileSync(join(m.home, "server-engine-verdict.json"), "utf8")).toContain(`the Rust program was built for key ffffffffff, the release needs ${m.key(m.old).slice(0, 10)}`);
+  });
+
+  test("starts Bun on a release whose program is not here, whatever other programs are", async () => {
+    const m = await machine("server-rs/main.rs");
+    spawnSync("ln", ["-sfn", join(m.releases, m.next), join(m.releases, "current")]);
+    expect(launch(m)).toContain("ENGINE=bun");
+    expect(m.ran()).toBe("");
+  });
+});
+
+test.skipIf(process.platform === "win32")("Rust off: a release with a new key goes live as before, and nothing asks for a program", async () => {
+  const m = await machine("server-rs/main.rs");
+  rmSync(join(m.home, "server-engine"));
+  m.runs([{ commit: m.next, conclusion: "failure" }]);
+  const done = m.release("switch", m.next);
+  expect(done.status).toBe(0);
+  expect(done.stdout).toContain(`live ${m.next}`);
+  expect(m.restarts()).toBe("x");
+  expect(m.calls()).toBe("");
+  expect(m.log()).not.toContain("WAITING");
+  expect(existsSync(m.cached(m.old))).toBe(true);
+  expect(launch(m)).toContain("ENGINE=bun");
+});

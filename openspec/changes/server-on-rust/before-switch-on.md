@@ -8,10 +8,9 @@ Raccolto dalle consegne delle card. Una riga esce solo con la prova accanto.
 
 Riletto il 27/12 sull'albero che unisce tutti i rami: qui c'è solo ciò che nessuno ha portato.
 
-1. **Rilasci a server Rust acceso.** `release.sh` non compila il binario: il supervisore
-   avvia quello di `~/.topics/server-rs`, fermo alla versione dell'accensione. Un rilascio
-   dopo porta codice che non gira (e `healthz` dichiara lo stesso il commit della release),
-   o una migrazione che fa rifiutare l'avvio e torna Bun. Il rilascio verso la cartella di
+1. **Rilasci a server Rust acceso**: resta solo ciò che segue (il programma per release è chiuso,
+   sotto). Serve una corsa «Rust server» **verde**: il 27/12 su `topics/rust-port` non ce n'è una, e
+   finché manca una release con chiave nuova resta in attesa. Il rilascio verso la cartella di
    produzione delle impostazioni (`releaseToProduction`, senza release mode) in Rust è
    solo una riga di log.
 2. **Gesti non collegati, senza condizione** (`server-app/src/wire`): la pulizia del worktree
@@ -34,6 +33,7 @@ Riletto il 27/12 sull'albero che unisce tutti i rami: qui c'è solo ciò che nes
 
 ### Chiusi
 
+- Chiuso il 27/12: **il programma Rust di ogni release** (RUSTSRV-11, `switch-on.md` riga 2). Prova: `bun test ./scripts/server-program.test.ts`, con `gh`, server e programma finti e `release.sh` vero. Nello stesso giro: `server-rs/Cargo.lock` era vecchio e ogni corsa cadeva su `--locked` (`52046943137`). Non provati: il Mac e un artefatto vero.
 - Chiuso il 27/12: **lavori programmati avviati senza la firma** (PERMPOL-08). Rust rilegge il giudizio a ogni avvio, tiene la chat del lavoro a quella politica, scrive sulla corsa l'azione con cui è partita, e le rotte seguono Bun: la persona vale come per le sue impostazioni (senza chiave registrata, l'app parla per lei), la firma che l'app deve rifare, il lavoro spento dalla persona, quello di un agente che la aspetta. Prova: `wire::metering::schedule::unsigned` (`server-app`, l'impronta è quella scritta da Bun), `the_door_of_a_job_holds_what_is_the_persons` e `parity_schedule.test.ts` 28 su 28 (erano 12: il banco di prova non applicava due migrazioni).
 - Chiuso il 27/12: **un lavoro scaduto non parte due volte** nel passaggio. Prova: `a_due_time_the_other_server_wrote_down_is_not_run_again` e `an_old_backlog_runs_once` (`server-metering`), rossi con una chiave che non è la scadenza.
 - Chiuso il 27/12: **sessioni CLI ferme** lasciate accese dopo un riavvio quando il broker alla prima domanda non sapeva rispondere. Prova: `an_idle_cli_session_is_ended_after_a_restart`, rosso 3 volte su 10 senza i nuovi tentativi.

@@ -109,7 +109,7 @@ Off by default: `scripts/start-prod.sh` runs `bun server.ts` until told otherwis
 
 | command | what it does |
 | --- | --- |
-| `bun run server:rust` | builds the binary (or takes `TOPICS_RUST_FRONT_BIN`), waits for the turns in flight, restarts on the Rust server without Bun and waits for the health verdict |
+| `bun run server:rust` | takes the program of the release in service from CI (or `TOPICS_RUST_FRONT_BIN`, refused when built from other sources; only a checkout without releases compiles), waits for the turns in flight, restarts on the Rust server without Bun and waits for the health verdict |
 | `bun run server:bun [--now]` | back to Bun once the turns in flight have finished; `--now`, or a server that does not answer, cuts them |
 | `bun run server:engine` | what is selected, what is running, the last verdict |
 
@@ -121,6 +121,16 @@ routes not ported in the first hour, 956 MB or 37% of a core for 30 minutes, a
 failed `integrity_check`, or two unasked exits in an hour bring Bun back. The database is copied to `~/.topics/backups/before-rust.db`
 before the first Rust start of each switch. Going back does not restore it: what was written on
 Rust stays.
+
+Each release runs the program of its own sources (`scripts/server-program.ts`,
+RUSTSRV-11). The key is one hash over the git trees `native/`, `server-rs/` and
+`server/db/migrations` (`scripts/server-program-key.sh`); CI stamps it in the build
+and `topics-server-rs --program` says it. While Rust is on, `release.sh` takes the
+program from the green «Rust server» run of the same key and keeps it in
+`~/.topics/server-rs/<key>/`; until there is one the release waits (exit 5, the
+reason in `release.log`). The supervisor starts no program of another key: it goes
+back to Bun. `healthz` says the release (`commit`) and what was compiled
+(`programCommit`): same key, not always the same commit.
 
 Once, before the first switch: restart the supervisor, so that the running bash
 is the one that reads the switch (`launchctl kickstart -k
