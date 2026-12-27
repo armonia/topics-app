@@ -20,6 +20,7 @@
  * between a mistake and an incident.
  */
 
+import { freezeWhy } from "../../../shared/freeze-cause";
 import { BASH_DESCRIPTION, BASH_TIMEOUT_HINT, BASH_TIMEOUT_PROPERTY, DEFAULT_BASH_TIMEOUT_MS, resolveBashTimeoutMs } from "./bash-timeout";
 import { readFileSync, writeFileSync, existsSync, statSync, mkdirSync } from "fs";
 import { resolve, relative, isAbsolute, dirname } from "path";
@@ -570,8 +571,8 @@ async function runCommand(
           timer = undefined;
           leftMs = Math.max(0, leftMs - (Date.now() - armedAt));
         },
-        onThaw: (frozenMs) => {
-          collected.append(`\n[fermo ${Math.round(frozenMs / 1000)} s: Topics lo ha congelato con il Mac in swap, poi e' ripreso]`);
+        onThaw: (frozenMs, cause) => {
+          collected.append(`\n[fermo ${Math.round(frozenMs / 1000)} s: Topics lo ha congelato ${freezeWhy(cause)}, poi e' ripreso]`);
           arm(leftMs);
         },
       })

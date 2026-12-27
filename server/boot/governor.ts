@@ -86,12 +86,12 @@ export function bootGovernor(scope: AfterListen) {
         governorFrozenAt.set(root.pid, Date.now());
         nativeCommandByPid(root.pid)?.onFreeze();
       },
-      onThaw: () => {
+      onThaw: (cause) => {
         if (root.taskId) taskDispatcher.releaseWork(root.taskId, `cpu:${root.pid}`);
         if (root.kind !== "native") return;
         const at = governorFrozenAt.get(root.pid);
         governorFrozenAt.delete(root.pid);
-        nativeCommandByPid(root.pid)?.onThaw(at === undefined ? 0 : Date.now() - at);
+        nativeCommandByPid(root.pid)?.onThaw(at === undefined ? 0 : Date.now() - at, cause);
       },
     }));
   }
@@ -154,7 +154,7 @@ export function bootGovernor(scope: AfterListen) {
     resume: async (run) => {
       await signalProcessTree(run.pid, "SIGCONT");
       swapFreezeLedger.release(`heat:${run.id}`);
-      run.onThaw?.();
+      run.onThaw?.("heat");
     },
   });
 
@@ -277,7 +277,7 @@ export function bootGovernor(scope: AfterListen) {
     },
     onThawTree: (root, frozenMs) => {
       if (root.taskId) taskDispatcher.releaseWork(root.taskId, `swap:${root.pid}`);
-      if (root.kind === "native") { try { nativeCommandByPid(root.pid)?.onThaw(frozenMs); } catch { /* it resumes anyway */ } return; }
+      if (root.kind === "native") { try { nativeCommandByPid(root.pid)?.onThaw(frozenMs, "swap"); } catch { /* it resumes anyway */ } return; }
       const path = frozenShellOutputs.get(root.pid);
       frozenShellOutputs.delete(root.pid);
       if (path) appendFrozenNote(path, frozenMs);
