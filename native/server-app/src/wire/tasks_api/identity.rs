@@ -4,6 +4,7 @@
 
 use serde_json::{json, Value};
 use topics_server_chat::checks::global_orchestrator_session as orchestrator;
+use topics_server_shared::server::message_route::party_for_guest;
 use topics_server_shared::server::{abort_cause, person_signature};
 use topics_server_tasks_api::{Answer, PortError};
 
@@ -36,6 +37,19 @@ fn people(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
         "level_for" => {
             let principals = grants::principals_of(arg(args, 0));
             store::read(env, |db| grants::level_for_task(db, &principals, text(args, 1))).map(|level| json!(level))
+        }
+        "comments_for_guest" => {
+            let principals = grants::principals_of(arg(args, 0));
+            let mut comments = arg(args, 1).clone();
+            store::read(env, |db| {
+                let shared = |kind: &str, id: &str| grants::has_grant(db, &principals, kind, id).unwrap_or(false);
+                for comment in comments.as_array_mut().into_iter().flatten() {
+                    if let Some(sender) = comment.get_mut("sender") {
+                        *sender = party_for_guest(sender, &shared);
+                    }
+                }
+                Ok(comments)
+            })
         }
         "meets_level" => Ok(json!(grants::meets_level(text(args, 0), text(args, 1)))),
         "live_agent_start_capability" => live_capability(env, args),
