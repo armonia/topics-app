@@ -1,0 +1,54 @@
+[
+  {
+    "component": "client/src/components/ClipPlayer.tsx",
+    "widths": {
+      "375": "chat-clip-375.jpg",
+      "768": "chat-clip-768.jpg",
+      "1440": "chat-clip-1440.jpg",
+      "3440": "chat-clip-3440.jpg"
+    },
+    "reference": "before-after.jpg"
+  },
+  {
+    "component": "client/src/components/Board/PreviewMedia.tsx",
+    "widths": {
+      "375": "card-clip-375.jpg",
+      "768": "card-clip-768.jpg",
+      "1440": "card-clip-1440.jpg",
+      "3440": "card-clip-3440.jpg"
+    },
+    "reference": "before-after.jpg"
+  },
+  {
+    "component": "client/src/components/Board/TaskComments.tsx",
+    "widths": {
+      "375": "viewer-clip-375.jpg",
+      "768": "viewer-clip-768.jpg",
+      "1440": "viewer-clip-1440.jpg",
+      "3440": "viewer-clip-3440.jpg"
+    },
+    "reference": "before-after.jpg"
+  },
+  {
+    "component": "client/src/components/Browser/PhonePageHost.tsx",
+    "widths": {
+      "375": "phone-page-375.jpg",
+      "768": "phone-page-768.jpg",
+      "1440": "phone-page-1440.jpg",
+      "3440": "phone-page-3440.jpg"
+    },
+    "reference": "before-after.jpg",
+    "note": "The full screen opens under 768 px only: opened at 375, then the window is widened, as a phone turned on its side."
+  },
+  {
+    "component": "client/src/components/Browser/PhonePageView.tsx",
+    "widths": {
+      "375": "phone-page-375.jpg",
+      "768": "phone-page-768.jpg",
+      "1440": "phone-page-1440.jpg",
+      "3440": "phone-page-3440.jpg"
+    },
+    "reference": "before-after.jpg",
+    "note": "The full screen opens under 768 px only: opened at 375, then the window is widened, as a phone turned on its side."
+  }
+]

@@ -18,7 +18,7 @@
  * `load()` a smontare il media player. Solo dopo ha senso revocare il blob,
  * altrimenti si revoca un URL che l'elemento sta ancora tenendo.
  */
-export function releaseAudio(el: HTMLAudioElement | null): void {
+export function releaseAudio(el: HTMLMediaElement | null): void {
   if (!el) return;
   try {
     const src = el.src;
