@@ -57,13 +57,37 @@ impl Machine for System {
     }
 
     fn pressure(&mut self) -> Pressure {
+        // `heavy-slot-default.ts`: a test on a loaded machine measures the queue, not the load.
+        if std::env::var("TOPICS_HEAVY_SLOT_PRESSURE").is_ok_and(|v| v == "off") {
+            return Pressure::default();
+        }
         let ticks = platform::cpu_ticks();
-        Pressure { available_mem_gb: platform::available_mem_bytes().map(|b| b as f64 / 1e9), cpu_pct: self.cpu.sample(ticks, now_ms()) }
+        Pressure {
+            load_per_core: load1().filter(|load| *load > 0.0).map(|load| load / cores() as f64),
+            available_mem_gb: platform::available_mem_bytes().map(|b| b as f64 / 1e9),
+            cpu_pct: self.cpu.sample(ticks, now_ms()),
+        }
     }
 
     fn alive(&self, pid: i64) -> bool {
         platform::pid_alive(pid)
     }
+}
+
+pub fn cores() -> usize {
+    std::thread::available_parallelism().map_or(1, |n| n.get())
+}
+
+/// The load of the last minute; Windows has none.
+fn load1() -> Option<f64> {
+    #[cfg(unix)]
+    {
+        let mut load = [0f64; 1];
+        // SAFETY: the buffer holds the one figure asked for.
+        (unsafe { libc::getloadavg(load.as_mut_ptr(), 1) } == 1).then_some(load[0])
+    }
+    #[cfg(not(unix))]
+    None
 }
 
 #[cfg(unix)]

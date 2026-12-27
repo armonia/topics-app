@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use rusqlite::Connection;
 use serde_json::Value;
 
-use crate::heavy_slot::{Answer, Broker, Machine};
+use crate::heavy_slot::{slots_for, Answer, Broker, Machine};
 use crate::js::object;
 use crate::usage::{self, Filter};
 use crate::{engine_log, mail_rules, pressure, quota, time, topics_check, Env};
@@ -119,7 +119,7 @@ impl Default for State {
 
 impl<M: Machine> State<M> {
     pub fn new(machine: M) -> Self {
-        State { heavy: Mutex::new(Broker::new(machine)), usage_rows: Mutex::new(Vec::new()) }
+        State { heavy: Mutex::new(Broker::new(machine, slots_for(pressure::cores()))), usage_rows: Mutex::new(Vec::new()) }
     }
 
     fn broker(&self) -> std::sync::MutexGuard<'_, Broker<M>> {
