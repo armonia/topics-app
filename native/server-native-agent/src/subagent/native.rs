@@ -142,6 +142,11 @@ struct State {
     /// Children the boot is adopting.
     adopting: HashSet<String>,
     cap_hits: HashMap<String, String>,
+    /// The spend watch of a turn the chat opened by itself (a wake, a resume):
+    /// a driven one has its own in [`Driven`].
+    turn_watches: HashMap<String, AbortHandle>,
+    /// Children whose task waits its place under the machine ceiling.
+    in_line: HashSet<String>,
     removed_engine_turns: HashSet<String>,
     wait_watches: HashMap<String, AbortHandle>,
     wait_news_at: HashMap<String, i64>,
@@ -163,6 +168,12 @@ impl State {
 
     fn close_open(&mut self, id: &str) {
         self.open.retain(|(k, _)| k != id);
+    }
+
+    fn stop_turn_watch(&mut self, id: &str) {
+        if let Some(watch) = self.turn_watches.remove(id) {
+            watch.abort();
+        }
     }
 }
 
@@ -219,6 +230,7 @@ impl Drop for Driven {
         let mut state = self.subagents.state();
         state.driving.remove(&self.id);
         state.driven_keys.remove(&self.id);
+        state.in_line.remove(&self.id);
         state.started_keys.remove(&self.key);
     }
 }
@@ -698,6 +710,10 @@ impl NativeSubagents {
             state.driving.insert(id.to_string());
             state.driven_keys.insert(id.to_string(), key.clone());
             state.stop_turns.remove(id);
+            // Sent again after a restart, it may wait for a busy chat.
+            if restarted {
+                state.in_line.insert(id.to_string());
+            }
         }
         self.store().set_state(id, "running");
         // Until the chat opens the turn: a restart sends it again.
@@ -1154,6 +1170,13 @@ impl NativeSubagents {
 
     // ── Turn events ─────────────────────────────────────────────────────────
 
+    /// The host holds the task just sent until the machine has a place for it.
+    pub fn task_in_line(&self, session_key: &str) {
+        if let Some(row) = self.store().by_session_key(session_key) {
+            self.state().in_line.insert(row.id);
+        }
+    }
+
     /// A turn opened on a chat (`key` is the send's own, `by_person` a message a
     /// person typed). On a stopped child only a person reopens it.
     pub fn on_turn_start(&self, session_key: &str, turn_id: &str, by_person: bool, key: Option<&str>) -> Result<(), HostError> {
@@ -1162,7 +1185,12 @@ impl NativeSubagents {
         let driven = {
             let mut state = self.state();
             let driven = state.driving.contains(&row.id) && key.is_some() && state.driven_keys.get(&row.id).map(String::as_str) == key;
+            // The task is still in line: whatever else opens on the chat is not its turn.
+            if !driven && state.in_line.contains(&row.id) {
+                return Ok(());
+            }
             if let (true, Some(key)) = (driven, key) {
+                state.in_line.remove(&row.id);
                 state.started_keys.insert(key.to_string());
                 self.store().set_queued_prompt(&row.id, None);
             }
@@ -1170,6 +1198,14 @@ impl NativeSubagents {
             driven
         };
         self.store().record_turn_started(&row.id, turn_id);
+        self.state().stop_turn_watch(&row.id);
+        // The ceiling holds mid-turn for the turns nobody drives too. A person's own message is theirs to spend.
+        if !driven && !by_person && row.state != "stopped" {
+            let watch = self.watch_spend(&row.id);
+            let mut state = self.state();
+            state.cap_hits.remove(&row.id);
+            state.turn_watches.insert(row.id.clone(), watch);
+        }
         if row.state == "stopped" {
             let mut state = self.state();
             // A driven turn a Stop reached before the route opened it.
@@ -1209,6 +1245,7 @@ impl NativeSubagents {
         }
         let end = {
             let mut state = self.state();
+            state.stop_turn_watch(&row.id);
             // The engine was removed under it: no resume comes.
             let engine_gone = state.removed_engine_turns.remove(&row.id) && info.cause == Some(StopCause::ServerShutdown);
             if info.cause == Some(StopCause::ServerShutdown) && !engine_gone {
@@ -1418,6 +1455,10 @@ impl NativeSubagents {
         for (_, timer) in state.wait_watches.drain() {
             timer.abort();
         }
+        for (_, watch) in state.turn_watches.drain() {
+            watch.abort();
+        }
+        state.in_line.clear();
         *state = State::default();
     }
 }

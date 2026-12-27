@@ -2,9 +2,8 @@
 //! that run on this engine, over the public doors of the chat, the chat rows,
 //! the shell commands and the usage ledger.
 //!
-//! The chat wiring announces the end of a turn (`TurnEnded`) and not its start:
-//! the start of a turn DRIVEN here is told by `send_turn`, when the route opens
-//! the stream. A turn a person types in a child chat is not followed.
+//! The chat wiring announces the end of a turn (`TurnEnded`); its start is told
+//! by the chat route itself (`record_turn_start`).
 
 use std::sync::{Arc, Weak};
 use std::time::Duration;
@@ -89,12 +88,6 @@ impl Host {
         let app = self.app().ok_or_else(closing)?;
         let db = app.ctx.db.clone();
         self.wait(db.write(move |c| change(c))).map_err(|e| host_error(e.to_string()))
-    }
-
-    /// The id of the user row the route wrote for a send.
-    fn user_row(&self, session_key: &str, client_message_id: &str) -> Option<String> {
-        let query = "SELECT id FROM messages WHERE session_key = ? AND client_message_id = ? LIMIT 1";
-        self.read(|c| c.query_row(query, params![session_key, client_message_id], |r| r.get(0))).ok()
     }
 
     fn topic_id(topic: &Topic) -> Result<&str, HostError> {
@@ -238,11 +231,13 @@ impl Host {
         let (key, id, sender) = (session_key.to_owned(), client_message_id.to_owned(), sender.cloned());
         let body = json!({ "sessionKey": key, "messages": [{ "role": "user", "content": text }], "clientMessageId": id }).to_string();
         let place = self.app().and_then(|app| tokio::task::block_in_place(|| place_in_line(&app, &key)));
+        if let (true, Some(natives)) = (place.is_some(), self.app().and_then(|app| app.services.find::<NativeSubagents>())) {
+            natives.task_in_line(&key);
+        }
         Box::pin(async move {
             let app = host.app().ok_or("the server is closing")?;
             let response = send_in_line(&app, &key, body, retry_busy, place, sender).await?;
             let status: StatusCode = response.status();
-            let streaming = response.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("text/event-stream"));
             let mut body = response.into_body();
             if !status.is_success() {
                 let mut said = Vec::new();
@@ -251,23 +246,6 @@ impl Host {
                 }
                 let error = serde_json::from_slice::<Value>(&said).ok().and_then(|v| v["error"].as_str().map(str::to_owned));
                 return Ok(Some(RouteResponse { status: status.as_u16(), error, stream: None }));
-            }
-            // An event stream is a turn the route opened; a chat command answers with none.
-            if streaming {
-                if let Some(natives) = app.services.find::<NativeSubagents>() {
-                    let (turn_key, reader) = (id.clone(), host.clone());
-                    let started = tokio::task::spawn_blocking(move || {
-                        // The end names the turn by the user row it answers.
-                        let row = reader.user_row(&key, &turn_key);
-                        natives.on_turn_start(&key, row.as_deref().unwrap_or(&turn_key), false, Some(&turn_key))
-                    })
-                    .await;
-                    match started {
-                        Ok(Ok(())) => {}
-                        Ok(Err(error)) => eprintln!("[subagent-native] the start of a turn was not recorded: {error}"),
-                        Err(error) => eprintln!("[subagent-native] the start of a turn was not recorded: {error}"),
-                    }
-                }
             }
             let stream: PortFuture<Result<(), String>> = Box::pin(drain(body));
             Ok(Some(RouteResponse { status: status.as_u16(), error: None, stream: Some(stream) }))
@@ -535,6 +513,41 @@ mod archive_tests {
         let caps = SpendCaps { unit: Some(CapUnit::Pct), child: 0.001, chain: 0.0, parent: None };
         let verdict = tokio::task::spawn_blocking(move || spend.verdict("s", Some(caps))).await.expect("thread").expect("verdict");
         assert!(verdict.over && verdict.detail.contains("% of the week"), "{}", verdict.detail);
+    }
+
+    /// A wake or the boot's resume opens a child's turn on the chat route, with
+    /// nobody here sending it: the module hears of it all the same, which is
+    /// what arms the spend ceiling on it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_turn_the_chat_opens_by_itself_reaches_the_module() {
+        let app = crate::wire::nodes::test_app("subagent-woken");
+        // An endpoint that refuses the connection: the route takes the turn, which then fails.
+        let mut config = topics_server_providers::registry::config::ProviderConfig::new("openai-compatible");
+        config.0.insert("endpoint".into(), json!({ "id": "none", "label": "none", "baseUrl": "http://127.0.0.1:9/v1", "kind": "openai-compatible" }));
+        let registry = app.services.get::<Registry>();
+        let provider = registry.register(&config).expect("provider");
+        registry.set_default(provider.name()).expect("default");
+        app.ctx
+            .db
+            .write(|db| {
+                db.execute_batch(
+                    "INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES ('c','c','c','topic:c','x','x');
+                     INSERT INTO subagents (id, parent_session_key, name, cwd, state, runtime, session_key, created_at) VALUES ('a','mother','a','/tmp','running','topics','topic:c','x');",
+                )
+            })
+            .await
+            .expect("rows");
+        start(&app);
+        let body = json!({ "sessionKey": "topic:c", "messages": [{ "role": "user", "content": "go on" }] }).to_string();
+        let response = crate::wire::chat::route::post(&app, "/api/chat", body).await.expect("route");
+        let _ = drain(response.into_body()).await;
+        let opened = app
+            .ctx
+            .db
+            .read(|c| c.query_row("SELECT COUNT(*) FROM subagent_started_turns t JOIN messages m ON m.id = t.turn_id WHERE t.subagent_id = 'a'", [], |r| r.get::<_, i64>(0)))
+            .await
+            .expect("read");
+        assert_eq!(opened, 1);
     }
 
     /// A child that is over leaves through the archive of the system

@@ -29,6 +29,7 @@ use topics_server_db::SystemEnv;
 use topics_server_metering::money::api::TurnUsage;
 use topics_server_metering::money::pricing;
 use topics_server_prompt::{EndStreamOpts, Message};
+use topics_server_native_agent::subagent::NativeSubagents;
 use topics_server_providers::{AbortReason, Capability, StopCause};
 use topics_server_shared::server::provider_hold::{HoldRequest, ProviderHolds};
 use topics_server_shared::server::{abort_cause, cancelled_notice};
@@ -742,8 +743,13 @@ impl StreamPorts for Ports {
         end
     }
 
-    fn record_turn_start(&self, _session_key: &str, _turn_id: &str, _by_person: bool, _key: &Value) {
-        skipped("server-chat::turn starts");
+    /// Heard by the sub-agents (`onTurnStart`): a wake or a resume of a child
+    /// has nobody else to announce it.
+    fn record_turn_start(&self, session_key: &str, turn_id: &str, by_person: bool, key: &Value) {
+        let Some(natives) = self.app.services.find::<NativeSubagents>() else { return skipped("server-native-agent::NativeSubagents") };
+        if let Err(error) = natives.on_turn_start(session_key, turn_id, by_person, key.as_str()) {
+            eprintln!("[subagent-native] the start of a turn was not recorded: {error}");
+        }
     }
 
     fn record_turn_end(&self, session_key: &str, info: Value) {

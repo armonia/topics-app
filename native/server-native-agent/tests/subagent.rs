@@ -483,3 +483,85 @@ async fn the_sentence_of_a_currency_ceiling_never_speaks_of_money() {
     r.fake.store.exec("UPDATE messages SET usage_prompt_tokens = 0", &[]);
     assert_eq!(said(), format!("{head}{tail}"));
 }
+
+/// A child a restart left running, whose chat opens its turn by itself: a wake
+/// or the boot's resume, driven by nobody here.
+fn resumed_child(r: &Rig, cents: f64, by_person: bool) {
+    lock(&r.env).insert("TOPICS_SUBAGENT_CAP_USD".into(), "0.5".into());
+    add_child(r, "woken", "topic:woken", "topic:parent-chat", "running");
+    add_message(r, "topic:woken", cents, 0);
+    lock(&r.fake.world).busy.insert("topic:woken".into());
+    r.subagents.on_turn_start("topic:woken", "resumed", by_person, None).unwrap();
+}
+
+fn end_turn(r: &Rig, key: &str) {
+    lock(&r.fake.world).busy.remove(key);
+    r.subagents.on_turn_end(key, &TurnEndInfo { end: TurnEnd::EndTurn, cause: None, detail: None, turn_id: Some("resumed".into()) });
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_resumed_child_past_its_ceiling_is_stopped_within_a_tick() {
+    let (_d, r) = setup(Timings { spend_watch_ms: Some(1_000), ..Timings::default() });
+    resumed_child(&r, 300.0, false);
+    settle(999).await;
+    assert!(lock(&r.fake.world).aborts.is_empty());
+    settle(2).await;
+    assert_eq!(lock(&r.fake.world).aborts, ["topic:woken"]);
+    assert_eq!(state_of(&r, "woken"), "stopped");
+    r.subagents.on_turn_end("topic:woken", &TurnEndInfo { end: TurnEnd::Cancelled, cause: Some(StopCause::User), detail: None, turn_id: Some("resumed".into()) });
+    lock(&r.fake.world).busy.remove("topic:woken");
+    settle(60_000).await;
+    let n = notices(&r);
+    assert_eq!((n.len(), n[0]["outcome"]["status"].as_str()), (1, Some("failed")));
+    assert!(n[0]["outcome"]["reason"]["detail"].as_str().unwrap().contains("sub-agent ceiling per sub-agent"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_resumed_child_under_its_ceiling_or_typed_by_a_person_is_left_alone() {
+    for (cents, by_person) in [(10.0, false), (300.0, true)] {
+        let (_d, r) = setup(Timings { spend_watch_ms: Some(20), ..Timings::default() });
+        resumed_child(&r, cents, by_person);
+        settle(2_000).await;
+        assert!(lock(&r.fake.world).aborts.is_empty(), "{cents} {by_person}");
+        assert_eq!(state_of(&r, "woken"), "running");
+    }
+}
+
+/// One watch per turn: a start told twice leaves none behind after the end.
+#[tokio::test(start_paused = true)]
+async fn the_watch_of_a_resumed_turn_ends_with_it() {
+    for cause in [None, Some(StopCause::ServerShutdown)] {
+        let (_d, r) = setup(Timings { spend_watch_ms: Some(1_000), ..Timings::default() });
+        resumed_child(&r, 10.0, false);
+        r.subagents.on_turn_start("topic:woken", "resumed", false, None).unwrap();
+        r.subagents.on_turn_end("topic:woken", &TurnEndInfo { end: TurnEnd::Cancelled, cause, detail: None, turn_id: Some("resumed".into()) });
+        add_message(&r, "topic:woken", 300.0, 0);
+        settle(10_000).await;
+        assert!(lock(&r.fake.world).aborts.is_empty(), "{cause:?}");
+    }
+    let (_d, r) = setup(Timings { spend_watch_ms: Some(1_000), ..Timings::default() });
+    resumed_child(&r, 10.0, false);
+    end_turn(&r, "topic:woken");
+    add_message(&r, "topic:woken", 300.0, 0);
+    lock(&r.fake.world).busy.insert("topic:woken".into());
+    settle(10_000).await;
+    assert!(lock(&r.fake.world).aborts.is_empty());
+}
+
+/// `taskInLine`: while a task waits its place, whatever else opens on the chat
+/// is not its turn, and reports nothing.
+#[tokio::test(start_paused = true)]
+async fn a_turn_opened_while_the_task_is_in_line_is_not_the_childs() {
+    let (_d, r) = setup(Timings::default());
+    lock(&r.fake.world).route.mode = "queued".into();
+    add_child(&r, "q", "topic:queued", "topic:parent-chat", "running");
+    r.fake.store.set_queued_prompt("q", Some("do the thing"));
+    let subagents = r.subagents.clone();
+    tokio::spawn(async move { subagents.adopt_native_children_at_boot(Some(0), Some(1)).await });
+    settle(50).await;
+    r.subagents.on_turn_start("topic:queued", "typed", true, None).unwrap();
+    r.subagents.on_turn_end("topic:queued", &TurnEndInfo { end: TurnEnd::EndTurn, cause: None, detail: None, turn_id: Some("typed".into()) });
+    settle(2_000).await;
+    assert!(notices(&r).is_empty(), "{:?}", notices(&r));
+    assert_eq!(r.fake.store.queued_prompt("q").as_deref(), Some("do the thing"));
+}
