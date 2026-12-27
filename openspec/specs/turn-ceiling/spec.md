@@ -8,7 +8,7 @@ One machine-wide limit on what works together on the computer: chats and cards c
 
 ### Requirement: TURN-CEILING-01 - Turns that start by themselves wait for room on the machine
 
-Topics SHALL keep one count of the turns open on the machine, chats included. A turn that starts by itself (boot resume, wake, mail, cron, sub-agent, agent message) SHALL wait in line while the count is at its ceiling (the number of cores) or the load is over 150% per core, and its chat SHALL say so in one line. A message a person writes SHALL start at once. Admissions SHALL go out in groups, so a restart does not bring every chat back together. With nothing open the head of the line SHALL start whatever the load, and a turn that waited twenty minutes SHALL start with the next group. A card's self-started resume SHALL wait at the dispatcher's door and, held long enough, move to another machine.
+Topics SHALL keep one count of the turns open on the machine, chats included. A turn waiting for a person (a question or a permission on screen) SHALL NOT count. A turn that starts by itself (boot resume, wake, mail, cron, sub-agent, agent message) SHALL wait in line while the count is at its ceiling (the number of cores) or the load is over 150% per core, and its chat SHALL say so in one line. A message a person writes SHALL start at once. Admissions SHALL go out in groups, so a restart does not bring every chat back together. With nothing open the head of the line SHALL start whatever the load, and a turn that waited twenty minutes SHALL start with the next group, the wait counted across restarts. A card's self-started resume SHALL wait at the dispatcher's door and, held long enough, move to another machine.
 
 Nothing in line SHALL be lost. A wake SHALL NOT count as delivered before its turn starts, and a chat busy when its place comes SHALL get it after that turn. A sub-agent's task SHALL be kept until its turn opens, and a restart SHALL send it again. An agent's message held for the machine SHALL be on disk until it is sent. A parent whose child waited in line SHALL NOT wait a second time for that child's result, and what already waited and finds its chat busy SHALL NOT go to the back of the line.
 
@@ -21,6 +21,14 @@ A goal or turn-end hook nudge held for the machine SHALL be on disk too, and a g
 #### Scenario: a person writes
 - **WHEN** a person sends a message while the machine is over its ceiling
 - **THEN** that turn SHALL start at once
+
+#### Scenario: chats waiting for a person
+- **WHEN** twelve turns are open on a twelve-core machine and four of them wait for a person
+- **THEN** a resume SHALL start without waiting in line
+
+#### Scenario: a restart with a turn long in line
+- **WHEN** the server restarts while a turn has waited fifteen minutes
+- **THEN** it SHALL start within five more
 
 #### Scenario: room comes back
 - **WHEN** the machine drops under its ceiling
