@@ -386,6 +386,8 @@ barra dei menu.
   del tipo giusto dopo l'invio.
 - 24/12 sì di Attilio: nella nuova tab Invio su un testo libero apre una chat, non la ricerca sul web,
   perché qui si scrive quasi sempre a un agente. La ricerca resta nello stesso campo, una riga più sotto.
+- 26/12 «non è centrato l'input come era prima [...] aumenta la leggibilità» → la nuova tab sta a metà
+  altezza del suo pannello, non in cima; il campo non si sposta mentre si scrive.
 - 23/12 «la tab che si vede sulla finestra sia un breadcrumb fatto bene» → il titolo dice dove sei
   (progetto, poi oggetto) e ogni pezzo si clicca.
 - 23/12 «se da una finestra clicchi su una tab di un'altra finestra poi metteva in focus quella» → un
