@@ -10,6 +10,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { useActiveLocale, useT } from '../../hooks/useT';
 import { canDecideReview } from '../../../../shared/board';
 import type { BoardTask, UpdateTaskBody } from '../../lib/board';
+import { Button } from '../../ui/primitives/Button';
 import { ChatMarkdown } from '../ChatMarkdown';
 import { InlineTextArea } from '../Shared/InlineTextArea';
 import { COMPACT_MD_CLS } from './constants';
@@ -20,7 +21,8 @@ type Editing = 'bar' | 'description' | null;
 
 const TEXT = 'cursor-text break-words rounded-sm text-compact leading-5 text-app-text hover:bg-app-hover';
 const LABEL = 'text-compact leading-4 text-app-text-muted';
-const ADD = 'rounded-sm text-compact leading-5 text-app-text-muted hover:text-app-text coarse:min-h-11';
+// Its words start on the column of the text above: the button's own padding goes outside.
+const COMMAND = '-ml-2.25 coarse:h-11';
 
 export function TaskMandate({ task, saveField, still }: {
   task: BoardTask;
@@ -91,13 +93,12 @@ export function TaskMandate({ task, saveField, still }: {
             className={`${TEXT} ${COMPACT_MD_CLS} ${whole ? '' : `max-h-20 overflow-hidden ${cut ? '[mask-image:linear-gradient(to_bottom,#000_3.25rem,transparent)]' : ''}`}`}
           ><ChatMarkdown components={{}}>{task.description}</ChatMarkdown></div>
           {(cut || whole) && (
-            <button type="button" data-testid="task-desc-more" aria-expanded={whole} onClick={() => setWhole((v) => !v)}
-              className="rounded-sm text-compact leading-5 text-primary hover:underline coarse:min-h-11">
+            <Button variant="ghost" size="compact" testId="task-desc-more" expanded={whole} onClick={() => setWhole((v) => !v)} className={COMMAND}>
               {whole ? tr('board.task.descLess') : `${tr('board.task.descMore')} · ${tr('board.task.descChars', { n: fmtCount(task.description.length, locale) })}`}
-            </button>
+            </Button>
           )}
         </div>
-      ) : <button type="button" onClick={() => setEditing('description')} className={ADD}>{tr('board.task.addDesc')}</button>)}
+      ) : <Button variant="ghost" size="compact" onClick={() => setEditing('description')} className={COMMAND}>{tr('board.task.addDesc')}</Button>)}
     </div>
   );
 }
@@ -122,7 +123,7 @@ export function BarLine({ task, saveField, editing, onEditing, testId = 'task-ba
     </div>
   );
   if (!task.bar) return (
-    <div data-testid={testId}><button type="button" data-testid="task-bar-missing" onClick={() => onEditing(true)} className={ADD}>{tr('board.task.addBar')}</button></div>
+    <div data-testid={testId}><Button variant="ghost" size="compact" testId="task-bar-missing" onClick={() => onEditing(true)} className={COMMAND}>{tr('board.task.addBar')}</Button></div>
   );
   return (
     <div data-testid={testId}>

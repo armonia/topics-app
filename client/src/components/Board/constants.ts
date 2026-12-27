@@ -286,8 +286,8 @@ export const diffFocusPath = (focus: string | null | undefined): string | null =
  * word under it, so four choices fit in one row and each says what it is. They were bare glyphs there, two of them the same.
  * On the container and not the viewport: a pane can be far narrower than any `sm:` breakpoint.
  */
-export const CHIP_STACK = '@max-[28rem]:min-w-0 @max-[28rem]:max-w-16 @max-[28rem]:flex-1 @max-[28rem]:shrink @max-[28rem]:flex-col @max-[28rem]:justify-center @max-[28rem]:gap-0.5 @max-[28rem]:px-0.5';
-export const CHIP_CHEVRON = 'h-3 w-3 shrink-0 text-app-text-muted @max-[28rem]:hidden';
+export const CHIP_STACK = '@max-md:min-w-0 @max-md:max-w-16 @max-md:flex-1 @max-md:shrink @max-md:flex-col @max-md:justify-center @max-md:gap-0.5 @max-md:px-0.5';
+export const CHIP_CHEVRON = 'h-3 w-3 shrink-0 text-app-text-muted @max-md:hidden';
 
 /**
  * Da quanti caratteri in su il riassunto di una card in review si RIPIEGA.

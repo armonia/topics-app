@@ -29,12 +29,12 @@ const onServer = async (page: Page, key: string) => ((await (await page.request.
 async function contrast(el: Locator, pseudo?: string): Promise<number> {
   return el.evaluate((node, ps) => {
     const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
-    const rgba = (c: string) => { ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = c; ctx.fillRect(0, 0, 1, 1); const d = ctx.getImageData(0, 0, 1, 1).data; return [d[0]!, d[1]!, d[2]!, d[3]! / 255]; };
+    const color = (c: string) => { ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = c; ctx.fillRect(0, 0, 1, 1); const d = ctx.getImageData(0, 0, 1, 1).data; return [d[0]!, d[1]!, d[2]!, d[3]! / 255]; };
     const over = (a: number[], b: number[]) => [0, 1, 2].map((i) => a[i]! * a[3]! + b[i]! * (1 - a[3]!)).concat(1);
     const layers: number[][] = [];
-    for (let e: Element | null = node; e; e = e.parentElement) { const c = rgba(getComputedStyle(e).backgroundColor); layers.push(c); if (c[3]! > 0.99) break; }
+    for (let e: Element | null = node; e; e = e.parentElement) { const c = color(getComputedStyle(e).backgroundColor); layers.push(c); if (c[3]! > 0.99) break; }
     const ground = layers.reverse().reduce((b, l) => over(l, b), [255, 255, 255, 1]);
-    const ink = over(rgba(getComputedStyle(node, ps ?? null).color), ground);
+    const ink = over(color(getComputedStyle(node, ps ?? null).color), ground);
     const lum = (c: number[]) => { const [r, g, b] = c.slice(0, 3).map((v) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!; };
     const [hi, lo] = [lum(ink), lum(ground)].sort((a, b) => b - a);
     return (hi! + 0.05) / (lo! + 0.05);

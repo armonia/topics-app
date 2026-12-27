@@ -340,9 +340,7 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
       {/* Reads downwards, like the name on the spine of a book. */}
       <span className="whitespace-nowrap text-compact font-semibold uppercase leading-4 tracking-wide text-app-text-heading [writing-mode:vertical-rl]">{label ?? STATUS_LABEL[status]}</span>
       {canCreate && (
-        <button onClick={() => setAdding(true)} aria-label={tr('board.column.add')} title={tr('board.column.add')} className="grid h-7 w-7 place-items-center rounded-md text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5 coarse:h-11 coarse:w-11">
-          <Plus className="h-3.5 w-3.5" />
-        </button>
+        <Button variant="ghost" size="compact" icon={Plus} label={tr('board.column.add')} title={tr('board.column.add')} onClick={() => setAdding(true)} className="coarse:h-11 coarse:min-w-11">{null}</Button>
       )}
     </div>
   );
