@@ -20,7 +20,7 @@ export function cardProgressLine({ tr, lastTool, retry, working, showsQuestion, 
   bodyText: string | null | undefined;
 }): string {
   if (lastTool && !retry && working) {
-    return sayLine(tr, lastTool.name, lastTool.input, lastTool.reading);
+    return sayLine(tr, lastTool.name, lastTool.input);
   }
   if (showsQuestion && bodyText) {
     return (stripMarkdown(bodyText).split('\n').find((l) => l.trim()) ?? '').trim();

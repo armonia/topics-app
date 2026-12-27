@@ -304,8 +304,7 @@ export function rowSentence(tr: Tr, tc: ToolCall, detail: ToolCallDetail, cardTi
   switch (detail.type) {
     case 'shell':
       return {
-        // A command the history cut to its head was read whole before the cut.
-        text: sayDoing(tr, { ...phraseFor(tc.name, { ...tc.args, command: detail.command, description: detail.description, run_in_background: detail.background }), ...tc.reading }),
+        text: sayDoing(tr, phraseFor(tc.name, { ...tc.args, command: detail.command, description: detail.description, run_in_background: detail.background })),
         beside: stripLeadingCd(detail.command),
       };
     case 'read': case 'edit': case 'write': {

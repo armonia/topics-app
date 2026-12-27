@@ -10,6 +10,7 @@ import { describe, expect, test } from 'bun:test';
 import { cardProgressLine } from './cardProgressLine';
 import { t } from '../../lib/i18n';
 import { loadToolWords } from '../../lib/toolWords';
+import { LONG_COMMAND, LONG_COMMAND_SAYS } from '../../../../tests/helpers/long-command';
 
 await loadToolWords();
 
@@ -25,7 +26,10 @@ describe('cardProgressLine', () => {
 
   test('un tool senza input dice comunque cosa fa', () => {
     expect(cardProgressLine({ ...working, lastTool: { ...tool, input: null } })).toBe('Lancia un comando');
-    expect(cardProgressLine({ ...working, lastTool: { ...tool, input: 'cd x; echo…', reading: { key: 'push', what: 'topics/column' } } })).toBe('Pubblica il ramo topics/column');
+  });
+
+  test('of a long command the card says the piece that counts, never the command', () => {
+    expect(cardProgressLine({ ...working, lastTool: { ...tool, input: LONG_COMMAND } })).toBe(LONG_COMMAND_SAYS);
   });
 
   test('senza tool in corso la riga è la PRIMA riga dell\'agente, mai il testo intero', () => {

@@ -4,7 +4,6 @@
  * surface that says it calls this: a new tool or a better word is one change.
  */
 import type { Act } from '../../../shared/shell-act';
-import type { ShellReading } from '../../../shared/shell-reading';
 import type { Doing } from '../../../shared/tool-phrase';
 import { toolDoing, toolWordsReady } from './toolWords';
 import { getBoardTasks } from './boardTasksStore';
@@ -45,17 +44,19 @@ export function sayCall(tr: Tr, name: string, args: unknown, cardTitle?: (ref: s
  * CLI child (`summarizeToolInput`): which argument it was depends on the tool,
  * so it is offered under every name the catalogue looks for.
  */
-export function sayLine(tr: Tr, name: string, input: string | null | undefined, reading?: ShellReading): string {
-  if (reading) return sayDoing(tr, { category: 'shell', ...reading });
+export function sayLine(tr: Tr, name: string, input: string | null | undefined): string {
   const line = input?.trim();
   if (!line) return sayCall(tr, name, undefined);
   return sayCall(tr, name, { command: line, file_path: line, path: line, pattern: line, query: line, url: line, name: line, text: line });
 }
 
-/** `Bash: npm test`, the line the server keeps of a CLI child's tool, as a sentence; any other text is left as it is. */
+/** What the server gives a last line of text (`lastLine`, routes/live-work.ts). */
+const ROW_CHARS = 200;
+
+/** `Bash: npm test`, the line the server keeps of a CLI child's tool, as a sentence; any other text is left as it is, never longer than a row (a tool nobody knows may carry a whole command). */
 export function sayToolLine(tr: Tr, line: string): string {
   const m = /^([\w.-]+): (.+)$/s.exec(line);
   const name = m?.[1] ?? line;
-  if (!/^[A-Za-z][\w.-]*$/.test(name) || toolDoing(name, undefined).guessed) return line;
+  if (!/^[A-Za-z][\w.-]*$/.test(name) || toolDoing(name, undefined).guessed) return line.length > ROW_CHARS ? `${line.slice(0, ROW_CHARS - 1)}…` : line;
   return sayLine(tr, name, m?.[2]);
 }
