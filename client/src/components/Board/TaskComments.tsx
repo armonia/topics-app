@@ -10,6 +10,8 @@ import { COMPACT_MD_CLS, type TaskSurface } from './constants';
 import { isFreshSessionNote } from '../../../../shared/task-comment-service';
 import { stripMarkdown } from '../../lib/stripMarkdown';
 import { ZoomableImage } from '../Shared/ImageLightbox';
+import { SessionMessage } from '../Chat/SessionMessage';
+import { commentEntry } from '../Chat/sessionMessageEntry';
 import { actionOriginDisplay, authorDisplay } from '../../lib/authorDisplay';
 import { PlanSurface } from './PlanSurface';
 import { isImagePath, isPdfPath, isVideoPath } from '../../lib/mediaKind';
@@ -268,6 +270,17 @@ export function CommentBubble({ comment: rawComment, ownerName = null, resolvedP
         {shownOrigin && <span className="shrink-0 text-app-text-faint">{shownOrigin}</span>}
         <span className="min-w-0 break-words">{isFreshSessionNote(comment) ? tr('board.task.freshSessionQueued') : parseQuestionBlock(comment.content)?.question ?? comment.content}</span>
         <span className="ml-auto shrink-0 text-app-text-faint">{commentTime(comment.createdAt)}</span>
+      </div>
+    );
+  }
+  // WHAT AN AGENT SAYS HERE IS A MESSAGE BETWEEN SESSIONS, in its one form. A
+  // question keeps its buttons and a delivery its own shape: those are asked of
+  // the person, below.
+  if (who.kind === 'agent' && comment.kind === 'comment' && !parseQuestionBlock(comment.content)) {
+    return (
+      <div className="text-body-lg text-app-text">
+        <SessionMessage entry={commentEntry(comment)} />
+        <MediaStrip media={comment.media} onPreview={onPreview} />
       </div>
     );
   }

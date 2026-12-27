@@ -10,8 +10,8 @@
  * marked as the board's words (`cardOutcome`), so the transcript never shows a
  * person saying it.
  */
-import type { MailWait } from "./store";
 import { internalRequest } from "../../lib/abort-cause";
+import type { MailWait } from "./store";
 import { sharedTurnCeiling } from "../../services/turn-ceiling";
 import { sleep } from "../../lib/unref-sleep";
 

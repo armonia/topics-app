@@ -94,7 +94,8 @@ test('a reader following the last answer keeps it in view while the drawer narro
 
   // A window that gets shorter shrinks the scroller and nothing else: the composer keeps its size, so only
   // the observer on the scroller and the thread (i) can bring the reader back to the bottom.
-  await page.setViewportSize({ width: 1280, height: 520 });
+  // 560 and not less: an agent's comment is a bordered row, and its last line needs the 7 px of its frame too.
+  await page.setViewportSize({ width: 1280, height: 560 });
   await expect.poll(async () => (await state()).remaining, { message: 'shorter window: the follow re-pins to the bottom' }).toBeLessThanOrEqual(2);
   await expect.poll(answerInView, { message: 'shorter window: the last answer is in view' }).toBe(true);
   await page.setViewportSize({ width: 1280, height: 800 });

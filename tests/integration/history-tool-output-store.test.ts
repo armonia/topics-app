@@ -257,3 +257,27 @@ describe("tool output out of the row", () => {
     expect(shell7?.kind === "tool" && (shell7.toolCall.detail as { output?: string }).output).toBe(text("tf-7", OUTPUT_KB));
   });
 });
+
+test("the answer of another chat is read from the page also after its output left the row", async () => {
+  const sessionKey = "topic:answers";
+  const topic = seedWhole(sessionKey, "answers");
+  const answer = `Two results.\n\n${text("answer", 20)}`;
+  const at = new Date().toISOString();
+  ctx.saveLocalMessages(sessionKey, [
+    { id: "ans-u", role: "user", content: "tell Design", timestamp: at, parentId: null },
+    { id: "ans-a", role: "assistant", content: "told", timestamp: at, parentId: "ans-u", endReason: "done", blocks: [
+      { kind: "tool", toolCall: { id: "ans-send", name: "send_chat_message", args: { topic_id: "d", message: "Go on." }, status: "success", detail: { type: "agent_message", via: "send_chat_message", to: "d", message: "Go on.", result: answer } } as ToolCall },
+      { kind: "tool", toolCall: { id: "ans-sh", name: "Bash", args: { command: "x" }, status: "success", detail: { type: "shell", command: "x", output: text("shell", 20) } } as ToolCall },
+      { kind: "text", text: "told" },
+    ] as ContentBlock[] },
+  ]);
+  expect(readToolOutputs(ctx.db, "ans-a").size, "both outputs left the row").toBe(2);
+  const page = await history(sessionKey, { limit: 10 });
+  const calls = page.messages.at(-1)!.blocks!.flatMap((b) => (b.kind === "tool" ? [b.toolCall as ToolCall & { cutFields?: string[] }] : []));
+  const [send, shell] = calls;
+  expect((send!.detail as { result: string }).result).toBe(answer.slice(0, 1024));
+  expect(send!.cutFields).toEqual(["result"]);
+  expect((shell!.detail as { output: string }).output, "the rest of the page stays blank").toBe("");
+  expect(JSON.stringify(page).length).toBeLessThan(6_000);
+  void topic;
+});
