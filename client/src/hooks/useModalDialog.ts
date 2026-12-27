@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { dialogKey, keyFocusOf, keyPress, swallowHeldEnter, type MainKey } from '../lib/answerKeys';
 import { closeAllPopovers, openPopoverCount, shelterOpenPopovers } from '../lib/popoverRegistry';
 
 /**
@@ -63,6 +64,18 @@ const isRadio = (el: HTMLElement): el is HTMLInputElement => el instanceof HTMLI
 function firstStop(panel: HTMLElement): HTMLElement {
   const items = focusableWithin(panel);
   return items.find((el) => !el.hasAttribute('data-dialog-close')) ?? items[0] ?? panel;
+}
+
+const mainAnswerOf = (panel: HTMLElement) => panel.querySelector<HTMLButtonElement>('[data-main-answer]');
+
+/**
+ * The first field, or the card itself when the first stop is a button and the
+ * dialog has a main answer: on the button, Enter would press it and the answer
+ * whose key the footer shows would not be given.
+ */
+function openingFocus(panel: HTMLElement): HTMLElement {
+  const first = firstStop(panel);
+  return mainAnswerOf(panel) && keyFocusOf(first) === 'button' ? panel : first;
 }
 
 /**
@@ -147,9 +160,10 @@ export function useModalDialog({
 
     // Focus iniziale: senza, la tastiera parte dal `<body>` e il primo Tab
     // finisce nella pagina sotto invece che nel dialogo.
-    const target =
-      initialFocusRef?.current ??
-      (panelRef.current ? firstStop(panelRef.current) : null);
+    const target = initialFocusRef?.current ?? (panelRef.current ? openingFocus(panelRef.current) : null);
+    const openedAt = performance.now();
+    // A button that took the focus at the opening was not chosen by the person: Enter is still the main answer's.
+    let unchosen: Element | null = target;
     if (target) {
       // La card non è focalizzabile di suo: rendila tale per il tempo che serve
       // (tabIndex -1 = raggiungibile via focus(), non via Tab).
@@ -169,13 +183,32 @@ export function useModalDialog({
         if (openPopoverCount() > popoversAtOpen) return;
         e.stopPropagation();
         e.preventDefault();
-        onCloseRef.current();
+        // Held down, it would close the dialog below too.
+        if (!e.repeat) onCloseRef.current();
         return;
       }
 
-      if (e.key !== 'Tab') return;
       const panel = panelRef.current;
       if (!panel) return;
+      if (e.key === 'Enter') {
+        const focused = document.activeElement;
+        const outside = focused && focused !== document.body && !panel.contains(focused);
+        // The key belongs to a popover opened inside, or to something above the dialog.
+        if (outside || openPopoverCount() > popoversAtOpen) return;
+        const main = mainAnswerOf(panel);
+        const act = dialogKey(keyPress(e), {
+          focus: focused === unchosen && keyFocusOf(focused) === 'button' ? 'none' : keyFocusOf(focused),
+          openForMs: performance.now() - openedAt,
+          main: main && { key: main.dataset.mainAnswer as MainKey, disabled: main.disabled || main.getAttribute('aria-disabled') === 'true' },
+        });
+        if (act === 'pass') return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (act === 'confirm') { swallowHeldEnter(); main?.click(); }
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      unchosen = null;
       const items = focusableWithin(panel);
       if (items.length === 0) {
         // Nessun elemento focalizzabile: il Tab non deve comunque uscire.

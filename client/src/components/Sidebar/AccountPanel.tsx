@@ -70,7 +70,7 @@ export function AccountPanel({ who, onOpenProfile }: {
   } = useAccountLink();
 
   const signOut = useCallback(async () => {
-    if (!await askConfirm({ title: t('account.unlink'), body: t('account.unlinkConfirm') })) return;
+    if (!await askConfirm({ title: t('account.unlink'), body: t('account.unlinkConfirm'), irreversible: false })) return;
     // A REFUSED SIGN-OUT HAS TWO PLACES TO LAND, and it needs both. The row
     // below draws it while the panel is open (the confirmation is asked inside
     // the menu and leaves it open, `ConfirmInsidePopoverContext`); the toast

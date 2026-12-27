@@ -216,6 +216,7 @@ export function HunkActions({ projectPath, file, side: sideProp, reloadKey, onAp
         <ConfirmDialog
           title={t('git.hunk.discardConfirmTitle')}
           confirmLabel={t('git.hunk.discardConfirmLabel')}
+          irreversible
           onConfirm={() => { const i = daScartare; setDaScartare(null); applica(i, 'discard'); }}
           onCancel={() => setDaScartare(null)}
         >

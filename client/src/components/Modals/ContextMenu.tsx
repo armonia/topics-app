@@ -95,6 +95,7 @@ export function ContextMenu({ x, y, topic, onClose, onUpdate, onDelete, isPinned
       title: tr('ctx.archive.title'),
       body: <span className="wrap-break-word">{tr('ctx.archive.q1')} <strong>{topic.name}</strong>{tr('ctx.archive.q2')}</span>,
       confirmLabel: tr('ctx.archive.confirm'),
+      irreversible: false,
       tone: 'default',
     });
     if (yes) await onDelete(topic.id);

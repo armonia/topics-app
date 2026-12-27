@@ -70,6 +70,7 @@ export function PrimaryHoldBanner() {
         <ConfirmDialog
           title={tr('app.primaryHold.confirmTitle')}
           confirmLabel={tr('app.primaryHold.writeAnyway')}
+          irreversible
           onConfirm={() => { void release(); }}
           onCancel={() => setConfirming(false)}
         >

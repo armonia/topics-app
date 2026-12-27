@@ -114,3 +114,7 @@ export function shortcut(
   parts.push(key);
   return parts.join(SEP);
 }
+
+/** Cmd+Enter as this system writes it, and as `aria-keyshortcuts` wants it. */
+export const MOD_ENTER = shortcut(ENTER);
+export const ARIA_MOD_ENTER = usesCtrl ? 'Control+Enter' : 'Meta+Enter';

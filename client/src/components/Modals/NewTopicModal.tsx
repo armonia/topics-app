@@ -228,7 +228,7 @@ export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktree
       footer={(close) => (
         <>
           <DialogButton onClick={close} disabled={submitting}>{tr('common.cancel')}</DialogButton>
-          <DialogButton tone="primary" onClick={() => { void handleCreate(); }} disabled={(!name.trim() && !selectedTemplate) || submitting}>
+          <DialogButton tone="primary" mainKey="form" onClick={() => { void handleCreate(); }} disabled={(!name.trim() && !selectedTemplate) || submitting}>
             {submitting && <Spinner size={11} box={13} tone="current" />}
             {tr(submitting && wtMode === 'create-new' ? 'dialogs.newChat.settingUp' : 'dialogs.newChat.create')}
           </DialogButton>
@@ -246,9 +246,6 @@ export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktree
               type="text"
               value={name}
               onChange={e => setName(e.target.value)}
-              onKeyDown={e => {
-                if (e.key === 'Enter' && !submitting) handleCreate();
-              }}
               placeholder={tr('dialogs.newChat.namePlaceholder')}
               disabled={submitting}
               className="w-full px-3 py-2 border border-app-border-light rounded-lg text-prose bg-surface dark:bg-elevated text-app-text placeholder-app-placeholder focus:outline-none focus:ring-2 focus:ring-primary transition-colors disabled:opacity-60"
