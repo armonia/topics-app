@@ -1,7 +1,7 @@
 import { X } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import type { BoardTask } from '../../lib/board';
-import { filterFocusRingClass, TOOLBAR_CONTROL_H, TOOLBAR_ICON_W, type BoardFilters } from './constants';
+import { filterFocusRingClass, TOOLBAR_CONTROL_H, TOOLBAR_ICON_W, toolbarGlyphClass, type BoardFilters } from './constants';
 import { runInitiatorName } from './taskFilter';
 import { FilterTokenField } from './FilterTokenField';
 import { ProjectFilterPicker } from './ProjectFilterPicker';
@@ -11,20 +11,39 @@ interface FilterPanelProps {
   onFiltersChange: (filters: BoardFilters) => void;
   tasks: readonly BoardTask[];
   mode: 'project' | 'all';
-  /** The phone's bar: the project picker sits in the sheet with the other filters. */
+  /** The project picker sits in the sheet with the other filters. */
   searchOnly?: boolean;
+  /** A tablet's bar: the reset is in the sheet too, and the field's tokens scroll inside the field. */
+  tablet?: boolean;
+}
+
+/** Clears the search field's axes and the project, and is there only when one is on; who follows the card and the
+ *  channel have their own bar (`OriginFilterBar`) and stay. `named` spells it out, in the sheet. */
+export function FilterReset({ filters, onFiltersChange, named = false }: Pick<FilterPanelProps, 'filters' | 'onFiltersChange'> & { named?: boolean }) {
+  const tr = useT();
+  const anyActive = filters.priority.length + filters.assignedTo.length + filters.projectId.length + filters.labels.length + filters.person.length + filters.computer.length + filters.initiator.length + filters.runComputer.length + (filters.text ? 1 : 0) > 0;
+  if (!anyActive) return null;
+  return (
+    <button
+      onClick={() => onFiltersChange({ ...filters, priority: [], assignedTo: [], text: '', projectId: [], labels: [], person: [], computer: [], initiator: [], runComputer: [] })}
+      title={tr('board.filter.reset')}
+      data-testid="filter-reset"
+      // `h-6 w-6` and not `p-0.5`: a 12px icon with 2px of padding is a
+      // 16px target, the smallest on the row. Same inset ring as the
+      // shells: being the smallest target, it is also the one the global
+      // offset outline overflows worst.
+      className={`${named ? toolbarGlyphClass(true) : `grid ${TOOLBAR_CONTROL_H} ${TOOLBAR_ICON_W} shrink-0 place-items-center rounded`} ${filterFocusRingClass} text-app-text-muted hover:bg-black/5 dark:hover:bg-white/10 hover:text-app-text`}
+    >
+      <X className="h-3 w-3" />{named && tr('board.filter.reset')}
+    </button>
+  );
 }
 
 /** Filters shown INLINE in the board header. Built from the SAME picker primitive
  *  as the task composer (`Menu` chip + dropdown), just multi-select - no separate
  *  bespoke widgets. Priority/assignee/project have no "auto" entry: filtering by
  *  "let the agent decide" makes no sense, so it's dropped. */
-export function InlineFilters({ filters, onFiltersChange, tasks, mode, searchOnly = false }: FilterPanelProps) {
-  const tr = useT();
-  // The reset clears the search field's axes and the project; who follows the
-  // card and the channel have their own bar (`OriginFilterBar`) and stay.
-  const reset = () => onFiltersChange({ ...filters, priority: [], assignedTo: [], text: '', projectId: [], labels: [], person: [], computer: [], initiator: [], runComputer: [] });
-
+export function InlineFilters({ filters, onFiltersChange, tasks, mode, searchOnly = false, tablet = false }: FilterPanelProps) {
   const assignees = Array.from(new Set(tasks.map((t) => t.assignedTo).filter(Boolean) as string[])).sort();
   // Built from `lastActorPersonName`/`lastActorDeviceName` - the same
   // "options come from what is currently on the board" rule `assignees`
@@ -35,8 +54,6 @@ export function InlineFilters({ filters, onFiltersChange, tasks, mode, searchOnl
   const computers = Array.from(new Set(tasks.map((t) => t.lastActorDeviceName).filter(Boolean) as string[])).sort();
   const initiators = Array.from(new Set(tasks.map(runInitiatorName).filter(Boolean))).sort();
   const runComputers = Array.from(new Set(tasks.map((t) => t.runComputerName).filter(Boolean) as string[])).sort();
-
-  const anyActive = filters.priority.length + filters.assignedTo.length + filters.projectId.length + filters.labels.length + filters.person.length + filters.computer.length + filters.initiator.length + filters.runComputer.length + (filters.text ? 1 : 0) > 0;
 
   // The shell of every filter control lives in `constants.ts`: the search box
   // here, the labels chip below, the token field and the project picker all
@@ -62,23 +79,10 @@ export function InlineFilters({ filters, onFiltersChange, tasks, mode, searchOnl
         computers={computers}
         initiators={initiators}
         runComputers={runComputers}
+        scrollTokens={tablet}
       />
 
-      {/* Reset - only when something is active */}
-      {anyActive && (
-        <button
-          onClick={reset}
-          title={tr('board.filter.reset')}
-          data-testid="filter-reset"
-          // `h-6 w-6` and not `p-0.5`: a 12px icon with 2px of padding is a
-          // 16px target, the smallest on the row. Same inset ring as the
-          // shells: being the smallest target, it is also the one the global
-          // offset outline overflows worst.
-          className={`grid ${TOOLBAR_CONTROL_H} ${TOOLBAR_ICON_W} shrink-0 place-items-center rounded ${filterFocusRingClass} text-app-text-muted hover:bg-black/5 dark:hover:bg-white/10 hover:text-app-text`}
-        >
-          <X className="h-3 w-3" />
-        </button>
-      )}
+      {!tablet && <FilterReset filters={filters} onFiltersChange={onFiltersChange} />}
 
       {/* PROJECT: the chip with the menu AND its suggestions, a single block.
           See `ProjectFilterPicker.tsx`. It sits at the end of the row because it

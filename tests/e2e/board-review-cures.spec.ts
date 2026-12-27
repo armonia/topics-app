@@ -10,11 +10,8 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { test } from "./fixtures/layout.fixture";
 import { hermetic } from "./fixtures/hermetic";
-import { mkdirSync } from "node:fs";
-import { createTopic, deleteTask, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
-import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
-import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
-import { BAR, openSceneBoard, seedBoardScene, type BoardScene } from "./helpers/board-scene";
+import { resetPaneStore } from "./helpers/api-fixtures";
+import { BAR, addSceneProjects, openSceneBoard, seedBoardScene, type BoardScene } from "./helpers/board-scene";
 
 hermetic(test);
 test.describe.configure({ timeout: 120_000 });
@@ -92,6 +89,8 @@ test.describe("at 1440", () => {
     for (const width of [1440, 1200, 1024, 834]) {
       await page.setViewportSize({ width, height: 900 });
       await expect.poll(async () => {
+        // On a tablet's bar with no room for it the project filter is in the sheet (KANBAN-TABLET-BAR-01).
+        if ((await page.getByTestId("filter-project-chip").count()) === 0) return 0;
         const chip = (await page.getByTestId("filter-project-chip").boundingBox())!;
         return (await page.getByTestId("board-view-selector").boundingBox())!.x - (chip.x + chip.width);
       }, { message: `the project filter clears the views at ${width}` }).toBeGreaterThanOrEqual(0);
@@ -100,27 +99,16 @@ test.describe("at 1440", () => {
 
   test("with more projects the search still comes first: they open only in the room it leaves", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "KANBAN-SEARCH-ROOM-01" });
-    const root = canonicalTmpDir("e2e-search-room");
-    const topics: string[] = [];
-    const cards: { board: string; id: string }[] = [];
+    // «agenda» sorts before the scene's own projects and is short: it is the one that finds room at 1440.
+    const more = await addSceneProjects(request, ["agenda", "blog", "corsi", "negozio", "turni"]);
     try {
-      // «agenda» sorts before the scene's own projects and is short: it is the one that finds room at 1440.
-      for (const name of ["agenda", "blog", "corsi", "negozio", "turni"]) {
-        const path = `${root}/${name}`;
-        mkdirSync(path, { recursive: true });
-        topics.push((await createTopic(request, name, { projectPath: path })).id);
-        const board = boardIdFor(path);
-        await ensureBoardProject(request, board);
-        const res = await request.post(`/api/boards/${board}/tasks`, { data: { text: `Rivedere i testi di ${name}`, status: "backlog" } });
-        expect(res.ok(), `POST ${name}: ${res.status()}`).toBe(true);
-        cards.push({ board, id: ((await res.json()) as { id: string }).id });
-      }
       await openSceneBoard(page, "all");
       const chips = page.locator('[data-testid^="project-filter-chip-"]');
       await expect(chips, "the scene's three and these five").toHaveCount(8);
       const measure = () => page.getByTestId("board-toolbar").evaluate((bar) => {
         const el = bar.querySelector<HTMLInputElement>('[data-testid="filter-token-input"]')!;
-        const box = (id: string) => bar.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect();
+        const box = (id: string) => bar.querySelector(`[data-testid="${id}"]`)?.getBoundingClientRect();
+        const [views, chip] = [box("board-view-selector"), box("filter-project-chip")];
         const ctx = document.createElement("canvas").getContext("2d")!;
         const cs = getComputedStyle(el);
         ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
@@ -128,7 +116,7 @@ test.describe("at 1440", () => {
           bar: bar.clientWidth, over: bar.scrollWidth - bar.clientWidth,
           room: el.clientWidth, hint: ctx.measureText(el.placeholder).width,
           open: [...bar.querySelectorAll('[data-testid^="project-filter-chip-"]')].filter((c) => getComputedStyle(c).visibility !== "hidden").length,
-          clear: box("board-view-selector").left - box("filter-project-chip").right,
+          clear: views && chip ? views.left - chip.right : 0,
         };
       });
       const seen: Record<number, Awaited<ReturnType<typeof measure>>> = {};
@@ -139,7 +127,7 @@ test.describe("at 1440", () => {
           const m = seen[width] = await measure();
           expect(m.clear, `the project filter clears the views at ${width}`).toBeGreaterThanOrEqual(0);
           if (m.open > 0) expect(m.room, `a project is open at ${width}, so the hint is whole`).toBeGreaterThanOrEqual(m.hint);
-          if (width >= 1200) expect(m.over, `no control past the edge at ${width}`).toBeLessThanOrEqual(1);
+          expect(m.over, `no control past the edge at ${width}`).toBeLessThanOrEqual(1);
           if (width === 1440) {
             expect(m.room, "the hint is not cut").toBeGreaterThanOrEqual(m.hint);
             expect(m.open, "the room left over still opens a project").toBeGreaterThanOrEqual(1);
@@ -148,9 +136,7 @@ test.describe("at 1440", () => {
       }
       console.log(`search-room ${JSON.stringify(seen)}`);
     } finally {
-      for (const c of cards) await deleteTask(request, c.board, c.id);
-      for (const id of topics) await deleteTopic(request, id);
-      removeTmpDir(root);
+      await more.dispose();
     }
   });
 

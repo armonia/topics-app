@@ -16,7 +16,8 @@ import { useCreatedFlash } from './useCreatedFlash';
 import { useWorktreeStatus } from './useWorktreeStatus';
 import { EMPTY_WRITES, useBoardDrag, useDragPreview } from './useBoardDrag';
 import { DeliveryControl, LoadAdviceChip, MissionsMenu, WorktreeControl } from './BoardToolbarControls';
-import { InlineFilters } from './InlineFilters';
+import { FilterReset, InlineFilters } from './InlineFilters';
+import { useTabletBar } from './useTabletBar';
 import { BoardFiltersSheet } from './BoardFiltersSheet';
 import { ProjectFilterPicker } from './ProjectFilterPicker';
 import { useLayoutMobile } from '../../hooks/useMobile';
@@ -291,6 +292,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
   // edge are only discoverable by swiping blind. Tracks live scroll position
   // to fade out once the strip reaches its end.
   const toolbarScrollRef = useRef<HTMLDivElement>(null);
+  const sheetBtnRef = useRef<HTMLButtonElement>(null);
   const [toolbarOverflowRight, setToolbarOverflowRight] = useState(false);
   // Provider model list for the board-default picker (settings panel). Same
   // hook the composer and the task drawer read, so the three cannot disagree.
@@ -326,6 +328,8 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
   const toggleSettings = useCallback(() => setShowSettings((s) => !s), []);
   /** The ⚙, which the settings dropdown anchors to (KANBAN-75). */
   const settingsBtnRef = useRef<HTMLButtonElement>(null);
+  // The gear is in the sheet on a tablet: opened from a column's menu, the settings hang from the sheet's button.
+  const [settingsAnchor] = useState(() => ({ get current() { return settingsBtnRef.current ?? sheetBtnRef.current; } }));
   // Per-board dispatch settings, owned HERE (not by the settings panel) so the
   // header can always answer "does moving a task to Todo start an agent?" —
   // the exact feedback that was missing when a task sat in Todo doing nothing.
@@ -429,6 +433,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
   // The room under the last card, measured against the composer that floats
   // over the columns (KANBAN-MOBILE-04, see `columnClearance.ts`).
   useColumnClearance(columnsScrollRef, boardLayout, !loading);
+  const { tablet, viewsFit, projectsFit } = useTabletBar(toolbarScrollRef, !loading);
 
   // LE SCRITTURE ANCORA IN VOLO, sopra qualunque lista atterri.
   //
@@ -1289,12 +1294,12 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
       onGc={runGc}
     />
   </>;
-  const viewControls = (named: boolean) => <>
+  const viewControls = (named: boolean, views = true) => <>
     {/* THE ALTERNATIVE TO THE CLASSIC KANBAN, next to the search: one
         button that swaps side-by-side columns for stacked sections (see
         `boardLayout` above and `layout` on `Column`). Same spot, same
         style as the archive toggle below — not a second menu. */}
-    <ViewSelector value={detail} onChange={setDetail} named={named} />
+    {views && <ViewSelector value={detail} onChange={setDetail} named={named} />}
     {detail !== 'workflow' && <>
       {detail !== 'table' && <DensitySlider value={cardDensity} onChange={setDensity} />}
       {viewHasColumns(detail) && <ColumnsToggle value={columnsPref} onChange={setColumns} named={named} />}
@@ -1369,7 +1374,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
       ><Archive className="h-3.5 w-3.5" />{named && tr('board.archive.show')}</button>
     )}
     {/* Beside the cap's gear: the providers whose cards wait in Todo (HUBBR-20). */}
-    <span className="hidden sm:contents"><BrakeChip /></span>
+    {!tablet && <span className="hidden sm:contents"><BrakeChip /></span>}
     {/* On EVERY board, project or not. Without a project there are no
         per-board rows, but the machine-wide cap still applies here — and
         gating this button on `hasProject` is what left the general board
@@ -1413,16 +1418,22 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
           row - the 44px area `.tap-expand` projected around a 24px glyph under
           a finger - made the bar scroll up and down by 4px on a phone. */}
       <div ref={toolbarScrollRef} data-testid="board-toolbar" className="flex items-center gap-1 overflow-x-auto overflow-y-hidden px-2 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>*]:shrink-0 coarse:py-1 sm:px-3">
-        {narrow ? <>
-          <InlineFilters filters={filters} onFiltersChange={setFilters} tasks={tasks} mode={mode} searchOnly />
+        {narrow || tablet ? <>
+          {tablet
+            ? <div className="flex min-w-0 flex-1"><InlineFilters filters={filters} onFiltersChange={setFilters} tasks={tasks} mode={mode} searchOnly={!projectsFit} tablet /></div>
+            : <InlineFilters filters={filters} onFiltersChange={setFilters} tasks={tasks} mode={mode} searchOnly />}
+          {viewsFit && <ViewSelector value={detail} onChange={setDetail} />}
           <BoardFiltersSheet
-            active={sheetFilterCount(filters)}
+            anchorRef={sheetBtnRef}
+            // A tablet's count adds «For you», which there is in sight nowhere else, and leaves out the projects its bar shows.
+            active={sheetFilterCount(projectsFit ? { ...filters, projectId: [] } : filters) + (tablet && filters.forYou ? 1 : 0)}
             show={<>
               {scopeControls}
               {detail !== 'workflow' && <OriginFilterBar tasks={tasks} doneShown={showDone || showArchived} filters={filters} onChange={setFilters} personName={personName} wrap />}
-              <div className="flex w-full empty:hidden"><ProjectFilterPicker tasks={tasks} mode={mode} selectedIds={filters.projectId} onChange={(ids) => setFilters({ ...filters, projectId: ids })} /></div>
+              {!projectsFit && <div className="flex w-full empty:hidden"><ProjectFilterPicker tasks={tasks} mode={mode} selectedIds={filters.projectId} onChange={(ids) => setFilters({ ...filters, projectId: ids })} /></div>}
+              {tablet && <FilterReset filters={filters} onFiltersChange={setFilters} named />}
             </>}
-            view={viewControls(true)}
+            view={viewControls(true, !viewsFit)}
             more={<>{loadControls}{moreControls(true)}</>}
           />
         </> : <>
@@ -1449,7 +1460,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
         </div>
       )}
       </div>
-      <div className="shrink-0 px-2 pb-1.5 empty:hidden sm:hidden"><BrakeChip band /></div>
+      <div className={`shrink-0 px-2 pb-1.5 empty:hidden ${tablet ? '' : 'sm:hidden'}`}><BrakeChip band /></div>
       {error && <div className="shrink-0 bg-rose-500/10 px-3 py-1.5 text-compact leading-4 text-rose-800 dark:text-rose-300">{error}</div>}
       {/* La striscia dice DUE cose, e la seconda è quella che mancava: dove sta
           il gesto. Un archivio in cui si guarda soltanto è il punto da cui
@@ -1475,7 +1486,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
           opens, on every board, project or not. */}
       <Menu
         open={showSettings}
-        anchorRef={settingsBtnRef}
+        anchorRef={settingsAnchor}
         onClose={() => setShowSettings(false)}
         align="right"
         width="table"
@@ -1515,7 +1526,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
           (the drawer positions itself; out of flow, the board re-expands). */}
       <div ref={drawerHostRef} className="flex min-h-0 flex-1">
         <div className="relative flex min-w-0 flex-1 flex-col">
-          {detail !== 'workflow' && !narrow && <OriginFilterBar tasks={tasks} doneShown={showDone || showArchived} filters={filters} onChange={setFilters} personName={personName} />}
+          {detail !== 'workflow' && !narrow && !tablet && <OriginFilterBar tasks={tasks} doneShown={showDone || showArchived} filters={filters} onChange={setFilters} personName={personName} />}
           {detail === 'workflow' ? (
             <WorkflowView columns={boardColumns} tasks={tasks} rules={workflow?.rules ?? null} onOpenKanban={() => setDetail('grid')} onOpenSettings={hasProject ? toggleSettings : undefined} />
           ) : detail === 'table' ? (
