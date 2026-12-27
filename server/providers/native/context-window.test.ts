@@ -6,6 +6,7 @@
  *
  * @covers CHAT-COMPACT-04
  */
+import { imagePlaceholderText } from "./image-views";
 import { describe, expect, test } from "bun:test";
 import { calibrateFrom, compactIfNeeded, recoverFromImageFailure } from "./context-window";
 import { charsPerTokenFrom, DEFAULT_CHARS_PER_TOKEN } from "./compaction";
@@ -50,7 +51,7 @@ describe("recoverFromImageFailure", () => {
     const history = historyWithImage();
     const { ctx, retries } = recoverCtx(history);
     recoverFromImageFailure(new ApiHttpError("API 413: request_too_large", 413), ctx);
-    expect(resultContent(history)).toBe("[immagine rimossa per fare spazio: a.png]");
+    expect(resultContent(history)).toBe(imagePlaceholderText("a.png", undefined, false));
     expect(ctx.state.imagesStripped).toBe(true);
     expect(retries).toEqual(["immagine rifiutata dall'API: tolgo le immagini e riprovo"]);
   });

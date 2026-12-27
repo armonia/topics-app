@@ -744,7 +744,7 @@ export const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        prompt: { type: "string", description: "The initial task/instructions to give the sub-agent (its first message)." },
+        prompt: { type: "string", description: "The initial task/instructions to give the sub-agent (its first message). Cite repository files by paths relative to its root, not absolute or ~/ ones: a child this computer cannot start runs on a paired node, from a copy of the repository, and this computer's paths can keep it waiting here." },
         name: { type: "string", description: "Optional short display name for the sub-agent's tab. Its result is reported under this name." },
         cwd: { type: "string", description: "Optional absolute working directory. Defaults to this session's cwd." },
         model: {
