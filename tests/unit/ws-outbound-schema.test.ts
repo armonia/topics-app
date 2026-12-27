@@ -217,6 +217,7 @@ describe('outbound registry contract', () => {
       'browser:navigate',
       'browser:open-near-pane',
       'browser:open-task-tab',
+      'channels:changed',
       'clear',
       'close-state:updated',
       'command-run:updated',
@@ -491,8 +492,10 @@ describe('outbound registry contract', () => {
   // 122 -> 123: `browser:file-sheet`, an agent-owned chat's page filed in a
   // chat window (TOPIC-BROWSER-06).
   // 123 -> 124: `heat:state`, the computer's heat reading and what Topics slows for it (`server/services/machine-heat.ts`).
-  test('all 124 v3 outbound types are present', () => {
-    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(124);
+  // 124 -> 125: `channels:changed`, a channel linked to a project moved (CHANNEL-ROW-02).
+  // Sender `server/lib/channel-live.ts`, listener `client/src/state/channelColumn.ts`.
+  test('all 125 v3 outbound types are present', () => {
+    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(125);
   });
 });
 

@@ -4,7 +4,7 @@
  * «Incognito», which hangs on the same row of `projects`.
  */
 // Relative imports, not `@/`: `bun test` does not resolve the alias.
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { FolderTree, Link2, Unlink } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { useProjectFamily } from '../../hooks/useProjectFamily';
@@ -17,24 +17,18 @@ const nameOf = projectDisplayName;
 
 /**
  * The entries that need the project's row, read when the menu opens: they come
- * in together, at the end of the menu, and whatever else arrives late
- * (`children`, the hub's section) stays below them. Anywhere higher they moved
- * the rows already drawn, and a click meant for «Archive» landed on «Close».
+ * in together, at the end of the menu, and nothing follows
+ * them. Anywhere higher they moved the rows already drawn, and a click meant for «Archive» landed on «Close».
  */
-export function ProjectFamilyMenu({ projectPath, onDone, children }: { projectPath: string; onDone: () => void; children?: ReactNode }) {
+export function ProjectFamilyMenu({ projectPath, onDone }: { projectPath: string; onDone: () => void }) {
   const { settled, ...family } = useProjectFamily({ path: projectPath });
-  if (!settled) return null;
+  if (!settled || !family.own) return null;
   return (
-    <>
-      {family.own && (
-        <div data-testid="project-late-entries">
-          <div className={POPOVER_DIVIDER} />
-          <EntryIncognito project={family.own} onDone={onDone} />
-          <FamilyEntries family={family} onDone={onDone} />
-        </div>
-      )}
-      {children}
-    </>
+    <div data-testid="project-late-entries">
+      <div className={POPOVER_DIVIDER} />
+      <EntryIncognito project={family.own} onDone={onDone} />
+      <FamilyEntries family={family} onDone={onDone} />
+    </div>
   );
 }
 
