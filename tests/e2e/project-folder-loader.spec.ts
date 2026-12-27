@@ -270,7 +270,7 @@ test.describe("Project folder loader", () => {
     // 1. SHUT: the folder speaks. The glyph says "working" (not the frozen
     //    amber "your move" ring), and the clock says how long the oldest turn
     //    in there has been going.
-    await expect(header.getByRole("button", { name: `Expand ${PROJECT_NAME}` })).toBeVisible();
+    await expect(header.getByRole("button", { name: `Espandi ${PROJECT_NAME}` })).toBeVisible();
     await didascalia(page, "Cartella CHIUSA: l'anello e il tempo vivo stanno sul progetto");
     await expect(rollupLoader).toBeVisible({ timeout: 15_000 });
     await expect(rollupLoader).toHaveAttribute("data-loader-state", "working");
@@ -314,8 +314,8 @@ test.describe("Project folder loader", () => {
 
     // 2. OPEN: the folder goes quiet and the child speaks for itself.
     await didascalia(page, "Si apre: il padre tace, parla il figlio (niente doppione)");
-    await header.getByRole("button", { name: `Expand ${PROJECT_NAME}` }).click();
-    await expect(header.getByRole("button", { name: `Collapse ${PROJECT_NAME}` })).toBeVisible();
+    await header.getByRole("button", { name: `Espandi ${PROJECT_NAME}` }).click();
+    await expect(header.getByRole("button", { name: `Comprimi ${PROJECT_NAME}` })).toBeVisible();
     await expect(childRow).toBeVisible({ timeout: 15_000 });
     await expect(rollupLoader, "the parent must not repeat the child").toHaveCount(0);
     await expect(rollupClock, "nor repeat its clock").toHaveCount(0);
@@ -325,7 +325,7 @@ test.describe("Project folder loader", () => {
     // 3. SHUT AGAIN: both come back. What drives the gate is the accordion, not
     //    the turn ending or the passing of time.
     await didascalia(page, "Si richiude: il riepilogo torna");
-    await header.getByRole("button", { name: `Collapse ${PROJECT_NAME}` }).click();
+    await header.getByRole("button", { name: `Comprimi ${PROJECT_NAME}` }).click();
     await expect(rollupLoader).toBeVisible({ timeout: 15_000 });
     await expect(rollupClock).toBeVisible();
     await expect(childRow).toHaveCount(0);
@@ -378,7 +378,7 @@ test.describe("Project folder loader", () => {
       await stageBackground();
       const header = projectHeader(page);
       await expect(header).toBeVisible({ timeout: 15_000 });
-      await expect(header.getByRole("button", { name: `Expand ${PROJECT_NAME}` })).toBeVisible();
+      await expect(header.getByRole("button", { name: `Espandi ${PROJECT_NAME}` })).toBeVisible();
 
       // SHUT, only background work inside: the pending loader (it waits on
       // that work), and no running clock, because no turn is running.
