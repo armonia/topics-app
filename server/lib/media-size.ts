@@ -15,9 +15,9 @@
  * not know the field ignores it; a server that does not send it leaves the
  * client drawing as before. The reads are cached by path and mtime.
  *
- * WHICH PATHS. The ones the client draws as `MediaImage` (`MessageContent.tsx`):
+ * WHICH PATHS. The pictures and clips the client draws (`MediaBlocks.tsx`):
  * the `MEDIA:` marker the server appends, an `[Attached file: …]`, the `media`
- * array, and a markdown image on a local path. The same patterns as
+ * array, a markdown image on a local path, and a markdown link to a clip. The same patterns as
  * `client/src/components/messageMedia.ts`, read from `content` and from the text
  * of the timeline blocks, keyed by the string the client will look up.
  *
@@ -27,7 +27,9 @@
 import { closeSync, openSync, readSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { imageShape } from "../services/image-shape";
+import { isVideoPath, localClipPath } from "../../shared/media-kind";
 import type { MediaSize, MediaSizes } from "../../shared/media-sizes";
+import { clipSize } from "./clip-shape";
 
 export type { MediaSizes } from "../../shared/media-sizes";
 
@@ -36,13 +38,16 @@ const RASTER_EXT = /\.(png|jpe?g|gif|webp)$/i;
 
 const MEDIA_MARKER = /MEDIA:([^\s\n]+)/g;
 const ATTACHED = /\[Attached file:\s*([^\]]+)\]/g;
-const MARKDOWN_IMAGE = /!\[[^\]]*\]\(\s*<?([^)\s>]+)>?/g;
+const MARKDOWN_TARGET = /(!?)\[[^\]]*\]\(\s*<?([^)\s>]+)>?/g;
 
 /**
- * The path a markdown image is drawn under, or null when it is not drawn as a
- * `MediaImage`. Mirror of the `img` renderer of `markdownComponents`.
+ * The path a markdown image, or a link to a clip, is drawn under, or null when
+ * it is not drawn from a file. Mirror of the `img` renderer of
+ * `markdownComponents` and of the `a` of `ChatMarkdown`.
  */
-function markdownImagePath(src: string): string | null {
+function markdownMediaPath(src: string, image: boolean): string | null {
+  const clip = localClipPath(src);
+  if (clip || !image) return clip;
   if (/^(data|blob|https?):/i.test(src)) return null;
   let path = src;
   if (path.includes("uploads/") && !path.startsWith("/")) path = "/uploads/" + path.split("uploads/").pop();
@@ -51,19 +56,19 @@ function markdownImagePath(src: string): string | null {
 
 function collectFromText(text: string, into: Set<string>): void {
   // Most rows draw no picture: one `includes` each instead of three regex walks.
-  if (!text || (!text.includes("MEDIA:") && !text.includes("[Attached file:") && !text.includes("!["))) return;
+  if (!text || (!text.includes("MEDIA:") && !text.includes("[Attached file:") && !text.includes("]("))) return;
   for (const m of text.matchAll(MEDIA_MARKER)) into.add(m[1]!);
   for (const m of text.matchAll(ATTACHED)) into.add(m[1]!.trim());
-  if (text.includes("![")) {
-    for (const m of text.matchAll(MARKDOWN_IMAGE)) {
-      const path = markdownImagePath(m[1]!);
+  if (text.includes("](")) {
+    for (const m of text.matchAll(MARKDOWN_TARGET)) {
+      const path = markdownMediaPath(m[2]!, m[1] === "!");
       if (path) into.add(path);
     }
   }
 }
 
-/** The raster image paths a message draws, by the key the client looks them up with. */
-export function imagePathsOf(msg: { content?: unknown; blocks?: unknown; media?: unknown }): string[] {
+/** The raster images and the clips a message draws, by the key the client looks them up with. */
+export function drawnPathsOf(msg: { content?: unknown; blocks?: unknown; media?: unknown }): string[] {
   const found = new Set<string>();
   if (typeof msg.content === "string") collectFromText(msg.content, found);
   if (Array.isArray(msg.blocks)) {
@@ -76,7 +81,7 @@ export function imagePathsOf(msg: { content?: unknown; blocks?: unknown; media?:
     }
   }
   if (Array.isArray(msg.media)) for (const p of msg.media) if (typeof p === "string") found.add(p);
-  return [...found].filter((p) => RASTER_EXT.test(p));
+  return [...found].filter((p) => RASTER_EXT.test(p) || isVideoPath(p));
 }
 
 /**
@@ -140,6 +145,7 @@ function readHead(path: string): Buffer | null {
 
 /** The laid-out size of one file, or null. */
 function readSize(file: string): MediaSize | null {
+  if (isVideoPath(file)) return clipSize(file);
   const shape = imageShape(file);
   if (!shape || shape.vector || !shape.format) return null;
   const { width, height } = shape;
@@ -195,10 +201,10 @@ export function mediaFileOf(path: string, rules: MediaFileRules): string | null 
   return rules.isPathAllowed(file) ? file : null;
 }
 
-/** The sizes of the pictures a message draws, or undefined when none is known. */
+/** The sizes of the pictures and clips a message draws, or undefined when none is known. */
 export function mediaSizesOf(msg: { content?: unknown; blocks?: unknown; media?: unknown }, rules: MediaFileRules): MediaSizes | undefined {
   let out: MediaSizes | undefined;
-  for (const path of imagePathsOf(msg)) {
+  for (const path of drawnPathsOf(msg)) {
     const file = mediaFileOf(path, rules);
     const size = file ? cachedSize(file) : null;
     if (size) (out ??= {})[path] = size;
