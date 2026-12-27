@@ -25,6 +25,7 @@ import SYSTEM_HEALTH_IT from './i18n-system-health-it';
 import PROCESSES_IT from './i18n-processes-it';
 import IDENTITY_IT from './i18n-identity-it';
 import BROWSER_TAB_IT from './i18n-browser-tab-it';
+import COLUMN_IT from './i18n-column-it';
 
 const IT: Dict = {
   ...SPEND_IT,
@@ -50,6 +51,7 @@ const IT: Dict = {
   ...PROCESSES_IT,
   ...IDENTITY_IT,
   ...BROWSER_TAB_IT,
+  ...COLUMN_IT,
   // The files of this computer (HOME-FILE-07); the page's own strings come with its chunk (`i18n-home-files-it.ts`).
   'homeFiles.open.mac': 'File del Mac',
   'homeFiles.open.other': 'File del computer',
@@ -364,14 +366,6 @@ const IT: Dict = {
   'activity.runningFor': 'Sta lavorando da {label}{approx}',
   'activity.atLeast': " (almeno: il turno era già in corso all'ultimo riavvio del server)",
   'activity.waitingFor': 'Ti aspetta da {label}',
-  'channelRow.more': 'Altri {n} canali',
-  'channelRow.unnamed': 'Canale senza nome',
-  'channelRow.down': 'Non collegato',
-  'channelRow.downWhy': 'Il servizio dei canali non risponde: qui resta l\u2019ultima cosa nota.',
-  'channelRow.answering': 'Sta rispondendo',
-  'channelRow.read': 'Leggi',
-  'channelRow.markRead': 'Segna come letto',
-  'channelRow.rules': 'Regole del canale',
   'activity.updatedAgo': '{label} fa',
   'activity.finishedAgo': 'Ha finito {label} fa',
   'notice.dismiss': "Chiudi l'avviso",
@@ -2287,11 +2281,6 @@ const IT: Dict = {
   // apre il menu di AGGIUNTA (nuova chat, terminale, browser…), non il menu
   // contestuale, che col dito si apre tenendo premuto. Portava l'etichetta
   // sbagliata insieme al glifo sbagliato.
-  'sidebar.foldNamed': 'Comprimi {name}',
-  'sidebar.unfoldNamed': 'Espandi {name}',
-  'sidebar.projectUsage': 'Consumi e limiti',
-  'sidebar.projectNamed': 'Progetto {name}',
-  'sidebar.projectLastActivity': 'Ultima attività: {when}',
   'sidebar.newInProject': 'Aggiungi nel progetto',
   'sidebar.restoreProject': 'Ripristina il progetto',
   'sidebar.closeTab': 'Chiudi',
