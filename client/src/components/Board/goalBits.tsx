@@ -17,7 +17,14 @@ export function GoalProgress({ counts }: { counts: { done: number; total: number
   );
 }
 
-const day = (iso: string, locale: string) => new Date(iso).toLocaleDateString(locale, { day: 'numeric', month: 'long' });
+// A bare date is read as local: as UTC it would show the day before west of Greenwich.
+const day = (iso: string, locale: string) => new Date(iso.length === 10 ? `${iso}T00:00` : iso).toLocaleDateString(locale, { day: 'numeric', month: 'long' });
+
+/** The date set by hand for a version; the forecast is a line of its own. */
+export function GoalTargetLine({ date, locale }: { date: string; locale: string }) {
+  const tr = useT();
+  return <span data-testid="goal-target" className="block text-compact text-app-text-secondary">{tr('board.goal.target', { date: day(date, locale) })}</span>;
+}
 
 const QUEUES = ['waiting_person', 'review', 'blocked', 'waiting_condition', 'queued', 'backlog', 'stalled'];
 

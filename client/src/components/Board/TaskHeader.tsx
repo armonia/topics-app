@@ -1,5 +1,6 @@
 import { AlertTriangle, Trash2, ArrowUpRight, ChevronRight, X, Bot, Check, ChevronDown, Copy, Globe, Lock, Maximize2, MessageSquare, Minimize2, MoreHorizontal, Plus, RotateCcw, ShieldCheck } from 'lucide-react';
 import { CardChain } from './CardChain';
+import { ChainEditor } from './ChainEditor';
 import { Spinner } from '../Shared/Spinner';
 import { type TaskSessionState, canOpenTaskSession, shouldExplainMissingSession } from '../../lib/taskSession';
 import { type BoardTask, type TaskStatus, type BoardProjectRef, STATUS_GLYPH_PX, STATUS_LABEL, TASK_STATUSES } from '../../lib/board';
@@ -121,6 +122,8 @@ export function IdentityCard({ blockedChip, blockerAnchorRef, blockerCandidates,
             {owner && <OriginChipView chip={owner} notify={toast.error} />}
             {owner && channel && <ChannelChipView chip={channel} notify={toast.error} full />}
             {turnChip}
+            {/* Always here, chain or not: moving it at the first link would close its own menu. */}
+            {task && <ChainEditor task={task} iconOnly />}
           </div>
         )}
         <Menu
@@ -185,7 +188,7 @@ export function IdentityCard({ blockedChip, blockerAnchorRef, blockerCandidates,
             entry in the header menu, which anchors to whichever opened it. */}
         {task && (
           <>
-            {onOpenTask && <CardChain task={task} onOpen={onOpenTask} />}
+            {onOpenTask && <CardChain task={task} onOpen={onOpenTask} editor={false} />}
             {blockedChip && (
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                 <button
