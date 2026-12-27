@@ -1,6 +1,6 @@
 ### Requirement: LAYOUT-PANEL-OVER-01 — A project's panel does not squeeze a narrow window
 
-Under a finger, where a project's window is narrower than the width at which the shell itself stops being two columns, the project's panel SHALL start closed and SHALL open over the work, leaving the work's width as it is. A tap beside it, or a file opened from it, SHALL close it. That state SHALL be its own: where the window has the room again, the panel SHALL be as it was left there. With a mouse the panel SHALL stay a column at every width.
+Under a finger, where a project's window is narrower than the width at which the shell itself stops being two columns, and on an upright tablet whether its column is open or closed, the project's panel SHALL start closed and SHALL open over the work, leaving the work's width as it is. A tap beside it, or a file opened from it, SHALL close it. That state SHALL be its own: where the window has the room again, the panel SHALL be as it was left there. With a mouse the panel SHALL stay a column at every width.
 
 #### Scenario: an upright tablet
 - **GIVEN** a tablet of 834x1194 with the column open and a project whose panel was left open on the tablet's side

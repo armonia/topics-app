@@ -93,6 +93,10 @@ test.describe("upright, with a finger", () => {
     await page.getByRole("button", { name: "File", exact: true }).first().tap();
     await panel.getByText("README.md").tap();
     await expect(panel).toBeHidden();
+    // Closing the column to read better does not bring the panel out.
+    await page.locator("[data-sidebar] .sidebar-header button").first().tap();
+    await expect.poll(async () => (await chat.boundingBox())!.width).toBe(TURNS.upright.width);
+    await expect(panel).toBeHidden();
     // On its side there is room for both, and the panel is as it was left there.
     await page.setViewportSize(TURNS.lying);
     await expect(panel).toBeVisible();
