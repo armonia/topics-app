@@ -581,6 +581,13 @@ SECOND tab in the same strip: the pane that asked SHALL keep the page it is show
 - **THEN** it gets a live window back, in the pane's session, whose `opener.postMessage` reaches it
 - **AND** a `window.close()` in that popup closes its window
 
+#### Scenario: An agent reads, types in and closes that popup
+- **GIVEN** an agent driving a native pane whose page has such a popup window open
+- **WHEN** it uses `browser_observe`, `browser_act`, `browser_eval` or `browser_screenshot`
+- **THEN** the call runs in the popup, the newest one still open, and an object result says so in `popup`
+- **AND** `browser_eval` with `window.close()` has the shell close the window, after which the calls run in the pane again
+- **AND** `browser_open` and the login-state tools stay on the pane
+
 ### Requirement: LINK-TAB-02 — Where the link-opened tab lands
 
 The system SHALL place a link-opened tab beside the browser strip the user is already
