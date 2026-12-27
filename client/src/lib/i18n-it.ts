@@ -1862,8 +1862,6 @@ const IT: Dict = {
   'task.usage.model': 'Modello',
   'task.usage.tokens': 'Token',
   'task.usage.memory': 'Memoria',
-  'task.usage.memoryShared': 'Memoria, servizi di Topics compresi',
-  'task.usage.cpuShared': 'Processore, servizi di Topics compresi',
   'task.usage.quota': 'Quota della settimana',
   'task.usage.started': 'Partito',
   'task.usage.speed': '{n} token al secondo',
