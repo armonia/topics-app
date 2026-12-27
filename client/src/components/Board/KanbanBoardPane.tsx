@@ -591,10 +591,10 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
     return m;
   }, [tasks]);
   // The open goals of the Plan: their cards, and the linked ones they stand for.
-  const { tree: planTree, goals, forecasts, readForecasts, actions: goalActions, loadFailed: goalsFailed, reload: reloadGoals } = useGoals({ projectId: mode === 'all' ? undefined : projectId, tasksById, onMessage });
+  const { tree: planTree, goals, forecasts, readForecasts, actions: goalActions, loadFailed: goalsFailed, reload: reloadGoals, reloadAll: reloadPlacements } = useGoals({ projectId: mode === 'all' ? undefined : projectId, tasksById, onMessage });
   const areaOf = useMemo(() => areaByTask(planTree), [planTree]);
   const triageBoards = useMemo(() => (mode === 'all' ? (planTree?.projects ?? []).map((p) => p.projectId) : [projectId]), [mode, planTree, projectId]);
-  const triage = useTriage(triageBoards, onMessage, reloadGoals);
+  const triage = useTriage(triageBoards, onMessage, reloadPlacements);
   const [proposalsOpen, setProposalsOpen] = useState(false);
   const [gathering, setGathering] = useGoalGathering(mode === 'all' ? 'all' : projectId);
   const [openGoal, setOpenGoal] = useState<{ key: string } | 'new' | null>(null);

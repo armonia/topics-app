@@ -32,8 +32,10 @@ export function useTriage(
 
   useEffect(() => { void read().then(apply); }, [read, apply]);
   useEffect(() => onMessage?.((msg) => {
-    if ((msg as { type?: string })?.type === 'triage:updated') void reload();
-  }) ?? undefined, [onMessage, reload]);
+    if ((msg as { type?: string })?.type !== 'triage:updated') return;
+    void reload();
+    onDecided?.();
+  }) ?? undefined, [onMessage, reload, onDecided]);
 
   const decide = useCallback(async (d: TriageDecision, verb: 'accept' | 'correct' | 'reject' | 'undo', body: Record<string, unknown> = {}) => {
     const answer = await req<TriageAnswer>(`${base(d.projectId)}/triage/${encodeURIComponent(d.id)}/${verb}`, { method: 'POST', body: JSON.stringify(body) });

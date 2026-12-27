@@ -96,10 +96,13 @@ export function useGoals({ projectId, tasksById, onMessage }: {
     return () => { refresh.dispose(); off?.(); };
   }, [onMessage, projectId, reload, readForecasts, readBigCards]);
 
+  /** The tree and the cards with no area: a card can be placed in either. */
+  const reloadAll = useCallback(async () => { await Promise.all([reload(), readBigCards()]); }, [reload, readBigCards]);
+
   // Every write re-reads, also after a failure: a half-done write must show as it is.
   const write = useCallback(async (run: () => Promise<unknown>) => {
-    try { await run(); } finally { await Promise.all([reload(), readBigCards()]); }
-  }, [reload, readBigCards]);
+    try { await run(); } finally { await reloadAll(); }
+  }, [reloadAll]);
 
   const actions = useMemo(() => {
     const areaNamed = async (project: string, name: string): Promise<string> => {
@@ -158,7 +161,7 @@ export function useGoals({ projectId, tasksById, onMessage }: {
     };
   }, [tree, write]);
 
-  return { tree, goals, forecasts, loadFailed, reload, readForecasts, actions };
+  return { tree, goals, forecasts, loadFailed, reload, reloadAll, readForecasts, actions };
 }
 
 export type GoalActions = ReturnType<typeof useGoals>['actions'];
