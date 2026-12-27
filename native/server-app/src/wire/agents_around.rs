@@ -342,6 +342,30 @@ impl Server for Neighbours {
         }
     }
 
+    fn project_of_launcher(&self, who: &Launcher<'_>) -> Option<String> {
+        let brake = self.brake();
+        self.read(|db| self.launcher_project(db, &brake, who)).flatten()
+    }
+
+    fn project_of_folder(&self, folder: &str) -> Option<String> {
+        let brake = self.brake();
+        self.read(|db| brake.project_of(db, folder).ok()).flatten()
+    }
+
+    fn pause_stops_send(&self, project_id: Option<&str>) -> bool {
+        let brake = self.brake();
+        self.read(|db| !turn_gate(db, &brake, &TurnOrigin::Automation("child-send".into()), project_id, js::now_ms(), &GateScope::default()).allowed).unwrap_or(false)
+    }
+
+    fn hold_until_resumed(&self, project_id: &str, key: &str, again: Box<dyn FnOnce() + Send>) -> bool {
+        let Some(held) = self.app.upgrade().and_then(|app| app.services.find::<topics_server_chat::api::HeldTurns>()) else { return false };
+        held.hold_until_resumed(project_id, key, move || {
+            again();
+            Ok(())
+        });
+        true
+    }
+
     fn folder_allowed(&self, folder: &str) -> bool {
         let brake = self.brake();
         self.read(|db| {
