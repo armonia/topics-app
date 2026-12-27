@@ -31,6 +31,8 @@ import { getFleetSessionRefs } from "../routes/terminal-queries";
 import { getListeningPorts } from "../lib/listening-ports";
 import { quietSkip } from "../lib/quiet-mode";
 import { startChatLeftoverSweep } from "./chat-leftovers-wiring";
+import { pinMissedWaits } from "../services/declared-wait";
+import { listOpenQuestions } from "../services/open-questions";
 import { nativeDetachedEnabled, nativeTurnsInServer } from "../providers/native/detached-turn";
 import { BROKER_OFF_MESSAGE, bootTurnHost } from "../providers/native/turn-host-binary";
 import type { AfterRelay } from "./scope";
@@ -57,6 +59,17 @@ export function bootPostListen(scope: AfterRelay) {
   // Before anything that can start a turn: a turn that finds no binary waits for the build this starts.
   if (nativeDetachedEnabled()) void bootTurnHost();
   else if (!nativeTurnsInServer()) console.error(`[turn-host] NATIVE TURNS CANNOT START, every one will fail in its chat. ${BROKER_OFF_MESSAGE}`);
+
+  // A report saved just before a restart still gets its question pinned (OPENQ-14).
+  if (!quietSkip("pinning missed waits (open questions)")) {
+    try {
+      for (const topicId of pinMissedWaits(ctx.db)) {
+        scope.broadcastToAll({ type: "open-questions:updated", topicId, questions: listOpenQuestions(ctx.db, topicId) });
+      }
+    } catch (err) {
+      console.warn("[open-questions] missed waits not pinned at boot:", err);
+    }
+  }
 
   // The release after a land: its hook, and the end of one a restart interrupted.
   // Quiet mode publishes nothing: a copy's settings still name the real production checkout.

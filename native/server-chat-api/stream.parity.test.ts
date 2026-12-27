@@ -10,6 +10,10 @@
 import { beforeAll, describe, expect, mock, test } from "bun:test";
 import { join } from "node:path";
 
+import { PIN_YOUR_QUESTION } from "../../server/services/declared-wait";
+
+// Read before the fake below replaces the module.
+const PIN = PIN_YOUR_QUESTION;
 const START = 1_800_000_000_000;
 const RealDate = Date;
 
@@ -37,7 +41,12 @@ const pending = (name: string) =>
 
 // ── modules of other cards, faked ────────────────────────────────────────────
 const from = (path: string) => `../../server/${path}`;
-const fake = (path: string, exports: Record<string, unknown>) => mock.module(from(path), () => exports);
+// Each fake starts from the real module, so a name the turn starts importing
+// does not stop the whole file from loading.
+const fake = (path: string, exports: Record<string, unknown>) => {
+  const real = require(from(path));
+  mock.module(from(path), () => ({ ...real, ...exports }));
+};
 const logged = (kind: string) => (entry: unknown) => say("log", kind, entry);
 
 function install() {
@@ -83,6 +92,7 @@ function install() {
     turnUsageWire: (l: any) => ({ promptTokens: l.promptTokens, completionTokens: l.completionTokens, cacheReadTokens: 0, cacheCreationTokens: 0, cacheCreation1hTokens: 0 }),
   });
   fake("usage/pricing", {
+    calculateCostWithCache: () => 0,
     callsCostUsd: (calls: any[], model: string) => {
       if (model === "unknown") throw new Error("unknown model");
       return calls.reduce((n, c) => n + (c.outputTokens ?? 0), 0) * 0.001;
@@ -224,6 +234,12 @@ function install() {
   fake("lib/autonomy-mode", { permissionModeForAutonomy: (a?: string) => (a === "ask" ? "plan" : "default") });
   fake("attention/wire", { planApprovalOpened: (sk: string, id: string, text: string) => say("planOpened", sk, id, text) });
   fake("services/goal-continuation", { backgroundOfTurn: () => ({ backgroundRunning: false }) });
+  fake("services/declared-wait", {
+    PIN_YOUR_QUESTION: PIN,
+    alreadyAskedToPin: () => false,
+    reconcileDeclaredWait: (_: unknown, wait: unknown) => { say("reconcileWait", wait); return { changed: false, askAgent: !!cfg.askToPin }; },
+  });
+  fake("services/open-questions", { listOpenQuestions: () => [] });
   fake("services/hook-continuation", {
     continueAfterTurnEndHook: (o: unknown) => say("continueHook", o),
     goalBoughtTurn: (v: unknown) => v === true,
@@ -236,7 +252,7 @@ function install() {
     attachMediaOfTurn: ({ sessionKey, topicId, requestStartMs, toolsOfTurn, ownRow }: any) =>
       say("attachMedia", { sessionKey, topicId, requestStartMs, toolsOfTurn, rowId: ownRow.rowId }),
   });
-  fake("services/app-settings", { resolveTurnCheckpointsEnabled: () => true });
+  fake("services/app-settings", { resolveTurnCheckpointsEnabled: () => true, resolveWorktreeRootSetting: () => null });
   fake("services/turn-checkpoints", {
     captureTurnCheckpoint: async (p: string, sk: string, label: string, side: string) => say("checkpoint", p, sk, label, side),
   });
@@ -527,7 +543,9 @@ const scenarios: [string, any, any[], any?][] = [
   ["reattach that opened its own row", { reusedBody: false, discard: true }, [done(), tail], { reattach: true }],
   ["checkpoint after the turn", {}, [done(), tail], { checkpoint: { projectPath: "/work/p", label: "l" }, resumeAttempt: 2 }],
   ["hook asks for one more turn", { chain: 1, background: { count: 1, kinds: ["shell"], tasks: { a: 1 } } }, [text("a"), done(), tail, { ev: "hookVerdict", verdict: { ok: true, continueWith: "again" }, goalBought: false }], { hooks: true, provider: "topics", sentEpoch: 1 }],
-  ["hook failure writes a line", {}, [text("a"), done(), tail, { ev: "hookVerdict", verdict: { ok: false, reason: "stderr" }, goalBought: false }], { hooks: true, provider: "topics" }],
+  ["a wait with nothing pinned asks for the pin", { askToPin: true }, [text("a"), done(), tail, { ev: "hookVerdict", verdict: { ok: true }, goalBought: false }], { hooks: true, provider: "topics" }],
+  ["a channel chat's wait is not reconciled", { askToPin: true }, [text("a"), done(), tail], { topic: { ...topic, icon: "Discord" } }],
+  ["hook failure writes a line",{}, [text("a"), done(), tail, { ev: "hookVerdict", verdict: { ok: false, reason: "stderr" }, goalBought: false }], { hooks: true, provider: "topics" }],
   ["no topic", {}, [text("a"), { ev: "thinking", text: "t" }, tool("t1"), result("t1"), done(), tail], { topic: null }],
   ["unbound topic is auto bound, global does not", {}, [text("a"), done(), tail], { topic: { id: "topic-2" }, checkpoint: null }],
   ["global orchestrator", {}, [tool("t1", "switch_topic", {}), text("localhost:3000"), done(), tail], { global: true, topic: { id: "topic-2" } }],

@@ -716,6 +716,9 @@ pub trait StreamPorts: Send + Sync {
     fn hook_chain(&self, session_key: &str) -> Value;
     /// The goal loop's end of turn; its outcome comes back with the hook verdict.
     fn goal_on_turn_end(&self, turn: Value);
+    /// `reconcileDeclaredWait` with `{topicId, report, byPerson, startedAtMs}`.
+    /// True when the agent has to be asked to pin its question.
+    fn reconcile_declared_wait(&self, session_key: &str, request: Value) -> bool;
     /// The verdict comes back as `ChatStream::on_hook_verdict`.
     fn run_turn_end_hook(&self, event: Value);
     fn continue_after_turn_end_hook(&self, request: Value);

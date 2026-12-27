@@ -46,6 +46,9 @@ pub trait ContextPorts {
     /// `goalContextContent(getActiveGoal(db, topicId))`: `Some` iff there is an
     /// active goal, `Err` when the query fails (services/goals).
     fn active_goal_context(&self, topic_id: &str) -> Result<Option<String>, String>;
+    /// `openQuestionsContextContent(listOpenQuestions(db, topicId))`: `Some` iff
+    /// a question is open (OPENQ-15), `Err` when the query fails.
+    fn open_questions_context(&self, topic_id: &str) -> Result<Option<String>, String>;
     /// `goalToolsHintContent()`.
     fn goal_tools_hint(&self) -> String;
     /// `languageDirective()` (lib/topics-agent-prompt).

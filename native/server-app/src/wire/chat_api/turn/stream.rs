@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use serde_json::{json, Map, Value};
-use topics_server_chat::api::{KeptPartials, TurnBodyFlushers};
+use topics_server_chat::api::{declared_wait, open_questions, KeptPartials, TurnBodyFlushers};
 use topics_server_chat::resume::{plan_approval, resume_sweep_clock};
 use topics_server_chat::turn::interrupted_turn_block;
 use topics_server_chat::external::chat_turn_origin;
@@ -37,6 +37,7 @@ use topics_server_shared::services::lifecycle_hooks::LifecycleHooks;
 use super::{around, background};
 use super::ports::{lock, skipped, Ports, Writer};
 use crate::wire::chat::TurnEnds;
+use crate::wire::chat_around::AskPictures;
 use crate::wire::metering::money::message_quota_pct;
 
 /// How a row's compressed columns are read.
@@ -1039,6 +1040,24 @@ impl StreamPorts for Ports {
             last_assistant_text: text("lastAssistantText"),
         };
         lock(&self.live).goal = Some(tokio::spawn(async move { goals.on_turn_end(info).await }));
+    }
+
+    fn reconcile_declared_wait(&self, session_key: &str, request: Value) -> bool {
+        let topic_id = request["topicId"].as_str().unwrap_or_default();
+        let report = request["report"].as_str().unwrap_or_default();
+        let by_person = request["byPerson"] == true;
+        let started_at_ms = request["startedAtMs"].as_i64().unwrap_or_default();
+        let done = self.db("declared wait", |db| {
+            let wait = declared_wait::reconcile_declared_wait(db, &AskPictures, topic_id, report, by_person, started_at_ms)?;
+            let questions = if wait.changed { Some(open_questions::list_open_questions(db, &AskPictures, topic_id)?) } else { None };
+            let ask = wait.ask_agent && !declared_wait::already_asked_to_pin(db, session_key)?;
+            Ok((questions, ask))
+        });
+        let Some((questions, ask)) = done else { return false };
+        if let Some(questions) = questions {
+            self.publish(json!({ "type": "open-questions:updated", "topicId": topic_id, "questions": questions }));
+        }
+        ask
     }
 
     fn run_turn_end_hook(&self, event: Value) {
