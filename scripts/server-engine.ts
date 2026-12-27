@@ -94,7 +94,7 @@ function call(state: DaemonState, path: string, method: "GET" | "POST" = "GET"):
   return fetchLocal(state.port, path, {
     method,
     headers: { authorization: `Bearer ${state.token}` },
-    signal: AbortSignal.timeout(10_000),
+    signal: AbortSignal.timeout(seconds("TOPICS_ENGINE_CALL_S", 10)),
   });
 }
 
