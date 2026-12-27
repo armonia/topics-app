@@ -62,7 +62,7 @@ import { NODE_BREAKERS_FILE, nodeOwnBeat, persistNodeBreakers, wakeBreaker, wake
 import { TURN_ERROR_PREFIX } from "../../shared/board";
 import type { AfterHeadlessTurns } from "./scope";
 import { late } from "./late";
-import { workRefRefusalForBranch } from "../services/work-ref-gate";
+import { workRefOrDeclare } from "../services/work-ref-declare";
 import { conflictRefusalForBranch } from "../services/delivery-conflict-gate";
 import { cardOwners } from "../services/step-owners";
 import { createFseventsdSeatBrake } from "../services/fseventsd-alarm";
@@ -160,12 +160,12 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
       const projectId = dispatcherSvc.get(taskId)?.task.projectId;
       const repo = projectId ? projectPathForNode(projectId) : null;
       if (!repo) return null;
-      const workRef = await workRefRefusalForBranch(repo, branch);
-      if (workRef) return workRef;
+      const workRef = await workRefOrDeclare(repo, branch);
+      if (typeof workRef === "string") return workRef;
       // `conflict = person`: a delivery that does not merge enters review and says it is theirs.
       const owner = cardOwners(ctx.db, taskId, dispatcherSvc.getBoardSettings(projectId!).dispatchAutoMerge).conflict;
-      if (owner === "person") return null;
-      return conflictRefusalForBranch(repo, branch, { db: ctx.db, svc: dispatcherSvc, taskId, askAfter: owner === "ai_ask" });
+      if (owner === "person") return workRef;
+      return (await conflictRefusalForBranch(repo, branch, { db: ctx.db, svc: dispatcherSvc, taskId, askAfter: owner === "ai_ask" })) ?? workRef;
     },
     measureBeforeReview: (taskId, measureOpts) => late.misuraConsegnaNodoPrima ? late.misuraConsegnaNodoPrima(taskId, measureOpts) : Promise.resolve(null),
     publishBeforeReview: (taskId) => late.publishNodeDelivery ? late.publishNodeDelivery(taskId) : Promise.resolve("the publish check is not ready yet, the delivery cannot be verified on origin"),
