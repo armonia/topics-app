@@ -29,8 +29,8 @@ only been parsed (the macOS job of CI compiles them). To check on a Mac:
 1. it compiles, and `launchctl print system/app.topics.admin` shows it running;
 2. a window started by `launchctl asuser` from a root daemon offers Touch ID;
 3. the window says "Topics" with its icon;
-4. a text at the limit (`windowRows`, `windowRowLength`, `windowLimit` in
-   `request.swift`: estimates, not measured) is shown whole;
+4. a text at the limit (`windowRows`, `windowRowLength` in `request.swift`:
+   estimates, not measured; try rows of wide letters too) is shown whole;
 5. Cancel records the run as cancelled, Stop kills the command.
 
 Confirming from a phone with Face ID (a passkey signing the command, verified by

@@ -133,16 +133,24 @@ fn the_command_comes_first_and_is_refused_when_it_does_not_fit() {
     let long_command = format!("echo {}", "x".repeat(1200));
     let tall_command = format!("true{}rm -rf /x", "\n".repeat(60));
     // Short of the length limit, past the rows: words move down whole, and
-    // these characters take twice the room.
-    let wordy_command = "aaaaaaaaaaaaaaaaaa ".repeat(40);
-    let wide_command = format!("echo {}", "\u{6f22}".repeat(700));
-    let refused = [(long_folder.as_str(), "id"), ("/tmp", long_command.as_str()), ("/tmp", tall_command.as_str()), ("/tmp", wordy_command.as_str()), ("/tmp", wide_command.as_str())];
+    // these letters take twice the room.
+    let wordy_command = "aaaaaaaaaaaaaaaa ".repeat(24);
+    let wide_command = format!("echo {}", "W".repeat(350));
+    // What may hide the tail is refused however short: a sign that takes four
+    // columns, a tab, a letter of another alphabet, one that shows nothing.
+    let cuneiform = format!("echo {}; sudo id", "\u{12219}".repeat(410));
+    let refused = [(long_folder.as_str(), "id"), ("/tmp", long_command.as_str()), ("/tmp", tall_command.as_str()), ("/tmp", wordy_command.as_str()), ("/tmp", wide_command.as_str()), ("/tmp", cuneiform.as_str()), ("/tmp", "echo \u{6f22}"), ("/tmp", "echo a\tid"), ("/tmp", "echo \u{202e}di"), ("/tmp/citt\u{e0}", "id")];
     for (cwd, command) in refused {
         let frames = service.call(cwd, command);
         assert!(frames.contains("R \n") && !frames.contains("A \n"), "{frames}");
         assert!(frames.contains("cannot show all of this command"), "{frames}");
     }
     assert_eq!(service.windows().len(), 1, "a window was opened for what it cannot show");
+
+    // At the limit it is shown: 17 rows of command and the 3 of the frame.
+    assert!(service.call("/tmp", &["true"; 17].join("\n")).contains("A \n"));
+    let over = service.call("/tmp", &["true"; 18].join("\n"));
+    assert!(over.contains("R \n"), "{over}");
 }
 
 #[test]

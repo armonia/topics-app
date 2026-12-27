@@ -235,4 +235,18 @@ fn the_server_itself_calls_the_mac_and_records_what_it_says() {
     let id = server.press_run(APPROVED, &[("X-Topics-Session-Token", "agent")]);
     server.run_of(is(id, "done"));
     assert!(server.calls.try_recv().is_err(), "the service was called");
+
+    // The answer to a password field: the click is enough while no key of the
+    // person is registered, then it takes their signature. The key is a file of
+    // the home folder only outside a Mac.
+    if cfg!(target_os = "linux") {
+        let answer = || {
+            server.call("POST", "/api/sessions/s1/command-runs/gone/password", &[("X-Topics-Action-Origin", "interface")], r#"{"promptId":"p","password":"x"}"#)
+        };
+        let (status, body) = answer();
+        assert_eq!((status, body["code"].as_str()), (409, Some("prompt_gone")), "{body}");
+        std::fs::write(server.root.join("topics/person-key.pub"), "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=\n").unwrap();
+        let (status, body) = answer();
+        assert_eq!((status, body["code"].as_str()), (403, Some("person_only")), "{body}");
+    }
 }
