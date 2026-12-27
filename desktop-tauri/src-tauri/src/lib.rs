@@ -541,6 +541,8 @@ pub fn run() {
         .setup(move |app| {
             // Open the signing key at launch so the keychain is asked once, early.
             person_key::warm_up(app.handle().clone());
+            #[cfg(target_os = "macos")]
+            browser_panes::import_sign_ins(app.handle());
             sidecar_boot::app_setup(app, dev_serve)
         })
         .invoke_handler(tauri::generate_handler![
