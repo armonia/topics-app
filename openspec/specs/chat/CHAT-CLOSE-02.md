@@ -32,11 +32,8 @@ Un riferimento scritto in un «non chiuderla» SHALL contare solo se è certo (U
 request, numero già atteso da quella chat in un solo repository, id che nomina una sola card)
 e se la frase non contiene altro; altrimenti SHALL restare un'attesa non risolvibile da sola.
 
-Sotto l'ultimo messaggio SHALL comparire al massimo una riga, e niente con un turno aperto: il
-tasto «Archivia la chat» (`closable`), «Aspetta: ...» (`waiting`), oppure «Non ha detto se ha
-finito» con lo stesso tasto in forma secondaria (`undeclared`). Mentre il turno è aperto o la chat
-lavora, una chat con uno stato SHALL tenere vuoto il posto della riga, alto uguale: la fine del
-turno la fa comparire senza spostare niente. Col dito i tasti SHALL misurare
+Lo stato SHALL comparire in una riga sola sopra il campo (CHAT-WORK-02). Mentre il turno è aperto
+il suo posto resta, alto uguale: la fine del turno la fa comparire senza spostare niente. Col dito i tasti SHALL misurare
 almeno 44x44. Il click SHALL archiviare la chat come il menu contestuale, con un toast «Annulla»
 che la riapre: di nuovo a schermo e con la sua riga nella barra laterale. La chat di una card non
 finita non ha stato: la chiude la board.

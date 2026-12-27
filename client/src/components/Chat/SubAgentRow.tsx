@@ -69,7 +69,7 @@ export function SubAgentRow({ row, stacked = false }: {
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="flex min-w-0 items-baseline gap-2">
               <span data-testid="subagent-name" className={`min-w-0 flex-1 break-words ${state === 'ended' ? 'text-app-text-muted' : 'font-medium text-app-text'}`}>{name}</span>
-              {state !== 'ended' && <WorkMeter size="row" work={childWork(row)} context={weightContext(row.weight)} className="shrink-0" />}
+              {state !== 'ended' && <WorkMeter size="row" work={childWork(row)} context={weightContext(row.weight)} className="[&_.min-w-20]:min-w-0" />}
             </span>
             {preview && <span data-testid="live-work-preview" className="truncate text-app-text-secondary">{preview}</span>}
           </span>

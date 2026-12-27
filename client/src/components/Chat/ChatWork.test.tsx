@@ -1,0 +1,103 @@
+/**
+ * The one row over the composer: what is going on or what is needed, from the
+ * server's verdict, and the one action that goes with it.
+ *
+ * @covers CHAT-WORK-02, CHAT-CLOSE-02
+ */
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { createElement } from 'react';
+import { mount, type Harness } from '../../test/reactHarness';
+import { CLOSE_WAIT_KINDS, type CloseState, type CloseWait } from '../../../../shared/close-state';
+import { setCloseState } from '../../state/closeStates';
+import { useSignalsStore } from '../../state/signals';
+import { ChatWorkRow, type WorkCounts } from './ChatWork';
+
+const g = globalThis as unknown as Record<string, unknown>;
+const savedWindow = g.window;
+const TOPIC = 'work-topic';
+let requested: unknown[] = [];
+let harness: Harness | null = null;
+
+beforeEach(() => {
+  requested = [];
+  g.window = {
+    location: { origin: 'http://localhost', href: 'http://localhost/' },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: (e: Event) => { requested.push({ type: e.type, detail: (e as CustomEvent).detail }); return true; },
+  };
+});
+
+afterEach(() => {
+  harness?.unmount();
+  harness = null;
+  setCloseState(TOPIC, null);
+  useSignalsStore.setState({ liveStreamTopics: new Set() });
+  if (savedWindow === undefined) delete g.window; else g.window = savedWindow;
+});
+
+const wait = (over: Partial<CloseWait> & Pick<CloseWait, 'kind'>): CloseWait => ({ key: `${over.kind}:${over.label ?? ''}`, label: '', ...over });
+const waiting = (waits: CloseWait[], handoff: CloseState['handoff'] = null): CloseState => ({ phase: 'waiting', waits, handoff });
+const openTurn = () => useSignalsStore.setState({ liveStreamTopics: new Set([TOPIC]) });
+
+const NONE: WorkCounts = { agents: 0, atWork: 0, waits: 0, done: 0, steps: 0, questions: 0 };
+let resumed = 0;
+
+function draw(state: CloseState | null, counts: Partial<WorkCounts> = {}, open = false) {
+  setCloseState(TOPIC, state);
+  harness?.unmount();
+  harness = mount(createElement(ChatWorkRow, {
+    topicId: TOPIC, counts: { ...NONE, ...counts }, open, mode: 'panel', onToggle: () => {}, onAnswer: () => {}, onResume: () => { resumed++; },
+  }));
+  const { hosts } = harness.last();
+  const byId = (id: string) => hosts.find((h) => h.props['data-testid'] === id);
+  return { hosts, byId, says: () => harness!.last().text };
+}
+
+describe('the row of a chat', () => {
+  test('nothing to say keeps its place, empty', () => {
+    expect(draw(null).byId('chat-work-row')?.props['data-empty']).toBe('');
+  });
+  test('what the person has to do comes before who is at work', () => {
+    const row = draw({ phase: 'working', waits: [wait({ kind: 'question' })], handoff: null }, { agents: 6, atWork: 5, questions: 2 });
+    expect(row.says()).toContain('Aspetta 2 tue risposte');
+    expect(row.byId('chat-standing-answer')).toBeDefined();
+  });
+  test('agents at work are said, never that the chat stopped', () => {
+    const row = draw(waiting([wait({ kind: 'goal', label: 'Ship the beta' })]), { agents: 4, atWork: 4 });
+    expect(row.says()).toContain('4 agenti al lavoro');
+    expect(row.says()).not.toContain('Ship the beta');
+  });
+  test('stopped says why in words, with the way to go on and never the title of the goal', () => {
+    const row = draw(waiting([wait({ kind: 'goal', label: 'Ship the beta' })]));
+    expect(row.says()).toContain('Ferma: nessuno al lavoro');
+    expect(row.says()).not.toContain('Ship the beta');
+    (row.byId('chat-standing-resume')?.props.onClick as () => void)();
+    expect(resumed).toBe(1);
+    expect(draw(waiting([wait({ kind: 'unfinished' })])).says()).toContain('Ferma: turno interrotto a metà');
+  });
+  test('a pull request it waits for is a link', () => {
+    const row = draw(waiting([wait({ kind: 'pr', repo: 'acme/shop', prNumber: 12 })]));
+    expect(row.hosts.find((h) => h.props.href)?.props.href).toBe('https://github.com/acme/shop/pull/12');
+  });
+  test('finished archives, and a chat somebody else follows hands its waits over', () => {
+    (draw({ phase: 'closable', waits: [], handoff: null }).byId('chat-standing-archive')?.props.onClick as () => void)();
+    const to = { topicId: 'other', name: 'Regia' };
+    (draw(waiting([wait({ kind: 'pr' })], to)).byId('chat-standing-handoff')?.props.onClick as () => void)();
+    expect(requested.map((r) => (r as { detail: unknown }).detail)).toEqual([{ topicId: TOPIC }, { topicId: TOPIC, handoffTo: to }]);
+  });
+  test('open, the counts are in the panel and not on the row', () => {
+    expect(draw(null, { steps: 41, done: 11 }).byId('chat-work-plan')).toBeDefined();
+    expect(draw(null, { steps: 41, done: 11 }, true).byId('chat-work-plan')).toBeUndefined();
+  });
+  test('with a turn open the row does not speak for the chat', () => {
+    openTurn();
+    expect(draw(waiting([wait({ kind: 'pr' })])).byId('chat-work-row')?.props['data-empty']).toBe('');
+  });
+  test('no kind of wait prints a key or nothing', () => {
+    for (const kind of CLOSE_WAIT_KINDS) {
+      const said = draw(waiting([wait({ kind })])).says();
+      expect(said).not.toMatch(/chat\.|closeWait|: *$/);
+    }
+  });
+});

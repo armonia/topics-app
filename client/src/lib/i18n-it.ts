@@ -2299,6 +2299,8 @@ const IT: Dict = {
   'goal.menu.show': 'Mostra l’obiettivo',
   'goal.menu.drop': 'Togli',
   'goal.dropTitle': 'Togliere questo obiettivo?',
+  'chat.composer.model': 'Modello',
+  'chat.composer.policyReset': 'torna al solito',
   'chat.work.wait': 'attesa',
   'chat.work.waits': 'attese',
   'chat.work.of': '{done} di {total}',

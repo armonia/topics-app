@@ -88,6 +88,8 @@ interface Props {
   /** Filled with the door to Claude Code's detail inside this panel, for a
    *  typed `/usage` or `/cost`; the focus goes back to `returnFocus` on close. */
   openProvidersRef?: React.RefObject<((returnFocus?: HTMLElement | null) => void) | null>;
+  /** What is in use, in words, for the row of the «+» that opens this panel. */
+  onSaid?: (said: string) => void;
   /** This pill's pane is the focused one: a door with no anchor (the palette) opens here. */
   paneFocused?: boolean;
 }
@@ -116,10 +118,15 @@ function focusSectionSoon(sectionRef: React.RefObject<ProfileSection | null>) {
   requestAnimationFrame(() => requestAnimationFrame(tick));
 }
 
+/** Out of sight, still where its panel hangs from. */
+const PILL_AWAY = 'invisible w-0 overflow-hidden';
+/** A narrow card has no room for it beside the words: there the «+» carries it. */
+const PILL_AWAY_NARROW = '@max-[30rem]:invisible @max-[30rem]:w-0 @max-[30rem]:px-0 @max-[30rem]:overflow-hidden';
+
 export function SessionProfilePill({
   override, defaultProviderLabel, pinnedModel = null, onChange, onProviderOnly, topicsRouting, onTopicsRoutingChange,
   effort = null, onEffortChange, fastMode = false, fast = null, onToggleFastMode, projectId = null,
-  openRef, openProvidersRef, paneFocused = false,
+  openRef, openProvidersRef, paneFocused = false, onSaid,
 }: Props) {
   const tr = useT();
   const [open, setOpen] = useState(false);
@@ -274,6 +281,11 @@ export function SessionProfilePill({
     ? modelTriggerText(inUse, { snapshot, tr, surface: 'chat' }).label
     : tr('ai.selector.chipNone');
   const failed = loadState === 'failed' || loadState === 'broken';
+  const said = [modelName, effortDeparts ? effortBadgeLabel(effort) : null, fastDeparts && fastMode ? tr('chat.profile.fast') : null].filter(Boolean).join(' · ');
+  useEffect(() => { onSaid?.(said); }, [onSaid, said]);
+  // The usual model says nothing before sending: the pill stands in the card only for what departs from it.
+  const usualModel = resolveEffectiveProvider(entries, null, appDefault)?.model ?? null;
+  const usual = !effortDeparts && !fastDeparts && route.via !== 'topics' && loadState === 'idle' && (!inUse?.model || inUse.model === usualModel || !(override?.model ?? pinnedModel));
   const pillTitle = loadState === 'failed'
     ? tr('chat.picker.menuFailed')
     : loadState === 'broken' ? tr('chat.picker.menuBroken') : tr('chat.profile.title');
@@ -429,7 +441,8 @@ export function SessionProfilePill({
         // THE ONLY ELASTIC CONTROL OF THE ROW: it shrinks and truncates the
         // model's name, so no sibling is pushed out of a narrow pane (seen:
         // the effort pill at x=837 in an 800px window).
-        className={`inline-flex h-8 coarse:h-11 min-w-0 max-w-55 shrink items-center gap-1 rounded-lg px-2 text-mini font-medium transition-colors hover:bg-app-hover hover:text-app-text ${
+        data-usual={usual || undefined}
+        className={`inline-flex h-8 coarse:h-11 min-w-0 shrink-0 items-center gap-1 rounded-lg text-mini ${usual && !open ? PILL_AWAY : `max-w-40 px-2 ${PILL_AWAY_NARROW}`} font-medium transition-colors hover:bg-app-hover hover:text-app-text ${
           open ? 'bg-app-hover text-app-text' : failed ? 'text-amber-600 dark:text-amber-400' : 'text-app-text-muted'
         }`}
         title={pillTitle}
