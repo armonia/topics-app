@@ -117,7 +117,7 @@ export function underPaths(column: string, names: readonly string[]): { sql: str
 
 type Owners = { reason: string | null; bound: boolean };
 
-export function sessionOwners(deps: Pick<SessionReapDeps, "db" | "chatActive">, rowId: string, names: readonly string[], now: number): Owners {
+export function sessionOwners(deps: Pick<SessionReapDeps, "db" | "chatActive" | "night">, rowId: string, names: readonly string[], now: number): Owners {
   const keep = (reason: string): Owners => ({ reason, bound: false });
   const inside = (p: string | null) => p !== null && names.some((n) => isInsideDir(p, n) || isInsideDir(realOf(p), n));
   try {
