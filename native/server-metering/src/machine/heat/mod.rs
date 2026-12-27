@@ -26,7 +26,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::{json, Value};
 
 pub use jobs::{
-    agent_processes, cause_kind_of, classify_command, heat_targets, tool_name, CauseKind, HeatKind, HeatOwners, HeatProcess, HeatRow, PausableJob,
+    agent_processes, cause_kind_of, classify_command, heat_targets, heaviest_app, tool_name, CauseKind, HeatKind, HeatOwners, HeatProcess, HeatRow, PausableJob,
     PersonalShells, TargetsInput,
 };
 pub use ladder::{judge_heat, HeatSample, OwnShare, Verdict};
@@ -65,6 +65,12 @@ pub struct HeatSnapshot {
     pub since: Option<i64>,
     /// The work that weighs most right now.
     pub cause: Option<HeatCause>,
+    /// When the cause was first seen working.
+    pub cause_since: Option<i64>,
+    /// The app that weighs most when no work of Topics does («Chrome»).
+    pub outside: Option<String>,
+    /// How many things are held for this: turns in line, commands paused.
+    pub waiting: usize,
     /// When the cause is expected to end, from its past durations.
     pub resume_at: Option<i64>,
     pub paused: Vec<PausedJob>,
@@ -76,7 +82,18 @@ pub struct HeatSnapshot {
 
 impl HeatSnapshot {
     pub fn calm(machine: &'static str) -> Self {
-        HeatSnapshot { level: 0, since: None, cause: None, resume_at: None, paused: Vec::new(), stuck_since: None, machine }
+        HeatSnapshot {
+            level: 0,
+            since: None,
+            cause: None,
+            cause_since: None,
+            outside: None,
+            waiting: 0,
+            resume_at: None,
+            paused: Vec::new(),
+            stuck_since: None,
+            machine,
+        }
     }
 
     pub fn to_json(&self) -> Value {
@@ -85,10 +102,17 @@ impl HeatSnapshot {
         });
         let paused: Vec<Value> =
             self.paused.iter().map(|p| json!({ "name": p.name, "project": p.project, "sessionKey": p.session_key })).collect();
-        json!({
+        let mut out = json!({
             "level": self.level, "since": self.since, "cause": cause, "resumeAt": self.resume_at, "paused": paused,
             "stuckSince": self.stuck_since, "machine": self.machine,
-        })
+        });
+        // A calm computer has no culprit and holds nothing: the fields are left out.
+        if self.level > 0 {
+            out["causeSince"] = self.cause_since.into();
+            out["outside"] = self.outside.clone().into();
+            out["waiting"] = self.waiting.into();
+        }
+        out
     }
 }
 
@@ -113,6 +137,14 @@ pub trait HeatHost: Send + Sync {
     /// The switch in the settings; off, every remedy is undone and nothing is read.
     fn enabled(&self) -> bool {
         true
+    }
+    /// The app that weighs most on the whole computer, for a load that is not ours.
+    fn heaviest_app(&self) -> Option<String> {
+        None
+    }
+    /// Turns in line for the computer to cool.
+    fn turns_waiting(&self) -> usize {
+        0
     }
     /// Commands that survive a pause.
     fn pausable(&self) -> Vec<PausableJob>;
@@ -353,6 +385,9 @@ impl MachineHeat {
             level: heat.level,
             since: heat.since,
             cause: state.cause.as_ref().map(|(_, cause)| cause.clone()),
+            cause_since: running.map(|t| t.since),
+            outside: if state.cause.is_some() { None } else { self.host.heaviest_app() },
+            waiting: state.paused.len() + self.host.turns_waiting(),
             // Past its usual length the estimate is wrong: nothing rather than a stale time.
             resume_at: ends.filter(|end| *end > at),
             paused: paused_jobs(state),
@@ -436,6 +471,22 @@ impl MachineHeat {
         state.exempt_sessions.insert(session_key.to_string());
         self.resume_all(state, |p| p.job.session_key.as_deref() == Some(session_key));
         self.say_again(state, |view| view.paused.retain(|p| p.session_key.as_deref() != Some(session_key)));
+    }
+
+    /// The same for everything that is held.
+    pub fn resume_everything(&self) {
+        let state = &mut *lock(&self.state);
+        for held in &state.paused {
+            match &held.job.session_key {
+                Some(key) => state.exempt_sessions.insert(key.clone()),
+                None => state.exempt_jobs.insert(held.job.id.clone()),
+            };
+        }
+        self.resume_all(state, |_| true);
+        self.say_again(state, |view| {
+            view.paused.clear();
+            view.waiting = 0;
+        });
     }
 
     /// The owner's answer after ten minutes: pause what weighs most, or leave it.

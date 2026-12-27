@@ -76,6 +76,17 @@
    "error": "sessionKey required"
   }
  },
+ "POST resume everything, with nothing held": {
+  "request": "POST /api/machine/heat/resume",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
  "POST resume a session nobody holds": {
   "request": "POST /api/machine/heat/resume",
   "status": 200,

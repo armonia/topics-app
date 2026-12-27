@@ -27,6 +27,7 @@ export function cases(_target: Target, _repo: string): Case[] {
     choice("leave, with nothing to leave", person, { choice: "leave" }),
     resume("resume from no person", {}, { sessionKey: "topic:00000000" }),
     resume("resume without a session", person, {}),
+    resume("resume everything, with nothing held", person, { all: true }),
     resume("resume a session nobody holds", person, { sessionKey: "topic:00000000" }),
   ];
 }
