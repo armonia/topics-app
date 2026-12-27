@@ -307,6 +307,17 @@ pub fn derive_tool_detail(
             .opt("result", result)
             .done());
     }
+    // Topics' own, bare (native runtime) or `mcp__topics__`.
+    for (via, to, words) in [("send_chat_message", "topic_id", "message"), ("send_to_agent", "agent_id", "input")] {
+        if c.ends_with(via) {
+            return Ok(Detail::new("agent_message")
+                .with("via", via)
+                .with("to", s(a, to).unwrap_or_default())
+                .opt("message", get(a, words).and_then(Value::as_str))
+                .opt("result", result)
+                .done());
+        }
+    }
     let control = |op: &str, target: Option<&str>| Detail::new("agent_control").with("op", op).opt("target", target).opt("result", result).done();
     if is(&["listagents", "list_agents"]) {
         return Ok(control("list", None));

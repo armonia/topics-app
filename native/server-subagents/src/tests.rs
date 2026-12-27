@@ -154,7 +154,7 @@ const PARENT: &str = "contract-parent";
 
 impl World {
     async fn ask(&self, verb: Verb, parent: &str, agent: &str, body: Value) -> Answer {
-        let call = Call { verb, parent_key: parent.into(), agent_id: agent.into(), query: HashMap::new(), body: Some(body), authorized: true };
+        let call = Call { verb, parent_key: parent.into(), agent_id: agent.into(), query: HashMap::new(), body: Some(body), authorized: true, sender: None };
         self.subagents.answer(call).await
     }
 
@@ -272,7 +272,7 @@ async fn an_isolated_child_works_in_a_worktree_of_its_own() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_refusals_of_the_routes() {
     let w = world("subagents-refusals");
-    let mut call = Call { verb: Verb::List, parent_key: PARENT.into(), agent_id: String::new(), query: HashMap::new(), body: None, authorized: false };
+    let mut call = Call { verb: Verb::List, parent_key: PARENT.into(), agent_id: String::new(), query: HashMap::new(), body: None, authorized: false, sender: None };
     assert_eq!(w.subagents.answer(call).await, Answer { status: 401, body: json!({ "error": "unauthorized" }) });
     assert_eq!(w.ask(Verb::Spawn, PARENT, "", json!({})).await.body["error"], "prompt (string) is required");
     let missing = w.ask(Verb::Spawn, PARENT, "", json!({ "prompt": "x", "cwd": "/no/such/folder" })).await;
@@ -285,7 +285,7 @@ async fn the_refusals_of_the_routes() {
     let engine = w.ask(Verb::Spawn, PARENT, "", json!({ "prompt": "x", "cwd": w.home.0.to_string_lossy() })).await;
     assert_eq!(engine.status, 501);
     assert!(engine.body["error"].as_str().is_some_and(|e| e.starts_with("not wired: server-native-agent")));
-    call = Call { verb: Verb::Spawn, parent_key: PARENT.into(), agent_id: String::new(), query: HashMap::new(), body: None, authorized: true };
+    call = Call { verb: Verb::Spawn, parent_key: PARENT.into(), agent_id: String::new(), query: HashMap::new(), body: None, authorized: true, sender: None };
     assert_eq!(w.subagents.answer(call).await.status, 500);
 }
 

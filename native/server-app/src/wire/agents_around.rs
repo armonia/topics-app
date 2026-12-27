@@ -40,11 +40,14 @@ use topics_server_metering::money::ports::Workspace;
 use topics_server_metering::money::project_quota::project_id_of_folder;
 use topics_server_native_agent::subagent::types::ExitInfo;
 use topics_server_native_agent::subagent::NativeSubagents;
+use topics_server_prompt::service::PromptService;
+use topics_server_shared::server::message_route::sender_of_session;
 use topics_server_system_around::api::LiveTerminal;
 use topics_server_system_around::processes::ports::TopicsTerminalsPort;
 use topics_server_terminals::api::{TerminalInfo, TerminalsHandle};
 use topics_server_worktrees::api::{self as worktrees, WorktreeManager};
 
+use crate::wire::chat_api::turn::proven_session;
 use crate::wire::fleet::machines::road::NodeRoad;
 use crate::App;
 use remote_children::Children;
@@ -522,9 +525,18 @@ async fn refresh_hub(app: &Weak<App>) {
 async fn agents(subagents: Arc<Subagents>, app: Weak<App>, asked: Asked) -> Response {
     // `decodeURIComponent` of Bun throws on a bad escape.
     let Ok(Segments(mut parts)) = asked.parts else { return Reply::error(500, "Internal server error") };
+    let parent_key = parts.remove("sessionKey").unwrap_or_default();
+    // Before any await: the sender's turn row is the one running now.
+    let sender = {
+        let proven = proven_session(|name| asked.headers.get(name).and_then(|v| v.to_str().ok()).map(str::to_string));
+        let prompt = app.upgrade().and_then(|app| app.services.find::<PromptService>());
+        let turn_of = |key: &str| prompt.as_ref()?.streams().is_streaming(key).map(|s| s.message_id.clone());
+        sender_of_session(proven.as_deref(), &parent_key, &turn_of)
+    };
     let call = Call {
         verb: asked.verb,
-        parent_key: parts.remove("sessionKey").unwrap_or_default(),
+        parent_key,
+        sender: Some(sender),
         agent_id: parts.remove("agentId").unwrap_or_default(),
         query: asked.query,
         body: serde_json::from_slice(&asked.body).ok(),
