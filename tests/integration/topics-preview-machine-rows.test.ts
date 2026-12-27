@@ -44,14 +44,20 @@ describe("GET /api/topics/previews skips the rows the machine wrote", () => {
     ];
     rows.forEach(([id, role, content, blocks], i) =>
       insert.run(id, "topic:gecko", role, content, blocks, new Date(Date.now() + i * 1000).toISOString(), i + 1));
+    // Another session's words name it, without the formula the name replaces.
+    ctx.saveSingleTopic(topic("told"));
+    const route = { from: { kind: "chat", id: "design", name: "Design", topicId: "design" }, to: { kind: "chat", id: "told", name: "told" } };
+    insert.run("t1", "topic:told", "user", "Dalla chat «Design». Non è un messaggio di Ada.\n\nRestano due ritocchi.", JSON.stringify([{ kind: "agent-message", route }]), new Date().toISOString(), 1); // allow-italian: the formula as a session writes it
     insert.run("p1", "topic:plain", "user", "una domanda qualsiasi", null, new Date().toISOString(), 1);
 
     const url = new URL("http://h/api/topics/previews");
     const res = await router(new Request(url), url, url.pathname, "GET");
-    const { previews } = (await res!.json()) as { previews: Record<string, { text: string; role: string }> };
+    const { previews } = (await res!.json()) as { previews: Record<string, { text: string; role: string; from?: { kind: string; name: string | null } }> };
 
     expect(previews.gecko?.text).toBe("Ho rifatto le zanne come nella guida.");
     expect(previews.gecko?.role).toBe("assistant");
     expect(previews.plain?.text).toBe("una domanda qualsiasi");
+    expect(previews.plain?.from).toBeUndefined();
+    expect(previews.told).toMatchObject({ text: "Restano due ritocchi.", from: { kind: "chat", name: "Design" } });
   });
 });

@@ -1,9 +1,9 @@
 /**
- * @covers NATIVEOPS-01
+ * @covers NATIVEOPS-01, LINK-TAB-01
  */
 import { test, expect } from 'bun:test';
 import {
-  executeNativeBrowserOp, clearNativeSnapshotCache, type Invoke,
+  executeNativeBrowserOp, executeOnFrontWindow, clearNativeSnapshotCache, type Invoke,
 } from './tauriBrowserOps';
 import { serialize, diff, type Snapshot } from '../../../../shared/browser-snapshot-core';
 
@@ -568,4 +568,53 @@ test('an invoke that throws is caught and reported as a structured error', async
   const invoke: Invoke = async () => { throw new Error('pane gone'); };
   const out = await executeNativeBrowserOp('ctx', 'browser_eval', { expression: '1' }, invoke);
   expect(out.error).toContain('pane gone');
+});
+
+/** A shell with a popup open (or not) in front of pane `ctx`. */
+function popupInvoke(labels: Array<string | null>): { invoke: Invoke; calls: Array<[string, unknown]> } {
+  const calls: Array<[string, unknown]> = [];
+  const queue = [...labels];
+  const invoke: Invoke = async (cmd, args) => {
+    calls.push([cmd, args]);
+    if (cmd === 'browser_active_popup') return (queue.length > 1 ? queue.shift() : queue[0]) as never;
+    if (cmd === 'browser_eval_js') {
+      const js = (args as { js: string }).js;
+      if (js.includes('getClientRects')) return JSON.stringify(SNAP) as never;
+      if (js.includes('scrollIntoView')) return JSON.stringify({ ok: true }) as never;
+      return '{"v":1}' as never;
+    }
+    return '' as never;
+  };
+  return { invoke, calls };
+}
+
+const scriptTargets = (calls: Array<[string, unknown]>) =>
+  calls.filter(([cmd]) => cmd === 'browser_eval_js').map(([, args]) => (args as { id: string }).id);
+
+test('with a popup open, reads and actions go to the popup and say so', async () => {
+  const { invoke, calls } = popupInvoke(['page-popup-0']);
+  const out = await executeOnFrontWindow('ctx', 'browser_act', { action: 'fill', ref: 1, text: 'hi' }, invoke);
+  expect(new Set(scriptTargets(calls))).toEqual(new Set(['page-popup-0']));
+  expect((out.result as { popup: string }).popup).toContain('window.close()');
+});
+
+test('with no popup the pane is driven, and an action that opens one announces it', async () => {
+  const { invoke, calls } = popupInvoke([null, 'page-popup-1']);
+  const out = await executeOnFrontWindow('ctx', 'browser_act', { action: 'click', ref: 2 }, invoke);
+  expect(new Set(scriptTargets(calls))).toEqual(new Set(['ctx']));
+  expect((out.result as { popup: string }).popup).toContain('opened a popup');
+});
+
+test('navigation stays on the pane even with a popup open', async () => {
+  const { invoke, calls } = popupInvoke(['page-popup-0']);
+  await executeOnFrontWindow('ctx', 'browser_import_chrome', { cookies: [] }, invoke);
+  expect(calls.some(([cmd]) => cmd === 'browser_active_popup')).toBe(false);
+});
+
+test('window.close() on a popup is carried out by the shell, not by the page', async () => {
+  const { invoke, calls } = popupInvoke(['page-popup-0']);
+  const out = await executeOnFrontWindow('ctx', 'browser_eval', { expression: 'window.close()' }, invoke);
+  expect(calls).toContainEqual(['browser_close_popup', { label: 'page-popup-0' }]);
+  expect(scriptTargets(calls)).toEqual([]);
+  expect(out.error).toBeUndefined();
 });

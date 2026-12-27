@@ -340,7 +340,7 @@ interface ChatInputProps {
   formatRecordingTime: (s: number) => string;
   isImageFile: (f: File) => boolean;
   chatError: string | null;
-  sendMessageDirect: (content: string) => Promise<boolean>;
+  sendMessageDirect: (content: string, options?: { retry: true }) => Promise<boolean>;
   othersTyping: boolean;
   othersTypingText: string;
   mentionedFiles: MentionedFile[];
@@ -1332,7 +1332,7 @@ export function ChatInput({
           {!serverResume && interruptedTurn && lastUserText && (
             <button
               data-testid="turn-interrupted-retry"
-              onClick={() => { void sendMessageDirect(lastUserText); }}
+              onClick={() => { void sendMessageDirect(lastUserText, { retry: true }); }}
               className="px-3 py-1.5 text-mini rounded-md transition-colors flex items-center gap-1 bg-amber-500 text-white hover:bg-amber-600"
             >
               <RotateCw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> {tr('chat.turnInterrupted.retry')}
@@ -1387,7 +1387,7 @@ export function ChatInput({
             )}
           </div>
           <button
-            onClick={() => { if (lastUserText) void sendMessageDirect(lastUserText); }}
+            onClick={() => { if (lastUserText) void sendMessageDirect(lastUserText, { retry: true }); }}
             className={`px-3 py-1.5 text-mini rounded-md transition-colors flex items-center gap-1 ${
               stoppedByUser
                 ? 'bg-app-border text-app-text hover:bg-app-border-light'

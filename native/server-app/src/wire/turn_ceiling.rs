@@ -1,0 +1,361 @@
+//! `server/boot/turn-ceiling-wiring.ts`: the server's machine ceiling on turns,
+//! fed by the turns this server has open and said in the chats that wait. Off
+//! with `TOPICS_MAX_ACTIVE_TURNS=0`, and on an e2e server, whose runner's load
+//! is not what its turns are about.
+
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex, PoisonError, Weak};
+
+use serde_json::{json, Value};
+use topics_server_chat::resume::permission_bridge::{PermissionBridge, PERMISSION_TTL_MS};
+use topics_server_chat_around::waiting_ask::waiting_ask_started_at;
+use topics_server_core::rusqlite::types::Value as Sql;
+use topics_server_core::rusqlite::OptionalExtension;
+use topics_server_providers::registry::Registry;
+use topics_server_shared::server::ask_user_bridge::AskUserBridge;
+use topics_server_chat::api::{TurnLedger, TurnSource};
+use topics_server_chat_api::api::{resend_held_chat, Answer, ChatRequest, Route};
+use topics_server_chat_around::hook_continuation::last_row_id_of;
+use topics_server_core::js::now_ms;
+use topics_server_core::Db;
+use topics_server_fleet::machine::cpu::machine_cores;
+use topics_server_fleet::machine::host::load_average;
+use topics_server_prompt::service::PromptService;
+use topics_server_shared::server::turn_ceiling::{machine_noun, turn_ceiling_defaults, TurnCeiling, TurnCeilingHost};
+use topics_server_shared::server::turn_ceiling_door::{HeldFile, SendHeld, TurnDoor};
+
+use crate::wire::chat_api::turn::{Again, Columns};
+use crate::App;
+
+struct Host {
+    app: Weak<App>,
+    cores: usize,
+    marks: HeldFile,
+}
+
+/// Is this chat waiting for a person (`awaitingPersonSince`): a question or a
+/// permission of its provider or of a bridge, or the one its last row holds,
+/// which is all a restart leaves. Such a turn takes no place on the machine.
+fn awaits_person(app: &App, session_key: &str) -> bool {
+    let providers = app.services.find::<Registry>().map(|r| r.registered()).unwrap_or_default();
+    if providers.iter().any(|p| p.pending_input_since(session_key).is_some()) {
+        return true;
+    }
+    let asked = app.services.find::<AskUserBridge>().and_then(|b| b.pending_ask_age_ms(session_key, None));
+    let permission = app.services.find::<PermissionBridge>().and_then(|b| b.pending_age_ms(session_key, now_ms()));
+    if asked.is_some() || permission.is_some_and(|age| age < PERMISSION_TTL_MS) {
+        return true;
+    }
+    let session = session_key.to_string();
+    let row = app.ctx.db.read_blocking(move |db| {
+        db.query_row("SELECT tool_calls, blocks FROM messages WHERE session_key = ?1 ORDER BY sort_order DESC LIMIT 1", [&session], |r| Ok((r.get::<_, Sql>(0)?, r.get::<_, Sql>(1)?))).optional()
+    });
+    let decode = |v: Sql| topics_server_db::decode_col(&v).ok().flatten();
+    row.ok().flatten().is_some_and(|(calls, blocks)| waiting_ask_started_at(decode(calls).as_deref(), decode(blocks).as_deref(), Some(now_ms() as f64), false).is_some())
+}
+
+impl TurnCeilingHost for Host {
+    fn now_ms(&self) -> i64 {
+        now_ms()
+    }
+
+    /// The route's streams and the turns the CLI opened by itself. A boot hold
+    /// is not a turn.
+    fn active_sessions(&self) -> Vec<String> {
+        let Some(app) = self.app.upgrade() else { return Vec::new() };
+        let mut open: HashSet<String> =
+            app.services.find::<PromptService>().map(|p| p.streams().session_keys().into_iter().collect()).unwrap_or_default();
+        if let Some(ledger) = app.services.find::<Mutex<TurnLedger>>() {
+            let ledger = ledger.lock().unwrap_or_else(PoisonError::into_inner);
+            for turn in ledger.snapshot().open {
+                if ledger.sources_of(&turn.session_key).iter().any(|s| *s != TurnSource::Boot) {
+                    open.insert(turn.session_key);
+                }
+            }
+        }
+        open.retain(|session| !awaits_person(&app, session));
+        open.into_iter().collect()
+    }
+
+    fn line_marks(&self) -> Vec<(String, i64)> {
+        self.marks.marks()
+    }
+
+    fn mark_line(&self, session_key: &str, since: i64) {
+        self.marks.mark(session_key, since);
+    }
+
+    fn forget_line(&self, session_key: &str) {
+        self.marks.forget(session_key);
+    }
+
+    fn load_per_core(&self) -> Option<f64> {
+        // Windows reports a zero load average: not measured there, never a block.
+        load_average().filter(|load| *load > 0.0).map(|load| load / self.cores.max(1) as f64)
+    }
+
+    /// From level 3 up self-started turns wait for the computer to cool.
+    fn heat(&self) -> Option<String> {
+        let hot = self.app.upgrade().is_some_and(|app| crate::wire::metering::heat::level(&app) >= 3);
+        hot.then(|| "the computer is too hot".into())
+    }
+
+    fn on_queued(&self, session_key: &str, queued: bool) {
+        println!("[turn-ceiling] {session_key}: {}", if queued { "waits its place" } else { "starts" });
+        if let Some(app) = self.app.upgrade() {
+            app.ctx.events.publish(queued_frame(session_key, queued));
+        }
+    }
+}
+
+pub(crate) fn queued_frame(session_key: &str, queued: bool) -> Value {
+    json!({ "type": "turn:queued", "sessionKey": session_key, "queued": queued, "machine": machine_noun() })
+}
+
+pub(super) fn install(app: &Arc<App>) {
+    let asked = std::env::var("TOPICS_MAX_ACTIVE_TURNS").ok();
+    let off = asked.as_deref().is_some_and(|v| v.trim() == "0") || std::env::var("TOPICS_E2E").is_ok_and(|v| v == "1");
+    let file = topics_server_core::dirs::state_dir(&app.root).join(".state/held-turns.json");
+    let ceiling = (!off).then(|| {
+        let cores = machine_cores();
+        let host = Arc::new(Host { app: Arc::downgrade(app), cores, marks: HeldFile::new(file.clone()) });
+        Arc::new(TurnCeiling::new(host, turn_ceiling_defaults(cores, asked.as_deref())))
+    });
+    app.services.put(Arc::new(TurnDoor::new(ceiling, file)));
+}
+
+pub(crate) fn door(app: &App) -> Option<Arc<TurnDoor>> {
+    app.services.find::<TurnDoor>()
+}
+
+/// The sessions in line, for a window that has just connected.
+pub(crate) fn queued_frames(app: &App) -> Vec<Value> {
+    let ceiling = door(app).and_then(|d| d.ceiling().cloned());
+    ceiling.map(|c| c.queued().iter().map(|key| queued_frame(key, true)).collect()).unwrap_or_default()
+}
+
+/// May a turn nobody typed start now? Takes the place when it may.
+pub(crate) fn has_place(app: &App, session_key: &str) -> bool {
+    door(app).and_then(|d| d.ceiling().cloned()).is_none_or(|c| c.try_admit(session_key))
+}
+
+/// The same for a caller that comes back by itself: it keeps the session's
+/// place in line while it is away.
+pub(crate) fn take_place(app: &App, session_key: &str) -> bool {
+    let Some(ceiling) = door(app).and_then(|d| d.ceiling().cloned()) else { return true };
+    if ceiling.try_admit(session_key) {
+        return true;
+    }
+    if !ceiling.is_queued(session_key) {
+        let place = ceiling.admit(session_key);
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn(place);
+        }
+    }
+    false
+}
+
+/// Waits for a place if there is none. True when it had to wait.
+pub(crate) async fn wait_place(app: &App, session_key: &str) -> bool {
+    match door(app) {
+        Some(door) => door.wait_place(session_key, || {}).await,
+        None => false,
+    }
+}
+
+/// The body field of a parked `turn-end` nudge: the row it was decided on.
+pub(crate) const HOOK_NUDGE_AFTER: &str = "hookNudgeAfter";
+
+/// The chat route as a held message sees it. A `turn-end` nudge is a verdict on
+/// one row: when the chat has a newer one, it is dropped instead of posted. Asked
+/// before every try, since the chat may move on while the send waits out a turn.
+struct StillCurrent<R> {
+    route: R,
+    db: Db,
+}
+
+impl<R: Route + Sync> Route for StillCurrent<R> {
+    async fn post(&self, request: ChatRequest) -> Result<Answer, String> {
+        if let Some(body) = &request.body {
+            if let (Some(session_key), Some(decided_on)) = (body["sessionKey"].as_str(), body[HOOK_NUDGE_AFTER].as_str()) {
+                let session = session_key.to_string();
+                let newest = self.db.read(move |c| Ok(last_row_id_of(c, &Columns, &session))).await.ok().flatten();
+                if newest.as_deref() != Some(decided_on) {
+                    println!("[turn-ceiling] {session_key}: held turn-end nudge dropped, the chat moved on while it waited");
+                    return Ok(Answer::Json { status: 200, body: json!({ "superseded": true }) });
+                }
+            }
+        }
+        self.route.post(request).await
+    }
+}
+
+async fn send_held<R: Route + Send + Sync + 'static>(route: StillCurrent<R>, session_key: String, payload: String) -> Result<(), String> {
+    let runtime = tokio::runtime::Handle::current();
+    let sending = runtime.clone().spawn_blocking(move || runtime.block_on(resend_held_chat(&route, &session_key, &payload)));
+    sending.await.map_err(|e| e.to_string())
+}
+
+/// Sends a held message through the chat route again, waiting out a busy chat.
+pub(crate) fn held_sender(app: &Arc<App>) -> SendHeld {
+    let app = Arc::downgrade(app);
+    Arc::new(move |session_key, payload| {
+        let app = app.clone();
+        Box::pin(async move {
+            let app = app.upgrade().ok_or("the server is closing")?;
+            let db = app.ctx.db.clone();
+            send_held(StillCurrent { route: Again(app), db }, session_key, payload).await
+        })
+    })
+}
+
+/// The messages a restart found still in line.
+pub(crate) fn restore_held(app: &Arc<App>) {
+    if let Some(door) = door(app) {
+        door.restore(held_sender(app));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use topics_server_shared::server::turn_ceiling_door::HeldTurn;
+
+    use super::*;
+
+    /// A machine that is full while somebody is in the list.
+    struct Busy(Mutex<Vec<String>>);
+
+    impl TurnCeilingHost for Busy {
+        fn now_ms(&self) -> i64 {
+            0
+        }
+        fn active_sessions(&self) -> Vec<String> {
+            self.0.lock().unwrap().clone()
+        }
+        fn load_per_core(&self) -> Option<f64> {
+            None
+        }
+    }
+
+    /// Stands for the chat route: keeps the bodies posted to it.
+    #[derive(Clone, Default)]
+    struct Posted(Arc<Mutex<Vec<Value>>>);
+
+    impl Route for Posted {
+        async fn post(&self, request: ChatRequest) -> Result<Answer, String> {
+            self.0.lock().unwrap().extend(request.body);
+            Ok(Answer::Json { status: 202, body: Value::Null })
+        }
+    }
+
+    fn sender(db: Db, route: Posted) -> SendHeld {
+        Arc::new(move |session_key, payload| Box::pin(send_held(StillCurrent { route: route.clone(), db: db.clone() }, session_key, payload)))
+    }
+
+    async fn add_row(app: &App, id: &'static str, order: i64) {
+        app.ctx
+            .db
+            .write(move |db| {
+                db.execute(
+                    "INSERT INTO messages (id, session_key, role, content, timestamp, sort_order) VALUES (?1, 's', 'user', 'hi', 'now', ?2)",
+                    topics_server_core::rusqlite::params![id, order],
+                )?;
+                Ok(())
+            })
+            .await
+            .expect("row");
+    }
+
+    fn nudge(decided_on: &str) -> String {
+        json!({ "sessionKey": "s", "messages": [{ "role": "user", "content": "go on" }], "hookNudge": 1, HOOK_NUDGE_AFTER: decided_on }).to_string()
+    }
+
+    struct Rig {
+        app: Arc<App>,
+        busy: Arc<Busy>,
+        door: Arc<TurnDoor>,
+        posted: Posted,
+    }
+
+    impl Rig {
+        async fn full(name: &str) -> Rig {
+            let app = crate::wire::nodes::test_app(name);
+            add_row(&app, "turn-end", 1).await;
+            let busy = Arc::new(Busy(Mutex::new(vec!["other".into()])));
+            let mut config = turn_ceiling_defaults(1, Some("1"));
+            config.poll_ms = 5;
+            let ceiling = Arc::new(TurnCeiling::new(busy.clone(), config));
+            let door = Arc::new(TurnDoor::new(Some(ceiling), app.ctx.data_dir.join("held-turns.json")));
+            Rig { app, busy, door, posted: Posted::default() }
+        }
+
+        fn park(&self, payload: String) {
+            assert!(self.door.hold("s", "go on", payload, sender(self.app.ctx.db.clone(), self.posted.clone())));
+        }
+
+        /// Frees the machine and waits for the line to empty.
+        async fn free(&self) -> Vec<Value> {
+            self.busy.0.lock().unwrap().clear();
+            for _ in 0..400 {
+                if self.door.held().is_empty() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            assert_eq!(self.door.held(), Vec::<HeldTurn>::new());
+            self.posted.0.lock().unwrap().clone()
+        }
+    }
+
+    /// Twelve chats open and four of them asking: they take no place.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_chat_that_waits_for_a_person_takes_no_place() {
+        let app = crate::wire::nodes::test_app("ceiling-waiting");
+        let ledger = app.services.find::<Mutex<TurnLedger>>().expect("ledger");
+        for chat in ["working", "asking-on-its-row", "asking-on-the-bridge"] {
+            ledger.lock().unwrap().set(chat, TurnSource::Route, true);
+        }
+        app.ctx
+            .db
+            .write(|db| {
+                db.execute_batch(
+                    r#"INSERT INTO messages (id, session_key, role, content, timestamp, sort_order, blocks)
+                       VALUES ('q','asking-on-its-row','assistant','','x',0,'[{"kind":"tool","toolCall":{"id":"a","name":"ask_user_question","status":"waiting_for_input"}}]');"#,
+                )
+            })
+            .await
+            .expect("row");
+        app.services.find::<PermissionBridge>().expect("bridge").begin("asking-on-the-bridge", "tool", PERMISSION_TTL_MS, now_ms(), None);
+        let host = Host { app: Arc::downgrade(&app), cores: 12, marks: HeldFile::new(app.ctx.data_dir.join("held-turns.json")) };
+        let open = tokio::task::block_in_place(|| host.active_sessions());
+        assert_eq!(open, ["working"]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_held_nudge_is_dropped_when_the_person_wrote_meanwhile() {
+        let rig = Rig::full("held-nudge-stale").await;
+        rig.park(nudge("turn-end"));
+        add_row(&rig.app, "person", 2).await;
+        assert_eq!(rig.free().await, Vec::<Value>::new());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_held_nudge_is_sent_once_when_the_chat_stood_still() {
+        let rig = Rig::full("held-nudge-still").await;
+        rig.park(nudge("turn-end"));
+        assert_eq!(rig.free().await.len(), 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_newer_nudge_with_the_same_text_takes_the_place_of_the_held_one() {
+        let rig = Rig::full("held-nudge-newer").await;
+        rig.park(nudge("turn-end"));
+        add_row(&rig.app, "later-turn-end", 2).await;
+        rig.park(nudge("later-turn-end"));
+        let posted = rig.free().await;
+        assert_eq!(posted.len(), 1);
+        assert_eq!(posted[0][HOOK_NUDGE_AFTER], "later-turn-end");
+    }
+}
