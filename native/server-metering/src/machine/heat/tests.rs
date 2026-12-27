@@ -44,6 +44,8 @@ struct Machine {
     history: HashMap<String, Vec<i64>>,
     enabled: bool,
     said: usize,
+    /// Turns in line, as the ceiling counts them.
+    in_line: usize,
     /// Work of a build that heats the computer by itself: done and to do.
     lone: Option<(i64, i64)>,
 }
@@ -75,6 +77,12 @@ impl HeatHost for Rig {
     }
     fn enabled(&self) -> bool {
         lock(&self.0).enabled
+    }
+    fn heaviest_app(&self) -> Option<String> {
+        heaviest_app(&lock(&self.0).rows)
+    }
+    fn turns_waiting(&self) -> usize {
+        lock(&self.0).in_line
     }
     fn pausable(&self) -> Vec<PausableJob> {
         lock(&self.0).jobs.clone()
@@ -121,6 +129,7 @@ fn bench() -> Bench {
         history: HashMap::new(),
         enabled: true,
         said: 0,
+        in_line: 0,
         lone: None,
     };
     let rig = Arc::new(Rig(Mutex::new(machine)));
@@ -453,4 +462,48 @@ fn the_signal_names_the_cause_and_the_time_it_knows() {
 fn a_mute_macos_tool_is_not_zero() {
     assert_eq!(parse_gpu_percent(r#""PerformanceStatistics" = {"Device Utilization %"=43,"Renderer Utilization %"=12}"#), Some(43.0));
     assert_eq!((parse_gpu_percent(""), parse_thermal_state("2\n"), parse_thermal_state(""), parse_thermal_state("4")), (None, Some(2.0), None, None));
+}
+
+#[test]
+fn the_app_that_weighs_most_is_counted_with_all_its_processes() {
+    let chrome = "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Helpers/Google Chrome Helper.app/Contents/MacOS/x";
+    let xcode = "/Applications/Xcode.app/Contents/MacOS/Xcode";
+    let node = "/usr/bin/node a.js";
+    let of = |rows: &[(&str, f64)]| heaviest_app(&rows.iter().map(|(command, cpu)| row(1, 0, command, *cpu)).collect::<Vec<_>>());
+    assert_eq!(of(&[(chrome, 40.0), (chrome, 45.0), (xcode, 60.0), (node, 300.0)]).as_deref(), Some("Chrome"));
+    assert_eq!(of(&[(chrome, 20.0), (node, 300.0)]), None);
+}
+
+#[test]
+fn a_hot_computer_says_what_weighs_and_how_many_things_wait() {
+    let b = bench();
+    assert!(b.heat.snapshot().to_json().get("waiting").is_none());
+    b.set(|m| m.in_line = 2);
+    b.run(6 * MIN);
+    let hot = b.heat.snapshot();
+    assert!(!hot.paused.is_empty() && hot.cause.is_some());
+    assert_eq!((hot.waiting, hot.outside.clone()), (hot.paused.len() + 2, None));
+    assert!(hot.cause_since.is_some());
+    // Nothing of ours runs any more: the load is somebody else's, and it has a name.
+    b.set(|m| {
+        m.rows = vec![row(950, 1, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", 700.0)];
+        m.jobs.clear();
+    });
+    b.run(10_000);
+    let foreign = b.heat.snapshot().to_json();
+    assert_eq!((foreign["cause"].is_null(), foreign["outside"].as_str()), (true, Some("Chrome")));
+}
+
+#[test]
+fn everything_held_goes_on_with_one_answer() {
+    let b = bench();
+    b.run(6 * MIN);
+    let held = b.paused().len();
+    assert!(held > 0);
+    b.heat.resume_everything();
+    assert_eq!((b.paused().len(), b.heat.snapshot().waiting, b.count("resume")), (0, 0, held));
+    // Not taken again while the same episode lasts.
+    let taken = b.count("pause");
+    b.run(2 * MIN);
+    assert_eq!(b.count("pause"), taken);
 }

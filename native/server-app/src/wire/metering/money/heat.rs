@@ -26,7 +26,7 @@ use topics_server_fleet::machine::host::{cpu_times, load_average};
 use topics_server_fleet::nodes::mem_signal::MemSignal;
 use topics_server_metering::api::{signal_process_tree, BudgetGovernor, Fleet, Signal};
 use topics_server_metering::machine::heat::{
-    agent_processes, heat_signal_it, heat_targets, parse_gpu_percent, parse_thermal_state, Choice, HeatHost, HeatOwners, HeatProcess, HeatRow,
+    agent_processes, heat_signal_it, heat_targets, heaviest_app, parse_gpu_percent, parse_thermal_state, Choice, HeatHost, HeatOwners, HeatProcess, HeatRow,
     HeatSample, HeatSnapshot, MachineHeat, PausableJob, PersonalShells, TargetsInput,
 };
 use topics_server_metering::machine::ports::GovernorHost;
@@ -247,6 +247,15 @@ impl HeatHost for Host {
         set.ok().flatten().is_none_or(|on| on == 1)
     }
 
+    fn heaviest_app(&self) -> Option<String> {
+        heaviest_app(&lock(&self.table).0)
+    }
+
+    fn turns_waiting(&self) -> usize {
+        let ceiling = self.app.upgrade().and_then(|app| crate::wire::turn_ceiling::door(&app)).and_then(|d| d.ceiling().cloned());
+        ceiling.map_or(0, |c| c.queued().len())
+    }
+
     /// Commands of the agents, plus what a hobby project left detached.
     fn pausable(&self) -> Vec<PausableJob> {
         let Some(app) = self.app.upgrade() else { return Vec::new() };
@@ -411,10 +420,23 @@ async fn resume(app: Arc<App>, ctx: Ctx, headers: HeaderMap, body: Bytes) -> Res
     if let Some(refusal) = refused(&app, &ctx, &headers, "resuming work held for load") {
         return refusal;
     }
+    let ceiling = crate::wire::turn_ceiling::door(&app).and_then(|d| d.ceiling().cloned());
+    // Everything that is held, from the notice in the column.
+    if serde_json::from_slice::<Value>(&body).is_ok_and(|b| b["all"] == true) {
+        for waiting in ceiling.iter().flat_map(|c| c.queued()) {
+            ceiling.iter().for_each(|c| c.release(&waiting));
+        }
+        asked(&app, |heat| {
+            heat.resume_everything();
+            true
+        })
+        .await;
+        return Reply::json(json!({ "ok": true }));
+    }
     let Some(session) = field(&body, "sessionKey").filter(|key| !key.is_empty()) else {
         return Reply::json_status(400, json!({ "error": "sessionKey required" }));
     };
-    if let Some(ceiling) = crate::wire::turn_ceiling::door(&app).and_then(|d| d.ceiling().cloned()) {
+    if let Some(ceiling) = ceiling {
         ceiling.release(&session);
     }
     asked(&app, move |heat| {
