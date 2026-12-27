@@ -19,7 +19,7 @@ import { CalendarClock, ChevronDown, ChevronRight, Laptop, PauseCircle, Sparkles
 import { useT } from '../../hooks/useT';
 import { Select } from '../Shared/Select';
 import { Switch } from '../Shared/Switch';
-import { TextArea, TextField } from '../../ui/primitives/Field';
+import { FIELD_FILL, TextArea, TextField } from '../../ui/primitives/Field';
 import { SettingRow } from './SettingRow';
 import { useFieldHelp } from './useFieldHelp';
 import { MAX_CHECKS, boardApi, personPathsFromText, personPathsToText, type BoardSettings, type BoardSettingsPatch, type BoardTask, type BoardWorkflowView, type ReviewCheck } from '../../lib/board';
@@ -176,7 +176,7 @@ export function BoardSettingsPanel({ projectId, settings: s, dispatchOn, models,
           aria-expanded={modelOpen}
           data-testid="board-model-selector"
           onClick={() => setModelOpen((open) => !open)}
-          className="flex h-8 min-w-0 max-w-[62%] items-center gap-1 rounded-md bg-black/5 dark:bg-white/5 px-2 text-mini text-app-text-secondary coarse:min-h-11 hover:bg-black/5 dark:hover:bg-white/10"
+          className={`flex h-8 min-w-0 max-w-[62%] items-center gap-1 px-2 text-mini coarse:min-h-11 ${FIELD_FILL}`}
         >
           <Sparkles className="h-3 w-3 shrink-0" />
           <span className="truncate">{boardTrigger.line}</span>
@@ -270,7 +270,7 @@ export function BoardSettingsPanel({ projectId, settings: s, dispatchOn, models,
           richiesto ma il progetto non è un repo git registrato»: il messaggio
           era corretto e arrivava alla persona sbagliata. */}
       {s.dispatchUseWorktree && (s as { worktreeReady?: true | 'no-git' | 'nested-worktree' }).worktreeReady === 'no-git' && (
-        <p className="text-mini leading-snug text-amber-800/90 dark:text-amber-800/90 dark:text-amber-300/90">
+        <p className="text-mini leading-snug text-amber-800/90 dark:text-amber-300/90">
           {tr('board.settings.notRepoWarn')}
         </p>
       )}
