@@ -110,6 +110,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/all-boards/tasks/by-topic/{topicId}"),
     ("GET", "/api/all-boards/tasks/{taskId}/peek"),
     ("GET", "/api/all-boards/tasks/{taskId}"),
+    ("GET", "/api/all-boards/chain-check"),
     ("GET", "/api/all-boards/publish-status"),
     ("GET", "/api/all-boards/to-merge"),
     ("GET", "/api/all-boards/settings"),
