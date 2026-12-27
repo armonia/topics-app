@@ -23,6 +23,7 @@
  * Pure: no db, no git, no timers. The router reads the card and executes.
  */
 import { HUMAN_AUTHOR, parseStatusEvent } from "../../shared/board";
+import { NO_PICTURES_NOTE } from "./cloud-visual-proof";
 
 export const MAX_AUTO_BOUNCES = 3;
 
@@ -45,7 +46,7 @@ export const REVIEWER_ANSWER_NOTE = "Risposta del revisore alla tua domanda"; //
 export function isSystemSendBack(content: string): boolean {
   return content.startsWith(RED_BOUNCE_NOTE) || content.startsWith(NODE_PRE_REVIEW_RED_NOTE)
     || content.startsWith(SCHEDULED_BOUNCE_NOTE) || content.startsWith(REVIEWER_ANSWER_NOTE)
-    || content.startsWith(DELIVERY_REFUSED_NOTE);
+    || content.startsWith(DELIVERY_REFUSED_NOTE) || content.startsWith(NO_PICTURES_NOTE);
 }
 
 /** What the agent reads when its node delivery is refused before review: the round and the check's own text. */
