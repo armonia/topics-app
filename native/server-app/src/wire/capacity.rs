@@ -17,6 +17,8 @@ mod defaults;
 mod heavy;
 mod host;
 mod peaks;
+#[cfg(test)]
+pub(super) use peaks::app_data_dir;
 mod rules;
 mod sources;
 pub(super) use sources::stage_mac_reading;

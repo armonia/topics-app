@@ -2153,7 +2153,9 @@ mod tests {
         cp::Processes::record_card_live_tree(&*host, "c1", None);
         cp::Processes::record_card_mem_peak(&*host, "c1", 0.5);
         assert_eq!((peaks.live_tree_gb("c1"), peaks.peak_gb("c1")), (None, Some(0.5)));
-        let written = std::fs::read_to_string(folder.0.join("home/.topics/card-memory-peaks.json")).unwrap();
+        // Where the server writes it: the environment of the test process may name
+        // another folder than this home (the native-agent test sets TOPICS_HOME).
+        let written = std::fs::read_to_string(crate::wire::capacity::app_data_dir(&app).join("card-memory-peaks.json")).unwrap();
         assert!(written.contains("\"c1\""), "{written}");
     }
 
