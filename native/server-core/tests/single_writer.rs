@@ -14,6 +14,7 @@ const WRITERS: &[(&str, &str, &str)] = &[
     ("tasks", "server-nodes/src/ingress.rs", "a mirrored card: its remote id and the cards that waited on the one it replaces"),
     ("tasks", "server-system-around/src/integrations/retry_ceiling.rs", "three counter columns of a retry, named by the caller"),
     ("tasks", "server-system-around/src/security/identities.rs", "two people merged into one, in the transaction of the merge"),
+    ("tasks", "server-app/src/wire/test_surface/cards.rs", "cards seeded by a test, under `TOPICS_E2E` only"),
     // `projects`
     ("projects", "server-shared/src/services/project_store.rs", "the store of the registry"),
     ("projects", "server-projects/src/writes.rs", "the registry routes, behind `world_refusal`"),
@@ -30,6 +31,7 @@ const WRITERS: &[(&str, &str, &str)] = &[
     ("ui_state", "server-chat/src/external/topic_browser_teardown.rs", "the browser rows of a chat that goes"),
     ("ui_state", "server-projects/src/writes.rs", "a project unpinned"),
     ("ui_state", "server-tasks/src/side/runs/", "the tabs of a card's run"),
+    ("ui_state", "server-app/src/wire/test_surface/data.rs", "panes seeded and cleared by a test, under `TOPICS_E2E` only"),
     // `topics`
     ("topics", "server-chat-around/src/utils/topics.rs", "the chat row, its browser state and last activity"),
     ("topics", "server-shared/src/services/permission_policy.rs", "the permission level"),
@@ -41,6 +43,7 @@ const WRITERS: &[(&str, &str, &str)] = &[
     ("topics", "server-chat/src/resume/side_question.rs", "a side question's chat thrown away"),
     ("topics", "server-prompt/src/thread/statements.rs", "a thread made from a message"),
     ("topics", "server-db/src/steps.rs", "a migration step"),
+    ("topics", "server-app/src/wire/metering/money/quota_fixture.rs", "a chat seeded for the quota measure, a test fixture"),
     // `app_settings`
     ("app_settings", "server-shared/src/services/app_settings.rs", "the store"),
     ("app_settings", "server-prefs/src/settings.rs", "the settings route"),
