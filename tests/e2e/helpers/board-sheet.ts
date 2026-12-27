@@ -1,7 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
-/** On a phone the board's controls are in the sheet of the bar's button: opened here, and nothing to do on a wider
- *  window. `board` names which one, where two are mounted. */
+/** What the bar has no room for is in the sheet of its button (CHROME-UNDER-04): opened here. `board` names which one, where two are mounted. */
 export async function openBoardSheet(page: Page, board: Page | Locator = page): Promise<void> {
   const door = board.getByTestId("board-filters-open");
   if ((await door.count()) === 0 || (await door.getAttribute("aria-expanded")) === "true") return;
@@ -13,4 +12,21 @@ export async function closeBoardSheet(page: Page): Promise<void> {
   if ((await page.getByTestId("board-filters-sheet").count()) === 0) return;
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("board-filters-sheet")).toHaveCount(0);
+}
+
+/** A command of the board wherever this bar keeps it: on the bar, or in the sheet, which is then opened. */
+export async function boardCommand(page: Page, testId: string): Promise<Locator> {
+  const command = page.getByTestId(testId).first();
+  await expect(page.getByTestId("board-filters-open").first()).toBeVisible();
+  if (!(await command.isVisible())) await openBoardSheet(page);
+  await expect(command).toBeVisible();
+  return command;
+}
+
+/** Picks a view, a grouping, a level: clicked where it is, checked, and the sheet away again. */
+export async function chooseOnBoard(page: Page, testId: string): Promise<void> {
+  const command = await boardCommand(page, testId);
+  await command.click();
+  await expect(command).toHaveAttribute("aria-checked", "true");
+  await closeBoardSheet(page);
 }

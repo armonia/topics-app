@@ -16,7 +16,9 @@ import { ProjectFilterPicker } from './ProjectFilterPicker';
 
 /** Widths of the bar where the next group fits: the search, the views, the grouping with the actions, the rest. */
 const TIERS = [540, 860, 1100, 1360] as const;
-const SEARCH_WIDTH = ['w-full', 'w-36', 'w-40', 'w-40', 'w-52'] as const;
+/** The search at the start of each step; it takes the room to spare first, up to its whole hint (KANBAN-SEARCH-ROOM-01). */
+const SEARCH_FROM = [0, 144, 144, 200, 208] as const;
+const SEARCH_WHOLE = 248;
 
 type Named = (named: boolean) => ReactNode;
 
@@ -35,7 +37,8 @@ export function BoardCommands({ filters, onFiltersChange, tasks, mode, personNam
   group: Named;
   goals: ReactNode;
   load: ReactNode;
-  more: Named;
+  /** `worded`: the orchestrator says its name, on the bar only where there is room for it. */
+  more: (named: boolean, worded: boolean) => ReactNode;
   gear: Named;
 }) {
   const tr = useT();
@@ -45,8 +48,8 @@ export function BoardCommands({ filters, onFiltersChange, tasks, mode, personNam
   const project = <ProjectFilterPicker tasks={tasks} mode={mode} selectedIds={filters.projectId} onChange={(projectId) => onFiltersChange({ ...filters, projectId })} />;
   return (
     <PaneCommands tiers={TIERS}>
-      {(tier) => {
-        const search = <div className={`flex ${SEARCH_WIDTH[tier]}`}><InlineFilters filters={filters} onFiltersChange={onFiltersChange} tasks={tasks} mode={mode} searchOnly /></div>;
+      {(tier, spare) => {
+        const search = <div className="flex w-full" style={tier ? { width: Math.min(SEARCH_WHOLE, SEARCH_FROM[tier]! + spare) } : undefined}><InlineFilters filters={filters} onFiltersChange={onFiltersChange} tasks={tasks} mode={mode} searchOnly /></div>;
         return (
           <div data-testid="board-toolbar" className="flex items-center gap-1.5 [&>*]:shrink-0">
             {tier > 1 && scope}
@@ -55,7 +58,7 @@ export function BoardCommands({ filters, onFiltersChange, tasks, mode, personNam
             {tier > 0 && origin('preset')}
             {tier > 1 && view(false)}
             {tier > 3 && draw(false)}
-            {tier > 2 && <>{group(false)}{goals}{more(false)}</>}
+            {tier > 2 && <>{group(false)}{goals}{more(false, tier > 3)}</>}
             <CommandsMenu label={tr('board.sheet.title')} count={sheetFilterCount(filters)} testId="board-filters">
               <div className="flex flex-col gap-4 px-3 pb-3 pt-1">
                 {tier === 0 && search}
@@ -69,7 +72,7 @@ export function BoardCommands({ filters, onFiltersChange, tasks, mode, personNam
                   {tier < 4 && draw(true)}
                   {tier < 3 && group(true)}
                 </SheetSection>
-                <SheetSection title={tr('board.sheet.more')}>{load}{tier < 3 && more(true)}{tier < 2 && gear(true)}</SheetSection>
+                <SheetSection title={tr('board.sheet.more')}>{load}{tier < 3 && more(true, true)}{tier < 2 && gear(true)}</SheetSection>
               </div>
             </CommandsMenu>
             {tier > 1 && gear(false)}

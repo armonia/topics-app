@@ -1089,6 +1089,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
         ref={scrollContainerRef}
         // La riserva sta sul wrapper, così il viewport scrollabile si ferma
         // prima dei comandi assoluti; qui resta solo lo spazio verticale.
+        data-tab-list=""
         className={`flex items-center ${TAB_GAP_CLASS} min-w-0 min-h-7 overflow-x-auto scrollbar-topbar`}
         style={{ WebkitOverflowScrolling: 'touch', touchAction: 'pan-x', paddingTop: 1, paddingBottom: 1 }}
         onDragOver={(e) => {

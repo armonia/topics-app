@@ -215,6 +215,20 @@ test("CHROME-UNDER-04d: inside a project, with little room, the commands leave t
   }
 });
 
+test.describe("with the tabs in a strip", () => {
+  test.use({ storageState: { cookies: [], origins: [{ origin: E2E_BASE, localStorage: [{ name: "app-settings", value: JSON.stringify({ tabsPosition: "top" }) }] }] } });
+  test("CHROME-UNDER-04f: the commands take the room the tabs leave, and give it back when tabs open", async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "CHROME-UNDER-04" });
+    await open(page, request, SCENES["board, columns"]!);
+    const onBar = page.locator('.pane-chrome-bar [data-testid="board-view-selector"]:visible');
+    await expect(onBar).toHaveCount(1);
+    for (let i = 0; i < 4; i++) await page.locator(".pane-chrome-bar").getByTestId("tab-bar-add-menu").or(page.locator(".pane-chrome-bar").getByRole("button", { name: /Nuova tab|New tab/ })).first().click();
+    await page.locator('.pane-chrome-bar [data-pane-id="__board__"]').first().click();
+    await expect(onBar).toHaveCount(0);
+    await expect(page.getByTestId("board-filters-open")).toBeVisible();
+  });
+});
+
 test("CHROME-UNDER-04e: a card dragged to the top of a scrolled column brings the column back up", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "CHROME-UNDER-04" });
   await open(page, request, SCENES["board, columns"]!);
@@ -322,45 +336,44 @@ test("CHROME-UNDER-05: a terminal's history goes on behind the bar, its grid sta
 
 /** The words of the page's commands: every leaf with text on the bar, the title aside. */
 const COMMAND_WORDS = '[data-testid="title-page-commands"] :is(span, button, a):not(:has(*))';
-for (const dark of [true, false]) {
-  test(`CHROME-UNDER-02b-${dark ? "dark" : "light"}: the words of the bar stay readable over what passes behind them`, async ({ page, request }) => {
+const BEHIND = ["board, table", "file", "log", "terminal"] as const;
+for (const dark of [true, false]) for (const name of BEHIND) {
+  test(`CHROME-UNDER-02b-${dark ? "dark" : "light"}: ${name}, the words of the bar stay readable over what passes behind them`, async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "CHROME-UNDER-02" });
-    test.setTimeout(300_000);
     const session = await createTerminalSession(request, { cwd: dir, name: "Prova" });
     const shell: Scene = { pane: () => ({ id: `terminal:${session.id}`, type: "terminal" }), ready: ".xterm-rows > div", command: "" };
     try {
-      for (const [name, scene] of Object.entries({ table: SCENES["board, table"]!, file: SCENES.file!, log: SCENES.log!, terminal: shell })) {
-        await open(page, request, scene);
-        if (name === "terminal") {
-          await page.locator(".xterm-helper-textarea").first().focus();
-          await page.keyboard.type("for i in $(seq 1 200); do [ $((i % 8)) -lt 4 ] && echo || echo \"riga $i ################################################################\"; done");
-          await page.keyboard.press("Enter");
-          await expect(page.locator(".xterm-rows")).toContainText("riga 199 ", { timeout: 20_000 });
-        } else {
-          // From the top in small steps: a short table ends soon, and at its end nothing moves any more.
-          await expect.poll(async () => (await behindTheBar(page, 100)).scrolled, { timeout: 20_000 }).toBeGreaterThan(90);
-          await behindTheBar(page, 0);
-        }
-        await setTheme(page, dark);
-        const sweep = await sweepChromeLabels(page, {
-          bar: page.locator(".pane-chrome-bar").first(), body: page.locator('[data-pane-shell][data-pane-visible="1"]').last(), dark,
-          offsets: 8, wheelStep: name === "terminal" ? 45 : -18, labels: '.pane-chrome-bar [data-testid="pane-tab-label"]:visible',
-        });
-        const words: string[] = [];
-        const pale: string[] = [];
-        for (const word of await page.locator(COMMAND_WORDS).all()) {
-          const box = await word.boundingBox();
-          if (!box || box.width < 8 || box.x + box.width > page.viewportSize()!.width || !(await word.textContent())?.trim()) continue;
-          const { ratio } = await readLabel(page, word, box);
-          const said = `${(await word.textContent())!.trim().slice(0, 14)} ${ratio.toFixed(2)}`;
-          words.push(said);
-          if (ratio < AA_TESTO) pale.push(said);
-        }
-        console.log(`[BAR ${name} ${dark ? "dark" : "light"}] title ${sweep.worst!.ratio.toFixed(2)}:1, spread ${Math.max(sweep.spread, sweep.spreadBarra).toFixed(4)}; ${words.join(" | ")}`);
-        expect(Math.max(sweep.spread, sweep.spreadBarra), `${name}: something moves behind the bar`).toBeGreaterThan(BACKDROP_SPREAD_FLOOR);
-        expect(pale, `${name}: the words of the commands keep AA`).toEqual([]);
-        expect(sweep.worst!.ratio, `${name}: the title keeps AA`).toBeGreaterThanOrEqual(AA_TESTO);
+      const scene = name === "terminal" ? shell : SCENES[name]!;
+      await open(page, request, scene);
+      if (name === "terminal") {
+        await page.locator(".xterm-helper-textarea").first().focus();
+        await page.keyboard.type("for i in $(seq 1 200); do [ $((i % 8)) -lt 4 ] && echo || echo \"riga $i ################################################################\"; done");
+        await page.keyboard.press("Enter");
+        await expect(page.locator(".xterm-rows")).toContainText("riga 199 ", { timeout: 20_000 });
+      } else {
+        // From the top in small steps: a short table ends soon, and at its end nothing moves any more.
+        await expect.poll(async () => (await behindTheBar(page, 100)).scrolled, { timeout: 20_000 }).toBeGreaterThan(90);
+        await behindTheBar(page, 0);
       }
+      await setTheme(page, dark);
+      const sweep = await sweepChromeLabels(page, {
+        bar: page.locator(".pane-chrome-bar").first(), body: page.locator('[data-pane-shell][data-pane-visible="1"]').last(), dark,
+        offsets: 8, wheelStep: name === "terminal" ? 45 : -18, labels: '.pane-chrome-bar [data-testid="pane-tab-label"]:visible',
+      });
+      const words: string[] = [];
+      const pale: string[] = [];
+      for (const word of await page.locator(COMMAND_WORDS).all()) {
+        const box = await word.boundingBox();
+        if (!box || box.width < 8 || box.x + box.width > page.viewportSize()!.width || !(await word.textContent())?.trim()) continue;
+        const { ratio } = await readLabel(page, word, box);
+        const said = `${(await word.textContent())!.trim().slice(0, 14)} ${ratio.toFixed(2)}`;
+        words.push(said);
+        if (ratio < AA_TESTO) pale.push(said);
+      }
+      console.log(`[BAR ${name} ${dark ? "dark" : "light"}] title ${sweep.worst!.ratio.toFixed(2)}:1, spread ${Math.max(sweep.spread, sweep.spreadBarra).toFixed(4)}; ${words.join(" | ")}`);
+      expect(Math.max(sweep.spread, sweep.spreadBarra), `${name}: something moves behind the bar`).toBeGreaterThan(BACKDROP_SPREAD_FLOOR);
+      expect(pale, `${name}: the words of the commands keep AA`).toEqual([]);
+      expect(sweep.worst!.ratio, `${name}: the title keeps AA`).toBeGreaterThanOrEqual(AA_TESTO);
     } finally { await deleteTerminalSession(request, session.id); }
   });
 }

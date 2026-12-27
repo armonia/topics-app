@@ -4543,6 +4543,15 @@ html.native-frost:not(.dark) .chrome-glass {
   backdrop-filter: none;
 }
 
+/* The strip of tabs has no veil: each tab is a card of its own. The page's
+ * commands beside them get one too, while something passes behind. */
+[data-command-row='strip'] .strip-commands { border-radius: 8px; transition: background-color 120ms ease; }
+[data-content-under] > .pane-chrome-bar [data-command-row='strip'] .strip-commands:not(:empty) {
+  background-color: color-mix(in srgb, var(--bg-surface) 88%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+  backdrop-filter: blur(14px) saturate(150%);
+}
+
 /* THE FLOAT HAS TO REACH THE PIXELS, and a negative margin alone does not take
  * it there. `.chat-under-chrome:first-child` rises by the height of the bar,
  * but it rises OUT of its parent, and every wrapper between the pane cell and

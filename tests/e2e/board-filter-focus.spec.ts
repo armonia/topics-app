@@ -22,6 +22,7 @@ import { projectRow } from "./helpers/project-row";
 import { expect, type Page } from "@playwright/test";
 import { createTopic, deleteTopic, resetPaneStore, resetProjectPanes, seedProjectPane } from "./helpers/api-fixtures";
 import { mkdirSync, writeFileSync } from "fs";
+import { boardCommand } from "./helpers/board-sheet";
 import { hermetic } from "./fixtures/hermetic";
 import { E2E_BASE } from "./helpers/test-server";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
@@ -84,7 +85,7 @@ test.describe("il fuoco su un filtro della board", () => {
     await page.goto("/");
     await openProjectBoard(page);
 
-    const input = page.getByTestId("filter-token-input");
+    const input = await boardCommand(page, "filter-token-input");
     await expect(input).toBeVisible({ timeout: 15000 });
 
     // A TOKEN FIRST: the remove button is the element that draws the escaping
@@ -134,7 +135,7 @@ test.describe("il fuoco su un filtro della board", () => {
     await page.goto("/");
     await openProjectBoard(page);
 
-    const input = page.getByTestId("filter-token-input");
+    const input = await boardCommand(page, "filter-token-input");
     await expect(input).toBeVisible({ timeout: 15000 });
 
     // (a) AT REST the catalogue is already there: clicking with nothing typed

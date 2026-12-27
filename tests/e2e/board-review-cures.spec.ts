@@ -89,9 +89,12 @@ test.describe("at 1440", () => {
     for (const width of [1440, 1200, 1024, 834]) {
       await page.setViewportSize({ width, height: 900 });
       await expect.poll(async () => {
-        const chip = (await page.getByTestId("filter-project-chip").boundingBox())!;
-        return (await page.getByTestId("board-view-selector").boundingBox())!.x - (chip.x + chip.width);
-      }, { message: `the project filter clears the views at ${width}` }).toBeGreaterThanOrEqual(0);
+        // Every control clears the next one, whichever of them this width keeps on the bar.
+        return page.getByTestId("board-toolbar").evaluate((el) => {
+          const on = Array.from(el.children).map((c) => c.getBoundingClientRect()).filter((r) => r.width > 0);
+          return Math.min(innerWidth - on.at(-1)!.right, ...on.slice(1).map((r, i) => r.left - on[i]!.right));
+        });
+      }, { message: `no control over the next one or past the edge at ${width}` }).toBeGreaterThanOrEqual(0);
     }
   });
 

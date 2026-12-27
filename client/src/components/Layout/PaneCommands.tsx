@@ -6,7 +6,8 @@
  *
  * `tiers` are widths of that bar, ascending: `children` receives how many of
  * them it reaches, and draws what fits. 0 is «no room»: one button that opens
- * everything (`CommandsMenu`). The strip and the phone are always 0.
+ * everything (`CommandsMenu`). On the strip of tabs
+ * the room is what the tabs leave; the phone is always 0.
  */
 import '../../lib/i18n-pane-commands';
 import { SlidersHorizontal } from 'lucide-react';
@@ -20,36 +21,52 @@ import { TitleCommandsSlot } from './titleCommandsSlot';
 
 /** The project before the name, on a title that also carries the project's tools. */
 const PROJECT_CRUMB = 110;
+const TAB_GAP = 6;
 
-function useTier(slot: HTMLElement | null, tiers: readonly number[]): number {
-  const [tier, setTier] = useState(0);
+/** How many steps the bar reaches, and the pixels it has past the last of them. */
+interface Room { tier: number; spare: number }
+const NO_ROOM: Room = { tier: 0, spare: 0 };
+
+function useTier(slot: HTMLElement | null, tiers: readonly number[]): Room {
+  const [room, setRoom] = useState<Room>(NO_ROOM);
   const key = tiers.join();
   useLayoutEffect(() => {
-    const row = slot?.closest('[data-command-row="title"]');
-    if (!row) { setTier(0); return; }
+    const row = slot?.closest('[data-command-row]');
+    if (!row) { setRoom(NO_ROOM); return; }
     const steps = key.split(',').map(Number);
     // Inside a project the same row holds its tools and its name too: what they
     // take is not the page's, or its commands would squeeze the title away.
     const tools = row.querySelector<HTMLElement>('[data-testid="title-project-tools"]');
+    // On a strip the tabs keep their own width: the first counts as the name a
+    // title has, what the others take is not the page's.
+    const tabs = row.querySelector<HTMLElement>('[data-tab-list]');
     const read = () => {
-      const taken = tools?.offsetWidth ? tools.offsetWidth + PROJECT_CRUMB : 0;
-      setTier(steps.filter((w) => row.clientWidth - taken >= w).length);
+      const others = tabs ? Array.from(tabs.children).slice(1).reduce((sum, el) => sum + (el as HTMLElement).offsetWidth + TAB_GAP, 0) : 0;
+      const taken = row.matches('[data-command-row="strip"]') ? others : tools?.offsetWidth ? tools.offsetWidth + PROJECT_CRUMB : 0;
+      const wide = row.clientWidth - taken;
+      const tier = steps.filter((w) => wide >= w).length;
+      // In steps of 20: a window dragged by a pixel draws nothing again.
+      const spare = tier ? Math.floor((wide - steps[tier - 1]!) / 20) * 20 : 0;
+      setRoom((was) => (was.tier === tier && was.spare === spare ? was : { tier, spare }));
     };
     const ro = new ResizeObserver(read);
     ro.observe(row);
     if (tools) ro.observe(tools);
+    // A tab opened or closed moves the room without resizing the row.
+    const mo = new MutationObserver(read);
+    if (tabs) mo.observe(tabs, { childList: true });
     read();
-    return () => ro.disconnect();
+    return () => { ro.disconnect(); mo.disconnect(); };
   }, [slot, key]);
-  return tier;
+  return room;
 }
 
-export function PaneCommands({ tiers, children }: { tiers: readonly number[]; children: (tier: number) => ReactNode }) {
+export function PaneCommands({ tiers, children }: { tiers: readonly number[]; children: (tier: number, spare: number) => ReactNode }) {
   const slot = useContext(TitleCommandsSlot);
   const alive = usePaneAlive();
-  const tier = useTier(slot, tiers);
+  const { tier, spare } = useTier(slot, tiers);
   // The bar is one for all the panes of the cell: only the one in front writes on it.
-  return slot && alive ? createPortal(children(tier), slot) : null;
+  return slot && alive ? createPortal(children(tier, spare), slot) : null;
 }
 
 /** Everything the bar has no room for, behind one button; `count` says how much of it is in force. */
