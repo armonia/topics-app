@@ -3,6 +3,8 @@ export type TabDensityMode = 'full' | 'compact' | 'square' | 'scroll';
 export interface TabDensityTab {
   naturalPx: number;
   active: boolean;
+  /** Share of the squeeze in compact mode: the less recently used, the larger. */
+  weight?: number;
 }
 
 export interface TabDensityResult {
@@ -13,6 +15,8 @@ export interface TabDensityResult {
 const COMPACT_INACTIVE_MIN_PX = 76;
 const COMPACT_ACTIVE_MIN_PX = 120;
 const SQUARE_ACTIVE_MIN_PX = 96;
+/** `steady`: every squeezed tab keeps this much, so changing tab moves nothing. */
+const STEADY_MIN_PX = 96;
 
 /** Choose stable tab widths from the strip's available space. */
 export function tabDensity(
@@ -20,6 +24,7 @@ export function tabDensity(
   gapPx: number,
   tabHeightPx: number,
   tabs: readonly TabDensityTab[],
+  steady = false,
 ): TabDensityResult {
   if (tabs.length === 0) return { mode: 'full', widths: [] };
 
@@ -45,7 +50,8 @@ export function tabDensity(
     return { mode, widths: [width] };
   }
 
-  const floors = tabs.map(({ active }) => active ? COMPACT_ACTIVE_MIN_PX : COMPACT_INACTIVE_MIN_PX);
+  const allSteady = steady && tabs.length * STEADY_MIN_PX + gapsTotal <= available;
+  const floors = tabs.map(({ active }) => allSteady ? STEADY_MIN_PX : active ? COMPACT_ACTIVE_MIN_PX : COMPACT_INACTIVE_MIN_PX);
   const compactMinimum = floors.reduce((sum, width) => sum + width, 0) + gapsTotal;
 
   if (compactMinimum <= available) {
@@ -56,11 +62,12 @@ export function tabDensity(
       .filter((index) => widths[index]! > floors[index]!);
 
     while (remainingShrink > 0.001 && shrinkable.length > 0) {
-      const equalShare = remainingShrink / shrinkable.length;
+      const weights = shrinkable.reduce((sum, index) => sum + (tabs[index]!.weight ?? 1), 0);
+      const perWeight = remainingShrink / weights;
       let applied = 0;
       const next: number[] = [];
       for (const index of shrinkable) {
-        const reduction = Math.min(equalShare, widths[index]! - floors[index]!);
+        const reduction = Math.min(perWeight * (tabs[index]!.weight ?? 1), widths[index]! - floors[index]!);
         widths[index] = roundWidth(widths[index]! - reduction);
         applied += reduction;
         if (widths[index]! > floors[index]! + 0.001) next.push(index);
