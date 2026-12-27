@@ -61,9 +61,26 @@ impl Terminals for Fake {
     }
 }
 
-struct Plain;
+/// Knows one folder as a project's: a child born from there gets `checkout`.
+#[derive(Default)]
+struct Plain {
+    project: Mutex<Option<String>>,
+    asked: Mutex<Vec<Vec<String>>>,
+}
+
+const CHECKOUT: &str = "/worktrees/p/calm-fjord";
 
 impl Server for Plain {
+    fn isolated_checkout(&self, candidates: Vec<String>) -> Pending<'_, Result<Checkout, Refusal>> {
+        let known = lock(&self.project).clone().is_some_and(|project| candidates.contains(&project));
+        lock(&self.asked).push(candidates);
+        Box::pin(async move {
+            if !known {
+                return Err((400, "isolation 'worktree': no project owns it".into()));
+            }
+            Ok(Checkout { worktree_id: "w".into(), path: CHECKOUT.into(), branch: Some("topics/calm-fjord".into()), project_path: None })
+        })
+    }
     fn launch_gate(&self, _: &str, _: &Launcher<'_>, _: Option<&str>) -> Gate {
         Gate { allowed: true, reason: None, message: None }
     }
@@ -91,6 +108,7 @@ impl Server for Plain {
 struct World {
     subagents: Arc<Subagents>,
     ptys: Arc<Fake>,
+    server: Arc<Plain>,
     home: Scratch,
     db: PathBuf,
 }
@@ -105,8 +123,9 @@ fn world(name: &str) -> World {
     database.close(&SystemEnv).expect("close");
     let ptys = Arc::new(Fake::default());
     let db = Db::new(Some(path.clone()), [SOLE_WRITER.to_string()]);
-    let subagents = Subagents::new(db, home.0.clone(), ptys.clone(), Arc::new(Plain), Handle::current());
-    World { subagents, ptys, home, db: path }
+    let server = Arc::new(Plain::default());
+    let subagents = Subagents::new(db, home.0.clone(), ptys.clone(), server.clone(), Handle::current());
+    World { subagents, ptys, server, home, db: path }
 }
 
 const PARENT: &str = "contract-parent";
@@ -167,6 +186,26 @@ async fn a_cli_child_is_spawned_listed_driven_and_stopped() {
     let child = &after.body["agents"][0];
     assert_eq!((child["state"].as_str(), &child["phase"], child["busy"].as_bool()), (Some("stopped"), &Value::Null, Some(false)));
     assert!(child["claudeSessionId"].is_string());
+}
+
+/// WORKTREE-14: the child gets the folder and the branch of a worktree of its own, or an error, never the parent's.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_isolated_child_works_in_a_worktree_of_its_own() {
+    let w = world("subagents-isolated");
+    let folder = w.home.0.to_string_lossy().into_owned();
+    let body = json!({ "prompt": "Say nothing.", "cwd": folder, "runtime": "claude-code", "isolation": "worktree" });
+    let refused = w.ask(Verb::Spawn, PARENT, "", body.clone()).await;
+    assert_eq!((refused.status, refused.body["error"].as_str()), (400, Some("isolation 'worktree': no project owns it")));
+    assert!(lock(&w.ptys.requests).is_empty(), "no terminal is opened for a refused child");
+
+    *lock(&w.server.project) = Some(folder.clone());
+    let spawned = w.ask(Verb::Spawn, PARENT, "", body).await;
+    assert_eq!((spawned.status, spawned.body["cwd"].as_str(), spawned.body["branch"].as_str()), (200, Some(CHECKOUT), Some("topics/calm-fjord")), "{}", spawned.body);
+    assert_eq!(lock(&w.ptys.requests)[0]["cwd"], CHECKOUT);
+    assert_eq!(lock(&w.server.asked).last(), Some(&vec![folder]));
+    let open = rusqlite::Connection::open(&w.db).expect("database");
+    let row = open.query_row("SELECT cwd, branch FROM subagents WHERE id = ?", [spawned.body["agentId"].as_str()], |r| Ok((r.get(0)?, r.get(1)?)));
+    assert_eq!(row, Ok((CHECKOUT.to_string(), "topics/calm-fjord".to_string())));
 }
 
 #[tokio::test(flavor = "multi_thread")]

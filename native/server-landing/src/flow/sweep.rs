@@ -113,6 +113,10 @@ impl Flow {
                     continue;
                 }
             }
+            // A new delivery: the earlier yes and the pull request are settled before anything lands it.
+            if self.ports.review.settle_conflict(project, id) {
+                continue;
+            }
             if self.ports.review.unmeasured_in_review(card) && !self.covered_without_bar(card) {
                 let queued = self.node_meter().is_some_and(|m| m.is_measuring(id) || m.is_queued(id));
                 if !self.ports.review.is_measuring(id) && !queued && self.ports.review.has_free_slot() && !self.card_turn_is_live(card) {

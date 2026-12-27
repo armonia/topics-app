@@ -13,6 +13,7 @@ use topics_server_metering::machine::session_token::{session_proof, SessionProof
 use topics_server_shared::ports::{DeviceIdentity, PersonPort, RequestSignerPort};
 use topics_server_shared::server::person_signature::{self, PersonContext, PersonRequest};
 use topics_server_shared::server::request_signer::{resolve_request_signer, RequestSigner};
+use topics_server_shared::shared::comment_author::{agent_author, UNKNOWN_AGENT_ID};
 use topics_server_system_around::security::passkey::{passkey_assertion_nonce, read_passkeys};
 use topics_server_system_around::security::person_key::{root_anchor_path, PersonKeyCode, PersonKeys, NOT_WRITTEN};
 
@@ -86,6 +87,14 @@ impl Person {
         let home = Self::home();
         let read = self.app.ctx.db.read_blocking(|db| Ok(resolve_request_signer(&headers, Some(db), &home, self) == RequestSigner::Human));
         read.unwrap_or(false)
+    }
+
+    /// Who signs the request; an unidentified agent when in doubt.
+    pub fn signer_author(&self, headers: &HeaderMap) -> String {
+        let headers = headers_of(headers);
+        let home = Self::home();
+        let read = self.app.ctx.db.read_blocking(|db| Ok(resolve_request_signer(&headers, Some(db), &home, self).author().to_string()));
+        read.unwrap_or_else(|_| agent_author(Some(UNKNOWN_AGENT_ID)))
     }
 
     /// Blocking: call it from a blocking thread or inside `block_in_place`. False when in doubt.

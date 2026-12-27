@@ -48,9 +48,17 @@ use topics_server_system_around::security::upstream::{HttpUpstream, ModelLogin};
 use super::shared::SharedPorts;
 use crate::App;
 
+mod big_cards;
 mod bridge;
+mod forecast;
+mod forecast_cards;
+mod forecast_math;
+mod health;
+mod heat;
+mod reads;
 mod jobs;
 mod status;
+pub(crate) use heat::level as heat_level;
 pub(crate) use jobs::{Freezer, SwapLedger};
 
 /// The armed Discord presence, absent where it is not. A round may be holding it
@@ -412,6 +420,7 @@ pub fn install(app: &Arc<App>) {
     app.services.put(Arc::new(ModelTokens::new(installation.state_dir.clone())));
     app.services.put(Arc::new(installation));
     jobs::install(app);
+    heat::install(app);
 }
 
 // ---- routes ----
@@ -561,6 +570,51 @@ async fn plan_route(ctx: Ctx, method: Method, uri: Uri, body: Bytes) -> Response
     }
 }
 
+/// `/api/plan/big-cards` and `/api/plan/forecast`: the Plan's big cards, for the person.
+async fn big_card_route(app: Arc<App>, method: Method, uri: Uri, body: Bytes) -> Response {
+    let done = tokio::task::spawn_blocking(move || {
+        let query = |name: &str| search_param(uri.query(), name).filter(|v| !v.is_empty());
+        let body = Some(read_json(&body)).filter(|b| b.is_object()).unwrap_or_else(|| json!({}));
+        if uri.path() == "/api/plan/forecast" {
+            if method != Method::GET {
+                return not_found();
+            }
+            let (Some(project), Some(title)) = (query("projectId"), query("title")) else {
+                return Reply::json_status(400, json!({ "error": "projectId and title are required", "code": "invalid_input" }));
+            };
+            return match forecast::read(&app, &project, &title) {
+                Ok(Some(forecast)) => Reply::json_status(200, forecast),
+                Ok(None) => Reply::json_status(404, json!({ "error": "big card not found", "code": "not_found" })),
+                Err(error) => Reply::error(500, &error),
+            };
+        }
+        let put = method == Method::PUT;
+        let named = query("projectId").or_else(|| body["projectId"].as_str().filter(|_| put).map(String::from));
+        let Some(project) = named.filter(|p| !p.is_empty()) else {
+            return Reply::json_status(400, json!({ "error": "projectId is required", "code": "invalid_input" }));
+        };
+        if !put && method != Method::GET {
+            return not_found();
+        }
+        let title = search_param(uri.query(), "title");
+        let answer = |db: &Connection| Ok(big_cards::answer(db, &project, method.as_str(), title.as_deref(), &body));
+        let answered = if put { app.ctx.db.write_blocking(answer) } else { app.ctx.db.read_blocking(answer) };
+        match answered {
+            Ok((status, body)) => Reply::json_status(status, body),
+            Err(error) => Reply::error(500, &error.to_string()),
+        }
+    })
+    .await;
+    done.unwrap_or_else(|e| Reply::error(500, &e.to_string()))
+}
+
+/// The big cards of one board, for the agent's session route.
+pub(super) fn session_big_cards(app: &App, project_id: &str, method: &str, title: Option<&str>, body: &Value) -> Result<(u16, Value), String> {
+    let answer = |db: &Connection| Ok(big_cards::answer(db, project_id, method, title, body));
+    let answered = if method == "GET" { app.ctx.db.read_blocking(answer) } else { app.ctx.db.write_blocking(answer) };
+    answered.map_err(|e| e.to_string())
+}
+
 const GOAL_PATHS: [&str; 11] = [
     "/api/open-questions",
     "/api/topics/{id}/open-questions",
@@ -606,14 +660,21 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
     for path in PLAN_PATHS {
         router = router.route(path, any(plan_route));
     }
+    for path in ["/api/plan/big-cards", "/api/plan/forecast"] {
+        let app = app.clone();
+        router = router.route(path, any(move |method: Method, uri: Uri, body: Bytes| big_card_route(app.clone(), method, uri, body)));
+    }
     let discord = app.clone();
     router = router.route("/api/profile/discord", any(move |method: Method| discord_route(discord.clone(), method)));
     let profile = app.clone();
     router
         .route("/public/profile/{*token}", get(move |ctx: Ctx, method: Method, uri: Uri| profile_route(profile.clone(), ctx, method, uri)))
         .merge(jobs::router(app))
+        .merge(heat::router(app))
         .merge(status::router(app))
         .merge(bridge::router(app))
+        .merge(health::router(app))
+        .merge(reads::router(app))
 }
 
 // ---- start ----
@@ -664,9 +725,26 @@ fn reject_stale(app: Arc<App>) -> model_proxy::RejectStale {
 
 pub fn start(app: &Arc<App>) {
     start_model_proxy(app);
+    reads::start(app);
     jobs::start(app);
+    heat::start(app);
+    forecast::start(app);
 }
 
 #[cfg(test)]
 #[path = "system_around/plan_tests.rs"]
 mod plan_tests;
+
+/// The socket the health probe of the pty bridge asks, `None` for the real one.
+pub(super) fn set_pty_bridge_socket(app: &App, path: Option<String>) {
+    if app.services.find::<health::PtyBridgeSocket>().is_none() {
+        app.services.put(std::sync::Arc::new(health::PtyBridgeSocket::default()));
+    }
+    let staged = app.services.get::<health::PtyBridgeSocket>();
+    *staged.0.lock().unwrap_or_else(|p| p.into_inner()) = path;
+}
+
+/// A ready-made translation helper for a test, `None` for the configured one.
+pub(super) fn set_reasoning_helper(app: &App, path: Option<String>) {
+    jobs::set_reasoning_helper(app, path);
+}

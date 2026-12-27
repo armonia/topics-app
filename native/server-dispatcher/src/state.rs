@@ -65,6 +65,9 @@ pub struct Shared {
     pub resume_stagger: u64,
     pub last_admission_at: f64,
     pub last_admission_block: Option<String>,
+    /// What held the whole queue at the last tick.
+    pub floor_block_now: Option<String>,
+    pub heat_gate: crate::heat_card_gate::HeatCardGate,
     pub floor_exempt_pending: bool,
     pub budget_exempt_pending: bool,
     pub admission_hold_episodes: u64,
@@ -169,6 +172,8 @@ impl Core {
                 resume_stagger: 0,
                 last_admission_at: f64::NEG_INFINITY,
                 last_admission_block: None,
+                floor_block_now: None,
+                heat_gate: Default::default(),
                 floor_exempt_pending: false,
                 budget_exempt_pending: false,
                 admission_hold_episodes: 0,

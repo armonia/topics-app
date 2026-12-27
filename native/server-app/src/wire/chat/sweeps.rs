@@ -2,6 +2,7 @@
 //! the idle checkouts of native chats are removed.
 
 use std::borrow::Cow;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -11,7 +12,7 @@ use serde_json::json;
 use tokio::runtime::Handle;
 use topics_server_chat::api::TurnLedger;
 use topics_server_chat::external::finished_session_archive::{
-    has_open_todos, parse_phrases, session_is_live, sweep_finished_sessions, LiveProbes, DEFAULT_FINISHED_PHRASES,
+    has_open_todos, session_is_live, sweep_finished_sessions, LiveProbes,
 };
 use topics_server_chat::ports::{Checkouts, GitOut};
 use topics_server_chat::resume::native_chat_lock::NativeChatLocks;
@@ -23,12 +24,14 @@ use topics_server_providers::registry::Registry;
 use topics_server_shared::services::app_settings::get_app_settings;
 use topics_server_shared::shared::direct_endpoints::is_direct_provider_name;
 use topics_server_worktrees::api as wt;
+use topics_server_worktrees::cleanup::real_dirt_paths;
 
 use super::git::{read_git, Changes};
 use super::ports::Role;
 use super::resume::open_connection;
 use super::route;
 use super::state::lock;
+use crate::wire::close_state;
 use crate::wire::worktrees::cleanup_gate;
 use crate::App;
 use topics_server_chat::ports::ResumeRole;
@@ -92,22 +95,52 @@ impl LiveProbes for Probes<'_> {
 
 fn finished_pass(app: &Arc<App>, handle: &Handle) -> Result<(), String> {
     let db = open_connection(app)?;
-    let phrases = match get_app_settings(&db).finished_session_phrases {
-        None => DEFAULT_FINISHED_PHRASES.iter().map(|p| p.to_string()).collect(),
-        Some(raw) if raw.trim().eq_ignore_ascii_case("off") => Vec::new(),
-        Some(raw) => parse_phrases(Some(&raw)),
-    };
+    // `off` stops the archive, declared chats included.
+    if get_app_settings(&db).finished_session_phrases.is_some_and(|raw| raw.trim().eq_ignore_ascii_case("off")) {
+        return Ok(());
+    }
+    // Git first: the verdicts and the turns are then judged as they are after it answered.
+    let unsaved = sessions_with_unsaved_work(&db, &close_state::archivable(app)?)?;
+    let archivable = close_state::archivable(app)?;
     let probes = Probes { app, db: &db };
     let archive = |id: &str| {
-        let answer = handle.block_on(route::send(app, Method::PATCH, &format!("/api/topics/{id}"), json!({ "archived": true }).to_string()))?;
-        answer.status().is_success().then_some(()).ok_or_else(|| format!("PATCH answered {}", answer.status()))
+        let answer = handle.block_on(route::send(app, Method::DELETE, &format!("/api/topics/{id}"), json!({ "archived": true }).to_string()))?;
+        if answer.status().is_success() {
+            return Ok(());
+        }
+        let status = answer.status();
+        let body = handle.block_on(axum::body::to_bytes(answer.into_body(), 4096)).unwrap_or_default();
+        Err(format!("DELETE answered {status}: {}", String::from_utf8_lossy(&body)))
     };
-    let done = sweep_finished_sessions(&db, &phrases, now_ms(), &|key| session_is_live(&probes, key), &archive, &|line| eprintln!("{line}"))
+    let done = sweep_finished_sessions(&db, &archivable, now_ms(), &|key| unsaved.contains(key) || session_is_live(&probes, key), &archive, &|line| eprintln!("{line}"))
         .map_err(|e| e.to_string())?;
     if !done.is_empty() {
         eprintln!("[finished-session] {} chat(s) archived", done.len());
     }
     Ok(())
+}
+
+/// The sessions, among the chats about to be archived, whose own checkout still
+/// holds uncommitted work. A git that does not answer counts as unsaved; a chat
+/// in the shared project folder is not read.
+fn sessions_with_unsaved_work(db: &Connection, archivable: &HashSet<String>) -> Result<HashSet<String>, String> {
+    let mut query = db
+        .prepare("SELECT t.id, t.session_key, w.abs_path FROM topics t JOIN worktrees w ON w.id = t.worktree_id WHERE t.archived = 0")
+        .map_err(|e| e.to_string())?;
+    let rows: Vec<(String, String, String)> = query
+        .query_map([], |r| Ok((r.get(0)?, r.get::<_, Option<String>>(1)?.unwrap_or_default(), r.get(2)?)))
+        .and_then(Iterator::collect)
+        .map_err(|e| e.to_string())?;
+    Ok(rows
+        .into_iter()
+        // A folder that is gone holds nothing to lose.
+        .filter(|(topic, _, path)| archivable.contains(topic) && Path::new(path).exists())
+        .filter(|(_, _, path)| {
+            let (code, status) = read_git(path, &["--no-optional-locks", "status", "--porcelain", "--untracked-files=normal"]);
+            code != 0 || !real_dirt_paths(&status).is_empty()
+        })
+        .map(|(_, session, _)| session)
+        .collect())
 }
 
 struct Folders {
@@ -258,7 +291,40 @@ impl SweepGate for NativeChatGate {
 
 #[cfg(test)]
 mod tests {
-    use super::sha1_hex;
+    use super::{finished_pass, sha1_hex};
+
+    /// The archive follows the close verdict, not the words: a chat that only
+    /// declared itself done goes, one still waiting stays whatever it said.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_sweep_archives_what_the_close_verdict_calls_archivable() {
+        let app = crate::wire::nodes::test_app("finished-verdict");
+        app.ctx
+            .db
+            .write(|db| {
+                db.execute_batch(
+                    "INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES ('d','d','d','s:d','x','x'), ('w','w','w','s:w','x','x');
+                     INSERT INTO messages (id, session_key, role, content, timestamp, sort_order) VALUES
+                       ('md','s:d','assistant','Finished.','2026-01-01T10:00:00.000Z',0),
+                       ('mw','s:w','assistant','You can close this.','2026-01-01T10:00:00.000Z',0);
+                     INSERT INTO chat_close_declarations (topic_id, state, waits_json, declared_at) VALUES
+                       ('d','closable','[]','2026-01-01T10:00:01.000Z'),
+                       ('w','waiting','[{\"key\":\"person:someone\",\"kind\":\"person\",\"label\":\"someone\"}]','2026-01-01T10:00:01.000Z');",
+                )
+            })
+            .await
+            .expect("chats");
+
+        let (inside, handle) = (app.clone(), tokio::runtime::Handle::current());
+        std::thread::spawn(move || finished_pass(&inside, &handle)).join().expect("thread").expect("pass");
+
+        let archived: Vec<String> = app
+            .ctx
+            .db
+            .read(|db| db.prepare("SELECT id FROM topics WHERE archived = 1")?.query_map([], |r| r.get(0))?.collect())
+            .await
+            .expect("read");
+        assert_eq!(archived, vec!["d".to_string()]);
+    }
 
     #[test]
     fn the_folder_of_a_chat_is_named_with_sha1() {

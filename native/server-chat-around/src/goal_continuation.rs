@@ -64,6 +64,8 @@ pub struct Resend {
     pub attempt: i64,
     /// `goal-nudge` when `None`, `ripresa` or `hook-nudge`.
     pub mark: Option<String>,
+    /// The hook that asked for it.
+    pub hook_asker: Option<Value>,
 }
 
 /// The body of `POST /api/chat` for a continuation: the mark keeps the row honest.
@@ -76,6 +78,9 @@ pub fn continuation_body(resend: &Resend) -> Value {
     };
     for field in fields {
         body[*field] = json!(resend.attempt);
+    }
+    if let Some(asker) = &resend.hook_asker {
+        body["hookAsker"] = asker.clone();
     }
     body
 }
@@ -380,7 +385,7 @@ impl GoalContinuation {
     }
 
     async fn resend(&self, info: &TurnEnd, text: String, attempt: i64, mark: Option<&str>, what: &str) {
-        let resend = Resend { session_key: info.session_key.clone(), text, attempt, mark: mark.map(str::to_owned) };
+        let resend = Resend { session_key: info.session_key.clone(), text, attempt, mark: mark.map(str::to_owned), hook_asker: None };
         if let Err(error) = self.host.resend(resend).await {
             self.log(&format!("goal-loop: {what} did not go through ({error})"));
         }
@@ -579,8 +584,8 @@ impl GoalContinuation {
 }
 
 impl HookResend for GoalContinuation {
-    fn resend<'a>(&'a self, session_key: &'a str, text: &'a str, attempt: usize, mark: &'a str) -> PortFuture<'a, Result<(), String>> {
-        self.host.resend(Resend { session_key: session_key.into(), text: text.into(), attempt: attempt as i64, mark: Some(mark.into()) })
+    fn resend<'a>(&'a self, session_key: &'a str, text: &'a str, attempt: usize, mark: &'a str, asked_by: Option<&'a Value>) -> PortFuture<'a, Result<(), String>> {
+        self.host.resend(Resend { session_key: session_key.into(), text: text.into(), attempt: attempt as i64, mark: Some(mark.into()), hook_asker: asked_by.cloned() })
     }
 
     fn log(&self, line: &str) {

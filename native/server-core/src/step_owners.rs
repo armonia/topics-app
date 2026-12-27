@@ -110,6 +110,59 @@ pub fn card_owners(db: &Connection, card_id: &str, board_auto_merge: bool) -> ru
     })
 }
 
+/// One line of `card_step_log`, the fields the conflict step reads back.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StepLogRow {
+    pub owner: Option<String>,
+    pub quote: Option<String>,
+    pub at: String,
+}
+
+/// The lines of one step of a card, oldest first. None where the tables are missing.
+pub fn step_log(db: &Connection, card_id: &str, step: &str) -> rusqlite::Result<Vec<StepLogRow>> {
+    if !has_tables(db)? {
+        return Ok(Vec::new());
+    }
+    let mut query = db.prepare("SELECT owner, quote, at FROM card_step_log WHERE card_id = ? AND step = ? ORDER BY rowid")?;
+    let rows = query.query_map([card_id, step], |r| Ok(StepLogRow { owner: r.get(0)?, quote: r.get(1)?, at: r.get(2)? }))?;
+    rows.collect()
+}
+
+/// A line the server writes in the card's step log.
+pub fn log_step(db: &Connection, card_id: &str, step: &str, owner: Option<&str>, quote: Option<&str>, at: &str) -> rusqlite::Result<()> {
+    db.execute(
+        "INSERT INTO card_step_log (card_id, step, owner, actor, quote, at) VALUES (?, ?, ?, 'system', ?, ?)",
+        rusqlite::params![card_id, step, owner, quote, at],
+    )?;
+    Ok(())
+}
+
+/// `markConflictForPerson`: once per delivered commit. `false` when it was already said.
+pub fn mark_conflict_for_person(db: &Connection, card_id: &str, commit: Option<&str>, at: &str) -> rusqlite::Result<bool> {
+    let Some(commit) = commit.filter(|c| !c.is_empty()) else { return Ok(false) };
+    if !has_tables(db)? || step_log(db, card_id, "conflict_waiting")?.iter().any(|r| r.quote.as_deref() == Some(commit)) {
+        return Ok(false);
+    }
+    log_step(db, card_id, "conflict_waiting", Some("person"), Some(commit), at)?;
+    db.execute("UPDATE tasks SET updated_at = ? WHERE id = ?", [at, card_id])?;
+    Ok(true)
+}
+
+pub fn review_ok_commit(db: &Connection, card_id: &str) -> rusqlite::Result<Option<String>> {
+    if !has_tables(db)? {
+        return Ok(None);
+    }
+    db.query_row("SELECT commit_sha FROM card_review_oks WHERE card_id = ?", [card_id], |r| r.get(0)).optional().map(Option::flatten)
+}
+
+pub fn set_review_ok(db: &Connection, card_id: &str, commit: &str, at: &str) -> rusqlite::Result<()> {
+    db.execute(
+        "INSERT INTO card_review_oks (card_id, commit_sha, at) VALUES (?, ?, ?) ON CONFLICT(card_id) DO UPDATE SET commit_sha = excluded.commit_sha, at = excluded.at",
+        [card_id, commit, at],
+    )?;
+    Ok(())
+}
+
 fn conflict_asked(db: &Connection, card_id: &str, owners: &StepOwners) -> rusqlite::Result<bool> {
     Ok(owners.conflict == "ai_ask" && has_tables(db)? && exists(db, "SELECT 1 FROM card_step_log WHERE card_id = ? AND step = 'conflict_by_ai'", card_id)?)
 }

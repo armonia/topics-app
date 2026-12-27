@@ -401,9 +401,9 @@ pub(super) struct Resender {
 }
 
 impl HookResend for Resender {
-    fn resend<'a>(&'a self, session_key: &'a str, text: &'a str, attempt: usize, mark: &'a str) -> PortFuture<'a, Result<(), String>> {
+    fn resend<'a>(&'a self, session_key: &'a str, text: &'a str, attempt: usize, mark: &'a str, asked_by: Option<&'a serde_json::Value>) -> PortFuture<'a, Result<(), String>> {
         Box::pin(async move {
-            let resend = Resend { session_key: session_key.to_string(), text: text.to_string(), attempt: attempt as i64, mark: Some(mark.to_string()) };
+            let resend = Resend { session_key: session_key.to_string(), text: text.to_string(), attempt: attempt as i64, mark: Some(mark.to_string()), hook_asker: asked_by.cloned() };
             let mut body = continuation_body(&resend);
             if let Some(row) = &self.decided_on {
                 body[crate::wire::turn_ceiling::HOOK_NUDGE_AFTER] = row.as_str().into();

@@ -60,6 +60,20 @@ pub(crate) struct Controls {
     receiver: mpsc::UnboundedReceiver<Control>,
 }
 
+/// The frames of a socket that wait for a writer.
+pub(crate) struct Queue(mpsc::UnboundedReceiver<Bytes>);
+
+/// The queues of a socket whose bytes do not flow yet.
+pub(crate) fn queues() -> (Outbox, Controls, Queue) {
+    let (frames, queue) = mpsc::unbounded_channel();
+    let (sender, receiver) = mpsc::unbounded_channel();
+    (Outbox { frames, queued: Arc::default() }, Controls { sender, receiver }, Queue(queue))
+}
+
+pub(crate) fn start_writer<W: AsyncWrite + Unpin + Send + 'static>(write: W, queue: Queue, out: &Outbox) -> JoinHandle<()> {
+    tokio::spawn(write_loop(write, queue.0, out.queued.clone()))
+}
+
 /// The writing half of a socket just upgraded.
 pub(crate) struct Link {
     pub out: Outbox,
@@ -68,11 +82,9 @@ pub(crate) struct Link {
 }
 
 pub(crate) fn open<W: AsyncWrite + Unpin + Send + 'static>(write: W) -> Link {
-    let (frames, queue) = mpsc::unbounded_channel();
-    let (sender, receiver) = mpsc::unbounded_channel();
-    let out = Outbox { frames, queued: Arc::default() };
-    let writer = tokio::spawn(write_loop(write, queue, out.queued.clone()));
-    Link { out, controls: Controls { sender, receiver }, writer }
+    let (out, controls, queue) = queues();
+    let writer = start_writer(write, queue, &out);
+    Link { out, controls, writer }
 }
 
 /// How a socket ended, as Bun's `close` handler is told.

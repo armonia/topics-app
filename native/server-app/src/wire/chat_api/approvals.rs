@@ -87,6 +87,15 @@ async fn approvable_cards(app: Arc<App>, ctx: Ctx, uri: Uri) -> Response {
     finish(&ports, answered, answer)
 }
 
+async fn askable_jobs(app: Arc<App>, ctx: Ctx, uri: Uri) -> Response {
+    let query = uri.query().unwrap_or_default();
+    let get = |name: &str| query_value(query, name);
+    let (session_key, tool, ids) = (get("sessionKey"), get("toolCallId"), get("ids"));
+    let ports = Ports::new(&app, ctx);
+    let answered = tool_response::askable_jobs(&ports, session_key.as_deref(), tool.as_deref(), ids.as_deref());
+    finish(&ports, answered, answer)
+}
+
 /// `url.searchParams.get`.
 fn query_value(query: &str, name: &str) -> Option<String> {
     let decoded = |text: &str| {
@@ -143,6 +152,8 @@ pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
     let on = app.clone();
     let cards = move |ctx: Ctx, uri: Uri| approvable_cards(on.clone(), ctx, uri);
     let on = app.clone();
+    let jobs = move |ctx: Ctx, uri: Uri| askable_jobs(on.clone(), ctx, uri);
+    let on = app.clone();
     let grant = move |ctx: Ctx, Path(key): Path<String>, method: Method, uri: Uri, headers: HeaderMap, body: Bytes| {
         write_move_grant(on.clone(), ctx, key, method, uri, headers, body)
     };
@@ -154,6 +165,7 @@ pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
         .route("/api/tool-grants/{pattern}", delete(permissions))
         .route("/api/chat/tool-response", post(responses))
         .route("/api/chat/approvable-cards", get(cards))
+        .route("/api/chat/askable-jobs", get(jobs))
         .route("/api/sessions/{sessionKey}/move-grant", get(read_move_grant).put(grant))
 }
 

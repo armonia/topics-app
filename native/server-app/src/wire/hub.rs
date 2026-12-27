@@ -9,7 +9,6 @@
 //! said once in the log (`not wired: <crate>::<function>`) and its frame is not
 //! sent: an invented empty one would make a window drop what it knows.
 
-use std::borrow::Cow;
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{SystemTime, UNIX_EPOCH};

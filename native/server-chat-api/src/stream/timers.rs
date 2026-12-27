@@ -127,6 +127,7 @@ impl ChatStream {
                 ("endedCleanly", json!(goal["end"] == "end_turn" && !truthy(&goal["discarded"]) && !pending.turn_error)),
                 ("pendingAsk", goal["pendingAsk"].clone()),
                 ("goalOwnsTurn", json!(goal_bought_turn)),
+                ("askedBy", verdict["askedBy"].clone()),
             ]));
             return;
         }

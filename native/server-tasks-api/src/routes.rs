@@ -626,11 +626,13 @@ fn projects_index(call: &mut Call, method: &str) -> Routed {
         let picker = call.ports.list_picker_projects(json!(known))?;
         let parent = if workspace.is_empty() { Value::Null } else { call.ports.new_project_parent_dir(json!(known), json!(workspace))? };
         let families = call.ports.project_families()?;
+        let orphaned = call.ports.orphaned_members()?;
         return ok(object([
             ("projects", picker.get("projects").cloned()),
             ("labelOnly", picker.get("labelOnly").cloned()),
             ("newProjectDir", Some(parent)),
             ("families", Some(families)),
+            ("orphanedMembers", Some(orphaned)),
         ]));
     }
     if method != "POST" {
@@ -1352,6 +1354,24 @@ pub(crate) fn tasks_router(call: &mut Call) -> Routed {
             return invalid(format!("unknown labels: {}. The labels an agent may write are visibile, decisione, bugfix, feature, chore, misura", unknown.join(", "))); // allow-italian: the label vocabulary IS the data
         }
         return set_labels(call, &session.project_id, param(&p, "taskId"), "agent", raw);
+    }
+    // The Plan's big cards, on the session's own board.
+    if let Some(p) = match_route(path, "/api/sessions/:sessionKey/big-cards")?.filter(|_| m == "GET" || m == "PUT") {
+        return match proven_session(call, &crate::call::decode_component(param(&p, "sessionKey"))?)? {
+            Ok(session) => {
+                let (title, body) = (call.req.param("title").map(String::from), call.body());
+                let answered = call.ports.session_big_cards(json!(session.project_id), json!(m), json!(title), body)?;
+                Ok(Some(reply(&answered["body"], answered["status"].as_u64().unwrap_or(500) as u16)))
+            }
+            Err(refusal) => Ok(Some(refusal)),
+        };
+    }
+    // "I'll do this one", typed by a person in the chat.
+    if let Some(p) = match_route(path, "/api/sessions/:sessionKey/tasks/:taskId/person")?.filter(|_| m == "POST") {
+        return match proven_session(call, &crate::call::decode_component(param(&p, "sessionKey"))?)? {
+            Ok(session) => crate::owners_routes::hand_card_to_person(call, &session.project_id, param(&p, "taskId")),
+            Err(refusal) => Ok(Some(refusal)),
+        };
     }
     if let Some(p) = match_route(path, "/api/sessions/:sessionKey/mail-waits")?.filter(|_| m == "POST") {
         let key = crate::call::decode_component(param(&p, "sessionKey"))?;

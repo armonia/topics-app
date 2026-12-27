@@ -87,6 +87,8 @@ pub struct HookContinuationInput {
     pub ended_cleanly: bool,
     pub pending_ask: bool,
     pub goal_owns_turn: bool,
+    /// The hook that asked, as `{ hook, endOfWork }`.
+    pub asked_by: Option<serde_json::Value>,
 }
 
 /// Sends the continuation under the brakes; the answer is Bun's result string.
@@ -117,7 +119,7 @@ pub async fn continue_after_turn_end_hook(input: &HookContinuationInput, db: &to
     if !same {
         return refuse(", but the chat moved on since that turn ended: not sent", "stale");
     }
-    match host.resend(&input.session_key, &input.text, input.chain_length + 1, "hook-nudge").await {
+    match host.resend(&input.session_key, &input.text, input.chain_length + 1, "hook-nudge", input.asked_by.as_ref()).await {
         Ok(()) => "sent",
         Err(error) => refuse(&format!(": not sent ({error})"), "failed"),
     }

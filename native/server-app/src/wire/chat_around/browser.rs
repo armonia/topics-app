@@ -62,6 +62,11 @@ impl Logins {
     }
 }
 
+/// The native panes registered right now; none without the pane hub.
+pub(in crate::wire) fn delegated_context_ids(app: &App) -> Vec<String> {
+    app.services.find::<PaneHub>().map(|hub| hub.delegates().list_delegated()).unwrap_or_default()
+}
+
 struct Host {
     app: Arc<App>,
     ctx: Ctx,

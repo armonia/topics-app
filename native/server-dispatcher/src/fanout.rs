@@ -148,6 +148,7 @@ impl Engine {
             put(&mut topic_opts, "mcpPolicy", (opts.mcp.as_deref() != Some("inherit")).then_some("bridge-only"));
             let topic = ports.create_topic(topic_opts)?;
             session_key = topic.session_key.clone();
+                self.release_heat_place(task_id, &session_key);
             ports.attempt_bind(&attempt, json!({ "topicId": topic.topic_id, "worktreeId": id, "branch": branch }))?;
             if opts.model.is_some() {
                 let mut args = json!({ "taskId": task_id, "model": routed });
