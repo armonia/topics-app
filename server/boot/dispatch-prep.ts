@@ -740,7 +740,6 @@ export function bootDispatchPrep(scope: AfterRouters1) {
     localMachineId: () => (localMachineId ??= ctx.machineStore.upsertLocal().id),
   });
 
-
   // ── La potatura dei worktree: il cablaggio ─────────────────────────────────
   // Built in this stage, ahead of `taskAutoMerge`, the preview manager and the dispatcher:
   // whatever it needs from them it reads through `late` inside a closure, so it is resolved
