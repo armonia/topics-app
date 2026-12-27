@@ -46,16 +46,18 @@ export function GoalCard({ goal, forecast, showProject, open, onOpen }: {
       {forecast?.brake && state.kind !== 'finished' && (
         <GoalBrake label={forecast.brake.label} className="mt-0.5 block break-words text-compact text-app-text" />
       )}
+      {(waiting > 0 || technical > 0) && <span className="mt-2 flex flex-wrap items-stretch gap-1">
       {waiting > 0 && (
-        <span data-testid="goal-waiting" className="mt-2 inline-flex rounded-xs bg-amber-500/15 px-1.5 py-0.5 text-compact font-medium text-amber-800 dark:text-amber-300">
+        <span data-testid="goal-waiting" className="inline-flex items-center rounded-xs bg-amber-500/15 px-1.5 py-0.5 text-compact font-medium text-amber-800 dark:text-amber-300">
           {tr(waiting === 1 ? 'board.goal.waitingOne' : 'board.goal.waitingMany', { count: waiting })}
         </span>
       )}
       {technical > 0 && (
-        <span data-testid="goal-technical" className={`mt-2 inline-flex items-center gap-1 rounded-xs bg-black/5 px-1.5 py-0.5 text-compact text-app-text-secondary dark:bg-white/10 ${waiting > 0 ? 'ml-1' : ''}`}>
+        <span data-testid="goal-technical" className="inline-flex items-center gap-1 rounded-xs bg-black/5 px-1.5 py-0.5 text-compact text-app-text-secondary dark:bg-white/10">
           <Wrench className="h-3 w-3 shrink-0" aria-hidden="true" />{tr('board.goal.technical', { count: technical })}
         </span>
       )}
+      </span>}
       </>}
     </RowButton>
   );

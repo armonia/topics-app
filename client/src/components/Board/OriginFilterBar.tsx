@@ -94,12 +94,12 @@ export function OriginFilterBar({ tasks, doneShown, filters, onChange, personNam
       {unversioned && (
         <button type="button" aria-pressed={unversioned.on} data-testid="board-unversioned" title={tr('board.filters.unversionedTitle')}
           onClick={unversioned.onToggle} className={`${chipBase} ${unversioned.on ? chipOn : chipOff}`}
-        ><Target className="h-3 w-3" aria-hidden="true" />{tr('board.filters.unversioned')}<span className="tabular-nums text-app-text-muted">{unversioned.count}</span></button>
+        ><Target className="h-3 w-3 max-sm:hidden" aria-hidden="true" />{tr('board.filters.unversioned')}<span className="tabular-nums text-app-text-muted">{unversioned.count}</span></button>
       )}
 
       {proposals && (
         <button type="button" data-testid="board-proposals" title={tr('board.triage.title')} onClick={proposals.onOpen} className={`${chipBase} ${chipOff}`}>
-          <ListChecks className="h-3 w-3" aria-hidden="true" />{tr('board.triage.title')}<span className="tabular-nums text-app-text-muted">{proposals.count}</span>
+          <ListChecks className="h-3 w-3 max-sm:hidden" aria-hidden="true" />{tr('board.triage.title')}<span className="tabular-nums text-app-text-muted">{proposals.count}</span>
         </button>
       )}
 
