@@ -1004,7 +1004,7 @@ impl StreamPorts for Ports {
         let card = if wakes::awaits_card(&self.app, session_key) { "running" } else { "none" };
         let command = background::command_wake(self, session_key, own_wake);
         let subagent = background::subagent_wake(self, session_key);
-        let (work, wake_only) = goal_continuation::background_of_turn(state, false, command, subagent, card);
+        let (work, wake_only) = goal_continuation::background_of_turn(state, false, command, subagent, card, wakes::server_waits(&self.app, session_key));
         json!({ "backgroundWork": work, "backgroundWakeOnly": wake_only })
     }
 
