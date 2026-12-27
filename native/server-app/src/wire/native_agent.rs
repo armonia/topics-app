@@ -85,6 +85,7 @@ async fn permissions(routes: Arc<Routes>, ctx: Ctx, req: Asked) -> Response {
             guest,
             user_agent: said(header::USER_AGENT),
             body: &[],
+            links: &[],
         })
     })
     .await;
