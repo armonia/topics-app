@@ -487,7 +487,7 @@ function HomeFiles({ session }: { session: HomeSession }) {
   const readable = chosen.length > 0 && chosen.every((e) => e.kind === 'file' && !e.secret);
 
   // On the title's bar where there is room, in its menu where there is not.
-  const trail = <HomeTrail home={session.home} path={current} onOpen={go} places={places} />;
+  const place = <HomeTrail home={session.home} path={current} onOpen={go} places={places} />;
   const reveal = <Button variant="outline" icon={FolderSearch} onClick={() => showOutside(chosenPaths[0] ?? current, chosenPaths.length === 0)} testId="home-files-reveal">{revealLabel}</Button>;
   const search = (width: string) => (
     <TextField
@@ -519,7 +519,7 @@ function HomeFiles({ session }: { session: HomeSession }) {
         {(tier) => tier === 0 ? (
           <CommandsMenu testId="home-files-commands" openRef={openCommands}>
             <div className="@container/home flex flex-col gap-3 px-3 pb-3 pt-1">
-              {trail}
+              {place}
               {search('w-full')}
               <div className="flex flex-wrap gap-2">
                 {reveal}
@@ -530,7 +530,7 @@ function HomeFiles({ session }: { session: HomeSession }) {
           </CommandsMenu>
         ) : (
           <>
-            <div className={`@container/home flex justify-end ${tier > 1 ? 'w-[32cqw]' : 'w-[24cqw]'}`}>{trail}</div>
+            <div className={`@container/home flex justify-end ${tier > 1 ? 'w-[32cqw]' : 'w-[24cqw]'}`}>{place}</div>
             {search(tier > 1 ? 'w-44' : 'w-28')}
             {tier > 1 && reveal}
             <div ref={newButton} className="shrink-0">
