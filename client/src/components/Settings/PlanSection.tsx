@@ -77,8 +77,11 @@ export function PlanSection() {
       const r = await apiFetch('/api/billing/checkout', {
         method: 'POST',
         credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
+        // Without the interface mark the server does not read the request as the person's, signed or not.
+        headers: { 'Content-Type': 'application/json', 'X-Topics-Action-Origin': 'interface' },
         body: JSON.stringify({ seats: postiValidi(posti) }),
+        // With a key registered the server refuses it unsigned: this click may ask for the signature.
+        personGesture: true,
       });
       const b = await r.json().catch(() => null) as { ok?: boolean; url?: string; code?: string } | null;
       if (!r.ok || !b?.ok || !b.url) { setErrore(chiaveErroreCheckout(b?.code)); return; }
