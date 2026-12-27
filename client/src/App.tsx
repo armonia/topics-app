@@ -177,8 +177,6 @@ function App() {
     sidebarWidth,
     sidebarCollapsed,
     isMobile,
-    viewportHeight,
-    viewportTop,
     windowId,
   } = layout.state;
   // «A command appears where it has effect»: under 768px PanelGrid draws no
@@ -814,9 +812,9 @@ function App() {
         paddingBottom: bandOwned ? 0 : MOBILE_FOOT_HEIGHT,
         [BAND_OWN_PROPERTY]: bandOwned ? MOBILE_FOOT_HEIGHT : '0px',
         position: 'fixed',
-        top: viewportHeight != null ? `${viewportTop}px` : 0, left: 0, right: 0,
-        bottom: viewportHeight != null ? undefined : 0,
-        height: viewportHeight != null ? `${viewportHeight}px` : undefined,
+        // Between the two edges the on-screen keyboard leaves in view, on any
+        // device that draws one (`lib/onScreenKeyboard`): 0 and 0 without it.
+        top: 'var(--visible-top)', left: 0, right: 0, bottom: 'var(--visible-bottom)',
       } as React.CSSProperties}
     >
       {/* Skip to main content link for keyboard users */}
@@ -850,7 +848,6 @@ function App() {
         onToggleSidebar={toggleSidebar}
         sidebarWidth={sidebarWidth}
         floatingSplits={appSettings.floatingSplits}
-        viewportHeight={viewportHeight}
         topicsMenu={topicsMenu}
         wsStatus={wsStatus}
         topicsError={topicsError}

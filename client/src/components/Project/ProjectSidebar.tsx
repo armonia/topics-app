@@ -1119,7 +1119,7 @@ export function ProjectSidebar({
           // dei token del chrome in index.css — agganciata a QUESTO selettore —
           // valga anche sul telefono, dove il fondo è identico.
           data-testid="project-sidebar"
-          className="chrome-glass drawer-enter fixed inset-y-0 left-0 z-50 w-70 bg-app-chrome flex flex-col overflow-hidden shadow-lg"
+          className="chrome-glass drawer-enter fixed top-(--visible-top) bottom-(--visible-bottom) left-0 z-50 w-70 bg-app-chrome flex flex-col overflow-hidden shadow-lg"
           // IL FONDO SI FERMA SOPRA L'HOME INDICATOR. Il pannello è
           // `inset-y-0`, quindi la sua ultima riga finiva sotto il trattino:
           // uno spazio da cui non si può toccare niente, occupato da qualcosa

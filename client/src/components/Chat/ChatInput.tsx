@@ -1918,7 +1918,7 @@ export function ChatInput({
               groupOf={(i) => i.group}
               groupLabel={(g) => (g === 'topics' ? 'Topics' : g === 'engine' ? engineLabel : tr('chat.slash.group.skills'))}
               footer={tr('chat.slash.footer')}
-              maxHeightClass={isMobile ? 'max-h-[50vh]' : 'max-h-80'}
+              maxHeightClass={isMobile ? 'max-h-[calc(var(--visible-h)*0.5)]' : 'max-h-80'}
               testId="slash-menu"
               renderItem={(item, idx, { selected }) => (
                 <button
@@ -2026,8 +2026,8 @@ export function ChatInput({
             ref={contextPopoverRef}
             data-popover="context-inspector"
             tabIndex={-1}
-            className={`fixed left-0 right-0 bottom-0 ${POPOVER_SHEET} flex flex-col overflow-hidden outline-none`}
-            style={{ zIndex: Z_POPOVER, height: '70vh' }}
+            className={`fixed left-0 right-0 bottom-(--visible-bottom) ${POPOVER_SHEET} flex flex-col overflow-hidden outline-none`}
+            style={{ zIndex: Z_POPOVER, height: 'calc(var(--visible-h) * 0.7)' }}
           >
             <SheetGrabber />
             <Suspense fallback={<SpinnerFallback fill />}>
