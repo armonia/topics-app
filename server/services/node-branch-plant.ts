@@ -111,6 +111,8 @@ async function isBoardRealignOnly(repo: string, runGit: GitRunner, sha: string, 
     );
     if (checks.every((r) => r.code === 0)) return true;
   }
+  // An empty commit (the board's D24 trailer) carries no work either.
+  if (parents.length === 2 && (await runGit(repo, ["diff", "--quiet", parents[1]!, sha])).code === 0) return true;
   return (await runGit(repo, ["merge-base", "--is-ancestor", sha, mainRef])).code === 0;
 }
 

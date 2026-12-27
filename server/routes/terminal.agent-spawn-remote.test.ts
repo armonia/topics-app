@@ -281,7 +281,7 @@ test("isolation:'worktree' never takes the remote fast path, even with a free no
     // ...and with no worktree, the call fails outright: never a 200 with the
     // parent's own cwd and a branch that is not a worktree.
     expect(response?.status).not.toBe(200);
-    // Asking for a node AND a worktree is refused by name, before any local checkout.
+    // Asking for a node AND a worktree starts it there, from origin's base branch and no snapshot.
     const both = await router(
       new Request(url, {
         method: "POST",
@@ -290,9 +290,9 @@ test("isolation:'worktree' never takes the remote fast path, even with a free no
       }),
       url, url.pathname, "POST",
     );
-    expect(both?.status).toBe(400);
-    expect((await both!.json() as { error: string }).error).toContain('machine "node"');
-    expect(created).toBe(0);
+    expect(both?.status).toBe(200);
+    expect((await both!.json() as { cwd: string | null }).cwd).toBeNull();
+    expect(created).toBe(1);
   } finally {
     try { closeDatabase(); } catch { /* best effort */ }
   }
