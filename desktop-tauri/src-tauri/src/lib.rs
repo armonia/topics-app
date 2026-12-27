@@ -89,6 +89,9 @@ mod browser_eval;
 #[cfg(target_os = "macos")]
 mod browser_identity;
 mod browser_profile;
+#[cfg(target_os = "macos")]
+#[doc(hidden)]
+pub mod pane_checks;
 #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
 mod browser_linux;
 #[cfg(target_os = "windows")]
@@ -576,6 +579,7 @@ pub fn run() {
             browser_panes::browser_purge_data_store,
             browser_panes::browser_purge_cache,
             browser_panes::browser_agent_may_open,
+            browser_panes::browser_keep_separate,
             browser_panes::browser_site_data_records,
             browser_panes::browser_forget_site,
             browser_panes::browser_reap_data_stores,
