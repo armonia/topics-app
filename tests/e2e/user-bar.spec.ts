@@ -151,7 +151,7 @@ test.describe("the user bar", () => {
           const label = row && Array.from(row.querySelectorAll("span")).find((n) => n.children.length === 0 && (n.textContent ?? "").trim().length > 2);
           return label ? Math.round(label.getBoundingClientRect().left) : null;
         };
-        const ids = ["menu-system-page", "topics-menu-agent-tools", "menu-support", "open-first-run-settings", "profile-menu-friends", "topics-menu-appearance", "menu-system-status", "menu-version"];
+        const ids = ["menu-system-page", "topics-menu-agent-tools", "profile-menu-friends", "topics-menu-settings-appearance", "menu-system-status", "menu-version"];
         return {
           panel: panel.getBoundingClientRect().bottom,
           status: box("menu-system-status")!.height,

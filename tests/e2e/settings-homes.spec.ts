@@ -450,12 +450,10 @@ test.describe("ogni modulo vive dove si usa", () => {
     await expect(page.getByTestId("profile-menu")).toHaveCount(0);
 
     await run("Aspetto", "home-appearance");
-    await expect(page.getByTestId("topics-menu-appearance-menu")).toBeVisible({ timeout: 10_000 });
-    await page.keyboard.press("Escape");
-    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("settings-section-appearance")).toBeVisible({ timeout: 10_000 });
 
     await run("Notifiche", "home-notifications");
-    await expect(page.getByTestId("topics-menu-notifications-menu")).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId("settings-section-notifications")).toBeVisible({ timeout: 10_000 });
   });
 });
 

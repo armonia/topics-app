@@ -1,12 +1,13 @@
 /**
  * OPEN THE USER MENU, optionally on one of its levels, from anywhere.
  *
- * The user menu holds who you are and how the app looks: the account and its
- * plan, the people, the devices with the machines, Appearance, Notifications,
- * View. The other forms live where they are used (`lib/openHome`). Doors that
- * land here: the bell's gear on Notifications, ⌘, on the menu itself, and the
- * palette's commands for the plan, the machines, the look and the
- * notifications. The menu is owned by two hosts (the user card on the desktop,
+ * The user menu holds who you are and what you use every day: the account and
+ * its plan, the people, the devices with the machines. Appearance,
+ * notifications and the column are pages of the Settings, and a request for
+ * one of them opens the page. The other forms live where they are used
+ * (`lib/openHome`). Doors that land here: the bell's gear on Notifications,
+ * ⌘, on the menu itself, and the palette's commands for the plan, the machines,
+ * the look and the notifications. The menu is owned by two hosts (the user card on the desktop,
  * the title menu on the phone) that no caller can reach through props, so the
  * request is an event, in the same shape as `topics:open-utility`.
  */
@@ -16,6 +17,10 @@ export const OPEN_USER_MENU_EVENT = 'topics:open-user-menu';
 
 /** The levels a request can land on. */
 import { openSystemPlace } from '../components/System/systemNav';
+import { openSettingsPlace, type SettingsSection } from '../components/SettingsPage/settingsNav';
+
+/** The requests that are a page of the Settings, not a level of the menu (SETPAGE-08). */
+const SETTINGS_PAGE: Partial<Record<UserMenuLevel, SettingsSection>> = { appearance: 'appearance', notifications: 'notifications', view: 'sidebar' };
 
 export type UserMenuLevel =
   | 'plan'
@@ -44,6 +49,11 @@ export function openUserMenu(level?: UserMenuLevel): void {
   // The agents' tools and context are sections of the System page, not menu levels.
   if (level === 'tools' || level === 'context') {
     openSystemPlace(level === 'tools' ? 'tools' : 'harness');
+    return;
+  }
+  const page = level && SETTINGS_PAGE[level];
+  if (page) {
+    openSettingsPlace(page);
     return;
   }
   window.dispatchEvent(new CustomEvent<OpenUserMenuDetail>(OPEN_USER_MENU_EVENT, { detail: { level } }));

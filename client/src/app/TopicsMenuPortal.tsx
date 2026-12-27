@@ -2,7 +2,6 @@ import { Suspense, type Dispatch, type SetStateAction } from 'react';
 import { createPortal } from 'react-dom';
 import { ConfirmInsidePopoverContext } from '../hooks/confirmInsidePopover';
 import type { useMenuPreferences } from '../hooks/useUserMenuHost';
-import type { useSidebarState } from '../hooks/useSidebarState';
 import { SheetGrabber } from '../components/Shared/SheetGrabber';
 import { MobileIdentityMenuItems, SidebarSystemMenu, TopicsMenuItems } from '../components/Sidebar/topicsMenuItemsLazy';
 import { TopicsBackRow, TopicsEntryRow } from '../components/Sidebar/UserMenuTopicsNav';
@@ -13,7 +12,6 @@ import type { TopicsMenuState } from './useTopicsMenu';
 interface TopicsMenuPortalProps {
   isMobile: boolean;
   topicsMenu: TopicsMenuState;
-  sidebar: ReturnType<typeof useSidebarState>;
   menuPreferences: ReturnType<typeof useMenuPreferences>;
   splitLayoutAvailable: boolean;
   setShowChangelogFromMenu: Dispatch<SetStateAction<string | null>>;
@@ -21,7 +19,7 @@ interface TopicsMenuPortalProps {
 
 /** The «Topics» title menu, portaled to the body to escape the sidebar's overflow. */
 export function TopicsMenuPortal({
-  isMobile, topicsMenu, sidebar, menuPreferences, splitLayoutAvailable,
+  isMobile, topicsMenu, menuPreferences, splitLayoutAvailable,
   setShowChangelogFromMenu,
 }: TopicsMenuPortalProps) {
   const {
@@ -119,14 +117,9 @@ export function TopicsMenuPortal({
               <TopicsMenuItems
                 key={topicsMenuRequest.n}
                 isMobile={isMobile}
-                showArchived={sidebar.showArchived}
-                onToggleArchived={() => { sidebar.toggleShowArchived(); }}
-                viewMode={sidebar.viewMode}
-                onViewModeChange={sidebar.setViewMode}
                 preferences={menuPreferences}
                 splitLayoutAvailable={splitLayoutAvailable}
                 onClose={() => setShowTopicsMenu(false)}
-                openLevel={topicsMenuRequest.level}
               />
               </Suspense>
             </>

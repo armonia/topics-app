@@ -150,7 +150,6 @@ export function IdentityMenuItems({ data, onClose, openLevel = null }: IdentityM
   return (
     <>
       <AccountHeader data={data} onClose={onClose} />
-      <FirstRunRow onClose={onClose} />
       <PlanRows onClose={onClose} openLevel={openLevel} />
 
       <div className="border-t border-app-border" />
@@ -158,9 +157,6 @@ export function IdentityMenuItems({ data, onClose, openLevel = null }: IdentityM
 
       <div className="border-t border-app-border" />
       <MachineRows data={data} onClose={onClose} openLevel={openLevel} />
-
-      <div className="border-t border-app-border" />
-      <SupportRow onClose={onClose} />
     </>
   );
 }

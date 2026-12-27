@@ -55,7 +55,7 @@ import { useState } from 'react';
 import { PresencePopover } from './PresencePopover';
 import { TopicsMenuItems, type TopicsMenuItemsProps } from './TopicsMenuItems';
 import { SidebarSystemMenu } from './SidebarSystemMenu';
-import { AccountHeader, FirstRunRow, MachineRows, PeopleRows, PlanRows, SupportRow } from './IdentityMenuItems';
+import { AccountHeader, MachineRows, PeopleRows, PlanRows } from './IdentityMenuItems';
 import { SystemMenuItem } from './SystemMenuItem';
 import type { IdentityMenuData } from '@/hooks/useIdentityMenuData';
 import type { WorkSignal } from './workSignals';
@@ -123,7 +123,6 @@ export function ProfileMenu({
           isMobile={false}
           {...commands}
           onClose={onClose}
-          openLevel={openLevel}
         />
 
         <div className="border-t border-app-border" />
@@ -137,9 +136,6 @@ export function ProfileMenu({
           beforeVersion={(
             <>
               <MachineRows data={identity} onClose={onClose} openLevel={openLevel} />
-              <div className="border-t border-app-border" />
-              <FirstRunRow onClose={onClose} />
-              <SupportRow onClose={onClose} />
             </>
           )}
         />
