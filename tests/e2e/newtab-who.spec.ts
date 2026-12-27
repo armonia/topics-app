@@ -143,3 +143,52 @@ test("after the choice the caret is back on the words", async ({ page }) => {
   await page.keyboard.type("!");
   await expect(over.getByTestId("browser-new-tab-input")).toHaveValue(`${TEXT}!`);
 });
+
+test("with nothing written the empty chat waits with the model chosen", async ({ page }) => {
+  await goToApp(page);
+  await page.keyboard.press("Meta+k");
+  const over = page.getByTestId("command-palette");
+  await over.getByTestId("new-tab-who").click();
+  const rows = page.getByTestId("session-profile-panel").locator('[data-testid="model-row"][data-provider="claude-code"]:not([aria-disabled="true"])');
+  const before = await over.getByTestId("session-profile-pill").getAttribute("data-model");
+  const other = rows.locator(`xpath=self::*[@data-model!="${before}"]`).first();
+  const model = (await other.getAttribute("data-model"))!;
+  await other.click();
+  await expect(over.getByTestId("session-profile-pill")).toHaveAttribute("data-model", model);
+  await over.getByTestId("new-tab-create-new-chat").click();
+  await expect(over).toHaveCount(0);
+  await expect(page.locator('[data-testid="chat-input-area"] [data-testid="session-profile-pill"]:visible')).toHaveAttribute("data-model", model, { timeout: 15_000 });
+});
+
+for (const [device, width, height] of [["a computer", 1440, 900], ["a phone", 390, 844]] as const) {
+  test(`on ${device} Escape closes the models and nothing else`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await goToApp(page);
+    await page.keyboard.press("Meta+k");
+    const over = page.getByTestId("command-palette");
+    const field = over.getByTestId("browser-new-tab-input");
+    await field.fill(TEXT);
+    await expect(over.getByTestId("new-tab-who")).toBeVisible();
+    // The other control on the line never takes the focus on the way: its tip covered the panel.
+    await page.evaluate(() => {
+      const w = window as unknown as { __through: string[] };
+      w.__through = [];
+      document.addEventListener("focusin", (e) => { w.__through.push((e.target as HTMLElement).dataset.testid ?? ""); });
+    });
+    await field.press("Tab");
+    const panel = page.getByTestId("session-profile-panel");
+    await expect(panel).toBeVisible();
+    expect(await page.evaluate(() => (window as unknown as { __through: string[] }).__through)).not.toContain("new-tab-project");
+    await page.keyboard.press("Escape");
+    await expect(panel).toBeHidden();
+    await expect(field, "the words are still there").toHaveValue(TEXT);
+    await expect(field).toBeFocused();
+    // The same for the project's panel, on the same line.
+    await over.getByTestId("new-tab-project").click();
+    await expect.poll(() => page.locator("[data-popover]:visible, [role=dialog]:visible").count()).toBeGreaterThan(1);
+    await page.keyboard.press("Escape");
+    await expect(field).toHaveValue(TEXT);
+    await page.keyboard.press("Escape");
+    await expect(over, "the next one closes the field").toHaveCount(0);
+  });
+}
