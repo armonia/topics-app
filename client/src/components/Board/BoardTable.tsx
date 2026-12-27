@@ -162,7 +162,7 @@ export function BoardTable({ tasks, columns, groups, levels, collapsed, onToggle
 
   // `overflow-clip`, not `hidden`: it rounds the corners without making the box a scroll container, so the header stays sticky.
   const headerRow = (
-    <div role={grouped ? undefined : 'row'} className={`sticky top-0 z-10 grid shrink-0 items-center bg-app-inset ${grouped ? `overflow-clip ${BOX}` : 'border-b border-app-border'} ${layout.grid}`}>
+    <div role={grouped ? undefined : 'row'} data-line-at-bar="" className={`sticky top-(--chat-gutter) z-10 grid shrink-0 items-center bg-app-inset ${grouped ? `overflow-clip ${BOX}` : 'border-b border-app-border'} ${layout.grid}`}>
       {header('status', tr('board.table.col.status'), false)}
       {showProject && header('project', tr('board.table.col.project'), false, SquareKanban)}
       {header('title', tr('board.table.col.title'), false)}

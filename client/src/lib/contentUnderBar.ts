@@ -16,7 +16,7 @@
 /** What scrolls under a bar: the panes' scrollers and the chat's list. */
 const SCROLLERS = '.under-chrome-scroll, [data-testid="chat-message-list"]';
 /** What stands still right where the bar ends: the chat's line, the head of a table or of a column. */
-const LINES = '[data-testid="my-prompt-line"], [data-line-at-bar]';
+const LINES = '[data-testid="my-prompt-line"], [data-line-at-bar], .under-chrome-aside';
 const UNDER = 'data-content-under';
 const LINE_UNDER = 'data-line-under';
 

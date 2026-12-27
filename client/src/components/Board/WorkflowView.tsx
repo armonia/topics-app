@@ -40,7 +40,7 @@ export function WorkflowView({ columns, tasks, rules, onOpenKanban, onOpenSettin
   const ciNote = rules?.ciPhase === 'off' ? tr('board.workflow.ciOff') : rules?.ciPhase === 'after' ? tr('board.workflow.ciAfter') : null;
 
   return (
-    <section data-testid="workflow-view" aria-label={tr('board.view.workflow')} className="min-h-0 flex-1 overflow-y-auto px-4 py-4 @container">
+    <section data-testid="workflow-view" aria-label={tr('board.view.workflow')} className="under-chrome-scroll min-h-0 flex-1 overflow-y-auto px-4 py-4 @container">
       <div className="mx-auto max-w-2xl @5xl:max-w-none">
         <p className="mb-3 text-compact leading-snug text-app-text-secondary">{tr(rules ? 'board.workflow.intro' : 'board.workflow.introAll')}</p>
         <ol className="flex flex-col items-stretch gap-1 @5xl:flex-row">

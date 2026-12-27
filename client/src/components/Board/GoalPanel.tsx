@@ -31,7 +31,7 @@ const ROW_ACTIONS = 'hidden shrink-0 items-center group-focus-within:flex group-
 const INPUT = 'min-w-0 flex-1 coarse:min-h-11';
 const PRIMARY = 'coarse:min-h-11';
 const QUIET = 'coarse:min-h-11';
-const SHEET = 'pane-frost pane-sheet outline-none flex flex-col border-app-border absolute inset-0 z-40 w-full pb-(--mobile-band-own-h) lg:relative lg:inset-auto lg:z-auto lg:w-96 lg:max-w-[75%] lg:shrink-0 lg:border-l';
+const SHEET = 'under-chrome-aside pane-frost pane-sheet outline-none flex flex-col border-app-border absolute inset-0 z-40 w-full pb-(--mobile-band-own-h) lg:relative lg:inset-auto lg:z-auto lg:w-96 lg:max-w-[75%] lg:shrink-0 lg:border-l';
 
 function Sheet({ label, hidden, onClose, children }: { label: string; hidden?: boolean; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
