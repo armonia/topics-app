@@ -1559,6 +1559,19 @@ pub(crate) fn browser_agent_may_open(app: tauri::AppHandle, id: String, url: Str
     pane_profile(&app, &id) != Profile::Person || (open.is_some() && open == site_of_url(&url))
 }
 
+/// "Keep this tab separate": from its next opening the pane has a store of its
+/// own, empty. The caller closes and reopens it. False when it had one already.
+// ENGINES: wkwebview, webview2, webkitgtk - portable: the stores are folders on the three engines.
+#[tauri::command]
+pub(crate) fn browser_keep_separate(app: tauri::AppHandle, id: String) -> Result<bool, String> {
+    if pane_profile(&app, &id) == Profile::Own {
+        return Ok(false);
+    }
+    let root = stores_root(&app).ok_or("no folder for the browser stores")?;
+    std::fs::create_dir_all(root.join(pane_store_dir_name(&id))).map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
 /// La cartella `browser-stores/` sotto i dati locali dell'app: la radice di
 /// tutti gli store delle pane isolate fuori da macOS.
 ///
