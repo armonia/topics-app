@@ -33,7 +33,7 @@
 import { setAgentsPlace } from '../components/Agents/agentsNav';
 import { ownWords, provisionalName, UNNAMED_CHAT } from '../../../shared/chat-name';
 import {
-  findEmptyDraftPane, forgetDraft, isDraftDisposable,
+  draftBirth, findEmptyDraftPane, forgetDraft, isDraftDisposable,
   registerProjectNewChat, forgetProjectNewChat, isProjectNewChatEmpty, projectNewChatIds, projectNewChatPath,
 } from '../state/draftPane';
 import { carryDraftText, clearPendingFirstSend, returnFirstSend, savePendingFirstSend } from '../state/pendingFirstSend';
@@ -2516,14 +2516,6 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     // The chat is announced to every window: here it waits for the draft to
     // take its name, or the column shows both for a moment.
     const release = holdArrivals();
-    // The model and effort of the draft: written after the first message, that
-    // turn could start before them. Its composer has this module already; not
-    // imported above, or the app would download it on opening.
-    let born = {};
-    try {
-      const { draftBornWith, safeStore } = await import('../lib/composerMemory');
-      born = draftBornWith(safeStore(), draftId);
-    } catch { /* not reachable: born as any other, and its composer writes them */ }
     const topic = await createTopic({
       // Born with its first words: the AI's name comes after the first answer.
       name: provisionalName(ownWords(firstMessage)) || UNNAMED_CHAT,
@@ -2531,7 +2523,9 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       icon: DEFAULT_TOPIC_ICON,
       color: '#0066ff',
       projectPath: meta.projectPath,
-      ...born,
+      // With the draft's model and effort: written after the first message, that
+      // turn could start before them.
+      ...draftBirth.read?.(draftId),
     });
     // After the rename below, which is synchronous from here on.
     queueMicrotask(release);
