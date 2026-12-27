@@ -19,6 +19,16 @@ function windowRunKey(): string {
   return runKey;
 }
 
+/**
+ * Can this app confirm with a passkey of its own device? Said with Run: away
+ * from the computer the server then asks for that signature, not for a window
+ * on the Mac. The desktop shell has no passkeys.
+ */
+function canSignHere(): boolean {
+  const g = globalThis as { PublicKeyCredential?: unknown; __TAURI_INTERNALS__?: unknown; __TAURI__?: unknown };
+  return !!g.PublicKeyCredential && !g.__TAURI_INTERNALS__ && !g.__TAURI__ && typeof navigator !== 'undefined' && !!navigator.credentials;
+}
+
 export const commandRunsApi = {
   async start(sessionKey: string, run: { messageId: string; blockKey: number; command: string }): Promise<{ runId: string; processId: string; cwd: string; startedAt: string }> {
     return request<{ runId: string; processId: string; cwd: string; startedAt: string }>(`/sessions/${encodeURIComponent(sessionKey)}/command-runs`, {
@@ -26,7 +36,7 @@ export const commandRunsApi = {
       body: JSON.stringify({ ...run, askKey: windowRunKey() }),
       // The interface mark: only a click of the person's gets a password channel (CHAT-RUN-06).
       // `personGesture`: on a Mac, with a key registered, the Run itself takes a signature.
-      headers: { 'X-Topics-Action-Origin': 'interface' },
+      headers: { 'X-Topics-Action-Origin': 'interface', ...(canSignHere() ? { 'X-Topics-Run-Confirm': 'passkey' } : {}) },
       personGesture: true,
     });
   },
@@ -37,6 +47,15 @@ export const commandRunsApi = {
       headers: { 'X-Topics-Run-Key': windowRunKey() },
     });
     return runs;
+  },
+
+  /** The passkey of this device over the command shown, or its no (CHAT-RUN-06). */
+  async confirm(sessionKey: string, runId: string, answer: { nonce: string } & Record<string, unknown>): Promise<void> {
+    await request(`/sessions/${encodeURIComponent(sessionKey)}/command-runs/${encodeURIComponent(runId)}/confirm`, {
+      method: 'POST',
+      body: JSON.stringify(answer),
+      headers: { 'X-Topics-Action-Origin': 'interface', 'X-Topics-Run-Key': windowRunKey() },
+    });
   },
 
   /** The answer to a run's password field (CHAT-RUN-06). The password is in this body and nowhere else. */

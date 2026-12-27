@@ -20,12 +20,13 @@ install again. A Developer ID signature lasts across builds.
 | file | what |
 | --- | --- |
 | `request.swift` | one connection: caller, challenge, 5 second deadline, window text, the window's pipe, the command's environment |
+| `passkey.swift` | the registered passkeys of the phone and the check of a signature |
 | `caller.swift` | is the caller the server? |
 | `topics-admin.swift` | the service and the window |
-| `bench.swift` | the first two with a stand-in window, for `server-rs/tests/admin_mac_service.rs` |
+| `bench.swift` | the first three with a stand-in window, for `server-rs/tests/admin_mac_service.rs` |
 
-**Not yet tried on a Mac.** The first two files and the bench are compiled and
-tested on Linux; the Mac branch of `caller.swift` and `topics-admin.swift` have
+**Not yet tried on a Mac.** `request.swift`, `passkey.swift`, `caller.swift` and the bench are compiled and
+tested on Linux; the Mac branches of `caller.swift` and `passkey.swift`, and `topics-admin.swift`, have
 only been parsed (the macOS job of CI compiles them). To check on a Mac:
 
 1. it compiles, and `launchctl print system/app.topics.admin` shows it running;
@@ -36,5 +37,18 @@ only been parsed (the macOS job of CI compiles them). To check on a Mac:
 5. Cancel records the run as cancelled, Stop kills the command;
 6. Stop with the window open takes it off the screen at once.
 
-Confirming from a phone with Face ID (a passkey signing the command, verified by
-this service) is the second step and is not written.
+## From a phone
+
+A Run pressed away from the Mac, on an app that can sign with a registered
+passkey, opens no window: the phone shows the whole command and Face ID signs
+it with a number the service chose for that one request. The service verifies
+the signature itself, against `/Library/Application Support/Topics/person-passkeys`
+(root owned, written behind the administrator prompt when a phone is
+registered), and takes it once, within 60 seconds. The server only carries it.
+
+A service installed before this does not speak this wire: run `install.sh`
+again with the new server.
+
+Still to check on a Mac and a phone: the CryptoKit branch of `passkey.swift`
+(only parsed here; CI compiles it) and one real Face ID with a harmless
+command, such as `sudo id`.

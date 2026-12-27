@@ -530,6 +530,18 @@ async fn command_password(ctx: Ctx, state: State, (session, run): (String, Strin
     .await
 }
 
+/// `POST .../command-runs/:runId/confirm`: the passkey of the phone.
+async fn command_confirm(ctx: Ctx, state: State, (session, run): (String, String), headers: HeaderMap, bytes: Bytes) -> Response {
+    if let Some(refusal) = guest(&ctx) {
+        return refusal;
+    }
+    blocking(move || {
+        let (status, body) = password::confirm(&state.app, &state.fleet, &ctx, &headers, &bytes, &session, &run);
+        Reply::json_status(status, body)
+    })
+    .await
+}
+
 fn close_lost(state: &State, run_id: &str, started_at: &str) {
     let text = |p: PathBuf| p.to_string_lossy().into_owned();
     let lost = command_runs::LostRun {
@@ -901,6 +913,10 @@ pub(super) fn router(app: &Arc<App>, fleet: Arc<Fleet>, own: Db) -> Router<Ctx> 
         .route(
             "/api/sessions/{sessionKey}/command-runs/{runId}/password",
             post(route!(|s, ctx: Ctx, p: Segments<(String, String)>, u: Uri, h: HeaderMap, bytes: Bytes| command_password(ctx, s, p.0, h, u.path().to_string(), bytes))),
+        )
+        .route(
+            "/api/sessions/{sessionKey}/command-runs/{runId}/confirm",
+            post(route!(|s, ctx: Ctx, p: Segments<(String, String)>, h: HeaderMap, bytes: Bytes| command_confirm(ctx, s, p.0, h, bytes))),
         )
         .route("/api/processes", get(route!(|s, q: RawQuery| topic_processes(s, q.0))))
 }

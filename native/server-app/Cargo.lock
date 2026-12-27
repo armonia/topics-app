@@ -4008,6 +4008,7 @@ dependencies = [
  "topics-server-voice-call",
  "topics-server-worktrees",
  "tower",
+ "url",
 ]
 
 [[package]]
