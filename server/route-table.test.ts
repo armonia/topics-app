@@ -77,6 +77,7 @@ const GOLDEN_ORDER = [
   "projectLinksRouter",
   "mailRulesRouter",
   "topicsCheckRouter",
+  "sessionPeersRouter",
   "agentChannelsRouter",
   "agentConfigRouter",
   "agentPermissionsRouter",

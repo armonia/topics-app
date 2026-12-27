@@ -45,7 +45,9 @@ import { type TaskSessionRunItem } from './taskSessionRuns';
 import { TaskWorkAccordion } from '../Chat/TaskWorkAccordion';
 import { TaskWorkFoldContext } from '../Chat/taskWorkFoldContext';
 import { machineStopOf, subagentResultOf, backgroundNoticeOf } from '../Chat/machineRow';
-import { SubAgentResultRow } from '../Chat/SubAgentResultCard';
+import { ReceivedMessages } from '../Chat/ReceivedMessages';
+import { ShownResultsLine } from '../Chat/ShownResultsLine';
+import { receivedEntries } from '../Chat/sessionMessageEntry';
 import { MachineStopLine } from '../Chat/MachineStopLine';
 import { BackgroundNoticeLine } from '../Chat/BackgroundNoticeLine';
 import type { Topic } from '../../types';
@@ -104,8 +106,10 @@ export const SessionRun = memo(function SessionRun({ items, sessionKey }: {
   }, [items]);
   return <div className={`text-body-lg leading-5 text-app-text ${COMPACT_MD_CLS}`} data-testid="task-session-item" data-message-id={items[0].msg.id}>
     {groups.map(({ folded, parts, summary, key }) => {
-      const content = parts.map(({ message, originalId }) => subagentResultOf(message.blocks)
-        ? <SubAgentResultRow key={message.id} messageId={message.id} block={subagentResultOf(message.blocks)!} />
+      const content = parts.map(({ message, originalId }) => receivedEntries(message)
+        ? <ReceivedMessages key={message.id} msg={message} />
+        : subagentResultOf(message.blocks)
+        ? <ShownResultsLine key={message.id} messageId={message.id} block={subagentResultOf(message.blocks)!} />
         : machineStopOf(message.blocks)
         ? <MachineStopLine key={message.id} cause={machineStopOf(message.blocks)!} closed={backgroundNoticeOf(message.blocks)} />
         : backgroundNoticeOf(message.blocks)
@@ -463,7 +467,7 @@ export function ThreadRows({ details, agentBusy, answerOption, busy, children, c
           </div>
         );
       }
-      if (item.envelope) return <DispatchEnvelopeRow key={item.id} messageId={item.msg.id} content={item.msg.content} />;
+      if (item.envelope && !receivedEntries(item.msg)) return <DispatchEnvelopeRow key={item.id} messageId={item.msg.id} content={item.msg.content} />;
       // Typed into the topic itself, or a command's wake (`TaskSessionUserRow`).
       if (item.msg.role === 'user') return <TaskSessionUserRow key={item.id} message={item.msg} />;
       // Imported system/session notices remain readable too.
