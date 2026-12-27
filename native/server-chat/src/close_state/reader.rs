@@ -1,0 +1,221 @@
+//! The facts a close verdict is made of, read from the tables for every open
+//! chat at once (`server/close-state/reader.ts`). Writes nothing.
+
+use std::collections::{HashMap, HashSet};
+
+use topics_server_core::rusqlite::{self, Connection, OptionalExtension, Row};
+
+use super::phrase::{Reading, Said, TextRef};
+use super::verdict::{card_wait_key, pr_wait_key, CloseWait, Declaration, Pending, WaitKind};
+use crate::external::util::{is_js_space, utf16_prefix};
+
+#[derive(Debug, Clone)]
+pub struct OpenTopic {
+    pub id: String,
+    pub name: String,
+    pub session_key: String,
+    /// The place of its last row: a tail read before it is stale.
+    pub last_order: Option<f64>,
+    /// Made by the board or as a sub-agent: whoever made it closes it.
+    pub made_by: Option<String>,
+    pub provider: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct CardRow {
+    pub id: String,
+    pub text: String,
+    pub status: String,
+    pub opener: Option<String>,
+    pub parent: Option<String>,
+    pub topic_id: Option<String>,
+    pub assigned_topic_id: Option<String>,
+}
+
+/// The cards not finished, in the order they were read.
+#[derive(Default)]
+pub struct OpenCards {
+    list: Vec<CardRow>,
+    by_id: HashMap<String, usize>,
+}
+
+impl OpenCards {
+    pub fn get(&self, id: &str) -> Option<&CardRow> {
+        self.by_id.get(id).map(|at| &self.list[*at])
+    }
+
+    /// The chats a card not finished runs in: the board closes those.
+    pub fn chats(&self) -> HashMap<&str, &CardRow> {
+        self.list.iter().flat_map(|c| [&c.topic_id, &c.assigned_topic_id].into_iter().flatten().filter(|t| !t.is_empty()).map(move |t| (t.as_str(), c))).collect()
+    }
+}
+
+/// A wait the attention area reads (mail, scheduled jobs), by session key.
+pub struct ExternalWait {
+    pub session_key: String,
+    pub id: String,
+    pub kind: WaitKind,
+    pub label: String,
+}
+
+/// `v.replace(/\s+/g, " ").trim().slice(0, max)`.
+pub(super) fn one_line(text: &str, max: usize) -> String {
+    let flat = text.split(is_js_space).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
+    utf16_prefix(&flat, max).to_string()
+}
+
+pub fn read_open_topics(db: &Connection) -> rusqlite::Result<Vec<OpenTopic>> {
+    let mut query = db.prepare_cached(
+        "SELECT t.id, t.name, t.session_key, t.provider,
+            (SELECT MAX(m.sort_order) FROM messages m WHERE m.session_key = t.session_key),
+            (SELECT s.kind FROM system_chats s WHERE s.topic_id = t.id)
+       FROM topics t WHERE t.archived = 0 AND t.id NOT IN (SELECT topic_id FROM global_orchestrator_sessions)",
+    )?;
+    let rows = query
+        .query_map([], |r| {
+            Ok(OpenTopic {
+                id: r.get(0)?,
+                name: r.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                session_key: r.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                provider: r.get(3)?,
+                last_order: r.get(4)?,
+                made_by: r.get(5)?,
+            })
+        })?
+        .collect();
+    rows
+}
+
+pub fn read_declarations(db: &Connection) -> rusqlite::Result<HashMap<String, Declaration>> {
+    let mut query = db.prepare_cached("SELECT topic_id, state, reason, waits_json, declared_at FROM chat_close_declarations")?;
+    let rows = query
+        .query_map([], |r| {
+            // An unreadable list waits for nothing it can name.
+            let waits = serde_json::from_str(&r.get::<_, String>(3)?).unwrap_or_default();
+            Ok((r.get(0)?, Declaration { closable: r.get::<_, String>(1)? != "waiting", reason: r.get(2)?, waits, declared_at: r.get(4)? }))
+        })?
+        .collect();
+    rows
+}
+
+const CARD_COLUMNS: &str = "id, text, status, COALESCE(origin_topic_id, created_by_topic_id), parent_task_id, topic_id, assigned_topic_id";
+
+fn card_of(r: &Row) -> rusqlite::Result<CardRow> {
+    Ok(CardRow {
+        id: r.get(0)?,
+        text: r.get::<_, Option<String>>(1)?.unwrap_or_default(),
+        status: r.get::<_, Option<String>>(2)?.unwrap_or_default(),
+        opener: r.get(3)?,
+        parent: r.get(4)?,
+        topic_id: r.get(5)?,
+        assigned_topic_id: r.get(6)?,
+    })
+}
+
+/// The `+` keeps the planner on the status index: the few open ones, not every card kept.
+pub fn read_open_cards(db: &Connection) -> rusqlite::Result<OpenCards> {
+    let sql = format!("SELECT {CARD_COLUMNS} FROM tasks WHERE +archived = 0 AND status IN ('backlog', 'todo', 'in_progress', 'review')");
+    let list = db.prepare_cached(&sql)?.query_map([], card_of)?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let by_id = list.iter().enumerate().map(|(at, c)| (c.id.clone(), at)).collect();
+    Ok(OpenCards { list, by_id })
+}
+
+/// The card an id names, whole or by its first 8 characters, only when it can be no other.
+pub fn find_card(db: &Connection, id: &str) -> rusqlite::Result<Option<CardRow>> {
+    let exact = db.prepare_cached(&format!("SELECT {CARD_COLUMNS} FROM tasks WHERE id = ?"))?.query_row([id], card_of).optional()?;
+    if exact.is_some() || !(8..=35).contains(&id.len()) || !id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
+        return Ok(exact);
+    }
+    let low = id.to_lowercase();
+    let mut list = db
+        .prepare_cached(&format!("SELECT {CARD_COLUMNS} FROM tasks WHERE id >= ? AND id < ? LIMIT 2"))?
+        .query_map([&low, &format!("{low}g")], card_of)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(if list.len() == 1 { list.pop() } else { None })
+}
+
+pub fn card_wait(card: &CardRow) -> CloseWait {
+    CloseWait { task_id: Some(card.id.clone()), ..CloseWait::new(card_wait_key(&card.id), WaitKind::Card, one_line(&card.text, 160)) }
+}
+
+/// The waits the tables hold for each open chat, by topic id.
+pub fn read_pending(db: &Connection, topics: &[OpenTopic], cards: &OpenCards, external: Vec<ExternalWait>, now: &str) -> rusqlite::Result<HashMap<String, Vec<Pending>>> {
+    let mut out: HashMap<String, Vec<Pending>> = topics.iter().map(|t| (t.id.clone(), Vec::new())).collect();
+    let by_session: HashMap<&str, &str> = topics.iter().map(|t| (t.session_key.as_str(), t.id.as_str())).collect();
+    let mut add = |topic: Option<&str>, wait: CloseWait, parked: bool| {
+        if let Some(list) = topic.and_then(|t| out.get_mut(t)) {
+            list.push(Pending { wait, parked });
+        }
+    };
+    let session = |key: &str| by_session.get(key).copied();
+
+    // An outcome found but not delivered yet still has a turn to open.
+    let mut prs = db.prepare_cached("SELECT session_key, repo, pr_number FROM pr_waits WHERE (state = 'open' AND expires_at > ?) OR wake_state = 'pending'")?;
+    for row in prs.query_map([now], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)))? {
+        let (key, repo, number) = row?;
+        add(session(&key), CloseWait::pr(&repo, number), false);
+    }
+    for card in &cards.list {
+        // A step whose parent the same chat opened is that card's checklist, not a second wait.
+        if card.parent.as_deref().and_then(|p| cards.get(p)).is_some_and(|p| p.opener == card.opener) {
+            continue;
+        }
+        add(card.opener.as_deref(), card_wait(card), card.status == "backlog");
+    }
+    for (topic, card) in cards.chats() {
+        add(Some(topic), card_wait(card), false);
+    }
+    for (sql, prefix, kind) in [
+        ("SELECT id, topic_id, question FROM open_questions WHERE status = 'open'", "question", WaitKind::Question),
+        ("SELECT id, topic_id, content FROM topic_goals WHERE status = 'active'", "goal", WaitKind::Goal),
+    ] {
+        let mut query = db.prepare_cached(sql)?;
+        for row in query.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, String>(2)?)))? {
+            let (id, topic, label) = row?;
+            add(topic.as_deref(), CloseWait::new(format!("{prefix}:{id}"), kind, label), false);
+        }
+    }
+    for wait in external {
+        add(session(&wait.session_key), CloseWait::new(wait.id, wait.kind, wait.label), false);
+    }
+    Ok(out)
+}
+
+/// The pull requests and cards that ended, among the ones `waits` name.
+pub fn read_settled<'a>(db: &Connection, waits: impl Iterator<Item = &'a CloseWait>, open: &OpenCards) -> rusqlite::Result<HashSet<String>> {
+    let mut query = db.prepare_cached("SELECT repo, pr_number FROM pull_request_ends")?;
+    let mut out = query.query_map([], |r| Ok(pr_wait_key(&r.get::<_, String>(0)?, r.get(1)?)))?.collect::<rusqlite::Result<HashSet<_>>>()?;
+    // Done, archived or deleted: a card that is no longer open has nothing left to give.
+    out.extend(waits.filter(|w| w.kind == WaitKind::Card && w.task_id.as_deref().is_some_and(|id| !id.is_empty() && open.get(id).is_none())).map(|w| w.key.clone()));
+    Ok(out)
+}
+
+/// The waits a keep-open message states. A reference counts only when it is
+/// certain and when the sentence holds nothing else: otherwise it stays one
+/// wait nobody can check.
+pub fn resolve_text_waits(db: &Connection, session_key: &str, phrase: &Reading) -> rusqlite::Result<Vec<CloseWait>> {
+    if phrase.verdict != Some(Said::KeepOpen) {
+        return Ok(Vec::new());
+    }
+    let unresolved = vec![CloseWait::new("other:said", WaitKind::Other, phrase.reason.clone())];
+    if !phrase.only_refs {
+        return Ok(unresolved);
+    }
+    let mut out = Vec::new();
+    for named in &phrase.refs {
+        match named {
+            TextRef::Card(id) => match find_card(db, id)? {
+                Some(card) => out.push(card_wait(&card)),
+                None => return Ok(unresolved),
+            },
+            TextRef::Pr { repo: Some(repo), number } => out.push(CloseWait::pr(repo, *number)),
+            TextRef::Pr { repo: None, number } => {
+                let mut query = db.prepare_cached("SELECT DISTINCT repo FROM pr_waits WHERE session_key = ? AND pr_number = ?")?;
+                let known = query.query_map(rusqlite::params![session_key, number], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+                let [repo] = known.as_slice() else { return Ok(unresolved) };
+                out.push(CloseWait::pr(repo, *number));
+            }
+        }
+    }
+    Ok(out)
+}

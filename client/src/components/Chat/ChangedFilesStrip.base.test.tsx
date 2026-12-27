@@ -1,8 +1,8 @@
 /**
  * The strip says what its files are measured against and what to do with
- * them, and it opens downward.
+ * them, on one row at rest, and it opens downward.
  *
- * @covers CHAT-USAB-08, CHAT-USAB-14
+ * @covers CHAT-USAB-08, CHAT-USAB-14, CHAT-CHANGES-02
  */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { createElement } from 'react';
@@ -71,6 +71,10 @@ describe('the base of the summary', () => {
     expect(ids).toContain('chat-changes-see-diff');
     expect(ids).not.toContain('chat-changes-merge');
     expect(ids).not.toContain('chat-changes-discard');
+    // One row at rest: the words live in the chip, and there is no second bar.
+    expect(ids).not.toContain('chat-changes-actions');
+    expect(ids.filter((id) => id === 'chat-changes-chip')).toHaveLength(1);
+    expect(host(h, 'chat-changes-see-diff')?.type).toBe('span');
     expect(JSON.stringify(host(h, 'chat-changes-summary')?.props.children)).not.toContain('claude/');
   });
 });

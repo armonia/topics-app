@@ -15,7 +15,7 @@ import { renderScreen, screenToText } from "../lib/terminal-screen";
 import type { ClaudeSessionTracker } from "../lib/claude-session-tracker";
 import { normalizePromptSnippet } from "../lib/claude-subagent-transcript";
 import { resolveSubagentLaunch, withDirectWorkPreamble } from "../lib/subagent-launch";
-import { endedSubagents, getSubagent, insertSubagent, isAdoptedSubagent, resumeVerdict, runningSubagents, setSubagentState } from "../lib/subagent-store";
+import { pinSubagentLocal, endedSubagents, getSubagent, insertSubagent, isAdoptedSubagent, resumeVerdict, runningSubagents, setSubagentState } from "../lib/subagent-store";
 import { stopRemoteChild } from "../lib/subagent-remote-stop";
 import { emptyRemoteChildLog, readRemoteChild, type RemoteChildLog } from "../lib/subagent-remote-read";
 import { createRemoteSubagentWiring } from "../lib/subagent-remote-wiring";
@@ -23,13 +23,15 @@ import { decodeLogSince, encodeLogOffset, randomLogEpoch } from "../lib/subagent
 import { readNodeToken } from "../services/node-client";
 import { raiseSpendCap } from "../lib/native-subagent-spend";
 import { loadWaitOf } from "../lib/load-wait";
+import { machineFullReason } from "../services/turn-ceiling";
 import { childRuntimeFor, engineLaunchOf, liveNativeChildren, moveCliChildToEngine, nativeChildPlace, outsideCwdPreamble, placeableUnderKnownProject, readNativeChildOutput, sendToNativeChild, spawnNativeChild, stopNativeChild } from "../lib/native-subagents";
 import { FOREGROUND_WAIT_MS, bootChildSweep, childPhase, holdForeground, noteChildSeeded, noteChildSteered, chatParentModel, parentTranscriptModel, readAgentOutput, releaseForeground, startChildWatch, subagentLimitRefusal, waitForegroundLeg } from "../lib/subagent-runtime";
 import { promptAsPaste } from "../lib/subagent-seed";
+import { senderOfSession } from "../lib/message-route";
 import { boardSpawnRefusal, boardTaskForSession } from "../services/agent-census";
 import { automation, projectFolderOfTopic, projectIdOfTopic, turnGate, type GateAnswer } from "../services/turn-gate";
 import { refreshHubProjectBudget } from "../usage/hub-project-budget";
-import { holdChildSend } from "../lib/held-child-send";
+import { hasHeldChildSend, holdChildSend } from "../lib/held-child-send";
 import { projectIdOfFolder } from "../usage/project-folders";
 import { resolveSubagentModelFor } from "../lib/session-defaults";
 import { resolveClaudeEffort, topicEffortFor } from "../lib/topics-agent-prompt";
@@ -205,6 +207,12 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
     "Refused: the project this sub-agent would work in is paused because it went over its 24-hour usage limit. "
     + "Nothing was started. Wait for the window to fall back under the limit, or ask the person to press Continue or raise the limit in the project's menu.";
 
+  const PAUSED_MESSAGE_WAIT =
+    "its project is paused: the message to it is held and goes out by itself on Continue, do not send it again";
+  // Already in line when the pause came: the line does not ask about projects, so it can still start.
+  const PAUSED_IN_LINE_WAIT =
+    "its project is paused; it was already in line for this machine and starts when a place frees, stop it if it must not spend";
+
   /**
    * The project of whoever LAUNCHES or WRITES (project quota brake): the parent
    * chat's project, else the folder of the parent's terminal, else `fallbackCwd`.
@@ -230,6 +238,15 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
       return projectFolderOfTopic(getDatabase(), topic?.id ?? parent?.topicId) ?? parent?.cwd ?? fallbackCwd ?? null;
     } catch { return null; }
   }
+
+  /** The project of the folder a child works in; null when it cannot be read (the gate fails open). */
+  function folderProjectId(folder: string): string | null {
+    try { return projectIdOfFolder(getDatabase(), folder); } catch { return null; }
+  }
+
+  /** Whether the pause stops a message to a child for this project. */
+  const pauseStopsSend = (projectId: string | null): boolean =>
+    !turnGate(getDatabase(), automation("child-send"), projectId).allowed;
 
   return async function terminalRouter(req: Request, url: URL, pathname: string, method: string): Promise<Response | null> {
 
@@ -745,6 +762,8 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
       if (spawnM && method === "POST") {
         if (!agentAuthOk(req)) return errorResponse(401, "unauthorized");
         const parentKey = decodeURIComponent(spawnM.sessionKey);
+        // Before any await: the sender's turn row is the one running now.
+        const sender = senderOfSession(req, parentKey, ctx.activeStreams);
         if (isCodexBridgeOnlyTopic(ctx, parentKey)) {
           return errorResponse(403, "Codex bridge-only sessions cannot spawn Claude sub-agents");
         }
@@ -815,11 +834,8 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
         const spawnLive = { depth: spawnedAgentDepth(parentKey), childIds: liveChildrenOf(parentKey).map((c) => c.id) };
         const refusal = subagentLimitRefusal(parentKey, spawnLive, { skipMemory: true });
         if (refusal) return errorResponse(429, refusal);
-        const localMemoryGate = (): Response | null => {
-          const memoryRefusal = subagentLimitRefusal(parentKey, spawnLive);
-          return memoryRefusal ? errorResponse(429, memoryRefusal) : null;
-        };
-        let machineBudgetRefusal: Response | null = null;
+        // The board's cap and the machine budget: refused only if no paired node takes the child either.
+        let capRefusal: string | null = null;
         // Il governo della board, e vale SOLO per chi appartiene a un task: una
         // chat dell'umano passa di qui senza che questo blocco la veda. Chi
         // invece è la sessione di un task dispatchato spende il tetto di
@@ -829,8 +845,9 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
           const boardRefusal = boardSpawnRefusal(getDatabase(), { parentSessionKey: parentKey, cap: boardAgentCap(), ...boardSpawnMode() });
           if (!boardRefusal.ok) {
             if (boardRefusal.code === "depth") return errorResponse(429, "sub-agent depth limit (1) reached: a board sub-agent cannot spawn its own");
-            if (boardRefusal.code === "machine") machineBudgetRefusal = errorResponse(429, `machine budget reached${boardRefusal.blockedBy ? ` (${boardRefusal.blockedBy})` : ""}: no room for another sub-agent`);
-            else return errorResponse(429, `board concurrency cap reached (${boardRefusal.live}/${boardRefusal.cap} live agents)`);
+            capRefusal = boardRefusal.code === "machine"
+              ? `machine budget reached${boardRefusal.blockedBy ? ` (${boardRefusal.blockedBy})` : ""}: no room for another sub-agent`
+              : `board concurrency cap reached (${boardRefusal.live}/${boardRefusal.cap} live agents)`;
           }
         }
         // WORKTREE-14, and the opt-in IS the point: without `isolation` the
@@ -852,34 +869,49 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
         // The caller's isolation request must only ever answer with a real
         // worktree or an error, so it skips this fast path entirely and falls
         // through to the worktree creation below, which already holds that bar.
-        // Asked together with machine "node" it is refused there, never run here.
-        if (isolation !== "worktree" || body.machine === "node") {
-          const chosenNameForRemote = typeof body.name === "string" && body.name ? body.name : null;
+        // Asked together with machine "node" it runs there from origin's base branch.
+        const remoteName = typeof body.name === "string" && body.name ? body.name : `agent ${crypto.randomUUID().slice(0, 8)}`;
+        let stayedLocal = "";
+        const startOnNode = async (macBlocked: string | null): Promise<Response | null> => {
           const remote = await remoteChildren.trySpawnRemote({
-            cwd, prompt, name: chosenNameForRemote ?? `agent ${crypto.randomUUID().slice(0, 8)}`,
+            cwd, prompt, name: remoteName,
             model: launch.model, modelSource: launch.modelSource, modelNote: launch.modelNote,
             effort: launch.effort, agentType: launch.agent,
-            runtime: body.runtime, isolation,
+            runtime: body.runtime, isolation, macBlocked,
             machine: body.machine === "local" || body.machine === "node" ? body.machine : null,
             runtimeReason: body.runtime === "topics" ? "asked" : "default",
             parentSessionKey: parentKey,
+            onStayLocal: (why) => { stayedLocal = why; },
           });
-          if (remote) {
-            if (!remote.ok) return errorResponse(remote.status ?? 502, `Failed to start sub-agent on a node: ${remote.reason}`);
-            broadcastTerminalSessions();
-            return json({
-              agentId: remote.agentId, name: remote.name, cwd: remote.cwd, branch: remote.branch, runtime: "topics",
-              model: launch.model, modelSource: launch.modelSource, ...(launch.modelNote ? { modelNote: launch.modelNote } : {}),
-              agentType: launch.agent, effort: launch.effort,
-              // A node run is one-shot and polled, never waited on like a local PTY.
-              notify: parentKey.startsWith("topic:") ? "chat" : "read_agent",
-              runInBackground: true,
-            });
-          }
+          if (!remote) return null;
+          if (!remote.ok) return errorResponse(remote.status ?? 502, `Failed to start sub-agent on a node: ${remote.reason}`);
+          broadcastTerminalSessions();
+          return json({
+            agentId: remote.agentId, name: remote.name, cwd: remote.cwd, branch: remote.branch, runtime: "topics", machine: remote.machine,
+            model: launch.model, modelSource: launch.modelSource, ...(launch.modelNote ? { modelNote: launch.modelNote } : {}),
+            agentType: launch.agent, effort: launch.effort,
+            // A node run is one-shot and polled, never waited on like a local PTY.
+            notify: parentKey.startsWith("topic:") ? "chat" : "read_agent",
+            runInBackground: true,
+          });
+        };
+        if (isolation !== "worktree" || body.machine === "node") {
+          const answer = await startOnNode(null);
+          if (answer) return answer;
         }
-        // From here the child runs on this machine: its memory is what the gates price.
-        const localGate = machineBudgetRefusal ?? localMemoryGate();
-        if (localGate) return localGate;
+        // From here the child runs on this machine, unless this machine cannot start it
+        // now (SUBAGENT-42): then a node is asked again, on the mandate alone.
+        const full = capRefusal ?? machineFullReason();
+        if (full && !body.machine) {
+          const answer = await startOnNode(full);
+          if (answer) return answer;
+        }
+        if (capRefusal) return errorResponse(429, capRefusal);
+        const memoryRefusal = subagentLimitRefusal(parentKey, spawnLive);
+        if (memoryRefusal) {
+          const answer = full || body.machine ? null : await startOnNode(memoryRefusal);
+          return answer ?? errorResponse(429, memoryRefusal);
+        }
         // subagent-nativi: the engine, and the CLI only when the call asks for it.
         const choice = childRuntimeFor(body.runtime, () => isolation === "worktree"
           ? { ok: true, projectPath: null, worktreeId: null } // decided once the worktree exists
@@ -931,15 +963,19 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
           try {
             if (foreground) holdForeground(id, parentKey, FOREGROUND_WAIT_MS + 60_000);
             const child = spawnNativeChild({
-              id, parentSessionKey: parentKey, name, cwd,
+              id, parentSessionKey: parentKey, name, cwd, sender,
               prompt: nativePlace.outsideCwd ? outsideCwdPreamble(nativePlace.outsideCwd) + prompt : prompt,
               parentTopic, projectPath: nativePlace.projectPath, worktreeId: nativePlace.worktreeId, branch,
               ...engine, effort: launch.effort, agentType: launch.agent,
               promptSnippet: normalizePromptSnippet(prompt),
               runtimeReason: body.runtime === "topics" ? "asked" : "default",
             });
+            if (body.machine === "local") pinSubagentLocal(getDatabase(), id);
+            // The first turn asks for its place before `spawnNativeChild` returns.
+            const waiting = loadWaitOf(child.sessionKey);
             return json({
-              agentId: id, name, cwd, branch, runtime: "topics", sessionKey: child.sessionKey, topicId: child.topic.id,
+              agentId: id, name, cwd, branch, runtime: "topics", sessionKey: child.sessionKey, topicId: child.topic.id, machine: "local",
+              ...(waiting ? { waiting: stayedLocal ? `${waiting} (not moved to a node: ${stayedLocal})` : waiting } : {}),
               model: engine.model, modelSource: launch.modelSource, ...(launch.modelNote ? { modelNote: launch.modelNote } : {}),
               agentType: launch.agent, effort: launch.effort,
               notify: parentKey.startsWith("topic:") ? "chat" : "read_agent",
@@ -983,7 +1019,7 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
           scheduleClaudeSubAgentIdCapture(id);
           return json({
             agentId: id, name: session.name, cwd: session.cwd, branch,
-            runtime: "claude-code",
+            runtime: "claude-code", machine: "local",
             model: launch.model, modelSource: launch.modelSource, ...(launch.modelNote ? { modelNote: launch.modelNote } : {}),
             agentType: launch.agent, effort: launch.effort,
             // How the parent hears of the result: a chat is woken, a terminal reads.
@@ -1025,39 +1061,59 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
         const ended = endedSubagents(getDatabase(), parentKey)
           .filter((r) => !liveIds.has(r.id))
           .map((r) => ({ agentId: r.id, machine: machineOf(r.remoteMachineId), name: r.name, cwd: r.cwd, branch: r.branch, claudeSessionId: r.claudeSessionId, busy: false, state: r.state, phase: null }));
-        // A child held for load is said as held, so its parent does not start it again.
-        const held = live.map((a) => {
-          const waiting = loadWaitOf((a as { sessionKey?: string | null }).sessionKey ?? a.agentId);
+        // A child held for a paused project or for load is said as held, so its
+        // parent does not start it again. The pause is said first: "the computer
+        // is full" hid a paused project for half an hour.
+        const launcherPaused = pauseStopsSend(launcherProjectId(parentKey));
+        const held = [...live, ...ended].map((a) => {
+          const load = loadWaitOf((a as { sessionKey?: string | null }).sessionKey ?? a.agentId);
+          const waiting = hasHeldChildSend(a.agentId)
+            ? PAUSED_MESSAGE_WAIT
+            : load && (launcherPaused || pauseStopsSend(a.cwd ? folderProjectId(a.cwd) : null))
+              ? PAUSED_IN_LINE_WAIT
+              : load;
           return waiting ? { ...a, waiting } : a;
         });
-        return json({ agents: [...held, ...ended] });
+        return json({ agents: held });
       }
 
       if (sendM && method === "POST") {
         if (!agentAuthOk(req)) return errorResponse(401, "unauthorized");
         const parentKey = decodeURIComponent(sendM.sessionKey);
+        const sender = senderOfSession(req, parentKey, ctx.activeStreams);
         const agentId = decodeURIComponent(sendM.agentId);
         const body = await readJSON(req).catch(() => ({}));
         const input = typeof body.input === "string" ? body.input : (typeof body.text === "string" ? body.text : "");
         // PROJECT QUOTA BRAKE: a message wakes or re-seeds a child, a turn no
         // person typed. In a paused project it is HELD in memory: it goes out on
-        // "Continua", through this same route, unless the server restarted. The project is the caller's.
-        // Only a child this caller owns is parked: anything else answers as before.
+        // "Continua", through this same route, unless the server restarted.
+        // Both projects are asked, as at spawn: the caller's, and the one the
+        // child works in (a coordinator with no project spends the latter's day).
+        // Only a child this route would deliver to is parked: anything else answers as before.
         if (input) {
           const projectId = launcherProjectId(parentKey);
-          const ownsChild = getSubagent(getDatabase(), agentId)?.parentSessionKey === parentKey || !!resolveOwnedChild(parentKey, agentId);
+          const row = getSubagent(getDatabase(), agentId);
+          const owned = row?.parentSessionKey === parentKey ? row : resolveOwnedChild(parentKey, agentId);
+          // A native child takes a message from any session, so it is braked for any.
+          const target = owned ?? (row?.runtime === "topics" && !row.remoteMachineId ? row : null);
           await refreshHubProjectBudget();
-          const sendGate: GateAnswer = ownsChild
-            ? turnGate(getDatabase(), automation("child-send"), projectId, Date.now(), { folder: launcherFolder(parentKey), sessionKey: parentKey, targetFolder: getSubagent(getDatabase(), agentId)?.cwd ?? null })
+          const sendGate: GateAnswer = owned
+            ? turnGate(getDatabase(), automation("child-send"), projectId, Date.now(), { folder: launcherFolder(parentKey), sessionKey: parentKey, targetFolder: row?.cwd ?? null })
             : { allowed: true, reason: null };
           // Past the weekly budget nothing would release a held message before the week turns: refused, not parked.
           if (sendGate.reason === "project-over-budget") {
             return errorResponse(429, sendGate.message ?? "In pausa: budget settimanale del progetto");
           }
-          if (projectId && !sendGate.allowed) {
+          // Held under the project that stops it, so that project's "Continua" releases it.
+          let pausedProject = sendGate.allowed ? null : projectId;
+          if (!pausedProject && target?.cwd) {
+            const childProject = folderProjectId(target.cwd);
+            if (pauseStopsSend(childProject)) pausedProject = childProject;
+          }
+          if (pausedProject) {
             const headers = new Headers(req.headers);
             headers.delete("content-length");
-            holdChildSend(projectId, agentId, input, (joined) => terminalRouter(
+            holdChildSend(pausedProject, agentId, input, (joined) => terminalRouter(
               new Request(url, { method: "POST", headers, body: JSON.stringify({ input: joined }) }), url, pathname, "POST",
             ));
             return json({ ok: true, held: true, code: "project_paused", sent: 0 }, 202);
@@ -1091,7 +1147,7 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
               const refusal = subagentLimitRefusal(owner, { depth: spawnedAgentDepth(owner), childIds: liveChildrenOf(owner).map((c) => c.id) });
               if (refusal) return errorResponse(429, refusal);
             }
-            const sent = await (body.raiseCap === true ? raiseSpendCap(getDatabase(), owner) : 0, sendToNativeChild(row, input));
+            const sent = await (body.raiseCap === true ? raiseSpendCap(getDatabase(), owner) : 0, sendToNativeChild(row, input, sender));
             if (!sent.ok) return errorResponse(sent.status, sent.error);
             return json({ ok: true, sent: Buffer.byteLength(input, "utf8"), ...(sent.resumed ? { resumed: true } : {}), ...(owner !== parentKey ? { wakes: owner } : {}) });
           }
@@ -1120,6 +1176,7 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
               parentCwd: sessions.get(parentKey)?.cwd ?? null,
               knownProject: (p) => placeableUnderKnownProject(p, (x) => !!ctx.projectStore.getByPath(x)),
               profileOf: (cwd, agentType) => agentProfilesFor(cwd).get(agentType) ?? null,
+              sender,
             });
             if (moved) return json({ ok: true, sent: cliSend.sent, resumed: true, runtime: "topics", sessionKey: moved.sessionKey });
             try {

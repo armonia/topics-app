@@ -112,7 +112,7 @@ const DIALOG_WIDTH = {
 export type DialogWidth = keyof typeof DIALOG_WIDTH;
 
 /** How tall a dialog's card may grow, and the fixed height of one that lays its own columns out. */
-export const DIALOG_MAX_H = '86vh';
+export const DIALOG_MAX_H = 'calc(var(--visible-h) * 0.86)';
 export const DIALOG_COLUMNS_H = `min(640px, ${DIALOG_MAX_H})`;
 
 /** Never wider than the window minus the layer's 16 px on each side. */
@@ -246,7 +246,7 @@ export const POPOVER_DIVIDER = 'my-1 h-px bg-app-border';
  * the grabber and the sheet's title were cut by the safe area. The sheet now
  * stops 12px below the inset, and keeps the 3rem where there is none.
  */
-export const MOBILE_SHEET_MAX_H = 'calc(100dvh - max(3rem, var(--sat) + 12px))';
+export const MOBILE_SHEET_MAX_H = 'calc(var(--visible-h) - max(3rem, var(--sat) + 12px))';
 
 /**
  * Mobile bottom-sheet variant (DropdownPortal's mobile path): pinned to the

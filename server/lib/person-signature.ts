@@ -27,7 +27,6 @@ import { codeChannelConfigured, consumePersonKeyCode } from "./person-key-code";
 import { announceEnrollRequest, consumePersonKeyApproval, mayAnnounceEnrollRequest } from "./person-key-approval";
 import { RootFileNotWritten, currentPersonKey, keyFingerprint, observePersonKey, personKeyStore, readRootFile, rootAnchorPath, toPublicKey } from "./person-key-store";
 import { PASSKEY_HEADER, passkeyAssertionIsValid, readPasskeys } from "./person-passkey";
-import { leggiRelayUrl } from "../services/relay-config";
 import { resolveRequestSigner } from "./request-signer";
 
 export const PERSON_SIGNATURE_HEADER = "X-Topics-Person-Signature";
@@ -189,15 +188,33 @@ export async function isPersonForOwnSetting(req: Request, db: Database | null | 
 }
 
 /**
+ * May this request start a payment (the subscription checkout)? With a key registered, `isVerifiedPerson`.
+ * With none, nothing is asked, on any system and whatever the environment says: paying was not a signed action,
+ * and a fresh installation must stay able to subscribe. This covers only the payment that goes through this
+ * server: one an agent makes from a browser or a terminal never gets here.
+ */
+export async function mayStartPayment(req: Request, db: Database | null | undefined, home: string = topicsHome()): Promise<boolean> {
+  if ((await currentPersonKey(home)) === null) return true;
+  return isVerifiedPerson(req, db, home);
+}
+
+/**
  * The 403 an agent gets on a reserved action. What holds differs: signed actions need the person's key, while
  * the confirmation of a mail or a Google write only refuses a request carrying an agent credential. A local
  * process imitating the interface is NOT refused there, by choice (one click, no signature).
  */
 const PERSON_ONLY_CODE = "person_only";
+
+/** Where a phone opens this installation; set by `boot/relay.ts`, null while there is no relay. */
+let phoneLink: () => string | null = () => null;
+export function setPhoneLinkSource(source: () => string | null): void {
+  phoneLink = source;
+}
+
 export function personOnlyBody(what: string): { error: string; code: string; link?: string } {
-  // A person away from the Mac (a message on a channel) is sent to the PWA, where the passkey signs: the relay's
-  // address when the installation has one, nothing otherwise (no address is ever written in the code).
-  const link = leggiRelayUrl(process.env) ?? undefined;
+  // A person away from the Mac (a message on a channel) is sent to the PWA, where the passkey signs: the
+  // installation's door on the relay when there is one, nothing otherwise (no address is ever written in the code).
+  const link = phoneLink();
   const body = { error: `${what} is a control on the agents: only the person can do it, from the Topics app. A request carrying an agent credential is refused`, code: PERSON_ONLY_CODE };
   return link ? { ...body, error: `${body.error}. From a phone, open ${link} and approve it with the passkey`, link } : body;
 }

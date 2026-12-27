@@ -27,17 +27,19 @@ import type { StoredMessage, Topic } from "../types";
 import type { SubAgentOutcome } from "./subagent-result";
 import { cancelled, type TurnEndInfo } from "../providers/stop-reason";
 import { loadWaitOf } from "./load-wait";
-import { claimTurnReport, endedNativeChildren, getSubagent, getSubagentBySessionKey, insertSubagent, isAdoptedSubagent, isSubagentEngaged, lastReportedTurnStatus, lastUnreportedTurn, moveSubagentToEngine, recordTurnStarted, runningSubagents, setSubagentState, subagentRuntimeReason, SUBAGENT_RESUME_WINDOW_MS, turnWasReported, type SubagentRow, queuedPromptOf, setQueuedPrompt } from "./subagent-store";
+import { claimTurnReport, endedNativeChildren, getSubagent, getSubagentBySessionKey, insertSubagent, isAdoptedSubagent, isSubagentEngaged, lastReportedTurnStatus, lastUnreportedTurn, moveSubagentToEngine, recordTurnStarted, runningSubagents, setSubagentState, subagentRuntimeReason, SUBAGENT_RESUME_WINDOW_MS, turnWasReported, type SubagentRow, queuedPromptOf, setQueuedPrompt, isSubagentPinnedLocal, moveQueuedSubagentToNode } from "./subagent-store";
 import { migratedChildPromptFor } from "./subagent-migration";
 import { childPhase, cliChildPhaseNow, noteChildSeeded, reportNativeChildTurn, setChildPhase, subagentWakeOwed } from "./subagent-runtime";
 import { onTurnEnd, onTurnStart, type TurnStartMeta } from "../providers/turn-end-registry";
 import { internalAbortRequest, internalRequest } from "./abort-cause";
+import { declareSender, type DeclaredSender } from "./message-route";
 import { profileInstructions, type AgentProfile } from "./agent-profiles";
 import { isSqliteBusy, writeWhenFree } from "./sqlite-busy";
 import { engineToolsOfProfile } from "./subagent-tool-policy";
 import { sleep } from "./unref-sleep";
 import { recordChildTurnUsage, spendCapVerdict } from "./native-subagent-spend";
 import { sendInLine } from "./native-subagent-line";
+import { sharedTurnCeiling } from "../services/turn-ceiling";
 import { newestClaudeId } from "../providers/native/model-catalog";
 import { nativeChildPlace, outsideCwdPreamble, placeableUnderKnownProject } from "./subagent-place";
 
@@ -202,6 +204,8 @@ export interface NativeSpawn {
   parentSessionKey: string;
   name: string;
   prompt: string;
+  /** Who is asking, as the route that received the call proved it (`lib/message-route.ts`). */
+  sender?: DeclaredSender;
   /** The directory the child works in: the parent's, a `cwd` asked for, or its worktree. */
   cwd: string;
   /** The parent chat, when it is one: the child takes its autonomy and colour. */
@@ -280,7 +284,7 @@ export function spawnNativeChild(s: NativeSpawn): { sessionKey: string; topic: T
       runtime: "topics", sessionKey: topic.sessionKey, tools: s.tools, runtimeReason: s.runtimeReason ?? "default",
     });
   }
-  void driveTurn(s.id, s.prompt, { refusalIsResult: true });
+  void driveTurn(s.id, s.prompt, { refusalIsResult: true, sender: s.sender });
   return { sessionKey: topic.sessionKey, topic };
 }
 
@@ -297,6 +301,7 @@ export async function moveCliChildToEngine(row: SubagentRow, input: string, from
   parentCwd: string | null;
   knownProject: (path: string) => boolean;
   profileOf: (cwd: string, agentType: string) => AgentProfile | null;
+  sender?: DeclaredSender;
 }): Promise<{ sessionKey: string } | null> {
   if (!nativeSubagentsAvailable() || subagentRuntimeReason(getDatabase(), row.id) === "asked") return null;
   const place = nativeChildPlace({ explicitCwd: row.cwd || null, parentTopic: from.parentTopic, parentCwd: from.parentCwd, knownProject: from.knownProject });
@@ -313,6 +318,7 @@ export async function moveCliChildToEngine(row: SubagentRow, input: string, from
       ...engineLaunchOf(row.agentType ? from.profileOf(row.cwd, row.agentType) : null, row.model),
       effort: row.effort, agentType: row.agentType,
       promptSnippet: row.promptSnippet,
+      sender: from.sender,
       migrate: true,
     });
     deps?.log?.(`${row.id} (${row.name}) moved from the CLI to the Topics engine: ${child.sessionKey}`);
@@ -330,7 +336,7 @@ export async function moveCliChildToEngine(row: SubagentRow, input: string, from
  * answer waits for the chat route's: a turn that got there first is a 409 for
  * the parent, never an `ok` for a turn that was not sent.
  */
-export async function sendToNativeChild(row: SubagentRow, input: string): Promise<{ ok: true; resumed: boolean } | { ok: false; status: number; error: string }> {
+export async function sendToNativeChild(row: SubagentRow, input: string, sender?: DeclaredSender): Promise<{ ok: true; resumed: boolean } | { ok: false; status: number; error: string }> {
   if (!deps) return { ok: false, status: 503, error: "native sub-agents are not wired" };
   if (!row.sessionKey) return { ok: false, status: 410, error: `sub-agent "${row.name}" has no chat` };
   const waiting = loadWaitOf(row.sessionKey);
@@ -363,7 +369,7 @@ export async function sendToNativeChild(row: SubagentRow, input: string): Promis
   if (cut) {
     try { reportTurn(row.id, cut, { end: null, lost: true }); } catch (err) { deps.log?.(`report ${row.id}: ${err instanceof Error ? err.message : String(err)}`); }
   }
-  const sent = await driveTurn(row.id, input, { refusalIsResult: false });
+  const sent = await driveTurn(row.id, input, { refusalIsResult: false, sender });
   return sent.ok ? { ok: true, resumed } : sent;
 }
 
@@ -516,7 +522,7 @@ export function nativeTurnOutcome(input: {
   return { status: "failed", partial: true, text, reason: { code: "api-error", detail: input.end.detail ? `${input.end.end}: ${input.end.detail}` : input.end.end } };
 }
 
-type DriveOpts = { refusalIsResult: boolean; retryBusy?: boolean };
+type DriveOpts = { refusalIsResult: boolean; retryBusy?: boolean; sender?: DeclaredSender };
 
 type RouteAnswer = { ok: true } | { ok: false; status: number; error: string };
 
@@ -546,6 +552,14 @@ function watchSpend(id: string): () => void {
   }, deps?.spendWatchMs ?? SPEND_WATCH_MS);
   (timer as { unref?: () => void }).unref?.();
   return () => clearInterval(timer);
+}
+
+/** The spend watch of a turn the chat opened by itself (a wake, a resume): a driven one has its own in `runDrivenTurn`. */
+const turnWatches = new Map<string, () => void>();
+
+function stopTurnWatch(id: string): void {
+  turnWatches.get(id)?.();
+  turnWatches.delete(id);
 }
 
 function driveTurn(id: string, text: string, opts: DriveOpts): Promise<RouteAnswer> {
@@ -581,16 +595,22 @@ async function runDrivenTurn(id: string, text: string, opts: DriveOpts, answered
     const pre = spendCapVerdict(db, sessionKey);
     if (pre.over) throw new Error(pre.detail);
     const url = new URL("http://localhost/api/chat");
+    const prompt = (): Request => {
+      const request = internalRequest(url, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionKey, messages: [{ role: "user", content: text }], clientMessageId: key }),
+      });
+      if (opts.sender) declareSender(request, opts.sender);
+      return request;
+    };
     // Whoever sent the message is answered as soon as the task has to wait: a later refusal is the turn's result.
     const resp = await sendInLine({
       sessionKey, parentSessionKey: row0.parentSessionKey, retryBusy: opts.retryBusy,
       isBusy: d.isBusy, pollMs: d.waitPollMs,
       onQueued: () => { taskInLine.add(id); answered({ ok: true }); refusalIsResult = true; },
       stopped: () => getSubagent(db, id)?.state === "stopped",
-      send: () => d.route(internalRequest(url, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionKey, messages: [{ role: "user", content: text }], clientMessageId: key }),
-      }), url, "/api/chat", "POST"),
+      movedAway: async () => { await moving.get(id); return !!getSubagent(db, id)?.remoteMachineId; },
+      send: () => d.route(prompt(), url, "/api/chat", "POST"),
     });
     status = resp?.status ?? 0;
     if (!resp?.ok) {
@@ -616,6 +636,8 @@ async function runDrivenTurn(id: string, text: string, opts: DriveOpts, answered
   }
   setQueuedPrompt(db, id, null); // answered, well or badly: nothing left to send again
   try {
+    // It went to a node while it waited: the node's run reports it, nothing here does.
+    if (getSubagent(db, id)?.remoteMachineId) return;
     if (routeError && !refusalIsResult) {
       // Nothing was sent: the parent hears it from its own call, and the child
       // goes back to how it was, unless another turn holds its chat now.
@@ -966,6 +988,12 @@ function onNativeChildChatTurnStart(sessionKey: string, turnId: string, meta: Tu
   if (driven) { startedKeys.add(meta.key!); taskInLine.delete(row.id); setQueuedPrompt(db, row.id, null); }
   openTurn.set(row.id, { turnId, driven });
   recordTurnStarted(db, row.id, turnId);
+  stopTurnWatch(row.id);
+  // The ceiling holds mid-turn for the turns nobody drives too. A person's own message is theirs to spend.
+  if (!driven && !meta.byPerson && row.state !== "stopped") {
+    capHits.delete(row.id);
+    turnWatches.set(row.id, watchSpend(row.id));
+  }
   if (row.state === "stopped") {
     // A driven turn a Stop reached before the route opened it: its result is the Stop's.
     if (driven) {
@@ -1010,6 +1038,7 @@ export function onNativeChildChatTurnEnd(sessionKey: string, info: TurnEndInfo):
     d.log?.(`${row.id}: an end of turn ${info.turnId} while ${open.turnId} is open, ignored`);
     return;
   }
+  stopTurnWatch(row.id);
   // The engine was removed under it, not the process stopped: no resume comes.
   const engineGone = removedEngineTurns.delete(row.id) && info.cause === "server-shutdown";
   if (info.cause === "server-shutdown" && !engineGone) { open.suspended = true; return; }
@@ -1140,6 +1169,48 @@ export function abandonCutTurn(sessionKey: string, failure?: string): void {
   void enqueueReport(row.id, async () => reportTurn(row.id, cut, { end, lost: !end }));
 }
 
+// ── In line, then on a node (SUBAGENT-42) ────────────────────────────────────
+
+/** Moves being started, per child: its own turn waits for the answer before it opens. */
+const moving = new Map<string, Promise<void>>();
+
+/** Native children whose first task is still waiting for a place here, and may leave. */
+export function queuedNativeChildren(): Array<{ row: SubagentRow; prompt: string }> {
+  const db = getDatabase();
+  return runningSubagents(db).flatMap((row) => {
+    if (row.runtime !== "topics" || row.turnsReported > 0 || !taskInLine.has(row.id) || moving.has(row.id)) return [];
+    if (isSubagentPinnedLocal(db, row.id)) return [];
+    const prompt = queuedPromptOf(db, row.id);
+    return prompt == null ? [] : [{ row, prompt }];
+  });
+}
+
+/**
+ * Starts a queued child's task elsewhere. `start` answers null when no node takes it: the
+ * child keeps its place here. `"stopped"` = a Stop arrived meanwhile: the caller cancels the run.
+ */
+export async function moveQueuedChild(id: string, start: () => Promise<{ machineId: string; runId: string; branch: string } | null>): Promise<"moved" | "stayed" | "stopped"> {
+  const db = getDatabase();
+  const sessionKey = getSubagent(db, id)?.sessionKey;
+  if (!sessionKey || moving.has(id) || !taskInLine.has(id)) return "stayed";
+  let settled!: () => void;
+  moving.set(id, new Promise<void>((r) => { settled = r; }));
+  try {
+    const to = await start();
+    if (!to) return "stayed";
+    if (getSubagent(db, id)?.state !== "running") return "stopped";
+    moveQueuedSubagentToNode(db, id, to);
+    sharedTurnCeiling()?.drop(sessionKey);
+    // Its chat never got a message: it leaves the sidebar.
+    const topic = deps?.getTopicBySessionKey(sessionKey);
+    if (topic && !topic.archived) deps!.saveTopic({ ...topic, archived: true, updatedAt: new Date().toISOString() }, false);
+    return "moved";
+  } finally {
+    moving.delete(id);
+    settled();
+  }
+}
+
 // ── list_agents, read_agent ──────────────────────────────────────────────────
 
 /** `list_agents`: native children have no terminal, their running rows are the live list. */
@@ -1179,6 +1250,7 @@ export function _resetNativeSubagents(): void {
   openTurn.clear();
   stopTurns.clear();
   adopting.clear();
+  for (const id of [...turnWatches.keys()]) stopTurnWatch(id);
   for (const id of [...waitWatches.keys()]) stopWatchingChild(id);
   reportChains.clear();
   stopListening?.();

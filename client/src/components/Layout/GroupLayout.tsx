@@ -1315,7 +1315,7 @@ export function GroupLayout({
   if (rows.length === 0) {
     const emptyAvailableTypes = availableTypesForGroup('chat', '');
     return (
-      <div className={`relative flex-1 flex flex-col min-h-0 min-w-0 ${tabsBeside ? 'mt-[var(--chrome-bar-h,0px)]' : ''}`}>
+      <div className={`relative flex-1 flex flex-col min-h-0 min-w-0 ${tabsBeside ? 'mt-chrome-bar' : ''}`}>
         <div className={`relative flex-1 flex flex-col min-h-0 min-w-0 ${cardVar(true).className}`} style={cardVar(true).style}>
         {/* Match the populated branch's chrome row (h-10) so the empty
             project tab bar aligns with the sidebar header. */}
@@ -1884,7 +1884,7 @@ export function GroupLayout({
       // column for one of them to this window (SPLIT-01).
       data-project-panes={heldPaneIds}
       // Several cells: each has a bar of its own, below the window's title row.
-      className={`flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden relative ${tabsBeside && !soloGroup ? 'mt-[var(--chrome-bar-h,0px)]' : ''}`}
+      className={`flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden relative ${tabsBeside && !soloGroup ? 'mt-chrome-bar' : ''}`}
       onDragEnd={resetDndOverlays}
       onDragEnterCapture={(e) => { if (isPaneTabDrag(e)) setDragActive(true); }}
     >

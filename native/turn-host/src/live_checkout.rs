@@ -129,9 +129,9 @@ fn rewrites_index_or_tree(args: &[String], temp_index: bool, top: &str, at: &str
             let value = if rest[k] == "--prefix" { rest.get(k + 1).cloned() } else { Some(rest[k]["--prefix=".len()..].to_string()) };
             let Some(value) = value.filter(|v| !v.is_empty() && !v.contains(['$', '`'])) else { return true };
             let Some(value) = on_disk(&expand_home(&value)) else { return true };
-            let fold = |p: String| if cfg!(windows) { p.to_lowercase() } else { p };
-            let target = fold(normalize(&join(at, &value)));
-            let root = fold(normalize(top));
+            let place = |p: &str| if cfg!(windows) { normalize(p).to_lowercase() } else { resolved(p) };
+            let target = place(&join(at, &value));
+            let root = place(top);
             target == root || target.starts_with(&format!("{root}/"))
         }
         "rm" => true,
@@ -187,6 +187,28 @@ fn live_top(dir: &str, only_root: &str) -> Option<String> {
     same_dir(top, only_root).then(|| top.to_string())
 }
 
+/// The folder as the kernel walks it: every link followed, `..` taken after it,
+/// and the part that does not exist yet kept as written. On macOS `/tmp` and
+/// `/var` are links into `/private`, and git prints what they point at.
+fn resolved(p: &str) -> String {
+    let mut real = std::path::PathBuf::new();
+    for part in Path::new(p).components() {
+        match part {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                real.pop();
+            }
+            other => {
+                real.push(other);
+                if let Ok(target) = std::fs::canonicalize(&real) {
+                    real = target;
+                }
+            }
+        }
+    }
+    real.to_string_lossy().into_owned()
+}
+
 /// Git's spelling of a top level against the server's. On Windows git prints
 /// `C:/a/b` while the server and `canonicalize` say `C:\a\b` or `\\?\C:\a\b`, and
 /// the file system ignores case: compared as is, the guard never matched there.
@@ -196,7 +218,7 @@ fn same_dir(top: &str, root: &str) -> bool {
         let fold = |p: &str| p.strip_prefix(r"\\?\").unwrap_or(p).replace('\\', "/").trim_end_matches('/').to_lowercase();
         return fold(top) == fold(root);
     }
-    top == root
+    resolved(top) == resolved(root)
 }
 
 const MOVES_HEAD: &str = "Refused: this is a live checkout, and a board agent never changes its branch. Work in your own worktree (the working directory you were started in) and commit there.";
@@ -291,6 +313,25 @@ mod tests {
         for d in [live, other] {
             std::fs::remove_dir_all(d).unwrap();
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_checkout_is_guarded_through_a_link() {
+        let live = repo("linked-live");
+        let link = format!("{live}-link");
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(&live, &link).unwrap();
+        for (cwd, root) in [(&link, &link), (&live, &link), (&link, &live)] {
+            assert_eq!(refusal("git checkout -b x", Path::new(cwd), root).as_deref(), Some(MOVES_HEAD), "{cwd} {root}");
+        }
+        for prefix in [format!("{link}/out/"), format!("{live}/out/")] {
+            let command = format!("git checkout-index -a --prefix={prefix}");
+            assert!(refusal(&command, Path::new(&link), &link).is_some(), "{command}");
+        }
+        assert!(refusal("git checkout-index -a --prefix=/elsewhere/", Path::new(&link), &link).is_none());
+        std::fs::remove_file(link).unwrap();
+        std::fs::remove_dir_all(live).unwrap();
     }
 
     /// Git Bash spells the drive and the temp folder its own way: judged as

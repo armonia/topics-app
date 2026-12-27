@@ -112,6 +112,9 @@ export interface BackgroundHostDeps {
 export interface BackgroundPages {
   /** Null when there is nothing to wait for, so the call goes on in the same tick. */
   ensure(contextId: string): Promise<void> | null;
+  /** Wakes the native page of a context and waits for it. True when there is, or
+   *  may still be, one: whoever only wanted a page to work on navigates nothing. */
+  reclaim(contextId: string): Promise<boolean>;
   /** The tab is gone: closed, or its card archived. */
   release(contextId: string): void;
   /** That agent's turn is over: its pages are no longer in use. */
@@ -221,7 +224,7 @@ export function createBackgroundPages(deps: BackgroundHostDeps): BackgroundPages
     console.warn(`[browser] no background native pane for ${contextId}: using the headless page`);
   }
 
-  return {
+  const pages: BackgroundPages = {
     ensure(contextId) {
       if (!deps.link.connected()) return null;
       if (deps.registry.isDelegated(contextId)) {
@@ -236,8 +239,13 @@ export function createBackgroundPages(deps: BackgroundHostDeps): BackgroundPages
         }
         return null;
       }
-      // A pane that just dropped is waited for by the recovery.
-      if (deps.registry.paneState(contextId) === "dropped") return null;
+      // A pane that just dropped is waited for by the recovery: woken first, or
+      // an app asleep never reconnects it.
+      if (deps.registry.paneState(contextId) === "dropped") {
+        const sessionKey = sessionOf(contextId);
+        if (sessionKey && deps.isWorking(sessionKey)) holdForPane(contextId, sessionKey);
+        return null;
+      }
       const until = silentUntil.get(contextId);
       if (until !== undefined) {
         if (now() < until) return null;
@@ -257,6 +265,12 @@ export function createBackgroundPages(deps: BackgroundHostDeps): BackgroundPages
       }
       return pending;
     },
+    async reclaim(contextId) {
+      await pages.ensure(contextId);
+      // A page that did not answer in time is resting again, not gone.
+      return deps.registry.isDelegated(contextId) || deps.registry.paneState(contextId) !== undefined
+        || resting.has(contextId) || held.has(contextId);
+    },
     release,
     restSession(sessionKey) {
       const theirs = [
@@ -266,6 +280,7 @@ export function createBackgroundPages(deps: BackgroundHostDeps): BackgroundPages
       for (const [contextId] of theirs) rest(contextId, sessionKey);
     },
   };
+  return pages;
 }
 
 /** The two `ws.data` fields that say who hosts a page in the background. */
@@ -293,6 +308,10 @@ export function setBackgroundPages(next: BackgroundPages | null): void {
 
 export function ensureBackgroundPane(contextId: string): Promise<void> | null {
   return pages ? pages.ensure(contextId) : null;
+}
+
+export function reclaimBackgroundPane(contextId: string): Promise<boolean> {
+  return pages ? pages.reclaim(contextId) : Promise.resolve(false);
 }
 
 export function releaseBackgroundPane(contextId: string): void {

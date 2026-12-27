@@ -66,10 +66,9 @@ export function claimAgentPage(
  */
 export function fileOrderedChatPage(order: { chatTopicId: string; contextId: string; url: string }): boolean {
   const { chatTopicId, contextId, url } = order;
-  // A server with no address for it must not blank the one the sheet has.
-  const known = url === 'about:blank'
-    ? getTopicPages().get(chatTopicId)?.find((t) => t.contextId === contextId)?.url
-    : undefined;
+  // Asking for a page to be mounted is never a navigation: a sheet that has an
+  // address keeps it, the server's may be older than the page.
+  const known = getTopicPages().get(chatTopicId)?.find((t) => t.contextId === contextId)?.url;
   return openInTopicWindow(chatTopicId, { contextId, url: resolveBrowserNavigateUrl(known || url), openedBy: 'agent' });
 }
 

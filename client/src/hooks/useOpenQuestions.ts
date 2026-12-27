@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { OpenQuestion, WSMessage } from '../types';
 import { openQuestionApi } from '../lib/api';
 import { subscribeReconnect } from '../lib/wsFrameBus';
+import { pruneQuestionDrafts } from '../state/textDrafts';
 
 export function useOpenQuestions(
   topicId: string | null,
@@ -29,7 +30,9 @@ export function useOpenQuestions(
       const framesAtRead = framesRef.current;
       openQuestionApi.list(topicId)
         .then((data) => {
-          if (live && framesRef.current === framesAtRead) setEntry({ topicId, questions: data?.questions ?? [] });
+          if (!live || framesRef.current !== framesAtRead) return;
+          if (data?.questions) pruneQuestionDrafts(data.questions, topicId);
+          setEntry({ topicId, questions: data?.questions ?? [] });
         })
         .catch(() => { /* a failed read keeps whatever the socket delivers */ });
     };
@@ -44,6 +47,7 @@ export function useOpenQuestions(
     return onMessage((msg: WSMessage) => {
       if (msg.type === 'open-questions:updated' && msg.topicId === topicId) {
         framesRef.current += 1;
+        pruneQuestionDrafts(msg.questions, topicId);
         setEntry({ topicId, questions: msg.questions });
       }
     });
