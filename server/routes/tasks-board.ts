@@ -1712,7 +1712,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           const detachedTaskIds = takesChildrenDown
             ? []
             : svc.detachOpenChildren({ taskId, projectId });
-          const archivedTaskIds = cardTreeIds(svc, taskId);
+          const archivedTaskIds = cardTreeIds(taskId);
           const task = svc.archive({ taskId, projectId });
           gate.record(taskId);
           for (const archivedTaskId of archivedTaskIds) requestCardProcessStop(archivedTaskId);
