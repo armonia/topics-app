@@ -11,9 +11,10 @@
  */
 import { expect, test } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
-import { deleteTask } from "./helpers/api-fixtures";
+import { deleteTask, resetPaneStore } from "./helpers/api-fixtures";
 import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
 import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
+import { startFakeHub } from "./helpers/fake-hub";
 import { openPhoneHomeTools } from "./helpers/phone-home-tools";
 
 hermetic(test);
@@ -65,3 +66,35 @@ test("MOBILE-CHROME-16 — the Profile door shows what waits for an answer", asy
     await deleteTask(request, boardId, cardId).catch(() => {});
   }
 });
+
+for (const width of [390, 768, 1440]) {
+  const phone = width < 768;
+  test.describe(`at ${width}px`, () => {
+    test.use({ viewport: { width, height: phone ? 844 : width === 768 ? 1024 : 900 }, hasTouch: phone, isMobile: phone });
+
+    test("one card to decide and one alarm to read: the door counts one, the bell both", async ({ page, request }, testInfo) => {
+      const now = Date.now(), hour = 3_600_000;
+      const hub = await startFakeHub([], { quiet: true });
+      // An account out of quota is an alarm of the bell that asks for no answer.
+      hub.answersOverride = { pace: [
+        { provider: "claude", account: "claude2@example.com", active: true, login: "ok", used: 9, elapsedPct: 40, pace: 0.2, fiveHour: { used: 4, resetsAt: now + hour }, status: "ok" },
+        { provider: "codex", account: "codex1@example.com", active: true, login: "ok", used: 100, elapsedPct: 40, pace: 2.5, resetsAt: now + 72 * hour, fiveHour: { used: 20, resetsAt: now + 2 * hour }, status: "ok" },
+      ] };
+      const boardId = boardIdFor(`${canonicalTmpRoot()}/e2e-photo-profile-${width}`);
+      await ensureBoardProject(request, boardId);
+      const created = await request.post(`${E2E_BASE}/api/boards/${boardId}/tasks`, { data: { text: "Scegliere il colore della testata", status: "review" } });
+      expect(created.ok(), await created.text()).toBe(true);
+      const cardId = ((await created.json()) as { id: string }).id;
+      try {
+        await resetPaneStore(request, []);
+        await page.goto("/");
+        const badge = page.locator(phone ? '[data-testid="mobile-chrome-profile-count"]' : '[data-testid="inbox-count"]').first();
+        await expect(badge).toHaveAttribute("data-notification-count", phone ? "1" : "2", { timeout: 30_000 });
+        await page.screenshot({ path: testInfo.outputPath(`profile-${width}.png`) });
+      } finally {
+        await deleteTask(request, boardId, cardId).catch(() => {});
+        await hub.close().catch(() => {});
+      }
+    });
+  });
+}
