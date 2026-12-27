@@ -105,6 +105,8 @@ const CONSUMPTION_EN: Dict = {
   'consumption.state.notHere': "Not in the Mac's total",
   'consumption.state.cloud': 'In the cloud',
   'consumption.state.pc': 'On the PC',
+  'task.usage.memoryShared': 'Memory, Topics services included',
+  'task.usage.cpuShared': 'Processor, Topics services included',
 };
 
 export default CONSUMPTION_EN;
