@@ -40,6 +40,9 @@ test("Cancel and Esc leave everything; confirmed, nothing is left after a restar
 
   await ask();
   await expect(dialog(page)).toContainText(s.gone.name);
+  // The files are named, the shared one apart.
+  await expect(dialog(page).getByTestId("delete-chat-files")).toContainText("mio-");
+  await expect(dialog(page).getByTestId("delete-chat-shared")).toContainText("condiviso-");
   await dialog(page).getByRole("button", { name: "Annulla" }).click();
   await expect(dialog(page)).toHaveCount(0);
   await ask();
@@ -93,6 +96,7 @@ for (const width of [390, 1440]) {
       await page.screenshot({ path: testInfo.outputPath(`menu-${width}.png`) });
       await entry.click();
       await expect(dialog(page)).toContainText(gone.name);
+      await expect(dialog(page).getByTestId("delete-chat-files")).toBeVisible();
       await expect(dialog(page).getByRole("button", { name: "Elimina per sempre" })).toBeInViewport({ ratio: 1 });
       await page.screenshot({ path: testInfo.outputPath(`dialog-${width}.png`) });
     });

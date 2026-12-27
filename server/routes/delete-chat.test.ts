@@ -6,12 +6,14 @@
  * @covers CHAT-DELETE-01
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { generateKeyPairSync } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setupTestDataDir, createTestAppContext, cleanupTestDataDir, testTmpDir } from "../../tests/integration/helpers";
 import { createTopicsRouter } from "./topics";
+import { personKeyStore, setRootAnchorForTests } from "../lib/person-key-store";
 import type { AppContext, Topic } from "../types";
-import type { DeletionPreview } from "../../shared/delete-chat";
+import type { DeletionFiles, DeletionPreview } from "../../shared/delete-chat";
 
 const ROOT = testTmpDir("delete-chat");
 const before = { claude: process.env.CLAUDE_CONFIG_DIR, codex: process.env.CODEX_HOME, home: process.env.TOPICS_HOME };
@@ -56,7 +58,7 @@ async function call(ctx: AppContext, path: string, init: RequestInit = {}) {
   return { status: res!.status, body: await res!.json() as any };
 }
 
-const PERSON = { Origin: "http://t.test", "Content-Type": "application/json" };
+const PERSON = { Origin: "http://t.test", "Content-Type": "application/json", "X-Topics-Action-Origin": "interface" };
 
 async function fixture(suffix: string) {
   const ctx = await createTestAppContext();
@@ -68,7 +70,7 @@ async function fixture(suffix: string) {
   const mine = file(join(ctx.UPLOADS_DIR, `${Date.now()}-mine-${suffix}.txt`), secret);
   const shared = file(join(ctx.UPLOADS_DIR, `${Date.now()}-shared-${suffix}.txt`), "shared");
   const shot = file(join(`${ROOT}/home`, "media", "agent-screenshots", `1700000000000-${chat.id}-abc123.jpg`));
-  ctx.appendLocalMessage(chat.sessionKey, "user", `${secret} see ${mine} and ${shared}`);
+  ctx.appendLocalMessage(chat.sessionKey, "user", `[Attached file: ${mine}]\n[Attached file: ${shared}]\n${secret}`);
   ctx.appendLocalMessage(chat.sessionKey, "assistant", `done ${secret}`);
   ctx.appendLocalMessage(other.sessionKey, "user", `also ${shared}`);
 
@@ -90,8 +92,20 @@ async function fixture(suffix: string) {
   return { ctx, chat, other, child, secret, mine, shared, shot, transcripts, memory, born, born2, unknown, topicMemory, store: `project:-cards-${suffix}` };
 }
 
-const preview = async (ctx: AppContext, id: string) =>
-  (await call(ctx, `/api/topics/${id}/deletion`, { headers: PERSON })).body as DeletionPreview;
+/** Puts tool calls on the last row of a chat, as a provider stores them. */
+function toolCalls(ctx: AppContext, sessionKey: string, calls: unknown[]) {
+  ctx.db.run(
+    "UPDATE messages SET tool_calls = ? WHERE rowid = (SELECT MAX(rowid) FROM messages WHERE session_key = ?)",
+    [JSON.stringify(calls), sessionKey],
+  );
+}
+
+/** The confirmation as the dialog builds it: the survey, then the files. */
+const preview = async (ctx: AppContext, id: string) => {
+  const shown = (await call(ctx, `/api/topics/${id}/deletion`, { headers: PERSON })).body as DeletionPreview;
+  const files = (await call(ctx, `/api/topics/${id}/deletion/files?token=${shown.token}`, { headers: PERSON })).body as DeletionFiles;
+  return { ...shown, ...files };
+};
 const remove = (ctx: AppContext, id: string, body: unknown) =>
   call(ctx, `/api/topics/${id}/deletion`, { method: "POST", headers: PERSON, body: JSON.stringify(body) });
 
@@ -119,8 +133,9 @@ describe("delete a chat forever", () => {
   test("everything of the chat goes, what others use stays, only the ticked card leaves", async () => {
     const f = await fixture("2");
     const send = (path: string, init: RequestInit = {}) => call(f.ctx, path, init);
-    const shown = (await send(`/api/topics/${f.chat.id}/deletion`)).body as DeletionPreview;
-    expect(shown).toMatchObject({ messages: 2, files: 2, sharedFiles: 1, childChats: 1, cardsWithoutOrigin: 0 });
+    const shown = await preview(f.ctx, f.chat.id);
+    expect(shown).toMatchObject({ messages: 2, childChats: 1, cardsWithoutOrigin: 0, openCards: [], sharedFiles: ["shared-2.txt"] });
+    expect(shown.files.sort()).toEqual([`1700000000000-${f.chat.id}-abc123.jpg`, "mine-2.txt"]);
     expect(shown.memoryCards.map((c) => c.file).sort()).toEqual(["born.md", "born2.md"]);
 
     const res = await send(`/api/topics/${f.chat.id}/deletion`, {
@@ -148,6 +163,89 @@ describe("delete a chat forever", () => {
     expect(f.ctx.db.query("SELECT COUNT(*) AS n FROM messages WHERE session_key = ?").get(f.chat.sessionKey)).toEqual({ n: 0 });
   });
 
+  test("a file the chat only names stays: a download, a cited logo, another chat's photo", async () => {
+    const f = await fixture("4");
+    const media = join(`${ROOT}/home`, "media");
+    const downloaded = file(join(media, "listino-scaricato.pdf"));
+    const logo = file(join(media, "logo-aziendale.png"));
+    const photo = file(join(media, "foto-di-un-altra-chat.jpg"));
+    const written = file(join(media, "report-scritto-qui.md"));
+    f.ctx.appendLocalMessage(f.chat.sessionKey, "user", `metti il logo ${logo} e la foto ${photo}`);
+    toolCalls(f.ctx, f.chat.sessionKey, [
+      { id: "1", name: "Bash", args: { command: `curl -o ${downloaded} https://example.test/l.pdf` }, status: "success", result: downloaded },
+      { id: "2", name: "Write", args: { file_path: written, content: "x" }, status: "success", result: "ok" },
+    ]);
+    // The other chat made the photo: only its tool result says so.
+    f.ctx.appendLocalMessage(f.other.sessionKey, "assistant", "fatto");
+    toolCalls(f.ctx, f.other.sessionKey, [{ id: "3", name: "Bash", args: { command: "camera" }, status: "success", result: `saved ${photo}` }]);
+
+    const shown = await preview(f.ctx, f.chat.id);
+    expect((await remove(f.ctx, f.chat.id, { token: shown.token })).status).toBe(200);
+    for (const path of [downloaded, logo, photo]) expect([path, existsSync(path)]).toEqual([path, true]);
+    for (const path of [written, f.mine]) expect([path, existsSync(path)]).toEqual([path, false]);
+  });
+
+  test("the files are listed before anything can be confirmed, and no other file goes", async () => {
+    const f = await fixture("5");
+    const shown = (await call(f.ctx, `/api/topics/${f.chat.id}/deletion`, { headers: PERSON })).body as DeletionPreview;
+    const early = await remove(f.ctx, f.chat.id, { token: shown.token });
+    expect([early.status, early.body.code]).toEqual([409, "confirmation_required"]);
+
+    const listed = await preview(f.ctx, f.chat.id);
+    // Attached after the list was shown: nobody confirmed it.
+    const late = file(join(f.ctx.UPLOADS_DIR, `${Date.now()}-late-5.txt`));
+    f.ctx.appendLocalMessage(f.chat.sessionKey, "user", `[Attached file: ${late}]`);
+    expect((await remove(f.ctx, f.chat.id, { token: listed.token })).status).toBe(200);
+    expect([existsSync(f.mine), existsSync(late)]).toEqual([false, true]);
+  });
+
+  test("an open card of the chat is named by the confirmation", async () => {
+    const f = await fixture("6");
+    const now = new Date().toISOString();
+    f.ctx.db.run(
+      "INSERT INTO tasks (id, project_id, text, status, assigned_topic_id, created_at, updated_at) VALUES ('card-6', 'p', 'Sistema il preventivo', 'in_progress', ?, ?, ?)",
+      [f.chat.id, now, now],
+    );
+    expect((await preview(f.ctx, f.chat.id)).openCards).toEqual(["Sistema il preventivo"]);
+    f.ctx.db.run("UPDATE tasks SET status = 'done' WHERE id = 'card-6'");
+    expect((await preview(f.ctx, f.chat.id)).openCards).toEqual([]);
+  });
+
+  test("the scan of the files lets the server answer meanwhile", async () => {
+    const f = await fixture("7");
+    // Enough words elsewhere that the scan takes several slices.
+    const filler = "parole ".repeat(20_000);
+    const insert = f.ctx.db.prepare("INSERT INTO messages (id, session_key, role, content, timestamp, sort_order) VALUES (?, ?, 'assistant', ?, ?, ?)");
+    const now = new Date().toISOString();
+    f.ctx.db.transaction(() => {
+      for (let i = 0; i < 600; i++) insert.run(`filler-${i}`, f.other.sessionKey, filler, now, 100 + i);
+    })();
+    let turns = 0;
+    let scanning = true;
+    const tick = () => { if (scanning) { turns++; setImmediate(tick); } };
+    setImmediate(tick);
+    await preview(f.ctx, f.chat.id);
+    scanning = false;
+    expect(turns).toBeGreaterThan(2);
+  });
+
+  test("with a person key registered, deleting needs the signature", async () => {
+    const f = await fixture("8");
+    const shown = await preview(f.ctx, f.chat.id);
+    const raw = generateKeyPairSync("ed25519").publicKey.export({ format: "der", type: "spki" }).subarray(-32).toString("base64");
+    const home = `${ROOT}/home`;
+    setRootAnchorForTests(null);
+    await personKeyStore(home).write(raw, false);
+    try {
+      const res = await remove(f.ctx, f.chat.id, { token: shown.token });
+      expect([res.status, res.body.code]).toEqual([403, "person_only"]);
+      expect(f.ctx.getTopicById(f.chat.id)).not.toBeNull();
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+      setRootAnchorForTests(undefined);
+    }
+  });
+
   test("a piece that will not go is named, and the chat is not reported deleted", async () => {
     const f = await fixture("3");
     const index = file(join(f.ctx.SESSIONS_DIR, "sessions.json"), "{ not json");
@@ -155,6 +253,8 @@ describe("delete a chat forever", () => {
     const res = await remove(f.ctx, f.chat.id, { token: shown.token });
     writeFileSync(index, "{}");
     expect([res.status, res.body.failures.map((x: { part: string }) => x.part)]).toEqual([500, ["search"]]);
+    // What already went is said, and so is what is still there.
+    expect(res.body).toMatchObject({ removed: ["files", "transcript", "memory"], remaining: ["database"], archived: false });
     expect(f.ctx.getTopicById(f.chat.id)).not.toBeNull();
     expect(f.ctx.loadLocalMessages(f.chat.sessionKey)).toHaveLength(2);
     // Asked again once the cause is gone, it goes through.

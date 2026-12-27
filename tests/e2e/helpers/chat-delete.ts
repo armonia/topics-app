@@ -52,7 +52,7 @@ export async function seed(request: APIRequestContext, label: string) {
     const res = await request.post(`${E2E_BASE}/api/test/topics/${id}/session-row`, { data: { role, content, claudeSessionId } });
     expect(res.ok()).toBe(true);
   };
-  await say(gone.id, "user", `${secret}: guarda ${own} e ${shared}`, session);
+  await say(gone.id, "user", `[Attached file: ${own}]\n[Attached file: ${shared}]\n${secret}: guarda questi`, session);
   await say(gone.id, "assistant", `Letto, ${secret}.`);
   await say(kept.id, "user", `Anche qui ${shared}`);
 
