@@ -19,22 +19,22 @@ import type { AppContext } from "../types";
 const READ_TIMEOUT_MS = 20_000;
 const USE_TIMEOUT_MS = 30_000;
 
-type Obj = Record<string, unknown>;
-const obj = (v: unknown): Obj | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Obj) : null);
+type Fields = Record<string, unknown>;
+const asRecord = (v: unknown): Fields | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Fields) : null);
 
 /** The hub's overview read into the accounts that have resets at all; null when it is not an overview. */
 export function readAccountResets(overview: unknown, now = Date.now()): AccountResets[] | null {
-  const providers = obj(overview)?.providers;
+  const providers = asRecord(overview)?.providers;
   if (!Array.isArray(providers)) return null;
   const out: AccountResets[] = [];
-  for (const p of providers.map(obj)) {
+  for (const p of providers.map(asRecord)) {
     if (!p || p.menuOnly === true || typeof p.id !== "string" || !Array.isArray(p.accounts)) continue;
-    for (const a of p.accounts.map(obj)) {
-      const credits = obj(a?.resetCredits);
+    for (const a of p.accounts.map(asRecord)) {
+      const credits = asRecord(a?.resetCredits);
       const available = credits?.available;
       if (!a || typeof a.label !== "string" || typeof available !== "number" || !Number.isInteger(available) || available < 0) continue;
       const ends = (Array.isArray(credits!.credits) ? credits!.credits : [])
-        .map((c) => obj(c)?.expiresAt)
+        .map((c) => asRecord(c)?.expiresAt)
         .filter((s): s is number => typeof s === "number" && s * 1000 > now);
       out.push({ provider: p.id, account: a.label, available, expiresAt: available > 0 && ends.length ? Math.min(...ends) * 1000 : null });
     }
@@ -53,6 +53,7 @@ export function createAccountResetsRoute(ctx: Pick<AppContext, "json" | "db" | "
   const fetchImpl = deps.fetchImpl ?? fetch;
   const inFlight = new Set<string>();
   const refused = (status: number, code: ResetUseCode, error: string) => json({ error, code }, status);
+  const noHub = () => json({ error: "hub not available on this server" }, 503);
 
   const read = async (base: string): Promise<AccountResets[] | string> => {
     try {
@@ -81,27 +82,18 @@ export function createAccountResetsRoute(ctx: Pick<AppContext, "json" | "db" | "
     }
     // A hub without the command answers «not found» or «not ported»: nothing was spent.
     if (resp.status === 404 || resp.status === 501) return refused(501, "hub-cannot", "this hub cannot use a reset");
-    const body = obj(await resp.json().catch(() => null));
+    const body = asRecord(await resp.json().catch(() => null));
     if (!resp.ok || body?.ok === false) return refused(502, "failed", String(body?.error ?? `hub answered ${resp.status}`));
     // Only the hub's own yes counts as used: any other 200 leaves it unknown.
     return body?.ok === true ? json({ ok: true }) : refused(504, "unknown", "the hub did not say whether the reset was used");
   };
 
-  return async (req: Request, pathname: string, method: string): Promise<Response | null> => {
-    const reading = pathname === "/api/account-resets" && method === "GET";
-    const using = pathname === "/api/account-resets/use" && method === "POST";
-    if (!reading && !using) return null;
-    if (using) {
-      if (!senderAllowed(ctx.requestIdentity?.(req) ?? null)) return json({ error: "owner only" }, 403);
-      if (!(await isPersonForOwnSetting(req, ctx.db))) return json(personOnlyBody("using a quota reset"), 403);
-    }
+  const use = async (req: Request): Promise<Response> => {
+    if (!senderAllowed(ctx.requestIdentity?.(req) ?? null)) return json({ error: "owner only" }, 403);
+    if (!(await isPersonForOwnSetting(req, ctx.db))) return json(personOnlyBody("using a quota reset"), 403);
     const base = deps.hubBase();
-    if (!base) return json({ error: "hub not available on this server" }, 503);
-    if (reading) {
-      const accounts = await read(base);
-      return typeof accounts === "string" ? json({ error: accounts }, 502) : json({ accounts });
-    }
-    const body = obj(await req.json().catch(() => null));
+    if (!base) return noHub();
+    const body = asRecord(await req.json().catch(() => null));
     const provider = body?.provider;
     const account = body?.account;
     if (typeof provider !== "string" || !provider || typeof account !== "string" || !account) return json({ error: "provider and account required" }, 400);
@@ -113,5 +105,18 @@ export function createAccountResetsRoute(ctx: Pick<AppContext, "json" | "db" | "
     } finally {
       inFlight.delete(key);
     }
+  };
+
+  const list = async (): Promise<Response> => {
+    const base = deps.hubBase();
+    if (!base) return noHub();
+    const accounts = await read(base);
+    return typeof accounts === "string" ? json({ error: accounts }, 502) : json({ accounts });
+  };
+
+  return async (req: Request, pathname: string, method: string): Promise<Response | null> => {
+    if (pathname === "/api/account-resets" && method === "GET") return list();
+    if (pathname === "/api/account-resets/use" && method === "POST") return use(req);
+    return null;
   };
 }
