@@ -49,7 +49,8 @@ Face ID: non ancora scritto.
   da `install.sh`, con hardened runtime). Ogni altro processo è scartato senza
   risposta e senza finestra. La finestra la apre solo il servizio, da root.
 - La finestra SHALL mostrare prima il comando, poi la cartella. Se il testo non
-  ci sta tutto (1.000 caratteri, 30 righe da 35) il comando è rifiutato con una
+  ci sta tutto (1.000 caratteri, 30 righe da 35, con le parole che vanno a capo
+  intere e ogni carattere non ASCII che vale due) il comando è rifiutato con una
   riga che lo dice.
 - Chi è accettato ha 5 secondi per mandare la richiesta intera, poi è chiuso.
 - Stop, o un riavvio del server, chiude la chiamata: il servizio uccide il

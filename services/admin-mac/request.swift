@@ -85,13 +85,29 @@ func windowText(command: String, cwd: String) -> String {
     "run as administrator:\n\(command)\n\nin folder \(cwd)"
 }
 
+/// Rows one line takes in the window: a word that fits a row moves down whole,
+/// and anything outside ASCII may be twice as wide.
+func rowsTaken(_ line: Substring) -> Int {
+    var rows = 1
+    var used = 0
+    var word = 0
+    for s in line.unicodeScalars {
+        // A tab takes the room of several characters.
+        let width = s == "\t" ? 8 : s.isASCII ? 1 : 2
+        let breaks = s == " " || s == "\t"
+        word = breaks ? 0 : word + width
+        used += width
+        if used > windowRowLength {
+            rows += 1
+            used = breaks || word > windowRowLength ? width : word
+        }
+    }
+    return rows
+}
+
 /// Would the window show all of it? Counted in code points and in rows.
 func fitsWindow(_ text: String) -> Bool {
-    let rows = text.split(separator: "\n", omittingEmptySubsequences: false).reduce(0) { total, line in
-        // A tab takes the room of several characters.
-        let width = line.unicodeScalars.reduce(0) { $0 + ($1 == "\t" ? 8 : 1) }
-        return total + max(1, (width + windowRowLength - 1) / windowRowLength)
-    }
+    let rows = text.split(separator: "\n", omittingEmptySubsequences: false).reduce(0) { $0 + rowsTaken($1) }
     return text.unicodeScalars.count <= windowLimit && rows <= windowRows
 }
 
