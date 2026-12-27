@@ -231,7 +231,7 @@ function ensurePaneRegistered(
 interface PendingProjectFocus { projectPath: string; topicId: string; targetGroupId?: string; preview?: boolean }
 /** `nearPaneId`: the pane of the project window to land beside (the chat that asked). */
 interface PendingProjectPane { projectPath: string; type: PaneType; terminalSessionId?: string; terminalType?: TerminalAgentType; nearPaneId?: string }
-interface ContextMenuState { x: number; y: number; topic: Topic }
+interface ContextMenuState { x: number; y: number; topic: Topic; closeTab?: () => void }
 
 /**
  * Does this topic open into a PROJECT PANE (a splittable window) rather than a
@@ -355,7 +355,7 @@ export interface UsePanelLifecycleReturn {
     handleOpenAsProject: (path: string) => void;
     handleAddProjectPane: (projectPath: string, type: PaneType, subType?: string) => void;
     handleArchiveProject: (projectPath: string, archive: boolean) => Promise<boolean>;
-    handleTopicContextMenu: (e: React.MouseEvent, topic: Topic) => void;
+    handleTopicContextMenu: (e: React.MouseEvent, topic: Topic, closeTab?: () => void) => void;
     // Returns the created Topic (project-level) or the new DRAFT pane id
     // (app-level, string) so split-cell "+ New Chat" can re-target the pane.
     handleQuickCreateTopic: (projectPath?: string, targetGroupId?: string, opts?: { companion?: boolean }) => Promise<Topic | string | null>;
@@ -2808,9 +2808,9 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     return success;
   }, [archiveProject, handleCloseProject]);
 
-  const handleTopicContextMenu = useCallback((e: React.MouseEvent, topic: Topic) => {
+  const handleTopicContextMenu = useCallback((e: React.MouseEvent, topic: Topic, closeTab?: () => void) => {
     e.preventDefault();
-    setContextMenu({ x: e.clientX, y: e.clientY, topic });
+    setContextMenu({ x: e.clientX, y: e.clientY, topic, closeTab });
   }, []);
 
 
