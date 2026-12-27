@@ -26,6 +26,7 @@ import { NewTabFrame } from './NewTabFrame';
 import { NewTabProject } from './NewTabProject';
 import { NewTabWho } from './NewTabWho';
 import { picksOf, type WhoAnswers } from '../../lib/composerMemory';
+import { openPopoverCount } from '../../lib/popoverRegistry';
 import { AddMenuIcon } from '../Shared/AddMenuIcon';
 import { buildAddMenuItems, type AddMenuItem } from '../Shared/addMenuItems';
 import { useToast } from '../Shared/Toast';
@@ -625,6 +626,8 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
       e.preventDefault();
       setAsked(null);
     } else if (e.key === 'Escape') {
+      // On a phone the caret stays here while the models are open: this Escape is theirs.
+      if (over && openPopoverCount() > 0) return;
       // The capture wrapper above this pane keeps the keys from the document,
       // so the sheet's own Esc is forwarded by hand.
       e.preventDefault();
@@ -709,6 +712,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
         onKeyDown,
         placeholder,
         'aria-label': placeholder,
+        ...(canConvert && { 'data-own-tab': '' }),
         'aria-expanded': choices.length > 0,
         'aria-controls': listId,
         'aria-activedescendant': activeKey ? optionId(activeKey) : undefined,
