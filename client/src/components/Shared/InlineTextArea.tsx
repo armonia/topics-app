@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 import { autoGrow } from '../../lib/autoGrow';
 import { useTextDraft } from '../../hooks/useTextDraft';
 import { DraftConflict } from './DraftConflict';
@@ -6,9 +6,9 @@ import { DraftConflict } from './DraftConflict';
 /**
  * A text edited where it stands: leaving the field saves, Esc gives up.
  *
- * `onDone` gets the new text, or `null` when there is nothing to save. The text
- * is compared with the one the person STARTED from, not with the value of now:
- * a field opened and left alone must not undo what an agent wrote meanwhile.
+ * `onDone` gets the new text, or `null` when there is nothing to save. A field
+ * nobody wrote in follows `value`, so comparing with the value of now is what
+ * keeps it from sending anything, whatever an agent wrote meanwhile.
  *
  * Esc is claimed here (`preventDefault`), or the surface around the field takes
  * the same key and closes: it listens on the window, and by then this field is
@@ -23,7 +23,6 @@ export function InlineTextArea({ value, onDone, label, placeholder, draftKey }: 
   label: string;
   placeholder: string;
 }) {
-  const [start] = useState(() => value.trim());
   const [draft, setDraft, clearDraft, conflict] = useTextDraft(draftKey, value);
   const cancelled = useRef(false);
   return (
@@ -38,7 +37,7 @@ export function InlineTextArea({ value, onDone, label, placeholder, draftKey }: 
         // Changed meanwhile and not chosen: close, keep the draft, write nothing.
         if (conflict && !cancelled.current) { void onDone(null); return; }
         const next = draft.trim();
-        const sent = cancelled.current || next === start ? null : next;
+        const sent = cancelled.current || next === value.trim() ? null : next;
         const written = onDone(sent);
         if (sent === null) clearDraft();
         else void Promise.resolve(written).then((ok) => { if (ok !== false) clearDraft(sent); });
