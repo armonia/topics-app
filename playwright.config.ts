@@ -715,6 +715,8 @@ export default defineConfig({
         "**/hub-off.spec.ts",
         // The bell panel: the desktop shell draws it with WebKit.
         "**/bell-panel.spec.ts",
+        // The anatomy of a row, measured to the tenth of a point: the desktop shell and the phone draw it with WebKit.
+        "**/sidebar-row-anatomy.spec.ts",
         // Unsaved text crosses windows through storage events: the engine of the desktop app has its own.
         "**/unsaved-text.spec.ts",
         "**/window-restart.spec.ts",
