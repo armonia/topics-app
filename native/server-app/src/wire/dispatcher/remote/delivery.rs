@@ -114,7 +114,7 @@ pub(super) fn fetch_bundle(lane: &RemoteNodes, input: &Value) -> PortFuture<Node
     on_server(async move {
         use topics_server_fleet::api::nodes::BundleResult;
         match client.fetch_bundle(call.run()).await.map_err(paired_error)? {
-            BundleResult::Empty => Ok(None),
+            BundleResult::Empty { .. } => Ok(None),
             BundleResult::Bytes(bytes) => Ok(Some(bytes)),
         }
     })

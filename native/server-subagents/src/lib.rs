@@ -28,7 +28,7 @@ use topics_server_core::{rusqlite, Db};
 use topics_server_native_agent::subagent::types::{ChildRef, ExitInfo};
 use topics_server_native_agent::subagent::{NativeSubagents, Runtime, TokioClock};
 
-pub use remote::{RemoteAttempt, RemoteChildren, RemoteStart};
+pub use remote::{RemoteAttempt, RemoteChildren, RemoteStart, RemoteTry};
 pub use routes::{Answer, Call, Verb};
 pub use store::native_row;
 pub use topics_server_agents_around::shared_ports::authorized;
@@ -127,6 +127,10 @@ pub trait Server: Send + Sync {
     fn board_refusal(&self, parent_key: &str) -> Result<Option<(u16, String)>, Refusal>;
     /// The dispatcher's answer for one more child; `None`: the machine cannot be measured.
     fn machine_room(&self) -> Option<ChildRoom>;
+    /// `machineFullReason`: why a turn that starts by itself would wait on this machine now.
+    fn machine_full(&self) -> Option<String> {
+        None
+    }
     /// `loadWaitOf`: why the child of this session is held for load.
     fn load_wait(&self, _session_key: &str) -> Option<String> {
         None

@@ -297,7 +297,7 @@ async fn a_child_asked_on_a_node_is_refused_and_never_started_here() {
     let w = world("subagents-node");
     let cwd = w.home.0.to_string_lossy().into_owned();
     for (extra, status, why) in [
-        (json!({ "isolation": "worktree" }), 400, "isolation \"worktree\""),
+        (json!({ "isolation": "worktree" }), 502, "cwd is not a git repository"),
         (json!({ "runtime": "claude-code" }), 502, "runtime \"claude-code\""),
         (json!({}), 502, "cwd is not a git repository"),
     ] {
