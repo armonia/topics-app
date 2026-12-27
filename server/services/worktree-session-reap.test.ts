@@ -579,7 +579,7 @@ describe("sessionOwners: cost under a large table", () => {
 /** @covers WORKTREE-20 */
 describe("the nightly round and Topics' own lock", () => {
   /** A worktree locked by Topics whose chat was archived by the system, seen `days` from now. */
-  async function night(opts: { days?: number; apply?: boolean; open?: boolean; arrange?: (w: ReturnType<typeof addWorktree>) => void } = {}) {
+  async function night(opts: { days?: number; apply?: boolean; open?: boolean; listOnly?: boolean; arrange?: (w: ReturnType<typeof addWorktree>) => void } = {}) {
     const w = addWorktree();
     git(repo, "worktree", "lock", "--reason", `topics:${w.id}`, w.path);
     db.run("INSERT INTO topics (id, worktree_id, archived) VALUES (?, ?, 1)", [`t-${w.id}`, w.id]);
@@ -587,7 +587,7 @@ describe("the nightly round and Topics' own lock", () => {
     opts.arrange?.(w);
     const inside = opts.open ? [join(w.path, "a.txt")] : [];
     const report = await runNightSweep(listWorktrees(repo).filter((e) => e.path === w.path), {
-      apply: opts.apply ?? true, now: Date.now() + (opts.days ?? 8) * 24 * HOUR, policy: DEFAULT_IDLE_POLICY,
+      apply: opts.apply ?? true, listOnly: () => opts.listOnly ?? false, now: Date.now() + (opts.days ?? 8) * 24 * HOUR, policy: DEFAULT_IDLE_POLICY,
       openPaths: inside, probeOpenPaths: () => inside, activeCardFor: activeCardOver(db),
       env: {}, switchDir: join(base, "switch"), slim: async () => ({ removed: [], bytes: 0, refused: [], errors: [] }),
     }, { db, roots: [root] });
@@ -608,6 +608,7 @@ describe("the nightly round and Topics' own lock", () => {
     ["idle for less than 7 days", { days: 6 }],
     ["with an open card", { arrange: (w) => { db.run("INSERT INTO tasks VALUES (?, 'review', 0, NULL, ?)", [`c-${w.id}`, w.branch]); } }],
     ["with a process inside", { open: true }],
+    ["while the cleanup only lists", { listOnly: true }],
     ["with unsaved work", { arrange: (w) => writeFileSync(join(w.path, "a.txt"), "changed\n") }],
     ["with a chat still open", { arrange: (w) => { db.run("UPDATE topics SET archived = 0 WHERE worktree_id = ?", [w.id]); } }],
   ];
