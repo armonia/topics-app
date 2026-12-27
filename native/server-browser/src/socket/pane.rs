@@ -15,6 +15,7 @@ pub type PaneResult<T> = Result<T, String>;
 #[async_trait]
 pub trait PaneBrowser: Send + Sync + 'static {
     fn nav_replay(&self, id: &str) -> Option<Value>;
+    fn expect_url(&self, id: &str, url: &str);
     fn url_of(&self, id: &str) -> Option<String>;
     fn broadcast_agent_active(&self, id: &str, active: bool);
     async fn start_screencast(&self, id: &str) -> PaneResult<Screencast>;
@@ -51,6 +52,9 @@ impl ChromiumPane {
 impl PaneBrowser for ChromiumPane {
     fn nav_replay(&self, id: &str) -> Option<Value> {
         self.engine.nav_replay(id)
+    }
+    fn expect_url(&self, id: &str, url: &str) {
+        self.engine.expect_url(id, url);
     }
     fn url_of(&self, id: &str) -> Option<String> {
         self.engine.url_of(id).map(|u| u.url)
