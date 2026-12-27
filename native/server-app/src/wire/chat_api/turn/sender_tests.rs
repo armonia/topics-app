@@ -20,7 +20,9 @@ const HERE: std::net::IpAddr = std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOS
 async fn server(name: &str) -> Arc<App> {
     let app = crate::wire::nodes::test_app(name);
     // The signing key of the sessions is made here, never in the home of who runs this.
-    std::env::set_var("TOPICS_HOME", app.ctx.home.join("topics-home"));
+    // Once: the tests of this file run together, and a key that moved proves nobody.
+    static KEY: std::sync::Once = std::sync::Once::new();
+    KEY.call_once(|| std::env::set_var("TOPICS_HOME", std::env::temp_dir().join(format!("sender-key-{}", std::process::id()))));
     let mut config = ProviderConfig::new("openai-compatible");
     config.0.insert("endpoint".into(), json!({ "id": "none", "label": "none", "baseUrl": "http://127.0.0.1:9/v1", "kind": "openai-compatible" }));
     let registry = app.services.get::<Registry>();
