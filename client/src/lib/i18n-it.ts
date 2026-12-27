@@ -2429,6 +2429,7 @@ const IT: Dict = {
   'palette.historyKind.all': 'Tutto',
   'palette.historyKind.tab': 'Tab chiuse',
   'palette.historyKind.page': 'Pagine',
+  'palette.historyAgents': 'Pagine degli agenti',
   'palette.historyRangeGroup': 'Giorno',
   'palette.historyRange.all': 'Sempre',
   'palette.historyRange.today': 'Oggi',

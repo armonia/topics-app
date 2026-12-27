@@ -23,6 +23,7 @@ import { useSeedPaneUrl } from './useSeedPaneUrl';
 import { ForgetSiteDialog } from './ForgetSiteDialog';
 import { siteHostOf, nativeSiteData, sharedSiteData } from '../../lib/browserForgetSite';
 import { recordSiteVisit, noteSiteMeta } from '../../state/browserSiteHistory';
+import { isPersonBrowserContext } from '../../state/pane/adapters/paneConfig';
 import { useBrowserDownloads } from '../../hooks/useBrowserDownloads';
 import type { DownloadsMenuProps } from './DownloadsMenu';
 import { PaneContextMenu } from './PaneContextMenu';
@@ -440,7 +441,7 @@ function TauriBrowserPanelInner({ contextId, initialUrl, navigateUrl, onUrlChang
       pushHistory(browser.url);
       // E nello storico GLOBALE dei siti, che è un'altra cosa: quello sopra è
       // l'elenco di QUESTA pane, questo è la griglia della scheda nuova.
-      recordSiteVisit(browser.url);
+      recordSiteVisit(browser.url, undefined, isPersonBrowserContext(contextId) ? undefined : contextId);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fire on url change only
   }, [browser.url, contextId]);
@@ -960,7 +961,7 @@ function RemoteBrowserPanelStreaming({ mirrorOnly, contextId, initialUrl, naviga
       pushHistory(browser.url);
       // Gemello del ramo nativo: lo storico globale dei siti alimenta la
       // griglia della scheda nuova, qui senza icona (questo ramo non ne ha una).
-      recordSiteVisit(browser.url);
+      recordSiteVisit(browser.url, undefined, isPersonBrowserContext(contextId) ? undefined : contextId);
     }
   }, [browser.url]); // eslint-disable-line react-hooks/exhaustive-deps
 
