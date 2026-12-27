@@ -14,6 +14,7 @@ import { DoorSheet, DoorSheetBody, DoorSheetHeader } from './DoorSheet';
 // una riga.
 import { computeMenuPosition } from '../../lib/popoverPosition';
 import { toFixed } from '../../lib/fixedFrame';
+import { useOnScreenKeyboard, visibleBottom } from '../../lib/onScreenKeyboard';
 import { MOBILE_SHEET_MAX_H, POPOVER_SURFACE, POPOVER_SHEET, Z_POPOVER, menuWidthCss, type MenuWidth } from '../../lib/popoverStyles';
 import { LevelFrame } from './LevelFrame';
 import { LevelInsideContext } from './levelFrameContext';
@@ -129,6 +130,7 @@ export function Menu({
   closeLabel,
 }: MenuProps) {
   const { isMobile } = useMobile();
+  const keyboardUp = useOnScreenKeyboard();
   const dialogLayer = useContext(DialogLayerContext);
   const panelRef = useRef<HTMLDivElement>(null);
   const scrimRef = useRef<HTMLDivElement>(null);
@@ -162,11 +164,13 @@ export function Menu({
     // as the task drawer's changes panel did. It slides up into the window
     // instead, where it stayed before that rule. The model selector sizes
     // itself to the roomier side, so it never gets here.
-    const vh = window.innerHeight;
+    const vh = visibleBottom();
     const runsOffBottom = next.placement === 'below' && next.top + p.height > vh - MENU_EDGE_PX;
     const top = runsOffBottom ? Math.max(MENU_EDGE_PX, vh - MENU_EDGE_PX - p.height) : next.top;
     setPos(toFixed({ top, left: next.left }));
-  }, [anchorRef, align, side, gap]);
+    // The keyboard coming or going moves the anchor and the room under it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [anchorRef, align, side, gap, keyboardUp]);
 
   // Measure the real panel and place it BEFORE paint; keep it placed while open.
   useLayoutEffect(() => {
@@ -304,7 +308,7 @@ export function Menu({
             // due utility dello stesso layer a vincere e' l'ordine nel foglio
             // generato, non quello nell'attributo. Lo stile inline non ha
             // questa ambiguita'.
-            ? `fixed bottom-0 left-0 right-0 ${POPOVER_SHEET} outline-none overscroll-contain ${className}`
+            ? `fixed bottom-(--visible-bottom) left-0 right-0 ${POPOVER_SHEET} outline-none overscroll-contain ${className}`
             : `${POPOVER_SURFACE} wrap-break-word outline-none ${className}`
         }
         style={
