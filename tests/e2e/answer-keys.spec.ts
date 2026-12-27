@@ -330,14 +330,14 @@ test.describe("Keys that answer", () => {
 
         await askArchive(page);
         await small();
-        await expect(archiveDialog(page).locator("[data-main-answer]")).toHaveAttribute("aria-keyshortcuts", "Enter");
+        await expect(archiveDialog(page).locator("[data-main-answer]")).toHaveAttribute("aria-keyshortcuts", /^Enter /);
         await shot("reversible");
         await page.keyboard.press("Escape");
         await wide();
 
         await askClear(page);
         await small();
-        await expect(clearDialog(page).locator("[data-main-answer]")).toHaveAttribute("aria-keyshortcuts", /\+Enter$/);
+        await expect(clearDialog(page).locator("[data-main-answer]")).toHaveAttribute("aria-keyshortcuts", /^(Meta|Control)\+Enter$/);
         await shot("irreversible");
         await page.keyboard.press("Escape");
 

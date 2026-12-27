@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
-import { dialogKey, keyFocusOf, keyPress, swallowHeldEnter, type MainKey } from '../lib/answerKeys';
+import { dialogKey, keyFocusOf, keyPress, type MainKey } from '../lib/answerKeys';
+import { swallowHeldEnter } from '../lib/heldEnter';
 import { closeAllPopovers, openPopoverCount, shelterOpenPopovers } from '../lib/popoverRegistry';
 
 /**
