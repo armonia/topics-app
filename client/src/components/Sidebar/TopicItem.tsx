@@ -15,7 +15,6 @@ import { useTopicLoaderState } from '@/state/agentActionHooks';
 import { useTopicAttention } from '@/state/attention';
 import { mostUrgent, rowState } from '@/lib/rowState';
 import { useTopicRunningServices } from '@/state/runningServices';
-import { ServerSign } from './ServerSign';
 import { WorkedMinutes } from '@/components/Board/WorkMeter';
 import { useSubjectWork } from '@/state/subjectWork';
 import { SwapIce } from '@/components/Shared/SwapIce';
@@ -215,7 +214,7 @@ export const TopicItem = memo(function TopicItem({
   ]);
   const turnSince = useSessionActivity(topic.id)?.turnSince;
   const asked = useAsked(here);
-  const counts = useChatCounts({ here, state, subagents, cards, pages, onAsk: openChatWithQuestions });
+  const counts = useChatCounts({ here, state, subagents, cards, pages, servers, onAsk: openChatWithQuestions });
 
   // NO `useSortable` HERE, and its absence is the point.
   //
@@ -585,7 +584,6 @@ export const TopicItem = memo(function TopicItem({
             <AppWindow size={12} />
           </span>
         )}
-        <span className={WIDE_ROW_ONLY}><ServerSign services={servers} /></span>
       </div>
       <RowEnd
         state={state}

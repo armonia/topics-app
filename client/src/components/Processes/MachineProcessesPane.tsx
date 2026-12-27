@@ -43,10 +43,10 @@ import { ConsumptionTree } from './ConsumptionTree';
 import { Gauge } from './Gauge';
 import { ramLine, meterLevel } from '../../lib/hubSystem';
 import { RemoteMachineSection } from './RemoteMachineSection';
+import { DataFreshness } from '../Shared/DataFreshness';
 import { useMachinesOverview } from '../../hooks/useMachinesOverview';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
-type Tr = ReturnType<typeof useT>;
 
 /** The census is recomputed at most every 30 s by the hub: reading faster buys nothing. */
 const POLL_MS = 15_000;
@@ -132,10 +132,7 @@ export function MachineProcessesPane() {
         <header className="mb-3 flex flex-wrap items-center gap-2.5">
           <h1 className="m-0 text-title font-semibold text-app-text-heading @max-3xl:hidden">{tr('processes.title')}</h1>
           <span className="flex-1 @max-3xl:hidden" />
-          <span className={`flex items-center gap-1.5 text-mini tabular-nums ${FAINT} @max-3xl:text-compact`} data-testid="machine-processes-updated">
-            <span className={`h-1.75 w-1.75 flex-none rounded-full ${!stale ? 'bg-emerald-500 dark:bg-emerald-400' : 'bg-amber-500'}`} />
-            {at === null ? tr('processes.reading') : `${tr(stale ? 'processes.lastRead' : 'processes.now')} · ${updatedLabel(now - at, tr)}`}
-          </span>
+          <DataFreshness testId="machine-processes-updated" className="@max-3xl:text-compact" at={at} stale={stale && !(reads === null && !failing)} />
         </header>
 
         {present && stale && <HubDownBand onRetry={reread} />}
@@ -158,11 +155,6 @@ export function MachineProcessesPane() {
       </div>
     </div>
   );
-}
-
-function updatedLabel(ageMs: number, tr: Tr): string {
-  const s = Math.max(0, Math.round(ageMs / 1000));
-  return s < 60 ? tr('processes.updatedS', { n: s }) : tr('processes.updatedMin', { n: Math.floor(s / 60) });
 }
 
 function HubDownBand({ onRetry }: { onRetry: () => Promise<void> }) {
@@ -465,7 +457,7 @@ function ServicesAndLog({ services, readAt }: { services: ServiceRow[]; readAt: 
           <span className="text-compact font-semibold text-app-text-heading">{tr('processes.services')}</span>
           <span className={`min-w-0 flex-1 truncate text-mini tabular-nums ${FAINT} @max-3xl:text-compact`}>
             {!unread && tr('processes.services.liveOf', { n: live, total: services.length })}
-            {!unread && readAt !== null && <> · <span data-testid="machine-services-read" title={tr('processes.services.readHint')}>{tr('processes.services.readAt', { time: new Date(readAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false }) })}</span></>}
+            {!unread && readAt !== null && <> · <DataFreshness testId="machine-services-read" dot={false} at={readAt} hint={tr('processes.services.readHint')} /></>}
             {stopped > 0 && <> · <span className={DANGER_TEXT}>{tr('processes.services.stopped', { n: stopped })}</span></>}
             {toWatch > 0 && <> · <span className={WARNING_TEXT} data-testid="machine-services-watch">{tr('processes.services.toWatch', { n: toWatch })}</span></>}
           </span>

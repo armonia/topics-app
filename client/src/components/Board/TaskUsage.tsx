@@ -37,10 +37,9 @@ export function TaskWeight({ task }: { task: BoardTask }) {
   const [tree, setTree] = useState<TreeFigures>();
   const running = task.status === 'in_progress';
   return (
-    <div className="@container/weight mx-3">
-      <TaskUsage task={task} tree={tree} />
+    <TaskUsage task={task} tree={tree}>
       {running && <div className="pt-3 empty:hidden"><ConsumptionTree session={`card:${task.id}`} onFigures={setTree} /></div>}
-    </div>
+    </TaskUsage>
   );
 }
 
@@ -50,7 +49,7 @@ export function TaskWeight({ task }: { task: BoardTask }) {
  * cache, what the sub-agents spent, which processes) is in its hover. A figure
  * nobody measured has no line: no dash and no zero stands for it.
  */
-function TaskUsage({ task, tree }: { task: BoardTask; tree: TreeFigures }) {
+function TaskUsage({ task, tree, children }: { task: BoardTask; tree: TreeFigures; children: ReactNode }) {
   const tr = useT();
   const locale = useLocale();
   const running = task.status === 'in_progress';
@@ -102,12 +101,18 @@ function TaskUsage({ task, tree }: { task: BoardTask; tree: TreeFigures }) {
     apart && cpu != null && <Row key="cpu" testId="session-weight-cpu" label={tr('task.usage.cpuShared')}>{`${cpu.toLocaleString(locale, { maximumFractionDigits: 1 })}%`}</Row>,
     session && session.startedAt !== null && <Row key="started" testId="session-weight-started" label={tr('task.usage.started')}>{startedText(session.startedAt, locale)}</Row>,
   ].filter(Boolean);
-  if (rows.length === 0) return null;
+  // No figure and no branch: no empty box above the bar of the card.
+  if (rows.length === 0 && !children) return null;
   return (
-    <section data-testid="session-weight" className={`pt-3 ${rows.length === 1 && rows[0] && rows[0].key === 'memory' ? memoryLine : ''}`}>
-      <h4 className={HEAD}>{tr('task.usage.title')}</h4>
-      <ul className="m-0 list-none space-y-1 p-0 text-compact tabular-nums text-app-text-secondary">{rows}</ul>
-    </section>
+    <div className="@container/weight mx-3">
+      {rows.length > 0 && (
+        <section data-testid="session-weight" className={`pt-3 ${rows.length === 1 && rows[0] && rows[0].key === 'memory' ? memoryLine : ''}`}>
+          <h4 className={HEAD}>{tr('task.usage.title')}</h4>
+          <ul className="m-0 list-none space-y-1 p-0 text-compact tabular-nums text-app-text-secondary">{rows}</ul>
+        </section>
+      )}
+      {children}
+    </div>
   );
 }
 

@@ -1,4 +1,5 @@
-import { Bot, Globe, Kanban, MessageCircleQuestion } from 'lucide-react';
+import { Bot, Globe, Kanban, MessageCircleQuestion, Server } from 'lucide-react';
+import { listenLabel, reachableFromNetwork, type RunningServiceSummary } from '../../../../shared/background-work';
 import { useT } from '../../hooks/useT';
 import type { BoardTask } from '../../lib/board';
 import type { RowState } from '../../lib/rowState';
@@ -42,13 +43,31 @@ export function cardsSegment(tr: ReturnType<typeof useT>, cards: readonly BoardT
   };
 }
 
+/**
+ * The servers a chat keeps up. A process meant to stay up is not work in
+ * progress: nothing will come back from it and the chat is free, so it is a
+ * count and never the row's state. One that just ended is left out, its end is
+ * said in the chat. When other devices can open one, the label says so and names
+ * only the open addresses, never a loopback one under «LAN».
+ */
+export function serversSegment(tr: ReturnType<typeof useT>, services: readonly RunningServiceSummary[] | undefined): RowSegment | null {
+  const running = (services ?? []).filter((s) => !s.ended);
+  if (running.length === 0) return null;
+  const lan = running.some((s) => s.listen.some(reachableFromNetwork));
+  const where = lan
+    ? running.flatMap((s) => s.listen.filter(reachableFromNetwork).map(listenLabel)).join(', ')
+    : running.map((s) => (s.listen[0] ? listenLabel(s.listen[0]) : s.description)).join(', ');
+  return { id: 'servers', icon: Server, n: running.length, label: tr(lan ? 'topic.serverOnLan' : 'topic.serverOn', { where }), lan, testId: 'row-server-sign' };
+}
+
 /** The counts of a chat's row, in the order they would give way. */
-export function useChatCounts({ here, state, subagents, cards, pages, onAsk }: {
+export function useChatCounts({ here, state, subagents, cards, pages, servers, onAsk }: {
   here: readonly string[];
   state: RowState;
   subagents?: SubagentsToggleState;
   cards?: TopicCardsChipState;
   pages?: TopicPagesChipState;
+  servers?: readonly RunningServiceSummary[];
   onAsk: (topicId: string) => void;
 }): RowSegment[] {
   const tr = useT();
@@ -67,5 +86,7 @@ export function useChatCounts({ here, state, subagents, cards, pages, onAsk }: {
       label: pages.pages.length === 1 ? tr('sidebar.pages.one') : tr('sidebar.pages.many', { n: pages.pages.length }),
     });
   }
+  const up = serversSegment(tr, servers);
+  if (up) out.push(up);
   return out;
 }

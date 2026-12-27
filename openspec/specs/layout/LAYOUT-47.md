@@ -6,7 +6,7 @@ che segue il nome SHALL stare sulla mezzeria della riga, entro un decimo di punt
 Le altezze SHALL essere due sole: una riga di testo 34 px col mouse e 44 col dito, due righe 40 e 48. Una chat
 SHALL tenere sempre l'altezza di due, così quando ha qualcosa da dire nessuna riga si sposta.
 
-I conti di una riga (domande, sotto-agenti, card, pagine; per un progetto la sua board) SHALL stare in UNA
+I conti di una riga (domande, sotto-agenti, card, pagine, server accesi; per un progetto la sua board) SHALL stare in UNA
 capsula: stessi glifi, stessa altezza, stesso carattere. SHALL avere un colore solo il conto che aspetta la
 persona, e SHALL venire per primo. Il nome SHALL tenere le sue prime sedici lettere: i segmenti che non ci stanno
 accanto escono interi, il meno urgente prima; il primo resta sempre e il suo suggerimento li dice tutti. Decide
