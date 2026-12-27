@@ -47,7 +47,7 @@ impl ToolResponsePorts for Ports {
     fn approvable_cards(&self, session_key: &str, ids: &[String]) -> Option<Value> {
         let board = self.board()?;
         let host = Host::new(self.app(), self.host.ctx.clone());
-        Some(block_in_place(|| cards::approvable(board, host, session_key, ids)))
+        Some(block_in_place(|| cards::approvable(self.app().clone(), board, host, session_key, ids)))
     }
 
     fn askable_jobs(&self, ids: &[String], asked_at: Option<f64>) -> Option<Result<Vec<Value>, String>> {
@@ -234,9 +234,10 @@ impl ToolResponsePorts for Ports {
     async fn approve_card_as_person(&self, request: Value) -> Result<Value, String> {
         let board = self.board().ok_or("not wired: server-tasks::TaskService")?;
         let host = Host::new(self.app(), self.host.ctx.clone());
+        let app = self.app().clone();
         let text = |name: &str| request[name].as_str().unwrap_or_default().to_string();
         let (task, content, session) = (text("taskId"), text("content"), text("sessionKey"));
-        let approved = block_in_place(|| cards::person_ok(board, host).approve_card_as_person(&task, &content, &session))?;
+        let approved = block_in_place(|| cards::person_ok(app, board, host).approve_card_as_person(&task, &content, &session))?;
         serde_json::to_value(approved).map_err(|e| e.to_string())
     }
 

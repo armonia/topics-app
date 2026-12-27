@@ -24,6 +24,7 @@ mod owners;
 mod projects;
 pub(super) mod entry_ci;
 mod review;
+pub(crate) use review::{checks_refusal, queue_gate};
 mod settings;
 
 /// `None`: not a port of this group.
