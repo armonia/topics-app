@@ -135,6 +135,13 @@ export function IconButton({ icon: Icon, label, onClick, pressed, children, clas
   );
 }
 
+/** A command inside a line of text that takes you to another section: underlined like a link, a button because it opens no page. */
+export function LinkButton({ onClick, testId, children }: { onClick: () => void; testId?: string; children: ReactNode }) {
+  return (
+    <button type="button" onClick={onClick} data-testid={testId} className="tap-expand-y underline hover:text-primary">{children}</button>
+  );
+}
+
 /**
  * The question mark beside a field: it opens the field's explanation on the
  * page, so a finger reaches what a tooltip only shows to a mouse. 44px on touch.
