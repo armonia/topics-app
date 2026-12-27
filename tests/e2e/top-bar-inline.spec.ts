@@ -251,9 +251,11 @@ test("CHROME-UNDER-01: what scrolls passes under the bar in every page of the ap
       expect(rest.behind, `${name}: nothing hidden at rest`).toEqual([]);
       expect(rest.first, `${name}: the first line rests below the bar`).toBeGreaterThanOrEqual(-1);
     }).toPass({ timeout: 10_000 });
+    const veil = () => page.locator("[data-split-card]").first().evaluate((el) => Number(getComputedStyle(el, "::after").opacity));
     const fill = () => title(page).evaluate((el) => getComputedStyle(el).backgroundColor);
     await page.mouse.move(1000, 150);
     expect(await fill(), `${name}: at rest the title has no fill`).toBe("rgba(0, 0, 0, 0)");
+    expect(await veil(), `${name}: at rest there is no veil`).toBe(0);
 
     // Somewhere on the way a line of text is behind the bar.
     let passed: string[] = [];
@@ -262,10 +264,53 @@ test("CHROME-UNDER-01: what scrolls passes under the bar in every page of the ap
       if (now.behind.length > 0) { passed = now.behind; break; }
     }
     expect(passed, `${name}: the content passes under the bar`).not.toEqual([]);
-    expect(await fill(), `${name}: with text behind it the title is a card`).not.toBe("rgba(0, 0, 0, 0)");
+    // One veil over the whole row, never a card of the title's own: a card cuts the words where it ends.
+    await expect.poll(veil, { message: `${name}: with text behind it the row has its veil` }).toBe(1);
+    expect(await fill(), `${name}: and the title has no box`).toBe("rgba(0, 0, 0, 0)");
     await behindTheBar(page, 0);
-    await expect.poll(fill, { message: `${name}: and bare again at the top` }).toBe("rgba(0, 0, 0, 0)");
+    await expect.poll(veil, { message: `${name}: and bare again at the top` }).toBe(0);
   }
+});
+
+test("CHROME-UNDER-03: a page's commands stand on the title row, its name is written once, and nothing of it stays over the text", async ({ page, request }) => {
+  test.info().annotations.push({ type: "spec", description: "CHROME-UNDER-03" });
+  await seed(request, [{ id: "__dashboard__", type: "dashboard" }]);
+  const range = page.getByTestId("hub-usage-range-7");
+  for (const width of [1440, 900]) {
+    await page.setViewportSize({ width, height: 700 });
+    await page.goto("/");
+    await expect(page.getByTestId("title-page-commands").getByTestId("hub-usage-range-7")).toBeVisible({ timeout: 20_000 });
+    const [name, live, commands, add] = await Promise.all([title(page), page.getByTestId("hub-usage-live"), range, page.locator('[data-testid="cell-title-row"] button').last()].map((l) => l.boundingBox()));
+    const middle = (b: typeof name) => b!.y + b!.height / 2;
+    expect(Math.abs(middle(name) - middle(commands)), `${width}: one row`).toBeLessThan(2);
+    expect(live!.x, `${width}: after the name`).toBeGreaterThan(name!.x + name!.width);
+    expect(commands!.x + commands!.width, `${width}: before the plus`).toBeLessThanOrEqual(add!.x);
+    // Its name is on the title alone: in the page it is for who listens to it.
+    const names = await page.locator('[data-testid="dashboard-pane"] h1').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width));
+    expect(names.every((w) => w <= 1), `${width}: the name is not written again`).toBe(true);
+    await behindTheBar(page, 160);
+    const stuck = await page.locator('[data-testid="dashboard-pane"] *').evaluateAll((els) => els.filter((el) => /sticky|fixed/.test(getComputedStyle(el).position)).length);
+    expect(stuck, `${width}: no second bar`).toBe(0);
+  }
+  // No title row for them on a phone: the first row of the page, which scrolls with it.
+  await page.setViewportSize({ width: 375, height: 700 });
+  await expect(page.locator('[data-testid="dashboard-pane"] [data-testid="page-commands"]').getByTestId("hub-usage-range-7")).toBeVisible();
+  await expect(page.getByTestId("hub-usage-range-7")).toHaveCount(1);
+});
+
+test("LAYOUT-TITLE-01b: a browser's signal at rest stands where its dots come up", async ({ page, request }) => {
+  test.info().annotations.push({ type: "spec", description: "LAYOUT-TITLE-01" });
+  // Its page never answers: the tab goes on loading.
+  await page.routeWebSocket(/\/ws\/browser\//, () => {});
+  await seed(request, [{ id: "browser:e2e-signal", type: "browser", title: PAGE_NAME, titleSource: "user", url: `${origin}/negozio/listino` }]);
+  await page.goto("/");
+  const signal = title(page).locator(".tab-slot-signal > *").first();
+  await expect(signal).toBeVisible({ timeout: 20_000 });
+  const words = (await title(page).locator(".tab-words").boundingBox())!;
+  const at = (await signal.boundingBox())!;
+  const dots = (await title(page).getByTestId("browser-tab-menu").boundingBox())!;
+  expect(at.x - (words.x + words.width), "one step from the address").toBeLessThanOrEqual(12);
+  expect(Math.abs(at.x + at.width / 2 - (dots.x + dots.width / 2)), "one place for the two").toBeLessThan(2);
 });
 
 test("CHROME-UNDER-01b: a chat passes under the bar, in a project too", async ({ page, request }) => {

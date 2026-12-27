@@ -9,6 +9,8 @@ I comandi del titolo (il menu, la chiusura) SHALL stare subito dopo le parole, a
 8 px, e il titolo SHALL finire con loro: nessun vuoto che si allarga in mezzo. Il
 loro posto c'è già a riposo, quindi il passaggio del mouse NON SHALL cambiare la
 larghezza. Un nome lungo SHALL accorciarsi lui, mai i comandi.
+In un browser il segnale a riposo (il caricamento) SHALL stare dove col mouse
+escono i tre puntini, subito dopo l'indirizzo: un posto solo per i due.
 
 Quando lo spazio non basta SHALL accorciarsi prima ciò
 che sta a sinistra (il progetto fino alla sola icona, poi la chat madre o la
