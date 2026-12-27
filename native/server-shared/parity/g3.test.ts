@@ -669,7 +669,7 @@ describe("person signature", () => {
 
   test("the refusal body", async () => {
     delete process.env.TOPICS_RELAY_URL;
-    for (const what of ["Approving", ""]) await same("person_signature.personOnlyBody", () => personOnlyBody(what), what, null);
+    for (const what of ["Approving", ""]) await same("person_signature.personOnlyBody", () => personOnlyBody(what), what);
   });
 });
 

@@ -209,7 +209,7 @@ pub fn write(env: &Env, db: &Connection, request: &Request) -> Option<Outcome> {
 /// a restore is refused for them.
 pub fn write_while(env: &Env, db: &Connection, request: &Request, streaming: &dyn Fn(&str) -> bool) -> Option<Outcome> {
     // Nobody to verify a person with: what only the person may do is refused.
-    let gate = |what: &str| Some(topics_server_shared::server::person_signature::person_only_body(what, None));
+    let gate = |what: &str| Some(topics_server_shared::server::person_signature::person_only_body(what));
     write_gated(env, db, request, streaming, &gate)
 }
 

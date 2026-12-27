@@ -17,18 +17,18 @@ use crate::App;
 
 pub(super) struct Scratch(PathBuf);
 
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 /// The app, with a chat `t` working in a registered folder of its own.
 pub(super) async fn built(name: &str) -> (Scratch, Arc<App>) {
+    built_with(name, |_| {}).await
+}
+
+/// [`built`], with `prepare` writing under the app's root before it boots.
+pub(super) async fn built_with(name: &str, prepare: impl FnOnce(&std::path::Path)) -> (Scratch, Arc<App>) {
     let at = Scratch(std::env::temp_dir().join(format!("topics-switch-on-{name}-{}", std::process::id())));
     let _ = std::fs::remove_dir_all(&at.0);
     let repo = at.0.join("repo");
     std::fs::create_dir_all(&repo).unwrap();
+    prepare(&at.0);
     let data = at.0.join("data");
     let options = OpenOptions { data_dir: data.clone(), migrations: MigrationSource::Embedded, retired: false, fenced: false };
     drop(topics_server_db::Database::open(&options, &SystemEnv).unwrap());
