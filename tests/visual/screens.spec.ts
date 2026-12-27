@@ -116,7 +116,8 @@ async function shoot(page: Page, view: string, shape: ScreenShape = IPHONE) {
   // A screen still loading is not the screen: no skeleton, no «Carico…» (the
   // profile baseline was once a skeleton, and its next run was red for it).
   await expect(page.locator('[data-testid*="skeleton"]')).toHaveCount(0);
-  await expect(page.getByText(/^Carico\b/)).toHaveCount(0);
+  // The machine's load on the phone's profile starts with the same word, and is not a wait.
+  await expect(page.getByText(/^Carico\b(?! del Mac\b)/)).toHaveCount(0);
   // Where the chat pane is on screen (the desktop home restores it), its rows,
   // not its skeleton: a skeleton mounted after the check above became a baseline.
   if (await page.getByTestId("chat-input-area").first().isVisible()) {
