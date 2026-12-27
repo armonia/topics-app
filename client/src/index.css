@@ -2631,6 +2631,13 @@ details[open] > summary [data-fold-arrow="details"] { rotate: 90deg; }
 .row-count { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 2px; height: 100%; font-variant-numeric: tabular-nums; border-radius: 4px; }
 button.row-count { cursor: pointer; }
 button.row-count:hover { color: var(--text); }
+/* A count alone is narrower than a target: it answers on the capsule's own ends too, and under a finger a little past them. */
+button.row-count:first-child::after { left: -5px; }
+button.row-count:last-child::after { right: -5px; }
+@media (pointer: coarse) {
+  button.row-count:first-child::after { left: -12px; }
+  button.row-count:last-child::after { right: -12px; }
+}
 .row-count:focus-visible { outline: 2px solid color-mix(in srgb, var(--primary) 60%, transparent); outline-offset: 1px; }
 /* A segment that finds no room for the name's first letters beside it leaves whole: the difference in pixels, multiplied
  * until it is a yes or a no. `cqi` is the width of the row's content (`@container/row`). */
@@ -2683,15 +2690,14 @@ button.row-count:hover { color: var(--text); }
  * icon and in a breath of ground, never in the words. ── */
 .system-notice {
   display: flex; width: 100%; min-width: 0; height: 34px; align-items: center; gap: 8px; padding-inline: 8px; border-radius: 8px;
-  color: var(--text); font-size: 12px; font-weight: 500; text-align: left; cursor: pointer; background: var(--bg-elevated);
-  background-image: linear-gradient(var(--notice-tint, transparent), var(--notice-tint, transparent));
+  color: var(--text); font-size: 12px; font-weight: 500; text-align: left; cursor: pointer; background: color-mix(in srgb, var(--notice-hue, transparent) var(--notice-share, 0%), var(--bg-elevated));
 }
 @media (pointer: coarse) { .system-notice { height: 44px; font-size: 13px; } }
-.system-notice[data-tone="wait"] { --notice-tint: color-mix(in srgb, var(--color-amber-500) 14%, transparent); }
-.system-notice[data-tone="danger"] { --notice-tint: color-mix(in srgb, var(--color-red-500) 14%, transparent); }
-.system-notice:hover { --notice-tint: color-mix(in srgb, var(--text) 8%, transparent); }
-.system-notice[data-tone="wait"]:hover { --notice-tint: color-mix(in srgb, var(--color-amber-500) 22%, transparent); }
-.system-notice[data-tone="danger"]:hover { --notice-tint: color-mix(in srgb, var(--color-red-500) 22%, transparent); }
+.system-notice[data-tone="wait"] { --notice-hue: var(--color-amber-500); --notice-share: 14%; }
+.system-notice[data-tone="danger"] { --notice-hue: var(--color-red-500); --notice-share: 14%; }
+.system-notice:hover { --notice-hue: var(--text); --notice-share: 8%; }
+.system-notice[data-tone="wait"]:hover { --notice-hue: var(--color-amber-500); --notice-share: 22%; }
+.system-notice[data-tone="danger"]:hover { --notice-hue: var(--color-red-500); --notice-share: 22%; }
 .system-notice:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 .system-notice[data-floating] { box-shadow: 0 4px 16px rgb(0 0 0 / 0.18); }
 /* A column has no room for everything beside «+1»: «Mac busy» goes, the thermometer says it. */

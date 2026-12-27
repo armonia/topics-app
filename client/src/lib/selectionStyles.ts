@@ -878,9 +878,11 @@ export const ROW_LEAD_SLOT = `${ROW_CHEVRON_SLOT} [&>svg]:shrink-0`;
 /**
  * The same slot as a button: a box of 24 with a mouse (WCAG target size) and of
  * 44 under a finger, while the flow keeps the 8px the slot takes and the arrow
- * keeps its x. Above the name, whose edge the box overlaps.
+ * keeps its x: under a finger the box starts at the row's own edge, past which
+ * it would be cut, and the arrow stays where it was inside it. Above the name,
+ * whose edge the box overlaps.
  */
-export const ROW_CHEVRON_HIT = 'relative z-10 pointer-fine:w-6 pointer-fine:-ml-1.5 pointer-fine:-mr-2.5 pointer-coarse:w-11 pointer-coarse:-ml-4 pointer-coarse:-mr-5';
+export const ROW_CHEVRON_HIT = 'relative z-10 pointer-fine:w-6 pointer-fine:-ml-1.5 pointer-fine:-mr-2.5 pointer-coarse:w-11 pointer-coarse:pr-4 pointer-coarse:-ml-2 pointer-coarse:-mr-7';
 
 /**
  * IL BOX DI UN COMANDO IN CODA A UNA RIGA — uno solo, per tutte le righe.
