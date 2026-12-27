@@ -1354,7 +1354,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
             draw no per-topic glyph for a chat — so the coordinator's own
             identity lives here, not in that field. */}
         <Music4 className="h-3 w-3 shrink-0" />
-        <span>{openingOrchestrator ? tr('board.orchestrator.opening') : tr('board.orchestrator.open')}</span>
+        <span className="group-data-[fold=all]/bar:hidden">{openingOrchestrator ? tr('board.orchestrator.opening') : tr('board.orchestrator.open')}</span>
       </button>
     )}
     {/* UN controllo per i due gradini della consegna: «non su main» e «su
@@ -1417,7 +1417,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
           `auto` as well (CSS Overflow 3), so any child reaching past the 36px
           row - the 44px area `.tap-expand` projected around a 24px glyph under
           a finger - made the bar scroll up and down by 4px on a phone. */}
-      <div ref={toolbarScrollRef} data-testid="board-toolbar" className="flex items-center gap-1 overflow-x-auto overflow-y-hidden px-2 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>*]:shrink-0 coarse:py-1 sm:px-3">
+      <div ref={toolbarScrollRef} data-testid="board-toolbar" className="group/bar flex items-center gap-1 overflow-x-auto overflow-y-hidden px-2 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>*]:shrink-0 coarse:py-1 sm:px-3">
         {narrow || tablet ? <>
           {tablet
             ? <div className="flex min-w-0 flex-1"><InlineFilters filters={filters} onFiltersChange={setFilters} tasks={tasks} mode={mode} searchOnly={!projectsFit} tablet /></div>
