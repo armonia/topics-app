@@ -309,6 +309,8 @@ export function cases(target: Target, repo: string): Case[] {
     // ── Agent channels and permissions ───────────────────────────────────
     get("threads of a card", `/api/agent-channels/card/${CARD_ID}`),
     get("threads of a card without any", "/api/agent-channels/card/no-such-card"),
+    get("the channels under no project", "/api/agent-channels/column"),
+    get("a channel whose service keeps too little to be read", "/api/agent-channels/conversation?chat=1001"),
     get("permissions of an agent", "/api/agent-permissions?agent=contract"),
     get("permissions of an unknown agent", "/api/agent-permissions?agent=nobody"),
     get("permissions without an agent", "/api/agent-permissions"),
