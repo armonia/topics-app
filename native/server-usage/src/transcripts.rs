@@ -1,17 +1,16 @@
 //! The calls of a Claude Code transcript: `server/usage/transcript-calls.ts` (only
 //! what `people` reads of it) and `findClaudeTranscript` of
-//! `server/lib/claude-transcript-path.ts`. A file is parsed again when its size or
-//! its date changed; Bun parses only what was appended.
+//! `server/lib/claude-transcript-path.ts`. A transcript grows by appending: a later
+//! read parses only the new bytes.
 
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::ffi::OsString;
 use std::fs;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::SystemTime;
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -20,8 +19,9 @@ use crate::js;
 
 /// How many recent message ids a repeated block line is checked against.
 const RECENT_IDS: usize = 32;
-/// Parsed calls kept across reads; past it the cache starts over.
-const CACHED_CALLS: usize = 500_000;
+/// Bytes of parsed calls kept across reads, as in Bun; past it the files read
+/// longest ago are parsed again when asked.
+const CACHED_BYTES: usize = 48 * 1024 * 1024;
 /// Files read at once: a cold read waits on the disk more than on the processor.
 const READS_AT_ONCE: usize = 8;
 
@@ -33,10 +33,20 @@ pub struct Tokens {
     pub cache_read: f64,
 }
 
+/// Packed: a week holds hundreds of thousands of them.
 #[derive(Clone, Copy, Debug)]
 pub struct Call {
     pub ts: i64,
-    pub tokens: Tokens,
+    input: u32,
+    output: u32,
+    cache_write: u32,
+    cache_read: u32,
+}
+
+impl Call {
+    pub fn tokens(&self) -> Tokens {
+        Tokens { input: self.input.into(), output: self.output.into(), cache_write: self.cache_write.into(), cache_read: self.cache_read.into() }
+    }
 }
 
 /// Every character that is not a letter or a digit becomes `-`, by UTF-16 unit.
@@ -112,17 +122,18 @@ struct Message {
     usage: Value,
 }
 
-/// One call per `message.id`: Claude Code writes one line per content block.
+/// What was parsed of one transcript, up to a byte. One call per `message.id`:
+/// Claude Code writes one line per content block.
+#[derive(Clone, Default)]
 struct Calls {
     recent: VecDeque<String>,
-    calls: Vec<Call>,
+    calls: Arc<Vec<Call>>,
+    /// The byte after the last line counted.
+    offset: u64,
+    file: Identity,
 }
 
 impl Calls {
-    fn new() -> Self {
-        Self { recent: VecDeque::with_capacity(RECENT_IDS), calls: Vec::new() }
-    }
-
     fn line(&mut self, line: &str) {
         if !line.contains("\"usage\"") {
             return;
@@ -142,67 +153,95 @@ impl Calls {
             self.recent.push_back(id.to_string());
         }
         let Some(ts) = o.timestamp.as_str().and_then(js::date_parse) else { return };
-        let count = |name: &str| message.usage[name].as_f64().filter(|v| *v > 0.0).map_or(0.0, |v| js::round(v).min(f64::from(u32::MAX)));
-        self.calls.push(Call {
+        let count = |name: &str| message.usage[name].as_f64().filter(|v| *v > 0.0).map_or(0, |v| js::round(v).min(f64::from(u32::MAX)) as u32);
+        // Alone in here while it grows: whoever counted the last read is done with it, or keeps that.
+        Arc::make_mut(&mut self.calls).push(Call {
             ts,
-            tokens: Tokens {
-                input: count("input_tokens"),
-                output: count("output_tokens"),
-                cache_write: count("cache_creation_input_tokens"),
-                cache_read: count("cache_read_input_tokens"),
-            },
+            input: count("input_tokens"),
+            output: count("output_tokens"),
+            cache_write: count("cache_creation_input_tokens"),
+            cache_read: count("cache_read_input_tokens"),
         });
     }
-}
 
-pub fn parse(text: &str) -> Vec<Call> {
-    let mut calls = Calls::new();
-    text.split('\n').for_each(|line| calls.line(line));
-    calls.calls
-}
-
-/// `parse` of a file, holding one line of it at a time.
-fn parse_file(path: &Path) -> std::io::Result<Vec<Call>> {
-    let mut reader = BufReader::with_capacity(256 * 1024, fs::File::open(path)?);
-    let (mut calls, mut line) = (Calls::new(), Vec::new());
-    loop {
-        line.clear();
-        if reader.read_until(b'\n', &mut line)? == 0 {
-            return Ok(calls.calls);
+    /// Parses the lines past `offset`, holding one of them at a time.
+    fn catch_up(&mut self, file: fs::File) -> std::io::Result<()> {
+        let mut reader = BufReader::with_capacity(256 * 1024, file);
+        reader.seek(SeekFrom::Start(self.offset))?;
+        let mut line = Vec::new();
+        loop {
+            line.clear();
+            let read = reader.read_until(b'\n', &mut line)?;
+            let whole = line.strip_suffix(b"\n");
+            // A last line with no end yet counts when it is already a whole record.
+            if read == 0 || (whole.is_none() && serde_json::from_slice::<serde::de::IgnoredAny>(&line).is_err()) {
+                Arc::make_mut(&mut self.calls).shrink_to_fit();
+                return Ok(());
+            }
+            self.line(&String::from_utf8_lossy(whole.unwrap_or(&line)));
+            self.offset += read as u64;
         }
-        let bytes = line.strip_suffix(b"\n").unwrap_or(&line);
-        calls.line(&String::from_utf8_lossy(bytes));
+    }
+
+    fn weight(&self) -> usize {
+        self.calls.len() * std::mem::size_of::<Call>() + 2048
     }
 }
 
-/// The length and date of a file, and what was parsed of it then.
-type Parsed = (u64, Option<SystemTime>, Arc<Vec<Call>>);
+/// A file replaced by another under the same name is parsed from its start.
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Identity(u64);
+
+impl Identity {
+    fn of(meta: &fs::Metadata) -> Self {
+        #[cfg(unix)]
+        return Self(std::os::unix::fs::MetadataExt::ino(meta));
+        #[cfg(not(unix))]
+        Self(meta.created().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos() as u64))
+    }
+}
 
 #[derive(Default)]
-pub struct Cache(Mutex<HashMap<PathBuf, Parsed>>);
+struct Files {
+    /// What was parsed of each file, and in which read it was last asked.
+    parsed: HashMap<PathBuf, (u64, Calls)>,
+    reads: u64,
+    bytes: usize,
+}
+
+#[derive(Default)]
+pub struct Cache(Mutex<Files>);
 
 impl Cache {
-    fn kept(&self) -> MutexGuard<'_, HashMap<PathBuf, Parsed>> {
+    fn kept(&self) -> MutexGuard<'_, Files> {
         self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// The calls of one file; the lock is not held while it is read.
     pub fn read(&self, path: &Path) -> Arc<Vec<Call>> {
-        let Ok(meta) = fs::metadata(path) else { return Arc::default() };
-        let (len, modified) = (meta.len(), meta.modified().ok());
-        if let Some((l, m, calls)) = self.kept().get(path) {
-            if *l == len && *m == modified {
-                return calls.clone();
-            }
+        let taken = {
+            let mut files = self.kept();
+            let taken = files.parsed.remove(path).map(|(_, calls)| calls);
+            files.bytes -= taken.as_ref().map_or(0, Calls::weight);
+            taken
+        };
+        let Ok(file) = fs::File::open(path) else { return Arc::default() };
+        let Ok(meta) = file.metadata() else { return Arc::default() };
+        let identity = Identity::of(&meta);
+        let mut calls = taken.filter(|c| c.file == identity && c.offset <= meta.len()).unwrap_or(Calls { file: identity, ..Calls::default() });
+        if calls.offset < meta.len() && calls.catch_up(file).is_err() {
+            return Arc::default();
         }
-        let Ok(calls) = parse_file(path) else { return Arc::default() };
-        let calls = Arc::new(calls);
-        let mut cache = self.kept();
-        if cache.values().map(|(_, _, c)| c.len()).sum::<usize>() > CACHED_CALLS {
-            cache.clear();
+        let answer = calls.calls.clone();
+        let mut files = self.kept();
+        files.reads += 1;
+        files.bytes += calls.weight();
+        let read = files.reads;
+        if let Some((_, other)) = files.parsed.insert(path.to_path_buf(), (read, calls)) {
+            files.bytes -= other.weight();
         }
-        cache.insert(path.to_path_buf(), (len, modified, calls.clone()));
-        calls
+        files.make_room(CACHED_BYTES);
+        answer
     }
 
     /// `read` of every file, several at once, answered in the order asked.
@@ -223,6 +262,26 @@ impl Cache {
     }
 }
 
+impl Files {
+    /// Lets the files read longest ago go, a tenth more than needed: the oldest
+    /// are looked for once per round and not once per file.
+    fn make_room(&mut self, limit: usize) {
+        if self.bytes <= limit {
+            return;
+        }
+        let mut oldest: Vec<(u64, PathBuf)> = self.parsed.iter().map(|(path, (read, _))| (*read, path.clone())).collect();
+        oldest.sort_unstable();
+        // The last one read stays, whatever it weighs.
+        oldest.pop();
+        for (_, path) in oldest {
+            if self.bytes <= limit - limit / 10 {
+                return;
+            }
+            self.bytes -= self.parsed.remove(&path).map_or(0, |(_, calls)| calls.weight());
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -230,9 +289,11 @@ mod tests {
     #[test]
     fn the_blocks_of_one_message_count_once() {
         let line = r#"{"type":"assistant","timestamp":"2026-01-01T00:00:00Z","message":{"id":"m","usage":{"input_tokens":3,"output_tokens":-1}}}"#;
-        let calls = parse(&format!("{line}\n{line}\n{{\"usage\": broken\n"));
+        let mut read = Calls::default();
+        [line, line, "{\"usage\": broken"].iter().for_each(|line| read.line(line));
+        let calls = read.calls;
         assert_eq!(calls.len(), 1);
-        assert_eq!(calls[0].tokens, Tokens { input: 3.0, ..Tokens::default() });
+        assert_eq!(calls[0].tokens(), Tokens { input: 3.0, ..Tokens::default() });
         assert_eq!(project_dir_name("/a/b_c.d 😀"), "-a-b-c-d---");
     }
 
@@ -250,8 +311,47 @@ mod tests {
         let found: Vec<PathBuf> = ["b", "gone", "a"].iter().filter_map(|id| finder.find("/work/alpha", id)).collect();
         let paths: Vec<&Path> = found.iter().map(PathBuf::as_path).collect();
         let cache = Cache::default();
-        let read: Vec<f64> = cache.read_all(&paths).iter().map(|calls| calls[0].tokens.input).collect();
+        let read: Vec<f64> = cache.read_all(&paths).iter().map(|calls| calls[0].tokens().input).collect();
         assert_eq!(read, [2.0, 1.0]);
         let _ = fs::remove_dir_all(&home);
+    }
+
+    /// A chat at work writes to its transcript all the time: each count parses what is new.
+    #[test]
+    fn a_file_that_grew_is_read_from_where_it_was_left() {
+        let path = std::env::temp_dir().join(format!("usage-grows-{}.jsonl", std::process::id()));
+        let line = |id: &str, tokens: u32| format!(r#"{{"type":"assistant","timestamp":"2026-01-01T00:00:00Z","message":{{"id":"{id}","usage":{{"input_tokens":{tokens}}}}}}}"#);
+        let inputs = |calls: &[Call]| calls.iter().map(|c| c.input).collect::<Vec<_>>();
+        let cache = Cache::default();
+        fs::write(&path, format!("{}\n", line("a", 1))).unwrap();
+        assert_eq!(inputs(&cache.read(&path)), [1]);
+        // The first line changed under the same size: read again from its start, it would say 7.
+        let half = line("b", 2);
+        let (written, rest) = half.split_at(40);
+        fs::write(&path, format!("{}\n{}\n{written}", line("a", 7), line("a", 1))).unwrap();
+        assert_eq!(inputs(&cache.read(&path)), [1], "a block of a message already counted and half a line");
+        let append = |text: &str| std::io::Write::write_all(&mut fs::OpenOptions::new().append(true).open(&path).unwrap(), text.as_bytes()).unwrap();
+        append(rest);
+        assert_eq!(inputs(&cache.read(&path)), [1, 2], "a whole record with no line end yet");
+        append(&format!("\n{}\n", line("c", 3)));
+        assert_eq!(inputs(&cache.read(&path)), [1, 2, 3]);
+        fs::write(&path, format!("{}\n", line("d", 4))).unwrap();
+        assert_eq!(inputs(&cache.read(&path)), [4], "shorter than what was read: from the start");
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn the_files_read_longest_ago_make_room() {
+        let mut files = Files::default();
+        for read in 1..=20 {
+            let calls = Calls::default();
+            files.bytes += calls.weight();
+            files.parsed.insert(PathBuf::from(format!("{read}")), (read, calls));
+        }
+        files.make_room(10 * 2048);
+        let mut left: Vec<u64> = files.parsed.values().map(|(read, _)| *read).collect();
+        left.sort_unstable();
+        assert_eq!(left, (12..=20).collect::<Vec<_>>());
+        assert_eq!(files.bytes, 9 * 2048);
     }
 }

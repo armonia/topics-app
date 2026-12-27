@@ -11,6 +11,7 @@ mod db;
 pub mod dirs;
 mod events;
 pub mod js;
+mod off_loop;
 mod reply;
 pub mod other_base;
 pub mod reconciler_mode;
@@ -28,6 +29,7 @@ pub use bun::{Bun, BunError, BunReply};
 pub use caller::{Caller, Role};
 pub use db::{Db, DbError, SOLE_WRITER};
 pub use events::Events;
+pub use off_loop::off_the_loop;
 pub use reply::Reply;
 pub use rusqlite;
 /// The path boundary of slice S3: resolve, join, "is this inside that folder".
