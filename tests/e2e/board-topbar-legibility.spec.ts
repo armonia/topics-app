@@ -737,7 +737,6 @@ test.describe("Top bar della kanban — si legge da sola", () => {
     await page.goto("/");
     await openProjectBoard(page);
 
-    const board = page.getByTestId("kanban-board");
     const porta = page.getByTitle("Impostazioni auto-dispatch");
     // PAGE-wide, not `board.`: the settings are a dropdown portalled to <body>
     // (KANBAN-75), so a locator scoped to the board would count zero with the
