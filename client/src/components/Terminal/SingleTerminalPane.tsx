@@ -377,12 +377,15 @@ export function SingleTerminalPane({ sessionId, onStale, isActive = true }: Sing
 
   const [copied, setCopied] = useState(false);
   const isDarkRef = useRef(document.documentElement.classList.contains('dark'));
+  // The ground behind the grid is drawn by React: from the ref alone it kept the old theme's colour.
+  const [isDark, setIsDark] = useState(isDarkRef.current);
 
   // Track dark/light theme
   useEffect(() => {
     const check = () => {
       const dark = document.documentElement.classList.contains('dark');
       isDarkRef.current = dark;
+      setIsDark(dark);
       if (termRef.current) {
         termRef.current.term.options.theme = { ...getTerminalTheme(dark) };
       }
@@ -1388,7 +1391,7 @@ export function SingleTerminalPane({ sessionId, onStale, isActive = true }: Sing
       <div
         className="flex-1 min-h-0 relative overflow-hidden chrome-glass"
         style={{
-          backgroundColor: isDarkRef.current ? DARK_THEME.background : LIGHT_THEME.background,
+          backgroundColor: isDark ? DARK_THEME.background : LIGHT_THEME.background,
           contain: 'layout paint',
         }}
       >
