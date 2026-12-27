@@ -586,7 +586,7 @@ async fn a_child_this_machine_cannot_start_leaves_for_a_node_unless_its_mandate_
     assert_eq!(ask("run a headless browser over a.txt").await.status, 503);
     let road = NodeRoad::of(&w.app).expect("the machines area");
     let caps = json!({ "os": "linux", "tools": ["git", PLAYWRIGHT_BROWSERS_TOOL], "secrets": [] });
-    let said = Reported { capabilities: serde_json::from_value(caps).ok(), ..Reported::default() };
+    let said = topics_server_fleet::machine::store::Reported { capabilities: serde_json::from_value(caps).ok(), ..Default::default() };
     road.store().record_reported("pc-blocked", said).await.expect("reported");
     assert_eq!(ask("run a headless browser over a.txt").await.status, 200);
     assert_eq!(lock(&pc).runs.len(), 3);
