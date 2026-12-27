@@ -40,16 +40,22 @@ impl FakePasskey {
         B64.encode(Sha256::digest(self.key.verifying_key().to_sec1_bytes()))
     }
 
-    /// The line of the root owned `person-passkeys` file.
-    pub fn entry(&self) -> String {
+    /// The line of the root owned `person-passkeys` file: the passkey, its site
+    /// and the exact origin it was registered on.
+    pub fn entry(&self, origin: &str) -> String {
         let der = p256::PublicKey::from(self.key.verifying_key()).to_public_key_der().unwrap();
-        format!("{}:{}:{}", self.credential_id(), B64.encode(der.as_bytes()), self.rp_id)
+        format!("{}:{}:{}:{}", self.credential_id(), B64.encode(der.as_bytes()), self.rp_id, B64.encode(origin))
     }
 
     pub fn sign(&self, challenge: &[u8], origin: &str, flags: u8) -> Assertion {
+        self.sign_client(challenge, origin, flags, "")
+    }
+
+    /// `extra`: more members of `clientDataJSON`, each with its leading comma.
+    pub fn sign_client(&self, challenge: &[u8], origin: &str, flags: u8, extra: &str) -> Assertion {
         let mut auth = Sha256::digest(&self.rp_id).to_vec();
         auth.extend([flags, 0, 0, 0, 1]);
-        let client = format!(r#"{{"type":"webauthn.get","challenge":"{}","origin":"{origin}"}}"#, B64.encode(challenge));
+        let client = format!(r#"{{"type":"webauthn.get","challenge":"{}","origin":"{origin}"{extra}}}"#, B64.encode(challenge));
         let signed = [&auth[..], &Sha256::digest(client.as_bytes())].concat();
         let signature: Signature = self.key.sign(&signed);
         Assertion {

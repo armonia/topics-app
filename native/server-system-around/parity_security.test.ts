@@ -767,7 +767,7 @@ describe("person key, code and passkeys", () => {
         const credential = Buffer.from("cred-1").toString("base64url");
         const spki = (ec.publicKey.export({ format: "der", type: "spki" }) as Buffer).toString("base64url");
         const client = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64url");
-        const good = { credentialId: credential, publicKey: spki, clientDataJSON: client({ type: "webauthn.create", origin: "https://topics.example.test:8443" }) };
+        const good = { credentialId: credential, publicKey: spki, clientDataJSON: client({ type: "webauthn.create", origin: "https://topics.example.test" }) };
         const inputs = [{}, { ...good, publicKey: "!!" }, { ...good, publicKey: "AAAA" }, { ...good, credentialId: "a".repeat(1025) },
           { ...good, publicKey: (ed.export({ format: "der", type: "spki" }) as Buffer).toString("base64url") },
           { ...good, clientDataJSON: client({ type: "webauthn.get", origin: "https://a.test" }) }, { ...good, clientDataJSON: client({ type: "webauthn.create", origin: "nope" }) },

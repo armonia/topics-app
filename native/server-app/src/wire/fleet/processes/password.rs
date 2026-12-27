@@ -21,7 +21,7 @@ use topics_server_attention::api::{topic_subject, AttentionStore};
 use topics_server_core::{dirs, Ctx};
 use topics_server_fleet::api::commands::*;
 #[cfg(unix)]
-use topics_server_system_around::security::passkey::{assertion_is_signed, read_passkeys, Assertion, Passkey};
+use topics_server_system_around::security::passkey::{assertion_is_signed, phone_run_is_on, read_passkeys, Assertion, Passkey};
 
 use super::host::guard;
 #[cfg(unix)]
@@ -70,19 +70,22 @@ fn admin_challenge(nonce: &str, phone: &Phone) -> [u8; 32] {
     Sha256::digest(format!("topics-admin-run\nv1\n{nonce}\n{}\n{}", phone.cwd, phone.command)).into()
 }
 
-/// The passkeys of the person that work on the site the Run came from. A debug
-/// build also takes the file of the tests.
+/// The passkeys of the person registered on the very origin the Run came from,
+/// none while root has not switched the phone on. A debug build also takes the
+/// files of the tests.
 #[cfg(unix)]
 fn passkeys_for(app: &Arc<App>, ctx: &Ctx, headers: &HeaderMap) -> Vec<Passkey> {
     let origin = headers.get("origin").and_then(|v| v.to_str().ok()).unwrap_or_default();
-    let Some(site) = url::Url::parse(origin).ok().and_then(|u| u.host_str().map(str::to_string)) else { return Vec::new() };
     let mut keys = Person::new(app, ctx).keys();
     if cfg!(debug_assertions) {
         if let Some(folder) = std::env::var_os("TOPICS_ADMIN_BENCH_PASSKEYS").map(PathBuf::from) {
             keys = Arc::new(bench_keys(&folder));
         }
     }
-    read_passkeys(&keys).into_iter().filter(|k| k.rp_id == site).collect()
+    if !phone_run_is_on(&keys) {
+        return Vec::new();
+    }
+    read_passkeys(&keys).into_iter().filter(|k| k.origin.as_deref() == Some(origin)).collect()
 }
 
 /// The stand-in of the root owned folder of macOS.
@@ -219,7 +222,7 @@ pub(super) fn prepare(app: &Arc<App>, fleet: &Arc<Fleet>, ctx: &Ctx, headers: &H
         }
         // Away from the computer, with a passkey to sign with: the confirmation
         // itself is the signature, so the Run takes none.
-        let asks_passkey = headers.get(CONFIRM_HEADER).is_some_and(|v| v == "passkey") && !from_server_computer(ctx, headers);
+        let asks_passkey = headers.get(CONFIRM_HEADER).is_some_and(|v| v == "passkey") && !from_this_computer(ctx);
         let passkeys = if asks_passkey { passkeys_for(app, ctx, headers) } else { Vec::new() };
         let phone = (!passkeys.is_empty()).then(|| Phone { cwd: cwd.to_string(), command: command.to_string(), passkeys });
         if phone.is_none() && !person.for_own_setting("POST", target, headers, body) {
@@ -388,6 +391,15 @@ fn from_server_computer(ctx: &Ctx, headers: &HeaderMap) -> bool {
     !ctx.caller.via_tunnel && ctx.caller.is_loopback() && !headers.contains_key("x-forwarded-for") && !headers.contains_key("forwarded")
 }
 
+/// Is the other end of this connection a program of this computer? By the
+/// connection alone: a header says what its sender likes, and a process can dial
+/// this computer's own network address. A tunnel's listener never counts.
+fn from_this_computer(ctx: &Ctx) -> bool {
+    let address = ctx.caller.address.to_canonical();
+    // Only an address of this computer can be bound.
+    !ctx.caller.via_tunnel && (ctx.caller.is_loopback() || std::net::UdpSocket::bind((address, 0)).is_ok())
+}
+
 /// From elsewhere the password travels only encrypted; a page served over http
 /// says so in its `Origin`.
 fn is_encrypted(headers: &HeaderMap) -> bool {
@@ -484,6 +496,24 @@ pub(super) fn confirm(app: &Arc<App>, fleet: &Arc<Fleet>, ctx: &Ctx, headers: &H
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_program_of_this_computer_is_no_phone_whatever_address_it_dials() {
+        let from = |address: std::net::IpAddr, via_tunnel: bool| {
+            let mut ctx = crate::wire::nodes::test_app("from-this-computer").ctx.clone();
+            ctx.caller = topics_server_core::Caller::new(None, address, via_tunnel);
+            from_this_computer(&ctx)
+        };
+        assert!(from([127, 0, 0, 1].into(), false));
+        assert!(!from([203, 0, 113, 9].into(), false), "another computer");
+        assert!(!from([127, 0, 0, 1].into(), true), "the tunnel's door");
+        // Its own address on the network: nothing is sent to learn it.
+        let probe = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
+        if probe.connect("192.0.2.1:9").is_ok() {
+            let own = probe.local_addr().unwrap().ip();
+            assert!(own.is_loopback() || from(own, false), "{own}");
+        }
+    }
 
     #[test]
     fn a_command_wants_admin_only_when_it_names_sudo() {

@@ -38,13 +38,27 @@ let phoneSeconds = 60.0
 let assertionFieldLimit = 4096
 let lateLine = "Not confirmed within 60 seconds: nothing ran.\n"
 let unsignedLine = "The signature does not confirm this command: nothing ran.\n"
+let phoneOffLine = "Confirming from a phone is off on this Mac: nothing ran.\n"
 
-func readAll(_ fd: Int32, _ count: Int, until deadline: Date? = nil) -> [UInt8]? {
+/// A moment on the monotonic clock: setting the wall clock back buys no time.
+/// On macOS it keeps counting while the Mac sleeps.
+struct Deadline {
+    private let end: Double
+    init(in seconds: Double) { end = Deadline.now() + seconds }
+    var left: Double { end - Deadline.now() }
+    private static func now() -> Double {
+        var time = timespec()
+        clock_gettime(CLOCK_MONOTONIC, &time)
+        return Double(time.tv_sec) + Double(time.tv_nsec) / 1e9
+    }
+}
+
+func readAll(_ fd: Int32, _ count: Int, until deadline: Deadline? = nil) -> [UInt8]? {
     var data = [UInt8](repeating: 0, count: count)
     var got = 0
     while got < count {
         if let deadline = deadline {
-            let left = deadline.timeIntervalSinceNow
+            let left = deadline.left
             var watched = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
             // One deadline for the whole request: a byte now and then buys no time.
             if left <= 0 || poll(&watched, 1, Int32(left * 1000) + 1) <= 0 { return nil }
@@ -73,7 +87,7 @@ func send(_ fd: Int32, _ type: Character, _ data: [UInt8] = []) -> Bool {
     return writeAll(fd, header + data)
 }
 
-func readText(_ fd: Int32, limit: Int, until deadline: Date) -> String? {
+func readText(_ fd: Int32, limit: Int, until deadline: Deadline) -> String? {
     var bytes: [UInt8] = []
     while let next = readAll(fd, 1, until: deadline) {
         if next[0] == 0 { return String(bytes: bytes, encoding: .utf8) }
@@ -136,18 +150,18 @@ func windowApproves(_ window: Process, shown: String, client: Int32) -> Bool {
     window.standardInput = input
     do { try window.run() } catch { return false }
     try? input.fileHandleForWriting.write(contentsOf: Data(shown.utf8) + [0])
-    var withdrawn: Date?
+    var withdrawn: Deadline?
     while window.isRunning {
-        if let since = withdrawn {
+        if let grace = withdrawn {
             // A window that does not listen is ended.
-            if since.timeIntervalSinceNow < -2 { window.terminate() }
+            if grace.left < 0 { window.terminate() }
             usleep(50_000)
             continue
         }
         // The server says nothing while it waits: readable means it is gone.
         var watched = pollfd(fd: client, events: Int16(POLLIN), revents: 0)
         if poll(&watched, 1, 50) > 0 {
-            withdrawn = Date()
+            withdrawn = Deadline(in: 2)
             try? input.fileHandleForWriting.close()
         }
     }
@@ -160,7 +174,7 @@ func windowApproves(_ window: Process, shown: String, client: Int32) -> Bool {
 /// The window's side of that pipe: the text to show, then `withdrawn`, once, on
 /// a thread of its own, when the service closes it.
 func windowRequest(_ fd: Int32, withdrawn: @escaping () -> Void) -> String? {
-    guard let shown = readText(fd, limit: commandLimit, until: Date(timeIntervalSinceNow: requestSeconds)) else { return nil }
+    guard let shown = readText(fd, limit: commandLimit, until: Deadline(in: requestSeconds)) else { return nil }
     Thread.detachNewThread {
         _ = readAll(fd, 1)
         withdrawn()
@@ -168,8 +182,10 @@ func windowRequest(_ fd: Int32, withdrawn: @escaping () -> Void) -> String? {
     return shown
 }
 
-/// The passkeys that may confirm from a phone, and how long one is waited for.
+/// Whether a phone may confirm at all, the passkeys that may, and how long one
+/// is waited for. Off unless said.
 struct PhoneRules {
+    var on: () -> Bool = { false }
     var passkeys: () -> [Passkey] = { [] }
     var seconds = phoneSeconds
 }
@@ -177,9 +193,13 @@ struct PhoneRules {
 /// Asks the caller for a signature of this command and verifies it. The nonce
 /// lives in this call alone, so a signature counts once and for nothing else.
 private func phoneApproves(_ client: Int32, cwd: String, command: String, rules: PhoneRules) -> Bool {
+    guard rules.on() else {
+        send(client, "O", Array(phoneOffLine.utf8))
+        return false
+    }
     var random = SystemRandomNumberGenerator()
     let nonce = (0..<challengeLength).map { _ in UInt8.random(in: 0...255, using: &random) }
-    let deadline = Date(timeIntervalSinceNow: rules.seconds)
+    let deadline = Deadline(in: rules.seconds)
     guard send(client, "N", nonce) else { return false }
     var fields: [String] = []
     while fields.count < 4 {
@@ -191,7 +211,7 @@ private func phoneApproves(_ client: Int32, cwd: String, command: String, rules:
         fields.append(field)
     }
     let assertion = Assertion(credentialId: fields[0], authenticatorData: fields[1], clientData: fields[2], signature: fields[3])
-    guard deadline.timeIntervalSinceNow > 0,
+    guard deadline.left > 0,
           assertionIsSigned(assertion, by: rules.passkeys(), challenge: adminChallenge(nonce: nonce, cwd: cwd, command: command))
     else {
         send(client, "O", Array(unsignedLine.utf8))
@@ -215,7 +235,7 @@ func approvedRequest(_ client: Int32, identify: (Int32) -> String?, approve: (St
     var random = SystemRandomNumberGenerator()
     let challenge = (0..<challengeLength).map { _ in UInt8.random(in: 0...255, using: &random) }
     guard send(client, "C", challenge) else { return nil }
-    let deadline = Date(timeIntervalSinceNow: requestSeconds)
+    let deadline = Deadline(in: requestSeconds)
     // Asked again once the challenge came back: whoever wrote it in advance and
     // then became the server, or passed the socket on, is not the same caller.
     guard readAll(client, challengeLength, until: deadline) == challenge, identify(client) == caller,

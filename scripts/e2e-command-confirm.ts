@@ -4,7 +4,9 @@
  * The confirmation from a phone, end to end: Chromium with a virtual
  * authenticator as the phone's passkey, the Rust server without Bun, and the
  * Mac service's own Swift flow (`services/admin-mac/bench.swift`: nothing runs
- * as root) verifying the signature. Not a phone: Face ID itself is tried on one.
+ * as root) verifying the signature. The page comes in by the tunnel's door, as
+ * a paired phone does, with the phone switched on. Not a phone: Face ID itself
+ * is tried on one.
  *
  *   swiftc -parse-as-library services/admin-mac/{request,passkey,caller,bench}.swift -o /tmp/bench
  *   bun run build:client && (cd server-rs && cargo build)
@@ -36,7 +38,10 @@ for (const d of ["home", "data", "topics-home", "anchor"]) mkdirSync(join(root, 
 const passkeys = join(root, "anchor/person-passkeys");
 const socket = join(root, "admin.sock");
 const windows = join(root, "windows");
+const writeSwitch = () => writeFileSync(join(root, "anchor/person-phone-run"), "on\n", { mode: 0o644 });
 const base = `http://localhost:${port}`;
+/** Where the phone reaches the server: the door of the other devices. */
+const phoneBase = `http://localhost:${port + 1}`;
 
 const bench = JSON.parse(process.env.TOPICS_BENCH_CMD ?? '["/tmp/bench"]') as string[];
 const service = spawn(bench[0]!, [...bench.slice(1), "serve", socket, "any", windows, passkeys, "60"], { stdio: "ignore" });
@@ -51,6 +56,7 @@ const server = spawn(join(repo, "server-rs/target/debug/topics-server-rs"), [], 
     APP_DATA_DIR: join(root, "topics-home/app"),
     TOPICS_PUBLIC_DIR: join(repo, "public"),
     PORT: String(port),
+    TOPICS_TUNNEL_HTTP_PORT: String(port + 1),
     SERVER_HOST: "127.0.0.1",
     NO_TLS: "1",
     TOPICS_RUST_SOLO: "1",
@@ -99,6 +105,12 @@ try {
   db.run("PRAGMA busy_timeout = 5000");
   db.run("INSERT INTO messages (id, session_key, role, content, timestamp, sort_order) VALUES (?, ?, 'assistant', ?, ?, 1)",
     ["reply-1", topic.sessionKey, REPLY, new Date().toISOString()]);
+  // The owner's paired phone.
+  const now = Date.now();
+  db.run("INSERT INTO people (id, display_name, created_at, updated_at) VALUES ('me', 'me', ?, ?)", [now, now]);
+  db.run("INSERT INTO installation_owners (person_id, added_at) VALUES ('me', ?)", [now]);
+  db.run("INSERT INTO devices (id, name, token_hash, created_at, last_seen_at, person_id) VALUES ('phone', 'phone', ?, ?, ?, 'me')",
+    [new Bun.CryptoHasher("sha256").update("phone-token").digest("hex"), now, now]);
   db.close();
   await api.put(`${base}/api/app-settings`, { headers: { "X-Topics-Action-Origin": "interface" }, data: { firstRunDoneAt: new Date().toISOString() } });
   await resetPaneStore(api, [topic.id]);
@@ -108,15 +120,14 @@ try {
     viewport: { width: 375, height: 812 }, deviceScaleFactor: 2, hasTouch: true, locale: "it-IT", colorScheme: "dark",
     userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
   });
+  await context.addCookies([{ name: "topics_device", value: "phone-token", url: phoneBase }]);
   const page = await context.newPage();
-  // Every run of the chat looks like it comes from another device than the Mac.
-  await page.route("**/command-runs**", (route) => route.continue({ headers: { ...route.request().headers(), "x-forwarded-for": "100.64.0.9" } }));
   const cdp = await context.newCDPSession(page);
   await cdp.send("WebAuthn.enable");
   const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", {
     options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
   });
-  await page.goto(base);
+  await page.goto(phoneBase);
 
   // The registration the administrator prompt of the Mac would confirm.
   const entry = await page.evaluate(async () => {
@@ -128,13 +139,15 @@ try {
         authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required" },
       },
     })) as PublicKeyCredential;
-    return `${b64(made.rawId)}:${b64((made.response as AuthenticatorAttestationResponse).getPublicKey()!)}:${location.hostname}`;
+    const origin = b64(new TextEncoder().encode(location.origin).buffer as ArrayBuffer);
+    return `${b64(made.rawId)}:${b64((made.response as AuthenticatorAttestationResponse).getPublicKey()!)}:${location.hostname}:${origin}`;
   });
   writeFileSync(passkeys, entry + "\n", { mode: 0o644 });
+  writeSwitch();
 
   await page.waitForTimeout(1500);
   if (!(await block(page).count())) {
-    await page.goto(`${base}/?topic=${topic.id}`);
+    await page.goto(`${phoneBase}/?topic=${topic.id}`);
     await page.waitForTimeout(1500);
   }
   if (!(await block(page).count())) {

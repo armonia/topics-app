@@ -13,15 +13,21 @@ import Foundation
 
 /// Written behind the administrator prompt when a phone is registered
 /// (`native/server-system-around/src/security/passkey.rs`), one
-/// `credentialId:publicKey:rpId` per passkey, commas between them.
+/// `credentialId:publicKey:rpId:origin` per passkey, commas between them; the
+/// origin is base64url.
 let passkeysFile = "/Library/Application Support/Topics/person-passkeys"
 let passkeysLimit = 1 << 16
+/// Confirming from a phone is off until root writes `on` here: the page that
+/// shows the command can be rewritten by the user's processes.
+let phoneSwitchFile = "/Library/Application Support/Topics/person-phone-run"
 
 struct Passkey {
     let credentialId: String
     /// DER (`SubjectPublicKeyInfo`) of a P-256 key.
     let publicKey: [UInt8]
     let rpId: String
+    /// Scheme, host and port it was registered on.
+    let origin: String
 }
 
 /// The four fields of a WebAuthn assertion, base64url as they travel.
@@ -50,18 +56,32 @@ private func ownedAndClosed(_ path: String, directory: Bool, owner: uid_t) -> Bo
     return kind == mode_t(directory ? S_IFDIR : S_IFREG) && found.st_uid == owner && mode_t(found.st_mode) & 0o022 == 0
 }
 
-/// The registered passkeys, or none when the file cannot be trusted: it and its
-/// folder belong to `owner` (root) and no other user writes them.
-func readPasskeys(_ path: String, owner: uid_t) -> [Passkey] {
+/// The text of a file of `owner` (root) in a folder of theirs, neither written
+/// by any other user; `nil` when it cannot be trusted.
+private func readClosed(_ path: String, owner: uid_t) -> String? {
     let folder = (path as NSString).deletingLastPathComponent
     guard ownedAndClosed(folder, directory: true, owner: owner), ownedAndClosed(path, directory: false, owner: owner),
           let data = FileManager.default.contents(atPath: path), data.count <= passkeysLimit,
           let text = String(data: data, encoding: .utf8)
-    else { return [] }
-    return text.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: ",").compactMap { entry in
+    else { return nil }
+    return text.trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
+/// Did root switch confirming from a phone on?
+func phoneIsOn(_ path: String, owner: uid_t) -> Bool {
+    readClosed(path, owner: owner) == "on"
+}
+
+/// The registered passkeys, or none when the file cannot be trusted. An entry
+/// with no origin confirms nothing: register that phone again.
+func readPasskeys(_ path: String, owner: uid_t) -> [Passkey] {
+    guard let text = readClosed(path, owner: owner) else { return [] }
+    return text.split(separator: ",").compactMap { entry in
         let parts = entry.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
-        guard parts.count >= 3, let key = fromBase64url(parts[1]), !parts[2].isEmpty else { return nil }
-        return Passkey(credentialId: parts[0], publicKey: key, rpId: parts[2])
+        guard parts.count == 4, let key = fromBase64url(parts[1]), !parts[2].isEmpty,
+              let origin = fromBase64url(parts[3]).flatMap({ String(bytes: $0, encoding: .utf8) }), !origin.isEmpty
+        else { return nil }
+        return Passkey(credentialId: parts[0], publicKey: key, rpId: parts[2], origin: origin)
     }
 }
 
@@ -74,7 +94,7 @@ func adminChallenge(nonce: [UInt8], cwd: String, command: String) -> [UInt8] {
 }
 
 /// Did one of `passkeys` sign `challenge`, with the person present and verified,
-/// on the site it was registered for?
+/// on the very origin it was registered on and not inside another site's frame?
 func assertionIsSigned(_ assertion: Assertion, by passkeys: [Passkey], challenge: [UInt8]) -> Bool {
     guard let entry = passkeys.first(where: { $0.credentialId == assertion.credentialId }),
           let auth = fromBase64url(assertion.authenticatorData),
@@ -85,7 +105,8 @@ func assertionIsSigned(_ assertion: Assertion, by passkeys: [Passkey], challenge
           let data = (try? JSONSerialization.jsonObject(with: Data(client))) as? [String: Any],
           data["type"] as? String == "webauthn.get",
           data["challenge"] as? String == toBase64url(challenge),
-          let origin = data["origin"] as? String, URL(string: origin)?.host == entry.rpId
+          data["origin"] as? String == entry.origin,
+          data["crossOrigin"] == nil || data["crossOrigin"] as? Bool == false
     else { return false }
     return es256Verifies(publicKey: entry.publicKey, message: auth + sha256(client), signature: signature)
 }

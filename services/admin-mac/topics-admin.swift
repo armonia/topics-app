@@ -75,7 +75,9 @@ func handle(_ client: Int32, requirement: String) {
               client,
               identify: { callerIdentity($0, requirement: requirement) },
               approve: { personApproves(shown: $0, uid: uid, client: client) },
-              rules: PhoneRules(passkeys: { readPasskeys(passkeysFile, owner: 0) }))
+              rules: PhoneRules(
+                  on: { phoneIsOn(phoneSwitchFile, owner: 0) },
+                  passkeys: { readPasskeys(passkeysFile, owner: 0) }))
     else { return }
     let (command, cwd) = (request.command, request.cwd)
 
