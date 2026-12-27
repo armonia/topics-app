@@ -163,7 +163,7 @@ test.describe("the hub's status signals", () => {
     await expect(groups.nth(1)).toHaveAttribute("data-group", "group:Strumenti");
     await expect(groups.nth(1)).toContainText("Indice dei documenti");
     expect(await groups.evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.group))).toEqual(["apps", "group:Strumenti", "group:Consumi", "group:Assistente", "group:Agenti"]);
-    await expect(services.getByTestId("machine-services-read")).toHaveText(/^letto alle \d{2}:\d{2}$/);
+    await expect(services.getByTestId("machine-services-read")).toHaveText(/^aggiornato (ora|\d+[smhg] fa)$/);
     await page.screenshot({ path: testInfo.outputPath("vero-segnali-hub-servizi-scuro.png") });
   });
 
