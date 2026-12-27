@@ -6,4 +6,8 @@ Wherever the bar has free room the search field SHALL take it first, up to what 
 - **GIVEN** the general board in a 1440px window with the sidebar open
 - **THEN** the hint SHALL be whole and every control SHALL be inside the bar
 
+#### Scenario: more projects than the row can hold
+- **GIVEN** the same board with eight projects
+- **THEN** a project filter SHALL open in the row only while the hint is whole, and the others SHALL stay in the menu
+
 > Tests: `tests/e2e/board-review-cures.spec.ts`.
