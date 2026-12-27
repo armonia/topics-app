@@ -29,6 +29,25 @@ export interface LandConflictDeps {
   sendBack(projectId: string, taskId: string, message: string): void;
 }
 
+/**
+ * Closed by someone's decision: a person, or the coordinator writing for them (`agent`). A failed
+ * land never reopens such a card, it says what stayed on the branch (26/12: 3085177d, 44208ce6).
+ * Only the machine's own closes (`system`) and legacy rows are withdrawn.
+ */
+export function closedOnPurpose(task: Pick<Task, "status" | "doneActor">): boolean {
+  return task.status === "done" && (task.doneActor === "human" || task.doneActor === "agent");
+}
+
+/** The line a card that stays closed carries after a failed land. */
+export function stayedClosedLine(task: Pick<Task, "deliveryBranch" | "deliveryCommit">): string {
+  const branch = task.deliveryBranch?.trim();
+  const commit = task.deliveryCommit?.trim().slice(0, 9);
+  const left = branch
+    ? `Sul ramo \`${branch}\` resta fuori da main il lavoro consegnato${commit ? ` (commit \`${commit}\`)` : ""}`
+    : commit ? `Il commit consegnato \`${commit}\` resta fuori da main` : "La consegna resta fuori da main";
+  return `La card resta chiusa (l'ha chiusa una persona o la regia). ${left}: landa a mano dal branch, o riapri tu stesso la card se va rifatta.`;
+}
+
 export function createLandConflicts(deps: LandConflictDeps) {
   const { db, svc, opts } = deps;
   const step = createConflictStep({
@@ -99,7 +118,7 @@ export function createLandConflicts(deps: LandConflictDeps) {
     const nowClosedByHuman = (() => {
       try {
         const fresh = svc.get(taskId, { projectId })?.task;
-        return !!fresh && fresh.status === "done" && fresh.doneActor === "human";
+        return !!fresh && closedOnPurpose(fresh);
       } catch { return closedByHuman; }
     })();
     const conflictOwner = cardOwners(db, taskId, svc.getBoardSettings(projectId).dispatchAutoMerge).conflict;
@@ -114,11 +133,12 @@ export function createLandConflicts(deps: LandConflictDeps) {
       markConflictForPerson(db, taskId, toMerge);
       svc.addComment({ taskId, author: "system", content: `${prConflictLine}Non ho portato niente su main: il conflitto tocca a una persona.` });
     } else if (nowClosedByHuman) {
+      const kept = stayedClosedLine(svc.get(taskId, { projectId })?.task ?? { deliveryBranch: null, deliveryCommit: toMerge });
       svc.addComment({
         taskId, author: "system",
         content: rc
-          ? `Il ramo era indietro di ${rc.behind} commit su main e riportare main dentro il ramo ha fatto conflitto su ${files.length} file: ${fileNames}. Non ho landato niente. La card resta chiusa (l'ha chiusa una persona): landa a mano dal branch, o riapri tu stesso la card se va rifatta.`
-          : `${prConflictLine}La card resta chiusa (l'ha chiusa una persona): landa a mano dal branch, o riapri tu stesso la card se va rifatta.`,
+          ? `Il ramo era indietro di ${rc.behind} commit su main e riportare main dentro il ramo ha fatto conflitto su ${files.length} file: ${fileNames}. Non ho landato niente. ${kept}`
+          : `${prConflictLine}${kept}`,
       });
     } else if (plan?.kind === "refreshed" || plan?.kind === "exhausted") {
       // Not merged: the card waits in review, to be landed again or taken by a person.

@@ -150,8 +150,6 @@ const BOARD_TOOLS_IT: Dict = {
   'board.toolbar.thisProject': 'Questo progetto',
   'board.toolbar.allProjects': 'Tutti i progetti',
   'board.toolbar.dispatchSettings': 'Impostazioni auto-dispatch',
-  'board.toolbar.viewMode.kanban': 'Passa alla vista a lista',
-  'board.toolbar.viewMode.list': 'Passa alla vista kanban',
 
   'board.view.label': 'Vista della board',
   'board.view.grid': 'Kanban',
