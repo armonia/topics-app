@@ -15,6 +15,8 @@ import { groupItems, matchesItem, needsLook, saysJobError, type AutomationItem, 
 import { AUTOMATION_TARGET_EVENT, peekAutomationTarget, settleAutomationTarget } from '../../state/automationTarget';
 import { Button } from '../../ui/primitives/Button';
 import { TextField } from '../../ui/primitives/Field';
+import { LoadingState } from '../../ui/primitives/States';
+import { joinSources } from '../../lib/readState';
 import { Segmented } from '../Shared/Segmented';
 import { Select } from '../Shared/Select';
 import { ActionNotices } from '../Agents/ActionNotices';
@@ -103,7 +105,7 @@ export function AutomationsView({ page }: { page: AgentsPageData }) {
   useAutomationsKeys(ref, { open: openId !== null, close, search: searchRef, clearSearch: () => setQuery('') });
 
   const groups = useMemo(() => groupItems(items.filter((item) => matchesItem(item, filter, query, tr(`auto.system.${item.system}`))), grouping), [items, filter, query, grouping, tr]);
-  const reading = (hubPresent && hub.model === null && !hub.hubDown) || (jobs.jobs === null && !jobs.failing);
+  const { state: read } = joinSources([page.sources.hub, page.sources.jobs]);
   const groupName = (id: string, name: string | null) => name ?? (id.startsWith('area:') ? tr(`auto.area.${id.slice(5)}`) : id.startsWith('system:') ? tr(`auto.system.${id.slice(7)}`) : tr(`ag.group.${id}`));
   // The «No project» heading carries the choice when it is on screen: a bar above it would say the same number twice.
   const pickInGroup = links.byHand && grouping === 'project' && groups.some((group) => group.id === 'none');
@@ -118,7 +120,12 @@ export function AutomationsView({ page }: { page: AgentsPageData }) {
       </div>
       {hub.hubDown && <HubDownBand data={hub} clock={clock} />}
       <ActionNotices page={page} jobError={!making && !saysJobError(items, openId)} />
-      {jobs.failing && <p role="alert" className="m-0 mt-2.5 text-mini text-app-text-secondary" data-testid="sj-failing">{tr('sj.failing')}</p>}
+      {jobs.failing && (
+        <div role="alert" className="mt-2.5 flex min-h-7 items-center gap-1.5 rounded bg-app-hover py-1 pl-2.5 pr-1 text-compact text-app-text-secondary" data-testid="sj-failing">
+          <span className="min-w-0 flex-1">{tr('sj.failing')}</span>
+          <Button variant="ghost" size="compact" className="coarse:min-h-11" testId="sj-read-again" onClick={() => { void jobs.reload(); }}>{tr('common.retry')}</Button>
+        </div>
+      )}
       {making && <div className="mt-4"><JobForm initial={emptyDraft()} id={null} data={jobs} onDone={() => setMaking(false)} /></div>}
       {(items.length > 0 || query !== '') && (
         <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -137,8 +144,9 @@ export function AutomationsView({ page }: { page: AgentsPageData }) {
         </div>
       )}
       {!pickInGroup && <div className="mt-3"><ProjectLinksPanel links={links} query={query} onLinked={linked} /></div>}
-      {reading && <p className="mt-4 text-compact text-app-text-secondary">{tr('auto.reading')}</p>}
-      {!reading && items.length === 0 && !making && <p className="mt-4 text-compact text-app-text-secondary" data-testid="automations-none">{tr('ag.noAutomations')}</p>}
+      {read === 'reading' && <div className="mt-4 rounded border border-app-border bg-surface" data-testid="automations-reading"><LoadingState compact lines={items.length > 0 ? 0 : 3} title={tr('freshness.reading')} /></div>}
+      {/* A source that did not answer has said so above: «no automation» would be a guess. */}
+      {read === 'ok' && items.length === 0 && !making && <p className="mt-4 text-compact text-app-text-secondary" data-testid="automations-none">{tr('ag.noAutomations')}</p>}
       {items.length > 0 && groups.length === 0 && (
         <p className="mt-4 text-compact text-app-text-secondary" data-testid="automations-empty">{query.trim() ? tr('auto.emptyQuery', { q: query.trim() }) : tr('auto.empty')}</p>
       )}
@@ -167,7 +175,7 @@ export function AutomationsView({ page }: { page: AgentsPageData }) {
         );
       })}
       {check && <TopicsCheckRow check={check} />}
-      {hubPresent && <HubState data={hub} clock={clock} />}
+      {hubPresent && <HubState data={hub} />}
       <SourcesFooter data={hub} clock={clock} />
     </div>
   );
