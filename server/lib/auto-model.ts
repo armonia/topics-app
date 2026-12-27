@@ -57,7 +57,7 @@ export function outgrows(facts: TurnFacts, limits: AutoModelThresholds): boolean
 }
 
 function toolNames(row: { blocks: unknown; tool_calls: unknown }): string[] {
-  const list = (column: unknown): Array<Record<string, any>> => {
+  const list = (column: unknown): Array<{ kind?: unknown; name?: unknown; toolCall?: { name?: unknown } } | null> => {
     try {
       const parsed = JSON.parse(decodeCol(column) || "[]");
       return Array.isArray(parsed) ? parsed : [];
