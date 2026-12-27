@@ -3,7 +3,7 @@
 
 use std::borrow::Cow;
 
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 use topics_server_core::js;
 
 use crate::shared::views_util::{get, truthy, utf16_head, utf16_len};
@@ -15,6 +15,10 @@ const TEXT_FIELDS: [&str; 4] = ["output", "content", "result", "text"];
 pub const STRIP_FIELDS: [&str; 3] = ["output", "content", "result"];
 /// Above this many characters a string travels as a preview.
 pub const WIRE_STRING_PREVIEW_CHARS: usize = 512;
+/// How much of another session's answer travels with the page: the row that draws
+/// it shows three lines without a click (CHAT-AGENTMSG-03), and the answer of a
+/// foreground `spawn_agent` opens with up to 300 characters of heading.
+pub const ANSWER_PREVIEW_CHARS: usize = 1024;
 const PREVIEW_MAX_DEPTH: usize = 6;
 
 fn values(v: &Value) -> Box<dyn Iterator<Item = &Value> + '_> {
@@ -178,6 +182,18 @@ fn preview_long_strings(value: &Value, depth: usize, removed: &mut usize) -> Val
     }
 }
 
+/// Does the `result` of this call hold the words of another session, or what
+/// became of a message sent to one (held, not sent)? That is the one output a
+/// closed row draws, so it keeps its beginning on the wire.
+pub fn holds_session_answer(tc: &Value) -> bool {
+    let detail = &tc["detail"];
+    match detail["type"].as_str() {
+        Some("agent_message") => detail.get("via").is_some(),
+        Some("sub_agent") => detail["via"] == "spawn_agent",
+        _ => false,
+    }
+}
+
 /// `tc` without its `movedOutput` mark: the mark is storage, never wire.
 fn without_moved_mark(tc: Cow<'_, Value>) -> Cow<'_, Value> {
     match tc.as_object() {
@@ -193,7 +209,13 @@ pub fn strip_detail_text(tc: &Value) -> Cow<'_, Value> {
     let plan = get(det, "type").and_then(Value::as_str) == Some("plan");
     let mut bytes = 0.0_f64;
     let mut new_det = Map::new();
+    let answers = holds_session_answer(tc);
     for (k, v) in entries(det) {
+        if let Some(s) = v.as_str().filter(|s| answers && k == "result" && !s.is_empty()) {
+            bytes += utf16_len(s).saturating_sub(ANSWER_PREVIEW_CHARS) as f64;
+            new_det.insert(k, utf16_head(s, ANSWER_PREVIEW_CHARS).into());
+            continue;
+        }
         let strip = STRIP_FIELDS.contains(&k.as_str());
         if let Some(s) = v.as_str().filter(|s| strip && !s.is_empty()) {
             bytes += utf16_len(s) as f64;
@@ -238,8 +260,38 @@ pub fn strip_args_text(tc: &Value) -> Cow<'_, Value> {
     Cow::Owned(Value::Object(out))
 }
 
-/// A tool call as `GET /api/history` ships it.
+/// A tool call as `GET /api/history` ships it. A call that writes to another
+/// session is drawn as the message it is, with its first lines and the answer's
+/// in sight: `cutFields` names the texts that travel as their beginning, so the
+/// row offers the rest only on a text that has more to show.
 pub fn lean_tool_call_for_history(tc: &Value) -> Cow<'_, Value> {
+    let lean = lean_call(tc);
+    let message = tc["detail"]["type"] == "agent_message";
+    if !message && !holds_session_answer(tc) {
+        return lean;
+    }
+    let mut cut: Vec<&str> = ["message", "result"].into_iter().filter(|k| tc["detail"].get(*k) != lean["detail"].get(*k)).collect();
+    // The task given to a sub-agent is in its `args` alone.
+    let prompt = tc["args"]["prompt"].as_str().filter(|_| !message);
+    if prompt.is_some_and(|p| utf16_len(p) > WIRE_STRING_PREVIEW_CHARS) {
+        cut.push("prompt");
+    }
+    if cut.is_empty() && prompt.is_none() {
+        return lean;
+    }
+    let mut out = lean.into_owned();
+    if let Some(prompt) = prompt {
+        out["args"] = json!({ "prompt": utf16_head(prompt, WIRE_STRING_PREVIEW_CHARS) });
+    } else if !message {
+        return Cow::Owned(out);
+    }
+    if !cut.is_empty() {
+        out["cutFields"] = cut.into();
+    }
+    Cow::Owned(out)
+}
+
+fn lean_call(tc: &Value) -> Cow<'_, Value> {
     let lean = match strip_detail_text(tc) {
         Cow::Borrowed(same) => strip_args_text(same),
         Cow::Owned(stripped) => Cow::Owned(strip_args_text(&stripped).into_owned()),

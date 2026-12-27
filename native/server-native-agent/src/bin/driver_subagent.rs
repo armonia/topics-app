@@ -183,19 +183,20 @@ async fn call(rig: &Rig, op: &str, a: &Value) -> Value {
                 prompt_snippet: owned(&v["promptSnippet"]),
                 runtime_reason: owned(&v["runtimeReason"]),
                 migrate: v["migrate"] == true,
+                sender: None,
             };
             match subagents.spawn_native_child(&spawn) {
                 Ok((session_key, topic)) => json!({ "sessionKey": session_key, "topic": topic }),
                 Err(e) => json!({ "error": e.message }),
             }
         }
-        "send" => match subagents.send_to_native_child(&row(), s(&a["input"]).unwrap_or_default()).await {
+        "send" => match subagents.send_to_native_child(&row(), s(&a["input"]).unwrap_or_default(), None).await {
             Ok(sent) => json!({ "ok": true, "resumed": sent.resumed }),
             Err(e) => refused(e),
         },
         "move" => {
             let moved = subagents
-                .move_cli_child_to_engine(&row(), s(&a["input"]).unwrap_or_default(), a["parentTopic"].as_object().cloned(), s(&a["parentCwd"]), &|p| known.iter().any(|k| k == p), &|_, _| None)
+                .move_cli_child_to_engine(&row(), s(&a["input"]).unwrap_or_default(), a["parentTopic"].as_object().cloned(), s(&a["parentCwd"]), &|p| known.iter().any(|k| k == p), &|_, _| None, None)
                 .await;
             json!(moved.map(|k| json!({ "sessionKey": k })))
         }
