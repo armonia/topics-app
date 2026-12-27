@@ -79,6 +79,7 @@ fn world(rig: &Rig, patch: &Value) {
             "parkOk" => w.park_ok = v == true,
             "live" => w.live = parse(v),
             "dormant" => w.dormant = v.as_array().into_iter().flatten().map(|r| (owned(&r["id"]).unwrap_or_default(), owned(&r["created_at"]))).collect(),
+            "pointsPerUsd" => w.points_per_usd = v.as_f64(),
             "quota" => w.quota = v.as_array().map(|rows| rows.iter().map(|r| (r["points7d"].as_f64(), r["weighted7d"].as_f64().unwrap_or(0.0))).collect()),
             "topics" => {
                 for t in v.as_array().into_iter().flatten() {

@@ -53,8 +53,11 @@ afterAll(() => {
 // ── Bun's side, with the fakes of `tests/subagent_support` ──────────────────
 
 /** The shared quota reading of Bun's side, replaced: never the machine's own history. */
-async function quotaReading(rows: Array<{ points7d: number | null; weighted7d: number }>): Promise<null> {
-  setProjectQuotaRunnerForTests(async () => ({ quotaHistory: true, projects: rows.map((r) => ({ projectId: null, ...r })) }) as never);
+let quota: { rows: Array<{ points7d: number | null; weighted7d: number }>; pointsPerUsd: number | null } = { rows: [], pointsPerUsd: null };
+async function quotaReading(next: Partial<typeof quota>): Promise<null> {
+  quota = { ...quota, ...next };
+  const { rows, pointsPerUsd } = quota;
+  setProjectQuotaRunnerForTests(async () => ({ quotaHistory: true, projects: rows.map((r) => ({ projectId: null, ...r })), rates: { pointsPerUsd } }) as never);
   await freshProjectQuota(getDatabase());
   return null;
 }
@@ -152,7 +155,8 @@ function bunSide(timings: Timings) {
     world: (a) => {
       for (const [k, v] of Object.entries(a)) {
         if (k === "topics") for (const t of v as Args[]) world.topics[t.sessionKey] = t;
-        else if (k === "quota") return quotaReading(v as never);
+        else if (k === "quota") return quotaReading({ rows: v as never });
+        else if (k === "pointsPerUsd") return quotaReading({ pointsPerUsd: v as never });
         else if (k === "dormant") {
           for (const r of v as Args[]) db().query("INSERT INTO terminal_sessions (id, name, cwd, parent_session_key, status, created_at) VALUES (?, 'x', '/p', 'topic:p', 'dormant', ?)").run(r.id, r.created_at);
         } else (world as Args)[k] = v;
@@ -282,7 +286,7 @@ async function both(steps: Step[], opts: { timings?: Timings; transcripts?: Reco
   };
   for (const [id, lines] of Object.entries(opts.transcripts ?? {})) write(id, lines);
 
-  await quotaReading([]);
+  await quotaReading({ rows: [], pointsPerUsd: null });
   const bun = bunSide(opts.timings ?? {});
   const rust = startDriver({ db, transcripts: rustTranscripts, timings: opts.timings ?? {}, newest });
   const got: { bun: unknown[]; rust: unknown[] } = { bun: [], rust: [] };
@@ -403,6 +407,8 @@ describe("spend", () => {
       ["raise", { owner: "topic:g1" }], ["raise", { owner: "topic:chat" }], ["raise", { owner: "topic:free" }], ...look,
       // A reading that cannot tell keeps the last ratio; so does one with no rows.
       ["world", { quota: [{ points7d: null, weighted7d: 900 }] }], ...look, ["world", { quota: [] }], ...look,
+      // A currency ceiling said in shares of the week, from a week's worth down to under a hundredth.
+      ...[1e-6, 0.004, 0.0333, 0.5, 3, 250].flatMap((pointsPerUsd): Step[] => [["world", { pointsPerUsd }], ...look]),
     ]);
   });
 
