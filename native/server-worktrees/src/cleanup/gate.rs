@@ -367,6 +367,11 @@ impl CleanupGate {
         };
         let Some(trash) = &self.o.trash else { return refuse(NO_TRASH.to_owned()) };
         let bytes = directory_size_bytes(Path::new(&f.path));
+        // Measuring takes seconds. The close of a card comes while people are still at
+        // work, unlike the timed rounds: everything is asked again, processes included.
+        if let Some(why) = (self.o.road == CleanupRoad::CardClose).then(|| self.not_saved(f, false)).flatten() {
+            return refuse(why);
+        }
         let ignored = match self.last_look(f) {
             Ok(ignored) => ignored,
             Err(why) => return refuse(why),

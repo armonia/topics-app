@@ -89,6 +89,8 @@ fn keep_what_is_named(db: &Db, task_id: &str, dir: &Path, attachments: &Path) ->
     let mut rows = db.read_blocking(|c| stored(c, task_id)).map_err(|e| e.to_string())?;
     let mut files = Vec::new();
     files_under(dir, &mut files).map_err(|e| e.to_string())?;
+    // The longest first: `a.png` is also the start of `a.png.bak`, whose name it would rewrite.
+    files.sort_by_key(|file| std::cmp::Reverse(file.as_os_str().len()));
     for file in files {
         let from = spellings(&file);
         let named = rows.iter().any(|r| from.iter().any(|name| r.value.contains(name)));
