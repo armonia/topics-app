@@ -527,8 +527,12 @@ stessa superficie non contano come porte. Un test unitario SHALL elencare le
 chiavi di `AppSettings` e fallire se una chiave non ha una casa dichiarata o ne
 ha due.
 
-NON SHALL esistere un pannello o una finestra Impostazioni, né una riga o una
-pill che ne apra uno, né una sezione «Impostazioni» in nessun posto. Le
+La casa di Aspetto, Colonna e tab, Notifiche e Agenti SHALL essere la tab
+Impostazioni (SETPAGE-01; emendamento del 23/12, che supera il divieto del 03/10:
+quel divieto toglieva una finestra senza indirizzi né ricerca, la tab ha
+entrambi). I livelli del menu utente che mostrano le stesse preferenze restano
+una via breve, SHALL scrivere con gli stessi comandi della pagina e se ne
+vanno col riordino del menu. Le
 preferenze di tutti i giorni (Aspetto, Notifiche, Vista) e i due moduli che
 SONO l'account e le sue macchine (Piano, sotto l'account; Macchine, dentro
 Dispositivi: aggiungere un nodo, MACHINE-02, e le richieste da altri computer)
@@ -734,7 +738,7 @@ col proprio nome:
   Dispositivi;
 - la palette SHALL avere i comandi «Provider e chiavi», «Strumenti MCP»,
   «Calendario», «Piano», «Macchine», «Aspetto», «Notifiche», ognuno verso la
-  sua casa, e NON SHALL avere una pill o un comando «Impostazioni».
+  sua casa, e il comando «Impostazioni», che apre la pagina (SETPAGE-01).
 
 I tre pannelli fuori dal menu SHALL essere disegnati da UN solo ospite
 (`Settings/HomePanelHost`): ancorati all'elemento che li ha chiesti o, senza,
@@ -818,7 +822,7 @@ fuoco SHALL tornare all'ancora.
 - **WHEN** cerco «Provider e chiavi» nella palette e lo scelgo
 - **THEN** il pannello si apre come foglio al centro della finestra
 - **AND** «Strumenti MCP» e «Calendario» aprono i loro pannelli, «Piano», «Macchine», «Aspetto» e «Notifiche» i loro livelli del menu utente
-- **AND** la palette non ha nessuna voce «Impostazioni»
+- **AND** «Impostazioni» apre la pagina delle impostazioni
 
 #### Scenario: la palette con una chat aperta
 - **GIVEN** una chat aperta, col suo chip del modello
