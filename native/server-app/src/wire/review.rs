@@ -2147,13 +2147,15 @@ mod tests {
     async fn the_peak_of_a_round_of_checks_is_kept_and_written() {
         let folder = Folder::new("peaks");
         let app = app(&folder);
+        // Asked and not assumed: the tests of one process share its environment.
+        let file = crate::wire::capacity::peaks::app_data_dir(&app).join("card-memory-peaks.json");
         let (host, peaks) = (host(&app), app.services.get::<Peaks>());
         cp::Processes::record_card_live_tree(&*host, "c1", Some(2048.0));
         assert_eq!(peaks.live_tree_gb("c1"), Some(2.0));
         cp::Processes::record_card_live_tree(&*host, "c1", None);
         cp::Processes::record_card_mem_peak(&*host, "c1", 0.5);
         assert_eq!((peaks.live_tree_gb("c1"), peaks.peak_gb("c1")), (None, Some(0.5)));
-        let written = std::fs::read_to_string(folder.0.join("home/.topics/card-memory-peaks.json")).unwrap();
+        let written = std::fs::read_to_string(file).unwrap();
         assert!(written.contains("\"c1\""), "{written}");
     }
 
