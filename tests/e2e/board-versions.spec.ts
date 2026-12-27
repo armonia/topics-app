@@ -253,6 +253,8 @@ test.describe("Versions", () => {
     const drawer = page.getByTestId("task-detail-drawer");
     await expect(drawer.getByTestId("card-chain-before")).toContainText(STUCK);
     await expect(drawer.getByTestId("task-blocked-by-chip")).toHaveCount(0);
+    // Nor by the queue chip of the header, which names the same blocker by its id.
+    await expect(drawer.getByText(`aspetta ${ids[STUCK]!.slice(0, 8)}`)).toHaveCount(0);
   });
 
   test("a version made only of cards with no area is dated, closed and reopened too", async ({ page, request }) => {

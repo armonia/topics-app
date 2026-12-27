@@ -17,6 +17,7 @@ import { useT } from '../../hooks/useT';
 import type { BoardTask } from '../../lib/board';
 import { CHANNEL_MARKS } from '../../lib/brandIcons';
 import { Menu } from '../Shared/Menu';
+import { ChipButton } from '../../ui/primitives/Chip';
 import { TOOLBAR_CONTROL_H, type BoardFilters } from './constants';
 import { NO_CHANNEL, channelPath, channelTree, countOwners, type ChannelNode } from './cardOrigin';
 import { BOARD_PRESET_STORAGE_KEY, presetFilters, taskMatchesFilters, type BoardPreset } from './taskFilter';
@@ -92,15 +93,15 @@ export function OriginFilterBar({ tasks, doneShown, filters, onChange, personNam
       </div>
 
       {unversioned && (
-        <button type="button" aria-pressed={unversioned.on} data-testid="board-unversioned" title={tr('board.filters.unversionedTitle')}
+        <ChipButton aria-pressed={unversioned.on} data-testid="board-unversioned" title={tr('board.filters.unversionedTitle')}
           onClick={unversioned.onToggle} className={`${chipBase} ${unversioned.on ? chipOn : chipOff}`}
-        ><Target className="h-3 w-3 max-sm:hidden" aria-hidden="true" />{tr('board.filters.unversioned')}<span className="tabular-nums text-app-text-muted">{unversioned.count}</span></button>
+        ><Target className="h-3 w-3 max-sm:hidden" aria-hidden="true" />{tr('board.filters.unversioned')}<span className="tabular-nums text-app-text-muted">{unversioned.count}</span></ChipButton>
       )}
 
       {proposals && (
-        <button type="button" data-testid="board-proposals" title={tr('board.triage.title')} onClick={proposals.onOpen} className={`${chipBase} ${chipOff}`}>
+        <ChipButton data-testid="board-proposals" title={tr('board.triage.title')} onClick={proposals.onOpen} className={`${chipBase} ${chipOff}`}>
           <ListChecks className="h-3 w-3 max-sm:hidden" aria-hidden="true" />{tr('board.triage.title')}<span className="tabular-nums text-app-text-muted">{proposals.count}</span>
-        </button>
+        </ChipButton>
       )}
 
       {/* The owner, channel and in-progress filters live inside «All»: «For you» is one answer, not a set of knobs. */}
