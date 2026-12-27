@@ -4493,6 +4493,8 @@ html.native-frost:not(.dark) .chrome-glass {
   .cm-mergeView.under-chrome-scroll { display: flex; flex-direction: column; }
   .cm-mergeView.under-chrome-scroll::before { flex: none; }
   .cm-mergeView.under-chrome-scroll > .cm-mergeViewEditors { flex: 1 0 auto; }
+  /* The line between two columns that both go under the bar starts below it: at rest it would cut the title. */
+  .rule-below-bar { border-image: linear-gradient(transparent var(--chat-gutter, 0px), var(--border) 0) 1; }
   /* Whatever a row lifts over its neighbours stays below the still head. */
   .under-chrome-headed > .under-chrome-scroll, .under-chrome-column > .under-chrome-scroll { isolation: isolate; }
   .under-chrome-scroll::-webkit-scrollbar-track { margin-top: var(--chat-gutter, 0px); }

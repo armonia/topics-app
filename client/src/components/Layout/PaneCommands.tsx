@@ -18,6 +18,9 @@ import { Button } from '../../ui/primitives/Button';
 import { Menu } from '../Shared/Menu';
 import { TitleCommandsSlot } from './titleCommandsSlot';
 
+/** The project before the name, on a title that also carries the project's tools. */
+const PROJECT_CRUMB = 110;
+
 function useTier(slot: HTMLElement | null, tiers: readonly number[]): number {
   const [tier, setTier] = useState(0);
   const key = tiers.join();
@@ -25,9 +28,16 @@ function useTier(slot: HTMLElement | null, tiers: readonly number[]): number {
     const row = slot?.closest('[data-command-row="title"]');
     if (!row) { setTier(0); return; }
     const steps = key.split(',').map(Number);
-    const read = () => setTier(steps.filter((w) => row.clientWidth >= w).length);
+    // Inside a project the same row holds its tools and its name too: what they
+    // take is not the page's, or its commands would squeeze the title away.
+    const tools = row.querySelector<HTMLElement>('[data-testid="title-project-tools"]');
+    const read = () => {
+      const taken = tools?.offsetWidth ? tools.offsetWidth + PROJECT_CRUMB : 0;
+      setTier(steps.filter((w) => row.clientWidth - taken >= w).length);
+    };
     const ro = new ResizeObserver(read);
     ro.observe(row);
+    if (tools) ro.observe(tools);
     read();
     return () => ro.disconnect();
   }, [slot, key]);

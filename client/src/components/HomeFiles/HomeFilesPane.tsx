@@ -545,7 +545,7 @@ function HomeFiles({ session }: { session: HomeSession }) {
       </PaneCommands>
 
       <div className="flex min-h-0 flex-1">
-        <nav aria-label={tr('homeFiles.places')} className="under-chrome-scroll hidden w-44 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-app-border-light p-2 @2xl/home:flex">
+        <nav aria-label={tr('homeFiles.places')} className="under-chrome-scroll hidden w-44 shrink-0 flex-col gap-0.5 overflow-y-auto rule-below-bar border-r border-app-border-light p-2 @2xl/home:flex">
           {places.map(({ path, label, icon }) => (
             <PlaceRow key={path} icon={icon} label={label} current={here?.path === path} target={target === path} onOpen={() => go(path)} onDragOver={(e) => onDragOver(e, path)} onDrop={(e) => onDrop(e, path)}
               onMenu={own.has(path) ? undefined : (e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, on: { place: path } }); }} />

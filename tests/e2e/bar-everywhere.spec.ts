@@ -179,6 +179,17 @@ test("CHROME-UNDER-04: no room on the bar, one button opens everything and nothi
   }
 });
 
+test("CHROME-UNDER-04: inside a project, with little room, the commands leave the name of the page whole", async ({ page, request }) => {
+  test.info().annotations.push({ type: "spec", description: "CHROME-UNDER-04" });
+  await page.setViewportSize({ width: 834, height: 844 });
+  for (const [name, scene] of Object.entries({ board: SCENES["board of a project"]!, diff: SCENES.diff! })) {
+    await open(page, request, scene);
+    await expect(page.locator('[data-testid="title-page-commands"] button:visible').first()).toBeVisible();
+    const label = page.locator('.pane-chrome-bar [data-testid="pane-tab-label"]:visible').last();
+    await expect.poll(() => label.evaluate((el) => el.clientWidth > 20 && el.scrollWidth <= el.clientWidth + 1), { message: `${name}: its name is not cut` }).toBe(true);
+  }
+});
+
 test("CHROME-UNDER-04: a card dragged to the top of a scrolled column brings the column back up", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "CHROME-UNDER-04" });
   await open(page, request, SCENES["board, columns"]!);
