@@ -53,7 +53,7 @@ export function SubAgentRow({ row, paired = false }: { row: LiveAgentRow; paired
     : state === 'awaiting' ? tr('livework.awaiting')
     : row.preview;
   return (
-    <div data-testid="subagent-row" data-subagent-id={id} data-state={state} data-loader-state={glyph === 'ended' ? undefined : glyph} data-agents={agents || undefined} data-runtime={row.runtime} className={`flex min-w-0 items-center ${paired ? 'pointer-coarse:@lg:@max-3xl:[&_.meter-rail]:hidden pointer-coarse:@lg:@max-3xl:[&_.meter-figures]:min-w-0' : 'col-span-full'}`}>
+    <div data-testid="subagent-row" data-subagent-id={id} data-state={state} data-loader-state={glyph === 'ended' ? undefined : glyph} data-agents={agents || undefined} data-runtime={row.runtime} className={`flex min-w-0 items-center ${paired ? 'pointer-coarse:@lg:@max-4xl:[&_.meter-rail]:hidden pointer-coarse:@lg:@max-4xl:[&_.meter-figures]:min-w-0' : 'col-span-full'}`}>
       <RowButton onClick={open} title={title} aria-label={title} className={LIVE_ROW}>
         {glyph === 'working'
           ? <SparkLoader size={12} activity={loaderActivityForAction(chatAction ?? terminalAction) ?? 'think'} className="flex-shrink-0" />

@@ -387,7 +387,6 @@ export function useSidebarAndLayout(args: UseSidebarAndLayoutArgs): UseSidebarAn
       const moved = width + shift - drag.from;
       if (column) column.style.transform = `translateX(${shift}px)`;
       drag.strip.style.transform = `translateX(${moved}px)`;
-      drag.strip.toggleAttribute('data-held', true);
       const content = document.getElementById('main-content');
       if (content) content.style.paddingLeft = `${drag.pad + moved}px`;
     };
@@ -412,7 +411,6 @@ export function useSidebarAndLayout(args: UseSidebarAndLayoutArgs): UseSidebarAn
           column.style.transform = collapsed ? 'translateX(-100%)' : 'translateX(0)';
         }
         drag.strip.style.transform = '';
-        drag.strip.removeAttribute('data-held');
         const content = document.getElementById('main-content');
         if (content && collapsed === (drag.from === 0)) content.style.paddingLeft = `${drag.pad + (collapsed ? 0 : finalWidth - drag.from)}px`;
       }

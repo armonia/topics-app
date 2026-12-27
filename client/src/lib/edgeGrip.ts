@@ -28,6 +28,16 @@ export function edgeGrip(axis: GripAxis, start: ((e: ReactPointerEvent<HTMLEleme
     onPointerDown: (e: ReactPointerEvent<HTMLElement>) => {
       // Refused on a pointer that is already gone: the drag then lives on the window's events alone.
       try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* not an active pointer */ }
+      // Its mark is lit for as long as it is held.
+      const edge = e.currentTarget;
+      const release = () => {
+        edge.removeAttribute('data-held');
+        window.removeEventListener('pointerup', release);
+        window.removeEventListener('pointercancel', release);
+      };
+      edge.setAttribute('data-held', '');
+      window.addEventListener('pointerup', release);
+      window.addEventListener('pointercancel', release);
       start(e);
     },
     // Not on `pointerdown`: refusing that one leaves the text selection free to start.
