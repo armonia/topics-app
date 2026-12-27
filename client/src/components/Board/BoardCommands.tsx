@@ -22,8 +22,10 @@ const TIERS = [560, 860, 1100, 1360] as const;
 const BRAKE_ROOM = 340;
 /** The board's name and the one button, when only they and the brake are on the bar. */
 const NAME_ROOM = 240;
-/** Past the last step: the search whole, then the two goal buttons. */
-const GOALS_ROOM = 100;
+/** What the room past a step goes to, in this order: the search whole, the two goal buttons, the load and its folders, the projects as filters. */
+const GOALS_ROOM = 60;
+const LOAD_ROOM = 320;
+const PROJECT_MENU = 90;
 /** The search at the start of each step; it takes the room to spare first, up to its whole hint (KANBAN-SEARCH-ROOM-01). */
 const SEARCH_FROM = [0, 144, 144, 200, 208] as const;
 const SEARCH_WHOLE = 248;
@@ -61,15 +63,19 @@ export function BoardCommands({ filters, onFiltersChange, tasks, mode, personNam
     <PaneCommands tiers={TIERS} reserve={braked ? BRAKE_ROOM : 0}>
       {(tier, spare) => {
         const search = <div className="flex w-full" style={tier ? { width: Math.min(SEARCH_WHOLE, SEARCH_FROM[tier]! + spare) } : undefined}><InlineFilters filters={filters} onFiltersChange={onFiltersChange} tasks={tasks} mode={mode} searchOnly /></div>;
+        let left = tier > 2 ? spare - (SEARCH_WHOLE - SEARCH_FROM[tier]!) : 0;
+        const take = (px: number) => { const fits = tier > 3 && left >= px; if (fits) left -= px; return fits; };
+        const goalsOnBar = !!goals && take(GOALS_ROOM);
+        const loadOnBar = take(LOAD_ROOM);
         return (
           <div data-testid="board-toolbar" className="flex items-center gap-1.5 [&>*]:shrink-0">
             {tier > 1 && scope}
             {tier > 0 && search}
-            {tier > 2 && <div className="flex empty:hidden">{project}</div>}
+            {tier > 2 && <div className="flex empty:hidden" style={{ width: PROJECT_MENU + Math.max(0, left) }}>{project}</div>}
             {tier > 0 && origin('preset')}
             {tier > 1 && view(false)}
             {tier > 3 && draw(false)}
-            {tier > 2 && <>{group(false)}{tier > 3 && spare >= GOALS_ROOM && goals}{more(false, tier > 3)}</>}
+            {tier > 2 && <>{group(false)}{goalsOnBar && goals}{loadOnBar && load}{more(false, tier > 3)}</>}
             {(tier > 0 || spare >= NAME_ROOM) && <BrakeChip />}
             <CommandsMenu label={tr('board.sheet.title')} count={sheetFilterCount(filters)} testId="board-filters">
               <div className="flex flex-col gap-4 px-3 pb-3 pt-1">
@@ -84,7 +90,7 @@ export function BoardCommands({ filters, onFiltersChange, tasks, mode, personNam
                   {tier < 4 && draw(true)}
                   {tier < 3 && group(true)}
                 </SheetSection>
-                <SheetSection title={tr('board.sheet.more')}>{load}{tier < 3 && more(true, true)}{tier < 1 && gear(true)}</SheetSection>
+                <SheetSection title={tr('board.sheet.more')}>{!loadOnBar && load}{tier < 3 && more(true, true)}{tier < 1 && gear(true)}</SheetSection>
               </div>
             </CommandsMenu>
             {tier > 0 && gear(false)}
