@@ -1,3 +1,4 @@
+/** @covers TOUCH-EDGE-01 */
 import { describe, expect, test } from 'bun:test';
 import { GRIP_REACH_PX, gripBand, gripVerdict } from './edgeGrip';
 import { columnDragAt, SIDEBAR_MAX_W, SIDEBAR_MIN_W } from './columnDrag';

@@ -15,16 +15,18 @@
 /** The status bar of an iPad since iPadOS 26. */
 const STATUS_BAR_PX = 32;
 /** The shortest status bar an iPad has had: 20, on the ones with a Home button. */
-const SHORTEST_BAR_PX = 20;
+const MIN_BAR_PX = 20;
 
 /** What the page has to keep clear at the top, or null to leave the system's own answer. */
 export function statusBarInset({ tablet, standalone, inset }: { tablet: boolean; standalone: boolean; inset: number }): number | null {
-  return tablet && standalone && inset > 0 && inset < SHORTEST_BAR_PX ? STATUS_BAR_PX : null;
+  return tablet && standalone && inset > 0 && inset < MIN_BAR_PX ? STATUS_BAR_PX : null;
 }
 
+/** The system's own answer, without what this module wrote over it. */
 function readInset(): number {
+  document.documentElement.style.removeProperty('--sat');
   const probe = document.createElement('div');
-  probe.style.cssText = 'position:fixed;visibility:hidden;padding-top:env(safe-area-inset-top, 0px)';
+  probe.style.cssText = 'position:fixed;visibility:hidden;padding-top:var(--sat, 0px)';
   document.body.append(probe);
   const inset = parseFloat(getComputedStyle(probe).paddingTop) || 0;
   probe.remove();
@@ -39,8 +41,7 @@ export function watchStatusBar(): void {
   if (!tablet || !standalone) return;
   const apply = () => {
     const px = statusBarInset({ tablet, standalone, inset: readInset() });
-    if (px === null) document.documentElement.style.removeProperty('--sat');
-    else document.documentElement.style.setProperty('--sat', `${px}px`);
+    if (px !== null) document.documentElement.style.setProperty('--sat', `${px}px`);
   };
   apply();
   // The insets of a turned iPad arrive with its new size.

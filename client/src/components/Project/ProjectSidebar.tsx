@@ -1262,9 +1262,7 @@ export function ProjectSidebar({
         a deliberate gesture; now that closing its last island closes it too,
         it would throw away the island the person just closed. Never opened,
         it is never mounted (KeptSection). */}
-    {over && !effectiveCollapsed && (
-      <div data-testid="project-sidebar-scrim" className="absolute inset-0 z-30 bg-black/50 modal-backdrop-enter" onClick={toggleColumn} aria-hidden="true" />
-    )}
+    {over && !effectiveCollapsed && <div data-testid="project-sidebar-scrim" className="absolute inset-0 z-30 bg-black/50 modal-backdrop-enter" onClick={toggleColumn} aria-hidden="true" />}
     <KeptSection open={!effectiveCollapsed}>
     <div
       data-testid="project-sidebar"
@@ -1308,9 +1306,7 @@ export function ProjectSidebar({
         onDoubleClick={resetWidth}
         title={tr('project.sidebar.resize')}
         className="absolute top-10 md:top-8.5 bottom-0 right-0 w-2 z-20 cursor-col-resize"
-      >
-        <EdgeGripMark axis="x" />
-      </div>
+      ><EdgeGripMark axis="x" /></div>
       {/* Header — height matches the pane tab bar (h-10) */}
       {/* LA STESSA CARD DELLA BARRA CHIUSA — vedi ProjectCard. E la STESSA RIGA
           della barra delle tab che le sta accanto, quindi ne segue la geometria

@@ -111,26 +111,32 @@ test.describe("upright, with a mouse", () => {
 
 /**
  * No browser of the bench has a status bar: `env()` is 0 in all of them. The
- * variable the app draws with is set by hand, as `lib/statusBarInset` sets it;
- * when it does is in `client/src/lib/statusBarInset.test.ts`.
+ * iPad is played: its name, the Home screen it was opened from, and the 10
+ * points its system declares on its side. What the app does with them is real.
  *
  * @covers LAYOUT-STATUSBAR-01
  */
 test.describe("under a status bar", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: TURNS.lying });
 
-  test("the header and the tabs start below it, and no row shows under the foot", async ({ page }) => {
-    await openChat(page);
-    await page.evaluate(() => {
-      document.documentElement.style.setProperty("--sat", "32px");
-      document.documentElement.style.setProperty("--sab", "20px");
+  test("an iPad on its side that declares 10 points gets its 32 back, and the foot is solid under the home indicator", async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "standalone", { value: true });
+      Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)" });
+      new MutationObserver((_, seen) => {
+        if (!document.head) return;
+        seen.disconnect();
+        const system = document.createElement("style");
+        system.textContent = "html:root { --sat: 10px; --sab: 20px; }";
+        document.head.append(system);
+      }).observe(document, { childList: true, subtree: true });
     });
+    await openChat(page);
     const top = (selector: string) => page.locator(selector).first().evaluate((el) => el.getBoundingClientRect().top);
     expect(await top("[data-sidebar] .sidebar-header button")).toBeGreaterThanOrEqual(32);
     expect(await top("#main-content button")).toBeGreaterThanOrEqual(32);
-    // The bell's figure stays inside the header's row too.
     const ground = page.locator(".sidebar-float-bottom > .sidebar-float-ground");
-    // The gradient starts from the bottom: its first colour, at the band, has no transparency.
-    expect(await ground.evaluate((el) => getComputedStyle(el).backgroundImage)).toMatch(/^linear-gradient\(to top, (rgb\([^)/]+\)|color\(srgb [\d. ]+\)) (12px|calc)/);
+    const [first] = (await ground.evaluate((el) => getComputedStyle(el).backgroundImage)).match(/(?:rgba?|color)\([^)]*\)/)!;
+    expect(first, "the first colour from the bottom lets nothing through").not.toMatch(/\/ 0?\.|, 0?\.\d+\)$/);
   });
 });

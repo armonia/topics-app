@@ -1,3 +1,4 @@
+/** @covers LAYOUT-STATUSBAR-01 */
 import { describe, expect, test } from 'bun:test';
 import { statusBarInset } from './statusBarInset';
 
