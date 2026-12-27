@@ -63,6 +63,7 @@ fn config(over: &Value) -> HeavySlotConfig {
         warmup_ms: n("warmupMs", d.warmup_ms),
         critical_mem_gb: n("criticalMemGB", d.critical_mem_gb),
         cpu_ceiling_pct: n("cpuCeilingPct", d.cpu_ceiling_pct),
+        load_ceiling_per_core: n("loadCeilingPerCore", d.load_ceiling_per_core),
         lease_ttl_ms: n("leaseTtlMs", d.lease_ttl_ms),
         max_run_ms: n("maxRunMs", d.max_run_ms),
         waiter_ttl_ms: n("waiterTtlMs", d.waiter_ttl_ms),

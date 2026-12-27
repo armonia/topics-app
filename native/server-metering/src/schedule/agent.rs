@@ -299,7 +299,13 @@ impl AgentAction {
 
     fn step(&self, store: &dyn Store, pump: &Pump) -> Result<(), Fail> {
         let session = pump.session_key.as_str();
-        let found = read(store, |db| Ok((store::job(db, &pump.job_id)?, store::run_row(db, &pump.run_id)?)))?;
+        let mut found = read(store, |db| Ok((store::job(db, &pump.job_id)?, store::run_row(db, &pump.run_id)?)))?;
+        // A retry sends what the round started with, not what the job says now.
+        if let (Some(job), Some(run)) = (found.0.as_mut(), found.1.as_ref()) {
+            if let Some(action) = run.action_json.as_deref().and_then(|text| serde_json::from_str(text).ok()) {
+                job.action = action;
+            }
+        }
         let (Some(job), Some(run)) = found else { return Ok(()) };
         if job.kind() != "agent" {
             return Ok(());
@@ -376,9 +382,14 @@ impl Executor for AgentAction {
 
     fn start(&self, db: &Connection, job: &Job, run: &RunRow, _now: i64) -> Result<StartResult, Fail> {
         let kept = if job.action["chatMode"] == "keep" { Self::last_chat(db, &job.id)? } else { None };
-        let session = match kept {
+        // A kept chat may be looser than the judgement a rewrite got: that turn opens one of its own.
+        let session = match kept.filter(|session| !self.door.runtime.too_loose(db, &job.id, session)) {
             Some(session) => session,
-            None => self.door.runtime.create_chat(&job.name, job.project_id.as_deref(), job.action["agentId"].as_str().filter(|a| !a.is_empty()))?,
+            None => {
+                let session = self.door.runtime.create_chat(&job.name, job.project_id.as_deref(), job.action["agentId"].as_str().filter(|a| !a.is_empty()))?;
+                self.door.runtime.pin_chat(db, &job.id, &session)?;
+                session
+            }
         };
         lock(&self.queue).push_back(Pump { session_key: session.clone(), run_id: run.id.clone(), job_id: job.id.clone() });
         Ok(StartResult { ok: false, task_id: None, process_ref: Some(session) })

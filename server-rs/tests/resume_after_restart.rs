@@ -11,6 +11,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -217,4 +218,27 @@ fn a_cli_turn_is_adopted_after_a_graceful_restart() {
 #[test]
 fn a_cli_turn_is_adopted_after_a_kill() {
     a_cli_turn_is_followed_again("cli-kill", "-KILL");
+}
+
+/// A session whose turn is over is nobody's after the restart: left in the broker
+/// it is one orphan process per chat.
+#[test]
+fn an_idle_cli_session_is_ended_after_a_restart() {
+    let mut server = Server::new("cli-idle", true);
+    let (gate, _) = fake_cli(&server.root);
+    std::fs::write(gate, "").unwrap();
+    server.start();
+    let (_, session) = server.chat("claude-code");
+    let open = server.send_until(&session, "second-half");
+    server.rows_when(&session, |rows| rows.iter().any(|r| r.role == "assistant" && !r.partial));
+    drop(open);
+    let cli = server.root.join("home/.local/bin/claude");
+    let running = || Command::new("pgrep").arg("-f").arg(&cli).stdout(Stdio::null()).status().unwrap().success();
+    assert!(running(), "the CLI should outlive its turn\n{}", server.log());
+    server.restart("-TERM");
+    let deadline = Instant::now() + WAIT;
+    while running() {
+        assert!(Instant::now() < deadline, "the idle session was left running:\n{}", server.log());
+        std::thread::sleep(Duration::from_millis(200));
+    }
 }
