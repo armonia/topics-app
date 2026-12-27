@@ -21,6 +21,9 @@ export interface SelfState {
   /** Everybody the server is willing to show me, me included. */
   directory: PersonWithProfile[];
   ready: boolean;
+  /** Why the read failed, or null: a failure is not «nobody». */
+  error: string | null;
+  /** Reads again from «not yet». */
   reload: () => void;
   /** Puts a freshly returned record back in place, without a round trip. */
   update: (p: PersonWithProfile) => void;
@@ -29,13 +32,14 @@ export interface SelfState {
 export function useSelf(): SelfState {
   const [directory, setDirectory] = useState<PersonWithProfile[]>([]);
   const [ready, setReady] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [round, setRound] = useState(0);
 
   useEffect(() => {
     let canceled = false;
     peopleApi.list().then(
       ({ people }) => { if (!canceled) { setDirectory(people); setReady(true); } },
-      () => { if (!canceled) { setDirectory([]); setReady(true); } },
+      (e: unknown) => { if (!canceled) { setDirectory([]); setError(e instanceof Error ? e.message : String(e)); setReady(true); } },
     );
     return () => { canceled = true; };
   }, [round]);
@@ -48,7 +52,8 @@ export function useSelf(): SelfState {
     me: directory.find((p) => p.isMe) ?? null,
     directory,
     ready,
-    reload: useCallback(() => setRound((n) => n + 1), []),
+    error,
+    reload: useCallback(() => { setReady(false); setError(null); setRound((n) => n + 1); }, []),
     update,
   };
 }
