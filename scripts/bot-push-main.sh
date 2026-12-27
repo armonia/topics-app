@@ -42,10 +42,10 @@
 # The merge commit title carries no skip-ci marker (it would skip the group's CI), the
 # `chore(release):` prefix still stops the release gate loop. Timeout: the PR stays queued,
 # exit 4, and the next tick finds it and keeps waiting (never a second PR). A PR with no
-# `verdict` check, or in the queue with no merge_group run, after BOT_PUSH_GUARD_MIN (15)
-# is taken out of the queue and closed (exit 4): the bump never parks the queue. PR closed
-# without merging: branch deleted, exit 4, the next tick starts over. Unreadable queue: still
-# exit 1.
+# `verdict` check, or awaiting checks in the queue with no merge_group run, after
+# BOT_PUSH_GUARD_MIN (15; time spent waiting its turn does not count) is taken out of the
+# queue and closed (exit 4): the bump never parks the queue. PR closed without merging:
+# branch deleted, exit 4, the next tick starts over. Unreadable queue: still exit 1.
 #
 # A RED PR (card ead35dda). On 25/12/2026 the bump PR #5643 stayed open for hours on a
 # download that timed out: out of the queue, nobody re-ran it, and every tick waited 120
@@ -113,6 +113,20 @@ publish() {
   push git push "git@$host:${GITHUB_REPOSITORY}.git" "$spec"
 }
 
+# Prints the state of the PR's merge queue entry (QUEUED = waiting its turn,
+# AWAITING_CHECKS = its group is formed and waiting for CI), NONE when the PR is not
+# in the queue, and fails when the answer cannot be read. GraphQL because
+# `gh pr view --json` knows no merge queue field.
+queue_entry_state() {
+  local s
+  s="$(gh api graphql \
+    -f owner="${GITHUB_REPOSITORY%%/*}" -f name="${GITHUB_REPOSITORY#*/}" -F number="$1" \
+    -f query='query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){isInMergeQueue mergeQueueEntry{state}}}}' \
+    --jq '.data.repository.pullRequest | if .isInMergeQueue == true then .mergeQueueEntry.state elif .isInMergeQueue == false then "NONE" else empty end')" || return 1
+  case "$s" in ''|null) return 1 ;; esac
+  echo "$s"
+}
+
 # Takes the bot PR out of the queue, closes it and drops its branch: the caller exits 4.
 abort_pr() {
   local pr="$1" branch="$2" id
@@ -129,11 +143,12 @@ abort_pr() {
 # required check `verdict` never appears and the queue would wait for it for ever, or a
 # group nobody builds would block every card for the 180 minutes of check_response_timeout).
 # So within BOT_PUSH_GUARD_MIN (15) the PR commit must have a pull_request workflow run (any
-# status: `verdict` is the LAST job of ci.yml and appears only when the CI ends, 20-40 min later), and once in the queue
-# its group must show a merge_group run: otherwise the PR is taken out, closed, exit 4.
+# status: `verdict` is the LAST job of ci.yml and appears only when the CI ends, 20-40 min later),
+# and once its queue entry is AWAITING_CHECKS its group must show a merge_group run within the
+# same window: otherwise the PR is taken out, closed, exit 4.
 enqueue_and_wait() {
   local subject branch pr state sha deadline now head sha_head="" seen_verdict=0 queued_at="" guard_s start
-  local run_id attempt conclusion reran=""
+  local run_id attempt conclusion reran="" entry ci_runs
   guard_s=$(( ${BOT_PUSH_GUARD_MIN:-15} * 60 ))
   subject="$(git log -1 --format=%s)"
   subject="${subject% \[skip ci\]}"
@@ -178,8 +193,11 @@ enqueue_and_wait() {
     esac
     now="$(date +%s)"
     if [ "$seen_verdict" = 0 ]; then
-      sha_head="$(gh pr view "$pr" --json headRefOid --jq .headRefOid 2>/dev/null || true)"
-      if [ -n "$sha_head" ] && [ "$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs?head_sha=$sha_head&event=pull_request" --jq "[.workflow_runs[] | select(.head_sha == \"$sha_head\" and .event == \"pull_request\")] | length" 2>/dev/null || echo 0)" -gt 0 ]; then
+      if ! sha_head="$(gh pr view "$pr" --json headRefOid --jq .headRefOid)" || [ -z "$sha_head" ]; then
+        echo "::warning::$what PR #$pr: its head commit cannot be read, guard skipped on this poll."
+      elif ! ci_runs="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs?head_sha=$sha_head&event=pull_request" --jq "[.workflow_runs[] | select(.head_sha == \"$sha_head\" and .event == \"pull_request\")] | length")"; then
+        echo "::warning::$what PR #$pr: the CI runs of its commit cannot be read (error above), guard skipped on this poll."
+      elif [ "$ci_runs" -gt 0 ]; then
         seen_verdict=1
       elif [ "$now" -ge $(( start + guard_s )) ]; then
         abort_pr "$pr" "$branch" "no CI run on the PR commit after ${BOT_PUSH_GUARD_MIN:-15} min (the token's events start no CI?)."
@@ -206,14 +224,22 @@ enqueue_and_wait() {
             echo "::warning::$what PR #$pr: CI is red ($conclusion), failed jobs re-run once."
           fi ;;
       esac
-      if [ "$(gh pr view "$pr" --json isInMergeQueue --jq .isInMergeQueue 2>/dev/null || echo false)" = "true" ]; then
+      # The clock runs only while the entry awaits checks: a PR waiting its turn
+      # (QUEUED) has no group yet, so no merge_group run is expected from it.
+      # A read that fails judges nothing on this poll and is logged.
+      if ! entry="$(queue_entry_state "$pr")"; then
+        echo "::warning::$what PR #$pr: its merge queue entry cannot be read (error above), guard skipped on this poll."
+      elif [ "$entry" != "AWAITING_CHECKS" ]; then
+        [ "$queued_at" != "built" ] && queued_at=""
+      else
         [ -z "$queued_at" ] && queued_at="$now"
-        head="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs?event=merge_group&per_page=100" \
-          --jq "[.workflow_runs[] | select(.head_branch | startswith(\"gh-readonly-queue/main/pr-$pr-\"))] | length" 2>/dev/null || echo 0)"
-        if [ "${head:-0}" -gt 0 ]; then
+        if ! head="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs?event=merge_group&per_page=100" \
+          --jq "[.workflow_runs[] | select(.head_branch | startswith(\"gh-readonly-queue/main/pr-$pr-\"))] | length")"; then
+          echo "::warning::$what PR #$pr: the merge_group runs cannot be read (error above), guard skipped on this poll."
+        elif [ "$head" -gt 0 ]; then
           queued_at="built"
         elif [ "$queued_at" != "built" ] && [ "$now" -ge $(( queued_at + guard_s )) ]; then
-          abort_pr "$pr" "$branch" "in the queue for ${BOT_PUSH_GUARD_MIN:-15} min and its group has no merge_group run: it would block every card."
+          abort_pr "$pr" "$branch" "awaiting checks for ${BOT_PUSH_GUARD_MIN:-15} min and its group has no merge_group run: it would block every card."
           return 4
         fi
       fi

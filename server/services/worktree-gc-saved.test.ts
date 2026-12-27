@@ -3,7 +3,7 @@
  * real git with a remote: the folder that has nothing to lose goes, and each single thing it could
  * lose, or each read that fails, keeps it. Then the four timed roads, asked for real.
  *
- * @covers WORKTREE-09
+ * @covers WORKTREE-09, WORKTREE-22
  */
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -16,7 +16,11 @@ import { slackMs } from "../../tests/helpers/time-slack";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 import type { WorktreeGcMode } from "../../shared/worktree-settings";
 import type { AppContext, Worktree } from "../types";
+import { cardEvidenceDir, onTaskClosed } from "./card-close";
 import { announceCleanup } from "./cleanup-announce";
+import { probeResumeGit, resolveCarriedWorktree } from "./task-dispatcher-carryover";
+import { freshDb, PID, svc } from "./tasks-test-db";
+import { reviveAgentWorktree } from "./worktree-for-agent";
 import { createCleanupGate, type CleanupRoad } from "./cleanup-gate";
 import { hasTrash, moveToTrashDir } from "../lib/trash";
 import { cleanupMode, recordServerEnvMode, worktreeGcModeLoosens } from "./worktree-gc-mode";
@@ -88,6 +92,20 @@ const failing = (wrong: (args: string[]) => boolean): GitRunner => async (cwd, a
 describe("saved in full", () => {
   test("every commit on the remote, nothing of its own, nobody inside: it may go", async () => {
     expect(await ask()).toBeNull();
+  });
+
+  // The remote deletes the branch after a squash merge and still holds its tip under the pull request's ref.
+  test("a deleted branch whose tip the remote keeps in refs/pull/7/head: it may go", async () => {
+    const origin = join(root, "origin.git");
+    expect(git(origin, "update-ref", "refs/pull/7/head", "refs/heads/topics/own").code).toBe(0);
+    expect(git(origin, "update-ref", "-d", "refs/heads/topics/own").code).toBe(0);
+    expect(await ask()).toBeNull();
+  });
+
+  test("a commit made after the pull request's tip is still only here: it stays", async () => {
+    expect(git(join(root, "origin.git"), "update-ref", "refs/pull/7/head", "refs/heads/topics/own").code).toBe(0);
+    commit(wt, "local");
+    expect(await ask()).toContain("commit non pubblicati: 1");
   });
 
   test("installed dependencies do not hold it, at any depth", async () => {
@@ -477,5 +495,209 @@ describe("the timed roads in saved mode", () => {
     expect(boot).toContain("announceCleanup(paths, { dir: sweepReportDir()");
     expect(boot).toContain("mode: () => cleanupMode(sweepReportDir()).mode,");
     expect(boot).toContain("recordServerEnvMode(sweepReportDir())");
+  });
+});
+
+/**
+ * A card closes and its folders go, asked through the doors a person uses: the task service marks it done
+ * or archives it, and the runner the server boots is the one listening. No timed round anywhere.
+ */
+describe("a card closes", () => {
+  let tasks: ReturnType<typeof svc>, cardId: string;
+  const children: Array<{ kill: () => void; exited: Promise<number> }> = [];
+  const savedData = process.env.APP_DATA_DIR;
+
+  beforeEach(() => {
+    process.env.APP_DATA_DIR = join(root, "data");
+    writeFileSync(join(wt, "work.txt"), "work\n");
+    git(wt, "add", "-A");
+    commit(wt, "work");
+    expect(git(wt, "push", "-q", "origin", "topics/own").code).toBe(0);
+    db.close();
+    db = freshDb();
+    for (const column of ["worktree_id TEXT", "archived INTEGER DEFAULT 0", "session_key TEXT"]) db.run(`ALTER TABLE topics ADD COLUMN ${column}`);
+    db.run("CREATE TABLE worktrees (id TEXT PRIMARY KEY, abs_path TEXT, branch_name TEXT, mode TEXT, archived_checkout_ref TEXT)");
+    db.run("CREATE TABLE subagents (id TEXT, cwd TEXT, state TEXT, session_key TEXT, ended_at TEXT)");
+    db.run("CREATE TABLE IF NOT EXISTS retirements (kind TEXT, ref_id TEXT, reason TEXT)");
+    db.run("CREATE TABLE IF NOT EXISTS messages (session_key TEXT, timestamp TEXT)");
+    db.run("INSERT INTO worktrees VALUES ('wt-1', ?, 'topics/own', 'branch', NULL)", [wt]);
+    db.run("INSERT INTO topics (id, worktree_id, session_key) VALUES ('chat', 'wt-1', 'k')");
+    tasks = svc(db);
+    cardId = tasks.create({ projectId: PID, text: "x", status: "todo", createdBy: "human" }).id;
+    db.run("UPDATE tasks SET assigned_topic_id = 'chat' WHERE id = ?", [cardId]);
+    db.run("INSERT INTO task_attempts (id, task_id, idx, topic_id, worktree_id, branch, state, created_at) VALUES ('a', ?, 1, 'chat', 'wt-1', 'topics/own', 'done', '2026-01-01')", [cardId]);
+  });
+  afterEach(async () => {
+    for (const child of children.splice(0)) { child.kill(); await child.exited; }
+    if (savedData === undefined) delete process.env.APP_DATA_DIR; else process.env.APP_DATA_DIR = savedData;
+  });
+
+  /** The runner as the boot builds it, with the real reading of processes, listening for closed cards. */
+  function listen(over: Partial<WorktreeGcDeps> = {}, queued?: { meanwhile: () => void; answers: boolean[] }): void {
+    const rows = new Map([["wt-1", {
+      id: "wt-1", projectId: "p", absPath: wt, branchName: "topics/own", mode: "branch", name: "wt", status: "ready", baseRef: "main",
+      isPushed: false, branchRenamed: false, createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z", errorMessage: null,
+    } as unknown as Worktree]]);
+    const store = { get: (id: string) => rows.get(id) ?? null, delete: (id: string) => rows.delete(id), list: () => [...rows.values()], listNamesForProject: () => new Set<string>() } as unknown as WorktreeStore;
+    const projectStore = { get: () => ({ path: repo, id: "p", name: "proj", slug: "proj" }) } as unknown as ProjectStore;
+    const manager = createWorktreeManager({ broadcastToAll: () => {} } as unknown as AppContext, { projectStore, worktreeStore: store }, {});
+    const runner = createWorktreeGcRunner({
+      db, worktreeStore: store as unknown as WorktreeGcDeps["worktreeStore"], projectStore: { get: () => ({ path: repo }) },
+      // `queued`: what happens between the closer's first checks and the removal's turn in the manager's queue.
+      worktreeManager: !queued ? manager : { ...manager, delete: async (id, opts) => {
+        queued.meanwhile();
+        const gone = await manager.delete(id, opts);
+        queued.answers.push(gone);
+        return gone;
+      } },
+      getTopicBySessionKey: () => null, resolveTopicCwd: () => null, svc: tasks, broadcast: () => {}, isInFlight: () => false,
+      worktreeOfTask: () => null, deliveryIsOnMain: async () => null, previewList: () => [], previewTeardown: async () => {},
+      liveCwds: () => [], reportDir: reports, trash: fakeTrash,
+      settings: () => ({ abandonDays: 7, gcForeign: "off", maxPerProject: 50, savedOnly: true }),
+      ...over,
+    });
+    onTaskClosed(db, runner.closeCard);
+  }
+
+  /** The card's evidence: one screenshot attached to the thread and one loose frame. */
+  function evidence(): { dir: string; shot: string } {
+    const dir = cardEvidenceDir(cardId);
+    mkdirSync(dir, { recursive: true });
+    const shot = join(dir, "after.png");
+    writeFileSync(shot, "png");
+    writeFileSync(join(dir, "frame.png"), "png");
+    tasks.addComment({ taskId: cardId, author: "claude", content: "after", media: [shot] });
+    return { dir, shot };
+  }
+
+  const close = (): void => { tasks.update({ taskId: cardId, actor: "human", by: "user", patch: { status: "done" } }); };
+  const thread = (): string => (db.query("SELECT content FROM task_comments WHERE task_id = ?").all(cardId) as { content: string }[]).map((c) => c.content).join("\n");
+  const attached = (): string => JSON.parse((db.query("SELECT media FROM task_comments WHERE task_id = ? AND media IS NOT NULL").get(cardId) as { media: string }).media)[0] as string;
+
+  async function until(what: () => boolean): Promise<void> {
+    const end = Date.now() + slackMs(60_000);
+    while (!what()) {
+      if (Date.now() > end) throw new Error(`not within a minute; thread: ${thread()}`);
+      await Bun.sleep(100);
+    }
+  }
+
+  test("done with merged work: checkout and evidence gone, the attachment still opens, the branch stays", async () => {
+    expect(git(repo, "merge", "-q", "--no-ff", "--no-edit", "topics/own").code).toBe(0);
+    expect(git(repo, "push", "-q", "origin", "main", ":topics/own").code).toBe(0);
+    const head = git(wt, "rev-parse", "HEAD").out;
+    const { dir } = evidence();
+    listen();
+    close();
+    await until(() => !existsSync(wt) && !existsSync(dir));
+    expect(git(repo, "rev-parse", "topics/own").out).toBe(head);
+    // Both removals left their line in the register, the evidence folder's too.
+    const logged = readFileSync(join(reports, "removals.jsonl"), "utf8").trim().split("\n").map((l) => (JSON.parse(l) as { path: string }).path);
+    expect(logged).toEqual([wt, dir]);
+    expect(attached()).not.toContain("card-evidence");
+    expect(readFileSync(attached(), "utf8")).toBe("png");
+  });
+
+  test("archived with its work on the remote: the same", async () => {
+    const { dir } = evidence();
+    listen();
+    tasks.archive({ taskId: cardId, projectId: PID });
+    await until(() => !existsSync(wt) && !existsSync(dir));
+    expect(readFileSync(attached(), "utf8")).toBe("png");
+  });
+
+  test("reopened afterwards: the checkout is born again from the branch", async () => {
+    listen();
+    close();
+    await until(() => !existsSync(wt));
+    tasks.update({ taskId: cardId, actor: "human", by: "user", patch: { status: "todo" } });
+    const again = join(root, "worktrees", "proj", "again");
+    const carried = await resolveCarriedWorktree({
+      taskId: cardId, projectStoreId: "p",
+      attempts: { list: () => [{ idx: 1, state: "done", worktreeId: "wt-1", branch: "topics/own" }] } as never,
+      createWorktree: async () => { throw new Error("restarted from main"); },
+      resumeProbe: ({ branch, baseBranch }) => probeResumeGit({ repoPath: repo, worktreePath: null, branch, baseBranch, recordedBase: null }),
+      reviveWorktree: (projectStoreId, branch, opts) => reviveAgentWorktree({
+        projectPath: () => repo,
+        create: async ({ resumeBranch }) => { expect(git(repo, "worktree", "add", "-q", again, resumeBranch!).code).toBe(0); return { id: "wt-2", absPath: again }; },
+        awaitMaterialisation: async (id) => ({ id, status: "ready" }),
+      }, projectStoreId, branch, 1_000, opts),
+    });
+    expect(carried).toMatchObject({ revived: true, carriedBranch: "topics/own" });
+    expect(readFileSync(join(again, "work.txt"), "utf8")).toContain("work");
+  });
+
+  const KEEPS_CLOSED: [string, string, () => void][] = [
+    ["an unsaved file", "file non salvati", () => writeFileSync(join(wt, "new.txt"), "x")],
+    ["a live process", "processo", () => {
+      children.push(Bun.spawn([process.execPath, "-e", "setTimeout(() => {}, 120000)"], { cwd: wt, stdout: "ignore", stderr: "ignore" }));
+    }],
+    ["a registered checkout inside", "copia registrata", () => { expect(git(repo, "worktree", "add", "-q", "-b", "inner", join(wt, "inner"), "main").code).toBe(0); }],
+    ["work merged on the local main and never published", "commit non pubblicati", () => {
+      commit(wt, "local");
+      expect(git(repo, "merge", "-q", "--no-ff", "--no-edit", "topics/own").code).toBe(0);
+    }],
+  ];
+  for (const [name, reason, prepare] of KEEPS_CLOSED) {
+    test(`${name}: intact, and the card says why`, async () => {
+      const { dir, shot } = evidence();
+      prepare();
+      listen({ closeDelaysMs: [200] });
+      close();
+      await until(() => thread().includes("Pulizia alla chiusura"));
+      expect(thread()).toContain(reason);
+      expect(readFileSync(join(wt, "work.txt"), "utf8")).toContain("work");
+      expect(existsSync(shot)).toBe(true);
+      expect(existsSync(dir)).toBe(true);
+    });
+  }
+
+  let busy = false;
+  const TAKEN_BACK: [string, () => void][] = [
+    ["the card is reopened", () => { tasks.update({ taskId: cardId, actor: "human", by: "user", patch: { status: "todo" } }); }],
+    ["a turn starts", () => { busy = true; }],
+    ["a commit is made", () => { commit(wt, "late"); }],
+  ];
+  for (const [name, meanwhile] of TAKEN_BACK) {
+    test(`${name} while the removal waits in the queue: the checkout stays`, async () => {
+      busy = false;
+      const answers: boolean[] = [];
+      listen({ closeDelaysMs: [200], isInFlight: () => busy }, { meanwhile, answers });
+      close();
+      await until(() => answers.length > 0);
+      expect(answers).toEqual([false]);
+      expect(readFileSync(join(wt, "work.txt"), "utf8")).toContain("work");
+    });
+  }
+
+  /** A card that worked in no checkout of its own: only the evidence folder is left to judge. */
+  const noCheckout = (): void => {
+    db.run("DELETE FROM task_attempts WHERE task_id = ?", [cardId]);
+    db.run("UPDATE tasks SET assigned_topic_id = NULL WHERE id = ?", [cardId]);
+  };
+
+  test("cleanup set to list only: the evidence folder stays, and the card says why", async () => {
+    noCheckout();
+    const { dir, shot } = evidence();
+    listen({ closeDelaysMs: [200], settings: () => ({ abandonDays: 7, gcForeign: "off", maxPerProject: 50, savedOnly: true, listOnly: true }) });
+    close();
+    await until(() => thread().includes("Pulizia alla chiusura"));
+    expect(thread()).toContain("solo elenco");
+    expect(existsSync(shot)).toBe(true);
+    expect(attached()).toBe(shot);
+    expect(existsSync(dir)).toBe(true);
+  });
+
+  test("a registered checkout inside the evidence folder: intact, and the card says why", async () => {
+    const { dir } = evidence();
+    const copy = join(dir, "copy");
+    expect(git(repo, "worktree", "add", "-q", "-b", "inner", copy, "main").code).toBe(0);
+    writeFileSync(join(copy, "unsaved.ts"), "only here");
+    listen({ closeDelaysMs: [200] });
+    close();
+    await until(() => thread().includes("Pulizia alla chiusura"));
+    expect(thread()).toContain("copia registrata");
+    expect(readFileSync(join(copy, "unsaved.ts"), "utf8")).toBe("only here");
+    expect(existsSync(dir)).toBe(true);
   });
 });

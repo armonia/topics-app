@@ -135,6 +135,13 @@ export function IconButton({ icon: Icon, label, onClick, pressed, children, clas
   );
 }
 
+/** A command inside a line of text that takes you to another section: underlined like a link, a button because it opens no page. */
+export function LinkButton({ onClick, testId, children }: { onClick: () => void; testId?: string; children: ReactNode }) {
+  return (
+    <button type="button" onClick={onClick} data-testid={testId} className="tap-expand-y underline hover:text-primary">{children}</button>
+  );
+}
+
 /**
  * The question mark beside a field: it opens the field's explanation on the
  * page, so a finger reaches what a tooltip only shows to a mouse. 44px on touch.
@@ -179,4 +186,17 @@ export function RowButton({ className, ...rest }: ComponentPropsWithRef<'button'
       className={clsx('w-full text-left transition-colors hover:bg-app-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60 coarse:min-h-11', className)}
     />
   );
+}
+
+const TEXT_TONE = {
+  link: 'text-primary hover:underline',
+  quiet: 'text-mini text-app-text-secondary hover:text-app-text',
+} as const;
+
+/**
+ * A command written as words in a line of text: the name that opens a place
+ * (`link`), «Show all» after a text (`quiet`). No box, so it keeps the line's height.
+ */
+export function TextButton({ tone, className, ...rest }: ComponentPropsWithRef<'button'> & { tone: keyof typeof TEXT_TONE }) {
+  return <button type="button" {...rest} className={clsx('rounded-xs font-medium', TEXT_TONE[tone], className)} />;
 }

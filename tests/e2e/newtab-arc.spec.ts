@@ -16,7 +16,6 @@ import { test, expect } from "./fixtures/browser-v2.fixture";
 import type { Locator, Page } from "@playwright/test";
 import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { projectIdForPath } from "../../shared/board";
-import { goToApp } from "./helpers";
 import {
   createTopic,
   deleteTopic,
@@ -29,7 +28,9 @@ import {
   deleteAllTerminalSessions,
 } from "./helpers/api-fixtures";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
-import { fixtureSnapshot, pastePicture, readListWhileMaking, recordChat, TAB_DOCS, TAB_GUIDE, watchEveryFrame } from "./helpers/newtab-field";
+import { goToApp } from "./helpers";
+import { pastePicture, readListWhileMaking, recordChat, TAB_DOCS, TAB_GUIDE, watchEveryFrame } from "./helpers/newtab-field";
+import { openNewTabPane, type NewTabMocks } from "./helpers/newtab-open";
 import { hermetic } from "./fixtures/hermetic";
 
 // Hermetic boundary: this file starts from the globalSetup baseline, not from
@@ -88,48 +89,7 @@ test.describe("newtab-arc", () => {
     await seedProjectPane(request, tmpDir);
   });
 
-  /**
-   * Mocks, history, project open, new-tab visible — scoped to the empty pane.
-   * Every navigate the pane issues is captured on BOTH channels it can take:
-   * the mocked WS records `nav` messages, and the interact route below (last
-   * registered, so it wins over the fixture's broader mock with the same
-   * shape) records the REST fallback. Returns the scope plus the recording.
-   */
-  async function openNewTab(
-    page: Page,
-    mocks: { mockBrowserWs: () => Promise<void>; mockBrowserContexts: (c: never[]) => Promise<void>; mockRemoteBrowserPane: () => Promise<void> },
-  ) {
-    await mocks.mockBrowserWs();
-    await mocks.mockBrowserContexts([]);
-    await mocks.mockRemoteBrowserPane();
-    const restNavigates: { action?: unknown; url?: unknown }[] = [];
-    await page.route("**/api/browsers/*/interact", async (route) => {
-      try {
-        restNavigates.push(route.request().postDataJSON() as { action?: unknown; url?: unknown });
-      } catch {
-        /* a body that is not JSON is not a navigation either */
-      }
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ ok: true }),
-      });
-    });
-    const history = fixtureSnapshot();
-    await page.addInitScript(({ sites, pages }) => {
-      localStorage.setItem("topics:browser-sites:v1", JSON.stringify(sites));
-      localStorage.setItem("topics:browser-pages:v1", JSON.stringify(pages));
-    }, history);
-    await goToApp(page);
-    // The project is a top-level tab once seeded: open it there, not through
-    // the sidebar, whose section toggle has no language-free handle.
-    const projectPaneId = `project:${encodeURIComponent(tmpDir)}`;
-    await page.locator(`[data-pane-id="${projectPaneId}"]`).click({ timeout: 15_000 });
-    await page.getByTestId("project-window").locator(`[data-testid^="pane-tab-"][data-pane-id="${EMPTY_INNER_ID}"]`).click({ timeout: 15_000 });
-    const scope = page.locator(`[data-browser-pane="${EMPTY_CONTEXT}"]`);
-    await expect(scope.getByTestId("browser-new-tab-input")).toBeVisible({ timeout: 15_000 });
-    return { scope, restNavigates };
-  }
+  const openNewTab = (page: Page, mocks: NewTabMocks) => openNewTabPane(page, mocks, tmpDir, EMPTY_CONTEXT);
 
   const row = (scope: Locator, kind: string, value?: string) =>
     scope.locator(`[data-testid="new-tab-row"][data-kind="${kind}"]${value ? `[data-value="${value}"]` : ""}`);

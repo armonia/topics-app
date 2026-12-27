@@ -20,6 +20,8 @@ import { useT } from '../../hooks/useT';
 import { Select } from '../Shared/Select';
 import { Switch } from '../Shared/Switch';
 import { FIELD_FILL, TextArea, TextField } from '../../ui/primitives/Field';
+import { useTextDraft } from '../../hooks/useTextDraft';
+import { DraftConflict } from '../Shared/DraftConflict';
 import { SettingRow } from './SettingRow';
 import { useFieldHelp } from './useFieldHelp';
 import { MAX_CHECKS, boardApi, personPathsFromText, personPathsToText, type BoardSettings, type BoardSettingsPatch, type BoardTask, type BoardWorkflowView, type ReviewCheck } from '../../lib/board';
@@ -64,9 +66,9 @@ export function BoardSettingsPanel({ projectId, settings: s, dispatchOn, models,
   const [modelOpen, setModelOpen] = useState(false);
   const modelButtonRef = useRef<HTMLButtonElement>(null);
   void models;
-  const patch = async (p: BoardSettingsPatch) => {
-    try { onChanged(await boardApi.updateSettings(projectId, p)); }
-    catch (e) { onError(e instanceof Error ? e.message : 'settings save failed'); }
+  const patch = async (p: BoardSettingsPatch): Promise<boolean> => {
+    try { onChanged(await boardApi.updateSettings(projectId, p)); return true; }
+    catch (e) { onError(e instanceof Error ? e.message : 'settings save failed'); return false; }
   };
   // Accorpa / separa: the project's place among the others. Before the early return too.
   const family = useProjectFamily({ boardId: projectId });
@@ -331,7 +333,7 @@ export function BoardSettingsPanel({ projectId, settings: s, dispatchOn, models,
         <DelegatedSightOkList projectId={projectId} />
         <BoardStepOwners projectId={projectId} key={String(s.dispatchAutoMerge)} />
         <ReviewChecksField checks={s.reviewChecks} onSave={(reviewChecks) => patch({ reviewChecks })} />
-        <KickoffRulesField value={s.kickoffRules ?? ''} onSave={(kickoffRules) => patch({ kickoffRules })} />
+        <KickoffRulesField projectId={projectId} value={s.kickoffRules ?? ''} onSave={(kickoffRules) => patch({ kickoffRules })} />
         <DeployCommandField
           value={s.deployCommand}
           suggestion={(s as { deployCommandSuggestion?: string | null }).deployCommandSuggestion ?? null}
@@ -348,18 +350,19 @@ export function BoardSettingsPanel({ projectId, settings: s, dispatchOn, models,
  * The working rules of this board, carried into the kickoff of every agent it
  * starts. Free text, one rule per line; saved on blur like the checks above.
  */
-function KickoffRulesField({ value, onSave }: { value: string; onSave: (v: string) => void }) {
+function KickoffRulesField({ projectId, value, onSave }: { projectId: string; value: string; onSave: (v: string) => Promise<boolean> }) {
   const tr = useT();
   const help = useFieldHelp(tr('board.settings.kickoffRules'), tr('board.settings.kickoffRulesTitle'));
-  const [draft, setDraft] = useState<string | null>(null);
-  const text = draft ?? value;
+  const [text, setText, clearText, rulesConflict] = useTextDraft(`board:${projectId}:kickoff-rules`, value);
+  const dirty = text !== value;
   const commit = () => {
-    if (draft === null) return;
-    setDraft(null);
-    if (draft.trim() !== value.trim()) onSave(draft.trim());
+    if (!dirty || rulesConflict) return;
+    if (text.trim() === value.trim()) { clearText(); return; }
+    void onSave(text.trim()).then((ok) => { if (ok) clearText(text); });
   };
   return (
     <div className="space-y-1">
+      <DraftConflict conflict={rulesConflict} />
       <TextArea
         testId="board-kickoff-rules"
         label={<>{tr('board.settings.kickoffRules')} <span className="text-app-text-muted">{tr('board.settings.kickoffRulesHint')}</span></>}
@@ -368,11 +371,11 @@ function KickoffRulesField({ value, onSave }: { value: string; onSave: (v: strin
         filled
         value={text}
         maxLength={8000}
-        onChange={setDraft}
+        onChange={setText}
         onBlur={commit}
         rows={Math.min(8, Math.max(2, text.split('\n').length))}
       />
-      {draft !== null && <p className="text-mini text-app-text-muted">{tr('board.settings.saveOnBlur')}</p>}
+      {dirty && <p className="text-mini text-app-text-muted">{tr('board.settings.saveOnBlur')}</p>}
     </div>
   );
 }
@@ -481,20 +484,20 @@ function WorkflowRulesEditor({ projectId, workflow, onChanged, onError, chip }: 
   const help = useFieldHelp(tr('board.settings.workflow.paths'), tr('board.settings.workflow.pathsTitle'));
   const own = workflow.ownRules?.personPaths ?? [];
   const saved = personPathsToText(own);
-  const [draft, setDraft] = useState<string | null>(null);
-  const text = draft ?? saved;
+  const [text, setText, clearText, pathsConflict] = useTextDraft(`board:${projectId}:person-paths`, saved);
   const ciMode = workflow.rules?.ciPhase ?? 'after';
   const write = async (patch: Parameters<typeof boardApi.setWorkflowRules>[1]) => {
-    try { onChanged(await boardApi.setWorkflowRules(projectId, patch)); setDraft(null); }
-    catch (e) { onError(e instanceof Error ? e.message : 'workflow save failed'); }
+    try { onChanged(await boardApi.setWorkflowRules(projectId, patch)); return true; }
+    catch (e) { onError(e instanceof Error ? e.message : 'workflow save failed'); return false; }
   };
   const commit = () => {
-    if (draft === null || draft === saved) { setDraft(null); return; }
-    void write({ personPaths: personPathsFromText(draft) });
+    if (text === saved || pathsConflict) return;
+    void write({ personPaths: personPathsFromText(text) }).then((ok) => { if (ok) clearText(text); });
   };
   return (
     <>
       <CiPhaseControl mode={ciMode} onPick={(ciPhase) => write({ ciPhase })} chip={chip} />
+      <DraftConflict conflict={pathsConflict} />
       <TextArea
         testId="board-workflow-paths"
         label={<>{tr('board.settings.workflow.paths')} <span className="text-app-text-muted">{tr('board.settings.workflow.pathsHint')}</span></>}
@@ -504,12 +507,12 @@ function WorkflowRulesEditor({ projectId, workflow, onChanged, onError, chip }: 
         mono
         verbatim
         value={text}
-        onChange={setDraft}
+        onChange={setText}
         onBlur={commit}
         rows={Math.min(8, Math.max(2, text.split('\n').length))}
         placeholder={'client/src/** # interface\nscripts/** # the judge'}
       />
-      {draft !== null && draft !== saved && <p className="text-mini text-app-text-muted">{tr('board.settings.saveOnBlur')}</p>}
+      {text !== saved && <p className="text-mini text-app-text-muted">{tr('board.settings.saveOnBlur')}</p>}
     </>
   );
 }
@@ -532,25 +535,23 @@ function SettingsSection({ label, first, children }: { label: string; first?: bo
  * Si salva su blur / ⌘↵ e non a ogni tasto: un PATCH per carattere farebbe partire
  * un salvataggio a metà comando.
  */
-function ReviewChecksField({ checks, onSave }: { checks: ReviewCheck[]; onSave: (c: ReviewCheck[]) => void }) {
+function ReviewChecksField({ checks, onSave }: { checks: ReviewCheck[]; onSave: (c: ReviewCheck[]) => Promise<boolean> }) {
   const tr = useT();
   const help = useFieldHelp(tr('board.settings.checks'), tr('board.settings.checksTitle'));
   const asText = (list: ReviewCheck[]) => list.map((c) => c.cmd).join('\n');
   const saved = asText(checks);
-  // `null` = allineato al server, e il testo mostrato È quello salvato. Niente
-  // copia locale da tenere in sync con un effect: se le impostazioni cambiano da
-  // un'altra finestra (o il parser normalizza quello che ho scritto) il campo
-  // segue da solo, ma solo finché non ho modifiche non salvate sotto le dita.
+  // With no draft the text shown IS the saved one, so a change made from
+  // another window (or the parser's normalisation) shows by itself.
+  // Never in the browser storage: a command may carry a token.
   const [draft, setDraft] = useState<string | null>(null);
   const text = draft ?? saved;
-  const dirty = draft !== null;
+  const dirty = text !== saved;
 
   const commit = () => {
-    if (draft === null) return;
-    setDraft(null);
+    if (!dirty) return;
     const next = text.split('\n').map((l) => l.trim()).filter(Boolean).map((cmd) => ({ name: cmd, cmd }));
-    if (asText(next) === saved) return;
-    onSave(next);
+    if (asText(next) === saved) { setDraft(null); return; }
+    void onSave(next).then((ok) => { if (ok) setDraft((now) => (now === text ? null : now)); });
   };
 
   return (

@@ -14,6 +14,10 @@ command of the app (theme, panels, link of the tab, forms, places of the hub)
 SHALL be found by its name, once: a page already proposed is not a command too.
 Where the hub never answered its pages SHALL NOT be proposed.
 
+The field is the only one there and holds the caret from the first frame: having
+it SHALL draw no ring around it. The caret and the line under the field are the
+mark, and with raised contrast that line is stronger.
+
 #### Scenario: no key is lost
 - **GIVEN** any page with the caret in a chat
 - **WHEN** ⌘T is pressed and a word typed at once
@@ -23,3 +27,8 @@ Where the hub never answered its pages SHALL NOT be proposed.
 - **GIVEN** the field opened with ⌘K
 - **WHEN** a command the project does not declare is typed and Enter pressed
 - **THEN** a chat SHALL receive it, and no terminal SHALL open
+
+#### Scenario: the caret draws no frame
+- **GIVEN** the field opened with ⌘K, with the caret in it
+- **WHEN** the caret leaves the field and comes back
+- **THEN** no border, ring or outline around the field SHALL change

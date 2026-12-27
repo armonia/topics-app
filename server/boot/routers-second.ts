@@ -18,6 +18,7 @@ import { createReadableViewRouter } from "../routes/readable-view";
 import { createCalendarRouter } from "../routes/calendar";
 import { createConnectionsRouter } from "../routes/connections";
 import { createTopicsCheckRouter } from "../routes/topics-check";
+import { createSessionPeersRouter } from "../routes/session-peers";
 import { createHeavySlotRouter } from "../routes/heavy-slot";
 import { createScheduledJobsRouter } from "../routes/scheduled-jobs";
 import { createMailRulesRouter } from "../routes/mail-rules";
@@ -110,6 +111,7 @@ export function bootRoutersSecond(scope: AfterTasksRouter) {
   const calendarRouter = createCalendarRouter(ctx);
   const connectionsRouter = createConnectionsRouter(ctx);
   const topicsCheckRouter = createTopicsCheckRouter(ctx);
+  const sessionPeersRouter = createSessionPeersRouter(ctx);
 
   // The machine-wide queue for heavy commands, asked by every harness on this Mac.
   const heavySlotRouter = createHeavySlotRouter(ctx);
@@ -294,5 +296,5 @@ export function bootRoutersSecond(scope: AfterTasksRouter) {
 
   void delegatedRevocations.tick({ force: true }).catch((err) => console.error("[delegated-revoke] boot retry failed", err));
 
-  return { agentChannelsRouter, projectLinksRouter, agentConfigRouter, agentPermissionsRouter, agentsRouter, appSettingsRouter, calendarRouter, connectionsRouter, claudeHooksRouter, clientTraceRouter, delegatedRevocations, digestRouter, e2eRouter, harnessStartupRouter, toolSourcesRouter, mailRulesRouter, heavySlotRouter, machineWorktreesRouter, machinesRouter, machineHeatRouter, memoryStoresRouter, scheduledJobsRouter, systemHealthRouter, nodePrimaryRouter, nodeWorktreesRouter, nodesRouter, notificationsRouter, openRouter, profileRouter, projectsRouter, providersRouter, publicProfileHandler, pushRouter, readableViewRouter, reasoningTranslationRouter, tabsRouter, topicsCheckRouter, uiStateRouter, viewsRouter, worktreesRouter };
+  return { agentChannelsRouter, projectLinksRouter, agentConfigRouter, agentPermissionsRouter, agentsRouter, appSettingsRouter, calendarRouter, connectionsRouter, claudeHooksRouter, clientTraceRouter, delegatedRevocations, digestRouter, e2eRouter, harnessStartupRouter, toolSourcesRouter, mailRulesRouter, heavySlotRouter, machineWorktreesRouter, machinesRouter, machineHeatRouter, memoryStoresRouter, scheduledJobsRouter, systemHealthRouter, nodePrimaryRouter, nodeWorktreesRouter, nodesRouter, notificationsRouter, openRouter, profileRouter, projectsRouter, providersRouter, publicProfileHandler, pushRouter, readableViewRouter, reasoningTranslationRouter, tabsRouter, topicsCheckRouter, sessionPeersRouter, uiStateRouter, viewsRouter, worktreesRouter };
 }

@@ -20,6 +20,7 @@ import { apiFetch } from '../../lib/shell/net';
 import { Button } from '../../ui/primitives/Button';
 import { TextField } from '../../ui/primitives/Field';
 import type { TopSession, TopSessionsResult } from '../../../../shared/top-sessions';
+import { useTextDraft } from '../../hooks/useTextDraft';
 
 
 const compactTokens = (n: number): string => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
@@ -34,7 +35,7 @@ export function TopSessionsSection() {
   const locale = useLocale();
   const [sessions, setSessions] = useState<TopSession[]>([]);
   const [writing, setWriting] = useState<string | null>(null);
-  const [text, setText] = useState('');
+  const [text, setText, clearText] = useTextDraft(writing ? `session-send:${writing}` : null);
   const [note, setNote] = useState<string | null>(null);
   const copy = useCopyWithToast();
   const terminals = useTerminalSessions();
@@ -66,7 +67,7 @@ export function TopSessionsSection() {
   const send = async (s: TopSession) => {
     const res = await apiFetch('/api/usage/top-sessions/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sessionId: s.id, text }) });
     setNote(res.ok ? tr('topSessions.sent') : tr('topSessions.sendFailed'));
-    if (res.ok) { setText(''); setWriting(null); }
+    if (res.ok) { clearText(text); setWriting(null); }
   };
 
   return (
