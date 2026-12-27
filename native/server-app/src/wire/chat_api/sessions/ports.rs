@@ -1,5 +1,6 @@
 //! The session ports of `native/server-chat-api` over the running neighbours.
 
+use super::child_weight::ChildWeights;
 use crate::wire::metering::money::message_quota_pct;
 use topics_server_shared::ports::SubagentWaitEvents;
 use topics_server_shared::server::subagent_store;
@@ -1310,15 +1311,13 @@ impl LiveWorkHost for Strip<'_> {
             }
         }
     }
-    // Weight needs a `UsagePort` over the transcripts, which no wiring
-    // implements: a row with nothing measured carries no field.
-    fn native_child_weight(&self, _child: &Value) -> Option<Value> {
-        self.0.host.skipped("server-system-around::UsagePort (child weight)");
-        None
+    fn native_child_weight(&self, child: &Value) -> Option<Value> {
+        let weights = self.0.host.app.services.get::<ChildWeights>();
+        tokio::task::block_in_place(|| weights.native(&self.0.host.app, &self.0.host.ctx, child))
     }
-    fn cli_child_weight(&self, _child: &Value) -> Option<Value> {
-        self.0.host.skipped("server-system-around::UsagePort (child weight)");
-        None
+    fn cli_child_weight(&self, child: &Value) -> Option<Value> {
+        let weights = self.0.host.app.services.get::<ChildWeights>();
+        tokio::task::block_in_place(|| weights.cli(&self.0.host.app, &self.0.host.ctx, child))
     }
     fn subagent_plan(&self, id: &str) -> Option<Value> {
         self.0.host.read(|db| {
