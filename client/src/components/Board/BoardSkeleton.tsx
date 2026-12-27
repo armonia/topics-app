@@ -13,7 +13,7 @@
  * board chunk exists.
  */
 import { TASK_STATUSES } from '../../lib/board';
-import { COLUMN_FRAME, COLUMNS_ROW_GRID, COLUMNS_ROW_LIST, columnWidthClass, readBoardLayout, type BoardLayout } from './boardGeometry';
+import { BOARD_FRAME, COLUMN_FRAME, COLUMNS_ROW_GRID, COLUMNS_ROW_LIST, columnWidthClass, readBoardLayout, type BoardLayout } from './boardGeometry';
 
 /** The theme-agnostic lift used by every skeleton bar (see `Shared/Skeleton`). */
 const BAR = 'rounded bg-black/10 dark:bg-white/10';
@@ -26,7 +26,7 @@ const TITLE_WIDTHS = [78, 62, 86, 70, 54];
 export function BoardSkeleton({ layout }: { layout?: BoardLayout }) {
   const view = layout ?? readBoardLayout();
   return (
-    <div data-testid="board-skeleton" aria-hidden="true" className="relative flex h-full flex-col overflow-hidden">
+    <div data-testid="board-skeleton" aria-hidden="true" className={BOARD_FRAME}>
       {/* The toolbar row: same padding as `board-toolbar`, and its controls are
           as tall as `TOOLBAR_CONTROL_H` (24 px with a mouse, 44 under a finger),
           so the strip is 36 or 52 px like the real one and the columns do not
