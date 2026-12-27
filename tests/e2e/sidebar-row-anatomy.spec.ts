@@ -125,7 +125,7 @@ test("the two lines of a row slide together from any point of it", async ({ brow
     await expect(target).toBeVisible({ timeout: 20_000 });
     for (const point of ["[data-row-name]", '[data-testid="row-fail"]', ".state-sign"]) {
       const box = (await target.locator(point).first().boundingBox())!;
-      const seen = target.evaluate((el) => new Promise<{ started: number[]; pace: number[] }>((done) => {
+      const seen = target.evaluate((el) => new Promise<{ started: number[]; apart: number }>((done) => {
         const lines = [...el.querySelectorAll('[data-row-name], [data-testid="row-fail"]')] as HTMLElement[];
         const first: (number | null)[] = lines.map(() => null);
         const begun = performance.now();
@@ -134,16 +134,19 @@ test("the two lines of a row slide together from any point of it", async ({ brow
           lines.forEach((l, i) => { if (first[i] === null && l.scrollLeft > 0) first[i] = t; });
           if (first.every((f) => f !== null)) at.push({ t, x: lines.map((l) => l.scrollLeft) });
           if (at.length > 20 || performance.now() - begun > 4000) {
-            const [a, b] = [at[2], at[at.length - 1]];
-            done({ started: first.map((f) => f ?? -1), pace: a && b ? lines.map((_, i) => (b.x[i]! - a.x[i]!) / ((b.t - a.t) / 1000)) : [] });
+            // While neither has reached its own end, the two are at the same place in every frame.
+            const ends = lines.map((l) => l.scrollWidth - l.clientWidth);
+            const going = at.filter((s) => s.x.every((x, i) => x < ends[i]! - 1));
+            done({ started: first.map((f) => f ?? -1), apart: going.length ? Math.max(...going.map((s) => Math.abs(s.x[0]! - s.x[1]!))) : -1 });
           } else requestAnimationFrame(look);
         };
         requestAnimationFrame(look);
       }));
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-      const { started, pace } = await seen;
+      const { started, apart } = await seen;
       expect(Math.abs(started[0]! - started[1]!), `from ${point}: ${JSON.stringify(started)}`).toBeLessThan(40);
-      expect(Math.abs(pace[0]! - pace[1]!), `from ${point}: ${JSON.stringify(pace)}`).toBeLessThan(4);
+      expect(apart, `from ${point}: the two lines in one frame`).toBeGreaterThanOrEqual(0);
+      expect(apart, `from ${point}: the two lines in one frame`).toBeLessThan(3);
       await page.mouse.move(900, 700);
       await expect(target.locator("[data-text-scroll]")).toHaveCount(0, { timeout: 3_000 });
     }
