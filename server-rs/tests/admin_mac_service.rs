@@ -132,7 +132,12 @@ fn the_command_comes_first_and_is_refused_when_it_does_not_fit() {
     let long_folder = format!("/{}", "a".repeat(4000));
     let long_command = format!("echo {}", "x".repeat(1200));
     let tall_command = format!("true{}rm -rf /x", "\n".repeat(60));
-    for (cwd, command) in [(long_folder.as_str(), "id"), ("/tmp", long_command.as_str()), ("/tmp", tall_command.as_str())] {
+    // Short of the length limit, past the rows: words move down whole, and
+    // these characters take twice the room.
+    let wordy_command = "aaaaaaaaaaaaaaaaaa ".repeat(40);
+    let wide_command = format!("echo {}", "\u{6f22}".repeat(700));
+    let refused = [(long_folder.as_str(), "id"), ("/tmp", long_command.as_str()), ("/tmp", tall_command.as_str()), ("/tmp", wordy_command.as_str()), ("/tmp", wide_command.as_str())];
+    for (cwd, command) in refused {
         let frames = service.call(cwd, command);
         assert!(frames.contains("R \n") && !frames.contains("A \n"), "{frames}");
         assert!(frames.contains("cannot show all of this command"), "{frames}");
