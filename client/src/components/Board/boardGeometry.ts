@@ -91,7 +91,7 @@ export const COLUMNS_ROW_GRID = `under-chrome-pad flex h-full min-w-0 gap-2 over
 export const COLUMNS_LANE_ROW = `flex min-w-0 gap-2 overflow-x-auto -mx-2 sm:-mx-3 sm:gap-3 ${COLUMNS_ROW_ROOM}`;
 
 /** The columns stack in the list view. */
-export const COLUMNS_ROW_LIST = 'scroll-under-chrome under-chrome-scroll under-chrome-pad flex h-full min-w-0 flex-col gap-2 overflow-y-auto px-2 pt-3 pb-36 scrollbar-standard sm:px-3';
+export const COLUMNS_ROW_LIST = 'scroll-under-chrome under-chrome-scroll under-chrome-pad flex h-full min-w-0 flex-col gap-2 overflow-y-auto px-2 pt-3 pb-36 max-md:scrollbar-standard sm:px-3';
 
 /** Where the board's grouping preference is kept: one flat board, or one lane per project. */
 export const BOARD_GROUP_BY_STORAGE_KEY = 'topics.board.groupBy';

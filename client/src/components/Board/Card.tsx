@@ -386,7 +386,9 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
           last card can still scroll clear of the floating "Descrivi un task" box.
           On a short column it is invisible slack below the already-empty area.
           How much is no longer a constant: see the note on the body below. */}
-      {/* scrollbar-standard keeps the app's standard thin hover scrollbar as the
+      {/* From 768 px the bar starts below the still head, and only the
+          ::-webkit-scrollbar can do that (`.under-chrome-scroll`). On a phone
+          scrollbar-standard keeps the app's standard thin hover scrollbar as the
           single indicator and zeroes the legacy ::-webkit-scrollbar, so the
           native bar no longer renders ON TOP of it (the "double bar" on hover). */}
       {/* `pt-1.5` = i 6px che il LAMPO di una card dipinge fuori dal suo bordo
@@ -408,7 +410,7 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
       <div
         ref={virtualized ? onVirtualScroll : undefined}
         data-testid={`kanban-column-body-${colKey}`}
-        className={layout === 'list' ? 'space-y-2 px-2 pt-1.5' : inLane ? 'flex-1 space-y-2 px-2 pt-1.5 pb-2' : 'under-chrome-scroll flex-1 space-y-2 overflow-y-auto px-2 pt-1.5 pb-[max(var(--board-bottom-clear,9rem),calc(var(--mobile-band-own-h,0px)+1rem))] scrollbar-standard'}
+        className={layout === 'list' ? 'space-y-2 px-2 pt-1.5' : inLane ? 'flex-1 space-y-2 px-2 pt-1.5 pb-2' : 'under-chrome-scroll flex-1 space-y-2 overflow-y-auto px-2 pt-1.5 pb-[max(var(--board-bottom-clear,9rem),calc(var(--mobile-band-own-h,0px)+1rem))] max-md:scrollbar-standard'}
       >
         {/* THE GHOST OF THE CARD BEING WRITTEN, in the column it will land in
             and at the top, where a new card lands. Outside the sortable list:
