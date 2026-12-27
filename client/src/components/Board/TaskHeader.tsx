@@ -106,7 +106,9 @@ export function IdentityCard({ blockedChip, blockerAnchorRef, blockerCandidates,
             {/* Same precedence as the card: the queue reason beats the state
                 chip, and the two surfaces stay in step. */}
             {task?.queueReason ? (
-              <QueueReasonChip reason={task.queueReason} />
+              // A wait on cards is said once, by the chain under the title.
+              !(onOpenTask && task.waitsOn?.kind === 'cards' && task.queueReason.key.startsWith('board.queue.blocked'))
+                && <QueueReasonChip reason={task.queueReason} />
             ) : (task?.dispatchState && DISPATCH_CHIP[task.dispatchState]) ? (
               <DispatchChip state={task.dispatchState} error={task.dispatchError} deliveredBy={task.deliveredBy} />
             ) : task && showsStoppedChip(task) ? (
