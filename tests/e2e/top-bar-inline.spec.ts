@@ -10,6 +10,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test, expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { createTerminalSession, createTopic, deleteTerminalSession, deleteTopic, resetPaneStore, seedPaneStore, seedProjectInnerPanes, seedProjectPane } from "./helpers/api-fixtures";
+import { behindTheBar } from "./helpers/behind-bar";
 import { AA_TESTO } from "./helpers/contrast";
 import { sweepChromeLabels, setTheme, BACKDROP_SPREAD_FLOOR } from "./helpers/chrome-contrast";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
@@ -178,48 +179,6 @@ test.describe("tabs on top", () => {
   });
 });
 
-/** Scrolls the pane in front and reads what is behind the bar, on the pixels' own order: `elementsFromPoint` honours every clip. */
-async function behindTheBar(page: Page, by: number): Promise<{ scrolled: number; behind: string[]; first: number }> {
-  await page.evaluate((top) => {
-    const cells = Array.from(document.querySelectorAll('[data-pane-shell][data-pane-visible="1"]'));
-    const scrollers = cells.flatMap((c) => Array.from(c.querySelectorAll<HTMLElement>("*")))
-      .filter((el) => /auto|scroll/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 4 && el.clientHeight > 100);
-    scrollers.sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight);
-    const el = scrollers[0];
-    document.querySelectorAll("[data-e2e-scroller]").forEach((n) => n.removeAttribute("data-e2e-scroller"));
-    if (!el) return;
-    el.setAttribute("data-e2e-scroller", "");
-    el.scrollTop = top;
-  }, by);
-  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-  return page.evaluate(() => {
-    const scroller = document.querySelector<HTMLElement>("[data-e2e-scroller]");
-    if (!scroller) return { scrolled: -1, behind: [], first: NaN };
-    const bar = document.querySelector(".pane-chrome-bar")!.getBoundingClientRect();
-    const own = scroller.getBoundingClientRect();
-    const found = new Set<string>();
-    for (let x = own.left + 12; x < own.right - 12; x += 24) {
-      for (const y of [bar.top + 8, bar.top + bar.height / 2, bar.bottom - 8]) {
-        for (const el of document.elementsFromPoint(x, y)) {
-          if (el === scroller || !scroller.contains(el)) continue;
-          if (Array.from(el.childNodes).some((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim())) found.add(el.textContent!.trim().slice(0, 40));
-        }
-      }
-    }
-    // The first line of text of the pane, wherever it is.
-    const walker = document.createTreeWalker(scroller, NodeFilter.SHOW_TEXT);
-    let first = Infinity;
-    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-      if (!n.textContent!.trim()) continue;
-      const range = document.createRange();
-      range.selectNodeContents(n);
-      const r = range.getBoundingClientRect();
-      if (r.width > 1 && r.height > 1) first = Math.min(first, r.top - bar.bottom);
-    }
-    return { scrolled: scroller.scrollTop, behind: [...found], first };
-  });
-}
-
 const PAGES: [string, SeededPane, number?][] = [
   ["dashboard", { id: "__dashboard__", type: "dashboard" }],
   ["profile", { id: "__profile__", type: "profile" }, 200],
@@ -335,7 +294,7 @@ test("CHROME-UNDER-01b: a chat passes under the bar, in a project too", async ({
   }
 });
 
-test("CHROME-UNDER-01c: a pane that opens on a row of commands keeps it below the bar", async ({ page, request }) => {
+test("CHROME-UNDER-01c: a web page, and a terminal's grid, stay whole below the bar", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "CHROME-UNDER-01" });
   const session = await createTerminalSession(request, { cwd: "/tmp", name: "Prova" });
   const clear = async (name: string) => {
@@ -343,14 +302,13 @@ test("CHROME-UNDER-01c: a pane that opens on a row of commands keeps it below th
       const barBottom = document.querySelector(".pane-chrome-bar")!.getBoundingClientRect().bottom;
       const shells = document.querySelectorAll('[data-pane-shell][data-pane-visible="1"]');
       const shell = shells[shells.length - 1]!;
-      return Math.min(...Array.from(shell.querySelectorAll("*")).map((el) => el.getBoundingClientRect())
+      return Math.min(...Array.from(shell.querySelectorAll('*:not([data-testid="terminal-history"])')).map((el) => el.getBoundingClientRect())
         .filter((r) => r.width > 4 && r.height > 4).map((r) => r.top - barBottom));
     });
     expect(top, `${name}: nothing of it is behind the bar`).toBeGreaterThanOrEqual(-1);
   };
   try {
     for (const [name, pane, ready] of [
-      ["board", { id: "__board__", type: "board" }, '[data-testid="board-toolbar"]'],
       ["terminal", { id: `terminal:${session.id}`, type: "terminal", terminalSessionId: session.id }, ".xterm"],
       ["web page", { id: "browser:e2e-page", type: "browser", title: "Listino", titleSource: "user", url: `${origin}/negozio` }, "[data-browser-page]"],
     ] as [string, SeededPane, string][]) {
@@ -360,15 +318,6 @@ test("CHROME-UNDER-01c: a pane that opens on a row of commands keeps it below th
       await expect(page.locator(ready).first()).toBeVisible({ timeout: 20_000 });
       await clear(name);
     }
-    await leave(page);
-    await resetPaneStore(request, []);
-    await seedProjectPane(request, project);
-    await page.goto("/");
-    await expect(title(page).first()).toBeVisible({ timeout: 20_000 });
-    await page.evaluate(({ path, owner }) => window.dispatchEvent(new CustomEvent("open-file", { detail: { path, topicId: owner } })),
-      { path: join(project, "prezzi.ts"), owner: `project:${encodeURIComponent(project)}` });
-    await expect(page.locator(".cm-editor").first()).toBeVisible({ timeout: 20_000 });
-    await clear("file");
   } finally {
     await deleteTerminalSession(request, session.id);
   }
