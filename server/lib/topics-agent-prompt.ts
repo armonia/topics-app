@@ -88,6 +88,8 @@ const chatWaits = (cmd: boolean): string[] => [
   'conversation. Otherwise, or for short waits, or when you need the outcome to keep',
   'working right now, use `mcp__topics__wait_for_process`.',
   'Never sleep-and-poll in a shell loop: it burns a turn per check and tells the user nothing.',
+  'To wait for a file (to exist, to contain a text, to change) or for a process or launchd job to finish,',
+  'call `mcp__topics__wait_for_local` with a deadline and end your turn: the server wakes this chat once.',
   // ── LO SHELL IN BACKGROUND: SVEGLIA, MA NON SEMPRE ──
   //
   // Il 20/08, su topic:205d1fbb, alla domanda «perché non ti metti in wait?»

@@ -187,4 +187,23 @@ describe("the places follow the machine", () => {
     expect(busy).toMatchObject({ ok: false, reason: "load high (7.5 per core)" });
     expect(admits(0, { availableMemGB: 20, cpuPct: 40, loadPerCore: 0.5 }, HEAVY_SLOT_DEFAULTS).ok).toBe(true);
   });
+
+  test("background load does not hold the first one: nothing held, CPU free, memory fine", () => {
+    const p = { availableMemGB: 8, cpuPct: 67, loadPerCore: 1.5 };
+    expect(admits(0, p, HEAVY_SLOT_DEFAULTS).ok).toBe(true);
+    const { broker } = rig(p);
+    expect(broker.request({ label: "a" }).state).toBe("granted");
+  });
+
+  test("a granted request that stood in line says why it waited", () => {
+    const { broker, state } = rig({ availableMemGB: 20, cpuPct: 95 });
+    const a = broker.request({ label: "a" });
+    const b = broker.request({ label: "b" });
+    expect(b).toMatchObject({ state: "waiting", reason: "1 ahead in line (cpu busy (95%))" });
+    state.pressure = { availableMemGB: 20, cpuPct: 10 };
+    expect(broker.request({ label: "a", id: a.id })).toMatchObject({ state: "granted", reason: "cpu busy (95%)" });
+    expect(broker.request({ label: "b", id: b.id })).toMatchObject({ state: "granted", reason: "1 ahead in line (cpu busy (95%))" });
+    broker.release(a.id);
+    expect(broker.request({ label: "c" })).not.toHaveProperty("reason");
+  });
 });
