@@ -660,7 +660,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
     <NewTabOption
       key={row.key} id={optionId(row.key)} row={row} active={row.key === activeKey} tall={isMobile} optionRef={row.key === 'create:agent' ? agentBox : undefined}
       forgetLabel={tr('newTab.forget', { host: siteKeyOf(row.value) })} onHover={() => pick(row.key)}
-      who={canConvert && row.key === whoOn && <NewTabWho value={who} answers={answers} onChange={setWho} openRef={openWho} fieldRef={inputRef} />}
+      who={canConvert && row.key === whoOn && <NewTabWho value={who} answers={answers} onChange={setWho} openRef={openWho} fieldRef={inputRef} tall={isMobile} />}
     />
   );
   const heading = 'flex h-7 items-end px-2 pb-1 text-mini font-semibold text-app-text-muted';

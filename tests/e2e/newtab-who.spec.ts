@@ -169,6 +169,8 @@ for (const [device, width, height] of [["a computer", 1440, 900], ["a phone", 39
     const field = over.getByTestId("browser-new-tab-input");
     await field.fill(TEXT);
     await expect(over.getByTestId("new-tab-who")).toBeVisible();
+    const tallOf = async (id: string) => (await over.getByTestId(id).boundingBox())?.height;
+    if (width < 768) expect(await tallOf("new-tab-who"), "a finger tall, before the models were ever opened").toBe(44);
     // The other control on the line never takes the focus on the way: its tip covered the panel.
     await page.evaluate(() => {
       const w = window as unknown as { __through: string[] };
@@ -183,6 +185,7 @@ for (const [device, width, height] of [["a computer", 1440, 900], ["a phone", 39
     await expect(panel).toBeHidden();
     await expect(field, "the words are still there").toHaveValue(TEXT);
     await expect(field).toBeFocused();
+    if (width < 768) expect(await tallOf("session-profile-pill"), "and after").toBe(44);
     // The same for the project's panel, on the same line.
     await over.getByTestId("new-tab-project").click();
     await expect.poll(() => page.locator("[data-popover]:visible, [role=dialog]:visible").count()).toBeGreaterThan(1);
