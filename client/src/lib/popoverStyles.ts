@@ -221,11 +221,11 @@ export const SUCCESS_TEXT = 'text-green-800 dark:text-green-400';
  *   text-primary (attuale)  3,90  → sotto
  *   blue-700                5,51  → sopra
  *   blue-800                7,12  → sopra, stesso gradino di SUCCESS_TEXT
- * In tema scuro `text-primary` va già bene (5,68 su questi chip, per via
- * della regola `.dark .text-primary { color: var(--primary-dark) }` in
- * `index.css`), quindi il buio non cambia.
+ * In dark it names `primary-dark` itself (5.68 on these chips). The rule
+ * `.dark .text-primary` of `index.css` retints the bare class only: written as
+ * `dark:text-primary` it never matched, and the text stayed `#0066ff`, 3.26.
  */
-export const ACTIVE_TEXT = 'text-blue-800 dark:text-primary';
+export const ACTIVE_TEXT = 'text-blue-800 dark:text-primary-dark';
 
 /** Destructive variant of POPOVER_ITEM (delete / clear / discard). Stesso ritmo
  *  verticale del suo fratello non distruttivo: se divergessero, un menu con una

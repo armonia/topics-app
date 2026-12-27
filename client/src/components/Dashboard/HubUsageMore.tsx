@@ -13,6 +13,7 @@ import { apiFetch } from '../../lib/shell/net';
 import { Select } from '../Shared/Select';
 import { sharePct, type HubUsage, type HubUsageDays, type HubUsageFilter, type MuseFolder, type ProxyAttribution } from '../../lib/hubUsage';
 import { usageFilterQuery } from '../../../../shared/hub-usage';
+import type { ReadSource } from '../../lib/readState';
 import { WARNING_TEXT } from '../../lib/popoverStyles';
 import { BUTTON, Bar, Box, CARD, CHIP, FIGURE_COL, LINE, MoreRows, NAME_COL } from './hubUsageUi';
 import { modelName, pctText, toneAt, tokensShort, whenText, type Tr } from './hubUsageFormat';
@@ -119,12 +120,12 @@ function RepoRow({ repo, usage, tr }: { repo: HubUsage['repos'][number]; usage: 
 }
 
 /** The Claude tokens of the window per git folder, its branches one click away. No share of the week: the project's own is READ in the box above. */
-export function ByRepo({ usage, tr }: { usage: HubUsage | null; tr: Tr }) {
+export function ByRepo({ usage, tr, source }: { source?: ReadSource; usage: HubUsage | null; tr: Tr }) {
   const locale = useLocale();
   const repos = usage?.repos ?? [];
   const tail = repos.slice(KEEP);
   return (
-    <Box testId="hub-usage-repos" icon={<FolderGit2 size={13} />} title={tr('hubUsage.byRepo')} meta={tr('hubUsage.byRepoMeta')}>
+    <Box testId="hub-usage-repos" icon={<FolderGit2 size={13} />} title={tr('hubUsage.byRepo')} meta={tr('hubUsage.byRepoMeta')} source={source}>
       {usage && repos.length === 0 && <p className="px-3 py-2 text-mini text-app-text-muted">{tr('hubUsage.noData')}</p>}
       {usage && repos.slice(0, KEEP).map((r) => <RepoRow key={r.key} repo={r} usage={usage} tr={tr} />)}
       {usage && tail.length > 0 && (
@@ -151,10 +152,10 @@ function MuseRow({ f, tr }: { f: MuseFolder; tr: Tr }) {
 }
 
 /** Muse this week per folder: its share of Muse's week, requests, tokens and last activity. */
-export function MuseByFolder({ folders, tr }: { folders: MuseFolder[] | null; tr: Tr }) {
+export function MuseByFolder({ folders, tr, source }: { source?: ReadSource; folders: MuseFolder[] | null; tr: Tr }) {
   const list = folders ?? [];
   return (
-    <Box testId="hub-usage-muse-folders" icon={<Bot size={13} />} title={tr('hubUsage.museFolders')} meta={tr('hubUsage.museFoldersMeta')}>
+    <Box testId="hub-usage-muse-folders" icon={<Bot size={13} />} title={tr('hubUsage.museFolders')} meta={tr('hubUsage.museFoldersMeta')} source={source}>
       {folders === null && <p className="px-3 py-2 text-mini text-app-text-muted">{tr('hubUsage.museNone')}</p>}
       {folders !== null && list.length === 0 && <p className="px-3 py-2 text-mini text-app-text-muted">{tr('hubUsage.museIdle')}</p>}
       {list.slice(0, KEEP).map((f) => <MuseRow key={f.name} f={f} tr={tr} />)}
@@ -182,11 +183,11 @@ function ProxyFolderRow({ f, tr }: { f: ProxyAttribution['folders'][number]; tr:
 }
 
 /** How the proxy put its requests in folders: its period, the sessions and requests left without one, and per folder the source. */
-export function ProxyAttributionBox({ data, tr }: { data: ProxyAttribution | { note: string } | null; tr: Tr }) {
+export function ProxyAttributionBox({ data, tr, source }: { source?: ReadSource; data: ProxyAttribution | { note: string } | null; tr: Tr }) {
   const locale = useLocale();
   const ok = data !== null && !('note' in data) ? data : null;
   return (
-    <Box testId="hub-usage-proxy" icon={<ScanSearch size={13} />} title={tr('hubUsage.proxy')} meta={tr('hubUsage.proxyMeta')}>
+    <Box testId="hub-usage-proxy" icon={<ScanSearch size={13} />} title={tr('hubUsage.proxy')} meta={tr('hubUsage.proxyMeta')} source={source}>
       {data === null && <p className="px-3 py-2 text-mini text-app-text-muted">{tr('hubUsage.proxy.none')}</p>}
       {data !== null && 'note' in data && <p className="px-3 py-2 text-mini text-app-text-muted">{data.note || tr('hubUsage.proxy.none')}</p>}
       {ok && (

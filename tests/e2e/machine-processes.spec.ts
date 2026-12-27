@@ -331,7 +331,7 @@ test.describe("the machine's processes", () => {
     // The PC's last state is not shown as current either, nor is the header's "now".
     await expect(pane.getByTestId("machine-processes-pc")).toContainText("Stato non letto");
     await expect(pane.getByTestId("machine-processes-pc")).not.toContainText("Acceso");
-    await expect(pane.getByTestId("machine-processes-updated")).toContainText("Ultima lettura");
+    await expect(pane.getByTestId("machine-processes-updated")).toHaveText(/^fermo · aggiornato (ora|\d+[smhg] fa)$/);
     await page.screenshot({ path: testInfo.outputPath("vero-processi-macchina-hub-fermo.png") });
     hub = null;
   });

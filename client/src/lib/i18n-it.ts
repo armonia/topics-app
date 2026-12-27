@@ -2399,6 +2399,13 @@ const IT: Dict = {
   // ── Le tre parole che ogni superficie riscriveva per conto suo.
   'common.close': 'Chiudi',
   'common.retry': 'Riprova',
+  'read.failed': 'Non sono riuscito a leggere questi dati.',
+  'read.failedWhy': 'Può esserci qualcosa che qui non si vede.',
+  'freshness.reading': 'Lettura in corso',
+  'freshness.now': 'aggiornato ora',
+  'freshness.ago': 'aggiornato {label} fa',
+  'freshness.stale': 'fermo · {text}',
+  'freshness.never': 'mai letto',
   'common.loading': 'Carico…',
   // ── Editor: le schede e il file che non si è caricato.
   'editor.tab.close': 'Chiudi {name}',

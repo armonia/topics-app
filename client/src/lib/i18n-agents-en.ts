@@ -186,6 +186,7 @@ const AGENTS_EN: Dict = {
   'ag.whereAnswers': 'Where it answers',
   'ag.alone': 'What it does on its own',
   'ag.agentView': 'View',
+  'ag.now.partial': 'Part of the data did not arrive.',
   'ag.now.waits': 'Waits for you',
   'ag.now.waitsNone': 'Nothing waits for you.',
   'ag.now.stopped': 'Stopped or broken',

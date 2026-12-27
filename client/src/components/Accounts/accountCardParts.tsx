@@ -7,7 +7,7 @@
 import type { ReactNode } from 'react';
 import type { Power } from 'lucide-react';
 import { useT } from '../../hooks/useT';
-import { DANGER_TEXT, POPOVER_ITEM, POPOVER_ITEM_DANGER, WARNING_TEXT } from '../../lib/popoverStyles';
+import { ACTIVE_TEXT, DANGER_TEXT, POPOVER_ITEM, POPOVER_ITEM_DANGER, WARNING_TEXT } from '../../lib/popoverStyles';
 import { HOT_QUOTA_AT } from '../Sidebar/hotQuota';
 import type { AccountCommand } from '../../lib/accountQuotas';
 
@@ -20,7 +20,7 @@ export const CHIP = 'ml-auto inline-flex h-5 flex-none items-center gap-1 whites
 /** A chip inside a 16px line under a bar: CHIP's look at the line's height, so it never stretches the line. */
 export const ROW_CHIP = 'inline-flex h-4 flex-none items-center whitespace-nowrap rounded-xs px-1 text-mini font-semibold';
 export const CHIP_TONE = {
-  use: 'bg-primary/10 text-blue-800 dark:text-primary',
+  use: `bg-primary/10 ${ACTIVE_TEXT}`,
   quiet: 'bg-app-hover text-app-text-secondary',
   warn: `bg-amber-500/15 ${WARNING_TEXT}`,
   bad: `bg-red-500/10 ${DANGER_TEXT}`,
