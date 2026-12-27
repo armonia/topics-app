@@ -1,4 +1,6 @@
 import { useContext, type ReactNode } from 'react';
+import { SettingLine } from '../../ui/settings/SettingList';
+import { usePageRows } from '../Shared/rowLook';
 import { Switch } from '../Shared/Switch';
 import { LevelFrameContext } from '../Shared/levelFrameContext';
 
@@ -14,9 +16,17 @@ import { LevelFrameContext } from '../Shared/levelFrameContext';
  * `panel` has room for both, and keeps them side by side.
  *
  * 44px under a finger, like every row of the menus (`menuRowClass`).
+ *
+ * On the Settings page (`PageRowsContext`) the same row is a line of its lists.
  */
-export function PreferenceRow({ label, hint, children, testId, icon }: {
+export function PreferenceRow({ label, hint, children, testId, icon, setting, changed, wide }: {
   label: string;
+  /** The setting's address on the Settings page. */
+  setting?: string;
+  /** On the page: the mark that puts the first value back. */
+  changed?: ReactNode;
+  /** On the page: the control goes under the words when there is no room. */
+  wide?: boolean;
   /** A short gloss, for the one preference that needs it. */
   hint?: ReactNode;
   children: ReactNode;
@@ -25,6 +35,14 @@ export function PreferenceRow({ label, hint, children, testId, icon }: {
 }) {
   const below = useContext(LevelFrameContext).width === 'list';
   const gloss = hint && <span className={`block text-mini leading-snug text-app-text-muted${below ? ' basis-full' : ''}`}>{hint}</span>;
+  const page = usePageRows();
+  if (page) {
+    return (
+      <div data-testid={testId}>
+        <SettingLine id={setting} lit={!!setting && page.lit === setting} label={label} hint={hint} changed={changed} control={children} wide={wide} />
+      </div>
+    );
+  }
   return (
     <div data-testid={testId} className="flex flex-wrap content-center items-center gap-x-2 px-3 py-1 text-compact text-app-text coarse:min-h-11 coarse:text-body-lg">
       {icon}
@@ -39,7 +57,9 @@ export function PreferenceRow({ label, hint, children, testId, icon }: {
 }
 
 /** A preference that is on or off: the row and the app's switch. */
-export function SwitchRow({ label, hint, checked, onChange, disabled, testId }: {
+export function SwitchRow({ label, hint, checked, onChange, disabled, testId, setting, changed }: {
+  setting?: string;
+  changed?: ReactNode;
   label: string;
   hint?: ReactNode;
   checked: boolean;
@@ -49,7 +69,7 @@ export function SwitchRow({ label, hint, checked, onChange, disabled, testId }: 
   testId?: string;
 }) {
   return (
-    <PreferenceRow label={label} hint={hint}>
+    <PreferenceRow label={label} hint={hint} setting={setting} changed={changed}>
       <Switch checked={checked} onChange={onChange} label={label} disabled={disabled} testId={testId} />
     </PreferenceRow>
   );

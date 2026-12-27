@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { PageRowsContext, usePageRows } from './rowLook';
 import { ChevronRight } from 'lucide-react';
 import { Menu } from './Menu';
 import { useMobile } from '../../hooks/useMobile';
@@ -196,6 +197,7 @@ export function SubmenuItem({
   levelRole = 'menu',
   ownBack = false,
 }: SubmenuItemProps) {
+  const onPage = usePageRows() !== null;
   const { isMobile } = useMobile();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const levelRef = useRef<HTMLDivElement>(null);
@@ -401,7 +403,9 @@ export function SubmenuItem({
 
   const content = (
     <SiblingContext.Provider value={nested}>
-      <LevelCloseContext.Provider value={close}>{children}</LevelCloseContext.Provider>
+      <LevelCloseContext.Provider value={close}>
+        <PageRowsContext.Provider value={null}>{children}</PageRowsContext.Provider>
+      </LevelCloseContext.Provider>
     </SiblingContext.Provider>
   );
 
@@ -410,7 +414,8 @@ export function SubmenuItem({
       <button
         ref={triggerRef}
         type="button"
-        role="menuitem"
+        // On the Settings page the row is in no menu: a button that opens one.
+        role={onPage ? undefined : 'menuitem'}
         aria-haspopup={levelRole}
         aria-expanded={open}
         data-testid={testId}
