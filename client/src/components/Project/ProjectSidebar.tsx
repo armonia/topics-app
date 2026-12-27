@@ -1111,7 +1111,7 @@ export function ProjectSidebar({
   if (isMobile) {
     return createPortal(
       <>
-        <div ref={drawerScrimRef} className="fixed inset-0 bg-black/50 z-40 modal-backdrop-enter" onClick={toggleColumn} aria-hidden="true" />
+        <div ref={drawerScrimRef} className="fixed inset-x-0 top-(--visible-top) bottom-(--visible-bottom) bg-black/50 z-40 modal-backdrop-enter" onClick={toggleColumn} aria-hidden="true" />
         <div
           ref={drawerRef}
           // Stessa ancora della variante desktop: le due non convivono mai (il
