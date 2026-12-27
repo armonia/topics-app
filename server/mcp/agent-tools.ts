@@ -19,6 +19,8 @@ interface SpawnAgentResp {
   model?: string | null; modelSource?: string; modelNote?: string; agentType?: string | null; effort?: string | null;
   notify?: "chat" | "read_agent";
   runtime?: "topics" | "claude-code"; runtimeNote?: string;
+  /** Where it started, and what it waits for when it does not start at once. */
+  machine?: string; waiting?: string;
 }
 interface AgentRow { agentId?: string; machine?: string; name?: string; cwd?: string; branch?: string | null; busy?: boolean; state?: string; phase?: string | null; waiting?: string }
 interface ListAgentsResp { agents?: AgentRow[] }
@@ -68,10 +70,11 @@ export async function callSpawnAgent(
   const effort = body.effort ? ` · effort=${body.effort}` : "";
   // The runtime only when the server names it: an older server answers without it.
   const runtime = body.runtimeNote ? ` · runtime=${body.runtimeNote}` : body.runtime ? ` · runtime=${body.runtime}` : "";
-  const head = `spawned sub-agent "${body.name ?? body.agentId}" · agentId=${body.agentId} · cwd=${body.cwd ?? "?"}${branch}${runtime}${model}${profile}${effort}`;
-  const later = body.notify === "chat"
+  const head = `spawned sub-agent "${body.name ?? body.agentId}" · agentId=${body.agentId} · ${body.machine ? `machine=${body.machine} · ` : ""}cwd=${body.cwd ?? (body.machine && body.machine !== "local" ? "a checkout on that node" : "?")}${branch}${runtime}${model}${profile}${effort}`;
+  const road = body.notify === "chat"
     ? "its result will wake this chat when its turn ends, no need to poll"
     : `read its output with read_agent(agent_id="${body.agentId}")`;
+  const later = body.waiting ? `${body.waiting}; ${road}` : road;
   if (!foreground) return `${head} — ${later}`;
 
   const now = opts.now ?? Date.now;
