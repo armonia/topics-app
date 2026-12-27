@@ -1,7 +1,9 @@
 //! The processes a chat's commands leave running (`server/lib/chat-processes.ts`).
 //!
-//! Each command carries a mark in its environment; when it ends, whatever still
-//! carries the mark was started by it, however far it detached. A process is
+//! When a command ends, what it left running is whatever is still in its shell's
+//! process group, or still carries its mark in the environment (the ones that
+//! detached). The group is needed where the environment cannot be read: macOS
+//! hides it for the system's own programs (`ssh`, `sleep`, `bash`). A process is
 //! named by pid AND start mark, so a reused pid is never mistaken for it. The
 //! guard script (`shell/guard.sh`, `started_of`) reads the same start mark.
 //! Unix only: elsewhere nothing is found and nothing is stopped.
@@ -79,23 +81,62 @@ pub fn lineage(pid: u32) -> HashSet<u32> {
     chain
 }
 
+/// How long a process still inside `exec` is waited for.
+#[cfg(target_os = "linux")]
+const EXEC_WAITS: u32 = 40;
+
+/// A live program, not a zombie nor a kernel thread: its empty environment
+/// means it is in the middle of `exec`, or was really started with none.
+#[cfg(target_os = "linux")]
+fn may_be_in_exec(pid: u32) -> bool {
+    const PF_KTHREAD: u64 = 0x0020_0000;
+    let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else { return false };
+    let Some((_, rest)) = stat.rsplit_once(") ") else { return false };
+    let fields: Vec<&str> = rest.split_whitespace().collect();
+    fields.first() != Some(&"Z") && fields.get(6).and_then(|f| f.parse::<u64>().ok()).is_some_and(|flags| flags & PF_KTHREAD == 0)
+}
+
+/// The environment in ONE read: the kernel answers a whole call from one memory
+/// map, while a second call, after an `exec`, would end it halfway.
+#[cfg(target_os = "linux")]
+fn environment(pid: u32, buffer: &mut [u8]) -> std::io::Result<&[u8]> {
+    use std::io::Read;
+    let read = std::fs::File::open(format!("/proc/{pid}/environ"))?.read(buffer)?;
+    Ok(&buffer[..read])
+}
+
 /// Every live process whose environment carries `mark`.
 #[cfg(target_os = "linux")]
 pub fn scan(mark: &str) -> Vec<ChatProcess> {
     let wanted = format!("{MARK_ENV}={mark}");
     let keep = format!("{KEEP_ENV}=1");
     let Ok(dir) = std::fs::read_dir("/proc") else { return Vec::new() };
-    dir.filter_map(|entry| {
-        let pid: u32 = entry.ok()?.file_name().to_str()?.parse().ok()?;
-        // Another user's environment is not readable: it is not ours anyway.
-        let environ = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
-        let vars = || environ.split(|b| *b == 0);
-        if !vars().any(|v| v == wanted.as_bytes()) {
-            return None;
+    let mut pending: Vec<u32> = dir.filter_map(|entry| entry.ok()?.file_name().to_str()?.parse().ok()).collect();
+    let mut found = Vec::new();
+    // More than the system lets an environment be.
+    let mut buffer = vec![0u8; 1 << 22];
+    // A program just launched reads empty until its `exec` ends: asked again.
+    for _ in 0..EXEC_WAITS {
+        pending.retain(|&pid| {
+            // Another user's environment is not readable: it is not ours anyway.
+            let Ok(environ) = environment(pid, &mut buffer) else { return false };
+            if environ.is_empty() {
+                return may_be_in_exec(pid);
+            }
+            let vars = || environ.split(|b| *b == 0);
+            if vars().any(|v| v == wanted.as_bytes()) {
+                if let Some(started) = started_of(pid) {
+                    found.push(ChatProcess { pid, started, keep: vars().any(|v| v == keep.as_bytes()) });
+                }
+            }
+            false
+        });
+        if pending.is_empty() {
+            break;
         }
-        Some(ChatProcess { pid, started: started_of(pid)?, keep: vars().any(|v| v == keep.as_bytes()) })
-    })
-    .collect()
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    found
 }
 
 #[cfg(all(unix, not(target_os = "linux")))]
@@ -121,9 +162,41 @@ pub fn scan(_: &str) -> Vec<ChatProcess> {
     Vec::new()
 }
 
-/// What a command left running, without the server, this process or anything above them.
-pub fn left_behind(mark: &str, server_pid: u32) -> Vec<ChatProcess> {
+/// The members of a process group, read from the process table alone.
+#[cfg(unix)]
+fn group(pgid: u32) -> Vec<u32> {
+    let Ok(out) = std::process::Command::new("ps").args(["-axo", "pid=,pgid="]).output() else { return Vec::new() };
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|line| {
+            let mut words = line.split_whitespace();
+            let pid: u32 = words.next()?.parse().ok()?;
+            (words.next()?.parse::<u32>().ok()? == pgid).then_some(pid)
+        })
+        .collect()
+}
+
+#[cfg(not(unix))]
+fn group(_: u32) -> Vec<u32> {
+    Vec::new()
+}
+
+/// What a command left running, without the server, this process or anything
+/// above them. `shell` leads the command's own group (0: none). `declared`: the
+/// command itself says `TOPICS_KEEP=1`, which counts for all it left, since an
+/// environment that is hidden, or not yet the program's own, cannot say it.
+pub fn left_behind(mark: &str, server_pid: u32, shell: u32, declared: bool) -> Vec<ChatProcess> {
     let mut found = scan(mark);
+    if shell > 1 {
+        for pid in group(shell) {
+            if found.iter().all(|p| p.pid != pid) {
+                if let Some(started) = started_of(pid) {
+                    found.push(ChatProcess { pid, started, keep: false });
+                }
+            }
+        }
+    }
+    found.iter_mut().for_each(|p| p.keep |= declared);
     if !found.is_empty() {
         let mut protected = lineage(std::process::id());
         protected.extend(lineage(server_pid));

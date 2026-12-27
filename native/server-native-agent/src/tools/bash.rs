@@ -217,6 +217,8 @@ pub(super) async fn run_command(
         Err(e) => return Ran::without_running(e.to_string(), false),
     };
     let tree = proc::Tree::of(&child);
+    // Read now: the tree is given away before what stayed in its group is asked.
+    let shell = tree.pid();
 
     // Both pipes feed one channel, so the output keeps its arrival order.
     let (tx, mut rx) = mpsc::unbounded_channel::<Vec<u8>>();
@@ -339,7 +341,8 @@ pub(super) async fn run_command(
     };
     if let Some((session, mark)) = chat {
         let server = std::process::id();
-        let left = tokio::task::spawn_blocking(move || chat_procs::left_behind(&mark, server)).await.unwrap_or_default();
+        let declared = owner.command.is_some_and(|command| command.contains("TOPICS_KEEP=1"));
+        let left = tokio::task::spawn_blocking(move || chat_procs::left_behind(&mark, server, shell, declared)).await.unwrap_or_default();
         if !left.is_empty() {
             deps.commands.record_processes(&session, &left);
         }
