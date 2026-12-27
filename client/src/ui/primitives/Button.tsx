@@ -1,7 +1,8 @@
 import type { ComponentPropsWithRef, ReactNode, Ref } from 'react';
-import type { LucideIcon } from 'lucide-react';
+import { CircleHelp, type LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import type { Action } from '../types';
+import { FOCUS_RING } from '../shell/pressable';
 
 type Variant = 'primary' | 'confirm' | 'secondary' | 'ghost' | 'danger' | 'outline';
 
@@ -131,6 +132,37 @@ export function IconButton({ icon: Icon, label, onClick, pressed, children, clas
       <Icon size={15} aria-hidden="true" />
       {children}
     </button>
+  );
+}
+
+/**
+ * The question mark beside a field: it opens the field's explanation on the
+ * page, so a finger reaches what a tooltip only shows to a mouse. 44px on touch.
+ */
+export function HelpButton({ label, title, expanded, controls, onClick, testId }: {
+  label: string;
+  title: string;
+  expanded: boolean;
+  /** Id of the text it opens, only while that text is on the page. */
+  controls?: string;
+  onClick: () => void;
+  testId?: string;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-expanded={expanded}
+      aria-controls={controls}
+      title={title}
+      data-testid={testId}
+      onClick={onClick}
+      className={clsx(
+        'tap-expand flex shrink-0 items-center justify-center rounded-sm p-0.5 hover:bg-app-hover coarse:h-11 coarse:w-11',
+        expanded ? 'text-app-text' : 'text-app-text-muted',
+        FOCUS_RING,
+      )}
+    ><CircleHelp className="h-3.5 w-3.5" aria-hidden="true" /></button>
   );
 }
 

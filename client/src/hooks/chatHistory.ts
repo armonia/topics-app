@@ -36,6 +36,7 @@ removeSession as removeQueueSession,
 type QueuedMessage
 } from './outboundQueue';
 import { mergeFetchedHistory, reconcileMessages } from './reconcileMessages';
+import { chatFailure } from '../lib/chatNetworkError';
 
 
 
@@ -363,7 +364,8 @@ export function useHistoryLoader(ctx: HistoryLoaderCtx) {
         } else {
           // Genuinely empty state — show the error so the user knows
           // something is wrong.
-          setError(prev => ({ ...prev, [sessionKey]: err instanceof Error ? err.message : 'Failed to load history' }));
+          const failure = chatFailure(sessionKey, err, 'history', 'Failed to load history', () => { void loadHistoryRef.current?.(sessionKey, { fresh: true }); });
+          setError(prev => ({ ...prev, [sessionKey]: failure }));
         }
       }
       return false;
