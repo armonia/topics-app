@@ -3763,6 +3763,105 @@ pub(crate) fn browser_reap_store_caches(
     })
 }
 
+/// Brings the sign-ins of the stores each tab had into the person's profile, once,
+/// at the first launch that has the profile. The old stores are read as files and
+/// stay as they are; tabs that own one go on using it. Leaves a list of site names
+/// and counts beside the stores, never a value.
+// ENGINES: wkwebview - the cookie files are WebKit's.
+// ENGINES-GAP: webview2 - the cookies of an old profile are encrypted and need a live webview each, so the person's profile starts empty there.
+// ENGINES-GAP: webkitgtk - the cookie jar is a different file, so the person's profile starts empty there.
+#[cfg(target_os = "macos")]
+pub(crate) fn import_sign_ins(app: &tauri::AppHandle) {
+    // Next to the stores it is about, which a run from source has apart.
+    let Some(root) = website_data_store_dir() else { return };
+    let done = root.with_file_name("browser-profile-import.json");
+    if done.exists() {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let shared = SHARED_STORES.map(pane_store_dir_name);
+        let stores = read_stores(&root, &shared);
+        let _ = app.run_on_main_thread(move || unsafe {
+            lay_sign_ins(data_store_uuid_for(SHARED_STORES[0]), stores, move |report| {
+                let text = serde_json::to_string_pretty(&report).unwrap_or_default();
+                let folder = done.parent().map_or(Ok(()), std::fs::create_dir_all);
+                if let Err(e) = folder.and_then(|()| std::fs::write(&done, text)) {
+                    eprintln!("[browser_profile] import list not written: {e}");
+                }
+            });
+        });
+    });
+}
+
+/// Puts what `plan_import` picks into the store named by `uuid`, then hands over
+/// the list. Main thread; the answers of WebKit arrive there too.
+#[cfg(target_os = "macos")]
+pub(crate) unsafe fn lay_sign_ins(uuid: [u8; 16], stores: Vec<Vec<StoredCookie>>, done: impl Fn(serde_json::Value) + 'static) {
+    use crate::mac::*;
+    let cls = class!(WKWebsiteDataStore);
+    let responds: BOOL = msg_send![cls, respondsToSelector: sel!(dataStoreForIdentifier:)];
+    if responds != YES {
+        return;
+    }
+    let alloc: id = msg_send![class!(NSUUID), alloc];
+    let ident: id = msg_send![alloc, initWithUUIDBytes: uuid.as_ptr()];
+    let store: id = msg_send![cls, dataStoreForIdentifier: ident];
+    let jar: id = msg_send![store, httpCookieStore];
+    let _: id = msg_send![jar, retain];
+    let _: id = msg_send![store, retain];
+    let stores = std::cell::RefCell::new(stores);
+    let done = std::rc::Rc::new(done);
+    let handler = block2::RcBlock::new(move |cookies: id| {
+        let mut already = std::collections::HashSet::new();
+        let count: usize = if cookies == nil { 0 } else { msg_send![cookies, count] };
+        for i in 0..count {
+            let c: id = msg_send![cookies, objectAtIndex: i];
+            let domain: id = msg_send![c, domain];
+            already.insert(site_of(&nsobject_to_string(domain)));
+        }
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
+        let plan = plan_import(stores.take(), &already, now);
+        let report = serde_json::json!({
+            "at": now as u64,
+            "sites": plan.iter().map(|s| serde_json::json!({ "site": s.site, "stores": s.stores, "cookies": s.cookies.len() })).collect::<Vec<_>>(),
+        });
+        let natives: Vec<id> = plan.into_iter().flat_map(|s| s.cookies).map(|c| native_cookie(&stored_to_json(c))).filter(|c| *c != nil).collect();
+        if natives.is_empty() {
+            done(report);
+            return;
+        }
+        let left = std::rc::Rc::new(std::cell::Cell::new(natives.len()));
+        for c in natives {
+            let (left, done, report) = (left.clone(), done.clone(), report.clone());
+            let laid = block2::RcBlock::new(move || {
+                left.set(left.get() - 1);
+                if left.get() == 0 {
+                    done(report.clone());
+                    // The file is written by the network process a moment later: the
+                    // store is held until then, for the life of the app.
+                }
+            });
+            let _: () = msg_send![jar, setCookie: c, completionHandler: &*laid];
+        }
+    });
+    let _: () = msg_send![jar, getAllCookies: &*handler];
+}
+
+#[cfg(target_os = "macos")]
+fn stored_to_json(c: StoredCookie) -> CookieJson {
+    CookieJson {
+        name: c.name,
+        value: c.value,
+        domain: Some(c.domain),
+        path: Some(c.path),
+        expires: Some(c.expires),
+        http_only: Some(c.http_only),
+        secure: Some(c.secure),
+        same_site: c.same_site.map(str::to_string),
+    }
+}
+
 /// Pavimento sull'età del reaper — vedi `browser_reap_data_stores`.
 pub(crate) const MIN_REAP_AGE_DAYS: u64 = 7;
 
