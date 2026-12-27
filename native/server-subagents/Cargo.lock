@@ -353,6 +353,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
 
 [[package]]
+name = "bun-glob"
+version = "0.1.0"
+dependencies = [
+ "smallvec",
+]
+
+[[package]]
 name = "byteorder"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4012,6 +4019,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "topics-server-landing"
+version = "0.1.0"
+dependencies = [
+ "bun-glob",
+ "chrono",
+ "regex",
+ "serde",
+ "serde_json",
+ "topics-server-core",
+]
+
+[[package]]
 name = "topics-server-machine"
 version = "0.1.0"
 dependencies = [
@@ -4107,6 +4126,7 @@ dependencies = [
  "topics-server-core",
  "topics-server-files",
  "topics-server-fleet",
+ "topics-server-landing",
  "topics-server-mcp",
  "topics-server-metering",
  "topics-server-prompt",
