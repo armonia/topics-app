@@ -58,12 +58,31 @@ impl Machine for System {
 
     fn pressure(&mut self) -> Pressure {
         let ticks = platform::cpu_ticks();
-        Pressure { available_mem_gb: platform::available_mem_bytes().map(|b| b as f64 / 1e9), cpu_pct: self.cpu.sample(ticks, now_ms()) }
+        Pressure {
+            available_mem_gb: platform::available_mem_bytes().map(|b| b as f64 / 1e9),
+            cpu_pct: self.cpu.sample(ticks, now_ms()),
+            load_per_core: load_per_core(),
+        }
     }
 
     fn alive(&self, pid: i64) -> bool {
         platform::pid_alive(pid)
     }
+}
+
+/// `None` where the system has no load average: not measured, never a block.
+#[cfg(unix)]
+fn load_per_core() -> Option<f64> {
+    let mut loads = [0f64; 1];
+    // SAFETY: the buffer holds the one value asked for.
+    let read = unsafe { libc::getloadavg(loads.as_mut_ptr(), 1) };
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    (read == 1 && loads[0] > 0.0).then(|| loads[0] / cores as f64)
+}
+
+#[cfg(not(unix))]
+fn load_per_core() -> Option<f64> {
+    None
 }
 
 #[cfg(unix)]
