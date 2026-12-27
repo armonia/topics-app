@@ -22,6 +22,8 @@ import { hermetic } from "./fixtures/hermetic";
 import { E2E_BASE } from "./helpers/test-server";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
+import { haloFaults } from "./helpers/halo-room";
+import { openThisBoard } from "./helpers/open-this-board";
 import { openAddMenuItem } from "./helpers/add-menu";
 
 hermetic(test);
@@ -110,6 +112,9 @@ test.describe("il fuoco su un filtro della board", () => {
     // stops this from passing on a control with no focus affordance at all.
     expect(focused, "one line, on the shell, inside it").toMatchObject({ style: "solid", width: "1px", offset: "-1px" });
 
+    // The halo around the shell is whole too, with the token in it (LAYOUT-FOCUS-01).
+    expect((await haloFaults(page, '[data-testid="kanban-board"]')).faults).toEqual([]);
+
     // (c) The affordance is still REACHABLE: the remove button takes focus,
     // and its ring is inside its own shape. A fix by subtraction
     // (tabIndex=-1 on everything) would pass (a) and (b) and fail here.
@@ -120,6 +125,29 @@ test.describe("il fuoco su un filtro della board", () => {
       return { style: cs.outlineStyle, width: cs.outlineWidth, offset: cs.outlineOffset };
     });
     expect(suX, "the ring of the X is painted, inside it").toEqual({ style: "solid", width: "2px", offset: "-2px" });
+  });
+
+  test("LAYOUT-FOCUS-01: in the settings of a board every field has room for its halo", async ({ page }) => {
+    test.info().annotations.push({ type: "spec", description: "LAYOUT-FOCUS-01" });
+    await page.goto("/");
+    await openProjectBoard(page);
+    await page.getByTestId("kanban-board").getByTitle("Impostazioni auto-dispatch").click();
+    await openThisBoard(page);
+    const { read, faults } = await haloFaults(page);
+    expect(faults).toEqual([]);
+    expect(read).toBeGreaterThan(3);
+  });
+
+  test("LAYOUT-FOCUS-01: in an open task the reply and the title have room for their halo", async ({ page }) => {
+    test.info().annotations.push({ type: "spec", description: "LAYOUT-FOCUS-01" });
+    await page.goto("/");
+    await openProjectBoard(page);
+    await page.getByText("un task da filtrare").first().click();
+    await expect(page.getByTestId("task-reply-input")).toBeVisible({ timeout: 15000 });
+    await page.waitForTimeout(700); // the drawer's own entrance
+    const { read, faults } = await haloFaults(page);
+    expect(faults).toEqual([]);
+    expect(read).toBeGreaterThan(0);
   });
 
   test("KANBAN-69: il catalogo si apre al volo, e non contraddice mai la board", async ({ page }) => {
