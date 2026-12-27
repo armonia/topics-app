@@ -17,6 +17,7 @@ pub mod fork;
 pub mod history;
 pub mod history_prompts;
 pub mod orchestrator;
+pub mod peers;
 pub mod session_control;
 
 /// The `ctx.json` or `errorResponse` of a handler.
