@@ -83,14 +83,14 @@ export function ChatWorkRow({ topicId, counts, open, mode, onToggle, onAnswer, o
   ];
   // Its place is kept with nothing to say, so the text over it never moves.
   if (!said && counts.agents + counts.waits + counts.steps === 0) {
-    return <div data-testid="chat-work-row" data-empty="" aria-hidden="true" className="mx-2 mb-1 h-9 coarse:h-11" />;
+    return <div data-testid="chat-work-row" data-empty="" aria-hidden="true" className="yields-to-keyboard mx-2 mb-1 h-9 coarse:h-11" />;
   }
   const look = standing ? LOOK[standing.kind] : LOOK.onItsOwn;
   const Icon = look.tone && STATUS_ICON[look.tone];
   const Toggle = mode === 'panel' ? PanelRight : open ? ChevronDown : ChevronUp;
   const way = tr(open ? 'chat.work.hide' : 'chat.work.show');
   return (
-    <div data-testid="chat-work-row" data-standing={standing?.kind} className={`mx-2 mb-1 flex h-9 items-center gap-1 rounded-lg border pl-2.5 pr-1 text-compact text-app-text coarse:h-11 ${look.ground}`}>
+    <div data-testid="chat-work-row" data-standing={standing?.kind} className={`yields-to-keyboard mx-2 mb-1 flex h-9 items-center gap-1 rounded-lg border pl-2.5 pr-1 text-compact text-app-text coarse:h-11 ${look.ground}`}>
       {busy && standing?.kind !== 'needsYou'
         ? <SparkLoader size={13} state={counts.atWork ? 'working' : 'pending'} className="mr-1 shrink-0" />
         : standing && Icon && look.tone && <Icon size={13} aria-hidden="true" className={`mr-1 shrink-0 ${STATUS_INK[look.tone]}`} />}

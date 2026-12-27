@@ -74,7 +74,7 @@ import { useSidebarHandleInsets } from './hooks/useSidebarBottomInset';
 import { useOpenHomeFromUrl } from './hooks/useOpenHomeFromUrl';
 import { TopicTree, PairingApproval, InAppBanners, PushEnrollPrompt, PrimaryHoldBanner } from './app/lazyHosts';
 import { BootDeepLinkResolver } from './app/BootDeepLinkResolver';
-import { CloseChatBridge } from './components/Chat/CloseChatButton';
+import { CloseChatBridge } from './components/Chat/CloseChatBridge';
 import { useAppBootstrap, useShellGlobals } from './app/useAppBootstrap';
 import { useAppEventBus } from './app/useAppEventBus';
 import { useDeferredActions } from './app/useDeferredActions';

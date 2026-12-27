@@ -136,6 +136,13 @@ niente in più da guardare (`tests/e2e/sidebar-one-motion.spec.ts`).
 Righe dense di lista, card della board, chip di stato, tab, tendine, modali, la tray della
 barra dei menu.
 
+**La chat al lavoro.** Fra l'ultimo messaggio e il campo ci sono solo le domande e una riga. La riga
+dice che cosa succede o che cosa serve, mai un titolo; il resto (piano, agenti, attese, file) è in un
+pannello a destra se la chat è larga almeno 1.120 punti, in un foglio dal basso se è più stretta.
+Si apre solo a mano e il testo non si sposta. Una scatola sola: dentro si divide con un filo. Un nome
+non si taglia mai, si taglia ciò che gli sta sotto. Il campo è una riga: contesto dentro, il resto nel
+«+», il modello in vista solo se non è il solito (CHAT-WORK-01, CHAT-WORK-02, CHAT-FIELD-02).
+
 ## Do's and Don'ts
 
 - Do: ogni funzione ha la sua interfaccia, interruttore più stato (cosa fa adesso e perché).

@@ -2602,6 +2602,8 @@ const EN = {
   'goal.menu.show': 'Show the goal',
   'goal.menu.drop': 'Drop',
   'goal.dropTitle': 'Drop this goal?',
+  'chat.composer.model': 'Model',
+  'chat.composer.policyReset': 'back to the usual',
   'chat.work.wait': 'wait',
   'chat.work.waits': 'waits',
   'chat.work.of': '{done} of {total}',

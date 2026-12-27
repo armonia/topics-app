@@ -1317,7 +1317,12 @@ function ChatPaneComponent({
             counts={{ agents: work.agents, atWork: work.atWork, waits: work.waits.length, questions: openQuestions.length + (deckAsk ? 1 : 0), done: planRows.filter((s) => s.status === 'completed').length, steps: planRows.length }}
             open={work.open}
             onToggle={() => work.setOpen(!work.open)}
-            onAnswer={() => textareaRef.current?.focus()}
+            onAnswer={() => {
+              // To the question itself when there is one; otherwise the answer is written in the field.
+              const deck = paneRootRef.current?.querySelector<HTMLElement>('[data-testid="questions-deck"]');
+              deck?.scrollIntoView({ block: 'nearest' });
+              (deck?.querySelector<HTMLElement>('[data-testid="open-question"] button, [data-testid="deck-blocking-ask"] button') ?? textareaRef.current)?.focus({ preventScroll: true });
+            }}
             onResume={() => { void sendMessage(topic.sessionKey, tr('chat.standing.resumeWords')); }}
           />
         )}
