@@ -185,7 +185,8 @@ impl Provider for Metered {
         self.inner().model_context_windows()
     }
     fn owns_session(&self, session_key: &str) -> Option<bool> {
-        self.inner().owns_session(session_key)
+        // As above: a replaced instance still has its own.
+        self.all().iter().filter_map(|p| p.owns_session(session_key)).max()
     }
     async fn has_pending_send(&self, session_key: &str) -> bool {
         self.inner().has_pending_send(session_key).await
