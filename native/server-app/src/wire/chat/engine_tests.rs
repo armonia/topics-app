@@ -5,13 +5,14 @@ use std::os::unix::fs::PermissionsExt;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use serde_json::json;
+use serde_json::{json, Value};
 use tokio::runtime::Handle;
 use topics_server_chat::api::SweepState;
 use topics_server_core::js::now_ms;
 use topics_server_providers::registry::config::ProviderConfig;
 use topics_server_providers::Provider;
 use topics_server_review::checks::gate::ChecksLane;
+use topics_server_shared::server::provider_hold::ProviderHolds;
 
 use super::*;
 use crate::wire::review::ChecksGate;
@@ -121,4 +122,23 @@ async fn a_delivery_waiting_for_our_checks_is_not_a_hung_tool() {
     until("the round never ended", || !gate.is_running("t1")).await;
     sweep(&app, &Arc::default(), 4 * MINUTE).await;
     assert!(!open(&app), "control: the same tool with no round of checks is hung");
+}
+
+/// The wall a CLI names in its error holds it, and the chat moves on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_spent_codex_plan_is_held_and_the_chat_moves_to_the_next_engine() {
+    let _programs = PROGRAMS.lock().await;
+    let said = json!({ "type": "turn.failed", "error": { "message": "You've hit your usage limit. Try again at Dec 30th, 2099 5:00 PM." } });
+    let (app, _codex) = with_engine("codex", "spent-plan", &format!("cat > /dev/null\ncat <<'END'\n{said}\nEND\nexit 1")).await;
+    std::env::set_var("MUSE_BIN", app.ctx.home.join("codex"));
+    app.services.get::<Registry>().register(&ProviderConfig::new("muse")).expect("muse");
+    say(&app);
+    let holds = app.services.get::<ProviderHolds>();
+    until("the wall was not recorded", || holds.is_provider_held("codex", holds.now())).await;
+    let pinned = || app.ctx.db.read_blocking(|db| db.query_row("SELECT provider FROM topics WHERE session_key = ?", [KEY], |r| r.get::<_, String>(0))).expect("topic");
+    until("the chat stayed on a spent plan", || pinned() == "muse").await;
+    until("the turn stayed open", || !open(&app)).await;
+    let rows = app.ctx.db.read_blocking(|db| Ok(app.services.get::<PromptService>().thread(db).load_active_thread(KEY, Default::default()).expect("rows"))).expect("read");
+    let last = rows.last().cloned().map(Value::Object).unwrap_or_default();
+    assert!(last["content"].as_str().is_some_and(|c| c.contains("questa chat passa a muse")), "{last}");
 }
