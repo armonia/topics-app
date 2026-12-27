@@ -2,78 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "regression-fixes.spec.ts",
-      "title": "archiving a topic removes its tab without infinite re-render",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: Archived topic tab should be removed by validation\n\nTimeout 10000ms exceeded while waiting on the predicate",
-      "sha": "6ac0aae807368f5c40a89b08a54bedfe52b3d99a",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51426455201",
-      "shard": "6",
-      "at": "2026-12-23T20:29:25.746Z"
-    },
-    {
-      "file": "sidebar-project-island.spec.ts",
-      "title": "desktop-3440: children stay inside the card, arrow right of the title",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('[data-testid=\"project-window\"][data-project-path=\"/tmp/e2e-sidebar-island-1798057145983-i0sb9k/sito-armonia\"]').getByTestId('kanban-board')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 15000ms\n  - waiting for locator('[data-testid=\"project-window\"][data-project-path=\"/tmp/e2e-sidebar-island-1798057145983-i0sb9k/sito-armonia\"]').getByTestId('kanban-board')",
-      "sha": "6ac0aae807368f5c40a89b08a54bedfe52b3d99a",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51426455201",
-      "shard": "6",
-      "at": "2026-12-23T20:29:25.746Z"
-    },
-    {
-      "file": "account-quotas.spec.ts",
-      "title": "a cap written and read back; the proxy's alerts in Notifications",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(received).toContainEqual(expected) // deep equality\n\nExpected value: {\"path\": \"settings\", \"usageCap7d\": 97}\nReceived array: []",
-      "sha": "dd31c60b51040e485a274f57303671e55ff0a195",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51429355035",
-      "shard": "2",
-      "at": "2026-12-23T20:39:21.637Z"
-    },
-    {
-      "file": "chat-infinite-scroll.spec.ts",
-      "title": "Home, con il resto in ritardo di 1500 ms: la fusione cade a lista ferma e le righe lette non si muovono",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: raf: from the frame before the merge, the messages read do not move\n\nexpect(received).toBeLessThanOrEqual(expected)\n\nExpected: <= 1\nReceived:    Infinity",
-      "sha": "dd31c60b51040e485a274f57303671e55ff0a195",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51429355035",
-      "shard": "2",
-      "at": "2026-12-23T20:39:21.637Z"
-    },
-    {
-      "file": "chat-fork-new-chat.spec.ts",
-      "title": "the divider is not conversation: neither the export nor the history carry it",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "TimeoutError: page.waitForEvent: Timeout 10000ms exceeded while waiting for event \"download\"\n=========================== logs ===========================\nwaiting for event \"download\"\n============================================================",
-      "sha": "dd31c60b51040e485a274f57303671e55ff0a195",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51429355035",
-      "shard": "8",
-      "at": "2026-12-23T20:45:17.118Z"
-    },
-    {
-      "file": "model-selector-revision.spec.ts",
-      "title": "holding the chat's name opens the chat settings, whose model trigger opens a sheet from the bottom, and Escape goes back to them (AC-39)",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toHaveCount(expected) failed\n\nLocator:  getByTestId('model-selector-panel')\nExpected: 0\nReceived: 1\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveCount\" with timeout 10000ms\n  - waiting for getByTestId('model-selector-panel')\n    24 × locator resolved to 1 element\n       - unexpected value \"1\"",
-      "sha": "dd31c60b51040e485a274f57303671e55ff0a195",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51429355035",
-      "shard": "4",
-      "at": "2026-12-23T20:40:23.943Z"
-    },
-    {
       "file": "project-tabs.spec.ts",
       "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
       "project": "chromium",
@@ -24000,6 +23928,78 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/52031641858",
       "shard": "1",
       "at": "2026-12-27T01:06:42.885Z"
+    },
+    {
+      "file": "topics-archive-boot.spec.ts",
+      "title": "ARCHIVE-BOOT-01: an archived topic leaves the boot list and the live cache; «Mostra archiviati» brings it back and reopening restores it",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).not.toContain(expected) // indexOf\n\nExpected substring: not \"6ec86fb3-eb6e-4628-ab8b-66b16ceda61d\"\nReceived string:        \"{\\\"013f6db1-3a49-4d1c-a041-504a07cb5d6a\\\":{\\\"id\\\":\\\"013f6db1-3a49-4d1c-a041-504a07cb5d6a\\\",\\\"name\\\":\\\"Web Search Test\\\",\\\"slug\\\":\\\"web-search-test\\\",\\\"parentId\\\":null,\\\"links\\\":[],\\\"sessionKey\\\":\\\"topic:013f6db1\\\",\\\"color\\\":\\\"#5865f2\\\",\\\"icon\\\":\\\"MessageSquare\\\",\\\"createdAt\\\":\\\"2026-12-27T01:06:47.465Z\\\",\\\"updatedAt\\\":\\\"2026-12-27T01:06:47.465Z\\\",\\\"archived\\\":false,\\\"sortOrder\\\":0,\\\"autonomyLevel\\\":\\\"auto-apply\\\"},\\\"1da416d6-5512-424a-98b9-ab879758…",
+      "sha": "3f061aae6c1a3a05a3512e1c24ddfddafe75ebe2",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52033292376",
+      "shard": "3",
+      "at": "2026-12-27T01:26:22.448Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "3f061aae6c1a3a05a3512e1c24ddfddafe75ebe2",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52033292376",
+      "shard": "4",
+      "at": "2026-12-27T01:45:07.997Z"
+    },
+    {
+      "file": "browser-nothing-over-the-page.spec.ts",
+      "title": "la pane streaming: niente steso sopra la pagina, e i due commutatori nel foglio",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: qualcosa è piantato sopra la pagina della pane streaming — sopra la pagina: browser-page-opening (absolute, 512x760 @ 769,40)\n\nexpect(received).toEqual(expected) // deep equality\n\n- Expected  -  1\n+ Received  + 12\n\n- Array []\n+ Array [\n+   Object {\n+     \"position\": \"absolute\",\n+     \"rect\": Object {\n+       \"height\": 760,\n+       \"width\": 512,\n+       \"x\": 769,\n+       \"y\": 40,\n+     },\n+     \"what\": \"browser-page-opening\",\n+   },\n+ ]",
+      "sha": "3f061aae6c1a3a05a3512e1c24ddfddafe75ebe2",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52033292376",
+      "shard": "4",
+      "at": "2026-12-27T01:45:07.997Z"
+    },
+    {
+      "file": "chat-composer-motion.spec.ts",
+      "title": "core:F13: attachments grow and shrink the composer over frames, chips enter and keep their shape",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toEqual(expected) // deep equality\n\n- Expected  - 1\n+ Received  + 3\n\n- Array []\n+ Array [\n+   \"remove 2 f11: the last message and the card drifted -1.1px apart\",\n+ ]",
+      "sha": "3f061aae6c1a3a05a3512e1c24ddfddafe75ebe2",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52033292376",
+      "shard": "4",
+      "at": "2026-12-27T01:45:07.997Z"
+    },
+    {
+      "file": "topic-visited-first-frame.spec.ts",
+      "title": "una copia locale piu' corta della pagina: la risposta non antepone righe sotto gli occhi",
+      "project": "chromium",
+      "attempts": 3,
+      "failedAttempts": 2,
+      "error": "Error: the answer did not move the view. cached=10 page=21 seq=--------------------SSSSSSSSCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC trace=21S:it=0 st=0/800 hid cur 22S:it=0 st=25300/26100 hid cur 23S:it=0 st=25300/26100 hid cur 24S:it=0 st=25300/26100 cur 25S:it=0 st=23386/26100 cur 26S:it=2 st=23386/25604 cur 27S:it=2 st=23386/25604 cur 28S:it=2 st=23386/25604 cur 29C:it=2@0.1 st=23386/25604 30C:it=2@0.1 st=23386/25604 31C:it=2@0.1 st=23386/25604 32C:it=2@0.1 st=23386/25604 33C:it=2@…",
+      "sha": "3f061aae6c1a3a05a3512e1c24ddfddafe75ebe2",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52033292376",
+      "shard": "5",
+      "at": "2026-12-27T01:29:44.669Z"
+    },
+    {
+      "file": "chat-plain-reasoning-and-questions.spec.ts",
+      "title": "a long finished turn, before shape, at 1440",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13910/\", waiting until \"load\"",
+      "sha": "3f061aae6c1a3a05a3512e1c24ddfddafe75ebe2",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52033292376",
+      "shard": "8",
+      "at": "2026-12-27T01:41:04.570Z"
     }
   ]
 }
