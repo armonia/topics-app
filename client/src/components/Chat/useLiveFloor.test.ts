@@ -1,6 +1,6 @@
 /** @covers CHAT-SCROLL-02 */
 import { describe, expect, test } from 'bun:test';
-import { floorAfter } from './useLiveFloor';
+import { floorAfter, roomUnseen } from './useLiveFloor';
 import { dropOf } from './useSteadyTail';
 
 describe('the live bubble only grows (CHAT-SCROLL-02)', () => {
@@ -13,6 +13,14 @@ describe('the live bubble only grows (CHAT-SCROLL-02)', () => {
   test('a column that changed width, or a hand on the bubble, starts again', () => {
     expect(floorAfter({ height: 183, width: 700 }, { height: 90, width: 420 }, false).height).toBe(90);
     expect(floorAfter({ height: 183, width: 700 }, { height: 40, width: 700 }, true).height).toBe(0);
+  });
+});
+
+describe('the room a finished turn leaves (CHAT-SCROLL-02)', () => {
+  test('goes when it is below the view or the window is hidden, never under the eyes', () => {
+    expect(roomUnseen(640, 700, false)).toBe(false);
+    expect(roomUnseen(700, 700, false)).toBe(true);
+    expect(roomUnseen(640, 700, true)).toBe(true);
   });
 });
 

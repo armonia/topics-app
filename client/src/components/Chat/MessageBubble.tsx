@@ -264,7 +264,7 @@ export const MessageBubble = memo(function MessageBubble({
   // questo — che e' come si comporta ogni altra superficie dell'app.
   const bubbleRef = useRef<HTMLDivElement>(null);
   // Kept past the end too, while this is the last answer: `useLiveFloor` says why.
-  const contentRef = useLiveFloor(liveTurn || (msg.role === 'assistant' && isLast !== false && wasWatchedLive(msg.id)));
+  const contentRef = useLiveFloor(liveTurn, msg.role === 'assistant' && isLast !== false && wasWatchedLive(msg.id));
   useDismissable({ open: showActions, onClose: () => setShowActions(false), refs: [bubbleRef], restoreFocus: false });
 
   // Visibilità della barra azioni, in TRE rami e in quest'ordine — perché i due

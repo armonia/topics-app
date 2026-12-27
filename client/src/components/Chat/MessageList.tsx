@@ -56,6 +56,7 @@ import { ForkOriginDivider } from './ForkOriginDivider';
 import { BackgroundWorkLine } from './BackgroundWorkLine';
 import { CloseChatButton } from './CloseChatButton';
 import { ROW_RESIZE_SLACK_MS, TranscriptRowResizeContext } from './transcriptRowResize';
+import type { LiveFloor } from './transcriptDisclosure';
 import { ANCHOR_SLACK_PROPERTY, TranscriptDisclosureContext, useDisclosureAnchor } from './useDisclosureAnchor';
 import { TURN_END_GRACE_MS, useSteadyTail } from './useSteadyTail';
 import { aboveChatNotice } from '../../lib/selectionStyles';
@@ -756,6 +757,7 @@ export function MessageList({
   /** The room kept below the last row, filled by new output before a pin moves the view (`useDisclosureAnchor`). */
   const consumeSlackRef = useRef<(el: HTMLElement) => void>(() => {});
   const steadyTail = useSteadyTail();
+  const liveFloorRef = useRef<LiveFloor | null>(null);
   /** Asked by a pin before it moves: recorded first, a list that had just got shorter became the new rest, and nothing was put back. */
   const settleTailRef = useRef<(el: HTMLElement) => void>(() => {});
   const disclosureHoldingRef = useRef<() => boolean>(() => false); // a fold toggled by hand holds the view (useDisclosureAnchor)
@@ -826,6 +828,7 @@ export function MessageList({
       // di Virtuoso non veniva più riconosciuto come `teleported`, cioè
       // `reached-bottom` riancorava chi stava leggendo indietro.
       lastPinAtRef.current = Date.now();
+      liveFloorRef.current?.measure();
       settleTailRef.current(el);
       consumeSlackRef.current(el);
       el.scrollTop = el.scrollHeight;
@@ -878,7 +881,10 @@ export function MessageList({
     steadyTail.settle(el, held, disclosure.moveTo);
   }, [steadyTail, disclosure, jumpPending]);
   useLayoutEffect(() => { settleTailRef.current = settleTail; }, [settleTail]);
-  const transcript = useMemo(() => ({ ...disclosure, turnSettling: () => {
+  const transcript = useMemo(() => ({ ...disclosure, keepsHeight: (floor: LiveFloor) => {
+    liveFloorRef.current = floor;
+    return () => { if (liveFloorRef.current === floor) liveFloorRef.current = null; };
+  }, turnSettling: () => {
     turnGraceUntilRef.current = Date.now() + TURN_END_GRACE_MS;
     // In the task of the commit that let the floor go: a frame that reads the layout before the observers never sees the drop.
     queueMicrotask(() => { if (scrollerElRef.current) settleTail(scrollerElRef.current); });
@@ -1840,6 +1846,7 @@ export function MessageList({
     const onScroll = () => {
       const st = el.scrollTop;
       const gesto = gesture.scrolled(Date.now());
+      if (gesto && liveFloorRef.current) liveFloorRef.current.letGoUnseen(el.getBoundingClientRect().bottom);
       merger.scrolled();
       if (!topRowFrame && isHistoryIncomplete(completenessRef.current)) topRowFrame = requestAnimationFrame(readTopRow);
       // I cali si SOMMANO, ma solo mentre l'utente ha le mani sopra.

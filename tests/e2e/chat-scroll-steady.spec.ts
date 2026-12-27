@@ -16,6 +16,8 @@
  * - At the bottom: the offset never goes back and the transcript never comes
  *   down, not by half a pixel, from the first command to the answer.
  * - Scrolled up: the row under the reader does not move at all.
+ * - After a short answer: the room the commands left stays while it is under
+ *   the reader's eyes, and is gone, without the view moving, once it is not.
  *
  * @covers CHAT-SCROLL-02
  */
@@ -52,6 +54,11 @@ const ROUNDS: FakeRound[] = [
   { text: "STEADY-ANSWER every command ran.", holdMs: 4_000 },
 ];
 
+const SHORT_ROUNDS: FakeRound[] = [
+  ...SHAPES.slice(1, 4).map((command): FakeRound => ({ tools: [{ name: "bash", input: { command } }] })),
+  { text: "SHORT-ANSWER done.", holdMs: 2_500 },
+];
+
 interface Painted { t: number; top: number; height: number; view: number; prompt: number | null; live: number | null; anchor: number | null }
 
 /** Records every painted frame until `stop` is set; the read runs in a task queued from the frame, after its paint. */
@@ -83,6 +90,10 @@ async function startPainted(page: Page, anchor?: "middle"): Promise<void> {
     requestAnimationFrame(() => channel.port2.postMessage(0));
   }, anchor);
 }
+
+/** Until the frames recorded so far cover `ms` of painting. */
+const paintedFor = (page: Page, ms: number) =>
+  page.waitForFunction((span) => ((window as unknown as { __painted: Painted[] }).__painted.at(-1)?.t ?? 0) >= span, ms);
 
 async function stopPainted(page: Page): Promise<Painted[]> {
   return page.evaluate(() => {
@@ -120,7 +131,7 @@ test.describe("the transcript holds still while commands run", () => {
   test.describe.configure({ timeout: 150_000 });
 
   test.beforeAll(async () => {
-    fake = await startFakeAnthropic({ steady: ROUNDS });
+    fake = await startFakeAnthropic({ steady: ROUNDS, short: SHORT_ROUNDS });
     undoFake = installFakeAnthropic(E2E_HOME, fake.baseUrl);
     workspace = mkdtempSync(join(tmpdir(), "chat-steady-"));
     expect(await nativeRuntime({ on: true, workspace })).toEqual({ ok: true, connected: true });
@@ -160,6 +171,38 @@ test.describe("the transcript holds still while commands run", () => {
       await deleteTopic(request, topic.id).catch(() => {});
     });
   }
+
+  test("a short answer: the room above its time goes once nobody sees it", async ({ page, request, chatPage }, info) => {
+    await page.setViewportSize({ width: 1024, height: 760 });
+    const topic = await nativeTopic(request, "Runs three checks and answers in a line");
+    await openChat(page, topic.name);
+    await chatPage.sendMessage("SCEN:short go");
+    await expect(page.getByText("SHORT-ANSWER")).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator('[data-testid="message-meta-row"][data-live="true"]')).toHaveCount(0, { timeout: 30_000 });
+    const list = page.getByTestId("chat-message-list");
+    const room = () => list.evaluate((el) => {
+      const content = [...el.querySelectorAll<HTMLElement>(".message-content")].at(-1)!;
+      return Math.round(content.parentElement!.getBoundingClientRect().bottom - content.getBoundingClientRect().bottom);
+    });
+    const left = await room();
+    await startPainted(page);
+    await paintedFor(page, 1_500); // past the grace of the turn's end
+    const still = await stopPainted(page);
+    const report = `STEADY ${info.project.name} short: ${left} px of room under the answer`;
+    console.log(report);
+    expect(await room(), report).toBe(left);
+    expect(new Set(still.map((f) => f.prompt)).size, report).toBe(1);
+
+    // Up by a view, then the room is below it: gone, with the rows on screen where the wheel left them.
+    await list.hover();
+    await page.mouse.wheel(0, -700);
+    await expect.poll(room, { message: report }).toBeLessThanOrEqual(8);
+    await startPainted(page, "middle");
+    await paintedFor(page, 400);
+    const after = await stopPainted(page);
+    expect(new Set(after.map((f) => f.anchor)).size, report).toBe(1);
+    await deleteTopic(request, topic.id).catch(() => {});
+  });
 
   test(`${COMMANDS} commands under a reader who scrolled up: the view does not move`, async ({ page, request, chatPage }, info) => {
     await page.setViewportSize({ width: 1024, height: 760 });

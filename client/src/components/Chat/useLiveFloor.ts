@@ -15,13 +15,14 @@
  * of a turn watched live stay spread out (`turnFold.ts`), its room stays while it
  * is the last answer, and goes with the next message, when the view moves anyway:
  * the transcript then turns what is left into room below the last row
- * (`useSteadyTail`). It also goes when the column changes width, and
- * when a person clicks inside the bubble: a fold closed by hand gives its
+ * (`useSteadyTail`). It goes sooner when nobody sees it go: below the view of a
+ * reader who scrolled up, or in a hidden window. It also goes when the column
+ * changes width, and when a person clicks inside the bubble: a fold closed by hand gives its
  * height back, as everywhere else in the transcript.
  */
 import { useCallback, useContext, useLayoutEffect, useRef, type RefCallback } from 'react';
 import { MOTION } from '../../lib/motion';
-import { TranscriptDisclosureContext } from './transcriptDisclosure';
+import { TranscriptDisclosureContext, type LiveFloor } from './transcriptDisclosure';
 
 /** After a click the bubble follows its content for the fold's animation, then holds again. */
 const HANDS_ON_MS = MOTION.base + 160;
@@ -36,23 +37,33 @@ export function floorAfter(floor: Floor, content: Floor, handsOn: boolean): Floo
 }
 
 /**
+ * Is the room below the content out of sight? Below the view it is taken away
+ * without a pixel moving, and a window nobody looks at shows nothing at all.
+ */
+export function roomUnseen(contentBottom: number, viewBottom: number, windowHidden: boolean): boolean {
+  return windowHidden || contentBottom >= viewBottom;
+}
+
+/**
  * The ref of the natural content; its parent is the box that keeps the height.
  * A ref and not an effect: a live bubble is born without content (the loader
  * alone), and an effect keyed on `live` found nothing there and never ran again.
+ *
+ * `keep` outlives `live`: the turn is over and this is still the last answer.
  */
-export function useLiveFloor(live: boolean): RefCallback<HTMLElement> {
+export function useLiveFloor(live: boolean, keep: boolean): RefCallback<HTMLElement> {
   const transcript = useContext(TranscriptDisclosureContext);
-  /**
-   * Measured in the commit too, where the list's pin runs. Text and a new row
-   * can arrive in one commit and fold into a group in the next, inside one
-   * frame: the pin had followed the taller one, the observer never saw it, and
-   * the status row jumped up by the difference (56 px).
-   */
-  const measureRef = useRef<(() => void) | null>(null);
-  useLayoutEffect(() => { measureRef.current?.(); });
+  const holds = live || keep;
+  const liveRef = useRef(live);
+  const ownRef = useRef<LiveFloor | null>(null);
+  useLayoutEffect(() => {
+    liveRef.current = live;
+    // A turn that ends in a hidden window: no event will say so later.
+    if (!live && keep) ownRef.current?.letGoUnseen(Infinity);
+  }, [live, keep]);
   return useCallback((content) => {
     const box = content?.parentElement;
-    if (!live || !content || !box) return;
+    if (!holds || !content || !box) return;
     let floor: Floor = { height: 0, width: 0 };
     let handsOnUntil = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -67,24 +78,38 @@ export function useLiveFloor(live: boolean): RefCallback<HTMLElement> {
       if (next.height !== floor.height) box.style.minHeight = next.height ? `${next.height}px` : '';
       floor = next;
     };
+    /** The turn is over and its room is out of sight: it goes now, instead of with the next message. */
+    const letGoUnseen = (viewBottom: number) => {
+      if (liveRef.current || floor.height === 0) return;
+      const { bottom, height } = content.getBoundingClientRect();
+      if (height === 0 || !roomUnseen(bottom, viewBottom, document.hidden)) return;
+      floor = { ...floor, height: Math.ceil(height) };
+      box.style.minHeight = '';
+    };
+    const onVisibility = () => letGoUnseen(Infinity);
     const onClick = () => {
       handsOnUntil = Date.now() + HANDS_ON_MS;
       clearTimeout(timer);
       timer = setTimeout(measure, HANDS_ON_MS + 1);
       measure();
     };
+    const handle: LiveFloor = { measure, letGoUnseen };
+    ownRef.current = handle;
+    const leave = transcript?.keepsHeight?.(handle);
     const observer = new ResizeObserver(measure);
     observer.observe(content);
     measure();
-    measureRef.current = measure;
     content.addEventListener('click', onClick, true);
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       observer.disconnect();
-      measureRef.current = null;
+      leave?.();
+      if (ownRef.current === handle) ownRef.current = null;
       clearTimeout(timer);
       content.removeEventListener('click', onClick, true);
+      document.removeEventListener('visibilitychange', onVisibility);
       transcript?.turnSettling?.();
       box.style.minHeight = '';
     };
-  }, [live, transcript]);
+  }, [holds, transcript]);
 }

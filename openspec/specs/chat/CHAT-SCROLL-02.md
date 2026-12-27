@@ -7,10 +7,13 @@ riporta giù. In dettaglio:
 
 - la bolla del turno vivo tiene l'altezza più alta che ha raggiunto
   (`useLiveFloor`): lo spazio di un comando finito resta al successivo, e la riga
-  del turno non si muove. A turno finito lo spazio resta finché quella è l'ultima
-  risposta: sta fra il testo e la riga dell'ora, e toglierlo ne sposterebbe una.
-  Il vincolo cade col messaggio dopo, se la colonna cambia larghezza, e quando la
-  persona clicca dentro la bolla;
+  del turno non si muove. La misura la chiede anche ogni pin, prima di muovere la
+  vista: un'altezza nata e sparita dentro un fotogramma, che il pin ha inseguito,
+  è un'altezza raggiunta;
+- a turno finito lo spazio sta fra il testo e la riga dell'ora: toglierlo sotto gli
+  occhi ne sposterebbe una, quindi se ne va appena nessuno lo vede (chi legge
+  scorre in su e lo lascia sotto la vista, la finestra è nascosta), col messaggio
+  dopo, se la colonna cambia larghezza o quando la persona clicca dentro la bolla;
 - ciò che si accorcia sotto l'ultima riga diventa spazio sotto di essa
   (`useSteadyTail`, lo stesso `--chat-anchor-slack` di CHAT-FOLD-01), che il
   contenuto nuovo riempie prima di muovere la vista;
@@ -35,3 +38,9 @@ fotogramma dipinto letto. Prima della cura, su Chromium: 244 passi indietro per
 - **GIVEN** la stessa chat, con chi legge che ha scorso in su
 - **WHEN** i trenta comandi girano
 - **THEN** la riga che sta leggendo resta ferma in ogni fotogramma
+
+#### Scenario: una risposta corta dopo dei comandi
+- **GIVEN** un turno finito con una riga di testo dopo tre comandi, e la vista in fondo
+- **WHEN** chi legge scorre in su di una schermata
+- **THEN** lo spazio fra il testo e l'ora non c'è più
+- **AND** le righe sullo schermo restano dove la rotella le ha lasciate
