@@ -133,7 +133,8 @@ pub struct ReviewFact {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReviewCi {
     /// Green, no CI in the repository, or a state another step owns: the reviewer starts.
-    Go { conflict: bool },
+    /// `unit_ran`: the unit suite ran green on the delivered commit.
+    Go { conflict: bool, unit_ran: bool },
     /// No open pull request, or GitHub did not answer: the reviewer starts, and the card says so.
     Unread,
     Red { name: String },
