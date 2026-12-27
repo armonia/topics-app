@@ -136,6 +136,9 @@ impl Provider for Metered {
         // A replaced instance still runs its own turns.
         self.all().iter().filter_map(|p| p.is_turn_process_alive(session_key)).max()
     }
+    async fn resync_stream(&self, session_key: &str) -> bool {
+        self.inner().resync_stream(session_key).await
+    }
     fn refresh_session_config(&self, session_key: &str, owed: &[String]) -> Option<ConfigRefresh> {
         self.inner().refresh_session_config(session_key, owed)
     }

@@ -598,8 +598,14 @@ impl StreamPorts for Ports {
         self.provider().is_some_and(|p| p.is_turn_process_alive(session_key) == Some(true))
     }
 
-    fn provider_resync(&self, _session_key: &str) {
-        skipped("server-providers::resync");
+    fn provider_resync(&self, session_key: &str) {
+        let Some(provider) = self.provider() else { return };
+        let key = session_key.to_string();
+        tokio::spawn(async move {
+            if provider.resync_stream(&key).await {
+                eprintln!("[StreamWS] Resync issued for {key}: recovering the stream if it was detached");
+            }
+        });
     }
 
     fn provider_unregister_handler(&self, session_key: &str) {

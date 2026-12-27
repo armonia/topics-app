@@ -1,6 +1,8 @@
 //! A turn that says nothing (CHAT-REL-03), with a provider that answers what
 //! the test tells it.
 
+use std::sync::atomic::AtomicUsize;
+
 use topics_server_providers::registry::ports::{ProviderFactory, ProviderHolds, RegistrySettings};
 use topics_server_providers::{Capability, ChatMessage, CompletionOptions, CompletionResult, ProviderError, SendOutcome};
 
@@ -10,6 +12,7 @@ use super::*;
 #[derive(Default)]
 struct Fake {
     alive: Mutex<Option<bool>>,
+    resyncs: AtomicUsize,
 }
 
 #[async_trait::async_trait]
@@ -32,6 +35,10 @@ impl Provider for Fake {
     }
     fn is_turn_process_alive(&self, _: &str) -> Option<bool> {
         *lock(&self.alive)
+    }
+    async fn resync_stream(&self, _: &str) -> bool {
+        self.resyncs.fetch_add(1, Ordering::SeqCst);
+        true
     }
 }
 
@@ -103,15 +110,16 @@ fn answer(app: &App) -> (String, bool) {
         .expect("row")
 }
 
-/// CHAT-REL-03, the grace window: extended for a live process, final for a dead one.
+/// CHAT-REL-03, the grace window: extended for a live process, which is asked to
+/// re-attach each time, and final for a dead one.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_silent_turn_is_closed_only_when_its_process_is_gone() {
     let (app, fake) = with_fake("live-grace").await;
     *lock(&fake.alive) = Some(true);
     let mut turn = silent_turn(&app, 100, 600_000);
-    let start = std::time::Instant::now();
-    run(&mut turn, || start.elapsed() > Duration::from_millis(900)).await;
+    let extended = run(&mut turn, || fake.resyncs.load(Ordering::SeqCst) >= 3).await;
     assert_eq!(answer(&app), (String::new(), true), "closed while its process was alive");
+    assert!(extended, "the provider is asked to re-attach at every extension");
     *lock(&fake.alive) = Some(false);
     assert!(run(&mut turn, || !answer(&app).1).await, "a dead process is waited for");
     assert!(answer(&app).0.contains("Response timed out"), "{:?}", answer(&app));
