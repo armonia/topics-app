@@ -134,6 +134,13 @@ export function IconButton({ icon: Icon, label, onClick, pressed, children, clas
   );
 }
 
+/** A command inside a line of text that takes you to another section: underlined like a link, a button because it opens no page. */
+export function LinkButton({ onClick, testId, children }: { onClick: () => void; testId?: string; children: ReactNode }) {
+  return (
+    <button type="button" onClick={onClick} data-testid={testId} className="tap-expand-y underline hover:text-primary">{children}</button>
+  );
+}
+
 /**
  * A whole row that is one button: it opens a place, or its own details under it
  * (`aria-expanded`). The layout is the caller's; the hover, the focus ring and
