@@ -2,6 +2,7 @@
 //! coordinator, session control and commands, answered by
 //! `topics_server_chat_api::sessions`.
 
+mod child_weight;
 mod ports;
 
 use std::sync::Arc;
@@ -19,7 +20,9 @@ use super::topics::host::Host;
 use super::topics::url_pairs;
 use crate::App;
 
-pub(super) fn install(_app: &Arc<App>) {}
+pub(super) fn install(app: &Arc<App>) {
+    app.services.put(Arc::new(child_weight::ChildWeights::default()));
+}
 
 pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
     let app = app.clone();

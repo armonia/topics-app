@@ -6,13 +6,12 @@
 //! it is an error, never a yes.
 
 
-use serde_json::{json, Value};
+use serde_json::Value;
 use topics_server_agents_around::ports::{AgentAuth, CreatedByGrammar};
 use topics_server_core::dirs;
 use topics_server_metering::machine::session_token::{self, SessionProof};
-use topics_server_system_around::security::person_key::root_anchor_path;
 
-use crate::wire::chat_around::person::system_keys;
+use crate::wire::chat_around::person::Person;
 use topics_server_system_around::security::passkey::PASSKEY_HEADER;
 
 use crate::wire::tasks_api::{not_wired, Env};
@@ -165,14 +164,15 @@ pub(super) fn is_verified_person(env: &Env, headers: &Headers) -> Result<bool, P
         return Ok(verdict == "1");
     }
     // A paired device's cookie is not a signature, on any system.
-    let anchored = root_anchor_path(std::env::consts::OS).is_some();
+    let person = Person::new(&env.app, &env.app.ctx);
+    let keys = person.keys();
+    let anchored = keys.root_folder().is_some();
     let unjudged = || not_wired("server-shared::person_signature::is_verified_person");
     // Without the root anchor no passkey is registered, so none is ever valid.
     let passkey = anchored && headers.get(PASSKEY_HEADER).is_some_and(|v| !v.is_empty());
     if passkey {
         return Err(unjudged());
     }
-    let keys = system_keys(dirs::topics_home());
     if keys.awaits_confirmation() {
         return Ok(false);
     }

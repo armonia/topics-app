@@ -132,9 +132,11 @@ impl Person {
     /// `isPersonForOwnSetting`: a verified person, or the interface itself while
     /// no key of the person is enrolled and no signature is required.
     pub fn own_setting(&self, method: &str, target: &str, headers: &HeaderMap, body: &[u8]) -> bool {
-        if self.verified(method, target, headers, body) {
-            return true;
-        }
+        self.verified(method, target, headers, body) || self.interface_alone(headers)
+    }
+
+    /// What `isPersonForOwnSetting` grants without a verified person. Blocking.
+    pub fn interface_alone(&self, headers: &HeaderMap) -> bool {
         if std::env::var("TOPICS_REQUIRE_PERSON_SIGNATURE").is_ok_and(|v| v == "1") || !self.by_interface(headers) {
             return false;
         }

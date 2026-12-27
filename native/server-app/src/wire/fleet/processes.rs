@@ -16,10 +16,11 @@ use std::sync::Arc;
 
 use axum::Router;
 use topics_server_core::{dirs, Ctx, Db};
-use topics_server_fleet::api::commands::Commands;
+use topics_server_fleet::api::commands::{Commands, ScriptProcess};
 #[cfg(unix)]
 use topics_server_fleet::api::processes::reap_bounded_groups;
 use topics_server_shared::server::shutdown_hooks::ShutdownHooks;
+use topics_server_system_around::processes::command_services::services_over;
 
 use crate::App;
 use host::WireHost;
@@ -35,6 +36,19 @@ struct Fleet {
 
 /// The registry's own handle, for the routes this wiring builds.
 struct Installed(Arc<Fleet>);
+
+/// `commandServices`: every chat's servers, running or just ended, with the
+/// addresses the port watcher found. `None` before this half is installed.
+pub(crate) fn command_services(app: &App) -> Option<serde_json::Value> {
+    let fleet = app.services.find::<Installed>()?.0.clone();
+    let (running, recent) = fleet.commands.service_snapshot();
+    let rows = |list: &[ScriptProcess]| list.iter().map(loops::service_row).collect::<Vec<_>>();
+    let listen = |id: &str| host::guard(&fleet.host.listen).get(id).cloned();
+    Some(serde_json::json!(services_over(&rows(&running), &rows(&recent), &listen, topics_server_core::js::now_ms())))
+}
+
+#[cfg(all(test, unix))]
+mod tests;
 
 pub fn install(app: &Arc<App>) {
     let host = Arc::new(WireHost::new(app));
