@@ -7,7 +7,7 @@
 import type { ReactNode } from 'react';
 import type { Power } from 'lucide-react';
 import { useT } from '../../hooks/useT';
-import { DANGER_TEXT, POPOVER_ITEM, POPOVER_ITEM_DANGER, WARNING_TEXT } from '../../lib/popoverStyles';
+import { ACTIVE_TEXT, DANGER_TEXT, POPOVER_ITEM, POPOVER_ITEM_DANGER, WARNING_TEXT } from '../../lib/popoverStyles';
 import { HOT_QUOTA_AT } from '../Sidebar/hotQuota';
 import type { AccountCommand } from '../../lib/accountQuotas';
 
@@ -20,7 +20,7 @@ export const CHIP = 'ml-auto inline-flex h-5 flex-none items-center gap-1 whites
 /** A chip inside a 16px line under a bar: CHIP's look at the line's height, so it never stretches the line. */
 export const ROW_CHIP = 'inline-flex h-4 flex-none items-center whitespace-nowrap rounded-xs px-1 text-mini font-semibold';
 export const CHIP_TONE = {
-  use: 'bg-primary/10 text-blue-800 dark:text-primary',
+  use: `bg-primary/10 ${ACTIVE_TEXT}`,
   quiet: 'bg-app-hover text-app-text-secondary',
   warn: `bg-amber-500/15 ${WARNING_TEXT}`,
   bad: `bg-red-500/10 ${DANGER_TEXT}`,
@@ -65,9 +65,12 @@ export function CardShell({ current, testId, data, children }: { current: boolea
 
 export function CardHead({ name, plan, chip }: { name: string; plan: string | null; chip: ReactNode }) {
   return (
-    <div className="mb-1.75 flex min-w-0 items-center gap-1.5">
-      <b className="min-w-0 truncate text-prose font-semibold text-app-text">{name}</b>
-      {plan && <span className="flex-none whitespace-nowrap text-app-text-secondary">{plan}</span>}
+    <div className="mb-1.75 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
+      {/* Who it is stays whole: the chips go under it when the card has no room for both. */}
+      <span className="flex min-w-0 max-w-full items-center gap-1.5">
+        <b className="min-w-0 truncate text-prose font-semibold text-app-text">{name}</b>
+        {plan && <span className="flex-none whitespace-nowrap text-app-text-secondary">{plan}</span>}
+      </span>
       {chip}
     </div>
   );
