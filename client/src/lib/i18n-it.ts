@@ -1976,6 +1976,7 @@ const IT: Dict = {
   'board.filter.kind': 'Genere',
   'board.filter.priority': 'Priorità',
   'board.filter.allPlaceholder': 'cerca, priorità, @agente, etichetta…',
+  'board.filter.shortPlaceholder': 'cerca…',
   'board.filter.header': 'Filtri',
   'board.filter.fieldHint': '↑↓ scegli · Invio applica · ⌫ toglie · Esc chiude',
   'board.filter.showAll': 'Mostra le altre {n}',
