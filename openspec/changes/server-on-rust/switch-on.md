@@ -37,8 +37,8 @@ binario.
   migrazioni per nome. Rust apre il file di Bun, poi Bun lo riapre.
 - `/__daemon/idle` e `restart-when-idle` rispondono senza Bun, e il processo si
   chiude pulito.
-- Contratto senza Bun sull'albero unito: 1796 verdi, 91 rossi, tutti ganci di
-  prova (`s6-test`). Con Bun dietro e il cancello acceso: 1888 verdi, 0 rossi.
+- Contratto sull'albero con tutti i rami (27/12): senza Bun 2257 verdi, 0
+  rossi; con Bun dietro, nelle quattro configurazioni della CI, 0 rossi.
 - La ripresa dei turni dopo un riavvio, graceful o con kill
   (`server-rs/tests/resume_after_restart.rs`).
 - Il watcher non taglia un'attesa voluta: `restart-when-idle` tiene fresco
@@ -53,7 +53,7 @@ binario.
 | 1 | Unire `topics/rust-port` in `main`, spento | CI di `main` verde | agente | una card |
 | 2 | Binario sul Mac (`TOPICS_RUST_FRONT_BIN`), poi porta e cancello su Bun | `status` dice `serving`, richieste nel log, 3 giorni senza un rifiuto sbagliato | agente sul Mac, sì di Attilio | mezz'ora |
 | 3 | Portare o rinunciare per iscritto le funzioni mancanti e le PR entrate dopo l'ultima fusione (`before-switch-on.md`). Fino all'accensione e per la prima settimana, ogni unione in `server/` o nelle migrazioni si riporta lo stesso giorno: dopo l'accensione `server/` è inerte. Il rifiuto di partire con migrazioni ignote è fatto (RUSTSRV-09) | ogni riga: portata, o rinunciata per iscritto | agente | 2-4 card |
-| 4 | Rotte a 501 e contratto senza Bun: **fatto** il 26/12 | 0 rossi fuori da `s6-test` (misurato) | agente | fatto |
+| 4 | Rotte a 501 e contratto senza Bun: **fatto** il 27/12 | 0 rossi (misurato) | agente | fatto |
 | 5 | `server-rs` verde sui quattro bersagli, e i test **eseguiti** su Apple Silicon | oggi: 6 rossi sul Mac Intel; arm64 si compila e basta | agente | una o due card |
 | 6 | Supervisore che sceglie Bun o il binario e ritorno: **fatto su Linux con un server finto**. Resta il binario per release dalla CI (tenuto 7 giorni: copiarlo fuori); l'artefatto ha solo server e turn host, servono anche Node, `node_modules` e il PATH di launchd per il ponte AI | provato sulla copia, andata e ritorno | agente sul Mac | una card |
 | 7 | Sentinella (`scripts/server-sentinel.ts`): **fatta** | ogni soglia provata facendola scattare (su Linux) | agente | fatto |
