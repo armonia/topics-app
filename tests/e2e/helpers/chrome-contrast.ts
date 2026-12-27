@@ -121,7 +121,7 @@ export interface SweepResult {
 /**
  * Read one label's contrast off the composited frame.
  *
- * The PNG is decoded INSIDE the page (`createImageBitmap` + `OffscreenCanvas`)
+ * The PNG is decoded INSIDE the page (`createImageBitmap` + a canvas)
  * rather than in Node: it keeps the callers free of an image-decoding
  * dependency, and the browser that painted the pixels is also the one that
  * reads them.
@@ -159,7 +159,9 @@ export async function readLabel(
         const bytes = new Uint8Array(bin.length);
         for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
         const decoded = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
-        const cv = new OffscreenCanvas(decoded.width, decoded.height);
+        const cv = document.createElement("canvas");
+        cv.width = decoded.width;
+        cv.height = decoded.height;
         const ctx = cv.getContext("2d")!;
         ctx.drawImage(decoded, 0, 0);
         return ctx.getImageData(0, 0, decoded.width, decoded.height).data;

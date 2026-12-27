@@ -75,6 +75,11 @@ test.afterAll(async ({ request }) => {
   removeTmpDir(join(project, ".."));
 });
 
+/** The page goes away before its tabs are seeded: on the way out it writes its own over them. */
+const leave = (page: Page) => page.goto("about:blank");
+// The tabs come from the seed alone: WebKit keeps the browser's own copy of the last ones ahead of it.
+test.beforeEach(({ page }) => page.addInitScript((key) => { try { localStorage.removeItem(key); } catch { /* about:blank has none */ } }, "pane-store-v2"));
+
 test("LAYOUT-TITLE-01: the commands come right after the words, the same step at every width", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "LAYOUT-TITLE-01" });
   const cases: [string, SeededPane][] = [
@@ -84,6 +89,7 @@ test("LAYOUT-TITLE-01: the commands come right after the words, the same step at
     ["page", { id: "__dashboard__", type: "dashboard" }],
   ];
   for (const [name, pane] of cases) {
+    await leave(page);
     await seed(request, [pane]);
     for (const width of [1440, 900]) {
       await page.setViewportSize({ width, height: 900 });
@@ -119,6 +125,7 @@ test("BROWSER-TAB-ADDRESS-01: the name and the address together, the address giv
       quieter: !!address && getComputedStyle(address).color !== getComputedStyle(label).color,
     };
   });
+  await leave(page);
   await seed(request, [pane]);
   await page.goto("/");
   await expect(title(page).getByTestId("pane-tab-address")).toHaveText(url, { timeout: 20_000 });
@@ -135,6 +142,7 @@ test("BROWSER-TAB-ADDRESS-01: the name and the address together, the address giv
   }
 
   // One thing said twice is said once, and a page with no name says its address.
+  await leave(page);
   await seed(request, [{ ...pane, title: new URL(origin).host, url: `${origin}/` }]);
   await page.goto("/");
   await expect(title(page).getByTestId("pane-tab-label")).toHaveText(new URL(origin).host, { timeout: 20_000 });
@@ -148,6 +156,7 @@ test.describe("tabs on top", () => {
     const front = { id: "browser:e2e-front", type: "browser", title: "Listino", titleSource: "user", url: `${origin}/negozio/listino` };
     const other = { id: "browser:e2e-other", type: "browser", title: "Ordini", titleSource: "user", url: `${origin}/negozio/ordini` };
     const third = { ...other, id: "browser:e2e-third", title: "Resi", url: `${origin}/negozio/resi` };
+    await leave(page);
     await seed(request, [front, other, third]);
     await page.goto("/");
     const tab = (id: string) => page.locator(`[role="tab"][data-pane-id="${id}"]`);
@@ -231,6 +240,7 @@ test("CHROME-UNDER-01: what scrolls passes under the bar in every page of the ap
   } }));
   for (const [name, pane, height] of PAGES) {
     await page.setViewportSize({ width: 1440, height: height ?? 500 });
+    await leave(page);
     await seed(request, [pane]);
     await page.goto("/");
     await expect(title(page)).toHaveAttribute("data-pane-id", pane.id, { timeout: 20_000 });
@@ -269,6 +279,7 @@ test("CHROME-UNDER-01b: a chat passes under the bar, in a project too", async ({
     }],
   ];
   for (const [name, stage] of scenes) {
+    await leave(page);
     await stage();
     await page.goto("/");
     await expect(page.getByTestId("chat-message-list").first()).toBeVisible({ timeout: 20_000 });
@@ -295,11 +306,13 @@ test("CHROME-UNDER-01c: a pane that opens on a row of commands keeps it below th
       ["terminal", { id: `terminal:${session.id}`, type: "terminal", terminalSessionId: session.id }, ".xterm"],
       ["web page", { id: "browser:e2e-page", type: "browser", title: "Listino", titleSource: "user", url: `${origin}/negozio` }, "[data-browser-page]"],
     ] as [string, SeededPane, string][]) {
+      await leave(page);
       await seed(request, [pane]);
       await page.goto("/");
       await expect(page.locator(ready).first()).toBeVisible({ timeout: 20_000 });
       await clear(name);
     }
+    await leave(page);
     await resetPaneStore(request, []);
     await seedProjectPane(request, project);
     await page.goto("/");
@@ -318,6 +331,7 @@ for (const dark of [true, false]) {
     test.info().annotations.push({ type: "spec", description: "CHROME-UNDER-02" });
     await page.setViewportSize({ width: 900, height: 700 });
     for (const pane of [{ id: ids.chat!, type: "chat", topicId: ids.chat! }, { id: "__dashboard__", type: "dashboard" }] as SeededPane[]) {
+      await leave(page);
       await seed(request, [pane]);
       await page.goto("/");
       await expect(title(page)).toHaveAttribute("data-pane-id", pane.id, { timeout: 20_000 });
