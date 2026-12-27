@@ -30,7 +30,7 @@ use topics_server_shared::shared::claude_model_id::CLAUDE_NEWEST;
 use topics_server_shared::utils::path_env::real_home;
 
 use crate::store::native_row;
-use crate::{discovery, lock, not_wired, write, Inner, Launcher, Refusal, RemoteAttempt, Subagents, Term};
+use crate::{discovery, lock, not_wired, write, Inner, Launcher, Refusal, RemoteAttempt, RemoteStart, RemoteTry, Subagents, Term};
 use topics_server_agents_around::agents::subagent_launch::{resolve_subagent_launch, with_direct_work_preamble, AgentProfile, LaunchInput, SubagentLaunch};
 use topics_server_agents_around::agents::subagent_seed::prompt_as_paste;
 use topics_server_agents_around::terminals::terminal_bridge_send::resolve_terminal_send;
@@ -83,6 +83,14 @@ impl From<Refusal> for Answer {
 }
 
 type Routed = Result<Answer, Answer>;
+
+const PAUSED_MESSAGE_WAIT: &str = "its project is paused: the message to it is held and goes out by itself on Continue, do not send it again";
+/// Already in line when the pause came: the line does not ask about projects, so it can still start.
+const PAUSED_IN_LINE_WAIT: &str = "its project is paused; it was already in line for this machine and starts when a place frees, stop it if it must not spend";
+
+/// A resume that meets a child still busy (409) is tried again: its turn ends by itself.
+const HELD_SEND_TRIES: u32 = 6;
+const HELD_SEND_RETRY: Duration = Duration::from_secs(5);
 
 const PROJECT_PAUSED_SPAWN_REFUSAL: &str = "Refused: the project this sub-agent would work in is paused because it went over its 24-hour usage limit. \
 Nothing was started. Wait for the window to fall back under the limit, or ask the person to press Continue or raise the limit in the project's menu.";
@@ -416,13 +424,12 @@ impl Subagents {
         if let Some(refusal) = inner.limit_refusal(&sessions, key, true) {
             return Err(refusal);
         }
-        // The board's cap, only for a session that works a card.
-        let mut machine_budget = None;
-        match inner.server.board_refusal(key)? {
-            Some((429, message)) if message.starts_with("machine budget") => machine_budget = Some(Answer::error(429, message)),
-            Some((status, message)) => return Err(Answer::error(status, message)),
-            None => {}
-        }
+        // The board's cap and the machine budget: refused only if no paired node takes
+        // the child either.
+        let cap_refusal = match inner.server.board_refusal(key)? {
+            Some((status, message)) if message.starts_with("sub-agent depth") => return Err(Answer::error(status, message)),
+            refusal => refusal,
+        };
         let worktree = text(body, "isolation") == Some("worktree");
         let asked = body.get("runtime");
         let asked_text = asked.and_then(Value::as_str);
@@ -430,52 +437,69 @@ impl Subagents {
         // An explicit "node" is never answered with a child of this machine: it
         // starts there or says why not.
         let refused = |status, why: &str| Answer::error(status, format!("Failed to start sub-agent on a node: machine \"node\" cannot be honoured: {why}"));
-        if machine == Some("node") {
-            if worktree {
-                return Err(refused(400, "isolation \"worktree\" is a checkout on this machine; drop one of the two"));
-            }
-            if asked_text == Some("claude-code") {
-                return Err(refused(502, "runtime \"claude-code\" opens a PTY on this machine: no CLI road on a node yet"));
+        if machine == Some("node") && asked_text == Some("claude-code") {
+            return Err(refused(502, "runtime \"claude-code\" opens a PTY on this machine: no CLI road on a node yet"));
+        }
+        // A node run: never for a CLI or an unknown runtime.
+        let may_leave = asked.is_none_or(Value::is_null) || asked_text == Some("topics");
+        let remote = inner.server.remote_children().filter(|_| may_leave);
+        let mut stayed = String::new();
+        let attempt = |blocked: Option<String>| RemoteAttempt {
+            parent_session_key: key.into(),
+            cwd: cwd.clone(),
+            prompt: prompt.clone(),
+            name: text(body, "name").map(str::to_string),
+            model: launch.model.clone(),
+            effort: launch.effort.clone(),
+            agent_type: launch.agent.clone(),
+            machine: machine.filter(|m| matches!(*m, "local" | "node")).map(str::to_string),
+            runtime_reason: if asked_text == Some("topics") { "asked" } else { "default" }.into(),
+            isolated: worktree,
+            blocked,
+        };
+        // One shot and polled, never waited on like a local PTY: always in the background.
+        let on_node = |child: RemoteStart| {
+            let child_cwd = (!worktree).then(|| cwd.clone());
+            engine_answer(&launch, json!({ "agentId": child.agent_id, "name": child.name, "cwd": child_cwd, "branch": child.branch, "runtime": "topics", "model": launch.model, "machine": child.machine }), false, key)
+        };
+        let failed = |(status, why): Refusal| Answer::error(status, format!("Failed to start sub-agent on a node: {why}"));
+        if !worktree || machine == Some("node") {
+            if let Some(remote) = &remote {
+                match remote.try_spawn(attempt(None)).await.map_err(failed)? {
+                    RemoteTry::Started(child) => return Ok(on_node(child)),
+                    RemoteTry::Stayed(why) => stayed = why,
+                }
+            } else if may_leave {
+                let is_repo = Path::new(&cwd).ancestors().any(|d| d.join(".git").exists());
+                if machine == Some("node") && !is_repo {
+                    return Err(refused(502, "cwd is not a git repository: a node has nothing to clone or push"));
+                }
+                if machine == Some("node") && !inner.nodes_online() {
+                    return Err(refused(502, "no node is online (no paired node with a free seat)"));
+                }
+                if machine != Some("local") && inner.nodes_online() && is_repo {
+                    return Err(not_wired("server-nodes::spawn_remote_child (a paired node is online)").into());
+                }
             }
         }
-        // A node run: never for a CLI, an unknown runtime or an isolated child.
-        let may_leave = !worktree && (asked.is_none_or(Value::is_null) || asked_text == Some("topics"));
-        let remote = inner.server.remote_children();
-        if let Some(remote) = remote.as_ref().filter(|_| may_leave) {
-            let attempt = RemoteAttempt {
-                parent_session_key: key.into(),
-                cwd: cwd.clone(),
-                prompt: prompt.clone(),
-                name: text(body, "name").map(str::to_string),
-                model: launch.model.clone(),
-                effort: launch.effort.clone(),
-                agent_type: launch.agent.clone(),
-                machine: machine.filter(|m| matches!(*m, "local" | "node")).map(str::to_string),
-                runtime_reason: if asked_text == Some("topics") { "asked" } else { "default" }.into(),
-            };
-            let started = remote.try_spawn(attempt).await.map_err(|(status, why)| Answer::error(status, format!("Failed to start sub-agent on a node: {why}")))?;
-            if let Some(child) = started {
-                // One shot and polled, never waited on like a local PTY: always in the background.
-                return Ok(engine_answer(
-                    &launch,
-                    json!({ "agentId": child.agent_id, "name": child.name, "cwd": cwd, "branch": child.branch, "runtime": "topics", "model": launch.model }),
-                    false,
-                    key,
-                ));
-            }
-        } else if may_leave {
-            let is_repo = Path::new(&cwd).ancestors().any(|d| d.join(".git").exists());
-            if machine == Some("node") && !is_repo {
-                return Err(refused(502, "cwd is not a git repository: a node has nothing to clone or push"));
-            }
-            if machine == Some("node") && !inner.nodes_online() {
-                return Err(refused(502, "no node is online (no paired node with a free seat)"));
-            }
-            if machine != Some("local") && inner.nodes_online() && is_repo {
-                return Err(not_wired("server-nodes::spawn_remote_child (a paired node is online)").into());
+        // From here the child runs on this machine, unless this machine cannot start it
+        // now (SUBAGENT-42): then a node is asked again, on the mandate alone.
+        let full = cap_refusal.as_ref().map(|(_, why)| why.clone()).or_else(|| inner.server.machine_full());
+        if let (Some(why), None, Some(remote)) = (&full, machine, &remote) {
+            match remote.try_spawn(attempt(Some(why.clone()))).await.map_err(failed)? {
+                RemoteTry::Started(child) => return Ok(on_node(child)),
+                RemoteTry::Stayed(why) => stayed = why,
             }
         }
-        if let Some(refusal) = machine_budget.or_else(|| inner.limit_refusal(&sessions, key, false)) {
+        if let Some((status, message)) = cap_refusal {
+            return Err(Answer::error(status, message));
+        }
+        if let Some(refusal) = inner.limit_refusal(&sessions, key, false) {
+            if let (None, None, Some(remote)) = (&full, machine, &remote) {
+                if let RemoteTry::Started(child) = remote.try_spawn(attempt(Some("this machine has no memory for it".into()))).await.map_err(failed)? {
+                    return Ok(on_node(child));
+                }
+            }
             return Err(refusal);
         }
         let natives = inner.server.natives();
@@ -540,12 +564,17 @@ impl Subagents {
                 migrate: false,
             };
             return match natives.spawn_native_child(&spawn) {
-                Ok((session_key, chat)) => Ok(engine_answer(
-                    &launch,
-                    json!({ "agentId": id, "name": name, "cwd": cwd, "branch": branch, "runtime": "topics", "sessionKey": session_key, "topicId": chat.get("id"), "model": engine.model }),
-                    foreground,
-                    key,
-                )),
+                Ok((session_key, chat)) => {
+                    if machine == Some("local") {
+                        pin_local(&inner.db, &id);
+                    }
+                    let mut said = json!({ "agentId": id, "name": name, "cwd": cwd, "branch": branch, "runtime": "topics", "sessionKey": session_key, "topicId": chat.get("id"), "model": engine.model, "machine": "local" });
+                    if let Some(waiting) = inner.server.load_wait(&session_key) {
+                        let why = if stayed.is_empty() { waiting } else { format!("{waiting} (not moved to a node: {stayed})") };
+                        said["waiting"] = why.into();
+                    }
+                    Ok(engine_answer(&launch, said, foreground, key))
+                }
                 Err(error) => {
                     inner.runtime.release_foreground(&id);
                     Err(Answer::error(502, format!("Failed to spawn sub-agent: {}", error.message)))
@@ -603,7 +632,7 @@ impl Subagents {
         tokio::spawn(inner.clone().capture_session_id(id.clone()));
         Ok(engine_answer(
             &launch,
-            json!({ "agentId": id, "name": session.name, "cwd": cwd, "branch": branch, "runtime": "claude-code", "model": launch.model }),
+            json!({ "agentId": id, "name": session.name, "cwd": cwd, "branch": branch, "runtime": "claude-code", "model": launch.model, "machine": "local" }),
             foreground,
             key,
         ))
@@ -655,13 +684,6 @@ impl Subagents {
             }
             live.push(json!({ "agentId": r.id, "machine": machine_of(remote), "name": r.name, "cwd": r.cwd, "branch": r.branch, "claudeSessionId": null, "busy": true, "state": "running", "phase": null }));
         }
-        // A child held for load is said as held, so its parent does not start it again.
-        for child in &mut live {
-            let session = child["sessionKey"].as_str().or(child["agentId"].as_str());
-            if let Some(waiting) = session.and_then(|s| inner.server.load_wait(s)) {
-                child["waiting"] = waiting.into();
-            }
-        }
         // Ended children stay listed for 24 hours: `send_to_agent` brings them back.
         let alive: Vec<String> = live.iter().filter_map(|a| a["agentId"].as_str().map(str::to_string)).collect();
         for r in inner.read(|c| Ok(rows::ended_subagents(c, key, js::now_ms()))).unwrap_or_default() {
@@ -673,6 +695,30 @@ impl Subagents {
                 "claudeSessionId": r.claude_session_id, "busy": false, "state": r.state, "phase": null,
             }));
         }
+        // A child held for a paused project or for load is said as held, so its parent
+        // does not start it again. The pause is said first: "the computer is full" hid a
+        // paused project for half an hour.
+        let launcher_paused = {
+            let parent = inner.terminals.get(key)?;
+            let topic = inner.parent_topic(key);
+            let who = inner.launcher(key, topic.as_ref(), parent.as_ref(), None);
+            inner.server.pause_stops_send(inner.server.project_of_launcher(&who).as_deref())
+        };
+        for child in &mut live {
+            let load = child["sessionKey"].as_str().or(child["agentId"].as_str()).and_then(|s| inner.server.load_wait(s));
+            let held = child["agentId"].as_str().is_some_and(|id| lock(&inner.held_sends).contains_key(id));
+            let waiting = if held {
+                Some(PAUSED_MESSAGE_WAIT.to_string())
+            } else {
+                load.map(|load| {
+                    let project = child["cwd"].as_str().and_then(|cwd| inner.server.project_of_folder(cwd));
+                    if launcher_paused || inner.server.pause_stops_send(project.as_deref()) { PAUSED_IN_LINE_WAIT.to_string() } else { load }
+                })
+            };
+            if let Some(waiting) = waiting {
+                child["waiting"] = waiting.into();
+            }
+        }
         Ok(Answer::json(json!({ "agents": live })))
     }
 
@@ -683,17 +729,34 @@ impl Subagents {
         let input = body.get("input").and_then(Value::as_str).or_else(|| body.get("text").and_then(Value::as_str)).unwrap_or("");
         let row = inner.row(agent_id);
         // A message wakes a child, a turn no person typed: the quota brake applies.
-        if !input.is_empty() && (row.as_ref().is_some_and(|r| r.parent_session_key == key) || inner.owned_child(key, agent_id)?.is_some()) {
-            let parent = inner.terminals.get(key)?;
-            let topic = inner.parent_topic(key);
-            let who = inner.launcher(key, topic.as_ref(), parent.as_ref(), None);
-            let gate = inner.server.launch_gate("child-send", &who, row.as_ref().map(|r| r.cwd.as_str()));
-            if gate.reason.as_deref() == Some("project-over-budget") {
-                return Err(Answer::error(429, gate.message.unwrap_or_else(|| "In pausa: budget settimanale del progetto".into()))); // allow-italian: the sentence of Bun
+        // Both projects are asked, as at spawn: the caller's, and the one the child
+        // works in (a coordinator with no project spends the latter's day).
+        if !input.is_empty() {
+            let owned = row.as_ref().is_some_and(|r| r.parent_session_key == key) || inner.owned_child(key, agent_id)?.is_some();
+            // A native child takes a message from any session, so it is braked for any.
+            let target = row.as_ref().filter(|r| owned || (r.runtime == "topics" && r.remote_machine_id.is_none()));
+            let mut paused = None;
+            if owned {
+                let parent = inner.terminals.get(key)?;
+                let topic = inner.parent_topic(key);
+                let who = inner.launcher(key, topic.as_ref(), parent.as_ref(), None);
+                let gate = inner.server.launch_gate("child-send", &who, row.as_ref().map(|r| r.cwd.as_str()));
+                // Past the weekly budget nothing would release a held message before the week turns.
+                if gate.reason.as_deref() == Some("project-over-budget") {
+                    return Err(Answer::error(429, gate.message.unwrap_or_else(|| "In pausa: budget settimanale del progetto".into()))); // allow-italian: the sentence of Bun
+                }
+                if !gate.allowed {
+                    paused = inner.server.project_of_launcher(&who);
+                }
             }
-            if !gate.allowed {
-                // Bun holds the message until «Continue»: nothing here would release it.
-                return Err(not_wired("server-projects::release_held_child_send (the project is paused, the message was not sent)").into());
+            // Held under the project that stops it, so that project's «Continue» releases it.
+            if paused.is_none() {
+                paused = target
+                    .and_then(|r| inner.server.project_of_folder(&r.cwd))
+                    .filter(|project| inner.server.pause_stops_send(Some(project)));
+            }
+            if let Some(project) = paused {
+                return self.hold_send(call, &project, input);
             }
         }
         if let Some(row) = &row {
@@ -760,6 +823,38 @@ impl Subagents {
         inner.terminals.write(&child.id, "\r".into()).await?;
         inner.runtime.note_child_steered(&child.id);
         Ok(Answer::json(json!({ "ok": true, "sent": send.sent })))
+    }
+
+    /// The message waits in memory under its child and goes out on «Continue», through
+    /// this same route; a restart drops it. Several are one send, in order.
+    fn hold_send(&self, call: &Call, project_id: &str, input: &str) -> Routed {
+        let inner = &self.inner;
+        lock(&inner.held_sends).entry(call.agent_id.clone()).or_default().push(input.to_string());
+        let (me, parent_key, agent_id, authorized) = (Subagents { inner: inner.clone() }, call.parent_key.clone(), call.agent_id.clone(), call.authorized);
+        let handle = tokio::runtime::Handle::current();
+        let again = Box::new(move || {
+            handle.spawn(async move {
+                let Some(inputs) = lock(&me.inner.held_sends).remove(&agent_id) else { return };
+                let joined = inputs.join("\n\n");
+                for _ in 0..HELD_SEND_TRIES {
+                    let call = Call { verb: Verb::Send, parent_key: parent_key.clone(), agent_id: agent_id.clone(), query: HashMap::new(), body: Some(json!({ "input": joined })), authorized };
+                    let answer = me.answer(call).await;
+                    if answer.status != 409 {
+                        if answer.status >= 400 {
+                            eprintln!("[held-child-send] {agent_id}: the resumed message was refused (HTTP {})", answer.status);
+                        }
+                        return;
+                    }
+                    tokio::time::sleep(HELD_SEND_RETRY).await;
+                }
+                eprintln!("[held-child-send] {agent_id}: still busy after {HELD_SEND_TRIES} tries, the message was not delivered");
+            });
+        });
+        if !inner.server.hold_until_resumed(project_id, &format!("child-send:{}", call.agent_id), again) {
+            lock(&inner.held_sends).remove(&call.agent_id);
+            return Err(not_wired("server-chat::HeldTurns (the project is paused, the message was not sent)").into());
+        }
+        Ok(Answer { status: 202, body: json!({ "ok": true, "held": true, "code": "project_paused", "sent": 0 }) })
     }
 
     fn resumable(&self, row: &SubagentRow) -> Result<(), Answer> {
@@ -957,4 +1052,13 @@ impl Subagents {
             }
         }
     }
+}
+
+/// A child asked with `machine: "local"` never leaves it, also after a restart.
+fn pin_local(db: &topics_server_core::Db, id: &str) {
+    let id = id.to_string();
+    write(db, &tokio::runtime::Handle::current(), move |c| {
+        rows::pin_subagent_local(c, &id);
+        Ok(())
+    });
 }

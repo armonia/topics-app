@@ -219,3 +219,30 @@ async fn a_pane_on_a_running_chromium_leaves_it_alive() {
     assert!(theirs.try_wait().unwrap().is_none(), "their browser was closed");
     theirs.kill().await.unwrap();
 }
+
+/// At the ceiling the page left alone longest is closed; a watched page, an
+/// agent's page and a page with unsent text are kept.
+///
+/// @covers BROWSER-LIMIT-01
+#[tokio::test(flavor = "multi_thread")]
+async fn at_the_ceiling_only_a_page_nobody_would_miss_is_closed() {
+    let _one = ONE.lock().await;
+    let Some(t) = Setup::new("ceiling") else { return };
+    let url = serve().await;
+    let engine = t.engine(|cfg| {
+        cfg.max_contexts = 2;
+        cfg.evict_idle = Duration::ZERO;
+    });
+    engine.navigate("typed", &url, None).await.unwrap();
+    engine.evaluate("typed", "document.body.insertAdjacentHTML('beforeend', '<input id=i>'); document.getElementById('i').value = 'draft'").await.unwrap();
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    engine.navigate("driven", &url, None).await.unwrap();
+    engine.broadcast_agent_active("driven", true);
+    let full = engine.navigate("third", &url, None).await;
+    assert!(format!("{full:?}").contains("Max contexts (2) reached"), "{full:?}");
+    engine.broadcast_agent_active("driven", false);
+    engine.navigate("third", &url, None).await.unwrap();
+    let mut open: Vec<String> = engine.list_contexts().into_iter().map(|c| c.id).collect();
+    open.sort();
+    assert_eq!(open, ["third", "typed"]);
+}

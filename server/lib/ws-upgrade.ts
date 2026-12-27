@@ -51,6 +51,7 @@ export function upgradeWebSocket(
       expectsExecutor: params.get(NATIVE_EXECUTOR_PARAM) === "1",
       backgroundHost: backgroundHostKind(params),
       expectsNativeHost: params.get(NATIVE_HOST_PARAM) === "native",
+      urlHint: params.get("url") ?? undefined,
     };
   } else if (pathname === VOICE_BRIDGE_PATH) {
     target = { voiceBridge: true };

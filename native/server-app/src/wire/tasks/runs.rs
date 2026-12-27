@@ -143,13 +143,8 @@ impl RunPorts for Board {
     }
 
     fn other_local_branches(&self, repo: &str, branch: &str, main_ref: &str) -> Option<Vec<String>> {
-        let run = self.run_git(repo, &["for-each-ref", "--format=%(refname)", "refs/heads/"], None);
-        if run.code != 0 {
-            return None;
-        }
-        let excluded = [ref_name(branch), ref_name(main_ref)];
-        let integration = ref_name(INTEGRATION_BRANCH_PREFIX);
-        Some(lines(&run.stdout).into_iter().filter(|r| !excluded.contains(r) && !r.starts_with(&integration)).collect())
+        let opts = topics_server_worktrees::api::OwnCommitsOptions { main_ref, others: None, own_refs: &[], own_ref_prefixes: &[] };
+        topics_server_worktrees::api::other_local_branches(std::path::Path::new(repo), branch, &opts)
     }
 
     /// `previewTypeOf` of `shared/preview-kind.ts`.

@@ -239,6 +239,22 @@ impl TurnCeiling {
         }
     }
 
+    /// The session leaves the line without taking a place: its work went to another machine.
+    pub fn drop_waiter(&self, session_key: &str) {
+        let waiter = {
+            let mut state = self.state();
+            state.reserved.remove(session_key);
+            state.waited.remove(session_key);
+            state.inherited.remove(session_key);
+            let at = state.line.iter().position(|w| w.session_key == session_key);
+            at.and_then(|at| state.line.remove(at))
+        };
+        self.host.forget_line(session_key);
+        if let Some(waiter) = waiter {
+            self.leave(waiter);
+        }
+    }
+
     /// The sessions in line, first one first.
     pub fn queued(&self) -> Vec<String> {
         self.state().line.iter().map(|w| w.session_key.clone()).collect()
