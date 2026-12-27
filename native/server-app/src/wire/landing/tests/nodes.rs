@@ -34,8 +34,6 @@ fn boot(folder: &Folder) -> Arc<App> {
         _ => serde_json::json!({ "absent": true }),
     };
     app.services.put(Arc::new(FakeNode(Bridge::new(words))));
-    // Never the root of this machine: the boot sweep empties it.
-    app.services.put(Arc::new(super::super::super::review::WorktreeRoot(folder.0.join("trees"))));
     dispatcher(&app);
     let desk = desk(&app);
     desk.nodes.hurry(POLL);
