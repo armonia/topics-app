@@ -31,6 +31,7 @@ import type { BrowserPaneChrome } from '../../state/browserPaneChrome';
 import { rankSites, sitesSnapshot, subscribeSites } from '../../state/browserSiteHistory';
 import { displayUrl, prettyUrl, toNavigableUrl } from '../../lib/browserNavUrl';
 import { fixedFrame } from '../../lib/fixedFrame';
+import { visibleBottom } from '../../lib/onScreenKeyboard';
 import {
   POPOVER_SURFACE, POPOVER_SHEET, POPOVER_MARGIN, Z_POPOVER, Z_POPOVER_SCRIM, POPOVER_DIVIDER,
   DANGER_TEXT,
@@ -149,7 +150,7 @@ export function TabSheetBody({
         const r = tab.getBoundingClientRect();
         const frame = fixedFrame();
         const vw = window.innerWidth;
-        const vh = window.innerHeight;
+        const vh = visibleBottom();
         const width = Math.min(MAX_WIDTH, Math.max(r.width, MIN_WIDTH), vw - 2 * POPOVER_MARGIN);
         const side: 'left' | 'right' = r.left + width <= vw - POPOVER_MARGIN ? 'left' : 'right';
         const left = (side === 'left' ? r.left : Math.max(POPOVER_MARGIN, r.right - width)) - frame.left;
@@ -353,10 +354,10 @@ export function TabSheetBody({
         role="dialog"
         aria-label={t('tabSheet.title', { name: target.label })}
         className={isMobile
-          ? `fixed bottom-0 left-0 right-0 flex flex-col ${POPOVER_SHEET}`
+          ? `fixed bottom-(--visible-bottom) left-0 right-0 flex flex-col ${POPOVER_SHEET}`
           : `fixed flex flex-col ${POPOVER_SURFACE}`}
         style={isMobile
-          ? { zIndex: Z_POPOVER, maxHeight: 'calc(100dvh - 3rem)', paddingBottom: 'max(var(--sab), 8px)' }
+          ? { zIndex: Z_POPOVER, maxHeight: 'calc(var(--visible-h) - 3rem)', paddingBottom: 'max(var(--sab), 8px)' }
           : {
               top: pos?.top ?? -9999,
               left: pos?.left ?? -9999,

@@ -233,6 +233,7 @@ describe('outbound registry contract', () => {
       'goal:updated',
       'heat:state',
       'hub:live',
+      'local-wait:changed',
       'machine:deleted',
       'machine:updated',
       'machine:upserted',
@@ -492,9 +493,10 @@ describe('outbound registry contract', () => {
   // 122 -> 123: `browser:file-sheet`, an agent-owned chat's page filed in a
   // chat window (TOPIC-BROWSER-06).
   // 123 -> 124: `heat:state`, the computer's heat reading and what Topics slows for it (`server/services/machine-heat.ts`).
-  // 124 -> 125: `topic:deleted`, a chat deleted forever leaves every window (CHAT-DELETE-01).
-  test('all 125 v3 outbound types are present', () => {
-    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(125);
+  // 124 -> 125: `local-wait:changed`, a wait for a file, a process or a launchd job changed (card e502d020).
+  // 125 -> 126: `topic:deleted`, a chat deleted forever leaves every window (CHAT-DELETE-01).
+  test('all 126 v3 outbound types are present', () => {
+    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(126);
   });
 });
 

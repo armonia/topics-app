@@ -434,7 +434,7 @@ describe("historyFromPersistedThread — an image never comes back as base64", (
     const resultBlock = (out[2]!.content as Block[])[0]!;
     expect(resultBlock).toEqual({
       type: "tool_result", tool_use_id: "t1",
-      content: "[immagine non più nel contesto: shot.png; rileggila con read_file]",
+      content: "[image already viewed, no longer in context: shot.png. What you concluded about it above still holds]",
     });
     // No `image` block: the function has no branch that produces one.
     expect((resultBlock as any).content).not.toContain("data:image");
@@ -463,7 +463,7 @@ describe("historyFromPersistedThread: an image caption whose path has spaces", (
     ]);
     expect((out[2]!.content as Block[])[0]).toEqual({
       type: "tool_result", tool_use_id: "t1",
-      content: `[immagine non più nel contesto: ${path}; rileggila con read_file]`,
+      content: `[image already viewed, no longer in context: ${path}. What you concluded about it above still holds]`,
     });
   });
 });

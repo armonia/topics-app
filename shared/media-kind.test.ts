@@ -1,8 +1,9 @@
 /**
  * @covers MEDIA-04
+ * @covers MEDIA-06
  */
 import { describe, test, expect } from "bun:test";
-import { isVideoPath, isImagePath, isPdfPath, isPreviewablePath, isAutoCapturedPreview, isDeliverySheetPath } from "./media-kind";
+import { isVideoPath, isImagePath, isPdfPath, isPreviewablePath, isAutoCapturedPreview, isDeliverySheetPath, localClipPath, pathOfHref } from "./media-kind";
 
 describe("media-kind — che cosa è un allegato", () => {
   test("i tre rami del protocollo si riconoscono, con query e hash addosso", () => {
@@ -72,5 +73,24 @@ describe("a photo we took ourselves is not somebody's evidence", () => {
     expect(isAutoCapturedPreview("")).toBe(false);
     // Without the directory the name decides nothing: `task-previews` is the fact.
     expect(isAutoCapturedPreview("abc.png")).toBe(false);
+  });
+});
+
+describe("a clip of this disk named in markdown", () => {
+  test("its path, as it is on disk, or the address the server gives it", () => {
+    expect(localClipPath("/tmp/out/a%20clip%C3%A8.mp4")).toBe("/tmp/out/a clipè.mp4");
+    expect(localClipPath("uploads/a.webm")).toBe("/uploads/a.webm");
+    expect(localClipPath("/api/media?path=%2Fm%2Fthis%20%26%20that.MOV&raw=1")).toBe("/m/this & that.MOV");
+    expect(localClipPath("/tmp/100%.mp4")).toBe("/tmp/100%.mp4");
+  });
+
+  test("not a page, not the web, not another route, not a clip", () => {
+    for (const href of ["https://example.com/a.mp4", "//example.com/a.mp4", "/preview/m/a.mp4", "/api/other/a.mp4", "/m/a.png", "/m/a.mp4.txt", "a.mp4", ""]) {
+      expect(localClipPath(href)).toBeNull();
+    }
+  });
+
+  test("an encoded address is read back as the name of the file", () => {
+    expect(pathOfHref("/tmp/perch%C3%A9.png")).toBe("/tmp/perché.png");
   });
 });

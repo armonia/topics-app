@@ -122,21 +122,52 @@ const MAC_PATH = /\$(?:HOME|\{HOME\})\/|(?<![\w.-])(?:\/Volumes|(?:\/private)?\/
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+/** Nothing that would make a match the tail of a longer path (`/backup/Users/…`, `file:///…`). */
+const PATH_START = "(?<![\\w.~}/-])";
+/** The checkout's own name ends here: not `<cwd>-old` nor `<cwd>.bak`. */
+const PATH_END = "(?![\\w-]|\\.[\\w-])";
+
+/** The ways a mandate writes the parent's checkout: absolute and, under the home folder, `~` or `$HOME`. */
+function checkoutForms(cwd: string, home: string): string[] {
+  const root = cwd.replace(/\/+$/, "");
+  if (!root) return [];
+  if (!home || !root.startsWith(`${home}/`)) return [root];
+  const tail = root.slice(home.length);
+  return [root, `~${tail}`, `$HOME${tail}`, `\${HOME}${tail}`];
+}
+
+/** Punctuation, markdown and a `:line:column` that may follow a path in prose. */
+const PATH_TRAILER = /(?::\d+|#L\d+(?:-L?\d+)?|[.,;:!?)\]}*])+$/;
+
+/**
+ * Each place a mandate cites a path of the parent's checkout: as written, and what it may name
+ * relative to the checkout ("" = the checkout itself), with and without what trails it.
+ */
+export function checkoutMentions(prompt: string, cwd: string, home: string): { written: string; candidates: string[] }[] {
+  const forms = checkoutForms(cwd, home);
+  if (!forms.length) return [];
+  const mention = new RegExp(`${PATH_START}(?:${forms.map(escapeRe).join("|")})${PATH_END}(/[^\\s\`'"<>|]*)?`, "g");
+  return [...prompt.matchAll(mention)].map((m) => {
+    const tail = (m[1] ?? "").slice(1);
+    const bare = tail.replace(PATH_TRAILER, "");
+    return { written: m[0].replace(PATH_TRAILER, ""), candidates: [...new Set([tail, bare])] };
+  });
+}
+
 /**
  * The mandate as it is SENT to a node: the parent's own checkout written as relative paths,
- * since an absolute path of this machine would not exist there. Never what decides whether the
- * child may leave: a gitignored file of the checkout is not in the node's copy.
+ * since an absolute path of this machine would not exist there. It does not say whether the
+ * child may leave: a gitignored file reads as relative too (`uncarriedMention` answers that).
  */
 export function relativeToCheckout(prompt: string, cwd: string, home: string): string {
-  const root = cwd.replace(/\/+$/, "");
-  if (!root) return prompt;
-  const forms = [root];
-  if (home && root.startsWith(`${home}/`)) forms.push(`~${root.slice(home.length)}`);
   let out = prompt;
-  for (const form of forms) {
+  for (const form of checkoutForms(cwd, home)) {
+    const at = `${PATH_START}${escapeRe(form)}`;
     out = out
-      .replace(new RegExp(`${escapeRe(form)}/(?=[^\\s\`'")])`, "g"), "")
-      .replace(new RegExp(`${escapeRe(form)}/?(?![\\w.-])`, "g"), ".");
+      .replace(new RegExp(`${at}/(?=[^\\s\`'")])`, "g"), "")
+      // Before a full stop "." would read as "..", the folder above.
+      .replace(new RegExp(`${at}/?${PATH_END}(?=\\.)`, "g"), "./")
+      .replace(new RegExp(`${at}/?${PATH_END}`, "g"), ".");
   }
   return out;
 }

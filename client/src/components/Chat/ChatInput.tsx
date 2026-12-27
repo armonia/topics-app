@@ -1,4 +1,6 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useId, useMemo, lazy, Suspense } from 'react';
+import { ChatErrorLine } from './ChatErrorLine';
+import { useServerUnreachable } from '../../lib/connectionProgress';
 import { isComposingKey } from '../../lib/isComposingKey';
 import { useT } from '../../hooks/useT';
 import { createPortal } from 'react-dom';
@@ -477,6 +479,8 @@ export function ChatInput({
    * agente al lavoro. Vedi `turnLooksUnanswered`.
    */
   const serverTurnOpen = useTopicLoading(topic?.id);
+  // With no server to ask, the connection notice is the one that speaks.
+  const serverUnreachable = useServerUnreachable();
   // The work a closed turn left running, from the attention state: the Stop
   // is offered while there is any the CLI can stop, whatever the tier (even a
   // `finished(error)` with a Bash still in flight, ATTN-12).
@@ -1354,7 +1358,7 @@ export function ChatInput({
           Il secondo testimone è il registro del server, che sopravvive:
           `GET /api/topics/streaming` → `hydratedStreamTopics` → `useTopicLoading`.
           La regola sta in `turnLooksUnanswered`, con i suoi test. */}
-      {turnLooksUnanswered({
+      {(stoppedByUser || !serverUnreachable) && turnLooksUnanswered({
         lastMessageIsUser: lastConversationMessage(currentMessages)?.role === 'user',
         locallyStreaming: currentStreaming,
         serverSaysOpen: serverTurnOpen,
@@ -1799,7 +1803,7 @@ export function ChatInput({
                 (misurato da `chat-layout-audit`, sotto il minimo WCAG 2.2 di
                 24px), con l'icona da 16px in un box storto. */}
             {!isGlobalOrchestrator && (
-              <div className="flex items-center gap-0.5 coarse:gap-1.5 min-w-0 px-0.5 pt-0.5 overflow-x-auto scrollbar-hide coarse:overflow-x-visible" data-testid="composer-controls">
+              <div className="flex items-center gap-0.5 coarse:gap-1.5 min-w-0 px-0.5 pt-0.5 overflow-x-auto scrollbar-hide coarse:overflow-x-visible yields-to-keyboard" data-testid="composer-controls">
               {/* Desktop keeps the sideways scroll in a narrow pane; on touch the row never scrolls, the model chip shrinks instead. */}
               {/* I PERMESSI PER PRIMI: è l'unica leva di questa riga che
                   decide se l'agente può toccare i tuoi file, ed è quindi la
@@ -1918,7 +1922,7 @@ export function ChatInput({
               groupOf={(i) => i.group}
               groupLabel={(g) => (g === 'topics' ? 'Topics' : g === 'engine' ? engineLabel : tr('chat.slash.group.skills'))}
               footer={tr('chat.slash.footer')}
-              maxHeightClass={isMobile ? 'max-h-[50vh]' : 'max-h-80'}
+              maxHeightClass={isMobile ? 'max-h-[calc(var(--visible-h)*0.5)]' : 'max-h-80'}
               testId="slash-menu"
               renderItem={(item, idx, { selected }) => (
                 <button
@@ -1976,7 +1980,7 @@ export function ChatInput({
             <input ref={fileInputRef} type="file" multiple className="hidden" onChange={onFileSelect} />
           </>
         )}
-        {chatError && <div className="text-red-500 text-mini px-3 pb-1.5">{chatError}</div>}
+        <ChatErrorLine error={chatError} sessionKey={topic.sessionKey} onResend={() => { void onSubmit(); }} />
       </form>
 
       {/* Context Inspector popover — anchored to the ring on desktop, a bottom
@@ -2026,8 +2030,8 @@ export function ChatInput({
             ref={contextPopoverRef}
             data-popover="context-inspector"
             tabIndex={-1}
-            className={`fixed left-0 right-0 bottom-0 ${POPOVER_SHEET} flex flex-col overflow-hidden outline-none`}
-            style={{ zIndex: Z_POPOVER, height: '70vh' }}
+            className={`fixed left-0 right-0 bottom-(--visible-bottom) ${POPOVER_SHEET} flex flex-col overflow-hidden outline-none`}
+            style={{ zIndex: Z_POPOVER, height: 'calc(var(--visible-h) * 0.7)' }}
           >
             <SheetGrabber />
             <Suspense fallback={<SpinnerFallback fill />}>
