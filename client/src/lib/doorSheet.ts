@@ -26,8 +26,8 @@ export function useDoorSheetRadius(): number {
 /** The sheet's box: inset from the glass, concentric bottom corners, last row clear of the home indicator. */
 export function doorSheetBox(bottomRadius: number): CSSProperties {
   return {
-    top: DOOR_SHEET_TOP,
-    bottom: DOOR_SHEET_INSET,
+    top: `calc(var(--visible-top) + ${DOOR_SHEET_TOP})`,
+    bottom: `calc(var(--visible-bottom) + ${DOOR_SHEET_INSET}px)`,
     left: `max(var(--sal, 0px), ${DOOR_SHEET_INSET}px)`,
     right: `max(var(--sar, 0px), ${DOOR_SHEET_INSET}px)`,
     borderRadius: `${DOOR_SHEET_TOP_RADIUS}px ${DOOR_SHEET_TOP_RADIUS}px ${bottomRadius}px ${bottomRadius}px`,

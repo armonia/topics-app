@@ -816,6 +816,8 @@ export default defineConfig({
         "**/topic-browser-window-keyboard.spec.ts",
         // The menus, pickers and sheets opened with that keyboard up stay on their buttons.
         "**/ipad-keyboard-popovers.spec.ts",
+        // The room the keyboard takes, at three widths: iOS is where it hid the field. It runs in `chromium` too.
+        "**/on-screen-keyboard.spec.ts",
         // Pane tabs adapt to the width of their split cell, measured on the shipped engine.
         "**/tab-bar-density.spec.ts",
         "**/sender-sees-question.spec.ts",
@@ -966,6 +968,7 @@ export default defineConfig({
         // focus against the auto-opened sheet, sections, classification and
         // the note in the project folder. Read on the engine that ships.
         "**/newtab-arc.spec.ts",
+        "**/newtab-arc-focus.spec.ts",
         // The phone chrome feedback loop (05/10/2026, msg
         // 3862): reveal-on-scroll, two-level sheet, row geometry,
         // Search in the design system, waiting always alive, pencil. Readings

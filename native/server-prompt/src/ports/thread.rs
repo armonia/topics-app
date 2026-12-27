@@ -56,6 +56,9 @@ pub trait ThreadPorts {
     ) -> Result<(), ThreadError>;
     /// `restoreFromStore`: puts the stored tool output back into `blocks`.
     fn restore_from_store(&self, db: &Connection, message_id: &str, blocks: &mut Value);
+    /// `restoreSessionAnswers`: the same for the answers of other sessions alone,
+    /// the one output a closed row draws.
+    fn restore_session_answers(&self, _db: &Connection, _message_id: &str, _blocks: &mut Value) {}
 
     /// `walkActiveThread` (`server/lib/thread-skeleton.ts`).
     fn walk_active_thread(&self, rows: &[SkeletonRow], active_branch_of: &dyn Fn(&str) -> Option<i64>) -> Vec<SkeletonEntry>;

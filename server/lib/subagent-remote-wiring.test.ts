@@ -39,12 +39,12 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-function wiring() {
+function wiring(tools: string[] = []) {
   const runs: string[] = [];
   const texts: string[] = [];
   const ctx = {
     APP_DATA_DIR: join(root, "data"),
-    machineStore: { list: () => [{ id: "pc", name: "PC", status: "online", baseUrl: "https://pc.local", slots: 8 }] },
+    machineStore: { list: () => [{ id: "pc", name: "PC", status: "online", baseUrl: "https://pc.local", slots: 8, capabilities: { os: "linux", tools, secrets: [] } }] },
   } as unknown as AppContext;
   const road = {
     baseUrlOf: () => "https://pc.local", tokenOf: () => "tok",
@@ -101,8 +101,8 @@ test("runtime \"claude-code\" with machine \"node\" is refused with its reason",
 });
 
 /** A spawn this machine cannot start now: whether it left for the node, and why it did not. */
-async function blockedSpawn(cwd: string, prompt: string, over: Partial<SpawnRemoteChildAttemptInput> = {}) {
-  const { trySpawnRemote, runs, texts } = wiring();
+async function blockedSpawn(cwd: string, prompt: string, over: Partial<SpawnRemoteChildAttemptInput> = {}, tools: string[] = []) {
+  const { trySpawnRemote, runs, texts } = wiring(tools);
   let stayed = "";
   await trySpawnRemote(attempt({ cwd, prompt, machine: null, macBlocked: "too hot", onStayLocal: (why) => { stayed = why; }, ...over }));
   // The mandate as the node got it, without the answer rule appended to every one.
@@ -196,3 +196,27 @@ for (const path of ["$HOME/notes/a.md", "${HOME}/notes/a.md", "/Volumes/Backup/a
     expect(stayed).toContain("a folder of this machine");
   });
 }
+
+/** A full machine and a mandate with browser words; `tools` is what the node reports. */
+const browserSpawn = (prompt: string, tools: string[] = []) => blockedSpawn(join(root, "repo"), prompt, {}, tools);
+
+test("a browser word inside a prohibition does not hold the child of a full machine", async () => {
+  for (const prompt of ["Fix a.txt. Mai playwright sul Mac.", "Mai vitest o playwright sul Mac.", "Nessun browser.", "Do not open the browser."]) {
+    expect({ prompt, runs: (await browserSpawn(prompt)).runs }).toEqual({ prompt, runs: ["pc"] });
+  }
+});
+
+test("headless Playwright leaves for a node that has its browsers, and only for such a node", async () => {
+  for (const prompt of ["Check the page with Playwright headless.", "Use a headless browser on a.txt."]) {
+    expect((await browserSpawn(prompt, ["playwright-browsers"])).runs).toEqual(["pc"]);
+    const without = await browserSpawn(prompt, ["playwright"]);
+    expect(without.runs).toEqual([]);
+    expect(without.stayed).toContain("Playwright's browsers");
+  }
+});
+
+test("the browser pane, a login and the Mac's own browsers stay here whatever the node has", async () => {
+  for (const prompt of ["apri il pannello con open_browser_pane", "usa request_login sul sito", "Playwright headless sulla sessione con login", "prova su Safari", "Nessun browser tranne Chrome del Mac"]) {
+    expect({ prompt, runs: (await browserSpawn(prompt, ["playwright-browsers"])).runs }).toEqual({ prompt, runs: [] });
+  }
+});
