@@ -41,7 +41,7 @@ export function FieldOver({ scope, projectPath, roots, onClose }: {
       ref={rootRef}
       data-testid="command-palette"
       data-scope={scope ?? 'all'}
-      className={`fixed inset-0 ${MODAL_LAYER} flex items-start justify-center pt-[12vh]`}
+      className={`fixed inset-x-0 top-(--visible-top) bottom-(--visible-bottom) ${MODAL_LAYER} flex items-start justify-center pt-[calc(var(--visible-h)*0.12)]`}
       onClick={onClose}
       role="dialog"
       aria-modal="true"

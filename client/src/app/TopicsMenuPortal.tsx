@@ -57,7 +57,7 @@ export function TopicsMenuPortal({
               // would leave a dead strip a third of a row high.
               // Under 768px this is THE phone's menu: the account lives here too,
               // so it must reach the thumb.
-              ? `fixed bottom-0 left-0 right-0 ${POPOVER_SHEET} overflow-y-auto overscroll-contain`
+              ? `fixed bottom-(--visible-bottom) left-0 right-0 ${POPOVER_SHEET} overflow-y-auto overscroll-contain`
               : `${POPOVER_SURFACE} overflow-y-auto overscroll-contain`
           }
           style={

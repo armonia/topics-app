@@ -41,7 +41,7 @@ export const MODAL_LAYER: `z-[${typeof Z_MODAL}]` = 'z-[10000]';
  * dead-center.
  */
 export const MODAL_OVERLAY =
-  `fixed inset-0 ${MODAL_LAYER} flex items-center justify-center bg-black/30 dark:bg-black/50 backdrop-blur-sm modal-backdrop-enter`;
+  `fixed inset-x-0 top-(--visible-top) bottom-(--visible-bottom) ${MODAL_LAYER} flex items-center justify-center bg-black/30 dark:bg-black/50 backdrop-blur-sm modal-backdrop-enter`;
 
 /**
  * Standalone backdrop layer, for modals that render the dimming div separately
@@ -101,7 +101,7 @@ export const MODAL_SHEET =
  * `command-palette-enter` resta anche qui: l'entrata e' la stessa, cambia la
  * geometria.
  */
-export const MODAL_PAGE_CONTAINER = `fixed inset-0 ${MODAL_LAYER} flex flex-col`;
+export const MODAL_PAGE_CONTAINER = `fixed inset-x-0 top-(--visible-top) bottom-(--visible-bottom) ${MODAL_LAYER} flex flex-col`;
 
 /**
  * Il corpo della pagina a schermo pieno. Gemello mobile di `MODAL_PANEL`.
