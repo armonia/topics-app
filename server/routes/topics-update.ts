@@ -12,7 +12,7 @@ import { recordRetirement } from "../services/retirement";
 import { parkTopicSession } from "../lib/session-parking";
 import { EFFORT_TIERS } from "../../shared/effort";
 import { LIMITED_CHAT_PROVIDER } from "../lib/chat-tools";
-import { cancelAsk } from "../lib/ask-user-bridge";
+import { closeAskedTurn } from "../lib/close-asked-turn";
 import { isInterfaceRequest } from "../lib/created-by";
 import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
 import { PERMISSION_POLICY_VALUES, effectivePolicyForTopic, isPermissionPolicy, legacyAutonomyForPolicy, policyLooseness } from "../lib/permission-policy";
@@ -43,9 +43,11 @@ export function createTopicUpdateRoutes(
     broadcastContextForModelChange: (topic: Topic) => void;
     browserService: BrowserService | undefined;
     stopTopicProcesses: ((topicId: string) => void) | undefined;
+    /** `POST /api/chat/abort`, for a chat archived with a question open. */
+    abortRoute: RouteHandler;
   },
 ): RouteHandler {
-  const { resolveProvider, broadcastContextForModelChange, browserService, stopTopicProcesses } = deps;
+  const { resolveProvider, broadcastContextForModelChange, browserService, stopTopicProcesses, abortRoute } = deps;
   const { broadcastToAll, saveSingleTopic, getTopicById, loadUnread, readJSON, json, matchRoute, slugify, worktreeStore, db } = ctx;
 
   return async function topicUpdateRoutes(req: Request, _url: URL, pathname: string, method: string): Promise<Response | null> {
@@ -392,7 +394,7 @@ export function createTopicUpdateRoutes(
               purgeTopicFromUiState(ctx.db, broadcastToAll, id, (c) => browserService?.destroyContext(c)),
             parkClaudeSession: parkTopicSession,
             recordRetirement: (id, at) => recordRetirement(ctx.db, "topic", id, at, "archive"),
-            cancelPendingAsk: cancelAsk,
+            cancelPendingAsk: (sk, reason) => closeAskedTurn({ ctx, abortRoute }, sk, reason),
             stopProcesses: stopTopicProcesses,
           }, params.id);
           // Bug #12: if the purge fails we return 500 — topic is archived but
