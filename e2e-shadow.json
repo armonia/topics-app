@@ -2,66 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "chat-transcript-motion.spec.ts",
-      "title": "F03: a streamed reply keeps the bottom pinned on every painted frame",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: the reply wrapped onto new lines while it streamed\n\nexpect(received).toBeGreaterThan(expected)\n\nExpected: > 5\nReceived:   4",
-      "sha": "b372b6e09a419a7c8d6075606486f2ad01d8bcb1",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51495027541",
-      "shard": "1",
-      "at": "2026-12-24T03:08:05.532Z"
-    },
-    {
-      "file": "project-channel-view.spec.ts",
-      "title": "on a phone the Channel section opens inside the window and shows the messages",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: no + menu with a pane-add-menu-kanban entry found",
-      "sha": "b372b6e09a419a7c8d6075606486f2ad01d8bcb1",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51495027541",
-      "shard": "6",
-      "at": "2026-12-24T03:17:12.163Z"
-    },
-    {
-      "file": "browser-native-host-sync.spec.ts",
-      "title": "the device using a hosted page gets it at its own size, 1:1, until the Mac uses it again",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n\nCall Log:\n- Timeout 5000ms exceeded while waiting on the predicate",
-      "sha": "b372b6e09a419a7c8d6075606486f2ad01d8bcb1",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51495027541",
-      "shard": "6",
-      "at": "2026-12-24T03:17:12.163Z"
-    },
-    {
-      "file": "history-filters.spec.ts",
-      "title": "the project finder (⌘⇧P) has no filter bar",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator: getByTestId('command-palette')\nExpected: \"projects\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for getByTestId('command-palette')",
-      "sha": "fece7639be6081139824e747f7fb34a342e71cf6",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51495160791",
-      "shard": "2",
-      "at": "2026-12-24T03:19:27.661Z"
-    },
-    {
-      "file": "history-filters.spec.ts",
-      "title": "⌘K searches the whole history too, not its 40 newest rows",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator: getByTestId('command-palette')\nExpected: \"all\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for getByTestId('command-palette')",
-      "sha": "fece7639be6081139824e747f7fb34a342e71cf6",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51495160791",
-      "shard": "2",
-      "at": "2026-12-24T03:19:27.661Z"
-    },
-    {
       "file": "chat.spec.ts",
       "title": "@-mention autocomplete shows file suggestions",
       "project": "chromium",
@@ -24000,6 +23940,66 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/52063571007",
       "shard": "6",
       "at": "2026-12-27T06:05:08.735Z"
+    },
+    {
+      "file": "board-mobile-phone.spec.ts",
+      "title": "KANBAN-MOBILE-04: in fondo alla colonna l'ultima card ha spazio sotto, anche quando la banda cresce",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.tap: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('filter-token-input')\n    - locator resolved to <input value=\"\" role=\"combobox\" aria-expanded=\"false\" aria-autocomplete=\"list\" aria-label=\"Cerca nei task\" data-testid=\"filter-token-input\" aria-controls=\"board-filter-listbox\" placeholder=\"cerca, priorità, @agente, etichetta…\" class=\"h-6 coarse:h-11 min-w-0 flex-1 bg-transparent text-mini leading-none text-app-text outline-none placeholder:text-app-placeholder w-0 min-w-14\"/>\n  - attempting tap action\n    2 × waiting for element to be visible, enabled and …",
+      "sha": "20c1d5a099655dbe093ea1dbf81c22a55cee4fba",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52063573267",
+      "shard": "8",
+      "at": "2026-12-27T06:20:34.329Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "20c1d5a099655dbe093ea1dbf81c22a55cee4fba",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52063573267",
+      "shard": "4",
+      "at": "2026-12-27T06:09:38.962Z"
+    },
+    {
+      "file": "sidebar-one-motion.spec.ts",
+      "title": "a project in front folds to the chat it shows, in the same one motion",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: box takes its time, it does not snap: [{\"key\":\"box\",\"start\":272,\"end\":351,\"from\":74,\"to\":192,\"maxStep\":0.015625,\"backwards\":0.015625,\"steps\":1},{\"key\":\"last\",\"start\":272,\"end\":351,\"from\":298,\"to\":416,\"maxStep\":0.015625,\"backwards\":0.015625,\"steps\":1},{\"key\":\"arrow\",\"start\":272,\"end\":351,\"from\":0,\"to\":90,\"maxStep\":0.053829,\"backwards\":0,\"steps\":1}]\n\nexpect(received).toBeGreaterThan(expected)\n\nExpected: > 100\nReceived:   79",
+      "sha": "20c1d5a099655dbe093ea1dbf81c22a55cee4fba",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52063573267",
+      "shard": "4",
+      "at": "2026-12-27T06:09:38.962Z"
+    },
+    {
+      "file": "chat-turn-end-still.spec.ts",
+      "title": "the reasoning row is reserved live, and row, text and meta stay put through the loader going",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: sender: 543 frames, row 227.97 px, text 227.97 px, meta 227.97 px, above 227.97 px, scroll 228.00 px\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: 0\nReceived: 227.96875",
+      "sha": "20c1d5a099655dbe093ea1dbf81c22a55cee4fba",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52063573267",
+      "shard": "1",
+      "at": "2026-12-27T06:09:55.463Z"
+    },
+    {
+      "file": "home-files.spec.ts",
+      "title": "letters typed faster than the page draws are all there (WINDOW-08)",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Test timeout of 30000ms exceeded.",
+      "sha": "20c1d5a099655dbe093ea1dbf81c22a55cee4fba",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52063573267",
+      "shard": "5",
+      "at": "2026-12-27T06:15:04.271Z"
     }
   ]
 }
