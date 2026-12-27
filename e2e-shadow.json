@@ -2,54 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "sidebar-cards-chip.spec.ts",
-      "title": "a chat with two cards and a sub-agent is one row, its children counted in two chips of the same kind, open and closed smoothly",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: opening: frames between the two heights [40,40,40,131,159,160,160,160,160,160,160,160,160,160,160,160,160,160,160]\n\nexpect(received).toBeGreaterThanOrEqual(expected)\n\nExpected: >= 3\nReceived:    1",
-      "sha": "83bd0454447a80ec9e991df1ba769ce67c0a2844",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51482161526",
-      "shard": "3",
-      "at": "2026-12-24T01:59:43.232Z"
-    },
-    {
-      "file": "sidebar-tab-states.spec.ts",
-      "title": "a closed row shows no command at rest and the archive glyph with Shift",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"59f7f9f4-843d-4fa3-8872-50adf9ba72de\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1798077199770\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
-      "sha": "83bd0454447a80ec9e991df1ba769ce67c0a2844",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51482161526",
-      "shard": "3",
-      "at": "2026-12-24T01:59:43.232Z"
-    },
-    {
-      "file": "sidebar-pinned-tiles.spec.ts",
-      "title": "TILE-28: riordinando dentro la riga le celle attraversano lo spazio",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: e attraversare posizioni intermedie distinte\n\nexpect(received).toBeGreaterThanOrEqual(expected)\n\nExpected: >= 3\nReceived:    2",
-      "sha": "83bd0454447a80ec9e991df1ba769ce67c0a2844",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51482161526",
-      "shard": "6",
-      "at": "2026-12-24T02:07:18.457Z"
-    },
-    {
-      "file": "board-recapture-preview.spec.ts",
-      "title": "RECAPTURE-01: card senza evidenza → un click → l'anteprima sulla card",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('[data-task-card=\"0fcd3766-85da-42f8-8ae6-e8358edcaca4\"]').getByTestId('preview-card').locator('img')\nExpected: visible\nTimeout: 90000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 90000ms\n  - waiting for locator('[data-task-card=\"0fcd3766-85da-42f8-8ae6-e8358edcaca4\"]').getByTestId('preview-card').locator('img')",
-      "sha": "83bd0454447a80ec9e991df1ba769ce67c0a2844",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51482161526",
-      "shard": "6",
-      "at": "2026-12-24T02:07:18.457Z"
-    },
-    {
       "file": "project-tabs.spec.ts",
       "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
       "project": "chromium",
@@ -24000,6 +23952,54 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/52056995853",
       "shard": "8",
       "at": "2026-12-27T05:10:16.604Z"
+    },
+    {
+      "file": "topics-archive-boot.spec.ts",
+      "title": "ARCHIVE-BOOT-01: an archived topic leaves the boot list and the live cache; «Mostra archiviati» brings it back and reopening restores it",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).not.toContain(expected) // indexOf\n\nExpected substring: not \"f63047ed-438b-4cfc-94c9-232aafb220a8\"\nReceived string:        \"{\\\"930ac7ca-b19f-4e81-bc52-5ad884062d89\\\":{\\\"id\\\":\\\"930ac7ca-b19f-4e81-bc52-5ad884062d89\\\",\\\"name\\\":\\\"Web Search Test\\\",\\\"slug\\\":\\\"web-search-test\\\",\\\"parentId\\\":null,\\\"links\\\":[],\\\"sessionKey\\\":\\\"topic:930ac7ca\\\",\\\"color\\\":\\\"#5865f2\\\",\\\"icon\\\":\\\"MessageSquare\\\",\\\"createdAt\\\":\\\"2026-12-27T05:00:27.015Z\\\",\\\"updatedAt\\\":\\\"2026-12-27T05:00:27.015Z\\\",\\\"archived\\\":false,\\\"sortOrder\\\":0,\\\"autonomyLevel\\\":\\\"auto-apply\\\"},\\\"73481ef8-4330-41f3-a07c-b730a2bb…",
+      "sha": "30f0d3ebaf9ed88643eba48a91c9072a0f6f22f7",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52055851277",
+      "shard": "2",
+      "at": "2026-12-27T05:20:25.110Z"
+    },
+    {
+      "file": "browser-nothing-over-the-page.spec.ts",
+      "title": "la pane streaming: niente steso sopra la pagina, e i due commutatori nel foglio",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: qualcosa è piantato sopra la pagina della pane streaming — sopra la pagina: browser-page-opening (absolute, 512x760 @ 769,40)\n\nexpect(received).toEqual(expected) // deep equality\n\n- Expected  -  1\n+ Received  + 12\n\n- Array []\n+ Array [\n+   Object {\n+     \"position\": \"absolute\",\n+     \"rect\": Object {\n+       \"height\": 760,\n+       \"width\": 512,\n+       \"x\": 769,\n+       \"y\": 40,\n+     },\n+     \"what\": \"browser-page-opening\",\n+   },\n+ ]",
+      "sha": "30f0d3ebaf9ed88643eba48a91c9072a0f6f22f7",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52055851277",
+      "shard": "8",
+      "at": "2026-12-27T05:00:14.878Z"
+    },
+    {
+      "file": "chat.spec.ts",
+      "title": "@-mention autocomplete shows file suggestions",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('[data-mention-menu]').locator('button[data-mention-idx]').first()\nExpected: visible\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 5000ms\n  - waiting for locator('[data-mention-menu]').locator('button[data-mention-idx]').first()",
+      "sha": "30f0d3ebaf9ed88643eba48a91c9072a0f6f22f7",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52055851277",
+      "shard": "7",
+      "at": "2026-12-27T05:06:45.049Z"
+    },
+    {
+      "file": "home-files.spec.ts",
+      "title": "from a browser the page says where these files open, and asks the server nothing",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('home-files-elsewhere')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for getByTestId('home-files-elsewhere')",
+      "sha": "30f0d3ebaf9ed88643eba48a91c9072a0f6f22f7",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52055851277",
+      "shard": "5",
+      "at": "2026-12-27T04:54:55.451Z"
     }
   ]
 }
