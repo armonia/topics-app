@@ -29,4 +29,11 @@ U
 systemctl daemon-reload
 systemctl restart systemd-journald
 systemctl enable --now node-disk-guard.timer
+# Topics node only: the cargo target its worktrees share grew 13 GB in 25 minutes (26/12), 6 GB of it incremental
+# state. Smaller dev builds at the source. A config someone already wrote is left alone.
+if id topics >/dev/null 2>&1 && [ ! -e /home/topics/.cargo/config.toml ]; then
+  install -d -o topics -g topics /home/topics/.cargo
+  printf '[build]\nincremental = false\n\n[profile.dev]\ndebug = "line-tables-only"\n' > /home/topics/.cargo/config.toml
+  chown topics:topics /home/topics/.cargo/config.toml
+fi
 echo installato
