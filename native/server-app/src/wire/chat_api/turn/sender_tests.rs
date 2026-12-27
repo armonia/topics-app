@@ -251,3 +251,6 @@ async fn a_wait_that_wakes_a_chat_is_not_signed_by_the_person() {
     wake_through_router(app.router(), app.ctx.clone(), Caller::new(None, HERE, false), open(), &target("w2", "said from outside")).await;
     assert!(!kinds("said from outside").contains(&json!("dispatched-envelope")));
 }
+
+#[path = "local_wait_tests.rs"]
+mod local_waits;
