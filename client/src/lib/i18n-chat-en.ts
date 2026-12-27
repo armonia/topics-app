@@ -164,6 +164,11 @@ const CHAT_EN: Dict = {
   'chat.question.ended.cancelled': 'This question was closed without an answer: the turn was stopped.',
   'chat.question.ended.superseded': 'This question was closed without an answer: you sent a new message instead.',
   'chat.question.ended.other': 'This question was closed without an answer.',
+  'chat.confirm.expired': 'Expired, nothing was sent',
+  'chat.confirm.notSent': 'Nothing was sent',
+  'chat.confirm.askAgain': 'Ask again',
+  'chat.confirm.asked': 'Request sent',
+  'chat.confirm.askAgainMessage': 'The confirmation for {call} expired and nothing was sent. Ask me to confirm it again, with the same data.',
   'chat.question.askerGone': 'The turn that asked this has stopped. Your answer will reach it as a new message.',
   'chat.question.answerQueued': 'Answer saved. It reaches the agent as a new message as soon as the chat is free, before anything you write next.',
   // The answer given to a question, as it stays in the thread (QuestionAnswer.tsx).

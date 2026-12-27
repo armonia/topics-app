@@ -3469,6 +3469,7 @@ const EN = {
   'terminal.banner.reattached': 'Session reattached',
 
   'ask.other': 'Other',
+  'ask.confirm.other': 'Don’t send, write to the agent',
   'ask.back': 'Back',
   'ask.next': 'Next',
   'ask.send': 'Send',
