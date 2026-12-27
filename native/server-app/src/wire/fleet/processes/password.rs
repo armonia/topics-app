@@ -6,6 +6,9 @@
 //! Both are offered only for a command the reply itself holds, to the window
 //! that pressed Run: it sent a key of its own with the Run, and only the
 //! request carrying that key sees the question and may answer it.
+//!
+//! A Run pressed on a phone away from the computer asks no window: the person
+//! signs the command there with their passkey, and the Mac service verifies it.
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -13,9 +16,12 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use axum::http::HeaderMap;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use topics_server_attention::api::{topic_subject, AttentionStore};
 use topics_server_core::{dirs, Ctx};
 use topics_server_fleet::api::commands::*;
+#[cfg(unix)]
+use topics_server_system_around::security::passkey::{assertion_is_signed, read_passkeys, Assertion, Passkey};
 
 use super::host::guard;
 #[cfg(unix)]
@@ -28,6 +34,8 @@ use crate::App;
 pub(super) const KEY_HEADER: &str = "x-topics-run-key";
 const KEY_MIN: usize = 32;
 const PASSWORD_MAX: usize = 1024;
+/// Sent with Run by an app that can sign with a passkey of this device.
+const CONFIRM_HEADER: &str = "x-topics-run-confirm";
 
 struct Ask {
     session: String,
@@ -38,12 +46,52 @@ struct Ask {
 enum Way {
     #[cfg(target_os = "linux")]
     Password(Arc<PasswordChannel>),
-    /// The call to the Mac service.
+    /// The call to the Mac service; `Some` when a phone is to sign.
     #[cfg(unix)]
-    Mac(mac_service::Open),
+    Mac(mac_service::Open, Option<Phone>),
     /// Windows offers neither.
     #[cfg(not(unix))]
     Never(std::convert::Infallible),
+}
+
+/// What the passkey of the phone signs, and which passkeys can.
+#[cfg(unix)]
+#[derive(Clone)]
+struct Phone {
+    cwd: String,
+    command: String,
+    passkeys: Vec<Passkey>,
+}
+
+/// The challenge of one confirmation: the command to the character, its folder
+/// and the nonce of the one request. `request.swift` and the app build the same.
+#[cfg(unix)]
+fn admin_challenge(nonce: &str, phone: &Phone) -> [u8; 32] {
+    Sha256::digest(format!("topics-admin-run\nv1\n{nonce}\n{}\n{}", phone.cwd, phone.command)).into()
+}
+
+/// The passkeys of the person that work on the site the Run came from. A debug
+/// build also takes the file of the tests.
+#[cfg(unix)]
+fn passkeys_for(app: &Arc<App>, ctx: &Ctx, headers: &HeaderMap) -> Vec<Passkey> {
+    let origin = headers.get("origin").and_then(|v| v.to_str().ok()).unwrap_or_default();
+    let Some(site) = url::Url::parse(origin).ok().and_then(|u| u.host_str().map(str::to_string)) else { return Vec::new() };
+    let mut keys = Person::new(app, ctx).keys();
+    if cfg!(debug_assertions) {
+        if let Some(folder) = std::env::var_os("TOPICS_ADMIN_BENCH_PASSKEYS").map(PathBuf::from) {
+            keys = Arc::new(bench_keys(&folder));
+        }
+    }
+    read_passkeys(&keys).into_iter().filter(|k| k.rp_id == site).collect()
+}
+
+/// The stand-in of the root owned folder of macOS.
+#[cfg(unix)]
+fn bench_keys(folder: &std::path::Path) -> topics_server_system_around::security::person_key::PersonKeys {
+    use std::os::unix::fs::MetadataExt;
+    let mut keys = topics_server_system_around::security::person_key::PersonKeys::new(folder.to_path_buf(), Some(folder.join("person-key.pub")), None);
+    keys.trusted_owner = std::fs::metadata(folder).map_or(0, |m| m.uid());
+    keys
 }
 
 /// The runs that ask, or may ask, for administrator rights. Memory only.
@@ -120,7 +168,7 @@ pub(super) struct Prepared {
     #[cfg(target_os = "linux")]
     channel: Option<(Arc<PasswordChannel>, Arc<OnceLock<String>>)>,
     #[cfg(unix)]
-    mac: Option<mac_service::Call>,
+    mac: Option<(mac_service::Call, Option<Phone>)>,
     /// What runs instead of the command, on a Mac.
     pub command: Option<String>,
     /// And what that reads.
@@ -169,7 +217,12 @@ pub(super) fn prepare(app: &Arc<App>, fleet: &Arc<Fleet>, ctx: &Ctx, headers: &H
         if !wants_admin(command) {
             return Ok(None);
         }
-        if !person.for_own_setting("POST", target, headers, body) {
+        // Away from the computer, with a passkey to sign with: the confirmation
+        // itself is the signature, so the Run takes none.
+        let asks_passkey = headers.get(CONFIRM_HEADER).is_some_and(|v| v == "passkey") && !from_server_computer(ctx, headers);
+        let passkeys = if asks_passkey { passkeys_for(app, ctx, headers) } else { Vec::new() };
+        let phone = (!passkeys.is_empty()).then(|| Phone { cwd: cwd.to_string(), command: command.to_string(), passkeys });
+        if phone.is_none() && !person.for_own_setting("POST", target, headers, body) {
             return Err((403, Person::only_body("Running a command as administrator")));
         }
         let mut bytes = [0u8; 12];
@@ -177,10 +230,11 @@ pub(super) fn prepare(app: &Arc<App>, fleet: &Arc<Fleet>, ctx: &Ctx, headers: &H
             return Ok(None);
         }
         let name: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-        let Some((runs, input, call)) = mac_service::call(&socket, dirs::topics_home().join(format!("admin-{name}.exit")), cwd, command) else { return Ok(None) };
+        let way = if phone.is_some() { mac_service::Way::Phone } else { mac_service::Way::Window };
+        let Some((runs, input, call)) = mac_service::call(&socket, dirs::topics_home().join(format!("admin-{name}.exit")), way, cwd, command) else { return Ok(None) };
         prepared.command = Some(runs);
         prepared.stdin = Some(Arc::new(input));
-        prepared.mac = Some(call);
+        prepared.mac = Some((call, phone));
         return Ok(Some(prepared));
     }
     #[cfg(target_os = "linux")]
@@ -210,12 +264,12 @@ impl Prepared {
                     channel.lead(leader);
                     Way::Password(channel)
                 }
-                (None, Some(call)) => Way::Mac(ask_mac(app, self.about.clone(), run_id.to_string(), call)),
+                (None, Some((call, phone))) => Way::Mac(ask_mac(app, self.about.clone(), run_id.to_string(), call), phone),
                 (None, None) => return,
             };
             #[cfg(all(unix, not(target_os = "linux")))]
             let way = match self.mac {
-                Some(call) => Way::Mac(ask_mac(app, self.about.clone(), run_id.to_string(), call)),
+                Some((call, phone)) => Way::Mac(ask_mac(app, self.about.clone(), run_id.to_string(), call), phone),
                 None => return,
             };
             guard(&fleet.host.asks.runs).insert(run_id.to_string(), Ask { session: self.about.session, key: self.key, way });
@@ -234,12 +288,19 @@ impl Prepared {
     }
 }
 
-/// Asks the Mac, and says to the chat while the question waits there.
+/// Asks the Mac service, and says to the chat while the question waits.
 #[cfg(unix)]
 fn ask_mac(app: &Arc<App>, about: About, run: String, call: mac_service::Call) -> mac_service::Open {
     hold(app, about.topic.as_deref(), &run, Some((&run, "sudo")));
     let app = Arc::downgrade(app);
-    call.open(move |approved| {
+    // The nonce for the phone: its window reads the runs again and finds it.
+    let (offered, message, offered_run) = (app.clone(), about.clone(), run.clone());
+    let offered = move || {
+        if let Some(app) = offered.upgrade() {
+            publish(&app, &message.session, &message.message, &offered_run);
+        }
+    };
+    call.open(offered, move |approved| {
         let Some(app) = app.upgrade() else { return };
         hold(&app, about.topic.as_deref(), &run, None);
         if approved {
@@ -252,7 +313,7 @@ fn ask_mac(app: &Arc<App>, about: About, run: String, call: mac_service::Call) -
 /// code to record: the Mac service's, none for a password never given.
 pub(super) fn finished(asks: &Asks, run: &str, exit_code: Option<i64>) -> Option<Option<i64>> {
     #[cfg(unix)]
-    let refused_on_mac = exit_code == Some(mac_service::REFUSED_EXIT) && matches!(guard(&asks.runs).get(run), Some(Ask { way: Way::Mac(call), .. }) if !call.approved());
+    let refused_on_mac = exit_code == Some(mac_service::REFUSED_EXIT) && matches!(guard(&asks.runs).get(run), Some(Ask { way: Way::Mac(call, _), .. }) if !call.approved());
     #[cfg(not(unix))]
     let refused_on_mac = false;
     close(asks, run);
@@ -270,7 +331,7 @@ fn close(asks: &Asks, run: &str) {
         #[cfg(target_os = "linux")]
         Way::Password(channel) => channel.close(),
         #[cfg(unix)]
-        Way::Mac(call) => call.close(),
+        Way::Mac(call, _) => call.close(),
         #[cfg(not(unix))]
         Way::Never(never) => match never {},
     }
@@ -301,9 +362,17 @@ pub(super) fn decorate(fleet: &Fleet, headers: &HeaderMap, run_id: &str, run: &m
             None => {}
         },
         #[cfg(unix)]
-        Way::Mac(call) if !call.approved() => run["waitingMac"] = json!(true),
+        Way::Mac(call, None) if !call.approved() => run["waitingMac"] = json!(true),
         #[cfg(unix)]
-        Way::Mac(_) => {}
+        Way::Mac(call, Some(phone)) if !call.approved() => match call.offer().filter(|_| mine) {
+            Some((nonce, left)) => {
+                let ids: Vec<&str> = phone.passkeys.iter().map(|k| k.credential_id.as_str()).collect();
+                run["confirm"] = json!({ "nonce": nonce, "command": phone.command, "cwd": phone.cwd, "credentialIds": ids, "expiresInMs": left.as_millis() as u64 });
+            }
+            None => run["waitingPhone"] = json!(true),
+        },
+        #[cfg(unix)]
+        Way::Mac(..) => {}
         #[cfg(not(unix))]
         Way::Never(never) => match *never {},
     }
@@ -372,6 +441,43 @@ pub(super) fn answer(app: &Arc<App>, fleet: &Arc<Fleet>, ctx: &Ctx, headers: &He
     {
         let _ = (fleet, session, run, key);
         gone()
+    }
+}
+
+/// `POST …/command-runs/:runId/confirm`: the signature of the phone over the
+/// command it showed, or its no. The window that pressed Run only, and never an
+/// agent. Every refusal is a 403 and starts nothing.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn confirm(app: &Arc<App>, fleet: &Arc<Fleet>, ctx: &Ctx, headers: &HeaderMap, body: &[u8], session: &str, run: &str) -> (u16, Value) {
+    if !Person::new(app, ctx).by_interface(headers) {
+        return (403, Person::only_body("Confirming a command as administrator"));
+    }
+    let not_waiting = || refusal(403, "not_waiting", "This command is not waiting for a confirmation");
+    #[cfg(unix)]
+    {
+        let asked: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
+        let field = |name: &str| asked[name].as_str().unwrap_or_default();
+        let key = headers.get(KEY_HEADER).and_then(|v| v.to_str().ok()).unwrap_or_default();
+        let asks = guard(&fleet.host.asks.runs);
+        let Some(Ask { way: Way::Mac(call, Some(phone)), .. }) = asks.get(run).filter(|a| a.session == session && same_key(key, &a.key)) else { return not_waiting() };
+        if asked["cancel"] == true {
+            call.refuse();
+            return (200, json!({ "ok": true }));
+        }
+        let assertion = Assertion { credential_id: field("credentialId"), authenticator_data: field("authenticatorData"), client_data: field("clientDataJSON"), signature: field("signature") };
+        let texts = [assertion.credential_id, assertion.authenticator_data, assertion.client_data, assertion.signature];
+        let nonce = field("nonce");
+        match call.confirm(nonce, &texts, || assertion_is_signed(&phone.passkeys, &assertion, &admin_challenge(nonce, phone))) {
+            Ok(true) => (200, json!({ "ok": true })),
+            Ok(false) => refusal(403, "signature_refused", "The signature does not confirm this command"),
+            Err(mac_service::Stale::Used) => refusal(403, "signature_used", "This confirmation was already given"),
+            Err(mac_service::Stale::Expired) => refusal(403, "signature_expired", "The confirmation arrived too late"),
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (fleet, body, session, run);
+        not_waiting()
     }
 }
 

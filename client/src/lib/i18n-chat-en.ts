@@ -359,6 +359,18 @@ const CHAT_EN: Dict = {
   'pass.insecure': 'Entering the password needs an encrypted connection',
   'pass.unsigned': 'Sending the password from this device needs your confirmation',
   'pass.runUnsigned': 'Running this command needs your confirmation: it did not start',
+  'run.waitingPhone': 'Waiting for your confirmation',
+  'confirm.title': 'Confirm from here: it runs on the Mac as administrator',
+  'confirm.folder': 'in folder {folder}',
+  'confirm.faceId': 'Confirm with Face ID',
+  'confirm.passkey': 'Confirm with passkey',
+  'confirm.cancel': 'Cancel',
+  'confirm.once': 'Good for this command, once, for 60 seconds',
+  'confirm.unshowable': 'This command cannot be confirmed from here: open it in the terminal',
+  'confirm.notSigned': 'Not confirmed: nothing ran',
+  'confirm.expired': 'Too late: nothing ran. Press Run again',
+  'confirm.used': 'This confirmation is no longer waiting',
+  'confirm.failed': 'The confirmation was refused: nothing ran',
   ...VIEWS_EN,
 };
 

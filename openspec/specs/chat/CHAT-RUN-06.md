@@ -43,8 +43,7 @@ Con il servizio di `services/admin-mac` installato, un comando che nomina `sudo`
 SHALL aspettare «la tua conferma sul Mac»: una finestra mostra il comando
 esatto, chiede Touch ID (o la password nella finestra di macOS) e il servizio,
 come root, esegue quel comando intero, una volta sola. Topics non chiede, non
-riceve e non trasporta la password. Rifiutata: «Annullato». Dal telefono con
-Face ID: non ancora scritto.
+riceve e non trasporta la password. Rifiutata: «Annullato».
 
 - Con una chiave della persona registrata l'Esegui stesso
   (`POST /api/sessions/:key/command-runs`) di un comando che nomina `sudo` SHALL
@@ -69,7 +68,37 @@ Face ID: non ancora scritto.
   comando, o chiude subito la finestra se la domanda è ancora sullo schermo, e
   passa alla richiesta dopo.
 
+#### Mac: conferma dal telefono con la passkey
+
+Un Esegui premuto lontano dal Mac (richiesta non dal computer del server) da
+un'app che sa firmare con una passkey (la PWA; non la app desktop), per un sito
+che ha una passkey registrata, non apre nessuna finestra. Il blocco SHALL
+mostrare il comando intero, la cartella, «Conferma con Face ID» (altrove
+«Conferma con la passkey») e «Annulla», con l'intestazione «Aspetta la tua
+conferma». Solo nella finestra che ha premuto Esegui. Negli altri casi resta la
+finestra del Mac.
+
+- L'Esegui non chiede una firma a parte: la conferma è la firma.
+- La firma copre `topics-admin-run`, la versione, un numero scelto dal servizio
+  per quella sola richiesta, la cartella e il comando al carattere. Vale 60
+  secondi e una volta.
+- La verifica SHALL farla il servizio del Mac, con le passkey che legge dal
+  file di root `person-passkeys`: firma, sito, presenza e verifica della
+  persona. Il server la controlla anche lui, per rispondere subito.
+- Ogni conferma non accettata (comando o cartella diversi di un carattere,
+  un'altra passkey, senza verifica della persona, scaduta, già usata, un'altra
+  finestra, un agente, un ospite) è un 403 e non parte niente.
+- Il testo segue le regole della finestra: ciò che la finestra non mostrerebbe
+  è rifiutato con la riga che rimanda al Terminale.
+- Scaduta o annullata, il blocco lo dice e non parte niente.
+
 #### Limiti dichiarati
+
+Il foglio di Face ID non mostra il comando: lo mostra la pagina, che il telefono
+riceve dal server. Un server i cui file fossero stati sostituiti potrebbe
+mostrare un testo e farne firmare un altro; un server solo ingannato da
+richieste false no, perché senza la firma il servizio non esegue. Mentre
+aspetta il telefono il servizio non serve altre richieste.
 
 Il codice che la persona esegue con quel clic (uno script chiamato dal comando)
 può chiamare `sudo` lui: il campo mostra la riga di quel `sudo`. Sul Mac il
@@ -91,6 +120,12 @@ può far comparire la finestra, non confermarla. `ssh`, `gpg` e le cartelle prot
 - **GIVEN** un'esecuzione che aspetta
 - **THEN** un ospite è rifiutato con 403 e un'altra finestra non ha il campo
 
+#### Scenario: dal telefono
+- **GIVEN** una passkey registrata e un blocco `sudo …`, dalla PWA fuori casa
+- **WHEN** la persona preme Esegui e conferma con Face ID
+- **THEN** il comando mostrato gira sul Mac senza finestre
+
 Prove: `server-rs/tests/askpass.rs`, `server-rs/tests/admin_mac.rs`,
-`server-rs/tests/admin_mac_service.rs` (CI; serve `swiftc`) e
-`scripts/e2e-command-password.ts` (a mano, Linux, `sudo` vero).
+`server-rs/tests/admin_mac_service.rs` (CI; serve `swiftc`),
+`scripts/e2e-command-password.ts` (a mano, Linux, `sudo` vero) e
+`scripts/e2e-command-confirm.ts` (a mano, serve `swiftc`).

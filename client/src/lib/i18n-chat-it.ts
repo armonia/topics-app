@@ -380,6 +380,18 @@ const CHAT_IT: Dict = {
   'pass.insecure': 'Per inserire la password serve una connessione cifrata',
   'pass.unsigned': 'Serve la tua conferma per inviare la password da questo dispositivo',
   'pass.runUnsigned': 'Serve la tua conferma per eseguire questo comando: non è partito',
+  'run.waitingPhone': 'Aspetta la tua conferma',
+  'confirm.title': 'Conferma da qui: il comando gira sul Mac come amministratore',
+  'confirm.folder': 'nella cartella {folder}',
+  'confirm.faceId': 'Conferma con Face ID',
+  'confirm.passkey': 'Conferma con la passkey',
+  'confirm.cancel': 'Annulla',
+  'confirm.once': 'Vale per questo comando, una volta, per 60 secondi',
+  'confirm.unshowable': 'Questo comando non si conferma da qui: aprilo nel terminale',
+  'confirm.notSigned': 'Non confermato: non è partito niente',
+  'confirm.expired': 'Troppo tardi: non è partito niente. Premi di nuovo Esegui',
+  'confirm.used': 'Questa conferma non è più attesa',
+  'confirm.failed': 'Conferma rifiutata: non è partito niente',
   ...VIEWS_IT,
 };
 

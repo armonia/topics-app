@@ -2,7 +2,7 @@
 // the real flow of `request.swift` and the real check of `caller.swift`, with a
 // stand-in for the window and nothing run as root. Never installed.
 //
-//   bench serve <socket> <requirement | any> <window log>
+//   bench serve <socket> <requirement | any> <window log> <passkeys file> <seconds>
 //   bench call  <socket> <cwd> <command>     speaks as the server would
 //   bench window <window log>                the stand-in window of `serve`
 //   bench environment <uid>                  what a command of that person runs with
@@ -31,7 +31,7 @@ private func open(_ path: String, serving: Bool) -> Int32 {
     return fd
 }
 
-private func serve(socket path: String, requirement: String, log: String) -> Never {
+private func serve(socket path: String, requirement: String, log: String, rules: PhoneRules) -> Never {
     signal(SIGPIPE, SIG_IGN)
     let listener = open(path, serving: true)
     while true {
@@ -45,7 +45,8 @@ private func serve(socket path: String, requirement: String, log: String) -> Nev
                 window.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
                 window.arguments = ["window", log]
                 return windowApproves(window, shown: shown, client: client)
-            })
+            },
+            rules: rules)
         if let request = request {
             send(client, "O", Array("ran:\(request.command)".utf8))
             send(client, "X", Array("0".utf8))
@@ -79,7 +80,7 @@ private func call(socket path: String, cwd: String, command: String) -> Never {
         guard let data = length == 0 ? [] : readAll(fd, length) else { break }
         let type = Character(UnicodeScalar(header[0]))
         if type == "C" {
-            _ = writeAll(fd, data + Array(cwd.utf8) + [0] + Array(command.utf8) + [0])
+            _ = writeAll(fd, data + Array("window\0\(cwd)\0\(command)\0".utf8))
         } else {
             print("\(type) \(String(decoding: data, as: UTF8.self))")
         }
@@ -92,7 +93,10 @@ enum Bench {
     static func main() {
         let arguments = Array(CommandLine.arguments.dropFirst())
         switch (arguments.first, arguments.count) {
-        case ("serve", 4): serve(socket: arguments[1], requirement: arguments[2], log: arguments[3])
+        case ("serve", 6):
+            // The file of the tests is the test's own, not root's.
+            let rules = PhoneRules(passkeys: { readPasskeys(arguments[4], owner: getuid()) }, seconds: Double(arguments[5]) ?? phoneSeconds)
+            serve(socket: arguments[1], requirement: arguments[2], log: arguments[3], rules: rules)
         case ("window", 2): window(log: arguments[1])
         case ("environment", 2):
             for line in commandEnvironment(uid: uid_t(arguments[1]) ?? 0) ?? [] { print(line) }

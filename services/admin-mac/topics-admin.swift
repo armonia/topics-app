@@ -8,9 +8,11 @@
 // runs as the user) can rewrite stands between the window and the command. What
 // is shown is what runs, one confirmation per run. Only the Topics server can
 // ask for a window: its code signature is the one `install.sh` wrote down.
+// From a phone there is no window: the signature of a registered passkey over
+// that command takes its place, and it is verified here.
 //
 // The connection and its wire are in `request.swift`, the check of who calls in
-// `caller.swift`.
+// `caller.swift`, the passkeys in `passkey.swift`.
 
 import Foundation
 import LocalAuthentication
@@ -69,7 +71,11 @@ func handle(_ client: Int32, requirement: String) {
     var console = stat()
     // Only the person sitting at the Mac, never another account.
     guard getpeereid(client, &uid, &gid) == 0, stat("/dev/console", &console) == 0, uid == console.st_uid, uid != 0,
-          let request = approvedRequest(client, identify: { callerIdentity($0, requirement: requirement) }, approve: { personApproves(shown: $0, uid: uid, client: client) })
+          let request = approvedRequest(
+              client,
+              identify: { callerIdentity($0, requirement: requirement) },
+              approve: { personApproves(shown: $0, uid: uid, client: client) },
+              rules: PhoneRules(passkeys: { readPasskeys(passkeysFile, owner: 0) }))
     else { return }
     let (command, cwd) = (request.command, request.cwd)
 

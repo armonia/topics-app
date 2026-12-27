@@ -11,6 +11,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
+#[path = "support/fake_passkey.rs"]
+mod fake_passkey;
+use fake_passkey::{admin_challenge, Assertion, FakePasskey, VERIFIED};
+
 struct Service {
     child: Child,
     dir: PathBuf,
@@ -34,6 +38,11 @@ fn output_of(command: &mut Command) -> String {
 /// `pinned`: serve only the bench's own program, as the installed service
 /// serves only the server. Otherwise serve whoever connects.
 fn start(name: &str, pinned: bool) -> Option<Service> {
+    start_for(name, pinned, 60)
+}
+
+/// `seconds`: how long a confirmation from a phone is waited for.
+fn start_for(name: &str, pinned: bool, seconds: u32) -> Option<Service> {
     let mac = cfg!(target_os = "macos");
     let compiler: &[&str] = if mac { &["xcrun", "swiftc"] } else { &["swiftc"] };
     if !mac && Command::new("swiftc").arg("--version").output().is_err() {
@@ -45,7 +54,7 @@ fn start(name: &str, pinned: bool) -> Option<Service> {
     let dir = dir.canonicalize().unwrap();
     let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("../services/admin-mac");
     let program = dir.join("bench");
-    output_of(Command::new(compiler[0]).args(&compiler[1..]).arg("-parse-as-library").args(["request.swift", "caller.swift", "bench.swift"].map(|f| sources.join(f))).arg("-o").arg(&program));
+    output_of(Command::new(compiler[0]).args(&compiler[1..]).arg("-parse-as-library").args(["request.swift", "passkey.swift", "caller.swift", "bench.swift"].map(|f| sources.join(f))).arg("-o").arg(&program));
     let requirement = match (pinned, mac) {
         (false, _) => "any".to_string(),
         (true, false) => program.to_string_lossy().into_owned(),
@@ -55,7 +64,7 @@ fn start(name: &str, pinned: bool) -> Option<Service> {
             shown.lines().find_map(|l| l.split_once("designated => ")).expect("a designated requirement").1.to_string()
         }
     };
-    let child = Command::new(&program).arg("serve").arg(dir.join("s")).arg(requirement).arg(dir.join("windows")).spawn().unwrap();
+    let child = Command::new(&program).arg("serve").arg(dir.join("s")).arg(requirement).arg(dir.join("windows")).arg(dir.join("passkeys")).arg(seconds.to_string()).spawn().unwrap();
     let service = Service { child, dir, program };
     let deadline = Instant::now() + Duration::from_secs(10);
     while !service.dir.join("s").exists() {
@@ -90,7 +99,7 @@ impl Service {
 fn the_service_builds() {
     let program = std::env::temp_dir().join(format!("adm-build-{}", std::process::id()));
     let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("../services/admin-mac");
-    output_of(Command::new("xcrun").args(["swiftc", "-parse-as-library"]).args(["request.swift", "caller.swift", "topics-admin.swift"].map(|f| sources.join(f))).arg("-o").arg(&program));
+    output_of(Command::new("xcrun").args(["swiftc", "-parse-as-library"]).args(["request.swift", "passkey.swift", "caller.swift", "topics-admin.swift"].map(|f| sources.join(f))).arg("-o").arg(&program));
     let _ = std::fs::remove_file(program);
 }
 
@@ -117,7 +126,7 @@ fn only_the_server_gets_a_window() {
 fn a_request_written_without_the_challenge_opens_nothing() {
     let Some(service) = start("challenge", false) else { return };
     let mut caller = service.connect();
-    caller.write_all(b"0123456789abcdef/tmp\0id\0").unwrap();
+    caller.write_all(b"0123456789abcdefwindow\0/tmp\0id\0").unwrap();
     let mut answer = Vec::new();
     let _ = caller.read_to_end(&mut answer);
     assert!(service.windows().is_empty(), "{:?}", service.windows());
@@ -180,7 +189,7 @@ fn a_server_that_hangs_up_takes_the_window_off_the_screen() {
     let mut server = service.connect();
     let mut challenge = [0u8; 21];
     server.read_exact(&mut challenge).unwrap();
-    server.write_all(&[&challenge[5..], b"/tmp\0echo left open\0"].concat()).unwrap();
+    server.write_all(&[&challenge[5..], b"window\0/tmp\0echo left open\0"].concat()).unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
     while service.windows().is_empty() {
         assert!(Instant::now() < deadline, "no window opened");
@@ -208,4 +217,112 @@ fn the_command_runs_with_the_home_of_the_person() {
     };
     let shown = output_of(Command::new(&service.program).env("HOME", "/nowhere").args(["environment", &uid.to_string()]));
     assert_eq!(shown, format!("PATH=/usr/bin:/bin:/usr/sbin:/sbin\nHOME={home}\n"));
+}
+
+const ORIGIN: &str = "https://mac.example";
+
+fn frame(stream: &mut UnixStream) -> Option<(char, Vec<u8>)> {
+    let mut header = [0u8; 5];
+    stream.read_exact(&mut header).ok()?;
+    let mut data = vec![0; u32::from_be_bytes(header[1..].try_into().unwrap()) as usize];
+    stream.read_exact(&mut data).ok()?;
+    Some((header[0] as char, data))
+}
+
+/// One confirmation from a phone, spoken to the service as a server would, even
+/// a deceived one: `sign` gets the nonce the service chose. The frames that came
+/// after it, `type text` each.
+fn from_phone(service: &Service, cwd: &str, command: &str, sign: impl FnOnce(&str) -> Option<Assertion>) -> (String, String) {
+    let mut server = service.connect();
+    let (kind, challenge) = frame(&mut server).unwrap();
+    assert_eq!(kind, 'C');
+    server.write_all(&[&challenge[..], format!("phone\0{cwd}\0{command}\0").as_bytes()].concat()).unwrap();
+    let mut said = String::new();
+    let mut nonce = String::new();
+    while let Some((kind, data)) = frame(&mut server) {
+        if kind == 'N' {
+            nonce = data.iter().map(|b| format!("{b:02x}")).collect();
+            break;
+        }
+        said += &format!("{kind} {}\n", String::from_utf8_lossy(&data));
+    }
+    if !nonce.is_empty() {
+        if let Some(a) = sign(&nonce) {
+            let texts = format!("{}\0{}\0{}\0{}\0", a.credential_id, a.authenticator_data, a.client_data, a.signature);
+            // Too late is a closed connection.
+            let _ = server.write_all(texts.as_bytes());
+        }
+    }
+    while let Some((kind, data)) = frame(&mut server) {
+        said += &format!("{kind} {}\n", String::from_utf8_lossy(&data));
+    }
+    (nonce, said)
+}
+
+fn ran(said: &str) -> bool {
+    said.contains("A \n") || said.contains("ran:")
+}
+
+/// The service checks the signature itself, against the passkeys it reads from
+/// its own file: a server that says "the person confirmed" runs nothing.
+#[test]
+fn a_phone_signature_is_verified_by_the_service_itself() {
+    let Some(service) = start("phone", false) else { return };
+    let phone = FakePasskey::new(7, "mac.example");
+    std::fs::write(service.dir.join("passkeys"), phone.entry() + "\n").unwrap();
+    let signed = |nonce: &str, cwd: &str, command: &str| phone.sign(&admin_challenge(nonce, cwd, command), ORIGIN, VERIFIED);
+
+    let mut good = None;
+    let (first, said) = from_phone(&service, "/tmp", "id -u", |nonce| {
+        good = Some(signed(nonce, "/tmp", "id -u"));
+        good.clone()
+    });
+    assert!(said.contains("A \n") && said.contains("O ran:id -u") && said.contains("X 0"), "{said}");
+
+    // The same signature again: the service asked another nonce.
+    let (second, said) = from_phone(&service, "/tmp", "id -u", |_| good.clone());
+    assert_ne!(first, second, "a nonce was given twice");
+    assert!(!ran(&said) && said.contains("R \n"), "used twice: {said}");
+
+    for (why, sign) in [
+        ("another command", Box::new(|n: &str| signed(n, "/tmp", "id -g")) as Box<dyn Fn(&str) -> Assertion + '_>),
+        ("another folder", Box::new(|n: &str| signed(n, "/var", "id -u"))),
+        ("another passkey", Box::new(|n: &str| FakePasskey::new(9, "mac.example").sign(&admin_challenge(n, "/tmp", "id -u"), ORIGIN, VERIFIED))),
+        ("no user verification", Box::new(|n: &str| phone.sign(&admin_challenge(n, "/tmp", "id -u"), ORIGIN, 0x01))),
+        ("another origin", Box::new(|n: &str| phone.sign(&admin_challenge(n, "/tmp", "id -u"), "https://evil.example", VERIFIED))),
+        ("a signature of something else", Box::new(|n: &str| {
+            let mut a = signed(n, "/tmp", "id -u");
+            a.signature = signed(n, "/tmp", "id -g").signature;
+            a
+        })),
+    ] {
+        let (_, said) = from_phone(&service, "/tmp", "id -u", |n| Some(sign(n)));
+        assert!(!ran(&said) && said.contains("R \n"), "{why}: {said}");
+    }
+    assert!(service.windows().is_empty(), "a window was opened for a phone: {:?}", service.windows());
+
+    // The rules of the window hold: what it could not show is not signed for.
+    let (nonce, said) = from_phone(&service, "/tmp", "echo a\tid", |_| None);
+    assert!(nonce.is_empty() && said.contains("cannot show all of this command") && !ran(&said), "{said}");
+
+    // A file anybody can write says nothing about who the person is.
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(service.dir.join("passkeys"), std::fs::Permissions::from_mode(0o666)).unwrap();
+    let (_, said) = from_phone(&service, "/tmp", "id -u", |n| Some(signed(n, "/tmp", "id -u")));
+    assert!(!ran(&said), "an open file was trusted: {said}");
+    std::fs::remove_file(service.dir.join("passkeys")).unwrap();
+    let (_, said) = from_phone(&service, "/tmp", "id -u", |n| Some(signed(n, "/tmp", "id -u")));
+    assert!(!ran(&said), "with no passkey at all: {said}");
+}
+
+#[test]
+fn a_late_signature_runs_nothing() {
+    let Some(service) = start_for("late", false, 1) else { return };
+    let phone = FakePasskey::new(7, "mac.example");
+    std::fs::write(service.dir.join("passkeys"), phone.entry() + "\n").unwrap();
+    let (_, said) = from_phone(&service, "/tmp", "id", |nonce| {
+        std::thread::sleep(Duration::from_millis(2000));
+        Some(phone.sign(&admin_challenge(nonce, "/tmp", "id"), ORIGIN, VERIFIED))
+    });
+    assert!(!ran(&said) && said.contains("R \n") && said.contains("Not confirmed"), "{said}");
 }

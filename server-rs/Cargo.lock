@@ -4048,6 +4048,7 @@ dependencies = [
  "topics-server-voice-call",
  "topics-server-worktrees",
  "tower",
+ "url",
 ]
 
 [[package]]
@@ -4650,6 +4651,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "libc",
+ "p256",
  "regex",
  "rustls",
  "rustls-pki-types",

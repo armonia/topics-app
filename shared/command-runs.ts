@@ -19,6 +19,17 @@ export interface PasswordPrompt {
   phase: "asking" | "checking";
 }
 
+/** What the passkey of a phone is asked to sign (CHAT-RUN-06). */
+export interface AdminConfirm {
+  /** Chosen by the Mac service for this one request. */
+  nonce: string;
+  command: string;
+  cwd: string;
+  /** The person's passkeys registered for this site. */
+  credentialIds: string[];
+  expiresInMs: number;
+}
+
 /** `output` is null while it runs: then it is read from the registry's cursor (`GET /api/scripts/:id/output`). */
 export interface CommandRun {
   runId: string;
@@ -37,6 +48,10 @@ export interface CommandRun {
   waitingPassword?: true;
   /** It waits for the person to confirm on the server's Mac. */
   waitingMac?: true;
+  /** The confirmation, only in the answer to the window of the phone that pressed Run. */
+  confirm?: AdminConfirm;
+  /** It waits for that window. */
+  waitingPhone?: true;
   /** It failed asking for administrator rights this server cannot offer: the terminal is the way. */
   passwordUnavailable?: true;
 }
