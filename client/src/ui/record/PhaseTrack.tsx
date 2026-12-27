@@ -55,7 +55,7 @@ export function PhaseTrack({ label, phases, copy, onOpenStep, phone, bare, trail
                     type="button"
                     onClick={() => onOpenStep(p.step!)}
                     aria-label={`${p.label}, ${stateWord[p.state]}`}
-                    className="-m-1.5 shrink-0 rounded-full p-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                    className="-m-1.5 shrink-0 rounded-full p-1.5"
                   >
                     {dot}
                   </button>
@@ -120,7 +120,7 @@ export function PhaseTrack({ label, phases, copy, onOpenStep, phone, bare, trail
                   type="button"
                   onClick={() => onOpenStep(step)}
                   data-tip={p.label}
-                  className="-m-1 flex w-[calc(100%+0.5rem)] flex-col items-start gap-1.5 rounded-md p-1 text-left hover:bg-black/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 dark:hover:bg-white/[0.06]"
+                  className="-m-1 flex w-[calc(100%+0.5rem)] flex-col items-start gap-1.5 rounded-md p-1 text-left hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
                 >
                   {marker}
                 </button>

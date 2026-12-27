@@ -76,7 +76,7 @@ export function AutomationItemRow({ item, open, now, clock, ran, brake, actions,
         <RowButton
           data-automation-head aria-expanded={open} aria-keyshortcuts="p" onClick={onToggle}
           onKeyDown={(e) => { if (e.key === 'p' && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); onToggle(); } }}
-          className="grid min-h-13 min-w-0 flex-1 hover:bg-transparent! grid-cols-[auto_minmax(0,1fr)_150px_140px_88px] items-center gap-x-3 py-2 pl-3 text-compact focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60 @max-3xl:grid-cols-[auto_minmax(0,1fr)_auto]"
+          className="grid min-h-13 min-w-0 flex-1 hover:bg-transparent! grid-cols-[auto_minmax(0,1fr)_150px_140px_88px] items-center gap-x-3 py-2 pl-3 text-compact @max-3xl:grid-cols-[auto_minmax(0,1fr)_auto]"
         >
           <Lead size={16} className={tone} aria-hidden="true" />
           <span className="min-w-0">

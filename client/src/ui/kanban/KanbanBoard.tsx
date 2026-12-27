@@ -5,7 +5,7 @@ import type { UiCopy } from '../copy/types';
 import { MenuButton } from '../primitives/Menu';
 import { useMeasuredRef } from '../primitives/scrollEdges';
 import { PAGE_GUTTER } from '../shell/layout';
-import { FOCUS_RING, pressable } from '../shell/pressable';
+import { pressable } from '../shell/pressable';
 import { TONE_CHIP } from '../tone';
 import type { KanbanCardModel, KanbanColumnModel, TagModel } from './model';
 import { FlowLabel, StageIcon, StoppedTag, Tag, WorkerBadge } from './parts';
@@ -54,7 +54,6 @@ export function KanbanCard({ card, copy, canDrag, dragging, onOpen, onMove, onDr
         'group relative cursor-pointer rounded-lg border bg-surface px-3 py-2.5 text-left transition-[background-color,border-color,opacity]',
         card.blocked ? 'border-rose-500/40' : card.stuck ? 'border-amber-500/45' : 'border-app-border',
         'hover:border-app-border-light hover:bg-black/[0.02] dark:hover:bg-white/[0.04]',
-        FOCUS_RING,
         dragging && 'opacity-40',
       )}
     >
@@ -128,7 +127,7 @@ function FoldedColumn({ column, copy, phone, over, dropProps, onUnfold }: {
         onClick={onUnfold}
         aria-label={copy.kanban.board.open(column.label, column.cards.length)}
         data-tip={copy.kanban.board.open(column.label, column.cards.length)}
-        className={clsx('flex h-full w-full flex-col items-center gap-2 rounded-xl py-3 text-app-text-secondary transition-colors hover:bg-app-hover hover:text-app-text', FOCUS_RING)}
+        className={clsx('flex h-full w-full flex-col items-center gap-2 rounded-xl py-3 text-app-text-secondary transition-colors hover:bg-app-hover hover:text-app-text')}
       >
         <StageIcon glyph={column.glyph} />
         <span className="text-compact tabular-nums text-app-text-tertiary">{column.cards.length}</span>
@@ -209,7 +208,7 @@ export function KanbanBoard({ columns, copy, phone, onOpen, onMove, onUnfold }: 
             type="button"
             onClick={() => bring(hidden.id)}
             data-kanban-more=""
-            className={clsx('inline-flex h-7 items-center gap-1.5 rounded-md border border-app-border bg-surface px-2.5 text-compact font-medium text-app-text transition-colors hover:bg-app-hover', FOCUS_RING)}
+            className={clsx('inline-flex h-7 items-center gap-1.5 rounded-md border border-app-border bg-surface px-2.5 text-compact font-medium text-app-text transition-colors hover:bg-app-hover')}
           >
             <span className="whitespace-nowrap">{k.board.more(hidden.label, hidden.n)}</span>
             <ArrowRight size={13} aria-hidden="true" />

@@ -434,11 +434,11 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
           </div>
         )}
         {!canCreate ? null : adding ? (
-          <div className="rounded-md border border-app-border bg-black/5 dark:bg-white/5 p-2">
+          <div className="focus-box rounded-md border border-app-border bg-black/5 dark:bg-white/5 p-2">
             <textarea
               autoFocus value={text} onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } if (e.key === 'Escape') { clearText(); setAdding(false); } }}
-              className="w-full resize-none bg-transparent text-body-lg leading-5 text-app-text outline-none" rows={2} placeholder={tr('board.column.newTaskPlaceholder')}
+              className="w-full resize-none bg-transparent text-body-lg leading-5 text-app-text" rows={2} placeholder={tr('board.column.newTaskPlaceholder')}
             />
             <div className="mt-1 flex justify-end gap-1">
               <button onClick={() => { clearText(); setAdding(false); }} className="rounded px-2 py-0.5 text-compact leading-4 text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/10">{tr('board.column.cancel')}</button>
@@ -2138,7 +2138,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
               onChange={(e) => setFreeText(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter' && freeText.trim()) { e.preventDefault(); steer(freeText); } }}
               placeholder={tr('board.card.steerPlaceholder')}
-              className="min-w-0 flex-1 rounded-md bg-black/30 px-2.5 py-1.5 text-compact leading-4 text-app-text outline-none placeholder:text-app-placeholder coarse:min-h-11"
+              className="min-w-0 flex-1 rounded-md bg-black/30 px-2.5 py-1.5 text-compact leading-4 text-app-text placeholder:text-app-placeholder coarse:min-h-11"
             />
             <button
               disabled={busy || !freeText.trim()} onClick={() => steer(freeText)}
@@ -2221,7 +2221,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
               // «Rimanda indietro» ma «Rimandalo avanti», e un placeholder che
               // nomina un bottone inesistente e' peggio di uno generico.
               placeholder={tr('board.card.commentPlaceholder')}
-              className="min-w-0 flex-1 rounded-md bg-black/30 px-2.5 py-1.5 text-compact leading-4 text-app-text outline-none placeholder:text-app-placeholder coarse:min-h-11"
+              className="min-w-0 flex-1 rounded-md bg-black/30 px-2.5 py-1.5 text-compact leading-4 text-app-text placeholder:text-app-placeholder coarse:min-h-11"
             />
             {/* L'INVIO SI VEDE. È la stessa azione del primo bottone qui sopra,
                 con dentro la frase appena scritta: stessa icona, e il tooltip

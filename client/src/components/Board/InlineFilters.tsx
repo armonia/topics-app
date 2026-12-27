@@ -1,7 +1,7 @@
 import { X } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import type { BoardTask } from '../../lib/board';
-import { filterFocusRingClass, TOOLBAR_CONTROL_H, TOOLBAR_ICON_W, type BoardFilters } from './constants';
+import { TOOLBAR_CONTROL_H, TOOLBAR_ICON_W, type BoardFilters } from './constants';
 import { runInitiatorName } from './taskFilter';
 import { FilterTokenField } from './FilterTokenField';
 import { ProjectFilterPicker } from './ProjectFilterPicker';
@@ -72,7 +72,7 @@ export function InlineFilters({ filters, onFiltersChange, tasks, mode }: FilterP
           // 16px target, the smallest on the row. Same inset ring as the
           // shells: being the smallest target, it is also the one the global
           // offset outline overflows worst.
-          className={`grid ${TOOLBAR_CONTROL_H} ${TOOLBAR_ICON_W} shrink-0 place-items-center rounded ${filterFocusRingClass} text-app-text-muted hover:bg-black/5 dark:hover:bg-white/10 hover:text-app-text`}
+          className={`grid ${TOOLBAR_CONTROL_H} ${TOOLBAR_ICON_W} shrink-0 place-items-center rounded text-app-text-muted hover:bg-black/5 dark:hover:bg-white/10 hover:text-app-text`}
         >
           <X className="h-3 w-3" />
         </button>

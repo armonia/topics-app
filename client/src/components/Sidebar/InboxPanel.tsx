@@ -563,7 +563,7 @@ function FinishedRow({ item, first, onOpen, onMarkSeen }: { item: InboxItem; fir
           data-subject={item.subject}
           tabIndex={first ? 0 : -1}
           onClick={() => { if (dx === 0) onOpen(item); }}
-          className={`flex-1 min-w-0 flex items-center gap-2.5 text-left outline-none ${isMobile ? 'min-h-11 pl-3.5 pr-1' : 'min-h-7.5 pl-3 pr-1'}`}
+          className={`flex-1 min-w-0 flex items-center gap-2.5 text-left ${isMobile ? 'min-h-11 pl-3.5 pr-1' : 'min-h-7.5 pl-3 pr-1'}`}
         >
           <Icon size={isMobile ? 16 : 15} className={`flex-shrink-0 ${tint}`} aria-hidden="true" />
           <span className={`min-w-0 flex-1 ${isMobile ? 'block' : 'flex items-baseline gap-1.5'}`}>
@@ -646,7 +646,7 @@ function QuietLine({ working, outside, hubDown, downSince, onClose }: {
                   data-inbox-row=""
                   tabIndex={-1}
                   onClick={() => openSubject(q)}
-                  className={`w-full flex items-center gap-2 pl-5 pr-3 ${isTouch ? 'min-h-11' : 'min-h-8'} text-left hover:bg-app-hover focus-visible:bg-app-hover outline-none transition-colors`}
+                  className={`w-full flex items-center gap-2 pl-5 pr-3 ${isTouch ? 'min-h-11' : 'min-h-8'} text-left hover:bg-app-hover focus-visible:bg-app-hover transition-colors`}
                   data-testid="inbox-quiet-row"
                   data-loader-state={q.pending ? 'pending' : 'working'}
                 >
@@ -675,7 +675,7 @@ function QuietLine({ working, outside, hubDown, downSince, onClose }: {
                 data-inbox-row=""
                 tabIndex={-1}
                 onClick={openOutside}
-                className={`w-full flex items-center gap-2 pl-5 pr-3 ${isTouch ? 'min-h-11' : 'min-h-8'} text-left hover:bg-app-hover focus-visible:bg-app-hover outline-none transition-colors`}
+                className={`w-full flex items-center gap-2 pl-5 pr-3 ${isTouch ? 'min-h-11' : 'min-h-8'} text-left hover:bg-app-hover focus-visible:bg-app-hover transition-colors`}
                 data-testid="inbox-quiet-outside"
                 data-count={outside}
               >
@@ -694,7 +694,7 @@ function QuietLine({ working, outside, hubDown, downSince, onClose }: {
         disabled={!busy}
         onClick={() => setOpen((v) => !v)}
         aria-expanded={busy ? open : undefined}
-        className={`w-full flex items-center gap-2 ${isTouch ? 'min-h-11 px-3.5 text-prose' : 'min-h-8.5 px-3 text-compact'} text-left text-app-text-secondary enabled:hover:bg-app-hover focus-visible:bg-app-hover outline-none transition-colors disabled:cursor-default`}
+        className={`w-full flex items-center gap-2 ${isTouch ? 'min-h-11 px-3.5 text-prose' : 'min-h-8.5 px-3 text-compact'} text-left text-app-text-secondary enabled:hover:bg-app-hover focus-visible:bg-app-hover transition-colors disabled:cursor-default`}
       >
         <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${busy ? STATUS_DOT.ok : 'bg-app-text-muted'}`} aria-hidden="true" />
         <span className="flex-1 truncate tabular-nums">{busy ? tr('inbox.quiet.working', { n: total }) : tr('bell.footer.idle')}</span>

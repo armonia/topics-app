@@ -132,7 +132,7 @@ export function SidebarUpdateBanner({
         <button
           type="button"
           onClick={onDismiss}
-          className="tap-expand -m-1 flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-md text-app-text-muted hover:bg-app-hover hover:text-app-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+          className="tap-expand -m-1 flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-md text-app-text-muted hover:bg-app-hover hover:text-app-text"
           aria-label={tr('banner.dismiss')}
           title={tr('banner.dismiss')}
           data-testid="update-banner-dismiss"

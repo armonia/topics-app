@@ -10,7 +10,7 @@ import type { UiCopy } from '../copy/types';
 import { NAV_ICON } from '../icons';
 import { Count } from '../primitives/Chip';
 import { Menu } from '../primitives/Menu';
-import { FOCUS_RING, pressable } from './pressable';
+import { pressable } from './pressable';
 
 /**
  * The rows of the sidebar, drawn with the product's own row grammar
@@ -68,8 +68,7 @@ function RowShell({ focused, attention, depth = 0, className, expanded, onClick,
       className={clsx(
         `group ${ROW_CARD} flex items-center ${ROW_GAP} ${ROW_H} ${ROW_PX} cursor-pointer ${TAB_LABEL_TYPE} select-none`,
         sidebarRowCard({ focused, attention, open: true }),
-        onClick && FOCUS_RING,
-        className,
+        onClick && className,
       )}
     >
       {children}
@@ -131,7 +130,6 @@ export function OrgRow({ org, copy, focused, onClick, onMenuSelect }: {
             'inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md transition-colors coarse:h-7 coarse:w-7',
             'opacity-0 focus-visible:opacity-100 group-hover:opacity-100 coarse:opacity-100',
             onFill ? 'text-inherit hover:bg-white/20' : 'text-app-text-secondary hover:bg-black/[0.08] hover:text-app-text dark:hover:bg-white/[0.12]',
-            FOCUS_RING,
             at && 'opacity-100',
           )}
         >
@@ -178,7 +176,6 @@ export function ChatGroupHeading({ label, newLabel, active, onNew }: { label: st
         className={clsx(
           'inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md transition-colors coarse:h-7 coarse:w-7',
           active ? 'bg-black/[0.08] text-app-text dark:bg-white/[0.12]' : 'text-app-text-secondary hover:bg-black/[0.08] hover:text-app-text dark:hover:bg-white/[0.12]',
-          FOCUS_RING,
         )}
       >
         <Plus size={14} aria-hidden="true" />
@@ -209,7 +206,7 @@ export function ChatRow({ chat, focused, depth = 1, copy, onClick }: { chat: Sid
 /** A pinned chat at the top of the sidebar: a resting card, like a pinned tile. */
 export function PinnedChatRow({ chat, onClick }: { chat: SidebarChatModel; onClick?: () => void }) {
   return (
-    <div {...pressable(onClick)} className={`${onClick ? `${FOCUS_RING} ` : ''}${ROW_CARD} mx-1.5 my-0.75 flex items-center ${ROW_GAP} ${ROW_H} ${ROW_PX} ${TAB_LABEL_TYPE} cursor-pointer select-none rounded-lg bg-black/[0.05] text-app-text hover:bg-black/[0.08] dark:bg-white/[0.06] dark:hover:bg-white/[0.10]`}>
+    <div {...pressable(onClick)} className={`${ROW_CARD} mx-1.5 my-0.75 flex items-center ${ROW_GAP} ${ROW_H} ${ROW_PX} ${TAB_LABEL_TYPE} cursor-pointer select-none rounded-lg bg-black/[0.05] text-app-text hover:bg-black/[0.08] dark:bg-white/[0.06] dark:hover:bg-white/[0.10]`}>
       <span className={ROW_GLYPH_SLOT}><MessageSquare size={ROW_GLYPH} aria-hidden="true" /></span>
       <span className="min-w-0 flex-1 truncate">{chat.title}</span>
     </div>

@@ -34,7 +34,7 @@ import { UpdatedAgo } from './UpdatedAgo';
 /** A cell's box; `flex` (always shown) or the layout's `extra` (shown once the pane is wide) is added by the caller. */
 const CELL = 'min-w-0 items-center gap-1.5 px-2';
 /** Hover and keyboard focus of a clickable strip, from the theme's tokens (DESIGN.md). */
-const INTERACTIVE = 'transition-colors hover:bg-app-hover focus-visible:outline-none focus-visible:bg-app-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60';
+const INTERACTIVE = 'transition-colors hover:bg-app-hover focus-visible:bg-app-hover';
 
 export interface BoardTableProps {
   /** The cards the filters and the Done toggle let through, in board order. */

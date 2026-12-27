@@ -11,7 +11,7 @@ import type { InboxModel, QueueFilter, QueueItemModel, ReviewModel, ValueOriginM
 import { ValueOrigin } from './ValueOrigin';
 import { PHONE_FILL } from '../work/phoneFrame';
 
-const PRESS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60';
+const PRESS = '';
 
 function PhoneRow({ item, copy, onOpen }: { item: QueueItemModel; copy: UiCopy; onOpen?: (id: string) => void }) {
   return (

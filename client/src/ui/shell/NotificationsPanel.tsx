@@ -1,7 +1,6 @@
 import clsx from 'clsx';
 import { Popover } from '../primitives/Popover';
 import { NOTICE_ICON, NOTICE_TEXT, type NoticeTone } from '../primitives/notice';
-import { FOCUS_RING } from './pressable';
 
 export interface NotificationModel {
   id: string;
@@ -45,7 +44,7 @@ export function NotificationsPanel({ title, items, onOpen, onMarkAllRead, markAl
           <button
             type="button"
             onClick={onMarkAllRead}
-            className={clsx('rounded-md px-1.5 py-1 text-mini font-medium text-primary transition-colors hover:bg-primary/10 dark:text-primary-dark', FOCUS_RING)}
+            className={clsx('rounded-md px-1.5 py-1 text-mini font-medium text-primary transition-colors hover:bg-primary/10 dark:text-primary-dark')}
           >
             {markAllLabel}
           </button>
@@ -62,7 +61,7 @@ export function NotificationsPanel({ title, items, onOpen, onMarkAllRead, markAl
                 <button
                   type="button"
                   onClick={() => onOpen(n.id)}
-                  className={clsx('flex w-full items-start gap-2.5 px-3.5 py-2.5 text-left transition-colors hover:bg-black/[0.04] coarse:py-3 dark:hover:bg-white/[0.06]', FOCUS_RING, 'focus-visible:ring-inset')}
+                  className={clsx('flex w-full items-start gap-2.5 px-3.5 py-2.5 text-left transition-colors hover:bg-black/[0.04] coarse:py-3 dark:hover:bg-white/[0.06]', '')}
                 >
                   <Icon size={15} className={clsx('mt-0.5 shrink-0', NOTICE_TEXT[n.tone])} aria-hidden="true" />
                   <span className="min-w-0 flex-1">

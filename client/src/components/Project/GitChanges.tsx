@@ -1061,7 +1061,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
                       onChange={e => { setCommitMessage(e.target.value); setMsgSource(null); }}
                       rows={1}
                       placeholder="Message"
-                      className="flex-1 min-w-0 resize-none px-1.5 py-0.5 text-mini leading-[16px] bg-app-hover dark:bg-app-bg border border-app-border-input rounded focus:outline-none focus:border-primary text-app-text-heading placeholder-app-text-faint"
+                      className="flex-1 min-w-0 resize-none px-1.5 py-0.5 text-mini leading-[16px] bg-app-hover dark:bg-app-bg border border-app-border-input rounded text-app-text-heading placeholder-app-text-faint"
                       onKeyDown={e => {
                         if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
                           e.preventDefault();
@@ -1401,7 +1401,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
                 onChange={e => { setCommitMessage(e.target.value); setMsgSource(null); }}
                 rows={2}
                 placeholder="Commit message..."
-                className="w-full px-2 py-1.5 pr-7 text-compact leading-[17px] bg-app-hover dark:bg-app-bg border border-app-border-input rounded resize-none focus:outline-none focus:border-primary text-app-text-heading placeholder-app-text-faint"
+                className="w-full px-2 py-1.5 pr-7 text-compact leading-[17px] bg-app-hover dark:bg-app-bg border border-app-border-input rounded resize-none text-app-text-heading placeholder-app-text-faint"
                 onKeyDown={e => {
                   if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
                     e.preventDefault();

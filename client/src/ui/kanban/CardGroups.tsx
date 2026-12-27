@@ -1,7 +1,7 @@
 import { ChevronDown, ChevronRight, CirclePause, UserCheck } from 'lucide-react';
 import clsx from 'clsx';
 import type { UiCopy } from '../copy/types';
-import { FOCUS_RING, pressable } from '../shell/pressable';
+import { pressable } from '../shell/pressable';
 import { TONE_TEXT } from '../tone';
 import type { CardGroupModel, CardRowModel, TagModel } from './model';
 import { StageIcon, WorkerBadge } from './parts';
@@ -50,8 +50,7 @@ function Row({ row, copy, phone, onOpen }: { row: CardRowModel; copy: UiCopy; ph
       aria-label={copy.kanban.card.openNamed(row.id, row.title)}
       className={clsx(
         'w-full cursor-pointer border-t border-app-border px-3 py-2 text-left text-prose transition-colors hover:bg-app-hover',
-        phone ? 'flex flex-col gap-1.5' : clsx('grid items-center gap-x-3', COLUMNS),
-        FOCUS_RING, 'focus-visible:ring-inset',
+        phone ? 'flex flex-col gap-1.5' : clsx('grid items-center gap-x-3', COLUMNS), '',
       )}
     >
       {title}
@@ -118,7 +117,7 @@ export function CardGroups({ groups, onToggle, onOpen, copy, phone }: {
                 aria-controls={g.open ? listId : undefined}
                 data-flow={g.id}
                 onClick={() => onToggle(g.id)}
-                className={clsx('flex min-h-9 w-full min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 bg-app-inset px-3 py-1.5 text-left transition-colors hover:bg-app-hover coarse:min-h-11', FOCUS_RING, 'focus-visible:ring-inset')}
+                className={clsx('flex min-h-9 w-full min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 bg-app-inset px-3 py-1.5 text-left transition-colors hover:bg-app-hover coarse:min-h-11', '')}
               >
                 {/* The tip sits on the arrow alone, above it: on the whole header it would open under the pointer, over the first row of the group. */}
                 <span data-tip={l.toggle(g.label, g.open)} data-tip-side="above" className="inline-flex shrink-0">

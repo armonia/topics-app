@@ -1,6 +1,5 @@
 import { X } from 'lucide-react';
 import clsx from 'clsx';
-import { FOCUS_RING } from '../shell/pressable';
 import { LAYER_FLOAT } from './overlay';
 import { NOTICE_ICON, NOTICE_TEXT, type NoticeTone } from './notice';
 
@@ -52,7 +51,7 @@ export function ToastStack({ toasts, onDismiss, onAction, dismissLabel }: {
                 <button
                   type="button"
                   onClick={() => onAction(t.id)}
-                  className={clsx('-mx-1 mt-1 rounded px-1 text-mini font-semibold leading-5 text-primary hover:underline underline-offset-2 dark:text-primary-dark', FOCUS_RING)}
+                  className={clsx('-mx-1 mt-1 rounded px-1 text-mini font-semibold leading-5 text-primary hover:underline underline-offset-2 dark:text-primary-dark')}
                 >
                   {t.actionLabel}
                 </button>
@@ -63,7 +62,7 @@ export function ToastStack({ toasts, onDismiss, onAction, dismissLabel }: {
               onClick={() => onDismiss(t.id)}
               aria-label={`${dismissLabel}: ${t.title}`}
               data-tip={dismissLabel}
-              className={clsx('inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-app-text-tertiary transition-colors hover:bg-black/[0.05] hover:text-app-text dark:hover:bg-white/[0.08]', FOCUS_RING)}
+              className={clsx('inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-app-text-tertiary transition-colors hover:bg-black/[0.05] hover:text-app-text dark:hover:bg-white/[0.08]')}
             >
               <X size={13} aria-hidden="true" />
             </button>

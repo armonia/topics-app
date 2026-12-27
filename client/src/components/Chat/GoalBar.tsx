@@ -183,7 +183,7 @@ export function GoalBar({ goal, fallback, onClose, onEdit, onStopLoop, onPromote
       <DraftConflict conflict={goalConflict} />
       <div
         data-testid="goal-bar-edit"
-        className={`${CHAT_STRIP_NEUTRAL} flex items-center gap-2 px-2.5 py-1.5`}
+        className={`focus-box ${CHAT_STRIP_NEUTRAL} flex items-center gap-2 px-2.5 py-1.5`}
       >
         <Target size={13} className="flex-shrink-0 text-app-text-secondary" />
         <input
@@ -198,7 +198,7 @@ export function GoalBar({ goal, fallback, onClose, onEdit, onStopLoop, onPromote
               setEditing(false);
             }
           }}
-          className="min-w-0 flex-1 bg-transparent text-compact text-app-text outline-none"
+          className="min-w-0 flex-1 bg-transparent text-compact text-app-text"
           placeholder={tr('goal.placeholder')}
         />
       </div>

@@ -33,7 +33,7 @@ function ConnectionDetail({ detail, copy }: { detail: ConnectionDetailModel; cop
           ) : (
             <div className="flex flex-wrap gap-1.5">
               {detail.usedBy.map((f) => (
-                <button key={f.id} type="button" onClick={f.onOpen} className="inline-flex h-6 items-center gap-1 rounded-lg bg-black/[0.05] px-2 text-mini text-app-text hover:bg-black/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 dark:bg-white/[0.08] dark:hover:bg-white/[0.12]">
+                <button key={f.id} type="button" onClick={f.onOpen} className="inline-flex h-6 items-center gap-1 rounded-lg bg-black/[0.05] px-2 text-mini text-app-text hover:bg-black/[0.08] dark:bg-white/[0.08] dark:hover:bg-white/[0.12]">
                   {f.name}
                   <ArrowRight size={11} aria-hidden="true" />
                 </button>
