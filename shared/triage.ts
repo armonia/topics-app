@@ -24,6 +24,7 @@
  * Socket frame after any change: `{ type: "triage:updated", projectId }`.
  */
 
+/** @knipignore part of the contract the server builds; no screen names it yet. */
 export type TriageKind = "version" | "branch" | "dependency" | "duplicate" | "new_version" | "close_version" | "move_date";
 
 /** `apply` does it and writes why; `propose` waits for a decision; `off` does neither. */
@@ -92,7 +93,7 @@ export type TriageDecision = Base & (
 export interface TriageList { items: TriageDecision[]; modes: TriageModes }
 export interface TriageAnswer { decision: TriageDecision }
 
-/** What a round over the whole board did, or would do with `dryRun`. */
+/** @knipignore What a round over the whole board did, or would do with `dryRun`: no screen runs one yet. */
 export interface TriageRun {
   dryRun: boolean;
   /** Without `dryRun` these are stored decisions; with it they have no id yet (`""`). */
