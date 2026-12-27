@@ -665,6 +665,9 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
     if (paneId) openTabSheet(paneId, 'commands');
   }, { enabled: isTouch });
 
+  /** The tab whose address the last click asked for: its double click is not a rename. */
+  const addressAsked = useRef<string | null>(null);
+
   const handleContextMenu = useCallback((paneId: string) => (e: React.MouseEvent) => {
     // The field inside a portalled sheet keeps its own menu (see `fromThisTab`).
     if (!fromThisTab(e)) return;
@@ -1492,14 +1495,17 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
           : null;
         const compactInnerLayout = densityMode !== 'full';
         const shortTitle = asTitle && !crumb && label.length <= SHORT_TITLE;
-        // CLICK THE WORDS AND THE TAB SHEET DROPS DOWN (`TabSheet`). Only on the
-        // tab you are already looking at: the first click on another tab still
-        // means "bring me there".
+        // CLICK THE TAB AND ITS ADDRESS IS EDITED THERE (`TabAddressField`). Only
+        // on the tab you are already looking at: the first click on another tab
+        // still means "bring me there", and the second of a double click on it
+        // is a rename. On this one the second click is the field's: a word.
         const editAddress = pane.type === 'browser' && !isNewTab && isFullyActive
           ? (e: React.MouseEvent) => {
             const edit = getBrowserPaneChrome(pane.id)?.commands.editAddress;
             if (!edit) return;
             e.stopPropagation();
+            if (e.detail > 1 || tabLongPress.consumeClick()) return;
+            addressAsked.current = pane.id;
             edit();
           }
           : undefined;
@@ -1643,9 +1649,18 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
             // No private clear here: the tab click only FOCUSES the pane, like a
             // click inside it, and the seen event of the focused pane clears its
             // marks on every surface (`useSeenFocusedPane`).
-            onClick={() => {
-              if (tabLongPress.consumeClick()) return;
+            onClick={(e) => {
+              if (!crumb && fromThisTab(e)) editAddress?.(e);
+              if (e.isPropagationStopped() || tabLongPress.consumeClick()) return;
+              addressAsked.current = null;
               if (crumb) setLevelOpen((was) => !was); else onActivate(pane.id);
+            }}
+            // Enter on the tab, where Esc and Shift+F10 leave the focus.
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' || e.target !== e.currentTarget || crumb) return;
+              e.preventDefault();
+              const edit = editAddress && getBrowserPaneChrome(pane.id)?.commands.editAddress;
+              if (edit) edit(); else onActivate(pane.id);
             }}
             aria-haspopup={crumb ? 'menu' : undefined}
             aria-expanded={crumb ? levelOpen : undefined}
@@ -1657,7 +1672,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
             // the zoom has its button, its menu and its key (LAYOUT-34). With
             // no `onPinPane` from the host a preview stays one.
             onDoubleClick={(e) => {
-              if (!fromThisTab(e) || crumb) return;
+              if (!fromThisTab(e) || crumb || addressAsked.current === pane.id) return;
               if (pane.preview) onPinPane?.(pane.id);
               startPaneRename(pane, { onRenameChat, onRenameBrowser }, toast, tr);
             }}

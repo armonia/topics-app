@@ -5,8 +5,9 @@
  * tab used to open a dropdown of seventeen flat rows, while a click on an
  * active browser tab opened a second surface (the sheet) with twenty-two more,
  * one command twice under two names and each surface missing half of the
- * other. Now every door of a tab opens the same sheet, grown out of the tab,
- * with its commands on a first level and in levels beside it.
+ * other. Now every door to the commands opens the same sheet, grown out of the
+ * tab, on a first level and in levels beside it. The address has a door of its
+ * own, the click, and is edited on the tab: `tab-address-field.spec.ts`.
  *
  * The browser panes never load their page: the server's headless browser is
  * the external boundary, and its socket is routed nowhere (`noServerBrowser`).
@@ -20,7 +21,7 @@ import { goToApp } from "./helpers";
 import { E2E_BASE } from "./helpers/test-server";
 import { createTopic, deleteTopic, seedPaneStore, waitForTopicVisible } from "./helpers/api-fixtures";
 import { longPress } from "./helpers/long-press";
-import { openSheetLevel, openTabSheet, tabSheet } from "./helpers/tab-sheet";
+import { addressField, openSheetLevel, openTabSheet, tabSheet } from "./helpers/tab-sheet";
 import { hermetic } from "./fixtures/hermetic";
 
 hermetic(test);
@@ -153,9 +154,10 @@ test.describe("TABSHEET: the tab is the command surface", () => {
     const otherChatTab = page.locator(`[data-testid="pane-tab-${b.id}"]`);
     await expect(browserTab).toBeVisible({ timeout: 30_000 });
     await browserTab.click();
-    // A pane that opened its own sheet (a blank one does) is closed first.
+    // On a tab already in front that click edits its address: closed first.
     await page.keyboard.press("Escape");
     await expect(tabSheet(page)).toHaveCount(0);
+    await expect(addressField(page)).toHaveCount(0);
     return { browserTab, chatTab, otherChatTab, browserId, chatId: a.id };
   }
 
@@ -166,17 +168,16 @@ test.describe("TABSHEET: the tab is the command surface", () => {
     const address = page.getByTestId("browser-tab-address-input");
 
     // 1. THE RIGHT CLICK OPENS THE SHEET, from the commands door: the focus on
-    //    the first row, the address visible and without focus, no suggestion,
-    //    and no cursor menu anywhere.
+    //    the first row, no address field in it (there is one, and it is the
+    //    tab), no suggestion, and no cursor menu anywhere.
     await browserTab.click({ button: "right" });
     await expect(sheet).toBeVisible();
     await expect(sheet).toHaveAttribute("data-door", "commands");
     await expect(sheet).toHaveAttribute("data-pane-type", "browser");
     await expect(page.locator('[role="menu"]:not([data-testid="tab-sheet-commands"])'), "no cursor menu").toHaveCount(0);
     await expect(page.locator('[data-testid="tab-sheet-commands"] [role="menuitem"]').first()).toBeFocused();
-    await expect(address).toBeVisible();
-    await expect(address).not.toBeFocused();
-    await expect(page.getByTestId("tab-sheet-suggestions")).toHaveCount(0);
+    await expect(address, "the commands have no address field").toHaveCount(0);
+    await expect(page.getByTestId("tab-address-suggestions")).toHaveCount(0);
 
     // 2. ONE SURFACE: the tab says so, the sheet starts on its bottom edge and
     //    on its left edge, and the two are painted with the same fill.
@@ -223,21 +224,19 @@ test.describe("TABSHEET: the tab is the command surface", () => {
     await expect(sheet).toHaveCount(0);
     await expect(chatTab).toBeFocused();
 
-    // 6. A CLICK ON THE ACTIVE BROWSER TAB opens the same sheet from the
-    //    address door: the field focused and all selected, the same commands
-    //    under it.
+    // 6. A CLICK ON THE ACTIVE BROWSER TAB is the other door: the address,
+    //    focused and all selected, and no command with it.
     await browserTab.getByTestId("pane-tab-label").click();
-    await expect(sheet).toBeVisible();
-    await expect(sheet).toHaveAttribute("data-door", "address");
+    await expect(addressField(page)).toBeVisible();
     await expect(address).toBeFocused();
     const allSelected = await address.evaluate((el) => {
       const i = el as HTMLInputElement;
       return i.value.length > 0 && i.selectionStart === 0 && i.selectionEnd === i.value.length;
     });
     expect(allSelected, "the whole address is selected").toBe(true);
-    await expect(page.getByTestId("tab-sheet-commands").getByTestId("tab-menu-find"), "the same commands as the right click").toBeVisible();
+    await expect(sheet, "never the two together").toHaveCount(0);
     await page.keyboard.press("Escape");
-    await expect(sheet).toHaveCount(0);
+    await expect(addressField(page)).toHaveCount(0);
   });
 
   test("TABSHEET-02: the first level reads at a glance, the levels open beside it, and all of it by keyboard", async ({ page, request }) => {
@@ -381,10 +380,10 @@ test.describe("TABSHEET: the tab is the command surface", () => {
 
     // The same tab clicked: the address, selected.
     await browserTab.getByTestId("pane-tab-label").click();
-    await expect(sheet).toHaveAttribute("data-door", "address");
     await expect(page.getByTestId("browser-tab-address-input")).toBeFocused();
-    await page.keyboard.press("Escape");
     await expect(sheet).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(addressField(page)).toHaveCount(0);
 
     // Right click on the chat, Tab, Rename: the new name is on the tab.
     const name = `Rinominata ${Date.now()}`;
@@ -511,7 +510,7 @@ test.describe("TABSHEET-04: the topic's window and the phone title open the same
   test.describe("the topic's window, with a finger", () => {
     test.use({ viewport: { width: 1280, height: 800 }, hasTouch: true });
 
-    test("the window's sheet (TABSHEET-04): a finger held inside it does not reopen it", async ({ page, request }) => {
+    test("the window's address (TABSHEET-04): a finger held inside it does not open the commands", async ({ page, request }) => {
       const topic = await createTopic(request, `E2E-TABSHEET-WINTOUCH-${Date.now()}`);
       topicId = topic.id;
       const ctxA = `tabsheet-wint-a-${Date.now()}`;
@@ -536,22 +535,21 @@ test.describe("TABSHEET-04: the topic's window and the phone title open the same
       const win = page.getByTestId("topic-browser-window");
       await expect(win).toBeVisible({ timeout: 15_000 });
 
-      // The active window tab opens its sheet on the address.
+      // The active window tab is edited where it is written.
       await win.locator(`[data-testid="topic-browser-tab"][data-context-id="${ctxA}"]`).click();
-      const sheet = tabSheet(page);
-      await expect(sheet).toHaveAttribute("data-door", "address");
-      const address = sheet.getByTestId("browser-tab-address-input");
+      const address = addressField(page).getByTestId("browser-tab-address-input");
+      await expect(address).toBeFocused();
       await address.fill("typed-by-me");
       await holdInside(address);
       await expect(address, "what was typed is still there").toHaveValue("typed-by-me");
-      await expect(sheet, "the sheet was not reopened on the commands").toHaveAttribute("data-door", "address");
+      await expect(tabSheet(page), "the commands did not open").toHaveCount(0);
     });
   });
 
   test.describe("on a phone", () => {
     test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-    test("the phone title (TABSHEET-04): with three tabs Close others is offered, and a finger held inside the sheet does not reopen it", async ({ page, request }) => {
+    test("the phone title (TABSHEET-04): a tap edits the address, a finger held inside it opens nothing, and with three tabs Close others is offered", async ({ page, request }) => {
       const a = await createTopic(request, `E2E-TABSHEET-PH3-A-${Date.now()}`);
       const b = await createTopic(request, `E2E-TABSHEET-PH3-B-${Date.now()}`);
       topicId = a.id;
@@ -566,21 +564,26 @@ test.describe("TABSHEET-04: the topic's window and the phone title open the same
       await row.click();
       const title = page.getByTestId("mobile-pane-title");
       await expect(title).toBeVisible({ timeout: 30_000 });
-      await holdOrRightClick(page, '[data-testid="mobile-pane-title"]', tabSheet(page));
       const sheet = tabSheet(page);
-      await expect(sheet).toHaveAttribute("data-surface", "title");
-      await expect(sheet).toHaveAttribute("data-pane-type", "browser");
 
       // 1. A FINGER HELD ON THE ADDRESS (to paste, to move the caret) keeps
       //    what was typed: the hold belongs to the field, not to the title.
-      const address = sheet.getByTestId("browser-tab-address-input");
+      await title.click();
+      const address = addressField(page).getByTestId("browser-tab-address-input");
+      await expect(address).toBeFocused();
       await address.fill("typed-by-me");
       await holdInside(address);
       await expect(address, "what was typed is still there").toHaveValue("typed-by-me");
-      await expect(sheet, "the sheet was not reopened on the commands").toHaveAttribute("data-door", "commands");
+      await expect(sheet, "the commands did not open").toHaveCount(0);
       await expect(address).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(addressField(page)).toHaveCount(0);
 
-      // 2. CLOSE OTHERS, as on every tab of a group with more than one.
+      // 2. HELD, THE TITLE OPENS THE COMMANDS, with Close others as on every
+      //    tab of a group with more than one.
+      await holdOrRightClick(page, '[data-testid="mobile-pane-title"]', sheet);
+      await expect(sheet).toHaveAttribute("data-surface", "title");
+      await expect(sheet).toHaveAttribute("data-pane-type", "browser");
       const closeOthers = sheet.getByTestId("tab-sheet-close-others");
       await expect(closeOthers).toBeVisible();
       await closeOthers.click();

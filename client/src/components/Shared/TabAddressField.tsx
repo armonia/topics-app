@@ -1,0 +1,259 @@
+/**
+ * THE ADDRESS, EDITED WHERE IT IS WRITTEN (TABSHEET-01).
+ *
+ * The tab becomes the field: this surface stands exactly on it, with the icon
+ * and the name where they were and the address in an input whose text has the
+ * same x, the same y and the same size (`lib/tabAddressPlacement`). It then
+ * widens over its neighbours, which do not move, and the suggestions hang
+ * under it.
+ *
+ * PORTALLED to <body>: the strip clips and has a transformed ancestor, and a
+ * text field inside a `role="tab"` is not one for a screen reader.
+ * `glass-surface` is what the native occlusion watcher looks for.
+ */
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { MoreVertical } from 'lucide-react';
+import { BrowserFavicon } from '../Browser/BrowserFavicon';
+import { NewTabOption } from '../Browser/NewTabRows';
+import { setFramesInteractive } from '../Browser/hostedIframe';
+import type { BrowserPaneChrome } from '../../state/browserPaneChrome';
+import { forgetSite, siteKeyOf } from '../../state/browserSiteHistory';
+import { displayUrl, prettyUrl } from '../../lib/browserNavUrl';
+import { keepSystemMenuOffPanel } from '../../lib/contextMenuOrigin';
+import { useExitGhost } from '../../lib/exitGhost';
+import { isComposingKey } from '../../lib/isComposingKey';
+import { MOTION } from '../../lib/motion';
+import { Z_POPOVER } from '../../lib/popoverStyles';
+import { prefersReducedMotion } from '../../lib/reducedMotion';
+import { fieldTarget } from '../../lib/tabAddressField';
+import { placeField, type FieldPlacement } from '../../lib/tabAddressPlacement';
+import { useMobile } from '../../hooks/useMobile';
+import { useT } from '../../hooks/useT';
+import { useAddressRows } from './useAddressRows';
+
+/** iOS zooms the page on a field written smaller than this. */
+const TOUCH_FONT = 16;
+
+const stop = (e: React.SyntheticEvent) => e.stopPropagation();
+
+export function TabAddressField({ paneId, anchor, panelRef, chrome, onClose, onCommands }: {
+  paneId: string;
+  /** The tab, or the phone's title. */
+  anchor: () => HTMLElement | null;
+  panelRef: React.RefObject<HTMLDivElement | null>;
+  chrome: BrowserPaneChrome;
+  onClose: () => void;
+  /** The dots: the commands in place of the field. */
+  onCommands: () => void;
+}) {
+  const t = useT();
+  const { isMobile, isTouch } = useMobile();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const activeRef = useRef<HTMLDivElement>(null);
+  const listId = useId();
+  const [place, setPlace] = useState<FieldPlacement | null>(null);
+  const [motion, setMotion] = useState<'rest' | 'growing' | 'settled'>(() => (prefersReducedMotion() ? 'settled' : 'rest'));
+  // Until the person types the field FOLLOWS the page: one still restoring its
+  // address must not freeze on an empty field.
+  const [typed, setTyped] = useState<string | null>(null);
+  const [active, setActive] = useState(-1);
+  useExitGhost(panelRef, true, 'popover');
+
+  // Placed every frame: a neighbour that closes slides the tab with no resize.
+  useLayoutEffect(() => {
+    let frame = 0;
+    let last = '';
+    const follow = () => {
+      const tab = anchor();
+      if (tab) {
+        const next = placeField(tab);
+        const key = JSON.stringify(next);
+        if (key !== last) { last = key; setPlace(next); }
+      }
+      frame = requestAnimationFrame(follow);
+    };
+    follow();
+    return () => cancelAnimationFrame(frame);
+  }, [anchor]);
+
+  // The width eases once, on opening; after that the surface follows its tab at once.
+  const placed = place !== null;
+  useEffect(() => {
+    if (!placed || motion === 'settled') return;
+    if (motion === 'rest') {
+      const frame = requestAnimationFrame(() => setMotion('growing'));
+      return () => cancelAnimationFrame(frame);
+    }
+    const timer = setTimeout(() => setMotion('settled'), MOTION.fast + 30);
+    return () => clearTimeout(timer);
+  }, [placed, motion]);
+
+  const short = prettyUrl(chrome.url);
+  const value = typed ?? short;
+  // In the layout phase of the gesture itself: iOS opens the keyboard only then.
+  useLayoutEffect(() => {
+    const input = inputRef.current;
+    if (!placed || typed !== null || !input) return;
+    input.focus({ preventScroll: true });
+    input.select();
+    input.scrollLeft = 0;
+  }, [placed, typed, short]);
+
+  // A hosted frame does not tell the app it was clicked: see `TabSheetBody`.
+  useEffect(() => {
+    setFramesInteractive(false);
+    return () => setFramesInteractive(true);
+  }, []);
+
+  const navigate = chrome.commands.navigate;
+  const go = useCallback((url: string) => { onClose(); if (url) navigate?.(url); }, [navigate, onClose]);
+  const forget = useCallback((url: string) => {
+    forgetSite(siteKeyOf(url));
+    inputRef.current?.focus({ preventScroll: true });
+  }, []);
+  const rows = useAddressRows({ paneId, chrome, typed, go, forget, onClose });
+  const current = Math.min(active, rows.length - 1);
+  useEffect(() => { activeRef.current?.scrollIntoView({ block: 'nearest' }); }, [current]);
+
+  const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    // The tab, the pane and the app have keys of their own.
+    e.stopPropagation();
+    if (isComposingKey(e)) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      onClose();
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const row = rows[current];
+      if (row) row.run();
+      else if (value.trim()) go(fieldTarget(value, chrome.url));
+    } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && rows.length > 0) {
+      e.preventDefault();
+      const step = e.key === 'ArrowDown' ? 1 : -1;
+      setActive(current < 0 ? (step > 0 ? 0 : rows.length - 1) : (current + step + rows.length) % rows.length);
+    }
+  };
+
+  // The address is written short, so all of it copied is the whole one.
+  const onCopy = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    const { selectionStart, selectionEnd, value: text } = e.currentTarget;
+    if (!text || text !== short || selectionStart !== 0 || selectionEnd !== text.length) return;
+    e.preventDefault();
+    e.clipboardData.setData('text/plain', displayUrl(chrome.url));
+  };
+
+  if (typeof document === 'undefined') return null;
+  const box = place && (motion === 'rest' ? place.rest : place.span);
+  const font = place?.font;
+  const scale = font && isTouch && font.size < TOUCH_FONT ? font.size / TOUCH_FONT : 1;
+  return createPortal(
+    <div
+      ref={panelRef}
+      data-testid="tab-address-field"
+      className="glass-surface fixed overflow-hidden rounded-lg shadow-lg ring-1 ring-app-border"
+      style={{
+        zIndex: Z_POPOVER,
+        top: place?.top ?? -9999,
+        left: box?.left ?? -9999,
+        width: box?.width,
+        transition: motion === 'growing' ? `left ${MOTION.fast}ms ease-out, width ${MOTION.fast}ms ease-out` : undefined,
+      }}
+      onContextMenu={keepSystemMenuOffPanel}
+      // The tab's own gestures must not hear these through the React tree.
+      onMouseDown={stop}
+      onClick={stop}
+      onDoubleClick={stop}
+      onTouchStart={stop}
+      onDragStart={stop}
+    >
+      {place && font && (
+        <div className="relative" style={{ height: place.height }}>
+          {place.icon && (
+            <span aria-hidden className="absolute flex items-center justify-center" style={place.icon}>
+              <BrowserFavicon url={chrome.url} faviconUrl={chrome.faviconUrl} size={16} />
+            </span>
+          )}
+          {place.name && (
+            <span
+              aria-hidden
+              data-testid="tab-address-name"
+              className="absolute truncate font-medium text-app-text-secondary"
+              style={{ left: place.name.left, top: place.name.top, width: place.name.width, height: place.name.height, fontSize: font.size, lineHeight: `${font.line}px` }}
+            >
+              {place.name.text}
+            </span>
+          )}
+          <input
+            ref={inputRef}
+            data-testid="browser-tab-address-input"
+            role="combobox"
+            aria-label={t('browser.tab.sheet.address')}
+            aria-autocomplete="list"
+            aria-expanded={rows.length > 0}
+            aria-controls={rows.length > 0 ? listId : undefined}
+            aria-activedescendant={current >= 0 ? `${listId}-${current}` : undefined}
+            value={value}
+            onChange={(e) => { setTyped(e.target.value); setActive(e.target.value.trim() ? 0 : -1); }}
+            onKeyDown={onKeyDown}
+            onCopy={onCopy}
+            placeholder={t('browser.url.placeholder')}
+            spellCheck={false}
+            autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect="off"
+            enterKeyHint="go"
+            className="absolute m-0 border-0 bg-transparent p-0 font-normal text-app-text outline-none placeholder-app-text-faint"
+            // Drawn at the size it was read at; on a touch screen written at 16
+            // and scaled down to it, or iOS zooms the page on the focus.
+            style={{
+              left: place.text.left,
+              top: place.text.top,
+              width: place.text.width / scale,
+              height: place.text.height / scale,
+              fontFamily: font.family,
+              fontSize: font.size / scale,
+              lineHeight: `${font.line / scale}px`,
+              letterSpacing: font.spacing,
+              transform: scale === 1 ? undefined : `scale(${scale})`,
+              transformOrigin: '0 0',
+            }}
+          />
+          <button
+            type="button"
+            data-testid="tab-address-menu"
+            title={t('browser.tab.menu')}
+            aria-label={t('browser.tab.menu')}
+            aria-haspopup="dialog"
+            onClick={onCommands}
+            className="tap-expand absolute right-2 inset-y-0 my-auto flex h-4 w-4 items-center justify-center rounded text-app-text-secondary hover:bg-app-hover hover:text-app-text"
+          >
+            <MoreVertical size={13} />
+          </button>
+        </div>
+      )}
+      <span role="status" className="sr-only">
+        {typed !== null && rows.length > 0 ? t(rows.length === 1 ? 'newTab.count.one' : 'newTab.count', { n: String(rows.length) }) : ''}
+      </span>
+      {place && rows.length > 0 && (
+        <div className="@container/newtab overflow-y-auto overscroll-contain border-t border-app-border" style={{ maxHeight: place.listMax }}>
+          <div id={listId} role="listbox" aria-label={t('newTab.results')} data-testid="tab-address-suggestions" className="p-1.5">
+            {rows.map((row, i) => (
+              <NewTabOption
+                key={row.key}
+                row={row}
+                id={`${listId}-${i}`}
+                optionRef={i === current ? activeRef : undefined}
+                active={i === current}
+                tall={isMobile}
+                forgetLabel={t('newTab.forget', { host: siteKeyOf(row.value) })}
+                onHover={() => setActive(i)}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+    </div>,
+    document.body,
+  );
+}

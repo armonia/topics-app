@@ -585,9 +585,9 @@ export function TopicBrowserWindow({ topicId, areaRef, projectPath }: TopicBrows
                 // window, not a pane. Carrying it made the window's tab count as
                 // a second copy of a page that was only in the window.
                 data-sheet-key={sheetKey}
-                // THE SAME SHEET AS A TAB OF THE STRIP (TABSHEET-04): the
-                // active one opens it on the address, a right click, a long
-                // press or Shift+F10 open it on its commands.
+                // THE SAME SURFACE AS A TAB OF THE STRIP (TABSHEET-04): on the
+                // active one a click edits the address, a right click, a long
+                // press or Shift+F10 open its commands.
                 {...{ [TAB_SHEET_ANCHOR_ATTR]: '' }}
                 data-sheet-door={isActive ? '' : undefined}
                 onPointerEnter={prefetchTabSheet}
@@ -606,7 +606,7 @@ export function TopicBrowserWindow({ topicId, areaRef, projectPath }: TopicBrows
                 {...sheetLongPress.handlers}
                 className={`flex items-center gap-1 px-2 h-7 rounded text-mini truncate min-w-22 max-w-40 ${isActive ? 'bg-app-hover text-app-text' : 'text-app-text-tertiary hover:bg-app-hover'}`}
               >
-                <span className="truncate flex-1">{label}</span>
+                <span data-testid="topic-browser-tab-label" className="truncate flex-1">{label}</span>
                 <X
                   size={11}
                   className="flex-shrink-0"

@@ -1,6 +1,7 @@
 /**
- * The tab sheet from a test: the one surface a tab's right click, long press,
- * Shift+F10 and (on a browser tab) click open (TABSHEET-01). Its commands sit
+ * The tab sheet from a test: the commands a tab's right click, long press,
+ * Shift+F10 and dots open (TABSHEET-01). The click on an active browser tab is
+ * the other door, the address written on the tab: `addressField`. Its commands sit
  * on a first level and in levels beside it (TABSHEET-02), so a test that used
  * to right-click a tab and click an item now opens the item's level first.
  */
@@ -11,6 +12,11 @@ export type TabSheetLevel = "page" | "tools" | "session" | "tab" | "layout" | "m
 /** The open tab sheet (there is one at a time). */
 export function tabSheet(page: Page): Locator {
   return page.getByTestId("tab-sheet");
+}
+
+/** The address being edited on its tab (there is one at a time). */
+export function addressField(page: Page): Locator {
+  return page.getByTestId("tab-address-field");
 }
 
 /** Right-click `tab` and wait for its sheet. */
