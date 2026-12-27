@@ -46,6 +46,8 @@ export function NewTabFrame({ rootRef, testId, busy, over, tall, onPaste, field,
               autoCapitalize="off"
               autoCorrect="off"
               data-testid="browser-new-tab-input"
+              // Over the page it draws no ring on purpose: the layout check accepts that only while it is its dialog's one field.
+              data-sole-field={over ? '' : undefined}
               {...field}
               className={`min-w-0 flex-1 resize-none bg-transparent text-title font-normal leading-6 text-app-text outline-hidden placeholder:text-app-placeholder ${tall ? 'py-2.5' : 'py-1.5 coarse:py-2.5'} ${mono ? 'font-mono' : ''}`}
             />
