@@ -64,13 +64,7 @@ async fn list(ctx: Ctx) -> Response {
 /// when none is, unless the signature is asked for.
 fn person_for_own_setting(person: &Person, parts: &axum::http::request::Parts, body: &[u8]) -> bool {
     let target = parts.uri.path_and_query().map_or("", |p| p.as_str());
-    if tokio::task::block_in_place(|| person.verified(parts.method.as_str(), target, &parts.headers, body)) {
-        return true;
-    }
-    if std::env::var("TOPICS_REQUIRE_PERSON_SIGNATURE").is_ok_and(|v| v == "1") || !person.by_interface(&parts.headers) {
-        return false;
-    }
-    tokio::task::block_in_place(|| person.keys().read()).is_none()
+    person.for_own_setting(parts.method.as_str(), target, &parts.headers, body)
 }
 
 fn refused(what: &str) -> Response {

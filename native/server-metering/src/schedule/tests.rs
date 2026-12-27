@@ -10,11 +10,13 @@ use topics_server_core::rusqlite::Connection;
 
 use crate::schedule::cron::next_cron_occurrence;
 use crate::schedule::engine::{Engine, Executor, StartResult};
-use crate::schedule::ports::ScheduleHost;
+use crate::schedule::jobs::{JobsEngine, JobsService, NoHooks};
+use crate::schedule::ports::{Board, NewCard, ScheduleHost, ScheduleRouteHost};
+use crate::schedule::routes::{RouteRequest, ScheduledJobsRouter};
 use crate::schedule::store::{Fail, Job, RunRow};
 use crate::schedule::time::{iso_time, parse_date};
 
-const SCHEMA: [&str; 11] = [
+const SCHEMA: [&str; 13] = [
     include_str!("../../../../server/db/migrations/20261014225051-scheduled-cards.sql"),
     include_str!("../../../../server/db/migrations/20261118130000-cron-runs.sql"),
     include_str!("../../../../server/db/migrations/20261121105631-scheduled-jobs.sql"),
@@ -25,6 +27,8 @@ const SCHEMA: [&str; 11] = [
     include_str!("../../../../server/db/migrations/20261128222054-scheduled-jobs-next-run-zone.sql"),
     include_str!("../../../../server/db/migrations/20261129120000-scheduled-jobs-shadow.sql"),
     include_str!("../../../../server/db/migrations/20261202010151-scheduled-job-handovers.sql"),
+    include_str!("../../../../server/db/migrations/20261224000304-scheduled-job-unsigned-start.sql"),
+    include_str!("../../../../server/db/migrations/20261224163314-scheduled-job-switched-off-by.sql"),
     include_str!("../../../../server/db/migrations/20261225160721-scheduled-run-history-indexes.sql"),
 ];
 
@@ -229,4 +233,113 @@ fn the_wall_clock_is_the_one_of_the_zone() {
     assert_eq!(next("europe/rome", "2026-03-28T09:00:00Z"), "2026-03-29T07:00:00.000Z");
     assert_eq!(next("+05:30", "2026-01-01T00:00:00Z"), "2026-01-01T03:30:00.000Z");
     assert!(next_cron_occurrence("0 9 * * *", "Mars/Olympus", 0, &utc).is_err());
+}
+
+/// The hand-over between Bun and Rust: a due time the other server already wrote
+/// down is not run again, whatever state that server left the run in. The key is
+/// the one Bun writes (`toISOString` of the due time).
+#[test]
+fn a_due_time_the_other_server_wrote_down_is_not_run_again() {
+    let due = "2026-01-01T01:00:00.000Z";
+    let schedules = [("cron", json!({ "kind": "cron", "expr": "0 * * * *", "tz": "UTC" })), ("every", json!({ "kind": "every", "minutes": 60 })), ("at", json!({ "kind": "at", "at": due }))];
+    // 'starting' with no process is a server that died between the claim and the launch.
+    for left in ["starting", "running", "ok", "failed_to_start"] {
+        for (kind, schedule) in &schedules {
+            let (path, db) = database(&format!("handover-{kind}-{left}"));
+            add_job(&db, "j", schedule.clone(), due);
+            db.execute("INSERT INTO scheduled_job_runs (id, job_id, occurrence_key, scheduled_for, status, created_at, started_at) VALUES ('r1', 'j', ?1, ?1, ?2, ?1, ?1)", [due, left]).unwrap();
+            let clock = Clock::at("2026-01-01T01:00:05.000Z", "UTC");
+            let fired = walk(&path.0, &clock, "2026-01-01T01:00:05.000Z", "2026-01-01T01:05:00.000Z", 1);
+            assert_eq!(fired, Vec::<String>::new(), "{kind} left {left}");
+        }
+    }
+}
+
+/// A backlog runs once per job, not once per due time lost.
+#[test]
+fn an_old_backlog_runs_once() {
+    // Three days of hourly times, all within no window but the newest ones.
+    let cases = [
+        ("cron", json!({ "kind": "cron", "expr": "0 * * * *", "tz": "UTC" }), "2026-01-04T00:00:00.000Z"),
+        ("every", json!({ "kind": "every", "minutes": 60 }), "2026-01-01T00:00:00.000Z"),
+    ];
+    for (kind, schedule, runs) in cases {
+        let (path, db) = database(&format!("backlog-{kind}"));
+        add_job(&db, "j", schedule, "2026-01-01T00:00:00.000Z");
+        let clock = Clock::at("2026-01-04T00:00:30.000Z", "UTC");
+        let fired = walk(&path.0, &clock, "2026-01-04T00:00:30.000Z", "2026-01-04T00:30:00.000Z", 1);
+        assert_eq!(fired, [runs], "{kind}");
+        let lost: i64 = db.query_row("SELECT SUM(missed_count) FROM scheduled_job_runs WHERE status = 'missed'", [], |r| r.get(0)).unwrap();
+        assert_eq!(lost, 72, "{kind}");
+    }
+}
+
+/// Who is asking: the person, or a caller from the interface that has not signed.
+struct Asking {
+    signed: bool,
+    interface: bool,
+    signature: bool,
+}
+
+impl ScheduleRouteHost for Asking {
+    fn verified_person(&self) -> bool {
+        self.signed
+    }
+    fn needs_key(&self) -> bool {
+        self.interface
+    }
+    fn carries_signature(&self) -> bool {
+        self.signature
+    }
+    fn person_only_body(&self, what: &str) -> Value {
+        json!({ "error": what })
+    }
+}
+
+struct NoBoard;
+
+impl Board for NoBoard {
+    fn create_scheduled_card(&self, _db: &Connection, _card: &NewCard) -> Result<String, String> {
+        Err("no board".into())
+    }
+    fn project_id_for_path(&self, path: &str) -> String {
+        path.into()
+    }
+}
+
+/// `server/routes/scheduled-jobs.ts`: what is signed is the job as it was read,
+/// and what the person switched off stays theirs.
+#[test]
+fn the_door_of_a_job_holds_what_is_the_persons() {
+    let (_path, db) = database("door");
+    db.execute_batch("CREATE TABLE projects (id TEXT, path TEXT)").unwrap();
+    add_job(&db, "j", json!({ "kind": "cron", "expr": "0 9 * * *", "tz": "UTC" }), "2026-01-01T09:00:00.000Z");
+    db.execute("UPDATE scheduled_jobs SET enabled = 0, next_run_at = NULL, switched_off_by = 'user', action_json = json_set(action_json, '$.cwd', '/srv')", []).unwrap();
+    let clock = Clock::at("2026-01-01T00:00:00.000Z", "UTC");
+    let engine = Arc::new(engine(&clock, &Arc::new(Launches::default())));
+    let jobs = JobsService { host: clock.clone(), hooks: Arc::new(NoHooks), engine: engine.clone() as Arc<dyn JobsEngine> };
+    let ask = |host: Asking, method: &str, path: &str, body: Value| {
+        let router = ScheduledJobsRouter { jobs: &jobs, starts: &engine, host: &host, board: &NoBoard };
+        let body = body.to_string();
+        let answer = router.handle(&db, &RouteRequest { method, path, query: &[], body: body.as_bytes() }).unwrap().unwrap();
+        (answer.0, answer.1)
+    };
+    let agent = || Asking { signed: false, interface: false, signature: false };
+    let app = || Asking { signed: false, interface: true, signature: false };
+    let person = || Asking { signed: true, interface: true, signature: true };
+
+    assert_eq!(ask(agent(), "DELETE", "/api/scheduled-jobs/j", json!({})).0, 403);
+    // The app is asked to sign a job that would be born on; an agent's is born off.
+    let new = json!({ "name": "n", "schedule": { "kind": "cron", "expr": "0 9 * * *", "tz": "UTC" }, "action": { "kind": "command", "argv": ["ls"], "cwd": "/srv" } });
+    assert_eq!(ask(app(), "POST", "/api/scheduled-jobs", new.clone()).0, 403);
+    assert_eq!(ask(agent(), "POST", "/api/scheduled-jobs", new).0, 201);
+    // A signed switch-on names the version the person read.
+    let seen = ask(agent(), "GET", "/api/scheduled-jobs/j", json!({})).1["contentDigest"].clone();
+    for stale in [json!({ "enabled": true }), json!({ "enabled": true, "seen": "old" })] {
+        let answer = ask(person(), "PATCH", "/api/scheduled-jobs/j", stale);
+        assert_eq!((answer.0, answer.1["code"].as_str()), (409, Some("job_changed")));
+    }
+    assert_eq!(ask(person(), "POST", "/api/scheduled-jobs/j/run", json!({})).0, 409);
+    let on = ask(person(), "PATCH", "/api/scheduled-jobs/j", json!({ "enabled": true, "seen": seen }));
+    assert_eq!(on.0, 200, "{}", on.1);
 }
