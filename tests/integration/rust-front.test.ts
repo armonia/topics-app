@@ -165,6 +165,9 @@ describe("the setting is on and the front does not stay up", () => {
         // Whoever comes through a tunnel is not the owner.
         expect(status).toBe(401);
       }
+      // The panel says who answers, not what the switch asks for.
+      const why = mode === "silent" ? "notStarted" : "gaveUp";
+      await until(`the status says ${why}`, async () => (await call(target, "/api/system/status")).server.rustFront === why);
       // RUSTSRV-03: a front that did not stay up is a health row in error (the dying one gives up after its retries).
       await until("health reports the front in error", async () => {
         const body = (await (await fetch(`${target.base}/api/system/health`)).json()) as { subsystems: Array<{ id: string; state: string; reason: string }> };
