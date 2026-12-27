@@ -39,6 +39,8 @@ Client:
 - `highlight.js`: BSD-3-Clause
 - `lucide-react`: ISC
 
+A checkout can also build **topics-server-rs**, the server written in Rust (`server-rs/`, off by default, in no installer). Built on **tokio** and **axum** (MIT), **rustls** with **ring** and **AWS-LC** (Apache-2.0, ISC, MIT and BSD parts), **rusqlite** with SQLite (MIT, public domain) and **gix** (MIT or Apache-2.0); its other crates are under permissive licences too (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0, CDLA-Permissive-2.0). `native/server-landing/bun-glob` carries **Bun**'s glob matcher (MIT), with its notice in that folder.
+
 Each package is © its respective authors and provided under its own license. Refer to each project's repository for the authoritative license text.
 
 The legacy Electron installers still listed on the Releases page (the `v*` tags, up to and including the last v1 build) do embed **Electron** with its **Chromium** and **Node.js** runtimes, under the licenses shipped inside those packages. That shell was archived in v2.0.0 and is no longer built or updated.

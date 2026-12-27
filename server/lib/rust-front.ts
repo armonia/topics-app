@@ -16,30 +16,32 @@ export function rustGateEnabled(env: Record<string, string | undefined>, setting
   return switchedOn(env.TOPICS_RUST_GATE, settingsRow, "rustGateEnabled");
 }
 
+/** Who answers on the public port right now, and why. The panel shows it beside the switch. */
+export type RustFrontState = "off" | "serving" | "notBuilt" | "notStarted" | "gaveUp";
+
+let state: RustFrontState = "off";
+export const getRustFrontState = (): RustFrontState => state;
+export function setRustFrontState(next: RustFrontState): void {
+  state = next;
+}
+
 /** `TOPICS_RUST_FRONT=1|0` wins over the setting. */
 export function rustFrontEnabled(env: Record<string, string | undefined>, settingsRow: string | null | undefined): boolean {
   return switchedOn(env.TOPICS_RUST_FRONT, settingsRow, "rustFrontEnabled");
 }
 
-/** What the boot made of the switch in this process. `not-tried`: it was off then. */
-export type RustFrontState = "not-tried" | "up" | "not-built" | "failed";
-
-let frontState: RustFrontState = "not-tried";
-
-export function setRustFrontState(state: RustFrontState): void {
-  frontState = state;
-}
-
 const FRONT_READINGS: Record<RustFrontState, HealthReading> = {
-  up: { state: "ok", reason: "front-running" },
-  "not-tried": { state: "off", reason: "front-next-start" },
-  "not-built": { state: "error", reason: "front-not-built" },
-  failed: { state: "error", reason: "front-down" },
+  serving: { state: "ok", reason: "front-running" },
+  // The switch was off at this boot.
+  off: { state: "off", reason: "front-next-start" },
+  notBuilt: { state: "error", reason: "front-not-built" },
+  notStarted: { state: "error", reason: "front-down" },
+  gaveUp: { state: "error", reason: "front-down" },
 };
 
 /** The front's health row, or `null` with the switch off: no row then. */
 export function rustFrontHealth(env: Record<string, string | undefined>, settingsRow: string | null | undefined): HealthReading | null {
-  return rustFrontEnabled(env, settingsRow) ? FRONT_READINGS[frontState] : null;
+  return rustFrontEnabled(env, settingsRow) ? FRONT_READINGS[state] : null;
 }
 
 function switchedOn(override: string | undefined, settingsRow: string | null | undefined, key: string): boolean {
