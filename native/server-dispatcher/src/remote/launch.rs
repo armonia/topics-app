@@ -439,12 +439,7 @@ impl RemoteNodeLane {
             "model": model,
             "effort": effort,
         });
-        let round_at = self.ports.last_round_at(&self.comments(id));
         if let Some(map) = body.as_object_mut() {
-            // An older cloud session of the card is not resumed.
-            if let Some(at) = round_at {
-                map.insert("roundAt".into(), at.into());
-            }
             if let Some(branch) = base_branch {
                 map.insert("baseBranch".into(), branch.as_str().into());
             }

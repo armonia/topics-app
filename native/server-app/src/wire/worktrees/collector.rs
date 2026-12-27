@@ -10,8 +10,6 @@ use topics_server_dispatcher::api::Dispatch;
 use topics_server_dispatcher::engine::Handle;
 use topics_server_core::rusqlite::{self, OptionalExtension};
 use topics_server_db::{notification_log::update_notification_by_dedupe_key, SystemEnv};
-use topics_server_landing::api::LandingPhase;
-use topics_server_prompt::service::PromptService;
 use topics_server_tasks::{AddCommentArgs, TaskService};
 use topics_server_worktrees::api::{
     self as wt, GcSettings, NewRow, NewWorktree, OwnedRoots, WorktreeManager, WorktreePatch,
@@ -227,13 +225,6 @@ impl RunnerPorts for Collector {
             None => true,
         }
     }
-    fn turn_running(&self, session_key: &str) -> bool {
-        self.0.find::<PromptService>().is_none_or(|prompt| prompt.streams().is_streaming(session_key).is_some())
-    }
-    fn land_pending(&self, task_id: &str) -> bool {
-        let ticket = self.landing().ok().and_then(|desk| desk.status(task_id));
-        ticket.is_some_and(|t| matches!(t.phase, LandingPhase::Queued | LandingPhase::Running))
-    }
     fn checkout_of_task(&self, task_id: &str) -> Option<TaskCheckout> {
         self.0
             .read(|db| {
@@ -300,12 +291,12 @@ impl RunnerPorts for Collector {
         self.on_card(task_id, move |svc| svc.release(&args).map(drop))
     }
     fn comment(&self, task_id: &str, message: &str, kind: NoteKind) -> Result<(), String> {
-        let once = kind != NoteKind::Plain;
+        let once = matches!(kind, NoteKind::ServiceOnce);
         let args = AddCommentArgs {
             task_id: task_id.into(),
             author: "system".into(),
             content: message.into(),
-            kind: (kind == NoteKind::ServiceOnce).then(|| "service".into()),
+            kind: once.then(|| "service".into()),
             once: once.then_some(true),
             ..Default::default()
         };

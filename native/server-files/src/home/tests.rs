@@ -185,16 +185,6 @@ fn a_save_cut_in_half_is_finished_only_when_it_is_certainly_ours() {
     assert!(f.home.text(&path, false).unwrap().get("aside").is_none());
 }
 
-/// `finish_save` subtracts one clock of a file from another: written in the same tick,
-/// they must read the same. The first instant is one the old sum rounded down.
-#[test]
-fn an_instant_reads_the_same_from_every_clock_of_a_file() {
-    for (secs, nanos) in [(1_798_388_713_u64, 281_377_395_u32), (1_798_384_000, 1), (1_798_384_001, 999_999_999)] {
-        let at = std::time::UNIX_EPOCH + std::time::Duration::new(secs, nanos);
-        assert_eq!(super::disk::ms(Ok(at)), secs as f64 * 1000.0 + f64::from(nanos) / 1e6, "{secs}.{nanos}");
-    }
-}
-
 #[test]
 fn only_a_half_written_text_reads_as_half_saved() {
     use super::save::is_half_saved;

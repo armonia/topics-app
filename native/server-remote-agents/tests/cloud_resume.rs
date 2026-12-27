@@ -18,8 +18,6 @@ struct Cloud {
     events: Mutex<Vec<Value>>,
     created: Mutex<u32>,
     said: Mutex<Vec<String>>,
-    /// The sessions archived.
-    stopped: Mutex<Vec<String>>,
 }
 
 #[async_trait]
@@ -29,9 +27,8 @@ impl Http for Cloud {
         let body = match (request.method, path.as_str()) {
             ("GET", "environment_providers") => json!({ "environments": [{ "environment_id": "env", "kind": "anthropic_cloud", "state": "active" }] }),
             ("POST", "sessions") => {
-                let mut created = self.created.lock().unwrap();
-                *created += 1;
-                json!({ "id": if *created == 1 { "session_n".to_string() } else { format!("session_n{created}") } })
+                *self.created.lock().unwrap() += 1;
+                json!({ "id": "session_n" })
             }
             ("GET", p) if p.starts_with("sessions/session_n/events") => {
                 let all = self.events.lock().unwrap();
@@ -40,10 +37,6 @@ impl Http for Cloud {
                 let data: Vec<Value> = all[from..].to_vec();
                 let last = data.last().map(|e| e["uuid"].clone());
                 json!({ "data": data, "has_more": false, "last_id": last })
-            }
-            ("POST", p) if p.ends_with("/archive") => {
-                self.stopped.lock().unwrap().push(p.to_owned());
-                json!({})
             }
             ("POST", _) => {
                 if let Some(body) = &request.body {
@@ -304,31 +297,4 @@ async fn an_open_background_command_is_waited_for_up_to_45_silent_minutes() {
     assert_eq!(report.status, "review");
     assert_ne!(report.dispatch_error, Some("cloud_session_stalled"));
     assert!(report.comments.iter().any(|c| c.content.contains("the build is running")));
-}
-
-/// 27/12, card 5d46ee3e: delivered by another node and sent back, the card came back to
-/// the cloud and got the session started before all that, with the old text
-/// (KANBAN-CLOUD-ROUND-01). A restart inside the round resumes the same one.
-#[tokio::test]
-async fn a_session_is_resumed_only_inside_the_round_it_started_in() {
-    let stage = Stage::new("round");
-    // 2026-12-26T22:04:00Z.
-    stage.clock.store(1_798_322_640_000, Ordering::SeqCst);
-    let ask = |round: Option<&str>| CreateRunBody {
-        origin_task_id: "7a95c0de0000".into(),
-        origin_url: stage.root.join("origin").to_string_lossy().into_owned(),
-        text: "card".into(),
-        round_at: round.map(str::to_string),
-        ..Default::default()
-    };
-    let first = stage.node().create_run(&ask(None)).await.unwrap();
-    let before = Some("2026-12-26T21:00:00.000Z");
-    assert_eq!(stage.node().create_run(&ask(before)).await.unwrap(), first, "the same round");
-    assert_eq!((*stage.cloud.created.lock().unwrap(), stage.cloud.stopped.lock().unwrap().len()), (1, 0));
-
-    let second = stage.node().create_run(&ask(Some("2026-12-27T02:50:00.000Z"))).await.unwrap();
-    assert_ne!(second, first);
-    assert_eq!(*stage.cloud.stopped.lock().unwrap(), [format!("sessions/{first}/archive")]);
-    let left: Value = serde_json::from_slice(&std::fs::read(stage.root.join("state").join("runs.json")).unwrap()).unwrap();
-    assert_eq!(left.as_object().unwrap().keys().collect::<Vec<_>>(), [&second]);
 }

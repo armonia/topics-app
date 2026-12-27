@@ -660,7 +660,7 @@ impl FlowScheduled for World {
     fn in_ci_phase(&self, card: &Value) -> bool {
         card["landIntent"].is_string() || card["stage"] == "ci"
     }
-    fn inspect(&self, _repo: &str, _task_id: &str, _commit: &str, _files: &[String], _unit_ran_in_ci: bool) -> Result<Value, String> {
+    fn inspect(&self, _repo: &str, _task_id: &str, _commit: &str, _files: &[String]) -> Result<Value, String> {
         Ok(self.answer("inspect"))
     }
     fn false_main_claims(&self, _repo: &str, _thread: &[Value]) -> Result<Option<Vec<String>>, String> {

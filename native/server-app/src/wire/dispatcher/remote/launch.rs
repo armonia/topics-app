@@ -278,9 +278,6 @@ impl ThreadWords for Words {
     fn is_parked(&self, task: &TaskState) -> bool {
         task.status == "backlog" || task.dispatch_state.as_deref() == Some(topics_server_tasks::pure::board_base::PARKED_STOPPED)
     }
-    fn crosses_review(&self, content: &str) -> bool {
-        topics_server_tasks::pure::board_base::parse_status_event(content).is_some_and(|move_| move_.from == "review" || move_.to == "review")
-    }
     fn language_directive(&self, lang: &str) -> String {
         topics_server_chat::checks::topics_agent_prompt::language_directive(lang).to_string()
     }
@@ -297,11 +294,6 @@ fn thread(comments: &Value) -> Vec<ThreadComment> {
         media: c["media"].as_array().map(|m| m.iter().filter_map(|p| p.as_str().map(str::to_string)).collect()).unwrap_or_default(),
     };
     comments.as_array().map(|all| all.iter().map(one).collect()).unwrap_or_default()
-}
-
-/// `lastRoundAt` of the card's thread.
-pub(super) fn last_round_at(comments: &[Value]) -> Option<String> {
-    run_brief::last_round_at(&Words, &thread(&Value::Array(comments.to_vec())))
 }
 
 /// The card's description, bar and thread, closed by the board's language.

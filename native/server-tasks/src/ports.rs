@@ -179,9 +179,6 @@ pub trait StatusPorts: Clock {
     fn budget_share(&self, value: Option<f64>) -> f64;
     /// `markTargetNotificationsSeen("task", taskId)` (notification log).
     fn mark_task_notifications_seen(&self, db: &Connection, task_id: &str);
-    /// `announceTaskClosed(db, taskId)` (`card-close.ts`): the card became done or was
-    /// archived. Said inside the write, so the listener reads the card again later.
-    fn card_closed(&self, _task_id: &str) {}
     /// `branchAheadOf(repoRootFor(..))`: the worktree branch, when it has commits.
     fn branch_ahead(&self, task_id: &str, project_id: Option<&str>, topic_id: &str) -> Option<String>;
 }

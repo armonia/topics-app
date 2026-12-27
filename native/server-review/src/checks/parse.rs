@@ -26,7 +26,7 @@ pub fn static_rails_check() -> ReviewCheck {
     let rails = [
         "tmp-canonical", "api-door", "route-shadowing", "any", "ref-callbacks", "any-budget", "eslint-disable", "emdash", "backup-residue",
         "migrations", "identifier-language", "comment-language", "gates-orfani", "untraced-tests", "module-mock-restore", "spec-coverage", "sleeps",
-        "test-skips", "ui-language", "text-drafts", "ui-fixtures", "ui-isolation", "bloat", "security --only=data,home,secrets", "eol", "nul", "typography",
+        "test-skips", "ui-language", "ui-fixtures", "ui-isolation", "bloat", "security --only=data,home,secrets", "eol", "nul", "typography",
     ];
     check("static-rails", &rails.map(|r| format!("bun run check:{r}")).join(" && "))
 }

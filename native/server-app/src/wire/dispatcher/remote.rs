@@ -75,9 +75,6 @@ impl RemoteNodePorts for RemoteNodes {
     fn assert_run_body_fits(&self, body: &Value) -> NodeResult<()> {
         launch::assert_run_body_fits(self, body)
     }
-    fn last_round_at(&self, comments: &[Value]) -> Option<String> {
-        launch::last_round_at(comments)
-    }
     fn node_run_description(&self, project_id: &str, description: &Value, comments: &Value, bar: &Value) -> String {
         launch::node_run_description(self, project_id, description, comments, bar)
     }

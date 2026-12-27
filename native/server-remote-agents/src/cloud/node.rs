@@ -908,7 +908,7 @@ impl Shared {
             origin_url: body.origin_url.clone(),
             branch: session.delivery_branch,
             account: env.account.filter(|a| !a.is_empty()),
-            started_at: Some(self.now()),
+            started_at: None,
             delivered: false,
         };
         self.register(&sid, base, notes)?;
@@ -1246,13 +1246,6 @@ impl CloudNode {
                 if p.delivered {
                     lock(&s.runs).remove(sid);
                     s.forget(sid)?;
-                    continue;
-                }
-                // Started before the card was delivered elsewhere or sent back: it works on
-                // the text of then (KANBAN-CLOUD-ROUND-01).
-                let round = body.round_at.as_deref().and_then(js::parse_iso);
-                if p.started_at.zip(round).is_some_and(|(started, round)| round > started) {
-                    s.stop(sid).await?;
                     continue;
                 }
                 let now = s.now();

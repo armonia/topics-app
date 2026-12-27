@@ -140,7 +140,7 @@ fn filled(value: &Value) -> Option<String> {
 }
 
 /// The chat whose window takes an agent's page: a sub-agent's is its parent's.
-pub fn filing_chat_of(host: &impl BrowserHost, topic: &Value) -> String {
+fn filing_chat_of(host: &impl BrowserHost, topic: &Value) -> String {
     let parent = if truthy(&topic["subagentOf"]) { host.browser_host_topic_of(topic) } else { None };
     parent.unwrap_or_else(|| id_of(topic))
 }

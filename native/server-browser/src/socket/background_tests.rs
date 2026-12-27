@@ -267,35 +267,3 @@ async fn a_call_waits_for_a_dropped_pane_and_never_acts_twice() {
     // Looking goes to the headless page, and says so.
     assert!(call("browser_observe").await.unwrap()["pane_note"].as_str().unwrap().contains("did not come back"));
 }
-
-/// A native page that exists is woken, never navigated (NATDEL-07).
-#[tokio::test(start_paused = true)]
-async fn a_page_at_rest_is_asked_back_and_counts_as_there_even_when_slow() {
-    let mut mac = mac(false);
-    let page = mac.hosted(CHAT, Some(BackgroundKind::Filed)).await;
-    mac.pages.rest_session(&format!("session-{CHAT}"));
-    assert!(!mac.hub.delegates().is_delegated(CHAT));
-    mac.hub.close(&page.socket, 1000);
-    mac.ops();
-    let pages = mac.pages.clone();
-    let asked = tokio::spawn(async move { pages.reclaim(CHAT).await });
-    pass(50).await;
-    let page = mac.join(CHAT, Some(BackgroundKind::Filed), "app-1");
-    assert!(asked.await.unwrap() && mac.hub.delegates().is_delegated(CHAT));
-    assert_eq!(mac.ops(), [format!("host {CHAT}")]);
-    // At rest again, and this time the app does not answer.
-    mac.pages.rest_session(&format!("session-{CHAT}"));
-    mac.hub.close(&page.socket, 1000);
-    assert!(mac.pages.reclaim(CHAT).await, "it may hold a form: resting, not gone");
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_dropped_pane_is_woken_while_its_agent_works_and_no_page_is_nothing_to_protect() {
-    let mut mac = mac(true);
-    assert!(!mac.pages.reclaim(CHAT).await, "nobody came");
-    mac.ops();
-    let pane = mac.join(CHAT, None, "app-1");
-    mac.hub.close(&pane.socket, 1006);
-    assert!(mac.pages.reclaim(CHAT).await);
-    assert_eq!(mac.ops(), [format!("hold {CHAT}")]);
-}

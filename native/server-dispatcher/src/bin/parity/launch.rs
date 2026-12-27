@@ -26,7 +26,6 @@ fn facts(v: &Value) -> kickoff::KickoffFacts {
         clock_line: text("clockLine"),
         language_directive: text("languageDirective"),
         lessons: strings("lessons"),
-        evidence_dir: text("evidenceDir"),
     }
 }
 

@@ -26,8 +26,6 @@ use topics_server_shared::server::turn_ceiling::TurnCeiling;
 use topics_server_subagents::discovery::normalize_prompt_snippet;
 use topics_server_subagents::remote::{child_answer_of, decode_log_since, encode_log_offset, random_log_epoch, RemoteChildLog};
 use topics_server_subagents::{native_row, Pending, Refusal, RemoteAttempt, RemoteChildren, RemoteStart, RemoteTry, Subagents};
-use topics_server_core::playwright::PLAYWRIGHT_BROWSERS_TOOL;
-use topics_server_system_around::processes::browser_words::read_browser_words;
 use topics_server_system_around::processes::subagent_remote::{decide_remote_spawn, local_place_of, mac_only_match_of, mandate_tie_of, relative_to_checkout, LocalPlaceInput, RemoteSpawnRequest};
 use topics_server_worktrees::api as trees;
 
@@ -120,8 +118,6 @@ struct Launch {
     state: Arc<State>,
     app: Arc<App>,
     road: NodeRoad,
-    /// The nodes that can do its headless browser work; `None`: any.
-    only: Option<HashSet<String>>,
     parent_session_key: String,
     held: Mutex<Vec<String>>,
 }
@@ -141,7 +137,7 @@ impl Launch {
     /// The first online node with a free seat, outside `asked`.
     fn free_node(&self, starting: &HashMap<String, i64>, fits: impl Fn(&str) -> bool) -> Option<ChildNode> {
         let nodes = self.road.online().map_err(|e| eprintln!("[spawn] the nodes were not read: {e}")).ok()?;
-        nodes.into_iter().filter(|n| fits(&n.id) && self.only.as_ref().is_none_or(|only| only.contains(&n.id))).find_map(|n| {
+        nodes.into_iter().filter(|n| fits(&n.id)).find_map(|n| {
             let running = self.app.ctx.db.read_blocking(|c| Ok(rows::count_running_remote_children(c, &n.id))).ok()?;
             let load = running + starting.get(&n.id).copied().unwrap_or(0);
             (load < n.slots).then_some(ChildNode { machine_id: n.id, name: n.name })
@@ -275,17 +271,7 @@ impl State {
         if isolated && base.is_none() {
             return Ok((ChildSpawn::Stayed { reason: "origin's default branch is unknown in this checkout, so a node has nothing to start the worktree from".into() }, None));
         }
-        let mac_only = mac_only_match_of(&asked.prompt, asked.agent_type.as_deref(), blocked, |text| mac_only_match(text, "").or_else(|| mac_only_word(text)));
-        // Headless work leaves only for a node that reports Playwright's browsers.
-        let words = || read_browser_words(&format!("{}\n{}", asked.prompt, asked.agent_type.as_deref().unwrap_or_default())).playwright;
-        let headless = Some(()).filter(|()| blocked && asked.machine.is_none()).and_then(|()| words());
-        let only = match &headless {
-            Some(_) => Some(road.online_with(PLAYWRIGHT_BROWSERS_TOOL).await.map_err(|e| (500, e))?),
-            None => None,
-        };
-        if let (Some(word), None, true) = (&headless, &mac_only, only.as_ref().is_some_and(HashSet::is_empty)) {
-            return Ok((ChildSpawn::Stayed { reason: format!("the prompt says \"{word}\" and no paired node online reports Playwright's browsers") }, None));
-        }
+        let mac_only = mac_only_match_of(&asked.prompt, asked.agent_type.as_deref(), |text| mac_only_match(text, "").or_else(|| mac_only_word(text)));
         let folder = |path: &Path| path.to_string_lossy().into_owned();
         let own_checkout = folder(&app.root);
         let data_dirs = vec![folder(road.app_data_dir()), folder(&dirs::home().join(".topics"))];
@@ -313,7 +299,7 @@ impl State {
             origin_url,
             max_bundle_bytes: None,
         };
-        let launch = Launch { state: self.clone(), app: app.clone(), road, only, parent_session_key: asked.parent_session_key.clone(), held: Mutex::default() };
+        let launch = Launch { state: self.clone(), app: app.clone(), road, parent_session_key: asked.parent_session_key.clone(), held: Mutex::default() };
         let spawned = spawn_remote_child(&launch, &input).await;
         Ok((spawned, Some(launch)))
     }

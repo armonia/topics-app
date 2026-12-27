@@ -22,11 +22,6 @@ fn text(value: &Value) -> &str {
     value.as_str().unwrap_or("")
 }
 
-fn options_of(args: &Value, repo: &Path) -> InspectOptions {
-    let named = args["turnHosts"].as_array().into_iter().flatten().filter_map(|bin| bin.as_str().map(PathBuf::from));
-    InspectOptions { unit_ran_in_ci: args["unitRanInCi"] == true, turn_hosts: named.chain([repo.join(turn_host_path())]).collect() }
-}
-
 struct Table(Value);
 
 impl ReviewPolicy for Table {
@@ -107,7 +102,7 @@ impl ReviewDoors for Script {
     fn person_paths(&mut self, _: &str) -> Vec<Value> {
         Vec::new()
     }
-    fn inspect(&mut self, _: &ScheduledReviewCard, _: &[String], _: bool) -> Result<InspectionReport, String> {
+    fn inspect(&mut self, _: &ScheduledReviewCard, _: &[String]) -> Result<InspectionReport, String> {
         self.trace.push(json!(["inspect"]));
         let said = &self.script["inspect"];
         match said["err"].as_str() {
@@ -210,11 +205,6 @@ pub(super) fn execute(argv: &[String], cwd: Option<&Path>, env: &[(String, Strin
     let failed = |error: String| ProcessResult { spawn_failed: true, spawn_error: Some(error), ..Default::default() };
     let Some((program, rest)) = argv.split_first() else { return failed("empty argv".into()) };
     let mut command = Command::new(program);
-    if program == "bun" {
-        std::env::vars_os().map(|(name, _)| name).filter(|name| is_server_setting(&name.to_string_lossy())).for_each(|name| {
-            command.env_remove(name);
-        });
-    }
     command.args(rest).envs(env.iter().cloned()).stdout(Stdio::piped()).stderr(Stdio::piped());
     command.stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() });
     if let Some(cwd) = cwd {
@@ -356,7 +346,7 @@ pub fn call(op: &str, args: &Value) -> Option<Value> {
         }
         "inspect" => {
             let system = machine();
-            let report = inspect_delivery(&repo, text(&args["taskId"]), commit, &strings(&args["files"]), &options_of(args, &repo), &system);
+            let report = inspect_delivery(&repo, text(&args["taskId"]), commit, &strings(&args["files"]), &system);
             match report {
                 Ok(report) => json!({ "ok": report }),
                 Err(error) => json!({ "err": error }),

@@ -28,9 +28,6 @@ pub struct DeliverySheetData {
     pub summary: Option<String>,
     /// Changed and never committed. `None` = nobody could count, not zero.
     pub uncommitted_files: Option<i64>,
-    /// The thread holds a delivery summary written in the current turn. Not the same as
-    /// `summary`, which may be the machine's own note about a turn that died.
-    pub has_delivery_summary: bool,
 }
 
 /// The width; the rest of the frame is written out in `sheet.svg`.
@@ -106,12 +103,8 @@ pub fn render_delivery_sheet(data: &DeliverySheetData) -> String {
     // Work never committed and no work at all are opposite decisions: two sentences.
     let has_branch = data.branch.as_deref().is_some_and(|b| !b.is_empty());
     let handed_over = has_branch && data.files_changed.unwrap_or(0) > 0;
-    // A third case shares the zero: a job with no code to write. It needs all three
-    // facts measured, because an unknown count is not a clean one.
-    let nothing_to_merge = data.has_delivery_summary && data.files_changed == Some(0) && data.uncommitted_files == Some(0);
     let state = match data.uncommitted_files {
         Some(dirty) if !handed_over && dirty > 0 => format!("Nel worktree ci sono {dirty} file modificati mai committati: il lavoro c'e', non e' consegnato."), // allow-italian: text of the sheet
-        _ if has_branch && !handed_over && nothing_to_merge => "Nessun commit sul ramo: non c'e' niente da unire.".into(), // allow-italian: text of the sheet
         _ if has_branch && !handed_over => "Il ramo non porta ancora nessun commit: il lavoro non e' consegnato.".into(), // allow-italian: text of the sheet
         _ => String::new(),
     };
@@ -160,20 +153,5 @@ mod tests {
         assert_eq!(wrap_text("one two three four", 7, 2), ["one two", "three…"]);
         assert_eq!(wrap_text("abcdefghij", 5, 1), ["abcd…"]);
         assert!(wrap_text("  ", 5, 1).is_empty());
-    }
-
-    /// A job with no code to write is not a delivery that is missing; a count nobody
-    /// could take, or a turn that wrote no summary, still is.
-    #[test]
-    fn a_delivered_turn_with_nothing_to_merge_says_so() {
-        let on = |files_changed, uncommitted_files, has_delivery_summary| {
-            render_delivery_sheet(&DeliverySheetData { branch: Some("topics/work".into()), files_changed, uncommitted_files, has_delivery_summary, ..Default::default() })
-        };
-        let (nothing, missing) = ("non c'e' niente da unire", "Il ramo non porta ancora nessun commit"); // allow-italian: text of the sheet
-        assert!(on(Some(0), Some(0), true).contains(nothing));
-        for svg in [on(Some(0), Some(0), false), on(None, Some(0), true), on(Some(0), None, true)] {
-            assert!(svg.contains(missing) && !svg.contains(nothing));
-        }
-        assert!(on(Some(0), Some(2), true).contains("2 file modificati"));
     }
 }

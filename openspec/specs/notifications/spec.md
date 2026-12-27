@@ -373,8 +373,7 @@ copia non rigenerata è una copia che si comporta diversamente.
 
 ### Requirement: NOTIF-HIST-01 — La cronologia degli avvisi non si sdoppia, e non stampa numeri finti
 
-Una riga nuova SHALL andare in TESTA alla cronologia, anche quando ha lo stesso
-istante di quella prima: a pari istante decide l'ordine di scrittura.
+Una riga nuova SHALL andare in TESTA alla cronologia.
 
 Una riga che QUESTA finestra ha appena scritto NON SHALL essere duplicata quando
 torna indietro dal server: sono lo stesso avviso visto due volte.
@@ -391,10 +390,6 @@ un difetto arriva fino agli occhi di chi guarda.
 #### Scenario: una data illeggibile
 - **GIVEN** un istante non interpretabile
 - **THEN** NON SHALL comparire un valore non-numerico
-
-#### Scenario: due avvisi nello stesso millisecondo
-- **GIVEN** due avvisi scritti con lo stesso istante
-- **THEN** quello scritto dopo SHALL comparire per primo
 
 ### Requirement: QUIET-01 — Con «Non disturbare» acceso non si bussa, ma solo su una lettura VERA
 

@@ -1305,7 +1305,6 @@ impl ev::TaskCards for ReviewHost {
             labels: data.labels.clone(),
             summary: data.summary.clone(),
             uncommitted_files: data.uncommitted_files,
-            has_delivery_summary: data.has_delivery_summary,
         }))
     }
     fn write_sheet(&self, task_id: &str, svg: &str) -> ev::PortResult<Option<String>> {

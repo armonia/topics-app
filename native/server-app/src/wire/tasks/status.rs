@@ -140,10 +140,6 @@ fn git(cwd: &str, args: &[&str]) -> Option<String> {
 }
 
 impl StatusPorts for Board {
-    fn card_closed(&self, task_id: &str) {
-        crate::wire::worktrees::card_closed(&self.app, task_id);
-    }
-
     fn asks_sight_ok(&self, ask: &str) -> bool {
         topics_server_review::evidence::api::asks_sight_ok(Some(ask))
     }
