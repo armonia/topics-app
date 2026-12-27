@@ -23,6 +23,7 @@ import { useT } from './useT';
 import { addCatalogue } from '../lib/i18n';
 import MAIL_RULES_IT from '../lib/i18n-mail-rules-it';
 import MAIL_RULES_EN from '../lib/i18n-mail-rules-en';
+import '../lib/i18n-disk-words';
 
 // The panel brings its own words: without them its row would show a bare key, and no name would find it.
 addCatalogue('it', MAIL_RULES_IT);

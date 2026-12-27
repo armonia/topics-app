@@ -189,8 +189,7 @@ export const TOOLS = [
     },
     annotations: MODIFICA,
   },
-  ...COMMAND_TOOLS,
-  ...DISK_TOOLS,
+  ...COMMAND_TOOLS, ...DISK_TOOLS,
   {
     name: "list_processes",
     description:
