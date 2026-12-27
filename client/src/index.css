@@ -2632,11 +2632,12 @@ details[open] > summary [data-fold-arrow="details"] { rotate: 90deg; }
 button.row-count { cursor: pointer; }
 button.row-count:hover { color: var(--text); }
 /* A count alone is narrower than a target: it answers on the capsule's own ends too, and under a finger over the time
- * beside it, which answers nothing. Never over the name, on the other side. */
-button.row-count:first-child::after { left: -3px; }
+ * beside it, which answers nothing. Never over the name, on the other side: the capsule starts 2px before the name's
+ * box ends, and a count that reached 3 shared that edge with it to the pixel. */
+button.row-count:first-child::after { left: -2px; }
 button.row-count:last-child::after { right: -5px; }
 @media (pointer: coarse) {
-  button.row-count:last-child::after { right: -20px; }
+  button.row-count:last-child::after { right: -23px; }
 }
 .row-count:focus-visible { outline: 2px solid color-mix(in srgb, var(--primary) 60%, transparent); outline-offset: 1px; }
 /* A segment that finds no room for the name's first letters beside it leaves whole: the difference in pixels, multiplied

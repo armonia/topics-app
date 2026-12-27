@@ -1,7 +1,7 @@
 import { Kanban } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import type { BoardTask } from '@/lib/board';
-import { openTaskInApp } from '@/lib/openTaskLink';
+import { buildTaskLink, openTaskInApp } from '@/lib/openTaskLink';
 import { openTopicInApp } from '@/lib/deepLinkEntry';
 import { taskCardPhase } from '@/lib/taskCardState';
 import { WorkedMinutes, WorkMeter } from '@/components/Board/WorkMeter';
@@ -64,6 +64,8 @@ export function TopicCardRows({ cards, depth, topicId }: { cards: readonly Board
             name={c.text}
             depth={depth}
             onOpen={() => openCardWithChat(c.id, topicId)}
+            openLabel={tr('objectMenu.openTask')}
+            link={buildTaskLink(c.id, c.text)}
             data-testid="topic-card-row"
             data-phase={phase}
             // The line lies under the name without moving it: this row has one line of words, at work or not.
