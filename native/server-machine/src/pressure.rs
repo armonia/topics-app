@@ -58,12 +58,29 @@ impl Machine for System {
 
     fn pressure(&mut self) -> Pressure {
         let ticks = platform::cpu_ticks();
-        Pressure { available_mem_gb: platform::available_mem_bytes().map(|b| b as f64 / 1e9), cpu_pct: self.cpu.sample(ticks, now_ms()) }
+        Pressure {
+            available_mem_gb: platform::available_mem_bytes().map(|b| b as f64 / 1e9),
+            cpu_pct: self.cpu.sample(ticks, now_ms()),
+            load_per_core: load_per_core(),
+        }
     }
 
     fn alive(&self, pid: i64) -> bool {
         platform::pid_alive(pid)
     }
+}
+
+/// The 1-minute load per core; Windows has no load average.
+fn load_per_core() -> Option<f64> {
+    #[cfg(unix)]
+    {
+        let mut load = [0.0f64; 1];
+        // SAFETY: one sample into an array of one.
+        if unsafe { libc::getloadavg(load.as_mut_ptr(), 1) } == 1 {
+            return Some(load[0] / std::thread::available_parallelism().map_or(1, |n| n.get()) as f64);
+        }
+    }
+    None
 }
 
 #[cfg(unix)]
