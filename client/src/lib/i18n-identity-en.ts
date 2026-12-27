@@ -210,6 +210,7 @@ const IDENTITY_EN: Dict = {
   'plan.checkoutErr.not_configured': 'Payment is not configured on this installation.',
   'plan.checkoutErr.no_installation': 'We do not know which installation we would be buying for.',
   'plan.checkoutErr.bad_seats': 'That seat count is not valid.',
+  'plan.checkoutErr.person_only': 'Your signature is needed: subscribe from the Topics app on your Mac and confirm when it asks, or from your phone with the passkey.',
   'plan.checkoutErr.upstream_error': 'The payment service answered badly. Try again shortly.',
   'plan.checkoutErr.unreachable': 'We cannot reach the payment service. Nothing changes here.',
   'auth.err.generic': 'That did not work. Try again.',
