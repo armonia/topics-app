@@ -773,11 +773,14 @@ function App() {
       same context.
     */}
     <PendingActionProvider countdownMs={1500}>
-    <Suspense fallback={null}>
-      <PairingApproval />
-      <InAppBanners />
-      <PushEnrollPrompt />
-    </Suspense>
+    {/* A phone that loses the link before one of these has arrived keeps its app: it used to fall whole. */}
+    <ErrorBoundary frame={() => null}>
+      <Suspense fallback={null}>
+        <PairingApproval />
+        <InAppBanners />
+        <PushEnrollPrompt />
+      </Suspense>
+    </ErrorBoundary>
     <PhonePageHost />
       <div
       // NB: the landing demo (client/src/demo/landing-cursor.js, scene
