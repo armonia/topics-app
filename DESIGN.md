@@ -136,6 +136,11 @@ niente in più da guardare (`tests/e2e/sidebar-one-motion.spec.ts`).
 Righe dense di lista, card della board, chip di stato, tab, tendine, modali, la tray della
 barra dei menu.
 
+**Le scelte di ⌘K e della nuova tab** sono una riga sola, alta come una tab (34, 44 col dito):
+icona, nome, ciò che la distingue in grigio, e in fondo il tipo, il tempo o la scorciatoia. Icone e
+nomi stanno su due assi, gli stessi del campo. Le voci di una parola stanno in tre colonne sulla
+stessa riga, senza riquadri. L'unico blu è la riga scelta; cosa fa Invio lo dice la riga in fondo.
+
 ## Do's and Don'ts
 
 - Do: ogni funzione ha la sua interfaccia, interruttore più stato (cosa fa adesso e perché).
@@ -439,3 +444,8 @@ barra dei menu.
   → un video o un audio aperto da Topics parte fermo e muto, il play lo preme la persona.
 - 27/12 «da mobile non vedo l'input mentre scrivo sulla tastiera, che la tastiera ci va sopra» → il campo in
   uso sta sempre intero sopra la tastiera, su telefono e tablet, in verticale e in orizzontale.
+- 27/12 «secondo me non è ancora al top ui ux e ben impaginata, e inoltre ha il bug dell'outline, che
+  anche possiamo studiare e valutare sugli input se e come farlo» (⌘K) → una forma sola per ogni
+  scelta, su un asse solo, senza riquadri.
+- 27/12 «quando mi dice "crea chat con.." nel cmd k e n potrebbe esserci selettore direttamente anche
+  lì» → dove una riga dice con chi si apre una chat, lì si cambia, senza passare dalla chat.
