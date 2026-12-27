@@ -30,25 +30,32 @@ export function readBoardLayout(): BoardLayout {
  * approved mockup (hub-smistamento, board.html): a peek of the neighbours
  * left a working column floating between two cut-off edges.
  *
- * REVIEW IS WHOLE as soon as the row can hold the four columns (KANBAN-REVIEW-WHOLE-01).
- * From 61.75rem of row (a 1280 window with the sidebar open) the floors give way
- * before the row scrolls: a working column takes 23% of the row, between 14.5rem and
- * its usual 18rem, and Review takes what is left, up to its usual basis. The query is
- * on the ROW, not on the window, because the sidebar is what eats the room. 61.75rem
- * is 3 x 14.5 + 16 + the gaps: below it the four cannot fit, so the row scrolls and
- * the comfortable widths come back. The 2.3rem is the three gaps plus a hair, so that
- * rounding never makes the row scroll by a pixel; `grow` hands it back.
- * Between there and 90rem Review also takes most of the room an empty column leaves.
+ * REVIEW IS WHOLE as soon as the board can hold the four columns (KANBAN-REVIEW-WHOLE-01).
+ * From 63.25rem of board (a 1280 window with the sidebar open) the floors give way
+ * before the row scrolls: a working column is worth `--work-col` (`BOARD_FRAME`),
+ * Review what is left, up to its usual basis. 63.25rem is 3 x 14.5 + 16 + the gaps
+ * and the end room (3.75rem): below it the four cannot fit, so the row scrolls and
+ * the comfortable widths come back. The query is on the BOARD: not on the window,
+ * because the sidebar is what eats the room, and not on the row, because an open
+ * card narrows the row and the columns must not move under it (PANELOAD-01).
+ * Up to 90rem Review also takes most of the room an empty column leaves.
  */
 export const COLUMN_WIDTH = {
   list: 'mx-auto w-full max-w-3xl',
-  working: 'min-w-0 grow basis-full sm:basis-72 max-w-[26rem] @min-[61.75rem]/columns:basis-[clamp(14.5rem,23%,18rem)]',
-  reviewWithWork: 'min-w-0 grow basis-full sm:basis-[24rem] max-w-[36rem] lg:basis-[35rem] lg:max-w-[44rem] @min-[61.75rem]/columns:basis-[clamp(16rem,calc(100%-2.3rem-3*clamp(14.5rem,23%,18rem)),35rem)] @min-[61.75rem]/columns:@max-[90rem]/columns:grow-3',
-  review: 'min-w-0 grow basis-full sm:basis-[22rem] max-w-[34rem] lg:basis-[32rem] lg:max-w-[44rem] @min-[61.75rem]/columns:basis-[clamp(16rem,calc(100%-2.3rem-3*clamp(14.5rem,23%,18rem)),32rem)] @min-[61.75rem]/columns:@max-[90rem]/columns:grow-3',
+  working: 'min-w-0 grow basis-full sm:basis-72 max-w-[26rem] @min-[63.25rem]/board:basis-(--work-col)',
+  reviewWithWork: 'min-w-0 grow basis-full sm:basis-[24rem] max-w-[36rem] lg:basis-[35rem] lg:max-w-[44rem] @min-[63.25rem]/board:basis-[clamp(16rem,calc(100cqw-3.75rem-3*var(--work-col)),35rem)] @min-[63.25rem]/board:@max-[90rem]/board:grow-3',
+  review: 'min-w-0 grow basis-full sm:basis-[22rem] max-w-[34rem] lg:basis-[32rem] lg:max-w-[44rem] @min-[63.25rem]/board:basis-[clamp(16rem,calc(100cqw-3.75rem-3*var(--work-col)),32rem)] @min-[63.25rem]/board:@max-[90rem]/board:grow-3',
   // An empty column of «For you»: its head alone, one finger wide. Never on a
   // phone, where a column is a whole slide.
   folded: 'basis-11 grow-0',
 } as const;
+
+/**
+ * The board's outer box, in the board and in the skeleton. It is the container the
+ * columns measure to share the width: `--work-col` is a working column, 22.5% of the
+ * board between 14.5rem and its usual 18rem, in whole pixels so the end room is exact.
+ */
+export const BOARD_FRAME = 'relative flex h-full flex-col overflow-hidden @container/board [--work-col:clamp(14.5rem,round(down,22.5cqw,1px),18rem)]';
 
 export function columnWidthClass(layout: BoardLayout, isReview: boolean, reviewHasWork: boolean): string {
   if (layout === 'list') return COLUMN_WIDTH.list;
@@ -83,13 +90,11 @@ export const SOFT_EDGE_CLASS = 'scroll-edge-fade';
  *    The attributes it reads come from `trackScrollEdges`; `--edge-room` is the
  *    width it fades, the same as the padding it sits on.
  *
- * `@container/columns`: the columns read the ROW's width to share it (`COLUMN_WIDTH`).
- *
  * Why the end room is padding and not a spacer: padding-end is part of the
  * scrollable area of a flex scroller on the engines measured
  * (tests/e2e/board-columns-scroll-edges.spec.ts, KANBAN-122).
  */
-const COLUMNS_ROW_ROOM = `@container/columns ${SOFT_EDGE_CLASS} px-2 pb-6 sm:pb-4 scroll-px-2 [--edge-room:0.5rem] sm:px-3 sm:scroll-px-3 sm:[--edge-room:0.75rem]`;
+const COLUMNS_ROW_ROOM = `${SOFT_EDGE_CLASS} px-2 pb-6 sm:pb-4 scroll-px-2 [--edge-room:0.5rem] sm:px-3 sm:scroll-px-3 sm:[--edge-room:0.75rem]`;
 
 /** The columns row in the kanban grid (snap classes are added by the board). */
 export const COLUMNS_ROW_GRID = `flex h-full min-w-0 gap-2 overflow-x-auto pt-3 sm:gap-3 ${COLUMNS_ROW_ROOM}`;

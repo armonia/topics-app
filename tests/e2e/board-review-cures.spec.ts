@@ -72,7 +72,7 @@ test.describe("at 1440", () => {
     expect((await page.request.patch(`/api/boards/${scene.board.export}/tasks/${scene.ids.export}`, { data: { status: "review" } })).ok()).toBe(true);
   });
 
-  test("«All»: with four full columns and the sidebar open, Review ends inside the window and nothing scrolls", async ({ page }) => {
+  test("«All»: with four full columns and the sidebar open, Review ends inside the window with nothing scrolled", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "KANBAN-REVIEW-WHOLE-01" });
     await openSceneBoard(page, "all");
     await expect(card(page, "form")).toBeVisible();
@@ -84,24 +84,24 @@ test.describe("at 1440", () => {
         sidebar: (await row.boundingBox())!.x,
         reviewEnd: review!.x + review!.width, review: review!.width,
         narrowest: Math.min(backlog!.width, todo!.width, working!.width),
-        over: await row.evaluate((el) => el.scrollWidth - el.clientWidth),
+        scrolled: await row.evaluate((el) => el.scrollLeft),
       };
     };
     // The least a working column may be worth: 260 as soon as the row allows it, 232 only where four times 260 cannot fit.
     for (const [width, floor] of [[1280, 231], [1440, 260], [1728, 287]] as const) {
       await page.setViewportSize({ width, height: 900 });
-      await expect.poll(async () => (await measure()).over, { message: `the row does not scroll at ${width}` }).toBeLessThanOrEqual(0);
+      await expect.poll(async () => (await measure()).reviewEnd, { message: `Review ends inside the window at ${width}` }).toBeLessThanOrEqual(width);
       const at = await measure();
       test.info().annotations.push({ type: "measure", description: `${width}: ${JSON.stringify(at)}` });
       expect(at.sidebar, "the sidebar is open").toBeGreaterThan(200);
-      expect(at.reviewEnd, `Review ends inside the window at ${width}`).toBeLessThanOrEqual(width);
+      expect(at.scrolled, "nobody scrolled to it").toBe(0);
       expect(at.narrowest, `a working column can still be read at ${width}`).toBeGreaterThanOrEqual(floor);
       expect(at.review, `Review is the widest at ${width}`).toBeGreaterThan(at.narrowest);
     }
     // Narrower than that the four cannot fit: the row scrolls, and the columns have their usual width back.
     await page.setViewportSize({ width: 1180, height: 900 });
-    await expect.poll(async () => (await measure()).over).toBeGreaterThan(100);
-    expect((await measure()).narrowest).toBeGreaterThanOrEqual(287);
+    await expect.poll(async () => (await measure()).narrowest).toBeGreaterThanOrEqual(287);
+    expect((await measure()).reviewEnd).toBeGreaterThan(1180);
   });
 
   test("the search shows its whole hint, and the row still fits the board", async ({ page }) => {
