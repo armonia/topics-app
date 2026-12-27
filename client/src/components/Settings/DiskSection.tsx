@@ -1,4 +1,4 @@
-import '../../lib/i18n-settings-words';
+import '../../lib/i18n-disk-words';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { Button, RowButton } from '@/ui/primitives/Button';

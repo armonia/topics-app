@@ -10,6 +10,7 @@
  * too, hung from an invisible box in the middle of the window, with a light veil
  * of its own on the scrim plane under it.
  */
+import '@/lib/i18n-disk-words';
 import { lazy, Suspense, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { CalendarDays, Gauge, GitBranch, HardDrive, Mail, Plug, ShieldCheck } from 'lucide-react';
