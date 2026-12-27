@@ -97,6 +97,10 @@ impl ScheduleRouteHost for Person {
     fn verified_person(&self) -> bool {
         self.0
     }
+    // Bun's side mocks the signer the same way.
+    fn author(&self) -> Option<String> {
+        Some(if self.0 { "user" } else { "agent:unknown" }.into())
+    }
     fn person_only_body(&self, what: &str) -> Value {
         json!({ "error": what })
     }
@@ -400,6 +404,7 @@ fn step(op: &str, a: &Value) -> Result<Value, Fail> {
                 host: host.clone(),
                 runner: Arc::new(CommandRunner { registry: processes.clone() }),
                 project_path: Box::new(|_, _| None),
+                start_refusal: Box::new(|_, _, _, _| None),
                 on_closed: Box::new(move || {
                     counter.fetch_add(1, Ordering::SeqCst);
                 }),
