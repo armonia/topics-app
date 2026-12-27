@@ -97,6 +97,16 @@ impl TasksApi {
     pub fn late_delivery_note(&self, task_id: &str, project_id: &str) -> Result<(), PortError> {
         crate::router::late_delivery_note(&*self.ports, task_id, project_id)
     }
+
+    /// `reapAfterLand` on the ports of the routes, for the land module. Blocks.
+    pub fn reap_after_land(&self, task_id: &str, outcome: &str) -> Result<(), PortError> {
+        crate::reap::reap_after_land(&*self.ports, task_id, outcome)
+    }
+
+    /// `sweepRemoteDelivery` on the ports of the routes, for the land module. Blocks.
+    pub fn sweep_remote_delivery(&self, project_id: &str, task_id: &str, reason: &str, over: crate::reap::Sweep) -> Result<(), PortError> {
+        crate::reap::sweep_remote_delivery(&*self.ports, project_id, task_id, reason, over)
+    }
 }
 
 /// Every method and path [`TasksApi::handle`] may answer: what a transport

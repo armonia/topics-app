@@ -626,6 +626,7 @@ async fn answer(call: &str, a: &Value, host: Arc<Host>) -> Result<Value, String>
         "quarantineAlarms" => json!(quarantine_alarms(&quarantine_entries(a["state"].as_str()), now)),
         "realMain" => real_main(a).await?,
         "collectEvidence" => json!(collect_evidence_files(Path::new(s(a, "dir")), a["limit"].as_u64().map_or(CARD_EVIDENCE_MAX_FILES, |n| n as usize)).map_err(|e| e.to_string())?),
+        "relatedSpecs" => json!(related_specs(Path::new(s(a, "cwd")), &strings(&a["touched"]))),
         "pickEvidence" => {
             let specs: Vec<SpecPick> = parsed(&a["specs"])?;
             json!(pick_evidence_preview(&*remote, &strings(&a["paths"]), &strings(&a["touched"]), &specs))
