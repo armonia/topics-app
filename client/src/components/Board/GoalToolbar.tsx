@@ -111,7 +111,7 @@ function GoalRows({ others, showProject, onNew, onOpen, close }: Pick<GoalComman
             {g.title}
             {showProject && <span className="block truncate text-mini text-app-text-muted">{g.projectName}</span>}
           </span>
-          <span className="shrink-0 text-app-text-secondary">{tr(g.total === 0 ? 'board.goal.empty' : 'board.goal.finished')}</span>
+          <span className="shrink-0 text-app-text-secondary">{tr(g.closed ? 'board.goal.closed' : g.total === 0 ? 'board.goal.empty' : 'board.goal.finished')}</span>
         </RowButton>
       ))}
     </div>

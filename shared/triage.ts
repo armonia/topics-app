@@ -90,9 +90,7 @@ export type TriageDecision = Base & (
   | { kind: "move_date"; value: TriageMoveDateValue }
 );
 
-/** @knipignore What `GET /triage` answers: no screen reads it yet. */
 export interface TriageList { items: TriageDecision[]; modes: TriageModes }
-/** @knipignore What accept, correct, reject and undo answer: no screen calls them yet. */
 export interface TriageAnswer { decision: TriageDecision }
 
 /** @knipignore What a round over the whole board did, or would do with `dryRun`: no screen runs one yet. */

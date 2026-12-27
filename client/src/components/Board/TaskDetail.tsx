@@ -44,6 +44,7 @@ import { taskSessionTopicId } from './taskSessionSource';
 import type { ChatMessage } from '../../types';
 import { holdTopic } from '../../state/topicSubscriptions';
 import { mergeTaskTimeline, type TimelineItem } from './taskTimeline';
+import { ChainChangedContext } from './versionContext';
 import { deliveryNotesToFold } from './taskDeliveryNotes';
 import { AskBox } from './AskBox';
 import { canDecideReview } from '../../../../shared/board';
@@ -1371,6 +1372,8 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
       ) : (
       <div className="flex min-h-0 flex-1 flex-col">
       <div className="shrink-0" data-testid="task-brief-header">
+        {/* The open card re-reads itself too: a link written on another card changes its «after» row. */}
+        <ChainChangedContext.Provider value={() => { void load(); onChanged(); }}>
         <IdentityCard blockedChip={blockedChip} blockerAnchorRef={blockerAnchorRef} blockerCandidates={blockerCandidates}
           blockerChipRef={blockerChipRef} blockerMenuOpen={blockerMenuOpen} boardTasks={boardTasks}
           currentProject={currentProject} doCreateProject={doCreateProject} doMove={doMove} doOpenProject={doOpenProject}
@@ -1379,6 +1382,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
           projects={moveTargets} reopened={reopened} setBlockerMenuOpen={setBlockerMenuOpen}
           setProjMenuOpen={setProjMenuOpen} task={task} titleEdit={titleEdit} tr={tr}
           turnChip={<StepOwnersChip key={task.id} task={task} projectId={projectId} locale={locale} onChanged={() => { setError(null); void load(); onChanged(); }} onError={showError} />} />
+        </ChainChangedContext.Provider>
       </div>
       {!phoneLead && tabsBar()}
       <div className={`flex min-h-0 flex-1 ${twoCol ? 'flex-row' : 'flex-col'}`}>

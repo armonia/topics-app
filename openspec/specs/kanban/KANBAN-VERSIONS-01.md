@@ -1,0 +1,13 @@
+### Requirement: KANBAN-VERSIONS-01 — Versions and triage are handled from the screen
+
+A version is an open goal of the Plan (KANBAN-GOAL-CARD-01). Its panel SHALL date it, close it, reopen it and move a card to another open version of the same project; a closed version SHALL be listed with the finished ones and SHALL hide no card. Only a card that really waits for a person SHALL leave its version: a note the board wrote about its own machinery, or a review that only waits for CI or landing, SHALL stay inside, counted and listed as a technical wait. The filter row SHALL count the open root cards in no version, over the projects that use versions, and a tap SHALL show only those. On the board of every project a card SHALL say its version; a card of a project without versions SHALL say nothing. The open card SHALL change what comes before and after it. Where the server has triage (`shared/triage.ts`), its proposals SHALL be one list, each with its reason and accept, correct and refuse, an applied one with undo, and the board settings SHALL set apply, propose or off for each kind.
+
+#### Scenario: a technical wait
+- **GIVEN** a version with a card in review whose question is the board's own landing note, and one with a question for a person
+- **THEN** only the second SHALL stay in its column, and the version card SHALL show one technical wait and one waiting for you
+
+#### Scenario: an accepted proposal
+- **WHEN** a proposal to put a card in a version is accepted
+- **THEN** the card SHALL move and the row SHALL stay, saying it was applied, with undo
+
+> Tests: `client/src/components/Board/goals.test.ts`, `tests/e2e/board-versions.spec.ts`.
