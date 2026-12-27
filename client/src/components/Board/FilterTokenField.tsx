@@ -191,6 +191,8 @@ export function FilterTokenField({ value, onChange, assignees, persons, computer
   // state unreachable.
   const menuOpen = open && rows.length > 0;
 
+  const hint = pills.length > 0 ? '' : tr('board.filter.allPlaceholder');
+
   return (
     <div
       ref={shellRef}
@@ -206,9 +208,11 @@ export function FilterTokenField({ value, onChange, assignees, persons, computer
       // project strip opens. It used to stay at its 7rem floor beside an empty strip: at 1440 it showed 13 letters of 37.
       // The floor stays low because the board can be narrow in a wide window (`@7xl` reads the bar, not the window):
       // with the sidebar and the file pane open a 15rem floor pushed the actions past the right edge.
+      // What the placeholder needs is MEASURED (`max-w-max`, on the hidden copy beside the input), not a number: a fixed
+      // 13rem fitted the hint in one system font and cut it by 27px in the wider one of Linux.
       // With tokens in it, it may grow further; the bar itself already scrolls.
       // On a phone it is the row (KANBAN-MOBILE-02): only the button of the sheet stands beside it.
-      className={`${filterFieldClass(active)} min-w-0 grow sm:min-w-28 sm:grow-999 ${active ? 'sm:max-w-96' : 'sm:max-w-52 @7xl:max-w-60'} @7xl:min-w-60`}
+      className={`${filterFieldClass(active)} min-w-0 grow sm:min-w-28 sm:grow-999 ${active ? 'sm:max-w-96' : 'sm:max-w-max'} @7xl:min-w-60`}
     >
       <Search className="pointer-events-none h-3 w-3 shrink-0 text-app-text-secondary coarse:h-4 coarse:w-4" />
       {/* Every token is drawn, and every remove button stays a Tab stop. A `+N`
@@ -221,27 +225,31 @@ export function FilterTokenField({ value, onChange, assignees, persons, computer
           className={filterTokenPillClass}
         />
       ))}
-      <input
-        ref={inputRef}
-        value={value.text}
-        onChange={(e) => { onChange({ ...value, text: e.target.value }); setOpen(true); setCursor(-1); }}
-        onFocus={() => setOpen(true)}
-        onKeyDown={onKeyDown}
-        role="combobox"
-        aria-expanded={menuOpen}
-        aria-controls={LISTBOX_ID}
-        aria-autocomplete="list"
-        aria-activedescendant={cursorRow ? optionId(cursorRow.opt) : undefined}
-        // The accessible name does NOT change: this is still the board's search
-        // box, it just accepts more. Other suites address this control by that
-        // name, and after the merge the name is still TRUE.
-        aria-label={tr('board.filter.searchLabel')}
-        placeholder={pills.length > 0 ? '' : tr('board.filter.allPlaceholder')}
-        data-testid="filter-token-input"
-        // `w-0`: the input's own default width (its `size`) no longer props the
-        // field open; the field's floor above decides, and the input fills it.
-        className={`${filterInputClass} w-0 min-w-14`}
-      />
+      <span className="grid min-w-14 grow basis-0 items-center overflow-hidden">
+        <input
+          ref={inputRef}
+          value={value.text}
+          onChange={(e) => { onChange({ ...value, text: e.target.value }); setOpen(true); setCursor(-1); }}
+          onFocus={() => setOpen(true)}
+          onKeyDown={onKeyDown}
+          role="combobox"
+          aria-expanded={menuOpen}
+          aria-controls={LISTBOX_ID}
+          aria-autocomplete="list"
+          aria-activedescendant={cursorRow ? optionId(cursorRow.opt) : undefined}
+          // The accessible name does NOT change: this is still the board's search
+          // box, it just accepts more. Other suites address this control by that
+          // name, and after the merge the name is still TRUE.
+          aria-label={tr('board.filter.searchLabel')}
+          placeholder={hint}
+          data-testid="filter-token-input"
+          // `w-0`: the input's own default width (its `size`) no longer props the
+          // field open; the field's floor above decides, and the input fills it.
+          className={`${filterInputClass} col-start-1 row-start-1 w-0 min-w-full`}
+        />
+        {/* The placeholder's own width, which an input does not report to its parent. */}
+        <span aria-hidden className="invisible col-start-1 row-start-1 h-0 whitespace-nowrap">{hint}</span>
+      </span>
       <SuggestionMenu
         visible={menuOpen}
         items={rows}
