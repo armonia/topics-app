@@ -173,6 +173,7 @@ export function ContextInspector({ topic, isOpen, onClose, onUpdateTopic, onMess
       source={source}
       onToggle={source !== emptyPrompt && canSwitch(source) ? handleToggleSource : undefined}
       edit={editorOf(source)}
+      draftKey={`context:${topic.id}:${source.id}`}
       emptyText={source === emptyPrompt ? tr('system.harness.noPrompt') : undefined}
     />
   );
