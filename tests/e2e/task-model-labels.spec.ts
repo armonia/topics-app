@@ -188,11 +188,13 @@ for (const device of [
         if (device.hasTouch) {
           const settingsScrim = page.locator('div.fixed.inset-0.bg-scrim:visible').last();
           await settingsScrim.click({ position: { x: 8, y: 8 } });
+          // Outside both: the sheet the settings were opened from closes with them.
+          await expect(page.getByTestId('board-filters-sheet')).toHaveCount(0);
         } else {
           await settingsButton.scrollIntoViewIfNeeded();
           await settingsButton.click();
+          await expect(settingsButton).toHaveAttribute('aria-expanded', 'false');
         }
-        await expect(settingsButton).toHaveAttribute('aria-expanded', 'false');
         await expect(page.getByTestId('board-settings-panel')).toBeHidden();
 
         const card = projectWindow.locator(`[data-task-card="${task.id}"]`);
