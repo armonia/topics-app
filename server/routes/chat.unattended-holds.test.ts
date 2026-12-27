@@ -20,6 +20,7 @@
  * @covers SUBAGENT-33
  * @covers SUBAGENT-34
  */
+import { chatRequest } from "../lib/chat-request-test-support";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -189,7 +190,7 @@ async function harness(sessionKey: string, steps: Step[], providerName = "fake-s
 
   const chat = async (body: Record<string, unknown>): Promise<Response> => {
     const url = new URL("http://topics.test/api/chat");
-    const resp = await chatRouter(new Request(url.toString(), {
+    const resp = await chatRouter(chatRequest(url.toString(), {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ sessionKey, ...body }),
@@ -207,7 +208,7 @@ async function harness(sessionKey: string, steps: Step[], providerName = "fake-s
   /** The body the goal loop resends after a turn that left the goal open (`services/goal-continuation.ts`). */
   const goalNudge = (attempt = 1) => chat({ goalNudge: attempt, messages: [{ role: "user", content: goalNudgeText("Ship the quote") }] });
   /** A person's Retry of that nudge: the same words, without the loop's field (the client resends the row's text). */
-  const retryNudge = () => chat({ messages: [{ role: "user", content: goalNudgeText("Ship the quote") }] });
+  const retryNudge = () => chat({ retry: true, messages: [{ role: "user", content: goalNudgeText("Ship the quote") }] });
   /** The exact body a card's outcome sends (`services/card-outcome-wake.ts`). */
   const cardOutcome = () => chat({ cardOutcome: true, messages: [{ role: "user", content: "The card you sent to work is done." }] });
   /** The exact body a mail wait sends when its mail arrives (`mail/waits/chat-wake.ts`). */
@@ -236,7 +237,7 @@ async function harness(sessionKey: string, steps: Step[], providerName = "fake-s
   /** The body the one resume after our tool budget sends (`services/goal-continuation.ts`, mark `ripresa`). */
   const budgetResume = () => chat({ ripresa: 1, toolBudgetResume: 1, messages: [{ role: "user", content: TOOL_BUDGET_RESUME_TEXT }] });
   /** A person's Retry of the budget resume's row: its words, without the resume's fields. */
-  const retryBudgetResume = () => chat({ messages: [{ role: "user", content: TOOL_BUDGET_RESUME_TEXT }] });
+  const retryBudgetResume = () => chat({ retry: true, messages: [{ role: "user", content: TOOL_BUDGET_RESUME_TEXT }] });
   const agentMessage = () => chat({ fromAgent: true, messages: [{ role: "user", content: "ping from another agent" }] });
   const settled = () => until(() => !ctx.isStreaming(sessionKey));
   const panels = () => sent.filter((m) => m.type === "stream:tool_user_input_required" || m.type === "stream:tool_permission_required");

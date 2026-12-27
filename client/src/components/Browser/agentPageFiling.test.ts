@@ -192,6 +192,14 @@ describe('the server orders a background page for a chat', () => {
     expect((await sheetsOf(CHAT)).tabs).toMatchObject([{ url: 'https://example.test/a' }]);
   });
 
+  /** @covers NATDEL-07 */
+  it('never moves a sheet that has an address: the order mounts it, it does not navigate it', async () => {
+    fileOrderedChatPage({ chatTopicId: CHAT, contextId: CHAT, url: 'https://example.test/a' });
+    await sheetsOf(CHAT);
+    fileOrderedChatPage({ chatTopicId: CHAT, contextId: CHAT, url: 'https://example.test/yesterday' });
+    expect((await sheetsOf(CHAT)).tabs).toMatchObject([{ url: 'https://example.test/a' }]);
+  });
+
   it('says so when nothing takes it', () => {
     expect(fileOrderedChatPage({ chatTopicId: 'unknown-chat', contextId: 'unknown-chat', url: 'about:blank' })).toBe(false);
   });

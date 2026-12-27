@@ -14,6 +14,7 @@
  * real chat route with a provider that only records what `sendChat` was handed.
  */
 
+import { chatRequest } from "../lib/chat-request-test-support";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -71,7 +72,7 @@ async function turn(sessionKey: string, content: string, extra: Record<string, u
   const before = sent.length;
   const url = new URL("http://topics.test/api/chat");
   const body = JSON.stringify({ sessionKey, messages: [{ role: "user", content }], ...extra });
-  const resp = (await chat(new Request(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body }), url, url.pathname, "POST"))!;
+  const resp = (await chat(chatRequest(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body }), url, url.pathname, "POST"))!;
   expect(resp.status).toBe(200);
   const reader = resp.body!.getReader();
   while (!(await reader.read()).done) { /* the turn's frames */ }

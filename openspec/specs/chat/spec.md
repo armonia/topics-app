@@ -2260,6 +2260,7 @@ A `user` row written by an agent (`send_chat_message`, `send_to_agent`, an agent
 credential) SHALL be persisted with an `agent-message` mark, and the chat SHALL
 draw its text as markdown, like an answer, not as the person's raw text. The
 text a sub-agent reports at the end of its turn SHALL be drawn as markdown too.
+Both SHALL be drawn in the form of CHAT-AGENTMSG-03.
 
 #### Scenario: An agent's message is stored with its mark
 - **GIVEN** a chat message posted with `fromAgent: true`
@@ -6904,8 +6905,17 @@ in cui vive ora, in quest'ordine: una tab del layout (focalizzata), una tab del 
 (il task si apre), la finestra della topic della chat che si sta guardando (la scheda
 si attiva e la finestra, se nascosta, torna ridotta). Se la pagina non vive in nessuna
 superficie, il clic SHALL riaprirla nella finestra della topic sullo stesso contesto e
-sull'ultimo URL del segno; se quella chat non può ospitare una finestra (sotto 768 px,
-chat dentro una finestra di progetto) SHALL aprirla come tab, come fa oggi un link.
+sull'ultimo URL del segno; se quella chat non può ospitare una finestra (chat dentro una
+finestra di progetto) SHALL aprirla come tab sullo stesso contesto. Un clic sul segno
+SHALL NOT creare un contesto nuovo.
+
+Sotto 768 px, dove nessuna finestra è disegnata, il clic SHALL mostrare la pagina a tutto
+schermo su quel dispositivo, sullo stesso contesto, sia che viva in una finestra sia che
+sia chiusa, e SHALL NOT scrivere nello stato condiviso: la finestra e le tab degli altri
+dispositivi restano come sono.
+La vista SHALL mostrare la pagina del server, mai una cornice del dispositivo sullo
+stesso indirizzo, e «indietro» del telefono SHALL chiuderla lasciando la chat nel punto
+in cui era.
 
 Lo stato scritto sul segno SHALL essere derivato dalle superfici vive e aggiornarsi
 quando la pagina cambia superficie o si chiude, senza ricaricare la chat. Il segno SHALL
@@ -6929,6 +6939,18 @@ essere raggiungibile da tastiera, con l'URL intero come nome accessibile.
 - **WHEN** l'utente lo clicca
 - **THEN** la pagina si riapre nella finestra della topic sullo stesso contesto
 - **AND** lo stato diventa «nella finestra»
+
+#### Scenario: dal telefono la pagina della finestra del Mac
+- **GIVEN** un segno il cui contesto è nella finestra della topic, guardata a 390 px
+- **WHEN** l'utente tocca il segno 25 volte, chiudendo ogni volta
+- **THEN** la pagina compare a tutto schermo
+- **AND** il server ha un contesto solo per quella pagina e nessuna tab nuova
+- **AND** lo stato della finestra condivisa non cambia
+
+#### Scenario: «indietro» dalla pagina a tutto schermo
+- **GIVEN** la pagina a tutto schermo aperta da un segno
+- **WHEN** l'utente va indietro
+- **THEN** la pagina si chiude, l'indirizzo è quello di prima e il segno è dove stava
 
 #### Scenario: lo stato segue la pagina
 - **GIVEN** un segno con stato «nella finestra»

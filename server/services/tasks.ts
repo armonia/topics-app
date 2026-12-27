@@ -48,6 +48,7 @@ import { createListQueries } from "./tasks/list-filter";
 import { readBoardSettingsRow } from "./board-settings-row";
 
 import { withCardAttention } from "../attention/card-sync";
+import { withCommentSenders } from "../lib/message-route";
 import { CHECKS_RUNNING_SQL } from "../lib/task-timer-reads";
 
 export type Actor = "human" | "agent";
@@ -369,7 +370,7 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
       if (opts?.projectId && row.project_id !== opts.projectId) return null;
       const comments = db.query("SELECT * FROM task_comments WHERE task_id = ? ORDER BY created_at ASC").all(taskId) as any[];
       const [task] = withSubtaskCounts([rowToTask(row)]);
-      return { task, comments: comments.map(rowToComment), children: childrenOf(taskId) };
+      return { task, comments: withCommentSenders(db, comments.map(rowToComment)), children: childrenOf(taskId) };
     },
 
     cardsByIds(ids) {

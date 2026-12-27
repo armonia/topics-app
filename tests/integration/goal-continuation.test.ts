@@ -14,6 +14,7 @@
  *
  * @covers CHAT-GOALLOOP-01
  */
+import { chatRequest } from "../../server/lib/chat-request-test-support";
 import { describe, expect, test, beforeAll, afterAll } from "bun:test";
 import { setupTestDataDir, createTestAppContext, testTmpDir } from "./helpers";
 import { createChatRouter } from "../../server/routes/chat";
@@ -87,7 +88,7 @@ async function banco(name: string, verdicts: string[], opts: { backgroundWork?: 
   async function send(content: string, extra: Record<string, unknown> = {}) {
     const url = new URL("http://topics.test/api/chat");
     const resp = await router(
-      new Request(url.toString(), {
+      chatRequest(url.toString(), {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ sessionKey, messages: [{ role: "user", content }], ...extra }),

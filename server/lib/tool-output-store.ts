@@ -36,7 +36,7 @@
  */
 import type { Database } from "bun:sqlite";
 import type { ContentBlock } from "../../shared/types";
-import { containsSameString, leanBlocks, STRIP_FIELDS, type MovedOutputMark } from "../../shared/lean-tool-call";
+import { containsSameString, holdsSessionAnswer, leanBlocks, STRIP_FIELDS, type MovedOutputMark } from "../../shared/lean-tool-call";
 import { decodeCol, encodeCol, encodesAsBlob, MACHINE_MARKS, MOVED_OUTPUT_MARK } from "../../shared/message-blob";
 import { parseToolCallDetail } from "../../shared/tool-call-detail";
 import { warnThrottled } from "./warn-throttled";
@@ -198,6 +198,19 @@ export function restoreFromStore(db: Database, messageId: string, blocks: readon
   if (missing.length > 0) {
     warnThrottled("tool-output-store:missing", `[tool-outputs] message ${messageId}: no stored output for ${missing.join(", ")}`);
   }
+}
+
+/**
+ * What the history page still draws of an output that left its row: another
+ * session's answer (`holdsSessionAnswer`), of which the page ships the
+ * beginning. A page without one costs no query.
+ */
+export function restoreSessionAnswers(db: Database, messageId: string, blocks: readonly unknown[]): void {
+  const only = new Set(blocks.flatMap((b) => {
+    const tc = toolCallOf(b);
+    return tc?.movedOutput !== undefined && typeof tc.id === "string" && holdsSessionAnswer(tc) ? [tc.id] : [];
+  }));
+  if (only.size) restoreToolOutputs(blocks, readToolOutputs(db, messageId), only);
 }
 
 /**

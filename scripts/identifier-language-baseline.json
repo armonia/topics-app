@@ -437,7 +437,6 @@
     ],
     "client/src/components/MessageContent.tsx": [
       "RipresoBanner",
-      "WokenBanner",
       "approxK",
       "hljsReady",
       "resto",
@@ -1006,9 +1005,7 @@
       "MAX_DSF",
       "WEBRTC_CONNECT_TIMEOUT_MS",
       "WEBRTC_ENABLED",
-      "WEBRTC_MAX_ATTEMPTS",
       "WEBRTC_NO_ANSWER_TIMEOUT_MS",
-      "WEBRTC_RETRY_DELAY_MS",
       "armWebrtcWatchdog",
       "coords",
       "dsf",
@@ -1021,9 +1018,7 @@
       "teardownWebrtc",
       "typeBufRef",
       "webrtcActiveRef",
-      "webrtcAttemptRef",
       "webrtcPauseRef",
-      "webrtcRetryTimerRef",
       "webrtcStartRef",
       "webrtcTeardownRef",
       "webrtcWatchdogRef"
@@ -7521,7 +7516,6 @@
       "trovate"
     ],
     "tests/unit/webm-duration.test.ts": [
-      "ID_EBML",
       "ID_TIMECODE",
       "ID_TIMECODE_SCALE",
       "uint"

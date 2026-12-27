@@ -1,6 +1,7 @@
 /**
  * Live terminals and the WebSocket heartbeat.
  */
+import { isMirroredSocket } from "../lib/front-hub";
 import { listTopicsLiveTerminals, readTopicsTerminalScreen, writeTopicsTerminal } from "../routes/terminal";
 import { createLiveTerminals } from "../lib/live-terminals";
 import { createLiveTerminalsRouter } from "../routes/live-terminals";
@@ -63,6 +64,8 @@ export function bootTerminalsWs(scope: AfterHeartbeat) {
   const wsHeartbeatTimer = setInterval(() => {
     const now = Date.now();
     for (const ws of wsClients) {
+      // A socket the Rust front holds is pinged and timed out there.
+      if (isMirroredSocket(ws)) continue;
       if (now - ws.data.lastPong > WS_TIMEOUT_MS) {
         console.log(`[WS] Removing stale client ${ws.data.id} (no pong for ${Math.round((now - ws.data.lastPong) / 1000)}s)`);
         wsClients.delete(ws);

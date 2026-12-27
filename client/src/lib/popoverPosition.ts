@@ -1,3 +1,5 @@
+import { visibleBottom } from './onScreenKeyboard';
+
 /**
  * popoverPosition — ONE viewport-aware placement function for every anchored
  * menu / dropdown / popover. Generalised from the old add menu's `computeAnchor` (the
@@ -80,7 +82,7 @@ export function computeMenuPosition(
 ): MenuPosition {
   const { align = 'left', side = 'bottom', gap = 4, margin = 8, minHeight = 160 } = opts;
   const vw = opts.viewportWidth ?? (typeof window !== 'undefined' ? window.innerWidth : 0);
-  const vh = opts.viewportHeight ?? (typeof window !== 'undefined' ? window.innerHeight : 0);
+  const vh = opts.viewportHeight ?? (typeof window !== 'undefined' ? visibleBottom() : 0);
 
   if (side === 'right') return placeBeside(anchor, menu, { vw, vh, gap, margin, minHeight });
 
@@ -173,7 +175,7 @@ export function placeAtPoint(
 ): { top: number; left: number } {
   const margin = opts.margin ?? 8;
   const vw = opts.viewportWidth ?? (typeof window !== 'undefined' ? window.innerWidth : 0);
-  const vh = opts.viewportHeight ?? (typeof window !== 'undefined' ? window.innerHeight : 0);
+  const vh = opts.viewportHeight ?? (typeof window !== 'undefined' ? visibleBottom() : 0);
   const axis = (at: number, size: number, room: number): number => {
     const max = room - size - margin;
     if (at <= max) return Math.max(margin, at);

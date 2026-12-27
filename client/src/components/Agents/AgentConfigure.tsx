@@ -23,6 +23,8 @@ import { Select } from '../Shared/Select';
 import { RowButton } from '../../ui/primitives/Button';
 import type { Registry } from '../../state/agentRegistry';
 import { parseIdentity, writeIdentity } from '../../../../shared/agent-identity';
+import { useTextDraft } from '../../hooks/useTextDraft';
+import { DraftConflict } from '../Shared/DraftConflict';
 
 type Agent = Registry['agents'][number];
 type Post = (kind: string, body: object) => Promise<boolean>;
@@ -52,12 +54,12 @@ function IdentitySection({ agent, post, onNavigate }: { agent: Agent; post: Post
   }, [agent.id]);
   const identity = parseIdentity(agent.persona['IDENTITY.md'] ?? '');
   const [name, setName] = useState(identity.name);
-  const [soul, setSoul] = useState(agent.persona['SOUL.md'] ?? '');
+  const [soul, setSoul, clearSoul, soulConflict] = useTextDraft(`agent:${agent.id}:soul`, agent.persona['SOUL.md'] ?? '');
   const dirty = name !== identity.name || soul !== (agent.persona['SOUL.md'] ?? '');
   const save = () => {
     void post('persona', { agent: agent.id, file: 'IDENTITY.md', text: writeIdentity(agent.persona['IDENTITY.md'] ?? '', { name }) });
   };
-  const saveSoul = () => void post('persona', { agent: agent.id, file: 'SOUL.md', text: soul });
+  const saveSoul = () => soulConflict ? undefined : void post('persona', { agent: agent.id, file: 'SOUL.md', text: soul }).then((ok) => { if (ok) clearSoul(soul); });
   return (
     <div className="space-y-4">
       <label className="block text-mini text-app-text-secondary">{tr('agentConfig.identity.name')}
@@ -73,6 +75,7 @@ function IdentitySection({ agent, post, onNavigate }: { agent: Agent; post: Post
           detail={(
             <div className="space-y-2">
               <p>{tr('agentConfig.identity.soulBase')}: {tr('agentConfig.inherited.fromBase')}</p>
+              <DraftConflict conflict={soulConflict} />
               <label className="block">{tr('agentConfig.identity.soulOwn')}
                 <textarea data-testid="agent-soul-own" value={soul} onChange={(e) => setSoul(e.target.value)} rows={5} className={`mt-1 font-mono ${FIELD}`} placeholder={tr('agentConfig.inherited.soulEmpty')} />
               </label>
@@ -109,13 +112,14 @@ function IdentitySection({ agent, post, onNavigate }: { agent: Agent; post: Post
 function JobSection({ agent, post }: { agent: Agent; post: Post }) {
   const tr = useT();
   const identity = parseIdentity(agent.persona['IDENTITY.md'] ?? '');
-  const [job, setJob] = useState(identity.job);
+  const [job, setJob, clearJob, jobConflict] = useTextDraft(`agent:${agent.id}:job`, identity.job);
   return (
     <label className="block text-mini text-app-text-secondary">{tr('agentConfig.identity.job')}
+      <DraftConflict conflict={jobConflict} />
       <input data-testid="agent-job-field" value={job} onChange={(e) => setJob(e.target.value)} className={`mt-1 ${FIELD}`} />
       <button
         type="button" data-testid="agent-job-field-save" disabled={job === identity.job} className={`mt-2 ${SAVE}`}
-        onClick={() => void post('persona', { agent: agent.id, file: 'IDENTITY.md', text: writeIdentity(agent.persona['IDENTITY.md'] ?? '', { job }) })}
+        onClick={() => jobConflict ? undefined : void post('persona', { agent: agent.id, file: 'IDENTITY.md', text: writeIdentity(agent.persona['IDENTITY.md'] ?? '', { job }) }).then((ok) => { if (ok) clearJob(job); })}
       >{tr('agentConfig.save')}</button>
     </label>
   );

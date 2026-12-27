@@ -103,6 +103,14 @@ test("a guest holding the chat does not learn the size of a picture it cannot fe
       type: "message:new", topicId, sessionKey: "guest-media", role: "assistant", messageId: "m1",
       content: `here is the screenshot\nMEDIA:${picture}`, preview: "here is the screenshot",
     });
+    const from = { kind: "chat" as const, id: "private", name: "Private chat", topicId: "private", projectPath: "/Users/me/secret" };
+    ctx.broadcastToAll({
+      type: "message:new", topicId, sessionKey: "guest-media", role: "user", messageId: "m2", content: "ready", preview: "ready",
+      blocks: [{ kind: "agent-message", route: { from, to: { ...from, id: topicId, topicId }, sourceMessageId: "p1" } }],
+    } as never);
+    expect(received.get("owner")!.join(), "control: the owner reads who wrote it").toContain("Private chat");
+    expect(received.get("guest")!.join(), "control: the guest gets the row").toContain('"m2"');
+    expect(received.get("guest")!.join(), "the name of a chat the guest was not given").not.toMatch(/Private chat|secret|p1/);
     const parse = (id: string) => (received.get(id) ?? []).map((p) => JSON.parse(p) as { type: string; mediaSizes?: unknown });
     const ownerFrame = parse("owner").find((f) => f.type === "message:new");
     const guestFrame = parse("guest").find((f) => f.type === "message:new");

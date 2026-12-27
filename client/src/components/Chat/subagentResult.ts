@@ -1,6 +1,6 @@
 /**
  * What the sub-agent card of a `spawn_agent` call shows (SUBAGENT-16), decided
- * here and drawn by `SubAgentResultCard.tsx`: the live state comes from the
+ * here and drawn by `SentMessages.tsx`: the live state comes from the
  * terminal roster (the server reads it from the child's transcript, not from
  * its PTY bytes), the result from the chat's `subagent-result` rows.
  */
@@ -51,7 +51,8 @@ export function useSubagentResultIds(sessionKey: string | undefined): ReadonlySe
   return useMemo(() => new Set(key ? key.split('\n') : []), [key]);
 }
 
-const ENVELOPE = /<subagent-result(.*)>\n([\s\S]*?)\n<\/subagent-result>/g;
+// Up to the end of the text when the page ships only its beginning (`cutFields`).
+const ENVELOPE = /<subagent-result(.*)>\n([\s\S]*?)(?:\n<\/subagent-result>|$)/g;
 /** The server writes `<` as `<\\` in the child's words (`neutralizeTags`): the card shows them as written. */
 const restoreTags = (s: string) => s.replace(/<\\/g, '<');
 

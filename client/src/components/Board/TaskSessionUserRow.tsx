@@ -5,25 +5,29 @@
  * same grey bubble a comment of yours gets: it is the same voice, and two
  * greys for one person would be a difference that means nothing. The end of
  * a command the agent started is a `user` row too (a provider only answers
- * those), and it is the machine's line, as in the chat.
+ * those), and it is the machine's line, as in the chat. What another session
+ * wrote there is not your voice: it is drawn as in the chat too.
  *
  * In its own file so that it can be rendered by a test: `TaskDetail.tsx`
  * imports through the `@/` alias, which `bun test` does not resolve.
  */
 import { ChatMarkdown } from '../ChatMarkdown';
 import { processExitOf, subagentResultOf } from '../Chat/machineRow';
-import { SubAgentResultRow } from '../Chat/SubAgentResultCard';
+import { ReceivedMessages } from '../Chat/ReceivedMessages';
+import { ShownResultsLine } from '../Chat/ShownResultsLine';
+import { receivedEntries } from '../Chat/sessionMessageEntry';
 import { ProcessExitRow } from '../Chat/ProcessExitRow';
 import { COMPACT_MD_CLS } from './constants';
 import { MessageWithAnswers } from '../Chat/QuestionAnswer';
 import { carriesAnswer, splitOpenQuestionAnswers } from '../../../../shared/open-questions';
 import type { ChatMessage } from '../../types';
 
-export function TaskSessionUserRow({ message }: { message: Pick<ChatMessage, 'id' | 'content' | 'blocks'> }) {
+export function TaskSessionUserRow({ message }: { message: ChatMessage }) {
   const exit = processExitOf(message.blocks);
   if (exit) return <ProcessExitRow messageId={message.id} block={exit} content={message.content} />;
-  const result = subagentResultOf(message.blocks);
-  if (result) return <SubAgentResultRow messageId={message.id} block={result} />;
+  if (receivedEntries(message)) return <ReceivedMessages msg={message} />;
+  const shown = subagentResultOf(message.blocks);
+  if (shown) return <ShownResultsLine messageId={message.id} block={shown} />;
   const parts = splitOpenQuestionAnswers(message.content);
   const markdown = (text: string) => <div className={COMPACT_MD_CLS}><ChatMarkdown components={{}}>{text}</ChatMarkdown></div>;
   return (

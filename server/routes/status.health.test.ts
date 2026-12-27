@@ -47,16 +47,16 @@ describe("GET /api/system/health", () => {
     const oldFlag = process.env.TOPICS_RUST_FRONT;
     delete process.env.TOPICS_RUST_FRONT;
     try {
-      setRustFrontState("failed");
+      setRustFrontState("gaveUp");
       for (const off of [undefined, `{"rustFrontEnabled":false}`]) expect((await rows(off)).map((s) => s.id)).toEqual(today);
       const on = `{"rustFrontEnabled":true}`;
       expect((await rows(on)).find((s) => s.id === "rust-front")).toMatchObject({ state: "error", reason: "front-down" });
-      setRustFrontState("not-built");
+      setRustFrontState("notBuilt");
       expect((await rows(on)).find((s) => s.id === "rust-front")).toMatchObject({ state: "error", reason: "front-not-built" });
-      setRustFrontState("up");
+      setRustFrontState("serving");
       expect((await rows(on)).find((s) => s.id === "rust-front")).toMatchObject({ state: "ok", reason: "front-running" });
     } finally {
-      setRustFrontState("not-tried");
+      setRustFrontState("off");
       if (oldFlag !== undefined) process.env.TOPICS_RUST_FRONT = oldFlag;
     }
   });

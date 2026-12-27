@@ -1,0 +1,255 @@
+//! The verdicts on a migrated database with made-up chats, moved by the same
+//! calls the server makes (`server/close-state/service.test.ts`).
+
+use axum::body::Body;
+use axum::http::{Method, Request};
+use tower::ServiceExt;
+use topics_server_chat::close_state::verdict::Phase;
+use topics_server_chat::external::finished_session_archive::{sweep_finished_sessions, FINISHED_IDLE_MS};
+use topics_server_core::js::iso_time;
+use topics_server_core::Caller;
+
+use super::*;
+
+const DONE: &str = "All delivered. You can close this.";
+const END_OF_WORK: &str = r#"[{"kind":"hook-nudge","attempt":1,"hook":"look-back.sh","endOfWork":true}]"#;
+const OTHER_HOOK: &str = r#"[{"kind":"hook-nudge","attempt":1,"hook":"how-long.sh"}]"#;
+
+struct World {
+    app: Arc<App>,
+    states: CloseStates,
+    now: i64,
+    working: HashSet<String>,
+    hook: ClosingHook,
+}
+
+impl World {
+    fn new(name: &str) -> Self {
+        let app = crate::wire::nodes::test_app(&format!("close-{name}"));
+        // 2026-12-22T09:00:00Z
+        Self { app, states: CloseStates::default(), now: 1_782_118_800_000 + 15_811_200_000, working: HashSet::new(), hook: ClosingHook::None }
+    }
+
+    fn run(&self, sql: &str, params: impl topics_server_core::rusqlite::Params) {
+        self.app.ctx.db.write_blocking(|db| db.execute(sql, params)).unwrap();
+    }
+
+    fn chat(&mut self, id: &str, words: &[(&str, &str)]) {
+        let at = iso_time(self.now);
+        self.run("INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES (?1, 'Chat ' || ?1, ?1, 'sk-' || ?1, ?2, ?2)", [id, &at]);
+        for (role, content) in words {
+            self.say(id, role, content, None, (*role == "assistant").then_some("done"));
+        }
+    }
+
+    fn say(&mut self, id: &str, role: &str, content: &str, blocks: Option<&str>, ended: Option<&str>) {
+        self.now += 1_000;
+        self.run(
+            "INSERT INTO messages (id, session_key, role, content, blocks, timestamp, end_reason, sort_order) \
+             SELECT ?1 || '-' || COUNT(*), 'sk-' || ?1, ?2, ?3, ?4, ?5, ?6, COUNT(*) FROM messages WHERE session_key = 'sk-' || ?1",
+            params![id, role, content, blocks, iso_time(self.now), ended],
+        );
+    }
+
+    fn card(&self, id: &str, opener: Option<&str>, status: &str) {
+        let at = iso_time(self.now);
+        self.run(
+            "INSERT INTO tasks (id, project_id, text, status, origin_topic_id, created_at, updated_at) VALUES (?1, 'p', 'Card ' || ?1, ?2, ?3, ?4, ?4)",
+            params![id, status, opener, at],
+        );
+    }
+
+    /// One pass; the frames it would send.
+    fn pass(&mut self) -> Vec<Value> {
+        let (working, hook, now, states) = (&self.working, self.hook, self.now, &mut self.states);
+        let phrases = DEFAULT_CLOSE_PHRASES.map(String::from);
+        self.app
+            .ctx
+            .db
+            .read_blocking(|db| {
+                let pass =
+                    Pass { now, phrases: &phrases, external: external_waits(db, now), working: &|t| working.contains(&t.id), asking: &|_| None, hook: &|_| hook };
+                states.refresh(db, pass, FrameWatch::default().take())
+            })
+            .unwrap()
+    }
+
+    fn of(&mut self, id: &str) -> Value {
+        self.pass();
+        json!(self.states.published(id))
+    }
+
+    fn declare(&mut self, id: &str, body: Value) -> Result<(), CloseRefused> {
+        let now = self.now;
+        self.app
+            .ctx
+            .db
+            .write_blocking(|db| Ok(parse_declaration(db, &body, now, &|at| parse_date(at, "UTC")).and_then(|d| store_declaration(db, id, &d))))
+            .unwrap()
+    }
+
+    /// What the automatic archive takes once the chats have been quiet long enough.
+    fn swept(&mut self) -> Vec<String> {
+        self.now += FINISHED_IDLE_MS + 60_000;
+        self.pass();
+        let (archivable, now) = (self.states.archivable(), self.now);
+        self.app.ctx.db.read_blocking(|db| sweep_finished_sessions(db, &["x".into()], &archivable, now, &|_| false, &|_| Ok(()), &|_| {})).unwrap()
+    }
+}
+
+fn kinds(state: &Value) -> Vec<&str> {
+    state["waits"].as_array().into_iter().flatten().filter_map(|w| w["kind"].as_str()).collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_declared_pull_request_leaves_when_it_ends_and_the_windows_are_told() {
+    let mut w = World::new("pull");
+    w.chat("a", &[("user", "Fix it"), ("assistant", "The pull request is open.")]);
+    w.declare("a", json!({ "state": "waiting", "reason": "merge", "waits": [{ "kind": "pr", "repo": "acme/w", "number": 12 }] })).unwrap();
+    let wait = json!({ "key": "pr:acme/w#12", "kind": "pr", "label": "", "repo": "acme/w", "prNumber": 12 });
+    assert_eq!(w.of("a"), json!({ "phase": "waiting", "waits": [wait], "handoff": null }));
+    assert_eq!(w.states.named_pull_requests().into_values().collect::<Vec<_>>(), [("acme/w".to_string(), 12)]);
+    assert!(w.pass().is_empty(), "a pass that changes nothing tells nobody");
+    w.run("INSERT INTO pull_request_ends (repo, pr_number, state, seen_at) VALUES ('ACME/w', 12, 'MERGED', 'x')", []);
+    assert_eq!(w.pass(), [json!({ "type": "close-state:updated", "topicId": "a", "state": { "phase": "closable", "waits": [], "handoff": null } })]);
+    assert!(!w.states.archivable().contains("a"), "nobody said it can go: the button, not the automatic archive");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_moment_leaves_when_it_passes_and_a_person_never_does() {
+    let mut w = World::new("moment");
+    w.chat("a", &[("user", "Go"), ("assistant", "Sent.")]);
+    let at = w.now + 3_600_000;
+    let waits = json!([{ "kind": "time", "at": iso_time(at) }, { "kind": "person", "who": "the client", "note": "approves" }]);
+    w.declare("a", json!({ "state": "waiting", "reason": "launch", "waits": waits })).unwrap();
+    assert_eq!(kinds(&w.of("a")), ["time", "person"]);
+    assert_eq!(w.states.next_moment(), Some(at));
+    w.now = at + 1;
+    assert_eq!(w.of("a")["waits"][0]["label"], "the client: approves");
+    assert_eq!(kinds(&w.of("a")), ["person"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_a_declaration_the_records_decide() {
+    let mut w = World::new("records");
+    w.chat("quiet", &[("user", "Which port?"), ("assistant", "It listens on 3001.")]);
+    w.chat("said", &[("user", "x"), ("assistant", DONE)]);
+    w.chat("asks", &[("user", "x"), ("assistant", "Two ways.\n\nWhich one?")]);
+    w.chat("cut", &[("user", "x"), ("assistant", "Done."), ("user", "And now?")]);
+    w.chat("failed", &[("user", "x")]);
+    w.say("failed", "assistant", DONE, None, Some("error"));
+    w.chat("opened", &[("user", "x"), ("assistant", DONE)]);
+    w.card("c1", Some("opened"), "todo");
+    w.chat("parked", &[("user", "x"), ("assistant", DONE)]);
+    w.card("c2", Some("parked"), "backlog");
+    w.chat("new", &[]);
+    w.chat("busy", &[("user", "x"), ("assistant", DONE)]);
+    w.working.insert("busy".into());
+    let phases: Vec<_> = ["quiet", "said", "asks", "cut", "failed", "opened", "parked", "busy"].iter().map(|id| w.of(id)["phase"].as_str().unwrap().to_string()).collect();
+    assert_eq!(phases, ["undeclared", "closable", "waiting", "waiting", "waiting", "waiting", "closable", "working"]);
+    assert_eq!([kinds(&w.of("asks")), kinds(&w.of("cut")), kinds(&w.of("failed")), kinds(&w.of("opened"))], [["question"], ["answer"], ["unfinished"], ["card"]]);
+    assert_eq!(w.of("new"), Value::Null);
+    // A chat whose words say "close" but that still waits for a card stays: the archive reads the verdict, not the words.
+    assert_eq!(w.swept(), ["said", "parked"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_keep_open_sentence_settles_with_what_it_names() {
+    let mut w = World::new("text");
+    w.card("0b8c1f2a-1111-4222-8333-444455556666", None, "in_progress");
+    w.chat("a", &[("user", "x"), ("assistant", "Do not close: waiting for card 0b8c1f2a.")]);
+    w.chat("b", &[("user", "x"), ("assistant", "Do not close: waiting for the client's logo.")]);
+    assert_eq!((kinds(&w.of("a")), kinds(&w.of("b"))), (vec!["card"], vec!["other"]));
+    w.run("UPDATE tasks SET status = 'done'", []);
+    assert_eq!((w.of("a")["phase"].clone(), w.of("b")["phase"].clone()), (json!("closable"), json!("waiting")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_archive_waits_for_the_end_of_work_turn_of_the_install() {
+    let mut w = World::new("hook");
+    w.hook = ClosingHook::Declared;
+    w.chat("a", &[("user", "x"), ("assistant", DONE)]);
+    assert_eq!(w.of("a")["followUp"], Value::Null, "the hook has two minutes to answer");
+    assert!(w.states.next_moment().is_some());
+    w.now += 121_000;
+    assert_eq!(w.of("a")["followUp"], "missing");
+    w.say("a", "user", "How long did it take?", Some(OTHER_HOOK), None);
+    w.say("a", "assistant", DONE, None, Some("done"));
+    assert!(w.swept().is_empty(), "another hook's turn does not close the work");
+    w.say("a", "user", "Look back.", Some(END_OF_WORK), None);
+    w.say("a", "assistant", "Noted.", None, Some("done"));
+    w.declare("a", json!({ "state": "closable", "reason": "done" })).unwrap();
+    w.say("a", "user", "Look back.", Some(END_OF_WORK), None);
+    w.say("a", "assistant", "Noted.", None, Some("done"));
+    assert_eq!(w.swept(), ["a"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_chat_waits_for_goes_to_the_other_one_and_comes_back() {
+    let mut w = World::new("handoff");
+    w.chat("a", &[("user", "x"), ("assistant", "Opened.")]);
+    w.chat("b", &[("user", "x"), ("assistant", "Opened.")]);
+    w.card("c1", Some("a"), "todo");
+    let both = json!({ "state": "waiting", "reason": "r", "waits": [{ "kind": "card", "task_id": "c1" }, { "kind": "pr", "repo": "acme/w", "number": 3 }] });
+    w.declare("a", both.clone()).unwrap();
+    w.declare("b", both).unwrap();
+    assert_eq!(w.of("a")["handoff"], json!({ "topicId": "b", "name": "Chat b" }));
+
+    let closing = w.app.services.get::<Closing>();
+    let read = |sql: &'static str| w.app.ctx.db.read_blocking(|db| db.query_row(sql, [], |r| r.get::<_, String>(0))).unwrap();
+    assert_eq!(closing.hand_off("a", "a").unwrap_err(), CloseRefused::Stale("that chat does not follow what this one waits for any more".into()));
+    let id = closing.hand_off("a", "b").unwrap();
+    assert_eq!(read("SELECT origin_topic_id FROM tasks WHERE id = 'c1'"), "b");
+    assert_eq!(read("SELECT session_key || ' ' || state FROM pr_waits"), "sk-b open");
+    assert_eq!(closing.undo_hand_off("a", &id).unwrap(), json!({ "restored": 1, "missed": 0 }));
+    assert_eq!(read("SELECT origin_topic_id FROM tasks WHERE id = 'c1'"), "a");
+    assert_eq!(read("SELECT session_key || ' ' || state FROM pr_waits"), "sk-b cancelled");
+    assert_eq!(closing.undo_hand_off("a", &id).unwrap(), json!({ "restored": 0, "missed": 0 }));
+}
+
+/// A frame of the server moves the verdict with nobody asking for it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_frame_asks_for_a_pass() {
+    let mut w = World::new("frame");
+    w.chat("a", &[("user", "x"), ("assistant", DONE)]);
+    super::start(&w.app);
+    let closing = w.app.services.get::<Closing>();
+    closing.all().unwrap();
+    let phase = || lock(&closing.states).published("a").map(|s| s.phase);
+    assert_eq!(phase(), Some(Phase::Closable));
+    w.say("a", "user", "One more thing", None, None);
+    let hub = w.app.services.get::<topics_server_hub::local::LocalHub>();
+    hub.broadcast_to_all(json!({ "type": "message:new", "topicId": "a" }));
+    for _ in 0..200 {
+        if phase() == Some(Phase::Waiting) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("the verdict never moved: {:?}", phase());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_routes_answer_as_bun() {
+    let mut w = World::new("routes");
+    w.chat("a", &[("user", "x"), ("assistant", "Opened.")]);
+    let router = w.app.router().with_state(w.app.ctx.clone());
+    let call = |method: Method, path: &str, body: Value| {
+        let mut request = Request::builder().method(method).uri(path).body(Body::from(body.to_string())).unwrap();
+        request.extensions_mut().insert(Caller::new(None, std::net::IpAddr::from([127, 0, 0, 1]), false));
+        let router = router.clone();
+        async move {
+            let response = router.oneshot(request).await.unwrap();
+            let status = response.status().as_u16();
+            let bytes = axum::body::to_bytes(response.into_body(), 1 << 20).await.unwrap();
+            (status, serde_json::from_slice::<Value>(&bytes).unwrap_or_default())
+        }
+    };
+    assert_eq!(call(Method::GET, "/api/close-states", json!({})).await, (200, json!({ "states": { "a": { "phase": "undeclared", "waits": [], "handoff": null } } })));
+    let path = "/api/sessions/sk-a/close-state";
+    assert_eq!(call(Method::PUT, path, json!({ "state": "waiting" })).await, (400, json!({ "error": "'waiting' needs 'waits': say what the chat waits for", "code": "invalid" })));
+    assert_eq!(call(Method::PUT, path, json!({ "state": "closable" })).await.1["state"]["phase"], "closable");
+    assert_eq!(call(Method::PUT, "/api/sessions/none/close-state", json!({ "state": "closable" })).await, (404, json!({ "error": "no open chat for this id", "code": "not_found" })));
+    assert_eq!(call(Method::POST, "/api/topics/a/close-handoff", json!({})).await, (400, json!({ "error": "toTopicId required", "code": "invalid" })));
+    assert_eq!(call(Method::DELETE, "/api/topics/a/close-handoff/none", json!({})).await, (404, json!({ "error": "no such hand-over", "code": "not_found" })));
+}

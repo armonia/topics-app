@@ -334,6 +334,7 @@ function waitingTip(tr: ReturnType<typeof useT>, on: WaitingOn, n: number, agent
   if (on === 'process') return tr('topic.waitingOnProcess');
   if (on === 'card') return tr('topic.waitingOnCard');
   if (on === 'mail') return tr('topic.waitingOnMail');
+  if (on === 'local') return tr('topic.waitingOnLocal');
   if (on === 'scheduled') return tr('topic.waitingOnScheduled');
   return backgroundTip(tr, n);
 }
