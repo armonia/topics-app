@@ -41,8 +41,8 @@ spengono singolarmente.
   migrazioni per nome. Rust apre il file di Bun, poi Bun lo riapre.
 - `/__daemon/idle` e `restart-when-idle` rispondono senza Bun, e il processo si
   chiude pulito.
-- Contratto senza Bun sull'albero unito: 1796 verdi, 91 rossi, tutti ganci di
-  prova (`s6-test`). Con Bun dietro e il cancello acceso: 1888 verdi, 0 rossi.
+- Contratto sull'albero con tutti i rami (27/12): senza Bun 2257 verdi, 0
+  rossi; con Bun dietro, nelle quattro configurazioni della CI, 0 rossi.
 - La ripresa dei turni dopo un riavvio, graceful o con kill
   (`server-rs/tests/resume_after_restart.rs`).
 - Il watcher non taglia un'attesa voluta: `restart-when-idle` tiene fresco

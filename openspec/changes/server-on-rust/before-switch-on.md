@@ -26,7 +26,10 @@ Riletto il 27/12 sull'albero che unisce tutti i rami: qui c'è solo ciò che nes
 4. **macOS e Windows** sul codice unito: l'ultima CI finita è di `ae081225` (compila sui
    quattro bersagli, rossi solo dei test su Mac Intel e Windows). Le cause sono curate, non
    rimisurate lì, e su Apple Silicon i test non sono mai stati eseguiti.
-5. **Prova sulla copia del database vero** (`switch-on.md`, riga 9).
+5. **`agentJobs: auto`**: dove il proprietario lascia accendere i lavori agli agenti, Bun li accende e
+   Rust chiede sempre la persona (`server-metering/src/schedule/routes.rs`). È più stretto, non più largo.
+6. **Prova sulla copia del database vero** (`switch-on.md`, riga 9): la seconda, il 27/12 su `ae0812250d`,
+   ha chiuso la ripresa delle chat e le card sui nodi; la terza gira su `550328d72c`.
 
 ### Chiusi
 
@@ -161,12 +164,13 @@ migrazioni). Da rifare il giorno del merge: `git log HEAD..origin/main -- server
 - Parità di crate rossa per il banco di prova, non per il server: `server-claude-code/parity-engine.test.ts` manda un modo di permesso vuoto (sostituito `default` a mano: 79/79), e `server-chat-around/parity.routes.test.ts` non parte: il suo finto `server/db.ts` non esporta `bestEffortWrite`.
 
 - La parità di ogni crate sull'albero unito: la CI fa `cargo test`, la parità con Bun oggi si lancia a mano.
+- Misurato il 27/12 su Linux, sull'albero con tutti i rami (binario di rilascio, senza LTO): contratto senza Bun 2257 su 2257; con Bun, `binary`, `TOPICS_RUST_FRONT`, `TOPICS_RUST_GATE` 2256 verdi e 2 saltati ciascuna, `TOPICS_RUST_SLICES=all` 2258 verdi; 0 rossi in tutte. `cargo nextest run --workspace` con la parità obbligatoria: 2279 su 2279, 13 saltate.
 - Parità di `server-capacity/parity-queues.test.ts` il 27/12: 10 rossi su 12, identici senza le modifiche del giorno.
 - Misurato il 26/12 su Linux, sull'albero unito: contratto senza Bun 1796 verdi, 91 rossi, tutti ganci di prova (`s6-test`); con `TOPICS_RUST_GATE=1 TOPICS_RUST_SLICES=all` 1888 verdi e 0 rossi. `cargo test --workspace` aveva tre rossi: uno vero (un secondo scrittore di `tasks`, corretto), uno che vuole il turn host compilato e uno instabile; gli ultimi due passano rilanciati da soli.
 - Migrazione su una copia del database vero, confrontata riga per riga: lo strumento c'è (`scripts/rust-port/db-check.ts`), la copia sta sul Mac.
 - Una giornata su una copia, con turni veri, riavvii a metà e terminali aperti.
 - Chiuso il 27/12: il test instabile `a_card_on_a_github_repository_lands_through_its_pull_request`. I `gh` finti dei test aspettavano tutti lo stesso ritmo verso GitHub; ora no, e la suite di `server-app` passa intera (con il turn host compilato).
-- Misurato il 27/12 su Linux dopo consegna-unione: contratto senza Bun, rossi solo i 91 ganci di prova (`s6-test`). Parità di `server-landing` con Bun: `auto_merge` 53/53; in `flow` 1 differenza, del mondo di prova (la guardia «land già in coda» sta un passo prima); in `github` 1 per il campo `base` di #5825, che in `server/` di questo ramo non c'è ancora, e 2 già rosse prima; in `history` 10 sul testo di una query, su codice non toccato.
+- Misurato il 27/12 su Linux dopo consegna-unione: parità di `server-landing` con Bun: `auto_merge` 53/53; in `flow` 1 differenza, del mondo di prova (la guardia «land già in coda» sta un passo prima); in `github` 1 per il campo `base` di #5825, che in `server/` di questo ramo non c'è ancora, e 2 già rosse prima; in `history` 10 sul testo di una query, su codice non toccato.
 
 
 ## Database, dalla verifica del 24/12
