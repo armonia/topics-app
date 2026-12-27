@@ -39,6 +39,12 @@ export const TopicContextMenu = lazy(retryingNamed('ContextMenu', async () => {
   return { ContextMenu };
 }, 'ContextMenu'));
 
+/** Only the installed app has a shell to update. */
+export const UpdaterToast = lazy(retryingNamed('UpdaterToast', async () => {
+  const { UpdaterToast } = await import('../components/UpdaterToast');
+  return { UpdaterToast };
+}, 'UpdaterToast'));
+
 /** The computer's notice and its words arrive with the first heat. */
 export const HeatNotice = lazy(retryingNamed('HeatNotice', async () => {
   const { HeatNotice } = await import('../components/System/HeatNotice');
