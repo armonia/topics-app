@@ -198,7 +198,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
   const usageText = useUsageText();
   const { metered, onPlan = true } = useContext(TurnHeaderContext) ?? {};
   const rowRef = useRef<HTMLDivElement>(null);
-  const settledMetricClass = useSettledMetricClass('tool');
+  const settledMetricClass = useSettledMetricClass();
   // The row the failure badge opened the group on opens itself, so the error
   // reads without a second click. Two cases: mounted highlighted (the group
   // was closed, its rows are born with that click) or highlighted later (the
