@@ -31,6 +31,8 @@ mod metering;
 mod native_agent;
 mod nodes;
 mod people;
+#[cfg(test)]
+mod phone_link_tests;
 mod prefs;
 mod projects;
 mod prompt;

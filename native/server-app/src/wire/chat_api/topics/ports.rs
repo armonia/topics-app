@@ -618,7 +618,7 @@ impl TopicsPorts for Ports<'_> {
         person.verified(&req.method, &req.path, &header_map(req), req.body.as_bytes())
     }
     fn person_only_body(&self, what: &str) -> Value {
-        json!({ "error": format!("{what} is a control on the agents: only the person can do it, from the Topics app. A request carrying an agent credential is refused"), "code": "person_only" })
+        Person::only_body(what)
     }
     fn client_project_path_refused(&self, req: &topics::Request, path: &str) -> bool {
         if self.0.ctx.caller.device.is_none() || self.0.agent_auth_ok(|h| req.header(h).map(str::to_string)) {

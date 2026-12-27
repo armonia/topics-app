@@ -5,7 +5,7 @@
 //! `verify_strict`), so both sides accept the same signatures.
 
 use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex, MutexGuard, OnceLock};
+use std::sync::{LazyLock, Mutex, MutexGuard, OnceLock, RwLock};
 
 use ed25519_dalek::Verifier as _;
 use serde_json::{json, Value};
@@ -15,7 +15,7 @@ use topics_server_core::rusqlite::Connection;
 
 use crate::ports::PersonPort;
 use crate::server::request_signer::{resolve_request_signer, RequestSigner};
-use crate::shared::relay_crypto::node_base64;
+use crate::shared::relay_crypto::{encode_uri_component, node_base64};
 use crate::shared::relay_http::js_trim;
 
 pub const PERSON_SIGNATURE_HEADER: &str = "X-Topics-Person-Signature";
@@ -243,10 +243,38 @@ pub async fn is_person_for_own_setting(req: &PersonRequest, ctx: &PersonContext<
     port.current_person_key(ctx.home).await.is_none() && !port.person_key_awaits_confirmation()
 }
 
-/// `personOnlyBody`: `relay_url` is `leggiRelayUrl` of the relay configuration.
-pub fn person_only_body(what: &str, relay_url: Option<&str>) -> Value {
+/// `installationInviteUrl`: the relay's `/i/<relayId>` door. The bare relay
+/// address answers 404 to a phone that never came in, so without both parts there
+/// is no link. `relay_id` is the public meeting point, never `installationId`.
+pub fn installation_invite_url(base_url: Option<&str>, relay_id: &str) -> Option<String> {
+    let base = base_url.filter(|b| !b.is_empty())?;
+    if relay_id.is_empty() {
+        return None;
+    }
+    Some(format!("{}/i/{}", base.strip_suffix('/').unwrap_or(base), encode_uri_component(relay_id)))
+}
+
+type PhoneLink = Box<dyn Fn() -> Option<String> + Send + Sync>;
+
+/// Where a phone opens this installation; unset while there is no relay.
+static PHONE_LINK: RwLock<Option<PhoneLink>> = RwLock::new(None);
+
+/// `setPhoneLinkSource`, set by the wiring of the relay.
+pub fn set_phone_link_source(source: impl Fn() -> Option<String> + Send + Sync + 'static) {
+    *PHONE_LINK.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Box::new(source));
+}
+
+/// The `person_only` body of this server: the link is read at each refusal, so it
+/// goes with the licence when that ends.
+pub fn person_only_refusal(what: &str) -> Value {
+    let link = PHONE_LINK.read().unwrap_or_else(|poisoned| poisoned.into_inner()).as_ref().and_then(|source| source());
+    person_only_body(what, link.as_deref())
+}
+
+/// `personOnlyBody` with the link already in hand.
+pub fn person_only_body(what: &str, link: Option<&str>) -> Value {
     let error = format!("{what} is a control on the agents: only the person can do it, from the Topics app. A request carrying an agent credential is refused");
-    match relay_url.filter(|l| !l.is_empty()) {
+    match link.filter(|l| !l.is_empty()) {
         Some(link) => json!({ "error": format!("{error}. From a phone, open {link} and approve it with the passkey"), "code": PERSON_ONLY_CODE, "link": link }),
         None => json!({ "error": error, "code": PERSON_ONLY_CODE }),
     }
@@ -356,6 +384,21 @@ pub async fn person_key_status(home: &str, port: &impl PersonPort) -> Value {
         "fingerprint": current.as_deref().map(key_fingerprint),
         "codeChannel": port.code_channel_configured(),
     })
+}
+
+#[cfg(test)]
+mod invite_tests {
+    use super::installation_invite_url;
+
+    /// `shared/installation-invite.test.ts`. @covers GUEST-18
+    #[test]
+    fn a_link_needs_the_relay_and_its_id() {
+        let url = installation_invite_url(Some("https://relay.example/"), "relay one");
+        assert_eq!(url.as_deref(), Some("https://relay.example/i/relay%20one"));
+        for (base, id) in [(None, "r1"), (Some(""), "r1"), (Some("https://relay.example"), "")] {
+            assert_eq!(installation_invite_url(base, id), None);
+        }
+    }
 }
 
 #[cfg(test)]
