@@ -2594,6 +2594,11 @@ const IT: Dict = {
   'perf.inventory.insideApp': "(dentro «L'app»)",
   'perf.inventory.outsideTotal': '(fuori dal totale)',
   'perf.sampling': 'campionamento…',
+  'perf.refreshRate': 'Fluidità',
+  'perf.refreshRate.hint': "Automatica: massima con l'alimentatore, 60 a batteria. Con Riduci movimento resta 60.",
+  'perf.refreshRate.auto': 'Automatica',
+  'perf.refreshRate.sixty': '60',
+  'perf.refreshRate.max': 'Massima',
   'perf.partialReading': 'lettura parziale',
   'perf.inventory.unmeasured': 'non misurato',
   // La percentuale in anteprima: e' il TOTALE (app + agenti e servizi), sulla
