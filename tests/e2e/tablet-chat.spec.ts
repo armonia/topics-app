@@ -122,6 +122,7 @@ test.describe("under a status bar", () => {
   test("an iPad on its side that declares 10 points gets its 32 back, and the foot is solid under the home indicator", async ({ page }) => {
     await page.addInitScript(() => {
       Object.defineProperty(navigator, "standalone", { value: true });
+      Object.defineProperty(navigator, "maxTouchPoints", { value: 5 });
       Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)" });
       new MutationObserver((_, seen) => {
         if (!document.head) return;
