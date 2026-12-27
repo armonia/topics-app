@@ -53,6 +53,7 @@ import { ToastProvider } from './components/Shared/Toast';
 import { ConfirmProvider } from './hooks/useConfirm';
 import { CompletionNotifierBridge } from './hooks/useCompletionNotifier';
 import { useVoiceLoop } from './hooks/useVoiceLoop';
+import { startInlineRename } from './state/inlineRename';
 import { rememberTerminals } from './state/pane/adapters/terminalMemory';
 import { PendingActionProvider } from './contexts/PendingActionContext';
 import { useSignalsSync } from './state/useSignalsSync';
@@ -487,6 +488,13 @@ function App() {
     setNextPanelMode, setExpandedProjects, setContextMenu,
     setPendingProjectFocus, setPendingProjectPane, setPanelInitialTab,
   } = panelLifecycle.handlers;
+  // On the name of a row the double click also opens it for renaming, as on a tab (LAYOUT-TITLE-03).
+  const keepOrRename = useCallback((topicId: string, e?: React.MouseEvent) => {
+    handleTopicDoubleClick(topicId, e);
+    if (e?.target instanceof Element && e.target.closest('[data-row-name="chat"]')) {
+      startInlineRename(topicId, (name) => updateTopic(topicId, { name }));
+    }
+  }, [handleTopicDoubleClick, updateTopic]);
 
   const { paneSpaceById, ungroupedRows, strayPanes, goToSpace, activeSpaceWindow, spaceScoped } = useSpaceGroups(openPanels, activeSpaceId);
   const rowPanes = useMemo(() => {
@@ -892,7 +900,7 @@ function App() {
             previewPanelId={previewPanelId}
             openPanels={spaceScoped ? openPanels : ungroupedRows}
             onTopicClick={handleTopicClick}
-            onTopicDoubleClick={handleTopicDoubleClick}
+            onTopicDoubleClick={keepOrRename}
             onTopicContextMenu={handleTopicContextMenu}
             onArchiveTopic={handleArchiveTopicDeferred}
             onArchiveProject={handleArchiveProjectDeferred}
