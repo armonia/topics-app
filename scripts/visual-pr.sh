@@ -73,7 +73,12 @@ $VISUAL_TEST --update-snapshots=changed || { echo "::error::red beyond the pixel
 changed_shots "$tmp/before" "$SHOTS" > "$tmp/changed.txt"
 git checkout -q -- "$SHOTS" && git clean -qfd -- "$SHOTS"
 
-if [ "${LABELLED:-false}" = true ]; then echo "label $LABEL: every changed screen is declared"; exit 0; fi
+if [ "${LABELLED:-false}" = true ]; then
+  # The label covers these screens and no other: the refresh on main reads this record.
+  cp "$tmp/changed.txt" "$VISUAL_OUT/$LABELLED_RECORD"
+  echo "label $LABEL: every changed screen is declared"
+  exit 0
+fi
 mapfile -t own < <(git diff --name-only --diff-filter=AM HEAD^1 HEAD -- "$DECLARED/*.txt")
 if verdict=$(bun run scripts/visual-expected.ts "$tmp/changed.txt" ${own[@]+"${own[@]}"}); then
   echo "declared screen changes only: $verdict"

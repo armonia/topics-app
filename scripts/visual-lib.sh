@@ -2,6 +2,10 @@
 SHOTS=tests/visual/__screenshots__
 DECLARED=tests/visual/expected
 LABEL=aggiorna-screenshot
+# The screens a labelled PR changed: written by its `screens` job, kept as the artifact
+# $LABELLED_ARTIFACT-<head sha>, read by the refresh (both names are repeated in visual.yml).
+LABELLED_RECORD=labelled-screens.txt
+LABELLED_ARTIFACT=visual-labelled
 # The commit subject of a refresh on main: visual-refresh.sh looks it up to know what is new since.
 REFRESH_SUBJECT="Screen baselines refreshed on main"
 # With the merge queue busy, the refresh enters it as a PR from this branch, authored by this bot.

@@ -14,7 +14,8 @@
 #   screens   every PR that touches the client: invariants + screenshots. On a red,
 #             main is rendered too and the PR is compared with it; it is green only
 #             if every screen it changes is declared in tests/visual/expected/ (or
-#             the PR carries `aggiorna-screenshot`). See scripts/visual-pr.sh.
+#             the PR carries `aggiorna-screenshot`, and then the screens it changes
+#             are kept as an artifact). See scripts/visual-pr.sh.
 #   publish   before / after / diff of the PR's change in a PR comment, green or red.
 #   refresh   on main after a merge: rewrites the declared baselines and pushes them
 #             directly when the merge queue is empty, else as a PR through the
@@ -123,6 +124,16 @@ jobs:
           name: visual-diff
           path: visual-diff/**/*.png
           retention-days: 14
+      # What the label authorizes on main: the refresh reads it back by head sha.
+      - name: Record the screens the label covers
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-labelled-${{ github.event.pull_request.head.sha }}
+          path: visual-diff/labelled-screens.txt
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 90
 
   # The schedule only finishes what had to wait: without a declaration on main or an open baseline PR there is nothing to do.
   pending:
@@ -154,6 +165,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      actions: read
     steps:
       - name: gh and ssh (the deploy key push), which the image lacks
         run: apt-get update -qq && apt-get install -y -qq gh openssh-client > /dev/null
@@ -186,6 +198,7 @@ jobs:
           # never leave the queue. With neither, a busy queue means "next run".
           GH_TOKEN: ${{ secrets.RELEASE_BUMP_TOKEN || secrets.RUNNER_ADMIN_TOKEN || github.token }}
           BOT_PUSH_ENQUEUE: ${{ (secrets.RELEASE_BUMP_TOKEN != '' || secrets.RUNNER_ADMIN_TOKEN != '') && '1' || '' }}
+          ACTIONS_TOKEN: ${{ github.token }}
           MAIN_PUSH_DEPLOY_KEY: ${{ secrets.MAIN_PUSH_DEPLOY_KEY }}
           ACCEPT_ALL: ${{ inputs.update }}
         run: |
