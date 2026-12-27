@@ -207,7 +207,9 @@ fn open(folder: &Path) -> Arc<App> {
         events: topics_server_core::Events::new(bun.clone()),
         bun,
     };
-    App::build(ctx, folder.to_path_buf(), 1)
+    let app = App::build(ctx, folder.to_path_buf(), 1);
+    crate::wire::review::stage_quiet_machine(&app);
+    app
 }
 
 /// What `dispatcher::start` does, without its beat: the test drives the rounds.
@@ -226,7 +228,9 @@ impl World {
         let path = std::env::temp_dir().join(format!("remote-lane-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::SeqCst)));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).unwrap();
-        let folder = Folder(std::fs::canonicalize(path).unwrap());
+        // Resolved for the `/var` link of macOS; on Windows that answers a
+        // `\\?\` path, which takes no forward slash.
+        let folder = Folder(if cfg!(windows) { path } else { std::fs::canonicalize(path).unwrap() });
         let root = folder.0.clone();
         git(&root, &["init", "-q", "--bare", "-b", "main", "origin.git"]);
         git(&root, &["clone", "-q", "origin.git", "project"]);

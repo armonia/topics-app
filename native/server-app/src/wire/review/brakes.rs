@@ -19,6 +19,17 @@ use crate::App;
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) struct HeldReading(pub Arc<dyn Fn() -> Option<cp::HeldMemory> + Send + Sync>);
 
+/// A machine with nothing to wait for, for a test that measures a delivery.
+#[cfg(test)]
+pub(crate) fn stage_quiet_machine(app: &App) {
+    app.services.put(Arc::new(QuietMachine));
+}
+
+/// The load of the machine the test runs on would hold its checks back for
+/// minutes, and so would its memory on macOS. A staged [`HeldReading`] still wins.
+#[cfg_attr(not(test), allow(dead_code))]
+struct QuietMachine;
+
 /// When this process started, for the boot grace of the swap valve.
 pub(super) fn started_at() -> i64 {
     static STARTED: OnceLock<i64> = OnceLock::new();
@@ -58,6 +69,10 @@ pub(crate) fn memory_floor(app: &Arc<App>) -> checks_api::MemoryFloor {
         topics_server_fleet::machine::host::load_average().map(|load| load / cores as f64)
     });
     let mut memory = checks_api::server_checks_memory_floor(held, swap, floor, load, started_at());
+    if app.services.find::<QuietMachine>().is_some() {
+        memory.held = Arc::new(|| Some(cp::HeldMemory::default()));
+        memory.load_per_core = Some(Arc::new(|| Some(0.0)));
+    }
     if let Some(staged) = app.services.find::<HeldReading>() {
         memory.held = staged.0.clone();
     }
