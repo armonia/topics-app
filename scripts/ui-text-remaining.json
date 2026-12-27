@@ -1,25 +1,17 @@
 {
   "App.tsx": [
-    "Expand sidebar (",
     "Skip to main content"
   ],
   "app/AppSidebar.tsx": [
     "Topics sidebar"
   ],
-  "app/SidebarHeader.tsx": [
-    "Search, open the command palette"
-  ],
   "components/Board/ProjectPicker.tsx": [
     "Automatico"
-  ],
-  "components/Board/UnifiedDiff.tsx": [
-    "Togli la nota"
   ],
   "components/Browser/BrowserKeyboardCapture.tsx": [
     "Delete"
   ],
   "components/Browser/DownloadsMenu.tsx": [
-    "Avanzamento di",
     "Completato",
     "Download",
     "In corso…",
@@ -35,9 +27,6 @@
   "components/Browser/SelectElementOverlay.tsx": [
     "Select Element · Esc to cancel"
   ],
-  "components/Chat/AutonomyPicker.tsx": [
-    "Nessun freno"
-  ],
   "components/Chat/ChatInput.tsx": [
     "Context",
     "Riprova"
@@ -49,12 +38,7 @@
     "Messages for"
   ],
   "components/Chat/ToolCallRow.tsx": [
-    "Costo di questa azione",
-    "Error",
-    "Nessuna istruzione registrata per questa skill: la chiamata è anteriore alla correzione che le raccoglie. Dalla pross...",
-    "Niente da mostrare: questa azione non ha né argomenti né risultato.",
-    "token attribuiti a questa azione",
-    "· la chiamata che l'ha decisa"
+    "Error"
   ],
   "components/Context/ContextEnvelopeView.tsx": [
     "Adaptation notes",
@@ -67,55 +51,20 @@
     "No snapshots yet. Snapshots are kept in memory only. They reset on server restart. Send a message to capture one.",
     "Raw envelope JSON"
   ],
-  "components/Context/ContextSourceRow.tsx": [
-    "Cancel",
-    "Disable this source",
-    "Edit",
-    "Enable this source",
-    "No content",
-    "Save"
-  ],
-  "components/Context/CostProbePanel.tsx": [
-    "Costo · contesto × chiamate"
-  ],
-  "components/Editor/BreadcrumbNav.tsx": [
-    "Empty"
-  ],
   "components/Editor/EditorTabs.tsx": [
     "\" ha modifiche non salvate.",
-    "Caricamento del file fallito",
     "Chiudi senza salvare",
-    "Ln , Col",
-    "Unsaved changes"
+    "Ln , Col"
   ],
   "components/Editor/FilePane.tsx": [
     "Ln , Col"
-  ],
-  "components/Editor/fileMedia.tsx": [
-    "Reset zoom",
-    "Zoom in",
-    "Zoom out"
-  ],
-  "components/Git/BranchList.tsx": [
-    "Add remote",
-    "Delete",
-    "New branch",
-    "Refresh branches",
-    "Remove"
-  ],
-  "components/Git/CommitHistory.tsx": [
-    "Non sono riuscito a leggere la cronologia"
   ],
   "components/Git/HunkActions.tsx": [
     "Cerco i blocchi…",
     "Non è riuscito",
     "fuori dall’indice"
   ],
-  "components/Layout/CellSubStack.tsx": [
-    "Double-click to equalize heights"
-  ],
   "components/Layout/GroupLayout.tsx": [
-    "Drag to reorder row",
     "Reimposta pannelli"
   ],
   "components/Layout/PanelGrid.tsx": [
@@ -128,7 +77,6 @@
   ],
   "components/Layout/StreamingIndicator.tsx": [
     ". Potrebbe essere ferma, o in attesa di un processo in background.",
-    "Browser is working",
     "Ferma da",
     "Ferma: in attesa di una tua risposta",
     "In esecuzione",
@@ -136,10 +84,6 @@
     "Passa il mouse sulla riga per fermare, clicca per aprire.",
     "Ultimo aggiornamento",
     "in attesa di una tua risposta."
-  ],
-  "components/MediaBlocks.tsx": [
-    "Audio error:",
-    "Your browser does not support audio playback."
   ],
   "components/Modals/ContextMenu.tsx": [
     "Apri in nuova finestra",
@@ -158,26 +102,12 @@
     "Failed to read dropped item:",
     "Failed to read entry",
     "Folder drop not supported in this browser. Drag individual files instead.",
-    "New File",
-    "New Folder",
     "Retry",
     "Show more items..."
   ],
   "components/Project/FileSearch.tsx": [
-    "Case sensitive",
     "Invalid regex",
-    "Use regex",
     "progetti"
-  ],
-  "components/Project/GitChanges.tsx": [
-    "Commit staged changes",
-    "Refresh",
-    "Stage all",
-    "Unstage all"
-  ],
-  "components/Project/ScriptRunner.tsx": [
-    "Started in a Claude session and auto-detected by Topics (logs not captured)",
-    "Stop"
   ],
   "components/Settings/PermissionsSection.tsx": [
     "consentito il",
@@ -185,37 +115,6 @@
   ],
   "components/Share/GuestView.tsx": [
     "errore"
-  ],
-  "components/Shared/CommandPalette.tsx": [
-    "Chiusa",
-    "Command palette",
-    "Copia link alla tab",
-    "Dispone tutte le schede affiancate in una griglia bilanciata",
-    "Disponi automaticamente",
-    "No projects",
-    "Reimposta pannelli",
-    "Riunisce tutti i pannelli in uno solo (le schede restano aperte)",
-    "chiuso"
-  ],
-  "components/Shared/ContextRing.tsx": [
-    "Context Inspector"
-  ],
-  "components/Shared/PaneAddMenu.tsx": [
-    "Add pane"
-  ],
-  "components/Shared/PendingActionRing.tsx": [
-    "Annulla",
-    "Mark as done",
-    "Ripristina"
-  ],
-  "components/Shared/ScrollToBottom.tsx": [
-    "Scroll to bottom"
-  ],
-  "components/Shared/SessionActivity.tsx": [
-    "Edit"
-  ],
-  "components/Shared/SidebarToggleButton.tsx": [
-    "Toggle sidebar"
   ],
   "components/Sidebar/MobileChromeBar.tsx": [
     "Apri la lista dei task",
@@ -227,25 +126,10 @@
   ],
   "components/Sidebar/SystemStatusPanel.tsx": [
     "Aggiorna",
-    "Modelli senza prezzo",
     "aggiornato"
   ],
-  "components/Sidebar/TopicItem.tsx": [
-    "Ripristina"
-  ],
   "components/Sidebar/TopicTree.tsx": [
-    "Add to project",
-    "Aggiungi al progetto",
-    "Annulla archiviazione",
-    "Annulla archiviazione progetto",
-    "Annulla chiusura",
-    "Annulla chiusura browser",
-    "Archivia progetto",
-    "Chiudi browser",
-    "Chiudi terminale",
     "Muta notifiche",
-    "No active items",
-    "No results",
     "Riattiva notifiche",
     "Rimuovi dai Fissati"
   ],

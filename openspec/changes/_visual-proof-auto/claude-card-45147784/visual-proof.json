@@ -1,0 +1,62 @@
+[
+  {
+    "component": "client/src/components/Board/GoalPanel.tsx",
+    "widths": {
+      "375": "goal-group-375.jpg",
+      "768": "goal-group-768.jpg",
+      "1440": "goal-group-1440.jpg",
+      "3440": "goal-group-3440.jpg"
+    },
+    "reference": "Before: the browser's own datalist dropdown under the field. After: the app's list, as wide as the field. Light and dark are shot by tests/e2e/menu-kit.spec.ts."
+  },
+  {
+    "component": "client/src/components/Shared/SuggestField.tsx",
+    "widths": {
+      "375": "goal-group-375.jpg",
+      "768": "goal-group-768.jpg",
+      "1440": "goal-group-1440.jpg",
+      "3440": "goal-group-3440.jpg"
+    },
+    "reference": "Before: the browser's own datalist dropdown under the field. After: the app's list, as wide as the field. Light and dark are shot by tests/e2e/menu-kit.spec.ts."
+  },
+  {
+    "component": "client/src/ui/primitives/Field.tsx",
+    "widths": {
+      "375": "goal-group-375.jpg",
+      "768": "goal-group-768.jpg",
+      "1440": "goal-group-1440.jpg",
+      "3440": "goal-group-3440.jpg"
+    },
+    "reference": "The field draws as before; it only loses the datalist and tells a screen reader about its list."
+  },
+  {
+    "component": "client/src/components/Git/BranchList.tsx",
+    "widths": {
+      "375": "branches-375.jpg",
+      "768": "branches-768.jpg",
+      "1440": "branches-1440.jpg",
+      "3440": "branches-3440.jpg"
+    },
+    "reference": "Same branch menu, its headings and buttons now read from the catalogues."
+  },
+  {
+    "component": "client/src/components/Git/CommitHistory.tsx",
+    "widths": {
+      "375": "branches-375.jpg",
+      "768": "branches-768.jpg",
+      "1440": "branches-1440.jpg",
+      "3440": "branches-3440.jpg"
+    },
+    "reference": "Only the message of a failed read moved to the catalogues; nothing draws differently."
+  },
+  {
+    "component": "client/src/components/Sidebar/SystemStatusPanel.tsx",
+    "widths": {
+      "375": "branches-375.jpg",
+      "768": "branches-768.jpg",
+      "1440": "branches-1440.jpg",
+      "3440": "branches-3440.jpg"
+    },
+    "reference": "Only one label moved to the catalogues, with the same Italian words; nothing draws differently."
+  }
+]

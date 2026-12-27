@@ -88,7 +88,7 @@ function FieldFrame({ id, label, labelClass = 'text-mini font-medium text-app-te
 /** A one-line text field, optionally with a glyph inside on the left. */
 export function TextField({
   label, value, onChange, placeholder, type = 'text', icon: Icon, hint, error, disabled, title, autoFocus, onEnter,
-  size = 'md', className, name, lang, onBlur, ariaLabel, testId, inputRef, onKeyDown: onKeyDownProp, bare, verbatim, list,
+  size = 'md', className, name, lang, onBlur, ariaLabel, testId, inputRef, onKeyDown: onKeyDownProp, bare, verbatim, combobox,
   filled, mono, labelAction, labelNote,
 }: {
   label?: string;
@@ -123,8 +123,8 @@ export function TextField({
   bare?: boolean;
   /** What is typed is a name, not prose: the system must not correct it, capitalise it or underline it. */
   verbatim?: boolean;
-  /** Id of a `<datalist>` of suggestions, which the caller renders. */
-  list?: string;
+  /** The field drives a list of suggestions (`SuggestField`): what a screen reader is told. */
+  combobox?: { expanded: boolean; listId: string; activeId?: string };
   /** Looks like the fields of a settings dropdown (see `TextArea`). */
   filled?: boolean;
   /** Commands and paths. */
@@ -179,7 +179,10 @@ export function TextField({
           ref={inputRef}
           id={id}
           name={name}
-          list={list}
+          {...(combobox && {
+            role: 'combobox', autoComplete: 'off', 'aria-autocomplete': 'list' as const, 'aria-expanded': combobox.expanded,
+            'aria-controls': combobox.expanded ? combobox.listId : undefined, 'aria-activedescendant': combobox.activeId,
+          })}
           type={type}
           value={value}
           onChange={(e) => onChange(e.target.value)}
