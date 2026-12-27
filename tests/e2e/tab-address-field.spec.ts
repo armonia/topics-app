@@ -42,7 +42,7 @@ test.describe("tabs at the side: the field is the title", () => {
   test.use({ storageState: tabsAt("side"), viewport: { width: 1440, height: 900 } });
 
   for (const width of [834, 1440, 3440]) {
-    test(`TABSHEET-01: at ${width} the address becomes a field without moving`, async ({ page, request }) => {
+    test(`TABSHEET-01b: at ${width} the address becomes a field without moving`, async ({ page, request }) => {
       test.info().annotations.push({ type: "spec", description: "TABSHEET-01" });
       await page.setViewportSize({ width, height: 900 });
       await seedRow(request, [FRONT, OTHER]);
@@ -81,7 +81,7 @@ test.describe("tabs on top: the field is over the row", () => {
     return tab;
   }
 
-  test("TABSHEET-01: the tab widens over its neighbours, which stay where they are", async ({ page, request }) => {
+  test("TABSHEET-01c: the tab widens over its neighbours, which stay where they are", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "TABSHEET-01" });
     const tab = await row(page, request, TWELVE, FRONT.id);
     const rest = await rowBoxes(page);
@@ -99,7 +99,7 @@ test.describe("tabs on top: the field is over the row", () => {
   });
 
   for (const width of [834, 1440]) {
-    test(`TABSHEET-01: at ${width} the last tab grows to the left, never over the column`, async ({ page, request }) => {
+    test(`TABSHEET-01d: at ${width} the last tab grows to the left, never over the column`, async ({ page, request }) => {
       test.info().annotations.push({ type: "spec", description: "TABSHEET-01" });
       await page.setViewportSize({ width, height: 900 });
       const tab = await row(page, request, TWELVE, TWELVE[TWELVE.length - 1]!.id);
@@ -114,7 +114,7 @@ test.describe("tabs on top: the field is over the row", () => {
     });
   }
 
-  test("TABSHEET-01: the keyboard, the suggestions, and Esc that gives everything back", async ({ page, request }) => {
+  test("TABSHEET-01e: the keyboard, the suggestions, and Esc that gives everything back", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "TABSHEET-01" });
     const tab = await row(page, request, [FRONT, OTHER], FRONT.id);
     // Enter on the tab is the click.
@@ -157,7 +157,7 @@ test.describe("tabs on top: the field is over the row", () => {
     await expect(addressInput(page)).toHaveCount(0);
   });
 
-  test("TABSHEET-01: all of the address copied is the whole address, a part of it is that part", async ({ page, request }) => {
+  test("TABSHEET-01f: all of the address copied is the whole address, a part of it is that part", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "TABSHEET-01" });
     const tab = await row(page, request, [FRONT, OTHER], FRONT.id);
     await tab.getByTestId("pane-tab-label").click();
@@ -172,7 +172,7 @@ test.describe("tabs on top: the field is over the row", () => {
     expect((await copy(0, 7)).ours, "a part is copied by the browser as it is").toBe(false);
   });
 
-  test("TABSHEET-01: a drag is not a click, and a double click on the address is not a rename", async ({ page, request }) => {
+  test("TABSHEET-01g: a drag is not a click, and a double click on the address is not a rename", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "TABSHEET-01" });
     const tab = await row(page, request, [FRONT, OTHER], FRONT.id);
     const at = await boxOf(tab.getByTestId("pane-tab-label"));
@@ -200,7 +200,7 @@ test.describe("the topic's small window", () => {
   let topicId = "";
   test.afterEach(async ({ request }) => { if (topicId) await deleteTopic(request, topicId).catch(() => {}); });
 
-  test("TOPIC-BROWSER-02: the tab widens over the window's other pages, never over its buttons", async ({ page, request }) => {
+  test("TOPIC-BROWSER-02c: the tab widens over the window's other pages, never over its buttons", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "TOPIC-BROWSER-02" });
     const topic = await createTopic(request, `E2E-FIELD-WIN-${Date.now()}`);
     topicId = topic.id;
@@ -240,7 +240,7 @@ test.describe("the topic's small window", () => {
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-  test("TABSHEET-04: a tap on the title edits the address in that row, and the words do not move", async ({ page, request }) => {
+  test("TABSHEET-04b: a tap on the title edits the address in that row, and the words do not move", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "TABSHEET-04" });
     await seedRow(request, [FRONT, OTHER]);
     await goToApp(page);
