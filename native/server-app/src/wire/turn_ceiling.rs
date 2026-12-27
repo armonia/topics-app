@@ -190,21 +190,21 @@ impl<R: Route + Sync> Route for StillCurrent<R> {
     }
 }
 
-async fn send_held<R: Route + Send + Sync + 'static>(route: StillCurrent<R>, session_key: String, payload: String) -> Result<(), String> {
+async fn send_held<R: Route + Send + Sync + 'static>(route: StillCurrent<R>, session_key: String, payload: String, sender: Option<Value>) -> Result<(), String> {
     let runtime = tokio::runtime::Handle::current();
-    let sending = runtime.clone().spawn_blocking(move || runtime.block_on(resend_held_chat(&route, &session_key, &payload)));
+    let sending = runtime.clone().spawn_blocking(move || runtime.block_on(resend_held_chat(&route, &session_key, &payload, sender.as_ref())));
     sending.await.map_err(|e| e.to_string())
 }
 
 /// Sends a held message through the chat route again, waiting out a busy chat.
 pub(crate) fn held_sender(app: &Arc<App>) -> SendHeld {
     let app = Arc::downgrade(app);
-    Arc::new(move |session_key, payload| {
+    Arc::new(move |session_key, payload, sender| {
         let app = app.clone();
         Box::pin(async move {
             let app = app.upgrade().ok_or("the server is closing")?;
             let db = app.ctx.db.clone();
-            send_held(StillCurrent { route: Again(app), db }, session_key, payload).await
+            send_held(StillCurrent { route: Again(app), db }, session_key, payload, sender).await
         })
     })
 }
@@ -251,7 +251,7 @@ mod tests {
     }
 
     fn sender(db: Db, route: Posted) -> SendHeld {
-        Arc::new(move |session_key, payload| Box::pin(send_held(StillCurrent { route: route.clone(), db: db.clone() }, session_key, payload)))
+        Arc::new(move |session_key, payload, from| Box::pin(send_held(StillCurrent { route: route.clone(), db: db.clone() }, session_key, payload, from)))
     }
 
     async fn add_row(app: &App, id: &'static str, order: i64) {
@@ -292,7 +292,7 @@ mod tests {
         }
 
         fn park(&self, payload: String) {
-            assert!(self.door.hold("s", "go on", payload, sender(self.app.ctx.db.clone(), self.posted.clone())));
+            assert!(self.door.hold("s", "go on", payload, None, sender(self.app.ctx.db.clone(), self.posted.clone())));
         }
 
         /// Frees the machine and waits for the line to empty.

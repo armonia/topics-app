@@ -112,7 +112,7 @@ const DIALOG_WIDTH = {
 export type DialogWidth = keyof typeof DIALOG_WIDTH;
 
 /** How tall a dialog's card may grow, and the fixed height of one that lays its own columns out. */
-export const DIALOG_MAX_H = '86vh';
+export const DIALOG_MAX_H = 'calc(var(--visible-h) * 0.86)';
 export const DIALOG_COLUMNS_H = `min(640px, ${DIALOG_MAX_H})`;
 
 /** Never wider than the window minus the layer's 16 px on each side. */
@@ -221,11 +221,11 @@ export const SUCCESS_TEXT = 'text-green-800 dark:text-green-400';
  *   text-primary (attuale)  3,90  → sotto
  *   blue-700                5,51  → sopra
  *   blue-800                7,12  → sopra, stesso gradino di SUCCESS_TEXT
- * In tema scuro `text-primary` va già bene (5,68 su questi chip, per via
- * della regola `.dark .text-primary { color: var(--primary-dark) }` in
- * `index.css`), quindi il buio non cambia.
+ * In dark it names `primary-dark` itself (5.68 on these chips). The rule
+ * `.dark .text-primary` of `index.css` retints the bare class only: written as
+ * `dark:text-primary` it never matched, and the text stayed `#0066ff`, 3.26.
  */
-export const ACTIVE_TEXT = 'text-blue-800 dark:text-primary';
+export const ACTIVE_TEXT = 'text-blue-800 dark:text-primary-dark';
 
 /** Destructive variant of POPOVER_ITEM (delete / clear / discard). Stesso ritmo
  *  verticale del suo fratello non distruttivo: se divergessero, un menu con una
@@ -246,7 +246,7 @@ export const POPOVER_DIVIDER = 'my-1 h-px bg-app-border';
  * the grabber and the sheet's title were cut by the safe area. The sheet now
  * stops 12px below the inset, and keeps the 3rem where there is none.
  */
-export const MOBILE_SHEET_MAX_H = 'calc(100dvh - max(3rem, var(--sat) + 12px))';
+export const MOBILE_SHEET_MAX_H = 'calc(var(--visible-h) - max(3rem, var(--sat) + 12px))';
 
 /**
  * Mobile bottom-sheet variant (DropdownPortal's mobile path): pinned to the

@@ -1,17 +1,17 @@
 /**
  * useSidebarAndLayout — owns layout chrome + sidebar resize protocol +
- * cross-tab settings sync + traffic-light visibility + viewport tracking.
+ * cross-tab settings sync + traffic-light visibility.
  *
  * Extracted from App.tsx during Phase 3 (hook 1 of 4).
  *
  * Owns (every line moved out of App):
- *  - windowId, isMobile, isPWA, viewportHeight
+ *  - windowId, isMobile, isPWA
  *  - appSettings (with cross-tab useStorageSync)
  *  - sidebarWidth, sidebarCollapsed
  *  - sidebar resize refs + touch refs + edge-touch refs
  *  - All sidebar handlers (touch, resize start/end, double-click,
  *    toggle), keep-trans, pre-render class removal, auto-collapse
- *    on mobile, visualViewport tracking, traffic-light visibility,
+ *    on mobile, traffic-light visibility,
  *    cross-tab settings sync.
  *
  * NOT owned: the menu state lives in App (modal state stays per CRITIQUE C10).
@@ -91,8 +91,6 @@ export interface UseSidebarAndLayoutReturn {
     sidebarCollapsed: boolean;
     isMobile: boolean;
     isPWA: boolean;
-    viewportHeight: number | null;
-    viewportTop: number;
     windowId: string;
   };
   refs: {
@@ -123,50 +121,6 @@ export function useSidebarAndLayout(args: UseSidebarAndLayoutArgs): UseSidebarAn
     mediaQueryMatches('(display-mode: standalone)') ||
     (window.navigator as unknown as { standalone?: boolean }).standalone === true,
   );
-
-  // Mobile keyboard: adjust app height when virtual keyboard opens.
-  // `viewportTop` mirrors visualViewport.offsetTop: iOS ignores
-  // `interactive-widget` and PANS the page when the keyboard would cover the
-  // focused input, so the visual viewport starts below y=0 — a fixed top:0
-  // container that only shrinks its height leaves the chat input stranded
-  // under the keyboard. Tracking the offset keeps the app glued to the
-  // VISIBLE area on both engines (Android overlays-content keeps offset 0).
-  const [viewportHeight, setViewportHeight] = useState<number | null>(null);
-  const [viewportTop, setViewportTop] = useState(0);
-  const fullHeightRef = useRef(window.innerHeight);
-  useEffect(() => {
-    if (!isMobile || !window.visualViewport) return;
-    const vv = window.visualViewport;
-    const trackFullHeight = () => {
-      if (vv.height >= window.innerHeight * 0.85) {
-        fullHeightRef.current = window.innerHeight;
-      }
-    };
-    window.addEventListener('resize', trackFullHeight);
-
-    const onResize = () => {
-      const isKeyboardOpen = vv.height < fullHeightRef.current * 0.85;
-      if (isKeyboardOpen) {
-        setViewportHeight(vv.height);
-        setViewportTop(vv.offsetTop);
-      } else {
-        setViewportHeight(null);
-        setViewportTop(0);
-        requestAnimationFrame(() => {
-          window.scrollTo(0, 0);
-          document.documentElement.scrollTop = 0;
-          document.body.scrollTop = 0;
-        });
-      }
-    };
-    vv.addEventListener('resize', onResize);
-    vv.addEventListener('scroll', onResize);
-    return () => {
-      vv.removeEventListener('resize', onResize);
-      vv.removeEventListener('scroll', onResize);
-      window.removeEventListener('resize', trackFullHeight);
-    };
-  }, [isMobile]);
 
   // THE macOS TRAFFIC LIGHTS ARE ALWAYS OUT NOW (Electron + Tauri).
   //
@@ -455,8 +409,6 @@ export function useSidebarAndLayout(args: UseSidebarAndLayoutArgs): UseSidebarAn
       sidebarCollapsed,
       isMobile,
       isPWA,
-      viewportHeight,
-      viewportTop,
       windowId,
     },
     refs: { sidebarRef },

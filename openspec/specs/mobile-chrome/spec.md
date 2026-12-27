@@ -25,6 +25,7 @@ l'app di Claude). La lista SHALL partire a `--sat` più un passo della colonna
   SHALL stare in testa alla pane Profilo (`profile-home-tools`);
 - il pallino del carico (`connection-status`) SHALL stare sulla porta Profilo
   della fila in basso, sempre montato;
+- il numero sulla porta Profilo segue `MOBILE-CHROME-16`;
 - il foglio dell'Inbox SHALL restare montato, così «In attesa» e ogni
   `OPEN_INBOX_EVENT` lo aprono ancora.
 Il desktop non cambia.
@@ -171,7 +172,8 @@ il chrome e lo sfuma con una curva ammorbidita per `--edge-fade` (10 passi di
 `--spacing`), invece di tagliarlo o lasciarlo leggibile a metà. Riferimento:
 l'app iOS di Claude (header e compositore come pillole senza lastra, il
 trascritto che sfuma sotto). La riga delle pane SHALL NOT avere un fondo: il
-trascritto sotto il titolo è già a trasparenza zero.
+trascritto sotto il titolo è già a trasparenza zero. Il titolo SHALL cominciare
+dopo il tasto che apre la colonna, con nomi corti e lunghi.
 
 Il nome della superficie usato come titolo sul telefono SHALL andare a capo
 invece di troncarsi, al massimo due righe e poi i puntini, senza far crescere la

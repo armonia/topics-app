@@ -174,37 +174,6 @@ export function HelpButton({ label, title, expanded, controls, onClick, testId }
 }
 
 /**
- * The question mark beside a field: it opens the field's explanation on the
- * page, so a finger reaches what a tooltip only shows to a mouse. 44px on touch.
- */
-export function HelpButton({ label, title, expanded, controls, onClick, testId }: {
-  label: string;
-  title: string;
-  expanded: boolean;
-  /** Id of the text it opens, only while that text is on the page. */
-  controls?: string;
-  onClick: () => void;
-  testId?: string;
-}) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      aria-expanded={expanded}
-      aria-controls={controls}
-      title={title}
-      data-testid={testId}
-      onClick={onClick}
-      className={clsx(
-        'tap-expand flex shrink-0 items-center justify-center rounded-sm p-0.5 hover:bg-app-hover coarse:h-11 coarse:w-11',
-        expanded ? 'text-app-text' : 'text-app-text-muted',
-        FOCUS_RING,
-      )}
-    ><CircleHelp className="h-3.5 w-3.5" aria-hidden="true" /></button>
-  );
-}
-
-/**
  * A whole row that is one button: it opens a place, or its own details under it
  * (`aria-expanded`). The layout is the caller's; the hover, the focus ring and
  * the finger's height are the same on every list.

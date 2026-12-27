@@ -11,13 +11,16 @@ mod background;
 pub(in crate::wire::chat_api) mod gateway;
 mod intake;
 mod ports;
+#[cfg(test)]
+mod sender_tests;
 mod stream;
 
+pub(crate) use intake::proven_session;
 pub(crate) use stream::Columns;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use axum::body::{Body, Bytes};
@@ -29,11 +32,11 @@ use axum::Router;
 use serde_json::{json, Value};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 use tokio::sync::oneshot;
-use topics_server_chat::api::TurnSteer;
+use topics_server_chat::api::{SteerItem as QueuedSteer, SteerSink, TurnSteer};
 use topics_server_chat_api::api::{
     self, drive_turn, ChatRequest, ChatStream, DriveEnd, IntakeState, Outcome, ProviderEvent, Route, SendMode, SendPlan, TurnMessage, TurnScope, Windows,
 };
-use topics_server_chat_api::intake::finish_scope;
+use topics_server_chat_api::intake::{finish_scope, SteerMeta};
 use topics_server_chat_api::ports::StreamPorts;
 use topics_server_core::{Caller, Ctx, Reply, Role};
 use topics_server_prompt::{assemble_turn_context, ProviderChatMessage, TurnInput as ContextInput};
@@ -50,6 +53,12 @@ use ports::{lock, Ports};
 /// client sends turns into one.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ServerBuilt;
+
+/// A request server code sends to the chat route: the marks of its own wakes are
+/// true, and it says who is writing (`declareSender` of Bun, the JSON of
+/// `server-shared`'s `message_route`). An extension too: no client can set it.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct OwnWords(pub(crate) Option<Value>);
 
 /// What the routes keep between requests.
 #[derive(Default)]
@@ -97,9 +106,46 @@ pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
         .route("/api/chat/steer", get(move |RawQuery(query): RawQuery| steer_route(steer.clone(), query)))
 }
 
-/// Nothing to arm: what a live turn has not written is a writer in
-/// `TurnBodyFlushers`, which `wire/chat.rs` flushes while the runtime stops.
-pub(super) fn start(_app: &Arc<App>) {}
+/// What a live turn has not written is a writer in `TurnBodyFlushers`, which
+/// `wire/chat.rs` flushes while the runtime stops: only the steered messages need
+/// a hand of their own.
+pub(super) fn start(app: &Arc<App>) {
+    if let Some(steer) = app.services.find::<TurnSteer>() {
+        steer.set_sink(Some(Arc::new(SteeredRows(Arc::downgrade(app)))));
+    }
+}
+
+/// `setSteerSink`: the row of a message the running turn read, and the turn of
+/// its own of one it did not.
+struct SteeredRows(Weak<App>);
+
+impl SteeredRows {
+    fn ports(&self) -> Result<Ports, String> {
+        let app = self.0.upgrade().ok_or("the server is stopping")?;
+        Ports::new(app, HeaderMap::new(), None, false, false)
+    }
+}
+
+impl SteerSink for SteeredRows {
+    fn taken(&self, session_key: &str, item: &QueuedSteer) -> Result<(), String> {
+        let ports = self.ports()?;
+        let state = router_state(&ports.app);
+        api::steered_taken(&ports, &state.intake, session_key, &steer_item(item));
+        Ok(())
+    }
+
+    fn returned(&self, session_key: &str, item: &QueuedSteer) -> Result<(), String> {
+        let ports = self.ports()?;
+        let runtime = tokio::runtime::Handle::try_current().map_err(|e| e.to_string())?;
+        let _inside = runtime.enter();
+        replay(ports.app.clone(), ports, session_key.to_string(), steer_item(item));
+        Ok(())
+    }
+}
+
+fn steer_item(item: &QueuedSteer) -> api::SteerItem {
+    api::SteerItem { id: item.id.clone(), text: item.text.clone(), meta: SteerMeta::from_json(&item.meta) }
+}
 
 fn sse_response(body: Body) -> Response {
     let mut response = Response::new(body);
@@ -137,8 +183,9 @@ async fn chat_route(app: Arc<App>, ctx: Ctx, req: Request) -> Response {
     let device = caller.unwrap_or(&ctx.caller).device.clone();
     let guest = caller.unwrap_or(&ctx.caller).role == Some(Role::Guest);
     let internal = head.extensions.get::<ServerBuilt>().is_some();
+    let own = head.extensions.get::<OwnWords>().cloned();
     let idempotency_header = head.headers.get("x-idempotency-key").and_then(|v| v.to_str().ok()).map(str::to_string);
-    let request = ChatRequest { body: serde_json::from_slice(&bytes).ok(), idempotency_header, ..ChatRequest::default() };
+    let request = ChatRequest { body: serde_json::from_slice(&bytes).ok(), idempotency_header, server_built: internal || own.is_some(), declared_sender: own.and_then(|o| o.0), ..ChatRequest::default() };
     run_chat(app, request, Asked { headers: head.headers, device, guest, internal }).await
 }
 

@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from '
 import { CircleUser, LayoutGrid, Rows3, Search, SquareKanban, type LucideIcon } from 'lucide-react';
 import { getPaneConfig } from '@/state/pane/adapters/paneConfig';
 import { useMobile } from '@/hooks/useMobile';
+import { useOnScreenKeyboard } from '@/lib/onScreenKeyboard';
 import { formaFila, raggioSchermo, type FormaScatola } from '@/lib/safeAreaArc';
 import { BAR_FACE_CLASS, BAR_GLYPH, BAR_LABEL_TOP, MOBILE_BAR_STEP, RAISED_CONTROL } from '@/lib/selectionStyles';
 import { STATUS_ICON } from '@/lib/statusVisual';
@@ -175,9 +176,10 @@ export interface MobileChromeBarProps {
 
 export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard, onOpenProfile, mobile, waitingCount, onNextWaiting, loadAlarm }: MobileChromeBarProps) {
   const tr = useT();
-  // `keyboardVisible` and the safe-area insets stay DEVICE questions, not width
-  // ones: `useMobile` still answers those. The width does not: it comes in.
-  const { keyboardVisible, safeAreaInsets } = useMobile();
+  // The safe-area insets stay a DEVICE question, not a width one: `useMobile`
+  // still answers it. The width does not: it comes in.
+  const { safeAreaInsets } = useMobile();
+  const keyboardVisible = useOnScreenKeyboard();
   const isMobile = mobile;
   const barraRef = useRef<HTMLDivElement>(null);
   const slotRefs = useRef<Array<HTMLDivElement | null>>([]);
@@ -383,9 +385,10 @@ function PortaProfilo({ onClick, forma, loadAlarm }: { onClick: () => void; form
   const { nome, avatarUrl } = useProfileIdentity();
   const sigla = nome ? iniziali(nome) : '';
   const title = nome ? tr('sidebar.profileDoorTitleNamed', { nome }) : tr('sidebar.profileDoorTitle');
-  // The bell moved into the Profile pane with the home's top row, so its count
-  // rides on this door, like an iOS tab bar badge: the same reading and the
-  // same NotificationBadge as InboxBell, never a second count.
+  // The bell moved into the Profile pane with the home's top row, so this door
+  // speaks for it, from the same reading as InboxBell. The figure is what waits
+  // for an answer alone; the total (530 on a real phone, over the face) stays
+  // inside the bell, and a neutral dot says there is something to look at.
   const inbox = useInboxBadge();
 
   return (
@@ -424,12 +427,15 @@ function PortaProfilo({ onClick, forma, loadAlarm }: { onClick: () => void; form
           <TopicsLoadDot alarm={loadAlarm} />
         </span>
         <NotificationBadge
-          count={inbox.badge.count}
-          variant={inbox.variant}
+          count={inbox.decideCount}
+          variant="needsYou"
           className="absolute -top-1.5 left-3"
           ariaLabel={inbox.label}
           testId="mobile-chrome-profile-count"
         />
+        {inbox.decideCount === 0 && inbox.badge.count > 0 && (
+          <span aria-hidden="true" data-testid="mobile-chrome-profile-dot" className="absolute -top-0.5 -right-1 h-2 w-2 rounded-full bg-app-text-tertiary" />
+        )}
         </span>
       </span>
     </BottoneFila>
