@@ -174,7 +174,7 @@ export function ArticleCard({ article, copy, focused, onFocus, onRuleAction, onP
         focused ? 'border-primary shadow-[0_0_0_3px_rgba(0,102,255,0.15)]' : 'border-app-border',
         onFocus && 'cursor-pointer',
         onFocus && !focused && 'hover:border-app-border-light',
-        onFocus && )}
+      )}
     >
       <header className="mb-1.5 flex flex-wrap items-start gap-x-3 gap-y-1">
         <h3 className="min-w-0 flex-1 basis-48 text-prose font-semibold text-app-text">{article.heading}</h3>
