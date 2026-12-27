@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { catalogClosed, catalogRoots, catalogSkipped } from "../lib/disk-map-catalog";
-import { diskScanner, type NewScanSession, type ScannedNode } from "../lib/disk-scanner";
+import { diskRoundCommand, diskRoundRunner, runInChild, weighOnce, DISK_ROUND_FLAG, type DiskWatch, type RoundPlan, type RunRound, type ScannedNode } from "../lib/disk-scanner";
 import { createDiskMapPeers } from "./disk-map-peers";
 import { createDiskMapService } from "./disk-map-service";
 
@@ -22,21 +22,35 @@ const HOUR = 3_600_000;
 const node = (name: string, bytes: number, children: ScannedNode[] = [], extra: Partial<ScannedNode> = {}): ScannedNode =>
   ({ name, dir: true, bytes, reclaim: bytes, files: 1, unreadable: 0, children, ...extra });
 
-/** A session that watches what it is given and records how each round was begun. */
-function session(scan: (root: string, exclude: string[]) => Promise<ScannedNode | null>, calls: string[] = []) {
-  return {
-    watch: (roots: string[]) => { calls.push(`watch ${roots.join(",")}`); return roots.length; },
-    beginRound: () => { calls.push("begin"); },
-    forget: () => { calls.push("forget"); },
-    round: () => ({ listed: 0, reused: 0 }),
-    read: async () => true,
-    scan,
+/** A round that answers from a function, a root at a time, and keeps the plan it was given. */
+function runOf(weigh: (root: string) => ScannedNode | null | Promise<ScannedNode | null>, plans: RoundPlan[] = []): RunRound {
+  return async (plan, on) => {
+    plans.push(plan);
+    for (const [index, root] of plan.roots.entries()) {
+      if (index && !(await on.between())) return false;
+      on.root(index, await weigh(root.path));
+    }
+    return true;
   };
 }
 
-/** A scanner that answers from a table, and records what it was told to skip. */
-function scripted(sizes: Record<string, () => ScannedNode | null>, skipped: Record<string, string[]> = {}): NewScanSession {
-  return () => session(async (root, exclude) => { skipped[root] = exclude; return sizes[root]?.() ?? null; });
+/** A round that answers from a table, and records what it was told to skip. */
+function scripted(sizes: Record<string, () => ScannedNode | null>, skipped: Record<string, string[]> = {}): RunRound {
+  const plans: RoundPlan[] = [];
+  return runOf((root) => {
+    skipped[root] = plans.at(-1)!.roots.find((r) => r.path === root)!.exclude;
+    return sizes[root]?.() ?? null;
+  }, plans);
+}
+
+/** A watch that covers all it is given, and says what was asked of it. */
+function watching(calls: string[]): DiskWatch {
+  return {
+    follow: (roots) => { calls.push(`watch ${roots.join(",")}`); return roots.length; },
+    covers: () => true,
+    take: () => { calls.push("take"); },
+    done: () => { calls.push("done"); },
+  };
 }
 
 /** No breath between two pieces of a round. */
@@ -105,7 +119,7 @@ describe("disk map", () => {
     const map = service({
       dataDir: fresh(),
       roots: () => [{ use: "apps", path: "/slow" }],
-      scanner: () => session(async () => { await blocked; return node("slow", GB); }),
+      scanner: runOf(async () => { await blocked; return node("slow", GB); }),
       volumes: disk(2 * GB),
     });
     const round = map.measure();
@@ -116,49 +130,82 @@ describe("disk map", () => {
     await round;
   });
 
-  test("a watching scanner is kept and reads everything again only once a week", async () => {
+  test("a watched round reuses what the last one read, and reads everything again only once a week", async () => {
     let time = Date.parse("2026-01-01T00:00:00Z");
     const calls: string[] = [];
+    const plans: RoundPlan[] = [];
     let made = 0;
     const map = service({
       dataDir: fresh(),
       now: () => time,
       watch: true,
+      newWatch: () => { made++; return watching(calls); },
       roots: () => [{ use: "files", path: "/a" }, { use: "messages", path: "/shut" }],
       closed: () => ["/shut"],
-      scanner: () => { made++; return session(async () => node("a", GB), calls); },
+      scanner: runOf(() => node("a", GB), plans),
       volumes: disk(2 * GB),
     });
-    const round = async (after: number) => { calls.length = 0; time += after; await map.measure(); return [...calls]; };
-    expect(await round(0)).toEqual(["watch /a", "forget", "begin"]);
-    expect(await round(HOUR)).toEqual(["watch /a", "begin"]);
-    expect(await round(7 * 24 * HOUR)).toEqual(["watch /a", "forget", "begin"]);
+    const measure = async (after: number) => { calls.length = 0; time += after; await map.measure(); return [calls.join(" "), plans.at(-1)!.roots.map((r) => r.reuse)]; };
+    expect(await measure(0)).toEqual(["watch /a take done", [false]]);
+    expect(await measure(HOUR)).toEqual(["watch /a take done", [true]]);
+    expect(await measure(7 * 24 * HOUR)).toEqual(["watch /a take done", [false]]);
     expect(made).toBe(1);
   });
 
-  test("a scanner that does not watch reads everything at every round", async () => {
+  test("a stopped round keeps its marks for the next one", async () => {
     const calls: string[] = [];
+    const map = service({
+      dataDir: fresh(),
+      watch: true,
+      newWatch: () => watching(calls),
+      roots: () => [{ use: "files", path: "/a" }],
+      scanner: async () => false,
+      volumes: disk(2 * GB),
+    });
+    await map.measure();
+    expect(calls).toEqual(["watch /a", "take"]);
+  });
+
+  test("without a watch every round reads everything", async () => {
+    const plans: RoundPlan[] = [];
     const map = service({
       dataDir: fresh(),
       watch: false,
       roots: () => [{ use: "files", path: "/a" }],
-      scanner: () => session(async () => node("a", GB), calls),
+      scanner: runOf(() => node("a", GB), plans),
       volumes: disk(2 * GB),
     });
     await map.measure();
     await map.measure();
-    expect(calls).toEqual(["forget", "begin", "forget", "begin"]);
+    expect(plans.map((p) => [p.roots[0]!.reuse, p.marks])).toEqual([[false, undefined], [false, undefined]]);
   });
 
-  test.skipIf(!diskScanner())("the built scanner weighs a real folder", async () => {
+  test("the compiled binary is asked by flag, a checkout by its script", () => {
+    expect(diskRoundCommand({ execPath: "/bin/topics-server", exists: () => false })).toEqual(["/bin/topics-server", DISK_ROUND_FLAG]);
+    expect(diskRoundCommand({ execPath: "/bin/bun" })[1]).toEndWith("disk-round-main.ts");
+  });
+
+  test("a process that dies before the end fails the round", async () => {
+    const run = runInChild([process.execPath, "-e", "process.exit(3)"]);
+    await expect(run({ roots: [], closed: [], depth: 0, top: 0 }, { root: () => {}, between: async () => true })).rejects.toThrow();
+  });
+
+  test.skipIf(!diskRoundRunner())("the built scanner weighs a real folder in its own process, then only what changed", async () => {
     const dir = fresh();
     mkdirSync(join(dir, "used", "deep"), { recursive: true });
+    mkdirSync(join(dir, "used", "still"), { recursive: true });
     writeFileSync(join(dir, "used", "deep", "file"), Buffer.alloc(2_000_000, 7));
-    const map = service({ dataDir: fresh(), roots: () => [{ use: "files", path: join(dir, "used") }] });
+    const dataDir = fresh();
+    const map = service({ dataDir, watch: true, roots: () => [{ use: "files", path: join(dir, "used") }] });
+    const folder = async () => (await map.state()).volumes.flatMap((v) => v.uses).flatMap((u) => u.folders)[0]!;
     await map.measure();
-    const folder = (await map.state()).volumes.flatMap((v) => v.uses).flatMap((u) => u.folders)[0]!;
-    expect(folder.bytes).toBeGreaterThanOrEqual(2_000_000);
-    expect(folder.children[0]!.name).toBe("deep");
+    expect((await folder()).bytes).toBeGreaterThanOrEqual(2_000_000);
+    expect((await folder()).children[0]!.name).toBe("deep");
+    writeFileSync(join(dir, "used", "deep", "file"), Buffer.alloc(5_000_000, 7));
+    await Bun.sleep(300);
+    await map.measure();
+    expect((await folder()).bytes).toBeGreaterThanOrEqual(5_000_000);
+    expect(await weighOnce(diskRoundRunner()!, join(dir, "used"), [])).toBeGreaterThanOrEqual(5_000_000);
   });
 });
 
@@ -188,7 +235,7 @@ describe("other apps' data", () => {
       dataDir,
       roots: () => [{ use: "messages", path: "/Users/someone/Library/Messages" }],
       closed: () => catalogClosed(dataDir, at),
-      scanner: () => session(async (root) => { asked.push(root); return node("x", GB); }),
+      scanner: runOf((root) => { asked.push(root); return node("x", GB); }),
       volumes: disk(2 * GB),
     });
     await map.measure();
@@ -271,17 +318,23 @@ describe("a round on a real Mac", () => {
     expect((await map.state()).volumes[0]!.uses[0]!.folders[0]!.rest).toEqual({ count: 31, bytes: 3 * GB });
   });
 
-  /** A round over two folders, the first read in three pieces. */
+  /** A round over two folders, the first walked in three slices. */
   function inPieces(over: Partial<Parameters<typeof createDiskMapService>[0]> = {}) {
     const calls: string[] = [];
-    let pieces = 0;
     const map = service({
       dataDir: fresh(),
       roots: () => [{ use: "apps", path: "/big" }, { use: "files", path: "/next" }],
-      scanner: () => ({
-        ...session(async (root) => { calls.push(`weigh ${root}`); return node("x", GB); }),
-        read: async (root: string) => { calls.push(`read ${root}`); return root !== "/big" || ++pieces === 3; },
-      }),
+      scanner: async (plan, on) => {
+        for (const [index, root] of plan.roots.entries()) {
+          for (let slice = 0; slice < (root.path === "/big" ? 3 : 1); slice++) {
+            calls.push(`read ${root.path}`);
+            if (!(await on.between())) return false;
+          }
+          calls.push(`weigh ${root.path}`);
+          on.root(index, node("x", GB));
+        }
+        return true;
+      },
       volumes: disk(5 * GB),
       ...over,
     });
