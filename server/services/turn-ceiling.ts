@@ -16,7 +16,9 @@
  * PROGRESS IS GUARANTEED: with nothing open the head of the line starts whatever
  * the load says (an outside load must not stall everything), and a waiter older
  * than `maxWaitMs` starts with the next group (a parent blocked on its own
- * child must not deadlock the line).
+ * child must not deadlock the line). That age is counted from the first time
+ * the session got in line, across restarts (`lineMarks`): releases are often,
+ * and a wait that began again at each one might never end.
  *
  * A turn the CLI opens by itself (its own cron, a Monitor) cannot be held: it
  * has already started. It is counted, so the others wait for it.
@@ -64,10 +66,18 @@ export interface TurnCeilingDeps {
   loadPerCore: () => number | null;
   /** Why the machine is too hot for self-started turns (`machine-heat.ts`), or null. */
   heat?: () => string | null;
+  /** When each session got in line, on disk: the next server process counts from there. */
+  lineMarks?: LineMarks;
   /** A session entered or left the line. */
   onQueued?: (sessionKey: string, queued: boolean) => void;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
+}
+
+export interface LineMarks {
+  all(): [sessionKey: string, since: number][];
+  put(sessionKey: string, since: number): void;
+  delete(sessionKey: string): void;
 }
 
 export interface TurnCeiling {
@@ -111,6 +121,22 @@ export function createTurnCeiling(deps: TurnCeilingDeps, config: TurnCeilingConf
   let wave: number[] = [];
   let timer: unknown = null;
 
+  /** A disk that fails costs a wait its age, never a turn. */
+  function marks<T>(act: (store: LineMarks) => T): T | undefined {
+    try { return deps.lineMarks && act(deps.lineMarks); }
+    catch (err) { console.warn("[turn-ceiling] the line's marks were not read or written:", err); return undefined; }
+  }
+
+  /**
+   * The waits a previous process left, until their session asks again. A mark
+   * far past `maxWaitMs` is a wait nobody took up: dropped.
+   */
+  const inherited = new Map<string, number>();
+  for (const [sessionKey, since] of marks((m) => m.all()) ?? []) {
+    if (now() - since > 3 * config.maxWaitMs) marks((m) => m.delete(sessionKey));
+    else inherited.set(sessionKey, Math.min(since, now()));
+  }
+
   /** Open turns plus admissions not open yet. */
   function takenPlaces(): Set<string> {
     const open = new Set(deps.activeSessions());
@@ -148,16 +174,24 @@ export function createTurnCeiling(deps: TurnCeilingDeps, config: TurnCeilingConf
   /** A session already open or already admitted takes no new place. */
   const holdsPlace = (sessionKey: string): boolean => takenPlaces().has(sessionKey);
 
+  /** Out of the line: what waited may start, and the chat stops saying it waits. */
+  function leave(at: number): void {
+    const [waiter] = line.splice(at, 1);
+    waited.set(waiter!.sessionKey, now());
+    deps.onQueued?.(waiter!.sessionKey, false);
+    waiter!.resolve();
+  }
+
   function pump(): void {
+    // A chat already working (a person wrote in it) waits for nothing, wherever it stands: looked at
+    // only at the head of the line, it said it was waiting while it worked.
+    const working = takenPlaces();
+    for (let at = line.length - 1; at >= 0; at--) if (working.has(line[at]!.sessionKey)) leave(at);
     while (line.length > 0) {
       const head = line[0]!;
-      const already = holdsPlace(head.sessionKey);
-      if (!already && (!waveRoom() || (full() != null && now() - head.since < config.maxWaitMs))) break;
-      line.shift();
-      if (!already) grant(head.sessionKey);
-      waited.set(head.sessionKey, now());
-      deps.onQueued?.(head.sessionKey, false);
-      head.resolve();
+      if (!waveRoom() || (full() != null && now() - head.since < config.maxWaitMs)) break;
+      grant(head.sessionKey);
+      leave(0);
     }
     arm();
   }
@@ -191,14 +225,23 @@ export function createTurnCeiling(deps: TurnCeilingDeps, config: TurnCeilingConf
       // Outside the group window: it takes over the place its child gave back.
       reserved.set(sessionKey, now());
     },
-    started: (sessionKey) => { waited.delete(sessionKey); },
+    started(sessionKey) {
+      waited.delete(sessionKey);
+      inherited.delete(sessionKey);
+      marks((m) => m.delete(sessionKey));
+    },
     admit(sessionKey) {
       const waiting = line.find((w) => w.sessionKey === sessionKey);
       if (waiting) return waiting.promise;
       if (tryAdmit(sessionKey)) return Promise.resolve();
       let resolve!: () => void;
       const promise = new Promise<void>((r) => { resolve = r; });
-      line.push({ sessionKey, since: now(), resolve, promise });
+      const since = inherited.get(sessionKey) ?? now();
+      inherited.delete(sessionKey);
+      // By age, not by arrival: after a restart the sessions come back in any order.
+      const later = line.findIndex((w) => w.since > since);
+      line.splice(later < 0 ? line.length : later, 0, { sessionKey, since, resolve, promise });
+      marks((m) => m.put(sessionKey, since));
       deps.onQueued?.(sessionKey, true);
       arm();
       return promise;

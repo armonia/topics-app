@@ -1,0 +1,32 @@
+[
+  {
+    "component": "client/src/components/Board/SettingRow.tsx",
+    "widths": {
+      "375": "rows-375.jpg",
+      "768": "rows-768.jpg",
+      "1440": "rows-1440.jpg",
+      "3440": "rows-3440.jpg"
+    },
+    "reference": "before-rows-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/useFieldHelp.tsx",
+    "widths": {
+      "375": "rows-375.jpg",
+      "768": "rows-768.jpg",
+      "1440": "rows-1440.jpg",
+      "3440": "rows-3440.jpg"
+    },
+    "reference": "before-rows-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/ProjectFamilySettings.tsx",
+    "widths": {
+      "375": "family-375.jpg",
+      "768": "family-768.jpg",
+      "1440": "family-1440.jpg",
+      "3440": "family-3440.jpg"
+    },
+    "reference": "before-family-1440.jpg"
+  }
+]

@@ -109,6 +109,8 @@ mod daemon_record;
 mod boot_degraded;
 mod reconnect_page;
 mod browser_background;
+#[cfg(target_os = "macos")]
+mod browser_dialogs;
 mod browser_panes;
 mod shortcuts_menu;
 mod sidecar_boot;

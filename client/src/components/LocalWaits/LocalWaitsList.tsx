@@ -1,0 +1,22 @@
+/** Every open local wait, all chats together, next to the waits for a mail. Nothing when there are none. */
+import { useT } from '../../hooks/useT';
+import { useLocalWaits } from '../../state/localWaits';
+import { LocalWaitRow } from './LocalWaitRow';
+
+export function LocalWaitsList() {
+  const tr = useT();
+  const { waits, cancel, cancelling, failed } = useLocalWaits();
+  if (!waits.length) return null;
+  return (
+    <section className="border-t border-app-border/60 pt-px pb-0.75" data-testid="local-waits-list" aria-labelledby="local-waits-list-title">
+      <h3 id="local-waits-list-title" className="flex items-center gap-2 px-3 py-1 text-mini font-medium uppercase tracking-wide text-app-text-muted">
+        <span>{tr('localWait.list.title')}</span>
+        <span className="normal-case tracking-normal tabular-nums">{tr('localWait.list.count', { n: waits.length })}</span>
+      </h3>
+      <ul>
+        {waits.map((w) => <LocalWaitRow key={w.id} wait={w} onCancel={(id) => { void cancel(id); }} cancelling={cancelling === w.id} />)}
+      </ul>
+      {failed && <p className="px-3 pb-1.5 text-compact" role="alert">{tr('localWait.cancelFailed')}</p>}
+    </section>
+  );
+}
