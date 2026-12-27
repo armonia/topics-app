@@ -11,7 +11,10 @@ import { expect } from "@playwright/test";
 import { test } from "./fixtures/chat.fixture";
 import { hermetic } from "./fixtures/hermetic";
 import { dialog, expectGoneAfterRestart, expectUntouched, row, seed } from "./helpers/chat-delete";
+import { createTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { beat } from "./helpers/evidence";
+import { longPress } from "./helpers/long-press";
+import { SIDEBAR_SELECTOR } from "./helpers/surfaces";
 import { openTabSheet, revealInTabSheet } from "./helpers/tab-sheet";
 import { goToApp } from "./helpers";
 import { DESKTOP_VIEWPORT, VIDEO_ON } from "./video-evidence";
@@ -62,3 +65,36 @@ test("Cancel and Esc leave everything; confirmed, nothing is left after a restar
   await expect(row(page, s.kept.name)).toBeVisible();
   await expectGoneAfterRestart(request, s, { cardKept: false });
 });
+
+for (const width of [390, 1440]) {
+  const phone = width < 768;
+  test.describe(`at ${width}px`, () => {
+    test.use({ viewport: { width, height: phone ? 844 : 900 }, hasTouch: phone, isMobile: phone, video: "off" });
+
+    test("the menu offers it, and the dialog names the chat", async ({ page, request }, testInfo) => {
+      const gone = await createTopic(request, "Preventivo del viaggio");
+      const kept = await createTopic(request, "Lista della spesa");
+      await resetPaneStore(request, [gone.id, kept.id]);
+      if (phone) {
+        await page.goto("/");
+        const sidebar = page.locator(SIDEBAR_SELECTOR);
+        await sidebar.waitFor({ state: "attached", timeout: 20_000 });
+        const box = await sidebar.boundingBox();
+        if (!box || box.width === 0 || box.x + box.width <= 0) await page.keyboard.press("ControlOrMeta+b");
+        await expect(row(page, gone.name)).toBeVisible({ timeout: 15_000 });
+        await longPress(page, `[role="treeitem"][aria-label="${gone.name}"]`);
+      } else {
+        await goToApp(page);
+        await page.keyboard.press("Escape");
+        await row(page, gone.name).click({ button: "right" });
+      }
+      const entry = page.getByRole("menuitem", { name: "Elimina per sempre" });
+      await expect(entry).toBeInViewport({ ratio: 1 });
+      await page.screenshot({ path: testInfo.outputPath(`menu-${width}.png`) });
+      await entry.click();
+      await expect(dialog(page)).toContainText(gone.name);
+      await expect(dialog(page).getByRole("button", { name: "Elimina per sempre" })).toBeInViewport({ ratio: 1 });
+      await page.screenshot({ path: testInfo.outputPath(`dialog-${width}.png`) });
+    });
+  });
+}
