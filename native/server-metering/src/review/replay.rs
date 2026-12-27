@@ -106,7 +106,7 @@ impl<P: ReviewPolicy + ?Sized> ReviewDoors for Simulated<'_, P> {
     fn person_paths(&mut self, _: &str) -> Vec<Value> {
         Vec::new()
     }
-    fn inspect(&mut self, _: &ScheduledReviewCard, _: &[String]) -> Result<InspectionReport, String> {
+    fn inspect(&mut self, _: &ScheduledReviewCard, _: &[String], _: bool) -> Result<InspectionReport, String> {
         Ok(InspectionReport::Green { tested: Vec::new() })
     }
     fn false_main_claims(&mut self, _: &ScheduledReviewCard) -> Result<Option<Vec<String>>, String> {
