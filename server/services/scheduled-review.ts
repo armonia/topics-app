@@ -127,8 +127,8 @@ export interface ScheduledReviewDeps {
   files(card: ScheduledReviewCard): Promise<string[] | null>;
   /** The board's own paths a person must look at. */
   personPaths(projectId: string): readonly PersonPath[];
-  /** Checkout of `card.deliveryCommit`, merge-tree against main, the touched tests run. */
-  inspect(card: ScheduledReviewCard, files: readonly string[]): Promise<InspectionReport>;
+  /** Checkout of `card.deliveryCommit`, merge-tree against main, the touched tests run (not those `unitRanInCi` covers). */
+  inspect(card: ScheduledReviewCard, files: readonly string[], unitRanInCi?: boolean): Promise<InspectionReport>;
   /** Shas the card's last words call "already on main" that origin/main does not have; `null` = could not check. */
   falseMainClaims(card: ScheduledReviewCard): Promise<string[] | null>;
   /** Is the delivered commit already contained in origin/main? `null` = could not check. */
@@ -346,7 +346,7 @@ async function passOnCard(card: ScheduledReviewCard, deps: ScheduledReviewDeps, 
   if (ci?.kind === "red") return deps.bounce(card, ciRedMessage(commit, ci.name)) ? pass("bounced", `pull request CI red: ${ci.name}`) : pass("skipped");
   if (ci?.kind === "waiting" || ci?.kind === "expired") return pass("held", `pull request CI: ${ci.why}`);
 
-  const report = await deps.inspect(card, files).catch((e): InspectionReport => ({ kind: "unmeasured", why: String(e) }));
+  const report = await deps.inspect(card, files, ci?.kind === "go" && !!ci.unitRan).catch((e): InspectionReport => ({ kind: "unmeasured", why: String(e) }));
   if (report.kind === "unmeasured") { deps.log?.(`[scheduled-review] ${card.id.slice(0, 8)} non misurata: ${report.why}`); return pass("unmeasured", report.why); }
   if (report.kind !== "green") return deps.bounce(card, scheduledReviewMessage(commit, report)) ? pass("bounced", report.kind === "red" ? "tests red" : "conflict with main") : pass("skipped");
 
