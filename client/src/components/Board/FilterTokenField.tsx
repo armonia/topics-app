@@ -210,9 +210,10 @@ export function FilterTokenField({ value, onChange, assignees, persons, computer
       // with the sidebar and the file pane open a 15rem floor pushed the actions past the right edge.
       // What the placeholder needs is MEASURED at every width (`max-w-max`, on the hidden copy beside the input), not a
       // number: 13rem fitted the hint in one system font and cut it by 27px in the wider one of Linux.
+      // `w-28` keeps that copy out of the ROW's own width: without it the row could not shrink and ran past the edge.
       // With tokens in it, it may grow further; the bar itself already scrolls.
       // On a phone it is the row (KANBAN-MOBILE-02): only the button of the sheet stands beside it.
-      className={`${filterFieldClass(active)} min-w-0 grow sm:min-w-28 sm:grow-999 ${active ? 'sm:max-w-96' : 'sm:max-w-max'} @7xl:min-w-60`}
+      className={`${filterFieldClass(active)} min-w-0 grow sm:min-w-28 sm:grow-999 ${active ? 'sm:max-w-96' : 'sm:w-28 sm:max-w-max'} @7xl:min-w-60`}
     >
       <Search className="pointer-events-none h-3 w-3 shrink-0 text-app-text-secondary coarse:h-4 coarse:w-4" />
       {/* Every token is drawn, and every remove button stays a Tab stop. A `+N`
