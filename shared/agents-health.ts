@@ -6,7 +6,7 @@
  */
 export type HealthSeverity = "error" | "warning";
 
-export type HealthSection = "jobs" | "chats" | "harness" | "memory" | "tools" | "identity" | "rules" | "projects" | "notifications" | "board";
+export type HealthSection = "jobs" | "chats" | "harness" | "memory" | "tools" | "identity" | "rules" | "projects" | "notifications" | "board" | "performance";
 
 /** Where the person goes to fix it: a section of the agents' area, and the agent to open when the problem belongs to one. */
 export interface HealthDestination {
