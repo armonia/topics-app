@@ -15,6 +15,7 @@
  * degraded state is one the app was always able to be in.
  */
 import type { Dict } from './i18n-types';
+import BOARD_SETTINGS_EN from './i18n-board-settings-en';
 import SPEND_EN from './i18n-spend-en';
 import CHAT_EN from './i18n-chat-en';
 import CHAT_MOVE_EN from './i18n-chat-move-en';
@@ -425,11 +426,7 @@ const EN = {
   'activity.updatedAgo': '{label} ago',
   'activity.finishedAgo': 'Finished {label} ago',
 
-  'board.settings.oneCmdPerLine': '(one command per line)',
-  'board.settings.saveOnBlur': 'Saves when you leave the field (or ⌘↵).',
-  'board.settings.kickoffRules': 'Rules for the agents',
-  'board.settings.kickoffRulesHint': '(one per line)',
-  'board.settings.kickoffRulesTitle': 'Added to the instructions of every agent this board starts. Empty = only the generic ones.',
+  ...BOARD_SETTINGS_EN,
   'notice.dismiss': 'Dismiss the notice',
   'cobrowse.textSelect': 'Text selection · ⌥ to go back',
   'parked.checkedAt': 'Checked at {when}. The page was not loaded.',
