@@ -2082,8 +2082,6 @@ const EN = {
   'task.usage.model': 'Model',
   'task.usage.tokens': 'Tokens',
   'task.usage.memory': 'Memory',
-  'task.usage.memoryShared': 'Memory, Topics services included',
-  'task.usage.cpuShared': 'Processor, Topics services included',
   'task.usage.quota': 'Weekly quota',
   'task.usage.started': 'Started',
   'task.usage.speed': '{n} tokens per second',
