@@ -786,6 +786,10 @@
   },
 
   "exceptions": {
+    "server/lib/native-subagents.ts": {
+      "why": "2026-12-27: the brake on re-read images and the parallel sub-agents on nodes, reviewed apart, take it one line past its ceiling once they are together. Splitting it is its own change.",
+      "expires": "2027-01-15"
+    },
     "desktop-tauri/src-tauri/src/browser_panes.rs": {
       "why": "2026-12-27: grown past its ceiling on main by pull requests already merged, when the ceiling still followed main (#5750 stopped that); every merge group was red on it. Splitting it is its own change.",
       "expires": "2027-01-15"
