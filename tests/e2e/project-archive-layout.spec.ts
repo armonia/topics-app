@@ -357,7 +357,13 @@ test.describe("Project archive: the project, not only its chats", () => {
     await showArchivedRows(page, false);
     await resetPaneStore(page.request, []);
     await seedProjectPane(page.request, pathOf(kid));
+    // The page clock runs the countdown out below without waiting on it.
+    await page.clock.install();
     await open(page, box);
+    const sent: string[] = [];
+    page.on("request", (r) => {
+      if (/\/api\/(topics\/bulk-archive|projects\/[^/]+\/archive)/.test(r.url())) sent.push(r.url());
+    });
 
     await choose(page, box, "Archivia il progetto");
     const toast = page.getByTestId("toast");
@@ -365,9 +371,10 @@ test.describe("Project archive: the project, not only its chats", () => {
     await shot(page, testInfo, "folder-notice");
     await toast.getByTestId("toast-action").click();
     // Past the countdown nothing has been sent.
-    await page.waitForTimeout(5000);
-    expect(await rowArchived(request, box)).toBe(false);
+    await page.clock.fastForward(10_000);
     await expect(projectRow(page, exactly(box))).toBeVisible();
+    expect(await rowArchived(request, box)).toBe(false);
+    expect(sent).toEqual([]);
   });
 
   test.describe("with a finger", () => {
