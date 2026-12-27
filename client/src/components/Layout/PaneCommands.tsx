@@ -95,7 +95,8 @@ export function CommandsMenu({ label, count = 0, testId, openRef, children }: {
         {count > 0 && <span data-testid={`${testId}-count`} className="absolute right-0 top-0 min-w-4 rounded-full bg-primary px-1 text-center text-mini leading-4 text-white">{count}</span>}
       </Button>
       <Menu open={open} anchorRef={anchorRef} onClose={() => setOpen(false)} align="right" width="panel" role="dialog" unmanagedFocus ariaLabel={name} testId={`${testId}-sheet`}>
-        {children}
+        {/* A command that opens something in the page (`data-opens-in-page`) takes the sheet away with it. */}
+        <div onClick={(e) => { if ((e.target as Element).closest('[data-opens-in-page]')) setOpen(false); }}>{children}</div>
       </Menu>
     </>
   );
