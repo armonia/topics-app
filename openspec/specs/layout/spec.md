@@ -4780,7 +4780,7 @@ numero.
 
 ### Requirement: LAYOUT-44 — Only main writes screen baselines, and a PR declares the screens it changes
 
-A pull request SHALL NOT commit files under `tests/visual/__screenshots__`: its `screens` job SHALL be red when it does. When its screens differ from the committed baselines, the job SHALL compare the branch with main rendered in the same job, and SHALL be green only if every screen that differs from main is declared in a `tests/visual/expected/*.txt` file added or changed by that pull request (or the pull request carries `aggiorna-screenshot`). The before, after and diff of the branch's change SHALL be posted on the pull request. After a merge the CI SHALL rewrite on main only the declared baselines, SHALL leave an undeclared one untouched with a red run. It SHALL push to main directly only while the merge queue is empty; with groups in the queue it SHALL enter the baselines as a pull request from `visual-baselines/main` through that queue (when a token whose pull requests start CI is configured), and SHALL NOT open a second one while it is open. That pull request, authored by the refresh bot, is the only one allowed to commit baselines: its `screens` job SHALL be green only if it changes nothing but baselines and consumed declarations, and every committed picture is what the code draws.
+A pull request SHALL NOT commit files under `tests/visual/__screenshots__`: its `screens` job SHALL be red when it does. When its screens differ from the committed baselines, the job SHALL compare the branch with main rendered in the same job, and SHALL be green only if every screen that differs from main is declared in a `tests/visual/expected/*.txt` file added or changed by that pull request (or the pull request carries `aggiorna-screenshot`). The before, after and diff of the branch's change SHALL be posted on the pull request. After a merge the CI SHALL rewrite on main only the declared baselines, SHALL leave an undeclared one untouched with a red run. The `aggiorna-screenshot` label SHALL declare on main only the screens its own pull request changed, as recorded by that pull request's `screens` job (none when there is no record); accepting every screen SHALL take a manual run. It SHALL push to main directly only while the merge queue is empty; with groups in the queue it SHALL enter the baselines as a pull request from `visual-baselines/main` through that queue (when a token whose pull requests start CI is configured), and SHALL NOT open a second one while it is open. That pull request, authored by the refresh bot, is the only one allowed to commit baselines: its `screens` job SHALL be green only if it changes nothing but baselines and consumed declarations, and every committed picture is what the code draws.
 
 #### Scenario: Two pull requests change the same screen
 - **GIVEN** two branches that change `visual-desktop/chat.png`, each with its own declaration file
@@ -4797,6 +4797,11 @@ A pull request SHALL NOT commit files under `tests/visual/__screenshots__`: its 
 - **GIVEN** committed baselines older than main and a PR that changes no screen
 - **WHEN** the `screens` job runs
 - **THEN** it is green
+
+#### Scenario: A labelled pull request beside an undeclared change
+- **GIVEN** a merged PR that changed `home.png` without declaring it, and a merged labelled PR that changed only `chat.png`
+- **WHEN** the refresh runs on main
+- **THEN** it rewrites `chat.png`, leaves `home.png` as it was and is red
 
 #### Scenario: A busy merge queue
 - **GIVEN** merge groups in flight

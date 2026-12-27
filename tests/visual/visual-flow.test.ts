@@ -32,9 +32,16 @@ for d in ui/*/; do
 done
 exit $code
 `);
+// The merged PRs (named after their squash subject, carrying the label when $PR_DATA/labelled has them)
+// and the artifacts of their screens runs ($PR_DATA/runs/<head sha>).
+const PR_DATA = join(tmp, "pr-data");
 // The merge queue and the PR API, as far as bot-push-main.sh asks: queue size in
 // QUEUE, one PR whose merge squashes its branch into origin/main, held back while QUEUE_HOLD=1.
 tool("gh", `case "$*" in
+  *commits/*/pulls*) sha=\${2%/pulls}; name=$(git log -1 --format=%s "\${sha##*/}")
+    if [ -f "${PR_DATA}/labelled/$name" ]; then echo "$name head-$name"; fi ;;
+  *actions/artifacts*) head=\${2#*name=visual-labelled-}; head=\${head%%&*}; if [ -d "${PR_DATA}/runs/$head" ]; then echo "$head"; fi ;;
+  "run download"*) cp "${PR_DATA}/runs/$3/labelled-screens.txt" "\${@: -1}/" ;;
   "api graphql"*) echo "\${QUEUE:-0}" ;;
   *head_sha=*) [[ "$*" == *workflows/ci.yml* ]] || echo 1 ;;
   "pr list"*) if [ -f "$PR_STATE/open" ]; then echo 7; fi ;;
@@ -113,6 +120,15 @@ const merge = (dir: string, name: string) => {
   git(dir, "commit", "-qm", name);
   git(dir, "push", "-q", "origin", "main");
 };
+/** A labelled PR: its screens job runs, what it recorded is kept as the run's artifact, then it merges. */
+function mergeLabelled(dir: string, name: string) {
+  expect(screens(dir, name, { LABELLED: "true" }).code).toBe(0);
+  const record = join(dir, "visual-diff/labelled-screens.txt");
+  if (existsSync(record)) cpSync(record, join(PR_DATA, "runs", `head-${name}`, "labelled-screens.txt"), { recursive: true });
+  mkdirSync(join(PR_DATA, "labelled"), { recursive: true });
+  writeFileSync(join(PR_DATA, "labelled", name), "");
+  merge(dir, name);
+}
 const refresh = (dir: string, env: Record<string, string> = {}) =>
   sh(dir, ["bash", "scripts/visual-refresh.sh"], { PUSH_LOG: join(tmp, "push.log"), ...env });
 /** Busy queue with the enqueue token: the real bot-push-main.sh, against the fake gh. */
@@ -198,6 +214,20 @@ describe("visual baselines without png on branches", () => {
     expect(shot(dir, "home")).toBe("home\n");
     expect(refresh(dir, { ACCEPT_ALL: "true" }).code).toBe(0);
     expect(shot(dir, "home")).toBe("oops\n");
+  });
+
+  test("a labelled PR authorizes on main only the screens it changed itself", () => {
+    const dir = project();
+    // x gets in without declaring anything, then y (labelled, another screen) is refreshed with it.
+    branch(dir, "x", { "ui/home/body": "moved by accident" });
+    merge(dir, "x");
+    branch(dir, "y", { "ui/chat/footer": "footer Y", "client/y": "y" });
+    mergeLabelled(dir, "y");
+    const res = refresh(dir);
+    expect(shot(dir, "home")).toBe("home\n");
+    expect(shot(dir, "chat")).toBe("footer Yheader\n");
+    expect(res.out).toContain('"outside":["visual-desktop/home.png"]');
+    expect(res.code).toBe(1);
   });
 
   test("with the queue busy the baselines reach main through a PR", () => {
