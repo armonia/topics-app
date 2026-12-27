@@ -783,13 +783,19 @@ jobs:
         run: bun test server/lib/home-files-save.test.ts server/lib/home-files-copies.test.ts server/routes/home-files.loss-and-secrets.test.ts --timeout 60000
       # A worktree born on APFS shares its blocks with the main checkout, and only a Mac can
       # say so: the test asks the disk for the private size and is red without clones.
+      # A debug build: the release one (LTO, one codegen unit) does not fit the 5 min
+      # of a step on a macOS runner, and the test reads the disk, not the speed.
       - name: Build the turn host (worktree birth on macOS)
         if: ${{ matrix.os == 'macos-latest' }}
         timeout-minutes: 5
-        uses: ./.github/actions/prepare-turn-host
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          CARGO_TARGET_DIR=native/turn-host/target cargo build --locked --manifest-path native/turn-host/Cargo.toml
       - name: Worktree birth on APFS
         if: ${{ matrix.os == 'macos-latest' }}
         timeout-minutes: 5
+        env:
+          TOPICS_TURN_HOST_BIN: ${{ github.workspace }}/native/turn-host/target/debug/turn-host
         run: bun test server/services/worktree-add.test.ts --timeout 60000
 
   # EVERY MEASUREMENT THAT IS NOT THE UNIT SUITE, STARTED WITH THE UNIT JOBS.
