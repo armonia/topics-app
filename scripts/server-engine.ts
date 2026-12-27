@@ -19,28 +19,26 @@
  *   server-engine-not-ported.log, server-engine-exits   what the sentinel counts
  *   server-engine-verdict.json what the last health check decided
  *   server-engine-supervisor   pid of the start-prod.sh that reads the marker
- *   server-rs/topics-server-rs the binary that runs
+ *   server-rs/<key>/           the program of each release (server-program.ts)
  */
-import { copyFileSync, chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { Database } from "bun:sqlite";
 import { fetchLocal } from "../cli/topics";
+import { topicsHome } from "../server/services/daemon-state";
 import { LIVE_DB_NAME, resolveDataDir, resolveStateDir } from "../server/lib/data-dir";
 import { integrity } from "./rust-port/db-check";
+import { BINARY_NAME, ensure, install, treeKey } from "./server-program";
 import { forgetSignals, limits, notPortedRoutes, readPs, sentinel, unaskedExit, type Signal } from "./server-sentinel";
 
 const ROOT = join(import.meta.dir, "..");
-const BINARY_NAME = "topics-server-rs";
 
 /** Routes the app cannot live without: all must answer 200 to the local owner. */
 export const PROBE_PATHS = ["/", "/api/system/status", "/api/system/presence", "/api/topics", "/api/projects"];
 
-export const topicsHome = (): string => process.env.TOPICS_HOME || join(homedir(), ".topics");
 const enginePath = () => join(topicsHome(), "server-engine");
 const verdictPath = () => join(topicsHome(), "server-engine-verdict.json");
-export const binaryPath = () => join(topicsHome(), "server-rs", BINARY_NAME);
 
 export interface Verdict { pid: number; ok: boolean; reason: string; at: string }
 export interface DaemonState { pid: number; port: number; token: string }
@@ -321,19 +319,23 @@ export function backupDatabase(): string | null {
   return target;
 }
 
-function installBinary(): void {
-  let built = process.env.TOPICS_RUST_FRONT_BIN;
-  if (!built) {
+/** The program of the code the supervisor runs: the release in service, or this checkout. */
+function installProgram(): void {
+  const release = spawnSync("bash", [join(ROOT, "scripts/release-run-dir.sh")], { encoding: "utf8" }).stdout.trim();
+  const tree = release || ROOT;
+  const given = process.env.TOPICS_RUST_FRONT_BIN;
+  if (given) install(given, treeKey(tree));
+  else if (release) ensure(release, "HEAD");
+  else {
     console.log("building the Rust server (cargo build --release)...");
-    const cargo = spawnSync("cargo", ["build", "--release", "--manifest-path", join(ROOT, "server-rs/Cargo.toml")], { stdio: "inherit" });
+    const commit = spawnSync("git", ["-C", ROOT, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
+    const env = { ...process.env, TOPICS_PROGRAM_KEY: treeKey(ROOT), TOPICS_PROGRAM_COMMIT: commit };
+    const cargo = spawnSync("cargo", ["build", "--release", "--manifest-path", join(ROOT, "server-rs/Cargo.toml")], { stdio: "inherit", env });
     if (cargo.status !== 0) throw new Error("the build failed: nothing was switched");
-    built = join(ROOT, "server-rs/target/release", BINARY_NAME);
+    install(join(ROOT, "server-rs/target/release", BINARY_NAME), treeKey(ROOT));
   }
-  if (!existsSync(built)) throw new Error(`no binary at ${built}`);
-  mkdirSync(join(topicsHome(), "server-rs"), { recursive: true });
-  copyFileSync(built, `${binaryPath()}.tmp`);
-  chmodSync(`${binaryPath()}.tmp`, 0o755);
-  renameSync(`${binaryPath()}.tmp`, binaryPath());
+  // The one fixed program of before: a supervisor that still reads it would run old code.
+  rmSync(join(topicsHome(), "server-rs", BINARY_NAME), { force: true });
 }
 
 async function switchToRust(now: boolean): Promise<void> {
@@ -344,7 +346,7 @@ async function switchToRust(now: boolean): Promise<void> {
   const problem = old ? await healthProblem(old) : "no daemon-state.json";
   if (!old || problem) throw new Error(`the running server is not healthy (${problem}): fix that before switching`);
   if (selectedEngine() === "rust" && isRust(old.pid)) return console.log(`already on Rust (pid ${old.pid})`);
-  installBinary();
+  installProgram();
   rmSync(verdictPath(), { force: true });
   // The copy of the last switch is kept aside: this one takes its own.
   if (existsSync(backupPath())) renameSync(backupPath(), `${backupPath()}.previous`);
