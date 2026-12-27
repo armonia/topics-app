@@ -113,3 +113,47 @@ export function localPlaceOf(input: { cwd: string; prompt: string; ownCheckout: 
   if (LOOPBACK.test(input.prompt)) return "the prompt names 127.0.0.1, a service of this machine";
   return null;
 }
+
+/** A port written in words or after a host: it is a service listening on this machine. */
+const PORT = /\b(?:port|porta)\s+\d{2,5}\b|(?:^|[\s(`'"]):\d{4,5}\b/i;
+
+/** Paths that only resolve on this Mac, whatever the folders handed over (`~/` and `/Users/` are `macOnlyMatch`'s). */
+const MAC_PATH = /\$(?:HOME|\{HOME\})\/|(?<![\w.-])(?:\/Volumes|(?:\/private)?\/var\/folders)\//;
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * The mandate as it is SENT to a node: the parent's own checkout written as relative paths,
+ * since an absolute path of this machine would not exist there. Never what decides whether the
+ * child may leave: a gitignored file of the checkout is not in the node's copy.
+ */
+export function relativeToCheckout(prompt: string, cwd: string, home: string): string {
+  const root = cwd.replace(/\/+$/, "");
+  if (!root) return prompt;
+  const forms = [root];
+  if (home && root.startsWith(`${home}/`)) forms.push(`~${root.slice(home.length)}`);
+  let out = prompt;
+  for (const form of forms) {
+    out = out
+      .replace(new RegExp(`${escapeRe(form)}/(?=[^\\s\`'")])`, "g"), "")
+      .replace(new RegExp(`${escapeRe(form)}/?(?![\\w.-])`, "g"), ".");
+  }
+  return out;
+}
+
+/**
+ * The port or the folder of this machine a mandate names, when only the MANDATE is asked:
+ * the case of a child this machine cannot start now (SUBAGENT-42), where its working
+ * directory no longer matters because the node gets a copy of it. `null` = nothing named.
+ * Apps of this machine are `macOnlyMatchOf`'s question.
+ */
+export function mandateTieOf(mandate: string, ownDirs: readonly string[]): string | null {
+  if (LOOPBACK.test(mandate)) return "the prompt names 127.0.0.1, a service of this machine";
+  if (PORT.test(mandate)) return "the prompt names a port of this machine";
+  if (MAC_PATH.test(mandate)) return "the prompt names a folder of this machine";
+  for (const dir of ownDirs) {
+    const root = dir.replace(/\/+$/, "");
+    if (root && new RegExp(`(?<![\\w.-])${escapeRe(root)}(?![\\w.-])`).test(mandate)) return `the prompt names ${root}, a folder of this machine`;
+  }
+  return null;
+}
