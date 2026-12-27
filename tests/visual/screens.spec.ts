@@ -4,10 +4,10 @@
  * Each state is opened with fixed data and a frozen clock, checked against the
  * invariants that hold on every screen (./invariants.ts), then compared with
  * its baseline png. A deliberate change (an icon that moves) is closed by
- * regenerating the baselines, `bun run test:visual:update` or the PR label
- * named in .github/workflows/visual.yml, without touching this file. An
- * accidental one (8px of margin nobody asked for) is red, with the diff
- * attached to the PR.
+ * declaring the screen in tests/visual/expected/<branch>.txt, without touching
+ * this file and without committing a png: main rewrites them after the merge
+ * (.github/workflows/visual.yml). An accidental one (8px of margin nobody asked
+ * for) is red, with the diff attached to the PR.
  *
  * Runs ONLY in the pinned Playwright image (.github/workflows/visual.yml):
  * pixels from another machine are another font stack, and a baseline made on

@@ -244,6 +244,10 @@ pub struct Resource {
 /// are produced by in-page scripts and must reach the caller byte for byte.
 #[async_trait]
 pub trait BrowserEngine: Send + Sync {
+    /// The address a viewer's pane says it shows, before its context exists: it
+    /// may decide which engine builds it.
+    fn expect_url(&self, _id: &str, _url: &str) {}
+
     async fn create_context(&self, id: &str, opts: CreateOptions) -> EngineResult<()>;
     async fn destroy_context(&self, id: &str) -> EngineResult<()>;
     /// `getOrCreate`: every operation below does this itself where Bun does.

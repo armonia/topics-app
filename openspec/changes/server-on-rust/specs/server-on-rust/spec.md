@@ -130,8 +130,11 @@ included. It SHALL print no value and SHALL open the files read only.
 While the Rust server is on, a release SHALL be switched on only with the program
 whose key (one hash over the git trees `native/`, `server-rs/` and
 `server/db/migrations` of its commit) is its own. The program SHALL come from the
-cache, or from a green «Rust server» run started by a push to this repository, and
-SHALL be kept past the expiry of the artifact. It SHALL never be compiled by the
+cache, or from a «Rust server» run started by a push to this repository in which
+the jobs this machine needs are green (the build of its system, the tests on
+Linux and the two contracts, whatever the other systems did), and SHALL be kept
+past the expiry of the artifact. The release log SHALL name the job that is
+missing. It SHALL never be compiled by the
 release. While it is missing the release in service SHALL stay, the release log
 SHALL say what is awaited, and the next round SHALL try again. The supervisor
 SHALL start no program that says another key. The health answer SHALL give the
@@ -157,3 +160,13 @@ server off a release SHALL behave as it did before.
 #### Scenario: the Rust server is off
 - **WHEN** a release with a new key is switched to
 - **THEN** it SHALL go live and nothing SHALL ask for a program
+
+#### Scenario: another system is red or lost
+- **GIVEN** a run whose Windows build failed or never started, and whose jobs for this machine are green
+- **WHEN** the release is switched on
+- **THEN** its program SHALL be taken and the release SHALL go live
+
+#### Scenario: a job this machine needs is red
+- **GIVEN** a run where the Linux tests, a contract or the build of this system failed
+- **WHEN** the release is switched on
+- **THEN** the release in service SHALL stay and the log SHALL name that job

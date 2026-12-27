@@ -15,6 +15,7 @@
  * degraded state is one the app was always able to be in.
  */
 import type { Dict } from './i18n-types';
+import BOARD_SETTINGS_EN from './i18n-board-settings-en';
 import SPEND_EN from './i18n-spend-en';
 import CHAT_EN from './i18n-chat-en';
 import CHAT_MOVE_EN from './i18n-chat-move-en';
@@ -425,11 +426,7 @@ const EN = {
   'activity.updatedAgo': '{label} ago',
   'activity.finishedAgo': 'Finished {label} ago',
 
-  'board.settings.oneCmdPerLine': '(one command per line)',
-  'board.settings.saveOnBlur': 'Saves when you leave the field (or ⌘↵).',
-  'board.settings.kickoffRules': 'Rules for the agents',
-  'board.settings.kickoffRulesHint': '(one per line)',
-  'board.settings.kickoffRulesTitle': 'Added to the instructions of every agent this board starts. Empty = only the generic ones.',
+  ...BOARD_SETTINGS_EN,
   'notice.dismiss': 'Dismiss the notice',
   'cobrowse.textSelect': 'Text selection · ⌥ to go back',
   'parked.checkedAt': 'Checked at {when}. The page was not loaded.',
@@ -665,6 +662,7 @@ const EN = {
   'pair.screenOpen': 'Open the screen',
   'pair.requestsAccess': '{name} requests access',
   'pair.deny': 'Deny',
+  'pair.approveFailed': 'Approval failed: the device is not paired. Try again, or use the new code it shows.',
   'pair.choosePerson': 'Choose an existing person',
   'pair.createPerson': 'Create a new person',
   'pair.chooseExisting': 'Choose an existing person',
@@ -2482,6 +2480,14 @@ const EN = {
   'chat.cachedHistory.notice': 'From the local copy: the server did not answer',
   'chat.cachedHistory.retry': 'Try again',
   'chat.noAnswer.detail': 'The connection may have dropped',
+  'chat.netError.reply': 'The reply was cut off: the connection dropped.',
+  'chat.netError.history': 'Conversation not loaded: the server did not answer.',
+  'chat.netError.edit': 'Edit not sent: the server did not answer.',
+  'chat.netError.regenerate': 'Reply not regenerated: the server did not answer.',
+  'chat.netError.delete': 'Message not deleted: the server did not answer.',
+  'chat.netError.switch': 'Branch not switched: the server did not answer.',
+  'chat.netError.answer': 'Answer to the question not delivered: the server did not answer.',
+  'chat.netError.retry': 'Retry',
   'chat.turnInterrupted': 'Response interrupted',
   'chat.turnInterrupted.retry': 'Retry',
   'chat.turnInterrupted.resuming': 'Resuming',

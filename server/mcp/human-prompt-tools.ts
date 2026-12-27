@@ -2,6 +2,7 @@
 import { createOutageClock, httpJson } from "./topics-http";
 import type { ParsedArgs } from "./topics-http";
 import { sleep } from "./bridge-shared";
+import { TURN_ABORTED_ASK_REASON } from "../lib/abort-cause";
 import { existsSync } from "node:fs";
 import { askImagePath, questionImageRefs, talksAboutPictures } from "../../shared/ask-images";
 
@@ -92,6 +93,22 @@ export function questionTexts(q: { question?: unknown; header?: unknown; options
   return [q.question, q.header, ...options.flatMap((o) => (typeof o === "string" ? [o] : [o?.label, o?.description]))];
 }
 
+/** How long a cancelled ask waits for the stop that cancelled it: a stop that never arrives must not hang the tool. */
+const ASK_STOP_WAIT_MS = 30_000;
+
+function abortedOrAfter(signal: AbortSignal, ms: number): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener("abort", done, { once: true });
+  });
+}
+
 /**
  * Ask the human a multiple-choice question in the chat and BLOCK until they
  * answer. Unlike every other bridge tool, this one POLLS: the CLI is blocked on
@@ -156,6 +173,9 @@ export async function callAskUserQuestion(
   let transportFailures = 0;
   const outage = createOutageClock(now);
   for (let leg = 0; leg < maxLegs; leg++) {
+    // The turn that asked is gone (a native turn's host hung up): another leg
+    // would reopen its question and collect the answer for nobody.
+    if (args.turnSignal?.aborted) throw new Error("ask_user_question: the turn was stopped while waiting");
     let body: AskLegResponse | null | undefined;
     try {
       // NB: the cancelled signal uses `reason`, NOT `error` — httpJson
@@ -182,6 +202,10 @@ export async function callAskUserQuestion(
 
     if (!body) throw new Error("ask_user_question: empty response from topics-app");
     if (body.cancelled) {
+      // The stop reaches a native turn's host through the broker, this reply comes
+      // straight from the server and can win: handed to the model now, it would
+      // start one more request before the turn stops.
+      if (args.turnSignal && body.reason?.includes(TURN_ABORTED_ASK_REASON)) await abortedOrAfter(args.turnSignal, ASK_STOP_WAIT_MS);
       throw new Error(`ask_user_question: cancelled before the human answered${body.reason ? ` (${body.reason})` : ""}`);
     }
     if (body.pending) {

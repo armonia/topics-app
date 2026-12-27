@@ -35,6 +35,9 @@ impl PaneBrowser for Fake {
     fn nav_replay(&self, _: &str) -> Option<Value> {
         None
     }
+    fn expect_url(&self, id: &str, url: &str) {
+        self.note(format!("expect {id} {url}"));
+    }
     fn url_of(&self, _: &str) -> Option<String> {
         None
     }
@@ -411,4 +414,27 @@ async fn a_revoked_device_loses_its_socket_and_the_others_keep_theirs() {
     assert!(phone.take().iter().any(|f| f["code"] == 4003));
     assert!(tablet.take().iter().all(|f| f["type"] != "closed") && tablet.socket.is_open());
     let _ = std::fs::remove_file(path);
+}
+
+/// #5902: the address a pane says it shows decides the engine before its context
+/// exists, and a page rebuilt on the other engine gets its viewers back.
+#[tokio::test(start_paused = true)]
+async fn viewers_of_a_rebuilt_page_get_their_stream_or_their_mirror_again() {
+    let (hub, fake) = setup();
+    let mut pixels = open_with(&hub, Upgrade { context: "c".into(), url_hint: Some("http://127.0.0.1:9/p".into()), ..Default::default() });
+    let mut mirror = viewer(&hub, "b");
+    assert_eq!(fake.calls().first().map(String::as_str), Some("expect c http://127.0.0.1:9/p"), "before anything creates the context");
+    pass(400).await;
+    say(&hub, &mirror, json!({ "type": "set_render", "mode": "dom" }));
+    pass(10).await;
+    let (starts, mirrored) = (fake.count("start"), fake.count("dom"));
+    pixels.take();
+    mirror.take();
+
+    hub.reattach_viewers("c");
+    pass(10).await;
+    assert_eq!(fake.count("start"), starts + 1, "only the pixel viewer: {:?}", fake.calls());
+    assert_eq!(fake.count("dom"), mirrored + 1, "the mirror asks for a fresh snapshot");
+    assert!(pixels.take().contains(&json!({ "type": "render_mode", "mode": "video", "restart": true })));
+    assert!(mirror.take().iter().any(|f| f["type"] == "render_mode" && f["mode"] == "dom"));
 }

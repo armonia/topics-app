@@ -55,7 +55,7 @@ export function composerStopsWork(tasks: ReadonlyArray<BackgroundTaskSummary>): 
 }
 
 /** Kinds whose Stop is not the composer's: a `run_command`, a sub-agent, and the waits outside the CLI (BGVIS-11). */
-const NOT_STOPPED_BY_COMPOSER = new Set(['command', 'subagent', 'card-wait', 'mail', 'scheduled']);
+const NOT_STOPPED_BY_COMPOSER = new Set(['command', 'subagent', 'card-wait', 'local', 'mail', 'scheduled']);
 
 /**
  * The same rule on the attention state's tasks: the composer's Stop applies
@@ -77,6 +77,7 @@ export function composerStopsTasks(tasks: ReadonlyArray<{ kind: string }>): bool
  *   process    a `run_command` process will wake the chat at its end
  *   card       a board card the chat waits on (task kind `card-wait`)
  *   mail       a reply by mail the chat waits for (task kind `mail`)
+ *   local      a file, a process or a launchd job on the server's machine (task kind `local`)
  *   scheduled  a wake the chat scheduled for itself (task kind `scheduled`)
  *   job        the CLI's own task (an Agent, a Bash, a Monitor, a Workflow)
  *   resuming   nothing is named: a report is waking the chat right now
@@ -85,7 +86,7 @@ export function composerStopsTasks(tasks: ReadonlyArray<{ kind: string }>): bool
  * on something that is not the person. The server names the last three task
  * kinds; an older server never sends them and they fold into `job`.
  */
-export type WaitingOn = 'subagent' | 'process' | 'card' | 'mail' | 'scheduled' | 'job' | 'resuming';
+export type WaitingOn = 'subagent' | 'process' | 'card' | 'mail' | 'local' | 'scheduled' | 'job' | 'resuming';
 
 /** The task kind the server writes for each named wait (`shared/attention` `AttentionTask.kind`). */
 const KIND_OF_WAIT: ReadonlyArray<readonly [string, WaitingOn]> = [
@@ -93,6 +94,7 @@ const KIND_OF_WAIT: ReadonlyArray<readonly [string, WaitingOn]> = [
   ['command', 'process'],
   ['card-wait', 'card'],
   ['mail', 'mail'],
+  ['local', 'local'],
   ['scheduled', 'scheduled'],
 ];
 

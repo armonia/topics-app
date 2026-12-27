@@ -35,6 +35,7 @@ import { saveSpendCaps, useGlobalDispatchCap } from '../../state/globalDispatchC
 import { useQuotaRate, useQuotaShare } from '../../state/quotaRate';
 import { money } from '../../../../shared/usage-amount';
 import { capBoxValue, capCentsOf, capUnit } from './spendFormat';
+import { FIELD_FILL } from '../../ui/primitives/Field';
 
 /** What is being typed into a box right now. `undefined` = nothing is, so the
  *  box shows the cap the store holds. */
@@ -131,7 +132,7 @@ export function SpendCapControl() {
               onChange={(e) => { const v = e.target.value; setDraft((d) => ({ ...d, task: v })); }}
               onBlur={(e) => commit('task', e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') commit('task', (e.target as HTMLInputElement).value); }}
-              className="h-6 w-24 shrink-0 rounded bg-black/5 dark:bg-white/5 px-1.5 py-0.5 text-right text-app-text outline-none coarse:h-11"
+              className={`h-6 w-24 shrink-0 px-1.5 py-0.5 text-right coarse:h-11 ${FIELD_FILL}`}
             />
           </label>
           {unit === null && capTask > 0 && (
@@ -154,7 +155,7 @@ export function SpendCapControl() {
               onChange={(e) => { const v = e.target.value; setDraft((d) => ({ ...d, day: v })); }}
               onBlur={(e) => commit('day', e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') commit('day', (e.target as HTMLInputElement).value); }}
-              className="h-6 w-24 shrink-0 rounded bg-black/5 dark:bg-white/5 px-1.5 py-0.5 text-right text-app-text outline-none coarse:h-11"
+              className={`h-6 w-24 shrink-0 px-1.5 py-0.5 text-right coarse:h-11 ${FIELD_FILL}`}
             />
           </label>
           {unit === null && capDay > 0 && (

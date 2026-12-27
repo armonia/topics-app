@@ -83,6 +83,9 @@ pub trait JobsHooks: Send + Sync {
     fn agent_job_mode(&self) -> String {
         "ask".into()
     }
+    /// The jobs switched on without the person reached `AGENT_JOBS_ON_LIMIT`,
+    /// or one more is held by it.
+    fn agent_limit_reached(&self, _limit: i64) {}
     /// The registry agents a job may name; `None` accepts any.
     fn known_agents(&self) -> Option<Vec<String>> {
         None
@@ -91,6 +94,15 @@ pub trait JobsHooks: Send + Sync {
 
 pub struct NoHooks;
 impl JobsHooks for NoHooks {}
+
+mod caller;
+
+pub use caller::{Caller, StartSubject, StartVerdict, Verdict};
+use caller::{provenance_of, reaches_only_owner, started_by_agents};
+
+/// How many jobs started without the person may be on at once (PERSON-SIG-16).
+pub const AGENT_JOBS_ON_LIMIT: i64 = 20;
+const PERSON_AUTHOR: &str = "user";
 
 const NAME_MAX: usize = 120;
 const DEFAULT_HISTORY_LIMIT: f64 = 50.0;
@@ -337,38 +349,41 @@ impl JobsService {
         Ok(job_view(db, &row, self.host.now_ms())?)
     }
 
-    /// The action of a job an unsigned request would start is read before anything else about it
-    /// (`startWithoutPerson`): its refusal is the one the caller gets.
-    pub fn check_start_without_person(&self, input: &Map<String, Value>) -> Outcome<()> {
-        if matches!(input.get("enabled"), None | Some(Value::Null | Value::Bool(true))) {
-            self.parse_action(input.get("action"))?;
-            project_of(input.get("projectId"))?;
-        }
-        Ok(())
-    }
-
     /// With an id and an initial state given, so an importer brings jobs over as they were (R31).
     pub fn create(&self, db: &Connection, input: &Map<String, Value>) -> Outcome<Value> {
+        self.create_as(db, input, &Caller::default())
+    }
+
+    pub fn create_as(&self, db: &Connection, input: &Map<String, Value>, caller: &Caller) -> Outcome<Value> {
         let name = parse_name(input.get("name"))?;
         let asked = match input.get("enabled") {
             None => true,
             Some(value) => value.as_bool().ok_or_else(|| bad("enabled must be true or false."))?,
         };
         let mut enabled = asked;
-        let created_by = match input.get("createdBy").and_then(Value::as_str).map(js_trim).filter(|c| !c.is_empty()) {
-            Some(by) => js_head(by, 80).to_string(),
-            None => "user".into(),
-        };
-        // R26: what an agent makes is born in pause (with `ask`, or with a delivery).
-        let paused_by_agent = created_by.starts_with(AGENT_CREATOR_PREFIX) && enabled && (!is_nullish(input.get("deliver")) || self.hooks.agent_job_mode() == "ask");
-        if paused_by_agent {
-            enabled = false;
-        }
+        let declared = input.get("createdBy").and_then(Value::as_str).map(js_trim).filter(|c| !c.is_empty()).map(|by| js_head(by, 80).to_string());
+        let created_by = caller.author.clone().or(declared).unwrap_or_else(|| PERSON_AUTHOR.into());
         // The state the caller ASKED for decides about the past.
         let schedule = self.parse_schedule(input.get("schedule"), asked)?;
         let action = self.parse_action(input.get("action"))?;
         let project_id = project_of(input.get("projectId"))?;
         self.check_where(db, project_id.as_deref(), &action)?;
+        // R26: with `ask`, a job asked on by an agent is born in pause and waits for the person.
+        // The missing signature decides too, not only the name. PERMPOL-08: with `auto`, only
+        // what was judged starts without the person, and only towards the owner.
+        let by_agent = !caller.signed || created_by.starts_with(AGENT_CREATOR_PREFIX);
+        let judged = caller.allows(&action, project_id.as_deref());
+        let deliver_asked = input.get("deliver").cloned().unwrap_or(Value::Null);
+        let waits = enabled
+            && ((by_agent && (self.hooks.agent_job_mode() == "ask" || (!caller.signed && judged.is_none())))
+                || (!caller.signed && !reaches_only_owner(&deliver_asked)));
+        let over_limit = enabled && !waits && !caller.signed && started_by_agents(db, "")? >= AGENT_JOBS_ON_LIMIT;
+        let paused_by_agent = waits || over_limit;
+        if paused_by_agent {
+            enabled = false;
+        }
+        let unsigned_start = (!caller.signed).then(|| judged.map_or_else(|| UNJUDGED_START.to_string(), |v| v.record.clone()));
+        let switched_off_by = (!asked).then(|| caller.author_of());
         let id = match input.get("id") {
             None => self.host.new_id(),
             Some(Value::String(id)) if valid_job_id(id) => {
@@ -394,34 +409,31 @@ impl JobsService {
         let zone = next.and_then(|_| zone_used_by(&schedule, &local));
         store::run(
             db,
-            "INSERT INTO scheduled_jobs (id, name, project_id, schedule_json, action_json, deliver_json, deliver_since, policy_json, enabled, awaiting_owner, next_run_at, next_run_zone, created_by, created_at, updated_at, shadow)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO scheduled_jobs (id, name, project_id, schedule_json, action_json, deliver_json, deliver_since, policy_json, enabled, awaiting_owner, next_run_at, next_run_zone, created_by, created_at, updated_at, shadow, unsigned_start, switched_off_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             params![
                 id, name, project_id, schedule_text(&schedule), stringify(&action), deliver, deliver_since, stringify(&policy),
-                i64::from(enabled), i64::from(paused_by_agent), next.map(iso).transpose()?, zone, created_by, iso(at)?, iso(at)?, i64::from(shadow)
+                i64::from(enabled), i64::from(paused_by_agent), next.map(iso).transpose()?, zone, created_by, iso(at)?, iso(at)?, i64::from(shadow), unsigned_start, switched_off_by
             ],
         )?;
-        if paused_by_agent {
+        // Held by the limit: one notice for all of them, not a row each.
+        if waits {
             self.hooks.paused_by_agent(&id, &name);
+        }
+        if over_limit || (enabled && !caller.signed && started_by_agents(db, "")? >= AGENT_JOBS_ON_LIMIT) {
+            self.hooks.agent_limit_reached(AGENT_JOBS_ON_LIMIT);
         }
         let view = self.view_of(db, &id)?;
         self.hooks.changed();
         Ok(view)
     }
 
-    /// A job asked on by somebody who is not the person waits for them, and
-    /// they are told (R26).
-    pub fn wait_for_owner(&self, db: &Connection, id: &str) -> Outcome<Value> {
-        let row = live(db, id)?;
-        if row.awaiting_owner == 0 {
-            store::run(db, "UPDATE scheduled_jobs SET awaiting_owner = 1 WHERE id = ?", [id])?;
-            self.hooks.paused_by_agent(id, &row.name);
-        }
-        Ok(self.view_of(db, id)?)
-    }
-
     /// Never turns a recurring job into a one-time one, nor changes the kind of its action.
     pub fn update(&self, db: &Connection, id: &str, input: &Map<String, Value>) -> Outcome<Value> {
+        self.update_as(db, id, input, &Caller::default())
+    }
+
+    pub fn update_as(&self, db: &Connection, id: &str, input: &Map<String, Value>, caller: &Caller) -> Outcome<Value> {
         let row = live(db, id)?;
         let current = parse_job(&row)?;
         let name = match input.get("name") {
@@ -451,7 +463,30 @@ impl JobsService {
             some => project_of(some)?,
         };
         self.check_where(db, project_id.as_deref(), &action)?;
+        // What this request starts, or rewrites, without the signature: judged
+        // (PERMPOL-08), or it waits for the person.
+        let started = if caller.signed { None } else { self.start_subject(db, input, Some(id))? };
+        let judged = started.as_ref().and_then(|s| caller.allows(&s.action, s.project_id.as_deref()));
+        let shadow = shadow_of(input.get("shadow"), current.shadow)?;
+        // A switch-on, or the end of a trial, adds one to the jobs started without the person.
+        let joins = !caller.signed
+            && input.get("enabled").map_or(current.enabled, |v| *v == Value::Bool(true))
+            && (!current.enabled || (current.shadow && !shadow));
+        let over_limit = joins && started_by_agents(db, id)? >= AGENT_JOBS_ON_LIMIT;
+        let revoke = caller.revoke || (started.is_some() && judged.is_none()) || over_limit;
+        let action_changed = action != current.action || project_id != current.project_id;
+        let (was_unsigned, was_off_by) = provenance_of(db, id)?;
+        let unjudged = || if action_changed { Some(UNJUDGED_START.to_string()) } else { was_unsigned.clone() };
+        let unsigned_start = if caller.signed {
+            if action_changed || self.switches_on(db, id, input)? { None } else { was_unsigned.clone() }
+        } else {
+            match judged.filter(|_| !revoke) {
+                Some(verdict) => Some(verdict.record.clone()),
+                None => unjudged(),
+            }
+        };
         let enabled = match input.get("enabled") {
+            _ if revoke => false,
             None => current.enabled,
             Some(value) => value.as_bool().ok_or_else(|| bad("enabled must be true or false."))?,
         };
@@ -475,6 +510,9 @@ impl JobsService {
             next = first_occurrence(&schedule, at, &local)?.map(iso).transpose()?;
             next_zone = next.as_ref().and_then(|_| zone_used_by(&schedule, &local));
         }
+        if revoke {
+            (next, next_zone) = (None, None);
+        }
         let deliver = match input.get("deliver") {
             None => row.deliver_json.clone(),
             some => deliver_of(some)?,
@@ -485,8 +523,16 @@ impl JobsService {
             Some(d) if !d.is_empty() => Some(iso(at)?),
             _ => None,
         };
-        let awaiting_owner = if enabled { 0 } else { row.awaiting_owner };
-        let shadow = shadow_of(input.get("shadow"), current.shadow)?;
+        let awaiting_owner = if revoke { 1 } else if enabled { 0 } else { row.awaiting_owner };
+        // Who switched it off, kept until it is on again. A rewrite or a pause by
+        // an agent does not take the person's.
+        let author = caller.author_of();
+        let asked_off = input.get("enabled") == Some(&Value::Bool(false));
+        let switched_off_by = match enabled {
+            true => None,
+            false if asked_off && (author == PERSON_AUTHOR || current.enabled) => Some(author),
+            false => was_off_by,
+        };
         // Leaving shadow is a declared handover: a named actor and a reason.
         let handover = current.shadow && !shadow;
         let (mut actor, mut reason) = (String::new(), String::new());
@@ -502,10 +548,10 @@ impl JobsService {
         }
         store::run(
             db,
-            "UPDATE scheduled_jobs SET name=?, project_id=?, schedule_json=?, action_json=?, deliver_json=?, deliver_since=?, policy_json=?, enabled=?, awaiting_owner=?, next_run_at=?, next_run_zone=?, updated_at=?, shadow=? WHERE id=?",
+            "UPDATE scheduled_jobs SET name=?, project_id=?, schedule_json=?, action_json=?, deliver_json=?, deliver_since=?, policy_json=?, enabled=?, awaiting_owner=?, next_run_at=?, next_run_zone=?, updated_at=?, shadow=?, unsigned_start=?, switched_off_by=? WHERE id=?",
             params![
                 name, project_id, stored_schedule, stringify(&action), deliver, deliver_since, stringify(&policy),
-                i64::from(enabled), awaiting_owner, next, next_zone, iso(at)?, i64::from(shadow), id
+                i64::from(enabled), awaiting_owner, next, next_zone, iso(at)?, i64::from(shadow), unsigned_start, switched_off_by, id
             ],
         )?;
         if handover {
@@ -514,25 +560,20 @@ impl JobsService {
         if current.enabled && !enabled {
             self.hooks.turned_off(db, &current);
         }
+        // A round already going, or waiting to be tried again, belongs to what
+        // the job was before this rewrite.
+        if !caller.signed && (action_changed || deliver != row.deliver_json) {
+            self.engine.cancel_open_runs(db, id, "The job was rewritten without the person's signature.")?;
+        }
+        if revoke && !over_limit {
+            self.hooks.paused_by_agent(id, &name);
+        }
+        if over_limit || (joins && enabled && started_by_agents(db, "")? >= AGENT_JOBS_ON_LIMIT) {
+            self.hooks.agent_limit_reached(AGENT_JOBS_ON_LIMIT);
+        }
         let view = self.view_of(db, id)?;
         self.hooks.changed();
         Ok(view)
-    }
-
-    /// What a request leaves about who may start the job and who switched it
-    /// off (`unsigned_start`, `switched_off_by`). Bun reads both, also on the
-    /// way back to it: a NULL `unsigned_start` means a person approved.
-    pub fn record_provenance(&self, db: &Connection, id: &str, before: Option<&Job>, input: &Map<String, Value>, verified: bool, author: &str) -> Outcome<()> {
-        let row = live(db, id)?;
-        let after = parse_job(&row)?;
-        let (unsigned, off) = provenance(before, &after, input, verified, author);
-        if let Some(unsigned) = unsigned {
-            store::run(db, "UPDATE scheduled_jobs SET unsigned_start = ? WHERE id = ?", params![unsigned, id])?;
-        }
-        if let Some(off) = off {
-            store::run(db, "UPDATE scheduled_jobs SET switched_off_by = ? WHERE id = ?", params![off, id])?;
-        }
-        Ok(())
     }
 
     /// Deleting stops the run in flight and keeps the history.
@@ -547,11 +588,25 @@ impl JobsService {
     }
 
     pub fn run_now(&self, db: &Connection, id: &str) -> Outcome<Value> {
+        self.run_now_as(db, id, &Caller::default())
+    }
+
+    pub fn run_now_as(&self, db: &Connection, id: &str, caller: &Caller) -> Outcome<Value> {
         if live(db, id)?.awaiting_owner != 0 {
-            return Err(refused(409, "This job was created by an agent and waits for the owner to turn it on."));
+            return Err(refused(409, "This job was created without the person's signature and waits for the owner to turn it on."));
         }
         if live(db, id)?.shadow != 0 {
             return Err(refused(409, "This job is in shadow mode: it only records what it would run."));
+        }
+        // Running a job that is off starts it for one run: the person's own, or
+        // judged like a switch-on (PERMPOL-08).
+        let on = Map::from_iter([("enabled".to_string(), Value::Bool(true))]);
+        if let Some(started) = self.start_subject(db, &on, Some(id))? {
+            let judged = caller.allows(&started.action, started.project_id.as_deref());
+            if !caller.signed && judged.is_none() {
+                return Err(refused(403, "This job is off and the permission policy does not let it run without the person."));
+            }
+            store::run(db, "UPDATE scheduled_jobs SET unsigned_start = ? WHERE id = ?", params![judged.map(|v| v.record.clone()), id])?;
         }
         let run = self.engine.run_now(db, id)?.ok_or_else(|| refused(409, "The run could not be created."))?;
         let row = run_row(db, &run.id)?.ok_or_else(|| refused(409, "The run could not be created."))?;
@@ -560,8 +615,8 @@ impl JobsService {
         Ok(view)
     }
 
-    /// Moves the NEXT occurrence only, never past the one after it.
-    pub fn postpone(&self, db: &Connection, id: &str, input: &Map<String, Value>) -> Outcome<Value> {
+    /// The instant a postponed occurrence moves to, or why it cannot.
+    fn postponed_to(&self, db: &Connection, id: &str, input: &Map<String, Value>) -> Outcome<(Job, i64)> {
         let row = live(db, id)?;
         let job = parse_job(&row)?;
         let next_run = job.next_run_at.filter(|_| job.enabled);
@@ -583,6 +638,25 @@ impl JobsService {
         if !job.is_at() && next_occurrence(&job.schedule, next_run, &local)?.is_some_and(|following| until > following) {
             return Err(bad("An occurrence cannot be postponed past the one after it."));
         }
+        Ok((job, until))
+    }
+
+    /// What postponing changes in the schedule: the instant of a one-time job,
+    /// which is a change of the job; `None` for a recurring one.
+    pub fn postponement(&self, db: &Connection, id: &str, input: &Map<String, Value>) -> Outcome<Option<Map<String, Value>>> {
+        let (job, until) = self.postponed_to(db, id, input)?;
+        if !job.is_at() {
+            return Ok(None);
+        }
+        let schedule = serde_json::to_value(JobSchedule::At { at: iso(until)? }).unwrap_or(Value::Null);
+        Ok(Some(Map::from_iter([("schedule".to_string(), schedule)])))
+    }
+
+    /// Moves the NEXT occurrence only, never past the one after it.
+    pub fn postpone(&self, db: &Connection, id: &str, input: &Map<String, Value>) -> Outcome<Value> {
+        let (job, until) = self.postponed_to(db, id, input)?;
+        let at = self.host.now_ms();
+        let local = || self.host.device_zone();
         let (schedule, text) = match &job.schedule {
             JobSchedule::At { .. } => {
                 let moved = JobSchedule::At { at: iso(until)? };
@@ -654,71 +728,3 @@ pub fn convert_agent_job_to_card(db: &Connection, board: &dyn Board, job_id: &st
 
 /// Nobody judged it: neither server starts it as approved.
 const UNJUDGED_START: &str = "{}";
-
-/// The two columns as `jobs-service.ts` writes them. `None` keeps the column.
-/// `before` is `None` on a create.
-#[allow(clippy::type_complexity)]
-fn provenance(before: Option<&Job>, after: &Job, input: &Map<String, Value>, verified: bool, author: &str) -> (Option<Option<String>>, Option<Option<String>>) {
-    let asked = input.get("enabled").and_then(Value::as_bool);
-    let Some(before) = before else {
-        let unsigned = (!verified).then(|| UNJUDGED_START.to_string());
-        return (Some(unsigned), Some((asked == Some(false)).then(|| author.to_string())));
-    };
-    let changed = before.action != after.action || before.project_id != after.project_id;
-    let switches_on = asked == Some(true) || (before.shadow && !after.shadow && after.enabled);
-    let unsigned = if verified {
-        (changed || switches_on).then_some(None)
-    } else {
-        changed.then(|| Some(UNJUDGED_START.to_string()))
-    };
-    let off = if after.enabled {
-        Some(None)
-    } else {
-        (asked == Some(false) && (author == "user" || before.enabled)).then(|| Some(author.to_string()))
-    };
-    (unsigned, off)
-}
-
-#[cfg(test)]
-mod provenance_tests {
-    use super::*;
-
-    fn job(enabled: bool, argv: &str) -> Job {
-        Job {
-            id: "j".into(),
-            name: "j".into(),
-            project_id: None,
-            schedule_value: Value::Null,
-            schedule: serde_json::from_value(json!({ "kind": "cron", "expr": "0 9 * * *", "tz": "UTC" })).unwrap(),
-            action: json!({ "kind": "command", "argv": [argv] }),
-            policy: Value::Null,
-            enabled,
-            next_run_at: None,
-            deleted: false,
-            shadow: false,
-        }
-    }
-
-    fn input(value: Value) -> Map<String, Value> {
-        value.as_object().unwrap().clone()
-    }
-
-    #[test]
-    fn what_the_person_did_not_sign_is_not_read_as_approved_on_the_way_back() {
-        let none = input(json!({}));
-        // An agent's job, and an agent's rewrite of one, stay unjudged.
-        assert_eq!(provenance(None, &job(false, "a"), &none, false, "agent:x").0, Some(Some("{}".into())));
-        assert_eq!(provenance(Some(&job(false, "a")), &job(false, "b"), &none, false, "agent:x").0, Some(Some("{}".into())));
-        assert_eq!(provenance(Some(&job(false, "a")), &job(false, "a"), &none, false, "agent:x").0, None);
-        // The person's switch-on approves it.
-        let on = input(json!({ "enabled": true }));
-        assert_eq!(provenance(Some(&job(false, "a")), &job(true, "a"), &on, true, "user"), (Some(None), Some(None)));
-    }
-
-    #[test]
-    fn the_persons_switch_off_is_not_taken_over_by_an_agent() {
-        let off = input(json!({ "enabled": false }));
-        assert_eq!(provenance(Some(&job(true, "a")), &job(false, "a"), &off, true, "user").1, Some(Some("user".into())));
-        assert_eq!(provenance(Some(&job(false, "a")), &job(false, "a"), &off, false, "agent:x").1, None);
-    }
-}

@@ -1217,6 +1217,7 @@
    "branch": "string",
    "cwd": "string",
    "effort": "string",
+   "machine": "string",
    "model": "string",
    "modelSource": "string",
    "name": "string",

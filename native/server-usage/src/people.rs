@@ -4,8 +4,9 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde_json::{json, Value};
 use topics_server_core::js::iso_time;
 
@@ -26,41 +27,85 @@ fn round1(x: f64) -> f64 {
     js::round(x * 10.0) / 10.0
 }
 
-struct Call {
-    ts: Option<i64>,
-    weight: f64,
-    person: Option<String>,
-    chat: String,
-    request_id: Option<String>,
-    request: String,
-    points: f64,
-}
-
-#[derive(Clone)]
+/// What a user message says of its session: who speaks from there on, and what was asked.
 struct Mark {
     ts: i64,
-    person: Option<String>,
+    session: String,
+    person: Option<Arc<str>>,
     message_id: Option<String>,
     text: String,
+    /// Written by the machine: it opens a line, it does not change who speaks.
+    machine: bool,
+}
+
+/// Calls with one author, one chat and one request.
+struct Group {
+    person: Option<Arc<str>>,
+    chat: Arc<str>,
+    mark: Option<Arc<Mark>>,
+    /// What stands for the request when no message does.
+    label: Option<String>,
+    calls: Calls,
+}
+
+enum Calls {
+    One(Option<i64>, f64),
+    /// Shared with the cache of the files: a week holds hundreds of thousands of them.
+    Transcript(Arc<Vec<transcripts::Call>>),
+}
+
+impl Group {
+    fn request_id(&self) -> Option<&str> {
+        self.mark.as_ref().and_then(|m| m.message_id.as_deref())
+    }
+
+    fn request(&self) -> &str {
+        let said = self.mark.as_ref().map_or("", |m| m.text.as_str());
+        if said.is_empty() { self.label.as_deref().unwrap_or("") } else { said }
+    }
+}
+
+struct Quota {
+    /// Points per hour, and the weight of the calls they are split across.
+    points: Hours,
+    weights: Hours,
+}
+
+impl Quota {
+    fn of(&self, ts: Option<i64>, weight: f64) -> f64 {
+        let Some(hour) = ts.map(|t| t.div_euclid(HOUR_MS)) else { return 0.0 };
+        let total = self.weights.get(hour);
+        if total > 0.0 { self.points.get(hour) * weight / total } else { 0.0 }
+    }
 }
 
 /// The calls of one window with their authors, and what the answer says of the window.
 pub struct Computed {
-    calls: Vec<Call>,
+    groups: Vec<Group>,
+    window: (i64, i64),
     days: f64,
-    since: String,
-    until: String,
-    history: bool,
+    quota: Option<Quota>,
     total_points: Option<f64>,
     attributed_points: Option<f64>,
 }
 
 impl Computed {
+    /// The calls of a group inside the window: when, how much and how many points.
+    fn calls<'a>(&'a self, group: &'a Group) -> impl Iterator<Item = (Option<i64>, f64, f64)> + 'a {
+        let (since, until) = self.window;
+        let (one, many) = match &group.calls {
+            Calls::One(ts, weight) => (Some((*ts, *weight)), &[][..]),
+            Calls::Transcript(calls) => (None, calls.as_slice()),
+        };
+        let many = many.iter().filter(move |c| c.ts > since && c.ts <= until).map(|c| (Some(c.ts), weigh(c.tokens())));
+        one.into_iter().chain(many).map(|(ts, weight)| (ts, weight, self.quota.as_ref().map_or(0.0, |q| q.of(ts, weight))))
+    }
+
     /// The fields of `PeopleUsageMeta`, in the order Bun writes them.
     fn meta(&self) -> serde_json::Map<String, Value> {
         let figure = |x: Option<f64>| x.map_or(Value::Null, js::num);
         let Value::Object(map) = json!({
-            "days": js::num(self.days), "since": self.since, "until": self.until, "quotaHistory": self.history,
+            "days": js::num(self.days), "since": iso_time(self.window.0), "until": iso_time(self.window.1), "quotaHistory": self.quota.is_some(),
             "totalPoints": figure(self.total_points), "attributedPoints": figure(self.attributed_points),
         }) else {
             return serde_json::Map::new();
@@ -105,7 +150,7 @@ fn strip_preamble(body: &str) -> Option<&str> {
 }
 
 /// Who was speaking in a session at an instant.
-fn last_before(line: &[Mark], ts: i64) -> Option<&Mark> {
+fn last_before(line: &[Arc<Mark>], ts: i64) -> Option<&Arc<Mark>> {
     let (mut lo, mut hi, mut found) = (0isize, line.len() as isize - 1, None);
     while lo <= hi {
         let mid = (lo + hi) / 2;
@@ -129,13 +174,18 @@ struct Sub {
     born: Option<i64>,
 }
 
+#[derive(Default)]
 struct Authors {
-    lines: HashMap<String, Vec<Mark>>,
+    lines: HashMap<String, Vec<Arc<Mark>>>,
     parent: HashMap<String, (String, Option<i64>)>,
+    roots: HashMap<String, Arc<str>>,
 }
 
 impl Authors {
-    fn root_of(&self, session: &str) -> String {
+    fn root_of(&mut self, session: &str) -> Arc<str> {
+        if let Some(root) = self.roots.get(session) {
+            return root.clone();
+        }
         let mut key = session;
         for _ in 0..MAX_DEPTH {
             match self.parent.get(key) {
@@ -143,11 +193,13 @@ impl Authors {
                 None => break,
             }
         }
-        key.to_string()
+        let root: Arc<str> = key.into();
+        self.roots.insert(session.to_string(), root.clone());
+        root
     }
 
     /// A subagent has no author of its own: it inherits who spoke in the parent at its birth.
-    fn at(&self, session: &str, ts: Option<i64>) -> Option<&Mark> {
+    fn at(&self, session: &str, ts: Option<i64>) -> Option<Arc<Mark>> {
         let (mut key, mut at) = (session, ts);
         for _ in 0..MAX_DEPTH {
             if key.is_empty() {
@@ -158,21 +210,76 @@ impl Authors {
                 at = *born;
                 continue;
             }
-            return last_before(self.lines.get(key)?, at?);
+            return last_before(self.lines.get(key)?, at?).cloned();
         }
         None
     }
+}
 
-    fn call(&self, ts: Option<i64>, weight: f64, session: &str, mark: Option<&Mark>, person: Option<String>) -> Call {
-        Call {
-            ts,
-            weight,
-            person,
-            chat: self.root_of(session),
-            request_id: mark.and_then(|m| m.message_id.clone()),
-            request: mark.map(|m| m.text.clone()).unwrap_or_default(),
-            points: 0.0,
+/// The user messages already read, by row. Finding the authors of a window means
+/// opening every message in it; the index alone says which rows are new or gone.
+#[derive(Default)]
+pub struct Messages {
+    rows: HashMap<i64, (i64, Option<Arc<Mark>>)>,
+    people: HashSet<Arc<str>>,
+}
+
+/// A row this young is read again: its marks may still be on their way.
+const SETTLED_MS: i64 = HOUR_MS;
+
+/// Rows written by the machine continue the work of whoever asked for it.
+const MARK_ROW: &str = "SELECT id, session_key, author_person_id, substr(content, 1, 4000), \
+     (blocks LIKE '%\"kind\":\"dispatched-envelope\"%' AND content NOT LIKE '%<messaggio da=%') \
+     FROM messages WHERE rowid = ? AND role = 'user' \
+     AND (blocks IS NULL OR (blocks NOT LIKE '%\"kind\":\"subagent-result\"%' AND blocks NOT LIKE '%\"kind\":\"process-exit\"%' \
+     AND blocks NOT LIKE '%\"kind\":\"goal-nudge\"%' AND blocks NOT LIKE '%\"kind\":\"hook-nudge\"%' \
+     AND blocks NOT LIKE '%\"kind\":\"scheduled-job\"%'))"; // allow-italian: the tag the channels write
+
+impl Messages {
+    fn person(&mut self, id: String) -> Arc<str> {
+        if let Some(known) = self.people.get(id.as_str()) {
+            return known.clone();
         }
+        let id: Arc<str> = id.into();
+        self.people.insert(id.clone());
+        id
+    }
+
+    /// Who spoke in each session of the window, in order of time.
+    fn lines(&mut self, db: &Connection, since: i64, until: i64) -> rusqlite::Result<HashMap<String, Vec<Arc<Mark>>>> {
+        let mut known = std::mem::take(&mut self.rows);
+        let mut lines: HashMap<String, Vec<Arc<Mark>>> = HashMap::new();
+        let mut one = db.prepare(MARK_ROW)?;
+        let mut listed = db.prepare("SELECT rowid, timestamp FROM messages WHERE timestamp > ? AND timestamp <= ? ORDER BY timestamp")?;
+        let mut listed = listed.query([iso_time(since), iso_time(until)])?;
+        while let Some(r) = listed.next()? {
+            let row: i64 = r.get(0)?;
+            let Some(ts) = sql::text(r, 1).as_deref().and_then(js::date_parse) else { continue };
+            let kept = known.remove(&row).filter(|(at, _)| *at == ts && until - ts > SETTLED_MS);
+            let mark = match kept {
+                Some((_, mark)) => mark,
+                None => {
+                    let read = one
+                        .query_row([row], |r| {
+                            Ok((sql::text(r, 0), sql::text(r, 1).unwrap_or_default(), sql::text(r, 2), request_text(&sql::text(r, 3).unwrap_or_default()), sql::figure(r, 4) != 0.0))
+                        })
+                        .optional()?;
+                    read.map(|(message_id, session, person, text, machine)| {
+                        let person = person.map(|p| self.person(p));
+                        Arc::new(Mark { ts, session, person, message_id, text, machine })
+                    })
+                }
+            };
+            if let Some(mark) = &mark {
+                match lines.get_mut(&mark.session) {
+                    Some(line) if mark.machine && !line.is_empty() => {}
+                    Some(line) => line.push(mark.clone()),
+                    None => drop(lines.insert(mark.session.clone(), vec![mark.clone()])),
+                }
+            }
+            self.rows.insert(row, (ts, mark));
+        }
+        Ok(lines)
     }
 }
 
@@ -186,28 +293,9 @@ const NATIVE_ROWS: &str = "SELECT m.session_key, m.timestamp, COALESCE(m.usage_p
      AND m.session_key IN (SELECT session_key FROM topics WHERE provider = 'topics' \
      UNION SELECT session_key FROM subagents WHERE runtime = 'topics')";
 
-fn collect(db: &Connection, home: &Path, cache: &transcripts::Cache, since: i64, until: i64) -> rusqlite::Result<Vec<Call>> {
+fn collect(db: &Connection, home: &Path, kept: &mut Kept, since: i64, until: i64) -> rusqlite::Result<Vec<Group>> {
     let week_before = since - 7 * 24 * HOUR_MS;
-    let mut authors = Authors { lines: HashMap::new(), parent: HashMap::new() };
-
-    // Rows written by the machine continue the work of whoever asked for it.
-    let mut statement = db.prepare(
-        "SELECT id, session_key, timestamp, author_person_id, substr(content, 1, 4000), \
-         (blocks LIKE '%\"kind\":\"dispatched-envelope\"%' AND content NOT LIKE '%<messaggio da=%') \
-         FROM messages WHERE role = 'user' AND timestamp > ? AND timestamp <= ? \
-         AND (blocks IS NULL OR (blocks NOT LIKE '%\"kind\":\"subagent-result\"%' AND blocks NOT LIKE '%\"kind\":\"process-exit\"%' \
-         AND blocks NOT LIKE '%\"kind\":\"goal-nudge\"%' AND blocks NOT LIKE '%\"kind\":\"hook-nudge\"%' \
-         AND blocks NOT LIKE '%\"kind\":\"scheduled-job\"%')) ORDER BY timestamp", // allow-italian: the tag the channels write
-    )?;
-    let mut rows = statement.query([iso_time(week_before), iso_time(until)])?;
-    while let Some(r) = rows.next()? {
-        let Some(ts) = sql::text(r, 2).as_deref().and_then(js::date_parse) else { continue };
-        let line = authors.lines.entry(sql::text(r, 1).unwrap_or_default()).or_default();
-        if sql::figure(r, 5) != 0.0 && !line.is_empty() {
-            continue;
-        }
-        line.push(Mark { ts, person: sql::text(r, 3), message_id: sql::text(r, 0), text: request_text(&sql::text(r, 4).unwrap_or_default()) });
-    }
+    let mut authors = Authors { lines: kept.messages.lines(db, week_before, until)?, ..Authors::default() };
 
     let mut statement = db.prepare("SELECT parent_session_key, session_key, claude_session_id, cwd, runtime, created_at FROM subagents")?;
     let subs = statement
@@ -228,7 +316,7 @@ fn collect(db: &Connection, home: &Path, cache: &transcripts::Cache, since: i64,
         }
     }
 
-    let mut calls = Vec::new();
+    let mut groups = Vec::new();
     // The ledger row wins over the messages of a turn it already holds.
     let coverage: HashMap<String, f64> = db
         .prepare("SELECT session_key, MAX(timestamp) FROM usage_records WHERE purpose = 'subagent' GROUP BY session_key")?
@@ -246,7 +334,8 @@ fn collect(db: &Connection, home: &Path, cache: &transcripts::Cache, since: i64,
         let (prompt, output, read, write) = (sql::figure(r, 2), sql::figure(r, 3), sql::figure(r, 4), sql::figure(r, 5));
         let weight = weigh(Tokens { input: (prompt - read - write).max(0.0), output, cache_write: write, cache_read: read });
         let mark = authors.at(&session, ts);
-        calls.push(authors.call(ts, weight, &session, mark, mark.and_then(|m| m.person.clone())));
+        let person = mark.as_ref().and_then(|m| m.person.clone());
+        groups.push(Group { person, chat: authors.root_of(&session), mark, label: None, calls: Calls::One(ts, weight) });
     }
 
     // Claude Code subagents: the calls live in their transcript.
@@ -263,14 +352,13 @@ fn collect(db: &Connection, home: &Path, cache: &transcripts::Cache, since: i64,
         born_of.push((s, born));
     }
     let paths: Vec<&Path> = files.iter().map(PathBuf::as_path).collect();
-    for ((s, born), read) in born_of.into_iter().zip(cache.read_all(&paths)) {
-        let mark = authors.at(&s.parent, Some(born));
-        for c in read.iter() {
-            if c.ts <= since || c.ts > until {
-                continue;
-            }
-            calls.push(authors.call(Some(c.ts), weigh(c.tokens), &s.parent, mark, mark.and_then(|m| m.person.clone())));
+    for ((s, born), read) in born_of.into_iter().zip(kept.transcripts.read_all(&paths)) {
+        if read.is_empty() {
+            continue;
         }
+        let mark = authors.at(&s.parent, Some(born));
+        let person = mark.as_ref().and_then(|m| m.person.clone());
+        groups.push(Group { person, chat: authors.root_of(&s.parent), mark, label: None, calls: Calls::Transcript(read) });
     }
 
     // Registry rows: calls outside the engine.
@@ -289,14 +377,17 @@ fn collect(db: &Connection, home: &Path, cache: &transcripts::Cache, since: i64,
         let input = if purpose.as_deref() == Some("subagent") { (input - read - write).max(0.0) } else { input };
         let weight = weigh(Tokens { input, output, cache_write: write, cache_read: read });
         let mark = if person.as_deref().is_some_and(|p| !p.is_empty()) { None } else { authors.at(&session, ts) };
-        let mut call = authors.call(ts, weight, &session, mark, person.or_else(|| mark.and_then(|m| m.person.clone())));
-        if call.request.is_empty() {
-            let label = sql::text(r, 4).map(|l| js::trim(&l).to_string()).filter(|l| !l.is_empty());
-            call.request = label.or(purpose).unwrap_or_default();
-        }
-        calls.push(call);
+        let person = match person {
+            Some(id) => Some(kept.messages.person(id)),
+            None => mark.as_ref().and_then(|m| m.person.clone()),
+        };
+        let label = match mark.as_ref().is_some_and(|m| !m.text.is_empty()) {
+            true => None,
+            false => sql::text(r, 4).map(|l| js::trim(&l).to_string()).filter(|l| !l.is_empty()).or(purpose),
+        };
+        groups.push(Group { person, chat: authors.root_of(&session), mark, label, calls: Calls::One(ts, weight) });
     }
-    Ok(calls)
+    Ok(groups)
 }
 
 /// Sums by hour, in the order the hours first appear (the order of a `Map`).
@@ -349,31 +440,38 @@ fn points_per_hour(history: &str, since: i64, until: i64) -> Hours {
     out
 }
 
-/// `days` already clamped; `history` is the quota history file, `home` where the transcripts are.
-pub fn compute(db: &Connection, home: &Path, history: &Path, cache: &transcripts::Cache, days: f64, now: i64) -> rusqlite::Result<Computed> {
-    let since = now - (days * 24.0 * HOUR_MS as f64) as i64;
-    let mut calls = collect(db, home, cache, since, now)?;
-    let history = std::fs::read(history).ok().map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
-    let (mut total_points, mut attributed_points) = (None, None);
-    if let Some(history) = &history {
-        let points = points_per_hour(history, since, now);
-        let hour = |c: &Call| c.ts.map(|t| t.div_euclid(HOUR_MS));
-        let mut weights = Hours::default();
-        for c in &calls {
-            if let Some(h) = hour(c) {
-                weights.add(h, c.weight);
-            }
-        }
-        for c in &mut calls {
-            if let Some(h) = hour(c) {
-                let total = weights.get(h);
-                c.points = if total > 0.0 { points.get(h) * c.weight / total } else { 0.0 };
-            }
-        }
-        total_points = Some(points.list.iter().fold(0.0, |a, (_, x)| a + x));
-        attributed_points = Some(calls.iter().fold(0.0, |a, c| a + c.points));
+/// What stays from one count to the next.
+#[derive(Default)]
+pub struct Kept {
+    messages: Messages,
+    transcripts: transcripts::Cache,
+}
+
+impl Kept {
+    /// The authors of the messages may have changed.
+    pub fn forget_authors(&mut self) {
+        self.messages = Messages::default();
     }
-    Ok(Computed { calls, days, since: iso_time(since), until: iso_time(now), history: history.is_some(), total_points, attributed_points })
+}
+
+/// `days` already clamped; `history` is the quota history file, `home` where the transcripts are.
+pub fn compute(db: &Connection, home: &Path, history: &Path, kept: &mut Kept, days: f64, now: i64) -> rusqlite::Result<Computed> {
+    let since = now - (days * 24.0 * HOUR_MS as f64) as i64;
+    let groups = collect(db, home, kept, since, now)?;
+    let mut computed = Computed { groups, window: (since, now), days, quota: None, total_points: None, attributed_points: None };
+    if let Ok(history) = std::fs::read(history) {
+        let points = points_per_hour(&String::from_utf8_lossy(&history), since, now);
+        let mut weights = Hours::default();
+        for (ts, weight, _) in computed.groups.iter().flat_map(|g| computed.calls(g)) {
+            if let Some(ts) = ts {
+                weights.add(ts.div_euclid(HOUR_MS), weight);
+            }
+        }
+        computed.total_points = Some(points.list.iter().fold(0.0, |a, (_, x)| a + x));
+        computed.quota = Some(Quota { points, weights });
+        computed.attributed_points = Some(computed.groups.iter().flat_map(|g| computed.calls(g)).fold(0.0, |a, (_, _, points)| a + points));
+    }
+    Ok(computed)
 }
 
 fn pairs(db: &Connection, query: &str) -> rusqlite::Result<HashMap<String, Option<String>>> {
@@ -405,24 +503,25 @@ pub fn people(c: &Computed, db: &Connection) -> rusqlite::Result<serde_json::Map
     let mergeable = channel_only(db)?;
     let mut groups: Vec<(Option<&str>, f64, f64)> = Vec::new();
     let mut at: HashMap<Option<&str>, usize> = HashMap::new();
-    for call in &c.calls {
-        let person = call.person.as_deref();
+    let mut total_weight = 0.0;
+    for (person, (_, weight, points)) in c.groups.iter().flat_map(|g| c.calls(g).map(|call| (g.person.as_deref(), call))) {
         let i = *at.entry(person).or_insert_with(|| {
             groups.push((person, 0.0, 0.0));
             groups.len() - 1
         });
-        groups[i].1 += call.weight;
-        groups[i].2 += call.points;
+        groups[i].1 += weight;
+        groups[i].2 += points;
+        total_weight += weight;
     }
-    let total_weight = c.calls.iter().fold(0.0, |a, x| a + x.weight);
+    let history = c.quota.is_some();
     let total_points = c.attributed_points.unwrap_or(0.0);
     // Ordered on the full values, then the rounded weight.
-    let key = |g: &(Option<&str>, f64, f64)| if c.history { g.2 } else { g.1 };
+    let key = |g: &(Option<&str>, f64, f64)| if history { g.2 } else { g.1 };
     groups.sort_by(|a, b| key(b).total_cmp(&key(a)).then_with(|| js::round(b.1).total_cmp(&js::round(a.1))));
     let rows: Vec<Value> = groups
         .iter()
         .map(|&(person, weight, points)| {
-            let share = if c.history && total_points > 0.0 {
+            let share = if history && total_points > 0.0 {
                 100.0 * points / total_points
             } else if total_weight > 0.0 {
                 100.0 * weight / total_weight
@@ -433,7 +532,7 @@ pub fn people(c: &Computed, db: &Connection) -> rusqlite::Result<serde_json::Map
                 "personId": person,
                 "name": name_of(&names, person),
                 "weighted": js::num(js::round(weight)),
-                "accountPct": if c.history { js::num(round1(points)) } else { Value::Null },
+                "accountPct": if history { js::num(round1(points)) } else { Value::Null },
                 "sharePct": js::num(round1(share)),
                 "canMerge": person.is_some_and(|p| mergeable.contains(p)),
             })
@@ -460,19 +559,20 @@ pub fn person(c: &Computed, db: &Connection, who: Option<&str>) -> rusqlite::Res
     let chats = pairs(db, "SELECT session_key, name FROM topics")?;
     let mut groups: Vec<Asked<'_>> = Vec::new();
     let mut at: HashMap<(&str, &str), usize> = HashMap::new();
-    for call in c.calls.iter().filter(|x| x.person.as_deref() == who) {
-        let key = (call.chat.as_str(), call.request_id.as_deref().unwrap_or(&call.request));
+    let of_person = c.groups.iter().filter(|g| g.person.as_deref() == who);
+    for (asked, (ts, weight, points)) in of_person.flat_map(|g| c.calls(g).map(move |call| (g, call))) {
+        let key = (&*asked.chat, asked.request_id().unwrap_or(asked.request()));
         let i = *at.entry(key).or_insert_with(|| {
-            groups.push(Asked { chat: &call.chat, request_id: call.request_id.as_deref(), request: &call.request, calls: 0, weighted: 0.0, points: 0.0, first: call.ts });
+            groups.push(Asked { chat: &asked.chat, request_id: asked.request_id(), request: asked.request(), calls: 0, weighted: 0.0, points: 0.0, first: ts });
             groups.len() - 1
         });
         let g = &mut groups[i];
         g.calls += 1;
-        g.weighted += call.weight;
-        g.first = g.first.zip(call.ts).map(|(a, b)| a.min(b));
-        g.points += call.points;
+        g.weighted += weight;
+        g.first = g.first.zip(ts).map(|(a, b)| a.min(b));
+        g.points += points;
     }
-    let percent = |g: &Asked<'_>| if c.history { round1(g.points) } else { 0.0 };
+    let percent = |g: &Asked<'_>| if c.quota.is_some() { round1(g.points) } else { 0.0 };
     groups.sort_by(|a, b| percent(b).total_cmp(&percent(a)).then_with(|| js::round(b.weighted).total_cmp(&js::round(a.weighted))));
     let requests: Vec<Value> = groups
         .iter()
@@ -485,7 +585,7 @@ pub fn person(c: &Computed, db: &Connection, who: Option<&str>) -> rusqlite::Res
                 "at": g.first.map(iso_time),
                 "calls": g.calls,
                 "weighted": js::num(js::round(g.weighted)),
-                "accountPct": if c.history { js::num(percent(g)) } else { Value::Null },
+                "accountPct": if c.quota.is_some() { js::num(percent(g)) } else { Value::Null },
             })
         })
         .collect();
@@ -522,6 +622,37 @@ mod tests {
         let mut statement = db.prepare(&format!("EXPLAIN QUERY PLAN {NATIVE_ROWS}")).unwrap();
         let plan: Vec<String> = statement.query_map(["a", "b"], |r| r.get(3)).unwrap().map(Result::unwrap).collect();
         assert!(plan.iter().any(|l| l.contains("COVERING INDEX idx_messages_spend (session_key=? AND timestamp>?")), "{plan:#?}");
+    }
+
+    /// A message already read is not opened again; one added or removed is seen.
+    #[test]
+    fn the_messages_already_read_are_kept_by_row() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE messages (id TEXT PRIMARY KEY, session_key TEXT, role TEXT, content TEXT, timestamp TEXT, blocks TEXT, author_person_id TEXT)").unwrap();
+        const NOW: i64 = 1_800_000_000_000;
+        let say = |id: &str, role: &str, ago: i64, blocks: Option<&str>| {
+            db.execute("INSERT INTO messages VALUES (?1, 's', ?2, 'ask ' || ?1, ?3, ?4, 'ada')", (id, role, iso_time(NOW - ago), blocks)).unwrap();
+        };
+        let mut messages = Messages::default();
+        let mut read = |forget: bool| -> Vec<String> {
+            if forget {
+                messages = Messages::default();
+            }
+            let lines = messages.lines(&db, 0, NOW).unwrap();
+            lines.get("s").into_iter().flatten().map(|m| format!("{} {}", m.person.as_deref().unwrap_or("-"), m.text)).collect()
+        };
+        say("a", "user", 5 * HOUR_MS, None);
+        say("x", "assistant", 4 * HOUR_MS, None);
+        say("job", "user", 4 * HOUR_MS, Some(r#"[{"kind":"scheduled-job"}]"#));
+        say("notice", "user", 3 * HOUR_MS, Some(r#"[{"kind":"dispatched-envelope"}]"#));
+        say("b", "user", 1_000, None);
+        assert_eq!(read(false), ["ada ask a", "ada ask b"]);
+        db.execute_batch("UPDATE messages SET author_person_id = 'bob'").unwrap();
+        say("late", "user", 2 * HOUR_MS, None);
+        assert_eq!(read(false), ["ada ask a", "ada ask late", "bob ask b"], "only the settled rows are kept");
+        db.execute_batch("DELETE FROM messages WHERE id = 'a'").unwrap();
+        assert_eq!(read(false), ["ada ask notice", "ada ask late", "bob ask b"], "a notice opens the line once nobody spoke before it");
+        assert_eq!(read(true), ["bob ask notice", "ada ask late", "bob ask b"]);
     }
 
     #[test]

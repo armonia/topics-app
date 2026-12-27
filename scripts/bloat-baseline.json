@@ -576,7 +576,7 @@
 
     "native/server-shared/src/shared/types.rs": 2142,
 
-    "native/server-subagents/src/routes.rs": 897,
+    "native/server-subagents/src/routes.rs": 1064,
 
     "native/server-system-around/parity_housekeeping.test.ts": 1337,
 
@@ -675,7 +675,7 @@
 
     "server/lib/claude-session-tracker.ts": 1199,
 
-    "server/lib/native-subagents.ts": 1128,
+    "server/lib/native-subagents.ts": 1203,
 
     "server/lib/ripresa-boot.test.ts": 937,
 
@@ -943,13 +943,17 @@
   },
 
   "exceptions": {
-    "native/server-metering/parity_money.test.ts": {
-      "why": "2026-12-26: grown by porting main's cloud rows into the Rust server before the switch-on (change server-on-rust); splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
+    "server/lib/native-subagents.ts": {
+      "why": "2026-12-27: the brake on re-read images and the parallel sub-agents on nodes, reviewed apart, take it one line past its ceiling once they are together. Splitting it is its own change.",
+      "expires": "2027-01-15"
     },
     "desktop-tauri/src-tauri/src/browser_panes.rs": {
       "why": "2026-12-27: grown past its ceiling on main by pull requests already merged, when the ceiling still followed main (#5750 stopped that); every merge group was red on it. Splitting it is its own change.",
       "expires": "2027-01-15"
+    },
+    "native/server-metering/parity_money.test.ts": {
+      "why": "2026-12-26: grown by porting main's cloud rows into the Rust server before the switch-on (change server-on-rust); splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
     },
     "client/src/lib/i18n-en.ts": {
       "why": "2026-12-27: grown past its ceiling on main by pull requests already merged, when the ceiling still followed main (#5750 stopped that); every merge group was red on it. Splitting it is its own change.",

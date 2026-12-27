@@ -675,7 +675,8 @@ impl NativeProvider {
             handler.event("onError", vec![error.into()]);
             return true;
         }
-        let session = self.session_for(session_key, options.message_rows);
+        // The history of a long chat is read and measured whole.
+        let session = topics_server_core::off_the_loop(|| self.session_for(session_key, options.message_rows));
         let adopted = self.adopt_stray_turn(session_key, &session).await;
         if let Adopted::Stopped(cause) = adopted {
             handler.event("onAborted", vec![json!({ "turnEnd": cancelled(cause) })]);
