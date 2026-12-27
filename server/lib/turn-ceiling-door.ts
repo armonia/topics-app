@@ -9,12 +9,16 @@
  * minutes is cut by the server. Its copy is the one here, written to disk, so a
  * restart does not lose it.
  */
+import type { DeclaredSender } from "./message-route";
+import { hasServerFields } from "./user-row-marks";
 import { sharedTurnCeiling, type TurnCeiling } from "../services/turn-ceiling";
 
 export interface HeldTurn {
   id: string; sessionKey: string; payload: string;
   /** The server built the request: its marks (a goal nudge) are taken again when it is sent. */
   internal?: true;
+  /** Who sent it, proven when it arrived: the credential is not in the payload. */
+  sender?: DeclaredSender;
 }
 
 /** Requests of the server whose sender keeps no copy: parked on disk like an outside one. */
@@ -27,7 +31,7 @@ export interface HeldTurnStore {
   all(): HeldTurn[];
 }
 
-type SendHeld = (sessionKey: string, payload: string, internal: boolean) => Promise<void>;
+type SendHeld = (sessionKey: string, payload: string, sender: DeclaredSender | undefined, internal: boolean) => Promise<void>;
 
 const waiting = new Set<string>();
 let store: HeldTurnStore | null = null;
@@ -44,7 +48,7 @@ function park(ceiling: TurnCeiling, turn: HeldTurn, send: SendHeld): void {
     .then(() => {
       // Out before the send: a send the route parks again takes the entry back.
       waiting.delete(turn.id);
-      return send(turn.sessionKey, turn.payload, turn.internal === true);
+      return send(turn.sessionKey, turn.payload, turn.sender, turn.internal === true);
     })
     .then(() => { if (!waiting.has(turn.id)) store?.delete(turn.id); })
     .catch((err) => {
@@ -64,6 +68,7 @@ export async function holdAtCeiling(input: {
   key: string;
   /** The request body to send again. */
   payload: string;
+  sender?: DeclaredSender;
   send: SendHeld;
 }): Promise<boolean> {
   const { ceiling, sessionKey, internal } = input;
@@ -72,7 +77,7 @@ export async function holdAtCeiling(input: {
     await ceiling.admit(sessionKey);
     return false;
   }
-  const turn = { id: `${sessionKey}\u0000${input.key}`, sessionKey, payload: input.payload, ...(internal ? { internal } : {}) };
+  const turn = { id: `${sessionKey}\u0000${input.key}`, sessionKey, payload: input.payload, ...(internal ? { internal } : {}), ...(input.sender ? { sender: input.sender } : {}) };
   store?.put(turn);
   park(ceiling, turn, input.send);
   return true;
@@ -83,10 +88,12 @@ export function restoreHeldTurns(): void {
   const ceiling = sharedTurnCeiling();
   const send = sender;
   if (!send) return;
-  for (const turn of store?.all() ?? []) {
+  for (const saved of store?.all() ?? []) {
+    // Rows written before `internal` was kept: the server's own fields say it.
+    const turn: HeldTurn = hasServerFields(JSON.parse(saved.payload)) ? { ...saved, internal: true } : saved;
     if (ceiling) { park(ceiling, turn, send); continue; }
     // The ceiling was turned off since they were parked: nothing to wait for.
-    void send(turn.sessionKey, turn.payload, turn.internal === true)
+    void send(turn.sessionKey, turn.payload, turn.sender, turn.internal === true)
       .then(() => store?.delete(turn.id))
       .catch((err) => console.warn(`[turn-ceiling] the held turn of ${turn.sessionKey} did not start:`, err));
   }
