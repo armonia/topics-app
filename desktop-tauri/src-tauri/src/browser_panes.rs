@@ -3,6 +3,7 @@
 //! Moved out of lib.rs verbatim; the pane engine arms keep their cfg gates.
 
 use super::*;
+use crate::browser_profile::*;
 
 /// L'ULTIMA URL che abbiamo chiesto noi a ogni pane browser (label → url).
 ///
@@ -4316,7 +4317,23 @@ pub(crate) fn cookies_set_blocking(wv: &tauri::Webview, cookies: Vec<CookieJson>
     Ok(format!("{{\"set\":{set},\"skipped\":{skipped}}}"))
 }
 
-/// Dump the pane's cookie jar as storageState-cookie JSON (stringified
+/// Every cookie of the store a pane is on. Stays inside the shell: what leaves it
+/// is `browser_pane_get_cookies`.
+fn pane_jar(app: &tauri::AppHandle, label: &str) -> Result<Vec<CookieJson>, String> {
+    use tauri::Manager;
+    let wv = app
+        .get_webview(label)
+        .ok_or_else(|| "no such browser pane".to_string())?;
+    #[cfg(target_os = "macos")]
+    let raw = cookies_get_blocking(&wv)?;
+    #[cfg(target_os = "windows")]
+    let raw = crate::browser_win::cookies_get_blocking(&wv)?;
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    let raw = crate::browser_linux::cookies_get_blocking(&wv)?;
+    serde_json::from_str(&raw).map_err(|e| e.to_string())
+}
+
+/// The cookies OF THE OPEN SITE, as storageState-cookie JSON (stringified
 /// `[{name,value,domain,path,expires,httpOnly,secure,sameSite}, …]`) — feeds
 /// save_state / import_chrome dry-run diffs for the native pane. Async +
 /// spawn_blocking for the SAME reason as browser_eval_js (main-thread
@@ -4326,22 +4343,10 @@ pub(crate) fn cookies_set_blocking(wv: &tauri::Webview, cookies: Vec<CookieJson>
 pub(crate) async fn browser_pane_get_cookies(app: tauri::AppHandle, id: String) -> Result<String, String> {
     let label = browser_label(&id);
     tauri::async_runtime::spawn_blocking(move || {
-        use tauri::Manager;
-        let wv = app
-            .get_webview(&label)
-            .ok_or_else(|| "no such browser pane".to_string())?;
-        #[cfg(target_os = "macos")]
-        {
-            return cookies_get_blocking(&wv);
-        }
-        #[cfg(target_os = "windows")]
-        {
-            return crate::browser_win::cookies_get_blocking(&wv);
-        }
-        #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
-        {
-            return crate::browser_linux::cookies_get_blocking(&wv);
-        }
+        let site = last_pane_url(&label).and_then(|url| site_of_url(&url));
+        let mut jar = pane_jar(&app, &label)?;
+        jar.retain(|c| belongs_to(c.domain.as_deref(), site.as_deref()));
+        serde_json::to_string(&jar).map_err(|e| e.to_string())
     })
     .await
     .map_err(|e| e.to_string())?
