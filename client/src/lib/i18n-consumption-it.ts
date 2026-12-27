@@ -32,7 +32,7 @@ const CONSUMPTION_IT: Dict = {
   'consumption.stop': 'Ferma',
   'consumption.stopTitle': 'Ferma {title}',
   'consumption.stopAskCard': 'Fermare «{title}»? Il turno si interrompe e la card torna in Backlog.',
-  'consumption.stopAskChat': 'Fermare «{title}»? Il turno in corso si interrompe, la chat resta.',
+  'consumption.stopAskChat': 'Fermare «{title}»? Si interrompe il turno in corso, suo e dei suoi sotto-agenti. La chat resta.',
   'consumption.stopCancel': 'Annulla',
   'consumption.stopFailed': 'Non si è fermata: {why}',
   'consumption.procsCount': '{name} ×{n}',
