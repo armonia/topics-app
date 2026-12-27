@@ -568,6 +568,7 @@ const IT: Dict = {
   'pair.screenOpen': 'Apri lo schermo',
   'pair.requestsAccess': '{name} chiede accesso',
   'pair.deny': 'Nega',
+  'pair.approveFailed': 'Autorizzazione non riuscita: il dispositivo non è associato. Riprova, o usa il nuovo codice che compare lì.',
   'pair.choosePerson': 'Scegli una persona esistente',
   'pair.createPerson': 'Crea una nuova persona',
   'pair.chooseExisting': 'Scegli una persona esistente',
