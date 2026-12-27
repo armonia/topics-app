@@ -5,7 +5,7 @@
  * The server of the suite runs with the heat off, so the frames are written
  * into the socket. Screenshots go to `HEAT_SHOTS` (default: test-results/).
  *
- * @covers TURN-CEILING-05
+ * @covers TURN-CEILING-05, LAYOUT-49
  */
 import { mkdirSync, rmSync, writeFileSync } from "fs";
 import { join } from "path";

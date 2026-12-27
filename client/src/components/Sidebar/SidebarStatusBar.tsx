@@ -113,6 +113,7 @@ export function MobileTransportBand({ keyboardVisible, drawerOpen }: {
           <SystemNoticeBar floating />
         </div>
       )}
+      {!keyboardVisible && <BackgroundPagesChip row="pt-1.5" padLeft={`max(var(--sal), ${MOBILE_BAR_STEP}px)`} padRight={`max(var(--sar), ${MOBILE_BAR_STEP}px)`} floating />}
       {/* Unsent messages of chats not on screen. Here and not over the grid:
           the phone's home screen is the drawer, which covers the grid, and
           this band is the one place that stays visible above the bottom bar

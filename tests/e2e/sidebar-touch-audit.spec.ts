@@ -455,7 +455,7 @@ test.describe("Sidebar col dito — audit misurato", () => {
    * STESSA altezza e lo STESSO bordo sinistro: il ritmo verticale non salta a
    * ogni cambio di tipo, e la colonna del testo è una.
    */
-  test("SIDEBAR-CHROME-02: tutte le righe hanno la stessa altezza (44) e lo stesso bordo sinistro", async ({ page }) => {
+  test("SIDEBAR-CHROME-02: le righe hanno due altezze sole (44, e 48 con due testi) e lo stesso bordo sinistro", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "SIDETOUCH-01" });
     await openSidebarOnPhone(page);
     const rows = page.locator(`${SIDEBAR} [role="treeitem"]`);
@@ -474,9 +474,9 @@ test.describe("Sidebar col dito — audit misurato", () => {
 
     // The nav tiles (Automations, Agents, Board) stack glyph, name and status
     // line on purpose (card 76c69af7), so they are taller than a row: they only
-    // have to stay at or above the 44 px tap target. Every other row is 44.
+    // have to stay at or above the 44 px tap target. Every other row is 44, 48 for a chat (LAYOUT-47).
     const heights = [...new Set(geom.filter((g) => !g.inNav).map((g) => g.h))];
-    expect(heights, `altezze diverse fra le righe: ${JSON.stringify(geom)}`).toEqual([44]);
+    expect(heights, `altezze diverse fra le righe: ${JSON.stringify(geom)}`).toEqual(heights.filter((h) => h === 44 || h === 48));
     const tileHeights = geom.filter((g) => g.inNav).map((g) => g.h);
     for (const h of tileHeights) expect(h, `tessera sotto il tap target: ${JSON.stringify(geom)}`).toBeGreaterThanOrEqual(44);
 

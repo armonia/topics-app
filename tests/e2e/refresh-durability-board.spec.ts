@@ -265,8 +265,8 @@ test.describe("Durabilita' al ricaricamento: board, drawer, colonna, editor", ()
     const manDesc = drawer.getByRole("button", { name: /^Descrizione$/ });
     const manSub = drawer.getByRole("button", { name: /^Sottotask/ });
     // Sections inside the optional details retain their own collapse state.
-    await expect(manDesc.locator("svg.lucide-chevron-down")).toHaveCount(1);
-    await expect(manSub.locator("svg.lucide-chevron-down")).toHaveCount(1);
+    await expect(manDesc).toHaveAttribute("aria-expanded", "true");
+    await expect(manSub).toHaveAttribute("aria-expanded", "true");
 
     await manDesc.click();
     await manSub.click();
@@ -294,8 +294,8 @@ test.describe("Durabilita' al ricaricamento: board, drawer, colonna, editor", ()
       drawer.getByTestId("task-desc-summary"),
       "la descrizione si e' riaperta da sola: la scelta di chiuderla non e' sopravvissuta",
     ).toBeVisible();
-    await expect(drawer.getByRole("button", { name: /^Descrizione$/ }).locator("svg.lucide-chevron-right")).toHaveCount(1);
-    await expect(drawer.getByRole("button", { name: /^Sottotask/ }).locator("svg.lucide-chevron-right")).toHaveCount(1);
+    await expect(drawer.getByRole("button", { name: /^Descrizione$/ })).toHaveAttribute("aria-expanded", "false");
+    await expect(drawer.getByRole("button", { name: /^Sottotask/ })).toHaveAttribute("aria-expanded", "false");
     await expect(drawer.getByTestId("task-brief-scroll").getByTestId("media-image")).toHaveCount(0);
   });
 
