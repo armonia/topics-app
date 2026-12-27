@@ -32,7 +32,7 @@ export function CellHeaderCommands({
   const zoomable = !!onToggleZoom && (!!isZoomed || !!canZoom);
   if (!zoomable && !onReattach) return null;
   return (
-    <div className={`title-piece flex items-center rounded-lg ${TAB_GAP_CLASS} app-no-drag`} {...NO_DRAG_REGION} data-testid="cell-header-commands">
+    <div className={`flex items-center ${TAB_GAP_CLASS} app-no-drag`} {...NO_DRAG_REGION} data-testid="cell-header-commands">
       {zoomable && (
         <button
           type="button"
