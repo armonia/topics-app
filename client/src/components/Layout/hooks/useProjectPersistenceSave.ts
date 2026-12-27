@@ -25,6 +25,7 @@ import {
   selectNonChatPanesToPersist,
   rememberSessionOnlyPanes,
 } from './projectPersistence';
+import { reportProjectOpenFiles } from '@/state/projectOpenFiles';
 import { getBrowserContextFromPaneId, recordBrowserOrigin } from '../../../state/pane/adapters';
 
 export interface UseProjectPersistenceSaveArgs {
@@ -116,4 +117,7 @@ export function useProjectPersistenceSave(
   useLayoutEffect(() => {
     onOpenPanesChange?.(panes.map(p => p.id));
   }, [panes, onOpenPanesChange]);
+
+  // The project's tab says how many files are open in here (LAYOUT-TABS-02).
+  useEffect(() => { reportProjectOpenFiles(projectPath, panes); }, [projectPath, panes]);
 }

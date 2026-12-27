@@ -1,0 +1,68 @@
+/**
+ * How wide each tab wants to be for its name to be whole (LAYOUT-TABS-01),
+ * read from the DOM: the text's own width, which a truncated label still knows,
+ * plus everything else the tab draws around it. Nothing here depends on the
+ * pointer or on which tab is in front, so neither can move a width.
+ */
+import { useCallback, useEffect, useLayoutEffect, useState, type RefObject } from 'react';
+
+const NAME_TAB_MIN_PX = 96;
+const NAME_TAB_MAX_PX = 320;
+/** The gap before the project numbers, in a full tab. */
+const FULL_GAP_PX = 8;
+
+interface Measure { textPx: number; chromePx: number }
+
+function textWidth(label: HTMLElement): number {
+  const range = document.createRange();
+  range.selectNodeContents(label);
+  // jsdom has no layout, and no rect on a range.
+  return range.getBoundingClientRect?.().width ?? 0;
+}
+
+/**
+ * Returns the width of a tab for its name, or `fallback` before it was ever
+ * measured. `floor` is the least a type of tab takes, whatever its name.
+ */
+export function useTabNameWidths(stripRef: RefObject<HTMLElement | null>, enabled: boolean) {
+  const [measures, setMeasures] = useState<ReadonlyMap<string, Measure>>(() => new Map());
+  const [, setFontsReady] = useState(false);
+
+  useEffect(() => {
+    void document.fonts?.ready.then(() => setFontsReady(true));
+  }, []);
+
+  // After every commit: a name can change without anything here knowing it. The
+  // measure is set only when it moved, so the next commit finds it equal.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    const strip = stripRef.current;
+    if (!enabled || !strip) return;
+    const next = new Map(measures);
+    let changed = false;
+    for (const tab of strip.querySelectorAll<HTMLElement>('[role="tab"][data-pane-id]')) {
+      const label = tab.querySelector<HTMLElement>('[data-testid="pane-tab-label"]');
+      if (!label || label.clientWidth <= 0) continue;
+      const textPx = Math.ceil(textWidth(label));
+      if (textPx <= 0) continue;
+      const paneId = tab.dataset.paneId!;
+      const was = next.get(paneId);
+      // A squeezed tab has tighter padding: its chrome is read only when full.
+      const numbers = tab.querySelector<HTMLElement>('[data-testid="tab-project-numbers"]');
+      const chromePx = tab.dataset.tabDensity === 'full'
+        ? tab.offsetWidth - label.clientWidth - (numbers ? numbers.offsetWidth + FULL_GAP_PX : 0)
+        : was?.chromePx ?? 72;
+      if (was && Math.abs(was.textPx - textPx) <= 1 && Math.abs(was.chromePx - chromePx) <= 1) continue;
+      next.set(paneId, { textPx, chromePx });
+      changed = true;
+    }
+    if (changed) setMeasures(next);
+  });
+
+  return useCallback((paneId: string, fallback: number, floor = NAME_TAB_MIN_PX): number => {
+    const measure = enabled ? measures.get(paneId) : undefined;
+    if (!measure) return fallback;
+    // One px of slack: a fraction short and the last letter turns into an ellipsis.
+    return Math.min(NAME_TAB_MAX_PX, Math.max(floor, measure.textPx + measure.chromePx + 1));
+  }, [measures, enabled]);
+}
