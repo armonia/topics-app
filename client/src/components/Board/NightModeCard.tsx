@@ -26,6 +26,7 @@ import { boardApi } from '../../lib/board';
 // Il testo sta in un modulo suo: e' la parte pura, e tenerla qui spegneva il
 // fast refresh di tutta la card.
 import { describeNight, formatCountdown, type NightStatus } from './nightModeText';
+import { FIELD_FILL } from '../../ui/primitives/Field';
 
 interface Props {
   projectId: string;
@@ -138,7 +139,7 @@ export function NightModeCard({ projectId, enabled, until, onChange, fetchStatus
               type="time"
               value={until}
               onChange={(e) => onChange({ nightModeUntil: e.target.value })}
-              className="rounded bg-black/5 dark:bg-white/5 px-1.5 py-0.5 text-mini text-app-text"
+              className={`px-1.5 py-0.5 text-mini ${FIELD_FILL}`}
               data-testid="night-mode-until"
             />
           </div>
