@@ -217,8 +217,8 @@ test.describe("sidebar: the air left of a label", () => {
     // empty gutter. On the desktop its box sits 4px inside that card, and the
     // name does not move. Deeper levels still pay SIDEBAR_INDENT_STEP each.
     expect(
-      Math.abs(nameStep),
-      `the name of the chat in the project's card is stepped ${nameStep}px from a top-level chat's. ` + situation,
+      Math.abs(nameStep - 16),
+      `the name of the chat in the project's card is stepped ${nameStep}px from a top-level chat's, not the 16 of its project's arrow. ` + situation,
     ).toBeLessThanOrEqual(1);
     expect(
       Math.abs(step - 4),
