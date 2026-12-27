@@ -42,6 +42,8 @@ pub mod restart;
 mod review;
 mod review_ci;
 pub(crate) mod shared;
+#[cfg(all(test, unix))]
+mod anchored_tests;
 #[cfg(test)]
 mod switch_on_tests;
 pub(crate) mod system_around;
