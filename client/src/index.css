@@ -2545,6 +2545,10 @@ input[type="range"]::-webkit-slider-thumb {
   .project-rows .row-card > .row-actions { right: -2px; }
 }
 
+/* The arrow of a native fold (`FoldArrow` with no `open`): its own `<details>`, never one around it. */
+[data-fold-arrow="details"] { transition: rotate 150ms ease; }
+details[open] > summary [data-fold-arrow="details"] { rotate: 90deg; }
+
 /* ── A ROW'S COUNTS AND ITS END (`RowCounts`, `RowEnd`, `StateSign`) ─────────
  *
  * One axis: everything after the name is centred on the row, whether it has one

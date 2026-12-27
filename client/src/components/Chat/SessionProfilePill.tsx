@@ -17,6 +17,7 @@
  * The panel is the shared `ModelSelector` (its `Menu`, its levels, its lazy
  * chunk): the other three sections are its footer, not a second popover.
  */
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ChevronDown, Route, Zap } from 'lucide-react';
 import { useT } from '../../hooks/useT';
@@ -307,9 +308,9 @@ export function SessionProfilePill({
           testId="session-profile-more"
           expanded={profileShown}
           onClick={() => setProfileOpen(!profileShown)}
-          trailing={<ChevronDown className={`h-3 w-3 shrink-0 transition-transform ${profileShown ? 'rotate-180' : ''}`} aria-hidden="true" />}
           className="!h-8 w-full shrink-0 justify-between !rounded-none border-t border-app-border px-3 coarse:!h-11"
         >
+          <FoldArrow open={profileShown} className="text-app-text-muted" />
           <span className="min-w-0 flex-1 truncate text-left"><span className="font-semibold text-app-text">{tr('chat.profile.more')}</span>{' · '}{summary}</span>
         </Button>
       )}
