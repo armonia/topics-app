@@ -386,6 +386,9 @@ barra dei menu.
   definitivo; ciò che lo decide si legge dal dispositivo, mai dal server.
 - 23/12 «sto facendo un prompt lungo ma lo spazio che mi mostra per leggerlo è molto piccolo» → il campo
   di scrittura cresce col testo fino a circa metà del pannello prima di scorrere.
+- 23/12 i riavvii devono essere senza perdite, anche per ciò che si sta scrivendo → ogni campo di testo
+  libero tiene una bozza, che dopo un ricarico o un riavvio torna dov'era; si butta solo quando
+  l'invio o il salvataggio è confermato. Le eccezioni si dichiarano col motivo.
 - 23/12 «una nuova tab faccia fare qualsiasi cosa [...] autocomplete intelligente sul contesto,
   eventualmente se è in dubbio dando più opzioni per l'invio» → un solo campo per tutto; la tab diventa
   del tipo giusto dopo l'invio.
