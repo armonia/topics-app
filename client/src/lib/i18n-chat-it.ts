@@ -185,6 +185,11 @@ const CHAT_IT: Dict = {
   'chat.question.ended.cancelled': 'Domanda chiusa senza risposta: il turno è stato fermato.',
   'chat.question.ended.superseded': 'Domanda chiusa senza risposta: hai mandato un nuovo messaggio al suo posto.',
   'chat.question.ended.other': 'Domanda chiusa senza risposta.',
+  'chat.confirm.expired': 'Scaduta, non è partito niente',
+  'chat.confirm.notSent': 'Non è partito niente',
+  'chat.confirm.askAgain': 'Richiedila',
+  'chat.confirm.asked': 'Richiesta inviata',
+  'chat.confirm.askAgainMessage': 'La conferma di {call} è scaduta e non è partito niente. Richiedimela di nuovo, con gli stessi dati.',
   'chat.question.askerGone': 'Il turno che l\'ha chiesta si è fermato. La tua risposta gli arriverà come nuovo messaggio.',
   'chat.question.answerQueued': 'Risposta salvata. Arriva all\'agente come nuovo messaggio appena la chat è libera, prima di quello che scrivi dopo.',
   // The answer given to a question, as it stays in the thread (QuestionAnswer.tsx).
