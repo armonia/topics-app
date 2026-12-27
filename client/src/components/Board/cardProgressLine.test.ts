@@ -22,6 +22,7 @@ describe('cardProgressLine', () => {
 
   test('un tool senza input dice comunque cosa fa', () => {
     expect(cardProgressLine({ ...working, lastTool: { ...tool, input: null } })).toBe('Lancia un comando');
+    expect(cardProgressLine({ ...working, lastTool: { ...tool, input: 'cd x; echo…', reading: { key: 'push', what: 'topics/column' } } })).toBe('Pubblica il ramo topics/column');
   });
 
   test('senza tool in corso la riga è la PRIMA riga dell\'agente, mai il testo intero', () => {

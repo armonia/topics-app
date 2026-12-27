@@ -22,9 +22,13 @@ import { summarizeToolInput } from "../services/task-dispatcher";
 import { liveCommandsOf } from "./processes";
 import { liveCliChildren } from "./terminal";
 
-/** A tool as one line: `Bash: npm test`. */
+/** How much of a command the preview carries: the client reads it into words, and what counts in a chain is often far in. */
+const COMMAND_CHARS = 1_024;
+
+/** A tool as `Bash: npm test`: a command keeps its lines, the client reads them (`shared/shell-reading.ts`). */
 function toolLine(name: string, input: unknown): string {
-  const what = summarizeToolInput(name, input);
+  const { command } = (input ?? {}) as { command?: unknown };
+  const what = typeof command === "string" && command.trim() ? command.trim().slice(0, COMMAND_CHARS) : summarizeToolInput(name, input);
   return what ? `${name}: ${what}` : name;
 }
 
