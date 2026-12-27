@@ -190,6 +190,8 @@ try {
   check(!(await runOf(page).locator('[data-testid="command-run-output"]').innerText()).includes("ran:"), "and nothing ran");
 
   await press(page, "command-run-rerun");
+  // Off only once the question is up: the Run itself is signed too.
+  await question(page).waitFor({ timeout: 15_000 });
   await cdp.send("WebAuthn.setUserVerified", { authenticatorId, isUserVerified: false });
   await question(page).locator('[data-testid="command-run-confirm-sign"]').click();
   await question(page).locator('[data-testid="command-run-confirm-error"]', { hasText: "Non confermato" }).waitFor({ timeout: 15_000 });

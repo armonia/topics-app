@@ -38,6 +38,16 @@ pub(crate) fn system_keys(home: std::path::PathBuf) -> PersonKeys {
     PersonKeys::system(home, platform)
 }
 
+/// The stand-in of the root owned folder of macOS.
+#[cfg(all(unix, debug_assertions))]
+fn bench_keys(folder: std::path::PathBuf) -> PersonKeys {
+    use std::os::unix::fs::MetadataExt;
+    let owner = std::fs::metadata(&folder).map_or(0, |m| m.uid());
+    let mut keys = PersonKeys::new(folder.clone(), Some(folder.join("person-key.pub")), None);
+    keys.trusted_owner = owner;
+    keys
+}
+
 pub(crate) struct Person {
     pub app: Arc<App>,
     /// The device of the request's cookie, resolved before any read that needs it:
@@ -76,7 +86,12 @@ impl Person {
     }
 
     /// The installed store, or a reader of the same files: reading keeps no state.
+    /// A debug build also takes the root owned files of the tests (CHAT-RUN-06).
     pub fn keys(&self) -> Arc<PersonKeys> {
+        #[cfg(all(unix, debug_assertions))]
+        if let Some(folder) = std::env::var_os("TOPICS_ADMIN_BENCH_PASSKEYS") {
+            return Arc::new(bench_keys(folder.into()));
+        }
         self.app.services.find::<PersonKeys>().unwrap_or_else(|| Arc::new(system_keys(dirs::topics_home())))
     }
 

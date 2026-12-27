@@ -72,29 +72,15 @@ fn admin_challenge(nonce: &str, phone: &Phone) -> [u8; 32] {
 
 /// The passkeys of the person registered on the very origin the Run came from,
 /// none while root has not switched the phone on. A debug build also takes the
-/// files of the tests.
+/// files of the tests (`Person::keys`).
 #[cfg(unix)]
 fn passkeys_for(app: &Arc<App>, ctx: &Ctx, headers: &HeaderMap) -> Vec<Passkey> {
     let origin = headers.get("origin").and_then(|v| v.to_str().ok()).unwrap_or_default();
-    let mut keys = Person::new(app, ctx).keys();
-    if cfg!(debug_assertions) {
-        if let Some(folder) = std::env::var_os("TOPICS_ADMIN_BENCH_PASSKEYS").map(PathBuf::from) {
-            keys = Arc::new(bench_keys(&folder));
-        }
-    }
+    let keys = Person::new(app, ctx).keys();
     if !phone_run_is_on(&keys) {
         return Vec::new();
     }
     read_passkeys(&keys).into_iter().filter(|k| k.origin.as_deref() == Some(origin)).collect()
-}
-
-/// The stand-in of the root owned folder of macOS.
-#[cfg(unix)]
-fn bench_keys(folder: &std::path::Path) -> topics_server_system_around::security::person_key::PersonKeys {
-    use std::os::unix::fs::MetadataExt;
-    let mut keys = topics_server_system_around::security::person_key::PersonKeys::new(folder.to_path_buf(), Some(folder.join("person-key.pub")), None);
-    keys.trusted_owner = std::fs::metadata(folder).map_or(0, |m| m.uid());
-    keys
 }
 
 /// The runs that ask, or may ask, for administrator rights. Memory only.
@@ -220,12 +206,19 @@ pub(super) fn prepare(app: &Arc<App>, fleet: &Arc<Fleet>, ctx: &Ctx, headers: &H
         if !wants_admin(command) {
             return Ok(None);
         }
-        // Away from the computer, with a passkey to sign with: the confirmation
-        // itself is the signature, so the Run takes none.
+        // Away from the computer, with a passkey to sign with: no window, the
+        // phone signs the command after the Run.
         let asks_passkey = headers.get(CONFIRM_HEADER).is_some_and(|v| v == "passkey") && !from_this_computer(ctx);
         let passkeys = if asks_passkey { passkeys_for(app, ctx, headers) } else { Vec::new() };
         let phone = (!passkeys.is_empty()).then(|| Phone { cwd: cwd.to_string(), command: command.to_string(), passkeys });
-        if phone.is_none() && !person.for_own_setting("POST", target, headers, body) {
+        // The Run of a phone is signed too: the tunnel's door also listens on
+        // this computer, where any program can pass for a paired device and
+        // would keep the service waiting.
+        let allowed = match phone {
+            Some(_) => tokio::task::block_in_place(|| person.verified("POST", target, headers, body)),
+            None => person.for_own_setting("POST", target, headers, body),
+        };
+        if !allowed {
             return Err((403, Person::only_body("Running a command as administrator")));
         }
         let mut bytes = [0u8; 12];
