@@ -18,7 +18,10 @@ export function cases(target: Target, _repo: string): Case[] {
   const person: Headers = { origin: target.base, "x-topics-action-origin": "interface" };
   const deletion = () => `/api/topics/${kept.gone}/deletion`;
 
-  const chat = (key: string): Case => ({ name: `create ${key}`, method: "POST", path: "/api/topics", body: { name: `Chat ${key}` }, match: "shape", keep: keep(key, (b) => b.id) });
+  const chat = (key: string): Case => ({
+    name: `create ${key}`, method: "POST", path: "/api/topics", body: { name: `Chat ${key}` }, match: "shape",
+    keep: (b) => { keep(key, () => b.id)(b); keep(`${key}Session`, () => b.sessionKey)(b); },
+  });
   const attach = (key: string, file: string): Case => ({
     name: `upload ${file}`, method: "POST", path: "/api/upload", match: "value", keep: keep(key, (b) => b.path),
     form: () => {
@@ -70,7 +73,7 @@ export function cases(target: Target, _repo: string): Case[] {
     { name: "what the search finds of it", method: "POST", path: "/api/search", body: { query: "needle-of-the-deleted-chat" }, match: "value" },
     later({
       name: "a message sent late", method: "POST", path: () => "/api/chat", match: "value",
-      body: () => ({ sessionKey: `topic:${kept.gone}`, messages: [{ role: "user", content: "late" }] }),
+      body: () => ({ sessionKey: kept.goneSession, messages: [{ role: "user", content: "late" }] }),
     }),
     later({ name: "the other chat is whole", method: "GET", path: () => `/api/topics/${kept.other}/messages`, match: "shape" }),
   ];

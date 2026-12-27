@@ -320,13 +320,14 @@
  },
  "POST a message sent late": {
   "request": "POST /api/chat",
-  "status": 404,
+  "status": 410,
   "headers": {
    "content-type": "application/json",
    "cache-control": "no-store"
   },
   "body": {
-   "error": "chat not found"
+   "code": "chat_deleted",
+   "error": "this chat was deleted"
   }
  },
  "GET the other chat is whole": {
