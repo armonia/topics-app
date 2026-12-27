@@ -10,6 +10,8 @@ import type { BundleResult } from "../services/node-client";
 import { plantCarriedBranch } from "../services/branch-on-origin";
 import { adoptCarriedBranch } from "./subagent-bundle";
 import type { GitRunner } from "../services/own-commits";
+import { SPAWN_TIMEOUT } from "./bounded-spawn";
+import { runGit } from "./run-git";
 
 export interface SettleRemoteChildInput {
   /** The parent's own checkout, where the branch is adopted. */
@@ -18,10 +20,15 @@ export interface SettleRemoteChildInput {
   /** The branch the node delivered under (`report.deliveryBranch`): the head its bundle holds. */
   deliveredBranch?: string | null;
   fetchBundle: () => Promise<BundleResult>;
+  /** An isolated child (`isolation: "worktree"` on a node): the branch is published on origin once adopted. */
+  publish?: boolean;
   run?: GitRunner;
 }
 
-export type SettleRemoteChildResult = { ok: true } | { ok: false; reason: string };
+/** `noBranch` = an isolated child that committed nothing: there is no branch to hand over. */
+export type SettleRemoteChildResult = { ok: true; noBranch?: true } | { ok: false; reason: string };
+
+const originGit: GitRunner = (cwd, args) => runGit(cwd, args, { timeoutMs: SPAWN_TIMEOUT.commit, env: { GIT_TERMINAL_PROMPT: "0" } });
 
 export async function settleRemoteChildBranch(input: SettleRemoteChildInput): Promise<SettleRemoteChildResult> {
   const { repoPath, branch } = input;
@@ -31,8 +38,21 @@ export async function settleRemoteChildBranch(input: SettleRemoteChildInput): Pr
   } catch (err) {
     return { ok: false, reason: `the bundle did not arrive from the node: ${err instanceof Error ? err.message : String(err)}` };
   }
-  if (bundle.empty) return { ok: false, reason: "the node answered with no branch bundle" };
+  if (bundle.empty) {
+    // The node knows the base it forked from and counts no commit past it: nothing to bring home.
+    if (input.publish && bundle.baseSha) return { ok: true, noBranch: true };
+    return { ok: false, reason: "the node answered with no branch bundle" };
+  }
+  const git = input.run ?? originGit;
+  // The node forked from origin as it is now: this checkout may not hold that base yet.
+  if (input.publish) await git(repoPath, ["fetch", "--no-tags", "origin"]);
   const planted = await plantCarriedBranch(repoPath, branch, bundle.bytes, input.run, input.deliveredBranch || branch);
   if (!planted.ok) return { ok: false, reason: `branchBundle: ${planted.reason}` };
-  return adoptCarriedBranch({ repoPath, branch, run: input.run });
+  const adopted = await adoptCarriedBranch({ repoPath, branch, run: input.run });
+  if (!adopted.ok) return adopted;
+  if (input.publish) {
+    const pushed = await git(repoPath, ["push", "origin", `refs/heads/${branch}:refs/heads/${branch}`]);
+    if (pushed.code !== 0) return { ok: false, reason: `branch ${branch} is here but not published on origin: ${(pushed.stderr ?? "").trim()}` };
+  }
+  return { ok: true };
 }

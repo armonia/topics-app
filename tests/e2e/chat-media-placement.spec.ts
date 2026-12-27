@@ -111,7 +111,7 @@ test.describe.serial("A picture sits where it is declared", () => {
     //
     //    The MEDIA SLOT is what gets measured, not the pixel: this test's files
     //    do not exist on disk, so `MediaImage` ends in its error branch
-    //    (`media-image-error`). It is still the right element — the place the
+    //    (`media-file`, `media-missing`). It is still the right element — the place the
     //    picture occupies — and measuring it does not depend on a resource load,
     //    which in a test is noise.
     const order = await bubble.evaluate(readOrder);
