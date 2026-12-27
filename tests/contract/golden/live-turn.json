@@ -25,5 +25,23 @@
    "reason": "no_active_stream",
    "cleared": false
   }
- ]
+ ],
+ "a background shell": {
+  "running": [
+   {
+    "scriptName": "npm run contract-server",
+    "status": "running",
+    "source": "shell",
+    "shell": "c0ntract"
+   }
+  ],
+  "killed": [
+   {
+    "scriptName": "npm run contract-server",
+    "status": "error",
+    "source": "shell",
+    "shell": "c0ntract"
+   }
+  ]
+ }
 }

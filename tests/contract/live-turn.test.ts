@@ -3,7 +3,7 @@
  * turn left running. The agent CLI is a script of this file: it speaks the
  * stream protocol and stays silent, or leaves work behind, when it is told to.
  *
- * @covers CHAT-REL-03, RUSTSRV-01
+ * @covers CHAT-REL-03, BGSHELL-02, RUSTSRV-01
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -43,6 +43,18 @@ while IFS= read -r line; do
       say '{"type":"system","subtype":"background_tasks_changed","session_id":"'"$session"'","tasks":[{"task_id":"w1","task_type":"bash","description":"a long build"}]}'
       text 1 'work left running'
       end 'work left running';;
+    *"start a shell"*)
+      block assistant 1 '{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"npm run contract-server","run_in_background":true}}'
+      block user 2 '{"type":"tool_result","tool_use_id":"t1","content":"Command running in background with ID: c0ntract. Output is being written to: ${dir}/c0ntract.output. If it exits you will be told."}'
+      block assistant 3 '{"type":"tool_use","id":"t2","name":"BashOutput","input":{"bash_id":"c0ntract"}}'
+      block user 4 '{"type":"tool_result","tool_use_id":"t2","content":"<status>running</status><stdout>listening</stdout>"}'
+      text 5 'shell started'
+      end 'shell started';;
+    *"kill the shell"*)
+      block assistant 6 '{"type":"tool_use","id":"t3","name":"KillShell","input":{"shell_id":"c0ntract"}}'
+      block user 7 '{"type":"tool_result","tool_use_id":"t3","content":"Successfully killed shell: c0ntract"}'
+      text 8 'shell killed'
+      end 'shell killed';;
   esac
 done
 `;
@@ -113,6 +125,11 @@ async function until(what: string, done: () => Promise<boolean>): Promise<void> 
   }
 }
 
+const shells = async () =>
+  [...Object.values(await api("/api/scripts")).filter(Array.isArray).flat()]
+    .filter((p: any) => p.command === "npm run contract-server")
+    .map((p: any) => ({ scriptName: p.scriptName, status: p.status, source: p.source, shell: p.processId.split(":").at(-1) }));
+
 test("a live process that says nothing is waited for, and its answer arrives", async () => {
   const session = await chat("claude-code");
   const turn = say(session, "Please stay silent.");
@@ -136,4 +153,12 @@ test("Stop on a chat without a turn stops the work its last turn left running", 
   const session = await chat("claude-code");
   await say(session, "Please leave work running.");
   golden.check("the background work of an idle chat", [await stop(session), await stop(session)], "value");
+}, 60_000);
+
+test("a shell the agent leaves in the background is a row of the processes until it is killed", async () => {
+  const session = await chat("claude-code");
+  await say(session, "Please start a shell.");
+  const running = await shells();
+  await say(session, "Now kill the shell.");
+  golden.check("a background shell", { running, killed: await shells() }, "value");
 }, 60_000);

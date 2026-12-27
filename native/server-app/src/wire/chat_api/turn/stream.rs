@@ -19,6 +19,7 @@ use topics_server_chat_around::{control_tools, goals};
 use topics_server_chat_around::live_tool_tail::cap_live_tool_tail;
 use topics_server_chat_around::reattach_merge::{self, MergePhase, ReattachProduced, RowSnapshot};
 use topics_server_chat_around::{crashed_turn_notice, final_text_tail, soft_timer_suspension, tool_call_times, tool_finalize_status, user_row_marks};
+use topics_server_claude_code::turn::background_shell::classify_shell_tool_result;
 use topics_server_core::js::{iso_time, stringify};
 use topics_server_core::rusqlite::types::ValueRef;
 use topics_server_core::rusqlite::{self, OptionalExtension};
@@ -26,6 +27,7 @@ use topics_server_db::activity_log;
 use topics_server_db::compaction_markers::{backfill_post_tokens, insert_compaction_marker_if_new, NewMarker};
 use topics_server_db::session_context::{record_session_context, Measure};
 use topics_server_db::SystemEnv;
+use topics_server_fleet::api::commands::{Commands, NewShell};
 use topics_server_metering::money::api::TurnUsage;
 use topics_server_metering::money::pricing;
 use topics_server_prompt::{EndStreamOpts, Message};
@@ -37,6 +39,7 @@ use topics_server_shared::services::lifecycle_hooks::LifecycleHooks;
 use super::{around, background};
 use super::ports::{lock, skipped, Ports, Writer};
 use crate::wire::chat::TurnEnds;
+use crate::wire::fleet::processes;
 use crate::wire::metering::money::message_quota_pct;
 
 /// How a row's compressed columns are read.
@@ -57,6 +60,17 @@ struct Stops;
 impl AbortCauses for Stops {
     fn machine_stop_tool_error(&self, cause: &str) -> Option<String> {
         abort_cause::machine_stop_tool_error(cause).map(str::to_string)
+    }
+}
+
+impl Ports {
+    /// The registry of processes; a shell it does not hear of is a missing row, not a failed turn.
+    fn commands(&self) -> Option<Arc<Commands>> {
+        let commands = self.app.services.find::<Commands>();
+        if commands.is_none() {
+            skipped("server-fleet::Commands (background shells)");
+        }
+        commands
     }
 }
 
@@ -586,18 +600,39 @@ impl StreamPorts for Ports {
         });
     }
 
-    fn classify_shell(&self, _detail: Option<&Value>, _result: &str, _is_error: bool) -> Option<Value> {
-        None
+    fn classify_shell(&self, detail: Option<&Value>, result: &str, is_error: bool) -> Option<Value> {
+        serde_json::to_value(classify_shell_tool_result(detail, Some(result), is_error)?).ok()
     }
 
-    fn register_shell(&self, _shell: Value) {}
+    fn register_shell(&self, shell: Value) {
+        let Some(commands) = self.commands() else { return };
+        let text = |name: &str| shell[name].as_str().map(str::to_string);
+        let id = commands.register_background_shell(NewShell {
+            session_key: text("sessionKey").unwrap_or_default(),
+            topic_id: text("topicId"),
+            shell_id: text("shellId").unwrap_or_default(),
+            command: text("command").unwrap_or_default(),
+            cwd: text("cwd").unwrap_or_default(),
+            owner_pid: shell["ownerPid"].as_u64().and_then(|p| u32::try_from(p).ok()),
+            output_path: text("outputPath"),
+        });
+        // Its process is there now: looked up at once, not at the detector's next pass.
+        processes::resolve_shell(commands, id);
+    }
 
-    fn note_shell_output(&self, _session_key: &str, _shell_id: &str, _output: Value) {}
+    fn note_shell_output(&self, session_key: &str, shell_id: &str, output: Value) {
+        let Some(commands) = self.commands() else { return };
+        let exit_code = output["exitCode"].as_f64().map(|code| code as i64);
+        commands.note_background_shell_output(session_key, shell_id, output["output"].as_str(), output["status"].as_str(), exit_code);
+    }
 
-    fn close_shell(&self, _session_key: &str, _shell_id: &str) {}
+    fn close_shell(&self, session_key: &str, shell_id: &str) {
+        let Some(commands) = self.commands() else { return };
+        commands.close_background_shell(session_key, shell_id, "killed", None);
+    }
 
-    fn session_cli_pid(&self, _session_key: &str) -> Option<i64> {
-        None
+    fn session_cli_pid(&self, session_key: &str) -> Option<i64> {
+        topics_server_providers::core::procs::session_cli_pid(session_key).map(i64::from)
     }
 
     fn provider_has_capability(&self, capability: &str) -> bool {
