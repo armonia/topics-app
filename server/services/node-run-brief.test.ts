@@ -4,6 +4,7 @@
  * `task-dispatcher-remote-node.test.ts`; here is the builder alone.
  *
  * @covers KANBAN-76
+ * @covers KANBAN-CLOUD-ROUND-01
  */
 import { describe, it, expect } from "bun:test";
 import type { TaskComment } from "../../shared/board";

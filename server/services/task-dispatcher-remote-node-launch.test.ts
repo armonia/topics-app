@@ -3,6 +3,7 @@
  * task-dispatcher-remote-node.test.ts, on the same shared bench.
  *
  * @covers KANBAN-76
+ * @covers KANBAN-CLOUD-ROUND-01
  */
 import { describe, it, expect } from "bun:test";
 import { TASK, harness, flush, poll, dispatch } from "./task-dispatcher-remote-node-test-support";
