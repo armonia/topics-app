@@ -128,7 +128,7 @@ pub fn is_in_protected_area(path: &Path, home: &Path) -> bool {
     let folded = |p: &Path| PathBuf::from(fold(&text(p)));
     let path = folded(&resolve(path));
     let private = |dir: &&str| is_inside(&path, &folded(&home.join("Library").join(dir)));
-    (!home.as_os_str().is_empty() && PROTECTED_LIBRARY_DIRS.iter().any(|d| private(d)))
+    (!home.as_os_str().is_empty() && PROTECTED_LIBRARY_DIRS.iter().any(private))
         || path.components().any(|part| is_media_library(&part.as_os_str().to_string_lossy()))
 }
 
