@@ -50,6 +50,10 @@ fn app(folder: &Folder) -> Arc<App> {
     };
     let app = App::build(ctx, folder.0.clone(), 1);
     super::super::review::stage_room(&app);
+    // Never the root of this machine: the boot sweep empties it, and two tests of the same second
+    // have the same commit, so the same checkout. A root of the settings is refused under the temp
+    // folder.
+    app.services.put(Arc::new(super::super::review::WorktreeRoot(folder.0.join("trees"))));
     app
 }
 
@@ -464,6 +468,7 @@ mod conflicts;
 mod nodes;
 mod other_base;
 mod passes;
+mod person_ok;
 mod pulls;
 mod reconciler;
 mod reviews;

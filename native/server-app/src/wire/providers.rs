@@ -49,7 +49,7 @@ use topics_server_providers::openai::endpoint_registry::sync_direct_endpoint_pro
 use topics_server_providers::openai::ports::{EndpointRegistry, EndpointStore, OpenAiSettings};
 use topics_server_providers::openai::provider::{OpenAiConfig, OpenAiProvider};
 use topics_server_providers::registry::config::ProviderConfig;
-use topics_server_providers::registry::init::{init_provider, init_providers};
+use topics_server_providers::registry::init::{init_in_background, init_provider, init_providers};
 use topics_server_providers::registry::ports::{AcpAgents, BootSources, Pricing, ProviderFactory, ProviderHolds, RegistrySettings, RoutingRules};
 use topics_server_providers::registry::resolve::{RouteVia, TopicsEngine};
 use topics_server_providers::registry::small::TurnUsage;
@@ -204,10 +204,7 @@ fn boot(providers: &Providers) {
         // Bun cannot fail here; an adapter not wired yet can, and the others still boot.
         Err(error) => {
             eprintln!("[Providers] Failed to init {kind}: {error}");
-            let registry = providers.registry.clone();
-            tokio::task::spawn_blocking(move || {
-                init_providers(&registry, sources.as_ref(), &runtime);
-            });
+            init_in_background(&providers.registry, sources, runtime);
         }
     }
 }

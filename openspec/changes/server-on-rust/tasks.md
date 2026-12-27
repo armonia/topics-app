@@ -1,12 +1,14 @@
 # Ordine delle fette
 
-## Dove siamo (26/12)
+## Dove siamo (27/12)
 
-Tutte le fette hanno il codice in `native/server-*` e il server senza Bun
-(`TOPICS_RUST_SOLO=1`) le serve insieme. Non è acceso da nessuna parte, e **non è
-ancora da accendere**: mancano alcune funzioni di Bun, le prove su macOS e
-Windows e la prova su una copia del database. L'elenco è in
-`before-switch-on.md`, il piano in `switch-on.md`.
+Tutte le fette hanno il codice in `native/server-*`, il server senza Bun
+(`TOPICS_RUST_SOLO=1`) le serve insieme, e tutti i rami del porting sono uniti.
+Non è acceso da nessuna parte, e **non è ancora da accendere**: restano i punti
+aperti di `before-switch-on.md` (una corsa «Rust server» verde, alcuni gesti non
+collegati, le PR entrate su main da portare, macOS e Windows sul codice unito,
+la copia del database vero). Il
+piano è in `switch-on.md`.
 
 | fette | con Bun dietro (`rustSlices`) | senza Bun |
 | --- | --- | --- |
@@ -15,7 +17,7 @@ Windows e la prova su una copia del database. L'elenco è in
 | S4 socket, S5 terminali, S6-S10 | sì (`people`, `usage`, `machine`, `agents`, `metering`, `mcp`, socket, `prefs`, terminali, browser) | sì |
 | S11 chat, S12 board e dispatcher | no: `chat-api` e `tasks-api` non dichiarano rotte | sì |
 
-Contratto intero senza Bun il 26/12: 1796 verdi, 91 rossi, tutti ganci di prova
+Contratto intero senza Bun, ultima misura il 27/12: rossi solo i 91 ganci di prova
 (`s6-test`). Con Bun dietro e il cancello acceso: 1888 verdi, 0 rossi. Una
 casella è piena solo dove c'è la prova, e le prove sono su Linux.
 

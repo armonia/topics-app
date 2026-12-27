@@ -24,7 +24,7 @@ use topics_server_tasks::side::runs::attempts;
 use topics_server_tasks::AddCommentArgs;
 
 use super::rules::Rules;
-use super::{not_wired_once, PEAKS};
+use super::Peaks;
 use crate::wire::tasks::Board;
 use crate::App;
 
@@ -34,7 +34,7 @@ const NO_SIGNAL: &str = "not wired: server-fleet::nodes::mem_signal::MemSignal";
 pub(super) fn install(app: &Arc<App>) {
     let ledger = Arc::new(Mutex::new(NoCheckLedger::default()));
     let reservations = NoCheckReservations::new(ledger.clone(), Arc::new(Reservations { app: app.clone() }), Arc::new(Rules));
-    let store = FileCardWeightStore(app.ctx.data_dir.join("card-weights.json"));
+    let store = FileCardWeightStore(super::peaks::app_data_dir(app).join("data/card-weights.json"));
     let weights = CardWeightMeter::new(Box::new(Weights { app: app.clone() }), Some(Box::new(store)));
     app.services.put(ledger);
     app.services.put(Arc::new(reservations));
@@ -198,10 +198,8 @@ impl CardWeightSource for Weights {
         js::now_ms() as f64
     }
 
-    fn check_peak_gb(&self, _task_id: &str) -> Result<Option<f64>, PortError> {
-        // "Never measured": the tree of the session alone then prices the card.
-        not_wired_once(PEAKS);
-        Ok(None)
+    fn check_peak_gb(&self, task_id: &str) -> Result<Option<f64>, PortError> {
+        Ok(self.app.services.get::<Peaks>().peak_gb(task_id))
     }
 
     fn live_peak_gb(&self, task_id: &str, min_readings: u32) -> Result<Option<f64>, PortError> {

@@ -14,6 +14,7 @@ use axum::Router;
 use serde_json::json;
 use topics_server_agents_around::machine::runtime_state::runtime_state_path;
 use topics_server_capacity::api::DispatchHold;
+use topics_server_chat::api::HeldTurns;
 use topics_server_core::rusqlite::{Connection, OptionalExtension};
 use topics_server_core::{js, Ctx, Reply};
 use topics_server_dispatcher::api::Dispatch;
@@ -24,6 +25,7 @@ use topics_server_shared::server::human_hold_events::HumanHoldEvents;
 use topics_server_shared::server::quiet_mode::quiet_skip;
 use topics_server_shared::services::app_settings::{get_app_settings, resolve_owner_names};
 
+use super::capacity::Peaks;
 use crate::App;
 
 mod engine_ports;
@@ -32,6 +34,8 @@ mod remote;
 
 /// The beat of `server/boot/governor.ts` that polls the board.
 const RECONCILE_BEAT: Duration = Duration::from_secs(10);
+/// `MEMSIG_EVERY_MS`, a little short of it so that the sixth beat is never missed.
+const WEIGHT_EVERY: Duration = Duration::from_secs(55);
 
 /// What implements `server_dispatcher::ports::Ports`: the store and `HostPorts`
 /// in `dispatcher/host_ports*`, every other port trait in `dispatcher/engine_ports*`.
@@ -145,8 +149,10 @@ pub fn start(app: &Arc<App>) {
         }
         None => eprintln!("[dispatcher] not wired: server-shared::HumanHoldEvents (a question mid turn is not shown on the card)"),
     }
-    eprintln!("[dispatcher] not wired: server-chat::TurnGate::on_project_resumed (a resumed project is picked up by the timers only)");
-    eprintln!("[dispatcher] not wired: treeFootprintKB (card weights are not sampled)");
+    match app.services.find::<HeldTurns>() {
+        Some(held) => follow_resumed_projects(&held, handle.clone()),
+        None => eprintln!("[dispatcher] not wired: server-chat::HeldTurns (a resumed project is picked up by the timers only)"),
+    }
 
     // A quiet copy works no card: not even the beat that would ask to.
     if quiet_skip("task dispatcher", &process_env()) {
@@ -160,14 +166,42 @@ pub fn start(app: &Arc<App>) {
         let mut beat = tokio::time::interval(RECONCILE_BEAT);
         beat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         beat.tick().await;
+        let mut weighed: Option<tokio::time::Instant> = None;
         loop {
             beat.tick().await;
+            if weighed.is_none_or(|at| at.elapsed() >= WEIGHT_EVERY) {
+                weighed = Some(tokio::time::Instant::now());
+                // Not waited for: the poll does not depend on a reading of the processes.
+                let (app, handle) = (app.clone(), handle.clone());
+                tokio::task::spawn_blocking(move || weigh_cards(&app, &handle));
+            }
             let held = app.services.find::<DispatchHold>().is_some_and(|hold| hold.held(js::now_ms() as f64));
             if !held && host.is_active() {
                 handle.reconcile(false).await;
             }
         }
     });
+}
+
+/// `onProjectResumed`: a person pressed "Continua", so what waited on the pause
+/// starts now and not at the next beat.
+fn follow_resumed_projects(held: &HeldTurns, handle: Arc<Handle>) {
+    held.on_project_resumed(move |project| {
+        let project = project.to_string();
+        // Posted, not awaited: whoever closes the pause may hold what the engine waits for.
+        drop(handle.run(move |engine| async move {
+            if !engine.ports.is_quiet() {
+                engine.on_project_resumed(&project);
+            }
+        }));
+    });
+}
+
+/// The minute of `[memsig]`: the footprint of the server's whole tree, against the
+/// cards in flight at that instant. Blocking.
+fn weigh_cards(app: &App, handle: &Handle) {
+    let kb = app.services.get::<Peaks>().tree_footprint_kb(std::process::id().into());
+    handle.sample_card_weight(kb.map(|kb| kb * 1024.0 / 1e9));
 }
 
 #[cfg(test)]
@@ -192,5 +226,58 @@ mod tests {
         db.execute_batch("UPDATE app_settings SET owner_names_json = '[\"Ada\"]'").unwrap();
         assert_eq!(names(), ["Ada"]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The footprint the test puts on this process, in gigabytes; its children have none.
+    static TREE_GB: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+
+    fn footprint(pid: i64) -> Option<f64> {
+        let gb = TREE_GB.load(std::sync::atomic::Ordering::SeqCst);
+        (pid == i64::from(std::process::id())).then(|| f64::from(gb) * 1e9 / 1024.0)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_tree_of_the_server_weighs_the_cards_in_flight() {
+        let root = std::env::temp_dir().join(format!("wire-weights-{}", std::process::id()));
+        let data = root.join("data");
+        let options = topics_server_db::OpenOptions { data_dir: data.clone(), migrations: topics_server_db::MigrationSource::Embedded, retired: false, fenced: false };
+        drop(topics_server_db::Database::open(&options, &topics_server_db::SystemEnv).unwrap());
+        let bun = topics_server_core::Bun::new(1, "test");
+        let ctx = Ctx {
+            db: topics_server_core::Db::new(Some(topics_server_db::database_file_path(&data, false)), [topics_server_core::SOLE_WRITER.to_string()]),
+            home: root.join("home"),
+            data_dir: data,
+            caller: topics_server_core::Caller::unknown(),
+            events: topics_server_core::Events::new(bun.clone()),
+            bun,
+        };
+        let app = App::build(ctx, root.clone(), 1);
+        app.services.swap(Arc::new(super::super::capacity::peaks_ledger(&app, footprint)));
+        let cards = "INSERT INTO tasks (id, project_id, text, status, created_at, updated_at) VALUES ('c1','p','a','in_progress','x','x'), ('c2','p','a','in_progress','x','x'), ('c3','p','a','in_progress','x','x');";
+        app.ctx.db.write(move |db| db.execute_batch(cards)).await.unwrap();
+        let handle = Arc::new(Handle::spawn(Arc::new(DispatcherHost { app: app.clone() })).unwrap());
+
+        let weighed = app.clone();
+        let price = tokio::task::spawn_blocking(move || {
+            // Nobody at work: what the server weighs by itself.
+            weigh_cards(&weighed, &handle);
+            TREE_GB.store(3, std::sync::atomic::Ordering::SeqCst);
+            for card in ["c1", "c2", "c3"] {
+                let slot = topics_server_dispatcher::types::RunSlot { session_key: "topic:x".into(), ..Default::default() };
+                handle.call(move |engine| drop(engine.core.in_flight.borrow_mut().insert(card.to_string(), slot)));
+                weigh_cards(&weighed, &handle);
+                handle.call(move |engine| {
+                    engine.core.in_flight.borrow_mut().clear();
+                    engine.card_weight_finish(card);
+                });
+            }
+            let meter = weighed.services.get::<std::sync::Mutex<topics_server_capacity::api::CardWeightMeter>>();
+            let price = meter.lock().unwrap().measured_gb(Some("p"));
+            price
+        })
+        .await
+        .unwrap();
+        assert_eq!(price, Some(2.0));
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
