@@ -21,8 +21,10 @@ import { isChildVoice } from "./subagent-remote-read";
 import { pickNodeForChild, type ChildNodeCandidate } from "./subagent-remote-run";
 import { ISOLATED_CHILD_BRANCH_PREFIX, spawnRemoteChild } from "./subagent-remote-spawn";
 import { moveQueuedChild, queuedNativeChildren } from "./native-subagents";
-import { localPlaceOf, mandateTieOf, relativeToCheckout, type MacOnlyResource } from "./subagent-remote-decision";
+import { BROWSER_WORK, localPlaceOf, mandateTieOf, readBrowserWords, relativeToCheckout, type MacOnlyResource } from "./subagent-remote-decision";
+import { uncarriedMention } from "./subagent-remote-carried";
 import { stayLocalMatch } from "../services/stay-local-sweep";
+import { PLAYWRIGHT_BROWSERS_TOOL } from "../services/machine-capabilities";
 import { recordRemoteChildSpend, spawnCapVerdict } from "./native-subagent-spend";
 
 export interface RemoteRoad {
@@ -72,7 +74,6 @@ export const SETTLE_TRIES = 12;
 /** How long a node may stay silent before its child is reported lost. */
 export const UNREACHABLE_GIVE_UP_MS = 5 * 60_000;
 
-const BROWSER_WORK = /\bbrowser\b|\bplaywright\b|\bchrome\b|\bsafari\b|\bscreenshot\b|\bbrowser_\w+/i;
 const JARVIS_WORK = /\bjarvis\b|\bimessage\b|\bwhatsapp\b|\bgmail\b|\bcalendar\b/i;
 const SESSION_WORK = /\bsession_(list|read|send)\b|\btopics-term\b|\btmux\b/i;
 /**
@@ -92,13 +93,14 @@ const GH_WORK = /\bgh\s+(pr|issue|run|api|release|repo|auth|workflow|check)\b|\b
  * missing for a card's run on a node, which today has no detection of its own either). Words, not
  * certainty: a prompt that merely mentions one stays here, which costs a local child, never a
  * broken remote one. `gh` is looked for first: it is the one an explicit "node" does not lift, so
- * another word of the prompt must not hide it.
+ * another word of the prompt must not hide it. On a full machine the browser words are read more
+ * closely (`readBrowserWords`): forbidden and headless ones do not hold.
  */
-export function macOnlyMatchOf(prompt: string, agentType: string | null): { resource: MacOnlyResource; word: string } | null {
+export function macOnlyMatchOf(prompt: string, agentType: string | null, macFull = false): { resource: MacOnlyResource; word: string } | null {
   const text = `${prompt}\n${agentType ?? ""}`;
   const rules: [MacOnlyResource, RegExp][] = [["gh", GH_WORK], ["browser", BROWSER_WORK], ["jarvis", JARVIS_WORK], ["session", SESSION_WORK]];
   for (const [resource, rule] of rules) {
-    const word = rule.exec(text)?.[0];
+    const word = macFull && resource === "browser" ? readBrowserWords(text).holds : rule.exec(text)?.[0];
     if (word) return { resource, word };
   }
   const word = stayLocalMatch({ text });
@@ -146,9 +148,10 @@ export function createRemoteSubagentWiring(ctx: AppContext, road: () => RemoteRo
   }
 
   /** Paired nodes only, online, with a free seat (SUBAGENT-27): never the cloud machine, which has no door for a bare child run. */
-  function childNodeCandidates(): ChildNodeCandidate[] {
+  function childNodeCandidates(tool?: string): ChildNodeCandidate[] {
     return ctx.machineStore.list()
       .filter((m) => m.status === "online" && !!m.baseUrl && !isCloudBaseUrl(m.baseUrl))
+      .filter((m) => !tool || !!m.capabilities?.tools.includes(tool))
       .map((m) => ({
         machineId: m.id, name: m.name, online: true,
         slots: m.slots ?? 1,
@@ -189,14 +192,12 @@ export function createRemoteSubagentWiring(ctx: AppContext, road: () => RemoteRo
   async function launchOnNode(id: string, input: SpawnRemoteChildAttemptInput, holdSeat: (machineId: string) => void) {
     const blocked = !!input.macBlocked;
     const home = homedir();
-    // What is SENT to the node. Every check below reads the mandate as written: a path of this
-    // machine made relative first would pass, and a gitignored file (the live DB) is not on a node.
-    const prompt = blocked ? relativeToCheckout(input.prompt, input.cwd, home) : input.prompt;
+    // What is SENT to the node: its checkout is a copy, where this machine's paths do not exist.
+    const prompt = relativeToCheckout(input.prompt, input.cwd, home);
     const ownCheckout = resolve(import.meta.dir, "../..");
     const dataDirs = [ctx.APP_DATA_DIR, join(home, ".topics")].filter((d): d is string => !!d);
     const scratchDirs = ["/tmp", "/private/tmp", tmpdir()];
     const originCheck = await runGit(["remote", "get-url", "origin"], input.cwd);
-    const macOnly = macOnlyMatchOf(input.prompt, input.agentType);
     const isolated = input.isolation === "worktree";
     const isolatedBase = isolated ? await originBaseBranch(input.cwd) : null;
     let stayed = "";
@@ -204,17 +205,30 @@ export function createRemoteSubagentWiring(ctx: AppContext, road: () => RemoteRo
       stayed = "origin's default branch is unknown in this checkout, so a node has nothing to start the worktree from";
       return { remote: null, stayed };
     }
+    // A full machine asks the mandate alone: a path of the checkout does not hold the child when the
+    // node's copy has that file, and then the words are read off the text the node will get.
+    const uncarried = blocked ? await uncarriedMention({ prompt: input.prompt, cwd: input.cwd, home, isolatedBase }) : null;
+    const macOnly = macOnlyMatchOf(blocked ? prompt : input.prompt, input.agentType, blocked);
+    // Headless work leaves only for a node that reports Playwright's browsers.
+    const headless = blocked && !input.machine ? readBrowserWords(`${prompt}\n${input.agentType ?? ""}`).playwright : null;
+    const tool = headless ? PLAYWRIGHT_BROWSERS_TOOL : undefined;
+    const candidates = () => childNodeCandidates(tool);
+    if (headless && !macOnly && !candidates().length) {
+      return { remote: null, stayed: `the prompt says "${headless}" and no paired node online reports Playwright's browsers` };
+    }
     const remote = await spawnRemoteChild({
       id, cwd: input.cwd, prompt, name: input.name, model: input.model, effort: input.effort,
       runtime: input.runtime as "topics" | "claude-code" | undefined, isGitRepo: await isGitRepo(input.cwd),
       macOnlyResource: macOnly?.resource, macOnlyWord: macOnly?.word,
       machine: input.machine ?? null,
       localPlace: blocked
-        ? mandateTieOf(input.prompt, [ownCheckout, ...dataDirs, ...scratchDirs, home])
-        : localPlaceOf({ cwd: input.cwd, prompt, ownCheckout, dataDirs, scratchDirs }),
+        ? uncarried
+          ? `the prompt names ${uncarried}, which the node's copy does not have`
+          : mandateTieOf(prompt, [ownCheckout, ...dataDirs, ...scratchDirs, home])
+        : localPlaceOf({ cwd: input.cwd, prompt: input.prompt, ownCheckout, dataDirs, scratchDirs }),
       isolatedBase,
       originUrl: originCheck.code === 0 && originCheck.stdout ? originCheck.stdout : null,
-      nodes: childNodeCandidates(), refreshNodes: childNodeCandidates, holdSeat,
+      nodes: candidates(), refreshNodes: candidates, holdSeat,
       onStayLocal: (why) => { stayed = why; },
       // The parent's spend ceiling holds on the node road as on the local one.
       refusal: () => {

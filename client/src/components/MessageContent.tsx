@@ -7,11 +7,12 @@ import { MessageWithAnswers } from './Chat/QuestionAnswer';
 import { type Components, type ExtraProps } from 'react-markdown';
 import { ChatMarkdown } from './ChatMarkdown';
 import { highlightCode, subscribeHighlighter, highlighterReady } from '../lib/syntaxHighlight';
-import { Copy, Check, CheckCheck, Layers, ChevronRight, Bell, Activity, SquareTerminal } from 'lucide-react';
+import { Copy, Check, CheckCheck, Layers, ChevronRight, SquareTerminal } from 'lucide-react';
 import { splitCompactionSummary } from '../lib/compactionSummary';
+import { SessionMessage } from './Chat/SessionMessage';
+import { wakeEntry, type WakeBlock } from './Chat/sessionMessageEntry';
 import { CompactionHoistContext } from './Chat/compactionHoist';
 import type { PlanDecisionHandler } from './Chat/planDetection';
-import { ToolCallRow } from './Chat/ToolCallRow';
 import { GroupedToolRows } from './Chat/ToolGroupRow';
 import { ReasoningRow } from './Chat/ReasoningRow';
 import { Spinner } from './Shared/Spinner';
@@ -38,6 +39,7 @@ import { extractMediaPaths, splitBlockMedia } from './messageMedia';
 import { getSession, subscribeSession } from '../lib/auth/session';
 import { CommandRunContext, type CommandRunTarget } from './Chat/commandRunContext';
 import { MarkdownBlockContext } from './Chat/markdownBlockContext';
+import { MessageMarkdownContext } from './Chat/messageMarkdownContext';
 import { useCommandRun } from './Chat/useCommandRun';
 import { RunButtons, RunConfirmStrip } from './Chat/CodeBlockRunControls';
 import { stripAnsi } from '../lib/stripAnsi';
@@ -555,7 +557,7 @@ function renderContentWithInlineTools(
       const tcOffset = tc.contentOffset!;
       // This tool call belongs at or before this split point
       if (i + 1 >= splitPoints.length || tcOffset < splitPoints[i + 1]) {
-        elements.push(<ToolCallRow key={`tc-${tc.id}`} toolCall={tc} sessionKey={sessionKey} messageId={messageId} />);
+        elements.push(<GroupedToolRows key={`tc-${tc.id}`} tools={[tc]} sessionKey={sessionKey} messageId={messageId} />);
         toolIdx++;
       } else {
         break;
@@ -578,7 +580,7 @@ function renderContentWithInlineTools(
 
   // Any remaining tool calls (shouldn't happen, but safety)
   while (toolIdx < inlineTools.length) {
-    elements.push(<ToolCallRow key={`tc-${inlineTools[toolIdx].id}`} toolCall={inlineTools[toolIdx]} sessionKey={sessionKey} messageId={messageId} />);
+    elements.push(<GroupedToolRows key={`tc-${inlineTools[toolIdx].id}`} tools={[inlineTools[toolIdx]]} sessionKey={sessionKey} messageId={messageId} />);
     toolIdx++;
   }
 
@@ -629,11 +631,6 @@ function ProseBlock({ text, components, streaming = false }: { text: string; com
       {summary && !hoisted ? <CompactionSummaryFold summary={summary} components={components} /> : null}
     </>
   );
-}
-
-/** A `user` row an agent wrote (`send_chat_message`, `send_to_agent`), not the person. */
-function writtenByAgent(blocks: readonly import('../types').ContentBlock[] | undefined): boolean {
-  return !!blocks?.some((b) => b.kind === 'agent-message' || (b.kind === 'steered' && b.byAgent === true));
 }
 
 interface MessageContentProps {
@@ -695,49 +692,32 @@ type BlockGroup =
   | { kind: 'view'; idx: number; tool: ToolCall; view: ViewOpen };
 
 /**
- * DA DOVE VIENE QUESTA RISPOSTA.
- *
- * Un `Monitor` armato consegna il suo evento risvegliando la sessione: la
- * risposta compare in chat minuti dopo, sotto un messaggio che non c'entra e
- * senza che nessuno l'abbia chiesta. Senza un cartello è indistinguibile da una
- * risposta qualunque — osservato il 20/08: «Risveglio arrivato: …» apparso da
- * solo, con l'utente che ha dovuto domandare cosa fosse.
- *
- * Stessa forma di `TurnErrorBanner`, colore diverso: blu e non ambra perché
- * non è un problema, è una consegna, ed è la cosa che si stava aspettando. Il
- * POSTO però è l'opposto. Questo sta in cima, perché dice da dove viene una
- * risposta che nessuno ha chiesto e va letto prima di leggerla; il verdetto
- * d'errore sta in fondo, perché dice com'è finito un turno che prima va
- * letto.
+ * WHERE THIS ANSWER COMES FROM, when nobody asked for it: above the answer, to
+ * be read before it. What a watch or background work delivered is the notice of
+ * an automation, in the one form of a message between sessions.
  */
-type WakeBlock = { kind: 'woken'; label?: string; source?: 'monitor' | 'task' | 'command'; text?: string; end?: string; exitCode?: number | null };
+function WakeNotice({ woken, entryKey }: { woken: WakeBlock; entryKey: string }) {
+  const tr = useT();
+  return <div className="mb-1.5"><SessionMessage entry={wakeEntry(woken, entryKey, { background: tr('sessionMessage.backgroundWork'), arrived: tr('woken.arrived') })} /></div>;
+}
 
 /**
- * With a known source (rows from 30/09 on) the banner names it as Claude Code
- * does: a Monitor's event with the Monitor's description and the event's own
- * text, a Monitor's end with how it ended (the CLI's words) and its last event,
- * or a background task's report. An older row carries only a label. A
- * `run_command` that ended says its name, its exit code and its last line of
- * output (BGVIS-07), the way a Monitor's end does.
+ * The end of a command this chat ran is not a message from anybody: it says its
+ * name, its exit code and its last line of output (BGVIS-07), in the blue of a
+ * delivery, since it is not a problem.
  */
-function WokenBanner({ woken }: { woken: WakeBlock }) {
+function CommandEndBanner({ woken }: { woken: WakeBlock }) {
   const tr = useT();
-  const { label, source, text, end, exitCode } = woken;
-  const title = !label ? tr('woken.arrived')
-    : source === 'command' ? (typeof exitCode === 'number' ? tr('woken.commandEnded', { what: label, code: exitCode }) : tr('woken.commandEndedUnknown', { what: label }))
-    : source === 'monitor' && end ? tr('woken.monitorEnded', { what: label, how: end })
-      : source === 'monitor' ? tr('woken.monitorEvent', { what: label })
-        : source === 'task' ? tr('woken.taskReport', { what: label })
-          : tr('woken.arrivedFor', { what: label });
+  const { label = '', text, exitCode } = woken;
   return (
     <div
       data-testid="woken-banner"
-      data-source={source}
+      data-source={woken.source}
       className="mb-1.5 flex items-start gap-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-900/25 px-2.5 py-1.5 text-compact leading-snug text-blue-900 dark:text-blue-200"
     >
-      <span aria-hidden className="flex-shrink-0 leading-snug">{source === 'monitor' ? <Activity className="w-4 h-4" /> : source === 'command' ? <SquareTerminal className="w-4 h-4" /> : <Bell className="w-4 h-4" />}</span>
+      <span aria-hidden className="flex-shrink-0 leading-snug"><SquareTerminal className="w-4 h-4" /></span>
       <span className="min-w-0 break-words">
-        {title}
+        {typeof exitCode === 'number' ? tr('woken.commandEnded', { what: label, code: exitCode }) : tr('woken.commandEndedUnknown', { what: label })}
         {text && (
           <span data-testid="woken-event" className="mt-0.5 block max-h-24 overflow-y-auto whitespace-pre-wrap font-mono text-mini text-blue-900/80 dark:text-blue-200/80">{stripAnsi(text)}</span>
         )}
@@ -754,7 +734,7 @@ function WokenBanner({ woken }: { woken: WakeBlock }) {
  * risposto due volte alla stessa domanda — e chi legge cercherebbe la
  * differenza fra le due invece di leggere quella buona.
  *
- * Gemello di `WokenBanner`, stesso posto e stessa forma. Blu come lui: non è un
+ * Gemello di `CommandEndBanner`, stesso posto e stessa forma. Blu come lui: non è un
  * problema, è un recupero già avvenuto.
  */
 function RipresoBanner() {
@@ -1013,12 +993,6 @@ export const MessageContent = memo(function MessageContent({ content, role, thin
             chiamata a un tool che non c'è stata. */}
         {cleanText && slashInvocation ? (
           <SlashCommandChip command={slashInvocation.command} args={slashInvocation.args} />
-        ) : cleanText && writtenByAgent(blocks) ? (
-          // An agent's message (CHAT-AGENTMSG-01): it is written in markdown,
-          // like any answer, so it is read as one and not as raw text.
-          <div data-testid="agent-message" className="prose prose-sm max-w-none prose-p:my-0.5 prose-headings:my-1.5 prose-ul:my-0.5 prose-ol:my-0.5 prose-li:my-0 prose-pre:my-1.5 prose-blockquote:my-1">
-            <ChatMarkdown components={markdownComponents}>{cleanText}</ChatMarkdown>
-          </div>
         ) : (
           cleanText && (carriesAnswer(parts)
             ? <MessageWithAnswers parts={parts} renderText={renderUserText} />
@@ -1096,9 +1070,12 @@ export const MessageContent = memo(function MessageContent({ content, role, thin
     // unrelated rows. Visually lighter, easier to scan.
     return (
       <CommandRunContext.Provider value={runTarget}>
+      <MessageMarkdownContext.Provider value={markdownComponents}>
       <div data-testid="message-content-assistant">
         {ripreso && <RipresoBanner />}
-        {woken.map((w, i) => <WokenBanner key={i} woken={w} />)}
+        {woken.map((w, i) => (w.source === 'command'
+          ? <CommandEndBanner key={i} woken={w} />
+          : <WakeNotice key={i} woken={w} entryKey={`${messageId ?? 'wake'}:${i}`} />))}
         {turnFold ? turnFold.map((part) => (part.folded ? (
           <TurnWorkRow key={`g-fold-${part.tools[0]!.id}`} tools={part.tools} messageId={messageId} head={part === turnFold.find((p) => p.folded)}>
             {part.groups.map(renderGroup)}
@@ -1117,7 +1094,7 @@ export const MessageContent = memo(function MessageContent({ content, role, thin
             inciampa all'ultimo istante si apriva con la sua lapide, e chi
             leggeva dava per perso un lavoro che era lì, intero, due righe più
             giù (osservato il 22/10 su «Muse turn timed out after 30 minutes»).
-            I cartelli di arrivo (`RipresoBanner`, `WokenBanner`) restano in
+            I cartelli di arrivo (`RipresoBanner`, i risvegli) restano in
             cima: quelli dicono da dove viene una risposta che nessuno ha
             chiesto, e vanno letti PRIMA di leggerla. */}
         {turnError && <TurnErrorBanner text={turnError} />}
@@ -1128,6 +1105,7 @@ export const MessageContent = memo(function MessageContent({ content, role, thin
             fissa coi numeri, che su pane strette andava pure a capo, e una
             sotto per la sola ora. */}
       </div>
+      </MessageMarkdownContext.Provider>
       </CommandRunContext.Provider>
     );
   }
@@ -1140,6 +1118,7 @@ export const MessageContent = memo(function MessageContent({ content, role, thin
   // inside the prose via renderContentWithInlineTools.
   return (
     <CommandRunContext.Provider value={runTarget}>
+    <MessageMarkdownContext.Provider value={markdownComponents}>
     <div data-testid="message-content-assistant">
       {(() => {
         // When there's no prose, the inline-tools-with-contentOffset path
@@ -1207,6 +1186,7 @@ export const MessageContent = memo(function MessageContent({ content, role, thin
       {/* Vedi sopra: la striscia di chiusura è salita in <MessageBubble>, sulla
           riga dell'ora. */}
     </div>
+    </MessageMarkdownContext.Provider>
     </CommandRunContext.Provider>
   );
 });

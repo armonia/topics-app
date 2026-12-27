@@ -31,6 +31,7 @@ import type { AgentMessage, Block } from "./agent-loop";
 import { clipToolResult, compact, RESULT_HEAD_CHARS, RESULT_TAIL_CHARS } from "./compaction";
 import { redactDeep, redactSecrets } from "../../lib/secret-redaction";
 import { pathFromImageCaption } from "./image-normalize";
+import { imagePlaceholderText } from "./image-views";
 
 /** Una riga di conversazione come sta nel DB. */
 export interface PersistedTurn {
@@ -319,9 +320,7 @@ function expandToolCalls(content: string, calls: readonly ToolCall[], partial: b
  */
 function rewriteStaleImageCaption(text: string): string {
   const path = pathFromImageCaption(text);
-  return path
-    ? `[immagine non più nel contesto: ${path}; rileggila con read_file]` // allow-italian: testo che legge il modello
-    : text;
+  return path ? imagePlaceholderText(path, text, true) : text;
 }
 
 /**

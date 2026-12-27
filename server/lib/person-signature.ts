@@ -27,7 +27,6 @@ import { codeChannelConfigured, consumePersonKeyCode } from "./person-key-code";
 import { announceEnrollRequest, consumePersonKeyApproval, mayAnnounceEnrollRequest } from "./person-key-approval";
 import { RootFileNotWritten, currentPersonKey, keyFingerprint, observePersonKey, personKeyStore, readRootFile, rootAnchorPath, toPublicKey } from "./person-key-store";
 import { PASSKEY_HEADER, passkeyAssertionIsValid, readPasskeys } from "./person-passkey";
-import { leggiRelayUrl } from "../services/relay-config";
 import { resolveRequestSigner } from "./request-signer";
 
 export const PERSON_SIGNATURE_HEADER = "X-Topics-Person-Signature";
@@ -205,10 +204,17 @@ export async function mayStartPayment(req: Request, db: Database | null | undefi
  * process imitating the interface is NOT refused there, by choice (one click, no signature).
  */
 const PERSON_ONLY_CODE = "person_only";
+
+/** Where a phone opens this installation; set by `boot/relay.ts`, null while there is no relay. */
+let phoneLink: () => string | null = () => null;
+export function setPhoneLinkSource(source: () => string | null): void {
+  phoneLink = source;
+}
+
 export function personOnlyBody(what: string): { error: string; code: string; link?: string } {
-  // A person away from the Mac (a message on a channel) is sent to the PWA, where the passkey signs: the relay's
-  // address when the installation has one, nothing otherwise (no address is ever written in the code).
-  const link = leggiRelayUrl(process.env) ?? undefined;
+  // A person away from the Mac (a message on a channel) is sent to the PWA, where the passkey signs: the
+  // installation's door on the relay when there is one, nothing otherwise (no address is ever written in the code).
+  const link = phoneLink();
   const body = { error: `${what} is a control on the agents: only the person can do it, from the Topics app. A request carrying an agent credential is refused`, code: PERSON_ONLY_CODE };
   return link ? { ...body, error: `${body.error}. From a phone, open ${link} and approve it with the passkey`, link } : body;
 }

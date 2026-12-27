@@ -15,6 +15,8 @@
 import '../../lib/i18n-board-words';
 import { Bot, ChevronRight, X } from 'lucide-react';
 import { useT } from '../../hooks/useT';
+import { SettingRow } from './SettingRow';
+import { useFieldHelp } from './useFieldHelp';
 import { ChecksFloorField, GlobalCapAdvanced, GlobalCapControl, type OverflowSwitch } from './GlobalCapControl';
 import { SpendCapControl } from './SpendCapControl';
 import { DispatchDefaultsControl } from './DispatchDefaultsControl';
@@ -32,7 +34,9 @@ export function SettingsPanelHead({ onClose, dispatchOn, onToggleDispatch }: {
 }) {
   const tr = useT();
   const withSwitch = !!onToggleDispatch;
+  const help = useFieldHelp(tr('board.dash.autoStart'), tr('board.settings.dispatchOnTitle'));
   return (
+    <>
     <div className="flex items-start justify-between gap-2">
       <div className="min-w-0">
         <div className="font-semibold text-app-text" data-testid="settings-panel-title">{tr(withSwitch ? 'board.dash.title' : 'board.settings.title')}</div>
@@ -40,7 +44,9 @@ export function SettingsPanelHead({ onClose, dispatchOn, onToggleDispatch }: {
       </div>
       <div className="flex shrink-0 items-center gap-2">
         {withSwitch && (
-          <label className="flex min-h-6 cursor-pointer items-center gap-2 coarse:min-h-11" title={tr('board.settings.dispatchOnTitle')}>
+          <div className="flex items-center gap-1">
+          {help.button}
+          <label className="flex min-h-6 cursor-pointer items-center gap-2 coarse:min-h-11">
             <span className="text-mini font-medium text-app-text">{tr('board.dash.autoStart')}</span>
             <button
               type="button"
@@ -51,6 +57,7 @@ export function SettingsPanelHead({ onClose, dispatchOn, onToggleDispatch }: {
               className={`relative h-4 w-7 shrink-0 rounded-full transition-colors ${dispatchOn === true ? 'bg-emerald-500' : 'bg-black/10 dark:bg-white/20'}`}
             ><i className={`absolute top-0.5 h-3 w-3 rounded-full bg-white transition-all ${dispatchOn === true ? 'left-3.5' : 'left-0.5'}`} /></button>
           </label>
+          </div>
         )}
         <button
           aria-label={tr('board.settings.close')}
@@ -62,6 +69,8 @@ export function SettingsPanelHead({ onClose, dispatchOn, onToggleDispatch }: {
         ><X className="h-3.5 w-3.5" /></button>
       </div>
     </div>
+    {withSwitch && help.note}
+    </>
   );
 }
 
@@ -93,13 +102,14 @@ export function GlobalSettingsSection({ dispatchOn, onToggleDispatch, tasks, onO
       {tasks && <DispatchDetails tasks={tasks} withHolders={false} />}
       {/* Without the dashboard (no tasks) the switch keeps its own row. */}
       {!tasks && (
-        <label
-          className="flex min-h-6 cursor-pointer items-center justify-between gap-3 coarse:min-h-11"
-          title={tr('board.settings.dispatchOnTitle')}
+        <SettingRow
+          name={tr('board.settings.autoDispatch')}
+          label={<><Bot className="h-3.5 w-3.5 text-app-text-secondary" aria-hidden="true" /> {tr('board.settings.autoDispatch')}</>}
+          help={tr('board.settings.dispatchOnTitle')}
+          controlId="board-auto-dispatch"
         >
-          <span className="flex items-center gap-1.5"><Bot className="h-3.5 w-3.5 text-app-text-secondary" /> {tr('board.settings.autoDispatch')}</span>
-          <input type="checkbox" checked={!!dispatchOn} onChange={onToggleDispatch} className="h-3.5 w-3.5 shrink-0 accent-emerald-500" />
-        </label>
+          <input id="board-auto-dispatch" type="checkbox" checked={!!dispatchOn} onChange={onToggleDispatch} className="h-3.5 w-3.5 shrink-0 accent-emerald-500" />
+        </SettingRow>
       )}
 
       {/* THE CAP stays in the panel (a tooltip does not exist on a phone). It is the

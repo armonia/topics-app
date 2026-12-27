@@ -740,7 +740,6 @@ export function bootDispatchPrep(scope: AfterRouters1) {
     localMachineId: () => (localMachineId ??= ctx.machineStore.upsertLocal().id),
   });
 
-
   // ── La potatura dei worktree: il cablaggio ─────────────────────────────────
   // Built in this stage, ahead of `taskAutoMerge`, the preview manager and the dispatcher:
   // whatever it needs from them it reads through `late` inside a closure, so it is resolved
@@ -751,6 +750,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
     db: ctx.db,
     reportDir: sweepReportDir(),
     trash: folderTrash(ctx.db),
+    landPending: (taskId) => ["queued", "running"].includes(landingQueue.status(taskId)?.phase ?? ""),
     // The e2e server never tells, so it never gets past the first round.
     announce: process.env.TOPICS_E2E === "1" ? undefined
       : (paths) => announceCleanup(paths, { dir: sweepReportDir(), language: getAppSettings().outputLanguage, trash: usesSystemTrash() ? "system" : "topics", notify: recordSystemNotice }),

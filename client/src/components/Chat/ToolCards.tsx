@@ -19,10 +19,9 @@ import { startVisibleInterval } from '../../state/documentVisibility';
 import { useEffect, useMemo, useState } from 'react';
 import { CircleCheck, CircleDot, Circle, Check, X } from 'lucide-react';
 import { useT } from '../../hooks/useT';
-import { SpawnAgentCard } from './SubAgentResultCard';
 import { TaskToolCard } from './TaskToolCard';
 import type { Components } from 'react-markdown';
-import { AgentMessageCard, AgentControlCard, ArtifactCard, AskUserCard } from './ToolCardsFleet';
+import { AgentControlCard, ArtifactCard, AskUserCard } from './ToolCardsFleet';
 import { ViewBlock } from '../Views/ViewBlock';
 import type { ToolCallDetail } from '../../types';
 import { ChatMarkdown } from '../ChatMarkdown';
@@ -735,8 +734,6 @@ function ToolCardBodyDetail({ detail, isError, error, isRunning, sessionKey, liv
     case 'todo':
       return <TodoCard items={detail.items} />;
     case 'sub_agent':
-      // Topics' `spawn_agent`: a child with a pane, a live state and results of its own.
-      if (detail.via === 'spawn_agent') return <SpawnAgentCard detail={detail} sessionKey={sessionKey} isRunning={isRunning} isError={isError} error={error} />;
       return <SubAgentCard actions={detail.actions} result={detail.result} isRunning={isRunning} isError={isError} description={subAgentBodyDescription(detail, !!summaryCut)} model={detail.model ? friendlyModelLabel(detail.model) : undefined} />;
     case 'task_card':
       return <TaskToolCard detail={detail} isRunning={isRunning} isError={isError} error={error} />;
@@ -761,7 +758,8 @@ function ToolCardBodyDetail({ detail, isError, error, isRunning, sessionKey, liv
     case 'lsp':
       return <LspCard operation={detail.operation} filePath={detail.filePath} symbol={detail.symbol} result={detail.result} />;
     case 'agent_message':
-      return <AgentMessageCard to={detail.to} summary={detail.summary} message={detail.message} result={detail.result} />;
+      // Only while a person must allow it: sent, it is a message (`SentMessages.tsx`).
+      return detail.message ? <ClampedPre text={detail.message} /> : null;
     case 'agent_control':
       return <AgentControlCard op={detail.op} target={detail.target} result={detail.result} />;
     case 'artifact':

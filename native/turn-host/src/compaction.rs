@@ -214,15 +214,17 @@ fn lighten_middle(messages: &[Value]) -> Vec<Value> {
     let drop_len = units(DROPPED);
     let mut out = Vec::with_capacity(n);
     out.push(messages[0].clone());
-    for m in &messages[1..n - KEEP_RECENT] {
+    for (mi, m) in messages.iter().enumerate().take(n - KEEP_RECENT).skip(1) {
+        let seen = crate::images::was_sent(messages, mi);
         out.push(map_blocks(m, |b| {
-            if b["type"] == "tool_result" && b["content"].as_str().is_some_and(|s| units(s) > drop_len) {
+            // An image placeholder stays: it is short, and it is what counts the looks.
+            if b["type"] == "tool_result" && b["content"].as_str().is_some_and(|s| units(s) > drop_len && !crate::images::is_placeholder(s)) {
                 let mut nb = b.clone();
                 nb["content"] = json!(DROPPED);
                 return Some(nb);
             }
             // The words around an image go with it: its placeholder carries the path.
-            if let Some(text) = crate::images::placeholder_of(b) {
+            if let Some(text) = crate::images::placeholder_of(b, seen) {
                 let mut nb = b.clone();
                 nb["content"] = text;
                 return Some(nb);
