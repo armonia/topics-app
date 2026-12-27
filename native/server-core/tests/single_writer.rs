@@ -14,7 +14,7 @@ const WRITERS: &[(&str, &str, &str)] = &[
     ("tasks", "server-nodes/src/ingress.rs", "a mirrored card: its remote id and the cards that waited on the one it replaces"),
     ("tasks", "server-system-around/src/integrations/retry_ceiling.rs", "three counter columns of a retry, named by the caller"),
     ("tasks", "server-system-around/src/security/identities.rs", "two people merged into one, in the transaction of the merge"),
-    ("tasks", "server-app/src/wire/test_surface/cards.rs", "cards seeded by a test, under `TOPICS_E2E` only"),
+    ("tasks", "server-app/src/wire/test_surface/cards.rs", "the seeds of `/api/test`, mounted only for a test"),
     // `projects`
     ("projects", "server-shared/src/services/project_store.rs", "the store of the registry"),
     ("projects", "server-projects/src/writes.rs", "the registry routes, behind `world_refusal`"),
@@ -25,14 +25,15 @@ const WRITERS: &[(&str, &str, &str)] = &[
     // `ui_state`: every writer takes the next `server_seq` in its own transaction.
     ("ui_state", "server-prefs/src/ui_state_write.rs", "what a client saves"),
     ("ui_state", "server-app/src/wire/db.rs", "the repairs of boot"),
+    ("ui_state", "server-app/src/wire/test_surface/data.rs", "the seeds of `/api/test`, mounted only for a test"),
     ("ui_state", "server-app/src/wire/shared.rs", "a rewrite of every record"),
     ("ui_state", "server-app/src/wire/chat_api/topics/ports.rs", "a chat taken out of the panes"),
     ("ui_state", "server-chat-around/src/relocate_pane.rs", "a pane moved to another project"),
     ("ui_state", "server-chat/src/external/topic_browser_teardown.rs", "the browser rows of a chat that goes"),
     ("ui_state", "server-projects/src/writes.rs", "a project unpinned"),
     ("ui_state", "server-tasks/src/side/runs/", "the tabs of a card's run"),
-    ("ui_state", "server-app/src/wire/test_surface/data.rs", "panes seeded and cleared by a test, under `TOPICS_E2E` only"),
     // `topics`
+    ("topics", "server-app/src/wire/metering/money/quota_fixture.rs", "the fixture of the quota tests, compiled only for them"),
     ("topics", "server-chat-around/src/utils/topics.rs", "the chat row, its browser state and last activity"),
     ("topics", "server-shared/src/services/permission_policy.rs", "the permission level"),
     ("topics", "server-chat/src/checks/permission_policy.rs", "the permission level, as the chat routes set it"),
@@ -43,7 +44,6 @@ const WRITERS: &[(&str, &str, &str)] = &[
     ("topics", "server-chat/src/resume/side_question.rs", "a side question's chat thrown away"),
     ("topics", "server-prompt/src/thread/statements.rs", "a thread made from a message"),
     ("topics", "server-db/src/steps.rs", "a migration step"),
-    ("topics", "server-app/src/wire/metering/money/quota_fixture.rs", "a chat seeded for the quota measure, a test fixture"),
     // `app_settings`
     ("app_settings", "server-shared/src/services/app_settings.rs", "the store"),
     ("app_settings", "server-prefs/src/settings.rs", "the settings route"),

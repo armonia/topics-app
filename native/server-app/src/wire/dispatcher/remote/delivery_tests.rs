@@ -149,7 +149,7 @@ fn a_delivery_whose_branch_is_nowhere_is_refused() {
     let world = World::new();
     world.record("topics/ghost", "0123456789012345678901234567890123456789");
     let refusal = answer(world.host().publish_delivery("card").expect("a desk")).unwrap();
-    assert!(refusal.as_deref().is_some_and(|r| r.contains("topics/ghost")), "{refusal:?}");
+    assert!(refusal.as_deref().is_some_and(|r| r.starts_with("the branch of this delivery cannot be found in any checkout")), "{refusal:?}");
 }
 
 #[test]
