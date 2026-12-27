@@ -38,7 +38,7 @@ function CorrectForm({ d, versions, onSubmit, onCancel }: {
   d: TriageDecision; versions: readonly Goal[]; onSubmit: (value: unknown) => void; onCancel: () => void;
 }) {
   const tr = useT();
-  const lang = useLocale().startsWith('it') ? 'it' : 'en';
+  const fieldLanguage = useLocale().startsWith('it') ? 'it' : 'en';
   const [value, setValue] = useState<Record<string, unknown>>(d.value as unknown as Record<string, unknown>);
   const [cards, setCards] = useState<BoardTask[]>([]);
   const needsCards = d.kind === 'dependency' || d.kind === 'duplicate';
@@ -48,7 +48,7 @@ function CorrectForm({ d, versions, onSubmit, onCancel }: {
   const set = (patch: Record<string, unknown>) => setValue((v) => ({ ...v, ...patch }));
   const text = (key: string, label: string, type: 'text' | 'date' = 'text') => (
     <div data-testid={`triage-correct-${key}`}>
-      <TextField label={label} type={type} lang={lang} value={String(value[key] ?? '')} onChange={(v) => set({ [key]: type === 'date' ? v || null : v })} />
+      <TextField label={label} type={type} lang={fieldLanguage} value={String(value[key] ?? '')} onChange={(v) => set({ [key]: type === 'date' ? v || null : v })} />
     </div>
   );
   // The areas the board's versions already have: a branch is one of them.
