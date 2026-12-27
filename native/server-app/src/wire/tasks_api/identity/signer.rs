@@ -149,6 +149,12 @@ fn could_be_signature(header: &str, now: i64) -> bool {
     digits && nonce_ok && !signature.is_empty() && ts.parse::<i64>().is_ok_and(|ts| (now - ts).abs() <= SIGNATURE_WINDOW_MS)
 }
 
+/// The opposite of `noKeyRefuses`: behind the root anchor the door stays shut
+/// without a key, unless the owner of the machine wrote `off` there.
+fn no_key_is_enough(anchored: bool, protection_off: bool, required: bool) -> bool {
+    (!anchored || protection_off) && !required
+}
+
 /// `isVerifiedPerson`. The server's own requests (`isInternalRequest`) do not come over HTTP.
 pub(super) fn is_verified_person(env: &Env, headers: &Headers) -> Result<bool, PortError> {
     if !is_person_by_interface(env, headers) {
@@ -171,9 +177,8 @@ pub(super) fn is_verified_person(env: &Env, headers: &Headers) -> Result<bool, P
         return Ok(false);
     }
     if keys.read().is_none() {
-        // Bun's compatibility door, off macOS only (`noKeyRefuses`).
         let required = std::env::var("TOPICS_REQUIRE_PERSON_SIGNATURE").is_ok_and(|v| v == "1");
-        return Ok(!anchored && !required);
+        return Ok(no_key_is_enough(anchored, keys.protection_off(), required));
     }
     match headers.get(PERSON_SIGNATURE_HEADER) {
         Some(header) if could_be_signature(header, topics_server_core::js::now_ms()) => Err(unjudged()),
@@ -194,6 +199,14 @@ pub(super) fn person_only_body(what: &str) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn without_a_key_the_root_anchor_opens_only_on_the_owners_off() {
+        assert!(!no_key_is_enough(true, false, false));
+        assert!(no_key_is_enough(true, true, false));
+        assert!(no_key_is_enough(false, false, false));
+        assert!(!no_key_is_enough(true, true, true), "the environment still asks for the signature");
+    }
 
     #[test]
     fn a_name_is_never_the_person() {

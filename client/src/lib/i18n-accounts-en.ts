@@ -11,9 +11,6 @@
 import type { Dict } from './i18n-types';
 
 const ACCOUNTS_EN: Dict = {
-  'accounts.live': 'live · {time}',
-  'accounts.readAt': 'at {time}',
-  'accounts.reading': 'Reading',
   'accounts.hubDown': 'Hub silent: bars frozen at the {time} reading',
   'accounts.hubDownNever': 'Hub not reachable',
   'accounts.retry': 'Retry',

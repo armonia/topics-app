@@ -98,7 +98,7 @@ test.describe("automations, as the hub told them", () => {
     const pane = page.getByTestId(PANE);
 
     // The hub's last good copy is said as such, never «live».
-    await expect(pane.getByTestId("automations-freshness")).toContainText("ultima lettura fallita, dati delle");
+    await expect(pane.getByTestId("automations-freshness")).toHaveText(/^fermo · aggiornato (ora|\d+[smhg] fa)$/);
     // The pills: tokens per provider, the unmeasured, the silent source.
     await expect(pane.locator('[data-testid="automations-pill-tokens"][data-provider="muse"]')).toHaveText("Muse12 k oggi · 80 k in 7 g");
     await expect(pane.locator('[data-testid="automations-pill-tokens"][data-provider="claude"]')).toContainText("4 k in 7 g");

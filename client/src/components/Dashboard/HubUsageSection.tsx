@@ -19,7 +19,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQuotaShare } from '../../state/quotaRate';
 import {
-  AlertTriangle, ArrowUpDown, BarChart3, Bot, CheckCircle, Clock, Gauge, KeyRound, Loader, RefreshCw, TrendingUp,
+  AlertTriangle, ArrowUpDown, BarChart3, Bot, CheckCircle, Clock, Gauge, KeyRound, Loader, TrendingUp,
 } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
 import { addCatalogue } from '../../lib/i18n';
@@ -35,7 +35,10 @@ import {
 } from '../../lib/hubUsage';
 import { NO_USAGE_FILTER, usageFilterQuery } from '../../../../shared/hub-usage';
 import type { DashboardKPIs } from '../../lib/api';
-import { WARNING_TEXT } from '../../lib/popoverStyles';
+import type { ReadSource } from '../../lib/readState';
+import { ACTIVE_TEXT, SUCCESS_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
+import { DataFreshness } from '../Shared/DataFreshness';
+import { NotRead, ReadRetry } from '../Shared/NotRead';
 import { BUTTON, Box, CARD, Tokens } from './hubUsageUi';
 import { TONES, modelName, niceMax, tokensShort, type Tr } from './hubUsageFormat';
 import { useProjectQuota } from '../../hooks/useProjectQuota';
@@ -99,13 +102,6 @@ function useReads(days: HubUsageDays, filter: HubUsageFilter): { reads: Reads | 
   return { reads, reread: read };
 }
 
-/** A clock that moves every 5 s, for «12 s fa». */
-function useNow(): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => startVisibleInterval(() => setNow(Date.now()), 5_000), []);
-  return now;
-}
-
 export function HubUsageSection({ kpis, children }: { kpis: DashboardKPIs | null; children?: ReactNode }) {
   const tr = useT();
   const locale = useLocale();
@@ -113,11 +109,14 @@ export function HubUsageSection({ kpis, children }: { kpis: DashboardKPIs | null
   const [filter, setFilter] = useState<HubUsageFilter>(NO_USAGE_FILTER);
   const { reads, reread } = useReads(days, filter);
   const live = useHubLive();
-  const now = useNow();
   const answering = live.pace?.data !== undefined;
   // An unchanged hub reading is not pushed again, so this view's own reads count as answers too.
   const hubAt = answering ? Math.max(live.pace?.at ?? 0, reads?.at ?? 0) || null : (reads?.at || null);
   const [failure, setFailure] = useState<string | null>(null);
+
+  const again = useCallback(() => Promise.all([refreshHubLive(), reread()]), [reread]);
+  // One round reads everything: a value still missing after it is a read that failed, not an absence.
+  const sourceOf = (value: unknown): ReadSource => ({ state: value != null ? 'ok' : reads === null ? 'reading' : 'failed', reread: again });
 
   const quotaOf = useQuotaShare();
   const usage = reads?.usage ?? null;
@@ -144,7 +143,7 @@ export function HubUsageSection({ kpis, children }: { kpis: DashboardKPIs | null
         <BarChart3 size={14} className="flex-none text-app-text-muted" aria-hidden="true" />
         <h1 className="m-0 text-prose font-semibold text-app-text">{tr('usage.open')}</h1>
         <span className="flex-1" />
-        <LivePill answering={answering} at={hubAt} now={now} locale={locale} onRetry={async () => { await Promise.all([refreshHubLive(), reread()]); }} />
+        <Freshness answering={answering} at={hubAt} reading={reads === null} onRetry={again} />
         <div role="group" aria-label={tr('usage.open')} className="inline-flex gap-0.5 rounded-sm border border-app-border bg-surface p-0.5 tabular-nums">
           {HUB_USAGE_DAYS.map((d) => (
             <button
@@ -165,11 +164,13 @@ export function HubUsageSection({ kpis, children }: { kpis: DashboardKPIs | null
         {failure && <div role="alert" data-testid="hub-usage-failure" className="rounded border border-red-500/30 bg-red-500/10 px-2.5 py-1.5 text-compact text-red-600 dark:text-red-400">{failure}</div>}
         {decision && <Decide name={decision.project.title} pct={decision.project.claude} cap={decision.project.budgetPct ?? 0} raiseTo={decision.raiseTo} onRaise={() => raise(decision.project.name, decision.raiseTo)} />}
 
-        {reads?.usageFailed && !usage && <p data-testid="hub-usage-proxy-down" className="text-compact text-app-text-secondary">{tr('hubUsage.proxyDown')}</p>}
+        {reads?.usageFailed && !usage && (
+          <div data-testid="hub-usage-proxy-down" className={CARD}><NotRead source={sourceOf(usage)} body={tr('hubUsage.proxyDown')} /></div>
+        )}
 
         <UsageFilters usage={usage} filter={filter} days={days} onChange={setFilter} tr={tr} />
 
-        <div data-testid="hub-usage-kpis" className="grid grid-cols-5 gap-2 @max-2xl:grid-cols-2">
+        <div data-testid="hub-usage-kpis" className="grid grid-cols-5 gap-2 @max-6xl:grid-cols-3 @max-2xl:grid-cols-2">
           <Kpi testId="hub-usage-kpi-tokens" icon={<ArrowUpDown size={14} />} top={tr('hubUsage.kpi.tokensTop')} label={tr(`hubUsage.kpi.tokens.${days}`)}
             value={usage ? <Tokens n={usage.totals.tokens} locale={locale} unit={tr('hubUsage.kpi.tokensUnit')} /> : null} />
           <Kpi testId="hub-usage-kpi-list" icon={<Gauge size={14} />} top={tr('hubUsage.kpi.listTop')} label={tr('hubUsage.kpi.list')}
@@ -189,21 +190,22 @@ export function HubUsageSection({ kpis, children }: { kpis: DashboardKPIs | null
           </p>
         )}
 
-        <ModelChart usage={usage} locale={locale} quotaOf={quotaOf} tr={tr} />
+        <ModelChart usage={usage} source={sourceOf(usage)} locale={locale} quotaOf={quotaOf} tr={tr} />
 
-        <div className="grid grid-cols-3 gap-3 @max-4xl:grid-cols-1">
-          <ByModel usage={usage} quotaOf={quotaOf} tr={tr} />
-          <ByAccount readings={reads?.readings ?? null} profiles={reads?.profiles} usage={usage} pace={live.pace?.data} gates={live.gates?.data} tr={tr} />
-          <ByProject live={reads?.live} details={details} tr={tr} />
+        {/* Three columns only where a third holds a whole row (name, bar and figures): narrower, the figures left the card. */}
+        <div className="grid grid-cols-3 gap-3 @max-6xl:grid-cols-1">
+          <ByModel usage={usage} source={sourceOf(usage)} quotaOf={quotaOf} tr={tr} />
+          <ByAccount source={sourceOf(reads?.profiles)} readings={reads?.readings ?? null} profiles={reads?.profiles} usage={usage} pace={live.pace?.data} gates={live.gates?.data} tr={tr} />
+          <ByProject live={reads?.live} source={sourceOf(reads?.live)} details={details} tr={tr} />
         </div>
 
-        <div className="grid grid-cols-3 gap-3 @max-4xl:grid-cols-1">
-          <ByRepo usage={usage} tr={tr} />
-          <MuseByFolder folders={museFolders(reads?.projects)} tr={tr} />
-          <ProxyAttributionBox data={proxyAttribution(reads?.projects)} tr={tr} />
+        <div className="grid grid-cols-3 gap-3 @max-6xl:grid-cols-1">
+          <ByRepo usage={usage} source={sourceOf(usage)} tr={tr} />
+          <MuseByFolder folders={museFolders(reads?.projects)} source={sourceOf(reads?.projects)} tr={tr} />
+          <ProxyAttributionBox data={proxyAttribution(reads?.projects)} source={sourceOf(reads?.projects)} tr={tr} />
         </div>
 
-        <Saving usage={usage} planCost={planCost} ratio={ratioText} museTokens={museWeekTokens(reads?.projects)} quotaOf={quotaOf} tr={tr} />
+        <Saving usage={usage} planCost={planCost} ratio={ratioText} museTokens={museWeekTokens(reads?.projects)} reading={reads === null} quotaOf={quotaOf} tr={tr} />
 
         <BoardWork kpis={kpis} locale={locale} tr={tr} />
         {children}
@@ -212,24 +214,14 @@ export function HubUsageSection({ kpis, children }: { kpis: DashboardKPIs | null
   );
 }
 
-function LivePill({ answering, at, now, locale, onRetry }: { answering: boolean; at: number | null; now: number; locale: string; onRetry: () => Promise<void> }) {
-  const tr = useT();
-  const [busy, setBusy] = useState(false);
-  const ago = at === null ? 0 : Math.max(0, Math.round((now - at) / 1000));
-  const text = answering
-    ? (ago < 60 ? tr('hubUsage.liveSeconds', { n: ago }) : tr('hubUsage.liveMinutes', { n: Math.round(ago / 60) }))
-    : at === null ? tr('hubUsage.hubDownNever') : tr('hubUsage.hubDown', { time: new Date(at).toLocaleTimeString(locale === 'it' ? 'it-IT' : 'en-US', { hour: '2-digit', minute: '2-digit' }) });
+/** How fresh the hub's numbers are, and the way to ask again when it stopped answering. */
+function Freshness({ answering, at, reading, onRetry }: { answering: boolean; at: number | null; reading: boolean; onRetry: () => Promise<unknown> }) {
+  const stale = !answering && !reading;
   return (
     <span className="flex items-center gap-1.5 @max-2xl:hidden" data-testid="hub-usage-live" data-live={answering ? 'true' : 'false'}>
-      <span className="inline-flex h-5.5 items-center gap-1.25 whitespace-nowrap rounded-full border border-app-border px-2 text-mini tabular-nums text-app-text-muted">
-        <span className={`h-1.5 w-1.5 flex-none rounded-full ${answering ? 'bg-emerald-500 dark:bg-emerald-400' : 'bg-amber-500'}`} />
-        {text}
-      </span>
-      {!answering && (
-        <button type="button" disabled={busy} className={BUTTON} onClick={() => { setBusy(true); void onRetry().finally(() => setBusy(false)); }}>
-          <RefreshCw size={12} aria-hidden="true" />{tr('hubUsage.retry')}
-        </button>
-      )}
+      {/* The hub may have answered already: until the page has read its own numbers, it is still reading. */}
+      <DataFreshness testId="hub-usage-freshness" at={reading ? null : at} stale={stale} />
+      {stale && <ReadRetry source={{ reread: onRetry }} testId="hub-usage-live-again" />}
     </span>
   );
 }
@@ -249,9 +241,10 @@ function Decide({ name, pct, cap, raiseTo, onRaise }: { name: string; pct: numbe
           <div className="text-compact text-app-text"><b>{name}</b> {tr('hubUsage.overCap', { pct: p(pct), cap: p(cap) })}</div>
           <div className="mt-0.5 text-mini text-app-text-muted">{tr('hubUsage.overCapHint')}</div>
         </div>
-        <button type="button" data-testid="hub-usage-raise" disabled={busy} className={BUTTON} onClick={() => { setBusy(true); void onRaise().finally(() => setBusy(false)); }}>
+        {/* In a row of its own: BUTTON grows along its line, and in the phone's column that line is its height. */}
+        <span className="flex flex-none"><button type="button" data-testid="hub-usage-raise" disabled={busy} className={BUTTON} onClick={() => { setBusy(true); void onRaise().finally(() => setBusy(false)); }}>
           {tr('hubUsage.raise', { pct: p(raiseTo) })}
-        </button>
+        </button></span>
       </div>
     </section>
   );
@@ -261,12 +254,12 @@ function Kpi({ testId, icon, top, label, value, good = false, wide = false }: {
   testId: string; icon: ReactNode; top: string; label: string; value: ReactNode | null; good?: boolean; wide?: boolean;
 }) {
   return (
-    <div data-testid={testId} className={`${CARD} flex min-w-0 flex-col gap-0.75 px-3 py-2.5 ${wide ? '@max-2xl:col-span-2' : ''}`}>
+    <div data-testid={testId} className={`${CARD} flex min-w-0 flex-col gap-0.75 px-3 py-2.5 ${wide ? '@max-6xl:col-span-2' : ''}`}>
       <div className="flex items-center justify-between gap-2 text-app-text-muted">
         <span aria-hidden="true">{icon}</span>
-        <span className={`truncate text-mini tabular-nums ${good && top ? 'text-emerald-600 dark:text-emerald-400' : ''}`}>{top}</span>
+        <span className={`truncate text-mini tabular-nums ${good && top ? SUCCESS_TEXT : ''}`}>{top}</span>
       </div>
-      <div className={`whitespace-nowrap text-headline font-semibold tabular-nums ${value === null ? 'text-app-text-muted' : good ? 'text-emerald-600 dark:text-emerald-400' : 'text-app-text'}`}>
+      <div className={`whitespace-nowrap text-headline font-semibold tabular-nums ${value === null ? 'text-app-text-muted' : good ? SUCCESS_TEXT : 'text-app-text'}`}>
         {value === null ? '-' : value}
       </div>
       <div className="truncate text-mini text-app-text-muted">{label}</div>
@@ -275,7 +268,7 @@ function Kpi({ testId, icon, top, label, value, good = false, wide = false }: {
 }
 
 /** The Claude tokens (or their list price) per model over the window, stacked. */
-function ModelChart({ usage, locale, quotaOf, tr }: { usage: HubUsage | null; locale: string; quotaOf: (usd: number) => string; tr: Tr }) {
+function ModelChart({ usage, source, locale, quotaOf, tr }: { source: ReadSource; usage: HubUsage | null; locale: string; quotaOf: (usd: number) => string; tr: Tr }) {
   const [metric, setMetric] = useState<'tokens' | 'listUsd'>('tokens');
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(600);
@@ -321,13 +314,13 @@ function ModelChart({ usage, locale, quotaOf, tr }: { usage: HubUsage | null; lo
       <div className="flex flex-wrap items-center gap-1.5">
         {(['tokens', 'listUsd'] as const).map((m) => (
           <button key={m} type="button" aria-pressed={m === metric} onClick={() => setMetric(m)}
-            className={`rounded-xs px-2 py-0.5 text-mini ${m === metric ? 'bg-primary/10 font-medium text-blue-700 dark:text-primary' : 'text-app-text-muted hover:text-app-text'}`}>
+            className={`rounded-xs px-2 py-0.5 text-mini ${m === metric ? `bg-primary/10 font-medium ${ACTIVE_TEXT}` : 'text-app-text-muted hover:text-app-text'}`}>
             {tr(m === 'tokens' ? 'hubUsage.chart.tokens' : 'hubUsage.chart.list')}
           </button>
         ))}
       </div>
       <div ref={box} className="mt-1.5">
-        {usage && layers.length === 0 ? (
+        {source.state !== 'ok' ? <div style={{ minHeight: H }}><NotRead source={source} lines={4} /></div> : usage && layers.length === 0 ? (
           <div className="flex items-center justify-center text-compact text-app-text-muted" style={{ height: H }}>{tr('hubUsage.chart.empty')}</div>
         ) : (
           <svg width={width} height={H} role="img" aria-label={tr(metric === 'tokens' ? 'hubUsage.chart.tokens' : 'hubUsage.chart.list')} className="block">
