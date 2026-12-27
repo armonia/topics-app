@@ -3581,6 +3581,7 @@ dependencies = [
  "serde",
  "serde_json",
  "topics-server-core",
+ "topics-server-shared",
  "zstd",
 ]
 
@@ -3613,6 +3614,8 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "indexmap",
+ "libc",
  "rusqlite",
  "ryu-js",
  "serde",

@@ -155,7 +155,15 @@ export function createTopicUpdateRoutes(
         }
         if (body.systemPrompt !== undefined) topic.systemPrompt = body.systemPrompt;
         if (body.contextFiles !== undefined) topic.contextFiles = body.contextFiles;
-        if (body.pinnedMessages !== undefined) topic.pinnedMessages = body.pinnedMessages;
+        if (body.pinnedMessages !== undefined) {
+          // A NEW pin is a message of this chat. The ones already stored pass, even if their row has since gone.
+          const ofThisChat = db.query("SELECT 1 FROM messages WHERE id = ? AND session_key = ?");
+          const kept = new Set(topic.pinnedMessages ?? []);
+          const foreign = !Array.isArray(body.pinnedMessages)
+            || body.pinnedMessages.some((id: unknown) => typeof id !== "string" || (!kept.has(id) && !ofThisChat.get(id, topic.sessionKey)));
+          if (foreign) return json({ error: "a pinned message is not of this chat", code: "unknown_message" }, 400);
+          topic.pinnedMessages = body.pinnedMessages;
+        }
         // `archived` NON si cambia da qui, e dirlo e' meglio che ignorarlo: la
         // PATCH lo accettava in silenzio e non archiviava niente — un'archiviazione
         // che non archivia e non protesta e' peggio di un errore. La strada vera e'

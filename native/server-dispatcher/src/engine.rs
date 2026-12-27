@@ -294,6 +294,13 @@ impl Handle {
         self.call(move |e| e.release_work(&id, &source));
     }
 
+    /// `cancelRemoteRun` of a card a person took; `None` = no run on another computer.
+    pub fn cancel_taken_run(&self, task_id: &str) -> impl std::future::Future<Output = Option<bool>> + Send {
+        let id = task_id.to_string();
+        let answer = self.run(move |e| async move { e.remote_lane().cancel_taken_run(&id).await });
+        async move { answer.await.flatten() }
+    }
+
     /// `onProjectResumed`: a person pressed "Continua" on a paused project.
     pub fn project_resumed(&self, project_id: &str) {
         let id = project_id.to_string();
@@ -368,6 +375,15 @@ impl Dispatch for Handle {
         })
     }
 
+    fn on_enter_review(&self, task_id: &str) {
+        let task = task_id.to_string();
+        self.call(move |e| {
+            if !e.quiet() {
+                e.on_enter_review(&task);
+            }
+        });
+    }
+
     fn on_blocker_done(&self, task_id: &str) {
         let task = task_id.to_string();
         self.call(move |e| {
@@ -421,6 +437,10 @@ impl Dispatch for Handle {
 
     fn dispatch_work(&self) -> Value {
         self.call(|e| e.dispatch_work()).unwrap_or(Value::Null)
+    }
+
+    fn heat_holds(&self) -> bool {
+        self.call(|e| e.core.heat_gate.borrow().holds_queue).unwrap_or(false)
     }
 
     fn sample_card_weight(&self, tree_gb: Option<f64>) {

@@ -23,6 +23,8 @@ pub trait TreeWatch: Send + Sync {
     /// Idempotent; called on every listing of the folder.
     fn watch(&self, path: &str);
     fn unwatch(&self, path: &str);
+    /// How many folders are watched, and the latest failure (`{projectPath, message, at}`).
+    fn health(&self) -> (usize, Option<Value>);
 }
 
 #[derive(Default)]
@@ -92,6 +94,11 @@ impl Watchers {
     /// Once, at wiring time.
     pub fn set_tree_watch(&self, trees: Box<dyn TreeWatch>) {
         let _ = self.trees.set(trees);
+    }
+
+    /// [`TreeWatch::health`] of the project trees.
+    pub fn tree_health(&self) -> (usize, Option<Value>) {
+        self.trees.get().map(|trees| trees.health()).unwrap_or_default()
     }
 
     pub fn publish(&self, frame: Value) {

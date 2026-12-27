@@ -44,7 +44,8 @@ pub fn start(app: &Arc<App>) {
     turn::start(app);
 }
 
-pub(crate) use topics::archive_for_system;
+pub(crate) use turn::mark_navigated;
+pub(crate) use topics::{archive_for_system, post_closed_work};
 
 /// A new id for a row of `messages` (`crypto.randomUUID`).
 pub(crate) fn new_row_id() -> String {
@@ -106,6 +107,26 @@ mod read_tests {
 
         let body = get(&app, "/api/topics/t/messages").await;
         assert_eq!(body["messages"][0]["blocks"][0]["toolCall"]["detail"]["output"], json!(output), "{body}");
+    }
+
+    /// The turn in flight is read back with its tool calls, which its row keeps
+    /// only inside the blocks.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_messages_of_a_turn_in_flight_carry_its_tool_calls() {
+        let app = app_with_a_chat("partial-calls").await;
+        app.ctx
+            .db
+            .write(|db| {
+                db.execute_batch(
+                    r#"INSERT INTO messages (id, session_key, role, content, partial, timestamp, sort_order, tool_calls, blocks)
+                       VALUES ('m','s','assistant','half',1,'x',0,'[]','[{"kind":"tool","toolCall":{"id":"t1","name":"Bash","status":"running"}}]');"#,
+                )
+            })
+            .await
+            .expect("row");
+
+        let body = get(&app, "/api/topics/t/messages").await;
+        assert_eq!(body["messages"][0]["toolCalls"][0]["id"], json!("t1"), "{body}");
     }
 
     /// `promptNumber` counts what the person typed: not the rows that open like
@@ -173,6 +194,60 @@ mod read_tests {
         crate::wire::chat::hold_at_boot(&app, "s", false);
         get(&app, "/api/history/s").await;
         assert_eq!(open().await, (0, "closed-outside".to_string()));
+    }
+
+    /// What Bun's `messageQuotaField` says of the same rows, on the same database
+    /// and history; `None` without Bun, except where the job demands the parity.
+    fn bun_quota(database: &str, history: &std::path::Path) -> Option<Value> {
+        const SCRIPT: &str = r#"
+          import { Database } from "bun:sqlite";
+          import * as quota from "./server/usage/project-quota.ts";
+          const db = new Database(process.env.DB_PATH);
+          quota.setProjectQuotaRunnerForTests(async (d, now) => quota.projectQuota(d, { now, historyFile: process.env.HISTORY, listTranscripts: () => [] }));
+          await quota.refreshProjectQuota(db);
+          const rows = db.query(`SELECT m.id id, t.provider provider, m.timestamp timestamp, m.model model, m.usage_prompt_tokens usagePromptTokens,
+            m.usage_completion_tokens usageCompletionTokens, m.cache_read_tokens cacheReadTokens, m.cache_creation_tokens cacheCreationTokens,
+            m.cache_creation_1h_tokens cacheCreation1hTokens FROM messages m JOIN topics t ON t.session_key = m.session_key`).all();
+          console.log(JSON.stringify(Object.fromEntries(rows.map((m) => [m.id, quota.messageQuotaField(db, m, m.provider).quotaPct ?? null]))));
+        "#;
+        let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let run = std::process::Command::new("bun").args(["-e", SCRIPT]).env("DB_PATH", database).env("HISTORY", history).current_dir(repo).output();
+        match run {
+            Ok(out) if out.status.success() => Some(serde_json::from_slice(&out.stdout).expect("Bun's answer")),
+            other if std::env::var("TOPICS_PARITY_REQUIRED").is_ok_and(|on| on == "1") => panic!("parity needs bun: {other:?}"),
+            other => {
+                eprintln!("quotaPct not compared with Bun: {other:?}");
+                None
+            }
+        }
+    }
+
+    /// The share of the week on the messages of a chat and on its history: Bun's
+    /// numbers, and no field where the share cannot be told.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn messages_and_history_carry_the_quota_share_bun_would() {
+        let app = app_with_a_chat("quota-share").await;
+        let history = crate::wire::metering::money::quota_fixture::priced_chats(&app).await;
+        let database = app.ctx.db.read(|db| Ok(db.path().map(str::to_string))).await.expect("read").expect("a file");
+        let bun = bun_quota(&database, &history);
+        for (session, chat, ids) in [("s", "t", &["m1", "m2", "m3", "m4"][..]), ("z", "c", &["m5"][..])] {
+            for path in [format!("/api/topics/{chat}/messages"), format!("/api/history/{session}"), format!("/api/history/{session}?limit=0")] {
+                let body = get(&app, &path).await;
+                let rows = body["messages"].as_array().expect("messages");
+                assert_eq!(rows.iter().map(|m| m["id"].as_str().unwrap_or_default()).collect::<Vec<_>>(), ids, "{path}");
+                for row in rows {
+                    let id = row["id"].as_str().unwrap_or_default();
+                    let pct = row.get("quotaPct").and_then(Value::as_f64);
+                    assert_eq!(pct.is_some(), ["m1", "m2", "m3"].contains(&id), "{path} {row}");
+                    if let Some(pct) = pct {
+                        assert_eq!((pct * 10_000.0).round() / 10_000.0, pct, "four decimals: {path} {row}");
+                    }
+                    if let Some(bun) = &bun {
+                        assert_eq!(pct, bun[id].as_f64(), "{path} {id}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]

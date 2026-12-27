@@ -16,6 +16,7 @@ mod stream;
 pub(crate) use stream::Columns;
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -40,6 +41,7 @@ use topics_server_providers::{Handler, Provider, SendOptions, StreamEvent};
 
 use super::topics::url_pairs;
 pub(in crate::wire::chat_api) use super::topics::host::Codec;
+use crate::wire::chat::Stopping;
 use crate::App;
 use ports::{lock, Ports};
 
@@ -62,6 +64,11 @@ struct RouterState {
 
 fn router_state(app: &App) -> Arc<RouterState> {
     app.services.get::<RouterState>()
+}
+
+/// The chat's pane went somewhere: a localhost address in the answer moves it no more.
+pub(crate) fn mark_navigated(app: &App, topic_id: &str) {
+    lock(&router_state(app).navigated).insert(topic_id.to_string());
 }
 
 /// Stops the live turns of a session and waits until they have written their
@@ -277,7 +284,8 @@ async fn turn(app: Arc<App>, request: ChatRequest, asked: Asked, answer: oneshot
         live.inbox = Some(inbox.clone());
         live.sse = Some(chunks);
         live.ping = Some(ping);
-        live.handler = Some(provider_handler(inbox.clone()));
+        let stopping = ports.app.services.find::<crate::wire::chat::Stopping>().unwrap_or_default();
+        live.handler = Some(provider_handler(inbox.clone(), stopping));
     }
     {
         let mut turns = lock(&state.turns);
@@ -421,11 +429,23 @@ fn turn_event(event: StreamEvent) -> ProviderEvent {
     }
 }
 
+/// A turn aborted with no cause while the server stops was cut by the restart:
+/// without one its row would read as a plain cut, and nothing would resume it.
+/// (Bun writes the plain cut for the engines that run inside the process.)
+fn cut_by_stop(event: StreamEvent, stopping: &Stopping) -> StreamEvent {
+    let StreamEvent::Aborted { message } = event else { return event };
+    let mut message = message.unwrap_or_default();
+    if message.turn_end.is_none() && stopping.0.load(Ordering::SeqCst) {
+        message.turn_end = serde_json::from_value(json!({ "end": "cancelled", "cause": "server-shutdown" })).ok();
+    }
+    StreamEvent::Aborted { message: Some(message) }
+}
+
 /// The handler a provider is given: it only queues, the turn's own task writes.
-pub(super) fn provider_handler(inbox: UnboundedSender<TurnMessage>) -> Handler {
+pub(super) fn provider_handler(inbox: UnboundedSender<TurnMessage>, stopping: Arc<Stopping>) -> Handler {
     Arc::new(move |event| {
         // A closed inbox is a turn that is over: a late event has no row to go to.
-        let _ = inbox.send(TurnMessage::Provider(turn_event(event)));
+        let _ = inbox.send(TurnMessage::Provider(turn_event(cut_by_stop(event, &stopping))));
     })
 }
 
@@ -436,7 +456,7 @@ mod tests {
     #[test]
     fn every_text_piece_reaches_the_turn_in_order() {
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let handler = provider_handler(tx);
+        let handler = provider_handler(tx, Arc::default());
         for piece in ["one ", "two ", "two "] {
             handler.event(StreamEvent::TextDelta { text: piece.into(), full_text: String::new() });
         }

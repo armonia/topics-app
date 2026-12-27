@@ -14,7 +14,7 @@ use axum::{Extension, Router};
 use tokio::sync::mpsc;
 use topics_server_core::{Caller, Ctx};
 
-use super::{Out, PaneHub, Upgrade};
+use super::{BackgroundKind, Out, PaneHub, Upgrade};
 
 /// `maxPayloadLength` of the Bun server.
 const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
@@ -36,6 +36,7 @@ pub fn upgrade_of(context: String, query: Option<&str>, caller: Option<&Caller>)
         remote: caller.is_none_or(|c| !c.is_loopback()),
         expects_executor: first("executor").as_deref() == Some("1"),
         expects_native_host: first("host").as_deref() == Some("native"),
+        background: first("background").as_deref().and_then(BackgroundKind::parse),
     }
 }
 

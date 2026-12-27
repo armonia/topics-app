@@ -5,8 +5,8 @@
 #
 # The Tauri shell spawns this sidecar on machines with no external launchd server
 # (see desktop-tauri/src-tauri/src/lib.rs decide_upstream_and_spawn). It runs with
-# NO_TLS + an isolated TOPICS_DATA_DIR, and embeds the DB migrations (compiled via
-# migrations-embedded.ts — regenerate with scripts/gen-migrations-manifest.ts).
+# NO_TLS + an isolated TOPICS_DATA_DIR, and embeds the DB migrations: Bun reads
+# server/db/migrations/ while it bundles migrations-embedded.ts (nothing to regenerate).
 #
 # playwright-core / chromium-bidi / electron are marked EXTERNAL: they're an
 # optional server-side CDP fallback, pull unresolvable optional deps into the
@@ -35,7 +35,7 @@ ENTRY="./server/sidecar-entry.ts"
 # Modules started as a Worker are separate entrypoints of the compile, or the
 # binary cannot find them at runtime (`server/services/external-sessions.ts`,
 # censusWorkerSpec). They resolve relative to the entrypoints' common root, server/.
-WORKERS=(./server/lib/external-sessions-worker.ts ./server/usage/project-quota-worker.ts ./server/services/card-autonomy-worker.ts)
+WORKERS=(./server/lib/external-sessions-worker.ts ./server/lib/home-files-worker.ts ./server/usage/project-quota-worker.ts ./server/services/card-autonomy-worker.ts)
 
 # Keep the embedded migrations manifest current before compiling — a stale manifest
 # would ship an out-of-date schema into the sidecar.

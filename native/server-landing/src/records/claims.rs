@@ -8,6 +8,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use serde_json::{json, Value};
 use topics_server_core::rusqlite::params;
 
+use super::card_work_dirs::card_work_dirs;
 use super::report_checks::{check_report, git_questions, BoardLinks, RepoProbe};
 use super::report_probe::{probe_for_root, SearchContext};
 use super::{full, rows, str_of, RecordError, Records};
@@ -46,6 +47,21 @@ pub struct LateNote {
     context: SearchContext,
     reports: Vec<String>,
     board: BoardLinks,
+}
+
+/// Where a cited commit is looked for: the card's own checkout, then the folders
+/// of its `dir:` lines (ahead of the others, the probe caps how many it asks),
+/// then the known repositories.
+fn searched_roots(description: &str, own_root: Option<String>, roots: &dyn ReportRoots) -> Vec<String> {
+    let mut known = roots.repo_roots();
+    if known.is_empty() {
+        known = roots.project_dirs();
+    }
+    #[allow(deprecated)]
+    let home = std::env::home_dir().unwrap_or_default();
+    known.splice(0..0, card_work_dirs(description, &home));
+    known.splice(0..0, own_root);
+    known
 }
 
 fn bare(id: &str) -> String {
@@ -127,11 +143,8 @@ impl Records<'_> {
 
         let row = self.row(task)?;
         let own_root = roots.root_for(task, project, row.as_ref().and_then(|r| str_of(r, "assigned_topic_id"))).filter(|r| !r.is_empty());
-        let mut known_roots = roots.repo_roots();
-        if known_roots.is_empty() {
-            known_roots = roots.project_dirs();
-        }
-        known_roots.splice(0..0, own_root.clone());
+        let description = row.as_ref().and_then(|r| str_of(r, "description")).unwrap_or("");
+        let known_roots = searched_roots(description, own_root.clone(), roots);
 
         // Ids of cards and topics are not commits. A table that is missing leaves the other.
         let mut known_ids = HashSet::new();
@@ -200,5 +213,36 @@ impl Records<'_> {
         };
         self.board.add_comment(&comment).map_err(RecordError::Failed)?;
         Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Roots;
+    impl ReportRoots for Roots {
+        fn root_for(&self, _: &str, _: Option<&str>, _: Option<&str>) -> Option<String> {
+            None
+        }
+        fn repo_roots(&self) -> Vec<String> {
+            vec!["/known".into()]
+        }
+        fn project_dirs(&self) -> Vec<String> {
+            Vec::new()
+        }
+        fn server_root(&self) -> String {
+            "/server".into()
+        }
+    }
+
+    #[test]
+    fn the_folder_of_a_dir_line_is_searched_ahead_of_the_known_repositories() {
+        let repo = std::env::temp_dir().join(format!("claims-dir-{}", std::process::id()));
+        std::fs::create_dir_all(repo.join(".git")).expect("repository");
+        let repo = repo.to_string_lossy().into_owned();
+        let roots = searched_roots(&format!("dir: {repo}"), Some("/own".into()), &Roots);
+        assert_eq!(roots, vec!["/own".to_string(), repo.clone(), "/known".into()]);
+        let _ = std::fs::remove_dir_all(&repo);
     }
 }

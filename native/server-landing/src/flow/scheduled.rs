@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{json, Value};
-use topics_server_core::{js, rusqlite};
+use topics_server_core::{js, reconciler_mode, rusqlite, step_owners};
 
 use super::words::REVIEWER_ANSWER_NOTE;
 use super::{filled, head, lock, owned, text, Flow};
@@ -22,10 +22,39 @@ const MAX_UNMEASURED_PASSES: u32 = 3;
 pub(super) const MAX_SENSE_CALLS_PER_DAY: i64 = 60;
 const SENSE_WINDOW_MS: i64 = 86_400_000;
 const GREEN_START_DELAY: Duration = Duration::from_millis(500);
+/// The pace of a card that needs a verdict on a board whose rule is off.
+const VERDICT_REVIEW_MINUTES: i64 = 10;
 
 impl Flow {
     pub(super) fn scheduled_minutes(&self, project_id: &str) -> i64 {
         self.ports.cards.workflow_rules(project_id).map_or(0, |r| r.scheduled_review_minutes)
+    }
+
+    /// The independent review's pace for this card, 0 = it does not run. Owners
+    /// that cannot be read are nobody's yes.
+    fn review_minutes_for(&self, card: &Value) -> i64 {
+        let (id, project) = (text(card, "id").unwrap_or(""), text(card, "projectId").unwrap_or(""));
+        let Ok(settings) = self.ports.cards.board_settings(project) else { return 0 };
+        let mut read = None;
+        self.ports.store.with(&mut |db| {
+            let owners = step_owners::land_owners(db, id, settings.dispatch_auto_merge);
+            let chosen = step_owners::review_chosen_on_card(db, id);
+            read = owners.and_then(|owners| Ok((owners, chosen?))).ok().filter(|_| !reconciler_mode::is_reconciler_on(db, project));
+        });
+        // On a board the reconciler acts on, the one reviewer is the reconciler's.
+        let Some((owners, chosen)) = read else { return 0 };
+        let board = self.scheduled_minutes(project);
+        let Some(land) = owners else { return board };
+        if land.held || land.owners.review == "person" {
+            return 0;
+        }
+        if board > 0 {
+            return board;
+        }
+        // Off on the board, it still runs where a verdict is needed: the card asked for it, or would merge alone.
+        let invisible = || card.get("labels").and_then(Value::as_array).is_some_and(|l| l.iter().any(|l| text(l, "label") == Some("invisibile"))); // allow-italian: the label of the board
+        let would_merge = land.owners.approval != "person" && (invisible() || self.ports.host.sight_delegated(id, project));
+        if chosen || would_merge { VERDICT_REVIEW_MINUTES } else { 0 }
     }
 
     fn reviewer_covers(&self, project_id: &str) -> Vec<String> {
@@ -42,8 +71,8 @@ impl Flow {
 
     fn record_sense_call(&self) -> Result<(), String> {
         let now = js::now_ms();
-        let mut out = Ok(());
-        self.ports.store.with(&mut |db| {
+        let mut out = Err("the judgment could not be counted".to_string());
+        self.ports.store.write(&mut |db| {
             out = db
                 .execute("INSERT INTO scheduled_review_judgments (at) VALUES (?)", [now])
                 .and_then(|_| db.execute("DELETE FROM scheduled_review_judgments WHERE at < ?", [now - SENSE_WINDOW_MS]))
@@ -101,7 +130,7 @@ impl Flow {
     pub(super) fn start_scheduled_pass(self: &Arc<Self>, card: &Value, immediate: bool) {
         let id = owned(card, "id").unwrap_or_default();
         let project = owned(card, "projectId").unwrap_or_default();
-        let minutes = self.scheduled_minutes(&project);
+        let minutes = self.review_minutes_for(card);
         let running = {
             let sweeping = lock(&self.sweeping);
             if minutes <= 0 || sweeping.passes.len() >= MAX_SCHEDULED_PASSES || sweeping.passes.contains(&id) {
@@ -325,7 +354,7 @@ impl ScheduledDoors for Doors<'_> {
     }
     fn record(&self, entry: &OutcomeRecord) {
         let mut failed = None;
-        self.flow.ports.store.with(&mut |db| {
+        self.flow.ports.store.write(&mut |db| {
             failed = db
                 .execute(
                     "INSERT INTO scheduled_review_outcomes (task_id, commit_sha, outcome, reason, at) VALUES (?, ?, ?, ?, ?)",

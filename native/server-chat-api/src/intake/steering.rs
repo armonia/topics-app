@@ -168,7 +168,7 @@ pub async fn replay_returned_steer(port: &impl IntakePort, state: &IntakeState, 
         } else {
             // A chat archived or deleted meanwhile gets no turn from the machine.
             match port.topic_by_session_key(session_key) {
-                Some(topic) if !js::truthy(&topic["archived"]) => {}
+                Some(topic) if port.chat_takes_turns(&topic, session_key) => {}
                 _ => {
                     port.note_steer_failed(session_key, &item.id);
                     return ReplayOutcome::ChatGone;

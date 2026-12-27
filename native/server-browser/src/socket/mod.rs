@@ -7,6 +7,7 @@
 //! holds what Bun kept in the closures of its single thread; while it is held the
 //! engine is only asked for plain reads, and everything async is spawned.
 
+mod background;
 mod delegate;
 mod handoff;
 mod host_viewport;
@@ -14,12 +15,15 @@ mod liveness;
 mod message;
 mod mirror;
 mod pane;
+mod recovery;
 pub mod serve;
 mod standing;
 mod timer;
 mod wait_host;
 mod webrtc;
 
+#[cfg(test)]
+mod background_tests;
 #[cfg(test)]
 mod tests;
 
@@ -33,6 +37,7 @@ use tokio::sync::{mpsc, oneshot, Notify};
 use tokio::time::Instant;
 use topics_server_browser_api::NativePanes;
 
+pub use background::{AgentOf, BackgroundKind, BackgroundPages, BackgroundWorld, ChatOf, ShellLink, ShellOrders};
 pub use delegate::{uuid, Delegates, Executor, PaneState, PaneWait, OP_TIMEOUT, RETURN_TIMEOUT};
 pub use handoff::{merge_storage_state, Handoff};
 pub use standing::STANDING_EVERY;
@@ -69,6 +74,8 @@ pub struct Upgrade {
     pub remote: bool,
     pub expects_executor: bool,
     pub expects_native_host: bool,
+    /// A page no window is showing.
+    pub background: Option<BackgroundKind>,
 }
 
 enum Cast {
@@ -180,8 +187,15 @@ impl Executor for Socket {
     fn send(&self, message: Value) -> bool {
         Socket::send(self, &message)
     }
-    fn alive(&self) -> bool {
-        self.is_open()
+    /// `keepsExecutor`: a real pane always keeps its place. A background page
+    /// gives way to a pane and to its own reconnection, but not to the
+    /// background page of a second app.
+    fn keeps(&self, next: &dyn Executor) -> bool {
+        let second_app = next.background_client().is_some_and(|client| client != self.info.client_id.as_deref());
+        self.is_open() && (self.info.background.is_none() || second_app)
+    }
+    fn background_client(&self) -> Option<Option<&str>> {
+        self.info.background.map(|_| self.info.client_id.as_deref())
     }
 }
 
@@ -272,9 +286,17 @@ impl PaneHub {
         self.sockets(context).iter().filter(|s| Some(s.n) != except && s.is_viewer()).count()
     }
 
-    /// `hasAttachedPane`: an executor socket attaches when it has registered.
+    /// `hasAttachedPane`: an executor socket attaches when it has registered, and
+    /// a card's tab hosted off screen is no pane at all.
     pub fn pane_attached(&self, context: &str) -> bool {
-        self.sockets(context).iter().any(|s| s.is_open() && !(s.info.expects_executor && !s.is_native_delegate()))
+        self.sockets(context)
+            .iter()
+            .any(|s| s.is_open() && s.info.background != Some(BackgroundKind::Card) && !(s.info.expects_executor && !s.is_native_delegate()))
+    }
+
+    /// Is the executor of the context a page no window is showing?
+    pub fn is_background(&self, context: &str) -> bool {
+        self.sockets(context).iter().any(|s| s.is_native_delegate() && s.info.background.is_some())
     }
 
     /// `(contexts, sockets)` for `/api/system/status`.

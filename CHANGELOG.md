@@ -2,12 +2,81 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
-## 2.5.169 — 2026-12-25
+## 2.5.173 — 2026-12-26
+
+### Correzioni
+- **dispatch** · the cloud's session limit keeps its measured cost and uses unused quota (#5806)
+
+### Sotto il cofano
+- Stop warning "NOT merged" on branches their merged pull request holds (#5787)
+
+## 2.5.172 — 2026-12-26
+
+### Correzioni
+- **sidebar** · a chat moved while the page connects is no longer lost until a reload (#5795)
+
+### Sotto il cofano
+- claude/card-c4ef3ea0-0464-mckz3v (card c4ef3ea0) (#5774)
+- claude/card-f58faa87-dc32 (card f58faa87) (#5745)
+- claude/card-f58faa87-8dd7-c18e75 (card f58faa87) (#5789)
+- Model menu: the model a chat runs by default is never folded away (#5791)
+- **e2e** · the sidebar motion proofs run on painted frames, not on the wall clock (#5796)
+- Fail a check when cloud quota renews unused with free seats and free backlog cards (#5794)
+- topics/padded-cocoon (card 47905cd4) (#5512)
+- Design group 2: readable reasoning and questions, useful hints, the files of this Mac, one field for a new tab, one meter for time and usage (#5615)
+- claude/card-bdd09c3f-9ef0-cg7oin (card bdd09c3f) (#5798)
+
+## 2.5.171 — 2026-12-26
+
+### Correzioni
+- **board** · a refused delivery wakes the agent once per run (#5737)
+- **dispatch** · the cloud's session limit no longer pays for the Mac (#5777)
+
+### Sotto il cofano
+- claude/card-967570df-c7ad-9q041q (card 967570df) (#5731)
+- claude/card-fb62f2d7-b362 (card fb62f2d7) (#5730)
+- claude/card-0f3bdff6-7ea4-mfqiyq (card 0f3bdff6) (#5743)
+- claude/card-4484b31b-c570 (card 4484b31b) (#5747)
+- claude/card-5d6f07a5-49e7 (card 5d6f07a5) (#5773)
+- claude/card-f09d8773-6eff-qmz3di (card f09d8773) (#5780)
+- what an agent brings after its job was closed still reaches the chat (#5756)
+- re-run a starved run when the only other reds are summary jobs (#5753)
+- the mock of the browser's socket stops its frames with the socket (#5699)
+- claude/card-428342d9-6a6c-jo0ohw (card 428342d9) (#5698)
+- measure the streaming bench again before calling it red (#5757)
+
+## 2.5.170 — 2026-12-26
+
+### Correzioni
+- **projects** · a changed icon shows within seconds on a loaded machine too (#5720)
+- **release** · a red version PR is re-run once, then closed (#5723)
+
+### Sotto il cofano
+- Video aperti fermi, muti e col primo fotogramma visibile (card 1aa95101) (#5677)
+- claude/card-de1f7edb-f79e (card de1f7edb) (#5711)
+- claude/card-e01c04bb-5eda-zxtbfh (card e01c04bb) (#5712)
+- claude/card-680c2aca-d17d (card 680c2aca) (#5717)
+- bound and retry the Linux webview deps install (#5721)
+- **e2e** · the provider spec leaves the server's default model as it was (#5763)
+- claude/card-c48cd8bb-6acb-44rqcq (card c48cd8bb) (#5673)
+- claude/card-35f3193b-338e-r0qf9g (card 35f3193b) (#5725)
+
+## 2.5.169 — 2026-12-26
+
+### Correzioni
+- **board** · a redelivery replaces the CI shot of the earlier commit (#5687)
+- **usage** · Topics' own processes are never billed to one chat (#5714)
 
 ### Sotto il cofano
 - claude/card-a1ba7998-c9d4-p2uu3j (card a1ba7998) (#5686)
 - claude/card-8753d737-c471-m55mtq (card 8753d737) (#5683)
 - claude/card-3f3fe5c6-ea7d-5uzwpq (card 3f3fe5c6) (#5685)
+- claude/card-73f4b264-898f-71dj6b (card 73f4b264) (#5692)
+- claude/card-2ecdc1d6-0459 (card 2ecdc1d6) (#5695)
+- claude/card-c205c23c-bd16-rw7oy0 (card c205c23c) (#5694)
+- claude/card-a2ac8c24-212a-8xwcwr (card a2ac8c24) (#5701)
+- claude/card-a4232e9f-6d71-oaeqct (card a4232e9f) (#5703)
+- claude/card-670c3e54-b44e-h451io (card 670c3e54) (#5684)
 
 ## 2.5.168 — 2026-12-25
 

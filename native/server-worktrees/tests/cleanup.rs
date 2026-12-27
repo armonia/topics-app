@@ -621,6 +621,30 @@ fn a_list_only_pass_says_what_would_go_and_removes_nothing() {
 }
 
 #[test]
+fn a_branch_left_behind_goes_only_when_its_pull_request_holds_it() {
+    let b = Bench::new();
+    b.sql("DROP TABLE tasks; CREATE TABLE tasks (id TEXT, status TEXT, archived INTEGER, assigned_topic_id TEXT, delivery_branch TEXT, prior_branch TEXT, base_branch TEXT, past_delivery_branches TEXT);");
+    let main = sh(&b.repo, &["branch", "--show-current"]);
+    for branch in ["topics/left", "topics/unmerged"] {
+        sh(&b.repo, &["checkout", "-q", "-b", branch, &main]);
+        commit(&b.repo, &branch.replace('/', "_"));
+    }
+    let head = sh(&b.repo, &["rev-parse", "topics/left"]);
+    sh(&b.repo, &["checkout", "-q", &main]);
+    sh(&b.repo, &["merge", "--squash", "-q", "topics/left"]);
+    sh(&b.repo, &["commit", "-qm", "squash"]);
+    let pull = json!({ "number": 7, "mergeCommit": sh(&b.repo, &["rev-parse", "HEAD"]), "headRefOid": head, "intoDefault": true });
+    let there = |branch: &str| !sh(&b.repo, &["for-each-ref", &format!("refs/heads/{branch}")]).is_empty();
+    for (mode, stays) in [("list", true), ("remove", false)] {
+        let mut settings = json!({ "abandonDays": 7, "gcForeign": "off", "maxPerProject": 20, "quarantineDays": 7 });
+        merge(&mut settings, json!({ "listOnly": mode == "list" }));
+        let (summary, _) = collect(&b, json!({ "settings": settings, "mergedPulls": { "topics/left": [&pull] } }), json!({}));
+        assert_eq!(summary.leftover_branches, Some(vec!["topics/left".to_string()]), "{mode}");
+        assert_eq!((there("topics/left"), there("topics/unmerged")), (stays, true), "{mode}");
+    }
+}
+
+#[test]
 fn a_process_an_open_chat_or_an_unreadable_list_keeps_the_worktree() {
     let cases = [
         ("a process of the machine", "processo nella cartella: python3"),

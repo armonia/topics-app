@@ -30,16 +30,16 @@ function header(run: Partial<CommandRunInfo>): string {
 }
 
 describe('the duration in a run\'s header', () => {
-  test('unknown, ended at its own start: the duration is unknown, not 0.0s', () => {
+  test('unknown, ended at its own start: the duration is unknown, not 0.0 s', () => {
     // Before the fix: «0.0s».
     expect(header({})).toBe('durata sconosciuta');
   });
 
   test('unknown, ended at its last sign of life: the measured time', () => {
-    expect(header({ endedAt: '2026-10-03T10:07:30.000Z' })).toBe('7m 30s');
+    expect(header({ endedAt: '2026-10-03T10:07:30.000Z' })).toBe('7 min 30 s');
   });
 
   test('a run that ended with a code at its start really took no time', () => {
-    expect(header({ status: 'done', exitCode: 0 })).toBe('0.0s');
+    expect(header({ status: 'done', exitCode: 0 })).toBe('0.0 s');
   });
 });

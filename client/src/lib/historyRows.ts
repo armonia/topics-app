@@ -103,12 +103,16 @@ export function buildHistoryRows(input: {
 
   for (const closed of input.kind === 'page' ? [] : input.closedTabs ?? []) {
     const url = closed.pane.type === 'browser' ? closed.pane.url : undefined;
+    // An empty new tab, closed: there is nowhere to go back to.
+    if (closed.pane.type === 'browser' && !url) continue;
+    // «Browser» is what a page is called until it says its title: its address says more.
+    const title = url && /^browser$/i.test(closed.pane.title ?? '') ? '' : closed.pane.title;
     const projectLabel = closed.projectPath ? getProjectLabel(closed.projectPath) : '';
     const cwd = closed.terminal?.cwd ? getProjectLabel(closed.terminal.cwd) : '';
     rows.push({
       id: `tab:${closed.id}`,
       kind: 'tab',
-      label: closed.pane.title || (url ? prettyUrl(url) : '') || closed.pane.type,
+      label: title || (url ? prettyUrl(url) : '') || closed.pane.type,
       detail: [projectLabel, cwd && cwd !== projectLabel ? cwd : ''].filter(Boolean).join(' · '),
       at: closed.closedAt,
       url,
@@ -129,9 +133,17 @@ export function buildHistoryRows(input: {
     });
   }
 
+  return findHistoryRows(rows, input);
+}
+
+/** The history's one search rule (HISTORY-04) and its filters, over rows already built. */
+export function findHistoryRows(
+  rows: readonly HistoryRow[],
+  input: { query?: string; kind?: HistoryRowKind; range?: HistoryRange; now?: number; limit?: number },
+): HistoryRow[] {
   const range = input.range ?? 'all';
   const now = input.now ?? Date.now();
-  const inRange = range === 'all' ? rows : rows.filter((r) => historyRangeOf(r.at, now) === range);
+  const inRange = rows.filter((r) => (!input.kind || r.kind === input.kind) && (range === 'all' || historyRangeOf(r.at, now) === range));
 
   const terms = (input.query ?? '').toLowerCase().split(/\s+/).filter(Boolean);
   const filtered = terms.length === 0

@@ -56,7 +56,7 @@ const SCHEMA = `
   CREATE TABLE projects (slug TEXT, path TEXT);
   CREATE TABLE app_settings (worktree_root TEXT);
   CREATE TABLE topics (id TEXT, worktree_id TEXT, project_path TEXT, archived INTEGER, session_key TEXT);
-  CREATE TABLE tasks (id TEXT, status TEXT, archived INTEGER, assigned_topic_id TEXT, delivery_branch TEXT);
+  CREATE TABLE tasks (id TEXT, status TEXT, archived INTEGER, assigned_topic_id TEXT, delivery_branch TEXT, prior_branch TEXT, base_branch TEXT, past_delivery_branches TEXT);
   CREATE TABLE task_attempts (task_id TEXT, worktree_id TEXT, state TEXT, created_at TEXT, ended_at TEXT);
   CREATE TABLE task_comments (task_id TEXT, kind TEXT, created_at TEXT);
   CREATE TABLE messages (session_key TEXT, timestamp TEXT);

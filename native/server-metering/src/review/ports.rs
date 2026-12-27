@@ -34,6 +34,14 @@ pub trait ReviewPolicy {
     fn newest_claude_id(&self, family: &str) -> String;
 }
 
+/// What keeps a reviewer from starting: the CI of the delivery's pull request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PrCi {
+    Red(String),
+    /// Running, or a wait that ran out: nothing is spent on the card.
+    Held(String),
+}
+
 /// The doors of one review pass (`ScheduledReviewDeps`). The calls block: the
 /// integrator runs a pass off the async threads. An `Err` is what `String(e)`
 /// of the rejected promise reads in Bun.
@@ -63,6 +71,10 @@ pub trait ReviewDoors {
         Ok(())
     }
     fn turn_is_live(&mut self, card: &ScheduledReviewCard) -> bool;
+    /// Asked before anything is spent on the delivery; `None`: it may go on.
+    fn pr_ci(&mut self, _card: &ScheduledReviewCard) -> Option<PrCi> {
+        None
+    }
     fn decided_since(&mut self, _card: &ScheduledReviewCard) -> bool {
         false
     }

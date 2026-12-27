@@ -208,6 +208,12 @@ pub trait HostPorts: Send + Sync {
     fn machine_turns_hold(&self, _session_key: &str) -> Option<String> {
         None
     }
+    /// The sentence that holds the whole queue while the computer is too hot.
+    fn machine_hot(&self) -> Option<String> {
+        None
+    }
+    /// The next turn of this session starts whatever the machine ceiling says.
+    fn release_place(&self, _session_key: &str) {}
     /// The sentence that holds the whole queue while the machine is full.
     fn machine_turns_full(&self) -> Option<String> {
         None
@@ -347,6 +353,10 @@ pub trait HostPorts: Send + Sync {
     }
     fn checks_running(&self) -> Option<PortResult<u32>> {
         None
+    }
+    /// A delivery of this card is being gated with no turn open: not a missed one.
+    fn delivery_in_flight(&self, _task_id: &str) -> bool {
+        false
     }
     fn checks_off_lane(&self, _task_id: &str) -> bool {
         false

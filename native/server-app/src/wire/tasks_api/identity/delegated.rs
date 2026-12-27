@@ -2,7 +2,8 @@
 //! live capability of a guest and the queueing of a delegated run.
 
 use serde_json::{json, Value};
-use topics_server_core::rusqlite::{params, params_from_iter, types::Value as Sql, Connection, OptionalExtension, Row};
+use topics_server_core::rusqlite::{params_from_iter, types::Value as Sql, Connection, OptionalExtension, Row};
+use topics_server_shared::server::delegated_agent_start::{queue_delegated_run, AgentStartCapability};
 use topics_server_shared::server::project_identity::ProjectIdentityResolver;
 
 use super::grants::{Boards, Principal};
@@ -75,44 +76,26 @@ pub(super) fn queue_run(db: &Connection, input: &Value, now: i64) -> Result<(), 
     else {
         return Err("task_not_executable".into());
     };
+    let number = capability["maxDurationMinutes"].as_i64().unwrap_or(0);
+    let held = AgentStartCapability {
+        id: capability_id,
+        project_id: text(&capability["projectId"]).unwrap_or_default(),
+        machine_id: text(&capability["machineId"]).unwrap_or_default(),
+        repository_key: text(&capability["repositoryKey"]).unwrap_or_default(),
+        model: text(&capability["model"]).unwrap_or_default(),
+        effort: text(&capability["effort"]).unwrap_or_default(),
+        max_duration_minutes: number,
+        // Not read by the write.
+        subject_type: String::new(),
+        subject_id: String::new(),
+        machine_name: None,
+        max_attempts: 1,
+        fanout: 1,
+        granted_by_person_id: String::new(),
+        granted_at: 0,
+        expires_at: None,
+        revoked_at: None,
+    };
     let person = text(&input["initiatorPersonId"]);
-    let said = |e: topics_server_core::rusqlite::Error| e.to_string();
-    let transaction = db.unchecked_transaction().map_err(said)?;
-    let task = transaction
-        .query_row("SELECT project_id, status, delegated_start_capability_id FROM tasks WHERE id = ?", [&task_id], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?))
-        })
-        .optional()
-        .map_err(said)?;
-    let granted_on = capability["projectId"].as_str().unwrap_or("");
-    let Some((project_id, status, held)) = task else { return Err("capability_project_mismatch".into()) };
-    if !ProjectIdentityResolver::new(&transaction, &Boards).resolve(&project_id).aliases.iter().any(|a| a == granted_on) {
-        return Err("capability_project_mismatch".into());
-    }
-    if status != "backlog" || held.is_some_and(|h| !h.is_empty()) {
-        return Err("task_not_executable".into());
-    }
-    let (machine, model, effort) = (text(&capability["machineId"]), text(&capability["model"]), text(&capability["effort"]));
-    transaction
-        .execute(
-            "UPDATE tasks SET status = 'todo', machine_id = ?, model = ?, model_effort = ?,
-                delegated_start_capability_id = ?, run_initiator_person_id = ?, run_initiator_device_id = ?, updated_at = ?
-              WHERE id = ?",
-            params![machine, model, effort, capability_id, person, device, topics_server_core::js::iso_time(now), task_id],
-        )
-        .map_err(said)?;
-    transaction
-        .execute(
-            "INSERT INTO delegated_run_audit
-              (capability_id, task_id, project_id, initiator_person_id, initiator_device_id,
-               machine_id, repository_key, model, effort, max_duration_minutes, max_attempts,
-               fanout, phase, created_at, updated_at)
-              VALUES (?,?,?,?,?,?,?,?,?,?,1,1,'queued',?,?)",
-            params![
-                capability_id, task_id, project_id, person, device, machine,
-                text(&capability["repositoryKey"]), model, effort, capability["maxDurationMinutes"].as_i64(), now, now,
-            ],
-        )
-        .map_err(said)?;
-    transaction.commit().map_err(said)
+    queue_delegated_run(db, &Boards, &task_id, &held, person.as_deref(), &device, now).map_err(|e| e.to_string())
 }

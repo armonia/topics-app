@@ -40,6 +40,12 @@ pub struct HttpReply {
 /// of the TypeScript side (camelCase). A `None` argument is `undefined` there.
 #[allow(async_fn_in_trait)]
 pub trait IntakePort {
+    /// A turn the machine owes may still start in this chat: an open one, or an
+    /// archived one the port knows is still written in.
+    fn chat_takes_turns(&self, topic: &Value, _session_key: &str) -> bool {
+        matches!(topic["archived"], Value::Null | Value::Bool(false))
+    }
+
     // the request
     fn is_internal(&self) -> bool;
     fn agent_auth_ok(&self) -> bool;
@@ -332,6 +338,15 @@ pub struct TopicChangeInputs {
 #[derive(Debug, Clone)]
 pub struct DiffTarget(pub serde_json::Value);
 
+/// The answer of `TopicsPorts::written_topics`.
+#[derive(Debug, Default)]
+pub struct WrittenTopics {
+    /// `{id: topic}` as `JSON.stringify` writes it.
+    pub json: Vec<u8>,
+    /// The project folder of every chat read, side questions included.
+    pub project_paths: Vec<String>,
+}
+
 /// What the topics routes need. Topics travel as the objects of the API
 /// (camelCase). Every write is here: no table of these has Rust as its writer.
 pub trait TopicsPorts: Send + Sync {
@@ -350,6 +365,11 @@ pub trait TopicsPorts: Send + Sync {
     fn topic_by_session_key(&self, session_key: &str) -> Option<serde_json::Value>;
     /// `loadTopics({ archived, listShape: true }).topics`.
     fn load_topics(&self, archived: bool) -> serde_json::Value;
+    /// The same list already written, without the side questions. `None`: the
+    /// route builds it from `load_topics`.
+    fn written_topics(&self, _archived: bool) -> Option<WrittenTopics> {
+        None
+    }
     fn count_topics(&self) -> i64;
     fn topic_ids_in_project(&self, project_path: &str) -> Vec<String>;
     fn slugify(&self, name: &str) -> String;
@@ -504,6 +524,8 @@ pub trait TopicsPorts: Send + Sync {
 /// keep the SSE ping, and write through `writeWhenFree`.
 pub trait StreamPorts: Send + Sync {
     fn now_ms(&self) -> i64;
+    /// `messageQuotaField` of the figures of a frame; `None` when it cannot be told.
+    fn quota_pct(&self, figures: &Value, provider: Option<&str>) -> Option<f64>;
     fn server_cwd(&self) -> String;
 
     // Frames and the SSE of the sender.
@@ -892,6 +914,12 @@ pub trait ToolResponsePorts: ChatRows {
     fn clean_approve_task_ids(&self, ids: &[String]) -> Vec<String>;
     /// `None`: there is no board to ask (`ctx.approvableCards` unset).
     fn approvable_cards(&self, session_key: &str, ids: &[String]) -> Option<serde_json::Value>;
+    /// `ctx.chatJobs.look`: what each scheduled job is now. `None`: there is no jobs service.
+    fn askable_jobs(&self, ids: &[String], asked_at: Option<f64>) -> Option<Result<Vec<serde_json::Value>, String>>;
+    /// `ctx.chatJobs.switchOn`, in the name of who asks.
+    fn switch_jobs_on(&self, ids: &[String], asked_at: Option<f64>, request: &RequestInfo) -> Result<Vec<serde_json::Value>, String>;
+    /// `isPersonForOwnSetting`: must be false when in doubt.
+    fn is_person_for_own_setting(&self, request: &RequestInfo) -> bool;
     /// `None`: the saving hold does not own this panel. `Some(None)`: neither button.
     fn saving_hold_answer(&self, session_key: &str, tool_call_id: &str, answers: &serde_json::Value) -> Option<Option<serde_json::Value>>;
     fn row_carrying_ask(&self, rows: &[serde_json::Value], tool_call_id: &str) -> Option<String>;
@@ -1151,6 +1179,8 @@ pub trait HistoryPorts: SessionStore {
     fn with_live_tool_tails(&self, row: Value, session_key: &str) -> Value;
     /// `leanMessagesForHistory(leanMessagesForWire([row]))[0]`.
     fn lean_row(&self, row: Value) -> Value;
+    /// `messageQuotaField` of a stored row of this chat; `None` when it cannot be told.
+    fn quota_pct(&self, row: &Value, session_key: &str) -> Option<f64>;
     /// `withMediaSizes`, or the row itself where there are no media rules.
     fn with_media_sizes(&self, row: Value) -> Value;
     /// `getHistory` of the session's provider; `Ok(None)` when it has none.

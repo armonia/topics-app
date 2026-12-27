@@ -5,6 +5,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use serde_json::{json, Value};
+use topics_server_shared::shared::ask_class::{parse_person_ask_class, USER_ASK_REFUSAL};
 
 use super::jsval::{self, set, truthy};
 use super::Answer;
@@ -18,7 +19,7 @@ const RUN_COMMAND_TOOL: &str = "mcp__topics__run_command";
 
 /// The tools whose `command` is a free shell line.
 fn is_shell_tool(name: &str) -> bool {
-    name == "Bash" || name == "Monitor" || name == RUN_COMMAND_TOOL
+    name == "Bash" || name == "Monitor" || name == "PowerShell" || name == RUN_COMMAND_TOOL
 }
 
 /// The reviewer's verdict per open request: legs come back every few seconds and
@@ -182,6 +183,10 @@ pub async fn ask_user<P: PermissionPorts>(ports: &P, sk: &str, body: &Value) -> 
     let Some(questions) = body.get("questions").filter(|q| q.as_array().is_some_and(|a| !a.is_empty())) else {
         return Answer::error(400, "questions (non-empty array) is required");
     };
+    // `cancelled`, not a 4xx: the bridge retries a failed leg as a dropped socket.
+    if !questions.as_array().is_some_and(|all| all.iter().all(|q| parse_person_ask_class(&q["class"]).is_some())) {
+        return cancelled(USER_ASK_REFUSAL);
+    }
     let leg = leg_ms(body);
     let first = questions[0].get("question").and_then(Value::as_str).map(|q| jsval::head(jsval::trim(q), 200));
     ports.begin_ask(sk, ports.now_ms(), first.as_deref());

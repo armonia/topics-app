@@ -1,6 +1,8 @@
 //! `native/server-browser` in the server without Bun: the engine, `/ws/browser`
 //! and the native panes.
 
+pub(crate) mod pages;
+
 use std::sync::{Arc, Weak};
 
 use axum::Router;
@@ -45,7 +47,7 @@ fn persist_navigation(ctx: &Ctx, context: &str, url: &str, viewport: Viewport) {
                 let Some(topic) = context_topic(c, &id)? else { return Ok(()) };
                 let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
                 let state = json!({ "url": url, "contextId": id, "lastActiveAt": now, "viewport": { "width": viewport.width, "height": viewport.height } });
-                c.execute("UPDATE topics SET browser_state = ? WHERE id = ?", [state.to_string(), topic])?;
+                topics_server_chat_around::utils::topics::set_topic_browser_state(c, &topic, Some(&state));
                 Ok(())
             })
             .await;
@@ -91,6 +93,7 @@ pub fn install(app: &Arc<App>) {
     // The one engine of the process; it sweeps the orphans of a dead server.
     let engine = slice::engine(&app.ctx, hooks(app, &hub));
     hub.attach(Arc::new(ChromiumPane::new(engine.clone(), slice::engine_registry())));
+    pages::install(app, &hub);
     app.services.put(engine);
     app.services.put(Arc::new(PanesHandle(hub.clone())));
     app.services.put(hub);
@@ -102,4 +105,5 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
 
 pub fn start(app: &Arc<App>) {
     app.services.get::<PaneHub>().start_heartbeat();
+    pages::start(app);
 }

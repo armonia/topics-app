@@ -77,7 +77,7 @@ async function apriBoard(page: Page): Promise<void> {
   await btn.click();
   await expect(page.getByTestId("project-window")).toBeVisible({ timeout: 10_000 });
 
-  const item = await openAddMenuItem(page, "pane-add-menu-kanban");
+  const item = await openAddMenuItem(page, "new-tab-create-kanban");
   await item.click();
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 10_000 });
 }

@@ -259,14 +259,19 @@ async fn the_poll_loops_have_an_end() {
     let (url, _, _) = serve(vec![Reply::Json(202, r#"{"pending":true}"#)]).await;
     let mut b = bridge(url);
     b.timings.permission_max_legs = 3;
-    b.timings.checks_max_legs = 2;
     let beats = Mutex::new(Vec::new());
     let message = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "approval_prompt", "arguments": { "tool_name": "Bash" }, "_meta": { "progressToken": 9 } } });
     let answer = b.handle_message(&message, &|v| beats.lock().unwrap().push(v["params"]["progress"].as_u64())).await.unwrap();
     assert!(answer["result"]["content"][0]["text"].as_str().unwrap().contains("nessuna risposta dopo 3 gambe"));
     assert_eq!(*beats.lock().unwrap(), vec![Some(1), Some(2), Some(3)]);
-    let (failed, text) = text_of(&b, "update_task", json!({ "task_id": "t", "status": "review" })).await;
-    assert!(failed && text.contains("non hanno ancora un esito"), "{text}");
+}
+
+#[tokio::test]
+async fn a_delivery_still_being_gated_does_not_hold_the_agent() {
+    let (url, _, _) = serve(vec![Reply::Json(202, r#"{"pending":true,"wakes":true}"#)]).await;
+    let b = bridge(url);
+    let (failed, text) = tokio::time::timeout(Duration::from_secs(2), text_of(&b, "update_task", json!({ "task_id": "t", "status": "review" }))).await.expect("answered at once");
+    assert!(!failed && text.contains("delivery accepted") && text.contains("you are woken with it"), "{text}");
 }
 
 #[tokio::test]

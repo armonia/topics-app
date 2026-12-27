@@ -175,6 +175,25 @@ async fn a_window_is_greeted_and_a_guest_gets_only_the_handshake_and_what_it_was
     assert_eq!(frames[1]["topicId"], "shared");
 }
 
+/// Bun counts a window in the step that answers its upgrade: a frame sent right after is not lost.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_window_hears_what_is_said_between_its_answer_and_its_first_byte() {
+    let (hub, _) = hub();
+    let admitted = hub.admit(Admission::default()).expect("a place");
+    hub.broadcast(json!({ "type": "drag:start", "topicId": "t", "sourceWindowId": "a" }), None);
+    let (stream, server) = tokio::io::duplex(1 << 20);
+    let serving = hub.clone();
+    tokio::spawn(async move { serving.serve_admitted(server, admitted).await });
+    let mut peer = Peer { stream, decoder: Decoder::new(false, true, 1 << 22), id: String::new() };
+    let frames = peer.drain().await;
+    assert_eq!(frames.first().map(|f| f["type"].clone()), Some(json!("connected")));
+    assert_eq!(frames.iter().filter(|f| f["type"] == "drag:start").count(), 1);
+
+    // An upgrade that fails gives its place back.
+    drop(hub.admit(Admission::default()).expect("a place"));
+    assert_eq!(hub.client_count(), 1);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn typing_drag_and_presence_reach_the_others_and_a_guest_reaches_nobody() {
     let (hub, world) = hub();

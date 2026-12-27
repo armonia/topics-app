@@ -246,15 +246,20 @@ impl UiStateWriter for Writers<'_> {
     }
 }
 
+/// `macOnlyMatch` with no repo: what in the text belongs to this machine.
+pub(crate) fn mac_only_match(text: &str, description: &str) -> Option<String> {
+    let card = OverflowCard { text: Some(text.into()), description: Some(description.into()), ..Default::default() };
+    let rules = Overflow { models: &Rules, nodes: &Rules, attachments: &Attachments, disk_floor_gb: 0.0 };
+    rules.mac_only_match(&card, RepoPlace::default())
+}
+
 impl PinWriter for Writers<'_> {
     fn names_mac_only_paths(&self, text: &str, description: &str) -> bool {
-        let card = OverflowCard { text: Some(text.into()), description: Some(description.into()), ..Default::default() };
-        let rules = Overflow { models: &Rules, nodes: &Rules, attachments: &Attachments, disk_floor_gb: 0.0 };
-        rules.names_mac_only_paths(&card, RepoPlace::default())
+        mac_only_match(text, description).is_some()
     }
 
     fn clear_pin(&self, task_id: &str, stamp: &str) -> rusqlite::Result<()> {
-        self.0.execute("UPDATE tasks SET stay_local = 0, updated_at = ? WHERE id = ? AND stay_local = 1 AND stay_local_until IS NULL", params![stamp, task_id])?;
+        topics_server_tasks::rows::clear_open_pin(self.0, task_id, stamp)?;
         Ok(())
     }
 
@@ -301,7 +306,7 @@ impl capacity::NodeCapabilities for Rules {
     }
 }
 
-struct Keys;
+pub(crate) struct Keys;
 
 impl PaneKeys for Keys {
     fn project_panes_key(&self, project_path: &str) -> String {
@@ -309,9 +314,9 @@ impl PaneKeys for Keys {
     }
 }
 
-struct Panes<'a> {
-    db: &'a Connection,
-    home: &'a str,
+pub(crate) struct Panes<'a> {
+    pub(crate) db: &'a Connection,
+    pub(crate) home: &'a str,
 }
 
 impl PaneStore for Panes<'_> {

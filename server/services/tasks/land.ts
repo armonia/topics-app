@@ -11,6 +11,7 @@ import { recordPathEvent } from "../landing-path";
 import { STAGE_CI } from "../../../shared/workflow";
 import { recordedActor } from "../../../shared/comment-author";
 import { capReviewBounce } from "./review-bounce";
+import { RED_BOUNCE_NOTE, SCHEDULED_BOUNCE_NOTE } from "../red-bounce";
 import { listLandingAuditCandidates as listLandingAuditCandidatesQuery } from "../landing-candidates";
 
 export function createLandMethods(db: Database, _opts: ServiceOpts, shared: ReturnType<typeof createTasksShared>): Pick<TaskService, "reviewDecision" | "merge" | "setLandIntent" | "listLandingAuditCandidates" | "recordLandingState" | "settleLanded" | "countUnlanded" | "proposeDeploy" | "beginDeploy" | "finishDeploy"> {
@@ -67,7 +68,9 @@ reviewDecision(this: TaskService, { taskId, by, decision, comment, projectId, or
         const next = (decision === "approve" ? "done" : "in_progress") as TaskStatus;
         const capped = capReviewBounce(this, db, row, "review", taskId, { status: next, description: row.description as string | null }, "human", by, comment);
         if (capped.status === undefined) {
-          if (comment && comment.trim()) this.addComment({ taskId, author: by, content: comment, origin });
+          // The board's own «sent back» note is not written when nothing was sent: the thread would say the opposite of the card.
+          const announces = by === "system" && !!comment && (comment.startsWith(RED_BOUNCE_NOTE) || comment.startsWith(SCHEDULED_BOUNCE_NOTE));
+          if (comment && comment.trim() && !announces) this.addComment({ taskId, author: by, content: comment, origin });
           db.prepare("UPDATE tasks SET description = ?, updated_at = ? WHERE id = ?").run(capped.description ?? null, ts, taskId);
           return rowToTask(getTaskRow(taskId));
         }

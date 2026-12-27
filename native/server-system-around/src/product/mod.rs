@@ -1,7 +1,10 @@
 //! Area `product` of the slice: plan, project names, pane state, browser pane
 //! flows, the standalone view document, the live hub reader and small helpers.
 
+pub mod big_cards;
 pub mod browser;
+pub mod forecast;
+pub mod goals_view;
 pub mod hub_live;
 pub mod js;
 pub mod panes;

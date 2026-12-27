@@ -8,6 +8,7 @@
 //! is built on (`runtime`).
 
 mod board;
+mod remote_children;
 mod waits;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -24,7 +25,7 @@ use axum::Router;
 use serde_json::Value;
 use tokio::runtime::Handle;
 use topics_server_agents_around::agents::subagent_births::ChildRoom;
-use topics_server_subagents::{authorized, Answer, Call, Gate, Launcher, Pending, Refusal, Server, Subagents, Term, Terminals, Verb};
+use topics_server_subagents::{authorized, Answer, Call, Checkout, Gate, Launcher, Pending, Refusal, RemoteChildren, Server, Subagents, Term, Terminals, Verb};
 use topics_server_chat::checks::session_defaults::resolve_subagent_model_for;
 use topics_server_chat::checks::shared_session_defaults::SessionDefaults;
 use topics_server_chat::external::claude_transcript_path::{claude_transcript_path, find_claude_transcript};
@@ -42,14 +43,17 @@ use topics_server_native_agent::subagent::NativeSubagents;
 use topics_server_system_around::api::LiveTerminal;
 use topics_server_system_around::processes::ports::TopicsTerminalsPort;
 use topics_server_terminals::api::{TerminalInfo, TerminalsHandle};
+use topics_server_worktrees::api::{self as worktrees, WorktreeManager};
 
+use crate::wire::fleet::machines::road::NodeRoad;
 use crate::App;
+use remote_children::Children;
 
 /// A line of the log once per process.
 fn say_once(line: &str) {
     static SAID: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
     if SAID.lock().unwrap_or_else(|p| p.into_inner()).insert(line.to_string()) {
-        eprintln!("[solo] not ported: {line}");
+        crate::say_not_ported(line);
     }
 }
 
@@ -288,7 +292,41 @@ impl Neighbours {
     }
 }
 
+/// The worktree of an isolated child (WORKTREE-14), born as a card's is. Blocks on git and on the install.
+fn checkout_for(app: &App, candidates: &[String]) -> Result<Checkout, Refusal> {
+    let failed = |why: String| (502, format!("Failed to create worktree for sub-agent: {why}"));
+    let cell = |sql: &str, key: &str| {
+        let read = app.ctx.db.read_blocking(|c| rusqlite::OptionalExtension::optional(c.query_row(sql, [key], |r| r.get::<_, String>(0))));
+        read.map_err(|e| eprintln!("[subagents] read failed: {e}")).ok().flatten()
+    };
+    let folder = |at: usize| candidates.get(at).map(String::as_str);
+    let project = worktrees::resolve_agent_project(
+        [folder(0), folder(1), folder(2)],
+        |dir| cell("SELECT id FROM projects WHERE path = ?", dir),
+        |dir| cell("SELECT project_id FROM worktrees WHERE abs_path = ?", dir),
+    )
+    .map_err(|refusal| (400, refusal))?;
+    let manager = app.services.find::<WorktreeManager>().ok_or_else(|| topics_server_subagents::not_wired("server-worktrees::WorktreeManager"))?;
+    let warn = |line: &str| eprintln!("[spawn] {line}");
+    let id = worktrees::create_agent_worktree(&manager, &project, worktrees::worktree_ready_timeout(), None, false, &warn)
+        .map_err(|e| failed(e.to_string()))?;
+    let made = manager.store.get(&id).map_err(|e| failed(e.to_string()))?.ok_or_else(|| (502, format!("worktree {id} created but not readable")))?;
+    let project_path = cell("SELECT path FROM projects WHERE id = ?", &project);
+    Ok(Checkout { worktree_id: made.id, path: made.abs_path, branch: made.branch_name, project_path })
+}
+
 impl Server for Neighbours {
+    fn isolated_checkout(&self, candidates: Vec<String>) -> Pending<'_, Result<Checkout, Refusal>> {
+        let app = self.app.clone();
+        Box::pin(async move {
+            let made = self.runtime.spawn_blocking(move || match app.upgrade() {
+                Some(app) => checkout_for(&app, &candidates),
+                None => Err((503, "the server is stopping".into())),
+            });
+            made.await.unwrap_or_else(|e| Err((502, format!("Failed to create worktree for sub-agent: {e}"))))
+        })
+    }
+
     fn launch_gate(&self, source: &str, who: &Launcher<'_>, target_folder: Option<&str>) -> Gate {
         let brake = self.brake();
         let answer = self.read(|db| {
@@ -338,6 +376,10 @@ impl Server for Neighbours {
         board::machine_room(&*self.app.upgrade()?)
     }
 
+    fn load_wait(&self, session_key: &str) -> Option<String> {
+        crate::wire::metering::heat::load_wait(&*self.app.upgrade()?, session_key)
+    }
+
     fn natives(&self) -> Option<Arc<NativeSubagents>> {
         self.app.upgrade()?.services.find::<NativeSubagents>()
     }
@@ -374,6 +416,13 @@ impl Server for Neighbours {
                 waits::sync(&app, &key);
             }
         });
+    }
+
+    fn remote_children(&self) -> Option<Arc<dyn RemoteChildren>> {
+        let app = self.app.upgrade()?;
+        // Without the machines area there is no client to reach a node with.
+        NodeRoad::of(&app)?;
+        Some(app.services.find::<Children>()?)
     }
 }
 
@@ -462,6 +511,7 @@ pub fn install(app: &Arc<App>) {
     let server = Arc::new(Neighbours { app: Arc::downgrade(app), boards, runtime: Handle::current() });
     let ptys = Arc::new(Ptys(Arc::downgrade(app)));
     app.services.put(Arc::new(TopicsPtys { app: Arc::downgrade(app), runtime: Handle::current() }));
+    app.services.put(Arc::new(Children::new(app, remote_children::UNREACHABLE_GIVE_UP_MS)));
     app.services.put(Subagents::new(app.ctx.db.clone(), app.ctx.home.clone(), ptys, server, Handle::current()));
 }
 
@@ -490,6 +540,9 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
 pub fn start(app: &Arc<App>) {
     let Some(subagents) = app.services.find::<Subagents>() else { return };
     subagents.start();
+    if let Some(children) = app.services.find::<Children>() {
+        children.start_watch(remote_children::WATCH);
+    }
     let Some(terminals) = app.services.find::<TerminalsHandle>() else {
         say_once("not wired: server-terminals::TerminalsHandle (no sub-agent can run)");
         return;
@@ -556,6 +609,61 @@ mod tests {
         app.ctx.db.write(move |db| allow_once(db, "acme", now)).await.unwrap();
         assert!(ask().allowed);
         assert!(!ask().allowed);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// WORKTREE-14, against a real repository: two children, two folders, two branches, both from `main`.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn an_isolated_child_gets_a_worktree_of_the_project_of_its_folder() {
+        let base = std::env::temp_dir().join(format!("agents-around-isolated-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let repo = base.join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        std::fs::create_dir_all(base.join("root")).unwrap();
+        let git = |args: &[&str]| {
+            let identity = ["-c", "user.name=t", "-c", "user.email=t@localhost", "-c", "commit.gpgsign=false"];
+            let out = std::process::Command::new("git").args(identity).args(args).current_dir(&repo).output().unwrap();
+            assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        };
+        git(&["init", "-q", "-b", "main"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "first"]);
+        let main = git(&["rev-parse", "main"]);
+        // The base is `origin/main`: with no origin both servers fall back to `HEAD`.
+        let origin = base.join("origin.git").to_string_lossy().into_owned();
+        git(&["init", "-q", "--bare", "-b", "main", &origin]);
+        git(&["remote", "add", "origin", &origin]);
+        git(&["push", "-q", "origin", "main"]);
+        // The shared checkout stands elsewhere: the children must not inherit it.
+        git(&["checkout", "-q", "-b", "somebody-elses-work"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "theirs"]);
+
+        let app = app(&base);
+        let path = repo.to_string_lossy().into_owned();
+        let stored = path.clone();
+        let add = "INSERT INTO projects (id, slug, name, path, created_at, updated_at) VALUES ('p', 'isolated-child', 'p', ?, 'x', 'x')";
+        app.ctx.db.write(move |db| db.execute(add, [&stored])).await.unwrap();
+        let server = Neighbours { app: Arc::downgrade(&app), boards: Arc::new(Boards { ctx: app.ctx.clone() }), runtime: Handle::current() };
+
+        let nowhere = base.join("nowhere").to_string_lossy().into_owned();
+        let refused = server.isolated_checkout(vec![nowhere.clone()]).await;
+        assert_eq!(refused, Err((400, format!("isolation 'worktree': no project owns {nowhere}"))));
+
+        let first = server.isolated_checkout(vec![path.clone()]).await.unwrap();
+        // A parent that stands in a worktree: its project is the one of that row.
+        let second = server.isolated_checkout(vec![first.path.clone()]).await.unwrap();
+        let seen = [&first, &second].map(|made| {
+            let folder = std::path::Path::new(&made.path).join(".git").is_file();
+            (folder, made.project_path.clone(), git(&["rev-parse", made.branch.as_deref().unwrap()]))
+        });
+        // Removed before the judgement: they are born under the worktree root of whoever runs the tests.
+        let manager = app.services.get::<WorktreeManager>();
+        let ids = [first.worktree_id.clone(), second.worktree_id.clone()];
+        tokio::task::spawn_blocking(move || ids.iter().for_each(|id| drop(manager.delete(id, Default::default()).unwrap()))).await.unwrap();
+        assert!(first.path != second.path && first.branch != second.branch, "{first:?} {second:?}");
+        for made in seen {
+            assert_eq!(made, (true, Some(path.clone()), main.clone()));
+        }
         let _ = std::fs::remove_dir_all(&base);
     }
 }

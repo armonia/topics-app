@@ -341,9 +341,26 @@ fn needs_commit(error: &str) -> Option<Reply> {
     said("review_needs_commit", json!(error))
 }
 
+/// [`review_delivery_gate_now`] behind the answer deadline of `delivery.rs`. A
+/// PATCH the server sent to itself has nobody waiting and is never cut.
+pub(crate) fn review_delivery_gate(
+    call: &mut Call,
+    task_id: &str,
+    project_id: &str,
+    body: &Value,
+    leg_ms: i64,
+    path: &str,
+    chat: Chat,
+) -> Result<Option<Reply>, PortError> {
+    if str_of(body, "status") != Some("review") || call.req.header(crate::delivery::REISSUE_HEADER).is_some() {
+        return review_delivery_gate_now(call, task_id, project_id, body, leg_ms, path, chat);
+    }
+    crate::delivery::gate(call, crate::delivery::Ask { task_id, project_id, body, leg_ms, path }, chat)
+}
+
 /// The structural gates a DELIVERY passes before the store sees the PATCH.
 /// `Some`: the refusal (or the 202) to send.
-pub(crate) fn review_delivery_gate(
+pub(crate) fn review_delivery_gate_now(
     call: &mut Call,
     task_id: &str,
     project_id: &str,
@@ -542,7 +559,7 @@ pub(crate) fn review_delivery_gate(
     call.ports.forget_delivery_memo(json!(task_id))?;
     call.ports.clear_checks_wait(json!(task_id))?;
     if !outcome.is_null() && !truthy(&outcome["ok"]) {
-        return Ok(Some(reply(&crate::call::object([("error", outcome.get("comment").cloned()), ("code", Some(json!("review_needs_green_checks")))]), 409)));
+        return Ok(Some(reply(&crate::call::object([("error", outcome.get("comment").cloned()), ("code", Some(outcome.get("code").cloned().unwrap_or_else(|| json!("review_needs_green_checks"))))]), 409)));
     }
     Ok(None)
 }
@@ -567,6 +584,15 @@ pub(crate) fn follow_status(call: &Call, project_id: &str, task_id: &str, prev: 
     }
     if now == Some("done") {
         call.ports.dispatcher_on_blocker_done(json!(task_id))?;
+    }
+    Ok(())
+}
+
+/// A card that entered review through an agent's PATCH: with no turn open on it,
+/// its preview and worktree slimming start here.
+pub(crate) fn entered_review(call: &Call, task_id: &str, prev: Option<&str>, now: Option<&str>) -> Result<(), PortError> {
+    if call.has("dispatcher")? && prev != Some("review") && now == Some("review") {
+        call.ports.dispatcher_on_enter_review(json!(task_id))?;
     }
     Ok(())
 }
@@ -617,6 +643,7 @@ pub(crate) fn patch_global_orchestrator_task(
         let timeout = json!(step_timeout(call)?);
         let task = crate::shared::capture_within_and_announce(call, project_id, prev_status.clone(), task, timeout)?;
         follow_status(call, project_id, task_id, prev_status.as_deref(), str_of(&task, "status"))?;
+        entered_review(call, task_id, prev_status.as_deref(), str_of(&task, "status"))?;
         after_agent_update(call, project_id, task_id, &task, prev_status.as_deref())?;
         crate::call::ok(task)
     })();

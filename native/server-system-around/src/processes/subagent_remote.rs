@@ -14,6 +14,8 @@ pub struct RemoteSpawnRequest {
     pub runtime: Option<String>,
     pub is_git_repo: bool,
     pub mac_only_resource: Option<String>,
+    /// The text of the prompt the resource was read from, quoted in the reason.
+    pub mac_only_word: Option<String>,
     pub machine: Option<String>,
     pub local_place: Option<String>,
 }
@@ -44,8 +46,12 @@ pub fn decide_remote_spawn(request: &RemoteSpawnRequest) -> RemoteSpawnDecision 
     if request.machine.as_deref() == Some("local") {
         return decision(false, "the caller pinned the child to this machine".into());
     }
-    if let Some(resource) = request.mac_only_resource.as_deref().filter(|r| !r.is_empty()) {
-        return decision(false, format!("needs {}, the same reason a card's stayLocal keeps it here", resource_label(resource)));
+    // These are read off words of the prompt, so an explicit "node" wins over
+    // them, except over `gh`, which fails on a node whoever asked for it.
+    let asked_node = request.machine.as_deref() == Some("node");
+    if let Some(resource) = request.mac_only_resource.as_deref().filter(|r| !r.is_empty() && (!asked_node || *r == "gh")) {
+        let word = request.mac_only_word.as_deref().filter(|w| !w.is_empty()).map(|w| format!(" (the prompt says \"{w}\")")).unwrap_or_default();
+        return decision(false, format!("needs {}, the same reason a card's stayLocal keeps it here{word}", resource_label(resource)));
     }
     if request.machine.as_deref() != Some("node") {
         if let Some(place) = request.local_place.as_deref().filter(|p| !p.is_empty()) {
@@ -56,6 +62,25 @@ pub fn decide_remote_spawn(request: &RemoteSpawnRequest) -> RemoteSpawnDecision 
         return decision(false, "cwd is not a git repository: a node has nothing to clone or push".into());
     }
     decision(true, "cwd is a git repository (GitHub origin or local-only): a node can clone and push to it".into())
+}
+
+/// What only this machine can hand the child, read off words of the prompt and
+/// profile: `(resource, word)`. `stay_local` is the rule of a card's pin.
+/// `gh` comes first: an explicit "node" does not lift it, so another word of the
+/// prompt must not hide it.
+pub fn mac_only_match_of(prompt: &str, agent_type: Option<&str>, stay_local: impl FnOnce(&str) -> Option<String>) -> Option<(&'static str, String)> {
+    static RULES: LazyLock<[(&str, Regex); 4]> = LazyLock::new(|| {
+        let rule = |pattern: &str| Regex::new(&format!("(?i-u){pattern}")).expect("static pattern");
+        [
+            ("gh", rule(r"\bgh(?u:\s)+(pr|issue|run|api|release|repo|auth|workflow|check)\b|\bgithub cli\b")),
+            ("browser", rule(r"\bbrowser\b|\bplaywright\b|\bchrome\b|\bsafari\b|\bscreenshot\b|\bbrowser_\w+")),
+            ("jarvis", rule(r"\bjarvis\b|\bimessage\b|\bwhatsapp\b|\bgmail\b|\bcalendar\b")),
+            ("session", rule(r"\bsession_(list|read|send)\b|\btopics-term\b|\btmux\b")),
+        ]
+    });
+    let text = format!("{prompt}\n{}", agent_type.unwrap_or_default());
+    let named = RULES.iter().find_map(|(resource, rule)| Some((*resource, rule.find(&text)?.as_str().to_string())));
+    named.or_else(|| Some(("macos", stay_local(&text)?)))
 }
 
 fn is_inside(child: &str, root: &str) -> bool {
@@ -112,4 +137,38 @@ pub fn start_remote_child_run(node: &ChildNodeCandidate, body: &Value, client: &
     let token = client.token_of(&node.machine_id).filter(|t| !t.is_empty());
     let (Some(base_url), Some(token)) = (base_url, token) else { return Ok(Err("node address or token unavailable")) };
     Ok(Ok(client.create_run(&base_url, &token, body)?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_prompt_names_what_it_needs_of_this_machine() {
+        let of = |prompt: &str| mac_only_match_of(prompt, None, |text| text.contains("~/").then(|| "~/".to_string()));
+        let resource = |prompt: &str| of(prompt).map(|m| m.0);
+        assert_eq!(of("open the page in the Browser"), Some(("browser", "Browser".into())));
+        assert_eq!(resource("read tmux"), Some("session"));
+        assert_eq!(resource("document ~/.claude"), Some("macos"));
+        assert_eq!(resource("refactor a.txt"), None);
+        // `gh` is found before the word that would hide it; a bare CI or PR is not it.
+        assert_eq!(of("tell me on WhatsApp what `gh pr checks` says"), Some(("gh", "gh pr".into())));
+        assert_eq!(resource("review the PR and its CI"), None);
+        assert_eq!(mac_only_match_of("go", Some("jarvis"), |_| None).map(|m| m.0), Some("jarvis"));
+    }
+
+    #[test]
+    fn an_explicit_node_wins_over_a_word_of_the_prompt_but_not_over_gh() {
+        let request = |resource: &str, machine: Option<&str>| RemoteSpawnRequest {
+            is_git_repo: true,
+            mac_only_resource: Some(resource.into()),
+            mac_only_word: Some("WhatsApp".into()),
+            machine: machine.map(str::to_string),
+            ..Default::default()
+        };
+        assert!(decide_remote_spawn(&request("jarvis", Some("node"))).remote);
+        assert!(!decide_remote_spawn(&request("gh", Some("node"))).remote);
+        let kept = decide_remote_spawn(&request("jarvis", None));
+        assert!(!kept.remote && kept.reason.ends_with("keeps it here (the prompt says \"WhatsApp\")"), "{}", kept.reason);
+    }
 }

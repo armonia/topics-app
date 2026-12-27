@@ -127,7 +127,7 @@ async function apriBoard(page: Page): Promise<void> {
   await expect(page.getByTestId('project-window')).toBeVisible({ timeout: 20_000 });
 
   if (await page.locator('[data-testid^="kanban-column-"]').first().isVisible().catch(() => false)) return;
-  const voce = await openAddMenuItem(page, 'pane-add-menu-kanban');
+  const voce = await openAddMenuItem(page, 'new-tab-create-kanban');
   await voce.click();
 }
 

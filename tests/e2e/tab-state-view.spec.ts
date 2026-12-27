@@ -167,10 +167,10 @@ test.describe("Stato delle tab: i tre stati e il raggruppamento", () => {
         toolCalls: [{
           id: `ask-${Date.now()}`,
           name: "mcp__topics__ask_user_question",
-          args: { questions: [{ question, header: "Via", options }] },
+          args: { questions: [{ class: "decision", question, header: "Via", options }] },
           status: "waiting_for_input",
           startedAt: Date.now() - 2_000,
-          userInputSchema: { kind: "questions", questions: [{ question, header: "Via", options, multiSelect: false }] },
+          userInputSchema: { kind: "questions", questions: [{ class: "decision", question, header: "Via", options, multiSelect: false }] },
         }],
       });
       await resetPaneStore(request, [t.id]);
@@ -187,7 +187,7 @@ test.describe("Stato delle tab: i tre stati e il raggruppamento", () => {
       const legs = (async () => {
         while (!stopped) {
           const r = await request.post(`${BASE}/api/sessions/${encodeURIComponent(sessionKey)}/ask-user`, {
-            data: { questions: [{ question, header: "Via", options, multiSelect: false }], legMs: 1000 }, timeout: 30_000,
+            data: { questions: [{ class: "decision", question, header: "Via", options, multiSelect: false }], legMs: 1000 }, timeout: 30_000,
           }).catch(() => null);
           if (!r || !((await r.json().catch(() => ({}))) as { pending?: boolean }).pending) return;
         }

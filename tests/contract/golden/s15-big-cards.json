@@ -1,0 +1,1074 @@
+{
+ "GET read without a project": {
+  "request": "GET /api/plan/big-cards",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "invalid_input",
+   "error": "projectId is required"
+  }
+ },
+ "PUT write without a project": {
+  "request": "PUT /api/plan/big-cards",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "invalid_input",
+   "error": "projectId is required"
+  }
+ },
+ "GET none yet": {
+  "request": "GET /api/plan/big-cards",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "bigCards": []
+  }
+ },
+ "PUT no title": {
+  "request": "PUT /api/plan/big-cards",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "invalid_input",
+   "error": "title is required"
+  }
+ },
+ "PUT a new one with nothing in it": {
+  "request": "PUT /api/plan/big-cards",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "invalid_input",
+   "error": "a new big card needs at least one branch with an area, or one card"
+  }
+ },
+ "PUT branches that are not a list": {
+  "request": "PUT /api/plan/big-cards",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "invalid_input",
+   "error": "branches must be an array"
+  }
+ },
+ "PUT a branch that is not an object": {
+  "request": "PUT /api/plan/big-cards",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "invalid_input",
+   "error": "each branch must be an object"
+  }
+ },
+ "PUT an area that is not a name": {
+  "request": "PUT /api/plan/big-cards",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "invalid_input",
+   "error": "area must be a string or null"
+  }
+ },
+ "PUT cards that are not ids": {
+  "request": "PUT /api/plan/big-cards",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "invalid_input",
+   "error": "cards must be an array of card ids"
+  }
+ },
+ "POST card first": {
+  "request": "POST /api/boards/contract/tasks",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "agentCacheReadTokens": "number",
+   "agentCostCents": "number",
+   "agentMs": "number",
+   "agentTokens": "number",
+   "archived": "boolean",
+   "assignedTo": "null",
+   "assignedTopicId": "null",
+   "autoMergeIntent": "string",
+   "awaitingAnswer": "boolean",
+   "blockedBy": "null",
+   "blockedByTaskId": "null",
+   "checks": "null",
+   "checksAt": "null",
+   "checksCommit": "null",
+   "checksState": "null",
+   "createdAt": "string",
+   "createdBy": "string",
+   "createdMissing": [
+    "string"
+   ],
+   "deliveredBy": "null",
+   "deliveredReason": "null",
+   "deliveryBranch": "null",
+   "deliveryCommit": "null",
+   "deliveryDeletions": "null",
+   "deliveryFilesChanged": "null",
+   "deliveryInsertions": "null",
+   "deliveryUncommittedFiles": "null",
+   "deployState": "null",
+   "description": "null",
+   "descriptionPreview": "null",
+   "dispatchAttempts": "number",
+   "dispatchDeferredUntil": "null",
+   "dispatchError": "null",
+   "dispatchState": "null",
+   "dispatchWeight": "null",
+   "doneActor": "null",
+   "effort": "null",
+   "id": "string",
+   "kanbanOrder": "number",
+   "labels": [],
+   "landingState": "null",
+   "machineId": "null",
+   "model": "null",
+   "parentTaskId": "null",
+   "planFirst": "boolean",
+   "previewImage": "null",
+   "previewRejected": [],
+   "previewRetiredAt": "null",
+   "previewRetiredReason": "null",
+   "priority": "number",
+   "priorityAuto": "boolean",
+   "projectId": "string",
+   "queueReason": "null",
+   "recentComments": [],
+   "reopenedActor": "null",
+   "reopenedAt": "null",
+   "reopenedBy": "null",
+   "reuseBlockerContext": "boolean",
+   "reviewAt": "null",
+   "status": "string",
+   "stayLocal": "boolean",
+   "subtaskCount": "number",
+   "subtaskDoneCount": "number",
+   "subtaskWork": "null",
+   "text": "string",
+   "topicId": "null",
+   "topicsRouting": "null",
+   "updatedAt": "string",
+   "urlProbeStatus": "null",
+   "userCommentCount": "number",
+   "waitReason": "null",
+   "waitSince": "null",
+   "waitStreak": "number",
+   "waitingOnCount": "number"
+  }
+ },
+ "POST card second": {
+  "request": "POST /api/boards/contract/tasks",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "agentCacheReadTokens": "number",
+   "agentCostCents": "number",
+   "agentMs": "number",
+   "agentTokens": "number",
+   "archived": "boolean",
+   "assignedTo": "null",
+   "assignedTopicId": "null",
+   "autoMergeIntent": "string",
+   "awaitingAnswer": "boolean",
+   "blockedBy": "null",
+   "blockedByTaskId": "null",
+   "checks": "null",
+   "checksAt": "null",
+   "checksCommit": "null",
+   "checksState": "null",
+   "createdAt": "string",
+   "createdBy": "string",
+   "createdMissing": [
+    "string"
+   ],
+   "deliveredBy": "null",
+   "deliveredReason": "null",
+   "deliveryBranch": "null",
+   "deliveryCommit": "null",
+   "deliveryDeletions": "null",
+   "deliveryFilesChanged": "null",
+   "deliveryInsertions": "null",
+   "deliveryUncommittedFiles": "null",
+   "deployState": "null",
+   "description": "null",
+   "descriptionPreview": "null",
+   "dispatchAttempts": "number",
+   "dispatchDeferredUntil": "null",
+   "dispatchError": "null",
+   "dispatchState": "null",
+   "dispatchWeight": "null",
+   "doneActor": "null",
+   "effort": "null",
+   "id": "string",
+   "kanbanOrder": "number",
+   "labels": [],
+   "landingState": "null",
+   "machineId": "null",
+   "model": "null",
+   "parentTaskId": "null",
+   "planFirst": "boolean",
+   "previewImage": "null",
+   "previewRejected": [],
+   "previewRetiredAt": "null",
+   "previewRetiredReason": "null",
+   "priority": "number",
+   "priorityAuto": "boolean",
+   "projectId": "string",
+   "queueReason": "null",
+   "recentComments": [],
+   "reopenedActor": "null",
+   "reopenedAt": "null",
+   "reopenedBy": "null",
+   "reuseBlockerContext": "boolean",
+   "reviewAt": "null",
+   "status": "string",
+   "stayLocal": "boolean",
+   "subtaskCount": "number",
+   "subtaskDoneCount": "number",
+   "subtaskWork": "null",
+   "text": "string",
+   "topicId": "null",
+   "topicsRouting": "null",
+   "updatedAt": "string",
+   "urlProbeStatus": "null",
+   "userCommentCount": "number",
+   "waitReason": "null",
+   "waitSince": "null",
+   "waitStreak": "number",
+   "waitingOnCount": "number"
+  }
+ },
+ "PUT a card that is not on the board": {
+  "request": "PUT /api/plan/big-cards",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "not_found",
+   "error": "card nope-card is not on this board"
+  }
+ },
+ "PUT open it with two branches": {
+  "request": "PUT /api/plan/big-cards",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "bigCard": {
+    "branches": [
+     {
+      "area": "Web",
+      "areaId": "<uuid>",
+      "cards": [
+       {
+        "id": "<uuid>",
+        "status": "backlog",
+        "text": "Landing page"
+       }
+      ]
+     },
+     {
+      "area": null,
+      "areaId": null,
+      "cards": [
+       {
+        "id": "<uuid>",
+        "status": "backlog",
+        "text": "Pricing page"
+       }
+      ]
+     }
+    ],
+    "title": "Launch"
+   }
+  }
+ },
+ "GET read it": {
+  "request": "GET /api/plan/big-cards",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "bigCards": [
+    {
+     "branches": [
+      {
+       "area": "Web",
+       "areaId": "<uuid>",
+       "cards": [
+        {
+         "id": "<uuid>",
+         "status": "backlog",
+         "text": "Landing page"
+        }
+       ]
+      },
+      {
+       "area": null,
+       "areaId": null,
+       "cards": [
+        {
+         "id": "<uuid>",
+         "status": "backlog",
+         "text": "Pricing page"
+        }
+       ]
+      }
+     ],
+     "title": "Launch"
+    }
+   ]
+  }
+ },
+ "GET read it by a title written otherwise": {
+  "request": "GET /api/plan/big-cards",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "bigCards": [
+    {
+     "branches": [
+      {
+       "area": "Web",
+       "areaId": "<uuid>",
+       "cards": [
+        {
+         "id": "<uuid>",
+         "status": "backlog",
+         "text": "Landing page"
+        }
+       ]
+      },
+      {
+       "area": null,
+       "areaId": null,
+       "cards": [
+        {
+         "id": "<uuid>",
+         "status": "backlog",
+         "text": "Pricing page"
+        }
+       ]
+      }
+     ],
+     "title": "Launch"
+    }
+   ]
+  }
+ },
+ "GET forecast without a title": {
+  "request": "GET /api/plan/forecast",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "invalid_input",
+   "error": "projectId and title are required"
+  }
+ },
+ "GET forecast of one that is not there": {
+  "request": "GET /api/plan/forecast",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "not_found",
+   "error": "big card not found"
+  }
+ },
+ "GET forecast of the open one": {
+  "request": "GET /api/plan/forecast",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "brake": null,
+   "branches": [
+    {
+     "area": "Web",
+     "areaId": "<uuid>",
+     "done": 0,
+     "total": 1,
+     "waiting": 0,
+     "working": 0
+    },
+    {
+     "area": null,
+     "areaId": null,
+     "done": 0,
+     "total": 1,
+     "waiting": 0,
+     "working": 0
+    }
+   ],
+   "computedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "delayHours": null,
+   "done": 0,
+   "doneAt": null,
+   "errorHours": null,
+   "eta90": null,
+   "failed": false,
+   "firstEta90": null,
+   "projectId": "contract",
+   "title": "Launch",
+   "total": 2,
+   "trends": {
+    "bounceShare": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "closedPerDay": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "lifeHours": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ]
+   },
+   "waiting": 0,
+   "working": 0
+  }
+ },
+ "PATCH close a card": {
+  "request": "PATCH /api/boards/contract/tasks/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "agentCacheReadTokens": "number",
+   "agentCostCents": "number",
+   "agentMs": "number",
+   "agentTokens": "number",
+   "archived": "boolean",
+   "assignedTo": "null",
+   "assignedTopicId": "null",
+   "autoMergeIntent": "string",
+   "awaitingAnswer": "boolean",
+   "blockedBy": "null",
+   "blockedByTaskId": "null",
+   "checks": "null",
+   "checksAt": "null",
+   "checksCommit": "null",
+   "checksState": "null",
+   "completedAt": "string",
+   "createdAt": "string",
+   "createdBy": "string",
+   "createdMissing": [
+    "string"
+   ],
+   "deliveredBy": "null",
+   "deliveredReason": "null",
+   "deliveryBranch": "null",
+   "deliveryCommit": "null",
+   "deliveryDeletions": "null",
+   "deliveryFilesChanged": "null",
+   "deliveryInsertions": "null",
+   "deliveryUncommittedFiles": "null",
+   "deployState": "null",
+   "description": "null",
+   "descriptionPreview": "null",
+   "dispatchAttempts": "number",
+   "dispatchDeferredUntil": "null",
+   "dispatchError": "null",
+   "dispatchState": "null",
+   "dispatchWeight": "null",
+   "doneActor": "string",
+   "effort": "null",
+   "id": "string",
+   "kanbanOrder": "number",
+   "labels": [],
+   "landingState": "null",
+   "machineId": "null",
+   "model": "null",
+   "parentTaskId": "null",
+   "planFirst": "boolean",
+   "previewImage": "null",
+   "previewRejected": [],
+   "previewRetiredAt": "null",
+   "previewRetiredReason": "null",
+   "priority": "number",
+   "priorityAuto": "boolean",
+   "projectId": "string",
+   "queueReason": "null",
+   "recentComments": [],
+   "reopenedActor": "null",
+   "reopenedAt": "null",
+   "reopenedBy": "null",
+   "reuseBlockerContext": "boolean",
+   "reviewAt": "null",
+   "status": "string",
+   "stayLocal": "boolean",
+   "subtaskCount": "number",
+   "subtaskDoneCount": "number",
+   "subtaskWork": "null",
+   "text": "string",
+   "topicId": "null",
+   "topicsRouting": "null",
+   "updatedAt": "string",
+   "urlProbeStatus": "null",
+   "userCommentCount": "number",
+   "waitReason": "null",
+   "waitSince": "null",
+   "waitStreak": "number",
+   "waitingOnCount": "number"
+  }
+ },
+ "GET the stored forecast stays until the next pass": {
+  "request": "GET /api/plan/forecast",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "brake": null,
+   "branches": [
+    {
+     "area": "Web",
+     "areaId": "<uuid>",
+     "done": 0,
+     "total": 1,
+     "waiting": 0,
+     "working": 0
+    },
+    {
+     "area": null,
+     "areaId": null,
+     "done": 0,
+     "total": 1,
+     "waiting": 0,
+     "working": 0
+    }
+   ],
+   "computedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "delayHours": null,
+   "done": 0,
+   "doneAt": null,
+   "errorHours": null,
+   "eta90": null,
+   "failed": false,
+   "firstEta90": null,
+   "projectId": "contract",
+   "title": "Launch",
+   "total": 2,
+   "trends": {
+    "bounceShare": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "closedPerDay": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "lifeHours": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ]
+   },
+   "waiting": 0,
+   "working": 0
+  }
+ },
+ "PUT a second big card": {
+  "request": "PUT /api/plan/big-cards",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "bigCard": {
+    "branches": [
+     {
+      "area": "Web",
+      "areaId": "<uuid>",
+      "cards": []
+     }
+    ],
+    "title": "Docs"
+   }
+  }
+ },
+ "PUT rename into a taken title": {
+  "request": "PUT /api/plan/big-cards",
+  "status": 409,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "conflict",
+   "error": "another big card of this project has that title"
+  }
+ },
+ "PUT rename one that is not there": {
+  "request": "PUT /api/plan/big-cards",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "bigCard": {
+    "branches": [
+     {
+      "area": "Web",
+      "areaId": "<uuid>",
+      "cards": []
+     }
+    ],
+    "title": "Other"
+   }
+  }
+ },
+ "PUT rename it": {
+  "request": "PUT /api/plan/big-cards",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "bigCard": {
+    "branches": [
+     {
+      "area": "Web",
+      "areaId": "<uuid>",
+      "cards": [
+       {
+        "id": "<uuid>",
+        "status": "done",
+        "text": "Landing page"
+       }
+      ]
+     },
+     {
+      "area": null,
+      "areaId": null,
+      "cards": [
+       {
+        "id": "<uuid>",
+        "status": "backlog",
+        "text": "Pricing page"
+       }
+      ]
+     }
+    ],
+    "title": "Release"
+   }
+  }
+ },
+ "GET forecast under the old title": {
+  "request": "GET /api/plan/forecast",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "not_found",
+   "error": "big card not found"
+  }
+ },
+ "GET forecast under the new title": {
+  "request": "GET /api/plan/forecast",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "brake": null,
+   "branches": [
+    {
+     "area": "Web",
+     "areaId": "<uuid>",
+     "done": 0,
+     "total": 1,
+     "waiting": 0,
+     "working": 0
+    },
+    {
+     "area": null,
+     "areaId": null,
+     "done": 0,
+     "total": 1,
+     "waiting": 0,
+     "working": 0
+    }
+   ],
+   "computedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "delayHours": null,
+   "done": 0,
+   "doneAt": null,
+   "errorHours": null,
+   "eta90": null,
+   "failed": false,
+   "firstEta90": null,
+   "projectId": "contract",
+   "title": "Launch",
+   "total": 2,
+   "trends": {
+    "bounceShare": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "closedPerDay": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "lifeHours": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ]
+   },
+   "waiting": 0,
+   "working": 0
+  }
+ },
+ "PUT move a card to the branch with no area": {
+  "request": "PUT /api/plan/big-cards",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "bigCard": {
+    "branches": [
+     {
+      "area": "Web",
+      "areaId": "<uuid>",
+      "cards": []
+     },
+     {
+      "area": null,
+      "areaId": null,
+      "cards": [
+       {
+        "id": "<uuid>",
+        "status": "backlog",
+        "text": "Pricing page"
+       },
+       {
+        "id": "<uuid>",
+        "status": "done",
+        "text": "Landing page"
+       }
+      ]
+     }
+    ],
+    "title": "Release"
+   }
+  }
+ },
+ "PUT remove the branch with no area": {
+  "request": "PUT /api/plan/big-cards",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "bigCard": {
+    "branches": [
+     {
+      "area": "Web",
+      "areaId": "<uuid>",
+      "cards": []
+     }
+    ],
+    "title": "Release"
+   }
+  }
+ },
+ "PUT remove the last branch": {
+  "request": "PUT /api/plan/big-cards",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "bigCard": null
+  }
+ },
+ "GET one left": {
+  "request": "GET /api/plan/big-cards",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "bigCards": [
+    {
+     "branches": [
+      {
+       "area": "Web",
+       "areaId": "<uuid>",
+       "cards": []
+      }
+     ],
+     "title": "Docs"
+    },
+    {
+     "branches": [
+      {
+       "area": "Web",
+       "areaId": "<uuid>",
+       "cards": []
+      }
+     ],
+     "title": "Other"
+    }
+   ]
+  }
+ },
+ "GET a session that is not there": {
+  "request": "GET /api/sessions/topic:nobody/big-cards",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "no_project",
+   "error": "session is not bound to a project: this chat has no project folder, so it has no board. Open a project first (open_project with the project name) and retry; the cards then land on that project's board."
+  }
+ },
+ "POST chat on a project": {
+  "request": "POST /api/topics",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": "boolean",
+   "color": "string",
+   "contextFiles": [],
+   "createdAt": "string",
+   "icon": "string",
+   "id": "string",
+   "links": [],
+   "name": "string",
+   "parentId": "null",
+   "pinnedMessages": [],
+   "projectPath": "string",
+   "provider": "null",
+   "sessionKey": "string",
+   "slug": "string",
+   "sortOrder": "number",
+   "systemPrompt": "string",
+   "updatedAt": "string"
+  }
+ },
+ "GET the chat reads its big cards": {
+  "request": "GET /api/sessions/topic:<id>/big-cards",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "bigCards": []
+  }
+ },
+ "PUT the chat opens one": {
+  "request": "PUT /api/sessions/topic:<id>/big-cards",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "bigCard": {
+    "branches": [
+     {
+      "area": "Api",
+      "areaId": "<uuid>",
+      "cards": []
+     }
+    ],
+    "title": "From chat"
+   }
+  }
+ },
+ "PUT the chat sends no title": {
+  "request": "PUT /api/sessions/topic:<id>/big-cards",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "invalid_input",
+   "error": "title is required"
+  }
+ }
+}

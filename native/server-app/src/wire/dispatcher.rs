@@ -3,14 +3,19 @@
 //!
 //! In the registry, from `start` on: `engine::Handle`, the dispatcher itself.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use axum::extract::Query;
+use axum::response::Response;
+use axum::routing::get;
 use axum::Router;
+use serde_json::json;
 use topics_server_agents_around::machine::runtime_state::runtime_state_path;
 use topics_server_capacity::api::DispatchHold;
 use topics_server_core::rusqlite::{Connection, OptionalExtension};
-use topics_server_core::{js, Ctx};
+use topics_server_core::{js, Ctx, Reply};
 use topics_server_dispatcher::api::Dispatch;
 use topics_server_dispatcher::engine::Handle;
 use topics_server_dispatcher::ports::HostPorts;
@@ -34,12 +39,40 @@ pub(crate) struct DispatcherHost {
     pub app: Arc<App>,
 }
 
+/// The node client of a test, when it put one in the registry.
+#[cfg(test)]
+pub(crate) struct FakeNode(pub topics_server_dispatcher::ports_remote::Bridge);
+
 pub fn install(app: &Arc<App>) {
     engine_ports::install(app);
 }
 
-pub fn router(_app: &Arc<App>) -> Router<Ctx> {
-    Router::new()
+pub fn router(app: &Arc<App>) -> Router<Ctx> {
+    // The census of the sessions Topics did not start is the one the dispatcher asks.
+    let app = app.clone();
+    Router::new().route("/api/external-sessions", get(move |Query(query): Query<HashMap<String, String>>| external_sessions(app.clone(), query)))
+}
+
+/// `server/routes/external-sessions.ts`: the census, or one board's sessions.
+/// The sessions running outside Topics; `None` while the claude tracker is off.
+pub(super) fn external_census(app: &Arc<App>) -> Option<Arc<topics_server_chat::api::ExternalSessionsService>> {
+    DispatcherHost { app: app.clone() }.census()
+}
+
+async fn external_sessions(app: Arc<App>, query: HashMap<String, String>) -> Response {
+    let board = query.get("project_id").filter(|p| !p.is_empty()).cloned();
+    let host = DispatcherHost { app };
+    let read = tokio::task::spawn_blocking(move || {
+        let census = host.census()?;
+        let mut sessions = census.list(false);
+        sessions.retain(|s| board.as_deref().is_none_or(|b| s.project_id.as_deref() == Some(b)));
+        Some((sessions, census.by_project()))
+    });
+    match read.await {
+        Ok(Some((sessions, projects))) => Reply::json(json!({ "sessions": sessions, "projects": projects, "generatedAt": js::iso_time(js::now_ms()) })),
+        Ok(None) => Reply::error(503, "the census of external sessions is not available on this server"),
+        Err(error) => Reply::error(500, &error.to_string()),
+    }
 }
 
 /// Bun has its owner's first name written in the pattern of the private boards;

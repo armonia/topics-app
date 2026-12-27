@@ -38,19 +38,19 @@ async function mockModels(page: Page) {
 
 async function openProjectBoard(page: Page) {
   const row = page.getByTestId(`project-toggle-${projectName}`);
-  if (!await row.isVisible()) await page.getByRole('button', { name: 'Toggle sidebar' }).click();
+  if (!await row.isVisible()) await page.getByRole('button', { name: 'Mostra o nascondi la colonna' }).click();
   await row.click();
   const projectWindow = page.locator(`[data-testid="project-window"][data-project-path="${projectPath}"]`);
   const opened = await projectWindow.waitFor({ state: 'visible', timeout: 3_000 }).then(() => true).catch(() => false);
   if (!opened) {
-    if (!await row.isVisible()) await page.getByRole('button', { name: 'Toggle sidebar' }).click();
+    if (!await row.isVisible()) await page.getByRole('button', { name: 'Mostra o nascondi la colonna' }).click();
     await row.click();
   }
   await expect(projectWindow).toBeVisible();
-  const trigger = projectWindow.locator('[data-testid="pane-add-menu-trigger"]:visible').last();
+  const trigger = projectWindow.locator('[data-testid="new-tab-button"]:visible').last();
   await trigger.scrollIntoViewIfNeeded();
   await trigger.click();
-  const item = page.getByTestId('pane-add-menu-kanban');
+  const item = page.getByTestId('new-tab-create-kanban');
   // The entry is MISSING, not slow, when the project already holds a kanban
   // pane: Board is a singleton and `availableTypesForGroup` drops the types
   // already open in the group. Waiting longer here never produced it, which is
@@ -210,7 +210,6 @@ for (const device of [
         // Not CUT, not only inside its box: a truncated label keeps its full text
         // and overflows its own box (scrollWidth > clientWidth); a wrapped one fits.
         expect(await longChip.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
-        await expect(longChip).toHaveAttribute('title', new RegExp(longLabel));
         await page.screenshot({ path: testInfo.outputPath('resolved-card-model.png') });
         // MSEL-01, variant `chip`: a card whose choice runs through Topics says so.
         // The id is the current Opus on purpose: the server refuses a retired

@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 
 use axum::Router;
 use serde_json::{json, Value};
+use topics_server_shared::server::wake_adoption::chat_takes_turns;
 use topics_server_attention::api::{
     current_mailboxes, mail_waits, start_mail_rules, ChatWakeTarget, Inbox, MailRules, MailWaits, RulesPorts, ServerMail, Wake, WaitOwnerKind,
 };
@@ -18,7 +19,7 @@ use topics_server_attention::ports::{CardWrites, SqlAccess, WaitWiringPorts};
 use topics_server_attention::post::waits::store::{MailWait, WaitMailbox};
 use topics_server_attention::post::waits::wake::CardRequeued;
 use topics_server_attention::wiring::{wait_mailbox, PostLedger, PostWords, RoundHooks};
-use topics_server_core::rusqlite::{self, params, Connection, OptionalExtension};
+use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
 use topics_server_core::{js, Caller, Ctx, Role};
 use topics_server_fleet::primary::role::PrimaryRole;
 use topics_server_system_around::security::services::OutboundConfig;
@@ -52,8 +53,9 @@ fn off_runtime<T: Send>(step: impl FnOnce() -> T + Send) -> T {
 }
 
 fn chat_open(db: &Mutex<Connection>, session_key: &str) -> bool {
-    let row = locked(db).query_row("SELECT archived FROM topics WHERE session_key = ?", [session_key], |r| r.get::<_, Option<i64>>(0)).optional();
-    row.ok().flatten().is_some_and(|archived| archived.unwrap_or(0) == 0)
+    let db = locked(db);
+    let row = db.query_row("SELECT id, archived FROM topics WHERE session_key = ?", [session_key], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<i64>>(1)?))).optional();
+    row.ok().flatten().is_some_and(|(id, archived)| chat_takes_turns(&db, Some(&id), archived.unwrap_or(0) != 0, session_key))
 }
 
 /// What this file keeps between calls.
@@ -225,13 +227,7 @@ impl CardWrites for Waits {
     }
 
     fn requeue_waiting_card(&self, task_id: &str, wait_reason: &str, at: &str) -> rusqlite::Result<bool> {
-        let changed = locked(&self.mail.db).execute(
-            "UPDATE tasks SET dispatch_deferred_until = NULL, dispatch_state = 'queued', dispatch_error = NULL, wait_reason = NULL, wait_streak = 0,
-                wait_since = NULL, updated_at = ?
-             WHERE id = ? AND status = 'todo' AND wait_reason = ?",
-            params![at, task_id, wait_reason],
-        )?;
-        Ok(changed == 1)
+        topics_server_tasks::rows::requeue_waiting(&locked(&self.mail.db), task_id, wait_reason, at)
     }
 }
 

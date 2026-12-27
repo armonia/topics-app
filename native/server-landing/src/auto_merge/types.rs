@@ -42,6 +42,8 @@ pub enum LandSkipCode {
     UntrackedCollision,
     WorktreeAddFailed,
     BaseDiverged,
+    /// The integration branch exists neither locally nor on origin. Not the card's fault.
+    MainMissing,
     RealignBlocked,
     RealignNeeded,
     RealignGatesRed,
@@ -56,6 +58,8 @@ pub enum LandSkipCode {
     NotAsMeasured,
     AutoLandStopped,
     PullRequestLandFailed,
+    /// The local merge failed with no conflicting file.
+    MergeFailed,
     PullRequestWaitingCi,
     MergeGroupRed,
     MergeQueueEjectedRed,
@@ -108,6 +112,9 @@ pub enum AutoMergeResult {
         /// GitHub refuses the merge: the files that conflict with main.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         conflict_files: Option<Vec<String>>,
+        /// The merge into the local main: the files git left unmerged.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        merge_conflict_files: Option<Vec<String>>,
         /// The conflict came from bringing main into the branch.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         realign_conflict: Option<RealignConflict>,
@@ -127,7 +134,7 @@ impl AutoMergeResult {
     }
 
     pub(crate) fn conflict(branch: &str) -> Self {
-        Self::Conflict { branch: branch.to_owned(), conflict_files: None, realign_conflict: None }
+        Self::Conflict { branch: branch.to_owned(), conflict_files: None, merge_conflict_files: None, realign_conflict: None }
     }
 }
 

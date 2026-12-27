@@ -5,8 +5,8 @@
  * tooltip comes late (over a second on macOS), cannot be styled and holds one
  * line. They write `data-tip="…"` (`data-tip-side="above"` to prefer the top,
  * `data-tip-clipped` to show it only while a `.truncate` label inside is cut)
- * and this layer, mounted once by the container, draws it: the same look and
- * timing as the product's `components/Shared/TooltipDelegate.tsx` (350 ms to
+ * and this layer, mounted once by the container, draws it: the same look
+ * as the product's `components/Shared/TooltipDelegate.tsx` (350 ms to
  * open, 120 ms to close, under the element unless there is no room, closed by
  * a press, Escape or a scroll). `scripts/check-ui-native.mjs` keeps `title=`
  * out of the sources and the build.

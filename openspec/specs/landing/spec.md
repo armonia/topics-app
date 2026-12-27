@@ -255,6 +255,11 @@ fuso con `--no-ff` come un ramo pulito.
 - **THEN** l'esito SHALL essere `skipped` con le ultime righe dette da git, non `conflict`
 - **AND** se invece restano file non fusi, l'esito SHALL essere `conflict` e nominarli, letti PRIMA di `merge --abort`
 
+#### Scenario: il checkout non ha `main` in locale
+- **GIVEN** un checkout con `origin/main` e senza `main` locale, e un ramo di card con commit che `origin/main` non ha
+- **THEN** il land SHALL confrontare il ramo con `origin/main` e NON SHALL unire da sé la pull request, né creare un `main` locale o fondere in locale
+- **AND** la card SHALL restare in attesa, senza tornare in review, finché la pull request non viene unita con la procedura del repo
+
 #### Scenario: conflitto solo su una baseline generata
 - **GIVEN** un riallineamento il cui UNICO conflitto sta in una baseline scritta da uno script (bloat, identificatori, commenti)
 - **THEN** il land SHALL risolverla da sé: la copia di `main`, poi lo script che la scrive rieseguito nel ramo
@@ -655,6 +660,12 @@ Un rifiuto con commento di una persona SHALL togliere `land_intent`.
 - **GIVEN** una card in fase CI su cui scrive un'automazione a nome dell'utente (origine `api` o `mcp`: il revisore automatico, un coordinatore)
 - **THEN** il land SHALL proseguire; solo un commento di una persona scritto durante la fase SHALL fermarlo
 
+#### Scenario: card silenziosa con la PR nella merge queue di GitHub
+- **GIVEN** una card in fase CI senza una parola da oltre 60 minuti, consegnata alla merge queue di GitHub
+- **THEN** la spazzata NON SHALL scrivere un `human_ask`, e SHALL togliere quello di fase ferma già scritto
+- **AND** l'allarme SHALL restare per una card che non è né nella coda del server né in quella di GitHub
+- **AND** se GitHub non risponde, una card fuori dalla coda del server NON SHALL essere dichiarata persa
+
 ### Requirement: LAND-17 — Le card tecniche atterrano da sole
 
 Una consegna SHALL aspettare una persona solo se tocca interfaccia, sito
@@ -798,6 +809,18 @@ tornare in coda (mutation `enqueuePullRequest`, mai `gh pr merge`) al massimo un
 volta per la stessa testa. La spazzata dei main non pubblicati NON SHALL tentare il push e
 NON SHALL segnalare un main locale indietro rispetto a origin. Senza coda il
 comportamento SHALL restare quello di LAND-14 e LAND-21.
+
+Una PR la cui base non è il ramo principale NON SHALL essere landata dalla
+board: il land SHALL fallire nominando la base e chi la unisce, senza unire main
+nel ramo, senza push né auto-merge, e una PR unita in un altro ramo NON SHALL
+risultare atterrata. Quando la risposta di GitHub non dice quale sia la base o
+il ramo principale, la base è ignota: la PR NON SHALL essere fermata come basata
+altrove, e una PR unita NON SHALL risultare atterrata, il land riprova.
+
+#### Scenario: PR con base diversa da main
+- **GIVEN** una card la cui PR ha come base `topics/rust-port`
+- **WHEN** il land parte, con la PR aperta o già unita in quel ramo
+- **THEN** SHALL risultare fallito col nome della base, e il ramo SHALL restare com'era
 
 #### Scenario: coda attiva, il land mette in coda
 - **GIVEN** un repo con la merge queue su main e una card pronta al land

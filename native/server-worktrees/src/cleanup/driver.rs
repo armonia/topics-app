@@ -352,7 +352,7 @@ fn rounds(name: &str, args: &Value) -> Option<Value> {
             let scripted = Arc::new(scripted);
             let runner = GcRunner::new(scripted.clone(), Arc::new(ports.clone()), db.clone());
             let answer = match args["ask"].as_str() {
-                Some("plan") => json!(runner.plan_worktree_gc(false).map(|plan| json!({ "payload": to_plan_payload(&plan, |id| Some(format!("name of {id}"))), "plan": plan }))),
+                Some("plan") => json!(runner.plan_worktree_gc(args["weigh"] == true).map(|plan| json!({ "payload": to_plan_payload(&plan, |id| Some(format!("name of {id}"))), "plan": plan }))),
                 Some("cap") => json!(runner.enforce_cap(args["project"].as_str())),
                 Some("slimTask") => json!(runner.slim_worktree_of_task(args["task"].as_str().unwrap_or_default())),
                 Some("busy") => json!(list(&args["paths"]).iter().map(|p| runner.is_busy_inside(p)).collect::<Vec<_>>()),

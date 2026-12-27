@@ -38,8 +38,13 @@ impl WritePorts for Board {
     }
 
     fn on_checks_pass(&self, task: &Task) {
-        // `wire/landing.rs` builds no `Flow`.
-        not_wired(&format!("server-landing::flow::Flow::start_scheduled_pass_on_green (card {})", task.id));
+        let card = serde_json::to_value(task).unwrap_or_default();
+        // The review reads the card: it is told after this write.
+        self.detach("scheduled review", move |board| {
+            if let Some(Err(why)) = board.find::<LandingDesk>().map(|desk| desk.start_scheduled_pass_on_green(&card)) {
+                eprintln!("[scheduled-review] not started on green: {why}");
+            }
+        });
     }
 
     fn known_project_paths(&self, db: &Connection) -> Vec<String> {

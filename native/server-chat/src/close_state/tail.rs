@@ -1,0 +1,266 @@
+//! The end of a conversation, as far as a close verdict needs it
+//! (`server/close-state/reader.ts`).
+
+use serde_json::Value;
+use topics_server_core::rusqlite::{self, params, Connection, OptionalExtension, Row};
+use topics_server_shared::shared::prompt_number::{has_machine_mark, machine_row_sql};
+
+use super::phrase::{read_close_phrase, Reading, Said};
+use crate::external::util::js_trim;
+
+/// Most chats end with their answer: three rows find it, and a longer walk doubles its page.
+const TAIL_PAGE: usize = 3;
+/// Past this many rows with nobody writing, the ending is not one to reason about.
+const TAIL_ROWS: usize = 60;
+/// A turn that ended any of these ways did not finish its work.
+const CUT_SHORT: [&str; 4] = ["error", "stopped", "cut-by-restart", "closed-outside"];
+/// A channel turn carries the words of whoever wrote there inside this tag.
+const CHANNEL_AUTHOR: &str = "<messaggio da="; // allow-italian: the tag the channels write
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ChatTail {
+    pub empty: bool,
+    /// A row is still being written: this reading is good for one pass only.
+    pub unsettled: bool,
+    /// The newest words with a verdict; the end-of-work turn is part of the same ending.
+    pub phrase: Reading,
+    /// The last row is the message `phrase` was read from.
+    pub phrase_is_last: bool,
+    /// Nothing but the end-of-work turn came after those words.
+    pub stands: bool,
+    pub asks: bool,
+    pub questions: bool,
+    /// When something else last reached the chat: a declaration from before it is over.
+    pub broken_at: Option<String>,
+    pub unanswered: bool,
+    pub cut_short: bool,
+    pub last_at: String,
+    pub last_order: Option<f64>,
+}
+
+/// Who opened a `user` row.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Opener {
+    Person,
+    EndOfWork,
+    /// A resume that goes on with the turn before it.
+    Continued,
+    /// A wake, a goal's or another hook's turn, an agent's message.
+    News,
+}
+
+fn opener_of(content: Option<&str>, marks: Option<&str>) -> Opener {
+    // Unreadable marks claim nothing: the row is the person's.
+    let marks: Value = marks.and_then(|m| serde_json::from_str(m).ok()).filter(Value::is_array).unwrap_or(Value::Null);
+    let list = marks.as_array().map(Vec::as_slice).unwrap_or_default();
+    let has = |kind: &str| list.iter().any(|b| b["kind"] == kind);
+    if let Some(nudge) = list.iter().find(|b| b["kind"] == "hook-nudge") {
+        return match (crate::external::util::truthy(nudge.get("byPerson")), nudge["endOfWork"] == true) {
+            (true, _) => Opener::Person,
+            (_, true) => Opener::EndOfWork,
+            _ => Opener::News,
+        };
+    }
+    if has("dispatched-envelope") && content.is_some_and(|c| c.contains(CHANNEL_AUTHOR)) {
+        return Opener::Person;
+    }
+    if has_machine_mark(Some(&marks)) || has("agent-message") {
+        return Opener::News;
+    }
+    if has("tool-budget-resume") {
+        Opener::Continued
+    } else {
+        Opener::Person
+    }
+}
+
+struct TailRow {
+    rowid: i64,
+    role: String,
+    content: Option<String>,
+    at: Option<String>,
+    position: Option<f64>,
+    partial: bool,
+    ended: Option<String>,
+    marks: Option<String>,
+}
+
+/// A text column; anything else in it reads as nothing.
+fn text(row: &Row, at: usize) -> rusqlite::Result<Option<String>> {
+    Ok(row.get_ref(at)?.as_str().ok().map(str::to_string))
+}
+
+const ROWS_BACK: &str = "SELECT rowid, role, content, timestamp, sort_order, COALESCE(partial, 0), end_reason,
+         CASE WHEN role = 'user' AND typeof(blocks) = 'text' THEN blocks END
+    FROM messages WHERE session_key = ? ORDER BY sort_order DESC, timestamp IS NULL DESC, timestamp DESC, rowid DESC LIMIT ? OFFSET ?";
+
+fn rows_back(db: &Connection, session_key: &str, limit: usize, offset: usize) -> rusqlite::Result<Vec<TailRow>> {
+    let mut query = db.prepare_cached(ROWS_BACK)?;
+    let rows = query
+        .query_map(params![session_key, limit as i64, offset as i64], |r| {
+            Ok(TailRow {
+                rowid: r.get(0)?,
+                role: text(r, 1)?.unwrap_or_default(),
+                content: text(r, 2)?,
+                at: text(r, 3)?,
+                position: r.get(4)?,
+                partial: r.get::<_, i64>(5)? != 0,
+                ended: text(r, 6)?,
+                marks: text(r, 7)?,
+            })
+        })?
+        .collect();
+    rows
+}
+
+#[derive(PartialEq, Eq)]
+enum Notice {
+    StopLine,
+    Machine,
+    Failure,
+}
+
+/// What an assistant row is when no turn closed it.
+fn notice_kind(db: &Connection, rowid: i64) -> rusqlite::Result<Option<Notice>> {
+    let sql = format!(
+        "SELECT blocks LIKE '%\"kind\":\"goal-stop\"%', {}, blocks LIKE '%\"kind\":\"error\"%' FROM messages WHERE rowid = ? AND typeof(blocks) = 'text'",
+        machine_row_sql()
+    );
+    let found = db.prepare_cached(&sql)?.query_row([rowid], |r| Ok((r.get::<_, bool>(0)?, r.get::<_, bool>(1)?, r.get::<_, bool>(2)?))).optional()?;
+    Ok(found.and_then(|(stop, machine, failure)| match (stop, machine, failure) {
+        (true, ..) => Some(Notice::StopLine),
+        (_, true, _) => Some(Notice::Machine),
+        (.., true) => Some(Notice::Failure),
+        _ => None,
+    }))
+}
+
+/// Walks a chat back from its end: its last words, and whether anything reached it after them.
+pub fn read_tail(db: &Connection, session_key: &str, phrases: &[String]) -> rusqlite::Result<ChatTail> {
+    let mut tail = ChatTail { empty: true, ..ChatTail::default() };
+    let (mut turn_end, mut words) = (false, false);
+    let (mut row, mut size) = (0, TAIL_PAGE);
+    while row < TAIL_ROWS {
+        let page = rows_back(db, session_key, size, row)?;
+        let read = page.len();
+        for m in page {
+            let is_last = row == 0;
+            row += 1;
+            if is_last {
+                tail.empty = false;
+                tail.last_at = m.at.clone().unwrap_or_default();
+                tail.last_order = m.position;
+            }
+            // An undated row sorts after every declaration.
+            let when = || m.at.clone().unwrap_or_else(|| "9".into());
+            if m.role == "user" {
+                let opener = opener_of(m.content.as_deref(), m.marks.as_deref());
+                if opener == Opener::Person && !turn_end && !words {
+                    tail.unanswered = true;
+                }
+                if matches!(opener, Opener::Person | Opener::News) {
+                    tail.broken_at.get_or_insert_with(when);
+                    if words {
+                        return Ok(tail);
+                    }
+                }
+                continue;
+            }
+            if m.role != "assistant" {
+                continue;
+            }
+            if m.partial {
+                tail.unsettled = true;
+                if !turn_end {
+                    (tail.cut_short, turn_end) = (true, true);
+                }
+                continue;
+            }
+            let notice = if m.ended.is_none() { notice_kind(db, m.rowid)? } else { None };
+            match notice {
+                Some(Notice::StopLine) => continue,
+                Some(Notice::Machine) => {
+                    tail.broken_at.get_or_insert_with(when);
+                    if words {
+                        return Ok(tail);
+                    }
+                    continue;
+                }
+                _ => {}
+            }
+            let failed = notice == Some(Notice::Failure);
+            if !turn_end && (m.ended.is_some() || failed) {
+                turn_end = true;
+                tail.cut_short = failed || m.ended.as_deref().is_some_and(|e| CUT_SHORT.contains(&e));
+            }
+            let content = m.content.as_deref().unwrap_or("");
+            if js_trim(content).is_empty() {
+                continue;
+            }
+            let said = read_close_phrase(content, phrases);
+            tail.asks |= said.asks;
+            tail.questions |= said.questions;
+            if !words || (tail.phrase.verdict.is_none() && said.verdict.is_some()) {
+                tail.phrase = said;
+                tail.phrase_is_last = is_last;
+            }
+            words = true;
+            // Something newer reached the chat: these words only tell what it still waited for.
+            if tail.broken_at.is_some() {
+                return Ok(tail);
+            }
+            tail.stands = true;
+        }
+        if read < size {
+            return Ok(tail);
+        }
+        size *= 2;
+    }
+    tail.broken_at.get_or_insert_with(|| "9".into());
+    Ok(tail)
+}
+
+/// Is the end-of-work turn on record as finished, once the chat said it can be
+/// closed? The last answer decides, so a turn cut by a restart and resumed
+/// counts as its resumption.
+pub fn follow_up_done(db: &Connection, session_key: &str, declared_at: Option<&str>, phrases: &[String]) -> rusqlite::Result<bool> {
+    let mut rows: Vec<(TailRow, Option<Opener>)> = Vec::new();
+    for row in rows_back(db, session_key, TAIL_ROWS, 0)? {
+        let opener = (row.role == "user").then(|| opener_of(row.content.as_deref(), row.marks.as_deref()));
+        if opener == Some(Opener::Person) {
+            break;
+        }
+        rows.push((row, opener));
+    }
+    let (mut said, mut asked, mut done) = (false, false, false);
+    for (row, opener) in rows.into_iter().rev() {
+        if declared_at.is_some_and(|at| row.at.as_deref().unwrap_or("") > at) {
+            said = true;
+        }
+        if opener == Some(Opener::EndOfWork) && said {
+            (asked, done) = (true, false);
+        } else if opener == Some(Opener::News) {
+            asked = false;
+        } else if row.role == "assistant" && asked {
+            done = !row.partial && row.ended.as_deref() == Some("done");
+        }
+        if row.role == "assistant" && declared_at.is_none() && read_close_phrase(row.content.as_deref().unwrap_or(""), phrases).verdict == Some(Said::Closable) {
+            said = true;
+        }
+    }
+    Ok(done)
+}
+
+/// Did the person write after this moment, here or from a channel?
+pub fn person_wrote_after(db: &Connection, session_key: &str, at: &str) -> rusqlite::Result<bool> {
+    let mut query = db.prepare_cached(
+        "SELECT content, CASE WHEN typeof(blocks) = 'text' THEN blocks END FROM messages WHERE session_key = ? AND role = 'user' AND timestamp > ?",
+    )?;
+    let mut rows = query.query([session_key, at])?;
+    while let Some(row) = rows.next()? {
+        if opener_of(text(row, 0)?.as_deref(), text(row, 1)?.as_deref()) == Opener::Person {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}

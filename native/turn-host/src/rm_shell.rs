@@ -2,8 +2,7 @@
 //! where its options end and where its code comes from. `rm_guard.rs` judges
 //! that code.
 
-use crate::rm_guard::{judge_opaque_source, judge_source, judge_stdin, mentions_rm, Reason, St, REASON_UNRESOLVED};
-use crate::rm_words::literal_word;
+use crate::rm_guard::{judge_opaque_source, judge_source, judge_stdin, literal_word, mentions_rm, Reason, St, REASON_UNRESOLVED};
 use crate::rm_stdin::names_stdin;
 use crate::shell_lexer::Word;
 

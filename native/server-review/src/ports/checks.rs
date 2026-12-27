@@ -289,6 +289,22 @@ pub trait BounceDesk {
     fn add_service_comment(&self, task_id: &str, content: &str) -> Result<(), String>;
     /// `setLandIntent({ taskId, who: null })`.
     fn clear_land_intent(&self, task_id: &str) -> Result<(), String>;
+    /// The one count of the card reconciler (`bounce-rounds.ts`), which takes this
+    /// send-back; `None` where the reconciler does not act and the cap of three applies.
+    fn count_round(&self, _task_id: &str, _project_id: &str, _signer: &str, _reason: Option<&str>) -> Result<Option<CountedRound>, String> {
+        Ok(None)
+    }
+    /// A person decided on the card: that count starts again.
+    fn restart_rounds(&self, _task_id: &str, _project_id: &str) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+/// What the single count says of a send-back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CountedRound {
+    Send,
+    Stop { rounds: usize, why: String },
 }
 
 // ---- tasks-land.ts and tasks-ci-phase.ts, seen by the review sweep ----
@@ -327,6 +343,18 @@ pub trait ReviewDesk: Send + Sync {
     /// `None` when no reader of pull requests is configured or it failed.
     fn review_pr_mergeable(&self, task_id: &str, branch: &str) -> BoxFuture<Option<String>>;
     fn reviewer_covers(&self, project_id: &str) -> bool;
+    /// The conflict of this card is a person's to resolve (`conflict = person`);
+    /// with a decided land, also a card a person holds (`svc.agentBarred`).
+    fn conflict_for_person(&self, _task_id: &str, _decided_land: bool) -> bool {
+        false
+    }
+    /// `returnConflict`: the conflict step takes the card. `true` = something was done.
+    fn return_conflict(&self, project_id: &str, task_id: &str) -> BoxFuture<Result<bool, String>>;
+    /// `onConflictForPerson`: the card says, once per commit, that the conflict is theirs.
+    fn leave_conflict_to_person(&self, _project_id: &str, _task_id: &str, _commit: Option<&str>) {}
+    /// Nobody automatic resolves this conflict: the decided land is dropped with
+    /// the reason, or it is queued again for ever.
+    fn drop_land_for_conflict(&self, _project_id: &str, _task_id: &str) {}
     /// False when there is no reader or it failed.
     fn github_ci_green(&self, task: &SweepTask) -> BoxFuture<bool>;
     /// `svc.update` of `humanAsk` (actor human, by system) and its broadcast.

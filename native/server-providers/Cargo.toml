@@ -17,6 +17,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
 topics-server-core = { path = "../server-core" }
+topics-server-shared = { path = "../server-shared" }
 # What the server's own hosts of the providers call (`host/`).
 topics-server-agents-around = { path = "../server-agents-around" }
 topics-server-chat = { path = "../server-chat" }

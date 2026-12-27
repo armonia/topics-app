@@ -19,15 +19,18 @@ mod guards;
 mod guests;
 mod intake;
 mod other_board;
+mod owners;
 mod patch;
 pub mod ports;
 mod reap;
 mod router;
+mod delivery;
 mod routes;
 mod settings;
 mod shared;
 mod spend;
 
+pub use delivery::REISSUE_HEADER;
 pub use api::{Identity, Job, Outcome, Reply, Request, TasksApi, ROUTES};
 pub use git::{own_branch_files, own_changes_between, own_commit_files, own_commits_since, run_git_cap, GitRun, OwnCommit};
 pub use guests::{match_guest_task_action, GuestAction};

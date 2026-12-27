@@ -16,14 +16,16 @@ use topics_server_landing::api::LandingTicket;
 use topics_server_review::api::preview::PrepareOptions;
 use topics_server_shared::services::lifecycle_hooks::LifecycleHooks;
 use topics_server_worktrees::api::WorktreeManager;
-use topics_server_tasks::pure::board_base::{is_agent_working, project_id_for_path};
+use topics_server_tasks::pure::board_base::project_id_for_path;
 use topics_server_tasks_api::{Answer, PortError};
 
 use super::super::landing::LandingDesk;
 use super::super::review::{ChatWiring, Previews};
 use super::{arg, not_wired, Env};
 
-mod card;
+pub(in crate::wire) mod card;
+mod cut;
+pub(in crate::wire::tasks_api) use card::spawner;
 mod git;
 mod pr_waits;
 pub(super) use pr_waits::arm as arm_pr_waits;
@@ -174,13 +176,14 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
         "task_has_branch_attempt" => Ok(card::has_branch_attempt(env, &text(0))),
         "task_released_delivery_safe" => Ok(card::released_delivery(env, &text(0), &text(1), arg(args, 2))),
         "task_branch_status" => Ok(card::branch_status(env, &text(0))),
+        "task_merged_pr_note" => Ok(card::merged_pr_note(env, &text(0))),
         "delete_task_worktree" => card::delete_worktree(env, &text(0)),
         "integration_repo" => Ok(card::delivery_ref(env, &text(0)).map_or(Value::Null, |r| json!(r.repo_path))),
         "read_pr_checks_now" => card::read_pr_checks_now(env, &text(0), &text(1)),
         "close_delivery" => card::close_delivery(env, arg(args, 0)),
 
         // ── Land, publish and diff ──
-        "cut_live_turn" => cut_live_turn(env, arg(args, 0)),
+        "cut_live_turn" => cut::cut_live_turn(env, arg(args, 0), &text(1), &text(2)),
         "enqueue_land" => enqueue_land(env, &text(0), &text(1), arg(args, 2)),
         "land_direct" => land_direct(env, &text(0), &text(1), arg(args, 2)),
         "enqueue_land_on_done" => enqueue_land_on_done(env, &text(0), &text(1), &text(2)),
@@ -421,23 +424,6 @@ fn enqueue_land_on_done(env: &Env, project_id: &str, task_id: &str, branch: &str
 /// A ticket of the desk's queue, `null` when the card has none.
 fn ticket(env: &Env, ask: impl FnOnce(&LandingDesk) -> Option<LandingTicket>) -> Value {
     json!(env.app.services.find::<LandingDesk>().and_then(|desk| ask(&desk)))
-}
-
-/// `cutLiveTurn`. Only its "there is nothing to cut" answer can be given here:
-/// a card with a live turn needs the abort, which is the land module's.
-fn cut_live_turn(env: &Env, task: &Value) -> Answer {
-    let id = task["id"].as_str().unwrap_or("").to_string();
-    let running = read(env, |c| c.query_row("SELECT COUNT(*) FROM task_attempts WHERE task_id = ? AND state = 'running'", [&id], |r| r.get::<_, i64>(0)));
-    let mut live = is_agent_working(task["dispatchState"].as_str()) || running.is_none_or(|n| n > 0);
-    if let Some(topic) = task["assignedTopicId"].as_str().filter(|t| !t.is_empty() && !live) {
-        let key = format!("topic:{}", topic.chars().take(8).collect::<String>());
-        // The chat area knows the streams; when it cannot say, this cannot either.
-        live = !super::call(env, "stream_of", vec![json!(key)])?.is_null();
-    }
-    if live {
-        return Err(not_wired("server-landing::cut_live_turn"));
-    }
-    Ok(json!(false))
 }
 
 /// `createSilentDoneHold`: a card closed over a CI that never spoke goes back.

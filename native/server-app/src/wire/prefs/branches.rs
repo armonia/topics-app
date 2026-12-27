@@ -10,7 +10,6 @@ use axum::response::Response;
 use axum::routing::any;
 use axum::Router;
 use serde_json::{json, Value};
-use topics_server_core::rusqlite::types::Value as SqlValue;
 use topics_server_core::rusqlite::{params, Connection};
 use topics_server_core::Ctx;
 use topics_server_prompt::service::PromptService;
@@ -70,17 +69,6 @@ async fn remove(Extension(app): Extension<Arc<App>>, ctx: Ctx, Path(id): Path<St
     .await
 }
 
-/// The body value as `bun:sqlite` binds it; it throws on an object or an array.
-fn bound(value: &Value) -> Result<SqlValue, ThreadError> {
-    Ok(match value {
-        Value::Null => SqlValue::Null,
-        Value::Bool(b) => SqlValue::Integer(i64::from(*b)),
-        Value::Number(n) => n.as_i64().map(SqlValue::Integer).unwrap_or_else(|| SqlValue::Real(n.as_f64().unwrap_or(f64::NAN))),
-        Value::String(s) => SqlValue::Text(s.clone()),
-        _ => return Err(ThreadError::Type("branchIndex cannot be bound".into())),
-    })
-}
-
 async fn switch(Extension(app): Extension<Arc<App>>, ctx: Ctx, Path(id): Path<String>, request: Request) -> Response {
     if request.method() != Method::POST {
         return http::unmatched().await;
@@ -95,7 +83,14 @@ async fn switch(Extension(app): Extension<Arc<App>>, ctx: Ctx, Path(id): Path<St
             Ok(found) => found,
             Err(refusal) => return Ok(Err(refusal)),
         };
-        let index = bound(&index)?;
+        // An index no sibling has would be stored and picked up by a later branch that gets it.
+        let index = index.as_f64().filter(|n| n.fract() == 0.0).map(|n| n as i64);
+        let known = thread.db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM messages WHERE session_key = ?1 AND parent_id IS ?2 AND branch_index = ?3)",
+            params![session, parent, index],
+            |row| row.get::<_, bool>(0),
+        )?;
+        let Some(index) = index.filter(|_| known) else { return Ok(Err((404, "branch not found"))) };
         match parent {
             // A root message: the active root branch.
             None => thread.db.execute(

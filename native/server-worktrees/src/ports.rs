@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::api::Worktree;
-use crate::branches::ProjectRow;
+use crate::branches::{MergedPull, MergedPullsByBranch, ProjectRow};
 use crate::cleanup::{BranchState, FolderBranch, GcSettings, Mode, NewRow, OwnedRoots, ProcessRead, TaskStatus, TrashDoor};
 
 /// Needed by [`crate::git`].
@@ -189,6 +189,9 @@ pub trait CleanupPorts: Send + Sync {
     fn disk_present(&self, abs_path: &str) -> bool;
     fn real_dirt(&self, abs_path: &str) -> Result<Dirt, String>;
     fn branch_status(&self, wt: &GcWorktree) -> Result<BranchState, String>;
+    /// The files that keep a branch unmerged although its pull request was merged, as
+    /// `branch_status` found them.
+    fn merged_pr_note(&self, wt: &GcWorktree) -> Option<String>;
     /// For a checkout with no branch of its own.
     fn head_status(&self, wt: &GcWorktree) -> Result<BranchState, String>;
     fn idle_days(&self, task_id: &str) -> Option<f64>;
@@ -309,8 +312,19 @@ pub enum Release {
     KeepStatus,
 }
 
+/// GitHub, for the branches a squash merge left behind. A lookup that fails is an
+/// `Err`: it proves nothing.
+pub trait MergedPullPorts: Send + Sync {
+    /// The merged pull requests of one branch, newest first.
+    fn merged_pulls_of(&self, repo: &Path, branch: &str) -> Result<Vec<MergedPull>, String>;
+    /// Every merged pull request of the repository, by head branch.
+    fn merged_pulls(&self, repo: &Path) -> Result<MergedPullsByBranch, String>;
+    /// `git fetch origin`, best effort: the clone may lack a merge commit.
+    fn fetch_origin(&self, repo: &Path);
+}
+
 /// Needed by the collector runner: the rest of the server.
-pub trait RunnerPorts: Send + Sync {
+pub trait RunnerPorts: MergedPullPorts {
     fn settings(&self) -> GcSettings;
     fn rows(&self) -> Result<Vec<StoredRow>, String>;
     /// Puts a `pending` row back to `ready` and tells the windows.

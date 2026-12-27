@@ -190,6 +190,7 @@ fn choice_inputs(args: &Value) -> Vec<cloud::CloudSeat> {
         .map(|r| CloudAccountRow {
             account: text(&r["account"]).unwrap_or_default().into(),
             label: text(&r["label"]).map(str::to_string),
+            tier: text(&r["tier"]).map(str::to_string),
             state: text(&r["state"]).unwrap_or_default().into(),
             five_hour: r["fiveHour"].as_f64(),
             seven_day: r["sevenDay"].as_f64(),
@@ -197,11 +198,15 @@ fn choice_inputs(args: &Value) -> Vec<cloud::CloudSeat> {
             week_resets_at_ms: r["weekResetsAtMs"].as_f64(),
         })
         .collect();
-    cloud::cloud_seats(
+    let mut seats = cloud::cloud_seats(
         &rows,
         |name| (f(&args["load"][name]["live"]), f(&args["load"][name]["young"])),
         |name| args["refused"][name].as_f64(),
-    )
+    );
+    for seat in &mut seats {
+        seat.ended = serde_json::from_value(args["load"][&seat.name]["ended"].clone()).unwrap_or_default();
+    }
+    seats
 }
 
 fn run(op: &str, a: &Value) -> Result<Value, String> {
@@ -328,9 +333,9 @@ fn run(op: &str, a: &Value) -> Result<Value, String> {
             json!({
                 "pace": pace.to_value(),
                 "seats": seats.iter().map(|s| s.to_value()).collect::<Vec<_>>(),
-                "choice": cloud::choose_cloud_seats(Some(&pace), &seats, now).to_value(),
-                "launch": cloud::cloud_launch_accounts(Some(&pace), &seats, priority, client, now),
-                "hold": cloud::cloud_hold_reason(Some(&pace), &seats, now, &*fake),
+                "choice": cloud::choose_cloud_seats(Some(&pace), &seats, now, &Default::default()).to_value(),
+                "launch": cloud::cloud_launch_accounts(Some(&pace), &seats, priority, client, now, &Default::default()),
+                "hold": cloud::cloud_hold_reason(Some(&pace), &seats, now, &*fake, &Default::default()),
                 "wait": cloud::pace_wait_reason(&pace),
             })
         }

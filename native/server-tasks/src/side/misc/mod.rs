@@ -3,6 +3,7 @@
 
 pub mod board_actions;
 pub mod board_alias;
+pub mod cure;
 pub mod dedupe;
 pub mod timer_reads;
 

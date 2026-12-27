@@ -86,6 +86,8 @@ pub const INSTALLATION_ID: InstanceEntry = InstanceEntry {
 };
 pub const TOPIC_MEMORY: InstanceEntry = state("memory", "folder", &[concat!("memory/", topic!(), r"\.md")]);
 pub const CLAUDE_CLOUD_RUNS: InstanceEntry = state(".state/claude-cloud-runs.json", "file", &[r"\.state/claude-cloud-runs\.json"]);
+/// The cloud pace's last measured session cost and the sessions that ended lately.
+pub const CLAUDE_CLOUD_PACE: InstanceEntry = state(".state/claude-cloud-pace.json", "file", &[r"\.state/claude-cloud-pace\.json"]);
 pub const SAVING_HOLDS: InstanceEntry = state(".state/saving-holds.json", "file", &[r"\.state/saving-holds\.json"]);
 pub const VAPID_KEYS: InstanceEntry = state(".state/vapid-keys.json", "file", &[r"\.state/vapid-keys\.json"]);
 pub const AGENT_ENGINE: InstanceEntry = app_data("agent-engine.json", &[r"agent-engine\.json"]);
@@ -101,7 +103,7 @@ pub const KEPT_TRANSCRIPTS: InstanceEntry =
 
 /// Every entry, in the order the bundle lists them.
 pub const INSTANCE_ENTRIES: &[InstanceEntry] = &[
-    NODES, LICENSE_TOKEN, INSTALLATION_ID, TOPIC_MEMORY, CLAUDE_CLOUD_RUNS, VAPID_KEYS, AGENT_ENGINE, WAITING_ITEMS, DIGEST_STATE,
+    NODES, LICENSE_TOKEN, INSTALLATION_ID, TOPIC_MEMORY, CLAUDE_CLOUD_RUNS, CLAUDE_CLOUD_PACE, VAPID_KEYS, AGENT_ENGINE, WAITING_ITEMS, DIGEST_STATE,
     SAVING_HOLDS, MEDIA, UPLOADS, CONTEXT_FILES, VIEWS, KEPT_TRANSCRIPTS,
 ];
 

@@ -48,7 +48,7 @@ describe("detectUserInputRequest — AskUserQuestion happy path", () => {
       input: {
         questions: [
           {
-            question: "Tema?",
+            class: "decision", question: "Tema?",
             header: "Tema",
             options: [{ label: "Chiaro" }, { label: "Scuro" }],
           },
@@ -234,7 +234,7 @@ describe("detectUserInputRequest — unknown tools pass through", () => {
   test("il nome NUDO del runtime nativo e' la stessa domanda", () => {
     const schema = detectUserInputRequest({
       name: "ask_user_question",
-      input: { questions: [{ question: "Come procediamo?", options: [{ label: "A" }, { label: "B" }] }] },
+      input: { questions: [{ class: "decision", question: "Come procediamo?", options: [{ label: "A" }, { label: "B" }] }] },
     });
     expect(schema?.kind).toBe("questions");
   });
@@ -255,7 +255,7 @@ describe("detectUserInputRequest — the cards an option approves reach the pane
       name: "mcp__topics__ask_user_question",
       input: {
         questions: [{
-          question: "Le mando su main?",
+          class: "decision", question: "Le mando su main?",
           options: [
             { label: "Sì, prosegui", approve_task_ids: [" t1 ", "t2", "t1", 7, ""] },
             { label: "Non ancora", approve_task_ids: [] },
@@ -267,5 +267,24 @@ describe("detectUserInputRequest — the cards an option approves reach the pane
     const options = schema?.kind === "questions" ? schema.questions[0]!.options : [];
     expect(options[0]!.approve_task_ids).toEqual(["t1", "t2"]);
     expect("approve_task_ids" in options[1]!).toBe(false);
+  });
+});
+
+// @covers OPENQ-12
+describe("detectUserInputRequest: the class of a Topics question", () => {
+  const input = (askClass?: string) => ({
+    questions: [{ question: "Spend 40?", header: "Spend", ...(askClass ? { class: askClass } : {}), options: [{ label: "Yes" }, { label: "No" }] }],
+  });
+
+  test("draws no panel for a call the tool refuses", () => {
+    for (const name of ["ask_user_question", "mcp__topics__ask_user_question"]) {
+      expect(detectUserInputRequest({ name, input: input() })).toBeNull();
+      expect(detectUserInputRequest({ name, input: input("technical") })).toBeNull();
+    }
+  });
+
+  test("carries a person class to the panel, and leaves the built-in tool as it was", () => {
+    expect(detectUserInputRequest({ name: "ask_user_question", input: input("money") })).toMatchObject({ kind: "questions", questions: [{ class: "money" }] });
+    expect(detectUserInputRequest({ name: "AskUserQuestion", input: input() })).toMatchObject({ kind: "questions" });
   });
 });

@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use serde_json::Value;
+use serde_json::{json, Value};
 use topics_server_capacity::api::{CardWeightMeter, FileCardWeightStore, MemoryFloorHold, NoCheckLedger, NoCheckReservations, ResourceFloorVerdict};
 use topics_server_capacity::ports::{
     CardWeightSource, HeldMemory, PortError, PressureCause, PressureVerdict, ReservationSource, ReservedTask, ResourceBlockSource,
@@ -238,6 +238,21 @@ impl ResourceBlock {
 /// `clampInto` of `shared/worktree-settings.ts`.
 fn clamp(value: Option<f64>, min: i64, max: i64, fallback: f64) -> f64 {
     value.filter(|v| v.is_finite()).map_or(fallback, |v| (v + 0.5).floor().clamp(min as f64, max as f64))
+}
+
+/// A macOS memory reading for the admission gate, judged by the real verdict.
+/// `None` clears it.
+pub(in crate::wire) fn stage_mac_reading(app: &Arc<App>, reading: Option<Value>) -> Value {
+    let staged = reading.map(|r| {
+        let mut reading: gate::PressureReading = serde_json::from_value(r).unwrap_or_default();
+        reading.platform = "darwin".into();
+        reading
+    });
+    gate::stage_pressure_reading(staged.clone());
+    let verdict = staged.as_ref().and_then(|r| {
+        gate::pressure_verdict(r, &settings(app).map(|s| thresholds(&s)).unwrap_or_default())
+    });
+    json!({ "ok": true, "staged": staged.is_some(), "cause": verdict.as_ref().map(|v| &v.cause), "reason": verdict.as_ref().map(|v| &v.reason) })
 }
 
 fn thresholds(s: &AppSettings) -> gate::PressureThresholds {

@@ -27,6 +27,7 @@
  */
 
 import { sessionAwaitsCardOutcome } from "../lib/card-outcome-registry";
+import { hasOpenCardOf } from "../lib/open-cards-of-chat";
 import { prWaitState } from "../pr-waits/service";
 import type { Database } from "bun:sqlite";
 import type { OutboundMessage } from "../../shared/ws-outbound";
@@ -251,8 +252,10 @@ export function createGoalContinuation(deps: GoalContinuationDeps) {
   /** `wait_for_pr` is a database row, not work of a process: the loop reads it itself. */
   const prWait = (sessionKey: string) => prWaitState(deps.db, sessionKey, new Date(now()));
 
-  /** A turn's background work, with the chat's pull request waits counted in. */
-  function withPrWait(info: TurnEndInfo): TurnEndInfo {
+  /** A turn's background work, with the chat's open cards and pull request waits counted in. */
+  function withOwedWakes(turn: TurnEndInfo): TurnEndInfo {
+    // A card still running is work that will wake the chat, like a task of its own.
+    const info = hasOpenCardOf(deps.db, turn.topicId) ? { ...turn, backgroundWork: true, backgroundWakeOnly: false } : turn;
     const pr = prWait(info.sessionKey);
     if (pr === "none") return info;
     const wakeOnly = pr === "wake-queued" && (!info.backgroundWork || info.backgroundWakeOnly === true);
@@ -317,7 +320,7 @@ export function createGoalContinuation(deps: GoalContinuationDeps) {
     // The judge takes 18 to 25 s: a Monitor event can wake the CLI meanwhile,
     // and a nudge sent then is refused with a 409 (second review of 25/09).
     const free = () => !deps.isBusy?.(sessionKey) && !deps.wakeQueued?.(sessionKey) && prWait(sessionKey) !== "wake-queued";
-    const stillRunning = deps.backgroundWork?.(sessionKey) === true || prWait(sessionKey) === "running";
+    const stillRunning = deps.backgroundWork?.(sessionKey) === true || prWait(sessionKey) === "running" || hasOpenCardOf(deps.db, w.info.topicId);
     const outcome = await judge({ ...w.info, backgroundWork: false }, stillRunning, free)
       .catch((err) => { log(`goal-loop: the check-in failed (${err instanceof Error ? err.message : String(err)})`); return "error"; });
     if (outcome === "busy") {
@@ -350,7 +353,7 @@ export function createGoalContinuation(deps: GoalContinuationDeps) {
   }
 
   const onTurnEnd = async function onTurnEnd(turn: TurnEndInfo): Promise<string> {
-    const info = withPrWait(turn);
+    const info = withOwedWakes(turn);
     const sk = info.sessionKey;
     if (info.end === "end_turn") resumedAfterBudget.delete(sk);
     // Claude Code clears its idle check-ins at the person's own prompt: a
