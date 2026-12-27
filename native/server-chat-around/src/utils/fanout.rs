@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use serde_json::Value;
+use serde_json::{json, Value};
 use topics_server_core::js;
 
 use crate::ports::FanoutPorts;
@@ -91,6 +91,21 @@ fn observe_stream(ports: &dyn FanoutPorts, message: &Value, topic_id: Option<&st
     ports.observe_stream_action(Value::Object(seen));
 }
 
+/// The marks of a row without the names of the chats at its other end. One payload
+/// goes to every guest: nobody's own shares are looked up, so no name goes out.
+fn without_other_ends(mut blocks: Value) -> Value {
+    let bare = |party: &Value| json!({ "kind": party["kind"], "id": null, "name": null });
+    for block in blocks.as_array_mut().into_iter().flatten() {
+        if let Some(cards) = block.get_mut("cards").and_then(Value::as_array_mut) {
+            cards.iter_mut().for_each(|card| *card = bare(card));
+        }
+        if let Some(route) = block.get_mut("route").filter(|r| r.is_object()) {
+            *route = json!({ "from": bare(&route["from"]), "to": bare(&route["to"]) });
+        }
+    }
+    blocks
+}
+
 /// `broadcastToAll`: a topic frame reaches the windows holding the topic, a
 /// guest only what it may see and never the picture sizes.
 pub fn broadcast_to_all(ports: &dyn FanoutPorts, clients: &[Client], message: Value) -> Vec<Delivery> {
@@ -127,10 +142,16 @@ pub fn broadcast_to_all(ports: &dyn FanoutPorts, clients: &[Client], message: Va
         let words = if guest {
             guest_payload.get_or_insert_with(|| {
                 let mut bare = presented.clone();
-                match bare.as_object_mut().and_then(|o| o.shift_remove("mediaSizes")) {
-                    Some(_) => js::stringify(&bare),
-                    None => payload.clone(),
+                let Some(frame) = bare.as_object_mut() else { return payload.clone() };
+                let sizes = frame.shift_remove("mediaSizes");
+                let blocks = frame.shift_remove("blocks");
+                if sizes.is_none() && blocks.is_none() {
+                    return payload.clone();
                 }
+                if let Some(blocks) = blocks {
+                    frame.insert("blocks".into(), without_other_ends(blocks));
+                }
+                js::stringify(&bare)
             })
         } else {
             &payload
