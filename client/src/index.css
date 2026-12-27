@@ -2631,12 +2631,12 @@ details[open] > summary [data-fold-arrow="details"] { rotate: 90deg; }
 .row-count { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 2px; height: 100%; font-variant-numeric: tabular-nums; border-radius: 4px; }
 button.row-count { cursor: pointer; }
 button.row-count:hover { color: var(--text); }
-/* A count alone is narrower than a target: it answers on the capsule's own ends too, and under a finger a little past them. */
-button.row-count:first-child::after { left: -5px; }
+/* A count alone is narrower than a target: it answers on the capsule's own ends too, and under a finger over the time
+ * beside it, which answers nothing. Never over the name, on the other side. */
+button.row-count:first-child::after { left: -3px; }
 button.row-count:last-child::after { right: -5px; }
 @media (pointer: coarse) {
-  button.row-count:first-child::after { left: -12px; }
-  button.row-count:last-child::after { right: -12px; }
+  button.row-count:last-child::after { right: -20px; }
 }
 .row-count:focus-visible { outline: 2px solid color-mix(in srgb, var(--primary) 60%, transparent); outline-offset: 1px; }
 /* A segment that finds no room for the name's first letters beside it leaves whole: the difference in pixels, multiplied
@@ -2720,8 +2720,8 @@ button.row-count:last-child::after { right: -5px; }
  * close (or a project's «+»), and a countdown keeps its undo wherever it runs. */
 @media (hover: none) {
   .row-card:not(.nav-tile) > .row-actions:not([data-pending]) { display: none; }
-  .row-card:is([aria-selected="true"], [data-front]) > .row-actions { display: inline-flex; }
-  .row-card:is([aria-selected="true"], [data-front]) > .row-actions:not([data-pending]) > :not(:last-child) { display: none; }
+  .row-card:not(.nav-tile):is([aria-selected="true"], [data-front]) > .row-actions:not([data-pending]) { display: inline-flex; }
+  .row-card:not(.nav-tile):is([aria-selected="true"], [data-front]) > .row-actions:not([data-pending]) > :not(:last-child) { display: none; }
 }
 
 /* THE NAME WINS THE ROW. The project's own signs (paused, what the hub says, the pin) give way a million times faster
