@@ -95,9 +95,9 @@ pub fn continuation_outcome(reply: Option<&RouteReply>) -> Result<(), String> {
 
 /// What the goal reads of the session's background work when a turn ends.
 /// `provider_state` is `backgroundState`; `has_background_work` stands in without it.
-pub fn background_of_turn(provider_state: Option<&str>, has_background_work: bool, command: &str, subagent: &str, card: &str) -> (bool, bool) {
+pub fn background_of_turn(provider_state: Option<&str>, has_background_work: bool, command: &str, subagent: &str, card: &str, waits: &str) -> (bool, bool) {
     let state = provider_state.unwrap_or(if has_background_work { "running" } else { "none" });
-    let states = [state, command, subagent, card];
+    let states = [state, command, subagent, card, waits];
     let work = states.iter().any(|s| *s != "none");
     let wake_only = states.contains(&"wake-queued") && states.iter().all(|s| matches!(*s, "wake-queued" | "none"));
     (work, wake_only)

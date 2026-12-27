@@ -17,3 +17,10 @@ restored by the sentinel.
 - **GIVEN** a Rust server that stops answering and ignores the request to stop
 - **WHEN** three probes in a row get no answer
 - **THEN** Bun SHALL be selected and the process SHALL be killed
+
+A cross-origin preflight SHALL be answered as Bun answers it on every route, and
+an `OPTIONS` request SHALL NOT count as a route not ported.
+
+#### Scenario: a page asks before calling
+- **WHEN** an `OPTIONS` request reaches a route, from the desktop shell or from another origin
+- **THEN** the answer SHALL be the one of Bun, and the sentinel SHALL have nothing to count
