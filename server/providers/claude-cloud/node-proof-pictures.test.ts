@@ -19,8 +19,10 @@ let repo: string;
 beforeAll(() => { root = mkdtempSync(join(tmpdir(), "proof-pictures-")); repo = join(root, "repo"); mkdirSync(repo); });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
+// A CI runner has no git identity: the commits carry their own.
+const IDENTITY = { GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
 const sh = (...args: string[]) => {
-  const r = Bun.spawnSync(["git", ...args], { cwd: repo, env: gitEnv() });
+  const r = Bun.spawnSync(["git", ...args], { cwd: repo, env: gitEnv(IDENTITY) });
   if (r.exitCode !== 0) throw new Error(r.stderr.toString());
 };
 
