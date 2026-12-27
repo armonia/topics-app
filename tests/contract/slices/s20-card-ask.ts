@@ -22,7 +22,7 @@ const PERSON = { "x-topics-action-origin": "interface" };
 
 export function cases(target: Target, _repo: string): Case[] {
   const { kept, keep, later } = memory();
-  const post = (name: string, path: () => string, body: () => unknown, extra: Partial<Case> = {}): Case =>
+  const post = (name: string, path: () => string, body: () => unknown, extra: Pick<Partial<Case>, "keep" | "headers" | "match"> = {}): Case =>
     later({ name, method: "POST", path, body, match: "value", ...extra });
 
   const session = () => `/api/sessions/${encodeURIComponent(kept.session!)}`;
