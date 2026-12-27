@@ -120,8 +120,8 @@ fn claimed_pids(services: &crate::Registry) -> Option<ClaimedPids> {
     Some(ClaimedPids(Arc::new(move || commands.tracked_script_roots())))
 }
 
-/// One write on the board's writer, for a synchronous port on any thread of the
-/// runtime. Refused while this thread holds that writer: it would wait forever.
+/// One write on the board's writer, for a synchronous port on any thread.
+/// Refused while this thread holds that writer: it would wait forever.
 pub(crate) fn on_board<T: Send + 'static>(
     board: Arc<Board>,
     change: impl FnOnce(&TaskService) -> topics_server_tasks::Result<T> + Send + 'static,
@@ -129,7 +129,7 @@ pub(crate) fn on_board<T: Send + 'static>(
     if Board::writing() {
         return Err("the board's writer is already held by this thread".into());
     }
-    let runtime = tokio::runtime::Handle::try_current().map_err(|e| e.to_string())?;
+    let runtime = board.runtime().ok_or("no tokio runtime to write on")?;
     std::thread::scope(|scope| {
         scope
             .spawn(move || {
