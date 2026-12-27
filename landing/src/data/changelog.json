@@ -1,5 +1,19 @@
 [
   {
+    "version": "2.5.176",
+    "date": "2026-12-27",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "the on-screen keyboard never covers the field you type in (#6029)",
+          "scope": "mobile"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
     "version": "2.5.175",
     "date": "2026-12-27",
     "sections": {
@@ -13,6 +27,10 @@
         {
           "text": "pages, clips and files show on a phone (#5902)",
           "scope": "phone"
+        },
+        {
+          "text": "a card with no project opens no investigation (#5986)",
+          "scope": "self-check"
         }
       ],
       "perf": []
