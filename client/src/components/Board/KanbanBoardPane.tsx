@@ -1284,7 +1284,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
     )}
     <DoneToggle showDone={showDone} onShowDone={setShowDone} named={named} />
   </>;
-  const moreControls = (named: boolean) => <>
+  const moreControls = (named: boolean, worded: boolean) => <>
     {hasProject && mode === 'project' && <ScheduledCardsControl projectId={projectId} named={named} />}
     {/* THE COUNT IS GONE (asked on 29/08): in "all" mode the toggle two
         controls to the left already says which scope you are in, and the
@@ -1327,7 +1327,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
             draw no per-topic glyph for a chat — so the coordinator's own
             identity lives here, not in that field. */}
         <Music4 className="h-3 w-3 shrink-0" />
-        <span>{openingOrchestrator ? tr('board.orchestrator.opening') : tr('board.orchestrator.open')}</span>
+        {worded && <span>{openingOrchestrator ? tr('board.orchestrator.opening') : tr('board.orchestrator.open')}</span>}
       </button>
     )}
     {/* UN controllo per i due gradini della consegna: «non su main» e «su

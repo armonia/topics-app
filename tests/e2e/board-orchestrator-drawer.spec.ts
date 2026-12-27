@@ -12,6 +12,7 @@
 import { test } from "./fixtures/layout.fixture";
 import { expect } from "@playwright/test";
 import { createTopic, deleteTask, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
+import { boardCommand } from "./helpers/board-sheet";
 import { hermetic } from "./fixtures/hermetic";
 import { E2E_BASE } from "./helpers/test-server";
 import { projectIdForPath } from "../../shared/board";
@@ -57,7 +58,7 @@ test.describe("il coordinatore della Kanban è una finestra della Kanban", () =>
 
   test("ORCH-DRAWER-01: l'ingresso apre un cassetto dentro la board, senza aprire una tab", async ({ page }) => {
     const board = page.getByTestId("kanban-board");
-    const entry = page.getByTestId("board-open-orchestrator");
+    const entry = await boardCommand(page, "board-open-orchestrator");
     await expect(entry).toBeVisible();
     await expect(entry).toHaveAttribute("aria-pressed", "false");
 
@@ -106,7 +107,7 @@ test.describe("il coordinatore della Kanban è una finestra della Kanban", () =>
   });
 
   test("ORCH-DRAWER-02: un solo cassetto per volta — aprire una card chiude il coordinatore", async ({ page }) => {
-    const entry = page.getByTestId("board-open-orchestrator");
+    const entry = await boardCommand(page, "board-open-orchestrator");
     await entry.click();
     const drawer = page.getByTestId("board-orchestrator-drawer");
     await expect(drawer).toBeVisible({ timeout: 15000 });
@@ -122,7 +123,7 @@ test.describe("il coordinatore della Kanban è una finestra della Kanban", () =>
   });
 
   test("ORCH-DRAWER-03: la X chiude, e l'uscita di sicurezza promuove la stessa conversazione a tab", async ({ page }) => {
-    const entry = page.getByTestId("board-open-orchestrator");
+    const entry = await boardCommand(page, "board-open-orchestrator");
     await entry.click();
     const drawer = page.getByTestId("board-orchestrator-drawer");
     await expect(drawer).toBeVisible({ timeout: 15000 });
