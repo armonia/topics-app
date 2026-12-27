@@ -22,6 +22,8 @@ mark, and with raised contrast that line is stronger.
 - **GIVEN** any page with the caret in a chat
 - **WHEN** ⌘T is pressed and a word typed at once
 - **THEN** the field SHALL hold the whole word
+- **AND** the caret SHALL be in it before the app does anything else, so a slow
+  machine does not leave the first letter where the person was
 
 #### Scenario: over the page nothing undeclared runs
 - **GIVEN** the field opened with ⌘K
