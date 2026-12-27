@@ -514,8 +514,7 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
       for (const [sid, p] of Object.entries(loadPersisted())) {
         if (p.taskId !== body.originTaskId) continue;
         if (p.delivered) { runs.delete(sid); forget(sid); continue; } // a new round: that session is over
-        // Delivered or sent back since it started (on another node): it works on an old text (5d46ee3e).
-        if (body.roundAt && p.startedAt !== undefined && Date.parse(body.roundAt) > p.startedAt) { await stop(sid); continue; }
+        if (body.roundAt && p.startedAt !== undefined && Date.parse(body.roundAt) > p.startedAt) { await stop(sid); continue; } // old text (5d46ee3e)
         if (!runs.has(sid)) runs.set(sid, newRun(p));
         return { runId: sid };
       }
