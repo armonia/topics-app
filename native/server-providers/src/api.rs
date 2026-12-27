@@ -582,6 +582,11 @@ pub trait Provider: Send + Sync {
         false
     }
 
+    /// Work a closed turn left running in the session's process.
+    fn has_background_work(&self, _session_key: &str) -> bool {
+        false
+    }
+
     fn refresh_session_config(&self, _session_key: &str, _owed: &[String]) -> Option<ConfigRefresh> {
         None
     }

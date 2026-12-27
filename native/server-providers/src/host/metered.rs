@@ -139,6 +139,9 @@ impl Provider for Metered {
     async fn resync_stream(&self, session_key: &str) -> bool {
         self.inner().resync_stream(session_key).await
     }
+    fn has_background_work(&self, session_key: &str) -> bool {
+        self.all().iter().any(|p| p.has_background_work(session_key))
+    }
     fn refresh_session_config(&self, session_key: &str, owed: &[String]) -> Option<ConfigRefresh> {
         self.inner().refresh_session_config(session_key, owed)
     }

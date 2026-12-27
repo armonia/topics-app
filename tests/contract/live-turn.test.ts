@@ -1,6 +1,7 @@
 /**
- * What the server does with a turn that says nothing. The agent CLI is a script
- * of this file: it speaks the stream protocol and stays silent when it is told to.
+ * What the server does with a turn that says nothing, and with the work a closed
+ * turn left running. The agent CLI is a script of this file: it speaks the
+ * stream protocol and stays silent, or leaves work behind, when it is told to.
  *
  * @covers CHAT-REL-03, RUSTSRV-01
  */
@@ -37,6 +38,11 @@ while IFS= read -r line; do
       n=0; while [ ! -f '${gate}' ] && [ "$n" -lt 300 ]; do sleep 0.1; n=$((n+1)); done
       text 2 'after it'
       end 'before the silence, after it';;
+    *"leave work"*)
+      say '{"type":"system","subtype":"task_started","session_id":"'"$session"'","task_id":"w1","description":"a long build"}'
+      say '{"type":"system","subtype":"background_tasks_changed","session_id":"'"$session"'","tasks":[{"task_id":"w1","task_type":"bash","description":"a long build"}]}'
+      text 1 'work left running'
+      end 'work left running';;
   esac
 done
 `;
@@ -91,6 +97,8 @@ function say(sessionKey: string, content: string): Promise<string> {
   }).then((res) => res.text());
 }
 
+const stop = (sessionKey: string) => api("/api/chat/abort", { sessionKey });
+
 async function lastRow(sessionKey: string): Promise<any> {
   const { messages } = await api(`/api/history/${encodeURIComponent(sessionKey)}`);
   const row = messages.filter((m: any) => m.role === "assistant").at(-1);
@@ -122,4 +130,10 @@ test("a provider that has no process to vouch for is closed as timed out", async
   const session = await chat("direct-silent");
   await say(session, "Anybody there?");
   golden.check("a silent endpoint", await lastRow(session), "value");
+}, 60_000);
+
+test("Stop on a chat without a turn stops the work its last turn left running", async () => {
+  const session = await chat("claude-code");
+  await say(session, "Please leave work running.");
+  golden.check("the background work of an idle chat", [await stop(session), await stop(session)], "value");
 }, 60_000);

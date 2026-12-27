@@ -60,6 +60,17 @@ impl AbortCauses for Stops {
     }
 }
 
+pub(super) fn abort_reason(cause: &str) -> AbortReason {
+    match cause {
+        "watchdog" => AbortReason::Watchdog,
+        "wall-clock" => AbortReason::WallClock,
+        "stall" => AbortReason::Stall,
+        "server-shutdown" => AbortReason::ServerShutdown,
+        "superseded" => AbortReason::Superseded,
+        _ => AbortReason::User,
+    }
+}
+
 struct Details;
 
 impl topics_server_shared::ports::ToolDetailDeps for Details {
@@ -620,14 +631,7 @@ impl StreamPorts for Ports {
 
     fn provider_abort(&self, session_key: &str, reason: &str) {
         let Some(provider) = self.provider() else { return };
-        let reason = match reason {
-            "watchdog" => AbortReason::Watchdog,
-            "wall-clock" => AbortReason::WallClock,
-            "stall" => AbortReason::Stall,
-            "server-shutdown" => AbortReason::ServerShutdown,
-            "superseded" => AbortReason::Superseded,
-            _ => AbortReason::User,
-        };
+        let reason = abort_reason(reason);
         let key = session_key.to_string();
         tokio::spawn(async move {
             if let Err(error) = provider.abort(&key, None, reason).await {

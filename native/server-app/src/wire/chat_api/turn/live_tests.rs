@@ -1,10 +1,10 @@
-//! A turn that says nothing (CHAT-REL-03), with a provider that answers what
-//! the test tells it.
+//! A turn that says nothing (CHAT-REL-03) and the work a closed one left
+//! running, with a provider that answers what the test tells it.
 
-use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicBool, AtomicUsize};
 
 use topics_server_providers::registry::ports::{ProviderFactory, ProviderHolds, RegistrySettings};
-use topics_server_providers::{Capability, ChatMessage, CompletionOptions, CompletionResult, ProviderError, SendOutcome};
+use topics_server_providers::{AbortReason, Capability, ChatMessage, CompletionOptions, CompletionResult, ProviderError, SendOutcome};
 
 use super::*;
 
@@ -12,7 +12,9 @@ use super::*;
 #[derive(Default)]
 struct Fake {
     alive: Mutex<Option<bool>>,
+    background: AtomicBool,
     resyncs: AtomicUsize,
+    aborts: Mutex<Vec<AbortReason>>,
 }
 
 #[async_trait::async_trait]
@@ -39,6 +41,14 @@ impl Provider for Fake {
     async fn resync_stream(&self, _: &str) -> bool {
         self.resyncs.fetch_add(1, Ordering::SeqCst);
         true
+    }
+    fn has_background_work(&self, _: &str) -> bool {
+        self.background.load(Ordering::SeqCst)
+    }
+    async fn abort(&self, _: &str, _: Option<&str>, reason: AbortReason) -> Result<(), ProviderError> {
+        lock(&self.aborts).push(reason);
+        self.background.store(false, Ordering::SeqCst);
+        Ok(())
     }
 }
 
@@ -138,4 +148,26 @@ async fn the_hard_cap_spares_a_live_process_and_closes_a_provider_that_cannot_te
     *lock(&fake.alive) = None;
     assert!(run(&mut turn, || !answer(&app).1).await, "nobody vouches for this turn");
     assert!(answer(&app).0.contains("Hard timeout"), "{:?}", answer(&app));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn stop_on_a_chat_without_a_turn_stops_the_work_its_last_turn_left() {
+    use topics_server_chat_around::goal_continuation::{GoalContinuation, TurnEnd};
+    let (app, fake) = with_fake("live-stop").await;
+    let stop = || ask(&app, "POST", "/api/chat/abort", &[], json!({ "sessionKey": "topic:b" }));
+    let nothing = (200, json!({ "ok": false, "reason": "no_active_stream", "cleared": false }));
+    assert_eq!(stop().await, nothing);
+
+    let now = topics_server_core::js::now_ms();
+    app.ctx.db.write(move |db| Ok(topics_server_chat_around::goals::set_goal(db, "b", "ship it", None, now).is_ok())).await.expect("goal");
+    let goals = app.services.get::<GoalContinuation>();
+    let ended = TurnEnd { session_key: "topic:b".into(), topic_id: "b".into(), end: "end_turn".into(), background_work: true, used_tools: true, ..TurnEnd::default() };
+    goals.on_turn_end(ended).await;
+    assert!(goals.is_waiting("topic:b"), "control: the goal waits for the work");
+
+    fake.background.store(true, Ordering::SeqCst);
+    assert_eq!(stop().await, (200, json!({ "ok": true, "reason": "background_stopped", "cleared": false })));
+    assert_eq!(*lock(&fake.aborts), [AbortReason::User]);
+    assert!(!goals.is_waiting("topic:b"), "the goal waits for work that is gone");
+    assert_eq!(stop().await, nothing);
 }
