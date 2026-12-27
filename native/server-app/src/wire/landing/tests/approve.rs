@@ -133,3 +133,34 @@ async fn a_land_already_seen_on_main_is_not_asked_about() {
     assert_eq!(status, 200, "{said}");
     assert_eq!(status_of_card(&app), "done");
 }
+
+/// The count of the board's settings: it answered 404 here.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_board_says_how_many_cards_reached_done_on_their_own() {
+    use tower::ServiceExt;
+
+    let folder = Folder::new("autonomy");
+    let app = app(&folder);
+    let now = topics_server_core::js::iso_time(topics_server_core::js::now_ms() - 60_000);
+    sql(
+        &app,
+        format!(
+            "INSERT INTO tasks (id, project_id, text, status, created_at, updated_at, completed_at, dispatch_attempts) VALUES ('a','b','x','done','{now}','{now}','{now}',1);
+             INSERT INTO task_comments (id, task_id, author, kind, content, created_at) VALUES ('c','a','system','status','review→done','{now}');"
+        ),
+    );
+    let mut request = axum::http::Request::builder().uri("/api/boards/b/autonomy").body(axum::body::Body::empty()).unwrap();
+    request.extensions_mut().insert(topics_server_core::Caller {
+        role: Some(topics_server_core::Role::Owner),
+        address: std::net::Ipv4Addr::LOCALHOST.into(),
+        via_tunnel: false,
+        ..topics_server_core::Caller::unknown()
+    });
+
+    let answer = app.router().with_state(app.ctx.clone()).oneshot(request).await.unwrap();
+
+    assert_eq!(answer.status().as_u16(), 200);
+    let said = axum::body::to_bytes(answer.into_body(), usize::MAX).await.unwrap();
+    let totals: serde_json::Value = serde_json::from_slice(&said).unwrap();
+    assert_eq!((totals["total"].as_u64(), totals["aloneNoReview"].as_u64()), (Some(1), Some(1)), "{totals}");
+}

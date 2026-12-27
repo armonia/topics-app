@@ -151,6 +151,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/boards/{projectId}/intake/suggest"),
     ("POST", "/api/boards/{projectId}/publish"),
     ("GET", "/api/boards/{projectId}/publish-diff"),
+    ("GET", "/api/boards/{projectId}/autonomy"),
     ("GET", "/api/boards/{projectId}/duplicates"),
     ("GET", "/api/boards/{projectId}/tasks"),
     ("POST", "/api/boards/{projectId}/tasks"),
