@@ -15,7 +15,7 @@ use tower::ServiceExt;
 
 use crate::App;
 
-pub(super) struct Scratch(PathBuf);
+pub(crate) struct Scratch(PathBuf);
 
 impl Drop for Scratch {
     fn drop(&mut self) {
@@ -24,7 +24,7 @@ impl Drop for Scratch {
 }
 
 /// The app, with a chat `t` working in a registered folder of its own.
-pub(super) async fn built(name: &str) -> (Scratch, Arc<App>) {
+pub(crate) async fn built(name: &str) -> (Scratch, Arc<App>) {
     let at = Scratch(std::env::temp_dir().join(format!("topics-switch-on-{name}-{}", std::process::id())));
     let _ = std::fs::remove_dir_all(&at.0);
     let repo = at.0.join("repo");
@@ -56,7 +56,7 @@ pub(super) async fn built(name: &str) -> (Scratch, Arc<App>) {
 }
 
 /// A request of this computer's owner, as its window sends it.
-pub(super) async fn ask(app: &Arc<App>, method: &str, path: &str, body: Value, agent: bool) -> (u16, Value) {
+pub(crate) async fn ask(app: &Arc<App>, method: &str, path: &str, body: Value, agent: bool) -> (u16, Value) {
     let mut request = Request::builder().method(method).uri(path).header("host", "localhost").header("content-type", "application/json");
     if agent {
         request = request.header("x-topics-session-token", "an-agent");

@@ -152,6 +152,7 @@ fn modes(name: &str, args: &Value) -> Option<Value> {
                 repo: args["folder"]["repo"].as_str().unwrap_or_default().to_owned(),
                 branch: args["folder"]["branch"].as_str().map(str::to_owned),
                 id: args["folder"]["id"].as_str().map(str::to_owned),
+                closed_card: None,
             };
             gate.begin();
             let unsaved = gate.unsaved(&folder, args["preview"] == true);
