@@ -90,6 +90,8 @@ interface Props {
   openProvidersRef?: React.RefObject<((returnFocus?: HTMLElement | null) => void) | null>;
   /** This pill's pane is the focused one: a door with no anchor (the palette) opens here. */
   paneFocused?: boolean;
+  /** Who gets the focus once the panel closes, when it is not the pill: the field it was opened from. */
+  returnFocus?: React.RefObject<HTMLElement | null>;
   /** Which edge of the pill the panel keeps: the right one where the pill ends a row. */
   align?: 'left' | 'right';
 }
@@ -121,7 +123,7 @@ function focusSectionSoon(sectionRef: React.RefObject<ProfileSection | null>) {
 export function SessionProfilePill({
   override, defaultProviderLabel, pinnedModel = null, onChange, onProviderOnly, topicsRouting, onTopicsRoutingChange,
   effort = null, onEffortChange, fastMode = false, fast = null, onToggleFastMode, projectId = null,
-  openRef, openProvidersRef, paneFocused = false, align,
+  openRef, openProvidersRef, paneFocused = false, returnFocus, align,
 }: Props) {
   const tr = useT();
   const [open, setOpen] = useState(false);
@@ -138,7 +140,7 @@ export function SessionProfilePill({
   const close = () => {
     setOpen(false);
     setInitialLevel(null);
-    const back = returnFocusRef.current;
+    const back = returnFocusRef.current ?? returnFocus?.current;
     returnFocusRef.current = null;
     // After the menu has given the focus back to the pill.
     if (back) requestAnimationFrame(() => requestAnimationFrame(() => { if (back.isConnected) back.focus({ preventScroll: true }); }));

@@ -7,6 +7,9 @@
 import { describe, it, expect } from 'bun:test';
 import {
   autonomyKey,
+  bornWith,
+  draftBornWith,
+  writeDraftPicks,
   effortKey,
   providerOnlyKey,
   providerOverrideKey,
@@ -148,5 +151,30 @@ describe('sameSelection', () => {
     expect(sameSelection({ ...CODEX }, { ...CODEX })).toBe(true);
     expect(sameSelection(CODEX, SONNET)).toBe(false);
     expect(sameSelection(CODEX, null)).toBe(false);
+  });
+});
+
+describe('what a chat is born with', () => {
+  const last = { 'providerOverride:last': JSON.stringify(SONNET), 'effort:last': 'low' };
+
+  it('a pick made for one draft beats the last choice and never replaces it', () => {
+    const store = fakeStore(last);
+    writeDraftPicks(store, 'draft:a', { provider: CODEX, effort: 'high' });
+    expect(draftBornWith(store, 'draft:a')).toEqual({ ...CODEX, effort: 'high' });
+    expect(draftBornWith(store, 'draft:b')).toEqual({ ...SONNET, effort: 'low' });
+    expect(readLastProviderSelection(store)).toEqual(SONNET);
+  });
+
+  it('the default asked for on purpose does not fall back to the last choice', () => {
+    const store = fakeStore(last);
+    writeDraftPicks(store, 'draft:a', { provider: null, effort: null });
+    expect(draftBornWith(store, 'draft:a')).toEqual({});
+  });
+
+  it('an engine with no model of its own goes alone, and an unknown effort stays out', () => {
+    const store = fakeStore(last);
+    writeDraftPicks(store, 'draft:a', { provider: null, only: 'muse', effort: 'turbo' });
+    expect(draftBornWith(store, 'draft:a')).toEqual({ provider: 'muse' });
+    expect(bornWith({ provider: null, effort: null })).toEqual({});
   });
 });
