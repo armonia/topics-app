@@ -50,7 +50,6 @@ use topics_server_core::{dirs, js, Ctx, Reply};
 use topics_server_db::Database;
 use topics_server_fleet::api::processes::SpawnOptions;
 use topics_server_shared::ports::{self, BoundedResult, ProcessTree, TaskIdRef};
-use topics_server_shared::server::ask_user_bridge::AskUserBridge;
 use topics_server_shared::server::shutdown_hooks::ShutdownHooks;
 use topics_server_shared::server::slash_command_source::EngineCommand;
 use topics_server_shared::server::tab_resolver::{resolve_tab_ref, BrowserContext, ResolvedTab, TabResolverDeps};
@@ -351,9 +350,7 @@ impl ArchiveHost for Archive<'_> {
         }
     }
     fn cancel_pending_ask(&self, session_key: &str, reason: &str) {
-        if let Some(asks) = self.app.services.find::<AskUserBridge>() {
-            asks.cancel_ask(session_key, Some(reason));
-        }
+        crate::wire::tasks::close_asked_session(&self.app, session_key, reason);
     }
     fn set_attention_closed(&self, topic_id: &str, archived: bool) {
         match self.app.services.find::<Mutex<AttentionStore>>() {

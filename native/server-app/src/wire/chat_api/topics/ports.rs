@@ -194,9 +194,7 @@ impl ArchiveHost for &Host {
     }
     /// Without the bridge no tool call waits for an answer in this process.
     fn cancel_pending_ask(&self, session_key: &str, reason: &str) {
-        if let Some(asks) = self.app.services.find::<AskUserBridge>() {
-            asks.cancel_ask(session_key, Some(reason));
-        }
+        crate::wire::tasks::close_asked_session(&self.app, session_key, reason);
     }
     fn set_attention_closed(&self, topic_id: &str, archived: bool) {
         Ports(self).set_topic_closed(topic_id, archived);
