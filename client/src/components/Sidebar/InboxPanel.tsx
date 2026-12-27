@@ -51,7 +51,7 @@ import { useTopics, useTerminalSessions } from '../../contexts/TopicsContext';
 import { bellSum, type BellEntry, type BellGroup, type BellGroupKey } from '../../lib/bellGroups';
 import type { HubLiveTopic } from '../../state/hubLive';
 import type { HistoryFilter } from '../../lib/bellHistory';
-import { openDeepLinkInApp } from '../../lib/deepLinkEntry';
+import { openSubject } from '../../lib/openSubject';
 import { openUserMenu } from '../../lib/openUserMenu';
 import { WARNING_TEXT, DANGER_TEXT } from '../../lib/popoverStyles';
 import { STATUS_CHIP, STATUS_DOT } from '../../lib/statusVisual';
@@ -100,13 +100,6 @@ const GROUP_HEAD: Record<BellGroupKey, { icon: LucideIcon; label: string }> = {
   quota: { icon: Gauge, label: 'bell.chip.quota' },
   system: { icon: Stethoscope, label: 'system.row' },
 };
-
-function openSubject(item: Pick<InboxItem, 'kind' | 'id' | 'title' | 'url'>): void {
-  if (item.url) { openDeepLinkInApp(item.url); return; }
-  if (item.kind === 'terminal') {
-    window.dispatchEvent(new CustomEvent('topics:open-terminal-pane', { detail: { sessionId: item.id, name: item.title } }));
-  }
-}
 
 export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = null }: {
   model: InboxModel;
