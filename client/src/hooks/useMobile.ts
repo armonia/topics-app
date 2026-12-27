@@ -53,7 +53,6 @@ interface MobileState {
     left: number;
     right: number;
   };
-  keyboardVisible: boolean;    // Virtual keyboard open
   orientation: 'portrait' | 'landscape';
 }
 
@@ -121,7 +120,6 @@ export function useMobile(): MobileState {
       a.isStandalone === b.isStandalone &&
       a.isIOS === b.isIOS &&
       a.isAndroid === b.isAndroid &&
-      a.keyboardVisible === b.keyboardVisible &&
       a.orientation === b.orientation &&
       a.safeAreaInsets.top === b.safeAreaInsets.top &&
       a.safeAreaInsets.bottom === b.safeAreaInsets.bottom &&
@@ -152,24 +150,11 @@ export function useMobile(): MobileState {
     if (hoverMq?.addEventListener) hoverMq.addEventListener('change', updateState);
     else hoverMq?.addListener?.(updateState);
 
-    // Listen for keyboard (iOS/Android). Capture the handler so cleanup can
-    // remove it — an inline listener here leaked one visualViewport listener per
-    // mount (useMobile is called from Menu, mounted on every open).
-    const vv = 'visualViewport' in window ? window.visualViewport : null;
-    const onViewportResize = vv
-      ? () => {
-          const keyboardVisible = vv.height < window.innerHeight * 0.75;
-          setState(prev => ({ ...prev, keyboardVisible }));
-        }
-      : null;
-    if (vv && onViewportResize) vv.addEventListener('resize', onViewportResize);
-
     return () => {
       window.removeEventListener('resize', updateState);
       window.removeEventListener('orientationchange', updateState);
       if (hoverMq?.removeEventListener) hoverMq.removeEventListener('change', updateState);
       else hoverMq?.removeListener?.(updateState);
-      if (vv && onViewportResize) vv.removeEventListener('resize', onViewportResize);
     };
   }, []);
 
@@ -189,7 +174,6 @@ function getInitialState(): MobileState {
       isIOS: false,
       isAndroid: false,
       safeAreaInsets: { top: 0, bottom: 0, left: 0, right: 0 },
-      keyboardVisible: false,
       orientation: 'portrait',
     };
   }
@@ -228,7 +212,6 @@ function getInitialState(): MobileState {
     isIOS,
     isAndroid,
     safeAreaInsets,
-    keyboardVisible: false,
     orientation,
   };
 }

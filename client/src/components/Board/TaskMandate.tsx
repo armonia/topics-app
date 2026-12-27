@@ -77,7 +77,8 @@ export function TaskMandate({ task, saveField, still }: {
       {showDescription && (editing === 'description' ? (
         <InlineTextArea
           value={task.description ?? ''}
-          onDone={(next) => { setEditing(null); if (next !== null) void saveField({ description: next || null }); }}
+          draftKey={`task:${task.id}:description`}
+          onDone={(next) => { setEditing(null); return next === null ? undefined : saveField({ description: next || null }); }}
           label={tr('board.task.descLabel')}
           placeholder={tr('board.task.descPlaceholder')}
         />
@@ -113,7 +114,8 @@ export function BarLine({ task, saveField, editing, onEditing, testId = 'task-ba
     <div data-testid={testId}>
       <InlineTextArea
         value={task.bar ?? ''}
-        onDone={(next) => { onEditing(false); if (next !== null) void saveField({ bar: next || null }); }}
+        draftKey={`task:${task.id}:bar`}
+        onDone={(next) => { onEditing(false); return next === null ? undefined : saveField({ bar: next || null }); }}
         label={tr('board.task.barLabel')}
         placeholder={tr('board.task.barPlaceholder')}
       />

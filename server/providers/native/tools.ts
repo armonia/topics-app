@@ -37,6 +37,7 @@ import { globAnswer, globFiles } from "./glob-files";
 import { reachesTopicsFolder, resolveSearchRoot } from "./search-root";
 import { imageShape } from "../../services/image-shape";
 import { imageCaption, type ToolImage } from "./image-normalize";
+import { MAX_IMAGE_VIEWS, imageContentId, imageRefusal, imageViewNote } from "./image-views";
 import { tmpdir } from "os";
 import { insideAnyRoot, loadWriteRoots } from "./write-roots";
 
@@ -79,6 +80,8 @@ export interface ToolContext {
    * work (`server/lib/agent-tool-children.ts`).
    */
   sessionKey?: string;
+  /** How many times this chat has already been shown the image with this content id (`image-views.ts`). */
+  imageViews?: (id: string) => number;
   /**
    * THE OUTPUT OF A COMMAND STILL RUNNING, for whoever is watching the row.
    *
@@ -770,8 +773,11 @@ export async function executeTool(
         const shape = imageShape(p);
         if (shape && shape.format) {
           const bytes = readFileSync(p);
+          const id = imageContentId(bytes);
+          const views = ctx.imageViews?.(id) ?? 0;
+          if (views >= MAX_IMAGE_VIEWS) return { content: imageRefusal(String(input.path)), isError: true };
           return {
-            content: imageCaption(String(input.path), shape.width, shape.height),
+            content: `${imageCaption(String(input.path), shape.width, shape.height)}\n${imageViewNote(id, views)}`,
             images: [{ mediaType: `image/${shape.format}`, data: bytes.toString("base64"), label: String(input.path) }],
           };
         }

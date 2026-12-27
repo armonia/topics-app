@@ -21,6 +21,7 @@
  * @covers GENUI-05
  * @covers TOPIC-BROWSER-06
  */
+import { createBackgroundPages, setBackgroundPages } from "../browser-background-host";
 import { describe, test, expect, beforeEach, afterEach, spyOn } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -1466,6 +1467,55 @@ describe("own-topic page op with no pane — the mini browser opens first", () =
     expect(h.broadcasts[0]).toMatchObject({ type: "browser:navigate", topicId: "t1", contextId: "t1", url: "https://example.com/altrove" });
     // Announced, not loaded again: a reload would take a half typed form with it.
     expect(h.navigations).toEqual([]);
+  });
+
+  /** @covers NATDEL-07 */
+  test("a native page at rest → asked back and left alone: no announce, no navigation, same text", async () => {
+    // The real background host: the page had its turn, rests with a half filled
+    // field and no socket, and the next command of the agent reaches the route.
+    const contextId = "t-rest";
+    let typed = "";
+    const at = { url: "https://example.com/form" };
+    const pages = createBackgroundPages({
+      registry: nativeDelegateRegistry,
+      link: {
+        connected: () => true,
+        onClosed: () => {},
+        send(order) {
+          if (order.op !== "host") return true;
+          nativeDelegateRegistry.register(contextId, (m) => {
+            const op = m as { opId: string; tool: string; args: { url?: string } };
+            if (op.tool === "browser_open") { at.url = String(op.args.url); typed = ""; }
+            queueMicrotask(() => nativeDelegateRegistry.resolveOp({ opId: op.opId, result: { url: at.url, typed } }, "app"));
+          }, "app");
+          return true;
+        },
+      },
+      isBackground: () => true,
+      urlFor: () => at.url,
+      agentOf: () => null,
+      chatOf: () => ({ windowTopicId: contextId, sessionKey: "s-rest" }),
+      hasPane: () => false,
+      isWorking: () => true,
+      restMaxMs: 60_000,
+      waitMs: 200,
+      pollMs: 1,
+    });
+    setBackgroundPages(pages);
+    try {
+      await pages.ensure(contextId);
+      typed = "half a sentence";
+      pages.restSession("s-rest");
+      const h = harness({ paneAttached: false });
+      h.addTopic(contextId, { browserState: { url: "https://example.com/yesterday", contextId, lastActiveAt: 1 } });
+      const resp = await h.post(`/api/topics/${contextId}/browser/eval`, { expression: "1+1" });
+      expect(await resp!.json()).toMatchObject({ url: "https://example.com/form", typed: "half a sentence" });
+      expect(h.typed("browser:navigate")).toEqual([]);
+    } finally {
+      pages.release(contextId);
+      setBackgroundPages(null);
+      nativeDelegateRegistry.unregister(contextId);
+    }
   });
 
   test("no pane attaching → the second op in the window dispatches headless, no second opening", async () => {

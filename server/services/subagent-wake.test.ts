@@ -5,7 +5,8 @@
  */
 import { describe, expect, test } from "bun:test";
 import type { SubAgentResult } from "../lib/subagent-result";
-import { createSubagentWake, isNoNewsReply, subagentWakeText, type SubagentWakeDeps } from "./subagent-wake";
+import { createSubagentWake, isNoNewsReply, type SubagentWakeDeps } from "./subagent-wake";
+import { subagentWakeText } from "../lib/subagent-wake-text";
 
 const PARENT = "topic:p";
 const result = (over: Partial<SubAgentResult> = {}): SubAgentResult => ({

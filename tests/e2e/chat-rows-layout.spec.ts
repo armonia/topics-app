@@ -129,15 +129,17 @@ test.describe("Chat rows: one grid, no row without words", () => {
     }
 
     // No row is a bare icon; a finished sub-agent with nothing to show is not drawn.
-    for (const id of ["rw-sub-failed", "rw-spawn-empty", "rw-card-empty"]) {
+    for (const id of ["rw-sub-failed", "rw-card-empty"]) {
       await expect.soft(row(id).locator(":scope > :first-child"), `${id} says what it is`).toHaveText(/\S/);
     }
     await expect.soft(row("rw-sub-empty"), "a finished sub-agent with nothing at all has no row").toHaveCount(0);
     await expect.soft(row("rw-sub-failed"), "a failed call says its error, not «no activity» too").not.toContainText(/Nessuna attività|No activity/i);
 
     // One line per thing: the label once, under it only the detail.
-    await expect.soft(row("rw-spawn-empty").getByTestId("spawn-agent-phase")).toBeVisible();
-    await expect.soft(row("rw-spawn-empty").getByTestId("spawn-agent-name"), "the sub-agent label over its own name").toHaveCount(0);
+    // A spawn is a message to its child: with nothing else to say it still says to whom, and where it is.
+    const spawned = page.locator('[data-entry="call:rw-spawn-empty"]');
+    await expect.soft(spawned.getByTestId("session-message-status")).toBeVisible();
+    await expect.soft(spawned).toContainText("Sotto-agente");
     await expect.soft(row("rw-card-empty").getByTestId("task-card-phase")).toBeVisible();
     await expect.soft(row("rw-card-empty").getByTestId("task-card-title"), "«Card» over a second «Card»").toHaveCount(0);
 
@@ -159,7 +161,7 @@ test.describe("Chat rows: one grid, no row without words", () => {
           label: el.querySelector('[data-testid="tool-call-name"]')?.textContent ?? "",
         };
       };
-      const kinds = ["rw-sub-ok", "rw-spawn-empty", "rw-bg-cmd", "rw-bg-bash"].map(kind);
+      const kinds = ["rw-sub-ok", "rw-bg-cmd", "rw-bg-bash"].map(kind);
       if (kinds.some((k) => !k)) return null;
       return {
         bg: s.backgroundColor,
@@ -178,8 +180,8 @@ test.describe("Chat rows: one grid, no row without words", () => {
     expect.soft(m.left, "same column as the rows around it").toBe(m.siblingLeft);
 
     // A sub-agent and a background job do not look alike.
-    const [sub, spawn, cmd, bash] = m.kinds;
-    expect.soft([sub.kind, spawn.kind, cmd.kind, bash.kind]).toEqual(["subagent", "subagent", "background", "background"]);
+    const [sub, cmd, bash] = m.kinds;
+    expect.soft([sub.kind, cmd.kind, bash.kind]).toEqual(["subagent", "background", "background"]);
     expect.soft([sub.label, cmd.label, bash.label]).toEqual(["Sotto-agente", "In background", "In background"]);
     expect.soft(sub.icon, "another icon").not.toBe(cmd.icon);
 

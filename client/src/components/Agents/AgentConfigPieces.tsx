@@ -19,6 +19,8 @@ import { modelName } from './displayNames';
 
 import { Switch } from '../Shared/Switch';
 import type { Registry } from '../../state/agentRegistry';
+import { useTextDraft } from '../../hooks/useTextDraft';
+import { DraftConflict } from '../Shared/DraftConflict';
 type Agent = Registry['agents'][number];
 type Chat = Agent['chats'][number];
 type Job = Agent['jobs'][number];
@@ -33,22 +35,26 @@ export type ChatPart = 'system' | 'people';
 /** `part`: only what the line it opens from is about; left out, both. */
 export function ChatEditor({ c, part, post, close }: { c: Chat; part?: ChatPart; post: Post; close: () => void }) {
   const tr = useT();
-  const [system, setSystem] = useState(c.system);
-  const [senders, setSenders] = useState(c.senders.join(', '));
+  const draftId = `agent-chat:${c.channel}:${c.chat}:${c.account}`;
+  const [system, setSystem, clearSystem, systemConflict] = useTextDraft(draftId, c.system);
+  const [senders, setSenders, clearSenders, sendersConflict] = useTextDraft(`${draftId}:senders`, c.senders.join(', '));
   const save = async () => {
+    if (systemConflict || sendersConflict) return;
     const ok = await post('chat', { channel: c.channel, chat: c.chat, account: c.account, system, senders: senders.split(/[\s,]+/).filter(Boolean) });
-    if (ok) close();
+    if (ok) { clearSystem(system); clearSenders(senders); close(); }
   };
   return (
     <div data-testid="agent-chat-editor" className="space-y-2 rounded border border-app-border-light p-2">
+      <DraftConflict conflict={systemConflict} />
       {part !== 'people' && <label className="block text-mini text-app-text-secondary">{tr('agentConfig.chatSystem')}
         <textarea data-testid="agent-chat-system" value={system} onChange={(e) => setSystem(e.target.value)} rows={5} className={`mt-1 font-mono ${FIELD}`} />
       </label>}
+      <DraftConflict conflict={sendersConflict} />
       {part !== 'system' && <label className="block text-mini text-app-text-secondary">{tr('agentConfig.chatSenders')}
         <input data-testid="agent-chat-senders" value={senders} onChange={(e) => setSenders(e.target.value)} placeholder={tr('agentConfig.chatSendersHint')} className={`mt-1 ${FIELD}`} />
       </label>}
       <div className="flex justify-end gap-2">
-        <button type="button" onClick={close} className={BTN}>{tr('agentConfig.undo')}</button>
+        <button type="button" onClick={() => { clearSystem(); clearSenders(); close(); }} className={BTN}>{tr('agentConfig.undo')}</button>
         <button type="button" data-testid="agent-chat-save" onClick={() => void save()} className={SAVE}>{tr('agentConfig.save')}</button>
       </div>
     </div>

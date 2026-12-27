@@ -194,6 +194,7 @@ const agentMessageSchema = z.object({
   summary: z.optional(z.string()),
   message: z.optional(z.string()),
   result: z.optional(z.string()),
+  via: z.optional(z.enum(['send_chat_message', 'send_to_agent'])),
 });
 
 const agentControlOpSchema = z.enum(['list', 'output', 'stop']);
