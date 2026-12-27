@@ -280,3 +280,22 @@ test("on the phone a row is its name, on two lines, and the time left; the rest 
   await expect(commandRow.getByTestId("live-work-stop")).toBeVisible();
   await expect(commandRow.getByTestId("live-command-log")).toContainText(/tick \d+/, { timeout: 15_000 });
 });
+
+for (const width of [390, 768, 1440]) {
+  const phone = width < 768;
+  test.describe(`at ${width}px`, () => {
+    test.use({ viewport: { width, height: phone ? 844 : width === 768 ? 1024 : 900 }, hasTouch: phone, isMobile: phone, video: "off" });
+
+    test("the live work of a chat, whole in the strip", async ({ page, request }, testInfo) => {
+      await chatWithProject(request, `strip-${width}`);
+      const names = ["Rifare la testata del telefono con un nome lungo", "Controllare i colori della barra in basso sui tre temi"];
+      for (const name of names) await spawnSubAgent(request, name);
+      await runCommand(request, 'for i in $(seq 1 600); do echo "schermata $i di 600"; sleep 1; done', "Prendere le foto prima e dopo di tutte le schermate", true);
+      await page.addInitScript(() => localStorage.setItem("topics-mobile-drawer-collapsed", "1"));
+      await openChat(page, request);
+      await expect(page.locator('[data-testid="subagent-row"]:visible')).toHaveCount(2, { timeout: 25_000 });
+      await expect(page.locator('[data-testid="live-command-row"]:visible')).toHaveCount(1, { timeout: 25_000 });
+      await page.screenshot({ path: testInfo.outputPath(`live-${width}.png`) });
+    });
+  });
+}
