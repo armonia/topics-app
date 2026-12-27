@@ -75,6 +75,12 @@ export interface DeliverySheetData {
    * exactly on that difference - one line ("commit it") against a re-dispatch.
    */
   uncommittedFiles?: number | null;
+  /**
+   * The thread holds a delivery summary written in the current turn. Not the
+   * same as `summary`, which may be the machine's own note about a turn that
+   * died.
+   */
+  hasDeliverySummary?: boolean;
 }
 
 const W = 1200;
@@ -154,12 +160,17 @@ export function renderDeliverySheet(data: DeliverySheetData): string {
   // sentence: it names work that still exists on disk and can be lost.
   const handedOver = hasCode && (files ?? 0) > 0;
   const dirty = num(data.uncommittedFiles);
+  // A third case shares the zero: a job with no code to write. It needs all
+  // three facts measured, because an unknown count is not a clean one.
+  const nothingToMerge = !!data.hasDeliverySummary && files === 0 && dirty === 0;
   const stateText = !handedOver && dirty !== null && dirty > 0
     ? `Nel worktree ci sono ${dirty} file modificati mai committati: il lavoro c'e', non e' consegnato.`
     : data.branch && !handedOver
-      ? "Il ramo non porta ancora nessun commit: il lavoro non e' consegnato."
+      ? nothingToMerge
+        ? "Nessun commit sul ramo: non c'e' niente da unire."
+        : "Il ramo non porta ancora nessun commit: il lavoro non e' consegnato."
       : "";
-  // CONSTANT TEXT, not data: this file writes both sentences and the only
+  // CONSTANT TEXT, not data: this file writes these sentences and the only
   // variable part is a number. Running them through `escapeHtml` would turn
   // their apostrophes into `&#39;` while protecting nothing.
   const stateLine = stateText
