@@ -96,6 +96,7 @@ pub(crate) fn review_decision(svc: &TaskService, args: &ReviewDecisionArgs) -> R
              land_intent = NULL, land_intent_at = NULL, land_intent_commit = NULL, updated_at = ? WHERE id = ?",
             &[&target, &ts, &recorded_actor("human", Some(by)), &ts, &task_id],
         )?;
+        svc.ports.card_closed(task_id);
     } else {
         let snapshot = DELIVERY_SNAPSHOT_COLUMNS.map(|c| format!("{c} = NULL")).join(", ");
         // The CASEs read the old row: SQLite evaluates SET before writing.
