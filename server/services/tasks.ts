@@ -45,6 +45,7 @@ import { inheritedSettingsBoardId } from "../../shared/project-family";
 import { loadFamilyRows } from "./project-family-rows";
 import { readQueueCards } from "./tasks/queue-cards";
 import { createListQueries } from "./tasks/list-filter";
+import { assignAgentInTodo } from "./tasks/agent-in-todo";
 import { readBoardSettingsRow } from "./board-settings-row";
 
 import { withCardAttention } from "../attention/card-sync";
@@ -361,6 +362,7 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
       // default workflow writes the same row as before.
       if (birthStage) db.prepare("UPDATE tasks SET stage = ? WHERE id = ?").run(birthStage, id);
       if (bornAsk && status === "review") db.prepare("UPDATE tasks SET human_ask = ?, human_ask_class = ? WHERE id = ?").run(bornAsk, parseAskClass(input.humanAskClass), id);
+      if (status === "todo") assignAgentInTodo(db, id);
       if (input.parentTaskId) releaseContainerFromCardContract(input.parentTaskId);
       return rowToTask(getTaskRow(id));
     },
