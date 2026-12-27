@@ -34,6 +34,10 @@ pub trait PersonPort: RequestSignerPort + Sync {
     fn resolve_identity(&self, cookie_header: Option<&str>) -> Option<DeviceIdentity>;
     /// `rootAnchorPath() !== null` (`server/lib/person-key-store.ts`).
     fn root_anchored(&self) -> bool;
+    /// The root-owned `person-protection` file, next to the key's anchor, says `off`.
+    fn protection_is_off(&self) -> bool {
+        false
+    }
     /// `currentPersonKey`: the registered raw key, the change observed
     /// (`server/lib/person-key-store.ts`).
     fn current_person_key(&self, home: &str) -> impl Future<Output = Option<String>> + Send;
