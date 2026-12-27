@@ -1,6 +1,7 @@
 //! Bun's database. Reads go through a small pool of connections that cannot
 //! write; writes through one connection that may touch only the tables Rust owns.
 
+use std::cell::Cell;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -8,6 +9,8 @@ use std::time::Duration;
 
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
+
+use crate::off_loop::off_the_loop;
 
 /// `PRAGMA busy_timeout` of `server/db.ts`.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
@@ -70,6 +73,11 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+thread_local! {
+    /// How many readers this thread holds: a query may ask for another one.
+    static HELD: Cell<usize> = const { Cell::new(0) };
+}
+
 /// Gives the connection back to the pool however the closure ends, a panic included.
 struct Borrowed<'a> {
     inner: &'a Inner,
@@ -78,8 +86,9 @@ struct Borrowed<'a> {
 
 impl Drop for Borrowed<'_> {
     fn drop(&mut self) {
+        HELD.set(HELD.get() - 1);
         let mut pool = lock(&self.inner.readers);
-        match self.db.take() {
+        match self.db.take().filter(|_| pool.1 <= READERS) {
             Some(db) => pool.0.push(db),
             None => pool.1 -= 1,
         }
@@ -110,12 +119,18 @@ impl Db {
         tokio::task::spawn_blocking(move || db.read_blocking(query)).await.map_err(|e| DbError::Stopped(e.to_string()))?
     }
 
-    /// For code already off the async threads (inside `spawn_blocking`).
+    /// For code that is not async. Reached from an async thread it does not stop it.
     pub fn read_blocking<T>(&self, query: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, DbError> {
+        off_the_loop(|| self.read_here(query))
+    }
+
+    fn read_here<T>(&self, query: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, DbError> {
         let inner = &*self.inner;
         let path = inner.path.as_ref().ok_or(DbError::Unavailable)?;
         let mut pool = lock(&inner.readers);
-        while pool.0.is_empty() && pool.1 >= READERS {
+        // Who holds a reader and asks for another gets one more: as many of them as there
+        // are readers would wait for each other for ever.
+        while pool.0.is_empty() && pool.1 >= READERS && HELD.get() == 0 {
             pool = inner.returned.wait(pool).unwrap_or_else(|poisoned| poisoned.into_inner());
         }
         let idle = pool.0.pop();
@@ -123,6 +138,7 @@ impl Db {
             pool.1 += 1;
         }
         drop(pool);
+        HELD.set(HELD.get() + 1);
         let mut borrowed = Borrowed { inner, db: idle };
         if borrowed.db.is_none() {
             let db = topics_gate::open_read_only(path)?;
@@ -144,6 +160,10 @@ impl Db {
     }
 
     pub fn write_blocking<T>(&self, change: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, DbError> {
+        off_the_loop(|| self.write_here(change))
+    }
+
+    fn write_here<T>(&self, change: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, DbError> {
         let inner = &*self.inner;
         let path = inner.path.as_ref().ok_or(DbError::Unavailable)?;
         let mut writer = lock(&inner.writer);
@@ -237,6 +257,54 @@ mod tests {
         db.write(|c| c.execute_batch("BEGIN; INSERT INTO mine VALUES (2)")).await.unwrap();
         let rows: i64 = db.read(|c| c.query_row("SELECT COUNT(*) FROM mine", [], |r| r.get(0))).await.unwrap();
         assert_eq!(rows, 0);
+    }
+
+    /// Every reader held by a query that asks for one more: nobody would give one back.
+    #[test]
+    fn a_query_inside_a_query_does_not_wait_for_a_reader() {
+        let db = Db::new(Some(fixture("nested")), []);
+        let all_hold_one = Arc::new(std::sync::Barrier::new(READERS));
+        let (told, answers) = std::sync::mpsc::channel();
+        for _ in 0..READERS {
+            let (db, all_hold_one, told) = (db.clone(), all_hold_one.clone(), told.clone());
+            std::thread::spawn(move || {
+                let inside = db.read_blocking(|_| {
+                    all_hold_one.wait();
+                    Ok(db.read_blocking(|c| c.query_row("SELECT 7", [], |r| r.get::<_, i64>(0))).unwrap())
+                });
+                told.send(inside.unwrap()).unwrap();
+            });
+        }
+        for _ in 0..READERS {
+            assert_eq!(answers.recv_timeout(Duration::from_secs(20)).expect("the readers wait for each other"), 7);
+        }
+        let pool = lock(&db.inner.readers);
+        assert!(pool.0.len() <= READERS && pool.1 == pool.0.len(), "{} idle of {}", pool.0.len(), pool.1);
+    }
+
+    /// Two async threads, both asked for a slow read: the rest of the server goes on.
+    #[test]
+    fn a_blocking_read_on_an_async_thread_does_not_stop_the_others() {
+        let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        let db = Db::new(Some(fixture("loop")), []);
+        let (go_on, wait) = std::sync::mpsc::channel::<()>();
+        let wait = Arc::new(Mutex::new(wait));
+        let (told, reading) = std::sync::mpsc::channel();
+        let reads = [(); 2].map(|()| {
+            let (db, wait, told) = (db.clone(), wait.clone(), told.clone());
+            runtime.spawn(async move {
+                db.read_blocking(|_| {
+                    told.send(()).unwrap();
+                    Ok(lock(&wait).recv_timeout(Duration::from_secs(5)).is_ok())
+                })
+            })
+        });
+        (0..2).for_each(|_| reading.recv_timeout(Duration::from_secs(20)).unwrap());
+        // Only another task of the same runtime lets the two reads end.
+        runtime.spawn(async move { (0..2).for_each(|_| go_on.send(()).unwrap()) });
+        for read in reads {
+            assert!(runtime.block_on(read).unwrap().unwrap(), "nothing else ran while the reads were waiting");
+        }
     }
 
     /// A transaction that reads before it writes holds the lock from its start: nobody
