@@ -22,7 +22,10 @@ import { BOTTOM_RELEASE_PX } from './scrollAuthority';
 /** The end of a turn is still the turn: the live bubble lets go of its floor there. */
 export const TURN_END_GRACE_MS = 1_000;
 
-interface Rest { row: Element; top: number; viewHeight: number; width: number }
+/** How many rows are remembered: the window that sent the message reads the history again at the end of the turn, and its last rows are drawn anew. */
+const REMEMBERED_ROWS = 6;
+
+interface Rest { rows: Array<{ row: Element; top: number }>; viewHeight: number; width: number }
 
 /** How far the view must go to put a row back where it was painted; a row that went up is output, not a loss. */
 export function dropOf(before: number, now: number): number {
@@ -31,24 +34,38 @@ export function dropOf(before: number, now: number): number {
 }
 
 export interface SteadyTail {
+  /** Remembers where the last rows rest. After every pin too: a growth is seen before its pin, with the view still short of the bottom. */
+  record(el: HTMLElement): void;
   /** Between layout and paint; `held` = the view follows the bottom and nobody else is moving it. */
   settle(el: HTMLElement, held: boolean, moveTo: (el: HTMLElement, target: number) => void): void;
 }
 
 export function useSteadyTail(): SteadyTail {
   const restRef = useRef<Rest | null>(null);
-  return useMemo(() => ({
+  return useMemo(() => {
+    const topIn = (el: HTMLElement) => { const box = el.getBoundingClientRect().top; return (row: Element) => row.getBoundingClientRect().top - box; };
+    const record = (el: HTMLElement) => {
+      const topOf = topIn(el);
+      const rows: Rest['rows'] = [];
+      if (el.scrollHeight - el.scrollTop - el.clientHeight <= BOTTOM_RELEASE_PX) {
+        let row = el.querySelector('[data-testid="virtuoso-item-list"]')?.lastElementChild;
+        for (; row && rows.length < REMEMBERED_ROWS; row = row.previousElementSibling) rows.push({ row, top: topOf(row) });
+      }
+      restRef.current = rows.length ? { rows, viewHeight: el.clientHeight, width: el.clientWidth } : null;
+    };
+    return {
+    record,
     settle(el, held, moveTo) {
       const rest = restRef.current;
-      const box = el.getBoundingClientRect();
-      const topOf = (row: Element) => row.getBoundingClientRect().top - box.top;
-      if (held && rest?.row.isConnected && rest.viewHeight === el.clientHeight && rest.width === el.clientWidth) {
-        const drop = dropOf(rest.top, topOf(rest.row));
+      const topOf = topIn(el);
+      if (held && rest && rest.viewHeight === el.clientHeight && rest.width === el.clientWidth) {
+        // The lowest row still there: every row above the loss came down by the same amount.
+        const kept = rest.rows.find(({ row }) => row.isConnected);
+        const drop = kept ? dropOf(kept.top, topOf(kept.row)) : 0;
         if (drop > 0) moveTo(el, el.scrollTop + drop);
       }
-      const row = el.querySelector('[data-testid="virtuoso-item-list"]')?.lastElementChild;
-      const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight <= BOTTOM_RELEASE_PX;
-      restRef.current = row && atBottom ? { row, top: topOf(row), viewHeight: el.clientHeight, width: el.clientWidth } : null;
+      record(el);
     },
-  }), []);
+  };
+  }, []);
 }

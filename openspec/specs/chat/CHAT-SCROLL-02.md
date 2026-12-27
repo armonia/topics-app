@@ -7,8 +7,10 @@ riporta giù. In dettaglio:
 
 - la bolla del turno vivo tiene l'altezza più alta che ha raggiunto
   (`useLiveFloor`): lo spazio di un comando finito resta al successivo, e la riga
-  del turno non si muove. Il vincolo cade a turno finito, se la colonna cambia
-  larghezza, e quando la persona clicca dentro la bolla;
+  del turno non si muove. A turno finito lo spazio resta finché quella è l'ultima
+  risposta: sta fra il testo e la riga dell'ora, e toglierlo ne sposterebbe una.
+  Il vincolo cade col messaggio dopo, se la colonna cambia larghezza, e quando la
+  persona clicca dentro la bolla;
 - ciò che si accorcia sotto l'ultima riga diventa spazio sotto di essa
   (`useSteadyTail`, lo stesso `--chat-anchor-slack` di CHAT-FOLD-01), che il
   contenuto nuovo riempie prima di muovere la vista;

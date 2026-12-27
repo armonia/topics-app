@@ -755,6 +755,9 @@ export function MessageList({
   const lastPinAtRef = useRef(0);
   /** The room kept below the last row, filled by new output before a pin moves the view (`useDisclosureAnchor`). */
   const consumeSlackRef = useRef<(el: HTMLElement) => void>(() => {});
+  const steadyTail = useSteadyTail();
+  /** Asked by a pin before it moves: recorded first, a list that had just got shorter became the new rest, and nothing was put back. */
+  const settleTailRef = useRef<(el: HTMLElement) => void>(() => {});
   const disclosureHoldingRef = useRef<() => boolean>(() => false); // a fold toggled by hand holds the view (useDisclosureAnchor)
   /** A pin the hold turned away, owed once it settles: see `onDisclosureSettled`. */
   const pinAfterHoldRef = useRef(false);
@@ -823,6 +826,7 @@ export function MessageList({
       // di Virtuoso non veniva più riconosciuto come `teleported`, cioè
       // `reached-bottom` riancorava chi stava leggendo indietro.
       lastPinAtRef.current = Date.now();
+      settleTailRef.current(el);
       consumeSlackRef.current(el);
       el.scrollTop = el.scrollHeight;
       // The next drop is measured from where the pin left the view, not from the
@@ -830,6 +834,7 @@ export function MessageList({
       // list that got shorter) can send its event late, and measured from the
       // event before it read as the reader going up (`onScroll`).
       lastScrollTopRef.current = el.scrollTop;
+      steadyTail.record(el);
       const residuo = el.scrollHeight - el.scrollTop - el.clientHeight;
       if (residuo > 1 && attempts < (opts?.settleFrames ?? PIN_SETTLE_FRAMES)) {
         attempts++;
@@ -839,7 +844,7 @@ export function MessageList({
     if (opts?.now) run();
     else if (opts?.frames === 2) requestAnimationFrame(() => requestAnimationFrame(run));
     else requestAnimationFrame(run);
-  }, [jumpPending]);
+  }, [jumpPending, steadyTail]);
 
   /** Manda un evento all'autorità, applica il nuovo stato, e pinna se lo dice lei. */
   const dispatchScroll = useCallback((event: ScrollEvent, pinOpts?: { viaVirtuoso?: boolean; frames?: 1 | 2; settleFrames?: number; force?: boolean }) => {
@@ -864,9 +869,20 @@ export function MessageList({
   }, [dispatchScroll, pinToBottom]);
   const disclosure = useDisclosureAnchor({ scrollerElRef, scrollerEl, holdingRef: disclosureHoldingRef, onHold: onDisclosureHold, onSettled: onDisclosureSettled });
   useLayoutEffect(() => { consumeSlackRef.current = disclosure.consumeSlack; }, [disclosure]);
-  const steadyTail = useSteadyTail();
   /** Until when a turn that ended still counts as running for `steadyTail`. */
   const turnGraceUntilRef = useRef(0);
+  /** Puts back what came down while a turn runs, or has just ended (`useSteadyTail`). */
+  const settleTail = useCallback((el: HTMLElement) => {
+    const held = (streamingRef.current || Date.now() < turnGraceUntilRef.current)
+      && shouldPin(authorityRef.current, { jumpPending: jumpPending() }) && !disclosure.holding();
+    steadyTail.settle(el, held, disclosure.moveTo);
+  }, [steadyTail, disclosure, jumpPending]);
+  useLayoutEffect(() => { settleTailRef.current = settleTail; }, [settleTail]);
+  const transcript = useMemo(() => ({ ...disclosure, turnSettling: () => {
+    turnGraceUntilRef.current = Date.now() + TURN_END_GRACE_MS;
+    // In the task of the commit that let the floor go: a frame that reads the layout before the observers never sees the drop.
+    queueMicrotask(() => { if (scrollerElRef.current) settleTail(scrollerElRef.current); });
+  } }), [disclosure, settleTail]);
 
   /**
    * While the reader holds the scroll, nobody takes the view to the bottom,
@@ -1971,8 +1987,7 @@ export function MessageList({
         completeOutOfSightRef.current();
         return;
       }
-      steadyTail.settle(el, (streamingRef.current || Date.now() < turnGraceUntilRef.current)
-        && shouldPin(authorityRef.current, { jumpPending: jumpPending() }) && !disclosure.holding(), disclosure.moveTo);
+      settleTail(el);
       disclosure.consumeSlack(el);
       syncArrow(el);
       // L'ULTIMA crescita, quella che nessuno annuncia.
@@ -2089,7 +2104,7 @@ export function MessageList({
     // presenti qui invece di restare una closure stantia che misura la freccia
     // sulla geometria sbagliata. Se quel giorno arriva, la cura è stabilizzarla
     // di nuovo (ref), non toglierla da questa lista.
-  }, [scrollerEl, viewKey, dispatchScroll, pinToBottom, OPEN_SETTLE_FRAMES, syncArrow, placeRowAt, disclosure, steadyTail, jumpPending]);
+  }, [scrollerEl, viewKey, dispatchScroll, pinToBottom, OPEN_SETTLE_FRAMES, syncArrow, placeRowAt, disclosure, settleTail]);
 
   // A turn that ran while the pane was hidden: its bottom on the first frame back.
   useHiddenTurnReturn({ paneAlive, scrollerElRef, itemsRef, restoreAnchorRef, userTouchedRef, pinToBottom });
@@ -2275,7 +2290,7 @@ export function MessageList({
   // [data-testid='chat-scroll-container']). The Virtuoso internal scroller is
   // targeted via scrollerElRef without a separate testid.
   return (
-    <TranscriptRowResizeContext.Provider value={onRowResize}><TranscriptDisclosureContext.Provider value={disclosure}><ChatFooterContext.Provider value={footer}>
+    <TranscriptRowResizeContext.Provider value={onRowResize}><TranscriptDisclosureContext.Provider value={transcript}><ChatFooterContext.Provider value={footer}>
     <div
       data-testid="chat-scroll-container"
       ref={chatContainerRef}

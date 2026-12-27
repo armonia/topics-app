@@ -9,13 +9,19 @@
  * (27/12). Here the bubble keeps the tallest height it has reached, so a
  * command that ends leaves its room to the next one and nothing moves.
  *
- * The floor goes when the turn ends (the transcript turns what is left into
- * room below the last row, `useSteadyTail`), when the column changes width, and
+ * The end of the turn does not take it away. The room stands between the
+ * answer and its status row, so without it one of the two has to move under the
+ * reader (`chat-turn-end-still`: 28-90 px after three commands). As the commands
+ * of a turn watched live stay spread out (`turnFold.ts`), its room stays while it
+ * is the last answer, and goes with the next message, when the view moves anyway:
+ * the transcript then turns what is left into room below the last row
+ * (`useSteadyTail`). It also goes when the column changes width, and
  * when a person clicks inside the bubble: a fold closed by hand gives its
  * height back, as everywhere else in the transcript.
  */
-import { useCallback, type RefCallback } from 'react';
+import { useCallback, useContext, useLayoutEffect, useRef, type RefCallback } from 'react';
 import { MOTION } from '../../lib/motion';
+import { TranscriptDisclosureContext } from './transcriptDisclosure';
 
 /** After a click the bubble follows its content for the fold's animation, then holds again. */
 const HANDS_ON_MS = MOTION.base + 160;
@@ -35,6 +41,15 @@ export function floorAfter(floor: Floor, content: Floor, handsOn: boolean): Floo
  * alone), and an effect keyed on `live` found nothing there and never ran again.
  */
 export function useLiveFloor(live: boolean): RefCallback<HTMLElement> {
+  const transcript = useContext(TranscriptDisclosureContext);
+  /**
+   * Measured in the commit too, where the list's pin runs. Text and a new row
+   * can arrive in one commit and fold into a group in the next, inside one
+   * frame: the pin had followed the taller one, the observer never saw it, and
+   * the status row jumped up by the difference (56 px).
+   */
+  const measureRef = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => { measureRef.current?.(); });
   return useCallback((content) => {
     const box = content?.parentElement;
     if (!live || !content || !box) return;
@@ -61,12 +76,15 @@ export function useLiveFloor(live: boolean): RefCallback<HTMLElement> {
     const observer = new ResizeObserver(measure);
     observer.observe(content);
     measure();
+    measureRef.current = measure;
     content.addEventListener('click', onClick, true);
     return () => {
       observer.disconnect();
+      measureRef.current = null;
       clearTimeout(timer);
       content.removeEventListener('click', onClick, true);
+      transcript?.turnSettling?.();
       box.style.minHeight = '';
     };
-  }, [live]);
+  }, [live, transcript]);
 }

@@ -46,6 +46,14 @@ export interface TranscriptDisclosure {
    * the anchor's place is read while the layout is still the old one.
    */
   toggled(anchor: Element, opts?: DisclosureOptions): void;
+  /**
+   * The live bubble is letting go of the height it kept (`useLiveFloor`): what
+   * is lost below becomes room, as during the turn. Said by the bubble and not
+   * read from a clock: in the window that sent the message it turns into a
+   * finished one only when the history is read again, seconds after the
+   * stream's end on a loaded machine.
+   */
+  turnSettling?(): void;
 }
 
 export interface DisclosureOptions {

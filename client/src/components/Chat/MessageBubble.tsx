@@ -37,6 +37,7 @@ import { useLongPress } from '../../hooks/useLongPress';
 import { useDismissable } from '../../hooks/useDismissable';
 import { MediaSizesContext } from './mediaBox';
 import { useLiveFloor } from './useLiveFloor';
+import { wasWatchedLive } from './turnFold';
 
 // «Sono su un dispositivo touch?» si chiede a `useMobile`, e basta. Qui c'era
 // una costante di MODULO valutata una volta sola all'import: un valore che non
@@ -262,7 +263,8 @@ export const MessageBubble = memo(function MessageBubble({
   // (lib/popoverRegistry), quindi tenere premuto un ALTRO messaggio spegne
   // questo — che e' come si comporta ogni altra superficie dell'app.
   const bubbleRef = useRef<HTMLDivElement>(null);
-  const contentRef = useLiveFloor(liveTurn);
+  // Kept past the end too, while this is the last answer: `useLiveFloor` says why.
+  const contentRef = useLiveFloor(liveTurn || (msg.role === 'assistant' && isLast !== false && wasWatchedLive(msg.id)));
   useDismissable({ open: showActions, onClose: () => setShowActions(false), refs: [bubbleRef], restoreFocus: false });
 
   // Visibilità della barra azioni, in TRE rami e in quest'ordine — perché i due
