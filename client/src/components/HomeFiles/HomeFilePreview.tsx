@@ -100,7 +100,7 @@ export function HomeFilePreview({ entries, path, locale, now, large, onOpen, onA
     <aside
       aria-label={tr('homeFiles.preview')}
       data-testid="home-files-preview"
-      className={`hidden min-h-0 shrink-0 flex-col gap-3 overflow-y-auto border-l border-app-border-light p-4 @3xl/home:flex ${large ? 'w-3/5 max-w-225' : 'w-70 @[118.75rem]/home:w-120'}`}
+      className={`under-chrome-scroll hidden min-h-0 shrink-0 flex-col gap-3 overflow-y-auto border-l border-app-border-light p-4 @3xl/home:flex ${large ? 'w-3/5 max-w-225' : 'w-70 @[118.75rem]/home:w-120'}`}
     >
       <div className={`flex shrink-0 items-center justify-center overflow-hidden rounded-lg border border-app-border-light bg-app-bg ${large ? 'min-h-80 flex-1' : 'h-52.5 @[118.75rem]/home:h-85'}`}>
         {one && guarded && secretText === null ? (

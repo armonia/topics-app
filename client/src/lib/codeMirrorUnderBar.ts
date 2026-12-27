@@ -4,16 +4,15 @@
  * word, a line asked for) stops below the bar instead of behind it.
  */
 import { EditorView, ViewPlugin } from '@codemirror/view';
-
-const roomAbove = (el: Element) => Number.parseFloat(getComputedStyle(el).getPropertyValue('--chat-gutter')) || 0;
+import { roomUnderBar } from './contentUnderBar';
 
 export const codeMirrorUnderBar = [
   ViewPlugin.define((view) => {
     view.scrollDOM.classList.add('under-chrome-scroll');
     return {};
   }),
-  EditorView.scrollMargins.of((view) => ({ top: roomAbove(view.dom) })),
+  EditorView.scrollMargins.of((view) => ({ top: roomUnderBar(view.dom) })),
 ];
 
 /** The same line for the sides of a diff, which scroll together in the box around them. */
-export const codeMirrorBelowBar = EditorView.scrollMargins.of((view) => ({ top: roomAbove(view.dom) }));
+export const codeMirrorBelowBar = EditorView.scrollMargins.of((view) => ({ top: roomUnderBar(view.dom) }));

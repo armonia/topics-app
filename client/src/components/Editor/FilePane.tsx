@@ -380,7 +380,7 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
         </>
       } />
 
-      <div className="under-chrome-strips peer flex min-h-0 flex-col has-data-[comparing=true]:flex-1">
+      <div className="under-chrome-strips peer flex shrink-0 flex-col has-data-[comparing=true]:min-h-0 has-data-[comparing=true]:flex-1">
       {opened && notice && (
         <Suspense fallback={null}>
           <UnsavedNotice

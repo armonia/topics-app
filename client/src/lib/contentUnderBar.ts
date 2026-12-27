@@ -28,10 +28,15 @@ function barCard(el: Element): Element | null {
   return null;
 }
 
+/** How much of a scroller lies behind the bar (and its still head): what is left is what the person sees. */
+export function roomUnderBar(el: Element): number {
+  return Number.parseFloat(getComputedStyle(el).getPropertyValue('--chat-gutter')) || 0;
+}
+
 /** Scrolled, and its room is the bar's: under a banner or on a phone it is 0. */
 function isUnder(el: HTMLElement): boolean {
   return el.clientHeight > 0 && el.scrollTop > 1
-    && Number.parseFloat(getComputedStyle(el).getPropertyValue('--chat-gutter')) > 0;
+    && roomUnderBar(el) > 0;
 }
 
 /** Reads again the card over `el`: a pane was shown, hidden or moved, or the chat's line came or went. */

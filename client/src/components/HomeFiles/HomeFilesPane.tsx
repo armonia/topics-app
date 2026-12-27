@@ -19,6 +19,7 @@ import { useMobile } from '../../hooks/useMobile';
 import { useTopics } from '../../contexts/TopicsContext';
 import { Button } from '../../ui/primitives/Button';
 import { TextField } from '../../ui/primitives/Field';
+import { CommandsMenu, PaneCommands } from '../Layout/PaneCommands';
 import { ContextMenuPortal } from '../Shared/ContextMenuPortal';
 import { EmptyState } from '../Shared/EmptyState';
 import { Menu } from '../Shared/Menu';
@@ -126,6 +127,7 @@ function HomeFiles({ session }: { session: HomeSession }) {
 
   const root = useRef<HTMLDivElement>(null);
   const searchField = useRef<HTMLInputElement>(null);
+  const openCommands = useRef<(() => void) | null>(null);
   const newButton = useRef<HTMLDivElement>(null);
   const trail = useRef<{ back: string[]; forward: string[] }>({ back: [], forward: [] });
   const asked = useRef<AbortController | null>(null);
@@ -376,7 +378,9 @@ function HomeFiles({ session }: { session: HomeSession }) {
       case 'back': step('back'); return;
       case 'forward': step('forward'); return;
       case 'hidden': setSystemFiles((was) => { store(HIDDEN_KEY, was ? 'hidden' : 'shown'); return !was; }); return;
-      case 'search': searchField.current?.focus(); return;
+      case 'search':
+        if (searchField.current) searchField.current.focus(); else openCommands.current?.();
+        return;
       case 'clear': setSelection(NOTHING); setLarge(false); return;
     }
   }, [bring, chosen, chosenPaths, create, current, go, open, paths, session.home, step, trash, undo]);
@@ -482,43 +486,66 @@ function HomeFiles({ session }: { session: HomeSession }) {
     && item(pinned.includes(path) ? PinOff : Pin, tr(pinned.includes(path) ? 'homeFiles.unpin' : 'homeFiles.pin'), () => pin(path), 'home-files-menu-pin');
   const readable = chosen.length > 0 && chosen.every((e) => e.kind === 'file' && !e.secret);
 
+  // On the title's bar where there is room, in its menu where there is not.
+  const trail = <HomeTrail home={session.home} path={current} onOpen={go} places={places} />;
+  const reveal = <Button variant="outline" icon={FolderSearch} onClick={() => showOutside(chosenPaths[0] ?? current, chosenPaths.length === 0)} testId="home-files-reveal">{revealLabel}</Button>;
+  const search = (width: string) => (
+    <TextField
+      inputRef={searchField}
+      type="search"
+      icon={Search}
+      value={query}
+      onChange={setQuery}
+      testId="home-files-search"
+      verbatim
+      placeholder={tr('homeFiles.search')}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') { e.stopPropagation(); setQuery(''); root.current?.querySelector<HTMLElement>('[role=grid]')?.focus(); }
+        if (e.key === 'ArrowDown' || e.key === 'Enter') { e.preventDefault(); setSelection((was) => select(paths, was, 0)); root.current?.querySelector<HTMLElement>('[role=grid]')?.focus(); }
+      }}
+      className={`${width} shrink-0`}
+    />
+  );
+
   return (
     <div
       ref={root}
       data-testid="home-files"
       onDragEnd={() => { setTarget(null); endDragPreview(); }}
       onMouseUp={(e) => { if (e.button === 3) step('back'); if (e.button === 4) step('forward'); }}
-      className="@container/home flex h-full min-h-0 flex-col bg-surface"
+      className="under-chrome @container/home flex min-h-0 flex-1 flex-col bg-surface"
     >
-      <header className="flex h-11 shrink-0 items-center gap-2 border-b border-app-border-light px-3 coarse:h-13">
-        <HomeTrail home={session.home} path={current} onOpen={go} places={places} />
-        <TextField
-          inputRef={searchField}
-          type="search"
-          icon={Search}
-          value={query}
-          onChange={setQuery}
-          testId="home-files-search"
-          verbatim
-          placeholder={tr('homeFiles.search')}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') { e.stopPropagation(); setQuery(''); root.current?.querySelector<HTMLElement>('[role=grid]')?.focus(); }
-            if (e.key === 'ArrowDown' || e.key === 'Enter') { e.preventDefault(); setSelection((was) => select(paths, was, 0)); root.current?.querySelector<HTMLElement>('[role=grid]')?.focus(); }
-          }}
-          className="w-44 shrink @max-md/home:w-28"
-        />
-        <Button variant="outline" icon={FolderSearch} className="@max-3xl/home:hidden" onClick={() => showOutside(chosenPaths[0] ?? current, chosenPaths.length === 0)} testId="home-files-reveal">{revealLabel}</Button>
-        <div ref={newButton} className="shrink-0">
-          <Button variant="outline" icon={Plus} expanded={newOpen} onClick={() => setNewOpen((was) => !was)} testId="home-files-new"><span className="@max-md/home:sr-only">{tr('homeFiles.new')}</span></Button>
-        </div>
-        <Menu open={newOpen} anchorRef={newButton} align="right" onClose={() => setNewOpen(false)} ariaLabel={tr('homeFiles.new')}>
-          <RowMenuItem icon={FolderPlus} label={tr('homeFiles.new.folder')} onClick={() => { void create('folder'); }} testId="home-files-new-folder" />
-          <RowMenuItem icon={FileText} label={tr('homeFiles.new.file')} onClick={() => { void create('file'); }} />
-        </Menu>
-      </header>
+      <PaneCommands tiers={[560, 860]}>
+        {(tier) => tier === 0 ? (
+          <CommandsMenu testId="home-files-commands" openRef={openCommands}>
+            <div className="@container/home flex flex-col gap-3 px-3 pb-3 pt-1">
+              {trail}
+              {search('w-full')}
+              <div className="flex flex-wrap gap-2">
+                {reveal}
+                <Button variant="outline" icon={FolderPlus} onClick={() => { void create('folder'); }}>{tr('homeFiles.new.folder')}</Button>
+                <Button variant="outline" icon={FileText} onClick={() => { void create('file'); }}>{tr('homeFiles.new.file')}</Button>
+              </div>
+            </div>
+          </CommandsMenu>
+        ) : (
+          <>
+            <div className={`@container/home flex justify-end ${tier > 1 ? 'w-[32cqw]' : 'w-[24cqw]'}`}>{trail}</div>
+            {search(tier > 1 ? 'w-44' : 'w-28')}
+            {tier > 1 && reveal}
+            <div ref={newButton} className="shrink-0">
+              <Button variant="outline" icon={Plus} expanded={newOpen} onClick={() => setNewOpen((was) => !was)} testId="home-files-new"><span className={tier > 1 ? '' : 'sr-only'}>{tr('homeFiles.new')}</span></Button>
+            </div>
+            <Menu open={newOpen} anchorRef={newButton} align="right" onClose={() => setNewOpen(false)} ariaLabel={tr('homeFiles.new')}>
+              <RowMenuItem icon={FolderPlus} label={tr('homeFiles.new.folder')} onClick={() => { void create('folder'); }} testId="home-files-new-folder" />
+              <RowMenuItem icon={FileText} label={tr('homeFiles.new.file')} onClick={() => { void create('file'); }} />
+            </Menu>
+          </>
+        )}
+      </PaneCommands>
 
       <div className="flex min-h-0 flex-1">
-        <nav aria-label={tr('homeFiles.places')} className="hidden w-44 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-app-border-light p-2 @2xl/home:flex">
+        <nav aria-label={tr('homeFiles.places')} className="under-chrome-scroll hidden w-44 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-app-border-light p-2 @2xl/home:flex">
           {places.map(({ path, label, icon }) => (
             <PlaceRow key={path} icon={icon} label={label} current={here?.path === path} target={target === path} onOpen={() => go(path)} onDragOver={(e) => onDragOver(e, path)} onDrop={(e) => onDrop(e, path)}
               onMenu={own.has(path) ? undefined : (e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, on: { place: path } }); }} />
