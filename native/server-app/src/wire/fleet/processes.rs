@@ -11,6 +11,7 @@ mod routes;
 mod wake;
 mod terminals;
 
+use std::collections::HashMap;
 use std::sync::atomic::AtomicI64;
 use std::sync::Arc;
 
@@ -19,7 +20,10 @@ use topics_server_core::{dirs, Ctx, Db};
 use topics_server_fleet::api::commands::{Commands, ScriptProcess};
 #[cfg(unix)]
 use topics_server_fleet::api::processes::reap_bounded_groups;
+use topics_server_providers::openai::ports::{CommandWork, ProbeFailed};
 use topics_server_shared::server::shutdown_hooks::ShutdownHooks;
+use topics_server_system_around::api::ListenAddress;
+use topics_server_system_around::processes::command_work::{self, CommandRef, CommandRow};
 use topics_server_system_around::processes::command_services::services_over;
 
 use crate::App;
@@ -45,6 +49,44 @@ pub(crate) fn command_services(app: &App) -> Option<serde_json::Value> {
     let rows = |list: &[ScriptProcess]| list.iter().map(loops::service_row).collect::<Vec<_>>();
     let listen = |id: &str| host::guard(&fleet.host.listen).get(id).cloned();
     Some(serde_json::json!(services_over(&rows(&running), &rows(&recent), &listen, topics_server_core::js::now_ms())))
+}
+
+/// `commandBackgroundWork`: the registry's rows and the watcher's addresses, read
+/// together. A command that serves a port is a server and is left out.
+pub(crate) struct RunningCommands {
+    rows: Vec<CommandRow>,
+    listen: HashMap<String, Vec<ListenAddress>>,
+}
+
+pub(crate) fn running_commands(app: &App) -> Option<RunningCommands> {
+    let fleet = app.services.find::<Installed>()?.0.clone();
+    let (running, _) = fleet.commands.listed_rows(None);
+    let rows = running
+        .iter()
+        .map(|row| {
+            let service = loops::service_row(row);
+            CommandRow {
+                process_id: service.process_id,
+                script_name: service.script_name,
+                started_at: service.started_at,
+                status: service.status,
+                cmd: service.cmd.map(|c| CommandRef { session_key: c.session_key, wake: c.wake }),
+            }
+        })
+        .collect();
+    let listen = host::guard(&fleet.host.listen).clone();
+    Some(RunningCommands { rows, listen })
+}
+
+impl CommandWork for RunningCommands {
+    fn sessions(&self) -> Result<Vec<String>, ProbeFailed> {
+        Ok(command_work::command_sessions(&self.rows, &|id| self.listen.get(id).cloned()))
+    }
+
+    fn tasks(&self, session_key: &str) -> Result<Vec<serde_json::Value>, ProbeFailed> {
+        let tasks = command_work::command_tasks(&self.rows, &|id| self.listen.get(id).cloned(), session_key);
+        tasks.iter().map(|t| serde_json::to_value(t).map_err(|_| ProbeFailed)).collect()
+    }
 }
 
 #[cfg(all(test, unix))]

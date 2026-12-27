@@ -7,6 +7,7 @@ use axum::http::HeaderMap;
 use serde_json::{json, Value};
 use topics_server_chat::turn::shared_clear_messages_policy::should_honor_clear_messages;
 use topics_server_chat_api::ports::{AbortPorts, ActiveStreamView, IntakePort, SessionStore, StreamPorts};
+use topics_server_chat_around::goal_continuation::GoalContinuation;
 use topics_server_chat_around::subagent_wake::SubagentWakeHub;
 use topics_server_native_agent::subagent::NativeSubagents;
 use topics_server_db::{activity_log, SystemEnv};
@@ -109,9 +110,13 @@ impl AbortPorts for Ports {
         tokio::runtime::Handle::current().block_on(natives.stop_native_children_of(session_key)) as i64
     }
 
-    fn stop_background_only(&self, _session_key: &str, _cause: &str) -> Option<Value> {
-        skipped("server-providers::stopBackgroundWork (the background work of an idle chat is not stopped)");
-        None
+    fn stop_background_only(&self, session_key: &str, cause: &str) -> Option<Value> {
+        crate::wire::chat_api::background_work::stop_background_only(&self.app, session_key, cause, || {
+            match self.app.services.find::<GoalContinuation>() {
+                Some(goals) => goals.stop_waiting(session_key),
+                None => skipped("server-chat-around::GoalContinuation"),
+            }
+        })
     }
 
     fn message_parent_id(&self, message_id: &str) -> Option<String> {
