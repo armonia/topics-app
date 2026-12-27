@@ -36,12 +36,20 @@
  * After a failed attempt the next ops in that window dispatch headless
  * directly.
  *
+ * A PAGE THAT EXISTS IS NEVER NAVIGATED. A native page at rest (its turn ended)
+ * or asleep has no socket, so it looks absent, while it holds what was typed in
+ * it. It is woken and waited for (`wakePage`); only a context with no page at all
+ * gets the opening sequence, on the address the chat's window last showed.
+ *
  * Never fails the op: when the opening fails or no pane attaches in time,
  * the tool still dispatches onto the headless context.
  */
 import type { BrowserService } from "../browser-service";
 import type { Topic } from "../types";
-import type { OpenPaneFlowOptions } from "./browser-open-pane-flow";
+import { filingChatOf, type OpenPaneFlowOptions } from "./browser-open-pane-flow";
+import { reclaimBackgroundPane } from "../browser-background-host";
+import { topicSheetUrl } from "../services/topic-browser-teardown";
+import type { Database } from "bun:sqlite";
 import { isAgentOwnedTopic } from "../../shared/agent-owned";
 
 /** Page ops that must never mount a pane: pure status reads. */
@@ -58,6 +66,11 @@ const sharedAttempts: AutoOpenAttempts = new Map();
 export interface AutoOpenPaneDeps {
   /** Same liveness notion `open-pane` waits on: a viewer or executor socket. */
   paneAttachedTo: (contextId: string) => boolean;
+  /** Wakes the native page of the context. True when there is one to protect. */
+  wakePage?: (contextId: string) => Promise<boolean>;
+  /** The address the chat's window has for this page: it follows the page, the
+   *  topic's `browserState` only the last `open-pane`. */
+  sheetUrl?: (topic: Topic, contextId: string) => string | null;
   /** The shared opening sequence (browser-open-pane-flow.ts). */
   openPaneFlow: (opts: OpenPaneFlowOptions) => Promise<Response>;
   /** Marks the topic as navigated, as the chat branch of open-pane does. */
@@ -80,6 +93,15 @@ export interface AutoOpenPaneOp {
   service: BrowserService;
   /** The chat-branch announce: mounts the topic's mini browser. */
   announce: (url: string) => void;
+}
+
+/** The two questions about a native page, answered by the desktop app's host and
+ *  by the row the chat's window saves. */
+export function nativePageDeps(db: Database, hostTopicOf?: (topic: Topic) => string | null | undefined): Pick<AutoOpenPaneDeps, "wakePage" | "sheetUrl"> {
+  return {
+    wakePage: reclaimBackgroundPane,
+    sheetUrl: (topic, contextId) => topicSheetUrl(db, filingChatOf(topic, hostTopicOf), contextId),
+  };
 }
 
 /**
@@ -118,7 +140,9 @@ export async function maybeOpenPaneForPageOp(
   if (op.contextId.startsWith("term-")) return;
   if (NO_AUTO_OPEN_OPS.has(op.toolName)) return;
   if (deps.paneAttachedTo(op.contextId)) return;
-  const url = liveContextUrl(op.service, op.contextId) ?? topic.browserState?.url;
+  if (await deps.wakePage?.(op.contextId)) return;
+  const url = liveContextUrl(op.service, op.contextId)
+    ?? deps.sheetUrl?.(topic, op.contextId) ?? topic.browserState?.url;
   if (!url) return;
   const attempts = deps.attempts ?? sharedAttempts;
   const now = (deps.now ?? Date.now)();
