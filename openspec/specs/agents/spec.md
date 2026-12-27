@@ -1048,7 +1048,7 @@ The `/agents/spawn` route SHALL sequence `decideRemoteSpawn` (SUBAGENT-25), the 
 - **THEN** the child starts locally exactly as it did before this wiring existed
 
 #### Scenario: An explicit node is never answered with a local child
-- **GIVEN** `machine: "node"` together with `isolation: "worktree"`, `runtime: "claude-code"`, a `gh` command, or nodes that all refuse
+- **GIVEN** `machine: "node"` together with `runtime: "claude-code"`, a `gh` command, or nodes that all refuse
 - **WHEN** the call is made
 - **THEN** it fails with the reason, and no child or worktree is created on this Mac
 
