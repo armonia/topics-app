@@ -558,9 +558,7 @@ export async function executeNativeBrowserOp(
           id,
           invoke,
           state.cookies.map(toCookieJson).filter((c): c is StorageCookie => c != null),
-          // A saved state can be weeks old: on the person's profile it must not
-          // sign them out of a site in every tab.
-          true,
+          true, // weeks old, it must not sign the person out of a site in every tab
         );
 
         let originCount = 0;

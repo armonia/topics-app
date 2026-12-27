@@ -476,6 +476,7 @@ test('browser_load_state applies cookies + per-origin localStorage and returns t
     cookies: [
       { name: 'sid', value: 's3cr3t', domain: '.example.com', path: '/', secure: true, httpOnly: true, expires: 1900000000, sameSite: 'Lax' },
     ],
+    keepSignedIn: true,
   });
   const navs = calls.filter(([c]) => c === 'browser_navigate').map(([, a]) => (a as { url: string }).url);
   expect(navs).toEqual(['https://example.com', 'https://example.com/inbox']);

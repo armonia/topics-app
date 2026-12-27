@@ -292,7 +292,7 @@ test.describe("full history on a phone", () => {
     await expect(bar).toBeVisible();
 
     const buttons = bar.getByRole("button");
-    await expect(buttons).toHaveCount(7);
+    await expect(buttons).toHaveCount(8);
     // The layout height, not the painted box: the page slides in with a
     // 150 ms scale from 0.98, and a rect read during it reads 43.8 for a
     // button that is 44 once the entry is over (measured).
