@@ -226,8 +226,7 @@ test.describe("with the tabs in a strip", () => {
     await open(page, request, alone);
     await expect(onBar).toHaveCount(1);
     const files = Array.from({ length: 4 }, (_, i) => ({ id: `file:e2e-${i}`, type: "file", title: `ordine-${i}.txt`, filePath: join(dir, `ordine-${i}.txt`) }));
-    await open(page, request, { ...alone, more: files, ready: '[data-pane-id="kanban:e2e"]' });
-    await page.locator('.pane-chrome-bar [data-pane-id="kanban:e2e"]').first().click();
+    await open(page, request, { ...alone, more: files });
     await expect(page.getByTestId("board-filters-open")).toBeVisible();
     await expect(onBar).toHaveCount(0);
   });

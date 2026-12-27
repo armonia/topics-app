@@ -8,9 +8,12 @@ export function FileCommands({ filePath, projectPath, openFile, actions }: {
 }) {
   return (
     <PaneCommands tiers={[560]}>
-      {(tier) => tier > 0
-        // The title itself says the folders, each with its menu (`TitleTrail`).
-        ? actions && <div data-testid="file-bar-commands" className="flex items-center gap-1">{actions}</div>
+      {(tier, spare, strip) => tier > 0
+        // A title says the folders itself, each with its menu (`TitleTrail`); a tab on the strip has only the name.
+        ? <>
+          {strip && <div className="flex min-w-0 justify-end" style={{ maxWidth: 160 + spare }}><BreadcrumbNav filePath={filePath} projectPath={projectPath} openFile={openFile} foldersOnly /></div>}
+          {actions && <div data-testid="file-bar-commands" className="flex items-center gap-1">{actions}</div>}
+        </>
         : (
           <CommandsMenu testId="file-commands">
             <div className="flex flex-col gap-2 pb-2">

@@ -24,8 +24,8 @@ const PROJECT_CRUMB = 110;
 const TAB_GAP = 6;
 
 /** How many steps the bar reaches, and the pixels it has past the last of them. */
-interface Room { tier: number; spare: number }
-const NO_ROOM: Room = { tier: 0, spare: 0 };
+interface Room { tier: number; spare: number; strip: boolean }
+const NO_ROOM: Room = { tier: 0, spare: 0, strip: false };
 
 function useTier(slot: HTMLElement | null, tiers: readonly number[]): Room {
   const [room, setRoom] = useState<Room>(NO_ROOM);
@@ -40,14 +40,15 @@ function useTier(slot: HTMLElement | null, tiers: readonly number[]): Room {
     // On a strip the tabs keep their own width: the first counts as the name a
     // title has, what the others take is not the page's.
     const tabs = row.querySelector<HTMLElement>('[data-tab-list]');
+    const strip = row.matches('[data-command-row="strip"]');
     const read = () => {
       const others = tabs ? Array.from(tabs.children).slice(1).reduce((sum, el) => sum + (el as HTMLElement).offsetWidth + TAB_GAP, 0) : 0;
-      const taken = row.matches('[data-command-row="strip"]') ? others : tools?.offsetWidth ? tools.offsetWidth + PROJECT_CRUMB : 0;
+      const taken = strip ? others : tools?.offsetWidth ? tools.offsetWidth + PROJECT_CRUMB : 0;
       const wide = row.clientWidth - taken;
       const tier = steps.filter((w) => wide >= w).length;
       // In steps of 20: a window dragged by a pixel draws nothing again.
       const spare = tier ? Math.floor((wide - steps[tier - 1]!) / 20) * 20 : 0;
-      setRoom((was) => (was.tier === tier && was.spare === spare ? was : { tier, spare }));
+      setRoom((was) => (was.tier === tier && was.spare === spare && was.strip === strip ? was : { tier, spare, strip }));
     };
     const ro = new ResizeObserver(read);
     ro.observe(row);
@@ -61,12 +62,12 @@ function useTier(slot: HTMLElement | null, tiers: readonly number[]): Room {
   return room;
 }
 
-export function PaneCommands({ tiers, children }: { tiers: readonly number[]; children: (tier: number, spare: number) => ReactNode }) {
+export function PaneCommands({ tiers, children }: { tiers: readonly number[]; children: (tier: number, spare: number, strip: boolean) => ReactNode }) {
   const slot = useContext(TitleCommandsSlot);
   const alive = usePaneAlive();
-  const { tier, spare } = useTier(slot, tiers);
+  const { tier, spare, strip } = useTier(slot, tiers);
   // The bar is one for all the panes of the cell: only the one in front writes on it.
-  return slot && alive ? createPortal(children(tier, spare), slot) : null;
+  return slot && alive ? createPortal(children(tier, spare, strip), slot) : null;
 }
 
 /** Everything the bar has no room for, behind one button; `count` says how much of it is in force. */
