@@ -1,6 +1,8 @@
 //! What the model reads about the cards of a board, and its answer turned into
 //! choices that hold against the facts. Nothing here writes a card.
 
+use std::collections::HashSet;
+
 use serde_json::{json, Value};
 
 use super::facts::{self, title_key, Version};
@@ -28,6 +30,8 @@ pub struct Request {
     dropped: Vec<String>,
     /// The queue as it was read: an entry written again stays.
     queued: Vec<(String, String)>,
+    /// Cards open before the triage was switched on: proposed, never applied.
+    first_pass: HashSet<String>,
     pub prompt: String,
 }
 
@@ -48,6 +52,8 @@ pub struct Choice {
     pub reason: String,
     /// The board says apply and the facts allow it.
     pub apply: bool,
+    /// Chosen on the first pass: it waits for a person in later rounds too.
+    pub held: bool,
 }
 
 /// A stable mark of what was read: FNV-1a, the same across restarts.
@@ -71,9 +77,12 @@ fn language(svc: &TaskService, project: &str) -> Result<String> {
 }
 
 pub(super) fn request(svc: &TaskService, project: &str, ids: &[String], reread: bool) -> Result<Request> {
-    let mut out = Request { project: project.into(), cards: Vec::new(), dropped: Vec::new(), queued: Vec::new(), prompt: String::new() };
+    let mut out = Request { project: project.into(), cards: Vec::new(), dropped: Vec::new(), queued: Vec::new(), first_pass: HashSet::new(), prompt: String::new() };
     for id in ids {
-        let found = one(svc.db, "SELECT queued_at FROM triage_queue WHERE task_id = ?", &[id])?;
+        let found = one(svc.db, "SELECT queued_at, first_pass FROM triage_queue WHERE task_id = ?", &[id])?;
+        if found.as_ref().is_some_and(|r| truthy(r, "first_pass")) {
+            out.first_pass.insert(id.clone());
+        }
         out.queued.extend(found.and_then(|r| text(&r, "queued_at")).map(|at| (id.clone(), at)));
     }
     let open = facts::open_cards(svc, project)?;
@@ -175,7 +184,7 @@ pub(super) fn decide(svc: &TaskService, request: &Request, answer: &str) -> Resu
             continue;
         }
         let id = asked.id.clone();
-        let choice = |kind: &'static str, value: Value, reason: String, apply: bool| Choice { task_id: id.clone(), kind, value, reason, apply };
+        let choice = |kind: &'static str, value: Value, reason: String, apply: bool| Choice { task_id: id.clone(), kind, value, reason, apply, held: false };
         let place = facts::place_of(svc, &id)?;
         let area = said(&verdict["branch"], "name")
             .and_then(|(name, why)| areas.iter().find(|(_, a)| title_key(a) == title_key(name)).map(|a| (a.clone(), why)));
@@ -252,6 +261,9 @@ pub(super) fn decide(svc: &TaskService, request: &Request, answer: &str) -> Resu
             let value = json!({ "waitFor": [{ "id": blocker, "text": raw(&found, "text") }] });
             out.push(choice("dependency", value, why, apply));
         }
+    }
+    for c in out.iter_mut().filter(|c| request.first_pass.contains(&c.task_id)) {
+        (c.apply, c.held) = (false, true);
     }
     Ok(out)
 }

@@ -182,6 +182,9 @@ pub(crate) fn round(app: &Arc<App>, judge: &dyn Judge, sorter: Option<&dyn Triag
     }
     for (project, ids) in boards {
         for batch in ids.chunks(BATCH) {
+            // Read before the batch leaves the queue. The sorter moves cards, so it
+            // stays still on the first pass; an unreadable queue counts as one.
+            let first = board.read(|s| s.triage_first_pass(batch)).unwrap_or(true);
             match place(&board, judge, &project, batch.to_vec(), false) {
                 Ok(made) => announce(app, &board, &project, &made),
                 // The batch stays queued, for a while later.
@@ -194,7 +197,7 @@ pub(crate) fn round(app: &Arc<App>, judge: &dyn Judge, sorter: Option<&dyn Triag
                     continue;
                 }
             }
-            if let Some(sorter) = sorter {
+            if let Some(sorter) = sorter.filter(|_| !first) {
                 if let Err(error) = sort(app, &board, sorter, &project, batch) {
                     eprintln!("[backlog-triage] {project}: {error}");
                 }

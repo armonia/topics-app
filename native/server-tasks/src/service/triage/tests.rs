@@ -337,3 +337,35 @@ fn a_date_of_a_version_with_no_area_is_read_and_moved_too() {
     svc.triage_undo("p", &moved, "user").unwrap();
     assert_eq!(date(&db), "2026-12-23");
 }
+
+/// What the migration marks: the cards open when the triage was switched on.
+fn open_before_the_switch_on(db: &Connection) {
+    sql(db, "UPDATE triage_queue SET first_pass = 1");
+}
+
+#[test]
+fn the_cards_open_at_the_first_switch_on_are_only_proposed_and_stay_so() {
+    let db = with_version();
+    add(&db, "old", "todo");
+    add(&db, "twin", "backlog");
+    open_before_the_switch_on(&db);
+    let answer = json!([
+        { "id": "old", "version": name("Next"), "branch": name("Front"), "waitFor": [{ "id": "seed", "why": "needs it" }] },
+        { "id": "twin", "theme": name("Later") },
+    ]);
+    let made = round(&db, answer);
+    assert!(made.iter().all(|d| d.state == "proposed"), "{made:?}");
+    assert_eq!(version_of(&db, "old"), None);
+    assert_eq!(column(&db, "old", "blocked_by_task_id"), None);
+
+    // Read again after a change: what waits for a person still waits.
+    sql(&db, "UPDATE tasks SET text = 'old, edited' WHERE id = 'old'");
+    let again = round(&db, json!([{ "id": "old", "version": name("Next") }]));
+    assert!(again.iter().all(|d| d.state == "proposed"), "{again:?}");
+    assert_eq!(version_of(&db, "old"), None);
+
+    // A card born afterwards is placed as the board says.
+    add(&db, "born", "todo");
+    round(&db, json!([{ "id": "born", "version": name("Next") }]));
+    assert_eq!(version_of(&db, "born").as_deref(), Some("Next"));
+}

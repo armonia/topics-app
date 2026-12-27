@@ -259,13 +259,16 @@ struct Theme {
     cards: Vec<(String, Option<String>)>,
     reasons: Vec<String>,
     apply: bool,
+    held: bool,
 }
 
 fn themes(choices: &[Choice]) -> BTreeMap<String, Theme> {
     let mut out: BTreeMap<String, Theme> = BTreeMap::new();
     for c in choices.iter().filter(|c| c.kind == "new_version") {
         let name = c.value["name"].as_str().unwrap_or_default();
-        let theme = out.entry(title_key(name)).or_insert_with(|| Theme { name: name.to_string(), cards: Vec::new(), reasons: Vec::new(), apply: c.apply });
+        let theme = out.entry(title_key(name)).or_insert_with(|| Theme { name: name.to_string(), cards: Vec::new(), reasons: Vec::new(), apply: true, held: false });
+        theme.apply &= c.apply;
+        theme.held |= c.held;
         theme.cards.push((c.task_id.clone(), c.value["areaId"].as_str().map(str::to_string)));
         theme.reasons.push(c.reason.clone());
     }
@@ -378,6 +381,14 @@ pub(super) fn execute(svc: &TaskService, project: &str, choices: &[Choice]) -> R
         if prior.as_ref().is_some_and(|d| d.state != "proposed" && d.state != "stale") {
             continue;
         }
+        // What a person was asked on the first pass is not decided over their head.
+        let held = choice.held
+            || one(
+                svc.db,
+                "SELECT 1 FROM triage_decisions WHERE task_id = ? AND kind = ? AND state = 'proposed' AND held = 1",
+                &[&choice.task_id, &choice.kind],
+            )?
+            .is_some();
         if matches!(choice.kind, "version" | "branch" | "duplicate") {
             run(
                 svc.db,
@@ -386,7 +397,9 @@ pub(super) fn execute(svc: &TaskService, project: &str, choices: &[Choice]) -> R
             )?;
         }
         let id = propose(svc, project, Some(&choice.task_id), choice.kind, &choice.value, &choice.reason)?;
-        if choice.apply {
+        if held {
+            run(svc.db, "UPDATE triage_decisions SET held = 1 WHERE id = ?", &[&id])?;
+        } else if choice.apply {
             // A refusal of the board (a ring, a live dependent) leaves the proposal.
             svc.db.execute_batch("SAVEPOINT triage_apply")?;
             match apply_card(svc, project, &id, &choice.task_id, choice.kind, &choice.value, &choice.reason, TRIAGE_AUTHOR) {
@@ -414,7 +427,11 @@ pub(super) fn execute(svc: &TaskService, project: &str, choices: &[Choice]) -> R
         }
         let reason = theme.reasons.first().cloned().unwrap_or_default();
         let id = propose(svc, project, None, "new_version", &value, &reason)?;
-        if theme.apply {
+        if theme.held {
+            run(svc.db, "UPDATE triage_decisions SET held = 1 WHERE id = ?", &[&id])?;
+        }
+        let held = one(svc.db, "SELECT 1 FROM triage_decisions WHERE id = ? AND held = 1", &[&id])?.is_some();
+        if theme.apply && !held {
             // Every card placed meanwhile: the proposal stays for a person to read.
             match open_version(svc, project, &value) {
                 Ok(previous) => set_applied(svc, &id, &value, &previous, TRIAGE_AUTHOR)?,
