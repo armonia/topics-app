@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde_json::Value;
 use topics_server_core::rusqlite::{Connection, OptionalExtension};
@@ -59,16 +60,16 @@ fn read_lines(file: &mut File, from: u64, size: u64, pending: &mut Vec<u8>, mut 
 pub struct TranscriptCall {
     pub ts: f64,
     pub tokens: CallTokens,
-    pub model: Option<String>,
-    pub cwd: Option<String>,
+    pub model: Option<Arc<str>>,
+    pub cwd: Option<Arc<str>>,
 }
 
 impl TranscriptCall {
     pub fn to_value(&self) -> Value {
         Value::Object(js::object([
             ("ts", num(self.ts)),
-            ("model", self.model.clone().into()),
-            ("cwd", self.cwd.clone().into()),
+            ("model", self.model.as_deref().into()),
+            ("cwd", self.cwd.as_deref().into()),
             ("tokens", self.tokens.to_value()),
         ]))
     }
@@ -86,9 +87,20 @@ struct Parsed {
     offset: u64,
     recent: VecDeque<String>,
     calls: Vec<TranscriptCall>,
+    /// The models and folders of the file, a few: each call shares them.
+    labels: Vec<Arc<str>>,
 }
 
 impl Parsed {
+    fn label(&mut self, text: &str) -> Arc<str> {
+        if let Some(known) = self.labels.iter().find(|l| ***l == *text) {
+            return known.clone();
+        }
+        let label: Arc<str> = text.into();
+        self.labels.push(label.clone());
+        label
+    }
+
     fn line(&mut self, text: &str) {
         if !text.contains("\"usage\"") {
             return;
@@ -115,11 +127,12 @@ impl Parsed {
             return;
         }
         let n = |v: &Value| v.as_f64().map_or(0.0, |v| js::round(positive(v)).min(MAX_TOKEN_COUNT));
-        let model = filled(message["model"].as_str()).filter(|m| *m != "<synthetic>").map(str::to_string);
+        let model = filled(message["model"].as_str()).filter(|m| *m != "<synthetic>").map(|m| self.label(m));
+        let cwd = filled(o["cwd"].as_str()).map(|c| self.label(c));
         self.calls.push(TranscriptCall {
             ts,
             model,
-            cwd: filled(o["cwd"].as_str()).map(str::to_string),
+            cwd,
             tokens: CallTokens {
                 input: n(&u["input_tokens"]),
                 output: n(&u["output_tokens"]),
