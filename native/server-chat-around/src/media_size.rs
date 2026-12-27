@@ -23,13 +23,56 @@ macro_rules! space {
 
 static MEDIA_MARKER: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(concat!("MEDIA:([^", space!(), "]+)")).ok());
 static ATTACHED: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(concat!(r"\[Attached file:[", space!(), r"]*([^\]]+)\]")).ok());
-static MARKDOWN_IMAGE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(concat!(r"!\[[^\]]*\]\([", space!(), r"]*<?([^)", space!(), r">]+)>?")).ok());
+static MARKDOWN_TARGET: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(concat!(r"(!?)\[[^\]]*\]\([", space!(), r"]*<?([^)", space!(), r">]+)>?")).ok());
+static VIDEO_EXT: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"(?i-u)\.(webm|mp4|mov|m4v)$").ok());
+static SERVED: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"^/api/media\?path=([^&#]+)").ok());
 static REMOTE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"^(?i-u:data|blob|https?):").ok());
 static RASTER_EXT: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"(?i-u)\.(png|jpe?g|gif|webp)$").ok());
 
-/// The path a markdown image is drawn under, when it is drawn as a picture.
-fn markdown_image_path(src: &str) -> Option<String> {
+/// A path as it is on disk: the markdown parser percent-encodes the addresses it
+/// hands over. `whole`: as `decodeURI`, which leaves the reserved marks encoded. A
+/// stray `%` is taken as written.
+fn path_of_href(href: &str, whole: bool) -> String {
+    let bytes = href.as_bytes();
+    let (mut out, mut at) = (Vec::with_capacity(bytes.len()), 0);
+    while at < bytes.len() {
+        if bytes[at] != b'%' {
+            out.push(bytes[at]);
+            at += 1;
+            continue;
+        }
+        let code = href.get(at + 1..at + 3).filter(|h| h.bytes().all(|b| b.is_ascii_hexdigit())).and_then(|h| u8::from_str_radix(h, 16).ok());
+        let Some(code) = code else { return href.to_string() };
+        if whole && b";/?:@&=+$,#".contains(&code) {
+            out.extend_from_slice(&bytes[at..at + 3]);
+        } else {
+            out.push(code);
+        }
+        at += 3;
+    }
+    String::from_utf8(out).unwrap_or_else(|_| href.to_string())
+}
+
+/// The file on disk of a clip named by a markdown link or image (`localClipPath`):
+/// not a web address, not another route of the app.
+fn local_clip_path(href: &str) -> Option<String> {
+    let served = SERVED.as_ref()?.captures(href).and_then(|c| c.get(1));
+    let mut path = served.map_or_else(|| path_of_href(href, true), |m| path_of_href(m.as_str(), false));
+    if path.starts_with("uploads/") || path.starts_with("./uploads/") {
+        path = format!("/uploads/{}", path.rsplit("uploads/").next().unwrap_or_default());
+    }
+    let rest = path.strip_prefix('/')?;
+    let routed = rest.starts_with('/') || rest.starts_with("api/") || rest.starts_with("preview/");
+    (!routed && VIDEO_EXT.as_ref()?.is_match(&path)).then_some(path)
+}
+
+/// The path a markdown image, or a link to a clip, is drawn under.
+fn markdown_media_path(src: &str, image: bool) -> Option<String> {
+    let clip = local_clip_path(src);
+    if clip.is_some() || !image {
+        return clip;
+    }
     if REMOTE.as_ref()?.is_match(src) {
         return None;
     }
@@ -43,7 +86,7 @@ fn markdown_image_path(src: &str) -> Option<String> {
 }
 
 fn collect(text: &str, into: &mut Vec<String>) {
-    if !text.contains("MEDIA:") && !text.contains("[Attached file:") && !text.contains("![") {
+    if !text.contains("MEDIA:") && !text.contains("[Attached file:") && !text.contains("](") {
         return;
     }
     let groups = |re: &'static LazyLock<Option<Regex>>| {
@@ -51,12 +94,13 @@ fn collect(text: &str, into: &mut Vec<String>) {
     };
     into.extend(groups(&MEDIA_MARKER).map(str::to_string));
     into.extend(groups(&ATTACHED).map(|p| js_trim(p).to_string()));
-    if text.contains("![") {
-        into.extend(groups(&MARKDOWN_IMAGE).filter_map(markdown_image_path));
+    if text.contains("](") {
+        let targets = MARKDOWN_TARGET.as_ref().into_iter().flat_map(|re| re.captures_iter(text));
+        into.extend(targets.filter_map(|c| markdown_media_path(c.get(2)?.as_str(), c.get(1).is_some_and(|bang| bang.as_str() == "!"))));
     }
 }
 
-/// The raster image paths a message draws, by the key the client looks them up with.
+/// The raster images and the clips a message draws, by the key the client looks them up with.
 pub fn image_paths_of(msg: &Value) -> Vec<String> {
     let mut found = Vec::new();
     if let Some(content) = msg.get("content").and_then(Value::as_str) {
@@ -73,7 +117,7 @@ pub fn image_paths_of(msg: &Value) -> Vec<String> {
         found.push(path.to_string());
     }
     let mut seen = std::collections::HashSet::new();
-    found.retain(|p| seen.insert(p.clone()) && RASTER_EXT.as_ref().is_some_and(|re| re.is_match(p)));
+    found.retain(|p| seen.insert(p.clone()) && [&RASTER_EXT, &VIDEO_EXT].iter().any(|ext| ext.as_ref().is_some_and(|re| re.is_match(p))));
     found
 }
 
@@ -173,6 +217,9 @@ pub struct MediaSizer {
 }
 
 fn read_size(shapes: &dyn ImageShapes, file: &str) -> Option<(f64, f64)> {
+    if VIDEO_EXT.as_ref().is_some_and(|re| re.is_match(file)) {
+        return crate::clip_size::clip_size(file);
+    }
     let shape = shapes.shape(file)?;
     let format = shape.format.as_deref().filter(|f| !f.is_empty())?;
     if shape.vector {
@@ -230,5 +277,17 @@ impl MediaSizer {
             }
         }
         msg
+    }
+}
+
+#[cfg(test)]
+mod clip_tests {
+    use super::*;
+
+    /// @covers MEDIA-06
+    #[test]
+    fn a_link_to_a_clip_is_measured_and_a_web_address_is_not() {
+        let said = "see [the take](/tmp/a%20take.mp4) and ![shot](uploads/x.png), [served](/api/media?path=%2Ftmp%2Fb.webm), [route](/api/x.mp4), [web](https://x/y.mp4), [doc](/tmp/readme.md)";
+        assert_eq!(image_paths_of(&serde_json::json!({ "content": said })), ["/tmp/a take.mp4", "/uploads/x.png", "/tmp/b.webm"]);
     }
 }

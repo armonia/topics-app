@@ -49,6 +49,8 @@ pub fn mime_type(path: &str) -> String {
         "svg" => "image/svg+xml",
         "mp4" => "video/mp4",
         "webm" => "video/webm",
+        "m4v" => "video/mp4",
+        "mov" => "video/quicktime",
         "mp3" => "audio/mpeg",
         "wav" => "audio/wav",
         "ogg" => "audio/ogg",
@@ -149,6 +151,7 @@ fn serve(host: &dyn Host, request: &Request) -> Answer {
                 Response::new(410, vec![("content-type", "application/json".into())], body.to_string())
             };
             gone.headers.push(("x-media-removed", at));
+            gone.headers.push(("access-control-expose-headers", "X-Media-Removed".into()));
             return Err(gone);
         }
         return Err(if html {
