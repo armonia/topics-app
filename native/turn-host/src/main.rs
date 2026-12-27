@@ -42,7 +42,6 @@ mod rm_proof;
 mod rm_shell;
 mod rm_stdin;
 mod rm_targets;
-mod rm_words;
 mod round;
 mod search;
 mod shell_compound;

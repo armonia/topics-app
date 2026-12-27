@@ -6,7 +6,7 @@ use crate::guards::Scope;
 use crate::js_path::{basename, exists, from_bash, in_windows_temp, inside, join, realpath, resolve, resolve_abs};
 use crate::moved_paths::{reached_through, Move, MAX_MOVES};
 use crate::rm_floor::{build_output_in_worktree, under_erasable_folder};
-use crate::rm_words::{home, parts_of};
+use crate::rm_guard::{home, parts_of};
 use crate::shell_lexer::{Part, Word};
 
 /// `realTarget`: the path rm acts on, symlinks of the parents followed (and the last one after a trailing `/`).

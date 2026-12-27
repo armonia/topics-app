@@ -22,7 +22,7 @@ pub(super) struct Hand<'a> {
     pub host: &'a dyn FlowHost,
 }
 
-const CLOSED_STAYS_CLOSED: &str = "La card resta chiusa: il ramo non è su main. Landa a mano dal branch, o riapri tu stesso la card se va rifatta."; // allow-italian: note on the card
+pub(super) const CLOSED_STAYS_CLOSED: &str = "La card resta chiusa: il ramo non è su main. Landa a mano dal branch, o riapri tu stesso la card se va rifatta."; // allow-italian: note on the card
 
 impl LandIntent for Hand<'_> {
     fn clear_land_intent(&self, task_id: &str) -> Result<(), String> {

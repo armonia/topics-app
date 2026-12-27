@@ -758,7 +758,11 @@ fn map_row(svc: &TaskService, r: &Row, b: &Batch) -> Result<Task> {
         waiting_on_count: b.waiting_on.get(&id).copied().unwrap_or(0),
         awaiting_answer: b.awaiting.contains(&id),
         wait_on_person: wait_on_person_of(svc, r, b, description.as_deref()),
-        queue_reason: queue_reason_of(svc, r, b),
+        // Work waiting for CI or for its delivery check has no agent by design.
+        queue_reason: queue_reason_of(svc, r, b).filter(|reason| {
+            let awaited = b.chain.as_ref().and_then(|c| c.waits.get(&id)).is_some_and(|w| w["kind"] == "time" || w["kind"] == "proposal");
+            !(awaited && reason["kind"] == "no_agent")
+        }),
         delivery_branch: text(r, "delivery_branch"),
         delivery_commit: text(r, "delivery_commit"),
         prior_commit: truthy_text(r, "prior_commit"),

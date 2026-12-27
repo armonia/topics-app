@@ -2,9 +2,8 @@
 //! moved and linked paths, the folders a command creates.
 
 use crate::moved_paths::{held_by_move, moves_of};
-use crate::rm_guard::{Reason, St};
+use crate::rm_guard::{literal_word, partial_word, Reason, St};
 use crate::rm_targets::absolute_target;
-use crate::rm_words::{literal_word, partial_word};
 use crate::shell_lexer::Word;
 
 /// What a command leaves behind or loses without rm: git's work, moved and linked paths, new folders.
