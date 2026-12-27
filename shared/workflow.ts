@@ -22,6 +22,7 @@
 
 import { askClassNeedsPerson, parseAskClass } from './ask-class';
 import { commentAuthorLabel } from './comment-author';
+import type { TriageModes } from './triage';
 import { LAND_ACTION_LABEL, PLAN_REVISE_LABEL, TASK_STATUSES, isThreadSpeech, normalizeActionLabel, parseQuestionBlock, questionAsksHuman, type TaskStatus } from './board';
 
 export interface WorkflowColumn {
@@ -137,7 +138,7 @@ export function parseCiPhase(v: unknown): CiPhaseMode | null {
 }
 
 /** One scope's row: `null`/absent = inherit (the global row, then the default). A boolean is the old form of the switch. */
-export interface WorkflowRulesRow { ciPhase?: CiPhaseMode | boolean | null; personPaths?: PersonPath[] | null; scheduledReviewMinutes?: number | null; reviewerModels?: ReviewerModels | null; reviewerCovers?: string[] | null }
+export interface WorkflowRulesRow { ciPhase?: CiPhaseMode | boolean | null; personPaths?: PersonPath[] | null; scheduledReviewMinutes?: number | null; reviewerModels?: ReviewerModels | null; reviewerCovers?: string[] | null; triage?: Partial<TriageModes> | null }
 
 /** The scheduled review is off unless a board turns it on; no interval shorter than 10 minutes, none longer than a day. */
 export const MIN_SCHEDULED_REVIEW_MINUTES = 10;

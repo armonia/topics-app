@@ -7,6 +7,7 @@ use std::sync::Arc;
 use serde_json::Value;
 use topics_server_core::{reconciler_mode, step_owners};
 
+use super::land::CLOSED_STAYS_CLOSED;
 use super::words::{closed_on_purpose, stayed_closed_line};
 use super::{filled, owned, text, Flow};
 use crate::api::same_commit;
@@ -159,8 +160,8 @@ impl Flow {
         Ok(true)
     }
 
-    /// `landConflict`: a land that hit a conflict. The card leaves `done` signed by
-    /// the machine, unless a person closed it.
+    /// `landConflict`: a land that hit a conflict. A closed card never reopens
+    /// because a merge failed, whoever closed it.
     pub(super) fn land_conflict(&self, project: &str, task: &str, to_merge: Option<&str>, seen: Seen<'_>) -> Result<(), String> {
         let files = seen.realign.map(|rc| rc.files.as_slice()).or(seen.pull_request).or(seen.merge).unwrap_or_default();
         let on = |files: &[String]| format!(" su {} file: {}", files.len(), named(files)); // allow-italian: note on the card
@@ -175,11 +176,13 @@ impl Flow {
             let shown = if files.is_empty() { "nessun file elencabile".to_owned() } else { named(files) }; // allow-italian: note on the card
             format!("Il ramo era indietro di {} commit su main e riportare main dentro il ramo ha fatto conflitto su {} file: {shown}. Non ho landato niente. ", rc.behind, files.len()) // allow-italian: note on the card
         });
-        // Read again after the merge: a person may have closed or reopened the card meanwhile.
+        // Read again after the merge: the card may have been closed or reopened meanwhile.
         let now = self.task(task, Some(project));
         let status = now.as_ref().and_then(|c| owned(c, "status"));
-        if let Some(kept) = now.as_ref().filter(|c| closed_on_purpose(c)).map(stayed_closed_line) {
+        if let Some(closed) = now.as_ref().filter(|_| status.as_deref() == Some("done")) {
             let first = behind.unwrap_or(conflict_line);
+            let kept = if closed_on_purpose(closed) { stayed_closed_line(closed) } else { CLOSED_STAYS_CLOSED.to_string() };
+            let _ = self.ports.host.stamp_landing(task, "unlanded");
             return self.note(task, None, &format!("{first}{kept}"));
         }
         let owner = self.conflict_owner(task)?;
@@ -188,18 +191,11 @@ impl Flow {
             return self.note(task, None, &format!("{conflict_line}Non ho portato niente su main: il conflitto tocca a una persona.")); // allow-italian: note on the card
         }
         // The step first: it cures a generated list itself, names the cards and counts the rounds.
-        // A merge can start from `done` too: a card the machine closed gets the same step.
         let step = self.conflict_step();
-        let plan = if matches!(status.as_deref(), Some("review" | "done")) { step.plan(task, files, true).unwrap_or_else(ConflictPlan::Wait) } else { ConflictPlan::Wait("the card is not in review".into()) };
+        let plan = if status.as_deref() == Some("review") { step.plan(task, files, true).unwrap_or_else(ConflictPlan::Wait) } else { ConflictPlan::Wait("the card is not in review".into()) };
         let back = match plan {
-            ConflictPlan::Refreshed | ConflictPlan::Exhausted => {
-                // Not merged: the card waits in review, to be landed again or taken by a person.
-                if status.as_deref() == Some("done") {
-                    let back = Retraction { task_id: task, project_id: project, status: "review", status_reason: Some("il land ha fatto conflitto con main") }; // allow-italian: history of the card
-                    self.ports.cards.retract(&back)?;
-                }
-                return Ok(());
-            }
+            // Not merged: the card waits in review, to be landed again or taken by a person.
+            ConflictPlan::Refreshed | ConflictPlan::Exhausted => return Ok(()),
             ConflictPlan::Send(back) => Some(back),
             ConflictPlan::Wait(why) => {
                 self.log(&format!("[conflict] {task}: {why}"));

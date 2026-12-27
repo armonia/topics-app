@@ -500,17 +500,11 @@ pub(crate) fn queue_cards(svc: &TaskService, ids: &[String]) -> Result<Vec<Value
 }
 
 pub(crate) fn list_blocked_by(svc: &TaskService, task_id: &str) -> Result<Vec<Task>> {
-    let found = rows(svc.db, "SELECT * FROM tasks WHERE blocked_by_task_id = ? AND archived = 0", &[&task_id])?;
+    let found = rows(svc.db, "SELECT * FROM tasks WHERE id IN (SELECT task_id FROM task_dependencies WHERE blocker_id = ?) AND archived = 0", &[&task_id])?;
     found.iter().map(|r| row_to_task(svc, r)).collect()
 }
 
 pub(crate) fn is_dispatch_blocked(svc: &TaskService, task_id: &str) -> Result<bool> {
-    let found = one(
-        svc.db,
-        "SELECT 1 AS b FROM tasks t WHERE t.id = ? AND t.blocked_by_task_id IS NOT NULL \
-         AND NOT EXISTS (SELECT 1 FROM tasks bk WHERE bk.id = t.blocked_by_task_id \
-         AND (bk.status = 'done' OR bk.archived = 1 OR (bk.status = 'review' AND bk.landing_state = 'landed')))",
-        &[&task_id],
-    )?;
-    Ok(found.is_some())
+    let sql = concat!("SELECT 1 AS b FROM tasks t WHERE t.id = ? AND NOT ", crate::service::deps::unblocked_sql!("t"));
+    Ok(one(svc.db, sql, &[&task_id])?.is_some())
 }
