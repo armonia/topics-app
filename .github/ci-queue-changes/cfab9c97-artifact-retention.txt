@@ -1,0 +1,15 @@
+# ci-artifact-retention (card cfab9c97): shorter artifact retention, and the shard copies of the screens are deleted once merged.
+merge_group: gates step Upload CI route-latency baseline changed
+merge_group: e2e step Upload countdown evidence changed
+merge_group: screens step Upload e2e-screens changed
+push: gates step Upload CI route-latency baseline changed
+push: e2e step Upload countdown evidence changed
+push: screens step Upload e2e-screens changed
+merge_group: screens step Upload e2e-screens runs differently
+merge_group: screens step upload runs differently
+push: screens step Upload e2e-screens runs differently
+push: screens step upload runs differently
+merge_group: ink-budget step Upload the recorded INP baseline changed
+merge_group: ink-budget step Upload the ink measurements changed
+push: ink-budget step Upload the recorded INP baseline changed
+push: ink-budget step Upload the ink measurements changed
