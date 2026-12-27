@@ -23,6 +23,7 @@ import { collectHealth, HEALTH_PROBLEM_TYPES, type HealthAgentInput, type Health
 import type { AppContext, RouteHandler } from "../types";
 import { currentWakeStatus } from "../services/power-schedule";
 import { createStaleCache } from "../lib/stale-cache";
+import { rustFrontHealth } from "../lib/rust-front";
 
 const BASE_SOUL = join(import.meta.dir, "..", "agents", "base", "SOUL.md");
 
@@ -59,6 +60,12 @@ export function jobsInput(db: AppContext["db"]): HealthInput["jobs"] {
   return jobs;
 }
 
+/** The front's reading, `null` with the switch off. */
+function rustFrontReading(db: AppContext["db"]) {
+  const row = db.query("SELECT value FROM ui_state WHERE key = 'settings'").get() as { value?: string } | null;
+  return rustFrontHealth(process.env, row?.value);
+}
+
 async function readHealth(db: AppContext["db"]) {
   const home = registryHome();
   const records = readAgents(home, expandTilde);
@@ -71,6 +78,7 @@ async function readHealth(db: AppContext["db"]) {
   const stores = await discoverStoresYielding(records, { claudeProjectsHome: claudeProjectsHome(), config: readMemoryStoresConfig(home) });
   const registry = registryHealthInput(home, readChannelTitles(channelsDbPath()));
   const tools = mcpFleetStatus().servers.map((s) => ({ name: s.name, ok: s.state === "ready" || s.state === "excluded", reason: s.reason }));
+  const front = rustFrontReading(db);
   const problems = collectHealth({
     agents,
     stores,
@@ -81,8 +89,11 @@ async function readHealth(db: AppContext["db"]) {
     tools,
     sharedRulesPresent: existsSync(join(home, "RULES.md")),
     consistency: readConsistency(db),
+    rustFrontDown: front?.state === "error",
   });
-  return { problems, count: problems.length, types: Object.keys(HEALTH_PROBLEM_TYPES) };
+  // With the switch off the front is not among the checks either.
+  const types = Object.keys(HEALTH_PROBLEM_TYPES).filter((type) => front !== null || type !== "rust-front-down");
+  return { problems, count: problems.length, types };
 }
 
 export const HEALTH_TTL_MS = 30_000;

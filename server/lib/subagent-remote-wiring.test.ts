@@ -3,10 +3,11 @@
  * that says why. Never a quiet child on this machine.
  *
  * @covers SUBAGENT-28
+ * @covers SUBAGENT-42
  */
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { closeDatabase, initDatabase } from "../db";
 import type { AppContext } from "../types";
@@ -18,17 +19,20 @@ function git(cwd: string, ...args: string[]): void {
   if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
 }
 
-let root = "";
-beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "subagent-remote-wiring-"));
-  initDatabase(resolve(import.meta.dir, "../.."), root);
-  mkdirSync(join(root, "repo"));
-  const repo = join(root, "repo");
+function makeRepo(repo: string): void {
+  mkdirSync(repo);
   git(repo, "init", "-q", "-b", "main");
   git(repo, "remote", "add", "origin", "git@github.com:acme/repo.git");
   writeFileSync(join(repo, "a.txt"), "base\n");
   git(repo, "add", ".");
   git(repo, "commit", "-q", "-m", "base");
+}
+
+let root = "";
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "subagent-remote-wiring-"));
+  initDatabase(resolve(import.meta.dir, "../.."), root);
+  makeRepo(join(root, "repo"));
 });
 afterEach(() => {
   try { closeDatabase(); } catch { /* best effort */ }
@@ -72,11 +76,20 @@ test("an explicit node wins over a bare mention of something of this machine", a
   }
 });
 
-test("isolation:\"worktree\" with machine \"node\" is refused, not started here", async () => {
+test("isolation:\"worktree\" with machine \"node\" starts there, with no checkout of this machine as its cwd", async () => {
+  git(join(root, "repo"), "update-ref", "refs/remotes/origin/main", "HEAD");
   const { trySpawnRemote, runs } = wiring();
   const result = await trySpawnRemote(attempt({ isolation: "worktree" }));
-  expect(result).toMatchObject({ ok: false, status: 400 });
-  expect((result as { reason: string }).reason).toContain("isolation");
+  expect(result).toMatchObject({ ok: true, cwd: null, machine: "PC" });
+  expect((result as { branch: string }).branch).toStartWith("topics-child-wt-");
+  expect(runs).toEqual(["pc"]);
+});
+
+test("an isolated child needs origin's default branch: without one the refusal says so", async () => {
+  const { trySpawnRemote, runs } = wiring();
+  const result = await trySpawnRemote(attempt({ isolation: "worktree" }));
+  expect(result).toMatchObject({ ok: false });
+  expect((result as { reason: string }).reason).toContain("default branch");
   expect(runs).toEqual([]);
 });
 
@@ -85,3 +98,39 @@ test("runtime \"claude-code\" with machine \"node\" is refused with its reason",
   const result = await trySpawnRemote(attempt({ runtime: "claude-code" }));
   expect((result as { reason: string }).reason).toContain("claude-code");
 });
+
+/** A spawn this machine cannot start now: whether it left for the node, and why it did not. */
+async function blockedSpawn(cwd: string, prompt: string) {
+  const { trySpawnRemote, runs } = wiring();
+  let stayed = "";
+  await trySpawnRemote(attempt({ cwd, prompt, machine: null, macBlocked: "too hot", onStayLocal: (why) => { stayed = why; } }));
+  return { runs, stayed };
+}
+
+test("a file of the parent's checkout cited by its absolute path keeps the child here", async () => {
+  const cwd = join(root, "repo");
+  const { runs, stayed } = await blockedSpawn(cwd, `Query ${cwd}/data/topics.db and report.`);
+  expect(runs).toEqual([]);
+  expect(stayed).not.toBe("");
+});
+
+test("a file of a checkout under the home folder cited as ~/… keeps the child here", async () => {
+  const home = mkdtempSync(join(homedir(), ".subagent-checkout-"));
+  try {
+    const cwd = join(home, "repo");
+    makeRepo(cwd);
+    const { runs, stayed } = await blockedSpawn(cwd, `Query ~${cwd.slice(homedir().length)}/data/topics.db and report.`);
+    expect(runs).toEqual([]);
+    expect(stayed).toContain("~/");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+for (const path of ["$HOME/notes/a.md", "${HOME}/notes/a.md", "/Volumes/Backup/a.md", "/private/var/folders/ab/T/a.log"]) {
+  test(`a mandate citing ${path} keeps the child here`, async () => {
+    const { runs, stayed } = await blockedSpawn(join(root, "repo"), `Read ${path} and report.`);
+    expect(runs).toEqual([]);
+    expect(stayed).toContain("a folder of this machine");
+  });
+}

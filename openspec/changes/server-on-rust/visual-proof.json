@@ -8,5 +8,15 @@
    "3440": "rust-front-3440.jpg"
   },
   "reference": "rust-front-1440.jpg"
+ },
+ {
+  "component": "client/src/components/System/SystemHealth.tsx",
+  "widths": {
+   "375": "rust-front-health-375.jpg",
+   "768": "rust-front-health-768.jpg",
+   "1440": "rust-front-health-1440.jpg",
+   "3440": "rust-front-health-3440.jpg"
+  },
+  "reference": "Health keeps its layout; the only change is where the row's Open button is wired from. The shots show the row of a Rust front that is not running, taken by tests/e2e/system-page.spec.ts (RUSTSRV-03) with /api/system/agents-health faked."
  }
 ]

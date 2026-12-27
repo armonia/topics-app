@@ -15,6 +15,8 @@ export async function sendInLine(o: {
   onQueued: () => void;
   /** A Stop reached the child while it waited. */
   stopped: () => boolean;
+  /** The task left for a paired node while it waited: resolves once that is settled. */
+  movedAway?: () => Promise<boolean>;
   isBusy: (sessionKey: string) => boolean;
   pollMs?: number;
   /** Sent again after a restart: a turn already open on the chat is waited out, queued or not. */
@@ -28,6 +30,7 @@ export async function sendInLine(o: {
       // The parent has paid this line: the turn that brings it the result does not queue again.
       sharedTurnCeiling()?.credit(o.parentSessionKey);
     })) {
+      if (await o.movedAway?.()) throw new Error("moved to a paired node while waiting for a place");
       if (o.stopped()) throw new Error("stopped while waiting for a place on the machine");
     }
     const resp = await o.send();
