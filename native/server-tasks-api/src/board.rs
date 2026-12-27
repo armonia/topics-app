@@ -276,6 +276,21 @@ fn create_card(call: &mut Call, board: &Board, project_id: &str) -> Routed {
         let fingerprint = json!(str_of(&body, "fingerprint"));
         let text = str_of(&body, "text").unwrap_or("");
         let description = json!(str_of(&body, "description"));
+        // A fault card goes where its cure is, one per fault.
+        let cure = if parent {
+            Value::Null
+        } else {
+            call.ports.place_cure_card(json!({
+                "projectId": effective, "text": text, "description": description, "cureRepo": str_of(&body, "cure_repo"),
+                "createdBy": created_by, "fingerprint": fingerprint, "allowDuplicate": get("allow_duplicate") == &json!(true),
+            }))?
+        };
+        if str_of(&cure, "kind") == Some("merged") {
+            crate::shared::announce_moved(call, &cure["task"], str_of(&cure, "movedFrom"))?;
+            return ok(spread(&cure["task"], json!({ "id": cure["answerId"], "merged": true })));
+        }
+        let effective = str_of(&cure, "projectId").map(String::from).unwrap_or(effective);
+        let cause = cure.get("fingerprint").filter(|f| !f.is_null()).cloned();
         // A step of a checklist is the agent's own plan, not a new card.
         let gate = if parent {
             json!({ "kind": "proceed" })
@@ -283,7 +298,8 @@ fn create_card(call: &mut Call, board: &Board, project_id: &str) -> Routed {
             let source = source()?;
             call.ports.gate_automation_card(json!({
                 "projectId": effective, "text": text, "description": description, "createdBy": created_by,
-                "fingerprint": fingerprint, "blocks": str_of(&body, "blocks"), "source": source, "kind": str_of(&body, "kind"),
+                "fingerprint": cause.as_ref().unwrap_or(&fingerprint), "noNearTitle": cure["pending"] == json!(true),
+                "blocks": str_of(&body, "blocks"), "source": source, "kind": str_of(&body, "kind"),
                 "rootsOnly": true, "allowDuplicate": get("allow_duplicate") == &json!(true),
             }))?
         };
@@ -310,7 +326,7 @@ fn create_card(call: &mut Call, board: &Board, project_id: &str) -> Routed {
         let channel_id = call.ports.known_topic_id(channel)?;
         let input = object([
             ("projectId", Some(json!(effective))),
-            ("fingerprint", Some(gated.unwrap_or_else(|| fingerprint.clone()))),
+            ("fingerprint", Some(cause.or(gated).unwrap_or_else(|| fingerprint.clone()))),
             ("text", body.get("text").cloned()),
             ("description", Some(get("description").clone())),
             ("priority", body.get("priority").filter(|v| v.is_number()).cloned()),
@@ -339,6 +355,9 @@ fn create_card(call: &mut Call, board: &Board, project_id: &str) -> Routed {
         ]);
         let task = call.ports.svc_create(input)?;
         let id = field(&task, "id");
+        if !cure.is_null() {
+            call.ports.record_fault_reporter(json!({ "taskId": id, "fingerprint": fingerprint }))?;
+        }
         if gate["kind"] == json!("proceed") && truthy(&gate["warning"]) {
             let note = json!({ "taskId": id, "author": "system", "kind": "service", "quiet": true, "projectId": effective, "content": gate["warning"] });
             if let Err(error) = call.comment(note) {
@@ -1198,6 +1217,10 @@ fn patch_card(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -
         }
     }
     call.tried(|call| {
+        // An automation may hold the id and board it got before its fault card was moved or folded.
+        let born_id = task_id;
+        let fault = if board.origin == "interface" { Value::Null } else { call.ports.fault_card_target(json!(task_id))? };
+        let (project_id, task_id) = (str_of(&fault, "projectId").unwrap_or(project_id), str_of(&fault, "taskId").unwrap_or(born_id));
         let prev = call.task(task_id, Some(project_id))?.unwrap_or(Value::Null);
         let prev_status = str_of(&prev, "status").map(String::from);
         let wanted = patch.get("status").cloned();
@@ -1233,11 +1256,48 @@ fn patch_card(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -
         if closing && truthy(&call.ports.hold_done_for_silent_ci(json!(project_id), json!(task_id))?) {
             patch.shift_remove("status");
         }
+        if !fault.is_null() {
+            let done = patch.get("status").is_some_and(|s| s == "done");
+            if done && truthy(&call.ports.hold_automated_close(json!({ "taskId": task_id, "projectId": project_id, "bornId": born_id }))?) {
+                patch.shift_remove("status");
+            }
+            // One runner's facts do not replace the card the others share: they are a comment on it.
+            if let Some(facts) = patch.get("description").filter(|d| truthy(d)).cloned() {
+                let described = str_of(&prev, "description").is_some_and(|d| !js_trim(d).is_empty());
+                if described && truthy(&call.ports.has_several_reporters(json!(task_id))?) {
+                    call.comment(json!({ "taskId": task_id, "author": "system", "kind": "service", "quiet": true, "once": true, "projectId": project_id, "content": facts }))?;
+                    patch.shift_remove("description");
+                }
+            }
+            if task_id != born_id {
+                patch.shift_remove("text");
+            }
+        }
+        // The description often arrives after the create: only now can a fault card find its cure.
+        let described = board.origin != "interface" && patch.get("description").is_some_and(truthy);
         let task = if patch.is_empty() {
             call.task(task_id, Some(project_id))?.ok_or_else(|| PortError::new("null is not an object"))?
         } else {
             call.ports.svc_update(json!({ "taskId": task_id, "actor": "human", "by": board.signer, "projectId": project_id, "origin": board.origin, "patch": patch }))?
         };
+        let settled = if described { call.ports.settle_cure_card(json!(task_id))? } else { Value::Null };
+        if !settled.is_null() {
+            let (home, absorbed) = (&settled["task"], &settled["absorbed"]);
+            let moved_from = str_of(&settled, "movedFrom");
+            let dispatching = call.has("dispatcher")?;
+            if !absorbed.is_null() {
+                if dispatching {
+                    call.ports.dispatcher_on_leave_todo(absorbed["id"].clone())?;
+                }
+                call.broadcast(json!({ "type": "task:deleted", "projectId": absorbed["projectId"], "taskId": absorbed["id"], "taskIds": [absorbed["id"]] }))?;
+            }
+            crate::shared::announce_moved(call, home, moved_from)?;
+            if dispatching && moved_from.is_some() && str_of(home, "status") == Some("todo") {
+                call.ports.dispatcher_on_enter_todo(home["projectId"].clone(), home["id"].clone())?;
+            }
+            // The caller keeps the id it has: that is what tells its recovery from the others'.
+            return ok(spread(home, json!({ "id": born_id, "merged": !absorbed.is_null() })));
+        }
         if prev_status.as_deref() != Some("done") && str_of(&task, "status") == Some("done") {
             crate::shared::stop_card_processes(call, task_id);
         }
@@ -1251,7 +1311,7 @@ fn patch_card(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -
         if prev_status.as_deref() != Some("done") && str_of(&task, "status") == Some("done") && truthy(&task["deliveryBranch"]) && !archived {
             call.ports.enqueue_land_on_done(json!(project_id), json!(task_id), task["deliveryBranch"].clone())?;
         }
-        ok(task)
+        ok(if fault.is_null() { task } else { spread(&task, json!({ "id": born_id })) })
     })
 }
 
@@ -1324,6 +1384,10 @@ fn start_anyway(call: &mut Call, board: &Board, project_ref: &str, task_ref: &st
         return unavailable();
     }
     call.tried(|call| {
+        // Starting a card the heat holds is a person's decision, never an agent's.
+        if truthy(&call.ports.dispatcher_heat_holds()?) && !truthy(&call.ports.is_person_by_interface(call.headers())?) {
+            return status(403, call.ports.person_only_body(json!("starting a card held for load"))?);
+        }
         let result = call.ports.dispatcher_start_anyway(json!(project_id), json!(task_id))?;
         if result.is_null() {
             return unavailable();
@@ -1378,6 +1442,9 @@ pub(crate) fn board_routes(call: &mut Call, path: &str) -> Routed {
             _ => Ok(None),
         };
     }
+    if let Some(answer) = crate::owners::owner_routes(call, path)? {
+        return answer;
+    }
     macro_rules! card_route {
         ($pattern:literal, $verb:expr, |$project:ident, $task:ident| $answer:expr) => {
             if let Some(p) = match_route(path, $pattern)?.filter(|_| $verb) {
@@ -1415,4 +1482,44 @@ pub(crate) fn board_routes(call: &mut Call, path: &str) -> Routed {
         _ => Ok(None),
     });
     Ok(None)
+}
+
+#[cfg(test)]
+mod heat_tests {
+    use std::sync::Arc;
+
+    use serde_json::{json, Value};
+    use topics_server_core::Db;
+
+    use super::*;
+    use crate::api::{Request, TasksApi};
+    use crate::ports::{Answer, Forward};
+
+    /// «Resume now» on a card: who asks, and whether the heat holds the queue.
+    fn started(person: bool, hot: bool) -> (u16, String) {
+        let call = move |port: &str, args: Vec<Value>| -> Answer {
+            Ok(match port {
+                "decode_memory_queue_ref" => args[0].clone(),
+                "svc_get" => json!({ "task": { "id": "c", "projectId": "p" } }),
+                "host_has" => json!(true),
+                "is_person_by_interface" => json!(person),
+                "dispatcher_heat_holds" => json!(hot),
+                "person_only_body" => json!({ "code": "person_only", "what": args[0] }),
+                "dispatcher_start_anyway" => json!({ "ok": true }),
+                _ => Value::Null,
+            })
+        };
+        let api = TasksApi::new(Arc::new(Forward { call, db: Db::new(None, []) }));
+        let request = Request { method: "POST".into(), ..Request::default() };
+        let reply = board_routes(&mut Call::new(&api, &request), "/api/boards/p/tasks/c/start-anyway").unwrap().unwrap();
+        (reply.status, String::from_utf8(reply.body).unwrap())
+    }
+
+    /// @covers TURN-CEILING-05
+    #[test]
+    fn a_card_held_for_load_is_started_by_a_person_only() {
+        let (status, body) = started(false, true);
+        assert!(status == 403 && body.contains("starting a card held for load"), "{status} {body}");
+        assert_eq!((started(true, true).0, started(false, false).0), (202, 202));
+    }
 }

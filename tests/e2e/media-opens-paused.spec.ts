@@ -129,5 +129,5 @@ async function openBoard(page: Page): Promise<void> {
   await projectRow(page, /e2e-media-paused/).click({ timeout: 20_000 });
   await expect(page.getByTestId("project-window")).toBeVisible({ timeout: 20_000 });
   if (await page.locator('[data-testid^="kanban-column-"]').first().isVisible().catch(() => false)) return;
-  await (await openAddMenuItem(page, "pane-add-menu-kanban")).click();
+  await (await openAddMenuItem(page)).click();
 }

@@ -397,6 +397,10 @@ pub struct Archived {
 
 pub fn archive_card(store: &str, file: &str) -> Result<Archived, String> {
     let path = safe_card_path(store, file)?;
+    // A card that is not there would still create and rewrite ARCHIVE.md.
+    if !path.exists() {
+        return Err("unknown card".into());
+    }
     let content = read_safe(&path);
     let archive_path = Path::new(store).join(ARCHIVE_FILE);
     let existing = read_safe(&archive_path);

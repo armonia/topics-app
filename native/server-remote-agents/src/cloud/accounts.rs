@@ -23,6 +23,9 @@ pub fn switcher_accounts_dir(home: &Path) -> PathBuf {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct SwitcherAccount {
+    /// The plan tier of its login (`rateLimitTier`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tier: Option<String>,
     pub name: String,
     pub label: Option<String>,
     pub priority: f64,
@@ -53,6 +56,13 @@ pub(crate) fn json_names(dir: &Path) -> Option<Vec<String>> {
 
 pub(crate) fn read_text(path: &Path) -> Result<String, std::io::Error> {
     std::fs::read(path).map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// `rateLimitTier` of a login, which sizes its week in the pace.
+fn tier_of(login: Option<&str>) -> Option<String> {
+    let login: Value = serde_json::from_str(login?).ok()?;
+    let credentials = login.get("claudeAiOauth").unwrap_or(&login);
+    credentials.get("rateLimitTier").and_then(Value::as_str).map(js::trim).filter(|t| !t.is_empty()).map(str::to_string)
 }
 
 /// The accounts of the switcher's folder.
@@ -93,6 +103,7 @@ impl SwitcherAccounts {
             .into_iter()
             .filter(|name| read(name, "json").and_then(|t| serde_json::from_str::<Value>(&t).ok()).is_some_and(|login| can_open_sessions(scopes(&login))))
             .map(|name| SwitcherAccount {
+                tier: tier_of(read(&name, "json").as_deref()),
                 label: read(&name, "label"),
                 priority: js::number(&read(&name, "priority").unwrap_or_default()).unwrap_or(0.0),
                 billing: self.payment_blocked(&name),
@@ -146,6 +157,8 @@ impl AccountBlock {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CloudAccountRow {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tier: Option<String>,
     pub account: String,
     pub label: Option<String>,
     pub priority: f64,
@@ -281,6 +294,7 @@ impl AccountRotation for CloudAccountRotation {
                     account: a.name,
                     label: a.label,
                     priority: a.priority,
+                    tier: a.tier,
                     five_hour: q.five_hour,
                     seven_day: q.seven_day,
                     week_resets_at_ms,

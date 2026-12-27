@@ -12,7 +12,7 @@ use axum::response::Response;
 use axum::routing::{any, get, post};
 use axum::Router;
 use serde_json::Value;
-use topics_server_chat_api::sessions::{chat_move, commands, edit, fork, history, orchestrator, read_json, session_control};
+use topics_server_chat_api::sessions::{chat_move, commands, edit, fork, history, history_prompts, orchestrator, read_json, session_control};
 use topics_server_core::{Ctx, Reply};
 
 use super::topics::host::Host;
@@ -37,6 +37,7 @@ pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
     }
     for path in [
         "/api/history-find",
+        "/api/history-prompts",
         "/api/sessions/{sessionKey}/switch-topic",
         "/api/sessions/{sessionKey}/new-topic",
         "/api/sessions/{sessionKey}/create-project",
@@ -81,6 +82,7 @@ async fn answer(app: Arc<App>, ctx: Ctx, req: AxumRequest) -> Response {
             };
             history()
                 .or_else(|| history::history_find(&ports, method, path, &json))
+                .or_else(|| history_prompts::history_prompts(&ports, &host.open_reader()?, method, path, &json))
                 .or_else(|| orchestrator::ensure(&ports, method, path, &head.headers))
                 .or_else(|| session_control::session_control(&ports, method, path, &body))
                 .or_else(|| commands::commands(&ports, method, path, &query, &body))

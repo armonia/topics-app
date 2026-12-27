@@ -174,8 +174,11 @@ impl Freezer {
     pub(crate) fn agent_commands(&self) -> Vec<FreezableRun> {
         self.with(|freezer, world| {
             let commands = freezer.freezable_commands(world);
+            // What the heat ladder holds stopped is not offered: another brake's thaw would resume it.
+            let held = crate::wire::metering::heat::service(world.app).map(|heat| heat.paused_ids()).unwrap_or_default();
             commands
                 .into_iter()
+                .filter(|c| !held.contains(&format!("cmd:{}", c.root.pid)))
                 .map(|c| {
                     let native = (c.root.kind == ToolRootKind::Native).then(|| world.native(c.root.pid)).flatten();
                     freezable_run(&c.root, c.started_at, native)
@@ -183,6 +186,11 @@ impl Freezer {
                 .collect()
         })
         .unwrap_or_default()
+    }
+
+    /// The same screen for a tree that is not one of the commands (a detached job).
+    pub(crate) fn stoppable(&self, pid: i64) -> bool {
+        self.with(|freezer, world| freezer.stoppable(world, pid)).unwrap_or(false)
     }
 
     /// One beat of the memory freezer. It acts only after the check brake had

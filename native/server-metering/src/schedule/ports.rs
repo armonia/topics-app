@@ -67,6 +67,14 @@ pub trait ChatRuntime: Send + Sync {
     }
     /// A new chat without an initial message; returns its session key.
     fn create_chat(&self, name: &str, project_id: Option<&str>, agent_id: Option<&str>) -> Result<String, String>;
+    /// May the chat do more on its own than the judgement its job starts under?
+    fn too_loose(&self, _db: &Connection, _job_id: &str, _session_key: &str) -> bool {
+        false
+    }
+    /// Holds the new chat of a job to that judgement (`agentChatPin`).
+    fn pin_chat(&self, _db: &Connection, _job_id: &str, _session_key: &str) -> Result<(), String> {
+        Ok(())
+    }
     fn archive_chat(&self, session_key: &str);
     /// `sessionHasOpenQuestion` of `server/lib/ripresa-boot.ts`.
     fn has_open_question(&self, db: &Connection, session_key: &str) -> bool;
@@ -164,12 +172,21 @@ pub struct CronCliError {
 pub trait ScheduleRouteHost: Send + Sync {
     /// `isVerifiedPerson(req, db)`.
     fn verified_person(&self) -> bool;
+    /// From the app and not the person yet (`isPersonByInterface`): refused, so
+    /// the app signs and sends it again.
+    fn needs_key(&self) -> bool {
+        false
+    }
     /// `resolveRequestSigner(req, db).author`; `None` when the transport cannot tell.
     fn author(&self) -> Option<String> {
         None
     }
     /// `personOnlyBody(what)` of `server/lib/person-signature.ts`.
     fn person_only_body(&self, what: &str) -> Value;
+    /// `carriesPersonSignature(req)`: the request came signed, valid or not.
+    fn carries_signature(&self) -> bool {
+        false
+    }
     /// Every model id the providers list; empty means nothing can be checked.
     fn known_models(&self) -> Vec<String> {
         Vec::new()

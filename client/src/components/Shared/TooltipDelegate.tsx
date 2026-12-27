@@ -1,280 +1,366 @@
 /**
- * IL TOOLTIP NATIVO NON COMPARE PIU', DA NESSUNA PARTE.
+ * THE HINTS OF THE WHOLE APP, drawn in one place.
  *
- * IL PROBLEMA. `Tooltip.tsx` esiste da tempo, con la motivazione giusta scritta
- * in cima: il tooltip del sistema arriva dopo un ritardo che non si puo'
- * regolare (su macOS oltre un secondo), non conosce i colori dell'app, e non
- * tiene piu' di una riga. Ma era usato UNA volta sola, contro **422** `title=`
- * nativi sparsi nel client. Segnalato: «dovremmo far uscire in tutta quanta
- * l'app solo il tooltip di design e non nativo del browser, in modo tale che
- * esca anche piu' velocemente».
+ * Every `title=` in the client comes through here, so the rules live here and
+ * not in the hundreds of places that write one:
+ *  - a hint shows only when it says something that is not already on screen;
+ *  - a line that is cut slides to its end instead, and the hint waits for it:
+ *    two things never move at once;
+ *  - the first hint waits, the neighbours of a hint on screen do not;
+ *  - it stands right beside its element, never on it, on the side that hides
+ *    the least (`lib/tipPlacement.ts`), and never takes the mouse;
+ *  - a press, a key, a scroll, a drag or a menu sends it away until the pointer
+ *    leaves.
  *
- * PERCHE' NON 422 SOSTITUZIONI A MANO. Sarebbero 422 occasioni di sbagliare in
- * file che nessun test copre a quel livello, e ogni `title=` nuovo scritto
- * domani ricomincerebbe da capo. Peggio: `title` non e' solo estetica, e'
- * accessibilita' — molti lettori di schermo lo annunciano, e toglierlo
- * dall'attributo per metterlo in un div significherebbe perderlo.
+ * THE NATIVE TOOLTIP. While the pointer is on an element its `title` moves to
+ * `data-tip`, so the system has nothing to show, and it goes back on the way
+ * out: many screen readers read it. React writes the prop again at any render
+ * (the status bar does it at every frame), so an observer keeps it off. That
+ * observer must not set React state: the render it causes writes `title` again
+ * and the two chase each other.
  *
- * COME FUNZIONA. Un delegato solo, montato una volta:
- *  1. ascolta `mouseover` sul documento (in cattura, cosi' vede tutto);
- *  2. trovato un elemento con `title`, ne SPOSTA il valore su `data-tip` —
- *     l'attributo sparisce, quindi il nativo non parte;
- *  3. dopo il ritardo dell'app, disegna il tooltip vero;
- *  4. all'uscita, `title` viene RIMESSO. Non e' un dettaglio: e' cio' che
- *     tiene l'attributo dove i lettori di schermo lo cercano.
- *
- * REACT LO RIMETTE, E VA TOLTO DI NUOVO. Trovato provando: togliere `title`
- * una volta sola non basta. Un componente che si ri-renderizza mentre il mouse
- * e' fermo sopra — la barra di stato lo fa a ogni fotogramma per via del
- * contatore di fps, e l'hover stesso ne innesca uno — riscrive la prop `title`
- * sul DOM, e il tooltip del sistema riparte a nostra insaputa: se ne
- * vedrebbero DUE.
- *
- * DUE DIFESE, perche' una sola lascia una finestra aperta:
- *  · un `MutationObserver` sull'elemento sospeso, che lo toglie appena
- *    ricompare. Reagisce in un microtask, quindi copre il caso normale;
- *  · `[data-tip] { pointer-events: … }` non basterebbe, e nemmeno un attributo:
- *    il tooltip nativo lo decide il browser sull'attributo `title` presente in
- *    quell'istante. Fra la riscrittura di React e il giro dell'osservatore
- *    esiste un intervallo — misurato: il test lo becca — e in quell'intervallo
- *    il puntatore e' gia' fermo li'. Per questo il valore viene tenuto anche
- *    su `data-tip` e l'osservatore e' registrato PRIMA di qualunque altra
- *    cosa: la finestra si riduce a un microtask, e il nativo (che parte dopo
- *    ~1s di quiete) non fa in tempo.
- *
- * COSA NON TOCCA. Gli `<iframe>` e gli elementi dentro una webview non sono
- * raggiungibili da qui, e i `title` su `<option>` non hanno un rettangolo da
- * ancorare: entrambi restano nativi, ed e' giusto — meglio il tooltip di
- * sistema che nessun tooltip.
+ * NOT TOUCHED. `<iframe>` content and `<option>` have no box to anchor to: a
+ * native tooltip there is better than none.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Z_NOTICE } from '../../lib/popoverStyles';
 import { createPortal } from 'react-dom';
 import { useExitGhost } from '../../lib/exitGhost';
 import { toFixed } from '../../lib/fixedFrame';
+import { addsNothing, borrowedHint, canScroll, cutLineAt, ROW } from '../../lib/hoverText';
 import { lastPointerWasTouch, watchPointerType } from '../../lib/lastPointer';
+import { prefersReducedMotion } from '../../lib/reducedMotion';
+import { startTextScroll } from '../../lib/textScroll';
+import { coverCost, lineBox, placeTip, type Spot } from '../../lib/tipPlacement';
 
-/** Uguale a `Tooltip.tsx`: due superfici che compaiono con tempi diversi si
- *  leggono come due componenti diversi. */
-const APERTURA_MS = 350;
-const CHIUSURA_MS = 120;
-const STACCO = 6;
-const MARGINE_FINESTRA = 8;
+/** A pointer resting this long on a cut line starts it. */
+const SCROLL_AFTER_MS = 500;
+/** The first hint: later than any crossing of a toolbar. */
+const OPEN_AFTER_MS = 600;
+/** For this long after a hint closes, the next one is immediate, like in the native bars. */
+const WARM_MS = 400;
+/** A pointer that slips off for a moment keeps the hint. */
+const CLOSE_AFTER_MS = 120;
+/** A hand that trembles is a hand at rest. */
+const REST_PX = 4;
 
-/** Dove il nativo resta l'unica scelta sensata. */
-function fuoriPortata(el: Element): boolean {
+const NAVIGATION_KEYS = new Set(['Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End']);
+
+/** Where the native tooltip stays the only sensible choice. */
+function outOfReach(el: Element): boolean {
   const tag = el.tagName;
   return tag === 'IFRAME' || tag === 'OPTION' || tag === 'OPTGROUP';
 }
 
 /**
- * THE HOLE THE DELEGATE HAD: A DISABLED CONTROL.
- *
- * A disabled form control does not dispatch mouse events at all, so the
- * `mouseover` that reaches this delegate has the CONTAINER as its target and
- * `closest('[title]')` walks upwards, past the button the pointer is actually
- * on. The attribute therefore stayed in place and the native tooltip was the
- * only one shown: 30 call sites in `client/src` put a `title` on a control that
- * is disabled some of the time, and they are the ones where the tooltip matters
- * most, because it is the sentence explaining why the button is off.
- *
- * The hit test is only run when no `[title]` ancestor was found, which is what
- * being over a disabled control looks like, so a normal hover never pays for it.
+ * A disabled form control dispatches no mouse events: the `mouseover` arrives
+ * with its CONTAINER as target, and walking up from there misses the button the
+ * pointer is on. Those are the hints that matter most, they say why the button
+ * is off. The hit test runs only when no title was found on the way up.
  */
-function disabledTitleUnder(e: Event): Element | null {
-  const m = e as MouseEvent;
-  if (typeof m.clientX !== 'number' || typeof m.clientY !== 'number') return null;
-  const hit = document.elementFromPoint(m.clientX, m.clientY);
+function disabledTitleUnder(e: MouseEvent): Element | null {
+  const hit = document.elementFromPoint(e.clientX, e.clientY);
   if (!hit || hit === e.target) return null;
   const el = hit.closest('[title]');
-  if (!el || fuoriPortata(el)) return null;
-  // Only the disabled case: anything else here would mean the pointer is over a
-  // node the event system can reach, and that path already works.
-  return el.matches(':disabled') ? el : null;
+  return el && !outOfReach(el) && el.matches(':disabled') ? el : null;
 }
 
-interface Stato {
-  testo: string;
-  rect: DOMRect;
+/** An element whose own menu is open: a hint would sit on the menu. */
+const menuIsOpen = (el: Element) => el.matches('[aria-haspopup][aria-expanded="true"]');
+
+/** The one thing the pointer, or the keyboard focus, is resting on. */
+interface Rest {
+  titled: Element | null;
+  /** The row around the target, or the target itself: leaving it ends the rest. */
+  region: Element;
+  target: Element;
+  x: number;
+  y: number;
+  /** Reached with the keyboard: the mouse, wherever it lies, has no say. */
+  focused: boolean;
+  /** Sent away by a gesture: nothing shows until the pointer leaves. */
+  muted: boolean;
+}
+
+interface Shown { text: string; anchor: Element; x: number; y: number }
+
+/** Takes `title` off for as long as the pointer is there. Returns how to give it back. */
+function holdTitle(el: Element, onMenu: () => void): () => void {
+  let text = el.getAttribute('title') ?? '';
+  // Without `title` an icon button has no name left for a screen reader.
+  const named = el.matches('[aria-label], [aria-labelledby]') || !!el.querySelector('[alt], [aria-label]') || !!el.textContent?.trim();
+  const spare = named ? 'aria-description' : 'aria-label';
+  const lends = !el.hasAttribute(spare) && !el.hasAttribute('aria-describedby');
+  const take = () => {
+    text = el.getAttribute('title') || text;
+    el.setAttribute('data-tip', text);
+    if (lends) el.setAttribute(spare, text);
+    el.removeAttribute('title');
+  };
+  take();
+  const observer = new MutationObserver(() => {
+    if (el.getAttribute('title')) take();
+    if (menuIsOpen(el)) onMenu();
+  });
+  observer.observe(el, { attributes: true, attributeFilter: ['title', 'aria-expanded'] });
+  return () => {
+    observer.disconnect();
+    if (!el.getAttribute('title')) el.setAttribute('title', text);
+    el.removeAttribute('data-tip');
+    if (lends) el.removeAttribute(spare);
+  };
 }
 
 export function TooltipDelegate() {
-  const [stato, setStato] = useState<Stato | null>(null);
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const [shown, setShown] = useState<Shown | null>(null);
+  const [pos, setPos] = useState<Spot | null>(null);
   const tipRef = useRef<HTMLDivElement | null>(null);
   // It settles in on the shared `popover-enter` and fades out as an inert copy
   // (lib/exitGhost), like every floating surface, instead of popping.
-  useExitGhost(tipRef, stato !== null);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /** L'elemento a cui abbiamo tolto il `title`, per poterglielo rimettere. */
-  const sospeso = useRef<{ el: Element; testo: string } | null>(null);
-  /** Sorveglia l'elemento sospeso: React puo' riscrivere `title` a ogni render. */
-  const osservatore = useRef<MutationObserver | null>(null);
+  useExitGhost(tipRef, shown !== null);
 
   useEffect(() => {
-    const stop = () => { if (timer.current) { clearTimeout(timer.current); timer.current = null; } };
+    let rest: Rest | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let giveBack: (() => void) | null = null;
+    let scrollBack: (() => void) | null = null;
+    let visible = false;
+    let warmUntil = 0;
+    let keyboard = false;
 
-    /** Rimette il `title` dove stava. Va chiamato SEMPRE prima di cambiare
-     *  bersaglio: un elemento lasciato senza title perde l'accessibilita'. */
-    const restituisci = () => {
-      const s = sospeso.current;
-      if (!s) return;
-      // Solo se nel frattempo nessuno ne ha scritto un altro: un re-render puo'
-      // aver rimesso la prop, e sovrascriverla con la nostra copia vecchia
-      // farebbe vedere il testo di prima.
-      osservatore.current?.disconnect();
-      osservatore.current = null;
-      if (!s.el.getAttribute('title')) s.el.setAttribute('title', s.testo);
-      s.el.removeAttribute('data-tip');
-      sospeso.current = null;
+    /** The line on its way to the end, or there. */
+    let sliding: HTMLElement | null = null;
+    /** Where the region was when something started to show on it. */
+    let stood = { left: 0, top: 0 };
+
+    const hint = (el: Element | null) => el?.getAttribute('data-tip') ?? el?.getAttribute('title') ?? '';
+
+    const hide = () => {
+      clearTimeout(timer);
+      scrollBack?.();
+      scrollBack = null;
+      sliding = null;
+      if (visible) setShown(null);
+      visible = false;
+    };
+
+    const returnTitle = () => { giveBack?.(); giveBack = null; };
+
+    const release = () => {
+      if (visible) warmUntil = performance.now() + WARM_MS;
+      hide();
+      returnTitle();
+      document.removeEventListener('pointermove', onMove, true);
+      rest = null;
+    };
+
+    const dismiss = () => {
+      if (!rest) return;
+      hide();
+      returnTitle();
+      warmUntil = 0;
+      rest.muted = true;
+      // Back on the element, the title would wake the native tooltip at the
+      // next movement: `onMove` takes it off again.
+      document.addEventListener('pointermove', onMove, true);
+    };
+
+    const take = () => {
+      if (rest?.titled?.hasAttribute('title') && !giveBack) giveBack = holdTitle(rest.titled, dismiss);
+    };
+
+    const show = (at: Rest, line: HTMLElement | null, read: boolean) => {
+      document.removeEventListener('pointermove', onMove, true);
+      const written = hint(at.titled).trim();
+      const useful = !!written && !!at.titled && !menuIsOpen(at.titled) && !addsNothing(written, at.titled, read ? line : null);
+      const text = useful ? written : read ? '' : borrowedHint(line, at.target);
+      const anchor = useful ? at.titled : line;
+      if (!text || !anchor || !anchor.isConnected) return;
+      visible = true;
+      stood = at.region.getBoundingClientRect();
+      setPos(null);
+      setShown({ text, anchor, x: at.x, y: at.y });
+    };
+
+    /** The cut line that answers here, unless the pointer is on a smaller thing with a hint of its own. */
+    const lineFor = (at: Pick<Rest, 'titled' | 'target' | 'y'>) => {
+      const line = cutLineAt(at.target, at.y);
+      return line && at.titled && !at.titled.contains(line) && !line.contains(at.titled) ? null : line;
+    };
+
+    const arm = (at: Rest) => {
+      clearTimeout(timer);
+      const warm = performance.now() < warmUntil;
+      const slides = (line: HTMLElement | null): line is HTMLElement => !!line && !prefersReducedMotion() && canScroll(line);
+      if (warm) {
+        const line = lineFor(at);
+        if (!slides(line)) { show(at, line, false); return; }
+      }
+      document.addEventListener('pointermove', onMove, true);
+      timer = setTimeout(() => {
+        const line = lineFor(at);
+        if (slides(line)) {
+          document.removeEventListener('pointermove', onMove, true);
+          sliding = line;
+          stood = at.region.getBoundingClientRect();
+          scrollBack = startTextScroll(line, () => { if (rest === at && !at.muted) show(at, line, true); });
+        } else {
+          timer = setTimeout(() => show(at, line, false), OPEN_AFTER_MS - SCROLL_AFTER_MS);
+        }
+      }, SCROLL_AFTER_MS);
+    };
+
+    /** Listening only while a hint is due (to wait for the hand to stop) or sent away. */
+    function onMove(e: PointerEvent) {
+      if (!rest || rest.focused) return;
+      if (rest.muted) { if (rest.region.contains(e.target as Node)) take(); return; }
+      if (Math.hypot(e.clientX - rest.x, e.clientY - rest.y) < REST_PX) return;
+      rest.x = e.clientX;
+      rest.y = e.clientY;
+      arm(rest);
+    }
+
+    const settleOn = (next: Rest) => {
+      release();
+      rest = next;
     };
 
     watchPointerType();
-    const onOver = (e: Event) => {
+    const onOver = (e: MouseEvent) => {
       const t = e.target;
-      if (!(t instanceof Element)) return;
-      // A finger has no hover: this `mouseover` is the compatibility event a
-      // tap leaves behind, and on iOS it sticks, so the tooltip stayed open
-      // over the next screen (measured on the phone search sheet, 14/11).
-      if (lastPointerWasTouch()) return;
-      const el = t.closest('[title]') ?? disabledTitleUnder(e);
-      if (!el || fuoriPortata(el)) {
-        if (sospeso.current && !sospeso.current.el.contains(t)) { stop(); restituisci(); setStato(null); }
+      // A finger has no hover: this `mouseover` is what a tap leaves behind,
+      // and on iOS it sticks (measured on the phone search sheet, 14/11).
+      if (!(t instanceof Element) || lastPointerWasTouch()) return;
+      // The DS writes `data-tip` itself, on controls that show only an icon.
+      let titled = t.closest('[title], [data-tip]') ?? disabledTitleUnder(e);
+      if (titled && outOfReach(titled)) titled = null;
+      const row = t.closest(ROW);
+      const region = titled?.contains(row) ? titled : row ?? titled ?? t;
+      const next: Rest = { titled, region, target: t, x: e.clientX, y: e.clientY, focused: false, muted: false };
+      const same = rest && !rest.focused && rest.region === region ? rest : null;
+      if (same?.muted) {
+        if (same.titled !== titled) settleOn({ ...next, muted: true });
+        take();
         return;
       }
-      if (sospeso.current?.el === el) return; // gia' nostro
-      const testo = el.getAttribute('title') ?? '';
-      if (!testo.trim()) return;
-
-      restituisci();
-      // IL NATIVO MUORE QUI: senza l'attributo, il sistema non ha niente da
-      // mostrare. Il testo resta su `data-tip` finche' non glielo rimettiamo.
-      el.removeAttribute('title');
-      el.setAttribute('data-tip', testo);
-      sospeso.current = { el, testo };
-
-      // E RESTA TOLTO finche' il mouse e' qui. Senza, il primo re-render del
-      // componente rimette la prop e il tooltip di sistema riparte: se ne
-      // vedrebbero due, il nostro e quello del sistema sopra.
-      /* E RESTA TOLTO finche' il mouse e' qui.
-       *
-       * NON AGGIORNA PIU' LO STATO DI REACT, ed e' la correzione di un ciclo
-       * che si inseguiva: `setStato` dentro l'osservatore fa ri-renderizzare
-       * il componente sotto, che riscrive `title`, che risveglia
-       * l'osservatore, che chiama di nuovo `setStato`... Con una barra che si
-       * ridisegna a ogni fotogramma il giro non si chiudeva mai, e l'attributo
-       * risultava presente in una lettura su tre — misurato: il test era rosso
-       * a giri alterni.
-       *
-       * Il testo mostrato resta quello dell'apertura. E' la scelta giusta
-       * anche a prescindere: un tooltip che si riscrive sotto gli occhi mentre
-       * lo si legge e' peggio di uno fermo di mezzo secondo. */
-      osservatore.current?.disconnect();
-      osservatore.current = new MutationObserver(() => {
-        const t2 = el.getAttribute('title');
-        if (!t2) return;
-        // Il valore aggiornato si conserva per quando lo si dovra' rimettere:
-        // rimettere quello vecchio cancellerebbe una modifica del componente.
-        if (sospeso.current) sospeso.current.testo = t2;
-        el.setAttribute('data-tip', t2);
-        el.removeAttribute('title');
-      });
-      osservatore.current.observe(el, { attributes: true, attributeFilter: ['title'] });
-
-      stop();
-      timer.current = setTimeout(() => {
-        setPos(null);
-        setStato({ testo, rect: el.getBoundingClientRect() });
-      }, APERTURA_MS);
+      if (same && sliding && lineFor(next) === sliding) {
+        // From the letters to the rest of their row: the same line goes on.
+        clearTimeout(timer);
+        if (same.titled !== titled) { returnTitle(); Object.assign(same, next); take(); }
+        return;
+      }
+      if (same && same.titled === titled) {
+        // Back within the grace period, or on another child of the same row.
+        if (visible) { clearTimeout(timer); return; }
+        // A node redrawn under a still pointer enters again: the wait goes on.
+        const moved = Math.hypot(next.x - same.x, next.y - same.y) >= REST_PX;
+        same.target = t;
+        if (moved) { Object.assign(same, next); arm(same); }
+        return;
+      }
+      settleOn(next);
+      take();
+      // With a button held down the pointer is dragging something.
+      if (e.buttons === 0) arm(next);
     };
 
-    const onOut = (e: Event) => {
+    const onOut = (e: MouseEvent) => {
       const t = e.target;
-      if (!(t instanceof Element)) return;
-      const held = sospeso.current?.el;
-      // `held.contains(t)` is the normal way out: the pointer leaves the element
-      // that owns the tooltip, or one of its children. The second half is the
-      // DISABLED case: that control dispatches nothing, so the only `mouseout`
-      // that ever reports the pointer leaving it is the one fired by an
-      // ANCESTOR being left. Without it the tooltip of a disabled button stayed
-      // on screen until the next click.
-      if (!held || !(held.contains(t) || t.contains(held))) return;
-      stop();
-      timer.current = setTimeout(() => { restituisci(); setStato(null); }, CHIUSURA_MS);
+      if (!rest || rest.focused || !(t instanceof Element)) return;
+      if (e.relatedTarget instanceof Node && rest.region.contains(e.relatedTarget)) return;
+      // The second half is the disabled control: leaving it is only ever
+      // reported by an ancestor being left.
+      if (!rest.region.contains(t) && !t.contains(rest.region)) return;
+      clearTimeout(timer);
+      if (!visible && !scrollBack) release();
+      else timer = setTimeout(release, CLOSE_AFTER_MS);
     };
 
-    // UN CLICK CHIUDE SUBITO. Chi preme un bottone ha finito di leggere, e un
-    // tooltip che sopravvive al click resta appeso sopra la cosa successiva.
-    const onDown = () => { stop(); restituisci(); setStato(null); };
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onDown(); };
-    /* Scorrendo, il rettangolo salvato non vale piu': meglio chiudere che
-     * disegnare un tooltip ancorato a dove l'elemento NON e' piu'.
-     *
-     * Guarda `sospeso.current` e non lo stato di React: leggere `stato` qui
-     * dentro obbligherebbe a metterlo fra le dipendenze dell'effetto, e
-     * l'effetto si smonterebbe e rimonterebbe a OGNI apertura — cioe' i
-     * listener del documento staccati e riattaccati di continuo. Il ref porta
-     * lo stesso fatto senza far ripartire niente. */
-    const onScroll = () => { if (sospeso.current) onDown(); };
+    const onKey = (e: KeyboardEvent) => {
+      keyboard = NAVIGATION_KEYS.has(e.key);
+      dismiss();
+    };
+    const onPress = () => { keyboard = false; dismiss(); };
 
-    document.addEventListener('mouseover', onOver, true);
-    document.addEventListener('mouseout', onOut, true);
-    document.addEventListener('pointerdown', onDown, true);
-    window.addEventListener('keydown', onKey);
-    window.addEventListener('scroll', onScroll, true);
+    // The keyboard path leaves `title` alone: no native tooltip comes with the
+    // focus, and this is the moment the screen reader reads it.
+    const onFocusIn = (e: FocusEvent) => {
+      const el = e.target;
+      if (!keyboard || !(el instanceof HTMLElement) || !el.matches(':focus-visible')) return;
+      if (el.matches('input, textarea, [contenteditable="true"]')) return;
+      const box = el.getBoundingClientRect();
+      const next: Rest = {
+        titled: el.matches('[title], [data-tip]') ? el : null,
+        region: el,
+        target: el,
+        x: (box.left + box.right) / 2,
+        y: (box.top + box.bottom) / 2,
+        focused: true,
+        muted: false,
+      };
+      settleOn(next);
+      arm(next);
+    };
+    const onFocusOut = (e: FocusEvent) => { if (rest && rest.region === e.target) release(); };
+
+    // Only a scroll that carries the element away: not a chat streaming next to
+    // it, nor a list that opens and scrolls by nothing. Before anything shows it
+    // only starts the wait again: a Tab scrolls its control into view.
+    const onScroll = (e: Event) => {
+      if (!rest || rest.muted || !(e.target instanceof Node) || !e.target.contains(rest.region)) return;
+      if (!visible && !sliding) { arm(rest); return; }
+      const now = rest.region.getBoundingClientRect();
+      if (Math.hypot(now.left - stood.left, now.top - stood.top) >= 1) dismiss();
+    };
+
+    // Captured on the window, the blur of every element comes by too.
+    const onWindowBlur = (e: Event) => { if (e.target === window) dismiss(); };
+
+    const listeners: [EventTarget, string, (e: never) => void][] = [
+      [document, 'mouseover', onOver],
+      [document, 'mouseout', onOut],
+      [document, 'pointerdown', onPress],
+      [document, 'contextmenu', dismiss],
+      [document, 'dragstart', dismiss],
+      [document, 'focusin', onFocusIn],
+      [document, 'focusout', onFocusOut],
+      [window, 'keydown', onKey],
+      [window, 'scroll', onScroll],
+      [window, 'blur', onWindowBlur],
+    ];
+    for (const [on, type, fn] of listeners) on.addEventListener(type, fn as EventListener, { capture: true, passive: true });
     return () => {
-      stop();
-      restituisci();
-      document.removeEventListener('mouseover', onOver, true);
-      document.removeEventListener('mouseout', onOut, true);
-      document.removeEventListener('pointerdown', onDown, true);
-      window.removeEventListener('keydown', onKey);
-      window.removeEventListener('scroll', onScroll, true);
+      release();
+      for (const [on, type, fn] of listeners) on.removeEventListener(type, fn as EventListener, true);
     };
-    // NESSUNA DIPENDENZA: i listener si montano una volta e restano. Tutto
-    // cio' che serve loro passa dai ref, che non innescano render.
   }, []);
 
-  // La posizione si calcola dopo il montaggio, quando il rettangolo ha una
-  // dimensione vera: prima si puo' solo indovinare, e un tooltip largo
-  // indovinato stretto esce dallo schermo.
-  useEffect(() => {
-    if (!stato) return;
+  // Placed once the hint has a real size, before the first paint.
+  useLayoutEffect(() => {
     const tip = tipRef.current;
-    if (!tip) return;
-    const a = stato.rect;
-    const t = tip.getBoundingClientRect();
-    const sotto = a.bottom + STACCO;
-    const sopra = a.top - t.height - STACCO;
-    let top = sotto;
-    if (sotto + t.height > window.innerHeight - MARGINE_FINESTRA && sopra >= MARGINE_FINESTRA) top = sopra;
-    const centro = a.left + a.width / 2 - t.width / 2;
-    const left = Math.max(MARGINE_FINESTRA, Math.min(centro, window.innerWidth - t.width - MARGINE_FINESTRA));
-    setPos(toFixed({ top: Math.max(MARGINE_FINESTRA, top), left }));
-  }, [stato]);
+    if (!shown || !tip) return;
+    const { width, height } = tip.getBoundingClientRect();
+    setPos(toFixed(placeTip({
+      anchor: shown.anchor.getBoundingClientRect(),
+      line: lineBox(shown.anchor),
+      tip: { width, height },
+      pointer: { x: shown.x, y: shown.y },
+      view: { width: window.innerWidth, height: window.innerHeight },
+      cost: coverCost(shown.anchor),
+    })));
+  }, [shown]);
 
-  if (!stato) return null;
+  if (!shown) return null;
 
   return createPortal(
     <div
       ref={tipRef}
       role="tooltip"
       data-testid="app-tooltip"
-      // `bg-elevated` and NOT `bg-app-panel`, which is the reason this tooltip
-      // read as "you cannot see it".
-      //
-      // `--bg-panel` is `#1e1e1e` in the LIGHT theme too, and deliberately dark:
-      // it serves code blocks, which have to stand off the text (its own
-      // declaration says so: "not the shortcut to a light background"). With
-      // `text-app-text` on top — nearly black in the light theme — the result,
-      // measured on Windows 11, was `rgb(26,27,28)` text on a `rgb(30,30,30)`
-      // background: an empty black rectangle, painted, opaque, inside the window,
-      // and unreadable.
-      //
-      // `--bg-elevated` follows the theme (light in light, dark in dark), which is
-      // what a surface carrying app text needs.
-      className="pointer-events-none fixed max-w-sm whitespace-pre-line rounded-lg border border-app-border bg-elevated px-2.5 py-1.5 text-mini leading-snug text-app-text shadow-lg popover-enter"
+      // `bg-elevated` and not `bg-app-panel`: that token is dark in the light
+      // theme too, and under `text-app-text` it reads as an empty black box.
+      className="pointer-events-none fixed max-w-70 rounded-lg border border-app-border bg-elevated px-2.5 py-1.5 text-mini leading-snug text-app-text shadow-lg popover-enter"
       style={{
         zIndex: Z_NOTICE,
         top: pos?.top ?? -9999,
@@ -282,7 +368,8 @@ export function TooltipDelegate() {
         visibility: pos ? 'visible' : 'hidden',
       }}
     >
-      {stato.testo}
+      {/* The clamp has a box of its own: on the padded one a ninth line shows in the padding. */}
+      <div className="line-clamp-8 whitespace-pre-line [overflow-wrap:anywhere]">{shown.text}</div>
     </div>,
     document.body,
   );

@@ -1,5 +1,6 @@
 //! The session ports of `native/server-chat-api` over the running neighbours.
 
+use crate::wire::metering::money::message_quota_pct;
 use topics_server_shared::ports::SubagentWaitEvents;
 use topics_server_shared::server::subagent_store;
 use std::path::{Path, PathBuf};
@@ -256,6 +257,10 @@ impl HistoryPorts for Ports<'_> {
             None => row,
         }
     }
+    fn quota_pct(&self, row: &Value, session_key: &str) -> Option<f64> {
+        let topic = self.host.topic_by_session_key(session_key);
+        message_quota_pct(&self.host.app, row, topic.as_ref().and_then(|t| t["provider"].as_str()))
+    }
     fn lean_row(&self, row: Value) -> Value {
         let wire = [lean_tool_call::lean_message_for_wire(&row).into_owned()];
         lean_tool_call::lean_messages_for_history(&wire).first().cloned().unwrap_or(row)
@@ -459,9 +464,11 @@ impl Ports<'_> {
     /// `Db::write` refuses: it takes a connection of its own, as the sweep at boot does.
     fn sweeper(&self) -> Option<Connection> {
         let path = self.host.read(|db| Ok(db.path().map(str::to_string)))??;
-        let db = Connection::open(path).and_then(|db| {
+        let db = Connection::open(path).and_then(|mut db| {
             db.busy_timeout(std::time::Duration::from_secs(10))?;
             db.pragma_update(None, "foreign_keys", true)?;
+            // As the writer of `server-core`: a transaction that reads first must still write.
+            db.set_transaction_behavior(topics_server_core::rusqlite::TransactionBehavior::Immediate);
             Ok(db)
         });
         db.map_err(|e| self.host.fail(e)).ok()

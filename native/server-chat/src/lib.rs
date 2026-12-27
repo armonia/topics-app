@@ -4,6 +4,7 @@
 
 pub mod api;
 pub mod checks;
+pub mod close_state;
 #[doc(hidden)]
 pub mod driver;
 pub mod external;

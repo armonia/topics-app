@@ -125,7 +125,9 @@ impl Ports for HostPorts {
         topics_server_tasks::pure::board::has_code_to_land(&evidence)
     }
     fn checks_leg_ms(&self) -> u64 {
-        u64::try_from(topics_server_review::checks::gate::CHECKS_LEG_MS).unwrap_or(25_000)
+        // `DELIVERY_ANSWER_LEG_MS`: a red that shows at once still reaches the
+        // agent in this turn, and the answer stays within 5 s.
+        1_500
     }
     fn subagent_wake_text(&self, result: &Value) -> String {
         use topics_server_agents_around::agents::subagent_exit::{format_sub_agent_exit_body, ReportLanguage};

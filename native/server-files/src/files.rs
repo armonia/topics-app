@@ -15,7 +15,7 @@ use crate::exec::{self, Run};
 use crate::{allowed_path, field, fail, invalid, ok, paths, project_path, scripts, trash, Answer, Body, FormPart, Host, Request, Response, Watch};
 
 /// Folders no walk or search enters: build output and caches.
-const HEAVY_DIRS: [&str; 13] = [
+pub const HEAVY_DIRS: [&str; 13] = [
     "node_modules", ".next", "dist", "build", "__pycache__", ".cache", ".turbo",
     ".vercel", ".output", "coverage", ".nyc_output", ".parcel-cache", "target",
 ];
@@ -266,7 +266,32 @@ fn flat(host: &dyn Host, request: &Request) -> Answer {
     let walk = Flat { root: &root, home: exec::home_dir(), excludes, prefixes, suffixes, max };
     let mut files = Vec::new();
     walk.enter(&root, &mut files).map_err(|error| fail(500, format!("Failed to list files: {error}")))?;
+    if request.param("latest") == Some("1") {
+        return Ok(ok(json!({ "latest": latest_file(&root, &files) })));
+    }
     Ok(ok(json!({ "files": files })))
+}
+
+/// Lockfiles and logs are written by tools, not by hand, and would win after every install.
+fn written_by_tools(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let lock = ["bun.lock", "bun.lockb", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "Cargo.lock", "poetry.lock", "composer.lock"];
+    lock.contains(&name) || [".log", ".tsbuildinfo"].iter().any(|end| name.len() > end.len() && name.ends_with(end))
+}
+
+/// The file a person changed last (`lib/latest-file.ts`, NEWTAB-ARC-01):
+/// `{path, at}`, or null.
+fn latest_file(root: &Path, files: &[String]) -> Value {
+    let mut latest: Option<(&str, f64)> = None;
+    for path in files.iter().filter(|p| !written_by_tools(&p.replace('\\', "/"))) {
+        // Gone between the walk and here: it is not the last one.
+        let Ok(changed) = fs::metadata(root.join(path)).and_then(|m| m.modified()) else { continue };
+        let at = changed.duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64() * 1000.0);
+        if latest.is_none_or(|(_, best)| at > best) {
+            latest = Some((path, at));
+        }
+    }
+    latest.map_or(Value::Null, |(path, at)| json!({ "path": path, "at": at }))
 }
 
 struct Flat<'a> {

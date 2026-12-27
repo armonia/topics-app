@@ -95,6 +95,12 @@ impl GithubPulls for Github {
     }
 }
 
+impl ConflictPulls for Github {
+    fn close_pull_request(&self, cwd: &str, repo: &str, pr: u64, comment: &str) -> Got<()> {
+        self.ask(self.port().close_pull_request(cwd, repo, number(pr)?, comment))
+    }
+}
+
 impl DraftPullRequests for Github {
     fn repo(&self, cwd: &str) -> Result<String, String> {
         GithubPulls::repo(self, cwd)
@@ -178,6 +184,7 @@ impl card_pr::QueueReturn for Back<'_> {
 fn hold_of(said: Value) -> Option<QueueHold> {
     let code = match said["code"].as_str()? {
         "merge-queue-ejected-red" => LandSkipCode::MergeQueueEjectedRed,
+        "pull-request-land-failed" => LandSkipCode::PullRequestLandFailed,
         _ => LandSkipCode::PullRequestWaitingCi,
     };
     let reason = said["reason"].as_str()?.to_string();

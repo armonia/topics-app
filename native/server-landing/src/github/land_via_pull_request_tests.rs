@@ -32,7 +32,7 @@ fn green() -> PullStatus {
 }
 
 fn pull() -> QueuedPullRequest {
-    QueuedPullRequest { number: 9, state: PullState::Open, merge_commit: None, head_ref_oid: Some(HEAD.into()), armed: false, dequeued: false, dequeues: 0, into_default: true }
+    QueuedPullRequest { number: 9, state: PullState::Open, merge_commit: None, head_ref_oid: Some(HEAD.into()), armed: false, dequeued: false, dequeues: 0, into_default: Some(true), base: Some("main".into()) }
 }
 
 fn world(mode: QueueMode) -> World {
@@ -314,4 +314,41 @@ fn a_pull_request_thrown_out_goes_back_once_and_never_on_a_red_of_its_own() {
     let red: Vec<GithubJob> = serde_json::from_value(json!([{ "id": 1, "name": "gates", "status": "completed", "conclusion": "failure", "steps": [{ "name": "check:demo", "status": "completed", "conclusion": "failure" }] }])).unwrap();
     let own = stop(&move |w| w.group = Ok(Some(MergeGroupRun { url: "u".into(), sha: "s".into(), jobs: red.clone() })));
     assert!(matches!(own, Land::Failed { own_red: true, no_local_merge: true, .. }));
+}
+
+/// LAND-23: a pull request based on another branch is not the board's to merge.
+#[test]
+fn a_pull_request_on_another_base_fails_naming_it_and_writes_nothing() {
+    let other = || QueuedPullRequest { into_default: Some(false), base: Some("topics/rust-port".into()), ..pull() };
+    let merged = || QueuedPullRequest { state: PullState::Merged, merge_commit: Some("squash".into()), ..other() };
+    let behind = |pr: QueuedPullRequest| QueuedPullRequest { head_ref_oid: Some("old".into()), ..pr };
+    for last in [other(), QueuedPullRequest { armed: true, ..other() }, behind(other()), merged(), behind(merged())] {
+        let mut w = world(QueueMode::On);
+        w.contains = Ok(true);
+        w.last = Ok(Some(last.clone()));
+        let (land, calls) = w.land();
+        assert!(matches!(&land, Land::Failed { reason, .. } if reason.contains("'topics/rust-port'")), "{last:?}: {land:?}");
+        assert!(calls.is_empty(), "{last:?}: {calls:?}");
+    }
+}
+
+/// A partial answer is unknown: never stopped as based elsewhere, never reported landed.
+#[test]
+fn an_unnamed_base_neither_stops_an_open_pull_request_nor_proves_a_merged_one() {
+    let unnamed = || QueuedPullRequest { into_default: None, base: None, ..pull() };
+    let mut w = world(QueueMode::On);
+    w.last = Ok(Some(unnamed()));
+    assert_eq!(w.land(), (queued(9), vec!["arm"]));
+
+    w.last = Ok(Some(QueuedPullRequest { state: PullState::Merged, merge_commit: Some("squash".into()), ..unnamed() }));
+    w.calls.lock().unwrap().clear();
+    let (land, calls) = w.land();
+    assert!(matches!(land, Land::QueueUnknown { .. }), "{land:?}");
+    assert!(calls.is_empty(), "{calls:?}");
+
+    // Merged between the lookup and the state.
+    w.last = Ok(Some(unnamed()));
+    w.states = vec![Ok(PullStatus { merged: true, merge_commit: Some("squash".into()), ..green() })];
+    *w.read.lock().unwrap() = 0;
+    assert!(matches!(w.land().0, Land::QueueUnknown { .. }));
 }

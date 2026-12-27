@@ -61,6 +61,17 @@ fn resource(db: &Connection, kind: &str, id: &str) -> (String, Vec<String>) {
     }
 }
 
+/// A share of a card or a chat that does not exist is a live row nobody can see to take back.
+/// `None`: the database could not be asked.
+fn is_unknown_resource(db: &Connection, kind: &str, id: &Sql) -> Option<bool> {
+    let table = match kind {
+        "task" => "tasks",
+        "topic" => "topics",
+        _ => return Some(false),
+    };
+    db.query_row(&format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE id = ?1)"), [id], |row| row.get::<_, bool>(0)).ok().map(|known| !known)
+}
+
 /// `a ?? b` over strings of the body; a `null` falls through.
 fn either<'a>(body: &'a Option<Value>, first: &str, second: &str) -> Option<&'a Value> {
     super::field(body, first).filter(|v| !v.is_null()).or_else(|| super::field(body, second).filter(|v| !v.is_null()))
@@ -89,6 +100,11 @@ fn mint_link(db: &Connection, here: &Here, ask: &Ask) -> Done {
         return Done::refuse(400, "unknown_resource_type");
     }
     let Some(id) = super::field(body, "resourceId").and_then(bound) else { return Done::refuse(400, "resource_id_required") };
+    match is_unknown_resource(db, kind, &id) {
+        Some(false) => {}
+        Some(true) => return Done::refuse(404, "unknown_resource"),
+        None => return Done::refuse(400, "db_unavailable"),
+    }
     let days = super::field(body, "giorni").and_then(Value::as_f64).filter(|g| *g > 0.0).map_or(7.0, |g| g.min(30.0));
     let (Ok(mut reference), Some(key)) = (short_uuid(), (here.share_key)()) else { return internal() };
     reference.truncate(22);
@@ -137,6 +153,11 @@ fn grant(db: &Connection, here: &Here, ask: &Ask) -> Result<Done> {
     };
     if let Some((status, code)) = rejection(db, &subject_kind, subject)? {
         return Ok(Done::refuse(status, code));
+    }
+    match is_unknown_resource(db, kind, &Sql::Text(id.clone())) {
+        Some(false) => {}
+        Some(true) => return Ok(Done::refuse(404, "unknown_resource")),
+        None => return Ok(Done::refuse(400, "db_unavailable")),
     }
     // Drop then put: the unique index would ignore a second level.
     for alias in &aliases {

@@ -218,6 +218,8 @@ pub struct TurnQueue {
     steered: Notify,
     // dove va la richiesta al proprietario (il pannello «Ti aspetta» dell'hub); cambia solo nei test
     attention_url: Mutex<String>,
+    /// The instance's check on the owner's replies (`reply_refused`); absent file = every reply leaves.
+    reply_check: Mutex<std::path::PathBuf>,
     // chi legge da Topics i lavori lanciati dal turno; senza, il servizio non li registra (le prove, i comandi una tantum)
     pub(crate) probe: Mutex<Option<Arc<dyn crate::launch::Probe>>>,
     // Claude senza quota (quota.rs): dove chiedere l'ora del ritorno, dove dirla al proprietario quando non è lui a scrivere,
@@ -797,6 +799,37 @@ fn private_terms_reminder() -> &'static str {
     crate::texts::rule("private-terms-reminder", PRIVATE_TERMS_REMINDER)
 }
 
+/// Log line of a reply the check sent back: its detail is `turno:<id> <reason>`, so the extra round survives a restart.
+const REPLY_HELD: &str = "risposta_trattenuta";
+const REPLY_CHECK_TIMEOUT: Duration = Duration::from_secs(20);
+
+fn held_reason(db: &Db, id: i64) -> Option<String> {
+    let head = format!("turno:{id} ");
+    let line: String = db.lock().unwrap().query_row("SELECT detail FROM log WHERE what = ?1 AND detail LIKE ?2", (REPLY_HELD, format!("{head}%")), |x| x.get(0)).ok()?;
+    line.strip_prefix(&head).map(String::from)
+}
+
+/// The instance's check on a reply about to leave: an executable that reads `{hook_event_name, turn_id, text}` and exits 2 with
+/// the reason on stderr to send it back. A finished turn is on screen by the time Topics runs its `turn-end` hooks, so on a
+/// channel that is too late (25/12/2026: the owner was asked for a code we already had). No file, an error or a timeout: it leaves.
+async fn reply_refused(check: &std::path::Path, turn_id: i64, text: &str) -> Option<String> {
+    if !check.exists() {
+        return None;
+    }
+    let mut child = Command::new(check).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).kill_on_drop(true).spawn().ok()?;
+    let body = serde_json::json!({ "hook_event_name": "channel-reply", "turn_id": turn_id, "text": text }).to_string();
+    let mut stdin = child.stdin.take()?;
+    let run = async move {
+        // a check that never reads its input has still answered with its exit code
+        let _ = stdin.write_all(body.as_bytes()).await;
+        drop(stdin);
+        child.wait_with_output().await
+    };
+    let out = tokio::time::timeout(REPLY_CHECK_TIMEOUT, run).await.ok()?.ok()?;
+    let why = String::from_utf8_lossy(&out.stderr).trim().to_string();
+    (out.status.code() == Some(2) && !why.is_empty()).then_some(why)
+}
+
 /// The chat is the owner's direct chat: by its address (`Rules::is_owner_chat`), or a Discord DM channel where the owner
 /// already wrote as `dm` (its id is the channel's, not the owner's).
 fn owner_direct_chat(db: &Db, rules: &Rules, channel: &str, chat: &str) -> bool {
@@ -1221,6 +1254,7 @@ impl TurnQueue {
             steering: Mutex::default(),
             steered: Notify::new(),
             attention_url: Mutex::new("http://127.0.0.1:3360/api/attesa".into()),
+            reply_check: Mutex::new(crate::home_dir().join("reply-check")),
             probe: Mutex::new(None),
             pace_url: Mutex::new("http://127.0.0.1:3360/api/pace".into()),
             main_chat: Mutex::new(None),
@@ -1693,6 +1727,10 @@ impl TurnQueue {
         *self.probe.lock().unwrap() = Some(probe);
     }
 
+    pub fn set_reply_check(&self, path: &std::path::Path) {
+        *self.reply_check.lock().unwrap() = path.into();
+    }
+
     pub fn set_attention_url(&self, url: &str) {
         *self.attention_url.lock().unwrap() = url.into();
     }
@@ -2163,6 +2201,8 @@ impl TurnQueue {
             // (il lavoro fatto non si sa più dopo un riavvio)
             if a.ask_again && noted(&self.db, "termine_privato_finale", r.id) {
                 let _ = self.follow_up(r, private_terms_reminder()).await;
+            } else if let Some(why) = a.ask_again.then(|| held_reason(&self.db, r.id)).flatten() {
+                self.answer_or(r, &why, Some(&a.text)).await;
             } else if a.ask_again && noted(&self.db, "proprietario_senza_risposta", r.id) {
                 self.ask_owner_again(r).await;
             } else if a.ask_again {
@@ -2414,7 +2454,13 @@ impl TurnQueue {
     /// Il proprietario ha avuto silenzio a un messaggio che aspettava risposta: un giro che la chiede, e il suo testo parte
     /// come la risposta del turno se l'agente non manda niente con `jc s`. Se tace ancora resta la nota per la salute.
     async fn ask_owner_again(&self, r: &TurnRow) {
-        let answer = self.follow_up(r, owner_reminder()).await;
+        self.answer_or(r, owner_reminder(), None).await;
+    }
+
+    /// Un giro in più con `reminder`; se l'agente non manda niente parte il testo del giro, e se tace anche quello parte `held`,
+    /// la risposta trattenuta: un controllo non può costare una risposta persa.
+    async fn answer_or(&self, r: &TurnRow, reminder: &str, held: Option<&str>) {
+        let answer = self.follow_up(r, reminder).await;
         let sent = self.db.lock().unwrap()
             .query_row("SELECT COUNT(*) FROM outbox WHERE origin = ?1 OR (origin = ?2 AND channel = ?3 AND chat = ?4)", (format!("invio:{}", r.id), format!("manda:{}", r.id), &r.channel, &r.chat), |x| x.get::<_, i64>(0))
             .unwrap_or(0) > 0;
@@ -2424,6 +2470,9 @@ impl TurnQueue {
         match answer {
             Ok(a) if !matches!(crate::policy::decide(&a), crate::policy::Verdict::Cancel(_)) => {
                 self.outbox.enqueue_keyed(Message { channel: &r.channel, chat: &r.chat, thread: r.thread.as_deref(), text: &a, origin: &format!("turno:{}", r.id), media: None }, &format!("turno:{}:ancora", r.id));
+            }
+            _ if held.is_some() => {
+                self.outbox.enqueue_keyed(Message { channel: &r.channel, chat: &r.chat, thread: r.thread.as_deref(), text: held.unwrap_or(""), origin: &format!("turno:{}", r.id), media: None }, &format!("turno:{}:ancora", r.id));
             }
             _ => note(&self.db, "proprietario_ancora_senza_risposta", &format!("turno:{}", r.id)),
         }
@@ -2905,6 +2954,14 @@ impl TurnQueue {
             note(&self.db, "termine_privato_finale", &format!("turno:{} testo fermato", r.id));
             ask_again = r.meta.retry == 0 && !failed;
         }
+        // a reply to the owner that the instance's own check refuses goes back to the agent before it is shown as final
+        let check = self.reply_check.lock().unwrap().clone();
+        let held = if deliver && !failed && owner_turn(&r) && r.channel != "-" { reply_refused(&check, r.id, &text).await } else { None };
+        if let Some(why) = &held {
+            deliver = false;
+            ask_again = true;
+            note(&self.db, REPLY_HELD, &format!("turno:{} {why}", r.id));
+        }
         // il messaggio cresciuto in streaming diventa la risposta finale, se ci sta e la modifica riesce (WhatsApp la
         // permette solo nei primi 15 minuti); altrimenti si toglie e la risposta parte come messaggio nuovo
         if let Some(h) = &progress {
@@ -2955,7 +3012,7 @@ impl TurnQueue {
         // buco né un doppione
         if deliver {
             self.outbox.enqueue_keyed(Message { channel: &r.channel, chat: &r.chat, thread: r.thread.as_deref(), text: &text, origin: &format!("turno:{}", r.id), media: None }, &text_key);
-        } else if (!text.is_empty() || owner_awaits_reply(&self.db, &r, worked, &self.our_bot_ids(&r.channel))) && !streamed && !voiced {
+        } else if (!text.is_empty() || owner_awaits_reply(&self.db, &r, worked, &self.our_bot_ids(&r.channel))) && !streamed && !voiced && held.is_none() {
             // un ospite che ha avuto solo il testo finale non ha ricevuto niente: è un buco, non una scelta (03/11, 7 ore di silenzio)
             let sent = self.db.lock().unwrap()
                 .query_row("SELECT COUNT(*) FROM outbox WHERE origin = ?1 OR (origin = ?2 AND channel = ?3 AND chat = ?4)", (format!("invio:{}", r.id), format!("manda:{}", r.id), &r.channel, &r.chat), |x| x.get::<_, i64>(0))

@@ -432,6 +432,11 @@ impl ProviderHolds {
     }
 
     /// `false` when there is no margin to lift.
+    /// A lift lasts until the window resets; a test that recorded that window takes it back.
+    pub fn reset_claude_early_stop_lift(&self) {
+        self.state().early_stop_lifted_until = None;
+    }
+
     pub fn lift_claude_early_stop(&self, now: f64) -> bool {
         if self.provider_hold(now, None).is_some() {
             return false;

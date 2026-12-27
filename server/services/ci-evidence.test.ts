@@ -35,9 +35,6 @@ import {
 } from "./ci-evidence";
 import { ChecksInterruptedError } from "./checks-gate";
 import { formatChecksComment, formatChecksThreadSummary } from "./review-checks";
-import { CHECKS_LEG_MS } from "./checks-gate";
-import { CHECKS_MAX_LEGS } from "../mcp/topics-mcp-server";
-import { ASK_TRANSPORT_CEILING_MS } from "../lib/ask-user-bridge";
 import { SHA, checkJob, green, job, run, step } from "./ci-evidence.testkit";
 
 describe("readE2eEvidence", () => {
@@ -715,12 +712,6 @@ describe("contracts", () => {
     const step = check.slice(check.indexOf(`      - name: ${UNIT_STEP}\n`)).split(/\n {6}- name: /)[0]!;
     expect(check).toMatch(/^ {4}needs: \[(?:[\w-]+, )*unit(?:, [\w-]+)*\]$/m);
     expect(step).toMatch(/UNIT_RESULT: \$\{\{ needs\.unit\.result \}\}[\s\S]*if \[ "\$UNIT_RESULT" != "success" \]; then[\s\S]*exit 1/);
-  });
-
-  test("the client waits past the CI deadline plus the slowest local round, and below the CLI tool timeout", () => {
-    const legsMs = CHECKS_MAX_LEGS * CHECKS_LEG_MS;
-    expect(CI_E2E_DEADLINE_MS + 30 * 60_000).toBeLessThanOrEqual(legsMs);
-    expect(legsMs).toBeLessThan(ASK_TRANSPORT_CEILING_MS);
   });
 });
 

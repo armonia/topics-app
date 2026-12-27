@@ -96,6 +96,9 @@ export interface BrowserPaneChrome {
   loading: boolean;
   canGoBack: boolean;
   canGoForward: boolean;
+  /** The two above are the page's answer. Absent or false: it has not said (a
+   *  frame of another site, an older server) and they are lit just in case. */
+  historyKnown?: boolean;
   /** Console tallies for this pane. Zero when the pane has no console at all. */
   consoleErrors: number;
   consoleWarnings: number;

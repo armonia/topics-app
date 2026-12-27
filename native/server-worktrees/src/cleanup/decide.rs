@@ -194,6 +194,9 @@ pub struct PostLandInput {
     pub dirt_after: Vec<String>,
     #[serde(default)]
     pub dirt_readable: Option<bool>,
+    /// Why an `unmerged` branch is so although its pull request was merged.
+    #[serde(default)]
+    pub merged_pr_note: Option<String>,
 }
 
 pub fn decide_post_land_reap(input: &PostLandInput) -> ReapDecision {
@@ -213,7 +216,10 @@ pub fn decide_post_land_reap(input: &PostLandInput) -> ReapDecision {
         };
     }
     if input.branch_after == BranchState::Unmerged {
-        return decision(FreeCheckout, format!("land '{outcome}' ma il contenuto NON risulta su main: branch conservato, checkout liberato"));
+        return decision(FreeCheckout, match input.merged_pr_note.as_deref().filter(|note| !note.is_empty()) {
+            Some(note) => format!("land '{outcome}': {note}"),
+            None => format!("land '{outcome}' ma il contenuto NON risulta su main: branch conservato, checkout liberato"),
+        });
     }
     decision(Reap, format!("land '{outcome}' verificato su main"))
 }

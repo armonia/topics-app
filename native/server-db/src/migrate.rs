@@ -4,7 +4,7 @@
 //! orders. Each migration, its step and its registry row are one transaction.
 
 use std::collections::{BTreeMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use rusqlite::types::{Value, ValueRef};
 use rusqlite::{params, Connection, Row};
@@ -25,6 +25,25 @@ static EMBEDDED: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/migration
 /// The migrations baked into the crate, as `(file name, SQL)`.
 pub fn embedded_migrations() -> &'static [(&'static str, &'static str)] {
     EMBEDDED
+}
+
+/// The migrations of `dir` that this binary does not carry: a checkout ahead of
+/// it. A folder that is not there holds none.
+pub fn unknown_migrations(dir: &Path) -> std::io::Result<Vec<String>> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error),
+    };
+    let mut unknown = Vec::new();
+    for entry in entries {
+        let Ok(name) = entry?.file_name().into_string() else { continue };
+        if version_of(&name).is_some() && !EMBEDDED.iter().any(|(known, _)| *known == name) {
+            unknown.push(name);
+        }
+    }
+    unknown.sort();
+    Ok(unknown)
 }
 
 /// Where the migrations are read from.
@@ -274,7 +293,7 @@ pub fn run_migrations(db: &Connection, source: &MigrationSource, env: &dyn Env) 
 
     let dir = match source {
         MigrationSource::Dir(dir) => dir.as_path(),
-        MigrationSource::Embedded => std::path::Path::new(""),
+        MigrationSource::Embedded => Path::new(""),
     };
     let mut ran = 0;
     for m in &migrations {

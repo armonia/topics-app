@@ -32,6 +32,10 @@ pub struct HeavySlotConfig {
     pub critical_mem_gb: f64,
     #[serde(rename = "cpuCeilingPct")]
     pub cpu_ceiling_pct: f64,
+    /// Load counts every runnable process, so it is not a percentage: the agents
+    /// alone keep it above 1 per core with CPU still free.
+    #[serde(rename = "loadCeilingPerCore")]
+    pub load_ceiling_per_core: f64,
     #[serde(rename = "leaseTtlMs")]
     pub lease_ttl_ms: f64,
     #[serde(rename = "maxRunMs")]
@@ -58,6 +62,7 @@ pub const HEAVY_SLOT_DEFAULTS: HeavySlotConfig = HeavySlotConfig {
     check_cost_gb: 4.0,
     warmup_ms: 90_000.0,
     cpu_ceiling_pct: 85.0,
+    load_ceiling_per_core: 2.0,
     lease_ttl_ms: 90_000.0,
     max_run_ms: 3_600_000.0,
     waiter_ttl_ms: 45_000.0,
@@ -89,7 +94,7 @@ pub fn admits(held: usize, p: HeavyPressure, cfg: &HeavySlotConfig, warming: usi
         return no(format!("cpu busy ({}%)", topics_server_core::js::number(round(cpu))));
     }
     // A queue of processes does not show in the CPU percentage, which stops at 100: the load does.
-    if let Some(load) = p.load_per_core.filter(|l| l * 100.0 > cfg.cpu_ceiling_pct) {
+    if let Some(load) = p.load_per_core.filter(|l| *l > cfg.load_ceiling_per_core) {
         return no(format!("load high ({} per core)", fixed1(load)));
     }
     if held == 0 {
@@ -120,6 +125,9 @@ pub struct Waiter {
     pub pid: Option<i64>,
     pub since: i64,
     pub polled: i64,
+    /// What it was last told holds it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -129,6 +137,9 @@ pub enum HeavySlotAnswer {
         id: String,
         #[serde(rename = "waitedMs")]
         waited_ms: i64,
+        /// What held it while it waited.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
     },
     Waiting {
         id: String,
@@ -150,7 +161,7 @@ pub struct HeavySlotBroker<M> {
     /// In the order they were granted, as a `Map` iterates.
     held: Vec<Lease>,
     line: Vec<Waiter>,
-    granted: HashMap<String, i64>,
+    granted: HashMap<String, (i64, Option<String>)>,
     seq: u64,
 }
 
@@ -192,7 +203,7 @@ impl<M: HeavySlotMachine> HeavySlotBroker<M> {
         while !self.line.is_empty() && self.head().ok {
             let w = self.line.remove(0);
             let now = self.machine.now_ms();
-            self.granted.insert(w.id.clone(), now - w.since);
+            self.granted.insert(w.id.clone(), (now - w.since, w.reason));
             let lease = Lease { id: w.id, label: w.label, pid: w.pid, since: now, renewed: now };
             match self.held.iter_mut().find(|l| l.id == lease.id) {
                 Some(slot) => *slot = lease,
@@ -212,7 +223,8 @@ impl<M: HeavySlotMachine> HeavySlotBroker<M> {
                 if let Some(lease) = lease {
                     lease.renewed = now;
                 }
-                return HeavySlotAnswer::Granted { id: id.to_string(), waited_ms: waited.unwrap_or(0) };
+                let (waited_ms, reason) = waited.unwrap_or_default();
+                return HeavySlotAnswer::Granted { id: id.to_string(), waited_ms, reason };
             }
         }
         let id = match id.and_then(|id| self.line.iter_mut().find(|w| w.id == id)) {
@@ -229,16 +241,26 @@ impl<M: HeavySlotMachine> HeavySlotBroker<M> {
                         format!("h{}{}", base36(now.max(0) as u64), base36(seq))
                     }
                 };
-                self.line.push(Waiter { id: id.clone(), label: label.to_string(), pid, since: now, polled: now });
+                self.line.push(Waiter { id: id.clone(), label: label.to_string(), pid, since: now, polled: now, reason: None });
                 id
             }
         };
         self.drain();
-        if let Some(waited_ms) = self.granted.remove(&id) {
-            return HeavySlotAnswer::Granted { id, waited_ms };
+        if let Some((waited_ms, reason)) = self.granted.remove(&id) {
+            return HeavySlotAnswer::Granted { id, waited_ms, reason };
         }
         let position = self.line.iter().position(|w| w.id == id).map_or(0, |i| i + 1);
-        let reason = if position > 1 { format!("{} ahead in line", position - 1) } else { self.head().reason };
+        // Behind others, what holds the head is the real cause of the wait.
+        let head = self.head();
+        let ahead = || format!("{} ahead in line", position.saturating_sub(1));
+        let reason = match (position > 1, head.ok) {
+            (false, _) => head.reason,
+            (true, true) => ahead(),
+            (true, false) => format!("{} ({})", ahead(), head.reason),
+        };
+        if let Some(waiter) = self.line.iter_mut().find(|w| w.id == id) {
+            waiter.reason = Some(reason.clone());
+        }
         HeavySlotAnswer::Waiting { id, position, reason }
     }
 
@@ -261,5 +283,33 @@ impl<M: HeavySlotMachine> HeavySlotBroker<M> {
     pub fn status(&mut self) -> HeavySlotStatus {
         self.reap();
         HeavySlotStatus { held: self.held.clone(), waiting: self.line.clone(), config: self.cfg }
+    }
+}
+
+#[cfg(test)]
+mod load_tests {
+    use super::*;
+    use crate::queues::testing::HandMachine;
+
+    fn loaded(load: f64) -> HeavyPressure {
+        HeavyPressure { available_mem_gb: Some(64.0), cpu_pct: Some(10.0), load_per_core: Some(load) }
+    }
+
+    /// KANBAN-114: the load has its own ceiling, and a wait says why, also once it is over.
+    #[test]
+    fn a_loaded_machine_admits_up_to_two_per_core_and_a_grant_tells_why_it_waited() {
+        assert!(admits(0, loaded(1.7), &HEAVY_SLOT_DEFAULTS, 0).ok);
+        assert_eq!(admits(0, loaded(2.4), &HEAVY_SLOT_DEFAULTS, 0).reason, "load high (2.4 per core)");
+
+        let machine = HandMachine::new(1_000, Some(64.0), Some(10.0));
+        let mut broker = HeavySlotBroker::new(machine, HEAVY_SLOT_DEFAULTS);
+        broker.machine.pressure.lock().unwrap().load_per_core = Some(2.4);
+        let HeavySlotAnswer::Waiting { id, reason, .. } = broker.request("cargo test", None, None) else { panic!("admitted") };
+        assert_eq!(reason, "load high (2.4 per core)");
+        let HeavySlotAnswer::Waiting { reason, .. } = broker.request("tsc", None, None) else { panic!("admitted") };
+        assert_eq!(reason, "1 ahead in line (load high (2.4 per core))");
+        broker.machine.pressure.lock().unwrap().load_per_core = Some(1.0);
+        let answer = broker.request("cargo test", None, Some(&id));
+        assert_eq!(serde_json::to_value(answer).unwrap()["reason"], "load high (2.4 per core)");
     }
 }

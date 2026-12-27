@@ -81,6 +81,18 @@ impl Person {
         read.unwrap_or(false)
     }
 
+    /// `isPersonForOwnSetting`: a setting that only hurts its owner. With no key
+    /// registered and no signature asked, the app speaks for the person.
+    pub fn for_own_setting(&self, method: &str, target: &str, headers: &HeaderMap, body: &[u8]) -> bool {
+        if tokio::task::block_in_place(|| self.verified(method, target, headers, body)) {
+            return true;
+        }
+        if std::env::var("TOPICS_REQUIRE_PERSON_SIGNATURE").is_ok_and(|v| v == "1") || !self.by_interface(headers) {
+            return false;
+        }
+        tokio::task::block_in_place(|| self.keys().read()).is_none()
+    }
+
     pub fn signer_is_human(&self, headers: &HeaderMap) -> bool {
         let headers = headers_of(headers);
         let home = Self::home();
@@ -98,6 +110,20 @@ impl Person {
         let verdict = self.app.ctx.db.read_blocking(|db| {
             let context = PersonContext { db: Some(db), home: &home, now: now_ms() as f64, require_signature: required.as_deref() };
             Ok(handle.block_on(person_signature::is_verified_person(&request, &context, self)))
+        });
+        verdict.unwrap_or(false)
+    }
+
+    /// `isSignedByThisApp`: the key of the app of this machine signed this very
+    /// request; no passkey and no missing key stands in. Blocking, as `verified`.
+    pub fn signed_by_this_app(&self, method: &str, target: &str, headers: &HeaderMap, body: &[u8]) -> bool {
+        let request = PersonRequest::new(method, &format!("http://localhost{target}"), headers_of(headers), Some(body.to_vec()), false);
+        let home = Self::home();
+        self.prepare(&request.headers);
+        let handle = tokio::runtime::Handle::current();
+        let verdict = self.app.ctx.db.read_blocking(|db| {
+            let context = PersonContext { db: Some(db), home: &home, now: now_ms() as f64, require_signature: None };
+            Ok(handle.block_on(person_signature::is_signed_by_this_app(&request, &context, self)))
         });
         verdict.unwrap_or(false)
     }

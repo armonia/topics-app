@@ -536,6 +536,16 @@ impl TaskService<'_> {
     }
     /// The card's preview, the one write of it. `promoted`: the picture takes the
     /// place of a retired one.
+    /// The status line of a card's thread, best effort.
+    pub fn log_status(&self, task_id: &str, from: &str, to: &str, by: &str, reason: Option<&str>, origin: Option<&str>) {
+        crate::service::core::log_status(self, task_id, from, to, by, reason, origin)
+    }
+
+    /// A child left flight: the parent stops waiting, or asks about parked steps.
+    pub fn child_left_flight(&self, parent_id: &str, by: &str) {
+        crate::service::core::child_left_flight(self, parent_id, by, &|id, by| self.ask_parked_children(id, Some(by), false).map(|_| ()))
+    }
+
     pub fn set_preview_image(&self, task_id:&str, path:&str, at:&str, promoted:bool) -> Result<()> {
         crate::service::core::set_preview_image(self, task_id, path, at, promoted)
     }
@@ -838,6 +848,11 @@ pub fn machine_turns_full_reason() -> String {
     format!("Il {} è pieno: troppi turni al lavoro insieme. Riparte appena si libera un posto, o passa a un'altra macchina.", machine_noun()) // allow-italian: task queue reason
 }
 
+/// `MACHINE_HOT`: the same wait while the computer is hot.
+pub fn machine_hot_reason() -> String {
+    format!("Il {} è molto carico: la card aspetta che scenda e riparte da sola, o passa a un'altra macchina.", machine_noun()) // allow-italian: task queue reason
+}
+
 fn machine_noun() -> &'static str {
     if cfg!(target_os = "macos") {
         "Mac"
@@ -846,10 +861,26 @@ fn machine_noun() -> &'static str {
     }
 }
 
-/// The card says which machine is full (`withMachine`).
+/// The card says which machine is full, or that the heat holds it (`namedBlock`).
 pub(crate) fn with_machine(mut block: Value) -> Value {
+    if block["reason"].as_str() == Some(machine_hot_reason().as_str()) {
+        block["heat"] = true.into();
+    }
     if block["reason"].as_str() == Some(machine_turns_full_reason().as_str()) {
         block["machine"] = machine_noun().into();
     }
     block
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// @covers TURN-CEILING-05
+    #[test]
+    fn a_card_held_by_the_heat_says_so_and_a_full_machine_is_named() {
+        let named = |reason: String| with_machine(serde_json::json!({ "kind": "pressure", "reason": reason }));
+        assert_eq!((&named(machine_hot_reason())["heat"], &named(machine_hot_reason())["machine"]), (&Value::Bool(true), &Value::Null));
+        assert_eq!((&named(machine_turns_full_reason())["machine"], &named(machine_turns_full_reason())["heat"]), (&machine_noun().into(), &Value::Null));
+    }
 }

@@ -14,6 +14,7 @@ indexmap = "2"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
 serde = "1"
 serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "fs", "signal", "process", "time", "sync"] }
 topics-server-agents = { path = "../server-agents" }
 topics-server-agents-around = { path = "../server-agents-around" }
@@ -57,6 +58,10 @@ topics-server-usage = { path = "../server-usage" }
 topics-server-voice-call = { path = "../server-voice-call" }
 topics-server-worktrees = { path = "../server-worktrees" }
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 # The fake node of the remote lane tests listens on the loopback.
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json"] }
+futures-util = { version = "0.3", default-features = false }

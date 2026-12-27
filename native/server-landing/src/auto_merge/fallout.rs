@@ -65,6 +65,7 @@ pub fn land_fallout(code: Option<Code>, context: &FalloutContext) -> LandFallout
         Code::DirtyOverlap => review("il checkout condiviso ha modifiche non committate a file che il land cambia e che non si fondono: il lavoro è salvato in un ref"), // allow-italian: the card's history
         Code::UntrackedCollision => review("il checkout condiviso ha un file non tracciato dove la card ne aggiunge uno"), // allow-italian: the card's history
         Code::WorktreeAddFailed => review("il worktree su cui atterrare non si è potuto creare"), // allow-italian: the card's history
+        Code::MainMissing => review("il ramo principale non esiste né in locale né su origin"), // allow-italian: the card's history
         Code::BaseDiverged => review("origin/main non si fonde col main locale: va riconciliato a mano prima del land"), // allow-italian: the card's history
         Code::RealignBlocked => review("il ramo è indietro su main e il riallineamento non si è potuto provare"), // allow-italian: the card's history
         Code::RealignNeeded => review("il ramo è indietro su main: l'atterraggio automatico non lo riallinea"), // allow-italian: the card's history
@@ -81,6 +82,7 @@ pub fn land_fallout(code: Option<Code>, context: &FalloutContext) -> LandFallout
         Code::RealignDuplicateIdAmbiguous => agent("il riallineamento ha trovato un id di spec duplicato che non sa attribuire al ramo", DUPLICATE_ID_INSTRUCTION), // allow-italian: the card's history
         Code::RealignMigrationCollision => agent("il riallineamento ha trovato una migration del ramo con lo stesso numero di una già su main", MIGRATION_COLLISION_INSTRUCTION), // allow-italian: the card's history
         Code::RealignSpecIdCollision => agent("il ramo prende un id di requisito già preso su main o in una change attiva", SPEC_ID_COLLISION_INSTRUCTION), // allow-italian: the card's history
+        Code::MergeFailed => review("git non ha completato il merge, senza file in conflitto: il motivo è nel commento"), // allow-italian: the card's history
         Code::PullRequestLandFailed | Code::InternalError => review("il land non è riuscito e il codice non è su main"), // allow-italian: the card's history
     }
 }

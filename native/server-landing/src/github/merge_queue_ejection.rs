@@ -112,7 +112,8 @@ pub fn classify_ejection(jobs: &[GithubJob], flake: Option<&FlakeFacts>) -> Ejec
         }
         match step {
             Some((name, how)) if is_setup_step(name) => env.push(format!("job {} at the step \"{name}\" ({how})", job.name)),
-            Some((name, _)) if failed => {
+            // A step left unfinished under a failed job is a lost runner: a step the code broke concludes.
+            Some((name, "failure" | "timed_out")) if failed => {
                 let suspect = flake.filter(|f| {
                     !f.earlier_red && f.green_on_pr && !f.failed_tests.is_empty() && f.failed_tests.iter().all(|t| !f.touched.contains(t))
                 });

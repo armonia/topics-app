@@ -331,14 +331,10 @@ fn not_found(message: &str) -> Reply {
     Reply::json(404, json!({ "error": message }))
 }
 
-/// `parseInt` of the index segment, when it can name an element.
+/// The `:idx` of a checkpoint: digits and nothing else. `0junk` is no index, and reading it as the
+/// first checkpoint would roll the chat back to it.
 fn index(segment: &str) -> Option<usize> {
-    let text = segment.trim_start();
-    let text = text.strip_prefix('+').unwrap_or(text);
-    let negative = text.starts_with('-');
-    let digits: String = text.trim_start_matches('-').chars().take_while(char::is_ascii_digit).collect();
-    let n: usize = digits.parse().ok()?;
-    (!negative || n == 0).then_some(n)
+    segment.bytes().all(|b| b.is_ascii_digit()).then(|| segment.parse().ok())?
 }
 
 /// `planForManual`.

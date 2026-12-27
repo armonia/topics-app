@@ -76,6 +76,19 @@ export function onBeforeBundleReload(fn: () => void): () => void {
   return () => { beforeReload.delete(fn); };
 }
 
+/**
+ * WHAT MUST FINISH BEFORE THE PAGE IS ASKED FOR AGAIN, unlike the teardowns
+ * above, which cannot be waited for. A Set, so one job registered by every
+ * failure runs once.
+ */
+const holds = new Set<() => Promise<unknown>>();
+/** A reload is never held longer than this: a server still away must not eat the click. */
+const HOLD_MAX_MS = 5_000;
+
+export function holdBundleReload(job: () => Promise<unknown>): void {
+  holds.add(job);
+}
+
 function runBeforeReload(): void {
   for (const fn of beforeReload) {
     // Best effort, always: a teardown that throws must not be the reason the
@@ -100,9 +113,16 @@ export function reloadForNewBundle(): void {
   // AFTER the budget check, never before: a reload that is not going to happen
   // must not close the panes it was going to bring back.
   runBeforeReload();
-  const url = new URL(window.location.href);
-  url.searchParams.set(BUST_PARAM, String(Date.now()));
-  window.location.replace(url.toString());
+  const navigate = () => {
+    const url = new URL(window.location.href);
+    url.searchParams.set(BUST_PARAM, String(Date.now()));
+    window.location.replace(url.toString());
+  };
+  if (holds.size === 0) return navigate();
+  void Promise.race([
+    Promise.allSettled([...holds].map((job) => job())),
+    new Promise((r) => setTimeout(r, HOLD_MAX_MS)),
+  ]).then(navigate);
 }
 
 /**

@@ -58,9 +58,11 @@ pub(crate) fn open_connection(app: &App) -> Result<Connection, String> {
         .map_err(|e| e.to_string())?
         .filter(|p| !p.is_empty())
         .ok_or("the database has no file")?;
-    let db = Connection::open(path).map_err(|e| e.to_string())?;
+    let mut db = Connection::open(path).map_err(|e| e.to_string())?;
     db.busy_timeout(Duration::from_secs(10)).map_err(|e| e.to_string())?;
     db.pragma_update(None, "foreign_keys", true).map_err(|e| e.to_string())?;
+    // As the writer of `server-core`: a transaction that reads first must still write.
+    db.set_transaction_behavior(rusqlite::TransactionBehavior::Immediate);
     Ok(db)
 }
 
@@ -224,7 +226,7 @@ impl Resume {
             })
             .collect();
         found.extend(sessions.iter().filter(|s| s.alive && s.id.starts_with("topic:")).map(|s| {
-            Survivor { session_key: s.id.clone(), kind: Kind::ClaudeCode { mid_turn: half_written.contains(&s.id) } }
+            Survivor { session_key: s.id.clone(), kind: Kind::ClaudeCode { mid_turn: half_written.contains(&s.id), closed: None } }
         }));
         let chosen = reattach::choose(db, &broker, found);
         for survivor in &chosen {

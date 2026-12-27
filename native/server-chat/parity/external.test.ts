@@ -39,6 +39,7 @@ import { archiveTopicFully, reopenTopicFully } from "../../../server/services/ar
 import { bridgeIdsOfTopic, resetBridgeTopicMapCacheForTests, sessionKeyOfBridgeThread } from "../../../server/services/bridge-topic-map";
 import { createExternalSessionsService } from "../../../server/services/external-sessions";
 import * as finished from "../../../server/services/finished-session-archive";
+import { parsePhrases, readClosePhrase } from "../../../shared/close-phrase";
 import { purgeTopicBrowserState } from "../../../server/services/topic-browser-teardown";
 import { chatFind } from "../../../shared/chat-find";
 import { forkModeFor, isSideQuestionTopicId } from "../../../shared/chat-fork";
@@ -628,10 +629,13 @@ describe("finished chats", () => {
       "When done. You can close this.", "\"you can close this\".", "`you can close this`", "```\nyou can close this\n```", "```\nunclosed you can close this", "you can\n  close this.",
       "you can close this, then", "you can close this https://x.test/a?b=1 .", "see [x](https://y/?q) you can close this\nmore", "do not close. you can close this.", "da decidere: puoi chiuderla",
       "Puoi chiuderla.", "done for good", "«done for good»", "si, puoi chiuderla_ .", "you can close this\u00a0\u2003 ok", "else if\tyou can close this",
+      "Two ways.\n\nWhich one?", "Which? That one.\n\nDone.", "## To decide\nA or B", "**Da decidere: niente**\nyou can close this.", "ok / ok ma", "He said «why?».", "see https://a.test/?q=1",
+      "Don't close it: waiting for [PR #12](https://github.com/acme/w/pull/12) to merge.", "Do not close: #7 and the client's answer.", "Non chiuderla: aspetto la card 0b8c1f2a e la PR 9.",
+      "Stays open: card 0b8c1f2a-1111-4222-8333-444455556666 until it is done! Then more.", "do not close\n\n**this chat**, **waiting** for v1.2 of _it_ and pull request #3", "Can't close the session: PR 3, pr #3, PR#4.", "İ don't close: PR 5", `do not close: ${"long ".repeat(60)}`, "don't close",
     ];
     for (const raw of phrases) for (const text of texts) {
-      const parsed = finished.parsePhrases(raw);
-      expect(await rust("finishedText", { phrases: raw, text })).toEqual({ phrases: parsed, normalized: finished.normalizeMessage(text), says: finished.saysFinished(text, parsed) });
+      const parsed = parsePhrases(raw);
+      expect(await rust("finishedText", { phrases: raw, text })).toEqual({ phrases: parsed, said: readClosePhrase(text, parsed) });
     }
   });
 
@@ -658,11 +662,15 @@ describe("finished chats", () => {
     const todos = JSON.stringify([{ name: "TodoWrite", args: { todos: [{ status: "completed" }, { status: "pending" }] } }]);
     db.run("INSERT INTO messages VALUES ('k:todo', 'assistant', '', 'x', 1, ?)", [todos]);
     db.run("INSERT INTO messages VALUES ('k:bad', 'assistant', '', 'x', 1, ?)", ['{"name":"todowrite"']);
+    // Every chat but `held`: whether one may go is its close verdict, compared elsewhere.
+    add("held", [["assistant", say, "2026-05-01T09:00:00Z", 1]]);
+    const archivable = ["done", "fresh", "offset", "answered", "undated", "live", "archived", "fails", "empty"];
+    const verdicts = new Map(archivable.map((id) => [id, { archivable: true }]));
     for (const todoKey of ["k:todo", "k:bad", "k:done"]) {
       const bunDone = finished.sweepFinishedSessions({
-        db, phrases: () => [say.slice(0, -1)], now: () => now, isLive: (k) => k === "k:live", archive: (id) => { if (id === "fails") throw new Error("no"); },
+        db, phrases: () => [say.slice(0, -1)], verdicts: () => verdicts, now: () => now, isLive: (k) => k === "k:live", archive: (id) => { if (id === "fails") throw new Error("no"); },
       });
-      expect(await rust("finishedSweep", { db: path, phrases: [say.slice(0, -1)], now, live: ["k:live"], fail: "fails", todoKey })).toEqual({ done: bunDone, todos: finished.hasOpenTodos(db, todoKey) });
+      expect(await rust("finishedSweep", { db: path, phrases: [say.slice(0, -1)], archivable, now, live: ["k:live"], fail: "fails", todoKey })).toEqual({ done: bunDone, todos: finished.hasOpenTodos(db, todoKey) });
     }
   });
 });

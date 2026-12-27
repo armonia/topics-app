@@ -173,8 +173,8 @@ test.describe("Kanban board — letture del feed", () => {
     await resetPaneStore(page.request, []);
     await page.goto("/");
 
-    await page.getByTestId("pane-add-menu-trigger").first().click();
-    await page.getByTestId("pane-add-menu-board").click();
+    await page.getByTestId("new-tab-button").first().click();
+    await page.getByTestId("new-tab-create-board").click();
     const board = page.getByTestId("kanban-board");
     await expect(board).toBeVisible({ timeout: 10000 });
     await expect(board.getByText(testo)).toBeVisible({ timeout: 10000 });
@@ -325,8 +325,8 @@ test.describe("Kanban board — letture del feed", () => {
     const ws = await interceptWebSocket(page);
     await resetPaneStore(page.request, []);
     await page.goto("/");
-    await page.getByTestId("pane-add-menu-trigger").first().click();
-    await page.getByTestId("pane-add-menu-board").click();
+    await page.getByTestId("new-tab-button").first().click();
+    await page.getByTestId("new-tab-create-board").click();
     const board = page.getByTestId("kanban-board");
     await expect(board.getByText(first)).toBeVisible({ timeout: 10000 });
     await feedQuiet();

@@ -361,7 +361,7 @@
   },
   "body": {
    "imported": 2,
-   "sessionKey": "contract-import"
+   "sessionKey": "external:contract-import"
   }
  },
  "POST find in the imported transcript": {
@@ -386,6 +386,17 @@
    ],
    "total": 2,
    "truncated": false
+  }
+ },
+ "POST import under a chat key nobody has": {
+  "request": "POST /api/transcripts/import",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "no chat has this session key"
   }
  },
  "POST import for an unknown provider": {
@@ -1757,6 +1768,30 @@
    }
   }
  },
+ "POST ask a question with no person class": {
+  "request": "POST /api/sessions/topic:<id>/ask-user",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "cancelled": true,
+   "reason": "question refused: declare its `class`, one of visual, money, public, people, irreversible, decision. A question with no class, or `technical`, is not for the person: decide it yourself, or ask the agent that owns the resource (coordinator, director)."
+  }
+ },
+ "POST ask a technical question": {
+  "request": "POST /api/sessions/topic:<id>/ask-user",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "cancelled": true,
+   "reason": "question refused: declare its `class`, one of visual, money, public, people, irreversible, decision. A question with no class, or `technical`, is not for the person: decide it yourself, or ask the agent that owns the resource (coordinator, director)."
+  }
+ },
  "POST ask without questions": {
   "request": "POST /api/sessions/topic:<id>/ask-user",
   "status": 400,
@@ -2473,6 +2508,7 @@
   },
   "body": {
    "question": {
+    "class": "visual",
     "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
     "id": "<uuid>",
     "options": [
@@ -2498,6 +2534,7 @@
   "body": {
    "questions": [
     {
+     "class": "visual",
      "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
      "id": "<uuid>",
      "options": [
@@ -2524,6 +2561,7 @@
   "body": {
    "questions": [
     {
+     "class": "visual",
      "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
      "id": "<uuid>",
      "options": [
@@ -2538,6 +2576,16 @@
      "topicId": "<uuid>"
     }
    ]
+  }
+ },
+ "POST pin a question with no person class": {
+  "request": "POST /api/sessions/topic:<id>/open-questions",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "question refused: declare its `class`, one of visual, money, public, people, irreversible, decision. A question with no class, or `technical`, is not for the person: decide it yourself, or ask the agent that owns the resource (coordinator, director)."
   }
  },
  "POST pin an empty question": {

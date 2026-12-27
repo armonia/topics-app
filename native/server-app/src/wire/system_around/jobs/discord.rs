@@ -1,11 +1,7 @@
 //! `startDiscordPresence` of `server/boot/tasks-router.ts`: the service reads
 //! the switch of Settings (off by default) at every round and opens no socket
 //! until it is told to.
-//!
-//! Sessions outside Topics are not counted: nothing installs
-//! `server-chat::api::ExternalSessionsService` in this server.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
@@ -49,17 +45,18 @@ impl TaskTimerReads for Reads {
 }
 
 /// `computePresenceCounts` for every surface that shows it, with the live turns
-/// of this process. Sessions outside Topics are not counted: nobody reads them
-/// here yet. Blocking.
-pub(in crate::wire::system_around) fn presence_counts(app: &App) -> Option<PresenceCounts> {
+/// of this process and the sessions outside Topics (none while the claude
+/// tracker is off: our own would read as strangers). Blocking.
+pub(in crate::wire::system_around) fn presence_counts(app: &Arc<App>) -> Option<PresenceCounts> {
     let live = Source::live_turns(app) as f64;
-    app.ctx.db.read_blocking(|db| Ok(compute_presence_counts(db, &Reads, &Reads, live, 0.0, 0.0))).ok()
+    let outside = crate::wire::dispatcher::external_census(app).map(|census| census.list(false)).unwrap_or_default();
+    let working = outside.iter().filter(|s| s.state == "active").count() as f64;
+    app.ctx.db.read_blocking(|db| Ok(compute_presence_counts(db, &Reads, &Reads, live, outside.len() as f64, working))).ok()
 }
 
 struct Source {
     app: Weak<App>,
     since: i64,
-    said: AtomicBool,
 }
 
 impl Source {
@@ -74,9 +71,6 @@ impl PresenceSource for Source {
     fn snapshot(&self) -> PresenceSnapshot {
         let empty = PresenceSnapshot { since: self.since, ..Default::default() };
         let Some(app) = self.app.upgrade() else { return empty };
-        if !self.said.swap(true, Ordering::Relaxed) {
-            println!("[discord] sessions outside Topics are not counted: not wired: server-chat::api::ExternalSessionsService");
-        }
         let Some(counts) = presence_counts(&app) else { return empty };
         PresenceSnapshot {
             open_sessions: counts.open_sessions as i64,
@@ -86,8 +80,8 @@ impl PresenceSource for Source {
                 Value::String(name) => Some(name),
                 _ => None,
             },
-            external_sessions: 0,
-            external_working: 0,
+            external_sessions: counts.external_sessions as i64,
+            external_working: counts.external_working as i64,
             since: self.since,
         }
     }
@@ -113,7 +107,7 @@ pub(super) fn start(app: &Arc<App>) {
     }
     let env: jsx::Env = std::env::vars().collect();
     let config = PresenceConfig::from_env(&env, DEFAULT_CLIENT_ID, DEFAULT_LARGE_IMAGE);
-    let source = Source { app: Arc::downgrade(app), since: js::now_ms(), said: AtomicBool::new(false) };
+    let source = Source { app: Arc::downgrade(app), since: js::now_ms() };
     let presence = Presence::new(source, config, net_connector());
     let period: Duration = presence.refresh();
     let presence = Arc::new(Mutex::new(presence));

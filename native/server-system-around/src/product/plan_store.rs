@@ -4,12 +4,14 @@
 use serde_json::{json, Value};
 use topics_server_core::rusqlite::{self, params, types::Value as Sql, Connection, OptionalExtension};
 
+use super::big_cards::big_cards_route;
+use super::goals_view::goals_view;
 use super::js;
 use super::plan::{build_plan, rows, PlanOptions};
 use super::ports::{PlanRules, ProjectIds};
 
 /// The tables only this slice writes once it is on.
-pub const PLAN_TABLES: &[&str] = &["plan_areas", "plan_milestones", "plan_task_links", "plan_sources"];
+pub const PLAN_TABLES: &[&str] = &["plan_areas", "plan_milestones", "plan_task_links", "plan_sources", "plan_loose_cards", "plan_forecasts"];
 const MILESTONE_STATUS: [&str; 3] = ["open", "done", "dropped"];
 
 #[derive(Debug)]
@@ -27,7 +29,7 @@ impl From<rusqlite::Error> for PlanError {
     }
 }
 
-fn invalid<T>(message: &str) -> Result<T, PlanError> {
+pub(super) fn invalid<T>(message: &str) -> Result<T, PlanError> {
     Err(PlanError::Invalid(message.into()))
 }
 
@@ -50,7 +52,7 @@ fn required(v: Option<&Value>, field: &str) -> Result<String, PlanError> {
     }
 }
 
-fn now() -> String {
+pub(super) fn now() -> String {
     topics_server_core::js::iso_time(topics_server_core::js::now_ms())
 }
 
@@ -213,16 +215,19 @@ pub fn link_task(db: &Connection, task_id: &str, milestone_id: Option<&Value>) -
     if milestone_project != task_project {
         return invalid("milestone belongs to another project");
     }
+    // A moved card takes the new time too: the forecast sees the move by it.
     db.execute(
         "INSERT INTO plan_task_links (task_id, milestone_id, created_at) VALUES (?,?,?)
-            ON CONFLICT(task_id) DO UPDATE SET milestone_id = excluded.milestone_id",
+            ON CONFLICT(task_id) DO UPDATE SET milestone_id = excluded.milestone_id, created_at = excluded.created_at",
         params![task_id, milestone, now()],
     )?;
+    db.execute("DELETE FROM plan_loose_cards WHERE task_id = ?", [task_id])?;
     Ok(())
 }
 
 pub fn unlink_task(db: &Connection, task_id: &str) -> Result<(), PlanError> {
     db.execute("DELETE FROM plan_task_links WHERE task_id = ?", [task_id])?;
+    db.execute("DELETE FROM plan_loose_cards WHERE task_id = ?", [task_id])?;
     Ok(())
 }
 
@@ -281,6 +286,10 @@ pub struct PlanRequest<'a> {
     /// First value of each query parameter.
     pub project_id: Option<&'a str>,
     pub include_done: Option<&'a str>,
+    /// `view=goals`: what the board's goal cards need, a fraction of the whole tree.
+    pub view: Option<&'a str>,
+    /// `title` of a big card.
+    pub title: Option<&'a str>,
     /// The JSON body; `Null` when it could not be read.
     pub body: &'a Value,
     /// `listProjectDirs()`, empty when it fails.
@@ -299,7 +308,22 @@ fn dispatch(db: &Connection, req: PlanRequest, rules: &dyn PlanRules, ids: &dyn 
             known_dirs: req.known_dirs,
             ..Default::default()
         };
-        return Ok(Some((200, build_plan(db, &options, rules, ids)?)));
+        let tree = build_plan(db, &options, rules, ids)?;
+        return Ok(Some((200, if req.view == Some("goals") { goals_view(tree) } else { tree })));
+    }
+    if pathname == "/api/plan/big-cards" {
+        let project = match req.project_id {
+            Some(project) => project,
+            None if method == "PUT" => body.get("projectId").and_then(Value::as_str).unwrap_or(""),
+            None => "",
+        };
+        if project.is_empty() {
+            return invalid("projectId is required");
+        }
+        return match big_cards_route(db, rules, project, method, req.title, body) {
+            None => Ok(None),
+            Some(answer) => answer.map(Some).map_err(PlanError::Internal),
+        };
     }
     if pathname == "/api/plan/areas" && method == "POST" {
         return Ok(Some((201, create_area(db, body)?)));
@@ -352,12 +376,19 @@ pub fn handle(db: &Connection, req: PlanRequest, rules: &dyn PlanRules, ids: &dy
     if !req.pathname.starts_with("/api/plan") {
         return None;
     }
-    let error = |status: u16, code: &str, message: String| Some(Ok((status, json!({ "error": message, "code": code }))));
     match dispatch(db, req, rules, ids) {
         Ok(answer) => answer.map(Ok),
-        Err(PlanError::NotFound(m)) => error(404, "not_found", m),
-        Err(PlanError::Conflict(m)) => error(409, "conflict", m),
-        Err(PlanError::Invalid(m)) => error(400, "invalid_input", m),
-        Err(PlanError::Internal(m)) => Some(Err(m)),
+        Err(error) => Some(refusal(error)),
     }
+}
+
+/// The answer of a refusal; `Err` is a 500.
+pub(super) fn refusal(error: PlanError) -> Result<(u16, Value), String> {
+    let (status, code, message) = match error {
+        PlanError::NotFound(m) => (404, "not_found", m),
+        PlanError::Conflict(m) => (409, "conflict", m),
+        PlanError::Invalid(m) => (400, "invalid_input", m),
+        PlanError::Internal(m) => return Err(m),
+    };
+    Ok((status, json!({ "error": message, "code": code })))
 }

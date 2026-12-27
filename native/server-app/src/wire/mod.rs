@@ -9,8 +9,8 @@ use crate::App;
 
 mod agents;
 mod agents_around;
-mod attention;
-mod browser;
+pub(crate) mod attention;
+pub(crate) mod browser;
 mod browser_api;
 mod capacity;
 mod chat;
@@ -37,14 +37,18 @@ mod prompt;
 mod providers;
 mod relay;
 mod remote_agents;
+mod request_log;
+pub mod restart;
 mod review;
-mod shared;
+mod review_ci;
+pub(crate) mod shared;
 #[cfg(test)]
 mod switch_on_tests;
-mod system_around;
+pub(crate) mod system_around;
 mod tasks;
 mod tasks_api;
 mod terminals;
+mod test_surface;
 pub(crate) mod turn_ceiling;
 mod usage;
 mod voice_call;
@@ -88,6 +92,7 @@ pub fn install(app: &Arc<App>) {
     tasks::install(app);
     tasks_api::install(app);
     terminals::install(app);
+    test_surface::install(app);
     usage::install(app);
     voice_call::install(app);
     worktrees::install(app);
@@ -126,13 +131,17 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         .merge(relay::router(app))
         .merge(remote_agents::router(app))
         .merge(review::router(app))
+        .merge(shared::router(app))
         .merge(system_around::router(app))
         .merge(tasks::router(app))
         .merge(tasks_api::router(app))
         .merge(terminals::router(app))
+        .merge(test_surface::router(app))
         .merge(usage::router(app))
         .merge(voice_call::router(app))
         .merge(worktrees::router(app))
+        .layer(axum::middleware::from_fn(test_surface::route_fault))
+        .layer(axum::middleware::from_fn_with_state(app.clone(), request_log::logged))
 }
 
 pub fn start(app: &Arc<App>) {

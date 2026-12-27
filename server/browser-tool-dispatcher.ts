@@ -211,7 +211,8 @@ async function nativeVisionOp(
     const vpRaw = await nativeDelegateRegistry.delegateOp(contextId, "browser_eval", {
       expression: "JSON.stringify({width:innerWidth,height:innerHeight})",
     });
-    if (typeof vpRaw === "string") viewport = JSON.parse(vpRaw);
+    const vp = (vpRaw as { result?: unknown } | null)?.result;
+    if (typeof vp === "string") viewport = JSON.parse(vp);
   } catch {
     /* fall through to the fallback viewport */
   }

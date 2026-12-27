@@ -19,6 +19,9 @@ import * as status from "../../server/services/branch-status";
 import { changeUndoneOn, someHunkUndoneOn } from "../../server/services/change-undone";
 import { archiveTagFor, readBranchLives, sweepFinishedBranchesAcross } from "../../server/services/finished-branches-on-origin";
 import { integrationBranch, integrationBranchSync } from "../../server/services/integration-branch";
+import { checkMergedPr, differenceNote } from "../../server/services/merged-pr-files";
+import { createMergedPrIndex } from "../../server/services/merged-pr-index";
+import { squashRepo, type SquashedPr, type SquashRepo } from "../../server/services/merged-pr.harness";
 import { probeLiveWorktreeAt } from "../../server/services/live-worktree-probe";
 import { createNodeBranchPlanter } from "../../server/services/node-branch-plant";
 import { createNodeCheckWorktrees, nodeCheckRoot, openNodeDeliveryCheckout } from "../../server/services/node-check-worktree";
@@ -556,6 +559,74 @@ describe("the delivery of a node", () => {
     for (const repoPath of [w.work, ...badFolders(w)]) await same("originUrlOf", { repoPath }, url(repoPath));
   }, SLOW);
 
+});
+
+describe("the merged pull request of a branch", () => {
+  const revert = (fx: SquashRepo, pr: SquashedPr) => { fx.git("revert", "--no-commit", "-X", "theirs", pr.mergeCommit); fx.git("commit", "-qm", "revert"); };
+  const takeMain = (fx: SquashRepo, pr: SquashedPr) => { fx.git("checkout", "-q", pr.branch); fx.git("merge", "-q", "-X", "theirs", "-m", "take main", "main"); fx.git("checkout", "-q", "main"); };
+  const cases: Array<[string, string, (fx: SquashRepo) => SquashedPr]> = [
+    ["squashed, main moved on", "on-main", (fx) => fx.squashedBranch()],
+    ["a file edited after the merge", "differs", (fx) => { const pr = fx.squashedBranch(); fx.commitOn(pr.branch, "b.txt", "later\n"); return pr; }],
+    ["a change taken back after the merge", "differs", (fx) => { const pr = fx.squashedBranch(); fx.commitOn(pr.branch, "a.txt", "one\n"); return pr; }],
+    ["main edited other lines before", "on-main", (fx) => fx.squashedOverMovedMain()],
+    ["main renamed the file", "on-main", (fx) => fx.squashedOverRename("old.txt", "new.txt", "old.txt")],
+    ["work added to a renamed file", "differs", (fx) => { const pr = fx.squashedOverRename("old.txt", "new.txt", "old.txt"); fx.commitOn(pr.branch, "old.txt", "1\n2\n3\nadded\n5\n6\n7\nfrom the card\n"); return pr; }],
+    ["a file added to a moved folder", "differs", (fx) => { const pr = fx.squashedOverRename("lib", "core", "lib/shared.txt"); fx.commitOn(pr.branch, "lib/late.txt", "added\n"); return pr; }],
+    ["the branch is behind the merged head", "on-main", (fx) => { const pr = fx.squashedOverRename("old.txt", "new.txt", "old.txt"); fx.git("update-ref", `refs/heads/${pr.branch}`, `${pr.tip}^`, pr.tip); return pr; }],
+    ["the merge was reverted", "differs", (fx) => { const pr = fx.squashedBranch(); revert(fx, pr); return pr; }],
+    ["took main, then the revert", "differs", (fx) => { const pr = fx.squashedBranch(); takeMain(fx, pr); revert(fx, pr); return pr; }],
+    ["the revert, then took main", "differs", (fx) => { const pr = fx.squashedBranch(); revert(fx, pr); takeMain(fx, pr); return pr; }],
+    ["took main, nothing of its own", "on-main", (fx) => { const pr = fx.squashedBranch(); takeMain(fx, pr); return pr; }],
+    ["took main, then committed", "differs", (fx) => { const pr = fx.squashedBranch(); takeMain(fx, pr); for (let i = 0; i < 12; i++) fx.commitOn(pr.branch, `late è ${i}.txt`, "late\n"); return pr; }],
+    ["a merge commit nobody has", "unknown", (fx) => ({ ...fx.squashedBranch(), mergeCommit: "1".repeat(40) })],
+  ];
+  for (const [name, state, make] of cases) test(name, async () => {
+    const fx = squashRepo();
+    roots.push(fx.dir);
+    const pr = make(fx);
+    fx.git("config", "commit.gpgsign", "false");
+    mkdirSync(join(fx.repo, "app"));
+    const merged = { number: 5063, state: "MERGED" as const, mergeCommit: pr.mergeCommit, headRefOid: pr.tip, armed: false, dequeued: false, intoDefault: true };
+    const later = { ...merged, number: 5070, mergeCommit: fx.git("rev-list", "--max-parents=0", "main") };
+    // Also from a subfolder: git reads a pathspec from where it runs.
+    for (const repoPath of [fx.repo, join(fx.repo, "app")])
+      for (const pulls of [[merged], [{ ...merged, headRefOid: null }], [later, merged], [{ ...merged, intoDefault: false }], []]) {
+        const verdict = await checkMergedPr(repoPath, pr.branch, { lookup: async () => ({ ok: true, value: pulls }) });
+        if (pulls[0] === merged) expect(verdict.state).toBe(state as typeof verdict.state);
+        // Which of the three differences it is, the note says.
+        const { reverted: _, tookMain: __, ...said } = { reverted: undefined, tookMain: undefined, ...verdict };
+        await same("checkMergedPr", { repoPath, branch: pr.branch, pulls }, { verdict: said, note: verdict.state === "differs" ? differenceNote(verdict) : null });
+      }
+  }, SLOW);
+
+  test("the bulk listing", async () => {
+    const row = (n: number, updated: string, over: Partial<Record<"merged" | "branch" | "repo" | "base" | "head", string>> = {}) =>
+      [n, updated, over.merged ?? "2026-01-01T00:00:00Z", `merge${n}`, over.branch ?? `topics/b${n}`, over.head ?? `head${n}`, over.repo ?? "o/r", over.base ?? "main", "main"].join("\t");
+    const old = Array.from({ length: 100 }, (_, i) => row(200 + i, "2026-02-01T00:00:00Z"));
+    const JAN = "2026-01-01T00:00:00Z";
+    const tail = [row(1, JAN, { branch: "topics/twice" }), row(2, JAN, { branch: "topics/twice", head: "" }), row(3, JAN, { merged: "" }), row(4, JAN, { repo: "fork/r" }), row(5, JAN, { base: "other" })];
+    const reads: Array<string[][] | null> = [
+      null, [old, tail], [[row(900, "2026-03-01T00:00:00Z"), ...old.slice(0, 99)], tail], [[row(901, "2026-04-01T00:00:00Z"), ...old.slice(0, 99)], tail], null, [["1\t2"]], [[]],
+    ];
+    let pages: string[][] | null = null;
+    let asked: number[] = [];
+    const index = createMergedPrIndex({
+      repo: async () => ({ ok: true, value: "o/r" }),
+      run: async (argv) => {
+        const page = Number(/&page=(\d+)/.exec(argv[2]!)![1]);
+        asked.push(page);
+        return pages ? { code: 0, out: (pages[page - 1] ?? []).join("\n"), err: "" } : { code: 1, out: "", err: "rate limit" };
+      },
+    });
+    const bun: unknown[] = [];
+    for (pages of reads) {
+      asked = [];
+      const got = await index("/repo");
+      const found = got.ok ? Object.fromEntries([...got.value].map(([b, pulls]) => [b, pulls.map((p) => [p.number, p.mergeCommit, p.headRefOid, p.intoDefault])])) : { error: { error: got.error } };
+      bun.push({ asked, found });
+    }
+    await same("mergedPrIndex", { reads }, bun);
+  }, SLOW);
 });
 
 describe("throwaway checkouts", () => {

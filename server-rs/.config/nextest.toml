@@ -9,3 +9,9 @@ failure-output = "final"
 [[profile.default.overrides]]
 filter = 'test(every_starting_version_reaches_the_same_schema)'
 slow-timeout = { period = "60s", terminate-after = 8 }
+
+# A land is dozens of git processes and its GitHub calls share one gate, one a second: on the
+# Intel Mac some take over the two minutes above. Their own wait (`LANDS`) must end first.
+[[profile.default.overrides]]
+filter = 'test(landing::tests::) | test(remote::e2e_tests::)'
+slow-timeout = { period = "60s", terminate-after = 4 }

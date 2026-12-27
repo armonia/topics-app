@@ -5,14 +5,17 @@
 //! other parts of the server: [`ports`].
 
 pub mod api;
+pub mod bounce_rounds;
 pub mod fake;
 #[doc(hidden)]
 pub mod parity;
 pub mod ports;
 pub mod pure;
 pub mod reconciler;
+pub mod rows;
 mod service;
 pub mod side;
+pub mod step_log;
 
 pub use api::*;
 pub use service::triage::{Choice, Decision, Mode, Modes, Request as TriageRequest, TRIAGE_AUTHOR};

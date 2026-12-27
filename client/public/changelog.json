@@ -1,10 +1,276 @@
 [
   {
-    "version": "2.5.169",
-    "date": "2026-12-25",
+    "version": "2.5.173",
+    "date": "2026-12-26",
     "sections": {
       "new": [],
-      "fixes": [],
+      "fixes": [
+        {
+          "it": "the cloud's session limit keeps its measured cost and uses unused quota (#5806)",
+          "en": "",
+          "scope": "dispatch",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Stop warning \"NOT merged\" on branches their merged pull request holds (#5787)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.172",
+    "date": "2026-12-26",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "a chat moved while the page connects is no longer lost until a reload (#5795)",
+          "en": "",
+          "scope": "sidebar",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "claude/card-c4ef3ea0-0464-mckz3v (card c4ef3ea0) (#5774)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-f58faa87-dc32 (card f58faa87) (#5745)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-f58faa87-8dd7-c18e75 (card f58faa87) (#5789)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Model menu: the model a chat runs by default is never folded away (#5791)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "the sidebar motion proofs run on painted frames, not on the wall clock (#5796)",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        },
+        {
+          "it": "Fail a check when cloud quota renews unused with free seats and free backlog cards (#5794)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/padded-cocoon (card 47905cd4) (#5512)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Design group 2: readable reasoning and questions, useful hints, the files of this Mac, one field for a new tab, one meter for time and usage (#5615)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "claude/card-bdd09c3f-9ef0-cg7oin (card bdd09c3f) (#5798)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.171",
+    "date": "2026-12-26",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "a refused delivery wakes the agent once per run (#5737)",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        },
+        {
+          "it": "the cloud's session limit no longer pays for the Mac (#5777)",
+          "en": "",
+          "scope": "dispatch",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "claude/card-967570df-c7ad-9q041q (card 967570df) (#5731)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-fb62f2d7-b362 (card fb62f2d7) (#5730)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-0f3bdff6-7ea4-mfqiyq (card 0f3bdff6) (#5743)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-4484b31b-c570 (card 4484b31b) (#5747)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-5d6f07a5-49e7 (card 5d6f07a5) (#5773)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-f09d8773-6eff-qmz3di (card f09d8773) (#5780)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "what an agent brings after its job was closed still reaches the chat (#5756)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "re-run a starved run when the only other reds are summary jobs (#5753)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "the mock of the browser's socket stops its frames with the socket (#5699)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-428342d9-6a6c-jo0ohw (card 428342d9) (#5698)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "measure the streaming bench again before calling it red (#5757)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.170",
+    "date": "2026-12-26",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "a changed icon shows within seconds on a loaded machine too (#5720)",
+          "en": "",
+          "scope": "projects",
+          "breaking": false
+        },
+        {
+          "it": "a red version PR is re-run once, then closed (#5723)",
+          "en": "",
+          "scope": "release",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Video aperti fermi, muti e col primo fotogramma visibile (card 1aa95101) (#5677)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "claude/card-de1f7edb-f79e (card de1f7edb) (#5711)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-e01c04bb-5eda-zxtbfh (card e01c04bb) (#5712)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-680c2aca-d17d (card 680c2aca) (#5717)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "bound and retry the Linux webview deps install (#5721)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "the provider spec leaves the server's default model as it was (#5763)",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        },
+        {
+          "it": "claude/card-c48cd8bb-6acb-44rqcq (card c48cd8bb) (#5673)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-35f3193b-338e-r0qf9g (card 35f3193b) (#5725)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.169",
+    "date": "2026-12-26",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "a redelivery replaces the CI shot of the earlier commit (#5687)",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        },
+        {
+          "it": "Topics' own processes are never billed to one chat (#5714)",
+          "en": "",
+          "scope": "usage",
+          "breaking": false
+        }
+      ],
       "perf": [],
       "internal": [
         {
@@ -21,6 +287,42 @@
         },
         {
           "it": "claude/card-3f3fe5c6-ea7d-5uzwpq (card 3f3fe5c6) (#5685)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-73f4b264-898f-71dj6b (card 73f4b264) (#5692)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-2ecdc1d6-0459 (card 2ecdc1d6) (#5695)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-c205c23c-bd16-rw7oy0 (card c205c23c) (#5694)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-a2ac8c24-212a-8xwcwr (card a2ac8c24) (#5701)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-a4232e9f-6d71-oaeqct (card a4232e9f) (#5703)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-670c3e54-b44e-h451io (card 670c3e54) (#5684)",
           "en": "",
           "scope": null,
           "breaking": false

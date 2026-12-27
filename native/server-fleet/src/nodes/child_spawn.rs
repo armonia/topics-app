@@ -1,6 +1,7 @@
 //! The outbound leg of a `spawn_agent` child going to a paired node
-//! (`lib/subagent-remote-spawn.ts`). A "no" at any step is `None`: the local
-//! spawn then runs unchanged.
+//! (`lib/subagent-remote-spawn.ts`). A "no" of one node is not yet a "no": the
+//! next free one is asked. When none takes it, `Stayed` says why and the local
+//! spawn runs (or the caller, who asked for a node, is refused with it).
 
 use std::sync::LazyLock;
 
@@ -42,6 +43,8 @@ pub struct ChildSpawnInput {
     pub effort: Option<String>,
     pub runtime: Option<String>,
     pub mac_only_resource: Option<String>,
+    /// The word of the prompt it was read from.
+    pub mac_only_word: Option<String>,
     pub machine: Option<String>,
     pub local_place: Option<String>,
     pub is_git_repo: bool,
@@ -54,6 +57,10 @@ pub struct ChildSpawnInput {
 pub enum ChildSpawn {
     Started { machine_id: String, run_id: String, branch: String },
     Refused { reason: String },
+    /// The parent may not start a child now (`status: 429`).
+    OverCap { reason: String },
+    /// No node takes this spawn: never a candidate, or every free one said no.
+    Stayed { reason: String },
 }
 
 async fn model_for_node(ports: &impl ChildSpawnPorts, input: &ChildSpawnInput, machine_id: &str) -> Option<Option<String>> {
@@ -68,43 +75,79 @@ async fn model_for_node(ports: &impl ChildSpawnPorts, input: &ChildSpawnInput, m
     node_model_of(ports, model, &listed)
 }
 
-pub async fn spawn_remote_child(ports: &impl ChildSpawnPorts, input: &ChildSpawnInput) -> Option<ChildSpawn> {
-    if !ports.decide_remote(input) {
-        return None;
+pub async fn spawn_remote_child(ports: &impl ChildSpawnPorts, input: &ChildSpawnInput) -> ChildSpawn {
+    let stay = |reason: String| ChildSpawn::Stayed { reason };
+    if let Err(reason) = ports.decide_remote(input) {
+        return stay(reason);
     }
-    let origin_url = input.origin_url.as_deref().filter(|u| !u.is_empty())?;
-    let node = ports.pick_node()?;
-    // Before the first await: whoever picks next must see this seat taken.
-    ports.hold_seat(&node.machine_id);
+    let Some(origin_url) = input.origin_url.as_deref().filter(|u| !u.is_empty()) else {
+        return stay("cwd has no git origin, so a node cannot find the project".into());
+    };
     let branch = format!("topics-child-{}", input.id);
     if !ports.is_plain_branch_name(&branch) {
-        return None;
+        return stay(format!("\"{branch}\" is not a plain branch name"));
     }
-    let model = model_for_node(ports, input, &node.machine_id).await?;
-    let bytes = ports.snapshot_bundle(&input.cwd, &branch, CHILD_BUNDLE_MARGIN_COMMITS).await?;
-    if bytes.len() > input.max_bundle_bytes.unwrap_or(MAX_CHILD_BUNDLE_BYTES) {
-        return None;
-    }
-    let body: Map<String, Value> = [
-        ("originTaskId", json!(input.id)),
-        ("originUrl", json!(origin_url)),
-        ("text", json!(format!("{}{REMOTE_CHILD_ANSWER_RULE}", input.prompt))),
-        ("description", json!(input.name)),
-        ("model", json!(model)),
-        ("effort", json!(input.effort)),
-        ("baseBranch", json!(branch)),
-        ("branchBundle", json!(bundle_base64(&bytes))),
-    ]
-    .into_iter()
-    .map(|(k, v)| (k.to_string(), v))
-    .collect();
-    match ports.start_run(&node, body).await {
-        Ok(Ok(run_id)) => Some(ChildSpawn::Started { machine_id: node.machine_id, run_id, branch }),
-        Ok(Err(reason)) => Some(ChildSpawn::Refused { reason }),
-        // The node said no to this run: the child stays here.
-        Err(error) => {
-            ports.warn(&format!("[spawn] remote child {}: {} refused the run, staying local: {error}", input.id, node.name));
-            None
+
+    // Asked only once a node would take it: a child that stays here meets its own gates.
+    if ports.pick_node(&[]).is_some() {
+        match ports.refusal() {
+            Ok(None) => {}
+            Ok(Some(reason)) => return ChildSpawn::OverCap { reason },
+            Err(reason) => return ChildSpawn::Refused { reason },
         }
     }
+
+    let mut asked: Vec<String> = Vec::new();
+    let mut refusals: Vec<String> = Vec::new();
+    let mut unaddressed = None;
+    let mut bytes: Option<Vec<u8>> = None;
+    while let Some(node) = ports.pick_node(&asked) {
+        // Before the first await: whoever picks next must see this seat taken.
+        if !ports.hold_seat(&node.machine_id) {
+            // Another spawn took it since the look: look again.
+            continue;
+        }
+        asked.push(node.machine_id.clone());
+        let Some(model) = model_for_node(ports, input, &node.machine_id).await else {
+            let wanted = input.model.as_deref().unwrap_or("");
+            refusals.push(format!("{} does not list a model for \"{wanted}\" (or its catalog cannot be read)", node.name));
+            continue;
+        };
+        if bytes.is_none() {
+            bytes = ports.snapshot_bundle(&input.cwd, &branch, CHILD_BUNDLE_MARGIN_COMMITS).await;
+        }
+        let Some(bundle) = &bytes else { return stay("the snapshot of the parent's checkout could not be taken".into()) };
+        if bundle.len() > input.max_bundle_bytes.unwrap_or(MAX_CHILD_BUNDLE_BYTES) {
+            return stay(format!("the snapshot of the parent's checkout is too large ({} bytes)", bundle.len()));
+        }
+        let body: Map<String, Value> = [
+            ("originTaskId", json!(input.id)),
+            ("originUrl", json!(origin_url)),
+            ("text", json!(format!("{}{REMOTE_CHILD_ANSWER_RULE}", input.prompt))),
+            ("description", json!(input.name)),
+            ("model", json!(model)),
+            ("effort", json!(input.effort)),
+            ("baseBranch", json!(branch)),
+            ("branchBundle", json!(bundle_base64(bundle))),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v))
+        .collect();
+        match ports.start_run(&node, body).await {
+            Ok(Ok(run_id)) => return ChildSpawn::Started { machine_id: node.machine_id, run_id, branch },
+            Ok(Err(reason)) => unaddressed = Some(reason),
+            // The node said no to this run: the next one is asked.
+            Err(error) => {
+                ports.warn(&format!("[spawn] remote child {}: {} refused the run: {error}", input.id, node.name));
+                refusals.push(format!("{} refused the run: {error}", node.name));
+            }
+        }
+    }
+    if !refusals.is_empty() {
+        return stay(refusals.join("; "));
+    }
+    if let Some(reason) = unaddressed {
+        return ChildSpawn::Refused { reason };
+    }
+    stay("no node is online (no paired node with a free seat)".into())
 }

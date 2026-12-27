@@ -21,6 +21,12 @@ impl Registry {
         assert!(before.is_none(), "{} is installed twice", type_name::<T>());
     }
 
+    /// Puts a service of the test in the place of the one `install` built.
+    #[cfg(test)]
+    pub fn swap<T: Any + Send + Sync>(&self, service: Arc<T>) {
+        self.services.write().unwrap_or_else(|p| p.into_inner()).insert(TypeId::of::<T>(), service);
+    }
+
     pub fn find<T: Any + Send + Sync>(&self) -> Option<Arc<T>> {
         let found = self.services.read().unwrap_or_else(|p| p.into_inner()).get(&TypeId::of::<T>()).cloned()?;
         found.downcast().ok()

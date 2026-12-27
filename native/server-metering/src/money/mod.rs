@@ -9,6 +9,8 @@ mod model_pricing;
 
 pub mod budget;
 pub mod cloud;
+mod cloud_brake;
+pub mod cloud_memory;
 mod cloud_quota;
 pub mod context;
 pub mod history;

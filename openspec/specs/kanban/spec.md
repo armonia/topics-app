@@ -325,6 +325,26 @@ sintesi di 1-2 frasi e riprovare. Unica eccezione al gate `done`: gli **step pro
 - **THEN** `main` SHALL essere riportato dentro il ramo PRIMA di misurare, una volta per consegna, e la nota SHALL restare nel filo
 - **AND** se il riallineamento non è possibile (conflitto, albero sporco) quello SHALL essere il verdetto: 409 con i file, nessun comando eseguito
 
+La consegna NON SHALL tenere fermo l'agente (dal 25/12/2026: cinque consegne
+avevano passato 44 minuti su 204 appese a `update_task`). La richiesta SHALL essere
+risposta entro la gamba chiesta più un margine, qualunque passo stia girando
+(hook, pubblicazione, riallineamento, anteprima, check); `update_task` SHALL
+rispondere entro 5 s e dire di chiudere il turno. Una card con la consegna in
+corso e nessun turno aperto NON SHALL essere risvegliata, sollecitata o contata
+come tentativo. Un rifiuto arrivato dopo la risposta SHALL essere scritto sulla
+card da qualunque stato la consegna sia partita. Se la card è `in_progress`, legata
+a una chat e non presa da una persona, il rifiuto SHALL risvegliare l'agente, al
+massimo 3 volte di fila senza una parola di una persona; oltre, la card SHALL essere
+parcheggiata per una persona. In ogni altro caso la risposta NON SHALL promettere un
+risveglio. Una card che entra in review senza un turno aperto SHALL avere la stessa
+anteprima e la stessa pulizia della cartella di lavoro di una consegnata a turno vivo.
+
+#### Scenario: check lenti, risposta subito
+- **GIVEN** una consegna con un check che non finisce
+- **WHEN** l'agente chiama `update_task(status='review')`
+- **THEN** lo strumento SHALL rispondere entro 5 s e la card SHALL restare `in_progress` con i check in corso
+- **AND** a check verdi la card SHALL passare in review da sola, e a check rossi l'agente SHALL essere risvegliato con l'output
+
 #### Scenario: il client smette di aspettare i check
 - **GIVEN** una consegna a cui il cancello ha risposto 202 e un client che non richiama più
 - **WHEN** i check finiscono
@@ -752,6 +772,11 @@ rapporto di consegna, senza esprimere giudizi sulla qualità del lavoro:
    storia (`git log --all -S`);
 5. ogni card citata (`card <id8>`, `task <id8>`) DEVE esistere sulla board: un
    rinvio a una card inesistente non è una citazione, è un lavoro perso.
+
+I repository in cui cercare DEVONO comprendere quello di ogni riga `dir:` della
+descrizione della card, anche se non è un progetto né ha un worktree registrato.
+Quando il ramo consegnato non porta diff, il mandato del revisore DEVE nominare
+quelle cartelle.
 
 Un rapporto che non cita **niente di verificabile** NON DEVE essere trattato come
 un rapporto che ha superato i controlli: "niente da controllare" e "controllato e
@@ -1192,14 +1217,12 @@ cancello lo riportava come `null`, la stessa parola di una board senza comandi,
 e la consegna passava in review con i check ancora «in corso» a ogni reload del
 watcher. La consegna in attesa di quel giro SHALL rispondere come una gamba
 ancora in volo (202 `review_checks_running`), NON con un errore, e la card NON
-SHALL muoversi. L'agente non SHALL ritentare a mano: il client (`update_task`)
-richiama da solo, trova il socket chiuso dall'uscita e ritenta quel silenzio
-dentro la sua grazia di trasporto, e dopo il riavvio un giro nuovo rimisura la
-consegna. Un 503 arrivava invece all'agente come errore, e l'agente richiamava
+SHALL muoversi. L'agente non SHALL ritentare: il client (`update_task`) ha
+già risposto, la consegna è ricordata dal server, e dopo il riavvio un giro nuovo
+la rimisura. Un 503 arrivava invece all'agente come errore, e l'agente richiamava
 subito dentro il server morto. Una consegna che arriva mentre il server si sta
 spegnendo SHALL aspettare la sua gamba prima della stessa risposta, senza
-riallineare il ramo: risposta subito, il client richiamerebbe a raffica per
-tutta l'uscita, spendendo una gamba a chiamata.
+riallineare il ramo.
 
 #### Scenario: con CI il semaforo resta acceso
 - **GIVEN** due check della board sullo stesso cancello, con `CI=1` e nessun conteggio nell'ambiente del server
@@ -1250,10 +1273,10 @@ tutta l'uscita, spendendo una gamba a chiamata.
 - **THEN** la risposta SHALL essere 202 `review_checks_running`, la stessa di una gamba in volo, e la card SHALL restare `in_progress`
 - **AND** una consegna che arriva prima dell'uscita SHALL aspettare la sua gamba prima della stessa risposta, senza riallineare il ramo
 
-#### Scenario: il client di update_task attraversa il riavvio da solo
-- **GIVEN** una consegna con i check in corso e il client MCP `update_task` in attesa
-- **WHEN** le gambe ricevono in fila 202, 202 interrotta dallo spegnimento, `ECONNREFUSED` e poi 200 dal server nuovo
-- **THEN** `update_task` SHALL risolversi con la card in `review`, senza errori per l'agente
+#### Scenario: il riavvio dopo la risposta a update_task
+- **GIVEN** una consegna con i check in corso, già risposta dal client MCP `update_task`
+- **WHEN** il server ferma i check e ne parte uno nuovo
+- **THEN** il server nuovo SHALL rifare il giro e portare la card in `review`
 
 #### Scenario: la coda per lo slot non consuma il tetto
 - **GIVEN** un comando che aspetta 1,5 s uno slot, stampa la riga di `slot.ts` e poi lavora 1,5 s, sotto un tetto di 2 s
@@ -5621,7 +5644,7 @@ The composer of a landed card SHALL read as a plain note, not promise a turn to 
 
 Topics SHALL serve one line for heavy commands (tests, typechecks, builds, renders) that every harness on the machine can ask before running one. A request SHALL be admitted when a place is free and the machine has room, measured on available memory first and CPU second, never on how many agents exist; with nothing running the first request SHALL be admitted unless memory is critically low. A place held by a process SHALL live as long as that process does, and SHALL be freed when it dies. The client SHALL fail open: with Topics off, in error, or past the wait limit, the command runs.
 
-The number of places SHALL follow the machine's cores (a third of them, never under two), and a 1-minute load per core over the CPU ceiling SHALL hold the line like the CPU percentage does, the first holder included. The build of Topics itself (a release) SHALL wait in the same line.
+The number of places SHALL follow the machine's cores (a third of them, never under two), and a 1-minute load per core over its own ceiling (2 per core, not the CPU percentage ceiling: the agents alone keep the load above 0.85 per core with CPU free) SHALL hold the line, the first holder included. The build of Topics itself (a release) SHALL wait in the same line.
 
 #### Scenario: a full line
 - **WHEN** every place is held and another command asks
@@ -5630,6 +5653,14 @@ The number of places SHALL follow the machine's cores (a third of them, never un
 #### Scenario: a queue of processes
 - **WHEN** the load is 7.5 per core and the CPU percentage is under its ceiling
 - **THEN** no command SHALL be admitted
+
+#### Scenario: background load with nothing running
+- **WHEN** nothing is held, the load is 1.5 per core, the CPU is at 67% and memory is not low
+- **THEN** the first request SHALL be admitted
+
+#### Scenario: a command that stood in line
+- **WHEN** a command of the native engine waited at least one second in line, whether it then got a place or gave up
+- **THEN** its result SHALL say how long it waited, why, and how the wait ended
 
 #### Scenario: a holder dies
 - **WHEN** the process holding a place exits without releasing it

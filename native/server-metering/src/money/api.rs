@@ -85,8 +85,9 @@ pub struct TurnUsageWire {
 }
 
 pub use super::budget::{budget_folder_for_launch, budget_folder_for_session, is_agent_home, is_coordinator_folder};
+pub use super::cloud_memory::{CloudPaceMemory, EndedSession};
 pub use super::cloud::{
-    choose_cloud_seats, cloud_hold_reason, cloud_launch_accounts, cloud_pace, cloud_seats, pace_bypass, pace_wait_reason,
+    choose_cloud_seats, cloud_hold_reason, cloud_launch_accounts, cloud_pace, cloud_pace_with_tiers, cloud_seats, plan_weight, pace_bypass, pace_wait_reason,
     paced_slots, parse_cloud_quota, parse_cloud_weekly_limit, read_cloud_pace, CloudPaceBrake, CloudQuota, CloudQuotaReader, CloudSeat,
     CloudSessionLimit, PRUDENT_SESSION_COST,
     CLOUD_HOLD_KEY, CLOUD_WEEKLY_LIMIT_FALLBACK_MS,
@@ -113,7 +114,7 @@ pub use super::pricing::{
 };
 pub use super::project_calls::{call_weight, collect_project_calls, list_transcripts, CallTokens, TranscriptFile};
 pub use super::project_limit::{LimitUnit, ProjectLimits};
-pub use super::project_quota::{build_folder_resolver, project_quota, FolderResolver, SharedProjectQuota};
+pub use super::project_quota::{build_folder_resolver, count_project_quota, project_quota, Counted, FolderResolver, SharedProjectQuota};
 pub use super::routes::{project_quota_body, weekly_budget_rows, weekly_budgets, Answer as BudgetAnswer};
 pub use super::shapes::{usage_family, QUOTA_LIMIT_CHOICES, QUOTA_LIMIT_UNITS, QUOTA_SURFACES, USAGE_FAMILIES};
 pub use super::store::{is_orphan_tmp, UsageStore};

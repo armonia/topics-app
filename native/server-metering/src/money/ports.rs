@@ -90,6 +90,8 @@ pub trait PlanLogin: Send + Sync {
 /// One account of the rotation (`CloudAccountRow`, slice of the cloud accounts).
 #[derive(Debug, Clone, PartialEq)]
 pub struct CloudAccountRow {
+    /// The plan tier of its login (`rateLimitTier`), which sizes its week in the pace.
+    pub tier: Option<String>,
     pub account: String,
     pub label: Option<String>,
     /// `ok`, `quota`, `billing`, `github`, `refused`.

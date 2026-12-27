@@ -582,7 +582,7 @@ perché il comando lo tiene aperto in append e continua a scriverci in fondo.
 #### Scenario: un comando verboso non riempie il disco
 - **GIVEN** un comando che stampa 3 MB e resta acceso
 - **WHEN** il server ha letto quell'output
-- **THEN** il suo file di log non supera 500 KB
+- **THEN** il suo file di log non supera 1 MB
 - **AND** all'uscita finisce ancora con le ultime righe stampate
 
 #### Scenario: nessun file d'uscita

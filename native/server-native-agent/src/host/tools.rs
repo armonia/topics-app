@@ -158,11 +158,11 @@ impl HeavySlots for Heavy {
                 let _ = stop.send(Some("stopped".into()));
             })
         });
-        let place = crate::heavy::place_for(&self.address.base_url(), command, &watch).await;
+        let queued = crate::heavy::place_for(&self.address.base_url(), command, &watch).await;
         if let Some(task) = forward {
             task.abort();
         }
-        place.map(|p| Box::new(Place { _place: p }) as Box<dyn HeavyLease>)
+        queued.place.map(|p| Box::new(Place { _place: p }) as Box<dyn HeavyLease>)
     }
 }
 

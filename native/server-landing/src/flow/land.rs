@@ -5,11 +5,12 @@ use std::sync::Arc;
 
 use topics_server_core::js;
 
+use super::conflict::Seen;
 use super::nothing::Empty;
 use super::words::*;
 use super::{filled, head, open_steps, owned, text, Flow, LandRunOpts};
 use crate::api::LandOutcome;
-use crate::auto_merge::{land_fallout, AutoMergeResult, CardStatus, DeliverySnapshot, FalloutContext, LandSkipCode, Merged, RealignConflict, Skipped};
+use crate::auto_merge::{land_fallout, AutoMergeResult, CardStatus, DeliverySnapshot, FalloutContext, LandSkipCode, Merged, Skipped};
 use crate::github::land_stall::{bar_not_queued_why, clock, land_hand_to_person, StallAnswer};
 use crate::ports::flow::{FlowCards, FlowHost, FlowNote, Merger, Retraction};
 use crate::ports::{BeforeMerge, Card, CardNote, Cards, LandIntent, Thrown};
@@ -266,8 +267,9 @@ impl Flow {
                     }
                 }
             }
-            AutoMergeResult::Conflict { conflict_files, realign_conflict, .. } => {
-                self.land_conflict(run, conflict_files.as_deref(), realign_conflict.as_ref())?;
+            AutoMergeResult::Conflict { conflict_files, merge_conflict_files, realign_conflict, .. } => {
+                let seen = Seen { realign: realign_conflict.as_ref(), pull_request: conflict_files.as_deref(), merge: merge_conflict_files.as_deref() };
+                self.land_conflict(project, task, delivery.commit.as_deref(), seen)?;
             }
             AutoMergeResult::Skipped(skipped) if waiting => self.say_waiting(run, skipped),
             AutoMergeResult::Skipped(skipped) => self.land_skipped(run, skipped)?,
@@ -294,11 +296,14 @@ impl Flow {
             _ => LandOutcome::Unlanded,
         };
         let reason = match &res {
-            AutoMergeResult::Conflict { conflict_files, realign_conflict, .. } => Some(match (realign_conflict, conflict_files) {
+            AutoMergeResult::Conflict { conflict_files, merge_conflict_files, realign_conflict, .. } => Some(match (realign_conflict, conflict_files) {
                 (Some(rc), _) => format!("il ramo era indietro di {} commit e il realign ha fatto conflitto", rc.behind), // allow-italian: reason on the ticket
                 (None, Some(files)) if files.is_empty() => "la PR della card è in conflitto con main".to_owned(), // allow-italian: reason on the ticket
                 (None, Some(files)) => format!("la PR della card è in conflitto con main ({})", files.iter().take(20).cloned().collect::<Vec<_>>().join(", ")), // allow-italian: reason on the ticket
-                (None, None) => "il merge ha fatto conflitto con main".to_owned(), // allow-italian: reason on the ticket
+                (None, None) => {
+                    let on = merge_conflict_files.as_ref().map(|files| format!(" ({})", files.iter().take(20).cloned().collect::<Vec<_>>().join(", "))).unwrap_or_default();
+                    format!("il merge ha fatto conflitto con main{on}") // allow-italian: reason on the ticket
+                }
             }),
             AutoMergeResult::Skipped(s) if verdict == "unlanded" => Some(s.reason.clone()),
             // An empty reason must never read as "accepted": nothing was landed.
@@ -407,54 +412,6 @@ impl Flow {
         if merged.touched_server && serves {
             self.note(task, Some("service"), "Il landing tocca il server: andrà live al prossimo reload del server (hot-reload watch attivo, o riavvio manuale).")?; // allow-italian: note on the card
         }
-        Ok(())
-    }
-
-    /// A closed card never reopens because a merge failed.
-    fn is_closed(&self, project: &str, task: &str) -> bool {
-        self.task(task, Some(project)).is_some_and(|c| text(&c, "status") == Some("done"))
-    }
-
-    fn land_conflict(&self, run: &Run<'_>, pr_files: Option<&[String]>, realign: Option<&RealignConflict>) -> Result<(), String> {
-        let (project, task) = (run.project, run.task);
-        let files: &[String] = realign.map(|rc| rc.files.as_slice()).or(pr_files).unwrap_or_default();
-        let shown = if files.is_empty() { "nessun file elencabile".to_owned() } else { files.iter().take(20).cloned().collect::<Vec<_>>().join(", ") }; // allow-italian: note on the card
-        let pr_line = match pr_files {
-            Some(pr) => {
-                let on = if pr.is_empty() { String::new() } else { format!(" su {} file: {}", pr.len(), pr.iter().take(20).cloned().collect::<Vec<_>>().join(", ")) }; // allow-italian: note on the card
-                format!("La PR della card è in conflitto con main{on}. Non ho landato niente. ") // allow-italian: note on the card
-            }
-            None => "Merge automatico in conflitto con main. ".to_owned(), // allow-italian: note on the card
-        };
-        let behind = realign.map(|rc| format!("Il ramo era indietro di {} commit su main e riportare main dentro il ramo ha fatto conflitto su {} file: {shown}. Non ho landato niente. ", rc.behind, files.len())); // allow-italian: note on the card
-        // Read again after the merge: the card may have been closed or reopened meanwhile.
-        if self.is_closed(project, task) {
-            let first = behind.unwrap_or(pr_line);
-            let _ = self.ports.host.stamp_landing(task, "unlanded");
-            return self.note(task, None, &format!("{first}{CLOSED_STAYS_CLOSED}"));
-        }
-        let status_reason = match realign {
-            Some(rc) => format!("riportare main nel ramo (indietro di {}) ha fatto conflitto", rc.behind), // allow-italian: history of the card
-            None => "il land ha fatto conflitto con main".to_owned(), // allow-italian: history of the card
-        };
-        let sent_back = self.ports.cards.retract(&Retraction { task_id: task, project_id: project, status: "in_progress", status_reason: Some(&status_reason) })?;
-        // The bounce cap can refuse the move: the card stays with the owner.
-        if text(&sent_back, "status") != Some("in_progress") {
-            return Ok(());
-        }
-        let note = match behind {
-            Some(behind) => format!("{behind}Rimando all'agent per riconciliare."), // allow-italian: note on the card
-            None => format!("{pr_line}Rimando all'agent per risolvere."), // allow-italian: note on the card
-        };
-        self.note(task, None, &note)?;
-        let message = match realign {
-            Some(rc) => format!("Il tuo ramo è indietro di {} commit su main e il land ha provato a riportare main dentro il ramo: ha fatto CONFLITTO su questi file: {shown}. Nel tuo worktree rifai la BASE del ramo: `git fetch origin && git rebase origin/main` (su un nodo il `main` locale è vecchio e non mostra il conflitto), NON un merge di main dentro il ramo: risolvi quei file durante la rebase (non ce ne sono altri: la fusione del land è stata annullata, quindi riparti da zero), `git rebase --continue`, ripubblica il ramo con `git push --force-with-lease` se era già pubblicato, poi rimetti in review con update_task(status=\"review\"). Resta vietato toccare main: niente push, niente merge verso main.", rc.behind), // allow-italian: wording the agent reads
-            None => {
-                let on = if pr_files.is_some_and(|f| !f.is_empty()) { format!(" su questi file: {shown}") } else { String::new() }; // allow-italian: wording the agent reads
-                format!("Il merge automatico del tuo branch su main è andato in conflitto{on}. Rifai la BASE del tuo ramo sul main aggiornato (`git rebase main`: il tronco è il main LOCALE, perché è lì che il land fonde, e il land ci porta dentro `origin/main` da solo prima di toccare il tuo ramo), NON un merge di main dentro il ramo: risolvi i conflitti durante la rebase, ricommitta, poi rimetti in review con update_task(status=\"review\"). Resta vietato toccare main: niente push, niente merge verso main.") // allow-italian: wording the agent reads
-            }
-        };
-        self.send_back_after_land(project, task, &message);
         Ok(())
     }
 

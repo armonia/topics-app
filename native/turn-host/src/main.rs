@@ -33,6 +33,7 @@ mod protected_path;
 mod platform;
 mod push_guard;
 mod retry;
+mod rm_effects;
 mod rm_find;
 mod rm_floor;
 mod rm_guard;

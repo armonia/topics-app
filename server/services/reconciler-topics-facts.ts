@@ -9,6 +9,7 @@ import { isHeldByBounceCap } from "./tasks/review-bounce";
 import { effectiveOwners } from "../../shared/step-owners";
 import { sameCommit } from "./reconciler/decide";
 import { readNoCode } from "./reconciler-topics-nocode";
+import { readReviewCi, type ReviewCi } from "./review-ci-gate";
 import { createOpenPulls } from "./reconciler-topics-pulls";
 import type { MachineRed } from "./reconciler-topics-ci";
 import { known, unknown, type CardFacts, type ChecksFact, type Fact, type ReviewFact } from "./reconciler/types";
@@ -40,6 +41,7 @@ export interface TopicsFactsDeps {
   landFailure?(taskId: string): string | null;
   /** The reconciler's own reviewer: what it said on a commit, and why it left one to a person. */
   reviews?: { fact(taskId: string, commit: string): ReviewFact | null; hold(taskId: string, commit: string): string | null };
+  now?: () => number;
   /** A read-only git or gh command. */
   run(argv: string[], cwd: string): Promise<{ code: number; out: string; err: string }>;
 }
@@ -192,6 +194,18 @@ export function createTopicsFacts(deps: TopicsFactsDeps): FactsPort {
       const deferred = t.dispatchDeferredUntil ? Date.parse(t.dispatchDeferredUntil) : NaN;
 
       const repoSide = await repoFacts(t);
+      const reviewRequired = t.landIntent !== "human" && (deps.reviewRequired(t.projectId) || owners.approval !== "person");
+      const reviewed: ReviewFact = t.deliveryCommit && sameCommit(t.ownership?.reviewOkCommit, t.deliveryCommit)
+        ? { state: "pass", commit: t.deliveryCommit }
+        // The AI's verdict does not stand in for a review somebody left to a person.
+        : owners.review === "person" ? { state: "none", commit: null } : ownReview(t);
+      // Asked only while a reviewer is about to start: GitHub is not polled for a card already reviewed.
+      let reviewCi: ReviewCi | undefined;
+      if (reviewRequired && owners.review !== "person" && reviewed.state === "none"
+        && t.deliveryCommit && t.deliveryBranch && repoSide.pr.known && repoSide.pr.value.state !== "merged") {
+        const repo = await deps.repoOf(t).catch(() => null);
+        if (repo) reviewCi = await readReviewCi({ repo, branch: t.deliveryBranch, commit: t.deliveryCommit, since: t.reviewAt, now: (deps.now ?? Date.now)(), run: deps.run });
+      }
       const noCode = review && !t.deliveryCommit ? await attempt(() => readNoCode(cardId, deps)) : undefined;
 
       return {
@@ -216,7 +230,7 @@ export function createTopicsFacts(deps: TopicsFactsDeps): FactsPort {
           owners,
           // An automatic merge needs an independent verdict, so it needs the review (KANBAN-RECON-03).
           // A person who asked for the land does not wait for the scheduled reviewer.
-          reviewRequired: t.landIntent !== "human" && (deps.reviewRequired(t.projectId) || owners.approval !== "person"),
+          reviewRequired,
           mergeApproved,
           landRequested: mergeApproved && !!t.landIntent,
         },
@@ -226,10 +240,8 @@ export function createTopicsFacts(deps: TopicsFactsDeps): FactsPort {
         ...repoSide,
         checks: await checksFact(t, repoSide.pr),
         noCode,
-        review: known(t.deliveryCommit && sameCommit(t.ownership?.reviewOkCommit, t.deliveryCommit)
-          ? { state: "pass", commit: t.deliveryCommit }
-          // The AI's verdict does not stand in for a review somebody left to a person.
-          : owners.review === "person" ? { state: "none", commit: null } : ownReview(t)),
+        review: known(reviewed),
+        reviewCi,
         land: known(deps.landPending(cardId) || (review && t.stage === "ci") ? "queued" : "idle"),
         conflictStuck: sameCommit(t.ownership?.conflictStuckCommit, t.deliveryCommit),
         landFailure: deps.landFailure?.(cardId) ?? null,

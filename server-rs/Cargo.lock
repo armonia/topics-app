@@ -3980,9 +3980,11 @@ dependencies = [
  "axum",
  "getrandom 0.3.4",
  "indexmap",
+ "libc",
  "reqwest",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
  "topics-server-agents",
  "topics-server-agents-around",
@@ -4150,6 +4152,7 @@ dependencies = [
  "tokio",
  "topics-server-chat",
  "topics-server-core",
+ "topics-server-shared",
 ]
 
 [[package]]
@@ -4550,6 +4553,7 @@ dependencies = [
  "topics-server-mcp",
  "topics-server-metering",
  "topics-server-prefs",
+ "topics-server-shared",
  "topics-server-tasks",
  "unicode-normalization",
  "url",
@@ -4638,6 +4642,7 @@ dependencies = [
  "topics-server-browser-api",
  "topics-server-chat",
  "topics-server-chat-api",
+ "topics-server-chat-around",
  "topics-server-context",
  "topics-server-core",
  "topics-server-db",
@@ -4739,6 +4744,7 @@ dependencies = [
  "tokio",
  "topics-server-core",
  "topics-server-files",
+ "topics-server-shared",
  "tungstenite 0.27.0",
  "url",
 ]
@@ -4760,6 +4766,7 @@ name = "topics-server-tasks-api"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "tokio",
  "topics-server-core",
 ]
 
@@ -4796,6 +4803,7 @@ dependencies = [
  "axum",
  "chrono",
  "rusqlite",
+ "serde",
  "serde_json",
  "tokio",
  "topics-server-core",

@@ -83,6 +83,27 @@ export function askClassRefusal(
 export const HUMAN_ASK_CLASS_SCHEMA = { type: "string", enum: [...ASK_CLASSES], description: "The class the question is asked under: visual, money, public, people, irreversible, decision (only a person answers), or technical (the system settles it). Required with `human_ask` when the install reserves ask classes." } as const;
 
 /**
+ * The classes of a question put to the person from a chat (`ask_open_question`,
+ * `ask_user_question`). Same words as `human_ask`, always required there: a
+ * `technical` doubt is not the person's, and `system` is the server's.
+ */
+export type PersonAskClass = (typeof PERSON_ASK_CLASSES)[number];
+
+/** `raw` as a class only a person answers, or `null`. */
+export function parsePersonAskClass(raw: unknown): PersonAskClass | null {
+  const cls = parseAskClass(raw);
+  return (PERSON_ASK_CLASSES as readonly string[]).includes(cls ?? "") ? (cls as PersonAskClass) : null;
+}
+
+export const USER_ASK_REFUSAL =
+  `question refused: declare its \`class\`, one of ${PERSON_ASK_CLASSES.join(", ")}. `
+  + "A question with no class, or `technical`, is not for the person: decide it yourself, "
+  + "or ask the agent that owns the resource (coordinator, director).";
+
+/** The input schema of `class` on the two tools that question the person. */
+export const USER_ASK_CLASS_SCHEMA = { type: "string", enum: [...PERSON_ASK_CLASSES, "technical"], description: "Why this is the person's call: visual, money, public, people, irreversible, decision. `technical` (or nothing) is refused: decide it yourself, or ask the agent that owns the resource." } as const;
+
+/**
  * A question that asks a person for leave to restart the server, the daemon or
  * a Topics service. The restart is ours and loses nothing, so it is never a
  * question for a person, whatever class the asker gives it. The match needs a

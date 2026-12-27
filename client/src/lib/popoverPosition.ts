@@ -1,6 +1,6 @@
 /**
  * popoverPosition — ONE viewport-aware placement function for every anchored
- * menu / dropdown / popover. Generalised from `PaneAddMenu.computeAnchor` (the
+ * menu / dropdown / popover. Generalised from the old add menu's `computeAnchor` (the
  * one call-site that already did clamp + flip correctly) so the rest stop
  * hand-rolling half of it: `DropdownPortal` had no flip (menus clipped at the
  * bottom edge), and ContextMenu / FileExplorer / GitChanges each re-derived a
