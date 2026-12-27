@@ -576,6 +576,11 @@ pub trait Provider: Send + Sync {
     fn is_turn_process_alive(&self, _session_key: &str) -> Option<bool> {
         None
     }
+    /// `resyncStream`: hears a live turn again from the last byte read. `true`
+    /// once re-attached; a provider without the call has nothing to re-attach.
+    async fn resync_stream(&self, _session_key: &str) -> bool {
+        false
+    }
 
     fn refresh_session_config(&self, _session_key: &str, _owed: &[String]) -> Option<ConfigRefresh> {
         None
