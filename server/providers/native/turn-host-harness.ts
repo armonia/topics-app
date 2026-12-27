@@ -6,7 +6,7 @@
 import type { FakeAnthropic } from "../../../tests/e2e/helpers/fake-anthropic-api";
 import { installFakeAnthropic } from "../../../tests/e2e/helpers/fake-anthropic-api";
 import { forwardHostLog } from "./detached-turn";
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -14,6 +14,22 @@ import { join, resolve } from "node:path";
 export const HOST_CMD: string[] = process.env.TOPICS_TURN_HOST_CMD
   ? JSON.parse(process.env.TOPICS_TURN_HOST_CMD)
   : [resolve(import.meta.dir, "../../../native/turn-host/target/release/turn-host"), "--pool"];
+
+/**
+ * A fresh checkout has no binary (the scheduled review runs the touched tests in one):
+ * it is built here, once. That review also swaps HOME for an empty folder, where
+ * rustup finds no toolchain: the account's own folders are named from the password
+ * database, which does not read HOME.
+ */
+function buildMissingHost(): void {
+  if (process.env.TOPICS_TURN_HOST_CMD || process.platform === "win32" || existsSync(HOST_CMD[0]!)) return;
+  const home = Bun.spawnSync(["/bin/sh", "-c", 'eval "echo ~$(id -un)"']).stdout.toString().trim();
+  const build = Bun.spawnSync(["/bin/bash", resolve(import.meta.dir, "../../../scripts/ensure-turn-host.sh")], {
+    env: { ...process.env, CARGO_HOME: process.env.CARGO_HOME ?? join(home, ".cargo"), RUSTUP_HOME: process.env.RUSTUP_HOME ?? join(home, ".rustup") },
+  });
+  if (build.exitCode !== 0) throw new Error(`turn host not built:\n${build.stdout}${build.stderr}`);
+}
+buildMissingHost();
 
 export function startHost(opts: { cmd?: string[]; fakeApi?: FakeAnthropic; env?: Record<string, string>; prepare?: (home: string) => void } = {}) {
   const home = mkdtempSync(join(tmpdir(), "turn-host-contract-"));
