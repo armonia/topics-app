@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { X } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import type { BoardTask } from '../../lib/board';
@@ -5,6 +6,7 @@ import { filterFocusRingClass, TOOLBAR_CONTROL_H, TOOLBAR_ICON_W, type BoardFilt
 import { runInitiatorName } from './taskFilter';
 import { FilterTokenField } from './FilterTokenField';
 import { ProjectFilterPicker } from './ProjectFilterPicker';
+import { useSearchRoom } from './useSearchRoom';
 
 interface FilterPanelProps {
   filters: BoardFilters;
@@ -38,6 +40,10 @@ export function InlineFilters({ filters, onFiltersChange, tasks, mode, searchOnl
 
   const anyActive = filters.priority.length + filters.assignedTo.length + filters.projectId.length + filters.labels.length + filters.person.length + filters.computer.length + filters.initiator.length + filters.runComputer.length + (filters.text ? 1 : 0) > 0;
 
+  const rowRef = useRef<HTMLDivElement>(null);
+  const projects = searchOnly || mode !== 'all' ? '' : Array.from(new Set(tasks.map((t) => t.projectId))).sort().join();
+  const fit = useSearchRoom(rowRef, `${anyActive}|${projects}`);
+
   // The shell of every filter control lives in `constants.ts`: the search box
   // here, the labels chip below, the token field and the project picker all
   // wear it, and they name it - no local alias, so a grep for the shell finds
@@ -49,7 +55,11 @@ export function InlineFilters({ filters, onFiltersChange, tasks, mode, searchOnl
        (basis 0) a crowded bar computed it as zero wide and its own chips ended
        up drawn over the neighbouring controls - the project strip gained space
        by taking it from the real filters. */
-    <div className="flex min-w-0 grow items-center gap-1.5">
+    <div ref={rowRef} className="relative flex min-w-0 grow items-center gap-1.5">
+      {/* The search's two hints, drawn and unseen: their widths decide which one fits. Out of the field, which clips. */}
+      {(['board.filter.allPlaceholder', 'board.filter.shortPlaceholder'] as const).map((key) => (
+        <span key={key} data-search-hint="" aria-hidden="true" className="pointer-events-none invisible absolute left-0 top-0 whitespace-pre text-mini">{tr(key)}</span>
+      ))}
       {/* ONE field: text, priority, who-closes, kind and assignee, with the
           catalogue in its own dropdown. See `FilterTokenField.tsx`. The project
           keeps its own picker (it already has a search box and an inline chip
@@ -62,6 +72,7 @@ export function InlineFilters({ filters, onFiltersChange, tasks, mode, searchOnl
         computers={computers}
         initiators={initiators}
         runComputers={runComputers}
+        fit={fit}
       />
 
       {/* Reset - only when something is active */}

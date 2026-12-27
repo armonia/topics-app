@@ -6,7 +6,7 @@ import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createTopic, deleteTask, deleteTopic } from "./api-fixtures";
 import { boardIdFor, ensureBoardProject } from "./board-project";
-import { canonicalTmpRoot, removeTmpDir } from "./file-project";
+import { canonicalTmpDir, canonicalTmpRoot, removeTmpDir } from "./file-project";
 
 export const LONG_DESCRIPTION = [
   "Sul telefono la terza colonna dei prezzi esce dal bordo e il piano più venduto non si vede: chi arriva dalla pubblicità legge due piani su tre.",
@@ -65,6 +65,33 @@ export async function seedBoardScene(request: APIRequestContext, name: string): 
       removeTmpDir(root);
     },
   };
+}
+
+/** More projects on the general board, one card each, for the bar's project filters. `boards`: each one's id by name. `dispose` takes them away. */
+export async function addSceneProjects(request: APIRequestContext, names: readonly string[]): Promise<{ boards: Record<string, string>; dispose: () => Promise<void> }> {
+  const root = canonicalTmpDir("e2e-more-projects");
+  const topics: string[] = [];
+  const cards: { board: string; id: string }[] = [];
+  const boards: Record<string, string> = {};
+  const dispose = async () => {
+    for (const c of cards) await deleteTask(request, c.board, c.id);
+    for (const id of topics) await deleteTopic(request, id);
+    removeTmpDir(root);
+  };
+  try {
+    for (const name of names) {
+      const path = `${root}/${name}`;
+      mkdirSync(path, { recursive: true });
+      topics.push((await createTopic(request, name, { projectPath: path })).id);
+      const board = boardIdFor(path);
+      await ensureBoardProject(request, board);
+      boards[name] = board;
+      const res = await request.post(`/api/boards/${board}/tasks`, { data: { text: `Rivedere i testi di ${name}`, status: "backlog" } });
+      expect(res.ok(), `POST ${name}: ${res.status()}`).toBe(true);
+      cards.push({ board, id: ((await res.json()) as { id: string }).id });
+    }
+  } catch (err) { await dispose(); throw err; }
+  return { boards, dispose };
 }
 
 /** The general board, on any width. `preset`: «For you» or «All», as if picked the time before. */
