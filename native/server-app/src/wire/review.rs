@@ -1136,7 +1136,7 @@ impl ci::Chats for ReviewHost {
         if quiet(WAKES) || app.services.find::<PrimaryRole>().is_some_and(|role| !role.is_primary()) {
             return Ok(ci::Wake::Retry);
         }
-        let routes = self.0.routes.get_or_init(|| app.router()).clone();
+        let routes = self.0.routes.get_or_init(|| crate::wire::chat_api::turn::own_routes(&app)).clone();
         let owner = Caller { role: Some(Role::Owner), address: std::net::Ipv4Addr::LOCALHOST.into(), via_tunnel: false, ..Caller::unknown() };
         let host = self.clone();
         // `chat_open` of the door: a chat that cannot be read is not given up, the route answers for it.
