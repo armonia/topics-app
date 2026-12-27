@@ -75,8 +75,8 @@ pub fn date_parse(s: &str) -> Option<i64> {
 /// A pattern of this module: the source is a constant, a failure to compile it
 /// is a bug that the tests of the module catch.
 macro_rules! pattern {
-    ($name:ident, $source:expr) => {
-        static $name: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(&$source).expect("constant pattern"));
+    ($vis:vis $name:ident, $source:expr) => {
+        $vis static $name: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(&$source).expect("constant pattern"));
     };
 }
 pub(super) use pattern;

@@ -463,6 +463,8 @@ pub trait FlowScheduled: Send + Sync {
     fn in_ci_phase(&self, card: &Value) -> bool;
     fn inspect(&self, repo: &str, task_id: &str, commit: &str, files: &[String]) -> Result<Value, String>;
     fn false_main_claims(&self, repo: &str, thread: &[Value]) -> Result<Option<Vec<String>>, String>;
+    /// `earlierSendBack`: what a send-back of this commit still says, the PR body read only when it matters.
+    fn earlier_send_back(&self, thread: &[Value], marker: &str, repo: &str, branch: &str) -> Option<String>;
     fn on_main(&self, repo: &str, commit: &str) -> Result<Option<bool>, String>;
     fn delivery_diff(&self, repo: &str, commit: &str) -> Option<String>;
     fn split_diff(&self, diff: &str) -> Option<Vec<String>>;
@@ -476,6 +478,9 @@ pub trait FlowScheduled: Send + Sync {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SenseAsk<'a> {
+    pub task_id: &'a str,
+    pub repo: &'a str,
+    pub branch: &'a str,
     pub title: &'a str,
     pub description: &'a str,
     pub thread: &'a str,

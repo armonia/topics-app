@@ -81,7 +81,7 @@ const CHANNEL_AUTHOR = "<messaggio da="; // allow-italian: the tag the channels 
  */
 type Opener = "person" | "end-of-work" | "continued" | "news";
 
-function openerOf(content: string | null, blocks: string | null): Opener {
+export function openerOf(content: string | null, blocks: string | null): Opener {
   let marks: Array<{ kind?: unknown; byPerson?: unknown; endOfWork?: unknown }> = [];
   try { const v: unknown = JSON.parse(blocks ?? "[]"); if (Array.isArray(v)) marks = v; } catch { /* unreadable marks claim nothing: the person's */ }
   const nudge = marks.find((b) => b?.kind === "hook-nudge");

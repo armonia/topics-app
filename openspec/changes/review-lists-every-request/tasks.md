@@ -1,3 +1,6 @@
 - [x] prompt rules and PR body in `scheduled-review-sense.ts`
 - [x] list kept whole (`scheduled-review.ts`, `tasks-land.ts`)
 - [x] tests in `scheduled-review.test.ts`
+- [x] the original message of a card in the review prompt (`request-audit.ts`)
+- [x] the gate of the automatic archive (`request-audit.ts`, `routers-first.ts`)
+- [x] the same in `native/`, with the parity cases

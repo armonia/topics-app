@@ -8,8 +8,10 @@ A card said "decide and write it in the PR" about a technical choice. The pull r
 - Only what blocks sends back; anything else is listed as minor.
 - The reviewer is given the pull request body, which it could not see before.
 - Note and reason are kept up to 4000 characters instead of 400.
+- A card born from a message is reviewed against the message itself, not only the card.
+- A chat with a request still missing is not archived on its own and says which, in one line.
 
-Requirement: KANBAN-REVIEW-REQUESTS-01.
+Requirements: KANBAN-REVIEW-REQUESTS-01, KANBAN-REVIEW-REQUESTS-02, KANBAN-REVIEW-REQUESTS-03.
 
 ## Out of scope
 New CI checks, new tables, spec-flow changes.

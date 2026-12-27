@@ -104,6 +104,13 @@ pub fn has_open_todos(db: &Connection, session_key: &str, details: &dyn ToolDeta
             .is_some_and(|items| items.iter().any(|i| i.get("status").and_then(Value::as_str) != Some("completed"))))
 }
 
+/// The sessions of the chats the sweep would take now, before asking who is at work.
+pub fn finished_session_keys(db: &Connection, archivable: &HashSet<String>, now: i64) -> rusqlite::Result<Vec<String>> {
+    let candidates = last_assistant_messages(db)?;
+    let picked: HashSet<String> = pick_finished(&candidates, archivable, now, FINISHED_IDLE_MS).into_iter().collect();
+    Ok(candidates.into_iter().filter(|c| picked.contains(&c.topic_id)).map(|c| c.session_key).collect())
+}
+
 /// One pass; returns the ids archived. A failure on one topic never stops the
 /// others. No phrases (`off`) switches the whole sweep off, declared chats included.
 pub fn sweep_finished_sessions(
