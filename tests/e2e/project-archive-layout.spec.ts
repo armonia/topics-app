@@ -211,6 +211,10 @@ test.describe("Project archive: the project, not only its chats", () => {
     await open(page, anchor);
     await choose(page, empty, "Ripristina il progetto");
     await committed(request, empty, false);
+    // The restored project opens its tab: the reload waits for the server to hold it.
+    await expect
+      .poll(async () => (await (await request.get(`${E2E_BASE}/api/ui-state/pane-store-v2`)).text()), { timeout: 15_000 })
+      .toContain(`project:${encodeURIComponent(pathOf(empty))}`);
     await showArchivedRows(page, false);
     await page.reload();
     await open(page, anchor);
