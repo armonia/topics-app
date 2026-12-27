@@ -66,7 +66,7 @@ impl NodeRoad {
         let online: HashSet<String> = self.online()?.into_iter().map(|n| n.id).collect();
         let machines = self.0.store.list().await.map_err(|e| e.to_string())?;
         let has = |caps: &MachineCapabilities| caps.tools.iter().any(|t| t == tool);
-        Ok(machines.into_iter().filter(|m| online.contains(&m.id) && m.capabilities.as_ref().is_some_and(has)).map(|m| m.id).collect())
+        Ok(machines.into_iter().filter(|m| m.capabilities.as_ref().is_some_and(has)).filter_map(|m| m.id.as_str().map(str::to_owned)).filter(|id| online.contains(id)).collect())
     }
 
     fn column(&self, machine_id: &str, column: &'static str) -> Result<Option<String>, String> {

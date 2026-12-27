@@ -72,7 +72,6 @@
    "name": "string",
    "parentId": "null",
    "pinnedMessages": [],
-   "projectPath": "null",
    "provider": "null",
    "sessionKey": "string",
    "slug": "string",
@@ -127,9 +126,7 @@
    "content-type": "application/json",
    "cache-control": "no-store"
   },
-  "body": [
-   "ok"
-  ]
+  "body": []
  },
  "GET an archived end says so": {
   "request": "GET /api/session-peers",
