@@ -2,6 +2,11 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.176 — 2026-12-27
+
+### Correzioni
+- **mobile** · the on-screen keyboard never covers the field you type in (#6029)
+
 ## 2.5.175 — 2026-12-27
 
 ### Novità
@@ -9,9 +14,18 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 
 ### Correzioni
 - **phone** · pages, clips and files show on a phone (#5902)
+- **self-check** · a card with no project opens no investigation (#5986)
 
 ### Sotto il cofano
 - claude/card-f6440271-cf51-0v0awz (card f6440271) (#5866)
+- claude/card-15f3ab16-be6f-nykiip (card 15f3ab16) (#5971)
+- claude/card-4f833076-f92f-td3mb8 (card 4f833076) (#5970)
+- The runner basins test has the time a loaded node takes (#6033)
+- claude/card-e502d020-9b73-bh1rzc (card e502d020) (#5977)
+- claude/card-14f002bf-1716-y74t3d (card 14f002bf) (#5991)
+- plan helper-declared tests under their spec, re-run a job whose checkout expired (#5992)
+- claude/card-bae48f14-20b4-9shtch (card bae48f14) (#5993)
+- ten approved cards land together (#6052)
 
 ## 2.5.174 — 2026-12-27
 
