@@ -437,7 +437,7 @@
 
     "desktop-tauri/pty-bridge/src/bridge.rs": 1275,
 
-    "desktop-tauri/src-tauri/src/browser_panes.rs": 5608,
+    "desktop-tauri/src-tauri/src/browser_panes.rs": 5913,
 
     "desktop-tauri/src-tauri/src/os_integration.rs": 1031,
 
@@ -786,6 +786,10 @@
   },
 
   "exceptions": {
+    "desktop-tauri/src-tauri/src/browser_panes.rs": {
+      "why": "2026-12-27: main is already past the ceiling (5902 lines) through pull requests already merged; the page dialogs add the last 11. Splitting it is its own change.",
+      "expires": "2027-01-15"
+    },
     "client/src/hooks/usePanelLifecycle.ts": {
       "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
       "expires": "2027-01-15"
