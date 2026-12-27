@@ -127,7 +127,8 @@ Elenco del 26/12 a fine lavoro (`git log HEAD..origin/main -- server shared serv
 - Misurato il 26/12 su Linux, sull'albero unito: contratto senza Bun 1796 verdi, 91 rossi, tutti ganci di prova (`s6-test`); con `TOPICS_RUST_GATE=1 TOPICS_RUST_SLICES=all` 1888 verdi e 0 rossi. `cargo test --workspace` aveva tre rossi: uno vero (un secondo scrittore di `tasks`, corretto), uno che vuole il turn host compilato e uno instabile; gli ultimi due passano rilanciati da soli.
 - Migrazione su una copia del database vero, confrontata riga per riga: lo strumento c'è (`scripts/rust-port/db-check.ts`), la copia sta sul Mac.
 - Una giornata su una copia, con turni veri, riavvii a metà e terminali aperti.
-- Test instabile, anche prima del 26/12: `a_card_on_a_github_repository_lands_through_its_pull_request` passa da solo e fallisce insieme agli altri tre di `landing::tests::pulls`.
+- Chiuso il 27/12: il test instabile `a_card_on_a_github_repository_lands_through_its_pull_request`. I `gh` finti dei test aspettavano tutti lo stesso ritmo verso GitHub; ora no, e la suite di `server-app` passa intera (con il turn host compilato).
+- Misurato il 27/12 su Linux dopo consegna-unione: contratto senza Bun, rossi solo i 91 ganci di prova (`s6-test`). Parità di `server-landing` con Bun: `auto_merge` 53/53; in `flow` 1 differenza, del mondo di prova (la guardia «land già in coda» sta un passo prima); in `github` 1 per il campo `base` di #5825, che in `server/` di questo ramo non c'è ancora, e 2 già rosse prima; in `history` 10 sul testo di una query, su codice non toccato.
 
 ## Database, dalla verifica del 24/12
 
