@@ -202,18 +202,13 @@ export function FilterTokenField({ value, onChange, assignees, persons, computer
         setOpen(true);
         if (e.target !== inputRef.current) { e.preventDefault(); inputRef.current?.focus(); }
       }}
-      // No `grow`: the row's free space belongs to the project strip, as it did
-      // when a fixed-width search box sat here. `max-w` so a run of tokens
-      // cannot swallow the bar; the bar itself already scrolls.
-      // ON A PHONE THE FIELD IS THE ROW (KANBAN-MOBILE-02). Below `sm` the bar
-      // is a strip that scrolls sideways and the pane is the whole screen, so
-      // the floor is the viewport minus a peek of the next control: at 390 the
-      // field was 231 wide and cut its own placeholder at "@agente, et".
-      // On a desktop the floor follows the BOARD's width (`@7xl`, the bar is
-      // the container), not the window's: at 1440 with the sidebar and the
-      // file pane open the board is ~950px and a 15rem field pushed the
-      // actions past the right edge.
-      className={`${filterFieldClass(active)} min-w-[calc(100vw-4.5rem)] max-w-96 sm:min-w-28 @7xl:min-w-60`}
+      // THE FIELD TAKES THE ROW'S FREE SPACE FIRST (`grow-999`), up to what its own placeholder needs, and only then the
+      // project strip opens. It used to stay at its 7rem floor beside an empty strip: at 1440 it showed 13 letters of 37.
+      // The floor stays low because the board can be narrow in a wide window (`@7xl` reads the bar, not the window):
+      // with the sidebar and the file pane open a 15rem floor pushed the actions past the right edge.
+      // With tokens in it, it may grow further; the bar itself already scrolls.
+      // On a phone it is the row (KANBAN-MOBILE-02): only the button of the sheet stands beside it.
+      className={`${filterFieldClass(active)} min-w-0 grow sm:min-w-28 sm:grow-999 ${active ? 'sm:max-w-96' : 'sm:max-w-52 @7xl:max-w-60'} @7xl:min-w-60`}
     >
       <Search className="pointer-events-none h-3 w-3 shrink-0 text-app-text-secondary coarse:h-4 coarse:w-4" />
       {/* Every token is drawn, and every remove button stays a Tab stop. A `+N`

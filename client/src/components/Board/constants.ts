@@ -282,17 +282,12 @@ export const diffFocusPath = (focus: string | null | undefined): string | null =
   focus?.startsWith(DIFF_FOCUS_PREFIX) ? focus.slice(DIFF_FOCUS_PREFIX.length) : null;
 
 /**
- * L'etichetta testuale di un chip nelle barre strette della board (riga di
- * controlli del composer, filtri inline della kanban): sparisce quando il
- * CONTENITORE `@container` scende sotto i 448px, lasciando il chip con la sola
- * icona più il suo `title`.
- *
- * Perché sul contenitore e non sul viewport: queste barre vivono dentro una
- * pane, e una pane può essere molto più stretta di qualunque breakpoint `sm:`
- * — che guarda la finestra e quindi non scatta mai. Stesso schema del composer
- * della chat (`ChatInput.tsx` + `SessionProfilePill.tsx`).
+ * A chip of the task composer, when its container is under 448px (a phone, a narrow pane): the glyph on top and one short
+ * word under it, so four choices fit in one row and each says what it is. They were bare glyphs there, two of them the same.
+ * On the container and not the viewport: a pane can be far narrower than any `sm:` breakpoint.
  */
-export const CHIP_LABEL = 'truncate @max-[28rem]:hidden';
+export const CHIP_STACK = '@max-md:min-w-0 @max-md:max-w-16 @max-md:flex-1 @max-md:shrink @max-md:flex-col @max-md:justify-center @max-md:gap-0.5 @max-md:px-0.5';
+export const CHIP_CHEVRON = 'h-3 w-3 shrink-0 text-app-text-muted @max-md:hidden';
 
 /**
  * Da quanti caratteri in su il riassunto di una card in review si RIPIEGA.
@@ -361,6 +356,10 @@ export const TOOLBAR_CONTROL_H = 'h-6 coarse:h-11';
 
 /** The width of an icon-only toolbar control: square with `TOOLBAR_CONTROL_H`. */
 export const TOOLBAR_ICON_W = 'w-6 coarse:w-11';
+
+/** The box of a control the bar draws as a bare glyph; `named` (the phone's sheet) leaves room for its words. */
+export const toolbarGlyphClass = (named: boolean) =>
+  `rounded ${TOOLBAR_CONTROL_H} ${named ? 'flex items-center gap-1.5 px-2 text-compact leading-4' : `grid ${TOOLBAR_ICON_W} place-items-center`}`;
 
 /**
  * THE SHELL OF EVERY FILTER CONTROL in the board toolbar: the search box, the
@@ -476,3 +475,8 @@ export const NO_FILTERS: BoardFilters = { priority: [], assignedTo: [], text: ''
  *  control (it already has a search box and an inline chip strip of its own),
  *  and the origin axes, which have their own bar (`OriginFilterBar`). */
 export type BoardFieldFilters = Omit<BoardFilters, 'projectId' | 'owners' | 'channels' | 'hideInProgress' | 'needsMe' | 'forYou'>;
+
+/** The filters that live in the sheet: the search field already shows its own as tokens. */
+export function sheetFilterCount(f: BoardFilters): number {
+  return f.projectId.length + (f.owners?.length ?? 0) + (f.channels?.length ?? 0) + (f.hideInProgress ? 1 : 0) + (f.needsMe ? 1 : 0);
+}

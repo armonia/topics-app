@@ -30,7 +30,7 @@ const chipBase = `flex ${TOOLBAR_CONTROL_H} shrink-0 items-center gap-1.5 whites
 const chipOn = 'border-primary bg-primary/15 text-app-text';
 const chipOff = 'border-app-border text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5';
 
-export function OriginFilterBar({ tasks, doneShown, filters, onChange, personName }: {
+export function OriginFilterBar({ tasks, doneShown, filters, onChange, personName, wrap = false }: {
   /** The board's cards before any filter. */
   tasks: readonly BoardTask[];
   /** Closed cards are on screen (the Done toggle, or the archive): only then do they count. */
@@ -38,6 +38,8 @@ export function OriginFilterBar({ tasks, doneShown, filters, onChange, personNam
   filters: BoardFilters;
   onChange: (next: BoardFilters) => void;
   personName: string | null;
+  /** Inside the phone's sheet: the chips wrap, nothing scrolls sideways. */
+  wrap?: boolean;
 }) {
   const tr = useT();
   const owners = filters.owners ?? [];
@@ -72,7 +74,7 @@ export function OriginFilterBar({ tasks, doneShown, filters, onChange, personNam
   const toggleOwner = (key: string) => set({ owners: owners.includes(key) ? owners.filter((k) => k !== key) : [...owners, key] });
 
   return (
-    <div role="group" aria-label={tr('board.filters.label')} data-testid="board-origin-filters" className="flex shrink-0 items-center gap-1 overflow-x-auto px-2 py-1 scrollbar-none">
+    <div role="group" aria-label={tr('board.filters.label')} data-testid="board-origin-filters" className={wrap ? 'flex w-full flex-wrap items-center gap-1.5' : 'flex shrink-0 items-center gap-1 overflow-x-auto px-2 py-1 scrollbar-none'}>
       <div role="radiogroup" aria-label={tr('board.filters.preset')} className="mr-1 flex shrink-0 items-center gap-px rounded-full bg-black/5 p-0.5 coarse:p-0 dark:bg-white/5">
         {/* Toolbar-height buttons (24px, never less: WCAG 2.5.8) in a 2px inset, so the
             toggle is 28px and `BoardSkeleton` draws this row 28px tall too. Under a
@@ -100,7 +102,7 @@ export function OriginFilterBar({ tasks, doneShown, filters, onChange, personNam
       })}
 
       {!forYou && <>
-      <span className="mx-1 h-4 w-px shrink-0 bg-app-border" aria-hidden="true" />
+      {!wrap && <span className="mx-1 h-4 w-px shrink-0 bg-app-border" aria-hidden="true" />}
       <ChannelPicker tree={tree} noChannel={noChannel} selected={channels} onChange={(next) => set({ channels: next })} />
       <button type="button" aria-pressed={!!filters.needsMe} data-testid="board-needs-me" title={tr('board.filters.needsMeTitle')}
         onClick={() => set({ needsMe: !filters.needsMe })} className={`${chipBase} ${filters.needsMe ? chipOn : chipOff}`}
