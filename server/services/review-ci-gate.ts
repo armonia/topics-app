@@ -32,6 +32,9 @@ export const reviewCiExpiredNote = (why: string): string =>
 export const ciRedMessage = (commit: string, check: string): string =>
   `${SCHEDULED_BOUNCE_NOTE}. The pull request CI is red on \`${commit.slice(0, 8)}\`: check \`${check}\`.\n\nFix it on your branch, commit, push and put the card back in review.`;
 
+/** The job that runs a pull request's unit tests, and the one that succeeds only when every blocking job did. */
+const UNIT_EVIDENCE_CHECKS = ["pr-unit", "verdict"];
+
 export async function readReviewCi(a: { repo: string; branch: string; commit: string; since: string | null | undefined; now: number; run: Run }): Promise<ReviewCi> {
   let pr: { state?: string; mergeable?: string; headRefOid?: string; statusCheckRollup?: Parameters<typeof judgeRollup>[0] | null };
   try {
@@ -60,5 +63,8 @@ export async function readReviewCi(a: { repo: string; branch: string; commit: st
   }
   const verdict = judgeRollup(rollup);
   if (verdict.kind === "red") return { kind: "red", name: verdict.name };
-  return verdict.kind === "green" ? { kind: "go" } : wait("the checks have not concluded", REVIEW_CI_DEADLINE_MS);
+  if (verdict.kind !== "green") return wait("the checks have not concluded", REVIEW_CI_DEADLINE_MS);
+  // A green rollup alone proves no test ran: another repository may only lint, and a skipped job counts as green.
+  const unitRan = UNIT_EVIDENCE_CHECKS.every((name) => rollup.some((c) => c.name === name && c.conclusion?.toUpperCase() === "SUCCESS"));
+  return unitRan ? { kind: "go", unitRan: true } : { kind: "go" };
 }

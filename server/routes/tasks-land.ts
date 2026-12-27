@@ -522,7 +522,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     return reviewScheduled(card, {
       files: async (c) => (opts?.deliveryFiles ? opts.deliveryFiles(c.id, c.deliveryCommit!) : null),
       personPaths: (projectId) => readWorkflowRules(db, projectId).personPaths,
-      inspect: doors.inspect ?? ((c, files) => inspectDelivery(repo, c.id, c.deliveryCommit!, files)),
+      inspect: doors.inspect ?? ((c, files, unitRanInCi) => inspectDelivery(repo, c.id, c.deliveryCommit!, files, { unitRanInCi })),
       falseMainClaims: doors.falseMainClaims ?? (async () => falseMainClaims(repo, deliveryClaimWords(thread()))),
       onMain: doors.onMain ?? ((c) => isOnMain(repo, c.deliveryCommit!)),
       bouncedBefore: () => {
