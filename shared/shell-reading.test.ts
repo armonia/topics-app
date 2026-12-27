@@ -63,10 +63,11 @@ describe('readShell: the act that counts', () => {
 });
 
 describe('a command cut for the history wire', () => {
-  test('travels with what the whole of it does', () => {
-    const command = `cd /w/app; ${'echo step; '.repeat(80)}git push origin topics/column`;
-    const lean = leanToolCallForHistory({ name: 'bash', args: { command }, detail: { type: 'shell', command } }) as { reading?: unknown };
-    expect(lean.reading).toEqual({ key: 'push', what: 'topics/column' });
-    expect(leanToolCallForHistory({ name: 'bash', args: {}, detail: { type: 'shell', command: 'ls' } })).not.toHaveProperty('reading');
+  test('arrives up to the shared threshold, and there the client reads what counts', () => {
+    const command = `cd /w/app; ${'echo step; '.repeat(150)}git push origin topics/column`;
+    expect(command.length).toBeGreaterThan(1_024);
+    const lean = leanToolCallForHistory({ name: 'bash', args: { command }, detail: { type: 'shell', command } });
+    expect(keyOf((lean.detail as { command: string }).command)).toBe('push | topics/column');
+    expect(lean).not.toHaveProperty('reading');
   });
 });
