@@ -13,7 +13,7 @@ import path from "node:path";
 import { test, expect } from "./fixtures/test-fixtures";
 import { createTopic, patchTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
-import { openUserMenuLevel } from "./helpers/user-menu";
+import { openSettingsFromMenu } from "./helpers/user-menu";
 
 // Confine ermetico: questo file riparte dalla baseline del globalSetup, non
 // dallo stato lasciato dalle spec precedenti. Vedi fixtures/hermetic.ts.
@@ -406,7 +406,7 @@ test.describe("Context, Memory & Settings", () => {
     // The push block is the «This device» level of the Notifications level.
     // Whatever the browser supports, the level says it: a status line, and the
     // subscribe button only when pressing it can do something.
-    const level = await openUserMenuLevel(page, "notifications");
+    const level = await openSettingsFromMenu(page, "notifications");
     await level.getByTestId("notif-this-device").click();
     const device = page.getByTestId("notif-this-device-menu");
     await expect(device.getByTestId("push-status-headline")).toBeVisible();

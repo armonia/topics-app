@@ -235,38 +235,38 @@ test.describe("Lo stato vive dietro la card dell'utente", () => {
 
     const rows = await page.evaluate(() => {
       const ids = ["menu-system-status", "menu-version"];
-      const history = document.querySelector('[data-testid="topics-menu-view"]')!.getBoundingClientRect();
+      const history = document.querySelector('[data-testid="topics-menu-settings-sidebar"]')!.getBoundingClientRect();
       return ids.map((id) => {
         const el = document.querySelector(`[data-testid="${id}"]`);
         if (!el) return { id, missing: true as const };
         const r = el.getBoundingClientRect();
         return { id, missing: false as const, left: Math.round(r.left), width: Math.round(r.width), top: Math.round(r.top) };
-      }).concat([{ id: "topics-menu-view", missing: false as const, left: Math.round(history.left), width: Math.round(history.width), top: Math.round(history.top) }]);
+      }).concat([{ id: "topics-menu-settings-sidebar", missing: false as const, left: Math.round(history.left), width: Math.round(history.width), top: Math.round(history.top) }]);
     });
 
     const missing = rows.filter((r) => r.missing).map((r) => r.id);
     expect(missing, `rows missing from the menu: ${missing.join(", ")}`).toHaveLength(0);
     const present = rows as Array<{ id: string; left: number; width: number; top: number }>;
-    const history = present.find((r) => r.id === "topics-menu-view")!;
+    const history = present.find((r) => r.id === "topics-menu-settings-sidebar")!;
     for (const row of present) {
       expect(row.left, `${row.id} starts at ${row.left}, history at ${history.left}`).toBe(history.left);
       expect(row.width, `${row.id} is ${row.width}px wide, history is ${history.width}px`).toBe(history.width);
     }
     // STACKED, not side by side: every row on its own line, in this order.
-    const stats = present.filter((r) => r.id !== "topics-menu-view");
+    const stats = present.filter((r) => r.id !== "topics-menu-settings-sidebar");
     for (let i = 1; i < stats.length; i++) {
       expect(stats[i].top, `${stats[i].id} at ${stats[i].top} vs ${stats[i - 1].id} at ${stats[i - 1].top}`)
         .toBeGreaterThan(stats[i - 1].top);
     }
 
     // AND BELOW THE COMMANDS, which is the half nobody was asserting: the rect
-    // of «View» was read and then only its left and width were used, so
+    // of «Sidebar» was read and then only its left and width were used, so
     // moving the whole block above the commands left all six tests green. The
     // reading order is the requirement — above, the things that DO something;
     // below, the things that SAY — and a menu that opens with a report makes
     // you hunt for the commands underneath the report.
     for (const row of stats) {
-      expect(row.top, `${row.id} at ${row.top} must sit below «View» at ${history.top}`)
+      expect(row.top, `${row.id} at ${row.top} must sit below «Sidebar» at ${history.top}`)
         .toBeGreaterThan(history.top);
     }
   });

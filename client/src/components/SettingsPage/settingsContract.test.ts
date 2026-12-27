@@ -69,7 +69,7 @@ const CONTRACT: ReadonlyArray<readonly [number, string, Door]> = [
   [46, 'arrange panels', element('topics-menu-arrange-now')],
   [47, 'arrange by itself', element('topics-menu-auto-tile')],
   [48, 'reset panels', element('topics-menu-reset-panels')],
-  [49, 'live terminals', element('topics-menu-live-terminals')],
+  [49, 'live terminals', element('live-terminals')],
   [50, 'history, last ones, in the empty field', element('new-tab-row')],
   [51, 'the whole history', element('history-filters')],
   [52, 'system', element('menu-system-page')],

@@ -29,7 +29,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { seedPaneStore } from "./helpers/api-fixtures";
 import { openProfileMenu } from "./helpers/open-perf-panel";
-import { openUserMenuLevel } from "./helpers/user-menu";
+import { openSettingsFromMenu } from "./helpers/user-menu";
 import { beat, didascalia } from "./helpers/evidence";
 
 hermetic(test);
@@ -94,7 +94,7 @@ test("nessun <select> di sistema in pagina, e la lingua si cambia col menu dell'
   test.info().annotations.push({ type: "spec", description: "SETMOB-01" });
   // The language lives in the user menu's Appearance level now, which on the
   // phone is a sheet of the title menu.
-  await openUserMenuLevel(page, "appearance");
+  await openSettingsFromMenu(page, "appearance");
 
   // Il difetto segnalato, misurato: zero `<select>` nativi renderizzati.
   expect(await page.locator("select").count()).toBe(0);
@@ -129,7 +129,7 @@ test("nessun <select> di sistema in pagina, e la lingua si cambia col menu dell'
   await page.reload();
   await theFingerIsReal(page);
   await expect((await openPhoneHomeTools(page)).getByTestId("sidebar-topics-menu")).toBeVisible({ timeout: 15_000 });
-  await openUserMenuLevel(page, "appearance");
+  await openSettingsFromMenu(page, "appearance");
   await expect(page.getByTestId("settings-language")).toHaveText(/English/);
   await didascalia(page, "Dopo il reload: ancora English");
   await beat(page);
@@ -146,7 +146,7 @@ test("nessun <select> di sistema in pagina, e la lingua si cambia col menu dell'
 test("il fuso orario si sceglie nel menu dell'app, si salva sul server e torna dopo il reload", async ({ page }) => {
   test.info().annotations.push({ type: "spec", description: "SETMOB-01" });
   // The row sits next to the language one, with the same components: the app's combobox button, never a <select>.
-  await openUserMenuLevel(page, "appearance");
+  await openSettingsFromMenu(page, "appearance");
   const trigger = page.getByTestId("settings-time-zone");
   await expect(trigger).toBeVisible();
   expect(await trigger.evaluate((el) => el.tagName)).toBe("BUTTON");
@@ -167,7 +167,7 @@ test("il fuso orario si sceglie nel menu dell'app, si salva sul server e torna d
   await page.reload();
   await theFingerIsReal(page);
   await expect((await openPhoneHomeTools(page)).getByTestId("sidebar-topics-menu")).toBeVisible({ timeout: 15_000 });
-  await openUserMenuLevel(page, "appearance");
+  await openSettingsFromMenu(page, "appearance");
   await expect(page.getByTestId("settings-time-zone")).toHaveText("Asia/Tokyo");
 
   // Put back as it was: the first entry is the device's zone and saves NULL.
@@ -184,9 +184,9 @@ test("i comandi sui pannelli non compaiono dove non ci sono pannelli", async ({ 
   // A 390px: assenti. Non grigi — ASSENTI: la condizione che li sbloccherebbe
   // è lo schermo, e non c'è niente da sbloccare.
   await menu.click();
-  // Sul foglio a due piani (A1) la Vista sta al piano Topics: ci si scende.
+  // Sul foglio a due piani (A1) le pagine stanno al piano Topics: ci si scende.
   await page.getByTestId("user-menu-topics-entry").click();
-  const openMenu = page.getByTestId("topics-menu-view");
+  const openMenu = page.getByTestId("topics-menu-settings-sidebar");
   await expect(openMenu).toBeVisible();
   // The whole GROUP is absent, which is the same fact one level up: the two
   // commands live in the «Pannelli» level (STATUSLINE-05), and where panels do

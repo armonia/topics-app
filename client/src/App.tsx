@@ -858,7 +858,6 @@ function App() {
         wsStatus={wsStatus}
         topicsError={topicsError}
         onWSMessage={onWSMessage}
-        sidebar={sidebar}
         menuPreferences={menuPreferences}
         splitLayoutAvailable={splitLayoutAvailable}
         setSearchScope={setSearchScope}
@@ -1161,7 +1160,6 @@ function App() {
       <TopicsMenuPortal
         isMobile={isMobile}
         topicsMenu={topicsMenu}
-        sidebar={sidebar}
         menuPreferences={menuPreferences}
         splitLayoutAvailable={splitLayoutAvailable}
         setShowChangelogFromMenu={setShowChangelogFromMenu}

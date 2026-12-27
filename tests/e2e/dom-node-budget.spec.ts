@@ -183,7 +183,7 @@ test.describe.serial("DOM node budget @nightly", () => {
     });
     await goToApp(page);
     await openColumnViewMenu(page);
-    const archivedToggle = page.getByTestId("topics-menu-archived");
+    const archivedToggle = page.getByTestId("settings-archived");
     await expect(archivedToggle).toHaveAttribute("aria-checked", "false");
     await archivedToggle.click();
     await expect(archivedToggle).toHaveAttribute("aria-checked", "true");
