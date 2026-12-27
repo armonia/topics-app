@@ -37,7 +37,7 @@ export function JobPanel({ job, data, onRemoved }: { job: ScheduledJob; data: Sc
   // Same limits as the server: only an agent job that does not run as a registry agent becomes a card.
   const canConvert = !job.shadow && job.action.kind === 'agent' && !job.action.agentId;
   const remove = async () => {
-    const ok = await confirm({ title: tr('sj.confirm.title', { name: job.name }), body: tr('sj.confirm.body'), confirmLabel: tr('sj.delete') });
+    const ok = await confirm({ title: tr('sj.confirm.title', { name: job.name }), body: tr('sj.confirm.body'), confirmLabel: tr('sj.delete'), irreversible: true });
     if (ok && await data.remove(job.id)) onRemoved();
   };
   if (part === 'edit') return <JobForm initial={draftOf(job)} id={job.id} data={data} onDone={() => setPart(null)} />;

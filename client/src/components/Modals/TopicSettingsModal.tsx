@@ -338,7 +338,7 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
         <>
           {saved && <span className="mr-auto text-prose text-emerald-500">{tr('dialogs.chat.saved')}</span>}
           <DialogButton onClick={close}>{tr('common.cancel')}</DialogButton>
-          <DialogButton tone="primary" onClick={() => { void handleSave(); }} disabled={!isDirty}>{tr('common.save')}</DialogButton>
+          <DialogButton tone="primary" mainKey="form" onClick={() => { void handleSave(); }} disabled={!isDirty}>{tr('common.save')}</DialogButton>
         </>
       )}
     >
@@ -613,6 +613,7 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
                 type="text"
                 value={newContextFile}
                 onChange={e => setNewContextFile(e.target.value)}
+                data-own-enter=""
                 onKeyDown={e => {
                   if (e.key === 'Enter' && newContextFile.trim()) {
                     setContextFilesList(prev => [...prev, newContextFile.trim()]);

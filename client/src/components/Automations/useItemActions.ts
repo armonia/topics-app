@@ -30,7 +30,7 @@ export function useItemActions(page: AgentsPageData): ItemActions & { ranAt(item
       else if (item.hub) void hub.command(item.hub, { kind: 'enable', on });
     },
     remove: (item) => {
-      void confirm({ title: tr('auto.confirm.remove', { title: item.title }), body: tr('auto.confirm.removeBody'), confirmLabel: tr('auto.cmd.remove') }).then((ok) => {
+      void confirm({ title: tr('auto.confirm.remove', { title: item.title }), body: tr('auto.confirm.removeBody'), confirmLabel: tr('auto.cmd.remove'), irreversible: true }).then((ok) => {
         if (!ok) return;
         if (item.job) void jobs.remove(item.job.id);
         else if (item.hub) void hub.command(item.hub, { kind: 'remove' });

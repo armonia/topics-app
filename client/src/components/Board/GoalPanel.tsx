@@ -326,7 +326,7 @@ export function GoalPanel({ goal, forecast, tree, actions, hidden, onClose, onOp
                       <Button
                         variant="ghost" className={ICON_BUTTON} label={tr('board.goal.removeGroup')} title={tr('board.goal.removeGroup')}
                         onClick={async () => {
-                          if (await confirm({ title: tr('board.goal.removeGroup'), body: tr('board.goal.removeGroupBody', { name: group.areaName }), confirmLabel: tr('board.goal.removeGroup') })) await run(actions.removeGroup(id));
+                          if (await confirm({ title: tr('board.goal.removeGroup'), body: tr('board.goal.removeGroupBody', { name: group.areaName }), confirmLabel: tr('board.goal.removeGroup'), irreversible: true })) await run(actions.removeGroup(id));
                         }}
                       ><Trash2 className="h-3.5 w-3.5" aria-hidden="true" /></Button>
                     )}
@@ -373,7 +373,7 @@ export function GoalPanel({ goal, forecast, tree, actions, hidden, onClose, onOp
         <Button
           variant="ghost" size="compact" icon={Trash2} testId="goal-dissolve" className={QUIET}
           onClick={async () => {
-            if (!await confirm({ title: tr('board.goal.dissolve'), body: tr('board.goal.dissolveBody', { name: goal.title }), confirmLabel: tr('board.goal.dissolve') })) return;
+            if (!await confirm({ title: tr('board.goal.dissolve'), body: tr('board.goal.dissolveBody', { name: goal.title }), confirmLabel: tr('board.goal.dissolve'), irreversible: true })) return;
             await run(actions.dissolve(goal).then(onClose));
           }}
         >{tr('board.goal.dissolve')}</Button>

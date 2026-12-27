@@ -74,10 +74,10 @@ function EnrollDialog({ step, fingerprint, onRetry, onCode, onClose }: {
       footer={(close) => (
         <>
           <Button size="lg" onClick={close} testId="person-key-close">{tr('personKey.action.close')}</Button>
-          {canRetry && <Button size="lg" variant="primary" onClick={onRetry} testId="person-key-retry">{tr('personKey.action.retry')}</Button>}
+          {canRetry && <Button size="lg" variant="primary" mainKey="enter" onClick={onRetry} testId="person-key-retry">{tr('personKey.action.retry')}</Button>}
           {step === 'code' && (sent
-            ? <Button size="lg" variant="primary" onClick={code.length === 6 && (() => onCode(code))} testId="person-key-confirm-code">{tr('personKey.code.confirm')}</Button>
-            : <Button size="lg" variant="primary" onClick={() => void requestPersonKeyCode(apiFetch).then(setSent)} testId="person-key-send-code">{tr('personKey.code.send')}</Button>)}
+            ? <Button size="lg" variant="primary" mainKey="enter" onClick={code.length === 6 && (() => onCode(code))} testId="person-key-confirm-code">{tr('personKey.code.confirm')}</Button>
+            : <Button size="lg" variant="primary" mainKey="enter" onClick={() => void requestPersonKeyCode(apiFetch).then(setSent)} testId="person-key-send-code">{tr('personKey.code.send')}</Button>)}
         </>
       )}
     >
@@ -170,6 +170,7 @@ export function PersonKeyNotice({ docked }: { docked: boolean }) {
       <ConfirmDialog
         title={tr(`${asked}.title`)}
         tone="default"
+        irreversible
         confirmLabel={tr('personKey.approve.confirm')}
         cancelLabel={tr('personKey.approve.reject')}
         onConfirm={() => {

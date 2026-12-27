@@ -2,7 +2,9 @@ import type { ComponentPropsWithRef, ReactNode, Ref } from 'react';
 import { CircleHelp, type LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import type { Action } from '../types';
+import type { MainKey } from '../../lib/answerKeys';
 import { FOCUS_RING } from '../shell/pressable';
+import { MainKeyHint, mainAnswerProps } from './MainKey';
 
 type Variant = 'primary' | 'confirm' | 'secondary' | 'ghost' | 'danger' | 'outline';
 
@@ -40,7 +42,7 @@ const SIZE = {
   lg: 'h-9 gap-2 rounded-lg px-4 text-prose font-medium',
 } as const;
 
-export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailing, onClick, title, label, expanded, pressed, hasPopup, buttonRef, className, testId, children }: {
+export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailing, onClick, title, label, expanded, pressed, hasPopup, buttonRef, className, testId, mainKey, answerAt, keyShortcuts, children }: {
   variant?: Variant;
   size?: keyof typeof SIZE;
   icon?: LucideIcon;
@@ -62,6 +64,12 @@ export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailin
   className?: string;
   /** `data-testid` of the button, for the product surfaces the e2e suite reads. */
   testId?: string;
+  /** The main answer of its dialog, and the key that gives it (`lib/answerKeys.ts`): the button shows it. */
+  mainKey?: MainKey;
+  /** Its place among the options of a question (`useAnswerKeys`). */
+  answerAt?: number;
+  /** `aria-keyshortcuts`, for a key drawn in `trailing`. */
+  keyShortcuts?: string;
   children: ReactNode;
 }) {
   const disabled = onClick === false;
@@ -83,6 +91,9 @@ export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailin
       aria-expanded={expanded}
       aria-haspopup={hasPopup}
       aria-pressed={pressed}
+      aria-keyshortcuts={keyShortcuts}
+      data-answer-option={answerAt}
+      {...(mainKey && mainAnswerProps(mainKey))}
       data-testid={testId}
       data-tip={title}
       className={clsx(
@@ -96,6 +107,7 @@ export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailin
       {Icon && <Icon size={size === 'sm' || size === 'compact' ? 12 : 14} className="shrink-0" aria-hidden="true" />}
       {children}
       {trailing}
+      {mainKey && <MainKeyHint mainKey={mainKey} fill={!disabled && (variant === 'primary' || variant === 'confirm')} />}
     </button>
   );
   if (!explained) return button;

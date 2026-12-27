@@ -143,6 +143,7 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
     const ok = await confirm({
       title: 'Delete Branch',
       confirmLabel: 'Delete',
+      irreversible: true,
       body: <>Delete branch <span className="font-mono">{name}</span>? This cannot be undone.</>,
     });
     if (!ok) return;
@@ -166,6 +167,7 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
     const forza = await confirm({
       title: 'Force Delete Branch',
       confirmLabel: 'Force Delete',
+      irreversible: true,
       body: <>The branch <span className="font-mono">{name}</span> has unmerged commits. Force delete anyway? This will permanently discard those commits.</>,
     });
     if (!forza) return;

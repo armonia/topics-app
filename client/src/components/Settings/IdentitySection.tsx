@@ -327,6 +327,7 @@ export function IdentitySection({ onOrgChange }: {
       title: t('identity.deletePerson', { nome: m.name }),
       body: t('identity.deletePersonConfirm', { nome: m.name }),
       confirmLabel: t('identity.deletePerson', { nome: m.name }),
+      irreversible: true,
     })) return;
     setInCorso(true);
     try {
@@ -398,6 +399,7 @@ export function IdentitySection({ onOrgChange }: {
       title: t('identity.deleteGroup', { nome: g.name }),
       body: t('identity.deleteGroupConfirm', { nome: g.name }),
       confirmLabel: t('identity.deleteGroup', { nome: g.name }),
+      irreversible: true,
     })) return;
     setInCorso(true);
     setMemberRefusal(null);

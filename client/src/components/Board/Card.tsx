@@ -927,6 +927,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
       const ok = await confirm({
         title: tr('board.card.archiveRunning'),
         confirmLabel: tr('board.card.archiveRunningConfirm'),
+        irreversible: true,
         body: <p>{tr('board.card.archiveRunningBody')}</p>,
       });
       if (!ok) return;
