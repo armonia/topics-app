@@ -152,10 +152,7 @@ impl Person {
     }
 
     pub fn only_body(what: &str) -> Value {
-        // `leggiRelayUrl`: an http(s) address without query, or nothing.
-        let relay = std::env::var("TOPICS_RELAY_URL").ok().map(|u| u.trim().trim_end_matches('/').to_string());
-        let relay = relay.filter(|u| u.starts_with("http://") || u.starts_with("https://"));
-        person_signature::person_only_body(what, relay.as_deref())
+        person_signature::person_only_body(what)
     }
 }
 

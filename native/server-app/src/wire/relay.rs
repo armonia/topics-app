@@ -15,6 +15,7 @@ use topics_server_core::{dirs, Ctx};
 use topics_server_relay::client::{ClientOptions, RelayClient};
 use topics_server_relay::config::{read_relay_config, read_relay_secret, Dirs};
 use topics_server_relay::service::{PhoneTool, RelayService};
+use topics_server_shared::server::person_signature::{installation_invite_url, set_phone_link_source};
 use topics_server_system_around::api::{allowed, LicenseRequest, LicenseService, LicenseSwitch};
 
 use crate::App;
@@ -70,7 +71,9 @@ pub fn install(app: &Arc<App>) {
     // The licence is read from its file at each question, so an instance of our own sees what another installs.
     let license = Arc::new(LicenseService::new(state, env.clone(), config.installation_id.clone()));
     let asked = license.clone();
-    app.services.put::<RelayService>(Arc::new(RelayService::new(config, move || granted(&asked))));
+    let service = Arc::new(RelayService::new(config, move || granted(&asked)));
+    app.services.put::<RelayService>(service.clone());
+    set_phone_link_source(move || installation_invite_url(service.base_url(), service.relay_id()));
     app.services.put::<Boot>(Arc::new(Boot { dirs: folders, env, license }));
 }
 

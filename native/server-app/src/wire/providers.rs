@@ -665,14 +665,6 @@ async fn set_default(axum::Extension(area): Area, body: Bytes) -> Response {
     Reply::json(json!({ "ok": true, "default": name }))
 }
 
-/// `personOnlyBody`.
-fn person_only_body(what: &str) -> Value {
-    let link = filled_env("TOPICS_RELAY_URL")
-        .map(|raw| trim(&raw).trim_end_matches('/').to_string())
-        .filter(|u| u.starts_with("http://") || u.starts_with("https://"));
-    topics_server_shared::server::person_signature::person_only_body(what, link.as_deref())
-}
-
 fn truthy(value: &Value) -> bool {
     !matches!(value, Value::Null | Value::Bool(false)) && value.as_str() != Some("") && value.as_f64() != Some(0.0)
 }
@@ -686,7 +678,7 @@ async fn configure_claude_code(axum::Extension(area): Area, body: Bytes) -> Resp
         let in_force = settings::claude_code_permission_mode(&settings::settings(&area.host.db)).unwrap_or_else(|| DEFAULT_PERMISSION_MODE.into());
         // `isVerifiedPerson` has nothing to verify with here: nobody passes as one.
         if claude_mode_loosens(&in_force, &asked) {
-            return Reply::json_status(403, person_only_body("loosening the Claude Code permission mode"));
+            return Reply::json_status(403, topics_server_shared::server::person_signature::person_only_body("loosening the Claude Code permission mode"));
         }
     }
     let mut config = ProviderConfig::new("claude-code").with("model", Some(model.to_string()));

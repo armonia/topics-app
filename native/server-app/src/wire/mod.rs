@@ -43,6 +43,8 @@ mod review;
 mod review_ci;
 pub(crate) mod shared;
 #[cfg(test)]
+mod phone_link_tests;
+#[cfg(test)]
 mod switch_on_tests;
 pub(crate) mod system_around;
 mod tasks;

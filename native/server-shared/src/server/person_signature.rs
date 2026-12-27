@@ -5,7 +5,7 @@
 //! `verify_strict`), so both sides accept the same signatures.
 
 use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex, MutexGuard, OnceLock};
+use std::sync::{LazyLock, Mutex, MutexGuard, OnceLock, PoisonError, RwLock};
 
 use ed25519_dalek::Verifier as _;
 use serde_json::{json, Value};
@@ -15,7 +15,7 @@ use topics_server_core::rusqlite::Connection;
 
 use crate::ports::PersonPort;
 use crate::server::request_signer::{resolve_request_signer, RequestSigner};
-use crate::shared::relay_crypto::node_base64;
+use crate::shared::relay_crypto::{encode_uri_component, node_base64};
 use crate::shared::relay_http::js_trim;
 
 pub const PERSON_SIGNATURE_HEADER: &str = "X-Topics-Person-Signature";
@@ -243,10 +243,29 @@ pub async fn is_person_for_own_setting(req: &PersonRequest, ctx: &PersonContext<
     port.current_person_key(ctx.home).await.is_none() && !port.person_key_awaits_confirmation()
 }
 
-/// `personOnlyBody`: `relay_url` is `leggiRelayUrl` of the relay configuration.
-pub fn person_only_body(what: &str, relay_url: Option<&str>) -> Value {
+type PhoneLink = Box<dyn Fn() -> Option<String> + Send + Sync>;
+
+/// Where a phone opens this installation; set by the relay at boot, empty while there is no relay.
+static PHONE_LINK: RwLock<Option<PhoneLink>> = RwLock::new(None);
+
+/// `setPhoneLinkSource`.
+pub fn set_phone_link_source(source: impl Fn() -> Option<String> + Send + Sync + 'static) {
+    *PHONE_LINK.write().unwrap_or_else(PoisonError::into_inner) = Some(Box::new(source));
+}
+
+/// `installationInviteUrl` (`shared/installation-invite.ts`): the relay's `/i/<relayId>` door.
+/// The bare relay address answers 404 to a phone that never came in, so without both
+/// parts there is no link at all.
+pub fn installation_invite_url(base_url: Option<&str>, relay_id: &str) -> Option<String> {
+    let base = base_url.filter(|b| !b.is_empty() && !relay_id.is_empty())?;
+    Some(format!("{}/i/{}", base.strip_suffix('/').unwrap_or(base), encode_uri_component(relay_id)))
+}
+
+/// `personOnlyBody`: the 403 of a reserved action, the only place that writes it.
+pub fn person_only_body(what: &str) -> Value {
     let error = format!("{what} is a control on the agents: only the person can do it, from the Topics app. A request carrying an agent credential is refused");
-    match relay_url.filter(|l| !l.is_empty()) {
+    // Read at every refusal: the link goes when the licence does.
+    match PHONE_LINK.read().unwrap_or_else(PoisonError::into_inner).as_ref().and_then(|source| source()) {
         Some(link) => json!({ "error": format!("{error}. From a phone, open {link} and approve it with the passkey"), "code": PERSON_ONLY_CODE, "link": link }),
         None => json!({ "error": error, "code": PERSON_ONLY_CODE }),
     }

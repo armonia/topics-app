@@ -480,7 +480,7 @@ fn run(name: &str, a: &[Value], arg: &dyn Fn(usize) -> Value) -> Answer {
             let status = block_on(person_signature::person_key_status("", &fake))?;
             json!({ "outcome": outcome.to_value(), "status": status, "log": fake.1.into_inner().unwrap_or_default() })
         }
-        "person_signature.personOnlyBody" => person_signature::person_only_body(&text(0)?, arg(1).as_str()),
+        "person_signature.personOnlyBody" => person_signature::person_only_body(&text(0)?),
 
         "front_channel.scenario" => front_scenario(&arg(0))?,
         _ => return Err(format!("unknown function {name}")),

@@ -4,7 +4,7 @@
 
 use serde_json::{json, Value};
 use topics_server_chat::checks::global_orchestrator_session as orchestrator;
-use topics_server_shared::server::abort_cause;
+use topics_server_shared::server::{abort_cause, person_signature};
 use topics_server_tasks_api::{Answer, PortError};
 
 use super::{arg, Env};
@@ -43,7 +43,7 @@ fn people(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
         "request_signer" => Ok(json!(signer::request_signer(env, &headers()))),
         "is_verified_person" => signer::is_verified_person(env, &headers()).map(|v| json!(v)),
         "is_person_by_interface" => Ok(json!(signer::is_person_by_interface(env, &headers()))),
-        "person_only_body" => Ok(signer::person_only_body(text(args, 0))),
+        "person_only_body" => Ok(person_signature::person_only_body(text(args, 0))),
         "session_proof" => signer::session_proof(&headers(), text(args, 1)).map(|p| json!(p.as_str())),
         // `true`: the HTTP door drops the header, so one that is here was built by the server.
         "stop_cause_of" => Ok(json!(abort_cause::stop_cause_of(true, arg(args, 1)))),
