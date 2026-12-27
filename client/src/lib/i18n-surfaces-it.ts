@@ -35,8 +35,6 @@ const SURFACES_IT: Dict = {
   'surface.diff.undoFailed': 'Non riesco ad annullare',
   'surface.undo': 'Annulla',
   'surface.diff.applyAll': 'Applica tutte ({n})',
-  'surface.media.imageFailed': 'Immagine non caricata: {name}',
-  'surface.media.voiceFailed': 'Messaggio vocale non caricato',
   'surface.activity.since': '{what} da ',
   'surface.activity.working': 'Sta lavorando',
   'surface.activity.yourTurnDone': 'Tocca a te · finito ',

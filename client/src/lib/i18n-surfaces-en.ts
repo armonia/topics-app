@@ -33,8 +33,6 @@ const SURFACES_EN: Dict = {
   'surface.diff.undoFailed': 'Failed to undo',
   'surface.undo': 'Undo',
   'surface.diff.applyAll': 'Apply all ({n} edits)',
-  'surface.media.imageFailed': 'Image failed to load: {name}',
-  'surface.media.voiceFailed': 'Voice message failed to load',
   'surface.activity.since': '{what} for ',
   'surface.activity.working': 'Working',
   'surface.activity.yourTurnDone': 'Your turn · finished ',
