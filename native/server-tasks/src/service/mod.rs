@@ -11,6 +11,7 @@ mod list_json;
 pub(crate) mod mapping;
 pub(crate) mod query;
 pub(crate) mod status;
+pub(crate) mod triage;
 pub(crate) mod work_clock;
 pub(crate) mod worktree;
 pub(crate) mod write;

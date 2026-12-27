@@ -314,6 +314,7 @@ describe('outbound registry contract', () => {
       'topic:switch:complete',
       'topic:updated',
       'topics:reordered',
+      'triage:updated',
       'turn:queued',
       'turn:snapshot',
       'turn:state',
@@ -493,8 +494,9 @@ describe('outbound registry contract', () => {
   // chat window (TOPIC-BROWSER-06).
   // 123 -> 124: `heat:state`, the computer's heat reading and what Topics slows for it (`server/services/machine-heat.ts`).
   // 124 -> 125: `local-wait:changed`, a wait for a file, a process or a launchd job changed (card e502d020).
-  test('all 125 v3 outbound types are present', () => {
-    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(125);
+  // 125 -> 126: `triage:updated`, a placement decision was made or changed (sent by the Rust server, `shared/triage.ts`).
+  test('all 126 v3 outbound types are present', () => {
+    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(126);
   });
 });
 

@@ -101,13 +101,13 @@ pub(crate) fn assign_agent_in_todo(svc: &TaskService, task_id: &str) -> Result<(
     Ok(())
 }
 
-fn is_person(assignee: Option<&str>) -> bool {
+pub(crate) fn is_person(assignee: Option<&str>) -> bool {
     assignee.map(str::trim).is_some_and(|a| {
         !a.is_empty() && !["agent", "agents", "agente", "agenti", "ai", "bot"].iter().any(|w| a.eq_ignore_ascii_case(w)) // allow-italian
     })
 }
 
-fn chip_is_working(row: &Row) -> bool {
+pub(crate) fn chip_is_working(row: &Row) -> bool {
     ACTIVE_DISPATCH_STATES.contains(&text(row, "dispatch_state").as_deref().unwrap_or(""))
 }
 
@@ -117,7 +117,7 @@ fn after(at: Option<String>, now_ms: i64) -> Option<String> {
 
 /// Work delivered from another computer and not in review yet: the wait for
 /// GitHub's CI, then the check of the delivery. Queuing it again redoes it.
-fn delivery_wait(row: &Row, now_ms: i64) -> Option<Value> {
+pub(crate) fn delivery_wait(row: &Row, now_ms: i64) -> Option<Value> {
     if text(row, "status").as_deref() != Some("in_progress") || text(row, "dispatch_state").as_deref() != Some("delivered") {
         return None;
     }
@@ -132,7 +132,7 @@ fn older_than(row: &Row, now_ms: i64, ms: i64) -> bool {
 }
 
 /// What the reads of one pass share.
-struct Look<'a> {
+pub(crate) struct Look<'a> {
     svc: &'a TaskService<'a>,
     now_ms: i64,
     auto_dispatch: bool,
@@ -140,7 +140,7 @@ struct Look<'a> {
 }
 
 impl<'a> Look<'a> {
-    fn new(svc: &'a TaskService<'a>) -> Self {
+    pub(crate) fn new(svc: &'a TaskService<'a>) -> Self {
         Self { svc, now_ms: ms_of(&svc.ports.now()).unwrap_or(0), auto_dispatch: read_global_dispatch(svc.db), rows: HashMap::new() }
     }
 
@@ -167,7 +167,7 @@ impl<'a> Look<'a> {
     }
 
     /// The open pull request wait of the card's chat.
-    fn pull_request_wait(&self, row: &Row) -> Option<String> {
+    pub(crate) fn pull_request_wait(&self, row: &Row) -> Option<String> {
         let topic = truthy_text(row, "assigned_topic_id").or_else(|| truthy_text(row, "topic_id"))?;
         let found = one(
             self.svc.db,
