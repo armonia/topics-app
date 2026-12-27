@@ -219,16 +219,16 @@ pub(super) fn gate_allows(ports: &Ports, origin: &Value, project_id: &str) -> bo
 }
 
 /// Parks a turn until the project goes on: then it goes through the route again.
-pub(super) fn hold(app: &Arc<App>, project_id: &str, hold_key: &str, session_key: &str, payload: String) {
+pub(super) fn hold(app: &Arc<App>, project_id: &str, hold_key: &str, session_key: &str, payload: String, sender: &Value) {
     let Some(held) = app.services.find::<HeldTurns>() else {
         eprintln!("[solo] not wired: server-chat::HeldTurns, the turn of {session_key} (project {project_id}) is not held");
         return;
     };
-    let (app, session_key, runtime) = (Arc::downgrade(app), session_key.to_string(), tokio::runtime::Handle::current());
+    let (app, session_key, runtime, sender) = (Arc::downgrade(app), session_key.to_string(), tokio::runtime::Handle::current(), sender.clone());
     held.hold_until_resumed(project_id, hold_key, move || {
         let app = app.upgrade().ok_or("the server is closing")?;
         let inner = runtime.clone();
-        runtime.spawn_blocking(move || inner.block_on(resend_held_chat(&super::Again(app), &session_key, &payload)));
+        runtime.spawn_blocking(move || inner.block_on(resend_held_chat(&super::Again(app), &session_key, &payload, Some(&sender))));
         Ok(())
     });
 }

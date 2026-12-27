@@ -35,11 +35,11 @@ pub const MACHINE_TEXT_PREFIXES: [&str; 6] = [
     "<system-reminder>",
 ];
 
-/// A row another agent wrote: shown as a message, but not the person's.
+/// A row another session wrote (an agent, a channel): shown as a message, but not the person's.
 fn is_agent_block(block: &Value) -> bool {
     match get(block, "kind").and_then(Value::as_str) {
         Some("agent-message") => true,
-        Some("steered") => get(block, "byAgent").and_then(Value::as_bool) == Some(true),
+        Some("steered") => get(block, "byAgent").and_then(Value::as_bool) == Some(true) || truthy(get(block, "route")),
         _ => false,
     }
 }
