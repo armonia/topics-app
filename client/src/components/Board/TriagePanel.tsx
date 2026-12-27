@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react';
 import { Check, Pencil, Undo2, X } from 'lucide-react';
 import type { TriageDecision } from '../../../../shared/triage';
-import { useT } from '../../hooks/useT';
+import { useLocale, useT } from '../../hooks/useT';
 import { boardApi, type BoardTask } from '../../lib/board';
 import { Button, RowButton } from '../../ui/primitives/Button';
 import { TextField } from '../../ui/primitives/Field';
@@ -38,6 +38,7 @@ function CorrectForm({ d, versions, onSubmit, onCancel }: {
   d: TriageDecision; versions: readonly Goal[]; onSubmit: (value: unknown) => void; onCancel: () => void;
 }) {
   const tr = useT();
+  const lang = useLocale().startsWith('it') ? 'it' : 'en';
   const [value, setValue] = useState<Record<string, unknown>>(d.value as unknown as Record<string, unknown>);
   const [cards, setCards] = useState<BoardTask[]>([]);
   const needsCards = d.kind === 'dependency' || d.kind === 'duplicate';
@@ -46,7 +47,9 @@ function CorrectForm({ d, versions, onSubmit, onCancel }: {
   }, [needsCards, d.projectId]);
   const set = (patch: Record<string, unknown>) => setValue((v) => ({ ...v, ...patch }));
   const text = (key: string, label: string, type: 'text' | 'date' = 'text') => (
-    <TextField label={label} type={type} value={String(value[key] ?? '')} onChange={(v) => set({ [key]: type === 'date' ? v || null : v })} testId={`triage-correct-${key}`} />
+    <div data-testid={`triage-correct-${key}`}>
+      <TextField label={label} type={type} lang={lang} value={String(value[key] ?? '')} onChange={(v) => set({ [key]: type === 'date' ? v || null : v })} />
+    </div>
   );
   // The areas the board's versions already have: a branch is one of them.
   const areas = [...new Map(versions.filter((v) => v.projectId === d.projectId).flatMap((v) => v.groups).flatMap((g) => (g.areaId ? [[g.areaId, g.areaName] as const] : [])))];
