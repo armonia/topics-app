@@ -37,7 +37,7 @@ pub trait PersonPort: RequestSignerPort + Sync {
     /// `currentPersonKey`: the registered raw key, the change observed
     /// (`server/lib/person-key-store.ts`).
     fn current_person_key(&self, home: &str) -> impl Future<Output = Option<String>> + Send;
-    /// A key waits for the administrator's confirmation (PERSON-SIG-17): there
+    /// A key waits for the administrator's confirmation (PERSON-SIG-18): there
     /// is no key yet, and the mark alone is not the person.
     fn person_key_awaits_confirmation(&self) -> bool {
         false

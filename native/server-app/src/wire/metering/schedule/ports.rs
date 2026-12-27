@@ -339,7 +339,7 @@ impl ports::ScheduleRouteHost for RouteHost {
     /// SECURITY, inherited from Bun: off macOS, with no enrolled key and
     /// `TOPICS_REQUIRE_PERSON_SIGNATURE` other than `1`, the header
     /// `X-Topics-Action-Origin: interface` without an agent credential passes,
-    /// except where the administrator has yet to install a key (PERSON-SIG-17).
+    /// except where the administrator has yet to install a key (PERSON-SIG-18).
     fn verified_person(&self) -> bool {
         *self.verdict.get_or_init(|| {
             self.app.upgrade().is_some_and(|app| Person::new(&app, &app.ctx).for_own_setting(&self.method, &self.target, &self.headers, &self.body))
