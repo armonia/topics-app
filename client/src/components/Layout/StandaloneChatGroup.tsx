@@ -17,7 +17,7 @@ import { ProjectToolPane } from './ProjectToolPane';
 import { ReattachButton } from './ReattachButton';
 import { isStrayProjectPane } from '../../lib/projectPanes';
 import { lazyWarm } from '../../lib/lazyWarm';
-import { loadBoard, loadAgents, loadSystem, loadAccountQuotas, loadFeatures, loadHomeFile, loadHomeFiles, loadDashboard, loadMachineProcesses, loadProfile, loadTerminal } from '../../state/pane/panePreload';
+import { loadBoard, loadAgents, loadSystem, loadAccountQuotas, loadFeatures, loadHomeFile, loadHomeFiles, loadDashboard, loadMachineProcesses, loadProfile, loadSettings, loadTerminal } from '../../state/pane/panePreload';
 import { SidebarToggleButton } from '../Shared/SidebarToggleButton';
 import { AgentsPhoneBell, AgentsPhoneGlyph } from '../Sidebar/AgentsRow';
 import { DND_TYPES, STANDALONE_SCOPE, dragMatchesScope } from '../../lib/dndTypes';
@@ -98,6 +98,7 @@ const AccountQuotasPane = lazyWarm(loadAccountQuotas, (m) => m.AccountQuotasPane
 const AgentsPane = lazyWarm(loadAgents, (m) => m.AgentsPane);
 const AUTOMATIONS_PLACE = { view: 'automations' } as const;
 const SystemPane = lazyWarm(loadSystem, (m) => m.SystemPane);
+const SettingsPane = lazyWarm(loadSettings, (m) => m.SettingsPane);
 const FeaturesPane = lazyWarm(loadFeatures, (m) => m.FeaturesPane);
 const HomeFilesPane = lazyWarm(loadHomeFiles, (m) => m.HomeFilesPane);
 const HomeFilePane = lazyWarm(loadHomeFile, (m) => m.HomeFilePane);
@@ -1047,6 +1048,7 @@ export function StandaloneChatGroup({
           {utilityType === 'automations' && <AgentsPane start={AUTOMATIONS_PLACE} />}
           {utilityType === 'agents' && <AgentsPane />}
           {utilityType === 'system-page' && <SystemPane />}
+          {utilityType === 'settings' && <SettingsPane />}
           {utilityType === 'features' && <FeaturesPane />}
           {utilityType === 'home-files' && <HomeFilesPane />}
           {utilityType === 'home-file' && <HomeFilePane path={utilityPanelSubject(paneId) ?? ''} />}

@@ -128,6 +128,10 @@ export const loadHomeFile = retryingChunk('HomeFilePane', async () => {
   const { HomeFilePane } = await import('../../components/HomeFiles/HomeFilePane');
   return { HomeFilePane };
 });
+export const loadSettings = retryingChunk('SettingsPane', async () => {
+  const { SettingsPane } = await import('../../components/SettingsPage/SettingsPane');
+  return { SettingsPane };
+});
 export const loadFeatures = retryingChunk('FeaturesPane', async () => {
   const { FeaturesPane } = await import('../../components/Features/FeaturesPane');
   return { FeaturesPane };
@@ -196,6 +200,7 @@ const LOADERS: Partial<Record<PaneType, Loader[]>> = {
   automations: [loadAgents],
   agents: [loadAgents],
   'system-page': [loadSystem],
+  settings: [loadSettings],
   features: [loadFeatures],
   'home-files': [loadHomeFiles],
   'home-file': [loadHomeFile, loadCodeEditor],
