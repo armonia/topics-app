@@ -66,7 +66,7 @@ function toolNames(row: { blocks: unknown; tool_calls: unknown }): string[] {
     }
   };
   // A row with a timeline keeps its tool calls only there.
-  const inBlocks = list(row.blocks).filter((b) => b?.kind === "tool").map((b) => String(b.toolCall?.name ?? ""));
+  const inBlocks = list(row.blocks).filter((b) => b?.kind === "tool").map((b) => String(b?.toolCall?.name ?? ""));
   return inBlocks.length > 0 ? inBlocks : list(row.tool_calls).map((t) => String(t?.name ?? ""));
 }
 
