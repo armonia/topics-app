@@ -536,9 +536,10 @@ impl TopicsPorts for Ports<'_> {
         sessions
     }
     fn command_services(&self) -> Value {
-        // The listen addresses its watcher found are not public.
-        self.0.skipped("server-fleet::command_services");
-        json!([])
+        crate::wire::fleet::processes::command_services(&self.0.app).unwrap_or_else(|| {
+            self.0.skipped("server-fleet::command_services");
+            json!([])
+        })
     }
     fn is_side_question_topic(&self, id: &str) -> bool {
         shared_chat_fork::is_side_question_topic_id(id)
