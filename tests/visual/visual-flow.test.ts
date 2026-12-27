@@ -121,7 +121,7 @@ const merge = (dir: string, name: string) => {
   git(dir, "push", "-q", "origin", "main");
 };
 /** A labelled PR: its screens job runs, what it recorded is kept as the run's artifact, then it merges. */
-function mergeLabelled(dir: string, name: string) {
+function mergeWithLabel(dir: string, name: string) {
   expect(screens(dir, name, { LABELLED: "true" }).code).toBe(0);
   const record = join(dir, "visual-diff/labelled-screens.txt");
   if (existsSync(record)) cpSync(record, join(PR_DATA, "runs", `head-${name}`, "labelled-screens.txt"), { recursive: true });
@@ -222,7 +222,7 @@ describe("visual baselines without png on branches", () => {
     branch(dir, "x", { "ui/home/body": "moved by accident" });
     merge(dir, "x");
     branch(dir, "y", { "ui/chat/footer": "footer Y", "client/y": "y" });
-    mergeLabelled(dir, "y");
+    mergeWithLabel(dir, "y");
     const res = refresh(dir);
     expect(shot(dir, "home")).toBe("home\n");
     expect(shot(dir, "chat")).toBe("footer Yheader\n");
