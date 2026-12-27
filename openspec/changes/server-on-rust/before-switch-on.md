@@ -21,13 +21,12 @@ Riletto il 27/12 sull'albero che unisce tutti i rami: qui c'è solo ciò che nes
    push su `topics/rust-port` annulla la CI in corso: le cause dei rossi noti (7 su Windows, i lenti
    su Mac Intel) sono curate, non rimisurate lì. Su Apple Silicon si compila (`550328d72c`), i test
    non sono mai stati eseguiti.
-4. **`agentJobs: auto`**: dove il proprietario lascia accendere i lavori agli agenti, Bun li accende e
-   Rust chiede sempre la persona (`server-metering/src/schedule/routes.rs`). È più stretto, non più largo.
-5. **Prova sulla copia del database vero** (`switch-on.md`, riga 9): la seconda, il 27/12 su `ae0812250d`,
+4. **Prova sulla copia del database vero** (`switch-on.md`, riga 9): la seconda, il 27/12 su `ae0812250d`,
    ha chiuso la ripresa delle chat e le card sui nodi; la terza gira su `550328d72c`.
 
 ### Chiusi
 
+- Chiuso il 27/12: **`agentJobs: auto`**, come in Bun. Se il proprietario l'ha acceso, un lavoro creato o riscritto da un agente viene giudicato (regole fisse, politica dei permessi di dove lavora e di chi lo chiede, revisore sotto `review`) e parte da solo solo se passa e il risultato va al proprietario; al massimo 20 alla volta; ciò che la persona ha spento resta suo. Senza l'impostazione chiede, come prima. Prova: `where_the_person_lets_them_the_judged_jobs_of_an_agent_start_on_their_own` (`server-metering`), `a_start_is_judged_by_the_stricter_of_the_place_and_the_author` (`server-app`), e sul binario vero `cargo test --manifest-path server-rs/Cargo.toml --test agent_jobs_auto` (rossa senza il giudizio). Non provato: il revisore con un modello vero.
 - Chiuso il 27/12: **browser sul PC** (BROWSER-ON-PC-01) e le due cure di #5902 (`expectUrl`, i visitatori rimessi sulla pagina ricostruita). Il PC serve il protocollo di Playwright e il motore Rust parla CDP: in mezzo c'è un ponte che `pw-remote` lancia con Bun (`server-browser/bridge/pc-bridge.js`). PC irraggiungibile: Chromium qui, con la riga `LOCALE(` nel registro. Prova: `cargo test --manifest-path native/server-browser/Cargo.toml` (`tests/remote_pc.rs` con un server Playwright e un Chromium veri e un `pw-remote` finto; `remote_pc::tests`; `viewers_of_a_rebuilt_page_get_their_stream_or_their_mirror_again`). Diverso da Bun: un file scaricato da una pagina sul PC è rifiutato e il pannello dice che è fallito (Bun lo riporta sul Mac). Non provati: il Mac, il PC e il `pw-remote` veri.
 - Chiuso il 27/12: **un rosso su un altro sistema non ferma i rilasci**: a una macchina bastano verdi il suo build, i test su Linux e i due contratti, anche con la corsa ancora in giro. Prova: `bun test ./scripts/server-program.test.ts` (Windows rosso o perso: si rilascia; Linux, contratto o build proprio rosso: no; sei casi rossi col codice di prima). Non provato: con un `gh` vero.
 - Chiuso il 27/12: **il contratto senza Bun è un cancello** in `server-rs.yml`: tutte le fette e tutti gli altri file con `solo-count.ts`, che esce 1 se un caso cade o una fetta non parte. Prova: `tests/unit/ci-server-rs-contract-is-a-gate.test.ts`.

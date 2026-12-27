@@ -6,9 +6,9 @@ use topics_server_core::rusqlite::Connection;
 
 use crate::schedule::cron_cli::{list_cron_runs, read_job_list, sync_cron_runs, LIST_ARGS};
 use crate::schedule::engine::{in_flight, Engine};
-use crate::schedule::jobs::{self, convert_agent_job_to_card, owned_by_topics, owned_by_topics_message, JobsError, JobsService};
+use crate::schedule::jobs::{self, convert_agent_job_to_card, owned_by_topics, owned_by_topics_message, Caller, JobsError, JobsService, StartSubject, StartVerdict, Verdict};
 use crate::schedule::ports::{Board, CronCli, ScheduleRouteHost};
-use crate::schedule::store::{one, job_row, parse_job, Fail, Job};
+use crate::schedule::store::Fail;
 use crate::schedule::time::js_trim;
 
 pub type Answer = Option<(u16, Value)>;
@@ -97,6 +97,10 @@ pub fn scheduled_jobs_read(db: &Connection, req: &RouteRequest, now: i64) -> Ans
     Some(outcome.map_or_else(refusal, |body| (200, body)))
 }
 
+fn permission_refused(verdict: &StartVerdict) -> (u16, Value) {
+    (403, json!({ "error": verdict.reason, "code": "permission_refused" }))
+}
+
 pub struct ScheduledJobsRouter<'a> {
     pub jobs: &'a JobsService,
     pub starts: &'a Engine,
@@ -138,10 +142,65 @@ impl ScheduledJobsRouter<'_> {
         Ok((!current).then(|| (409, json!({ "error": error, "code": "job_changed" }))))
     }
 
-    /// The job is off and the person is who switched it off.
-    fn switched_off_by_person(&self, db: &Connection, id: &str) -> Result<bool, JobsError> {
-        let off = one(db, "SELECT enabled = 0 AND switched_off_by = 'user' FROM scheduled_jobs WHERE id = ? AND deleted_at IS NULL", [id], |r| r.get::<_, Option<bool>>(0))?;
-        Ok(off.flatten().unwrap_or(false))
+    fn caller(&self) -> Caller {
+        Caller { signed: self.host.verified_person(), author: self.host.author(), start: self.host.start_verdict(), revoke: false }
+    }
+
+    /// What this request would start without the signature, for whoever judges
+    /// it before it is served. A request the route refuses anyway starts nothing.
+    pub fn pending_start(&self, db: &Connection, req: &RouteRequest) -> Option<StartSubject> {
+        let rest = req.path.strip_prefix("/api/scheduled-jobs")?;
+        let parts: Vec<&str> = rest.split('/').filter(|p| !p.is_empty()).collect();
+        let id = match parts.first() {
+            Some(part) => Some(decode_component(part)?),
+            None => None,
+        };
+        let id = id.as_deref();
+        let input = match (parts.len(), req.method, parts.get(1).copied()) {
+            (0, "POST", _) | (1, "PATCH", _) => req.object(),
+            (2, "POST", Some("run")) => Map::from_iter([("enabled".to_string(), json!(true))]),
+            (2, "POST", Some("postpone")) => self.jobs.postponement(db, id?, &req.object()).ok()??,
+            _ => return None,
+        };
+        self.jobs.start_subject(db, &input, id).ok().flatten()
+    }
+
+    /// A change of a job, from `PATCH` or from postponing a one-time one.
+    fn change(&self, db: &Connection, id: &str, input: &Map<String, Value>) -> Result<Answer, JobsError> {
+        let person_only = |what: &str| Some((403, self.host.person_only_body(what)));
+        self.check_model(input)?;
+        let mut caller = self.caller();
+        let signed = caller.signed;
+        let started = if signed { None } else { self.jobs.start_subject(db, input, Some(id))? };
+        let switches_on = self.jobs.switches_on(db, id, input)?;
+        if let Some(stale) = self.outdated(db, id, input.get("seen"), signed && switches_on)? {
+            return Ok(Some(stale));
+        }
+        // What the person decides stays theirs unless they let agents do it
+        // (`agentJobs: auto`). That does not cover a scheduled card, nor a job
+        // whose outcome goes to anyone but the owner.
+        let reserved = self.jobs.hooks.agent_job_mode() == "ask"
+            || self.jobs.get(db, id)?["action"]["kind"] == "card"
+            || self.jobs.sends_elsewhere(db, id, input)?;
+        if !signed {
+            let changes = self.jobs.changes_approved(db, id, input)?;
+            // The app signs on this refusal, so what the person starts or rewrites stays theirs.
+            if self.host.needs_key() && (switches_on || started.is_some() || changes) {
+                return Ok(person_only("starting or changing a scheduled job"));
+            }
+            if switches_on && reserved {
+                return Ok(person_only("switching a scheduled job on"));
+            }
+            if switches_on && self.jobs.switched_off_by_person(db, id)? {
+                return Ok(person_only("switching on a job the person switched off"));
+            }
+            caller.revoke = reserved && changes;
+        }
+        // A flag is the person's to answer: from an agent the job waits for them.
+        if let Some(refusal) = started.and(caller.start.as_ref()).filter(|v| v.verdict == Verdict::Deny) {
+            return Ok(Some(permission_refused(refusal)));
+        }
+        Ok(Some((200, self.jobs.update_as(db, id, input, &caller)?)))
     }
 
     fn route(&self, db: &Connection, req: &RouteRequest, parts: &[&str]) -> Result<Answer, JobsError> {
@@ -155,30 +214,21 @@ impl ScheduledJobsRouter<'_> {
                     Ok(Some((200, json!({ "jobs": list, "startsPaused": paused, "inFlight": running }))))
                 }
                 "POST" => {
-                    let mut input = req.object();
-                    // Who the request is from wins over what its body declares.
-                    if let Some(author) = self.host.author() {
-                        input.insert("createdBy".into(), json!(author));
-                    }
-                    let asked = input.clone();
-                    let waits = !self.host.verified_person() && asked.get("enabled").is_none_or(|v| v == &json!(true));
-                    // What nobody verified is born off; the app is asked to sign one born on.
-                    if !self.host.verified_person() && self.host.needs_key() && input.get("enabled") != Some(&json!(false)) {
+                    let input = req.object();
+                    let caller = self.caller();
+                    // Only a registered key can answer the refusal: with none the job
+                    // is saved all the same and waits to be switched on.
+                    if !caller.signed && self.host.needs_key() && input.get("enabled") != Some(&json!(false)) {
                         return Ok(person_only("creating a scheduled job that is on"));
                     }
-                    if !self.host.verified_person() {
-                        self.jobs.check_start_without_person(&input)?;
-                        input.insert("enabled".into(), json!(false));
-                    }
                     self.check_model(&input)?;
-                    let mut view = self.jobs.create(db, &input)?;
-                    if let Some(id) = view["id"].as_str().map(str::to_string) {
-                        self.record_provenance(db, &id, None, &asked)?;
-                        if waits {
-                            view = self.jobs.wait_for_owner(db, &id)?;
+                    if !caller.signed {
+                        let started = self.jobs.start_subject(db, &input, None)?;
+                        if let Some(refusal) = started.and(caller.start.as_ref()).filter(|v| v.verdict == Verdict::Deny) {
+                            return Ok(Some(permission_refused(refusal)));
                         }
                     }
-                    Ok(Some((201, view)))
+                    Ok(Some((201, self.jobs.create_as(db, &input, &caller)?)))
                 }
                 _ => Ok(None),
             };
@@ -195,31 +245,10 @@ impl ScheduledJobsRouter<'_> {
         let id = id.as_str();
         Ok(match (parts.len(), method, parts.get(1).copied()) {
             (1, "GET", _) => Some((200, self.jobs.get(db, id)?)),
-            (1, "PATCH", _) => {
-                let input = req.object();
-                if input.get("enabled") == Some(&json!(true)) && !self.host.verified_person() {
-                    return Ok(person_only("switching a scheduled job on"));
-                }
-                // Rewriting what a job that is on will do is starting it. Stricter than
-                // Bun, which lets agents do it where the owner chose `agentJobs: auto`.
-                if input.keys().any(|k| k != "enabled" && k != "seen") && self.jobs.get(db, id)?["enabled"] == json!(true) && !self.host.verified_person() {
-                    return Ok(person_only("starting or changing a scheduled job"));
-                }
-                self.check_model(&input)?;
-                let starts = input.get("enabled") == Some(&json!(true)) || input.get("shadow") == Some(&json!(false));
-                if let Some(stale) = self.outdated(db, id, input.get("seen"), starts)? {
-                    return Ok(Some(stale));
-                }
-                let before = job_row(db, id)?.map(|row| parse_job(&row)).transpose()?;
-                let view = self.jobs.update(db, id, &input)?;
-                if let Some(before) = &before {
-                    self.record_provenance(db, id, Some(before), &input)?;
-                }
-                Some((200, view))
-            }
+            (1, "PATCH", _) => self.change(db, id, &req.object())?,
             (1, "DELETE", _) => {
                 // Deleted and made again, a job the person switched off would be on.
-                if !self.host.verified_person() && self.switched_off_by_person(db, id)? {
+                if !self.host.verified_person() && self.jobs.switched_off_by_person(db, id)? {
                     return Ok(person_only("deleting a job the person switched off"));
                 }
                 self.jobs.remove(db, id)?;
@@ -227,16 +256,38 @@ impl ScheduledJobsRouter<'_> {
             }
             (2, "POST", Some("run")) => {
                 // Running a job that is off is switching it on for one run.
+                let caller = self.caller();
+                let on = Map::from_iter([("enabled".to_string(), json!(true))]);
+                let started = if caller.signed { None } else { self.jobs.start_subject(db, &on, Some(id))? };
                 let off = self.jobs.get(db, id)?["enabled"] != json!(true);
-                if off && !self.host.verified_person() {
-                    return Ok(person_only("running a job that is switched off"));
-                }
-                if let Some(stale) = self.outdated(db, id, req.object().get("seen"), off)? {
+                if let Some(stale) = self.outdated(db, id, req.object().get("seen"), caller.signed && off)? {
                     return Ok(Some(stale));
                 }
-                Some((202, self.jobs.run_now(db, id)?))
+                if off && !caller.signed {
+                    let reserved = self.jobs.hooks.agent_job_mode() == "ask"
+                        || self.jobs.get(db, id)?["action"]["kind"] == "card"
+                        || self.jobs.sends_elsewhere(db, id, &Map::new())?;
+                    if self.host.needs_key() || reserved || self.jobs.switched_off_by_person(db, id)? {
+                        return Ok(person_only("running a job that is switched off"));
+                    }
+                }
+                if let Some(refusal) = started.and(caller.start.as_ref()).filter(|v| v.verdict != Verdict::Allow) {
+                    return Ok(Some(permission_refused(refusal)));
+                }
+                Some((202, self.jobs.run_now_as(db, id, &caller)?))
             }
-            (2, "POST", Some("postpone")) => Some((200, self.jobs.postpone(db, id, &req.object())?)),
+            (2, "POST", Some("postpone")) => {
+                let input = req.object();
+                match self.jobs.postponement(db, id, &input)? {
+                    Some(mut moved) => {
+                        if let Some(seen) = input.get("seen") {
+                            moved.insert("seen".into(), seen.clone());
+                        }
+                        self.change(db, id, &moved)?
+                    }
+                    None => Some((200, self.jobs.postpone(db, id, &input)?)),
+                }
+            }
             (2, "POST", Some("convert-to-card")) => {
                 // The destination board is a person's confirmation.
                 if !self.host.verified_person() {
@@ -252,12 +303,6 @@ impl ScheduledJobsRouter<'_> {
             (2, "GET", Some("runs")) => Some((200, json!({ "runs": jobs::runs(db, id, runs_limit(req))? }))),
             _ => None,
         })
-    }
-
-    fn record_provenance(&self, db: &Connection, id: &str, before: Option<&Job>, input: &Map<String, Value>) -> Result<(), JobsError> {
-        let verified = self.host.verified_person();
-        let author = self.host.author().unwrap_or_else(|| if verified { "user" } else { "agent:unknown" }.into());
-        self.jobs.record_provenance(db, id, before, input, verified, &author)
     }
 
     /// `Err` is what Bun throws past the router.
