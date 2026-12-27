@@ -5,7 +5,7 @@
  * Nor may a red come from the server's own environment, a turn host the checkout
  * was never built with, or a second run of what the CI already proved.
  *
- * @covers LAND-17
+ * @covers LAND-17, LAND-34
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
