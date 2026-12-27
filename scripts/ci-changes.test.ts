@@ -130,6 +130,13 @@ describe("classify: what each kind of change reaches", () => {
     }
   });
 
+  it("what a chat leaves running is found another way on macOS: its files run that leg", () => {
+    for (const file of ["server/lib/chat-processes.ts", "server/lib/chat-processes.test.ts", "native/turn-host/src/chat_procs.rs", "native/turn-host/src/shell/guard.sh"]) {
+      const verdict = classify([file], OS_CLOSURE);
+      expect([file, verdict.run.processGroups, verdict.macos]).toEqual([file, true, true]);
+    }
+  });
+
   it("the workflow, and this file, re-judge everything", () => {
     expect(shape([".github/workflows/ci.yml"])).toEqual({ e2e: true, tauri: true, processGroups: true, systems: 3 });
     expect(shape(["scripts/ci-changes.ts"])).toEqual({ e2e: true, tauri: true, processGroups: true, systems: 3 });

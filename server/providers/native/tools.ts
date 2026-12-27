@@ -45,7 +45,7 @@ import { expandHome } from "../../lib/expand-home";
 import { isHeavyCommand, heavyLabel } from "../../lib/heavy-command";
 import { acquireHeavySlotForCommand } from "../../services/heavy-slot-default";
 import { headUnits, tailUnits } from "../../lib/code-points";
-import { chatEnv, leftBehind, newMark, ownedProcesses, recordProcesses } from "../../lib/chat-processes";
+import { KEEP_ENV, chatEnv, leftBehind, newMark, ownedProcesses, recordProcesses } from "../../lib/chat-processes";
 
 export interface ToolSpec {
   name: string;
@@ -462,7 +462,9 @@ async function runCommand(
     // (`/api/sessions/:key/agents/spawn`) instead of reaching for a CLI.
     let env = owner?.sessionKey ? { ...agentBaseEnv(), TOPICS_SESSION_KEY: owner.sessionKey } : agentBaseEnv();
     if (marks) env = { ...env, ...marks };
-    const child = spawn(argv[0]!, argv.slice(1), { cwd, stdio: ["ignore", "pipe", "pipe"], env });
+    // A chat's command leads its own group: what it leaves behind stays in it.
+    const detached = !!chat && process.platform !== "win32";
+    const child = spawn(argv[0]!, argv.slice(1), { cwd, stdio: ["ignore", "pipe", "pipe"], env, detached });
     if (heavyLease) {
       child.once("exit", () => heavyLease.release());
       child.once("error", () => heavyLease.release());
@@ -533,7 +535,7 @@ async function runCommand(
       const answer = () => res({ ...r, ...(annullato ? { annullato: true } : {}) });
       if (!chat) return answer();
       // Recorded before the answer: the next command must already find them.
-      void leftBehind(chat.mark)
+      void leftBehind(chat.mark, child.pid, !!owner?.command?.includes(`${KEEP_ENV}=1`))
         .then((left) => recordProcesses(chat.key, left))
         .catch((error) => console.error("[chat-processes] record failed", error))
         .finally(answer);

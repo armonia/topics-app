@@ -120,6 +120,16 @@ describe.skipIf(process.platform === "win32")("the processes a chat leaves runni
     expect(await ownedProcesses("topic:server")).toEqual([]);
   });
 
+  // Where the system hides a program's environment (macOS), only the command's
+  // process group says it is the chat's. `env -i` shows the same blindness here.
+  test("a program whose environment shows nothing is still the chat's", async () => {
+    const pid = await leave("topic:bare", "env -i");
+    const service = await leave("topic:bare", "TOPICS_KEEP=1; env -i");
+    archive("topic:bare");
+    expect(await gone(pid)).toBe(true);
+    expect(alive(service)).toBe(true);
+  }, 30_000);
+
   test("archiving the chat stops its processes, not a declared service", async () => {
     const pid = await leave("topic:archived");
     const service = await leave("topic:archived", "TOPICS_KEEP=1");

@@ -1,8 +1,10 @@
 /**
  * The processes a chat's commands leave running (`native/turn-host/src/chat_procs.rs`).
  *
- * Each command carries a mark in its environment; when it ends, whatever still
- * carries the mark was started by it, however far it detached. A process is
+ * When a command ends, what it left running is whatever is still in its shell's
+ * process group, or still carries its mark in the environment (the ones that
+ * detached). The group is needed where the environment cannot be read: macOS
+ * hides it for the system's own programs (`ssh`, `sleep`, `bash`). A process is
  * named by pid AND start mark, so a reused pid is never mistaken for it. The
  * signal guard lets the chat (or its parent) stop them in a later command, and
  * archiving the chat stops them unless they were declared with `TOPICS_KEEP=1`.
@@ -10,11 +12,11 @@
  */
 import type { Database } from "bun:sqlite";
 import { execFile } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { closeSync, openSync, readdirSync, readFileSync, readSync } from "node:fs";
 import { getDatabase, isDatabaseOpen } from "../db";
 
 const MARK_ENV = "TOPICS_PROC_CALL";
-const KEEP_ENV = "TOPICS_KEEP";
+export const KEEP_ENV = "TOPICS_KEEP";
 const STOP_GRACE_MS = 3_000;
 
 export interface ChatProcess {
@@ -58,6 +60,37 @@ async function lineage(pid: number): Promise<Set<number>> {
   return chain;
 }
 
+/** How long a process still inside `exec` is waited for: 40 times 5 ms. */
+const EXEC_WAITS = 40;
+const PF_KTHREAD = 0x00200000;
+
+/**
+ * A live program, not a zombie nor a kernel thread: its empty environment means
+ * it is in the middle of `exec`, or was really started with none.
+ */
+function mayBeInExec(pid: string): boolean {
+  try {
+    const text = readFileSync(`/proc/${pid}/stat`, "utf8");
+    const fields = text.slice(text.lastIndexOf(") ") + 2).split(" ");
+    return fields[0] !== "Z" && (Number(fields[6]) & PF_KTHREAD) === 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The environment in ONE read: the kernel answers a whole call from one memory
+ * map, while a second call, after an `exec`, would end it halfway.
+ */
+function environment(pid: string, buffer: Buffer): string {
+  const file = openSync(`/proc/${pid}/environ`, "r");
+  try {
+    return buffer.toString("utf8", 0, readSync(file, buffer, 0, buffer.length, null));
+  } finally {
+    closeSync(file);
+  }
+}
+
 /** Every live process whose environment carries `mark`. */
 async function scan(mark: string): Promise<ChatProcess[]> {
   const found: ChatProcess[] = [];
@@ -66,12 +99,25 @@ async function scan(mark: string): Promise<ChatProcess[]> {
     if (started) found.push({ pid, started, keep });
   };
   if (linux) {
-    for (const name of readdirSync("/proc")) {
-      if (!/^\d+$/.test(name)) continue;
-      let environ: string[];
-      // Another user's environment is not readable: it is not ours anyway.
-      try { environ = readFileSync(`/proc/${name}/environ`, "utf8").split("\0"); } catch { continue; }
-      if (environ.includes(`${MARK_ENV}=${mark}`)) await add(Number(name), environ.includes(`${KEEP_ENV}=1`));
+    let pending = readdirSync("/proc").filter((name) => /^\d+$/.test(name));
+    // More than the system lets an environment be.
+    const buffer = Buffer.allocUnsafe(1 << 22);
+    // A program just launched reads empty until its `exec` ends: asked again.
+    for (let round = 0; round < EXEC_WAITS && pending.length > 0; round++) {
+      if (round > 0) await Bun.sleep(5);
+      const again: string[] = [];
+      for (const name of pending) {
+        let raw: string;
+        // Another user's environment is not readable: it is not ours anyway.
+        try { raw = environment(name, buffer); } catch { continue; }
+        if (raw === "") {
+          if (mayBeInExec(name)) again.push(name);
+          continue;
+        }
+        const environ = raw.split("\0");
+        if (environ.includes(`${MARK_ENV}=${mark}`)) await add(Number(name), environ.includes(`${KEEP_ENV}=1`));
+      }
+      pending = again;
     }
   } else if (process.platform !== "win32") {
     for (const raw of (await ps(["-axwwE", "-o", "pid=,command="])).split("\n")) {
@@ -91,9 +137,31 @@ export const chatEnv = (mark: string, owned: readonly string[]) => ({
   TOPICS_SIGNAL_GUARD_PROTECT: String(process.pid),
 });
 
-/** What a command left running, without this server or anything above it. */
-export async function leftBehind(mark: string): Promise<ChatProcess[]> {
+/** The members of a process group, read from the process table alone. */
+async function group(pgid: number): Promise<number[]> {
+  return (await ps(["-axo", "pid=,pgid="]))
+    .split("\n")
+    .map((line) => line.trim().split(/\s+/).map(Number))
+    .filter(([pid, of]) => pid && of === pgid)
+    .map(([pid]) => pid!);
+}
+
+/**
+ * What a command left running, without this server or anything above it.
+ * `shell` leads the command's own group (0: none). `declared`: the command itself
+ * says `TOPICS_KEEP=1`, which counts for all it left, since an environment that is
+ * hidden, or not yet the program's own, cannot say it.
+ */
+export async function leftBehind(mark: string, shell = 0, declared = false): Promise<ChatProcess[]> {
   const found = await scan(mark);
+  if (shell > 1) {
+    for (const pid of await group(shell)) {
+      if (found.some((p) => p.pid === pid)) continue;
+      const started = await startedOf(pid);
+      if (started) found.push({ pid, started, keep: false });
+    }
+  }
+  for (const p of found) p.keep ||= declared;
   if (found.length === 0) return found;
   const own = await lineage(process.pid);
   return found.filter((p) => !own.has(p.pid));

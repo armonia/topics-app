@@ -1,7 +1,9 @@
 ### Requirement: CHAT-NTOOL-11 — Una chat spegne ciò che ha acceso, e lo spegne chiudendosi
 
 I processi che un comando `bash` di una chat lascia accesi SHALL essere
-registrati nel database come della chat, ognuno con pid e segno di avvio. Un
+registrati nel database come della chat, ognuno con pid e segno di avvio. Si
+riconoscono dal gruppo di processi della shell del comando e da un segno nel
+loro ambiente, che segue anche chi esce dal gruppo. Un
 pid riusato da un altro programma SHALL NOT essere considerato suo. La guardia
 (CHAT-NTOOL-09) SHALL ammettere un processo registrato dalla chat, o da un suo
 sotto-agente, e i discendenti di quel processo, anche in un comando successivo,
@@ -34,3 +36,11 @@ si registra nulla.
 - **GIVEN** un processo lasciato dalla chat e uno avviato con `TOPICS_KEEP=1`
 - **WHEN** la chat viene archiviata
 - **THEN** il primo termina e il secondo resta acceso
+
+#### Scenario: un programma di cui non si legge l'ambiente
+- **GIVEN** un comando che lascia in background un programma il cui ambiente non mostra il segno (su macOS `ssh`, `sleep`, `bash`)
+- **WHEN** il comando finisce
+- **THEN** è registrato perché sta nel gruppo di processi della shell; se il comando contiene `TOPICS_KEEP=1` è un servizio voluto
+
+Limite: un programma di sistema di macOS che esce dal gruppo (`ssh -f`, un
+demone) non si riconosce, e la guardia lo rifiuta.

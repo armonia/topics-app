@@ -54,3 +54,54 @@ fn a_later_command_of_the_same_turn_already_knows_it() {
     let (said, _) = call("topic:rs-turn", json!([]), &format!("kill {pid}"));
     assert!(!said.contains("refused"), "{said}");
 }
+
+#[test]
+fn calls_that_start_together_never_run_a_half_written_guard() {
+    for round in 0..40 {
+        let dir = std::env::temp_dir().join(format!("topics-chat-procs-guard-{}-{round}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| {
+                    write_guard(&dir, "#!/bin/bash\nexit 0\n").unwrap();
+                    let status = std::process::Command::new(dir.join("kill")).status().map_err(|e| e.to_string());
+                    assert!(status.as_ref().is_ok_and(|s| s.success()), "{status:?}");
+                });
+            }
+        });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// Read right after the shell ends, a program just launched is still in `exec`.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_program_still_starting_when_its_command_ends_is_not_missed() {
+    for _ in 0..100 {
+        let mark = crate::chat_procs::new_mark();
+        let line = "cd /; nohup sleep 300 >/dev/null 2>&1 &";
+        assert!(std::process::Command::new("/bin/bash").args(["-c", line]).env(crate::chat_procs::MARK_ENV, &mark).status().unwrap().success());
+        let found = crate::chat_procs::scan(&mark);
+        assert_eq!(found.len(), 1);
+        // SAFETY: a plain signal to the sleep this test started.
+        unsafe { libc::kill(found[0].pid as libc::pid_t, libc::SIGKILL) };
+    }
+}
+
+/// Where the system hides a program's environment (macOS), only the command's
+/// process group says it is the chat's. `env -i` shows the same blindness here.
+#[test]
+fn a_program_whose_environment_shows_nothing_is_still_the_chats() {
+    let start = "cd / && { nohup env -i /bin/sleep 300 >/dev/null 2>&1 & echo $!; }";
+    let (said, events) = call("topic:rs-bare", json!([]), start);
+    let pid: u32 = said.trim().parse().unwrap();
+    let listed = |events: &[Value]| events.iter().filter(|e| e["e"] == "procs_started").flat_map(|e| e["list"].as_array().cloned().unwrap_or_default()).collect::<Vec<_>>();
+    assert!(listed(&events).iter().any(|p| p["pid"] == pid && p["keep"] == false), "{events:?}");
+    assert!(!call("topic:rs-bare", json!([]), &format!("kill {pid}")).0.contains("refused"));
+
+    // Declared on the command line, it is a service even when it cannot be read.
+    let (said, events) = call("topic:rs-bare", json!([]), &format!("TOPICS_KEEP=1; {start}"));
+    let service: u32 = said.trim().parse().unwrap();
+    assert!(listed(&events).iter().any(|p| p["pid"] == service && p["keep"] == true), "{events:?}");
+    assert!(!call("topic:rs-bare", json!([]), &format!("kill {service}")).0.contains("refused"));
+}

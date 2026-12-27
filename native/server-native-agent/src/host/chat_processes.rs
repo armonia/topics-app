@@ -81,7 +81,7 @@ mod tests {
         let line = format!("cd / && {kept} {}={mark} nohup sleep 300 >/dev/null 2>&1 &", chat_procs::MARK_ENV);
         assert!(std::process::Command::new("/bin/bash").args(["-c", &line]).status().unwrap().success());
         for _ in 0..50 {
-            if let Some(found) = chat_procs::left_behind(&mark, 0).pop() {
+            if let Some(found) = chat_procs::left_behind(&mark, 0, 0, false).pop() {
                 return found;
             }
             std::thread::sleep(Duration::from_millis(20));
