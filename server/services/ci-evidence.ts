@@ -697,7 +697,7 @@ export type PullRequestState = {
   checksGreen?: boolean;
 };
 /** `armed`: auto-merge on or in the queue. `dequeued`: the last queue event after the head's last push is a removal. */
-export type QueuedPullRequest = { number: number; state: "OPEN" | "CLOSED" | "MERGED"; mergeCommit: string | null; headRefOid: string | null; armed: boolean; dequeued: boolean; /** The pull request targets the repository's default branch, as GitHub says; absent when not asked. */ intoDefault?: boolean; /** Removals from the merge queue since the head's last push; absent when not asked. */ dequeues?: number; /** When it was merged; absent when not asked or not merged. */ mergedAt?: string };
+export type QueuedPullRequest = { number: number; state: "OPEN" | "CLOSED" | "MERGED"; mergeCommit: string | null; headRefOid: string | null; armed: boolean; dequeued: boolean; /** The pull request targets the repository's default branch, as GitHub says; absent when not asked or the answer did not say. */ intoDefault?: boolean; /** Name of the base branch; absent when not asked. */ base?: string; /** Removals from the merge queue since the head's last push; absent when not asked. */ dequeues?: number; /** When it was merged; absent when not asked or not merged. */ mergedAt?: string };
 export type OpenPullRequest = PullRequestRef & { headRefName: string; title: string; isDraft?: boolean };
 
 type Spawned = { code: number; out: string; err: string };

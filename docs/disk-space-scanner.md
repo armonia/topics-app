@@ -1,6 +1,6 @@
 # Il misuratore dello spazio su disco: cosa si è riusato e cosa no
 
-Riguarda `SYSTEM-DISK-10` (`native/disk`). La richiesta era di riusare una libreria
+Riguarda `SYSTEM-DISK-11` (`native/disk`). La richiesta era di riusare una libreria
 esistente se regge i cloni APFS e Windows, e di scrivere un misuratore solo se non ce
 n'è una. Controllo del 26/12/2026, sui pacchetti pubblicati.
 
