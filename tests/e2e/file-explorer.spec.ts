@@ -181,7 +181,7 @@ test.describe("File Explorer — albero, editor e ricerca", () => {
     // pane). Two file panes are mounted (pinned package.json + preview
     // newfile.txt); inactive panes are kept alive via display:none, so scope to
     // the visible one or the unscoped locator matches both (strict-mode clash).
-    await expect(page.getByRole("tab", { name: /package\.json/, selected: true })).toBeVisible();
+    await expect(page.locator('[role="tab"][data-active="true"]').filter({ hasText: /package\.json/ }).first()).toBeVisible();
 
     // Close the newfile.txt tab by clicking its X close button
     // The close button is inside the tab div, a button element
@@ -331,7 +331,7 @@ test.describe("File Explorer — albero, editor e ricerca", () => {
 
     // Wait for the last file to finish loading
     // Every opened file keeps its pane mounted (display:none when inactive), so scope to the visible one
-    await expect(page.getByRole("tab", { name: /index\.ts/, selected: true })).toBeVisible();
+    await expect(page.locator('[role="tab"][data-active="true"]').filter({ hasText: /index\.ts/ }).first()).toBeVisible();
 
     // Verify the active tab shows the LAST file's name
     const panelTabBar = page.locator('[data-testid="panel-tab-bar"]').last();
