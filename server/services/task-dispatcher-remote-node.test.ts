@@ -1659,7 +1659,7 @@ describe("la consegna del nodo è una consegna come le altre", () => {
     // itself would measure on the branch, independent of this run's own commits.
     commitCount = own.commit ? 1 : 0,
     measureBeforeReview?: (taskId: string, opts?: MeasureBeforeReviewOpts) => Promise<string | null | undefined>,
-    hostExtra: { measureBeforeReviewCeilingMs?: number; publishBeforeReview?: (taskId: string) => Promise<string | null>; workRefBeforeReview?: (taskId: string, branch: string) => Promise<string | null>; log?: (msg: string, err?: unknown) => void } = {},
+    hostExtra: { measureBeforeReviewCeilingMs?: number; publishBeforeReview?: (taskId: string) => Promise<string | null>; workRefBeforeReview?: (taskId: string, branch: string) => Promise<string | { tip: string } | null>; log?: (msg: string, err?: unknown) => void } = {},
     // While `hold.on` is set the cancel of the previous run never answers: a launch stays open with the old run id still on the card.
     hold: { on: boolean } = { on: false },
     prove?: (taskId: string, branch: string) => Promise<string | null>,
@@ -1933,6 +1933,16 @@ describe("la consegna del nodo è una consegna come le altre", () => {
     const green = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, undefined, { workRefBeforeReview: async () => null });
     green.h.seed(); await dispatch(green.h); await poll(green.h);
     expect(green.h.task().status).toBe("review");
+  });
+
+  it("a node delivery the board declared by itself reaches review in the same round, on the declared tip (D24)", async () => {
+    const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, undefined, {
+      workRefBeforeReview: async () => ({ tip: "dec1a7edc0de" }),
+    });
+    h.seed(); await dispatch(h); await poll(h);
+    expect(h.task().status).toBe("review");
+    expect(h.task().deliveryCommit).toBe("dec1a7edc0de");
+    expect(h.comments().filter((c) => c.content.startsWith(NODE_PRE_REVIEW_RED_NOTE))).toHaveLength(0);
   });
 
   /** The refusal exactly as the board writes it: spec-flow's output through `workRefReason`. */
