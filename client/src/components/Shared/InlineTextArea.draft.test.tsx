@@ -4,6 +4,7 @@
  *
  * @covers TDRAFT-04
  */
+import { useState } from 'react';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { InlineTextArea } from './InlineTextArea';
 import { __resetTextDrafts } from '../../state/textDrafts';
@@ -63,5 +64,39 @@ describe('a field edited in place', () => {
     expect(warned(h)).toBe(false);
     field(h).onBlur({ relatedTarget: null });
     expect(saved).toEqual(['one and two']);
+  });
+
+  test('saves nothing when left untouched while somebody else wrote the value', () => {
+    const saved: (string | null)[] = [];
+    let write = (_next: string) => {};
+    function Card() {
+      const [value, setValue] = useState('what was there');
+      write = setValue;
+      return <InlineTextArea value={value} draftKey="t:untouched" label="d" placeholder="" onDone={(next) => { saved.push(next); }} />;
+    }
+    const h = mount(<Card />);
+    h.batch(() => write('what the agent wrote'));
+    expect(field(h).value).toBe('what the agent wrote');
+    field(h).onBlur({ relatedTarget: null });
+    expect(saved).toEqual([null]);
+    expect([...disk.keys()].filter((k) => k.includes('t:untouched'))).toEqual([]);
+  });
+
+  test('keeps the text a person chose over the new one, even if it is the one they started from', () => {
+    const saved: (string | null)[] = [];
+    let write = (_next: string) => {};
+    function Card() {
+      const [value, setValue] = useState('as it started');
+      write = setValue;
+      return <InlineTextArea value={value} draftKey="t:keep" label="d" placeholder="" onDone={(next) => { saved.push(next); }} />;
+    }
+    const h = mount(<Card />);
+    type(h, 'as it started, and more');
+    h.batch(() => write('what the agent wrote'));
+    type(h, 'as it started');
+    const keep = h.last().hosts.find((n) => n.type === 'button')!.props as { onClick: () => void };
+    h.batch(keep.onClick);
+    field(h).onBlur({ relatedTarget: null });
+    expect(saved).toEqual(['as it started']);
   });
 });
