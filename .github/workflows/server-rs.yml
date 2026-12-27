@@ -208,40 +208,21 @@ jobs:
           TOPICS_CONTRACT_SERVER_CMD="[\"env\",\"TOPICS_RUST_GATE=1\",\"TOPICS_RUST_SLICES=all\",\"$BIN\"]" bun run test:contract
           TOPICS_RUST_FRONT_BIN="$BIN" bun test tests/integration/rust-front.test.ts tests/integration/rust-gate.test.ts --timeout 90000
 
-      # How much of the contract the server answers without Bun. A measure while the areas are
-      # being wired, not a gate: it becomes one when the count reaches the whole contract.
-      - name: Readings the app asks for, without Bun
+      # The gate of the Rust server alone: every slice and every other contract file. The run
+      # with Bun behind does not say who answered, because a request the guard forwards to Bun
+      # answers the same. It exits 1 on a failed case and on an entry that never ran.
+      - name: Contract without Bun
         if: matrix.part == 'without-bun' && !cancelled()
+        shell: bash
         run: |
           TOPICS_CONTRACT_SERVER_CMD="[\"env\",\"TOPICS_RUST_SOLO=1\",\"$PWD/bin/topics-server-rs\"]" \
-            bun test ./tests/contract/parity.test.ts --timeout 60000
-
-      - name: Contract without Bun, by slice
-        if: matrix.part == 'without-bun' && !cancelled()
-        run: |
-          BIN="$PWD/bin/topics-server-rs"
-          dead=""
-          for slice in s5 s6 s7 s8 s9 s10 s11 s12; do
-            TOPICS_CONTRACT_SLICE=$slice TOPICS_CONTRACT_SERVER_CMD="[\"env\",\"TOPICS_RUST_SOLO=1\",\"$BIN\"]" \
-              bun test ./tests/contract/slices.test.ts --timeout 30000 > "solo-$slice.log" 2>&1 || true
-            echo "$slice $(grep -E '^ *[0-9]+ (pass|fail)$' "solo-$slice.log" | tr '\n' ' ')" | tee -a "$GITHUB_STEP_SUMMARY"
-            passed=$(grep -E '^ *[0-9]+ pass$' "solo-$slice.log" | awk '{print $1}' | tail -1)
-            [ "${passed:-0}" -gt 0 ] || dead="$dead $slice"
-          done
-          # Red cases are the measure; a slice with none passed is a server that never answered.
-          if [ -n "$dead" ]; then echo "::error::no case passed in:$dead"; exit 1; fi
-
-      # A gate, unlike the measure above: the green of the run with Bun behind does not say who
-      # answered, because a request the guard forwards to Bun answers the same.
-      - name: Files and git without Bun
-        if: matrix.part == 'without-bun' && !cancelled()
-        run: |
-          TOPICS_CONTRACT_SERVER_CMD="[\"env\",\"TOPICS_RUST_SOLO=1\",\"$PWD/bin/topics-server-rs\"]" \
-            bun test ./tests/contract/files.test.ts --timeout 30000
+            bun tests/contract/solo-count.ts | tee solo-count.log || code=$?
+          grep -E '^[a-z0-9-]+ +[0-9]+ / ' solo-count.log >> "$GITHUB_STEP_SUMMARY" || true
+          exit "${code:-0}"
 
       - uses: actions/upload-artifact@v4
         if: matrix.part == 'without-bun' && !cancelled()
         with:
           name: contract-without-bun
-          path: solo-*.log
+          path: solo-count.log
           retention-days: 3
