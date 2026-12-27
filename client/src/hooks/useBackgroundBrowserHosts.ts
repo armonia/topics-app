@@ -83,6 +83,9 @@ const loadHosts = async () => {
       touchOffScreenPage(contextId);
       const outcome = await executeNativeBrowserOp(contextId, tool, args, tauriInvoke, pageUrl);
       void readers.get(contextId)?.();
+      // Once more: a click or a submit navigates after the op has answered, and
+      // the sheet's address is what the page is rebuilt from.
+      setTimeout(() => { void readers.get(contextId)?.(); }, FIRST_READ_MS);
       return outcome;
     },
   });
