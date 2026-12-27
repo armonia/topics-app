@@ -4,7 +4,7 @@
 //! under (`scheduled_jobs.unsigned_start`) is read again at every start.
 
 use std::future::Future;
-use std::path::{Component, Path, PathBuf};
+use std::path::Path;
 
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -33,28 +33,14 @@ fn digest_of(project_id: Option<&str>, action: &Value) -> String {
     Sha256::digest(stringify(&json!([project_id, action])).as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// `path.resolve`: `.`, `..` and repeated separators are taken out by name.
-fn resolved(path: &str) -> String {
-    let absolute = std::path::absolute(path).unwrap_or_else(|_| PathBuf::from(path));
-    let mut out = PathBuf::new();
-    for part in absolute.components() {
-        match part {
-            Component::ParentDir => {
-                out.pop();
-            }
-            Component::CurDir => {}
-            other => out.push(other),
-        }
-    }
-    out.to_string_lossy().into_owned()
-}
-
 /// Every spelling a folder has among the projects: as named, with links followed,
-/// and under each project whose own path leads to the same place.
+/// and under each project whose own path leads to the same place. Without its
+/// `..`, which would lend a folder the policy of a project it only passes through.
 fn spellings_of(db: &Connection, path: &str) -> Vec<String> {
-    let real_of = |p: &str| std::fs::canonicalize(p).map(|r| r.to_string_lossy().into_owned()).unwrap_or_else(|_| resolved(p));
+    let plain = |p: &str| topics_server_core::paths::resolve(p).to_string_lossy().into_owned();
+    let real_of = |p: &str| std::fs::canonicalize(p).map(|r| r.to_string_lossy().into_owned()).unwrap_or_else(|_| plain(p));
     let real = real_of(path);
-    let mut spellings = vec![resolved(path), real.clone()];
+    let mut spellings = vec![plain(path), real.clone()];
     let projects: Vec<String> = db
         .prepare("SELECT path FROM projects WHERE archived = 0")
         .and_then(|mut s| s.query_map([], |r| r.get(0))?.collect())
@@ -284,6 +270,15 @@ mod tests {
         // Judged by nobody.
         let db = database("{}");
         assert!(refusal(&db, "j", &["git", "status"]).is_some());
+    }
+
+    #[test]
+    fn a_folder_reached_through_a_project_does_not_get_its_policy() {
+        let db = database("{}");
+        let elsewhere = place_policy(&db, None, Some("/q"));
+        assert_ne!(elsewhere, "auto-apply");
+        assert_eq!(place_policy(&db, None, Some("/p/a/sub/../inside")), "auto-apply");
+        assert_eq!(place_policy(&db, None, Some("/p/a/../../q")), elsewhere);
     }
 
     #[test]

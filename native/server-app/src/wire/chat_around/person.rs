@@ -186,8 +186,8 @@ impl PersonPort for Person {
         self.keys().root_folder().is_some()
     }
 
-    fn protection_is_off(&self) -> bool {
-        self.keys().read_root_file(person_signature::PROTECTION_FILE).as_deref() == Some("off")
+    fn person_protection_off(&self) -> bool {
+        self.keys().protection_off()
     }
 
     async fn current_person_key(&self, _home: &str) -> Option<String> {
