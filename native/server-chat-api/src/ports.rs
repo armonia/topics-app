@@ -40,6 +40,12 @@ pub struct HttpReply {
 /// of the TypeScript side (camelCase). A `None` argument is `undefined` there.
 #[allow(async_fn_in_trait)]
 pub trait IntakePort {
+    /// A turn the machine owes may still start in this chat: an open one, or an
+    /// archived one the port knows is still written in.
+    fn chat_takes_turns(&self, topic: &Value, _session_key: &str) -> bool {
+        matches!(topic["archived"], Value::Null | Value::Bool(false))
+    }
+
     // the request
     fn is_internal(&self) -> bool;
     fn agent_auth_ok(&self) -> bool;
@@ -908,6 +914,12 @@ pub trait ToolResponsePorts: ChatRows {
     fn clean_approve_task_ids(&self, ids: &[String]) -> Vec<String>;
     /// `None`: there is no board to ask (`ctx.approvableCards` unset).
     fn approvable_cards(&self, session_key: &str, ids: &[String]) -> Option<serde_json::Value>;
+    /// `ctx.chatJobs.look`: what each scheduled job is now. `None`: there is no jobs service.
+    fn askable_jobs(&self, ids: &[String], asked_at: Option<f64>) -> Option<Result<Vec<serde_json::Value>, String>>;
+    /// `ctx.chatJobs.switchOn`, in the name of who asks.
+    fn switch_jobs_on(&self, ids: &[String], asked_at: Option<f64>, request: &RequestInfo) -> Result<Vec<serde_json::Value>, String>;
+    /// `isPersonForOwnSetting`: must be false when in doubt.
+    fn is_person_for_own_setting(&self, request: &RequestInfo) -> bool;
     /// `None`: the saving hold does not own this panel. `Some(None)`: neither button.
     fn saving_hold_answer(&self, session_key: &str, tool_call_id: &str, answers: &serde_json::Value) -> Option<Option<serde_json::Value>>;
     fn row_carrying_ask(&self, rows: &[serde_json::Value], tool_call_id: &str) -> Option<String>;
@@ -919,14 +931,6 @@ pub trait ToolResponsePorts: ChatRows {
     /// `isPersonByInterface`: must be false when in doubt.
     fn is_person_by_interface(&self, request: &RequestInfo) -> bool;
     fn person_only_body(&self, what: &str) -> serde_json::Value;
-    /// The jobs a card names, as the person is shown them. `None`: there is no scheduler.
-    fn look_jobs(&self, ids: &[String], asked_at: Option<i64>) -> Option<Vec<serde_json::Value>>;
-    /// Switches on what has not changed since the question, signed by `author`.
-    fn switch_jobs(&self, ids: &[String], asked_at: Option<i64>, author: &str) -> Vec<serde_json::Value>;
-    /// `isPersonForOwnSetting`: must be false when in doubt.
-    fn is_person_for_own_setting(&self, request: &RequestInfo) -> bool;
-    /// `resolveRequestSigner(..).author`.
-    fn signer_author(&self, request: &RequestInfo) -> String;
     fn ask_still_polled(&self, session_key: &str) -> bool;
     fn has_pending_ask(&self, session_key: &str) -> bool;
     /// `empty`, `settled`, `mismatch`, `answered`, or anything else to go on.

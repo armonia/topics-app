@@ -8,7 +8,8 @@ use serde_json::Value;
 
 use super::words::{MAX_TECHNICAL_BOUNCES, TECHNICAL_ASK_NOTE};
 use super::{filled, head, lock, text, Flow};
-use crate::auto_merge::person_spoke_since_review;
+use crate::api::LandingPhase;
+use crate::auto_merge::{person_spoke_since_review, scheduled_review_cmd};
 use crate::ports::flow::thread_comment;
 use crate::ports::{Card, ThreadComment};
 
@@ -65,6 +66,39 @@ impl Flow {
         self.ports.ci.bounce_with_reason(project, id, &self.ports.review.technical_ask_note(&question), "answer")
     }
 
+    /// The reviewer cleared this commit, read from the row's bar: the list carries none.
+    fn reviewer_cleared(&self, task_id: &str, commit: &str) -> bool {
+        let rows: Vec<Value> = self.column(task_id, "checks_json").and_then(|json| serde_json::from_str(&json).ok()).unwrap_or_default();
+        let cmd = scheduled_review_cmd(commit);
+        rows.iter().any(|r| text(r, "cmd") == Some(cmd.as_str()) && r["ok"] == Value::Bool(true))
+    }
+
+    /// What a person did with the card and its branch, before anything lands it.
+    /// `true` = the card is not to be looked at further in this round.
+    fn settled_first(&self, card: &Value) -> Result<bool, String> {
+        let id = text(card, "id").unwrap_or("");
+        // "I'll take it": nothing automatic touches the card.
+        if self.is_held(id)? {
+            return Ok(true);
+        }
+        if self.card_turn_is_live(card) {
+            return Ok(false);
+        }
+        if self.reread_persons_branch(card)? {
+            return Ok(true);
+        }
+        // With the merge switch off nothing lands, and a conflict is still the AI's: its redelivery is settled too.
+        let theirs = self.waits_on_person(id, text(card, "deliveryCommit").unwrap_or(""))?;
+        let settles = !self.agent_barred(id)? && (!theirs || (text(card, "autoMergeIntent") == Some("no") && self.conflict_owner(id)? != "person"));
+        Ok(settles && self.conflict_step().settle(id)?)
+    }
+
+    /// A land of this card is queued, running or in the CI lane.
+    fn land_in_flight(&self, project_id: &str, task_id: &str) -> bool {
+        let queued = self.landings().status(task_id).is_some_and(|t| matches!(t.phase, LandingPhase::Queued | LandingPhase::Running));
+        queued || self.ports.ci.pending(project_id).iter().any(|p| p == task_id)
+    }
+
     /// Returns how many cards were offered to the automatic land.
     pub fn sweep_auto_land(self: &Arc<Self>) -> Result<usize, String> {
         let mut asked = 0;
@@ -83,6 +117,15 @@ impl Flow {
             let project = text(card, "projectId").unwrap_or("");
             let human = text(card, "landIntent") == Some("human");
             let state = text(card, "checksState");
+            // An error stops this card alone: nothing is offered on owners nobody could read.
+            match self.settled_first(card) {
+                Ok(false) => {}
+                Ok(true) => continue,
+                Err(error) => {
+                    self.log(&format!("[review-sweep] {}: {error}", head(id, 8)));
+                    continue;
+                }
+            }
             // A card the bounce cap handed to a person is left alone, unless a person asked to land it since.
             if !human && self.ports.thread_rules.held_by_bounce_cap(self.column(id, "description").as_deref()) {
                 continue;
@@ -113,8 +156,9 @@ impl Flow {
                     continue;
                 }
             }
-            // A new delivery: the earlier yes and the pull request are settled before anything lands it.
-            if self.ports.review.settle_conflict(project, id) {
+            // A decided land is asked before the measure: GitHub runs no CI on a conflicting pull request, so it may never end.
+            let decided = filled(card, "landIntent").is_some();
+            if decided && !self.card_turn_is_live(card) && !self.land_in_flight(project, id) && self.ports.review.probe_conflict(card) {
                 continue;
             }
             if self.ports.review.unmeasured_in_review(card) && !self.covered_without_bar(card) {
@@ -124,7 +168,7 @@ impl Flow {
                 }
                 continue;
             }
-            if state == Some("pass") && !self.card_turn_is_live(card) && self.ports.review.probe_conflict(card) {
+            if !decided && state == Some("pass") && !self.card_turn_is_live(card) && self.ports.review.probe_conflict(card) {
                 continue;
             }
             // The CI phase lives in memory: a person's decision in no queue is put back.
@@ -134,13 +178,18 @@ impl Flow {
                 }
                 continue;
             }
-            let review_on = self.scheduled_minutes(project) > 0;
-            if review_on && state == Some("pass") {
+            // The reviewer's clearing row is what lets the automatic land say yes.
+            let review_on = self.reviewer_runs(project);
+            if state == Some("pass") {
                 self.start_scheduled_pass(card, false);
             }
             let invisible = card.get("labels").and_then(Value::as_array).is_some_and(|l| l.iter().any(|l| text(l, "label") == Some("invisibile"))); // allow-italian: the label of the board
             let offered = if review_on || self.ports.host.sight_delegated(id, project) { state == Some("pass") } else { invisible && state == Some("pass") };
             if !offered {
+                // Judged fit by the reviewer, yet not a delivery that lands alone: a person's turn.
+                if let Some(commit) = filled(card, "deliveryCommit").filter(|c| state == Some("pass") && self.reviewer_cleared(id, c)) {
+                    self.left_to_person(id, Some(commit));
+                }
                 continue;
             }
             asked += 1;

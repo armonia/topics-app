@@ -117,7 +117,7 @@ impl FleetHost for FleetMachine {
 }
 
 /// `getDescendantPids` with a fresh table. Called from blocking threads.
-pub(crate) struct Descendants;
+pub(super) struct Descendants;
 
 impl ProcessTree for Descendants {
     fn descendants(&self, pid: i32) -> Vec<i32> {

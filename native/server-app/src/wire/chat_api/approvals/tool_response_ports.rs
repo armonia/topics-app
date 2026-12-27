@@ -8,7 +8,7 @@ use topics_server_chat::resume::plan_approval;
 use topics_server_chat::ports::PlanWords;
 use topics_server_chat::resume::question_outlives_asker::{self as outlives, AnswerRoute, AskRow as StoredRow, OpenAsk};
 use topics_server_attention::api::MailSender;
-use topics_server_chat_api::ports::{AnswerBinding, ResumeProvider, ToolResponsePorts};
+use topics_server_chat_api::ports::{AnswerBinding, RequestInfo, ResumeProvider, ToolResponsePorts};
 use topics_server_chat_around::answer_relay::AnswerRelay;
 use topics_server_chat_around::ask_answer_routing::{self, AskRow};
 use topics_server_chat_around::saving_hold::SavingHold;
@@ -25,6 +25,7 @@ use crate::wire::chat_api::topics::provider_for;
 use crate::wire::chat_around::person::Person;
 use crate::wire::metering::schedule::chat_switch;
 use crate::wire::tasks::Board;
+use crate::wire::tasks_api::request_author;
 
 fn column(row: &Value, name: &str) -> Option<String> {
     row[name].as_str().map(str::to_string)
@@ -47,6 +48,20 @@ impl ToolResponsePorts for Ports {
         let board = self.board()?;
         let host = Host::new(self.app(), self.host.ctx.clone());
         Some(block_in_place(|| cards::approvable(board, host, session_key, ids)))
+    }
+
+    fn askable_jobs(&self, ids: &[String], asked_at: Option<f64>) -> Option<Result<Vec<Value>, String>> {
+        block_in_place(|| chat_switch::look(self.app(), ids, asked_at))
+    }
+
+    fn switch_jobs_on(&self, ids: &[String], asked_at: Option<f64>, request: &RequestInfo) -> Result<Vec<Value>, String> {
+        let author = request_author(self.app(), &super::permission_ports::header_map(request));
+        block_in_place(|| chat_switch::switch_on(self.app(), ids, asked_at, &author))
+    }
+
+    fn is_person_for_own_setting(&self, request: &RequestInfo) -> bool {
+        let headers = super::permission_ports::header_map(request);
+        block_in_place(|| self.person().own_setting(&request.method, &request.target, &headers, &request.body))
     }
 
     /// The saving-phase panel has no turn: its click goes to the hold.
@@ -97,38 +112,13 @@ impl ToolResponsePorts for Ports {
         outbound_gate::outbound_hold_of_session(session_key, now_ms() as f64)
     }
 
-    fn is_person_by_interface(&self, request: &topics_server_chat_api::ports::RequestInfo) -> bool {
+    fn is_person_by_interface(&self, request: &RequestInfo) -> bool {
         let headers = super::permission_ports::header_map(request);
         block_in_place(|| self.person().by_interface(&headers))
     }
 
     fn person_only_body(&self, what: &str) -> Value {
         Person::only_body(what)
-    }
-
-    fn look_jobs(&self, ids: &[String], asked_at: Option<i64>) -> Option<Vec<Value>> {
-        block_in_place(|| chat_switch::look_jobs(self.app(), ids, asked_at))
-    }
-
-    fn switch_jobs(&self, ids: &[String], asked_at: Option<i64>, author: &str) -> Vec<Value> {
-        block_in_place(|| chat_switch::switch_jobs(self.app(), ids, asked_at, author))
-    }
-
-    fn is_person_for_own_setting(&self, request: &topics_server_chat_api::ports::RequestInfo) -> bool {
-        let headers = super::permission_ports::header_map(request);
-        let person = self.person();
-        if block_in_place(|| person.verified(&request.method, &request.target, &headers, &request.body)) {
-            return true;
-        }
-        if std::env::var("TOPICS_REQUIRE_PERSON_SIGNATURE").is_ok_and(|v| v == "1") || !self.is_person_by_interface(request) {
-            return false;
-        }
-        block_in_place(|| person.keys().read()).is_none()
-    }
-
-    fn signer_author(&self, request: &topics_server_chat_api::ports::RequestInfo) -> String {
-        let headers = super::permission_ports::header_map(request);
-        block_in_place(|| self.person().signer_author(&headers))
     }
 
     fn ask_still_polled(&self, session_key: &str) -> bool {

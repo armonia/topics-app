@@ -11,9 +11,7 @@ use axum::http::Method;
 use serde_json::json;
 use tokio::runtime::Handle;
 use topics_server_chat::api::TurnLedger;
-use topics_server_chat::external::finished_session_archive::{
-    has_open_todos, session_is_live, sweep_finished_sessions, LiveProbes,
-};
+use topics_server_chat::external::finished_session_archive::{has_open_todos, session_is_live, sweep_finished_sessions, LiveProbes};
 use topics_server_chat::ports::{Checkouts, GitOut};
 use topics_server_chat::resume::native_chat_lock::NativeChatLocks;
 use topics_server_chat::resume::native_chat_sweep::{NativeChatSweeper, SweepGate, SweepOptions, NATIVE_CHAT_SWEEP_EVERY_MS};
@@ -21,17 +19,17 @@ use topics_server_core::js::now_ms;
 use topics_server_core::rusqlite::{Connection, OptionalExtension};
 use topics_server_prompt::service::PromptService;
 use topics_server_providers::registry::Registry;
-use topics_server_shared::services::app_settings::get_app_settings;
+use topics_server_fleet::api::commands::{Commands, Status};
+use topics_server_shared::server::subagent_store::parent_has_pending_results;
 use topics_server_shared::shared::direct_endpoints::is_direct_provider_name;
 use topics_server_worktrees::api as wt;
-use topics_server_worktrees::cleanup::real_dirt_paths;
 
 use super::git::{read_git, Changes};
 use super::ports::Role;
 use super::resume::open_connection;
 use super::route;
 use super::state::lock;
-use crate::wire::close_state;
+use crate::wire::chat_around::close_state::{finished_phrases, Closing};
 use crate::wire::worktrees::cleanup_gate;
 use crate::App;
 use topics_server_chat::ports::ResumeRole;
@@ -41,7 +39,7 @@ const CHECKOUTS_FIRST_AFTER: Duration = Duration::from_secs(5 * 60);
 const CHECKOUTS_TICK: Duration = Duration::from_secs(10 * 60);
 
 /// The sessions with a turn open or a stream running.
-fn busy_sessions(app: &App) -> Vec<String> {
+pub(crate) fn busy_sessions(app: &App) -> Vec<String> {
     app.services
         .find::<Mutex<TurnLedger>>()
         .map(|l| lock(&l).snapshot().open.into_iter().map(|s| s.session_key).collect())
@@ -80,12 +78,12 @@ impl LiveProbes for Probes<'_> {
 
     fn child_agent(&self, session_key: &str) -> bool {
         let found: Result<i64, _> = self.db.query_row("SELECT COUNT(*) FROM subagents WHERE parent_session_key = ? AND state = 'running'", [session_key], |r| r.get(0));
-        found.map_or(true, |n| n > 0)
+        found.map_or(true, |n| n > 0) || parent_has_pending_results(self.db, session_key)
     }
 
-    fn command_running(&self, _session_key: &str) -> bool {
-        // This process starts no `run_command` of its own.
-        false
+    fn command_running(&self, session_key: &str) -> bool {
+        let rows = self.app.services.find::<Commands>().map(|c| c.running_rows()).unwrap_or_default();
+        rows.iter().any(|r| r.status == Status::Running && r.cmd.as_ref().is_some_and(|c| c.session_key == session_key))
     }
 
     fn open_todos(&self, session_key: &str) -> bool {
@@ -93,15 +91,39 @@ impl LiveProbes for Probes<'_> {
     }
 }
 
+/// The sessions, among the chats about to be archived, whose own checkout still
+/// holds uncommitted work. A git that does not answer counts as unsaved; a chat
+/// with no checkout of its own is not read.
+fn sessions_with_unsaved_work(db: &Connection, archivable: &HashSet<String>) -> Result<HashSet<String>, String> {
+    let list = || -> topics_server_core::rusqlite::Result<Vec<(String, String, String)>> {
+        let mut query = db.prepare("SELECT t.id, t.session_key, w.abs_path FROM topics t JOIN worktrees w ON w.id = t.worktree_id WHERE t.archived = 0")?;
+        let rows = query.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect();
+        rows
+    };
+    let mut unsaved = HashSet::new();
+    for (topic, session_key, path) in list().map_err(|e| e.to_string())? {
+        // A folder that is gone holds nothing to lose.
+        if !archivable.contains(&topic) || !Path::new(&path).exists() {
+            continue;
+        }
+        let (code, stdout) = read_git(&path, &["--no-optional-locks", "status", "--porcelain", "--untracked-files=normal"]);
+        if code != 0 || !wt::real_dirt_paths(&stdout).is_empty() {
+            unsaved.insert(session_key);
+        }
+    }
+    Ok(unsaved)
+}
+
 fn finished_pass(app: &Arc<App>, handle: &Handle) -> Result<(), String> {
     let db = open_connection(app)?;
-    // `off` stops the archive, declared chats included.
-    if get_app_settings(&db).finished_session_phrases.is_some_and(|raw| raw.trim().eq_ignore_ascii_case("off")) {
+    let phrases = finished_phrases(&db);
+    if phrases.is_empty() {
         return Ok(());
     }
-    // Git first: the verdicts and the turns are then judged as they are after it answered.
-    let unsaved = sessions_with_unsaved_work(&db, &close_state::archivable(app)?)?;
-    let archivable = close_state::archivable(app)?;
+    let closing = app.services.get::<Closing>();
+    // Read first: the sweep then judges turns and verdicts as they are after git answered.
+    let unsaved = sessions_with_unsaved_work(&db, &closing.archivable()?)?;
+    let archivable = closing.archivable()?;
     let probes = Probes { app, db: &db };
     let archive = |id: &str| {
         let answer = handle.block_on(route::send(app, Method::DELETE, &format!("/api/topics/{id}"), json!({ "archived": true }).to_string()))?;
@@ -112,35 +134,14 @@ fn finished_pass(app: &Arc<App>, handle: &Handle) -> Result<(), String> {
         let body = handle.block_on(axum::body::to_bytes(answer.into_body(), 4096)).unwrap_or_default();
         Err(format!("DELETE answered {status}: {}", String::from_utf8_lossy(&body)))
     };
-    let done = sweep_finished_sessions(&db, &archivable, now_ms(), &|key| unsaved.contains(key) || session_is_live(&probes, key), &archive, &|line| eprintln!("{line}"))
-        .map_err(|e| e.to_string())?;
+    let done = sweep_finished_sessions(&db, &phrases, &archivable, now_ms(), &|key| unsaved.contains(key) || session_is_live(&probes, key), &archive, &|line| {
+        eprintln!("{line}")
+    })
+    .map_err(|e| e.to_string())?;
     if !done.is_empty() {
         eprintln!("[finished-session] {} chat(s) archived", done.len());
     }
     Ok(())
-}
-
-/// The sessions, among the chats about to be archived, whose own checkout still
-/// holds uncommitted work. A git that does not answer counts as unsaved; a chat
-/// in the shared project folder is not read.
-fn sessions_with_unsaved_work(db: &Connection, archivable: &HashSet<String>) -> Result<HashSet<String>, String> {
-    let mut query = db
-        .prepare("SELECT t.id, t.session_key, w.abs_path FROM topics t JOIN worktrees w ON w.id = t.worktree_id WHERE t.archived = 0")
-        .map_err(|e| e.to_string())?;
-    let rows: Vec<(String, String, String)> = query
-        .query_map([], |r| Ok((r.get(0)?, r.get::<_, Option<String>>(1)?.unwrap_or_default(), r.get(2)?)))
-        .and_then(Iterator::collect)
-        .map_err(|e| e.to_string())?;
-    Ok(rows
-        .into_iter()
-        // A folder that is gone holds nothing to lose.
-        .filter(|(topic, _, path)| archivable.contains(topic) && Path::new(path).exists())
-        .filter(|(_, _, path)| {
-            let (code, status) = read_git(path, &["--no-optional-locks", "status", "--porcelain", "--untracked-files=normal"]);
-            code != 0 || !real_dirt_paths(&status).is_empty()
-        })
-        .map(|(_, session, _)| session)
-        .collect())
 }
 
 struct Folders {
@@ -291,7 +292,7 @@ impl SweepGate for NativeChatGate {
 
 #[cfg(test)]
 mod tests {
-    use super::{finished_pass, sha1_hex};
+    use super::*;
 
     /// The archive follows the close verdict, not the words: a chat that only
     /// declared itself done goes, one still waiting stays whatever it said.
@@ -324,6 +325,31 @@ mod tests {
             .await
             .expect("read");
         assert_eq!(archived, vec!["d".to_string()]);
+    }
+
+    /// A checkout with uncommitted work, and one that git cannot read, keep their chat open.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_chat_whose_checkout_holds_uncommitted_work_is_not_archived() {
+        let app = crate::wire::nodes::test_app("unsaved");
+        let folder = |name: &str| app.ctx.home.join(name);
+        for name in ["clean", "dirty", "broken"] {
+            std::fs::create_dir_all(folder(name)).unwrap();
+            if name != "broken" {
+                assert!(std::process::Command::new("git").args(["init", "-q"]).current_dir(folder(name)).status().unwrap().success());
+            }
+        }
+        std::fs::write(folder("dirty").join("work.txt"), "half done").unwrap();
+        let db = open_connection(&app).unwrap();
+        db.execute_batch("PRAGMA foreign_keys = OFF").unwrap();
+        for name in ["clean", "dirty", "broken", "gone"] {
+            let path = folder(name).to_string_lossy().into_owned();
+            db.execute("INSERT INTO worktrees (id, project_id, name, mode, abs_path, created_at, updated_at) VALUES (?1, 'p', ?1, 'branch', ?2, 'x', 'x')", [name, &path]).unwrap();
+            db.execute("INSERT INTO topics (id, name, slug, session_key, worktree_id, created_at, updated_at) VALUES (?1, ?1, ?1, 'sk-' || ?1, ?1, 'x', 'x')", [name]).unwrap();
+        }
+        let all: HashSet<String> = ["clean", "dirty", "broken", "gone"].map(String::from).into();
+        let unsaved = sessions_with_unsaved_work(&db, &all).unwrap();
+        assert_eq!(unsaved, ["sk-dirty", "sk-broken"].map(String::from).into());
+        assert!(sessions_with_unsaved_work(&db, &HashSet::new()).unwrap().is_empty());
     }
 
     #[test]

@@ -33,6 +33,8 @@ use topics_server_system_around::housekeeping::watcher::ProjectWatchers;
 
 use crate::App;
 
+mod home;
+
 /// How long the commit message waits for its model.
 const MODEL_WAIT: Duration = Duration::from_secs(30);
 
@@ -63,8 +65,6 @@ pub fn install(app: &Arc<App>) {
         Arc::new(TreeHost { watchers: Arc::downgrade(&watchers), home: files::paths::text(&app.ctx.home) }),
         |path, _| files::invalidate_file_tree(Path::new(path)),
     );
-    let trees = Arc::new(trees);
-    app.services.put(Arc::new(WatcherReport::of(trees.clone())));
     watchers.set_tree_watch(Box::new(Trees(trees)));
     app.services.put(watchers);
 }
@@ -80,27 +80,14 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
                 .post(move |ctx: Ctx| cleanup_run(ctx, run.clone())),
         )
         .route("/api/git/ai-commit-message", post(move |ctx: Ctx, req: Request| commit_message(providers.clone(), ctx, req)))
+        .merge(home::router(app))
 }
 
 /// The watchers start on the first request for a folder, as in Bun, and the
 /// standing cleanup's timer belongs to the crate that ports it.
 pub fn start(_app: &Arc<App>) {}
 
-struct Trees(Arc<ProjectWatchers<TreeHost>>);
-
-/// What the health probe reads of the project watchers: how many folders are
-/// watched, and the latest failure.
-pub(super) struct WatcherReport(Box<dyn Fn() -> (usize, Option<Value>) + Send + Sync>);
-
-impl WatcherReport {
-    fn of(trees: Arc<ProjectWatchers<TreeHost>>) -> Self {
-        Self(Box::new(move || (trees.watched_paths().len(), trees.last_error())))
-    }
-
-    pub(super) fn read(&self) -> (usize, Option<Value>) {
-        (self.0)()
-    }
-}
+struct Trees(ProjectWatchers<TreeHost>);
 
 impl TreeWatch for Trees {
     fn watch(&self, path: &str) {
@@ -108,6 +95,9 @@ impl TreeWatch for Trees {
     }
     fn unwatch(&self, path: &str) {
         self.0.unwatch(path);
+    }
+    fn health(&self) -> (usize, Option<serde_json::Value>) {
+        (self.0.watched_paths().len(), self.0.last_error())
     }
 }
 

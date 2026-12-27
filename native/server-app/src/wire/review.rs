@@ -64,7 +64,7 @@ use topics_server_tasks::side::misc::dedupe;
 use topics_server_tasks::{AddCommentArgs, CreateTaskInput, ReviewDecisionArgs, Task, TaskError, TaskService, UpdateArgs};
 
 #[cfg(test)]
-pub(crate) use brakes::{stage_sustained_swap, HeldReading};
+pub(crate) use brakes::{stage_room, stage_sustained_swap, HeldReading};
 pub(crate) use brakes::{memory_floor as checks_memory_floor, SwapBeat};
 use super::landing::{records, BoundedRunner, LandingDesk};
 use super::tasks::Board;
@@ -672,10 +672,6 @@ impl cp::ReviewDesk for ReviewHost {
             scope.spawn(move || runtime.block_on(phase.bounce_with_reason(&project, &task, &why, how))).join().map_err(|_| "the bounce stopped".to_string())
         })
     }
-    fn return_conflict(&self, project_id: &str, task_id: &str) -> cp::BoxFuture<Result<bool, String>> {
-        let (desk, project, task) = (self.find::<LandingDesk>(), project_id.to_string(), task_id.to_string());
-        Box::pin(async move { desk.ok_or_else(|| not_wired("server-landing::LandingDesk"))?.return_conflict(&project, &task).await })
-    }
     /// `None`: there is no repository to ask, or `gh` did not say.
     fn review_pr_mergeable(&self, task_id: &str, branch: &str) -> cp::BoxFuture<Option<String>> {
         let (host, task_id, branch) = (self.clone(), task_id.to_string(), branch.to_string());
@@ -710,6 +706,47 @@ impl cp::ReviewDesk for ReviewHost {
             let Ok(Some(found)) = tokio::task::spawn_blocking(move || found.delivery_ref(&task_id)).await else { return false };
             commit_ci_green(&RunnerSpawn(desk.runner().clone()), &found.repo_path, &commit).await
         })
+    }
+    fn conflict_for_person(&self, task_id: &str, decided_land: bool) -> bool {
+        let read = self.read_now(|db| {
+            let owner: Option<String> = topics_server_core::step_owners::land_owners(db, task_id, false)?.map(|o| o.owners.conflict);
+            Ok(owner.as_deref() == Some("person") || (decided_land && topics_server_core::step_owners::agent_barred(db, task_id)?))
+        });
+        read.unwrap_or_else(|e| {
+            eprintln!("[review-sweep] owners of {task_id} unreadable: {e}");
+            false
+        })
+    }
+    fn return_conflict(&self, project_id: &str, task_id: &str) -> cp::BoxFuture<Result<bool, String>> {
+        let (host, project, task) = (self.clone(), project_id.to_string(), task_id.to_string());
+        Box::pin(async move { host.desk(move |desk| desk.return_conflict(&project, &task)).await? })
+    }
+    fn leave_conflict_to_person(&self, _project_id: &str, task_id: &str, commit: Option<&str>) {
+        let left = self.find::<LandingDesk>().ok_or_else(|| "not wired: server-landing::LandingDesk".to_string());
+        if let Err(error) = left.and_then(|desk| desk.leave_conflict_to_person(task_id, commit)) {
+            eprintln!("[review-sweep] {task_id}: conflict not left to a person: {error}");
+        }
+    }
+    fn drop_land_for_conflict(&self, project_id: &str, task_id: &str) {
+        let dropped = self.board().and_then(|board| records::set_land_intent(&board, task_id, None, false));
+        if let Err(error) = dropped {
+            eprintln!("[review-sweep] {task_id}: the land was not dropped: {error}");
+            return;
+        }
+        let id = task_id.to_string();
+        let noted = self.change(move |svc| {
+            svc.add_comment(&AddCommentArgs {
+                task_id: id.clone(),
+                author: "system".into(),
+                kind: Some("service".into()),
+                content: "Card ferma: il conflitto con main tocca a una persona. Il land deciso è tolto: richiedilo dopo aver risolto.".into(), // allow-italian: note on the card
+                ..Default::default()
+            })
+        });
+        match noted {
+            Ok(_) => self.broadcast_updated(project_id, task_id),
+            Err(error) => eprintln!("[review-sweep] {task_id}: {error}"),
+        }
     }
     fn ask_person(&self, task_id: &str, project_id: &str, question: &str) -> Result<(), String> {
         let args: UpdateArgs = reshape!(json!({
@@ -765,7 +802,12 @@ macro_rules! asynk {
 mod brakes;
 mod ci_run;
 mod orphans;
+pub(crate) use ci_run::WorktreeRoot;
+mod reconciler_doors;
+pub(crate) mod reconciler_reviews;
+pub(crate) mod reviewer_tools;
 mod rounds;
+pub(crate) use rounds::bounces_of;
 
 impl ci::Contract for ReviewHost {
     fn is_ci_check(&self, cmd: &str) -> bool {
@@ -848,7 +890,15 @@ impl ci::Board for ReviewHost {
             project_id: Some(project_id.into()),
             ..Default::default()
         };
-        reshape!(self.write_card(move |svc| svc.review_decision(&args)).await?)
+        // A person holds the card or does its work: no agent to send it to, it stays in review.
+        reshape!(self
+            .write_card(move |svc| {
+                if args.decision == "reject" && topics_server_core::step_owners::agent_barred(svc.db, &args.task_id)? {
+                    return Err(TaskError::new("invalid_transition", "the card is a person's"));
+                }
+                svc.review_decision(&args)
+            })
+            .await?)
     });
     asynk!(fn settings<'a>(&'z self, project_id: &'a str) -> ci::Got<ci::BoardSettings> {
         let project = project_id.to_string();
@@ -1856,16 +1906,22 @@ fn checks_lanes(forced: Option<&str>, cores: usize) -> usize {
     }
 }
 
+/// `checksLanes()`: the lanes of this process.
+pub(super) fn process_checks_lanes() -> usize {
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    checks_lanes(std::env::var("TOPICS_CHECKS_LANES").ok().as_deref(), cores)
+}
+
 /// `TOPICS_MAX_CHAT_PREVIEWS`, default 2.
 fn chat_preview_cap(forced: Option<&str>) -> usize {
     forced.and_then(|v| v.trim().parse::<f64>().ok()).filter(|n| n.is_finite() && *n >= 1.0).map_or(2, |n| n as usize)
 }
 
 pub fn install(app: &Arc<App>) {
+    app.services.put(Arc::new(reconciler_reviews::TopicsReviews::new(app)));
     let host = ReviewHost::new(app);
     app.services.put(Arc::new(host.clone()));
-    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
-    let lanes = checks_lanes(std::env::var("TOPICS_CHECKS_LANES").ok().as_deref(), cores);
+    let lanes = process_checks_lanes();
     app.services.put(Arc::new(ChecksGate::new(Arc::new(host.clone()), lanes)));
     app.services.put(checks_api::Brakes::new(Arc::new(host.clone())));
     brakes::started_at();

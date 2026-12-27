@@ -105,34 +105,32 @@ async fn the_doors_answer_what_their_neighbours_hold() {
     .expect("ports");
 }
 
-/// @covers RUSTSRV-01
-///
-/// Stopping a card at work closes its attempt and aborts its turn; a card with
-/// nothing live is left alone.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_live_card_is_cut_and_its_attempt_closed() {
+async fn an_empty_branch_on_a_board_without_a_repo_does_not_block_the_delivery() {
     let folder = Folder::new();
-    let env = Env { app: app(&folder) };
-    env.app
-        .ctx
+    let app = app(&folder);
+    app.ctx
         .db
         .write(|db| {
             db.execute_batch(
-                "INSERT INTO tasks (id, project_id, text, status, dispatch_state, created_at, updated_at) VALUES ('live', 'p', 'work', 'in_progress', 'working', 'x', 'x'), ('idle', 'p', 'rest', 'todo', NULL, 'x', 'x');
-                 INSERT INTO task_attempts (id, task_id, idx, state, created_at) VALUES ('a1', 'live', 0, 'running', 'x');",
+                "INSERT INTO tasks (id, project_id, text, status, created_at, updated_at) VALUES
+                   ('empty', 'no-repo', 'a', 'in_progress', '2026-01-01', '2026-01-01'),
+                   ('worked', 'no-repo', 'b', 'in_progress', '2026-01-01', '2026-01-01'),
+                   ('unmeasured', 'no-repo', 'c', 'in_progress', '2026-01-01', '2026-01-01');
+                 INSERT INTO task_attempts (id, task_id, idx, worktree_id, state, files_changed, created_at) VALUES
+                   ('a1', 'empty', 1, 'gone-1', 'failed', 0, '2026-01-01'),
+                   ('a2', 'worked', 1, 'gone-2', 'delivered', 2, '2026-01-01'),
+                   ('a3', 'unmeasured', 1, 'gone-3', 'failed', NULL, '2026-01-01');",
             )
         })
         .await
         .expect("cards");
+    let env = Env { app };
     tokio::task::spawn_blocking(move || {
-        let cut = |id: &str, state: Value| {
-            let task = json!({ "id": id, "dispatchState": state });
-            call(&env, "cut_live_turn", &[task, json!("stopped by the person"), json!("user-stop")]).expect("a port of this group").map_err(|e| e.message)
-        };
-        assert_eq!(cut("idle", Value::Null), Ok(json!(false)));
-        assert_eq!(cut("live", json!("working")), Ok(json!(true)));
-        let row = env.app.ctx.db.read_blocking(|db| db.query_row("SELECT state, error FROM task_attempts WHERE id = 'a1'", [], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))));
-        assert_eq!(row.expect("attempt"), ("failed".to_string(), "stopped by the person".to_string()));
+        let safe = |task: &str| call(&env, "task_released_delivery_safe", &[json!(task), json!("no-repo"), Value::Null]).expect("a port of this group").map_err(|e| e.message);
+        assert_eq!(safe("empty"), Ok(json!(true)));
+        assert_eq!(safe("worked"), Ok(json!(false)));
+        assert_eq!(safe("unmeasured"), Ok(json!(false)));
     })
     .await
     .expect("ports");

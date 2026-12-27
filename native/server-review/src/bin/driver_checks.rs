@@ -314,6 +314,7 @@ fn bounce(q: &Value) -> Result<Value, Box<dyn std::error::Error>> {
             description: q["patchDescription"].as_str().or(q["description"].as_str()),
             actor: q["actor"].as_str().unwrap_or("human"),
             by: q["by"].as_str(),
+            reason: q["reason"].as_str(),
         },
     )?;
     let patch = match outcome {
@@ -662,13 +663,14 @@ impl ReviewDesk for Review {
         self.say(json!({ "after": [project, id] }));
         Box::pin(async { Ok(()) })
     }
-    fn return_conflict(&self, project: &str, id: &str) -> BoxFuture<Result<bool, String>> {
-        self.say(json!({ "returnConflict": [project, id] }));
-        Box::pin(std::future::ready(Ok(true)))
-    }
     fn bounce_with_reason(&self, project: &str, id: &str, why: &str, no_outcome: bool) -> Result<bool, String> {
         self.say(json!({ "bounce": [project, id, why, no_outcome] }));
         Ok(self.q["bounceRefused"] != true)
+    }
+    fn return_conflict(&self, project: &str, id: &str) -> BoxFuture<Result<bool, String>> {
+        self.say(json!({ "returnConflict": [project, id] }));
+        let refused = self.q["bounceRefused"] == true;
+        Box::pin(async move { Ok(!refused) })
     }
     fn review_pr_mergeable(&self, _: &str, _: &str) -> BoxFuture<Option<String>> {
         let state = text(&self.q["mergeable"]);

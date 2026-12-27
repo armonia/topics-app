@@ -7,7 +7,7 @@
 //!
 //! `provider_hold::ProviderHolds` has one owner, `providers/holds.rs`.
 //!
-//! `server-shared` has one route here, `GET /api/open`.
+//! `server-shared` has one route here, `GET /api/tabs/resolve`.
 //!
 //! App settings, project store and retirement hold no state: they are functions
 //! over a connection (`ctx.db`), so there is nothing to register.
@@ -22,12 +22,18 @@
 //! `NoticeContext`, `ChatTools`, `SubagentWaitEvents`, `TerminalRoster`,
 //! `WorktreeBranches`, `BoardQuestions`).
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use axum::extract::Query;
+use axum::response::Response;
+use axum::routing::get;
+use axum::Router;
 use serde_json::{json, Map, Value};
 use topics_server_attention::api::topic_subject;
 use topics_server_attention::attention::store::AttentionStore;
+use topics_server_browser::socket::PaneHub;
 use topics_server_browser::{BrowserEngine, ChromiumEngine};
 use topics_server_chat::checks::global_orchestrator_session::is_global_orchestrator_topic;
 use topics_server_chat::external::archive_topic::archive_topic_fully;
@@ -40,13 +46,14 @@ use topics_server_chat_around::utils::{store, topics};
 use topics_server_claude_code::api::SessionTracker;
 use topics_server_claude_code::session::tracker::Tracker;
 use topics_server_core::rusqlite::{self, params, types::ValueRef, Connection};
-use topics_server_core::{dirs, js};
+use topics_server_core::{dirs, js, Ctx, Reply};
 use topics_server_db::Database;
 use topics_server_fleet::api::processes::SpawnOptions;
 use topics_server_shared::ports::{self, BoundedResult, ProcessTree, TaskIdRef};
 use topics_server_shared::server::ask_user_bridge::AskUserBridge;
 use topics_server_shared::server::shutdown_hooks::ShutdownHooks;
 use topics_server_shared::server::slash_command_source::EngineCommand;
+use topics_server_shared::server::tab_resolver::{resolve_tab_ref, BrowserContext, ResolvedTab, TabResolverDeps};
 use topics_server_shared::services::lifecycle_hooks::{default_lifecycle_hooks};
 use topics_server_shared::services::profile_stats::ProfileStatsCache;
 use topics_server_shared::services::retirement::{self, ReconcileDeps};
@@ -356,6 +363,53 @@ impl ArchiveHost for Archive<'_> {
             None => eprintln!("[retirement] not wired: server-attention::attention::store::AttentionStore"),
         }
     }
+}
+
+/// `resolveTabRef` with the sources of `lib/tab-resolver-deps.ts`. `None`: the
+/// reference is not a permalink. The chat's `resolve_tab` and the route share it.
+pub(crate) fn resolve_tab(app: &App, reference: &str) -> Result<Option<ResolvedTab>, String> {
+    let engine = app.services.find::<ChromiumEngine>();
+    let contexts = engine.map(|engine| {
+        move || engine.list_contexts().into_iter().map(|c| BrowserContext { id: c.id, url: Some(c.url), title: Some(c.title) }).collect::<Vec<_>>()
+    });
+    let panes = app.services.find::<PaneHub>();
+    let delegated = move || panes.as_ref().map(|hub| hub.delegates().list_delegated()).unwrap_or_default();
+    let read = app.ctx.db.read_blocking(|db| {
+        Ok(resolve_tab_ref(
+            reference,
+            &TabResolverDeps {
+                db,
+                board_ids: &SharedPorts,
+                slugs: &SharedPorts,
+                task_ids: &SharedPorts,
+                list_browser_contexts: contexts.as_ref().map(|list| list as &dyn Fn() -> Vec<BrowserContext>),
+                list_delegated_context_ids: Some(&delegated),
+                resolve_cwd_for_topic: None,
+            },
+        ))
+    });
+    read.map_err(|e| e.to_string())
+}
+
+/// `GET /api/tabs/resolve` (`server/routes/tabs.ts`).
+async fn tabs_resolve(app: Arc<App>, query: HashMap<String, String>) -> Response {
+    let Some(reference) = query.get("ref").filter(|r| !r.trim().is_empty()).cloned() else {
+        return Reply::error(400, "ref required (a /tab/… permalink or path)");
+    };
+    match tokio::task::spawn_blocking(move || resolve_tab(&app, &reference)).await.map_err(|e| e.to_string()).and_then(|r| r) {
+        Ok(Some(resolved)) => match resolved.conflict {
+            Some(conflict) => Reply::json_status(409, conflict),
+            None => Reply::json(json!(resolved)),
+        },
+        // The grammar does not know it: not a tab that is missing, a ref that is no link to one.
+        Ok(None) => Reply::error(400, "ref is not a tab permalink"),
+        Err(error) => Reply::error(500, &error),
+    }
+}
+
+pub fn router(app: &Arc<App>) -> Router<Ctx> {
+    let app = app.clone();
+    Router::new().route("/api/tabs/resolve", get(move |Query(query): Query<HashMap<String, String>>| tabs_resolve(app.clone(), query)))
 }
 
 pub fn install(app: &Arc<App>) {

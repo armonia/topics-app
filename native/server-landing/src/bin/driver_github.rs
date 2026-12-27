@@ -292,7 +292,7 @@ impl MeterPorts for MeterWorld {
     fn card(&self, _: &str) -> Option<MeteredCard> {
         let card = self.0.next("card");
         let text = |f: &str| card.get(f).and_then(Value::as_str).map(str::to_string);
-        card.is_object().then(|| MeteredCard { status: text("status").unwrap_or_default(), project_id: "p".into(), delivery_branch: text("deliveryBranch"), delivery_commit: text("deliveryCommit") })
+        card.is_object().then(|| MeteredCard { status: text("status").unwrap_or_default(), project_id: "p".into(), delivery_branch: text("deliveryBranch"), delivery_commit: text("deliveryCommit"), ..Default::default() })
     }
     fn has_declared_checks(&self, _: &str) -> bool {
         read(&self.0.answers, "declared")

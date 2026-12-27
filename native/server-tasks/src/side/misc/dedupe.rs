@@ -50,6 +50,9 @@ pub struct AutomationCardRequest {
     pub kind: Option<String>,
     pub allow_duplicate: bool,
     pub enforce: Option<bool>,
+    /// Only an identical title or cause is a repeat: titles that differ in a
+    /// machine name are not.
+    pub no_near_title: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -209,7 +212,7 @@ pub fn gate_automation_card(svc: &dyn CardWrites, req: &AutomationCardRequest, n
     let fingerprint = if declared.is_empty() { main_ci_cause_key(text, &req.project_id).unwrap_or_default() } else { declared.to_string() };
     if !req.allow_duplicate && (!text.is_empty() || !fingerprint.is_empty()) {
         let mut twin = svc.find_open_twin(&req.project_id, Some(text), req.idempotency_key.as_deref(), Some(&fingerprint), req.roots_only)?;
-        if twin.is_none() && text.split(js_text::is_space).filter(|w| !w.is_empty()).count() >= 5 {
+        if twin.is_none() && !req.no_near_title && text.split(js_text::is_space).filter(|w| !w.is_empty()).count() >= 5 {
             for near in svc.find_duplicates(&req.project_id, text, 3, req.roots_only)? {
                 if !duplicate(&near) || digits_of(near["task"]["text"].as_str().unwrap_or("")) != digits_of(text) {
                     continue;
@@ -265,7 +268,7 @@ pub fn gate_automation_card(svc: &dyn CardWrites, req: &AutomationCardRequest, n
     Ok(AutomationVerdict::Proceed { warning, fingerprint: derived })
 }
 
-fn reopen_recurring(svc: &dyn CardWrites, closed: &Task, req: &AutomationCardRequest, text: &str) -> Result<Task> {
+pub(super) fn reopen_recurring(svc: &dyn CardWrites, closed: &Task, req: &AutomationCardRequest, text: &str) -> Result<Task> {
     let previous = svc.get(&closed.id, Some(&req.project_id))?.map(|d| d.comments).unwrap_or_default();
     let times = previous.iter().filter(|c| c.content.starts_with(RECURRENCE_NOTE_PREFIX)).count() + 2;
     let patch = UpdateTaskPatch { status: Some("todo".into()), ..Default::default() };

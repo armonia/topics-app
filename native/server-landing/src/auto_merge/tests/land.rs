@@ -295,8 +295,15 @@ fn origin_and_the_local_main_in_conflict_is_not_the_cards_fault() {
 
 #[test]
 fn a_conflict_is_aborted_and_goes_back_to_the_agent() {
-    let (result, asked) = World::default().answers("merge --no-ff", 1, "").land(None);
-    assert!(matches!(result, AutoMergeResult::Conflict { conflict_files: None, realign_conflict: None, .. }));
+    let (result, asked) = World::default().answers("merge --no-ff", 1, "").answers("diff --diff-filter=U", 0, "a.ts\nb.ts\n").land(None);
+    assert!(matches!(result, AutoMergeResult::Conflict { conflict_files: None, realign_conflict: None, merge_conflict_files: Some(files), .. } if files == ["a.ts", "b.ts"]));
+    assert!(asked.contains(&"merge --abort".to_owned()));
+}
+
+#[test]
+fn a_merge_that_failed_with_no_conflicting_file_is_nobodys_conflict() {
+    let (result, asked) = World::default().answers("merge --no-ff", 128, "").land(None);
+    assert!(matches!(result, AutoMergeResult::Skipped(s) if s.code == Some(Code::MergeFailed)));
     assert!(asked.contains(&"merge --abort".to_owned()));
 }
 
@@ -421,4 +428,27 @@ fn the_proof_by_pull_request_asks_every_branch_of_the_card() {
     let (service, ..) = World { live: None, declared, ..World::default() }.service();
     assert_eq!(service.landed_pull_request_proof("0123456789", TIP), Ok(None));
     assert_eq!(service.land_repo_path("0123456789"), Ok(Some("/repo".into())));
+}
+
+/// A checkout with `origin/main` and no local `main`.
+fn no_local_main() -> World {
+    let base = LandingBase { reference: "origin/main".into(), stale: false, fetch_error: None };
+    World { base, ..World::default() }.answers("show-ref --verify --quiet refs/heads/main", 1, "").answers("symbolic-ref --short -q HEAD", 0, "work")
+}
+
+#[test]
+fn a_card_in_a_checkout_with_no_local_main_waits_for_its_pull_request() {
+    let world = no_local_main().answers("cat-file -e origin/main:scripts/unisci-se-verde.sh", 1, "");
+    let (result, asked) = world.land(None);
+    let AutoMergeResult::Skipped(skipped) = result else { panic!("expected a wait, got {result:?}") };
+    assert_eq!(skipped.code, Some(Code::PullRequestWaitingCi), "{}", skipped.reason);
+    assert!(skipped.reason.contains("origin/main") && !skipped.reason.contains("unisci-se-verde"), "{}", skipped.reason);
+    assert_eq!(merges(&asked), 0, "{asked:?}");
+    assert!(asked.iter().any(|l| l == "rev-list --count origin/main..topics/card ^origin/main"), "{asked:?}");
+    assert!(asked.iter().any(|l| l.starts_with("worktree add --detach")), "{asked:?}");
+}
+
+#[test]
+fn a_checkout_with_no_main_anywhere_says_so() {
+    World::default().answers("show-ref --verify --quiet refs/heads/main", 1, "").refuses(None, Code::MainMissing);
 }

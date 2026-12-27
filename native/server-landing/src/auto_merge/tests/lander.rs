@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use super::world::{OTHER, TIP};
 use crate::auto_merge::*;
+use crate::conflict::git::BranchHead;
 use crate::ports::*;
 
 /// A card whose land would go through; a test changes one thing.
@@ -24,6 +25,7 @@ struct Board {
     needs_person: bool,
     agent_asks: bool,
     held: bool,
+    head: BranchHead,
 }
 
 struct Deps {
@@ -47,14 +49,14 @@ impl Default for Board {
             labels: vec![CardLabel { label: "invisibile".into() }], // allow-italian: the label's own name
             checks_state: Some("pass".into()),
             checks_commit: Some(TIP.into()),
-            checks: Some(vec![row("test")]),
+            checks: Some(vec![row("test"), row(&scheduled_review_cmd(TIP))]),
             delivery_branch: Some("topics/card".into()),
             delivery_commit: Some(TIP.into()),
             ..AutoLandCard::default()
         };
         Self {
             card,
-            board: AutoLandBoard { auto_merge: true, declared_checks: 1, scheduled_review: None },
+            board: AutoLandBoard { auto_merge: true, declared_checks: 1, scheduled_review: None, require_verdict: true },
             thread: Vec::new(),
             unreadable: false,
             files: Some(vec!["server/a.ts".into()]),
@@ -66,6 +68,7 @@ impl Default for Board {
             needs_person: false,
             agent_asks: false,
             held: false,
+            head: BranchHead::At(TIP.into()),
         }
     }
 }
@@ -143,6 +146,15 @@ impl AutoLandDeps for Deps {
     }
     fn card_turn_live(&self, _: &str) -> Answer<bool> {
         Ok(self.now().own_turn)
+    }
+    fn head(&self, _: &str) -> Answer<BranchHead> {
+        Ok(self.now().head)
+    }
+    fn head_moved(&self, _: &str) {
+        self.said.lock().expect("notes").push("captured again".into());
+    }
+    fn left_to_person(&self, _: &str, commit: &str) {
+        self.said.lock().expect("notes").push(format!("left to a person: {commit}"));
     }
     fn sight_delegated(&self, _: &str, _: &str) -> Answer<bool> {
         Ok(self.now().delegated)
@@ -277,7 +289,7 @@ fn a_technical_card_with_a_green_bar_lands_alone() {
 /// One line per protection of the verdict and of the paths.
 #[test]
 fn every_protection_alone_keeps_the_card_in_review() {
-    let refusals: [(&str, Change); 33] = [
+    let refusals: [(&str, Change); 36] = [
         ("not in review", |b| b.card.status = "in_progress".into()),
         ("archived", |b| b.card.archived = Some(true)),
         ("the card says no", |b| b.card.auto_merge_intent = Some("no".into())),
@@ -302,7 +314,13 @@ fn every_protection_alone_keeps_the_card_in_review() {
         }),
         ("no delivery commit", |b| b.card.delivery_commit = None),
         ("no delivery branch", |b| b.card.delivery_branch = None),
-        ("the scheduled review has not cleared it", |b| b.board.scheduled_review = Some(true)),
+        ("the scheduled review has not cleared it", |b| {
+            b.board = AutoLandBoard { scheduled_review: Some(true), require_verdict: false, ..b.board.clone() };
+            b.card.checks = Some(vec![row("test")]);
+        }),
+        ("no reviewer saw it", |b| b.card.checks = Some(vec![row("test")])),
+        ("a reviewer cleared another commit", |b| b.card.checks = Some(vec![row("test"), row(&scheduled_review_cmd(OTHER))])),
+        ("the head of the branch cannot be read", |b| b.head = BranchHead::Unreadable),
         ("the bar measured another commit", |b| b.card.checks_commit = Some(OTHER.into())),
         ("a question for a person", |b| b.needs_person = true),
         ("held by the bounce cap", |b| b.held = true),
@@ -321,6 +339,39 @@ fn every_protection_alone_keeps_the_card_in_review() {
     for (what, change) in refusals {
         assert_eq!(outcome(change), AutoLandOutcome::Refused, "{what}");
     }
+}
+
+/// A person's "reviewed" on this commit, or a delegated ok, stands in for the reviewer's row.
+#[test]
+fn a_person_who_cleared_the_commit_is_an_independent_review() {
+    let reviewed = |by: &'static str| {
+        outcome(move |b| {
+            b.card.checks = Some(vec![row("test")]);
+            b.card.owners = Some(StepOwners { review: by.into(), ..StepOwners::default() });
+            b.card.person_review_ok = Some(TIP.into());
+        })
+    };
+    assert_eq!((reviewed("person"), reviewed("ai")), (AutoLandOutcome::Queued, AutoLandOutcome::Refused));
+    assert_eq!(outcome(|b| {
+        b.card.checks = Some(vec![row("test")]);
+        b.delegated = true;
+    }), AutoLandOutcome::Queued);
+}
+
+#[test]
+fn a_branch_that_moved_is_captured_again_and_a_persons_place_is_said() {
+    let said = |change: Change| {
+        let mut board = Board::default();
+        change(&mut board);
+        let (lander, deps) = lander(board);
+        assert_eq!(lander.try_land("p", "0123456789", true).expect("an outcome"), AutoLandOutcome::Refused);
+        let said = deps.said.lock().expect("notes").clone();
+        said
+    };
+    assert_eq!(said(|b| b.head = BranchHead::At(OTHER.into())), ["captured again"]);
+    assert_eq!(said(|b| b.files = Some(vec!["client/App.tsx".into()])), [format!("left to a person: {TIP}")]);
+    // A host with no checkout has nothing to compare against.
+    assert_eq!(outcome(|b| b.head = BranchHead::Unknown), AutoLandOutcome::Queued);
 }
 
 #[test]
@@ -389,7 +440,7 @@ fn the_decision_is_taken_again_a_moment_before_the_merge() {
         let deps = queued();
         deps.change(change);
         assert!(deps.recheck(TIP).is_some(), "{what}");
-        assert!(deps.said.lock().expect("notes").is_empty(), "{what}");
+        assert!(!deps.said.lock().expect("notes").contains(&"landed alone".to_owned()), "{what}");
     }
     let deps = queued();
     assert!(deps.recheck(OTHER).is_some_and(|why| why.contains("another commit")));

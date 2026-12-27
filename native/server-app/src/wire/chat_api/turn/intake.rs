@@ -110,6 +110,12 @@ impl IntakePort for Ports {
         Some(json!({ "authorPersonId": person, "authorDeviceId": device }))
     }
 
+    fn chat_takes_turns(&self, topic: &Value, session_key: &str) -> bool {
+        let archived = topic["archived"].as_bool().unwrap_or(false);
+        let (id, key) = (topic["id"].as_str().map(str::to_string), session_key.to_string());
+        !archived || self.db("chat takes turns", |db| Ok(topics_server_shared::server::wake_adoption::chat_takes_turns(db, id.as_deref(), archived, &key))).unwrap_or(false)
+    }
+
     fn topic_by_session_key(&self, key: &str) -> Option<Value> {
         Ports::topic_by_session_key(self, key)
     }
@@ -631,7 +637,8 @@ impl IntakePort for Ports {
             let mut live = lock(&self.live);
             if live.handler.is_none() {
                 let inbox: Option<tokio::sync::mpsc::UnboundedSender<TurnMessage>> = live.inbox.clone();
-                live.handler = inbox.map(super::provider_handler);
+                let stopping = self.app.services.find::<crate::wire::chat::Stopping>().unwrap_or_default();
+                live.handler = inbox.map(|inbox| super::provider_handler(inbox, stopping));
             }
             live.handler.clone()
         };

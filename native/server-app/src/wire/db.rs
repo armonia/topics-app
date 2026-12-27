@@ -246,11 +246,16 @@ impl UiStateWriter for Writers<'_> {
     }
 }
 
+/// `macOnlyMatch` with no repo: what in the text belongs to this machine.
+pub(crate) fn mac_only_match(text: &str, description: &str) -> Option<String> {
+    let card = OverflowCard { text: Some(text.into()), description: Some(description.into()), ..Default::default() };
+    let rules = Overflow { models: &Rules, nodes: &Rules, attachments: &Attachments, disk_floor_gb: 0.0 };
+    rules.mac_only_match(&card, RepoPlace::default())
+}
+
 impl PinWriter for Writers<'_> {
     fn names_mac_only_paths(&self, text: &str, description: &str) -> bool {
-        let card = OverflowCard { text: Some(text.into()), description: Some(description.into()), ..Default::default() };
-        let rules = Overflow { models: &Rules, nodes: &Rules, attachments: &Attachments, disk_floor_gb: 0.0 };
-        rules.names_mac_only_paths(&card, RepoPlace::default())
+        mac_only_match(text, description).is_some()
     }
 
     fn clear_pin(&self, task_id: &str, stamp: &str) -> rusqlite::Result<()> {

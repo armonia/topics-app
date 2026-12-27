@@ -3,6 +3,7 @@
 
 pub mod backfill;
 pub mod boot;
+mod card_work_dirs;
 mod claims;
 mod delivery;
 pub mod feedback;
@@ -17,6 +18,7 @@ pub mod report_probe;
 pub mod sheet;
 pub mod text;
 
+pub use card_work_dirs::card_work_dirs;
 pub use claims::{DeliveryGenerations, LateNote};
 pub use delivery::SystemDelivery;
 pub use land::{MergeOutcome, ReviewDecision};

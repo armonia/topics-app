@@ -1,6 +1,5 @@
 //! `server/routes/browser-bridge.ts`: the routes a CLI drives the browser pane
-//! with, over the engine and the pane sockets of the browser wiring. What would
-//! run a browser tool (`browser-tool-dispatcher.ts` has no port) answers 501.
+//! with, over the engine and the pane sockets of the browser wiring.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -26,20 +25,22 @@ use topics_server_core::{Ctx, Reply};
 use topics_server_mcp::api::login_notice_input;
 use topics_server_prompt::api::find_topic_id_by_browser_context_id;
 use topics_server_prompt::{slug_tab_name, task_tab_context_id};
+use topics_server_tasks::side::runs::tab_persist;
 use topics_server_terminals::api::TerminalsHandle;
 
+use super::browser_open;
 use super::http::topic_by_session_key;
+use crate::wire::browser::pages;
+use crate::wire::tasks::Board;
 use crate::App;
 
-const NO_DISPATCH: &str = "not wired: server-browser::dispatch_browser_tool_call_by_context";
-const NO_TASK_TAB: &str = "not wired: server-browser::persist_task_tab";
-const NO_RESOLVE: &str = "not wired: server-browser-api::LocalFiles (resolve_agent_nav_url has no files to serve from)";
+const NO_BOARD: &str = "not wired: server-tasks::TaskService (the tab of a card is not saved)";
 const NO_PANES: &str = "not wired: server-browser::socket::PaneHub";
 
 /// The tools of the browser spec that are served over MCP, by endpoint.
-const BRIDGED: [&str; 17] = [
-    "open", "observe", "act", "extract", "get-text", "screenshot", "verify", "read-screen", "console", "network", "eval",
-    "save-state", "load-state", "point", "import-chrome", "status", "upload",
+const BRIDGED: [&str; 14] = [
+    "observe", "act", "extract", "get-text", "screenshot", "verify", "read-screen", "console", "network", "eval",
+    "save-state", "load-state", "status", "upload",
 ];
 
 /// How long a detached login is remembered without a `login-done`.
@@ -60,11 +61,6 @@ impl Logins {
         }
         all
     }
-}
-
-/// The native panes registered right now; none without the pane hub.
-pub(in crate::wire) fn delegated_context_ids(app: &App) -> Vec<String> {
-    app.services.find::<PaneHub>().map(|hub| hub.delegates().list_delegated()).unwrap_or_default()
 }
 
 struct Host {
@@ -102,12 +98,22 @@ impl Host {
                 let text = |i: usize| r.get::<_, Option<String>>(i);
                 let state = text(4)?.and_then(|s| serde_json::from_str::<Value>(&s).ok()).unwrap_or(Value::Null);
                 Ok(json!({ "id": text(0)?, "name": text(1)?, "sessionKey": text(2)?, "projectPath": text(3)?, "browserState": state,
-                    "parentId": text(5)?, "mcpPolicy": text(6)?, "spawned": r.get::<_, bool>(7)? }))
+                    "parentId": text(5)?, "mcpPolicy": text(6)?, "subagentOf": r.get::<_, bool>(7)? }))
             })
             .optional()
             .ok()
             .flatten()
         })
+    }
+
+    fn with_board(&self, write: impl FnOnce(&Connection, &Board) -> bool) {
+        let Some(board) = self.app.services.find::<Board>() else {
+            self.missing(NO_BOARD);
+            return;
+        };
+        if let Err(error) = block_in_place(|| self.ctx.db.write_blocking(|db| Ok(write(db, &board)))) {
+            eprintln!("[task-tabs] {error}");
+        }
     }
 
     /// `labelForContext`: topic, task, terminal, then whatever the page says.
@@ -189,20 +195,31 @@ impl BrowserHost for Host {
         slug_tab_name(name)
     }
     fn is_agent_owned(&self, topic: &Value) -> bool {
-        topic["spawned"] == true || filled(&topic["parentId"]).is_some() || topic["mcpPolicy"] == "bridge-only"
+        topic["subagentOf"] == true || filled(&topic["parentId"]).is_some() || topic["mcpPolicy"] == "bridge-only"
     }
-    fn browser_host_topic_of(&self, _topic: &Value) -> Option<String> {
-        None
+    fn browser_host_topic_of(&self, topic: &Value) -> Option<String> {
+        self.read(|db| pages::host_chat_of(db, topic["sessionKey"].as_str().unwrap_or_default()))
     }
-    fn mark_navigated(&self, _topic_id: &str) {}
-    /// Only the open of a task's tab saves, and opening is not wired.
-    fn save_topic(&self, _topic: &Value) -> Result<(), Thrown> {
-        Err(Thrown(self.missing(NO_TASK_TAB)))
+    fn mark_navigated(&self, topic_id: &str) {
+        crate::wire::chat_api::mark_navigated(&self.app, topic_id);
     }
-    fn persist_task_tab(&self, _task_id: &str, _context_id: &str, _url: &str, _title: &str) {
-        self.missing(NO_TASK_TAB);
+    /// The bridge changes the browser state and nothing else.
+    fn save_topic(&self, topic: &Value) -> Result<(), Thrown> {
+        let (id, state) = (topic["id"].as_str().unwrap_or_default(), topic["browserState"].clone());
+        let saved = block_in_place(|| {
+            self.ctx.db.write_blocking(|db| {
+                topics_server_chat_around::utils::topics::set_topic_browser_state(db, id, Some(&state));
+                Ok(())
+            })
+        });
+        saved.map_err(|error| Thrown(error.to_string()))
     }
-    fn attach_login_handle(&self, _context_id: &str, _handle: &str) {}
+    fn persist_task_tab(&self, task_id: &str, context_id: &str, url: &str, title: &str) {
+        self.with_board(|db, board| tab_persist::persist_agent_task_tab(db, board, task_id, context_id, url, title));
+    }
+    fn attach_login_handle(&self, context_id: &str, handle: &str) {
+        self.with_board(|db, board| tab_persist::attach_login_handle(db, board, context_id, handle).is_some());
+    }
     fn broadcast(&self, frame: Value) {
         self.ctx.events.publish(frame);
     }
@@ -213,14 +230,14 @@ impl BrowserHost for Host {
         self.hub().is_some_and(|hub| hub.pane_attached(context_id))
     }
     fn native_pane(&self, context_id: &str) -> bool {
-        self.hub().is_some_and(|hub| hub.delegates().is_delegated(context_id))
+        self.hub().is_some_and(|hub| hub.delegates().is_delegated(context_id) || hub.delegates().pane_state(context_id).is_some())
     }
     /// Which addresses an agent may open is the browser's to say.
-    fn resolve_agent_url(&self, _url: &str) -> Result<String, String> {
-        Err(self.missing(NO_RESOLVE))
+    fn resolve_agent_url(&self, url: &str) -> Result<String, String> {
+        crate::wire::browser_api::resolve_agent_url(&self.app, url, "open_browser_pane")
     }
-    async fn open_pane(&self, _request: OpenPaneRequest) -> Result<OpenPaneOutcome, Thrown> {
-        Err(Thrown(self.missing(NO_DISPATCH)))
+    async fn open_pane(&self, request: OpenPaneRequest) -> Result<OpenPaneOutcome, Thrown> {
+        Ok(browser_open::open_pane(&self.app, self, request).await)
     }
     /// `makeFocusPaneFlow`: when nobody attaches, the primary window is nudged
     /// to mount the pane, seeded with the page's current address.
@@ -247,11 +264,30 @@ impl BrowserHost for Host {
     fn bridged_tool(&self, endpoint: &str) -> Option<String> {
         BRIDGED.contains(&endpoint).then(|| format!("browser_{}", endpoint.replace('-', "_")))
     }
-    async fn dispatch_tool(&self, _tool: &str, _args: Value, _context_id: &str) -> Result<Value, String> {
-        Err(self.missing(NO_DISPATCH))
+    async fn dispatch_tool(&self, tool: &str, args: Value, context_id: &str) -> Result<Value, String> {
+        pages::dispatch(&self.app, tool, args, context_id).await
     }
-    async fn auto_open_for_page_op(&self, _tool: &str, _topic: &Value, _context_id: &str, _is_task_topic: bool, _last_attempt: Option<i64>, _announce: Announce) -> Result<Option<i64>, Thrown> {
-        Ok(None)
+    async fn auto_open_for_page_op(&self, tool: &str, topic: &Value, context_id: &str, is_task_topic: bool, last_attempt: Option<i64>, announce: Announce) -> Result<Option<i64>, Thrown> {
+        // A task's tab lives in its drawer: nothing is mounted elsewhere for it.
+        let url = if is_task_topic { None } else { browser_open::auto_open_url(&self.app, self, tool, topic, context_id, last_attempt) };
+        let Some(url) = url else { return Ok(None) };
+        let at = now_ms();
+        self.mark_navigated(topic["id"].as_str().unwrap_or_default());
+        // Never fails the op: without a pane the tool runs headless.
+        let request = OpenPaneRequest {
+            context_id: context_id.to_string(),
+            url,
+            title: None,
+            project_path: Some(topic["projectPath"].clone()).filter(|p| !p.is_null()),
+            surface: None,
+            force_open: None,
+            navigation_fatal: None,
+            host_topic_id: None,
+            keep_page: true,
+            announce,
+        };
+        let _ = browser_open::open_pane(&self.app, self, request).await;
+        Ok(Some(at))
     }
     /// `collectLiveContextIds`: the native panes, then the engine's contexts.
     fn live_context_ids(&self) -> Vec<String> {

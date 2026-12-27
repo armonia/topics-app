@@ -279,11 +279,13 @@ export function cases(target: Target, repo: string): Case[] {
 
     // --- Question, permission, grants ---
     seed("panel", "main", "assistant", "", 10, {
-      toolCalls: [{ id: "contract-ask", name: "mcp__topics__ask_user_question", args: { questions: [{ question: "Go on?" }] }, status: "waiting_for_input" }],
+      toolCalls: [{ id: "contract-ask", name: "mcp__topics__ask_user_question", args: { questions: [{ question: "Go on?", class: "decision" }] }, status: "waiting_for_input" }],
     }),
     at("ask the person, one leg", "POST", sessionPath("main", "/ask-user"), { questions: [{ question: "Go on?", class: "decision" }], legMs: 100 }),
     at("answer the question", "POST", "/api/chat/tool-response", () => ({ sessionKey: id("mainKey"), toolCallId: "contract-ask", response: { kind: "questions", answers: { "Go on?": "yes" } } })),
     at("the next leg has the answer", "POST", sessionPath("main", "/ask-user"), { questions: [{ question: "Go on?", class: "decision" }], legMs: 100 }),
+    at("ask a question with no person class", "POST", sessionPath("main", "/ask-user"), { questions: [{ question: "Go on?" }], legMs: 100 }),
+    at("ask a technical question", "POST", sessionPath("main", "/ask-user"), { questions: [{ question: "Go on?", class: "money" }, { question: "Which?", class: "technical" }], legMs: 100 }),
     at("ask without questions", "POST", sessionPath("main", "/ask-user"), {}),
     at("tool response without its fields", "POST", "/api/chat/tool-response", {}),
     at("ask a permission, one leg", "POST", sessionPath("main", "/permission"), { toolName: "ContractTool", toolUseId: "contract-use", legMs: 100 }),
@@ -353,6 +355,7 @@ export function cases(target: Target, repo: string): Case[] {
     at("pin a question", "POST", sessionPath("main", "/open-questions"), { question: "Which colour?", class: "visual", options: ["red", "blue"] }, { keep: keep("qid", (b) => b.question.id) }),
     at("open questions of the session", "GET", sessionPath("main", "/open-questions")),
     at("open questions of the chat", "GET", topicPath("main", "/open-questions")),
+    at("pin a question with no person class", "POST", sessionPath("main", "/open-questions"), { question: "Which size?" }),
     at("pin an empty question", "POST", sessionPath("main", "/open-questions"), {}),
     at("withdraw the question", "DELETE", () => `/api/sessions/${key("main")}/open-questions/${id("qid")}`),
     at("open questions after the withdrawal", "GET", sessionPath("main", "/open-questions")),

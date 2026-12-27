@@ -113,7 +113,6 @@ ports! {
     fn svc_record_checks(input);
     fn svc_restore(input);
     fn svc_release(input);
-    fn svc_set_dispatch_state(task_id, state);
     fn svc_move_to_project(input);
     fn svc_merge(input);
     fn svc_review_decision(input);
@@ -129,6 +128,23 @@ ports! {
     fn svc_board_project_for_topic(topic_id);
     fn svc_set_url_probe_status(input);
 
+    fn svc_set_dispatch_state(task_id, state);
+
+    // ── Who does each step (`services/step-owners.ts`) ──
+    fn owners_board_choices(project_id);
+    fn owners_set_board_choice(project_id, step, owner);
+    fn owners_card_choice(task_id, step);
+    /// `cardOwners(db, id, boardAutoMerge).work`.
+    fn owners_work_of(task_id, board_auto_merge);
+    /// `setCardChoice`: `{cardId, step, owner, actor, quote}`.
+    fn owners_set_card_choice(input);
+    /// `takeCard`: `false` when somebody already held the card.
+    fn owners_take(task_id, actor, quote);
+    fn owners_held_since(task_id);
+    /// `giveCardBack`: `false` when nobody had taken it.
+    fn owners_give_back(task_id, actor);
+    fn owners_review_ok(task_id, commit);
+
     // ── Fan-out attempts (`services/task-attempts.ts`) ──
     fn attempts_list(task_id);
     fn attempts_get(attempt_id);
@@ -139,10 +155,13 @@ ports! {
     fn dispatcher_on_enter_todo(project_id, task_id);
     fn dispatcher_on_leave_todo(task_id);
     fn dispatcher_on_blocker_done(task_id);
+    fn dispatcher_on_enter_review(task_id);
     /// `dispatcher.resume(id, message, opts)`: STARTS it and returns, never waits for the turn.
     fn dispatcher_resume(task_id, message, opts);
     /// `dispatcher.deferWait(id, reason, minutes, by, deadline, untilTaskId)`.
     fn dispatcher_defer_wait(task_id, reason, minutes, by, deadline, until_task_id);
+    /// `cancelRemoteRun`: STARTS the cancel of the run on another machine and returns.
+    fn dispatcher_cancel_remote_run(task_id);
     fn dispatcher_busy_count();
     fn dispatcher_admission_preview(board);
     fn dispatcher_node_status();
@@ -153,6 +172,8 @@ ports! {
     /// `nightStatus(projectId)`, or `null` without it.
     fn dispatcher_night_status(project_id);
     fn dispatcher_admission_holds();
+    /// Is the queue held because the computer is hot? `null` without a dispatcher.
+    fn dispatcher_heat_holds();
     /// `startAnyway(projectId, taskId)`: `{ok, code?}`, or `null` without it.
     fn dispatcher_start_anyway(project_id, task_id);
 
@@ -213,8 +234,6 @@ ports! {
     fn person_only_body(what);
     /// `sessionProof(req, topicsHome(), sessionKey)`: `valid` | `invalid` | `absent`.
     fn session_proof(headers, session_key);
-    /// The big cards of one board: `{ status, body }`.
-    fn session_big_cards(project_id, method, title, body);
     fn stop_cause_of(headers, header_value);
     fn resolve_created_by(headers, body);
     fn resolve_created_source(headers, body);
@@ -290,6 +309,15 @@ ports! {
     fn confirm_card_origin(input);
     fn absorb_repeated_request(input, opts);
     fn gate_automation_card(input);
+    // `card-cure-project.ts`: a fault card is born where its cure is.
+    fn place_cure_card(input);
+    fn record_fault_reporter(input);
+    /// `{task, movedFrom?, absorbed?}`, `null` when nothing moves.
+    fn settle_cure_card(task_id);
+    /// `{taskId, projectId}` for a fault card, `null` for any other.
+    fn fault_card_target(task_id);
+    fn has_several_reporters(task_id);
+    fn hold_automated_close(input);
     fn is_automation_creator(created_by);
     fn note_and_wire_blocker(input);
     fn topic_is_node_run(topic_id);
@@ -309,6 +337,10 @@ ports! {
     fn forget_delivery_memo(task_id);
     fn settle_delivery(task_id);
     fn clear_checks_wait(task_id);
+    /// `svc.agentBarred`: a person holds the card or its step.
+    fn agent_barred(task_id);
+    /// `bouncesSinceHuman(comments)`.
+    fn delivery_bounces(comments);
     fn tell_chat_about_checks_wait(session_key, topic_id, task_id, project_id, task);
     fn preview_forget(task_id);
     fn parked_edge_event(task);
@@ -320,6 +352,10 @@ ports! {
     /// `{mode, cards, divergences}` of the card reconciler on one board.
     fn reconciler_view(project_id);
     fn reconciler_set_mode(project_id, mode);
+    /// `createLedger(db).pulls()`: ready pull requests no card carries.
+    fn reconciler_pulls();
+    /// `sessionBigCards`: `{status, body}`, `null` for a method it does not serve.
+    fn session_big_cards(project_id, method, title, body);
     fn delegated_sight_approvals(project_id);
     fn scheduled_cards_list(project_id);
     fn scheduled_cards_create(input);
@@ -362,7 +398,6 @@ ports! {
     fn list_picker_projects(known_dirs);
     /// `familyLinks(loadFamilyRows(db))`.
     fn project_families();
-    /// `loadOrphanedMembers(db)`: folder boards whose live parent is archived.
     fn orphaned_members();
     fn canonical_board_id_for_path(path);
     fn canonical_project_store_id(project_id);

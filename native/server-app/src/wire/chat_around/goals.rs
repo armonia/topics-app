@@ -9,6 +9,7 @@ use axum::routing::{delete, get, post, put};
 use axum::Router;
 use serde_json::{json, Value};
 use topics_server_chat::api::open_questions::{self as questions, QuestionBody};
+use topics_server_shared::shared::ask_class::{parse_person_ask_class, USER_ASK_REFUSAL};
 use topics_server_chat::checks::global_orchestrator_session::{is_global_orchestrator_session, is_global_orchestrator_topic};
 use topics_server_chat::ports::AskImages;
 use topics_server_chat_around::goals::{self, js_trim, LoopUpdate};
@@ -83,7 +84,7 @@ fn session_topic(db: &Connection, session_key: &str, guarded_topic: bool) -> Res
 }
 
 /// `matchRoute` decodes the session key, and the route decodes it again.
-fn twice(session_key: String) -> String {
+pub(super) fn twice(session_key: String) -> String {
     let decoded = topics_server_chat_around::utils::match_route(&format!("/{session_key}"), "/:key");
     decoded.ok().flatten().and_then(|m| m.get("key").and_then(Value::as_str).map(str::to_string)).unwrap_or(session_key)
 }
@@ -146,7 +147,9 @@ async fn pin_question(ctx: Ctx, Path(key): Path<String>, bytes: Bytes) -> Respon
         if question.is_empty() {
             return Ok(Reply::error(400, "question required"));
         }
+        let Some(class) = parse_person_ask_class(&body["class"]) else { return Ok(Reply::error(400, USER_ASK_REFUSAL)) };
         let extras = QuestionBody {
+            class: Some(class),
             images: Images.clean_image_refs(body.get("images")),
             options: Value::Array(questions::normalize_options(&Images, &body["options"])),
         };

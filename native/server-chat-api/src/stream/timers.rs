@@ -118,7 +118,7 @@ impl ChatStream {
                 return;
             }
             let goal = &pending.goal_turn;
-            self.ports.continue_after_turn_end_hook(object([
+            let mut request = object([
                 ("sessionKey", json!(session_key)),
                 ("subagentChat", json!(self.input.native_child_chat)),
                 ("text", verdict["continueWith"].clone()),
@@ -127,8 +127,11 @@ impl ChatStream {
                 ("endedCleanly", json!(goal["end"] == "end_turn" && !truthy(&goal["discarded"]) && !pending.turn_error)),
                 ("pendingAsk", goal["pendingAsk"].clone()),
                 ("goalOwnsTurn", json!(goal_bought_turn)),
-                ("askedBy", verdict["askedBy"].clone()),
-            ]));
+            ]);
+            if verdict["askedBy"].is_object() {
+                request["askedBy"] = verdict["askedBy"].clone();
+            }
+            self.ports.continue_after_turn_end_hook(request);
             return;
         }
         let reason = verdict["reason"].as_str().unwrap_or_default().to_string();

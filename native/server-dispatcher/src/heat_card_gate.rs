@@ -1,22 +1,24 @@
-//! HOW LONG A CARD WAITS FOR A HOT COMPUTER (`server/services/heat-card-gate.ts`).
-//! The heat ladder has no end of its own: past half an hour a card goes anyway,
-//! one at a time, the next one waiting until that one stops running.
+//! `services/heat-card-gate.ts`: how long a card waits for a hot computer. The
+//! heat ladder has no end of its own: a computer that never cools would hold the
+//! board for ever. Past half an hour a card goes anyway, one at a time: the next
+//! one waits until that one stops running.
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
-
 
 use crate::engine::Engine;
 
 pub const HEAT_CARD_WAIT_MS: i64 = 30 * 60_000;
 
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct HeatCardGate {
     since: HashMap<String, i64>,
     /// Told to start by a person: as many as they ask.
     asked: HashSet<String>,
     /// The one card that went because it had waited long enough.
     forced: Option<String>,
+    /// The block the last pass published is the heat's.
+    pub holds_queue: bool,
 }
 
 impl HeatCardGate {
@@ -25,18 +27,15 @@ impl HeatCardGate {
         self.since.entry(task_id.to_string()).or_insert(now);
     }
 
-    pub fn forced(&self) -> Option<&str> {
-        self.forced.as_deref()
-    }
-
     /// For a card the heat holds now: whether it may go anyway. Asking takes
     /// nothing: a card another brake keeps here must not keep the others too.
-    pub fn lets(&mut self, task_id: &str, now: i64, forced_running: bool) -> bool {
+    pub fn lets(&mut self, task_id: &str, now: i64, running: impl Fn(&str) -> bool) -> bool {
         if self.has(task_id) {
             return true;
         }
-        let since = *self.since.entry(task_id.to_string()).or_insert(now);
-        now - since >= HEAT_CARD_WAIT_MS && (self.forced.is_none() || !forced_running)
+        self.note(task_id, now);
+        let waited = self.since.get(task_id).is_some_and(|since| now - since >= HEAT_CARD_WAIT_MS);
+        waited && !self.forced.as_deref().is_some_and(running)
     }
 
     /// The card did start: if it went on its wait, it holds the one seat.
@@ -46,7 +45,7 @@ impl HeatCardGate {
         }
     }
 
-    /// Let through by a person, or holding the seat.
+    /// Whether the card was let through by a person or has taken the seat.
     pub fn has(&self, task_id: &str) -> bool {
         self.asked.contains(task_id) || self.forced.as_deref() == Some(task_id)
     }
@@ -67,56 +66,116 @@ impl HeatCardGate {
 }
 
 impl Engine {
-    /// Whether this block is the heat's.
-    pub(crate) fn heat_held(self: &Rc<Self>, block: Option<&str>) -> bool {
-        block.is_some() && self.ports.machine_hot().as_deref() == block
-    }
-
+    /// May this card, held by the heat, go anyway?
     pub(crate) fn heat_lets(self: &Rc<Self>, task_id: &str) -> bool {
-        let forced = self.core.shared.borrow().heat_gate.forced().map(str::to_string);
-        let running = forced.is_some_and(|id| {
-            self.core.in_flight.borrow().contains_key(&id)
-                || self.ports.get(&id, None).ok().flatten().is_some_and(|f| f["task"]["status"] == "in_progress")
-        });
-        let now = self.clock();
-        self.core.shared.borrow_mut().heat_gate.lets(task_id, now, running)
+        let running = |id: &str| {
+            let status = || self.ports.get(id, None).ok().flatten().and_then(|f| f["task"]["status"].as_str().map(str::to_string));
+            self.core.in_flight.borrow().contains_key(id) || status().as_deref() == Some("in_progress")
+        };
+        self.core.heat_gate.borrow_mut().lets(task_id, self.clock(), running)
     }
 
-    /// A card that passed the heat starts its turn without waiting at the ceiling.
-    pub(crate) fn release_heat_place(self: &Rc<Self>, task_id: &str, session_key: &str) {
-        let let_through = self.core.shared.borrow().heat_gate.has(task_id);
-        if let_through {
-            self.ports.release_turn_place(session_key);
+    /// A card let through the heat must not wait for it again at its first turn.
+    pub(crate) fn release_heat_card(self: &Rc<Self>, task_id: &str, session_key: &str) {
+        if self.core.heat_gate.borrow().has(task_id) {
+            self.ports.release_place(session_key);
         }
+    }
+
+    /// Held because the computer is hot: this card alone passes, for one round.
+    pub(crate) async fn start_despite_heat(self: &Rc<Self>, project_id: &str, task_id: &str) -> bool {
+        self.core.heat_gate.borrow_mut().allow(task_id);
+        self.tick(project_id).await;
+        self.core.heat_gate.borrow_mut().revoke(task_id);
+        let Some(task) = self.ports.get(task_id, Some(project_id)).ok().flatten().and_then(|f| f.get("task").cloned()) else { return false };
+        if task["status"] != "in_progress" {
+            return false;
+        }
+        // Its first turn would otherwise wait at the turn ceiling for the same heat.
+        if let Some(topic) = task["assignedTopicId"].as_str() {
+            self.ports.release_place(&format!("topic:{}", topic.chars().take(8).collect::<String>()));
+        }
+        true
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::sync::{Arc, Mutex};
 
-    #[test]
-    fn a_card_waits_half_an_hour_then_goes_one_at_a_time() {
-        let mut gate = HeatCardGate::default();
-        assert!(!gate.lets("a", 0, false));
-        gate.note("b", 0);
-        assert!(gate.lets("a", HEAT_CARD_WAIT_MS, false));
-        gate.took("a");
-        assert!(gate.has("a"));
-        assert!(!gate.lets("b", HEAT_CARD_WAIT_MS, true), "the seat is taken while the forced card runs");
-        assert!(gate.lets("b", HEAT_CARD_WAIT_MS, false));
-        gate.cooled();
-        assert!(!gate.lets("a", HEAT_CARD_WAIT_MS, false), "the wait starts from zero");
+    use serde_json::{json, Value};
+
+    use super::*;
+    use crate::fake::{with_engine, Fake, FakeRules};
+
+    const HOT: &str = "the computer is hot";
+
+    /// A hot computer; the sessions whose place was given are in the list.
+    fn hot() -> (Arc<Fake>, Arc<Mutex<Vec<Value>>>) {
+        let (fake, released) = (Fake::new(), Arc::new(Mutex::new(Vec::new())));
+        let list = released.clone();
+        *fake.other::<FakeRules>().0.lock().unwrap() = Some(Arc::new(move |name: &str, args: Value| match name {
+            "machineHot" => Some(json!(HOT)),
+            "releasePlace" => {
+                list.lock().unwrap().push(args[0].clone());
+                None
+            }
+            _ => None,
+        }));
+        (fake, released)
+    }
+
+    async fn settle() {
+        for _ in 0..50 {
+            tokio::task::yield_now().await;
+        }
     }
 
     #[test]
-    fn a_person_lets_a_card_through_without_taking_the_seat() {
+    fn a_hot_computer_holds_the_cards_and_a_person_starts_the_one_they_ask() {
+        let (fake, _) = hot();
+        with_engine(fake, |engine, fake| async move {
+            fake.add_card("hot1", "p", json!({}));
+            fake.add_card("hot2", "p", json!({}));
+            engine.tick("p").await;
+            settle().await;
+            assert_eq!((&fake.card("hot1")["status"], &fake.card("hot2")["status"]), (&json!("todo"), &json!("todo")));
+            assert!(engine.start_anyway("p", "hot2").await.ok);
+            settle().await;
+            assert_eq!((&fake.card("hot1")["status"], &fake.card("hot2")["status"]), (&json!("todo"), &json!("in_progress")));
+        });
+    }
+
+    #[test]
+    fn a_computer_that_stays_hot_lets_one_card_go_after_half_an_hour() {
+        let (fake, released) = hot();
+        with_engine(fake, |engine, fake| async move {
+            fake.add_card("hot1", "p", json!({}));
+            fake.add_card("hot2", "p", json!({}));
+            engine.tick("p").await;
+            settle().await;
+            assert_eq!(fake.state().turns.len(), 0);
+            fake.state().clock_offset_ms += HEAT_CARD_WAIT_MS;
+            engine.tick("p").await;
+            settle().await;
+            let status = |id: &str| fake.card(id)["status"].clone();
+            assert_eq!((status("hot1"), status("hot2")), (json!("in_progress"), json!("todo")));
+            // Its first turn does not wait at the ceiling for the same heat.
+            assert_eq!(released.lock().unwrap().len(), 1);
+        });
+    }
+
+    #[test]
+    fn asking_takes_no_seat_and_cooling_starts_the_wait_again() {
         let mut gate = HeatCardGate::default();
-        gate.allow("a");
-        assert!(gate.lets("a", 0, false));
+        let nobody = |_: &str| false;
+        assert!(!gate.lets("a", 0, nobody));
+        assert!(!gate.lets("b", 0, nobody));
+        assert!(gate.lets("a", HEAT_CARD_WAIT_MS, nobody) && gate.lets("b", HEAT_CARD_WAIT_MS, nobody));
         gate.took("a");
-        assert_eq!(gate.forced(), None);
-        gate.revoke("a");
-        assert!(!gate.has("a"));
+        assert!(gate.has("a") && !gate.lets("b", HEAT_CARD_WAIT_MS, |id| id == "a"));
+        assert!(gate.lets("b", HEAT_CARD_WAIT_MS, nobody));
+        gate.cooled();
+        assert!(!gate.has("a") && !gate.lets("a", HEAT_CARD_WAIT_MS, nobody));
     }
 }

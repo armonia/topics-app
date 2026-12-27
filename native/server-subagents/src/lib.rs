@@ -8,6 +8,7 @@
 pub mod discovery;
 mod estimate;
 mod host;
+pub mod remote;
 mod routes;
 mod seed;
 mod store;
@@ -27,7 +28,9 @@ use topics_server_core::{rusqlite, Db};
 use topics_server_native_agent::subagent::types::{ChildRef, ExitInfo};
 use topics_server_native_agent::subagent::{NativeSubagents, Runtime, TokioClock};
 
+pub use remote::{RemoteAttempt, RemoteChildren, RemoteStart};
 pub use routes::{Answer, Call, Verb};
+pub use store::native_row;
 pub use topics_server_agents_around::shared_ports::authorized;
 
 use topics_server_agents_around::agents::subagent_births::{ChildBirths, ChildRoom};
@@ -124,12 +127,20 @@ pub trait Server: Send + Sync {
     fn board_refusal(&self, parent_key: &str) -> Result<Option<(u16, String)>, Refusal>;
     /// The dispatcher's answer for one more child; `None`: the machine cannot be measured.
     fn machine_room(&self) -> Option<ChildRoom>;
+    /// `loadWaitOf`: why the child of this session is held for load.
+    fn load_wait(&self, _session_key: &str) -> Option<String> {
+        None
+    }
     /// `raiseSpendCap` and the native children; `None`: the engine is not wired.
     fn natives(&self) -> Option<Arc<NativeSubagents>>;
     /// The result of a child for a chat parent (`setSubAgentExitHandler`).
     fn deliver_result(&self, info: ExitInfo) -> Result<(), String>;
     /// `noteSubagentWaitChanged`.
     fn wait_changed(&self, parent_session_key: &str);
+    /// The children on paired nodes; `None`: the node client is not wired.
+    fn remote_children(&self) -> Option<Arc<dyn RemoteChildren>> {
+        None
+    }
 }
 
 /// What one server knows of its sub-agents.

@@ -218,7 +218,7 @@ fn step_time(t: &AtomicI64, step: &Value) {
 fn rotation(config: &Arc<Mutex<Value>>, now: Clock, told: Arc<AtomicU32>) -> CloudAccountRotation {
     let accounts: Vec<SwitcherAccount> = list(&lock(config)["accounts"])
         .iter()
-        .map(|a| SwitcherAccount { name: s(a, "name").into(), label: opt(a, "label"), priority: a["priority"].as_f64().unwrap_or(0.0), billing: a["billing"] == true })
+        .map(|a| SwitcherAccount { name: s(a, "name").into(), label: opt(a, "label"), tier: opt(a, "tier"), priority: a["priority"].as_f64().unwrap_or(0.0), billing: a["billing"] == true })
         .collect();
     let (of, readings, refreshed) = (config.clone(), config.clone(), config.clone());
     CloudAccountRotation::new(RotationDeps {

@@ -69,3 +69,29 @@ fn one_agent_per_card_under_simultaneous_requests() {
     drop(state);
     assert_eq!(handle.busy_ids().len(), cards.len());
 }
+
+/// One reconcile over a card in progress that no turn works.
+fn reconciled(gated: bool) -> (serde_json::Value, usize) {
+    let fake = Fake::new();
+    fake.add_card("c1", "p", json!({ "status": "in_progress", "assignedTopicId": "chat", "dispatchState": "running", "dispatchAttempts": 1 }));
+    *fake.other::<crate::fake::FakeRules>().0.lock().expect("rules") = Some(Arc::new(move |name: &str, _| (name == "deliveryInFlight").then(|| json!(gated))));
+    let handle = Handle::spawn(fake.clone()).expect("engine thread");
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
+    runtime.block_on(async {
+        handle.reconcile(false).await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    });
+    let card = fake.card("c1");
+    let turns = fake.state().turns.len();
+    let acted = turns + fake.state().comments.values().map(Vec::len).sum::<usize>();
+    (card, acted)
+}
+
+#[test]
+fn a_card_whose_delivery_is_being_gated_is_not_an_orphan() {
+    let (card, acted) = reconciled(true);
+    assert_eq!((card["status"].as_str(), card["dispatchState"].as_str(), acted), (Some("in_progress"), Some("running"), 0), "{card}");
+    // The same card with no delivery on its way is taken back.
+    let (card, acted) = reconciled(false);
+    assert!(acted > 0 || card["dispatchState"] != "running", "{card}");
+}

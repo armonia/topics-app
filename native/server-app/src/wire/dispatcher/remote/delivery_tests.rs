@@ -8,6 +8,7 @@ use std::sync::{Arc, OnceLock};
 use serde_json::{json, Value};
 use topics_server_core::rusqlite::Connection;
 use topics_server_core::Ctx;
+use topics_server_dispatcher::ports::HostPorts;
 
 use super::super::super::{engine_ports, host_ports};
 use super::super::RemoteNodes;
@@ -70,6 +71,7 @@ impl World {
             bun,
         };
         let app = App::build(ctx, folder.clone(), 1);
+        crate::wire::review::stage_room(&app);
         let _ = app.services.get::<engine_ports::EngineState>().runtime.set(server().handle().clone());
         host_ports::set_main_runtime(server().handle().clone());
         let path = project.to_string_lossy().into_owned();
@@ -107,6 +109,10 @@ impl World {
         RemoteNodes { app: self.app.clone() }
     }
 
+    fn host(&self) -> DispatcherHost {
+        DispatcherHost { app: self.app.clone() }
+    }
+
     fn record(&self, branch: &str, commit: &str) {
         let db = Connection::open(topics_server_db::database_file_path(&self.app.ctx.data_dir, false)).unwrap();
         db.execute("UPDATE tasks SET delivery_branch = ?1, delivery_commit = ?2 WHERE id = 'card'", [branch, commit]).unwrap();
@@ -133,7 +139,7 @@ fn the_bundle_of_a_node_is_planted_and_pushed_to_origin() {
     assert_eq!(planted["commitCount"], 1);
 
     world.record("topics/n", &commit);
-    let refusal = answer(publish_delivery(&world.app, "card").expect("a desk")).unwrap();
+    let refusal = answer(world.host().publish_delivery("card").expect("a desk")).unwrap();
     assert_eq!(refusal, None);
     assert_eq!(git(&world.folder.join("origin.git"), &["rev-parse", "topics/n"]), commit);
 }
@@ -142,7 +148,7 @@ fn the_bundle_of_a_node_is_planted_and_pushed_to_origin() {
 fn a_delivery_whose_branch_is_nowhere_is_refused() {
     let world = World::new();
     world.record("topics/ghost", "0123456789012345678901234567890123456789");
-    let refusal = answer(publish_delivery(&world.app, "card").expect("a desk")).unwrap();
+    let refusal = answer(world.host().publish_delivery("card").expect("a desk")).unwrap();
     assert!(refusal.as_deref().is_some_and(|r| r.contains("topics/ghost")), "{refusal:?}");
 }
 
@@ -163,7 +169,7 @@ fn a_branch_that_does_not_merge_goes_back_to_its_agent_three_times_at_most() {
     std::fs::write(project.join("README.md"), "main's line\n").unwrap();
     git(&project, &["commit", "-qam", "main moves"]);
     git(&project, &["push", "-q", "origin", "HEAD:main"]);
-    let check = || answer(work_ref_before_review(&world.app, "card", "topics/c").expect("a desk")).unwrap();
+    let check = || answer(world.host().work_ref_before_review("card", "topics/c").expect("a desk")).unwrap();
     for _ in 0..3 {
         assert!(check().is_some_and(|m| m.contains("README.md")));
     }
@@ -177,7 +183,7 @@ fn a_delivery_with_no_checkout_to_measure_is_never_green_and_says_so_on_the_card
     db.execute("INSERT INTO board_settings (project_id, review_checks) VALUES (?1, ?2)", [world.board.as_str(), r#"[{"name":"t","cmd":"true"}]"#]).unwrap();
     // The commit the card records is nowhere in this checkout.
     world.record("topics/ghost", "0123456789012345678901234567890123456789");
-    answer(measure_delivery_red(&world.app, "card", 1_000, Box::new(|| {}))).unwrap();
+    answer(world.host().measure_delivery_red("card", 1_000, Box::new(|| {}))).unwrap();
     let state: Option<String> = db.query_row("SELECT checks_state FROM tasks WHERE id = 'card'", [], |r| r.get(0)).unwrap();
     assert_eq!(state, None);
     let notes: i64 = db.query_row("SELECT count(*) FROM task_comments WHERE task_id = 'card' AND content LIKE 'misura prima della review fallita%'", [], |r| r.get(0)).unwrap();

@@ -213,12 +213,11 @@ impl Engine {
         let session = format!("topic:{}", topic.chars().take(8).collect::<String>());
         let full = self.ports.machine_turns_hold(&session)?;
         let Some(hot) = self.ports.machine_hot() else { return Some(Hold::of(full, Some("pressure"))) };
-        let id = t.id().to_string();
-        if !self.heat_lets(&id) {
+        if !self.heat_lets(t.id()) {
             return Some(Hold::of(hot, Some("pressure")));
         }
-        self.core.shared.borrow_mut().heat_gate.took(&id);
-        self.ports.release_turn_place(&session);
+        self.core.heat_gate.borrow_mut().took(t.id());
+        self.ports.release_place(&session);
         None
     }
 

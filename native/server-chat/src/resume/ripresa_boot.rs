@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
 use topics_server_core::js;
+use topics_server_shared::server::wake_adoption::chat_takes_turns;
 use topics_server_core::rusqlite::{params, types::Value as SqlValue, Connection, OptionalExtension, Result};
 
 use super::boot_partial_sweep::{insert_restart_notification, restart_notification_frame, thread_changed_frame};
@@ -373,7 +374,9 @@ impl<'a> Sweep<'a> {
 
     /// The chat owes the person's message the resend its notice promised.
     pub fn outage_resend_owed(&self, session_key: &str, topic_id: &str, archived: bool, now: f64) -> Result<bool> {
-        if archived {
+        // The sweep's own reading of an archived chat: one still written in takes
+        // its turns, and is owed its resend like an open one.
+        if !chat_takes_turns(self.db, Some(topic_id), archived, session_key) {
             return Ok(false);
         }
         let Some(r) = self.host.last_conversation_row(self.db, session_key, None)? else { return Ok(false) };
@@ -499,7 +502,8 @@ impl<'a> Sweep<'a> {
             found.clone()
         };
         let session = r.session_key.as_str();
-        let Some(topic) = self.host.topic_by_session_key(session).filter(|t| !t.archived) else { return Ok(None) };
+        let takes = |t: &TopicRef| chat_takes_turns(self.db, t.id.as_deref(), t.archived, session);
+        let Some(topic) = self.host.topic_by_session_key(session).filter(takes) else { return Ok(None) };
         let sql = format!("SELECT id, content FROM messages WHERE session_key = ? AND role = 'user' AND {} ORDER BY rowid DESC LIMIT 1", self.host.not_steered_row());
         let last_user: Option<(String, SqlValue)> = self.db.query_row(&sql, [session], |row| Ok((row.get(0)?, row.get(1)?))).optional()?;
         let Some((last_user_id, last_user_content)) = last_user else { return Ok(None) };

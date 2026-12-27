@@ -476,6 +476,7 @@ pub(super) fn arm_pending_deliveries(app: &Arc<App>, env: &Env) -> Option<tokio:
 }
 
 pub(super) fn arm(app: &Arc<App>, env: &Env) {
+    super::node_delivery::arm_checkout_sweep(app, env);
     arm_pending_deliveries(app, env);
     arm_production_check(app, env);
     arm_passes(app, env);

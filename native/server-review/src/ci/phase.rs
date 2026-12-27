@@ -18,7 +18,7 @@ use super::js;
 use super::main_ci::{MainCiPort, MainCiState};
 use super::pictures::CardPictures;
 use crate::ports::ci::{
-    Board, Card, CheckRun, Claims, Contract, Got, Integration, IntegrationQueue, LandOptions, LandingPath, Lands, Measure, Models, NewComment, QueueHooks, Rounds, Task, TaskPatch, TaskUpdate,
+    Board, BounceVerdict, Card, CheckRun, Claims, Contract, Got, Integration, IntegrationQueue, LandOptions, LandingPath, Lands, Measure, Models, NewComment, QueueHooks, Rounds, Task, TaskPatch, TaskUpdate,
     WorkflowRules, STAGE_CI,
 };
 
@@ -201,6 +201,22 @@ impl Phase {
         self.d.board.rules(project_id).await.ok()
     }
 
+    /// The board's card reconciler acts: its own count caps the send-backs.
+    async fn reconciler_on(&self, project_id: &str) -> bool {
+        let project = project_id.to_string();
+        self.d.db.read(move |db| Ok(topics_server_core::reconciler_mode::is_reconciler_on(db, &project))).await.unwrap_or(false)
+    }
+
+    /// A person holds the card or does its work: no agent to send it to. A card
+    /// whose owners cannot be read is not sent.
+    async fn agent_barred(&self, task_id: &str) -> bool {
+        let id = task_id.to_string();
+        self.d.db.read(move |db| topics_server_core::step_owners::agent_barred(db, &id)).await.unwrap_or_else(|e| {
+            eprintln!("[red-bounce] owners of {} unreadable: {e}", short(task_id));
+            true
+        })
+    }
+
     /// The board's reviewer covers classes: a CI outcome goes to the agent, never to a person.
     async fn reviewer_owns_ci(&self, project_id: &str) -> bool {
         self.rules(project_id).await.is_some_and(|r| !r.reviewer_covers.is_empty())
@@ -347,7 +363,10 @@ impl Phase {
             "humanAsk": field("humanAsk"),
             "failedCheck": checks.iter().find(|r| !r.ok).map(|r| r.name.as_str()),
         });
-        let verdict = rounds.verdict(&card, &comments, self.d.lands.turn_is_live(&task).await);
+        let mut verdict = rounds.verdict(&card, &comments, self.d.lands.turn_is_live(&task).await);
+        if verdict.exhausted && self.reconciler_on(project_id).await {
+            verdict = BounceVerdict { bounce: true, round: rounds.bounces_since_human(&comments) + 1, exhausted: false };
+        }
         if !verdict.bounce {
             if verdict.exhausted && task.filled("humanAsk").is_none() {
                 if self.reviewer_owns_ci(project_id).await {
@@ -378,7 +397,7 @@ impl Phase {
         let done = rounds.bounces_since_human(&comments);
         let message = match how {
             BounceAs::Answer | BounceAs::NoOutcome => why.to_string(),
-            _ if done >= rounds.max_auto_bounces() => return false,
+            _ if done >= rounds.max_auto_bounces() && !self.reconciler_on(project_id).await => return false,
             BounceAs::Scheduled => rounds.scheduled_message(done + 1, why),
             BounceAs::Red => rounds.bounce_message(done + 1, why, &[]),
         };
@@ -389,6 +408,9 @@ impl Phase {
     /// then the resume of the bound session, or the queue when nobody is bound.
     /// The decision to land survives it.
     async fn send_back(&self, project_id: &str, task_id: &str, message: &str) -> bool {
+        if self.agent_barred(task_id).await {
+            return false;
+        }
         let task = match self.d.board.review_decision(task_id, "reject", Some(message), project_id).await {
             Ok(task) => task,
             Err(e) => {
@@ -563,7 +585,7 @@ impl Phase {
     /// With the scheduled review on, an automatic decision lands only the commit the review cleared.
     async fn waits_for_the_scheduled_review(&self, project_id: &str, task_id: &str) -> bool {
         let Some(cur) = self.task(project_id, task_id).await.filter(|t| t.text("landIntent") == Some("auto")) else { return false };
-        if !self.rules(project_id).await.is_some_and(|r| r.scheduled_review_minutes > 0.0) {
+        if !self.rules(project_id).await.is_some_and(|r| r.scheduled_review_minutes > 0.0) && !self.reconciler_on(project_id).await {
             return false;
         }
         let cleared = |commit: &str| {
@@ -635,10 +657,24 @@ impl Phase {
     /// holds for what they saw: a new commit that touches a person's place goes
     /// back to the person.
     pub async fn return_to_ci_phase(&self, project_id: &str, task_id: &str) -> Returned {
-        let Some(t) = self.task(project_id, task_id).await else { return Returned::No };
-        let (Some(intent), Some(commit)) = (t.filled("landIntent"), t.filled("deliveryCommit")) else { return Returned::No };
+        self.come_back(project_id, task_id).await.unwrap_or(Returned::No)
+    }
+
+    /// The same for a caller that lands by itself on a board with no CI phase:
+    /// `None` = every guard passed, and the land is the caller's.
+    pub async fn return_or_land(&self, project_id: &str, task_id: &str) -> Option<Returned> {
+        match self.come_back(project_id, task_id).await {
+            None if self.board_ci_mode(project_id).await != CiMode::Off => Some(Returned::No),
+            answer => answer,
+        }
+    }
+
+    /// `None`: the guards passed and no phase took the card.
+    async fn come_back(&self, project_id: &str, task_id: &str) -> Option<Returned> {
+        let Some(t) = self.task(project_id, task_id).await else { return Some(Returned::No) };
+        let (Some(intent), Some(commit)) = (t.filled("landIntent"), t.filled("deliveryCommit")) else { return Some(Returned::No) };
         if t.status() != "review" {
-            return Returned::No;
+            return Some(Returned::No);
         }
         // The decision was "this goes to main", and it is there: the card closes.
         if self.landed_on_main(&t).await {
@@ -652,20 +688,20 @@ impl Phase {
             if let Err(e) = closed.await {
                 eprintln!("[integration] {} già su main ma non chiusa: {e}", short(task_id));
             }
-            return Returned::Person;
+            return Some(Returned::Person);
         }
         if t.asks_a_person() || matches!(t.text("checksState"), Some("fail" | "running")) {
-            return Returned::No;
+            return Some(Returned::No);
         }
         if intent == "auto" {
-            return Returned::Auto;
+            return Some(Returned::Auto);
         }
         if let Some(from) = t.filled("landIntentCommit").filter(|from| *from != commit) {
             // A delivery other than the one approved must be green on its own commit first.
             let measured = t.text("checksCommit");
             if t.text("checksState") != Some("pass") || measured != Some(commit) {
                 self.d.rounds.note_stale_checks(task_id, measured, commit).await;
-                return Returned::No;
+                return Some(Returned::No);
             }
             let files = if self.d.lands.offers().files_between { self.d.lands.files_between(task_id, from, commit).await } else { Some(Vec::new()) };
             let extra = self.rules(project_id).await.map(|r| r.person_paths);
@@ -678,14 +714,10 @@ impl Phase {
                 if self.d.board.set_land_intent(task_id, None, false).await.is_ok() {
                     let _ = self.ask(project_id, task_id, format!("L'agente {what}: guardalo e riapprova.")).await;
                 }
-                return Returned::Person;
+                return Some(Returned::Person);
             }
         }
-        if self.enter_ci_phase(project_id, task_id, &LandOptions::default()).await {
-            Returned::Ci
-        } else {
-            Returned::No
-        }
+        self.enter_ci_phase(project_id, task_id, &LandOptions::default()).await.then_some(Returned::Ci)
     }
 
     /// Warns who is about to read "already on main" when main does not have the

@@ -309,6 +309,7 @@ impl RunPorts for Run {
     }
     fn destroy_browser_context(&self, context_id: &str) {
         use topics_server_browser::BrowserEngine;
+        crate::wire::browser::pages::release(&self.app, context_id);
         let engine = self.app.services.find::<topics_server_browser::ChromiumEngine>();
         let (Some(engine), Ok(runtime)) = (engine, tokio::runtime::Handle::try_current()) else {
             eprintln!("[tasks] not wired: server-browser::destroy_context ({context_id})");

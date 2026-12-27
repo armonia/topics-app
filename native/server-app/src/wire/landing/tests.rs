@@ -48,7 +48,9 @@ fn app(folder: &Folder) -> Arc<App> {
         events: topics_server_core::Events::new(bun.clone()),
         bun,
     };
-    App::build(ctx, folder.0.clone(), 1)
+    let app = App::build(ctx, folder.0.clone(), 1);
+    super::super::review::stage_room(&app);
+    app
 }
 
 fn sql(app: &Arc<App>, statements: String) {
@@ -196,7 +198,7 @@ async fn a_land_that_cannot_be_done_is_refused_and_nothing_is_written() {
         assert_eq!(desk.sweep_auto_land(), Ok(0));
         // No such card: the gate does not apply, and nothing is remembered to send again.
         assert_eq!(desk.run_checks_gate("t1", "p", 1, false), Ok(None));
-        // No such card: nothing to measure, nothing written.
+        // A board with no commands has no bar to measure.
         assert_eq!(desk.measure_node_delivery("t1"), Ok(()));
         assert_eq!(desk.settle_delivery("t1"), Ok(()));
     })
@@ -458,5 +460,10 @@ fn card(app: &Arc<App>) -> (String, Option<String>) {
     (value(app, "SELECT status FROM tasks WHERE id = 't1'").unwrap(), value(app, "SELECT landing_state FROM tasks WHERE id = 't1'"))
 }
 
+mod conflicts;
+mod nodes;
+mod other_base;
 mod passes;
 mod pulls;
+mod reconciler;
+mod reviews;

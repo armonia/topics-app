@@ -811,6 +811,7 @@ fn session_create(call: &mut Call, session_key: &str, project_id: &str, topic_id
     let text = str_of(&body, "text").unwrap_or("").to_string();
     let blocked_by = str_of(&body, "blockedByTaskId").or_else(|| str_of(&body, "blocked_by_task_id")).map(String::from);
     // A node run's top-level card would be lost in the node's database.
+    let (mut opened_on, mut fingerprint) = (project_id.to_string(), Value::Null);
     if !parent {
         let topic = match topic_id {
             Some(topic) => Some(topic.to_string()),
@@ -819,9 +820,20 @@ fn session_create(call: &mut Call, session_key: &str, project_id: &str, topic_id
         if truthy(&call.ports.topic_is_node_run(json!(topic))?) {
             return status(409, call.constant("NODE_RUN_CREATE_REFUSAL")?);
         }
+        // A fault card goes where its cure is, one per fault.
+        let cure = call.ports.place_cure_card(json!({
+            "projectId": project_id, "text": text, "description": str_of(&body, "description"), "cureRepo": str_of(&body, "cure_repo"),
+            "createdBy": "agent:session", "allowDuplicate": body.get("allow_duplicate") == Some(&json!(true)),
+        }))?;
+        if str_of(&cure, "kind") == Some("merged") {
+            crate::shared::announce_moved(call, &cure["task"], str_of(&cure, "movedFrom"))?;
+            return ok(spread(&cure["task"], json!({ "deduped": true })));
+        }
+        opened_on = str_of(&cure, "projectId").unwrap_or(project_id).to_string();
+        fingerprint = cure.get("fingerprint").cloned().unwrap_or(Value::Null);
         // Search before opening: the answer names the card that already says it.
         let input = json!({
-            "projectId": project_id, "text": text, "description": str_of(&body, "description"),
+            "projectId": opened_on, "text": text, "description": str_of(&body, "description"),
             "idempotencyKey": str_of(&body, "idempotency_key"), "by": "agent:session", "rootsOnly": true, "blockedByTaskId": blocked_by,
         });
         if let Some(answer) = repeated_request(call, input, &body, "Read that one and comment on it with add_comment; if it really is another job, recreate with allow_duplicate: true.")? {
@@ -835,6 +847,9 @@ fn session_create(call: &mut Call, session_key: &str, project_id: &str, topic_id
     guarded(call, |call| {
         let born = if parent {
             project_id.to_string()
+        } else if opened_on != project_id || !fingerprint.is_null() {
+            // A cure's board is final: the title does not send the card elsewhere.
+            opened_on
         } else {
             crate::intake::resolve_board_id(call, project_id, body.get("text").unwrap_or(&Value::Null), &Value::Null, true)?
         };
@@ -845,6 +860,7 @@ fn session_create(call: &mut Call, session_key: &str, project_id: &str, topic_id
             ("description", Some(json!(str_of(&body, "description")))),
             ("priority", body.get("priority").filter(|v| v.is_number()).cloned()),
             ("assignedTo", Some(json!(str_of(&body, "assignee")))),
+            ("fingerprint", (!fingerprint.is_null()).then_some(fingerprint)),
             // Intake: dispatch only when a PERSON moves it; scheduled work starts waiting.
             ("status", Some(json!(if scheduled_wait(&body).is_some() { "todo" } else { "backlog" }))),
             ("idempotencyKey", Some(json!(str_of(&body, "idempotency_key")))),
@@ -1140,6 +1156,8 @@ fn session_patch(call: &mut Call, session_key: &str, task_id: &str, path: &str, 
         }
         let timeout = json!(step_timeout(call)?);
         let task = crate::shared::capture_within_and_announce(call, project, prev_status.clone(), task, timeout)?;
+        // After the capture: settling may slim the worktree it reads.
+        crate::guards::entered_review(call, task_id, prev_status.as_deref(), str_of(&task, "status"))?;
         after_agent_update(call, project, task_id, &task, prev_status.as_deref())?;
         ok(task)
     })
@@ -1240,6 +1258,10 @@ pub(crate) fn tasks_router(call: &mut Call) -> Routed {
     if path == "/api/all-boards/publish-status" && m == "GET" {
         return publish_status(call);
     }
+    // Ready pull requests no card carries, on the boards whose reconciler is not off.
+    if path == "/api/all-boards/to-merge" && m == "GET" {
+        return ok(json!({ "items": call.ports.reconciler_pulls()? }));
+    }
     if let Some(p) = match_route(path, "/api/boards/:projectId/publish")?.filter(|_| m == "POST") {
         return publish(call, param(&p, "projectId"));
     }
@@ -1326,6 +1348,16 @@ pub(crate) fn tasks_router(call: &mut Call) -> Routed {
         return patch_global_orchestrator_task(call, task_id, &project_id, &session, &key, body, path, origin);
     }
 
+    // The Plan's big cards, on the session's own board.
+    if let Some(p) = match_route(path, "/api/sessions/:sessionKey/big-cards")? {
+        let session = match proven_session(call, &crate::call::decode_component(param(&p, "sessionKey"))?)? {
+            Ok(session) => session,
+            Err(refusal) => return Ok(Some(refusal)),
+        };
+        let body = if m == "PUT" { call.body() } else { Value::Null };
+        let title = json!(call.req.param("title"));
+        return forwarded(call.ports.session_big_cards(json!(session.project_id), json!(m), title, body)?);
+    }
     // The agent surface: project and author come from the session key.
     if let Some(p) = match_route(path, "/api/sessions/:sessionKey/tasks")? {
         let key = crate::call::decode_component(param(&p, "sessionKey"))?;
@@ -1354,24 +1386,6 @@ pub(crate) fn tasks_router(call: &mut Call) -> Routed {
             return invalid(format!("unknown labels: {}. The labels an agent may write are visibile, decisione, bugfix, feature, chore, misura", unknown.join(", "))); // allow-italian: the label vocabulary IS the data
         }
         return set_labels(call, &session.project_id, param(&p, "taskId"), "agent", raw);
-    }
-    // The Plan's big cards, on the session's own board.
-    if let Some(p) = match_route(path, "/api/sessions/:sessionKey/big-cards")?.filter(|_| m == "GET" || m == "PUT") {
-        return match proven_session(call, &crate::call::decode_component(param(&p, "sessionKey"))?)? {
-            Ok(session) => {
-                let (title, body) = (call.req.param("title").map(String::from), call.body());
-                let answered = call.ports.session_big_cards(json!(session.project_id), json!(m), json!(title), body)?;
-                Ok(Some(reply(&answered["body"], answered["status"].as_u64().unwrap_or(500) as u16)))
-            }
-            Err(refusal) => Ok(Some(refusal)),
-        };
-    }
-    // "I'll do this one", typed by a person in the chat.
-    if let Some(p) = match_route(path, "/api/sessions/:sessionKey/tasks/:taskId/person")?.filter(|_| m == "POST") {
-        return match proven_session(call, &crate::call::decode_component(param(&p, "sessionKey"))?)? {
-            Ok(session) => crate::owners_routes::hand_card_to_person(call, &session.project_id, param(&p, "taskId")),
-            Err(refusal) => Ok(Some(refusal)),
-        };
     }
     if let Some(p) = match_route(path, "/api/sessions/:sessionKey/mail-waits")?.filter(|_| m == "POST") {
         let key = crate::call::decode_component(param(&p, "sessionKey"))?;
@@ -1408,6 +1422,13 @@ pub(crate) fn tasks_router(call: &mut Call) -> Routed {
     if let Some(p) = match_route(path, "/api/sessions/:sessionKey/tasks/:taskId/defer")?.filter(|_| m == "POST") {
         let key = crate::call::decode_component(param(&p, "sessionKey"))?;
         return defer(call, &key, param(&p, "taskId"));
+    }
+    // "I'll do this one", typed by a person in the chat.
+    if let Some(p) = match_route(path, "/api/sessions/:sessionKey/tasks/:taskId/person")?.filter(|_| m == "POST") {
+        return match proven_session(call, &crate::call::decode_component(param(&p, "sessionKey"))?)? {
+            Ok(session) => crate::owners::hand_card_to_person(call, &session.project_id, param(&p, "taskId")),
+            Err(refusal) => Ok(Some(refusal)),
+        };
     }
     if let Some(p) = match_route(path, "/api/sessions/:sessionKey/tasks/:taskId")? {
         let key = crate::call::decode_component(param(&p, "sessionKey"))?;

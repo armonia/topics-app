@@ -146,26 +146,6 @@ impl<I: LedgerIo> SwapFreezeLedger<I> {
         Ok(())
     }
 
-    /// The processes moved to the efficiency cores, written before the move.
-    pub fn slowed(&self) -> Vec<LedgerPidRef> {
-        self.state["slowed"].as_array().map_or_else(Vec::new, |list| list.iter().filter_map(read_ref).collect())
-    }
-
-    pub fn slow(&mut self, process: &LedgerPidRef) {
-        let list = self.list("slowed");
-        list.retain(|p| p["pid"].as_i64() != Some(process.pid));
-        list.push(ref_json(process));
-        self.flush();
-    }
-
-    pub fn unslow(&mut self, pid: i64) {
-        if !self.slowed().iter().any(|p| p.pid == pid) {
-            return;
-        }
-        self.list("slowed").retain(|p| p["pid"].as_i64() != Some(pid));
-        self.flush();
-    }
-
     pub fn release(&mut self, tree_id: &str) {
         self.list("active").retain(|t| t["treeId"].as_str() != Some(tree_id));
         self.flush();
@@ -196,6 +176,43 @@ impl<I: LedgerIo> SwapFreezeLedger<I> {
         counts.retain(|c| read_ref(&c["root"]).is_some_and(|r| alive(&r)));
         if counts.len() != before {
             self.flush();
+        }
+    }
+
+    /// Processes moved to the efficiency cores for heat, to be moved back.
+    pub fn slowed(&self) -> Vec<LedgerPidRef> {
+        self.state["slowed"].as_array().into_iter().flatten().filter_map(read_ref).collect()
+    }
+
+    /// Written before the process is slowed, like a freeze.
+    pub fn slow(&mut self, process: &LedgerPidRef) {
+        let slowed = self.list("slowed");
+        slowed.retain(|p| p["pid"].as_i64() != Some(process.pid));
+        slowed.push(ref_json(process));
+        self.flush();
+    }
+
+    pub fn unslow(&mut self, pid: i64) {
+        if self.slowed().iter().any(|p| p.pid == pid) {
+            self.list("slowed").retain(|p| p["pid"].as_i64() != Some(pid));
+            self.flush();
+        }
+    }
+
+    /// Gives its speed back to what the previous server left slowed, only where
+    /// the identity is proven: unlike a SIGCONT, this changes a process that is
+    /// merely running. Without an answer from `ps` the lines stay.
+    pub fn unslow_at_boot(&mut self, lstart_of: impl FnOnce(&[i64]) -> Option<HashMap<i64, String>>, mut unslow: impl FnMut(i64)) {
+        let slowed = self.slowed();
+        if slowed.is_empty() {
+            return;
+        }
+        let Some(now) = lstart_of(&slowed.iter().map(|p| p.pid).collect::<Vec<_>>()) else { return };
+        for p in slowed {
+            if now.get(&p.pid) == Some(&p.lstart) {
+                unslow(p.pid);
+            }
+            self.unslow(p.pid);
         }
     }
 
@@ -366,6 +383,19 @@ mod tests {
         let out = ledger.thaw_at_boot(|_| None, |p| { sent.push(p); Ok(()) }, |_| {}).unwrap();
         assert_eq!((out, sent), ((2, 0), vec![12, 11, -20]));
         assert_eq!(ledger.snapshot()["active"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_slowed_process_is_written_first_and_gets_its_speed_back_only_if_it_is_the_same() {
+        let mut ledger = SwapFreezeLedger::new(Memory::default());
+        ledger.slow(&pid(10));
+        ledger.slow(&pid(11));
+        assert!(ledger.io.text.borrow().as_ref().unwrap().contains("\"slowed\":[{\"pid\":10,\"lstart\":\"t10\"}"));
+        let mut sped = Vec::new();
+        ledger.unslow_at_boot(|_| None, |p| sped.push(p));
+        assert_eq!((sped.len(), ledger.slowed().len()), (0, 2));
+        ledger.unslow_at_boot(|_| Some([(10, "t10".into()), (11, "other".into())].into()), |p| sped.push(p));
+        assert_eq!((sped, ledger.slowed().len()), (vec![10], 0));
     }
 
     #[test]

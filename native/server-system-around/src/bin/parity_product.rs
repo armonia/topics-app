@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use serde_json::{json, Value};
 use topics_server_core::rusqlite::Connection;
-use topics_server_system_around::product::{browser::*, hub_live::HubLive, panes, plan::*, plan_store, png, ports::*, projects, routes, text, view_html};
+use topics_server_system_around::product::{browser::*, forecast, hub_live::HubLive, panes, plan::*, plan_store, png, ports::*, projects, routes, text, view_html};
 
 fn write_line(v: &Value) {
     let mut out = std::io::stdout().lock();
@@ -87,6 +87,14 @@ impl PlanRules for Fake {
     }
     fn plan_source_kinds(&self) -> Vec<String> {
         strings(&call("planSourceKinds", json!([])))
+    }
+    fn resolve_card(&self, reference: &str, project_id: &str) -> Result<String, String> {
+        let found = call("resolveCard", json!([reference, project_id]));
+        found["id"].as_str().map(str::to_string).ok_or_else(|| text_of(&found["conflict"]))
+    }
+    fn parse_status_event(&self, content: &str) -> Option<(String, String)> {
+        let found = call("parseStatusEvent", json!([content]));
+        found.is_array().then(|| (text_of(&found[0]), text_of(&found[1])))
     }
 }
 
@@ -364,6 +372,8 @@ async fn run(state: &mut State, op: &str, i: &Value) -> Value {
                 pathname: i["pathname"].as_str().unwrap_or(""),
                 project_id: i["projectId"].as_str(),
                 include_done: i["includeDone"].as_str(),
+                view: i["view"].as_str(),
+                title: i["title"].as_str(),
                 body: &i["body"],
                 known_dirs: strings(&i["knownDirs"]),
             };
@@ -371,6 +381,29 @@ async fn run(state: &mut State, op: &str, i: &Value) -> Value {
                 None => Value::Null,
                 Some(Ok((status, body))) => json!({ "status": status, "body": body }),
                 Some(Err(_)) => json!({ "status": 500 }),
+            }
+        }
+        // One pass of a forecaster that saw nothing yet: what it says and what it stored.
+        "forecastPass" => {
+            let db = match db() {
+                Ok(db) => db,
+                Err(e) => return fail(e.to_string()),
+            };
+            json!(forecast::Forecaster::default().pass(&db, &Fake, now))
+        }
+        "forecastRead" => {
+            let db = match db() {
+                Ok(db) => db,
+                Err(e) => return fail(e.to_string()),
+            };
+            let (project, title) = (text_of(&i["projectId"]), text_of(&i["title"]));
+            let found = match forecast::read_stored(&db, &project, &title) {
+                Ok(None) => forecast::Forecaster::compute_one(&db, &Fake, now, &project, &title).map(|f| f.map(|(forecast, _)| forecast)),
+                stored => stored,
+            };
+            match found {
+                Ok(found) => json!(found),
+                Err(e) => return fail(e.to_string()),
             }
         }
         "buildPlan" => {

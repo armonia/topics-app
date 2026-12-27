@@ -382,8 +382,12 @@ describe("cloud", () => {
         account, label: pick([null, "a@x", "b@x", "c@x"]), priority: 1, liveSessions: 0, state: pick(states),
         fiveHour: pick([null, 10, 96]), sevenDay: pick([null, 20, 80, 97]),
         until: pick([null, NOW + 5 * HOUR]), weekResetsAtMs: pick([null, NOW - HOUR, NOW + 7 * HOUR, NOW + 100 * HOUR]),
+        tier: pick([null, "default_claude_max_5x", "default_claude_max_20x", "pro"]),
       }));
-      const load = Object.fromEntries(names.map((n) => { const live = int(4); return [n, { live, young: int(live + 1) }]; }));
+      const load = Object.fromEntries(names.map((n) => {
+        const live = int(4), ended = int(3);
+        return [n, { live, young: int(live + 1), ...(ended ? { ended: Array.from({ length: ended }, () => ({ startedAt: NOW - (1 + int(5)) * HOUR, endedAt: NOW - int(2) * HOUR })) } : {}) }];
+      }));
       const refused = Object.fromEntries(names.filter(() => rnd() < 0.15).map((n) => [n, NOW + HOUR]));
       const priority = pick([null, 0, 2, 3, 4]), client = rnd() < 0.1;
       const pace = cloudPace(samples, NOW);

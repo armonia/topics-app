@@ -1,8 +1,9 @@
 //! Who does each step of a card (`server/services/step-owners.ts` and
 //! `shared/step-owners.ts`, KANBAN-RECON-03, 04): the reads every gate asks.
 //!
-//! The rows are written by Bun: the same database serves both, so a choice made
-//! there binds this server too. A read error is an error, never "nothing chosen":
+//! The marks of the land are written by `server-tasks::step_log`, the choices by
+//! `server-tasks` (`side/cards/step_owners.rs`), or by Bun on the same database.
+//! A read error is an error, never "nothing chosen":
 //! nothing automatic runs on a card whose owners could not be read.
 
 use std::collections::{HashMap, HashSet};
@@ -110,57 +111,9 @@ pub fn card_owners(db: &Connection, card_id: &str, board_auto_merge: bool) -> ru
     })
 }
 
-/// One line of `card_step_log`, the fields the conflict step reads back.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct StepLogRow {
-    pub owner: Option<String>,
-    pub quote: Option<String>,
-    pub at: String,
-}
-
-/// The lines of one step of a card, oldest first. None where the tables are missing.
-pub fn step_log(db: &Connection, card_id: &str, step: &str) -> rusqlite::Result<Vec<StepLogRow>> {
-    if !has_tables(db)? {
-        return Ok(Vec::new());
-    }
-    let mut query = db.prepare("SELECT owner, quote, at FROM card_step_log WHERE card_id = ? AND step = ? ORDER BY rowid")?;
-    let rows = query.query_map([card_id, step], |r| Ok(StepLogRow { owner: r.get(0)?, quote: r.get(1)?, at: r.get(2)? }))?;
-    rows.collect()
-}
-
-/// A line the server writes in the card's step log.
-pub fn log_step(db: &Connection, card_id: &str, step: &str, owner: Option<&str>, quote: Option<&str>, at: &str) -> rusqlite::Result<()> {
-    db.execute(
-        "INSERT INTO card_step_log (card_id, step, owner, actor, quote, at) VALUES (?, ?, ?, 'system', ?, ?)",
-        rusqlite::params![card_id, step, owner, quote, at],
-    )?;
-    Ok(())
-}
-
-/// `markConflictForPerson`: once per delivered commit. `false` when it was already said.
-pub fn mark_conflict_for_person(db: &Connection, card_id: &str, commit: Option<&str>, at: &str) -> rusqlite::Result<bool> {
-    let Some(commit) = commit.filter(|c| !c.is_empty()) else { return Ok(false) };
-    if !has_tables(db)? || step_log(db, card_id, "conflict_waiting")?.iter().any(|r| r.quote.as_deref() == Some(commit)) {
-        return Ok(false);
-    }
-    log_step(db, card_id, "conflict_waiting", Some("person"), Some(commit), at)?;
-    db.execute("UPDATE tasks SET updated_at = ? WHERE id = ?", [at, card_id])?;
-    Ok(true)
-}
-
-pub fn review_ok_commit(db: &Connection, card_id: &str) -> rusqlite::Result<Option<String>> {
-    if !has_tables(db)? {
-        return Ok(None);
-    }
-    db.query_row("SELECT commit_sha FROM card_review_oks WHERE card_id = ?", [card_id], |r| r.get(0)).optional().map(Option::flatten)
-}
-
-pub fn set_review_ok(db: &Connection, card_id: &str, commit: &str, at: &str) -> rusqlite::Result<()> {
-    db.execute(
-        "INSERT INTO card_review_oks (card_id, commit_sha, at) VALUES (?, ?, ?) ON CONFLICT(card_id) DO UPDATE SET commit_sha = excluded.commit_sha, at = excluded.at",
-        [card_id, commit, at],
-    )?;
-    Ok(())
+/// The card itself asked for the AI's review (`reviewChosenOnCard`).
+pub fn review_chosen_on_card(db: &Connection, card_id: &str) -> rusqlite::Result<bool> {
+    Ok(has_tables(db)? && exists(db, "SELECT 1 FROM card_step_owners WHERE card_id = ? AND step = 'review' AND owner != 'person'", card_id)?)
 }
 
 fn conflict_asked(db: &Connection, card_id: &str, owners: &StepOwners) -> rusqlite::Result<bool> {
@@ -198,6 +151,34 @@ pub fn land_owners(db: &Connection, card_id: &str, board_auto_merge: bool) -> ru
         conflict_asked: conflict_asked(db, card_id, &owners)?,
         owners,
     }))
+}
+
+/// The commit a person, or a redone base with the same work, is reviewed at.
+pub fn review_ok_commit(db: &Connection, card_id: &str) -> rusqlite::Result<Option<String>> {
+    if !has_tables(db)? {
+        return Ok(None);
+    }
+    db.query_row("SELECT commit_sha FROM card_review_oks WHERE card_id = ?", [card_id], |r| r.get(0)).optional()
+}
+
+/// A delivery that waits on a person's own hands (a conflict left to them, a
+/// review or an approval they chose): they may push to its branch.
+pub fn delivery_waits_on_person(db: &Connection, card_id: &str, commit: &str) -> rusqlite::Result<bool> {
+    if !has_tables(db)? {
+        return Ok(false);
+    }
+    let waiting = db
+        .query_row("SELECT 1 FROM card_step_log WHERE card_id = ? AND step = 'conflict_waiting' AND quote = ?", [card_id, commit], |_| Ok(()))
+        .optional()?;
+    Ok(waiting.is_some()
+        || exists(
+            db,
+            "SELECT 1 FROM tasks t WHERE t.id = ? AND (t.auto_merge_intent = 'no' \
+             OR EXISTS (SELECT 1 FROM card_step_owners s WHERE s.card_id = t.id AND s.step IN ('review', 'conflict') AND s.owner = 'person') \
+             OR EXISTS (SELECT 1 FROM board_step_owners b WHERE b.project_id = t.project_id AND b.step IN ('review', 'conflict') AND b.owner = 'person' \
+                AND NOT EXISTS (SELECT 1 FROM card_step_owners s WHERE s.card_id = t.id AND s.step = b.step)))",
+            card_id,
+        )?)
 }
 
 /// What a card carries about its owners when it is read (`CardOwnership`).
@@ -320,14 +301,14 @@ mod tests {
              CREATE TABLE board_step_owners (project_id TEXT, step TEXT, owner TEXT);
              CREATE TABLE card_step_owners (card_id TEXT, step TEXT, owner TEXT);
              CREATE TABLE card_holds (card_id TEXT PRIMARY KEY);
-             CREATE TABLE card_step_log (card_id TEXT, step TEXT);
+             CREATE TABLE card_step_log (card_id TEXT, step TEXT, quote TEXT);
              CREATE TABLE card_review_oks (card_id TEXT PRIMARY KEY, commit_sha TEXT);
              INSERT INTO tasks VALUES ('free', 'p', 'board'), ('taken', 'p', 'board'), ('mine', 'p', 'board'),
                 ('asks', 'p', 'ai_ask'), ('reviewed', 'p', 'yes'), ('boards', 'q', 'board'), ('conflict', 'p', 'yes');
              INSERT INTO card_holds VALUES ('taken');
              INSERT INTO card_step_owners VALUES ('mine', 'work', 'person'), ('reviewed', 'review', 'person'), ('conflict', 'conflict', 'ai_ask');
              INSERT INTO board_step_owners VALUES ('q', 'work', 'person');
-             INSERT INTO card_step_log VALUES ('conflict', 'conflict_by_ai');",
+             INSERT INTO card_step_log VALUES ('conflict', 'conflict_by_ai', NULL);",
         )
         .unwrap();
         db
@@ -358,6 +339,21 @@ mod tests {
         assert_eq!(card_owners(&db, "boards", true).unwrap().work, "person");
         db.execute("INSERT INTO card_step_owners VALUES ('boards', 'work', 'ai')", []).unwrap();
         assert_eq!(card_owners(&db, "boards", true).unwrap().work, "ai");
+    }
+
+    #[test]
+    fn a_delivery_waits_on_a_person_only_where_they_chose_it_or_were_left_it() {
+        let db = board();
+        db.execute_batch(
+            "INSERT INTO tasks VALUES ('off', 'p', 'no'), ('boarded', 'r', 'board'), ('own', 'r', 'board');
+             INSERT INTO board_step_owners VALUES ('r', 'conflict', 'person');
+             INSERT INTO card_step_owners VALUES ('own', 'conflict', 'ai');
+             INSERT INTO card_step_log VALUES ('free', 'conflict_waiting', 'c1');",
+        )
+        .unwrap();
+        let waits = |id, commit| delivery_waits_on_person(&db, id, commit).unwrap();
+        assert!(waits("off", "c") && waits("boarded", "c") && waits("reviewed", "c") && waits("free", "c1"));
+        assert!(!waits("free", "c2") && !waits("own", "c") && !waits("conflict", "c"));
     }
 
     #[test]

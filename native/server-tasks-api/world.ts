@@ -28,7 +28,9 @@ import { toFeedTask, toProjectListTask } from "../../shared/board-feed";
 import { selectTaskSessionPeek } from "../../shared/task-session-peek";
 import { decodeMemoryQueueRef } from "../../server/services/dispatch-memory-reference";
 import { isTaskLabel, normalizeLabels } from "../../shared/task-labels";
+import { bouncesSinceHuman } from "../../server/services/red-bounce";
 import { findDuplicateGroups } from "../../shared/task-similarity";
+import { faultCardTarget, hasSeveralReporters, holdAutomatedClose, placeCureCard, recordReporter, settleCureCard } from "../../server/services/card-cure-project";
 import { attemptHasWork } from "../../shared/task-attempt";
 import { awaitsHuman, WORKFLOW_COLUMNS, CI_PHASE_MODES, MAX_PERSON_PATHS, STAGE_CI, parseCiPhase, parsePersonPaths, parseReviewerCovers, parseReviewerModels, parseScheduledReviewMinutes } from "../../shared/workflow";
 import { AGENT_AUTHOR, AGENT_AUTHOR_PREFIX, isAgentAuthor } from "../../shared/comment-author";
@@ -71,8 +73,7 @@ import { readWorkflowRules, readOwnWorkflowRules, writeWorkflowRules } from "../
 import { dispatchDefaultFields, hasDispatchDefaultPatch, applyDispatchDefaultPatch } from "../../server/routes/dispatch-defaults";
 import { dispatchBrakes, liftClaudeEarlyStop, planUsage } from "../../server/lib/provider-hold";
 import { listPickerProjects, loadRegisteredProjects } from "../../server/services/project-display-name";
-import { familyLinks } from "../../shared/project-family";
-import { loadFamilyRows } from "../../server/services/project-family-rows";
+import { loadBoardFamilyLinks, loadOrphanedMembers } from "../../server/services/project-family-rows";
 import { newProjectParentDir } from "../../server/services/project-path-resolver";
 import { canonicalBoardIdForPath } from "../../server/lib/board-alias";
 import { runBounded } from "../../server/lib/bounded-spawn";
@@ -137,6 +138,7 @@ export function makeWorld(dir: string, name: string, projectDirs: string[]): Wor
     onEnterTodo: (p: string, t: string) => note("enterTodo", p, t),
     onLeaveTodo: (t: string) => note("leaveTodo", t),
     onBlockerDone: (t: string) => note("blockerDone", t),
+    onEnterReview: (t: string) => note("enterReview", t),
     resume: async (t: string, message: string) => note("resume", t, message),
     busyCount: () => 0,
     admissionPreview: () => null,
@@ -214,6 +216,10 @@ export function ports(world: World): (name: string, args: any[]) => unknown {
     dispatcher_on_enter_todo: (p, t) => dispatcher.onEnterTodo(p, t),
     dispatcher_on_leave_todo: (t) => dispatcher.onLeaveTodo(t),
     dispatcher_on_blocker_done: (t) => dispatcher.onBlockerDone(t),
+    dispatcher_on_enter_review: (t) => dispatcher.onEnterReview(t),
+    agent_barred: (t) => svc.agentBarred(t),
+    delivery_bounces: (comments) => bouncesSinceHuman(comments ?? []),
+    task_merged_pr_note: () => null,
     dispatcher_resume: (t, message) => dispatcher.resume(t, message),
     dispatcher_busy_count: () => dispatcher.busyCount(),
     dispatcher_admission_preview: () => dispatcher.admissionPreview(),
@@ -222,6 +228,7 @@ export function ports(world: World): (name: string, args: any[]) => unknown {
     dispatcher_memory_queue_snapshot: () => null,
     dispatcher_night_status: () => null,
     dispatcher_admission_holds: () => null,
+    dispatcher_heat_holds: () => false,
     dispatcher_start_anyway: () => null,
 
     host_has: (door) => doors.has(door),
@@ -357,6 +364,12 @@ export function ports(world: World): (name: string, args: any[]) => unknown {
     confirm_card_origin: (input) => confirmCardOrigin({ db, broadcast: (m: unknown) => broadcasts.push(m), recordActivity: logActivity }, input),
     absorb_repeated_request: (input, o) => absorbRepeatedRequest(svc, input, o),
     gate_automation_card: (input) => gateAutomationCard(svc, input),
+    place_cure_card: (input) => placeCureCard(db, svc, input),
+    record_fault_reporter: (input) => recordReporter(db, input.taskId, input.taskId, input.fingerprint),
+    settle_cure_card: (id) => settleCureCard(db, svc, id),
+    fault_card_target: (id) => faultCardTarget(db, id),
+    has_several_reporters: (id) => hasSeveralReporters(db, id),
+    hold_automated_close: (input) => holdAutomatedClose(db, svc, input, input.bornId),
     is_automation_creator: (by) => isAutomationCreator(by),
     note_and_wire_blocker: (input) => noteAndWireBlocker(svc, input),
     topic_is_node_run: (id) => topicIsNodeRun(db, id),
@@ -400,7 +413,8 @@ export function ports(world: World): (name: string, args: any[]) => unknown {
 
     new_project_parent_dir: (dirs, workspaceDir) => newProjectParentDir(dirs, { workspaceDir, homeDir: "/nonexistent" }),
     list_picker_projects: (dirs) => listPickerProjects(loadRegisteredProjects(db), dirs),
-    project_families: () => familyLinks(loadFamilyRows(db)),
+    project_families: () => loadBoardFamilyLinks(db),
+    orphaned_members: () => loadOrphanedMembers(db),
     canonical_board_id_for_path: (path) => canonicalBoardIdForPath(path),
     parse_review_checks: (value) => parseReviewChecks(value),
     read_workflow_rules: (scope) => readWorkflowRules(db, scope),

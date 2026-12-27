@@ -11,7 +11,7 @@
  * @covers RUSTSRV-01
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Case } from "../../tests/contract/cases";
@@ -61,6 +61,23 @@ test("the tree lists names in the order of `localeCompare`, as the Bun server so
   const listed = (JSON.parse(reply!.body.toString()) as Array<{ name: string }>).map((n) => n.name);
   rmSync(dir, { recursive: true });
   expect(listed).toEqual([...names].sort((a, b) => a.localeCompare(b)));
+});
+
+test("the file changed last is the one Bun names, past lockfiles and logs", async () => {
+  const dir = join(home, "projects/files/latest");
+  mkdirSync(join(dir, "src"), { recursive: true });
+  const age = ["old.md", "src/edited.ts", "bun.lock", "Cargo.lock", "server.log", "app.tsbuildinfo"];
+  for (const [minute, name] of age.entries()) {
+    writeFileSync(join(dir, name), name);
+    utimesSync(join(dir, name), 1_700_000_000 + minute * 60, 1_700_000_000 + minute * 60);
+  }
+  const ask = async (more: string) => JSON.parse((await driver.request("GET", `/api/files/flat?path=${encodeURIComponent(dir)}${more}`))!.body.toString());
+  const { files } = (await ask("")) as { files: string[] };
+  const { latest } = await ask("&latest=1");
+  rmSync(dir, { recursive: true });
+  expect(latest.path).toBe("src/edited.ts");
+  expect(files).toContain("bun.lock");
+  expect(latest.at).toBeCloseTo(1_700_000_060_000, 0);
 });
 
 describe("files and git, Rust against the record of Bun", () => {

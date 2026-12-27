@@ -3977,11 +3977,10 @@ dependencies = [
 name = "topics-server-app"
 version = "0.1.0"
 dependencies = [
- "async-trait",
  "axum",
  "getrandom 0.3.4",
  "indexmap",
- "regex",
+ "libc",
  "reqwest",
  "serde",
  "serde_json",
@@ -4744,6 +4743,7 @@ dependencies = [
  "tokio",
  "topics-server-core",
  "topics-server-files",
+ "topics-server-shared",
  "tungstenite 0.27.0",
  "url",
 ]
@@ -4765,6 +4765,7 @@ name = "topics-server-tasks-api"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "tokio",
  "topics-server-core",
 ]
 

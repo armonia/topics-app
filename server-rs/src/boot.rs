@@ -6,7 +6,8 @@
 //!    port, the old gateway token leaves ([`prepare_environment`], before any
 //!    thread exists);
 //! 2. signals: until the start is over, SIGTERM and SIGINT just exit;
-//! 3. the single-instance lock, before anything is opened or touched;
+//! 3. a checkout with migrations the binary does not embed is refused, then the
+//!    single-instance lock, before anything is opened or touched;
 //! 4. a primary switch left pending is applied, before the database opens;
 //! 5. the database: opened or created, migrated;
 //! 6. the port, then every service (`native/server-app`), the repairs that only
@@ -248,6 +249,7 @@ pub async fn run(mut config: Config) -> Result<(), Error> {
     let mut watchdog = ServiceWatchdog::from_env();
     let started = Arc::new(AtomicBool::new(false));
     let stop = watch_signals(started.clone())?;
+    solo::refuse_newer_checkout(&config.root)?;
     let home = dirs::topics_home().to_string_lossy().into_owned();
     take_lock(&home)?;
     apply_pending_primary_change(&config);

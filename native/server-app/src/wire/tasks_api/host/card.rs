@@ -11,15 +11,17 @@ use serde_json::{json, Value};
 use topics_server_agents_around::ports::{GitOutput, WorkRefRunner};
 use topics_server_agents_around::services::work_ref_gate;
 use topics_server_core::rusqlite::OptionalExtension;
+use topics_server_landing::conflict::without_redone_branches;
 use topics_server_landing::history::released_delivery::{released_delivery_safe, ListedWorktree, ReleasedDeliveryDeps};
 use topics_server_review::api::ci::{self, Capped, Gh};
 use topics_server_review::ports::ci::Priority;
 use topics_server_tasks::side::cards::worktree_of::{worktree_of_task, TaskWorktreeDeps};
 use topics_server_tasks_api::{Answer, PortError};
 use topics_server_worktrees::api::{branch_status_from_repo, commit_is_ancestor, list_repo_worktrees, BranchStatus, WorktreeManager};
+use crate::wire::landing::LandingDesk;
 
 use super::{block, board_path, git, not_wired, read, Env};
-use crate::wire::landing::LandingDesk;
+use crate::wire::tasks_api::identity::store::local_machine_id;
 
 #[derive(Clone)]
 struct Worktree {
@@ -105,7 +107,8 @@ fn is_plain_branch(name: &str) -> bool {
 
 /// `strayBranches` and its reason: commits only on another branch this
 /// worktree visited.
-fn stray(path: &str, delivered: &str, sent_back: &[String]) -> Option<String> {
+/// `redone`: drops the branches a redone base left behind.
+fn stray(path: &str, delivered: &str, redone: impl Fn(Vec<String>) -> Vec<String>) -> Option<String> {
     let ask = |args: &[&str]| git::ask(path, args);
     let log = ask(&["reflog", "show", "--format=%gs", "HEAD"]);
     if log.code != 0 {
@@ -121,12 +124,6 @@ fn stray(path: &str, delivered: &str, sent_back: &[String]) -> Option<String> {
         if branch == delivered || ask(&["rev-parse", "--verify", "--quiet", &full]).code != 0 {
             continue;
         }
-        // A base redone by the conflict step leaves its old branch behind: its tip is a delivery sent back.
-        let tip = ask(&["rev-parse", "--verify", "--quiet", &full]).stdout;
-        let tip = tip.trim();
-        if tip.len() >= 7 && sent_back.iter().any(|c| c.len() >= 7 && (c.starts_with(tip) || tip.starts_with(c.as_str()))) {
-            continue;
-        }
         let origin = "refs/remotes/origin/main";
         let base = if ask(&["rev-parse", "--verify", "--quiet", origin]).code == 0 { origin } else { "refs/heads/main" };
         let count = ask(&["rev-list", "--count", &full, "--not", &format!("refs/heads/{delivered}"), base]);
@@ -134,10 +131,12 @@ fn stray(path: &str, delivered: &str, sent_back: &[String]) -> Option<String> {
             return None;
         }
         match count.stdout.trim().parse::<u64>() {
-            Ok(ahead) if ahead > 0 => found.push(format!("{branch} ({ahead} commit)")),
+            Ok(ahead) if ahead > 0 => found.push((branch.to_string(), ahead)),
             _ => {}
         }
     }
+    let kept = redone(found.iter().map(|(branch, _)| branch.clone()).collect());
+    let found: Vec<String> = found.into_iter().filter(|(branch, _)| kept.contains(branch)).map(|(branch, ahead)| format!("{branch} ({ahead} commit)")).collect();
     (!found.is_empty()).then(|| {
         format!(
             "commits only on another local branch: {}. The board publishes and lands only your branch `{delivered}`, and nobody pushes the others, so that work would never leave this machine. bring those commits into your branch (git merge or cherry-pick), THEN set status='review'",
@@ -147,17 +146,24 @@ fn stray(path: &str, delivered: &str, sent_back: &[String]) -> Option<String> {
 }
 
 pub(super) fn stray_branches(env: &Env, task_id: &str, timeout: &Value) -> Value {
+    // A base redone after a conflict: the registry learns the branch it is on.
+    if let Some(desk) = env.app.services.find::<LandingDesk>() {
+        desk.delivery_ref(task_id);
+    }
     let Some(wt) = branch_worktree(env, task_id) else { return Value::Null };
     let Some(branch) = wt.branch.filter(|b| !b.is_empty()) else { return Value::Null };
-    let id = task_id.to_string();
-    // Unreadable = nothing left aside: every stray branch is reported.
-    let rows = env.app.ctx.db.read_blocking(|db| topics_server_core::step_owners::step_log(db, &id, "conflict_round")).unwrap_or_default();
-    let sent_back: Vec<String> = rows.into_iter().filter_map(|r| r.quote).collect();
-    bounded(timeout, move || json!(stray(&wt.path, &branch, &sent_back)))
+    let (env, task) = (Env { app: env.app.clone() }, task_id.to_string());
+    bounded(timeout, move || {
+        let path = wt.path.clone();
+        let tip = |branch: &str| commit_of(&path, &format!("refs/heads/{branch}"));
+        // What cannot be read stays stray work: it is said, not dropped.
+        let redone = |all: Vec<String>| read(&env, |db| without_redone_branches(db, &task, all.clone(), &tip)).unwrap_or(all);
+        json!(stray(&wt.path, &branch, redone))
+    })
 }
 
-struct WorkRef {
-    root: PathBuf,
+pub(in crate::wire) struct WorkRef {
+    pub(in crate::wire) root: PathBuf,
 }
 
 impl WorkRefRunner for WorkRef {
@@ -281,7 +287,9 @@ impl ReleasedDeliveryDeps for Released {
 /// `taskReleasedDeliverySafe`: a released card goes to review only when its
 /// delivery is on main and nothing uncommitted is left on it.
 pub(super) fn released_delivery(env: &Env, task_id: &str, project_id: &str, timeout: &Value) -> Value {
-    let Some(repo) = board_path(env, project_id) else { return json!(false) };
+    // A board with no repo has no main to read: the only yes there is a card
+    // whose branch attempts left nothing.
+    let Some(repo) = board_path(env, project_id) else { return json!(attempts_left_nothing(env, task_id)) };
     let row = read(env, |c| {
         c.query_row("SELECT delivery_commit, delivery_branch FROM tasks WHERE id = ?", [task_id], |r| {
             Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?))
@@ -297,6 +305,39 @@ pub(super) fn released_delivery(env: &Env, task_id: &str, project_id: &str, time
         let deps = Released { repo: PathBuf::from(&repo) };
         json!(released_delivery_safe(&deps, Some(&repo), commit.as_deref(), branch.as_deref()))
     })
+}
+
+/// `attemptsLeftNothing`: every attempt that had a worktree finished with a
+/// measured zero and its worktree is gone, and the card records no delivery of
+/// its own. An unmeasured attempt is unknown, not zero; a card of another
+/// machine has its round there.
+fn attempts_left_nothing(env: &Env, task_id: &str) -> bool {
+    let card = read(env, |c| {
+        c.query_row("SELECT delivery_commit, delivery_files_changed, machine_id FROM tasks WHERE id = ?", [task_id], |r| {
+            Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<i64>>(1)?, r.get::<_, Option<String>>(2)?))
+        })
+        .optional()
+    })
+    .flatten();
+    let Some((commit, files, machine)) = card else { return false };
+    if commit.is_some_and(|c| !c.is_empty()) || files.unwrap_or(0) > 0 {
+        return false;
+    }
+    if let Some(machine) = machine.filter(|m| !m.is_empty()) {
+        if !local_machine_id(env).is_ok_and(|local| local == machine) {
+            return false;
+        }
+    }
+    read(env, |c| {
+        c.query_row(
+            "SELECT COUNT(*), COUNT(*) FILTER (WHERE files_changed IS 0 AND IFNULL(commit_sha, '') = ''
+                AND NOT EXISTS (SELECT 1 FROM worktrees w WHERE w.id = a.worktree_id))
+             FROM task_attempts a WHERE task_id = ? AND worktree_id IS NOT NULL",
+            [task_id],
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
+        )
+    })
+    .is_some_and(|(all, empty)| all > 0 && all == empty)
 }
 
 pub(super) struct DeliveryRef {
@@ -340,7 +381,7 @@ impl Priority for Low {
     }
 }
 
-pub(super) fn spawner() -> Arc<Capped> {
+pub(in crate::wire::tasks_api) fn spawner() -> Arc<Capped> {
     Arc::new(Capped { priority: Arc::new(Low) })
 }
 

@@ -10,6 +10,8 @@ description = "The task and board routes of the Topics server (voice tasks-route
 # Database reads and the number and time formats of JavaScript.
 topics-server-core = { path = "../server-core" }
 serde_json = { version = "1", features = ["preserve_order"] }
+# The runtime of a request is handed to the delivery job it starts.
+tokio = { version = "1", features = ["rt"] }
 
 [profile.release]
 opt-level = 3

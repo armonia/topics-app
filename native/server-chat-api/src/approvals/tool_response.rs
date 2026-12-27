@@ -6,11 +6,11 @@ use serde_json::{json, Value};
 
 use super::jsval::{self, set, truthy};
 use super::Answer;
+use super::job_switch::{switch_named_jobs, Switched};
 use crate::ports::{AnswerBinding, RequestInfo, ToolResponsePorts};
-use topics_server_shared::shared::chat_job_enable::{clean_enable_job_ids, jobs_in_answer, switch_note};
 
 /// How far back an answer looks for its question when the short window misses it.
-const QUESTION_LOOKBACK_ROWS: u32 = 400;
+pub(super) const QUESTION_LOOKBACK_ROWS: u32 = 400;
 
 pub fn approvable_cards<P: ToolResponsePorts>(ports: &P, session_key: Option<&str>, ids: Option<&str>) -> Answer {
     let session_key = session_key.unwrap_or("");
@@ -96,34 +96,14 @@ async fn approve_named_cards<P: ToolResponsePorts>(
     outcomes
 }
 
-fn with_switches(mut body: Value, switches: Vec<Value>) -> Value {
-    if !switches.is_empty() {
-        set(&mut body, "jobSwitches", Some(switches.into()));
-    }
-    body
-}
-
-fn with_approvals(mut body: Value, approvals: Vec<Value>) -> Answer {
+fn with_outcomes(mut body: Value, approvals: Vec<Value>, jobs: Vec<Value>) -> Answer {
     if !approvals.is_empty() {
         set(&mut body, "cardApprovals", Some(approvals.into()));
     }
+    if !jobs.is_empty() {
+        set(&mut body, "jobSwitches", Some(jobs.into()));
+    }
     Answer::ok(body)
-}
-
-/// The jobs a question card shows, before anything is clicked.
-pub fn askable_jobs<P: ToolResponsePorts>(ports: &P, session_key: Option<&str>, tool_call_id: Option<&str>, ids: Option<&str>) -> Answer {
-    let (Some(sk), Some(tool)) = (session_key.filter(|s| !s.is_empty()), tool_call_id.filter(|s| !s.is_empty())) else {
-        return Answer::error(400, "sessionKey and toolCallId required");
-    };
-    let ids = clean_enable_job_ids(&ids.unwrap_or("").split(',').collect::<Vec<_>>().into());
-    let rows = ports.recent_active_rows(sk, Some(QUESTION_LOOKBACK_ROWS)).unwrap_or_default();
-    let asked_at = ports.stored_tool_call(&rows, tool).and_then(|c| started_at(&c));
-    let jobs = ports.look_jobs(&ids, asked_at).unwrap_or_else(|| ids.iter().map(|id| json!({ "jobId": id, "verdict": "not_found" })).collect());
-    Answer::ok(json!({ "jobs": jobs }))
-}
-
-fn started_at(call: &Value) -> Option<i64> {
-    call["startedAt"].as_i64().or_else(|| call["startedAt"].as_f64().map(|t| t as i64))
 }
 
 /// Resume a paused question or elicitation. `body` is the parsed JSON, `Null` when unreadable.
@@ -221,28 +201,14 @@ pub async fn tool_response<P: ToolResponsePorts>(ports: Arc<P>, request: &Reques
         if route == "not-current" {
             return Answer::status(409, json!({ "error": p.ask_not_current_line(), "code": "ask_not_current" }));
         }
-        // Switching a scheduled job on is the person's: an agent's click is refused.
         let picked = answers_or_empty();
-        let switches = asked.as_ref().map(|a| jobs_in_answer(&a["args"], &picked)).unwrap_or_default();
-        let own = !switches.is_empty() && p.is_person_for_own_setting(request);
-        if !switches.is_empty() && !own && p.is_person_by_interface(request) {
-            return Answer::status(403, p.person_only_body("switching scheduled jobs on"));
-        }
-        let mut answers = picked.clone();
-        let mut job_switches = Vec::new();
-        if own {
-            let author = p.signer_author(request);
-            let asked_at = asked.as_ref().and_then(started_at);
-            for (question, ids) in &switches {
-                let outcomes = p.switch_jobs(ids, asked_at, &author);
-                let said = picked[question.as_str()].as_str().unwrap_or_default();
-                answers[question.as_str()] = format!("{said}\n{}", switch_note(&outcomes)).into();
-                job_switches.extend(outcomes);
-            }
-        }
+        let Switched { answers, outcomes } = match switch_named_jobs(p, request, asked.as_ref(), &picked) {
+            Ok(switched) => switched,
+            Err(refusal) => return refusal,
+        };
         let at = submitted_at();
         let mut normalised = normalised_questions(&at);
-        normalised["answers"] = answers.clone();
+        set(&mut normalised, "answers", Some(answers.clone()));
         let topic = p.topic_by_session_key(sk);
         let late = Late {
             sk: sk.to_string(),
@@ -254,8 +220,8 @@ pub async fn tool_response<P: ToolResponsePorts>(ports: Arc<P>, request: &Reques
         };
         if route == "message" {
             deliver_as_message(p, &late, answers.clone());
-            let approvals = approve_named_cards(p, request, sk, topic.as_ref(), asked.as_ref(), &answers).await;
-            return with_approvals(with_switches(json!({ "ok": true, "submittedAt": at, "deliveredAs": "message" }), job_switches), approvals);
+            let approvals = approve_named_cards(p, request, sk, topic.as_ref(), asked.as_ref(), &picked).await;
+            return with_outcomes(json!({ "ok": true, "submittedAt": at, "deliveredAs": "message" }), approvals, outcomes);
         }
         let unclaimed = Arc::clone(&ports);
         let binding = AnswerBinding {
@@ -271,8 +237,8 @@ pub async fn tool_response<P: ToolResponsePorts>(ports: Arc<P>, request: &Reques
         set(&mut update, "status", Some("running".into()));
         set(&mut update, "userResponse", Some(normalised));
         p.broadcast(update);
-        let approvals = approve_named_cards(p, request, sk, topic.as_ref(), asked.as_ref(), &answers).await;
-        return with_approvals(with_switches(json!({ "ok": true, "submittedAt": at }), job_switches), approvals);
+        let approvals = approve_named_cards(p, request, sk, topic.as_ref(), asked.as_ref(), &picked).await;
+        return with_outcomes(json!({ "ok": true, "submittedAt": at }), approvals, outcomes);
     }
 
     // A plan approval: the turn is over, only the answer is recorded.

@@ -104,3 +104,11 @@ fn the_prompt_compiles_every_pattern_and_the_verdict_needs_the_nonce() {
     assert_eq!(words["touches"], "people");
     assert_eq!(words["proof"], "commit 9ccd9091a2 su main");
 }
+
+#[test]
+fn a_reviewer_is_not_started_on_a_red_or_running_pull_request() {
+    let (outcome, trace) = pass(card(json!({})), script(json!({ "prCi": { "red": "e2e" } })));
+    assert_eq!((outcome.as_str(), said(&trace, "inspect"), said(&trace, "sense")), ("bounced", 0, 0));
+    let (outcome, trace) = pass(card(json!({})), script(json!({ "prCi": { "held": "running" } })));
+    assert_eq!((outcome.as_str(), said(&trace, "inspect"), said(&trace, "sense")), ("held", 0, 0));
+}

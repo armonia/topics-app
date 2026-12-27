@@ -427,3 +427,55 @@ fn parity_of_node_deliveries() {
 fn parity_of_checkouts_text_and_database() {
     parity("throwaway checkouts|a checkout and the branches|text rules|the board's database");
 }
+
+/// A branch whose content a squash put on main, which main then edited again.
+fn squashed(w: &World, branch: &str) -> MergedPull {
+    let head = w.branch(branch);
+    sh(&w.work, &["merge", "--squash", "-q", branch]);
+    sh(&w.work, &["commit", "-qm", "squash"]);
+    let merge = sh(&w.work, &["rev-parse", "HEAD"]);
+    fs::write(w.work.join(branch.replace('/', "_")), "edited later").expect("write");
+    sh(&w.work, &["commit", "-qam", "later"]);
+    sh(&w.work, &["push", "-q", "origin", "main"]);
+    MergedPull { number: 7, merge_commit: Some(merge), head_ref_oid: Some(head), into_default: true }
+}
+
+/// GitHub with these merged pull requests, whatever the branch.
+struct Merged(Vec<MergedPull>);
+
+impl MergedPullPorts for Merged {
+    fn merged_pulls_of(&self, _: &Path, _: &str) -> Result<Vec<MergedPull>, String> {
+        Ok(self.0.clone())
+    }
+    fn merged_pulls(&self, _: &Path) -> Result<MergedPullsByBranch, String> {
+        Ok(MergedPullsByBranch::new())
+    }
+    fn fetch_origin(&self, _: &Path) {}
+}
+
+#[test]
+fn a_branch_its_merged_pull_request_holds_is_not_called_unmerged() {
+    let w = world();
+    let pull = squashed(&w, "topics/done");
+    assert_eq!(branch_status_from_repo(&w.work, Some("topics/done"), "main"), BranchStatus::Unmerged);
+    let reader = MergedBranchReader::default();
+    let asked = |pulls: Vec<MergedPull>| reader.status(&Merged(pulls), &w.work, Some("topics/done"));
+    assert_eq!(asked(vec![pull.clone()]), BranchStatus::Merged);
+    assert_eq!(asked(Vec::new()), BranchStatus::Unmerged);
+    // A file the squash did not put on main keeps the branch, and is named.
+    sh(&w.work, &["checkout", "-q", "topics/done"]);
+    commit(&w.work, "after.txt");
+    sh(&w.work, &["checkout", "-q", "main"]);
+    assert_eq!(asked(vec![pull]), BranchStatus::Unmerged);
+    assert!(reader.note(&w.work, Some("topics/done")).is_some_and(|n| n.contains("#7") && n.contains("`after.txt`")));
+}
+
+#[test]
+fn the_merged_pull_requests_are_listed_once_and_a_fork_is_not_ours() {
+    let index = MergedPrIndex::default();
+    let row = |n: u32, repo: &str| format!("{n}\t2026-12-0{n}\t2026-12-01\tm{n}\ttopics/x\th{n}\t{repo}\tmain\tmain\n");
+    let out = row(2, "o/r") + &row(1, "o/r") + &row(3, "fork/r");
+    let got = index.read("o/r", &|_| GitResult { code: 0, stdout: out.clone(), stderr: String::new() }).expect("rows");
+    assert_eq!(got["topics/x"].iter().map(|p| p.number).collect::<Vec<_>>(), [2, 1]);
+    assert!(index.read("o/r", &|_| GitResult { code: 1, stdout: String::new(), stderr: "rate limited".into() }).is_err());
+}
