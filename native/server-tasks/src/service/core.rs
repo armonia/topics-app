@@ -471,15 +471,18 @@ pub(crate) fn is_parent_alive(parent: &Row) -> bool {
 
 /// `archiveSubtree`: the card and its descendants; a queued chip is cleared.
 pub(crate) fn archive_subtree(svc: &TaskService, task_id: &str, ts: &str) -> Result<()> {
-    run(
+    let archived = rows(
         svc.db,
         "WITH RECURSIVE subtree(id) AS (SELECT id FROM tasks WHERE id = ? UNION ALL \
          SELECT t.id FROM tasks t JOIN subtree s ON t.parent_task_id = s.id) \
          UPDATE tasks SET archived = 1, updated_at = ?, \
          dispatch_state = CASE WHEN dispatch_state = 'queued' THEN NULL ELSE dispatch_state END \
-         WHERE id IN (SELECT id FROM subtree)",
+         WHERE id IN (SELECT id FROM subtree) RETURNING id",
         &[&task_id, &ts],
     )?;
+    for id in archived.iter().filter_map(|row| text(row, "id")) {
+        svc.ports.card_closed(&id);
+    }
     Ok(())
 }
 

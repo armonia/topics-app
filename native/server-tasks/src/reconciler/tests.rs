@@ -527,7 +527,7 @@ fn a_reviewer_starts_only_on_a_green_pull_request() {
         Decision::Act { step, .. } => Some(*step),
         _ => None,
     };
-    assert_eq!(step(&decided(Some(ReviewCi::Go { conflict: false }))), Some(Step::Review));
+    assert_eq!(step(&decided(Some(ReviewCi::Go { conflict: false, unit_ran: false }))), Some(Step::Review));
     assert_eq!(step(&decided(Some(ReviewCi::Red { name: "e2e".into() }))), Some(Step::Bounce));
     assert!(matches!(decided(Some(ReviewCi::Waiting { why: "running".into() })), Decision::Wait { .. }));
     assert_eq!(step(&decided(Some(ReviewCi::Expired { why: "stuck".into() }))), None);
