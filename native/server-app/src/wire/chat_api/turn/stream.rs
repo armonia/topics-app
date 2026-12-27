@@ -19,6 +19,8 @@ use topics_server_chat_around::{control_tools, goals};
 use topics_server_chat_around::live_tool_tail::cap_live_tool_tail;
 use topics_server_chat_around::reattach_merge::{self, MergePhase, ReattachProduced, RowSnapshot};
 use topics_server_chat_around::{crashed_turn_notice, final_text_tail, soft_timer_suspension, tool_call_times, tool_finalize_status, user_row_marks};
+use topics_server_claude_code::provider::usage_limit::parse_claude_usage_limit;
+use topics_server_claude_code::turn::background_shell::classify_shell_tool_result;
 use topics_server_core::js::{iso_time, stringify};
 use topics_server_core::rusqlite::types::ValueRef;
 use topics_server_core::rusqlite::{self, OptionalExtension};
@@ -26,6 +28,7 @@ use topics_server_db::activity_log;
 use topics_server_db::compaction_markers::{backfill_post_tokens, insert_compaction_marker_if_new, NewMarker};
 use topics_server_db::session_context::{record_session_context, Measure};
 use topics_server_db::SystemEnv;
+use topics_server_fleet::api::commands::{Commands, NewShell};
 use topics_server_metering::money::api::TurnUsage;
 use topics_server_metering::money::pricing;
 use topics_server_prompt::{EndStreamOpts, Message};
@@ -37,7 +40,9 @@ use topics_server_shared::services::lifecycle_hooks::LifecycleHooks;
 use super::{around, background};
 use super::ports::{lock, skipped, Ports, Writer};
 use crate::wire::chat::TurnEnds;
+use crate::wire::fleet::processes;
 use crate::wire::metering::money::message_quota_pct;
+use crate::wire::providers::plan_limits;
 
 /// How a row's compressed columns are read.
 pub(crate) struct Columns;
@@ -57,6 +62,28 @@ struct Stops;
 impl AbortCauses for Stops {
     fn machine_stop_tool_error(&self, cause: &str) -> Option<String> {
         abort_cause::machine_stop_tool_error(cause).map(str::to_string)
+    }
+}
+
+impl Ports {
+    /// The registry of processes; a shell it does not hear of is a missing row, not a failed turn.
+    fn commands(&self) -> Option<Arc<Commands>> {
+        let commands = self.app.services.find::<Commands>();
+        if commands.is_none() {
+            skipped("server-fleet::Commands (background shells)");
+        }
+        commands
+    }
+}
+
+pub(super) fn abort_reason(cause: &str) -> AbortReason {
+    match cause {
+        "watchdog" => AbortReason::Watchdog,
+        "wall-clock" => AbortReason::WallClock,
+        "stall" => AbortReason::Stall,
+        "server-shutdown" => AbortReason::ServerShutdown,
+        "superseded" => AbortReason::Superseded,
+        _ => AbortReason::User,
     }
 }
 
@@ -575,18 +602,39 @@ impl StreamPorts for Ports {
         });
     }
 
-    fn classify_shell(&self, _detail: Option<&Value>, _result: &str, _is_error: bool) -> Option<Value> {
-        None
+    fn classify_shell(&self, detail: Option<&Value>, result: &str, is_error: bool) -> Option<Value> {
+        serde_json::to_value(classify_shell_tool_result(detail, Some(result), is_error)?).ok()
     }
 
-    fn register_shell(&self, _shell: Value) {}
+    fn register_shell(&self, shell: Value) {
+        let Some(commands) = self.commands() else { return };
+        let text = |name: &str| shell[name].as_str().map(str::to_string);
+        let id = commands.register_background_shell(NewShell {
+            session_key: text("sessionKey").unwrap_or_default(),
+            topic_id: text("topicId"),
+            shell_id: text("shellId").unwrap_or_default(),
+            command: text("command").unwrap_or_default(),
+            cwd: text("cwd").unwrap_or_default(),
+            owner_pid: shell["ownerPid"].as_u64().and_then(|p| u32::try_from(p).ok()),
+            output_path: text("outputPath"),
+        });
+        // Its process is there now: looked up at once, not at the detector's next pass.
+        processes::resolve_shell(commands, id);
+    }
 
-    fn note_shell_output(&self, _session_key: &str, _shell_id: &str, _output: Value) {}
+    fn note_shell_output(&self, session_key: &str, shell_id: &str, output: Value) {
+        let Some(commands) = self.commands() else { return };
+        let exit_code = output["exitCode"].as_f64().map(|code| code as i64);
+        commands.note_background_shell_output(session_key, shell_id, output["output"].as_str(), output["status"].as_str(), exit_code);
+    }
 
-    fn close_shell(&self, _session_key: &str, _shell_id: &str) {}
+    fn close_shell(&self, session_key: &str, shell_id: &str) {
+        let Some(commands) = self.commands() else { return };
+        commands.close_background_shell(session_key, shell_id, "killed", None);
+    }
 
-    fn session_cli_pid(&self, _session_key: &str) -> Option<i64> {
-        None
+    fn session_cli_pid(&self, session_key: &str) -> Option<i64> {
+        topics_server_providers::core::procs::session_cli_pid(session_key).map(i64::from)
     }
 
     fn provider_has_capability(&self, capability: &str) -> bool {
@@ -594,12 +642,18 @@ impl StreamPorts for Ports {
         wanted.is_some_and(|c| self.provider().is_some_and(|p| p.capabilities().contains(&c)))
     }
 
-    fn provider_process_alive(&self) -> bool {
-        false
+    fn provider_process_alive(&self, session_key: &str) -> bool {
+        self.provider().is_some_and(|p| p.is_turn_process_alive(session_key) == Some(true))
     }
 
-    fn provider_resync(&self, _session_key: &str) {
-        skipped("server-providers::resync");
+    fn provider_resync(&self, session_key: &str) {
+        let Some(provider) = self.provider() else { return };
+        let key = session_key.to_string();
+        tokio::spawn(async move {
+            if provider.resync_stream(&key).await {
+                eprintln!("[StreamWS] Resync issued for {key}: recovering the stream if it was detached");
+            }
+        });
     }
 
     fn provider_unregister_handler(&self, session_key: &str) {
@@ -614,14 +668,7 @@ impl StreamPorts for Ports {
 
     fn provider_abort(&self, session_key: &str, reason: &str) {
         let Some(provider) = self.provider() else { return };
-        let reason = match reason {
-            "watchdog" => AbortReason::Watchdog,
-            "wall-clock" => AbortReason::WallClock,
-            "stall" => AbortReason::Stall,
-            "server-shutdown" => AbortReason::ServerShutdown,
-            "superseded" => AbortReason::Superseded,
-            _ => AbortReason::User,
-        };
+        let reason = abort_reason(reason);
         let key = session_key.to_string();
         tokio::spawn(async move {
             if let Err(error) = provider.abort(&key, None, reason).await {
@@ -677,12 +724,12 @@ impl StreamPorts for Ports {
         }
     }
 
-    fn parse_codex_usage_limit(&self, _error: &str) -> Option<Value> {
-        None
+    fn parse_codex_usage_limit(&self, error: &str) -> Option<Value> {
+        serde_json::to_value(plan_limits::codex_limit(&self.app, error)?).ok()
     }
 
-    fn parse_claude_usage_limit(&self, _error: &str) -> Option<Value> {
-        None
+    fn parse_claude_usage_limit(&self, error: &str) -> Option<Value> {
+        serde_json::to_value(parse_claude_usage_limit(error, self.now())?).ok()
     }
 
     fn set_provider_hold(&self, hold: Value) {
@@ -696,7 +743,9 @@ impl StreamPorts for Ports {
         holds.set_provider_hold(request, holds.now());
     }
 
-    fn remember_codex_hold_login(&self) {}
+    fn remember_codex_hold_login(&self) {
+        plan_limits::remember_codex_login();
+    }
 
     fn hold_label(&self, until_ms: &Value) -> String {
         until_ms.as_i64().map(iso_time).unwrap_or_default()
@@ -718,8 +767,8 @@ impl StreamPorts for Ports {
         serde_json::to_value(holds.hold_for_billing_failure(provider, holds.now())).unwrap_or(Value::Null)
     }
 
-    fn apply_usage_fallback(&self, _error: &str, _current: &str, _topic: &Value) -> Option<(String, Value)> {
-        None
+    fn apply_usage_fallback(&self, error: &str, current: &str, topic: &Value) -> Option<(String, Value)> {
+        plan_limits::fallback(&self.app, error, current, topic)
     }
 
     fn fallback_notice(&self, from: &str, to: &str) -> String {

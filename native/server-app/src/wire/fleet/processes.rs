@@ -46,6 +46,12 @@ pub fn install(app: &Arc<App>) {
     machine_readout::install(app);
 }
 
+/// `resolveShellNow`: the process of a shell the CLI just announced, on a fresh table.
+pub(crate) fn resolve_shell(commands: Arc<Commands>, id: String) {
+    let handle = tokio::runtime::Handle::current();
+    handle.clone().spawn_blocking(move || commands.resolve_shell(&id, &host::Probes { handle }));
+}
+
 pub fn router(app: &Arc<App>) -> Router<Ctx> {
     let fleet = app.services.get::<Installed>().0.clone();
     // A connection of its own for the start of a command: the host reads the
