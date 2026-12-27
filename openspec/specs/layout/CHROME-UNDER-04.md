@@ -1,0 +1,20 @@
+### Requirement: CHROME-UNDER-04 — I comandi di una pane stanno sulla barra, non in una riga sotto
+
+Board, file, differenze, modifiche, log e file del computer NON SHALL avere una riga ferma
+di comandi sotto la barra: i loro comandi SHALL stare sulla barra che porta il loro nome,
+senza ripeterlo (`PaneCommands`). Dove non ci stanno SHALL raccogliersi in un pulsante che
+li apre tutti; la barra NON SHALL scorrere di lato né far uscire un comando dal bordo.
+
+Un'intestazione che serve mentre si scorre (di una colonna della board, della tabella)
+SHALL restare ferma sotto la barra, sopra ciò che passa. Trascinare una card in cima a una
+colonna scorsa SHALL riportare su la colonna.
+
+#### Scenario: la board larga
+- **GIVEN** la board a 1440 px, a colonne, a tabella o per progetto
+- **THEN** ricerca, viste e «Nuova» sono sulla barra, e a riposo niente è nascosto
+- **WHEN** le card scorrono
+- **THEN** passano dietro l'intestazione della colonna e dietro la barra
+
+#### Scenario: poco posto
+- **GIVEN** la board a 834 e a 390 px
+- **THEN** un pulsante apre tutti i comandi, e niente esce dal bordo

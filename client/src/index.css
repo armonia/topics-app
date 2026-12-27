@@ -4461,6 +4461,11 @@ html.native-frost:not(.dark) .chrome-glass {
    * behind the bar. A panel beside them stays still, below the bar. */
   .under-chrome-pad { padding-top: calc(var(--chat-gutter, 0px) + 0.75rem); }
   .under-chrome-pad::before { display: none !important; }
+  /* A list with a head that sticks: the room is a block, not padding. The
+   * padding of a scroller moves the point where a head sticks, and the bar
+   * would be counted twice. 0.5rem of it is the list's own gap. */
+  .under-chrome-scroll.under-chrome-pad { padding-top: 0; }
+  .under-chrome-scroll.under-chrome-pad::before { display: block !important; height: calc(var(--chat-gutter, 0px) + 0.25rem); }
   .under-chrome-column { --head-h: 2.25rem; --headed-gutter: calc(var(--chat-gutter, 0px) + 0.75rem + 1px + var(--head-h)); }
   .under-chrome-column > .under-chrome-column-head {
     position: relative;

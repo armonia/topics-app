@@ -11,6 +11,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
 import { createTerminalSession, createTopic, deleteTerminalSession, deleteTopic, resetPaneStore, seedPaneStore, seedProjectInnerPanes, seedProjectPane } from "./helpers/api-fixtures";
+import { sweepChromeLabels, setTheme, readLabel, BACKDROP_SPREAD_FLOOR } from "./helpers/chrome-contrast";
+import { AA_TESTO } from "./helpers/contrast";
 import { behindTheBar } from "./helpers/behind-bar";
 import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
@@ -138,6 +140,25 @@ for (const [name, scene] of Object.entries(SCENES)) {
   });
 }
 
+test("CHROME-UNDER-04: the head of the table stands right below the bar, at rest over no row and scrolled over the ones that pass", async ({ page, request }) => {
+  test.info().annotations.push({ type: "spec", description: "CHROME-UNDER-04" });
+  await open(page, request, SCENES["board, table"]!);
+  const read = () => page.evaluate(() => {
+    const foot = document.querySelector(".pane-chrome-bar")!.getBoundingClientRect().bottom;
+    const head = document.querySelector('[data-testid="board-table"] [data-line-at-bar]')!.getBoundingClientRect();
+    const row = document.querySelector('[data-testid="board-table-row"]')!.getBoundingClientRect();
+    return { gap: head.top - foot, first: row.top - head.bottom };
+  });
+  await behindTheBar(page, 0);
+  const rest = await read();
+  expect(rest.gap, "at rest a breath below the bar").toBeLessThanOrEqual(16);
+  expect(rest.first, "and over no row").toBeGreaterThanOrEqual(-1.5);
+  await behindTheBar(page, 200);
+  const moved = await read();
+  expect(Math.abs(moved.gap), "scrolled it stops at the bar").toBeLessThan(2);
+  expect(moved.first, "the rows passed behind it").toBeLessThan(-100);
+});
+
 test("CHROME-UNDER-04: no room on the bar, one button opens everything and nothing goes past the edge", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "CHROME-UNDER-04" });
   for (const width of [834, 390]) {
@@ -262,3 +283,39 @@ test("CHROME-UNDER-05: a terminal's history goes on behind the bar, its grid sta
     await deleteTerminalSession(request, session.id);
   }
 });
+
+/** The words of the page's commands: every leaf with text on the bar, the title aside. */
+const COMMAND_WORDS = '[data-testid="title-page-commands"] :is(span, button, a):not(:has(*))';
+for (const dark of [true, false]) {
+  test(`CHROME-UNDER-02-${dark ? "dark" : "light"}: the words of the bar stay readable over what passes behind them`, async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "CHROME-UNDER-02" });
+    test.setTimeout(300_000);
+    const session = await createTerminalSession(request, { cwd: dir, name: "Prova" });
+    const shell: Scene = { pane: () => ({ id: `terminal:${session.id}`, type: "terminal" }), ready: ".xterm-rows > div", command: "" };
+    try {
+      for (const [name, scene] of Object.entries({ table: SCENES["board, table"]!, file: SCENES.file!, log: SCENES.log!, terminal: shell })) {
+        await open(page, request, scene);
+        if (name === "terminal") {
+          await page.locator(".xterm-helper-textarea").first().focus();
+          await page.keyboard.type("for i in $(seq 1 200); do echo \"riga $i del registro delle consegne di oggi\"; done");
+          await page.keyboard.press("Enter");
+          await expect(page.locator(".xterm-rows")).toContainText("riga 200 ", { timeout: 20_000 });
+        } else await expect.poll(async () => (await behindTheBar(page, 300)).scrolled, { timeout: 20_000 }).toBeGreaterThan(100);
+        await setTheme(page, dark);
+        const sweep = await sweepChromeLabels(page, {
+          bar: page.locator(".pane-chrome-bar").first(), body: page.locator('[data-pane-shell][data-pane-visible="1"]').last(), dark,
+          offsets: 8, wheelStep: name === "terminal" ? 45 : -45, labels: '.pane-chrome-bar [data-testid="pane-tab-label"]:visible',
+        });
+        const words: string[] = [];
+        for (const word of await page.locator(COMMAND_WORDS).all()) {
+          const box = await word.boundingBox();
+          if (!box || box.width < 8 || !(await word.textContent())?.trim()) continue;
+          words.push(`${(await word.textContent())!.trim().slice(0, 14)} ${(await readLabel(page, word, box)).ratio.toFixed(2)}`);
+        }
+        console.log(`[BAR ${name} ${dark ? "dark" : "light"}] title ${sweep.worst!.ratio.toFixed(2)}:1, spread ${Math.max(sweep.spread, sweep.spreadBarra).toFixed(4)}; ${words.join(" | ")}`);
+        expect(Math.max(sweep.spread, sweep.spreadBarra), `${name}: something moves behind the bar`).toBeGreaterThan(BACKDROP_SPREAD_FLOOR);
+        expect(sweep.worst!.ratio, `${name}: the title keeps AA`).toBeGreaterThanOrEqual(AA_TESTO);
+      }
+    } finally { await deleteTerminalSession(request, session.id); }
+  });
+}

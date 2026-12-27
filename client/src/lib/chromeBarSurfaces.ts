@@ -100,7 +100,8 @@ export interface ChromeBarSurface {
    * How the e2e sweep opens this surface: a pane-store seed id
    * (`terminal:<id>`, `browser:<id>`, `__dashboard__`, ...) or `runtime` when the
    * spec has to create the pane itself (a chat topic). `null` means the family
-   * is not measurable from the web shell, and then `contrast` has to say so.
+   * is not measurable from the web shell (`unmeasurable` says why), or needs
+   * content of its own to scroll and is measured by the spec in `measuredBy`.
    *
    * A `terminal:` id is the SESSION NAME, not a session that exists: the spec
    * opens a live one under that name and seeds the id the server mints for it.
@@ -140,16 +141,16 @@ export const CHROME_BAR_SURFACES: readonly ChromeBarSurface[] = [
     id: 'terminal',
     paneTypes: ['terminal'],
     cellBg: '',
-    scrollsUnderChrome: false,
-    why: 'xterm is a grid of rows measured on its container: there is no scrolled content to add a gutter to, so every row that ends under the bar is a row lost, and the first one is the line being typed.',
-    probe: 'terminal:inventory-probe',
+    scrollsUnderChrome: true,
+    why: 'Its grid stays whole below the bar: same rows, cursor and last line on screen, a full-screen program never covered. What goes behind is the history: a strip draws there the rows right above the first one, and is empty in a new shell and under a full-screen program (`terminalHistoryRows.ts`, CHROME-UNDER-05).',
+    probe: null,
     contrast: {
-      dark: 8.89,
-      light: 11.76,
-      spreadDark: 0,
-      spreadLight: 0,
-      measuredOn: '2026-12-26',
-      measuredBy: 'tests/e2e/chrome-bar-surface-inventory.spec.ts',
+      dark: 0,
+      light: 0,
+      spreadDark: 1,
+      spreadLight: 1,
+      measuredOn: '2026-12-27',
+      measuredBy: 'tests/e2e/bar-everywhere.spec.ts',
     },
   },
   {
@@ -172,19 +173,24 @@ export const CHROME_BAR_SURFACES: readonly ChromeBarSurface[] = [
     id: 'boards',
     paneTypes: ['kanban', 'board'],
     cellBg: 'pane-frost',
-    scrollsUnderChrome: false,
-    why: 'A board opens on its toolbar, which does not scroll, and below it scrolls its columns one by one, each under a header of its own.',
+    scrollsUnderChrome: true,
+    why: 'Its commands are on the title bar, or behind one button there. Columns, table and lists by project start at the top of the pane; a head that stays (of a column, of the table) stands below the bar and the cards go behind it and on behind the bar.',
     probe: null,
-    contrast: null,
-    unmeasurable:
-      'A board needs a seeded project and its cards to render a column; the sweep would measure the fixture, not the surface. Left declared and unmeasured on purpose rather than measured on an empty state.',
+    contrast: {
+      dark: 0,
+      light: 0,
+      spreadDark: 1,
+      spreadLight: 1,
+      measuredOn: '2026-12-27',
+      measuredBy: 'tests/e2e/bar-everywhere.spec.ts',
+    },
   },
   {
     id: 'own-chrome',
     paneTypes: ['project'],
     cellBg: '',
     scrollsUnderChrome: false,
-    why: 'The project pane paints its own chrome and frosts itself, so the cell stays fully transparent and there is no cell backdrop for anything to pass over.',
+    why: 'A project is a frame around panes: each of its tabs follows the row of its own family, and the only bar over them is the one of the window. The frame has no content of its own to scroll.',
     probe: null,
     contrast: null,
     unmeasurable:
@@ -222,16 +228,16 @@ export const CHROME_BAR_SURFACES: readonly ChromeBarSurface[] = [
       'home-file',
     ],
     cellBg: 'bg-surface',
-    scrollsUnderChrome: false,
-    why: 'The first thing in the pane is a row of commands that does not scroll (path and buttons of a file, commit box, log head, search of the files): it stands below the bar and what scrolls ends under IT, so nothing ever reaches the bar.',
-    probe: '__home-files__',
+    scrollsUnderChrome: true,
+    why: 'Path and buttons of a file, the state of a log, the commands of the changes and the search of the files are on the title bar; text and lists start at the top of the pane and give its room back. A notice, the find field and the commit box stand still below the bar.',
+    probe: null,
     contrast: {
-      dark: 8.89,
-      light: 11.76,
-      spreadDark: 0,
-      spreadLight: 0,
-      measuredOn: '2026-12-26',
-      measuredBy: 'tests/e2e/chrome-bar-surface-inventory.spec.ts',
+      dark: 0,
+      light: 0,
+      spreadDark: 1,
+      spreadLight: 1,
+      measuredOn: '2026-12-27',
+      measuredBy: 'tests/e2e/bar-everywhere.spec.ts',
     },
   },
 ];
