@@ -25,7 +25,7 @@ const FIRST_READ_MS = 2_000;
  * never get any, and this hook sits in the entry chunk.
  */
 const loadHosts = async () => {
-  const [{ createBackgroundPaneHosts, pageText }, { executeNativeBrowserOp }, { createPaneDomHost }] = await Promise.all([
+  const [{ createBackgroundPaneHosts, pageText }, { executeOnFrontWindow }, { createPaneDomHost }] = await Promise.all([
     import('../lib/shell/backgroundPaneHost'),
     import('../lib/shell/tauriBrowserOps'),
     import('../lib/shell/paneDomHost'),
@@ -81,7 +81,7 @@ const loadHosts = async () => {
     },
     runOp: async (contextId, tool, args, pageUrl) => {
       touchOffScreenPage(contextId);
-      const outcome = await executeNativeBrowserOp(contextId, tool, args, tauriInvoke, pageUrl);
+      const outcome = await executeOnFrontWindow(contextId, tool, args, tauriInvoke, pageUrl);
       void readers.get(contextId)?.();
       return outcome;
     },
