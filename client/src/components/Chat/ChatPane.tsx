@@ -43,7 +43,8 @@ import { useComposerPicks } from './useComposerPicks';
 import { useChatPlanAndGoal } from './useChatPlanAndGoal';
 import { useCommandAnswerEffects, useSlashCommandHandler } from './chatSlashCommands';
 import { ChatWorkRow, ChatWorkSurface, WaitRows } from './ChatWork';
-import { GoalBar } from './GoalBar';
+import { GoalHead } from './GoalHead';
+import { useGoalBarPrefs } from './goalBarPrefs';
 import { PlanSteps } from './PlanSteps';
 import { useChatWork } from './useChatWork';
 import { QuestionsDeck } from './QuestionsDeck';
@@ -1131,24 +1132,26 @@ function ChatPaneComponent({
   );
   const work = useChatWork(topic, paneRootRef, browserInset);
   const sideInset = browserInset + (isGlobalOrchestrator ? 0 : work.layout.inset);
-  const planRows = goal?.steps.length ? goal.steps : latestTodo?.items ?? [];
-  const stepsShown = work.layout.mode === 'sheet' ? 3 : 8;
+  const goalPrefs = useGoalBarPrefs(topic.id);
+  const planRows = goal && goalPrefs.hidden ? [] : goal?.steps.length ? goal.steps : latestTodo?.items ?? [];
   const workSurface = !isGlobalOrchestrator && work.open && (
     <ChatWorkSurface layout={work.layout} onClose={() => work.setOpen(false)}>
-      {goal ? (
-        <GoalBar
+      {goal && goalPrefs.hidden ? (
+        <button type="button" data-testid="goal-bar-show" onClick={() => goalPrefs.setHidden(false)} className="px-2.5 pb-1 text-left text-mini text-app-text-secondary hover:text-app-text coarse:min-h-11">{tr('goal.menu.show')}</button>
+      ) : goal ? (
+        <GoalHead
           goal={goal}
-          planMax={stepsShown}
           fallback={latestTodo ?? undefined}
           onClose={(status) => { void handleGoalClose(status); }}
           onEdit={handleGoalEdit}
           onStopLoop={() => { void handleGoalStopLoop(); }}
           onPromote={() => { void handleGoalPromote(); }}
+          onHide={() => goalPrefs.setHidden(true)}
         />
-      ) : planRows.length > 0 && <PlanSteps rows={planRows} max={stepsShown} />}
+      ) : planRows.length > 0 && <PlanSteps rows={planRows} />}
       <section className="has-[>div:only-child:empty]:hidden">
         {work.agents > 0 && <h3 className="flex items-center gap-1.5 px-2.5 pb-1 text-mini text-app-text-secondary"><Bot size={12} aria-hidden="true" />{tr('chat.work.agentsTitle')} <span className="text-app-text">{work.agents}</span></h3>}
-        <div className="work-flat"><SubAgentsStrip topicId={topic.id} sessionKey={topic.sessionKey} /></div>
+        <div className="work-flat"><SubAgentsStrip topicId={topic.id} sessionKey={topic.sessionKey} max={work.layout.mode === 'sheet' ? 3 : undefined} /></div>
       </section>
       {work.waits.length > 0 && <WaitRows waits={work.waits} />}
       <MailWaitBanner ownerKind="chat" ownerId={topic.sessionKey} />
@@ -1310,10 +1313,12 @@ function ChatPaneComponent({
         {!isGlobalOrchestrator && stripsInTranscript && (
           <ChatWorkRow
             topicId={topic.id}
-            counts={{ agents: work.agents, waits: work.waits.length, done: planRows.filter((s) => s.status === 'completed').length, steps: planRows.length }}
+            mode={work.layout.mode}
+            counts={{ agents: work.agents, atWork: work.atWork, waits: work.waits.length, questions: openQuestions.length + (deckAsk ? 1 : 0), done: planRows.filter((s) => s.status === 'completed').length, steps: planRows.length }}
             open={work.open}
             onToggle={() => work.setOpen(!work.open)}
             onAnswer={() => textareaRef.current?.focus()}
+            onResume={() => { void sendMessage(topic.sessionKey, tr('chat.standing.resumeWords')); }}
           />
         )}
         {/* FROZEN: the line sits IN FLOW above the composer, never over it. An

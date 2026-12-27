@@ -1,26 +1,69 @@
-/** The steps of a plan in the chat's work panel: how far it is, the ones done as a count, then what comes. */
-import { Check, Circle } from 'lucide-react';
+/**
+ * The steps of a plan in the chat's work panel. A real plan has forty steps of
+ * a sentence each: the ones done are one row, the one in progress is whole, the
+ * next few follow in two lines at most, and the rest is behind a count. Both
+ * counts open where they are.
+ */
+import { useState, type ReactNode } from 'react';
+import { Check, ChevronRight, Circle } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 
-export interface PlanRow { content: string; status: 'pending' | 'in_progress' | 'completed' }
+export interface PlanRow { content: string; status: 'pending' | 'in_progress' | 'completed'; activeForm?: string }
 
-export function PlanSteps({ rows, max }: { rows: readonly PlanRow[]; max: number }) {
+const NEXT = 5;
+const ROW = 'flex items-start gap-1.5 py-0.5';
+const FOLD = `${ROW} w-full rounded text-left text-app-text-secondary hover:text-app-text coarse:min-h-11 coarse:items-center`;
+
+function Step({ row, glyph, tone, clamp = false }: { row: PlanRow; glyph: ReactNode; tone: string; clamp?: boolean }) {
+  return (
+    <p className={`${ROW} ${tone}`}>
+      <span className="mt-0.5 shrink-0">{glyph}</span>
+      <span className={`min-w-0 break-words ${clamp ? 'line-clamp-2' : ''}`} title={clamp ? row.content : undefined}>
+        {row.status === 'in_progress' ? row.activeForm ?? row.content : row.content}
+      </span>
+    </p>
+  );
+}
+
+function Fold({ open, testId, onToggle, children }: { open: boolean; testId: string; onToggle: () => void; children: ReactNode }) {
+  return (
+    <button type="button" data-testid={testId} aria-expanded={open} onClick={onToggle} className={FOLD}>
+      <ChevronRight size={12} aria-hidden="true" className={`mt-0.5 shrink-0 transition-transform coarse:mt-0 ${open ? 'rotate-90' : ''}`} />
+      {children}
+    </button>
+  );
+}
+
+export function PlanSteps({ rows }: { rows: readonly PlanRow[] }) {
   const tr = useT();
+  const [doneOpen, setDoneOpen] = useState(false);
+  const [restOpen, setRestOpen] = useState(false);
   if (!rows.length) return null;
-  const done = rows.filter((r) => r.status === 'completed').length;
-  const left = rows.filter((r) => r.status !== 'completed');
-  const more = left.length - max;
+  const done = rows.filter((r) => r.status === 'completed');
+  const now = rows.filter((r) => r.status === 'in_progress');
+  const next = rows.filter((r) => r.status === 'pending');
+  const rest = next.slice(NEXT);
+  const todo = <Circle size={12} aria-hidden="true" />;
   return (
     <div data-testid="chat-work-plan" className="px-2.5 pb-1 text-mini">
-      <div className="mb-1.5 h-0.5 overflow-hidden rounded-full bg-app-border"><div className="h-full bg-app-text-secondary" style={{ width: `${(done / rows.length) * 100}%` }} /></div>
-      {done > 0 && <p className="flex items-center gap-1.5 py-0.5 text-app-text-secondary"><Check size={12} aria-hidden="true" />{tr(done === 1 ? 'chat.work.doneOne' : 'chat.work.done', { n: String(done) })}</p>}
-      {left.slice(0, max).map((r, i) => (
-        <p key={i} className={`flex items-start gap-1.5 py-0.5 ${r.status === 'in_progress' ? 'font-medium text-app-text' : 'text-app-text-secondary'}`}>
-          <span className="mt-0.5 shrink-0">{r.status === 'in_progress' ? <SparkLoader size={12} /> : <Circle size={12} aria-hidden="true" />}</span>{r.content}
-        </p>
-      ))}
-      {more > 0 && <p className="py-0.5 pl-4.5 text-app-text-muted">{tr(more === 1 ? 'chat.work.moreOne' : 'chat.work.more', { n: String(more) })}</p>}
+      <div className="mb-1.5 h-0.5 overflow-hidden rounded-full bg-app-border">
+        <div className="h-full bg-app-text-secondary" style={{ width: `${(done.length / rows.length) * 100}%` }} />
+      </div>
+      {done.length > 0 && (
+        <Fold open={doneOpen} testId="chat-work-done" onToggle={() => setDoneOpen((v) => !v)}>
+          {tr(done.length === 1 ? 'chat.work.doneOne' : 'chat.work.done', { n: String(done.length) })}
+        </Fold>
+      )}
+      {doneOpen && done.map((r, i) => <Step key={i} row={r} glyph={<Check size={12} aria-hidden="true" />} tone="pl-4.5 text-app-text-muted" clamp />)}
+      {now.map((r, i) => <Step key={i} row={r} glyph={<SparkLoader size={12} />} tone="font-medium text-app-text" />)}
+      {next.slice(0, NEXT).map((r, i) => <Step key={i} row={r} glyph={todo} tone="text-app-text-secondary" clamp />)}
+      {rest.length > 0 && (
+        <Fold open={restOpen} testId="chat-work-rest" onToggle={() => setRestOpen((v) => !v)}>
+          {tr(rest.length === 1 ? 'chat.work.moreOne' : 'chat.work.more', { n: String(rest.length) })}
+        </Fold>
+      )}
+      {restOpen && rest.map((r, i) => <Step key={i} row={r} glyph={todo} tone="pl-4.5 text-app-text-secondary" clamp />)}
     </div>
   );
 }
