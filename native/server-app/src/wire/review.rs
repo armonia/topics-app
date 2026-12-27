@@ -809,7 +809,7 @@ macro_rules! asynk {
 mod brakes;
 mod ci_run;
 mod orphans;
-pub(crate) use ci_run::WorktreeRoot;
+pub(crate) use ci_run::{card_pictures, WorktreeRoot};
 mod reconciler_doors;
 pub(crate) mod reconciler_reviews;
 pub(crate) mod reviewer_tools;
@@ -2153,7 +2153,9 @@ mod tests {
         cp::Processes::record_card_live_tree(&*host, "c1", None);
         cp::Processes::record_card_mem_peak(&*host, "c1", 0.5);
         assert_eq!((peaks.live_tree_gb("c1"), peaks.peak_gb("c1")), (None, Some(0.5)));
-        let written = std::fs::read_to_string(folder.0.join("home/.topics/card-memory-peaks.json")).unwrap();
+        // Other tests of this process set `TOPICS_HOME`, which the store follows.
+        let home = std::env::var_os("TOPICS_HOME").map_or_else(|| folder.0.join("home/.topics"), PathBuf::from);
+        let written = std::fs::read_to_string(home.join("card-memory-peaks.json")).unwrap();
         assert!(written.contains("\"c1\""), "{written}");
     }
 
