@@ -142,6 +142,15 @@ impl Person {
         tokio::runtime::Handle::current().block_on(PersonPort::current_person_key(self, &home)).is_none() && !self.keys().awaits_confirmation()
     }
 
+    /// `mayStartPayment` (PERSON-SIG-17): with no key registered nothing is asked,
+    /// whatever the environment says; with one, only the person.
+    pub fn may_start_payment(&self, method: &str, target: &str, headers: &HeaderMap, body: &[u8]) -> bool {
+        tokio::task::block_in_place(|| {
+            let home = Self::home();
+            tokio::runtime::Handle::current().block_on(PersonPort::current_person_key(self, &home)).is_none() || self.verified(method, target, headers, body)
+        })
+    }
+
     pub fn only_body(what: &str) -> Value {
         // `leggiRelayUrl`: an http(s) address without query, or nothing.
         let relay = std::env::var("TOPICS_RELAY_URL").ok().map(|u| u.trim().trim_end_matches('/').to_string());
@@ -238,10 +247,10 @@ impl PersonPort for Person {
     }
 }
 
-/// PERSON-SIG-17 through the server's own verdict, on a simulated platform: the
+/// PERSON-SIG-18 through the server's own verdict, on a simulated platform: the
 /// administrator's store is one the test's "user process" cannot write.
 ///
-/// @covers PERSON-SIG-17
+/// @covers PERSON-SIG-18
 #[cfg(test)]
 mod admin_anchor_tests {
     use axum::http::HeaderValue;
