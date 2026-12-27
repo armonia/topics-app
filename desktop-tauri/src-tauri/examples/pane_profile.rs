@@ -128,6 +128,8 @@ fn main() {
                     sites.join(" ")
                 };
                 check("only the open site's cookies leave a tab", sites("new-b"), "localhost");
+                // This one signed in to both sites, in a store of its own.
+                check("nor the other site's, from a tab that has both", sites("new-old"), "localhost");
 
                 let may = |id: &str, host: &str| panes::agent_may_open(&app, id, &format!("http://{host}/")).to_string();
                 check("an agent stays on the site of the person's tab", may("new-b", "localhost"), "true");
