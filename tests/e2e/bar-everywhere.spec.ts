@@ -101,7 +101,7 @@ async function open(page: Page, request: APIRequestContext, scene: Scene): Promi
   await seed(request, scene.inProject ? [] : [scene.pane()]);
   if (scene.inProject) {
     await seedProjectPane(request, dir);
-    await seedProjectInnerPanes(request, dir, [scene.pane() as never]);
+    await seedProjectInnerPanes(request, dir, [scene.pane(), ...(scene.more ?? [])] as never);
   }
   await page.addInitScript((kept) => { try { for (const [k, v] of Object.entries(kept)) localStorage.setItem(k, v); } catch { /* about:blank */ } }, scene.kept ?? {});
   await scene.before?.(page, request);
@@ -113,6 +113,8 @@ async function open(page: Page, request: APIRequestContext, scene: Scene): Promi
 interface Scene {
   pane: () => SeededPane;
   inProject?: boolean;
+  /** Other tabs beside it, in a project. */
+  more?: SeededPane[];
   computer?: boolean;
   kept?: Record<string, string>;
   before?: (page: Page, request: APIRequestContext) => Promise<unknown>;
@@ -219,13 +221,15 @@ test.describe("with the tabs in a strip", () => {
   test.use({ storageState: { cookies: [], origins: [{ origin: E2E_BASE, localStorage: [{ name: "app-settings", value: JSON.stringify({ tabsPosition: "top" }) }] }] } });
   test("CHROME-UNDER-04f: the commands take the room the tabs leave, and give it back when tabs open", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "CHROME-UNDER-04" });
-    await open(page, request, SCENES["board, columns"]!);
-    const onBar = page.locator('.pane-chrome-bar [data-testid="board-view-selector"]:visible');
+    const alone = SCENES["board of a project"]!;
+    const onBar = page.locator('.pane-chrome-bar [data-testid="filter-token-input"]:visible');
+    await open(page, request, alone);
     await expect(onBar).toHaveCount(1);
-    for (let i = 0; i < 4; i++) await page.locator(".pane-chrome-bar").getByTestId("tab-bar-add-menu").or(page.locator(".pane-chrome-bar").getByRole("button", { name: /Nuova tab|New tab/ })).first().click();
-    await page.locator('.pane-chrome-bar [data-pane-id="__board__"]').first().click();
-    await expect(onBar).toHaveCount(0);
+    const files = Array.from({ length: 4 }, (_, i) => ({ id: `file:e2e-${i}`, type: "file", title: `ordine-${i}.txt`, filePath: join(dir, `ordine-${i}.txt`) }));
+    await open(page, request, { ...alone, more: files, ready: '[data-pane-id="kanban:e2e"]' });
+    await page.locator('.pane-chrome-bar [data-pane-id="kanban:e2e"]').first().click();
     await expect(page.getByTestId("board-filters-open")).toBeVisible();
+    await expect(onBar).toHaveCount(0);
   });
 });
 
