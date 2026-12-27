@@ -16,7 +16,7 @@ import { hermetic } from "./fixtures/hermetic";
 import { openTopic } from "./helpers";
 import { createTopic, deleteTopic } from "./helpers/api-fixtures";
 import { fakeTauriShell } from "./helpers/fake-tauri-shell";
-import { noticeDetail, openNotices } from "./helpers/system-notice";
+import { noticeDetail, noticePanel, openNotices } from "./helpers/system-notice";
 
 hermetic(test);
 
@@ -129,6 +129,7 @@ test("the server trusts another key: an alarm in the sidebar that pushes nothing
   await expect.poll(async () => (await sidebar.boundingBox())?.x ?? -1).toBeLessThan(0);
   await expect(page.locator("[data-update-slot-main]").getByTestId("person-key-notice")).toBeInViewport();
   await openNotices(page);
+  await noticePanel(page).screenshot({ path: test.info().outputPath("key-notice.png") });
   await noticeDetail(page, "key").getByRole("button", { name: "Chiudi", exact: true }).click();
   await expect(anything(page)).toHaveCount(0);
 });

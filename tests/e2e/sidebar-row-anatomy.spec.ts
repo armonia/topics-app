@@ -4,7 +4,7 @@
  * name keeps sixteen letters, one row says one state, and its two lines slide
  * together from any point of it.
  *
- * @covers LAYOUT-26, LAYOUT-46, TEXTSCROLL-01
+ * @covers LAYOUT-26, LAYOUT-46, LAYOUT-47, LAYOUT-48, TEXTSCROLL-01
  */
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";

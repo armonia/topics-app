@@ -526,21 +526,19 @@ test.describe("Chat waiting on background work", () => {
     await armBackgroundStatus(page);
     await openBackgroundChat(page, chatPage);
 
-    // THE PENDING LOADER, on the sidebar row and on the tab: a chat whose turn
-    // is closed and waits on its jobs waits on something that is not you, it
-    // does not write (indigo, BGVIS-10; until then it was the blue working ring).
+    // The row is at work and says on what in words; the tab has the PENDING
+    // LOADER: a chat whose turn is closed and waits on its jobs waits on
+    // something that is not you, it does not write (indigo, BGVIS-10).
     const row = page.getByRole("treeitem", { name: new RegExp(bgTopicName) }).first();
-    const glyph = row.locator('[data-loader-state="pending"]');
+    const glyph = row.locator('[data-loader-state="working"]');
     await expect(glyph).toBeVisible({ timeout: 15_000 });
-    await expect(row.locator('[data-loader-state="waiting"]')).toHaveCount(0);
-    // The tooltip says how many jobs run and that the chat is free.
-    await expect(glyph).toHaveAttribute("title", /2 lavori in background\. La chat è libera/);
+    await expect(row).toHaveAttribute("data-row-state", "working");
+    await expect(row.getByTestId("topic-waiting-on")).not.toBeEmpty();
     // The loader is one canvas of squares. (The suite runs with reduced
     // motion: the body draws one still frame and never joins the shared clock.)
     await expect(glyph.locator("canvas")).toHaveCount(1);
     const tab = page.locator(`[data-pane-id="${bgTopicId}"]`).first();
     await expect(tab.locator('[data-loader-state="pending"]')).toBeVisible({ timeout: 10_000 });
-    await expect(row.locator('[data-loader-state="working"]')).toHaveCount(0);
     // No turn is open, so the row offers no Stop: that one is the composer's.
     await row.hover();
     await expect(row.getByTestId("topic-row-stop")).toHaveCount(0);
@@ -592,7 +590,7 @@ test.describe("Chat waiting on background work", () => {
     // The card's badge counts this chat among the active agents (BGVIS-03).
     const badge = page.getByTestId("identity-agents-badge");
     await expect(line).toBeVisible({ timeout: 15_000 });
-    await expect(row.locator('[data-loader-state="pending"]')).toBeVisible({ timeout: 10_000 });
+    await expect(row.locator('[data-loader-state="working"]')).toBeVisible({ timeout: 10_000 });
     await expect(badge.locator("[data-notification-count]")).toHaveAttribute("data-notification-count", "1", { timeout: 10_000 });
 
     const stop = page.locator('[data-composer-action="stop"]');
@@ -618,8 +616,7 @@ test.describe("Chat waiting on background work", () => {
     await expect(line).toBeVisible({ timeout: 15_000 });
     await expect(line).toContainText("sta per riprendere");
     await expect(line).not.toHaveAttribute("data-stale", "true");
-    // The glyph's tooltip says it too, and that the chat is free meanwhile.
-    await expect(row.locator('[data-loader-state="pending"]')).toHaveAttribute("title", /sta per riprendere.*libera/);
+    await expect(row).toHaveAttribute("data-row-state", "working");
 
     // Two jobs whose last news is eleven minutes old, past WORK_STALE_AFTER_MS.
     status.tasks = TASKS;
