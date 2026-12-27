@@ -1,0 +1,185 @@
+{
+ "GET nobody asked for": {
+  "request": "GET /api/session-peers",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "agents": {},
+   "topics": {}
+  }
+ },
+ "GET ends that are gone": {
+  "request": "GET /api/session-peers",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "agents": {
+    "nobody": null
+   },
+   "topics": {
+    "never-was": null
+   }
+  }
+ },
+ "POST a chat on a project": {
+  "request": "POST /api/topics",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": "boolean",
+   "color": "string",
+   "contextFiles": [],
+   "createdAt": "string",
+   "icon": "string",
+   "id": "string",
+   "links": [],
+   "name": "string",
+   "parentId": "null",
+   "pinnedMessages": [],
+   "projectPath": "string",
+   "provider": "null",
+   "sessionKey": "string",
+   "slug": "string",
+   "sortOrder": "number",
+   "systemPrompt": "string",
+   "updatedAt": "string"
+  }
+ },
+ "POST a chat alone": {
+  "request": "POST /api/topics",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": "boolean",
+   "color": "string",
+   "contextFiles": [],
+   "createdAt": "string",
+   "icon": "string",
+   "id": "string",
+   "links": [],
+   "name": "string",
+   "parentId": "null",
+   "pinnedMessages": [],
+   "projectPath": "null",
+   "provider": "null",
+   "sessionKey": "string",
+   "slug": "string",
+   "sortOrder": "number",
+   "systemPrompt": "string",
+   "updatedAt": "string"
+  }
+ },
+ "GET the chat of a project": {
+  "request": "GET /api/session-peers",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "agents": {},
+   "topics": {
+    "<uuid>": {
+     "archived": false,
+     "name": "Design",
+     "projectPath": "<scratch>",
+     "topicId": "<uuid>"
+    }
+   }
+  }
+ },
+ "GET a chat with no project": {
+  "request": "GET /api/session-peers",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "agents": {
+    "<uuid>": null
+   },
+   "topics": {
+    "<uuid>": {
+     "archived": false,
+     "name": "Closing",
+     "topicId": "<uuid>"
+    }
+   }
+  }
+ },
+ "DELETE it is archived": {
+  "request": "DELETE /api/topics/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "ok"
+  ]
+ },
+ "GET an archived end says so": {
+  "request": "GET /api/session-peers",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "agents": {},
+   "topics": {
+    "<uuid>": {
+     "archived": true,
+     "name": "Closing",
+     "topicId": "<uuid>"
+    }
+   }
+  }
+ },
+ "GET received without a sender": {
+  "request": "GET /api/session-peers/received",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "from and to required"
+  }
+ },
+ "GET received without a receiver": {
+  "request": "GET /api/session-peers/received",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "from and to required"
+  }
+ },
+ "GET nothing was written there": {
+  "request": "GET /api/session-peers/received",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "rows": []
+  }
+ }
+}

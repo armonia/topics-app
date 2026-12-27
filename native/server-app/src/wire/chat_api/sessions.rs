@@ -7,12 +7,12 @@ mod ports;
 use std::sync::Arc;
 
 use axum::extract::Request as AxumRequest;
-use axum::http::{header, HeaderValue, Method, StatusCode};
+use axum::http::{header, HeaderValue, Method, StatusCode, Uri};
 use axum::response::Response;
 use axum::routing::{any, get, post};
 use axum::Router;
 use serde_json::Value;
-use topics_server_chat_api::sessions::{chat_move, commands, edit, fork, history, history_prompts, orchestrator, read_json, session_control};
+use topics_server_chat_api::sessions::{chat_move, commands, edit, fork, history, history_prompts, orchestrator, peers, read_json, session_control};
 use topics_server_core::{Ctx, Reply};
 
 use super::topics::host::Host;
@@ -51,10 +51,36 @@ pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
     ] {
         router = router.route(path, post(serve.clone()));
     }
+    for path in ["/api/session-peers", "/api/session-peers/received"] {
+        router = router.route(path, get(session_peers));
+    }
     router.route("/api/topics/{id}/side-question", any(serve.clone())).route("/api/orchestrator-sessions/global/ensure", any(serve.clone()))
 }
 
 pub(super) fn start(_app: &Arc<App>) {}
+
+/// The other end of a message between sessions, and the rows it became there.
+async fn session_peers(ctx: Ctx, uri: Uri) -> Response {
+    let query = uri.query().map(url_pairs).unwrap_or_default();
+    let param = |name: &str| query.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone()).unwrap_or_default();
+    let found = if uri.path().ends_with("/received") {
+        let (from, to, text) = (param("from"), param("to"), param("text"));
+        if from.is_empty() || to.is_empty() {
+            return Reply::error(400, "from and to required");
+        }
+        ctx.db.read(move |db| peers::received_rows(db, &from, &to, &text)).await
+    } else {
+        let (topics, agents) = (param("topics"), param("agents"));
+        ctx.db.read(move |db| peers::session_peers(db, &topics, &agents)).await
+    };
+    match found {
+        Ok(body) => Reply::json_status(200, body),
+        Err(error) => {
+            eprintln!("[session-peers] {error}");
+            Reply::error(500, "Internal Server Error")
+        }
+    }
+}
 
 fn not_found() -> Response {
     let mut response = Response::new(axum::body::Body::from("Not Found"));
