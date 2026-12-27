@@ -11,6 +11,7 @@ import { runBounded, SPAWN_TIMEOUT } from "../lib/bounded-spawn";
 import { runGit } from "../lib/run-git";
 import type { InspectionReport, TestFailure } from "./scheduled-review";
 import { ensureScratchDir } from "./worktree-scratch";
+import { addDetachedWorktree } from "./worktree-add";
 
 const TEST_FILE = /\.(test|spec)\.[jt]sx?$/;
 /** E2E specs need a browser, which a scheduled pass never launches. */
@@ -51,7 +52,7 @@ export async function inspectDelivery(repoPath: string, taskId: string, commit: 
 
   const dir = join(ensureScratchDir("node-checks"), `review-${taskId.slice(0, 8)}`);
   try {
-    const add = await git(repoPath, ["worktree", "add", "--detach", dir, commit], SPAWN_TIMEOUT.long);
+    const add = await addDetachedWorktree((cwd, args) => git(cwd, args, SPAWN_TIMEOUT.long), repoPath, dir, commit);
     if (add.code !== 0) return { kind: "unmeasured", why: `worktree add: ${add.stderr.trim().slice(0, 200)}` };
     // The checkout has no installed packages of its own: the repository's are reused.
     for (const pkg of PACKAGE_DIRS) {

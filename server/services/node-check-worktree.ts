@@ -33,6 +33,7 @@ import { join } from "node:path";
 import { ASIDE_MARK, discardWorktree, dropRegistrationsOf, worktreeRepoOf, type DiscardDeps, type DiscardGit } from "../lib/worktree-discard";
 import { installWorktreeDeps } from "../lib/worktree-install-deps";
 import { scratchDir } from "./worktree-scratch";
+import { addDetachedWorktree } from "./worktree-add";
 import type { NodeDeliveryCheckout } from "./node-delivery-meter";
 
 /**
@@ -118,6 +119,10 @@ export interface NodeCheckWorktreeInput {
   taskId: string;
   resolveHead: (cwd: string) => Promise<string | null>;
   discard?: DiscardDeps;
+  /** The binary that births the checkout; `null` leaves it to `git` (tests standing in for git). */
+  birthBin?: string | null;
+  /** How the checkout gets its packages (injectable for tests). */
+  install?: (path: string) => Promise<unknown>;
   /** The run's own id (injectable for tests); a fresh one is drawn when omitted. */
   runId?: string;
 }
@@ -156,14 +161,14 @@ export async function openNodeCheckWorktree(input: NodeCheckWorktreeInput): Prom
   // never hits that refusal, and it also pins the checkout to exactly the
   // commit being measured even if the branch moves on meanwhile. A detach
   // never needs `--force` either, for the same reason.
-  let added = await git(repoPath, ["worktree", "add", "--detach", path, commit]);
+  let added = await addDetachedWorktree(git, repoPath, path, commit, input.birthBin);
   // The commit itself can be unresolvable here (a stale `deliveryCommit`, or
   // an object store view that has not caught up with the plant yet) while the
   // branch the node planted is right there: retry on the branch tip instead
   // of giving up on a checkout the branch can still provide.
   if (added.code !== 0 && input.branch) {
     await discardWorktree(git, repoPath, path, input.discard);
-    added = await git(repoPath, ["worktree", "add", "--detach", path, input.branch]);
+    added = await addDetachedWorktree(git, repoPath, path, input.branch, input.birthBin);
   }
   if (added.code !== 0) {
     // An add that fails or hits its deadline half-way leaves its partial tree
@@ -176,7 +181,7 @@ export async function openNodeCheckWorktree(input: NodeCheckWorktreeInput): Prom
   // `git worktree add` never materialises (shared with the agent worktrees,
   // `worktree-manager.ts`). Best-effort: a failed install must not stop the
   // measure, the gate the install was for goes red on its own instead.
-  await installWorktreeDeps(path).catch((err) => console.warn(`[node-check-worktree] deps not installed in ${path}:`, err));
+  await (input.install ?? installWorktreeDeps)(path).catch((err) => console.warn(`[node-check-worktree] deps not installed in ${path}:`, err));
   return {
     cwd: path,
     head: () => input.resolveHead(path),
@@ -236,7 +241,7 @@ interface IdleCheckout { path: string; repoPath: string; fingerprint: string; ti
  * measure at a time, and the boot sweep still discards whatever a process left.
  */
 export function createNodeCheckWorktrees(
-  deps: Omit<NodeCheckWorktreeInput, "repoPath" | "commit" | "taskId" | "runId"> & { maxIdlePerRepo?: number; idleTtlMs?: number; install?: (path: string) => Promise<unknown> },
+  deps: Omit<NodeCheckWorktreeInput, "repoPath" | "commit" | "taskId" | "runId"> & { maxIdlePerRepo?: number; idleTtlMs?: number },
 ): NodeCheckWorktrees {
   // A path is unique per call (its own run id), so two opens of the same card
   // never share a key here: one's release can never drop the other's entry.
@@ -297,7 +302,8 @@ export function createNodeCheckWorktrees(
       // A sweep's `worktree prune` running beside this `worktree add` can make the
       // add fail (git drops the empty `.git/worktrees` under it): the add waits.
       await sweeping.catch(() => undefined);
-      lease = await openNodeCheckWorktree({ ...deps, ...input, runId }).catch(() => null);
+      // The pool's `install` is for reused checkouts; a fresh one keeps its own.
+      lease = await openNodeCheckWorktree({ ...deps, ...input, runId, install: undefined }).catch(() => null);
       if (!lease) { leased.delete(path); return null; }
       fingerprint = depsFingerprint(path);
     }
