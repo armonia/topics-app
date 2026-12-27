@@ -11,7 +11,7 @@ import { DEFAULT_SPACE_ID, type Pane } from '../state/pane/types';
 import { spaceWindowsNow } from '../state/windowPresence';
 import { expectWindow, giveUpWindow, learnShell, windowsSettled } from '../state/tornOffWindows';
 import { createPaneId, getProjectPathFromPaneId, isDraftPaneId } from '../state/pane/adapters/paneConfig';
-import { asStray, findProjectPane, isStrayProjectPane } from '../lib/projectPanes';
+import { askInFront, asStray, findProjectPane, isProjectTabOut, isStrayProjectPane, paneIdInProject } from '../lib/projectPanes';
 import { bringPaneIntoSpace, movePaneToSpace, releaseStray } from '../components/Layout/spaceHelpers';
 import { clearPanelGridStorage } from '../components/Layout/usePanelGridPersistence';
 import { DND_TYPES } from '../lib/dndTypes';
@@ -117,8 +117,9 @@ export function useWindowTabs(args: WindowTabsArgs) {
     if (!isLiveSpaceId(spaceId, s.spaces)) return;
     const { topicsRef, opensAsProjectPane, openTopic } = latest.current;
     const members = membersOf(spaceId);
-    const toProject = members.filter((id) => opensAsProjectPane(topicsRef.current[id]));
-    const strays = members.map((id) => s.panes[id]).filter(isStrayProjectPane).map((p) => projectRootOf(p.projectPath));
+    // A tab of a project stays in the store until its project takes it.
+    const toProject = members.filter((id) => !isProjectTabOut(s.panes[id]) && opensAsProjectPane(topicsRef.current[id]));
+    const strays = members.map((id) => s.panes[id]).filter(isProjectTabOut).map((p) => projectRootOf(p.projectPath));
     s.dispatch({ type: 'SPACE_DELETE', payload: { id: spaceId } });
     clearPanelGridStorage(spaceId);
     openHome(strays);
@@ -270,11 +271,8 @@ export function useWindowTabs(args: WindowTabsArgs) {
         const topic = topicsRef.current[paneId];
         if (opensAsProjectPane(topic)) {
           if (!isWindowSpace(own)) {
-            releaseStray(paneId);
-            openTopic(paneId);
-            return;
-          }
-          if (!s.panes[paneId]) s.dispatch({ type: 'OPEN_PANE', payload: { ...asStray({ id: paneId, type: 'chat', title: topic?.name ?? '' }, projectRootOf(topic!.projectPath!)), groupId: 'group:default', spaceId: own! } });
+            if (!isProjectTabOut(s.panes[paneId])) { openTopic(paneId); return; }
+          } else if (!s.panes[paneId]) s.dispatch({ type: 'OPEN_PANE', payload: { ...asStray({ id: paneId, type: 'chat', title: topic?.name ?? '' }, projectRootOf(topic!.projectPath!)), groupId: 'group:default', spaceId: own! } });
         }
         if (pane && !s.panes[paneId]) {
           s.dispatch({ type: 'OPEN_PANE', payload: { ...pane, preview: false, groupId: 'group:default', spaceId: own ?? s.activeSpaceId } });
@@ -282,7 +280,11 @@ export function useWindowTabs(args: WindowTabsArgs) {
           bringPaneIntoSpace(paneId, own ?? s.activeSpaceId);
         }
         const stray = usePaneStore.getState().panes[paneId];
-        if (!isWindowSpace(own) && isStrayProjectPane(stray)) { openHome([projectRootOf(stray.projectPath)]); return; }
+        if (!isWindowSpace(own) && isProjectTabOut(stray)) {
+          askInFront(paneIdInProject(stray));
+          openHome([projectRootOf(stray.projectPath)]);
+          return;
+        }
       }
       showHere(paneId);
     };
