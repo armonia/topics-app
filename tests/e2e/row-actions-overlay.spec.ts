@@ -174,7 +174,7 @@ test("CODA-2: il binario quieto non si sposta fra riposo e passaggio del mouse",
   await openTopic(page, nomi[0]);
   const riga = rigaDi(page, nomi[0]);
   await expect(riga).toBeVisible();
-  const trail = riga.locator(".row-tail").first();
+  const trail = riga.locator(".row-end").first();
   await expect(trail).toBeAttached();
 
   // A riposo: il puntatore va lontano dalla colonna, e si aspetta che il layout
@@ -204,7 +204,7 @@ test("CODA-3: il comando è l'ULTIMO — nessun segnale gli sta a destra", async
   // Every signal of the quiet rail must end BEFORE the right edge of the command:
   // the working definition of "always at the end of the tab". A `display: contents`
   // wrapper (the time's, since OPENQ-11) draws no box, so its children are the signals.
-  const signals = await riga.locator(".row-tail").evaluate((rail) => {
+  const signals = await riga.locator(".row-end").evaluate((rail) => {
     const boxed = (el: Element): Element[] => (getComputedStyle(el).display === "contents" ? [...el.children].flatMap(boxed) : [el]);
     return [...rail.children].flatMap(boxed).map((el) => el.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0).map((r) => r.right);
   });
@@ -232,7 +232,7 @@ test("CODA-3: il comando è l'ULTIMO — nessun segnale gli sta a destra", async
  * `selectionStyles.test.ts` checks that `SECTION_CARD` mounts `ROW_H` (a
  * header is a row since 25/11: 34 with the mouse, iOS's 44 with the finger). */
 
-test("CODA-6: una tessera fissata è alta ESATTAMENTE quanto una riga", async ({ page, request }) => {
+test("CODA-6: una tessera fissata in forma di riga è alta quanto una riga con un testo solo", async ({ page, request }) => {
   // Due pixel fra card impilate nella stessa colonna — 36 contro 34 — che
   // venivano da un'invariante tutta della tessera. Si semina un fissato, o non
   // c'è niente da misurare.
@@ -243,13 +243,14 @@ test("CODA-6: una tessera fissata è alta ESATTAMENTE quanto una riga", async ({
 
   const tessera = page.locator('[data-testid="sidebar-pinned-section"] [role="treeitem"]').first();
   await expect(tessera, 'nessuna tessera fissata: il seme non ha preso').toBeVisible({ timeout: 15000 });
-  const riga = rigaDi(page, nomi[0]);
-  await expect(riga).toBeVisible();
+  await expect(rigaDi(page, nomi[0])).toBeVisible();
 
   await page.mouse.move(1200, 850);
   const rt = await settledRectangle(tessera, 'tessera fissata');
-  const rr = await settledRectangle(riga, 'riga');
-  expect(Math.abs(rt.h - rr.h), `tessera ${rt.h.toFixed(1)}px contro riga ${rr.h.toFixed(1)}px`).toBeLessThanOrEqual(EPS);
+  const rr = await settledRectangle(rigaDi(page, nomi[0]), 'riga di chat');
+  // The two heights of the column (LAYOUT-47): a tile says a name alone, a chat keeps the room of its second line.
+  expect(rt.h, 'the height of a row with one line').toBeCloseTo(34, 0);
+  expect(rr.h, 'the height of a row with two').toBeCloseTo(40, 0);
 });
 
 test("CODA-4: fra due card adiacenti della colonna passa COLUMN_GAP", async ({ page }) => {

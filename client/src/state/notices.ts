@@ -38,9 +38,18 @@ export const noticeActions = {
   /** Raises or changes one; returns how to take it down. */
   raise(entry: NoticeEntry): () => void {
     useNotices.setState((s) => ({ entries: orderNotices([...s.entries.filter((e) => e.id !== entry.id), entry]) }));
-    return () => useNotices.setState((s) => ({ entries: s.entries.filter((e) => e.id !== entry.id) }));
+    // The last one gone, the box is shut: the next notice waits for its own press.
+    return () => useNotices.setState((s) => { const entries = s.entries.filter((e) => e.id !== entry.id); return entries.length ? { entries } : { entries, open: false }; });
   },
   setOpen: (open: boolean) => useNotices.setState({ open }),
+  /** Runs a command of the box: shut first and back on the line, so what the command opens can give the focus back there. */
+  run(command: (bar: HTMLElement | null) => void) {
+    const { line } = useNotices.getState();
+    useNotices.setState({ open: false });
+    const bar = line?.closest('button') ?? null;
+    bar?.focus({ preventScroll: true });
+    command(bar);
+  },
   setLine: (line: HTMLElement | null) => useNotices.setState({ line }),
   setPanel: (panel: HTMLElement | null) => useNotices.setState({ panel }),
 };

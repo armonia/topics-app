@@ -2586,10 +2586,8 @@ input[type="range"]::-webkit-slider-thumb {
 .project-rows { --row-base: -16px; --row-base-end: 0px; --row-hair: 3px; padding-block: var(--row-hair) calc(var(--row-gap) - var(--row-hair)); }
 .project-rows .row-card { margin-right: 0; }
 .project-rows .row-card,
-.project-rows .nested-card-row,
 .project-rows .archived-more-row { margin-block: calc(var(--row-gap) - 2 * var(--row-hair)) 0; }
 .project-rows .row-card,
-.project-rows .nested-card-row > *,
 .project-rows .archived-more-row { border-block: var(--row-hair) solid transparent; background-clip: padding-box; }
 /* «Show more» is a row of the first level: its words on the names' column. */
 .project-rows .archived-more-row { width: auto; margin-inline: calc(var(--row-base) + 16px) var(--row-base-end); padding-inline: var(--row-px, 8px); }
@@ -2598,8 +2596,7 @@ input[type="range"]::-webkit-slider-thumb {
  * column. The shell's own margin is the gap after it. */
 .project-front { --row-base: -16px; --row-base-end: 0px; }
 .project-front .row-card { margin-right: 0; }
-.project-front .row-card,
-.project-front .nested-card-row { margin-block: var(--row-gap) 0; }
+.project-front .row-card { margin-block: var(--row-gap) 0; }
 
 /* A fold is a grid, and a grid's own column grows to its widest row: a long name pushed every row past the card. */
 [data-sidebar] [data-disclosure] { grid-template-columns: minmax(0, 1fr); }
@@ -2629,7 +2626,7 @@ details[open] > summary [data-fold-arrow="details"] { rotate: 90deg; }
 
 .row-counts {
   display: inline-flex; flex: 0 0 auto; align-items: center; height: 20px; margin-left: -2px; padding-inline: 5px; border-radius: 6px;
-  background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text-secondary); font-size: 11px; line-height: 1; font-weight: 500;
+  background: color-mix(in srgb, var(--text) 7%, transparent); color: color-mix(in srgb, var(--text) 82%, transparent); font-size: 11px; line-height: 1; font-weight: 500;
 }
 .row-count { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 2px; height: 100%; font-variant-numeric: tabular-nums; border-radius: 4px; }
 button.row-count { cursor: pointer; }
@@ -2643,14 +2640,18 @@ button.row-count:hover { color: var(--text); }
   margin-left: clamp(0px, calc((100cqi - var(--need)) * 1000), 8px);
 }
 /* The one count that waits for the person is the one with a colour. */
-.row-count[data-urgent] { color: var(--color-amber-800); font-weight: 600; }
-.dark .row-count[data-urgent] { color: var(--color-amber-400); }
+.row-count[data-urgent] { color: var(--color-amber-900); font-weight: 600; }
+.dark .row-count[data-urgent] { color: var(--color-amber-300); }
 
 /* As wide as the commands that come over it (two at most), so they never reach the capsule. */
 .row-end { display: flex; flex: 0 0 auto; align-items: center; justify-content: flex-end; gap: 3px; height: 20px; min-width: 44px; margin-left: -3px; line-height: 20px; white-space: nowrap; color: var(--text-tertiary); }
 /* Beside a sign the time keeps one width: the signs of a column stand under one another. */
 .state-sign ~ * { min-width: 35px; text-align: right; }
-.row-end-word { color: var(--color-red-700); font-weight: 600; }
+/* A chat with a number in its sign and counts beside it: in a narrow column the time leaves, or its name loses its first letters. */
+@container row (width < 300px) {
+  .row-counts ~ .row-end:has(> .state-sign[data-count]) > .row-end-time { display: none; }
+}
+.row-end-word { color: var(--color-red-800); font-weight: 600; }
 .dark .row-end-word { color: var(--color-red-400); }
 
 .state-sign { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; gap: 2px; font-size: 11px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -2673,7 +2674,7 @@ button.row-count:hover { color: var(--text); }
 .row-card { isolation: isolate; }
 .ask-ground { position: absolute; inset: 0; z-index: -1; pointer-events: none; background: color-mix(in srgb, var(--color-amber-500) 16%, transparent); }
 .dark .ask-ground { background: color-mix(in srgb, var(--color-amber-500) 15%, transparent); }
-.row-ask-lead { color: var(--color-amber-800); font-weight: 600; }
+.row-ask-lead { color: var(--color-amber-900); font-weight: 600; }
 .dark .row-ask-lead { color: var(--color-amber-400); }
 
 /* ── THE SYSTEM NOTICE (`SystemNoticeBar`): one line as tall as a tab, one shape for every notice. The tone is in the
@@ -2710,10 +2711,20 @@ button.row-count:hover { color: var(--text); }
 /* WITH A FINGER THE COMMANDS ARE NOT IN SIGHT: they are in the menu of a long press. The row in front keeps one, its
  * close (or a project's «+»), and a countdown keeps its undo wherever it runs. */
 @media (hover: none) {
-  .row-card > .row-actions:not([data-pending]) { display: none; }
+  .row-card:not(.nav-tile) > .row-actions:not([data-pending]) { display: none; }
   .row-card:is([aria-selected="true"], [data-front]) > .row-actions { display: inline-flex; }
   .row-card:is([aria-selected="true"], [data-front]) > .row-actions:not([data-pending]) > :not(:last-child) { display: none; }
 }
+
+/* THE NAME WINS THE ROW. The project's own signs (paused, what the hub says, the pin) give way a million times faster
+ * than it, and one that no longer fits wraps WHOLE onto a line the fixed height hides. The zero-wide first item gives
+ * the first sign a line to leave too, and the gap travels with each sign: gone, they leave no hole. */
+.row-yield {
+  display: flex; flex: 0 1000000 auto; flex-wrap: wrap; align-items: center; align-content: flex-start; justify-content: flex-end;
+  min-width: 0; height: 16px; margin-left: -8px; line-height: 16px; overflow: hidden;
+}
+.row-yield::before { content: ""; width: 0; height: 16px; }
+.row-yield > * { height: 16px; margin-left: 8px; line-height: 16px; }
 
 /* THE NAME KEEPS THE WIDTH OF ITS LIT SELF. A lit row draws its name in 600 instead of 500, and what follows the name
  * (arrow, board chip) stepped sideways each time a number came or was read. The same name in 600, unseen and with no

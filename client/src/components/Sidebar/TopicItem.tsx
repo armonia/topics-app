@@ -37,7 +37,7 @@ import { openChatWithQuestions, NO_QUESTIONS, beyondQuestions, useQuestionsByCha
 import type { TopicCardsChipState } from './TopicCardsNest';
 import { RowCounts } from './RowCounts';
 import { RowSubline } from './RowSubline';
-import { useChatCounts } from './useChatCounts';
+import { useAsked, useChatCounts } from './useChatCounts';
 import { RowEnd } from './RowEnd';
 import type { TopicPagesChipState } from './TopicPagesNest';
 import { TopicColorDot } from '@/components/Shared/TopicColorDot';
@@ -214,6 +214,7 @@ export const TopicItem = memo(function TopicItem({
     subagents?.needsYou && !subagents.open ? 'needs-you' : 'still',
   ]);
   const turnSince = useSessionActivity(topic.id)?.turnSince;
+  const asked = useAsked(here);
   const counts = useChatCounts({ here, state, subagents, cards, pages, onAsk: openChatWithQuestions });
 
   // NO `useSortable` HERE, and its absence is the point.
@@ -560,7 +561,7 @@ export const TopicItem = memo(function TopicItem({
       </div>
 
       {/* Where it works: in words only where the row has room, always in its tooltip. */}
-      {worktree && <WorktreeChip worktree={worktree} onFill={false} yields />}
+      {worktree && <WorktreeChip worktree={worktree} yields />}
       <RowCounts segments={counts} name={topic.name} lead={(!!subagents || hasChildren || depth > 0 ? 16 : 0) + (topic.icon in CHANNEL_MARKS ? 16 : 0)} />
       <RowSplitMap paneId={topic.id} />
       {/* The quiet marks of the row, then its end. They fade together under the commands and never move. */}
@@ -584,13 +585,15 @@ export const TopicItem = memo(function TopicItem({
             <AppWindow size={12} />
           </span>
         )}
-        <span className={WIDE_ROW_ONLY}><ServerSign services={servers} onFill={false} /></span>
+        <span className={WIDE_ROW_ONLY}><ServerSign services={servers} /></span>
       </div>
       <RowEnd
         state={state}
         since={state === 'working' ? turnSince ?? attention.since : attention.since}
         last={topic.updatedAt}
-        time={work && state === 'working' ? <WorkedMinutes work={work} /> : undefined}
+        count={state === 'needs-you' ? asked.n : 1}
+        onPress={state === 'needs-you' && asked.first && asked.first !== topic.id ? () => openChatWithQuestions(asked.first!) : undefined}
+        time={work && (state === 'working' || state === 'still') ? <WorkedMinutes work={work} /> : undefined}
       />
 
       {/* THE COMMANDS, LAST IN THE DOM AND ALWAYS AT THE SAME x.

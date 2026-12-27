@@ -91,7 +91,7 @@ function weekWords(p: HubProject, tr: Tr): string {
 }
 
 /** The row's signals and its hover hint; direct children of the row, so the row's CSS can trade them on hover. */
-export function ProjectHubMark({ projectPath, onFill }: { projectPath: string; onFill: boolean }) {
+export function ProjectHubMark({ projectPath }: { projectPath: string }) {
   const tr = useT();
   const locale = useLocale();
   const p = useHubProject(projectPath);
@@ -102,7 +102,6 @@ export function ProjectHubMark({ projectPath, onFill }: { projectPath: string; o
   const hold = busy > 0 ? null : holdWords(p, tr, locale);
   const outside = workingOutside(p);
   const priority = p.priority === 'normale' ? null : tr(`projectHub.priorityIs.${p.priority}`);
-  const tone = onFill ? 'opacity-80' : '';
   if (!over && !hold && outside <= 0 && !priority) return null;
   return (
         <span
@@ -110,7 +109,7 @@ export function ProjectHubMark({ projectPath, onFill }: { projectPath: string; o
           data-hold={p.hold && hold ? p.hold : undefined}
           data-over={over ? 'true' : undefined}
           data-working={busy > 0 ? String(busy) : undefined}
-          className={`project-hub-signals flex flex-shrink-0 items-center gap-1.5 ${tone}`}
+          className="flex flex-shrink-0 items-center gap-1.5"
         >
           {priority && (
             <span data-testid="project-hub-priority-mark" data-priority={p.priority} className="flex flex-shrink-0" title={priority} aria-label={priority} role="img">

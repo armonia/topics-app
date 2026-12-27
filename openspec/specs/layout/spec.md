@@ -1514,15 +1514,11 @@ in un posto solo.
 
 ### Requirement: LAYOUT-26 — Il riquadro dell'accordion esiste solo dove qualcosa si apre: nessuna riga riserva un riquadro vuoto
 
-Dal #3026 la freccia del progetto sta a DESTRA del suo nome: in cima all'albero
-nessuna colonna di accordion si apre più a sinistra. Una riga che non ha niente
+Dal 27/12 la freccia sta a sinistra su ogni riga che si apre, progetti compresi
+(LAYOUT-48). Una riga che non ha niente
 da aprire (chat senza figli, terminale, browser, righe di utilità) NON SHALL
-riservare il riquadro vuoto dell'accordion: con quel riquadro partiva 16px a
-destra dei nomi di progetto e delle tessere in cima (Board, Agenti,
-Automazioni) e si leggeva come figlia del progetto sopra di lei (card
-7a60e80e). Fino ad allora (card 150ebafb, 058ea722) il riquadro vuoto era
-riservato da ogni riga in cima all'albero, accanto a una freccia di progetto
-che stava ancora a sinistra.
+riservare in cima all'albero il riquadro vuoto dell'accordion (card 7a60e80e). Sotto
+un genitore il suo nome SHALL stare sulla colonna dei nomi dei fratelli.
 
 Una riga che SI apre (una chat o un terminale con sotto-agenti) SHALL aprirsi
 con il riquadro dell'accordion, e quel riquadro SHALL essere lo STESSO del
@@ -3142,15 +3138,10 @@ padre ripete la stessa cosa un rientro più su. I due segni sono
 indistinguibili a colpo d'occhio, e chi guarda non sa più se sono due lavori o
 uno solo. Chiusa, invece, il riepilogo è l'unica cosa che possa parlare per loro.
 
-Il glifo SHALL essere l'ANELLO con la sua onda (`OrbitLoader`): una barra che si
-riempie prometterebbe una fine che un turno non sa dare. Il contratto nel DOM non
-cambia: resta `[data-loader-state="working"|"waiting"]`, così il cancello che lo
-cerca non dipende da come è disegnato.
-
-Il numero che CORRE SHALL avere una voce sua (`data-time-voice="live"`, classe
-`.time-live`), distinta dal grigio del tempo-ricevuta che gli sta accanto: sono
-due durate vicine che rispondono a domande opposte — «va avanti da 12m» e «ha
-risposto 12m fa» — e nella stessa riga non c'è una frase che le distingua.
+Il glifo SHALL essere lo stesso delle righe al lavoro, con `[data-loader-state="working"]`:
+una barra che si riempie prometterebbe una fine che un turno non sa dare. Accanto SHALL
+esserci da quanto dura il turno, senza «fa»: quella parola è del tempo dell'ultima
+attività, che la riga dice solo quando è ferma (LAYOUT-47).
 
 #### Scenario: cartella chiusa, un figlio che lavora
 - **GIVEN** un progetto con una chat in streaming e l'accordion CHIUSO
@@ -4688,35 +4679,32 @@ disegnato, il passo della colonna (`COLUMN_GAP`, 6 px), a ogni larghezza: fra le
 tessere di navigazione e il primo progetto, fra un progetto e l'altro, sotto
 l'intestazione di un progetto aperto, fra due righe qualsiasi (aperta, chiusa, con
 anteprima, card annidata sotto una chat) e sotto l'ultima riga. Sul telefono
-le righe vanno da bordo a bordo come l'intestazione e il passo resta quello della riga
-(44 px), tutto bersaglio. Da 768 px in su il riquadro di una riga SHALL essere alto
-32 px e stare 4 px dentro la card per lato, e quello di una chat aperta SHALL essere
+le righe vanno da bordo a bordo come l'intestazione e sono alte 44 px, 48 con due righe
+di testo, tutto bersaglio. Da 768 px in su il riquadro di una riga SHALL essere alto
+32 px con una riga di testo e 38 con due, e stare 4 px dentro la card per lato, e quello di una chat aperta SHALL essere
 più chiaro dell'intestazione in tema chiaro (più tenue in tema scuro). Le righe della
 card SHALL finire tutte sulla stessa linea a destra, quelle di primo livello iniziare
 sulla stessa linea a sinistra, e una card annidata iniziare sotto il nome della sua
 chat. La freccia dell'accordion SHALL stare a
-destra del titolo, mai sotto le azioni che compaiono al passaggio del puntatore.
+sinistra del titolo (LAYOUT-48).
 Un tastino Board SHALL comparire sulla riga del progetto, sulla STESSA linea del
 nome (dal 23/12: né sotto-tab né seconda linea; l'altezza della riga non cambia),
-a progetto aperto o chiuso, solo se il progetto ha task aperti sulla board. Porta
-i contatori per stato della tab Board del progetto. Il nome ha la precedenza: se
-i contatori non ci stanno tutti, il tastino SHALL mostrare il glifo e il più
-urgente (aspetta te, poi in lavorazione, poi in attesa) e aprire una tendina con
-il dettaglio di tutti e «Apri Board»; se ci stanno, un clic apre la kanban
-filtrata su quel progetto. La tendina SHALL stare dentro la colonna della barra
-laterale: una voce lunga va a capo. Un numero non SHALL mai essere tagliato, i comandi
+a progetto aperto o chiuso, solo se il progetto ha task aperti sulla board. È un
+segmento della capsula della riga (LAYOUT-47): un numero solo, le card che
+aspettano te se ce ne sono, altrimenti quelle aperte; il suo suggerimento dice
+tutti gli stati e un clic apre la kanban filtrata su quel progetto. Un numero non SHALL mai essere tagliato, i comandi
 della riga non SHALL mai coprire il tastino, e al tocco la sua area di 44 px non
 SHALL prendere spazio al nome. Automazioni,
 Agenti e Board SHALL stare su UNA riga di bersagli uguali, alti e larghi almeno
 44 px, 6 px fra l'uno e l'altro, senza andare a capo a 402 px; una voce vuota non
 si disegna. Al tocco la freccia del progetto SHALL essere un bersaglio di 44 px.
 Le card aperte (in coda, in lavorazione, in revisione) che una chat ha aperto
-SHALL essere contate in un chip DENTRO la riga di quella chat, accanto al nome (dal
+SHALL essere contate DENTRO la riga di quella chat, accanto al nome (dal
 17/12: la chat resta una riga sola, nessuna riga figlia «card»). I suoi sotto-agenti
-SHALL essere contati accanto, nello STESSO chip (stessa forma, altezza e tipo). Il
-chip dice quante sono e, col colore del suo glifo, se una è in lavorazione o aspetta.
+SHALL essere contati nella STESSA capsula (LAYOUT-47). Il conto delle card ha un
+colore solo se una aspetta la persona.
 Sotto-agenti e card sono i figli della chat e si aprono e chiudono insieme, dalla
-freccia o da uno dei due chip: chiusa di partenza, la chat non mostra nessuna riga
+freccia o da uno dei due conti: chiusa di partenza, la chat non mostra nessuna riga
 figlia e sulla riga restano solo i conteggi; aperta, li mostra sotto la riga, un
 livello più in dentro, dentro la card del progetto. Il passaggio SHALL essere
 continuo (l'altezza passa per i valori intermedi, nessun salto di più di metà
@@ -4748,7 +4736,7 @@ numero.
 
 - **GIVEN** due progetti aperti, uno con quattro chat e tre task, uno senza task
 - **WHEN** la barra laterale si disegna a 402, 768 e 1440 px
-- **THEN** nessuna figlia esce dalla card del suo progetto, la freccia sta a destra
+- **THEN** nessuna figlia esce dalla card del suo progetto, la freccia sta a sinistra
   del titolo, il tastino Board c'è solo nella riga del primo, e le tre voci di
   navigazione stanno alla stessa altezza, ognuna almeno 44x44
 - **AND** l'intestazione del progetto aperto ha margine zero e sta a filo della

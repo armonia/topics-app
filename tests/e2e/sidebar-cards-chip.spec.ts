@@ -88,7 +88,7 @@ function expectSmooth(frames: Frame[], label: string) {
   for (let i = 1; i < frames.length; i++) expect(sign * (frames[i].height - frames[i - 1].height), `${label}: monotonic`).toBeGreaterThanOrEqual(-0.5);
 }
 
-test("a chat with two cards and a sub-agent is one row, its children counted in two chips of the same kind, open and closed smoothly", async ({ page, request }) => {
+test("a chat with two cards and a sub-agent is one row, its children counted in one capsule, open and closed smoothly", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "LAYOUT-43" });
   mkdirSync(PROJECT_PATH, { recursive: true });
   const projectId = boardIdFor(PROJECT_PATH);
@@ -108,6 +108,8 @@ test("a chat with two cards and a sub-agent is one row, its children counted in 
       cardIds.push(((await res.json()) as { id: string }).id);
     }
 
+    // A column with room for both counts beside a long name: narrow, the second one is in the tooltip of the first.
+    await page.addInitScript(() => localStorage.setItem("app-settings", JSON.stringify({ ...JSON.parse(localStorage.getItem("app-settings") ?? "{}"), sidebarWidth: 380 })));
     await goToApp(page);
     await page.keyboard.press("Escape");
     const parentRow = row(page, parent.name);
@@ -129,12 +131,14 @@ test("a chat with two cards and a sub-agent is one row, its children counted in 
     await expect(cardRows, "closed, no card row").toHaveCount(0);
     await expect(page.getByTestId("topic-cards-nest")).toHaveCount(0);
     await expect(page.getByTestId("topic-cards-toggle")).toHaveCount(0);
-    // The two chips are the same chip: same shape, same height, same type, same corner.
+    // The two counts are segments of one capsule: same height, same type, same corner; the one that waits has the colour.
     const shape = (l: Locator) => l.evaluate((el) => {
       const cs = getComputedStyle(el);
-      return { cls: el.className, h: el.getBoundingClientRect().height, radius: cs.borderRadius, font: cs.fontSize, bg: cs.backgroundColor };
+      return { h: el.getBoundingClientRect().height, radius: cs.borderRadius, font: cs.fontSize, bg: cs.backgroundColor, capsule: el.parentElement!.getAttribute("data-testid") };
     });
     expect(await shape(agentsChip)).toEqual(await shape(cardsChip));
+    expect((await shape(cardsChip)).capsule).toBe("row-counts");
+    await expect(cardsChip).toHaveAttribute("data-urgent", "true");
     // Both in the chat's row, on the line of its name, right of it.
     const name = parentRow.locator('[data-row-name="chat"]');
     const [rowBox, nameBox] = await Promise.all([parentRow.boundingBox(), name.boundingBox()]);
@@ -182,7 +186,7 @@ test("a chat with two cards and a sub-agent is one row, its children counted in 
     await drawer.click();
     await expect(parentRow).toBeVisible({ timeout: 10_000 });
     await expect(cardsChip).toBeVisible();
-    await expect(agentsChip).toBeVisible();
+    await expect(cardsChip, "the first count says them all").toHaveAttribute("title", /1 sotto-agente/);
     await expect(childRow).toHaveCount(0);
     await shot(page, "after-375.png");
     await cardsChip.click();

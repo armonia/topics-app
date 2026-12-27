@@ -323,7 +323,6 @@ const EN = {
   'topic.heldLine.question': 'Stopped on a question for {time}',
   'topic.heldLine.permission': 'Stopped on a permission for {time}',
   'topic.heldLine.load': 'Stopped for load for {time}',
-  'topic.finishedAgo': '{time} ago',
   'topic.waitingOnSubagent': 'The turn is over: waiting for a sub-agent. It starts writing again when it answers. The chat is free, you can write',
   'topic.agentsAtWorkOne': '1 sub-agent at work for this chat. It starts writing again when it answers. The chat is free, you can write',
   'topic.agentsAtWorkMany': '{n} sub-agents at work for this chat. It starts writing again when they answer. The chat is free, you can write',

@@ -29,7 +29,7 @@ export function PlanNotice() {
       id="plan" tone={waiting ? 'wait' : 'info'} icon={<Clock3 size={14} aria-hidden="true" />}
       title={short ? `${heading} · ${short}` : heading}
       testId={hold ? 'provider-hold-notice' : 'plan-usage-notice'}
-      actions={[{ label: tr('home.providers'), run: () => openHome('providers', null, null, 'claude-code') }]}
+      actions={[{ label: tr('home.providers'), run: (bar) => openHome('providers', null, bar, 'claude-code') }]}
     >
       <p>{tr(hold?.window === 'seven_day' ? 'statusBar.providerHold.week' : 'statusBar.providerHold.fiveHours')}</p>
       <p>{tr('statusBar.providerHold.reset', { date })}</p>

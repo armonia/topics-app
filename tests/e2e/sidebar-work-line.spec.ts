@@ -16,9 +16,7 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from "@
 import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
 import { createTopic, deleteTask, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
-import { attentionUpdated, stageAttention } from "./helpers/attention";
 import { E2E_BASE } from "./helpers/test-server";
-import { interceptWebSocket } from "./helpers/ws-helpers";
 import { mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -215,24 +213,6 @@ test.describe("the column with twenty pieces of work", () => {
       expect(fit, text).toEqual({ afterName: true, inRow: true });
     }
     await sidebar.screenshot({ path: `${SHOTS}/column-days.png` });
-  });
-
-  test("on a row filled by its attention the line takes the row's ink, in the dark too", async ({ page, request }) => {
-    await page.setViewportSize({ width: 1440, height: 1000 });
-    const ws = await interceptWebSocket(page, /\/ws(?:\?|$)/);
-    const sidebar = await open(page, request, { working: true });
-    const row = sidebar.locator(`[data-order-id="${topics[3]}"] .row-card`);
-    for (const colorScheme of ["light", "dark"] as const) {
-      await page.emulateMedia({ colorScheme });
-      // Staged at each try: the real server knows of no such end and takes a staged one back.
-      await expect(async () => {
-        await stageAttention(ws, attentionUpdated(`topic:${topics[3]}`, { state: "finished" }));
-        await expect(row).toHaveAttribute("data-attention-fill", "done", { timeout: 1_000 });
-        const [late, name] = await row.evaluate((el) => [getComputedStyle(el.querySelector('[data-part="late"]')!).backgroundColor, getComputedStyle(el.querySelector("[data-row-name]")!).color]);
-        expect(late, `${colorScheme}: the late stretch`).toBe(name);
-        await sidebar.screenshot({ path: `${SHOTS}/column-filled-${colorScheme}.png` });
-      }).toPass({ timeout: 15_000 });
-    }
   });
 
   test("a sub-agent's row under its chat has its own line", async ({ page, request }) => {

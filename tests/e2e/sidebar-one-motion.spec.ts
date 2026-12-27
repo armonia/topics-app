@@ -164,9 +164,9 @@ test.describe("sidebar: one shape, one motion", () => {
   });
 
   test("the project's board chip keeps one shape while the project folds and opens", async ({ page, request }) => {
-    // 24 cards to make, three rounds of the fold and a reload for each width.
+    // 24 cards to make and three rounds of the fold.
     test.setTimeout(120_000);
-    // Two numbers of two digits: beside the name one of them gives way where the font leaves no room for both.
+    // Two states with cards: the row carries the urgent number, and its width is the same folded and open.
     const board = boardIdForPath(paths[TOP]!);
     const made: string[] = [];
     try {
@@ -192,36 +192,6 @@ test.describe("sidebar: one shape, one motion", () => {
       }
       // Over the rounds, not in each: a slow runner paints two frames of one fold.
       for (const what of ["fold", "open"] as const) expect(between[what], `${what}: the project moved`).toBeGreaterThanOrEqual(3);
-      // The dropdown says every number, short, at the width of its role. It is there when the chip hides one: in the
-      // narrowest column, where no font has room for both (with both in sight a press opens the board).
-      await page.evaluate(() => localStorage.setItem("app-settings", JSON.stringify({ ...JSON.parse(localStorage.getItem("app-settings") ?? "{}"), sidebarWidth: 248 })));
-      await openColumn(page);
-      await waitForLayoutSettled(page, SIDEBAR);
-      await expect(chip.locator("[data-count]")).toHaveCount(1);
-      await chip.click();
-      const menu = page.getByTestId("project-board-menu");
-      await expect(menu.getByTestId("project-board-menu-pending")).toHaveText("In attesa: 12");
-      expect(Math.round((await menu.boundingBox())!.width)).toBe(232);
-      // And inside the column, from its narrowest to where the row has room for
-      // every number and the chip hides none.
-      const inside: number[] = [];
-      for (const width of [248, 300, 400]) {
-        await page.evaluate((w) => localStorage.setItem("app-settings", JSON.stringify({ ...JSON.parse(localStorage.getItem("app-settings") ?? "{}"), sidebarWidth: w })), width);
-        await openColumn(page);
-        const col = (await page.locator(SIDEBAR).boundingBox())!;
-        expect(Math.round(col.width), "the column took the width").toBe(width);
-        await expect(chip.locator("[data-count]").first()).toHaveAttribute("data-count", "12", { timeout: 20_000 });
-        if ((await chip.getAttribute("aria-expanded")) === null) continue;
-        await chip.click();
-        await expect(menu).toBeVisible();
-        await waitForLayoutSettled(page, '[data-testid="project-board-menu"]');
-        const box = (await menu.boundingBox())!;
-        expect(box.x, `at ${width} it starts inside the column`).toBeGreaterThanOrEqual(col.x);
-        expect(box.x + box.width, `at ${width} it ends inside the column`).toBeLessThanOrEqual(col.x + col.width);
-        inside.push(width);
-      }
-      expect(inside, "the narrowest column has the dropdown").toContain(248);
-      test.info().annotations.push({ type: "dropdown at", description: inside.join(", ") });
     } finally {
       for (const id of made) await deleteTask(request, board, id).catch(() => {});
     }

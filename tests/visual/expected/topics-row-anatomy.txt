@@ -1,0 +1,6 @@
+# One shape for every row of the column: counts in a capsule, one state at the end, the arrow first (LAYOUT-47, LAYOUT-48).
+visual-desktop/chat.png
+visual-desktop/home.png
+visual-phone/chat.png
+visual-phone/home.png
+visual-phone/home-square.png

@@ -14,7 +14,7 @@ import { StateSign } from '../Shared/StateSign';
  * finished since. Alone it is the last time something happened, and says «fa»
  * so it never reads as a duration. A failure says its word instead of a time.
  */
-export function RowEnd({ state, since, last, count, label, time, word }: {
+export function RowEnd({ state, since, last, count, label, time, word, onPress }: {
   state: RowState;
   /** When the state began, in ms. */
   since?: number | null;
@@ -25,6 +25,8 @@ export function RowEnd({ state, since, last, count, label, time, word }: {
   label?: string;
   /** In place of the time: a clock with its own rule (the minutes worked on a card). */
   time?: ReactNode;
+  /** What a press on the sign does. */
+  onPress?: () => void;
   /** What a failure is called, when «error» is not it. */
   word?: string;
 }) {
@@ -32,7 +34,7 @@ export function RowEnd({ state, since, last, count, label, time, word }: {
   return (<>
     {state === 'needs-you' && <span aria-hidden="true" className="ask-ground" data-testid="ask-ground" />}
     <div className={`${ROW_TRAIL} row-end text-mini tabular-nums`} data-testid="row-end" data-row-state={state}>
-      <StateSign state={state} count={count} label={label} />
+      <StateSign state={state} count={count} label={label} onPress={onPress} />
       {state === 'error' ? <span className="row-end-word">{word ?? tr('rowState.errorWord')}</span>
         : time ?? (state === 'still'
           ? <RelativeTime at={last} suffix={tr('activity.updatedAgo', { label: '{label}' })} className="row-end-time" />

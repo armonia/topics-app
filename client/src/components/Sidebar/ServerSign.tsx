@@ -12,10 +12,9 @@
 import { Server } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { useT } from '../../hooks/useT';
-import { ON_FILL_TEXT_SOFT } from '../../lib/selectionStyles';
 import { listenLabel, reachableFromNetwork, type RunningServiceSummary } from '../../../../shared/background-work';
 
-export function ServerSign({ services, onFill }: { services: readonly RunningServiceSummary[] | undefined; onFill: boolean }) {
+export function ServerSign({ services }: { services: readonly RunningServiceSummary[] | undefined }) {
   const tr = useT();
   const running = (services ?? []).filter((s) => !s.ended);
   if (running.length === 0) return null;
@@ -28,7 +27,7 @@ export function ServerSign({ services, onFill }: { services: readonly RunningSer
   const title = tr(lan ? 'topic.serverOnLan' : 'topic.serverOn', { where });
   return (
     <span
-      className={cn('flex-shrink-0 flex items-center', lan ? 'text-amber-600 dark:text-amber-400' : onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-tertiary')}
+      className={cn('flex-shrink-0 flex items-center', lan ? 'text-amber-600 dark:text-amber-400' : 'text-app-text-tertiary')}
       title={title}
       aria-label={title}
       data-testid="row-server-sign"
