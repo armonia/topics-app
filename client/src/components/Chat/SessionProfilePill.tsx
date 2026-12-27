@@ -90,6 +90,8 @@ interface Props {
   openProvidersRef?: React.RefObject<((returnFocus?: HTMLElement | null) => void) | null>;
   /** This pill's pane is the focused one: a door with no anchor (the palette) opens here. */
   paneFocused?: boolean;
+  /** Which edge of the pill the panel keeps: the right one where the pill ends a row. */
+  align?: 'left' | 'right';
 }
 
 /**
@@ -119,7 +121,7 @@ function focusSectionSoon(sectionRef: React.RefObject<ProfileSection | null>) {
 export function SessionProfilePill({
   override, defaultProviderLabel, pinnedModel = null, onChange, onProviderOnly, topicsRouting, onTopicsRoutingChange,
   effort = null, onEffortChange, fastMode = false, fast = null, onToggleFastMode, projectId = null,
-  openRef, openProvidersRef, paneFocused = false,
+  openRef, openProvidersRef, paneFocused = false, align,
 }: Props) {
   const tr = useT();
   const [open, setOpen] = useState(false);
@@ -464,6 +466,7 @@ export function SessionProfilePill({
         anchorRef={buttonRef}
         onClose={close}
         initialLevel={initialLevel}
+        align={align}
         testId="session-profile-panel"
         ariaLabel={tr('chat.profile.title')}
         maxPanelPx={PANEL_MAX_PX}
