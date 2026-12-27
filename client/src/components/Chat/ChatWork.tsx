@@ -40,8 +40,8 @@ export function ChatWorkRow({ topicId, counts, open, onToggle, onAnswer }: {
   const locale = useLocale();
   const state = useCloseState(topicId);
   const turnOpen = useTopicLoading(topicId);
-  const standing = standingOf(state, turnOpen);
   const busy = counts.agents + counts.waits > 0;
+  const standing = standingOf(state, turnOpen, busy);
   const chips: [string, LucideIcon, string, string][] = [
     ...(counts.agents ? [['agents', Bot, String(counts.agents), tr(counts.agents === 1 ? 'chat.work.agent' : 'chat.work.agents')] as [string, LucideIcon, string, string]] : []),
     ...(counts.waits ? [['waits', Hourglass, String(counts.waits), tr(counts.waits === 1 ? 'chat.work.wait' : 'chat.work.waits')] as [string, LucideIcon, string, string]] : []),
@@ -122,7 +122,7 @@ export function ChatWorkSurface({ layout, onClose, children }: { layout: WorkLay
         className="absolute bottom-3 top-3 z-20 flex flex-col rounded-xl border border-app-border/60 bg-surface">
         <header className="flex items-center justify-between pl-2.5 pr-1 pt-1 text-mini text-app-text-secondary">
           {tr('chat.work.title')}
-          <Button variant="ghost" size="compact" icon={X} testId="chat-work-close" title={tr('chat.work.close')} onClick={onClose} />
+          <button type="button" data-testid="chat-work-close" title={tr('chat.work.close')} aria-label={tr('chat.work.close')} onClick={onClose} className="flex h-7 w-7 items-center justify-center rounded-md hover:bg-app-hover hover:text-app-text coarse:h-11 coarse:w-11"><X size={14} aria-hidden="true" /></button>
         </header>
         {body}
       </aside>

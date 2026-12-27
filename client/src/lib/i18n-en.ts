@@ -2576,6 +2576,7 @@ const EN = {
   'chat.work.close': 'Close',
   'chat.work.agent': 'agent',
   'chat.work.agents': 'agents',
+  'chat.work.agentsTitle': 'Agents',
   'chat.work.wait': 'wait',
   'chat.work.waits': 'waits',
   'chat.work.of': '{done} of {total}',
