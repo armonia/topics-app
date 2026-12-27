@@ -70,16 +70,6 @@
     "reference": "before-1440.jpg"
   },
   {
-    "component": "client/src/components/Chat/AutonomyPicker.tsx",
-    "widths": {
-      "375": "kit-375.jpg",
-      "768": "kit-768.jpg",
-      "1440": "kit-1440.jpg",
-      "3440": "kit-3440.jpg"
-    },
-    "reference": "before-1440.jpg"
-  },
-  {
     "component": "client/src/components/Chat/CheckpointTimeline.tsx",
     "widths": {
       "375": "kit-375.jpg",

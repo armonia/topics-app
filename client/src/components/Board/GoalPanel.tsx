@@ -11,6 +11,7 @@ import { useLocale, useT } from '../../hooks/useT';
 import { useConfirm } from '../../hooks/useConfirm';
 import { stripMarkdown } from '../../lib/stripMarkdown';
 import { Menu } from '../Shared/Menu';
+import { SuggestField } from '../Shared/SuggestField';
 import { Button, RowButton } from '../../ui/primitives/Button';
 import { TextField } from '../../ui/primitives/Field';
 import { Select } from '../Shared/Select';
@@ -57,18 +58,15 @@ function NameForm({ label, initial = '', submit, onSubmit, onCancel, suggestions
 }) {
   const tr = useT();
   const [value, setValue] = useState(initial);
-  const listId = `goal-names-${label.replace(/\W+/g, '-')}`;
   const save = () => { if (value.trim()) onSubmit(value.trim()); };
   return (
     <div
       className="flex flex-wrap items-center gap-1.5"
       onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onCancel(); } }}
     >
-      <TextField
-        autoFocus ariaLabel={label} placeholder={label} value={value} onChange={setValue} onEnter={save}
-        list={suggestions ? listId : undefined} className={INPUT}
-      />
-      {suggestions && <datalist id={listId}>{suggestions.map((s) => <option key={s} value={s} />)}</datalist>}
+      {suggestions
+        ? <SuggestField autoFocus ariaLabel={label} placeholder={label} value={value} onChange={setValue} onEnter={save} suggestions={suggestions} className={INPUT} />
+        : <TextField autoFocus ariaLabel={label} placeholder={label} value={value} onChange={setValue} onEnter={save} className={INPUT} />}
       <Button variant="primary" size="compact" className={PRIMARY} onClick={value.trim() ? save : false}>{submit}</Button>
       <Button variant="ghost" size="compact" className={QUIET} onClick={onCancel}>{tr('board.goal.cancel')}</Button>
     </div>
@@ -132,8 +130,7 @@ export function NewGoalPanel({ tree, projectId, actions, hidden, onClose, onCrea
           </div>
         )}
         <TextField autoFocus label={tr('board.goal.name')} value={title} onChange={setTitle} onEnter={create} testId="goal-new-name" className="w-full" />
-        <TextField label={tr('board.goal.firstGroup')} value={group} onChange={setGroup} onEnter={create} placeholder={tr('board.goal.defaultGroup')} list="goal-new-groups" className="w-full" />
-        <datalist id="goal-new-groups">{areas.map((a) => <option key={a} value={a} />)}</datalist>
+        <SuggestField label={tr('board.goal.firstGroup')} value={group} onChange={setGroup} onEnter={create} placeholder={tr('board.goal.defaultGroup')} suggestions={areas} testId="goal-new-group" className="w-full" />
         {failed && <p role="alert" className="text-compact text-rose-800 dark:text-rose-300">{tr('board.goal.writeFailed')}</p>}
         <Button variant="primary" className={PRIMARY} onClick={ready ? create : false} testId="goal-new-create">{tr('board.goal.create')}</Button>
       </div>

@@ -96,7 +96,8 @@ const CASES: Case[] = [
     open: async (page) => {
       // Asked again until the start has looked at the key: only then a refusal is an offer.
       await expect(async () => {
-        await page.evaluate(() => fetch("/api/app-settings", { method: "PUT", body: "{}" }));
+        // Marked as the person's own act: the offer never follows a write the app sends by itself.
+        await page.evaluate(() => fetch("/api/app-settings", { method: "PUT", body: "{}", personGesture: true } as RequestInit));
         await expect(page.getByTestId("person-key-action")).toBeVisible({ timeout: 1_000 });
       }).toPass({ timeout: 15_000 });
       await page.getByTestId("person-key-action").click();
