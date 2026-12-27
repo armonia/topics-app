@@ -57,11 +57,12 @@ function loopback(a: string): boolean {
 /**
  * An address on the local network.
  *
- * The RFC 1918 private ranges, IPv4 link-local, and the two IPv6 forms a home
- * network actually uses: `fe80::/10` (link-local) and `fc00::/7` (unique
- * local).
+ * The RFC 1918 private ranges, IPv4 link-local, the shared range
+ * `100.64.0.0/10` that Tailscale hands to the owner's own devices, and the two
+ * IPv6 forms a home network actually uses: `fe80::/10` (link-local) and
+ * `fc00::/7` (unique local).
  *
- * `172.16.0.0/12` is checked on the second octet and not with a text prefix:
+ * `172.16.0.0/12` and `100.64.0.0/10` are checked on the second octet and not with a text prefix:
  * `172.1` and `172.200` are not private, and a `startsWith("172.1")` would
  * catch both.
  */
@@ -73,6 +74,11 @@ function privato(a: string): boolean {
   if (m) {
     const secondo = Number(m[1]);
     if (secondo >= 16 && secondo <= 31) return true;
+  }
+  const cg = /^100\.(\d{1,3})\./.exec(a);
+  if (cg) {
+    const secondo = Number(cg[1]);
+    if (secondo >= 64 && secondo <= 127) return true;
   }
   if (/^fe[89ab][0-9a-f]:/.test(a)) return true;
   if (/^f[cd][0-9a-f]{2}:/.test(a)) return true;

@@ -44,6 +44,19 @@ describe("provenienza · la rete di casa non si confonde con Internet", () => {
     expect(provenienzaDi("172.199.0.1")).toBe("internet");
   });
 
+  test("`100.64/10` (Tailscale) è LAN, letto sul secondo ottetto", () => {
+    // The same tailnet device was "lan" over IPv6 (`fd7a:…` falls in fc00::/7)
+    // and "internet" over IPv4.
+    for (const ip of [
+      "100.64.0.1", "100.75.90.18", "100.127.255.254", "::ffff:100.75.90.18",
+    ]) {
+      expect(`${ip} → ${provenienzaDi(ip)}`).toBe(`${ip} → lan`);
+    }
+    for (const ip of ["100.63.255.255", "100.128.0.1"]) {
+      expect(`${ip} → ${provenienzaDi(ip)}`).toBe(`${ip} → internet`);
+    }
+  });
+
   test("questa macchina è locale, anche vestita da IPv6", () => {
     for (const ip of ["127.0.0.1", "127.1.2.3", "::1", "::ffff:127.0.0.1", "localhost"]) {
       expect(`${ip} → ${provenienzaDi(ip)}`).toBe(`${ip} → locale`);
