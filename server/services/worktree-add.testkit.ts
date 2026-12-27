@@ -40,7 +40,7 @@ export function filesUnder(dir: string): string[] {
 }
 
 /** `btrfs filesystem du` of `dir`: the bytes it owns alone, or null when `dir` is not on btrfs. */
-function btrfsExclusive(dir: string): number | null {
+function exclusiveBytes(dir: string): number | null {
   try {
     const res = Bun.spawnSync(["btrfs", "filesystem", "du", "-s", "--raw", dir]);
     if (res.exitCode !== 0) return null;
@@ -58,6 +58,6 @@ export function ownedMeter(probeDir: string): ((dirs: string[]) => number) | nul
     const owned = privateSizeMeter();
     return (dirs) => dirs.flatMap(filesUnder).reduce((sum, file) => sum + owned(file), 0);
   }
-  if (btrfsExclusive(probeDir) === null) return null;
-  return (dirs) => dirs.reduce((sum, dir) => sum + btrfsExclusive(dir)!, 0);
+  if (exclusiveBytes(probeDir) === null) return null;
+  return (dirs) => dirs.reduce((sum, dir) => sum + exclusiveBytes(dir)!, 0);
 }
