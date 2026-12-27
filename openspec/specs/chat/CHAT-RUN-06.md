@@ -32,8 +32,10 @@ Apri nel terminale».
 La password non SHALL finire in database, log, output, messaggi, argomenti,
 ambiente o notifiche. La risposta
 (`POST /api/sessions/:key/command-runs/:runId/password`) è rifiutata a un
-ospite e a un agente; da un altro dispositivo chiede connessione cifrata e la
-firma della persona.
+ospite e a un agente; da un altro dispositivo chiede connessione cifrata. Con
+una chiave della persona registrata la risposta SHALL portare la sua firma
+(Touch ID o passkey), anche dal computer del server; senza chiave basta il
+clic, come per le altre impostazioni proprie (`isPersonForOwnSetting`).
 
 #### Mac: conferma di macOS
 
@@ -48,10 +50,12 @@ Face ID: non ancora scritto.
   stesso, e il servizio ne controlla la firma del codice (il requisito scritto
   da `install.sh`, con hardened runtime). Ogni altro processo è scartato senza
   risposta e senza finestra. La finestra la apre solo il servizio, da root.
-- La finestra SHALL mostrare prima il comando, poi la cartella. Se il testo non
-  ci sta tutto (1.000 caratteri, 30 righe da 35, con le parole che vanno a capo
-  intere e ogni carattere non ASCII che vale due) il comando è rifiutato con una
-  riga che lo dice.
+- La finestra è la barriera, e SHALL mostrare prima il comando, poi la
+  cartella. Comando e cartella sono solo ASCII stampabile (più l'a capo nel
+  comando): niente tabulazioni, accenti o altri alfabeti. Il testo intero sta in
+  20 righe da 30 caratteri, con le parole che vanno a capo intere e `M W m w @
+  %` che valgono due. Il resto è rifiutato con una riga che dice di aprirlo nel
+  terminale.
 - Chi è accettato ha 5 secondi per mandare la richiesta intera, poi è chiuso.
 - Stop, o un riavvio del server, chiude la chiamata: il servizio uccide il
   comando.

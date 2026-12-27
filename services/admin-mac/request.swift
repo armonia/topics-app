@@ -17,11 +17,15 @@ import Foundation
 
 let challengeLength = 16
 let cwdLimit = 4096
+/// Far past what the window holds: a long command is told why, not just dropped.
+let commandLimit = 16384
+/// The window of macOS is narrow: characters in a row, and as many rows as stay
+/// on the screen of a laptop.
+let windowRowLength = 30
+let windowRows = 20
 /// All of the window's text: longer than this and the run is refused.
-let windowLimit = 1000
-/// The window of macOS is narrow: characters in a row, and rows shown whole.
-let windowRowLength = 35
-let windowRows = 30
+let windowLimit = windowRowLength * windowRows
+let refusalLine = "The confirmation window cannot show all of this command: open it in the terminal.\n"
 /// How long a caller has to send the whole request.
 let requestSeconds = 5.0
 
@@ -69,15 +73,10 @@ func readText(_ fd: Int32, limit: Int, until deadline: Date) -> String? {
     return nil
 }
 
-/// Nothing invisible: what the window shows has to be what the shell reads.
-func isPlain(_ text: String) -> Bool {
-    text.unicodeScalars.allSatisfy { s in
-        if s == "\n" || s == "\t" { return true }
-        switch s.properties.generalCategory {
-        case .control, .format, .lineSeparator, .paragraphSeparator, .privateUse, .unassigned, .surrogate: return false
-        default: return true
-        }
-    }
+/// Printable ASCII and newlines only: anything else may be invisible, or wider
+/// than it counts and push the end of the command off the window.
+func isShowable(_ text: String) -> Bool {
+    text.unicodeScalars.allSatisfy { $0 == "\n" || (0x20...0x7e).contains($0.value) }
 }
 
 /// The command comes first; the folder can never push it out of sight.
@@ -86,15 +85,14 @@ func windowText(command: String, cwd: String) -> String {
 }
 
 /// Rows one line takes in the window: a word that fits a row moves down whole,
-/// and anything outside ASCII may be twice as wide.
+/// and the widest letters of the window's font take the room of two.
 func rowsTaken(_ line: Substring) -> Int {
     var rows = 1
     var used = 0
     var word = 0
-    for s in line.unicodeScalars {
-        // A tab takes the room of several characters.
-        let width = s == "\t" ? 8 : s.isASCII ? 1 : 2
-        let breaks = s == " " || s == "\t"
+    for c in line {
+        let width = "MWmw@%".contains(c) ? 2 : 1
+        let breaks = c == " "
         word = breaks ? 0 : word + width
         used += width
         if used > windowRowLength {
@@ -105,10 +103,10 @@ func rowsTaken(_ line: Substring) -> Int {
     return rows
 }
 
-/// Would the window show all of it? Counted in code points and in rows.
+/// Would the window show all of it?
 func fitsWindow(_ text: String) -> Bool {
     let rows = text.split(separator: "\n", omittingEmptySubsequences: false).reduce(0) { $0 + rowsTaken($1) }
-    return text.unicodeScalars.count <= windowLimit && rows <= windowRows
+    return text.count <= windowLimit && rows <= windowRows
 }
 
 struct Request {
@@ -130,15 +128,15 @@ func approvedRequest(_ client: Int32, identify: (Int32) -> String?, approve: (St
     // then became the server, or passed the socket on, is not the same caller.
     guard readAll(client, challengeLength, until: deadline) == challenge, identify(client) == caller,
           let cwd = readText(client, limit: cwdLimit, until: deadline),
-          let command = readText(client, limit: windowLimit * 4, until: deadline)
+          let command = readText(client, limit: commandLimit, until: deadline)
     else { return nil }
-    guard !command.isEmpty, isPlain(command), isPlain(cwd), !cwd.contains("\n") else {
+    guard !command.isEmpty else {
         send(client, "R")
         return nil
     }
     let shown = windowText(command: command, cwd: cwd)
-    guard fitsWindow(shown) else {
-        send(client, "O", Array("The confirmation window cannot show all of this command: run it in the terminal.\n".utf8))
+    guard isShowable(command), isShowable(cwd), !cwd.contains("\n"), fitsWindow(shown) else {
+        send(client, "O", Array(refusalLine.utf8))
         send(client, "R")
         return nil
     }

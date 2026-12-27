@@ -316,22 +316,21 @@ fn is_encrypted(headers: &HeaderMap) -> bool {
 }
 
 /// `POST …/command-runs/:runId/password`: the owner only, from the window that
-/// pressed Run; from another device than the server's computer, encrypted and
-/// signed by the person. The password is in this body and nowhere else, and no
-/// message here quotes the body.
+/// pressed Run; from another device than the server's computer, encrypted. With
+/// a key of the person's registered it takes their signature, with none the
+/// click is enough (`isPersonForOwnSetting`). The password is in this body and
+/// nowhere else, and no message here quotes the body.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn answer(app: &Arc<App>, fleet: &Arc<Fleet>, ctx: &Ctx, headers: &HeaderMap, target: &str, body: &[u8], session: &str, run: &str) -> (u16, Value) {
     let person = Person::new(app, ctx);
     if !person.by_interface(headers) {
         return (403, Person::only_body("The administrator password"));
     }
-    if !from_server_computer(ctx, headers) {
-        if !is_encrypted(headers) {
-            return refusal(403, "insecure_connection", "The password travels only over an encrypted connection");
-        }
-        if !person.verified("POST", target, headers, body) {
-            return (403, Person::only_body("The administrator password"));
-        }
+    if !from_server_computer(ctx, headers) && !is_encrypted(headers) {
+        return refusal(403, "insecure_connection", "The password travels only over an encrypted connection");
+    }
+    if !person.for_own_setting("POST", target, headers, body) {
+        return (403, Person::only_body("The administrator password"));
     }
     let asked: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
     let prompt = asked["promptId"].as_str().unwrap_or_default();
