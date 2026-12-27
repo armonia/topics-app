@@ -4221,6 +4221,16 @@ git vero, e il chip del nodo sopravvive al reload.
 - **THEN** la card SHALL andare in review con `cloud_push_denied`, nominando l'account
 - **AND** un 403 citato solo nel riassunto finale SHALL NOT bloccare l'account
 
+#### Scenario: la card chiede immagini e la consegna cloud non ne porta
+- **GIVEN** una card il cui testo o la cui barra chiede una prova per immagini, e una consegna cloud senza nessuna immagine
+- **THEN** la card SHALL NOT entrare in review, e la sessione SHALL ricevere il motivo in un secondo giro
+- **AND** al secondo giro senza immagini la card SHALL lasciare il cloud, o fermarsi col motivo se nessuna macchina può fare le foto
+
+#### Scenario: le immagini della sessione cloud tornano col ramo
+- **GIVEN** immagini committate sotto `.topics-proof/` sul ramo di consegna e tolte nel commit successivo
+- **THEN** la board SHALL leggerle dalla storia del ramo e allegarle al thread della card
+- **AND** lo scatto del ponte Mac SHALL NOT bastare per un confronto, un prima/dopo, due larghezze o una pagina che esiste solo su un ramo
+
 ### Requirement: KANBAN-77 — Un nodo è vivo finché i suoi POLL rispondono, non finché l'orologio dice di sì
 
 La vitalità di una corsa remota SHALL essere contata in POLL FALLITI
@@ -6704,7 +6714,7 @@ senza barra non la riceve.
 
 ### Requirement: KANBAN-WORK-REF-01 — Every unit of work names the requirement it changes
 
-Work SHALL enter from a requirement (spec-flow D24). Every pull request SHALL carry, in at least one of its commits, a trailer `Req: <ID>` naming a `### Requirement: <ID>` of `openspec/specs/`, or `Change: <name>` naming a folder of `openspec/changes/`, and every declared reference SHALL resolve. Work on tooling (CI, gates, board, test infrastructure) SHALL name the product requirement it unblocks. When no requirement fits, the requirement SHALL be written first. Merge and release commits (`chore(release)`, `github-actions[bot]`) declare nothing. The CI job `gates` SHALL run `spec-flow check-work-ref` on the commits of every pull request (against its base) and of every merge group (against the group's base). The pull request body SHALL NOT count: a merge group has none, so a reference written only there would pass the pull request and fail in the queue. The kickoff of a board card SHALL tell its agent to write the trailer in its commits and in the pull request body. The move of a board card to review SHALL run the same `spec-flow check-work-ref` in the card's worktree against origin's main, and SHALL refuse the delivery (409 `review_needs_work_ref`) when it is red, naming `Req:` and `Change:` and the commit (even an empty one) that fixes it; a check that cannot run lets the delivery through, and CI still holds the line. The check SHALL apply only to a project whose CI workflows run `check-work-ref`, and a delivery planted from a node or the cloud SHALL be checked the same way on its planted branch before the card enters review, going back to its agent with the reasons when red.
+Work SHALL enter from a requirement (spec-flow D24). Every pull request SHALL carry, in at least one of its commits, a trailer `Req: <ID>` naming a `### Requirement: <ID>` of `openspec/specs/`, or `Change: <name>` naming a folder of `openspec/changes/`, and every declared reference SHALL resolve. Work on tooling (CI, gates, board, test infrastructure) SHALL name the product requirement it unblocks. When no requirement fits, the requirement SHALL be written first. Merge and release commits (`chore(release)`, `github-actions[bot]`) declare nothing. The CI job `gates` SHALL run `spec-flow check-work-ref` on the commits of every pull request (against its base) and of every merge group (against the group's base). The pull request body SHALL NOT count: a merge group has none, so a reference written only there would pass the pull request and fail in the queue. The kickoff of a board card SHALL tell its agent to write the trailer in its commits and in the pull request body. The move of a board card to review SHALL run the same `spec-flow check-work-ref` in the card's worktree against origin's main, and SHALL refuse the delivery (409 `review_needs_work_ref`) when it is red, naming `Req:` and `Change:` and the commit (even an empty one) that fixes it; a check that cannot run lets the delivery through, and CI still holds the line. The check SHALL apply only to a project whose CI workflows run `check-work-ref`, and a delivery planted from a node or the cloud SHALL be checked the same way on its planted branch before the card enters review, going back to its agent with the reasons when red. On a planted branch, when that check is red and the branch touches exactly ONE requirement (it changed the text of its `### Requirement:` section) or ONE change (a folder of `openspec/changes` whose name does not start with `_`), the board SHALL add an empty commit declaring it, verify it with the same check, and let the delivery go on without another run; with none or more than one it SHALL send the delivery back naming the candidates. A `@covers` tag of a test SHALL only be listed to the agent, never declared.
 
 #### Scenario: a pull request without a reference
 - **GIVEN** a pull request whose commits carry no `Req:` and no `Change:` trailer
@@ -6730,6 +6740,16 @@ Work SHALL enter from a requirement (spec-flow D24). Every pull request SHALL ca
 - **GIVEN** a project with `openspec/specs` whose CI workflows never run `check-work-ref`
 - **WHEN** its agent sets a card to review with no trailer
 - **THEN** the delivery SHALL NOT be refused
+
+#### Scenario: a planted branch that speaks for one requirement
+- **GIVEN** a cloud run whose planted branch carries no trailer and changes the section of one requirement only
+- **WHEN** the board checks it before review
+- **THEN** the card SHALL enter review on a tip that declares that requirement, with no second run
+
+#### Scenario: a planted branch that speaks for two
+- **GIVEN** a cloud run whose planted branch carries no trailer and changes two requirements
+- **WHEN** the board checks it before review
+- **THEN** the card SHALL go back to its agent with both named, and the branch SHALL be left as delivered
 
 #### Scenario: a delivery planted from a node
 - **GIVEN** a run on a node or the cloud whose planted branch carries no `Req:` or `Change:`

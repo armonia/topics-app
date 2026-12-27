@@ -52,7 +52,7 @@ export function ciRequiresWorkRef(worktreePath: string): boolean {
 }
 
 /** origin's main, else the local main: the same base `strayBranches` reads. */
-async function defaultBase(worktreePath: string): Promise<string | null> {
+export async function defaultBase(worktreePath: string): Promise<string | null> {
   for (const ref of ["refs/remotes/origin/main", "refs/heads/main"]) {
     const r = await runGit(worktreePath, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], { timeoutMs: SPAWN_TIMEOUT.query });
     if (r.code === 0) return ref;

@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
-# Re-runs a run (CI, Sidecar smoke, channels) whose ONLY red is a job GitHub never gave a runner to.
+# Re-runs a run (CI, Sidecar smoke, channels) whose ONLY red is a job that judged nothing: GitHub
+# never gave it a runner, or its checkout hung until the job's time limit.
 # Measured 10/12 on 245 macOS jobs: 16 were cancelled by GitHub itself after ~43 min in
 # the queue ("The job was not acquired by Runner of type hosted even after multiple
 # attempts", macOS arm64 capacity), with no step run. That is no verdict on the code,
 # yet it turned the pull request red and someone had to press re-run by hand.
+# Measured 26/12: `unit-scope` spent 301 s and `changes` 605 s on actions/checkout and were
+# cancelled at `timeout-minutes` (runs 51994720409 and 51985586746), with no test run.
 #
 # Usage: ci-rerun-starved.sh <run id>    (needs GITHUB_REPOSITORY and a token for gh)
 # Exit 0 also when it decides not to re-run: it prints why.
@@ -12,6 +15,7 @@ set -euo pipefail
 repo=${GITHUB_REPOSITORY:?GITHUB_REPOSITORY missing}
 max_attempt=${MAX_ATTEMPT:-3}
 starved_text='was not acquired by Runner'
+expired_text='exceeded the maximum execution time'
 
 # One seam for the test: a fake gh_api replaces this function.
 gh_api() { gh api "repos/$repo/$1"; }
@@ -24,6 +28,14 @@ red_jobs() { jq '[.jobs[] | select(.conclusion != "success" and .conclusion != "
 # `changes` never placed, `verdict` red). Only a failure is set aside: a cancelled one is
 # judged like any other job. A real red behind a summary is still in the list itself.
 drop_derived() { jq '[.[] | select((.conclusion == "failure" and (.name == "verdict" or .name == "check" or .name == "unit")) | not)]'; }
+
+# True when the checkout is the one step the cancel cut: an expiry inside any other step, or
+# next to a failed one, may be the code's own doing.
+only_checkout_cut() {
+  jq -e --argjson id "$1" '.[] | select(.id == $id)
+    | [.steps[]? | select(.conclusion == "cancelled" or .conclusion == "failure")]
+    | length == 1 and .[0].conclusion == "cancelled" and (.[0].name | startswith("Run actions/checkout@"))' >/dev/null
+}
 
 main() {
   local run_id=$1 run attempt branch event conclusion workflow latest jobs red own ids id msg
@@ -49,8 +61,8 @@ main() {
   jobs=$(gh_api "actions/runs/$run_id/attempts/$attempt/jobs?per_page=100")
   red=$(red_jobs <<<"$jobs")
   if [ "$(jq length <<<"$red")" = 0 ]; then echo "run $run_id: no red job"; return 0; fi
-  # Only GitHub's own annotation tells starvation apart: a human cancel ("The run was
-  # canceled by @...") has the same shape (no runner, no step) and must stay cancelled.
+  # Only GitHub's own annotation tells starvation or an expiry apart: a human cancel ("The run
+  # was canceled by @...") has the same shape (no runner or one cut step) and must stay cancelled.
   # Failures first, so a real red stops at the first call.
   own=$(drop_derived <<<"$red")
   # Summaries alone are a red nobody starved: at least one job must carry the annotation.
@@ -60,11 +72,12 @@ main() {
     msg=$(gh_api "check-runs/$id/annotations" | jq -r '[.[].message] | join(" ")')
     case "$msg" in
       *"$starved_text"*) ;;
+      *"$expired_text"*) only_checkout_cut "$id" <<<"$own" || { echo "run $run_id: job $id ran out of time past its checkout: no re-run"; return 0; } ;;
       *) echo "run $run_id: job $id is a real red or a human cancel: no re-run"; return 0 ;;
     esac
   done
 
-  echo "run $run_id: $(jq -r '[.[].name] | join(", ")' <<<"$own") never got a runner: re-running"
+  echo "run $run_id: $(jq -r '[.[].name] | join(", ")' <<<"$own") judged nothing (no runner, or a hung checkout): re-running"
   gh_api_rerun "$run_id"
 }
 

@@ -231,6 +231,7 @@ const IDENTITY_IT: Dict = {
   'plan.checkoutErr.not_configured': 'Su questa installazione il pagamento non è configurato.',
   'plan.checkoutErr.no_installation': 'Non sappiamo per quale installazione stiamo comprando.',
   'plan.checkoutErr.bad_seats': 'Quel numero di posti non va bene.',
+  'plan.checkoutErr.person_only': 'Serve la tua firma: abbonati dall’app Topics sul Mac e conferma quando te lo chiede, oppure dal telefono con la passkey.',
   'plan.checkoutErr.upstream_error': 'Il servizio di pagamento ha risposto male. Riprova fra poco.',
   'plan.checkoutErr.unreachable': 'Non si riesce a parlare col servizio di pagamento. Qui non cambia niente.',
   // The refusals of `/api/auth/**` (`shared/auth-codes.ts`).
