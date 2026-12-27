@@ -161,16 +161,18 @@ test("CHROME-UNDER-04: no room on the bar, one button opens everything and nothi
 test("CHROME-UNDER-04: a card dragged to the top of a scrolled column brings the column back up", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "CHROME-UNDER-04" });
   await open(page, request, SCENES["board, columns"]!);
-  const body = page.getByTestId("kanban-column-body-review");
+  const body = page.getByTestId("kanban-column-body-todo");
   await body.evaluate((el) => { el.scrollTop = 700; });
-  const head = page.getByTestId("kanban-column-review").locator(".under-chrome-column-head");
+  const head = page.getByTestId("kanban-column-todo").locator(".under-chrome-column-head");
   const bar = (await page.locator(".pane-chrome-bar").first().boundingBox())!;
   const at = (await head.boundingBox())!;
   expect(at.y, "the head of the column stands below the bar").toBeGreaterThanOrEqual(bar.y + bar.height);
-  expect(await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest(".under-chrome-column-head"), { x: at.x + at.width / 2, y: at.y + at.height / 2 }), "and over the cards").toBe(true);
+  // What is painted there, transparent layers for the pointer aside: the head first, then the cards.
+  const stack = await page.evaluate(({ x, y }) => document.elementsFromPoint(x, y).map((el) => el.closest(".under-chrome-column-head") ? "head" : el.closest('[data-testid^="kanban-column-body"]') ? "card" : el.className || el.tagName), { x: at.x + at.width / 2, y: at.y + at.height / 2 });
+  expect(stack.filter((s) => s === "head" || s === "card")[0], `over the cards: ${stack.join(" | ").slice(0, 600)}`).toBe("head");
   const from = await body.evaluate((el) => {
-    const seen = Array.from(el.querySelectorAll("*")).filter((c) => c.children.length === 0 && /^Ordine review/.test(c.textContent!)).map((c) => c.getBoundingClientRect()).find((r) => r.top > 200 && r.bottom < 760)!;
-    return { x: seen.left + 20, y: seen.top + 6 };
+    const seen = Array.from(el.querySelectorAll("[data-task-card]")).map((c) => c.getBoundingClientRect()).find((r) => r.top > 200 && r.top < 560)!;
+    return { x: seen.left + 60, y: seen.top + 12 };
   });
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
