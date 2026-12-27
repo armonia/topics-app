@@ -54,7 +54,7 @@ export async function seedTabletScene(request: APIRequestContext): Promise<Table
   initGitRepo(project);
   const topicName = "Rifare la pagina del carrello";
   const { id: topicId } = await createTopic(request, topicName, { projectPath: project });
-  const others = [];
+  const others: string[] = [];
   for (const name of ["Preventivo per la fiera", "Foto dei prodotti nuovi", "Spedizioni di gennaio"]) others.push((await createTopic(request, name, { projectPath: project })).id);
   const { topics } = (await (await request.get(`${E2E_BASE}/api/topics`)).json()) as { topics: Record<string, { sessionKey: string }> };
   const sessionKey = topics[topicId].sessionKey;

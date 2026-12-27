@@ -30,6 +30,7 @@ async function openChat(page: Page): Promise<void> {
   await page.getByRole("treeitem", { name: new RegExp(scene.topicName) }).first().click();
   await expect(page.getByTestId("subagents-strip")).toBeVisible({ timeout: 20_000 });
   await expect(page.getByTestId("chat-changes-strip")).toBeVisible();
+  await expect(page.getByTestId("goal-bar")).toBeVisible();
 }
 
 /** Every pair of things on the goal's row that share pixels. */
@@ -94,6 +95,8 @@ test.describe("upright, with a finger", () => {
     await panel.getByText("README.md").tap();
     await expect(panel).toBeHidden();
     // Closing the column to read better does not bring the panel out.
+    await page.getByRole("treeitem", { name: new RegExp(scene.topicName) }).first().tap();
+    await expect(chat).toBeVisible();
     await page.locator("[data-sidebar] .sidebar-header button").first().tap();
     await expect.poll(async () => (await chat.boundingBox())!.width).toBe(TURNS.upright.width);
     await expect(panel).toBeHidden();

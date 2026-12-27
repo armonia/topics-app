@@ -14,7 +14,7 @@ import { useGitStatus } from '../../hooks/useGitStatus';
 import { isRecentFailure } from '../../lib/processFailure';
 import { hasGitStateToShow } from '../../lib/gitVisibility';
 import { DRAG_SLOP_PX } from '../../hooks/useGridResize';
-import { edgeGrip } from '../../lib/edgeGrip';
+import { takeEdge } from '../../lib/edgeGrip';
 import { EdgeGripMark } from '../Layout/EdgeGripMark';
 import type { WSMessage } from '../../types';
 import { useHoverReveal } from '../../hooks/useHoverReveal';
@@ -1302,7 +1302,7 @@ export function ProjectSidebar({
           meta, resta visibile e non prende il mouse. */}
       <div
         data-testid="project-sidebar-resizer"
-        {...edgeGrip('x', startWidthResize)}
+        data-edge-grip="x" onPointerDown={(e) => takeEdge(e, startWidthResize)} onMouseDown={(e) => e.preventDefault()}
         onDoubleClick={resetWidth}
         title={tr('project.sidebar.resize')}
         className="absolute top-10 md:top-8.5 bottom-0 right-0 w-2 z-20 cursor-col-resize"
@@ -1378,7 +1378,7 @@ export function ProjectSidebar({
               data-testid="project-sidebar-split-files"
               data-resize-active={active ? 'true' : 'false'}
               className={`h-0.25 flex-shrink-0 relative z-10 ${active ? 'cursor-row-resize' : ''}`}
-              {...edgeGrip('y', active ? startBottomResize(firstBottom!) : undefined)}
+              data-edge-grip={active ? 'y' : undefined} onPointerDown={active ? (e) => takeEdge(e, startBottomResize(firstBottom!)) : undefined} onMouseDown={active ? (e) => e.preventDefault() : undefined}
               // Doppio clic: la sezione torna ad adattarsi al contenuto.
               onDoubleClick={active ? resetBottomAuto(firstBottom!) : undefined}
               title={active ? tr('project.sidebar.resizeFit') : undefined}
@@ -1436,7 +1436,7 @@ export function ProjectSidebar({
               className={`h-0.25 flex-shrink-0 relative z-10 ${active ? 'cursor-row-resize' : ''}`}
               // SOTTO il divisore ci sono i Processi: sono loro a crescere
               // quando lo si alza. Qui c'era `('git','processes')`.
-              {...edgeGrip('y', active ? startBottomResize('processes', 'git') : undefined)}
+              data-edge-grip={active ? 'y' : undefined} onPointerDown={active ? (e) => takeEdge(e, startBottomResize('processes', 'git')) : undefined} onMouseDown={active ? (e) => e.preventDefault() : undefined}
               onDoubleClick={active ? resetBottomAuto('processes', 'git') : undefined}
               title={active ? tr('project.sidebar.resizeFit') : undefined}
             >

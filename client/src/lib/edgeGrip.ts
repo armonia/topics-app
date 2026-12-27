@@ -20,26 +20,29 @@ const DECIDE_PX = 8;
 /** From the border of the screen the system has a gesture of its own («back»): there the first movement decides. */
 const SCREEN_EDGE_PX = 28;
 
-/** The props of an edge. `start` runs on the press, or when a finger has crossed the line. */
+/** The press on an edge. `start` runs here: on a mouse's press, or once a finger has crossed the line. */
+export function takeEdge(e: ReactPointerEvent<HTMLElement>, start: (e: ReactPointerEvent<HTMLElement>) => void): void {
+  // Refused on a pointer that is already gone: the drag then lives on the window's events alone.
+  try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* not an active pointer */ }
+  // Its mark is lit for as long as it is held.
+  const edge = e.currentTarget;
+  const release = () => {
+    edge.removeAttribute('data-held');
+    window.removeEventListener('pointerup', release);
+    window.removeEventListener('pointercancel', release);
+  };
+  edge.setAttribute('data-held', '');
+  window.addEventListener('pointerup', release);
+  window.addEventListener('pointercancel', release);
+  start(e);
+}
+
+/** The props of an edge whose handler comes from outside. One that reads refs writes them out, with `takeEdge`. */
 export function edgeGrip(axis: GripAxis, start: ((e: ReactPointerEvent<HTMLElement>) => void) | undefined) {
   if (!start) return {};
   return {
     'data-edge-grip': axis,
-    onPointerDown: (e: ReactPointerEvent<HTMLElement>) => {
-      // Refused on a pointer that is already gone: the drag then lives on the window's events alone.
-      try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* not an active pointer */ }
-      // Its mark is lit for as long as it is held.
-      const edge = e.currentTarget;
-      const release = () => {
-        edge.removeAttribute('data-held');
-        window.removeEventListener('pointerup', release);
-        window.removeEventListener('pointercancel', release);
-      };
-      edge.setAttribute('data-held', '');
-      window.addEventListener('pointerup', release);
-      window.addEventListener('pointercancel', release);
-      start(e);
-    },
+    onPointerDown: (e: ReactPointerEvent<HTMLElement>) => takeEdge(e, start),
     // Not on `pointerdown`: refusing that one leaves the text selection free to start.
     onMouseDown: (e: ReactMouseEvent) => e.preventDefault(),
   };

@@ -26,7 +26,7 @@ import { type LayoutNode, type SplitChild, type SplitDir, isLeaf } from '../../s
 import { gapHasDivider } from './splitDivider';
 import { dividerKeyAction } from './splitKeyboard';
 import { assignSplitKeys, EMPTY_SPLIT_KEYS, type SplitKeyState } from './splitKeys';
-import { edgeGrip } from '../../lib/edgeGrip';
+import { takeEdge } from '../../lib/edgeGrip';
 import { EdgeGripMark } from './EdgeGripMark';
 
 const NO_CHILDREN: readonly SplitChild[] = [];
@@ -361,7 +361,8 @@ function Divider({ dir, gutter, onResize, onEqualize, share }: DividerProps): Re
       onKeyDown={canDrag ? onKeyDown : undefined}
       onFocus={canDrag ? (e) => setKeyFocus(e.currentTarget.matches(':focus-visible')) : undefined}
       onBlur={canDrag ? () => setKeyFocus(false) : undefined}
-      {...edgeGrip(horizontal ? 'x' : 'y', canDrag ? startDrag : undefined)}
+      data-edge-grip={canDrag ? (horizontal ? 'x' : 'y') : undefined}
+      onPointerDown={canDrag ? (e) => takeEdge(e, startDrag) : undefined}
       onMouseDown={canDrag ? (e) => { e.preventDefault(); e.stopPropagation(); } : undefined}
       onDoubleClick={onEqualize ? (e) => { e.preventDefault(); e.stopPropagation(); onEqualize(); } : undefined}
       style={{

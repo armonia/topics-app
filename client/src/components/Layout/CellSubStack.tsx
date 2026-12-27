@@ -4,7 +4,7 @@ import { equalizeWidths } from './gridWidths';
 import { MIN_PANE_FRACTION } from './constants';
 import { DRAG_SLOP_PX } from '../../hooks/useGridResize';
 import { useT } from '../../hooks/useT';
-import { edgeGrip } from '../../lib/edgeGrip';
+import { takeEdge } from '../../lib/edgeGrip';
 import { EdgeGripMark } from './EdgeGripMark';
 
 /**
@@ -258,7 +258,8 @@ function SubStackResizeDivider({ slotIdx, heights, onResize }: SubStackResizeDiv
         active ? 'bg-primary' : ''
       }`}
       title={tr('names.equalHeights')}
-      {...edgeGrip('y', onResize ? startDrag : undefined)}
+      data-edge-grip={onResize ? 'y' : undefined}
+      onPointerDown={onResize ? (e) => takeEdge(e, startDrag) : undefined}
       onMouseDown={onResize ? (e) => { e.preventDefault(); e.stopPropagation(); } : undefined}
       onDoubleClick={handleDoubleClick}
     >

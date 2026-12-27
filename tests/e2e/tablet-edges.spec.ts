@@ -76,12 +76,13 @@ test.describe("with a finger", () => {
   });
 
   test("beside the line a tap is still the row's, and an upright finger still scrolls", async ({ page, browserName }) => {
-    test.skip(browserName !== "chromium", "only a real finger can lose a tap or a scroll");
     const row = page.getByRole("treeitem", { name: /Preventivo per la fiera/ }).first();
     const at = (await row.boundingBox())!;
     await page.touchscreen.tap(LINE - 14, at.y + at.height / 2);
     await expect(row).toHaveAttribute("aria-selected", "true");
     expect(await visibleWidth(page), "a tap moves no edge").toBe(LINE);
+    // Only Chromium's finger is a real one, and only a real one scrolls (`drawFinger`).
+    if (browserName !== "chromium") return;
     await page.setViewportSize({ width: LYING.width, height: 340 });
     const list = page.locator(`${COLUMN} .sidebar-column`);
     await expect.poll(() => list.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(40);
