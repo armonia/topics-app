@@ -161,6 +161,12 @@ export function newBrowserContextId(): string {
   return `new-${generateUUID()}`;
 }
 
+/** A tab the person opened. An agent's page is named after its chat, terminal or
+ *  task instead. The desktop shell reads the same prefix (`browser_profile.rs`). */
+export function isPersonBrowserContext(contextId: string): boolean {
+  return contextId.startsWith('new-');
+}
+
 export function isProjectPaneId(id: string): boolean {
   return id.startsWith('project:');
 }

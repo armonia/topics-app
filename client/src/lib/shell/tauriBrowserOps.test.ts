@@ -1,5 +1,5 @@
 /**
- * @covers NATIVEOPS-01, LINK-TAB-01
+ * @covers NATIVEOPS-01, LINK-TAB-01, BROWSER-PROFILE-02
  */
 import { test, expect } from 'bun:test';
 import {
@@ -79,9 +79,9 @@ function loadProbeInvoke(
 test('browser_open navigates and answers only once the document has settled', async () => {
   const { invoke, calls } = loadProbeInvoke(['complete']);
   const out = await executeNativeBrowserOp('ctx', 'browser_open', { url: 'https://x.com' }, invoke);
-  expect(calls[1]).toEqual(['browser_navigate', { id: 'ctx', url: 'https://x.com' }]);
+  expect(calls[2]).toEqual(['browser_navigate', { id: 'ctx', url: 'https://x.com' }]);
   // The probe is the proof the op waited instead of answering on the request.
-  expect(calls[2][0]).toBe('browser_eval_js');
+  expect(calls[3][0]).toBe('browser_eval_js');
   expect(out).toEqual({
     result: { ok: true, url: 'https://x.com/', requested: 'https://x.com', ready: true },
   });
@@ -617,4 +617,25 @@ test('window.close() on a popup is carried out by the shell, not by the page', a
   expect(calls).toContainEqual(['browser_close_popup', { label: 'page-popup-0' }]);
   expect(scriptTargets(calls)).toEqual([]);
   expect(out.error).toBeUndefined();
+});
+
+test('an agent does not take a tab of the person to another site, whatever it asks with', async () => {
+  const { invoke, calls } = recordingInvoke({ browser_agent_may_open: false });
+  for (const tool of ['browser_open', 'browser_verify']) {
+    const out = await executeNativeBrowserOp('new-1', tool, { url: 'https://mail.test/' }, invoke);
+    expect(out.error).toContain('open_browser_pane');
+  }
+  await executeNativeBrowserOp('new-1', 'browser_load_state', {
+    state: { cookies: [], origins: [{ origin: 'https://mail.test', localStorage: [{ name: 't', value: 'v' }] }] },
+  }, invoke);
+  expect(calls.map(([cmd]) => cmd)).not.toContain('browser_navigate');
+});
+
+test('a saved state is laid without replacing a sign-in; an import from Chrome is not held back', async () => {
+  const cookie = { name: 'sid', value: 'x', domain: 'a.test', path: '/' };
+  const { invoke, calls } = recordingInvoke({ browser_pane_set_cookies: '{"set":1,"skipped":0}' });
+  await executeNativeBrowserOp('new-1', 'browser_load_state', { state: { cookies: [cookie], origins: [] } }, invoke);
+  await executeNativeBrowserOp('new-1', 'browser_import_chrome', { cookies: [cookie] }, invoke);
+  const kept = calls.filter(([cmd]) => cmd === 'browser_pane_set_cookies').map(([, args]) => (args as { keepSignedIn?: boolean }).keepSignedIn);
+  expect(kept).toEqual([true, undefined]);
 });

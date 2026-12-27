@@ -208,16 +208,16 @@ function parseSetCount(raw: unknown, batchSize: number): number {
  *  `set` count, so the batch path is honest on its own; the per-cookie retry
  *  covers only a whole-batch throw (e.g. the pane vanished mid-call). Returns
  *  how many actually landed. */
-async function setPaneCookies(id: string, invoke: Invoke, cookies: StorageCookie[]): Promise<number> {
+async function setPaneCookies(id: string, invoke: Invoke, cookies: StorageCookie[], keepSignedIn = false): Promise<number> {
   if (!cookies.length) return 0;
   try {
-    const raw = await invoke('browser_pane_set_cookies', { id, cookies });
+    const raw = await invoke('browser_pane_set_cookies', { id, cookies, ...(keepSignedIn && { keepSignedIn }) });
     return parseSetCount(raw, cookies.length);
   } catch {
     let n = 0;
     for (const c of cookies) {
       try {
-        const raw = await invoke('browser_pane_set_cookies', { id, cookies: [c] });
+        const raw = await invoke('browser_pane_set_cookies', { id, cookies: [c], ...(keepSignedIn && { keepSignedIn }) });
         n += parseSetCount(raw, 1);
       } catch {
         /* skip the offending cookie */
@@ -225,6 +225,14 @@ async function setPaneCookies(id: string, invoke: Invoke, cookies: StorageCookie
     }
     return n;
   }
+}
+
+const NOT_THERE = 'this tab belongs to the person and holds their sign-ins, so it stays on its own site. Open the address in a page of yours with open_browser_pane.';
+
+/** False for a tab of the person asked to leave its site: it holds their sign-ins
+ *  for every other. A shell without the command has no shared profile either. */
+async function mayGoTo(id: string, url: string, invoke: Invoke): Promise<boolean> {
+  return (await invoke<boolean>('browser_agent_may_open', { id, url }).catch(() => true)) !== false;
 }
 
 export async function executeNativeBrowserOp(
@@ -239,6 +247,7 @@ export async function executeNativeBrowserOp(
     switch (tool) {
       case 'browser_open': {
         const url = absolutizeMediaRef(typeof a.url === 'string' ? a.url : 'about:blank');
+        if (!(await mayGoTo(id, url, invoke))) return { error: `browser_open: ${NOT_THERE}` };
         // Stamp the CURRENT document before leaving it: a second opening on the
         // same origin would otherwise find the old page already past 'loading'
         // and report it as the new one. The new document has no stamp, so a
@@ -549,13 +558,16 @@ export async function executeNativeBrowserOp(
           id,
           invoke,
           state.cookies.map(toCookieJson).filter((c): c is StorageCookie => c != null),
+          // A saved state can be weeks old: on the person's profile it must not
+          // sign them out of a site in every tab.
+          true,
         );
 
         let originCount = 0;
         for (const o of Array.isArray(state.origins) ? state.origins : []) {
           if (!o?.origin || !Array.isArray(o.localStorage) || !o.localStorage.length) continue;
           // Do not navigate to non-web origins while seeding localStorage.
-          if (!isHttpUrl(o.origin)) continue;
+          if (!isHttpUrl(o.origin) || !(await mayGoTo(id, o.origin, invoke))) continue;
           try {
             await invoke('browser_navigate', { id, url: o.origin });
             await waitForPaneLoad(id, invoke, new URL(o.origin).origin, 8_000);
@@ -643,6 +655,7 @@ export async function executeNativeBrowserOp(
         clearNativeSnapshotCache(id);
         const marker = `verify-${Date.now()}-${Math.random()}`;
         await invoke('browser_eval_js', { id, js: `window.__topicsVerifyMark = ${JSON.stringify(marker)}` });
+        if (url && !(await mayGoTo(id, url, invoke))) return { error: `browser_verify: ${NOT_THERE}` };
         if (url) await invoke('browser_navigate', { id, url });
         else await invoke('browser_reload', { id });
         const loaded = await waitForPaneLoad(id, invoke, url ? originOf(url) : null, 15_000, marker);

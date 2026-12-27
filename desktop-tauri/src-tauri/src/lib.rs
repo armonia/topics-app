@@ -573,6 +573,7 @@ pub fn run() {
             browser_panes::browser_close,
             browser_panes::browser_purge_data_store,
             browser_panes::browser_purge_cache,
+            browser_panes::browser_agent_may_open,
             browser_panes::browser_site_data_records,
             browser_panes::browser_forget_site,
             browser_panes::browser_reap_data_stores,
