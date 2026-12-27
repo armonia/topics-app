@@ -167,7 +167,7 @@ for (const [device, width, height] of [["a computer", 1440, 900], ["a phone", 39
     await page.keyboard.press("Meta+k");
     const over = page.getByTestId("command-palette");
     const field = over.getByTestId("browser-new-tab-input");
-    // The keys beside a name are the first to go where there is no room: they cut «Progetto…» at 390.
+    // Where there is no room the key hints go first: at 390 they cut the name beside them.
     await expect(over.getByTestId("new-tab-create")).toBeVisible();
     expect(await over.getByTestId("new-tab-create").locator("[role=option] .truncate").evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent))).toEqual([]);
     await field.fill(TEXT);
