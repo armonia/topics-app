@@ -6,11 +6,13 @@
  *
  * @covers RUSTSRV-01
  */
+import { spawnSync } from "node:child_process";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { escapeHtml } from "../../../server/lib/escape-html";
+import { gitEnv } from "../../../tests/setup/bun-test-preload";
 import { redactDeep, redactSecrets } from "../../../server/lib/secret-redaction";
 import * as slash from "../../../server/lib/slash-command-source";
 import { readCliCommandList } from "../../../server/providers/claude/events";
@@ -22,6 +24,7 @@ import * as media from "../../../shared/media-kind";
 import { batchEditUnifiedDiff } from "../../../shared/multi-edit-diff";
 import { isPlanFile } from "../../../shared/plan-file";
 import * as prompt from "../../../shared/prompt-number";
+import { readShell } from "../../../shared/shell-reading";
 import { isTranslatableSentence, splitSentences } from "../../../shared/reasoning-sentences";
 import * as tab from "../../../shared/tab-link";
 import { taskIdFromSegment } from "../../../shared/task-slug";
@@ -268,7 +271,9 @@ describe("lean tool calls", () => {
       () => "out", () => "", () => LONG, () => EMOJI, () => "y".repeat(512), () => 3.5, () => null, () => true,
       () => [value(depth + 1), value(depth + 1)], () => ({ new_string: value(depth + 1), "2": value(depth + 1) }),
     ])();
+  const CUT = `cd /w/app; ${"echo step; ".repeat(60)}git push origin topics/column`;
   const detailOf = () => pick<() => unknown>([
+    () => ({ type: "shell", command: pick([CUT, LONG, "ls"]), ...maybe({ description: pick(["", "kept"]), output: LONG }) }),
     () => undefined, () => null, () => "text", () => ["out", LONG],
     () => ({ type: pick(["shell", "plan", "unknown", "read", 3]), ...maybe({ command: value(0), description: "kept", output: pick(["out", "", LONG]), content: pick(["out", ""]), result: "out", text: pick(["out", LONG]), raw: { result: "out", deep: { x: "out" } } }) }),
   ])();
@@ -278,7 +283,7 @@ describe("lean tool calls", () => {
     ...maybe({
       result: pick(["out", "", LONG, 4]),
       detail: detailOf(),
-      args: pick([{ command: LONG, description: "label" }, { description: "label" }, null, "s", value(0)]),
+      args: pick([{ command: LONG, description: "label" }, { description: "label" }, { command: LONG }, {}, null, "s", value(0)]),
       movedOutput: pick([{ detail: { output: 700, content: 3 } }, { result: 5 }, {}, null]),
     }),
   });
@@ -593,3 +598,39 @@ describe("tab links", () => {
 });
 
 afterAll(() => console.log(`g2 parity: ${compared} inputs compared`));
+
+// ── Shell reading ───────────────────────────────────────────────────────────
+
+describe("readShell", () => {
+  const repo = resolve(import.meta.dir, "../../..");
+  const read = (command: string) => same("shell.readShell", [command], () => readShell(command));
+
+  /** The shell this repository itself runs: its scripts, and every line of them alone. */
+  function ownScripts(): string[] {
+    const listed = spawnSync("git", ["-C", repo, "ls-files", "*.sh", "*.yml", "*.yaml", "package.json", "*/package.json"], { encoding: "utf8", env: gitEnv() });
+    const whole: string[] = [];
+    for (const file of listed.stdout.split("\n").filter(Boolean)) {
+      const text = readFileSync(join(repo, file), "utf8");
+      if (file.endsWith(".json")) whole.push(...Object.values((JSON.parse(text).scripts ?? {}) as Record<string, string>));
+      else if (file.endsWith(".sh")) whole.push(text);
+      else whole.push(...[...text.matchAll(/^( *)(?:- )?run: *(?:[|>][+-]?\n((?:(?:\1 .*)?\n)+)|(.+))/gm)].map((m) => m[2] ?? m[3]!));
+    }
+    return [...new Set([...whole, ...whole.flatMap((s) => s.split("\n")).map((l) => l.trim())])];
+  }
+
+  test("the commands of this repository read the same", async () => {
+    const scripts = ownScripts();
+    expect(scripts.length).toBeGreaterThan(1_000);
+    for (const script of scripts) await read(script.toWellFormed());
+  }, 300_000);
+
+  const PROGRAMS = "git gh rg grep npm pnpm yarn bun npx bunx uvx uv pip brew cargo go swift make xcodebuild xcrun playwright vite wrangler bash sh zsh ssh scp rsync cp mv rm mkdir tar xz sed awk jq ls stat du find fd diff wc curl wget sqlite3 psql launchctl docker ffmpeg ffprobe pandoc open xargs cat tail head python3 python3.12 node perl vitest tsc eslint ps kill journalctl dig df sleep cd echo sudo timeout nice env while for do then if ./job.sh /tmp/poll.sh tool $CMD".split(" ");
+  const WORDS = "status commit push pull merge rebase add diff log show branch checkout switch restore worktree grep clone stash reset fetch pr run issue api search view list create checks rerun workflow test build typecheck lint deploy publish install remove exec dlx x e2e dev gate:ci check:bloat -m -am --message= -C --cwd -c -e -n -r -v -i -f -o -O -X POST get -d -H --help -h -- --test -t --grep -name -l -p origin HEAD main abc1234 1 60 5902 client/src server/lib/a.ts a.test.ts shot.png clip.mp4 x.json README.md repos/o/r/pulls/7 repos/o/r/actions/jobs/1/logs https://www.example.org/a http://localhost:3000/x * . .. ~/x /dev/null @scope/pkg@1.2.3 name() F=a.ts $F ${F} \"a b\" 'x|y' 'foo\\|bar' 'select * from t' 'update t set a=1' \"open('a.py','w').write(s)\"".split(" ");
+  const JOINS = [" && ", " || ", "; ", " | ", "\n", " & ", " > out.txt; ", " 2>&1 | ", " 2>/dev/null; ", " >> log; ", " <<'EOF'\nbody a.ts\nEOF\n", " $(", ") ", "`", "( ", " # note\n", " \\\n", ' "', " '"];
+  const stage = () => [pick(PROGRAMS), ...Array.from({ length: rnd(6) }, () => pick(rnd(12) ? WORDS : ODD))].join(" ");
+  const command = () => Array.from({ length: 1 + rnd(4) }, stage).reduce((all, next) => all + pick(JOINS) + next);
+
+  test("random commands read the same", async () => {
+    for (let i = 0; i < 20_000; i++) await read(command().toWellFormed());
+  }, 300_000);
+});

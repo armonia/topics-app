@@ -6,6 +6,7 @@ use std::borrow::Cow;
 use serde_json::{json, Map, Value};
 use topics_server_core::js;
 
+use crate::shared::shell_reading::read_shell;
 use crate::shared::views_util::{get, truthy, utf16_head, utf16_len};
 
 /// How deep we look for the copy inside `detail`.
@@ -300,6 +301,19 @@ fn lean_call(tc: &Value) -> Cow<'_, Value> {
     let (true, Some(args), Some(map)) = (typed, get(&lean, "args"), lean.as_object()) else { return lean };
     let mut out = map.clone();
     let description = get(args, "description").and_then(Value::as_str).filter(|d| !d.is_empty());
+    // The row reads the command into words (`shell_reading`), and what counts in a chain is often past the cut:
+    // read whole, here.
+    let shell = map.get("detail").and_then(Value::as_object).filter(|d| d.get("type").and_then(Value::as_str) == Some("shell"));
+    let whole = get(tc, "detail").and_then(|d| get(d, "command")).and_then(Value::as_str).filter(|c| utf16_len(c) > WIRE_STRING_PREVIEW_CHARS);
+    if let (Some(det), Some(whole)) = (shell, whole) {
+        if !truthy(get(args, "description")) && !truthy(det.get("description")) {
+            if let Some(reading) = read_shell(whole).and_then(|r| serde_json::to_value(r).ok()) {
+                out.insert("reading".into(), reading);
+            }
+            out.insert("args".into(), Value::Object(Map::new()));
+            return Cow::Owned(Value::Object(out));
+        }
+    }
     if let (Some(det), Some(description)) = (map.get("detail").and_then(Value::as_object), description) {
         if det.get("type").and_then(Value::as_str) == Some("shell") && !det.contains_key("description") {
             let mut det = det.clone();

@@ -7,9 +7,14 @@ use serde_json::{json, Map, Value};
 use crate::command_routing::{js_trim, utf16_head};
 use crate::ports::{truthy, LiveWorkHost};
 
-/// A tool as one line: `Bash: npm test`.
+/// How much of a command the preview carries: the client reads it into words, and
+/// what counts in a chain is often far in.
+const COMMAND_CHARS: usize = 1_024;
+
+/// A tool as `Bash: npm test`: a command keeps its lines, the client reads them.
 fn tool_line(host: &impl LiveWorkHost, name: &str, input: &Value) -> String {
-    let what = host.summarize_tool_input(name, input);
+    let command = input["command"].as_str().map(js_trim).filter(|c| !c.is_empty());
+    let what = command.map_or_else(|| host.summarize_tool_input(name, input), |c| utf16_head(c, COMMAND_CHARS).to_string());
     if what.is_empty() { name.to_string() } else { format!("{name}: {what}") }
 }
 
