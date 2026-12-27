@@ -135,6 +135,16 @@ impl<'a> TaskService<'a> {
         Ok(found.iter().filter_map(|r| Some((text(r, "project_id")?, text(r, "task_id")?))).collect())
     }
 
+    /// Whether any of these queued cards is on its first pass.
+    pub fn triage_first_pass(&self, ids: &[String]) -> Result<bool> {
+        let found = one(
+            self.db,
+            "SELECT 1 FROM triage_queue WHERE first_pass = 1 AND task_id IN (SELECT value FROM json_each(?1))",
+            &[&id_param(ids)],
+        )?;
+        Ok(found.is_some())
+    }
+
     /// Cards that could not be read wait until `until` before the next try.
     pub fn triage_postpone(&self, ids: &[String], until: &str) -> Result<()> {
         run(self.db, "UPDATE triage_queue SET queued_at = ?1 WHERE task_id IN (SELECT value FROM json_each(?2))", &[&until, &id_param(ids)])?;

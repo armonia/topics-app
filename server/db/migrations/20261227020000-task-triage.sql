@@ -5,7 +5,9 @@
 -- Cards to look at. Filled by triggers, so no writer can forget it.
 CREATE TABLE IF NOT EXISTS triage_queue (
   task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
-  queued_at TEXT NOT NULL
+  queued_at TEXT NOT NULL,
+  -- Open before the triage was switched on: what it chooses is proposed, never applied.
+  first_pass INTEGER NOT NULL DEFAULT 0
 );
 
 -- What the model last read of a card: an unchanged card is not asked again.
@@ -28,7 +30,9 @@ CREATE TABLE IF NOT EXISTS triage_decisions (
   state TEXT NOT NULL CHECK (state IN ('proposed', 'applied', 'rejected', 'undone', 'stale')),
   created_at TEXT NOT NULL,
   decided_at TEXT,
-  decided_by TEXT
+  decided_by TEXT,
+  -- Proposed on the first pass: it waits for a person, no later round applies it.
+  held INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_triage_decisions_board ON triage_decisions(project_id, state);
 CREATE INDEX IF NOT EXISTS idx_triage_decisions_task ON triage_decisions(task_id);
@@ -77,6 +81,6 @@ BEGIN
   ON CONFLICT(task_id) DO UPDATE SET queued_at = excluded.queued_at;
 END;
 
--- The cards already open are read once.
-INSERT OR IGNORE INTO triage_queue (task_id, queued_at)
-SELECT id, strftime('%Y-%m-%dT%H:%M:%fZ', 'now') FROM tasks WHERE archived = 0 AND status != 'done';
+-- The cards already open are read once, to propose only.
+INSERT OR IGNORE INTO triage_queue (task_id, queued_at, first_pass)
+SELECT id, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 1 FROM tasks WHERE archived = 0 AND status != 'done';
