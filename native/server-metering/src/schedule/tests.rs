@@ -230,3 +230,42 @@ fn the_wall_clock_is_the_one_of_the_zone() {
     assert_eq!(next("+05:30", "2026-01-01T00:00:00Z"), "2026-01-01T03:30:00.000Z");
     assert!(next_cron_occurrence("0 9 * * *", "Mars/Olympus", 0, &utc).is_err());
 }
+
+/// The hand-over between Bun and Rust: a due time the other server already wrote
+/// down is not run again, whatever state that server left the run in. The key is
+/// the one Bun writes (`toISOString` of the due time).
+#[test]
+fn a_due_time_the_other_server_wrote_down_is_not_run_again() {
+    let due = "2026-01-01T01:00:00.000Z";
+    let schedules = [("cron", json!({ "kind": "cron", "expr": "0 * * * *", "tz": "UTC" })), ("every", json!({ "kind": "every", "minutes": 60 })), ("at", json!({ "kind": "at", "at": due }))];
+    // 'starting' with no process is a server that died between the claim and the launch.
+    for left in ["starting", "running", "ok", "failed_to_start"] {
+        for (kind, schedule) in &schedules {
+            let (path, db) = database(&format!("handover-{kind}-{left}"));
+            add_job(&db, "j", schedule.clone(), due);
+            db.execute("INSERT INTO scheduled_job_runs (id, job_id, occurrence_key, scheduled_for, status, created_at, started_at) VALUES ('r1', 'j', ?1, ?1, ?2, ?1, ?1)", [due, left]).unwrap();
+            let clock = Clock::at("2026-01-01T01:00:05.000Z", "UTC");
+            let fired = walk(&path.0, &clock, "2026-01-01T01:00:05.000Z", "2026-01-01T01:05:00.000Z", 1);
+            assert_eq!(fired, Vec::<String>::new(), "{kind} left {left}");
+        }
+    }
+}
+
+/// A backlog runs once per job, not once per due time lost.
+#[test]
+fn an_old_backlog_runs_once() {
+    // Three days of hourly times, all within no window but the newest ones.
+    let cases = [
+        ("cron", json!({ "kind": "cron", "expr": "0 * * * *", "tz": "UTC" }), "2026-01-04T00:00:00.000Z"),
+        ("every", json!({ "kind": "every", "minutes": 60 }), "2026-01-01T00:00:00.000Z"),
+    ];
+    for (kind, schedule, runs) in cases {
+        let (path, db) = database(&format!("backlog-{kind}"));
+        add_job(&db, "j", schedule, "2026-01-01T00:00:00.000Z");
+        let clock = Clock::at("2026-01-04T00:00:30.000Z", "UTC");
+        let fired = walk(&path.0, &clock, "2026-01-04T00:00:30.000Z", "2026-01-04T00:30:00.000Z", 1);
+        assert_eq!(fired, [runs], "{kind}");
+        let lost: i64 = db.query_row("SELECT SUM(missed_count) FROM scheduled_job_runs WHERE status = 'missed'", [], |r| r.get(0)).unwrap();
+        assert_eq!(lost, 72, "{kind}");
+    }
+}
