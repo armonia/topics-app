@@ -2,6 +2,7 @@ export type HealthState = "ok" | "warn" | "error" | "off";
 
 export type HealthSubsystemId =
   | "server"
+  | "rust-front"
   | "pty-bridge"
   | "ai-bridge"
   | "browser-engines"
@@ -12,6 +13,10 @@ export type HealthSubsystemId =
 
 export type HealthReason =
   | "ready"
+  | "front-running"
+  | "front-next-start"
+  | "front-not-built"
+  | "front-down"
   | "socket-ready"
   | "socket-missing"
   | "not-configured"
@@ -48,6 +53,7 @@ export type HealthProbe = () => HealthReading | Promise<HealthReading>;
 
 export const HEALTH_SUBSYSTEMS: ReadonlyArray<{ id: HealthSubsystemId }> = [
   { id: "server" },
+  { id: "rust-front" },
   { id: "pty-bridge" },
   { id: "ai-bridge" },
   { id: "browser-engines" },
@@ -57,6 +63,9 @@ export const HEALTH_SUBSYSTEMS: ReadonlyArray<{ id: HealthSubsystemId }> = [
   { id: "database" },
 ];
 
+/** A subsystem that exists only while its switch is on has a probe only then, and no row without one. */
+export type HealthProbes = Record<Exclude<HealthSubsystemId, "rust-front">, HealthProbe> & { "rust-front"?: HealthProbe };
+
 export class ProbeTimeoutError extends Error {
   constructor(readonly timeoutMs: number) {
     super(`Probe exceeded ${timeoutMs} ms`);
@@ -65,15 +74,15 @@ export class ProbeTimeoutError extends Error {
 }
 
 export async function inspectHealth(
-  probes: Record<HealthSubsystemId, HealthProbe>,
+  probes: HealthProbes,
   timeoutMs = 250,
   now: () => number = Date.now,
 ): Promise<HealthSubsystem[]> {
-  return Promise.all(HEALTH_SUBSYSTEMS.map(async ({ id }) => {
+  return Promise.all(HEALTH_SUBSYSTEMS.filter(({ id }) => probes[id]).map(async ({ id }) => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const reading = await Promise.race([
-        Promise.resolve().then(probes[id]),
+        Promise.resolve().then(probes[id]!),
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => reject(new ProbeTimeoutError(timeoutMs)), timeoutMs);
         }),

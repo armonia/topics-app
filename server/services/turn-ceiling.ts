@@ -87,6 +87,8 @@ export interface TurnCeiling {
   queued(): string[];
   /** «Resume now»: this session stops waiting, whatever the ceiling says. */
   release(sessionKey: string): void;
+  /** The session leaves the line without taking a place: its work went to another machine. */
+  drop(sessionKey: string): void;
   /** Looks at the line again (a turn closed, the load moved). */
   pump(): void;
   stop(): void;
@@ -212,6 +214,16 @@ export function createTurnCeiling(deps: TurnCeilingDeps, config: TurnCeilingConf
       waiter!.resolve();
       arm();
     },
+    drop(sessionKey) {
+      reserved.delete(sessionKey);
+      waited.delete(sessionKey);
+      const at = line.findIndex((w) => w.sessionKey === sessionKey);
+      if (at < 0) return;
+      const [waiter] = line.splice(at, 1);
+      deps.onQueued?.(sessionKey, false);
+      waiter!.resolve();
+      arm();
+    },
     queued: () => line.map((w) => w.sessionKey),
     pump,
     stop() {
@@ -234,4 +246,9 @@ export function machineNoun(platform: string = process.platform): "Mac" | "compu
 export function sharedTurnCeiling(): TurnCeiling | null { return shared; }
 /** A turn of this session waits its place: work to come, although no turn is open yet. */
 export function turnInLine(sessionKey: string): boolean { return shared?.queued().includes(sessionKey) ?? false; }
+/** Why a turn that starts by itself would wait on this machine right now, or null. */
+export function machineFullReason(): string | null {
+  if (!shared) return null;
+  return shared.full() ?? (shared.queued().length ? "turns are already waiting for a place on this computer" : null);
+}
 export function setSharedTurnCeiling(ceiling: TurnCeiling | null): void { shared = ceiling; }

@@ -384,7 +384,7 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals =
         icon={Cpu}
         label={tr('userBar.activity')}
         testId="menu-system-status"
-        defaultOpen={openLevel === 'agents'}
+        defaultOpen={openLevel === 'agents' || openLevel === 'performance'}
         // The tallest level of the menu: the names of what is running, then
         // the numbers. On a short window the two together are more than the
         // screen, and the placement can only move a panel, not shrink it.
@@ -425,6 +425,7 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals =
           icon={Activity}
           label={tr('statusBar.system.performance')}
           testId="menu-system-performance"
+          defaultOpen={openLevel === 'performance'}
           width="panel"
           className="max-h-[min(78vh,560px)] overflow-y-auto"
         >
