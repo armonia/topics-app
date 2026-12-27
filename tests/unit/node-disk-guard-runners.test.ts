@@ -28,7 +28,8 @@ test("job scratch is emptied at job end and swept by the guard, no cache is prun
 const hasSameFile = process.platform === "linux" && spawnSync("sh", ["-c", "command -v hardlink"]).status === 0;
 
 if (hasSameFile) {
-  // The script waits 13 s for its "idle" entries to really get old, past bun's 5 s default.
+  // The script waits twice 13 s for its "idle" entries to really get old, and forks a lot: 45 s were not
+  // enough on 27/12 at a load of 17 on 16 cores, and at 35 the old limit of 90 s dropped a merge group.
   test("the runner basins script passes against the repo guard", () => {
     const r = spawnSync("bash", [join(dir, "test-node-disk-guard-runners.sh")], {
       env: { ...process.env, G: join(dir, "node-disk-guard.sh") },
@@ -36,5 +37,5 @@ if (hasSameFile) {
     });
     expect(r.stdout).not.toMatch(/^FAIL/m);
     expect(r.status).toBe(0);
-  }, 90_000);
+  }, 240_000);
 }
