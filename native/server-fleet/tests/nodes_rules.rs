@@ -605,3 +605,17 @@ async fn the_boot_holds_what_may_still_be_mid_turn() {
     assert_eq!(down.attempts.load(Ordering::SeqCst), 4);
     assert_eq!(*down.swept.lock().unwrap(), Some((false, 0)));
 }
+
+/// @covers OUTBOUND-06
+#[test]
+fn a_dead_child_expires_the_google_confirmation_and_leaves_the_mail() {
+    let mut google = json!({ "name": "mcp__topics__google_call", "status": "waiting_for_input" });
+    assert!(finalize_orphan_tool(&mut google, false, 100));
+    assert_eq!((google["status"].as_str(), google["endedAt"].as_i64()), (Some("error"), Some(100)));
+    assert_eq!(google["error"], "Scaduta, non è partito niente"); // allow-italian: the stored value
+    let mut mail = json!({ "name": "mcp__topics__send_mail", "status": "waiting_for_input" });
+    finalize_orphan_tool(&mut mail, false, 100);
+    assert_eq!((mail["status"].as_str(), mail["askerGone"].as_bool()), (Some("waiting_for_input"), Some(true)));
+    let mut alive = json!({ "name": "google_call", "status": "waiting_for_input" });
+    assert!(!finalize_orphan_tool(&mut alive, true, 100));
+}

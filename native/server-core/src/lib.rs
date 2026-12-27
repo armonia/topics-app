@@ -13,6 +13,7 @@ pub mod dirs;
 mod events;
 pub mod js;
 mod off_loop;
+pub mod outbound_confirm;
 mod reply;
 pub mod other_base;
 pub mod reconciler_mode;

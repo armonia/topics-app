@@ -400,6 +400,8 @@ export interface AskUserQuestionItem {
    * files the agent already wrote. At most 4, shown above the options.
    */
   images?: string[];
+  /** Set on the confirmation of a send: any answer but the confirm label sends nothing. */
+  confirmation?: boolean;
   options: {
     label: string;
     description?: string;

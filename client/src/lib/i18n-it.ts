@@ -3174,6 +3174,7 @@ const IT: Dict = {
   'terminal.banner.reattached': 'Sessione riagganciata',
 
   'ask.other': 'Altro',
+  'ask.confirm.other': 'Non inviare e scrivi all’agente',
   'ask.back': 'Indietro',
   'ask.next': 'Avanti',
   'ask.send': 'Invia',
