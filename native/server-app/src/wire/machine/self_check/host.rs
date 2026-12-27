@@ -1,7 +1,8 @@
 //! What the self-check asks of the rest of the server: the ports of
-//! `server-chat/src/ports/checks.rs`, on this process's board, dispatcher and
-//! machine readings. Every call blocks.
+//! `server-chat/src/ports/checks.rs`, on this process's board, dispatcher,
+//! providers and machine readings. Every call blocks.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,9 +12,12 @@ use tokio::runtime::Handle;
 use topics_server_capacity::api::{reservation_for_runtime, DISPATCH_MEM_FLOOR_GB, DISPATCH_MEM_FLOOR_NATIVE_GB};
 use topics_server_capacity::ports::ResourceBlockSource;
 use topics_server_chat::api::topics_check::{CureReport, Sample};
-use topics_server_chat::api::topics_check_cures::{memory_silence_reason, resource_floor_active, FloorReading, MemoryReading};
-use topics_server_chat::ports::{BoardBatch, BoardConstants, CheckHost, CureHost, ProofRun, ProofRunner, QueueReason};
+use topics_server_chat::api::topics_check_cures::{memory_silence_reason, open_daily, open_perf, resource_floor_active, FloorReading, MemoryReading, Opened, PerfCard};
+use topics_server_chat::api::topics_check::InvestigationSettings;
+use topics_server_chat::api::topics_check_daily::DailyCards;
+use topics_server_chat::ports::{BoardBatch, BoardConstants, CheckHost, CureHost, DailyHost, ProofRun, ProofRunner, QueueReason};
 use topics_server_core::rusqlite::{self, params, Connection};
+use topics_server_core::dirs;
 use topics_server_dispatcher::api::Dispatch;
 use topics_server_dispatcher::engine::Handle as Dispatcher;
 use topics_server_fleet::nodes::mem_signal::MemSignal;
@@ -22,6 +26,7 @@ use topics_server_fleet::nodes::stay_local::run_stay_local_sweep;
 use topics_server_fleet::ports::nodes::{PinWriter, SilentNodeWriter};
 use topics_server_fleet::api::processes::SpawnOptions;
 use topics_server_fleet::processes::spawn::run_bounded;
+use topics_server_providers::api::{ChatMessage, ChatRole, CompletionOptions};
 use topics_server_shared::services::app_settings::{get_app_settings, resolve_owner_names};
 use topics_server_tasks::ports::QueryPorts;
 use topics_server_tasks::pure::board_base;
@@ -34,6 +39,7 @@ use crate::wire::tasks::Board;
 use crate::App;
 
 const PING_TIMEOUT: Duration = Duration::from_secs(10);
+const GITHUB_TIMEOUT: Duration = Duration::from_secs(20);
 /// `NODE_UNREACHABLE_ERROR` and `WAITING_MEMORY_REASON` (`shared/board.ts`).
 const NODE_UNREACHABLE_ERROR: &str = "node_unreachable";
 const WAITING_MEMORY_REASON: &str = "waiting-memory";
@@ -44,7 +50,7 @@ pub(super) struct Host {
     runtime: Handle,
 }
 
-/// The host with the round's own connection, for the cures.
+/// The host with the round's own connection: the cures and the daily cards.
 pub(super) struct WithDb<'a> {
     host: &'a Host,
     db: &'a Connection,
@@ -118,11 +124,18 @@ impl Host {
         sampled.or_else(|| read_linux_available_mb(&read_text_sync).map(|mb| mb / 1024.0))
     }
 
-    fn http_get(&self, url: &str, timeout: Duration) -> Result<(), String> {
+    fn http_get(&self, url: &str, timeout: Duration, github: bool) -> Result<(u16, String), String> {
         let url = url.to_string();
         self.runtime.block_on(async move {
-            let client = reqwest::Client::builder().timeout(timeout).build().map_err(|e| e.to_string())?;
-            client.get(url).send().await.map(drop).map_err(|e| e.to_string())
+            // GitHub refuses a request with no agent; the name says nothing about this install.
+            let client = reqwest::Client::builder().timeout(timeout).user_agent("topics-server").build().map_err(|e| e.to_string())?;
+            let mut request = client.get(url);
+            if github {
+                request = request.header("accept", "application/vnd.github+json");
+            }
+            let response = request.send().await.map_err(|e| e.to_string())?;
+            let status = response.status().as_u16();
+            Ok((status, response.text().await.map_err(|e| e.to_string())?))
         })
     }
 
@@ -186,7 +199,7 @@ impl CheckHost for Host {
     }
     /// One bounded GET; any answer is a ping received.
     fn ping(&self, url: &str) -> Result<(), String> {
-        self.http_get(url, PING_TIMEOUT)
+        self.http_get(url, PING_TIMEOUT, false).map(drop)
     }
 }
 
@@ -302,6 +315,54 @@ impl CureHost for WithDb<'_> {
         let hours = super::settings_of(self.db)?.thresholds.silent_node_hours;
         let reports = run_silent_node_cure(self.db, &Writer { host: self.host, db: self.db }, &machines, hours, self.now()).map_err(|e| e.to_string())?;
         Ok(reports.into_iter().map(|r| CureReport { key: r.key, outcome: r.outcome.to_string(), note: r.note }).collect())
+    }
+}
+
+impl DailyCards for WithDb<'_> {
+    fn open_daily(&self, inv: &InvestigationSettings, title: &str, body: &str) -> Result<Opened, String> {
+        open_daily(self.db, self, inv, title, body)
+    }
+    fn open_perf(&self, inv: &InvestigationSettings, finding: &PerfCard) -> Result<Opened, String> {
+        open_perf(self.db, self, inv, finding)
+    }
+}
+
+impl DailyHost for Host {
+    fn now(&self) -> i64 {
+        (self.setup.clock)()
+    }
+    fn topics_check_setting(&self) -> Option<String> {
+        self.app.ctx.db.read_blocking(|db| Ok(get_app_settings(db).topics_check)).ok().flatten()
+    }
+    fn output_language(&self) -> Option<String> {
+        self.app.ctx.db.read_blocking(|db| Ok(get_app_settings(db).output_language)).ok().flatten()
+    }
+    fn zoned_hour_day(&self, ms: i64) -> (u32, String) {
+        use topics_server_machine::time;
+        let env = topics_server_machine::Env::from_process();
+        let zone = self.app.ctx.db.read_blocking(|db| Ok(time::device_zone(Some(db), &env))).unwrap_or_else(|_| time::device_zone(None, &env));
+        (time::hour_of(ms, &zone), time::day_of(ms, &zone))
+    }
+    fn provider(&self) -> Option<String> {
+        (self.setup.provider)().filter(|p| p.connected()).map(|p| p.name().to_string())
+    }
+    fn complete(&self, prompt: &str, model: Option<&str>, timeout_ms: i64) -> Result<String, String> {
+        let provider = (self.setup.provider)().filter(|p| p.connected()).ok_or("no model connected")?;
+        let options = CompletionOptions { model: model.map(str::to_string), timeout_ms: Some(timeout_ms.max(0) as u64), isolated: Some(true), purpose: Some("topics-check".into()), ..Default::default() };
+        let messages = vec![ChatMessage { role: ChatRole::User, content: prompt.to_string() }];
+        let answer = self.runtime.block_on(provider.complete(messages, options)).map_err(|e| e.to_string())?;
+        answer.error.map_or(Ok(answer.content), Err)
+    }
+    fn topics_home(&self) -> PathBuf {
+        dirs::topics_home()
+    }
+    fn github_get(&self, path: &str) -> Result<String, String> {
+        let (status, body) = self.http_get(&format!("https://api.github.com/{path}"), GITHUB_TIMEOUT, true)?;
+        if (200..300).contains(&status) {
+            Ok(body)
+        } else {
+            Err(format!("github {status}"))
+        }
     }
 }
 
