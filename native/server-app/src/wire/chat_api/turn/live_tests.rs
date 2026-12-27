@@ -4,6 +4,7 @@
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 
 use topics_server_providers::registry::ports::{ProviderFactory, ProviderHolds, RegistrySettings};
+use topics_server_chat_api::ports::AbortPorts;
 use topics_server_providers::{AbortReason, Capability, ChatMessage, CompletionOptions, CompletionResult, ProviderError, SendOutcome};
 
 use super::*;
@@ -170,4 +171,22 @@ async fn stop_on_a_chat_without_a_turn_stops_the_work_its_last_turn_left() {
     assert_eq!(*lock(&fake.aborts), [AbortReason::User]);
     assert!(!goals.is_waiting("topic:b"), "the goal waits for work that is gone");
     assert_eq!(stop().await, nothing);
+}
+
+/// Whose Stop it was decides what else it reaches: a person's takes the work of
+/// the chat with it, a machine's only recycles the turn.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_cause_of_a_stop_is_written_as_it_was_said() {
+    let (app, fake) = with_fake("live-cause").await;
+    *lock(&fake.alive) = Some(true);
+    let _turn = silent_turn(&app, 600_000, 600_000);
+    let stopped = ask(&app, "POST", "/api/chat/abort", &[], json!({ "sessionKey": "topic:b", "cause": "stall" })).await;
+    assert_eq!(stopped.0, 200);
+    let ends = app.services.get::<crate::wire::chat::TurnEnds>();
+    assert_eq!(ends.read("topic:b").expect("an end").0["cause"], "user", "only the server names a machine cause");
+
+    let ports = Ports::new(app.clone(), HeaderMap::new(), None, false, true).expect("ports");
+    let (said, reaches) = (|c: &str| ports.stop_cause(&HeaderMap::new(), &c.into()), |c: &str| ports.stops_subagents(&HeaderMap::new(), &c.into()));
+    assert_eq!((said("stall"), said("user")), ("stall".into(), "user".into()));
+    assert!(reaches("user") && !reaches("stall") && !reaches("send-now"));
 }
