@@ -346,7 +346,7 @@ impl FanoutPorts for Rules<'_> {
         self.later.borrow_mut().push(Later::Card(card.clone()));
     }
     fn note_external_wait_frame(&self, message: &Value) {
-        if frame_type(message).starts_with("task:") || frame_type(message) == "mail-wait:changed" {
+        if frame_type(message).starts_with("task:") || matches!(frame_type(message), "mail-wait:changed" | "local-wait:changed") {
             self.later.borrow_mut().push(Later::ExternalWait(message.clone()));
         }
     }

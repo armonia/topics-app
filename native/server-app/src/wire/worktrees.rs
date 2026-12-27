@@ -57,20 +57,7 @@ pub fn install(app: &Arc<App>) {
     app.services.put(WorktreeManager::new(store, Arc::new(lifecycle::Lifecycle(neighbours.clone()))));
     let collector = Arc::new(collector::Collector(neighbours.clone()));
     let checkouts = Arc::new(host::Checkouts(neighbours));
-    app.services.put(wt::CardCloser::new(collector.clone(), checkouts.clone(), app.ctx.db.clone(), dirs::app_data_dir(), wt::CloseWaits::default()));
     app.services.put(Arc::new(GcRunner::new(collector, checkouts, app.ctx.db.clone())));
-}
-
-/// A card became done or was archived: its folders go, or the card says why not
-/// (WORKTREE-22). Every road that closes a card calls this; with the same switch as
-/// the timed cleanup, so a server that arms none removes nothing.
-pub(crate) fn card_closed(app: &App, task_id: &str) {
-    if app.services.find::<timers::Armed>().is_none() {
-        return;
-    }
-    if let Some(closer) = app.services.find::<wt::CardCloser>() {
-        closer.close(task_id);
-    }
 }
 
 pub fn router(app: &Arc<App>) -> Router<Ctx> {

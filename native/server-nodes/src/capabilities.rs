@@ -80,8 +80,5 @@ pub(crate) fn answer_with(env: &Env, secrets: Vec<String>) -> Answer {
             tools.push(tool);
         }
     }
-    if topics_server_core::playwright::has_playwright_browsers() {
-        tools.push(topics_server_core::playwright::PLAYWRIGHT_BROWSERS_TOOL);
-    }
     json_answer(200, json!({ "os": os, "tools": tools, "secrets": secrets }))
 }

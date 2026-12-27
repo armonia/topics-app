@@ -40,8 +40,6 @@ pub enum PrCi {
     Red(String),
     /// Running, or a wait that ran out: nothing is spent on the card.
     Held(String),
-    /// Green, and the unit suite ran on the delivered commit: it is not run again here.
-    UnitRan,
 }
 
 /// The doors of one review pass (`ScheduledReviewDeps`). The calls block: the
@@ -51,8 +49,7 @@ pub trait ReviewDoors {
     /// `Ok(None)`: git could not say.
     fn files(&mut self, card: &ScheduledReviewCard) -> Result<Option<Vec<String>>, String>;
     fn person_paths(&mut self, project_id: &str) -> Vec<Value>;
-    /// `unit_ran_in_ci`: the pull request CI ran the unit suite green on this very commit.
-    fn inspect(&mut self, card: &ScheduledReviewCard, files: &[String], unit_ran_in_ci: bool) -> Result<InspectionReport, String>;
+    fn inspect(&mut self, card: &ScheduledReviewCard, files: &[String]) -> Result<InspectionReport, String>;
     fn false_main_claims(&mut self, card: &ScheduledReviewCard) -> Result<Option<Vec<String>>, String>;
     fn on_main(&mut self, card: &ScheduledReviewCard) -> Result<Option<bool>, String>;
     fn bounced_before(&mut self, card: &ScheduledReviewCard) -> Option<String>;

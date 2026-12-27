@@ -18,7 +18,7 @@ mod cards;
 mod claims;
 mod comment;
 mod evidence;
-pub(crate) mod query;
+mod query;
 pub(crate) mod reconciler;
 mod runs;
 mod status;

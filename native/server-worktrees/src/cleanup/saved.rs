@@ -21,7 +21,7 @@ use super::process_cwds::ProcessRead;
 use super::salvage::only_in_folder;
 use super::session_reap::RESUME_WINDOW_MS;
 use crate::api::{git, run_git, LONG};
-use crate::lifecycle::{list_repo_worktrees, path_key, read_lock_off_disk, worktree_admin_dir};
+use crate::lifecycle::{read_lock_off_disk, worktree_admin_dir};
 
 /// `repo`: the main checkout the folder belongs to. `branch`: the one its row or
 /// git's list names.
@@ -31,8 +31,6 @@ pub struct CleanupFolder {
     pub repo: String,
     pub branch: Option<String>,
     pub id: Option<String>,
-    /// The card whose closing asks: its own chats do not hold the folder.
-    pub closed_card: Option<String>,
 }
 
 const LS_REMOTE_TIMEOUT: Duration = Duration::from_secs(30);
@@ -68,9 +66,7 @@ struct Tips {
 }
 
 /// Asked to the remotes themselves (`ls-remote`), never to `refs/remotes`: those
-/// still name a branch that was deleted over there. The head a forge keeps for each
-/// pull request counts too: after a squash merge and a deleted branch it is what
-/// still holds the commits. A remote without those refs answers with its branches.
+/// still name a branch that was deleted over there.
 fn remote_tips(repo: &Path) -> Tips {
     let list = git(repo, &["remote"]);
     if !list.ok() {
@@ -79,7 +75,7 @@ fn remote_tips(repo: &Path) -> Tips {
     let (mut tips, mut known, mut unread) = (Vec::new(), HashSet::new(), Vec::new());
     for name in list.stdout.split('\n').map(str::trim).filter(|l| !l.is_empty()) {
         let env = vec![("GIT_TERMINAL_PROMPT".to_owned(), "0".to_owned())];
-        let out = run_git(repo, &["ls-remote", name, "refs/heads/*", "refs/pull/*/head"], env, LS_REMOTE_TIMEOUT);
+        let out = run_git(repo, &["ls-remote", "--heads", name], env, LS_REMOTE_TIMEOUT);
         if !out.ok() {
             unread.push(name.to_owned());
             continue;
@@ -332,30 +328,19 @@ fn used_by(f: &CleanupFolder, names: &[String], branches: &[String], c: &Connect
     }
 
     let is_inside = |p: &str| [p.to_owned(), canonical_text(p)].iter().any(|spelling| names.iter().any(|n| inside(spelling, n)));
-    // A closed card resumes nothing: only an agent still running counts for it.
-    let resumable = if f.closed_card.is_some() { "" } else { " OR ended_at IS NULL OR ended_at > ?" };
-    let since = f.closed_card.is_none().then(|| js::iso_time(now_ms - RESUME_WINDOW_MS));
+    let since = js::iso_time(now_ms - RESUME_WINDOW_MS);
     let agents: Vec<String> = c
-        .prepare(&format!("SELECT cwd FROM subagents WHERE cwd IS NOT NULL AND (state = 'running'{resumable})"))?
-        .query_map(params_from_iter(since), |r| r.get(0))?
+        .prepare("SELECT cwd FROM subagents WHERE cwd IS NOT NULL AND (state = 'running' OR ended_at IS NULL OR ended_at > ?)")?
+        .query_map([since], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     if agents.iter().any(|cwd| is_inside(cwd)) {
         return Ok(Some("agente in corso o riprendibile".into()));
     }
-    // The chats of the card that is closing are over with it; anybody else's still holds.
-    let own: HashSet<String> = match &f.closed_card {
-        Some(card) => c
-            .prepare("SELECT assigned_topic_id FROM tasks WHERE id = ?1 UNION SELECT topic_id FROM task_attempts WHERE task_id = ?1")?
-            .query_map([card], |r| r.get::<_, Option<String>>(0))?
-            .filter_map(rusqlite::Result::transpose)
-            .collect::<rusqlite::Result<_>>()?,
-        None => HashSet::new(),
-    };
-    let chats: Vec<(String, Option<String>, Option<String>)> = c
-        .prepare("SELECT id, worktree_id, project_path FROM topics WHERE COALESCE(archived, 0) = 0 AND (worktree_id IS NOT NULL OR project_path IS NOT NULL)")?
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+    let chats: Vec<(Option<String>, Option<String>)> = c
+        .prepare("SELECT worktree_id, project_path FROM topics WHERE COALESCE(archived, 0) = 0 AND (worktree_id IS NOT NULL OR project_path IS NOT NULL)")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
-    let bound = chats.iter().filter(|chat| !own.contains(&chat.0)).any(|(_, worktree, path)| {
+    let bound = chats.iter().any(|(worktree, path)| {
         worktree.as_ref().is_some_and(|w| ids.contains(w)) || path.as_deref().is_some_and(|p| !p.is_empty() && is_inside(p))
     });
     Ok(bound.then(|| "chat non archiviata sulla cartella".to_owned()))
@@ -384,37 +369,6 @@ fn unpublished(f: &CleanupFolder, head: &str, branches: &[String], tips: &Tips) 
         Some(_) if !tips.unread.is_empty() => Some(format!("remoto illeggibile: {}", tips.unread.join(", "))),
         Some(n) => Some(format!("commit non pubblicati: {n}")),
     }
-}
-
-/// A registered checkout inside this one would go away with it: no mode allows that.
-pub fn nested_checkout(f: &CleanupFolder) -> Option<String> {
-    let Some(listed) = list_repo_worktrees(Path::new(&f.repo)) else { return Some("git non risponde".into()) };
-    let outer = path_key(&f.path);
-    let inner = listed.iter().find(|w| path_key(&w.path) != outer && inside(&path_key(&w.path), &outer))?;
-    Some(format!("contiene un'altra copia registrata in git: {}", inner.path))
-}
-
-/// The same rule for a folder that is no checkout (a card's evidence): no repository
-/// to ask, so the folder is walked for whatever is a repository. A registered copy, a
-/// clone, a bare one or a copy git has lost: their commits may be nowhere else.
-/// `Err` when a folder cannot be read.
-pub fn nested_checkout_under(dir: &Path) -> std::io::Result<Option<String>> {
-    if dir.join("HEAD").is_file() && dir.join("objects").is_dir() && dir.join("refs").is_dir() {
-        return Ok(Some(format!("contiene un repository git: {}", dir.display())));
-    }
-    for entry in fs::read_dir(dir)? {
-        let entry = entry?;
-        if entry.file_name() == ".git" {
-            let registered = worktree_admin_dir(dir).is_some_and(|admin| admin.exists());
-            let what = if registered { "un'altra copia registrata in git" } else { "un repository git" };
-            return Ok(Some(format!("contiene {what}: {}", dir.display())));
-        } else if entry.file_type()?.is_dir() {
-            if let Some(inner) = nested_checkout_under(&entry.path())? {
-                return Ok(Some(inner));
-            }
-        }
-    }
-    Ok(None)
 }
 
 /// Why the folder must stay, or `None` when everything in it is saved and nobody

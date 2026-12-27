@@ -89,7 +89,7 @@ fn retain(db: &Connection, now: i64) -> rusqlite::Result<()> {
     db.execute("DELETE FROM notification_log WHERE created_at < ?", [iso(now - MAX_AGE_DAYS * 86_400_000)])?;
     let count: i64 = db.query_row("SELECT COUNT(*) FROM notification_log", [], |r| r.get(0))?;
     if count > MAX_ROWS {
-        db.execute("DELETE FROM notification_log WHERE id IN (SELECT id FROM notification_log ORDER BY created_at ASC, rowid ASC LIMIT ?)", [count - MAX_ROWS])?;
+        db.execute("DELETE FROM notification_log WHERE id IN (SELECT id FROM notification_log ORDER BY created_at ASC LIMIT ?)", [count - MAX_ROWS])?;
     }
     Ok(())
 }
@@ -128,11 +128,10 @@ pub fn list(db: &Connection, limit: Option<&str>, before: Option<&str>) -> rusql
     let asked = js::parse_int(limit.filter(|s| !s.is_empty()).unwrap_or("0"));
     let asked = if asked == 0.0 || asked.is_nan() { PAGE_SIZE } else { asked };
     let limit = asked.clamp(1.0, 200.0) as i64;
-    // Two rows of one millisecond: the one written later comes first.
     // The columns are named, so their places do not depend on the migrations' order.
     let rows = match before.filter(|s| !s.is_empty()) {
-        Some(before) => db::rows(db, &format!("SELECT {COLUMNS} FROM notification_log WHERE created_at < ? ORDER BY created_at DESC, rowid DESC LIMIT ?"), params![before, limit])?,
-        None => db::rows(db, &format!("SELECT {COLUMNS} FROM notification_log ORDER BY created_at DESC, rowid DESC LIMIT ?"), params![limit])?,
+        Some(before) => db::rows(db, &format!("SELECT {COLUMNS} FROM notification_log WHERE created_at < ? ORDER BY created_at DESC LIMIT ?"), params![before, limit])?,
+        None => db::rows(db, &format!("SELECT {COLUMNS} FROM notification_log ORDER BY created_at DESC LIMIT ?"), params![limit])?,
     };
     let keys = unseen_keys(db)?;
     let rows: Vec<Value> = rows.into_iter().map(view).collect();
@@ -155,26 +154,5 @@ mod tests {
         assert_eq!(unseen_keys(&db).unwrap(), vec![Value::from("topic:a")]);
         assert_eq!(mark_target_seen(&db, "topic", "a", 1_767_000_012_000).unwrap(), 2);
         assert!(unseen_keys(&db).unwrap().is_empty());
-    }
-
-    /// Without the order of writing the index answers, and it puts the older first.
-    #[test]
-    fn two_rows_of_one_millisecond_are_listed_newest_first() {
-        let db = Connection::open_in_memory().unwrap();
-        db.execute_batch(
-            "CREATE TABLE notification_log (id TEXT PRIMARY KEY, created_at TEXT, kind TEXT, title TEXT, body TEXT, target_kind TEXT, target_id TEXT, target_url TEXT, source TEXT, dedupe_key TEXT, group_key TEXT, seen_at TEXT);
-             CREATE INDEX idx_notification_log_created ON notification_log(created_at DESC);",
-        )
-        .unwrap();
-        for id in ["b", "c", "a"] {
-            let input = Input { kind: "other".into(), title: id.into(), dedupe_key: id.into(), source: "banner".into(), ..Input::default() };
-            record(&db, &input, id, 1_767_000_000_000).unwrap().unwrap();
-        }
-        let titles = |before: Option<&str>| {
-            let page = list(&db, Some("2"), before).unwrap();
-            page["rows"].as_array().unwrap().iter().map(|r| r["title"].as_str().unwrap().to_owned()).collect::<Vec<_>>()
-        };
-        assert_eq!(titles(None), ["a", "c"]);
-        assert_eq!(titles(Some("2027-01-01T00:00:00.000Z")), ["a", "c"]);
     }
 }

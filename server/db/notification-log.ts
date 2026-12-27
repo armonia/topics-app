@@ -139,7 +139,7 @@ function enforceRetention(db: ReturnType<typeof getDatabase>, now: number): void
     if (count <= NOTIFICATION_MAX_ROWS) return;
     db.run(
       `DELETE FROM notification_log WHERE id IN (
-         SELECT id FROM notification_log ORDER BY created_at ASC, rowid ASC LIMIT ?
+         SELECT id FROM notification_log ORDER BY created_at ASC LIMIT ?
        )`,
       [count - NOTIFICATION_MAX_ROWS],
     );
@@ -153,12 +153,11 @@ export function listNotifications(opts: { limit?: number; before?: string } = {}
   try {
     const db = getDatabase();
     const limit = Math.min(Math.max(opts.limit ?? NOTIFICATION_PAGE_SIZE, 1), 200);
-    // Two rows of one millisecond: the one written later comes first. Without `rowid` the index decides.
     const rows = opts.before
       ? (db
-          .query("SELECT * FROM notification_log WHERE created_at < ? ORDER BY created_at DESC, rowid DESC LIMIT ?")
+          .query("SELECT * FROM notification_log WHERE created_at < ? ORDER BY created_at DESC LIMIT ?")
           .all(opts.before, limit) as DbRow[])
-      : (db.query("SELECT * FROM notification_log ORDER BY created_at DESC, rowid DESC LIMIT ?").all(limit) as DbRow[]);
+      : (db.query("SELECT * FROM notification_log ORDER BY created_at DESC LIMIT ?").all(limit) as DbRow[]);
     return rows.map(toRow);
   } catch (err) {
     console.warn("[notification-log] list failed:", (err as Error)?.message || err);

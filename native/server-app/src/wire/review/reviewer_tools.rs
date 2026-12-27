@@ -12,7 +12,7 @@ use tokio::runtime::Handle;
 use topics_server_fleet::api::processes::{run_bounded, SpawnOptions};
 use topics_server_landing::auto_merge::person_place;
 use topics_server_landing::ports::PersonPath;
-use topics_server_metering::review::api::{is_server_setting, ReplayComment};
+use topics_server_metering::review::api::ReplayComment;
 use topics_server_metering::review::ports::{GitResult, ProcessRequest, ProcessResult, ReviewPolicy, ReviewSystem};
 use topics_server_shared::shared::{ask_class, workflow};
 use topics_server_tasks::pure::{board_base, board_questions, comment_author};
@@ -70,7 +70,7 @@ impl Machine {
     fn bounded(&self, argv: Vec<String>, cwd: Option<&Path>, added: &[(String, String)], stdin: Option<String>, timeout_ms: u64) -> ProcessResult {
         let tests = argv.first().is_some_and(|program| program == "bun");
         let own = std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)));
-        let mut env: HashMap<String, String> = own.filter(|(k, _)| !(tests && (is_secret(k) || is_server_setting(k)))).collect();
+        let mut env: HashMap<String, String> = own.filter(|(k, _)| !(tests && is_secret(k))).collect();
         if let Some(first) = &self.path {
             let rest = env.get("PATH").cloned().unwrap_or_default();
             env.insert("PATH".into(), format!("{first}:{rest}"));

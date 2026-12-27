@@ -9,6 +9,7 @@ pub mod ports;
 pub mod attention;
 pub mod inbox;
 pub mod inprocess;
+pub mod local_waits;
 pub mod notices;
 pub mod notify;
 pub mod post;

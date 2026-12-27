@@ -139,14 +139,11 @@ impl ThreadWords for Words {
     fn acceptance_bar_block(&self, bar: &str) -> String {
         format!("BAR {bar}")
     }
-    fn is_system_send_back(&self, content: &str) -> bool {
-        content.starts_with("SENT BACK")
+    fn is_system_send_back(&self, _: &str) -> bool {
+        false
     }
     fn is_agent_author(&self, _: &str) -> bool {
         false
-    }
-    fn crosses_review(&self, content: &str) -> bool {
-        content.contains("review")
     }
     fn language_directive(&self, lang: &str) -> String {
         lang.into()
@@ -607,27 +604,4 @@ async fn the_boot_holds_what_may_still_be_mid_turn() {
     boot_sweeps(&down).await;
     assert_eq!(down.attempts.load(Ordering::SeqCst), 4);
     assert_eq!(*down.swept.lock().unwrap(), Some((false, 0)));
-}
-
-/// When the round of a card opened (KANBAN-CLOUD-ROUND-01): its last move into or out
-/// of review, or the system's last send-back. A restart, plain talk and a node's
-/// delivery, stamped by its own clock, open none.
-#[test]
-fn a_round_opens_with_a_move_across_review_or_a_send_back() {
-    use topics_server_fleet::nodes::run_brief::last_round_at;
-    let at = |n: u32, kind: &str, author: &str, content: &str| ThreadComment {
-        kind: Some(kind.into()), author: author.into(), content: content.into(), created_at: format!("2026-12-27T02:0{n}:00.000Z"), ..Default::default()
-    };
-    let delivered = at(1, "status", "system", "in_progress→review");
-    let back = at(2, "status", "system", "review→todo · add the test");
-    let red = at(4, "comment", "system", "SENT BACK: red");
-    assert_eq!(last_round_at(&Words, &[back.clone(), delivered, at(3, "status", "system", "todo→in_progress")]).as_deref(), Some("2026-12-27T02:02:00.000Z"));
-    assert_eq!(last_round_at(&Words, &[back, red]).as_deref(), Some("2026-12-27T02:04:00.000Z"));
-    let none = [
-        at(5, "status", "system", "in_progress→todo"),
-        at(6, "comment", "user", "SENT BACK by hand"),
-        at(7, "delivery", "agent", "done"),
-        at(8, "service", "system", "queued"),
-    ];
-    assert_eq!(last_round_at(&Words, &none), None);
 }

@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use axum::extract::Request;
 use axum::http::{header, HeaderValue, Method, StatusCode};
+use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::Router;
 use serde_json::{json, Value};
@@ -17,7 +18,7 @@ use topics_server_db::{unknown_migrations, Database, MigrationSource, OpenOption
 use topics_server_fleet::primary::markers::{read_retired, RetiredPhase};
 
 use crate::config::Config;
-use crate::{App, Error};
+use crate::Error;
 
 pub fn enabled() -> bool {
     std::env::var("TOPICS_RUST_SOLO").is_ok_and(|v| v == "1")
@@ -47,7 +48,8 @@ async fn not_ported(request: Request) -> Response {
     if !NOT_PORTED.contains(&path) && !NOT_PORTED_UNDER.iter().any(|p| path.starts_with(p)) {
         // An API route no area claimed answers 404 as in Bun, and is still said:
         // the sentinel counts them, and a route left behind would look like this.
-        if path.starts_with("/api/") {
+        // No route of Bun answers `OPTIONS` either: outside the desktop shell this 404 is its answer.
+        if path.starts_with("/api/") && request.method() != Method::OPTIONS {
             topics_server_app::say_not_ported(&format!("{} {path}", request.method()));
         }
         return bun_not_found();
@@ -60,7 +62,14 @@ async fn not_ported(request: Request) -> Response {
 
 /// The preflight of the desktop shell, which calls across origins (`boot/http.ts`).
 /// The access gate lets `OPTIONS` through, and no route of its own answers it.
-pub fn before_the_bundle(_app: &App, req: &Request) -> Option<Response> {
+pub async fn preflight(req: Request, next: Next) -> Response {
+    match preflight_answer(&req) {
+        Some(answer) => answer,
+        None => next.run(req).await,
+    }
+}
+
+fn preflight_answer(req: &Request) -> Option<Response> {
     if req.method() != Method::OPTIONS || !req.uri().path().starts_with("/api/") {
         return None;
     }

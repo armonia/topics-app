@@ -87,8 +87,7 @@ fn previews() -> SharedPreviews<ReadsOnly, ReadsOnly> {
 }
 
 /// The start of the card's latest turn, from its status events.
-/// When the card last went to work, from its status events.
-pub(crate) fn last_turn_start(db: &Connection, task_id: &str) -> Option<String> {
+fn last_turn_start(db: &Connection, task_id: &str) -> Option<String> {
     let mut query = db.prepare("SELECT content, created_at FROM task_comments WHERE task_id = ? AND kind = 'status'").ok()?;
     let rows = query.query_map([task_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).ok()?;
     rows.flatten().filter(|(content, _)| status_event_enters(content, "in_progress")).map(|(_, at)| at).max()

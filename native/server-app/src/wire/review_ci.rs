@@ -6,9 +6,6 @@ use topics_server_review::api::ci::{judge_rollup, Rollup};
 use topics_server_shared::services::red_bounce::SCHEDULED_BOUNCE_NOTE;
 use topics_server_tasks::reconciler::{same_commit, ReviewCi};
 
-/// The job that runs a pull request's unit tests, and the one that succeeds only when
-/// every blocking job did.
-const UNIT_EVIDENCE_CHECKS: [&str; 2] = ["pr-unit", "verdict"];
 /// A workflow that has not reported a single check by now did not start.
 pub(crate) const NEVER_STARTED_MS: i64 = 15 * 60_000;
 /// A run still going after this long is stuck.
@@ -45,10 +42,10 @@ pub(crate) fn read_review_ci(asked: &Asked<'_>, run: Read<'_>) -> ReviewCi {
     let Some(pr) = (code == 0).then(|| serde_json::from_str::<Value>(&out).ok()).flatten() else { return ReviewCi::Unread };
     let text = |key: &str| pr[key].as_str().unwrap_or("");
     if text("state") == "MERGED" {
-        return ReviewCi::Go { conflict: false, unit_ran: false };
+        return ReviewCi::Go { conflict: false };
     }
     if text("mergeable") == "CONFLICTING" {
-        return ReviewCi::Go { conflict: true, unit_ran: false };
+        return ReviewCi::Go { conflict: true };
     }
     if text("state") != "OPEN" {
         return ReviewCi::Unread;
@@ -65,18 +62,13 @@ pub(crate) fn read_review_ci(asked: &Asked<'_>, run: Read<'_>) -> ReviewCi {
     if rollup.is_empty() {
         let (code, flows) = run(&["git", "ls-tree", "--name-only", asked.commit, ".github/workflows/"], asked.repo);
         if code == 0 && flows.trim().is_empty() {
-            return ReviewCi::Go { conflict: false, unit_ran: false };
+            return ReviewCi::Go { conflict: false };
         }
         return wait("no check has started", NEVER_STARTED_MS);
     }
     match judge_rollup(rollup) {
         Rollup::Red { name } => ReviewCi::Red { name },
-        // A green rollup alone proves no test ran: another repository may only lint, and
-        // a skipped job counts as green.
-        Rollup::Green => {
-            let ran = |name: &str| rollup.iter().any(|c| c["name"] == name && c["conclusion"].as_str().is_some_and(|said| said.eq_ignore_ascii_case("success")));
-            ReviewCi::Go { conflict: false, unit_ran: UNIT_EVIDENCE_CHECKS.into_iter().all(ran) }
-        }
+        Rollup::Green => ReviewCi::Go { conflict: false },
         Rollup::Unknown => wait("the checks have not concluded", DEADLINE_MS),
     }
 }

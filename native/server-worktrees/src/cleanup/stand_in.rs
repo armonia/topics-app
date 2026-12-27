@@ -70,16 +70,6 @@ impl WorktreePorts for StandIn {
     }
 }
 
-/// What happens while a removal waits its turn in the manager's queue.
-#[derive(Default)]
-pub struct Meanwhile(pub Option<Box<dyn Fn() + Send + Sync>>);
-
-impl std::fmt::Debug for Meanwhile {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Meanwhile({})", self.0.is_some())
-    }
-}
-
 /// The rest of the server, scripted. What it is asked to do is written in `acts`.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -93,14 +83,6 @@ pub struct ScriptedHost {
     pub projects: Vec<KnownProject>,
     #[serde(default)]
     pub live_cwds: Vec<String>,
-    #[serde(skip)]
-    pub meanwhile: Meanwhile,
-    /// A turn of the agent runs on every card.
-    #[serde(skip)]
-    pub busy: Arc<std::sync::atomic::AtomicBool>,
-    /// The lands still queued or running, by card: each question takes one away.
-    #[serde(default)]
-    pub lands_ahead: Mutex<u32>,
     #[serde(default)]
     pub active_chats: Vec<String>,
     #[serde(default)]
@@ -207,9 +189,6 @@ impl RunnerPorts for ScriptedHost {
         held_now: &dyn Fn() -> Option<String>,
         take: Option<&dyn Fn() -> Option<String>>,
     ) -> Result<bool, String> {
-        if let Some(happens) = &self.meanwhile.0 {
-            happens();
-        }
         if let Some(why) = held_now() {
             self.act(format!("held {id} {why}"));
             return Ok(false);
@@ -266,16 +245,7 @@ impl RunnerPorts for ScriptedHost {
         self.active_chats.iter().any(|k| k == session_key)
     }
     fn is_in_flight(&self, task_id: &str) -> bool {
-        self.busy.load(std::sync::atomic::Ordering::SeqCst) || self.in_flight.iter().any(|t| t == task_id)
-    }
-    fn turn_running(&self, session_key: &str) -> bool {
-        self.active_chats.iter().any(|k| k == session_key)
-    }
-    fn land_pending(&self, _: &str) -> bool {
-        let mut ahead = self.lands_ahead.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let pending = *ahead > 0;
-        *ahead = ahead.saturating_sub(1);
-        pending
+        self.in_flight.iter().any(|t| t == task_id)
     }
     fn checkout_of_task(&self, task_id: &str) -> Option<TaskCheckout> {
         self.checkouts.get(task_id).cloned()
@@ -295,7 +265,7 @@ impl RunnerPorts for ScriptedHost {
         self.release_error.clone().map_or(Ok(()), Err)
     }
     fn comment(&self, task_id: &str, message: &str, kind: NoteKind) -> Result<(), String> {
-        self.act(format!("comment {task_id} once={}: {message}", kind != NoteKind::Plain));
+        self.act(format!("comment {task_id} once={}: {message}", kind == NoteKind::ServiceOnce));
         Ok(())
     }
     fn set_delivery_branch(&self, task_id: &str, branch: &str) -> Result<(), String> {

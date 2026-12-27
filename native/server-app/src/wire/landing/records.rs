@@ -71,16 +71,6 @@ fn not_wired(what: &str) {
     eprintln!("[landing] not wired: {what}");
 }
 
-/// The card a write of the landing takes to `done` or off the board. The one
-/// that folds a card into another moves its children first, so it archives it alone.
-fn closes(change: &BoardWrite<'_>) -> Option<String> {
-    match change {
-        BoardWrite::Card { id, set, .. } if set.iter().any(|(column, value)| *column == "status" && *value == "done") => Some(id.to_string()),
-        BoardWrite::ArchiveSubtree { id, .. } => Some(id.to_string()),
-        _ => None,
-    }
-}
-
 impl Cards {
     /// The SQL of `services/tasks/{land,delivery,shared-delivery-claims}.ts`.
     fn statement(&self, change: &BoardWrite<'_>) -> Statement {
@@ -144,8 +134,7 @@ impl Cards {
 impl TaskBoard for Cards {
     fn write(&self, changes: &[BoardWrite<'_>]) -> Result<Vec<usize>, String> {
         let statements: Vec<Statement> = changes.iter().map(|c| self.statement(c)).collect();
-        let closed: Vec<String> = changes.iter().filter_map(closes).collect();
-        let done = on_board(self.0.clone(), move |svc| {
+        on_board(self.0.clone(), move |svc| {
             svc.db.execute_batch("SAVEPOINT landing_write")?;
             let done: Result<Vec<usize>, _> = statements
                 .into_iter()
@@ -162,11 +151,7 @@ impl TaskBoard for Cards {
             }
             svc.db.execute_batch("RELEASE landing_write")?;
             Ok(done?)
-        })?;
-        for card in closed {
-            crate::wire::worktrees::card_closed(&self.0.app, &card);
-        }
-        Ok(done)
+        })
     }
     /// Read on the writer: the caller holds a reader already.
     fn card(&self, id: &str) -> Option<Value> {
@@ -330,11 +315,6 @@ impl ev::TaskCards for Sheets {
         self.0.card_max_ratio()
     }
     /// `lastWordOfThread`: the last thing said, not the bookkeeping.
-    fn has_delivery_this_turn(&self, db: &Connection, task_id: &str) -> bool {
-        let since = crate::wire::tasks::query::last_turn_start(db, task_id);
-        let delivered = "SELECT 1 FROM task_comments WHERE task_id = ?1 AND kind = 'delivery' AND (?2 IS NULL OR created_at >= ?2) LIMIT 1";
-        db.query_row(delivered, topics_server_core::rusqlite::params![task_id, since], |_| Ok(())).is_ok()
-    }
     fn last_word_of_thread(&self, db: &Connection, task_id: &str) -> Option<String> {
         let last = "SELECT content FROM task_comments WHERE task_id = ? AND COALESCE(kind, 'comment') NOT IN ('status', 'service') ORDER BY created_at DESC, rowid DESC LIMIT 1";
         let content: Option<String> = db.query_row(last, [task_id], |r| r.get(0)).optional().ok().flatten();

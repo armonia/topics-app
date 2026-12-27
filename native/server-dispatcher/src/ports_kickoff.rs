@@ -16,8 +16,6 @@ pub trait KickoffPorts: Send + Sync {
     fn format_kickoff_rules(&self, rules: &str) -> Vec<String>;
     fn is_ci_evidence_check(&self, check: &Value) -> bool;
     fn lessons_block(&self) -> Vec<String>;
-    /// `cardEvidenceDir(taskId)` (`card-close.ts`): the folder the closing of the card removes.
-    fn card_evidence_dir(&self, task_id: &str) -> String;
     /// `process.platform`.
     fn process_platform(&self) -> String;
 }
@@ -44,9 +42,6 @@ impl KickoffPorts for crate::fake::Fake {
     }
     fn lessons_block(&self) -> Vec<String> {
         Vec::new()
-    }
-    fn card_evidence_dir(&self, task_id: &str) -> String {
-        format!("/data/media/card-evidence/{task_id}")
     }
     fn process_platform(&self) -> String {
         "linux".into()

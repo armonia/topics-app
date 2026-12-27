@@ -188,7 +188,12 @@ pub(super) fn is_verified_person(env: &Env, headers: &Headers) -> Result<bool, P
 
 /// `personOnlyBody(what)`.
 pub(super) fn person_only_body(what: &str) -> Value {
-    crate::wire::chat_around::person::Person::only_body(what)
+    let error = format!("{what} is a control on the agents: only the person can do it, from the Topics app. A request carrying an agent credential is refused");
+    let link = topics_server_relay::config::relay_url(std::env::var("TOPICS_RELAY_URL").ok().as_deref());
+    match link {
+        Some(link) => json!({ "error": format!("{error}. From a phone, open {link} and approve it with the passkey"), "code": "person_only", "link": link }),
+        None => json!({ "error": error, "code": "person_only" }),
+    }
 }
 
 #[cfg(test)]

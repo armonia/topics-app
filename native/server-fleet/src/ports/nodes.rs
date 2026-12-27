@@ -76,8 +76,6 @@ pub trait ThreadWords {
     fn is_system_send_back(&self, content: &str) -> bool;
     /// `isAgentAuthor`.
     fn is_agent_author(&self, author: &str) -> bool;
-    /// `parseStatusEvent`: does this status row move the card into or out of review?
-    fn crosses_review(&self, content: &str) -> bool;
     /// `languageDirective`.
     fn language_directive(&self, lang: &str) -> String;
 }

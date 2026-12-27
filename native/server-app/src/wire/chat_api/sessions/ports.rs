@@ -321,7 +321,7 @@ impl MovePorts for Ports<'_> {
         Person::new(&self.host.app, &self.host.ctx).verified(self.method, self.target, headers, self.body)
     }
     fn person_only_body(&self, action: &str) -> Value {
-        crate::wire::chat_around::person::Person::only_body(action)
+        json!({ "error": format!("{action} is a control on the agents: only the person can do it, from the Topics app. A request carrying an agent credential is refused"), "code": "person_only" })
     }
     fn client_project_path_refusal(&self, headers: &HeaderMap, path: &str) -> Option<String> {
         if self.host.ctx.caller.device.is_none() || self.headers_auth(headers) {
