@@ -2,7 +2,8 @@
  * The server's self-check of Topics, read when a page opens and every minute
  * after (the round itself runs every 5 minutes).
  */
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ReadSource, ReadState } from '../../lib/readState';
 import { apiFetch } from '../../lib/shell/net';
 import type { RoundState, Voice } from '../../../../shared/topics-check';
 
@@ -17,36 +18,53 @@ export interface Daily {
 
 const READ_EVERY_MS = 60_000;
 
-export function useTopicsCheck() {
+export interface TopicsCheck {
+  voices: Voice[];
+  round: { state: RoundState; ageMin: number | null };
+  daily: Daily | null;
+  cures: Cures;
+  red: number;
+  state: RoundState | 'red' | 'green';
+}
+
+/** `check` is null until the round was read once; `source` says whether the last read worked. */
+export function useTopicsCheck(): { check: TopicsCheck | null; source: ReadSource } {
   const [voices, setVoices] = useState<Voice[] | null>(null);
   const [round, setRound] = useState<{ state: RoundState; ageMin: number | null }>({ state: 'waiting', ageMin: null });
   const [daily, setDaily] = useState<Daily | null>(null);
   const [cures, setCures] = useState<Cures>({ investigated: [], capped: [], notes: [] });
 
+  const [readState, setReadState] = useState<ReadState>('reading');
+  const alive = useRef(true);
+
+  const read = useCallback(async () => {
+    try {
+      const r = await apiFetch('/api/topics-check');
+      const body = (await r.json()) as { voices?: Voice[]; state?: RoundState; ageMin?: number | null; cures?: Partial<Cures>; daily?: Daily | null };
+      if (!alive.current) return;
+      if (!r.ok || !Array.isArray(body.voices)) { setReadState('failed'); return; }
+      setVoices(body.voices);
+      setDaily(body.daily ?? null);
+      setCures({ investigated: body.cures?.investigated ?? [], capped: body.cures?.capped ?? [], notes: body.cures?.notes ?? [] });
+      setRound({ state: body.state ?? 'live', ageMin: body.ageMin ?? null });
+      setReadState('ok');
+    } catch {
+      // The row keeps what it last read.
+      if (alive.current) setReadState('failed');
+    }
+  }, []);
   useEffect(() => {
-    let alive = true;
-    const read = async () => {
-      try {
-        const r = await apiFetch('/api/topics-check');
-        const body = (await r.json()) as { voices?: Voice[]; state?: RoundState; ageMin?: number | null; cures?: Partial<Cures>; daily?: Daily | null };
-        if (alive && r.ok && Array.isArray(body.voices)) {
-          setVoices(body.voices);
-          setDaily(body.daily ?? null);
-          setCures({ investigated: body.cures?.investigated ?? [], capped: body.cures?.capped ?? [], notes: body.cures?.notes ?? [] });
-          setRound({ state: body.state ?? 'live', ageMin: body.ageMin ?? null });
-        }
-      } catch { /* the row keeps what it last read */ }
-    };
+    alive.current = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- first read on mount, then polling: the state is set after the fetch resolves
     void read();
     const id = setInterval(() => void read(), READ_EVERY_MS);
-    return () => { alive = false; clearInterval(id); };
-  }, []);
+    return () => { alive.current = false; clearInterval(id); };
+  }, [read]);
 
-  if (!voices) return null;
+  const source = { state: readState, reread: read };
+  if (!voices) return { check: null, source };
   const red = voices.filter((v) => v.red).length;
   // A check that has not run, or has stopped, is never shown green.
   const state = round.state !== 'live' ? round.state : red > 0 ? 'red' : 'green';
-  return { voices, round, daily, cures, red, state } as const;
+  return { check: { voices, round, daily, cures, red, state }, source };
 }
-
-export type TopicsCheck = NonNullable<ReturnType<typeof useTopicsCheck>>;
