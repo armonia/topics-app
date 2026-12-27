@@ -215,9 +215,10 @@ pub(super) fn prepare(app: &Arc<App>, fleet: &Arc<Fleet>, ctx: &Ctx, headers: &H
         let phone = (!passkeys.is_empty()).then(|| Phone { cwd: cwd.to_string(), command: command.to_string(), passkeys });
         // The Run of a phone is signed too: the tunnel's door also listens on
         // this computer, where any program can pass for a paired device and
-        // would keep the service waiting.
+        // would keep the service waiting. Only a real signature will do: neither
+        // a missing key nor the protection switched off stands in.
         let allowed = match phone {
-            Some(_) => tokio::task::block_in_place(|| person.verified("POST", target, headers, body)),
+            Some(_) => tokio::task::block_in_place(|| person.signed("POST", target, headers, body)),
             None => person.for_own_setting("POST", target, headers, body),
         };
         if !allowed {

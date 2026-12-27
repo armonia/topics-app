@@ -623,3 +623,25 @@ fn a_confirmation_from_a_phone_expires() {
     assert_eq!((status, answer["code"].as_str()), (403, Some("signature_expired")), "{answer}");
     nothing_arrived(&mut call, "expired");
 }
+
+/// With the protection of the person off and no key of theirs, the rest of the
+/// server takes the interface's word. The phone's door does not.
+#[test]
+fn a_phone_run_takes_a_real_signature_with_the_protection_off() {
+    let server = start_for_phone("protection-off", &[]);
+    server.with_reply(&[PHONE_COMMAND]);
+    let phone = FakePasskey::new(7, "localhost");
+    server.pair_phone();
+    server.register(&phone);
+    server.switch_on();
+    std::fs::write(server.root.join("anchor/person-protection"), "off\n").unwrap();
+
+    let (status, answer) = server.run_through_tunnel(PHONE_COMMAND, None);
+    assert_eq!((status, answer["code"].as_str()), (403, Some("person_only")), "{answer}");
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(server.calls.try_recv().is_err(), "the service was called");
+    assert_eq!(server.runs(), 0, "a refused Run was started");
+
+    let (_, _, call) = server.press_run_on_phone(&phone, PHONE_COMMAND);
+    assert_eq!(call.mode, "phone");
+}
