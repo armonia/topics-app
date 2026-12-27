@@ -55,6 +55,7 @@ import { clearRetirement, recordRetirement } from "../services/retirement";
 import { ARCHIVED_WORKTREE_ERROR_CODE, restoreArchivedWorktree } from "../services/archived-worktree";
 import { resolveOutputLanguage } from "../services/app-settings";
 import { parkTopicSession } from "../lib/session-parking";
+import { closeAskedTurn } from "../lib/close-asked-turn";
 import { parseTranscriptToMessages } from "../lib/claude-transcript-import";
 import { parseTranscriptFacts } from "../lib/external-claude-sessions";
 import { autonomyForPermissionMode } from "../lib/autonomy-mode";
@@ -460,6 +461,7 @@ export function createTopicsRouter(
   const personKeyRoutes = createPersonKeyRoutes(ctx);
   const topicUpdateRoutes = createTopicUpdateRoutes(ctx, {
     resolveProvider, broadcastContextForModelChange, browserService, stopTopicProcesses: extra.stopTopicProcesses,
+    abortRoute: (...a) => chatAbortRoutes(...a),
   });
   const sessionControlRoutes = createSessionControlRoutes(ctx, { projects });
   const chatAbortRoutes = createChatAbortRoutes(ctx, { resolveProvider, goalLoop });
@@ -1038,6 +1040,8 @@ export function createTopicsRouter(
           // sessioni rimaste vive su chat chiuse portavano tutte la data di
           // un'archiviazione di progetto in blocco.
           parkTopicSession(topic.sessionKey);
+          // And step 5 (ASK-15): a turn waiting on a question ends, the question stays.
+          closeAskedTurn({ ctx, abortRoute: chatAbortRoutes }, topic.sessionKey, "il topic e' stato archiviato"); // allow-italian: user-facing reason shown in the chat
           const purgeResult = purgeTopicFromUiState(ctx.db, broadcastToAll, topic.id, (c) =>
             browserService?.destroyContext(c),
           );

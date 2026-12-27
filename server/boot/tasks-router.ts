@@ -47,6 +47,7 @@ import { quietSkip } from "../lib/quiet-mode";
 import { bootTimerDelay } from "../lib/boot-timer-delay";
 import type { AfterPreviewDelivery } from "./scope";
 import { late } from "./late";
+import { closeAskedTurn } from "../lib/close-asked-turn";
 import { releaseBackgroundPane } from "../browser-background-host";
 import { startReconciler } from "./reconciler";
 
@@ -92,7 +93,7 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
   /** A card sent back for a conflict works on a new branch: the registry learns it before anything reads it. */
   const followRedoneBranch = (taskId: string) => resolveDeliveryBranch(deliveryBranchDeps(), taskId).catch(() => null);
   const worktreeIdOfPath = (absPath: string) => ctx.worktreeStore.list().find((w) => w.absPath === absPath)?.id;
-  const { DISPATCH_WORKSPACE_DIR, abortHeadlessTurn, activeStreams, auditOneLanding, autoLandTurnCount, browserService, ctx, db, deliveryBranchDeps, dispatchExtraPaths, dispatcherSvc, landingQueue, listKnownDeliveryRepoRoots, listSelectableProjectDirs, memSignal, repoRootForCard, scheduledCards, taskAutoMerge, taskCheckoutRef, taskDeliveryRef, taskDispatcher, worktreeOfTask } = scope;
+  const { DISPATCH_WORKSPACE_DIR, abortHeadlessTurn, activeStreams, auditOneLanding, autoLandTurnCount, browserService, ctx, db, deliveryBranchDeps, dispatchExtraPaths, dispatcherSvc, landingQueue, listKnownDeliveryRepoRoots, listSelectableProjectDirs, memSignal, repoRootForCard, scheduledCards, taskAutoMerge, taskCheckoutRef, taskDeliveryRef, taskDispatcher, topicsRouter, worktreeOfTask } = scope;
 
   // The card's branch on origin, and its pull request on the card: the one check a local delivery and a node's both pass.
   const publishCardBranch = createPublishCardBranch({
@@ -131,6 +132,7 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
     landings: landingQueue,
     stopCardProcesses: stopCardCommandProcesses,
     stopTopicProcesses: stopTopicProcessesAndPreview,
+    closeAskedTurn: (sessionKey, reason) => closeAskedTurn({ ctx, abortRoute: topicsRouter }, sessionKey, reason),
     repoRootFor: repoRootForCard,
     workspaceDir: DISPATCH_WORKSPACE_DIR,
     // Il titolo leggibile di una card dettata (`services/task-title.ts`). Si
