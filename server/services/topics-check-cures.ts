@@ -448,7 +448,8 @@ export function createCures(deps: CureDeps) {
           // Spent dispatch attempts are the same kind of decision: the dispatcher parked the card on purpose with
           // «Rimettilo in Todo» on its thread, and requeueing it here would defeat the retry cap. Only a person
           // decides whether it gets new attempts; an investigation card about it would only stay red.
-          if (p.cause === "plan" || p.cause === "attempts") { reports.push({ key: p.key, outcome: "skipped" }); continue; }
+          // The same holds for a card on no project: which project it belongs to is a person's call.
+          if (p.cause === "plan" || p.cause === "attempts" || p.cause === "no-project") { reports.push({ key: p.key, outcome: "skipped" }); continue; }
           // A problem with its card open still gets its cure, once: that card is where the cure gets fixed, and a
           // cure it fixed must run to clear the red. Skipping it while the card was open left the cure unable to
           // act until the card was closed, so the card stayed red and its fix could never be seen working
