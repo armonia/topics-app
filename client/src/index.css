@@ -4725,6 +4725,12 @@ html.native-frost [role="region"][aria-label$=" panel"] > .bg-surface {
   .is-resizing > .edge-grip-mark { background: var(--primary); opacity: 1; }
 }
 
+/* The way back into a hidden browser window floats over the transcript (`TopicBrowserReopen`): under a finger the
+ * rows stop before it. With a mouse nothing moves. */
+@media (pointer: coarse) {
+  [data-chat-topic-id]:has(> [data-browser-reopen]) { --chat-gutter-end: 48px; }
+}
+
 /* ─── Floating splits (experimental, desktop-only) ──────────────────────────
  * Opt-in from Settings → Appearance (desktop only — see App.tsx, which only
  * adds `.floating-splits` when the setting is on AND `isDesktop`, i.e. Tauri). Detaches
