@@ -284,7 +284,7 @@ export function SessionProfilePill({
   const said = [modelName, effortDeparts ? effortBadgeLabel(effort) : null, fastDeparts && fastMode ? tr('chat.profile.fast') : null].filter(Boolean).join(' · ');
   useEffect(() => { onSaid?.(said); }, [onSaid, said]);
   // The usual model says nothing before sending: the pill stands in the card only for what departs from it.
-  const usualModel = resolveEffectiveProvider(entries, null, appDefault)?.model ?? null;
+  const usualModel = resolveEffectiveProvider(entries, null, appDefault ?? undefined)?.model ?? null;
   const usual = !effortDeparts && !fastDeparts && route.via !== 'topics' && loadState === 'idle' && (!inUse?.model || inUse.model === usualModel || !(override?.model ?? pinnedModel));
   const pillTitle = loadState === 'failed'
     ? tr('chat.picker.menuFailed')
