@@ -15,7 +15,7 @@
  * Real pieces: the board door (cards born with the chat as opener), the move
  * route that nests one chat under another (a sub-agent row), the sidebar.
  *
- * @covers LAYOUT-43
+ * @covers LAYOUT-43 @covers CTXMENU-02
  */
 import { copyFileSync, mkdirSync } from "node:fs";
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -176,6 +176,13 @@ test("a chat with two cards and a sub-agent is one row, its children counted in 
     await cardsChip.click();
     await expect(cardsChip).toHaveAttribute("aria-expanded", "true");
     await expect(cardRows).toHaveCount(2);
+    // A card row answers the right-click with its own verbs, and a verb is not a press on the row.
+    await cardRows.first().click({ button: "right" });
+    const verbs = page.getByTestId("object-menu");
+    await expect(verbs.getByRole("menuitem")).toHaveCount(2);
+    await page.getByTestId("object-menu-copy-link").click();
+    await expect(verbs).toHaveCount(0);
+    await expect(page.getByTestId("task-detail-drawer"), "copying the link opened the card").toHaveCount(0);
     await cardsChip.click();
     await expect(cardRows).toHaveCount(0);
 

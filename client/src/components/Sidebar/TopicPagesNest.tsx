@@ -5,6 +5,7 @@
 import { Globe } from 'lucide-react';
 import { openTopicInApp } from '@/lib/deepLinkEntry';
 import { tryHostname } from '@/lib/path-utils';
+import { useT } from '../../hooks/useT';
 import { NestedRow } from './NestedRow';
 import { loadTopicWindowStore } from '../Browser/topicBrowserWindowLazy';
 import type { TopicPage } from '../../state/topicBrowserPages';
@@ -24,6 +25,7 @@ async function openPage(topicId: string, contextId: string): Promise<void> {
 }
 
 export function TopicPageRows({ pages, depth, topicId }: { pages: readonly TopicPage[]; depth: number; topicId: string }) {
+  const tr = useT();
   return (
     <>
       {pages.map((p) => {
@@ -36,6 +38,8 @@ export function TopicPageRows({ pages, depth, topicId }: { pages: readonly Topic
             title={p.url}
             depth={depth}
             onOpen={() => void openPage(topicId, p.contextId)}
+            openLabel={tr('objectMenu.open')}
+            link={p.url}
             data-testid="topic-page-row"
             data-context-id={p.contextId}
           />

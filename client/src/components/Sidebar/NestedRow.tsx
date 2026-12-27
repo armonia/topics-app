@@ -1,30 +1,47 @@
 import type { HTMLAttributes, ReactNode } from 'react';
-import type { LucideIcon } from 'lucide-react';
+import { ExternalLink, Link as LinkIcon, type LucideIcon } from 'lucide-react';
+import { useT } from '../../hooks/useT';
+import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
 import { cn } from '../../lib/utils';
 import { ROW_CARD, ROW_GAP, ROW_H, ROW_LEAD_SLOT, ROW_PX, ROW_WIDTH_SCOPE, TAB_LABEL_TYPE, rowIndent, sidebarRowCard } from '../../lib/selectionStyles';
 
 /**
  * A card or a page under the chat it belongs to: the row every other child has,
- * icon in the arrow's column, name, end. It opens what it names and nothing else.
+ * icon in the arrow's column, name, end. A press opens what it names; the
+ * right-click and the long press offer the same, and its link.
  */
-export function NestedRow({ icon: Icon, name, title = name, depth, onOpen, under, beside, end, ...rest }: {
+export function NestedRow({ icon: Icon, name, title = name, depth, onOpen, openLabel, link, under, beside, end, ...rest }: {
   icon: LucideIcon;
   name: string;
   title?: string;
   depth: number;
   onOpen: () => void;
+  /** «Open» in the menu, in the words of what it opens. */
+  openLabel: string;
+  link: string;
   under?: ReactNode;
   beside?: ReactNode;
   end?: ReactNode;
 } & Omit<HTMLAttributes<HTMLDivElement>, 'title' | 'onClick'>) {
+  const tr = useT();
+  const copy = useCopyWithToast();
+  const menu = useObjectMenu({
+    label: name,
+    items: [
+      { id: 'open', label: openLabel, icon: ExternalLink, run: onOpen },
+      { id: 'copy-link', label: tr('objectMenu.copyLink'), icon: LinkIcon, run: () => copy(link) },
+    ],
+  });
   return (
     <div
       {...rest}
+      {...menu.target}
       title={title}
       className={cn(`${ROW_CARD} ${ROW_WIDTH_SCOPE} flex min-w-0 items-center ${ROW_GAP} ${ROW_H} ${ROW_PX} ${TAB_LABEL_TYPE} cursor-pointer`, sidebarRowCard({}))}
       style={{ marginLeft: rowIndent(depth) }}
       // The whole row answers, its end too; the button inside is for the keyboard, and its press arrives here.
-      onClick={onOpen}
+      // The menu is a portal: its own presses come up here too and are not the row's.
+      onClick={(e) => { if (e.currentTarget.contains(e.target as Node)) onOpen(); }}
     >
       <span className={ROW_LEAD_SLOT}><Icon size={13} aria-hidden="true" className="text-app-text-tertiary" /></span>
       <button type="button" className="relative flex h-full min-w-0 flex-1 items-center text-left">
@@ -33,6 +50,7 @@ export function NestedRow({ icon: Icon, name, title = name, depth, onOpen, under
       </button>
       {beside}
       {end}
+      {menu.menu}
     </div>
   );
 }
