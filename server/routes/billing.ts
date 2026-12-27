@@ -21,12 +21,16 @@
  * dice perché. Nessun `5xx`, che per chi guarda è indistinguibile da una
  * macchina rotta.
  *
+ * The checkout asks for the person's signature once a key is registered
+ * (`mayStartPayment`). The webhook does not: Stripe signs it.
+ *
  * ── GLI OSPITI NON ARRIVANO QUI ─────────────────────────────────────────────
  * `isGuestAllowedPath` (server/lib/grants.ts) è un'ALLOWLIST e `/api/billing`
  * non ci compare. Chi entra da un link condiviso non ha niente da sapere su chi
  * paga, e non deve poter aprire un checkout a nome di qualcun altro.
  */
 import { publicUrl } from "../lib/front-channel";
+import { mayStartPayment, personOnlyBody } from "../lib/person-signature";
 import type { AppContext, RouteHandler } from "../types";
 import {
   leggiConfigStripe, statoPubblico, verificaFirmaWebhook, interpretaEvento, creaCheckout,
@@ -85,6 +89,7 @@ export function createBillingRouter(ctx: AppContext, deps: DepsBilling = {}): Ro
 
     // ── Aprire un checkout.
     if (method === "POST" && pathname === "/api/billing/checkout") {
+      if (!(await mayStartPayment(req, ctx.db))) return json(personOnlyBody("starting the subscription payment"), 403);
       const body = await readJSON(req) as { seats?: unknown } | null;
       const posti = typeof body?.seats === "number" ? body.seats : SLOTS_DEFAULT;
 

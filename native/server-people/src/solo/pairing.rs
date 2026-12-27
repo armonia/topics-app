@@ -167,11 +167,13 @@ pub fn origin_of(ip: Option<&str>) -> &'static str {
         return "locale";
     }
     let hex4 = |p: &str| a.len() > 4 && a.as_bytes()[..4].iter().all(u8::is_ascii_hexdigit) && a.starts_with(p) && a.as_bytes()[4] == b':';
-    let second = a.strip_prefix("172.").and_then(|r| r.split_once('.')).and_then(|(n, _)| n.parse::<u16>().ok());
+    let second = |first: &str| a.strip_prefix(first).and_then(|r| r.split_once('.')).and_then(|(n, _)| n.parse::<u16>().ok());
     if a.starts_with("10.")
         || a.starts_with("192.168.")
         || a.starts_with("169.254.")
-        || second.is_some_and(|n| (16..=31).contains(&n))
+        || second("172.").is_some_and(|n| (16..=31).contains(&n))
+        // The shared block Tailscale hands to the owner's own devices.
+        || second("100.").is_some_and(|n| (64..=127).contains(&n))
         || ["fe8", "fe9", "fea", "feb", "fc", "fd"].iter().any(|p| hex4(p))
     {
         return "lan";
@@ -236,7 +238,7 @@ mod tests {
 
     #[test]
     fn where_and_who_are_told_in_words() {
-        let origins = [("127.0.0.1", "locale"), ("::ffff:192.168.1.7", "lan"), ("172.32.0.1", "internet"), ("fe80::1", "lan"), ("2001:db8::1", "internet"), ("x", "ignota")];
+        let origins = [("127.0.0.1", "locale"), ("::ffff:192.168.1.7", "lan"), ("172.32.0.1", "internet"), ("100.64.0.1", "lan"), ("::ffff:100.127.255.254", "lan"), ("100.63.255.255", "internet"), ("100.128.0.1", "internet"), ("fe80::1", "lan"), ("2001:db8::1", "internet"), ("x", "ignota")];
         for (ip, said) in origins {
             assert_eq!(origin_of(Some(ip)), said, "{ip}");
         }

@@ -11,3 +11,5 @@ for area in security integrations processes housekeeping product; do
 done
 echo "== processes, the cases of Bun's tests"
 bun test ./native/server-system-around/parity_processes_bun_cases.test.ts
+echo "== the administrator's anchor of the person's key"
+bun test ./native/server-system-around/person_key_admin_anchor.test.ts

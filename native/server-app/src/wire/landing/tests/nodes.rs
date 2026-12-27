@@ -297,7 +297,7 @@ async fn a_planted_delivery_in_conflict_goes_back_before_review() {
     card.github("completed", "success", &[]);
 
     reconcile(&card.app).await;
-    // The card moves first and is told a moment later.
+    // The reason is written after the status.
     card.until("sent back", |c| status_of_card(&c.app) == "todo" && c.said().contains("in conflitto con main")).await; // allow-italian: the comment under test
 
     let said = card.said();

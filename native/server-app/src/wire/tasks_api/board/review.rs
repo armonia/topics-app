@@ -8,7 +8,9 @@ use serde_json::{json, Value};
 use topics_server_attention::api::MailSend;
 use topics_server_attention::ports::MailSendPorts;
 use topics_server_core::rusqlite::{params, OptionalExtension};
+use topics_server_landing::github::approval_merge_group_gate::ApprovalCiVerdict;
 use topics_server_landing::github::approve_delivery_guard::{gh_pulls_of_branch, unrecorded_work_reason, GitProbes};
+use topics_server_landing::github::land_gate::{self, GatePassed, Refusal};
 use topics_server_landing::ports::flow::ChecksLeg;
 use topics_server_landing::ports::{Card, GitNames};
 use topics_server_review::api::ci::repo_from_remote;
@@ -16,10 +18,11 @@ use topics_server_review::api::evidence as sight;
 use topics_server_review::ports::evidence::CommentAuthors;
 use topics_server_tasks::pure::{board_questions, comment_author};
 use topics_server_tasks::AddCommentArgs;
-use topics_server_tasks_api::{Answer, TasksApi};
+use topics_server_tasks_api::{Answer, PortError, TasksApi};
 use topics_server_worktrees::branches::is_plain_branch_name;
 
 use crate::wire::landing::{BoundedRunner, LandingDesk};
+use crate::App;
 
 use super::{
     arg, board_repo_path, card, failed, filled, first, git, missing, not_wired, read, settings, task_error, text, with_service, write, Env,
@@ -257,7 +260,7 @@ fn trace_delegated(env: &Env, project: &str, task_id: &str, got: &Value, given: 
     }
 }
 
-fn landed_on_main(env: &Env, task: &Value) -> Result<bool, topics_server_tasks_api::PortError> {
+pub(super) fn landed_on_main(env: &Env, task: &Value) -> Result<bool, topics_server_tasks_api::PortError> {
     if task["landingState"] != json!("landed") {
         return Ok(false);
     }
@@ -266,14 +269,35 @@ fn landed_on_main(env: &Env, task: &Value) -> Result<bool, topics_server_tasks_a
     Ok(witnessed.flatten() == Some(1))
 }
 
-/// The merge queue's gate over a card that has something to land (`createApprovalCiGate`).
+/// The merge queue's gate over a card that has something to land (`passQueueGate`):
+/// `{response}` to refuse, else what the land must get.
 fn pass_queue_gate(env: &Env, project_id: &str, task_id: &str, force: &Value) -> Answer {
-    let task = card(env, task_id, Some(project_id))?;
-    let clear = json!({ "force": force, "warning": null });
-    if filled(&task["deliveryBranch"]).is_none() || landed_on_main(env, &task)? || board_repo_path(env, project_id)?.is_none() {
-        return Ok(clear);
+    match queue_gate(&env.app, project_id, task_id, force == &json!(true))? {
+        Ok(passed) => Ok(json!({ "force": passed.force, "warning": passed.warning })),
+        Err(refusal) => Ok(json!({ "response": { "status": refusal.status, "body": refusal.body } })),
     }
-    missing("server-landing::github::ApprovalCiGate (merge queue gate)")
+}
+
+/// Blocking. The same gate for a caller outside the routes (a person's ok in a chat).
+pub(crate) fn queue_gate(app: &App, project_id: &str, task_id: &str, force: bool) -> Result<Result<GatePassed, Refusal>, PortError> {
+    let (Some(desk), Some(api)) = (app.services.find::<LandingDesk>(), app.services.find::<TasksApi>()) else {
+        return Err(not_wired("server-landing::LandingDesk"));
+    };
+    let checks = |project: &str, task: &str, force: bool| checks_refusal(&api, project, task, force);
+    // A question that could not be asked refuses: it never reads as a clear queue.
+    let queue = |project: &str, task: &str, force: bool| {
+        desk.approval_gate(project, task, force).unwrap_or_else(|error| ApprovalCiVerdict { refusal: Some(Refusal { status: 500, body: json!({ "error": error }) }), ..Default::default() })
+    };
+    Ok(land_gate::pass_queue_gate(&checks, Some(&queue), project_id, task_id, force))
+}
+
+/// `checksRedGate` as a refusal. A card whose checks cannot be read is refused.
+pub(crate) fn checks_refusal(api: &TasksApi, project_id: &str, task_id: &str, force: bool) -> Option<Refusal> {
+    match api.checks_red_gate(project_id, task_id, &json!(force)) {
+        Ok(None) => None,
+        Ok(Some(reply)) => Some(Refusal { status: reply.status, body: serde_json::from_slice(&reply.body).unwrap_or(Value::Null) }),
+        Err(error) => Some(Refusal { status: 500, body: json!({ "error": error.to_string() }) }),
+    }
 }
 
 /// The red checks of the card, then the merge queue: `{response: {status, body}}`
