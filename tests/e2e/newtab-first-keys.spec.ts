@@ -118,7 +118,10 @@ test("the page takes the field over where it was: text, selection, picture, and 
 });
 
 test("the line of the keys keeps its place while the page is on its way, and reads no code name", async ({ page }) => {
-  const { release } = await openHeld(page, [PAGE], "a");
+  const { field, release } = await openHeld(page, [PAGE], "a");
+  // Empty again: with words in it the results open between the field and this line.
+  await page.keyboard.press("Backspace");
+  await expect(field).toHaveValue("");
   const keys = page.getByTestId("new-tab-keys");
   await expect(keys).toBeVisible();
   expect(await keys.textContent()).not.toContain("newTab.");
