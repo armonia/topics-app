@@ -221,9 +221,9 @@ async function watched(env: Record<string, string> = {}) {
 
 describe.skipIf(process.platform === "win32")("a running server", () => {
   test("that hangs is killed and Bun is selected", async () => {
-    const w = await watched();
+    // Three probes of the ten seconds of production ran past the test's limit on a loaded node.
+    const w = await watched({ TOPICS_ENGINE_CALL_S: "1" });
     writeFileSync(join(w.dir, "hang"), "");
-    // Each probe waits ten seconds for an answer that does not come.
     await w.check.exited;
     expect(w.selected()).toBe("bun");
     expect(w.verdict()?.reason).toStartWith("healthz failed 3 times in a row: no answer");
