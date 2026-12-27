@@ -2,6 +2,9 @@
 
 pub(crate) mod comments;
 pub(crate) mod core;
+pub(crate) mod deps;
+#[cfg(test)]
+mod deps_tests;
 mod family;
 pub(crate) mod land;
 mod list_json;

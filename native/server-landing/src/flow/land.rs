@@ -22,6 +22,7 @@ pub(super) struct Hand<'a> {
     pub host: &'a dyn FlowHost,
 }
 
+
 impl LandIntent for Hand<'_> {
     fn clear_land_intent(&self, task_id: &str) -> Result<(), String> {
         self.cards.set_land_intent(task_id, None)
@@ -451,9 +452,10 @@ impl Flow {
         };
         let Some(current) = current else { return Ok(()) };
         let status = text(&current, "status");
-        if closed_on_purpose(&current) {
-            self.note(task, None, &stayed_closed_line(&current))?;
-        } else if matches!(status, Some("done" | "review")) && status != Some(to) {
+        if status == Some("done") {
+            let _ = self.ports.host.stamp_landing(task, "unlanded");
+            self.note(task, None, &closed_line(&current))?;
+        } else if status == Some("review") && status != Some(to) {
             if let Err(error) = self.ports.cards.retract(&Retraction { task_id: task, project_id: project, status: to, status_reason: Some(&fall.reason) }) {
                 self.log(&format!("[land] impossibile spostare {task} dopo il land fallito: {error}")); // allow-italian: line of the server log
             }
@@ -467,8 +469,8 @@ impl Flow {
         Ok(())
     }
 
-    /// An exception in the middle of a land: said on the card, stamped `unlanded`,
-    /// and the card leaves Done (but one a person closed stays closed).
+    /// An exception in the middle of a land: said on the card and stamped
+    /// `unlanded`. A closed card stays closed.
     fn land_failed(&self, project: &str, task: &str, message: &str) {
         self.log(&format!("[land] failed for {task} Error: {message}"));
         if let Err(error) = self.note(task, None, &format!("⚠️ Land NON riuscito (errore interno): {message}. Il branch del task NON è su main. Rilancia \"Landa su main\" quando la causa è risolta.")) { // allow-italian: note on the card
@@ -476,15 +478,9 @@ impl Flow {
         }
         let _ = self.ports.host.stamp_landing(task, "unlanded");
         let current = self.task(task, Some(project));
-        if let Some(kept) = current.as_ref().filter(|c| closed_on_purpose(c)).map(stayed_closed_line) {
-            if let Err(error) = self.note(task, None, &kept) {
+        if let Some(closed) = current.as_ref().filter(|c| c["status"] == "done") {
+            if let Err(error) = self.note(task, None, &closed_line(closed)) {
                 self.log(&format!("[land] impossibile commentare {task}: {error}")); // allow-italian: line of the server log
-            }
-        } else if current.is_some_and(|c| text(&c, "status") == Some("done")) {
-            let back = Retraction { task_id: task, project_id: project, status: "in_progress", status_reason: Some("il land è fallito con un errore interno") }; // allow-italian: history of the card
-            if let Err(error) = self.ports.cards.retract(&back) {
-                self.log(&format!("[land] impossibile ritirare {task} da done: {error}")); // allow-italian: line of the server log
-                return;
             }
         }
         self.publish(project, task);

@@ -103,8 +103,28 @@ fn app(base: &Path) -> Arc<App> {
     App::build(ctx, base.join("root"), 1)
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_turn_in_the_built_server_cannot_destroy_and_can_still_work() {
+/// The scene sets `HOME`, `APP_DATA_DIR` and more for the whole process, so it runs
+/// in one of its own: the other tests of this binary never read them.
+#[test]
+fn a_turn_in_the_built_server_cannot_destroy_and_can_still_work() {
+    const OWN_PROCESS: &str = "TOPICS_TEST_GUARD_PROCESS";
+    if std::env::var_os(OWN_PROCESS).is_some() {
+        let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(4).enable_all().build().unwrap();
+        return runtime.block_on(guarded_turn());
+    }
+    let module = module_path!().split_once("::").unwrap().1;
+    let name = format!("{module}::a_turn_in_the_built_server_cannot_destroy_and_can_still_work");
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([name.as_str(), "--exact", "--nocapture"])
+        .env(OWN_PROCESS, "1")
+        .output()
+        .unwrap();
+    let said = format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+    // A filter that matches nothing also exits 0.
+    assert!(output.status.success() && said.contains("1 passed"), "{said}");
+}
+
+async fn guarded_turn() {
     // Not under the system temp folder: `rm` is allowed there.
     let base: PathBuf = std::env::current_exe().unwrap().parent().unwrap().join(format!("guard-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);

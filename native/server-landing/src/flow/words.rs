@@ -28,15 +28,23 @@ pub const NOT_MEASURED_EXIT: i64 = 97;
 /// `review-checks-brakes.ts`.
 pub const SWAP_INTERRUPTS_PER_DELIVERY: usize = 2;
 
+/// The line for a card that was closed when its land failed. A closed card is never
+/// reopened; one closed by a person or the coordinator also says what stayed out.
+pub(super) fn closed_line(card: &serde_json::Value) -> String {
+    if closed_on_purpose(card) {
+        stayed_closed_line(card)
+    } else {
+        "La card resta chiusa: il ramo non è su main. Landa a mano dal branch, o riapri tu stesso la card se va rifatta.".to_string() // allow-italian: note on the card
+    }
+}
+
 /// Closed by someone's decision: a person, or the coordinator writing for them (`agent`).
-/// A failed land never reopens such a card, it says what stayed on the branch. Only the
-/// machine's own closes (`system`) and legacy rows are withdrawn.
-pub(super) fn closed_on_purpose(card: &serde_json::Value) -> bool {
+fn closed_on_purpose(card: &serde_json::Value) -> bool {
     card["status"] == "done" && (card["doneActor"] == "human" || card["doneActor"] == "agent")
 }
 
-/// The line a card that stays closed carries after a failed land.
-pub(super) fn stayed_closed_line(card: &serde_json::Value) -> String {
+/// The line a card closed on purpose carries after a failed land.
+fn stayed_closed_line(card: &serde_json::Value) -> String {
     let filled = |key: &str| card[key].as_str().map(str::trim).filter(|v| !v.is_empty());
     let commit = filled("deliveryCommit").map(|c| c.chars().take(9).collect::<String>());
     let left = match (filled("deliveryBranch"), commit) {

@@ -287,7 +287,7 @@ pub fn triage_board(db: &Connection, svc: &dyn Triage, board: &str) -> Result<Re
         let mut query = db
             .prepare(
                 "SELECT t.id, t.text, t.description, t.created_at AS createdAt,
-            (SELECT b.id FROM tasks b WHERE b.id = t.blocked_by_task_id AND b.status != 'done' AND b.archived = 0) AS blockedBy, t.parent_task_id AS parentTaskId,
+            (SELECT b.id FROM task_dependencies d JOIN tasks b ON b.id = d.blocker_id WHERE d.task_id = t.id AND b.status != 'done' AND b.archived = 0 LIMIT 1) AS blockedBy, t.parent_task_id AS parentTaskId,
             EXISTS (SELECT 1 FROM task_comments w WHERE w.task_id = t.id AND w.author = ? AND (w.content LIKE ? OR w.content LIKE ?)) AS waitsForPerson,
             MAX(t.created_at, COALESCE((SELECT MAX(c.created_at) FROM task_comments c WHERE c.task_id = t.id AND c.author != ?), '')) AS quietSince
        FROM tasks t WHERE t.project_id = ? AND t.status = 'backlog' AND t.archived = 0

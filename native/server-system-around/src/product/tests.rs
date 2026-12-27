@@ -157,6 +157,9 @@ fn big_card_board() -> Connection {
            parent_task_id TEXT, human_ask TEXT, human_ask_class TEXT, review_at TEXT, ai_review_reminded_at TEXT, ai_review_person_commit TEXT, delivery_commit TEXT, dispatch_state TEXT,
            dispatch_error TEXT, dispatch_attempts INTEGER, in_progress_at TEXT, delivered_by TEXT, delivered_reason TEXT, blocked_by_task_id TEXT, wait_since TEXT, archived INTEGER DEFAULT 0);
          CREATE TABLE task_comments (task_id TEXT, content TEXT, kind TEXT, author TEXT, message_id TEXT, quiet INTEGER, created_at TEXT);
+         CREATE TABLE task_blockers (task_id TEXT, blocker_id TEXT);
+         CREATE VIEW task_dependencies AS SELECT id AS task_id, blocked_by_task_id AS blocker_id FROM tasks WHERE COALESCE(blocked_by_task_id, '') != ''
+           UNION SELECT task_id, blocker_id FROM task_blockers;
          INSERT INTO tasks (id, project_id, text, status, dispatch_state, created_at, updated_at, completed_at) VALUES
            ('d1', 'p', 'one', 'done', NULL, '2026-06-18T00:00:00Z', 'x', '2026-06-18T12:00:00Z'), ('d2', 'p', 'two', 'done', NULL, '2026-06-18T00:00:00Z', 'x', '2026-06-19T12:00:00Z'),
            ('d3', 'p', 'three', 'done', NULL, '2026-06-18T00:00:00Z', 'x', '2026-06-20T06:00:00Z'), ('w', 'p', 'four', 'in_progress', 'working', '2026-06-18T00:00:00Z', 'x', NULL),
@@ -210,6 +213,16 @@ fn a_pass_writes_one_row_per_big_card_and_says_only_what_is_new() {
     db.execute_batch("DROP TABLE task_comments").unwrap();
     assert_eq!(forecaster.pass(&db, &Plain, noon)[0]["failed"], true);
     assert_eq!(read_stored(&db, "p", " ship ").unwrap().unwrap()["total"], 1);
+}
+
+#[test]
+fn a_card_with_one_blocker_done_and_another_open_is_forecast_as_blocked() {
+    let db = big_card_board();
+    db.execute_batch("UPDATE tasks SET blocked_by_task_id = 'd1' WHERE id = 'q'; INSERT INTO task_blockers VALUES ('q', 'w');").unwrap();
+    save_big_card(&db, &Plain, "p", &json!({ "title": "Ship", "branches": [{ "area": "A", "cards": ["d1", "d2", "d3", "q"] }] })).unwrap();
+    let noon = super::js::date_parse("2026-06-20T12:00:00Z").unwrap();
+    let told = Forecaster::default().pass(&db, &Plain, noon);
+    assert_eq!(told[0]["brake"]["label"], "blocked", "{}", told[0]);
 }
 
 #[test]
