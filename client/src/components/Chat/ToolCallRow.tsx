@@ -5,7 +5,7 @@ import { SparkLoader } from '../Layout/StreamingIndicator';
 import { loaderActivityForTool } from '../Layout/loaderState';
 import type { ToolCall, ToolUserResponse } from '../../types';
 import type { PlanDecisionHandler } from './planDetection';
-import { resolveToolDetail, buildToolDisplayLabel } from './toolDetail';
+import { resolveToolDetail, buildToolDisplayLabel, rowSentence } from './toolDetail';
 import { runningShellOutput } from './runningShellTail';
 import { RowSummary } from './RowSummary';
 import { SilentShellStatus } from './SilentShellStatus';
@@ -192,6 +192,8 @@ function useIsTextCut(ref: RefObject<HTMLElement | null>, text: string | undefin
   return cut;
 }
 
+const isQuestion = (name: string): boolean => name === 'AskUserQuestion' || name === 'ask_user_question' || name.endsWith('__ask_user_question');
+
 export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionKey, messageId, onPlanDecision, highlighted }: Props) {
   useLearnedPhrases(); // a model-written tool phrase arriving re-renders the row with its sentence and icon
   const tr = useT(), locale = useLocale();
@@ -252,8 +254,11 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
   const baseDetail = resolveToolDetail(wholeCall);
   const detail = fetched?.detail ? { ...baseDetail, ...fetched.detail } : baseDetail;
   const display = useCardNamedByTitle(detail, buildToolDisplayLabel(detail, toolCall.name));
+  // The row says what the call does, in words; the command, the folder or the address stays beside it, quieter.
+  const sentence = label || isQuestion(toolCall.name) ? null : rowSentence(tr, toolCall, detail, display.summary);
+  const beside = sentence ? sentence.beside : display.summary;
   const summaryRef = useRef<HTMLSpanElement>(null);
-  const summaryCut = useIsTextCut(summaryRef, display.summary);
+  const summaryCut = useIsTextCut(summaryRef, beside);
   const Icon = iconForCall(toolCall.name, detail);
   const workKind = workKindOf(toolCall.name, detail);
   const status = toolCall.status ?? 'pending';
@@ -284,9 +289,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
   // server/providers/ask-user-detector.ts, which matches the same three names.
   // For those the args and the form are the same content, so the row shows
   // the form alone; every other suspended tool keeps its card too.
-  const isQuestionTool = toolCall.name === 'AskUserQuestion'
-    || toolCall.name === 'ask_user_question'
-    || toolCall.name.endsWith('__ask_user_question');
+  const isQuestionTool = isQuestion(toolCall.name);
   const askIsTheWholeCall = toolCall.userInputSchema?.kind === 'questions' && isQuestionTool;
   // A QUESTION THAT ENDED WITHOUT AN ANSWER says so in plain words, not as a
   // red stack of "Error" text: the person needs to know the panel is closed
@@ -499,11 +502,11 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
           {isError && <X size={11} className="flex-shrink-0 text-red-500 self-center" aria-label={tr('tool.failed')} />}
           <span
             data-testid="tool-call-name"
-            className={`flex-shrink-0 max-w-[55%] truncate font-medium ${isRunning ? 'text-primary' : isError ? 'text-red-500' : 'text-app-text'}`}
+            className={`${sentence ? 'min-w-0' : 'flex-shrink-0 max-w-[55%]'} truncate font-medium ${isRunning ? 'text-primary' : isError ? 'text-red-500' : 'text-app-text'}`}
           >
-            {label ?? toolNameLabel(isQuestionTool ? 'AskUserQuestion' : display.name, tr)}
+            {sentence?.text ?? label ?? toolNameLabel(isQuestionTool ? 'AskUserQuestion' : display.name, tr)}
           </span>
-          {display.summary && isSubAgent && (
+          {display.summary && isSubAgent && !sentence && (
             <span
               className="ml-1 min-w-0 flex items-baseline text-mini text-app-text-secondary"
               title={`${toolNameLabel(display.name, tr)}${display.tooltip ? ` · ${display.tooltip}` : ''}`}
@@ -513,8 +516,8 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
               <span ref={summaryRef} className="min-w-0 truncate">{display.summary}</span>
             </span>
           )}
-          {display.summary && !isSubAgent && (
-            <RowSummary detail={detail} display={display} summaryRef={summaryRef} streaming={!!toolCall.inputStreaming} />
+          {beside && !isSubAgent && (
+            <RowSummary detail={detail} text={beside} tooltip={display.tooltip} plain={!!sentence} summaryRef={summaryRef} streaming={!!toolCall.inputStreaming} />
           )}
         </span>
         {/* The chevron is a hover/focus cue, hidden until the row is hovered or

@@ -81,6 +81,7 @@ export const I18N_CATALOGUES = new Set([
   "client/src/lib/i18n-project-hub-en.ts",
   "client/src/lib/i18n-system-health-it.ts",
   "client/src/lib/i18n-system-health-en.ts",
+  "client/src/lib/i18n-doing-it.ts",
   "client/src/lib/i18n-processes-it.ts",
   "client/src/lib/i18n-processes-en.ts",
   "client/src/lib/i18n-identity-it.ts", "client/src/lib/i18n-identity-en.ts",

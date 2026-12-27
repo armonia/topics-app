@@ -769,7 +769,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   // o la prima riga dell'agente. Una sola riga, mai il testo intero. Una nota
   // della macchina non diventa mai la riga: va sotto «mostra».
   const progressLine = cardProgressLine({
-    lastTool: live?.lastTool, retry: live?.retry, working: task.dispatchState === 'working',
+    tr, lastTool: live?.lastTool, retry: live?.retry, working: task.dispatchState === 'working',
     showsQuestion, bodyText: bodyWord?.content,
   });
   // THE MEASURE BAND is drawn in progress (live) or whenever the turn has a

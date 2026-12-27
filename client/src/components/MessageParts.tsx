@@ -271,7 +271,6 @@ export function TurnActivityIndicator({
       testId={testId}
       numbersShown
       tool={runningTool}
-      runningLabel={tr('turn.running')}
       phraseClassName={state === 'working' ? 'turn-activity-phrase font-medium' : 'font-medium text-amber-600 dark:text-amber-400'}
       phrase={label}
       icon={

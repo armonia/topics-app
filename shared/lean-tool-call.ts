@@ -36,6 +36,8 @@
  * is missing, and in that case nothing here is touched.
  */
 
+import { readShell } from './shell-reading';
+
 /** How deep we look for the copy inside `detail`. */
 const MAX_DEPTH = 2;
 
@@ -510,6 +512,13 @@ export function leanToolCallForHistory<T extends StrippableToolCall>(tc: T): T {
     && (d as { type: string }).type !== 'unknown' && lean.args !== undefined) {
     const det = d as Record<string, unknown>;
     const description = (lean.args as { description?: unknown } | null)?.description;
+    // The row reads the command into words (`shell-reading.ts`), and what counts in a chain is often past the
+    // cut: 19% of 600 real commands read differently from their first 512 characters. Read whole, here.
+    const whole = (tc.detail as { command?: unknown }).command;
+    if (det.type === 'shell' && !description && !det.description && typeof whole === 'string' && whole.length > WIRE_STRING_PREVIEW_CHARS) {
+      const reading = readShell(whole);
+      return { ...lean, ...(reading ? { reading } : {}), args: {} } as T;
+    }
     if (det.type === 'shell' && det.description === undefined && typeof description === 'string' && description) {
       return { ...lean, detail: { ...det, description }, args: {} } as T;
     }

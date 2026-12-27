@@ -81,7 +81,7 @@ describe('ToolCallRow chevron', () => {
       toolCall: { id: 'bg1', name: 'run_command', args: { command: 'bun run dev' }, status: 'success', result: 'started · processId=p1' },
     }));
     expect(html).toContain('data-work-kind="background"');
-    expect(html).toMatch(/data-testid="tool-call-name"[^>]*>In background</);
+    expect(html).toMatch(/data-testid="tool-call-name"[^>]*>In background: avvia il server</);
   });
 
   test('the running tool is flat: no tint, no ring, no negative margin', () => {
