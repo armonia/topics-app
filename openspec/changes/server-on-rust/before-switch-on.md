@@ -23,9 +23,10 @@ Riletto il 27/12 sull'albero che unisce tutti i rami: qui c'è solo ciò che nes
 3. **Prova visiva sul ramo consegnato da un nodo** (D20): nessuna anteprima di un ramo senza
    worktree qui. La consegna passa e la card dice che la prova manca
    (`wire/dispatcher/remote/delivery.rs`).
-4. **macOS e Windows** sul codice unito: l'ultima CI finita è di `ae081225` (compila sui
-   quattro bersagli, rossi solo dei test su Mac Intel e Windows). Le cause sono curate, non
-   rimisurate lì, e su Apple Silicon i test non sono mai stati eseguiti.
+4. **macOS e Windows** sul codice unito. CI di `7204e9c608` (27/12): Ubuntu (build e test) e i
+   due contratti verdi; Mac Intel, Apple Silicon e Windows ancora in corso quando questa riga è
+   stata scritta. L'ultima finita sui Mac è di `ae081225` (rossi solo dei test, con cause curate
+   dopo), e su Apple Silicon i test non sono mai stati eseguiti.
 5. **`agentJobs: auto`**: dove il proprietario lascia accendere i lavori agli agenti, Bun li accende e
    Rust chiede sempre la persona (`server-metering/src/schedule/routes.rs`). È più stretto, non più largo.
 6. **Prova sulla copia del database vero** (`switch-on.md`, riga 9): la seconda, il 27/12 su `ae0812250d`,
@@ -53,7 +54,7 @@ Riletto il 27/12 sull'albero che unisce tutti i rami: qui c'è solo ciò che nes
   - **PR su un altro ramo** (#5825, LAND-23). Prova: `a_card_whose_pull_request_is_on_another_base_stays_out_with_the_reason`.
   - **Sotto-agente su un nodo** (#5731): scelta del nodo, prova del successivo, lettura, stop, ramo a casa ed esito una volta sola. Prova: `remote_children` in `server-app`.
   - **Consegne in attesa**: erano scritte su una connessione di sola lettura e un riavvio le perdeva. Prova: `a_delivery_whose_client_stopped_asking_reaches_review_when_the_bar_ends`.
-  - Rinunciato, col motivo: la prova visiva sul ramo di un nodo. Serve il browser delle anteprime, che per un ramo senza worktree qui non c'è; la consegna passa e lo dice sulla card (punto 2 degli aperti).
+  - Rinunciato, col motivo: la prova visiva sul ramo di un nodo. Serve il browser delle anteprime, che per un ramo senza worktree qui non c'è; la consegna passa e lo dice sulla card (punto 3 degli aperti).
 - Chiuso il 26/12: **un solo scrittore**. Le scritture sciolte di `tasks` del cablaggio sono in `server-tasks` (`rows.rs` e i metodi del servizio); erano doppie, e ora sono una sola, l'avvio delegato, il freno di spesa di un progetto, la riscrittura dei pannelli all'avvio e lo stato del browser di una chat. La chiusura di un merge usa `release_waits_on_blocker` e `child_left_flight`, che prima non chiamava. Per le sei tabelle i file che scrivono sono elencati con il motivo, e uno nuovo fa rosso: `cargo test --manifest-path native/server-core/Cargo.toml --test single_writer`. Restano più file per tabella (colonne e gesti diversi), ognuno nell'elenco.
 - Chiuso il 26/12: **`/__daemon/idle` e `restart-when-idle` rispondevano 501** senza Bun: nessun aggiornamento senza tagliare un turno. Il conteggio include card, merge, chat con un turno aperto e chat ferme su una domanda; l'attesa non ha tetto, perché nessun turno sopravvive al riavvio. Anche il censimento dei timer ora conta le card. Prova: `the_wait_ends_only_when_nothing_is_in_flight`, `a_parked_question_holds_the_restart_and_is_not_work` (`server-app`), e dal vivo 200 e 202 con uscita 0. Manca rispetto a Bun l'avviso alla persona quando l'attesa è lunga.
 - Chiuso il 26/12: **corsia dei nodi per le card**: una card parte su un computer abbinato o sul cloud, torna col ramo e i suoi check, e un riavvio la riprende (`wire/dispatcher/remote`). Prova: `cargo test --manifest-path native/server-app/Cargo.toml --lib dispatcher::remote`.
