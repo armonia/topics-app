@@ -29,11 +29,11 @@ const plist = (keys: string) => `<?xml version="1.0" encoding="UTF-8"?>
 ${keys}
 </dict>
 </plist>`;
-const apfs = (container: string) => plist(`\t<key>APFSContainerReference</key>
+const inContainer = (container: string) => plist(`\t<key>APFSContainerReference</key>
 \t<string>${container}</string>
 \t<key>FilesystemType</key>
 \t<string>apfs</string>`);
-const HFS = plist(`\t<key>FilesystemType</key>
+const OUTSIDE_ANY_CONTAINER = plist(`\t<key>FilesystemType</key>
 \t<string>hfs</string>`);
 
 function mac(diskutil: (mount: string) => string | null): VolumeIo {
@@ -47,7 +47,7 @@ function mac(diskutil: (mount: string) => string | null): VolumeIo {
 }
 
 describe("disks of a Mac", () => {
-  const answers = (mount: string) => (mount === "/Volumes/Old Backup" ? HFS : apfs("disk3"));
+  const answers = (mount: string) => (mount === "/Volumes/Old Backup" ? OUTSIDE_ANY_CONTAINER : inContainer("disk3"));
 
   test("the system, data and recovery volumes are one disk, used by all that is not available", async () => {
     const volumes = await createVolumeReader(mac(answers))();
