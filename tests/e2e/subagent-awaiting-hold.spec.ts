@@ -126,7 +126,7 @@ test("with the provider held, a finished child is not working and its result is 
     //    is still in force: the card written ahead of the turn, not the late line that says it was
     //    shown (`data-shown`). A child whose card is in the chat is told there, once, and leaves the
     //    strip (`told` in `SubAgentsStrip`): what is checked is that no row of it says `working`.
-    const resultCard = page.locator(`[data-testid="subagent-result-row"]:not([data-shown]) [data-testid="subagent-result-card"][data-agent-id="${doneId}"]`);
+    const resultCard = page.locator(`[data-testid="session-message"][data-what="result"][data-agent-id="${doneId}"]`);
     await expect(resultCard).toBeVisible({ timeout: 30_000 });
     await expect(resultCard).toContainText(DONE_REPORT);
     await expect(notice, "the hold is still in force when the card shows").toBeVisible();

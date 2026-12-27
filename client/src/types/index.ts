@@ -233,6 +233,8 @@ export interface ChatRequest {
    * non rispedire. Con la chiave si rispedisce sempre, e decide il server.
    */
   clientMessageId?: string;
+  /** Retry: the last message sent again. Its row keeps the marks of the one it repeats (who wrote it, or what). */
+  retry?: boolean;
   /**
    * Who started this send: `composer` = a message the person typed by hand in the
    * app. The server asks the saving-phase question (`services/saving-hold.ts`) only

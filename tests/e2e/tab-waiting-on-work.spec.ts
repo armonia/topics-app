@@ -156,7 +156,7 @@ test.describe("the tab of a chat with no turn open says what it waits for", () =
       await expect(row.locator("[data-loader-state]")).toHaveCount(0);
       await expect(row.getByTestId("topic-waiting-on")).toHaveCount(0);
       // The child that ended is told once: its result card says how, and the strip has no second row for it.
-      const resultCard = page.locator(`[data-testid="subagent-result-card"][data-agent-id="${endedId}"]`);
+      const resultCard = page.locator(`[data-testid="session-message"][data-what="result"][data-agent-id="${endedId}"]`);
       await expect(resultCard.first(), "the result card of the stopped child is not in the transcript").toBeVisible({ timeout: 30_000 });
       await expect(page.locator(`[data-testid="subagent-row"][data-subagent-id="${endedId}"]`), "the strip repeats the child the card already tells").toHaveCount(0);
       await shot(page, "c");

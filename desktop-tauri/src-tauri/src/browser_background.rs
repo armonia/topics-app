@@ -14,11 +14,10 @@
 //! the request cannot go through it. A blocked read costs nothing, and the holds
 //! end with the connection, so a dead server cannot keep the Mac awake.
 //!
-//! THE POLICY OF A LIVE WINDOW CAN CHANGE. `WKPreferences.inactiveSchedulingPolicy`
-//! is a read-write property, `-[WKWebView configuration]` copies share the same
-//! preferences object, and `WebPageProxy::preferencesDidChange` re-reads it (WebKit
-//! main: `updateNearSuspendedAssertionPolicy`). In Safari 17 and 18 only the
-//! throttle state is re-read there; the App Nap hold still applies.
+//! ONLY OCCLUSION WAKES A LIVE PAGE. Measured on macOS 27.3, screen locked: a page
+//! suspends after some 8 s; `inactiveSchedulingPolicy` set on the live view does not
+//! stop that, nor does an evaluation do more than a few seconds. Turning occlusion
+//! detection off and telling the window to re-read it wakes the page and keeps it.
 
 use std::collections::BTreeSet;
 use std::sync::Mutex;
@@ -92,7 +91,7 @@ fn settle_awake(app: &tauri::AppHandle) {
     settle_app_nap();
     let Some(main) = app.get_webview("main") else { return };
     let _ = main.with_webview(|platform| unsafe {
-        settle_page_scheduling(platform.inner() as crate::mac::id);
+        settle_page_visibility(platform.inner() as crate::mac::id);
     });
 }
 
@@ -130,35 +129,26 @@ fn settle_app_nap() {
     }
 }
 
-/// `WKInactiveSchedulingPolicyNone` while something is held, then the value the
-/// window had before. macOS 14 and later; before that there is no such property.
+/// The main window's own page stops answering to window occlusion while something
+/// is held, so WebKit counts it as visible and keeps (or gets) it running.
+///
+/// The notification is what makes a live page read it: flipping the property alone
+/// changes nothing until the window's occlusion changes, and a page suspended on a
+/// locked screen stays so. Nothing is drawn, moved or focused by either.
 #[cfg(target_os = "macos")]
-unsafe fn settle_page_scheduling(view: crate::mac::id) {
+unsafe fn settle_page_visibility(view: crate::mac::id) {
     use crate::mac::*;
-    const POLICY_NONE: isize = 2;
-    static BEFORE: Mutex<Option<isize>> = Mutex::new(None);
-    let config: id = msg_send![view, configuration];
-    if config == nil {
+    let awake = anything_held();
+    // Private WKWebView property: asked first, absent means the old behaviour.
+    let known: bool = msg_send![view, respondsToSelector: sel!(_setWindowOcclusionDetectionEnabled:)];
+    let window: id = msg_send![view, window];
+    if !known || window == nil {
         return;
     }
-    let preferences: id = msg_send![config, preferences];
-    if preferences == nil {
-        return;
-    }
-    let known: bool = msg_send![preferences, respondsToSelector: sel!(setInactiveSchedulingPolicy:)];
-    let Ok(mut before) = BEFORE.lock() else { return };
-    if !known {
-        return;
-    }
-    if anything_held() {
-        if before.is_none() {
-            let current: isize = msg_send![preferences, inactiveSchedulingPolicy];
-            *before = Some(current);
-            let _: () = msg_send![preferences, setInactiveSchedulingPolicy: POLICY_NONE];
-        }
-    } else if let Some(policy) = before.take() {
-        let _: () = msg_send![preferences, setInactiveSchedulingPolicy: policy];
-    }
+    let _: () = msg_send![view, _setWindowOcclusionDetectionEnabled: !awake];
+    let center: id = msg_send![class!(NSNotificationCenter), defaultCenter];
+    let name = objc2_foundation::NSString::from_str("NSWindowDidChangeOcclusionStateNotification");
+    let _: () = msg_send![center, postNotificationName: &*name, object: window];
 }
 
 // ENGINES: wkwebview, webview2, webkitgtk - per-engine arms below: occlusion and App Nap are macOS only, a no-op elsewhere.

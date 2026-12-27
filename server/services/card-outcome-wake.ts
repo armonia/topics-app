@@ -35,6 +35,7 @@ import { waitPlace } from "../lib/turn-ceiling-door";
 import type { TaskStatus } from "../../shared/board";
 import type { WakeLaunch } from "../lib/wake-adoption";
 import { holdUntilResumed } from "./turn-gate";
+import { declareSender } from "../lib/message-route";
 import { sleep } from "../lib/unref-sleep";
 import { calmWakeMaxMs, calmWakeQuietMs, wakeDeadline } from "../lib/wake-window";
 import { dropStale, factsOf, landProblem, mergeFacts, newsIn, owedMark, type ToldStore } from "../lib/card-outcome-news";
@@ -224,22 +225,22 @@ export function createCardOutcomeWake(deps: CardOutcomeWakeDeps) {
       const url = new URL("http://localhost/api/chat");
       let resp: Response | null = null;
       try {
-        resp = await deps.route(
-          internalRequest(url, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              sessionKey,
-              messages: [{ role: "user", content: batch.map((b) => cardOutcomeText(b.frame, b.outcome)).join("\n\n") }],
-              // Not `dispatched`: that says «a card is the subject of this chat»,
-              // and the attention state then kept the person's own chat idle for
-              // the whole turn, no loader in the tab, no «finished» at its end.
-              // This turn is the chat's; the mark only says nobody typed the row.
-              cardOutcome: true,
-            }),
+        const wake = internalRequest(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            sessionKey,
+            messages: [{ role: "user", content: batch.map((b) => cardOutcomeText(b.frame, b.outcome)).join("\n\n") }],
+            // Not `dispatched`: that says «a card is the subject of this chat»,
+            // and the attention state then kept the person's own chat idle for
+            // the whole turn, no loader in the tab, no «finished» at its end.
+            // This turn is the chat's; the mark only says nobody typed the row.
+            cardOutcome: true,
           }),
-          url, "/api/chat", "POST",
-        );
+        });
+        // Which cards are speaking: the envelope's text is all that named them.
+        declareSender(wake, { cards: batch.map((b) => ({ kind: "card", id: b.frame.id, name: b.frame.text.slice(0, 200) })) });
+        resp = await deps.route(wake, url, "/api/chat", "POST");
       } catch (err) {
         deps.log?.(`${sessionKey}: ${err instanceof Error ? err.message : String(err)}`);
       }

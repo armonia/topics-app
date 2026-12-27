@@ -53,6 +53,7 @@
         "scripts/ci-dynamic-server.ts!", // run by hand or cron: bun run scripts/ci-dynamic-server.ts [--dry-run]
         "scripts/visual-expected.ts!", // run by the visual workflow: bun run scripts/visual-expected.ts <changed.txt> <expected.txt>
         "scripts/landing-path-report.ts!", // run by hand: bun run scripts/landing-path-report.ts [--days 7]
+        "scripts/check-text-drafts.ts!", // run by gates: bun run check:text-drafts [entry.tsx]
         "scripts/transcript-dump.ts!", // run by hand: bun run scripts/transcript-dump.ts <provider> <file>
         "scripts/topics-trash.ts!", // run by hand on a node with no Trash: bun run scripts/topics-trash.ts list | restore <id>
         "scripts/release-warm-indexes.ts!", // run by release.sh switch: bun scripts/release-warm-indexes.ts <release> <db>
@@ -137,6 +138,9 @@
         // `bun scripts/webrtc-probe.ts` — la sonda del percorso WebRTC: si lancia a
         // mano quando si vuole vedere encode/trasporto dal vivo, nessuno la importa.
         "scripts/webrtc-probe.ts",
+        // `bun scripts/probe-language-reminder.ts` - where the language reminder has
+        // to sit on long turns, with a real model. Run by hand: it spends tokens.
+        "scripts/probe-language-reminder.ts",
         // `bun scripts/anti-bot/chromium-bar.ts` - la barra anti-bot del Chromium
         // headless del server (Hetzner, sannysoft, Cloudflare). A mano, nessuno la importa.
         "scripts/anti-bot/chromium-bar.ts",

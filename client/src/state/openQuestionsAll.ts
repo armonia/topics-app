@@ -6,6 +6,7 @@
 import { useSyncExternalStore } from 'react';
 import type { OpenQuestion } from '../types';
 import { openQuestionApi } from '../lib/api';
+import { pruneQuestionDrafts } from './textDrafts';
 
 let all: readonly OpenQuestion[] = [];
 const listeners = new Set<() => void>();
@@ -26,6 +27,7 @@ function publish(next: readonly OpenQuestion[]): void {
 export function setChatOpenQuestions(topicId: string, questions: readonly OpenQuestion[]): void {
   frames += 1;
   lastFrameOf.set(topicId, frames);
+  pruneQuestionDrafts(questions, topicId);
   publish([...all.filter((q) => q.topicId !== topicId), ...questions]);
 }
 
@@ -34,7 +36,10 @@ export function loadAllOpenQuestions(): void {
   const framedSince = (topicId: string) => (lastFrameOf.get(topicId) ?? 0) > framesAtRead;
   openQuestionApi.listAll().then((data) => {
     const read = (data?.questions ?? []).filter((q) => !framedSince(q.topicId));
-    publish([...read, ...all.filter((q) => framedSince(q.topicId))]);
+    const next = [...read, ...all.filter((q) => framedSince(q.topicId))];
+    // Only a whole answer of the server says which questions are gone.
+    if (data?.questions) pruneQuestionDrafts(next, null);
+    publish(next);
   }).catch(() => { /* the socket keeps it current */ });
 }
 

@@ -470,6 +470,17 @@ export function deriveToolDetail(
       ...(result ? { result } : {}),
     };
   }
+  // Topics' own, bare (native runtime) or `mcp__topics__`.
+  const via = c.endsWith("send_chat_message") ? "send_chat_message" : c.endsWith("send_to_agent") ? "send_to_agent" : null;
+  if (via) {
+    const message = via === "send_chat_message" ? a.message : a.input;
+    return {
+      type: "agent_message", via,
+      to: s(via === "send_chat_message" ? a.topic_id : a.agent_id) ?? "",
+      ...(typeof message === "string" ? { message } : {}),
+      ...(result ? { result } : {}),
+    };
+  }
   if (c === "listagents" || c === "list_agents") {
     return { type: "agent_control", op: "list", ...(result ? { result } : {}) };
   }

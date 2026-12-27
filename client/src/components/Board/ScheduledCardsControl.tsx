@@ -9,6 +9,8 @@ import { Menu } from '../Shared/Menu';
 import { Segmented } from '../Shared/Segmented';
 import { cronPreset, presetCron, type CronPreset } from '../../lib/schedulePresets';
 import { TOOLBAR_CONTROL_H, TOOLBAR_ICON_W } from './constants';
+import { useTextDraft } from '../../hooks/useTextDraft';
+import { DraftConflict } from '../Shared/DraftConflict';
 
 const LABELS: TaskLabel[] = [...CLOSER_LABELS, ...KIND_LABELS];
 const COLUMNS: ScheduledCardInput['status'][] = ['backlog', 'todo', 'in_progress', 'review'];
@@ -31,6 +33,7 @@ export function ScheduledCardsControl({ projectId }: { projectId: string }) {
   const [preset, setPreset] = useState<Preset>('weekly');
   const [presetTime, setPresetTime] = useState('09:00');
   const [labelDraft, setLabelDraft] = useState('');
+  const [cardText, setCardText, clearCardText, textConflict] = useTextDraft(`scheduled-card:${projectId}:${editing ?? 'new'}`, cards.find(card => card.id === editing)?.text ?? '');
   const [form, setForm] = useState<ScheduledCardInput>({ text: '', status: 'backlog', labels: [], cron: '0 9 * * 1', timeZone: defaultTimeZone() });
   const zoneNow = fallbackTimeZone();
   const zoneLabel = (zone: string) => (isLocalZone(zone) ? tr('board.scheduled.zoneLocal', { zone: zoneNow }) : zone);
@@ -61,12 +64,12 @@ export function ScheduledCardsControl({ projectId }: { projectId: string }) {
     setForm({ text: card.text, status: card.status, labels: card.labels, cron: card.cron, timeZone: card.timeZone, enabled: card.enabled });
   };
   const submit = async (event: React.FormEvent) => {
-    event.preventDefault(); setBusy(true); setError('');
+    event.preventDefault(); if (textConflict) return; setBusy(true); setError('');
     try {
-      const body = { ...form, labels: labelDraft.split(',').map(label => label.trim()).filter((label): label is TaskLabel => LABELS.includes(label as TaskLabel)) };
+      const body = { ...form, text: cardText, labels: labelDraft.split(',').map(label => label.trim()).filter((label): label is TaskLabel => LABELS.includes(label as TaskLabel)) };
       if (editing) await scheduledCardsApi.update(projectId, editing, body);
       else await scheduledCardsApi.create(projectId, body);
-      reset(); await refresh();
+      clearCardText(cardText); reset(); await refresh();
     } catch (cause) { setError((cause as Error).message); }
     finally { setBusy(false); }
   };
@@ -127,7 +130,8 @@ export function ScheduledCardsControl({ projectId }: { projectId: string }) {
           </ul>
           <form onSubmit={submit} className="space-y-2 border-t border-white/10 pt-3">
             <h3 className="font-medium text-app-text">{tr(editing ? 'board.scheduled.editTitle' : 'board.scheduled.newTitle')}</h3>
-            <input required maxLength={240} value={form.text} onChange={event => setForm({ ...form, text: event.target.value })} placeholder={tr('board.scheduled.text')} aria-label={tr('board.scheduled.text')} className="w-full rounded border border-white/15 bg-black/20 px-2 py-1.5 text-app-text" />
+            <DraftConflict conflict={textConflict} />
+            <input required maxLength={240} value={cardText} onChange={event => setCardText(event.target.value)} placeholder={tr('board.scheduled.text')} aria-label={tr('board.scheduled.text')} className="w-full rounded border border-white/15 bg-black/20 px-2 py-1.5 text-app-text" />
             <Segmented
               value={form.status}
               options={COLUMNS.map(status => ({ value: status, label: STATUS_LABEL[status] }))}

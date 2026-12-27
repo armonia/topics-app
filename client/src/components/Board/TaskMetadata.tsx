@@ -394,7 +394,8 @@ export function DescriptionCard({ descOpen, locale, saveField, task, toggleDescO
         {editing ? (
           <InlineTextArea
             value={task?.description ?? ''}
-            onDone={(next) => { setEditing(false); if (next !== null) void saveField({ description: next || null }); }}
+            draftKey={`task:${task?.id}:description`}
+            onDone={(next) => { setEditing(false); return next === null ? undefined : saveField({ description: next || null }); }}
             label={tr('board.task.descLabel')}
             placeholder={tr('board.task.descPlaceholder')}
           />
@@ -475,7 +476,8 @@ function BarCard({ saveField, task, tr }: {
       {editing ? (
         <InlineTextArea
           value={task.bar ?? ''}
-          onDone={(next) => { setEditing(false); if (next !== null) void saveField({ bar: next || null }); }}
+          draftKey={`task:${task.id}:bar`}
+          onDone={(next) => { setEditing(false); return next === null ? undefined : saveField({ bar: next || null }); }}
           label={tr('board.task.barLabel')}
           placeholder={tr('board.task.barPlaceholder')}
         />
