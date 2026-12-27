@@ -1,4 +1,6 @@
 /**
+ * @covers LAYOUT-FOCUS-01
+ *
  * What has the focus is drawn by one rule, in `index.css` («WHAT HAS THE FOCUS»):
  * no field or button draws a form of its own. This is what stops the seventeenth.
  */
