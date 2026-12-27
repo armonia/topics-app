@@ -25,6 +25,19 @@ export function resolveFileRef(text: string, root: string | null): string | null
   return `/${parts.join('/')}`;
 }
 
+/**
+ * The folder a chat's relative paths start from, mirroring the server's choice
+ * of working folder. `worktree` is `undefined` while it is being asked for.
+ */
+export function chatRootOf(
+  projectPath: string | null | undefined,
+  worktreeId: string | null | undefined,
+  worktree: { absPath: string; status: string } | null | undefined,
+): string | null {
+  if (worktreeId && worktree === undefined) return null;
+  return (worktreeId && worktree?.status === 'ready' ? worktree.absPath : projectPath) ?? null;
+}
+
 /** A sentence cut around the file references written bare in it. */
 export function splitFileRefs(text: string, root: string | null): Array<string | { ref: string; path: string }> {
   if (!text.includes('/')) return [text];
