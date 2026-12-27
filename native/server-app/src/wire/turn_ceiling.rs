@@ -8,15 +8,17 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use serde_json::{json, Value};
 use topics_server_chat::api::{TurnLedger, TurnSource};
-use topics_server_chat_api::api::resend_held_chat;
+use topics_server_chat_api::api::{resend_held_chat, Answer, ChatRequest, Route};
+use topics_server_chat_around::hook_continuation::last_row_id_of;
 use topics_server_core::js::now_ms;
+use topics_server_core::Db;
 use topics_server_fleet::machine::cpu::machine_cores;
 use topics_server_fleet::machine::host::load_average;
 use topics_server_prompt::service::PromptService;
 use topics_server_shared::server::turn_ceiling::{machine_noun, turn_ceiling_defaults, TurnCeiling, TurnCeilingHost};
 use topics_server_shared::server::turn_ceiling_door::{SendHeld, TurnDoor};
 
-use crate::wire::chat_api::turn::Again;
+use crate::wire::chat_api::turn::{Again, Columns};
 use crate::App;
 
 struct Host {
@@ -114,6 +116,39 @@ pub(crate) async fn wait_place(app: &App, session_key: &str) -> bool {
     }
 }
 
+/// The body field of a parked `turn-end` nudge: the row it was decided on.
+pub(crate) const HOOK_NUDGE_AFTER: &str = "hookNudgeAfter";
+
+/// The chat route as a held message sees it. A `turn-end` nudge is a verdict on
+/// one row: when the chat has a newer one, it is dropped instead of posted. Asked
+/// before every try, since the chat may move on while the send waits out a turn.
+struct StillCurrent<R> {
+    route: R,
+    db: Db,
+}
+
+impl<R: Route + Sync> Route for StillCurrent<R> {
+    async fn post(&self, request: ChatRequest) -> Result<Answer, String> {
+        if let Some(body) = &request.body {
+            if let (Some(session_key), Some(decided_on)) = (body["sessionKey"].as_str(), body[HOOK_NUDGE_AFTER].as_str()) {
+                let session = session_key.to_string();
+                let newest = self.db.read(move |c| Ok(last_row_id_of(c, &Columns, &session))).await.ok().flatten();
+                if newest.as_deref() != Some(decided_on) {
+                    println!("[turn-ceiling] {session_key}: held turn-end nudge dropped, the chat moved on while it waited");
+                    return Ok(Answer::Json { status: 200, body: json!({ "superseded": true }) });
+                }
+            }
+        }
+        self.route.post(request).await
+    }
+}
+
+async fn send_held<R: Route + Send + Sync + 'static>(route: StillCurrent<R>, session_key: String, payload: String) -> Result<(), String> {
+    let runtime = tokio::runtime::Handle::current();
+    let sending = runtime.clone().spawn_blocking(move || runtime.block_on(resend_held_chat(&route, &session_key, &payload)));
+    sending.await.map_err(|e| e.to_string())
+}
+
 /// Sends a held message through the chat route again, waiting out a busy chat.
 pub(crate) fn held_sender(app: &Arc<App>) -> SendHeld {
     let app = Arc::downgrade(app);
@@ -121,9 +156,8 @@ pub(crate) fn held_sender(app: &Arc<App>) -> SendHeld {
         let app = app.clone();
         Box::pin(async move {
             let app = app.upgrade().ok_or("the server is closing")?;
-            let runtime = tokio::runtime::Handle::current();
-            let sending = runtime.clone().spawn_blocking(move || runtime.block_on(resend_held_chat(&Again(app), &session_key, &payload)));
-            sending.await.map_err(|e| e.to_string())
+            let db = app.ctx.db.clone();
+            send_held(StillCurrent { route: Again(app), db }, session_key, payload).await
         })
     })
 }
@@ -132,5 +166,125 @@ pub(crate) fn held_sender(app: &Arc<App>) -> SendHeld {
 pub(crate) fn restore_held(app: &Arc<App>) {
     if let Some(door) = door(app) {
         door.restore(held_sender(app));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use topics_server_shared::server::turn_ceiling_door::HeldTurn;
+
+    use super::*;
+
+    /// A machine that is full while somebody is in the list.
+    struct Busy(Mutex<Vec<String>>);
+
+    impl TurnCeilingHost for Busy {
+        fn now_ms(&self) -> i64 {
+            0
+        }
+        fn active_sessions(&self) -> Vec<String> {
+            self.0.lock().unwrap().clone()
+        }
+        fn load_per_core(&self) -> Option<f64> {
+            None
+        }
+    }
+
+    /// Stands for the chat route: keeps the bodies posted to it.
+    #[derive(Clone, Default)]
+    struct Posted(Arc<Mutex<Vec<Value>>>);
+
+    impl Route for Posted {
+        async fn post(&self, request: ChatRequest) -> Result<Answer, String> {
+            self.0.lock().unwrap().extend(request.body);
+            Ok(Answer::Json { status: 202, body: Value::Null })
+        }
+    }
+
+    fn sender(db: Db, route: Posted) -> SendHeld {
+        Arc::new(move |session_key, payload| Box::pin(send_held(StillCurrent { route: route.clone(), db: db.clone() }, session_key, payload)))
+    }
+
+    async fn add_row(app: &App, id: &'static str, order: i64) {
+        app.ctx
+            .db
+            .write(move |db| {
+                db.execute(
+                    "INSERT INTO messages (id, session_key, role, content, timestamp, sort_order) VALUES (?1, 's', 'user', 'hi', 'now', ?2)",
+                    topics_server_core::rusqlite::params![id, order],
+                )?;
+                Ok(())
+            })
+            .await
+            .expect("row");
+    }
+
+    fn nudge(decided_on: &str) -> String {
+        json!({ "sessionKey": "s", "messages": [{ "role": "user", "content": "go on" }], "hookNudge": 1, HOOK_NUDGE_AFTER: decided_on }).to_string()
+    }
+
+    struct Rig {
+        app: Arc<App>,
+        busy: Arc<Busy>,
+        door: Arc<TurnDoor>,
+        posted: Posted,
+    }
+
+    impl Rig {
+        async fn full(name: &str) -> Rig {
+            let app = crate::wire::nodes::test_app(name);
+            add_row(&app, "turn-end", 1).await;
+            let busy = Arc::new(Busy(Mutex::new(vec!["other".into()])));
+            let mut config = turn_ceiling_defaults(1, Some("1"));
+            config.poll_ms = 5;
+            let ceiling = Arc::new(TurnCeiling::new(busy.clone(), config));
+            let door = Arc::new(TurnDoor::new(Some(ceiling), app.ctx.data_dir.join("held-turns.json")));
+            Rig { app, busy, door, posted: Posted::default() }
+        }
+
+        fn park(&self, payload: String) {
+            assert!(self.door.hold("s", "go on", payload, sender(self.app.ctx.db.clone(), self.posted.clone())));
+        }
+
+        /// Frees the machine and waits for the line to empty.
+        async fn free(&self) -> Vec<Value> {
+            self.busy.0.lock().unwrap().clear();
+            for _ in 0..400 {
+                if self.door.held().is_empty() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            assert_eq!(self.door.held(), Vec::<HeldTurn>::new());
+            self.posted.0.lock().unwrap().clone()
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_held_nudge_is_dropped_when_the_person_wrote_meanwhile() {
+        let rig = Rig::full("held-nudge-stale").await;
+        rig.park(nudge("turn-end"));
+        add_row(&rig.app, "person", 2).await;
+        assert_eq!(rig.free().await, Vec::<Value>::new());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_held_nudge_is_sent_once_when_the_chat_stood_still() {
+        let rig = Rig::full("held-nudge-still").await;
+        rig.park(nudge("turn-end"));
+        assert_eq!(rig.free().await.len(), 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_newer_nudge_with_the_same_text_takes_the_place_of_the_held_one() {
+        let rig = Rig::full("held-nudge-newer").await;
+        rig.park(nudge("turn-end"));
+        add_row(&rig.app, "later-turn-end", 2).await;
+        rig.park(nudge("later-turn-end"));
+        let posted = rig.free().await;
+        assert_eq!(posted.len(), 1);
+        assert_eq!(posted[0][HOOK_NUDGE_AFTER], "later-turn-end");
     }
 }

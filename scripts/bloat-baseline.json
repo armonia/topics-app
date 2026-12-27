@@ -953,6 +953,11 @@
       "why": "2026-12-26: grown by porting main's cloud rows into the Rust server before the switch-on (change server-on-rust); splitting it is its own change, after the switch.",
       "expires": "2027-02-28"
     },
+    "client/src/components/Shared/CommandPalette.tsx": {
+      "why": "2026-12-26: main deleted this file (#5615, the palette is client/src/ui/shell/CommandPalette.tsx) and the Rust port branch still holds it, so it reads as a new entry against main; drop when the branch takes main in.",
+      "expires": "2027-02-28"
+    },
+
     "client/src/hooks/usePanelLifecycle.ts": {
       "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
       "expires": "2027-01-15"

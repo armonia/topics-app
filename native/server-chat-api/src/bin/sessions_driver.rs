@@ -128,6 +128,9 @@ impl HistoryPorts for Fake {
     fn delete_message_reparenting(&self, id: &str) {
         self.log("delete_message", json!([id]));
     }
+    fn boot_held(&self, _key: &str) -> bool {
+        false
+    }
     fn close_partial(&self, id: &str) {
         self.log("close_partial", json!([id]));
     }

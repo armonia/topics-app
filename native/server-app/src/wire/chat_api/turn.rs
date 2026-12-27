@@ -13,6 +13,8 @@ mod intake;
 mod ports;
 mod stream;
 
+pub(crate) use stream::Columns;
+
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
