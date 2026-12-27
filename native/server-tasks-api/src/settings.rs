@@ -27,7 +27,7 @@ fn invalid(message: String) -> Routed {
     Ok(Some(reply(&json!({ "error": message, "code": "invalid_input" }), 400)))
 }
 
-const RULE_KEYS: [&str; 5] = ["ciPhase", "personPaths", "scheduledReviewMinutes", "reviewerModels", "reviewerCovers"];
+const RULE_KEYS: [&str; 6] = ["ciPhase", "personPaths", "scheduledReviewMinutes", "reviewerModels", "reviewerCovers", "triage"];
 
 fn view(call: &Call, scope: &str) -> Routed {
     ok(json!({
@@ -47,7 +47,7 @@ fn put_workflow(call: &mut Call, scope: &str) -> Routed {
     }
     // Every present, non-null value must parse.
     let mut parsed = Map::new();
-    for key in ["ciPhase", "scheduledReviewMinutes", "reviewerModels", "reviewerCovers", "personPaths"] {
+    for key in ["ciPhase", "scheduledReviewMinutes", "reviewerModels", "reviewerCovers", "personPaths", "triage"] {
         let Some(raw) = body.get(key) else { continue };
         let value = if raw.is_null() { Value::Null } else { call.ports.parse_workflow_value(json!(key), raw.clone())? };
         if value.is_null() && !raw.is_null() {
@@ -56,6 +56,7 @@ fn put_workflow(call: &mut Call, scope: &str) -> Routed {
                 "scheduledReviewMinutes" => "scheduledReviewMinutes must be 0 (off), a whole number from 10 to 1440, or null".into(),
                 "reviewerModels" => "reviewerModels must be { primary?, fallback? } with plain model ids, or null".into(),
                 "reviewerCovers" => "reviewerCovers must be a list of at most 20 short lowercase class names, or null".into(),
+                "triage" => "triage must be { version|branch|dependency|duplicate|newVersion|closeVersion|moveDate: apply|propose|off|null }, or null".into(),
                 _ => format!("personPaths must be a list of at most {} {{ pattern, why }}", js::stringify(&call.constant("MAX_PERSON_PATHS")?)),
             });
         }

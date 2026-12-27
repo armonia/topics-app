@@ -15,4 +15,5 @@ mod service;
 pub mod side;
 
 pub use api::*;
+pub use service::triage::{Choice, Decision, Mode, Modes, Request as TriageRequest, TRIAGE_AUTHOR};
 pub use topics_server_core::rusqlite;

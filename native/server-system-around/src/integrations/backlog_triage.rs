@@ -271,6 +271,11 @@ fn apply(svc: &dyn Triage, id: &str, action: &str, reason: &str, verdict: &Verdi
 }
 
 pub fn triage_board(db: &Connection, svc: &dyn Triage, board: &str) -> Result<Report, String> {
+    triage_cards(db, svc, board, None)
+}
+
+/// The same sorting of these cards only: the ones that were just born or changed.
+pub fn triage_cards(db: &Connection, svc: &dyn Triage, board: &str, only: Option<&[String]>) -> Result<Report, String> {
     let err = |e: rusqlite::Error| e.to_string();
     let now = svc.now_ms();
     let language = db
@@ -288,15 +293,16 @@ pub fn triage_board(db: &Connection, svc: &dyn Triage, board: &str) -> Result<Re
             .prepare(
                 "SELECT t.id, t.text, t.description, t.created_at AS createdAt,
             (SELECT b.id FROM tasks b WHERE b.id = t.blocked_by_task_id AND b.status != 'done' AND b.archived = 0) AS blockedBy, t.parent_task_id AS parentTaskId,
-            EXISTS (SELECT 1 FROM task_comments w WHERE w.task_id = t.id AND w.author = ? AND (w.content LIKE ? OR w.content LIKE ?)) AS waitsForPerson,
-            MAX(t.created_at, COALESCE((SELECT MAX(c.created_at) FROM task_comments c WHERE c.task_id = t.id AND c.author != ?), '')) AS quietSince
-       FROM tasks t WHERE t.project_id = ? AND t.status = 'backlog' AND t.archived = 0
+            EXISTS (SELECT 1 FROM task_comments w WHERE w.task_id = t.id AND w.author = ?1 AND (w.content LIKE ?2 OR w.content LIKE ?3)) AS waitsForPerson,
+            MAX(t.created_at, COALESCE((SELECT MAX(c.created_at) FROM task_comments c WHERE c.task_id = t.id AND c.author != ?4), '')) AS quietSince
+       FROM tasks t WHERE t.project_id = ?5 AND t.status = 'backlog' AND t.archived = 0
         AND t.wake_at IS NULL AND t.channel_topic_id IS NULL
-      ORDER BY t.created_at ASC LIMIT ?",
+        AND (?7 IS NULL OR t.id IN (SELECT value FROM json_each(?7)))
+      ORDER BY t.created_at ASC LIMIT ?6",
             )
             .map_err(err)?;
         let found = query
-            .query_map(params![BY, format!("{NEEDS_IT}%"), format!("{NEEDS_EN}%"), BY, board, MAX_CARDS_PER_BOARD], |r| {
+            .query_map(params![BY, format!("{NEEDS_IT}%"), format!("{NEEDS_EN}%"), BY, board, MAX_CARDS_PER_BOARD, only.map(|ids| json!(ids).to_string())], |r| {
                 Ok(Card {
                     id: r.get(0)?,
                     text: r.get::<_, Option<String>>(1)?.unwrap_or_default(),
