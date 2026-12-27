@@ -2202,6 +2202,7 @@ const EN = {
   'board.filter.kind': 'Kind',
   'board.filter.priority': 'Priority',
   'board.filter.allPlaceholder': 'search, priority, @agent, label…',
+  'board.filter.shortPlaceholder': 'search…',
   'board.filter.header': 'Filters',
   'board.filter.fieldHint': '↑↓ pick · Enter apply · ⌫ remove · Esc close',
   'board.filter.showAll': 'Show the other {n}',

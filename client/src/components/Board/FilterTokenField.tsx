@@ -21,7 +21,8 @@
  * The PROJECT filter stays `ProjectFilterPicker`, untouched: it has its own
  * search box and its own inline chip strip, and three suites pin it.
  */
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState, type CSSProperties } from 'react';
+import type { useSearchRoom } from './useSearchRoom';
 import { Bot, Check, Monitor, Search, Tag, User } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { POPOVER_ITEM } from '../../lib/popoverStyles';
@@ -52,7 +53,7 @@ const CAPTION_ID: Record<FilterGroup, string> = {
 /** An assignee is free text, and an `id` has to be a valid token. */
 const optionId = (o: FilterOption) => `bff-${o.group}-${String(o.value).replace(/[^a-zA-Z0-9_-]/g, '_')}`;
 
-export function FilterTokenField({ value, onChange, assignees, persons, computers, initiators, runComputers }: {
+export function FilterTokenField({ value, onChange, assignees, persons, computers, initiators, runComputers, fit }: {
   value: BoardFieldFilters;
   /**
    * ONE patch, ONE call - and the pane applies it as `{...filters, ...next}`.
@@ -71,6 +72,8 @@ export function FilterTokenField({ value, onChange, assignees, persons, computer
   /** Delegated-run identities, hydrated only from the task rows in scope. */
   initiators: readonly string[];
   runComputers: readonly string[];
+  /** Which hint, and how wide the field may be empty and with something in it (`useSearchRoom`). */
+  fit: ReturnType<typeof useSearchRoom>;
 }) {
   const tr = useT();
   const shellRef = useRef<HTMLDivElement>(null);
@@ -191,12 +194,11 @@ export function FilterTokenField({ value, onChange, assignees, persons, computer
   // state unreachable.
   const menuOpen = open && rows.length > 0;
 
-  const hint = pills.length > 0 ? '' : tr('board.filter.allPlaceholder');
-
   return (
     <div
       ref={shellRef}
       data-testid="filter-token-field"
+      style={{ '--search-room': `${active ? fit.filled : fit.empty}px` } as CSSProperties}
       onMouseDown={(e) => {
         // Clicking the shell is clicking the field - except on a pill's remove
         // button, which has its own job.
@@ -204,16 +206,10 @@ export function FilterTokenField({ value, onChange, assignees, persons, computer
         setOpen(true);
         if (e.target !== inputRef.current) { e.preventDefault(); inputRef.current?.focus(); }
       }}
-      // THE FIELD TAKES THE ROW'S FREE SPACE FIRST (`grow-999`), up to what its own placeholder needs, and only then the
-      // project strip opens. It used to stay at its 7rem floor beside an empty strip: at 1440 it showed 13 letters of 37.
-      // The floor stays low because the board can be narrow in a wide window (`@7xl` reads the bar, not the window):
-      // with the sidebar and the file pane open a 15rem floor pushed the actions past the right edge.
-      // What the placeholder needs is MEASURED at every width (`max-w-max`, on the hidden copy beside the input), not a
-      // number: 13rem fitted the hint in one system font and cut it by 27px in the wider one of Linux.
-      // `w-28` keeps that copy out of the ROW's own width: without it the row could not shrink and ran past the edge.
-      // With tokens in it, it may grow further; the bar itself already scrolls.
+      // ITS WIDTH IS DECIDED BY THE ROW (`useSearchRoom`): it grows first (`grow-999`), up to what its hint needs or, with
+      // something in it, up to the first project filter, which it never covers. Tokens beyond that scroll inside it.
       // On a phone it is the row (KANBAN-MOBILE-02): only the button of the sheet stands beside it.
-      className={`${filterFieldClass(active)} min-w-0 grow sm:min-w-28 sm:grow-999 ${active ? 'sm:max-w-96' : 'sm:w-28 sm:max-w-max'} @7xl:min-w-60`}
+      className={`${filterFieldClass(active)} min-w-0 grow sm:min-w-28 sm:grow-999 sm:max-w-(--search-room) ${pills.length > 0 ? 'sm:overflow-x-auto sm:overflow-y-hidden scrollbar-none' : ''}`}
     >
       <Search className="pointer-events-none h-3 w-3 shrink-0 text-app-text-secondary coarse:h-4 coarse:w-4" />
       {/* Every token is drawn, and every remove button stays a Tab stop. A `+N`
@@ -226,31 +222,27 @@ export function FilterTokenField({ value, onChange, assignees, persons, computer
           className={filterTokenPillClass}
         />
       ))}
-      <span className="grid min-w-14 grow basis-0 items-center overflow-hidden">
-        <input
-          ref={inputRef}
-          value={value.text}
-          onChange={(e) => { onChange({ ...value, text: e.target.value }); setOpen(true); setCursor(-1); }}
-          onFocus={() => setOpen(true)}
-          onKeyDown={onKeyDown}
-          role="combobox"
-          aria-expanded={menuOpen}
-          aria-controls={LISTBOX_ID}
-          aria-autocomplete="list"
-          aria-activedescendant={cursorRow ? optionId(cursorRow.opt) : undefined}
-          // The accessible name does NOT change: this is still the board's search
-          // box, it just accepts more. Other suites address this control by that
-          // name, and after the merge the name is still TRUE.
-          aria-label={tr('board.filter.searchLabel')}
-          placeholder={hint}
-          data-testid="filter-token-input"
-          // `w-0`: the input's own default width (its `size`) no longer props the
-          // field open; the field's floor above decides, and the input fills it.
-          className={`${filterInputClass} col-start-1 row-start-1 w-0 min-w-full`}
-        />
-        {/* The placeholder's own width, which an input does not report to its parent. */}
-        <span aria-hidden className="invisible col-start-1 row-start-1 h-0 whitespace-nowrap">{hint}</span>
-      </span>
+      <input
+        ref={inputRef}
+        value={value.text}
+        onChange={(e) => { onChange({ ...value, text: e.target.value }); setOpen(true); setCursor(-1); }}
+        onFocus={() => setOpen(true)}
+        onKeyDown={onKeyDown}
+        role="combobox"
+        aria-expanded={menuOpen}
+        aria-controls={LISTBOX_ID}
+        aria-autocomplete="list"
+        aria-activedescendant={cursorRow ? optionId(cursorRow.opt) : undefined}
+        // The accessible name does NOT change: this is still the board's search
+        // box, it just accepts more. Other suites address this control by that
+        // name, and after the merge the name is still TRUE.
+        aria-label={tr('board.filter.searchLabel')}
+        placeholder={pills.length > 0 ? '' : tr(fit.hint === 'long' ? 'board.filter.allPlaceholder' : 'board.filter.shortPlaceholder')}
+        data-testid="filter-token-input"
+        // `w-0`: the input's own default width (its `size`) no longer props the
+        // field open; the field's floor above decides, and the input fills it.
+        className={`${filterInputClass} w-0 min-w-14`}
+      />
       <SuggestionMenu
         visible={menuOpen}
         items={rows}
