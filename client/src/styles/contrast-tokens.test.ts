@@ -219,3 +219,32 @@ describe('the text tokens hold 4.5:1 in all four states', () => {
     }
   }
 });
+
+/**
+ * The tones Consumi and the accounts write their small text in, on the card and
+ * on the card under the 10% primary veil of the active switch and «in use».
+ * The Tailwind steps are the sRGB of its default palette.
+ *
+ * @covers CONTRAST-02
+ */
+describe('the active and the good tone hold 4.5:1 on a card, light and dark', () => {
+  const over = (top: [number, number, number], alpha: number, under: [number, number, number]) =>
+    top.map((c, i) => Math.round(c * alpha + under[i]! * (1 - alpha))) as [number, number, number];
+  const STEP = { 'blue-800': '#193cb8', 'green-800': '#016630', 'green-400': '#05df72' };
+  const tones = readFileSync(join(import.meta.dir, '..', 'lib', 'popoverStyles.ts'), 'utf8');
+  for (const [index, theme] of (['light', 'dark'] as const).entries()) {
+    for (const name of ['ACTIVE_TEXT', 'SUCCESS_TEXT']) {
+      it(`${name}, ${theme}`, () => {
+        const step = tones.match(new RegExp(`${name} = 'text-([\\w-]+) dark:text-([\\w-]+)'`))![index + 1]!;
+        const { selectors } = STATES[index]!;
+        const ink = step in STEP ? toRgb(STEP[step as keyof typeof STEP]) : resolve(step, selectors);
+        for (const surface of ['bg-surface', 'bg-inset', 'bg']) {
+          const plain = resolve(surface, selectors);
+          const ground = name === 'ACTIVE_TEXT' ? over(resolve('primary', selectors), 0.1, plain) : plain;
+          const r = ratio(ink, ground);
+          expect(r).toBeGreaterThanOrEqual(4.5);
+        }
+      });
+    }
+  }
+});

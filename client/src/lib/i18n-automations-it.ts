@@ -12,8 +12,6 @@ import type { Dict } from './i18n-types';
 
 const AUTOMATIONS_IT: Dict = {
   'auto.verdict.runs': '{n} giri oggi',
-  'auto.live': 'dal vivo · {time}',
-  'auto.readAt': 'dati delle {time}',
   'auto.reading': 'Lettura in corso',
   'auto.hubDown': 'Hub fermo dalle {time}: numeri di allora, comandi spenti.',
   'auto.hubDownNever': 'L\'hub non risponde: mancano le sue automazioni.',
@@ -147,7 +145,6 @@ const AUTOMATIONS_IT: Dict = {
   'auto.cal.prompt': 'Istruzioni per l\'agente',
   'auto.cal.open': 'Apri i dettagli di «{title}»',
   'auto.cal.openDetail': 'Apri il dettaglio',
-  'auto.stale': 'ultima lettura fallita, dati delle {time}',
   'auto.pill.stale': "copia vecchia dell'hub",
   'auto.pill.tokens': '{d1} oggi · {d7} in 7 g',
   'auto.pill.tokensWhy': 'Token pesati delle automazioni',

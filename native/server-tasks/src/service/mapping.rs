@@ -71,6 +71,7 @@ pub(crate) fn row_to_comment(svc: &TaskService, row: &Row) -> TaskComment {
         agent_note: (int(row, "agent_note") == Some(1)).then_some(true),
         actor_person_name: Some(person),
         actor_device_name: Some(device),
+        sender: None,
     }
 }
 

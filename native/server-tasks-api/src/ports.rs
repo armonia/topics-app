@@ -225,6 +225,8 @@ ports! {
     fn resolve_principals(device_id);
     fn readable_task_ids(principals);
     fn level_for(principals, task_id);
+    /// The comments of a card with their senders as `partyForGuest` gives them to these principals.
+    fn comments_for_guest(principals, comments);
     fn meets_level(level, needed);
     fn live_agent_start_capability(principals, project_id);
     fn queue_delegated_run(input);

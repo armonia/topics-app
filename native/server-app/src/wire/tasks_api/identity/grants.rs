@@ -129,6 +129,15 @@ pub(super) fn level_for_task(db: &Connection, principals: &[Principal], task_id:
     Ok(inherited.map(|level| if level == "deny" { "deny" } else { "read" }))
 }
 
+/// `hasGrant`: may these principals read this card or this chat?
+pub(super) fn has_grant(db: &Connection, principals: &[Principal], resource: &str, id: &str) -> rusqlite::Result<bool> {
+    let level = match resource {
+        "task" => level_for_task(db, principals, id)?,
+        _ => effective(&levels_on(db, principals, resource, &[id.to_string()])?),
+    };
+    Ok(level.is_some_and(|level| level != "deny"))
+}
+
 /// `(resource_id, level)` of one type of resource.
 fn rows_of(db: &Connection, principals: &[Principal], resource: &str) -> rusqlite::Result<Vec<(String, String)>> {
     let Some((subjects, args)) = matching(principals) else { return Ok(Vec::new()) };
