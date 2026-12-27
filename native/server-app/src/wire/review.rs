@@ -64,7 +64,7 @@ use topics_server_tasks::side::misc::dedupe;
 use topics_server_tasks::{AddCommentArgs, CreateTaskInput, ReviewDecisionArgs, Task, TaskError, TaskService, UpdateArgs};
 
 #[cfg(test)]
-pub(crate) use brakes::{stage_sustained_swap, HeldReading};
+pub(crate) use brakes::{stage_quiet_machine, stage_sustained_swap, HeldReading};
 pub(crate) use brakes::{memory_floor as checks_memory_floor, SwapBeat};
 use super::landing::{records, BoundedRunner, LandingDesk};
 use super::tasks::Board;

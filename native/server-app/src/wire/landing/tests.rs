@@ -48,7 +48,9 @@ fn app(folder: &Folder) -> Arc<App> {
         events: topics_server_core::Events::new(bun.clone()),
         bun,
     };
-    App::build(ctx, folder.0.clone(), 1)
+    let app = App::build(ctx, folder.0.clone(), 1);
+    super::super::review::stage_quiet_machine(&app);
+    app
 }
 
 fn sql(app: &Arc<App>, statements: String) {
