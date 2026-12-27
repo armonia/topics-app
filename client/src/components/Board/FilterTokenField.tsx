@@ -21,7 +21,7 @@
  * The PROJECT filter stays `ProjectFilterPicker`, untouched: it has its own
  * search box and its own inline chip strip, and three suites pin it.
  */
-import { useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { Bot, Check, Monitor, Search, Tag, User } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { POPOVER_ITEM } from '../../lib/popoverStyles';
@@ -52,6 +52,29 @@ const CAPTION_ID: Record<FilterGroup, string> = {
 /** An assignee is free text, and an `id` has to be a valid token. */
 const optionId = (o: FilterOption) => `bff-${o.group}-${String(o.value).replace(/[^a-zA-Z0-9_-]/g, '_')}`;
 
+/** The width the empty field needs to show its whole hint in the font it is drawn with: the words, the glass, the gaps. */
+function useHintRoom(fieldRef: RefObject<HTMLElement | null>, hintRef: RefObject<HTMLElement | null>): number {
+  const [room, setRoom] = useState(240);
+  useLayoutEffect(() => {
+    const field = fieldRef.current;
+    const hint = hintRef.current;
+    const glass = field?.querySelector('svg');
+    if (!field || !hint || !glass) return;
+    const read = () => {
+      const cs = getComputedStyle(field);
+      const around = [cs.paddingLeft, cs.paddingRight, cs.columnGap, getComputedStyle(glass).width].reduce((sum, v) => sum + (parseFloat(v) || 0), 0);
+      // One more: `offsetWidth` rounds, and half a pixel short cuts the last letter.
+      setRoom(Math.ceil(hint.offsetWidth + around) + 1);
+    };
+    read();
+    // A font that arrives late, or another language, changes the words' width.
+    const ro = new ResizeObserver(read);
+    ro.observe(hint);
+    return () => ro.disconnect();
+  }, [fieldRef, hintRef]);
+  return room;
+}
+
 export function FilterTokenField({ value, onChange, assignees, persons, computers, initiators, runComputers, scrollTokens = false }: {
   value: BoardFieldFilters;
   /**
@@ -77,6 +100,8 @@ export function FilterTokenField({ value, onChange, assignees, persons, computer
   const tr = useT();
   const shellRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const hintRef = useRef<HTMLSpanElement>(null);
+  const hintRoom = useHintRoom(shellRef, hintRef);
   const [open, setOpen] = useState(false);
   // -1 = NOTHING preselected. `text` is live, so Enter on a preselected first
   // row would silently turn what you typed into a token and drop your search;
@@ -197,6 +222,7 @@ export function FilterTokenField({ value, onChange, assignees, persons, computer
     <div
       ref={shellRef}
       data-testid="filter-token-field"
+      style={{ '--hint-room': `${hintRoom}px` } as CSSProperties}
       onMouseDown={(e) => {
         // Clicking the shell is clicking the field - except on a pill's remove
         // button, which has its own job.
@@ -206,13 +232,13 @@ export function FilterTokenField({ value, onChange, assignees, persons, computer
       }}
       // THE FIELD TAKES THE ROW'S FREE SPACE FIRST (`grow-999`), up to what its own placeholder needs, and only then the
       // project strip opens. It used to stay at its 7rem floor beside an empty strip: at 1440 it showed 13 letters of 37.
-      // One ceiling at every width: 13rem on a bar under `@7xl` fitted the hint in the Mac's font only, and cut it in a
-      // wider one (Linux) with free room beside it.
+      // That need is MEASURED (`useHintRoom`): the same words ask 177px in one font and 201 in another. A ceiling of 13rem
+      // cut them in the wider one; 15rem took from the project filters 30px it did not use in the narrower.
       // The floor stays low because the board can be narrow in a wide window (`@7xl` reads the bar, not the window):
       // with the sidebar and the file pane open a 15rem floor pushed the actions past the right edge.
       // With tokens in it, it may grow further; the bar itself already scrolls.
       // On a phone it is the row (KANBAN-MOBILE-02): only the button of the sheet stands beside it.
-      className={`${filterFieldClass(active)} min-w-0 grow sm:min-w-28 sm:grow-999 ${active ? 'sm:max-w-96' : 'sm:max-w-60'} @7xl:min-w-60 ${scrollTokens ? 'shrink! overflow-x-auto overflow-y-hidden scrollbar-none' : ''}`}
+      className={`${filterFieldClass(active)} min-w-0 grow sm:min-w-28 sm:grow-999 relative ${active ? 'sm:max-w-96' : 'sm:max-w-(--hint-room)'} @7xl:min-w-60 ${scrollTokens ? 'shrink! overflow-x-auto overflow-y-hidden scrollbar-none' : ''}`}
     >
       <Search className="pointer-events-none h-3 w-3 shrink-0 text-app-text-secondary coarse:h-4 coarse:w-4" />
       {/* Every token is drawn, and every remove button stays a Tab stop. A `+N`
@@ -246,6 +272,7 @@ export function FilterTokenField({ value, onChange, assignees, persons, computer
         // field open; the field's floor above decides, and the input fills it.
         className={`${filterInputClass} w-0 min-w-14`}
       />
+      <span ref={hintRef} aria-hidden="true" className="pointer-events-none invisible absolute left-0 top-0 whitespace-pre text-mini">{tr('board.filter.allPlaceholder')}</span>
       <SuggestionMenu
         visible={menuOpen}
         items={rows}

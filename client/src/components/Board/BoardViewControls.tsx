@@ -130,7 +130,7 @@ export function DensitySlider({ value, onChange }: { value: BoardDensity; onChan
 }
 
 // h-6 like every other control of the bar; the shared Select's own vertical padding is cancelled.
-const selectClass = `${TOOLBAR_CONTROL_H} min-w-0 max-w-32 shrink max-md:max-w-48 !py-0 text-compact`;
+const selectClass = `${TOOLBAR_CONTROL_H} min-w-0 max-w-32 shrink max-xl:max-w-48 !py-0 text-compact`;
 
 /** «Group by» and, once the first is chosen, «then by»: two levels at most. */
 export function GroupSelectors({ view, hasProjects, groupBy, thenBy, onGroupBy, onThenBy, commands }: {
