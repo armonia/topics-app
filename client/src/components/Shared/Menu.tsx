@@ -168,9 +168,7 @@ export function Menu({
     const runsOffBottom = next.placement === 'below' && next.top + p.height > vh - MENU_EDGE_PX;
     const top = runsOffBottom ? Math.max(MENU_EDGE_PX, vh - MENU_EDGE_PX - p.height) : next.top;
     setPos(toFixed({ top, left: next.left }));
-    // The keyboard coming or going moves the anchor and the room under it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [anchorRef, align, side, gap, keyboardUp]);
+  }, [anchorRef, align, side, gap]);
 
   // Measure the real panel and place it BEFORE paint; keep it placed while open.
   useLayoutEffect(() => {
@@ -201,7 +199,8 @@ export function Menu({
       window.removeEventListener('resize', reposition);
       window.removeEventListener('scroll', reposition, true);
     };
-  }, [open, isMobile, reposition]);
+    // `keyboardUp`: the on-screen keyboard moves the anchor and the room under it.
+  }, [open, isMobile, reposition, keyboardUp]);
 
   // Move focus INTO the menu on open (container, tabIndex=-1) so Arrow keys work
   // and screen readers announce it — no per-item ring for mouse users.

@@ -30,8 +30,8 @@ export interface VisibleArea {
 
 /**
  * Below this the difference is rounding or a scrollbar. A hardware keyboard
- * covers nothing and reserves nothing; iOS's own bar over a field (68 points on
- * an iPhone) does cover, so it counts.
+ * covers nothing and reserves nothing; the bar iOS shows with one (68 points on
+ * an iPhone, 66 on an iPad) does cover the field, so it counts.
  */
 const MIN_COVERED_PX = 40;
 /** Under this scale the page is not zoomed: iOS reports 1.0001 after a rotation. */

@@ -39,4 +39,10 @@ describe('readVisibleArea', () => {
     expect(readVisibleArea(ipad, { height: 1093, offsetTop: 0, scale: 1 })).toEqual(nothing);
     expect(readVisibleArea(ipad, null)).toEqual(nothing);
   });
+
+  /** @covers KEYBOARD-03 */
+  test('the bar iOS shows with a hardware keyboard covers its own strip, and only that', () => {
+    expect(readVisibleArea(1162, { height: 1096, offsetTop: 0, scale: 1 })).toEqual({ open: true, top: 0, bottom: 66, height: 1096 });
+    expect(readVisibleArea(iphone, { height: 744, offsetTop: 0, scale: 1 })).toEqual({ open: true, top: 0, bottom: 68, height: 744 });
+  });
 });

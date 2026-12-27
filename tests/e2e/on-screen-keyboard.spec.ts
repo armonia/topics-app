@@ -85,7 +85,7 @@ for (const screen of SCREENS) {
     await expect.poll(async () => edges(field), { message: "no room is left behind" }).toEqual(rest);
   });
 
-  test(`KEYBOARD-01: ${screen.name}, a sheet or a palette ends on the keyboard too`, async ({ page }) => {
+  test(`KEYBOARD-01b: ${screen.name}, a sheet or a palette ends on the keyboard too`, async ({ page }) => {
     await page.setViewportSize({ width: screen.width, height: screen.height });
     await openChat(page);
     await page.keyboard.press("ControlOrMeta+k");
