@@ -698,7 +698,6 @@
       "ditoVersoIFissati",
       "dopo",
       "fissati",
-      "projOnFill",
       "projTier",
       "riga",
       "sfissa",
@@ -712,7 +711,6 @@
       "PALLINO_ATTESA",
       "PALLINO_OK",
       "SEGNALE_ATTESA",
-      "SEGNALE_GUASTO",
       "SEGNALE_OK"
     ],
     "client/src/components/Sidebar/identityLabel.test.ts": [

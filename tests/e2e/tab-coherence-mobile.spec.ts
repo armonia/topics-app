@@ -145,7 +145,7 @@ test.describe("Le tre facce di una tab, sullo schermo dove collassano in una", (
     expect(tessera.paddingLeft).toBe(riga.paddingLeft);
     expect(tessera.paddingRight).toBe(riga.paddingRight);
     // Il corpo del nome. Il PESO no: sopra un fill di attenzione una riga passa
-    // a semibold di proposito (l'inchiostro del riempimento), e legarlo qui renderebbe rosso un
+    // a semibold di proposito (on-fill ink), e legarlo qui renderebbe rosso un
     // comportamento voluto.
     expect(tessera.corpo, "il corpo del nome deve essere lo stesso").toBe(riga.corpo);
     // La forma della card.
