@@ -60,6 +60,15 @@ const DEFAULTS: Record<System, ReadonlyArray<[string, string]>> = {
   ],
 };
 
+/**
+ * Never entered, and not said as unreadable either: on macOS `/System/Volumes/Data`
+ * is every other folder of the disk seen a second time, from inside `/System`,
+ * around the folders that are closed.
+ */
+export function catalogSkipped(platform: NodeJS.Platform = process.platform): string[] {
+  return platform === "darwin" ? ["/System/Volumes"] : [];
+}
+
 interface CatalogConfig { defaults?: boolean; add?: unknown; remove?: unknown; protected?: unknown }
 
 export interface CatalogEnv {

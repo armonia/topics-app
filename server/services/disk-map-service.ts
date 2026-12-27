@@ -7,6 +7,10 @@
  * saved as soon as it is read, and `state()` only reads what is saved: it never
  * waits for a folder. What no folder explains is `unmeasuredBytes`.
  *
+ * A round is heavy on a disk of millions of files. It starts by itself at most
+ * once a day, reads in short slices with a breath between them, waits while the
+ * computer is hot and can be stopped between two slices.
+ *
  * Where the system says what changed (FSEvents, Windows), the session is kept
  * and a round reads only those folders; a whole round is taken again now and
  * then. Elsewhere every round reads everything.
@@ -26,10 +30,15 @@ interface DiskMapDeps {
   roots: () => CatalogRoot[];
   /** What no walk may enter: see `catalogClosed`. */
   closed?: () => string[];
+  /** What no walk enters and nothing reports: see `catalogSkipped`. */
+  skipped?: () => string[];
+  /** True while the computer is too hot for a round. */
+  hot?: () => boolean;
+  sleep?: (ms: number) => Promise<void>;
   writerOf?: (path: string) => DiskWriter | null;
   /** Null: no scanner on this machine. */
   scanner?: NewScanSession | null;
-  volumes?: () => VolumeNow[];
+  volumes?: () => VolumeNow[] | Promise<VolumeNow[]>;
   /** Whether to follow changes between rounds. Not on Linux, where each folder takes one of the system's few watches. */
   watch?: boolean;
   now?: () => number;
@@ -43,12 +52,20 @@ interface Saved {
   roots: Record<string, SavedRoot>;
   folders: Record<string, Sample[]>;
   volumes: Record<string, VolumeSample[]>;
+  growth: DiskGrowth[];
+  /** The last reading of the disks: what `state()` answers with when a new one is slow. */
+  disks: VolumeNow[];
+  /** When the last round began, by itself or asked: the next one is a day later. */
+  startedAt: string | null;
   measuredAt: string | null;
 }
 
-const ROUND_EVERY_MS = 6 * 60 * 60 * 1000;
-/** When only what changed is read. */
-const SHORT_ROUND_EVERY_MS = 60 * 60 * 1000;
+/** How long a walk reads before it looks again at whether to go on, and how long it rests then. */
+const SLICE_MS = 2_000;
+const BREATH_MS = 500;
+const HOT_WAIT_MS = 30_000;
+/** How long `state()` waits for a fresh reading of the disks before it answers with the last one. */
+const DISKS_WAIT_MS = 100;
 /** Events say which folders changed, not all they changed elsewhere (a clone, a second hard link). */
 const WHOLE_EVERY_MS = 7 * 24 * 60 * 60 * 1000;
 /** Readings closer than this replace each other, so a day of history stays small. */
@@ -74,6 +91,7 @@ function toFolder(path: string, node: ScannedNode, measuredAt: string): DiskFold
     unreadable: node.unreadable,
     measuredAt,
     children: node.children.filter((c) => c.bytes > 0 || c.unreadable > 0).map((c) => toFolder(join(path, c.name), c, measuredAt)),
+    ...(node.restBytes ? { rest: { count: node.restCount ?? 0, bytes: node.restBytes } } : {}),
   };
 }
 
@@ -111,17 +129,26 @@ export function createDiskMapService(deps: DiskMapDeps) {
   const now = deps.now ?? Date.now;
   const volumes = deps.volumes ?? readVolumes;
   const scanner = deps.scanner === undefined ? diskScanner() : deps.scanner;
-  let saved: Saved = { roots: {}, folders: {}, volumes: {}, measuredAt: null };
+  const hot = deps.hot ?? (() => false);
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((done) => { setTimeout(done, ms).unref?.(); }));
+  let saved: Saved = { roots: {}, folders: {}, volumes: {}, growth: [], disks: [], startedAt: null, measuredAt: null };
   try {
     const read = JSON.parse(readFileSync(file, "utf8")) as Partial<Saved>;
-    saved = { roots: read.roots ?? {}, folders: read.folders ?? {}, volumes: read.volumes ?? {}, measuredAt: read.measuredAt ?? null };
+    saved = {
+      roots: read.roots ?? {}, folders: read.folders ?? {}, volumes: read.volumes ?? {}, growth: read.growth ?? [],
+      disks: read.disks ?? [], startedAt: read.startedAt ?? null, measuredAt: read.measuredAt ?? null,
+    };
   } catch { /* first run, or an unreadable file: everything is measured again */ }
   let busy = false;
+  let paused = false;
+  let stopping = false;
+  /** Ends a wait at once when the round is stopped. */
+  let wake = () => {};
+  let reading: Promise<void> | null = null;
   const follow = deps.watch ?? process.platform !== "linux";
   // What a session read lives in memory: after a restart the first round is a whole one.
   let session: ScanSession | null = null;
   let wholeAt: number | null = null;
-  let watched = 0;
 
   function save(): void {
     try {
@@ -133,22 +160,33 @@ export function createDiskMapService(deps: DiskMapDeps) {
     }
   }
 
-  /** The longest mount that contains the path. */
-  const mountOf = (path: string, mounts: readonly string[]) =>
-    mounts.filter((m) => isWithin(m, path)).sort((a, b) => b.length - a.length)[0];
+  /** Never two readings of the disks at once. */
+  function readDisks(): Promise<void> {
+    reading ??= Promise.resolve(volumes())
+      .then((disks) => { saved.disks = disks; })
+      .catch((e) => console.warn("[disk-map] disks not read:", e instanceof Error ? e.message : e))
+      .finally(() => { reading = null; });
+    return reading;
+  }
+
+  /** The disk of a path: the one with the longest of its mounts that contains it. */
+  function mountOf(path: string): string | undefined {
+    const mounts = saved.disks.flatMap((d) => [d.mount, ...(d.also ?? [])].map((at) => ({ at, disk: d.mount })));
+    return mounts.filter((m) => isWithin(m.at, path)).sort((a, b) => b.at.length - a.at.length)[0]?.disk;
+  }
 
   /** The roots measured on each disk, added up. */
-  function sums(mounts: readonly string[]): Map<string, number> {
+  function sums(): Map<string, number> {
     const out = new Map<string, number>();
     for (const [path, root] of Object.entries(saved.roots)) {
-      const mount = mountOf(path, mounts);
+      const mount = mountOf(path);
       if (mount) out.set(mount, (out.get(mount) ?? 0) + (root.folder.bytes ?? 0));
     }
     return out;
   }
 
   /** What one finished round adds to the history. */
-  function remember(at: number): void {
+  async function remember(at: number): Promise<void> {
     const folders: Record<string, Sample[]> = {};
     for (const root of Object.values(saved.roots)) {
       walk(root.folder, (f) => {
@@ -156,31 +194,56 @@ export function createDiskMapService(deps: DiskMapDeps) {
       });
     }
     saved.folders = folders;
-    const disks = volumes();
-    const total = sums(disks.map((d) => d.mount));
-    for (const disk of disks) {
+    await readDisks();
+    const total = sums();
+    for (const disk of saved.disks) {
       saved.volumes[disk.mount] = record(saved.volumes[disk.mount] ?? [], { at, used: disk.usedBytes, sum: total.get(disk.mount) ?? 0 });
     }
+    saved.growth = growth();
+  }
+
+  /** Between two pieces of a round: waits while the computer is hot. False when the round was stopped. */
+  async function goOn(): Promise<boolean> {
+    const rest = (ms: number) => Promise.race([sleep(ms), new Promise<void>((done) => { wake = done; })]);
+    if (!stopping) await rest(BREATH_MS);
+    while (!stopping && hot()) {
+      paused = true;
+      await rest(HOT_WAIT_MS);
+    }
+    paused = false;
+    return !stopping;
   }
 
   /** Every folder, one at a time. Asked again while it runs, it does not start twice. */
   async function measure(): Promise<void> {
     if (busy || !scanner) return;
     busy = true;
+    stopping = false;
     try {
+      saved.startedAt = new Date(now()).toISOString();
+      save();
+      await readDisks();
       session ??= scanner();
       const roots = deps.roots();
       // A folder that left the catalog must stop counting before its space is charged elsewhere.
       saved.roots = Object.fromEntries(Object.entries(saved.roots).filter(([path]) => roots.some((r) => r.path === path)));
       const closed = deps.closed?.() ?? [];
       const isShut = (path: string) => closed.some((c) => !c.startsWith("*") && isWithin(c, path));
+      const skipped = deps.skipped?.() ?? [];
       // Watched before anything is read, so what changes meanwhile is in the next round.
-      watched = follow ? session.watch(roots.map((r) => r.path).filter((p) => !isShut(p))) : 0;
+      const watched = follow ? session.watch(roots.map((r) => r.path).filter((p) => !isShut(p))) : 0;
       const whole = !watched || wholeAt === null || now() - wholeAt >= WHOLE_EVERY_MS;
       if (whole) session.forget();
       session.beginRound();
       for (const root of roots) {
-        const nested = roots.map((r) => r.path).filter((p) => p !== root.path && isWithin(root.path, p));
+        // A stopped round keeps what it saved, and is not a whole measure.
+        if (!(await goOn())) return;
+        const nested = [...roots.map((r) => r.path), ...skipped].filter((p) => p !== root.path && isWithin(root.path, p));
+        if (!isShut(root.path)) {
+          while (!(await session.read(root.path, nested, closed, DEPTH, TOP, SLICE_MS))) {
+            if (!(await goOn())) return;
+          }
+        }
         const node = isShut(root.path) ? null : await session.scan(root.path, nested, closed, DEPTH, TOP);
         const measuredAt = new Date(now()).toISOString();
         const folder: DiskFolder = node
@@ -191,11 +254,19 @@ export function createDiskMapService(deps: DiskMapDeps) {
       }
       if (whole) wholeAt = now();
       saved.measuredAt = new Date(now()).toISOString();
-      remember(now());
+      await remember(now());
       save();
     } finally {
       busy = false;
+      paused = false;
     }
+  }
+
+  /** Ends the round under way at the next piece. */
+  function stop(): void {
+    if (!busy) return;
+    stopping = true;
+    wake();
   }
 
   /**
@@ -230,14 +301,14 @@ export function createDiskMapService(deps: DiskMapDeps) {
     return listed.sort((a, b) => b.bytes - a.bytes).slice(0, GROWTH_SHOWN);
   }
 
-  function state(): DiskMap {
-    const disks = volumes();
-    const mounts = disks.map((d) => d.mount);
-    const total = sums(mounts);
-    const out: DiskVolume[] = disks.map((disk) => {
+  async function state(): Promise<DiskMap> {
+    const fresh = readDisks();
+    await (saved.disks.length ? Promise.race([fresh, new Promise((done) => setTimeout(done, DISKS_WAIT_MS))]) : fresh);
+    const total = sums();
+    const out: DiskVolume[] = saved.disks.map(({ also: _, ...disk }) => {
       const uses = new Map<string, DiskFolder[]>();
       for (const [path, root] of Object.entries(saved.roots)) {
-        if (mountOf(path, mounts) !== disk.mount) continue;
+        if (mountOf(path) !== disk.mount) continue;
         uses.set(root.use, [...(uses.get(root.use) ?? []), root.folder]);
       }
       const sum = total.get(disk.mount) ?? 0;
@@ -248,9 +319,11 @@ export function createDiskMapService(deps: DiskMapDeps) {
         ...disk,
         uses: [...uses].map(([use, folders]) => ({
           use,
-          bytes: folders.reduce((s, f) => s + (f.bytes ?? 0), 0),
+          // Nothing read is not zero.
+          bytes: folders.every((f) => f.bytes === null) ? null : folders.reduce((s, f) => s + (f.bytes ?? 0), 0),
+          partial: folders.some((f) => f.bytes === null || f.unreadable > 0),
           folders: folders.sort((a, b) => (b.bytes ?? -1) - (a.bytes ?? -1)),
-        })).sort((a, b) => b.bytes - a.bytes),
+        })).sort((a, b) => (b.bytes ?? -1) - (a.bytes ?? -1)),
         unmeasuredBytes: Math.max(0, disk.usedBytes - sum),
         overcountBytes: Math.max(0, sum - disk.usedBytes),
         grownBytes: base && last ? last.used - base.used : null,
@@ -258,19 +331,24 @@ export function createDiskMapService(deps: DiskMapDeps) {
         sinceHours: base && last ? Math.round((last.at - base.at) / HOUR_MS) : null,
       };
     });
-    return { scanner: scanner !== null, measuring: busy, measuredAt: saved.measuredAt, volumes: out, growth: growth() };
+    return { scanner: scanner !== null, measuring: busy, paused, measuredAt: saved.measuredAt, volumes: out, growth: saved.growth };
+  }
+
+  /** A round by itself: a day after the last one began, and never on a hot computer. */
+  function due(): boolean {
+    const last = saved.startedAt ?? saved.measuredAt;
+    return !busy && !hot() && (!last || now() - Date.parse(last) >= DAY_MS);
   }
 
   /** Every machine measures itself, a node too: measuring removes nothing. */
   function start(): void {
     setInterval(() => {
-      const every = watched ? SHORT_ROUND_EVERY_MS : ROUND_EVERY_MS;
-      if (saved.measuredAt && now() - Date.parse(saved.measuredAt) < every) return;
+      if (!due()) return;
       void measure().catch((e) => console.warn("[disk-map] round failed:", e instanceof Error ? e.message : e));
     }, TICK_MS).unref?.();
   }
 
-  return { state, measure, start };
+  return { state, measure, stop, due, start };
 }
 
 export type DiskMapService = ReturnType<typeof createDiskMapService>;

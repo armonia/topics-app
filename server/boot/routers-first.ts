@@ -28,7 +28,7 @@ import { createDiskSpaceRouter } from "../routes/disk-space";
 import { spaceEntries } from "../lib/disk-space-entries";
 import { rustCheckouts } from "../services/disk-space-rust-checkouts";
 import { createDiskSpaceService, diskUsage } from "../services/disk-space-service";
-import { catalogClosed, catalogRoots } from "../lib/disk-map-catalog";
+import { catalogClosed, catalogRoots, catalogSkipped } from "../lib/disk-map-catalog";
 import { diskScanner } from "../lib/disk-scanner";
 import { createDiskMapService } from "../services/disk-map-service";
 import { createDiskMapPeers } from "../services/disk-map-peers";
@@ -36,6 +36,7 @@ import { diskWriterOf, knownDiskRoots } from "../services/disk-map-known";
 import { isCloudBaseUrl } from "../providers/claude-cloud/node";
 import { readNodeToken } from "../services/node-client";
 import { tempHygieneFolders } from "../services/temp-hygiene-service";
+import { sharedMachineHeat } from "../services/machine-heat";
 import { resolveWorktreeDiskFloorGb } from "../services/app-settings";
 import { createBranchesRouter } from "../routes/branches";
 import { createFilesRouter } from "../routes/files";
@@ -191,6 +192,8 @@ export function bootRoutersFirst(scope: AfterTracker) {
     dataDir: ctx.APP_DATA_DIR,
     roots: () => catalogRoots(ctx.APP_DATA_DIR, knownDiskRoots(ctx.db, ctx.APP_DATA_DIR)),
     closed: () => catalogClosed(ctx.APP_DATA_DIR),
+    skipped: () => catalogSkipped(),
+    hot: () => (sharedMachineHeat()?.level() ?? 0) > 0,
     writerOf: diskWriterOf(ctx.db),
   });
   const diskPeers = createDiskMapPeers({

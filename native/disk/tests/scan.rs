@@ -197,3 +197,38 @@ fn a_reused_round_charges_shared_data_as_a_full_one() {
     assert_eq!(first, again);
     about(again.bytes, 2 * MB);
 }
+
+#[test]
+fn a_tree_read_in_slices_weighs_the_same_and_is_not_read_twice() {
+    let t = Temp::new("slices");
+    t.file("a/deep/one", MB);
+    t.file("b/two", 2 * MB);
+    t.file("skipped/three", MB);
+    let skipped = [t.0.join("skipped")];
+    let whole = Session::new().scan(&t.0, &options(&skipped)).unwrap();
+    let mut session = Session::new();
+    session.begin_round();
+    let mut calls = 1;
+    while !session.read(&t.0, &options(&skipped), std::time::Duration::ZERO) {
+        calls += 1;
+    }
+    // Root, a, deep, b: one folder for each call at most.
+    assert_eq!(calls, 4);
+    let sliced = session.scan(&t.0, &options(&skipped)).unwrap();
+    assert_eq!(sliced, whole);
+    assert_eq!((session.round().listed, session.round().reused), (4, 0));
+}
+
+#[test]
+fn what_is_beyond_the_kept_children_is_counted_and_weighed() {
+    let t = Temp::new("rest");
+    t.file("big/a", 3 * MB);
+    t.file("middle/b", 2 * MB);
+    t.file("small/c", MB);
+    t.file("loose", MB);
+    let node = Session::new().scan(&t.0, &Options { exclude: &[], closed: &[], depth: 1, top: 2 }).unwrap();
+    assert_eq!(node.children.len(), 2);
+    assert_eq!(node.rest_count, 2);
+    about(node.rest_bytes, 2 * MB);
+    assert_eq!(node.rest_bytes + node.children.iter().map(|c| c.bytes).sum::<u64>(), node.bytes);
+}

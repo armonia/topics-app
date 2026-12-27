@@ -5,6 +5,7 @@ import type { DiskSpaceState } from '../../../shared/disk-map';
 export const diskApi = {
   read: () => request<DiskSpaceState>('/disk-space'),
   measure: () => request<DiskSpaceState>('/disk-space/measure', { method: 'POST' }),
+  stop: () => request<DiskSpaceState>('/disk-space/measure/stop', { method: 'POST' }),
   /** Signed by the person: the shell asks for it on the server's 403. */
   clear: (id: string) => request<DiskSpaceState>(`/disk-space/entries/${encodeURIComponent(id)}/clear`, { method: 'POST' }),
 };

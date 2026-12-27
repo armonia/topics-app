@@ -26,6 +26,15 @@ function folderLine(f: DiskFolder, indent: string): string {
   return `${indent}${f.path}: ${size}${f.unreadable > 0 && f.bytes !== null ? " (partly unreadable: at least this much)" : ""}`;
 }
 
+/** The first of a list, and what is left out of it said by number and weight. */
+function firstOf(folders: DiskFolder[], rest: DiskFolder["rest"], indent: string, more: (folder: DiskFolder) => string[] = () => []): string[] {
+  const lines = folders.slice(0, FOLDERS_PER_USE).flatMap((f) => [folderLine(f, indent), ...more(f)]);
+  const hidden = folders.slice(FOLDERS_PER_USE);
+  const count = hidden.length + (rest?.count ?? 0);
+  if (count > 0) lines.push(`${indent}and ${count} more: ${gb(hidden.reduce((sum, f) => sum + (f.bytes ?? 0), 0) + (rest?.bytes ?? 0))}`);
+  return lines;
+}
+
 function machineText(name: string, map: DiskMap): string {
   const lines = [`## ${name}`, map.measuredAt ? `measured ${map.measuredAt}` : "no complete measure yet", ...(map.scanner ? [] : ["this machine has no scanner: folders are not measured"])];
   for (const v of map.volumes) {
@@ -33,11 +42,8 @@ function machineText(name: string, map: DiskMap): string {
     if (v.overcountBytes > 0) lines.push(`  the folders add up to ${gb(v.overcountBytes)} more than is used: shared data was counted twice`);
     if (v.grownBytes !== null) lines.push(`  change in ${v.sinceHours} h: ${gb(v.grownBytes)}, of which ${gb(v.unmeasuredGrownBytes ?? 0)} in no measured folder`);
     for (const use of v.uses) {
-      lines.push(`  ${use.use}: ${gb(use.bytes)}`);
-      for (const folder of use.folders.slice(0, FOLDERS_PER_USE)) {
-        lines.push(folderLine(folder, "    "));
-        for (const child of folder.children.slice(0, FOLDERS_PER_USE)) lines.push(folderLine(child, "      "));
-      }
+      lines.push(`  ${use.use}: ${use.bytes === null ? "not readable" : `${gb(use.bytes)}${use.partial ? " at least" : ""}`}`);
+      lines.push(...firstOf(use.folders, undefined, "    ", (folder) => firstOf(folder.children, folder.rest, "      ")));
     }
   }
   if (map.growth.length > 0) {

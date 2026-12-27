@@ -8,7 +8,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { catalogClosed, catalogRoots } from "../lib/disk-map-catalog";
+import { catalogClosed, catalogRoots, catalogSkipped } from "../lib/disk-map-catalog";
 import { diskScanner, type NewScanSession, type ScannedNode } from "../lib/disk-scanner";
 import { createDiskMapPeers } from "./disk-map-peers";
 import { createDiskMapService } from "./disk-map-service";
@@ -29,6 +29,7 @@ function session(scan: (root: string, exclude: string[]) => Promise<ScannedNode 
     beginRound: () => { calls.push("begin"); },
     forget: () => { calls.push("forget"); },
     round: () => ({ listed: 0, reused: 0 }),
+    read: async () => true,
     scan,
   };
 }
@@ -38,19 +39,22 @@ function scripted(sizes: Record<string, () => ScannedNode | null>, skipped: Reco
   return () => session(async (root, exclude) => { skipped[root] = exclude; return sizes[root]?.() ?? null; });
 }
 
+/** No breath between two pieces of a round. */
+const service = (deps: Parameters<typeof createDiskMapService>[0]) => createDiskMapService({ sleep: async () => {}, ...deps });
+
 const disk = (used: number) => () => [{ mount: "/", totalBytes: 100 * GB, freeBytes: 100 * GB - used, usedBytes: used }];
 
 describe("disk map", () => {
   test("uses plus not measured is the used space, and a nested folder is left to itself", async () => {
     const skipped: Record<string, string[]> = {};
-    const map = createDiskMapService({
+    const map = service({
       dataDir: fresh(),
       roots: () => [{ use: "apps", path: "/lib" }, { use: "cache", path: "/lib/caches" }],
       scanner: scripted({ "/lib": () => node("lib", 10 * GB), "/lib/caches": () => node("caches", 4 * GB) }, skipped),
       volumes: disk(50 * GB),
     });
     await map.measure();
-    const [volume] = map.state().volumes;
+    const [volume] = (await map.state()).volumes;
     expect(skipped["/lib"]).toEqual(["/lib/caches"]);
     expect(volume!.uses.map((u) => [u.use, u.bytes])).toEqual([["apps", 10 * GB], ["cache", 4 * GB]]);
     expect(volume!.uses.reduce((s, u) => s + u.bytes, 0) + volume!.unmeasuredBytes).toBe(volume!.usedBytes);
@@ -58,14 +62,14 @@ describe("disk map", () => {
   });
 
   test("a folder that could not be read has no size, not zero", async () => {
-    const map = createDiskMapService({
+    const map = service({
       dataDir: fresh(),
       roots: () => [{ use: "messages", path: "/private-mail" }, { use: "files", path: "/gone" }],
       scanner: scripted({ "/private-mail": () => node("private-mail", 0, [], { files: 0, unreadable: 1 }) }),
       volumes: disk(GB),
     });
     await map.measure();
-    const folders = map.state().volumes[0]!.uses.flatMap((u) => u.folders);
+    const folders = (await map.state()).volumes[0]!.uses.flatMap((u) => u.folders);
     expect(folders.map((f) => f.bytes)).toEqual([null, null]);
   });
 
@@ -82,14 +86,14 @@ describe("disk map", () => {
       scanner: scripted({ "/work": () => node("work", child + GB, [node("app", child)]) }),
       volumes: () => disk(used)(),
     };
-    await createDiskMapService(deps).measure();
+    await service(deps).measure();
     time += 25 * HOUR;
     child += 5 * GB;
     used += 8 * GB;
     // A restart reads what was saved.
-    const map = createDiskMapService(deps);
+    const map = service(deps);
     await map.measure();
-    const state = map.state();
+    const state = await map.state();
     expect(state.growth).toEqual([{ path: "/work/app", use: "projects", bytes: 5 * GB, sinceHours: 25, writer: { project: "app" } }]);
     expect(state.volumes[0]!.grownBytes).toBe(8 * GB);
     expect(state.volumes[0]!.unmeasuredGrownBytes).toBe(3 * GB);
@@ -98,7 +102,7 @@ describe("disk map", () => {
   test("answers from the saved measure while a folder is still being weighed", async () => {
     let release!: () => void;
     const blocked = new Promise<void>((r) => { release = r; });
-    const map = createDiskMapService({
+    const map = service({
       dataDir: fresh(),
       roots: () => [{ use: "apps", path: "/slow" }],
       scanner: () => session(async () => { await blocked; return node("slow", GB); }),
@@ -106,7 +110,7 @@ describe("disk map", () => {
     });
     const round = map.measure();
     const started = performance.now();
-    expect(map.state().measuring).toBe(true);
+    expect((await map.state()).measuring).toBe(true);
     expect(performance.now() - started).toBeLessThan(200);
     release();
     await round;
@@ -116,7 +120,7 @@ describe("disk map", () => {
     let time = Date.parse("2026-01-01T00:00:00Z");
     const calls: string[] = [];
     let made = 0;
-    const map = createDiskMapService({
+    const map = service({
       dataDir: fresh(),
       now: () => time,
       watch: true,
@@ -134,7 +138,7 @@ describe("disk map", () => {
 
   test("a scanner that does not watch reads everything at every round", async () => {
     const calls: string[] = [];
-    const map = createDiskMapService({
+    const map = service({
       dataDir: fresh(),
       watch: false,
       roots: () => [{ use: "files", path: "/a" }],
@@ -150,9 +154,9 @@ describe("disk map", () => {
     const dir = fresh();
     mkdirSync(join(dir, "used", "deep"), { recursive: true });
     writeFileSync(join(dir, "used", "deep", "file"), Buffer.alloc(2_000_000, 7));
-    const map = createDiskMapService({ dataDir: fresh(), roots: () => [{ use: "files", path: join(dir, "used") }] });
+    const map = service({ dataDir: fresh(), roots: () => [{ use: "files", path: join(dir, "used") }] });
     await map.measure();
-    const folder = map.state().volumes.flatMap((v) => v.uses).flatMap((u) => u.folders)[0]!;
+    const folder = (await map.state()).volumes.flatMap((v) => v.uses).flatMap((u) => u.folders)[0]!;
     expect(folder.bytes).toBeGreaterThanOrEqual(2_000_000);
     expect(folder.children[0]!.name).toBe("deep");
   });
@@ -180,7 +184,7 @@ describe("other apps' data", () => {
     const at = { platform: "darwin" as const, home: "/Users/someone" };
     expect(catalogClosed(dataDir, at)).toContain("/Users/someone/Library/Messages");
     const asked: string[] = [];
-    const map = createDiskMapService({
+    const map = service({
       dataDir,
       roots: () => [{ use: "messages", path: "/Users/someone/Library/Messages" }],
       closed: () => catalogClosed(dataDir, at),
@@ -189,7 +193,7 @@ describe("other apps' data", () => {
     });
     await map.measure();
     expect(asked).toEqual([]);
-    expect(map.state().volumes[0]!.uses[0]!.folders[0]!.bytes).toBeNull();
+    expect((await map.state()).volumes[0]!.uses[0]!.folders[0]!.bytes).toBeNull();
     writeFileSync(join(dataDir, "disk-map.config.json"), JSON.stringify({ protected: true }));
     expect(catalogClosed(dataDir, at)).not.toContain("/Users/someone/Library/Messages");
   });
@@ -220,5 +224,131 @@ describe("maps of the nodes", () => {
     peers.list();
     await Bun.sleep(5);
     expect(peers.list()[0]!.state).toBe("unsupported");
+  });
+});
+
+describe("a round on a real Mac", () => {
+  test("never enters /System/Volumes, which holds the whole disk a second time", async () => {
+    expect(catalogSkipped("darwin")).toEqual(["/System/Volumes"]);
+    expect(catalogSkipped("linux")).toEqual([]);
+    const skipped: Record<string, string[]> = {};
+    const map = service({
+      dataDir: fresh(),
+      roots: () => [{ use: "system", path: "/System" }, { use: "apps", path: "/Applications" }],
+      skipped: () => catalogSkipped("darwin"),
+      scanner: scripted({ "/System": () => node("System", 12 * GB), "/Applications": () => node("Applications", GB) }, skipped),
+      volumes: disk(50 * GB),
+    });
+    await map.measure();
+    expect(skipped["/System"]).toEqual(["/System/Volumes"]);
+    expect(skipped["/Applications"]).toEqual([]);
+  });
+
+  test("a use that could not be read at all says so, never 0 B, and one read in part is a floor", async () => {
+    const blind = () => node("x", 0, [], { files: 0, unreadable: 1 });
+    const map = service({
+      dataDir: fresh(),
+      roots: () => [
+        { use: "messages", path: "/m/Messages" }, { use: "messages", path: "/m/Mail" },
+        { use: "files", path: "/f/open" }, { use: "files", path: "/f/shut" },
+      ],
+      scanner: scripted({ "/m/Messages": blind, "/m/Mail": blind, "/f/open": () => node("open", GB), "/f/shut": blind }),
+      volumes: disk(5 * GB),
+    });
+    await map.measure();
+    const uses = (await map.state()).volumes[0]!.uses;
+    expect(uses.map((u) => [u.use, u.bytes, u.partial])).toEqual([["files", GB, true], ["messages", null, true]]);
+  });
+
+  test("what is beyond the kept folders is said by number and weight", async () => {
+    const map = service({
+      dataDir: fresh(),
+      roots: () => [{ use: "apps", path: "/lib" }],
+      scanner: scripted({ "/lib": () => node("lib", 10 * GB, [node("a", 7 * GB)], { restCount: 31, restBytes: 3 * GB }) }),
+      volumes: disk(20 * GB),
+    });
+    await map.measure();
+    expect((await map.state()).volumes[0]!.uses[0]!.folders[0]!.rest).toEqual({ count: 31, bytes: 3 * GB });
+  });
+
+  /** A round over two folders, the first read in three pieces. */
+  function inPieces(over: Partial<Parameters<typeof createDiskMapService>[0]> = {}) {
+    const calls: string[] = [];
+    let pieces = 0;
+    const map = service({
+      dataDir: fresh(),
+      roots: () => [{ use: "apps", path: "/big" }, { use: "files", path: "/next" }],
+      scanner: () => ({
+        ...session(async (root) => { calls.push(`weigh ${root}`); return node("x", GB); }),
+        read: async (root: string) => { calls.push(`read ${root}`); return root !== "/big" || ++pieces === 3; },
+      }),
+      volumes: disk(5 * GB),
+      ...over,
+    });
+    return { map, calls };
+  }
+
+  test("starts by itself at most once a day, and never on a hot computer", async () => {
+    let time = Date.parse("2026-01-01T00:00:00Z");
+    let hot = true;
+    const { map } = inPieces({ now: () => time, hot: () => hot });
+    expect(map.due()).toBe(false);
+    hot = false;
+    expect(map.due()).toBe(true);
+    await map.measure();
+    time += 23 * HOUR;
+    expect(map.due()).toBe(false);
+    time += HOUR;
+    expect(map.due()).toBe(true);
+  });
+
+  test("waits between two pieces while the computer is hot", async () => {
+    let hot = false;
+    const waits: number[] = [];
+    const seen: boolean[] = [];
+    const { map, calls } = inPieces({
+      hot: () => hot,
+      sleep: async (ms) => {
+        waits.push(ms);
+        // Hot at the second breath, cool again after two long waits.
+        if (waits.length === 2) hot = true;
+        if (ms > 1000) seen.push((await map.state()).paused);
+        if (seen.length === 2) hot = false;
+      },
+    });
+    await map.measure();
+    expect(seen).toEqual([true, true]);
+    expect(calls).toEqual(["read /big", "read /big", "read /big", "weigh /big", "read /next", "weigh /next"]);
+    expect(await map.state()).toMatchObject({ paused: false, measuring: false });
+  });
+
+  test("a stopped round ends at the next piece, also while it waits, and is not a whole measure", async () => {
+    let stopAt = 2;
+    const { map, calls } = inPieces({ sleep: async () => { if (--stopAt === 0) map.stop(); } });
+    await map.measure();
+    expect(calls).toEqual(["read /big"]);
+    expect(await map.state()).toMatchObject({ measuredAt: null, measuring: false });
+    expect(map.due()).toBe(false);
+
+    const hot = inPieces({ hot: () => true, sleep: (ms) => (ms > 1000 ? new Promise<void>(() => {}) : Promise.resolve()) });
+    const round = hot.map.measure();
+    await Bun.sleep(5);
+    hot.map.stop();
+    await round;
+    expect(hot.calls).toEqual([]);
+  });
+
+  test("answers in time from the last reading while a disk does not", async () => {
+    let calls = 0;
+    const map = service({
+      dataDir: fresh(),
+      roots: () => [],
+      scanner: null,
+      volumes: () => (++calls === 1 ? disk(GB)() : new Promise<never>(() => {})),
+    });
+    await map.state();
+    const started = performance.now();
+    expect((await map.state()).volumes).toHaveLength(1);
+    expect(performance.now() - started).toBeLessThan(200);
   });
 });
