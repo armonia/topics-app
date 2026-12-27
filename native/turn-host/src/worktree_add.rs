@@ -9,6 +9,10 @@
 //! change, an untracked or an ignored file cannot travel. Git then writes
 //! whatever was not cloned.
 //!
+//! A stop (SIGTERM at the caller's deadline or at the server's exit) while the
+//! checkout is being filled leaves nothing: a `.git` file in an unfilled folder
+//! would pass for a ready checkout. A plain `git worktree add` cleans up itself.
+//!
 //! The last stdout line says what happened: `{"mode":"clone"|"git",...}`.
 
 use std::collections::HashSet;
@@ -17,6 +21,7 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime};
 
 use gix_index::entry::{Flags, Mode, Stat};
@@ -24,6 +29,29 @@ use gix_index::entry::{Flags, Mode, Stat};
 const USAGE: &str = "usage: turn-host --worktree-add --repo <dir> --path <target> -- <git worktree add args>";
 /// Past this many threads the file system, not the hashing, is the limit.
 const MAX_THREADS: usize = 4;
+
+static STOPPED: AtomicBool = AtomicBool::new(false);
+
+fn stopped() -> bool {
+    STOPPED.load(Ordering::Relaxed)
+}
+
+/// Signals only raise the flag from here on. The git children get the default
+/// action back on exec, so they still die of the signal sent to the group.
+#[cfg(unix)]
+fn catch_stops() {
+    extern "C" fn stop(_: libc::c_int) {
+        STOPPED.store(true, Ordering::Relaxed);
+    }
+    for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
+        unsafe {
+            libc::signal(signal, stop as extern "C" fn(libc::c_int) as libc::sighandler_t);
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn catch_stops() {}
 
 struct Request {
     repo: PathBuf,
@@ -267,7 +295,7 @@ fn clone_all(source: &Path, worktree: &Path, files: &[Candidate]) -> Vec<(usize,
             .map(|_| {
                 scope.spawn(|| {
                     let mut done = Vec::new();
-                    while let Some(file) = files.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                    while let Some(file) = files.get(next.fetch_add(1, Ordering::Relaxed)).filter(|_| !stopped()) {
                         if let Some(stat) = clone_one(source, worktree, file, born, umask) {
                             done.push((file.entry, stat));
                         }
@@ -358,6 +386,15 @@ fn discard(req: &Request) {
     }
 }
 
+/// The same after a stop. `.git` goes first: a SIGKILL may follow shortly, and
+/// what it cuts off must not look like a checkout.
+fn abandon(req: &Request) -> i32 {
+    let _ = fs::remove_file(req.path.join(".git"));
+    let _ = fs::remove_dir_all(&req.path);
+    discard(req);
+    128 + 15
+}
+
 fn report(mode: &str, cloned: usize, files: usize) {
     println!("{}", serde_json::json!({"mode": mode, "cloned": cloned, "files": files}));
 }
@@ -383,6 +420,7 @@ pub fn run(args: &[OsString]) -> i32 {
         return code;
     }
 
+    catch_stops();
     let code = worktree_add(&req, true);
     if code != 0 {
         return code;
@@ -394,16 +432,25 @@ pub fn run(args: &[OsString]) -> i32 {
         }
         match &source {
             Some(source) => populate(source, &req.path).or_else(|error| {
+                if stopped() {
+                    return Err(error);
+                }
                 eprintln!("cloning failed, git checks out everything: {error}");
                 complete(&req.path).map(|()| (0, 0))
             }),
             None => complete(&req.path).map(|()| (0, 0)),
         }
     })();
+    if stopped() {
+        return abandon(&req);
+    }
     match filled {
         Ok((cloned, files)) => {
             // As `git worktree add`: a failing hook leaves the worktree and fails the command.
             let code = post_checkout(&req.path);
+            if stopped() {
+                return abandon(&req);
+            }
             if code == 0 {
                 report(if cloned > 0 { "clone" } else { "git" }, cloned, files);
             }
