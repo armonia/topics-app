@@ -114,12 +114,12 @@ describe('questionKey', () => {
   });
 
   test('multiple choice: Enter does nothing, Cmd+Enter sends what is marked', () => {
-    const multi = { multi: true, leaves: false, at: 1 };
-    expect(q(enter, multi)).toEqual({ do: 'swallow' });
-    expect(q(press('2'), multi)).toEqual({ do: 'pick', at: 1 });
-    expect(q(modEnter, multi)).toEqual({ do: 'swallow' });
-    expect(q(modEnter, { ...multi, canSend: true })).toEqual({ do: 'send' });
-    expect(q(press(' '), multi)).toEqual({ do: 'pass' });
+    const marking = { multi: true, leaves: false, at: 1 };
+    expect(q(enter, marking)).toEqual({ do: 'swallow' });
+    expect(q(press('2'), marking)).toEqual({ do: 'pick', at: 1 });
+    expect(q(modEnter, marking)).toEqual({ do: 'swallow' });
+    expect(q(modEnter, { ...marking, canSend: true })).toEqual({ do: 'send' });
+    expect(q(press(' '), marking)).toEqual({ do: 'pass' });
   });
 
   test('a form: Enter marks, Enter again on the marked one sends', () => {

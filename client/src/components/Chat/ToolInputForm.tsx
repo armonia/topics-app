@@ -5,7 +5,7 @@ import { useT } from '../../hooks/useT';
 import { isConsentClass } from '../../lib/answerKeys';
 import { ARIA_MOD_ENTER, MOD_ENTER } from '../../lib/shortcutLabel';
 import { ButtonKey } from '../../ui/primitives/Chip';
-import { OptionEnter, OptionNumber } from './AnswerHints';
+import { OptionEnter, OptionNumber, SendAnswer } from './AnswerHints';
 import { clearAskDraft, readAskDraft, writeAskDraft } from './askDraft';
 import { readRecommendation } from './questionAnswers';
 import { HelpCircle, Send, ChevronRight, ArrowRight } from 'lucide-react';
@@ -635,11 +635,7 @@ function ElicitationForm({ requestedSchema, message, toolCallId, submitting, err
         />
         {error && <div className="text-compact text-red-500">{error}</div>}
         <div className="flex justify-end">
-          <button type="submit" data-answer-send="" aria-keyshortcuts={ARIA_MOD_ENTER} disabled={submitting} className="flex items-center gap-1.5 px-3.5 py-1.5 text-prose font-medium rounded-md bg-primary text-white hover:bg-primary-hover disabled:bg-app-text-muted/30 disabled:cursor-not-allowed">
-            {submitting ? <Spinner size={11} box={13} tone="current" /> : <Send size={13} />}
-            {submitting ? tr('ask.sending') : tr('ask.send')}
-            <ButtonKey keys={MOD_ENTER} tone={!submitting ? 'fill' : 'plain'} />
-          </button>
+          <SendAnswer submitting={submitting} ready />
         </div>
       </form>
     );
@@ -710,11 +706,7 @@ function ElicitationForm({ requestedSchema, message, toolCallId, submitting, err
       ))}
       {error && <div className="text-compact text-red-500">{error}</div>}
       <div className="flex justify-end">
-        <button type="submit" data-answer-send="" aria-keyshortcuts={ARIA_MOD_ENTER} disabled={!allRequiredFilled || submitting} className="flex items-center gap-1.5 px-3.5 py-1.5 text-prose font-medium rounded-md bg-primary text-white hover:bg-primary-hover disabled:bg-app-text-muted/30 disabled:cursor-not-allowed">
-          {submitting ? <Spinner size={11} box={13} tone="current" /> : <Send size={13} />}
-          {submitting ? tr('ask.sending') : tr('ask.send')}
-          <ButtonKey keys={MOD_ENTER} tone={allRequiredFilled && !submitting ? 'fill' : 'plain'} />
-        </button>
+        <SendAnswer submitting={submitting} ready={allRequiredFilled} />
       </div>
     </form>
   );
@@ -799,11 +791,7 @@ function RawForm({
       />
       {error && <div className="text-compact text-red-500">{error}</div>}
       <div className="flex justify-end">
-        <button type="submit" data-answer-send="" aria-keyshortcuts={ARIA_MOD_ENTER} disabled={submitting || !text.trim()} className="flex items-center gap-1.5 px-3.5 py-1.5 text-prose font-medium rounded-md bg-primary text-white hover:bg-primary-hover disabled:bg-app-text-muted/30 disabled:cursor-not-allowed">
-          {submitting ? <Spinner size={11} box={13} tone="current" /> : <Send size={13} />}
-          {submitting ? tr('ask.sending') : tr('ask.send')}
-          <ButtonKey keys={MOD_ENTER} tone={!submitting && !!text.trim() ? 'fill' : 'plain'} />
-        </button>
+        <SendAnswer submitting={submitting} ready={!!text.trim()} />
       </div>
     </form>
   );
