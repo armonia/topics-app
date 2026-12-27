@@ -708,6 +708,8 @@ export default defineConfig({
         // The page a chat points at, from a phone: the phone is Safari.
         "**/phone-page.spec.ts",
         "**/chat-running-action-no-jump.spec.ts",
+        // Thirty commands at the bottom of a chat: every body that opens and closes by itself moved it (CHAT-SCROLL-02).
+        "**/chat-scroll-steady.spec.ts",
         // Three lines of a message between sessions are cut by height and must be three on the engine that ships: line boxes round differently there.
         "**/session-messages.spec.ts",
         // A clip in a chat on a phone: the row, the box and the attributes of the player where Safari reads them.
