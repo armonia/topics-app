@@ -235,7 +235,13 @@ async fn the_reconciler_reads_the_board_records_its_reason_and_writes_on_no_card
     assert!(matches!(&decision, Decision::Wait { reason, .. } if reason == "cannot read GitHub: GitHub did not answer"), "{decision:?}");
     assert_eq!(
         *asked.lock().unwrap(),
-        ["git remote get-url origin", "gh pr list --head topics/x --state all --json state,mergeable,mergeStateStatus,headRefOid --limit 10"]
+        [
+            "git remote get-url origin",
+            "gh pr list --head topics/x --state all --json state,mergeable,mergeStateStatus,headRefOid --limit 10",
+            // The requests no card carries, once per board.
+            "git remote get-url origin",
+            "gh pr list --state open --limit 100 --json number,title,url,headRefName,isDraft,mergeable,reviewDecision,autoMergeRequest,author,statusCheckRollup",
+        ]
     );
 }
 

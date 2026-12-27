@@ -2,7 +2,8 @@
 //! `shared/step-owners.ts`, KANBAN-RECON-03, 04): the reads every gate asks.
 //!
 //! The marks of the land are written by `server-tasks::step_log`, the choices by
-//! Bun: the same database serves both, so a choice made there binds this server too. A read error is an error, never "nothing chosen":
+//! `server-tasks` (`side/cards/step_owners.rs`), or by Bun on the same database.
+//! A read error is an error, never "nothing chosen":
 //! nothing automatic runs on a card whose owners could not be read.
 
 use std::collections::{HashMap, HashSet};

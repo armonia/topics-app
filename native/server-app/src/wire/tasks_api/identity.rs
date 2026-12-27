@@ -11,7 +11,7 @@ use super::{arg, Env};
 
 mod delegated;
 mod grants;
-mod signer;
+pub(super) mod signer;
 pub(crate) use signer::request_author;
 pub(in crate::wire::tasks_api) mod store;
 

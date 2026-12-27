@@ -15,6 +15,7 @@ pub mod outcome_registry;
 pub mod outcome_wake;
 pub mod pull_request;
 pub mod spend_cap;
+pub mod step_owners;
 pub mod stuck;
 pub mod task_id_prefix;
 pub mod text;

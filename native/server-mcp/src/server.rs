@@ -224,6 +224,8 @@ impl Bridge {
             "update_task" => self.update_task(args, None).await,
             "comment_task" => self.comment_task(args).await,
             "review_task" => self.review_task(args).await,
+            "big_card" => self.big_card(args).await,
+            "hand_card_to_person" => self.hand_card_to_person(args).await,
             "label_task" => self.label_task(args).await,
             "send_mail" => self.send_mail(args, progress).await,
             "google_call" => self.google_call(args, progress).await,

@@ -1258,6 +1258,10 @@ pub(crate) fn tasks_router(call: &mut Call) -> Routed {
     if path == "/api/all-boards/publish-status" && m == "GET" {
         return publish_status(call);
     }
+    // Ready pull requests no card carries, on the boards whose reconciler is not off.
+    if path == "/api/all-boards/to-merge" && m == "GET" {
+        return ok(json!({ "items": call.ports.reconciler_pulls()? }));
+    }
     if let Some(p) = match_route(path, "/api/boards/:projectId/publish")?.filter(|_| m == "POST") {
         return publish(call, param(&p, "projectId"));
     }
@@ -1344,6 +1348,16 @@ pub(crate) fn tasks_router(call: &mut Call) -> Routed {
         return patch_global_orchestrator_task(call, task_id, &project_id, &session, &key, body, path, origin);
     }
 
+    // The Plan's big cards, on the session's own board.
+    if let Some(p) = match_route(path, "/api/sessions/:sessionKey/big-cards")? {
+        let session = match proven_session(call, &crate::call::decode_component(param(&p, "sessionKey"))?)? {
+            Ok(session) => session,
+            Err(refusal) => return Ok(Some(refusal)),
+        };
+        let body = if m == "PUT" { call.body() } else { Value::Null };
+        let title = json!(call.req.param("title"));
+        return forwarded(call.ports.session_big_cards(json!(session.project_id), json!(m), title, body)?);
+    }
     // The agent surface: project and author come from the session key.
     if let Some(p) = match_route(path, "/api/sessions/:sessionKey/tasks")? {
         let key = crate::call::decode_component(param(&p, "sessionKey"))?;
@@ -1408,6 +1422,13 @@ pub(crate) fn tasks_router(call: &mut Call) -> Routed {
     if let Some(p) = match_route(path, "/api/sessions/:sessionKey/tasks/:taskId/defer")?.filter(|_| m == "POST") {
         let key = crate::call::decode_component(param(&p, "sessionKey"))?;
         return defer(call, &key, param(&p, "taskId"));
+    }
+    // "I'll do this one", typed by a person in the chat.
+    if let Some(p) = match_route(path, "/api/sessions/:sessionKey/tasks/:taskId/person")?.filter(|_| m == "POST") {
+        return match proven_session(call, &crate::call::decode_component(param(&p, "sessionKey"))?)? {
+            Ok(session) => crate::owners::hand_card_to_person(call, &session.project_id, param(&p, "taskId")),
+            Err(refusal) => Ok(Some(refusal)),
+        };
     }
     if let Some(p) = match_route(path, "/api/sessions/:sessionKey/tasks/:taskId")? {
         let key = crate::call::decode_component(param(&p, "sessionKey"))?;
