@@ -15,7 +15,8 @@ use super::text::*;
 
 const PLAN_SCHEMA: &str = concat!(
     include_str!("../../../../server/db/migrations/20261107200000-plan-hierarchy.sql"),
-    include_str!("../../../../server/db/migrations/20261224151301-plan-big-cards.sql")
+    include_str!("../../../../server/db/migrations/20261224151301-plan-big-cards.sql"),
+    include_str!("../../../../server/db/migrations/20261227010000-plan-version-state.sql")
 );
 
 #[test]
@@ -232,4 +233,20 @@ fn the_pace_gives_a_date_only_when_there_is_one() {
     assert_eq!(blocks_at_90(&[0, 1], 1), Some(4), "one half each time: 1 - 0.5^4 is the first past 90%");
     assert_eq!(blocks_at_90(&[3], 0), Some(0));
     assert_eq!(eta_90_of(&[], 3, 0), None);
+}
+
+#[test]
+fn a_version_of_cards_with_no_area_takes_a_date_and_closes_like_the_others() {
+    let db = big_card_board();
+    let save = |body: Value| save_big_card(&db, &Plain, "p", &body);
+    let count = |table: &str| db.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get::<_, i64>(0)).unwrap();
+    save(json!({ "title": "Loose", "branches": [{ "area": null, "cards": ["d1", "q"] }] })).unwrap();
+    let shown = save(json!({ "title": "loose", "targetDate": "2026-07-01", "closed": true })).unwrap();
+    assert_eq!((shown["targetDate"].as_str(), shown["closed"].as_bool()), (Some("2026-07-01"), Some(true)), "{shown}");
+    // They follow a new name, and go with the card when it is dropped.
+    let shown = save(json!({ "title": "Loose", "newTitle": "Free", "closed": false })).unwrap();
+    assert_eq!((shown["targetDate"].as_str(), shown.get("closed")), (Some("2026-07-01"), None), "{shown}");
+    assert!(matches!(save(json!({ "title": "Free", "targetDate": "soon" })), Err(PlanError::Invalid(_))));
+    save(json!({ "title": "Free", "closed": true, "branches": [{ "area": null, "remove": true }] })).unwrap();
+    assert_eq!((count("plan_closed_versions"), count("plan_version_dates")), (0, 0));
 }

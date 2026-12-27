@@ -50,6 +50,7 @@ import { readBoardSettingsRow } from "./board-settings-row";
 import { withCardAttention } from "../attention/card-sync";
 import { withCommentSenders } from "../lib/message-route";
 import { CHECKS_RUNNING_SQL } from "../lib/task-timer-reads";
+import { leaveVersions } from "./plan-leave";
 
 export type Actor = "human" | "agent";
 
@@ -651,6 +652,7 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
       // Re-append the root at the end of the target board; children keep their
       // relative order (kanban_order is just a per-board sort key).
       db.prepare("UPDATE tasks SET kanban_order = ? WHERE id = ?").run((maxRow?.m ?? 0) + 1, taskId);
+      leaveVersions(db, taskId);
       return rowToTask(getTaskRow(taskId));
     },
 

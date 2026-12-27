@@ -33,15 +33,6 @@ CREATE TABLE IF NOT EXISTS triage_decisions (
 CREATE INDEX IF NOT EXISTS idx_triage_decisions_board ON triage_decisions(project_id, state);
 CREATE INDEX IF NOT EXISTS idx_triage_decisions_task ON triage_decisions(task_id);
 
--- A closed version. Its milestones say `done` too; a version made only of cards
--- with no area has no milestone to say it on.
-CREATE TABLE IF NOT EXISTS plan_closed_versions (
-  project_id TEXT NOT NULL,
-  title_key TEXT NOT NULL,
-  closed_at TEXT NOT NULL,
-  PRIMARY KEY (project_id, title_key)
-);
-
 -- The modes of each choice, as JSON, beside the other rules of the workflow.
 ALTER TABLE board_workflow_rules ADD COLUMN triage TEXT;
 

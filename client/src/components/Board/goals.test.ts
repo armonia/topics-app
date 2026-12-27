@@ -164,4 +164,33 @@ describe('versions', () => {
     expect(versionByTask(goals).get('quiet')).toBe('Ship it');
     expect(versionByTask(goals).get('other')).toBe('Old one');
   });
+
+  test('a review that waits for another card stays inside, and so does a queued or parked one, all marked', () => {
+    for (const extra of [
+      { status: 'review', waitOnPerson: { reason: 'review' }, waitsOn: { kind: 'cards', cards: [] } },
+      { status: 'todo', waitsOn: { kind: 'cards', cards: [] } },
+      { status: 'backlog', waitsOn: { kind: 'cards', cards: [] } },
+      { status: 'backlog', waitsOn: { kind: 'time' } },
+    ] as Partial<BoardTask>[]) {
+      const goals = goalsFromPlan(tree, held(extra));
+      expect(gatheredIds(goals, held(extra)).has('asks')).toBe(true);
+      expect(goals[0]!.waiting).toEqual([]);
+      expect(goals[0]!.technical.map((t) => t.id)).toEqual(['asks']);
+    }
+  });
+
+  test('a version made only of cards with no area carries its date and its end', () => {
+    const free = { areaId: null, cards: [{ id: 'free', text: 'free', status: 'todo' }] };
+    const bigCards = new Map([['p', [
+      { title: 'Dated', targetDate: '2026-07-01', branches: [free] },
+      { title: 'Shut', closed: true, branches: [{ ...free, cards: [{ id: 'gone', text: 'gone', status: 'todo' }] }] },
+      // One with milestones: they say it, not the leftover row.
+      { title: 'Ship it', closed: true, branches: [] },
+    ]]]);
+    const goals = goalsFromPlan(tree, tasks, bigCards);
+    expect(goals.find((g) => g.title === 'Dated')!.targetDate).toBe('2026-07-01');
+    expect(goals.find((g) => g.title === 'Shut')!.closed).toBe(true);
+    expect(goals.find((g) => g.title === 'Ship it')!.closed).toBe(false);
+    expect(gatheredIds(goals, tasks).has('gone')).toBe(false);
+  });
 });

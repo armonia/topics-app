@@ -294,3 +294,46 @@ fn an_unchanged_card_is_not_read_again_and_a_changed_one_is() {
     sql(&db, "UPDATE tasks SET description = 'more' WHERE id = 'new'");
     assert!(!svc.triage_request("p", &ids, false).unwrap().is_empty());
 }
+
+#[test]
+fn a_version_a_person_reopens_is_open_again_for_the_triage() {
+    let db = with_version();
+    sql(&db, "UPDATE tasks SET status = 'done', completed_at = '2026-12-23T09:00:00.000Z' WHERE id = 'seed'");
+    let ports = FakePorts::at(T0);
+    let svc = TaskService::new(&db, &ports);
+    let published = HashSet::from(["seed".to_string()]);
+    let close = of(&svc.triage_versions("p", &published).unwrap(), "close_version").id.clone();
+    svc.triage_accept("p", &close, None, "user", &published).unwrap();
+    assert!(svc.triage_finished_cards("p").unwrap().is_empty());
+    // What the panel writes to reopen it: the status of its milestones, nothing else.
+    sql(&db, "UPDATE plan_milestones SET status = 'open' WHERE id = 'm'");
+    assert_eq!(svc.triage_finished_cards("p").unwrap(), ["seed"]);
+}
+
+#[test]
+fn a_date_of_a_version_with_no_area_is_read_and_moved_too() {
+    let db = board();
+    for n in 0..6 {
+        let id = format!("d{n}");
+        add(&db, &id, "done");
+        sql(&db, &format!(
+            "UPDATE tasks SET completed_at = '2026-12-23T0{n}:00:00.000Z' WHERE id = '{id}';
+             INSERT INTO plan_loose_cards (task_id, project_id, title, created_at) VALUES ('{id}', 'p', 'Free', '{T0}')"
+        ));
+    }
+    for n in 0..30 {
+        let id = format!("o{n}");
+        add(&db, &id, "todo");
+        sql(&db, &format!("INSERT INTO plan_loose_cards (task_id, project_id, title, created_at) VALUES ('{id}', 'p', 'Free', '{T0}')"));
+    }
+    sql(&db, "INSERT INTO plan_version_dates (project_id, title_key, target_date) VALUES ('p', 'free', '2026-12-23')");
+    let ports = FakePorts::at(T0);
+    let svc = TaskService::new(&db, &ports);
+    let made = svc.triage_versions("p", &HashSet::new()).unwrap();
+    let moved = of(&made, "move_date").id.clone();
+    svc.triage_accept("p", &moved, None, "user", &HashSet::new()).unwrap();
+    let date = |db: &Connection| -> String { db.query_row("SELECT target_date FROM plan_version_dates", [], |r| r.get(0)).unwrap() };
+    assert!(date(&db).as_str() > "2026-12-23");
+    svc.triage_undo("p", &moved, "user").unwrap();
+    assert_eq!(date(&db), "2026-12-23");
+}
