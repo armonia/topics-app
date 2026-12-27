@@ -23,7 +23,9 @@ use topics_server_prompt::{adapt_envelope, AdaptOptions, CeilingOutcome, Context
 use topics_server_providers::registry::resolve::{resolve_topic_provider, RegistryLookup, ResolveError as RouteError, TopicChoice};
 use topics_server_providers::registry::snapshot::SnapshotManager;
 use topics_server_providers::{Capability, ChatMessage, CompletionOptions, ContextStrategy, Provider};
-use topics_server_shared::server::{quiet_mode, resend_count};
+use topics_server_metering::machine::session_token::{claimed_session_key, session_proof, SessionProof, SESSION_KEY_HEADER, SESSION_TOKEN_HEADER};
+use topics_server_shared::server::{message_route, quiet_mode, resend_count};
+use topics_server_system_around::security::identities;
 use topics_server_system_around::security::ports::Orgs;
 
 use super::{around, background};
@@ -49,6 +51,13 @@ pub(super) fn info(provider: &Arc<dyn Provider>) -> ProviderInfo {
 /// `isPassthroughProvider`: the SDK adapters, which run no tools of their own.
 pub(super) fn passthrough(provider: &str) -> bool {
     matches!(provider, "claude" | "openai")
+}
+
+/// `provenSessionKey`: the session whose token the request carries.
+pub(crate) fn proven_session(header: impl Fn(&str) -> Option<String>) -> Option<String> {
+    let key = claimed_session_key(header(SESSION_KEY_HEADER).as_deref())?;
+    let proof = session_proof(header(SESSION_TOKEN_HEADER).as_deref(), &topics_server_core::dirs::topics_home(), &key);
+    matches!(proof, Ok(SessionProof::Valid)).then_some(key)
 }
 
 struct ActingPerson(Option<String>);
@@ -79,13 +88,27 @@ impl IntakePort for Ports {
         self.host().agent_auth_ok(|name| self.header(name))
     }
 
+    fn proven_session_key(&self) -> Option<String> {
+        proven_session(|name| self.header(name))
+    }
+
+    fn sender_of_request(&self, to_session: &str, declared: Option<&Value>, sent_by_agent: bool, channel: Option<&Value>) -> Value {
+        let proven = self.proven_session_key();
+        let channel = channel.and_then(identities::parse_sender).map(|s| {
+            message_route::channel_party(&s.channel, &identities::normalize_external_id(&s.channel, &s.id), &s.name)
+        });
+        let asked = message_route::Asked { declared, proven: proven.as_deref(), sent_by_agent, channel };
+        let turn_of = |key: &str| self.prompt.streams().is_streaming(key).map(|s| s.message_id.clone());
+        self.db("who sent the message", |db| message_route::sender_of_request(db, &turn_of, asked, to_session)).unwrap_or_else(|| json!({}))
+    }
+
     fn request_identity(&self) -> Value {
         // The access gate already judged the request: nothing narrows it here.
         Value::Null
     }
 
     fn parse_sender(&self, raw: &Value) -> Option<Value> {
-        topics_server_system_around::security::identities::parse_sender(raw).map(|_| raw.clone())
+        identities::parse_sender(raw).map(|_| raw.clone())
     }
 
     /// `senderAllowed`: only the owner declares who a channel message is from.
@@ -95,11 +118,11 @@ impl IntakePort for Ports {
 
     /// `authorForSender`: the channel's person, created on the first message.
     fn author_for_sender(&self, sender: &Value) -> Result<Value, String> {
-        let sender = topics_server_system_around::security::identities::parse_sender(sender).ok_or("not a sender")?;
+        let sender = identities::parse_sender(sender).ok_or("not a sender")?;
         let device = self.device.as_deref();
         let person = self.db("acting person", |db| Ok(topics_server_shared::server::orgs::acting_person_id(db, device))).flatten();
         self.db("channel sender", |db| {
-            Ok(topics_server_system_around::security::identities::author_for_sender(db, &ActingPerson(person), &sender, now_ms()).map_err(|e| e.to_string()))
+            Ok(identities::author_for_sender(db, &ActingPerson(person), &sender, now_ms()).map_err(|e| e.to_string()))
         })
         .ok_or("the sender was not resolved")?
     }
@@ -448,17 +471,17 @@ impl IntakePort for Ports {
         around::gate_allows(self, origin, project_id)
     }
 
-    fn hold_until_resumed(&self, project_id: &str, hold_key: &str, session_key: &str, payload: String) {
-        around::hold(&self.app, project_id, hold_key, session_key, payload);
+    fn hold_until_resumed(&self, project_id: &str, hold_key: &str, session_key: &str, payload: String, sender: &Value) {
+        around::hold(&self.app, project_id, hold_key, session_key, payload, sender);
     }
 
     fn machine_has_room(&self, session_key: &str) -> bool {
         crate::wire::turn_ceiling::has_place(&self.app, session_key)
     }
 
-    fn hold_at_ceiling(&self, session_key: &str, key: &str, payload: String) -> bool {
+    fn hold_at_ceiling(&self, session_key: &str, key: &str, payload: String, sender: &Value) -> bool {
         crate::wire::turn_ceiling::door(&self.app)
-            .is_some_and(|door| door.hold(session_key, key, payload, crate::wire::turn_ceiling::held_sender(&self.app)))
+            .is_some_and(|door| door.hold(session_key, key, payload, Some(sender.clone()), crate::wire::turn_ceiling::held_sender(&self.app)))
     }
 
     fn gated_turn_opens(&self, session_key: &str) {
@@ -545,7 +568,7 @@ impl IntakePort for Ports {
     }
 
     fn steered_mark(&self, meta: &Value) -> Value {
-        chat_turn_origin::steered_mark(meta["into"].as_str(), meta.get("replay"))
+        chat_turn_origin::steered_mark(meta["into"].as_str(), meta.get("replay"), meta.get("route"))
     }
 
     fn attended_by_steer(&self, _key: &str, _meta: &Value) {

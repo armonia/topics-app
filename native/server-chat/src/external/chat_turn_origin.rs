@@ -67,8 +67,9 @@ pub fn attended_by_steer(top: Option<&mut Value>, into: Option<&str>, replay: Op
     }
 }
 
-/// The mark of a steered row: the turn it joined and whether an agent wrote it.
-pub fn steered_mark(into: Option<&str>, replay: Option<&Value>) -> Value {
+/// The mark of a steered row: the turn it joined, whether an agent wrote it, who
+/// wrote it and to whom.
+pub fn steered_mark(into: Option<&str>, replay: Option<&Value>, route: Option<&Value>) -> Value {
     let mut mark = Map::new();
     mark.insert("kind".into(), "steered".into());
     if let Some(into) = into.filter(|i| !i.is_empty()) {
@@ -76,6 +77,9 @@ pub fn steered_mark(into: Option<&str>, replay: Option<&Value>) -> Value {
     }
     if replay.and_then(|r| r.get("fromAgent")) == Some(&Value::Bool(true)) {
         mark.insert("byAgent".into(), true.into());
+    }
+    if let Some(route) = route.filter(|r| r.is_object()) {
+        mark.insert("route".into(), route.clone());
     }
     mark.into()
 }

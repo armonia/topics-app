@@ -273,6 +273,10 @@ pub struct TaskComment {
     pub actor_person_name: Patch<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub actor_device_name: Patch<String>,
+    /// Resolved at read time from `author` (`agent:<topicId>`), never stored: the
+    /// session that wrote, with the name it has today (CHAT-AGENTMSG-02).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sender: Option<Value>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

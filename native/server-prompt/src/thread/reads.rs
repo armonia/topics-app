@@ -182,6 +182,8 @@ impl Thread<'_> {
         };
         if full {
             self.ports.restore_from_store(self.db, message_id, &mut parsed);
+        } else {
+            self.ports.restore_session_answers(self.db, message_id, &mut parsed);
         }
         for block in parsed.as_array_mut().into_iter().flatten() {
             if block["kind"] == "tool" && truthy(block.get("toolCall")) {
