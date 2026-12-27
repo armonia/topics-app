@@ -806,6 +806,8 @@ export default defineConfig({
         "**/topic-browser-window-keyboard.spec.ts",
         // The menus, pickers and sheets opened with that keyboard up stay on their buttons.
         "**/ipad-keyboard-popovers.spec.ts",
+        // The room the keyboard takes, at three widths: iOS is where it hid the field. It runs in `chromium` too.
+        "**/on-screen-keyboard.spec.ts",
         // Pane tabs adapt to the width of their split cell, measured on the shipped engine.
         "**/tab-bar-density.spec.ts",
         "**/sender-sees-question.spec.ts",

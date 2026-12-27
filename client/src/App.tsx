@@ -833,7 +833,7 @@ function App() {
         <div
           data-sidebar-scrim
           data-open={!sidebarCollapsed}
-          className="fixed inset-0 bg-black/50 z-40 sidebar-scrim"
+          className="fixed inset-x-0 top-(--visible-top) bottom-(--visible-bottom) bg-black/50 z-40 sidebar-scrim"
           onClick={() => setSidebarCollapsed(true)}
           aria-hidden="true"
         />
