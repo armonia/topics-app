@@ -1317,7 +1317,8 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
   };
 
   // On the title's bar (`PaneCommands`): the branch with its commands, and which file the diff shows.
-  const commands = <>
+  const commands = (
+    <div data-testid="git-bar-commands" className="flex items-center gap-1">
             <button
               ref={branchBtnRef}
               onClick={() => setShowBranches(!showBranches)}
@@ -1360,7 +1361,8 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
                 <RefreshCw size={12} />
               </button>
             </div>
-  </>;
+    </div>
+  );
   const shownDiff = selectedFile && (
             <div data-testid="diff-header" className="flex min-w-0 items-center gap-2">
               {/* Il file, col nome vecchio quando è un rename: senza, un file
