@@ -26,6 +26,8 @@ import { type LayoutNode, type SplitChild, type SplitDir, isLeaf } from '../../s
 import { gapHasDivider } from './splitDivider';
 import { dividerKeyAction } from './splitKeyboard';
 import { assignSplitKeys, EMPTY_SPLIT_KEYS, type SplitKeyState } from './splitKeys';
+import { edgeGrip } from '../../lib/edgeGrip';
+import { EdgeGripMark } from './EdgeGripMark';
 
 const NO_CHILDREN: readonly SplitChild[] = [];
 
@@ -221,8 +223,7 @@ function Divider({ dir, gutter, onResize, onEqualize, share }: DividerProps): Re
   // Teardown for the in-flight drag so an unmount-mid-drag finishes it cleanly.
   const cleanupRef = useRef<(() => void) | null>(null);
 
-  const onMouseDown = useCallback((e: React.MouseEvent<HTMLDivElement>): void => {
-    e.preventDefault();
+  const startDrag = useCallback((e: React.PointerEvent<HTMLElement>): void => {
     e.stopPropagation();
     const dividerEl = e.currentTarget;
     const container = dividerEl.parentElement;
@@ -261,7 +262,8 @@ function Divider({ dir, gutter, onResize, onEqualize, share }: DividerProps): Re
     };
 
     let latestDelta = 0;
-    const onMove = (ev: MouseEvent): void => {
+    const onMove = (ev: PointerEvent): void => {
+      if (!ev.isPrimary) return; // a second finger
       // Lost-mouseup recovery: released over another app / native view.
       if ((ev.buttons & 1) === 0) { finish(); return; }
       const cur = horizontal ? ev.clientX : ev.clientY;
@@ -283,8 +285,9 @@ function Divider({ dir, gutter, onResize, onEqualize, share }: DividerProps): Re
       finished = true;
       cleanupRef.current = null;
       setActive(false);
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', finish);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', finish);
+      window.removeEventListener('pointercancel', finish);
       prevEl.style.transition = prevTransPrev;
       nextEl.style.transition = prevTransNext;
       if (overlay) {
@@ -297,8 +300,9 @@ function Divider({ dir, gutter, onResize, onEqualize, share }: DividerProps): Re
       if (latestDelta !== 0) onResize?.(latestDelta, bandPx);
     }
     cleanupRef.current = finish;
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', finish);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', finish);
+    window.addEventListener('pointercancel', finish);
   }, [horizontal, onResize]);
 
   // The same commit a drag makes, a step at a time (SPLIT-04): the band is the
@@ -357,7 +361,8 @@ function Divider({ dir, gutter, onResize, onEqualize, share }: DividerProps): Re
       onKeyDown={canDrag ? onKeyDown : undefined}
       onFocus={canDrag ? (e) => setKeyFocus(e.currentTarget.matches(':focus-visible')) : undefined}
       onBlur={canDrag ? () => setKeyFocus(false) : undefined}
-      onMouseDown={canDrag ? onMouseDown : undefined}
+      {...edgeGrip(horizontal ? 'x' : 'y', canDrag ? startDrag : undefined)}
+      onMouseDown={canDrag ? (e) => { e.preventDefault(); e.stopPropagation(); } : undefined}
       onDoubleClick={onEqualize ? (e) => { e.preventDefault(); e.stopPropagation(); onEqualize(); } : undefined}
       style={{
         flex: `0 0 ${gutter}px`,
@@ -365,6 +370,8 @@ function Divider({ dir, gutter, onResize, onEqualize, share }: DividerProps): Re
         touchAction: 'none',
         ...(inert ? { pointerEvents: 'none' as const } : null),
       }}
-    />
+    >
+      {canDrag && <EdgeGripMark axis={horizontal ? 'x' : 'y'} />}
+    </div>
   );
 }

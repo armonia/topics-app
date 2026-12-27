@@ -27,6 +27,7 @@ import { useStorageSync } from './useStorageSync';
 import { loadSettings, saveSettings, SETTINGS_CHANGED_EVENT } from '../lib/settings';
 import { generateUUID } from '../utils/uuid';
 import { DRAG_SLOP_PX } from './useGridResize';
+import { clampSidebarWidth, columnDragAt, type ColumnDrag } from '../lib/columnDrag';
 import { isDesktop } from '../lib/shell';
 import { showTrafficLights } from '../lib/shell/window';
 import { usePaneStore } from '../state/pane/store';
@@ -44,17 +45,6 @@ import { isWindowSpace } from '../lib/windowTabs';
  * non una colonna che si stringe).
  */
 const MOBILE_DRAWER_KEY = 'topics-mobile-drawer-collapsed';
-
-/**
- * How narrow and how wide the column drags. The narrow end is the width at
- * which its header still holds the window commands and its four tab buttons,
- * 34px each since 25/11, on the widest set of commands (Windows, 74px) with
- * 6px to spare. At the old 180 the bell ran under Search on a Mac, which is
- * the defect that once sent the bell's clicks to Search (sidebar-header-fit).
- */
-const SIDEBAR_MIN_W = 248;
-const SIDEBAR_MAX_W = 400;
-const clampSidebarWidth = (width: number): number => Math.max(SIDEBAR_MIN_W, Math.min(SIDEBAR_MAX_W, width));
 
 function readMobileDrawerCollapsed(): boolean | null {
   try {
@@ -100,7 +90,7 @@ export interface UseSidebarAndLayoutReturn {
   };
   handlers: {
     toggleSidebar: () => void;
-    handleSidebarResizeStart: (e: React.MouseEvent) => void;
+    handleSidebarResizeStart: (e: React.PointerEvent<HTMLElement>) => void;
     handleSidebarDoubleClick: () => void;
     setSidebarCollapsed: Dispatch<SetStateAction<boolean>>;
     setAppSettings: Dispatch<SetStateAction<AppSettings>>;
@@ -309,9 +299,9 @@ export function useSidebarAndLayout(args: UseSidebarAndLayoutArgs): UseSidebarAn
     if (!sidebarCollapsed && !isDetached && target > 0 && target !== sidebarWidth) setSidebarWidth(target);
   }
 
-  const sidebarResizing = useRef(false);
-  const sidebarStartX = useRef(0);
-  const sidebarStartWidth = useRef(0);
+  // The drag in flight. `x`: the last place the pointer was, because a cancelled
+  // one has no place of its own. `pad`: the content's own left edge at the start.
+  const sidebarDrag = useRef<(ColumnDrag & { startX: number; x: number; strip: HTMLElement; pad: number }) | null>(null);
   const sidebarRef = useRef<HTMLDivElement>(null);
   // Full-viewport drag chrome, raised lazily on the first move beyond slop —
   // same protocol as useGridResize (keeps the pointer out of iframes, lets
@@ -323,11 +313,16 @@ export function useSidebarAndLayout(args: UseSidebarAndLayoutArgs): UseSidebarAn
   // soglia letta a dito già staccato. Qui restava solo il pezzo di stato che
   // quel gesto muove — `setSidebarCollapsed`, che infatti è già esposto.
   // Sidebar resize handlers — bypass React during drag for fluid resizing
-  const handleSidebarResizeStart = useCallback((e: React.MouseEvent) => {
-    e.preventDefault();
-    sidebarResizing.current = true;
-    sidebarStartX.current = e.clientX;
-    sidebarStartWidth.current = sidebarCollapsed ? 0 : sidebarWidth;
+  const handleSidebarResizeStart = useCallback((e: React.PointerEvent<HTMLElement>) => {
+    sidebarDrag.current = {
+      from: sidebarCollapsed ? 0 : sidebarWidth,
+      open: sidebarExpandedWidth.current || sidebarWidth,
+      finger: e.pointerType !== 'mouse',
+      startX: e.clientX,
+      x: e.clientX,
+      strip: e.currentTarget,
+      pad: parseFloat(document.getElementById('main-content')?.style.paddingLeft ?? '') || 0,
+    };
     document.body.style.cursor = 'col-resize';
     document.body.style.userSelect = 'none';
     if (sidebarRef.current) {
@@ -362,12 +357,14 @@ export function useSidebarAndLayout(args: UseSidebarAndLayoutArgs): UseSidebarAn
         sidebarDragOverlay.current = null;
       }
     };
-    const onMove = (e: MouseEvent) => {
-      if (!sidebarResizing.current) return;
+    const onMove = (e: PointerEvent) => {
+      const drag = sidebarDrag.current;
+      if (!drag || !e.isPrimary) return;
       // Lost-mouseup recovery: button no longer down — end the drag instead
       // of leaving the overlay armed and the resize tracking the pointer.
-      if ((e.buttons & 1) === 0) { onUp(e); return; }
-      const delta = e.clientX - sidebarStartX.current;
+      if ((e.buttons & 1) === 0) { onUp(); return; }
+      drag.x = e.clientX;
+      const delta = e.clientX - drag.startX;
       // Sub-slop jitter is still a click in progress — raising the overlay
       // here would retarget the mouseup and kill double-click → collapse.
       if (!sidebarDragOverlay.current && Math.abs(delta) <= DRAG_SLOP_PX) return;
@@ -378,26 +375,47 @@ export function useSidebarAndLayout(args: UseSidebarAndLayoutArgs): UseSidebarAn
         sidebarDragOverlay.current = ov;
         // pane-resize-start already fired on mousedown (native views hidden).
       }
-      const newWidth = clampSidebarWidth(sidebarStartWidth.current + delta);
-      if (sidebarRef.current) {
-        sidebarRef.current.style.width = `${newWidth}px`;
-        sidebarRef.current.style.opacity = '';
+      const { width, shift } = columnDragAt(drag, delta);
+      const column = sidebarRef.current;
+      if (column) {
+        column.style.width = `${width}px`;
+        column.style.opacity = '';
       }
+      if (!drag.finger) return;
+      // Under a finger everything the edge separates goes with it: the column
+      // that slides away, the handle, and the content beside it.
+      const moved = width + shift - drag.from;
+      if (column) column.style.transform = `translateX(${shift}px)`;
+      drag.strip.style.transform = `translateX(${moved}px)`;
+      drag.strip.toggleAttribute('data-held', true);
+      const content = document.getElementById('main-content');
+      if (content) content.style.paddingLeft = `${drag.pad + moved}px`;
     };
-    const onUp = (e: MouseEvent) => {
-      if (!sidebarResizing.current) return;
-      sidebarResizing.current = false;
+    const onUp = () => {
+      const drag = sidebarDrag.current;
+      if (!drag) return;
+      sidebarDrag.current = null;
       document.body.style.cursor = '';
       document.body.style.userSelect = '';
       dropChrome();
       // Balance the mousedown's pane-resize-start (native views restore).
       window.dispatchEvent(new Event('topics:pane-resize-end'));
-      if (sidebarRef.current) {
-        sidebarRef.current.style.transition = '';
+      const column = sidebarRef.current;
+      if (column) column.style.transition = '';
+      const { width: finalWidth, closes: collapsed } = columnDragAt(drag, drag.x - drag.startX);
+      if (drag.finger) {
+        // React writes a style only when its own value changes, and the finger
+        // wrote these by hand. The content is left where it is when the column
+        // opens or closes: the slide starts from there (`useSidebarFlipPush`).
+        if (column) {
+          column.style.width = `${finalWidth}px`;
+          column.style.transform = collapsed ? 'translateX(-100%)' : 'translateX(0)';
+        }
+        drag.strip.style.transform = '';
+        drag.strip.removeAttribute('data-held');
+        const content = document.getElementById('main-content');
+        if (content && collapsed === (drag.from === 0)) content.style.paddingLeft = `${drag.pad + (collapsed ? 0 : finalWidth - drag.from)}px`;
       }
-      const delta = e.clientX - sidebarStartX.current;
-      const finalWidth = clampSidebarWidth(sidebarStartWidth.current + delta);
-      const collapsed = finalWidth <= SIDEBAR_MIN_W && delta < -20;
       // Closing does NOT erase the width chosen by hand: `finalWidth` is the
       // minimum because that is where the drag stops, not because anyone wants
       // a narrow column. The open width stays as it was and is persisted on
@@ -417,13 +435,15 @@ export function useSidebarAndLayout(args: UseSidebarAndLayoutArgs): UseSidebarAn
         setAppSettings(newSettings);
       }
     };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
     return () => {
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
       // Unmount mid-drag: balance the pane-resize-start already dispatched.
-      sidebarResizing.current = false;
+      sidebarDrag.current = null;
       dropChrome();
     };
   }, [isDetached]);

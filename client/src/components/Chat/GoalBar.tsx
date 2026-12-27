@@ -201,7 +201,10 @@ export function GoalBar({ goal, fallback, onClose, onEdit, onStopLoop, onPromote
   return (
     <div
       data-testid="goal-bar"
-      className={CHAT_STRIP_NEUTRAL}
+      // Its own width decides what fits on the row, not the window's: a chat beside
+      // an open panel is as narrow as a phone on a tablet, and there the words, the
+      // count and the commands were drawn over one another (27/12).
+      className={`${CHAT_STRIP_NEUTRAL} @container`}
     >
       {/* Opened ABOVE the line that was clicked, in the bar's flow
           (`DockedStripPanel`): the bar is docked to the bottom, so a line that
@@ -255,14 +258,14 @@ export function GoalBar({ goal, fallback, onClose, onEdit, onStopLoop, onPromote
           // slow, small and gone on touch (23/09). Open, the panel above shows
           // it whole.
           onClick={(e) => { disclose(e.currentTarget); setExpanded(!expanded); }}
-          className="flex min-w-0 flex-1 items-center gap-2 text-left"
+          className="tap-expand-y flex min-w-0 flex-1 items-center gap-2 text-left"
           aria-expanded={expanded}
           data-testid="goal-bar-toggle"
         >
-          {/* On a phone the bar always opens: its commands live in there. */}
+          {/* Under a finger the bar always opens: its commands live in there. */}
           <ChevronRight
             size={13}
-            className={`flex-shrink-0 text-app-text-muted transition-transform ${expanded ? '-rotate-90' : ''} ${rows.length > 0 || truncated ? '' : 'md:hidden'}`}
+            className={`flex-shrink-0 text-app-text-muted transition-transform ${expanded ? '-rotate-90' : ''} ${rows.length > 0 || truncated ? '' : 'md:not-pointer-coarse:hidden'}`}
           />
           <Target size={13} className="flex-shrink-0 text-app-text-secondary" />
           <span
@@ -281,8 +284,8 @@ export function GoalBar({ goal, fallback, onClose, onEdit, onStopLoop, onPromote
               data-testid="goal-by-agent"
               className="flex-shrink-0 rounded border border-app-border px-1 py-px text-mini uppercase tracking-wide text-app-text-muted"
             >
-              <Bot size={11} aria-hidden="true" className="sm:hidden" />
-              <span className="max-sm:sr-only">{tr('goal.byAgent')}</span>
+              <Bot size={11} aria-hidden="true" className="@md:hidden" />
+              <span className="@max-md:sr-only">{tr('goal.byAgent')}</span>
             </span>
           )}
           {rows.length > 0 && (
@@ -306,18 +309,18 @@ export function GoalBar({ goal, fallback, onClose, onEdit, onStopLoop, onPromote
             data-testid={a.testId}
             onClick={a.run}
             title={a.label}
-            className={`flex-shrink-0 p-0.5 text-app-text-muted max-md:hidden ${a.id === 'achieved' ? 'hover:text-green-500' : 'hover:text-app-text'}`}
+            className={`flex-shrink-0 p-0.5 text-app-text-muted max-md:hidden pointer-coarse:hidden ${a.id === 'achieved' ? 'hover:text-green-500' : 'hover:text-app-text'}`}
           >
             <a.icon size={a.glyph} />
           </button>
         ))}
       </div>
 
-      {/* THE PHONE'S COMMANDS, opened with the bar (08/12: the tiny glyphs on
+      {/* THE FINGER'S COMMANDS, opened with the bar (08/12: the tiny glyphs on
           the row were not a finger's target). One finger-sized row each, the
           menus' own row, under the goal they act on. */}
       {expanded && (
-        <div className="md:hidden flex flex-col pb-1" data-testid="goal-actions-phone">
+        <div className="md:not-pointer-coarse:hidden flex flex-col pb-1" data-testid="goal-actions-phone">
           {actions.map((a) => (
             <button key={a.id} type="button" onClick={a.run} className={POPOVER_ITEM}>
               <a.icon size={16} aria-hidden="true" />{a.label}

@@ -4701,6 +4701,30 @@ html.native-frost [role="region"][aria-label$=" panel"] > .bg-surface {
   opacity: 1;
 }
 
+/* THE MARK OF AN EDGE A FINGER CAN MOVE (`EdgeGripMark`). The bar above answers a hover, and a finger has none:
+ * the edges looked like nothing and did nothing under it. Only where the pointer is a finger: on the desktop a
+ * line at rest was turned down, and stays away. Blue while it is held, as the bar is. */
+.edge-grip-mark { display: none; }
+@media (pointer: coarse) {
+  .edge-grip-mark {
+    display: block;
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 4px;
+    height: 40px;
+    transform: translate(-50%, -50%);
+    border-radius: 9999px;
+    background: var(--text-muted);
+    opacity: 0.55;
+    pointer-events: none;
+    transition: opacity var(--motion-fast), background-color var(--motion-fast);
+  }
+  .edge-grip-mark[data-axis='y'] { width: 40px; height: 4px; }
+  [data-held] > .edge-grip-mark,
+  .is-resizing > .edge-grip-mark { background: var(--primary); opacity: 1; }
+}
+
 /* ─── Floating splits (experimental, desktop-only) ──────────────────────────
  * Opt-in from Settings → Appearance (desktop only — see App.tsx, which only
  * adds `.floating-splits` when the setting is on AND `isDesktop`, i.e. Tauri). Detaches

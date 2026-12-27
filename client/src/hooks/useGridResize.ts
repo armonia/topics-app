@@ -65,8 +65,7 @@ export function useGridResize(
   const dragChrome = useRef<HTMLDivElement | null>(null);
 
   const startHorizontalResize = useCallback(
-    (rowIdx: number, divIdx: number, currentWidths: number[]) => (e: React.MouseEvent) => {
-      e.preventDefault();
+    (rowIdx: number, divIdx: number, currentWidths: number[]) => (e: React.PointerEvent<HTMLElement>) => {
       const resolved = optionsRef.current?.resolveHorizontal?.(e.currentTarget as HTMLElement);
       // A lost mouseup (released over another app / window) can leave the
       // opposite axis armed; starting a new drag must own the chrome alone.
@@ -89,8 +88,7 @@ export function useGridResize(
   );
 
   const startVerticalResize = useCallback(
-    (divIdx: number, currentHeights: number[]) => (e: React.MouseEvent) => {
-      e.preventDefault();
+    (divIdx: number, currentHeights: number[]) => (e: React.PointerEvent<HTMLElement>) => {
       const resolved = optionsRef.current?.resolveVertical?.(e.currentTarget as HTMLElement);
       hResizing.current = null;
       vResizing.current = {
@@ -149,9 +147,13 @@ export function useGridResize(
   useEffect(() => {
     const MIN = MIN_PANE_FRACTION;
     let rafId = 0;
+    // A cancelled pointer has no place of its own: its drag ends where it last was.
+    let last: PointerEvent | null = null;
+    const onCancel = () => { if (last) onUp(last); };
 
-    const onMove = (e: MouseEvent) => {
-      if (!hResizing.current && !vResizing.current) return;
+    const onMove = (e: PointerEvent) => {
+      if (!e.isPrimary || (!hResizing.current && !vResizing.current)) return;
+      last = e;
 
       // Lost-mouseup recovery: if the primary button is no longer down (the
       // mouseup landed on another app, a native view, or outside the window),
@@ -234,7 +236,8 @@ export function useGridResize(
       }
     };
 
-    const onUp = (e: MouseEvent) => {
+    const onUp = (e: PointerEvent) => {
+      last = null;
       cancelAnimationFrame(rafId);
 
       // Restore transitions + sync final values to React state (single re-render)
@@ -308,13 +311,15 @@ export function useGridResize(
       }
     };
 
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
     window.addEventListener('blur', onBlur);
     return () => {
       cancelAnimationFrame(rafId);
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
       window.removeEventListener('blur', onBlur);
       hResizing.current = null;
       vResizing.current = null;
