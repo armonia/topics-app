@@ -20,3 +20,8 @@ come prima.
 - **GIVEN** la stessa chat archiviata
 - **WHEN** la persona risponde dal pannello
 - **THEN** la risposta SHALL partire come messaggio successivo
+
+#### Scenario: l'archiviazione in blocco e il tentativo scartato
+- **GIVEN** la stessa domanda aperta in una chat di un progetto, o di un tentativo perdente
+- **WHEN** il progetto viene archiviato in blocco, o il tentativo viene scartato
+- **THEN** il turno SHALL finire e la domanda SHALL restare come nell'archiviazione singola

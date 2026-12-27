@@ -6,7 +6,7 @@
  * when it holds no session, so each kept its release folder alive for ever.
  *
  * Real pieces: the AI broker daemon (isolated socket and store), the real turn
- * host in its pool, the real `POST /api/chat`, `DELETE /api/topics/:id`, the
+ * host in its pool, the real `POST /api/chat`, `DELETE /api/topics/:id`, bulk archive, attempt reap, the
  * ask and Topics-tool routes over HTTP. Only the model is fake.
  *
  * @covers ASK-15
@@ -51,6 +51,8 @@ const { hasPendingAsk } = await import("../lib/ask-user-bridge");
 const { answerRoutedAsk, pendingRoutedAsk, _resetRoutedAsks } = await import("../services/board-ask-routing");
 const { createTaskService } = await import("../services/tasks");
 const { callAskUserQuestion } = await import("../mcp/human-prompt-tools");
+const { createTasksReap } = await import("./tasks-reap");
+const { closeAskedTurn } = await import("../lib/close-asked-turn");
 
 const QUESTION = "Which colour should the button be?";
 const ASK = { name: "ask_user_question", input: { questions: [{ question: QUESTION, header: "colour", class: "decision", options: [{ label: "Blue" }, { label: "Red" }] }] } };
@@ -70,6 +72,8 @@ beforeAll(async () => {
   fake = await startFakeAnthropic({
     review: [{ tools: [ASK] }, { text: "Went on." }],
     card: [{ tools: [ASK] }, { text: "Went on." }],
+    bulk: [{ tools: [ASK] }, { text: "Went on." }],
+    reap: [{ tools: [ASK] }, { text: "Went on." }],
     plain: [{ text: "No question here." }],
   });
   undoFake = installFakeAnthropic(home, fake.baseUrl);
@@ -121,9 +125,9 @@ const until = async (pred: () => boolean | Promise<boolean>, ms = 20_000, what =
 const processAlive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const brokerSession = async (sk: string) => (await getAiBridgeClient().list()).find((x) => x.id === brokerIdFor(sk));
 
-function topic(tid: string): string {
+function topic(tid: string, projectPath = ws): string {
   const now = new Date().toISOString();
-  ctx.saveSingleTopic({ id: tid, name: tid, slug: tid, parentId: null, links: [], sessionKey: `topic:${tid}`, color: "#aabbcc", icon: "chat", createdAt: now, updatedAt: now, archived: false, provider: provider.name, projectPath: ws } as Topic);
+  ctx.saveSingleTopic({ id: tid, name: tid, slug: tid, parentId: null, links: [], sessionKey: `topic:${tid}`, color: "#aabbcc", icon: "chat", createdAt: now, updatedAt: now, archived: false, provider: provider.name, projectPath } as Topic);
   return `topic:${tid}`;
 }
 
@@ -151,32 +155,40 @@ const questionCall = (sk: string) => {
   return undefined;
 };
 
+const archiveOne = async (sk: string) =>
+  (await topicsRouter(...request("DELETE", `/api/topics/${sk.slice("topic:".length)}`)))!;
+
 /** Ask, wait for the question to be on screen, archive the chat. Returns the pid of the pooled host that held the turn. */
-async function askThenArchive(sk: string, scen: string): Promise<number> {
+async function askThenArchive(sk: string, scen: string, archive: (sk: string) => Promise<Response | void> = archiveOne): Promise<number> {
   const drained = send(sk, scen);
   await until(() => hasPendingAsk(sk) && questionCall(sk)?.status === "waiting_for_input", 20_000, "the question on screen");
   const held = await brokerSession(sk);
   expect(held?.alive).toBe(true);
   expect(processAlive(held!.pid)).toBe(true);
-  const archived = (await topicsRouter(...request("DELETE", `/api/topics/${sk.slice("topic:".length)}`)))!;
-  expect(archived.status).toBe(200);
+  const archived = await archive(sk);
+  if (archived) expect(archived.status).toBe(200);
   await until(() => !ctx.activeStreams.has(sk), 10_000, "the turn closed");
   await drained;
   return held!.pid;
+}
+
+/** The turn is over, its host gone, nobody answered, and the question is still open on its row. */
+async function expectTurnEndedQuestionOpen(sk: string, scen: string, pid: number): Promise<void> {
+  await until(async () => !(await brokerSession(sk))?.alive, 10_000, "the broker session over");
+  await until(() => !processAlive(pid), POOL_IDLE_MS + 10_000, "the pooled host exited");
+  expect(fake.requests.filter((r) => r.scen === scen)).toHaveLength(1);
+  expect(hasPendingAsk(sk)).toBe(false);
+  expect(questionCall(sk)?.status).toBe("waiting_for_input");
+  expect(questionCall(sk)?.askerGone).toBe(true);
 }
 
 describe("archiving a chat whose native turn waits on a question", () => {
   test("the turn ends, the pooled host exits after its idle time, the question stays answerable from the chat", async () => {
     const sk = topic("askrev01");
     const pid = await askThenArchive(sk, "review");
-    await until(async () => !(await brokerSession(sk))?.alive, 10_000, "the broker session over");
-    await until(() => !processAlive(pid), POOL_IDLE_MS + 10_000, "the pooled host exited");
     // Nobody answered for the person, and the model was not asked to go on.
-    expect(fake.requests.filter((r) => r.scen === "review")).toHaveLength(1);
-    expect(hasPendingAsk(sk)).toBe(false);
+    await expectTurnEndedQuestionOpen(sk, "review", pid);
     const call = questionCall(sk)!;
-    expect(call.status).toBe("waiting_for_input");
-    expect(call.askerGone).toBe(true);
     // The person answers from the panel of the archived chat: it goes on as a message.
     const answered = (await topicsRouter(...request("POST", "/api/chat/tool-response", { sessionKey: sk, toolCallId: call.id, response: { kind: "questions", answers: { [QUESTION]: "Blue" } } })))!;
     expect(await answered.json()).toMatchObject({ ok: true, deliveredAs: "message" });
@@ -201,6 +213,26 @@ describe("archiving a chat whose native turn waits on a question", () => {
     const outcome = answerRoutedAsk({ db: ctx.db, comment: () => null, deliver: () => { handedToTurn++; return true; } }, task.id, "Blue", { askId: asked.id });
     expect(outcome).toEqual({ delivered: false });
     expect(handedToTurn).toBe(0);
+  }, 90_000);
+
+  test("archiving a whole project ends the turn too", async () => {
+    const project = join(ws, "bulk");
+    const sk = topic("askbulk1", project);
+    const pid = await askThenArchive(sk, "bulk", async () =>
+      (await topicsRouter(...request("POST", "/api/topics/bulk-archive", { projectPath: project, archived: true })))!);
+    await expectTurnEndedQuestionOpen(sk, "bulk", pid);
+  }, 90_000);
+
+  test("discarding a losing attempt ends its turn too", async () => {
+    const sk = topic("askreap1");
+    const { reapAttemptWorkspace } = createTasksReap({
+      ctx,
+      opts: { closeAskedTurn: (key: string, reason: string) => closeAskedTurn({ ctx, abortRoute: topicsRouter }, key, reason) },
+      broadcastToAll: () => {},
+    } as never);
+    const pid = await askThenArchive(sk, "reap", () => reapAttemptWorkspace({ taskId: "t-reap", topicId: "askreap1" } as never));
+    expect(ctx.getTopicById("askreap1")?.archived).toBe(true);
+    await expectTurnEndedQuestionOpen(sk, "reap", pid);
   }, 90_000);
 
   test("a chat with no question archives as before", async () => {

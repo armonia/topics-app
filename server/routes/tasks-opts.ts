@@ -53,6 +53,8 @@ export interface TasksRouterOpts {
   stopCardProcesses?: (cardId: string) => void | Promise<void>;
   /** Stop process groups owned by a fan-out topic when its losing attempt is archived. */
   stopTopicProcesses?: (topicId: string) => void | Promise<void>;
+  /** End the turn parked on a question in a losing attempt's chat (`lib/close-asked-turn.ts`, ASK-15). */
+  closeAskedTurn?: (sessionKey: string, reason: string) => void;
   /** Is this session's turn running right now (open stream)? Absent means unknown, hence no. */
   hasLiveTurn?: (sessionKey: string) => boolean;
   /**
