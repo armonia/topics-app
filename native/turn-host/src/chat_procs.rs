@@ -89,11 +89,11 @@ const EXEC_WAITS: u32 = 40;
 /// means it is in the middle of `exec`, or was really started with none.
 #[cfg(target_os = "linux")]
 fn may_be_in_exec(pid: u32) -> bool {
-    const PF_KTHREAD: u64 = 0x0020_0000;
+    const KERNEL_THREAD_FLAG: u64 = 0x0020_0000;
     let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else { return false };
     let Some((_, rest)) = stat.rsplit_once(") ") else { return false };
     let fields: Vec<&str> = rest.split_whitespace().collect();
-    fields.first() != Some(&"Z") && fields.get(6).and_then(|f| f.parse::<u64>().ok()).is_some_and(|flags| flags & PF_KTHREAD == 0)
+    fields.first() != Some(&"Z") && fields.get(6).and_then(|f| f.parse::<u64>().ok()).is_some_and(|flags| flags & KERNEL_THREAD_FLAG == 0)
 }
 
 /// The environment in ONE read: the kernel answers a whole call from one memory
