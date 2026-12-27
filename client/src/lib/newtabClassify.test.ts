@@ -145,6 +145,14 @@ describe('what each text does', () => {
     expect(kinds('README.md')).toEqual(['create-file', 'ask', 'url']);
     expect(kinds('meeting notes.md', { projectPath: undefined })).not.toContain('create-file');
   });
+  test('a file name is not an address, a site that ends like one is', () => {
+    for (const t of ['server.ts', 'package.json']) {
+      expect(kinds(t, { projectPath: undefined, files: [] })).toEqual(['ask', 'web']);
+      expect(kinds(t, { files: [] })).toEqual(['create-file', 'ask']);
+    }
+    for (const t of ['bun.sh', 'docs.rs/serde', 'github.com']) expect(kinds(t, { projectPath: undefined })[0]).toBe('url');
+    expect(kinds('https://a.test/server.ts')[0]).toBe('url');
+  });
   test('never outside the project', () => {
     for (const t of ['../secrets.md', '/etc/x.md', '~/x.md', 'a/../../b.md']) expect(kinds(t)).not.toContain('create-file');
   });

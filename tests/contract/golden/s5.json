@@ -801,6 +801,7 @@
    "branch": null,
    "cwd": "<scratch>",
    "effort": "xhigh",
+   "machine": "local",
    "model": "claude-sonnet-5-6",
    "modelSource": "plain",
    "name": "contract child",
