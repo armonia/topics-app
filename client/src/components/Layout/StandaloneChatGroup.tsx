@@ -57,6 +57,7 @@ import { FindPaneContext, openFind, useHasFinder } from '../../state/findRegistr
 import { PaneKeepAlive } from './PaneKeepAlive';
 import { PaneEventLevel, StagedPane } from './PaneStage';
 import type { ZoomScope } from './zoomScope';
+import { TitleCommandsSlot } from './TitleCommands';
 import { CellHeaderCommands } from './CellHeader';
 import { FOCUSED_CELL_EDGE } from './cellTitleDrag';
 import { paneShellOrder } from './paneShellOrder';
@@ -600,6 +601,7 @@ export function StandaloneChatGroup({
   // commands sit on the title row.
   const projectInTitle = (mobile || !tabStrip) && !!surfaceInFront && isProjectPaneId(surfaceInFront.id);
   const [titleSlot, setTitleSlot] = useState<HTMLDivElement | null>(null);
+  const [pageCommandsSlot, setPageCommandsSlot] = useState<HTMLDivElement | null>(null);
   // Inside the project the pane in front puts ITS tab on this row, and the
   // project's becomes the level before it (LAYOUT-TITLE-02): the window draws
   // it into `titleTabSlot` and says so through `setProjectTitleTaken`.
@@ -1190,16 +1192,16 @@ export function StandaloneChatGroup({
               {projectInTitle && <div ref={setTitleTabSlot} className={`flex items-center min-w-0 empty:hidden ${groupFocused ? 'text-app-text' : 'text-app-text-secondary'}`} data-testid="title-inner-tab" />}
               {/* The strip's "+", kept where the strip went: it adds INTO this
                   cell, which the header's "+" cannot. */}
-              {(inSplit || projectInTitle || newChatInCell || availableTypes.length > 0) && (
-                <div className={`ml-auto mr-1.5 flex items-center ${TAB_GAP_CLASS} flex-shrink-0 app-no-drag`} {...NO_DRAG_REGION}>
-                  {projectInTitle && <div ref={setTitleSlot} className="title-piece flex items-center rounded-lg empty:hidden" data-testid="title-project-tools" />}
-                  {inSplit && activePaneId && (
-                    <CellHeaderCommands paneId={activePaneId} canZoom={canZoom} isZoomed={isZoomed} onToggleZoom={onToggleZoom} onReattach={handleUnsolo} />
-                  )}
-                  {/* No "+" on a project's title: its row in the column adds into it (25/11). */}
-                  {!projectInTitle && (newChatInCell || availableTypes.length > 0) && <NewTabButton onNewTab={() => { handleAddPane('browser'); }} noElectronDrag triggerVariant="tab" />}
-                </div>
-              )}
+              <div className={`ml-auto mr-1.5 flex items-center ${TAB_GAP_CLASS} flex-shrink-0 app-no-drag`} {...NO_DRAG_REGION}>
+                {projectInTitle && <div ref={setTitleSlot} className="title-piece flex items-center rounded-lg empty:hidden" data-testid="title-project-tools" />}
+                {/* The commands of the page in front (`TitleCommands`). */}
+                {!projectInTitle && <div ref={setPageCommandsSlot} className="mr-1.5 flex items-center gap-2 empty:hidden" data-testid="title-page-commands" />}
+                {inSplit && activePaneId && (
+                  <CellHeaderCommands paneId={activePaneId} canZoom={canZoom} isZoomed={isZoomed} onToggleZoom={onToggleZoom} onReattach={handleUnsolo} />
+                )}
+                {/* No "+" on a project's title: its row in the column adds into it (25/11). */}
+                {!projectInTitle && (newChatInCell || availableTypes.length > 0) && <NewTabButton onNewTab={() => { handleAddPane('browser'); }} noElectronDrag triggerVariant="tab" />}
+              </div>
             </div>
           ) : (
             <div className="flex-1 flex items-center min-w-0 overflow-hidden app-no-drag" {...NO_DRAG_REGION}>{renderTabBar(false)}</div>
@@ -1260,6 +1262,7 @@ export function StandaloneChatGroup({
               const isPaneActive = pane.id === activePaneId;
               return (
                 <StagedPane key={stableKeyOf(pane)} paneKey={stableKeyOf(pane)}>
+                  <TitleCommandsSlot.Provider value={pageCommandsSlot}>
                   <PaneAliveContext.Provider value={surfaceAlive && hasBox}>
                     <PaneKeepAlive
                       paneKey={stableKeyOf(pane)}
@@ -1270,6 +1273,7 @@ export function StandaloneChatGroup({
                       {renderPaneBody(pane, isPaneActive)}
                     </PaneKeepAlive>
                   </PaneAliveContext.Provider>
+                  </TitleCommandsSlot.Provider>
                 </StagedPane>
               );
             })

@@ -2699,6 +2699,12 @@ input[type="range"]::-webkit-slider-thumb {
   position: static;
   transform: none;
 }
+/* One place for the browser's signal and its dots: at rest the signal stands
+ * where the first of its commands comes up under the pointer, right after the
+ * words, or it would float past the room they keep. 26 is one command (16), the
+ * gap (8) and the slot's side (2); 24 more with «take back control». */
+.tab-as-title > .tab-extras ~ .tab-slot > .tab-slot-signal { transform: translateX(-26px); }
+.tab-as-title > .tab-extras:has(> :nth-child(2)) ~ .tab-slot > .tab-slot-signal { transform: translateX(-50px); }
 .tab-slot:has(> .tab-slot-command[data-pending='true']) > .tab-slot-signal { opacity: 0; }
 @media (hover: hover) {
   [role='tab']:hover > .tab-slot > .tab-slot-command,
@@ -4341,17 +4347,46 @@ html.native-frost:not(.dark) .chrome-glass {
   .tauri-mac .under-chrome-scroll::-webkit-scrollbar-thumb { background-color: rgb(148 163 184 / 0.32); }
 }
 
-/* THE TITLE GETS ITS GLASS WHEN SOMETHING IS BEHIND IT. With the tabs at the
- * side the title and the commands of its row have no fill at rest, and text
- * scrolling under bare letters cannot be read. `lib/contentUnderBar.ts` marks
- * the card while the pane in front is scrolled: then each of them is a card of
- * the strip (`--tab-bg-rest` and its blur, above), and back at the top they are
- * bare again. */
-[data-content-under] > .pane-chrome-bar :is(.tab-as-title, .title-piece) {
-  @apply backdrop-blur-lg backdrop-saturate-150;
+/* THE TITLE ROW GETS ITS GLASS WHEN SOMETHING IS BEHIND IT (CHROME-UNDER-02).
+ * With the tabs at the side the title has no fill at rest, and text scrolling
+ * under bare letters cannot be read. `lib/contentUnderBar.ts` marks the card
+ * while the pane in front is scrolled: then one veil lies over the whole strip
+ * and goes away at the top. One veil and not a card per piece: a card cuts the
+ * words where it ends, and half a word at its edge reads as a mistake.
+ *
+ * It is drawn by the card, not by the bar: a filter on the bar would be the
+ * backdrop root of the cards inside it and switch theirs off (CHROME-01), and
+ * the bar clips what goes past its foot. The strip of tabs has its own cards
+ * and no veil. */
+[data-split-card]:has(> .pane-chrome-bar .tab-as-title)::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: calc(var(--chrome-bar-h) + 16px);
+  /* Over the pane, under the bar (20). */
+  z-index: 19;
+  pointer-events: none;
+  opacity: 0;
+  background-color: color-mix(in srgb, var(--bg-surface) 78%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+  backdrop-filter: blur(14px) saturate(150%);
+  /* Whole as far as the title goes, then out past the foot of the bar. */
+  -webkit-mask-image: linear-gradient(to top, transparent, #000 20px);
+  mask-image: linear-gradient(to top, transparent, #000 20px);
+  transition: opacity 120ms ease;
 }
-[data-content-under] > .pane-chrome-bar :is(.tab-as-title:not(:hover), .title-piece:not(:hover):not([aria-expanded='true'])) {
-  background-color: var(--tab-bg-rest);
+[data-content-under]:has(> .pane-chrome-bar .tab-as-title)::after { opacity: 1; }
+[data-content-under='app']:has(> .pane-chrome-bar .tab-as-title)::after { background-color: color-mix(in srgb, var(--bg-app) 78%, transparent); }
+/* Against the chat's line it ends with the bar: faded, it would leave half letters in between. */
+[data-line-under]:has(> .pane-chrome-bar .tab-as-title)::after {
+  height: var(--chrome-bar-h);
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+/* The veil is the glass: the title's own would draw its box over it. */
+.pane-chrome-bar .tab-as-title:not(:hover) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 /* THE FLOAT HAS TO REACH THE PIXELS, and a negative margin alone does not take
