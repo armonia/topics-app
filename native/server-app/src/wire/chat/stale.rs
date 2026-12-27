@@ -288,20 +288,17 @@ pub(super) fn start(app: Arc<App>, handle: Handle) {
         let mut state = SweepState::default();
         loop {
             std::thread::sleep(std::time::Duration::from_millis(stale_tick_ms(STALE_CHECK_MS).max(1) as u64));
-            let Some(prompt) = app.services.find::<PromptService>() else {
-                eprintln!("[solo] not wired: server-prompt::PromptService, silent streams are not swept");
-                return;
-            };
-            let db = match open_connection(&app) {
-                Ok(db) => db,
-                Err(error) => {
-                    eprintln!("[StaleStream] no database: {error}");
-                    continue;
-                }
-            };
-            let mut host = Host { app: app.clone(), handle: handle.clone(), prompt, db };
-            let follows = app.clone();
-            run_stale_pass(&mut host, &mut state, |session, streaming| set_turn(&follows, session, TurnSource::Route, streaming), || {});
+            if let Err(error) = pass(&app, &handle, &mut state) {
+                eprintln!("[StaleStream] silent streams are not swept: {error}");
+            }
         }
     });
+}
+
+pub(super) fn pass(app: &Arc<App>, handle: &Handle, state: &mut SweepState) -> Result<(), String> {
+    let prompt = app.services.find::<PromptService>().ok_or("not wired: server-prompt::PromptService")?;
+    let db = open_connection(app)?;
+    let mut host = Host { app: app.clone(), handle: handle.clone(), prompt, db };
+    run_stale_pass(&mut host, state, |session, streaming| set_turn(app, session, TurnSource::Route, streaming), || {});
+    Ok(())
 }

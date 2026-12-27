@@ -19,6 +19,7 @@ use topics_server_chat_around::{control_tools, goals};
 use topics_server_chat_around::live_tool_tail::cap_live_tool_tail;
 use topics_server_chat_around::reattach_merge::{self, MergePhase, ReattachProduced, RowSnapshot};
 use topics_server_chat_around::{crashed_turn_notice, final_text_tail, soft_timer_suspension, tool_call_times, tool_finalize_status, user_row_marks};
+use topics_server_claude_code::provider::usage_limit::parse_claude_usage_limit;
 use topics_server_claude_code::turn::background_shell::classify_shell_tool_result;
 use topics_server_core::js::{iso_time, stringify};
 use topics_server_core::rusqlite::types::ValueRef;
@@ -41,6 +42,7 @@ use super::ports::{lock, skipped, Ports, Writer};
 use crate::wire::chat::TurnEnds;
 use crate::wire::fleet::processes;
 use crate::wire::metering::money::message_quota_pct;
+use crate::wire::providers::plan_limits;
 
 /// How a row's compressed columns are read.
 pub(crate) struct Columns;
@@ -722,12 +724,12 @@ impl StreamPorts for Ports {
         }
     }
 
-    fn parse_codex_usage_limit(&self, _error: &str) -> Option<Value> {
-        None
+    fn parse_codex_usage_limit(&self, error: &str) -> Option<Value> {
+        serde_json::to_value(plan_limits::codex_limit(&self.app, error)?).ok()
     }
 
-    fn parse_claude_usage_limit(&self, _error: &str) -> Option<Value> {
-        None
+    fn parse_claude_usage_limit(&self, error: &str) -> Option<Value> {
+        serde_json::to_value(parse_claude_usage_limit(error, self.now())?).ok()
     }
 
     fn set_provider_hold(&self, hold: Value) {
@@ -741,7 +743,9 @@ impl StreamPorts for Ports {
         holds.set_provider_hold(request, holds.now());
     }
 
-    fn remember_codex_hold_login(&self) {}
+    fn remember_codex_hold_login(&self) {
+        plan_limits::remember_codex_login();
+    }
 
     fn hold_label(&self, until_ms: &Value) -> String {
         until_ms.as_i64().map(iso_time).unwrap_or_default()
@@ -763,8 +767,8 @@ impl StreamPorts for Ports {
         serde_json::to_value(holds.hold_for_billing_failure(provider, holds.now())).unwrap_or(Value::Null)
     }
 
-    fn apply_usage_fallback(&self, _error: &str, _current: &str, _topic: &Value) -> Option<(String, Value)> {
-        None
+    fn apply_usage_fallback(&self, error: &str, current: &str, topic: &Value) -> Option<(String, Value)> {
+        plan_limits::fallback(&self.app, error, current, topic)
     }
 
     fn fallback_notice(&self, from: &str, to: &str) -> String {
