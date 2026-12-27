@@ -30,7 +30,7 @@ use topics_server_shared::shared::claude_model_id::CLAUDE_NEWEST;
 use topics_server_shared::utils::path_env::real_home;
 
 use crate::store::native_row;
-use crate::{discovery, lock, not_wired, write, Inner, Launcher, Refusal, RemoteAttempt, Subagents, Term};
+use crate::{discovery, lock, not_wired, write, Inner, Launcher, Refusal, RemoteAttempt, RemoteStart, RemoteTry, Subagents, Term};
 use topics_server_agents_around::agents::subagent_launch::{resolve_subagent_launch, with_direct_work_preamble, AgentProfile, LaunchInput, SubagentLaunch};
 use topics_server_agents_around::agents::subagent_seed::prompt_as_paste;
 use topics_server_agents_around::terminals::terminal_bridge_send::resolve_terminal_send;
@@ -416,13 +416,12 @@ impl Subagents {
         if let Some(refusal) = inner.limit_refusal(&sessions, key, true) {
             return Err(refusal);
         }
-        // The board's cap, only for a session that works a card.
-        let mut machine_budget = None;
-        match inner.server.board_refusal(key)? {
-            Some((429, message)) if message.starts_with("machine budget") => machine_budget = Some(Answer::error(429, message)),
-            Some((status, message)) => return Err(Answer::error(status, message)),
-            None => {}
-        }
+        // The board's cap and the machine budget: refused only if no paired node takes
+        // the child either.
+        let cap_refusal = match inner.server.board_refusal(key)? {
+            Some((status, message)) if message.starts_with("sub-agent depth") => return Err(Answer::error(status, message)),
+            refusal => refusal,
+        };
         let worktree = text(body, "isolation") == Some("worktree");
         let asked = body.get("runtime");
         let asked_text = asked.and_then(Value::as_str);
@@ -430,52 +429,69 @@ impl Subagents {
         // An explicit "node" is never answered with a child of this machine: it
         // starts there or says why not.
         let refused = |status, why: &str| Answer::error(status, format!("Failed to start sub-agent on a node: machine \"node\" cannot be honoured: {why}"));
-        if machine == Some("node") {
-            if worktree {
-                return Err(refused(400, "isolation \"worktree\" is a checkout on this machine; drop one of the two"));
-            }
-            if asked_text == Some("claude-code") {
-                return Err(refused(502, "runtime \"claude-code\" opens a PTY on this machine: no CLI road on a node yet"));
+        if machine == Some("node") && asked_text == Some("claude-code") {
+            return Err(refused(502, "runtime \"claude-code\" opens a PTY on this machine: no CLI road on a node yet"));
+        }
+        // A node run: never for a CLI or an unknown runtime.
+        let may_leave = asked.is_none_or(Value::is_null) || asked_text == Some("topics");
+        let remote = inner.server.remote_children().filter(|_| may_leave);
+        let mut stayed = String::new();
+        let attempt = |blocked: Option<String>| RemoteAttempt {
+            parent_session_key: key.into(),
+            cwd: cwd.clone(),
+            prompt: prompt.clone(),
+            name: text(body, "name").map(str::to_string),
+            model: launch.model.clone(),
+            effort: launch.effort.clone(),
+            agent_type: launch.agent.clone(),
+            machine: machine.filter(|m| matches!(*m, "local" | "node")).map(str::to_string),
+            runtime_reason: if asked_text == Some("topics") { "asked" } else { "default" }.into(),
+            isolated: worktree,
+            blocked,
+        };
+        // One shot and polled, never waited on like a local PTY: always in the background.
+        let on_node = |child: RemoteStart| {
+            let child_cwd = (!worktree).then(|| cwd.clone());
+            engine_answer(&launch, json!({ "agentId": child.agent_id, "name": child.name, "cwd": child_cwd, "branch": child.branch, "runtime": "topics", "model": launch.model, "machine": child.machine }), false, key)
+        };
+        let failed = |(status, why): Refusal| Answer::error(status, format!("Failed to start sub-agent on a node: {why}"));
+        if !worktree || machine == Some("node") {
+            if let Some(remote) = &remote {
+                match remote.try_spawn(attempt(None)).await.map_err(failed)? {
+                    RemoteTry::Started(child) => return Ok(on_node(child)),
+                    RemoteTry::Stayed(why) => stayed = why,
+                }
+            } else if may_leave {
+                let is_repo = Path::new(&cwd).ancestors().any(|d| d.join(".git").exists());
+                if machine == Some("node") && !is_repo {
+                    return Err(refused(502, "cwd is not a git repository: a node has nothing to clone or push"));
+                }
+                if machine == Some("node") && !inner.nodes_online() {
+                    return Err(refused(502, "no node is online (no paired node with a free seat)"));
+                }
+                if machine != Some("local") && inner.nodes_online() && is_repo {
+                    return Err(not_wired("server-nodes::spawn_remote_child (a paired node is online)").into());
+                }
             }
         }
-        // A node run: never for a CLI, an unknown runtime or an isolated child.
-        let may_leave = !worktree && (asked.is_none_or(Value::is_null) || asked_text == Some("topics"));
-        let remote = inner.server.remote_children();
-        if let Some(remote) = remote.as_ref().filter(|_| may_leave) {
-            let attempt = RemoteAttempt {
-                parent_session_key: key.into(),
-                cwd: cwd.clone(),
-                prompt: prompt.clone(),
-                name: text(body, "name").map(str::to_string),
-                model: launch.model.clone(),
-                effort: launch.effort.clone(),
-                agent_type: launch.agent.clone(),
-                machine: machine.filter(|m| matches!(*m, "local" | "node")).map(str::to_string),
-                runtime_reason: if asked_text == Some("topics") { "asked" } else { "default" }.into(),
-            };
-            let started = remote.try_spawn(attempt).await.map_err(|(status, why)| Answer::error(status, format!("Failed to start sub-agent on a node: {why}")))?;
-            if let Some(child) = started {
-                // One shot and polled, never waited on like a local PTY: always in the background.
-                return Ok(engine_answer(
-                    &launch,
-                    json!({ "agentId": child.agent_id, "name": child.name, "cwd": cwd, "branch": child.branch, "runtime": "topics", "model": launch.model }),
-                    false,
-                    key,
-                ));
-            }
-        } else if may_leave {
-            let is_repo = Path::new(&cwd).ancestors().any(|d| d.join(".git").exists());
-            if machine == Some("node") && !is_repo {
-                return Err(refused(502, "cwd is not a git repository: a node has nothing to clone or push"));
-            }
-            if machine == Some("node") && !inner.nodes_online() {
-                return Err(refused(502, "no node is online (no paired node with a free seat)"));
-            }
-            if machine != Some("local") && inner.nodes_online() && is_repo {
-                return Err(not_wired("server-nodes::spawn_remote_child (a paired node is online)").into());
+        // From here the child runs on this machine, unless this machine cannot start it
+        // now (SUBAGENT-42): then a node is asked again, on the mandate alone.
+        let full = cap_refusal.as_ref().map(|(_, why)| why.clone()).or_else(|| inner.server.machine_full());
+        if let (Some(why), None, Some(remote)) = (&full, machine, &remote) {
+            match remote.try_spawn(attempt(Some(why.clone()))).await.map_err(failed)? {
+                RemoteTry::Started(child) => return Ok(on_node(child)),
+                RemoteTry::Stayed(why) => stayed = why,
             }
         }
-        if let Some(refusal) = machine_budget.or_else(|| inner.limit_refusal(&sessions, key, false)) {
+        if let Some((status, message)) = cap_refusal {
+            return Err(Answer::error(status, message));
+        }
+        if let Some(refusal) = inner.limit_refusal(&sessions, key, false) {
+            if let (None, None, Some(remote)) = (&full, machine, &remote) {
+                if let RemoteTry::Started(child) = remote.try_spawn(attempt(Some("this machine has no memory for it".into()))).await.map_err(failed)? {
+                    return Ok(on_node(child));
+                }
+            }
             return Err(refusal);
         }
         let natives = inner.server.natives();
@@ -540,12 +556,17 @@ impl Subagents {
                 migrate: false,
             };
             return match natives.spawn_native_child(&spawn) {
-                Ok((session_key, chat)) => Ok(engine_answer(
-                    &launch,
-                    json!({ "agentId": id, "name": name, "cwd": cwd, "branch": branch, "runtime": "topics", "sessionKey": session_key, "topicId": chat.get("id"), "model": engine.model }),
-                    foreground,
-                    key,
-                )),
+                Ok((session_key, chat)) => {
+                    if machine == Some("local") {
+                        pin_local(&inner.db, &id);
+                    }
+                    let mut said = json!({ "agentId": id, "name": name, "cwd": cwd, "branch": branch, "runtime": "topics", "sessionKey": session_key, "topicId": chat.get("id"), "model": engine.model, "machine": "local" });
+                    if let Some(waiting) = inner.server.load_wait(&session_key) {
+                        let why = if stayed.is_empty() { waiting } else { format!("{waiting} (not moved to a node: {stayed})") };
+                        said["waiting"] = why.into();
+                    }
+                    Ok(engine_answer(&launch, said, foreground, key))
+                }
                 Err(error) => {
                     inner.runtime.release_foreground(&id);
                     Err(Answer::error(502, format!("Failed to spawn sub-agent: {}", error.message)))
@@ -603,7 +624,7 @@ impl Subagents {
         tokio::spawn(inner.clone().capture_session_id(id.clone()));
         Ok(engine_answer(
             &launch,
-            json!({ "agentId": id, "name": session.name, "cwd": cwd, "branch": branch, "runtime": "claude-code", "model": launch.model }),
+            json!({ "agentId": id, "name": session.name, "cwd": cwd, "branch": branch, "runtime": "claude-code", "model": launch.model, "machine": "local" }),
             foreground,
             key,
         ))
@@ -957,4 +978,13 @@ impl Subagents {
             }
         }
     }
+}
+
+/// A child asked with `machine: "local"` never leaves it, also after a restart.
+fn pin_local(db: &topics_server_core::Db, id: &str) {
+    let id = id.to_string();
+    write(db, &tokio::runtime::Handle::current(), move |c| {
+        rows::pin_subagent_local(c, &id);
+        Ok(())
+    });
 }

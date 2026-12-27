@@ -15,20 +15,23 @@ use topics_server_agents_around::ports::{BundleGit, GitOutput};
 use topics_server_claude_code::provider::models::{long_variant_of, newest_of_family};
 use topics_server_core::{dirs, js};
 use topics_server_files::exec::{identity_env, COMMIT};
-use topics_server_fleet::api::nodes::{mac_only_word, spawn_remote_child, BundleResult, ChildSpawn, ChildSpawnInput, NodeRunReport, Run};
+use topics_server_fleet::api::nodes::{mac_only_word, spawn_remote_child, BundleResult, ChildSpawn, ChildSpawnInput, NodeRunReport, Run, ISOLATED_CHILD_BRANCH_PREFIX};
 use topics_server_fleet::nodes::jsval::uuid_v4;
 use topics_server_fleet::ports::nodes::{ChildNode, ChildSpawnPorts};
 use topics_server_native_agent::subagent::types::{Outcome, Reason, SubAgentResult, SubagentRow};
 use topics_server_native_agent::subagent::{record_remote_child_spend, NativeSubagents, RemoteRunUsage};
+use topics_server_core::rusqlite::OptionalExtension;
 use topics_server_shared::server::subagent_store as rows;
+use topics_server_shared::server::turn_ceiling::TurnCeiling;
 use topics_server_subagents::discovery::normalize_prompt_snippet;
 use topics_server_subagents::remote::{child_answer_of, decode_log_since, encode_log_offset, random_log_epoch, RemoteChildLog};
-use topics_server_subagents::{native_row, Pending, Refusal, RemoteAttempt, RemoteChildren, RemoteStart, Subagents};
-use topics_server_system_around::processes::subagent_remote::{decide_remote_spawn, local_place_of, mac_only_match_of, LocalPlaceInput, RemoteSpawnRequest};
+use topics_server_subagents::{native_row, Pending, Refusal, RemoteAttempt, RemoteChildren, RemoteStart, RemoteTry, Subagents};
+use topics_server_system_around::processes::subagent_remote::{decide_remote_spawn, local_place_of, mac_only_match_of, mandate_tie_of, relative_to_checkout, LocalPlaceInput, RemoteSpawnRequest};
 use topics_server_worktrees::api as trees;
 
 use crate::wire::db::mac_only_match;
 use crate::wire::fleet::machines::road::NodeRoad;
+use crate::wire::native_agent::MovingChildren;
 use crate::wire::worktrees::host::{Branches, Neighbours};
 use crate::App;
 
@@ -38,6 +41,8 @@ pub const WATCH: Duration = Duration::from_secs(5);
 pub const UNREACHABLE_GIVE_UP_MS: i64 = 5 * 60_000;
 /// Failed settles in a row before the parent hears "failed": about a minute of the watch.
 const SETTLE_TRIES: u32 = 12;
+/// How long a queued child waits before a node that did not take it is asked again.
+const QUEUED_RETRY_MS: i64 = 5 * 60_000;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|p| p.into_inner())
@@ -68,6 +73,10 @@ struct State {
     unreachable_since: Mutex<HashMap<String, i64>>,
     logs: Mutex<HashMap<String, Arc<tokio::sync::Mutex<RemoteChildLog>>>>,
     epoch: i64,
+    /// Held while queued children are being moved: one round at a time.
+    moving: tokio::sync::Mutex<()>,
+    /// A node that refused a queued child is not asked again at every look.
+    not_before: Mutex<HashMap<String, i64>>,
 }
 
 // ── Git ─────────────────────────────────────────────────────────────────────
@@ -200,6 +209,34 @@ impl ChildSpawnPorts for Launch {
     }
 }
 
+fn child_git(repo: &str, args: &[&str]) -> (i32, String, String) {
+    let out = trees::run_git(Path::new(repo), args, vec![("GIT_TERMINAL_PROMPT".into(), "0".into())], COMMIT);
+    (out.code, out.stdout, out.stderr)
+}
+
+/// The branch of origin an isolated child is born from, as this checkout knows it.
+fn origin_base_branch(cwd: &str) -> Option<String> {
+    let (code, head, _) = child_git(cwd, &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]);
+    if code == 0 {
+        if let Some(branch) = head.trim().strip_prefix("origin/") {
+            return Some(branch.to_string());
+        }
+    }
+    ["main", "master"].into_iter().find(|name| child_git(cwd, &["rev-parse", "--verify", "-q", &format!("refs/remotes/origin/{name}")]).0 == 0).map(str::to_string)
+}
+
+/// The chat of a child that left for a node before its first turn.
+async fn archive_child_chat(app: &Arc<App>, session: &str) {
+    let key = session.to_string();
+    let topic = app.ctx.db.read(move |c| c.query_row("SELECT id FROM topics WHERE session_key = ?1", [&key], |r| r.get::<_, String>(0)).optional()).await;
+    let Ok(Some(topic)) = topic else { return };
+    let app = app.clone();
+    let archived = off_thread(move || crate::wire::chat_api::archive_for_system(&app, &topic, "subagent-moved-to-node")).await;
+    if let Err(error) = archived.and_then(|done| done) {
+        eprintln!("[spawn] the chat of a moved child was not archived: {error}");
+    }
+}
+
 /// Is `cwd` a git working tree, and its origin.
 fn git_place(cwd: &str) -> (bool, Option<String>) {
     let cwd = Path::new(cwd);
@@ -214,49 +251,75 @@ impl State {
         Ok((app, road))
     }
 
-    /// `trySpawnRemote`.
-    async fn try_spawn(self: Arc<Self>, asked: RemoteAttempt) -> Result<Option<RemoteStart>, Refusal> {
-        let wants_node = asked.machine.as_deref() == Some("node");
+    /// Eligibility and the run on a node, with no row written: a new spawn and a child
+    /// leaving the line share it. The seats it holds go back when `Launch` is dropped.
+    async fn launch(self: &Arc<Self>, id: &str, name: &str, asked: &RemoteAttempt) -> Result<(ChildSpawn, Option<Launch>), Refusal> {
         let (app, road) = self.road().map_err(|e| (503, e))?;
-        // The same answers without a probe of git: pinned here, or no node to ask.
-        if !wants_node && (asked.machine.as_deref() == Some("local") || road.online().is_ok_and(|nodes| nodes.is_empty())) {
-            return Ok(None);
-        }
-        let id = uuid_v4();
-        let name = asked.name.clone().unwrap_or_else(|| format!("agent {}", id.get(..8).unwrap_or(&id)));
+        let blocked = asked.blocked.is_some();
+        let home = dirs::home().to_string_lossy().into_owned();
+        // What is SENT to the node. Every check below reads the mandate as written: a path
+        // of this machine made relative first would pass, and is not on a node.
+        let prompt = if blocked { relative_to_checkout(&asked.prompt, &asked.cwd, &home) } else { asked.prompt.clone() };
         let cwd = asked.cwd.clone();
-        let (is_git_repo, origin_url) = off_thread(move || git_place(&cwd)).await.map_err(|e| (500, e))?;
+        let isolated = asked.isolated;
+        let (is_git_repo, origin_url, base) = off_thread(move || {
+            let (is_git_repo, origin_url) = git_place(&cwd);
+            (is_git_repo, origin_url, isolated.then(|| origin_base_branch(&cwd)).flatten())
+        })
+        .await
+        .map_err(|e| (500, e))?;
+        if isolated && base.is_none() {
+            return Ok((ChildSpawn::Stayed { reason: "origin's default branch is unknown in this checkout, so a node has nothing to start the worktree from".into() }, None));
+        }
         let mac_only = mac_only_match_of(&asked.prompt, asked.agent_type.as_deref(), |text| mac_only_match(text, "").or_else(|| mac_only_word(text)));
         let folder = |path: &Path| path.to_string_lossy().into_owned();
-        let local_place = local_place_of(&LocalPlaceInput {
-            cwd: asked.cwd.clone(),
-            prompt: asked.prompt.clone(),
-            own_checkout: folder(&app.root),
-            data_dirs: vec![folder(road.app_data_dir()), folder(&dirs::home().join(".topics"))],
-            scratch_dirs: vec!["/tmp".into(), "/private/tmp".into(), folder(&std::env::temp_dir())],
-        });
+        let own_checkout = folder(&app.root);
+        let data_dirs = vec![folder(road.app_data_dir()), folder(&dirs::home().join(".topics"))];
+        let scratch_dirs: Vec<String> = vec!["/tmp".into(), "/private/tmp".into(), folder(&std::env::temp_dir())];
+        let local_place = if blocked {
+            let own: Vec<String> = [own_checkout].into_iter().chain(data_dirs).chain(scratch_dirs).chain([home]).collect();
+            mandate_tie_of(&asked.prompt, &own)
+        } else {
+            local_place_of(&LocalPlaceInput { cwd: asked.cwd.clone(), prompt: prompt.clone(), own_checkout, data_dirs, scratch_dirs }).map(str::to_string)
+        };
         let input = ChildSpawnInput {
-            id: id.clone(),
+            id: id.to_string(),
             cwd: asked.cwd.clone(),
-            prompt: asked.prompt.clone(),
-            name: name.clone(),
+            prompt,
+            name: name.to_string(),
             model: asked.model.clone(),
             effort: asked.effort.clone(),
             runtime: None,
             mac_only_resource: mac_only.as_ref().map(|m| m.0.to_string()),
             mac_only_word: mac_only.map(|m| m.1),
             machine: asked.machine.clone(),
-            local_place: local_place.map(str::to_string),
+            local_place,
+            isolated_base: base,
             is_git_repo,
             origin_url,
             max_bundle_bytes: None,
         };
-        let launch = Launch { state: self.clone(), app: app.clone(), road: road.clone(), parent_session_key: asked.parent_session_key.clone(), held: Mutex::default() };
-        let (machine_id, run_id, branch) = match spawn_remote_child(&launch, &input).await {
+        let launch = Launch { state: self.clone(), app: app.clone(), road, parent_session_key: asked.parent_session_key.clone(), held: Mutex::default() };
+        let spawned = spawn_remote_child(&launch, &input).await;
+        Ok((spawned, Some(launch)))
+    }
+
+    /// `trySpawnRemote`.
+    async fn try_spawn(self: Arc<Self>, asked: RemoteAttempt) -> Result<RemoteTry, Refusal> {
+        let wants_node = asked.machine.as_deref() == Some("node");
+        let (app, road) = self.road().map_err(|e| (503, e))?;
+        // The same answers without a probe of git: pinned here, or no node to ask.
+        if !wants_node && (asked.machine.as_deref() == Some("local") || road.online().is_ok_and(|nodes| nodes.is_empty())) {
+            return Ok(RemoteTry::Stayed(String::new()));
+        }
+        let id = uuid_v4();
+        let name = asked.name.clone().unwrap_or_else(|| format!("agent {}", id.get(..8).unwrap_or(&id)));
+        let (spawned, launch) = self.launch(&id, &name, &asked).await?;
+        let (machine_id, run_id, branch) = match spawned {
             ChildSpawn::Started { machine_id, run_id, branch } => (machine_id, run_id, branch),
             // An explicit "node" is never answered with a child of this machine.
             ChildSpawn::Stayed { reason } if wants_node => return Err((502, format!("machine \"node\" cannot be honoured: {reason}"))),
-            ChildSpawn::Stayed { .. } => return Ok(None),
+            ChildSpawn::Stayed { reason } => return Ok(RemoteTry::Stayed(reason)),
             ChildSpawn::Refused { reason } => return Err((502, reason)),
             ChildSpawn::OverCap { reason } => return Err((429, reason)),
         };
@@ -284,7 +347,71 @@ impl State {
             return Err((500, error));
         }
         drop(launch);
-        Ok(Some(RemoteStart { agent_id: id, name, branch }))
+        let machine = road.name_of(&machine_id);
+        Ok(RemoteTry::Started(RemoteStart { agent_id: id, name, branch, machine }))
+    }
+
+    // ── In line, then on a node (SUBAGENT-42) ───────────────────────────────
+
+    /// A child already in line leaves it for a node with a free seat.
+    async fn move_queued(self: Arc<Self>) {
+        let Ok(_one) = self.moving.try_lock() else { return };
+        let Ok((app, road)) = self.road() else { return };
+        let Some(ceiling) = crate::wire::turn_ceiling::door(&app).and_then(|d| d.ceiling().cloned()) else { return };
+        if road.online().is_ok_and(|nodes| nodes.is_empty()) {
+            return;
+        }
+        let queued = app.ctx.db.read(|c| {
+            Ok(rows::running_subagents(c, None)
+                .into_iter()
+                .filter(|r| r.turns_reported == 0 && r.remote_machine_id.is_none() && !rows::is_subagent_pinned_local(c, &r.id))
+                .filter_map(|r| rows::queued_prompt_of(c, &r.id).map(|prompt| (native_row(r), prompt)))
+                .collect::<Vec<_>>())
+        });
+        for (row, prompt) in queued.await.unwrap_or_default() {
+            let Some(session) = row.session_key.clone().filter(|s| ceiling.is_queued(s)) else { continue };
+            if lock(&self.not_before).get(&row.id).is_some_and(|at| *at > js::now_ms()) {
+                continue;
+            }
+            if let Err((_, error)) = self.move_one(&app, &road, &ceiling, &row, &session, prompt).await {
+                eprintln!("[spawn] moving a queued child to a node: {error}");
+            }
+        }
+    }
+
+    async fn move_one(self: &Arc<Self>, app: &Arc<App>, road: &NodeRoad, ceiling: &TurnCeiling, row: &SubagentRow, session: &str, prompt: String) -> Result<(), Refusal> {
+        let moving = app.services.find::<MovingChildren>().ok_or((500, "not wired: MovingChildren".to_string()))?;
+        // Its own turn waits for this answer before it opens.
+        let _claim = moving.claim(&row.id);
+        let asked = RemoteAttempt {
+            parent_session_key: row.parent_session_key.clone(),
+            cwd: row.cwd.clone(),
+            prompt,
+            name: Some(row.name.clone()),
+            model: row.model.clone(),
+            effort: row.effort.clone(),
+            agent_type: row.agent_type.clone(),
+            machine: None,
+            runtime_reason: "default".into(),
+            isolated: row.branch.as_deref().is_some_and(|b| !b.is_empty()),
+            blocked: Some("the child is waiting its turn here".into()),
+        };
+        let (spawned, launch) = self.launch(&row.id, &row.name, &asked).await?;
+        let ChildSpawn::Started { machine_id, run_id, branch } = spawned else {
+            lock(&self.not_before).insert(row.id.clone(), js::now_ms() + QUEUED_RETRY_MS);
+            return Ok(());
+        };
+        let (id, machine, run, at_branch) = (row.id.clone(), machine_id.clone(), run_id.clone(), branch.clone());
+        // Written only while the child is still running: a stop that came meanwhile wins.
+        let moved = app.ctx.db.write(move |c| Ok(rows::move_queued_subagent_to_node(c, &id, &machine, &run, &at_branch))).await;
+        drop(launch);
+        if !moved.map_err(|e| (500, e.to_string()))? {
+            return self.cancel(road, &machine_id, &run_id).await.map_err(|e| (502, e));
+        }
+        ceiling.drop_waiter(session);
+        // Its chat never got a message: it leaves the sidebar.
+        archive_child_chat(app, session).await;
+        Ok(())
     }
 
     /// `stopRemoteChild` without the row.
@@ -372,19 +499,26 @@ impl State {
             let detail = filled(&report.dispatch_error).or_else(|| filled(&report.reason)).unwrap_or_else(|| "the node parked the run".into());
             return self.finish(&app, row, text, Some(detail)).await.map(|_| ());
         }
+        let mut delivered_row = row.clone();
         if let Some(branch) = row.branch.as_deref().filter(|b| !b.is_empty()) {
-            if let Err(reason) = bring_branch_home(&app, &road, run, &row.cwd, branch, report.delivery_branch.as_deref()).await {
+            let publish = branch.starts_with(ISOLATED_CHILD_BRANCH_PREFIX);
+            match bring_branch_home(&app, &road, run, &row.cwd, branch, report.delivery_branch.as_deref(), publish).await {
+                Ok(true) => {}
+                // An isolated child that committed nothing: there is no branch to hand over.
+                Ok(false) => delivered_row.branch = None,
                 // A network hiccup must not lose the child's work: still running, the
                 // next look fetches again.
-                eprintln!("[spawn] remote child {}: branch not landed: {reason}", row.id);
-                if self.missed(&row.id) {
-                    let detail = format!("the child's branch did not come back: {reason} (run {run_id} on the node still has it)");
-                    self.finish(&app, row, text, Some(detail)).await?;
+                Err(reason) => {
+                    eprintln!("[spawn] remote child {}: branch not landed: {reason}", row.id);
+                    if self.missed(&row.id) {
+                        let detail = format!("the child's branch did not come back: {reason} (run {run_id} on the node still has it)");
+                        self.finish(&app, row, text, Some(detail)).await?;
+                    }
+                    return Ok(());
                 }
-                return Ok(());
             }
         }
-        if self.finish(&app, row, text, None).await? {
+        if self.finish(&app, &delivered_row, text, None).await? {
             // The work is home: the node's card is archived, so its worktree goes
             // with the node's own cleanup. Best effort.
             self.cancel(&road, machine_id, run_id).await?;
@@ -483,18 +617,32 @@ fn unreachable_detail(node: &str, silent_ms: i64, error: &str, run_id: &str) -> 
 }
 
 /// `settleRemoteChildBranch`: the bundle of the run becomes an ordinary branch of
-/// the parent's checkout. The node delivers under a name of its own.
-async fn bring_branch_home(app: &Arc<App>, road: &NodeRoad, run: Run<'_>, repo: &str, branch: &str, delivered: Option<&str>) -> Result<(), String> {
+/// the parent's checkout, published on origin for an isolated child. The node
+/// delivers under a name of its own. `false`: the child committed nothing.
+async fn bring_branch_home(app: &Arc<App>, road: &NodeRoad, run: Run<'_>, repo: &str, branch: &str, delivered: Option<&str>, publish: bool) -> Result<bool, String> {
     let bytes = match road.client().fetch_bundle(run).await {
         Ok(BundleResult::Bytes(bytes)) => bytes,
-        Ok(BundleResult::Empty) => return Err("the node answered with no branch bundle".into()),
+        // The node knows the base it forked from and counts no commit past it.
+        Ok(BundleResult::Empty { base_sha: Some(_) }) if publish => return Ok(false),
+        Ok(BundleResult::Empty { .. }) => return Err("the node answered with no branch bundle".into()),
         Err(error) => return Err(format!("the bundle did not arrive from the node: {error}")),
     };
     let source = delivered.filter(|d| !d.is_empty()).unwrap_or(branch).to_string();
     let (git, repo, branch) = (snapshot_git(app), repo.to_string(), branch.to_string());
     off_thread(move || {
+        // The node forked from origin as it is now: this checkout may not hold that base yet.
+        if publish {
+            child_git(&repo, &["fetch", "--no-tags", "origin"]);
+        }
         trees::plant_carried_branch(&git.0, Path::new(&repo), &branch, &bytes, &source).map_err(|reason| format!("branchBundle: {reason}"))?;
-        adopt_carried_branch(&git, &repo, &branch)
+        adopt_carried_branch(&git, &repo, &branch)?;
+        if publish {
+            let (code, _, stderr) = child_git(&repo, &["push", "origin", &format!("refs/heads/{branch}:refs/heads/{branch}")]);
+            if code != 0 {
+                return Err(format!("branch {branch} is here but not published on origin: {}", stderr.trim()));
+            }
+        }
+        Ok(true)
     })
     .await?
 }
@@ -510,6 +658,8 @@ impl Children {
             unreachable_since: Mutex::default(),
             logs: Mutex::default(),
             epoch: random_log_epoch(),
+            moving: tokio::sync::Mutex::default(),
+            not_before: Mutex::default(),
         }))
     }
 
@@ -531,11 +681,13 @@ async fn look(state: &Arc<State>) -> Vec<tokio::task::JoinHandle<()>> {
     let Some(app) = state.app.upgrade() else { return Vec::new() };
     let running = app.ctx.db.read(|c| Ok(rows::running_subagents(c, None))).await.unwrap_or_default();
     let remote = running.into_iter().filter(|r| r.remote_machine_id.is_some() && r.remote_run_id.is_some());
-    remote.map(|row| tokio::spawn(state.clone().settle(native_row(row), None))).collect()
+    let mut looks: Vec<_> = remote.map(|row| tokio::spawn(state.clone().settle(native_row(row), None))).collect();
+    looks.push(tokio::spawn(state.clone().move_queued()));
+    looks
 }
 
 impl RemoteChildren for Children {
-    fn try_spawn(&self, attempt: RemoteAttempt) -> Pending<'_, Result<Option<RemoteStart>, Refusal>> {
+    fn try_spawn(&self, attempt: RemoteAttempt) -> Pending<'_, Result<RemoteTry, Refusal>> {
         Box::pin(async move { detached(self.0.clone().try_spawn(attempt)).await? })
     }
     fn read(&self, row: SubagentRow, since: f64) -> Pending<'_, Result<Value, Refusal>> {

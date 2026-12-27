@@ -183,6 +183,25 @@ pub fn mark_subagent_remote(db: &Connection, id: &str, machine_id: &str, run_id:
     run(db, "UPDATE subagents SET remote_machine_id = ?, remote_run_id = ? WHERE id = ?", [machine_id, run_id, id]);
 }
 
+/// `machine: "local"`: the caller asked for this machine, so a child in line never leaves it.
+pub fn pin_subagent_local(db: &Connection, id: &str) {
+    run(db, "UPDATE subagents SET pinned_local = 1 WHERE id = ?", [id]);
+}
+
+pub fn is_subagent_pinned_local(db: &Connection, id: &str) -> bool {
+    has_mark(db, "SELECT pinned_local AS v FROM subagents WHERE id = ?", id)
+}
+
+/// A native child still in line left for a paired node (SUBAGENT-42): its row becomes a
+/// node child's, with no chat and no queued prompt, so nothing here sends its task again.
+pub fn move_queued_subagent_to_node(db: &Connection, id: &str, machine_id: &str, run_id: &str, branch: &str) -> bool {
+    run(
+        db,
+        "UPDATE subagents SET runtime = 'claude-code', session_key = NULL, queued_prompt = NULL, branch = ?, remote_machine_id = ?, remote_run_id = ? WHERE id = ? AND state = 'running'",
+        [branch, machine_id, run_id, id],
+    ) > 0
+}
+
 pub fn count_running_local_children(db: &Connection) -> i64 {
     count(db, "SELECT COUNT(*) AS n FROM subagents WHERE remote_machine_id IS NULL AND state = 'running'", [])
 }

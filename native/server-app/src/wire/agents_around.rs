@@ -376,6 +376,12 @@ impl Server for Neighbours {
         board::machine_room(&*self.app.upgrade()?)
     }
 
+    fn machine_full(&self) -> Option<String> {
+        let app = self.app.upgrade()?;
+        let ceiling = crate::wire::turn_ceiling::door(&app).and_then(|d| d.ceiling().cloned())?;
+        ceiling.full().or_else(|| (!ceiling.queued().is_empty()).then(|| "turns are already waiting for a place on this computer".to_string()))
+    }
+
     fn load_wait(&self, session_key: &str) -> Option<String> {
         crate::wire::metering::heat::load_wait(&*self.app.upgrade()?, session_key)
     }
