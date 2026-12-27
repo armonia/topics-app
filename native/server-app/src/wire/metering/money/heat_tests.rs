@@ -91,13 +91,11 @@ async fn a_hot_computer_is_seen_by_every_neighbour() {
     assert_eq!(ceiling.full().as_deref(), Some("the computer is too hot"));
     let waits = tokio::spawn(ceiling.admit("topic:woken"));
     let (_, body) = ask(&app, "GET", "/api/machine/heat", Value::Null, false).await;
-    assert_eq!((&body["waiting"], &body["signal"]), (&json!(["topic:woken"]), &json!("Mac carico · compilazione"))); // allow-italian: the menu line
+    assert_eq!((&body["waiting"], &body["signal"]), (&json!(["topic:woken"]), &json!("Mac carico · compilazione · 1 in attesa"))); // allow-italian: the menu line
     assert!(load_wait(&app, "topic:woken").unwrap().starts_with("waiting its turn because the computer is too hot"));
     assert!(load_wait(&app, "topic:t").unwrap().starts_with("its command is paused because the computer is too hot"));
     assert_eq!(load_wait(&app, "topic:other"), None);
-    for session in ["topic:woken", "topic:t"] {
-        assert_eq!(ask(&app, "POST", "/api/machine/heat/resume", json!({ "sessionKey": session }), false).await.0, 200);
-    }
+    assert_eq!(ask(&app, "POST", "/api/machine/heat/resume", json!({ "all": true }), false).await, (200, json!({ "ok": true })));
     tokio::time::timeout(Duration::from_secs(5), waits).await.expect("it starts").unwrap();
     assert!(heat.paused_ids().is_empty());
 }

@@ -65,11 +65,11 @@ pub struct HeatSnapshot {
     pub since: Option<i64>,
     /// The work that weighs most right now.
     pub cause: Option<HeatCause>,
-    /// When the cause was first seen working.
+    /// Since when the cause has been running.
     pub cause_since: Option<i64>,
-    /// The app that weighs most when no work of Topics does («Chrome»).
+    /// The app that weighs most, when no work of ours is the cause.
     pub outside: Option<String>,
-    /// How many things are held for this: turns in line, commands paused.
+    /// Paused jobs plus turns in line for the computer to cool.
     pub waiting: usize,
     /// When the cause is expected to end, from its past durations.
     pub resume_at: Option<i64>,
@@ -82,18 +82,7 @@ pub struct HeatSnapshot {
 
 impl HeatSnapshot {
     pub fn calm(machine: &'static str) -> Self {
-        HeatSnapshot {
-            level: 0,
-            since: None,
-            cause: None,
-            cause_since: None,
-            outside: None,
-            waiting: 0,
-            resume_at: None,
-            paused: Vec::new(),
-            stuck_since: None,
-            machine,
-        }
+        HeatSnapshot { level: 0, since: None, cause: None, cause_since: None, outside: None, waiting: 0, resume_at: None, paused: Vec::new(), stuck_since: None, machine }
     }
 
     pub fn to_json(&self) -> Value {
@@ -102,17 +91,17 @@ impl HeatSnapshot {
         });
         let paused: Vec<Value> =
             self.paused.iter().map(|p| json!({ "name": p.name, "project": p.project, "sessionKey": p.session_key })).collect();
-        let mut out = json!({
+        let mut body = json!({
             "level": self.level, "since": self.since, "cause": cause, "resumeAt": self.resume_at, "paused": paused,
             "stuckSince": self.stuck_since, "machine": self.machine,
         });
-        // A calm computer has no culprit and holds nothing: the fields are left out.
+        // A calm computer has nothing to explain.
         if self.level > 0 {
-            out["causeSince"] = self.cause_since.into();
-            out["outside"] = self.outside.clone().into();
-            out["waiting"] = self.waiting.into();
+            body["causeSince"] = self.cause_since.into();
+            body["outside"] = self.outside.clone().into();
+            body["waiting"] = self.waiting.into();
         }
-        out
+        body
     }
 }
 
@@ -196,7 +185,7 @@ struct Seen {
     paused_ids: Vec<String>,
 }
 
-/// Blocking: call `tick`, `choose`, `resume_session` and `restore` from a blocking thread.
+/// Blocking: call `tick`, `choose`, `resume_session`, `resume_all` and `restore` from a blocking thread.
 pub struct MachineHeat {
     host: Arc<dyn HeatHost>,
     /// One beat, answer or undo at a time.
@@ -272,7 +261,7 @@ impl MachineHeat {
         self.note_paused(state);
     }
 
-    fn resume_all(&self, state: &mut State, which: impl Fn(&Paused) -> bool) {
+    fn resume_where(&self, state: &mut State, which: impl Fn(&Paused) -> bool) {
         let ids: Vec<String> = state.paused.iter().filter(|p| which(p)).map(|p| p.job.id.clone()).collect();
         for id in ids {
             self.resume(state, &id);
@@ -337,7 +326,7 @@ impl MachineHeat {
         } else {
             self.speed_up_all(state);
             Self::forget_episode(state);
-            self.resume_all(state, |p| p.chosen);
+            self.resume_where(state, |p| p.chosen);
         }
         let over: Vec<String> = state.paused.iter().filter(|p| at - p.at >= MAX_PAUSE_MS).map(|p| p.job.id.clone()).collect();
         for id in over {
@@ -385,10 +374,10 @@ impl MachineHeat {
             level: heat.level,
             since: heat.since,
             cause: state.cause.as_ref().map(|(_, cause)| cause.clone()),
+            // Past its usual length the estimate is wrong: nothing rather than a stale time.
             cause_since: running.map(|t| t.since),
             outside: if state.cause.is_some() { None } else { self.host.heaviest_app() },
             waiting: state.paused.len() + self.host.turns_waiting(),
-            // Past its usual length the estimate is wrong: nothing rather than a stale time.
             resume_at: ends.filter(|end| *end > at),
             paused: paused_jobs(state),
             stuck_since: stuck.map(|since| since + STUCK_AFTER_MS),
@@ -413,7 +402,7 @@ impl MachineHeat {
     }
 
     fn undo(&self, state: &mut State) {
-        self.resume_all(state, |_| true);
+        self.resume_where(state, |_| true);
         self.speed_up_all(state);
         Self::forget_episode(state);
         state.average = HeatAverage::default();
@@ -469,20 +458,20 @@ impl MachineHeat {
     pub fn resume_session(&self, session_key: &str) {
         let state = &mut *lock(&self.state);
         state.exempt_sessions.insert(session_key.to_string());
-        self.resume_all(state, |p| p.job.session_key.as_deref() == Some(session_key));
+        self.resume_where(state, |p| p.job.session_key.as_deref() == Some(session_key));
         self.say_again(state, |view| view.paused.retain(|p| p.session_key.as_deref() != Some(session_key)));
     }
 
     /// The same for everything that is held.
-    pub fn resume_everything(&self) {
+    pub fn resume_all(&self) {
         let state = &mut *lock(&self.state);
-        for held in &state.paused {
-            match &held.job.session_key {
+        for p in &state.paused {
+            match &p.job.session_key {
                 Some(key) => state.exempt_sessions.insert(key.clone()),
-                None => state.exempt_jobs.insert(held.job.id.clone()),
+                None => state.exempt_jobs.insert(p.job.id.clone()),
             };
         }
-        self.resume_all(state, |_| true);
+        self.resume_where(state, |_| true);
         self.say_again(state, |view| {
             view.paused.clear();
             view.waiting = 0;
