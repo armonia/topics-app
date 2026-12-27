@@ -9,10 +9,10 @@ Raccolto dalle consegne delle card. Una riga esce solo con la prova accanto.
 Riletto il 27/12 sull'albero che unisce tutti i rami: qui c'è solo ciò che nessuno ha portato.
 
 1. **Rilasci a server Rust acceso**: resta solo ciò che segue (il programma per release è chiuso,
-   sotto). Serve una corsa «Rust server» **verde**: il 27/12 su `topics/rust-port` non ce n'è una, e
-   finché manca una release con chiave nuova resta in attesa. Il rilascio verso la cartella di
-   produzione delle impostazioni (`releaseToProduction`, senza release mode) in Rust è
-   solo una riga di log.
+   sotto). Serve una corsa «Rust server» con verdi, per la macchina che rilascia, il suo build, i test
+   su Linux e i due contratti: finché manca una release con chiave nuova resta in attesa, e il registro
+   dice quale job manca. Il rilascio verso la cartella di produzione delle impostazioni
+   (`releaseToProduction`, senza release mode) in Rust è solo una riga di log.
 2. **Prova visiva sul ramo consegnato da un nodo** (D20): nessuna anteprima di un ramo senza
    worktree qui. La consegna passa e la card dice che la prova manca
    (`wire/dispatcher/remote/delivery.rs`).
@@ -33,6 +33,8 @@ Riletto il 27/12 sull'albero che unisce tutti i rami: qui c'è solo ciò che nes
 
 ### Chiusi
 
+- Chiuso il 27/12: **un rosso su un altro sistema non ferma i rilasci**: a una macchina bastano verdi il suo build, i test su Linux e i due contratti, anche con la corsa ancora in giro. Prova: `bun test ./scripts/server-program.test.ts` (Windows rosso o perso: si rilascia; Linux, contratto o build proprio rosso: no; sei casi rossi col codice di prima). Non provato: con un `gh` vero.
+- Chiuso il 27/12: **il contratto senza Bun è un cancello** in `server-rs.yml`: tutte le fette e tutti gli altri file con `solo-count.ts`, che esce 1 se un caso cade o una fetta non parte. Prova: `tests/unit/ci-server-rs-contract-is-a-gate.test.ts`.
 - Chiuso il 27/12: **firma sul pagamento** (#5934, PERSON-SIG-17): con una chiave registrata `POST /api/billing/checkout` risponde 403 `person_only` prima di Stripe; la firma vale una volta. Prova: `with_a_key_only_the_person_opens_a_checkout` (`server-app`). Il requisito dell'ancora dell'amministratore, nato su questo ramo, è diventato PERSON-SIG-18: main ha preso il 17.
 - Chiuso il 27/12: **la fila del tetto ai turni** (#6008, ancora aperta su main): chi sta lavorando esce dalla fila dovunque sia, chi aspetta una persona non occupa posto, l'età della fila resta dopo un riavvio, e le righe che Bun scrive in `held-turns.json` non svuotano più l'elenco dei messaggi trattenuti (lo facevano). Prova: `turn_ceiling::tests`, `the_marks_of_the_line_and_the_held_messages_share_the_file` (`server-shared`), `a_chat_that_waits_for_a_person_takes_no_place` (`server-app`); le prime due nuove rosse senza la cura.
 - Chiuso il 27/12: **sotto-agente che parte per un nodo quando la macchina non lo può avviare** (#5947, SUBAGENT-42), con la migrazione `20261226154000`. Prova: `wire::agents_around::remote_children` (11 casi, nodi finti, git vero). Non provato con un nodo vero.
