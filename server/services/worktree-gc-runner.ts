@@ -22,6 +22,7 @@
  */
 import { taskOfWorktree } from "./worktree-task-of";
 import { existsSync } from "node:fs";
+import { createCardCloseRoad, type CardCloseDeps, type CardCloseRoad } from "./card-close-cleanup";
 import type { Database } from "bun:sqlite";
 import type { Topic } from "../types";
 import { sweepWorktrees, type WorktreeGcDeps as SweepDeps, type WorktreeGcSummary } from "./worktree-gc";
@@ -66,7 +67,7 @@ export type { GcPlan, GcSettings };
 /** How long after a sub-agent ended its worktree is still kept (it can be resumed). */
 const SUBAGENT_GRACE_MS = 24 * 3600_000;
 
-export interface WorktreeGcDeps {
+export interface WorktreeGcDeps extends CardCloseDeps {
   db: Database;
   /**
    * The worktree store: the population to judge. `update` repairs a row left
@@ -179,7 +180,7 @@ export type GcRunSummary = WorktreeGcSummary & {
   leftoverBranches?: string[];
 };
 
-export interface WorktreeGcRunner {
+export interface WorktreeGcRunner extends CardCloseRoad {
   runWorktreeGc: () => Promise<GcRunSummary | null>;
   /** The same pass as `runWorktreeGc`, read-only. `weigh` adds the on-disk size of each folder. */
   planWorktreeGc: (opts?: { weigh?: boolean }) => Promise<GcPlan | null>;
@@ -768,8 +769,8 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
       return null;
     }
   }
-
   return {
+    ...createCardCloseRoad(deps, { git, platform, readSettings, repoOf, isOurs, runningSubagentCwds, topicsProcessRunsIn, announce: annuncia }),
     runWorktreeGc,
     planWorktreeGc,
     isBusyInside: (absPath) => holders.busy(absPath, rowIdAt(absPath)),
