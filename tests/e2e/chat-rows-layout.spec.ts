@@ -77,8 +77,6 @@ test.describe("Chat rows: one grid, no row without words", () => {
         tool({ id: "rw-sub-two", name: "Agent", args: { description: "Riassumi il log", subagent_type: "general-purpose" }, status: "success", result: "ok", endedAt: now - 3950,
           detail: { type: "sub_agent", subAgentType: "general-purpose", description: "Riassumi il log", actions: [], result: "ok" } }),
         tool({ id: "rw-bg-bash", name: "Bash", args: { command: "sleep 600", description: "Server di prova", run_in_background: true }, status: "success", result: "Command running in background with ID: bg1", endedAt: now - 3900 }),
-        // What counts is past the first 1,024 characters: the history has to carry it (CHAT-DOING-01).
-        tool({ id: "rw-long", name: "Bash", args: { command: LONG_COMMAND }, status: "success", result: "ok", endedAt: now - 3800, detail: { type: "shell", command: LONG_COMMAND, output: "ok" } }),
         tool({ id: "rw-run", name: "Bash", args: { command: "bun test", description: "Lancio i test" }, status: "running" }),
         { kind: "thinking", text: "Aspetto l'esito dei controlli.\n".repeat(2) },
       ],
@@ -189,6 +187,36 @@ test.describe("Chat rows: one grid, no row without words", () => {
     expect.soft(sub.icon, "another icon").not.toBe(cmd.icon);
 
   });
+});
+
+/** What counts in this command is past its first 1,024 characters: the history has to carry it (CHAT-DOING-01). */
+test.describe("Chat rows: a long command", () => {
+  let topicId: string;
+  const topicName = "Long command " + Date.now();
+
+  test.beforeAll(async ({ request }) => {
+    topicId = (await createTopic(request, topicName)).id;
+    const sessionKey = `topic:${topicId.slice(0, 8)}`;
+    const now = Date.now();
+    const u = await seedMessage(request, { sessionKey, role: "user", content: "pubblica", timestamp: new Date(now - 9000).toISOString() });
+    await seedMessage(request, {
+      sessionKey, role: "assistant", parentId: u.id, content: "Ora pubblico.", timestamp: new Date(now - 8000).toISOString(),
+      blocks: [
+        { kind: "tool", toolCall: { id: "rw-read-one", name: "Read", args: { file_path: "/tmp/modulo.ts" }, status: "success", result: "export {}", startedAt: now - 6000, endedAt: now - 5800 } },
+        // Words between the two keep them out of one folded group.
+        { kind: "text", text: "Ora pubblico." },
+        { kind: "tool", toolCall: { id: "rw-long", name: "Bash", args: { command: LONG_COMMAND }, status: "success", result: "ok", startedAt: now - 5000, endedAt: now - 3800, detail: { type: "shell", command: LONG_COMMAND, output: "ok" } } },
+      ],
+    });
+  });
+
+  test.afterAll(async ({ request }) => {
+    if (topicId) await deleteTopic(request, topicId);
+  });
+
+  test.beforeEach(async ({ request }) => {
+    await resetPaneStore(request, [topicId]);
+  });
 
   test("a long command is one row that says the piece that counts, and its card stays small", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -200,13 +228,17 @@ test.describe("Chat rows: one grid, no row without words", () => {
     const height = async (id: string) => (await page.getByTestId(`tool-call-row-${id}`).boundingBox())!.height;
     for (const width of [1440, 375]) {
       await page.setViewportSize({ width, height: 900 });
-      await expect.poll(async () => (await height("rw-long")) - (await height("rw-read")), { message: `one line at ${width}` }).toBe(0);
+      await expect.poll(async () => (await height("rw-long")) - (await height("rw-read-one")), { message: `one line at ${width}` }).toBe(0);
       expect(await row.evaluate((el) => el.getBoundingClientRect().right <= document.documentElement.clientWidth), `inside the page at ${width}`).toBe(true);
     }
     await page.setViewportSize({ width: 1440, height: 900 });
-    await row.getByTestId("shell-command-hover").focus();
     const card = page.getByTestId("shell-command-card");
-    await expect(card).toContainText(LONG_COMMAND_SAYS);
+    // The list may remount the row while it settles at the new width, and the pointer has to enter again.
+    await expect(async () => {
+      await page.mouse.move(0, 0);
+      await row.getByTestId("shell-command-hover").hover();
+      await expect(card).toContainText(LONG_COMMAND_SAYS, { timeout: 1_000 });
+    }).toPass({ timeout: 15_000 });
     expect((await card.boundingBox())!.height, "six lines of the command and its words").toBeLessThan(180);
   });
 });
