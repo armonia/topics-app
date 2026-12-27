@@ -34,6 +34,7 @@ import { popOutTopic } from '../../lib/popOutTopic';
 import { apiFetch } from '../../lib/shell/net';
 import { chatApi } from '../../lib/api';
 import { useCopyWithToast, useObjectMenu, type ObjectMenuEntry } from '../Shared/ObjectMenu';
+import { TextButton } from '../../ui/primitives/Button';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import { ChatMarkdown } from '../ChatMarkdown';
 import { MessageMarkdownContext } from './messageMarkdownContext';
@@ -154,15 +155,15 @@ function Peer({ entry, showWay = true }: { entry: SessionMessageEntry; showWay?:
       {createElement(iconOf(party, now), { size: 13, className: 'flex-shrink-0 text-app-text-muted', 'aria-hidden': true })}
       {showWay && <span className="flex-shrink-0 text-app-text-muted">{tr(`sessionMessage.${entry.direction}`)}</span>}
       {open
-        ? <button
-            type="button"
+        ? <TextButton
+            tone="link"
             data-testid="session-message-open"
             {...preview}
             // The composer of the pane being left takes the focus a moment after its first click, unless a
             // control holds it, and that brought it back to the front. Safari gives a clicked button no focus.
             onClick={(e) => { e.currentTarget.focus({ preventScroll: true }); open(); }}
-            className="tap-expand-y min-w-0 truncate rounded-xs font-medium text-primary hover:underline"
-          >{name}</button>
+            className="tap-expand-y min-w-0 truncate"
+          >{name}</TextButton>
         : <span data-testid="session-message-name" {...preview} className="min-w-0 truncate font-medium text-app-text">{name}</span>}
       {elsewhere && (
         <span data-testid="session-message-where" className="flex-shrink-0 italic text-app-text-muted">{tr(`sessionMessage.${now.state}`)}</span>
@@ -226,9 +227,9 @@ function Words({ entry, shown, anchor }: { entry: SessionMessageEntry; shown: 2 
           <div ref={observeLines} className={open ? 'prose prose-sm max-w-none prose-p:my-0.5 prose-headings:my-1.5 prose-ul:my-0.5 prose-ol:my-0.5 prose-li:my-0 prose-pre:my-1.5 prose-blockquote:my-1' : 'prose prose-sm max-w-none'}>
             <ChatMarkdown components={open ? rich : NO_COMPONENTS}>{words}</ChatMarkdown>
           </div>
-          {!entry.whole && <button type="button" data-testid="session-message-toggle" aria-expanded={open} onClick={toggle} className="session-more text-mini font-medium text-app-text-secondary hover:text-app-text">
+          {!entry.whole && <TextButton tone="quiet" data-testid="session-message-toggle" aria-expanded={open} onClick={toggle} className="session-more">
             {tr(open ? 'sessionMessage.showLess' : 'sessionMessage.showAll')}
-          </button>}
+          </TextButton>}
         </div>
       )}
       {media.map((path) => <div key={path} className="mt-1"><MediaRenderer path={path} isVoice={voicePaths.has(path)} isUserMessage={false} /></div>)}
@@ -382,9 +383,9 @@ export const SessionMessageRun = memo(function SessionMessageRun({ entries, acti
         {span && <span className="ml-auto flex-shrink-0 pl-1 tabular-nums text-app-text-muted">{span}</span>}
       </div>
       {entries.length > RUN_SHOWN_WHOLE && (
-        <button type="button" data-testid="session-message-more" aria-expanded={all} onClick={() => { disclose(header.current); setAll(!all); }} className="tap-expand-y mb-1 rounded-xs text-mini font-medium text-app-text-secondary hover:text-app-text">
+        <TextButton tone="quiet" data-testid="session-message-more" aria-expanded={all} onClick={() => { disclose(header.current); setAll(!all); }} className="tap-expand-y mb-1">
           {all ? tr('sessionMessage.showLess') : tr('sessionMessage.more', { n: hidden })}
-        </button>
+        </TextButton>
       )}
       {entries.slice(hidden).map((e) => <RunEntry key={e.key} entry={e} last={e === last} actions={actions} />)}
     </div>
