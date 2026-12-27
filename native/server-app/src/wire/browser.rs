@@ -58,7 +58,7 @@ fn persist_navigation(ctx: &Ctx, context: &str, url: &str, viewport: Viewport) {
 }
 
 fn hooks(app: &Arc<App>, hub: &Arc<PaneHub>) -> EngineHooks {
-    let (viewers, before) = (hub.clone(), hub.clone());
+    let (viewers, before, watched) = (hub.clone(), hub.clone(), hub.clone());
     let ctx: Ctx = app.ctx.clone();
     // The routes' crate is installed after this one: looked up when a hook fires.
     let support = |registry: &Weak<App>| registry.upgrade().and_then(|app| app.services.find::<EngineSupport>());
@@ -79,6 +79,7 @@ fn hooks(app: &Arc<App>, hub: &Arc<PaneHub>) -> EngineHooks {
             None => refuse(url),
         }),
         rewrite_dom_event: Arc::new(topics_server_agents_around::api::rewrite_dom_event_resources),
+        is_watched: Arc::new(move |context| watched.is_watched(context)),
         before_open: Arc::new(move |context| {
             let hub = before.clone();
             Box::pin(async move { hub.before_context(&context).await })

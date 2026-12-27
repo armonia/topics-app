@@ -7,7 +7,7 @@ use std::sync::Arc;
 use serde_json::Value;
 use topics_server_core::{reconciler_mode, step_owners};
 
-use super::land::CLOSED_STAYS_CLOSED;
+use super::words::closed_line;
 use super::{filled, owned, text, Flow};
 use crate::api::same_commit;
 use crate::auto_merge::{AutoLandOutcome, RealignConflict};
@@ -178,10 +178,10 @@ impl Flow {
         // Read again after the merge: the card may have been closed or reopened meanwhile.
         let now = self.task(task, Some(project));
         let status = now.as_ref().and_then(|c| owned(c, "status"));
-        if status.as_deref() == Some("done") {
+        if let Some(closed) = now.as_ref().filter(|c| c["status"] == "done") {
             let first = behind.unwrap_or(conflict_line);
             let _ = self.ports.host.stamp_landing(task, "unlanded");
-            return self.note(task, None, &format!("{first}{CLOSED_STAYS_CLOSED}"));
+            return self.note(task, None, &format!("{first}{}", closed_line(closed)));
         }
         let owner = self.conflict_owner(task)?;
         if owner == "person" || self.agent_barred(task)? {

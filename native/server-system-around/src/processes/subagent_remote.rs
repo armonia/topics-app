@@ -115,6 +115,71 @@ pub fn local_place_of(input: &LocalPlaceInput) -> Option<&'static str> {
     LOOPBACK.is_match(&input.prompt).then_some("the prompt names 127.0.0.1, a service of this machine")
 }
 
+/// The mandate as it is SENT to a node: the parent's own checkout written as relative
+/// paths, since an absolute path of this machine would not exist there. Never what decides
+/// whether the child may leave: a file left out of git is not in the node's copy.
+pub fn relative_to_checkout(prompt: &str, cwd: &str, home: &str) -> String {
+    let root = cwd.trim_end_matches('/');
+    if root.is_empty() {
+        return prompt.to_string();
+    }
+    let mut forms = vec![root.to_string()];
+    if let Some(rest) = Some(root).filter(|_| !home.is_empty()).and_then(|r| r.strip_prefix(home)).filter(|r| r.starts_with('/')) {
+        forms.push(format!("~{rest}"));
+    }
+    let ends_word = |next: Option<char>| next.is_none_or(|c| !(c.is_ascii_alphanumeric() || "_.-".contains(c)));
+    let mut out = prompt.to_string();
+    for form in &forms {
+        let mut said = String::new();
+        let mut rest = out.as_str();
+        while let Some(at) = rest.find(form.as_str()) {
+            said.push_str(&rest[..at]);
+            let after = &rest[at + form.len()..];
+            let inside = after.strip_prefix('/').filter(|tail| tail.chars().next().is_some_and(|c| !c.is_whitespace() && !"`'\")".contains(c)));
+            match inside {
+                // A path inside the checkout: relative.
+                Some(tail) => rest = tail,
+                // The checkout itself.
+                None => {
+                    let tail = after.strip_prefix('/').unwrap_or(after);
+                    if ends_word(tail.chars().next()) {
+                        said.push('.');
+                        rest = tail;
+                    } else {
+                        said.push_str(form);
+                        rest = after;
+                    }
+                }
+            }
+        }
+        said.push_str(rest);
+        out = said;
+    }
+    out
+}
+
+/// The port or the folder of this machine a mandate names, when only the MANDATE is asked:
+/// the case of a child this machine cannot start now (SUBAGENT-42), where its working
+/// directory no longer matters because the node gets a copy of it. Apps of this machine
+/// are [`mac_only_match_of`]'s question.
+pub fn mandate_tie_of(mandate: &str, own_dirs: &[String]) -> Option<String> {
+    static TIES: LazyLock<[(Regex, &str); 3]> = LazyLock::new(|| {
+        let tie = |pattern: &str, why| (Regex::new(pattern).expect("static pattern"), why);
+        [
+            tie(r"(?i)(?-u:\b)127\.0\.0\.1(?-u:\b)|(?-u:\b)localhost(?-u:\b)|\[::1\]", "the prompt names 127.0.0.1, a service of this machine"),
+            tie(r"(?i)(?-u:\b)(?:port|porta)\s+\d{2,5}(?-u:\b)|(?:^|[\s(`'\x22]):\d{4,5}(?-u:\b)", "the prompt names a port of this machine"),
+            tie(r"\$(?:HOME|\{HOME\})/|(?:^|[^\w.\-])(?:/Volumes|(?:/private)?/var/folders)/", "the prompt names a folder of this machine"),
+        ]
+    });
+    if let Some((_, why)) = TIES.iter().find(|(rule, _)| rule.is_match(mandate)) {
+        return Some(why.to_string());
+    }
+    own_dirs.iter().map(|d| d.trim_end_matches('/')).filter(|d| !d.is_empty()).find_map(|root| {
+        let named = Regex::new(&format!(r"(?:^|[^\w.\-]){}(?:$|[^\w.\-])", regex::escape(root))).ok()?;
+        named.is_match(mandate).then(|| format!("the prompt names {root}, a folder of this machine"))
+    })
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChildNodeCandidate {
@@ -155,6 +220,19 @@ mod tests {
         assert_eq!(of("tell me on WhatsApp what `gh pr checks` says"), Some(("gh", "gh pr".into())));
         assert_eq!(resource("review the PR and its CI"), None);
         assert_eq!(mac_only_match_of("go", Some("jarvis"), |_| None).map(|m| m.0), Some("jarvis"));
+    }
+
+    #[test]
+    fn only_what_the_mandate_names_of_this_machine_keeps_a_blocked_child_here() {
+        let own = vec!["/Users/a/.topics".to_string(), "/tmp".into(), "/Users/a".into()];
+        for named in ["curl 127.0.0.1", "the server on port 3333", "open :13333 now", "read $HOME/x", "cp /Volumes/disk/y", "see /tmp/out", "read /Users/a/.topics/topics.db"] {
+            assert!(mandate_tie_of(named, &own).is_some(), "{named}");
+        }
+        for free in ["refactor src/a.ts", "version 1:2", "the /tmpl folder"] {
+            assert_eq!(mandate_tie_of(free, &own), None, "{free}");
+        }
+        let sent = relative_to_checkout("read /home/u/p/src/a.ts and ~/p/b, list /home/u/p/ then `/home/u/p`, not /home/u/pz", "/home/u/p", "/home/u");
+        assert_eq!(sent, "read src/a.ts and b, list . then `.`, not /home/u/pz");
     }
 
     #[test]

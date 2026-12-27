@@ -270,6 +270,11 @@ impl PaneHub {
         self.broadcast_except(context, message, None);
     }
 
+    /// Is anybody looking at this context.
+    pub fn is_watched(&self, context: &str) -> bool {
+        !self.sockets(context).is_empty()
+    }
+
     fn broadcast_except(&self, context: &str, message: &Value, except: Option<u64>) {
         let sockets = self.sockets(context);
         if sockets.is_empty() {

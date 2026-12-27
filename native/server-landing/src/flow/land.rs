@@ -22,7 +22,6 @@ pub(super) struct Hand<'a> {
     pub host: &'a dyn FlowHost,
 }
 
-pub(super) const CLOSED_STAYS_CLOSED: &str = "La card resta chiusa: il ramo non è su main. Landa a mano dal branch, o riapri tu stesso la card se va rifatta."; // allow-italian: note on the card
 
 impl LandIntent for Hand<'_> {
     fn clear_land_intent(&self, task_id: &str) -> Result<(), String> {
@@ -455,7 +454,7 @@ impl Flow {
         let status = text(&current, "status");
         if status == Some("done") {
             let _ = self.ports.host.stamp_landing(task, "unlanded");
-            self.note(task, None, CLOSED_STAYS_CLOSED)?;
+            self.note(task, None, &closed_line(&current))?;
         } else if status == Some("review") && status != Some(to) {
             if let Err(error) = self.ports.cards.retract(&Retraction { task_id: task, project_id: project, status: to, status_reason: Some(&fall.reason) }) {
                 self.log(&format!("[land] impossibile spostare {task} dopo il land fallito: {error}")); // allow-italian: line of the server log
@@ -478,6 +477,12 @@ impl Flow {
             self.log(&format!("[land] impossibile commentare l'errore di {task} {error}")); // allow-italian: line of the server log
         }
         let _ = self.ports.host.stamp_landing(task, "unlanded");
+        let current = self.task(task, Some(project));
+        if let Some(closed) = current.as_ref().filter(|c| c["status"] == "done") {
+            if let Err(error) = self.note(task, None, &closed_line(closed)) {
+                self.log(&format!("[land] impossibile commentare {task}: {error}")); // allow-italian: line of the server log
+            }
+        }
         self.publish(project, task);
     }
 }

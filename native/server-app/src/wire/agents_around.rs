@@ -342,6 +342,30 @@ impl Server for Neighbours {
         }
     }
 
+    fn project_of_launcher(&self, who: &Launcher<'_>) -> Option<String> {
+        let brake = self.brake();
+        self.read(|db| self.launcher_project(db, &brake, who)).flatten()
+    }
+
+    fn project_of_folder(&self, folder: &str) -> Option<String> {
+        let brake = self.brake();
+        self.read(|db| brake.project_of(db, folder).ok()).flatten()
+    }
+
+    fn pause_stops_send(&self, project_id: Option<&str>) -> bool {
+        let brake = self.brake();
+        self.read(|db| !turn_gate(db, &brake, &TurnOrigin::Automation("child-send".into()), project_id, js::now_ms(), &GateScope::default()).allowed).unwrap_or(false)
+    }
+
+    fn hold_until_resumed(&self, project_id: &str, key: &str, again: Box<dyn FnOnce() + Send>) -> bool {
+        let Some(held) = self.app.upgrade().and_then(|app| app.services.find::<topics_server_chat::api::HeldTurns>()) else { return false };
+        held.hold_until_resumed(project_id, key, move || {
+            again();
+            Ok(())
+        });
+        true
+    }
+
     fn folder_allowed(&self, folder: &str) -> bool {
         let brake = self.brake();
         self.read(|db| {
@@ -374,6 +398,12 @@ impl Server for Neighbours {
 
     fn machine_room(&self) -> Option<ChildRoom> {
         board::machine_room(&*self.app.upgrade()?)
+    }
+
+    fn machine_full(&self) -> Option<String> {
+        let app = self.app.upgrade()?;
+        let ceiling = crate::wire::turn_ceiling::door(&app).and_then(|d| d.ceiling().cloned())?;
+        ceiling.full().or_else(|| (!ceiling.queued().is_empty()).then(|| "turns are already waiting for a place on this computer".to_string()))
     }
 
     fn load_wait(&self, session_key: &str) -> Option<String> {
