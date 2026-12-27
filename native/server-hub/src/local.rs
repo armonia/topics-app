@@ -16,22 +16,19 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use bytes::Bytes;
 use serde_json::{json, Map, Value};
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::sync::mpsc;
 use topics_server_chat_around::ports::FanoutPorts;
 use topics_server_chat_around::utils::fanout::{self, Client, Delivery};
 use topics_server_core::js;
 
 use crate::inbound::{self, Action};
-use crate::presence::{self, Window};
-use crate::transport::{self, Control, Controls, Outbox, Queue, BACKPRESSURE};
+use crate::local_socket::Socket;
+use crate::presence;
+use crate::transport::{self, Controls, Outbox, Queue};
 use crate::wire;
 
 /// `SERVER_PROTOCOL_VERSION` and `SERVER_CAPABILITIES` of `server/ws-capabilities.ts`.
 const PROTOCOL_VERSION: u8 = 1;
 const CAPABILITIES: [&str; 6] = ["ws-validation-v1", "browser-ws-v1", "tool-detail-v1", "chat-fast-mode", "ask-user-tool", "stream-catchup-v1"];
-
-/// `MIN_COMPRESS_BYTES` of `server/lib/compress-json.ts`.
-const MIN_COMPRESS_BYTES: usize = 1400;
 
 /// `GUEST_SAFE_FRAMES` of `server/lib/grants.ts`.
 const GUEST_SAFE_FRAMES: [&str; 13] = [
@@ -140,6 +137,8 @@ pub trait World: Send + Sync + 'static {
 
     // --- the guest rules.
     fn principals_rev(&self) -> f64;
+    /// Is the paired device no longer paired?
+    fn is_revoked(&self, device_id: &str) -> bool;
     fn resolve_principals(&self, device_id: &str) -> Principals;
     fn has_grant(&self, principals: &[Grantee], resource_type: &str, resource_id: &str) -> bool;
 
@@ -200,49 +199,6 @@ fn may_receive(world: &dyn World, visitor: &Visitor, message: &Value) -> bool {
     match (resource, &visitor.principals) {
         (Some((kind, id)), Some(p)) => world.has_grant(&p.list, kind, id),
         _ => false,
-    }
-}
-
-struct Socket {
-    visitor: Visitor,
-    remote: bool,
-    webkit: bool,
-    deflate: bool,
-    closing: bool,
-    focused: Option<String>,
-    /// `None` until the first `subscribe`: such a window gets every delta.
-    open_topics: Option<HashSet<String>>,
-    window: Option<Window>,
-    out: Outbox,
-    control: mpsc::UnboundedSender<Control>,
-    /// Frames that arrive while the greeting is being composed leave after it.
-    held: Option<Vec<Bytes>>,
-}
-
-impl Socket {
-    fn push(&mut self, frame: Bytes) {
-        match &mut self.held {
-            Some(held) => {
-                if held.iter().map(Bytes::len).sum::<usize>() <= BACKPRESSURE {
-                    held.push(frame);
-                }
-            }
-            None => self.out.push(frame),
-        }
-    }
-
-    /// `shouldCompressFrame`; Bun counts the UTF-16 units of the payload.
-    fn compresses(&self, payload: &str, kind: &str) -> bool {
-        self.deflate && self.remote && !self.webkit && kind != "frame" && payload.len() >= MIN_COMPRESS_BYTES && payload.encode_utf16().count() >= MIN_COMPRESS_BYTES
-    }
-
-    fn send(&mut self, payload: &str, kind: &str) {
-        let packed = if self.compresses(payload, kind) { wire::deflate(payload.as_bytes()) } else { None };
-        let frame = match packed {
-            Some(small) => wire::encode(wire::TEXT, &small, true, false),
-            None => wire::encode(wire::TEXT, payload.as_bytes(), false, false),
-        };
-        self.push(frame);
     }
 }
 
@@ -560,18 +516,12 @@ impl LocalHub {
 
     /// `closeDeviceSockets`: how many were closed. Only app sockets are held here.
     pub fn close_device_sockets(&self, device_id: &str) -> usize {
-        let (code, reason) = fanout::DEVICE_REVOKED;
         let mut closed = 0;
         for socket in lock(&self.inner.sockets).by_seq.values_mut() {
             if socket.closing || socket.visitor.device_id.as_deref() != Some(device_id) {
                 continue;
             }
-            socket.closing = true;
-            // Nothing held for it may follow the revocation.
-            socket.held = None;
-            // Past the bound too: a revoked device must hear the close.
-            let _ = socket.out.frames.send(wire::close_frame(code, reason, false));
-            let _ = socket.control.send(Control::Closing(code, reason.to_string()));
+            socket.revoke();
             closed += 1;
         }
         closed
@@ -597,24 +547,49 @@ impl LocalHub {
         };
         let (out, controls, queue) = transport::queues();
         let visitor = Visitor { id, device_id: admission.device_id, principals: admission.principals };
-        let mut sockets = lock(&self.inner.sockets);
-        let seq = sockets.next;
-        sockets.next += 1;
-        sockets.by_seq.insert(seq, Socket {
-            visitor: visitor.clone(),
-            remote: admission.remote,
-            webkit: admission.webkit,
-            deflate: admission.deflate,
-            closing: false,
-            focused: None,
-            open_topics: None,
-            window: None,
-            out: out.clone(),
-            control: controls.sender.clone(),
-            held: Some(Vec::new()),
-        });
+        let seq = {
+            let mut sockets = lock(&self.inner.sockets);
+            let seq = sockets.next;
+            sockets.next += 1;
+            sockets.by_seq.insert(seq, Socket {
+                visitor: visitor.clone(),
+                remote: admission.remote,
+                webkit: admission.webkit,
+                deflate: admission.deflate,
+                closing: false,
+                focused: None,
+                open_topics: None,
+                window: None,
+                out: out.clone(),
+                control: controls.sender.clone(),
+                held: Some(Vec::new()),
+            });
+            seq
+        };
+        // SECURITY: the gate judged the upgrade before the socket was here, so a
+        // revocation in between found nothing to close. Registered first, then
+        // asked again: whatever changes from now on finds the socket.
+        if self.lost_standing(&visitor) {
+            if let Some(socket) = lock(&self.inner.sockets).by_seq.get_mut(&seq) {
+                socket.revoke();
+            }
+        }
         let place = Place { hub: self.clone(), seq };
         Some(Admitted { place, visitor, deflate: admission.deflate, out, controls, queue })
+    }
+
+    /// Is this device less than what the gate admitted it as: revoked, demoted or
+    /// in another person's hands? The changes `closeDeviceSockets` answers.
+    fn lost_standing(&self, visitor: &Visitor) -> bool {
+        let world = &*self.inner.world;
+        let Some(device) = visitor.device() else { return false };
+        if world.is_revoked(device) {
+            return true;
+        }
+        let Some(admitted) = &visitor.principals else { return false };
+        let now = world.resolve_principals(device);
+        let person = |p: &Principals| p.list.iter().find(|g| g.kind == "person").map(|g| g.id.clone());
+        (now.confined && !admitted.confined) || person(&now) != person(admitted)
     }
 
     /// Runs an upgraded socket to its end.
