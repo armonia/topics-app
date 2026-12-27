@@ -697,6 +697,27 @@ test.describe("newtab-arc", () => {
     }
   });
 
+  test("NEWTAB-ARC-06h: over the page the caret draws no frame around the field", async ({ page, browserProcessPageV2 }) => {
+    test.info().annotations.push({ type: "spec", description: "NEWTAB-ARC-06" });
+    await openNewTab(page, browserProcessPageV2);
+    await page.keyboard.press("ControlOrMeta+k");
+    const input = page.getByTestId("command-palette").getByTestId("browser-new-tab-input");
+    await expect(input).toBeFocused();
+    // The field and every box around it up to the dialog: what the focus paints, wherever it is written.
+    const edges = () => input.evaluate((el) => {
+      const out: string[] = [];
+      for (let n: Element | null = el; n && n.getAttribute("role") !== "dialog"; n = n.parentElement) {
+        const s = getComputedStyle(n);
+        out.push([s.outlineStyle, s.boxShadow, s.borderTopColor, s.borderBottomColor, s.borderLeftColor].join(" | "));
+      }
+      return out;
+    });
+    const held = await edges();
+    expect(held.length).toBeGreaterThan(3);
+    await input.evaluate((el) => (el as HTMLElement).blur());
+    expect(held).toEqual(await edges());
+  });
+
   test("NEWTAB-ARC-06c: what is chosen over the page opens in a tab of its own, and the page stays", async ({ page, browserProcessPageV2 }) => {
     test.info().annotations.push({ type: "spec", description: "NEWTAB-ARC-06" });
     await openNewTab(page, browserProcessPageV2);
