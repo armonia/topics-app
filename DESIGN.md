@@ -437,3 +437,18 @@ la persona: le voci di «Prima queste» e «Poi». Chat finite, guasti, quote e 
   il sì vale solo se la qualità è alta: si prova nell'app vera coi dati veri, e non si unisce prima che sia stata vista.
 - 23/12 «quando si sviluppa qualcosa con audio non devo sentirlo né deve darmi fastidio» (1aa95101)
   → un video o un audio aperto da Topics parte fermo e muto, il play lo preme la persona.
+- 27/12 «le tab che hanno un indicatore separato per card e browser, mentre quello kanban ne è un altro ancora.. e poi le
+  cose a destra della tab non sono ben allineate verticalmente.. inoltre ora sembrano molto schiacciate sopra i testi» →
+  una riga ha una forma sola ovunque: freccia o icona, testo, una capsula di conti, fine riga; tutto ciò che segue il nome
+  sta sulla mezzeria della riga, e il nome tiene sempre le sue prime sedici lettere.
+- 27/12 «quando faccio hover sui testi scorrevoli ad esempio in tab dovrebbero scorrere insieme, non solo se su uno o
+  sull'altro» → nome e seconda riga sono un testo solo: partono insieme, alla stessa velocità, da qualunque punto della riga.
+- 27/12 «visivamente io non riesco a capire la differenza fra una tab che è ferma o ha bisogno di me» → uno stato solo per
+  riga, sempre alla fine, distinto prima dalla forma che dal colore; l'ambra vuol dire soltanto «ha bisogno di te» e la
+  seconda riga dice cosa chiede.
+- 27/12 «uniformiamo anche su tutta l'app l'uso della freccia accordion [...] i figli ce l'hanno a sx mentre i progetti a
+  dx» → ciò che si apre sotto la sua riga ha la freccia per prima, a sinistra (`FoldArrow`); la freccia in giù a destra è
+  solo delle tendine. Supera, nel solo posto della freccia, la decisione del progetto con la freccia a destra del nome.
+- 27/12 «mac carico potrebbe uscire sopra il tasto utente in basso della sidebar [...] e non restare sopra nascosto, e
+  spiegare bene» → gli avvisi di sistema stanno in un posto solo (`SystemNotice`), sopra il tasto utente: uno in vista, il
+  più grave, con «+2», e un tocco dice in parole semplici cosa succede, cosa è fermo e quando riparte.

@@ -385,7 +385,8 @@ export interface TopicTreeProps {
   openPanels: string[];
   onTopicClick: (topicId: string, e?: React.MouseEvent) => void;
   onTopicDoubleClick: (topicId: string, e?: React.MouseEvent) => void;
-  onTopicContextMenu: (e: React.MouseEvent, topic: Topic) => void;
+  /** `closeTab`: the row's own close, for the menu a long press opens (with a finger the row shows no command). */
+  onTopicContextMenu: (e: React.MouseEvent, topic: Topic, closeTab?: () => void) => void;
   onArchiveTopic: (topicId: string, archive: boolean) => Promise<boolean>;
   onArchiveProject?: (projectPath: string, archive: boolean) => Promise<boolean>;
   onNewTopicInProject?: (projectPath: string) => void;
@@ -1283,7 +1284,7 @@ export function TopicTree({
         subagents={toggle}
         onClick={(e) => { if (!reopenClosed(item)) handleChatRowClick(topic.id, item.detachedWindowLabel, e); }}
         onDoubleClick={(e) => onTopicDoubleClick(topic.id, e)}
-        onContextMenu={(e) => onTopicContextMenu(e, topic)}
+        onContextMenu={(e) => onTopicContextMenu(e, topic, closeTab)}
         onArchive={handleArchive}
         onCloseTab={closeTab}
         // A tab of a project window has the same two looks as a top-level one:

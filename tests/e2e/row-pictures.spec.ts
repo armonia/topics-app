@@ -52,3 +52,16 @@ for (const view of VIEWS) for (const theme of ["dark", "light"] as const) {
     } finally { await context.close(); }
   });
 }
+
+test("pinned tiles", async ({ browser, request }) => {
+  const pin = (ids: string[]) => request.put("/api/ui-state/sidebar-state", { data: { viewMode: "timeline", showArchived: false, expandedNodes: [], pinnedItems: ids, pinnedLayout: ids.length ? [{ keys: ids, widths: ids.map(() => 1 / ids.length) }] : [] } });
+  await pin([scene.ids[ROWS.asks]!, scene.ids[ROWS.unread]!, scene.ids[ROWS.family]!]);
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 3, colorScheme: "dark" });
+  const page = await context.newPage();
+  try {
+    await openRowScene(page, request, scene);
+    await page.mouse.move(1200, 400);
+    await page.waitForTimeout(1200);
+    await page.locator('[aria-label="Topics sidebar"]').screenshot({ path: join(SHOTS!, "fissate-dark.png") });
+  } finally { await context.close(); await pin([]); }
+});
