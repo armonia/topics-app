@@ -2,90 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "split-da-zero.spec.ts",
-      "title": "SPLIT-04: a divider moves with the arrows and evens out with Enter",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(received).toBeGreaterThan(expected)\n\nExpected: > 27\nReceived:   25\n\nCall Log:\n- Timeout 10000ms exceeded while waiting on the predicate",
-      "sha": "4de0d1f1e6ed1d90fae0f6a51957f2b69852c489",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51481283044",
-      "shard": "6",
-      "at": "2026-12-24T01:46:08.152Z"
-    },
-    {
-      "file": "chat-infinite-scroll.spec.ts",
-      "title": "Home, con il resto in ritardo di 1500 ms: la fusione cade a lista ferma e le righe lette non si muovono",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: raf: from the frame before the merge, the messages read do not move\n\nexpect(received).toBeLessThanOrEqual(expected)\n\nExpected: <= 1\nReceived:    62",
-      "sha": "83bd0454447a80ec9e991df1ba769ce67c0a2844",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51482161526",
-      "shard": "2",
-      "at": "2026-12-24T01:58:27.233Z"
-    },
-    {
-      "file": "drag-no-text-selection.spec.ts",
-      "title": "TOPIC-BROWSER-01s: trascinando la barra sopra il testo della chat non si seleziona niente, durante e dopo",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: the chat can no longer be selected after a drag\n\nexpect(received).toBeGreaterThan(expected)\n\nExpected: > 0\nReceived:   0",
-      "sha": "83bd0454447a80ec9e991df1ba769ce67c0a2844",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51482161526",
-      "shard": "8",
-      "at": "2026-12-24T01:59:23.572Z"
-    },
-    {
-      "file": "ask-user-question.spec.ts",
-      "title": "scelta singola: clic → Send → la risposta torna al bridge e il turno riprende",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13910/\", waiting until \"load\"",
-      "sha": "83bd0454447a80ec9e991df1ba769ce67c0a2844",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51482161526",
-      "shard": "4",
-      "at": "2026-12-24T02:04:47.810Z"
-    },
-    {
-      "file": "sidebar.spec.ts",
-      "title": "SIDEBAR-CMD-02: i comandi hanno la stessa curva delle righe della lista",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: nessuna riga nella lista da cui prendere la curva\n\nexpect(received).toBeGreaterThan(expected)\n\nExpected: > 0\nReceived:   -1",
-      "sha": "83bd0454447a80ec9e991df1ba769ce67c0a2844",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51482161526",
-      "shard": "4",
-      "at": "2026-12-24T02:04:47.810Z"
-    },
-    {
-      "file": "command-palette-open.spec.ts",
-      "title": "PALETTE-17: Enter on a chat that has to mount paints the palette away first, with the history already asked for",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: the palette is gone on the first frame after Enter\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: false\nReceived: true",
-      "sha": "83bd0454447a80ec9e991df1ba769ce67c0a2844",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51482161526",
-      "shard": "7",
-      "at": "2026-12-24T02:01:15.355Z"
-    },
-    {
-      "file": "plan-surface.spec.ts",
-      "title": "PLANTAB-01: nessun piano si legge scorrendo di lato",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: la tab Piano non c'e': il server non ha puntato il commento del piano\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('pane-tab-plan:17260dc7-b3ce-4c82-af5a-7ef270120c52')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - la tab Piano non c'e': il server non ha puntato il commento del piano with timeout 15000ms\n  - waiting for getByTestId('pane-tab-plan:17260dc7-b3ce-4c82-af5a-7ef270120c52')",
-      "sha": "83bd0454447a80ec9e991df1ba769ce67c0a2844",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51482161526",
-      "shard": "3",
-      "at": "2026-12-24T01:59:43.232Z"
-    },
-    {
       "file": "sidebar-cards-chip.spec.ts",
       "title": "a chat with two cards and a sub-agent is one row, its children counted in two chips of the same kind, open and closed smoothly",
       "project": "chromium",
@@ -24000,6 +23916,90 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/52055853434",
       "shard": "1",
       "at": "2026-12-27T05:01:44.788Z"
+    },
+    {
+      "file": "background-callback-budget.spec.ts",
+      "title": "timer callbacks sleep while the app is hidden, and the data is fresh on return",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: timer callbacks while document.hidden\n\nexpect(received).toBeLessThanOrEqual(expected)\n\nExpected: <= 16\nReceived:    18",
+      "sha": "2919d255a28e7a9a77fec403840888e729692a1c",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52056995853",
+      "shard": "2",
+      "at": "2026-12-27T05:12:39.772Z"
+    },
+    {
+      "file": "chat-running-action-no-jump.spec.ts",
+      "title": "does not move the view at 784px with the reader at the bottom",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: Timeout 8000ms exceeded while waiting on the predicate",
+      "sha": "2919d255a28e7a9a77fec403840888e729692a1c",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52056995853",
+      "shard": "2",
+      "at": "2026-12-27T05:12:39.772Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "2919d255a28e7a9a77fec403840888e729692a1c",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52056995853",
+      "shard": "4",
+      "at": "2026-12-27T05:04:25.625Z"
+    },
+    {
+      "file": "sidebar-finger-follow.spec.ts",
+      "title": "scorrimento + un render a metà: le tessere restano dove sono",
+      "project": "chromium-touch",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByText('Arrivata mentre scorri 1798347168129').first()\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for getByText('Arrivata mentre scorri 1798347168129').first()",
+      "sha": "2919d255a28e7a9a77fec403840888e729692a1c",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52056995853",
+      "shard": "6",
+      "at": "2026-12-27T04:58:35.662Z"
+    },
+    {
+      "file": "project-icon-live.spec.ts",
+      "title": "named: an icon a manifest names in its own folder shows up, and comes back after a regeneration",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 0\nReceived: 1\n\nCall Log:\n- Timeout 5000ms exceeded while waiting on the predicate",
+      "sha": "2919d255a28e7a9a77fec403840888e729692a1c",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52056995853",
+      "shard": "6",
+      "at": "2026-12-27T04:58:35.662Z"
+    },
+    {
+      "file": "motion-floating-surfaces-project.spec.ts",
+      "title": "a section of the task drawer opens with a fade",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('task-detail-drawer').getByTestId('task-section-desc')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for getByTestId('task-detail-drawer').getByTestId('task-section-desc')",
+      "sha": "2919d255a28e7a9a77fec403840888e729692a1c",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52056995853",
+      "shard": "7",
+      "at": "2026-12-27T05:17:02.404Z"
+    },
+    {
+      "file": "board-mobile-phone.spec.ts",
+      "title": "KANBAN-MOBILE-01 telefono: la barra in alto non scorre in verticale",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('kanban-board')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 15000ms\n  - waiting for getByTestId('kanban-board')",
+      "sha": "2919d255a28e7a9a77fec403840888e729692a1c",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52056995853",
+      "shard": "8",
+      "at": "2026-12-27T05:10:16.604Z"
     }
   ]
 }
