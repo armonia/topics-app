@@ -9,7 +9,7 @@ const MAX_DECODED: u64 = 512 * 1024 * 1024;
 
 /// `MACHINE_ROW_KINDS` of `shared/prompt-number.ts`: the marks the SQL readers
 /// find with `LIKE`, so a row carrying one stays plain text.
-const MACHINE_ROW_KINDS: [&str; 9] = [
+const MACHINE_ROW_KINDS: [&str; 10] = [
     "goal-nudge",
     "hook-nudge",
     "goal-stop",
@@ -19,6 +19,7 @@ const MACHINE_ROW_KINDS: [&str; 9] = [
     "process-exit",
     "subagent-result",
     "scheduled-job",
+    "request-audit",
 ];
 
 /// The two marks a message between sessions carries: its sender and receiver push

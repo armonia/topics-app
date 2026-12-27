@@ -15,6 +15,7 @@ pub mod external_sessions_worker;
 pub mod finished_session_archive;
 pub mod opencode_session;
 pub mod orphan_sessions;
+pub mod request_audit;
 pub mod shared_chat_find;
 pub mod shared_chat_fork;
 pub mod shared_chat_move;

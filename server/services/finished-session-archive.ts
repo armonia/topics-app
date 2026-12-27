@@ -78,6 +78,13 @@ export function lastAssistantMessages(db: Database): FinishedCandidate[] {
   return rows.map((r) => ({ topicId: r.topicId, sessionKey: r.sessionKey, lastText: r.lastText ?? "", lastAt: r.lastAt ?? "" }));
 }
 
+/** The sessions the sweep would archive now, before the live probes: what is checked first. */
+export function finishedSessionKeys(db: Database, verdicts: ReadonlyMap<string, ArchiveVerdict>, now: number = Date.now()): string[] {
+  const candidates = lastAssistantMessages(db);
+  const picked = new Set(pickFinished(candidates, verdicts, now));
+  return candidates.filter((c) => picked.has(c.topicId)).map((c) => c.sessionKey);
+}
+
 /** What the server knows of a session's live work, one probe per source. */
 export interface LiveProbes {
   turnRunning: (sessionKey: string) => boolean;

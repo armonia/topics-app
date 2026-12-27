@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 use topics_server_core::rusqlite::Connection;
 
 use crate::close_state::phrase;
+use crate::external::request_audit::{card_request_sources, ChatRequestAudit, Judged};
 use crate::external::{
     archive_topic, client_chat, bridge_topic_map, chat_fork, chat_fork_store, chat_move, chat_tools, chat_turn_origin, claude_transcript_path as tpath,
     claude_transcript_title::TitleScanner, external_jcode_sessions as jcode, external_sessions, external_sessions_registry as registry,
@@ -565,6 +566,29 @@ fn run(op: &str, a: &Value) -> Option<Result<Value, String>> {
             .map_err(say)?;
             let todos = finished::has_open_todos(&db, s(a, "todoKey"), &GitFake).map_err(say)?;
             Ok(json!({ "done": done, "todos": todos }))
+        })(),
+        "requestAudit" => (|| {
+            let db = open(a)?;
+            let card = card_request_sources(&db, s(a, "taskId")).map_err(say)?;
+            let mut audit = ChatRequestAudit::default();
+            let (prompts, said) = (RefCell::new(Vec::new()), RefCell::new(Vec::new()));
+            let held: Vec<bool> = strings(&a["answers"])
+                .iter()
+                .map(|answer| {
+                    let verdict = match answer.split_once(':') {
+                        Some(("missing", why)) => Judged::Missing(why.to_string()),
+                        _ if answer == "ok" => Judged::Ok,
+                        _ => Judged::Unmeasured(answer.clone()),
+                    };
+                    let judge = |prompt: &str, _: &str| {
+                        prompts.borrow_mut().push(prompt.to_string());
+                        verdict.clone()
+                    };
+                    let key = s(a, "sessionKey").to_string();
+                    audit.held(&db, std::slice::from_ref(&key), &|| Some("n1".into()), &judge, &|_, line| said.borrow_mut().push(line.to_string()), &|_| {}).contains(&key)
+                })
+                .collect();
+            Ok(json!({ "card": card, "held": held, "prompts": prompts.into_inner(), "said": said.into_inner() }))
         })(),
         "archive" => (|| {
             let world = ArchiveWorld { args: a, log: RefCell::default() };

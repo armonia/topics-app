@@ -39,6 +39,7 @@ import { archiveTopicFully, reopenTopicFully } from "../../../server/services/ar
 import { bridgeIdsOfTopic, resetBridgeTopicMapCacheForTests, sessionKeyOfBridgeThread } from "../../../server/services/bridge-topic-map";
 import { createExternalSessionsService } from "../../../server/services/external-sessions";
 import * as finished from "../../../server/services/finished-session-archive";
+import { cardRequestSources, createChatRequestAudit } from "../../../server/services/request-audit";
 import { parsePhrases, readClosePhrase } from "../../../shared/close-phrase";
 import { purgeTopicBrowserState } from "../../../server/services/topic-browser-teardown";
 import { chatFind } from "../../../shared/chat-find";
@@ -675,6 +676,38 @@ describe("finished chats", () => {
       expect(await rust("finishedSweep", { db: path, phrases: [say.slice(0, -1)], archivable, now, live: ["k:live"], fail: "fails", todoKey })).toEqual({ done: bunDone, todos: finished.hasOpenTodos(db, todoKey) });
     }
   });
+});
+
+/** @covers KANBAN-REVIEW-REQUESTS-02 @covers KANBAN-REVIEW-REQUESTS-03 */
+test("the requests of a message: same sources, same prompt, same gate", async () => {
+  const path = join(fresh("request-audit"), "db.sqlite");
+  const db = new Database(path);
+  db.run("CREATE TABLE messages (id TEXT, session_key TEXT, role TEXT, content TEXT, blocks TEXT, sort_order INTEGER)");
+  db.run("CREATE TABLE tasks (id TEXT, text TEXT, status TEXT, created_source TEXT, archived INTEGER DEFAULT 0)");
+  let order = 0;
+  const add = (id: string, role: string, content: string, blocks: string | null = null) =>
+    db.run("INSERT INTO messages VALUES (?, 's', ?, ?, ?, ?)", [id, role, content, blocks, ++order]);
+  add("m1", "user", "  1 blue button 🎉, 2 export csv  ");
+  add("a1", "assistant", "Done: the button. ".repeat(3_000));
+  add("n1", "user", "a background task ended", '[{"kind":"background-notice"}]');
+  add("m2", "user", "forget the csv");
+  db.run("INSERT INTO tasks VALUES ('c1', 'the button', 'review', 'message:m1', 0), ('c2', 'csv', 'todo', 'message:m1', 0)");
+  const answers = ["not json", `missing:Still open:\n\t"export csv" ${"é".repeat(700)}`, "x", "x", "x", "ok"];
+  const prompts: string[] = [];
+  const said: string[] = [];
+  let turn = 0;
+  const gate = createChatRequestAudit({
+    db, nonce: () => "n1", say: (_s, line) => said.push(line),
+    judge: async (prompt) => {
+      prompts.push(prompt);
+      const answer = answers[turn++]!;
+      return answer === "ok" ? { kind: "ok" } : answer.startsWith("missing:") ? { kind: "reject", why: answer.slice(8) } : { kind: "unmeasured", why: answer };
+    },
+  });
+  const held: boolean[] = [];
+  for (let i = 0; i < answers.length; i++) held.push((await gate(["s"])).has("s"));
+  expect(await rust("requestAudit", { db: path, taskId: "c1", sessionKey: "s", answers })).toEqual({ card: cardRequestSources(db, "c1"), held, prompts, said });
+  db.close();
 });
 
 describe("archive and reopen", () => {

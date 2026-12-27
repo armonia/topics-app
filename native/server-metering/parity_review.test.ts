@@ -21,7 +21,7 @@ import {
 import { replayEligible, replayScheduledReview, type ReplayCard, type ReplayComment, type ReplayInput } from "../../server/services/scheduled-review-replay";
 import {
   buildSensePrompt, claimedMainShas, commitsSinceMain, deliveryClaimWords, deliveryDiff, diffIsClipped, falseMainClaims, isOnMain,
-  landIsDeniedInWords, mainClaimReviewNote, newSenseNonce, parseSense, runSense, senseModelFor, splitDiff, threadLinesOf,
+  earlierSendBack, landIsDeniedInWords, mainClaimReviewNote, newSenseNonce, parseSense, prMark, runSense, senseModelFor, splitDiff, threadLinesOf,
 } from "../../server/services/scheduled-review-sense";
 import { PERSON_ASK_CLASSES } from "../../shared/ask-class";
 import { REAL_DATA_RULE } from "../../shared/board";
@@ -167,7 +167,26 @@ test("the prompt byte for byte, clips on both ends included", async () => {
     const input = { title: "Card \"t\"", description: sentence(), thread: threads[i % threads.length]!, humanAsk: i % 3 ? "" : "Map?", diff: diffs[i % diffs.length]!, nonce: "abc123", options: options[i % options.length] };
     const bytes = Buffer.from(buildSensePrompt(input)).toString();
     expect(await rust("prompt", { input, policy: policy() })).toBe(bytes);
+    const asked = { ...input, prBody: i % 2 ? sentence() : threads[i % threads.length]!, origin: { requests: sentence(), otherCards: i % 3 ? sentence() : "", later: i % 4 ? sentence() : "" } };
+    expect(await rust("prompt", { input: asked, policy: policy() })).toBe(Buffer.from(buildSensePrompt(asked)).toString());
   }
+});
+
+/** @covers KANBAN-REVIEW-REQUESTS-01 */
+test("a send-back read again: the PR mark, the changed body, the agent's answer", async () => {
+  const marker = "Ripasso a orario su `abcdef12`";
+  const marked = `${marker}: write the reason\n\n${prMark("old body")}`;
+  const said = (author: string, content: string) => ({ author, content, kind: "comment", createdAt: null, quiet: false });
+  for (const thread of [[], [said("system", marked)], [said("system", marked), said("agent", "the reason is X")], [said("system", `${marker}: red gates`), said("agent", "why")]]) {
+    for (const body of [null, "old body", "old body, and why 🎉"]) {
+      expect(await rust("earlierSendBack", { comments: thread, marker, body, policy: policy() })).toEqual({
+        standing: await earlierSendBack(thread, marker, async () => body), mark: prMark(body),
+      });
+    }
+  }
+  expect(await rust("messages", { commit: "abcdef1234", report: null, earlier: marked, chunks: 2 })).toEqual([
+    null, redeliveryMessage("abcdef1234", marked), splitMessage("abcdef1234", 2), noProofMessage(),
+  ]);
 });
 
 test("the diff cut on file boundaries", async () => {

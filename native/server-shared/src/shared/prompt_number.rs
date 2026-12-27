@@ -8,7 +8,7 @@ use serde_json::Value;
 use crate::shared::views_util::{get, truthy};
 
 /// The block kinds that mark a row as written by the machine.
-pub const MACHINE_ROW_KINDS: [&str; 9] = [
+pub const MACHINE_ROW_KINDS: [&str; 10] = [
     "goal-nudge",
     "hook-nudge",
     "goal-stop",
@@ -18,6 +18,7 @@ pub const MACHINE_ROW_KINDS: [&str; 9] = [
     "process-exit",
     "subagent-result",
     "scheduled-job",
+    "request-audit",
 ];
 
 /// The gateway's context envelope: a user-role row that is not a prompt.
