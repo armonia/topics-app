@@ -67,6 +67,9 @@ struct Plain {
     project: Mutex<Option<String>>,
     asked: Mutex<Vec<Vec<String>>>,
     delivered: Mutex<Vec<ExitInfo>>,
+    /// The project of every folder is paused.
+    paused: Mutex<bool>,
+    parked: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
 }
 
 const CHECKOUT: &str = "/worktrees/p/calm-fjord";
@@ -89,6 +92,18 @@ impl Server for Plain {
         Gate { allowed: true, reason: None, message: None }
     }
     fn folder_allowed(&self, _: &str) -> bool {
+        true
+    }
+    fn project_of_folder(&self, _: &str) -> Option<String> {
+        Some("p".into())
+    }
+    fn pause_stops_send(&self, project_id: Option<&str>) -> bool {
+        project_id.is_some() && *lock(&self.paused)
+    }
+    fn hold_until_resumed(&self, _: &str, _: &str, again: Box<dyn FnOnce() + Send>) -> bool {
+        let mut parked = lock(&self.parked);
+        parked.clear();
+        parked.push(again);
         true
     }
     fn task_subagent_model(&self, _: &str, _: &Launcher<'_>) -> Option<String> {
@@ -149,6 +164,34 @@ impl World {
         assert_eq!(answer.status, 200, "{}", answer.body);
         answer.body["agentId"].as_str().expect("id").to_string()
     }
+}
+
+/// A message to a child of a paused project waits, whoever sends it, and goes
+/// out on «Continue» as one send.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_to_a_child_of_a_paused_project_is_held_until_it_goes_on() {
+    let w = world("subagents-paused");
+    let id = w.spawn().await;
+    *lock(&w.server.paused) = true;
+    for input in ["one", "two"] {
+        let sent = w.ask(Verb::Send, PARENT, &id, json!({ "input": input })).await;
+        assert_eq!((sent.status, &sent.body), (202, &json!({ "ok": true, "held": true, "code": "project_paused", "sent": 0 })));
+    }
+    let listed = w.ask(Verb::List, PARENT, "", Value::Null).await;
+    assert!(listed.body["agents"][0]["waiting"].as_str().is_some_and(|said| said.contains("do not send it again")), "{}", listed.body);
+    let sent = |w: &World| lock(&w.ptys.written).iter().filter(|(_, d)| d.contains("one")).map(|(_, d)| d.clone()).collect::<Vec<_>>();
+    assert!(sent(&w).is_empty());
+
+    *lock(&w.server.paused) = false;
+    let again = lock(&w.server.parked).pop().expect("parked");
+    again();
+    for _ in 0..200 {
+        if !sent(&w).is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(sent(&w), ["\x1b[200~one\n\ntwo\x1b[201~"]);
 }
 
 /// @covers TURN-CEILING-05

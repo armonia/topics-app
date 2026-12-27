@@ -84,6 +84,14 @@ impl From<Refusal> for Answer {
 
 type Routed = Result<Answer, Answer>;
 
+const PAUSED_MESSAGE_WAIT: &str = "its project is paused: the message to it is held and goes out by itself on Continue, do not send it again";
+/// Already in line when the pause came: the line does not ask about projects, so it can still start.
+const PAUSED_IN_LINE_WAIT: &str = "its project is paused; it was already in line for this machine and starts when a place frees, stop it if it must not spend";
+
+/// A resume that meets a child still busy (409) is tried again: its turn ends by itself.
+const HELD_SEND_TRIES: u32 = 6;
+const HELD_SEND_RETRY: Duration = Duration::from_secs(5);
+
 const PROJECT_PAUSED_SPAWN_REFUSAL: &str = "Refused: the project this sub-agent would work in is paused because it went over its 24-hour usage limit. \
 Nothing was started. Wait for the window to fall back under the limit, or ask the person to press Continue or raise the limit in the project's menu.";
 
@@ -676,13 +684,6 @@ impl Subagents {
             }
             live.push(json!({ "agentId": r.id, "machine": machine_of(remote), "name": r.name, "cwd": r.cwd, "branch": r.branch, "claudeSessionId": null, "busy": true, "state": "running", "phase": null }));
         }
-        // A child held for load is said as held, so its parent does not start it again.
-        for child in &mut live {
-            let session = child["sessionKey"].as_str().or(child["agentId"].as_str());
-            if let Some(waiting) = session.and_then(|s| inner.server.load_wait(s)) {
-                child["waiting"] = waiting.into();
-            }
-        }
         // Ended children stay listed for 24 hours: `send_to_agent` brings them back.
         let alive: Vec<String> = live.iter().filter_map(|a| a["agentId"].as_str().map(str::to_string)).collect();
         for r in inner.read(|c| Ok(rows::ended_subagents(c, key, js::now_ms()))).unwrap_or_default() {
@@ -694,6 +695,30 @@ impl Subagents {
                 "claudeSessionId": r.claude_session_id, "busy": false, "state": r.state, "phase": null,
             }));
         }
+        // A child held for a paused project or for load is said as held, so its parent
+        // does not start it again. The pause is said first: "the computer is full" hid a
+        // paused project for half an hour.
+        let launcher_paused = {
+            let parent = inner.terminals.get(key)?;
+            let topic = inner.parent_topic(key);
+            let who = inner.launcher(key, topic.as_ref(), parent.as_ref(), None);
+            inner.server.pause_stops_send(inner.server.project_of_launcher(&who).as_deref())
+        };
+        for child in &mut live {
+            let load = child["sessionKey"].as_str().or(child["agentId"].as_str()).and_then(|s| inner.server.load_wait(s));
+            let held = child["agentId"].as_str().is_some_and(|id| lock(&inner.held_sends).contains_key(id));
+            let waiting = if held {
+                Some(PAUSED_MESSAGE_WAIT.to_string())
+            } else {
+                load.map(|load| {
+                    let project = child["cwd"].as_str().and_then(|cwd| inner.server.project_of_folder(cwd));
+                    if launcher_paused || inner.server.pause_stops_send(project.as_deref()) { PAUSED_IN_LINE_WAIT.to_string() } else { load }
+                })
+            };
+            if let Some(waiting) = waiting {
+                child["waiting"] = waiting.into();
+            }
+        }
         Ok(Answer::json(json!({ "agents": live })))
     }
 
@@ -704,17 +729,34 @@ impl Subagents {
         let input = body.get("input").and_then(Value::as_str).or_else(|| body.get("text").and_then(Value::as_str)).unwrap_or("");
         let row = inner.row(agent_id);
         // A message wakes a child, a turn no person typed: the quota brake applies.
-        if !input.is_empty() && (row.as_ref().is_some_and(|r| r.parent_session_key == key) || inner.owned_child(key, agent_id)?.is_some()) {
-            let parent = inner.terminals.get(key)?;
-            let topic = inner.parent_topic(key);
-            let who = inner.launcher(key, topic.as_ref(), parent.as_ref(), None);
-            let gate = inner.server.launch_gate("child-send", &who, row.as_ref().map(|r| r.cwd.as_str()));
-            if gate.reason.as_deref() == Some("project-over-budget") {
-                return Err(Answer::error(429, gate.message.unwrap_or_else(|| "In pausa: budget settimanale del progetto".into()))); // allow-italian: the sentence of Bun
+        // Both projects are asked, as at spawn: the caller's, and the one the child
+        // works in (a coordinator with no project spends the latter's day).
+        if !input.is_empty() {
+            let owned = row.as_ref().is_some_and(|r| r.parent_session_key == key) || inner.owned_child(key, agent_id)?.is_some();
+            // A native child takes a message from any session, so it is braked for any.
+            let target = row.as_ref().filter(|r| owned || (r.runtime == "topics" && r.remote_machine_id.is_none()));
+            let mut paused = None;
+            if owned {
+                let parent = inner.terminals.get(key)?;
+                let topic = inner.parent_topic(key);
+                let who = inner.launcher(key, topic.as_ref(), parent.as_ref(), None);
+                let gate = inner.server.launch_gate("child-send", &who, row.as_ref().map(|r| r.cwd.as_str()));
+                // Past the weekly budget nothing would release a held message before the week turns.
+                if gate.reason.as_deref() == Some("project-over-budget") {
+                    return Err(Answer::error(429, gate.message.unwrap_or_else(|| "In pausa: budget settimanale del progetto".into()))); // allow-italian: the sentence of Bun
+                }
+                if !gate.allowed {
+                    paused = inner.server.project_of_launcher(&who);
+                }
             }
-            if !gate.allowed {
-                // Bun holds the message until «Continue»: nothing here would release it.
-                return Err(not_wired("server-projects::release_held_child_send (the project is paused, the message was not sent)").into());
+            // Held under the project that stops it, so that project's «Continue» releases it.
+            if paused.is_none() {
+                paused = target
+                    .and_then(|r| inner.server.project_of_folder(&r.cwd))
+                    .filter(|project| inner.server.pause_stops_send(Some(project)));
+            }
+            if let Some(project) = paused {
+                return self.hold_send(call, &project, input);
             }
         }
         if let Some(row) = &row {
@@ -781,6 +823,38 @@ impl Subagents {
         inner.terminals.write(&child.id, "\r".into()).await?;
         inner.runtime.note_child_steered(&child.id);
         Ok(Answer::json(json!({ "ok": true, "sent": send.sent })))
+    }
+
+    /// The message waits in memory under its child and goes out on «Continue», through
+    /// this same route; a restart drops it. Several are one send, in order.
+    fn hold_send(&self, call: &Call, project_id: &str, input: &str) -> Routed {
+        let inner = &self.inner;
+        lock(&inner.held_sends).entry(call.agent_id.clone()).or_default().push(input.to_string());
+        let (me, parent_key, agent_id, authorized) = (Subagents { inner: inner.clone() }, call.parent_key.clone(), call.agent_id.clone(), call.authorized);
+        let handle = tokio::runtime::Handle::current();
+        let again = Box::new(move || {
+            handle.spawn(async move {
+                let Some(inputs) = lock(&me.inner.held_sends).remove(&agent_id) else { return };
+                let joined = inputs.join("\n\n");
+                for _ in 0..HELD_SEND_TRIES {
+                    let call = Call { verb: Verb::Send, parent_key: parent_key.clone(), agent_id: agent_id.clone(), query: HashMap::new(), body: Some(json!({ "input": joined })), authorized };
+                    let answer = me.answer(call).await;
+                    if answer.status != 409 {
+                        if answer.status >= 400 {
+                            eprintln!("[held-child-send] {agent_id}: the resumed message was refused (HTTP {})", answer.status);
+                        }
+                        return;
+                    }
+                    tokio::time::sleep(HELD_SEND_RETRY).await;
+                }
+                eprintln!("[held-child-send] {agent_id}: still busy after {HELD_SEND_TRIES} tries, the message was not delivered");
+            });
+        });
+        if !inner.server.hold_until_resumed(project_id, &format!("child-send:{}", call.agent_id), again) {
+            lock(&inner.held_sends).remove(&call.agent_id);
+            return Err(not_wired("server-chat::HeldTurns (the project is paused, the message was not sent)").into());
+        }
+        Ok(Answer { status: 202, body: json!({ "ok": true, "held": true, "code": "project_paused", "sent": 0 }) })
     }
 
     fn resumable(&self, row: &SubagentRow) -> Result<(), Answer> {
