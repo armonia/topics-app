@@ -2,90 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "project-tabs.spec.ts",
-      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
-      "sha": "4de0d1f1e6ed1d90fae0f6a51957f2b69852c489",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51481283044",
-      "shard": "4",
-      "at": "2026-12-24T01:42:15.744Z"
-    },
-    {
-      "file": "plan-surface.spec.ts",
-      "title": "PLANTAB-01: nessun piano si legge scorrendo di lato",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: la tab Piano non c'e': il server non ha puntato il commento del piano\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('pane-tab-plan:f4674bbd-cee4-436b-877c-524bd40859f4')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - la tab Piano non c'e': il server non ha puntato il commento del piano with timeout 15000ms\n  - waiting for getByTestId('pane-tab-plan:f4674bbd-cee4-436b-877c-524bd40859f4')",
-      "sha": "4de0d1f1e6ed1d90fae0f6a51957f2b69852c489",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51481283044",
-      "shard": "3",
-      "at": "2026-12-24T01:43:50.569Z"
-    },
-    {
-      "file": "sidebar-tab-states.spec.ts",
-      "title": "a closed row shows no command at rest and the archive glyph with Shift",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"2ad5786b-ed55-4229-b67a-5c23355f3e40\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1798076241542\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
-      "sha": "4de0d1f1e6ed1d90fae0f6a51957f2b69852c489",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51481283044",
-      "shard": "3",
-      "at": "2026-12-24T01:43:50.569Z"
-    },
-    {
-      "file": "topics-archive-boot.spec.ts",
-      "title": "ARCHIVE-BOOT-01: an archived topic leaves the boot list and the live cache; «Mostra archiviati» brings it back and reopening restores it",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(received).not.toContain(expected) // indexOf\n\nExpected substring: not \"af494523-54c0-420a-9a7b-844933d69699\"\nReceived string:        \"{\\\"963da850-ef92-4c74-8096-b3666b7ba2f7\\\":{\\\"id\\\":\\\"963da850-ef92-4c74-8096-b3666b7ba2f7\\\",\\\"name\\\":\\\"Web Search Test\\\",\\\"slug\\\":\\\"web-search-test\\\",\\\"parentId\\\":null,\\\"links\\\":[],\\\"sessionKey\\\":\\\"topic:963da850\\\",\\\"color\\\":\\\"#5865f2\\\",\\\"icon\\\":\\\"MessageSquare\\\",\\\"createdAt\\\":\\\"2026-12-24T01:28:40.188Z\\\",\\\"updatedAt\\\":\\\"2026-12-24T01:28:40.188Z\\\",\\\"archived\\\":false,\\\"sortOrder\\\":0,\\\"autonomyLevel\\\":\\\"auto-apply\\\"},\\\"bad2f337-8c54-42cd-9e79-0f7a1c22…",
-      "sha": "4de0d1f1e6ed1d90fae0f6a51957f2b69852c489",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51481283044",
-      "shard": "3",
-      "at": "2026-12-24T01:43:50.569Z"
-    },
-    {
-      "file": "board-recapture-preview.spec.ts",
-      "title": "RECAPTURE-02: niente da avviare → nessuna foto finta, una nota col motivo",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(received).toHaveLength(expected)\n\nExpected length: 0\nReceived length: 1\nReceived array:  [{\"actorDeviceName\": null, \"actorPersonName\": null, \"agentNote\": null, \"author\": \"system\", \"content\": \"🧹 Cartella del worktree liberata: il ramo `topics/lively-glass` è già in origin/main, la cartella era una copia in più. Per ripartire: `git switch topics/lively-glass` (il ramo è intatto).\", \"createdAt\": \"2026-12-24T01:29:21.703Z\", \"id\": \"3172793a-677e-4bce-9dec-3c1368731ac1\", \"kind\": \"comment\", \"media\": [], \"mentions\": [], \"messageId\": null, \"origin\": \"system\", \"quiet\": null, \"taskId\": \"06…",
-      "sha": "4de0d1f1e6ed1d90fae0f6a51957f2b69852c489",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51481283044",
-      "shard": "6",
-      "at": "2026-12-24T01:46:08.152Z"
-    },
-    {
-      "file": "browser-loopback-navigates.spec.ts",
-      "title": "the pane renders the loopback page instead of the mute new tab",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: the pane never left the new-tab page\n\nthe pane never left the new-tab page\n\nexpect(received).toMatch(expected)\n\nExpected pattern: /^(dom|video)$/\nReceived string:  \"new-tab\"\n\nCall Log:\n- Timeout 90000ms exceeded while waiting on the predicate",
-      "sha": "4de0d1f1e6ed1d90fae0f6a51957f2b69852c489",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51481283044",
-      "shard": "6",
-      "at": "2026-12-24T01:46:08.152Z"
-    },
-    {
-      "file": "sidebar-project-island.spec.ts",
-      "title": "tablet-768: children stay inside the card, arrow right of the title",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('[data-testid=\"project-window\"][data-project-path=\"/tmp/e2e-sidebar-island-1798076129149-kcoc9j/sito-armonia\"]').getByTestId('kanban-board')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 15000ms\n  - waiting for locator('[data-testid=\"project-window\"][data-project-path=\"/tmp/e2e-sidebar-island-1798076129149-kcoc9j/sito-armonia\"]').getByTestId('kanban-board')",
-      "sha": "4de0d1f1e6ed1d90fae0f6a51957f2b69852c489",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51481283044",
-      "shard": "6",
-      "at": "2026-12-24T01:46:08.152Z"
-    },
-    {
       "file": "split-da-zero.spec.ts",
       "title": "SPLIT-04: a divider moves with the arrows and evens out with Enter",
       "project": "chromium",
@@ -24000,6 +23916,90 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/52051393122",
       "shard": "6",
       "at": "2026-12-27T04:07:10.726Z"
+    },
+    {
+      "file": "board-column-volume.spec.ts",
+      "title": "COLVOL-03: le colonne di LAVORO tengono un bersaglio per ogni card, e la card in fondo si trascina",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: \"backlog\"\nReceived: \"todo\"\n\nCall Log:\n- Timeout 10000ms exceeded while waiting on the predicate",
+      "sha": "52bb14e0a13e3b6955416311182108c8ea6f5025",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52055853434",
+      "shard": "3",
+      "at": "2026-12-27T05:00:57.765Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "52bb14e0a13e3b6955416311182108c8ea6f5025",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52055853434",
+      "shard": "4",
+      "at": "2026-12-27T04:59:02.309Z"
+    },
+    {
+      "file": "browser-mobile-keyboard.spec.ts",
+      "title": "ogni campo apre la SUA tastiera, un bottone non ne apre nessuna, e la scala non si muove [MOBILE-KBD]",
+      "project": "chromium-touch-wide",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: un campo email deve dare la tastiera email, non quella di testo\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: \"email\"\nReceived: \"text\"",
+      "sha": "52bb14e0a13e3b6955416311182108c8ea6f5025",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52055853434",
+      "shard": "5",
+      "at": "2026-12-27T04:49:57.139Z"
+    },
+    {
+      "file": "project-icon-live.spec.ts",
+      "title": "named: an icon a manifest names in its own folder shows up, and comes back after a regeneration",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 0\nReceived: 1\n\nCall Log:\n- Timeout 5000ms exceeded while waiting on the predicate",
+      "sha": "52bb14e0a13e3b6955416311182108c8ea6f5025",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52055853434",
+      "shard": "6",
+      "at": "2026-12-27T04:51:41.848Z"
+    },
+    {
+      "file": "history-filters.spec.ts",
+      "title": "⌘K searches the whole history too, not its 40 newest rows",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator: getByTestId('command-palette')\nExpected: \"all\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for getByTestId('command-palette')",
+      "sha": "52bb14e0a13e3b6955416311182108c8ea6f5025",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52055853434",
+      "shard": "1",
+      "at": "2026-12-27T05:01:44.788Z"
+    },
+    {
+      "file": "system-memory-handoff.spec.ts",
+      "title": "un passaggio di consegne che va alla sessione giusta (MEM-01)",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('system-pane')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 15000ms\n  - waiting for getByTestId('system-pane')",
+      "sha": "52bb14e0a13e3b6955416311182108c8ea6f5025",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52055853434",
+      "shard": "1",
+      "at": "2026-12-27T05:01:44.788Z"
+    },
+    {
+      "file": "board-touch-targets-44.spec.ts",
+      "title": "every button of the board answers to a 44x44 area at 375px",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('kanban-board')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 15000ms\n  - waiting for getByTestId('kanban-board')",
+      "sha": "52bb14e0a13e3b6955416311182108c8ea6f5025",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52055853434",
+      "shard": "1",
+      "at": "2026-12-27T05:01:44.788Z"
     }
   ]
 }
