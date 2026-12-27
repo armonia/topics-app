@@ -9,6 +9,7 @@ use tokio::process::{Child, Command};
 
 use crate::cdp::{err, Connection};
 use crate::engine::EngineResult;
+use crate::remote_pc::Holder;
 use crate::sidecar;
 
 const DISABLED_FEATURES: &str = "AvoidUnnecessaryBeforeUnloadCheckSync,BoundaryEventDispatchTracksNodeRemoval,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,Translate,AutoDeElevate,RenderDocument,OptimizationHints,msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion";
@@ -123,6 +124,8 @@ pub struct Launched {
     child: tokio::sync::Mutex<Option<Child>>,
     pid: Option<u32>,
     profile: PathBuf,
+    /// Set for a browser on the PC (`remote_pc.rs`): no process of it is here.
+    holder: tokio::sync::Mutex<Option<Holder>>,
 }
 
 fn fresh_profile_dir() -> EngineResult<PathBuf> {
@@ -155,7 +158,7 @@ impl Launched {
                 return Err(e);
             }
         };
-        let launched = Arc::new(Self { pid: child.id(), connection, child: tokio::sync::Mutex::new(Some(child)), profile });
+        let launched = Arc::new(Self { pid: child.id(), connection, child: tokio::sync::Mutex::new(Some(child)), profile, holder: Default::default() });
         // The first answer proves the browser is up.
         match tokio::time::timeout(Duration::from_secs(30), launched.connection.call(None, "Browser.getVersion", serde_json::json!({}))).await {
             Ok(Ok(_)) => Ok(launched),
@@ -164,6 +167,14 @@ impl Launched {
                 Err(err(format!("launch: {} did not answer on its DevTools channel", executable.display())))
             }
         }
+    }
+
+    pub fn remote(connection: Arc<Connection>, holder: Holder) -> Arc<Self> {
+        Arc::new(Self { connection, child: Default::default(), pid: None, profile: PathBuf::new(), holder: tokio::sync::Mutex::new(Some(holder)) })
+    }
+
+    pub fn is_on_pc(&self) -> bool {
+        self.profile.as_os_str().is_empty()
     }
 
     pub fn pid(&self) -> Option<u32> {
@@ -176,6 +187,12 @@ impl Launched {
 
     /// Ask it to quit, then make sure the whole process group is gone.
     pub async fn close(&self) {
+        if let Some(holder) = self.holder.lock().await.take() {
+            // The bridge closes the browser and ends when its only caller hangs up.
+            self.connection.close();
+            holder.stop(Duration::from_secs(10)).await;
+            return;
+        }
         let Some(mut child) = self.child.lock().await.take() else { return };
         let _ = tokio::time::timeout(Duration::from_secs(5), self.connection.call(None, "Browser.close", serde_json::json!({}))).await;
         self.connection.close();

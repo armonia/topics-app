@@ -10,6 +10,7 @@ use std::sync::{Arc, OnceLock};
 
 use topics_server_core::{dirs, Ctx};
 
+use crate::remote_pc::RemotePc;
 use crate::sidecar::{EngineRegistry, Sidecar};
 use crate::{ChromiumEngine, EngineConfig, EngineHooks};
 
@@ -21,11 +22,11 @@ pub fn config(ctx: &Ctx) -> EngineConfig {
 ///
 /// Whoever takes it takes the pane over from Bun: `/ws/browser` has to move in
 /// the same step, or viewers would watch one browser while agents drive another.
-pub fn engine(ctx: &Ctx, hooks: EngineHooks) -> Arc<ChromiumEngine> {
+pub fn engine(ctx: &Ctx, hooks: EngineHooks, remote_pc: Option<RemotePc>) -> Arc<ChromiumEngine> {
     static ENGINE: OnceLock<Arc<ChromiumEngine>> = OnceLock::new();
     ENGINE
         .get_or_init(|| {
-            let engine = ChromiumEngine::new(config(ctx), hooks);
+            let engine = ChromiumEngine::new(EngineConfig { remote_pc, ..config(ctx) }, hooks);
             engine.sweep_orphans_at_boot();
             engine
         })

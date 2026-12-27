@@ -29,6 +29,7 @@ pub fn upgrade_of(context: String, query: Option<&str>, caller: Option<&Caller>)
         .map(|raw| raw.chars().take(CLIENT_ID_MAX).collect::<String>())
         .filter(|c| !c.is_empty() && c.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'));
     Upgrade {
+        url_hint: first("url"),
         context,
         device_id: caller.and_then(|c| c.device.clone()),
         client_id,
