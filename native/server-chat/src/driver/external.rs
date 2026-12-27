@@ -391,7 +391,7 @@ fn run(op: &str, a: &Value) -> Option<Result<Value, String>> {
             let mut top = a["top"].clone();
             let into = o(a, "into");
             chat_turn_origin::attended_by_steer(Some(&mut top), into, a.get("replay"));
-            Ok(json!({ "mark": chat_turn_origin::steered_mark(into, a.get("replay")), "top": top }))
+            Ok(json!({ "mark": chat_turn_origin::steered_mark(into, a.get("replay"), a.get("route")), "top": top }))
         }
         "move" => (|| {
             let db = open(a)?;

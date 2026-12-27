@@ -151,7 +151,13 @@ fn guest(call: &mut Call, path: &str, device: Option<&str>) -> Routed {
         GuestAction::Comment => crate::guests::guest_comment(call, &task_id, device),
         GuestAction::Edit => crate::guests::guest_edit(call, &task_id, device),
         _ => match call.get(&task_id, None)? {
-            Some(loaded) => ok(spread(&loaded["task"], json!({ "comments": loaded["comments"] }))),
+            Some(loaded) => {
+                let mut comments = loaded["comments"].clone();
+                if comments.as_array().is_some_and(|c| c.iter().any(|c| c.get("sender").is_some())) {
+                    comments = call.ports.comments_for_guest(principals, comments)?;
+                }
+                ok(spread(&loaded["task"], json!({ "comments": comments })))
+            }
             None => task_not_found(),
         },
     }

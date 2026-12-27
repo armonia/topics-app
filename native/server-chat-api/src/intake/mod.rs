@@ -11,6 +11,7 @@ mod fallback;
 mod gate;
 mod js;
 mod notices;
+mod own_words;
 mod prepare;
 mod provider;
 mod run;
@@ -74,6 +75,8 @@ pub struct TurnScope {
     pub native_child_chat: bool,
     pub sent_by_agent: bool,
     pub sent_by_person: bool,
+    /// Who sent this message and to whom, worked out by the server: `route`, `cards`.
+    pub sender: Value,
     pub continuation: bool,
     /// `{answers: [..]}` of the answer relay.
     pub carry: Option<Value>,
