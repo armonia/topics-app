@@ -120,8 +120,8 @@ export function createTurnCeiling(deps: TurnCeilingDeps, config: TurnCeilingConf
   let timer: unknown = null;
 
   /** A disk that fails costs a wait its age, never a turn. */
-  function marks<T>(use: (store: LineMarks) => T): T | undefined {
-    try { return deps.lineMarks && use(deps.lineMarks); }
+  function marks<T>(act: (store: LineMarks) => T): T | undefined {
+    try { return deps.lineMarks && act(deps.lineMarks); }
     catch (err) { console.warn("[turn-ceiling] the line's marks were not read or written:", err); return undefined; }
   }
 
