@@ -43,7 +43,7 @@ import { QuestionsChip } from './QuestionsChip';
 import { ProjectRowTail } from './ProjectRowTail';
 import { RowCounts } from './RowCounts';
 import { RowEnd } from './RowEnd';
-import { wantsPerson } from './RowSubline';
+import { WantedLine } from './RowSecondLine';
 import { useChatCounts } from './useChatCounts';
 import { numberBeyondQuestions } from './rowNumbers';
 import { QuestionPlacesContext, boxOf, climbFrom, placeQuestions, rowOf, sectionKeyOf, spaceKey, tileOf, useQuestionsHere, type ColumnRow, type ColumnState, type QuestionPlaces } from './questionPlaces';
@@ -58,7 +58,7 @@ import { openCardsByTopic } from './topicCards';
 import type { BoardTask, TaskStatus } from '@/lib/board';
 import { attentionFillFor, useBrowserLoading, useSessionActivity, useSessionLastActivity } from '@/state/signals';
 import { useTerminalLoaderState } from '@/state/agentActionHooks';
-import { mostUrgent, rowState } from '@/lib/rowState';
+import { wantsPerson, mostUrgent, rowState } from '@/lib/rowState';
 import { attentionOf, needsSeen, sendAttentionSeen, useAttentionRows, useLitAttentionRows, useTerminalAttention } from '@/state/attention';
 import { isAccordionOpen, readOpenedAccordions, summarizeSubagents, toggledAccordions, writeOpenedAccordions } from '@/lib/subagentAccordion';
 import { useChildren } from '@/state/childWork';
@@ -2747,9 +2747,9 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
   ]);
   const activity = useSessionActivity(s.id);
   const counts = useChatCounts({ here, state, subagents, onAsk: openChatWithQuestions });
-  const wants = wantsPerson(state, attention);
+  const wants = wantsPerson(state);
   /** Something is written under the name. */
-  const second = wants !== null || !!activity || !!work?.clock.plan;
+  const second = wants || !!activity || !!work?.clock.plan;
 
   return (
     // Tieni premuto = tasto destro, come ogni altra riga della sidebar. Era
@@ -2806,7 +2806,7 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
             porterebbe via. */}
         <span className="flex-1 min-w-0 flex flex-col justify-center gap-1">
           <span data-row-name="terminal" className={`truncate-tight ${isFocused ? '' : state === 'unread' || state === 'needs-you' ? 'font-semibold text-app-text' : state === 'still' ? 'text-app-text-secondary' : ''}`}>{s.name}</span>
-          {wants ?? <TerminalStatusLine subjectId={s.id} />}
+          {wants ? <WantedLine state={state} attention={attention} /> : <TerminalStatusLine subjectId={s.id} />}
         </span>
         {projectName && (
           <span className={WIDE_ROW_ONLY}><span className="text-mini truncate max-w-20 text-app-text-tertiary" title={s.cwd}>{projectName}</span></span>

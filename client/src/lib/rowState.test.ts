@@ -1,3 +1,4 @@
+/** @covers LAYOUT-47 */
 import { describe, expect, test } from 'bun:test';
 import { mostUrgent, rowState } from './rowState';
 

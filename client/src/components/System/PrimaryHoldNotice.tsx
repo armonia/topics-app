@@ -1,16 +1,12 @@
-// PrimaryHoldNotice: the boot wait of this server as primary, said at the top
-// of the app, with the one way out by hand.
+// PrimaryHoldNotice: the boot wait of this server as primary, said among the
+// system notices, with the one way out by hand.
 //
 // While the hold is active the server refuses writes until the paired nodes
-// confirm it is still the primary at its epoch. Without this band the app just
+// confirm it is still the primary at its epoch. Without this notice the app just
 // looks broken: nothing saves and nothing says why. It names the nodes still
 // missing, and "write anyway" releases the hold after a confirmation, because
 // if another node took over while this one was off, what is written here is
 // lost.
-//
-// Same amber band as `UnsentBanner` (the system warning of the grid), floated
-// at the top: the app root is a fixed full-viewport row, so there is no flow to
-// sit in above it, and the state is rare and short.
 import { SystemNotice } from './SystemNotice';
 import { useState } from 'react';
 import { ServerCog } from 'lucide-react';

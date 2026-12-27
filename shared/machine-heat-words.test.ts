@@ -1,3 +1,4 @@
+/** @covers TURN-CEILING-05 */
 import { describe, expect, test } from "bun:test";
 import { CALM_HEAT, type HeatSnapshot } from "./machine-heat";
 import { heatExplained, heatSignal, heatWait, trHeatIt } from "./machine-heat-words";

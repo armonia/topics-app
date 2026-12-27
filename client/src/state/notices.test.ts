@@ -1,3 +1,4 @@
+/** @covers LAYOUT-49 */
 import { expect, test } from 'bun:test';
 import { orderNotices } from './notices';
 

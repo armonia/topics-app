@@ -46,13 +46,12 @@ export function RowCounts({ segments, name, lead = 0 }: { segments: readonly Row
   if (shown.length === 0) return null;
   const ordered = [...shown].sort((a, b) => Number(!!b.urgent) - Number(!!a.urgent));
   const letters = Math.min(NAME_LETTERS, name.length);
-  let capsule = SIDES;
+  const upTo = (i: number) => SIDES + ordered.slice(0, i + 1).reduce((px, s, at) => px + segmentPx(s.n) + (at ? BETWEEN : 0), 0);
   const all = ordered.map((s) => s.label).join(' · ');
   return (
     <span className="row-counts" data-testid="row-counts" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
       {ordered.map((s, i) => {
-        capsule += segmentPx(s.n) + (i ? BETWEEN : 0);
-        const fold = i === 0 ? undefined : { '--need': `calc(${letters} * var(--row-letter) + ${Math.ceil(lead + FIXED + capsule)}px)` } as CSSProperties;
+        const fold = i === 0 ? undefined : { '--need': `calc(${letters} * var(--row-letter) + ${Math.ceil(lead + FIXED + upTo(i))}px)` } as CSSProperties;
         const Icon = s.icon;
         const Tag = s.onPress ? 'button' : 'span';
         return (

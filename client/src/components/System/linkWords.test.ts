@@ -1,7 +1,7 @@
 /** @covers CONNECTION-PROGRESS-01 */
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { connectionProgress } from '../../lib/connectionProgress';
-import { linkWords } from './LinkNotice';
+import { linkWords } from './linkWords';
 
 const tr = (key: string, vars: Record<string, string | number> = {}) => [key, ...Object.values(vars)].join(' ');
 const say = (now: number, notice: string | null = null) => linkWords(connectionProgress.get(), now, notice, tr);
