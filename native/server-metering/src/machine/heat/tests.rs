@@ -1,0 +1,456 @@
+//! The cases of `server/services/machine-heat.test.ts`, on the same machine.
+//! @covers TURN-CEILING-05
+
+use std::collections::HashMap;
+
+use super::*;
+
+const HOT: HeatSample = HeatSample { cpu_pct: Some(97.0), gpu_pct: None, thermal: None, load_per_core: Some(1.2), memory_pressure: false };
+const COOL: HeatSample =
+    HeatSample { cpu_pct: Some(50.0), gpu_pct: Some(20.0), thermal: Some(0.0), load_per_core: Some(0.6), memory_pressure: false };
+
+fn row(pid: i64, ppid: i64, command: &str, cpu_pct: f64) -> HeatRow {
+    HeatRow { pid, ppid, command: command.into(), cpu_pct }
+}
+
+/// A chat's build, a card's test run, a sub-agent's type check, a detached hobby job.
+fn rows() -> Vec<HeatRow> {
+    vec![
+        row(100, 1, "bun server.ts", 5.0),
+        row(200, 100, "claude --resume chat", 3.0),
+        row(201, 200, "swift build -c release", 160.0),
+        row(300, 100, "claude --resume card", 3.0),
+        row(301, 300, "bun test ./server", 90.0),
+        row(302, 301, "esbuild --service", 40.0),
+        row(400, 100, "claude --resume sub", 2.0),
+        row(401, 400, "node /w/app/node_modules/.bin/tsc --noEmit", 100.0),
+        row(500, 1, "bun /home/me/pawmart/night-queue.ts", 40.0),
+        // The person's own work, born of no chat and no card: never touched.
+        row(900, 1, "cargo build", 60.0),
+    ]
+}
+
+fn job(id: &str, session: Option<&str>, hobby: bool, cpu_pct: f64) -> PausableJob {
+    PausableJob { id: id.into(), name: id.into(), project: None, session_key: session.map(Into::into), cpu_pct, hobby, run: Default::default() }
+}
+
+struct Machine {
+    now: i64,
+    sample: HeatSample,
+    rows: Vec<HeatRow>,
+    owners: HeatOwners,
+    jobs: Vec<PausableJob>,
+    events: Vec<String>,
+    history: HashMap<String, Vec<i64>>,
+    enabled: bool,
+    said: usize,
+    /// Work of a build that heats the computer by itself: done and to do.
+    lone: Option<(i64, i64)>,
+}
+
+struct Rig(Mutex<Machine>);
+
+impl HeatHost for Rig {
+    fn now_ms(&self) -> i64 {
+        lock(&self.0).now
+    }
+    fn cores(&self) -> f64 {
+        12.0
+    }
+    fn machine(&self) -> &'static str {
+        "Mac"
+    }
+    fn sample(&self) -> HeatSample {
+        lock(&self.0).sample
+    }
+    fn processes(&self) -> Vec<HeatProcess> {
+        let m = lock(&self.0);
+        agent_processes(&m.rows, &m.owners)
+    }
+    fn efficiency(&self, pid: i64, on: bool) {
+        lock(&self.0).events.push(format!("efficiency {pid} {}", if on { "on" } else { "off" }));
+    }
+    fn forget(&self, pid: i64) {
+        lock(&self.0).events.push(format!("forget {pid}"));
+    }
+    fn enabled(&self) -> bool {
+        lock(&self.0).enabled
+    }
+    fn pausable(&self) -> Vec<PausableJob> {
+        lock(&self.0).jobs.clone()
+    }
+    fn pause(&self, job: &PausableJob) -> Result<(), String> {
+        lock(&self.0).events.push(format!("pause {}", job.id));
+        Ok(())
+    }
+    fn resume(&self, job: &PausableJob) -> Result<(), String> {
+        lock(&self.0).events.push(format!("resume {}", job.id));
+        Ok(())
+    }
+    fn durations(&self, key: &str) -> Vec<i64> {
+        lock(&self.0).history.get(key).cloned().unwrap_or_default()
+    }
+    fn record_duration(&self, key: &str, ms: i64) {
+        lock(&self.0).history.entry(key.into()).or_default().push(ms);
+    }
+    fn changed(&self, _snapshot: &HeatSnapshot) {
+        lock(&self.0).said += 1;
+    }
+}
+
+struct Bench {
+    rig: Arc<Rig>,
+    heat: MachineHeat,
+}
+
+fn bench() -> Bench {
+    let own = |key: &str, pid: i64| (key.to_string(), vec![pid]);
+    let machine = Machine {
+        now: 0,
+        sample: HOT,
+        rows: rows(),
+        owners: HeatOwners {
+            server_pid: 100,
+            // 500 was left detached by a chat: the lineage still names it.
+            sessions: vec![own("topic:chat", 200), own("topic:card", 300), own("topic:sub", 400), own("topic:night", 500)],
+            roots: vec!["/home/me/pawmart".into()],
+            personal: HashSet::new(),
+        },
+        jobs: vec![job("chat-build", Some("topic:chat"), false, 130.0), job("night-queue", None, true, 40.0)],
+        events: Vec::new(),
+        history: HashMap::new(),
+        enabled: true,
+        said: 0,
+        lone: None,
+    };
+    let rig = Arc::new(Rig(Mutex::new(machine)));
+    Bench { heat: MachineHeat::new(rig.clone()), rig }
+}
+
+impl Bench {
+    fn set(&self, change: impl FnOnce(&mut Machine)) {
+        change(&mut lock(&self.rig.0));
+    }
+    /// Ten-second beats, as the governor's.
+    fn run(&self, ms: i64) {
+        for _ in 0..ms / 10_000 {
+            self.set(|m| m.now += 10_000);
+            self.heat.tick();
+        }
+    }
+    fn events(&self) -> Vec<String> {
+        lock(&self.rig.0).events.clone()
+    }
+    fn count(&self, event: &str) -> usize {
+        self.events().iter().filter(|e| e.starts_with(event)).count()
+    }
+    fn paused(&self) -> Vec<String> {
+        self.heat.snapshot().paused.into_iter().map(|p| p.name).collect()
+    }
+}
+
+const MIN: i64 = 60_000;
+
+#[test]
+fn a_busy_gpu_counts() {
+    assert_eq!(judge_heat(&HeatSample { cpu_pct: Some(81.0), gpu_pct: Some(50.0), ..COOL }), Verdict::Hot);
+    assert_eq!(judge_heat(&HeatSample { cpu_pct: Some(81.0), ..COOL }), Verdict::Between);
+    assert_eq!(judge_heat(&HeatSample { cpu_pct: Some(52.0), gpu_pct: Some(43.0), ..COOL }), Verdict::Cool);
+}
+
+#[test]
+fn a_peak_of_a_few_seconds_does_nothing() {
+    let b = bench();
+    b.run(50_000);
+    b.set(|m| m.sample = COOL);
+    b.run(30_000);
+    assert_eq!((b.heat.level(), b.events().len()), (0, 0));
+}
+
+#[test]
+fn remedies_go_in_order_and_everything_comes_back_by_itself() {
+    let b = bench();
+    b.run(70_000);
+    // Compiles only: not the test run or what it spawned, not the person's own cargo.
+    assert_eq!(b.heat.level(), 1);
+    assert_eq!(b.events(), ["efficiency 201 on", "efficiency 401 on"]);
+    b.run(20_000);
+    assert_eq!((b.heat.level(), b.count("pause")), (3, 0));
+    b.run(10_000);
+    assert_eq!(b.heat.level(), 4);
+    assert_eq!(b.events().last().unwrap(), "pause night-queue"); // hobby first, although lighter
+    b.run(10_000);
+    assert_eq!(b.paused(), ["night-queue", "chat-build"]);
+    assert_eq!(b.heat.paused_ids(), ["night-queue", "chat-build"]);
+    assert_eq!(
+        b.heat.snapshot().to_json()["cause"],
+        json!({ "name": "swift-build", "kind": "compile", "project": null, "sessionKey": "topic:chat" })
+    );
+    b.set(|m| m.sample = COOL);
+    b.run(10 * MIN);
+    assert_eq!(b.heat.level(), 0);
+    assert_eq!((b.count("resume night-queue"), b.count("resume chat-build")), (1, 1));
+    assert_eq!(b.events()[b.events().len() - 2..], ["efficiency 201 off", "efficiency 401 off"]);
+}
+
+#[test]
+fn resume_now_frees_the_jobs_of_one_session_and_they_are_not_taken_again() {
+    let b = bench();
+    b.run(2 * MIN);
+    b.heat.resume_session("topic:chat");
+    assert_eq!(b.paused(), ["night-queue"]);
+    b.run(30_000);
+    assert_eq!(b.count("pause chat-build"), 1);
+    assert_eq!(b.paused(), ["night-queue"]);
+}
+
+#[test]
+fn an_end_time_comes_only_from_past_runs_of_the_same_job() {
+    let b = bench();
+    b.run(2 * MIN);
+    assert_eq!(b.heat.snapshot().resume_at, None);
+    b.set(|m| m.rows.retain(|r| r.pid != 201 && r.pid != 401));
+    b.run(10_000);
+    b.set(|m| m.rows.push(row(202, 200, "swift build -c release", 160.0)));
+    b.run(10_000);
+    let (now, usual) = { let m = lock(&b.rig.0); (m.now, m.history["|swift-build"][0]) };
+    assert_eq!(b.heat.snapshot().resume_at, Some(now + usual));
+}
+
+#[test]
+fn ten_minutes_of_remedies_that_are_not_enough_are_said_once() {
+    let b = bench();
+    b.run(10 * MIN);
+    assert_eq!(b.heat.snapshot().stuck_since, None);
+    b.run(3 * MIN);
+    let since = b.heat.snapshot().stuck_since;
+    assert!(since.is_some());
+    let said = lock(&b.rig.0).said;
+    b.run(MIN);
+    assert_eq!((b.heat.snapshot().stuck_since, lock(&b.rig.0).said), (since, said));
+}
+
+#[test]
+fn the_owners_pause_lasts_until_it_is_calm_and_is_not_asked_again() {
+    let b = bench();
+    b.run(13 * MIN);
+    assert!(b.heat.choose(Choice::Pause));
+    assert_eq!(b.heat.snapshot().stuck_since, None);
+    b.run(MIN);
+    assert_eq!(b.heat.snapshot().stuck_since, None);
+    assert!(b.heat.paused_ids().contains(&"chat-build".into()));
+    b.set(|m| m.sample = COOL);
+    b.run(10 * MIN);
+    assert!(b.heat.paused_ids().is_empty());
+}
+
+#[test]
+fn the_owners_leave_does_not_take_that_work_again_this_episode() {
+    let b = bench();
+    b.run(2 * MIN);
+    assert!(!b.heat.choose(Choice::Leave), "nobody was asked yet");
+    b.run(11 * MIN);
+    assert!(b.heat.choose(Choice::Leave));
+    let before = b.count("pause chat-build");
+    b.run(20 * MIN);
+    assert_eq!(b.count("pause chat-build"), before);
+}
+
+#[test]
+fn one_reading_out_of_line_changes_nothing() {
+    let b = bench();
+    let cpu = |pct: f64, of: HeatSample| b.set(move |m| m.sample = HeatSample { cpu_pct: Some(pct), ..of });
+    for _ in 0..10 {
+        cpu(99.0, HOT);
+        b.run(50_000);
+        cpu(84.0, HOT);
+        b.run(10_000);
+    }
+    assert_eq!(b.heat.level(), 4);
+    for _ in 0..10 {
+        cpu(30.0, COOL);
+        b.run(100_000);
+        cpu(72.0, COOL);
+        b.run(10_000);
+    }
+    assert_eq!((b.heat.level(), b.heat.paused_ids().len()), (0, 0));
+}
+
+#[test]
+fn a_load_that_is_not_topics_own_makes_nothing_wait() {
+    let b = bench();
+    let only = |pid: i64| rows().into_iter().map(|r| HeatRow { cpu_pct: if r.pid == pid { 100.0 } else { 0.0 }, ..r }).collect();
+    // The agents hold one core of twelve; the rest of the 97% is the person's.
+    b.set(|m| m.rows = only(201));
+    b.run(5 * MIN);
+    assert_eq!((b.heat.level(), b.count("pause")), (1, 0));
+    b.set(|m| m.rows = rows());
+    b.run(2 * MIN);
+    assert_eq!(b.heat.level(), 4);
+    // What is held stopped reads zero and still counts as ours.
+    b.set(|m| m.rows = only(401));
+    b.run(2 * MIN);
+    assert_eq!(b.heat.level(), 4);
+    // The two held jobs still weigh 14%, above the lower share, until their pause runs out.
+    b.set(|m| m.rows.clear());
+    b.run(20 * MIN);
+    assert_eq!((b.heat.level(), b.heat.paused_ids().len()), (1, 0));
+}
+
+#[test]
+fn the_switch_off_and_a_shutdown_undo_every_remedy() {
+    for by_switch in [true, false] {
+        let b = bench();
+        b.run(2 * MIN);
+        assert_eq!(b.heat.level(), 4);
+        b.set(|m| {
+            m.enabled = !by_switch;
+            m.events.clear();
+        });
+        if by_switch {
+            b.run(10_000);
+        } else {
+            b.heat.restore();
+        }
+        assert_eq!((b.heat.level(), b.heat.snapshot()), (0, HeatSnapshot::calm("Mac")));
+        assert!(b.heat.paused_ids().is_empty());
+        assert_eq!(b.events(), ["resume night-queue", "resume chat-build", "efficiency 201 off", "efficiency 401 off"]);
+    }
+}
+
+#[test]
+fn a_slowed_compile_that_ends_leaves_the_books() {
+    let b = bench();
+    b.run(2 * MIN);
+    b.set(|m| m.rows.retain(|r| r.pid != 201));
+    b.run(10_000);
+    assert_eq!(b.count("forget 201"), 1);
+}
+
+#[test]
+fn a_build_that_heats_the_computer_by_itself_is_paused_at_most_once() {
+    let work = 10 * MIN;
+    let b = bench();
+    b.set(|m| {
+        m.lone = Some((0, work));
+        m.jobs = vec![job("cmd:201", Some("topic:chat"), false, 88.0 * 12.0)];
+    });
+    let mut ended = None;
+    while ended.is_none() && b.rig.now_ms() < 60 * MIN {
+        let stopped = b.count("pause") > b.count("resume");
+        b.set(|m| {
+            m.now += 10_000;
+            let (done, work) = m.lone.as_mut().unwrap();
+            if !stopped {
+                *done += 10_000;
+            }
+            let runs = *done < *work;
+            m.sample = HeatSample { cpu_pct: Some(if runs && !stopped { 98.0 } else { 10.0 }), ..COOL };
+            m.rows = if runs { vec![row(200, 100, "claude", 0.0), row(201, 200, "cargo build", if stopped { 0.0 } else { 88.0 * 12.0 })] } else { Vec::new() };
+        });
+        b.heat.tick();
+        let over = lock(&b.rig.0).lone.is_some_and(|(done, work)| done >= work);
+        ended = over.then(|| b.rig.now_ms());
+    }
+    assert!(b.count("pause") <= 1);
+    assert!(ended.expect("it ends") <= 26 * MIN);
+}
+
+#[test]
+fn a_share_of_topics_that_swings_does_not_make_the_level_swing() {
+    let b = bench();
+    let (mut changes, mut last) = (0, b.heat.level());
+    for beat in 0..360 {
+        let pct = if beat / 4 % 2 == 1 { 35.0 } else { 3.0 };
+        b.set(|m| m.rows = rows().into_iter().map(|r| HeatRow { cpu_pct: if r.pid == 201 { pct * 12.0 } else { 0.0 }, ..r }).collect());
+        b.run(10_000);
+        changes += usize::from(b.heat.level() != last);
+        last = b.heat.level();
+    }
+    assert!(changes <= 4, "{changes}");
+}
+
+#[test]
+fn the_own_share_goes_up_at_20_and_down_after_two_minutes_under_10() {
+    let mut own = OwnShare::default();
+    let steps = [(19.0, 0, false), (20.0, 10_000, true), (12.0, 10 * MIN, true), (9.0, 11 * MIN, true), (9.0, 13 * MIN - 1, true), (9.0, 13 * MIN, false), (15.0, 14 * MIN, false)];
+    for (pct, at, want) in steps {
+        assert_eq!(own.judge(pct, at), want, "{pct} at {at}");
+    }
+}
+
+#[test]
+fn what_a_person_starts_in_their_own_terminal_is_theirs() {
+    let owners = HeatOwners {
+        server_pid: 100,
+        sessions: vec![("topic:chat".into(), vec![200]), ("term:mine".into(), vec![600])],
+        personal: HashSet::from(["term:mine".into()]),
+        roots: vec!["/home/me/app".into()],
+    };
+    let table = [
+        row(100, 1, "bun server.ts", 1.0),
+        row(200, 100, "claude --resume chat", 1.0),
+        row(201, 200, "cargo build", 90.0),
+        // A shell pane of Topics, under the server like everything Topics opens.
+        row(600, 100, "-zsh", 0.0),
+        row(601, 600, "cargo build", 90.0),
+        // Their own terminal app, in a project Topics knows.
+        row(700, 1, "rustc /home/me/app/src/main.rs", 90.0),
+    ];
+    assert_eq!(agent_processes(&table, &owners).iter().map(|p| p.pid).collect::<Vec<_>>(), [200, 201]);
+}
+
+#[test]
+fn a_shell_stays_a_persons_after_it_closes_unless_an_agent_ran_in_it() {
+    let mut shells = PersonalShells::default();
+    let open = [("term:mine".to_string(), false), ("term:a".to_string(), false), ("term:sub".to_string(), true)];
+    assert_eq!(shells.see(&open, &[]).len(), 2);
+    assert_eq!(*shells.see(&[], &["term:a".into()]), HashSet::from(["term:mine".into()]));
+}
+
+#[test]
+fn a_detached_job_of_a_hobby_project_passes_the_same_screen_as_the_commands() {
+    let table = [row(800, 1, "bun /home/me/app/dev-server.ts", 30.0), row(810, 1, "bun /home/me/app/night-queue.ts", 20.0), row(820, 1, "bun /w/other.ts", 20.0), row(830, 1, "cargo test", 20.0), row(840, 1, "make", 0.0), row(841, 840, "cargo build", 50.0)];
+    let owners = HeatOwners { sessions: vec![("topic:chat".into(), vec![800, 810, 820, 830, 840])], roots: vec!["/home/me/app".into()], ..Default::default() };
+    let command = |pid: i32| crate::machine::governor::FreezableRun { id: format!("cmd:{pid}"), pid, ..Default::default() };
+    let input = TargetsInput {
+        rows: &table,
+        processes: &agent_processes(&table, &owners),
+        commands: vec![command(830), command(840)],
+        detached: vec![vec![800, 810, 820]],
+        hobbies: &["/home/me/app".into()],
+    };
+    // 800 has somebody connected to it, 820 is no hobby, 830 holds a test run.
+    let jobs = heat_targets(input, &mut |pid| pid != 800);
+    let seen: Vec<_> = jobs.iter().map(|j| (j.id.as_str(), j.name.as_str(), j.project.as_deref(), j.hobby, j.cpu_pct)).collect();
+    assert_eq!(seen, [("cmd:840", "cargo", None, false, 50.0), ("detached:810", "night-queue.ts", Some("app"), true, 20.0)]);
+}
+
+#[test]
+fn a_test_run_is_never_taken_for_a_compile() {
+    for cmd in ["cargo test --release", "swift test", "bun run test", "xcodebuild -scheme App test", "node /x/playwright test"] {
+        assert_eq!(classify_command(cmd), HeatKind::Test, "{cmd}");
+    }
+    for cmd in ["cargo build --release", "swift build", "/usr/bin/swiftc -O a.swift", "vite build", "bun /w/node_modules/.bin/eslint ."] {
+        assert_eq!(classify_command(cmd), HeatKind::Compile, "{cmd}");
+    }
+    assert_eq!(classify_command("vite preview --port 4000"), HeatKind::Other);
+    assert_eq!(tool_name("node /w/node_modules/typescript/bin/tsc -p ."), "tsc");
+}
+
+#[test]
+fn the_signal_names_the_cause_and_the_time_it_knows() {
+    let now = 1_000_000_000;
+    let cause = HeatCause { name: "swift-build".into(), kind: Some(CauseKind::Compile), project: None, session_key: None };
+    let hot = HeatSnapshot { level: 3, cause: Some(cause), resume_at: Some(now + 4 * MIN), ..HeatSnapshot::calm("Mac") };
+    assert_eq!(heat_signal_it(&hot, now), "Mac carico · compilazione · ~4 min"); // allow-italian: the menu line
+    assert_eq!(heat_signal_it(&HeatSnapshot { resume_at: Some(now - 1), ..hot.clone() }, now), "Mac carico · compilazione"); // allow-italian: same
+    assert_eq!(heat_signal_it(&HeatSnapshot { resume_at: Some(now + 90 * MIN), ..hot.clone() }, now), "Mac carico · compilazione · ~1 h 30 min"); // allow-italian: same
+    assert_eq!(heat_signal_it(&HeatSnapshot { cause: None, machine: "computer", ..hot }, now), "Computer carico"); // allow-italian: same
+}
+
+#[test]
+fn a_mute_macos_tool_is_not_zero() {
+    assert_eq!(parse_gpu_percent(r#""PerformanceStatistics" = {"Device Utilization %"=43,"Renderer Utilization %"=12}"#), Some(43.0));
+    assert_eq!((parse_gpu_percent(""), parse_thermal_state("2\n"), parse_thermal_state(""), parse_thermal_state("4")), (None, Some(2.0), None, None));
+}

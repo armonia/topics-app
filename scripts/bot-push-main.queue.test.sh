@@ -19,8 +19,10 @@ case "$1" in
       create) echo "https://github.com/o/r/pull/7" ;;
       merge) case "$*" in *--disable-auto*) echo off >> "$STATE/dequeued" ;; *) echo merge >> "$STATE/enqueued" ;; esac ;;
       close) echo close >> "$STATE/closed" ;;
-      view) case "$*" in
-        *isInMergeQueue*) echo "${IN_QUEUE:-true}" ;;
+      view)
+        # The real gh has no such --json field: exit 1 with this message.
+        case "$*" in *isInMergeQueue*) echo 'Unknown JSON field: "isInMergeQueue"' >&2; exit 1 ;; esac
+        case "$*" in
         *headRefOid*) echo deadbeef ;;
         *"--json id"*) echo PR_node ;;
         *) echo "${PR_STATE:-MERGED abc123}" ;;
@@ -29,6 +31,11 @@ case "$1" in
     exit 0 ;;
   api)
     case "$*" in
+      *pullRequest\(number*) # ENTRY: queue entry state, NONE = not queued, fail = unreadable
+        [ "${ENTRY:-}" = fail ] && { echo "gh: GraphQL error" >&2; exit 1; }
+        all="$*"; filter="${all#*--jq }"; e="${ENTRY:-AWAITING_CHECKS}"; in=true; q="{\"state\":\"$e\"}"
+        [ "$e" = NONE ] && { in=false; q=null; }
+        echo "{\"data\":{\"repository\":{\"pullRequest\":{\"isInMergeQueue\":$in,\"mergeQueueEntry\":$q}}}}" | jq -r "$filter"; exit 0 ;;
       *rerun-failed-jobs*) echo "$*" >> "$STATE/reruns"; exit "${RERUN_EXIT:-0}" ;;
       *workflows/ci.yml/runs*) # the CI run of the PR commit; a re-run moves it to attempt 2
         all="$*"; filter="${all#*--jq }"; attempt="${CI_ATTEMPT:-1}"; concl="${CI_CONCLUSION:-}"
@@ -36,10 +43,12 @@ case "$1" in
         status=completed; [ -z "$concl" ] && status=in_progress
         echo "{\"workflow_runs\":[{\"id\":99,\"run_attempt\":$attempt,\"status\":\"$status\",\"conclusion\":\"$concl\"}]}" | jq -r "$filter"; exit 0 ;;
       *head_sha=*) # real shape of actions/runs: only a CI run on the PR commit, verdict never listed
+        [ "${CI_RUNS:-}" = fail ] && { echo "gh: HTTP 502" >&2; exit 1; }
         all="$*"; filter="${all#*--jq }"; n="${CI_RUNS:-1}"; runs=""
         for ((i = 0; i < n; i++)); do runs="$runs{\"head_sha\":\"deadbeef\",\"event\":\"pull_request\",\"status\":\"in_progress\"},"; done
         echo "{\"total_count\":$n,\"workflow_runs\":[${runs%,}]}" | jq -r "$filter"; exit 0 ;;
-      *actions/runs*) echo "${MG_RUNS:-1}"; exit 0 ;;
+      *actions/runs*) [ "${MG_RUNS:-}" = fail ] && { echo "gh: HTTP 502" >&2; exit 1; }
+        echo "${MG_RUNS:-1}"; exit 0 ;;
       *dequeuePullRequest*) echo dq >> "$STATE/dequeued"; exit 0 ;;
     esac ;;
 esac
@@ -98,7 +107,7 @@ guard_case() { # <name> <CI_RUNS> <MG_RUNS>
   local d="$tmp/$1"; mkdir -p "$d"
   out=$(STATE=$d QUEUE_SIZES=2 PR_STATE="OPEN " CI_RUNS="$2" MG_RUNS="$3" PATH="$tmp/bin:$PATH" RUNNER_TEMP="$d" GITHUB_REPOSITORY=o/r \
     BOT_PUSH_WAIT_QUEUE=1 BOT_PUSH_ENQUEUE=1 BOT_PUSH_POLL_SEC=0 BOT_PUSH_GUARD_MIN=0 BOT_PUSH_ENQUEUE_TIMEOUT_MIN=60 \
-    bash "$here/bot-push-main.sh" 2>&1); rc=$?
+    timeout 20 bash "$here/bot-push-main.sh" 2>&1); rc=$?
   if [ "$rc" = 4 ] && [ -f "$d/closed" ] && [ -f "$d/dequeued" ]; then echo "ok   $1"
   else echo "FAIL $1: exit $rc, closed=$([ -f "$d/closed" ] && echo y || echo n), dequeued=$([ -f "$d/dequeued" ] && echo y || echo n): $out"; fail=1; fi
 }
@@ -112,6 +121,21 @@ out=$(STATE=$d QUEUE_SIZES=2 PR_STATE="OPEN " CI_RUNS=1 MG_RUNS=1 PATH="$tmp/bin
   bash "$here/bot-push-main.sh" 2>&1); rc=$?
 if [ "$rc" = 4 ] && [ ! -f "$d/closed" ] && [ ! -f "$d/dequeued" ]; then echo "ok   ci-running-no-verdict-is-not-aborted"
 else echo "FAIL ci-running-no-verdict: exit $rc, closed=$([ -f "$d/closed" ] && echo y || echo n): $out"; fail=1; fi
+# The guard leaves a PR alone when it waits its turn (no group yet, so no run is
+# due) or when a read fails; a failed read is in the log. GUARD_MIN=0 = window expired.
+spared_case() { # <name> <ENTRY> <CI_RUNS> <MG_RUNS> <want in the log, or "">
+  local d="$tmp/$1"; mkdir -p "$d"
+  out=$(STATE=$d QUEUE_SIZES=2 PR_STATE="OPEN " ENTRY="$2" CI_RUNS="$3" MG_RUNS="$4" PATH="$tmp/bin:$PATH" RUNNER_TEMP="$d" GITHUB_REPOSITORY=o/r \
+    BOT_PUSH_WAIT_QUEUE=1 BOT_PUSH_ENQUEUE=1 BOT_PUSH_POLL_SEC=0 BOT_PUSH_GUARD_MIN=0 BOT_PUSH_ENQUEUE_TIMEOUT_MIN=0 \
+    bash "$here/bot-push-main.sh" 2>&1); rc=$?
+  if [ "$rc" = 4 ] && [ ! -f "$d/closed" ] && [ ! -f "$d/dequeued" ] && [[ "$out" == *"$5"* ]]; then echo "ok   $1"
+  else echo "FAIL $1: exit $rc, closed=$([ -f "$d/closed" ] && echo y || echo n): $out"; fail=1; fi
+}
+spared_case waiting-its-turn-is-not-aborted QUEUED 1 0 ""
+spared_case not-in-the-queue-is-not-aborted NONE 1 0 ""
+spared_case unreadable-queue-entry-is-logged fail 1 0 "merge queue entry cannot be read"
+spared_case unreadable-merge-group-runs-is-logged AWAITING_CHECKS 1 fail "merge_group runs cannot be read"
+spared_case unreadable-ci-runs-is-logged AWAITING_CHECKS fail 0 "CI runs of its commit cannot be read"
 # A red CI on the version PR (card ead35dda): re-run once, then close. The deadline is
 # 60 min away: a case that waits for it does not end here (timeout 20 = FAIL).
 red_case() { # <name> <CI_CONCLUSION> <CI_AFTER_RERUN> <CI_ATTEMPT> <RERUN_EXIT> <want reruns> <want closed y|n> <PR_OPEN>

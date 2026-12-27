@@ -44,7 +44,7 @@ import { BRANCH_NOWHERE_REASON, carriedBranch, UNPLANTED_DELIVERY_COMMIT } from 
 import type { BundleReach } from "./branch-on-origin";
 import { defaultLifecycleHooks, type HookOutcome, type LifecycleHookRunner } from "./lifecycle-hooks";
 import { createLateCommentGate } from "./node-late-comment";
-import { nodeRunDescription, withNodeRunLanguage } from "./node-run-brief";
+import { lastRoundAt, nodeRunDescription, withNodeRunLanguage } from "./node-run-brief";
 import type { OutputLanguage } from "../../shared/types";
 import { createRunWithBundle } from "./node-bundle-ladder";
 import { NODE_STALL_MS, observeRun, type StallWatch } from "./node-run-stall";
@@ -910,6 +910,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         lastNodeRun.delete(task.id);
       }
       const briefedAt = new Date();
+      const roundAt = lastRoundAt(svc.get(task.id)?.comments ?? []);
       const runInput: Parameters<typeof node.createRun>[0] = {
         baseUrl,
         token,
@@ -933,6 +934,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
           model: policy?.model ?? task.model ?? settings.model ?? null,
           effort: policy ? settings.effort : (settings.effort && settings.effort !== "auto" ? settings.effort : null),
           ...(baseBranch ? { baseBranch } : {}),
+          ...(roundAt ? { roundAt } : {}),
           // Only a lane with no node-run hook to carry it (the cloud) gets the identity in the body.
           ...(gitIdentity && node.skipsGitIdentity?.(baseUrl) ? { gitIdentity } : {}),
           // The origin's pause travels with the launch: the claim gate already

@@ -5,6 +5,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { callSendChatMessage, callSendToAgent } from "./topics-mcp-server";
+import { bridgeOutcome } from "../../shared/session-message";
 
 const A = { baseUrl: "http://x", sessionKey: "topic:mine" };
 const stub = (impl: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>) => impl as typeof fetch;
@@ -22,6 +23,16 @@ describe("send_chat_message into a paused project", () => {
     expect(posted).toHaveLength(1);
     expect(out).toContain("is paused");
     expect(out).toContain("send it again");
+    // The chat that sent it says so too, instead of drawing it as delivered.
+    expect(bridgeOutcome(out)).toBe("held");
+  });
+
+  test("a turn with no words is said as such, and a real answer is never mistaken for it", async () => {
+    const reply = (deltas: string) => callSendChatMessage(A, { topic_id: "t1", message: "hi" }, stub(async (url) => String(url).endsWith("/api/topics/t1")
+      ? new Response(JSON.stringify({ topic: { sessionKey: "topic:target", name: 'Tar"get' } }))
+      : new Response(`${deltas}data: [DONE]\n\n`)));
+    expect(bridgeOutcome(await reply(""))).toBe("silent");
+    expect(bridgeOutcome(await reply(`data: ${JSON.stringify({ choices: [{ delta: { content: 'Sent to "Bea" as you asked.' } }] })}\n\n`))).toBeNull();
   });
 });
 
@@ -30,5 +41,6 @@ describe("send_to_agent into a paused project", () => {
     const out = await callSendToAgent(A, { agent_id: "child-1", input: "go on" }, stub(async () => new Response(JSON.stringify({ ok: true, held: true, sent: 0 }), { status: 202 })));
     expect(out).toContain("held for child-1");
     expect(out).toContain("send it again");
+    expect(bridgeOutcome(out)).toBe("held");
   });
 });

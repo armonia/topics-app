@@ -1,0 +1,117 @@
+{
+ "GET a calm computer": {
+  "request": "GET /api/machine/heat",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "cause": null,
+   "level": 0,
+   "machine": "computer",
+   "ownerName": null,
+   "paused": [],
+   "resumeAt": null,
+   "signal": null,
+   "since": null,
+   "stuckSince": null,
+   "waiting": []
+  }
+ },
+ "POST an agent does not choose what is paused": {
+  "request": "POST /api/machine/heat/choice",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "person_only",
+   "error": "choosing what to pause for load is a control on the agents: only the person can do it, from the Topics app. A request carrying an agent credential is refused"
+  }
+ },
+ "POST a choice that is none": {
+  "request": "POST /api/machine/heat/choice",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "choice must be pause or leave"
+  }
+ },
+ "POST a choice without a body": {
+  "request": "POST /api/machine/heat/choice",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "choice must be pause or leave"
+  }
+ },
+ "POST a choice nobody asked for": {
+  "request": "POST /api/machine/heat/choice",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": false
+  }
+ },
+ "POST an agent does not lift its own wait": {
+  "request": "POST /api/machine/heat/resume",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "person_only",
+   "error": "resuming work held for load is a control on the agents: only the person can do it, from the Topics app. A request carrying an agent credential is refused"
+  }
+ },
+ "POST resume without a session": {
+  "request": "POST /api/machine/heat/resume",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "sessionKey required"
+  }
+ },
+ "POST resume a session that waits for nothing": {
+  "request": "POST /api/machine/heat/resume",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "POST the reading does not take a POST": {
+  "request": "POST /api/machine/heat",
+  "status": 404,
+  "headers": {
+   "content-type": "text/plain;charset=utf-8"
+  },
+  "body": "Not Found"
+ },
+ "GET the choice is not read": {
+  "request": "GET /api/machine/heat/choice",
+  "status": 404,
+  "headers": {
+   "content-type": "text/plain;charset=utf-8"
+  },
+  "body": "Not Found"
+ }
+}

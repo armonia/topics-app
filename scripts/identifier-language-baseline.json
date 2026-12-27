@@ -437,7 +437,6 @@
     ],
     "client/src/components/MessageContent.tsx": [
       "RipresoBanner",
-      "WokenBanner",
       "approxK",
       "hljsReady",
       "resto",

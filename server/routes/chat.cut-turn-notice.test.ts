@@ -13,6 +13,7 @@
  * `lib/cancelled-notice.test.ts`, here the question is whether it ARRIVES.
  * @covers CHAT-REL-02
  */
+import { chatRequest } from "../lib/chat-request-test-support";
 import { describe, expect, test, beforeAll, afterAll } from "bun:test";
 import { setupTestDataDir, createTestAppContext, cleanupTestDataDir, testTmpDir } from "../../tests/integration/helpers";
 import { createChatRouter } from "./chat";
@@ -84,7 +85,7 @@ async function harness(): Promise<Harness> {
 
     captured = undefined;
     const url = new URL("http://topics.test/api/chat");
-    const req = new Request(url.toString(), {
+    const req = chatRequest(url.toString(), {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ sessionKey, messages: [{ role: "user", content: "write the whole document" }], ...extra }),

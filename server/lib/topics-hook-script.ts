@@ -38,6 +38,14 @@ export function worktreeHookPath(home: string = topicsHome()): string {
 }
 
 /**
+ * Where the worktree hook reads which binary makes the checkouts (the turn
+ * host's `--worktree-add`): a shell script cannot ask the server's own lookup.
+ */
+export function worktreeBinPath(home: string = topicsHome()): string {
+  return join(home, "claude-hooks", "turn-host-path");
+}
+
+/**
  * The worktree hook a Claude session Topics launches gets: the script, or null
  * when `claude_worktree_hooks` is off. Read at every spawn, one answer for the
  * chat engine and the terminal pane.

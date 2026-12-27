@@ -23,6 +23,7 @@ import { clampScrollOffset } from '../../state/pane/adapters';
 import {
   SCROLL_TO_MESSAGE_EVENT,
   peekScrollToMessage,
+  scrollToMessageHasFired,
   consumeScrollToMessage,
   markScrollToMessageFired,
   scrollToMessageAlign,
@@ -39,6 +40,7 @@ import {
   type ScrollEvent,
 } from './scrollAuthority';
 import { coalesceToolRuns, itemHolds, type CoalescedMessage } from './coalesceToolRun';
+import { groupSessionRuns, replyCalls, type SessionRunItem } from './sessionRuns';
 import { SkeletonChatMessages } from '../Shared/Skeleton';
 import { PreviewTail } from './PreviewTail';
 import { listPaintedAndWhole } from './listPaintedAndWhole';
@@ -488,10 +490,11 @@ export function MessageList({
    * la corsa qui, il raggruppatore vede finalmente il gruppo e il vestito si
    * paga una volta. Vedi `coalesceToolRun.ts`.
    */
-  const { items: settledItems, carrierById } = useMemo(
-    () => coalesceToolRuns(visibleMessages),
-    [visibleMessages],
-  );
+  const { items: settledItems, carrierById } = useMemo(() => {
+    const runs = coalesceToolRuns(visibleMessages);
+    // Messages with one session, one after the other, are one item too.
+    return groupSessionRuns(runs.items, runs.carrierById);
+  }, [visibleMessages]);
 
   /**
    * La lista da renderizzare: il prefisso fuso più, in fondo, la bolla viva.
@@ -504,9 +507,11 @@ export function MessageList({
    * il render a `MessageBubble`, che è `memo`.
    */
   const filteredMessages = useMemo(
-    () => (liveTail ? [...settledItems, liveTail as CoalescedMessage] : settledItems),
+    () => (liveTail ? [...settledItems, liveTail as SessionRunItem] : settledItems),
     [settledItems, liveTail],
   );
+  /** The calls of each answer that reply to another session. */
+  const answersOf = useMemo(() => replyCalls(filteredMessages), [filteredMessages]);
   /** The chat's last word, past a background notice after it: where Retry and a plan's buttons go. */
   const lastWord = useMemo(() => lastConversationMessage(filteredMessages), [filteredMessages]);
 
@@ -1484,6 +1489,11 @@ export function MessageList({
       }
       return;
     }
+    // A jump that landed is run again to correct it, but never under the hand: the
+    // row moved between press and release, and the click on it was lost.
+    const landed = scrollToMessageHasFired(topic.id);
+    const underTheHand = () => landed && Date.now() < gestureUntilRef.current;
+    if (underTheHand()) return;
     // markFired, NOT consume: opening from the palette also fires a message
     // reload whose completion runs the bottom-anchor effects AFTER this jump —
     // with the target consumed their peek-guard is gone and the list snaps
@@ -1522,6 +1532,7 @@ export function MessageList({
         jumpPlaceRef.current = coverUntilDrawn(scroller, rowNow);
       }
       requestAnimationFrame(() => {
+        if (underTheHand()) return;
         virtuosoRef.current?.scrollToIndex({ index, align: 'center' });
       });
     }
@@ -2556,6 +2567,7 @@ export function MessageList({
                   onMessage={onMessage}
                   onRetry={isLastAssistant ? onRetry : undefined}
                   promptNumber={promptNumbers.get(msg.id)}
+                  answers={answersOf.get(msg.id)}
                   entering={entrance.isEntering(msg.id, performance.now())}
                 />
               </div>

@@ -183,3 +183,15 @@ export function purgeTopicBrowserState(
     contextsReleased: contexts,
   };
 }
+
+/** Where the page of a context is, as the window of that chat last saved it. */
+export function topicSheetUrl(db: Database, windowTopicId: string, contextId: string): string | null {
+  try {
+    const row = db.query("SELECT value FROM ui_state WHERE key = ?").get(`${TOPIC_BROWSER_PREFIX}${windowTopicId}`) as { value: string } | null;
+    const tabs = (JSON.parse(row?.value ?? "null") as { tabs?: { contextId?: string; url?: string }[] } | null)?.tabs;
+    const url = tabs?.find((t) => t.contextId === contextId)?.url;
+    return url && url !== "about:blank" ? url : null;
+  } catch {
+    return null;
+  }
+}
