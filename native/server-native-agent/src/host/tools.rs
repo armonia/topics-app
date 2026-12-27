@@ -158,11 +158,12 @@ impl HeavySlots for Heavy {
                 let _ = stop.send(Some("stopped".into()));
             })
         });
-        let place = crate::heavy::place_for(&self.address.base_url(), command, &watch).await;
+        // The note about the wait is the turn host's: Bun's own in-process command says none.
+        let queued = crate::heavy::place_for(&self.address.base_url(), command, &watch).await;
         if let Some(task) = forward {
             task.abort();
         }
-        place.map(|p| Box::new(Place { _place: p }) as Box<dyn HeavyLease>)
+        queued.place.map(|p| Box::new(Place { _place: p }) as Box<dyn HeavyLease>)
     }
 }
 
