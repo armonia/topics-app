@@ -216,12 +216,12 @@ describe("delete a chat forever", () => {
 
   test("the scan of the files lets the server answer meanwhile", async () => {
     const f = await fixture("7");
-    // Enough words elsewhere that the scan takes several slices.
+    // Enough words elsewhere that the scan takes several slices on a fast machine too (600 rows gave two).
     const filler = "parole ".repeat(20_000);
     const insert = f.ctx.db.prepare("INSERT INTO messages (id, session_key, role, content, timestamp, sort_order) VALUES (?, ?, 'assistant', ?, ?, ?)");
     const now = new Date().toISOString();
     f.ctx.db.transaction(() => {
-      for (let i = 0; i < 600; i++) insert.run(`filler-${i}`, f.other.sessionKey, filler, now, 100 + i);
+      for (let i = 0; i < 2400; i++) insert.run(`filler-${i}`, f.other.sessionKey, filler, now, 100 + i);
     })();
     let turns = 0;
     let scanning = true;

@@ -1,52 +1,5 @@
 ## ADDED Requirements
 
-### Requirement: RUSTSRV-01 - One HTTP and WebSocket contract judges both servers
-
-The HTTP and WebSocket contract SHALL run unchanged against any server started
-by the command it is given: same tests, same golden values.
-
-The golden values SHALL be recorded against Bun only, and recording SHALL be
-refused when another server command is set.
-
-#### Scenario: the server under test is swapped
-- **GIVEN** a server command different from the default one
-- **WHEN** the contract runs
-- **THEN** it SHALL compare that server with the same golden values
-
-#### Scenario: recording against the server being judged
-- **GIVEN** a server command different from the default one
-- **WHEN** recording of the golden values is asked for
-- **THEN** it SHALL be refused
-
-The contract SHALL compare the headers that carry safety (cookies with their
-attributes, Content-Security-Policy, Vary) and its result SHALL NOT depend on
-the programs installed on the machine or the order of its filesystem.
-
-#### Scenario: a cookie or a policy changes
-- **GIVEN** a server that sets the session cookie or a policy differently
-- **WHEN** the contract runs
-- **THEN** it SHALL turn red
-
-The masking of what changes from run to run SHALL keep what a client would
-feel: the form of a date, the unit of a clock. The name of a program installed
-on the machine SHALL NOT be compared.
-
-#### Scenario: a difference under the masking
-- **GIVEN** a server that drops an exposed header, writes a date in another form
-  or sends seconds in place of milliseconds
-- **WHEN** the contract runs
-- **THEN** it SHALL turn red
-
-#### Scenario: a machine without a Chromium browser
-- **GIVEN** golden values recorded where a browser is installed
-- **WHEN** the contract runs where none is
-- **THEN** the name of the engine SHALL NOT turn it red
-
-#### Scenario: an answer held back in front
-- **GIVEN** a front that delivers `/api/chat` only when the turn ends
-- **WHEN** the contract runs
-- **THEN** it SHALL turn red
-
 ### Requirement: RUSTSRV-02 - A server in front never turns a LAN caller into the owner
 
 A caller from the local network that is not paired SHALL be refused, whether it
@@ -83,6 +36,14 @@ serve every door the front was holding.
 - **WHEN** the server gives it up
 - **THEN** Bun SHALL answer on the public port and on the tunnel ports, and who
   enters from a tunnel SHALL NOT be the owner
+
+The server SHALL report who answers on the public port and why, and the panel
+SHALL show it beside the switch.
+
+#### Scenario: the switch is on and Bun is answering
+- **GIVEN** the setting on and a front that does not stay up
+- **WHEN** the system status is read
+- **THEN** it SHALL report that the front was given up, or that it never started
 
 With the switch on, the front SHALL be a health subsystem and, when it is not
 serving, a problem of the Health view that opens the switch. With the switch off
@@ -135,3 +96,77 @@ already marked as a node SHALL follow the guest rules while it belongs to a gues
 - **GIVEN** a caller going through the front
 - **WHEN** it asks what only the front may ask of Bun
 - **THEN** it SHALL not be answered with it
+
+### Requirement: RUSTSRV-07 - The port reaches main without refused trailers and keeps its own branch
+
+The branch proposed to main SHALL carry the tree of the port without the commit
+trailers main refuses, made without rewriting the branch of the port, and in a
+repeatable way: the same commits give the same hashes, so later commits of the
+port can be merged on top.
+
+#### Scenario: more commits land on the port
+- **GIVEN** a clean branch already made from the port
+- **WHEN** the clean history is made again after new commits
+- **THEN** the old commits SHALL have the same hashes as before
+
+### Requirement: RUSTSRV-08 - A database copy is checked before it changes hands
+
+The check of a database copy SHALL report a failed integrity check, text that is
+not UTF-8, and every table or row that differs between two copies, storage class
+included. It SHALL print no value and SHALL open the files read only.
+
+#### Scenario: a cell holds bytes that are not UTF-8
+- **GIVEN** a copy with one text cell that is not UTF-8
+- **WHEN** the check runs
+- **THEN** it SHALL name the table and the column and SHALL name no value
+
+#### Scenario: two copies differ only by storage class
+- **GIVEN** two copies where one number became text
+- **WHEN** they are compared
+- **THEN** the check SHALL count the row on both sides
+
+### Requirement: RUSTSRV-11 - A release runs the Rust program built from its own sources
+
+While the Rust server is on, a release SHALL be switched on only with the program
+whose key (one hash over the git trees `native/`, `server-rs/` and
+`server/db/migrations` of its commit) is its own. The program SHALL come from the
+cache, or from a «Rust server» run started by a push to this repository in which
+the jobs this machine needs are green (the build of its system, the tests on
+Linux and the two contracts, whatever the other systems did), and SHALL be kept
+past the expiry of the artifact. The release log SHALL name the job that is
+missing. It SHALL never be compiled by the
+release. While it is missing the release in service SHALL stay, the release log
+SHALL say what is awaited, and the next round SHALL try again. The supervisor
+SHALL start no program that says another key. The health answer SHALL give the
+commit of the release and the commit the program was compiled from. With the Rust
+server off a release SHALL behave as it did before.
+
+#### Scenario: a release that changes none of the three trees
+- **WHEN** it is switched to
+- **THEN** the program of the release in service SHALL be used and CI SHALL not be asked
+
+#### Scenario: a release with a new key and a green run
+- **WHEN** it is switched to
+- **THEN** the program of that run SHALL be downloaded, kept and started
+
+#### Scenario: the run is still going, red, or absent
+- **WHEN** the release is switched to
+- **THEN** `current` SHALL not move, no restart SHALL be asked for and the log SHALL name the run
+
+#### Scenario: a program of another key is in the place of the right one
+- **WHEN** the supervisor launches the server
+- **THEN** it SHALL refuse the program, say both keys and start Bun
+
+#### Scenario: the Rust server is off
+- **WHEN** a release with a new key is switched to
+- **THEN** it SHALL go live and nothing SHALL ask for a program
+
+#### Scenario: another system is red or lost
+- **GIVEN** a run whose Windows build failed or never started, and whose jobs for this machine are green
+- **WHEN** the release is switched on
+- **THEN** its program SHALL be taken and the release SHALL go live
+
+#### Scenario: a job this machine needs is red
+- **GIVEN** a run where the Linux tests, a contract or the build of this system failed
+- **WHEN** the release is switched on
+- **THEN** the release in service SHALL stay and the log SHALL name that job

@@ -307,6 +307,7 @@ async fn agent_loop(
     let mut resumed_text = String::new();
     let cap = spec["compactAtTokens"].as_f64();
     let mut delegation = crate::delegation::Tracker::from_spec(spec);
+    let mut estimate = crate::estimate::Check::from_spec(spec);
     let mut window = Window {
         tokens: compaction::window_for(spec["model"].as_str().unwrap_or("")),
         cal: Calibration::from_spec(&spec["calibration"]),
@@ -367,6 +368,9 @@ async fn agent_loop(
             emit(json!({"e":"usage","u":{"input":u.input,"output":u.output,"cacheRead":u.cache_read,"cacheWrite":u.cache_write,"cacheWrite1h":u.cache_write_1h}}));
             history.push(json!({"role":"assistant","content":round.for_api()}));
             let prose = round.text();
+            if let Some(check) = estimate.as_mut() {
+                check.heard(&prose);
+            }
             if !prose.trim().is_empty() {
                 final_text = prose.clone();
             }
@@ -553,6 +557,10 @@ async fn agent_loop(
             let names: Vec<&str> = names.iter().map(String::as_str).collect();
             if let Some(nudge) = delegation.as_mut().and_then(|d| d.observe(&names, u.input + u.cache_read + u.cache_write)) {
                 content.push(json!({"type":"text","text":nudge}));
+            }
+            if let Some(note) = estimate.as_mut().and_then(|c| c.due()) {
+                log(&format!("estimate: asked at={} session_key={session} round={}", compaction::iso_now(now_ms()), i + 1));
+                content.push(json!({"type":"text","text":note}));
             }
             if let Some(r) = &reminder {
                 content.push(json!({"type":"text","text":r}));
