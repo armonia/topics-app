@@ -160,6 +160,7 @@ const IT: Dict = {
   'topic.settings.modelHint': 'Chi risponde in questa chat: lo stesso selettore del composer.',
   'ai.selector.engineInTopics': '{engine} · in Topics',
   'ai.selector.auto': 'Automatico',
+  'ai.selector.auto.running': 'Automatico · {model}',
   'ai.selector.auto.followsBoard': 'segue la board',
   'ai.selector.auto.topicsPicks': 'Topics sceglie',
   'ai.selector.auto.usesDefault': 'Usa il predefinito: {name}',

@@ -460,6 +460,10 @@ impl StreamPorts for Ports {
         });
     }
 
+    fn record_prompt_size(&self, topic_id: &str, tokens: f64) {
+        self.db("prompt size", |db| Ok(topics_server_db::auto_model::record_prompt_size(db, topic_id, tokens).map_err(|e| eprintln!("[chat] prompt size: {e}"))));
+    }
+
     fn finalize_turn_activity(&self, topic: &Value, _visible: Option<bool>) {
         let Some(id) = topic["id"].as_str() else { return };
         if let Some(fresh) = topics_server_chat_api::ports::IntakePort::touch_topic_activity(self, id, &iso_time(self.now())) {
