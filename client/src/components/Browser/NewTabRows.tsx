@@ -95,15 +95,15 @@ export function NewTabOption({ row, id, optionRef, active, tall, forgetLabel, wh
         {/* The title keeps its room: what tells it apart is cut first, and where the pane is
             narrow it is there whole or not at all. */}
         <span className="flex min-w-0 flex-1 items-baseline gap-2 @max-md/newtab:h-5 @max-md/newtab:flex-wrap @max-md/newtab:overflow-hidden">
-          <span className="min-w-0 max-w-full truncate text-prose text-app-text">
+          <span className="min-w-0 max-w-full truncate text-prose leading-5 text-app-text">
             {row.verb && <span className="font-medium">{row.verb} </span>}
             {row.mark ? <MarkWords text={row.text} query={row.mark} quiet /> : row.text}
           </span>
-          {row.detail && <span className="min-w-0 max-w-full flex-shrink-[999] truncate text-compact text-app-text-muted @max-md/newtab:flex-shrink-0">{row.detail}</span>}
+          {row.detail && <span className="min-w-0 max-w-full flex-shrink-[999] truncate text-compact leading-5 text-app-text-muted @max-md/newtab:flex-shrink-0">{row.detail}</span>}
         </span>
         <span className="sr-only">, {row.enter}</span>
         {row.aside && <span className={`max-w-2/5 flex-shrink-0 truncate text-mini text-app-text-muted ${row.command ? 'font-mono' : ''}`}>{row.aside}</span>}
-        {row.keys && <span className="hidden any-hover:flex" data-testid="new-tab-row-keys"><KeyHint>{row.keys}</KeyHint></span>}
+        {row.keys && <span className="hidden any-hover:flex @max-md/newtab:hidden!" data-testid="new-tab-row-keys"><KeyHint>{row.keys}</KeyHint></span>}
         {row.menu && <ChevronRight size={14} className="flex-shrink-0 text-app-text-muted" aria-hidden="true" />}
       </div>
       {who}
