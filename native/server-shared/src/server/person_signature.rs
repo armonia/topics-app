@@ -172,13 +172,10 @@ fn passkey_is_valid(req: &PersonRequest, now: f64, port: &impl PersonPort) -> bo
     check().unwrap_or(false)
 }
 
-/// The file, in the folder of the root anchor, where the owner of the machine says `off`.
-pub const PROTECTION_FILE: &str = "person-protection";
-
-/// `noKeyRefuses`: behind the root anchor unless the owner's root-owned file says
-/// `off`; elsewhere on request. With a key registered that file counts for nothing.
-pub fn no_key_refuses(anchored: bool, protection_off: bool, require_signature: Option<&str>) -> bool {
-    (anchored && !protection_off) || require_signature == Some("1")
+/// `noKeyRefuses`: behind the root anchor, unless the owner of the machine wrote
+/// `off` there; elsewhere on request.
+fn no_key_refuses(port: &impl PersonPort, require_signature: Option<&str>) -> bool {
+    (port.root_anchored() && !port.person_protection_off()) || require_signature == Some("1")
 }
 
 /// What `decide` reads besides the request.
@@ -204,7 +201,7 @@ async fn decide(req: &PersonRequest, ctx: &PersonContext<'_>, port: &impl Person
     let registered = port.current_person_key(ctx.home).await;
     match registered.as_deref().and_then(public_key) {
         Some(key) => signature_is_valid(req, &key, ctx.now),
-        None => !port.person_key_awaits_confirmation() && !no_key_refuses(port.root_anchored(), port.protection_is_off(), ctx.require_signature),
+        None => !port.person_key_awaits_confirmation() && !no_key_refuses(port, ctx.require_signature),
     }
 }
 
