@@ -70,6 +70,7 @@ import { fakeTauriShell } from "./helpers/fake-tauri-shell";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { projectIdForPath } from "../../shared/board";
 import { auditSurface, componentFilesFor, type SurfaceAudit } from "./helpers/usability-audit";
+import { openBoardSheet } from "./helpers/board-sheet";
 
 hermetic(test);
 
@@ -707,7 +708,8 @@ function groups(vp: Viewport) {
       await page.keyboard.press("Escape");
     });
     await recorder.step("board settings popover", async () => {
-      await page.getByTestId("kanban-board").getByTitle("Impostazioni auto-dispatch").click();
+      await openBoardSheet(page);
+      await page.getByTitle("Impostazioni auto-dispatch").click();
       await expect(page.getByTestId("dispatch-chart").locator("svg text").filter({ hasText: /^14,\d GB$/ })).toBeVisible({ timeout: 15_000 });
       await recorder.measure("board settings popover", '[data-testid="board-settings-menu"]');
       await page.keyboard.press("Escape");

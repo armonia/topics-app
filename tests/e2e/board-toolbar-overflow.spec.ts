@@ -1,17 +1,9 @@
 /**
- * board-toolbar-overflow.spec.ts — Acceptance for the Kanban toolbar mobile
- * overflow affordance.
+ * board-toolbar-overflow.spec.ts - the board's bar and what runs past its edge.
  *
- * Finding (audit mobile Kanban, 2026-07-20): the board header toolbar is a
- * horizontally-scrollable strip with a HIDDEN scrollbar
- * (KanbanBoardPane.tsx) — scrollWidth (439px) exceeds clientWidth on every
- * mobile viewport tested (375–412px), but nothing signals it, so the extra
- * actions past the right edge are only discoverable by swiping blind.
- *
- * This spec is the acceptance criterion: at a 390px phone viewport it
- * measures the toolbar's own scrollWidth/clientWidth and asserts the fade +
- * chevron affordance is visible exactly when there is more to scroll, and
- * disappears once scrolled to the end. Desktop is asserted unchanged.
+ * On a phone the bar was a strip three screens long with a hidden scrollbar (audit, 2026-07-20): an arrow was
+ * added to say so. Now the strip is gone there: the bar is the search and one button (KANBAN-PHONE-SHEET-01), nothing
+ * overflows and there is no arrow. The arrow stays for a wide bar that does not fit; a desktop never shows it.
  */
 import { test } from "./fixtures/layout.fixture";
 import { projectRow } from "./helpers/project-row";
@@ -77,39 +69,17 @@ test.describe("Kanban board toolbar — mobile overflow affordance", () => {
     await seedProjectPane(page.request, PROJECT_PATH);
   });
 
-  test("TOOLBAR-OVERFLOW-01: fade+chevron appears when scrollable and hides at scroll end (390px)", async ({ page }) => {
-
+  test("TOOLBAR-OVERFLOW-01: at 390px nothing overflows, so there is no arrow to say it does", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "KANBAN-47" });
+    test.info().annotations.push({ type: "spec", description: "KANBAN-PHONE-SHEET-01" });
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto("/");
     await openProjectBoard(page);
-
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.waitForTimeout(150);
-
+    await expect(page.getByTestId("board-filters-open")).toBeVisible();
     const metrics = await toolbarMetrics(page);
-    const affordance = page.getByTestId("toolbar-overflow-affordance");
-
-    // L'eccedenza è la PREMESSA di questo test, e la fixture è nostra
-    // (`seedProjectPane` qui sopra): quindi si asserisce, non si salta. Prima
-    // qui c'era `test.skip(true, "…nothing to assert")` — se un giorno la
-    // toolbar smettesse di eccedere a 390px (pulsanti tolti, larghezze
-    // cambiate, seeding diverso) il test sarebbe diventato verde-vuoto invece
-    // che rosso, e l'affordance di scroll non sarebbe più stata verificata da
-    // nessuno. Se questa riga fallisce, la risposta giusta è guardare: o è
-    // cambiato il prodotto, o è derivata la fixture.
-    expect(
-      metrics.scrollWidth - metrics.clientWidth,
-      "a 390px la toolbar deve eccedere il viewport, altrimenti non c'è nessuna affordance da verificare",
-    ).toBeGreaterThan(1);
-
-    await expect(affordance, "l'affordance deve comparire quando la toolbar eccede il viewport").toBeVisible();
-
-    const toolbar = page.getByTestId("kanban-board").locator("div.overflow-x-auto").first();
-    await toolbar.evaluate((el) => { el.scrollLeft = el.scrollWidth; });
-    await page.waitForTimeout(150);
-
-    await expect(affordance, "l'affordance deve sparire a fine scroll").toBeHidden();
+    expect(metrics.scrollWidth - metrics.clientWidth, "the bar is the search and one button").toBeLessThanOrEqual(1);
+    await expect(page.getByTestId("toolbar-overflow-affordance")).toHaveCount(0);
   });
 
   test("TOOLBAR-OVERFLOW-02: desktop never renders the affordance (1280px)", async ({ page }) => {

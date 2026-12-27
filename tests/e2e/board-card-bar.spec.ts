@@ -1,6 +1,6 @@
 /**
  * board-card-bar.spec.ts: how one sees that a card is done (its acceptance bar)
- * is read and written in the drawer, first of its details, and read again next to
+ * is read and written in the drawer, first of its column, and read again next to
  * the buttons that decide on a delivery.
  *
  * It records video because writing is a behaviour: the field is empty, the
@@ -30,8 +30,7 @@ const tasks: string[] = [];
 let topicId: string | null = null;
 
 const BAR = "bun test invoices.test.ts esce 0, e la fattura di prova si apre in un lettore PDF con il totale giusto: `grep -c '*_totale_*' out.txt` stampa 1";
-// As long as a real card's: the details open in a low scroller, and what stands
-// after a text like this one is below the fold.
+// As long as a real card's: what stands after a text like this one is below the fold.
 const LONG_DESCRIPTION = [
   "Dalla pagina delle fatture si scarica un PDF con l'intestazione dello studio, i dati del cliente, le righe, l'imponibile e il totale.",
   "Oggi chi prepara le fatture copia i valori in un foglio a parte e lo stampa: il totale si ricalcola a mano e due volte, a ottobre, quello stampato non era quello registrato.",
@@ -60,11 +59,10 @@ async function onServer(request: APIRequestContext, id: string): Promise<{ bar?:
 }
 const barOnServer = async (request: APIRequestContext, id: string) => (await onServer(request, id)).bar;
 
-async function openDetails(page: Page, id: string) {
+async function openCard(page: Page, id: string) {
   await page.goto(`/task/${id}`);
   const drawer = page.getByTestId("task-detail-drawer");
-  await drawer.getByTestId("task-details-toggle").click();
-  await expect(drawer.getByTestId("task-brief-scroll")).toBeVisible();
+  await expect(drawer.getByTestId("task-mandate")).toBeVisible();
   return drawer.getByTestId("task-bar");
 }
 
@@ -87,13 +85,13 @@ test("a card with a bar shows it whole, as plain text, without scrolling past th
   for (const width of [375, 768, 1440, 3440]) {
     await page.setViewportSize({ width, height: 900 });
     // A phone and a desktop are two layouts: the drawer is opened on each one.
-    const section = await openDetails(page, id);
+    const section = await openCard(page, id);
     const body = section.getByTestId("task-bar-body");
     // Plain text: the stars and underscores of a command are not Markdown.
     await expect(body).toHaveText(BAR);
     await expect(body, `the whole bar is on screen at ${width}`).toBeInViewport({ ratio: 1 });
-    // Nothing above it: on a card at work, what the session costs takes the whole fold.
-    await expect(page.getByTestId("task-brief-scroll").locator("> *").first()).toHaveAttribute("data-testid", "task-bar");
+    // Nothing above it: it is the first thing of the column.
+    await expect(page.getByTestId("task-mandate").locator("> *").first()).toHaveAttribute("data-testid", "task-bar");
     // The text wraps: nothing in the section is wider than the section.
     expect(await section.evaluate((el) => el.scrollWidth - el.clientWidth), `overflow at ${width}`).toBeLessThanOrEqual(0);
     await testInfo.attach(`bar-${width}`, { body: await page.screenshot({ path: testInfo.outputPath(`bar-${width}.png`) }), contentType: "image/png" });
@@ -129,7 +127,7 @@ test("a delivery is decided with the bar next to the buttons, nothing opened", a
 
 test("a card still open offers the line, and a person writes it, corrects it and clears it", async ({ page, request }, testInfo) => {
   const id = await createCard(request, "Mandare il promemoria della riunione");
-  let section = await openDetails(page, id);
+  let section = await openCard(page, id);
   const missing = section.getByTestId("task-bar-missing");
   await expect(missing).toHaveText(/\+ (finita quando|done when)/);
   await testInfo.attach("bar-missing", { body: await page.screenshot({ path: testInfo.outputPath("bar-missing.png") }), contentType: "image/png" });
@@ -148,7 +146,7 @@ test("a card still open offers the line, and a person writes it, corrects it and
   await section.getByRole("textbox").blur();
   await expect(section.getByTestId("task-bar-body")).toHaveText("Il promemoria arriva 10 minuti prima");
   await expect.poll(() => barOnServer(request, id)).toBe("Il promemoria arriva 10 minuti prima");
-  section = await openDetails(page, id);
+  section = await openCard(page, id);
   await expect(section.getByTestId("task-bar-body")).toHaveText("Il promemoria arriva 10 minuti prima");
 
   // Corrected.
@@ -171,9 +169,9 @@ test("a card still open offers the line, and a person writes it, corrects it and
 test("a closed card without a bar is not asked for one", async ({ page, request }) => {
   const id = await createCard(request, "Archiviare i contratti del 2025");
   await patch(request, id, { status: "done" });
-  await openDetails(page, id);
+  await openCard(page, id);
   const drawer = page.getByTestId("task-detail-drawer");
-  await expect(drawer.getByTestId("task-section-desc")).toBeVisible();
+  await expect(drawer.getByTestId("task-desc-body")).toBeVisible();
   await expect(drawer.getByTestId("task-bar")).toHaveCount(0);
 });
 
@@ -183,8 +181,8 @@ for (const field of ["bar", "description"] as const) {
     // Nobody saves in this test: the text on screen says it too late, a save is already gone by then.
     const saves: string[] = [];
     page.on("request", (r) => { if (r.method() === "PATCH" && r.url().endsWith(`/tasks/${id}`)) saves.push(r.postData() ?? ""); });
-    const section = await openDetails(page, id);
-    const brief = page.getByTestId("task-brief-scroll");
+    const section = await openCard(page, id);
+    const brief = page.getByTestId("task-mandate");
     const body = { bar: brief.getByTestId("task-bar-body"), description: brief.getByTestId("task-desc-body") };
     const other = field === "bar" ? "description" : "bar";
 

@@ -11,6 +11,7 @@ import { hermetic } from './fixtures/hermetic';
 import { createTopic, deleteTask, deleteTopic, resetPaneStore, resetProjectPanes, seedProjectInnerPanes, seedProjectPane } from './helpers/api-fixtures';
 import { canonicalTmpDir, removeTmpDir } from './helpers/file-project';
 import { openThisBoard } from './helpers/open-this-board';
+import { openBoardSheet } from './helpers/board-sheet';
 
 hermetic(test);
 const projectPath = canonicalTmpDir('e2e-task-model-labels');
@@ -165,7 +166,8 @@ for (const device of [
 
         await openProjectBoard(page);
         const projectWindow = page.locator(`[data-testid="project-window"][data-project-path="${projectPath}"]`);
-        const settingsButton = projectWindow.getByRole('button', { name: /Auto-dispatch settings|Impostazioni auto-dispatch/ });
+        await openBoardSheet(page, projectWindow);
+        const settingsButton = page.getByRole('button', { name: /Auto-dispatch settings|Impostazioni auto-dispatch/ });
         await expect(settingsButton).toBeVisible();
         await settingsButton.scrollIntoViewIfNeeded();
         await settingsButton.click();
@@ -186,11 +188,13 @@ for (const device of [
         if (device.hasTouch) {
           const settingsScrim = page.locator('div.fixed.inset-0.bg-scrim:visible').last();
           await settingsScrim.click({ position: { x: 8, y: 8 } });
+          // Outside both: the sheet the settings were opened from closes with them.
+          await expect(page.getByTestId('board-filters-sheet')).toHaveCount(0);
         } else {
           await settingsButton.scrollIntoViewIfNeeded();
           await settingsButton.click();
+          await expect(settingsButton).toHaveAttribute('aria-expanded', 'false');
         }
-        await expect(settingsButton).toHaveAttribute('aria-expanded', 'false');
         await expect(page.getByTestId('board-settings-panel')).toBeHidden();
 
         const card = projectWindow.locator(`[data-task-card="${task.id}"]`);

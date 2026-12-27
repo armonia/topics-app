@@ -1962,7 +1962,8 @@ La conversazione SHALL essere la superficie principale all'apertura. Il titolo,
 il composer floating e l'accesso a «Consegna» SHALL restare DENTRO la finestra,
 PRIMA e DOPO lo scorrimento, anche con evidenze alte e decine di commenti.
 
-Descrizione e sottotask SHALL aprirsi in «Dettagli»; evidenze, file, verifiche e
+Descrizione e «Finita quando» SHALL aprire la conversazione (KANBAN-MANDATE-01), i sottotask
+SHALL aprirsi in «Dettagli»; evidenze, file, verifiche e
 comandi della decisione SHALL essere raccolti in «Consegna», accessibile accanto a
 «Dettagli» con un gesto a qualunque posizione dello scroll. Le due sezioni SHALL
 usare il flusso della conversazione, senza uno scroller concorrente. Chiudere
@@ -1998,9 +1999,9 @@ invecchia. Una nota che dichiara un'assenza SHALL SPARIRE DALLA VISTA quando
 l'assenza finisce, e SHALL restare nel registro: si toglie dagli occhi, non dalla
 storia.
 
-#### Scenario: una descrizione lunga con l'accordion chiuso
-- **GIVEN** una descrizione di migliaia di caratteri, sezione chiusa
-- **THEN** il sommario SHALL dichiarare la sua misura e darne un assaggio
+#### Scenario: una descrizione lunga
+- **GIVEN** una descrizione di migliaia di caratteri, appena aperta la card
+- **THEN** SHALL leggersene le prime righe e la misura, e un gesto SHALL mostrarla intera
 
 #### Scenario: l'assenza che finisce
 - **GIVEN** una nota che dichiarava l'assenza di un'evidenza, e l'evidenza che torna
@@ -5251,8 +5252,8 @@ Richiesta dell'utente, 05/10/2026: «la barra di ricerca è troppo piccola nella
 Kanban». Sotto un dito il campo di ricerca (e l'`<input>` che riceve il tocco)
 SHALL essere alto almeno 44 px, come ogni altro controllo della barra
 (KANBAN-12). Sotto la larghezza `sm` la board occupa lo schermo intero e il
-campo SHALL prendere almeno tre quarti della larghezza visibile, lasciando
-spuntare il controllo successivo della striscia.
+campo SHALL prendere almeno tre quarti della larghezza visibile; accanto sta il
+solo bottone che apre il resto (KANBAN-PHONE-SHEET-01).
 
 Misurato prima: campo 231x24 su una finestra da 390, `<input>` 197x24, il
 segnaposto tagliato a «@agente, et».
@@ -6665,23 +6666,23 @@ Quando la barra manca, quei testi SHALL restare come prima, senza righe vuote.
 
 ### Requirement: KANBAN-135 — La barra della card si vede e si scrive dal drawer
 
-I dettagli di una card SHALL mostrare il testo della barra per intero e per primo, e SHALL permettere a una persona di scriverla o correggerla. Una card ancora aperta senza barra SHALL
+La scheda di una card SHALL mostrare il testo della barra per intero e per primo, senza aprire niente (KANBAN-MANDATE-01), e SHALL permettere a una persona di scriverla o correggerla. Una card ancora aperta senza barra SHALL
 offrire di scriverla; una chiusa no. Quando una consegna aspetta una decisione, la barra SHALL
 leggersi accanto ai bottoni, senza aprire niente.
 
 #### Scenario: card con barra
 - **GIVEN** una card con la barra `bun test x.test.ts esce 0` e una descrizione lunga
-- **WHEN** la persona apre i dettagli
+- **WHEN** la persona apre la card
 - **THEN** legge la barra per intero senza scorrere
 
 #### Scenario: card senza barra
 - **GIVEN** una card aperta senza barra
-- **WHEN** la persona apre i dettagli e scrive una barra
+- **WHEN** la persona apre la card e scrive una barra
 - **THEN** la barra è salvata e si legge riaprendo la card
 
 #### Scenario: card chiusa senza barra
 - **GIVEN** una card fatta senza barra
-- **WHEN** la persona apre i dettagli
+- **WHEN** la persona apre la card
 - **THEN** nessuna riga le chiede di scriverla
 
 #### Scenario: consegna da decidere
