@@ -201,7 +201,7 @@ test("CHROME-UNDER-04c: no room on the bar, one button opens everything and noth
     await button.click();
     const sheet = page.getByTestId("board-filters-sheet");
     await expect(sheet.getByTestId("board-view-selector")).toBeVisible();
-    if (width === 390) await expect(sheet.locator("input").first()).toBeVisible();
+    await expect(page.getByTestId("filter-token-input").filter({ visible: true })).toHaveCount(1);
     await page.keyboard.press("Escape");
   }
 });
@@ -343,8 +343,8 @@ const BEHIND = ["board, table", "file", "log", "terminal"] as const;
 for (const dark of [true, false]) for (const name of BEHIND) {
   test(`CHROME-UNDER-02b-${dark ? "dark" : "light"}: ${name}, the words of the bar stay readable over what passes behind them`, async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "CHROME-UNDER-02" });
-    const session = await createTerminalSession(request, { cwd: dir, name: "Prova" });
-    const shell: Scene = { pane: () => ({ id: `terminal:${session.id}`, type: "terminal" }), ready: ".xterm-rows > div", command: "" };
+    const session = name === "terminal" ? await createTerminalSession(request, { cwd: dir, name: "Prova" }) : null;
+    const shell: Scene = { pane: () => ({ id: `terminal:${session?.id}`, type: "terminal" }), ready: ".xterm-rows > div", command: "" };
     try {
       const scene = name === "terminal" ? shell : SCENES[name]!;
       await open(page, request, scene);
@@ -377,6 +377,6 @@ for (const dark of [true, false]) for (const name of BEHIND) {
       expect(Math.max(sweep.spread, sweep.spreadBarra), `${name}: something moves behind the bar`).toBeGreaterThan(BACKDROP_SPREAD_FLOOR);
       expect(pale, `${name}: the words of the commands keep AA`).toEqual([]);
       expect(sweep.worst!.ratio, `${name}: the title keeps AA`).toBeGreaterThanOrEqual(AA_TESTO);
-    } finally { await deleteTerminalSession(request, session.id); }
+    } finally { if (session) await deleteTerminalSession(request, session.id); }
   });
 }

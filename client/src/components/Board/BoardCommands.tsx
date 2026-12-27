@@ -11,6 +11,7 @@ import type { BoardTask } from '../../lib/board';
 import { CommandsMenu, PaneCommands } from '../Layout/PaneCommands';
 import { sheetFilterCount, type BoardFilters } from './constants';
 import { InlineFilters } from './InlineFilters';
+import { useLayoutMobile } from '../../hooks/useMobile';
 import { BrakeChip, useBrakeShown } from './BrakeChip';
 import { OriginFilterBar } from './OriginFilterBar';
 import { ProjectFilterPicker } from './ProjectFilterPicker';
@@ -54,6 +55,8 @@ export function BoardCommands({ filters, onFiltersChange, tasks, mode, personNam
   );
   const project = <ProjectFilterPicker tasks={tasks} mode={mode} selectedIds={filters.projectId} onChange={(projectId) => onFiltersChange({ ...filters, projectId })} />;
   const braked = useBrakeShown();
+  // There the board draws the search itself, on a row of its own.
+  const phone = useLayoutMobile();
   return (
     <PaneCommands tiers={TIERS} reserve={braked ? BRAKE_ROOM : 0}>
       {(tier, spare) => {
@@ -70,7 +73,7 @@ export function BoardCommands({ filters, onFiltersChange, tasks, mode, personNam
             {(tier > 0 || spare >= NAME_ROOM) && <BrakeChip />}
             <CommandsMenu label={tr('board.sheet.title')} count={sheetFilterCount(filters)} testId="board-filters">
               <div className="flex flex-col gap-4 px-3 pb-3 pt-1">
-                {tier === 0 && search}
+                {tier === 0 && !phone && search}
                 <SheetSection title={tr('board.sheet.show')}>
                   {tier < 2 && scope}
                   {origin(tier === 0 ? 'all' : 'rest')}
