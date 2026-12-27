@@ -26,6 +26,7 @@ import SYSTEM_HEALTH_EN from './i18n-system-health-en';
 import PROCESSES_EN from './i18n-processes-en';
 import IDENTITY_EN from './i18n-identity-en';
 import BROWSER_TAB_EN from './i18n-browser-tab-en';
+import COLUMN_EN from './i18n-column-en';
 
 const EN = {
   ...SPEND_EN,
@@ -52,6 +53,7 @@ const EN = {
   ...PROCESSES_EN,
   ...IDENTITY_EN,
   ...BROWSER_TAB_EN,
+  ...COLUMN_EN,
   // The files of this computer (HOME-FILE-07); the page's own strings come with its chunk (`i18n-home-files-en.ts`).
   'homeFiles.open.mac': 'Files on this Mac',
   'homeFiles.open.other': 'Files on this computer',
@@ -425,14 +427,6 @@ const EN = {
   'activity.runningFor': 'Working for {label}{approx}',
   'activity.atLeast': ' (at least: the turn was already going at the last server restart)',
   'activity.waitingFor': 'Waiting for you for {label}',
-  'channelRow.more': '{n} more channels',
-  'channelRow.unnamed': 'Unnamed channel',
-  'channelRow.down': 'Not connected',
-  'channelRow.downWhy': 'The channel service does not answer: this is the last thing known.',
-  'channelRow.answering': 'Answering',
-  'channelRow.read': 'Read',
-  'channelRow.markRead': 'Mark as read',
-  'channelRow.rules': 'Channel rules',
   'activity.updatedAgo': '{label} ago',
   'activity.finishedAgo': 'Finished {label} ago',
 
@@ -2587,11 +2581,6 @@ const EN = {
   'family.panel.mode': 'Merge into or separate from the parent project',
   'family.panel.hasChildren': 'Has merged projects: the switch is on each of them.',
   'family.panel.choose': 'Choose the parent project…',
-  'sidebar.foldNamed': 'Collapse {name}',
-  'sidebar.unfoldNamed': 'Expand {name}',
-  'sidebar.projectUsage': 'Usage and limits',
-  'sidebar.projectNamed': '{name} project',
-  'sidebar.projectLastActivity': 'Last activity: {when}',
   'sidebar.newInProject': 'Add in project',
   'sidebar.worktree': 'Worktree',
   'sidebar.inWorktree': 'In worktree {nome}',
