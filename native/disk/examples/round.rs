@@ -3,9 +3,9 @@
 //!
 //!     cargo run --release --example round -- <folder>...
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
-use topics_disk::{Options, Session};
+use topics_disk::{Keep, Options, Session, Watch};
 
 /// CPU seconds and peak resident megabytes of this process.
 #[cfg(unix)]
@@ -25,10 +25,12 @@ fn usage() -> Option<(f64, f64)> {
     None
 }
 
-fn round(label: &str, session: &mut Session, roots: &[PathBuf]) {
+fn round(label: &str, watch: &mut Watch, state: &Path, roots: &[PathBuf]) {
     let cpu_before = usage().map_or(0.0, |u| u.0);
     let start = Instant::now();
-    session.begin_round();
+    let changes = watch.hand_over();
+    let mut session = Session::new();
+    session.begin_round(Some(Keep { dir: state.to_path_buf(), changes, watched: watch.follow(roots) }));
     let (mut bytes, mut files) = (0u64, 0u64);
     for root in roots {
         let exclude: Vec<PathBuf> = roots.iter().filter(|r| *r != root && r.starts_with(root)).cloned().collect();
@@ -37,6 +39,7 @@ fn round(label: &str, session: &mut Session, roots: &[PathBuf]) {
             files += node.files;
         }
     }
+    watch.used_up();
     let took = start.elapsed().as_secs_f64();
     let round = session.round();
     print!("{label}: {took:.2} s, {:.1} GB in {files} files, {} folders read, {} reused", bytes as f64 / 1e9, round.listed, round.reused);
@@ -53,9 +56,11 @@ fn main() {
         std::process::exit(2);
     }
     topics_disk::lower_priority();
-    let mut session = Session::new();
-    println!("watching {} trees", session.watch(&roots));
-    round("whole", &mut session, &roots);
+    let state = std::env::temp_dir().join(format!("topics-disk-round-{}", std::process::id()));
+    let mut watch = Watch::new(&state);
+    println!("watching {} folders", watch.follow(&roots).len());
+    round("whole", &mut watch, &state, &roots);
     std::thread::sleep(Duration::from_secs(5));
-    round("changed only", &mut session, &roots);
+    round("changed only", &mut watch, &state, &roots);
+    let _ = std::fs::remove_dir_all(&state);
 }

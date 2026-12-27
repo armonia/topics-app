@@ -16,6 +16,7 @@
  * Nothing imports this file: it is declared as an entry in `knip.jsonc`.
  */
 import { AI_BRIDGE_DAEMON_FLAG } from "./lib/ai-bridge-daemon-argv";
+import { DISK_ROUND_FLAG } from "./lib/disk-round-process";
 import { TOPICS_MCP_BRIDGE_FLAG } from "./lib/topics-mcp-bridge-argv";
 
 if (process.argv.includes("--native-selftest")) {
@@ -52,6 +53,10 @@ if (process.argv.includes("--native-selftest")) {
   // The daemon reads its own flags (`--socket`, `--store-dir`, `--parent-pid`)
   // straight off process.argv and starts listening on import.
   await import("./ai-bridge.mjs");
+} else if (process.argv.includes(DISK_ROUND_FLAG)) {
+  // runtime-dep-ok: a STATIC specifier, embedded like the daemon above. One
+  // round of the disk measure, in a process that ends with it.
+  await import("./lib/disk-round-worker");
 } else if (process.argv.includes(TOPICS_MCP_BRIDGE_FLAG)) {
   // runtime-dep-ok: a STATIC specifier, embedded like the daemon above. The
   // agent CLI spawns this as its stdio MCP server; without the branch the

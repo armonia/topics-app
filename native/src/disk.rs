@@ -42,8 +42,16 @@ pub struct DiskRound {
     pub reused: f64,
 }
 
+/// What a round keeps on disk for the next one, and what it may take from an earlier one.
+#[napi(object)]
+pub struct DiskKeep {
+    pub dir: String,
+    pub changes: String,
+    pub watched: Vec<String>,
+}
+
 /// One round of measures: what an earlier folder counted is not counted again by a later one.
-/// `watch` keeps what it read, so the next `begin_round` leaves only what changed to read.
+/// Meant for a process that ends with the round: see `DiskWatch` for what stays.
 #[napi]
 pub struct DiskScanSession {
     session: Arc<Mutex<topics_disk::Session>>,
@@ -58,19 +66,9 @@ impl DiskScanSession {
     }
 
     #[napi]
-    pub fn watch(&self, roots: Vec<String>) -> u32 {
-        let roots: Vec<PathBuf> = roots.into_iter().map(PathBuf::from).collect();
-        self.lock().watch(&roots) as u32
-    }
-
-    #[napi]
-    pub fn begin_round(&self) {
-        self.lock().begin_round();
-    }
-
-    #[napi]
-    pub fn forget(&self) {
-        self.lock().forget();
+    pub fn begin_round(&self, keep: Option<DiskKeep>) {
+        let keep = keep.map(|k| topics_disk::Keep { dir: k.dir.into(), changes: k.changes.into(), watched: paths(k.watched) });
+        self.lock().begin_round(keep);
     }
 
     #[napi]
@@ -96,7 +94,7 @@ impl DiskScanSession {
         Walk {
             session: self.session.clone(),
             root: root.into(),
-            exclude: exclude.into_iter().map(PathBuf::from).collect(),
+            exclude: paths(exclude),
             closed,
             depth: depth as usize,
             top: top as usize,
@@ -106,6 +104,47 @@ impl DiskScanSession {
     #[napi]
     pub fn scan(&self, root: String, exclude: Vec<String>, closed: Vec<String>, depth: u32, top: u32) -> AsyncTask<DiskScanTask> {
         AsyncTask::new(DiskScanTask(self.walk(root, exclude, closed, depth, top)))
+    }
+}
+
+fn paths(from: Vec<String>) -> Vec<PathBuf> {
+    from.into_iter().map(PathBuf::from).collect()
+}
+
+/// Follows what changes under the measured folders, for as long as it lives. It
+/// writes the changes to disk and holds nothing about the folders themselves.
+#[napi]
+pub struct DiskWatch {
+    watch: topics_disk::Watch,
+}
+
+#[napi]
+impl DiskWatch {
+    #[napi(constructor)]
+    pub fn new(dir: String) -> Self {
+        DiskWatch { watch: topics_disk::Watch::new(std::path::Path::new(&dir)) }
+    }
+
+    /// Watches these folders and no other; returns those it covers.
+    #[napi]
+    pub fn follow(&mut self, roots: Vec<String>) -> Vec<String> {
+        self.watch.follow(&paths(roots)).into_iter().map(|p| p.to_string_lossy().into_owned()).collect()
+    }
+
+    /// The changes so far, as a file for the round to read.
+    #[napi]
+    pub fn hand_over(&mut self) -> String {
+        self.watch.hand_over().to_string_lossy().into_owned()
+    }
+
+    #[napi]
+    pub fn used_up(&self) {
+        self.watch.used_up();
+    }
+
+    #[napi]
+    pub fn forget(&self) {
+        self.watch.forget();
     }
 }
 

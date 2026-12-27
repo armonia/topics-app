@@ -19,7 +19,9 @@ giro successivo SHALL rileggere solo le cartelle cambiate, e SHALL rileggere tut
 quando il sistema dice di aver perso degli avvisi e almeno una volta alla settimana.
 
 `GET /api/disk-space` SHALL rispondere dall'ultima misura salvata, senza aspettare una cartella
-né un altro computer. Il server principale SHALL tenere l'ultima mappa ricevuta da ogni nodo.
+né un altro computer. Il giro SHALL girare in un processo suo, che finisce con il giro; il server
+SHALL tenere solo gli alberi da mostrare, e la memoria del giro NON SHALL crescere con il numero
+delle cartelle oltre 20 byte a cartella. Il server principale SHALL tenere l'ultima mappa ricevuta da ogni nodo.
 La mappa e lo strumento `disk_usage` degli agenti NON SHALL rimuovere niente.
 
 #### Scenario: cartelle annidate
@@ -50,3 +52,7 @@ La mappa e lo strumento `disk_usage` degli agenti NON SHALL rimuovere niente.
 #### Scenario: computer carico
 - **GIVEN** un giro in corso e il computer che si scalda
 - **THEN** il giro SHALL fermarsi fra due pezzi finché si raffredda
+
+#### Scenario: milioni di cartelle
+- **GIVEN** un disco di 2,4 milioni di cartelle
+- **THEN** il processo del giro SHALL restare sotto 300 MB, e il server SHALL crescere al massimo di 30 MB durante il giro

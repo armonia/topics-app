@@ -227,6 +227,8 @@ export const KNOWN_BLIND: Array<{ file: string; reason: string }> = [
   // hand it back after mock.module (a namespace capture would restore nothing under Bun).
   { file: "server/lib/machine-health.ts", reason: "test copies the whole namespace to restore mock.module" },
   { file: "server/services/app-settings.ts", reason: "test copies the whole namespace to restore mock.module" },
+  // Spawned as a process by disk-round-process.ts, and imported for its side effect by the sidecar entry.
+  { file: "server/lib/disk-round-worker.ts", reason: "entry point of a process: it has no exports to judge" },
 ];
 
 // ─── i candidati ─────────────────────────────────────────────────────────────

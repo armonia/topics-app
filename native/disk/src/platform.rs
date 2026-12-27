@@ -182,7 +182,8 @@ pub(crate) fn read_dir(path: &Path, _volume: u64) -> io::Result<Vec<Entry>> {
                     bytes: allocated,
                     reclaim: allocated,
                     // The listing does not count names, so every file is remembered.
-                    shared: (!dir).then_some((serial, record.FileId as u64)),
+                    // The low 48 bits are the record of the file: close together, and small to remember.
+                    shared: (!dir).then_some((serial, record.FileId as u64 & 0xFFFF_FFFF_FFFF)),
                     own: 0,
                     links: 1,
                 });

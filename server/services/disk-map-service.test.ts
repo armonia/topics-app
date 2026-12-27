@@ -9,6 +9,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { catalogClosed, catalogRoots, catalogSkipped } from "../lib/disk-map-catalog";
+import { processScanner } from "../lib/disk-round-process";
 import { diskScanner, type NewScanSession, type ScannedNode } from "../lib/disk-scanner";
 import { createDiskMapPeers } from "./disk-map-peers";
 import { createDiskMapService } from "./disk-map-service";
@@ -351,4 +352,39 @@ describe("a round on a real Mac", () => {
     expect((await map.state()).volumes).toHaveLength(1);
     expect(performance.now() - started).toBeLessThan(200);
   });
+});
+
+describe("the round in its own process", () => {
+  test.skipIf(!diskScanner())("keeps what it read on disk, reads only what changed, and ends with the round", async () => {
+    const dir = fresh();
+    mkdirSync(join(dir, "still", "deeper"), { recursive: true });
+    mkdirSync(join(dir, "busy"));
+    writeFileSync(join(dir, "busy", "file"), Buffer.alloc(1_000_000, 7));
+    const state = fresh();
+    const workers: number[] = [];
+    const session = processScanner(state, (pid) => workers.push(pid))!();
+    const round = async () => {
+      session.watch([dir]);
+      session.beginRound();
+      while (!(await session.read(dir, [], [], 2, 20, 0))) { /* one folder at a time */ }
+      const node = await session.scan(dir, [], [], 2, 20);
+      const counts = session.round();
+      session.end!(true);
+      return { node: node!, counts };
+    };
+    expect((await round()).counts).toEqual({ listed: 4, reused: 0 });
+    // The writes that made the folder may still be on their way.
+    await Bun.sleep(1000);
+    await round();
+    const quiet = await round();
+    expect(quiet.counts).toEqual({ listed: 0, reused: 4 });
+    writeFileSync(join(dir, "busy", "file"), Buffer.alloc(3_000_000, 7));
+    await Bun.sleep(1000);
+    const grown = await round();
+    expect(grown.counts.reused).toBeGreaterThanOrEqual(2);
+    expect(grown.node.bytes).toBeGreaterThanOrEqual(3_000_000);
+    expect(new Set(workers).size).toBe(4);
+    await Bun.sleep(200);
+    for (const pid of workers) expect(() => process.kill(pid, 0)).toThrow();
+  }, 20_000);
 });

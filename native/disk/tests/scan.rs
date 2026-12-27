@@ -1,6 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-use topics_disk::{Options, Session};
+use topics_disk::{Keep, Options, Round, Session, Watch};
 
 const MB: u64 = 1024 * 1024;
 
@@ -135,17 +135,43 @@ fn a_folder_that_cannot_be_read_is_said_not_zeroed() {
     }
 }
 
-/// Rounds until `good` says the change arrived: events travel on their own thread.
-fn rounds_until(session: &mut Session, root: &Path, good: impl Fn(&topics_disk::Node) -> bool) -> topics_disk::Node {
-    for _ in 0..200 {
-        std::thread::sleep(std::time::Duration::from_millis(50));
-        session.begin_round();
-        let node = session.scan(root, &options(&[])).unwrap();
-        if good(&node) {
-            return node;
-        }
+/// A watch on `root`, and what a round keeps with it.
+struct Watched {
+    _state: Temp,
+    watch: Watch,
+    dir: PathBuf,
+}
+
+impl Watched {
+    fn new(name: &str, root: &Path) -> Self {
+        let state = Temp::new(name);
+        let dir = state.0.clone();
+        let mut watch = Watch::new(&dir);
+        assert_eq!(watch.follow(&[root.to_path_buf()]).len(), 1);
+        Watched { _state: state, watch, dir }
     }
-    panic!("the change never arrived");
+
+    /// One whole round, in a session of its own as each round of the server is.
+    fn round(&mut self, root: &Path) -> (topics_disk::Node, Round) {
+        let changes = self.watch.hand_over();
+        let mut session = Session::new();
+        session.begin_round(Some(Keep { dir: self.dir.clone(), changes, watched: vec![root.to_path_buf()] }));
+        let node = session.scan(root, &options(&[])).unwrap();
+        self.watch.used_up();
+        (node, session.round())
+    }
+
+    /// Rounds until `good` says the change arrived: events travel on their own thread.
+    fn until(&mut self, root: &Path, good: impl Fn(&topics_disk::Node) -> bool) -> (topics_disk::Node, Round) {
+        for _ in 0..200 {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            let (node, round) = self.round(root);
+            if good(&node) {
+                return (node, round);
+            }
+        }
+        panic!("the change never arrived");
+    }
 }
 
 #[test]
@@ -153,33 +179,29 @@ fn a_watched_round_reads_only_what_changed() {
     let t = Temp::new("watch");
     t.file("still/deeper/a", MB);
     t.file("busy/b", MB);
-    let mut session = Session::new();
-    assert_eq!(session.watch(std::slice::from_ref(&t.0)), 1);
-    session.begin_round();
-    session.scan(&t.0, &options(&[])).unwrap();
-    assert_eq!((session.round().listed, session.round().reused), (4, 0));
+    let mut watched = Watched::new("watch-state", &t.0);
+    let (_, first) = watched.round(&t.0);
+    assert_eq!((first.listed, first.reused), (4, 0));
 
     // FSEvents may still deliver the writes that made the folder: let them pass.
     std::thread::sleep(std::time::Duration::from_secs(1));
-    session.begin_round();
-    session.scan(&t.0, &options(&[])).unwrap();
-    session.begin_round();
-    let quiet = session.scan(&t.0, &options(&[])).unwrap();
-    assert_eq!((session.round().listed, session.round().reused), (0, 4));
+    watched.round(&t.0);
+    let (quiet, round) = watched.round(&t.0);
+    assert_eq!((round.listed, round.reused), (0, 4));
     about(quiet.bytes, 2 * MB);
 
     // A file that grows changes no folder's own date: the event is what says it.
     t.file("busy/b", 3 * MB);
-    let grown = rounds_until(&mut session, &t.0, |n| n.bytes >= 4 * MB);
+    let (grown, round) = watched.until(&t.0, |n| n.bytes >= 4 * MB);
     about(grown.bytes, 4 * MB);
-    assert!(session.round().reused >= 2, "{:?}", session.round());
+    assert!(round.reused >= 2, "{round:?}");
 
     fs::remove_dir_all(t.0.join("still")).unwrap();
-    let removed = rounds_until(&mut session, &t.0, |n| n.files == 1);
+    let (removed, _) = watched.until(&t.0, |n| n.files == 1);
     about(removed.bytes, 3 * MB);
 
     fs::rename(t.0.join("busy"), t.0.join("moved")).unwrap();
-    rounds_until(&mut session, &t.0, |n| n.children.iter().any(|c| c.name == "moved" && c.bytes >= 3 * MB));
+    watched.until(&t.0, |n| n.children.iter().any(|c| c.name == "moved" && c.bytes >= 3 * MB));
 }
 
 #[test]
@@ -188,13 +210,12 @@ fn a_reused_round_charges_shared_data_as_a_full_one() {
     let original = t.file("one/data", 2 * MB);
     fs::create_dir_all(t.0.join("two")).unwrap();
     fs::hard_link(&original, t.0.join("two/data")).unwrap();
-    let mut session = Session::new();
-    session.watch(std::slice::from_ref(&t.0));
-    session.begin_round();
-    let first = session.scan(&t.0, &options(&[])).unwrap();
-    session.begin_round();
-    let again = session.scan(&t.0, &options(&[])).unwrap();
+    let mut watched = Watched::new("replay-state", &t.0);
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    let (first, _) = watched.round(&t.0);
+    let (again, round) = watched.round(&t.0);
     assert_eq!(first, again);
+    assert!(round.reused > 0, "{round:?}");
     about(again.bytes, 2 * MB);
 }
 
@@ -207,7 +228,7 @@ fn a_tree_read_in_slices_weighs_the_same_and_is_not_read_twice() {
     let skipped = [t.0.join("skipped")];
     let whole = Session::new().scan(&t.0, &options(&skipped)).unwrap();
     let mut session = Session::new();
-    session.begin_round();
+    session.begin_round(None);
     let mut calls = 1;
     while !session.read(&t.0, &options(&skipped), std::time::Duration::ZERO) {
         calls += 1;

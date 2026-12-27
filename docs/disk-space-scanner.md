@@ -27,8 +27,9 @@ Mole è GPL-3.0 e non si incorpora (Topics è MIT).
 
 ## La scelta
 
-Misuratore proprio: un file di conteggio, uno per le chiamate di sistema e uno per gli
-avvisi di cambiamento, con le dipendenze `libc`, `windows-sys` e `notify` (CC0). Nessuna delle due librerie risponde al punto 2, che è
+Misuratore proprio: un file di conteggio, uno per le chiamate di sistema, uno per lo stato
+su disco e uno per gli avvisi di cambiamento, con le dipendenze `libc`, `windows-sys`,
+`notify` (CC0) e `roaring` (MIT o Apache-2.0). Nessuna delle due librerie risponde al punto 2, che è
 il peso che la schermata mostra accanto a ogni voce.
 
 `dua-core` resta l'alternativa per il solo **attraversamento**: porterebbe la lettura a
@@ -43,14 +44,38 @@ di dati) non la cambia, ed è proprio la crescita che si cerca. Servono gli avvi
 sistema: FSEvents su macOS, `ReadDirectoryChangesW` su Windows. `notify` 9 li porta
 entrambi e dice quando ne ha persi (la 8 su Windows li perdeva in silenzio).
 
-La sessione resta in memoria fra un giro e l'altro e di ogni cartella tiene il riassunto:
-la somma dei file, i più pesanti per nome, i file con dati condivisi e le sottocartelle.
-Il conteggio unico si rifà a ogni giro da quei riassunti.
+## Dove sta la memoria
+
+Il disco che ha mostrato il problema ha 18,5 milioni di voci, circa 2,4 milioni di cartelle.
+Tenere in memoria un riassunto per cartella costava circa 0,9 KB l'una, cioè 2 GB fermi nel
+server. Perciò:
+
+- ogni giro gira in **un processo suo** (lo stesso eseguibile, `server/lib/disk-round-worker.ts`)
+  e finisce con il giro: il server riceve solo gli alberi da mostrare;
+- di ogni cartella il processo **scrive su disco** ciò che serve a ripartire (`disk-scan/` nella
+  cartella dati), in ordine di visita. Il giro dopo legge quel file una volta sola, dall'inizio
+  alla fine, accanto a quello nuovo: in memoria restano le cartelle dalla radice a quella in corso;
+- dei dati condivisi già contati si tiene un insieme compresso di identificativi (roaring);
+- nel server resta solo chi ascolta gli avvisi, che scrive i percorsi cambiati in un diario su
+  disco. Dopo 100.000 voci il diario dice «tutto».
 
 - Con gli avvisi: un giro legge solo ciò che è cambiato, e uno è completo dopo un riavvio,
   dopo avvisi persi e ogni sette giorni.
 - Su Linux non si osserva: ogni cartella occuperebbe uno dei pochi osservatori del sistema,
-  tolti agli strumenti di sviluppo. Ogni giro è completo.
+  tolti agli strumenti di sviluppo. Ogni giro è completo e non scrive lo stato.
+
+Misure del 27/12/2026 (contenitore Linux, 2.402.425 cartelle vere su tmpfs):
+
+| | Misurato |
+|---|---|
+| Picco del processo del giro (compreso il runtime) | 39 MB |
+| Crescita del server a riposo, a server già avviato | da 3,4 a 4,2 MB |
+| Crescita del server a riposo, primo giro dopo l'avvio | da 4,8 a 5,1 MB |
+| Stato su disco | 130 MB |
+| Giro completo / giro che riprende tutto dallo stato | 16 s / 1 s |
+
+Il test `native/disk/tests/memory.rs` percorre 2,4 milioni di cartelle finte e fallisce se un
+giro tiene più di 20 byte a cartella (misurati: 0,34).
 
 ## Quando gira, per non pesare
 
@@ -60,10 +85,8 @@ Su un Mac vero i file sono circa 18 milioni, cento volte quelli della prova qui 
   col computer carico (`GET /api/machine/heat` sopra 0);
 - legge a fette di due secondi, con mezzo secondo di pausa fra una e l'altra, a priorità minima;
 - fra due fette aspetta se il computer si scalda, e si può fermare («Ferma la misura»,
-  `POST /api/disk-space/measure/stop`). Un giro fermato tiene le cartelle già lette.
-
-La somma finale di ogni cartella (senza toccare il disco) non è a fette: richiede pochi secondi
-anche per milioni di file.
+  `POST /api/disk-space/measure/stop`). Un giro fermato tiene le cartelle del catalogo già
+  finite; quella in corso si rilegge al giro dopo.
 
 ## I dischi
 

@@ -11,9 +11,11 @@
  * once a day, reads in short slices with a breath between them, waits while the
  * computer is hot and can be stopped between two slices.
  *
- * Where the system says what changed (FSEvents, Windows), the session is kept
- * and a round reads only those folders; a whole round is taken again now and
- * then. Elsewhere every round reads everything.
+ * A round walks in a process of its own (`lib/disk-round-process.ts`): a disk
+ * has millions of folders and this server keeps none of them, only the trees it
+ * shows. Where the system says what changed (FSEvents, Windows), a round reads
+ * only those folders; a whole round is taken again now and then. Elsewhere every
+ * round reads everything.
  *
  * Measuring removes nothing. Clearing stays with `disk-space-service.ts`.
  */
@@ -21,7 +23,8 @@ import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "no
 import { dirname, join, sep } from "node:path";
 import type { DiskFolder, DiskGrowth, DiskMap, DiskVolume, DiskWriter } from "../../shared/disk-map";
 import { isWithin, type CatalogRoot } from "../lib/disk-map-catalog";
-import { diskScanner, type NewScanSession, type ScanSession, type ScannedNode } from "../lib/disk-scanner";
+import { processScanner } from "../lib/disk-round-process";
+import type { NewScanSession, ScanSession, ScannedNode } from "../lib/disk-scanner";
 import { readVolumes, type VolumeNow } from "../lib/disk-volumes";
 
 interface DiskMapDeps {
@@ -128,7 +131,7 @@ export function createDiskMapService(deps: DiskMapDeps) {
   const file = join(dataDir, "disk-map.json");
   const now = deps.now ?? Date.now;
   const volumes = deps.volumes ?? readVolumes;
-  const scanner = deps.scanner === undefined ? diskScanner() : deps.scanner;
+  const scanner = deps.scanner === undefined ? processScanner(join(dataDir, "disk-scan")) : deps.scanner;
   const hot = deps.hot ?? (() => false);
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((done) => { setTimeout(done, ms).unref?.(); }));
   let saved: Saved = { roots: {}, folders: {}, volumes: {}, growth: [], disks: [], startedAt: null, measuredAt: null };
@@ -146,7 +149,7 @@ export function createDiskMapService(deps: DiskMapDeps) {
   let wake = () => {};
   let reading: Promise<void> | null = null;
   const follow = deps.watch ?? process.platform !== "linux";
-  // What a session read lives in memory: after a restart the first round is a whole one.
+  // Changes are followed only while the server runs: after a restart the first round is a whole one.
   let session: ScanSession | null = null;
   let wholeAt: number | null = null;
 
@@ -219,6 +222,7 @@ export function createDiskMapService(deps: DiskMapDeps) {
     if (busy || !scanner) return;
     busy = true;
     stopping = false;
+    let completed = false;
     try {
       saved.startedAt = new Date(now()).toISOString();
       save();
@@ -256,7 +260,9 @@ export function createDiskMapService(deps: DiskMapDeps) {
       saved.measuredAt = new Date(now()).toISOString();
       await remember(now());
       save();
+      completed = true;
     } finally {
+      session?.end?.(completed);
       busy = false;
       paused = false;
     }
