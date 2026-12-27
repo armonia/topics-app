@@ -139,18 +139,16 @@ barra dei menu.
 **Il contorno di ciò che ha il fuoco.** Tre casi, uno per elemento, un colore solo (`--focus`:
 `#0066ff` in chiaro, `#4d94ff` in scuro, sempre pieno: al 60% non arrivava a 3:1).
 
-- *Campo che è l'unica cosa da usare e ha già il cursore* (⌘K, nuova tab, ricerca dentro un menu):
-  nessun contorno. Bastano il cursore e la riga che lo separa dall'elenco; col contrasto elevato
-  del sistema quella riga si fa più forte.
-- *Campo in un modulo o in una barra*: una linea blu sopra il suo bordo, più un alone di
-  3 px al 22%. Uguale con mouse e tastiera, segue il raggio, non sposta niente.
+- *L'unico campo della sua superficie* (⌘K, nuova tab, ricerca dentro un menu, messaggio della chat,
+  task nuovo): nessun contorno, basta il cursore. Col contrasto forzato del sistema torna la linea.
+- *Campo in un modulo o in una barra*: una linea blu sopra il suo bordo e basta, senza alone. Uguale
+  con mouse e tastiera, segue il raggio, non sposta niente.
 - *Pulsante, riga, tab*: anello di 2 px, solo da tastiera, disegnato dentro la sua forma: così segue
   il raggio e nessun contenitore lo taglia.
 
 La regola è scritta una volta in `client/src/index.css`; nessun componente ne disegna una sua
 (`client/src/lib/focusRule.test.ts`). Se la scatola attorno al campo è ciò che si vede come campo,
-il contorno lo porta lei (`focus-box`). Il messaggio della chat tiene il suo finché si rifà
-l'impaginazione della chat.
+il contorno lo porta lei (`focus-box`).
 
 ## Do's and Don'ts
 

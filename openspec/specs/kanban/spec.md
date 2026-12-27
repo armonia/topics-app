@@ -3159,7 +3159,7 @@ controllo alto 24px un anello disegnato all'esterno sborda dal campo: e' il
 bordo segnalato il 29/08.
 
 Il campo dei filtri SHALL portare il contorno sul proprio guscio, una linea
-disegnata sopra il suo bordo e mai fuori, con un alone morbido. NON SHALL farne
+disegnata sopra il suo bordo e mai fuori. NON SHALL farne
 disegnare un secondo al testo che contiene. Il bottone che toglie un token SHALL
 avere l'anello dentro la propria forma.
 
