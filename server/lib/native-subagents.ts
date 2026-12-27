@@ -32,6 +32,7 @@ import { migratedChildPromptFor } from "./subagent-migration";
 import { childPhase, cliChildPhaseNow, noteChildSeeded, reportNativeChildTurn, setChildPhase, subagentWakeOwed } from "./subagent-runtime";
 import { onTurnEnd, onTurnStart, type TurnStartMeta } from "../providers/turn-end-registry";
 import { internalAbortRequest, internalRequest } from "./abort-cause";
+import { declareSender, type DeclaredSender } from "./message-route";
 import { profileInstructions, type AgentProfile } from "./agent-profiles";
 import { isSqliteBusy, writeWhenFree } from "./sqlite-busy";
 import { engineToolsOfProfile } from "./subagent-tool-policy";
@@ -203,6 +204,8 @@ export interface NativeSpawn {
   parentSessionKey: string;
   name: string;
   prompt: string;
+  /** Who is asking, as the route that received the call proved it (`lib/message-route.ts`). */
+  sender?: DeclaredSender;
   /** The directory the child works in: the parent's, a `cwd` asked for, or its worktree. */
   cwd: string;
   /** The parent chat, when it is one: the child takes its autonomy and colour. */
@@ -281,7 +284,7 @@ export function spawnNativeChild(s: NativeSpawn): { sessionKey: string; topic: T
       runtime: "topics", sessionKey: topic.sessionKey, tools: s.tools, runtimeReason: s.runtimeReason ?? "default",
     });
   }
-  void driveTurn(s.id, s.prompt, { refusalIsResult: true });
+  void driveTurn(s.id, s.prompt, { refusalIsResult: true, sender: s.sender });
   return { sessionKey: topic.sessionKey, topic };
 }
 
@@ -298,6 +301,7 @@ export async function moveCliChildToEngine(row: SubagentRow, input: string, from
   parentCwd: string | null;
   knownProject: (path: string) => boolean;
   profileOf: (cwd: string, agentType: string) => AgentProfile | null;
+  sender?: DeclaredSender;
 }): Promise<{ sessionKey: string } | null> {
   if (!nativeSubagentsAvailable() || subagentRuntimeReason(getDatabase(), row.id) === "asked") return null;
   const place = nativeChildPlace({ explicitCwd: row.cwd || null, parentTopic: from.parentTopic, parentCwd: from.parentCwd, knownProject: from.knownProject });
@@ -314,6 +318,7 @@ export async function moveCliChildToEngine(row: SubagentRow, input: string, from
       ...engineLaunchOf(row.agentType ? from.profileOf(row.cwd, row.agentType) : null, row.model),
       effort: row.effort, agentType: row.agentType,
       promptSnippet: row.promptSnippet,
+      sender: from.sender,
       migrate: true,
     });
     deps?.log?.(`${row.id} (${row.name}) moved from the CLI to the Topics engine: ${child.sessionKey}`);
@@ -331,7 +336,7 @@ export async function moveCliChildToEngine(row: SubagentRow, input: string, from
  * answer waits for the chat route's: a turn that got there first is a 409 for
  * the parent, never an `ok` for a turn that was not sent.
  */
-export async function sendToNativeChild(row: SubagentRow, input: string): Promise<{ ok: true; resumed: boolean } | { ok: false; status: number; error: string }> {
+export async function sendToNativeChild(row: SubagentRow, input: string, sender?: DeclaredSender): Promise<{ ok: true; resumed: boolean } | { ok: false; status: number; error: string }> {
   if (!deps) return { ok: false, status: 503, error: "native sub-agents are not wired" };
   if (!row.sessionKey) return { ok: false, status: 410, error: `sub-agent "${row.name}" has no chat` };
   const waiting = loadWaitOf(row.sessionKey);
@@ -364,7 +369,7 @@ export async function sendToNativeChild(row: SubagentRow, input: string): Promis
   if (cut) {
     try { reportTurn(row.id, cut, { end: null, lost: true }); } catch (err) { deps.log?.(`report ${row.id}: ${err instanceof Error ? err.message : String(err)}`); }
   }
-  const sent = await driveTurn(row.id, input, { refusalIsResult: false });
+  const sent = await driveTurn(row.id, input, { refusalIsResult: false, sender });
   return sent.ok ? { ok: true, resumed } : sent;
 }
 
@@ -517,7 +522,7 @@ export function nativeTurnOutcome(input: {
   return { status: "failed", partial: true, text, reason: { code: "api-error", detail: input.end.detail ? `${input.end.end}: ${input.end.detail}` : input.end.end } };
 }
 
-type DriveOpts = { refusalIsResult: boolean; retryBusy?: boolean };
+type DriveOpts = { refusalIsResult: boolean; retryBusy?: boolean; sender?: DeclaredSender };
 
 type RouteAnswer = { ok: true } | { ok: false; status: number; error: string };
 
@@ -590,6 +595,14 @@ async function runDrivenTurn(id: string, text: string, opts: DriveOpts, answered
     const pre = spendCapVerdict(db, sessionKey);
     if (pre.over) throw new Error(pre.detail);
     const url = new URL("http://localhost/api/chat");
+    const prompt = (): Request => {
+      const request = internalRequest(url, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionKey, messages: [{ role: "user", content: text }], clientMessageId: key }),
+      });
+      if (opts.sender) declareSender(request, opts.sender);
+      return request;
+    };
     // Whoever sent the message is answered as soon as the task has to wait: a later refusal is the turn's result.
     const resp = await sendInLine({
       sessionKey, parentSessionKey: row0.parentSessionKey, retryBusy: opts.retryBusy,
@@ -597,10 +610,7 @@ async function runDrivenTurn(id: string, text: string, opts: DriveOpts, answered
       onQueued: () => { taskInLine.add(id); answered({ ok: true }); refusalIsResult = true; },
       stopped: () => getSubagent(db, id)?.state === "stopped",
       movedAway: async () => { await moving.get(id); return !!getSubagent(db, id)?.remoteMachineId; },
-      send: () => d.route(internalRequest(url, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionKey, messages: [{ role: "user", content: text }], clientMessageId: key }),
-      }), url, "/api/chat", "POST"),
+      send: () => d.route(prompt(), url, "/api/chat", "POST"),
     });
     status = resp?.status ?? 0;
     if (!resp?.ok) {

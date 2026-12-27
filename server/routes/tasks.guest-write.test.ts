@@ -99,6 +99,26 @@ describe("a guest with a level on a shared task", () => {
     expect((await denied.json()).code).toBe("guest_level_denied");
   });
 
+  test("an agent's comment names to a guest only what is shared with them, and never a folder", async () => {
+    putGrant(db, { kind: "device", id: "g1" }, "task", taskId, { level: "read", grantedAt: Date.now() });
+    db.run("ALTER TABLE topics ADD COLUMN machine_id TEXT");
+    db.run("CREATE TABLE IF NOT EXISTS subagents (id TEXT, name TEXT, session_key TEXT, adopted_at TEXT)");
+    db.run("INSERT INTO topics (id, name, session_key, project_path) VALUES ('other', 'Private chat', 'topic:other', '/Users/me/secret')");
+    db.run("INSERT INTO topics (id, name, session_key, project_path) VALUES ('open', 'Shared chat', 'topic:open', '/Users/me/secret')");
+    putGrant(db, { kind: "device", id: "g1" }, "topic", "open", { level: "read", grantedAt: Date.now() });
+    for (const [id, author] of [["k1", "agent:other"], ["k2", "agent:open"]]) {
+      db.run("INSERT INTO task_comments (id, task_id, author, content, kind, created_at) VALUES (?, ?, ?, 'note', 'comment', ?)", [id!, taskId, author!, new Date().toISOString()]);
+    }
+    const read = async (router: any) => (await (await call(router, "GET", `/api/tasks/${taskId}`))!.json()).comments as Array<{ id: string; sender?: unknown }>;
+    const comments = await read(createTasksRouter(guestCtx(db, broadcasts, "g1")));
+    expect(comments.map((c) => c.sender)).toEqual([
+      { kind: "chat", id: null, name: null },
+      { kind: "chat", id: "open", name: "Shared chat", topicId: "open" },
+    ]);
+    expect(JSON.stringify(comments)).not.toContain("Private chat");
+    expect(JSON.stringify(comments)).not.toContain("/Users/me");
+  });
+
   test("`comment`: can comment, cannot edit the text", async () => {
     putGrant(db, { kind: "device", id: "g1" }, "task", taskId, { level: "comment", grantedAt: Date.now() });
     const guest = createTasksRouter(guestCtx(db, broadcasts, "g1"));

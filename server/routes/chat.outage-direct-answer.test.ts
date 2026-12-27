@@ -35,6 +35,7 @@
  * after the chain was answered. A command's wake sent again after an outage
  * counts on the same number as the sweep's resends of it.
  */
+import { chatRequest } from "../lib/chat-request-test-support";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { cleanupTestDataDir, createTestAppContext, setupTestDataDir, testTmpDir } from "../../tests/integration/helpers";
@@ -129,7 +130,7 @@ function chatRoute(deps: Record<string, unknown> = {}) {
 /** The real chat route, with `deps` over the test's own. */
 async function route(body: Record<string, unknown>, deps: Record<string, unknown> = {}): Promise<Response> {
   const url = new URL("http://topics.test/api/chat");
-  return (await chatRoute(deps)(new Request(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), url, url.pathname, "POST"))!;
+  return (await chatRoute(deps)(chatRequest(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), url, url.pathname, "POST"))!;
 }
 
 async function post(body: Record<string, unknown>): Promise<Response> {

@@ -5,13 +5,16 @@
  * is sent again, and a turn the project pause held. All three come back through
  * the chat route itself, which is why the router hands itself in.
  */
-import { repeatedRowMarks, userRowMarks } from "../lib/user-row-marks";
+import { userRowMarks } from "../lib/user-row-marks";
 import { keyTakenBy, rowStoredUnderKey } from "../lib/client-message-key";
 import { attendedBySteer, steeredMark } from "../lib/chat-turn-origin";
 import { noteSteerFailed, noteSteerMessage, offerSteer, setSteerSink, type SteerItem, type SteerMeta } from "../lib/turn-steer";
+import { internalRequest } from "../lib/abort-cause";
 import { onTurnEnded } from "../lib/turn-ended";
 import { getActiveGoal } from "../services/goals";
 import { autoreDaIdentita } from "../lib/message-author";
+import { declareSender, type DeclaredSender } from "../lib/message-route";
+import type { MessageRoute } from "../../shared/types";
 import type { IdempotencyCache } from "../lib/idempotency-cache";
 import { chatTakesTurns } from "../lib/wake-adoption";
 import type { AppContext, RouteHandler, Topic } from "../types";
@@ -65,10 +68,8 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
       let stored: ReturnType<typeof appendLocalMessage>;
       try {
         const marks = [
-          ...(userRowMarks({
-            dispatched: item.meta.dispatched, commentIds: item.meta.dispatchedFor,
-            repeats: repeatedRowMarks(ctx.db, sessionKey, item.text),
-          }) ?? []),
+          // Never the marks of an equal row before it: words steered in are new, whoever wrote the others.
+          ...(userRowMarks({ dispatched: item.meta.dispatched, commentIds: item.meta.dispatchedFor }) ?? []),
           // Read by the turn of `into`, though written after its row: the
           // resume sweep and the rebuilt history read this mark (CHAT-QUEUE-08).
           steeredMark(item.meta),
@@ -116,7 +117,7 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
     sessionKey: string,
     m: {
       key: string | null; slot: string | null; dispatched: boolean;
-      dispatchedFor: string[]; liveMessageId?: string; sentByAgent: boolean;
+      dispatchedFor: string[]; liveMessageId?: string; sentByAgent: boolean; route?: MessageRoute;
     },
   ): Response | null {
     const messages = body.messages as Array<{ role?: unknown; content?: unknown }> | undefined;
@@ -131,6 +132,7 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
       author: authorFor(req) ?? null,
       into: m.liveMessageId ?? null,
       replay: replayFieldsOf(body, m.sentByAgent),
+      route: m.route,
     });
     if (!offered) return null;
     if (m.slot) pendingSteerBySlot.set(m.slot, offered.id);
@@ -154,14 +156,19 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
    * once more parks again). A turn already in flight on the chat is waited for,
    * however long it lasts: giving up would lose the message.
    */
-  async function resendHeldChat(sessionKey: string, payload: string): Promise<void> {
+  async function resendHeldChat(sessionKey: string, payload: string, sender?: DeclaredSender, internal = false): Promise<void> {
     for (;;) {
       if (goalNudgeIsStale(sessionKey, payload)) {
         console.log(`[chat] goal nudge of ${sessionKey} dropped: its goal is not running any more`);
         return;
       }
       const url = new URL("http://localhost/api/chat");
-      const resp = await route(new Request(url, { method: "POST", headers: { "content-type": "application/json" }, body: payload }), url, "/api/chat", "POST");
+      const init = { method: "POST", headers: { "content-type": "application/json" }, body: payload };
+      // The server's own wake is still the server's when it is sent again (`dropServerFields`).
+      const held = internal ? internalRequest(url, init) : new Request(url, init);
+      // The credential that named the sender does not travel with the parked body.
+      if (sender) declareSender(held, sender);
+      const resp = await route(held, url, "/api/chat", "POST");
       if (!resp) return;
       if (resp.status === 409) {
         const answer = (await resp.json().catch(() => null)) as { code?: unknown } | null;
@@ -241,6 +248,7 @@ export function createChatSteering({ ctx, takenKeys, bumpTopicActivity, route }:
         const url = new URL("http://localhost/api/chat");
         const req = new Request(url, { method: "POST", headers: { "content-type": "application/json" }, body: payload });
         replayAuthors.set(req, item.meta.author);
+        if (item.meta.route) declareSender(req, { route: item.meta.route });
         if (item.meta.replay?.recallTrusted === true) trustedRecallReplays.add(req);
         const resp = await route(req, url, "/api/chat", "POST");
         if (resp?.ok) {

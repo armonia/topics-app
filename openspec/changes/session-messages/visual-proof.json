@@ -1,0 +1,172 @@
+[
+  {
+    "component": "client/src/components/Chat/SessionMessage.tsx",
+    "widths": {
+      "375": "chat-375.jpg",
+      "768": "chat-768.jpg",
+      "1440": "chat-1440.jpg",
+      "3440": "chat-3440.jpg"
+    },
+    "reference": "chat-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/SentMessages.tsx",
+    "widths": {
+      "375": "chat-375.jpg",
+      "768": "chat-768.jpg",
+      "1440": "chat-1440.jpg",
+      "3440": "chat-3440.jpg"
+    },
+    "reference": "chat-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/ReceivedMessages.tsx",
+    "widths": {
+      "375": "chat-375.jpg",
+      "768": "chat-768.jpg",
+      "1440": "chat-1440.jpg",
+      "3440": "chat-3440.jpg"
+    },
+    "reference": "chat-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/ShownResultsLine.tsx",
+    "widths": {
+      "375": "chat-375.jpg",
+      "768": "chat-768.jpg",
+      "1440": "chat-1440.jpg",
+      "3440": "chat-3440.jpg"
+    },
+    "reference": "chat-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/MessageBubble.tsx",
+    "widths": {
+      "375": "chat-375.jpg",
+      "768": "chat-768.jpg",
+      "1440": "chat-1440.jpg",
+      "3440": "chat-3440.jpg"
+    },
+    "reference": "chat-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/MessageList.tsx",
+    "widths": {
+      "375": "chat-375.jpg",
+      "768": "chat-768.jpg",
+      "1440": "chat-1440.jpg",
+      "3440": "chat-3440.jpg"
+    },
+    "reference": "chat-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/ToolCallRow.tsx",
+    "widths": {
+      "375": "chat-375.jpg",
+      "768": "chat-768.jpg",
+      "1440": "chat-1440.jpg",
+      "3440": "chat-3440.jpg"
+    },
+    "reference": "chat-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/ToolCards.tsx",
+    "widths": {
+      "375": "chat-375.jpg",
+      "768": "chat-768.jpg",
+      "1440": "chat-1440.jpg",
+      "3440": "chat-3440.jpg"
+    },
+    "reference": "chat-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/ToolCardsFleet.tsx",
+    "widths": {
+      "375": "chat-375.jpg",
+      "768": "chat-768.jpg",
+      "1440": "chat-1440.jpg",
+      "3440": "chat-3440.jpg"
+    },
+    "reference": "chat-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/ToolGroupRow.tsx",
+    "widths": {
+      "375": "chat-375.jpg",
+      "768": "chat-768.jpg",
+      "1440": "chat-1440.jpg",
+      "3440": "chat-3440.jpg"
+    },
+    "reference": "chat-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/TaskToolCard.tsx",
+    "widths": {
+      "375": "chat-375.jpg",
+      "768": "chat-768.jpg",
+      "1440": "chat-1440.jpg",
+      "3440": "chat-3440.jpg"
+    },
+    "reference": "chat-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/MessageContent.tsx",
+    "widths": {
+      "375": "chat-375.jpg",
+      "768": "chat-768.jpg",
+      "1440": "chat-1440.jpg",
+      "3440": "chat-3440.jpg"
+    },
+    "reference": "chat-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/SessionActivity.tsx",
+    "widths": {
+      "375": "chat-375.jpg",
+      "768": "chat-768.jpg",
+      "1440": "chat-1440.jpg",
+      "3440": "chat-3440.jpg"
+    },
+    "reference": "chat-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/Tooltip.tsx",
+    "widths": {
+      "375": "chat-375.jpg",
+      "768": "chat-768.jpg",
+      "1440": "chat-1440.jpg",
+      "3440": "chat-3440.jpg"
+    },
+    "reference": "chat-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/TaskComments.tsx",
+    "widths": {
+      "375": "card-375.jpg",
+      "768": "card-768.jpg",
+      "1440": "card-1440.jpg",
+      "3440": "card-3440.jpg"
+    },
+    "reference": "card-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/TaskThread.tsx",
+    "widths": {
+      "375": "card-375.jpg",
+      "768": "card-768.jpg",
+      "1440": "card-1440.jpg",
+      "3440": "card-3440.jpg"
+    },
+    "reference": "card-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/TaskSessionUserRow.tsx",
+    "widths": {
+      "375": "card-375.jpg",
+      "768": "card-768.jpg",
+      "1440": "card-1440.jpg",
+      "3440": "card-3440.jpg"
+    },
+    "reference": "card-before-1440.jpg"
+  }
+]

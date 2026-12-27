@@ -42,6 +42,7 @@ import { dispatchBrakes } from "../lib/provider-hold";
 import { providerHoldKey } from "../../shared/provider-hold";
 import { OUTPUT_TAIL_BYTES } from "./command-action";
 import { ScheduleError } from "../../shared/schedule";
+import { declareSender } from "../lib/message-route";
 
 const DRAIN_POLL_MS = 500;
 /** How long a stalled stream is read past the chat going free, before giving up on it (mirrors `process-exit-wake.ts`'s `WAKE_END_GRACE_MS`). */
@@ -216,18 +217,20 @@ export function createAgentAction(db: Database, door: AgentEngineDoor, options: 
     const url = new URL("http://localhost/api/chat");
     let resp: Response | null;
     try {
-      resp = await chat.route(
-        internalRequest(url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            sessionKey,
-            messages: [{ role: "user", content: `${AGENT_JOB_RULES_BLOCK}\n\n${action.prompt}` }],
-            clientMessageId,
-            ...(action.model ? { model: action.model } : {}),
-            scheduledJob: { jobId: job.id, runId: run.id },
-          }),
+      const turnRequest = internalRequest(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sessionKey,
+          messages: [{ role: "user", content: `${AGENT_JOB_RULES_BLOCK}\n\n${action.prompt}` }],
+          clientMessageId,
+          ...(action.model ? { model: action.model } : {}),
+          scheduledJob: { jobId: job.id, runId: run.id },
         }),
+      });
+      declareSender(turnRequest, { party: { kind: "automation", id: job.id, name: job.name } });
+      resp = await chat.route(
+        turnRequest,
         url, "/api/chat", "POST",
       );
     } catch (error) {

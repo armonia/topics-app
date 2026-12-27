@@ -30,6 +30,13 @@ const COMPRESS_THRESHOLD = 512;
 export const MACHINE_MARKS = MACHINE_ROW_KINDS.map((k) => `"kind":"${k}"`);
 
 /**
+ * Marks of rows that must stay text at any size: the machine's, and the two a
+ * message between sessions carries. Its sender and receiver push a row past the
+ * threshold, and a steered row packed into a blob slips past `NOT_STEERED_ROW`.
+ */
+const PLAIN_MARKS = [...MACHINE_MARKS, '"kind":"steered"', '"kind":"agent-message"'];
+
+/**
  * Comprime `s` se supera la soglia, altrimenti la restituisce invariata.
  * Accetta `null`/`undefined` e li lascia passare.
  *
@@ -48,7 +55,7 @@ export function encodeCol(s: string | null | undefined): string | Uint8Array | n
 /** Whether `encodeCol(s)` compresses `s`, decided without compressing it. */
 export function encodesAsBlob(s: string): boolean {
   if (s.length < COMPRESS_THRESHOLD && !s.includes(MOVED_OUTPUT_MARK)) return false;
-  return !MACHINE_MARKS.some((m) => s.includes(m));
+  return !PLAIN_MARKS.some((m) => s.includes(m));
 }
 
 /**
