@@ -31,6 +31,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Menu } from '../Menu';
 import { useMobile } from '../../../hooks/useMobile';
+import { useOnScreenKeyboard, visibleBottom } from '../../../lib/onScreenKeyboard';
 import { ModelList, loadModelList, modelListReady } from './modelListLazy';
 import type { ModelListProps } from './ModelList';
 import type { ProvidersTarget } from '../../Settings/AIProvidersSection';
@@ -67,6 +68,7 @@ export interface ModelSelectorProps extends Omit<ModelListProps, 'layout' | 'foc
 
 export function ModelSelector({ open, anchorRef, align, testId, ariaLabel, onClose, initialLevel, className = '', maxPanelPx = MAX_PANEL_PX, ...list }: ModelSelectorProps) {
   const { isMobile } = useMobile();
+  const keyboardUp = useOnScreenKeyboard();
   const [ready, setReady] = useState(modelListReady);
   const [maxHeight, setMaxHeight] = useState<number | null>(null);
 
@@ -89,14 +91,14 @@ export function ModelSelector({ open, anchorRef, align, testId, ariaLabel, onClo
     const measure = () => {
       const rect = anchorRef.current?.getBoundingClientRect();
       if (!rect) return;
-      const below = window.innerHeight - rect.bottom;
+      const below = visibleBottom() - rect.bottom;
       const above = rect.top;
       setMaxHeight(Math.min(maxPanelPx, Math.max(below, above) - EDGE_PX) - SURFACE_CHROME_PX);
     };
     measure();
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
-  }, [open, isMobile, anchorRef, maxPanelPx]);
+  }, [open, isMobile, anchorRef, maxPanelPx, keyboardUp]);
 
   // On close the focus belongs to the trigger (MSEL-08). The menu gives it
   // back to what held it when the panel opened, and inside another surface
@@ -138,9 +140,9 @@ export function ModelSelector({ open, anchorRef, align, testId, ariaLabel, onClo
         style={{
           // The phone sheet keeps `Menu`'s own ceiling; inside it the sections
           // scroll, so the band and the search stay put while the list moves.
-          maxHeight: isMobile ? 'calc(100dvh - 5.5rem)' : maxHeight ?? undefined,
+          maxHeight: isMobile ? 'calc(var(--visible-h) - 5.5rem)' : maxHeight ?? undefined,
         }}
-        levelHeight={isMobile ? 'min(32rem, calc(100dvh - 5.5rem))' : maxHeight ?? undefined}
+        levelHeight={isMobile ? 'min(32rem, calc(var(--visible-h) - 5.5rem))' : maxHeight ?? undefined}
         ceiling={isMobile ? null : maxHeight}
       />
     </Menu>
