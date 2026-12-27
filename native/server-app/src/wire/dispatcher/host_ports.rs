@@ -489,13 +489,19 @@ impl HostPorts for DispatcherHost {
     }
 
     fn agent_mem_samples(&self) -> Option<Vec<f64>> {
-        not_wired("server-prompt::memory_gate::CardPeaks");
-        None
+        Some(self.peaks().recent_gb())
     }
-
-    fn card_check_peak_gb(&self, _task_id: &str) -> Option<f64> {
-        not_wired("server-prompt::memory_gate::CardPeaks");
-        None
+    fn card_check_peak_gb(&self, task_id: &str) -> Option<f64> {
+        self.peaks().peak_gb(task_id)
+    }
+    fn card_check_burst_gb(&self, task_id: &str) -> Option<f64> {
+        self.peaks().peak_gb(task_id)
+    }
+    fn card_observed_peak_gb(&self, task_id: &str) -> Option<f64> {
+        self.peaks().observed_peak_gb(task_id)
+    }
+    fn measured_card_peaks_gb(&self) -> Option<Vec<f64>> {
+        Some(self.peaks().measured_gb(topics_server_core::js::now_ms()))
     }
 
     fn card_live_tree_gb(&self, task_id: &str) -> Option<f64> {

@@ -17,8 +17,9 @@ use topics_server_review::api::ci::{self, Capped, Gh};
 use topics_server_review::ports::ci::Priority;
 use topics_server_tasks::side::cards::worktree_of::{worktree_of_task, TaskWorktreeDeps};
 use topics_server_tasks_api::{Answer, PortError};
-use topics_server_worktrees::api::{branch_status_from_repo, commit_is_ancestor, list_repo_worktrees, BranchStatus, WorktreeManager};
+use topics_server_worktrees::api::{branch_status_from_repo, commit_is_ancestor, list_repo_worktrees, BranchStatus, TrashDoor, WorktreeManager};
 use crate::wire::landing::LandingDesk;
+use crate::wire::worktrees::trash_door;
 
 use super::{block, board_path, git, not_wired, read, Env};
 use crate::wire::tasks_api::identity::store::local_machine_id;
@@ -244,13 +245,48 @@ pub(super) fn merged_pr_note(env: &Env, task_id: &str) -> Value {
     json!(desk.merged_branches.note(Path::new(&repo), wt.branch.as_deref()))
 }
 
-/// `deleteTaskWorktree`: worktree, branch and row, through the manager.
+/// Into the system's Trash, never deleted instead; why the folder stayed, if it did.
+fn to_trash(trash: &TrashDoor, repo: &str, path: &str) -> Option<String> {
+    let moved = trash(Path::new(path));
+    if let Err(error) = moved {
+        return Some(format!("Cestino: {error}")); // allow-italian: thread line
+    }
+    if Path::new(path).exists() {
+        return Some("Cestino: la cartella è ancora lì".into()); // allow-italian: thread line
+    }
+    // The registration of this folder only.
+    let out = git::ask(repo, &["worktree", "remove", path]);
+    if out.code != 0 {
+        eprintln!("[worktree] {path} is in the Trash, git still lists it: {}", out.stderr.trim());
+    }
+    None
+}
+
+/// `deleteTaskWorktree`: worktree, branch and row, through the manager, which
+/// refuses a folder with unsaved work. Where the system has no Trash git removes
+/// the folder, without `--force`.
 pub(super) fn delete_worktree(env: &Env, task_id: &str) -> Answer {
+    delete_through(env, task_id, trash_door())
+}
+
+pub(super) fn delete_through(env: &Env, task_id: &str, trash: Option<TrashDoor>) -> Answer {
     let Some(wt) = of_task(env, task_id) else { return Ok(json!(false)) };
     let Some(manager) = env.app.services.find::<WorktreeManager>() else {
         return Err(not_wired("server-worktrees::WorktreeManager::delete"));
     };
-    manager.delete(&wt.id, Default::default()).map(|gone| json!(gone)).map_err(|e| PortError::new(e.to_string()))
+    let door = trash.zip(project_path(env, &wt.project_id));
+    let refused = std::cell::RefCell::new(None);
+    let take = || {
+        let (trash, repo) = door.as_ref()?;
+        refused.replace(to_trash(trash, repo, &wt.path));
+        refused.borrow().clone()
+    };
+    let take = door.is_some().then_some(&take as &dyn Fn() -> Option<String>);
+    let gone = manager.delete_unless_held(&wt.id, Default::default(), &|| None, take).map_err(|e| PortError::new(e.to_string()))?;
+    match refused.into_inner() {
+        Some(why) => Err(PortError::new(why)),
+        None => Ok(json!(gone)),
+    }
 }
 
 /// The git questions of `releasedDeliverySafe`, on one repository.

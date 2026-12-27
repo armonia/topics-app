@@ -24,5 +24,6 @@ mod rows;
 mod spawn;
 mod supersede;
 mod temp;
+mod touched_specs;
 mod wait;
 mod zero_job;

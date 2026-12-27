@@ -1,12 +1,25 @@
+/// The allocator and how it is set; why, in `memory.rs`. Here and not in the
+/// library: the linker takes the setting only from the binary itself.
+#[cfg(not(target_env = "msvc"))]
+#[global_allocator]
+static ALLOCATOR: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
+
+#[cfg(not(target_env = "msvc"))]
+#[export_name = "_rjem_malloc_conf"]
+pub static MALLOC_CONF: &[u8] = topics_server_rs::memory::CONFIG;
+
 fn main() {
     if std::env::args().nth(1).as_deref() == Some("--program") {
         println!("{}", topics_server_rs::program::identity());
         return;
     }
+    // Before anybody opens a database.
+    topics_server_rs::memory::give_sqlite_the_allocator();
     // Before the runtime: it changes the environment, which no thread may be reading.
     if topics_server_rs::solo::enabled() {
         topics_server_rs::boot::prepare_environment();
     }
+    topics_server_rs::memory::start();
     let runtime = match tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build() {
         Ok(runtime) => runtime,
         Err(error) => {

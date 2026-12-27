@@ -76,11 +76,18 @@ type Columns = HashMap<String, usize, BuildHasherDefault<ColumnHash>>;
 
 /// One row as `SELECT *` gives it to Bun. The column names are stored once for
 /// the whole answer: a board is thousands of rows of more than a hundred columns.
+/// Two in three of those are NULL, and a `Value` is seventy bytes even then: a row
+/// holds only the others.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Row {
     columns: Arc<Columns>,
-    values: Vec<Value>,
+    /// Per column, where its value is in `values`; [`NULL_AT`] for a NULL.
+    at: Box<[u16]>,
+    values: Box<[Value]>,
 }
+
+const NULL_AT: u16 = u16::MAX;
+static NULL: Value = Value::Null;
 
 impl Row {
     pub(crate) fn new() -> Self {
@@ -89,14 +96,21 @@ impl Row {
 
     /// `None` for a column the query did not ask for.
     pub(crate) fn get(&self, key: &str) -> Option<&Value> {
-        self.values.get(*self.columns.get(key)?)
+        self.value(*self.columns.get(key)?)
+    }
+
+    fn value(&self, column: usize) -> Option<&Value> {
+        match *self.at.get(column)? {
+            NULL_AT => Some(&NULL),
+            at => self.values.get(usize::from(at)),
+        }
     }
 
     /// The row as an object, in the order of its columns, for a port that takes one.
     pub(crate) fn to_value(&self) -> Value {
         let mut columns: Vec<(&String, &usize)> = self.columns.iter().collect();
         columns.sort_unstable_by_key(|(_, at)| **at);
-        Value::Object(columns.into_iter().map(|(name, at)| (name.clone(), self.values[*at].clone())).collect::<Map<_, _>>())
+        Value::Object(columns.into_iter().map(|(name, at)| (name.clone(), self.value(*at).cloned().unwrap_or_default())).collect::<Map<_, _>>())
     }
 }
 
@@ -108,17 +122,20 @@ pub(crate) fn rows(db: &Connection, sql: &str, params: &[&dyn ToSql]) -> topics_
     let mut answered = statement.query(params_from_iter(params.iter()))?;
     let mut out = Vec::new();
     while let Some(row) = answered.next()? {
-        let mut values = Vec::with_capacity(width);
-        for i in 0..width {
-            values.push(match row.get_ref(i)? {
-                ValueRef::Null => Value::Null,
+        let mut at = vec![NULL_AT; width].into_boxed_slice();
+        let mut values = Vec::new();
+        for (i, slot) in at.iter_mut().enumerate() {
+            let value = match row.get_ref(i)? {
+                ValueRef::Null | ValueRef::Blob(_) => continue,
                 ValueRef::Integer(n) => Value::from(n),
                 ValueRef::Real(n) => Value::from(n),
                 ValueRef::Text(t) => Value::from(String::from_utf8_lossy(t).into_owned()),
-                ValueRef::Blob(_) => Value::Null,
-            });
+            };
+            // SQLite answers with 32,767 columns at most.
+            *slot = values.len() as u16;
+            values.push(value);
         }
-        out.push(Row { columns: columns.clone(), values });
+        out.push(Row { columns: columns.clone(), at, values: values.into_boxed_slice() });
     }
     Ok(out)
 }
