@@ -8,7 +8,7 @@ import { fallbackTimeZone, isLocalZone, LOCAL_TIME_ZONE, resolveZone } from '../
 import { Menu } from '../Shared/Menu';
 import { Segmented } from '../Shared/Segmented';
 import { cronPreset, presetCron, type CronPreset } from '../../lib/schedulePresets';
-import { TOOLBAR_CONTROL_H, TOOLBAR_ICON_W } from './constants';
+import { toolbarGlyphClass } from './constants';
 
 const LABELS: TaskLabel[] = [...CLOSER_LABELS, ...KIND_LABELS];
 const COLUMNS: ScheduledCardInput['status'][] = ['backlog', 'todo', 'in_progress', 'review'];
@@ -19,7 +19,7 @@ const PRESETS: Preset[] = ['daily', 'weekly', 'hourly', 'custom'];
 const defaultTimeZone = () => LOCAL_TIME_ZONE;
 type ZoneMode = 'local' | 'fixed';
 
-export function ScheduledCardsControl({ projectId }: { projectId: string }) {
+export function ScheduledCardsControl({ projectId, named = false }: { projectId: string; named?: boolean }) {
   const tr = useT();
   const locale = useLocale();
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -93,9 +93,9 @@ export function ScheduledCardsControl({ projectId }: { projectId: string }) {
         onClick={() => setOpen(value => !value)}
         title={buttonLabel}
         data-testid="scheduled-cards-open"
-        className={`relative grid ${TOOLBAR_CONTROL_H} ${TOOLBAR_ICON_W} place-items-center rounded ${open ? 'bg-black/10 dark:bg-white/15 text-app-text' : 'text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5'}`}
+        className={`relative ${toolbarGlyphClass(named)} ${open ? 'bg-black/10 dark:bg-white/15 text-app-text' : 'text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5'}`}
       >
-        <CalendarClock className="h-3.5 w-3.5" />
+        <CalendarClock className="h-3.5 w-3.5" />{named && tr('board.scheduled.title')}
         {waiting > 0 && <span aria-hidden="true" data-testid="scheduled-cards-waiting-dot" className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-amber-500" />}
       </button>
       <Menu open={open} anchorRef={buttonRef} onClose={() => setOpen(false)} align="right" width="panel" unmanagedFocus ariaLabel={tr('board.scheduled.title')} testId="scheduled-cards-menu">

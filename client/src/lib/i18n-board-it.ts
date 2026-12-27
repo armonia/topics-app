@@ -152,6 +152,11 @@ const BOARD_TOOLS_IT: Dict = {
   'board.toolbar.dispatchSettings': 'Impostazioni auto-dispatch',
 
   'board.view.label': 'Vista della board',
+  'board.sheet.title': 'Filtri e vista',
+  'board.sheet.active': '{n} attivi',
+  'board.sheet.show': 'Cosa mostrare',
+  'board.sheet.view': 'Come leggerla',
+  'board.sheet.more': 'Altro',
   'board.view.grid': 'Kanban',
   'board.view.list': 'Lista',
   'board.view.table': 'Tabella',

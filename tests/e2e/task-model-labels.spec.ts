@@ -11,6 +11,7 @@ import { hermetic } from './fixtures/hermetic';
 import { createTopic, deleteTask, deleteTopic, resetPaneStore, resetProjectPanes, seedProjectInnerPanes, seedProjectPane } from './helpers/api-fixtures';
 import { canonicalTmpDir, removeTmpDir } from './helpers/file-project';
 import { openThisBoard } from './helpers/open-this-board';
+import { openBoardSheet } from './helpers/board-sheet';
 
 hermetic(test);
 const projectPath = canonicalTmpDir('e2e-task-model-labels');
@@ -165,7 +166,8 @@ for (const device of [
 
         await openProjectBoard(page);
         const projectWindow = page.locator(`[data-testid="project-window"][data-project-path="${projectPath}"]`);
-        const settingsButton = projectWindow.getByRole('button', { name: /Auto-dispatch settings|Impostazioni auto-dispatch/ });
+        await openBoardSheet(page);
+        const settingsButton = page.getByRole('button', { name: /Auto-dispatch settings|Impostazioni auto-dispatch/ });
         await expect(settingsButton).toBeVisible();
         await settingsButton.scrollIntoViewIfNeeded();
         await settingsButton.click();
