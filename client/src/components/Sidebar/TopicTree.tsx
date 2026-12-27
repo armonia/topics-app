@@ -116,7 +116,7 @@ import { useProjectFolderDrag } from './useProjectFolderDrag';
 import { loadFolderChoices, rememberFolderChoice } from '../../lib/projectFolderState';
 import { ProjectFamilyMenu } from './ProjectFamilyMenu';
 import { ProjectFolderMenu } from './ProjectFolderMenu';
-import { ProjectQuotaMeter } from './ProjectQuotaMeter';
+import { ProjectPauseSign } from './ProjectPauseSign';
 import { ProjectRowName } from './ProjectRowFacts';
 import { useMoveChat } from '@/hooks/useMoveChat';
 import { useRefMirror } from '@/hooks/useRefMirror';
@@ -1578,6 +1578,7 @@ export function TopicTree({
     // The loudest lit child, said by the folded row (`ProjectRowTail`).
     const projTier = projectAttention(attention, pp, topics, terminalSessions).tier;
     const ringing = numberBeyondQuestions(item, questions);
+    const signals = { projectPath: pp, folded: !isExpanded, tier: projTier, here: questionPlaces.get(item.id) ?? NOBODY, ringing: ringing.count };
     // The project's own board, as a chip on the name's line, open or folded:
     // only when the board holds open cards for it (a project with no tasks shows none).
     const kanbanOpenCards = openCardsByBoardProject.get(boardIdForPath(pp)) ?? 0;
@@ -1778,32 +1779,28 @@ export function TopicTree({
                 same name column as one with an icon was that space. See
                 `ProjectGlyphSlot` and `rowLeadGlyph.ts`. */}
             <ProjectGlyphSlot path={pp} />
-            <ProjectRowName projectPath={pp} name={item.name} lastActivity={item.lastActivity} />
+            <ProjectRowName signals={signals} name={item.name} lastActivity={item.lastActivity} />
           </button>
           {/* The empty stretch between the name and the counts answers like the name. */}
           <span aria-hidden className="flex-1 self-stretch min-w-0 -mx-2" onClick={pressName} />
           <ProjectRowSplitMap projectPath={pp} />
-          <div className={`${ROW_TRAIL} flex items-center ${ROW_GAP} flex-shrink-0 empty:hidden`}>
-            <span className={WIDE_ROW_ONLY}>
-              <ProjectQuotaMeter projectPath={pp} onFill={false} />
-              {hubPresent && <Suspense fallback={null}><ProjectHubMark projectPath={pp} onFill={false} /></Suspense>}
-              {item.pinned && (
-                <span className="flex-shrink-0 flex items-center text-app-text-tertiary" title={tr('sidebar.pinned')} aria-label={tr('sidebar.pinned')}>
-                  <Pin size={12} />
-                </span>
-              )}
-            </span>
-            <ElsewhereGlyph paneId={projectPaneId} />
-          </div>
+          {/* What the project says beyond its state gives way to the name, a whole sign at a time (`.row-yield`). */}
+          <span className={`${ROW_TRAIL} row-yield`} data-testid="project-signs">
+            <ProjectPauseSign projectPath={pp} />
+            {hubPresent && <Suspense fallback={null}><ProjectHubMark projectPath={pp} /></Suspense>}
+            {item.pinned && (
+              <span className="flex-shrink-0 flex items-center text-app-text-tertiary" title={tr('sidebar.pinned')} aria-label={tr('sidebar.pinned')}>
+                <Pin size={12} />
+              </span>
+            )}
+          </span>
+          <ElsewhereGlyph paneId={projectPaneId} />
           {/* Folded, the project says the most urgent state of what it hides, in their same signs. Open, they say it
               themselves one row below, and only what has no row there is said here. */}
           <ProjectRowTail
-            projectPath={pp}
+            signals={signals}
             name={item.name}
-            folded={!isExpanded}
-            tier={projTier}
-            here={questionPlaces.get(item.id) ?? NOBODY}
-            ringing={ringing.count}
+            askingNames={signals.here.map((id) => topics[id]?.name).filter(Boolean).join(', ')}
             ringingWords={describeChildAttention(ringing.children)}
             openCards={kanbanOpenCards}
             onOpenBoard={onAddProjectPane ? () => onAddProjectPane(pp, 'kanban') : undefined}
@@ -2809,7 +2806,7 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
             porterebbe via. */}
         <span className="flex-1 min-w-0 flex flex-col justify-center gap-1">
           <span data-row-name="terminal" className={`truncate-tight ${isFocused ? '' : state === 'unread' || state === 'needs-you' ? 'font-semibold text-app-text' : state === 'still' ? 'text-app-text-secondary' : ''}`}>{s.name}</span>
-          {wants ?? <TerminalStatusLine subjectId={s.id} signed />}
+          {wants ?? <TerminalStatusLine subjectId={s.id} />}
         </span>
         {projectName && (
           <span className={WIDE_ROW_ONLY}><span className="text-mini truncate max-w-20 text-app-text-tertiary" title={s.cwd}>{projectName}</span></span>
@@ -2821,7 +2818,7 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
             still available server-side if a surface ever genuinely needs it. */}
       </button>
 
-      {worktree && <WorktreeChip worktree={worktree} onFill={false} yields />}
+      {worktree && <WorktreeChip worktree={worktree} yields />}
       <RowCounts segments={counts} name={s.name} lead={subagents ? 32 : 16} />
       <RowSplitMap paneId={`terminal:${s.id}`} />
       <div className={`${ROW_TRAIL} flex items-center ${ROW_GAP} flex-shrink-0 empty:hidden`}>
@@ -3227,7 +3224,7 @@ function BrowserSidebarItem({ bc, itemName, isNewTab, depth, isFocused, isOpen, 
       <span data-row-name="browser" className="flex-1 min-w-0 truncate" title={bc.url}>
         {itemName}
       </span>
-      {worktree && <WorktreeChip worktree={worktree} onFill={false} yields />}
+      {worktree && <WorktreeChip worktree={worktree} yields />}
       {/* Split schematic. It was MISSING here, and a browser is exactly the
           pane one splits the grid for: the row said nothing about where its
           cell is while the chat row next to it did. The pane is published under

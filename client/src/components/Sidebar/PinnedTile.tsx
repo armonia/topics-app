@@ -11,6 +11,7 @@ import { ProjectFavicon } from '../Shared/ProjectFavicon';
 import { useProjectIcon } from '../Shared/projectIconStore';
 import { useTileNumbers } from './rowNumbers';
 import { StateSign } from '../Shared/StateSign';
+import { useAsked } from './useChatCounts';
 import { rowState } from '../../lib/rowState';
 import { useProjectLoaderState, useTopicLoaderState } from '../../state/agentActionHooks';
 import { getPaneConfig, getTerminalSessionFromPaneId } from '../../state/pane/adapters/paneConfig';
@@ -290,6 +291,7 @@ export function PinnedTile({
   const chatLoader = useTopicLoaderState(item.type === 'chat' ? item.id : undefined);
   const projectLoader = useProjectLoaderState(item.type === 'project' ? item.projectPath ?? undefined : undefined);
   const loader = chatLoader ?? projectLoader;
+  const asked = useAsked(askingChats);
   const state = rowState({ tier, working: loader !== null && loader !== 'waiting', asks: askingChats.length > 0, news: focused ? 0 : shownCount });
 
   const Glyph = (item.type === 'utility' ? UTILITY_ICONS[item.icon] : undefined) ?? TYPE_ICONS[item.type];
@@ -719,7 +721,7 @@ export function PinnedTile({
           icon. It goes under the pointer, where the «+» lands. */}
       {state !== 'still' && (
         <span className={`flex flex-shrink-0 items-center group-hover/cell:invisible ${isRow ? 'relative' : 'pinned-tile-count'}`}>
-          <StateSign state={state} count={state === 'needs-you' ? askingChats.length : item.type === 'project' ? shownCount : 1} />
+          <StateSign state={state} count={state === 'needs-you' ? asked.n : item.type === 'project' ? shownCount : 1} />
         </span>
       )}
 

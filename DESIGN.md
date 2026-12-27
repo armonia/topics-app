@@ -450,7 +450,8 @@ la persona: le voci di «Prima queste» e «Poi». Chat finite, guasti, quote e 
   sull'altro» → nome e seconda riga sono un testo solo: partono insieme, alla stessa velocità, da qualunque punto della riga.
 - 27/12 «visivamente io non riesco a capire la differenza fra una tab che è ferma o ha bisogno di me» → uno stato solo per
   riga, sempre alla fine, distinto prima dalla forma che dal colore; l'ambra vuol dire soltanto «ha bisogno di te» e la
-  seconda riga dice cosa chiede.
+  seconda riga dice cosa chiede. Scelta il 27/12: la riga che chiede ha anche un velo d'ambra; «da leggere» è un pallino
+  senza numero; la quota del progetto sta solo nel suo menu.
 - 27/12 «uniformiamo anche su tutta l'app l'uso della freccia accordion [...] i figli ce l'hanno a sx mentre i progetti a
   dx» → ciò che si apre sotto la sua riga ha la freccia per prima, a sinistra (`FoldArrow`); la freccia in giù a destra è
   solo delle tendine. Supera, nel solo posto della freccia, la decisione del progetto con la freccia a destra del nome.

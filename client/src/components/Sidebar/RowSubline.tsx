@@ -39,5 +39,5 @@ export function RowSubline({ topicId, state, asking }: { topicId: string; state:
   const attention = useTopicAttention(topicId);
   const questions = useAllOpenQuestions();
   const asked = questions.find((q) => asking.includes(q.topicId));
-  return wantsPerson(state, attention, asked?.question) ?? <TopicSubline topicId={topicId} signed />;
+  return wantsPerson(state, attention, asked?.question) ?? <TopicSubline topicId={topicId} />;
 }

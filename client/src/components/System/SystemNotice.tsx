@@ -5,14 +5,14 @@ import { useT } from '../../hooks/useT';
 import { noticeActions, useNotices, type NoticeId, type NoticeTone } from '../../state/notices';
 import { Button, IconButton } from '../../ui/primitives/Button';
 
-export interface NoticeAction { label: string; run: () => void; testId?: string }
+export interface NoticeAction { label: string; /** `bar`: the line, for a surface that gives the focus back when it closes. */ run: (bar: HTMLElement | null) => void; testId?: string }
 
 /**
  * ONE SYSTEM NOTICE, wherever it is raised from: one line (icon, what happens,
  * until when) and, in the box a press opens, what it means in plain words and
  * what can be done. `SystemNoticeBar` holds the line of the gravest one.
  */
-export function SystemNotice({ id, tone, icon, lead, title, children, actions = [], onDismiss, testId }: {
+export function SystemNotice({ id, tone, icon, lead, title, children, actions = [], onDismiss, testId, phase }: {
   id: NoticeId;
   tone: NoticeTone;
   icon: ReactNode;
@@ -25,6 +25,8 @@ export function SystemNotice({ id, tone, icon, lead, title, children, actions = 
   actions?: readonly NoticeAction[];
   onDismiss?: () => void;
   testId?: string;
+  /** Where it stands, for a notice that goes through steps. */
+  phase?: string;
 }) {
   const tr = useT();
   const first = useNotices((s) => s.entries[0]?.id === id);
@@ -38,7 +40,7 @@ export function SystemNotice({ id, tone, icon, lead, title, children, actions = 
       {/* No pointer of its own: this is drawn into the bar's button from another tree, and a press on these words would
           never reach the button's handler. */}
       {first && line && createPortal(
-        <span className="pointer-events-none flex min-w-0 flex-1 items-center gap-2" data-testid={testId} data-notice={id} role="status">
+        <span className="pointer-events-none flex min-w-0 flex-1 items-center gap-2" data-testid={testId} data-notice={id} data-phase={phase} role="status">
           <span className="notice-icon" data-tone={tone}>{icon}</span>
           <span className="min-w-0 flex-1 truncate tabular-nums">{lead && <span className="notice-lead">{lead} · </span>}<span className="notice-title">{title}</span></span>
         </span>,
@@ -55,7 +57,7 @@ export function SystemNotice({ id, tone, icon, lead, title, children, actions = 
           {actions.length > 0 && (
             <div className="mt-2 flex flex-wrap gap-1.5 pl-5.5">
               {actions.map((a, i) => (
-                <Button key={a.label} variant={i === 0 ? 'primary' : 'outline'} size="compact" testId={a.testId} onClick={() => { a.run(); noticeActions.setOpen(false); }} className="coarse:min-h-11">{a.label}</Button>
+                <Button key={a.label} variant={i === 0 ? 'primary' : 'outline'} size="compact" testId={a.testId} onClick={() => noticeActions.run(a.run)} className="coarse:min-h-11">{a.label}</Button>
               ))}
             </div>
           )}

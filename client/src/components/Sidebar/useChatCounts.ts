@@ -25,6 +25,12 @@ export function useQuestionSegment(here: readonly string[], state: RowState, onA
   };
 }
 
+/** The questions a row answers for: how many (the amber sign carries the number the capsule leaves out) and whose, the stopped chat first. */
+export function useAsked(here: readonly string[]): { n: number; first: string | undefined } {
+  const { open, blocking, chats } = sumQuestions(useQuestionsByChat(), here);
+  return { n: open + blocking, first: chats[0] };
+}
+
 /** Cards as the board counts them: the ones that wait for the person when there are any, else all the open ones. */
 export function cardsSegment(tr: ReturnType<typeof useT>, cards: readonly BoardTask[]): Omit<RowSegment, 'testId'> {
   const review = cards.filter((c) => taskCardPhase(c) === 'review').length;

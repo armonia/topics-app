@@ -94,6 +94,7 @@ export function LinkNotice({ dataNotice = null }: { /** A data fetch failed whil
       lead={words.lead}
       title={words.title}
       testId="ws-connection-status"
+      phase={words.phase}
       actions={words.canRetry ? [{ label: tr('ws.retryNow'), testId: 'ws-retry-now', run: () => connectionProgress.retryNow() }] : []}
     >
       <p data-testid="ws-connection-detail" className="tabular-nums">{words.detail}</p>

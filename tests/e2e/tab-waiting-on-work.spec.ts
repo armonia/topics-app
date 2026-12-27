@@ -104,7 +104,7 @@ test.describe("the tab of a chat with no turn open says what it waits for", () =
       const row = page.getByRole("treeitem", { name: new RegExp(chat.name) }).first();
       const tab = page.locator('[role="tab"][data-pane-id]', { hasText: chat.name });
       await expect(row).toBeVisible({ timeout: 15_000 });
-      // The glyph's slot, not the words next to it: both carry `data-waiting-on` on the row.
+      // The tab says it with its glyph, the row in words under the name.
       const waitingOn = (kind: string) => `[data-loader-state][data-waiting-on="${kind}"]`;
 
       // a) The turn launches a background job and ends: the tab waits for a job, it does not "write".
@@ -112,15 +112,14 @@ test.describe("the tab of a chat with no turn open says what it waits for", () =
       await chatPage.sendMessage("bgkeep-start");
       await expect(page.getByText("BG-LAUNCHED").first()).toBeVisible({ timeout: 30_000 });
       await expect(tab.locator(waitingOn("job")), "the tab does not say it waits for the job").toBeVisible({ timeout: 20_000 });
-      await expect(row.locator(waitingOn("job")), "the row does not say it waits for the job").toBeVisible({ timeout: 10_000 });
+      await expect(row.getByTestId("topic-waiting-on").and(row.locator('[data-waiting-on="job"]')), "the row does not say it waits for the job").toBeVisible({ timeout: 10_000 });
 
       // A sub-agent starts: what the chat waits for first is the child.
       childId = await spawnChild(request, sessionKey);
       await caption(page, "a) + un sottoagente vivo: aspetta il sottoagente");
       await expect(tab.locator(waitingOn("subagent")), "the tab does not say it waits for the sub-agent").toBeVisible({ timeout: 20_000 });
-      await expect(row.locator(waitingOn("subagent"))).toBeVisible({ timeout: 10_000 });
       // The row says it in words, next to the tab: what the chat waits for.
-      await expect(row.getByTestId("topic-waiting-on")).toHaveAttribute("data-waiting-on", "subagent");
+      await expect(row.getByTestId("topic-waiting-on")).toHaveAttribute("data-waiting-on", "subagent", { timeout: 10_000 });
       await expect(row.getByTestId("topic-waiting-on")).not.toBeEmpty();
       await shot(page, "a");
 

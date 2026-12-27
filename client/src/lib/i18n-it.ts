@@ -275,7 +275,6 @@ const IT: Dict = {
   'topic.heldLine.question': 'Fermo su una domanda da {time}',
   'topic.heldLine.permission': 'Fermo su un permesso da {time}',
   'topic.heldLine.load': 'Fermo per carico da {time}',
-  'topic.finishedAgo': '{time} fa',
   'topic.waitingOnSubagent': 'Il turno è finito: aspetta un sottoagente. Si rimette a scrivere quando risponde. La chat è libera, puoi scrivere',
   'topic.agentsAtWorkOne': '1 sottoagente al lavoro per questa chat. Si rimette a scrivere quando risponde. La chat è libera, puoi scrivere',
   'topic.agentsAtWorkMany': '{n} sottoagenti al lavoro per questa chat. Si rimette a scrivere quando rispondono. La chat è libera, puoi scrivere',

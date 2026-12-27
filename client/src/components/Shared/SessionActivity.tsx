@@ -32,7 +32,7 @@ import { agentsAtWorkText, useAgentsAtWorkBreakdown } from '../../state/childWor
 import type { AgentsAtWork } from '../../../../shared/live-work';
 import { timeToneClass, timeVoice } from './timeTone';
 import { SparkLoader } from '../Layout/StreamingIndicator';
-import { ON_FILL_TEXT, ON_FILL_TEXT_SOFT, TIER_DONE_BG, TIER_INPUT_BG } from '../../lib/selectionStyles';
+import { TIER_DONE_BG, TIER_INPUT_BG } from '../../lib/selectionStyles';
 import { startVisibleInterval } from '../../state/documentVisibility';
 
 /** Map a Claude Code tool name to a short human verb. Unknown tools fall back to
@@ -65,7 +65,6 @@ interface SessionActivityProps {
   /** topicId (chat) or terminalSessionId (terminal) — the subject key. */
   subjectId: string | undefined;
   /** Sitting on an attention fill (amber/blue) → white text for legibility. */
-  onFill?: boolean;
   className?: string;
 }
 
@@ -78,15 +77,15 @@ const waitsInWords = (work: MeterWork, activity: SessionActivitySignal | undefin
   (work.state === 'still' && !!(activity || waitingOn)) || (!!activity && !activity.working && activity.tier === 'input');
 
 /** A terminal's row of the column: its line against the estimate when it has one, else what it is doing. */
-export function TerminalStatusLine({ subjectId, onFill, signed = false }: { subjectId: string; onFill?: boolean; /** As on `TopicSubline`. */ signed?: boolean }) {
+export function TerminalStatusLine({ subjectId }: { subjectId: string }) {
   const work = useSubjectWork(subjectId);
   const activity = useSessionActivity(subjectId);
-  if (work?.clock.plan && !waitsInWords(work, activity)) return <WorkMeter size="column" work={work} onFill={onFill} />;
-  if (signed && !activity?.working) return null;
-  return <SessionActivity subjectId={subjectId} onFill={onFill} timeElsewhere={signed || !!work} />;
+  if (work?.clock.plan && !waitsInWords(work, activity)) return <WorkMeter size="column" work={work} />;
+  if (!activity?.working) return null;
+  return <SessionActivity subjectId={subjectId} timeElsewhere />;
 }
 
-export function SessionActivity({ subjectId, onFill, className = '', timeElsewhere }: SessionActivityProps & { timeElsewhere?: boolean }) {
+export function SessionActivity({ subjectId, className = '', timeElsewhere }: SessionActivityProps & { timeElsewhere?: boolean }) {
   // Gate PRIMA di qualunque orologio. `deriveSessionActivity` scarta le sessioni
   // idle, quindi la maggior parte delle righe di sidebar arriva qui e rende
   // `null` — e se l'orologio si sottoscrivesse comunque, quelle righe si
@@ -94,11 +93,11 @@ export function SessionActivity({ subjectId, onFill, className = '', timeElsewhe
   // regressione che `useSharedNow` avverte di evitare, in tutte lettere.
   const activity = useSessionActivity(subjectId);
   if (!activity) return null;
-  return <SessionActivityText subjectId={subjectId} onFill={onFill} className={className} timeElsewhere={timeElsewhere} />;
+  return <SessionActivityText subjectId={subjectId} className={className} timeElsewhere={timeElsewhere} />;
 }
 
 /** `timeElsewhere`: the row already says how long the work has lasted, and the turn's own time next to it was a second number. */
-function SessionActivityText({ subjectId, onFill, className = '', timeElsewhere = false }: SessionActivityProps & { timeElsewhere?: boolean }) {
+function SessionActivityText({ subjectId, className = '', timeElsewhere = false }: SessionActivityProps & { timeElsewhere?: boolean }) {
   const activity = useSessionActivity(subjectId);
   const lastActivityAt = useSubjectLastActivity(subjectId);
   // Due orologi, per due granularità. Mentre LAVORA il tempo va al secondo, e
@@ -164,7 +163,7 @@ function SessionActivityText({ subjectId, onFill, className = '', timeElsewhere 
     trail = elapsed ? ' fa' : '';
   }
   const text = `${lead}${elapsed}${trail}`;
-  const timeClass = timeToneClass(timeVoice(activity.working, activity.tier === 'input'), onFill);
+  const timeClass = timeToneClass(timeVoice(activity.working, activity.tier === 'input'));
   const title = activity.working && time?.approx
     ? `${text}\n${tr('names.approxDuration')}`
     : text;
@@ -173,7 +172,7 @@ function SessionActivityText({ subjectId, onFill, className = '', timeElsewhere 
   // the PRIMARY status line, and 70% white on the blue 'done' fill drops to
   // ~2.5:1. Inheriting at full strength keeps it legible (black on amber / white
   // on blue). Secondary glyphs (timestamp, cloud) keep the soft tone elsewhere.
-  const tone = onFill ? ON_FILL_TEXT : 'text-app-text-tertiary';
+  const tone = 'text-app-text-tertiary';
   return (
     <span
       className={`truncate-tight text-mini tabular-nums ${tone} ${className}`}
@@ -206,12 +205,9 @@ function SessionActivityText({ subjectId, onFill, className = '', timeElsewhere 
  * per quello di un'altra chat. È la regressione contro cui avverte il commento
  * in cima a `SessionActivity`, e vale per entrambi i rami.
  */
-export function TopicSubline({ topicId, onFill, className = '', signed = false }: {
+export function TopicSubline({ topicId, className = '' }: {
   topicId: string | undefined;
-  onFill?: boolean;
   className?: string;
-  /** The surface already says the state and its time (`RowEnd`): here only what it does, or the last message. */
-  signed?: boolean;
 }) {
   const activity = useSessionActivity(topicId);
   // A closed turn that waits on work says WHAT, in words, where the last message would sit (BGVIS-10).
@@ -220,43 +216,41 @@ export function TopicSubline({ topicId, onFill, className = '', signed = false }
   const waitingOn = useTopicWaitingOn(topicId) ?? (agents.atWork > 0 ? 'subagent' : null);
   const work = useSubjectWork(topicId);
   // The clock is stopped and says what for. When it asks the person, the session's own words below say it first.
-  if (work?.held && !(activity && !activity.working)) return <HeldLine held={work.held} onFill={onFill} className={className} />;
+  if (work?.held && !(activity && !activity.working)) return <HeldLine held={work.held} className={className} />;
   // Work with an estimate: where it stands says more than what it does this second, and the row's loader plays that.
-  if (work?.clock.plan && !waitsInWords(work, activity, waitingOn)) return <WorkMeter size="column" work={work} onFill={onFill} className={className} />;
-  if (activity && (!signed || activity.working)) return <SessionActivityText subjectId={topicId} onFill={onFill} className={className} timeElsewhere={signed || !!work} />;
-  if (waitingOn) return <WaitingLine on={waitingOn} agents={agents} onFill={onFill} className={className} />;
-  return <TopicPreviewLine topicId={topicId} onFill={onFill} className={className} timed={!signed} />;
+  if (work?.clock.plan && !waitsInWords(work, activity, waitingOn)) return <WorkMeter size="column" work={work} className={className} />;
+  if (activity?.working) return <SessionActivityText subjectId={topicId} className={className} timeElsewhere />;
+  if (waitingOn) return <WaitingLine on={waitingOn} agents={agents} className={className} />;
+  return <TopicPreviewLine topicId={topicId} className={className} />;
 }
 
 /** What a stopped clock waits for, and since when. */
-function HeldLine({ held, onFill, className = '' }: { held: NonNullable<MeterWork['held']>; onFill?: boolean; className?: string }) {
+function HeldLine({ held, className = '' }: { held: NonNullable<MeterWork['held']>; className?: string }) {
   const tr = useT();
   const since = Date.parse(held.since);
   const minutes = useSharedNowSelect((now) => Math.max(0, Math.floor((now - since) / 60_000)), true);
   const text = tr(`topic.heldLine.${held.reason}`, { time: minutesText(tr, minutes) });
   return (
-    <span className={`truncate-tight text-mini tabular-nums ${onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-secondary'} ${className}`} title={text} data-testid="topic-held" data-reason={held.reason}>
+    <span className={`truncate-tight text-mini tabular-nums text-app-text-secondary ${className}`} title={text} data-testid="topic-held" data-reason={held.reason}>
       {text}
     </span>
   );
 }
 
 /** What the closed turn waits on: the agents at work by number, when there are any, never «waiting» for work that runs. */
-function WaitingLine({ on, agents, onFill, className = '' }: { on: WaitingOn; agents: AgentsAtWork; onFill?: boolean; className?: string }) {
+function WaitingLine({ on, agents, className = '' }: { on: WaitingOn; agents: AgentsAtWork; className?: string }) {
   const tr = useT();
   const text = on === 'subagent' && agents.atWork > 0 ? agentsAtWorkText(tr, agents) : tr(`topic.waitLine.${on}`);
   return (
-    <span className={`truncate-tight text-mini ${onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-secondary'} ${className}`} data-testid="topic-waiting-on" data-waiting-on={on} data-agents={agents.atWork || undefined} data-via-children={agents.viaChildren || undefined}>
+    <span className={`truncate-tight text-mini text-app-text-secondary ${className}`} data-testid="topic-waiting-on" data-waiting-on={on} data-agents={agents.atWork || undefined} data-via-children={agents.viaChildren || undefined}>
       {text}
     </span>
   );
 }
 
-function TopicPreviewLine({ topicId, onFill, className = '', timed }: {
+function TopicPreviewLine({ topicId, className = '' }: {
   topicId: string | undefined;
-  onFill?: boolean;
   className?: string;
-  timed: boolean;
 }) {
   const tr = useT();
   const preview = useTopicPreview(topicId);
@@ -282,9 +276,7 @@ function TopicPreviewLine({ topicId, onFill, className = '', timed }: {
   // delle app di messaggistica («Tu: …»), due lettere e i due punti. Non
   // un'icona — su una riga da 11px un glifo in più è rumore — e non un colore,
   // perché il colore da solo non dice chi ha parlato.
-  const tone = onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-tertiary';
-  // The receipt sits OUTSIDE the truncating span: inside it a long last message
-  // would ellipsize the time away. The text shrinks, the time never does.
+  const tone = 'text-app-text-tertiary';
   return (
     <span className={`flex min-w-0 items-baseline text-mini ${tone} ${className}`}>
       <span
@@ -298,30 +290,8 @@ function TopicPreviewLine({ topicId, onFill, className = '', timed }: {
           : preview.role === 'user' && <span className="opacity-70">Tu: </span>}
         {preview.text}
       </span>
-      {timed && <FinishedAgo topicId={topicId} />}
     </span>
   );
-}
-
-/**
- * The receipt of a finished chat ("· 34m ago") at the tail of its preview line.
- * Split into its own component so the shared 10s clock is subscribed only by
- * rows that actually have a last-activity time to age.
- */
-function FinishedAgo({ topicId }: { topicId: string | undefined }) {
-  const lastActivityAt = useSubjectLastActivity(topicId);
-  if (!lastActivityAt || !Number.isFinite(lastActivityAt) || lastActivityAt <= 0) return null;
-  return <FinishedAgoText at={lastActivityAt} />;
-}
-
-function FinishedAgoText({ at }: { at: number }) {
-  const now = useSharedNow();
-  const tr = useT();
-  const label = formatElapsedShort(Math.max(0, now - at));
-  if (!label) return null;
-  // `leading-3`, the preview's own line box: the inherited 20px made the line
-  // taller than the row holds, and the name above lost the top of its letters.
-  return <span className="shrink-0 whitespace-pre leading-3" data-testid="finished-ago">{` · ${tr('topic.finishedAgo', { time: label })}`}</span>;
 }
 
 /**

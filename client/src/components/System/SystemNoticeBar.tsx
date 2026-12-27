@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { useT } from '../../hooks/useT';
 import { NO_DRAG_REGION } from '../../lib/shell/dragRegion';
 import { noticeActions, useNotices } from '../../state/notices';
@@ -16,6 +16,8 @@ export function SystemNoticeBar({ floating = false }: { /** Over a list with no 
   const entries = useNotices((s) => s.entries);
   const open = useNotices((s) => s.open);
   const anchorRef = useRef<HTMLButtonElement>(null);
+  // Taken away (the keyboard is up, the column folds), the bar does not come back with its box open.
+  useEffect(() => () => noticeActions.setOpen(false), []);
   if (entries.length === 0) return null;
   const more = entries.length - 1;
   return (

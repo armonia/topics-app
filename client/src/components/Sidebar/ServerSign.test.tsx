@@ -22,7 +22,7 @@ const server = (host: string, port: number): RunningServiceSummary => ({
 });
 
 function sign(services: RunningServiceSummary[]) {
-  harness = mount(createElement(ServerSign, { services, onFill: false }));
+  harness = mount(createElement(ServerSign, { services }));
   return harness.last().hosts.find((n) => n.props['data-testid'] === 'row-server-sign');
 }
 
