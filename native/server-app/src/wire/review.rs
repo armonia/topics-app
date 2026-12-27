@@ -66,6 +66,7 @@ use topics_server_tasks::{AddCommentArgs, CreateTaskInput, ReviewDecisionArgs, T
 #[cfg(test)]
 pub(crate) use brakes::{stage_room, stage_sustained_swap, HeldReading};
 pub(crate) use brakes::{memory_floor as checks_memory_floor, SwapBeat};
+use super::capacity::Peaks;
 use super::landing::{records, BoundedRunner, LandingDesk};
 use super::tasks::Board;
 use crate::App;
@@ -453,10 +454,16 @@ impl cp::Processes for ReviewHost {
             (!readings.is_empty()).then(|| readings.iter().sum())
         })
     }
-    /// Not wired: `server-prompt::memory_gate::CardPeaks::record_live_tree`.
-    fn record_card_live_tree(&self, _task_id: &str, _mb: Option<f64>) {}
-    /// Not wired: `server-prompt::memory_gate::CardPeaks::record`.
-    fn record_card_mem_peak(&self, _task_id: &str, _gb: f64) {}
+    fn record_card_live_tree(&self, task_id: &str, mb: Option<f64>) {
+        if let Some(peaks) = self.find::<Peaks>() {
+            peaks.record_live_tree(task_id, mb);
+        }
+    }
+    fn record_card_mem_peak(&self, task_id: &str, gb: f64) {
+        if let Some(peaks) = self.find::<Peaks>() {
+            peaks.record(task_id, gb, topics_server_core::js::now_ms());
+        }
+    }
 }
 
 /// Byte offset of a UTF-16 offset, as `server-capacity` counts.
@@ -849,9 +856,9 @@ impl ci::Pictures for ReviewHost {
     fn is_durable_preview(&self, current: Option<&str>) -> bool {
         evidence_api::is_durable_preview_evidence(self, current, evidence_api::preview_file_exists)
     }
-    // Not wired: `selectSpecs` of `scripts/check-e2e-touched.ts` is in no crate. Empty: it cannot tell.
-    asynk!(fn related_specs<'a, 'b>(&'z self, _cwd: &'a str, _touched: &'b [String]) -> Vec<ci::SpecPick> {
-        Vec::new()
+    asynk!(fn related_specs<'a, 'b>(&'z self, cwd: &'a str, touched: &'b [String]) -> Vec<ci::SpecPick> {
+        let (cwd, touched) = (PathBuf::from(cwd), touched.to_vec());
+        tokio::task::spawn_blocking(move || ci_api::related_specs(&cwd, &touched)).await.unwrap_or_default()
     });
 }
 
@@ -2120,6 +2127,34 @@ mod tests {
     fn unsaved_work_is_there(dir: &Path) {
         assert_eq!(std::fs::read_to_string(dir.join("work.txt")).unwrap(), "unsaved\n");
         assert_eq!(git(dir, &["status", "--porcelain"]), " M work.txt\n?? new.txt\n");
+    }
+
+    #[tokio::test]
+    async fn the_specs_of_the_touched_files_are_read_from_the_checkout() {
+        let folder = Folder::new("specs");
+        let app = app(&folder);
+        std::fs::create_dir_all(folder.0.join("tests/e2e")).unwrap();
+        std::fs::write(folder.0.join("tests/e2e/labels.spec.ts"), "import { x } from \"../../shared/labels\";").unwrap();
+        std::fs::write(folder.0.join("tests/e2e/other.spec.ts"), "nothing").unwrap();
+        std::fs::create_dir_all(folder.0.join("shared")).unwrap();
+        std::fs::write(folder.0.join("shared/labels.ts"), "export const x = 1;").unwrap();
+        let picked = ci::Pictures::related_specs(&*host(&app), &folder.0.to_string_lossy(), &["shared/labels.ts".to_string()]).await;
+        assert_eq!(picked.iter().map(|p| (p.file.as_str(), p.text.is_empty())).collect::<Vec<_>>(), [("tests/e2e/labels.spec.ts", false)]);
+    }
+
+    /// The round of checks of a card is what the next cards are priced on.
+    #[tokio::test]
+    async fn the_peak_of_a_round_of_checks_is_kept_and_written() {
+        let folder = Folder::new("peaks");
+        let app = app(&folder);
+        let (host, peaks) = (host(&app), app.services.get::<Peaks>());
+        cp::Processes::record_card_live_tree(&*host, "c1", Some(2048.0));
+        assert_eq!(peaks.live_tree_gb("c1"), Some(2.0));
+        cp::Processes::record_card_live_tree(&*host, "c1", None);
+        cp::Processes::record_card_mem_peak(&*host, "c1", 0.5);
+        assert_eq!((peaks.live_tree_gb("c1"), peaks.peak_gb("c1")), (None, Some(0.5)));
+        let written = std::fs::read_to_string(folder.0.join("home/.topics/card-memory-peaks.json")).unwrap();
+        assert!(written.contains("\"c1\""), "{written}");
     }
 
     #[tokio::test]

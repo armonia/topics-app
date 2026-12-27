@@ -260,7 +260,7 @@ fn trace_delegated(env: &Env, project: &str, task_id: &str, got: &Value, given: 
     }
 }
 
-fn landed_on_main(env: &Env, task: &Value) -> Result<bool, topics_server_tasks_api::PortError> {
+pub(super) fn landed_on_main(env: &Env, task: &Value) -> Result<bool, topics_server_tasks_api::PortError> {
     if task["landingState"] != json!("landed") {
         return Ok(false);
     }

@@ -1,8 +1,10 @@
 //! `server/usage/project-calls.ts`: every model call in a window, tagged with
 //! its project, its surface and its chat.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
 use serde_json::Value;
@@ -62,9 +64,10 @@ pub struct QuotaCall {
     pub ts: f64,
     pub weight: f64,
     pub surface: &'static str,
-    pub project_id: Option<String>,
-    pub project_path: Option<String>,
-    pub chat_id: Option<String>,
+    /// Shared: a week holds hundreds of thousands of calls of a few chats.
+    pub project_id: Option<Arc<str>>,
+    pub project_path: Option<Arc<str>>,
+    pub chat_id: Option<Arc<str>>,
     pub family: &'static str,
     pub points: Option<f64>,
     /// The same spend also sits on a row of `messages`: whoever counts those rows skips this call.
@@ -89,10 +92,10 @@ impl QuotaCall {
             ("ts", num(self.ts)),
             ("weight", num(self.weight)),
             ("surface", self.surface.into()),
-            ("chatId", self.chat_id.clone().into()),
+            ("chatId", self.chat_id.as_deref().into()),
             ("family", self.family.into()),
-            ("projectId", self.project_id.clone().into()),
-            ("projectPath", self.project_path.clone().into()),
+            ("projectId", self.project_id.as_deref().into()),
+            ("projectPath", self.project_path.as_deref().into()),
         ]))
     }
 }
@@ -180,7 +183,7 @@ pub fn list_transcripts(root: &Path, stats: &mut OldStats) -> Vec<TranscriptFile
 const MAX_DEPTH: usize = 8;
 
 struct Topic {
-    id: String,
+    id: Arc<str>,
     session_key: String,
     project_path: Option<String>,
     model: Option<String>,
@@ -251,7 +254,7 @@ fn load_owners(db: &Connection, workspace: &dyn Workspace) -> rusqlite::Result<O
         let mut stmt = db.prepare("SELECT id, name, session_key, project_path, model FROM topics")?;
         let rows = stmt.query_map([], |r| {
             Ok(Topic {
-                id: column_text(r, 0)?.unwrap_or_default(),
+                id: column_text(r, 0)?.unwrap_or_default().into(),
                 session_key: column_text(r, 2)?.unwrap_or_default(),
                 project_path: column_text(r, 3)?,
                 model: column_text(r, 4)?,
@@ -272,7 +275,7 @@ fn load_owners(db: &Connection, workspace: &dyn Workspace) -> rusqlite::Result<O
     }
     for (at, t) in o.topics.iter().enumerate() {
         o.by_session.insert(t.session_key.clone(), at);
-        o.by_id.insert(t.id.clone(), at);
+        o.by_id.insert(t.id.to_string(), at);
     }
     for (at, s) in o.subs.iter().enumerate() {
         if let Some(sk) = filled(s.session.as_deref()) {
@@ -303,7 +306,7 @@ fn load_owners(db: &Connection, workspace: &dyn Workspace) -> rusqlite::Result<O
     }
     for sk in ids(db, "SELECT session_key id FROM channel_recalls") {
         if let Some(at) = o.by_session.get(&sk) {
-            o.automated.insert(o.topics[*at].id.clone());
+            o.automated.insert(o.topics[*at].id.to_string());
         }
     }
     Ok(o)
@@ -324,8 +327,13 @@ pub struct CollectOptions<'a> {
     pub files: &'a [TranscriptFile],
 }
 
+/// The id and the folder of a project.
+type Place = (Option<Arc<str>>, Option<Arc<str>>);
+
 struct Collect<'a> {
     owners: Owners,
+    /// Where each chat's calls from a folder go: asked once and not once per call.
+    places: RefCell<HashMap<(Option<Arc<str>>, bool), HashMap<Option<String>, Place>>>,
     folders: &'a FolderResolver,
     newest_opus: String,
     calls: Vec<QuotaCall>,
@@ -334,9 +342,22 @@ struct Collect<'a> {
 impl Collect<'_> {
     /// The project of a call: the card's task, else the chat's folder, else the
     /// call's own folder (registered only when `strict`).
-    fn place(&self, topic: Option<&Topic>, folder: Option<&str>, strict: bool) -> (Option<String>, Option<String>) {
+    fn place(&self, topic: Option<&Topic>, folder: Option<&str>, strict: bool) -> Place {
+        let mut places = self.places.borrow_mut();
+        let of_chat = places.entry((topic.map(|t| t.id.clone()), strict)).or_default();
+        let folder = folder.map(str::to_string);
+        if let Some(known) = of_chat.get(&folder) {
+            return known.clone();
+        }
+        let (id, path) = self.find_place(topic, folder.as_deref(), strict);
+        let place = (id.map(Arc::from), path.map(Arc::from));
+        of_chat.insert(folder, place.clone());
+        place
+    }
+
+    fn find_place(&self, topic: Option<&Topic>, folder: Option<&str>, strict: bool) -> (Option<String>, Option<String>) {
         if let Some(topic) = topic {
-            if let Some(project) = self.owners.cards.get(&topic.id).and_then(|p| filled(p.as_deref())) {
+            if let Some(project) = self.owners.cards.get(&*topic.id).and_then(|p| filled(p.as_deref())) {
                 return (Some(project.to_string()), self.folders.path_of_id(project));
             }
             if let Some(f) = filled(topic.project_path.as_deref()).map(|p| self.folders.resolve(p)) {
@@ -355,7 +376,7 @@ impl Collect<'_> {
 
     fn call(&self, ts: f64, weight: f64, surface: &'static str, topic: Option<&Topic>, folder: Option<&str>, strict: bool, on_message: bool) -> QuotaCall {
         let (project_id, project_path) = self.place(topic, folder, strict);
-        let automated = topic.is_some_and(|t| self.owners.automated.contains(&t.id));
+        let automated = topic.is_some_and(|t| self.owners.automated.contains(&*t.id));
         QuotaCall {
             ts,
             weight,
@@ -370,7 +391,7 @@ impl Collect<'_> {
     }
 
     fn chat_surface(&self, topic: Option<&Topic>, subagent: bool) -> &'static str {
-        surface_of(topic.is_some_and(|t| self.owners.cards.contains_key(&t.id)), subagent)
+        surface_of(topic.is_some_and(|t| self.owners.cards.contains_key(&*t.id)), subagent)
     }
 
     fn weight(&self, model: Option<&str>, tokens: CallTokens) -> f64 {
@@ -479,8 +500,8 @@ impl Collect<'_> {
         let mut cards = stmt.query([])?;
         while let Some(c) = cards.next()? {
             let id = column_text(c, 0)?.unwrap_or_default();
-            let project_id = column_text(c, 1)?;
-            let project_path = filled(project_id.as_deref()).and_then(|p| self.folders.path_of_id(p));
+            let project_id: Option<Arc<str>> = column_text(c, 1)?.map(Arc::from);
+            let project_path: Option<Arc<str>> = filled(project_id.as_deref()).and_then(|p| self.folders.path_of_id(p)).map(Arc::from);
             let booked = ledger
                 .query_map([&id], |r| Ok((column_text(r, 0)?.unwrap_or_default(), column_f64(r, 1)?)))?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -519,7 +540,7 @@ pub fn collect_project_calls(
     o: &CollectOptions<'_>,
 ) -> rusqlite::Result<Vec<QuotaCall>> {
     let owners = load_owners(db, workspace)?;
-    let mut c = Collect { owners, folders, newest_opus: workspace.newest_claude_opus(), calls: Vec::new() };
+    let mut c = Collect { owners, places: RefCell::default(), folders, newest_opus: workspace.newest_claude_opus(), calls: Vec::new() };
     c.native(db, o)?;
     c.transcripts(o, reader);
     c.records(db, o)?;
