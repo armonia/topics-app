@@ -68,6 +68,7 @@ fn spawn(r: &Rig, id: &str, cwd: &str) -> String {
         prompt: "work".into(),
         cwd: cwd.into(),
         model: Some("claude-sonnet-5-5".into()),
+        sender: Some(json!({ "sessionKey": "topic:parent-chat" })),
         ..NativeSpawn::default()
     };
     r.subagents.spawn_native_child(&spawn).unwrap().0
@@ -197,17 +198,21 @@ async fn a_send_while_working_is_refused_and_a_refusal_leaves_the_child_as_it_wa
     let key = spawn(&r, "send-kid-1", "/w");
     settle(10).await;
     let row = r.fake.store.get("send-kid-1").unwrap();
-    assert_eq!(r.subagents.send_to_native_child(&row, "more").await.unwrap_err().0, 409);
+    assert_eq!(r.subagents.send_to_native_child(&row, "more", None).await.unwrap_err().0, 409);
     r.fake.finish(&key, TurnEnd::EndTurn, None, None);
     settle(500).await;
     lock(&r.fake.world).route = Route { mode: "refuse".into(), status: 409, error: Some("turn in flight".into()), cents: 0.0 };
     let row = r.fake.store.get("send-kid-1").unwrap();
-    let refused = r.subagents.send_to_native_child(&row, "more").await.unwrap_err();
+    let refused = r.subagents.send_to_native_child(&row, "more", None).await.unwrap_err();
     assert_eq!(refused, (409, "the chat route answered 409: turn in flight".into()));
     assert_eq!(state_of(&r, "send-kid-1"), "retired");
     lock(&r.fake.world).route = Route { mode: "turn".into(), ..Route::default() };
     let row = r.fake.store.get("send-kid-1").unwrap();
-    assert_eq!(r.subagents.send_to_native_child(&row, "again").await, Ok(Sent { resumed: true }));
+    let steering = json!({ "sessionKey": "topic:parent-chat", "sourceMessageId": "turn" });
+    assert_eq!(r.subagents.send_to_native_child(&row, "again", Some(&steering)).await, Ok(Sent { resumed: true }));
+    // Every prompt of a child says which session wrote it (CHAT-AGENTMSG-02).
+    let senders = lock(&r.fake.world).senders.clone();
+    assert_eq!((&senders[0], senders.last()), (&Some(json!({ "sessionKey": "topic:parent-chat" })), Some(&Some(steering))));
 }
 
 #[tokio::test(start_paused = true)]
