@@ -44,12 +44,26 @@ struct TopCache {
     sessions: Vec<Value>,
 }
 
-#[derive(Default)]
 pub struct UsageWire {
     usage: Usage,
+    /// Held while the usage of people or projects is counted: a cold count takes
+    /// seconds, and each one waiting for it would keep a reader from everybody else.
+    counting: tokio::sync::Mutex<()>,
     card_register_read: AtomicBool,
     scanner: Mutex<Scanner>,
     top: Mutex<Option<TopCache>>,
+}
+
+impl Default for UsageWire {
+    fn default() -> Self {
+        Self {
+            usage: Usage::sole_writer(),
+            counting: tokio::sync::Mutex::default(),
+            card_register_read: AtomicBool::default(),
+            scanner: Mutex::default(),
+            top: Mutex::default(),
+        }
+    }
 }
 
 pub fn install(app: &Arc<App>) {
@@ -227,6 +241,9 @@ async fn answer(wire: Arc<UsageWire>, ctx: Ctx, req: Request) -> Response {
         }
     }
     let home = ctx.home.clone();
+    let counts = matches!(route, Route::People | Route::Person(_) | Route::ProjectUsage);
+    let counter = wire.clone();
+    let _turn = if counts { Some(counter.counting.lock().await) } else { None };
     let asked = ctx.db.read(move |db| {
         let env = Env { db, home: &home, var: &|name| std::env::var(name).ok(), now_ms: now_ms() };
         let unpriced = match route == Route::ProjectUsage && wire.usage.needs_unpriced(&query, env.now_ms) {

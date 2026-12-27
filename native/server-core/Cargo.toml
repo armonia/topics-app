@@ -28,7 +28,7 @@ serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 topics-gate = { path = "../gate" }
 # The path boundary of slice S3, shared by every slice that takes a path.
 topics-server-files = { path = "../server-files" }
-tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net"] }
