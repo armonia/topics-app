@@ -1,5 +1,7 @@
 /** The first message of a cloud session: the card, the branch to push and the delivery rules. */
 import type { CreateRunBody } from "../../services/node-client";
+import { PROOF_INSTRUCTIONS } from "../../services/cloud-visual-proof";
+import { asksVisualProof } from "../../services/visual-proof-ask";
 
 export function sessionPrompt(body: CreateRunBody, branch: string, revision: string, bridgeSection = ""): string {
   return [
@@ -13,6 +15,7 @@ export function sessionPrompt(body: CreateRunBody, branch: string, revision: str
     // wins. What counts is that it reaches origin, because work left only in the VM is lost (b5ab4b4c).
     "Se la tua sessione ti impone un altro nome di ramo, o un suffisso, usa quello. In ogni caso, prima di chiudere, fai push del ramo con `git push -u origin HEAD`: il lavoro che resta solo nella sessione si perde.",
     "Non aprire pull request e non toccare altri rami.",
+    ...(asksVisualProof(body) ? [PROOF_INSTRUCTIONS] : []),
     // The cloud box has no settings file of ours, so the attribution is switched off by instruction: a trailer
     // would be copied into the squash message on main (the repo copies commit messages).
     "Nei messaggi di commit non aggiungere mai righe `Co-Authored-By` né «Generated with Claude Code»: se la tua configurazione le aggiunge, toglile prima del commit.", // allow-italian: prompt text the cloud agent reads

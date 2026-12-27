@@ -1,5 +1,40 @@
 [
   {
+    "version": "2.5.174",
+    "date": "2026-12-26",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "two pull requests no longer meet on the lists every branch appends to (#5822)",
+          "en": "",
+          "scope": "ci",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "claude/card-15c7d14a-d620-utspzv (card 15c7d14a) (#5825)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-437c6c43-8ee7-t2jhrv (card 437c6c43) (#5775)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "New tab: the page sits in the middle of its pane (#5891)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.173",
     "date": "2026-12-26",
     "sections": {
@@ -18,6 +53,23 @@
           "it": "Stop warning \"NOT merged\" on branches their merged pull request holds (#5787)",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "claude/card-3a7436d2-dd9d (card 3a7436d2) (#5816)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Bundle budget: follow the measure on main, and hold the opening shell where it is (#5893)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "a reply to the owner can be sent back before it leaves (#5802)",
+          "en": "",
+          "scope": null,
+          "breaking": false
         }
       ]
     }
