@@ -186,7 +186,7 @@ pub(super) async fn run_command(
         return Ran::without_running(missing, false);
     }
     // A heavy command stands in the machine-wide line first; dropped with the answer.
-    let _place = match owner.command.filter(|c| !c.is_empty()) {
+    let place = match owner.command.filter(|c| !c.is_empty()) {
         Some(command) => deps.heavy.acquire(command, signal.cloned()).await,
         None => None,
     };
@@ -324,7 +324,12 @@ pub(super) async fn run_command(
             let _ = child.wait().await;
         });
     }
-    Ran { out: collected.text(), code, cancelled }
+    // How long it stood in line, and why, is part of what it answers.
+    let out = match place.as_deref().and_then(|p| p.note()) {
+        Some(note) => format!("{note}\n{}", collected.text()),
+        None => collected.text(),
+    };
+    Ran { out, code, cancelled }
 }
 
 pub(super) async fn bash(deps: &ToolDeps, input: &Map<String, Value>, ctx: &ToolContext) -> Result<ToolResult, String> {
