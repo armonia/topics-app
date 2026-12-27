@@ -47,7 +47,7 @@ impl Door {
         if quiet(WAKES) || app.services.find::<PrimaryRole>().is_some_and(|role| !role.is_primary()) {
             return Woken::Retry;
         }
-        let routes = self.routes.get_or_init(|| app.router()).clone();
+        let routes = self.routes.get_or_init(|| crate::wire::chat_api::turn::own_routes(&app)).clone();
         let owner = Caller { role: Some(Role::Owner), address: Ipv4Addr::LOCALHOST.into(), via_tunnel: false, ..Caller::unknown() };
         let db = self.db.clone();
         // A wake that cannot read the chat is told "gone" by nobody: it retries.
