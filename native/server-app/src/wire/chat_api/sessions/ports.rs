@@ -464,9 +464,11 @@ impl Ports<'_> {
     /// `Db::write` refuses: it takes a connection of its own, as the sweep at boot does.
     fn sweeper(&self) -> Option<Connection> {
         let path = self.host.read(|db| Ok(db.path().map(str::to_string)))??;
-        let db = Connection::open(path).and_then(|db| {
+        let db = Connection::open(path).and_then(|mut db| {
             db.busy_timeout(std::time::Duration::from_secs(10))?;
             db.pragma_update(None, "foreign_keys", true)?;
+            // As the writer of `server-core`: a transaction that reads first must still write.
+            db.set_transaction_behavior(topics_server_core::rusqlite::TransactionBehavior::Immediate);
             Ok(db)
         });
         db.map_err(|e| self.host.fail(e)).ok()

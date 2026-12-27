@@ -105,6 +105,8 @@ const RUST_MOUNTS_DECLARED_ELSEWHERE = [
   "POST /api/agent-config/chat", "POST /api/agent-config/job", "POST /api/agent-config/persona", "POST /api/agent-config/route",
   // Declared as `PATCH /api/mail-rules` and `DELETE /api/mail-rules`: the Bun router guards the prefix.
   "DELETE /api/mail-rules/{id}", "PATCH /api/mail-rules/{id}",
+  // Declared verb by verb; mounted only when the server runs for a test (`test_surface.rs`, `enabled`).
+  "POST /api/test/tasks/{task_id}/{verb}",
 ];
 
 /** What follows `from` up to the parenthesis that closes the call it is inside. */

@@ -311,8 +311,9 @@ fn node() -> (u16, Arc<Mutex<Vec<(String, Value)>>>) {
 fn a_sub_agent_starts_on_a_paired_computer() {
     let world = World::new("child", &Pull { base: "main", mergeable: "MERGEABLE" });
     let (port, asked) = node();
-    // Not under the temp folder: a child that works there never leaves this machine.
-    let work = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("child-{}", std::process::id()));
+    // Neither under the temp folder nor in the checkout of the server, where `target` is: a child
+    // that works in one of those never leaves this machine.
+    let work = Path::new("/var/tmp").join(format!("rr-child-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&work);
     git(&world.server.root, &["clone", "-q", world.origin.to_str().unwrap(), work.to_str().unwrap()]);
     write_node_token(&world.server.root.join("data").to_string_lossy(), "pc", "tttttttttttttttttttttttttttttttt").unwrap();
