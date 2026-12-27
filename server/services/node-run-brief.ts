@@ -15,7 +15,7 @@
  * hands the description to its agent as the task's data, so this is the one
  * road that reaches all of them without waiting for each to be updated.
  */
-import { ACCEPTANCE_BAR_RULE, acceptanceBarLine, type TaskComment } from "../../shared/board";
+import { ACCEPTANCE_BAR_RULE, acceptanceBarLine, parseStatusEvent, type TaskComment } from "../../shared/board";
 import type { OutputLanguage } from "../../shared/types";
 import { languageDirective } from "../lib/topics-agent-prompt";
 import { isAgentAuthor } from "../../shared/comment-author";
@@ -148,6 +148,19 @@ export function nodeRunDescription(description: string | null | undefined, threa
     ...kept.reverse(),
     "--- END OF THREAD ---",
   ].join("\n").trim();
+}
+
+/**
+ * When the card's current round opened: its last move into or out of review, or the system's last
+ * send-back (a delivery refused before review never gets there). Only rows this board stamps with its
+ * own clock count: a node's delivery comment carries the node's.
+ */
+export function lastRoundAt(thread: readonly TaskComment[]): string | undefined {
+  return thread.filter((c) => {
+    if (c.kind !== "status") return c.author === "system" && isSystemSendBack(c.content);
+    const move = parseStatusEvent(c.content);
+    return move?.from === "review" || move?.to === "review";
+  }).map((c) => c.createdAt).sort().at(-1);
 }
 
 /**

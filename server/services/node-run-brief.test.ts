@@ -7,7 +7,8 @@
  */
 import { describe, it, expect } from "bun:test";
 import type { TaskComment } from "../../shared/board";
-import { MAX_COMMENT_CHARS, MAX_REVIEW_CHARS, MAX_THREAD_CHARS, nodeRunDescription } from "./node-run-brief";
+import { lastRoundAt, MAX_COMMENT_CHARS, MAX_REVIEW_CHARS, MAX_THREAD_CHARS, nodeRunDescription } from "./node-run-brief";
+import { RED_BOUNCE_NOTE } from "./red-bounce";
 
 let n = 0;
 function comment(over: Partial<TaskComment>): TaskComment {
@@ -153,5 +154,25 @@ describe("nodeRunDescription", () => {
     expect(out).not.toContain("vecchio-0 ");
     expect(out).toContain("older comment(s) left out");
     expect(out.length).toBeLessThan(MAX_THREAD_CHARS + 2_500);
+  });
+});
+
+describe("lastRoundAt", () => {
+  it("is the last move into or out of review, or the last system send-back", () => {
+    const at = (kind: TaskComment["kind"], content: string, author = "system") => comment({ kind, content, author });
+    const delivered = at("status", "in_progress→review");
+    const sentBack = at("status", "review→todo · add the test");
+    expect(lastRoundAt([delivered, sentBack, at("status", "todo→in_progress")])).toBe(sentBack.createdAt);
+    const red = at("comment", `${RED_BOUNCE_NOTE} red`);
+    expect(lastRoundAt([sentBack, red])).toBe(red.createdAt);
+  });
+
+  it("ignores what opens no round: a restart requeue, plain talk, a node's delivery stamped by its own clock", () => {
+    expect(lastRoundAt([
+      comment({ kind: "status", content: "in_progress→todo" }),
+      comment({ kind: "comment", content: "one more detail" }),
+      comment({ kind: "delivery", content: "done", author: "agent" }),
+      comment({ kind: "service", content: "queued", author: "system" }),
+    ])).toBeUndefined();
   });
 });

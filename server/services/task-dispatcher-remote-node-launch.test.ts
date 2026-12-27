@@ -5,7 +5,7 @@
  * @covers KANBAN-76
  */
 import { describe, it, expect } from "bun:test";
-import { harness, flush, poll, dispatch } from "./task-dispatcher-remote-node-test-support";
+import { TASK, harness, flush, poll, dispatch } from "./task-dispatcher-remote-node-test-support";
 
 describe("a launch still on its way to the node is not a restart orphan", () => {
   it("a reconcile during the slow part of the launch leaves the card alone, and the node gets ONE run", async () => {
@@ -28,5 +28,24 @@ describe("a launch still on its way to the node is not a restart orphan", () => 
     await flush(40);
     expect(h.calls.filter((c) => c === "create")).toHaveLength(1);
     expect(h.task().status).toBe("in_progress");
+  });
+});
+
+// 27/12, card 5d46ee3e: what tells the cloud node that the session it kept is from an older round.
+describe("a sent back card tells the node when its round opened", () => {
+  it("the launch after a send-back carries its time; a first launch carries none", async () => {
+    const first = harness();
+    first.seed();
+    await dispatch(first);
+    expect(first.created[0]!.body).not.toHaveProperty("roundAt");
+
+    const h = harness();
+    h.seed();
+    h.db.run(
+      "INSERT INTO task_comments (id, task_id, author, content, kind, created_at) VALUES ('back', ?, 'attilio', 'review→todo', 'status', ?)",
+      [TASK, "2026-09-06T09:50:00.000Z"],
+    );
+    await dispatch(h);
+    expect(h.created[0]!.body).toMatchObject({ roundAt: "2026-09-06T09:50:00.000Z" });
   });
 });
