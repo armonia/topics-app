@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { MergeView } from '@codemirror/merge';
 import { search } from '@codemirror/search';
+import { codeMirrorBelowBar } from '../../lib/codeMirrorUnderBar';
 import { createCodeMirrorFinder, findMarks } from '../../lib/cmFind';
 import { registerFinder } from '../../state/findRegistry';
 import { EditorView, lineNumbers, showPanel } from '@codemirror/view';
@@ -126,6 +127,7 @@ export function DiffViewer({ originalContent, modifiedContent, filename, darkMod
       EditorState.readOnly.of(true),
       // The search state for the find bar (no panel, no keys) and its marks.
       search(),
+      codeMirrorBelowBar,
       findMarks,
       ...(darkMode
         ? [oneDark, darkThemeStyles]
@@ -148,6 +150,7 @@ export function DiffViewer({ originalContent, modifiedContent, filename, darkMod
     });
 
     mergeViewRef.current = mergeView;
+    mergeView.dom.classList.add('under-chrome-scroll');
 
     return () => {
       mergeView.destroy();
@@ -169,7 +172,7 @@ export function DiffViewer({ originalContent, modifiedContent, filename, darkMod
     <div
       ref={containerRef}
       data-testid="diff-viewer"
-      className={`h-full w-full overflow-auto [&_.cm-mergeView]:h-full [&_.cm-editor]:outline-none [&_.cm-mergeViewEditors]:h-full [&_.cm-scroller]:overflow-auto ${
+      className={`h-full w-full overflow-hidden [&_.cm-mergeView]:h-full [&_.cm-editor]:outline-none [&_.cm-mergeViewEditors]:h-full [&_.cm-scroller]:overflow-auto ${
         originalName ? 'max-md:[&_.cm-mergeViewEditors]:h-auto! max-md:[&_.cm-mergeViewEditors]:flex-col! max-md:[&_.cm-mergeViewEditor]:basis-auto!' : ''}`}
     />
   );

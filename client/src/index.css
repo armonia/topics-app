@@ -4423,6 +4423,18 @@ html.native-frost:not(.dark) .chrome-glass {
     flex: none;
     height: var(--chat-gutter, 0px);
   }
+  /* Notices and the find field between the bar and the text: they start below
+   * the bar, and while one is there it has spent the room of what follows. */
+  .under-chrome-strips { flex: none; padding-top: var(--chat-gutter, 0px); }
+  .under-chrome-strips:empty { display: none; }
+  .under-chrome-strips:not(:empty) ~ * { --chat-gutter: 0px; }
+  /* An editor gives the room inside its own text: CodeMirror reads this padding
+   * for its line numbers and its clicks, and stops a jump at the same line
+   * (`codeMirrorUnderBar`). Its scroller is a row, so no block goes in it. */
+  .cm-scroller.under-chrome-scroll::before { display: none; }
+  .cm-scroller.under-chrome-scroll > .cm-content { padding-top: calc(var(--chat-gutter, 0px) + 8px) !important; }
+  /* The two sides of a diff fill what is left under the bar, or a short one would always scroll. */
+  .cm-mergeView.under-chrome-scroll > .cm-mergeViewEditors { height: auto; min-height: calc(100% - var(--chat-gutter, 0px)); }
   .under-chrome-scroll::-webkit-scrollbar-track { margin-top: var(--chat-gutter, 0px); }
   .tauri-mac .under-chrome-scroll::-webkit-scrollbar-thumb { background-color: rgb(148 163 184 / 0.32); }
 }
