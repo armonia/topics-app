@@ -26,9 +26,9 @@ function wired(invoke: Invoke) {
 }
 
 test('browser_eval round-trips from agent dispatch to native result', async () => {
-  const invoke: Invoke = async (cmd) => (cmd === 'browser_eval_js' ? '99' : '') as never;
+  const invoke: Invoke = async (cmd) => (cmd === 'browser_eval_js' ? '{"v":99}' : '') as never;
   const reg = wired(invoke);
-  expect(await reg.delegateOp('ctx', 'browser_eval', { expression: '33*3' })).toBe('99');
+  expect(await reg.delegateOp('ctx', 'browser_eval', { expression: '33*3' })).toEqual({ result: 99 });
 });
 
 test('browser_open round-trips and the native navigate is invoked', async () => {
@@ -76,7 +76,7 @@ test('a crashing native command round-trips as a structured error, never hangs',
 test('dispatchBrowserToolCallByContext delegates a registered native context', async () => {
   const seen: Array<{ tool: string; args: unknown }> = [];
   // Simulate the Tauri client: on a forwarded op, run it through the executor and reply.
-  const invoke: Invoke = async (cmd) => (cmd === 'browser_eval_js' ? 'pong' : '') as never;
+  const invoke: Invoke = async (cmd) => (cmd === 'browser_eval_js' ? '{"v":"pong"}' : '') as never;
   nativeDelegateRegistry.register('ctx-real', (m) => {
     seen.push({ tool: m.tool, args: m.args });
     void executeNativeBrowserOp('ctx-real', m.tool, m.args, invoke).then((out) =>
@@ -88,7 +88,7 @@ test('dispatchBrowserToolCallByContext delegates a registered native context', a
   try {
     const result = await dispatchBrowserToolCallByContext('browser_eval', { expression: '6*7' }, 'ctx-real', svc);
     expect(seen).toEqual([{ tool: 'browser_eval', args: { expression: '6*7' } }]);
-    expect(result).toBe('pong'); // came back through the native executor, NOT CDP
+    expect(result).toEqual({ result: 'pong' }); // came back through the native executor, NOT CDP
   } finally {
     nativeDelegateRegistry.unregister('ctx-real');
   }

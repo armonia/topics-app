@@ -1,7 +1,7 @@
 /**
  * Node disk guard, offload working copies under the threshold. The behaviour is proven by
  * `deploy/permanent-node/test-node-disk-guard.sh` (GNU tools, Linux only); this file runs it where it can.
- * @covers SYSTEM-DISK-06
+ * @covers SYSTEM-DISK-06, SYSTEM-DISK-10
  */
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";

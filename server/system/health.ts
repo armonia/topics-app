@@ -119,6 +119,11 @@ export const HEALTH_PROBLEM_TYPES = {
     sentence: (s) => `${s.label} unseen "ready for review" notification(s) point at a card that is no longer in review.`,
     destination: agentOrRef("notifications"),
   },
+  "rust-front-down": {
+    severity: "error",
+    sentence: () => "The Rust front server is switched on but not running, so Bun answers alone.",
+    destination: agentOrRef("performance"),
+  },
   "rework-high": {
     severity: "warning",
     sentence: (s) => `The server sent work back ${s.label} times in the last 24 hours, most of all because of ${s.detail}.`,
@@ -152,6 +157,8 @@ export interface HealthInput {
   tools: Array<{ name: string; ok: boolean; reason?: string }>;
   /** The shared rules file the whole system reads exists. */
   sharedRulesPresent: boolean;
+  /** The Rust front is switched on and not serving. */
+  rustFrontDown?: boolean;
   /** What the projects, notifications and rework checks found (`consistency.ts`). */
   consistency: ConsistencyInput;
 }
@@ -228,6 +235,8 @@ export function collectHealth(input: HealthInput): HealthProblem<HealthProblemTy
     const only = withRules[0];
     out.push(problem("rules-single-agent", only.id, { label: only.name, agentId: only.id }, { agent: only.name }));
   }
+
+  if (input.rustFrontDown) out.push(problem("rust-front-down", "boot", { label: "rust-front" }, {}));
 
   const { projectIssues, notificationIssues, rework } = input.consistency;
   for (const issue of projectIssues) {
