@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use napi::bindgen_prelude::AsyncTask;
 use napi::Task;
@@ -17,6 +18,8 @@ pub struct DiskNode {
     pub files: f64,
     pub unreadable: f64,
     pub children: Vec<DiskNode>,
+    pub rest_count: f64,
+    pub rest_bytes: f64,
 }
 
 fn wire(node: topics_disk::Node) -> DiskNode {
@@ -28,6 +31,8 @@ fn wire(node: topics_disk::Node) -> DiskNode {
         files: node.files as f64,
         unreadable: node.unreadable as f64,
         children: node.children.into_iter().map(wire).collect(),
+        rest_count: node.rest_count as f64,
+        rest_bytes: node.rest_bytes as f64,
     }
 }
 
@@ -78,20 +83,34 @@ impl DiskScanSession {
         self.session.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Reads the tree for about `millis`, so a round can stop or wait between two calls. True when it is all read.
     #[napi]
-    pub fn scan(&self, root: String, exclude: Vec<String>, closed: Vec<String>, depth: u32, top: u32) -> AsyncTask<DiskScanTask> {
-        AsyncTask::new(DiskScanTask {
+    pub fn read(&self, root: String, exclude: Vec<String>, closed: Vec<String>, depth: u32, top: u32, millis: u32) -> AsyncTask<DiskReadTask> {
+        AsyncTask::new(DiskReadTask {
+            walk: self.walk(root, exclude, closed, depth, top),
+            slice: Duration::from_millis(millis.into()),
+        })
+    }
+
+    fn walk(&self, root: String, exclude: Vec<String>, closed: Vec<String>, depth: u32, top: u32) -> Walk {
+        Walk {
             session: self.session.clone(),
             root: root.into(),
             exclude: exclude.into_iter().map(PathBuf::from).collect(),
             closed,
             depth: depth as usize,
             top: top as usize,
-        })
+        }
+    }
+
+    #[napi]
+    pub fn scan(&self, root: String, exclude: Vec<String>, closed: Vec<String>, depth: u32, top: u32) -> AsyncTask<DiskScanTask> {
+        AsyncTask::new(DiskScanTask(self.walk(root, exclude, closed, depth, top)))
     }
 }
 
-pub struct DiskScanTask {
+/// One tree of a round, and how it is walked.
+struct Walk {
     session: Arc<Mutex<topics_disk::Session>>,
     root: PathBuf,
     exclude: Vec<PathBuf>,
@@ -100,12 +119,9 @@ pub struct DiskScanTask {
     top: usize,
 }
 
-impl Task for DiskScanTask {
-    type Output = Option<DiskNode>;
-    type JsValue = Option<DiskNode>;
-
-    fn compute(&mut self) -> napi::Result<Self::Output> {
-        // A thread of its own: the pool's thread also serves other work, and must not stay in the background.
+impl Walk {
+    /// A thread of its own: the pool's thread also serves other work, and must not stay in the background.
+    fn in_background<T: Send>(&self, work: impl FnOnce(&mut topics_disk::Session, &topics_disk::Options) -> T + Send) -> napi::Result<T> {
         std::thread::scope(|scope| {
             std::thread::Builder::new()
                 .name("disk-scan".into())
@@ -113,12 +129,43 @@ impl Task for DiskScanTask {
                     topics_disk::lower_priority();
                     let mut session = self.session.lock().unwrap_or_else(|e| e.into_inner());
                     let options = topics_disk::Options { exclude: &self.exclude, closed: &self.closed, depth: self.depth, top: self.top };
-                    session.scan(&self.root, &options).map(wire)
+                    work(&mut session, &options)
                 })
                 .map_err(|e| napi::Error::from_reason(e.to_string()))?
                 .join()
                 .map_err(|_| napi::Error::from_reason("disk scan failed"))
         })
+    }
+}
+
+pub struct DiskScanTask(Walk);
+
+impl Task for DiskScanTask {
+    type Output = Option<DiskNode>;
+    type JsValue = Option<DiskNode>;
+
+    fn compute(&mut self) -> napi::Result<Self::Output> {
+        let root = &self.0.root;
+        self.0.in_background(|session, options| session.scan(root, options).map(wire))
+    }
+
+    fn resolve(&mut self, _env: napi::Env, output: Self::Output) -> napi::Result<Self::JsValue> {
+        Ok(output)
+    }
+}
+
+pub struct DiskReadTask {
+    walk: Walk,
+    slice: Duration,
+}
+
+impl Task for DiskReadTask {
+    type Output = bool;
+    type JsValue = bool;
+
+    fn compute(&mut self) -> napi::Result<Self::Output> {
+        let (root, slice) = (&self.walk.root, self.slice);
+        self.walk.in_background(|session, options| session.read(root, options, slice))
     }
 
     fn resolve(&mut self, _env: napi::Env, output: Self::Output) -> napi::Result<Self::JsValue> {

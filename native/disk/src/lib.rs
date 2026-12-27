@@ -11,6 +11,9 @@
 //! After `watch`, a session keeps what each folder held and the next round reads
 //! only the folders the system says changed. A round starts with `begin_round`.
 //!
+//! A tree of millions of files takes minutes: `read` walks it in short slices, so
+//! the caller can stop or wait between two, and `scan` then only adds up.
+//!
 //! What is not seen: blocks shared by Linux reflinks, and clones that were
 //! modified after cloning and got a data stream of their own. And in a round that
 //! reuses a folder: a clone made elsewhere changes how much of an old file is its
@@ -19,6 +22,7 @@
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 mod platform;
 mod watch;
@@ -36,6 +40,9 @@ pub struct Node {
     pub unreadable: u64,
     /// The heaviest children, down to the asked depth. The rest is in the totals only.
     pub children: Vec<Node>,
+    /// How many files and folders are not among `children`, and what they weigh.
+    pub rest_count: u64,
+    pub rest_bytes: u64,
 }
 
 /// One file or folder as the platform reports it.
@@ -88,6 +95,8 @@ struct Listing {
     named: usize,
     shared: Vec<Shared>,
     dirs: Vec<Sub>,
+    /// Read for the round under way by `read`: not one taken from an earlier round.
+    fresh: bool,
 }
 
 impl Listing {
@@ -133,6 +142,8 @@ pub struct Session {
     cache: HashMap<PathBuf, Listing>,
     watchers: watch::Watchers,
     round: Round,
+    /// Where `read` stopped: the tree, and the folders still to open with their level.
+    pending: Option<(PathBuf, Vec<(PathBuf, usize)>)>,
 }
 
 pub struct Options<'a> {
@@ -165,16 +176,55 @@ impl Session {
         let changes = std::mem::take(&mut *self.watchers.changes.lock().unwrap_or_else(|e| e.into_inner()));
         changes.apply(&mut self.cache);
         self.seen.clear();
+        self.pending = None;
         self.round = Round::default();
     }
 
     /// The next round reads everything again.
     pub fn forget(&mut self) {
         self.cache.clear();
+        self.pending = None;
     }
 
     pub fn round(&self) -> Round {
         self.round
+    }
+
+    /// Reads the folders under `root` for about `slice`, and keeps what it read.
+    /// True once there is nothing left to open; call again otherwise.
+    pub fn read(&mut self, root: &Path, options: &Options, slice: Duration) -> bool {
+        let Some(volume) = platform::volume_of(root) else { return true };
+        let started = Instant::now();
+        let mut stack = match self.pending.take() {
+            Some((at, stack)) if at == root => stack,
+            _ => vec![(root.to_path_buf(), 0)],
+        };
+        while let Some((path, level)) = stack.pop() {
+            let named = if level < options.depth { options.top } else { 0 };
+            if self.cache.get(&path).is_none_or(|kept| kept.named < named) {
+                // What cannot be read is left for `scan`, which says it.
+                if let Ok(entries) = platform::read_dir(&path, volume) {
+                    self.round.listed += 1;
+                    let mut listing = Listing::new(entries, named);
+                    listing.fresh = true;
+                    self.cache.insert(path.clone(), listing);
+                }
+            }
+            if let Some(listing) = self.cache.get(&path) {
+                for sub in &listing.dirs {
+                    let child = path.join(&sub.name);
+                    if !options.exclude.contains(&child) && !is_closed(&child, &sub.name.to_string_lossy(), options.closed) {
+                        stack.push((child, level + 1));
+                    }
+                }
+            }
+            // Looked at after one folder, so every call gets further.
+            if started.elapsed() >= slice && !stack.is_empty() {
+                self.pending = Some((root.to_path_buf(), stack));
+                return false;
+            }
+        }
+        true
     }
 
     /// `None` when `root` itself cannot be read: not measured, never zero.
@@ -192,9 +242,11 @@ impl Session {
     /// Taken out of the cache while it is weighed; `weigh` puts it back.
     fn listing(&mut self, path: &Path, volume: u64, names: bool, top: usize) -> std::io::Result<Listing> {
         let named = if names { top } else { 0 };
-        if let Some(kept) = self.cache.remove(path) {
+        if let Some(mut kept) = self.cache.remove(path) {
             if kept.named >= named {
-                self.round.reused += 1;
+                if !std::mem::take(&mut kept.fresh) {
+                    self.round.reused += 1;
+                }
                 return Ok(kept);
             }
         }
@@ -216,6 +268,8 @@ impl Session {
                 ..Node::default()
             }));
         }
+        // Files and folders under this one, shown or not.
+        let mut entries = listing.files;
         for file in &listing.shared {
             let first = self.seen.insert(file.id);
             if file.links > 1 {
@@ -225,6 +279,7 @@ impl Session {
             node.bytes += bytes;
             node.reclaim += file.reclaim;
             node.files += 1;
+            entries += 1;
             if keep {
                 let name = file.name.as_ref().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
                 node.children.push(Node { name, bytes, reclaim: file.reclaim, files: 1, ..Node::default() });
@@ -257,12 +312,17 @@ impl Session {
             node.reclaim += child.reclaim;
             node.files += child.files;
             node.unreadable += child.unreadable;
+            entries += 1;
             if keep {
                 node.children.push(child);
             }
         }
         node.children.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.name.cmp(&b.name)));
         node.children.truncate(options.top);
+        if keep {
+            node.rest_count = entries - node.children.len() as u64;
+            node.rest_bytes = node.bytes - node.children.iter().map(|c| c.bytes).sum::<u64>();
+        }
         if self.watchers.covers(path) {
             self.cache.insert(path.to_path_buf(), listing);
         }

@@ -14,11 +14,16 @@ export interface DiskFolder {
   unreadable: number;
   measuredAt: string;
   children: DiskFolder[];
+  /** What is in the folder beyond `children`: how many files and folders, and their weight. */
+  rest?: { count: number; bytes: number };
 }
 
 export interface DiskUseSlice {
   use: string;
-  bytes: number;
+  /** Null: none of its folders could be read. */
+  bytes: number | null;
+  /** Some of it could not be read: `bytes` is a floor. */
+  partial: boolean;
   folders: DiskFolder[];
 }
 
@@ -58,6 +63,8 @@ export interface DiskMap {
   /** False when this machine has no scanner: the folders are not measured. */
   scanner: boolean;
   measuring: boolean;
+  /** A round is under way and waits for the computer to cool down. */
+  paused: boolean;
   /** When the last whole round ended. */
   measuredAt: string | null;
   volumes: DiskVolume[];

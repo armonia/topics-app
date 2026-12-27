@@ -9,6 +9,9 @@ export interface ScannedNode {
   files: number;
   unreadable: number;
   children: ScannedNode[];
+  /** How many files and folders are not among `children`, and what they weigh. */
+  restCount?: number;
+  restBytes?: number;
 }
 
 /**
@@ -25,6 +28,8 @@ export interface ScanSession {
   forget: () => void;
   /** Folders read from the disk in this round, and folders taken from an earlier one. */
   round: () => { listed: number; reused: number };
+  /** Reads the tree for about `millis`; true once it is all read and `scan` only has to add up. */
+  read: (root: string, exclude: string[], closed: string[], depth: number, top: number, millis: number) => Promise<boolean>;
   scan: (root: string, exclude: string[], closed: string[], depth: number, top: number) => Promise<ScannedNode | null>;
 }
 

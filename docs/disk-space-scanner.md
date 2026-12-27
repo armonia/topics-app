@@ -47,10 +47,31 @@ La sessione resta in memoria fra un giro e l'altro e di ogni cartella tiene il r
 la somma dei file, i più pesanti per nome, i file con dati condivisi e le sottocartelle.
 Il conteggio unico si rifà a ogni giro da quei riassunti.
 
-- Con gli avvisi: un giro l'ora, e uno completo dopo un riavvio, dopo avvisi persi e ogni
-  sette giorni.
+- Con gli avvisi: un giro legge solo ciò che è cambiato, e uno è completo dopo un riavvio,
+  dopo avvisi persi e ogni sette giorni.
 - Su Linux non si osserva: ogni cartella occuperebbe uno dei pochi osservatori del sistema,
-  tolti agli strumenti di sviluppo. Resta un giro completo ogni sei ore.
+  tolti agli strumenti di sviluppo. Ogni giro è completo.
+
+## Quando gira, per non pesare
+
+Su un Mac vero i file sono circa 18 milioni, cento volte quelli della prova qui sotto. Perciò:
+
+- da solo parte al massimo una volta al giorno (contata dall'inizio dell'ultimo giro) e mai
+  col computer carico (`GET /api/machine/heat` sopra 0);
+- legge a fette di due secondi, con mezzo secondo di pausa fra una e l'altra, a priorità minima;
+- fra due fette aspetta se il computer si scalda, e si può fermare («Ferma la misura»,
+  `POST /api/disk-space/measure/stop`). Un giro fermato tiene le cartelle già lette.
+
+La somma finale di ogni cartella (senza toccare il disco) non è a fette: richiede pochi secondi
+anche per milioni di file.
+
+## I dischi
+
+Su macOS si leggono da `df -kP`, che non aspetta nessun disco; `diskutil info` dice il
+contenitore APFS, e un contenitore è un disco solo (sistema, dati e Recovery ne condividono lo
+spazio). Altrove `statfs` è asincrono e ha un tetto di tempo: un disco di rete fermo tiene
+l'ultima lettura e non ferma il server. In `/System/Volumes` non si entra mai: ci si rivede
+tutto il disco una seconda volta.
 
 Per misurare tempo, CPU e RAM di un giro completo e di uno successivo:
 

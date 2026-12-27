@@ -26,10 +26,11 @@ const AT = "2026-01-01T10:00:00.000Z";
 const folder = (path: string, name: string, gb: number, children: unknown[] = []) =>
   ({ path, name, bytes: gb * GB, reclaimBytes: (gb - 1) * GB, unreadable: 0, measuredAt: AT, children });
 const NODE_MAP = {
-  scanner: true, measuring: false, measuredAt: AT,
+  scanner: true, measuring: false, paused: false, measuredAt: AT,
   volumes: [{
     mount: "D:\\", totalBytes: 1000 * GB, freeBytes: 400 * GB, usedBytes: 600 * GB,
-    uses: [{ use: "games", bytes: 200 * GB, folders: [folder("D:\\Games", "D:\\Games", 200, [folder("D:\\Games\\Library", "Library", 150)])] }],
+    uses: [{ use: "games", bytes: 200 * GB, partial: false, folders: [{ ...folder("D:\\Games", "D:\\Games", 200, [folder("D:\\Games\\Library", "Library", 150)]), rest: { count: 7, bytes: 50 * GB } }] },
+      { use: "messages", bytes: null, partial: true, folders: [] }],
     unmeasuredBytes: 400 * GB, overcountBytes: 0, grownBytes: 30 * GB, unmeasuredGrownBytes: 5 * GB, sinceHours: 24,
   }],
   growth: [{ path: "D:\\Games\\Library", use: "games", bytes: 25 * GB, sinceHours: 24, writer: { project: "e2e-disk-project" } }],
@@ -106,6 +107,10 @@ test.describe("Disk space, two machines", () => {
     const leaf = volume.getByTestId("disk-folder").filter({ hasText: "Library" }).last();
     await expect(leaf).toContainText("150 GB");
     await expect(leaf).toContainText("149 GB");
+    // What is beyond the kept folders is said, and a use nobody could read is not zero.
+    await expect(volume.getByTestId("disk-rest")).toContainText("7");
+    await expect(volume.getByTestId("disk-rest")).toContainText("50 GB");
+    await expect(volume.locator('[data-testid="disk-use"][data-use="messages"]')).not.toContainText("0 B");
     await expect(panel.getByTestId("disk-grown")).toContainText("e2e-disk-project");
     await expect(panel.getByTestId("disk-grown")).toContainText("+25 GB");
     await page.screenshot({ path: testInfo.outputPath("2-node.png") });

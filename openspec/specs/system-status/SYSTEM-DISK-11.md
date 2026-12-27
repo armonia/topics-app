@@ -9,7 +9,12 @@ non leggibile SHALL risultare non leggibile, mai zero. Su macOS i dati di altre 
 multimediali NON SHALL essere letti finché la persona non lo abilita. Ciò che è cresciuto in un giorno SHALL
 essere elencato con il progetto, la card o la chat che ci lavora, quando si sa.
 
-Il giro SHALL girare a priorità minima. Dove il sistema dice cosa è cambiato (macOS, Windows), un
+Il giro SHALL girare a priorità minima, a pezzi brevi, e NON SHALL partire da solo più di una
+volta al giorno né mentre il computer è carico; fra un pezzo e l'altro SHALL aspettare se il
+computer si scalda e SHALL potersi fermare. Un disco che non risponde NON SHALL fermare il server.
+Su macOS i volumi di uno stesso contenitore APFS SHALL essere un disco solo, e `/System/Volumes`
+NON SHALL essere percorso. Di una cartella con più voci di quelle tenute SHALL essere detto quante
+ne restano e quanto pesano. Dove il sistema dice cosa è cambiato (macOS, Windows), un
 giro successivo SHALL rileggere solo le cartelle cambiate, e SHALL rileggere tutto dopo un riavvio,
 quando il sistema dice di aver perso degli avvisi e almeno una volta alla settimana.
 
@@ -33,3 +38,15 @@ La mappa e lo strumento `disk_usage` degli agenti NON SHALL rimuovere niente.
 #### Scenario: nodo spento
 - **GIVEN** un nodo che ha già mandato la sua mappa e ora non risponde
 - **THEN** la schermata SHALL mostrare l'ultima mappa e dire che il nodo non è raggiungibile
+
+#### Scenario: Mac con volume di Recovery
+- **GIVEN** `/` e `/Volumes/Recovery` nello stesso contenitore APFS
+- **THEN** SHALL essere mostrato un disco solo
+
+#### Scenario: uso che nessuno ha potuto leggere
+- **GIVEN** tutte le cartelle di un uso chiuse dal sistema
+- **THEN** l'uso SHALL risultare non leggibile, non 0
+
+#### Scenario: computer carico
+- **GIVEN** un giro in corso e il computer che si scalda
+- **THEN** il giro SHALL fermarsi fra due pezzi finché si raffredda

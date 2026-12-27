@@ -82,13 +82,19 @@ export function DiskSection() {
 
       {map && (
         <>
+          {map.paused && <p className="text-compact text-app-text-muted" data-testid="disk-paused">{t('disk.paused')}</p>}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-mini text-app-text-muted" data-testid="disk-measured-at">
               {map.measuredAt ? t('disk.measuredAt', { when: when(map.measuredAt) }) : t('disk.neverMeasured')}
             </span>
-            {!peer && (
+            {!peer && map.measuring && (
+              <Button size="compact" variant="outline" testId="disk-stop" className={TOUCH} onClick={() => { void load(diskApi.stop); }}>
+                {t('disk.stop')}
+              </Button>
+            )}
+            {!peer && !map.measuring && (
               <Button size="compact" variant="outline" testId="disk-measure" className={TOUCH} onClick={busy ? false : () => { void load(diskApi.measure); }}>
-                {state.measuring || map.measuring ? t('disk.measuring') : t('disk.measure')}
+                {state.measuring ? t('disk.measuring') : t('disk.measure')}
               </Button>
             )}
           </div>
@@ -122,7 +128,7 @@ function Volume({ volume }: { volume: DiskVolume }) {
       </div>
       <ul className="space-y-0.5">
         {volume.uses.map((use) => (
-          <Row key={use.use} testId="disk-use" id={use.use} label={t(`disk.use.${use.use}`)} bytes={use.bytes} total={volume.usedBytes}>
+          <Row key={use.use} testId="disk-use" id={use.use} label={t(`disk.use.${use.use}`)} bytes={use.bytes} total={volume.usedBytes} note={use.partial && use.bytes !== null ? t('disk.partly') : undefined}>
             {use.folders.map((folder) => <Folder key={folder.path} folder={folder} total={volume.usedBytes} />)}
           </Row>
         ))}
@@ -148,7 +154,7 @@ function Row({ label, bytes, total, note, unmeasured, testId, id, children }: {
         <span className="min-w-0 flex-1 break-all text-compact text-app-text">{label}</span>
         <span className="flex-shrink-0 text-compact tabular-nums text-app-text">{bytes === null ? t('disk.unreadable') : size(bytes)}</span>
       </span>
-      <span className="ml-4.5 block h-1.5 overflow-hidden rounded-full bg-app-hover" aria-hidden="true">
+      <span className="ml-4.5 block h-1.5 overflow-hidden rounded-full bg-app-text-muted/15" aria-hidden="true">
         <span className={`block h-full rounded-full ${unmeasured ? 'bg-app-text-muted/50' : 'bg-primary'}`} style={{ width: `${share}%` }} />
       </span>
       {note && <span className="ml-4.5 text-mini break-words text-app-text-muted">{note}</span>}
@@ -171,9 +177,13 @@ function Folder({ folder, total }: { folder: DiskFolder; total: number }) {
     folder.reclaimBytes === null ? null : t('disk.frees', { size: size(folder.reclaimBytes) }),
     folder.unreadable > 0 && folder.bytes !== null ? t('disk.partly') : null,
   ].filter(Boolean).join(' · ');
+  const children = folder.children.map((child) => <Folder key={child.path} folder={child} total={total} />);
+  if (folder.rest) {
+    children.push(<Row key="rest" testId="disk-rest" label={t('disk.rest', { count: folder.rest.count })} bytes={folder.rest.bytes} total={total} />);
+  }
   return (
     <Row testId="disk-folder" label={folder.name} bytes={folder.bytes} total={total} note={note}>
-      {folder.children.map((child) => <Folder key={child.path} folder={child} total={total} />)}
+      {children}
     </Row>
   );
 }
@@ -189,7 +199,8 @@ function writerText(writer: DiskWriter | null, t: ReturnType<typeof useT>): stri
 
 function Growth({ map }: { map: DiskMap }) {
   const t = useT();
-  const changed = map.volumes.filter((v) => v.grownBytes !== null);
+  // Two measures a few minutes apart say nothing about a day.
+  const changed = map.volumes.filter((v) => v.grownBytes !== null && !!v.sinceHours);
   if (map.growth.length === 0 && changed.length === 0) return null;
   const hours = changed[0]?.sinceHours ?? map.growth[0]?.sinceHours ?? 24;
   const signed = (bytes: number) => `${bytes < 0 ? '−' : '+'}${size(Math.abs(bytes))}`;
