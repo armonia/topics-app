@@ -74,7 +74,7 @@ mod("lib/request-signer", { resolveRequestSigner: () => ({ kind: call("signerHum
 mod("services/daemon-state", { topicsHome: () => "/topics-home" });
 // live work
 mod("db", { getDatabase: () => ({}), bestEffortWrite: (write: () => void) => write() });
-mod("lib/subagent-store", { subagentPlan: () => null,
+mod("lib/subagent-store", { subagentPlan: (_db: Json, id: string) => call("plan", id) ?? null,
   runningSubagents: (_db: Json, k?: string) => call("running", k ?? null) ?? [],
   endedSubagents: (_db: Json, k: string) => call("ended", k) ?? [],
   lastUnreportedTurn: (_db: Json, id: string) => call("unreportedTurn", id),
@@ -112,6 +112,7 @@ mod("routes/browser-open-pane-flow", {
   },
 });
 mod("routes/browser-auto-open", {
+  nativePageDeps: () => ({}),
   maybeOpenPaneForPageOp: async (d: Json, a: Json) => {
     const isTask = d.isTaskTopic(a.topic);
     log.push(["autoOpen", a.toolName, a.contextId, isTask, d.attempts.has(a.contextId)]);

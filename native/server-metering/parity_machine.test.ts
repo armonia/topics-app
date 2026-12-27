@@ -442,7 +442,6 @@ describe("dispatcher usage ledger", () => {
       { fn: "start", taskId: "j", sessionKey: "s2", t0: 600 },
       { fn: "tick", world: w({ marks: { k: mark }, usage: { s1: u(90, 5), s2: u(4, 1) } }) },
       { fn: "tick", world: w({ marks: { k: { ...mark, marks: 3 } }, activity: { s1: { name: "", input: "x", since: 1 } } }) },
-      { fn: "tick", world: w({ marks: { k: mark }, activity: { s1: { name: "Bash", input: { command: ` cd /w\n${"z".repeat(3_000)}` }, since: 2 } } }) },
       { fn: "retry", taskId: "k", wait: { at: 9, attempt: 2, cap: 3, free: false, end: { kind: "crash", detail: "boom" } } },
       { fn: "ms", taskId: "k", t0: 100 }, { fn: "end", taskId: "k" }, { fn: "end", taskId: "k" }, { fn: "end", taskId: "j" },
       { fn: "forget", taskId: "k" }, { fn: "book", taskId: "k", sessionKey: "s1" },

@@ -6,7 +6,6 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use topics_server_core::command_preview::command_preview;
 
 use super::ports::UsageLedgerHost;
 
@@ -190,8 +189,7 @@ impl<H: UsageLedgerHost> UsageLedger<H> {
         match self.host.session_activity(session_key).filter(|(name, _, _)| !name.is_empty()) {
             None => Value::Null,
             Some((name, input, since)) => {
-                let line = command_preview(&input).or_else(|| self.host.summarize_tool_input(&name, &input));
-                json!({ "name": name, "input": line, "since": since })
+                json!({ "name": name, "input": self.host.summarize_tool_input(&name, &input), "since": since })
             }
         }
     }
