@@ -18,6 +18,7 @@ import { familyLabelForPath } from '../../lib/boardProjectsStore';
 import { useFieldHeight } from '../../hooks/useFieldHeight';
 import { useT } from '../../hooks/useT';
 import { NewTabFrame, NewTabProjectButton } from './NewTabFrame';
+import { NewTabKeys } from './NewTabRows';
 
 interface WaitingProps {
   load: () => Promise<unknown>;
@@ -114,6 +115,7 @@ function NewTabWaiting({ load, seat, projectPath, active, onReady }: WaitingProp
         e.preventDefault();
         pictures.current.push(...pasted);
       }}
+      keys={seat && <NewTabKeys enter={text.trim() ? undefined : tr('newTab.does.chat')} more={[{ key: 'Tab', does: tr('newTab.does.project') }]} />}
       field={{
         ref: fieldRef,
         value: text,
