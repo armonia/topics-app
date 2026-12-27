@@ -78,9 +78,9 @@ export function OriginFilterBar({ tasks, doneShown, filters, onChange, personNam
   if (part === 'rest' && forYou) return null;
   return (
     <div role="group" aria-label={tr('board.filters.label')} data-testid={part === 'preset' ? 'board-origin-preset' : 'board-origin-filters'} className={wrap ? 'flex w-full flex-wrap items-center gap-1.5' : 'flex shrink-0 items-center gap-1'}>
-      {part !== 'rest' && <div role="radiogroup" aria-label={tr('board.filters.preset')} className="flex shrink-0 items-center gap-px rounded-full bg-black/5 p-0.5 coarse:p-0 dark:bg-white/5">
+      {part !== 'rest' && <div role="radiogroup" aria-label={tr('board.filters.preset')} className={`flex shrink-0 items-center gap-px rounded-full bg-black/5 dark:bg-white/5 ${part === 'preset' ? '' : 'p-0.5 coarse:p-0'}`}>
         {/* Toolbar-height buttons (24px, never less: WCAG 2.5.8) in a 2px inset, so the
-            toggle is 28px and `BoardSkeleton` draws this row 28px tall too. Under a
+            toggle is 28px; on the title bar the inset goes and it is one height with the rest. Under a
             finger the buttons are the 44px target themselves and the inset goes. */}
         <button type="button" role="radio" aria-checked={forYou} data-testid="board-preset-mine" title={tr('board.filters.forYouTitle')}
           onClick={() => pick('forYou')}

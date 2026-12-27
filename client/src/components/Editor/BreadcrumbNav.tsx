@@ -74,7 +74,10 @@ export function BreadcrumbNav({ filePath, projectPath, openFile, actions, folder
           </div>
         )}
         {!foldersOnly && folders.length > 0 && <BreadcrumbSeparator />}
-        {!foldersOnly && renderSegment(fileName, segments.length - 1, true)}
+        {foldersOnly
+          // The name is on the tab; what stands beside the file is still one click away.
+          ? <BreadcrumbSeparator next={fileName} menu={(close) => <FolderChoices dir={[projectPath, ...folders].join('/')} current={fileName} openFile={openFile} close={close} />} />
+          : renderSegment(fileName, segments.length - 1, true)}
       </div>
 
       {actions && (

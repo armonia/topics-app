@@ -85,9 +85,9 @@ test.describe("File Explorer — breadcrumb e processi", () => {
     const breadcrumb = page.locator('[data-testid="breadcrumb-nav"]:visible');
     await expect(breadcrumb).toBeVisible({ timeout: 5000 });
 
-    // Breadcrumb should show path segments including "src" and "index.ts"
+    // The folders are on the bar, the name is on the tab (CHROME-UNDER-04).
     await expect(breadcrumb).toContainText("src");
-    await expect(breadcrumb).toContainText("index.ts");
+    await expect(page.getByRole("tab", { name: /index\.ts/, selected: true })).toBeVisible();
 
     // Click on the "src" breadcrumb segment to open dropdown with sibling files
     const srcSegment = breadcrumb.getByRole("button", { name: "src" });
@@ -147,7 +147,7 @@ test.describe("File Explorer — breadcrumb e processi", () => {
     // Only the active editor's breadcrumb is visible.
     const breadcrumb = page.locator('[data-testid="breadcrumb-nav"]:visible');
     await expect(breadcrumb).toBeVisible({ timeout: 5000 });
-    await expect(breadcrumb).toContainText("index.ts");
+    await expect(page.getByRole("tab", { name: /index\.ts/, selected: true })).toBeVisible();
 
     // Si apre il dropdown dell'ULTIMO segmento (`index.ts`), la cui directory
     // padre e' `src/`: dentro c'e' solo `index.ts`.
@@ -162,7 +162,7 @@ test.describe("File Explorer — breadcrumb e processi", () => {
     // di provare: il dropdown della radice confrontato con... il dropdown della
     // radice. Due directory DIVERSE servono, o non c'e' nessuna cache da
     // invalidare.
-    const indexSegment = breadcrumb.getByRole("button", { name: "index.ts" });
+    const indexSegment = breadcrumb.getByTestId("breadcrumb-door").last();
     await indexSegment.click();
 
     // DropdownPortal renders at page level. Il segnale che l'API ha risposto è
@@ -187,7 +187,7 @@ test.describe("File Explorer — breadcrumb e processi", () => {
     await readmeItem.click();
 
     // Wait for breadcrumb to update to the root-level file path
-    await expect(breadcrumb).toContainText("package.json");
+    await expect(page.getByRole("tab", { name: /package\.json/, selected: true })).toBeVisible();
 
     // The breadcrumb now shows a root-level path, so the directory context is different
     // Click the first segment (project root) to open its dropdown

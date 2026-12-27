@@ -122,7 +122,7 @@ test.describe("File Explorer — albero, editor e ricerca", () => {
     await expect(fileTab.first()).toBeVisible();
 
     // The breadcrumb should appear in the file pane, confirming the file is open
-    const breadcrumb = page.locator('[data-testid="breadcrumb-nav"]');
+    const breadcrumb = page.locator('[data-testid="breadcrumb-nav"]:visible');
     await expect(breadcrumb).toBeVisible();
   });
 
@@ -181,8 +181,7 @@ test.describe("File Explorer — albero, editor e ricerca", () => {
     // pane). Two file panes are mounted (pinned package.json + preview
     // newfile.txt); inactive panes are kept alive via display:none, so scope to
     // the visible one or the unscoped locator matches both (strict-mode clash).
-    const breadcrumb = page.locator('[data-testid="breadcrumb-nav"]:visible');
-    await expect(breadcrumb).toContainText("package.json");
+    await expect(page.getByRole("tab", { name: /package\.json/, selected: true })).toBeVisible();
 
     // Close the newfile.txt tab by clicking its X close button
     // The close button is inside the tab div, a button element
@@ -332,8 +331,7 @@ test.describe("File Explorer — albero, editor e ricerca", () => {
 
     // Wait for the last file to finish loading
     // Every opened file keeps its pane mounted (display:none when inactive), so scope to the visible one
-    const breadcrumb = page.locator('[data-testid="breadcrumb-nav"]:visible');
-    await expect(breadcrumb).toContainText("index.ts", { timeout: 5000 });
+    await expect(page.getByRole("tab", { name: /index\.ts/, selected: true })).toBeVisible();
 
     // Verify the active tab shows the LAST file's name
     const panelTabBar = page.locator('[data-testid="panel-tab-bar"]').last();
