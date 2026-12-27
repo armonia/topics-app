@@ -52,7 +52,7 @@ import { scrollEdgesRef, trackScrollEdges } from './useScrollEdges';
 import { BoardSkeleton } from './BoardSkeleton';
 import { DropNotice } from './DropNotice';
 import {
-  BOARD_SHOW_DONE_STORAGE_KEY, COLUMNS_LANE_ROW, COLUMNS_ROW_GRID, COLUMNS_ROW_LIST,
+  BOARD_FRAME, BOARD_SHOW_DONE_STORAGE_KEY, COLUMNS_LANE_ROW, COLUMNS_ROW_GRID, COLUMNS_ROW_LIST,
   readBoardShowDone, writeBoardPreference, type BoardLayout,
 } from './boardGeometry';
 import { laneDropId } from './boardLanes';
@@ -1390,7 +1390,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
     // le colonne mentre appaiono le farebbe leggere come se stessero arrivando
     // da qualche parte, e non arrivano da nessuna parte.
     <MergedBoardsContext.Provider value={mergedChildren}>
-    <div className="reveal-in relative flex h-full flex-col overflow-hidden" data-testid="kanban-board">
+    <div className={`reveal-in ${BOARD_FRAME}`} data-testid="kanban-board">
       {/* Header: a project/all toggle inside a project, a static label globally.
           On phone the toolbar is too dense to fit — it becomes a single
           horizontally-scrollable strip (no wrap, hidden scrollbar) so nothing is
