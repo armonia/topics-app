@@ -2498,6 +2498,8 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "indexmap",
+ "libc",
  "rusqlite",
  "ryu-js",
  "serde",
