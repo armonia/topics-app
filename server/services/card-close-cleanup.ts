@@ -28,7 +28,7 @@ export interface CardCloserDeps {
   isOurs: (absPath: string) => boolean;
   gate: CleanupGate;
   /** A terminal, script or session at work in the folder, or null. */
-  held: (w: ClosingWorktree) => string | null;
+  held: (absPath: string) => string | null;
   deleteWorktree: (id: string, opts: { deleteBranch: false; heldNow: () => Promise<string | null>; takeFolder: () => Promise<string | null> }) => Promise<boolean>;
   trash: CleanupGateOptions["trash"];
   readProcessesInside: (absPath: string) => Promise<string | null>;
@@ -72,6 +72,10 @@ export function createCardCloser(deps: CardCloserDeps): CardCloser {
     return !!t && (t.status === "done" || !!t.archived);
   };
 
+  /** The card's claim on its folders, asked again right before one goes: a removal can wait in a queue. */
+  const takenBack = (taskId: string): string | null =>
+    !isClosed(taskId) ? "la card è stata riaperta" : deps.isBusy(taskId) ? "un turno dell'agente è ancora in corso" : null;
+
   /** Every checkout the card worked in: its chat's and each attempt's. */
   const checkoutsOf = (taskId: string): ClosingWorktree[] => {
     const ids = new Set((deps.db.query(
@@ -85,14 +89,23 @@ export function createCardCloser(deps: CardCloserDeps): CardCloser {
     const repo = deps.repoOf(w);
     if (!repo) return "progetto sconosciuto";
     const folder: CleanupFolder = { id: w.id, path: w.absPath, repo, branch: w.branchName, closedCard: taskId };
-    let why = deps.held(w) ?? await deps.gate.unsaved(folder) ?? (platform === "win32" ? refusesToMove(w.absPath) : null);
+    let why = deps.held(w.absPath) ?? await deps.gate.unsaved(folder) ?? (platform === "win32" ? refusesToMove(w.absPath) : null);
     if (why) return why;
     const gone = await deps.deleteWorktree(w.id, {
       deleteBranch: false,
-      heldNow: async () => (why = deps.held(w)),
+      heldNow: async () => (why = takenBack(taskId) ?? deps.held(w.absPath) ?? await deps.gate.unsaved(folder)),
       takeFolder: async () => (why = await deps.gate.remove(folder)),
     });
     return gone && !existsSync(w.absPath) ? null : why ?? "la rimozione è stata rifiutata";
+  }
+
+  /** The evidence folder passes the same questions as a checkout, then leaves through the gate. */
+  async function removeEvidence(taskId: string, dir: string): Promise<string | null> {
+    const trash = deps.trash;
+    const why = takenBack(taskId) ?? deps.held(dir) ?? await deps.readProcessesInside(dir) ?? (platform === "win32" ? refusesToMove(dir) : null);
+    if (why) return why;
+    return deps.gate.removePlain(dir, async () =>
+      takenBack(taskId) ?? await removeCardEvidence({ db: deps.db, taskId, dir, attachmentsDir: cardAttachmentsDir(taskId), trash: trash! }));
   }
 
   /** What stayed, one line each; empty when the card left nothing behind. */
@@ -104,15 +117,13 @@ export function createCardCloser(deps: CardCloserDeps): CardCloser {
       const why = await removeCheckout(taskId, w).catch((err: Error) => `lettura fallita: ${err.message}`);
       if (why) kept.push(`la copia di lavoro \`${w.absPath}\` resta: ${why}`);
     }
-    await deps.gate.report();
     // The evidence outlives a checkout that stayed: whoever picks the work up may need it.
-    if (kept.length > 0) return kept;
     const dir = cardEvidenceDir(taskId);
-    if (!existsSync(dir)) return kept;
-    const why = !deps.trash ? "nessun Cestino su questo sistema"
-      : await deps.readProcessesInside(dir) ?? (platform === "win32" ? refusesToMove(dir) : null)
-      ?? await removeCardEvidence({ db: deps.db, taskId, dir, attachmentsDir: cardAttachmentsDir(taskId), trash: deps.trash });
-    if (why) kept.push(`la cartella di prova \`${dir}\` resta: ${why}`);
+    if (kept.length === 0 && existsSync(dir)) {
+      const why = await removeEvidence(taskId, dir).catch((err: Error) => `lettura fallita: ${err.message}`);
+      if (why) kept.push(`la cartella di prova \`${dir}\` resta: ${why}`);
+    }
+    await deps.gate.report();
     return kept;
   }
 
@@ -130,6 +141,8 @@ export function createCardCloser(deps: CardCloserDeps): CardCloser {
       if (!isClosed(taskId)) return void pending.delete(taskId);
       if (deps.landPending(taskId) && waits < MAX_LAND_WAITS) return schedule(taskId, attempt, waits + 1);
       const kept = await clean(taskId);
+      // Reopened while the folders were judged: nothing to say on a card that is at work again.
+      if (!isClosed(taskId)) return void pending.delete(taskId);
       if (kept.length > 0 && attempt + 1 < delays.length) return schedule(taskId, attempt + 1, 0);
       pending.delete(taskId);
       if (kept.length > 0) deps.note(taskId, `Pulizia alla chiusura:\n${kept.map((k) => `- ${k}`).join("\n")}`);
@@ -187,11 +200,11 @@ export function createCardCloseRoad(deps: WorktreeGcDeps, ctx: CardCloseRoadCont
     repoOf: ctx.repoOf,
     isOurs: ctx.isOurs,
     gate: closeGate,
-    held: (w) => {
+    held: (absPath) => {
       const cwds = [...ctx.runningSubagentCwds(), ...(deps.liveCwds?.() ?? [])];
-      if (anyInsideDir(cwds, w.absPath, platform) || anyInsideDir(cwds, canonicalPath(w.absPath), platform)) return "un terminale o un agente lavora nella cartella";
-      if (ctx.topicsProcessRunsIn(w.absPath)) return "uno script avviato da Topics gira nella cartella";
-      return deps.externalActiveAt?.(w.absPath) ? "una sessione esterna lavora nella cartella" : null;
+      if (anyInsideDir(cwds, absPath, platform) || anyInsideDir(cwds, canonicalPath(absPath), platform)) return "un terminale o un agente lavora nella cartella";
+      if (ctx.topicsProcessRunsIn(absPath)) return "uno script avviato da Topics gira nella cartella";
+      return deps.externalActiveAt?.(absPath) ? "una sessione esterna lavora nella cartella" : null;
     },
     deleteWorktree: (id, opts) => deps.worktreeManager.delete(id, opts),
     trash: deps.trash,

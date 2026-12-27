@@ -213,6 +213,23 @@ export async function nestedCheckout(f: CleanupFolder, git: GitRunner): Promise<
   return inner ? `contiene un'altra copia registrata in git: ${inner.path}` : null;
 }
 
+/**
+ * The same rule for a folder that is no checkout (a card's evidence): no repository to ask, so the folder is walked
+ * for the `.git` file a registered copy carries. Throws when a folder cannot be read.
+ */
+export async function nestedCheckoutUnder(dir: string): Promise<string | null> {
+  for (const e of await readdir(dir, { withFileTypes: true })) {
+    if (e.name === ".git") {
+      const admin = worktreeAdminDir(dir);
+      if (admin && existsSync(admin)) return `contiene un'altra copia registrata in git: ${dir}`;
+    } else if (e.isDirectory()) {
+      const inner = await nestedCheckoutUnder(join(dir, e.name));
+      if (inner) return inner;
+    }
+  }
+  return null;
+}
+
 /** Why the folder must stay, or null when everything in it is saved and nobody uses it. Never throws. */
 export async function notFullySaved(f: CleanupFolder, src: SavedSources): Promise<string | null> {
   const git = src.git ?? defaultRunGit;

@@ -533,16 +533,23 @@ describe("a card closes", () => {
   });
 
   /** The runner as the boot builds it, with the real reading of processes, listening for closed cards. */
-  function listen(over: Partial<WorktreeGcDeps> = {}): void {
+  function listen(over: Partial<WorktreeGcDeps> = {}, queued?: { meanwhile: () => void; answers: boolean[] }): void {
     const rows = new Map([["wt-1", {
       id: "wt-1", projectId: "p", absPath: wt, branchName: "topics/own", mode: "branch", name: "wt", status: "ready", baseRef: "main",
       isPushed: false, branchRenamed: false, createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z", errorMessage: null,
     } as unknown as Worktree]]);
     const store = { get: (id: string) => rows.get(id) ?? null, delete: (id: string) => rows.delete(id), list: () => [...rows.values()], listNamesForProject: () => new Set<string>() } as unknown as WorktreeStore;
     const projectStore = { get: () => ({ path: repo, id: "p", name: "proj", slug: "proj" }) } as unknown as ProjectStore;
+    const manager = createWorktreeManager({ broadcastToAll: () => {} } as unknown as AppContext, { projectStore, worktreeStore: store }, {});
     const runner = createWorktreeGcRunner({
       db, worktreeStore: store as unknown as WorktreeGcDeps["worktreeStore"], projectStore: { get: () => ({ path: repo }) },
-      worktreeManager: createWorktreeManager({ broadcastToAll: () => {} } as unknown as AppContext, { projectStore, worktreeStore: store }, {}),
+      // `queued`: what happens between the closer's first checks and the removal's turn in the manager's queue.
+      worktreeManager: !queued ? manager : { ...manager, delete: async (id, opts) => {
+        queued.meanwhile();
+        const gone = await manager.delete(id, opts);
+        queued.answers.push(gone);
+        return gone;
+      } },
       getTopicBySessionKey: () => null, resolveTopicCwd: () => null, svc: tasks, broadcast: () => {}, isInFlight: () => false,
       worktreeOfTask: () => null, deliveryIsOnMain: async () => null, previewList: () => [], previewTeardown: async () => {},
       liveCwds: () => [], reportDir: reports, trash: fakeTrash,
@@ -584,6 +591,9 @@ describe("a card closes", () => {
     close();
     await until(() => !existsSync(wt) && !existsSync(dir));
     expect(git(repo, "rev-parse", "topics/own").out).toBe(head);
+    // Both removals left their line in the register, the evidence folder's too.
+    const logged = readFileSync(join(reports, "removals.jsonl"), "utf8").trim().split("\n").map((l) => (JSON.parse(l) as { path: string }).path);
+    expect(logged).toEqual([wt, dir]);
     expect(attached()).not.toContain("card-evidence");
     expect(readFileSync(attached(), "utf8")).toBe("png");
   });
@@ -641,4 +651,53 @@ describe("a card closes", () => {
       expect(existsSync(dir)).toBe(true);
     });
   }
+
+  let busy = false;
+  const TAKEN_BACK: [string, () => void][] = [
+    ["the card is reopened", () => { tasks.update({ taskId: cardId, actor: "human", by: "user", patch: { status: "todo" } }); }],
+    ["a turn starts", () => { busy = true; }],
+    ["a commit is made", () => { commit(wt, "late"); }],
+  ];
+  for (const [name, meanwhile] of TAKEN_BACK) {
+    test(`${name} while the removal waits in the queue: the checkout stays`, async () => {
+      busy = false;
+      const answers: boolean[] = [];
+      listen({ closeDelaysMs: [200], isInFlight: () => busy }, { meanwhile, answers });
+      close();
+      await until(() => answers.length > 0);
+      expect(answers).toEqual([false]);
+      expect(readFileSync(join(wt, "work.txt"), "utf8")).toContain("work");
+    });
+  }
+
+  /** A card that worked in no checkout of its own: only the evidence folder is left to judge. */
+  const noCheckout = (): void => {
+    db.run("DELETE FROM task_attempts WHERE task_id = ?", [cardId]);
+    db.run("UPDATE tasks SET assigned_topic_id = NULL WHERE id = ?", [cardId]);
+  };
+
+  test("cleanup set to list only: the evidence folder stays, and the card says why", async () => {
+    noCheckout();
+    const { dir, shot } = evidence();
+    listen({ closeDelaysMs: [200], settings: () => ({ abandonDays: 7, gcForeign: "off", maxPerProject: 50, savedOnly: true, listOnly: true }) });
+    close();
+    await until(() => thread().includes("Pulizia alla chiusura"));
+    expect(thread()).toContain("solo elenco");
+    expect(existsSync(shot)).toBe(true);
+    expect(attached()).toBe(shot);
+    expect(existsSync(dir)).toBe(true);
+  });
+
+  test("a registered checkout inside the evidence folder: intact, and the card says why", async () => {
+    const { dir } = evidence();
+    const copy = join(dir, "copy");
+    expect(git(repo, "worktree", "add", "-q", "-b", "inner", copy, "main").code).toBe(0);
+    writeFileSync(join(copy, "unsaved.ts"), "only here");
+    listen({ closeDelaysMs: [200] });
+    close();
+    await until(() => thread().includes("Pulizia alla chiusura"));
+    expect(thread()).toContain("copia registrata");
+    expect(readFileSync(join(copy, "unsaved.ts"), "utf8")).toBe("only here");
+    expect(existsSync(dir)).toBe(true);
+  });
 });

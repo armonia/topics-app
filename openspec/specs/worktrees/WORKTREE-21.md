@@ -6,7 +6,10 @@ any timed job, the checkouts the card worked in and its evidence folder, through
 plain deletion. The branch SHALL stay. A checkout SHALL stay whole when its work is not on the remote, merged locally
 or not, when it holds an unsaved change or a file only it has, when a process is inside it, or when it
 contains another checkout registered in git. An evidence folder SHALL stay while a checkout of the card
-stays. A folder that stays SHALL be named on the card with the reason. Files the card's thread or fields
+stays. The evidence folder SHALL also stay while cleanup is set to list only, or while it contains a checkout
+registered in git, and its removal SHALL be written to the removal register like a checkout's. Right before a
+folder goes, also after waiting in a queue, the system SHALL ask again that the card is still closed, that no
+agent turn runs and that the checkout is still saved. A folder that stays SHALL be named on the card with the reason. Files the card's thread or fields
 point at, and prompt or text files, SHALL be copied to the card's attachments before the evidence folder
 leaves, and the references rewritten.
 
@@ -18,6 +21,14 @@ leaves, and the references rewritten.
 #### Scenario: A doubt keeps the folders
 - **WHEN** the checkout has an unsaved file, a live process, a registered checkout inside, or a commit merged locally and never published
 - **THEN** checkout and evidence folder SHALL stay intact and the card SHALL say why
+
+#### Scenario: A card taken back while the removal waits keeps its checkout
+- **WHEN** the card is reopened, a turn starts or a commit is made while the removal waits in the queue
+- **THEN** the checkout SHALL stay
+
+#### Scenario: The evidence folder passes the same checks
+- **WHEN** cleanup is set to list only, or the evidence folder contains a checkout registered in git
+- **THEN** the evidence folder SHALL stay intact and the card SHALL say why
 
 #### Scenario: Reopening brings the checkout back
 - **WHEN** a card whose checkout was removed is reopened and dispatched again

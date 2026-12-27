@@ -21,7 +21,7 @@ import { defaultRunGit, type GitRunner } from "./own-commits";
 import { ARCHIVE_REF_PREFIX } from "./worktree-archive";
 import { ownIgnoredAt } from "../lib/own-ignored-file";
 import type { MoveToTrash, TrashResult } from "../lib/trash";
-import { createLinksOf, createRemoteTips, fileOnlyInFolder, nestedCheckout, notFullySaved, readOpenPaths, type CleanupFolder, type SavedDb } from "./worktree-gc-saved";
+import { createLinksOf, createRemoteTips, fileOnlyInFolder, nestedCheckout, nestedCheckoutUnder, notFullySaved, readOpenPaths, type CleanupFolder, type SavedDb } from "./worktree-gc-saved";
 import { worktreeHasUncommitted } from "./branch-custody";
 import { readLockOffDisk } from "./worktree-owner";
 import { directorySizeBytes } from "./worktree-slim";
@@ -55,6 +55,8 @@ export interface CleanupGate {
   unsaved: (f: CleanupFolder, opts?: { preview?: boolean }) => Promise<string | null>;
   /** Takes the folder away after one last look at its files. Null when it is gone, else why it stayed. */
   remove: (f: CleanupFolder) => Promise<string | null>;
+  /** A folder that is no checkout: mode, Trash, registered copies and the register line, then `take` removes it. */
+  removePlain: (path: string, take: () => Promise<string | null>) => Promise<string | null>;
   /** Marks the start of a round (free disk). */
   begin: () => void;
   /** Closes the round: what this gate let go and is gone, plus the road's own reasons for the rest. */
@@ -94,6 +96,7 @@ export function createCleanupGate(o: CleanupGateOptions): CleanupGate {
   const free = (): number | null => {
     try { const s = statfsSync(o.reportDir && existsSync(o.reportDir) ? o.reportDir : homedir()); return s.bavail * s.bsize; } catch { return null; }
   };
+  /** `repo` is empty for a folder that is no checkout: it has no commit and no git command puts it back. */
   const cleared = new Map<string, CleanupFolder & { head: string | null; at: number }>();
   const taken = new Map<string, { bytes: number; to: "trash"; ignored: string[] }>();
   const refused = new Map<string, string>();
@@ -107,8 +110,8 @@ export function createCleanupGate(o: CleanupGateOptions): CleanupGate {
 
   /** The line that names the folder is on disk before the folder goes: a crash in between must not lose it. */
   async function trace(f: CleanupFolder): Promise<string | null> {
-    const h = await git(f.path, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]);
-    const head = h.code === 0 ? h.stdout.trim() : null;
+    const h = f.repo ? await git(f.path, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]) : null;
+    const head = h?.code === 0 ? h.stdout.trim() : null;
     const known = cleared.get(f.path);
     if (known && known.head === head) return null;
     const entry = { ...f, head, at: now() };
@@ -125,6 +128,7 @@ export function createCleanupGate(o: CleanupGateOptions): CleanupGate {
   }
 
   async function archiveRefsOf(f: CleanupFolder & { head: string | null }): Promise<Array<{ ref: string; sha: string }>> {
+    if (!f.repo) return [];
     const r = await git(f.repo, ["for-each-ref", "--format=%(objectname) %(refname)", ARCHIVE_REF_PREFIX]);
     if (r.code !== 0) return [];
     const ids = [f.id, basename(f.path).replace(/[^A-Za-z0-9]+/g, "-")].filter((x): x is string => !!x);
@@ -179,8 +183,24 @@ export function createCleanupGate(o: CleanupGateOptions): CleanupGate {
     return null;
   }
 
+  async function removePlain(path: string, take: () => Promise<string | null>): Promise<string | null> {
+    if (!started) begin();
+    let why = o.mode() === "list" ? "solo elenco" : !o.trash ? NO_TRASH : null;
+    let bytes = 0;
+    if (!why) {
+      why = await nestedCheckoutUnder(path).catch((err: Error) => `lettura fallita: ${err.message}`);
+      if (!why) bytes = await directorySizeBytes(path).catch(() => 0);
+      why ??= await trace({ path, repo: "", branch: null }) ?? await take();
+    }
+    if (why) { refused.set(path, why); cleared.delete(path); return why; }
+    refused.delete(path);
+    taken.set(path, { bytes, to: "trash", ignored: [] });
+    return null;
+  }
+
   return {
     remove,
+    removePlain,
     mode: o.mode,
     listOnly: () => o.mode() === "list",
     savedOnly: () => o.mode() === "saved",
@@ -215,7 +235,7 @@ export function createCleanupGate(o: CleanupGateOptions): CleanupGate {
         removed.push({
           ...how,
           path, repo: f.repo, branch: f.branch, head: f.head, at: new Date(f.at).toISOString(), archiveRefs: await archiveRefsOf(f),
-          restore: `git -C ${quoted(f.repo)} worktree add ${quoted(path)} ${f.branch ? quoted(f.branch) : `--detach ${f.head}`}`,
+          restore: f.repo ? `git -C ${quoted(f.repo)} worktree add ${quoted(path)} ${f.branch ? quoted(f.branch) : `--detach ${f.head}`}` : "dal Cestino",
         });
       }
       const why = new Map([...folders.map((x) => [x.path, x.reason] as const), ...refused]);
