@@ -1,0 +1,27 @@
+/**
+ * HOW A CHAT STANDS, in one of four words (CHAT-WORK-02): it needs you, it goes
+ * on by itself, it is finished, it stopped. Read from the server's verdict
+ * (`shared/close-state.ts`), never from the text of a message.
+ */
+import type { CloseState, CloseWait, CloseWaitKind } from '../../../shared/close-state';
+
+export type StandingKind = 'needsYou' | 'onItsOwn' | 'finished' | 'stopped' | 'undeclared';
+export interface Standing { kind: StandingKind; waits: readonly CloseWait[] }
+
+/** Only the person can end these. */
+const YOURS: ReadonlySet<CloseWaitKind> = new Set(['question', 'person']);
+/** These end by themselves and wake the chat. */
+const SETTLES: ReadonlySet<CloseWaitKind> = new Set(['pr', 'card', 'time', 'mail', 'local', 'job']);
+
+/** `null`: no verdict (a chat the board closes), or a turn open, which has its own line. */
+export function standingOf(state: CloseState | null | undefined, turnOpen: boolean): Standing | null {
+  if (!state || turnOpen) return null;
+  if (state.phase === 'working') return { kind: 'onItsOwn', waits: [] };
+  if (state.phase === 'closable') return { kind: 'finished', waits: [] };
+  if (state.phase === 'undeclared') return { kind: 'undeclared', waits: [] };
+  const yours = state.waits.filter((w) => YOURS.has(w.kind));
+  if (yours.length) return { kind: 'needsYou', waits: yours };
+  const settling = state.waits.filter((w) => SETTLES.has(w.kind));
+  // An open goal, a turn cut short, words nobody can check: nothing will wake this chat.
+  return settling.length ? { kind: 'onItsOwn', waits: settling } : { kind: 'stopped', waits: state.waits };
+}

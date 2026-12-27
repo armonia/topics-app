@@ -19,16 +19,8 @@ import { closeStateApi } from '../../lib/api';
 import { closeWithHandoff } from '../../lib/closeWithHandoff';
 import { STATUS_ICON } from '../../lib/statusVisual';
 import { useCloseState } from '../../state/closeStates';
+import { requestArchive, waitText, type ArchiveRequest } from './closeWaits';
 import { useTopicLoading } from '../../state/signals';
-
-interface ArchiveRequest {
-  topicId: string;
-  /** Set when the waits of the chat go to this one before the archive. */
-  handoffTo?: CloseHandoffOffer;
-}
-
-const requestArchive = (detail: ArchiveRequest) =>
-  window.dispatchEvent(new CustomEvent<ArchiveRequest>('topic-archive-requested', { detail }));
 
 /** Reasons written on the row; the tooltip has them all. */
 const SHOWN_WAITS = 2;
@@ -150,30 +142,6 @@ function HandoffButton({ topicId, handoff }: { topicId: string; handoff: CloseHa
       </span>
     </Button>
   );
-}
-
-/** One reason in the person's words; the server leaves the label empty when the kind says it all. */
-function waitText(wait: CloseWait, tr: ReturnType<typeof useT>, locale: string): string {
-  switch (wait.kind) {
-    case 'pr':
-      return wait.prNumber ? `PR #${wait.prNumber}` : wait.label || 'PR';
-    case 'time':
-      return wait.at ? waitTime(wait.at, locale) : wait.label || tr('chat.closeWait.time');
-    case 'question':
-      return tr('chat.closeWait.question');
-    case 'goal':
-      return wait.label ? tr('chat.closeWait.goalNamed', { label: wait.label }) : tr('chat.closeWait.goal');
-    default:
-      return wait.label || tr(`chat.closeWait.${wait.kind}`);
-  }
-}
-
-/** Hour and minute today, with the day otherwise, as the resume picker writes them. */
-function waitTime(iso: string, locale: string): string {
-  const d = new Date(iso);
-  return d.toDateString() === new Date().toDateString()
-    ? d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hour12: false })
-    : d.toLocaleString(locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
 }
 
 /**
