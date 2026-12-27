@@ -401,6 +401,8 @@ describe("spend", () => {
       ...tree, ...look,
       ["world", { quota: [{ points7d: 3, weighted7d: 2500 }, { points7d: null, weighted7d: 500 }] }], ...look,
       ["raise", { owner: "topic:g1" }], ["raise", { owner: "topic:chat" }], ["raise", { owner: "topic:free" }], ...look,
+      // A reading that cannot tell keeps the last ratio; so does one with no rows.
+      ["world", { quota: [{ points7d: null, weighted7d: 900 }] }], ...look, ["world", { quota: [] }], ...look,
     ]);
   });
 
