@@ -29,7 +29,11 @@ server finale usa, e si spegne da impostazione. Senza il binario sul Mac
 l'impostazione non fa niente (`listen.ts` risponde `notBuilt`), quindi prima il
 binario.
 
-## Cosa è già provato (26/12, Linux)
+Lo stesso vale per le fette già servite davanti a Bun (`rustSlices`): qualche
+giorno accese una alla volta, prima del salto, costano poca memoria e si
+spengono singolarmente.
+
+## Cosa è già provato (27/12, Linux)
 
 - Un solo server per volta: con Bun acceso il server Rust esce con «Another
   Topics server is already running», e al contrario lo stesso.
@@ -37,27 +41,34 @@ binario.
   migrazioni per nome. Rust apre il file di Bun, poi Bun lo riapre.
 - `/__daemon/idle` e `restart-when-idle` rispondono senza Bun, e il processo si
   chiude pulito.
-- Contratto senza Bun sull'albero unito: 1796 verdi, 91 rossi, tutti ganci di
-  prova (`s6-test`). Con Bun dietro e il cancello acceso: 1888 verdi, 0 rossi.
+- Contratto sull'albero con tutti i rami (27/12): senza Bun 2257 verdi, 0
+  rossi; con Bun dietro, nelle quattro configurazioni della CI, 0 rossi.
 - La ripresa dei turni dopo un riavvio, graceful o con kill
   (`server-rs/tests/resume_after_restart.rs`).
 - Il watcher non taglia un'attesa voluta: `restart-when-idle` tiene fresco
   `reload-deferred`, il file che `server-watch.sh` legge.
 - Un lavoro programmato che la persona non ha firmato non risulta approvato al
-  ritorno su Bun (`unsigned_start`, `switched_off_by` scritti come fa Bun).
+  ritorno su Bun (`unsigned_start`, `switched_off_by` scritti come fa Bun), e
+  Rust rilegge quel giudizio a ogni avvio (`schedule/unsigned.rs`).
+- **Un lavoro scaduto non parte due volte nel passaggio**: la corsa già scritta
+  con quella scadenza, in qualunque stato la lasci un server morto a metà, non
+  si ripete, e un arretrato di tre giorni parte una volta sola
+  (`a_due_time_the_other_server_wrote_down_is_not_run_again`,
+  `an_old_backlog_runs_once`, rossi con una chiave che non è la scadenza).
 
 ## Prima di accendere, in ordine
 
 | # | cosa | fatto quando | chi | stima |
 | --- | --- | --- | --- | --- |
-| 1 | Unire `topics/rust-port` in `main`, spento | CI di `main` verde | agente | una card |
-| 2 | Binario sul Mac (`TOPICS_RUST_FRONT_BIN`), poi porta e cancello su Bun | `status` dice `serving`, richieste nel log, 3 giorni senza un rifiuto sbagliato | agente sul Mac, sì di Attilio | mezz'ora |
-| 3 | Portare o rinunciare per iscritto le funzioni mancanti e le PR entrate dopo l'ultima fusione (`before-switch-on.md`). Fino all'accensione e per la prima settimana, ogni unione in `server/` o nelle migrazioni si riporta lo stesso giorno: dopo l'accensione `server/` è inerte. Il rifiuto di partire con migrazioni ignote è fatto (RUSTSRV-09) | ogni riga: portata, o rinunciata per iscritto | agente | 2-4 card |
+| 1 | Unire `topics/rust-port` in `main`, spento (contiene `main` salvo gli ultimi commit, due già ripresi) | CI di `main` verde | agente | una card |
+| 2 | `release.sh` compila il binario Rust dentro la release e il supervisore rifiuta quello di un altro commit (oppure: rilasci fermi, per iscritto, finché non c'è) | una release porta il suo binario | agente | una card |
+| 2b | Binario sul Mac (`TOPICS_RUST_FRONT_BIN`), poi porta e cancello su Bun | `status` dice `serving`, richieste nel log, 3 giorni senza un rifiuto sbagliato | agente sul Mac, sì di Attilio | mezz'ora |
+| 3 | Portare o rinunciare per iscritto ciò che resta in `before-switch-on.md` e le PR entrate dopo l'ultima fusione (`before-switch-on.md`). Dall'accensione, e finché `release.sh` non compila il binario: **nessun rilascio e nessuna unione in `server/` o nelle migrazioni**. `server/` non è inerte: da lì Rust legge le migrazioni e avvia il ponte AI e l'MCP. Il rifiuto di partire con migrazioni ignote è fatto (RUSTSRV-09) | ogni riga: portata, o rinunciata per iscritto | agente | una card |
 | 4 | Rotte a 501 e contratto senza Bun: **fatto** il 26/12 | 0 rossi fuori da `s6-test` (misurato) | agente | fatto |
-| 5 | `server-rs` verde sui quattro bersagli, e i test **eseguiti** su Apple Silicon | oggi: 6 rossi sul Mac Intel; arm64 si compila e basta | agente | una o due card |
+| 5 | `server-rs` verde sui quattro bersagli, e i test **eseguiti** su Apple Silicon | ultima CI (`ae081225`, 26/12): compila sui quattro; test rossi solo su Mac Intel (8, fra cui uno del browser noto) e Windows (7), cause curate e non rimisurate; arm64 si compila e basta. **I test eseguiti su arm64 sono bloccanti** | agente | una o due card |
 | 6 | Supervisore che sceglie Bun o il binario e ritorno: **fatto su Linux con un server finto**. Resta il binario per release dalla CI (tenuto 7 giorni: copiarlo fuori); l'artefatto ha solo server e turn host, servono anche Node, `node_modules` e il PATH di launchd per il ponte AI | provato sulla copia, andata e ritorno | agente sul Mac | una card |
 | 7 | Sentinella (`scripts/server-sentinel.ts`): **fatta** | ogni soglia provata facendola scattare (su Linux) | agente | fatto |
-| 8 | Zero lavori avviati senza la persona: `SELECT COUNT(*) FROM scheduled_jobs WHERE enabled = 1 AND deleted_at IS NULL AND unsigned_start IS NOT NULL`. Rust non rilegge quel giudizio (né la politica diventata più stretta, né la chat più larga) | 0, o i lavori rifirmati dalla persona | agente sul Mac | 10 minuti |
+| 8 | Contare i lavori accesi senza la persona: `SELECT COUNT(*) FROM scheduled_jobs WHERE enabled = 1 AND deleted_at IS NULL AND unsigned_start IS NOT NULL`. Rust li giudica a ogni avvio come Bun; il numero serve a sapere chi guardare la prima ora | ogni lavoro contato ha girato, o il rifiuto dice perché | agente sul Mac | 10 minuti |
 | 9 | Prova sulla copia (sotto) | tutti i numeri a zero | agente sul Mac | una giornata |
 
 ## Prova sulla copia
@@ -73,21 +84,28 @@ agenti sui worktree vivi.
    `schema_migrations` (l'ora di applicazione);
 3. una giornata di turni veri, con tre riavvii a metà turno e terminali aperti;
 4. andata e ritorno **con turni, terminali e lavori vivi**: nessun turno perso,
-   nessun processo doppio, sotto i 2 minuti.
+   nessun processo doppio, sotto i 2 minuti;
+5. un `kill -9` del server Rust con turni vivi e poi Bun: la ripresa è provata
+   solo da Rust a Rust, e la sentinella che ferma un server muto non aspetta nessuno.
 
 ## Il giorno
 
 1. `bun run scripts/rust-port/db-check.ts` sul database vivo (sola lettura) e il
    conteggio della riga 8.
 2. Dispatcher e lavori programmati in pausa. Copia di sicurezza del database.
-3. `POST /__daemon/restart-when-idle?zeroTurns=1` su Bun (senza `zeroTurns` non
-   aspetta i turni che sa riadottare, e Rust non è provato a riadottarli); il
-   supervisore riparte col binario.
+3. Il supervisore (`start-prod.sh`) riavviato una volta da un checkout che
+   legge l'interruttore. Poi `TOPICS_RUST_FRONT_BIN=<binario di quel commit> bun run server:rust`:
+   copia il database, installa il binario, scrive `~/.topics/server-engine` e chiede
+   a Bun il riavvio quando è fermo, con `zeroTurns=1`. Un riavvio di Bun da solo
+   **non accende niente**. Senza la variabile il comando compila dal checkout, che
+   può essere un commit diverso da quello della release.
 4. Un'ora guardata con la sentinella, poi si riaprono dispatcher e lavori, poi
    24 ore.
 
 Chi: un agente sul Mac, dopo il sì di Attilio. Stima: 5 minuti il passaggio, 2
-minuti il ritorno (non misurati sul Mac).
+minuti il ritorno (non misurati sul Mac). La prima finestra dura 24 ore, e si
+chiude bene se nessuna soglia qui sotto è scattata, i lavori della riga 8 hanno
+girato e una card è andata dal lancio al merge.
 
 ## Cosa fa tornare indietro
 
@@ -103,7 +121,7 @@ perché butta il lavoro fatto nel frattempo. Chi legge e agisce è la sentinella
 | `PRAGMA integrity_check` | diverso da `ok` | `db-check.ts` |
 | uscita non chiesta del processo | 2 in un'ora | sentinella |
 | `healthz?query=1` non 200 | 3 di fila, a 10 s | sentinella |
-| `[solo] not ported` | 3 rotte diverse nella prima ora | sentinella, dal log |
+| `[solo] not ported` (ogni `/api/` che nessuno serve) | 3 rotte diverse nella prima ora | sentinella, dal log |
 | memoria o CPU del server | sopra 956 MB o il 37% di un core per 30 minuti (Bun vivo il 23/12) | sentinella, da `ps` |
 
 ## La critica
@@ -116,8 +134,19 @@ sulla copia non isolata; `main` avanti; artefatto non autosufficiente.
 Ridimensionato: «un agente può far girare un lavoro non controllato» non è vero
 sotto Rust, che rifiuta con 403 a chiunque non sia la persona di accendere o
 cambiare un lavoro acceso (`schedule/routes.rs`); vero invece che le due colonne
-non si scrivevano (corretto) e che Rust non rilegge il giudizio di quelli nati
-in Bun (riga 8).
+non si scrivevano e che Rust non rileggeva il giudizio di quelli nati in Bun
+(corretti tutti e due).
+
+Una seconda critica, il 27/12, di un altro agente estraneo al porting. Accolto,
+dopo verifica nel codice: il passo «riavvia Bun» non accendeva Rust (riscritto);
+dopo un merge in release mode nessun rilascio partiva (collegato); il binario è
+fisso mentre il codice attorno cambia (riga 2, rilasci fermi); la soglia delle
+rotte non portate non poteva scattare (corretta); la copia fallita non fermava
+l'avvio (corretta); i due documenti si contraddicevano sui lavori non firmati
+(corretto). Restano ipotesi, messe nella prova sulla copia: il ritorno dopo un
+`kill -9` e le migrazioni di un binario più nuovo della release di Bun. Il suo
+giudizio sulla strada: per chat, board e dispatcher «tutto insieme» è
+ragionevole, con porta, cancello e fette accese prima.
 
 ## Cosa resta del codice
 
@@ -126,5 +155,7 @@ in Bun (riga 8).
   soglia in `scripts/server-sentinel.test.ts`). Turno perso e agente oltre il
   suo livello restano a chi guarda. Con integrità rotta la copia si ripristina a
   mano: il verdetto ne dice il percorso.
-- Riga 6: la scelta nel supervisore e il ritorno sono provati su Linux con un
-  server finto; mancano il binario per release dalla CI e la prova sul Mac.
+- Righe 2 e 6: la scelta nel supervisore e il ritorno sono provati su Linux con un
+  server finto; mancano il binario per release e la prova sul Mac.
+- I gesti ancora non collegati sono il punto 2 di `before-switch-on.md`: vanno
+  portati, o rinunciati per iscritto, prima della riga 1.

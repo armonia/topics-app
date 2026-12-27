@@ -60,7 +60,8 @@ impl Machine {
 
     pub(crate) fn of(app: &App, runtime: Handle) -> Self {
         let staged = staged(app);
-        let root = PathBuf::from(topics_server_native_agent::host::facts::worktree_root(&app.ctx.db));
+        let given = app.services.find::<super::WorktreeRoot>().map(|root| root.0.clone());
+        let root = given.unwrap_or_else(|| topics_server_native_agent::host::facts::worktree_root(&app.ctx.db).into());
         let found = || Some(topics_server_claude_code::provider::cli_launch::resolve_cli_path()).filter(|c| !c.is_empty());
         Self { runtime, scratch: root.join("_scratch"), claude: staged.claude.or_else(found), path: staged.path }
     }

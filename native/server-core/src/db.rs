@@ -7,7 +7,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 
 /// `PRAGMA busy_timeout` of `server/db.ts`.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
@@ -170,6 +170,9 @@ fn open_writer(path: &PathBuf, owned: Arc<HashSet<String>>, refused: Arc<Mutex<O
     db.busy_timeout(BUSY_TIMEOUT)?;
     db.pragma_update(None, "foreign_keys", true)?;
     db.pragma_update(None, "synchronous", "NORMAL")?;
+    // The lock is taken when a transaction begins. Deferred, one that reads first and writes
+    // after another connection committed is refused at once, whatever the busy timeout says.
+    db.set_transaction_behavior(TransactionBehavior::Immediate);
     db.authorizer(Some(move |context: AuthContext<'_>| {
         // What a trigger or a view of the schema does is the schema's, not the slice's.
         if context.accessor.is_some() {
@@ -234,5 +237,27 @@ mod tests {
         db.write(|c| c.execute_batch("BEGIN; INSERT INTO mine VALUES (2)")).await.unwrap();
         let rows: i64 = db.read(|c| c.query_row("SELECT COUNT(*) FROM mine", [], |r| r.get(0))).await.unwrap();
         assert_eq!(rows, 0);
+    }
+
+    /// A transaction that reads before it writes holds the lock from its start: nobody
+    /// commits in between, which SQLite answers with "database is locked" and no wait.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_transaction_that_reads_first_can_still_write() {
+        let path = fixture("reads-first");
+        let db = Db::new(Some(path.clone()), ["mine".to_string()]);
+        let other_wrote = db
+            .write(move |c| {
+                let tx = c.unchecked_transaction()?;
+                tx.query_row("SELECT COUNT(*) FROM mine", [], |r| r.get::<_, i64>(0))?;
+                let other = Connection::open(&path)?;
+                other.busy_timeout(Duration::ZERO)?;
+                let wrote = other.execute("INSERT INTO theirs VALUES (1)", []).is_ok();
+                tx.execute("INSERT INTO mine VALUES (1)", [])?;
+                tx.commit()?;
+                Ok(wrote)
+            })
+            .await
+            .unwrap();
+        assert!(!other_wrote);
     }
 }

@@ -16,6 +16,14 @@ import { join } from "node:path";
 mock.module("../../server/lib/person-signature", () => ({
   isVerifiedPerson: async (req: Request) => req.headers.get("x-test-verified") !== "0",
   personOnlyBody: (what: string) => ({ error: what }),
+  isPersonForOwnSetting: async (req: Request) => req.headers.get("x-test-verified") !== "0",
+  isPersonByInterface: () => false,
+  carriesPersonSignature: () => false,
+}));
+
+// The driver's host names nobody: the same two authors on this side.
+mock.module("../../server/lib/request-signer", () => ({
+  resolveRequestSigner: (req: Request) => ({ author: req.headers.get("x-test-verified") !== "0" ? "user" : "agent:unknown" }),
 }));
 
 import { firstOccurrence, isRepeatedWallTime, nextCronOccurrence, nextOccurrence, validateSchedule, type JobSchedule } from "../../shared/schedule";
@@ -161,7 +169,7 @@ describe("delivery, digest, power, the other scheduler", () => {
 
 // ── The same steps on two identical databases ───────────────────────────────
 
-const MIGRATIONS = ["20261014225051-scheduled-cards", "20261118130000-cron-runs", "20261121105631-scheduled-jobs", "20261121160000-scheduled-job-command-output", "20261126100000-scheduled-delivery", "20261126180000-scheduled-delivery-guards", "20261128061145-mail-sent-once", "20261128222054-scheduled-jobs-next-run-zone", "20261129120000-scheduled-jobs-shadow", "20261202010151-scheduled-job-handovers"];
+const MIGRATIONS = ["20261014225051-scheduled-cards", "20261118130000-cron-runs", "20261121105631-scheduled-jobs", "20261121160000-scheduled-job-command-output", "20261126100000-scheduled-delivery", "20261126180000-scheduled-delivery-guards", "20261128061145-mail-sent-once", "20261128222054-scheduled-jobs-next-run-zone", "20261129120000-scheduled-jobs-shadow", "20261202010151-scheduled-job-handovers", "20261224000304-scheduled-job-unsigned-start", "20261224163314-scheduled-job-switched-off-by"];
 let serial = 0;
 function database(): { db: Database; path: string } {
   const path = join(root, `${serial++}.db`);

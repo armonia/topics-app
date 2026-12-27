@@ -21,6 +21,7 @@ use super::stale;
 use crate::wire::claude_code::ClaudeCodeEngine;
 
 const LEG_TIMEOUT_MS: i64 = 30 * 60_000;
+const PROBE_RETRIES: u32 = 10;
 
 pub(super) struct Survivor {
     pub session_key: String,
@@ -120,7 +121,19 @@ pub(super) fn follow(resume: &Arc<Resume>, survivor: &Survivor) {
         Kind::ClaudeCode { mid_turn, .. } => {
             // No half-written row does not prove there is no turn: a chat parked on
             // a question loses it, so the store is asked before ending anything.
-            match if mid_turn { Some(BrokerTurnState::Open) } else { open(true) } {
+            // Asked again when the broker cannot tell: nothing else comes back to it.
+            let ask = || {
+                let mut said = open(true);
+                for _ in 0..PROBE_RETRIES {
+                    if matches!(said, Some(BrokerTurnState::Open | BrokerTurnState::Idle)) {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_secs(1));
+                    said = open(true);
+                }
+                said
+            };
+            match if mid_turn { Some(BrokerTurnState::Open) } else { ask() } {
                 Some(BrokerTurnState::Open) => "claude-code",
                 Some(BrokerTurnState::Idle) => return reap(resume, session, None),
                 Some(BrokerTurnState::Unknown) | None => {

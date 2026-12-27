@@ -13,6 +13,8 @@ const CRITICAL_MEM_GB: f64 = 1.5;
 const CHECK_COST_GB: f64 = 4.0;
 const WARMUP_MS: i64 = 90_000;
 const CPU_CEILING_PCT: f64 = 85.0;
+/// One-minute load divided by the cores: a line of processes does not show in the CPU percentage.
+const LOAD_CEILING_PER_CORE: f64 = 2.0;
 const LEASE_TTL_MS: i64 = 90_000;
 const MAX_RUN_MS: i64 = 60 * 60_000;
 const WAITER_TTL_MS: i64 = 45_000;
@@ -21,6 +23,7 @@ const WAITER_TTL_MS: i64 = 45_000;
 pub struct Pressure {
     pub available_mem_gb: Option<f64>,
     pub cpu_pct: Option<f64>,
+    pub load_per_core: Option<f64>,
 }
 
 /// What the broker asks of the machine; a test gives its own.
@@ -77,6 +80,9 @@ fn admits(held: usize, p: Pressure, warming: usize) -> Result<(), String> {
     }
     if let Some(cpu) = p.cpu_pct.filter(|c| *c > CPU_CEILING_PCT) {
         return Err(format!("cpu busy ({}%)", js::text(js::round(cpu))));
+    }
+    if let Some(load) = p.load_per_core.filter(|l| *l > LOAD_CEILING_PER_CORE) {
+        return Err(format!("load high ({} per core)", js::fixed1(load)));
     }
     if held == 0 {
         return Ok(());
@@ -233,10 +239,48 @@ impl<M: Machine> Broker<M> {
                 ("checkCostGB", num(CHECK_COST_GB)),
                 ("warmupMs", WARMUP_MS.into()),
                 ("cpuCeilingPct", num(CPU_CEILING_PCT)),
+                ("loadCeilingPerCore", num(LOAD_CEILING_PER_CORE)),
                 ("leaseTtlMs", LEASE_TTL_MS.into()),
                 ("maxRunMs", MAX_RUN_MS.into()),
                 ("waiterTtlMs", WAITER_TTL_MS.into()),
             ])),
         ])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Loaded(Option<f64>);
+
+    impl Machine for Loaded {
+        fn now(&self) -> i64 {
+            1_000
+        }
+        fn pressure(&mut self) -> Pressure {
+            Pressure { available_mem_gb: Some(20.0), cpu_pct: Some(10.0), load_per_core: self.0 }
+        }
+        fn alive(&self, _pid: i64) -> bool {
+            true
+        }
+    }
+
+    #[test]
+    fn a_heavy_command_waits_while_the_load_is_over_two_per_core() {
+        let mut broker = Broker::new(Loaded(Some(2.5)));
+        match broker.request("cargo test", None, None) {
+            Answer::Waiting { reason, .. } => assert_eq!(reason, "load high (2.5 per core)"),
+            Answer::Granted { .. } => panic!("granted with the load over the ceiling"),
+        }
+        assert_eq!(broker.status()["config"]["loadCeilingPerCore"].as_f64(), Some(2.0));
+    }
+
+    #[test]
+    fn a_load_at_the_ceiling_or_not_measured_holds_nobody() {
+        for load in [Some(2.0), None] {
+            let mut broker = Broker::new(Loaded(load));
+            assert!(matches!(broker.request("cargo test", None, None), Answer::Granted { .. }), "{load:?}");
+        }
     }
 }

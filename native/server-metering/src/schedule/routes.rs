@@ -8,7 +8,7 @@ use crate::schedule::cron_cli::{list_cron_runs, read_job_list, sync_cron_runs, L
 use crate::schedule::engine::{in_flight, Engine};
 use crate::schedule::jobs::{self, convert_agent_job_to_card, owned_by_topics, owned_by_topics_message, JobsError, JobsService};
 use crate::schedule::ports::{Board, CronCli, ScheduleRouteHost};
-use crate::schedule::store::{job_row, parse_job, Fail, Job};
+use crate::schedule::store::{one, job_row, parse_job, Fail, Job};
 use crate::schedule::time::js_trim;
 
 pub type Answer = Option<(u16, Value)>;
@@ -138,6 +138,12 @@ impl ScheduledJobsRouter<'_> {
         Ok((!current).then(|| (409, json!({ "error": error, "code": "job_changed" }))))
     }
 
+    /// The job is off and the person is who switched it off.
+    fn switched_off_by_person(&self, db: &Connection, id: &str) -> Result<bool, JobsError> {
+        let off = one(db, "SELECT enabled = 0 AND switched_off_by = 'user' FROM scheduled_jobs WHERE id = ? AND deleted_at IS NULL", [id], |r| r.get::<_, Option<bool>>(0))?;
+        Ok(off.flatten().unwrap_or(false))
+    }
+
     fn route(&self, db: &Connection, req: &RouteRequest, parts: &[&str]) -> Result<Answer, JobsError> {
         let method = req.method;
         let person_only = |what: &str| Some((403, self.host.person_only_body(what)));
@@ -155,15 +161,22 @@ impl ScheduledJobsRouter<'_> {
                         input.insert("createdBy".into(), json!(author));
                     }
                     let asked = input.clone();
-                    // What nobody verified is born off.
+                    let waits = !self.host.verified_person() && asked.get("enabled").is_none_or(|v| v == &json!(true));
+                    // What nobody verified is born off; the app is asked to sign one born on.
+                    if !self.host.verified_person() && self.host.needs_key() && input.get("enabled") != Some(&json!(false)) {
+                        return Ok(person_only("creating a scheduled job that is on"));
+                    }
                     if !self.host.verified_person() {
                         self.jobs.check_start_without_person(&input)?;
                         input.insert("enabled".into(), json!(false));
                     }
                     self.check_model(&input)?;
-                    let view = self.jobs.create(db, &input)?;
-                    if let Some(id) = view["id"].as_str() {
-                        self.record_provenance(db, id, None, &asked)?;
+                    let mut view = self.jobs.create(db, &input)?;
+                    if let Some(id) = view["id"].as_str().map(str::to_string) {
+                        self.record_provenance(db, &id, None, &asked)?;
+                        if waits {
+                            view = self.jobs.wait_for_owner(db, &id)?;
+                        }
                     }
                     Ok(Some((201, view)))
                 }
@@ -205,6 +218,10 @@ impl ScheduledJobsRouter<'_> {
                 Some((200, view))
             }
             (1, "DELETE", _) => {
+                // Deleted and made again, a job the person switched off would be on.
+                if !self.host.verified_person() && self.switched_off_by_person(db, id)? {
+                    return Ok(person_only("deleting a job the person switched off"));
+                }
                 self.jobs.remove(db, id)?;
                 Some((200, json!({ "ok": true })))
             }

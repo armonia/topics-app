@@ -255,7 +255,7 @@ async fn pane_vision(deps: &Deps<'_>, tool: &str, args: &Value, id: &str) -> Ans
     // The answer comes in the pixels of this size, whatever the density of the image.
     let size = deps.panes.delegate_op(id, "browser_eval", json!({ "expression": "JSON.stringify({width:innerWidth,height:innerHeight})" })).await?;
     let side = |v: &Value, key: &str| v[key].as_f64().is_some_and(|n| n > 0.0);
-    let viewport = size
+    let viewport = size["result"]
         .as_str()
         .and_then(|s| serde_json::from_str::<Value>(s).ok())
         .filter(|v| side(v, "width") && side(v, "height"))

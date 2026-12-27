@@ -45,6 +45,11 @@ const NOT_PORTED_UNDER: [&str; 2] = ["/api/test/", "/__"];
 async fn not_ported(request: Request) -> Response {
     let path = request.uri().path();
     if !NOT_PORTED.contains(&path) && !NOT_PORTED_UNDER.iter().any(|p| path.starts_with(p)) {
+        // An API route no area claimed answers 404 as in Bun, and is still said:
+        // the sentinel counts them, and a route left behind would look like this.
+        if path.starts_with("/api/") {
+            topics_server_app::say_not_ported(&format!("{} {path}", request.method()));
+        }
         return bun_not_found();
     }
     let line = format!("{} {}", request.method(), request.uri().path());
