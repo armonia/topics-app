@@ -46,6 +46,14 @@ come root, esegue quel comando intero, una volta sola. Topics non chiede, non
 riceve e non trasporta la password. Rifiutata: «Annullato». Dal telefono con
 Face ID: non ancora scritto.
 
+- Con una chiave della persona registrata l'Esegui stesso
+  (`POST /api/sessions/:key/command-runs`) di un comando che nomina `sudo` SHALL
+  portare la sua firma, come la risposta al campo di Linux: senza, è rifiutato
+  con 403 `person_only` prima di avviare qualcosa e nessuna finestra si apre.
+  L'app chiede la firma e ripete la richiesta. Senza chiave basta il clic.
+- Il comando gira con `HOME` della persona seduta al Mac, presa dal suo uid e
+  mai dalla richiesta: `~` è la sua cartella, non quella di root.
+
 - Il servizio SHALL ascoltare solo il server Topics: si collega il server
   stesso, e il servizio ne controlla la firma del codice (il requisito scritto
   da `install.sh`, con hardened runtime). Ogni altro processo è scartato senza
@@ -58,7 +66,8 @@ Face ID: non ancora scritto.
   terminale.
 - Chi è accettato ha 5 secondi per mandare la richiesta intera, poi è chiuso.
 - Stop, o un riavvio del server, chiude la chiamata: il servizio uccide il
-  comando.
+  comando, o chiude subito la finestra se la domanda è ancora sullo schermo, e
+  passa alla richiesta dopo.
 
 #### Limiti dichiarati
 

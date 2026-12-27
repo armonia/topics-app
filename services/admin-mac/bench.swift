@@ -4,6 +4,8 @@
 //
 //   bench serve <socket> <requirement | any> <window log>
 //   bench call  <socket> <cwd> <command>     speaks as the server would
+//   bench window <window log>                the stand-in window of `serve`
+//   bench environment <uid>                  what a command of that person runs with
 
 #if canImport(Darwin)
 import Darwin
@@ -39,10 +41,10 @@ private func serve(socket path: String, requirement: String, log: String) -> Nev
             client,
             identify: { requirement == "any" ? "any" : callerIdentity($0, requirement: requirement) },
             approve: { shown in
-                guard let file = fopen(log, "a") else { exit(1) }
-                fputs(shown + "\u{1e}", file)
-                fclose(file)
-                return true
+                let window = Process()
+                window.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
+                window.arguments = ["window", log]
+                return windowApproves(window, shown: shown, client: client)
             })
         if let request = request {
             send(client, "O", Array("ran:\(request.command)".utf8))
@@ -50,6 +52,24 @@ private func serve(socket path: String, requirement: String, log: String) -> Nev
         }
         close(client)
     }
+}
+
+private func append(_ text: String, to path: String) {
+    guard let file = fopen(path, "a") else { exit(1) }
+    fputs(text, file)
+    fclose(file)
+}
+
+/// Writes down what it shows and confirms. A command that says `left open`
+/// stands for a person who does not answer: it stays until the service takes the
+/// question back, writes that down too, or gives up after 20 seconds.
+private func window(log: String) -> Never {
+    let gone = DispatchSemaphore(value: 0)
+    guard let shown = windowRequest(0, withdrawn: { gone.signal() }) else { exit(1) }
+    append(shown + "\u{1e}", to: log)
+    if !shown.contains("left open") { exit(0) }
+    if gone.wait(timeout: .now() + 20) == .success { append("withdrawn", to: log + ".withdrawn") }
+    exit(1)
 }
 
 private func call(socket path: String, cwd: String, command: String) -> Never {
@@ -73,6 +93,9 @@ enum Bench {
         let arguments = Array(CommandLine.arguments.dropFirst())
         switch (arguments.first, arguments.count) {
         case ("serve", 4): serve(socket: arguments[1], requirement: arguments[2], log: arguments[3])
+        case ("window", 2): window(log: arguments[1])
+        case ("environment", 2):
+            for line in commandEnvironment(uid: uid_t(arguments[1]) ?? 0) ?? [] { print(line) }
         case ("call", 4): call(socket: arguments[1], cwd: arguments[2], command: arguments[3])
         default: exit(2)
         }

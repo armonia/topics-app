@@ -140,12 +140,18 @@ pub(super) fn available() -> bool {
     mac_service_socket().is_some() || AskpassTrust::find().is_some()
 }
 
-/// `None` when this run gets nothing: no key, no person, no installed helper.
-#[allow(unused_variables)]
-pub(super) fn prepare(app: &Arc<App>, fleet: &Arc<Fleet>, ctx: &Ctx, headers: &HeaderMap, about: About, cwd: &str, command: &str, key: &str) -> Option<Prepared> {
+/// `Ok(None)` when this run gets nothing: no key, no person, no installed helper.
+///
+/// `Err`, and nothing may start, when the Mac window would open without the
+/// person's signature while a key of theirs is registered: that window runs the
+/// command as root, so it takes what the password field takes (`answer`).
+/// `target` and `body` are those of the Run, which the signature covers.
+#[allow(unused_variables, clippy::too_many_arguments)]
+pub(super) fn prepare(app: &Arc<App>, fleet: &Arc<Fleet>, ctx: &Ctx, headers: &HeaderMap, target: &str, body: &[u8], about: About, cwd: &str, command: &str, key: &str) -> Result<Option<Prepared>, (u16, Value)> {
     // Only a click of the person's: a request carrying an agent's credential gets nothing.
-    if key.len() < KEY_MIN || !Person::new(app, ctx).by_interface(headers) {
-        return None;
+    let person = Person::new(app, ctx);
+    if key.len() < KEY_MIN || !person.by_interface(headers) {
+        return Ok(None);
     }
     let mut prepared = Prepared {
         key: key.to_string(),
@@ -161,28 +167,33 @@ pub(super) fn prepare(app: &Arc<App>, fleet: &Arc<Fleet>, ctx: &Ctx, headers: &H
     #[cfg(unix)]
     if let Some(socket) = mac_service_socket() {
         if !wants_admin(command) {
-            return None;
+            return Ok(None);
+        }
+        if !person.for_own_setting("POST", target, headers, body) {
+            return Err((403, Person::only_body("Running a command as administrator")));
         }
         let mut bytes = [0u8; 12];
-        getrandom::fill(&mut bytes).ok()?;
+        if getrandom::fill(&mut bytes).is_err() {
+            return Ok(None);
+        }
         let name: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-        let (runs, input, call) = mac_service::call(&socket, dirs::topics_home().join(format!("admin-{name}.exit")), cwd, command)?;
+        let Some((runs, input, call)) = mac_service::call(&socket, dirs::topics_home().join(format!("admin-{name}.exit")), cwd, command) else { return Ok(None) };
         prepared.command = Some(runs);
         prepared.stdin = Some(Arc::new(input));
         prepared.mac = Some(call);
-        return Some(prepared);
+        return Ok(Some(prepared));
     }
     #[cfg(target_os = "linux")]
     {
         let run = Arc::new(OnceLock::new());
         let events = RunEvents { app: Arc::downgrade(app), fleet: Arc::downgrade(fleet), about: prepared.about.clone(), run: run.clone() };
-        let channel = PasswordChannel::open(AskpassTrust::find()?, Box::new(events))?;
+        let Some(channel) = AskpassTrust::find().and_then(|trust| PasswordChannel::open(trust, Box::new(events))) else { return Ok(None) };
         prepared.env = channel.env(std::env::var_os("DISPLAY").is_some());
         prepared.channel = Some((channel, run));
-        Some(prepared)
+        Ok(Some(prepared))
     }
     #[cfg(not(target_os = "linux"))]
-    None
+    Ok(None)
 }
 
 impl Prepared {

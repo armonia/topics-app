@@ -39,10 +39,13 @@ func withAddress<T>(_ body: (UnsafePointer<sockaddr>, socklen_t) -> T) -> T {
 /// Only the daemon, which is root, opens it: the person's processes cannot.
 func confirm() -> Never {
     if getuid() != 0 { exit(1) }
-    let shown = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
+    let context = LAContext()
+    guard let shown = windowRequest(STDIN_FILENO, withdrawn: {
+        context.invalidate()
+        exit(1)
+    }) else { exit(1) }
     let done = DispatchSemaphore(value: 0)
     var approved = false
-    let context = LAContext()
     context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: shown) { ok, _ in
         approved = ok
         done.signal()
@@ -53,17 +56,11 @@ func confirm() -> Never {
 
 // MARK: - serve
 
-func personApproves(shown: String, uid: uid_t) -> Bool {
+func personApproves(shown: String, uid: uid_t, client: Int32) -> Bool {
     let window = Process()
     window.executableURL = URL(fileURLWithPath: "/bin/launchctl")
     window.arguments = ["asuser", String(uid), CommandLine.arguments[0], "confirm"]
-    let input = Pipe()
-    window.standardInput = input
-    do { try window.run() } catch { return false }
-    input.fileHandleForWriting.write(Data(shown.utf8))
-    try? input.fileHandleForWriting.close()
-    window.waitUntilExit()
-    return window.terminationReason == .exit && window.terminationStatus == 0
+    return windowApproves(window, shown: shown, client: client)
 }
 
 func handle(_ client: Int32, requirement: String) {
@@ -72,10 +69,14 @@ func handle(_ client: Int32, requirement: String) {
     var console = stat()
     // Only the person sitting at the Mac, never another account.
     guard getpeereid(client, &uid, &gid) == 0, stat("/dev/console", &console) == 0, uid == console.st_uid, uid != 0,
-          let request = approvedRequest(client, identify: { callerIdentity($0, requirement: requirement) }, approve: { personApproves(shown: $0, uid: uid) })
+          let request = approvedRequest(client, identify: { callerIdentity($0, requirement: requirement) }, approve: { personApproves(shown: $0, uid: uid, client: client) })
     else { return }
     let (command, cwd) = (request.command, request.cwd)
 
+    guard let environment = commandEnvironment(uid: uid) else {
+        send(client, "X", Array("126".utf8))
+        return
+    }
     var pipeEnds: [Int32] = [0, 0]
     guard pipe(&pipeEnds) == 0 else { return }
     var actions: posix_spawn_file_actions_t?
@@ -91,8 +92,6 @@ func handle(_ client: Int32, requirement: String) {
     // A group of its own, so a Stop ends everything it started.
     posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETPGROUP))
     posix_spawnattr_setpgroup(&attributes, 0)
-    // The system's folders only: nothing the user can write is searched.
-    let environment = ["PATH=/usr/bin:/bin:/usr/sbin:/sbin", "HOME=/var/root"]
     let argv = ["/bin/sh", "-c", command].map { strdup($0) } + [nil]
     let envp = environment.map { strdup($0) } + [nil]
     var child: pid_t = 0

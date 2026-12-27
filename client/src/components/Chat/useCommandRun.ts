@@ -22,6 +22,7 @@ function commandRunRefusal(err: unknown, tr: (key: string) => string): string {
   if (err.status === 404 || code === 'message_not_found') return tr('run.err.notFound');
   if (err.status === 409 || code === 'message_partial') return tr('run.err.partial');
   if (err.status === 501 || code === 'no_shell') return tr('run.err.noShell');
+  if (code === 'person_only') return tr('pass.runUnsigned');
   if (err.status === 401 || err.status === 403) return tr('run.err.forbidden');
   return tr('run.err.failed');
 }

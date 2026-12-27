@@ -349,6 +349,7 @@ const CHAT_IT: Dict = {
   'pass.failed': 'La password non è arrivata, riprova',
   'pass.insecure': 'Per inserire la password serve una connessione cifrata',
   'pass.unsigned': 'Serve la tua conferma per inviare la password da questo dispositivo',
+  'pass.runUnsigned': 'Serve la tua conferma per eseguire questo comando: non è partito',
   ...VIEWS_IT,
 };
 

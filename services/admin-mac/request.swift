@@ -109,6 +109,55 @@ func fitsWindow(_ text: String) -> Bool {
     return text.count <= windowLimit && rows <= windowRows
 }
 
+/// What the command runs with: the system's folders only (nothing the user can
+/// write is searched) and the home of the person at the Mac, read from their
+/// uid, so that `~` is theirs as it is under `sudo`. `nil`: no such home, and
+/// nothing runs rather than act on another folder.
+func commandEnvironment(uid: uid_t) -> [String]? {
+    guard let person = getpwuid(uid), let home = person.pointee.pw_dir else { return nil }
+    return ["PATH=/usr/bin:/bin:/usr/sbin:/sbin", "HOME=\(String(cString: home))"]
+}
+
+/// Opens `window`, hands it the text and waits for the person. The pipe stays
+/// open meanwhile: closing it takes the question off the screen, which happens
+/// as soon as the server hangs up on `client` (a Stop, a restart).
+func windowApproves(_ window: Process, shown: String, client: Int32) -> Bool {
+    let input = Pipe()
+    window.standardInput = input
+    do { try window.run() } catch { return false }
+    try? input.fileHandleForWriting.write(contentsOf: Data(shown.utf8) + [0])
+    var withdrawn: Date?
+    while window.isRunning {
+        if let since = withdrawn {
+            // A window that does not listen is ended.
+            if since.timeIntervalSinceNow < -2 { window.terminate() }
+            usleep(50_000)
+            continue
+        }
+        // The server says nothing while it waits: readable means it is gone.
+        var watched = pollfd(fd: client, events: Int16(POLLIN), revents: 0)
+        if poll(&watched, 1, 50) > 0 {
+            withdrawn = Date()
+            try? input.fileHandleForWriting.close()
+        }
+    }
+    window.waitUntilExit()
+    if withdrawn != nil { return false }
+    try? input.fileHandleForWriting.close()
+    return window.terminationReason == .exit && window.terminationStatus == 0
+}
+
+/// The window's side of that pipe: the text to show, then `withdrawn`, once, on
+/// a thread of its own, when the service closes it.
+func windowRequest(_ fd: Int32, withdrawn: @escaping () -> Void) -> String? {
+    guard let shown = readText(fd, limit: commandLimit, until: Date(timeIntervalSinceNow: requestSeconds)) else { return nil }
+    Thread.detachNewThread {
+        _ = readAll(fd, 1)
+        withdrawn()
+    }
+    return shown
+}
+
 struct Request {
     let command: String
     let cwd: String

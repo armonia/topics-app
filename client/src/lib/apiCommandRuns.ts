@@ -25,7 +25,9 @@ export const commandRunsApi = {
       method: 'POST',
       body: JSON.stringify({ ...run, askKey: windowRunKey() }),
       // The interface mark: only a click of the person's gets a password channel (CHAT-RUN-06).
+      // `personGesture`: on a Mac, with a key registered, the Run itself takes a signature.
       headers: { 'X-Topics-Action-Origin': 'interface' },
+      personGesture: true,
     });
   },
 

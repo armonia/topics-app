@@ -171,3 +171,41 @@ fn a_silent_caller_is_dropped_and_the_next_one_is_served() {
     }
     assert!(began.elapsed() < Duration::from_secs(9), "a trickle held the service for {:?}", began.elapsed());
 }
+
+/// A Stop hangs up while the question is on screen: the window goes at once,
+/// and the next request is not left behind it.
+#[test]
+fn a_server_that_hangs_up_takes_the_window_off_the_screen() {
+    let Some(service) = start("stop", false) else { return };
+    let mut server = service.connect();
+    let mut challenge = [0u8; 21];
+    server.read_exact(&mut challenge).unwrap();
+    server.write_all(&[&challenge[5..], b"/tmp\0echo left open\0"].concat()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while service.windows().is_empty() {
+        assert!(Instant::now() < deadline, "no window opened");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    let began = Instant::now();
+    drop(server);
+    assert!(service.call("/tmp", "id").contains("A \n"), "the next request was not served");
+    assert!(began.elapsed() < Duration::from_secs(5), "the window held the service for {:?}", began.elapsed());
+    assert!(service.dir.join("windows.withdrawn").exists(), "the window was not told");
+}
+
+/// `~` in the command is the home of the person at the Mac, read from their
+/// uid: never root's, and nothing the request or the environment says.
+#[test]
+fn the_command_runs_with_the_home_of_the_person() {
+    let Some(service) = start("home", false) else { return };
+    // SAFETY: the record is read before anything else asks for another.
+    let (uid, home) = unsafe {
+        let uid = libc::getuid();
+        let record = libc::getpwuid(uid);
+        assert!(!record.is_null());
+        (uid, std::ffi::CStr::from_ptr((*record).pw_dir).to_string_lossy().into_owned())
+    };
+    let shown = output_of(Command::new(&service.program).env("HOME", "/nowhere").args(["environment", &uid.to_string()]));
+    assert_eq!(shown, format!("PATH=/usr/bin:/bin:/usr/sbin:/sbin\nHOME={home}\n"));
+}

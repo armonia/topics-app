@@ -13,6 +13,9 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver};
 use std::time::{Duration, Instant};
 
+use base64::Engine;
+use ed25519_dalek::{Signer, SigningKey};
+use sha2::{Digest, Sha256};
 use serde_json::{json, Value};
 use topics_server_core::rusqlite::{params, Connection};
 
@@ -157,13 +160,22 @@ impl Server {
         (status, serde_json::from_str(body).unwrap_or(Value::Null))
     }
 
-    fn press_run(&self, command: &str, extra: &[(&str, &str)]) -> String {
-        let body = json!({ "command": command, "blockKey": 1, "messageId": "reply", "askKey": KEY }).to_string();
+    fn run(&self, command: &str, extra: &[(&str, &str)]) -> (u16, Value) {
         let mut headers = vec![("X-Topics-Action-Origin", "interface")];
         headers.extend_from_slice(extra);
-        let (status, answer) = self.call("POST", "/api/sessions/s1/command-runs", &headers, &body);
+        self.call("POST", RUNS, &headers, &run_body(command))
+    }
+
+    fn press_run(&self, command: &str, extra: &[(&str, &str)]) -> String {
+        let (status, answer) = self.run(command, extra);
         assert_eq!(status, 200, "{answer}");
         answer["runId"].as_str().unwrap().to_string()
+    }
+
+    fn runs(&self) -> i64 {
+        let db = Connection::open(self.root.join("data/topics.db")).unwrap();
+        db.busy_timeout(Duration::from_secs(10)).unwrap();
+        db.query_row("SELECT count(*) FROM command_runs", [], |r| r.get(0)).unwrap()
     }
 
     fn run_of(&self, until: impl Fn(&Value) -> bool) -> Value {
@@ -178,6 +190,21 @@ impl Server {
             std::thread::sleep(Duration::from_millis(100));
         }
     }
+}
+
+const RUNS: &str = "/api/sessions/s1/command-runs";
+
+fn run_body(command: &str) -> String {
+    json!({ "command": command, "blockKey": 1, "messageId": "reply", "askKey": KEY }).to_string()
+}
+
+/// The `X-Topics-Person-Signature` the app puts on a POST of `body` to `target`.
+fn signature(key: &SigningKey, target: &str, body: &str) -> String {
+    let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis();
+    let nonce = format!("{ts:032x}");
+    let digest: String = Sha256::digest(body.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+    let signed = key.sign(format!("v2\nPOST\n{target}\n{digest}\n{ts}\n{nonce}").as_bytes());
+    format!("{ts}.{nonce}.{}", base64::engine::general_purpose::STANDARD.encode(signed.to_bytes()))
 }
 
 #[test]
@@ -219,6 +246,15 @@ fn the_server_itself_calls_the_mac_and_records_what_it_says() {
     drop(call);
     assert_eq!(server.run_of(is(id, "error"))["exitCode"], 3);
 
+    // Stop while the question is on the Mac's screen hangs up at once.
+    let id = server.press_run(APPROVED, &[]);
+    let mut call = server.asked();
+    server.run_of(|r| r["waitingMac"] == true && r["runId"] == id.as_str());
+    let (status, answer) = server.call("POST", &format!("/api/scripts/{id}/stop"), &[("X-Topics-Action-Origin", "interface")], "");
+    assert_eq!(status, 200, "{answer}");
+    call.stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    assert_eq!(call.stream.read(&mut [0u8; 1]).unwrap(), 0, "the server did not hang up on a waiting question");
+
     // Stop hangs up: the service kills what it runs.
     let id = server.press_run(APPROVED, &[]);
     let mut call = server.asked();
@@ -245,8 +281,32 @@ fn the_server_itself_calls_the_mac_and_records_what_it_says() {
         };
         let (status, body) = answer();
         assert_eq!((status, body["code"].as_str()), (409, Some("prompt_gone")), "{body}");
-        std::fs::write(server.root.join("topics/person-key.pub"), "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=\n").unwrap();
+        let key = SigningKey::from_bytes(&[7; 32]);
+        let public = base64::engine::general_purpose::STANDARD.encode(key.verifying_key().to_bytes());
+        std::fs::write(server.root.join("topics/person-key.pub"), public + "\n").unwrap();
         let (status, body) = answer();
         assert_eq!((status, body["code"].as_str()), (403, Some("person_only")), "{body}");
+
+        // With a key registered the Mac window takes a signed Run: the header
+        // of the interface alone starts nothing and opens nothing.
+        let before = server.runs();
+        let (status, body) = server.run(APPROVED, &[]);
+        assert_eq!((status, body["code"].as_str()), (403, Some("person_only")), "{body}");
+        // A signature of another body is no signature of this one.
+        let other = signature(&key, RUNS, &run_body(REFUSED));
+        let (status, body) = server.run(APPROVED, &[("X-Topics-Person-Signature", &other)]);
+        assert_eq!((status, body["code"].as_str()), (403, Some("person_only")), "{body}");
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(server.calls.try_recv().is_err(), "the service was called");
+        assert_eq!(server.runs(), before, "a refused Run was started");
+
+        let signed = signature(&key, RUNS, &run_body(APPROVED));
+        let id = server.press_run(APPROVED, &[("X-Topics-Person-Signature", &signed)]);
+        server.asked().frame(b'R', "");
+        server.run_of(is(id, "cancelled"));
+
+        // A command that asks for no rights takes none.
+        let id = server.press_run("echo plain", &[]);
+        server.run_of(is(id, "done"));
     }
 }

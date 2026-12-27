@@ -328,6 +328,7 @@ const CHAT_EN: Dict = {
   'pass.failed': 'The password did not get through, try again',
   'pass.insecure': 'Entering the password needs an encrypted connection',
   'pass.unsigned': 'Sending the password from this device needs your confirmation',
+  'pass.runUnsigned': 'Running this command needs your confirmation: it did not start',
   ...VIEWS_EN,
 };
 

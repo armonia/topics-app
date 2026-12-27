@@ -550,7 +550,7 @@ fn close_lost(state: &State, run_id: &str, started_at: &str) {
 }
 
 /// `POST .../command-runs`: a person runs a command the agent wrote.
-async fn command_run(ctx: Ctx, state: State, session: String, headers: HeaderMap, bytes: Bytes) -> Response {
+async fn command_run(ctx: Ctx, state: State, session: String, headers: HeaderMap, target: String, bytes: Bytes) -> Response {
     if let Some(refusal) = guest(&ctx) {
         return refusal;
     }
@@ -590,9 +590,12 @@ async fn command_run(ctx: Ctx, state: State, session: String, headers: HeaderMap
         let cwd = agent_workspace(&state, &session);
         let topic_id = state.topic(&session).map(|t| t.id);
         // Administrator rights only for a command the reply holds, to the character.
-        let mut admin = is_command_in_reply(&command, &texts)
-            .then(|| password::About { session: session.clone(), message: message.clone(), topic: topic_id.clone() })
-            .and_then(|about| password::prepare(&state.app, &state.fleet, &ctx, &headers, about, &cwd, &command, &key));
+        let about = is_command_in_reply(&command, &texts).then(|| password::About { session: session.clone(), message: message.clone(), topic: topic_id.clone() });
+        let prepared = about.map(|about| password::prepare(&state.app, &state.fleet, &ctx, &headers, &target, &bytes, about, &cwd, &command, &key));
+        let mut admin = match prepared.transpose() {
+            Ok(admin) => admin.flatten(),
+            Err((status, refusal)) => return Reply::json_status(status, refusal),
+        };
         let input = StartCommand {
             project_path: cwd.clone(),
             cwd: cwd.clone(),
@@ -893,7 +896,7 @@ pub(super) fn router(app: &Arc<App>, fleet: Arc<Fleet>, own: Db) -> Router<Ctx> 
         .route(
             "/api/sessions/{sessionKey}/command-runs",
             get(route!(|s, ctx: Ctx, p: Segments<String>, q: RawQuery, h: HeaderMap| command_runs_list(ctx, s, p.0, q.0, h)))
-                .post(route!(|s, ctx: Ctx, p: Segments<String>, h: HeaderMap, bytes: Bytes| command_run(ctx, s, p.0, h, bytes))),
+                .post(route!(|s, ctx: Ctx, p: Segments<String>, u: Uri, h: HeaderMap, bytes: Bytes| command_run(ctx, s, p.0, h, u.path().to_string(), bytes))),
         )
         .route(
             "/api/sessions/{sessionKey}/command-runs/{runId}/password",
