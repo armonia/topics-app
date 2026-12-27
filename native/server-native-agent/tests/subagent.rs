@@ -94,7 +94,7 @@ async fn ceilings_and_units() {
     let verdict = |key: &str, caps| r.spend.verdict(key, caps).unwrap();
     assert!(!verdict("topic:cap-c1", caps_of(None, 5.0, 0.0, 0.0)).over);
     add_message(&r, "topic:cap-c1", 600.0, 0);
-    assert!(verdict("topic:cap-c1", caps_of(None, 5.0, 0.0, 0.0)).detail.contains("$5"));
+    assert!(verdict("topic:cap-c1", caps_of(None, 5.0, 0.0, 0.0)).detail.contains("ceiling"));
     add_child(&r, "g1", "topic:cap-g1", "topic:cap-c1", "running");
     add_message(&r, "topic:cap-g1", 5000.0, 0);
     assert!(verdict("topic:cap-g1", caps_of(None, 0.0, 20.0, 0.0)).detail.contains("chain"));
@@ -175,7 +175,7 @@ async fn the_spend_watch_stops_a_child_past_its_ceiling() {
     let n = notices(&r);
     assert_eq!(n.len(), 1);
     assert_eq!(n[0]["outcome"]["status"], "failed");
-    assert!(n[0]["outcome"]["reason"]["detail"].as_str().unwrap().contains("spend cap"));
+    assert!(n[0]["outcome"]["reason"]["detail"].as_str().unwrap().contains("sub-agent ceiling per sub-agent"));
     assert!(n[0].get("stoppedByParent").is_none());
 }
 
@@ -461,4 +461,25 @@ async fn the_spend_watch_stops_nobody_before_the_first_reading() {
     spawn(&r, "cold-kid", "/w");
     settle(2000).await;
     assert!(notices(&r).is_empty(), "{:?}", notices(&r));
+}
+
+/// `capDetail`: a ceiling saved in currency is said in quota, or in tokens while
+/// no rate can turn it into quota. Never in money.
+#[tokio::test(start_paused = true)]
+async fn the_sentence_of_a_currency_ceiling_never_speaks_of_money() {
+    let (_d, r) = setup(Timings::default());
+    add_child(&r, "c", "topic:money", "topic:mother", "running");
+    add_turn(&r, "topic:money", 1000.0, 1_000_000.0);
+    let said = || r.spend.verdict("topic:money", caps_of(Some(CapUnit::Currency), 5.0, 0.0, 0.0)).unwrap().detail;
+    let head = "sub-agent ceiling per sub-agent, grandchildren included reached";
+    let tail = ". To go on, the parent chat can raise it: send_to_agent with raise_cap:true";
+    assert_eq!(said(), format!("{head}: 1 M tokens (ceiling ≈500 k tokens){tail}"));
+    lock(&r.fake.world).points_per_usd = Some(0.5);
+    assert_eq!(said(), format!("{head}: ≈5.0% wk (ceiling ≈2.5% wk){tail}"));
+    lock(&r.fake.world).points_per_usd = Some(0.000_5);
+    assert_eq!(said(), format!("{head}: <0.01% wk (ceiling <0.01% wk){tail}"));
+    // Nothing that can be told: the sentence carries no figure.
+    lock(&r.fake.world).points_per_usd = None;
+    r.fake.store.exec("UPDATE messages SET usage_prompt_tokens = 0", &[]);
+    assert_eq!(said(), format!("{head}{tail}"));
 }
