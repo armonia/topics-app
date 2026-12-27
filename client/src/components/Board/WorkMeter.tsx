@@ -99,6 +99,24 @@ export function WorkMeter({ work, size, onFill = false, context = null, classNam
   );
 }
 
+/**
+ * The time left, alone, for a row with no room for the line: what the work
+ * still has, how far over it is, or that it stands still. Always in the text's
+ * own colour: running over asks nothing of the reader.
+ */
+export function TimeLeft({ work, className = '' }: { work: MeterWork; className?: string }) {
+  const tr = useT();
+  const { reading, heldMin } = useReading(work);
+  const text = meterText(tr, reading, heldMin);
+  // Working with no estimate there is nothing left to say: the time worked stands in.
+  const figure = reading.line || reading.state !== 'working' ? text.note : text.spent;
+  return (
+    <span data-testid="work-time-left" title={text.say} className={`shrink-0 whitespace-nowrap text-right text-mini tabular-nums text-app-text-secondary ${className}`}>
+      {figure}
+    </span>
+  );
+}
+
 const bareMinutes = (min: number) => (min < 1 ? '<1' : String(min));
 
 function StateSign({ state }: { state: MeterReading['state'] }) {
