@@ -22,7 +22,7 @@ const MOD_ENTER = "ControlOrMeta+Enter";
 const settle = (page: Page) => page.waitForTimeout(500);
 
 /** An Enter the keyboard cannot send on demand: held down, inside a composition. */
-const rawEnter = (page: Page, init: KeyboardEventInit) => page.evaluate((extra) => {
+const rawEnter = (page: Page, init: { repeat?: boolean; isComposing?: boolean }) => page.evaluate((extra) => {
   (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true, cancelable: true, ...extra }));
 }, init);
 
