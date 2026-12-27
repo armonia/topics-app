@@ -668,6 +668,7 @@ const EN = {
   'pair.screenOpen': 'Open the screen',
   'pair.requestsAccess': '{name} requests access',
   'pair.deny': 'Deny',
+  'pair.approveFailed': 'Approval failed: the device is not paired. Try again, or use the new code it shows.',
   'pair.choosePerson': 'Choose an existing person',
   'pair.createPerson': 'Create a new person',
   'pair.chooseExisting': 'Choose an existing person',
