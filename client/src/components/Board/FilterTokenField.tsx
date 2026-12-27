@@ -204,11 +204,13 @@ export function FilterTokenField({ value, onChange, assignees, persons, computer
       }}
       // THE FIELD TAKES THE ROW'S FREE SPACE FIRST (`grow-999`), up to what its own placeholder needs, and only then the
       // project strip opens. It used to stay at its 7rem floor beside an empty strip: at 1440 it showed 13 letters of 37.
+      // One ceiling at every width: 13rem on a bar under `@7xl` fitted the hint in the Mac's font only, and cut it in a
+      // wider one (Linux) with free room beside it.
       // The floor stays low because the board can be narrow in a wide window (`@7xl` reads the bar, not the window):
       // with the sidebar and the file pane open a 15rem floor pushed the actions past the right edge.
       // With tokens in it, it may grow further; the bar itself already scrolls.
       // On a phone it is the row (KANBAN-MOBILE-02): only the button of the sheet stands beside it.
-      className={`${filterFieldClass(active)} min-w-0 grow sm:min-w-28 sm:grow-999 ${active ? 'sm:max-w-96' : 'sm:max-w-52 @7xl:max-w-60'} @7xl:min-w-60`}
+      className={`${filterFieldClass(active)} min-w-0 grow sm:min-w-28 sm:grow-999 ${active ? 'sm:max-w-96' : 'sm:max-w-60'} @7xl:min-w-60`}
     >
       <Search className="pointer-events-none h-3 w-3 shrink-0 text-app-text-secondary coarse:h-4 coarse:w-4" />
       {/* Every token is drawn, and every remove button stays a Tab stop. A `+N`
