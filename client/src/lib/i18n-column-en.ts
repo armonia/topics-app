@@ -19,6 +19,21 @@ const COLUMN_EN = {
   'sidebar.projectUsage': 'Usage and limits',
   'sidebar.projectNamed': '{name} project',
   'sidebar.projectLastActivity': 'Last activity: {when}',
+  'rowState.needs-you': 'Needs you',
+  'rowState.error': 'Stopped on an error',
+  'rowState.working': 'At work',
+  'rowState.unread': 'Finished, to read',
+  'rowState.errorWord': 'Error',
+  'rowState.failed': 'The last turn ended badly',
+  'rowState.ask.question': 'Asks you:',
+  'rowState.ask.permission': 'Asks permission:',
+  'rowState.ask.permissionBare': 'Asks your permission',
+  'rowState.ask.plan': 'Asks you to approve:',
+  'rowState.ask.planBare': 'Asks you to approve the plan',
+  'rowState.ask.review': 'Asks you to look at:',
+  'rowState.ask.parked': 'Waits for you:',
+  'rowState.ask.bare': 'Waits for your answer',
+  'rowState.cardsWait': '{n} to look at',
 } satisfies Dict;
 
 export default COLUMN_EN;

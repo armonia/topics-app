@@ -37,7 +37,7 @@ import { isLiveSpaceId } from '../../state/pane/reducers/spaces';
 import { focusSpaceWindow, popOutSpace, closeSpaceWindow } from '../../lib/popOutSpace';
 import { DND_TYPES } from '../../lib/dndTypes';
 import { STATUS_ICON, STATUS_INK } from '../../lib/statusVisual';
-import { ROW_GAP, ROW_GLYPH_SLOT, ROW_H, ROW_PX, TAB_LABEL_TYPE, TIER_DONE_BG, TIER_ERROR_BG } from '../../lib/selectionStyles';
+import { ROW_GAP, ROW_CHEVRON_SLOT, ROW_H, ROW_PX, TAB_LABEL_TYPE, TIER_DONE_BG, TIER_ERROR_BG } from '../../lib/selectionStyles';
 import { useMobile } from '../../hooks/useMobile';
 import { useLongPress, openContextMenuAt } from '../../hooks/useLongPress';
 import { POPOVER_ITEM, POPOVER_DIVIDER } from '../../lib/popoverStyles';
@@ -224,12 +224,12 @@ export function SpaceGroupCard({ card, expanded, onToggle, children }: SpaceGrou
           // e cresce solo l'area sensibile, ai 44px di iOS e solo su
           // `pointer: coarse`.
           //
-          // Il box è `ROW_GLYPH_SLOT` (18) e non un `w-5` (20) scritto a mano:
+          // Il box è `ROW_CHEVRON_SLOT` (18) e non un `w-5` (20) scritto a mano:
           // è lo stesso contenitore in cui board, terminali e browser mettono il
           // loro glifo di testa, cioè ciò che fa partire tutti i nomi dalla
           // STESSA x. Due pixel, ma sono due pixel per ogni riga di questo tipo
           // e si leggono come una colonna storta.
-          className={`tap-expand ${ROW_GLYPH_SLOT} h-5 rounded text-app-text-tertiary transition-colors hover:bg-black/10 dark:hover:bg-white/10`}
+          className={`tap-expand ${ROW_CHEVRON_SLOT} h-5 rounded text-app-text-tertiary transition-colors hover:bg-black/10 dark:hover:bg-white/10`}
         >
           <FoldArrow open={expanded} />
         </button>
