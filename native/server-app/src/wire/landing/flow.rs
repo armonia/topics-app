@@ -39,6 +39,9 @@ use topics_server_review::ports::ci;
 use topics_server_review::checks::api::is_held_by_bounce_cap;
 use topics_server_review::api::evidence as evidence_api;
 use topics_server_shared::server::quiet_mode::is_quiet_mode;
+use topics_server_system_around::integrations::release_deploy::MainRelease;
+
+use super::release::request_release;
 use topics_server_shared::shared::workflow;
 use topics_server_tasks::ports::QueryPorts;
 use topics_server_tasks::pure::{board_base, board_contract, board_questions, comment_author, task_labels::who_closes};
@@ -492,8 +495,14 @@ impl FlowHost for Host {
     fn release_after_land(&self, _repo: &str, _commit: &str) {
         said("server-system-around release to production after a land");
     }
-    fn release_main(&self, _repo: &str, _commit: Option<&str>) -> Result<Release, String> {
-        Err(not_wired("server-system-around::requestMainRelease"))
+    fn release_main(&self, repo: &str, commit: Option<&str>) -> Result<Release, String> {
+        let env = topics_server_shared::api::process_env();
+        // A copy on trial never deploys the production of whoever it was copied from.
+        if is_quiet_mode(&env) {
+            return Ok(Release::Off);
+        }
+        let asked = self.find::<MainRelease>().ok_or_else(|| not_wired("server-system-around::MainRelease"))?;
+        Ok(request_release(&asked, env.into_iter().collect(), &self.app()?.ctx.home, repo, commit))
     }
     fn push_main_after_land(&self, repo: &str) -> Option<Option<String>> {
         let failed = |why: String| Some(Some(why));

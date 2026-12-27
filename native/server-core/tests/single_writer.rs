@@ -39,7 +39,6 @@ const WRITERS: &[(&str, &str, &str)] = &[
     ("topics", "server-chat/src/checks/permission_policy.rs", "the permission level, as the chat routes set it"),
     ("topics", "server-tasks/src/service/write.rs", "a card moved to another board takes its chats, inside `write_keeping_policies`"),
     ("topics", "server-app/src/wire/dispatcher/host_ports/chats.rs", "the routing of a card's chat, only while unset"),
-    ("topics", "server-app/src/wire/metering/schedule/chat.rs", "the permission of an unsigned job's chat, held to the one it was judged with, in the transaction of the run"),
     ("topics", "server-app/src/wire/chat_api/topics/ports.rs", "order and deletion from the list"),
     ("topics", "server-app/src/wire/chat_api/sessions/ports.rs", "a chat made for a session"),
     ("topics", "server-chat/src/resume/side_question.rs", "a side question's chat thrown away"),

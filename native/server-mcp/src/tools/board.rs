@@ -212,8 +212,10 @@ impl Bridge {
             return lines.join("\n");
         }
         lines.push("comments:".into());
+        let tags = self.ports.feedback_tags(comments);
         for c in comments {
-            lines.push(format!("  {}: {}", self.ports.comment_author_label(js::field(c, "author")), js::or(c, "content", "")));
+            let tag = tags.iter().find(|(id, _)| Some(id.as_str()) == js::string(c, "id")).map_or_else(String::new, |(_, tag)| format!("[{tag}] "));
+            lines.push(format!("  {tag}{}: {}", self.ports.comment_author_label(js::field(c, "author")), js::or(c, "content", "")));
         }
         lines.join("\n")
     }
