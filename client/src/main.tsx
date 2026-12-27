@@ -14,6 +14,7 @@ import { installPaneAttachTraceSink } from './lib/paneAttachTrace';
 import { startEventTiming } from './lib/eventTiming';
 import { startInteractionReport } from './lib/eventTimingReport';
 import { installStorageLedger } from './lib/storageLedger';
+import { loadToolWords } from './lib/toolWords';
 import { getTabId } from './state/pane/middleware/syncCrossTab';
 import { isInternalDrag } from './lib/dndTypes';
 import { installPaneDragFlag } from './lib/paneDragFlag';
@@ -174,7 +175,7 @@ function bootApp(container: HTMLElement): void {
   const guestScreenWarm = cachedSession.status === 'paired' && cachedSession.role === 'guest'
     ? warmGuestView()
     : Promise.resolve();
-  void awaitWithCap(Promise.all([paneChunksWarm(), guestScreenWarm]), FIRST_FRAME_WARM_CAP_MS).then(async (outcome) => {
+  void awaitWithCap(Promise.all([paneChunksWarm(), guestScreenWarm, loadToolWords()]), FIRST_FRAME_WARM_CAP_MS).then(async (outcome) => {
     // The gate's own cost, written down where a probe can read it back — it used
     // to be thrown away, and from the outside a change to the warm set was
     // indistinguishable from noise in the rest of the boot. See `firstFrameGate`.

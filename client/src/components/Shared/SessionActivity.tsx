@@ -17,6 +17,7 @@
 import { useEffect, useState } from 'react';
 import { BellRing } from 'lucide-react';
 import { useT } from '../../hooks/useT';
+import { sayCall } from '../../lib/doing';
 import { useSessionActivity, useSubjectLastActivity, useProjectWorkStart, useTopicWaitingOn, type SessionActivitySignal } from '../../state/signals';
 import { useTopicAction } from '../../state/agentActionHooks';
 import { loaderActivityForAction } from '../Layout/loaderState';
@@ -34,32 +35,6 @@ import { timeToneClass, timeVoice } from './timeTone';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import { ON_FILL_TEXT, ON_FILL_TEXT_SOFT, TIER_DONE_BG, TIER_INPUT_BG } from '../../lib/selectionStyles';
 import { startVisibleInterval } from '../../state/documentVisibility';
-
-/** Map a Claude Code tool name to a short human verb. Unknown tools fall back to
- *  the raw name (MCP tools like `mcp__foo__bar` are trimmed to their last leg). */
-function toolVerb(tool: string): string {
-  switch (tool) {
-    case 'Bash': return 'Esegue un comando';
-    case 'Edit':
-    case 'MultiEdit':
-    case 'Write':
-    case 'NotebookEdit': return 'Scrive codice';
-    case 'Read': return 'Legge un file';
-    case 'Grep':
-    case 'Glob': return 'Cerca nel codice';
-    case 'WebFetch':
-    case 'WebSearch': return 'Naviga il web';
-    case 'Task': return 'Coordina un agente';
-    case 'TodoWrite': return 'Aggiorna il piano';
-    default: {
-      if (tool.startsWith('mcp__')) {
-        const leg = tool.split('__').pop();
-        return leg ? `Usa ${leg}` : 'Usa uno strumento';
-      }
-      return tool;
-    }
-  }
-}
 
 interface SessionActivityProps {
   /** topicId (chat) or terminalSessionId (terminal) — the subject key. */
@@ -149,7 +124,7 @@ function SessionActivityText({ subjectId, onFill, className = '', timeElsewhere 
   let lead: string;
   let trail = '';
   if (activity.working) {
-    const verb = activity.tool ? toolVerb(activity.tool) : 'Sta lavorando';
+    const verb = activity.tool ? sayCall(tr, activity.tool, undefined) : 'Sta lavorando';
     lead = elapsed ? `${verb} da ` : verb;
   } else if (activity.tier === 'input') {
     // `other` is the kind of a question (AskUserQuestion, the Topics question

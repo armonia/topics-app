@@ -31,6 +31,7 @@ import BROWSER_TAB_EN from './i18n-browser-tab-en';
 const EN = {
   ...SPEND_EN,
   ...CHAT_EN,
+  'doing.any': 'At work', // until the words of `toolWords.ts` land
   ...CHAT_MOVE_EN,
   ...DIALOGS_EN,
   ...FIND_EN,
@@ -558,7 +559,6 @@ const EN = {
   'turn.waitingYou': 'The assistant is waiting for your answer',
   'turn.slow': 'The stream is slow, the provider is still connected',
   'turn.retrying': 'The provider failed temporarily, trying again ({n}/{max})',
-  'turn.running': 'Running:',
   'turn.working': 'The assistant is working',
   'turn.call': 'call',
   'turn.calls': 'calls',
@@ -1482,7 +1482,6 @@ const EN = {
   'chat.taskWork.action': '{n} action',
   'chat.taskWork.actions': '{n} actions',
   'chat.taskWork.reasoning': 'Reasoning',
-  'chat.shellHover.piped': " (the output goes on to the next command)",
   'chat.turnOutcome.ok': "Succeeded",
   'chat.shellHover.cwd': "Folder",
   'chat.shellHover.exit': "Exit code",
@@ -1647,6 +1646,8 @@ const EN = {
   'profile.followers.emptyFollowing': 'You do not follow anybody yet.',
   'profile.followers.private': 'This person does not publish their followers.',
   'profile.notFound': 'This profile is not available.',
+  'profile.failed': 'Could not read your profile.',
+  'profile.failedWhy': 'Reason: {why}',
   'profile.back': 'Back to your profile',
   'profile.people': 'People',
   'privacy.showProfile.label': 'Profile visible',
@@ -2659,6 +2660,14 @@ const EN = {
   // ── The three words every surface used to rewrite on its own.
   'common.close': 'Close',
   'common.retry': 'Retry',
+  'read.failed': 'Could not read this.',
+  'read.failedWhy': 'There may be something not shown here.',
+  'read.partial': 'Part of the data did not arrive.',
+  'freshness.reading': 'Reading',
+  'freshness.now': 'updated now',
+  'freshness.ago': 'updated {label} ago',
+  'freshness.stale': 'stopped · {text}',
+  'freshness.never': 'never read',
   'common.loading': 'Loading…',
   // ── Editor: the tabs and the file that did not load.
   'editor.tab.close': 'Close {name}',

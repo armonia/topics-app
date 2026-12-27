@@ -2,6 +2,7 @@ import type { MouseEvent } from 'react';
 import { X } from 'lucide-react';
 import type { LiveAgentRow } from '../../../../shared/live-work';
 import { useT } from '../../hooks/useT';
+import { sayToolLine } from '../../lib/doing';
 import { childWork } from '../../lib/meterReading';
 import { weightContext } from '../../lib/meterText';
 import { STATUS_ICON, STATUS_INK } from '../../lib/statusVisual';
@@ -46,7 +47,7 @@ export function SubAgentRow({ row }: { row: LiveAgentRow }) {
   const preview = state === 'ended' ? row.preview || tr('livework.finished')
     : state === 'awaiting' && agents > 0 ? tr(agents === 1 ? 'topic.waitLine.agentsOne' : 'topic.waitLine.agentsMany', { n: agents })
     : state === 'awaiting' ? tr('livework.awaiting')
-    : row.preview;
+    : sayToolLine(tr, row.preview);
   return (
     <div data-testid="subagent-row" data-subagent-id={id} data-state={state} data-loader-state={glyph === 'ended' ? undefined : glyph} data-agents={agents || undefined} data-runtime={row.runtime} className="flex min-w-0 items-center">
       <RowButton onClick={open} title={title} aria-label={title} className={LIVE_ROW}>

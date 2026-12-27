@@ -26,6 +26,7 @@
 // Type-only: erased at build time, so this module still has no runtime
 // dependency (and no zod on the client through the back door).
 import type { STOP_CAUSES } from './ws-outbound';
+import type { ShellReading } from './shell-reading';
 import type { PersonAskClass } from './ask-class';
 import type { MovedOutputMark } from './lean-tool-call';
 import type { ViewSpec } from './views';
@@ -942,6 +943,8 @@ export interface ToolCall {
    * fetch, when the row opens.
    */
   argsBytes?: number;
+  /** What a command cut for the history wire does, read from the whole of it (`shared/shell-reading.ts`). */
+  reading?: ShellReading;
   /**
    * The texts of this call that travel as their beginning (`message`, `result`,
    * `prompt`), on a call that writes to another session: its row draws them, and

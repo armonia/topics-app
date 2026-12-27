@@ -182,7 +182,7 @@ test.describe("Chat rows: one grid, no row without words", () => {
     // A sub-agent and a background job do not look alike.
     const [sub, cmd, bash] = m.kinds;
     expect.soft([sub.kind, cmd.kind, bash.kind]).toEqual(["subagent", "background", "background"]);
-    expect.soft([sub.label, cmd.label, bash.label]).toEqual(["Sotto-agente", "In background", "In background"]);
+    expect.soft([sub.label, cmd.label, bash.label]).toEqual(["Sotto-agente", "In background: avvia il server", "In background: server di prova"]);
     expect.soft(sub.icon, "another icon").not.toBe(cmd.icon);
 
   });

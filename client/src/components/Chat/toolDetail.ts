@@ -15,6 +15,8 @@ import { workKindOf } from './workKind';
 import { parseToolCallDetail } from '../../../../shared/tool-call-detail';
 import { deriveToolDetail, goalStepsAsTodo, isGoalStepsTool, isSetGoalTool, pageHost } from '../../../../shared/tool-detail';
 import { phraseFor } from '../../state/toolPhraseFallback';
+import { bareToolName } from '../../../../shared/tool-name';
+import { sayDoing, type Tr } from '../../lib/doing';
 import { taskTitleIn } from '../../../../shared/task-tool';
 
 export function resolveToolDetail(tc: ToolCall): ToolCallDetail {
@@ -137,7 +139,7 @@ export function subAgentBodyDescription(
  * for something else (a Bash description in place of its command, a sub-agent
  * description cut to one line).
  */
-export function buildToolDisplayLabel(detail: ToolCallDetail, rawName?: string): { name: string; summary?: string; tooltip?: string; secondary?: string } {
+export function buildToolDisplayLabel(detail: ToolCallDetail, rawName?: string): { name: string; summary?: string; tooltip?: string } {
   const label = labelOf(detail, rawName);
   // A process that keeps running and wakes the chat when it ends has one name,
   // whichever tool started it (`Bash` in the background, `run_command`, `run_script`).
@@ -147,13 +149,11 @@ export function buildToolDisplayLabel(detail: ToolCallDetail, rawName?: string):
 export const SUB_AGENT_LABEL = 'Sub-agent';
 export const BACKGROUND_LABEL = 'Background';
 
-function labelOf(detail: ToolCallDetail, rawName?: string): { name: string; summary?: string; tooltip?: string; secondary?: string } {
+function labelOf(detail: ToolCallDetail, rawName?: string): { name: string; summary?: string; tooltip?: string } {
   switch (detail.type) {
     case 'shell': {
       const name = 'Shell';
-      // The command leads (CHAT-USAB-02); the model's own "Run unit tests" is
-      // the secondary text beside it.
-      return { name, summary: stripLeadingCd(detail.command), secondary: detail.description || undefined };
+      return { name, summary: stripLeadingCd(detail.command) };
     }
     case 'read':
       return { name: 'Read', summary: stripCwd(detail.filePath) };
@@ -200,7 +200,7 @@ function labelOf(detail: ToolCallDetail, rawName?: string): { name: string; summ
       }
       // "topics · task_get" told a reader nothing; the sentence does
       // (`shared/tool-phrase.ts`), and the full name stays on hover.
-      return { name: phraseFor(rawName ?? detail.tool, detail.tool, detail.args).text, tooltip: `${detail.server} · ${detail.tool}` };
+      return { name: bareToolName(detail.tool).replace(/_/g, ' '), tooltip: `${detail.server} · ${detail.tool}` };
     case 'monitor':
       return { name: 'Monitor', summary: detail.description || detail.command || detail.wsUrl };
     case 'wait':
@@ -243,7 +243,7 @@ function labelOf(detail: ToolCallDetail, rawName?: string): { name: string; summ
       // A bare "Tool" row is unreadable — the sentence from its own name
       // stands on its own; the provider's raw name stays on hover.
       if (!rawName) return { name: 'Tool', summary: summarizeArgs(detail.raw.args) };
-      return { name: phraseFor(rawName, rawName, detail.raw.args).text, tooltip: rawName };
+      return { name: bareToolName(rawName).replace(/_/g, ' '), tooltip: rawName };
     }
   }
 }
@@ -293,4 +293,38 @@ export function elideMiddle(p: string, max: number = PATH_MAX): string {
   const tail = parts.slice(-2).join('/');
   const short = `${head}/…/${tail}`;
   return short.length < p.length ? short : p;
+}
+
+/**
+ * What a row's call does, as the sentence every surface uses (`lib/doing.ts`),
+ * and what is left to say beside it. `null` for the rows whose own name and
+ * subject already are the sentence: a sub-agent, a plan, a question, a view, a skill.
+ */
+export function rowSentence(tr: Tr, tc: ToolCall, detail: ToolCallDetail, cardTitle?: string): { text: string; beside?: string } | null {
+  switch (detail.type) {
+    case 'shell':
+      return {
+        // A command the history cut to its head was read whole before the cut.
+        text: sayDoing(tr, { ...phraseFor(tc.name, { ...tc.args, command: detail.command, description: detail.description, run_in_background: detail.background }), ...tc.reading }),
+        beside: stripLeadingCd(detail.command),
+      };
+    case 'read': case 'edit': case 'write': {
+      const folder = stripCwd(detail.filePath).split('/').slice(0, -1).join('/');
+      return { text: sayDoing(tr, phraseFor(tc.name, { file_path: detail.filePath })), ...(folder ? { beside: folder } : {}) };
+    }
+    case 'search':
+      return { text: sayDoing(tr, phraseFor(tc.name, { ...tc.args, pattern: detail.query, query: detail.query })) };
+    case 'fetch':
+      return { text: sayDoing(tr, phraseFor(tc.name, { url: detail.url })), beside: detail.url };
+    case 'task_card':
+      return { text: sayDoing(tr, phraseFor(tc.name, { ...detail.args, task_id: detail.taskId }), (ref) => (ref === detail.taskId ? cardTitle : undefined)) };
+    case 'mcp':
+      return isSetGoalTool(detail.tool) ? null : { text: sayDoing(tr, phraseFor(tc.name, { ...detail.args, ...tc.args })) };
+    case 'wait': case 'bash_output': case 'kill_shell': case 'notebook_edit': case 'agent_message': case 'agent_control':
+      return { text: sayDoing(tr, phraseFor(tc.name, tc.args)) };
+    case 'unknown':
+      return tc.name ? { text: sayDoing(tr, phraseFor(tc.name, detail.raw.args ?? tc.args)) } : null;
+    default:
+      return null;
+  }
 }

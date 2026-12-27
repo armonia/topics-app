@@ -29,6 +29,7 @@ import BROWSER_TAB_IT from './i18n-browser-tab-it';
 const IT: Dict = {
   ...SPEND_IT,
   ...CHAT_IT,
+  'doing.any': 'Al lavoro', // until the words of `toolWords.ts` land
   ...CHAT_MOVE_IT,
   ...DIALOGS_IT,
   ...FIND_IT, ...SESSION_DEFAULTS_IT,
@@ -494,7 +495,6 @@ const IT: Dict = {
   'turn.waitingYou': "L'assistente aspetta la tua risposta",
   'turn.slow': 'Lo stream è lento, il provider è ancora connesso',
   'turn.retrying': 'Il provider ha risposto con un errore temporaneo, riprovo ({n}/{max})',
-  'turn.running': 'Esegue:',
   'turn.working': "L'assistente sta elaborando",
   'turn.call': 'chiamata',
   'turn.calls': 'chiamate',
@@ -1294,7 +1294,6 @@ const IT: Dict = {
   'chat.taskWork.action': '{n} azione',
   'chat.taskWork.actions': '{n} azioni',
   'chat.taskWork.reasoning': 'Ragionamento',
-  'chat.shellHover.piped': " (l'output passa al comando dopo)",
   'chat.turnOutcome.ok': "Riuscito",
   'chat.shellHover.cwd': "Cartella",
   'chat.shellHover.exit': "Codice d'uscita",
@@ -2380,6 +2379,14 @@ const IT: Dict = {
   // ── Le tre parole che ogni superficie riscriveva per conto suo.
   'common.close': 'Chiudi',
   'common.retry': 'Riprova',
+  'read.failed': 'Non sono riuscito a leggere questi dati.',
+  'read.failedWhy': 'Può esserci qualcosa che qui non si vede.',
+  'read.partial': 'Una parte dei dati non è arrivata.',
+  'freshness.reading': 'Lettura in corso',
+  'freshness.now': 'aggiornato ora',
+  'freshness.ago': 'aggiornato {label} fa',
+  'freshness.stale': 'fermo · {text}',
+  'freshness.never': 'mai letto',
   'common.loading': 'Carico…',
   // ── Editor: le schede e il file che non si è caricato.
   'editor.tab.close': 'Chiudi {name}',

@@ -3,6 +3,7 @@ import { useLayoutEffect, useState, type RefObject } from 'react';
 import type { ChatMessage, WSMessage } from '../../types';
 import { isAwaitingHuman } from '../../../../shared/types';
 import { TurnActivityIndicator } from '../MessageParts';
+import { useT } from '../../hooks/useT';
 import { runningToolLabel } from './runningToolLabel';
 import { liveAssistantRow } from './liveTurnRow';
 
@@ -70,6 +71,7 @@ export function LiveTurnDock({
   provider?: string | null;
   onMessage?: (handler: (msg: WSMessage) => void) => () => void;
 }) {
+  const tr = useT();
   // Read before the first paint (layout effect): a live row in view never sees the dock flash.
   const [rowShown, setRowShown] = useState(false);
   useLayoutEffect(() => {
@@ -123,7 +125,7 @@ export function LiveTurnDock({
           cacheCreationTokens={live?.cacheCreationTokens}
           cacheCreation1hTokens={live?.cacheCreation1hTokens}
           model={live?.model}
-          runningTool={live ? runningToolLabel(live) : null}
+          runningTool={live ? runningToolLabel(live, tr) : null}
         />
       </div>
       </div>

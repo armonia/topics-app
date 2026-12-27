@@ -14,8 +14,6 @@ const FEATURES_EN: Dict = {
   'feat.verdict.systems': '{n} systems compared',
   'feat.verdict.ours': 'Jarvis covers {pct}%, place {rank}',
   'feat.verdict.updated': 'map of {date}',
-  'feat.live': 'read at {time}',
-  'feat.reading': 'reading the map',
   'feat.hubDown': 'Hub not reachable · data from {time}',
   'feat.hubDownNever': 'Hub not reachable: the map cannot be read',
   'feat.retry': 'Retry',

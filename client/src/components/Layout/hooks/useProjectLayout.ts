@@ -23,7 +23,7 @@
  * `applyChatReconciliation` and `reopenChatPane` are exposed for
  * `useProjectChatSync` to consume in Commit 4. They are unused this commit.
  */
-import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import type { TerminalAgentType } from '../../../../../shared/terminal-session-types';
 import type {
   Pane,
@@ -1438,7 +1438,7 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
   // draw of App (the callback that clears the request is new each time): a draw
   // between the answer and the clearing opened a second tab for one ⌘T.
   const servedRequestRef = useRef<object | null>(null);
-  useEffect(() => {
+  const servePendingPane = useCallback(() => {
     if (pendingPane) {
       if (pendingPaneRequest && servedRequestRef.current === pendingPaneRequest) return;
       servedRequestRef.current = pendingPaneRequest ?? null;
@@ -1507,6 +1507,18 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
     handleAddPaneWhenEmpty,
     onPendingPaneConsumed,
   ]);
+  // A new tab in a window already here is made in the layout phase: a passive
+  // effect runs in a later task, and the letter typed right after ⌘T fell into
+  // the tab being left. A window that is mounting keeps its order: the effects
+  // above settle its groups first.
+  const settledRef = useRef(false);
+  useLayoutEffect(() => {
+    if (settledRef.current && pendingPane === 'browser' && pendingPaneRequest) servePendingPane();
+  }, [pendingPane, pendingPaneRequest, servePendingPane]);
+  useEffect(() => {
+    settledRef.current = true;
+    servePendingPane();
+  }, [servePendingPane]);
 
   // --- File-event handlers (refs-only — stable) ---
 
