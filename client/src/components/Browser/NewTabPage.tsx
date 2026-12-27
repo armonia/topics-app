@@ -25,6 +25,7 @@ import { NewTabKeys, NewTabOption, NewTabSpace, type NewTabRow } from './NewTabR
 import { NewTabFrame } from './NewTabFrame';
 import { NewTabProject } from './NewTabProject';
 import { NewTabWho } from './NewTabWho';
+import { useWhoAnswers } from '../../hooks/useWhoAnswers';
 import { picksOf, type WhoAnswers } from '../../lib/composerMemory';
 import { openPopoverCount } from '../../lib/popoverRegistry';
 import { AddMenuIcon } from '../Shared/AddMenuIcon';
@@ -168,6 +169,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
   const agentBox = useRef<HTMLDivElement>(null);
   /** Who answers the chat born from here, and how hard: for that chat alone, never the usual one. */
   const [who, setWho] = useState<WhoAnswers>({});
+  const answers = useWhoAnswers(who, projectPath);
   const openWho = useRef<(() => void) | null>(null);
   const openPicker = useRef<(() => void) | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -657,7 +659,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
     <NewTabOption
       key={row.key} id={optionId(row.key)} row={row} active={row.key === activeKey} tall={isMobile} optionRef={row.key === 'create:agent' ? agentBox : undefined}
       forgetLabel={tr('newTab.forget', { host: siteKeyOf(row.value) })} onHover={() => pick(row.key)}
-      who={canConvert && row.key === whoOn && <NewTabWho value={who} onChange={setWho} projectPath={projectPath} openRef={openWho} fieldRef={inputRef} />}
+      who={canConvert && row.key === whoOn && <NewTabWho value={who} answers={answers} onChange={setWho} openRef={openWho} fieldRef={inputRef} />}
     />
   );
   const heading = 'flex h-7 items-end px-2 pb-1 text-mini font-semibold text-app-text-muted';
