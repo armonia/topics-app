@@ -19,10 +19,10 @@ const DAY_MS: i64 = 86_400_000;
 /// `<channel>:<account>:<chat> <sender>`: what `log.detail` starts with.
 static DETAIL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^([^:]+):([^:]+):(\S+)\s+(\S+)").expect("a pattern of this file"));
 
-type Row = Map<String, Value>;
+pub(crate) type Row = Map<String, Value>;
 
 /// The rows of a query, each column under its name, typed as `bun:sqlite` types it.
-fn rows(db: &Connection, sql: &str, params: &[&dyn ToSql]) -> rusqlite::Result<Vec<Row>> {
+pub(crate) fn rows(db: &Connection, sql: &str, params: &[&dyn ToSql]) -> rusqlite::Result<Vec<Row>> {
     let mut statement = db.prepare(sql)?;
     let names: Vec<String> = statement.column_names().map(str::to_string).collect();
     let mut found = statement.query(params)?;
@@ -44,19 +44,19 @@ fn rows(db: &Connection, sql: &str, params: &[&dyn ToSql]) -> rusqlite::Result<V
     Ok(out)
 }
 
-fn get<'a>(row: &'a Row, key: &str) -> &'a Value {
+pub(crate) fn get<'a>(row: &'a Row, key: &str) -> &'a Value {
     row.get(key).unwrap_or(&Value::Null)
 }
 
-fn text(row: &Row, key: &str) -> String {
+pub(crate) fn text(row: &Row, key: &str) -> String {
     js::string(Some(get(row, key)))
 }
 
-fn truthy(row: &Row, key: &str) -> bool {
+pub(crate) fn truthy(row: &Row, key: &str) -> bool {
     js::truthy(Some(get(row, key)))
 }
 
-fn columns(db: &Connection, table: &str) -> rusqlite::Result<HashSet<String>> {
+pub(crate) fn columns(db: &Connection, table: &str) -> rusqlite::Result<HashSet<String>> {
     Ok(rows(db, &format!("PRAGMA table_info({table})"), &[])?.iter().map(|r| text(r, "name")).collect())
 }
 
@@ -271,7 +271,8 @@ fn turn_rows(db: &Connection, days: i64, now_ms: i64) -> Option<Vec<Value>> {
         return Some(Vec::new());
     }
     let [channel, status, created, chat] = ["channel", "status", "created", "chat"].map(|n| field(&columns, n));
-    let sql = format!("SELECT coalesce(json_extract(meta, '$.agent'), 'main') AS agent, coalesce({channel}, '-') AS channel, {chat} AS chat, json_extract(meta, '$.chat_title') AS title, {status} AS status, json_extract(meta, '$.error') AS error, {created} AS created FROM turns WHERE {created} >= ? ORDER BY {created} DESC LIMIT 200");
+    let words = if columns.contains("text") { "substr(text, 1, 160)" } else { "NULL" };
+    let sql = format!("SELECT coalesce(json_extract(meta, '$.agent'), 'main') AS agent, coalesce({channel}, '-') AS channel, {chat} AS chat, json_extract(meta, '$.chat_title') AS title, {status} AS status, json_extract(meta, '$.error') AS error, {created} AS created, {words} AS text, json_extract(meta, '$.sender_name') AS sender FROM turns WHERE {created} >= ? ORDER BY {created} DESC LIMIT 200");
     let since = now_ms - days * DAY_MS;
     let found = rows(db, &sql, &[&since]).ok()?;
     let string_or_null = |r: &Row, key: &str, keep: bool| if keep { Value::from(text(r, key)) } else { Value::Null };
@@ -285,6 +286,8 @@ fn turn_rows(db: &Connection, days: i64, now_ms: i64) -> Option<Vec<Value>> {
             "state": state(get(r, "status")),
             "created": js::value(js::to_number(Some(get(r, "created")))),
             "error": error,
+            "text": string_or_null(r, "text", truthy(r, "text")),
+            "sender": string_or_null(r, "sender", truthy(r, "sender")),
         })
     }).collect())
 }

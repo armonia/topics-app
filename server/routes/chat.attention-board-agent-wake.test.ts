@@ -152,18 +152,19 @@ async function dispatchedThenWakesItself(r: Rig, sid: string): Promise<void> {
 }
 
 describe("a board agent's topic stays idle through the turns the dispatcher did not send", () => {
-  test("its CLI's woken turn: the archived topic of a running card stays idle, and the next push counts 1", async () => {
+  test("its CLI's woken turn: the archived topic of a running card stays idle, and the next push counts nothing", async () => {
     const r = await rig("agent", { archived: true, ownedByRunningCard: true });
     await dispatchedThenWakesItself(r, "sess-agent");
     const s = getAttention(r.subject);
     expect({ state: s.state, lit: s.lit }).toEqual({ state: "idle", lit: false });
     expect(litSubjectCount()).toBe(0);
     expect(r.pushes).toHaveLength(0);
-    // An open chat finishes now: its push carries the server's count.
+    // An open chat finishes now: it is the one lit subject, and its push carries the count of what waits for the person (NOTIF-ONE-02).
     r.saveTopic({ id: "t-open", name: "open chat", sessionKey: "topic:open" });
     turnStarted(topicSubject("t-open"));
     turnEnded(topicSubject("t-open"), { turnId: "m-open", outcome: "done" });
-    expect(r.pushes.map((p) => p.badge)).toEqual([1]);
+    expect(litSubjectCount()).toBe(1);
+    expect(r.pushes.map((p) => p.badge)).toEqual([0]);
   });
 
   test("rule 2 alone: an OPEN topic owned by a running card stays idle on its woken turn", async () => {
