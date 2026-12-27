@@ -712,3 +712,77 @@ function coerceExtractFields(a: Record<string, unknown>): Record<string, unknown
   }
   return {};
 }
+
+/**
+ * The ops that follow a popup. A sized `window.open` is a window of its own
+ * (`page-popup-N`), so while one is open the reads and actions go to it, as
+ * they would to the window in front. Navigation, verify and the login-state ops
+ * stay on the pane.
+ */
+const POPUP_OPS = new Set([
+  'browser_observe',
+  'browser_act',
+  'browser_extract',
+  'browser_get_text',
+  'browser_eval',
+  'browser_screenshot',
+  'browser_status',
+  'browser_console',
+  'browser_network',
+  'browser_upload',
+]);
+
+const ON_POPUP_NOTE =
+  'This is the popup window the page opened, not the pane. browser_* reads and actions go to it until it closes; close it with browser_eval {"expression":"window.close()"}.';
+const POPUP_OPENED_NOTE =
+  'The page opened a popup window. browser_* reads and actions now go to it until it closes: call browser_observe.';
+
+/** A script that only asks to close the window it runs in. */
+const CLOSE_SCRIPT = /^\s*(window\.)?close\(\)\s*;?\s*$/;
+
+/** The popup in front of the pane, or null. A shell without the command has none. */
+async function activePopup(id: string, invoke: Invoke): Promise<string | null> {
+  try {
+    const label = await invoke<unknown>('browser_active_popup', { id });
+    return typeof label === 'string' && label ? label : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Add `popup` to an object result; lists and strings are left as they are. */
+function withPopupNote(outcome: NativeOpOutcome, note: string): NativeOpOutcome {
+  const r = outcome.result;
+  if (!r || typeof r !== 'object' || Array.isArray(r)) return outcome;
+  return { ...outcome, result: { ...r, popup: note } };
+}
+
+/** `executeNativeBrowserOp` on whatever is in front: the pane, or its popup. */
+export async function executeOnFrontWindow(
+  id: string,
+  tool: string,
+  args: unknown,
+  invoke: Invoke,
+  trustedPaneUrl?: string,
+): Promise<NativeOpOutcome> {
+  if (!POPUP_OPS.has(tool)) return executeNativeBrowserOp(id, tool, args, invoke, trustedPaneUrl);
+  const popup = await activePopup(id, invoke);
+  // The shell closes the window: run in the page, `close()` can leave behind an
+  // empty one that no later op can read.
+  const expression = (args as { expression?: unknown } | null)?.expression;
+  if (popup && tool === 'browser_eval' && typeof expression === 'string' && CLOSE_SCRIPT.test(expression)) {
+    try {
+      await invoke('browser_close_popup', { label: popup });
+    } catch (e) {
+      return { error: `could not close the popup: ${e instanceof Error ? e.message : String(e)}` };
+    }
+    return { result: { ok: true, popup: 'Popup closed. browser_* work on the pane again.' } };
+  }
+  const outcome = await executeNativeBrowserOp(popup ?? id, tool, args, invoke, trustedPaneUrl);
+  if (popup) return withPopupNote(outcome, ON_POPUP_NOTE);
+  // A click or a script may be what opened one: say so in the same answer.
+  if ((tool === 'browser_act' || tool === 'browser_eval') && (await activePopup(id, invoke))) {
+    return withPopupNote(outcome, POPUP_OPENED_NOTE);
+  }
+  return outcome;
+}
