@@ -19,7 +19,6 @@ import { useT } from '../../hooks/useT';
 import {
   Bot,
   Check,
-  ChevronRight,
   Circle,
   CircleCheck,
   CircleDot,
@@ -37,6 +36,7 @@ import { CHAT_STRIP_NEUTRAL } from '../../lib/chatStripStyles';
 import { POPOVER_ITEM } from '../../lib/popoverStyles';
 import { DockedStripPanel } from './DockedStripPanel';
 import { useDisclosureToggle } from './transcriptDisclosure';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 interface Props {
   goal: TopicGoal;
@@ -260,10 +260,7 @@ export function GoalBar({ goal, fallback, onClose, onEdit, onStopLoop, onPromote
           data-testid="goal-bar-toggle"
         >
           {/* On a phone the bar always opens: its commands live in there. */}
-          <ChevronRight
-            size={13}
-            className={`flex-shrink-0 text-app-text-muted transition-transform ${expanded ? '-rotate-90' : ''} ${rows.length > 0 || truncated ? '' : 'md:hidden'}`}
-          />
+          <FoldArrow up open={expanded} className={`text-app-text-muted ${rows.length > 0 || truncated ? '' : 'md:hidden'}`} />
           <Target size={13} className="flex-shrink-0 text-app-text-secondary" />
           <span
             ref={textRef}

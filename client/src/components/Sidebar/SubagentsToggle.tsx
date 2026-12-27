@@ -2,8 +2,8 @@ import { Bot } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { ON_FILL_TEXT, ROW_CHEVRON_SLOT } from '@/lib/selectionStyles';
 import { STATUS_INK } from '../../lib/statusVisual';
-import { FoldChevron } from './FoldChevron';
 import { RowCountChip } from './RowCountChip';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 /** What the chevron of a row that launched sub-agents says and does. */
 export interface SubagentsToggleState {
@@ -49,7 +49,7 @@ export function SubagentsToggle({ state, onFill = false }: { state: SubagentsTog
         // On a row filled with the wait tint the status ink is the tint itself: the row's own ink reads.
         onFill ? ON_FILL_TEXT : state.needsYou ? STATUS_INK.wait : state.agents > 0 && STATUS_INK.working)}
     >
-      <FoldChevron open={state.open} />
+      <FoldArrow open={state.open} />
     </button>
   );
 }

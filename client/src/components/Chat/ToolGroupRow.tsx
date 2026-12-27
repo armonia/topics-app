@@ -1,4 +1,5 @@
 import { memo, useContext, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { FoldIcon } from '../../ui/primitives/FoldArrow';
 import { FlatToolRowsContext, TurnHeaderContext } from './turnHeaderContext';
 import { useUsageText } from '../../state/quotaRate';
 import { useT, useLocale } from '../../hooks/useT';
@@ -121,7 +122,7 @@ function ToolGroupRow({ tools, sessionKey, messageId, onPlanDecision }: { tools:
         {...groupMenu.target}
         ref={summaryRef}
         onClick={toggle}
-        className="group/toolgroup w-full py-0.5 text-left text-app-text-secondary hover:text-app-text transition-colors cursor-pointer coarse:py-0"
+        className="group/fold w-full py-0.5 text-left text-app-text-secondary hover:text-app-text transition-colors cursor-pointer coarse:py-0"
         data-testid="tool-group-summary"
       >
         <span className="flex items-center gap-2">
@@ -139,7 +140,9 @@ function ToolGroupRow({ tools, sessionKey, messageId, onPlanDecision }: { tools:
               azioni», non «veloce». Il lampo in questa app ha un significato
               solo — velocità — ed è del Fast Mode, che sta nel composer sotto
               questa stessa colonna. */}
-          <Workflow size={13} className={`flex-shrink-0 ${live ? 'text-primary' : 'text-app-text-muted'}`} />
+          <FoldIcon open={expanded} testId="tool-group-chevron">
+            <Workflow size={13} className={live ? 'text-primary' : 'text-app-text-muted'} />
+          </FoldIcon>
           {/* Il titolo conta le azioni, e il suo colore dice l'esito della
               CORSA, non l'esistenza di un incidente: rosso solo se non se ne
               è salvata nemmeno una (`isWhollyFailed`). Con `errors > 0` una
@@ -153,16 +156,6 @@ function ToolGroupRow({ tools, sessionKey, messageId, onPlanDecision }: { tools:
             {live
               ? `${settledCount}/${summary.total} azioni`
               : `${summary.total} azioni`}
-          </span>
-          {/* 12px slot always reserved, AFTER the title like the Thinking row (no empty
-              column on the left); the chevron appears on hover and focus of the
-              group, and always on touch (`coarse:`). See ToolCallRow. */}
-          <span data-testid="tool-group-chevron" data-open={expanded ? 'true' : 'false'} className="w-3 flex-shrink-0 inline-flex justify-center">
-            {expanded ? (
-              <ChevronDown size={12} className="text-app-text-muted opacity-0 transition-opacity group-hover/toolgroup:opacity-100 group-focus-within/toolgroup:opacity-100 coarse:opacity-100" />
-            ) : (
-              <ChevronRight size={12} className="text-app-text-muted opacity-0 transition-opacity group-hover/toolgroup:opacity-100 group-focus-within/toolgroup:opacity-100 coarse:opacity-100" />
-            )}
           </span>
           </button>
           {/* L'esito si dice SOLO quando è cattivo, e si dice qui, accanto al

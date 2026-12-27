@@ -28,7 +28,7 @@
  * own checkout the sidebar already shows it (`lib/changesStripBranch`).
  */
 import { lazy, Suspense, useCallback, useMemo, useState } from 'react';
-import { ChevronRight, ExternalLink, FileDiff } from 'lucide-react';
+import { ExternalLink, FileDiff } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { useTopicChanges } from '../../hooks/useTopicChanges';
 import { useTopicChangeSet } from '../../hooks/useTopicChangeSet';
@@ -44,6 +44,7 @@ import { Button } from '../../ui/primitives/Button';
 import { DockedStripPanel } from './DockedStripPanel';
 import { useDisclosureToggle } from './transcriptDisclosure';
 import type { Topic, WSMessage } from '../../types';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 // The board's diff panel is fetched when a strip opens, not with the chat: every
 // chat mounts this strip, and few of them ever open it.
@@ -110,10 +111,7 @@ export function ChangedFilesStrip({ topic, onWSMessage }: ChangedFilesStripProps
         title={tr('chat.changes.chipTitle')}
         className={CHAT_STRIP_ROW}
       >
-        <ChevronRight
-          size={13}
-          className={`flex-shrink-0 text-app-text-muted transition-transform ${open ? '-rotate-90' : ''}`}
-        />
+        <FoldArrow open={open} className="text-app-text-muted" />
         <FileDiff size={13} className="flex-shrink-0 text-app-text-secondary" />
         <span
           data-testid="chat-changes-summary"

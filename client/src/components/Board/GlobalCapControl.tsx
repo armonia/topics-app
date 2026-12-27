@@ -50,7 +50,7 @@
 import '../../lib/i18n-board-words';
 import { useRef, useState, type ReactNode } from 'react';
 import { Segmented } from '../Shared/Segmented';
-import { ChevronRight, Monitor } from 'lucide-react';
+import { Monitor } from 'lucide-react';
 import { useActiveLocale, useT } from '../../hooks/useT';
 import {
   GLOBAL_CAP_MAX, GLOBAL_CAP_MIN, GLOBAL_CAP_OFF,
@@ -72,6 +72,7 @@ import {
   saveGlobalCap,
   useGlobalDispatchCap,
 } from '../../state/globalDispatchCap';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 /** The text tone of each band. The three pairs are the ones measured AA on both
  *  themes in `popoverStyles`; a colour picked here by eye would fail one of them. */
@@ -258,7 +259,7 @@ export function ChecksFloorField() {
   return (
     <details className="group space-y-1 pt-1.5" data-testid="checks-floor-control">
       <summary className="flex min-h-6 cursor-pointer list-none items-center gap-1 text-mini font-semibold uppercase tracking-wide text-app-text-muted hover:text-app-text-secondary coarse:min-h-11">
-        <ChevronRight size={10} className="transition-transform group-open:rotate-90" aria-hidden="true" />
+        <FoldArrow />
         {tr('board.checksFloor.fold')}
       </summary>
       <p className="text-mini font-semibold uppercase tracking-wide text-app-text-muted">
@@ -334,7 +335,7 @@ function HowItWorks({ children }: { children: ReactNode }) {
   return (
     <details className="group" data-testid="global-cap-details">
       <summary className="flex min-h-6 cursor-pointer list-none items-center gap-1 text-mini text-app-text-muted hover:text-app-text-secondary coarse:min-h-11">
-        <ChevronRight size={10} className="transition-transform group-open:rotate-90" aria-hidden="true" />
+        <FoldArrow />
         {tr('board.dispatch.howItWorks')}
       </summary>
       <div className="mt-1 space-y-1 text-mini leading-snug text-app-text-faint">{children}</div>
@@ -415,7 +416,7 @@ function CountBrake({ quiet }: { quiet: boolean }) {
       {quiet ? (
         <details className="group" data-testid="global-cap-mode-fold">
           <summary className="flex min-h-6 cursor-pointer list-none items-center gap-1 text-mini text-app-text-muted coarse:min-h-11">
-            <ChevronRight size={10} className="shrink-0 transition-transform group-open:rotate-90" aria-hidden="true" />
+            <FoldArrow />
             {tr(mode === 'auto' ? 'board.dispatch.parallelAuto' : mode === 'fixed' ? 'board.dispatch.fixed' : 'board.dispatch.noLimit')}
           </summary>
           <div className="pt-1">{modeSelector}</div>

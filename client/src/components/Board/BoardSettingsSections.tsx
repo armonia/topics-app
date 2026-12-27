@@ -13,13 +13,14 @@
  * asserts on painted output instead of on the presence of a string.
  */
 import '../../lib/i18n-board-words';
-import { Bot, ChevronRight, X } from 'lucide-react';
+import { Bot, X } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { ChecksFloorField, GlobalCapAdvanced, GlobalCapControl, type OverflowSwitch } from './GlobalCapControl';
 import { SpendCapControl } from './SpendCapControl';
 import { DispatchDefaultsControl } from './DispatchDefaultsControl';
 import { DispatchDetails, DispatchHolders, DispatchSummary } from './DispatchDashboard';
 import type { BoardTask } from '../../lib/board';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 /** The panel is not "Auto-dispatch": it holds effort, model, language, worktree,
  *  fan-out, night mode, auto-merge, MCP. Naming it after its first row made that
@@ -117,7 +118,7 @@ export function GlobalSettingsSection({ dispatchOn, onToggleDispatch, tasks, onO
       {tasks ? (
         <details className="group" data-testid="settings-advanced">
           <summary className="flex min-h-6 cursor-pointer list-none items-center gap-1 text-mini font-medium uppercase tracking-wide text-app-text-secondary coarse:min-h-11">
-            <ChevronRight size={10} className="shrink-0 transition-transform group-open:rotate-90" aria-hidden="true" />
+            <FoldArrow />
             {tr('board.dash.advanced')}
           </summary>
           <div className="space-y-2 pt-1.5">

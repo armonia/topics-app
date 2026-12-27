@@ -139,7 +139,7 @@ test.describe("sidebar: one shape, one motion", () => {
     const follow = {
       box: { target: shell(page, TOP), read: "height" },
       ground: { target: shell(page, TOP), read: "groundOpacity" },
-      arrow: { target: arrow(page, TOP).locator("[data-fold-chevron]"), read: "turn" },
+      arrow: { target: arrow(page, TOP).locator("[data-fold-arrow]"), read: "turn" },
       lowerIsland: { target: shell(page, LOWER), read: "top" },
       last: { target: chat(page, LAST), read: "top" },
     } as const;
@@ -155,7 +155,7 @@ test.describe("sidebar: one shape, one motion", () => {
     await openColumn(page);
     await page.locator(SIDEBAR).getByTestId(`project-toggle-${TOP}`).click();
     await waitForLayoutSettled(page, SIDEBAR);
-    const follow = { box: { target: shell(page, TOP), read: "height" }, last: { target: chat(page, LAST), read: "top" }, arrow: { target: arrow(page, TOP).locator("[data-fold-chevron]"), read: "turn" } } as const;
+    const follow = { box: { target: shell(page, TOP), read: "height" }, last: { target: chat(page, LAST), read: "top" }, arrow: { target: arrow(page, TOP).locator("[data-fold-arrow]"), read: "turn" } } as const;
     expectOneMotion(await sampleFrames(follow, () => arrow(page, TOP).click()), Object.keys(follow));
     await expect(shell(page, TOP).locator(".project-front .row-card")).toHaveCount(1);
     await waitForLayoutSettled(page, SIDEBAR);
@@ -283,7 +283,7 @@ test.describe("sidebar: one shape, one motion", () => {
     const follow = {
       nextTile: { target: tiles.nth(1), read: "top" },
       island: { target: shell(page, LOWER), read: "top" },
-      arrow: { target: tiles.first().locator("[data-fold-chevron]"), read: "turn" },
+      arrow: { target: tiles.first().locator("[data-fold-arrow]"), read: "turn" },
     } as const;
     const rows = { rows: { selector: '[data-testid="pinned-expansion"]', read: "opacity" } } as const;
     for (const what of ["close", "open"]) {
@@ -298,7 +298,7 @@ test.describe("sidebar: one shape, one motion", () => {
     test.use({ contextOptions: { reducedMotion: "reduce" } });
     test("it lands at once", async ({ page }) => {
       await openColumn(page);
-      const samples = await sampleFrames({ last: { target: chat(page, LAST), read: "top" }, arrow: { target: arrow(page, TOP).locator("[data-fold-chevron]"), read: "turn" } }, () => arrow(page, TOP).click(), { ms: 400 });
+      const samples = await sampleFrames({ last: { target: chat(page, LAST), read: "top" }, arrow: { target: arrow(page, TOP).locator("[data-fold-arrow]"), read: "turn" } }, () => arrow(page, TOP).click(), { ms: 400 });
       for (const key of ["last", "arrow"]) expect(trip(samples, key)!.steps, `${key} has no intermediate frame`).toBe(0);
     });
   });

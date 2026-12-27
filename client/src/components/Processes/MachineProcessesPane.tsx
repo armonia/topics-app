@@ -20,7 +20,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  Activity, AppWindow, ArrowUpRight, Asterisk, Box, ChevronDown, ChevronRight, CloudOff, Cpu, Folder,
+  Activity, AppWindow, ArrowUpRight, Asterisk, Box, ChevronDown, CloudOff, Cpu, Folder,
   Monitor, Moon, Pause, Play, Plug, ScrollText, Server, Square, Zap, type LucideIcon,
 } from 'lucide-react';
 import { useT } from '../../hooks/useT';
@@ -44,6 +44,7 @@ import { Gauge } from './Gauge';
 import { ramLine, meterLevel } from '../../lib/hubSystem';
 import { RemoteMachineSection } from './RemoteMachineSection';
 import { useMachinesOverview } from '../../hooks/useMachinesOverview';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 type Tr = ReturnType<typeof useT>;
 
@@ -239,7 +240,7 @@ function MacSection({ gauges: g, rows, onStopped }: { gauges: MacGauges; rows: P
           className={`flex h-8 w-full items-center gap-1.5 px-2.5 text-left text-mini ${FAINT} hover:bg-app-hover hover:text-app-text @max-3xl:h-11 @max-3xl:text-compact`}
           data-testid="machine-processes-toggle"
         >
-          <ChevronRight size={12} className={`flex-none ${open ? 'rotate-90' : ''}`} aria-hidden="true" />
+          <FoldArrow open={open} />
           <span className="min-w-0 flex-1 truncate tabular-nums">{tr('processes.machineProcs', { n: rows.length, mem: formatMem(totalMem) })}</span>
         </button>
       )}
@@ -488,7 +489,7 @@ function ServicesAndLog({ services, readAt }: { services: ServiceRow[]; readAt: 
           {toWatch === 0 && off > 0 && <span aria-hidden="true">·</span>}
           {off > 0 && (
             <button type="button" onClick={() => setOffOpen((v) => !v)} aria-expanded={offOpen} className="inline-flex items-center gap-1 hover:text-app-text" data-testid="machine-services-off">
-              <ChevronRight size={12} className={offOpen ? 'rotate-90' : ''} aria-hidden="true" />
+              <FoldArrow open={offOpen} />
               {tr('processes.services.off', { n: off })}
             </button>
           )}
@@ -547,7 +548,7 @@ function ServiceRowView({ s, log }: { s: ServiceRow; log: { open: boolean; toggl
       {s.port !== null && <span className={`font-mono text-mini ${FAINT} @max-3xl:text-compact`}>:{s.port}</span>}
       {log && (
         <button type="button" onClick={log.toggle} aria-label={log.open ? tr('processes.log.close') : tr('processes.log.open')} title={log.open ? tr('processes.log.close') : tr('processes.log.open')} data-testid="machine-service-log-toggle" className={`flex h-6.5 w-6.5 items-center justify-center rounded-xs ${FAINT} hover:bg-app-hover hover:text-app-text @max-3xl:h-9 @max-3xl:w-9`}>
-          {log.open ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+          <FoldArrow open={log.open} />
         </button>
       )}
     </div>
