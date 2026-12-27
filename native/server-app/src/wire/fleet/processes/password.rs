@@ -88,6 +88,8 @@ fn passkeys_for(app: &Arc<App>, ctx: &Ctx, headers: &HeaderMap) -> Vec<Passkey> 
 pub(super) struct Asks {
     runs: Mutex<HashMap<String, Ask>>,
     cancelled: Mutex<HashSet<String>>,
+    /// The runs that ended refused, with the exit code recorded for them.
+    refused: Mutex<HashMap<String, Option<i64>>>,
 }
 
 /// Does the command name `sudo` as a word of its own?
@@ -306,19 +308,27 @@ fn ask_mac(app: &Arc<App>, about: About, run: String, call: mac_service::Call) -
 }
 
 /// The run is over. When the person refused the rights it asked for, the exit
-/// code to record: the Mac service's, none for a password never given.
+/// code to record: the Mac service's, none for a password never given. Two
+/// paths may settle the same run, and both get the same answer: the first one
+/// drops the question, so the refusal is remembered.
 pub(super) fn finished(asks: &Asks, run: &str, exit_code: Option<i64>) -> Option<Option<i64>> {
+    let mut refused = guard(&asks.refused);
+    if let Some(recorded) = refused.get(run) {
+        return Some(*recorded);
+    }
     #[cfg(unix)]
     let refused_on_mac = exit_code == Some(mac_service::REFUSED_EXIT) && matches!(guard(&asks.runs).get(run), Some(Ask { way: Way::Mac(call, _), .. }) if !call.approved());
     #[cfg(not(unix))]
     let refused_on_mac = false;
     close(asks, run);
     let no_password = guard(&asks.cancelled).remove(run);
-    match (no_password, refused_on_mac) {
-        (true, _) => Some(None),
-        (false, true) => Some(exit_code),
-        (false, false) => None,
-    }
+    let recorded = match (no_password, refused_on_mac) {
+        (true, _) => None,
+        (false, true) => exit_code,
+        (false, false) => return None,
+    };
+    refused.insert(run.to_string(), recorded);
+    Some(recorded)
 }
 
 fn close(asks: &Asks, run: &str) {
@@ -505,6 +515,23 @@ mod tests {
         if probe.connect("192.0.2.1:9").is_ok() {
             let own = probe.local_addr().unwrap().ip();
             assert!(own.is_loopback() || from(own, false), "{own}");
+        }
+    }
+
+    /// Two paths settle a run that ended: the watcher of the process and the
+    /// list the chat reads right after the person's no.
+    #[cfg(unix)]
+    #[test]
+    fn a_refused_run_is_recorded_as_refused_by_whoever_settles_it() {
+        let asks = Asks::default();
+        guard(&asks.cancelled).insert("password".to_string());
+        let (_, _input, call) = mac_service::call(std::path::Path::new("/nonexistent"), std::env::temp_dir().join(format!("adm-settle-{}", std::process::id())), mac_service::Way::Window, "/", "sudo id").unwrap();
+        let way = Way::Mac(call.open(|| {}, |_| {}), None);
+        guard(&asks.runs).insert("mac".to_string(), Ask { session: "s".into(), key: "k".into(), way });
+        for settled in ["first", "second"] {
+            assert_eq!(finished(&asks, "password", Some(1)), Some(None), "{settled}");
+            assert_eq!(finished(&asks, "mac", Some(mac_service::REFUSED_EXIT)), Some(Some(mac_service::REFUSED_EXIT)), "{settled}");
+            assert_eq!(finished(&asks, "plain", Some(0)), None, "{settled}");
         }
     }
 
