@@ -12,6 +12,7 @@
  *
  * @covers USAGE-34
  */
+import { chatRequest } from "../lib/chat-request-test-support";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { cleanupTestDataDir, createTestAppContext, setupTestDataDir, testTmpDir } from "../../tests/integration/helpers";
@@ -124,7 +125,7 @@ function chatIn(kind: "giochi" | "office"): string {
 /** POSTs to the chat route; a 200 is read to its end so the (instant) turn is over when this returns. */
 async function post(sessionKey: string, content: string, extra: Record<string, unknown> = {}): Promise<{ status: number; body: Record<string, unknown> }> {
   const url = new URL("http://topics.test/api/chat");
-  const req = new Request(url, {
+  const req = chatRequest(url, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ sessionKey, messages: [{ role: "user", content }], ...extra }),

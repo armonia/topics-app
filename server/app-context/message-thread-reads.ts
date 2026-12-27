@@ -6,7 +6,7 @@ import { knownDetailTypes, parseToolCallDetail } from "../../shared/tool-call-de
 import type { ToolCallDetail } from "../../shared/types";
 import { MACHINE_TEXT_PREFIXES } from "../../shared/prompt-number";
 import { type SkeletonRow, walkActiveThread } from "../lib/thread-skeleton";
-import { type BlocksColumn, blocksColumn, restoreFromStore, writeSplitRow } from "../lib/tool-output-store";
+import { type BlocksColumn, blocksColumn, restoreFromStore, restoreSessionAnswers, writeSplitRow } from "../lib/tool-output-store";
 import { warnThrottled } from "../lib/warn-throttled";
 import type { ContentBlock, StoredMessage, ThreadLoadOpts, ThreadSkeletonNode, ToolCall } from "../types";
 import { type AppStatements, type DbRow, type LeanMessageRow, LEAN_MESSAGE_COLUMNS } from "./app-statements";
@@ -130,6 +130,7 @@ export function createMessageThreadReads({ MESSAGES_DIR, db, stmts }: { MESSAGES
       const parsed: unknown = JSON.parse(decodeCol(raw) ?? "null");
       if (!Array.isArray(parsed)) return undefined;
       if (outputs === "full") restoreFromStore(db, messageId, parsed);
+      else restoreSessionAnswers(db, messageId, parsed);
       // v3 foundations NORM-01 DB hydration: each block of kind 'tool'
       // carries a toolCall whose `detail` may be a legacy / drifted
       // shape. Sanitize at the boundary so downstream consumers always
