@@ -80,7 +80,7 @@ const leave = (page: Page) => page.goto("about:blank");
 // The tabs come from the seed alone: WebKit keeps the browser's own copy of the last ones ahead of it.
 test.beforeEach(({ page }) => page.addInitScript((key) => { try { localStorage.removeItem(key); } catch { /* about:blank has none */ } }, "pane-store-v2"));
 
-test("LAYOUT-TITLE-01: the commands come right after the words, the same step at every width", async ({ page, request }) => {
+test("LAYOUT-TITLE-01d: the commands come right after the words, the same step at every width", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "LAYOUT-TITLE-01" });
   const cases: [string, SeededPane][] = [
     ...(["short", "medium", "long"] as const).map((k): [string, SeededPane] => [k, { id: ids[k]!, type: "chat", topicId: ids[k]! }]),
@@ -298,7 +298,7 @@ test("CHROME-UNDER-03: a page's commands stand on the title row, its name is wri
   await expect(page.getByTestId("hub-usage-range-7")).toHaveCount(1);
 });
 
-test("LAYOUT-TITLE-01b: a browser's signal at rest stands where its dots come up", async ({ page, request }) => {
+test("LAYOUT-TITLE-01e: a browser's signal at rest stands where its dots come up", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "LAYOUT-TITLE-01" });
   // Its page never answers: the tab goes on loading.
   await page.routeWebSocket(/\/ws\/browser\//, () => {});
