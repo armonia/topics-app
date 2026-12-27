@@ -41,6 +41,7 @@ const NEW_TAB_EN: Dict = {
   'newTab.url.verb': 'Open the page',
   'newTab.seen.verb': 'Open',
   'newTab.seen.when': 'Seen {when}',
+  'newTab.seen.byAgent': 'Opened by an agent, {when}',
   'newTab.web.verb': 'Search the web',
   'newTab.quoted': '“{text}”',
   'newTab.file.verb': 'Open the file',

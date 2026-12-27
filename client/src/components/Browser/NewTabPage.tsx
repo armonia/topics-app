@@ -47,6 +47,7 @@ import { normalizeTerminalAgent, TERMINAL_AGENT_LABELS } from '../../lib/termina
 import { TERMINAL_AGENT_TYPES, type TerminalAgentType } from '../../../../shared/terminal-session-types';
 import { useBoardAttention, useBoardWorkCounts } from '../Layout/BoardTabCounts';
 import { forgetSite, rankSites, siteKeyOf, sitesSnapshot, subscribeSites } from '../../state/browserSiteHistory';
+import { openSeenPage, seenWhen } from '../../lib/openSeenPage';
 import { addCatalogue } from '../../lib/i18n';
 import NEW_TAB_IT from '../../lib/i18n-new-tab-it';
 import NEW_TAB_EN from '../../lib/i18n-new-tab-en';
@@ -249,6 +250,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
     void once(() => launchNewTab(target, seat));
   };
   const navigate = (url: string) => { closeTabSheet(); setText(''); dropDraft(seatId); onNavigate(url); };
+  const openSeen = (url: string, agent?: string) => void openSeenPage({ url, agent }, { here: navigate, there: () => launch({ kind: 'close' }) });
   const emit = (name: string, detail: Record<string, unknown>) => window.dispatchEvent(new CustomEvent(name, { detail }));
   /** Goes to something already open or already there: this tab has no more to do. */
   const goTo = (go: () => void) => { go(); launch({ kind: 'close' }); };
@@ -382,9 +384,9 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
         return { ...base, icon: <AppWindow size={ICON} />, verb: tr('newTab.tab.verb'), text: c.name, value: c.url, run: () => goTo(() => usePaneStore.getState().dispatch({ type: 'FOCUS_PANE', payload: { id: c.paneId } })) };
       case 'url':
         return {
-          ...base, forget: c.at ? () => forget(c.url) : undefined, value: c.url, text: c.name, run: () => navigate(c.url),
+          ...base, forget: c.at ? () => forget(c.url) : undefined, value: c.url, text: c.name, run: () => openSeen(c.url, c.agent),
           icon: c.favicon ? <BrowserFavicon url={c.url} faviconUrl={c.favicon} size={ICON} /> : c.at ? <History size={ICON} /> : <Globe size={ICON} />,
-          verb: tr(c.at ? 'newTab.seen.verb' : 'newTab.url.verb'), detail: c.at ? tr('newTab.seen.when', { when: timeAgo(c.at) }) : undefined,
+          verb: tr(c.at ? 'newTab.seen.verb' : 'newTab.url.verb'), detail: c.at ? seenWhen(tr, c.at, c.agent) : undefined,
         };
       case 'web':
         return { ...base, icon: <Globe size={ICON} />, verb: tr('newTab.web.verb'), text: tr('newTab.quoted', { text: c.query }), value: c.query, run: () => navigate(webSearchUrl(c.query)) };
@@ -418,15 +420,14 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
         return { ...base, icon: <AppWindow size={ICON} />, verb: tr('newTab.place.verb'), text: tr(NEW_TAB_PLACES[c.id as NewTabPlaceId].label), value: c.id, run: () => openPlace(c.id as NewTabPlaceId) };
       case 'history': {
         const { row } = c;
-        const when = timeAgo(row.at);
         return {
           ...base, value: row.id, text: row.label, verb: tr(row.record ? 'newTab.history.reopen' : 'newTab.seen.verb'),
           icon: row.url ? <BrowserFavicon url={row.url} faviconUrl={row.favicon} size={ICON} /> : <Clock size={ICON} />,
-          detail: [tr(row.record ? 'newTab.history.closed' : 'newTab.seen.when', { when }), row.detail].filter(Boolean).join(' · '),
+          detail: [row.record ? tr('newTab.history.closed', { when: timeAgo(row.at) }) : seenWhen(tr, row.at, row.agent), row.detail].filter(Boolean).join(' · '),
           keys: row.record && row.record.id === lastClosed?.id && row.record.closedAt === lastClosed.closedAt ? shortcut('T', { shift: true }) : undefined,
           mark: asked === 'history' ? text : undefined,
           forget: row.url && !row.record ? () => forget(row.url!) : undefined,
-          run: () => { if (row.record) launch({ kind: 'reopen', record: row.record }); else if (row.url) navigate(row.url); },
+          run: () => { if (row.record) launch({ kind: 'reopen', record: row.record }); else if (row.url) openSeen(row.url, row.agent); },
         };
       }
       case 'note': {
@@ -446,7 +447,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
       .map((c) => ({ key: `chat:${c.id}`, at: c.at, draw: () => ({ key: `chat:${c.id}`, kind: 'chat', value: c.id, icon: <MessageSquare size={ICON} />, text: c.name, detail: tr('newTab.resume.chat', { when: timeAgo(c.at) }), run: wording({ key: '', kind: 'chat', topicId: c.id, name: c.name, at: c.at }).run } as NewTabRow) })),
     ...index.sources.history
       // A page seen belongs to no project: inside one only its own tabs count.
-      .filter((h) => (canConvert || !h.record) && h.paneType !== 'chat' && (!projectPath || !canConvert || h.record?.projectPath === projectPath))
+      .filter((h) => (canConvert || !h.record) && !h.agent && h.paneType !== 'chat' && (!projectPath || !canConvert || h.record?.projectPath === projectPath))
       .map((h) => ({ key: `history:${h.id}`, at: h.at, draw: () => ({ ...wording({ key: `history:${h.id}`, kind: 'history', row: h }), verb: undefined }) })),
   ].sort((a, b) => b.at - a.at);
 

@@ -30,7 +30,7 @@ export interface NewTabChat { id: string; name: string; at: number; projectPath?
 export interface NewTabProject { path: string; name: string }
 export interface NewTabScript { name: string; argv: readonly string[]; /** The manifest that declares it. */ from: string }
 export interface NewTabWebTab { paneId: string; title: string; url: string }
-export interface NewTabVisit { url: string; title: string; at: number; favicon?: string }
+export interface NewTabVisit { url: string; title: string; at: number; favicon?: string; /** Opened by an agent: its browser context. */ agent?: string }
 /** A page of Topics and the words that name it, in the person's language. */
 export interface NewTabPlace { id: string; words: readonly string[] }
 
@@ -68,7 +68,7 @@ export type NewTabCandidate = { key: string } & (
   | { kind: 'projects' }
   | { kind: 'create-project'; name: string }
   | { kind: 'tab'; paneId: string; name: string; url: string }
-  | { kind: 'url'; url: string; name: string; at?: number; favicon?: string }
+  | { kind: 'url'; url: string; name: string; at?: number; favicon?: string; agent?: string }
   | { kind: 'web'; query: string }
   /** `root` when it is not in the project of the field. */
   | { kind: 'file'; path: string; root?: string }
@@ -343,10 +343,11 @@ function filesContaining(text: string, index: NewTabIndex, limit: number): NewTa
 function seenUnder(text: string, index: NewTabIndex): NewTabCandidate[] {
   const typed = samePage(text);
   const out: NewTabCandidate[] = [];
-  for (const { value } of index.visits) {
+  // The person's pages before the agents'.
+  for (const { value } of [...index.visits].sort((a, b) => Number(!!a.value.agent) - Number(!!b.value.agent))) {
     const seen = samePage(value.url);
     if (seen === typed || !seen.startsWith(typed)) continue;
-    out.push({ key: `url:${value.url}`, kind: 'url', url: value.url, name: bareUrl(value.url), at: value.at, favicon: value.favicon });
+    out.push({ key: `url:${value.url}`, kind: 'url', url: value.url, name: bareUrl(value.url), at: value.at, favicon: value.favicon, agent: value.agent });
     if (out.length === 2) break;
   }
   return out;
@@ -376,7 +377,7 @@ function objectsNamed(text: string, index: NewTabIndex): { row: NewTabCandidate;
   const names = (hay: string) => terms.every((t) => hay.includes(t));
   const whole = ` ${folded}`;
   const seenUrls = new Set<string>();
-  const found: { row: NewTabCandidate; at: number; exact: boolean }[] = [];
+  const found: { row: NewTabCandidate; at: number; exact: boolean; agent?: string }[] = [];
   for (const { hay, at, value: v } of index.chats) {
     if (names(hay)) found.push({ at, exact: hay === whole, row: { key: `chat:${v.id}`, kind: 'chat', topicId: v.id, name: v.name, at: v.at, projectPath: v.projectPath } });
   }
@@ -391,9 +392,10 @@ function objectsNamed(text: string, index: NewTabIndex): { row: NewTabCandidate;
   for (const { hay, at, value: v } of index.visits) {
     if (seenUrls.has(v.url) || !names(hay)) continue;
     seenUrls.add(v.url);
-    found.push({ at, exact: false, row: { key: `url:${v.url}`, kind: 'url', url: v.url, name: v.title || bareUrl(v.url), at: v.at, favicon: v.favicon } });
+    found.push({ at, exact: false, agent: v.agent, row: { key: `url:${v.url}`, kind: 'url', url: v.url, name: v.title || bareUrl(v.url), at: v.at, favicon: v.favicon, agent: v.agent } });
   }
-  return found.sort((a, b) => b.at - a.at || a.row.key.localeCompare(b.row.key));
+  // What an agent opened comes after everything the person did.
+  return found.sort((a, b) => Number(!!a.agent) - Number(!!b.agent) || b.at - a.at || a.row.key.localeCompare(b.row.key));
 }
 
 /** Rows the text has already decided, then two of the things it also names. */

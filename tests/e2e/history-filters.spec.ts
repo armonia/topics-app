@@ -26,7 +26,7 @@ const MINUTE = 60_000;
 /** 28/09/2026 10:00 in Rome: the fixed clock of the scenarios about a day. */
 const FIXED_NOW = Date.parse("2026-09-28T10:00:00+02:00");
 
-type Visit = { url: string; title: string; favicon: string; at: number };
+type Visit = { url: string; title: string; favicon: string; at: number; agent?: string };
 
 function visit(url: string, at: number, title = ""): Visit {
   return { url, title, favicon: "", at };
@@ -131,6 +131,39 @@ test.describe("full history: filters on top of the panel", () => {
     await pressed(palette.getByTestId("history-filter-kind-page"), "true");
     await pressed(palette.getByTestId("history-filter-kind-all"), "false");
   });
+
+  for (const width of [375, 768, 1440, 3440]) {
+    test(`the pages agents opened say so, and one switch hides them for good: ${width}`, async ({ page }) => {
+      test.info().annotations.push({ type: "spec", description: "BROWSER-HISTORY-01" }, { type: "spec", description: "BROWSER-HISTORY-02" });
+      await page.setViewportSize({ width, height: { 375: 812, 3440: 1440 }[width] ?? 900 });
+      const now = Date.now();
+      await page.goto("/");
+      // Written once, not at every load: the reload below must find what the app kept.
+      await page.evaluate(([key, value]) => localStorage.setItem(key, value), [PAGES_KEY, JSON.stringify([
+        { ...visit("https://its.example/report", now - 2 * MINUTE, "Coverage report"), agent: "a-chat" },
+        visit("https://mine.example/", now - 4 * MINUTE, "Train times"),
+        visit("https://mine.example/callback?code=s3cret", now - 5 * MINUTE, "Signing in"),
+      ])] as const);
+      await page.reload();
+      const palette = await openFullHistory(page);
+      const rows = palette.getByRole("option");
+      // The address with a code in it, saved by an older version, is gone.
+      await expect(rows).toHaveCount(2);
+      expect(await page.evaluate((key) => localStorage.getItem(key), PAGES_KEY)).not.toContain("s3cret");
+      const byAgent = /Aperta da un agente|Opened by an agent/;
+      await expect(rows.filter({ hasText: "Coverage report" })).toContainText(byAgent);
+      await expect(rows.filter({ hasText: "Train times" })).not.toContainText(byAgent);
+      await page.screenshot({ path: `test-results/visual-proof/history-agents-${width}.png` });
+
+      const agents = palette.getByTestId("history-filter-agents");
+      await pressed(agents, "true");
+      await agents.click();
+      await pressed(agents, "false");
+      await expect(rows).toHaveCount(1);
+      await page.reload();
+      await expect((await openFullHistory(page)).getByRole("option")).toHaveCount(1);
+    });
+  }
 
   test("the Yesterday filter keeps the calendar day before today", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "HISTORY-03" });
