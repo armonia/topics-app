@@ -54,8 +54,8 @@ pub struct NewCard {
 
 /// The chat (chat card): the routes and the live registry.
 pub trait ChatRuntime: Send + Sync {
-    /// `POST /api/chat` in process.
-    fn post(&self, path: &str, body: &Value) -> Result<ChatReply, String>;
+    /// `POST /api/chat` in process, with the sender the server declares for it.
+    fn post(&self, body: &Value, sender: &Value) -> Result<ChatReply, String>;
     /// The abort route with `internalAbortRequest(sessionKey, "wall-clock")`.
     fn abort(&self, session_key: &str);
     /// A turn is streaming or held open for this chat right now.

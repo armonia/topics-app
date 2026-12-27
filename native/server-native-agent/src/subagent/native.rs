@@ -68,6 +68,9 @@ pub struct NativeSpawn {
     pub runtime_reason: Option<String>,
     /// A CLI child moving to the engine: its row is updated, not replaced.
     pub migrate: bool,
+    /// Who is asking, as the route that received the call proved it
+    /// (`server-shared`, `message_route`).
+    pub sender: Option<Value>,
 }
 
 /// The part of an agent profile a child takes.
@@ -393,7 +396,7 @@ impl NativeSubagents {
                 runtime_reason: s.runtime_reason.clone().unwrap_or_else(|| "default".into()),
             });
         }
-        drop(self.drive_turn(&s.id, &s.prompt, true));
+        drop(self.drive(&s.id, &s.prompt, true, false, s.sender.as_ref()));
         Ok((session_key, topic))
     }
 
@@ -408,6 +411,7 @@ impl NativeSubagents {
         parent_cwd: Option<&str>,
         known_project: &(dyn Fn(&str) -> bool + Sync),
         profile_of: &(dyn Fn(&str, &str) -> Option<Profile> + Sync),
+        sender: Option<&Value>,
     ) -> Option<String> {
         let (place, migrated) = {
             let _turn = self.inner.runtime.turn();
@@ -453,6 +457,7 @@ impl NativeSubagents {
             prompt_snippet: row.prompt_snippet.clone(),
             runtime_reason: None,
             migrate: true,
+            sender: sender.cloned(),
         });
         match spawned {
             Ok((session_key, _)) => {
@@ -468,7 +473,7 @@ impl NativeSubagents {
 
     /// The next turn (`send_to_agent`). A child mid-turn refuses with a 409: its
     /// result arrives by itself.
-    pub async fn send_to_native_child(&self, row: &SubagentRow, input: &str) -> Result<Sent, (u16, String)> {
+    pub async fn send_to_native_child(&self, row: &SubagentRow, input: &str, sender: Option<&Value>) -> Result<Sent, (u16, String)> {
         let Some(session_key) = row.session_key.as_deref().filter(|k| !k.is_empty()) else {
             return Err((410, format!("sub-agent \"{}\" has no chat", row.name)));
         };
@@ -500,7 +505,7 @@ impl NativeSubagents {
                     self.log(&format!("report {}: {error}", row.id));
                 }
             }
-            (self.drive_turn(&row.id, input, false), resumed)
+            (self.drive(&row.id, input, false, false, sender), resumed)
         };
         match answer.await {
             Ok(Ok(())) => Ok(Sent { resumed }),
@@ -677,12 +682,9 @@ impl NativeSubagents {
     /// Sends a child's turn through the chat route. Everything up to the request
     /// happens before this returns: a Stop from then on owes this turn's result.
     /// The receiver answers as soon as the route does.
-    fn drive_turn(&self, id: &str, text: &str, refusal_is_result: bool) -> oneshot::Receiver<RouteAnswer> {
-        self.drive(id, text, refusal_is_result, false)
-    }
-
+    ///
     /// `restarted`: the task is one a stopped server never got to send.
-    fn drive(&self, id: &str, text: &str, refusal_is_result: bool, restarted: bool) -> oneshot::Receiver<RouteAnswer> {
+    fn drive(&self, id: &str, text: &str, refusal_is_result: bool, restarted: bool, sender: Option<&Value>) -> oneshot::Receiver<RouteAnswer> {
         let (answered, answer) = oneshot::channel();
         let _turn = self.inner.runtime.turn();
         let row = self.store().get(id);
@@ -707,7 +709,7 @@ impl NativeSubagents {
         let request = match self.inner.spend.verdict(&session_key, None) {
             Ok(verdict) if verdict.over => Err(verdict.detail),
             Ok(_) if restarted => Ok(self.host().send_queued_turn(&session_key, text, &driven.key)),
-            Ok(_) => Ok(self.host().send_turn(&session_key, text, &driven.key)),
+            Ok(_) => Ok(self.host().send_turn(&session_key, text, &driven.key, sender)),
             Err(error) => Err(error),
         };
         let run = DrivenRun { driven, row_state: row.state, session_key, refusal_is_result, answered: Some(answered) };
@@ -1288,7 +1290,7 @@ impl NativeSubagents {
         // Its task never opened a turn (in line at the machine ceiling): it is sent again.
         if let Some(queued) = self.store().queued_prompt(&row.id) {
             if self.state().adopting.remove(&row.id) {
-                let _ = self.drive(&row.id, &queued, true, true).await;
+                let _ = self.drive(&row.id, &queued, true, true, None).await;
             }
             return;
         }

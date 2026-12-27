@@ -556,11 +556,12 @@ pub struct RouteResponse {
 /// other files a native child needs.
 pub trait NativeHost: Send + Sync {
     /// `POST /api/chat` with one user message; `Ok(None)`: no route answered.
-    fn send_turn(&self, session_key: &str, text: &str, client_message_id: &str) -> PortFuture<Result<Option<RouteResponse>, String>>;
+    /// `sender`: who wrote it, declared by the server on the request.
+    fn send_turn(&self, session_key: &str, text: &str, client_message_id: &str, sender: Option<&serde_json::Value>) -> PortFuture<Result<Option<RouteResponse>, String>>;
     /// [`Self::send_turn`] for a task sent again after a restart: a turn already
     /// open on the chat is waited out, whether the task had to queue or not.
     fn send_queued_turn(&self, session_key: &str, text: &str, client_message_id: &str) -> PortFuture<Result<Option<RouteResponse>, String>> {
-        self.send_turn(session_key, text, client_message_id)
+        self.send_turn(session_key, text, client_message_id, None)
     }
     /// `POST /api/chat/abort` signed as the person's Stop (`internalAbortRequest`).
     fn abort_turn(&self, session_key: &str) -> PortFuture<Result<(), String>>;
