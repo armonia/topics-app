@@ -770,7 +770,7 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
     }
   }
   return {
-    ...createCardCloseRoad(deps, { git, platform, readSettings, repoOf, isOurs, runningSubagentCwds, topicsProcessRunsIn, announce: annuncia, sweepDeps }),
+    ...createCardCloseRoad(deps, { git, platform, readSettings, repoOf, isOurs, runningSubagentCwds, topicsProcessRunsIn, announce: annuncia }),
     runWorktreeGc,
     planWorktreeGc,
     isBusyInside: (absPath) => holders.busy(absPath, rowIdAt(absPath)),

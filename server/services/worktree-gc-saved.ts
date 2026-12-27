@@ -26,8 +26,6 @@ export interface CleanupFolder {
   id?: string;
   /** The card whose closing asks: its own chats do not hold the folder. */
   closedCard?: string;
-  /** The branch is already in its base, pushed or not: no commit lives in the folder's history alone. */
-  merged?: boolean;
 }
 
 export interface SavedDb { prepare(sql: string): { all(...args: (string | number | null)[]): unknown[] } }
@@ -239,7 +237,7 @@ export async function notFullySaved(f: CleanupFolder, src: SavedSources): Promis
     if (early) return early;
     const only = await onlyInFolder(f.path, f.repo, git);
     if (only) return only;
-    const local = f.merged ? null : await unpublished(f, head.stdout.trim(), branches, git, src.remoteTips ?? createRemoteTips(git));
+    const local = await unpublished(f, head.stdout.trim(), branches, git, src.remoteTips ?? createRemoteTips(git));
     if (local) return local;
 
     const links = await (src.linksOf ?? createLinksOf(src.now))(f.repo);

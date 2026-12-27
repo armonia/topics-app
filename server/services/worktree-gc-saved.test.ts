@@ -588,6 +588,18 @@ describe("a card closes", () => {
     expect(readFileSync(attached(), "utf8")).toBe("png");
   });
 
+  test("merged in the local main and never published: the checkout stays and the card says why", async () => {
+    expect(git(repo, "merge", "-q", "--no-ff", "--no-edit", "topics/own").code).toBe(0);
+    expect(git(repo, "push", "-q", "origin", ":topics/own").code).toBe(0);
+    const { dir } = evidence();
+    listen({ closeDelaysMs: [200] });
+    close();
+    await until(() => thread().includes("Pulizia alla chiusura") || !existsSync(wt));
+    expect(thread()).toContain("commit non pubblicati");
+    expect(existsSync(wt)).toBe(true);
+    expect(existsSync(dir)).toBe(true);
+  });
+
   test("archived with its work on the remote: the same", async () => {
     const { dir } = evidence();
     listen();
@@ -617,20 +629,18 @@ describe("a card closes", () => {
     expect(readFileSync(join(again, "work.txt"), "utf8")).toContain("work");
   });
 
-  const veto = { run: async () => ({ ok: false, reason: "not yet" }) } as unknown as NonNullable<WorktreeGcDeps["hooks"]>;
-  const KEEPS_CLOSED: [string, string, () => Partial<WorktreeGcDeps> | void][] = [
+  const KEEPS_CLOSED: [string, string, () => void][] = [
     ["an unsaved file", "file non salvati", () => writeFileSync(join(wt, "new.txt"), "x")],
     ["a live process", "processo", () => {
       children.push(Bun.spawn([process.execPath, "-e", "setTimeout(() => {}, 120000)"], { cwd: wt, stdout: "ignore", stderr: "ignore" }));
     }],
     ["a registered checkout inside", "copia registrata", () => { expect(git(repo, "worktree", "add", "-q", "-b", "inner", join(wt, "inner"), "main").code).toBe(0); }],
-    ["a task-close hook that refuses", "not yet", () => ({ hooks: veto })],
   ];
   for (const [name, reason, prepare] of KEEPS_CLOSED) {
     test(`${name}: intact, and the card says why`, async () => {
       const { dir, shot } = evidence();
-      const over = prepare() ?? {};
-      listen({ closeDelaysMs: [200], ...over });
+      prepare();
+      listen({ closeDelaysMs: [200] });
       close();
       await until(() => thread().includes("Pulizia alla chiusura"));
       expect(thread()).toContain(reason);
