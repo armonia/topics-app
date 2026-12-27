@@ -6,6 +6,7 @@
  */
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { ChevronDown } from 'lucide-react';
+import { Button } from '../../ui/primitives/Button';
 import { SessionProfilePill } from '../Chat/SessionProfilePill';
 import type { WhoWillAnswer } from '../../hooks/useWhoAnswers';
 import type { WhoAnswers } from '../../lib/composerMemory';
@@ -46,12 +47,12 @@ export function NewTabWho({ value, answers, onChange, openRef, fieldRef }: {
     );
   }
   return answers.name === undefined ? null : (
-    <button
-      type="button" tabIndex={-1} onClick={open} title={tr('chat.profile.title')} aria-haspopup="dialog" data-testid="new-tab-who"
-      className="inline-flex h-8 min-w-0 max-w-55 shrink items-center gap-1 rounded-lg px-2 text-mini font-medium text-app-text-muted hover:bg-app-hover hover:text-app-text coarse:h-11"
+    <Button
+      variant="ghost" size="sm" onClick={open} title={tr('chat.profile.title')} hasPopup="dialog" testId="new-tab-who"
+      trailing={<ChevronDown className="h-3 w-3 shrink-0" aria-hidden="true" />}
+      className="h-8 min-w-0 max-w-55 shrink! text-app-text-muted! hover:text-app-text! coarse:h-11"
     >
       <span className="min-w-0 truncate">{answers.name}</span>
-      <ChevronDown className="h-3 w-3 shrink-0" aria-hidden="true" />
-    </button>
+    </Button>
   );
 }
