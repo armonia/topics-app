@@ -7,10 +7,11 @@ import { cardQuestion } from './cardQuestion';
  * chat uses (options, free answer, the same look). Renders nothing when there
  * is no open question, so «needs you» is never claimed without one.
  */
-export function AskBox({ question, options, busy, onAnswer }: {
+export function AskBox({ question, options, busy, consent, onAnswer }: {
   question: string | null;
   options: readonly string[];
   busy: boolean;
+  consent: boolean;
   onAnswer: (option: string) => void;
 }) {
   const questions = useMemo(() => (question ? [cardQuestion('task-ask', question, options, true)] : []), [question, options]);
@@ -19,6 +20,7 @@ export function AskBox({ question, options, busy, onAnswer }: {
     <div data-testid="task-ask-box" className="-mx-2">
       <QuestionsDeck
         questions={questions}
+        consent={consent}
         onAnswer={async (_q, answer) => {
           if (busy) throw new Error('busy');
           onAnswer(answer);

@@ -119,7 +119,9 @@ export function questionKey(press: KeyPress, s: QuestionState): QuestionAct {
   }
   if (press.key !== 'Enter') return PASS;
   if (!press.mod && s.focus === 'text') return PASS;
-  if (press.repeat || s.openForMs < REFLEX_MS || s.busy) return SWALLOW;
+  // Words in the field were typed after the question appeared: that Enter is no reflex.
+  const reflex = s.openForMs < REFLEX_MS && !(writing && !s.fieldEmpty);
+  if (press.repeat || reflex || s.busy) return SWALLOW;
   const onOption = s.at !== null && s.at !== s.fieldAt && !writing ? s.at : null;
   if (press.mod) {
     if (onOption !== null && !s.multi) return { do: 'answer', at: onOption };

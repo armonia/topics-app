@@ -1,0 +1,54 @@
+### Requirement: ASK-16 -- Una domanda si risponde dalla tastiera con una regola sola
+
+In ogni domanda (del turno, aperta, sulla board, nel mazzo) le frecce SHALL
+spostare l'evidenziazione senza scegliere, Invio SHALL scegliere l'opzione
+evidenziata e i tasti da 1 a 9 SHALL scegliere direttamente. All'inizio SHALL
+essere evidenziata l'opzione consigliata; se non c'è, nessuna, e Invio NON SHALL
+rispondere. Nella scelta multipla Spazio SHALL segnare e Cmd+Invio SHALL inviare.
+Nel mazzo una risposta SHALL portare alla domanda dopo e l'invio finale SHALL
+restare uno solo. Valgono le protezioni di DIALOG-02 contro il tasto tenuto
+premuto, la composizione e i primi 400 ms, tranne per Invio in un campo dove la
+persona ha già scritto.
+
+Il campo della chat SHALL vincere finché contiene testo o allegati. Da vuoto,
+con una domanda aperta, Freccia giù SHALL entrare nella domanda e Invio SHALL
+valere sull'opzione evidenziata; Freccia su SHALL restare la cronologia e i
+numeri SHALL restare caratteri.
+
+Le domande di classe soldi, pubblico, persone o irreversibile, l'approvazione di
+un piano, il rilascio di una card e i permessi degli strumenti SHALL chiedere
+Cmd+Invio. L'evidenziazione lì NON SHALL valere come scelta: il consenso resta un
+gesto (PERM-03).
+
+SHALL rispondere una superficie sola, quella in cima: con un dialogo aperto, o
+col fuoco in un terminale, un editor o un browser, nessuna domanda SHALL prendere
+tasti. Ogni opzione SHALL mostrare il suo numero, e nessun pulsante SHALL
+cambiare larghezza quando il segno del tasto si sposta.
+
+#### Scenario: la consigliata dal campo della chat
+- **GIVEN** il campo della chat vuoto e una domanda con un'opzione consigliata
+- **WHEN** premo Freccia giù e poi Invio
+- **THEN** parte la risposta consigliata
+
+#### Scenario: il campo della chat con del testo
+- **GIVEN** la stessa domanda e del testo nel campo
+- **WHEN** premo Invio
+- **THEN** parte il messaggio e la domanda resta aperta
+
+#### Scenario: nessuna consigliata
+- **GIVEN** una domanda senza opzione consigliata
+- **WHEN** premo Invio nel campo della chat vuoto
+- **THEN** non parte nessuna risposta
+
+#### Scenario: una scelta multipla
+- **WHEN** segno due opzioni con Spazio e premo Invio
+- **THEN** non parte niente
+- **WHEN** premo Cmd+Invio
+- **THEN** partono le due opzioni
+
+#### Scenario: un consenso
+- **GIVEN** una domanda sui soldi, un piano o il permesso di uno strumento
+- **WHEN** premo Invio
+- **THEN** non viene dato nessun consenso
+- **WHEN** premo Cmd+Invio sull'opzione evidenziata
+- **THEN** la risposta parte

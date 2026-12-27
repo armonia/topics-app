@@ -1,3 +1,6 @@
+import { hasPlanApproveOption, isLandActionLabel, isPublishActionLabel } from '../../../../shared/board';
+import { isConsentClass } from '../../lib/answerKeys';
+import type { BoardTask } from '../../lib/board';
 import type { OpenQuestion } from '../../types';
 
 /**
@@ -14,4 +17,9 @@ export function cardQuestion(id: string, question: string, options: readonly str
     createdAt: '',
     options: options.map((label, i) => ({ label, recommended: markFirst && i === 0 })),
   };
+}
+
+/** Answering commits the person: the class says so, or an option approves a plan or lands the work. */
+export function cardConsent(task: Pick<BoardTask, 'humanAskClass'>, options: readonly string[]): boolean {
+  return isConsentClass(task.humanAskClass) || hasPlanApproveOption(options) || options.some((o) => isLandActionLabel(o) || isPublishActionLabel(o));
 }
