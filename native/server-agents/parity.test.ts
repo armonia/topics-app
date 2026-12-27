@@ -7,10 +7,12 @@
  *   bun test ./native/server-agents/parity.test.ts
  *
  * @covers RUSTSRV-01
+ * @covers CHANNEL-ROW-01
+ * @covers CHANNEL-ROW-02
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { REPO, startTarget, type Target } from "../../tests/contract/target";
 
@@ -85,6 +87,18 @@ function fixtures(t: Target): void {
   log.run(2, "fermato:gruppo_spento", "discord:bot2:1001:20 someone"); // allow-italian: literal engine values
   log.run(3, "FERMATO:other", "garbage"); // allow-italian: literal engine values
   log.run(4, "answered", "discord:default:1 x");
+  // Both sides, as the service keeps them for a couple of days: two agents heard the same words.
+  db.run("CREATE TABLE chat_log (channel TEXT, chat TEXT, thread TEXT, t INTEGER, who TEXT, text TEXT)");
+  const said = db.query("INSERT INTO chat_log VALUES (?, ?, ?, ?, ?, ?)");
+  turn.run("77", null, "discord", "done", null, NOW - 9 * 60_000, "before the log 🕒", meta({ sender_name: "Someone" }));
+  turn.run("77", null, "discord", "done", null, NOW - 8 * 60_000, " all right? ", meta({ sender_name: "Someone", owner: true }));
+  turn.run("77", "20", "discord", "pending", null, NOW - 60_000, "y".repeat(2100), meta({ agent: "main", chat_title: "#row" }));
+  said.run("discord", "77", "", NOW - 8 * 60_000, "Someone (12) owner", "all right?");
+  said.run("discord:bot2", "77", "", NOW - 8 * 60_000 + 400, "Someone (12) owner", "all right?");
+  said.run("discord", "77", "20", NOW - 7 * 60_000, "Ada (999) bot", "yes");
+  said.run("discord", "77", null, NOW - 6 * 60_000, "Ada", "and more");
+  said.run("discord", "77", null, NOW - 5 * 60_000, "Sistema", "restarted"); // allow-italian: the channel service's wire value
+  db.run("INSERT INTO threads VALUES ('77', '20', 'A thread', 'https://chat.example/g/20', NULL)");
   db.close();
 
   const stub = join(t.home, ".local/bin/jarvis-channels");
@@ -103,6 +117,21 @@ function fixtures(t: Target): void {
     { label: "Città Due", baseUrl: "HTTPS://EXAMPLE.com:443", modelFilter: [" m "], timeoutMs: 5000, includeUsage: false },
   ]);
   write(join(t.dataDir, ".topics-secrets/direct-endpoint-secrets.json"), { one: "secret" });
+}
+
+/** The channels of a project, straight into the server's own file: linking them is a person's signed act. */
+async function linkChannels(t: Target): Promise<void> {
+  const path = join(t.home, "projects/linked");
+  mkdirSync(path, { recursive: true });
+  const made = await fetch(`${t.base}/api/projects`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path, name: "Linked" }) });
+  expect(made.status).toBeLessThan(300);
+  const db = new Database(join(t.dataDir, "topics.db"));
+  db.run("PRAGMA busy_timeout = 5000");
+  for (const [i, chat] of ["1001", "77", "a@g.us", "nobody"].entries()) {
+    db.run("INSERT INTO project_channels (project_id, chat, created_at) SELECT id, ?, ? FROM projects WHERE path = ?", [chat, `2026-01-01T00:00:0${i}.000Z`, path]);
+  }
+  expect(db.query("SELECT count(*) AS n FROM project_channels").get()).toEqual({ n: 4 });
+  db.close();
 }
 
 type Ask = { name: string; path: string; method?: string; body?: unknown; token?: boolean; headers?: Record<string, string> };
@@ -128,6 +157,12 @@ const ASKS: Ask[] = [
   { name: "titles", path: "/api/agent-channels" },
   { name: "places", path: "/api/agent-channels/places" },
   { name: "activity", path: "/api/agent-channels/activity" },
+  { name: "column", path: "/api/agent-channels/column" },
+  { name: "both sides of a channel", path: "/api/agent-channels/conversation?chat=77" },
+  { name: "a channel with no log", path: "/api/agent-channels/conversation?chat=1001" },
+  { name: "a channel nobody wrote in", path: "/api/agent-channels/conversation?chat=nobody" },
+  { name: "a channel under no project", path: "/api/agent-channels/conversation?chat=9" },
+  { name: "a conversation, no chat", path: "/api/agent-channels/conversation" },
   { name: "messages", path: "/api/agent-channels/messages?chat=1001" },
   { name: "messages, limited", path: "/api/agent-channels/messages?chat=1001&limit=1" },
   { name: "messages, fractional limit", path: "/api/agent-channels/messages?chat=1001&limit=1.5" },
@@ -185,7 +220,10 @@ describe("agent routes, Rust against Bun", () => {
       if (before === undefined) delete process.env.TOPICS_CONTRACT_SERVER_CMD;
       else process.env.TOPICS_CONTRACT_SERVER_CMD = before;
     }
-    for (const t of [bun, rust]) fixtures(t);
+    for (const t of [bun, rust]) {
+      fixtures(t);
+      await linkChannels(t);
+    }
   }, 180_000);
 
   afterAll(async () => {
@@ -207,6 +245,14 @@ describe("agent routes, Rust against Bun", () => {
     test(a.name, async () => expect(await ask(rust, a)).toEqual(await ask(bun, a)), 30_000);
   }
 
+  test("the column has its rows, and the reading both sides", async () => {
+    const { rows } = JSON.parse((await ask(rust, { name: "", path: "/api/agent-channels/column" })).body);
+    expect(rows.map((r: { chat: string; down: boolean; why: string }) => [r.chat, r.down, r.why])).toEqual(["1001", "77", "a@g.us", "nobody"].map((chat) => [chat, true, "one thing to look at"]));
+    const talk = JSON.parse((await ask(rust, { name: "", path: "/api/agent-channels/conversation?chat=77" })).body);
+    expect(talk.lines.map((l: { by: string }) => l.by)).toEqual(["person", "person", "agent", "agent", "service", "person"]);
+    expect([talk.answering, talk.link]).toEqual(["main", "https://chat.example/g/77"]);
+  });
+
   test("creating agents left the same files", () => {
     const left = (t: Target) => {
       const root = dirname(t.home);
@@ -219,6 +265,15 @@ describe("agent routes, Rust against Bun", () => {
       };
     };
     expect(left(rust)).toEqual(left(bun));
+  });
+
+  test("the service's file gone: the rows stay, the reading says it cannot", async () => {
+    for (const t of [bun, rust]) for (const end of ["", "-wal", "-shm"]) rmSync(join(channelsHome(t), `channels.sqlite${end}`), { force: true });
+    for (const [path, status] of [["column", 200], ["conversation?chat=77", 503]] as const) {
+      const [ours, theirs] = [await ask(rust, { name: path, path: `/api/agent-channels/${path}` }), await ask(bun, { name: path, path: `/api/agent-channels/${path}` })];
+      expect(ours).toEqual(theirs);
+      expect(ours.status).toBe(status);
+    }
   });
 
   test("another machine gets the same bytes compressed", async () => {

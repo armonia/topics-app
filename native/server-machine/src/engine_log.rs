@@ -7,8 +7,9 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use regex::Regex;
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::Connection;
 use serde_json::Value;
+use topics_server_agents::open_channels_db;
 
 use crate::js::{self, object};
 use crate::Env;
@@ -39,7 +40,7 @@ fn open(path: &Path) -> Option<Connection> {
     if !path.is_file() {
         return None;
     }
-    Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX).ok()
+    open_channels_db(path).ok()
 }
 
 fn has_column(db: &Connection, name: &str) -> rusqlite::Result<bool> {
