@@ -74,8 +74,8 @@ export interface DispatcherDeps {
   measureDelivery?: (taskId: string) => Promise<void>;
   /** Writes the D20 visual proof on a planted node branch; answers the new branch tip, or `null` when nothing was added (`services/node-delivery-proof.ts`). */
   proveDelivery?: (taskId: string, branch: string) => Promise<string | null>;
-  /** D24 on a planted branch: the refusal text the agent must read (a commit with `Req:` or `Change:`), or null. */
-  workRefBeforeReview?: (taskId: string, branch: string) => Promise<string | null>;
+  /** D24 on a planted branch: the refusal the agent must read, `{ tip }` when the board declared the trailer itself, or null. */
+  workRefBeforeReview?: (taskId: string, branch: string) => Promise<string | { tip: string } | null>;
   /** The same bar measured before the card enters review: the red the agent must read, or null. `onSlot`: see `RemoteNodeHost.measureDeliveryRed`. */
   measureBeforeReview?: (taskId: string, opts?: MeasureBeforeReviewOpts) => Promise<string | null | undefined>;
   /** Publishes the planted branch of a node delivery (push, pull request): a refusal text keeps the card out of review. */
