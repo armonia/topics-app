@@ -61,12 +61,12 @@ spengono singolarmente.
 | # | cosa | fatto quando | chi | stima |
 | --- | --- | --- | --- | --- |
 | 1 | Unire `topics/rust-port` in `main`, spento (contiene `main` salvo gli ultimi commit, due già ripresi) | CI di `main` verde | agente | una card |
-| 2 | `release.sh` compila il binario Rust dentro la release e il supervisore rifiuta quello di un altro commit (oppure: rilasci fermi, per iscritto, finché non c'è) | una release porta il suo binario | agente | una card |
+| 2 | Ogni release ha il suo programma Rust: **fatto** il 27/12 (RUSTSRV-11). Chiave = alberi git di `native/`, `server-rs/` e `server/db/migrations`. Stessa chiave: si riusa. Chiave nuova: `release.sh` prende l'artefatto della corsa «Rust server» verde con quella chiave e lo tiene in `~/.topics/server-rs/<chiave>/`; se non c'è, la release aspetta (uscita 5, motivo in `release.log`) e il giro dopo riprova. Il supervisore rifiuta un'altra chiave e torna a Bun; `healthz` dichiara `commit` (release) e `programCommit`. Rust spento: come prima | prove con `gh` e server finti (`scripts/server-program.test.ts`). **Manca una corsa «Rust server» verde**: senza, nessuna release con chiave nuova si accende. Non provato sul Mac né con un artefatto vero | agente | fatto; la corsa verde è la riga 5 |
 | 2b | Binario sul Mac (`TOPICS_RUST_FRONT_BIN`), poi porta e cancello su Bun | `status` dice `serving`, richieste nel log, 3 giorni senza un rifiuto sbagliato | agente sul Mac, sì di Attilio | mezz'ora |
-| 3 | Portare o rinunciare per iscritto ciò che resta in `before-switch-on.md` e le PR entrate dopo l'ultima fusione (`before-switch-on.md`). Dall'accensione, e finché `release.sh` non compila il binario: **nessun rilascio e nessuna unione in `server/` o nelle migrazioni**. `server/` non è inerte: da lì Rust legge le migrazioni e avvia il ponte AI e l'MCP. Il rifiuto di partire con migrazioni ignote è fatto (RUSTSRV-09) | ogni riga: portata, o rinunciata per iscritto | agente | una card |
+| 3 | Portare o rinunciare per iscritto ciò che resta in `before-switch-on.md` e le PR entrate dopo l'ultima fusione (`before-switch-on.md`). Prima dell'accensione serve la riga 2 in produzione. `server/` non è inerte: da lì Rust legge le migrazioni e avvia il ponte AI e l'MCP. Il rifiuto di partire con migrazioni ignote è fatto (RUSTSRV-09) | ogni riga: portata, o rinunciata per iscritto | agente | una card |
 | 4 | Rotte a 501 e contratto senza Bun: **fatto** il 26/12 | 0 rossi fuori da `s6-test` (misurato) | agente | fatto |
 | 5 | `server-rs` verde sui quattro bersagli, e i test **eseguiti** su Apple Silicon | ultima CI (`ae081225`, 26/12): compila sui quattro; test rossi solo su Mac Intel (8, fra cui uno del browser noto) e Windows (7), cause curate e non rimisurate; arm64 si compila e basta. **I test eseguiti su arm64 sono bloccanti** | agente | una o due card |
-| 6 | Supervisore che sceglie Bun o il binario e ritorno: **fatto su Linux con un server finto**. Resta il binario per release dalla CI (tenuto 7 giorni: copiarlo fuori); l'artefatto ha solo server e turn host, servono anche Node, `node_modules` e il PATH di launchd per il ponte AI | provato sulla copia, andata e ritorno | agente sul Mac | una card |
+| 6 | Supervisore che sceglie Bun o il binario e ritorno: **fatto su Linux con un server finto**. Il binario per release è la riga 2; l'artefatto ha solo server e turn host, servono anche Node, `node_modules` e il PATH di launchd per il ponte AI | provato sulla copia, andata e ritorno | agente sul Mac | una card |
 | 7 | Sentinella (`scripts/server-sentinel.ts`): **fatta** | ogni soglia provata facendola scattare (su Linux) | agente | fatto |
 | 8 | Contare i lavori accesi senza la persona: `SELECT COUNT(*) FROM scheduled_jobs WHERE enabled = 1 AND deleted_at IS NULL AND unsigned_start IS NOT NULL`. Rust li giudica a ogni avvio come Bun; il numero serve a sapere chi guardare la prima ora | ogni lavoro contato ha girato, o il rifiuto dice perché | agente sul Mac | 10 minuti |
 | 9 | Prova sulla copia (sotto) | tutti i numeri a zero | agente sul Mac | una giornata |
@@ -94,11 +94,11 @@ agenti sui worktree vivi.
    conteggio della riga 8.
 2. Dispatcher e lavori programmati in pausa. Copia di sicurezza del database.
 3. Il supervisore (`start-prod.sh`) riavviato una volta da un checkout che
-   legge l'interruttore. Poi `TOPICS_RUST_FRONT_BIN=<binario di quel commit> bun run server:rust`:
-   copia il database, installa il binario, scrive `~/.topics/server-engine` e chiede
+   legge l'interruttore. Poi `bun run server:rust`:
+   prende dalla CI il programma della release in servizio, copia il database, scrive `~/.topics/server-engine` e chiede
    a Bun il riavvio quando è fermo, con `zeroTurns=1`. Un riavvio di Bun da solo
-   **non accende niente**. Senza la variabile il comando compila dal checkout, che
-   può essere un commit diverso da quello della release.
+   **non accende niente**. `TOPICS_RUST_FRONT_BIN` indica un programma già
+   scaricato, rifiutato se la sua chiave non è quella della release.
 4. Un'ora guardata con la sentinella, poi si riaprono dispatcher e lavori, poi
    24 ore.
 
@@ -156,6 +156,6 @@ ragionevole, con porta, cancello e fette accese prima.
   suo livello restano a chi guarda. Con integrità rotta la copia si ripristina a
   mano: il verdetto ne dice il percorso.
 - Righe 2 e 6: la scelta nel supervisore e il ritorno sono provati su Linux con un
-  server finto; mancano il binario per release e la prova sul Mac.
+  server finto, e così il programma per release; manca la prova sul Mac.
 - I gesti ancora non collegati sono il punto 2 di `before-switch-on.md`: vanno
   portati, o rinunciati per iscritto, prima della riga 1.

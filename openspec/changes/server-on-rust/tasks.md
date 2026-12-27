@@ -5,7 +5,7 @@
 Tutte le fette hanno il codice in `native/server-*`, il server senza Bun
 (`TOPICS_RUST_SOLO=1`) le serve insieme, e tutti i rami del porting sono uniti.
 Non è acceso da nessuna parte, e **non è ancora da accendere**: restano i punti
-aperti di `before-switch-on.md` (rilasci a Rust acceso, alcuni gesti non
+aperti di `before-switch-on.md` (una corsa «Rust server» verde, alcuni gesti non
 collegati, macOS e Windows sul codice unito, la copia del database vero). Il
 piano è in `switch-on.md`.
 
