@@ -235,7 +235,9 @@ impl CardCloser {
                 .collect::<rusqlite::Result<_>>()
             })
             .map_err(|e| e.to_string())?;
-        let ours = |path: &str| self.host.roots().is_none_or(|roots| roots.all().iter().any(|root| inside(path, root)));
+        // Roots nobody could read say of no folder whose it is: they all stay.
+        let roots = self.host.roots().ok_or("le cartelle di Topics non si leggono")?;
+        let ours = |path: &str| roots.all().iter().any(|root| inside(path, root));
         let live = |w: &StoredRow| w.archived_checkout_ref.as_deref().unwrap_or("").is_empty() && exists(&w.abs_path);
         Ok(self.host.rows()?.into_iter().filter(|w| ids.contains(&w.id) && live(w) && ours(&w.abs_path)).collect())
     }
