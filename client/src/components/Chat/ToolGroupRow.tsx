@@ -44,7 +44,7 @@ function ToolGroupRow({ tools, sessionKey, messageId, onPlanDecision }: { tools:
   const locale = useLocale();
   const usageText = useUsageText();
   const { metered, onPlan = true } = useContext(TurnHeaderContext) ?? {};
-  const settledMetricClass = useSettledMetricClass('toolgroup');
+  const settledMetricClass = useSettledMetricClass();
   const [open, setOpen] = useState(false);
   const summary = useMemo(() => summarizeToolGroup(tools), [tools]);
   const firstFailure = useMemo(() => (summary.errors > 0 ? firstFailedTool(tools) : null), [summary.errors, tools]);
