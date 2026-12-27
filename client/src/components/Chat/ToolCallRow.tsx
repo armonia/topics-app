@@ -255,7 +255,6 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
   const summaryCut = useIsTextCut(summaryRef, display.summary);
   const Icon = iconForCall(toolCall.name, detail);
   const workKind = workKindOf(toolCall.name, detail);
-  const saidAsName = label || workKind ? undefined : display.said;
   const status = toolCall.status ?? 'pending';
   // A call the server marked `pending` has NOT started: the native runtime
   // announces it while the model writes it and runs it after the calls before
@@ -498,17 +497,12 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
               cioè non diceva niente — e teneva occupata una colonna a destra
               per tutte le righe pur di servirne una su cento. */}
           {isError && <X size={11} className="flex-shrink-0 text-red-500 self-center" aria-label={tr('tool.failed')} />}
-          {/* A command is named by what it does; background work keeps its name and says it after. */}
           <span
             data-testid="tool-call-name"
-            title={saidAsName}
-            className={`flex-shrink-0 truncate font-medium ${saidAsName ? 'max-w-[75%]' : display.summary ? 'max-w-[55%]' : ''} ${isRunning ? 'text-primary' : isError ? 'text-red-500' : 'text-app-text'}`}
+            className={`flex-shrink-0 truncate font-medium ${display.summary ? 'max-w-[55%]' : ''} ${isRunning ? 'text-primary' : isError ? 'text-red-500' : 'text-app-text'}`}
           >
-            {label ?? saidAsName ?? toolNameLabel(isQuestionTool ? 'AskUserQuestion' : display.name, tr)}
+            {label ?? toolNameLabel(isQuestionTool ? 'AskUserQuestion' : display.name, tr)}
           </span>
-          {display.said && !saidAsName && (
-            <span data-testid="tool-call-said" title={display.said} className="ml-1.5 max-w-[65%] flex-shrink-0 truncate text-app-text">{display.said}</span>
-          )}
           {display.summary && isSubAgent && (
             <span
               className="ml-1 min-w-0 flex items-baseline text-mini text-app-text-secondary"

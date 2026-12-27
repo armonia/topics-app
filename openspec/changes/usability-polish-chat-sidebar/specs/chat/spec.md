@@ -22,20 +22,15 @@ Ogni turno dell'assistente SHALL avere una testata su una riga con: l'agente (no
 - **THEN** agente, modello, durata del turno ed esito compaiono solo sulla prima riga
 - **AND** le altre righe dicono solo i propri comandi
 
-### Requirement: CHAT-USAB-02 — La riga di un comando dice cosa fa e il comando si spiega all'hover
+### Requirement: CHAT-USAB-02 — Il comando di shell sta in cima alla riga e si spiega all'hover
 
-Una riga Shell SHALL dire in parole cosa fa il comando, al posto del nome generico: la descrizione dell'agente, altrimenti lo script lanciato, altrimenti il verbo del programma, senza chiamare un modello. Il comando eseguito (senza il `cd` iniziale) SHALL seguire, monospaziato. Un comando di cui non si può dire niente SHALL tenere il nome generico e il comando. Il lavoro in background SHALL tenere il suo nome e dire subito dopo cosa fa; lo stesso testo SHALL comparire nella riga «sta lavorando» al posto di «Esegue:». All'hover o al focus sul comando SHALL aprirsi un riquadro tipo IntelliSense che spiega il programma, le opzioni riconosciute, la cartella di lavoro e il codice d'uscita.
+Una riga Shell SHALL mostrare il comando eseguito (senza il `cd` iniziale) come testo principale, monospaziato, con la descrizione dell'agente come testo secondario. All'hover o al focus sul comando SHALL aprirsi un riquadro tipo IntelliSense che spiega il programma, le opzioni riconosciute, la cartella di lavoro e il codice d'uscita.
 
-#### Scenario: Cosa fa il comando senza aprire la riga
+#### Scenario: Comando visibile senza aprire la riga
 - **GIVEN** una chiamata Bash con comando `rg -n "MessageHeader|turnMeta" client/src/components/Chat | head -20` e descrizione «Cerca dove nasce la testata del turno»
 - **WHEN** il riepilogo delle azioni è aperto
-- **THEN** la riga dice «Cerca dove nasce la testata del turno»
-- **AND** il comando segue come testo secondario
-
-#### Scenario: Senza descrizione
-- **GIVEN** una chiamata Bash `git status` senza descrizione
-- **WHEN** la riga è chiusa
-- **THEN** dice «Controlla lo stato di git»
+- **THEN** la riga mostra `rg -n "MessageHeader|turnMeta" client/src/components/Chat | head -20` come testo principale
+- **AND** la descrizione compare come testo secondario
 
 #### Scenario: Spiegazione all'hover
 - **GIVEN** la stessa riga

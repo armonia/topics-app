@@ -24,7 +24,6 @@
  * indicator is never silently gated by an unset field (the bug class that
  * plagued the per-type call sites).
  */
-import { commandSaid } from '../../../shared/command-phrase';
 import { useMemo } from 'react';
 import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
@@ -247,8 +246,6 @@ export interface SessionActivitySignal {
   working: boolean;
   /** The tool Claude is currently running (from lastTool), when working. */
   tool?: string;
-  /** What the running command does, in words (`shared/command-phrase.ts`); only for a shell tool. */
-  toolSaid?: string;
   /** What the session is doing, for the loader's movement (`actionForPhase`). Always set by `deriveSessionActivity`. */
   action?: AgentAction;
   /** The pending approval kind (plan/edit/bash/other), when tier === 'input'. */
@@ -438,7 +435,7 @@ function sessionActivityEqual(a: Map<string, SessionActivitySignal>, b: Map<stri
     const vb = b.get(k);
     if (!vb) return false;
     if (va.phase !== vb.phase || va.tier !== vb.tier || va.working !== vb.working
-      || va.action !== vb.action || va.tool !== vb.tool || va.toolSaid !== vb.toolSaid || va.approvalKind !== vb.approvalKind || va.since !== vb.since) return false;
+      || va.action !== vb.action || va.tool !== vb.tool || va.approvalKind !== vb.approvalKind || va.since !== vb.since) return false;
   }
   return true;
 }
@@ -606,7 +603,6 @@ export function deriveSessionActivity(
       tier,
       working,
       tool: working ? st.lastTool?.name : undefined,
-      toolSaid: working ? commandSaid(st.lastTool) : undefined,
       action: actionForPhase(st.phase, working ? st.lastTool?.name : undefined),
       approvalKind: tier === 'input' ? st.pendingApproval?.kind : undefined,
       // Prefer the running tool's start (freshest) when working, else the phase

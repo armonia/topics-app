@@ -1,10 +1,9 @@
 import type { ReactNode } from 'react';
-import type { RunningTool } from './runningToolLabel';
 
 /**
  * The ONE "the agent is working" row, shared by the chat transcript and the
  * task drawer (card 045ef721). Left: the glyph, the phrase and, when a tool is
- * running, what it is doing (a command says it in words) or "Esegue: <tool>". The numbers (timer, tokens, rate) are children:
+ * running, "Esegue: <tool>". The numbers (timer, tokens, rate) are children:
  * the chat shows them all the time (CHAT-LIVEBAR-01), the drawer on hover.
  * Vertical padding is 8px on both sides, always, so the two surfaces cannot
  * drift apart again.
@@ -24,8 +23,8 @@ export function TurnLoader({
   icon: ReactNode;
   phrase: ReactNode;
   phraseClassName?: string;
-  /** The tool running now, or null. A `said` one is a sentence and takes no prefix. */
-  tool?: RunningTool | null;
+  /** Short description of the tool running now, or null. */
+  tool?: string | null;
   /** Already-translated "Running:" prefix. */
   runningLabel?: string;
   /** The numbers: shown only while the row is hovered or focused. */
@@ -49,8 +48,8 @@ export function TurnLoader({
       {icon}
       <span className={`${phraseClassName} min-w-0 truncate`} data-testid="turn-phrase">{phrase}</span>
       {tool && (
-        <span className="min-w-0 shrink-[999] truncate text-app-text-muted" data-testid="turn-running-tool" title={tool.text}>
-          {tool.said ? tool.text : `${runningLabel ?? 'Esegue:'} ${tool.text}`}
+        <span className="min-w-0 shrink-[999] truncate text-app-text-muted" data-testid="turn-running-tool" title={tool}>
+          {runningLabel ?? 'Esegue:'} {tool}
         </span>
       )}
       {children && (

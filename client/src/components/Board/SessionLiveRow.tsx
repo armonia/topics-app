@@ -17,7 +17,6 @@ import { useEffect, useState } from 'react';
 import { TaskActionLoader } from '../Layout/StreamingIndicator';
 import type { LoaderActivity } from '../Layout/squareLoader';
 import { TurnLoader } from '../Chat/TurnLoader';
-import type { RunningTool } from '../Chat/runningToolLabel';
 import { useT } from '../../hooks/useT';
 import { fmtLive } from './format';
 import { startVisibleInterval } from '../../state/documentVisibility';
@@ -38,8 +37,8 @@ export function SessionLiveRow({ phase, since, tool, taskId, activity }: {
   phase: string;
   /** Start of the current run, when it is actually running: drives the ticker. */
   since?: string | null;
-  /** The tool running now, when known. */
-  tool?: RunningTool | null;
+  /** Short label of the tool running now, when known. */
+  tool?: string | null;
   /** The card whose agent this row speaks for: the loader plays what that agent is doing. */
   taskId?: string;
   /** Overrides the task's action (previews); without either the loader thinks. */

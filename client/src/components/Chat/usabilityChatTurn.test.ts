@@ -33,12 +33,12 @@ describe('CHAT-USAB-04: the reasoning stays where it happened', () => {
   });
 });
 
-describe('CHAT-USAB-02: what the command does leads, the command follows', () => {
-  test('the Shell label says the description and keeps the command without the cd', () => {
+describe('CHAT-USAB-02: the command leads, the description is secondary', () => {
+  test('the Shell label shows the command without the cd and keeps the description aside', () => {
     const tc = { id: 'b', name: 'Bash', args: {}, detail: { type: 'shell', command: 'cd /x && rg -n "a" src | head -20', description: 'Find it' } } as ToolCall;
     const label = buildToolDisplayLabel(resolveToolDetail(tc));
     expect(label.summary).toBe('rg -n "a" src | head -20');
-    expect(label.said).toBe('Find it');
+    expect(label.secondary).toBe('Find it');
   });
 
   test('rg and -n are explained', () => {

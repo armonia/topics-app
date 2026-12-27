@@ -15,7 +15,6 @@
  * and the humanized name stays.
  */
 import { classifyToolAction } from './agent-action';
-import { describeCommand } from './command-phrase';
 
 export type ToolCategory = 'read' | 'write' | 'search' | 'network' | 'browser' | 'shell' | 'other';
 
@@ -49,8 +48,8 @@ function knownTopicsPhrase(tool: string, a: Record<string, unknown>): Phrase | n
     case 'google_call': return { text: 'Chiama Google', category: 'network' };
     case 'read_chat_messages': return { text: 'Legge i messaggi', category: 'read' }; // allow-italian: shared module, phrases move to i18n in card 8814b239
     case 'send_chat_message': return { text: 'Scrive un messaggio', category: 'write' }; // allow-italian: shared module, phrases move to i18n in card 8814b239
-    case 'run_command': return { text: describeCommand(str(a.command), a.description) ?? 'Lancia un comando', category: 'shell' };
-    case 'run_script': return { text: str(a.scriptName) ? `Lancia lo script ${str(a.scriptName)}` : 'Lancia uno script', category: 'shell' }; // allow-italian: shared module, phrases move to i18n in card 8814b239
+    case 'run_command': return { text: 'Lancia un comando', category: 'shell' };
+    case 'run_script': return { text: 'Lancia uno script', category: 'shell' };
     case 'list_processes': return { text: 'Elenca i processi', category: 'shell' };
     case 'read_process_output': return { text: 'Legge l’output del processo', category: 'shell' }; // allow-italian: shared module, phrases move to i18n in card 8814b239
     case 'stop_process': return { text: 'Ferma il processo', category: 'shell' }; // allow-italian: shared module, phrases move to i18n in card 8814b239

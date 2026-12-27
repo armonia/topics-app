@@ -172,7 +172,7 @@ export function DisclosureBody({ open, children, className, id, testId, onMotion
   if (!open && !closing) return null;
   return (
     <div ref={trackRef} data-disclosure="" className="grid" style={{ gridTemplateRows: open ? '1fr' : '0fr' }}>
-      <div className="min-h-0 min-w-0">
+      <div className="min-h-0">
         <div ref={contentRef} id={id} data-testid={testId} className={className}>
           {typeof children === 'function' ? children() : children}
         </div>
