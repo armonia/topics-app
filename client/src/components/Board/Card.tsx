@@ -29,6 +29,7 @@ import { MorphText } from '../Shared/MorphText';
 import { PreviewMedia } from './PreviewMedia';
 import type { DraftPreview } from './draftPreview';
 import { CompactQuestion } from './CompactQuestion';
+import { cardConsent } from './cardQuestion';
 import { DraftCard } from './DraftCard';
 import { DeliveryFiles } from './DeliveryFiles';
 import { isDeliverySheetPath } from '../../../../shared/media-kind';
@@ -1758,7 +1759,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
       )}
       {/* COMPACT: a question with quick replies shows both (`CompactQuestion`). */}
       {compact && !titleOnly && task.status === 'review' && pending && (
-        <CompactQuestion question={pending.question} options={replyOptions} busy={busy} onAnswer={answer} />
+        <CompactQuestion question={pending.question} options={replyOptions} busy={busy} consent={cardConsent(task, replyOptions)} onAnswer={answer} />
       )}
       {!compact && <CardSteps task={task} steps={children} onOpen={onOpen} />}
       {/* Description preview — plain text, clamped (the full markdown lives in

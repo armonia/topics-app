@@ -95,6 +95,13 @@ describe('questionKey', () => {
     expect(q({ ...enter, composing: true }, { at: 0 })).toEqual({ do: 'pass' });
   });
 
+  test('words in the free field were typed after the question: their Enter is never too early', () => {
+    const typed = { focus: 'line', at: 3, fieldEmpty: false, canSend: true, openForMs: 10 } as const;
+    expect(q(enter, typed)).toEqual({ do: 'pass' });
+    expect(q(modEnter, typed)).toEqual({ do: 'send' });
+    expect(q(enter, { ...typed, fieldEmpty: true })).toEqual({ do: 'swallow' });
+  });
+
   test('consent: never a plain Enter, on no focus, and a number only highlights', () => {
     for (const focus of ['option', 'send', 'line', 'none', 'composer'] as const) {
       expect(q(enter, { at: 0, consent: true, focus, canSend: true })).toEqual({ do: 'swallow' });

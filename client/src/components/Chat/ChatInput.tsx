@@ -2,6 +2,7 @@ import { useState, useEffect, useLayoutEffect, useRef, useCallback, useId, useMe
 import { ChatErrorLine } from './ChatErrorLine';
 import { useServerUnreachable } from '../../lib/connectionProgress';
 import { isComposingKey } from '../../lib/isComposingKey';
+import { answerFromComposer } from '../../hooks/useAnswerKeys';
 import { useT } from '../../hooks/useT';
 import { createPortal } from 'react-dom';
 import { X, Paperclip, Mic, MicOff, Volume2, VolumeX, Send, Square, MessageSquare, Phone, PhoneOff, Plus, Download, RotateCw, SquareSlash, Maximize2, Minimize2 } from 'lucide-react';
@@ -1242,6 +1243,9 @@ export function ChatInput({
       return;
     }
     
+    // An empty field lends its keys to the question of this chat (ASK-16).
+    const empty = !message && !hasAttachments && mentionedFiles.length === 0 && !replyingTo && !editingMessage;
+    if (empty && answerFromComposer(e.nativeEvent, e.currentTarget)) return;
     if (handleHistoryArrow(e)) return;
     parentOnKeyDown(e);
   };

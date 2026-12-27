@@ -184,6 +184,9 @@ test.describe.serial("La domanda porta l'immagine", () => {
       expect(violations).toEqual([]);
       await form.locator('input[type="radio"]').first().focus();
       await page.keyboard.press("ArrowDown");
+      // The arrows move, Enter picks (ASK-16).
+      await expect(form.locator('input[type="radio"]:checked')).toHaveCount(0);
+      await page.keyboard.press("Enter");
       await expect(form.locator('input[type="radio"][value="Loud"]')).toBeChecked();
 
       // Touching the picture picks the option.

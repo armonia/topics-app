@@ -136,6 +136,28 @@ niente in più da guardare (`tests/e2e/sidebar-one-motion.spec.ts`).
 Righe dense di lista, card della board, chip di stato, tab, tendine, modali, la tray della
 barra dei menu.
 
+### I tasti che rispondono
+
+Una regola sola per ogni dialogo e ogni domanda, in `client/src/lib/answerKeys.ts`
+(requisiti DIALOG-02 e ASK-16). Il tasto è scritto dentro il pulsante che aziona. ⌘ è Ctrl fuori
+dal Mac.
+
+| Dove | Invio | ⌘ Invio | Altri tasti |
+| --- | --- | --- | --- |
+| Conferma che si può annullare | conferma | conferma | Esc annulla |
+| Conferma che non si può annullare | niente | conferma | Esc annulla |
+| Campo di una riga in un dialogo | risposta principale | risposta principale | Esc annulla |
+| Campo di più righe in un dialogo | va a capo | risposta principale | Esc annulla |
+| Pulsante raggiunto con Tab | preme quel pulsante | risposta principale | |
+| Domanda | sceglie l'evidenziata | sceglie l'evidenziata e invia | frecce spostano, 1-9 scelgono |
+| Scelta multipla | niente | invia | Spazio o 1-9 segnano |
+| Soldi, pubblico, persone, irreversibile, piano, permesso | niente | risponde | frecce e 1-9 evidenziano |
+| Campo della chat con del testo | invia il messaggio | come prima | tutti i tasti sono suoi |
+| Campo della chat vuoto, con una domanda | sceglie l'evidenziata | risponde | Freccia giù entra nella domanda |
+
+Non rispondono mai: un tasto tenuto premuto, uno dentro una composizione di testo, un Invio nei
+primi 400 ms. Una conferma nuova dichiara `irreversible`; nel dubbio è `true`.
+
 ## Do's and Don'ts
 
 - Do: ogni funzione ha la sua interfaccia, interruttore più stato (cosa fa adesso e perché).

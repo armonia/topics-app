@@ -46,6 +46,7 @@ import { holdTopic } from '../../state/topicSubscriptions';
 import { mergeTaskTimeline, type TimelineItem } from './taskTimeline';
 import { deliveryNotesToFold } from './taskDeliveryNotes';
 import { AskBox } from './AskBox';
+import { cardConsent } from './cardQuestion';
 import { canDecideReview } from '../../../../shared/board';
 import { stripMarkdown } from '../../lib/stripMarkdown';
 import { usePaneAlive } from '../../state/paneLiveness';
@@ -1431,6 +1432,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
                         question={pending ? stripMarkdown(pending.question) : (task.humanAsk ?? null)}
                         options={pending ? replyOptions : []}
                         busy={sending || busy || uploading}
+                        consent={cardConsent(task, replyOptions)}
                         onAnswer={(opt) => void answerOption(opt)}
                       />
                     </div>
