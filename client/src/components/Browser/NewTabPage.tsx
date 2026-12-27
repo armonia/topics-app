@@ -46,7 +46,7 @@ import { useClosedTabs } from '../../state/pane/adapters';
 import { normalizeTerminalAgent, TERMINAL_AGENT_LABELS } from '../../lib/terminalAgents';
 import { TERMINAL_AGENT_TYPES, type TerminalAgentType } from '../../../../shared/terminal-session-types';
 import { useBoardAttention, useBoardWorkCounts } from '../Layout/BoardTabCounts';
-import { forgetSite, rankSites, siteKeyOf, sitesSnapshot, subscribeSites } from '../../state/browserSiteHistory';
+import { agentPagesHidden, forgetSite, rankSites, siteKeyOf, sitesSnapshot, subscribeSites } from '../../state/browserSiteHistory';
 import { openSeenPage, seenWhen } from '../../lib/openSeenPage';
 import { addCatalogue } from '../../lib/i18n';
 import NEW_TAB_IT from '../../lib/i18n-new-tab-it';
@@ -218,7 +218,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
   }, [text, index, hasImages, asked, fileRoots, projectPath, historyFilter]);
   // The rows of one text only grow: a list that lands late (files, scripts, a
   // chat renamed meanwhile) goes below what is already under the fingers.
-  const sameText = `${asked ?? ''}\n${hasImages}\n${projectPath ?? ''}\n${historyFilter.kind ?? ''}${historyFilter.range}\n${text}`;
+  const sameText = `${asked ?? ''}\n${hasImages}\n${projectPath ?? ''}\n${historyFilter.kind ?? ''}${historyFilter.range}${agentPagesHidden()}\n${text}`;
   const [wideRank, setWideRank] = useState<{ on: string; rank: Map<string, number> | null }>({ on: '', rank: null });
   const [shown, setShown] = useState({ on: sameText, from: fresh, rows: fresh });
   let candidates = shown.rows;
