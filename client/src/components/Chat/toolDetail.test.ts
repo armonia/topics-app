@@ -15,6 +15,9 @@ import { describe, expect, test } from 'bun:test';
 import { buildToolDisplayLabel, resolveToolDetail, subAgentBodyDescription } from './toolDetail';
 import { deriveToolDetail } from '../../../../shared/tool-detail';
 import type { ToolCall } from '../../types';
+import { loadToolWords } from '../../lib/toolWords';
+
+await loadToolWords();
 
 describe('deriveToolDetail — background / harness tools', () => {
   test('background Bash carries the background flag + label', () => {

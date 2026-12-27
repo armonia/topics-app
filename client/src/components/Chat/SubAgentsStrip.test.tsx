@@ -28,6 +28,9 @@ import { resetOpenLinkDedupeForTest } from '../../lib/openLink';
 import { SubAgentsStrip } from './SubAgentsStrip';
 import { __resetMessageStore, updateMessages } from '../../state/messageStore';
 import type { LiveWorkRow } from '../../../../shared/live-work';
+import { loadToolWords } from '../../lib/toolWords';
+
+await loadToolWords();
 
 const g = globalThis as unknown as Record<string, unknown>;
 const saved = { window: g.window };

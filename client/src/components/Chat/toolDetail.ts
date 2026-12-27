@@ -15,7 +15,7 @@ import { workKindOf } from './workKind';
 import { parseToolCallDetail } from '../../../../shared/tool-call-detail';
 import { deriveToolDetail, goalStepsAsTodo, isGoalStepsTool, isSetGoalTool, pageHost } from '../../../../shared/tool-detail';
 import { phraseFor } from '../../state/toolPhraseFallback';
-import { bareToolName } from '../../../../shared/tool-phrase';
+import { bareToolName } from '../../../../shared/tool-name';
 import { sayDoing, type Tr } from '../../lib/doing';
 import { taskTitleIn } from '../../../../shared/task-tool';
 

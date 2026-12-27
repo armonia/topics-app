@@ -9,6 +9,9 @@
 import { describe, expect, test } from 'bun:test';
 import { cardProgressLine } from './cardProgressLine';
 import { t } from '../../lib/i18n';
+import { loadToolWords } from '../../lib/toolWords';
+
+await loadToolWords();
 
 const tr = (key: string, vars?: Record<string, string>) => t(key, 'it', vars);
 

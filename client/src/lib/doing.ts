@@ -5,7 +5,8 @@
  */
 import type { Act } from '../../../shared/shell-act';
 import type { ShellReading } from '../../../shared/shell-reading';
-import { toolPhrase, type Doing } from '../../../shared/tool-phrase';
+import type { Doing } from '../../../shared/tool-phrase';
+import { toolDoing, toolWordsReady } from './toolWords';
 import { getBoardTasks } from './boardTasksStore';
 import { findByTaskRef } from '../../../shared/task-tool';
 
@@ -20,6 +21,7 @@ const titleOf = (ref: string): string | undefined => findByTaskRef(getBoardTasks
 
 export function sayDoing(tr: Tr, doing: Doing, cardTitle: (ref: string) => string | undefined = titleOf): string {
   if (doing.text && !doing.background) return doing.text;
+  if (!toolWordsReady()) return tr('doing.any');
   let act: Act = doing;
   if (doing.key.startsWith('card.')) {
     const what = doing.what ?? (doing.card && cardTitle(doing.card));
@@ -35,7 +37,7 @@ export function sayDoing(tr: Tr, doing: Doing, cardTitle: (ref: string) => strin
 
 /** A call by name and arguments, for the surfaces that have both. */
 export function sayCall(tr: Tr, name: string, args: unknown, cardTitle?: (ref: string) => string | undefined): string {
-  return sayDoing(tr, toolPhrase(name, args && typeof args === 'object' ? (args as Record<string, unknown>) : undefined), cardTitle);
+  return sayDoing(tr, toolDoing(name, args && typeof args === 'object' ? (args as Record<string, unknown>) : undefined), cardTitle);
 }
 
 /**
@@ -54,6 +56,6 @@ export function sayLine(tr: Tr, name: string, input: string | null | undefined, 
 export function sayToolLine(tr: Tr, line: string): string {
   const m = /^([\w.-]+): (.+)$/s.exec(line);
   const name = m?.[1] ?? line;
-  if (!/^[A-Za-z][\w.-]*$/.test(name) || toolPhrase(name, undefined).guessed) return line;
+  if (!/^[A-Za-z][\w.-]*$/.test(name) || toolDoing(name, undefined).guessed) return line;
   return sayLine(tr, name, m?.[2]);
 }

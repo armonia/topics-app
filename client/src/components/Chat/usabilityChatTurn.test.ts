@@ -8,6 +8,9 @@ import { foldFinishedTurn, type FoldableGroup } from './turnFold';
 import { resolveToolDetail, rowSentence } from './toolDetail';
 import { t } from '../../lib/i18n';
 import type { ToolCall } from '../../types';
+import { loadToolWords } from '../../lib/toolWords';
+
+await loadToolWords();
 
 const tool = (id: string): ToolCall => ({ id, name: 'Bash', args: { command: 'ls' }, status: 'success' } as ToolCall);
 
