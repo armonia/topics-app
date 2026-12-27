@@ -44,6 +44,7 @@ import { TONES, modelName, niceMax, tokensShort, type Tr } from './hubUsageForma
 import { useProjectQuota } from '../../hooks/useProjectQuota';
 import { ByAccount, ByModel, ByProject, Saving } from './HubUsageBoxes';
 import { ByRepo, MuseByFolder, ProxyAttributionBox, SplitStrip, UsageFilters } from './HubUsageMore';
+import { TitleCommands } from '../Layout/TitleCommands';
 import { readJson } from '../../lib/readJson';
 
 // The section's strings travel with its chunk, before its first render.
@@ -139,26 +140,29 @@ export function HubUsageSection({ kpis, children }: { kpis: DashboardKPIs | null
 
   return (
     <div data-testid="hub-usage-section" className="@container flex flex-col">
-      <header className="sticky top-0 z-[2] flex h-9.5 flex-none items-center gap-2 border-b border-app-border bg-app-bg px-4 @max-2xl:px-3">
-        <BarChart3 size={14} className="flex-none text-app-text-muted" aria-hidden="true" />
-        <h1 className="m-0 text-prose font-semibold text-app-text">{tr('usage.open')}</h1>
-        <span className="flex-1" />
-        <Freshness answering={answering} at={hubAt} reading={reads === null} onRetry={again} />
-        <div role="group" aria-label={tr('usage.open')} className="inline-flex gap-0.5 rounded-sm border border-app-border bg-surface p-0.5 tabular-nums">
-          {HUB_USAGE_DAYS.map((d) => (
-            <button
-              key={d}
-              type="button"
-              data-testid={`hub-usage-range-${d}`}
-              aria-pressed={d === days}
-              onClick={() => setDays(d)}
-              className={`rounded-xs px-2 py-0.5 text-mini font-medium ${d === days ? 'bg-primary text-white' : 'text-app-text-muted hover:text-app-text'} @max-2xl:px-2.5 @max-2xl:py-1 @max-2xl:text-compact`}
-            >
-              {tr(`hubUsage.range.${d}`)}
-            </button>
-          ))}
-        </div>
-      </header>
+      {/* The title is the tab's (or the phone's): here it is only for who listens to the page. */}
+      <h1 className="sr-only">{tr('usage.open')}</h1>
+      <TitleCommands className="flex flex-none items-center justify-end gap-2 px-4 pt-3 @max-2xl:px-3">
+        {(inTitle) => (
+          <>
+            <Freshness inTitle={inTitle} answering={answering} at={hubAt} reading={reads === null} onRetry={again} />
+            <div role="group" aria-label={tr('usage.open')} className="inline-flex gap-0.5 rounded-sm border border-app-border bg-surface p-0.5 tabular-nums">
+              {HUB_USAGE_DAYS.map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  data-testid={`hub-usage-range-${d}`}
+                  aria-pressed={d === days}
+                  onClick={() => setDays(d)}
+                  className={`whitespace-nowrap rounded-xs px-2 py-0.5 text-mini font-medium ${d === days ? 'bg-primary text-white' : 'text-app-text-muted hover:text-app-text'} ${inTitle ? '' : '@max-2xl:px-2.5 @max-2xl:py-1 @max-2xl:text-compact'}`}
+                >
+                  {tr(`hubUsage.range.${d}`)}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+      </TitleCommands>
 
       <div className="flex max-w-310 flex-col gap-3 px-4 pb-6 pt-3.5 @max-2xl:px-3">
         {failure && <div role="alert" data-testid="hub-usage-failure" className="rounded border border-red-500/30 bg-red-500/10 px-2.5 py-1.5 text-compact text-red-600 dark:text-red-400">{failure}</div>}
@@ -215,10 +219,10 @@ export function HubUsageSection({ kpis, children }: { kpis: DashboardKPIs | null
 }
 
 /** How fresh the hub's numbers are, and the way to ask again when it stopped answering. */
-function Freshness({ answering, at, reading, onRetry }: { answering: boolean; at: number | null; reading: boolean; onRetry: () => Promise<unknown> }) {
+function Freshness({ inTitle, answering, at, reading, onRetry }: { inTitle: boolean; answering: boolean; at: number | null; reading: boolean; onRetry: () => Promise<unknown> }) {
   const stale = !answering && !reading;
   return (
-    <span className="flex items-center gap-1.5 @max-2xl:hidden" data-testid="hub-usage-live" data-live={answering ? 'true' : 'false'}>
+    <span className={`flex items-center gap-1.5 ${inTitle ? '' : '@max-2xl:hidden'}`} data-testid="hub-usage-live" data-live={answering ? 'true' : 'false'}>
       {/* The hub may have answered already: until the page has read its own numbers, it is still reading. */}
       <DataFreshness testId="hub-usage-freshness" at={reading ? null : at} stale={stale} />
       {stale && <ReadRetry source={{ reread: onRetry }} testId="hub-usage-live-again" />}

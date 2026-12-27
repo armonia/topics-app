@@ -1,12 +1,15 @@
 ### Requirement: CHAT-MYPROMPTS-01 - The person's own messages stay one gesture away
 
 While a chat is read, the message of the person that the text on screen answers
-SHALL stay on one line at the top of the transcript once it has left the view by
-the top, with its number. The line SHALL offer that message, the one before, the
+SHALL stay on one line at the top of the transcript once nothing of it is left on
+screen, not even behind the title bar, with its number. The line SHALL offer that message, the one before, the
 one after, its whole text and the list of all of them, to filter. It SHALL lie
 over the transcript, move nothing when it appears, and be absent while its
 message is on screen by scrolling, or in a pane under 480 px of height. While it
-shows, no text SHALL be readable above it, up to the top of the chat. Under a
+shows, what passes above it SHALL be behind the veil of the title row
+(CHROME-UNDER-02), never sharp text. After a jump the message rests right below
+the line, which keeps its arrows and says only its number: no message SHALL be
+readable twice. Under a
 finger its buttons SHALL be 44 px and the list a sheet.
 
 The list SHALL hold every message the person typed on the active branch, loaded

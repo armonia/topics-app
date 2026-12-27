@@ -50,6 +50,7 @@ const NOT_A_FLOATING_SURFACE: Record<string, string> = {
   'components/Shared/SidebarUpdateBanner.tsx': 'a status row portalled into its slot, in flow',
   'components/Shared/Toast.tsx': 'the corner notices, with an entrance and an exit of their own per notice',
   'components/Layout/GroupLayout.tsx': "the front browser's tab portalled into the title row, in flow",
+  'components/Layout/TitleCommands.tsx': "the page's commands portalled into the title row, in flow",
   'components/Browser/SelectElementOverlay.tsx': 'the highlight box that follows the picked element',
   'components/Browser/RemoteBrowserPanel.tsx': 'the screencast pane; its dialog is ForgetSiteDialog (ConfirmDialog)',
 };

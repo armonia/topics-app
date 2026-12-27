@@ -85,6 +85,7 @@ import { TopicsMenuPortal } from './app/TopicsMenuPortal';
 import { AppDialogs } from './app/AppDialogs';
 import { FirstRunAndUpdates } from './app/FirstRunAndUpdates';
 import { tabsPlacement } from './lib/tabsPlacement';
+import { watchContentUnder } from './lib/contentUnderBar';
 import { registerOpenQuestionSender } from './lib/openQuestionAnswer';
 import { loadAllOpenQuestions, setChatOpenQuestions } from './state/openQuestionsAll';
 import { loadCloseStates, setCloseState } from './state/closeStates';
@@ -352,6 +353,7 @@ function App() {
   }, [onWSMessage, chatStreamHandler]);
 
   // The runs of commands from the chat, under their code blocks (CHAT-RUN-03).
+  useEffect(() => watchContentUnder(), []);
   useEffect(() => onWSMessage((msg) => noteCommandRunFrame(msg as Parameters<typeof noteCommandRunFrame>[0])), [onWSMessage]);
   // The bell lists every chat's open questions and answers them through the same sender as the chat.
   // The sender goes through a ref: `sendMessage` changes identity with the socket state, and re-running the load on each change would re-render the whole app.

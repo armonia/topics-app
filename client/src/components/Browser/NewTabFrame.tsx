@@ -27,13 +27,13 @@ export function NewTabFrame({ rootRef, testId, busy, over, tall, onPaste, field,
   children?: ReactNode;
 }) {
   return (
-    <div ref={rootRef} className={`${over ? '@container/newtab' : '[container:newtab/size]'} relative min-h-0 flex-1 overflow-auto bg-app-bg`} data-testid={testId} onPaste={onPaste} aria-busy={busy}>
-      {/* In the middle of the pane: 32rem is the page with its usual rows. Counted on the pane and
-          not on what is really below, or the field would jump when the rows land and at every letter. */}
-      <div className={over ? 'w-full pb-4' : 'mx-auto w-full max-w-178 px-3 pb-8 pt-3 @xl/newtab:px-4 @xl/newtab:pt-[max(3rem,calc((100cqh-32rem)/2))]'}>
+    <div ref={rootRef} data-new-tab-page={over ? undefined : ''} className={`under-chrome-scroll ${over ? '@container/newtab' : '[container:newtab/size]'} relative min-h-0 flex-1 overflow-auto bg-app-bg`} data-testid={testId} onPaste={onPaste} aria-busy={busy}>
+      {/* In the middle of what the title bar leaves of the pane: 32rem is the page with its usual rows. Counted
+          on the pane and not on what is really below, or the field would jump when the rows land and at every letter. */}
+      <div className={over ? 'w-full pb-4' : 'mx-auto w-full max-w-178 px-3 pb-8 pt-3 @xl/newtab:px-4 @xl/newtab:pt-[max(3rem,calc((100cqh-var(--chat-gutter)-32rem)/2))]'}>
         {/* No focus ring: the only field here, with the caret from the first frame, is told apart by the
             caret and by the line under it. Raised contrast makes that line stronger. */}
-        <div className={over ? 'sticky top-0 z-10 border-b border-app-border bg-surface contrast-more:border-app-text-muted' : 'overflow-hidden rounded-lg border border-app-border bg-surface shadow-lg contrast-more:border-app-text-muted max-md:bg-app-input'}>
+        <div className={over ? 'sticky top-(--chat-gutter) z-10 border-b border-app-border bg-surface contrast-more:border-app-text-muted' : 'overflow-hidden rounded-lg border border-app-border bg-surface shadow-lg contrast-more:border-app-text-muted max-md:bg-app-input'}>
           <div className="flex min-h-13 items-start gap-2.5 px-3.5 py-2">
             <Search size={17} className={`flex-shrink-0 text-app-text-muted ${tall ? 'mt-3.5' : 'mt-2.5 coarse:mt-3.5'}`} aria-hidden="true" />
             <textarea

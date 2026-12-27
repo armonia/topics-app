@@ -12,6 +12,7 @@
  * Main-bundle code: no pane module is imported from here, only markup.
  */
 import { BoardSkeleton } from '../Board/BoardSkeleton';
+import { TitleCommands } from './TitleCommands';
 import { SpinnerFallback } from '../Shared/Spinner';
 
 /** The theme-agnostic lift used by every skeleton bar (see `Shared/Skeleton`). */
@@ -23,17 +24,13 @@ export type PaneSkeletonKind = 'board' | 'dashboard' | 'profile' | 'file' | 'spi
 
 const KPI_CARDS = 9;
 
-/** `DashboardPane`: header, the 5-column KPI grid (9 cards) and the chart box. */
+/** `DashboardPane`: its commands, the 5-column KPI grid (9 cards) and the chart box. */
 export function DashboardSkeleton() {
   return (
-    <div data-testid="pane-skeleton-dashboard" aria-hidden="true" className="flex-1 flex flex-col min-h-0 overflow-auto">
-      <div className="flex items-center justify-between px-4 py-2 border-b border-app-border flex-shrink-0">
-        <div className="flex items-center gap-2">
-          <div className={`w-3.5 h-3.5 ${BAR}`} />
-          <span className="text-prose font-semibold">{NO_BREAK_SPACE}</span>
-        </div>
-        <span className="text-mini">{NO_BREAK_SPACE}</span>
-      </div>
+    <div data-testid="pane-skeleton-dashboard" aria-hidden="true" className="under-chrome under-chrome-scroll flex-1 flex flex-col min-h-0 overflow-auto">
+      <TitleCommands className="flex flex-shrink-0 items-center justify-end gap-1.5 px-4 pt-3">
+        {() => <span className="text-mini">{NO_BREAK_SPACE}</span>}
+      </TitleCommands>
       <div className="flex flex-col gap-4 p-4">
         <div data-testid="pane-skeleton-kpi-grid" className="grid grid-cols-5 gap-2">
           {Array.from({ length: KPI_CARDS }).map((_, i) => (
