@@ -961,6 +961,34 @@ describe("scheda di consegna (anteprima disegnata dal server)", () => {
     expect(disegno).not.toContain("file modificati");
   });
 
+  const emptyBranchSheet = (s: ReturnType<typeof mk>, afterTurnStart: (taskId: string) => void) => {
+    const t = s.create({ projectId: PID, text: "put the service into operation" });
+    s.addComment({ taskId: t.id, author: "claude", content: "Report of an earlier round.", kind: "delivery" });
+    db.prepare("UPDATE task_comments SET created_at = '2000-01-01T00:00:00.000Z' WHERE task_id = ?").run(t.id);
+    s.update({ taskId: t.id, patch: { status: "in_progress" }, by: "user", actor: "human" });
+    afterTurnStart(t.id);
+    s.recordDelivery({
+      taskId: t.id, branch: "topics/stormy-teardrop", commit: null,
+      stat: { filesChanged: 0, insertions: 0, deletions: 0 },
+    });
+    s.deliverToReviewBySystem({ taskId: t.id, reason: "turni esauriti", cause: "retries_exhausted", uncommittedFiles: 0 });
+    return readFileSync(preview(t.id)!, "utf-8");
+  };
+
+  test("empty branch with this turn's delivery summary: the sheet says nothing to merge", () => {
+    const s = mk();
+    const sheet = emptyBranchSheet(s, (taskId) => {
+      s.addComment({ taskId, author: "claude", content: "Service is live and checked.", kind: "delivery" });
+    });
+    expect(sheet).toContain("non c'e' niente da unire");
+    expect(sheet).not.toContain("non e' consegnato");
+  });
+
+  test("a delivery summary from an earlier turn does not vouch for a silent one", () => {
+    const sheet = emptyBranchSheet(mk(), () => {});
+    expect(sheet).toContain("non e' consegnato");
+  });
+
   /** A DUPLICATE AUTO SHOT IS NOT EVIDENCE, AND A NOTE IS NOT A GATE: measured
    *  2026-09-01, task 1f225c0f carried byte for byte the empty-app frame of
    *  1c8fd103, noted and used anyway. A note still fits an image a PERSON

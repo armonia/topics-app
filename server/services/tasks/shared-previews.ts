@@ -13,10 +13,11 @@ import { createHash } from "node:crypto";
 import { sliceCodePoints } from "../../lib/code-points";
 import type { SharedCore } from "./shared-core";
 import type { SharedCardRead } from "./shared-card-read";
+import type { SharedDeliveryClaims } from "./shared-delivery-claims";
 
 export type SharedPreviews = ReturnType<typeof createSharedPreviews>;
 
-export function createSharedPreviews(db: Database, { fileExists, getTaskRow, lastWordOfThread, now, reviewNote, writeDeliverySheet }: SharedCore, { DESCRIPTION_PREVIEW_CHARS }: SharedCardRead) {
+export function createSharedPreviews(db: Database, { fileExists, getTaskRow, lastWordOfThread, now, reviewNote, writeDeliverySheet }: SharedCore, { DESCRIPTION_PREVIEW_CHARS }: SharedCardRead, { lastTurnStart }: SharedDeliveryClaims) {
 
 
 // ── Review-evidence promotion ──
@@ -95,6 +96,15 @@ const VIDEO_MEDIA = /\.(webm|mp4|mov)$/i;
   }
 
 
+/** An earlier turn's report says nothing about what this one handed in. */
+  function hasDeliveryThisTurn(taskId: string): boolean {
+    const turnStart = lastTurnStart(taskId);
+    return !!db.prepare(
+      "SELECT 1 FROM task_comments WHERE task_id = ? AND kind = 'delivery' AND (? IS NULL OR created_at >= ?) LIMIT 1",
+    ).get(taskId, turnStart, turnStart);
+  }
+
+
 /**
    * L'ULTIMO RAMO, quello che non puo' fallire: se la card non ha evidenza, la
    * si DISEGNA con i fatti che stanno gia' in colonna (ramo, file, lines,
@@ -149,6 +159,7 @@ const VIDEO_MEDIA = /\.(webm|mp4|mov)$/i;
         // scriveva «Nessun codice consegnato» — un'assenza al posto di
         // un'informazione, sul 60% della larghezza della scheda.
         summary: lastWordOfThread(taskId),
+        hasDeliverySummary: hasDeliveryThisTurn(taskId),
       });
       const path = writeDeliverySheet(taskId, svg);
       if (!path) return;

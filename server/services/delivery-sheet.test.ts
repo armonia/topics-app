@@ -119,14 +119,15 @@ describe("renderDeliverySheet", () => {
     expect(dirty).not.toContain("Il ramo non porta ancora nessun commit");
 
     // THE CONTROL, without which the case above would pass with the
-    // distinction switched off too: a clean worktree means the sheet says what
-    // it has always said, and names no file at all.
+    // distinction switched off too: a clean worktree with no delivery summary
+    // means the sheet says what it has always said, and names no file at all.
     const clean = renderDeliverySheet({
       ...base,
       branch: "topics/stormy-teardrop",
       filesChanged: 0,
       uncommittedFiles: 0,
       summary: "Ho spostato le tab da depth 2 a depth 1.",
+      hasDeliverySummary: false,
     });
     expect(clean).toContain("Il ramo non porta ancora nessun commit");
     expect(clean).not.toContain("file modificati");
@@ -140,6 +141,28 @@ describe("renderDeliverySheet", () => {
       uncommittedFiles: null,
     });
     expect(unknown).toContain("Il ramo non porta ancora nessun commit");
+  });
+
+  // Work with no code to write (putting a service into operation) ends on an
+  // empty branch BY DESIGN: calling it undelivered contradicted the summary
+  // printed right above the sentence.
+  test("delivery summary, no commit, clean worktree: nothing to merge", () => {
+    const done = {
+      ...base,
+      branch: "topics/stormy-teardrop",
+      filesChanged: 0,
+      uncommittedFiles: 0,
+      summary: "Servizio messo in produzione e verificato.",
+      hasDeliverySummary: true,
+    };
+    const svg = renderDeliverySheet(done);
+    expect(svg).not.toContain("non e' consegnato");
+    expect(svg).toContain("non c'e' niente da unire");
+
+    // Unmeasured is not clean, and dirty files are still undelivered work.
+    expect(renderDeliverySheet({ ...done, uncommittedFiles: null })).toContain("non e' consegnato");
+    expect(renderDeliverySheet({ ...done, filesChanged: null })).toContain("non e' consegnato");
+    expect(renderDeliverySheet({ ...done, uncommittedFiles: 2 })).toContain("non e' consegnato");
   });
 
   /**
