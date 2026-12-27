@@ -4,7 +4,7 @@
 //! under (`scheduled_jobs.unsigned_start`) is read again at every start.
 
 use std::future::Future;
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -33,12 +33,28 @@ fn digest_of(project_id: Option<&str>, action: &Value) -> String {
     Sha256::digest(stringify(&json!([project_id, action])).as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// `path.resolve`: `.`, `..` and repeated separators are taken out by name.
+fn resolved(path: &str) -> String {
+    let absolute = std::path::absolute(path).unwrap_or_else(|_| PathBuf::from(path));
+    let mut out = PathBuf::new();
+    for part in absolute.components() {
+        match part {
+            Component::ParentDir => {
+                out.pop();
+            }
+            Component::CurDir => {}
+            other => out.push(other),
+        }
+    }
+    out.to_string_lossy().into_owned()
+}
+
 /// Every spelling a folder has among the projects: as named, with links followed,
 /// and under each project whose own path leads to the same place.
 fn spellings_of(db: &Connection, path: &str) -> Vec<String> {
-    let real_of = |p: &str| std::fs::canonicalize(p).map(|r| r.to_string_lossy().into_owned()).unwrap_or_else(|_| p.to_string());
+    let real_of = |p: &str| std::fs::canonicalize(p).map(|r| r.to_string_lossy().into_owned()).unwrap_or_else(|_| resolved(p));
     let real = real_of(path);
-    let mut spellings = vec![path.to_string(), real.clone()];
+    let mut spellings = vec![resolved(path), real.clone()];
     let projects: Vec<String> = db
         .prepare("SELECT path FROM projects WHERE archived = 0")
         .and_then(|mut s| s.query_map([], |r| r.get(0))?.collect())
@@ -286,6 +302,16 @@ mod tests {
 
     async fn judged(db: &Connection, argv: &[&str], author: Option<&'static str>, answer: &'static str) -> StartVerdict {
         judge(prepare(db, subject(argv), author, None), |_| async move { Ok(answer.to_string()) }).await
+    }
+
+    #[test]
+    fn a_folder_is_read_where_its_dots_lead() {
+        let db = database("{}");
+        db.execute("UPDATE projects SET permission_policy = 'yolo'", []).unwrap();
+        db.execute("INSERT INTO app_settings VALUES (1, 'review')", []).unwrap();
+        // Neither folder exists: the name alone must be resolved, as `resolve()` does.
+        assert_eq!(place_policy(&db, Some("/p/a/../elsewhere"), None), "review");
+        assert_eq!(place_policy(&db, None, Some("/p/elsewhere/../a/sub")), "yolo");
     }
 
     #[tokio::test]
