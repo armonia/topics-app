@@ -1721,7 +1721,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
           {choiceState === 'blocked' && (
             <TaskChoiceMenu
               task={task} disabled={busy} onDone={choiceDone} onError={choiceFailed}
-              ariaLabel={tr('board.card.blockedActions')}
+              ariaLabel={tr('board.card.blockedActions')} className="ml-auto"
             />
           )}
         </div>
