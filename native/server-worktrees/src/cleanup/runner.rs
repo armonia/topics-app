@@ -262,18 +262,8 @@ impl GcRunner {
 
     /// `with_rows`: also which row sits at each path, one real path per row.
     fn burst_reads(&self, with_rows: bool) -> BurstReads {
-        let since = js::iso_time(js::now_ms() - SUBAGENT_GRACE_MS);
-        // The table is absent on old hosts: nothing to protect there.
-        let subagent_cwds = self
-            .db
-            .read_blocking(|c| {
-                c.prepare("SELECT cwd FROM subagents WHERE state = 'running' OR ended_at IS NULL OR ended_at > ?")?
-                    .query_map([&since], |r| r.get::<_, Option<String>>(0))?
-                    .collect::<rusqlite::Result<Vec<_>>>()
-            })
-            .unwrap_or_default();
         let mut reads = BurstReads {
-            subagent_cwds: subagent_cwds.into_iter().flatten().filter(|c| !c.is_empty()).collect(),
+            subagent_cwds: subagent_cwds(&self.db),
             live_cwds: self.host.live_cwds().into_iter().filter(|c| !c.is_empty()).collect(),
             exact: HashMap::new(),
             canonical: HashMap::new(),
@@ -337,7 +327,7 @@ impl GcRunner {
     fn gate_folder(&self, id: &str) -> Option<CleanupFolder> {
         let row = self.host.rows().ok()?.into_iter().find(|w| w.id == id)?;
         let repo = self.repo_of(&row.project_id)?;
-        Some(CleanupFolder { id: Some(row.id), path: row.abs_path, repo: repo.to_string_lossy().into_owned(), branch: row.branch_name })
+        Some(CleanupFolder { id: Some(row.id), path: row.abs_path, repo: repo.to_string_lossy().into_owned(), branch: row.branch_name, closed_card: None })
     }
 
     fn ask_gate(&self, id: &str, preview: bool) -> Option<String> {
@@ -674,7 +664,19 @@ fn state_of(status: BranchStatus) -> BranchState {
     }
 }
 
-fn mode_of(settings: &GcSettings) -> GcMode {
+/// Where the sub-agents work that run, or ended lately enough to be resumed.
+pub(super) fn subagent_cwds(db: &Db) -> Vec<String> {
+    let since = js::iso_time(js::now_ms() - SUBAGENT_GRACE_MS);
+    // The table is absent on old hosts: nothing to protect there.
+    let cwds = db.read_blocking(|c| {
+        c.prepare("SELECT cwd FROM subagents WHERE state = 'running' OR ended_at IS NULL OR ended_at > ?")?
+            .query_map([&since], |r| r.get::<_, Option<String>>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()
+    });
+    cwds.unwrap_or_default().into_iter().flatten().filter(|c| !c.is_empty()).collect()
+}
+
+pub(super) fn mode_of(settings: &GcSettings) -> GcMode {
     if settings.list_only {
         GcMode::List
     } else if settings.saved_only {
