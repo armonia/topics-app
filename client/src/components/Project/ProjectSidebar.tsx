@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback, lazy, Suspense, type ReactNode, type Ref, type RefObject } from 'react';
+import { useProjectSectionRequest } from '@/state/projectSectionRequest';
 import { useExitGhost } from '../../lib/exitGhost';
 import { useT } from '../../hooks/useT';
 import { createPortal } from 'react-dom';
@@ -698,6 +699,7 @@ export function ProjectSidebar({
     onToggleCollapse();
   };
 
+
   // ── Larghezza della barra ────────────────────────────────────────────────
   // Per progetto, come apertura e altezze: un albero di file profondo e uno
   // piatto non vogliono la stessa colonna, e la misura giusta è quella che hai
@@ -736,6 +738,12 @@ export function ProjectSidebar({
     writeLayout(HEIGHTS_KEY, JSON.stringify(bottomHeights));
   }, [HEIGHTS_KEY, bottomHeights]);
 
+  // A number on the project's tab opens its section here (LAYOUT-TABS-02).
+  useProjectSectionRequest(projectPath, (section) => {
+    if (effectiveCollapsed) { autoClosedRef.current = false; onToggleCollapse(); }
+    ensureUsefulHeight(section);
+    setExpandedSections(prev => ({ ...prev, [section]: true }));
+  });
   const widthDragRef = useRef<{ startX: number; startWidth: number } | null>(null);
 
   // Un divisore ha SEMPRE un sotto e un sopra, e alzarlo fa crescere quello
