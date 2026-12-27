@@ -677,6 +677,10 @@
 :root[data-keyboard="open"] {
   --sab: 0px;
 }
+/* A phone on its side keeps 126 points over the keys: the field comes first. */
+:root[data-keyboard-tight] .yields-to-keyboard {
+  display: none;
+}
 
 /* PWA viewport - apply safe areas properly */
 @supports (padding: env(safe-area-inset-top)) {
