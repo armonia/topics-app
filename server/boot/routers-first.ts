@@ -31,7 +31,7 @@ import { spaceEntries } from "../lib/disk-space-entries";
 import { rustCheckouts } from "../services/disk-space-rust-checkouts";
 import { createDiskSpaceService, diskUsage } from "../services/disk-space-service";
 import { catalogClosed, catalogRoots, catalogSkipped } from "../lib/disk-map-catalog";
-import { diskScanner } from "../lib/disk-scanner";
+import { diskRoundRunner, weighOnce } from "../lib/disk-scanner";
 import { createDiskMapService } from "../services/disk-map-service";
 import { createDiskMapPeers } from "../services/disk-map-peers";
 import { diskWriterOf, knownDiskRoots } from "../services/disk-map-known";
@@ -191,8 +191,8 @@ export function bootRoutersFirst(scope: AfterTracker) {
     lowBelowGb: () => resolveWorktreeDiskFloorGb(),
     // Where the scanner is built, an entry weighs what clearing it gives back: `du` counts every clone in full.
     measureDir: async (path) => {
-      const scanner = diskScanner();
-      return scanner ? (await scanner().scan(path, [], catalogClosed(ctx.APP_DATA_DIR), 0, 0))?.reclaim ?? null : diskUsage(path);
+      const run = diskRoundRunner();
+      return run ? weighOnce(run, path, catalogClosed(ctx.APP_DATA_DIR)) : diskUsage(path);
     },
   });
   const diskMap = createDiskMapService({

@@ -64,6 +64,7 @@ const NOT_CARRIED: Record<string, string> = {
   "revisione-pr": "working data of the PR review runs on this machine",
   "temp-hygiene-rule.json": "the temp-folder cleanup rule of this machine: its targets are paths of THIS machine's temp folder",
   "disk-map.json": "the folders of THIS machine's disks and their weight over time: another machine measures its own",
+  "disk-round": "what a round of the disk map reads instead of the disk next time, by the folders of this machine",
   "disk-map-peers.json": "the last disk map each node sent: a copy, asked for again",
   "disk-map.config.json": "where THIS machine keeps things, by its own paths",
   "disk-space.json": "the caches of THIS machine: their weight, which of them clear by themselves and what was cleared. A choice made for one disk must not clear another",

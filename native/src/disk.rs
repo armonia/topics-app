@@ -1,11 +1,8 @@
-//! The disk scanner of `native/disk`, off the event loop and at the lowest priority.
+//! The disk scanner of `native/disk`, as the server and the process of a round call it.
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use napi::bindgen_prelude::AsyncTask;
-use napi::Task;
 use napi_derive::napi;
 
 #[napi(object)]
@@ -37,138 +34,115 @@ fn wire(node: topics_disk::Node) -> DiskNode {
 }
 
 #[napi(object)]
-pub struct DiskRound {
+pub struct DiskRoot {
+    pub path: String,
+    pub exclude: Vec<String>,
+    pub reuse: bool,
+}
+
+#[napi(object)]
+pub struct DiskPlan {
+    pub roots: Vec<DiskRoot>,
+    pub closed: Vec<String>,
+    pub depth: u32,
+    pub top: u32,
+    /// Folder of the files a later round reads instead of the disk.
+    pub state: Option<String>,
+    /// What changed since, as `DiskWatch::take` wrote it.
+    pub marks: Option<String>,
+}
+
+#[napi(object)]
+pub struct DiskFinished {
+    pub index: u32,
+    /// Absent: the root itself cannot be read.
+    pub node: Option<DiskNode>,
+}
+
+#[napi(object)]
+pub struct DiskStep {
+    pub finished: Vec<DiskFinished>,
+    pub done: bool,
     pub listed: f64,
     pub reused: f64,
 }
 
-/// One round of measures: what an earlier folder counted is not counted again by a later one.
-/// `watch` keeps what it read, so the next `begin_round` leaves only what changed to read.
+/// One round of measures. It runs on the calling thread and lowers its priority:
+/// for a process that does nothing else.
 #[napi]
-pub struct DiskScanSession {
-    session: Arc<Mutex<topics_disk::Session>>,
+pub struct DiskRound {
+    round: topics_disk::Round,
 }
 
 #[napi]
-impl DiskScanSession {
+impl DiskRound {
+    #[napi(constructor)]
+    pub fn new(plan: DiskPlan) -> Self {
+        topics_disk::lower_priority();
+        let plan = topics_disk::Plan {
+            roots: plan
+                .roots
+                .into_iter()
+                .map(|r| topics_disk::Root { path: r.path.into(), exclude: r.exclude.into_iter().map(PathBuf::from).collect(), reuse: r.reuse })
+                .collect(),
+            closed: plan.closed,
+            depth: plan.depth as usize,
+            top: plan.top as usize,
+            state: plan.state.map(PathBuf::from),
+            marks: plan.marks.map(|file| topics_disk::Marks::load(file.as_ref())).unwrap_or_default(),
+        };
+        DiskRound { round: topics_disk::Round::new(plan) }
+    }
+
+    /// Walks for about `millis`, so the round can stop or wait between two calls.
+    #[napi]
+    pub fn step(&mut self, millis: u32) -> DiskStep {
+        let step = self.round.step(Duration::from_millis(millis.into()));
+        let counts = self.round.counts();
+        DiskStep {
+            finished: step.finished.into_iter().map(|(index, node)| DiskFinished { index: index as u32, node: node.map(wire) }).collect(),
+            done: step.done,
+            listed: counts.listed as f64,
+            reused: counts.reused as f64,
+        }
+    }
+}
+
+/// The changes under the folders of a round, kept by the server between two rounds.
+#[napi]
+pub struct DiskWatch {
+    watch: topics_disk::Watch,
+}
+
+#[napi]
+impl DiskWatch {
     #[napi(constructor)]
     #[allow(clippy::new_without_default)]
     pub fn new() -> Self {
-        DiskScanSession { session: Arc::default() }
+        DiskWatch { watch: topics_disk::Watch::default() }
     }
 
+    /// Follows changes under these folders and no other; how many trees are watched.
     #[napi]
-    pub fn watch(&self, roots: Vec<String>) -> u32 {
+    pub fn follow(&mut self, roots: Vec<String>) -> u32 {
         let roots: Vec<PathBuf> = roots.into_iter().map(PathBuf::from).collect();
-        self.lock().watch(&roots) as u32
+        self.watch.follow(&roots) as u32
     }
 
     #[napi]
-    pub fn begin_round(&self) {
-        self.lock().begin_round();
+    pub fn covers(&self, path: String) -> bool {
+        self.watch.covers(path.as_ref())
     }
 
+    /// Writes to `file` what the round starting now must read again.
     #[napi]
-    pub fn forget(&self) {
-        self.lock().forget();
+    pub fn take(&mut self, file: String) -> napi::Result<()> {
+        self.watch.take().save(file.as_ref()).map_err(|e| napi::Error::from_reason(e.to_string()))
     }
 
+    /// That round finished: its marks are forgotten.
     #[napi]
-    pub fn round(&self) -> DiskRound {
-        let round = self.lock().round();
-        DiskRound { listed: round.listed as f64, reused: round.reused as f64 }
-    }
-
-    fn lock(&self) -> std::sync::MutexGuard<'_, topics_disk::Session> {
-        self.session.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
-    /// Reads the tree for about `millis`, so a round can stop or wait between two calls. True when it is all read.
-    #[napi]
-    pub fn read(&self, root: String, exclude: Vec<String>, closed: Vec<String>, depth: u32, top: u32, millis: u32) -> AsyncTask<DiskReadTask> {
-        AsyncTask::new(DiskReadTask {
-            walk: self.walk(root, exclude, closed, depth, top),
-            slice: Duration::from_millis(millis.into()),
-        })
-    }
-
-    fn walk(&self, root: String, exclude: Vec<String>, closed: Vec<String>, depth: u32, top: u32) -> Walk {
-        Walk {
-            session: self.session.clone(),
-            root: root.into(),
-            exclude: exclude.into_iter().map(PathBuf::from).collect(),
-            closed,
-            depth: depth as usize,
-            top: top as usize,
-        }
-    }
-
-    #[napi]
-    pub fn scan(&self, root: String, exclude: Vec<String>, closed: Vec<String>, depth: u32, top: u32) -> AsyncTask<DiskScanTask> {
-        AsyncTask::new(DiskScanTask(self.walk(root, exclude, closed, depth, top)))
-    }
-}
-
-/// One tree of a round, and how it is walked.
-struct Walk {
-    session: Arc<Mutex<topics_disk::Session>>,
-    root: PathBuf,
-    exclude: Vec<PathBuf>,
-    closed: Vec<String>,
-    depth: usize,
-    top: usize,
-}
-
-impl Walk {
-    /// A thread of its own: the pool's thread also serves other work, and must not stay in the background.
-    fn in_background<T: Send>(&self, work: impl FnOnce(&mut topics_disk::Session, &topics_disk::Options) -> T + Send) -> napi::Result<T> {
-        std::thread::scope(|scope| {
-            std::thread::Builder::new()
-                .name("disk-scan".into())
-                .spawn_scoped(scope, || {
-                    topics_disk::lower_priority();
-                    let mut session = self.session.lock().unwrap_or_else(|e| e.into_inner());
-                    let options = topics_disk::Options { exclude: &self.exclude, closed: &self.closed, depth: self.depth, top: self.top };
-                    work(&mut session, &options)
-                })
-                .map_err(|e| napi::Error::from_reason(e.to_string()))?
-                .join()
-                .map_err(|_| napi::Error::from_reason("disk scan failed"))
-        })
-    }
-}
-
-pub struct DiskScanTask(Walk);
-
-impl Task for DiskScanTask {
-    type Output = Option<DiskNode>;
-    type JsValue = Option<DiskNode>;
-
-    fn compute(&mut self) -> napi::Result<Self::Output> {
-        let root = &self.0.root;
-        self.0.in_background(|session, options| session.scan(root, options).map(wire))
-    }
-
-    fn resolve(&mut self, _env: napi::Env, output: Self::Output) -> napi::Result<Self::JsValue> {
-        Ok(output)
-    }
-}
-
-pub struct DiskReadTask {
-    walk: Walk,
-    slice: Duration,
-}
-
-impl Task for DiskReadTask {
-    type Output = bool;
-    type JsValue = bool;
-
-    fn compute(&mut self) -> napi::Result<Self::Output> {
-        let (root, slice) = (&self.walk.root, self.slice);
-        self.walk.in_background(|session, options| session.read(root, options, slice))
-    }
-
-    fn resolve(&mut self, _env: napi::Env, output: Self::Output) -> napi::Result<Self::JsValue> {
-        Ok(output)
+    pub fn done(&mut self) {
+        self.watch.done();
     }
 }

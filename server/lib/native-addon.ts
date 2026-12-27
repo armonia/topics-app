@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import type { FileNode } from "../../shared/file-tree";
-import type { ScanSession } from "./disk-scanner";
+import type { DiskWatch, NativeDiskRound, RoundPlan } from "./disk-scanner";
 
 export interface NativeModule {
   nativeVersion(): string;
@@ -10,7 +10,8 @@ export interface NativeModule {
   gitStatus?(repoPath: string): Promise<NativeGitStatus | null>;
   gitNumstat?(repoPath: string, entries: NativeGitStatusEntry[]): Promise<NativeGitNumstat>;
   walkFileTree?(root: string, depth: number, home?: string): Promise<FileNode[]>;
-  DiskScanSession?: new () => ScanSession;
+  DiskRound?: new (plan: RoundPlan) => NativeDiskRound;
+  DiskWatch?: new () => DiskWatch;
 }
 
 export interface NativeGitStatusEntry {
@@ -42,7 +43,8 @@ export interface NativeGitNumstat {
 }
 
 interface NativeExports {
-  DiskScanSession?: new () => ScanSession;
+  DiskRound?: new (plan: RoundPlan) => NativeDiskRound;
+  DiskWatch?: new () => DiskWatch;
   nativeVersion?: () => string;
   gitHeadCommitId?: (repoPath: string) => string | null;
   gitStatus?: (repoPath: string) => Promise<{
@@ -126,7 +128,7 @@ export function loadNativeModuleAt(candidate: string): NativeModule | null {
       nativeModule = {
         nativeVersion: nativeVersion.bind(exports),
         gitHeadCommitId: gitHeadCommitId.bind(exports),
-        ...(typeof exports.DiskScanSession === "function" ? { DiskScanSession: exports.DiskScanSession } : {}),
+        ...(typeof exports.DiskRound === "function" ? { DiskRound: exports.DiskRound, DiskWatch: exports.DiskWatch } : {}),
         ...(typeof exports.gitStatus === "function"
           ? {
               gitStatus: async (repoPath: string) => {

@@ -43,14 +43,35 @@ di dati) non la cambia, ed è proprio la crescita che si cerca. Servono gli avvi
 sistema: FSEvents su macOS, `ReadDirectoryChangesW` su Windows. `notify` 9 li porta
 entrambi e dice quando ne ha persi (la 8 su Windows li perdeva in silenzio).
 
-La sessione resta in memoria fra un giro e l'altro e di ogni cartella tiene il riassunto:
-la somma dei file, i più pesanti per nome, i file con dati condivisi e le sottocartelle.
-Il conteggio unico si rifà a ogni giro da quei riassunti.
-
 - Con gli avvisi: un giro legge solo ciò che è cambiato, e uno è completo dopo un riavvio,
   dopo avvisi persi e ogni sette giorni.
 - Su Linux non si osserva: ogni cartella occuperebbe uno dei pochi osservatori del sistema,
   tolti agli strumenti di sviluppo. Ogni giro è completo.
+
+## La memoria: il giro è un processo a parte
+
+Un disco vero ha milioni di cartelle (2,4 milioni nel caso che ha deciso il disegno, circa
+2 GB se il riassunto di ognuna restava nel server). Perciò:
+
+- il giro gira in un **processo a parte** (`server/lib/disk-round-child.ts`; nel binario
+  compilato è lo stesso eseguibile con `--disk-round`) e finisce con il giro;
+- il processo non tiene nessuna cartella: percorre l'albero in profondità e scrive quello che
+  trova in un file di stato per radice (`disk-round/`, `native/disk/src/state.rs`). Il giro dopo
+  legge quel file insieme all'albero, nello stesso ordine, e apre solo le cartelle segnate;
+- il server tiene solo l'**osservatore**: di ogni cambiamento l'impronta di 8 byte del percorso,
+  al massimo 100.000, oltre le quali si rilegge tutto. Le passa al processo in un file e le
+  dimentica solo se il giro è arrivato in fondo;
+- i dati già contati (su Windows ogni file) stanno in bitmap compresse (`roaring`), circa
+  2,5 byte a file;
+- il server scrive la mappa a pezzi e al massimo ogni 30 secondi: riscriverla intera dopo ogni
+  radice faceva crescere il server di oltre 100 MB.
+
+`native/disk/tests/memory.rs` conta la memoria con un allocatore proprio e fallisce se cresce
+di più di 10 byte a cartella, di 8 byte a file ricordato, o se gli avvisi superano 2,5 MB.
+
+Il file di stato pesa circa 50 byte a cartella (114 MB per 2,4 milioni). Su Windows ci sta
+anche ogni file, perché l'elenco non dice quanti nomi ha: con milioni di file sono centinaia
+di MB.
 
 ## Quando gira, per non pesare
 
@@ -61,9 +82,6 @@ Su un Mac vero i file sono circa 18 milioni, cento volte quelli della prova qui 
 - legge a fette di due secondi, con mezzo secondo di pausa fra una e l'altra, a priorità minima;
 - fra due fette aspetta se il computer si scalda, e si può fermare («Ferma la misura»,
   `POST /api/disk-space/measure/stop`). Un giro fermato tiene le cartelle già lette.
-
-La somma finale di ogni cartella (senza toccare il disco) non è a fette: richiede pochi secondi
-anche per milioni di file.
 
 ## I dischi
 
@@ -79,15 +97,19 @@ Per misurare tempo, CPU e RAM di un giro completo e di uno successivo:
 cargo run --release --manifest-path native/disk/Cargo.toml --example round -- <cartella>...
 ```
 
-Su Linux (contenitore a 4 core, 26/12/2026), 172.151 file in 25.874 cartelle, 10,3 GB:
+Su Linux (contenitore a 4 core, 27/12/2026), un albero finto di 2.400.241 cartelle e circa
+300.000 file, con il servizio del server e il processo del giro veri:
 
-| Giro | Tempo | CPU | RAM di picco | Cartelle lette |
-|---|---|---|---|---|
-| completo | 0,89 s | 1,14 s | 35 MB | 25.874 |
-| solo i cambiamenti, a disco fermo | 0,03 s | 0,03 s | 35 MB | 0 |
+| | Valore |
+|---|---|
+| processo del giro, RAM di picco (runtime compreso) | 42-51 MB |
+| server, crescita durante un giro | 14-17 MB (25 MB il primo) |
+| server, crescita a riposo dopo un giro | da -0,8 a 3,2 MB (22 MB il primo, che carica la mappa) |
+| giro completo | circa 28 s |
+| giro che riusa lo stato, nessun cambiamento | 6 s |
 
-La cache del sistema era già calda o quasi: un primo giro a freddo dura di più. Su Mac ogni
-file costa una chiamata in più (la parte privata): i numeri del Mac vanno misurati lì.
+La cache del sistema era calda: un primo giro a freddo dura di più. Su Mac ogni file costa una
+chiamata in più (la parte privata): tempi e memoria del Mac vanno misurati lì.
 
 ## Cosa il misuratore non vede
 
