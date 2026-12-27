@@ -605,3 +605,15 @@ export const UPLOAD_FN = (p: {
     return JSON.stringify({ error: String((e && e.message) || e) });
   }
 };
+
+/** Cap on what `browser_eval` hands back, the same on every engine. */
+export function capScriptResult(value: unknown): unknown {
+  const cap = (s: string) => `${s.slice(0, 8000)}…[truncated]`;
+  if (typeof value === 'string') return value.length > 8000 ? cap(value) : value;
+  try {
+    const json = JSON.stringify(value);
+    return json && json.length > 8000 ? cap(json) : value;
+  } catch {
+    return String(value);
+  }
+}
