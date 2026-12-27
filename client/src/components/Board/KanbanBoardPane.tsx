@@ -1306,6 +1306,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
       <button
         type="button"
         data-testid="board-open-orchestrator"
+        data-opens-in-page=""
         aria-pressed={!!orchestratorTopic}
         onClick={() => { if (orchestratorTopic) closeOrchestrator(); else void openOrchestrator(); }}
         disabled={openingOrchestrator}
