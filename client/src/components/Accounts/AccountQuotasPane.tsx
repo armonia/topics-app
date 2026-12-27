@@ -53,6 +53,8 @@ import { useClock, type Clock } from './useAccountClock';
 import { ClaudeCard } from './ClaudeAccountCard';
 import { AccessAndSpend, ApiCredit, BoardExtras, LoginCard, ProxyHealthLine } from './AccountInsights';
 import { readJson } from '../../lib/readJson';
+import { readResets, resetsFor, type AccountResets } from '../../lib/accountResets';
+import { ResetCredits } from './ResetCredits';
 import { FreeUsageNote } from '../Shared/FreeUsage/FreeUsageNote';
 
 // The view's strings travel with its chunk, before its first render.
@@ -110,6 +112,18 @@ function useProxyReads(enabled: boolean): { reads: ProxyReads | null; failing: b
   return { reads, failing, reread };
 }
 
+/** The resets per account, read like the rest; a read that fails keeps the last list. */
+function useAccountResets(enabled: boolean): { list: AccountResets[]; reread: () => Promise<void> } {
+  const [list, setList] = useState<AccountResets[]>([]);
+  const reread = useCallback(() => readJson('/api/account-resets').then((raw) => { const read = readResets(raw); if (read) setList(read); }), []);
+  useEffect(() => {
+    if (!enabled) return undefined;
+    void reread();
+    return startVisibleInterval(() => void reread(), POLL_MS);
+  }, [enabled, reread]);
+  return { list, reread };
+}
+
 /**
  * The hub's pace and brake, kept at their last good reading: the live reader
  * drops the numbers when the hub stops answering, and this view keeps them
@@ -141,6 +155,11 @@ export function AccountQuotasPane() {
   const hub = useKeptHub();
   const { reads, failing, reread } = useProxyReads(present);
   const [failure, setFailure] = useState<string | null>(null);
+  const resets = useAccountResets(present);
+  const resetRow = (provider: string, name: string, ...others: string[]) => {
+    const entry = resetsFor(resets.list, provider, name, ...others);
+    return entry && <ResetCredits entry={entry} name={name} reread={resets.reread} />;
+  };
 
   const proxy = useMemo(() => readProxyAccounts(reads?.profiles), [reads]);
   const settings = useMemo(() => readProxySettings(reads?.settings), [reads]);
@@ -240,10 +259,10 @@ export function AccountQuotasPane() {
         )}
         <div className="grid grid-cols-2 gap-2 @max-2xl:grid-cols-1" data-testid="accounts-grid">
           {proxy?.accounts.map((a) => (
-            <ClaudeCard key={a.name} account={a} trail={trails.get(a.name) ?? null} readAt={reads?.at ?? 0} board={boardAccountFor(board, 'claude', a.label, a.name)} run={run} clock={clock} />
+            <ClaudeCard key={a.name} account={a} trail={trails.get(a.name) ?? null} readAt={reads?.at ?? 0} board={boardAccountFor(board, 'claude', a.label, a.name)} run={run} clock={clock} resets={resetRow('claude', a.label, a.name)} />
           ))}
-          {metered.map((m) => <MeteredCard key={`${m.provider}:${m.account}`} provider={m} board={boardAccountFor(board, m.provider, m.account)} run={run} clock={clock} />)}
-          {orphans.map((b) => <LoginCard key={`${b.provider}:${b.account}`} board={b} />)}
+          {metered.map((m) => <MeteredCard key={`${m.provider}:${m.account}`} provider={m} board={boardAccountFor(board, m.provider, m.account)} run={run} clock={clock} resets={resetRow(m.provider, m.account)} />)}
+          {orphans.map((b) => <LoginCard key={`${b.provider}:${b.account}`} board={b} resets={resetRow(b.provider, b.account)} />)}
         </div>
 
         <FreeUsageNote variant="pane" />
@@ -349,7 +368,7 @@ function HoldRow({ until, run, clock }: { until: number | null; run: Run; clock:
 
 // ── Codex and Muse, read-only ─────────────────────────────────────────────────
 
-function MeteredCard({ provider: m, board, run, clock }: { provider: MeteredProvider; board: BoardAccount | null; run: Run; clock: Clock }) {
+function MeteredCard({ provider: m, board, run, clock, resets }: { provider: MeteredProvider; board: BoardAccount | null; run: Run; clock: Clock; resets: ReactNode }) {
   const tr = useT();
   const locale = useLocale();
   const reason = hubProse(m.brakeReason, locale);
@@ -392,6 +411,7 @@ function MeteredCard({ provider: m, board, run, clock }: { provider: MeteredProv
         {caption}
         {subSay && <span data-testid="metered-subscription-say" className="block text-app-text-secondary">{subSay}</span>}
       </div>
+      {resets}
       {board?.api && <ApiCredit credit={board.api} />}
       {!ended && <div className="mt-auto flex items-center gap-1.5">
         {m.unlockedUntil !== null
