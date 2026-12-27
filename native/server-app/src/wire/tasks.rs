@@ -38,6 +38,8 @@ thread_local! {
     static SCRATCH: Option<Connection> = Connection::open_in_memory().ok();
 }
 
+pub(crate) use thread::asks_only_approval;
+
 /// The board as the rest of the wiring reaches it: `app.services.get::<Board>()`.
 ///
 /// It implements every port of `server-tasks` (see the files in `tasks/`). A port
