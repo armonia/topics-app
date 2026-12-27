@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use topics_server_dispatcher::ports::HostPorts as _;
 use topics_server_metering::machine::heat::{HeatCause, HeatKind};
 use topics_server_native_agent::ports::{CommandRegistry, NativeCommand};
+use topics_server_shared::server::freeze_cause::FreezeCause;
 use topics_server_shared::server::turn_ceiling_door::TurnDoor;
 
 use super::*;
@@ -129,13 +130,15 @@ async fn a_command_is_stopped_on_the_books_and_goes_on_when_let_go() {
     app.services.swap(Arc::new(Freezer::new(&app, Probes { footprint_kb: |_| None, outside_peers: |_| Some(Vec::new()) })));
     let spin = Spin(std::process::Command::new("/bin/sh").args(["-c", "while :; do :; done"]).process_group(0).spawn().unwrap());
     let pid = i64::from(spin.0.id());
+    let causes = Arc::new(Mutex::new(Vec::new()));
+    let told = causes.clone();
     let forget = app.services.get::<NativeAgent>().commands.register(NativeCommand {
         session_key: "topic:t".into(),
         pid: spin.0.id(),
         command: "spin".into(),
         started_at: now_ms(),
         on_freeze: Box::new(|| ()),
-        on_thaw: Box::new(|_| ()),
+        on_thaw: Box::new(move |_, cause| lock(&told).push(cause)),
     });
     // What the ladder holds stopped is not offered to another brake.
     let holding = Arc::new(MachineHeat::new(Arc::new(Hot(AtomicI64::new(1), pid))));
@@ -166,6 +169,7 @@ async fn a_command_is_stopped_on_the_books_and_goes_on_when_let_go() {
     let let_go = (cfg!(target_os = "macos") || state() != Some('T'), !on_the_books());
     forget();
     assert_eq!((stopped, let_go), ((true, true), (true, true)));
+    assert_eq!(*lock(&causes), [FreezeCause::Heat]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

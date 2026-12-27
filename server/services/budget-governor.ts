@@ -26,6 +26,7 @@
  * user's browser. Only what is in this registry can be frozen, and only check
  * runners ever enter it.
  */
+import type { FreezeCause } from "../../shared/freeze-cause";
 import { EMPTY_FREEZE_STATE, freezePlan, type FreezeState, type FreezeTarget } from "../../shared/board";
 import { getDescendantPids } from "../lib/process-tree";
 
@@ -51,7 +52,8 @@ export interface FreezableRun {
   /** Called when the run is paused, so its own deadline can stop counting.
    *  A frozen gate that times out would be this module inventing a red. */
   onFreeze?: () => void;
-  onThaw?: () => void;
+  /** Told which brake let it go: the governor's own pause, or the hot computer's. */
+  onThaw?: (cause: FreezeCause) => void;
 }
 
 const runs = new Map<string, FreezableRun>();
@@ -216,7 +218,7 @@ export function createBudgetGovernor(deps: GovernorDeps): BudgetGovernor {
       if (run.taskId && !noted.has(id)) { noted.add(id); try { deps.note?.(run.taskId, FROZEN_NOTE); } catch { /* the freeze holds anyway */ } }
     } else {
       try { deps.release?.(id); } catch { /* the boot thaw finds a running pid and does nothing */ }
-      try { run.onThaw?.(); } catch { /* the deadline stays as it was */ }
+      try { run.onThaw?.("cpu"); } catch { /* the deadline stays as it was */ }
       const since = frozenSince.get(id);
       frozenSince.delete(id);
       const secs = since === undefined ? 0 : Math.round((Date.now() - since) / 1000);

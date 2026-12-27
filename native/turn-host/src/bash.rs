@@ -62,7 +62,8 @@ const ENV_DENY: &[&str] = &["API_KEY", "TOKEN", "SECRET", "PASSWORD", "PRIVATE_K
 #[derive(Debug)]
 pub enum CmdControl {
     Freeze(u64),
-    Thaw(u64, u64),
+    /// Pid, how long it was stopped, and why in the server's words (empty from an older server).
+    Thaw(u64, u64, String),
 }
 
 pub struct Outcome {
@@ -515,8 +516,9 @@ pub(crate) async fn run_command(
                         left = d.saturating_duration_since(Instant::now());
                     }
                 }
-                CmdControl::Thaw(p, frozen_ms) if p as u32 == pid => {
-                    collected.append(&format!("\n[fermo {} s: Topics lo ha congelato con il Mac in swap, poi e' ripreso]", (frozen_ms as f64 / 1000.0).round() as u64));
+                CmdControl::Thaw(p, frozen_ms, why) if p as u32 == pid => {
+                    let why = if why.is_empty() { why } else { format!(" {why}") };
+                    collected.append(&format!("\n[fermo {} s: Topics lo ha congelato{why}, poi e' ripreso]", (frozen_ms as f64 / 1000.0).round() as u64));
                     if finish_at.is_none() {
                         deadline = Some(Instant::now() + left);
                     }

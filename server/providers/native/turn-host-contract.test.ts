@@ -8,6 +8,7 @@
  *
  * @covers CCLI-04
  */
+import { freezeWhy } from "../../../shared/freeze-cause";
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from "bun:test";
 import { events, startHost, startSingle } from "./turn-host-harness";
 import { startFakeAnthropic, type FakeAnthropic } from "../../../tests/e2e/helpers/fake-anthropic-api";
@@ -1750,11 +1751,13 @@ describe("turn host pool protocol, bash", () => {
     // 700 ms of deadline, ~1200 ms of work: only a frozen clock lets it finish.
     h.send(`t1\t${JSON.stringify({ t: "freeze", pid })}`);
     await new Promise((r) => setTimeout(r, 900));
-    h.send(`t1\t${JSON.stringify({ t: "thaw", pid, frozenMs: 900 })}`);
+    h.send(`t1\t${JSON.stringify({ t: "thaw", pid, frozenMs: 900, why: freezeWhy("cpu") })}`);
     const ev = await finishTurn(h);
     const r = resultsOf(ev)[0]!;
     expect(r.err).toBeUndefined();
     expect(String(r.r)).toContain("finished");
+    // The host says the cause the server gave it, not one of its own.
+    expect(String(r.r)).toContain(`Topics lo ha congelato ${freezeWhy("cpu")}, poi e' ripreso]`);
   }, 40_000);
 
   test("in ask mode bash is denied with the reason and nothing runs, while a read still does", async () => {

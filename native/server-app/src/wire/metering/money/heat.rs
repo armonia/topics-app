@@ -286,7 +286,7 @@ impl HeatHost for Host {
         signal_process_tree(run.pid, Signal::Continue, &Descendants);
         let released = self.levers.with_ledger(|ledger| ledger.release(&format!("heat:{}", run.id)));
         if let Some(hook) = &run.on_thaw {
-            hook();
+            hook(topics_server_shared::server::freeze_cause::FreezeCause::Heat);
         }
         if let Some(task) = &run.task_id {
             self.levers.work_thawed(task, run.pid);

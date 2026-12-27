@@ -310,7 +310,7 @@ test.describe("Topic Management", () => {
     ).toBeHidden({ timeout: 3000 });
   });
 
-  test("LAYOUT-TITLE-03e: a double click on a name in the column renames it there; one click only opens it", async ({ topicPage, page, request }) => {
+  test("LAYOUT-TITLE-03g: a double click on a name in the column renames it there; one click only opens it", async ({ topicPage, page, request }) => {
     test.info().annotations.push({ type: "spec", description: "LAYOUT-TITLE-03" });
     const name = `E2E-Doppio-${TS}`;
     const topic = await createTopic(request, name);
