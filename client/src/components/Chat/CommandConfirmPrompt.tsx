@@ -4,13 +4,19 @@
  * on an iPhone) signs exactly what is shown. The Mac service verifies it.
  * No password is asked, taken or carried.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
 import { Button } from '../../ui/primitives/Button';
 import { apiErrorCode, commandRunsApi } from '../../lib/api';
 import type { AdminConfirm } from '../../../../shared/command-runs';
 import { useT } from '../../hooks/useT';
 import { useMobile } from '../../hooks/useMobile';
+
+// Destructured: any other form hides the module's unused exports from the dead code check.
+async function loadSigner() {
+  const { signAdminRun } = await import('../../lib/shell/passkey');
+  return signAdminRun;
+}
 
 /** Printable ASCII and newlines: anything else may hide or imitate, as in the window of the Mac. */
 const SHOWABLE = /^[\x20-\x7e\n]*$/;
@@ -35,8 +41,7 @@ export function CommandConfirmPrompt({ asked, command, sessionKey, runId, onAnsw
   const [refused, setRefused] = useState<string | null>(null);
   const offered = asked.command === command && SHOWABLE.test(asked.command) && SHOWABLE.test(asked.cwd) && !asked.cwd.includes('\n');
   // Loaded before the tap: Safari gives the passkey sheet only to a click still fresh.
-  const passkey = useRef<typeof import('../../lib/shell/passkey') | null>(null);
-  useEffect(() => { void import('../../lib/shell/passkey').then((m) => { passkey.current = m; }); }, []);
+  useEffect(() => { void loadSigner(); }, []);
 
   const send = async (answer: Record<string, unknown>) => {
     try {
@@ -50,7 +55,8 @@ export function CommandConfirmPrompt({ asked, command, sessionKey, runId, onAnsw
   const sign = async () => {
     setBusy(true);
     setRefused(null);
-    const signed = await (passkey.current ?? await import('../../lib/shell/passkey')).signAdminRun(asked);
+    const signAdminRun = await loadSigner();
+    const signed = await signAdminRun(asked);
     if (signed) await send(signed);
     else setRefused(tr('confirm.notSigned'));
     setBusy(false);

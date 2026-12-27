@@ -47,7 +47,8 @@ on only if you accept that. Root alone writes the switch, and no route does:
     sudo rm "/Library/Application Support/Topics/person-phone-run"   # off again
 
 Switched on, a Run pressed away from the Mac, on an app that can sign with a
-passkey registered on that very origin, opens no window: the phone shows the whole command and Face ID signs
+passkey registered on that very origin, opens no window. The Run itself is signed with the passkey (the
+tunnel's door also listens on this computer), then the phone shows the whole command and Face ID signs
 it with a number the service chose for that one request. The service verifies
 the signature itself, against `/Library/Application Support/Topics/person-passkeys`
 (root owned, written behind the administrator prompt when a phone is

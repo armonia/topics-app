@@ -99,7 +99,12 @@ compresa, resta la finestra del Mac.
   passkey registrata prima, senza origine, non conferma comandi: va registrata
   di nuovo.
 - La scadenza si misura su un orologio monotono.
-- L'Esegui non chiede una firma a parte: la conferma è la firma.
+- Anche l'Esegui dal telefono SHALL portare una firma della persona (la
+  passkey del telefono) su quella richiesta: senza, è un 403 `person_only`,
+  non parte niente e il servizio non è chiamato. La porta del tunnel ascolta
+  pure su questo computer, dove un programma può scriversi un dispositivo e
+  chiamarla. L'app chiede la firma e ripete l'Esegui: dal telefono Face ID
+  compare due volte, per l'Esegui e per il comando mostrato.
 - La firma copre `topics-admin-run`, la versione, un numero scelto dal servizio
   per quella sola richiesta, la cartella e il comando al carattere. Vale 60
   secondi e una volta.
@@ -145,7 +150,7 @@ può far comparire la finestra, non confermarla. `ssh`, `gpg` e le cartelle prot
 
 #### Scenario: dal telefono
 - **GIVEN** la strada del telefono accesa, una passkey registrata e un blocco `sudo …`, dalla PWA fuori casa
-- **WHEN** la persona preme Esegui e conferma con Face ID
+- **WHEN** la persona preme Esegui, firma la richiesta e conferma il comando con Face ID
 - **THEN** il comando mostrato gira sul Mac senza finestre
 
 #### Scenario: telefono spento, o un'altra porta
