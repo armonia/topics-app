@@ -13,6 +13,7 @@
 // storage, dentro no.
 
 import { EFFORT_TIERS } from '../../../shared/effort';
+import { draftBirth } from '../state/draftPane';
 
 /** Selezione provider+modello. Vale solo COMPLETA: un provider senza modello
  *  non è un override, è il default di quel provider (lo risolve il picker). */
@@ -176,13 +177,15 @@ export function bornWith({ provider, only, effort }: ChatPicks): { provider?: st
 }
 
 /** The same, for a draft about to become a chat. */
-export function draftBornWith(store: KeyValueStore, draftId: string): { provider?: string; model?: string; effort?: string } {
+function draftBornWith(draftId: string, store: KeyValueStore = safeStore()): { provider?: string; model?: string; effort?: string } {
   return bornWith({
     provider: seedProviderOverride({ topicId: draftId, store }),
     only: seedProviderOnly({ topicId: draftId, store }),
     effort: seedEffort({ topicId: draftId, store }),
   });
 }
+
+draftBirth.read = draftBornWith;
 
 /** The engine a chat runs with no model of its own (`{provider, model: null}`):
  *  what the topic persists, else what this draft chose. */
