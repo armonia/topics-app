@@ -6,12 +6,13 @@
 import { useMemo, type ReactNode } from 'react';
 import {
   BarChart3, Bell, Blocks, Bot, CalendarDays, CreditCard, Gauge, GitBranch, Grid2x2, KeyRound, Layers, Link2, Mail, Monitor, MonitorCog, Moon,
-  Palette, Plug, RotateCcw, ScrollText, Server, ShieldCheck, Sun, Workflow, type LucideIcon,
+  Palette, Plug, RotateCcw, ScrollText, Server, Settings, ShieldCheck, Sun, Workflow, type LucideIcon,
 } from 'lucide-react';
 import { describeTabTarget } from '../../../shared/tab-link';
 import { openHome, type SettingHome } from '../lib/openHome';
 import { openUserMenu } from '../lib/openUserMenu';
 import { fieldDoors } from '../lib/newTabLaunch';
+import { openSettingsPlace } from '../components/SettingsPage/settingsNav';
 import { openSystemPlace } from '../components/System/systemNav';
 import { tabTargetForPane } from '../state/pane/adapters';
 import { usePaneStore } from '../state/pane/store';
@@ -92,6 +93,7 @@ export function useFieldActions(seatPaneId: string | undefined): readonly FieldA
         icon: icon(theme === 'light' ? Sun : theme === 'dark' ? Moon : Monitor),
       },
       ...(hub ? HUB.map(([id, label, hint, Icon, run]) => ({ id, place: id === 'agent-sessions' ? 'agents' : id === 'automations' ? id : undefined, label: tr(label), hint: tr(hint), icon: icon(Icon), run })) : []),
+      { id: 'settings', label: tr('palette.settings'), hint: tr('palette.settingsHint'), icon: icon(Settings), run: () => { openSettingsPlace('appearance'); } },
       ...HOMES.map(([home, label, Icon]) => ({ id: `home-${home}`, place: home, label: tr(label), hint: tr(`home.palette.${home}`), icon: icon(Icon), run: () => { openHome(home); } })),
     ];
   }, [target, copyTabLink, isMobile, hub, theme, tr]);
