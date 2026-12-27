@@ -1,12 +1,6 @@
 /** `disk_usage`: what takes the disk space, read from the last saved measure. Nothing is measured or removed. */
-import type { DiskFolder, DiskMap, DiskPeer } from "../../shared/disk-map";
+import type { DiskFolder, DiskMachines, DiskMap, DiskSpaceState } from "../../shared/disk-map";
 import { httpJson, type ParsedArgs } from "./topics-http";
-
-interface DiskResp {
-  map?: DiskMap;
-  peers?: DiskPeer[];
-  entries?: Array<{ id: string; label: string; bytes: number | null; command: string | null; effect: string; measuredAt: string | null }>;
-}
 
 export const DISK_TOOLS = [
   {
@@ -57,10 +51,13 @@ function machineText(name: string, map: DiskMap): string {
 }
 
 export async function callDiskUsage(args: ParsedArgs, _toolArgs: Record<string, unknown>, fetchImpl: typeof fetch = fetch): Promise<string> {
-  const body = await httpJson<DiskResp>(args, "GET", "/api/disk-space", undefined, fetchImpl);
+  const [body, space] = await Promise.all([
+    httpJson<DiskMachines>(args, "GET", "/api/disk-space/machines", undefined, fetchImpl),
+    httpJson<DiskSpaceState>(args, "GET", "/api/disk-space", undefined, fetchImpl),
+  ]);
   if (!body?.map) return "This Topics server keeps no disk map.";
   const parts = [machineText("this computer", body.map)];
-  const removable = (body.entries ?? []).filter((e) => e.command && (e.bytes ?? 0) > 0);
+  const removable = (space?.entries ?? []).filter((e) => e.command && (e.bytes ?? 0) > 0);
   if (removable.length > 0) {
     parts.push(["can be freed by the person in Settings, Disk space:", ...removable.map((e) => `  ${e.label}: ${gb(e.bytes!)} (${e.effect})`)].join("\n"));
   }

@@ -96,6 +96,10 @@ export interface DiskEntry {
 export interface DiskSpaceState {
   measuring: boolean;
   entries: DiskEntry[];
-  map?: DiskMap;
-  peers?: DiskPeer[];
+}
+
+/** What the screen reads from `GET /api/disk-space/machines`. */
+export interface DiskMachines {
+  map: DiskMap;
+  peers: DiskPeer[];
 }
