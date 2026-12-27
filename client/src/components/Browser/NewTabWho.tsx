@@ -1,35 +1,63 @@
 /**
  * Who answers the chat born from the field, on the row that starts it. At rest
- * only the name of the model: the chat's own selector asks the server for the
- * profile it follows and weighs on every key, so it is mounted the first time
- * somebody reaches for it, and from then on it is the one drawn.
+ * only the name of the model: the chat's own selector weighs on every key, so it
+ * is mounted the first time somebody reaches for it, and from then on it is the
+ * one drawn. The name is the one the chat will have, by the rules it is born
+ * with: outside a project the last choice made on any chat, then the profile.
  */
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { SessionProfilePill, type ProviderModelOverride } from '../Chat/SessionProfilePill';
+import { SessionProfilePill } from '../Chat/SessionProfilePill';
 import { useProvidersSnapshot } from '../../hooks/useProvidersSnapshot';
+import { useProjectIdForPath } from '../../hooks/useProjectIdForPath';
+import { useSessionDefaults } from '../../hooks/useSessionDefaults';
+import { readLastEffort, readLastProviderSelection, safeStore, type ChatPicks, type ProviderSelection } from '../../lib/composerMemory';
 import { resolveEffectiveProvider } from '../../lib/effortTiers';
 import { catalogModelLabel } from '../../lib/modelLabel';
 import { useT } from '../../hooks/useT';
 
-export interface WhoAnswers { override: ProviderModelOverride | null; effort: string | null }
+/** What was chosen here; a field left out was not touched, null is the default asked for. */
+export interface WhoAnswers { model?: Pick<ChatPicks, 'provider' | 'only'>; effort?: string | null }
 
-export function NewTabWho({ value, onChange, projectPath, openRef }: {
+/** What the chat is asked to start with; nothing when nothing was chosen, and it is born as any other. */
+export function picksOf({ model, effort }: WhoAnswers, projectPath: string | undefined): ChatPicks | undefined {
+  if (!model && effort === undefined) return undefined;
+  // A chat of a project follows its profile, never the last choice made elsewhere.
+  const store = projectPath ? null : safeStore();
+  return {
+    ...(model ?? { provider: store && readLastProviderSelection(store) }),
+    effort: effort === undefined ? store && readLastEffort(store) : effort,
+  };
+}
+
+export function NewTabWho({ value, onChange, projectPath, openRef, fieldRef }: {
   value: WhoAnswers;
   onChange: (next: WhoAnswers) => void;
   projectPath: string | undefined;
   /** Filled with the door to the panel, for the field's Tab. */
   openRef: RefObject<(() => void) | null>;
+  /** The field: the caret goes back to the words when the panel closes. */
+  fieldRef: RefObject<HTMLElement | null>;
 }) {
   const tr = useT();
-  const [live, setLive] = useState(() => !!value.override || !!value.effort);
+  const [live, setLive] = useState(() => !!value.model || value.effort !== undefined);
   const opening = useRef(false);
   const pill = useRef<((mode?: 'open' | 'toggle') => void) | null>(null);
   const { snapshot } = useProvidersSnapshot();
+  const projectId = useProjectIdForPath(projectPath);
+  const { defaults } = useSessionDefaults(projectId);
+  const picks = useMemo(() => picksOf({ ...value, effort: value.effort ?? null }, projectPath), [value, projectPath]);
+  const engine = picks?.only ?? defaults.provider ?? undefined;
+  const override = useMemo((): ProviderSelection | null => {
+    if (picks?.provider) return picks.provider;
+    const from = picks?.only ? null : defaults.model;
+    const by = engine ?? snapshot?.defaultProvider;
+    return from && by ? { provider: by, model: from } : null;
+  }, [picks, defaults.model, engine, snapshot]);
   const name = useMemo(() => {
-    const now = resolveEffectiveProvider(snapshot?.providers ?? [], null, undefined);
+    const now = resolveEffectiveProvider(snapshot?.providers ?? [], override, engine);
     return now ? catalogModelLabel(snapshot, now.provider, now.model) : undefined;
-  }, [snapshot]);
+  }, [snapshot, override, engine]);
   const open = () => {
     if (live) { pill.current?.(); return; }
     opening.current = true;
@@ -43,9 +71,12 @@ export function NewTabWho({ value, onChange, projectPath, openRef }: {
   if (live) {
     return (
       <SessionProfilePill
-        override={value.override} onChange={(override) => onChange({ ...value, override })}
-        effort={value.effort} onEffortChange={(effort) => onChange({ ...value, effort })}
-        projectId={projectPath ?? null} openRef={pill} align="right"
+        override={override} defaultProviderLabel={engine}
+        onChange={(provider) => onChange({ ...value, model: { provider } })}
+        onProviderOnly={(only) => onChange({ ...value, model: { provider: null, only } })}
+        effort={picksOf({ ...value, model: { provider: null } }, projectPath)?.effort}
+        onEffortChange={(effort) => onChange({ ...value, effort })}
+        projectId={projectId} openRef={pill} returnFocus={fieldRef} align="right"
       />
     );
   }
