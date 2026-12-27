@@ -189,6 +189,17 @@ export async function isPersonForOwnSetting(req: Request, db: Database | null | 
 }
 
 /**
+ * May this request start a payment (the subscription checkout)? With a key registered, `isVerifiedPerson`.
+ * With none, nothing is asked, on any system and whatever the environment says: paying was not a signed action,
+ * and a fresh installation must stay able to subscribe. This covers only the payment that goes through this
+ * server: one an agent makes from a browser or a terminal never gets here.
+ */
+export async function mayStartPayment(req: Request, db: Database | null | undefined, home: string = topicsHome()): Promise<boolean> {
+  if ((await currentPersonKey(home)) === null) return true;
+  return isVerifiedPerson(req, db, home);
+}
+
+/**
  * The 403 an agent gets on a reserved action. What holds differs: signed actions need the person's key, while
  * the confirmation of a mail or a Google write only refuses a request carrying an agent credential. A local
  * process imitating the interface is NOT refused there, by choice (one click, no signature).
