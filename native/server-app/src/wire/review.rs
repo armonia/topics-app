@@ -809,7 +809,7 @@ macro_rules! asynk {
 mod brakes;
 mod ci_run;
 mod orphans;
-pub(crate) use ci_run::WorktreeRoot;
+pub(crate) use ci_run::{card_pictures, WorktreeRoot};
 mod reconciler_doors;
 pub(crate) mod reconciler_reviews;
 pub(crate) mod reviewer_tools;

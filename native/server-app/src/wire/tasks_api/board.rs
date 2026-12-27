@@ -18,6 +18,7 @@ macro_rules! value {
     };
 }
 
+mod autonomy;
 mod cards;
 mod mail;
 mod owners;
@@ -33,6 +34,7 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
         .or_else(|| review::call(env, name, args))
         .or_else(|| mail::call(env, name, args))
         .or_else(|| owners::call(env, name, args))
+        .or_else(|| (name == "board_autonomy").then(|| autonomy::board_autonomy(env, first(args))))
         .or_else(|| projects::call(env, name, args))
         .or_else(|| settings::call(env, name, args))
 }
