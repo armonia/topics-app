@@ -97,25 +97,27 @@ test("at 1440 with «Consegna» lit the first project keeps its place and its nu
 
 test("resizing goes from one hint to the other once, with no cut frame, and the first project outlives the long hint", async ({ page }) => {
   test.info().annotations.push({ type: "spec", description: "KANBAN-SEARCH-ROOM-01" });
-  await page.setViewportSize({ width: 1700, height: 900 });
+  // From 1536 up the views carry their names, and take back the room a wider window gives: hence this far.
+  await page.setViewportSize({ width: 2000, height: 900 });
   await openSceneBoard(page, "all");
   await expect(page.getByTestId("delivery-badge")).toContainText("2");
   expect(await bar(page), "wide enough for the hint and both projects").toMatchObject({ hint: LONG, filters: 2 });
   await frames(page);
   const seen: string[] = [];
+  const settled = [LONG];
   let shortWithFilter = false;
-  for (let width = 1690; width >= 1290; width -= 20) {
+  for (let width = 1980; width >= 1290; width -= 20) {
     await page.setViewportSize({ width, height: 900 });
     // Two painted frames at this width: what the person sees while dragging the window's edge.
     await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 0)))));
     const m = await bar(page);
     seen.push(`${width}:${m.hint === LONG ? "long" : "short"}+${m.filters}`);
+    if (m.hint !== settled.at(-1)) settled.push(m.hint);
     if (m.hint === SHORT && m.filters > 0) shortWithFilter = true;
   }
   const swept = await frames(page);
   console.log(`search-hint sweep ${JSON.stringify({ seen, swept })}`);
   expect(swept.cut, "no frame showed a cut hint").toBe(0);
   expect(shortWithFilter, "there is a width where the short hint makes the room for the filter").toBe(true);
-  // Long, short; then where no filter fits even so, the long one may have a last stretch.
-  expect(swept.hints.length, swept.hints.join(" > ")).toBeLessThanOrEqual(4);
+  expect(swept.hints, "the hint changes only where the width asks for it, never for a frame in between").toEqual(settled);
 });
