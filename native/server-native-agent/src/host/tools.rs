@@ -158,6 +158,7 @@ impl HeavySlots for Heavy {
                 let _ = stop.send(Some("stopped".into()));
             })
         });
+        // The note about the wait is the turn host's: Bun's own in-process command says none.
         let queued = crate::heavy::place_for(&self.address.base_url(), command, &watch).await;
         if let Some(task) = forward {
             task.abort();

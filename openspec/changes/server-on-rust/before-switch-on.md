@@ -8,23 +8,19 @@ Raccolto dalle consegne delle card. Una riga esce solo con la prova accanto.
 
 Riletto il 27/12 sull'albero che unisce tutti i rami: qui c'è solo ciò che nessuno ha portato.
 
-1. **Lavori programmati avviati senza la firma** (`server/schedule/unsigned-start.ts`,
-   PERSON-SIG-16 e PERMPOL-08): Rust scrive `unsigned_start` e `switched_off_by` come Bun, ma non
-   rilegge il giudizio. Un lavoro già acceso senza firma sotto Bun riparte senza guardare se la
-   politica si è stretta, e la sua chat non è fissata a quella politica; `agentJobs: auto` non ha
-   effetto. Prima di accendere devono essere zero (`switch-on.md`, riga 8).
+1. **`agentJobs: auto`**: dove il proprietario lascia accendere i lavori agli agenti, Bun li accende e
+   Rust chiede sempre la persona (`server-metering/src/schedule/routes.rs`). È più stretto, non più largo.
 2. **Prova visiva sul ramo consegnato da un nodo** (D20): nessuna anteprima di un ramo senza worktree
    qui. La consegna passa e la card dice che la prova manca (`wire/dispatcher/remote/delivery.rs`).
-3. **Due unioni di main del 26/12 dopo l'ultima fusione**: #5845 (tetto unico al risultato di
-   `browser_eval`, `server/browser-snapshot.ts`) e #5870 (`server/services/heavy-slot.ts` e
-   `native/turn-host/src/heavy.rs`). Entrano col treno verso main, poi vanno confrontate con Rust.
-4. **`get_task` di `server-mcp`** stampa i commenti senza i tag di #5774.
-5. **macOS e Windows**: il codice aggiunto il 26 e 27/12 non vi è mai stato eseguito unito. Le cause dei rossi di
+3. **`get_task` di `server-mcp`** stampa i commenti senza i tag di #5774.
+4. **macOS e Windows**: il codice aggiunto il 26 e 27/12 non vi è mai stato eseguito unito. Le cause dei rossi di
    `server-rs` su Windows (7) e Mac Intel (8) sono curate, non rimisurate lì.
-6. **Prova sulla copia del database vero** (`switch-on.md`, riga 9).
+5. **Prova sulla copia del database vero** (`switch-on.md`, riga 9).
 
 ### Chiusi
 
+- Chiuso il 27/12: **lavori programmati avviati senza la firma** (PERSON-SIG-16, PERMPOL-08). Rust rilegge `unsigned_start` a ogni avvio e sulla chat del lavoro: parte solo com'era stato giudicato. Prova: `a_job_nobody_signed_starts_only_as_it_was_judged`, `its_chat_is_held_to_the_judgement` (`server-app`) e `the_door_of_a_job_holds_what_is_the_persons` (`server-metering`).
+- Chiuso il 27/12: **#5845 e #5870 di main** (tetto unico al risultato di `browser_eval`; il carico ha un tetto suo nella fila pesante), presi interi da main. Prova: `a_loaded_machine_admits_up_to_two_per_core_and_a_grant_tells_why_it_waited` (`server-capacity`) e la fetta `s7`.
 - Chiuso il 27/12: **`database is locked` senza attesa**. Le transazioni partivano differite: una che leggeva e poi scriveva, se un'altra connessione dello stesso processo aveva scritto nel mezzo, era rifiutata subito, e il clic su una domanda rispondeva 500 in più di metà dei giri della fetta `s16-chat-jobs`. Ora chi scrive prende il lucchetto all'inizio (`server-core/src/db.rs`). Prova: `a_transaction_that_reads_first_can_still_write`, rossa senza la cura, e la fetta ripetuta.
 - Chiuso il 26/12: **accensione dei lavori programmati dalla chat** (SCHED-16) e `/api/chat/askable-jobs`. Ricontrollata: mancava del tutto, il pannello perdeva `enable_job_ids` e la risposta non accendeva niente. Ora la scelta della persona accende i lavori che l'opzione nomina, com'erano quando la domanda è stata fatta; un agente no, e con una chiave registrata serve la firma. Le rotte dei lavori leggono anche `seen`: un lavoro cambiato dopo che la persona l'ha letto risponde 409 `job_changed`, prima si accendeva lo stesso. Prova: `tests/contract/slices/s13-chat.ts`, 27 su 27 sui due server (16 rossi senza la cura); `cargo test --manifest-path native/server-metering/Cargo.toml --lib chat_switch`.
 - Chiuso il 26/12: **`/api/history-prompts`** (CHAT-MYPROMPTS-01, `sessions/history_prompts.rs`), stessa prova; **`/api/mcp/gateway/settings`** rispondeva già, era l'elenco `NOT_PORTED` a mentire (nella stessa fetta, verde anche prima).
@@ -155,11 +151,11 @@ Elenco del 26/12 a fine lavoro (`git log HEAD..origin/main -- server shared serv
 - Parità di crate rossa per il banco di prova, non per il server: `server-claude-code/parity-engine.test.ts` manda un modo di permesso vuoto (sostituito `default` a mano: 79/79), e `server-chat-around/parity.routes.test.ts` non parte: il suo finto `server/db.ts` non esporta `bestEffortWrite`.
 
 - La parità di ogni crate sull'albero unito: la CI fa `cargo test`, la parità con Bun oggi si lancia a mano.
-- Misurato il 26/12 su Linux, sull'albero unito: contratto senza Bun 1796 verdi, 91 rossi, tutti ganci di prova (`s6-test`); con `TOPICS_RUST_GATE=1 TOPICS_RUST_SLICES=all` 1888 verdi e 0 rossi. `cargo test --workspace` aveva tre rossi: uno vero (un secondo scrittore di `tasks`, corretto), uno che vuole il turn host compilato e uno instabile; gli ultimi due passano rilanciati da soli.
+- Misurato il 27/12 su Linux, sull'albero con tutti i rami (binario di rilascio, senza LTO): contratto senza Bun 2257 su 2257; con Bun, `binary`, `TOPICS_RUST_FRONT`, `TOPICS_RUST_GATE` 2256 verdi e 2 saltati ciascuna, `TOPICS_RUST_SLICES=all` 2258 verdi; 0 rossi in tutte. `cargo nextest run --workspace` con la parità obbligatoria: 2279 su 2279, 13 saltate.
 - Migrazione su una copia del database vero, confrontata riga per riga: lo strumento c'è (`scripts/rust-port/db-check.ts`), la copia sta sul Mac.
 - Una giornata su una copia, con turni veri, riavvii a metà e terminali aperti.
 - Chiuso il 27/12: il test instabile `a_card_on_a_github_repository_lands_through_its_pull_request`. I `gh` finti dei test aspettavano tutti lo stesso ritmo verso GitHub; ora no, e la suite di `server-app` passa intera (con il turn host compilato).
-- Misurato il 27/12 su Linux dopo consegna-unione: contratto senza Bun, rossi solo i 91 ganci di prova (`s6-test`). Parità di `server-landing` con Bun: `auto_merge` 53/53; in `flow` 1 differenza, del mondo di prova (la guardia «land già in coda» sta un passo prima); in `github` 1 per il campo `base` di #5825, che in `server/` di questo ramo non c'è ancora, e 2 già rosse prima; in `history` 10 sul testo di una query, su codice non toccato.
+- Misurato il 27/12 su Linux dopo consegna-unione: parità di `server-landing` con Bun: `auto_merge` 53/53; in `flow` 1 differenza, del mondo di prova (la guardia «land già in coda» sta un passo prima); in `github` 1 per il campo `base` di #5825, che in `server/` di questo ramo non c'è ancora, e 2 già rosse prima; in `history` 10 sul testo di una query, su codice non toccato.
 
 
 ## Database, dalla verifica del 24/12
