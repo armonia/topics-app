@@ -2,42 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "sidebar-tab-states.spec.ts",
-      "title": "a closed row shows no command at rest and the archive glyph with Shift",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"6015bb03-4e60-4e77-b7cf-8571dc446e68\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1798131748099\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
-      "sha": "ba8576749b45c20123bc480ae03e6c90d427be84",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51628621306",
-      "shard": "2",
-      "at": "2026-12-24T17:11:46.170Z"
-    },
-    {
-      "file": "project-channel-view.spec.ts",
-      "title": "on a phone the Channel section opens inside the window and shows the messages",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: no + menu with a pane-add-menu-kanban entry found",
-      "sha": "ba8576749b45c20123bc480ae03e6c90d427be84",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51628621306",
-      "shard": "8",
-      "at": "2026-12-24T17:11:48.038Z"
-    },
-    {
-      "file": "sidebar-row-trail.spec.ts",
-      "title": "the arrow of a waiting parent takes the ink of its name, light and dark",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByRole('treeitem', { name: 'Viaggio d\\'estate', exact: true }).getByTestId('subagents-accordion')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for getByRole('treeitem', { name: 'Viaggio d\\'estate', exact: true }).getByTestId('subagents-accordion')",
-      "sha": "ba8576749b45c20123bc480ae03e6c90d427be84",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51628621306",
-      "shard": "8",
-      "at": "2026-12-24T17:11:48.038Z"
-    },
-    {
       "file": "browser-native-host-sync.spec.ts",
       "title": "the device using a hosted page gets it at its own size, 1:1, until the Mac uses it again",
       "project": "chromium",
@@ -24000,6 +23964,42 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/52113066755",
       "shard": "5",
       "at": "2026-12-27T13:36:51.647Z"
+    },
+    {
+      "file": "background-callback-budget.spec.ts",
+      "title": "timer callbacks sleep while the app is hidden, and the data is fresh on return",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: timer callbacks while document.hidden\n\nexpect(received).toBeLessThanOrEqual(expected)\n\nExpected: <= 16\nReceived:    41",
+      "sha": "34b06ddb4b40c1b446c0d75ed94a0fc6c0eb0f19",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52113069401",
+      "shard": "7",
+      "at": "2026-12-27T13:42:04.743Z"
+    },
+    {
+      "file": "sidebar-one-motion.spec.ts",
+      "title": "the thumb is taken and dragged, the rail pages, and no card loses a click",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator:  locator('.edge-strip')\nExpected: \"\"\nReceived: serializes to the same string\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for locator('.edge-strip')\n    24 × locator resolved to <div class=\"edge-strip group fixed z-50 cursor-col-resize\">…</div>\n       - unexpected value \"null\"",
+      "sha": "34b06ddb4b40c1b446c0d75ed94a0fc6c0eb0f19",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52113069401",
+      "shard": "3",
+      "at": "2026-12-27T13:39:32.132Z"
+    },
+    {
+      "file": "sw-navigation-preload.spec.ts",
+      "title": "with the server down the app never opens in pieces: whole after two visits, not at all after one",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toEqual(expected) // deep equality\n\n- Expected  - 3\n+ Received  + 3\n\n  Array [\n-   true,\n-   true,\n-   true,\n+   false,\n+   false,\n+   false,\n  ]\n\nCall Log:\n- Timeout 10000ms exceeded while waiting on the predicate",
+      "sha": "34b06ddb4b40c1b446c0d75ed94a0fc6c0eb0f19",
+      "run": "https://github.com/armonia/topics-app/actions/runs/52113069401",
+      "shard": "3",
+      "at": "2026-12-27T13:39:32.132Z"
     }
   ]
 }
