@@ -17,7 +17,7 @@ import { projectRow } from "./helpers/project-row";
 import { openAddMenuItem } from "./helpers/add-menu";
 import { openGlobalBoard } from "./helpers/board-topbar";
 import { videoIfAllowed } from "./helpers/recording";
-import { closeBoardSheet, openBoardSheet } from "./helpers/board-sheet";
+import { boardCommand, closeBoardSheet } from "./helpers/board-sheet";
 import { projectIdForPath } from "../../shared/board";
 
 hermetic(test);
@@ -37,10 +37,9 @@ async function openBoard(page: Page) {
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 10_000 });
 }
 
-/** The goals' commands are in the «Group by» menu at any width; the bar shows them only where they fit. */
+/** The goals' commands are in the «Group by» menu at any width, on the bar or in its sheet; the bar has their buttons only where they fit. */
 async function openGoalCommands(page: Page) {
-  await openBoardSheet(page);
-  await page.getByTestId("board-group-by").click();
+  await (await boardCommand(page, "board-group-by")).click();
   await expect(page.getByTestId("goal-menu-new")).toBeVisible();
 }
 
@@ -121,6 +120,7 @@ test.describe("Goal card", () => {
           await info.attach(`bar-${scope}-${width}-${theme}`, { body: await page.screenshot({ path: info.outputPath(`bar-${scope.replaceAll(" ", "-")}-${width}-${theme}.png`) }), contentType: "image/png" });
           await page.keyboard.press("Escape");
           await expect(page.getByTestId("goal-menu-new")).toHaveCount(0);
+          await closeBoardSheet(page);
         }
         await page.setViewportSize({ width: 3440, height: 1300 });
       }

@@ -76,7 +76,7 @@ export function BoardCommands({ filters, onFiltersChange, tasks, mode, personNam
             {tier > 1 && view(false)}
             {tier > 3 && draw(false)}
             {tier > 2 && <>{group(false)}{goalsOnBar && goals}{loadOnBar && load}{more(false, tier > 3)}</>}
-            {(tier > 0 || spare >= NAME_ROOM) && <BrakeChip />}
+            {!phone && <BrakeChip short={tier === 0 && spare < NAME_ROOM} />}
             <CommandsMenu label={tr('board.sheet.title')} count={sheetFilterCount(filters)} testId="board-filters">
               <div className="flex flex-col gap-4 px-3 pb-3 pt-1">
                 {tier === 0 && !phone && search}
