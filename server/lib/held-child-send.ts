@@ -48,5 +48,8 @@ export function holdChildSend(
   });
 }
 
+/** Whether a message to this child is waiting for its project to resume. */
+export function hasHeldChildSend(childId: string): boolean { return pending.has(childId); }
+
 /** @internal Test seam. */
 export function resetHeldChildSendsForTests(): void { pending.clear(); }

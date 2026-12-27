@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback, useMemo, Suspense } from 'react';
+import { PhonePageHost } from './components/Browser/PhonePageHost';
 import { useNavTrail } from './hooks/useNavTrail';
 import { NEW_TAB_EVENT } from './lib/openNewTab';
 import { provideFieldDoors } from './lib/newTabLaunch';
@@ -779,6 +780,7 @@ function App() {
       <PrimaryHoldBanner />
       <PushEnrollPrompt />
     </Suspense>
+    <PhonePageHost />
       <div
       // NB: the landing demo (client/src/demo/landing-cursor.js, scene
       // "floating") toggles `.floating-splits` on THIS element from outside
