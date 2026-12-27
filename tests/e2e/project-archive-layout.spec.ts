@@ -294,4 +294,101 @@ test.describe("Project archive: the project, not only its chats", () => {
       .toBe(true);
     await expect(projectRow(page, exactly(repo))).toHaveCount(0);
   });
+
+  // A folder nobody registered (or gone from disk) has no row to mark: it still closes.
+  test("PROJECT-16d: an entry with no projects row and no chats closes without an error", async ({ page, request }, testInfo) => {
+    const [loose, anchor] = ["e2e-shelf-loose", "e2e-shelf-keeper"];
+    await register(request, anchor);
+    mkdirSync(pathOf(loose), { recursive: true });
+    await showArchivedRows(page, false);
+    await resetPaneStore(page.request, []);
+    await seedProjectPane(page.request, pathOf(anchor));
+    await seedProjectPane(page.request, pathOf(loose));
+    await open(page, anchor);
+    await expect(projectRow(page, exactly(loose))).toBeVisible();
+
+    const answered = page.waitForResponse((r) => r.url().includes("/api/topics/bulk-archive"), { timeout: 15_000 });
+    await choose(page, loose, "Archivia il progetto");
+    expect((await answered).status()).toBe(200);
+    await expect(projectRow(page, exactly(loose))).toHaveCount(0);
+    await expect(page.getByTestId("toast")).toHaveCount(0);
+    await expect
+      .poll(async () => (await (await request.get(`${E2E_BASE}/api/ui-state/pane-store-v2`)).text()), { timeout: 15_000 })
+      .not.toContain(`"id":"project:${encodeURIComponent(pathOf(loose))}"`);
+    await page.reload();
+    await open(page, anchor);
+    await expect(projectRow(page, exactly(loose))).toHaveCount(0);
+    await shot(page, testInfo, "no-row-archived");
+  });
+
+  test("PROJECT-16e: a refused archive says a sentence in the interface language and keeps the project", async ({ page, request }, testInfo) => {
+    const name = "e2e-shelf-refused";
+    await register(request, name);
+    const chat = await createTopic(request, `shelf-refused-${STAMP}`, { projectPath: pathOf(name) });
+    chats.push(chat.id);
+    await showArchivedRows(page, false);
+    await resetPaneStore(page.request, []);
+    await seedProjectPane(page.request, pathOf(name));
+    await open(page, name);
+    await page.route("**/api/projects/*/archive", (route) =>
+      route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "internal server text" }) }));
+
+    await choose(page, name, "Archivia il progetto");
+    await expect(page.getByTestId("toast")).toContainText("Non è stato possibile archiviare il progetto. Riprova.", { timeout: 15_000 });
+    await expect(page.getByText("internal server text")).toHaveCount(0);
+    await expect(projectRow(page, exactly(name))).toBeVisible();
+    expect(await rowArchived(request, name)).toBe(false);
+    const { topic } = (await (await request.get(`${E2E_BASE}/api/topics/${chat.id}`)).json()) as { topic: { archived?: boolean } };
+    expect(topic.archived).toBeFalsy();
+    await shot(page, testInfo, "refused");
+  });
+
+  async function folderWithOneProject(request: APIRequestContext, box: string, kid: string) {
+    const boxId = await register(request, box);
+    const kidId = await register(request, kid);
+    const res = await request.patch(`${E2E_BASE}/api/projects/${kidId}`, { data: { parentId: boxId, mergeMode: "accorpa" } });
+    expect(res.ok(), await res.text()).toBe(true);
+    chats.push((await createTopic(request, `shelf-${kid}-${STAMP}`, { projectPath: pathOf(kid) })).id);
+  }
+
+  test("PROJECT-16f: the folder notice can take the archive back", async ({ page, request }, testInfo) => {
+    const [box, kid] = ["e2e-shelf-crate", "e2e-shelf-gamma"];
+    await folderWithOneProject(request, box, kid);
+    await showArchivedRows(page, false);
+    await resetPaneStore(page.request, []);
+    await seedProjectPane(page.request, pathOf(kid));
+    await open(page, box);
+
+    await choose(page, box, "Archivia il progetto");
+    const toast = page.getByTestId("toast");
+    await expect(toast).toContainText("Il progetto al suo interno resta e passa al primo livello.");
+    await shot(page, testInfo, "folder-notice");
+    await toast.getByTestId("toast-action").click();
+    // Past the countdown nothing has been sent.
+    await page.waitForTimeout(5000);
+    expect(await rowArchived(request, box)).toBe(false);
+    await expect(projectRow(page, exactly(box))).toBeVisible();
+  });
+
+  test.describe("with a finger", () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+    test("PROJECT-16g: the row menu says where the folder's projects go", async ({ page, request }, testInfo) => {
+      const [box, kid] = ["e2e-shelf-trunk", "e2e-shelf-delta"];
+      await folderWithOneProject(request, box, kid);
+      await showArchivedRows(page, false);
+      await resetPaneStore(page.request, []);
+      await seedProjectPane(page.request, pathOf(kid));
+      await page.addInitScript(() => {
+        const cur = JSON.parse(localStorage.getItem("app-settings") ?? "{}") as Record<string, unknown>;
+        localStorage.setItem("app-settings", JSON.stringify({ ...cur, sidebarCollapsed: false }));
+      });
+      await page.goto(E2E_BASE);
+      const row = projectRow(page, exactly(box));
+      await expect(row).toBeVisible({ timeout: 15_000 });
+      await row.locator("xpath=..").getByTitle("Aggiungi nel progetto").tap();
+      await expect(page.getByTestId("archive-folder-note")).toHaveText("Il progetto al suo interno resta e passa al primo livello.");
+      await shot(page, testInfo, "folder-menu-touch");
+    });
+  });
 });
