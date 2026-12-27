@@ -43,6 +43,8 @@ pub struct ChildSpawnInput {
     pub effort: Option<String>,
     pub runtime: Option<String>,
     pub mac_only_resource: Option<String>,
+    /// The word of the prompt it was read from.
+    pub mac_only_word: Option<String>,
     pub machine: Option<String>,
     pub local_place: Option<String>,
     pub is_git_repo: bool,
@@ -55,6 +57,8 @@ pub struct ChildSpawnInput {
 pub enum ChildSpawn {
     Started { machine_id: String, run_id: String, branch: String },
     Refused { reason: String },
+    /// The parent may not start a child now (`status: 429`).
+    OverCap { reason: String },
     /// No node takes this spawn: never a candidate, or every free one said no.
     Stayed { reason: String },
 }
@@ -84,14 +88,26 @@ pub async fn spawn_remote_child(ports: &impl ChildSpawnPorts, input: &ChildSpawn
         return stay(format!("\"{branch}\" is not a plain branch name"));
     }
 
+    // Asked only once a node would take it: a child that stays here meets its own gates.
+    if ports.pick_node(&[]).is_some() {
+        match ports.refusal() {
+            Ok(None) => {}
+            Ok(Some(reason)) => return ChildSpawn::OverCap { reason },
+            Err(reason) => return ChildSpawn::Refused { reason },
+        }
+    }
+
     let mut asked: Vec<String> = Vec::new();
     let mut refusals: Vec<String> = Vec::new();
     let mut unaddressed = None;
     let mut bytes: Option<Vec<u8>> = None;
     while let Some(node) = ports.pick_node(&asked) {
-        asked.push(node.machine_id.clone());
         // Before the first await: whoever picks next must see this seat taken.
-        ports.hold_seat(&node.machine_id);
+        if !ports.hold_seat(&node.machine_id) {
+            // Another spawn took it since the look: look again.
+            continue;
+        }
+        asked.push(node.machine_id.clone());
         let Some(model) = model_for_node(ports, input, &node.machine_id).await else {
             let wanted = input.model.as_deref().unwrap_or("");
             refusals.push(format!("{} does not list a model for \"{wanted}\" (or its catalog cannot be read)", node.name));

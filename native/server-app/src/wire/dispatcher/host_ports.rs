@@ -7,18 +7,15 @@
 //! futures of other areas run on the server's runtime ([`set_main_runtime`]).
 
 use std::collections::HashSet;
-use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{json, Value};
-use tokio::runtime::Handle;
 use topics_server_chat::ports::HeadlessHost;
-use topics_server_chat::turn::headless_turns::{run_headless_reattach, run_headless_turn, HeadlessOptions};
-use topics_server_claude_code::api::{ClaudeCode, SessionTracker};
+use topics_server_chat::turn::headless_turns::{run_headless_reattach, run_headless_turn};
+use topics_server_claude_code::api::SessionTracker;
 use topics_server_claude_code::session::tracker::Tracker;
 use topics_server_dispatcher::ports::{CreatedTopic, HostPorts, LiveWorktree, PortError, PortFuture, PortResult, ResolvedProject};
-use topics_server_native_agent::host::NativeAgent;
 use topics_server_providers::registry::snapshot::SnapshotManager;
 use topics_server_providers::registry::Registry;
 use topics_server_tasks::ports::CardPorts;
@@ -31,17 +28,13 @@ mod chats;
 mod delivery;
 mod machine;
 mod projects;
+mod runtime;
 mod store;
 #[cfg(test)]
 mod tests;
 
-static MAIN: OnceLock<Handle> = OnceLock::new();
-
-/// The server's runtime, for the futures of other areas. `dispatcher::start`
-/// calls it with `Handle::current()` before the engine is spawned.
-pub(super) fn set_main_runtime(handle: Handle) {
-    let _ = MAIN.set(handle);
-}
+pub(super) use runtime::set_main_runtime;
+use runtime::{headless, headless_options, live_turn_owner, missing_headless, on_main, on_thread, wait};
 
 /// One log line per missing neighbour; the text is what the caller may throw.
 fn not_wired(what: &str) -> String {
@@ -51,39 +44,6 @@ fn not_wired(what: &str) -> String {
         eprintln!("[dispatcher] {line}");
     }
     line
-}
-
-/// Waits for a future from a synchronous port, on a thread of its own.
-fn wait<F>(future: F) -> Result<F::Output, String>
-where
-    F: Future + Send,
-    F::Output: Send,
-{
-    let runtime = match MAIN.get() {
-        Some(main) => main.clone(),
-        None => Handle::try_current().map_err(|e| e.to_string())?,
-    };
-    std::thread::scope(|scope| scope.spawn(move || runtime.block_on(future)).join().map_err(|_| "the call stopped".to_string()))
-}
-
-/// A future that runs on the server's runtime and is awaited by the engine.
-fn on_main<T: Send + 'static>(future: impl Future<Output = PortResult<T>> + Send + 'static) -> PortFuture<PortResult<T>> {
-    Box::pin(async move {
-        let Some(main) = MAIN.get() else { return Err(PortError::new(not_wired("dispatcher::host_ports::set_main_runtime"))) };
-        main.spawn(future).await.unwrap_or_else(|e| Err(PortError::new(e.to_string())))
-    })
-}
-
-/// Blocking work (git, a turn followed to its end) on a thread outside every runtime.
-fn on_thread<T: Send + 'static>(work: impl FnOnce() -> PortResult<T> + Send + 'static) -> PortFuture<PortResult<T>> {
-    let (answer, wait) = tokio::sync::oneshot::channel();
-    let spawned = std::thread::Builder::new().name("dispatcher-work".into()).spawn(move || {
-        let _ = answer.send(work());
-    });
-    Box::pin(async move {
-        spawned.map_err(|e| PortError::new(e.to_string()))?;
-        wait.await.unwrap_or_else(|_| Err(PortError::new("the call stopped")))
-    })
 }
 
 fn refused(message: String) -> PortError {
@@ -102,36 +62,6 @@ fn worktree_failed(error: WorktreeError) -> PortError {
 /// `WorktreeRefusalError`: the card parks with the reason instead of retrying.
 fn no_worktrees() -> PortError {
     PortError { message: not_wired("server-worktrees::WorktreeManager"), code: None, name: Some("WorktreeRefusalError".into()) }
-}
-
-fn headless_options(opts: &Value) -> HeadlessOptions {
-    let ms = |key: &str| opts[key].as_f64().filter(|n| n.is_finite()).map(|n| n as i64);
-    HeadlessOptions { timeout_ms: ms("timeoutMs").unwrap_or(0), idle_ms: ms("idleMs") }
-}
-
-/// The providers that keep a turn alive across a restart, as `liveTurnOwner` asks them.
-async fn live_turn_owner(app: Arc<crate::App>, session_key: String) -> Option<&'static str> {
-    let mut claims: Vec<(&'static str, bool)> = Vec::new();
-    if let Some(native) = app.services.find::<NativeAgent>().and_then(|agent| agent.current()) {
-        if native.has_live_session(&session_key).await {
-            let alive = native.live_detached_sessions().await.map_or(true, |live| live.contains(&session_key));
-            claims.push(("topics", alive));
-        }
-    }
-    if let Some(claude) = app.services.find::<super::super::claude_code::ClaudeCodeEngine>().and_then(|e| e.get()) {
-        if claude.has_live_session(&session_key).await {
-            claims.push(("claude-code", true));
-        }
-    }
-    claims.iter().find(|(_, alive)| *alive).or_else(|| claims.first()).map(|(name, _)| *name)
-}
-
-fn missing_headless() -> PortError {
-    PortError::new(not_wired("server-app::wire::chat::Headless"))
-}
-
-fn headless(app: &crate::App) -> Option<Arc<super::super::chat::Headless>> {
-    app.services.find::<super::super::chat::Headless>()
 }
 
 impl DispatcherHost {
@@ -166,6 +96,14 @@ impl DispatcherHost {
             "SELECT w.abs_path FROM tasks k JOIN topics t ON t.id = k.assigned_topic_id JOIN worktrees w ON w.id = t.worktree_id WHERE k.id = ?",
             task_id,
         )
+    }
+
+    fn landing(&self) -> Option<Arc<crate::wire::landing::LandingDesk>> {
+        let desk = self.app.services.find::<crate::wire::landing::LandingDesk>();
+        if desk.is_none() {
+            not_wired("server-landing::LandingDesk");
+        }
+        desk
     }
 
     fn board_of_task(&self, task_id: &str) -> Option<String> {
@@ -417,6 +355,58 @@ impl HostPorts for DispatcherHost {
         };
         let task = task_id.to_string();
         Some(on_thread(move || Ok(desk.capture_delivery_for_edge(&task))))
+    }
+
+    fn measure_delivery(&self, task_id: &str) -> Option<PortFuture<PortResult<()>>> {
+        let (desk, task) = (self.landing()?, task_id.to_string());
+        Some(on_thread(move || desk.measure_node_delivery(&task).map_err(refused)))
+    }
+
+    fn prove_delivery(&self, task_id: &str, branch: &str) -> Option<PortFuture<PortResult<Option<String>>>> {
+        let (desk, task, branch) = (self.landing()?, task_id.to_string(), branch.to_string());
+        Some(on_thread(move || Ok(desk.prove_node_delivery(&task, &branch))))
+    }
+
+    fn has_work_ref_check(&self) -> bool {
+        self.landing().is_some()
+    }
+
+    fn work_ref_before_review(&self, task_id: &str, branch: &str) -> Option<PortFuture<PortResult<Option<String>>>> {
+        let (desk, task, branch) = (self.landing()?, task_id.to_string(), branch.to_string());
+        Some(on_thread(move || desk.work_ref_before_review(&task, &branch).map_err(refused)))
+    }
+
+    fn has_publish_delivery(&self) -> bool {
+        self.landing().is_some()
+    }
+
+    fn publish_delivery(&self, task_id: &str) -> Option<PortFuture<PortResult<Option<String>>>> {
+        let (desk, task) = (self.landing()?, task_id.to_string());
+        Some(on_thread(move || desk.publish_node_branch(&task).map_err(refused)))
+    }
+
+    fn has_measure_red(&self) -> bool {
+        self.landing().is_some()
+    }
+
+    fn measure_delivery_red(&self, task_id: &str, wait_ceiling_ms: i64, on_slot: Box<dyn FnOnce() + Send>) -> PortFuture<PortResult<Value>> {
+        use topics_server_landing::github::node_delivery_meter::BeforeReview;
+        let Some(desk) = self.landing() else { return Box::pin(async { Ok(Value::Null) }) };
+        let (task, ceiling) = (task_id.to_string(), std::time::Duration::from_millis(u64::try_from(wait_ceiling_ms).unwrap_or(0)));
+        let asked = desk.clone();
+        let measured = on_thread(move || asked.measure_before_review(&task, ceiling, on_slot).map_err(refused));
+        Box::pin(async move {
+            let answer = measured.await;
+            // A verdict cut by the shutdown would move the card: the next process measures it.
+            if desk.measures_are_stopping() {
+                std::future::pending::<()>().await;
+            }
+            Ok(match answer? {
+                BeforeReview::Pass => Value::Null,
+                BeforeReview::Red(red) => Value::String(red),
+                BeforeReview::NotMeasured => Value::Bool(false),
+            })
+        })
     }
 
     fn prepare_preview(&self, task_id: &str) -> Option<PortFuture<PortResult<()>>> {
@@ -738,6 +728,12 @@ impl HostPorts for DispatcherHost {
 
     // The remote lane. No node client is wired: a card that names another
     // machine parks and says so.
+    #[cfg(test)]
+    fn node_ports(&self) -> Option<Arc<dyn topics_server_dispatcher::remote::RemoteNodePorts>> {
+        let node = self.app.services.find::<super::FakeNode>()?;
+        Some(Arc::new(node.0.clone()))
+    }
+
     fn has_media_save(&self) -> bool {
         true
     }

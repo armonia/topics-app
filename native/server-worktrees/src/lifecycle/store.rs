@@ -26,7 +26,7 @@ pub struct NewWorktree {
 }
 
 /// `None` leaves a column as it is; `Some(None)` empties it. Only the columns
-/// somebody changes: branch, base and the two flags are written once.
+/// somebody changes: base and the two flags are written once.
 #[derive(Debug, Clone, Default)]
 pub struct WorktreePatch {
     pub name: Option<String>,
@@ -35,6 +35,8 @@ pub struct WorktreePatch {
     pub error_message: Option<Option<String>>,
     /// Only a move by hand changes where a checkout lives.
     pub abs_path: Option<String>,
+    /// A base redone after a conflict goes on a branch of its own.
+    pub branch_name: Option<String>,
 }
 
 /// Every method blocks: call it from `spawn_blocking` or a thread of its own.
@@ -109,11 +111,12 @@ fn insert(db: &Connection, new: &NewWorktree) -> rusqlite::Result<Worktree> {
 fn change(db: &Connection, id: &str, patch: &WorktreePatch) -> rusqlite::Result<Option<Worktree>> {
     let Some(old) = by_id(db, id)? else { return Ok(None) };
     db.execute(
-        "UPDATE worktrees SET name = ?, status = ?, abs_path = ?, error_message = ?, updated_at = ? WHERE id = ?",
+        "UPDATE worktrees SET name = ?, status = ?, abs_path = ?, branch_name = ?, error_message = ?, updated_at = ? WHERE id = ?",
         params![
             patch.name.as_ref().unwrap_or(&old.name),
             patch.status.unwrap_or(&old.status),
             patch.abs_path.as_ref().unwrap_or(&old.abs_path),
+            patch.branch_name.as_ref().or(old.branch_name.as_ref()),
             patch.error_message.as_ref().unwrap_or(&old.error_message),
             iso_time(now_ms()),
             id,

@@ -241,6 +241,7 @@ impl TaskBoard for Cards {
             description: description.as_deref(),
             actor: "human",
             by: Some(by.as_str()).filter(|b| !b.is_empty()),
+            reason: None,
         };
         let outcome = self.0.side(|db| Ok(cap_review_bounce(host.as_ref(), db, &bounce))).ok_or("database")??;
         Ok(match outcome {
@@ -380,6 +381,11 @@ pub(super) fn run_on<T>(board: &Arc<Board>, readers: &Db, ask: impl FnOnce(&Reco
 
 fn run<T>(board: &Arc<Board>, ask: impl FnOnce(&Records) -> Result<T, RecordError>) -> Result<T, String> {
     run_on(board, &board.app.ctx.db, ask)
+}
+
+/// The card whose work reached main is closed. The card as it is after.
+pub(crate) fn settle_landed(board: &Arc<Board>, task_id: &str, by: &str, reason: &str) -> Result<Option<Value>, String> {
+    run_on(board, &own_readers(board), |records| records.settle_landed(task_id, Some(by), reason))
 }
 
 /// Who decided to land the card, or nobody any more. The card as it is after.

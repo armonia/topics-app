@@ -230,20 +230,31 @@ fn a_move_names_a_real_board_or_changes_nothing() {
     assert_eq!(*moved.lock().unwrap(), ["id:/w/Alpha", "_none"]);
 }
 
-/// `tests/unit/reconciler-route.test.ts`: `on` is refused and nothing is written for it.
+/// `tests/unit/reconciler-route.test.ts`: `on` is a person's gesture, and what is
+/// refused writes nothing.
 #[test]
-fn the_reconciler_switch_takes_off_and_shadow_only() {
-    let calls = Calls::default();
-    let api = api(json!({ "mode": "shadow" }), calls.clone());
-    let send = |method: &str, body: &str| {
-        let request = Request { method: method.into(), path: "/api/boards/p/reconciler".into(), body: body.as_bytes().to_vec(), ..Request::default() };
-        api.handle(&request).unwrap().reply.status
-    };
-    assert_eq!(send("GET", ""), 200);
-    for body in [r#"{"mode":"on"}"#, "{}", "{", ""] {
-        assert_eq!(send("PUT", body), 400, "{body}");
+fn the_reconciler_is_switched_on_by_a_person_only() {
+    for (person, on) in [(false, 403), (true, 200)] {
+        let calls = Calls::default();
+        let seen = calls.clone();
+        let call = move |name: &str, _: Vec<Value>| -> Answer {
+            seen.lock().unwrap().push(name.to_string());
+            Ok(if name == "is_verified_person" { json!(person) } else { json!({ "mode": "shadow" }) })
+        };
+        let api = TasksApi::new(Arc::new(Forward { call, db: Db::new(None, []) }));
+        let send = |method: &str, body: &str| {
+            let request = Request { method: method.into(), path: "/api/boards/p/reconciler".into(), body: body.as_bytes().to_vec(), ..Request::default() };
+            api.handle(&request).unwrap().reply.status
+        };
+        let written = || calls.lock().unwrap().iter().filter(|c| *c == "reconciler_set_mode").count();
+        assert_eq!(send("GET", ""), 200);
+        for body in [r#"{"mode":"yes"}"#, "{}", "{", ""] {
+            assert_eq!(send("PUT", body), 400, "{body}");
+        }
+        assert_eq!((send("PUT", r#"{"mode":"on"}"#), written()), (on, usize::from(person)));
+        for mode in ["shadow", "off"] {
+            assert_eq!(send("PUT", &format!(r#"{{"mode":"{mode}"}}"#)), 200);
+        }
+        assert_eq!(written(), 2 + usize::from(person));
     }
-    assert!(!calls.lock().unwrap().iter().any(|c| c == "reconciler_set_mode"));
-    assert_eq!(send("PUT", r#"{"mode":"shadow"}"#), 200);
-    assert!(calls.lock().unwrap().iter().any(|c| c == "reconciler_set_mode"));
 }

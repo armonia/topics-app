@@ -74,6 +74,14 @@ pub fn clear_land_intent(db: &Connection, task_id: &str, at: &str) -> rusqlite::
     )
 }
 
+/// The next round runs on another model, so in a new session.
+pub fn switch_model(db: &Connection, task_id: &str, model: &str, at: &str) -> rusqlite::Result<usize> {
+    db.execute(
+        "UPDATE tasks SET model = ?, model_effort = NULL, assigned_topic_id = NULL, assigned_agent_id = NULL, updated_at = ? WHERE id = ?",
+        [model, at, task_id],
+    )
+}
+
 /// The statement that writes `set` on one card, only while `only_if` still
 /// holds. Column names come from code, never from a request.
 pub fn update_statement(task_id: &str, set: Vec<(&str, Sql)>, only_if: Vec<(&str, Sql)>) -> (String, Vec<Sql>) {

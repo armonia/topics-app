@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use topics_server_core::other_base::other_base_reason;
 
 use super::text;
 use crate::ports::CardPorts;
@@ -34,6 +35,9 @@ pub struct CardPullRequest {
     pub in_merge_queue: bool,
     pub merge_commit: Option<String>,
     pub into_default: Option<bool>,
+    /// Name of the base branch, when the answer said it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
     pub head_ref_oid: Option<String>,
     pub ejected: Option<QueueEjection>,
 }
@@ -86,6 +90,7 @@ pub fn parse_card_pull_request(raw: &Value, default_branch: Option<&str>) -> Opt
         in_merge_queue: state == "OPEN" && queued,
         merge_commit: filled(&raw["mergeCommit"]["oid"]),
         into_default: base.zip(default_branch.filter(|d| !d.is_empty())).map(|(b, d)| b == d),
+        base: base.map(str::to_string),
         head_ref_oid: filled(&raw["headRefOid"]),
         ejected: (state == "OPEN" && !queued).then(|| raw["timelineItems"]["nodes"].as_array().and_then(|n| ejection_of(n))).flatten(),
     })
@@ -150,6 +155,10 @@ impl PullRequestSource for &dyn CardPorts {
 pub fn merge_queue_hold(ports: &dyn QueueReturn, pr: &PullRequestRead, repo_path: &str, branch: &str, local_tip: Option<&str>, rearm: Option<&Rearm>) -> Option<Value> {
     let pr = pr.as_ref().ok()?.as_ref()?;
     let number = pr.number.filter(|n| *n != 0);
+    // Before the queue: a base that is not the default branch stops the land, queued there or not.
+    if pr.into_default == Some(false) && pr.state != "CLOSED" {
+        return Some(json!({ "code": "pull-request-land-failed", "reason": other_base_reason(number, pr.base.as_deref(), pr.state == "MERGED") }));
+    }
     if pr.in_merge_queue {
         let which = number.map_or_else(|| format!("di '{branch}'"), |n| format!("#{n}"));
         return Some(waiting(format!("PR {which} nella merge queue di GitHub: decide il gruppo di merge. Niente riallineamento, niente push e nessun cancello locale finché è in coda"))); // allow-italian: board comment

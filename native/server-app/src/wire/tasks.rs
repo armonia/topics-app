@@ -19,7 +19,7 @@ mod claims;
 mod comment;
 mod evidence;
 mod query;
-mod reconciler;
+pub(crate) mod reconciler;
 mod runs;
 mod status;
 #[cfg(test)]

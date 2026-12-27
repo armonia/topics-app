@@ -249,6 +249,7 @@ fn manage(args: &Value) -> Option<Value> {
                 status: patch["status"].as_str().and_then(|s| ["pending", "ready", "error"].into_iter().find(|known| *known == s)),
                 error_message: nullable("errorMessage"),
                 abs_path: patch["absPath"].as_str().map(str::to_owned),
+                branch_name: patch["branchName"].as_str().map(str::to_owned),
             };
             store.update(text("id"), patch).map(|row| json!(row))
         }

@@ -267,7 +267,7 @@ const CARD_CHANGES: Array<Partial<AutoLandCard>> = [
 ];
 const BOARDS: AutoLandBoard[] = [
   { autoMerge: true, declaredChecks: 2 }, { autoMerge: false, declaredChecks: 2 }, { autoMerge: true, declaredChecks: 0 },
-  { autoMerge: true, declaredChecks: 2, scheduledReview: true }, { autoMerge: false, declaredChecks: 1, scheduledReview: false },
+  { autoMerge: true, declaredChecks: 1, requireVerdict: true }, { autoMerge: true, declaredChecks: 2, scheduledReview: true }, { autoMerge: false, declaredChecks: 1, scheduledReview: false },
 ];
 const said = (author: string | null, content: string, more: Partial<AutoLandComment> = {}): AutoLandComment => ({ author, content, kind: "comment", createdAt: "2026-11-09T10:05:00.000Z", ...more });
 const QUESTION = "Which of the two?\n\n```question\nWhich of the two?\n- the first\n- the second\n```";
