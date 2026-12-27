@@ -209,10 +209,10 @@ export function ProcessLogPane({ processId, scriptName, onMessage, onClose }: Pr
   }, [processId]);
 
   const statusColor = status === 'running'
-    ? 'text-green-500'
+    ? 'text-green-700 dark:text-green-400'
     : status === 'done'
     ? 'text-app-text-muted'
-    : 'text-red-500';
+    : 'text-red-700 dark:text-red-400';
 
   const statusLabel = status === 'running'
     ? tr('processlog.running')
@@ -242,7 +242,7 @@ export function ProcessLogPane({ processId, scriptName, onMessage, onClose }: Pr
           </span>
         )}
         {status === 'running' && stopError && (
-          <span data-testid="process-log-stop-error" className="text-mini text-red-500" role="alert">
+          <span data-testid="process-log-stop-error" className="text-mini text-red-700 dark:text-red-400" role="alert">
             {tr('processlog.stopFailed')}
           </span>
         )}
@@ -250,7 +250,7 @@ export function ProcessLogPane({ processId, scriptName, onMessage, onClose }: Pr
           <button
             data-testid="process-log-stop"
             onClick={handleStop}
-            className="flex items-center gap-1 px-2 py-0.5 text-mini text-red-500 hover:bg-red-500/10 rounded transition-colors"
+            className="flex items-center gap-1 px-2 py-0.5 text-mini text-red-700 dark:text-red-400 hover:bg-red-500/10 rounded transition-colors"
             title={tr('processlog.stopTitle')}
           >
             <Square size={10} />
