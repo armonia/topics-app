@@ -15,15 +15,19 @@ let phraseBook: ToolPhrase | null = null;
 let pending: Promise<void> | null = null;
 const listeners = new Set<() => void>();
 
+async function load(): Promise<void> {
+  try {
+    // `await import` with its names, not `.then`: knip does not see what a `.then` takes.
+    const { toolPhrase } = await import('./toolWordsChunk');
+    phraseBook = toolPhrase;
+    for (const l of listeners) l();
+  } catch {
+    setTimeout(() => { pending = null; }, RETRY_MS);
+  }
+}
+
 export function loadToolWords(): Promise<void> {
-  pending ??= import('./toolWordsChunk').then(
-    ({ toolPhrase }) => {
-      phraseBook = toolPhrase;
-      for (const l of listeners) l();
-    },
-    () => { setTimeout(() => { pending = null; }, RETRY_MS); },
-  );
-  return pending;
+  return pending ??= load();
 }
 
 export function toolWordsReady(): boolean {
