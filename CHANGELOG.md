@@ -2,10 +2,29 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.177 — 2026-12-27
+
+### Correzioni
+- **server-on-rust** · the owner's choice to do without the key holds, as with Bun (#6075)
+- **newtab** · the letter after ⌘T is in the new field, always (#6067)
+
+### Sotto il cofano
+- Agents, Automations and Usage tell reading, failed and empty apart (#6027)
+- **server-on-rust** · the test of a server that hangs fits its limit on a loaded node (#6091)
+
 ## 2.5.176 — 2026-12-27
+
+### Novità
+- **server-on-rust** · the Rust server on main, switched off (#6053)
 
 ### Correzioni
 - **mobile** · the on-screen keyboard never covers the field you type in (#6029)
+
+### Sotto il cofano
+- ⌘K: no focus ring around its only field (#6026)
+- eleven approved changes land together, after the Rust server (#6066)
+- claude/card-197ed276-ee42 (card 197ed276) (#6068)
+- claude/card-5d46ee3e-f8c4-9uia4g (card 5d46ee3e) (#6069)
 
 ## 2.5.175 — 2026-12-27
 
