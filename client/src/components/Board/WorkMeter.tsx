@@ -71,7 +71,7 @@ export function WorkMeter({ work, size, onFill = false, context = null, classNam
       <span {...attrs} className="inline-flex items-center gap-2">
         {line && <span className="meter-rail w-16"><Rail line={line} state={state} size={size} /></span>}
         {/* The same width with one figure or two: the lines of a list stay under one another. */}
-        <span className="min-w-20 whitespace-nowrap text-right pointer-coarse:@lg:min-w-28">{figure}{line && ` ${tr('meter.of')} ${text.total}`}</span>
+        <span className="meter-figures min-w-20 whitespace-nowrap text-right pointer-coarse:@lg:min-w-28">{figure}{line && ` ${tr('meter.of')} ${text.total}`}</span>
       </span>
     </span>
   );

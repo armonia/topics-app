@@ -8,6 +8,7 @@
  * would say the same to the layout, and take a minute.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { APIRequestContext, Page } from "@playwright/test";
 import type { LiveAgentRow } from "../../../shared/live-work";
 import { createTopic, deleteTopic, resetPaneStore, seedProjectInnerChats, seedProjectPane, waitForPaneStoreQuiet } from "./api-fixtures";
@@ -46,7 +47,8 @@ function childRows(count: number): LiveAgentRow[] {
 
 /** The project, its chat, the goal and the answer. */
 export async function seedTabletScene(request: APIRequestContext): Promise<TabletScene> {
-  const project = canonicalTmpDir("negozio-online");
+  // The folder's name is on screen: a plain one, inside a folder that is unique.
+  const project = join(canonicalTmpDir("e2e-tablet"), "negozio-online");
   for (const dir of ["catalogo/immagini", "catalogo/schede", "ordini/spedizioni", "pagine", "stili"]) mkdirSync(`${project}/${dir}`, { recursive: true });
   for (const file of ["README.md", "package.json", "pagine/carrello.tsx", "pagine/prodotto.tsx", "ordini/fattura.ts", "ordini/ritiro-in-negozio.ts", "stili/base.css", "catalogo/prezzi.json"]) writeFileSync(`${project}/${file}`, "// prova\n".repeat(40));
   initGitRepo(project);
@@ -74,7 +76,7 @@ export async function seedTabletScene(request: APIRequestContext): Promise<Table
 
 export async function dropTabletScene(request: APIRequestContext, scene: TabletScene): Promise<void> {
   await deleteTopic(request, scene.topicId).catch(() => {});
-  removeTmpDir(scene.project);
+  removeTmpDir(dirname(scene.project));
 }
 
 /** What works now and what the chat wrote, answered before the page loads. */

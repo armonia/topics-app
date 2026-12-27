@@ -26,6 +26,8 @@ test.afterAll(async ({ request }) => { await dropTabletScene(request, scene); })
 async function openChat(page: Page): Promise<void> {
   await stubTabletWork(page, scene);
   await goToApp(page);
+  // A file opened by the test before is still the tab in front.
+  await page.getByRole("treeitem", { name: new RegExp(scene.topicName) }).first().click();
   await expect(page.getByTestId("subagents-strip")).toBeVisible({ timeout: 20_000 });
   await expect(page.getByTestId("chat-changes-strip")).toBeVisible();
 }
