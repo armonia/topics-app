@@ -27,6 +27,8 @@ pub(super) struct Version {
     pub milestones: Vec<Milestone>,
     /// Cards placed in it, with a branch or without one.
     pub cards: Vec<String>,
+    /// The date of a version with no milestone to hold it.
+    pub loose_date: Option<String>,
 }
 
 /// The versions of a board that are not finished.
@@ -37,7 +39,7 @@ pub(super) fn open_versions(svc: &TaskService, project: &str) -> Result<Vec<Vers
         match list.iter().position(|v| v.key == key) {
             Some(at) => at,
             None => {
-                list.push(Version { key, title: title.trim().to_string(), milestones: Vec::new(), cards: Vec::new() });
+                list.push(Version { key, title: title.trim().to_string(), milestones: Vec::new(), cards: Vec::new(), loose_date: None });
                 list.len() - 1
             }
         }
@@ -73,7 +75,14 @@ pub(super) fn open_versions(svc: &TaskService, project: &str) -> Result<Vec<Vers
         .iter()
         .filter_map(|r| text(r, "title_key"))
         .collect();
-    list.retain(|v| !closed.contains(&v.key) && (v.milestones.is_empty() || v.milestones.iter().any(|m| m.open)));
+    // Milestones say it themselves: reopening one by hand reopens the version. The
+    // closed list is only for a version made of cards with no area.
+    list.retain(|v| if v.milestones.is_empty() { !closed.contains(&v.key) } else { v.milestones.iter().any(|m| m.open) });
+    for row in rows(svc.db, "SELECT title_key, target_date FROM plan_version_dates WHERE project_id = ?", &[&project])? {
+        if let Some(version) = list.iter_mut().find(|v| v.milestones.is_empty() && Some(&v.key) == text(&row, "title_key").as_ref()) {
+            version.loose_date = truthy_text(&row, "target_date");
+        }
+    }
     Ok(list)
 }
 

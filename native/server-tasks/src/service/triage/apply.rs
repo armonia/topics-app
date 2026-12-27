@@ -354,12 +354,17 @@ fn open_version(svc: &TaskService, project: &str, value: &Value) -> Result<Value
         return Err(conflict("no card of the proposal is still without a version"));
     }
     run(svc.db, "DELETE FROM plan_closed_versions WHERE project_id = ? AND title_key = ?", &[&project, &title_key(name)])?;
+    versions::set_loose_date(svc, project, &title_key(name), None)?;
     if let Some(date) = date {
+        // Cards with no area only: no milestone to hold the date.
+        if created.is_empty() {
+            versions::set_loose_date(svc, project, &title_key(name), Some(date))?;
+        }
         for id in &created {
             run(svc.db, "UPDATE plan_milestones SET target_date = ? WHERE id = ?", &[&date, id])?;
         }
     }
-    Ok(json!({ "placed": placed, "created": created }))
+    Ok(json!({ "placed": placed, "created": created, "key": title_key(name) }))
 }
 
 // ── Execute ──
@@ -595,6 +600,7 @@ pub(super) fn undo(svc: &TaskService, project: &str, id: &str, by: &str) -> Resu
             for milestone in previous["created"].as_array().into_iter().flatten() {
                 drop_if_empty(svc, milestone.as_str())?;
             }
+            versions::set_loose_date(svc, project, previous["key"].as_str().unwrap_or_default(), None)?;
         }
         "close_version" => versions::reopen(svc, project, &previous)?,
         _ => versions::restore_dates(svc, &previous)?,

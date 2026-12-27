@@ -86,6 +86,10 @@ pub(super) fn move_date(svc: &TaskService, project: &str, title: &str, to: &str)
         return Err(TaskError::new("invalid_input", "to must be a date, YYYY-MM-DD"));
     }
     let version = find(svc, project, title)?;
+    if version.milestones.is_empty() {
+        set_loose_date(svc, project, &version.key, Some(to))?;
+        return Ok(json!({ "loose": { "project": project, "key": version.key, "date": version.loose_date } }));
+    }
     let mut before = Vec::new();
     for m in version.milestones.iter().filter(|m| m.open) {
         before.push(json!({ "id": m.id, "date": m.target_date }));
@@ -94,7 +98,18 @@ pub(super) fn move_date(svc: &TaskService, project: &str, title: &str, to: &str)
     Ok(json!({ "dates": before }))
 }
 
+pub(super) fn set_loose_date(svc: &TaskService, project: &str, key: &str, date: Option<&str>) -> Result<()> {
+    run(svc.db, "DELETE FROM plan_version_dates WHERE project_id = ? AND title_key = ?", &[&project, &key])?;
+    if let Some(date) = date {
+        run(svc.db, "INSERT INTO plan_version_dates (project_id, title_key, target_date) VALUES (?, ?, ?)", &[&project, &key, &date])?;
+    }
+    Ok(())
+}
+
 pub(super) fn restore_dates(svc: &TaskService, previous: &Value) -> Result<()> {
+    if let Some(project) = previous["loose"]["project"].as_str() {
+        return set_loose_date(svc, project, previous["loose"]["key"].as_str().unwrap_or_default(), previous["loose"]["date"].as_str());
+    }
     for m in previous["dates"].as_array().into_iter().flatten() {
         run(svc.db, "UPDATE plan_milestones SET target_date = ? WHERE id = ?", &[&m["date"].as_str(), &m["id"].as_str()])?;
     }
@@ -146,7 +161,8 @@ pub(super) fn settle(svc: &TaskService, project: &str, published: &HashSet<Strin
             continue;
         }
         // The date: only one already given, and only when the forecast says later.
-        let Some(from) = version.milestones.iter().filter(|m| m.open).filter_map(|m| m.target_date.clone()).max() else { continue };
+        let dated = version.milestones.iter().filter(|m| m.open).filter_map(|m| m.target_date.clone()).max();
+        let Some(from) = dated.or_else(|| version.loose_date.clone()) else { continue };
         if open == 0 || modes.move_date == Mode::Off {
             continue;
         }

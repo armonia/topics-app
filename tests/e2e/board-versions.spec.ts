@@ -26,20 +26,26 @@ hermetic(test);
 
 const PROJECT_PATH = `${canonicalTmpRoot()}/e2e-versions-${Date.now()}`;
 const PROJECT_ID = projectIdForPath(PROJECT_PATH);
+/** A second project that uses no version. */
+const BARE_PATH = `${canonicalTmpRoot()}/e2e-versionless-${Date.now()}`;
+const BARE_CARD = "A card of a project without versions";
+let bareTopicId: string | null = null;
 const VERSION = "Release 1.4";
 const NEXT = "Release 1.5";
 const STUCK = "Ship the signed installer";
 const ASKS = "Choose the price page";
 const LOOSE = "Tidy the changelog";
+const NOTES = "Write the 1.5 notes";
 let topicId: string | null = null;
 const ids: Record<string, string> = {};
 let nextMilestone = "";
 
-async function openBoard(page: Page) {
+async function openBoard(page: Page, projectPath = PROJECT_PATH) {
+  await seedProjectPane(page.request, projectPath);
   await page.goto(E2E_BASE);
   const section = page.getByRole("button", { name: /sezione Progetti/ });
   if ((await section.count()) > 0 && (await section.getAttribute("aria-expanded")) === "false") await section.click();
-  await projectRow(page, new RegExp(basename(PROJECT_PATH))).click();
+  await projectRow(page, new RegExp(basename(projectPath))).click();
   await expect(page.getByTestId("project-window")).toBeVisible({ timeout: 10_000 });
   await (await openAddMenuItem(page)).click();
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 10_000 });
@@ -78,7 +84,7 @@ test.describe("Versions", () => {
       expect(res.ok(), `${path}: ${res.status()}`).toBe(true);
       return (await res.json()) as T;
     };
-    for (const [text, status] of [[STUCK, "in_progress"], [ASKS, "in_progress"], [LOOSE, "todo"], ["Write the 1.5 notes", "todo"]]) {
+    for (const [text, status] of [[STUCK, "in_progress"], [ASKS, "in_progress"], [LOOSE, "todo"], [NOTES, "todo"]]) {
       ids[text!] = (await post<{ id: string }>(`/api/boards/${PROJECT_ID}/tasks`, { text, status })).id;
     }
     // Both delivered with a question: one the board wrote about its own landing, one for a person.
@@ -90,7 +96,7 @@ test.describe("Versions", () => {
       expect(res.status(), await res.text()).toBe(200);
     }
     const { id: areaId } = await post<{ id: string }>("/api/plan/areas", { projectId: PROJECT_ID, name: "App" });
-    for (const [title, cards] of [[VERSION, [STUCK, ASKS]], [NEXT, ["Write the 1.5 notes"]]] as const) {
+    for (const [title, cards] of [[VERSION, [STUCK, ASKS]], [NEXT, [NOTES]]] as const) {
       const { id: milestoneId } = await post<{ id: string }>("/api/plan/milestones", { areaId, title });
       if (title === NEXT) nextMilestone = milestoneId;
       for (const text of cards) {
@@ -99,16 +105,27 @@ test.describe("Versions", () => {
     }
   });
 
+  test.beforeAll(async ({ request }) => {
+    mkdirSync(BARE_PATH, { recursive: true });
+    writeFileSync(`${BARE_PATH}/package.json`, JSON.stringify({ name: "e2e-versionless" }));
+    bareTopicId = (await createTopic(request, "E2E-Versionless", { projectPath: BARE_PATH })).id;
+    const res = await request.post(`${E2E_BASE}/api/boards/${projectIdForPath(BARE_PATH)}/tasks`, { data: { text: BARE_CARD, status: "todo" } });
+    expect(res.ok()).toBe(true);
+  });
+
   test.beforeEach(async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await resetPaneStore(page.request, []);
-    await resetProjectPanes(page.request, PROJECT_PATH);
-    await seedProjectPane(page.request, PROJECT_PATH);
+    for (const path of [PROJECT_PATH, BARE_PATH]) {
+      await resetProjectPanes(page.request, path);
+    }
   });
 
   test.afterAll(async ({ request }) => {
     if (topicId) await deleteTopic(request, topicId);
+    if (bareTopicId) await deleteTopic(request, bareTopicId);
     removeTmpDir(PROJECT_PATH);
+    removeTmpDir(BARE_PATH);
   });
 
   test("a technical wait stays inside its version, a person's does not", async ({ page }) => {
@@ -194,5 +211,60 @@ test.describe("Versions", () => {
     await expect(row.getByTestId("triage-undo")).toBeVisible();
     await expect(columns(page).getByText(LOOSE)).toHaveCount(0);
     await expect(page.getByTestId("board-unversioned")).toContainText("0");
+  });
+
+  test("«no version» left on does not empty the board of a project without versions", async ({ page }) => {
+    await openBoard(page, BARE_PATH);
+    await page.getByRole("button", { name: "Tutti i progetti" }).click();
+    await page.getByTestId("board-unversioned").click();
+    await expect(columns(page).getByText(ASKS)).toHaveCount(0);
+    await page.getByRole("button", { name: "Questo progetto" }).click();
+    await expect(columns(page).getByText(BARE_CARD)).toBeVisible();
+    await expect(page.getByTestId("board-unversioned")).toHaveCount(0);
+  });
+
+  test("in the open card a wait is said once, by the chain", async ({ page, request }) => {
+    const linked = await request.patch(`${E2E_BASE}/api/boards/${PROJECT_ID}/tasks/${ids[NOTES]}`, { data: { blockedByTaskId: ids[STUCK] } });
+    expect(linked.ok()).toBe(true);
+    // The chain as the Rust server sends it; the Bun server of this suite does not.
+    await page.route(new RegExp(`/api/boards/[^/]+/tasks/${ids[NOTES]}(\\?.*)?$`), async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      const res = await route.fetch();
+      const body = (await res.json()) as { task: Record<string, unknown> };
+      const blocker = { id: ids[STUCK], text: STUCK, status: "review", archived: false, done: false };
+      Object.assign(body.task, { blockers: [blocker], waitsOn: { kind: "cards", cards: [blocker] } });
+      await route.fulfill({ response: res, body: JSON.stringify(body) });
+    });
+    await openBoard(page);
+    await versionCard(page, NEXT).click();
+    await page.getByTestId("goal-panel").getByText(NOTES).click();
+    const drawer = page.getByTestId("task-detail-drawer");
+    await expect(drawer.getByTestId("card-chain-before")).toContainText(STUCK);
+    await expect(drawer.getByTestId("task-blocked-by-chip")).toHaveCount(0);
+  });
+
+  test("a version made only of cards with no area is dated, closed and reopened too", async ({ page, request }) => {
+    const bare = projectIdForPath(BARE_PATH);
+    const list = await (await request.get(`${E2E_BASE}/api/boards/${bare}/tasks`)).json() as { tasks: { id: string; text: string }[] };
+    const card = list.tasks.find((t) => t.text === BARE_CARD)!;
+    const made = await request.put(`${E2E_BASE}/api/plan/big-cards`, { data: { projectId: bare, title: "Loose 1.0", branches: [{ area: null, cards: [card.id] }] } });
+    // A project with no area is not in the plan tree: one area puts it there.
+    expect(made.ok()).toBe(true);
+    expect((await request.post(`${E2E_BASE}/api/plan/areas`, { data: { projectId: bare, name: "App" } })).ok()).toBe(true);
+    await openBoard(page, BARE_PATH);
+    await versionCard(page, "Loose 1.0").click();
+    const panel = page.getByTestId("goal-panel");
+    const stored = async () => {
+      const res = await request.get(`${E2E_BASE}/api/plan/big-cards?projectId=${bare}`);
+      return ((await res.json()) as { bigCards: { closed?: boolean; targetDate?: string }[] }).bigCards[0]!;
+    };
+    await panel.getByTestId("goal-date").getByRole("button").click();
+    await page.getByRole("dialog").getByRole("button", { name: /\b28 /i }).first().click();
+    await expect.poll(async () => (await stored()).targetDate ?? "").toMatch(/-28$/);
+    await panel.getByTestId("goal-close-version").click();
+    await page.getByRole("dialog").getByRole("button", { name: /Chiudi versione|Close version/ }).click();
+    await expect(panel.getByTestId("goal-closed")).toBeVisible();
+    await panel.getByTestId("goal-reopen").click();
+    await expect.poll(async () => (await stored()).closed ?? false).toBe(false);
   });
 });

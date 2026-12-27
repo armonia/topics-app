@@ -263,28 +263,26 @@ export function GoalPanel({ goal, versions, forecast, tree, actions, hidden, onC
             <Button variant="outline" size="compact" icon={RotateCcw} testId="goal-retry" className={`${QUIET} mt-1`} onClick={onRetry}>{tr('board.goal.retry')}</Button>
           )}
           {failed && <p role="alert" className="mt-2 text-compact text-rose-800 dark:text-rose-300">{tr('board.goal.writeFailed')}</p>}
-          {areas.length > 0 && (
-            <div className="mt-2 flex flex-wrap items-end gap-2">
-              <div data-testid="goal-date" className="w-44">
-                <TextField
-                  type="date" label={tr('board.goal.date')} value={goal.targetDate ?? ''} lang={locale.startsWith('it') ? 'it' : 'en'}
-                  onChange={(v) => { if (v !== (goal.targetDate ?? '')) void run(actions.setDate(goal, v || null)); }}
-                />
-              </div>
-              {goal.closed ? (
-                <Button variant="outline" size="compact" icon={RotateCcw} testId="goal-reopen" className={QUIET} onClick={() => void run(actions.setClosed(goal, false))}>{tr('board.goal.reopen')}</Button>
-              ) : (
-                <Button
-                  variant="outline" size="compact" icon={CircleCheck} testId="goal-close-version" className={QUIET}
-                  onClick={async () => {
-                    const open = goal.total - goal.done;
-                    if (open > 0 && !await confirm({ title: tr('board.goal.closeVersion'), body: tr('board.goal.closeVersionBody', { name: goal.title, count: open }), confirmLabel: tr('board.goal.closeVersion') })) return;
-                    await run(actions.setClosed(goal, true));
-                  }}
-                >{tr('board.goal.closeVersion')}</Button>
-              )}
+          <div className="mt-2 flex flex-wrap items-end gap-2">
+            <div data-testid="goal-date" className="w-44">
+              <TextField
+                type="date" label={tr('board.goal.date')} value={goal.targetDate ?? ''} lang={locale.startsWith('it') ? 'it' : 'en'}
+                onChange={(v) => { if (v !== (goal.targetDate ?? '')) void run(actions.setDate(goal, v || null)); }}
+              />
             </div>
-          )}
+            {goal.closed ? (
+              <Button variant="outline" size="compact" icon={RotateCcw} testId="goal-reopen" className={QUIET} onClick={() => void run(actions.setClosed(goal, false))}>{tr('board.goal.reopen')}</Button>
+            ) : (
+              <Button
+                variant="outline" size="compact" icon={CircleCheck} testId="goal-close-version" className={QUIET}
+                onClick={async () => {
+                  const open = goal.total - goal.done;
+                  if (open > 0 && !await confirm({ title: tr('board.goal.closeVersion'), body: tr('board.goal.closeVersionBody', { name: goal.title, count: open }), confirmLabel: tr('board.goal.closeVersion') })) return;
+                  await run(actions.setClosed(goal, true));
+                }}
+              >{tr('board.goal.closeVersion')}</Button>
+            )}
+          </div>
           {goal.closed && <p data-testid="goal-closed" className="mt-2 text-compact text-app-text-secondary">{tr('board.goal.closed')}</p>}
         </div>
 

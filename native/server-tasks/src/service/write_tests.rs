@@ -46,3 +46,34 @@ fn moving_a_card_to_a_looser_board_keeps_the_policy_of_its_chats() {
     // A chat with its own policy is not widened by the move, so nothing rewrites it.
     assert_eq!(chat("pinned"), ("/w/loose".into(), Some("review".into()), "auto-apply".into()));
 }
+
+#[test]
+fn a_card_that_changes_board_leaves_the_versions_of_the_old_one() {
+    let db = database();
+    db.execute_batch(&format!(
+        "INSERT INTO projects (id, name, slug, path, created_at, updated_at) VALUES ('a', 'a', 'a', '/w/a', '{T0}', '{T0}'), ('b', 'b', 'b', '/w/b', '{T0}', '{T0}');
+         INSERT INTO plan_areas (id, project_id, name, position, created_at, updated_at) VALUES ('x', 'a', 'X', 0, '{T0}', '{T0}');
+         INSERT INTO plan_milestones (id, area_id, title, created_at, updated_at) VALUES ('m', 'x', 'Next', '{T0}', '{T0}');
+         INSERT INTO tasks (id, project_id, text, status, created_at, updated_at) VALUES
+           ('root', 'a', 'root', 'todo', '{T0}', '{T0}'), ('step', 'a', 'step', 'todo', '{T0}', '{T0}'), ('stays', 'a', 'stays', 'todo', '{T0}', '{T0}');
+         UPDATE tasks SET parent_task_id = 'root' WHERE id = 'step';
+         INSERT INTO plan_task_links (task_id, milestone_id, created_at) VALUES ('root', 'm', '{T0}'), ('stays', 'm', '{T0}');
+         INSERT INTO plan_loose_cards (task_id, project_id, title, created_at) VALUES ('step', 'a', 'Next', '{T0}');
+         INSERT INTO triage_decisions (id, project_id, task_id, kind, subject, value, reason, state, created_at) VALUES
+           ('d', 'a', 'step', 'version', 's1', '{{\"version\":\"Next\"}}', 'why', 'proposed', '{T0}'),
+           ('n', 'a', NULL, 'new_version', 's2', '{{\"name\":\"Later\",\"branches\":[{{\"cards\":[{{\"id\":\"root\"}},{{\"id\":\"stays\"}}]}}]}}', 'why', 'proposed', '{T0}'),
+           ('o', 'a', NULL, 'new_version', 's3', '{{\"name\":\"Gone\",\"branches\":[{{\"cards\":[{{\"id\":\"step\"}}]}}]}}', 'why', 'proposed', '{T0}');"
+    ))
+    .unwrap();
+
+    TaskService::new(&db, &FakePorts::at(T0)).move_to_project("root", "b", None).unwrap();
+
+    let all = |query: &str| -> Vec<String> {
+        db.prepare(query).unwrap().query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap()
+    };
+    assert_eq!(all("SELECT task_id FROM plan_task_links"), ["stays"]);
+    assert_eq!(all("SELECT task_id FROM plan_loose_cards"), Vec::<String>::new());
+    assert_eq!(all("SELECT id || ':' || state FROM triage_decisions ORDER BY id"), ["d:stale", "n:proposed", "o:stale"]);
+    let value = all("SELECT value FROM triage_decisions WHERE id = 'n'");
+    assert!(!value[0].contains("root") && value[0].contains("stays"), "{value:?}");
+}

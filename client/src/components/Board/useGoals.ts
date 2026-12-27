@@ -118,6 +118,11 @@ export function useGoals({ projectId, tasksById, onMessage }: {
     const putBigCard = (goal: Goal, change: Record<string, unknown>) =>
       req('/plan/big-cards', { method: 'PUT', body: JSON.stringify({ projectId: goal.projectId, title: goal.title, ...change }) });
     const placed = (goal: Goal) => goal.groups.filter((g): g is GoalGroup & { milestoneId: string } => g.milestoneId !== null);
+    // A goal made only of cards with no area has no milestone: its date and its end go on the big card.
+    const eachBranch = async (goal: Goal, milestone: Record<string, unknown>, bigCard: Record<string, unknown>) => {
+      if (placed(goal).length === 0) { await putBigCard(goal, bigCard); return; }
+      for (const g of placed(goal)) await req(`/plan/milestones/${g.milestoneId}`, patch(milestone));
+    };
     return {
       create: (project: string, title: string, areaName: string) => write(() => addMilestone(project, title, areaName)),
       addGroup: (goal: Goal, areaName: string) => write(() => addMilestone(goal.projectId, goal.title, areaName)),
@@ -129,13 +134,9 @@ export function useGoals({ projectId, tasksById, onMessage }: {
         for (const g of placed(goal)) await req(`/plan/milestones/${g.milestoneId}`, { method: 'DELETE' });
         if (hasLoose(goal)) await putBigCard(goal, { branches: [{ area: null, remove: true }] });
       }),
-      setDate: (goal: Goal, targetDate: string | null) => write(async () => {
-        for (const g of placed(goal)) await req(`/plan/milestones/${g.milestoneId}`, patch({ targetDate }));
-      }),
+      setDate: (goal: Goal, targetDate: string | null) => write(() => eachBranch(goal, { targetDate }, { targetDate })),
       // Closing and reopening are one write per branch; the cards stay where they are.
-      setClosed: (goal: Goal, closed: boolean) => write(async () => {
-        for (const g of placed(goal)) await req(`/plan/milestones/${g.milestoneId}`, patch({ status: closed ? 'done' : 'open' }));
-      }),
+      setClosed: (goal: Goal, closed: boolean) => write(() => eachBranch(goal, { status: closed ? 'done' : 'open' }, { closed })),
       /** Into the branch of the same area there, else its first one, else a new one. */
       moveToGoal: (taskId: string, areaName: string, target: Goal) => write(async () => {
         const branches = placed(target);

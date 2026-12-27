@@ -976,7 +976,8 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
   // arriva solo quando si apre il picker, e cercarlo lì dentro voleva dire un
   // chip muto (o un «Bloccato da…» generico) su un task che un bloccante ce
   // l'aveva — e per un bloccante archiviato o di un altro taglio, per sempre.
-  const blockedChip = task ? blockedByChip(task, tr) : null;
+  // With a chain the wait is said there; the chip is for an answer without one.
+  const blockedChip = task && !task.blockers?.length ? blockedByChip(task, tr) : null;
   // Chi lavora un sottotask che non ha un agente suo: il server lo risolve
   // risalendo i padri, qui si sceglie solo come dirlo.
   const workChip = task ? subtaskWorkChip(task, tr) : null;

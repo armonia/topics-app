@@ -27,6 +27,9 @@ export interface GoalForecast {
 /** A goal as `GET /api/plan/big-cards` lists it: the only reader of the cards with no area. */
 export interface BigCard {
   title: string;
+  /** Said by the server only when set; they count for a goal with no milestone. */
+  closed?: boolean;
+  targetDate?: string;
   branches: { areaId: string | null; cards: { id: string; text: string; status: string }[] }[];
 }
 
@@ -72,9 +75,9 @@ export const goalKey = (projectId: string, title: string): string => `${projectI
 
 const flatten = (cards: readonly PlanCard[]): PlanCard[] => cards.flatMap((c) => [c, ...flatten(c.children ?? [])]);
 
-function looseGroup(cards: BigCard['branches'][number]['cards'], projectId: string): GoalGroup {
+function looseGroup(cards: BigCard['branches'][number]['cards'], projectId: string, targetDate: string | null): GoalGroup {
   return {
-    areaId: null, areaName: '', areaPosition: Number.MAX_SAFE_INTEGER, milestoneId: null,
+    areaId: null, areaName: '', areaPosition: Number.MAX_SAFE_INTEGER, milestoneId: null, targetDate,
     done: cards.filter((c) => c.status === 'done').length, total: cards.length,
     cards: cards.filter((c) => c.status !== 'done').map((c) => ({
       id: c.id, text: c.text, status: c.status as PlanCard['status'], stage: null, dispatchState: null, projectId,
@@ -113,8 +116,9 @@ export function goalsFromPlan(
       const loose = big.branches.find((b) => b.areaId === null)?.cards ?? [];
       if (loose.length === 0) continue;
       const key = goalKey(project.projectId, big.title);
-      const entry = byTitle.get(key) ?? { title: big.title.trim(), groups: [], closed: false };
-      entry.groups.push(looseGroup(loose, project.projectId));
+      const held = byTitle.get(key);
+      const entry = held ?? { title: big.title.trim(), groups: [], closed: big.closed === true };
+      entry.groups.push(looseGroup(loose, project.projectId, held ? null : big.targetDate ?? null));
       byTitle.set(key, entry);
     }
     for (const [key, { title, groups, closed }] of byTitle) {
@@ -237,21 +241,24 @@ type Waiter = Pick<BoardTask, 'waitOnPerson' | 'humanAskClass' | 'waitsOn'>;
 
 /**
  * Does the card really wait for a person? `waitOnPerson` minus the technical
- * cases: a note of the machine, and a review that only waits for CI or landing.
+ * cases: a note of the machine, and a review that only waits for CI, landing or
+ * another card.
  */
 export function awaitsPerson(task: Waiter): boolean {
   const wait = task.waitOnPerson;
   if (!wait) return false;
   if (wait.reason === 'human_ask') return task.humanAskClass !== 'system' && !isMachineAsk(wait.detail?.trim());
   if (wait.reason === 'question') return !isMachineAsk(wait.detail?.trim());
-  if (wait.reason === 'review') return task.waitsOn?.kind !== 'proposal' && task.waitsOn?.kind !== 'time';
+  if (wait.reason === 'review') return !isTechnicalWait(task.waitsOn);
   return true;
 }
 
-/** A still card that nobody has to act on: a time, a landing, CI, or a note of the machine. */
+const isTechnicalWait = (wait: Waiter['waitsOn']): boolean => wait?.kind === 'proposal' || wait?.kind === 'time' || wait?.kind === 'cards';
+
+/** A still card that nobody has to act on: a time, a landing, CI, another card, or a note of the machine. */
 export function waitsOnMachine(task: Waiter): boolean {
   if (awaitsPerson(task)) return false;
-  return !!task.waitOnPerson || task.waitsOn?.kind === 'time' || task.waitsOn?.kind === 'proposal';
+  return !!task.waitOnPerson || isTechnicalWait(task.waitsOn);
 }
 
 export function personQuestion(task: Pick<BoardTask, 'waitOnPerson' | 'humanAskClass'>): string | undefined {

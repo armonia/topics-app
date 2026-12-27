@@ -6,7 +6,7 @@ use topics_server_core::rusqlite::types::Value as Sql;
 
 use crate::api::*;
 use crate::pure::{agent_card_contract::agent_card_gaps, board_base, js_text, task_labels};
-use crate::service::core::{self, one, rows, run, text, truthy, truthy_text};
+use crate::service::core::{self, id_param, one, rows, run, text, truthy, truthy_text};
 use crate::service::deps;
 use crate::service::mapping;
 use crate::side::cards::workflow::{check_stage, WORKFLOW_COLUMNS};
@@ -307,7 +307,46 @@ pub(crate) fn move_to_project(svc: &TaskService, task_id: &str, to_project_id: &
         })?;
     }
     run(svc.db, "UPDATE tasks SET kanban_order = ? WHERE id = ?", &[&order, &task_id])?;
+    leave_versions(svc, task_id)?;
     mapping::task_by_id(svc, task_id)
+}
+
+/// A card that changed board leaves the versions of the old one, and the triage
+/// of the new board reads it again. A pending choice about it is closed, and a
+/// proposed version drops it.
+fn leave_versions(svc: &TaskService, root: &str) -> Result<()> {
+    let ids: Vec<String> = rows(
+        svc.db,
+        "WITH RECURSIVE subtree(id) AS (SELECT id FROM tasks WHERE id = ? UNION ALL \
+         SELECT t.id FROM tasks t JOIN subtree s ON t.parent_task_id = s.id) SELECT id FROM subtree",
+        &[&root],
+    )?
+    .iter()
+    .filter_map(|r| text(r, "id"))
+    .collect();
+    let param = id_param(&ids);
+    for table in ["plan_task_links", "plan_loose_cards", "triage_seen"] {
+        run(svc.db, &format!("DELETE FROM {table} WHERE task_id IN (SELECT value FROM json_each(?1))"), &[&param])?;
+    }
+    run(svc.db, "UPDATE triage_decisions SET state = 'stale' WHERE state = 'proposed' AND task_id IN (SELECT value FROM json_each(?1))", &[&param])?;
+    for row in rows(svc.db, "SELECT id, value FROM triage_decisions WHERE state = 'proposed' AND kind = 'new_version'", &[])? {
+        let Some(mut value) = text(&row, "value").and_then(|v| serde_json::from_str::<Value>(&v).ok()) else { continue };
+        let Some(branches) = value["branches"].as_array_mut() else { continue };
+        let mut dropped = false;
+        for branch in branches.iter_mut() {
+            let Some(cards) = branch["cards"].as_array_mut() else { continue };
+            let before = cards.len();
+            cards.retain(|c| !c["id"].as_str().is_some_and(|id| ids.iter().any(|moved| moved == id)));
+            dropped |= cards.len() != before;
+        }
+        if !dropped {
+            continue;
+        }
+        branches.retain(|b| b["cards"].as_array().is_some_and(|c| !c.is_empty()));
+        let state = if branches.is_empty() { "stale" } else { "proposed" };
+        run(svc.db, "UPDATE triage_decisions SET value = ?, state = ? WHERE id = ?", &[&value.to_string(), &state, &text(&row, "id")])?;
+    }
+    Ok(())
 }
 
 pub(crate) fn set_url_probe_status(svc: &TaskService, task_id: &str, status: &str, checked_at: &str) -> Result<Task> {

@@ -611,7 +611,9 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
   );
   // The cards no version holds: counted in the filter row, and shown alone on a tap.
   const unversioned = useMemo(() => unversionedIds(goals, tasks), [goals, tasks]);
-  const [unversionedOnly, setUnversionedOnly] = useState(false);
+  const [unversionedChosen, setUnversionedOnly] = useState(false);
+  // Its button shows only where versions exist: elsewhere the choice waits, unapplied.
+  const unversionedOnly = unversionedChosen && goals.length > 0;
   const versionOf = useMemo(() => (mode === 'all' ? versionByTask(goals) : new Map<string, string>()), [mode, goals]);
   const visibleTasks = useMemo(
     () => {
