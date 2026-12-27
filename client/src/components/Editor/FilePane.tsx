@@ -398,21 +398,6 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
           Markdown preview below registers the engine; media and the HTML
           preview register none and ⌘F falls back to the project search. */}
       <FindBar paneId={findPaneId} />
-
-      {/* I blocchi, con le loro azioni. Stanno anche QUI e non solo nel
-          pannello Git perche' dalla sidebar il diff si apre proprio come questa
-          tab: se ci fossero solo la', lo staging per blocco sarebbe una cosa
-          che esiste e che non si incontra mai. */}
-      {diff && diffProjectPath && (
-        <HunkActions
-          projectPath={diffProjectPath}
-          file={displayRel}
-          reloadKey={diffTick}
-          onApplied={() => setDiffTick(t => t + 1)}
-          seed={hunkSeed}
-        />
-      )}
-
       </div>
       {/* Content area */}
       <div className="flex-1 overflow-hidden peer-has-data-[comparing=true]:hidden">
@@ -426,6 +411,17 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
               filename={shownName}
               darkMode={darkMode}
               findPaneId={findPaneId}
+              // The blocks with their actions, here too and not only in the Git
+              // pane: from the sidebar a diff opens as this tab. They scroll with it.
+              lead={diffProjectPath && (
+                <HunkActions
+                  projectPath={diffProjectPath}
+                  file={displayRel}
+                  reloadKey={diffTick}
+                  onApplied={() => setDiffTick(t => t + 1)}
+                  seed={hunkSeed}
+                />
+              )}
             />
           </Suspense>
         ) : mdPreview && shownIsMd ? (
