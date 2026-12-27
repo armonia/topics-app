@@ -66,7 +66,41 @@ pub fn other_local_branches(repo: &Path, branch: &str, opts: &OwnCommitsOptions)
     let mut prefixes = vec![ref_name(INTEGRATION_BRANCH_PREFIX)];
     prefixes.extend(opts.own_ref_prefixes.iter().filter(|p| !p.is_empty()).map(|p| ref_name(p)));
     let kept = |r: &String| !excluded.contains(r) && !prefixes.iter().any(|p| r.starts_with(p.as_str()));
-    Some(lines(&out.stdout).into_iter().filter(kept).collect())
+    Some(without_integrators(repo, branch, opts.main_ref, lines(&out.stdout).into_iter().filter(kept).collect()))
+}
+
+/// Drops the refs that only INTEGRATED this branch: they hold its tip, but not on their
+/// own first-parent chain, so a merge commit brought it in. A train or group branch merging
+/// several cards is not the author of their commits, and subtracting it left every one of
+/// them with none. A branch this one was born from does not hold the tip, and one born from
+/// this one holds it on its first-parent chain: both are still subtracted.
+///
+/// The tip is the newest commit of the branch's own chain that is neither a merge (a
+/// realign on main moves the ref past what the integrator merged) nor pruning residue.
+/// Whatever git cannot answer keeps the ref, the cautious side.
+fn without_integrators(repo: &Path, branch: &str, main_ref: &str, others: Vec<String>) -> Vec<String> {
+    if others.is_empty() {
+        return others;
+    }
+    let main = ref_name(main_ref);
+    let grep = format!("--grep={RESIDUE_SUBJECT}");
+    let range = format!("{main}..{}", ref_name(branch));
+    let probe = git(repo, &["rev-list", "--first-parent", "--no-merges", "--max-count=1", "--fixed-strings", &grep, "--invert-grep", &range]);
+    let tip = probe.ok().then(|| lines(&probe.stdout).into_iter().next()).flatten();
+    let Some(tip) = tip.filter(|t| t.len() >= 40 && t.bytes().all(|b| b.is_ascii_hexdigit())) else { return others };
+    let holding = git(repo, &["for-each-ref", "--format=%(refname)", &format!("--contains={tip}"), "refs/heads/"]);
+    if !holding.ok() {
+        return others;
+    }
+    let holders: HashSet<String> = lines(&holding.stdout).into_iter().collect();
+    let integrator = |other: &String| {
+        if !holders.contains(other) {
+            return false;
+        }
+        let chain = git(repo, &["rev-list", "--first-parent", &format!("{main}..{other}")]);
+        chain.ok() && !lines(&chain.stdout).contains(&tip)
+    };
+    others.into_iter().filter(|other| !integrator(other)).collect()
 }
 
 /// `^ref` lines for `rev-list --stdin`: a thousand references do not fit in argv on Windows.
@@ -174,4 +208,40 @@ pub fn merge_name_status<S: AsRef<str>>(outputs: &[S]) -> Vec<TaskFile> {
         }
     }
     files
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(repo: &Path, args: &[&str]) {
+        let who = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"];
+        let done = std::process::Command::new("git").arg("-C").arg(repo).args(who).args(args).output().expect("git");
+        assert!(done.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&done.stderr));
+    }
+
+    /// @covers LAND-02
+    #[test]
+    fn a_branch_that_merged_the_card_is_not_subtracted_and_one_born_from_it_is() {
+        let repo = std::env::temp_dir().join(format!("own-commits-integrator-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&repo);
+        std::fs::create_dir_all(&repo).expect("folder");
+        let commit = |file: &str| {
+            std::fs::write(repo.join(file), "x\n").expect("file");
+            run(&repo, &["add", file]);
+            run(&repo, &["commit", "-qm", file]);
+        };
+        run(&repo, &["init", "-q", "-b", "main"]);
+        commit("base");
+        run(&repo, &["switch", "-qc", "card"]);
+        commit("work");
+        run(&repo, &["switch", "-qc", "child"]);
+        commit("more");
+        run(&repo, &["switch", "-qc", "train", "main"]);
+        commit("other");
+        run(&repo, &["merge", "--no-ff", "-qm", "merge card", "card"]);
+        let opts = OwnCommitsOptions { main_ref: "main", ..OwnCommitsOptions::default() };
+        assert_eq!(other_local_branches(&repo, "card", &opts), Some(vec!["refs/heads/child".to_string()]));
+        std::fs::remove_dir_all(&repo).expect("removed");
+    }
 }

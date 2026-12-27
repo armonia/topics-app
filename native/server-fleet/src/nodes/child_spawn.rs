@@ -33,6 +33,10 @@ pub fn node_model_of(ports: &impl ChildSpawnPorts, model: Option<&str>, availabl
     Some(Some(if captures.get(2).is_some() { ports.long_variant_of(&id, available) } else { id }))
 }
 
+/// Prefix of an isolated child's returning branch: what tells the way back to publish
+/// it, across restarts.
+pub const ISOLATED_CHILD_BRANCH_PREFIX: &str = "topics-child-wt-";
+
 #[derive(Debug, Clone, Default)]
 pub struct ChildSpawnInput {
     pub id: String,
@@ -47,6 +51,9 @@ pub struct ChildSpawnInput {
     pub mac_only_word: Option<String>,
     pub machine: Option<String>,
     pub local_place: Option<String>,
+    /// `isolation: "worktree"`: the node's checkout is born from this branch of origin,
+    /// with no snapshot of the parent's work, and the branch comes back to be published.
+    pub isolated_base: Option<String>,
     pub is_git_repo: bool,
     /// `git remote get-url origin` of `cwd`.
     pub origin_url: Option<String>,
@@ -83,7 +90,8 @@ pub async fn spawn_remote_child(ports: &impl ChildSpawnPorts, input: &ChildSpawn
     let Some(origin_url) = input.origin_url.as_deref().filter(|u| !u.is_empty()) else {
         return stay("cwd has no git origin, so a node cannot find the project".into());
     };
-    let branch = format!("topics-child-{}", input.id);
+    let prefix = if input.isolated_base.is_some() { ISOLATED_CHILD_BRANCH_PREFIX } else { "topics-child-" };
+    let branch = format!("{prefix}{}", input.id);
     if !ports.is_plain_branch_name(&branch) {
         return stay(format!("\"{branch}\" is not a plain branch name"));
     }
@@ -113,26 +121,30 @@ pub async fn spawn_remote_child(ports: &impl ChildSpawnPorts, input: &ChildSpawn
             refusals.push(format!("{} does not list a model for \"{wanted}\" (or its catalog cannot be read)", node.name));
             continue;
         };
-        if bytes.is_none() {
-            bytes = ports.snapshot_bundle(&input.cwd, &branch, CHILD_BUNDLE_MARGIN_COMMITS).await;
+        if input.isolated_base.is_none() {
+            if bytes.is_none() {
+                bytes = ports.snapshot_bundle(&input.cwd, &branch, CHILD_BUNDLE_MARGIN_COMMITS).await;
+            }
+            let Some(bundle) = &bytes else { return stay("the snapshot of the parent's checkout could not be taken".into()) };
+            if bundle.len() > input.max_bundle_bytes.unwrap_or(MAX_CHILD_BUNDLE_BYTES) {
+                return stay(format!("the snapshot of the parent's checkout is too large ({} bytes)", bundle.len()));
+            }
         }
-        let Some(bundle) = &bytes else { return stay("the snapshot of the parent's checkout could not be taken".into()) };
-        if bundle.len() > input.max_bundle_bytes.unwrap_or(MAX_CHILD_BUNDLE_BYTES) {
-            return stay(format!("the snapshot of the parent's checkout is too large ({} bytes)", bundle.len()));
-        }
-        let body: Map<String, Value> = [
+        let mut body: Map<String, Value> = [
             ("originTaskId", json!(input.id)),
             ("originUrl", json!(origin_url)),
             ("text", json!(format!("{}{REMOTE_CHILD_ANSWER_RULE}", input.prompt))),
             ("description", json!(input.name)),
             ("model", json!(model)),
             ("effort", json!(input.effort)),
-            ("baseBranch", json!(branch)),
-            ("branchBundle", json!(bundle_base64(bundle))),
+            ("baseBranch", json!(input.isolated_base.as_deref().unwrap_or(&branch))),
         ]
         .into_iter()
         .map(|(k, v)| (k.to_string(), v))
         .collect();
+        if let Some(bundle) = &bytes {
+            body.insert("branchBundle".into(), json!(bundle_base64(bundle)));
+        }
         match ports.start_run(&node, body).await {
             Ok(Ok(run_id)) => return ChildSpawn::Started { machine_id: node.machine_id, run_id, branch },
             Ok(Err(reason)) => unaddressed = Some(reason),

@@ -27,3 +27,23 @@ pub const TOUCHED_TESTS_CMD: &str = "bun run test:touched:review";
 pub const NOT_MEASURED_EXIT: i64 = 97;
 /// `review-checks-brakes.ts`.
 pub const SWAP_INTERRUPTS_PER_DELIVERY: usize = 2;
+
+/// Closed by someone's decision: a person, or the coordinator writing for them (`agent`).
+/// A failed land never reopens such a card, it says what stayed on the branch. Only the
+/// machine's own closes (`system`) and legacy rows are withdrawn.
+pub(super) fn closed_on_purpose(card: &serde_json::Value) -> bool {
+    card["status"] == "done" && (card["doneActor"] == "human" || card["doneActor"] == "agent")
+}
+
+/// The line a card that stays closed carries after a failed land.
+pub(super) fn stayed_closed_line(card: &serde_json::Value) -> String {
+    let filled = |key: &str| card[key].as_str().map(str::trim).filter(|v| !v.is_empty());
+    let commit = filled("deliveryCommit").map(|c| c.chars().take(9).collect::<String>());
+    let left = match (filled("deliveryBranch"), commit) {
+        (Some(branch), Some(commit)) => format!("Sul ramo `{branch}` resta fuori da main il lavoro consegnato (commit `{commit}`)"), // allow-italian: note on the card
+        (Some(branch), None) => format!("Sul ramo `{branch}` resta fuori da main il lavoro consegnato"), // allow-italian: note on the card
+        (None, Some(commit)) => format!("Il commit consegnato `{commit}` resta fuori da main"), // allow-italian: note on the card
+        (None, None) => "La consegna resta fuori da main".to_string(), // allow-italian: note on the card
+    };
+    format!("La card resta chiusa (l'ha chiusa una persona o la regia). {left}: landa a mano dal branch, o riapri tu stesso la card se va rifatta.") // allow-italian: note on the card
+}

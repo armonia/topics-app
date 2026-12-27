@@ -138,28 +138,69 @@ async fn call(app: Arc<App>, method: Method, path: &str, body: String) -> Result
     Ok(Handler::call(any_service(router), request, ()).await)
 }
 
+type PlaceInLine = std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>;
+
+/// Asked before the spawn answers, so that the answer can say what the child waits for.
+fn place_in_line(app: &Arc<App>, session_key: &str) -> Option<PlaceInLine> {
+    let ceiling = crate::wire::turn_ceiling::door(app).and_then(|d| d.ceiling().cloned())?;
+    if ceiling.try_admit(session_key) {
+        return None;
+    }
+    let place = Box::pin(ceiling.admit(session_key));
+    // The parent has paid this line: the turn that brings it the result does not queue again.
+    let key = session_key.to_string();
+    if let Some(child) = app.ctx.db.read_blocking(move |db| Ok(get_subagent_by_session_key(db, &key))).ok().flatten() {
+        ceiling.credit(&child.parent_session_key);
+    }
+    Some(place)
+}
+
+/// The children whose move to a node is being asked, by id.
+#[derive(Default)]
+pub(crate) struct MovingChildren(std::sync::Mutex<std::collections::HashSet<String>>);
+
+pub(crate) struct Claim<'a>(&'a MovingChildren, String);
+
+impl Drop for Claim<'_> {
+    fn drop(&mut self) {
+        self.0 .0.lock().unwrap_or_else(|p| p.into_inner()).remove(&self.1);
+    }
+}
+
+impl MovingChildren {
+    pub(crate) fn claim(&self, id: &str) -> Claim<'_> {
+        self.0.lock().unwrap_or_else(|p| p.into_inner()).insert(id.to_string());
+        Claim(self, id.to_string())
+    }
+
+    /// Resolves once nobody is asking a node about this child.
+    async fn settled(&self, id: &str) {
+        while self.0.lock().unwrap_or_else(|p| p.into_inner()).contains(id) {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    }
+}
+
 /// `sendInLine` (`native-subagent-line.ts`): a child's task waits its place
 /// under the machine ceiling, and a chat somebody wrote in meanwhile is waited
 /// out instead of failing the task.
-async fn send_in_line(app: &Arc<App>, session_key: &str, body: String, retry_busy: bool) -> Result<axum::http::Response<Body>, String> {
+async fn send_in_line(app: &Arc<App>, session_key: &str, body: String, retry_busy: bool, place: Option<PlaceInLine>) -> Result<axum::http::Response<Body>, String> {
     let child = || {
         let key = session_key.to_string();
         app.ctx.db.read_blocking(move |db| Ok(get_subagent_by_session_key(db, &key))).ok().flatten()
     };
-    let ceiling = crate::wire::turn_ceiling::door(app).and_then(|d| d.ceiling().cloned());
-    let mut waited = false;
-    if let Some(ceiling) = ceiling {
-        if !ceiling.try_admit(session_key) {
-            let place = ceiling.admit(session_key);
-            // The parent has paid this line: the turn that brings it the result does not queue again.
-            if let Some(child) = child() {
-                ceiling.credit(&child.parent_session_key);
-            }
-            place.await;
-            waited = true;
-            if child().is_some_and(|c| c.state != "running") {
-                return Err("stopped while waiting for a place on the machine".into());
-            }
+    let waited = place.is_some();
+    if let Some(place) = place {
+        place.await;
+        // The task may be leaving for a paired node: that is settled before a turn opens.
+        if let (Some(moving), Some(row)) = (app.services.find::<MovingChildren>(), child()) {
+            moving.settled(&row.id).await;
+        }
+        if child().is_some_and(|c| c.remote_machine_id.is_some()) {
+            return Err("moved to a paired node while waiting for a place".into());
+        }
+        if child().is_some_and(|c| c.state != "running") {
+            return Err("stopped while waiting for a place on the machine".into());
         }
     }
     loop {
@@ -190,9 +231,10 @@ impl Host {
         let host = self.clone();
         let (key, id) = (session_key.to_owned(), client_message_id.to_owned());
         let body = json!({ "sessionKey": key, "messages": [{ "role": "user", "content": text }], "clientMessageId": id }).to_string();
+        let place = self.app().and_then(|app| tokio::task::block_in_place(|| place_in_line(&app, &key)));
         Box::pin(async move {
             let app = host.app().ok_or("the server is closing")?;
-            let response = send_in_line(&app, &key, body, retry_busy).await?;
+            let response = send_in_line(&app, &key, body, retry_busy, place).await?;
             let status: StatusCode = response.status();
             let streaming = response.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("text/event-stream"));
             let mut body = response.into_body();

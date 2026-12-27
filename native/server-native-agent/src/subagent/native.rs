@@ -739,6 +739,11 @@ impl NativeSubagents {
         let answer = request.await;
         // Answered, well or badly: nothing is left to send again.
         self.store().set_queued_prompt(&run.driven.id, None);
+        // It went to a node while it waited: the node's run reports it, nothing here does.
+        if self.store().get(&run.driven.id).is_some_and(|r| r.remote_machine_id.is_some()) {
+            run.answer(Ok(()));
+            return;
+        }
         let route_error = match answer {
             Err(error) => Some(error),
             Ok(None) => Some("the chat route answered nothing".to_string()),

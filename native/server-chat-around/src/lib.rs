@@ -27,6 +27,7 @@ pub mod crashed_turn_notice;
 pub mod block_persist_throttle;
 pub mod closed_outside;
 pub mod media_ownership;
+pub mod clip_size;
 pub mod media_size;
 pub mod unread_count;
 pub mod project_listing;

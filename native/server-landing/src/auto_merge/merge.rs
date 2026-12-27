@@ -201,11 +201,15 @@ impl Landing<'_> {
         )
     }
 
-    fn foreign_commits(&self, cwd: &str, isolated: bool) -> Answer<Stop> {
+    fn foreign_commits(&mut self, cwd: &str, isolated: bool) -> Answer<Stop> {
         let Some(mixed) = &self.mixed else { return Ok(None) };
         let probe = Probe { ports: self.ports, repo: &self.repo, task_id: self.task_id, main: &self.main_ref, branch: &self.branch };
         let missing = if isolated { probe.not_on_main_isolated(cwd, mixed)? } else { probe.not_on_main(cwd, mixed)? };
-        probe.refusal(cwd, mixed, missing)
+        let refused = probe.refusal(cwd, mixed, missing)?;
+        if refused.is_some() && self.lands_by_pull_request()? {
+            return Ok(None);
+        }
+        Ok(refused)
     }
 
     /// The automatic land's last word, a moment before the merge.
@@ -240,6 +244,11 @@ impl Landing<'_> {
             if let Some(handed) = self.github_said(cwd, &tip, answer)? {
                 return Ok(handed);
             }
+        }
+        if self.pr_only {
+            let realigned = self.realigned.as_deref().map(|why| format!(" ({why})")).unwrap_or_default();
+            let reason = format!("'{}' porta commit che non risultano solo di questa card, quindi atterra solo dalla sua pull request, e GitHub adesso non l'ha presa{realigned}. Riprova il land", self.branch); // allow-italian: shown on the card
+            return Ok(Handed::Refused(AutoMergeResult::skipped(LandSkipCode::PullRequestLandFailed, reason)));
         }
         let merge = self.git(cwd, &["merge", "--no-ff", "-m", &self.merge_message, self.merge_ref()])?;
         if merge.code == 0 {

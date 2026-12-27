@@ -26,7 +26,7 @@ import * as crash from "../../server/routes/crashedTurnNotice";
 import { createBlockPersistThrottle } from "../../server/lib/block-persist-throttle";
 import { endReattachLeg, finalizeStaleRow } from "../../server/lib/closed-outside";
 import { attribuisciMedia } from "../../server/lib/media-ownership";
-import { imagePathsOf, jpegOrientation, mediaFileOf, withMediaSizes } from "../../server/lib/media-size";
+import { drawnPathsOf, jpegOrientation, mediaFileOf, withMediaSizes } from "../../server/lib/media-size";
 import { imageShape } from "../../server/services/image-shape";
 import { listForProjectGesture, listIfOnlyProjectChat } from "../../server/lib/project-listing";
 import { relocateIntoProject } from "../../server/lib/relocate-pane";
@@ -467,7 +467,7 @@ test("picture sizes", async () => {
   }
   const content = [
     `MEDIA:${join(media, "turned.jpg")}\nMEDIA:/uploads/shot.png MEDIA:/x/voice.ogg\u00a0tail`,
-    `[Attached file:  ${join(media, "little.jpg")} ] and ![alt](uploads/shot.png) ![b]( </tmp/a.GIF> ) ![c](https://x/y.png) ![d](/elsewhere/z.png) ![e](DATA:x.png)`,
+    `[Attached file:  ${join(media, "little.jpg")} ] and ![alt](uploads/shot.png) ![b]( </tmp/a.GIF> ) ![c](https://x/y.png) ![d](/elsewhere/z.png) ![e](DATA:x.png) [f](/tmp/a%20take.mp4) [g](/api/media?path=%2Ftmp%2Fb.webm) [h](/api/x.mp4) [i](https://x/y.mp4) [l](uploads/c.mov) ![m](/srv/d.m4v)`,
     "nothing here",
   ];
   const messages = [
@@ -475,7 +475,7 @@ test("picture sizes", async () => {
     { blocks: [{ kind: "text", text: `MEDIA:${join(media, "flat.jpg")}` }, { kind: "tool", text: "MEDIA:/uploads/shot.png" }, null, { kind: "thinking", text: content[1] }], media: ["/uploads/shot.png", 3, join(media, "broken.png"), "/uploads/shot.png"], id: "m", keep: true },
   ];
   for (const message of messages) {
-    await same("imagePaths", () => imagePathsOf(message), message);
+    await same("imagePaths", () => drawnPathsOf(message), message);
     await same("withMediaSizes", () => withMediaSizes(message, rules), message, uploads, prefixes, shapes);
   }
 });
