@@ -91,34 +91,16 @@ const MOUNTED_NODES = 10;
 const NO_SHELL = -1;
 
 /**
- * A BLANK BROWSER PANE ASKS ITS TAB FOR THE ADDRESS EDITOR, and the dropdown it
- * opens hangs over the row the sweep is about to read.
- *
- * `RemoteBrowserPanel` auto-focuses the address of a pane that has nowhere to
- * go, 50 ms after the pane becomes visible (`RemoteBrowserPanel.tsx`, the
- * `setTimeout(() => focusUrlBar(), 50)` guarded by `empty`), and the tab answers
- * by opening its sheet (`BrowserTabSheet`).
- *
- * Since 2026-09-06 that panel no longer REPLACES the label - the tab writes
- * "New tab" and keeps writing it - so the failure this dismissal was written
- * against (a label with no text is skipped by the sweep, and on the browser
- * rows of run ecbc4cd44 the sweep collected nothing at all and failed with "no
- * reading collected") cannot come back the same way. The dismissal stays
- * anyway, and for the reason that outlives the shape: the sweep reads the bar
- * AT REST, and a frosted panel hanging off a tab is not rest. The
- * post-condition is unchanged and is the one the sweep actually needs: every
- * label has ink. The wait is bounded and its absence is not an error, because a
- * pane that never asks for the editor is already in the state we want.
+ * THE BAR IS READ AT REST. A blank browser pane used to open its tab's address
+ * dropdown by itself, over the row the sweep is about to read; it now puts the
+ * caret in the new-tab page's own field (TABSHEET-01), so nothing hangs off the
+ * tab. That is asserted for a browser probe rather than assumed, once the
+ * page's field has the caret: a surface that came back would be read as chrome.
  */
 async function labelsAtRest(page: Page, probe: string): Promise<void> {
-  const editor = page.getByTestId("browser-tab-address-input");
-  const dropdown = page.getByTestId("tab-sheet");
   if (probe.startsWith("browser:")) {
-    await dropdown.waitFor({ state: "attached", timeout: 5_000 }).catch(() => {});
-  }
-  if ((await dropdown.count()) > 0) {
-    await editor.press("Escape");
-    await expect(dropdown).toHaveCount(0);
+    await expect(page.getByTestId("browser-new-tab-input").first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('[data-testid="tab-sheet"], [data-testid="tab-address-field"]')).toHaveCount(0);
   }
 
   const labels = page.locator(TAB_LABELS);

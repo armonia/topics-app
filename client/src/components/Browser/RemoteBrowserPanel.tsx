@@ -398,7 +398,10 @@ function TauriBrowserPanelInner({ contextId, initialUrl, navigateUrl, onUrlChang
   const storePaneUrl = useBrowserPaneUrl(`browser:${contextId}`);
   const knownPaneUrl = storePaneUrl ?? (isRealUrl(initialUrl) ? initialUrl : undefined);
   const urlPending = useUrlPending(knownPaneUrl, navigateUrl);
+  const [blankFocus, setBlankFocus] = useState(0);
+  const focusBlankPage = useCallback(() => setBlankFocus((n) => n + 1), []);
   const chromeBridge = useBrowserChromeBridge(contextId, {
+    focusBlankPage,
     url: browser.url,
     // The store's url, which on a restored pane is already right while
     // `browser.url` is still `about:blank`. See `urlToShow` in the bridge.
@@ -428,7 +431,6 @@ function TauriBrowserPanelInner({ contextId, initialUrl, navigateUrl, onUrlChang
     commands: chromeCommands,
   });
   const focusUrlBar = chromeBridge.focusAddress;
-  const [blankFocus, setBlankFocus] = useState(0);
 
   // Surface URL changes to the layout (tab title / persisted pane url) + record
   // in per-topic history. browser.url now tracks in-page nav via the poll.
@@ -803,7 +805,10 @@ function RemoteBrowserPanelStreaming({ mirrorOnly, contextId, initialUrl, naviga
     // in is a dead door, and the tab hides the glyph that would open it anyway.
     takeControl: browser.agentActive ? takeControlFromAgent : undefined,
   }), [browser, contextId, sharedCanForget, onToggleShare, backToSpawner, returnToTopicWindow, useIframe, takeControlFromAgent, layoutChoice]);
+  const [blankFocus, setBlankFocus] = useState(0);
+  const focusBlankPage = useCallback(() => setBlankFocus((n) => n + 1), []);
   useBrowserChromeBridge(contextId, {
+    focusBlankPage,
     url: browser.url,
     // The store's url, which on a restored pane is already right while
     // `browser.url` is still `about:blank`. See `urlToShow` in the bridge.
@@ -1287,7 +1292,7 @@ function RemoteBrowserPanelStreaming({ mirrorOnly, contextId, initialUrl, naviga
                 onDismiss={dismissDeadLoopback}
               />
             )}
-            <NewTab onNavigate={(u) => { browser.navigate(u); }} projectPath={projectPath} seat={newTab} active={isVisible} />
+            <NewTab onNavigate={(u) => { browser.navigate(u); }} projectPath={projectPath} seat={newTab} active={isVisible} focusRequest={blankFocus} />
           </div>
         ) : (browser.webrtcActive || browser.renderMode === 'dom') ? null : (
           // DOM mode renders nothing HERE on purpose: DomCoBrowse above owns this

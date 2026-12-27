@@ -56,7 +56,6 @@ const BROWSER_TAB_EN: Dict = {
   'cobrowse.frameUnavailable': 'Content from {host}',
   'cobrowse.frameUseMac': 'Use it on the Mac',
   'browser.tab.sheet.address': 'Address',
-  'browser.tab.sheet.recent': 'In this tab',
   'browser.tab.engine.playwright': 'Engine: Playwright',
   'browser.tab.engine.chromium': 'Engine: Chromium · {n} extensions',
   'browser.tab.render.dom': 'Render: DOM',

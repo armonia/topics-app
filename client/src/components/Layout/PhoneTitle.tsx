@@ -2,8 +2,9 @@
  * THE NAME OF THE SURFACE ON THE PHONE'S TOP ROW, where the desktop has its tab.
  * It does not activate, close or drag (the list switches surfaces): held, or
  * right clicked, it opens the sheet of the same tab from the bottom, minus the
- * layout (TABSHEET-04). The window draws it for a pane of its own, a project
- * for the pane in front inside it.
+ * layout; the name of a page, tapped, becomes its address (TABSHEET-04). The
+ * window draws it for a pane of its own, a project for the pane in front inside
+ * it.
  */
 import type { ReactNode } from 'react';
 import type { Pane } from '../../types';
@@ -20,6 +21,7 @@ import { openTabSheet } from '../../state/tabSheet';
 import { getPaneConfig } from '../../state/pane/adapters';
 import { RenameField } from '../Shared/RenameField';
 import { TabSheet, TAB_SHEET_ANCHOR_ATTR } from '../Shared/TabSheet';
+import { prefetchTabSheet } from '../Shared/tabSheetLazy';
 import type { TabSheetActions } from '../Shared/tabSheetTypes';
 import { TopicColorDot } from '../Shared/TopicColorDot';
 import { BreadcrumbSegment, BreadcrumbSeparator } from '../Shared/BreadcrumbTrail';
@@ -36,12 +38,22 @@ export function PhoneTitle({ pane, actions, leading }: { pane: Pane; actions: Ta
   const channelLabel = useChannelLabel();
   const raw = pane.type === 'browser' ? browserTabLabel(pane) : (pane.type === 'channel' && channelLabel) || pane.title || getPaneConfig(pane.type).label;
   const label = pane.type === 'browser' && raw === NEW_TAB_LABEL ? tr('newTab.title') : raw;
+  const hasAddress = pane.type === 'browser' && raw !== NEW_TAB_LABEL && !save;
   return (
     <div
       data-testid="mobile-pane-title"
       {...longPress.handlers}
       {...{ [TAB_SHEET_ANCHOR_ATTR]: '' }}
       tabIndex={-1}
+      // The field is a lazy chunk, and iOS opens the keyboard only if it is
+      // there within the tap: read ahead as the finger lands.
+      onPointerDown={hasAddress ? prefetchTabSheet : undefined}
+      onClick={(event) => {
+        if (longPress.consumeClick() || !hasAddress) return;
+        // The project before the name is a button of its own.
+        if (!(event.currentTarget as Node).contains(event.target as Node) || (event.target as Element).closest('button')) return;
+        openTabSheet(sheetKey, 'address');
+      }}
       onContextMenu={(event) => {
         if (!(event.currentTarget as Node).contains(event.target as Node)) return;
         event.preventDefault();

@@ -9,6 +9,10 @@ already says SHALL NOT be written.
 
 In a strip the width of a tab does not change: closing tabs in a row relies on it.
 
+While the address is edited (TABSHEET-01) the two change places: the address SHALL take
+the full colour and the name the secondary one. The words SHALL NOT move, and the tab
+SHALL widen over its neighbours without moving them.
+
 #### Scenario: room for both
 - **GIVEN** a page with a name, as the title of a wide window
 - **THEN** the name and the address are both whole, the address in the quieter colour
@@ -20,3 +24,8 @@ In a strip the width of a tab does not change: closing tabs in a row relies on i
 #### Scenario: said once
 - **GIVEN** a page whose name is its own host
 - **THEN** no address is written beside it
+
+#### Scenario: being edited
+- **GIVEN** the title of a window writing a page's name and address
+- **WHEN** the address is clicked
+- **THEN** it is a field with the same x, the same y and the same size, in the full colour, and the name is in the quieter one

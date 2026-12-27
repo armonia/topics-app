@@ -3,11 +3,10 @@
  * `TabSheet`; this module is loaded lazily behind it (`tabSheetLazy.ts`).
  *
  * Top to bottom, the order a person reaches for things in:
- *   1. the header: for a browser tab the address and the navigation row (its
- *      copy icon is the ONE command that copies the page address), for any
- *      other tab its name;
- *   2. the suggestions, only from the address doors (TABSHEET-01);
- *   3. the first level, built by `buildTabSheetEntries`, with the levels that
+ *   1. the header: for a browser tab the navigation row (its copy icon is the
+ *      ONE command that copies the page address; the address is on the tab, and
+ *      `TabAddressField` edits it there), for any other tab its name;
+ *   2. the first level, built by `buildTabSheetEntries`, with the levels that
  *      open beside their row (`SubmenuItem`, as in the user menu).
  *
  * The panel is PORTALLED to <body> and placed from the tab's rectangle: it
@@ -20,14 +19,13 @@
  * occlusion watcher (`lib/shell/browserOcclusion`) matches to park a WKWebView
  * under the panel; the levels carry `role="menu"`, which it matches too.
  */
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, ArrowRight, RotateCw, ExternalLink, Copy, Check, Clock, Compass } from 'lucide-react';
+import { ArrowLeft, ArrowRight, RotateCw, ExternalLink, Copy, Check } from 'lucide-react';
 import { BrowserFavicon } from '../Browser/BrowserFavicon';
 import { setFramesInteractive } from '../Browser/hostedIframe';
 import type { BrowserPaneChrome } from '../../state/browserPaneChrome';
-import { rankSites, sitesSnapshot, subscribeSites } from '../../state/browserSiteHistory';
-import { displayUrl, prettyUrl, toNavigableUrl } from '../../lib/browserNavUrl';
+import { displayUrl, prettyUrl } from '../../lib/browserNavUrl';
 import { fixedFrame } from '../../lib/fixedFrame';
 import { visibleBottom } from '../../lib/onScreenKeyboard';
 import {
@@ -63,7 +61,7 @@ import { TopicColorDot } from './TopicColorDot';
 import { SubmenuItem, SubmenuOwnerProvider } from './SubmenuItem';
 import { LevelFrame } from './LevelFrame';
 import { LevelInsideContext } from './levelFrameContext';
-import { Suggestion, SuggestionSectionLabel as SectionLabel } from './Suggestion';
+import { SuggestionSectionLabel as SectionLabel } from './Suggestion';
 import { buildTabSheetEntries, DEVICE_LABEL_KEY, type SheetEntry, type TabSheetModel } from './tabSheetEntries';
 import { ControlRow, type ControlRenderers } from './tabSheetControls';
 import type { TabSheetDoor } from '../../state/tabSheet';
@@ -79,8 +77,6 @@ import { spaceWindowId } from '../../lib/windowRole';
 /** Past this an address stops being read and starts being scanned. */
 const MAX_WIDTH = 460;
 const MIN_WIDTH = 288;
-/** Each suggestion list contributes at most this many rows. */
-const SUGGESTIONS = 5;
 
 interface TabSheetBodyProps {
   door: TabSheetDoor;
@@ -92,8 +88,6 @@ interface TabSheetBodyProps {
   owner: string;
   target: TabSheetTarget;
   chrome: BrowserPaneChrome | undefined;
-  draft: string;
-  onDraftChange: (draft: string) => void;
   onClose: () => void;
 }
 
@@ -117,7 +111,7 @@ function NavButton({ icon, label, onClick, disabled, testId }: {
 }
 
 export function TabSheetBody({
-  door, seq, anchor, panelRef, owner, target, chrome, draft, onDraftChange, onClose,
+  door, seq, anchor, panelRef, owner, target, chrome, onClose,
 }: TabSheetBodyProps) {
   const t = useT();
   const toast = useToast();
@@ -129,9 +123,7 @@ export function TabSheetBody({
   const { pane, surface } = target;
   const isBrowser = pane.type === 'browser';
   const listRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
   const [pos, setPos] = useState<{ top: number; left: number; width: number; maxHeight: number; tabLeft: number; tabWidth: number; side: 'left' | 'right' } | null>(null);
-  const [suggest, setSuggest] = useState(door === 'address');
   const [copied, setCopied] = useState(false);
   useExitGhost(panelRef, true, isMobile ? 'sheet' : 'popover');
 
@@ -166,19 +158,14 @@ export function TabSheetBody({
     return () => cancelAnimationFrame(frame);
   }, [anchor, isMobile]);
 
-  // WHERE THE FOCUS LANDS depends on the door (TABSHEET-01): the address
-  // doors select the address, the downloads cue leaves the field alone, the
-  // commands door (right click, long press, Shift+F10) goes to the first row.
+  // WHERE THE FOCUS LANDS depends on the door (TABSHEET-01): the commands
+  // door (right click, dots, long press, Shift+F10) goes to the first row, the
+  // downloads cue leaves it alone.
   const placed = pos !== null || isMobile;
   useEffect(() => {
     if (!placed) return;
     const timer = setTimeout(() => {
-      if (door === 'address' && inputRef.current) {
-        inputRef.current.focus();
-        inputRef.current.select();
-      } else if (door === 'commands' && listRef.current) {
-        firstMenuItem(listRef.current)?.focus({ preventScroll: true });
-      }
+      if (door === 'commands' && listRef.current) firstMenuItem(listRef.current)?.focus({ preventScroll: true });
     }, 0);
     return () => clearTimeout(timer);
   }, [placed, door, seq]);
@@ -220,18 +207,6 @@ export function TabSheetBody({
     });
   }, [fullAddress]);
 
-  const storedSites = useSyncExternalStore(subscribeSites, sitesSnapshot, sitesSnapshot);
-  const sites = useMemo(() => (isBrowser ? rankSites(storedSites, SUGGESTIONS) : []), [storedSites, isBrowser]);
-  const paneHistory = useMemo(
-    () => (chrome ? chrome.history.filter((u) => u !== chrome.url).slice(0, SUGGESTIONS) : []),
-    [chrome],
-  );
-  const go = useCallback((raw: string) => {
-    const typed = raw.trim();
-    onClose();
-    if (typed) chrome?.commands.navigate?.(toNavigableUrl(typed));
-  }, [chrome, onClose]);
-
   const working = useTopicLoading(pane.type === 'chat' ? pane.topicId : undefined);
   const model = useTabSheetModel({ target, chrome, working, splitLayoutAvailable, spacesRegistry, copyTabLink, toast, t });
   const entries = useMemo(() => buildTabSheetEntries(model), [model]);
@@ -247,30 +222,10 @@ export function TabSheetBody({
   );
   const header = isBrowser && chrome && c ? (
     <>
-      <div className="px-2 pt-1 pb-1.5 flex items-center gap-2">
-        <BrowserFavicon url={chrome.url} faviconUrl={chrome.faviconUrl} size={14} className="shrink-0 ml-1" />
-        <input
-          ref={inputRef}
-          data-testid="browser-tab-address-input"
-          value={draft}
-          onChange={(e) => onDraftChange(e.target.value)}
-          onFocus={() => setSuggest(true)}
-          onKeyDown={(e) => {
-            e.stopPropagation();
-            if (e.key === 'Enter') go(draft);
-            else if (e.key === 'Escape') { e.preventDefault(); onClose(); }
-          }}
-          spellCheck={false}
-          autoComplete="off"
-          placeholder={t('browser.url.placeholder')}
-          aria-label={t('browser.tab.sheet.address')}
-          className="flex-1 min-w-0 coarse:min-h-11 bg-transparent outline-none text-app-text text-compact coarse:text-body-lg py-1 p-0 m-0 border-0 placeholder-app-text-faint"
-        />
-      </div>
       {/* HOW TO MOVE: icons in a row, the frequent ones. The copy icon is
           the ONE command that copies the page address: the old tab menu had
           a second row for the same thing under another name. */}
-      <div className="px-2 pb-1.5 flex items-center gap-1">
+      <div className="px-2 py-1 flex items-center gap-1">
         <NavButton icon={<ArrowLeft size={14} />} label={t('browser.tab.back')} onClick={c.back && chrome.canGoBack ? run(c.back) : undefined} disabled={!chrome.canGoBack} testId="browser-tab-back" />
         <NavButton icon={<ArrowRight size={14} />} label={t('browser.tab.forward')} onClick={c.forward && chrome.canGoForward ? run(c.forward) : undefined} disabled={!chrome.canGoForward} testId="browser-tab-forward" />
         <NavButton icon={chrome.loading ? <Spinner size="sm" box={14} tone="current" /> : <RotateCw size={14} />} label={t('browser.tab.reload')} onClick={run(c.reload)} testId="tab-sheet-reload" />
@@ -301,37 +256,6 @@ export function TabSheetBody({
       {working && <span className="shrink-0 text-mini text-app-text-faint">{t('tabSheet.working')}</span>}
     </div>
   );
-
-  const suggestions = isBrowser && chrome && suggest && (paneHistory.length > 0 || sites.length > 0) ? (
-    <div data-testid="tab-sheet-suggestions">
-      {paneHistory.length > 0 && (
-        <>
-          <div className={POPOVER_DIVIDER} />
-          <SectionLabel>{t('browser.tab.sheet.recent')}</SectionLabel>
-          {paneHistory.map((entry) => (
-            <Suggestion key={entry} icon={<Clock size={13} />} primary={prettyUrl(entry)} title={displayUrl(entry)}
-              onClick={() => { onClose(); c?.navigate?.(entry); }} />
-          ))}
-        </>
-      )}
-      {sites.length > 0 && (
-        <>
-          <div className={POPOVER_DIVIDER} />
-          <SectionLabel>{t('browser.newTab.topSites')}</SectionLabel>
-          {sites.map((site) => (
-            <Suggestion
-              key={site.host}
-              icon={site.favicon ? <BrowserFavicon url={site.url} faviconUrl={site.favicon} size={13} /> : <Compass size={13} />}
-              primary={site.host}
-              secondary={site.title || undefined}
-              title={displayUrl(site.url)}
-              onClick={() => { onClose(); c?.navigate?.(site.url); }}
-            />
-          ))}
-        </>
-      )}
-    </div>
-  ) : null;
 
   const controls: ControlRenderers = {
     target, chrome, owner, door, isMobile, onClose, toast, t,
@@ -391,7 +315,6 @@ export function TabSheetBody({
           <SubmenuOwnerProvider owner={owner}>
           <LevelFrame width="menu">
             {header}
-            {suggestions}
             <div className={POPOVER_DIVIDER} />
             <div ref={listRef} role="menu" aria-label={t('tabSheet.commands')} onKeyDown={onKeyDown} data-testid="tab-sheet-commands">
               <EntryList entries={entries} controls={controls} depth={0} />

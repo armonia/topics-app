@@ -99,14 +99,14 @@ test.describe("Cross-device browser tab close (tombstone eviction)", () => {
       await expect(browserB).toHaveAttribute("data-active", "false", { timeout: 15000 });
       await browserB.getByTestId("pane-tab-label").click();
       await expect(browserB).toHaveAttribute("data-active", "true", { timeout: 15000 });
-      const sheetB = dev.pageB.getByTestId("tab-sheet");
+      const fieldB = dev.pageB.getByTestId("tab-address-field");
       await browserB.getByTestId("pane-tab-label").click();
-      await expect(sheetB, "the click opened the sheet on device B").toBeVisible({ timeout: 30000 });
+      await expect(fieldB, "the click edits the address on device B").toBeVisible({ timeout: 30000 });
 
       await closeTabViaX(dev.pageA, closePane);
 
       await expect(tabFor(dev.pageB, closePane)).toHaveCount(0, { timeout: 15000 });
-      await expect(sheetB, "the sheet went away with its tab").toHaveCount(0);
+      await expect(fieldB, "the field went away with its tab").toHaveCount(0);
       await expect(dashboardB, "the tab bar itself is still there").toBeVisible();
     } finally {
       await dev.dispose();
