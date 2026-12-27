@@ -13,6 +13,7 @@ use crate::pure::board_feed::PROJECT_LIST_OMITTED_TASK_FIELDS;
 use crate::pure::js_text;
 use crate::pure::task_countdown::HISTORY_CAP;
 use crate::pure::task_labels::is_task_label;
+use topics_server_shared::server::message_route::CommentSenders;
 use crate::pure::task_similarity::{find_neighbours, normalize_task_text, NeighbourOptions, SimilarTask};
 
 /// The description head a list row carries instead of the whole text.
@@ -39,7 +40,15 @@ pub(crate) fn get(svc: &TaskService, task_id: &str, project_id: Option<&str>) ->
     }
     let comments = rows(svc.db, "SELECT * FROM task_comments WHERE task_id = ? ORDER BY created_at ASC", &[&task_id])?;
     let Some(task) = with_subtask_counts(svc, vec![row_to_task(svc, &row)?])?.into_iter().next() else { return Ok(None) };
-    let comments = comments.iter().map(|r| row_to_comment(svc, r)).collect();
+    let mut senders = CommentSenders::default();
+    let comments = comments
+        .iter()
+        .map(|r| {
+            let comment = row_to_comment(svc, r);
+            let sender = senders.of(svc.db, Some(&comment.author));
+            TaskComment { sender, ..comment }
+        })
+        .collect();
     let children = rows(svc.db, "SELECT * FROM tasks WHERE parent_task_id = ? AND archived = 0 ORDER BY kanban_order ASC", &[&task_id])?;
     Ok(Some(TaskDetail { task, comments, children: cards(svc, &children)? }))
 }

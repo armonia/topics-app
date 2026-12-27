@@ -80,7 +80,7 @@ impl CardPorts for FakePorts {
     fn hold_until_resumed(&self, project_id: &str, session_key: &str) {
         self.record(json!({ "hold": project_id, "session": session_key }));
     }
-    fn post_chat(&self, body: Value) -> Option<u16> {
+    fn post_chat(&self, body: Value, _sender: Value) -> Option<u16> {
         self.record(json!({ "chat": body }));
         self.answer("post_chat").as_u64().map_or(Some(200), |status| (status > 0).then_some(status as u16))
     }
