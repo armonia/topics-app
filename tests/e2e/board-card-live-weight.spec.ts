@@ -92,6 +92,15 @@ test.describe("The live weight of a card in progress", () => {
         }),
       }));
 
+    // The branch of the same card says less: its slice of the server alone (USAGE-38).
+    let branch = true;
+    const row = {
+      id: `card:${task.id}`, kind: "card", title: "Rewrite the pricing page", cpuPct: 1.7, memMB: 147, startedAt: null, state: "working", reason: null,
+      quotaPct: null, elsewhere: null, count: null, open: { cardId: task.id }, children: [],
+    };
+    await page.route("**/api/usage/consumption/tree?session=*", (route) =>
+      route.fulfill({ json: { at: Date.now(), windowS: 4, root: branch ? row : null, overPct: null } }));
+
     await page.goto("/");
     await openProjectBoard(page);
 
@@ -101,10 +110,20 @@ test.describe("The live weight of a card in progress", () => {
     await card.click();
     const drawer = page.getByTestId("task-detail-drawer");
     await drawer.getByTestId("task-details-toggle").click();
-    // The card weighs 1611 MB with its pre-review check tree (1024 MB) already inside: one figure, and the hover names the checks.
+    // Two readings of one card, 147 MB and 1611: the panel has the branch's, in the line as in the row, and no second processor.
     const memory = drawer.getByTestId("session-weight-memory");
-    await expect(memory).toHaveText("1.6 GB", { timeout: 15000 });
-    await expect(drawer.locator("li", { has: page.getByTestId("session-weight-memory") })).toHaveAttribute("title", /controlli prima della review 1\.0 GB/);
+    const line = drawer.locator("li", { has: page.getByTestId("session-weight-memory") });
+    await expect(memory).toHaveText("147 MB", { timeout: 15000 });
+    await expect(line).toHaveText(/^Memoria147 MB$/);
+    await expect(drawer.getByTestId("consumption-memory").first()).toHaveText("147 MB");
+    await expect(drawer.getByTestId("consumption-cpu").first()).toHaveText("1,7%");
+    await expect(drawer.getByTestId("session-weight-cpu")).toHaveCount(0);
+    await drawer.screenshot({ path: join(SHOTS, "02-panel-with-its-branch.png") });
+    // No branch: the other reading answers, under a name that says what it counts. The checks (1024 MB) are inside it, the hover names them.
+    branch = false;
+    await expect(memory).toHaveText("1,6 GB", { timeout: 15000 });
+    await expect(line).toContainText("Memoria, servizi di Topics compresi");
+    await expect(line).toHaveAttribute("title", /controlli prima della review 1\.0 GB/);
     await expect(drawer.getByTestId("session-weight-cpu")).toHaveText("2,3%");
     await drawer.screenshot({ path: join(SHOTS, "01-panel.png") });
     await page.keyboard.press("Escape");
