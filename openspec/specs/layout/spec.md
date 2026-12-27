@@ -4795,5 +4795,5 @@ A card branch whose `screens` job is red for pixel differences SHALL have its ba
 #### Scenario: A delivery waits for the regenerated baselines
 - **GIVEN** a delivery whose `screens` job is red and whose baselines the CI committed on top of the delivered commit
 - **WHEN** the board reads the delivery's CI
-- **THEN** it SHALL wait for the screens of the CI's commit, SHALL stay red if they are red, and otherwise SHALL ask for a delivery that holds that commit
+- **THEN** it SHALL wait for the screens of the CI's commit, SHALL stay red if they are red, and otherwise SHALL ask for a delivery that holds that commit, also with the merge queue on
 

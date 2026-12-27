@@ -6,6 +6,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { isBaselineCommit } from "./ci-evidence-visual";
+import { unmeasuredDelegatedToQueue } from "./review-checks";
 import { SHA, e2eRow, fakeClock, fakePort, green, input, job, run } from "./ci-evidence.testkit";
 
 const HEAD = "d".repeat(40);
@@ -16,7 +17,7 @@ const visual = (id: number, sha: string, conclusion: string | null) => run({
 const redone = [job("screens", "failure"), job("regenerate", "success"), job("commit-baselines", "success")];
 
 /** The first commit is red on screens; the CI's commit concludes `after` on the third read. */
-function scene(after: "success" | "failure", head: string | null = HEAD) {
+function scene(after: "success" | "failure" | null, head: string | null = HEAD) {
   let headReads = 0;
   const { port, calls } = fakePort({
     runs: async (_repo, sha) => {
@@ -41,7 +42,14 @@ describe("a delivery whose baselines the CI regenerated", () => {
     expect(row.ok).toBe(false);
     expect(row.notMeasured).toBe(true);
     expect(row.tail).toContain("git pull --ff-only");
+    expect(unmeasuredDelegatedToQueue([row], 1, "on")).toBe(false);
     expect(s.calls.rerun).toEqual([]);
+  });
+
+  test("the CI's commit never concludes: the merge queue does not take the commit without baselines", async () => {
+    const row = await e2eRow(input, { port: scene(null).port, ...fakeClock() });
+    expect(row.notMeasured).toBe(true);
+    expect(unmeasuredDelegatedToQueue([row], 1, "on")).toBe(false);
   });
 
   test("still red on the CI's commit: a red delivery", async () => {

@@ -480,10 +480,10 @@ function contextLines(run: GithubRun | null, ctx: RunContext): string[] {
 }
 
 /** A NOT MEASURED row: code 97, the reason first. Never `timedOut`. */
-export function ciNotMeasured(check: ReviewCheck, reason: string, extra: RunContext & { ms?: number; run?: GithubRun | null; transient?: boolean } = {}): CheckRun {
+export function ciNotMeasured(check: ReviewCheck, reason: string, extra: RunContext & { ms?: number; run?: GithubRun | null; transient?: boolean; redeliver?: boolean } = {}): CheckRun {
   return {
     name: check.name, cmd: check.cmd, ok: false, code: NOT_MEASURED_EXIT, ms: extra.ms ?? 0,
-    timedOut: false, notMeasured: true, ...(extra.transient ? { transient: true } : {}),
+    timedOut: false, notMeasured: true, ...(extra.transient ? { transient: true } : {}), ...(extra.redeliver ? { redeliver: true } : {}),
     tail: [`NOT MEASURED: ${reason}`, ...contextLines(extra.run ?? null, extra)].join("\n"),
   };
 }
@@ -979,8 +979,9 @@ export async function awaitCiEvidence(
   const settled = new Map<ReviewCheck, CheckRun>();
   const open = () => checks.filter((c) => !settled.has(c));
   // Every row still open gets the same reason; the rows already settled keep theirs.
+  let baselineHead = false; // the CI committed baselines on top of `sha`: no missing verdict may stand in for it
   const notMeasured = (reason: string, ctx: RunContext & { run?: GithubRun | null; transient?: boolean } = {}): CheckRun[] =>
-    checks.map((c) => settled.get(c) ?? ciNotMeasured(c, reason, { ...ctx, ms: elapsed() }));
+    checks.map((c) => settled.get(c) ?? ciNotMeasured(c, reason, { ...ctx, ms: elapsed(), redeliver: baselineHead }));
   // A cause that passes by itself: the same commit measured again can still give a verdict.
   const notYet = (reason: string, ctx: RunContext & { run?: GithubRun | null } = {}): CheckRun[] =>
     notMeasured(reason, { ...ctx, transient: true });
@@ -1102,6 +1103,7 @@ export async function awaitCiEvidence(
         else if (headRuns && !headRuns.ok) extraError = headRuns.error;
         else {
           regenerated = { head: head.value };
+          baselineHead ||= head.value !== null;
           if (head.value && headRuns?.ok) {
             const redone = visualRuns(head.value, headRuns.value);
             for (const other of redone) {

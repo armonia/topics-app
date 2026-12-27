@@ -336,6 +336,8 @@ export interface CheckRun {
    * again instead of going back to its agent (`ciRemeasurable` in ci-evidence.ts).
    */
   transient?: boolean;
+  /** The CI added a commit to the branch: only a new delivery that holds it can be reviewed. */
+  redeliver?: boolean;
 }
 
 /** Config di dispatch per board (riga `board_settings`). */

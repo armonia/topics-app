@@ -887,12 +887,13 @@ export const QUEUE_DELEGATED_NOTE = "**Entrata in review con la CI non misurata*
  * nothing about the code: bouncing it cost a median of hours (94 bounces in 48h).
  * Only that case passes: a measured red, a local command that timed out or never
  * started, a short list, or a queue we could not read keep today's behaviour.
+ * Nor does a row marked `redeliver`: the delivered commit lacks the CI's baselines.
  */
 export function unmeasuredDelegatedToQueue(runs: CheckRun[], expected: number, queue: "on" | "off" | "unknown"): boolean {
   if (queue !== "on") return false;
   if (runs.length < expected) return false;
   if (checksVerdict(runs, expected) !== "unknown") return false;
-  return runs.every((r) => r.ok || (isCiEvidenceCheck(r) && r.notMeasured === true && !r.spawnError));
+  return runs.every((r) => r.ok || (isCiEvidenceCheck(r) && r.notMeasured === true && !r.spawnError && !r.redeliver));
 }
 
 /**
