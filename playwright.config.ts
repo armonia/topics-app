@@ -706,6 +706,8 @@ export default defineConfig({
         // The free answer under the question list: the phone is Safari.
         "**/chat-plain-reasoning-and-questions.spec.ts",
         "**/chat-running-action-no-jump.spec.ts",
+        // Thirty commands at the bottom of a chat: every body that opens and closes by itself moved it (CHAT-SCROLL-02).
+        "**/chat-scroll-steady.spec.ts",
         // No hub, or the hub down, leaves no trace: the desktop shell and phone
         // Safari are WebKit, and it is the engine this Mac may film on.
         "**/hub-off.spec.ts",

@@ -762,7 +762,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
             <QuestionAnswerCard toolCallId={toolCall.id} asked={askedQuestions} response={answer} schema={toolCall.userInputSchema} />
           ) : (
             <>
-            <ToolCardBody detail={detail} isError={isError} error={toolCall.error} isRunning={isRunning} sessionKey={sessionKey} liveResult={runningShellOutput(toolCall)} summaryCut={summaryCut} />
+            <ToolCardBody detail={detail} isError={isError} error={toolCall.error} isRunning={isRunning} sessionKey={sessionKey} liveResult={runningShellOutput(toolCall)} preview={autoOpen && !userToggled && !open} summaryCut={summaryCut} />
             {/* CHAT-TOOL-13: a running command with nothing printed yet says for how long. */}
             {detail.type === 'shell' && isRunning && !detail.output && !runningShellOutput(toolCall) && typeof toolCall.startedAt === 'number' && (
               <SilentShellStatus since={toolCall.startedAt} command={detail.command} />

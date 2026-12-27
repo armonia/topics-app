@@ -1,0 +1,54 @@
+/**
+ * WHAT SHRINKS UNDER A RUNNING TURN DOES NOT PULL THE TRANSCRIPT DOWN (CHAT-SCROLL-02).
+ *
+ * At the bottom of a chat the last row stands on whatever is below it: the
+ * strips, the background work line, the composer's own height. When one of
+ * those goes away while the turn runs, the list gets shorter than the view and
+ * the browser clamps it, so every row comes down by that height, to go back up
+ * with the next thing that appears.
+ *
+ * `settle` runs in the list's ResizeObserver, between layout and paint: if the
+ * last row the view was resting on came down, it is put back where it was
+ * painted, and the missing height becomes the room below the last row that a
+ * fold closed near the end already leaves (`--chat-anchor-slack`). New output
+ * fills that room before the view moves again.
+ *
+ * Only for a reader at the bottom, only while a turn runs or has just ended:
+ * anywhere else a list that gets shorter is the reader's own doing.
+ */
+import { useMemo, useRef } from 'react';
+import { BOTTOM_RELEASE_PX } from './scrollAuthority';
+
+/** The end of a turn is still the turn: the live bubble lets go of its floor there. */
+export const TURN_END_GRACE_MS = 1_000;
+
+interface Rest { row: Element; top: number; viewHeight: number; width: number }
+
+/** How far the view must go to put a row back where it was painted; a row that went up is output, not a loss. */
+export function dropOf(before: number, now: number): number {
+  const drop = now - before;
+  return drop >= 0.5 ? drop : 0;
+}
+
+export interface SteadyTail {
+  /** Between layout and paint; `held` = the view follows the bottom and nobody else is moving it. */
+  settle(el: HTMLElement, held: boolean, moveTo: (el: HTMLElement, target: number) => void): void;
+}
+
+export function useSteadyTail(): SteadyTail {
+  const restRef = useRef<Rest | null>(null);
+  return useMemo(() => ({
+    settle(el, held, moveTo) {
+      const rest = restRef.current;
+      const box = el.getBoundingClientRect();
+      const topOf = (row: Element) => row.getBoundingClientRect().top - box.top;
+      if (held && rest?.row.isConnected && rest.viewHeight === el.clientHeight && rest.width === el.clientWidth) {
+        const drop = dropOf(rest.top, topOf(rest.row));
+        if (drop > 0) moveTo(el, el.scrollTop + drop);
+      }
+      const row = el.querySelector('[data-testid="virtuoso-item-list"]')?.lastElementChild;
+      const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight <= BOTTOM_RELEASE_PX;
+      restRef.current = row && atBottom ? { row, top: topOf(row), viewHeight: el.clientHeight, width: el.clientWidth } : null;
+    },
+  }), []);
+}

@@ -115,6 +115,8 @@ export interface DisclosureAnchor extends TranscriptDisclosure {
   release(): void;
   /** Gives back the room kept below the last row once it is out of sight. */
   consumeSlack(el: HTMLElement): void;
+  /** Moves the view to `target`; what the list lacks to get there becomes room below the last row. */
+  moveTo(el: HTMLElement, target: number): void;
   /** Drops the room entirely: the view is about to be moved on purpose. */
   clearSlack(el: HTMLElement | null): void;
 }
@@ -269,6 +271,12 @@ export function useDisclosureAnchor({ scrollerElRef, scrollerEl, holdingRef, onH
     holdRef.current = null;
   }, []);
 
+  const moveTo = useCallback((el: HTMLElement, target: number) => {
+    const missing = Math.ceil(target - (el.scrollHeight - el.clientHeight));
+    if (missing > 0) writeSlack(el, slackRef.current + missing);
+    el.scrollTop = target;
+  }, [writeSlack]);
+
   const holding = useCallback(() => holdRef.current !== null, []);
   useLayoutEffect(() => {
     holdingRef.current = holding;
@@ -316,7 +324,7 @@ export function useDisclosureAnchor({ scrollerElRef, scrollerEl, holdingRef, onH
   }, [scrollerEl, scrollerElRef, scrollPastEnd]);
 
   return useMemo(
-    () => ({ toggled, holding, release, consumeSlack, clearSlack }),
-    [toggled, holding, release, consumeSlack, clearSlack],
+    () => ({ toggled, holding, release, consumeSlack, moveTo, clearSlack }),
+    [toggled, holding, release, consumeSlack, moveTo, clearSlack],
   );
 }

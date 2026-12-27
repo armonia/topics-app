@@ -57,6 +57,7 @@ import { BackgroundWorkLine } from './BackgroundWorkLine';
 import { CloseChatButton } from './CloseChatButton';
 import { ROW_RESIZE_SLACK_MS, TranscriptRowResizeContext } from './transcriptRowResize';
 import { ANCHOR_SLACK_PROPERTY, TranscriptDisclosureContext, useDisclosureAnchor } from './useDisclosureAnchor';
+import { TURN_END_GRACE_MS, useSteadyTail } from './useSteadyTail';
 import { aboveChatNotice } from '../../lib/selectionStyles';
 import { CHAT_BOTTOM_GUTTER_PX, COMPOSER_HEIGHT_PROPERTY, type ComposerResizeHandler } from './useComposerDock';
 import { conversationViewKey } from '../../state/composerHandoff';
@@ -752,6 +753,8 @@ export function MessageList({
   /** Quando abbiamo pinnato l'ultima volta: serve a distinguere «la vista è in
    *  fondo perché ce l'abbiamo portata noi» da «ci è saltata da sola». */
   const lastPinAtRef = useRef(0);
+  /** The room kept below the last row, filled by new output before a pin moves the view (`useDisclosureAnchor`). */
+  const consumeSlackRef = useRef<(el: HTMLElement) => void>(() => {});
   const disclosureHoldingRef = useRef<() => boolean>(() => false); // a fold toggled by hand holds the view (useDisclosureAnchor)
   /** A pin the hold turned away, owed once it settles: see `onDisclosureSettled`. */
   const pinAfterHoldRef = useRef(false);
@@ -820,6 +823,7 @@ export function MessageList({
       // di Virtuoso non veniva più riconosciuto come `teleported`, cioè
       // `reached-bottom` riancorava chi stava leggendo indietro.
       lastPinAtRef.current = Date.now();
+      consumeSlackRef.current(el);
       el.scrollTop = el.scrollHeight;
       // The next drop is measured from where the pin left the view, not from the
       // last `scroll`: a move the pin already followed (the browser clamping a
@@ -859,6 +863,10 @@ export function MessageList({
     if (owed && d > 1) pinToBottom({ now: true });
   }, [dispatchScroll, pinToBottom]);
   const disclosure = useDisclosureAnchor({ scrollerElRef, scrollerEl, holdingRef: disclosureHoldingRef, onHold: onDisclosureHold, onSettled: onDisclosureSettled });
+  useLayoutEffect(() => { consumeSlackRef.current = disclosure.consumeSlack; }, [disclosure]);
+  const steadyTail = useSteadyTail();
+  /** Until when a turn that ended still counts as running for `steadyTail`. */
+  const turnGraceUntilRef = useRef(0);
 
   /**
    * While the reader holds the scroll, nobody takes the view to the bottom,
@@ -1611,6 +1619,7 @@ export function MessageList({
   useLayoutEffect(() => {
     streamingRef.current = _currentStreaming;
     if (_currentStreaming && !prevStreamingRef.current) dispatchScroll({ type: 'stream-start' });
+    if (!_currentStreaming && prevStreamingRef.current) turnGraceUntilRef.current = Date.now() + TURN_END_GRACE_MS;
     prevStreamingRef.current = _currentStreaming;
   }, [_currentStreaming, dispatchScroll]);
 
@@ -1962,6 +1971,8 @@ export function MessageList({
         completeOutOfSightRef.current();
         return;
       }
+      steadyTail.settle(el, (streamingRef.current || Date.now() < turnGraceUntilRef.current)
+        && shouldPin(authorityRef.current, { jumpPending: jumpPending() }) && !disclosure.holding(), disclosure.moveTo);
       disclosure.consumeSlack(el);
       syncArrow(el);
       // L'ULTIMA crescita, quella che nessuno annuncia.
@@ -2046,6 +2057,8 @@ export function MessageList({
     // un elemento che non cambia mai — l'osservatore c'era e non è mai scattato.
     const lista = el.querySelector('[data-testid="virtuoso-item-list"]') ?? el.firstElementChild?.firstElementChild;
     if (lista) ro.observe(lista);
+    // The footer too: the strips and the composer's room shrink there, and the list does not hear it (`useSteadyTail`).
+    if (lista?.nextElementSibling) ro.observe(lista.nextElementSibling);
 
     return () => {
       ro.disconnect();
@@ -2076,7 +2089,7 @@ export function MessageList({
     // presenti qui invece di restare una closure stantia che misura la freccia
     // sulla geometria sbagliata. Se quel giorno arriva, la cura è stabilizzarla
     // di nuovo (ref), non toglierla da questa lista.
-  }, [scrollerEl, viewKey, dispatchScroll, pinToBottom, OPEN_SETTLE_FRAMES, syncArrow, placeRowAt, disclosure]);
+  }, [scrollerEl, viewKey, dispatchScroll, pinToBottom, OPEN_SETTLE_FRAMES, syncArrow, placeRowAt, disclosure, steadyTail, jumpPending]);
 
   // A turn that ran while the pane was hidden: its bottom on the first frame back.
   useHiddenTurnReturn({ paneAlive, scrollerElRef, itemsRef, restoreAnchorRef, userTouchedRef, pinToBottom });
