@@ -112,4 +112,5 @@ jobs:
         with:
           name: tray-menu-pictures
           path: ${{ runner.temp }}/tray-menu
+          retention-days: 7
           if-no-files-found: ignore
