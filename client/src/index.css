@@ -1065,7 +1065,7 @@ html:not(.dark) [data-update-kind] .text-primary {
    Unlayered on purpose, so no utility can draw a form of its own beside it.
    1. The only field of its surface (`data-sole-field`: the command field, the
       new tab, the chat's, the new task's): nothing around it.
-   2. Any other field: a blue line exactly over its border.
+   2. Any other field: a blue line exactly over its border, plus a soft halo of 3 px.
       With the mouse as with the keyboard. When the box around the field is what
       a person sees as the field, the box wears it (`focus-box`).
    3. A button, a row, a tab: a ring inside its own shape, from the keyboard only,
@@ -1077,6 +1077,8 @@ html:not(.dark) [data-update-kind] .text-primary {
 .focus-box:has(:is(textarea, select, input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'], [type='button'], [type='submit'])):focus) {
   outline: 1px solid var(--focus);
   outline-offset: -1px;
+  /* The halo lies outside: a container that clips gives it 3 px of room, and never takes it off. */
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 22%, transparent), var(--tw-shadow, 0 0 #0000);
 }
 :is(button, a, summary, [role='button'], [role='tab'], [tabindex='0']:not(.outline-none, input, textarea, select), input:is([type='checkbox'], [type='radio'], [type='range'], [type='color'])):focus-visible {
   outline: 2px solid var(--focus);
