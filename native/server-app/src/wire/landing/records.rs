@@ -330,6 +330,11 @@ impl ev::TaskCards for Sheets {
         self.0.card_max_ratio()
     }
     /// `lastWordOfThread`: the last thing said, not the bookkeeping.
+    fn has_delivery_this_turn(&self, db: &Connection, task_id: &str) -> bool {
+        let since = crate::wire::tasks::query::last_turn_start(db, task_id);
+        let delivered = "SELECT 1 FROM task_comments WHERE task_id = ?1 AND kind = 'delivery' AND (?2 IS NULL OR created_at >= ?2) LIMIT 1";
+        db.query_row(delivered, topics_server_core::rusqlite::params![task_id, since], |_| Ok(())).is_ok()
+    }
     fn last_word_of_thread(&self, db: &Connection, task_id: &str) -> Option<String> {
         let last = "SELECT content FROM task_comments WHERE task_id = ? AND COALESCE(kind, 'comment') NOT IN ('status', 'service') ORDER BY created_at DESC, rowid DESC LIMIT 1";
         let content: Option<String> = db.query_row(last, [task_id], |r| r.get(0)).optional().ok().flatten();

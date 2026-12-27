@@ -1,7 +1,7 @@
 //! Public surface of the review area.
 
 pub use super::duplicate::duplicate_said;
-pub use super::inspect::{conflicted_files, failed_test_names, inspect_delivery, link_dir};
+pub use super::inspect::{conflicted_files, failed_test_names, inspect_delivery, is_server_setting, link_dir, turn_host_path, InspectOptions};
 pub use super::nocode::{judge_no_code, person_spoke_after_delivery, proof_line, touches_people_or_money, NoCodeDecision, NoCodeInput, Role, ThreadLine};
 pub use super::pass::{
     in_ci_phase, no_proof_message, redelivery_message, review_scheduled, scheduled_review_due, scheduled_review_message, split_message, ChecksState, Chunk,
