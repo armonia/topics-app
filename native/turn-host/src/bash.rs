@@ -542,8 +542,6 @@ pub(crate) async fn run_command(
     Ran { out, code, cancelled }
 }
 
-/// One `bash` call, `call` its id. `abort` flips on a Stop; `ctl` carries freeze and thaw lines.
-#[allow(clippy::too_many_arguments)]
 /// What this host saw each chat leave running: the spec's list is from the
 /// start of the turn, so a later command of the same turn reads this one too.
 static STARTED: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
@@ -569,6 +567,8 @@ fn chat_env(mark: &str, server_pid: u32, owned: &str) -> [(String, String); 3] {
     ]
 }
 
+/// One `bash` call, `call` its id. `abort` flips on a Stop; `ctl` carries freeze and thaw lines.
+#[allow(clippy::too_many_arguments)]
 pub async fn run(
     call: &str,
     input: &Value,

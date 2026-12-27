@@ -9,7 +9,7 @@
  * Unix only.
  */
 import type { Database } from "bun:sqlite";
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { getDatabase, isDatabaseOpen } from "../db";
 
@@ -24,19 +24,17 @@ export interface ChatProcess {
 }
 
 const linux = process.platform === "linux";
-const ps = (args: string[]): string => {
-  try {
-    return execFileSync("ps", args, { encoding: "utf8", timeout: 5_000, env: { ...process.env, LC_ALL: "C", TZ: "UTC" }, maxBuffer: 32 * 1024 * 1024 });
-  } catch {
-    return "";
-  }
-};
+/** Off the event loop: off Linux this runs after every command of a chat. */
+const ps = (args: string[]): Promise<string> =>
+  new Promise((resolve) => {
+    execFile("ps", args, { encoding: "utf8", timeout: 5_000, env: { ...process.env, LC_ALL: "C", TZ: "UTC" }, maxBuffer: 32 * 1024 * 1024 }, (error, out) => resolve(error ? "" : out));
+  });
 
 /** Parent and start mark of a live process; a zombie is not one. */
-function stat(pid: number): { parent: number; started: string } | null {
+async function stat(pid: number): Promise<{ parent: number; started: string } | null> {
   if (process.platform === "win32") return null;
   if (!linux) {
-    const [parent, state, ...started] = ps(["-o", "ppid=,stat=,lstart=", "-p", String(pid)]).trim().split(/\s+/);
+    const [parent, state, ...started] = (await ps(["-o", "ppid=,stat=,lstart=", "-p", String(pid)])).trim().split(/\s+/);
     if (!state || state.startsWith("Z") || started.length === 0) return null;
     return { parent: Number(parent), started: started.join("_") };
   }
@@ -51,20 +49,20 @@ function stat(pid: number): { parent: number; started: string } | null {
   }
 }
 
-export const startedOf = (pid: number): string | null => stat(pid)?.started ?? null;
+export const startedOf = async (pid: number): Promise<string | null> => (await stat(pid))?.started ?? null;
 
 /** `pid` and every process above it. */
-function lineage(pid: number): Set<number> {
+async function lineage(pid: number): Promise<Set<number>> {
   const chain = new Set<number>();
-  for (let next = pid; next > 1 && !chain.has(next); next = stat(next)?.parent ?? 0) chain.add(next);
+  for (let next = pid; next > 1 && !chain.has(next); next = (await stat(next))?.parent ?? 0) chain.add(next);
   return chain;
 }
 
 /** Every live process whose environment carries `mark`. */
-function scan(mark: string): ChatProcess[] {
+async function scan(mark: string): Promise<ChatProcess[]> {
   const found: ChatProcess[] = [];
-  const add = (pid: number, keep: boolean) => {
-    const started = startedOf(pid);
+  const add = async (pid: number, keep: boolean) => {
+    const started = await startedOf(pid);
     if (started) found.push({ pid, started, keep });
   };
   if (linux) {
@@ -73,12 +71,12 @@ function scan(mark: string): ChatProcess[] {
       let environ: string[];
       // Another user's environment is not readable: it is not ours anyway.
       try { environ = readFileSync(`/proc/${name}/environ`, "utf8").split("\0"); } catch { continue; }
-      if (environ.includes(`${MARK_ENV}=${mark}`)) add(Number(name), environ.includes(`${KEEP_ENV}=1`));
+      if (environ.includes(`${MARK_ENV}=${mark}`)) await add(Number(name), environ.includes(`${KEEP_ENV}=1`));
     }
   } else if (process.platform !== "win32") {
-    for (const raw of ps(["-axwwE", "-o", "pid=,command="]).split("\n")) {
+    for (const raw of (await ps(["-axwwE", "-o", "pid=,command="])).split("\n")) {
       const line = `${raw.trim()} `;
-      if (line.includes(` ${MARK_ENV}=${mark} `)) add(Number(line.split(" ")[0]), line.includes(` ${KEEP_ENV}=1 `));
+      if (line.includes(` ${MARK_ENV}=${mark} `)) await add(Number(line.split(" ")[0]), line.includes(` ${KEEP_ENV}=1 `));
     }
   }
   return found;
@@ -94,10 +92,10 @@ export const chatEnv = (mark: string, owned: readonly string[]) => ({
 });
 
 /** What a command left running, without this server or anything above it. */
-export function leftBehind(mark: string): ChatProcess[] {
-  const found = scan(mark);
+export async function leftBehind(mark: string): Promise<ChatProcess[]> {
+  const found = await scan(mark);
   if (found.length === 0) return found;
-  const own = lineage(process.pid);
+  const own = await lineage(process.pid);
   return found.filter((p) => !own.has(p.pid));
 }
 
@@ -115,16 +113,21 @@ type Row = ChatProcess & { sessionKey: string };
  * The recorded processes that are still the same process; the dead rows go. A
  * row that now names this server, or something above it, is left out.
  */
-function liveRows(db: Database, sessionKey: string): Row[] {
+async function liveRows(db: Database, sessionKey: string): Promise<Row[]> {
   const rows = db
     .query(`${TREE} SELECT session_key AS sessionKey, pid, started, keep FROM chat_processes WHERE session_key IN (SELECT k FROM mine)`)
     .all(sessionKey) as Row[];
-  const own = lineage(process.pid);
-  return rows.filter((row) => {
-    if (startedOf(row.pid) === row.started) return !own.has(row.pid);
+  if (rows.length === 0) return rows;
+  const own = await lineage(process.pid);
+  const live: Row[] = [];
+  for (const row of rows) {
+    if ((await startedOf(row.pid)) === row.started) {
+      if (!own.has(row.pid)) live.push(row);
+      continue;
+    }
     try { db.run("DELETE FROM chat_processes WHERE session_key = ? AND pid = ? AND started = ?", [row.sessionKey, row.pid, row.started]); } catch { /* read-only server: the row stays dead */ }
-    return false;
-  });
+  }
+  return live;
 }
 
 export function recordProcesses(sessionKey: string, list: readonly ChatProcess[], db = database()): void {
@@ -135,9 +138,9 @@ export function recordProcesses(sessionKey: string, list: readonly ChatProcess[]
 }
 
 /** `pid:start` of what this chat and its sub-agents left running: the guard's list. */
-export function ownedProcesses(sessionKey: string, db = database()): string[] {
+export async function ownedProcesses(sessionKey: string, db = database()): Promise<string[]> {
   if (!db) return [];
-  return liveRows(db, sessionKey).map((row) => `${row.pid}:${row.started}`);
+  return (await liveRows(db, sessionKey)).map((row) => `${row.pid}:${row.started}`);
 }
 
 /**
@@ -147,30 +150,34 @@ export function ownedProcesses(sessionKey: string, db = database()): string[] {
  */
 export async function stopChatProcesses(sessionKey: string, db = database()): Promise<void> {
   if (!db || !sessionKey) return;
-  const rows = liveRows(db, sessionKey);
+  const rows = await liveRows(db, sessionKey);
   if (rows.every((row) => row.keep)) return;
   const children = new Map<number, number[]>();
-  for (const line of ps(["-axo", "pid=,ppid="]).split("\n")) {
+  for (const line of (await ps(["-axo", "pid=,ppid="])).split("\n")) {
     const [pid, parent] = line.trim().split(/\s+/).map(Number);
     if (pid && parent) children.set(parent, [...(children.get(parent) ?? []), pid]);
   }
-  const protectedPids = lineage(process.pid);
+  const protectedPids = await lineage(process.pid);
   const kept = new Set(rows.filter((row) => row.keep).map((row) => row.pid));
   const targets = new Map<number, string>();
   const queue = rows.filter((row) => !row.keep).map((row) => row.pid);
   while (queue.length > 0) {
     const pid = queue.pop()!;
     if (pid <= 1 || protectedPids.has(pid) || kept.has(pid) || targets.has(pid)) continue;
-    const started = startedOf(pid);
+    const started = await startedOf(pid);
     if (!started) continue;
     targets.set(pid, started);
     queue.push(...(children.get(pid) ?? []));
   }
-  const same = () => [...targets].filter(([pid, started]) => startedOf(pid) === started).map(([pid]) => pid);
-  const signal = (name: "SIGTERM" | "SIGKILL") => {
-    for (const pid of same()) try { process.kill(pid, name); } catch { /* gone meanwhile */ }
+  const same = async () => {
+    const still: number[] = [];
+    for (const [pid, started] of targets) if ((await startedOf(pid)) === started) still.push(pid);
+    return still;
   };
-  signal("SIGTERM");
-  for (let waited = 0; waited < STOP_GRACE_MS && same().length > 0; waited += 100) await Bun.sleep(100);
-  signal("SIGKILL");
+  const signal = async (name: "SIGTERM" | "SIGKILL") => {
+    for (const pid of await same()) try { process.kill(pid, name); } catch { /* gone meanwhile */ }
+  };
+  await signal("SIGTERM");
+  for (let waited = 0; waited < STOP_GRACE_MS && (await same()).length > 0; waited += 100) await Bun.sleep(100);
+  await signal("SIGKILL");
 }

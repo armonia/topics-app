@@ -115,9 +115,9 @@ describe.skipIf(process.platform === "win32")("the processes a chat leaves runni
     expect(alive(pid)).toBe(true);
   }, 30_000);
 
-  test("the server and what is above it are nobody's, even when listed", () => {
-    for (const pid of [process.pid, process.ppid]) recordProcesses("topic:server", [{ pid, started: startedOf(pid)!, keep: false }]);
-    expect(ownedProcesses("topic:server")).toEqual([]);
+  test("the server and what is above it are nobody's, even when listed", async () => {
+    for (const pid of [process.pid, process.ppid]) recordProcesses("topic:server", [{ pid, started: (await startedOf(pid))!, keep: false }]);
+    expect(await ownedProcesses("topic:server")).toEqual([]);
   });
 
   test("archiving the chat stops its processes, not a declared service", async () => {

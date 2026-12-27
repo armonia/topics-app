@@ -1091,7 +1091,7 @@ export class NativeProvider implements AIProvider {
           server: { baseUrl: topicsAppBaseUrl(), topicsHome: topicsHome() },
           hold: providerHold(),
           guards: hostGuards(),
-          processes: { serverPid: process.pid, owned: ownedProcesses(sessionKey) },
+          processes: { serverPid: process.pid, owned: await ownedProcesses(sessionKey) },
         };
         const r = await this.runDetached(sessionKey, session, spec, handler, abort, turnModel, () => {
           steer.forwardTo((item) => steerDetachedTurn(sessionKey, item));
