@@ -90,10 +90,17 @@ fn main() {
     }
 
     // A stall must name its stage and fail the step: left alone it eats the whole
-    // job's time limit and prints nothing.
-    std::thread::spawn(|| {
-        std::thread::sleep(Duration::from_secs(360));
-        println!("stalled: no verdict after 360 s, the last stage above is where it stopped");
+    // job's time limit and prints nothing. Two limits, one after the other: the
+    // icon service has taken from 113 s to 330 s on a fresh CI runner, and that
+    // wait must not come out of the time the checks have (they take about 30 s).
+    let (icon_answered, icon) = std::sync::mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        if icon.recv_timeout(Duration::from_secs(420)).is_err() {
+            println!("stalled: the icon service did not answer in 420 s");
+            std::process::exit(2);
+        }
+        std::thread::sleep(Duration::from_secs(120));
+        println!("stalled: no verdict 120 s after the icon service, the last stage above is where it stopped");
         std::process::exit(2);
     });
 
@@ -102,16 +109,18 @@ fn main() {
     context.config_mut().app.windows.clear();
     context.config_mut().identifier = "io.armonia.topics.dialogs-check".into();
     tauri::Builder::default()
-        .setup(|app| {
+        .setup(move |app| {
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
-            // The first NSAlert asks the icon service for the app icon and waits.
-            // On a fresh CI runner that first answer took 113 s, longer than any
-            // step below: ask once here, before anything is timed.
+            // The first NSAlert asks the icon service for the app icon and waits:
+            // ask once here, before the checks are timed.
             println!("stage: asking the icon service");
+            let asked = std::time::Instant::now();
             unsafe {
                 let workspace: Id = msg_send![objc2::class!(NSWorkspace), sharedWorkspace];
                 let _: Id = msg_send![workspace, iconForFile: &*NSString::from_str("/Applications")];
             }
+            println!("icon service answered in {} s", asked.elapsed().as_secs());
+            let _ = icon_answered.send(());
             println!("stage: opening the window");
             let main = tauri::window::WindowBuilder::new(app, "main").inner_size(500.0, 400.0).focused(false).build()?;
             main.add_child(

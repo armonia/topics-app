@@ -27,6 +27,14 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # The first answer of the icon service on a fresh runner takes minutes, and
+      # every NSAlert waits for it (see the dialog check, last step). Ask now, in
+      # the background, so the wait runs while the shell compiles.
+      - name: Wake the icon service
+        run: |
+          nohup bash -c 'osascript -l JavaScript -e "ObjC.import(\"AppKit\"); \$.NSWorkspace.sharedWorkspace.iconForFile(\"/Applications\"); 0"; echo "osascript exit $? after ${SECONDS} s"' \
+            > "$RUNNER_TEMP/icon-service.log" 2>&1 &
+
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
@@ -80,12 +88,6 @@ jobs:
         run: cargo run --example pane_handoff
         working-directory: desktop-tauri/src-tauri
 
-      # A page's confirm, alert and prompt put a sheet on a real window, and
-      # the button pressed there is what the page reads.
-      - name: Answer a page's dialogs on a real window
-        run: cargo run --example pane_dialogs
-        working-directory: desktop-tauri/src-tauri
-
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -119,3 +121,12 @@ jobs:
           name: tray-menu-pictures
           path: ${{ runner.temp }}/tray-menu
           if-no-files-found: ignore
+
+      # A page's confirm, alert and prompt put a sheet on a real window, and
+      # the button pressed there is what the page reads. Last, so that the icon
+      # service has had the whole job to wake up.
+      - name: Answer a page's dialogs on a real window
+        run: |
+          cat "$RUNNER_TEMP/icon-service.log"
+          cargo run --example pane_dialogs
+        working-directory: desktop-tauri/src-tauri
