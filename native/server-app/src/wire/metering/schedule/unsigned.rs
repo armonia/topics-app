@@ -34,11 +34,13 @@ fn digest_of(project_id: Option<&str>, action: &Value) -> String {
 }
 
 /// Every spelling a folder has among the projects: as named, with links followed,
-/// and under each project whose own path leads to the same place.
+/// and under each project whose own path leads to the same place. Without its
+/// `..`, which would lend a folder the policy of a project it only passes through.
 fn spellings_of(db: &Connection, path: &str) -> Vec<String> {
-    let real_of = |p: &str| std::fs::canonicalize(p).map(|r| r.to_string_lossy().into_owned()).unwrap_or_else(|_| p.to_string());
+    let plain = |p: &str| topics_server_core::paths::resolve(p).to_string_lossy().into_owned();
+    let real_of = |p: &str| std::fs::canonicalize(p).map(|r| r.to_string_lossy().into_owned()).unwrap_or_else(|_| plain(p));
     let real = real_of(path);
-    let mut spellings = vec![path.to_string(), real.clone()];
+    let mut spellings = vec![plain(path), real.clone()];
     let projects: Vec<String> = db
         .prepare("SELECT path FROM projects WHERE archived = 0")
         .and_then(|mut s| s.query_map([], |r| r.get(0))?.collect())
@@ -268,6 +270,15 @@ mod tests {
         // Judged by nobody.
         let db = database("{}");
         assert!(refusal(&db, "j", &["git", "status"]).is_some());
+    }
+
+    #[test]
+    fn a_folder_reached_through_a_project_does_not_get_its_policy() {
+        let db = database("{}");
+        let elsewhere = place_policy(&db, None, Some("/q"));
+        assert_ne!(elsewhere, "auto-apply");
+        assert_eq!(place_policy(&db, None, Some("/p/a/sub/../inside")), "auto-apply");
+        assert_eq!(place_policy(&db, None, Some("/p/a/../../q")), elsewhere);
     }
 
     #[test]
