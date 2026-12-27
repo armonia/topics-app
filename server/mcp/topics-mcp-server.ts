@@ -42,6 +42,7 @@ import { callAskOpenQuestion, callWithdrawOpenQuestion, callCloseGoal, callGetGo
 import { callBigCard } from "./big-card-tools";
 import { callDeclareCloseState } from "./close-state-tools";
 import { callDiskUsage } from "./disk-tools";
+import { callCancelLocalWait, callWaitForLocal } from "./local-wait-tools";
 import { callListProcesses, callReadProcessOutput, callRunScript, callStopProcess, callWaitForProcess } from "./process-tools";
 import { callPhoneTest } from "./phone-tools";
 import { callCreateProject, callMoveChat, callMoveToProject, callNewTopic, callOpenProject, callResolveTab, callSwitchTopic } from "./topic-tools";
@@ -423,6 +424,8 @@ export const TOOL_HANDLERS: Record<
   hand_card_to_person: (a, t) => callHandCardToPerson(a, t),
   wait_for_mail: (a, t) => callWaitForMail(a, t),
   wait_for_pr: (a, t) => callWaitForPr(a, t),
+  wait_for_local: (a, t) => callWaitForLocal(a, t),
+  cancel_local_wait: (a, t) => callCancelLocalWait(a, t),
   cancel_mail_wait: (a, t) => callCancelMailWait(a, t),
   read_mail: (a, t) => callReadMail(a, t),
   search_mail: (a, t) => callSearchMail(a, t),

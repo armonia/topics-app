@@ -22,6 +22,8 @@ export const CLOSE_WAIT_KINDS = [
   "goal",
   /** A mail the chat waits for. */
   "mail",
+  /** A file, a process or a launchd job the chat waits for. */
+  "local",
   /** A scheduled job that comes back to this chat. */
   "job",
   /** What the agent wrote with no reference anybody can check: never settles by itself. */
