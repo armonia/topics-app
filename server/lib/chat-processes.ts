@@ -62,7 +62,7 @@ async function lineage(pid: number): Promise<Set<number>> {
 
 /** How long a process still inside `exec` is waited for: 40 times 5 ms. */
 const EXEC_WAITS = 40;
-const PF_KTHREAD = 0x00200000;
+const KERNEL_THREAD_FLAG = 0x00200000;
 
 /**
  * A live program, not a zombie nor a kernel thread: its empty environment means
@@ -72,7 +72,7 @@ function mayBeInExec(pid: string): boolean {
   try {
     const text = readFileSync(`/proc/${pid}/stat`, "utf8");
     const fields = text.slice(text.lastIndexOf(") ") + 2).split(" ");
-    return fields[0] !== "Z" && (Number(fields[6]) & PF_KTHREAD) === 0;
+    return fields[0] !== "Z" && (Number(fields[6]) & KERNEL_THREAD_FLAG) === 0;
   } catch {
     return false;
   }

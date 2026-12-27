@@ -178,7 +178,7 @@ export const MACOS_ONLY_TRIGGERS: readonly RegExp[] = [
   /^server\/services\/worktree-add[\w.-]*\.ts$/,
   /^scripts\/claude-hooks\/worktree-hook\.sh$/,
   /^server\/lib\/chat-processes[\w.-]*\.ts$/,
-  /^native\/turn-host\/src\/(chat_procs\.rs|bash_chat_tests\.rs|shell\/guard\.sh)$/,
+  /^native\/turn-host\/src\/(chat_procs\.rs|bash_chat_tests\.rs|bash_guard_files\.rs|shell\/guard\.sh)$/,
 ];
 
 /** The files whose import closure the macOS and Windows legs execute with per-system branches. */
