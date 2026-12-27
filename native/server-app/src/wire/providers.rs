@@ -15,6 +15,7 @@
 
 mod holds;
 mod payment;
+pub(crate) mod plan_limits;
 pub(crate) use payment::machine_payment;
 
 use std::collections::HashMap;

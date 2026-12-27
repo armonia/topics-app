@@ -252,5 +252,7 @@ async fn a_wait_that_wakes_a_chat_is_not_signed_by_the_person() {
     assert!(!kinds("said from outside").contains(&json!("dispatched-envelope")));
 }
 
+#[path = "live_tests.rs"]
+mod live;
 #[path = "local_wait_tests.rs"]
 mod local_waits;
