@@ -24,12 +24,7 @@ export function RowSummary({ detail, display, summaryRef, streaming }: {
     </span>
   );
   if (detail.type === 'shell') {
-    return (
-      <>
-        <ShellCommandHover command={detail.command} cwd={detail.cwd} exitCode={detail.exitCode}>{summaryEl}</ShellCommandHover>
-        {display.secondary && <span data-testid="shell-description" className="ml-2 min-w-0 truncate text-mini text-app-text-muted">{display.secondary}</span>}
-      </>
-    );
+    return <ShellCommandHover command={detail.command} cwd={detail.cwd} exitCode={detail.exitCode}>{summaryEl}</ShellCommandHover>;
   }
   if ((detail.type === 'read' || detail.type === 'edit' || detail.type === 'write') && detail.filePath) {
     return <FilePathPreview path={detail.filePath}>{summaryEl}</FilePathPreview>;

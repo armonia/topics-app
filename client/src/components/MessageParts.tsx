@@ -1,5 +1,6 @@
 import { costTokens, partsFromMessage } from '../../../shared/token-cost';
 import { TurnLoader } from './Chat/TurnLoader';
+import type { RunningTool } from './Chat/runningToolLabel';
 import { StreamTokenRateIndicator } from './Chat/StreamTokenRateIndicator';
 import { useT } from '../hooks/useT';
 import { useEffect, useState } from 'react';
@@ -82,8 +83,8 @@ export function TurnActivityIndicator({
   since?: number;
   /** The loader's test id; the live dock gives its own copy another one, so the transcript's stays unique. */
   testId?: string;
-  /** Short label of the tool running now ("Esegue: ..."); null when none. */
-  runningTool?: string | null;
+  /** The tool running now; null when none. */
+  runningTool?: RunningTool | null;
   /** Serve solo per lo stato "lento": senza, l'indicatore resta quello normale. */
   sessionKey?: string;
   /** The chat of the turn: while it works, the loader plays what its agent is doing. */

@@ -19,7 +19,9 @@ describe('the proxy session, read', () => {
     expect(proxyActivity('Edit: src/app.ts')).toEqual({ verb: 'edit', file: 'app.ts' });
     // The proxy cut the path at 60 characters: a cut name is not shown.
     expect(proxyActivity('Read /Users/demo/Projects/acme-web/src/very/long/pa...')).toEqual({ verb: 'read', file: null });
-    expect(proxyActivity('Bash cd ~/Projects/acme-web && rm -rf dist')).toEqual({ verb: 'bash', file: null });
+    // A command says what it does, with a bare name at most; a cut one says nothing.
+    expect(proxyActivity('Bash cd ~/Projects/acme-web && rm -rf dist')).toEqual({ verb: 'bash', file: null, said: 'Elimina dist' });
+    expect(proxyActivity('Bash cat /Users/demo/Projects/acme-web/src/very/long/pa...')).toEqual({ verb: 'bash', file: null });
     expect(proxyActivity('mcp__gateway__search {"q":1}')).toEqual({ verb: 'mcp', file: null });
     expect(proxyActivity('wait_for_process')).toBeNull();
     expect(proxyActivity(null)).toBeNull();

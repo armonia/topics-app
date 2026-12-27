@@ -1,4 +1,5 @@
 import { memo, useState } from 'react';
+import { commandRowName } from '../../../../shared/command-phrase';
 import { AlarmClock, ExternalLink, Server, Square, SquareTerminal } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { scriptsApi } from '../../lib/api';
@@ -95,13 +96,16 @@ function CommandRow({ row, open, ended, onToggle, onStop }: {
   // The server puts the page first when the command serves more than one port.
   const first = row.listen[0];
   const url = first && !ended ? listenUrl(first) : '';
-  const title = tr('livework.logTitle', { name: row.name });
+  // A command with no description of its own is named by its first line: say
+  // what it does instead. The whole command stays on the row's tooltip.
+  const name = commandRowName(row.name, row.command);
+  const title = tr('livework.logTitle', { name });
   const wakes = tr('chat.background.wakes');
   // The row leaves once the server sees the process end; until then its Stop stays pressed.
   const stop = async () => {
     setStopping(true);
     onStop();
-    try { await scriptsApi.stop(row.id); } catch { toast.error(tr('livework.stopFailed', { name: row.name })); setStopping(false); }
+    try { await scriptsApi.stop(row.id); } catch { toast.error(tr('livework.stopFailed', { name })); setStopping(false); }
   };
   const logId = `live-command-log-${row.id}`;
   // Inside the button, the sign's own label is hidden by the button's: it describes the button instead.
@@ -113,7 +117,7 @@ function CommandRow({ row, open, ended, onToggle, onStop }: {
           {first
             ? <Server size={11} aria-hidden="true" className={`${STATUS_INK.ok} flex-shrink-0`} />
             : <SquareTerminal size={11} aria-hidden="true" className="text-app-text-secondary flex-shrink-0" />}
-          <span className="max-w-[40%] flex-shrink-0 truncate text-app-text">{row.name}</span>
+          <span data-testid="live-command-name" className="max-w-[60%] flex-shrink-0 truncate text-app-text">{name}</span>
           {wakesId && (
             <span id={wakesId} data-testid="live-work-wakes" role="img" aria-label={wakes} title={wakes} className="flex flex-shrink-0 cursor-default text-app-text-tertiary">
               <AlarmClock size={10} aria-hidden="true" />
@@ -144,7 +148,7 @@ function CommandRow({ row, open, ended, onToggle, onStop }: {
             data-testid="live-work-stop"
             className={`${SIDE_BUTTON} disabled:opacity-50`}
             disabled={stopping}
-            title={tr('livework.stopTitle', { name: row.name })}
+            title={tr('livework.stopTitle', { name })}
             onClick={(e) => { e.stopPropagation(); void stop(); }}
           >
             <Square className="h-3 w-3" aria-hidden="true" />{tr('chat.service.stop')}

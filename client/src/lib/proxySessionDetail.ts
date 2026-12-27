@@ -16,6 +16,7 @@
  *
  * Pure reads: no fetch, no React. The view formats every word.
  */
+import { describeCommand } from '../../../shared/command-phrase';
 import { modelPrice } from '../../../shared/model-pricing';
 import { clip, looksEnglish } from './jobTitle';
 
@@ -39,6 +40,8 @@ export interface ProxyActivity {
   verb: string;
   /** The file's name, for the tools that touch one, when the proxy did not cut it. */
   file: string | null;
+  /** What the running command does, in words; absent when nothing can be said. */
+  said?: string;
 }
 
 /** A file name without the path, or null when it carries an id (a hash, a uuid) or was cut. */
@@ -58,7 +61,9 @@ export function proxyActivity(raw: unknown): ProxyActivity | null {
   if (name.startsWith('mcp__')) return { verb: 'mcp', file: null };
   const verb = TOOL_VERB[name];
   if (!verb) return null;
-  return { verb, file: FILE_TOOLS.has(verb) ? fileName(m[2]!.trim()) : null };
+  // Not of a command the proxy cut: a name cut in half would be shown as a whole one.
+  const said = verb === 'bash' && !/(\.\.\.|…)$/.test(s) ? describeCommand(m[2]!.trim()) : null;
+  return { verb, file: FILE_TOOLS.has(verb) ? fileName(m[2]!.trim()) : null, ...(said ? { said } : {}) };
 }
 
 /** The proxy's timestamp in front of a summary line («[2026-11-05 11:02]»). */

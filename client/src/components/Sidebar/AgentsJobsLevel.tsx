@@ -161,7 +161,7 @@ function metaOf(tr: Tr, row: JobRow, locale: string, now: number, quotaOf: (usd:
     if (row.model) parts.push(row.model);
     if (row.project) parts.push(row.project);
     if (row.idleSince) parts.push(tr('agentsJobs.meta.idle', { t: elapsed(tr, now - row.idleSince) }));
-    else if (row.activity) parts.push(row.activity.file ? tr(`agentsJobs.act.${row.activity.verb}.file`, { file: row.activity.file }) : tr(`agentsJobs.act.${row.activity.verb}`));
+    else if (row.activity) parts.push(row.activity.said ?? (row.activity.file ? tr(`agentsJobs.act.${row.activity.verb}.file`, { file: row.activity.file }) : tr(`agentsJobs.act.${row.activity.verb}`)));
     if (row.requests) parts.push(row.requests === 1 ? tr('agentsJobs.meta.requestsOne') : tr('agentsJobs.meta.requests', { n: row.requests }));
     parts.push(...spend(tr, row, locale, quotaOf));
     if (row.tone === 'ok' && row.durationMs) parts.push(elapsed(tr, row.durationMs));

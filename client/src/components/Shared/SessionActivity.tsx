@@ -149,7 +149,7 @@ function SessionActivityText({ subjectId, onFill, className = '', timeElsewhere 
   let lead: string;
   let trail = '';
   if (activity.working) {
-    const verb = activity.tool ? toolVerb(activity.tool) : 'Sta lavorando';
+    const verb = activity.toolSaid ?? (activity.tool ? toolVerb(activity.tool) : 'Sta lavorando');
     lead = elapsed ? `${verb} da ` : verb;
   } else if (activity.tier === 'input') {
     // `other` is the kind of a question (AskUserQuestion, the Topics question

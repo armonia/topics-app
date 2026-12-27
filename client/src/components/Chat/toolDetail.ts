@@ -16,6 +16,7 @@ import { parseToolCallDetail } from '../../../../shared/tool-call-detail';
 import { deriveToolDetail, goalStepsAsTodo, isGoalStepsTool, isSetGoalTool, pageHost } from '../../../../shared/tool-detail';
 import { phraseFor } from '../../state/toolPhraseFallback';
 import { taskTitleIn } from '../../../../shared/task-tool';
+import { describeCommand } from '../../../../shared/command-phrase';
 
 export function resolveToolDetail(tc: ToolCall): ToolCallDetail {
   // A failed call opened nothing. The SDK path keeps the detail it built at
@@ -137,7 +138,15 @@ export function subAgentBodyDescription(
  * for something else (a Bash description in place of its command, a sub-agent
  * description cut to one line).
  */
-export function buildToolDisplayLabel(detail: ToolCallDetail, rawName?: string): { name: string; summary?: string; tooltip?: string; secondary?: string } {
+export interface ToolDisplayLabel {
+  name: string;
+  summary?: string;
+  tooltip?: string;
+  /** What a command does, in words (`shared/command-phrase.ts`): the row says this first. */
+  said?: string;
+}
+
+export function buildToolDisplayLabel(detail: ToolCallDetail, rawName?: string): ToolDisplayLabel {
   const label = labelOf(detail, rawName);
   // A process that keeps running and wakes the chat when it ends has one name,
   // whichever tool started it (`Bash` in the background, `run_command`, `run_script`).
@@ -147,13 +156,12 @@ export function buildToolDisplayLabel(detail: ToolCallDetail, rawName?: string):
 export const SUB_AGENT_LABEL = 'Sub-agent';
 export const BACKGROUND_LABEL = 'Background';
 
-function labelOf(detail: ToolCallDetail, rawName?: string): { name: string; summary?: string; tooltip?: string; secondary?: string } {
+function labelOf(detail: ToolCallDetail, rawName?: string): ToolDisplayLabel {
   switch (detail.type) {
     case 'shell': {
       const name = 'Shell';
-      // The command leads (CHAT-USAB-02); the model's own "Run unit tests" is
-      // the secondary text beside it.
-      return { name, summary: stripLeadingCd(detail.command), secondary: detail.description || undefined };
+      // What it does leads (CHAT-USAB-02); the command follows it.
+      return { name, summary: stripLeadingCd(detail.command), said: describeCommand(detail.command, detail.description) ?? undefined };
     }
     case 'read':
       return { name: 'Read', summary: stripCwd(detail.filePath) };
@@ -197,6 +205,18 @@ function labelOf(detail: ToolCallDetail, rawName?: string): { name: string; summ
       // The goal is a sentence: it reads whole, not as "content: ...".
       if (isSetGoalTool(detail.tool) && typeof detail.args?.content === 'string') {
         return { name: 'Goal', summary: detail.args.content };
+      }
+      // The bridge's own command tools carry what they run: the row says it.
+      {
+        const tool = detail.tool.split('__').pop();
+        const { command, description, scriptName } = (detail.args ?? {}) as { command?: unknown; description?: unknown; scriptName?: unknown };
+        if (tool === 'run_command' && typeof command === 'string') {
+          return { name: 'Shell', summary: stripLeadingCd(command), said: describeCommand(command, description) ?? undefined };
+        }
+        if (tool === 'run_script' && typeof scriptName === 'string') {
+          const said = describeCommand(`bun run ${scriptName}`, description) ?? undefined;
+          return { name: 'Shell', summary: scriptName, said };
+        }
       }
       // "topics · task_get" told a reader nothing; the sentence does
       // (`shared/tool-phrase.ts`), and the full name stays on hover.

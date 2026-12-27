@@ -150,10 +150,8 @@ test.describe.serial("Tool-call UI rewrite (Slice 7)", () => {
     const readRow = assistant.locator('[data-testid="tool-call-row-tc-read-1"]');
     await expect(bashRow).toBeVisible();
     await expect(readRow).toBeVisible();
-    // A Bash tool call renders under its canonical display label "Shell"
-    // (buildToolDisplayLabel → { name: 'Shell' } for a shell detail, toolDetail.ts:195),
-    // not the raw tool name "Bash".
-    await expect(bashRow).toContainText("Comando");
+    // A Bash row is named by what its command does, not by the tool "Bash".
+    await expect(bashRow.getByTestId("tool-call-name")).toHaveText("Elenca i file");
     await expect(readRow).toContainText("Lettura");
 
     // Lo stato è una proprietà della RIGA: da quando l'esito buono non ha più
@@ -319,7 +317,7 @@ test.describe.serial("Tool-call UI rewrite (Slice 7)", () => {
     }
   });
 
-  test("a stored Bash row shows its command first, the description beside it, the whole command in the open card", async ({ page, request }) => {
+  test("a stored Bash row says what the command does, the command after it, the whole command in the open card", async ({ page, request }) => {
     // A row written before the shell detail carried `description`: the typed
     // detail has only the command, the description sits in `args`, and the
     // history empties `args` for a typed detail. The label has to survive that.
@@ -354,14 +352,57 @@ test.describe.serial("Tool-call UI rewrite (Slice 7)", () => {
       const row = page.locator('[data-testid="tool-call-row-tc-bash-label"]');
       await row.waitFor({ state: "visible", timeout: RENDER });
 
-      // CLOSED (CHAT-USAB-02): the command, without its leading cd, is the
-      // main text and the description sits beside it as secondary text.
+      // CLOSED (CHAT-USAB-02): the row is named by what the command does, and
+      // the command, without its leading cd, follows.
+      await expect(row.getByTestId("tool-call-name")).toHaveText("Print the label marker");
       await expect(row).toContainText("(echo labelled-by-description)");
-      await expect(row.getByTestId("shell-description")).toHaveText("Print the label marker");
 
       // OPEN: the whole command is in the card.
       await row.locator("button").first().click();
       await expect(row).toContainText(`$ ${command}`);
+    } finally {
+      await deleteTopic(request, fresh.id);
+    }
+  });
+
+  test("a command row says what the command does, from its script or verb when nothing names it", async ({ page, request }) => {
+    const fresh = await createTopic(request, "Tool Command Phrase " + Date.now());
+    const sk = `topic:${fresh.id.slice(0, 8)}`;
+    const shell = (id: string, command: string, background = false) => ({
+      id, name: "Bash", args: { command }, detail: { type: "shell" as const, command, ...(background ? { background: true } : {}) },
+      status: "success" as const, result: "ok",
+    });
+    try {
+      const u = await seedMessage(request, {
+        sessionKey: sk, role: "user", content: "Hi",
+        timestamp: new Date(Date.now() - 3000).toISOString(),
+      });
+      await seedMessage(request, {
+        sessionKey: sk, role: "assistant", parentId: u.id, content: "Done.",
+        timestamp: new Date(Date.now() - 2000).toISOString(),
+        toolCalls: [
+          shell("tc-git", "cd /tmp && git status"),
+          shell("tc-script", "bun run test:e2e"),
+          shell("tc-bg", "bun run dev", true),
+          shell("tc-unknown", "frobnicate --all"),
+        ],
+      });
+
+      await goToApp(page);
+      await page.keyboard.press("Escape");
+      await openTopic(page, new RegExp(fresh.name));
+
+      // The finished run of actions is folded: open it to reach its rows.
+      const rowOf = (id: string) => page.locator(`[data-testid="tool-call-row-${id}"]`);
+      await page.locator('[data-testid="tool-group-summary"]').click({ position: { x: 12, y: 8 }, timeout: RENDER });
+
+      await expect(rowOf("tc-git").getByTestId("tool-call-name")).toHaveText("Controlla lo stato di git", { timeout: RENDER });
+      await expect(rowOf("tc-git")).toContainText("(git status)");
+      await expect(rowOf("tc-script").getByTestId("tool-call-name")).toHaveText("Lancia lo script test:e2e");
+      // Background work keeps its name and says what it does right after.
+      await expect(rowOf("tc-bg").getByTestId("tool-call-said")).toHaveText("Lancia lo script dev");
+      // Nothing to say: the generic name and the command, as before.
+      await expect(rowOf("tc-unknown").getByTestId("tool-call-name")).toHaveText("Comando");
     } finally {
       await deleteTopic(request, fresh.id);
     }
