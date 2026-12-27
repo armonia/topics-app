@@ -8,6 +8,7 @@ import { useLocale, useT } from '../../hooks/useT';
 import { automationList, needsLook, type AutomationItem } from '../../lib/automationList';
 import { scheduleParts, type CronJob } from '../../lib/automations';
 import { channelRows, type ChannelProject } from '../../lib/channelRows';
+import type { ReadSource } from '../../lib/readState';
 import { apiFetch } from '../../lib/shell/net';
 import { useAgentGroups, useChannelPlaces, useChannelTitles } from '../../state/agentGroups';
 import { useAgentRegistry } from '../../state/agentRegistry';
@@ -47,8 +48,8 @@ export function useAgentsPage(onScreen = true) {
   const registry = useAgentRegistry();
   const groups = useAgentGroups();
   const projects = useBoardProjects();
-  const check = useTopicsCheck();
-  const activity = useAgentActivity();
+  const { check, source: checkSource } = useTopicsCheck();
+  const { activity, source: activitySource } = useAgentActivity();
   const titles = useChannelTitles();
   const places = useChannelPlaces();
   const channelProjects = useChannelProjects();
@@ -63,7 +64,15 @@ export function useAgentsPage(onScreen = true) {
   const channels = useMemo(() => channelRows({ agents: reg?.agents ?? [], titles, places, projects: channelProjects.projects, turns: activity.turns }), [reg, titles, places, channelProjects.projects, activity.turns]);
   // The service writes its state for a chat, with a sign in front: here the words alone.
   const channelsDown = reg?.health && !reg.health.ok ? reg.health.text.replace(/^[^\p{L}\p{N}]+/u, '') : null;
-  return { now, clock, hubPresent, hub, jobs, registry, reg, groups, check, activity, channels, channelsDown, channelProjects, items, toLook: items.filter(needsLook) };
+  // What each list may claim: without a hub in the installation there is nothing of its to wait for.
+  const sources: Record<'hub' | 'jobs' | 'registry' | 'check' | 'activity', ReadSource> = {
+    hub: { state: !hubPresent ? 'ok' : hub.hubDown ? 'failed' : hub.model === null ? 'reading' : 'ok', reread: hub.retry },
+    jobs: { state: jobs.failing ? 'failed' : jobs.jobs === null ? 'reading' : 'ok', reread: jobs.reload },
+    registry: { state: registry.state, reread: registry.load },
+    check: checkSource,
+    activity: activitySource,
+  };
+  return { sources, now, clock, hubPresent, hub, jobs, registry, reg, groups, check, activity, channels, channelsDown, channelProjects, items, toLook: items.filter(needsLook) };
 }
 
 export type AgentsPageData = ReturnType<typeof useAgentsPage>;

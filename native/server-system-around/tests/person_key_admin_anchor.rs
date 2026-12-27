@@ -184,3 +184,23 @@ fn a_polkit_whose_prompt_hides_the_command_is_told_apart() {
     let by_hand = linux_manual_install("/etc/topics/person-key-1000.pub", &key(9));
     assert!(by_hand.starts_with(CANNOT_SHOW) && by_hand.contains(&key_fingerprint(&key(9))), "{by_hand}");
 }
+
+/// `person-protection`, next to the anchor of macOS: only a closed file of the
+/// trusted owner turns the key off.
+#[test]
+fn the_owner_of_the_machine_turns_the_protection_off_from_a_closed_file() {
+    let dir = temp("protection");
+    let mut keys = PersonKeys::new(temp("protection-home"), Some(dir.join("person-key.pub")), None);
+    keys.trusted_owner = fs::metadata(&dir).unwrap().uid();
+    let file = dir.join("person-protection");
+    assert!(!keys.protection_off(), "no file, no choice");
+    closed_file(&file, "on\n");
+    assert!(!keys.protection_off());
+    closed_file(&file, "off\n");
+    assert!(keys.protection_off());
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o666)).unwrap();
+    assert!(!keys.protection_off(), "anyone could have written it");
+    closed_file(&file, "off\n");
+    keys.trusted_owner += 1;
+    assert!(!keys.protection_off(), "the file of another user");
+}

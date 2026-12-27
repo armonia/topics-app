@@ -202,6 +202,10 @@ impl PersonPort for Person {
         self.keys().root_folder().is_some()
     }
 
+    fn person_protection_off(&self) -> bool {
+        self.keys().protection_off()
+    }
+
     async fn current_person_key(&self, _home: &str) -> Option<String> {
         self.keys().read()
     }
