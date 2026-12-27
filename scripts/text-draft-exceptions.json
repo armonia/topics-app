@@ -192,7 +192,9 @@
   },
   "client/src/components/Board/GoalPanel.tsx": {
     "value": "short name of a goal or of a group, not a sentence",
-    "title": "short name of a goal or of a group, not a sentence",
-    "group": "short name of a goal or of a group, not a sentence"
+    "title": "short name of a goal or of a group, not a sentence"
+  },
+  "client/src/components/Shared/SuggestField.tsx": {
+    "value": "a short name picked from names in use, not a sentence"
   }
 }
