@@ -5,6 +5,7 @@ use std::cell::Cell;
 use std::sync::Arc;
 
 use axum::Router;
+use tokio::runtime::Handle;
 use topics_server_core::rusqlite::{self, Connection};
 use topics_server_core::{Ctx, Db};
 use topics_server_landing::records::DeliveryGenerations;
@@ -49,6 +50,8 @@ pub struct Board {
     side: Db,
     /// How many times each card was delivered, for the claim note that waits on git.
     claims: Arc<DeliveryGenerations>,
+    /// The runtime of the start: collectors and clocks call from bare threads.
+    runtime: Option<Handle>,
 }
 
 impl Board {
@@ -59,7 +62,7 @@ impl Board {
             .read_blocking(|c| c.query_row("SELECT file FROM pragma_database_list WHERE name = 'main'", [], |r| r.get::<_, String>(0)))
             .ok()
             .filter(|p| !p.is_empty());
-        Self { app, side: Db::new(path.map(Into::into), Vec::new()), claims: Arc::default() }
+        Self { app, side: Db::new(path.map(Into::into), Vec::new()), claims: Arc::default(), runtime: Handle::try_current().ok() }
     }
 
     /// One read. Blocks: call it off the async threads.
@@ -71,15 +74,20 @@ impl Board {
             .unwrap_or_else(|e| Err(TaskError::new("database", e.to_string())))
     }
 
-    /// One write, on the one writer. Blocks: call it off the async threads, on a
-    /// thread of the tokio runtime (`spawn_blocking`).
+    /// The runtime of this thread, else the one of the start.
+    pub(crate) fn runtime(&self) -> Option<Handle> {
+        Handle::try_current().ok().or_else(|| self.runtime.clone())
+    }
+
+    /// One write, on the one writer. Blocks: call it off the async threads.
     pub fn write<T: Send + 'static>(
         self: &Arc<Self>,
         f: impl FnOnce(&TaskService) -> topics_server_tasks::Result<T> + Send + 'static,
     ) -> Result<T, TaskError> {
         let board = self.clone();
         let db = self.app.ctx.db.clone();
-        tokio::runtime::Handle::current()
+        let runtime = self.runtime().ok_or_else(|| TaskError::new("database", "no tokio runtime to write on"))?;
+        runtime
             .block_on(db.write(move |c| {
                 let _held = Writing::mark();
                 Ok(f(&TaskService::new(c, &*board)))
@@ -96,7 +104,7 @@ impl Board {
     /// thread of its own, so it lands after whatever write is running now.
     pub(crate) fn later(&self, what: &'static str, f: impl FnOnce(&Connection) + Send + 'static) {
         let db = self.app.ctx.db.clone();
-        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+        let Some(runtime) = self.runtime() else {
             eprintln!("[tasks] {what}: no runtime to write on");
             return;
         };

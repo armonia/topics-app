@@ -388,7 +388,7 @@ impl RunPorts for Board {
 
     fn destroy_browser_context(&self, context_id: &str) {
         let engine = self.find::<ChromiumEngine>();
-        let (Some(engine), Ok(runtime)) = (engine, tokio::runtime::Handle::try_current()) else {
+        let (Some(engine), Some(runtime)) = (engine, self.runtime()) else {
             not_wired(&format!("server-browser::BrowserEngine::destroy_context ({context_id})"));
             return;
         };
