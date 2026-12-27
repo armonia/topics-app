@@ -120,28 +120,6 @@ pub fn classify_command(command: &str) -> HeatKind {
     }
 }
 
-/// Below this share of a core an app is not what heats the computer.
-const APP_MIN_CPU_PCT: f64 = 50.0;
-static APP: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"/([^/]+)\.app/").ok());
-
-/// The app that weighs most, by the name a person knows it by, with every
-/// process of it counted together: a browser is thirty processes and none of
-/// them stands out alone. `None` when none does.
-pub fn heaviest_app(rows: &[HeatRow]) -> Option<String> {
-    let app = APP.as_ref()?;
-    let mut by_app: Vec<(&str, f64)> = Vec::new();
-    for row in rows {
-        let Some(name) = app.captures(&row.command).and_then(|found| found.get(1)).map(|m| m.as_str()) else { continue };
-        match by_app.iter_mut().find(|(known, _)| *known == name) {
-            Some((_, cpu)) => *cpu += row.cpu_pct,
-            None => by_app.push((name, row.cpu_pct)),
-        }
-    }
-    let (name, _) = by_app.into_iter().filter(|(_, cpu)| *cpu >= APP_MIN_CPU_PCT).max_by(|a, b| a.1.total_cmp(&b.1))?;
-    // «Google Chrome» is Chrome to everybody.
-    Some(["Google ", "Microsoft ", "Adobe "].iter().find_map(|maker| name.strip_prefix(maker)).unwrap_or(name).to_string())
-}
-
 /// `None` when there is no word for it.
 pub fn cause_kind_of(p: &HeatProcess) -> Option<CauseKind> {
     match p.kind {
@@ -150,6 +128,30 @@ pub fn cause_kind_of(p: &HeatProcess) -> Option<CauseKind> {
         HeatKind::Compile => Some(CauseKind::Compile),
         HeatKind::Other => None,
     }
+}
+
+/// Below this share of a core an app is not what heats the computer.
+const APP_MIN_CPU_PCT: f64 = 50.0;
+
+static APP_BUNDLE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"/([^/]+)\.app/").ok());
+
+/// The app that weighs most, by the name a person knows it by, with every process
+/// of it counted together: a browser is thirty processes and none of them stands
+/// out alone. `None` when none does.
+pub fn heaviest_app(rows: &[HeatRow]) -> Option<String> {
+    let mut by_app: Vec<(&str, f64)> = Vec::new();
+    for row in rows {
+        let Some(app) = APP_BUNDLE.as_ref().and_then(|re| re.captures(&row.command)).and_then(|c| c.get(1)) else { continue };
+        match by_app.iter_mut().find(|(name, _)| *name == app.as_str()) {
+            Some((_, cpu)) => *cpu += row.cpu_pct,
+            None => by_app.push((app.as_str(), row.cpu_pct)),
+        }
+    }
+    // The first of the heaviest.
+    let (name, cpu) = by_app.into_iter().reduce(|best, app| if app.1 > best.1 { app } else { best })?;
+    // «Google Chrome» is Chrome to everybody.
+    let known = ["Google ", "Microsoft ", "Adobe "].iter().find_map(|maker| name.strip_prefix(maker)).unwrap_or(name);
+    (cpu >= APP_MIN_CPU_PCT).then(|| known.to_string())
 }
 
 /// The agent-owned processes of a table. A process below a test run is a test

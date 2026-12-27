@@ -247,13 +247,13 @@ impl HeatHost for Host {
         set.ok().flatten().is_none_or(|on| on == 1)
     }
 
+    /// Over the whole table: what is not ours is named too.
     fn heaviest_app(&self) -> Option<String> {
         heaviest_app(&lock(&self.table).0)
     }
 
     fn turns_waiting(&self) -> usize {
-        let ceiling = self.app.upgrade().and_then(|app| crate::wire::turn_ceiling::door(&app)).and_then(|d| d.ceiling().cloned());
-        ceiling.map_or(0, |c| c.queued().len())
+        self.app.upgrade().map_or(0, |app| queued_turns(&app).len())
     }
 
     /// Commands of the agents, plus what a hobby project left detached.
@@ -337,6 +337,11 @@ fn frame(snapshot: &HeatSnapshot) -> Value {
     Value::Object(frame)
 }
 
+/// The turns in line for the computer, none without a ceiling.
+fn queued_turns(app: &App) -> Vec<String> {
+    crate::wire::turn_ceiling::door(app).and_then(|d| d.ceiling().cloned()).map(|c| c.queued()).unwrap_or_default()
+}
+
 // ---- what the neighbours ask ----
 
 /// `None` when the ladder is off: nothing is slowed.
@@ -377,7 +382,8 @@ fn load_wait_words(heat: Option<HeatSnapshot>, queued: bool, session_key: &str) 
 async fn read(app: Arc<App>, ctx: Ctx) -> Response {
     let owner = ctx.db.read(|db| Ok(resolve_owner_names(&get_app_settings(db)).into_iter().next())).await.ok().flatten();
     let snapshot = service(&app).map_or_else(|| HeatSnapshot::calm(machine_noun()), |heat| heat.snapshot());
-    let waiting = crate::wire::turn_ceiling::door(&app).and_then(|d| d.ceiling().cloned()).map(|c| c.queued()).unwrap_or_default();
+    // The list of the queued turns takes the place of the snapshot's count.
+    let waiting = queued_turns(&app);
     let mut body = snapshot.to_json();
     body["waiting"] = waiting.into();
     // The line of the top-bar menu, which has no catalogue of its own.
@@ -421,13 +427,15 @@ async fn resume(app: Arc<App>, ctx: Ctx, headers: HeaderMap, body: Bytes) -> Res
         return refusal;
     }
     let ceiling = crate::wire::turn_ceiling::door(&app).and_then(|d| d.ceiling().cloned());
-    // Everything that is held, from the notice in the column.
-    if serde_json::from_slice::<Value>(&body).is_ok_and(|b| b["all"] == true) {
-        for waiting in ceiling.iter().flat_map(|c| c.queued()) {
-            ceiling.iter().for_each(|c| c.release(&waiting));
+    // `{ all: true }`: everything that is held.
+    if serde_json::from_slice::<Value>(&body).is_ok_and(|v| v["all"] == true) {
+        if let Some(ceiling) = ceiling {
+            for session in ceiling.queued() {
+                ceiling.release(&session);
+            }
         }
         asked(&app, |heat| {
-            heat.resume_everything();
+            heat.resume_all();
             true
         })
         .await;
