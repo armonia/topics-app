@@ -90,3 +90,23 @@ describe('tabDensity', () => {
     expect(tabDensity(0, gapPx, tabHeightPx, [])).toEqual({ mode: 'full', widths: [] });
   });
 });
+
+/** @covers LAYOUT-TABS-01 */
+describe('tabDensity, squeezing tabs that are as wide as their names', () => {
+  const tabs = (active: number, weights: number[] = []): TabDensityTab[] =>
+    [200, 200, 200].map((naturalPx, index) => ({ naturalPx, active: index === active, weight: weights[index] }));
+
+  it('takes most from the least recently used', () => {
+    expect(tabDensity(450, 0, 28, tabs(0, [1, 2, 3]), true)).toEqual({ mode: 'compact', widths: [175, 150, 125] });
+  });
+
+  it('gives the same widths whichever tab is in front', () => {
+    // 330px: under the active tab's own floor of 120, the case a change of tab used to move.
+    const widths = [0, 1, 2].map((active) => tabDensity(330, 0, 28, tabs(active), true).widths);
+    expect(widths).toEqual([[110, 110, 110], [110, 110, 110], [110, 110, 110]]);
+  });
+
+  it('keeps 120px for the active tab when the strip cannot give every tab 96', () => {
+    expect(tabDensity(280, 0, 28, tabs(1), true).widths).toEqual([80, 120, 80]);
+  });
+});
