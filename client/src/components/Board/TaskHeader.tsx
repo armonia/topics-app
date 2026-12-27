@@ -185,7 +185,7 @@ export function IdentityCard({ blockedChip, blockerAnchorRef, blockerCandidates,
             entry in the header menu, which anchors to whichever opened it. */}
         {task && (
           <>
-            {onOpenTask && <CardChain task={task} onOpen={onOpenTask} />}
+            {onOpenTask && <CardChain task={task} onOpen={onOpenTask} editable />}
             {blockedChip && (
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                 <button

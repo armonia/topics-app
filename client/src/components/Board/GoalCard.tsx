@@ -4,10 +4,11 @@
  * It opens in the right panel (`GoalPanel`).
  */
 import { useEffect, useRef } from 'react';
+import { Hourglass } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
 import { Button, RowButton } from '../../ui/primitives/Button';
 import { goalCounts, goalState, type Goal, type GoalForecast } from './goals';
-import { GoalBrake, GoalDateLine, GoalProgress } from './goalBits';
+import { GoalBrake, GoalDateLine, GoalProgress, GoalTargetLine } from './goalBits';
 
 export function GoalCard({ goal, forecast, showProject, open, onOpen }: {
   goal: Goal; forecast: GoalForecast | null | undefined; showProject: boolean; open: boolean;
@@ -17,8 +18,9 @@ export function GoalCard({ goal, forecast, showProject, open, onOpen }: {
   const locale = useLocale();
   const state = goalState(goal, forecast);
   const waiting = goal.waiting.length;
+  const technical = goal.technical.length;
   // Nothing to follow (no card yet, or all done): one line. The columns show such a goal only while it is open.
-  const quiet = (state.kind === 'finished' || state.kind === 'empty') && waiting === 0;
+  const quiet = (state.kind === 'finished' || state.kind === 'empty') && waiting === 0 && technical === 0;
   // The panel takes width from the columns: the card it belongs to stays in view.
   const ref = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -40,12 +42,18 @@ export function GoalCard({ goal, forecast, showProject, open, onOpen }: {
       ) : <>
       <GoalProgress counts={goalCounts(forecast)} />
       <span className="mt-2 block text-body-lg leading-5"><GoalDateLine state={state} locale={locale} /></span>
+      {goal.targetDate && <GoalTargetLine date={goal.targetDate} locale={locale} />}
       {forecast?.brake && state.kind !== 'finished' && (
         <GoalBrake label={forecast.brake.label} className="mt-0.5 block break-words text-compact text-app-text" />
       )}
       {waiting > 0 && (
         <span data-testid="goal-waiting" className="mt-2 inline-flex rounded-xs bg-amber-500/15 px-1.5 py-0.5 text-compact font-medium text-amber-800 dark:text-amber-300">
           {tr(waiting === 1 ? 'board.goal.waitingOne' : 'board.goal.waitingMany', { count: waiting })}
+        </span>
+      )}
+      {technical > 0 && (
+        <span data-testid="goal-technical" className={`mt-2 inline-flex items-center gap-1 rounded-xs bg-black/5 px-1.5 py-0.5 text-compact text-app-text-secondary dark:bg-white/10 ${waiting > 0 ? 'ml-1' : ''}`}>
+          <Hourglass className="h-3 w-3 shrink-0" aria-hidden="true" />{tr('board.goal.technical', { count: technical })}
         </span>
       )}
       </>}

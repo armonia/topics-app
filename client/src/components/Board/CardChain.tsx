@@ -3,17 +3,23 @@ import { useLocale, useT } from '../../hooks/useT';
 import type { BoardTask, ChainCard } from '../../lib/board';
 import { cardWaitLine } from '../../lib/card-chain';
 import type { OpenTask } from './constants';
+import { ChainEditor } from './ChainEditor';
 
 /**
  * The chain of one card: what comes before it, what comes after, and the link
  * that holds it. Silent for a card with no chain and nothing to wait for, and
  * for an answer from a server that sends none of it.
  */
-export function CardChain({ task, onOpen }: { task: BoardTask; onOpen: OpenTask }) {
+export function CardChain({ task, onOpen, editable = false }: {
+  task: BoardTask; onOpen: OpenTask;
+  /** The open card offers the edit even with no chain yet; a board card only beside one. */
+  editable?: boolean;
+}) {
   const tr = useT();
   const locale = useLocale();
   const { blockers = [], blocking = [], waitsOn } = task;
-  if (!waitsOn && !blockers.length && !blocking.length) return null;
+  const linked = blockers.length > 0 || blocking.length > 0;
+  if (!editable && !waitsOn && !linked) return null;
   // Cards it waits for are already the «before» row: no sentence repeats them.
   const line = waitsOn && waitsOn.kind !== 'cards' ? cardWaitLine(waitsOn, tr, locale) : null;
   const holding = waitsOn?.holding;
@@ -37,6 +43,7 @@ export function CardChain({ task, onOpen }: { task: BoardTask; onOpen: OpenTask 
           <span className="min-w-0 break-words">{tr('board.chain.holding', { what: holding.text, why: cardWaitLine(holding, tr, locale) })}</span>
         </button>
       )}
+      {(editable || linked) && <div><ChainEditor task={task} /></div>}
     </div>
   );
 }
