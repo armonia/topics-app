@@ -125,6 +125,8 @@ jobs:
           path: visual-diff/**/*.png
           retention-days: 7
       # What the label authorizes on main: the refresh reads it back by head sha.
+      # Kept 3 days, the repo cap (ci-artifact-retention): a PR that lands later has
+      # nothing to read, the label covers no screen and only a manual run does.
       - name: Record the screens the label covers
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
