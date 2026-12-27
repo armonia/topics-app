@@ -70,6 +70,7 @@ fn fields() -> Vec<(&'static str, Rule)> {
         ("keepAwakeEnabled", Flag),
         ("heatControlEnabled", Flag),
         ("relayedTurnOpenings", Normalized(|raw, _| relayed_turn_openings(raw))),
+        ("decisionMarkers", Normalized(|raw, _| decision_markers(raw))),
         ("preJobAwakeMinutes", Dial(|n| topics_server_metering::schedule::power::normalize_pre_job_awake_minutes(Some(n)))),
         ("scheduleWakeEnabled", Flag),
         ("calendarEnabled", Flag),
@@ -372,6 +373,12 @@ fn relayed_turn_openings(raw: &str) -> Option<String> {
         .map(|l| String::from_utf16_lossy(&trim(l).encode_utf16().take(100).collect::<Vec<_>>()))
         .filter(|l| !l.is_empty())
         .collect();
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
+/// The decision markers joined back: one a line, blanks dropped.
+fn decision_markers(raw: &str) -> Option<String> {
+    let lines: Vec<&str> = raw.split('\n').map(trim).filter(|l| !l.is_empty()).collect();
     (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
