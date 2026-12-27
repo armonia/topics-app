@@ -268,6 +268,9 @@ impl RunnerPorts for ScriptedHost {
     fn is_in_flight(&self, task_id: &str) -> bool {
         self.busy.load(std::sync::atomic::Ordering::SeqCst) || self.in_flight.iter().any(|t| t == task_id)
     }
+    fn turn_running(&self, session_key: &str) -> bool {
+        self.active_chats.iter().any(|k| k == session_key)
+    }
     fn land_pending(&self, _: &str) -> bool {
         let mut ahead = self.lands_ahead.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let pending = *ahead > 0;

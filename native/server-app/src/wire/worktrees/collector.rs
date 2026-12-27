@@ -11,6 +11,7 @@ use topics_server_dispatcher::engine::Handle;
 use topics_server_core::rusqlite::{self, OptionalExtension};
 use topics_server_db::{notification_log::update_notification_by_dedupe_key, SystemEnv};
 use topics_server_landing::api::LandingPhase;
+use topics_server_prompt::service::PromptService;
 use topics_server_tasks::{AddCommentArgs, TaskService};
 use topics_server_worktrees::api::{
     self as wt, GcSettings, NewRow, NewWorktree, OwnedRoots, WorktreeManager, WorktreePatch,
@@ -225,6 +226,9 @@ impl RunnerPorts for Collector {
             Some(dispatcher) => dispatcher.call(|_| ()).is_none() || dispatcher.is_in_flight(task_id),
             None => true,
         }
+    }
+    fn turn_running(&self, session_key: &str) -> bool {
+        self.0.find::<PromptService>().is_none_or(|prompt| prompt.streams().is_streaming(session_key).is_some())
     }
     fn land_pending(&self, task_id: &str) -> bool {
         let ticket = self.landing().ok().and_then(|desk| desk.status(task_id));

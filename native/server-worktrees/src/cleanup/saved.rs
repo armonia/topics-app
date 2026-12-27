@@ -395,15 +395,19 @@ pub fn nested_checkout(f: &CleanupFolder) -> Option<String> {
 }
 
 /// The same rule for a folder that is no checkout (a card's evidence): no repository
-/// to ask, so the folder is walked for the `.git` file a registered copy carries.
+/// to ask, so the folder is walked for whatever is a repository. A registered copy, a
+/// clone, a bare one or a copy git has lost: their commits may be nowhere else.
 /// `Err` when a folder cannot be read.
 pub fn nested_checkout_under(dir: &Path) -> std::io::Result<Option<String>> {
+    if dir.join("HEAD").is_file() && dir.join("objects").is_dir() && dir.join("refs").is_dir() {
+        return Ok(Some(format!("contiene un repository git: {}", dir.display())));
+    }
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         if entry.file_name() == ".git" {
-            if worktree_admin_dir(dir).is_some_and(|admin| admin.exists()) {
-                return Ok(Some(format!("contiene un'altra copia registrata in git: {}", dir.display())));
-            }
+            let registered = worktree_admin_dir(dir).is_some_and(|admin| admin.exists());
+            let what = if registered { "un'altra copia registrata in git" } else { "un repository git" };
+            return Ok(Some(format!("contiene {what}: {}", dir.display())));
         } else if entry.file_type()?.is_dir() {
             if let Some(inner) = nested_checkout_under(&entry.path())? {
                 return Ok(Some(inner));

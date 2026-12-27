@@ -204,7 +204,7 @@ fn the_head_a_forge_keeps_for_a_pull_request_counts_as_published() {
 #[test]
 fn a_doubt_keeps_both_folders_and_the_card_says_why() {
     type Prepare = fn(&Bench) -> Value;
-    let cases: [(&str, Prepare); 8] = [
+    let cases: [(&str, Prepare); 12] = [
         ("le cartelle di Topics non si leggono", |_| json!({ "roots": null })), // allow-italian: text of the card
         ("file non salvati", |b| {
             write(&b.wt.join("new.txt"), "x");
@@ -222,6 +222,26 @@ fn a_doubt_keeps_both_folders_and_the_card_says_why() {
             git(&b.repo, &["merge", "-q", "--no-ff", "--no-edit", "work"]);
             json!({})
         }),
+        // A commit no branch names.
+        ("commit non pubblicati", |b| {
+            git(&b.wt, &["checkout", "-q", "--detach"]);
+            commit(&b.wt, "loose");
+            json!({})
+        }),
+        // Ignored by git, and only here.
+        ("file ignorato suo", |b| {
+            write(&b.repo.join(".git/info/exclude"), "out/\n");
+            write(&b.wt.join("out/interview.mp4"), "video");
+            json!({})
+        }),
+        // A clone in an ignored folder: git's list does not name it.
+        ("file ignorato suo", |b| {
+            write(&b.repo.join(".git/info/exclude"), "tmp/\n");
+            git(&b.base, &["clone", "-q", &text(&b.base.join("origin.git")), &text(&b.wt.join("tmp/clone"))]);
+            json!({})
+        }),
+        // A person still talks to the agent of the closed card: no process, no file yet.
+        ("un turno nella chat della card è ancora in corso", |_| json!({ "activeChats": ["k"] })),
         ("un terminale o un agente lavora nella cartella", |b| json!({ "liveCwds": [text(&b.wt)] })),
         ("nessun Cestino su questo sistema", |_| json!({ "trash": null })),
     ];
@@ -286,6 +306,70 @@ fn the_evidence_folder_passes_the_same_checks() {
     write(&copy.join("unsaved.ts"), "only here");
     assert!(b.close(b.host(json!({}))).contains("copia registrata"));
     assert_eq!(fs::read_to_string(copy.join("unsaved.ts")).expect("still there"), "only here");
+    b.intact();
+}
+
+/// Commits made in a repository of its own inside the evidence folder are nowhere else.
+#[test]
+fn an_evidence_folder_with_a_repository_in_it_stays() {
+    for kind in ["a clone", "a bare one", "a copy git has lost"] {
+        let b = Bench::new();
+        b.sql("DELETE FROM task_attempts; UPDATE tasks SET assigned_topic_id = NULL");
+        let inner = b.evidence.join("try/copy");
+        let origin = text(&b.base.join("origin.git"));
+        match kind {
+            "a clone" => {
+                git(&b.base, &["clone", "-q", &origin, &text(&inner)]);
+                commit(&inner, "only-here");
+            }
+            "a bare one" => drop(git(&b.base, &["clone", "-q", "--bare", &origin, &text(&inner)])),
+            _ => {
+                write(&inner.join(".git"), "gitdir: /nowhere/.git/worktrees/gone\n");
+                write(&inner.join("only-here"), "x");
+            }
+        }
+        let note = b.close(b.host(json!({})));
+        assert!(note.contains("contiene un repository git"), "{kind}: {note}");
+        assert!(inner.exists(), "{kind}");
+        b.intact();
+    }
+}
+
+/// The name of one file can be the start of another's: each attachment still opens.
+#[test]
+fn an_attachment_whose_name_starts_like_another_is_kept_too() {
+    let b = Bench::new();
+    let longer = b.evidence.join("after.png.orig");
+    write(&longer, "first");
+    b.sql(&format!("INSERT INTO task_comments VALUES ('n', 't', 'was {}', NULL)", text(&longer)));
+    assert_eq!(b.close(b.host(json!({}))), "");
+    let said = b.one("SELECT content FROM task_comments WHERE id = 'n'");
+    assert_eq!(fs::read_to_string(said.strip_prefix("was ").expect("the path")).expect("it opens"), "first");
+}
+
+/// Measuring a big folder takes seconds, and somebody may open it meanwhile.
+#[test]
+fn whoever_enters_after_the_first_answer_still_holds_the_checkout() {
+    let b = Bench::new();
+    let (wt, asked, trash) = (text(&b.wt), Arc::new(std::sync::atomic::AtomicUsize::new(0)), b.base.join("trash"));
+    let inside = wt.clone();
+    let gate = CleanupGate::new(GateOptions {
+        road: CleanupRoad::CardClose,
+        mode: Box::new(|| GcMode::Saved),
+        held: Box::new(|| None),
+        db: Some(Db::new(Some(b.base.join("topics.db")), [SOLE_WRITER.to_string()])),
+        trash: Some(Arc::new(move |path: &Path| fs::rename(path, &trash).map_err(|e| e.to_string()))),
+        read_processes: Box::new(move || match asked.fetch_add(1, Ordering::SeqCst) {
+            0 => Ok(Vec::new()),
+            _ => Ok(vec![ProcessCwd { command: "zsh".into(), cwd: inside.clone() }]),
+        }),
+        own_ignored: Box::new(|_, _| topics_server_worktrees::ports::OwnIgnored::None),
+        clock: topics_server_core::js::now_ms,
+        report_dir: None,
+    });
+    let folder = CleanupFolder { path: wt, repo: text(&b.repo), branch: Some("work".into()), id: Some("w".into()), closed_card: Some("t".into()) };
+    assert_eq!(gate.unsaved(&folder, false), None);
+    assert_eq!(gate.remove(&folder).as_deref(), Some("processo nella cartella: zsh"));
     b.intact();
 }
 

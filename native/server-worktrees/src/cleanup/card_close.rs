@@ -204,7 +204,24 @@ impl CardCloser {
         if !self.is_closed(task_id) {
             return Some("la card è stata riaperta".into());
         }
-        self.host.is_in_flight(task_id).then(|| "un turno dell'agente è ancora in corso".to_owned())
+        if self.host.is_in_flight(task_id) {
+            return Some("un turno dell'agente è ancora in corso".into());
+        }
+        // The dispatcher knows only its own turns: a person may be talking to the
+        // card's agent after the close, and between two commands no process shows it.
+        match self.chats_of(task_id) {
+            Err(error) => Some(format!("lettura fallita: {error}")),
+            Ok(chats) => chats.iter().any(|key| self.host.turn_running(key)).then(|| "un turno nella chat della card è ancora in corso".to_owned()),
+        }
+    }
+
+    /// The sessions of the card's chat and of each attempt's.
+    fn chats_of(&self, task_id: &str) -> Result<Vec<String>, String> {
+        let sql = "SELECT session_key FROM topics WHERE session_key IS NOT NULL AND id IN (
+             SELECT assigned_topic_id FROM tasks WHERE id = ?1 UNION SELECT topic_id FROM task_attempts WHERE task_id = ?1)";
+        self.db
+            .read_blocking(|c| c.prepare(sql)?.query_map([task_id], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>())
+            .map_err(|e| e.to_string())
     }
 
     /// A terminal, a script or a session at work in the folder.
@@ -287,14 +304,16 @@ impl CardCloser {
         self.gate.remove_plain(dir, &|| {
             // The gate has already refused where there is no Trash.
             let trash = self.trash.as_ref()?;
-            self.taken_back(task_id).or_else(|| remove_card_evidence(&self.db, task_id, dir, &card_attachments_dir(&self.data_dir, task_id), trash))
+            // Asked again: measuring the folder took its time.
+            let used = self.taken_back(task_id).or_else(|| self.held(&path)).or_else(|| self.process_inside(&path));
+            used.or_else(|| remove_card_evidence(&self.db, task_id, dir, &card_attachments_dir(&self.data_dir, task_id), trash))
         })
     }
 
     /// What stayed, one line each; empty when the card left nothing behind.
     fn clean(&self, task_id: &str) -> Vec<String> {
-        if self.host.is_in_flight(task_id) {
-            return vec!["un turno dell'agente è ancora in corso".into()];
+        if let Some(why) = self.taken_back(task_id) {
+            return vec![why];
         }
         if let Err(error) = self.host.teardown_preview(task_id) {
             self.host.warn(&format!("[card-close] the preview of {task_id} was not stopped: {error}"));

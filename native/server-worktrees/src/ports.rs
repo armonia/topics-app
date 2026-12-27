@@ -363,6 +363,8 @@ pub trait RunnerPorts: MergedPullPorts {
     fn live_cwds(&self) -> Vec<String>;
     fn chat_active(&self, session_key: &str) -> bool;
     fn is_in_flight(&self, task_id: &str) -> bool;
+    /// A turn runs in this chat right now, whoever started it. Unknown is yes.
+    fn turn_running(&self, session_key: &str) -> bool;
     /// A land of this card is queued or running: it uses the checkout.
     fn land_pending(&self, _task_id: &str) -> bool {
         false
