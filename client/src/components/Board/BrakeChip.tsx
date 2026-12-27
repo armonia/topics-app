@@ -71,16 +71,6 @@ function Row({ id, held, glyph, name, state, stateTone, detail, pct }: {
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/** Whether the chip has something to say now: the bar keeps its room before the commands take theirs. */
-export function useBrakeShown(): boolean {
-  const tr = useT();
-  const locale = useLocale();
-  const state = useDispatchBrakes();
-  const share24 = useQuotaShare();
-  const spend = useLayoutMobile() ? state.spend : null;
-  return !!queueChipView(state, Date.now(), tr, locale, spend ? share24 : null);
-}
-
 /**
  * `band`: the phone's form, a full-width row under the bar, where the bar is a
  * strip that scrolls sideways and a chip at its end would be out of sight.

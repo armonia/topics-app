@@ -12,7 +12,8 @@ import { CommandsMenu, PaneCommands } from '../Layout/PaneCommands';
 import { sheetFilterCount, type BoardFilters } from './constants';
 import { InlineFilters } from './InlineFilters';
 import { useLayoutMobile } from '../../hooks/useMobile';
-import { BrakeChip, useBrakeShown } from './BrakeChip';
+import { BrakeChip } from './BrakeChip';
+import { useBrakeShown } from './useBrakeShown';
 import { OriginFilterBar } from './OriginFilterBar';
 import { ProjectFilterPicker } from './ProjectFilterPicker';
 
