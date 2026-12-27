@@ -1,24 +1,15 @@
 import type { ChatMessage } from '../../types';
 import type { ToolCall } from '../../../../shared/types';
+import { sayCall, type Tr } from '../../lib/doing';
 
-const MAX_TOOL_LABEL = 60;
-
-function labelOf(tc: ToolCall): string {
-  const a = tc.args ?? {};
-  const pick = (k: string) => (typeof a[k] === 'string' ? (a[k] as string) : '');
-  const detail = pick('command') || pick('description') || pick('file_path') || pick('path') || pick('pattern') || pick('url');
-  const text = detail ? `${tc.name} ${detail.replace(/\s+/g, ' ').trim()}` : tc.name;
-  return text.length > MAX_TOOL_LABEL ? `${text.slice(0, MAX_TOOL_LABEL - 1)}…` : text;
-}
-
-/** The tool a live turn is running right now, as a short label, or null. */
-export function runningToolLabel(msg: Pick<ChatMessage, 'blocks' | 'toolCalls'>): string | null {
+/** What a live turn is doing right now, in words (`lib/doing.ts`), or null while no tool runs. */
+export function runningToolLabel(msg: Pick<ChatMessage, 'blocks' | 'toolCalls'>, tr: Tr): string | null {
   const calls: ToolCall[] = [];
   for (const b of msg.blocks ?? []) if (b.kind === 'tool') calls.push(b.toolCall);
   if (calls.length === 0) calls.push(...(msg.toolCalls ?? []));
   for (let i = calls.length - 1; i >= 0; i--) {
-    const s = calls[i].status;
-    if (s === 'running' || s === 'pending') return labelOf(calls[i]);
+    const call = calls[i]!;
+    if (call.status === 'running' || call.status === 'pending') return sayCall(tr, call.name, call.args);
   }
   return null;
 }

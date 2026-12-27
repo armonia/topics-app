@@ -5,8 +5,8 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { foldFinishedTurn, type FoldableGroup } from './turnFold';
-import { explainCommand } from './shellExplain';
-import { buildToolDisplayLabel, resolveToolDetail } from './toolDetail';
+import { resolveToolDetail, rowSentence } from './toolDetail';
+import { t } from '../../lib/i18n';
 import type { ToolCall } from '../../types';
 
 const tool = (id: string): ToolCall => ({ id, name: 'Bash', args: { command: 'ls' }, status: 'success' } as ToolCall);
@@ -33,25 +33,21 @@ describe('CHAT-USAB-04: the reasoning stays where it happened', () => {
   });
 });
 
-describe('CHAT-USAB-02: the command leads, the description is secondary', () => {
-  test('the Shell label shows the command without the cd and keeps the description aside', () => {
-    const tc = { id: 'b', name: 'Bash', args: {}, detail: { type: 'shell', command: 'cd /x && rg -n "a" src | head -20', description: 'Find it' } } as ToolCall;
-    const label = buildToolDisplayLabel(resolveToolDetail(tc));
-    expect(label.summary).toBe('rg -n "a" src | head -20');
-    expect(label.secondary).toBe('Find it');
+describe('CHAT-USAB-02: the row says what the call does, the command is beside it', () => {
+  const tr = (key: string, vars?: Record<string, string>) => t(key, 'it', vars);
+  const row = (tc: Partial<ToolCall>) => { const call = { id: 'b', args: {}, ...tc } as ToolCall; return rowSentence(tr, call, resolveToolDetail(call)); };
+
+  test('a command reads as a sentence, without its cd beside it', () => {
+    expect(row({ name: 'bash', detail: { type: 'shell', command: 'cd /x && rg -n "HeatRow" client | head -20' } }))
+      .toEqual({ text: 'Cerca «HeatRow» in client', beside: 'rg -n "HeatRow" client | head -20' });
   });
 
-  test('rg and -n are explained', () => {
-    const e = explainCommand('rg -n "MessageHeader" client | head -20')!;
-    expect(e.program).toBe('rg');
-    expect(e.summary).toContain('searches');
-    expect(e.options.map((o) => o.flag)).toEqual(['-n']);
-    expect(e.piped).toBe(true);
+  test('what the model wrote the command is for comes first', () => {
+    expect(row({ name: 'Bash', detail: { type: 'shell', command: 'rg -n "a" src', description: 'Find the row component' } })?.text).toBe('Find the row component');
   });
 
-  test('an unknown program is named, not explained', () => {
-    const e = explainCommand('FOO=1 frobnicate --x')!;
-    expect(e.program).toBe('frobnicate');
-    expect(e.summary).toBeUndefined();
+  test('a file is named, its folder is beside it', () => {
+    expect(row({ name: 'Read', args: { file_path: 'client/src/components/Chat/GoalBar.tsx' } }))
+      .toEqual({ text: 'Legge GoalBar.tsx', beside: 'client/src/components/Chat' });
   });
 });

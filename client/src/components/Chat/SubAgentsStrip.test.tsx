@@ -127,7 +127,7 @@ describe('the rows of what works now', () => {
     expect(hosts(h, 'subagent-row').map((n) => [n.props['data-subagent-id'], n.props['data-state']]))
       .toEqual([['cli-1', 'working'], ['nat-1', 'waiting'], ['old-1', 'ended']]);
     expect(hosts(h, 'live-command-row').map((n) => n.props['data-process-id'])).toEqual(['p1', 'p2']);
-    expect(h.last().text).toContain('Bash: npm test');
+    expect(h.last().text).toContain('Lancia i test');
     expect(h.last().text).toContain('tick 1');
   });
 

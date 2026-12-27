@@ -25,10 +25,12 @@ import SYSTEM_HEALTH_IT from './i18n-system-health-it';
 import PROCESSES_IT from './i18n-processes-it';
 import IDENTITY_IT from './i18n-identity-it';
 import BROWSER_TAB_IT from './i18n-browser-tab-it';
+import DOING_IT from './i18n-doing-it';
 
 const IT: Dict = {
   ...SPEND_IT,
   ...CHAT_IT,
+  ...DOING_IT,
   ...CHAT_MOVE_IT,
   ...DIALOGS_IT,
   ...FIND_IT, ...SESSION_DEFAULTS_IT,
@@ -498,7 +500,6 @@ const IT: Dict = {
   'turn.waitingYou': "L'assistente aspetta la tua risposta",
   'turn.slow': 'Lo stream è lento, il provider è ancora connesso',
   'turn.retrying': 'Il provider ha risposto con un errore temporaneo, riprovo ({n}/{max})',
-  'turn.running': 'Esegue:',
   'turn.working': "L'assistente sta elaborando",
   'turn.call': 'chiamata',
   'turn.calls': 'chiamate',
@@ -1297,7 +1298,6 @@ const IT: Dict = {
   'chat.taskWork.action': '{n} azione',
   'chat.taskWork.actions': '{n} azioni',
   'chat.taskWork.reasoning': 'Ragionamento',
-  'chat.shellHover.piped': " (l'output passa al comando dopo)",
   'chat.turnOutcome.ok': "Riuscito",
   'chat.shellHover.cwd': "Cartella",
   'chat.shellHover.exit': "Codice d'uscita",

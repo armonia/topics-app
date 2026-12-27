@@ -26,10 +26,12 @@ import SYSTEM_HEALTH_EN from './i18n-system-health-en';
 import PROCESSES_EN from './i18n-processes-en';
 import IDENTITY_EN from './i18n-identity-en';
 import BROWSER_TAB_EN from './i18n-browser-tab-en';
+import DOING_EN from './i18n-doing-en';
 
 const EN = {
   ...SPEND_EN,
   ...CHAT_EN,
+  ...DOING_EN,
   ...CHAT_MOVE_EN,
   ...DIALOGS_EN,
   ...FIND_EN,
@@ -565,7 +567,6 @@ const EN = {
   'turn.waitingYou': 'The assistant is waiting for your answer',
   'turn.slow': 'The stream is slow, the provider is still connected',
   'turn.retrying': 'The provider failed temporarily, trying again ({n}/{max})',
-  'turn.running': 'Running:',
   'turn.working': 'The assistant is working',
   'turn.call': 'call',
   'turn.calls': 'calls',
@@ -1488,7 +1489,6 @@ const EN = {
   'chat.taskWork.action': '{n} action',
   'chat.taskWork.actions': '{n} actions',
   'chat.taskWork.reasoning': 'Reasoning',
-  'chat.shellHover.piped': " (the output goes on to the next command)",
   'chat.turnOutcome.ok': "Succeeded",
   'chat.shellHover.cwd': "Folder",
   'chat.shellHover.exit': "Exit code",
