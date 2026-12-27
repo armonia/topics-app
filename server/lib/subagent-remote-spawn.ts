@@ -26,6 +26,11 @@ export interface RemoteChildSpawnInput {
   macOnlyWord?: string | null;
   machine?: "local" | "node" | null;
   localPlace?: string | null;
+  /**
+   * `isolation: "worktree"`: the node's checkout is born from this branch of origin, with
+   * no snapshot of the parent's work, and the branch comes back to be published.
+   */
+  isolatedBase?: string | null;
   isGitRepo: boolean;
   /** `git remote get-url origin` of `cwd`, or null when the repo has none yet. */
   originUrl: string | null;
@@ -72,6 +77,9 @@ export function nodeModelOf(model: string | null, available: readonly string[]):
 export type RemoteChildSpawnResult =
   | { ok: true; machineId: string; runId: string; branch: string }
   | { ok: false; reason: string; status?: number };
+
+/** Prefix of an isolated child's returning branch: what tells the way back to publish it, across restarts. */
+export const ISOLATED_CHILD_BRANCH_PREFIX = "topics-child-wt-";
 
 /** Largest parent snapshot a child carries to a node (raw bytes, before base64): 64 MiB. */
 export const MAX_CHILD_BUNDLE_BYTES = 64 * 1024 * 1024;
@@ -123,7 +131,7 @@ export async function spawnRemoteChild(input: RemoteChildSpawnInput): Promise<Re
   const decision = decideRemoteSpawn({ runtime: input.runtime, isGitRepo: input.isGitRepo, macOnlyResource: input.macOnlyResource, macOnlyWord: input.macOnlyWord, machine: input.machine, localPlace: input.localPlace });
   if (!decision.remote) return stay(decision.reason);
   if (!input.originUrl) return stay("cwd has no git origin, so a node cannot find the project");
-  const branch = `topics-child-${input.id}`;
+  const branch = input.isolatedBase ? `${ISOLATED_CHILD_BRANCH_PREFIX}${input.id}` : `topics-child-${input.id}`;
   if (!isPlainBranchName(branch)) return stay(`"${branch}" is not a plain branch name`);
 
   const refused = pickNodeForChild(input.nodes) ? input.refusal?.() : null;
@@ -142,11 +150,13 @@ export async function spawnRemoteChild(input: RemoteChildSpawnInput): Promise<Re
     if (model === undefined) {
       refusals.push(`${node.name} does not list a model for "${input.model}" (or its catalog cannot be read)`);
     } else {
-      bytes ??= await snapshotParentAsBundle({ repoPath: input.cwd, snapshotBranch: branch, marginCommits: CHILD_BUNDLE_MARGIN_COMMITS });
-      if (!bytes) return stay("the snapshot of the parent's checkout could not be taken");
-      // The bundle rides base64 inside one JSON body: an unignored build artefact would make a
-      // gigabyte request. Over the cap the child stays here, where it needs no copy at all.
-      if (bytes.byteLength > (input.maxBundleBytes ?? MAX_CHILD_BUNDLE_BYTES)) return stay(`the snapshot of the parent's checkout is too large (${bytes.byteLength} bytes)`);
+      if (!input.isolatedBase) {
+        bytes ??= await snapshotParentAsBundle({ repoPath: input.cwd, snapshotBranch: branch, marginCommits: CHILD_BUNDLE_MARGIN_COMMITS });
+        if (!bytes) return stay("the snapshot of the parent's checkout could not be taken");
+        // The bundle rides base64 inside one JSON body: an unignored build artefact would make a
+        // gigabyte request. Over the cap the child stays here, where it needs no copy at all.
+        if (bytes.byteLength > (input.maxBundleBytes ?? MAX_CHILD_BUNDLE_BYTES)) return stay(`the snapshot of the parent's checkout is too large (${bytes.byteLength} bytes)`);
+      }
       const body: CreateRunBody = {
         originTaskId: input.id,
         originUrl: input.originUrl,
@@ -154,8 +164,8 @@ export async function spawnRemoteChild(input: RemoteChildSpawnInput): Promise<Re
         description: input.name,
         model,
         effort: input.effort,
-        baseBranch: branch,
-        branchBundle: Buffer.from(bytes).toString("base64"),
+        baseBranch: input.isolatedBase || branch,
+        ...(bytes ? { branchBundle: Buffer.from(bytes).toString("base64") } : {}),
       };
       try {
         const started = await startRemoteChildRun({ node, body, baseUrlOf: input.baseUrlOf, tokenOf: input.tokenOf, createRun: input.createRun });
