@@ -12,18 +12,19 @@
  * @covers ASK-15
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { stopOwnAiBridges, testBridgeSocket } from "../../scripts/stray-ai-bridges";
 import { startFakeAnthropic, installFakeAnthropic, type FakeAnthropic } from "../../tests/e2e/helpers/fake-anthropic-api";
+import { gitIsolationEnv } from "../../tests/setup/git-isolation";
 import { cleanupTestDataDir, createTestAppContext, setupTestDataDir, testTmpDir } from "../../tests/integration/helpers";
 import type { AppContext, RouteHandler, Topic } from "../types";
 
 const POOL_IDLE_MS = 1_500;
 const ROOT = testTmpDir("archive-open-question");
 const SOCK = testBridgeSocket("archive-ask");
-const envKeys = ["TOPICS_AI_BRIDGE_SOCKET", "TOPICS_DATA_DIR", "TOPICS_AI_BRIDGE", "TOPICS_AI_BRIDGE_POOL_IDLE_MS", "TOPICS_HOME", "PORT", "NO_TLS", "HOME", "TOPICS_CREDENTIALS_KEYCHAIN", "TOPICS_NATIVE_DETACHED", "ANTHROPIC_BASE_URL"] as const;
+const envKeys = ["TOPICS_AI_BRIDGE_SOCKET", "TOPICS_DATA_DIR", "TOPICS_AI_BRIDGE", "TOPICS_AI_BRIDGE_POOL_IDLE_MS", "TOPICS_HOME", "PORT", "NO_TLS", "HOME", "TOPICS_CREDENTIALS_KEYCHAIN", "TOPICS_NATIVE_DETACHED", "ANTHROPIC_BASE_URL", "TOPICS_TURN_HOST_BIN"] as const;
 const previousEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
 const brokerDir = mkdtempSync(join(tmpdir(), "archive-ask-broker-"));
 const home = mkdtempSync(join(tmpdir(), "archive-ask-home-"));
@@ -38,6 +39,16 @@ process.env.HOME = home;
 process.env.TOPICS_CREDENTIALS_KEYCHAIN = "0";
 delete process.env.TOPICS_NATIVE_DETACHED;
 delete process.env.ANTHROPIC_BASE_URL;
+
+// A throwaway checkout (the scheduled review) has no built turn host: use the main checkout's.
+const { turnHostBinary } = await import("../providers/native/turn-host-binary");
+const ownHost = turnHostBinary();
+if (!existsSync(ownHost)) {
+  const tree = join(import.meta.dir, "../..");
+  const common = Bun.spawnSync(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: tree, env: gitIsolationEnv(process.env) });
+  const built = join(dirname(common.stdout.toString().trim()), relative(tree, ownHost));
+  if (existsSync(built)) process.env.TOPICS_TURN_HOST_BIN = built;
+}
 
 const { __resetAiBridgeClientForTests, getAiBridgeClient } = await import("../lib/ai-bridge-client");
 const { brokerIdFor } = await import("../providers/native/detached-turn");
