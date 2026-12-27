@@ -5,7 +5,7 @@ import { useT } from '../../hooks/useT';
 import { ShareControl } from '../Share/ShareControl';
 import { type OrgProjectRow, scopeProjectsToOrg } from './orgProjects';
 import { copyText } from '../../lib/clipboard';
-import { installationInviteUrl } from './installationInvite';
+import { installationInviteUrl } from '../../../../shared/installation-invite';
 import { collaborationProgress } from './orgCollaborationProgress';
 import { apiFetch } from '../../lib/shell/net';
 import { useCopyWithToast } from '../Shared/ObjectMenu';

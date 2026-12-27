@@ -27,6 +27,7 @@ import { machineFullReason } from "../services/turn-ceiling";
 import { childRuntimeFor, engineLaunchOf, liveNativeChildren, moveCliChildToEngine, nativeChildPlace, outsideCwdPreamble, placeableUnderKnownProject, readNativeChildOutput, sendToNativeChild, spawnNativeChild, stopNativeChild } from "../lib/native-subagents";
 import { FOREGROUND_WAIT_MS, bootChildSweep, childPhase, holdForeground, noteChildSeeded, noteChildSteered, chatParentModel, parentTranscriptModel, readAgentOutput, releaseForeground, startChildWatch, subagentLimitRefusal, waitForegroundLeg } from "../lib/subagent-runtime";
 import { promptAsPaste } from "../lib/subagent-seed";
+import { senderOfSession } from "../lib/message-route";
 import { boardSpawnRefusal, boardTaskForSession } from "../services/agent-census";
 import { automation, projectFolderOfTopic, projectIdOfTopic, turnGate, type GateAnswer } from "../services/turn-gate";
 import { refreshHubProjectBudget } from "../usage/hub-project-budget";
@@ -761,6 +762,8 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
       if (spawnM && method === "POST") {
         if (!agentAuthOk(req)) return errorResponse(401, "unauthorized");
         const parentKey = decodeURIComponent(spawnM.sessionKey);
+        // Before any await: the sender's turn row is the one running now.
+        const sender = senderOfSession(req, parentKey, ctx.activeStreams);
         if (isCodexBridgeOnlyTopic(ctx, parentKey)) {
           return errorResponse(403, "Codex bridge-only sessions cannot spawn Claude sub-agents");
         }
@@ -960,7 +963,7 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
           try {
             if (foreground) holdForeground(id, parentKey, FOREGROUND_WAIT_MS + 60_000);
             const child = spawnNativeChild({
-              id, parentSessionKey: parentKey, name, cwd,
+              id, parentSessionKey: parentKey, name, cwd, sender,
               prompt: nativePlace.outsideCwd ? outsideCwdPreamble(nativePlace.outsideCwd) + prompt : prompt,
               parentTopic, projectPath: nativePlace.projectPath, worktreeId: nativePlace.worktreeId, branch,
               ...engine, effort: launch.effort, agentType: launch.agent,
@@ -1077,6 +1080,7 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
       if (sendM && method === "POST") {
         if (!agentAuthOk(req)) return errorResponse(401, "unauthorized");
         const parentKey = decodeURIComponent(sendM.sessionKey);
+        const sender = senderOfSession(req, parentKey, ctx.activeStreams);
         const agentId = decodeURIComponent(sendM.agentId);
         const body = await readJSON(req).catch(() => ({}));
         const input = typeof body.input === "string" ? body.input : (typeof body.text === "string" ? body.text : "");
@@ -1143,7 +1147,7 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
               const refusal = subagentLimitRefusal(owner, { depth: spawnedAgentDepth(owner), childIds: liveChildrenOf(owner).map((c) => c.id) });
               if (refusal) return errorResponse(429, refusal);
             }
-            const sent = await (body.raiseCap === true ? raiseSpendCap(getDatabase(), owner) : 0, sendToNativeChild(row, input));
+            const sent = await (body.raiseCap === true ? raiseSpendCap(getDatabase(), owner) : 0, sendToNativeChild(row, input, sender));
             if (!sent.ok) return errorResponse(sent.status, sent.error);
             return json({ ok: true, sent: Buffer.byteLength(input, "utf8"), ...(sent.resumed ? { resumed: true } : {}), ...(owner !== parentKey ? { wakes: owner } : {}) });
           }
@@ -1172,6 +1176,7 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
               parentCwd: sessions.get(parentKey)?.cwd ?? null,
               knownProject: (p) => placeableUnderKnownProject(p, (x) => !!ctx.projectStore.getByPath(x)),
               profileOf: (cwd, agentType) => agentProfilesFor(cwd).get(agentType) ?? null,
+              sender,
             });
             if (moved) return json({ ok: true, sent: cliSend.sent, resumed: true, runtime: "topics", sessionKey: moved.sessionKey });
             try {

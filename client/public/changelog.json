@@ -1,7 +1,108 @@
 [
   {
+    "version": "2.5.176",
+    "date": "2026-12-27",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "the on-screen keyboard never covers the field you type in (#6029)",
+          "en": "",
+          "scope": "mobile",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": []
+    }
+  },
+  {
+    "version": "2.5.175",
+    "date": "2026-12-27",
+    "sections": {
+      "new": [
+        {
+          "it": "the subscription checkout asks for the person's signature (#5934)",
+          "en": "",
+          "scope": "billing",
+          "breaking": false
+        }
+      ],
+      "fixes": [
+        {
+          "it": "pages, clips and files show on a phone (#5902)",
+          "en": "",
+          "scope": "phone",
+          "breaking": false
+        },
+        {
+          "it": "a card with no project opens no investigation (#5986)",
+          "en": "",
+          "scope": "self-check",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "claude/card-f6440271-cf51-0v0awz (card f6440271) (#5866)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-15f3ab16-be6f-nykiip (card 15f3ab16) (#5971)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-4f833076-f92f-td3mb8 (card 4f833076) (#5970)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "The runner basins test has the time a loaded node takes (#6033)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "claude/card-e502d020-9b73-bh1rzc (card e502d020) (#5977)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-14f002bf-1716-y74t3d (card 14f002bf) (#5991)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "plan helper-declared tests under their spec, re-run a job whose checkout expired (#5992)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-bae48f14-20b4-9shtch (card bae48f14) (#5993)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "ten approved cards land together (#6052)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.174",
-    "date": "2026-12-26",
+    "date": "2026-12-27",
     "sections": {
       "new": [],
       "fixes": [
@@ -9,6 +110,18 @@
           "it": "two pull requests no longer meet on the lists every branch appends to (#5822)",
           "en": "",
           "scope": "ci",
+          "breaking": false
+        },
+        {
+          "it": "a file grown past its baseline ceiling is red in its own PR (#5750)",
+          "en": "",
+          "scope": "gates",
+          "breaking": false
+        },
+        {
+          "it": "a message to a child of a paused project is held, whoever sends it (#5921)",
+          "en": "",
+          "scope": "sub-agents",
           "breaking": false
         }
       ],
@@ -30,6 +143,46 @@
           "it": "New tab: the page sits in the middle of its pane (#5891)",
           "en": "",
           "scope": null
+        },
+        {
+          "it": "claude/card-5d84f320-820f-wwcibu (card 5d84f320) (#5870)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Node disk guard: stray cargo targets, smaller dev builds on the Topics node (#5792)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "claude/card-ddaafea1-0178-03wk0p (card ddaafea1) (#5845)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Bloat baseline: record the eight files main had already grown past their ceiling (#5966)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "claude/card-0cda81ee-5731 (card 0cda81ee) (#5947)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-cfab9c97-f176-h9lm1b (card cfab9c97) (#5949)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "an agent launched while answering any wake is followed for the chat (#5857)",
+          "en": "",
+          "scope": null,
+          "breaking": false
         }
       ]
     }

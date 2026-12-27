@@ -26,6 +26,8 @@
  * Nothing is removed: each row opens onto exactly the calls it replaced.
  * Pure, so the rule has a test that needs no DOM.
  */
+import { isSessionSend } from './sessionMessageEntry';
+import { resolveToolDetail } from './toolDetail';
 import type { ToolCall } from '../../types';
 import { isAwaitingHuman } from '../../../../shared/types';
 import { isActiveTool } from './toolGrouping';
@@ -77,7 +79,7 @@ export function foldFinishedTurn<G extends FoldableGroup>(groups: readonly G[], 
   }
   const parts: TurnPart<G>[] = groups.slice(0, recapAt + 1).map((group) => ({ folded: false, group }));
   let rows = 0;
-  // A run is split around each answered call: the call stands alone in sight,
+  // A run is split around each call that stays in sight: it stands alone,
   // its neighbours go on folding. The key of a split run is its start plus the
   // offset inside it, so no two runs share one.
   const addRun = (g: G & { kind: 'tools' }, from: number, to: number) => {
@@ -93,7 +95,14 @@ export function foldFinishedTurn<G extends FoldableGroup>(groups: readonly G[], 
     const tools = g as G & { kind: 'tools' };
     let from = 0;
     tools.tools.forEach((tc, i) => {
-      if (!isAnswered(tc)) return;
+      if (!staysInSight(tc)) return;
+      // Messages sent one after the other stay one group: a run with one session is drawn as such.
+      const last = parts.at(-1);
+      if (i > 0 && from === i && isSessionSend(tc) && last && !last.folded && last.group.kind === 'tools' && last.group.tools.at(-1) === tools.tools[i - 1] && isSessionSend(tools.tools[i - 1]!)) {
+        last.group = { ...last.group, tools: [...last.group.tools, tc] };
+        from = i + 1;
+        return;
+      }
       addRun(tools, from, i);
       parts.push({ folded: false, group: { ...tools, startIdx: tools.startIdx + i, tools: [tc] } });
       from = i + 1;
@@ -103,8 +112,12 @@ export function foldFinishedTurn<G extends FoldableGroup>(groups: readonly G[], 
   return rows > 0 ? parts : null;
 }
 
-/** A call that asked the person something and got the answer. */
-const isAnswered = (tc: ToolCall): boolean => !!tc.userResponse;
+/**
+ * A call that asked the person something and got the answer, or a message to
+ * another session: words somebody said, not work. A `spawn_agent` is
+ * delegation and folds with the rest; its result comes back as a row of its own.
+ */
+const staysInSight = (tc: ToolCall): boolean => !!tc.userResponse || (isSessionSend(tc) && resolveToolDetail(tc).type === 'agent_message');
 
 /**
  * The turns this page watched stream. They stay spread out when they end:

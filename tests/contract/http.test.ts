@@ -48,7 +48,7 @@ describe("scenarios", () => {
       cases ??= scenarios(target, repo);
       const c = cases[i]!;
       const got = await answer(target, repo, c);
-      check(`${c.method} ${name}`, got);
+      check(`${c.method} ${name}`, got, c.match);
     }, 30_000);
   }
 });
@@ -56,9 +56,10 @@ describe("scenarios", () => {
 describe("every exact GET route, without parameters", () => {
   for (const path of sweep) {
     test(path, async () => {
-      const got = await answer(target, repo, { name: path, method: "GET", path, match: SWEEP_KEYS_ONLY.has(path) ? "keys" : "shape" });
+      const match = SWEEP_KEYS_ONLY.has(path) ? "keys" : "shape";
+      const got = await answer(target, repo, { name: path, method: "GET", path, match });
       maskInstalled((got as { body: unknown }).body, SWEEP_INSTALLED[path] ?? []);
-      check(`sweep GET ${path}`, got);
+      check(`sweep GET ${path}`, got, match);
     }, 30_000);
   }
 });

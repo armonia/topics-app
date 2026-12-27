@@ -137,6 +137,18 @@ for (const size of SIZES) {
     }
     expect(await noSideScroll(page)).toBe(true);
     await shot(page, info, `harness-chat-${size.width}`);
+    if (size.width === 375 || size.width === 1440) {
+      await page.emulateMedia({ colorScheme: "dark" });
+      await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+      await shot(page, info, `harness-chat-${size.width}-dark`);
+      await page.emulateMedia({ colorScheme: "light" });
+      await expect(page.locator("html")).not.toHaveClass(/\bdark\b/);
+    }
+    // The two places that open another section read as links, and stay buttons.
+    for (const id of ["tools", "memory"] as const) {
+      const place = page.getByTestId(`harness-where-${id}`).getByRole("button");
+      await expect(place, id).toHaveCSS("text-decoration-line", "underline");
+    }
 
     await page.getByTestId("chat-harness-back").click();
     await expect(page.getByTestId("system-harness")).toBeVisible({ timeout: 15_000 });
