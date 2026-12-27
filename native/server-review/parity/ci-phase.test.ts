@@ -12,7 +12,7 @@
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { clean, fakeTools, seeded, startDriver, Tally } from "./ci-support";
 import type { CardSeed, Comment, MainScript, Script, Seed, Side, Step } from "./ci-phase-support";
@@ -24,7 +24,7 @@ delete process.env.TOPICS_GITHUB_QUEUE_MAX;
 const realPath = process.env.PATH!;
 const driver = startDriver({ ...process.env, PATH: `${tools.bin}:${realPath}` });
 
-const { artifact, AT, boardDoors, bothSides, erased, hook, pictureDoors, realAttach, remoteOf, removeScratch, scratch } = await import("./ci-phase-support");
+const { artifact, AT, boardDoors, bothSides, erased, hook, pictureDoors, realAttach, relatedSpecs, remoteOf, removeScratch, scratch } = await import("./ci-phase-support");
 const { RED_BOUNCE_NOTE, INHERITED_RED_WAIT } = await import("../../../server/services/red-bounce");
 const { scheduledReviewCmd } = await import("../../../server/services/auto-land");
 const { gitEnv } = await import("../../../tests/setup/bun-test-preload");
@@ -761,6 +761,26 @@ describe("pictures of a card", () => {
   const content = (paths: string[]) => paths.map((p) => [basename(p), readFileSync(p, "utf8")]);
   const real = Object.fromEntries(lines("e2e-screens-files.txt").map((f) => [`e2e-screens/${f}`, f]));
   const shards = Object.fromEntries(["card-evidence-0", "card-evidence-3"].flatMap((s) => ["after-1440", "after-375"].map((d) => [`${s}/chat-row/${d}/shot.png`, `${s}/${d}`])));
+
+  // The real suite and the real sources: what each file of the client, the server and the shared code selects.
+  test("relatedSpecs: this repository, file by file and 60 generated branches", async () => {
+    const tally = new Tally();
+    const r = seeded(23);
+    const cwd = join(import.meta.dir, "../../..");
+    const files = ["client/src", "server", "shared", "relay", "cli", "tests/e2e"]
+      .flatMap((root) => (readdirSync(join(cwd, root), { recursive: true }) as string[]).map((f) => `${root}/${f}`))
+      .filter((f) => /\.tsx?$/.test(f) && !f.includes("node_modules")).sort();
+    expect(files.length).toBeGreaterThan(500);
+    const check = async (touched: string[]) => {
+      const slim = (specs: Array<{ file: string; text: string; rank: number }>) => specs.map((s) => ({ file: s.file, rank: s.rank, text: s.text.length }));
+      tally.check("relatedSpecs", { touched }, slim(relatedSpecs(cwd, touched)), slim((await call("relatedSpecs", { cwd, touched })) as never));
+    };
+    for (let i = 0; i < 60; i++) await check(Array.from({ length: 1 + r.int(30) }, () => r.pick(files)));
+    for (let i = 0; i < 150; i++) await check([r.pick(files)]);
+    await check(["client/src/gone.tsx", "tests/e2e/gone.spec.ts"]);
+    count("ci-card-evidence, relatedSpecs", tally.count);
+    expect(tally.report()).toEqual(clean);
+  }, 300_000);
 
   test("fetchCardEvidence: written runs and 200 generated ones", async () => {
     const tally = new Tally();

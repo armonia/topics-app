@@ -1,7 +1,11 @@
 //! The doors of the landing the card reconciler knocks on (`onAutoLand` in
 //! `server/boot/tasks-router.ts`). All of them block.
 
+use std::sync::Arc;
+
+use topics_server_landing::github::approval_merge_group_gate::ApprovalCiGate;
 use topics_server_landing::ports::flow::FlowCiPhase;
+use topics_server_landing::ports::{ApprovalBoard, Cards};
 
 use topics_server_agents_around::services::work_ref_gate;
 use topics_server_landing::history::delivery_branch_ref::DeliveryBranchDeps;
@@ -17,6 +21,10 @@ impl LandingDesk {
             return Err(why);
         }
         self.flow().relaunch_land(project_id, task_id)
+    }
+    /// `createApprovalCiGate`: what the merge queue already said of a card's branch.
+    pub(crate) fn approval_gate(&self, cards: Arc<dyn Cards>, board: Arc<dyn ApprovalBoard>) -> ApprovalCiGate {
+        ApprovalCiGate { cards, board, runner: self.host.runner.clone(), github: Arc::new(self.host.github()) }
     }
     /// `returnConflict`: the conflict step on a card in review; `false` = nothing was done.
     pub(crate) fn return_conflict(&self, project_id: &str, task_id: &str) -> Result<bool, String> {

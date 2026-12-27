@@ -14,25 +14,27 @@ Riletto il 27/12 sull'albero che unisce tutti i rami: qui c'è solo ciò che nes
    o una migrazione che fa rifiutare l'avvio e torna Bun. Il rilascio verso la cartella di
    produzione delle impostazioni (`releaseToProduction`, senza release mode) in Rust è
    solo una riga di log.
-2. **Gesti non collegati, senza condizione** (`server-app/src/wire`): la pulizia del worktree
-   subito dopo un merge (`reap_after_land`, il worktree resta), la pulizia del ramo remoto
-   e della PR di una consegna di nodo (`sweep_remote_delivery`), i file propri di un ramo
-   (`own_commit_files`, la card con ramo vuoto resta aperta), la scelta degli e2e toccati,
-   il peso misurato delle card (`treeFootprintKB`, `CardPeaks`), l'avviso di progetto
-   ripreso al cancello dei turni.
-3. **Prova visiva sul ramo consegnato da un nodo** (D20): nessuna anteprima di un ramo senza
+2. **Prova visiva sul ramo consegnato da un nodo** (D20): nessuna anteprima di un ramo senza
    worktree qui. La consegna passa e la card dice che la prova manca
    (`wire/dispatcher/remote/delivery.rs`).
-4. **macOS e Windows** sul codice unito: l'ultima CI finita è di `ae081225` (compila sui
+3. **macOS e Windows** sul codice unito: l'ultima CI finita è di `ae081225` (compila sui
    quattro bersagli, rossi solo dei test su Mac Intel e Windows). Le cause sono curate, non
    rimisurate lì, e su Apple Silicon i test non sono mai stati eseguiti.
-5. **`agentJobs: auto`**: dove il proprietario lascia accendere i lavori agli agenti, Bun li accende e
+4. **`agentJobs: auto`**: dove il proprietario lascia accendere i lavori agli agenti, Bun li accende e
    Rust chiede sempre la persona (`server-metering/src/schedule/routes.rs`). È più stretto, non più largo.
-6. **Prova sulla copia del database vero** (`switch-on.md`, riga 9): la seconda, il 27/12 su `ae0812250d`,
+5. **Prova sulla copia del database vero** (`switch-on.md`, riga 9): la seconda, il 27/12 su `ae0812250d`,
    ha chiuso la ripresa delle chat e le card sui nodi; la terza gira su `550328d72c`.
 
 ### Chiusi
 
+- Chiuso il 27/12: **gli ultimi gesti della board**, collegati in `server-app/src/wire`. Le prove con il nome sul binario vero stanno in `server-rs/tests/delivery_to_main.rs`; ognuna è stata vista rossa senza il suo collegamento.
+  - **Ramo vuoto** (`own_commit_files`): la card si chiude quando la persona la landa. Prova: `a_card_whose_branch_carries_nothing_closes_when_a_person_lands_it`.
+  - **Cartella e ramo dopo l'unione** (`reap_after_land`): se ne vanno; con lavoro non salvato, o con un turno che può essere aperto, restano. La cartella va nel Cestino del sistema dove c'è. Prova: `a_landed_card_leaves_no_worktree_and_no_branch_on_origin`, `a_landed_card_keeps_a_worktree_with_unsaved_work`, `the_worktree_of_a_card_goes_to_the_trash_or_stays` (`server-app`). Differenza da Bun: dove il sistema non ha un Cestino Bun usa il suo (`topics-trash.ts`, non portato), Rust fa `git worktree remove` senza `--force`, dopo gli stessi controlli sul lavoro non salvato.
+  - **Ramo remoto e PR di una consegna** (`sweep_remote_delivery`): si puliscono dopo l'unione, tranne i rami che un'altra card aperta usa ancora. Prova: `a_landed_card_leaves_no_worktree_and_no_branch_on_origin`.
+  - **«Landa su main» premuto da una persona**: trovato provando i gesti qui sopra, non era in questa lista. Su una card con un ramo consegnato rispondeva 500, perché il cancello della merge queue (`ApprovalCiGate`) c'era e nessuno lo chiamava. Prova: le stesse tre prove, che partono da quel pulsante.
+  - **Peso misurato delle card** (`CardPeaks`, `treeFootprintKB`): i picchi dei check si registrano e si rileggono dal file di Bun, e una volta al minuto si pesa l'albero del server. `card-weights.json` ora sta dove lo tiene Bun (`APP_DATA_DIR/data`). Prova: `the_measured_weight_of_the_cards_outlives_a_restart`, e in `server-app` `the_peak_of_a_round_of_checks_is_kept_and_written` e `the_tree_of_the_server_weighs_the_cards_in_flight`. La lettura del kernel esiste solo su macOS (anche in Bun): qui è finta, sul Mac non è provata.
+  - **Progetto ripreso** (`on_project_resumed`): «Continua» fa partire subito le card in attesa. Prova: `a_waiting_card_starts_when_its_project_is_resumed`.
+  - **Scelta degli e2e toccati** (`related_specs`): sceglie lo scatto della CI da mettere sulla card. Prova: `the_specs_of_the_touched_files_are_read_from_the_checkout` (`server-app`) e la parità con `selectSpecs` di Bun su questo repository (`native/server-review/parity/ci-phase.test.ts`).
 - Chiuso il 27/12: **lavori programmati avviati senza la firma** (PERMPOL-08). Rust rilegge il giudizio a ogni avvio, tiene la chat del lavoro a quella politica, scrive sulla corsa l'azione con cui è partita, e le rotte seguono Bun: la persona vale come per le sue impostazioni (senza chiave registrata, l'app parla per lei), la firma che l'app deve rifare, il lavoro spento dalla persona, quello di un agente che la aspetta. Prova: `wire::metering::schedule::unsigned` (`server-app`, l'impronta è quella scritta da Bun), `the_door_of_a_job_holds_what_is_the_persons` e `parity_schedule.test.ts` 28 su 28 (erano 12: il banco di prova non applicava due migrazioni).
 - Chiuso il 27/12: **un lavoro scaduto non parte due volte** nel passaggio. Prova: `a_due_time_the_other_server_wrote_down_is_not_run_again` e `an_old_backlog_runs_once` (`server-metering`), rossi con una chiave che non è la scadenza.
 - Chiuso il 27/12: **sessioni CLI ferme** lasciate accese dopo un riavvio quando il broker alla prima domanda non sapeva rispondere. Prova: `an_idle_cli_session_is_ended_after_a_restart`, rosso 3 volte su 10 senza i nuovi tentativi.
