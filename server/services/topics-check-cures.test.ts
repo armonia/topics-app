@@ -30,6 +30,14 @@ describe("spent dispatch attempts", () => {
   });
 });
 
+describe("a card with no project", () => {
+  test("opens no investigation card: only a person can say which project it belongs to", () => {
+    const h = setup(); h.card("a");
+    expect(h.cures.run(sample([stuck("a", "no-project")]), T, ON_BOARD)).toEqual([{ key: "no-project:a", outcome: "skipped" }]);
+    expect(h.opened()).toEqual([]);
+  });
+});
+
 describe("a known cause is cured", () => {
   test("a todo step whose parent is in review is detached and becomes a card of its own", () => {
     const h = setup(); h.card("p", null, "review"); h.card("s");
@@ -243,7 +251,7 @@ describe("what the cures cannot clear opens one card", () => {
   test("the daily cap: the fourth problem opens no card and leaves no line on the card", () => {
     const h = setup();
     for (const id of ["1", "2", "3", "4"]) h.card(id);
-    const out = h.cures.run(sample([stuck("1", "resources"), stuck("2", "memory"), stuck("3", "stay-local"), stuck("4", "no-project")]), T, ON_BOARD);
+    const out = h.cures.run(sample([stuck("1", "resources"), stuck("2", "memory"), stuck("3", "stay-local"), stuck("4", "chain-parked")]), T, ON_BOARD);
     expect(out.map((o) => o.outcome)).toEqual(["investigated", "investigated", "investigated", "capped"]);
     expect(h.opened()).toHaveLength(3);
     expect(h.lines("4").join(" ")).not.toContain("Tetto di");
@@ -551,7 +559,7 @@ describe("the daily reading's card", () => {
     expect(h.emitted).toContain(r.cardId!);
     // Two more investigations fill the cap of 3; the daily card is the first of them.
     h.card("a"); h.card("b"); h.card("c");
-    h.cures.run(sample([stuck("a", "chain-parked"), stuck("b", "spend"), stuck("c", "no-project")]), T, ON_BOARD);
+    h.cures.run(sample([stuck("a", "chain-parked"), stuck("b", "spend"), stuck("c", "stay-local")]), T, ON_BOARD);
     expect(h.opened().length).toBe(3);
   });
 

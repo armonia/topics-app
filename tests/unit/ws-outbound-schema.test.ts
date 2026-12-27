@@ -234,6 +234,7 @@ describe('outbound registry contract', () => {
       'goal:updated',
       'heat:state',
       'hub:live',
+      'local-wait:changed',
       'machine:deleted',
       'machine:updated',
       'machine:upserted',
@@ -494,8 +495,9 @@ describe('outbound registry contract', () => {
   // 123 -> 124: `heat:state`, the computer's heat reading and what Topics slows for it (`server/services/machine-heat.ts`).
   // 124 -> 125: `channels:changed`, a channel linked to a project moved (CHANNEL-ROW-02).
   // Sender `server/lib/channel-live.ts`, listener `client/src/state/channelColumn.ts`.
-  test('all 125 v3 outbound types are present', () => {
-    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(125);
+  // 125 -> 126: `local-wait:changed`, a wait for a file, a process or a launchd job changed (card e502d020).
+  test('all 126 v3 outbound types are present', () => {
+    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(126);
   });
 });
 

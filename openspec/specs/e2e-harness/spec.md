@@ -376,6 +376,10 @@ che le durate non le conosce.
 
 NESSUN file SHALL essere perso e nessuno SHALL essere eseguito due volte.
 
+L'elenco SHALL nominare lo SPEC che carica il test, non il file in cui `test()` è scritto: un helper non lo
+prende nessun progetto, e il test non girerebbe mai con il giro verde. Un file elencato che non è un `.spec.ts`
+SHALL far uscire il pianificatore non-zero.
+
 Il file più lento NON SHALL finire insieme al secondo più lento, quando c'è dove
 metterlo.
 
@@ -389,6 +393,10 @@ Senza NESSUNA misura la divisione SHALL restare uniforme per numero di file — 
 il ripiego onesto, non un ordinamento inventato.
 
 Un solo shard SHALL ricevere tutto.
+
+#### Scenario: un test dichiarato in un helper
+- **GIVEN** uno spec che importa da un helper una funzione che dichiara test
+- **THEN** il piano SHALL contenere lo spec
 
 #### Scenario: un file senza durata registrata
 - **GIVEN** una spec mai misurata

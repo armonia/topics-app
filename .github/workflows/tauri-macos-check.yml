@@ -114,3 +114,10 @@ jobs:
           path: ${{ runner.temp }}/tray-menu
           retention-days: 7
           if-no-files-found: ignore
+
+      # A page's confirm, alert and prompt put a sheet on a real window, and
+      # the button pressed there is what the page reads. Last, so that its failure
+      # does not skip the other checks.
+      - name: Answer a page's dialogs on a real window
+        run: cargo run --example pane_dialogs
+        working-directory: desktop-tauri/src-tauri
