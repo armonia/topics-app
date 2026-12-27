@@ -23,6 +23,9 @@ pub struct HeldTurn {
     pub id: String,
     pub session_key: String,
     pub payload: String,
+    /// Who sent it, proven when it arrived: the credential is not in the payload.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sender: Option<Value>,
 }
 
 /// One row of the file: a message in line, or since when its session has been.
@@ -103,7 +106,8 @@ impl HeldFile {
     }
 }
 
-pub type SendHeld = Arc<dyn Fn(String, String) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send>> + Send + Sync>;
+/// Sends a message again: its session, its body and who sent it.
+pub type SendHeld = Arc<dyn Fn(String, String, Option<Value>) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send>> + Send + Sync>;
 
 /// The ceiling and the messages waiting at it. `ceiling` is `None` when it is
 /// off: messages parked before must still go.
@@ -147,7 +151,7 @@ impl TurnDoor {
     }
 
     async fn deliver(&self, turn: HeldTurn, send: SendHeld) {
-        match send(turn.session_key.clone(), turn.payload).await {
+        match send(turn.session_key.clone(), turn.payload, turn.sender).await {
             Ok(()) => {
                 if !lock(&self.waiting).contains(&turn.id) {
                     self.file.change(&turn.id, None);
@@ -160,12 +164,12 @@ impl TurnDoor {
 
     /// True when the message was parked: the route answers 202 and starts
     /// nothing. `key` identifies it, so a repeated send is parked once.
-    pub fn hold(self: &Arc<Self>, session_key: &str, key: &str, payload: String, send: SendHeld) -> bool {
+    pub fn hold(self: &Arc<Self>, session_key: &str, key: &str, payload: String, sender: Option<Value>, send: SendHeld) -> bool {
         let Some(ceiling) = self.ceiling.clone() else { return false };
         if ceiling.try_admit(session_key) {
             return false;
         }
-        let turn = HeldTurn { id: format!("{session_key}\u{0}{key}"), session_key: session_key.to_string(), payload };
+        let turn = HeldTurn { id: format!("{session_key}\u{0}{key}"), session_key: session_key.to_string(), payload, sender };
         self.file.change(&turn.id, Some(&turn));
         self.park(&ceiling, turn, send);
         true
@@ -217,9 +221,11 @@ mod tests {
         }
     }
 
-    fn sender(sent: Arc<Mutex<Vec<(String, String)>>>) -> SendHeld {
-        Arc::new(move |session, payload| {
-            sent.lock().unwrap().push((session, payload));
+    type Sent = Arc<Mutex<Vec<(String, String, Option<Value>)>>>;
+
+    fn sender(sent: Sent) -> SendHeld {
+        Arc::new(move |session, payload, from| {
+            sent.lock().unwrap().push((session, payload, from));
             Box::pin(async { Ok(()) })
         })
     }
@@ -231,10 +237,12 @@ mod tests {
         let host = Arc::new(Full(Mutex::new(vec!["busy".into()])));
         let mut config = turn_ceiling_defaults(1, Some("1"));
         config.poll_ms = 5;
-        let sent = Arc::new(Mutex::new(Vec::new()));
+        let sent = Sent::default();
+        // The name of the chat that sent it: the credential that proved it is gone.
+        let from = Some(serde_json::json!({ "sessionKey": "topic:from" }));
         let before = Arc::new(TurnDoor::new(Some(Arc::new(TurnCeiling::new(host.clone(), config))), file.clone()));
-        assert!(before.hold("topic:a", "k1", "body".into(), sender(sent.clone())));
-        assert!(before.hold("topic:a", "k1", "body".into(), sender(sent.clone())));
+        assert!(before.hold("topic:a", "k1", "body".into(), from.clone(), sender(sent.clone())));
+        assert!(before.hold("topic:a", "k1", "body".into(), from.clone(), sender(sent.clone())));
         assert_eq!(before.held().len(), 1);
         before.ceiling().unwrap().stop();
 
@@ -248,7 +256,7 @@ mod tests {
             }
             tokio::time::sleep(std::time::Duration::from_millis(5)).await;
         }
-        assert_eq!(*sent.lock().unwrap(), [("topic:a".to_string(), "body".to_string())]);
+        assert_eq!(*sent.lock().unwrap(), [("topic:a".to_string(), "body".to_string(), from)]);
         assert!(after.held().is_empty());
         std::fs::remove_dir_all(dir).unwrap();
     }
