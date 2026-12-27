@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from '
 import { CircleUser, LayoutGrid, Rows3, Search, SquareKanban, type LucideIcon } from 'lucide-react';
 import { getPaneConfig } from '@/state/pane/adapters/paneConfig';
 import { useMobile } from '@/hooks/useMobile';
+import { useOnScreenKeyboard } from '@/lib/onScreenKeyboard';
 import { formaFila, raggioSchermo, type FormaScatola } from '@/lib/safeAreaArc';
 import { BAR_FACE_CLASS, BAR_GLYPH, BAR_LABEL_TOP, MOBILE_BAR_STEP, RAISED_CONTROL } from '@/lib/selectionStyles';
 import { STATUS_ICON } from '@/lib/statusVisual';
@@ -171,9 +172,10 @@ export interface MobileChromeBarProps {
 
 export function MobileChromeBar({ onSearch, addSlot, boardInFront, onToggleBoard, onOpenProfile, mobile, waitingCount, onNextWaiting }: MobileChromeBarProps) {
   const tr = useT();
-  // `keyboardVisible` and the safe-area insets stay DEVICE questions, not width
-  // ones: `useMobile` still answers those. The width does not: it comes in.
-  const { keyboardVisible, safeAreaInsets } = useMobile();
+  // The safe-area insets stay a DEVICE question, not a width one: `useMobile`
+  // still answers it. The width does not: it comes in.
+  const { safeAreaInsets } = useMobile();
+  const keyboardVisible = useOnScreenKeyboard();
   const isMobile = mobile;
   const barraRef = useRef<HTMLDivElement>(null);
   const slotRefs = useRef<Array<HTMLDivElement | null>>([]);

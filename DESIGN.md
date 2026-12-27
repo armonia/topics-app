@@ -110,6 +110,11 @@ dimensione ha un ruolo scritto nel CSS: un valore fuori scala si aggiunge lì, m
 Sidebar, pannelli affiancati e tab; sul telefono una colonna con la barra in basso. Ogni
 pannello si apre già al suo primo frame giusto, senza salti.
 
+La tastiera a schermo non copre mai il campo in cui si scrive, su telefono e tablet. Una superficie
+che arriva in fondo allo schermo finisce a `bottom: var(--visible-bottom)`, non a 0, e un tetto
+d'altezza è una parte di `var(--visible-h)`, non di `dvh`: su iOS `dvh` ignora la tastiera. La misura
+è una sola, `client/src/lib/onScreenKeyboard.ts` (`tests/e2e/on-screen-keyboard.spec.ts`).
+
 ## Elevation & Depth
 
 Piatta: bordi sottili e piani di grigio. Ombra solo su menu, popover e modali.
@@ -437,3 +442,5 @@ la persona: le voci di «Prima queste» e «Poi». Chat finite, guasti, quote e 
   il sì vale solo se la qualità è alta: si prova nell'app vera coi dati veri, e non si unisce prima che sia stata vista.
 - 23/12 «quando si sviluppa qualcosa con audio non devo sentirlo né deve darmi fastidio» (1aa95101)
   → un video o un audio aperto da Topics parte fermo e muto, il play lo preme la persona.
+- 27/12 «da mobile non vedo l'input mentre scrivo sulla tastiera, che la tastiera ci va sopra» → il campo in
+  uso sta sempre intero sopra la tastiera, su telefono e tablet, in verticale e in orizzontale.
