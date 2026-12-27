@@ -2,7 +2,7 @@
  * @covers SUBAGENT-25
  */
 import { expect, test , describe } from "bun:test";
-import { decideRemoteSpawn, localPlaceOf, mandateTieOf, relativeToCheckout } from "./subagent-remote-decision";
+import { checkoutMentions, decideRemoteSpawn, localPlaceOf, mandateTieOf, relativeToCheckout } from "./subagent-remote-decision";
 
 test("a git repo with no mac-only resource and no explicit CLI runtime may go remote", () => {
   const decision = decideRemoteSpawn({ isGitRepo: true });
@@ -81,5 +81,14 @@ describe("SUBAGENT-42 — what a mandate names of this machine", () => {
     expect(relativeToCheckout(`work in ${cwd}: fix ${cwd}/server/a.ts and ~/.topics/worktrees/app/card/b.ts`, cwd, "/Users/me"))
       .toBe("work in .: fix server/a.ts and b.ts");
     expect(relativeToCheckout(`${cwd}-old/a.ts`, cwd, "/Users/me")).toBe(`${cwd}-old/a.ts`);
+  });
+  test("the paths of the checkout a mandate cites, with what may be punctuation around them", () => {
+    const cwd = "/Users/me/app";
+    const cited = (mandate: string) => checkoutMentions(mandate, cwd, "/Users/me").map((m) => m.candidates.at(-1));
+    expect(cited(`Fix ${cwd}/a.ts:12:5, (~/app/b.ts) and **$HOME/app/c.ts**; work in ${cwd}.`)).toEqual(["a.ts", "b.ts", "c.ts", ""]);
+    expect(cited(`${cwd}/app/[id]`)).toEqual(["app/[id"]);
+    expect(checkoutMentions(`${cwd}/app/[id]`, cwd, "/Users/me")[0]!.candidates[0]).toBe("app/[id]");
+    expect(cited(`${cwd}-old/a.ts ${cwd}.bak /Volumes/x${cwd}/a.ts`)).toEqual([]);
+    expect(relativeToCheckout(`/Volumes/x${cwd}/a.ts`, cwd, "/Users/me")).toBe(`/Volumes/x${cwd}/a.ts`);
   });
 });
