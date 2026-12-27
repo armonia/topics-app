@@ -18,7 +18,11 @@ hermetic(test);
 test.use({ video: VIDEO_ON });
 
 const MOD_ENTER = "ControlOrMeta+Enter";
-/** Longer than the reflex guard (400 ms): the elapsed time is what is being tested. */
+/**
+ * DELIBERATE FIXED WAIT. The rule under test is a clock: an Enter within 400 ms
+ * of the opening is ignored, and an Enter that does nothing leaves no trace to
+ * wait for. No condition on the page means "the guard is over".
+ */
 const settle = (page: Page) => page.waitForTimeout(500);
 
 /** An Enter the keyboard cannot send on demand: held down, inside a composition. */
