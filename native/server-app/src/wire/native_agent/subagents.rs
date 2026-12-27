@@ -507,11 +507,24 @@ mod archive_tests {
             })
             .await
             .expect("child");
+        let caps = SpendCaps { unit: Some(CapUnit::Pct), child: 0.001, chain: 0.0, parent: None };
+        let ask = |spend: Spend| async move { tokio::task::spawn_blocking(move || spend.verdict("s", Some(caps))).await.expect("thread").expect("verdict") };
+        // Spent already, and no reading yet: nobody is stopped.
+        app.ctx
+            .db
+            .write(|db| {
+                db.execute_batch(
+                    "INSERT INTO messages (id, session_key, role, content, timestamp, model, usage_prompt_tokens, usage_completion_tokens, sort_order)
+                     VALUES ('cold','s','assistant','x', strftime('%Y-%m-%dT%H:%M:%fZ','now'), 'claude-opus-5-5', 5000000, 1000, 100);",
+                )
+            })
+            .await
+            .expect("spent");
         assert_eq!((host.quota_reading(), host.points_per_usd()), (None, None));
+        assert!(!ask(spend.clone()).await.over);
         crate::wire::metering::money::quota_fixture::priced_chats(&app).await;
         assert!(host.points_per_usd().is_some_and(|rate| rate > 0.0));
-        let caps = SpendCaps { unit: Some(CapUnit::Pct), child: 0.001, chain: 0.0, parent: None };
-        let verdict = tokio::task::spawn_blocking(move || spend.verdict("s", Some(caps))).await.expect("thread").expect("verdict");
+        let verdict = ask(spend).await;
         assert!(verdict.over && verdict.detail.contains("% of the week"), "{}", verdict.detail);
     }
 
