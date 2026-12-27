@@ -10,16 +10,16 @@ import { ChainEditor } from './ChainEditor';
  * that holds it. Silent for a card with no chain and nothing to wait for, and
  * for an answer from a server that sends none of it.
  */
-export function CardChain({ task, onOpen, editable = false }: {
+export function CardChain({ task, onOpen, editor = true }: {
   task: BoardTask; onOpen: OpenTask;
-  /** The open card offers the edit even with no chain yet; a board card only beside one. */
-  editable?: boolean;
+  /** Off where the edit already has a fixed place (the open card's identity row). */
+  editor?: boolean;
 }) {
   const tr = useT();
   const locale = useLocale();
   const { blockers = [], blocking = [], waitsOn } = task;
   const linked = blockers.length > 0 || blocking.length > 0;
-  if (!editable && !waitsOn && !linked) return null;
+  if (!waitsOn && !linked) return null;
   // Cards it waits for are already the «before» row: no sentence repeats them.
   const line = waitsOn && waitsOn.kind !== 'cards' ? cardWaitLine(waitsOn, tr, locale) : null;
   const holding = waitsOn?.holding;
@@ -43,7 +43,7 @@ export function CardChain({ task, onOpen, editable = false }: {
           <span className="min-w-0 break-words">{tr('board.chain.holding', { what: holding.text, why: cardWaitLine(holding, tr, locale) })}</span>
         </button>
       )}
-      {(editable || linked) && <div><ChainEditor task={task} /></div>}
+      {editor && linked && <div><ChainEditor task={task} /></div>}
     </div>
   );
 }
