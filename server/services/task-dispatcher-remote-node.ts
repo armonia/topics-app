@@ -27,8 +27,10 @@ import { STEAL_AFTER_MS } from "./dispatch-fleet-plan";
 import { wakeBreaker, hangBreaker } from "./wake-breaker";
 import { awaitsHuman } from "../../shared/workflow";
 import { NODE_UNREACHABLE_ERROR, isPersonSpeech, isThreadSpeech } from "../../shared/board";
+import { noPicturesMessage, noPicturesMoveNote, noPicturesParkReason, NO_PICTURES_SKIP_MS, picturelessRounds, returnedPictures } from "./cloud-visual-proof";
+import { asksVisualProof } from "./visual-proof-ask";
 import type { Task, TaskService } from "./tasks";
-import { MAX_AUTO_BOUNCES, nodePreReviewBounces, nodePreReviewExhaustedReason, nodePreReviewRedMessage } from "./red-bounce";
+import { MAX_AUTO_BOUNCES, isPersonWord, nodePreReviewBounces, nodePreReviewExhaustedReason, nodePreReviewRedMessage } from "./red-bounce";
 import type { MachineCapabilities } from "./machine-capabilities";
 import { emptyRunBlocks, leaveUnfitNode, mergeRequires, returnEmptyNodeRunToTodo, type NodeNeeds } from "./task-dispatcher-remote-node-empty";
 import { assertRunBodyFits, isNodeError, type BundleResult, type CreateRunBody, type NodeRunBinding, type NodeRunComment, type NodeRunReport } from "./node-client";
@@ -371,6 +373,8 @@ export interface RemoteNodeHost {
   seatElsewhere?: (task: Task, skip: readonly string[]) => boolean;
   /** Whether an online machine outside `skip` satisfies the card's `requires` (load ignored). Absent = always skip. */
   machineFitsElsewhere?: (task: Task, skip: readonly string[]) => boolean;
+  /** A machine outside `skip` that can run the card and photograph it (a card back twice without pictures). */
+  pictureMachineExists?: (task: Task, skip: readonly string[]) => boolean;
   /** The board's effective answer language (`langFor`). Absent = no language block. */
   languageOf?: (projectId: string) => OutputLanguage;
   recordDelegatedPhase?: (input: {
@@ -1615,7 +1619,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     if (returned) return;
     // Everything from here on is the verdict on the delivery, run once the pre-review bar has answered.
     await finishLanding({
-      taskId, name, branch: branch ?? null, planted, fresh: !!fresh,
+      taskId, name, branch: branch ?? null, planted, fresh: !!fresh, cloud: isCloudRun(node.baseUrl),
       dispatchError: report.dispatchError ?? null, reportCommit: report.deliveryCommit ?? null, delegated: !!node.delegation,
       fireHook: (delivered) => fireNodeDeliverHook(delivered, node.machineId, report.deliveryCommit, report.comments),
     });
@@ -1672,7 +1676,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       ? resumeTransport(task.id, task.deliveryBranch ?? null).finally(() => measuringBeforeReview.delete(task.id))
       : Promise.resolve();
     void transport.then(() => finishLanding({
-      taskId: task.id, name: nodeName(machineId), branch: task.deliveryBranch ?? null, fresh: true,
+      taskId: task.id, name: nodeName(machineId), branch: task.deliveryBranch ?? null, fresh: true, cloud: isCloudRun(host.client?.baseUrlOf(machineId)),
       planted: planted
         ? { planted: true, commit: task.deliveryCommit ?? null, commitCount: 1, reason: null }
         : { planted: false, commit: null, commitCount: 0, reason: "il ramo non era arrivato prima del riavvio" },
@@ -1683,10 +1687,47 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       .finally(() => landingsInResume.delete(task.id));
   }
 
+  function isCloudRun(baseUrl: string | null | undefined): boolean {
+    return !!baseUrl?.startsWith("claude-cloud:");
+  }
+
+  /**
+   * A cloud delivery that owes pictures and brought none does not enter review.
+   * First round: back to the session with the reason. Second: off the cloud, to a
+   * machine with a browser, or parked when there is none. `true` = handled.
+   */
+  function sendBackForPictures(taskId: string, name: string): boolean {
+    const got = svc.get(taskId);
+    if (!got || !asksVisualProof(got.task) || returnedPictures(got.comments ?? [])) return false;
+    const { task } = got;
+    const again = picturelessRounds(got.comments ?? [], isPersonWord) > 0;
+    try {
+      if (!again) {
+        releaseAndEmit({ taskId, requeue: true, rollbackAttempt: true });
+        svc.addComment({ taskId, author: "system", content: noPicturesMessage() });
+        return true;
+      }
+      const skipped = [...(task.overflowSkipMachines ?? []), ...(task.machineId ? [task.machineId] : [])];
+      if (host.pictureMachineExists?.(task, skipped) === false) {
+        svc.addComment({ taskId, author: "system", content: noPicturesMoveNote(name) });
+        parkNodeCard(task, noPicturesParkReason());
+        return true;
+      }
+      releaseAndEmit({ taskId, requeue: true, rollbackAttempt: true });
+      // Written here and not through `requeueOffMachine`: its sole-machine branch would keep the card on the cloud.
+      emit(svc.update({ taskId, actor: "agent", by: "dispatcher", patch: { machineId: null, ...(skipped.length ? { overflowSkip: { machineId: [...new Set(skipped)].join(","), until: new Date(Date.now() + NO_PICTURES_SKIP_MS).toISOString() } } : {}) } }));
+      svc.addComment({ taskId, author: "system", kind: "service", content: noPicturesMoveNote(name) });
+      return true;
+    } catch (err) {
+      log(`node: card ${taskId} without pictures not sent back`, err);
+      return false;
+    }
+  }
+
   /** What concluding a landing needs: from the node's report, or after a restart from the card's own row (`resumeLanding`). */
   type Landing = {
     taskId: string; name: string; branch: string | null; planted: PlantBranchResult; fresh: boolean;
-    dispatchError: string | null; reportCommit: string | null; delegated: boolean;
+    dispatchError: string | null; reportCommit: string | null; delegated: boolean; cloud: boolean;
     fireHook: (delivered: { id: string; projectId: string }) => void;
   };
 
@@ -1723,6 +1764,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       }
       const spent = red && parkWhenSpent ? svc.get(taskId)?.task : undefined;
       if (red && spent) { parkNodeCard(spent, nodePreReviewExhaustedReason(name, red)); return; }
+      if (l.cloud && planted.planted && !l.dispatchError && sendBackForPictures(taskId, name)) return;
       // A run that returned no branch wasted its round: block the machine for this repository and put the
       // card back in the queue, where the dispatcher moves it to another machine. Bounded, so a card no
       // machine can publish still ends in review after a few rounds.

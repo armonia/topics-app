@@ -206,6 +206,9 @@ interface CloudRun extends PushWatch {
   bundle?: { base: string; result: BundleResult };
 }
 
+/** The `media` path of a picture that came back with the branch: held in memory, served by `fetchMedia`. */
+const BRANCH_PICTURE = "cloud-proof:";
+
 /** `account`: the login folder that created the session; every later call goes through it. */
 
 const ORIGIN_RETRIES = 10;
@@ -220,6 +223,7 @@ const EMPTY: Omit<NodeRunReport, "status" | "dispatchState" | "dispatchError" | 
 export function createCloudNodeClient(deps: CloudNodeDeps) {
   const git = deps.git ?? realGit;
   const runs = new Map<string, CloudRun>();
+  const branchPictures = new Map<string, Uint8Array>();
   const stallMs = deps.stallMs ?? 15 * 60_000;
   const now = deps.now ?? Date.now;
 
@@ -745,7 +749,17 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
           : `la sessione non ha spinto il ramo \`${run.branch}\` su origin`, ...EMPTY };
       }
       try {
-        run.bundle = await deliveryBundle({ repo: deps.repoPathOfTask(run.taskId), originUrl: run.originUrl, branch, git });
+        const { pictures, ...bundle } = await deliveryBundle({ repo: deps.repoPathOfTask(run.taskId), originUrl: run.originUrl, branch, git });
+        run.bundle = bundle;
+        if (pictures.length) {
+          const c = note(`${commit?.slice(0, 8)}-proof-${input.runId}`, "Immagini della sessione cloud."); // allow-italian: text a person reads
+          c.media = pictures.map((p) => {
+            const path = `${BRANCH_PICTURE}${input.runId}/${p.name}`;
+            branchPictures.set(path, p.bytes);
+            return path;
+          });
+          comments.push(c);
+        }
         run.finished = true;
         runs.set(input.runId, run); // only for fetchBundle, which comes right after
       } catch (err) {
@@ -755,8 +769,9 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
       return { status: "review", dispatchState: "delivered", dispatchError: null, comments, deliveryBranch: branch, deliveryCommit: commit, baseSha: run.bundle.base, stat: null };
     },
 
-    /** A bridge attachment's bytes: only files the bridge itself wrote, never another path. */
+    /** An attachment's bytes: a picture read from the branch, or a file the bridge itself wrote, never another path. */
     async fetchMedia(input: { path: string }): Promise<Uint8Array | null> {
+      if (input.path.startsWith(BRANCH_PICTURE)) return branchPictures.get(input.path) ?? null;
       if (!deps.bridge?.ownsMedia(input.path)) return null;
       try { return new Uint8Array(await readFile(input.path)); } catch { return null; }
     },

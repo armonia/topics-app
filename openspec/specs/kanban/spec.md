@@ -4221,6 +4221,16 @@ git vero, e il chip del nodo sopravvive al reload.
 - **THEN** la card SHALL andare in review con `cloud_push_denied`, nominando l'account
 - **AND** un 403 citato solo nel riassunto finale SHALL NOT bloccare l'account
 
+#### Scenario: la card chiede immagini e la consegna cloud non ne porta
+- **GIVEN** una card il cui testo o la cui barra chiede una prova per immagini, e una consegna cloud senza nessuna immagine
+- **THEN** la card SHALL NOT entrare in review, e la sessione SHALL ricevere il motivo in un secondo giro
+- **AND** al secondo giro senza immagini la card SHALL lasciare il cloud, o fermarsi col motivo se nessuna macchina può fare le foto
+
+#### Scenario: le immagini della sessione cloud tornano col ramo
+- **GIVEN** immagini committate sotto `.topics-proof/` sul ramo di consegna e tolte nel commit successivo
+- **THEN** la board SHALL leggerle dalla storia del ramo e allegarle al thread della card
+- **AND** lo scatto del ponte Mac SHALL NOT bastare per un confronto, un prima/dopo, due larghezze o una pagina che esiste solo su un ramo
+
 ### Requirement: KANBAN-77 — Un nodo è vivo finché i suoi POLL rispondono, non finché l'orologio dice di sì
 
 La vitalità di una corsa remota SHALL essere contata in POLL FALLITI
