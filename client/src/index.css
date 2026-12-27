@@ -1305,7 +1305,8 @@ html {
   .sidebar-float-bottom > .sidebar-float-ground {
     top: 0;
     bottom: var(--sidebar-float-inset);
-    background-image: linear-gradient(to top, var(--sidebar-veil) calc(100% - 12px), var(--sidebar-veil-edge));
+    /* Solid in the band under the home indicator: nothing is written there, so a row passing behind read as a stain. */
+    background-image: linear-gradient(to top, rgb(from var(--chrome-bg) r g b) calc(var(--sab, 0px) * 0.6), var(--sidebar-veil) var(--sab, 0px), var(--sidebar-veil) calc(100% - 12px), var(--sidebar-veil-edge));
   }
   /* No slivers of rows past the shapes, over the header or under the foot. Menus are portaled, so not cut. */
   .sidebar-float-list { clip-path: inset(var(--sidebar-head-inset) 0 var(--sidebar-float-inset)); }

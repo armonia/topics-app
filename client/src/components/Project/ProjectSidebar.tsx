@@ -47,6 +47,8 @@ interface ProjectSidebarProps {
    *  basename is an opaque `<id8>`). Falls back to the path's folder name. */
   displayName?: string;
   collapsed: boolean;
+  /** The window is too narrow for this column beside the work: open, it lies over it. */
+  over?: boolean;
   onToggleCollapse: () => void;
   onOpenFile?: (path: string) => void;
   onWSMessage?: (handler: (msg: WSMessage) => void) => () => void;
@@ -506,6 +508,7 @@ export function ProjectSidebar({
   projectPath,
   displayName,
   collapsed,
+  over = false,
   onToggleCollapse,
   onOpenFile,
   onWSMessage,
@@ -1259,9 +1262,13 @@ export function ProjectSidebar({
         a deliberate gesture; now that closing its last island closes it too,
         it would throw away the island the person just closed. Never opened,
         it is never mounted (KeptSection). */}
+    {over && !effectiveCollapsed && (
+      <div data-testid="project-sidebar-scrim" className="absolute inset-0 z-30 bg-black/50 modal-backdrop-enter" onClick={toggleColumn} aria-hidden="true" />
+    )}
     <KeptSection open={!effectiveCollapsed}>
     <div
       data-testid="project-sidebar"
+      data-over={over ? 'true' : undefined}
       // `bg-app-chrome`, non `bg-elevated`. Misurato in tema chiaro sul web:
       // questa colonna usciva #fafafa mentre la sidebar principale — l'altro
       // chrome della stessa finestra — usciva #eaecf0, e la pagina sotto è
@@ -1285,8 +1292,8 @@ export function ProjectSidebar({
       // ISLANDS, not one panel (25/11: each section a card of its own): the
       // column has no ground or edge of its own, each section is a card
       // (SECTION_ISLAND) on the window's ground.
-      className="flex-shrink-0 flex flex-col overflow-hidden relative"
-      style={{ width: sidebarWidth }}
+      className={`flex-shrink-0 flex flex-col overflow-hidden ${over ? 'absolute inset-y-0 left-0 z-40 bg-app-chrome pt-1.5 shadow-lg drawer-enter' : 'relative'}`}
+      style={{ width: over ? `min(${sidebarWidth}px, 80%)` : sidebarWidth }}
     >
       {/* Maniglia sul bordo destro: invisibile, si annuncia col cursore.
           Colorarla al passaggio dava al bordo della barra un aspetto diverso da

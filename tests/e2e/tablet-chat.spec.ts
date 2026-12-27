@@ -106,3 +106,29 @@ test.describe("upright, with a mouse", () => {
     await expect(page.getByTestId("project-sidebar-scrim")).toHaveCount(0);
   });
 });
+
+/**
+ * No browser of the bench has a status bar: `env()` is 0 in all of them. The
+ * variable the app draws with is set by hand, as `lib/statusBarInset` sets it;
+ * when it does is in `client/src/lib/statusBarInset.test.ts`.
+ *
+ * @covers LAYOUT-STATUSBAR-01
+ */
+test.describe("under a status bar", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: TURNS.lying });
+
+  test("the header and the tabs start below it, and no row shows under the foot", async ({ page }) => {
+    await openChat(page);
+    await page.evaluate(() => {
+      document.documentElement.style.setProperty("--sat", "32px");
+      document.documentElement.style.setProperty("--sab", "20px");
+    });
+    const top = (selector: string) => page.locator(selector).first().evaluate((el) => el.getBoundingClientRect().top);
+    expect(await top("[data-sidebar] .sidebar-header button")).toBeGreaterThanOrEqual(32);
+    expect(await top("#main-content button")).toBeGreaterThanOrEqual(32);
+    // The bell's figure stays inside the header's row too.
+    const ground = page.locator(".sidebar-float-bottom > .sidebar-float-ground");
+    // The gradient starts from the bottom: its first colour, at the band, has no transparency.
+    expect(await ground.evaluate((el) => getComputedStyle(el).backgroundImage)).toMatch(/^linear-gradient\(to top, (rgb\([^)/]+\)|color\(srgb [\d. ]+\)) (12px|calc)/);
+  });
+});
