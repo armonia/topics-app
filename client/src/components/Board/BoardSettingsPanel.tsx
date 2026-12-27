@@ -15,7 +15,7 @@
  */
 import '../../lib/i18n-board-words';
 import { useRef, useState } from 'react';
-import { CalendarClock, ChevronDown, ChevronRight, Laptop, PauseCircle, Sparkles } from 'lucide-react';
+import { CalendarClock, ChevronDown, Laptop, PauseCircle, Sparkles } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { Select } from '../Shared/Select';
 import { Switch } from '../Shared/Switch';
@@ -38,6 +38,7 @@ import {
   SettingsPanelHead,
   SETTINGS_PANEL_SHELL,
 } from './BoardSettingsSections';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 export function BoardSettingsPanel({ projectId, settings: s, dispatchOn, models, onToggleDispatch, onChanged, onClose, onError, tasks, onOpenTask, workflow, onWorkflowChanged }: {
   onOpenTask?: (id: string) => void;
@@ -92,7 +93,7 @@ export function BoardSettingsPanel({ projectId, settings: s, dispatchOn, models,
       {/* The per-board rows sit under their own divider, closed by default. */}
       <details className="group border-t border-app-border-subtle pt-2" data-testid="settings-this-board">
       <summary className="mb-2 flex min-h-6 cursor-pointer list-none items-center gap-1 text-mini font-semibold uppercase tracking-wide text-app-text-muted coarse:min-h-11">
-        <ChevronRight size={10} className="shrink-0 transition-transform group-open:rotate-90" aria-hidden="true" />
+        <FoldArrow />
         {tr('board.settings.sec.thisBoard')}
       </summary>
       <div className="space-y-2">

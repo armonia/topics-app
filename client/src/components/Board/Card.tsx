@@ -3,7 +3,7 @@ import { memo, useState, useEffect, useCallback, useMemo, useRef, useSyncExterna
 import { useDroppable } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { reviewEvidence } from '../../lib/reviewEvidence';
-import { AlarmClock, AlertTriangle, ArrowRightLeft, CalendarClock, ChevronRight, CircleHelp, CircleSlash, Clock, GitBranch, Link2, Lock, MessageSquare, Plus, RotateCcw, Send, Server, ShieldCheck, Timer, UserRound, X } from 'lucide-react';
+import { AlarmClock, AlertTriangle, ArrowRightLeft, CalendarClock, CircleHelp, CircleSlash, Clock, GitBranch, Link2, Lock, MessageSquare, Plus, RotateCcw, Send, Server, ShieldCheck, Timer, UserRound, X } from 'lucide-react';
 import { ChatMarkdown } from '../ChatMarkdown';
 import { ProjectFavicon } from '../Shared/ProjectFavicon';
 import { useIsMergedHere } from './mergedBoards';
@@ -92,6 +92,7 @@ import { useCardBoardSettings } from '../../hooks/useCardBoardSettings';
 import { readVirtualViewport, scrollParentOf } from '../../lib/boardVirtualViewport';
 import { SystemNoteFold } from './SystemNoteFold';
 import { VirtualizedCards } from './VirtualizedCards';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 // ── Column ────────────────────────────────────────────────────────────────
 // The droppable SHELL, for the same reason as `Card` below: during a drag the
@@ -400,7 +401,7 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
                 testId="kanban-todo-waiting-toggle"
                 className="w-full justify-start font-semibold"
               >
-                <ChevronRight className={`h-3.5 w-3.5 transition-transform ${waitingOpen ? 'rotate-90' : ''}`} aria-hidden />
+                <FoldArrow open={waitingOpen} />
                 {tr('board.column.waiting', { n: split.waiting.length })}
               </Button>
               {waitingOpen && <div data-testid="kanban-todo-waiting" className="space-y-2">{split.waiting.map((t) => renderCard(t))}</div>}

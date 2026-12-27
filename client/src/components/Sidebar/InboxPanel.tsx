@@ -28,7 +28,7 @@ import { AgentMeter } from '../Board/WorkMeter';
 import { DoorSheetHeader } from '../Shared/DoorSheet';
 import { atTopAttrs } from '../../lib/doorSheet';
 import {
-  Bot, CalendarClock, Check, Copy, ExternalLink, Link, ShieldCheck, ShieldX, ChevronDown, KeyRound, CircleAlert, Ellipsis, CircleCheck, CircleX, ClipboardCheck, CloudOff, Eye, Gauge, GitPullRequest, Hand,
+  Bot, CalendarClock, Check, Copy, ExternalLink, Link, ShieldCheck, ShieldX, KeyRound, CircleAlert, Ellipsis, CircleCheck, CircleX, ClipboardCheck, CloudOff, Eye, Gauge, GitPullRequest, Hand,
   MessageCircleQuestion, MessageSquare, PauseCircle, Settings, ShieldAlert, SquareCheck, Stethoscope, TerminalSquare,
   type LucideIcon,
 } from 'lucide-react';
@@ -64,6 +64,7 @@ import { EmptyState } from '../../ui/primitives/EmptyState';
 import { Button } from '../../ui/primitives/Button';
 import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
 import { WithObjectMenu } from '../Shared/WithObjectMenu';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 const REASON_ICON: Record<string, LucideIcon> = {
   question: MessageCircleQuestion,
@@ -378,10 +379,10 @@ function Fold({ group, children }: { group: BellGroup; children: () => ReactNode
   return (
     <div data-testid={`bell-group-${group.key}`} data-bell-group={group.key} data-count={group.entries.length}>
       <button type="button" data-inbox-row="" tabIndex={-1} aria-expanded={open} onClick={() => setOpen((v) => !v)} className={`${FOLD_ROW} ${isTouch ? 'min-h-11 px-3.5 text-prose' : 'min-h-8.5 px-3 text-compact'}`} data-testid="bell-fold">
+        <FoldArrow open={open} className="-mr-1 text-app-text-muted" />
         <Icon size={15} className="flex-shrink-0 text-app-text-tertiary" aria-hidden="true" />
         <span className="min-w-0 flex-1">{tr(label)}</span>
         <span className="tabular-nums text-app-text-muted">{group.entries.length}</span>
-        <ChevronDown size={13} className={`flex-shrink-0 text-app-text-muted transition-transform ${open ? '' : '-rotate-90'}`} aria-hidden="true" />
       </button>
       {open && children()}
     </div>
@@ -396,10 +397,10 @@ function OtherSection({ count, children }: { count: string; children: ReactNode 
   return (
     <section className="mt-1 border-t border-app-border/60" data-testid="bell-other">
       <button type="button" data-inbox-row="" tabIndex={-1} aria-expanded={open} onClick={() => setOpen((v) => !v)} className={`${FOLD_ROW} ${isTouch ? 'min-h-11 px-3.5 text-prose' : 'min-h-8.5 px-3 text-compact'}`} data-testid="bell-other-toggle">
+        <FoldArrow open={open} className="-mr-1 text-app-text-muted" />
         <Ellipsis size={15} className="flex-shrink-0 text-app-text-tertiary" aria-hidden="true" />
         <span className="min-w-0 flex-1">{tr('bell.other')}</span>
         <span className="tabular-nums text-app-text-muted">{count}</span>
-        <ChevronDown size={13} className={`flex-shrink-0 text-app-text-muted transition-transform ${open ? '' : '-rotate-90'}`} aria-hidden="true" />
       </button>
       {open && <div className="pl-3">{children}</div>}
     </section>
@@ -689,10 +690,10 @@ function QuietLine({ working, outside, hubDown, downSince, onClose }: {
         aria-expanded={busy ? open : undefined}
         className={`w-full flex items-center gap-2 ${isTouch ? 'min-h-11 px-3.5 text-prose' : 'min-h-8.5 px-3 text-compact'} text-left text-app-text-secondary enabled:hover:bg-app-hover focus-visible:bg-app-hover outline-none transition-colors disabled:cursor-default`}
       >
+        {busy && <FoldArrow up open={open} className="text-app-text-muted" />}
         <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${busy ? STATUS_DOT.ok : 'bg-app-text-muted'}`} aria-hidden="true" />
         <span className="flex-1 truncate tabular-nums">{busy ? tr('inbox.quiet.working', { n: total }) : tr('bell.footer.idle')}</span>
         {hubDown && <span className="flex-shrink-0 text-app-text-muted" data-testid="bell-footer-hub">{hubDownLabel(downSince, now, tr)}</span>}
-        {busy && <ChevronDown size={13} className={`flex-shrink-0 text-app-text-muted transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />}
       </button>
     </div>
   );

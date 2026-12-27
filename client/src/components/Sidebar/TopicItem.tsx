@@ -1,5 +1,5 @@
 import { useCallback, useState, memo, createElement } from 'react';
-import { ChevronRight, Pin, AppWindow } from 'lucide-react';
+import { Pin, AppWindow } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { SubagentsChip, SubagentsToggle, type SubagentsToggleState } from './SubagentsToggle';
 import type { Topic } from '@/types';
@@ -25,7 +25,7 @@ import { SwapFreezeLabel } from '@/components/Shared/SwapFreezeLabel';
 import { useSwapFreeze } from '@/state/swapFreeze';
 import { rowCommandSequence } from '@/lib/rowCommandOrder';
 import { rowCommand } from '@/lib/closedRows';
-import { sidebarRowCard, ROW_PX, ROW_GAP, ROW_H, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_CHEVRON, ROW_CHEVRON_SLOT, ROW_CARD, ROW_WIDTH_SCOPE, ROW_CHIPS_BESIDE_QUESTIONS, WIDE_ROW_ONLY, NARROW_ROW_ONLY, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, TAB_LABEL_TYPE, rowIndent, ON_FILL_TEXT, ON_FILL_TEXT_SOFT } from '@/lib/selectionStyles';
+import { sidebarRowCard, ROW_PX, ROW_GAP, ROW_H, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_CHEVRON_SLOT, ROW_CARD, ROW_WIDTH_SCOPE, ROW_CHIPS_BESIDE_QUESTIONS, WIDE_ROW_ONLY, NARROW_ROW_ONLY, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, TAB_LABEL_TYPE, rowIndent, ON_FILL_TEXT, ON_FILL_TEXT_SOFT } from '@/lib/selectionStyles';
 import { RowSplitMap } from './RowSplitMap';
 import { ClosedRowArchive } from './TabStateRing';
 import { useShiftHeld } from '@/hooks/useShiftHeld';
@@ -47,6 +47,7 @@ import type { WorktreeLabel } from '@/lib/sidebarWorktrees';
 import { ROW_EXIT_ATTR, topicRowExitKey } from '@/lib/rowExit';
 import { RenameField } from '@/components/Shared/RenameField';
 import { endInlineRename, useInlineRename } from '@/state/inlineRename';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 /* L'altezza della riga NON è più dichiarata qui: è {@link ROW_H} in
  * `lib/selectionStyles`, importata sopra. Stava in questo file come costante di
@@ -478,10 +479,7 @@ export const TopicItem = memo(function TopicItem({
           // chevrons of the column line up instead of landing at 8, 10 and 11.
           className={`${ROW_CHEVRON_SLOT} tap-expand-y h-full transition-colors`}
         >
-          <ChevronRight
-            size={ROW_CHEVRON}
-            className={cn('transition-transform duration-fast', isExpanded && 'rotate-90')}
-          />
+          <FoldArrow open={isExpanded} />
         </button>
       ) : null}
 

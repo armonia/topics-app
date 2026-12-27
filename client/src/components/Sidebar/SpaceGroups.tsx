@@ -30,7 +30,7 @@
  * qualcosa che resta invisibile.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { AppWindow, ChevronDown, ChevronRight, CornerDownLeft, Merge, Pencil } from 'lucide-react';
+import { AppWindow, CornerDownLeft, Merge, Pencil } from 'lucide-react';
 import { usePaneStore } from '../../state/pane/store';
 import { DEFAULT_SPACE_ID } from '../../state/pane/types';
 import { isLiveSpaceId } from '../../state/pane/reducers/spaces';
@@ -50,6 +50,7 @@ import { useT } from '../../hooks/useT';
 import { spaceKey, useQuestionsHere } from './questionPlaces';
 import { openChatWithQuestions } from '../../state/chatQuestions';
 import { QuestionsChip } from './QuestionsChip';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 interface CardMenuState {
   x: number;
@@ -88,7 +89,6 @@ export function SpaceGroupCard({ card, expanded, onToggle, children }: SpaceGrou
   }, [renaming]);
   const meta = spaces[card.id];
   const isDefault = card.id === DEFAULT_SPACE_ID;
-  const Chevron = expanded ? ChevronDown : ChevronRight;
   const [dropping, setDropping] = useState(false);
   // «Il GRUPPO è l'unità» era un modello inutilizzabile dal telefono: rinominare,
   // staccare in una finestra, richiamare indietro, sciogliere — tutto e solo
@@ -231,7 +231,7 @@ export function SpaceGroupCard({ card, expanded, onToggle, children }: SpaceGrou
           // e si leggono come una colonna storta.
           className={`tap-expand ${ROW_GLYPH_SLOT} h-5 rounded text-app-text-tertiary transition-colors hover:bg-black/10 dark:hover:bg-white/10`}
         >
-          <Chevron size={12} aria-hidden="true" />
+          <FoldArrow open={expanded} />
         </button>
         {renaming ? (
           <RenameField

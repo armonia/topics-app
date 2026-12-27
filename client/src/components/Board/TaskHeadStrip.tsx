@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, FileText, Server, ShieldCheck, ShieldX, Sparkles } from 'lucide-react';
+import { FileText, Server, ShieldCheck, ShieldX, Sparkles } from 'lucide-react';
 import type { Dispatch, ReactNode, RefObject, SetStateAction } from 'react';
 import { Spinner } from '../Shared/Spinner';
 import { STATUS_CHIP } from '@/lib/statusVisual';
@@ -9,6 +9,7 @@ import { canDecideReview } from '../../../../shared/board';
 import { ReviewDecisionRow } from './TaskDeliveryBand';
 import { TaskChoiceRow } from './TaskChoiceRow';
 import { forcesChecksGate } from './taskActionWords';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 type Tr = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -20,7 +21,7 @@ function MoreToggle({ open, onClick, testId, label }: { open: boolean; onClick: 
   return (
     <button type="button" data-testid={testId} aria-expanded={open} onClick={onClick}
       className="ml-auto flex shrink-0 items-center gap-1 rounded px-2 py-1 text-compact leading-4 text-app-text-muted hover:bg-black/5 dark:hover:bg-white/5 hover:text-app-text coarse:min-h-11">
-      {open ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+      <FoldArrow open={open} />
       {label}
     </button>
   );

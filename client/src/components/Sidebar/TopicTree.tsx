@@ -8,7 +8,7 @@ import { boardIdForPath } from '../../lib/board';
 import { Dialog } from '../Shared/Dialog';
 import type { TerminalAgentType } from '../../../../shared/terminal-session-types';
 import { STATUS_ICON } from '../../lib/statusVisual';
-import { FileCode, FolderTree, GitBranch, ChevronRight, ArrowUpRight, Archive, ArchiveRestore, TerminalSquare, Globe, FolderOpen, MoreHorizontal, Plus, X, CheckCheck, Pin, PinOff, LayoutGrid, Activity, BookOpen, Cpu, BarChart3, Workflow, Kanban, UserRound, BellOff, BellRing, HardDrive, FileText, type LucideIcon, Share2, Gauge } from 'lucide-react';
+import { FileCode, FolderTree, GitBranch, ArrowUpRight, Archive, ArchiveRestore, TerminalSquare, Globe, FolderOpen, MoreHorizontal, Plus, X, CheckCheck, Pin, PinOff, LayoutGrid, Activity, BookOpen, Cpu, BarChart3, Workflow, Kanban, UserRound, BellOff, BellRing, HardDrive, FileText, type LucideIcon, Share2, Gauge } from 'lucide-react';
 import {
   usePendingActionStatus,
   useTerminalPendingStatus,
@@ -49,7 +49,6 @@ import { TopicCardRows } from './TopicCardsNest';
 import { TopicPageRows } from './TopicPagesNest';
 import { useTopicPages } from '../../state/topicBrowserPages';
 import { DisclosureBody } from '../Chat/DisclosureBody';
-import { FoldChevron } from './FoldChevron';
 import { ProjectShell, ShutCues } from './ProjectShell';
 import { ScrollThumb } from './ScrollThumb';
 import { openCardsByTopic } from './topicCards';
@@ -74,7 +73,7 @@ import { isStrayProjectPane } from '@/lib/projectPanes';
 import { GO_TO_PANE_EVENT, showPaneInWindow } from '@/lib/windowTabs';
 import { isTauri } from '@/lib/shell';
 import { NotificationBadge } from '@/components/Shared/NotificationBadge';
-import { sidebarRowCard, NAV_ROW, NAV_TILE_LABEL, NAV_TILE_BADGE, NAV_TILE_SIDE, rowIndent, ROW_CHEVRON_SLOT_BARE, ROW_PX, ROW_GAP, ROW_H, ROW_INSET, COLUMN_GAP, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_GLYPH, ROW_GLYPH_SLOT, ROW_CARD, ROW_WIDTH_SCOPE, WIDE_ROW_ONLY, NARROW_ROW_ONLY, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, ON_FILL_TEXT, ON_FILL_TEXT_SOFT, SIDEBAR_HOVER, TAB_LABEL, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
+import { sidebarRowCard, NAV_ROW, NAV_TILE_LABEL, NAV_TILE_BADGE, NAV_TILE_SIDE, rowIndent, ROW_CHEVRON_HIT, ROW_CHEVRON_SLOT, ROW_PX, ROW_GAP, ROW_H, ROW_INSET, COLUMN_GAP, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_GLYPH, ROW_GLYPH_SLOT, ROW_CARD, ROW_WIDTH_SCOPE, WIDE_ROW_ONLY, NARROW_ROW_ONLY, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, ON_FILL_TEXT, ON_FILL_TEXT_SOFT, SIDEBAR_HOVER, TAB_LABEL, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
 import { startDragPreview } from '@/lib/dragPreview';
 import { useLongPress, openContextMenuAt } from '@/hooks/useLongPress';
 import { TerminalStatusLine, ProjectElapsed } from '@/components/Shared/SessionActivity';
@@ -122,6 +121,7 @@ import { useMoveChat } from '@/hooks/useMoveChat';
 import { useRefMirror } from '@/hooks/useRefMirror';
 import { chatsBelow } from '@/lib/chatMove';
 import { WorktreeChip } from './WorktreeChip';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 /**
  * Le sezioni della vista per STATO, nell'ordine in cui si leggono: il tier
@@ -1697,6 +1697,20 @@ export function TopicTree({
               leggerla. Attilio, 07/08: «con il primo click aprire l'accordion e
               con il secondo eventualmente aprire il progetto». Il chevron resta
               la scorciatoia per chi vuole solo aprire e chiudere. */}
+          {/* THE ARROW LEADS, in the column of every other row that opens. A folder's project with nothing open has
+              nothing to unfold. Its box is the slot alone in the flow, and wider for the hand: 24 with a mouse (WCAG
+              target size), 44 under a finger, laid over the row's own padding. */}
+          {!(item.inFolder && children.length === 0) && (
+            <button
+              onClick={(e) => { e.stopPropagation(); toggleProject(item); }}
+              className={`${ROW_CHEVRON_SLOT} relative z-10 text-app-text-secondary hover:text-app-text transition-colors ${ROW_CHEVRON_HIT} tap-expand-y`}
+              data-testid={`project-chevron-${item.name}`}
+              aria-label={tr(isExpanded ? 'sidebar.foldNamed' : 'sidebar.unfoldNamed', { name: item.name })}
+              aria-expanded={isExpanded}
+            >
+              <FoldArrow open={isExpanded} />
+            </button>
+          )}
           <button
             onClick={() => {
               if (isMobile) {
@@ -1777,24 +1791,6 @@ export function TopicTree({
             <ProjectGlyphSlot path={pp} />
             <ProjectRowName projectPath={pp} name={item.name} lastActivity={item.lastActivity} />
           </button>
-          {/* A folder's project with nothing open has nothing to unfold. */}
-          {!(item.inFolder && children.length === 0) && (
-            <button
-              onClick={(e) => { e.stopPropagation(); toggleProject(item); }}
-              // To the right of the title, as in the project sidebar's panels.
-              // Under a finger the box is 44 wide (the glyph stays 14) and laid over the gaps at its
-              // sides: the empty width is the name's.
-              // With a mouse the box is 24 (WCAG target size) yet the flow keeps
-              // only 2: -ml-2 eats the gap before it, so it starts where the title
-              // ends and steals none of it, and -mr-3.5 gives the rest back.
-              className={`${ROW_CHEVRON_SLOT_BARE} w-6 -ml-2 -mr-3.5 pointer-coarse:w-11 pointer-coarse:-mr-2 tap-expand-y h-full text-app-text-secondary hover:text-app-text transition-colors`}
-              data-testid={`project-chevron-${item.name}`}
-              aria-label={tr(isExpanded ? 'sidebar.foldNamed' : 'sidebar.unfoldNamed', { name: item.name })}
-              aria-expanded={isExpanded}
-            >
-              <FoldChevron open={isExpanded} />
-            </button>
-          )}
           {questionsChip && (
             <span className={`pointer-fine:ml-1.5 flex flex-shrink-0 ${boardChipShown ? 'pointer-fine:@min-[300px]/row:-mr-1.5' : ''}`}>
               {questionsChip}
@@ -1952,16 +1948,12 @@ export function TopicTree({
             aria-label={tr('names.section', { label })}
             className={`flex items-center ${ROW_GAP} flex-1 min-w-0 h-full text-left`}
           >
+            <span className={ROW_CHEVRON_SLOT}><FoldArrow open={!isCollapsed} className="text-app-text-secondary" /></span>
             <Icon size={14} className="text-app-text-secondary flex-shrink-0" />
             <span className={TAB_LABEL}>{label}</span>
             {items.length > 0 && (
               <span className="text-mini text-app-text-tertiary">{items.length}</span>
             )}
-            <ChevronRight
-              size={12}
-              aria-hidden="true"
-              className={`transition-transform duration-fast text-app-text-tertiary ${!isCollapsed ? 'rotate-90' : ''}`}
-            />
           </button>
           {/* Nessun `pr-1`: il padding di destra ora è quello della card
               (ROW_PX), lo stesso che allinea in colonna badge e spinner di

@@ -38,6 +38,7 @@ import { SkeletonRows } from '../Shared/Skeleton';
 import { shortcut } from '../../lib/shortcutLabel';
 import { errMessage } from '../../lib/errMessage';
 import { isConflicted } from '../../../../shared/git-conflict';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 interface GitChangesProps {
   projectPath: string;
@@ -837,9 +838,9 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
                 toglie forza a quelli che lo sono — e le icone sorelle, File e
                 Processi, non sono colorate. Muto resta solo il caso «non e un
                 repo», che e un'informazione vera. */}
+            <FoldArrow open={expanded} className="text-app-text-tertiary" />
             <GitBranch size={14} className={`flex-shrink-0 ${notGit ? 'text-app-text-muted' : ''}`} />
             <span className={`truncate ${notGit ? 'text-app-text-muted' : ''}`}>Git</span>
-            <ChevronRight size={12} className={`flex-shrink-0 transition-transform duration-fast text-app-text-tertiary ${expanded ? 'rotate-90' : ''}`} />
           </div>
           {/* Right: branch + badges + refresh */}
           {/* La propagazione si ferma solo sui CONTROLLI, non su tutto il
@@ -1479,7 +1480,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
                       onClick={() => setStagedExpanded(v => !v)}
                       className="flex items-center gap-1 text-mini font-medium text-app-text-tertiary uppercase tracking-wider hover:text-app-text-hover transition-colors"
                     >
-                      {stagedExpanded ? <ChevronDown size={10} /> : <ChevronRight size={10} />}
+                      <FoldArrow open={stagedExpanded} />
                       Staged ({fullStagedFiles.length})
                     </button>
                     <button
@@ -1502,7 +1503,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
                       onClick={() => setUnstagedExpanded(v => !v)}
                       className="flex items-center gap-1 text-mini font-medium text-app-text-tertiary uppercase tracking-wider hover:text-app-text-hover transition-colors"
                     >
-                      {unstagedExpanded ? <ChevronDown size={10} /> : <ChevronRight size={10} />}
+                      <FoldArrow open={unstagedExpanded} />
                       Changes ({fullUnstagedFiles.length})
                     </button>
                     <button
@@ -1835,7 +1836,7 @@ function CompactFileList({
                 onClick={onToggleStaged}
                 className="flex items-center gap-1 text-mini font-medium text-app-text-tertiary uppercase tracking-wider hover:text-app-text-hover transition-colors"
               >
-                {stagedExpanded ? <ChevronDown size={10} /> : <ChevronRight size={10} />}
+                <FoldArrow open={stagedExpanded} />
                 Staged ({stagedFiles.length})
               </button>
               <button
@@ -1856,7 +1857,7 @@ function CompactFileList({
                 onClick={onToggleUnstaged}
                 className="flex items-center gap-1 text-mini font-medium text-app-text-tertiary uppercase tracking-wider hover:text-app-text-hover transition-colors"
               >
-                {unstagedExpanded ? <ChevronDown size={10} /> : <ChevronRight size={10} />}
+                <FoldArrow open={unstagedExpanded} />
                 Changes ({unstagedFiles.length})
               </button>
               <button

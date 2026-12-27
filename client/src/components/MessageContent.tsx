@@ -7,7 +7,7 @@ import { MessageWithAnswers } from './Chat/QuestionAnswer';
 import { type Components, type ExtraProps } from 'react-markdown';
 import { ChatMarkdown } from './ChatMarkdown';
 import { highlightCode, subscribeHighlighter, highlighterReady } from '../lib/syntaxHighlight';
-import { Copy, Check, CheckCheck, Layers, ChevronRight, Bell, Activity, SquareTerminal } from 'lucide-react';
+import { Copy, Check, CheckCheck, Layers, Bell, Activity, SquareTerminal } from 'lucide-react';
 import { splitCompactionSummary } from '../lib/compactionSummary';
 import { CompactionHoistContext } from './Chat/compactionHoist';
 import type { PlanDecisionHandler } from './Chat/planDetection';
@@ -42,6 +42,7 @@ import { useCommandRun } from './Chat/useCommandRun';
 import { RunButtons, RunConfirmStrip } from './Chat/CodeBlockRunControls';
 import { stripAnsi } from '../lib/stripAnsi';
 import { MediaRenderer } from './MediaBlocks';
+import { FoldArrow } from '../ui/primitives/FoldArrow';
 
 // Only a block that has been run draws one: its output reader stays out of the first load.
 const CommandRunBlock = lazy(async () => {
@@ -603,10 +604,10 @@ function CompactionSummaryFold({ summary, components }: { summary: string; compo
         aria-expanded={open}
         className="flex items-center gap-1.5 rounded-full border border-app-border/60 bg-app-hover/40 px-2.5 py-0.5 text-mini text-app-text-muted hover:bg-app-hover transition-colors"
       >
+        <FoldArrow open={open} />
         <Layers size={12} className="flex-shrink-0" />
         <span className="font-medium">{tr('compaction.summaryTitle')}</span>
         <span className="text-app-text-muted/70">· ~{approxK}k token</span>
-        <ChevronRight size={12} className={`transition-transform ${open ? 'rotate-90' : ''}`} />
       </button>
       <DisclosureBody open={open} className="pt-1.5 prose prose-sm max-w-none opacity-70 prose-p:my-0.5 prose-headings:my-1.5 prose-ul:my-0.5 prose-ol:my-0.5 prose-li:my-0 prose-pre:my-1.5">
         <ChatMarkdown components={components}>{summary}</ChatMarkdown>

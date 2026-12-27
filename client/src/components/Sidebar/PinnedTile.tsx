@@ -8,7 +8,6 @@ import { useMobile } from '../../hooks/useMobile';
 import { openContextMenuAt } from '../../hooks/useLongPress';
 import { useTouchDrag } from '../../hooks/useTouchDrag';
 import { ProjectFavicon } from '../Shared/ProjectFavicon';
-import { FoldChevron } from './FoldChevron';
 import { useProjectIcon } from '../Shared/projectIconStore';
 import { useTileNumbers } from './rowNumbers';
 import { QuestionsChip, QuestionsSign } from './QuestionsChip';
@@ -27,6 +26,7 @@ import { isCalendarPageUrl } from '../../../../shared/calendar';
 import { HOME_ANCHOR_ATTR } from '../../lib/openHome';
 import { TopicColorDot } from '../Shared/TopicColorDot';
 import { topicColorInk } from '../../lib/topicColor';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 /**
  * Il glifo di TIPO, per le cose il cui titolo da solo non basta a
@@ -61,7 +61,7 @@ const UTILITY_ICONS: Record<string, LucideIcon> = {
  *  form, not of the glyph. */
 function ExpandChevron({ expanded }: { expanded: boolean }) {
   return (
-    <FoldChevron open={expanded} testId="pinned-expand-hint" className="flex-shrink-0 text-app-text-tertiary" />
+    <FoldArrow open={expanded} testId="pinned-expand-hint" className="flex-shrink-0 text-app-text-tertiary" />
   );
 }
 
