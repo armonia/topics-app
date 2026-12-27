@@ -9,8 +9,12 @@ pub(crate) use governor::{record_frozen_tree, release_frozen_tree, start_times};
 pub(crate) use machine::Descendants;
 pub(in crate::wire) mod host;
 mod machine;
+#[cfg(test)]
+pub(in crate::wire) mod quota_fixture;
 mod routes;
 mod services;
+
+pub(in crate::wire) use services::message_quota_pct;
 
 use std::sync::Arc;
 

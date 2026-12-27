@@ -232,6 +232,24 @@ fn message_quota_pct(m: &Figures, rates: &QuotaRates) -> Option<f64> {
     rate.map(|rate| spend.weight * rate)
 }
 
+/// `messageQuotaField` of a message or of the figures of a frame, to four
+/// decimals; `None` when the history cannot price it.
+pub fn message_quota_field(message: &Value, provider: Option<&str>, rates: &QuotaRates) -> Option<f64> {
+    let text = |key: &str| message[key].as_str().map(str::to_string);
+    let n = |key: &str| message[key].as_f64().unwrap_or(0.0);
+    let figures = Figures {
+        timestamp: text("timestamp").unwrap_or_default(),
+        model: text("model"),
+        provider: provider.map(str::to_string),
+        prompt: n("usagePromptTokens"),
+        completion: n("usageCompletionTokens"),
+        cache_read: n("cacheReadTokens"),
+        cache_creation: n("cacheCreationTokens"),
+        cache_creation_1h: n("cacheCreation1hTokens"),
+    };
+    message_quota_pct(&figures, rates).map(|pct| (pct * 10_000.0).round() / 10_000.0)
+}
+
 /// The share of each chat that has messages of its own, summed exactly as the
 /// chat shows them, one by one. `None`: its messages cannot be priced, which
 /// drops the split figure.
