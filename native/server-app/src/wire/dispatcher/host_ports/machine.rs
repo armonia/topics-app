@@ -13,7 +13,7 @@ use topics_server_metering::machine::fleet::Fleet;
 use topics_server_shared::api::process_env;
 use topics_server_tasks::side::cards::live_weight::CardLiveWeights;
 
-use super::super::super::capacity::ResourceBlock;
+use super::super::super::capacity::{Peaks, ResourceBlock};
 use super::super::DispatcherHost;
 use super::not_wired;
 
@@ -134,6 +134,10 @@ impl DispatcherHost {
         };
         let weights = weights.lock().unwrap_or_else(PoisonError::into_inner);
         read(&weights)
+    }
+
+    pub(super) fn peaks(&self) -> Arc<Peaks> {
+        self.app.services.get::<Peaks>()
     }
 
     pub(super) fn live_weight(&self, task_id: &str) -> Option<Value> {

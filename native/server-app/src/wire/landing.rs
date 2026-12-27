@@ -22,7 +22,8 @@
 //! The automatic land also leaves a card somebody took, and a quiet copy lands
 //! nothing on its own.
 //!
-//! A landed card keeps its worktree and its branch: nobody can tell who is in them.
+//! A landed card loses its worktree and its branch once main holds the work, unless
+//! something in the folder is unsaved or a turn may be open in it.
 //!
 //! No route: `POST|GET /api/boards/:projectId/tasks/:taskId/land` are in
 //! `server-tasks-api`.
