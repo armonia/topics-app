@@ -4,7 +4,7 @@
  * «For you» gives Review the room of the empty columns; a card says what it asks as soon as it opens; one button per
  * decision; the same menu in every view; on a phone every command is one tap away and nothing scrolls sideways to it.
  *
- * @covers KANBAN-FOR-YOU-ROOM-01, KANBAN-SEARCH-ROOM-01, KANBAN-MANDATE-01, KANBAN-ONE-DECISION-01, KANBAN-CARD-MENU-01,
+ * @covers KANBAN-FOR-YOU-ROOM-01, KANBAN-REVIEW-WHOLE-01, KANBAN-SEARCH-ROOM-01, KANBAN-MANDATE-01, KANBAN-ONE-DECISION-01, KANBAN-CARD-MENU-01,
  * KANBAN-MISSING-01, KANBAN-REPLY-CONTRAST-01, KANBAN-PHONE-SHEET-01, KANBAN-COMPOSER-CHIPS-01
  */
 import { expect, type Locator, type Page } from "@playwright/test";
@@ -70,6 +70,38 @@ test.describe("at 1440", () => {
     await page.mouse.up();
     await expect.poll(async () => (await onServer(page, "export")).status).toBe("todo");
     expect((await page.request.patch(`/api/boards/${scene.board.export}/tasks/${scene.ids.export}`, { data: { status: "review" } })).ok()).toBe(true);
+  });
+
+  test("«All»: with four full columns and the sidebar open, Review ends inside the window and nothing scrolls", async ({ page }) => {
+    test.info().annotations.push({ type: "spec", description: "KANBAN-REVIEW-WHOLE-01" });
+    await openSceneBoard(page, "all");
+    await expect(card(page, "form")).toBeVisible();
+    const measure = async () => {
+      const row = page.getByTestId("kanban-columns-row");
+      const box = async (status: string) => (await column(page, status).boundingBox())!;
+      const [backlog, todo, working, review] = await Promise.all(["backlog", "todo", "in_progress", "review"].map(box));
+      return {
+        sidebar: (await row.boundingBox())!.x,
+        reviewEnd: review!.x + review!.width, review: review!.width,
+        narrowest: Math.min(backlog!.width, todo!.width, working!.width),
+        over: await row.evaluate((el) => el.scrollWidth - el.clientWidth),
+      };
+    };
+    // The least a working column may be worth: 260 as soon as the row allows it, 232 only where four times 260 cannot fit.
+    for (const [width, floor] of [[1280, 231], [1440, 260], [1728, 287]] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect.poll(async () => (await measure()).over, { message: `the row does not scroll at ${width}` }).toBeLessThanOrEqual(0);
+      const at = await measure();
+      test.info().annotations.push({ type: "measure", description: `${width}: ${JSON.stringify(at)}` });
+      expect(at.sidebar, "the sidebar is open").toBeGreaterThan(200);
+      expect(at.reviewEnd, `Review ends inside the window at ${width}`).toBeLessThanOrEqual(width);
+      expect(at.narrowest, `a working column can still be read at ${width}`).toBeGreaterThanOrEqual(floor);
+      expect(at.review, `Review is the widest at ${width}`).toBeGreaterThan(at.narrowest);
+    }
+    // Narrower than that the four cannot fit: the row scrolls, and the columns have their usual width back.
+    await page.setViewportSize({ width: 1180, height: 900 });
+    await expect.poll(async () => (await measure()).over).toBeGreaterThan(100);
+    expect((await measure()).narrowest).toBeGreaterThanOrEqual(287);
   });
 
   test("the search shows its whole hint, and the row still fits the board", async ({ page }) => {

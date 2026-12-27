@@ -277,6 +277,8 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
   // a telefono: la review è la superficie su cui si decide, e da mobile è UNA
   // slide intera. Il tetto (`max-w`) resta il limite di leggibilità.
   // Da `sm` in su non cambia niente: 22rem, e 32rem da `lg`.
+  // Quando la riga può tenerle tutte e quattro, i pavimenti cedono prima dello
+  // scorrimento e Review resta intera: vedi `COLUMN_WIDTH`.
   //
   // …E IL PAVIMENTO NON BASTA SENZA `min-w-0`. Un flex item nasce con
   // `min-width: auto`, cioè «mai più stretto del tuo contenuto», e quel minimo

@@ -9,6 +9,7 @@ import type { ReactNode } from 'react';
 import type { Pane } from '../../types';
 import { useTopics } from '../../contexts/TopicsContext';
 import { openContextMenuAt, useLongPress } from '../../hooks/useLongPress';
+import { useChannelLabel } from '../../hooks/useChannelLabel';
 import { useT } from '../../hooks/useT';
 import { NEW_TAB_LABEL, browserTabLabel } from '../../lib/browserTabLabel';
 import { getProjectLabel } from '../../lib/projectLabel';
@@ -32,7 +33,8 @@ export function PhoneTitle({ pane, actions, leading }: { pane: Pane; actions: Ta
   const renameKey = tabRenameKey(pane.id);
   const save = useInlineRename(renameKey);
   const sheetKey = `title:${pane.id}`;
-  const raw = pane.type === 'browser' ? browserTabLabel(pane) : pane.title || getPaneConfig(pane.type).label;
+  const channelLabel = useChannelLabel();
+  const raw = pane.type === 'browser' ? browserTabLabel(pane) : (pane.type === 'channel' && channelLabel) || pane.title || getPaneConfig(pane.type).label;
   const label = pane.type === 'browser' && raw === NEW_TAB_LABEL ? tr('newTab.title') : raw;
   return (
     <div

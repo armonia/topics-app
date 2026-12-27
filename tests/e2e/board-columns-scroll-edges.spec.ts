@@ -210,10 +210,11 @@ test.describe("Board — colonne: bordi e banda della scrollbar", () => {
   test("the flat columns row keeps room at both ends and a band for its scrollbar", async ({ page }) => {
     await resetPaneStore(page.request, []);
     await openBoard(page);
-    // The 1440 pair for the review; the bars are measured at 1280 below as well.
-    await judge(page.getByTestId("kanban-columns-row"), "flat 1440", page, "");
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await judge(page.getByTestId("kanban-columns-row"), "flat 1280", page, null);
+    // Widths where the four columns do not fit: from 1280 up the row does not scroll (KANBAN-REVIEW-WHOLE-01).
+    await page.setViewportSize({ width: 1180, height: 900 });
+    await judge(page.getByTestId("kanban-columns-row"), "flat 1180", page, "");
+    await page.setViewportSize({ width: 1024, height: 800 });
+    await judge(page.getByTestId("kanban-columns-row"), "flat 1024", page, null);
   });
 
   test("the row inside a project lane keeps the same room and the same band", async ({ page }) => {
@@ -222,8 +223,9 @@ test.describe("Board — colonne: bordi e banda della scrollbar", () => {
     await groupByProject(page);
     const laneRow = page.locator(`[data-testid="board-lane"][data-project-id="${ID_A}"]`).getByTestId("board-lane-columns-row");
     await expect(laneRow).toBeVisible();
-    await judge(laneRow, "lane 1440", page, "lane-");
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await judge(laneRow, "lane 1280", page, null);
+    await page.setViewportSize({ width: 1180, height: 900 });
+    await judge(laneRow, "lane 1180", page, "lane-");
+    await page.setViewportSize({ width: 1024, height: 800 });
+    await judge(laneRow, "lane 1024", page, null);
   });
 });

@@ -27,6 +27,7 @@ import SYSTEM_HEALTH_EN from './i18n-system-health-en';
 import PROCESSES_EN from './i18n-processes-en';
 import IDENTITY_EN from './i18n-identity-en';
 import BROWSER_TAB_EN from './i18n-browser-tab-en';
+import COLUMN_EN from './i18n-column-en';
 
 const EN = {
   ...SPEND_EN,
@@ -53,6 +54,7 @@ const EN = {
   ...PROCESSES_EN,
   ...IDENTITY_EN,
   ...BROWSER_TAB_EN,
+  ...COLUMN_EN,
   // The files of this computer (HOME-FILE-07); the page's own strings come with its chunk (`i18n-home-files-en.ts`).
   'homeFiles.open.mac': 'Files on this Mac',
   'homeFiles.open.other': 'Files on this computer',
@@ -548,7 +550,6 @@ const EN = {
   'chat.command.effortSet': 'Effort set: {level}',
   'goal.loop.waitingYou': 'waiting for you',
   'goal.loop.stop': 'Stop chasing this goal by itself',
-  'goal.loop.count': 'continuation {n} of {max}',
   'goal.byAgent': 'proposed by the agent',
   'goal.promote': 'Make it mine: the agent can no longer replace it',
   'cmd.ran': 'You ran {what} /{name}. Open to see what is inside',
@@ -936,7 +937,6 @@ const EN = {
   'notif.push.swFailed': 'The service worker does not register on this address',
   'notif.push.swFailedHint': 'Without a service worker no notification arrives. It is usually the certificate: on the iPhone enable the local CA in Settings › General › About › Certificate Trust Settings, then reopen Topics from the Home Screen and try again.',
 
-  'browser.find.placeholder': 'Find in page',
   'browser.find.caseOn': 'Match case: on',
   'browser.find.case': 'Match case',
   'browser.find.prev': 'Previous (⇧⏎)',
@@ -1102,8 +1102,8 @@ const EN = {
   'board.night.endsIn': 'Switches off in {t}',
   'time.lessThanAMinute': 'less than a minute',
   'time.minutes': '{n} min',
-  'time.hours': '{n}h',
-  'time.hoursMinutes': '{h}h {m}min',
+  'time.hours': '{n} h',
+  'time.hoursMinutes': '{h} h {m} min',
   'tab.menu.rename': 'Rename',
   'tab.menu.closeOthers': 'Close the others',
   'tab.menu.zoom': 'Zoom',
@@ -1648,6 +1648,8 @@ const EN = {
   'profile.followers.emptyFollowing': 'You do not follow anybody yet.',
   'profile.followers.private': 'This person does not publish their followers.',
   'profile.notFound': 'This profile is not available.',
+  'profile.failed': 'Could not read your profile.',
+  'profile.failedWhy': 'Reason: {why}',
   'profile.back': 'Back to your profile',
   'profile.people': 'People',
   'privacy.showProfile.label': 'Profile visible',
@@ -2081,7 +2083,6 @@ const EN = {
   'task.usage.model': 'Model',
   'task.usage.tokens': 'Tokens',
   'task.usage.memory': 'Memory',
-  'task.usage.cpu': 'Processor',
   'task.usage.quota': 'Weekly quota',
   'task.usage.started': 'Started',
   'task.usage.speed': '{n} tokens per second',
@@ -2612,8 +2613,8 @@ const EN = {
   'sidebar.undo': 'Undo',
   'sidebar.noChatWaiting': 'No chat is waiting for you',
   'sidebar.noOtherChatWaiting': 'No other chat is waiting for you',
-  'sidebar.waitingDoor': 'Waiting',
-  'sidebar.waitingDoorName': 'Waiting, {n}',
+  'sidebar.waitingDoor': 'Blocked',
+  'sidebar.waitingDoorName': 'Chats blocked on you: {n}',
   'sidebar.waitingDoorTitle': 'Go to the next chat waiting for you',
   'sidebar.profileDoorTitle': 'Profile and statistics',
   'sidebar.profileDoorTitleNamed': '{nome}. Profile and statistics',
@@ -2664,6 +2665,14 @@ const EN = {
   // ── The three words every surface used to rewrite on its own.
   'common.close': 'Close',
   'common.retry': 'Retry',
+  'read.failed': 'Could not read this.',
+  'read.failedWhy': 'There may be something not shown here.',
+  'read.partial': 'Part of the data did not arrive.',
+  'freshness.reading': 'Reading',
+  'freshness.now': 'updated now',
+  'freshness.ago': 'updated {label} ago',
+  'freshness.stale': 'stopped · {text}',
+  'freshness.never': 'never read',
   'common.loading': 'Loading…',
   // ── Editor: the tabs and the file that did not load.
   'editor.tab.close': 'Close {name}',
@@ -3052,7 +3061,6 @@ const EN = {
   'notifications.empty': 'No notifications',
   'notifications.loadMore': 'Load older notifications',
   'notifications.loadingMore': 'Loading…',
-  // ── Project strip under the board.
   // ── Sidebar rows.
   'sidebar.noTabs': 'No tabs',
   'sidebar.closeBrowser': 'Close browser',
@@ -3863,6 +3871,8 @@ const EN = {
   'stepper.increase': 'Increase {name}',
   // Quota by project: the menu's 24h limit, the sidebar meter, the Dashboard table.
   'projectQuota.limit': 'Limit',
+  'projectQuota.limitDay': 'Cap over 24 hours: all automatic work',
+  'projectQuota.limitDayHint': 'In % of one Claude account-week. Past it the project pauses: no cards, automations or sub-agents. Your own messages always go.',
   'projectQuota.unit': 'Unit',
   'projectQuota.unit.pct': '% of the week',
   'projectQuota.unit.currency': 'Earlier cap',

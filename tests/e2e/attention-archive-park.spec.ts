@@ -26,6 +26,7 @@ import { recordAttentionFrames, runChatTurn, stubBannersAndWindow } from "./help
 import { E2E_BASE } from "./helpers/test-server";
 import { projectIdForPath } from "../../shared/board";
 import { taskSubject, topicSubject } from "../../shared/attention";
+import { expectFinished, openOther } from "./helpers/bell-panel";
 
 hermetic(test);
 
@@ -70,20 +71,16 @@ test.describe("closing a finished chat, requeueing a parked card", () => {
       await runChatTurn(request, staying.id, "finish two");
       await expect(tab(toClose.name)).toHaveAttribute("data-attention", "done", { timeout: 15_000 });
       await expect(tab(staying.name)).toHaveAttribute("data-attention", "done", { timeout: 15_000 });
-      await expect(count(page)).toHaveAttribute("data-notification-count", "2");
-      await expect.poll(badge, { timeout: 10_000, message: "the PWA badge does not count the two chats" }).toBe(2);
+      // Finished chats are not a number, on the bell or on the badge: «Cronologia» has them.
+      await expect(count(page)).toHaveCount(0);
+      await expect.poll(badge, { message: "the PWA badge counts finished chats" }).toBeFalsy();
+      await expectFinished(page, [topicSubject(toClose.id), topicSubject(staying.id)]);
 
       // Closed before it was read: the chat archives, and it stops counting everywhere.
       await closeTabViaX(page, toClose.id);
       await expect(tab(toClose.name)).toHaveCount(0, { timeout: 15_000 });
       await expect.poll(() => frames.rows().get(topicSubject(toClose.id))?.lit ?? false, { timeout: 15_000, message: "the closed chat is still lit on the server" }).toBe(false);
-      await expect(count(page)).toHaveAttribute("data-notification-count", "1", { timeout: 10_000 });
-      await expect.poll(badge, { timeout: 10_000 }).toBe(1);
-      await page.getByTestId("inbox-button").click();
-      const rows = page.getByTestId("inbox-panel").getByTestId("inbox-row");
-      await expect(rows).toHaveCount(1);
-      await expect(rows.first()).toHaveAttribute("data-subject", topicSubject(staying.id));
-      await page.keyboard.press("Escape");
+      await expectFinished(page, [topicSubject(staying.id)]);
     } finally {
       removeCli();
       await deleteTopic(request, toClose.id);
@@ -116,11 +113,13 @@ test.describe("closing a finished chat, requeueing a parked card", () => {
       const parked = await request.post(`${E2E_BASE}/api/test/tasks/${taskId}/dispatch-state`, { data: { state: "waited_out", error: "The owner did not answer in time" } });
       expect(parked.ok(), await parked.text()).toBe(true);
       await expect.poll(() => frames.rows().get(taskSubject(taskId))?.reason ?? null, { timeout: 15_000, message: "the parked card is not needs-you(parked)" }).toBe("parked");
-      await expect(count(page)).toHaveAttribute("data-notification-count", "1", { timeout: 10_000 });
+      // A parked card asks no question: no number, listed under «Other».
       await page.getByTestId("inbox-button").click();
-      const waiting = page.getByTestId("inbox-panel").getByTestId("inbox-waiting").getByTestId("inbox-row");
-      await expect(waiting).toHaveCount(1);
-      await expect(waiting.first()).toHaveAttribute("data-subject", taskSubject(taskId));
+      await openOther(page, "broken");
+      const parkedRow = page.getByTestId("inbox-panel").getByTestId("bell-group-broken").getByTestId("inbox-row");
+      await expect(parkedRow).toHaveCount(1);
+      await expect(parkedRow).toHaveAttribute("data-subject", taskSubject(taskId));
+      await expect(count(page)).toHaveCount(0);
       await page.keyboard.press("Escape");
 
       // Put back in the queue: the wait is over, the row goes, the bell is empty.
