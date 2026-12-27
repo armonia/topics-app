@@ -44,13 +44,15 @@ function engineTurn(sessionKey: string, turnId: string, text: string, cents: num
     .run(row.id, sessionKey, now, cents);
 }
 
-interface Wired { notices: Array<{ childId: string; outcome: { status: string; reason?: { code: string; detail?: string } }; stoppedByParent?: boolean }>; finish(end: "end_turn" | "cancelled"): void; chatCalls(): number }
+interface Wired { notices: Array<{ childId: string; outcome: { status: string; reason?: { code: string; detail?: string } }; stoppedByParent?: boolean }>; finish(end: "end_turn" | "cancelled"): void; chatCalls(): number; wake(sessionKey: string, cents: number): void; aborts(): number }
 
-function wire(opts: { cents: number }): Wired {
+function wire(opts: { cents: number; waiting?: () => boolean }): Wired {
   const log: StoredMessage[] = [];
   const notices: Wired["notices"] = [];
   let release: (() => void) | null = null;
   let chatCalls = 0;
+  let aborts = 0;
+  let wakeOpen = false;
   let current: { sessionKey: string; turnId: string } | null = null;
   const topics = new Map<string, unknown>();
   configureSubagentRuntime({
@@ -61,11 +63,12 @@ function wire(opts: { cents: number }): Wired {
   const finish = (end: "end_turn" | "cancelled") => {
     if (!current) return;
     recordTurnEnd(current.sessionKey, end === "end_turn" ? { end: "end_turn", turnId: current.turnId } : { end: "cancelled", cause: "user", turnId: current.turnId });
+    wakeOpen = false;
     release?.();
   };
   configureNativeSubagents({
     route: async (req, _url, pathname) => {
-      if (pathname === "/api/chat/abort") { finish("cancelled"); return new Response("{}", { status: 200 }); }
+      if (pathname === "/api/chat/abort") { aborts += 1; finish("cancelled"); return new Response("{}", { status: 200 }); }
       chatCalls += 1;
       const body = await req.json() as { sessionKey: string; messages: Array<{ content: string }>; clientMessageId: string };
       const turnId = body.clientMessageId;
@@ -75,15 +78,25 @@ function wire(opts: { cents: number }): Wired {
       const gate = new Promise<void>((r) => { release = r; });
       return new Response(new ReadableStream({ async start(c) { await gate; c.close(); } }), { status: 200 });
     },
-    isBusy: () => false,
+    isBusy: () => wakeOpen,
     getTopicBySessionKey: (k) => (topics.get(k) as never) ?? null,
     saveTopic: (t) => { topics.set((t as { sessionKey: string }).sessionKey, t); },
     loadMessages: () => log,
     engineReady: () => true,
     spendWatchMs: 20,
+    waitPollMs: 10_000,
+    backgroundWork: () => opts.waiting?.() === true,
     log: () => {},
   });
-  return { notices, finish, chatCalls: () => chatCalls };
+  /** A turn the chat opens by itself (a finished command wakes the child): no route call, no driver. */
+  const wake = (sessionKey: string, cents: number) => {
+    const turnId = `wake-${crypto.randomUUID()}`;
+    current = { sessionKey, turnId };
+    wakeOpen = true;
+    recordTurnStart(sessionKey, turnId, { byPerson: false, key: null });
+    engineTurn(sessionKey, turnId, "wake", cents, log);
+  };
+  return { notices, finish, chatCalls: () => chatCalls, wake, aborts: () => aborts };
 }
 
 const spawn = (id: string, cwd: string) => spawnNativeChild({
@@ -113,6 +126,25 @@ describe("a native child, spawned and driven for real", () => {
     expect(w.notices[0]!.outcome).toMatchObject({ status: "failed", reason: { code: "api-error" } });
     expect(w.notices[0]!.outcome.reason?.detail).toContain("sub-agent ceiling");
     expect(w.notices[0]!.stoppedByParent).toBeUndefined();
+  });
+
+  test("a turn the child's chat opens by itself is stopped when it passes the ceiling, not at its end", async () => {
+    process.env.TOPICS_SUBAGENT_CAP_USD = "2";
+    let waiting = true;
+    const w = wire({ cents: 50, waiting: () => waiting });
+    // A command the child left running: its first turn ends and the child waits, to be woken.
+    const { sessionKey } = spawn("flow-wake-child", "/work/darkroom");
+    await sleep(50);
+    w.finish("end_turn");
+    await until(() => w.notices.length > 0);
+    expect(w.notices[0]!.outcome.status).toBe("completed");
+    waiting = false;
+    // The wake turn: nobody drives it, and it spends past the ceiling while still open.
+    w.wake(sessionKey, 300);
+    await until(() => w.notices.length > 1, 2000);
+    expect(w.aborts()).toBe(1);
+    expect(w.notices[1]!.outcome).toMatchObject({ status: "failed", reason: { code: "api-error" } });
+    expect(w.notices[1]!.outcome.reason?.detail).toContain("sub-agent ceiling");
   });
 
   test("a chat whose children spent its ceiling starts no other one: the result is failed and the engine is never called", async () => {

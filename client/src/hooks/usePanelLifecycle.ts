@@ -87,6 +87,7 @@ import { isLiveSpaceId } from '../state/pane/reducers/spaces';
 import { CLOSED_STACK_MAX, DEFAULT_SPACE_ID } from '../state/pane/types';
 import { agedOutChats } from '../lib/closedRows';
 import { seedBrowserPaneInitialUrl } from '../state/pane/browserPaneUrl';
+import { receivedSessionMessage } from '../../../shared/session-message';
 import { applyMessagePreview, clearTopicPreview, hydrateTopicPreviews } from '../state/topicPreviews';
 import { isMachineRow } from '../components/Chat/machineRow';
 import { ownTurnEcho } from './senderAlsoSees';
@@ -672,6 +673,9 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
   const releaseFocusIntents = useCallback(() => {
     deepLinkFocusRef.current = null;
     deepLinkTabFocusRef.current = null;
+    // The boot link re-opens itself until the boot settles (BootDeepLinkResolver):
+    // the same choice must stop that too, or it arms the intent again.
+    window.dispatchEvent(new CustomEvent('topics:focus-chosen'));
   }, []);
 
   // ---- Pending focus / project state ----
@@ -1354,7 +1358,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
         // board's envelope) is not "the last thing said": the preview keeps
         // the previous line instead of «Objective still open: ...».
         if (!isMachineRow(msg.blocks)) {
-          applyMessagePreview(msg.topicId, msg.role, msg.content ?? msg.preview ?? '');
+          applyMessagePreview(msg.topicId, msg.role, msg.content ?? msg.preview ?? '', undefined, receivedSessionMessage(msg.blocks)?.from);
         }
         // An own stream drops only the reply's echo (`ownTurnEcho`); every other
         // row is deduplicated by id below. The person's own row is renamed onto
@@ -1648,6 +1652,9 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
         reveal?: boolean;
       }>).detail;
       if (!detail?.topicId) return;
+      // Another chat than the one a link is defending is a choice, like a click on its tab.
+      const defended = liveFocusIntent(deepLinkTabFocusRef.current);
+      if (defended && defended !== detail.topicId) releaseFocusIntents();
       if (detail.topic) applyTopicFromWS(detail.topic);
       openPanel(detail.topicId, detail.mode ?? 'preview', true, detail.topic);
       // On the phone the drawer IS the home screen and covers the pane, and
@@ -1658,7 +1665,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     };
     window.addEventListener('topics:open-topic', onOpenTopic as EventListener);
     return () => window.removeEventListener('topics:open-topic', onOpenTopic as EventListener);
-  }, [openPanel, applyTopicFromWS, isMobile, setSidebarCollapsed]);
+  }, [openPanel, applyTopicFromWS, isMobile, setSidebarCollapsed, releaseFocusIntents]);
 
 
   // Keep the openPanelRef (declared up top, before the WS effects) pointed at

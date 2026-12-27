@@ -9,10 +9,13 @@
  * full field still leaves the conversation its half.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { onScreenKeyboardUp } from '../../lib/onScreenKeyboard';
 import { GREETING_TOP_GAP } from './useComposerDock';
 
 /** The cap never goes below this, however short the pane: about seven lines. */
 export const MIN_FIELD_CAP = 140;
+/** One row, as tall as a finger. */
+const ONE_ROW = 44;
 const PANE_SHARE = 0.5;
 const PANE_SHARE_EXPANDED = 0.8;
 
@@ -25,10 +28,13 @@ export interface FieldRoom {
 }
 
 /** The tallest the field may be, in pixels. */
-export function fieldCap({ paneHeight, chrome, greeting }: FieldRoom, expanded: boolean): number {
+export function fieldCap({ paneHeight, chrome, greeting }: FieldRoom, expanded: boolean, keyboardUp = false): number {
   const share = paneHeight * (expanded ? PANE_SHARE_EXPANDED : PANE_SHARE) - chrome;
   const underGreeting = greeting > 0 ? paneHeight - chrome - greeting - GREETING_TOP_GAP : Infinity;
-  return Math.max(MIN_FIELD_CAP, Math.round(Math.min(share, underGreeting)));
+  const cap = Math.max(MIN_FIELD_CAP, Math.round(Math.min(share, underGreeting)));
+  // Over the keyboard of a phone on its side even the floor is taller than the
+  // pane, and the field went over the header: there it takes what is left.
+  return keyboardUp && paneHeight > 0 ? Math.max(ONE_ROW, Math.min(cap, Math.floor(paneHeight - chrome))) : cap;
 }
 
 export interface ComposerFieldHeight {
@@ -65,10 +71,11 @@ export function useComposerFieldHeight({ message, paneHeight, inputAreaHeight, g
     const scrolled = ta.scrollTop;
     ta.style.height = 'auto';
     const text = ta.scrollHeight;
-    ta.style.height = `${Math.min(text, fieldCap(room, expanded))}px`;
+    const keyboardUp = onScreenKeyboardUp();
+    ta.style.height = `${Math.min(text, fieldCap(room, expanded, keyboardUp))}px`;
     // Measuring collapsed the field, which scrolled it to its top.
     if (scrolled > 0) ta.scrollTop = scrolled;
-    const tooLong = text > fieldCap(room, false);
+    const tooLong = text > fieldCap(room, false, keyboardUp);
     setOverflows(tooLong);
     // A sent or shortened message gives the size back.
     if (!tooLong) setExpanded(false);

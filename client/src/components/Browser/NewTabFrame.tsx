@@ -31,7 +31,9 @@ export function NewTabFrame({ rootRef, testId, busy, over, tall, onPaste, field,
       {/* In the middle of the pane: 32rem is the page with its usual rows. Counted on the pane and
           not on what is really below, or the field would jump when the rows land and at every letter. */}
       <div className={over ? 'w-full pb-4' : 'mx-auto w-full max-w-178 px-3 pb-8 pt-3 @xl/newtab:px-4 @xl/newtab:pt-[max(3rem,calc((100cqh-32rem)/2))]'}>
-        <div className={over ? 'sticky top-0 z-10 border-b border-app-border bg-surface has-[textarea:focus-visible]:ring-1 has-[textarea:focus-visible]:ring-inset has-[textarea:focus-visible]:ring-primary/60' : 'overflow-hidden rounded-lg border border-app-border bg-surface shadow-lg max-md:bg-app-input'}>
+        {/* No focus ring: the only field here, with the caret from the first frame, is told apart by the
+            caret and by the line under it. Raised contrast makes that line stronger. */}
+        <div className={over ? 'sticky top-0 z-10 border-b border-app-border bg-surface contrast-more:border-app-text-muted' : 'overflow-hidden rounded-lg border border-app-border bg-surface shadow-lg contrast-more:border-app-text-muted max-md:bg-app-input'}>
           <div className="flex min-h-13 items-start gap-2.5 px-3.5 py-2">
             <Search size={17} className={`flex-shrink-0 text-app-text-muted ${tall ? 'mt-3.5' : 'mt-2.5 coarse:mt-3.5'}`} aria-hidden="true" />
             <textarea
@@ -44,8 +46,10 @@ export function NewTabFrame({ rootRef, testId, busy, over, tall, onPaste, field,
               autoCapitalize="off"
               autoCorrect="off"
               data-testid="browser-new-tab-input"
+              // Over the page it draws no ring on purpose: the layout check accepts that only while it is its dialog's one field.
+              data-sole-field={over ? '' : undefined}
               {...field}
-              className={`min-w-0 flex-1 resize-none bg-transparent text-title font-normal leading-6 text-app-text outline-none placeholder:text-app-placeholder ${tall ? 'py-2.5' : 'py-1.5 coarse:py-2.5'} ${mono ? 'font-mono' : ''}`}
+              className={`min-w-0 flex-1 resize-none bg-transparent text-title font-normal leading-6 text-app-text outline-hidden placeholder:text-app-placeholder ${tall ? 'py-2.5' : 'py-1.5 coarse:py-2.5'} ${mono ? 'font-mono' : ''}`}
             />
             {project && <div className={`flex flex-shrink-0 items-center ${tall ? 'h-11' : 'h-9 coarse:h-11'}`}>{project}</div>}
           </div>

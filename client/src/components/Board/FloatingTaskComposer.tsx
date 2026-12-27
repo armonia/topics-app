@@ -173,23 +173,6 @@ export function FloatingTaskComposer({ projectId, global, onCreated, onError, hi
   const [prioOpen, setPrioOpen] = useState(false);
   const [prio, setPrio] = useState<number | null>(null);
   const prioBtnRef = useRef<HTMLButtonElement>(null);
-  // Keyboard-aware lift (mobile): the software keyboard overlays the bottom of
-  // the layout viewport, so an `absolute bottom-6` composer ends up hidden behind
-  // it. Track visualViewport and translate the composer up by the overlapping
-  // height so the input stays visible while typing. No-op on desktop (overlap 0).
-  const [kbInset, setKbInset] = useState(0);
-  useEffect(() => {
-    const vv = window.visualViewport;
-    if (!vv) return;
-    const update = () => {
-      const overlap = Math.max(0, window.innerHeight - (vv.height + vv.offsetTop));
-      setKbInset(overlap > 80 ? overlap : 0); // ignore browser-chrome deltas
-    };
-    update();
-    vv.addEventListener('resize', update);
-    vv.addEventListener('scroll', update);
-    return () => { vv.removeEventListener('resize', update); vv.removeEventListener('scroll', update); };
-  }, []);
   // Server-persisted draft: a half-written task survives reload/app restart
   // and follows the user across clients. Restored once; local typing wins.
   const draftLoaded = useRef(false);
@@ -539,7 +522,7 @@ export function FloatingTaskComposer({ projectId, global, onCreated, onError, hi
       }`}
       // `bottom-6` plus the room the phone's button row takes (`--mobile-band-own-h`,
       // 0px elsewhere): the board runs under the row, the composer stays above it.
-      style={{ bottom: `calc(1.5rem + var(${BAND_OWN_PROPERTY}, 0px))`, ...(kbInset ? { transform: `translateY(-${kbInset}px)` } : {}) }}
+      style={{ bottom: `calc(1.5rem + var(${BAND_OWN_PROPERTY}, 0px))` }}
     >
       <div
         ref={wrapRef}

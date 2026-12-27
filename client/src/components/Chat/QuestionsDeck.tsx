@@ -101,7 +101,7 @@ export function QuestionsDeck({ questions, onAnswer, blocking = null }: Props) {
         data-testid={isBlockingFront ? 'deck-blocking-ask' : 'open-question'}
         role="group"
         aria-label={tr('openQuestion.title')}
-        className={`${CHAT_STRIP_NEUTRAL} !mx-0 !mb-0 flex ${pictured ? 'max-h-[min(75dvh,calc(100dvh-18rem))]' : 'max-h-[45vh]'} flex-col gap-2 overflow-y-auto px-2.5 py-2 deck-enter`}
+        className={`${CHAT_STRIP_NEUTRAL} !mx-0 !mb-0 flex ${pictured ? 'max-h-[min(calc(var(--visible-h)*0.75),calc(var(--visible-h)-18rem))]' : 'max-h-[calc(var(--visible-h)*0.45)]'} flex-col gap-2 overflow-y-auto px-2.5 py-2 deck-enter`}
       >
         <div className="flex min-w-0 shrink-0 items-center gap-2 text-mini text-app-text-muted">
           {isBlockingFront

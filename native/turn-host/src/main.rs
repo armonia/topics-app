@@ -7,6 +7,7 @@
 mod auth;
 mod bash;
 mod cache;
+mod command_text;
 mod find_guard;
 mod git_guard;
 mod guards;
@@ -23,19 +24,23 @@ mod compaction;
 mod deferral;
 mod delegation;
 mod engine;
+mod estimate;
 mod folder_guard;
 mod keychain;
 mod mcp;
 mod moved_paths;
 mod partial_args;
+mod protected_path;
 mod platform;
 mod push_guard;
 mod retry;
+mod rm_effects;
 mod rm_find;
 mod rm_floor;
 mod rm_guard;
 mod rm_opaque;
 mod rm_proof;
+mod rm_shell;
 mod rm_stdin;
 mod rm_targets;
 mod round;
@@ -52,6 +57,7 @@ mod tools;
 mod turn;
 mod usage;
 mod web;
+mod worktree_add;
 mod write_roots;
 
 use futures_util::FutureExt;
@@ -169,6 +175,16 @@ type Turns = Arc<Mutex<HashMap<String, mpsc::UnboundedSender<Control>>>>;
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
+    // Not a turn: the two commands the server and the worktree hook run (src/worktree_add.rs).
+    let argv: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    match argv.first().and_then(|a| a.to_str()) {
+        Some("--features") => {
+            println!("worktree-add");
+            return;
+        }
+        Some("--worktree-add") => std::process::exit(worktree_add::run(&argv[1..])),
+        _ => {}
+    }
     if !std::env::args().any(|a| a == "--pool") {
         run_single().await;
     }

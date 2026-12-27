@@ -2689,6 +2689,16 @@ se esistono dei sottotask.
 La scheda SHALL riconoscere SÉ STESSA, e non confondersi con un'evidenza
 qualunque.
 
+Un ramo senza commit NON SHALL essere detto «non consegnato» quando il turno in
+corso ha una consegna scritta, il ramo ha zero file e il worktree zero file non
+committati: la scheda SHALL dire che non c'è niente da unire. Con file non
+committati, con un conteggio ignoto o senza consegna di questo turno SHALL
+restare detto che il lavoro non è consegnato.
+
+#### Scenario: un lavoro finito che non aveva codice da scrivere
+- **GIVEN** una consegna scritta in questo turno, zero file sul ramo e zero non committati
+- **THEN** la scheda SHALL dire che non c'è niente da unire
+
 #### Scenario: nessun codice consegnato
 - **GIVEN** una consegna senza modifiche
 - **THEN** NON SHALL comparire uno zero né un rimando, ma cosa è stato fatto
