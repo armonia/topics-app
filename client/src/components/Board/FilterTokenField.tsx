@@ -52,7 +52,7 @@ const CAPTION_ID: Record<FilterGroup, string> = {
 /** An assignee is free text, and an `id` has to be a valid token. */
 const optionId = (o: FilterOption) => `bff-${o.group}-${String(o.value).replace(/[^a-zA-Z0-9_-]/g, '_')}`;
 
-export function FilterTokenField({ value, onChange, assignees, persons, computers, initiators, runComputers }: {
+export function FilterTokenField({ value, onChange, assignees, persons, computers, initiators, runComputers, scrollTokens = false }: {
   value: BoardFieldFilters;
   /**
    * ONE patch, ONE call - and the pane applies it as `{...filters, ...next}`.
@@ -71,6 +71,8 @@ export function FilterTokenField({ value, onChange, assignees, persons, computer
   /** Delegated-run identities, hydrated only from the task rows in scope. */
   initiators: readonly string[];
   runComputers: readonly string[];
+  /** On a tablet's bar the field keeps to its room, and tokens that do not fit scroll inside it. */
+  scrollTokens?: boolean;
 }) {
   const tr = useT();
   const shellRef = useRef<HTMLDivElement>(null);
@@ -210,7 +212,7 @@ export function FilterTokenField({ value, onChange, assignees, persons, computer
       // with the sidebar and the file pane open a 15rem floor pushed the actions past the right edge.
       // With tokens in it, it may grow further; the bar itself already scrolls.
       // On a phone it is the row (KANBAN-MOBILE-02): only the button of the sheet stands beside it.
-      className={`${filterFieldClass(active)} min-w-0 grow sm:min-w-28 sm:grow-999 ${active ? 'sm:max-w-96' : 'sm:max-w-60'} @7xl:min-w-60`}
+      className={`${filterFieldClass(active)} min-w-0 grow sm:min-w-28 sm:grow-999 ${active ? 'sm:max-w-96' : 'sm:max-w-60'} @7xl:min-w-60 ${scrollTokens ? 'shrink! overflow-x-auto overflow-y-hidden scrollbar-none' : ''}`}
     >
       <Search className="pointer-events-none h-3 w-3 shrink-0 text-app-text-secondary coarse:h-4 coarse:w-4" />
       {/* Every token is drawn, and every remove button stays a Tab stop. A `+N`

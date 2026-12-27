@@ -1,18 +1,18 @@
 /**
- * The phone's board bar: the search and ONE button, which opens everything else
- * in a sheet (what to show, how to read it, the rest). The same controls the
- * wide bar draws in a row were three screens of sideways scrolling at 390 px.
+ * The board bar of a phone and a tablet: the search and ONE button, which opens
+ * everything else in a sheet (what to show, how to read it, the rest). The same
+ * controls the wide bar draws in a row were three screens of sideways scrolling
+ * at 390 px, and ran 310 px past the edge at 834 (`useTabletBar`).
  */
 import '../../lib/i18n-board-words';
 import { SlidersHorizontal } from 'lucide-react';
-import { useRef, useState, type ReactNode } from 'react';
+import { useState, type ReactNode, type RefObject } from 'react';
 import { useT } from '../../hooks/useT';
 import { Button } from '../../ui/primitives/Button';
 import { Menu } from '../Shared/Menu';
 
-export function BoardFiltersSheet({ active, show, view, more }: { active: number; show: ReactNode; view: ReactNode; more: ReactNode }) {
+export function BoardFiltersSheet({ anchorRef, active, show, view, more }: { anchorRef: RefObject<HTMLButtonElement | null>; active: number; show: ReactNode; view: ReactNode; more: ReactNode }) {
   const tr = useT();
-  const anchorRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const label = tr('board.sheet.title');
   return (
@@ -25,7 +25,7 @@ export function BoardFiltersSheet({ active, show, view, more }: { active: number
         <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
         {active > 0 && <span data-testid="board-filters-count" className="absolute right-0.5 top-0.5 min-w-4 rounded-full bg-primary px-1 text-center text-mini leading-4 text-white">{active}</span>}
       </Button>
-      <Menu open={open} anchorRef={anchorRef} onClose={() => setOpen(false)} align="right" width="panel" role="dialog" unmanagedFocus ariaLabel={label} testId="board-filters-sheet">
+      <Menu open={open} anchorRef={anchorRef} onClose={() => setOpen(false)} align="right" width="panel" role="dialog" unmanagedFocus ariaLabel={label} testId="board-filters-sheet" className="max-h-[70vh] overflow-y-auto">
         <div className="flex flex-col gap-4 px-3 pb-3 pt-1">
           <SheetSection title={tr('board.sheet.show')}>{show}</SheetSection>
           <SheetSection title={tr('board.sheet.view')}>{view}</SheetSection>
