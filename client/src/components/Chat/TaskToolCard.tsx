@@ -1,7 +1,7 @@
 /**
  * THE CARD OF A BOARD CALL: what a chat that creates, moves, comments on,
  * sends back or lands a card shows in its transcript, in place of the raw tool
- * row. Same family as the sub-agent card (`SubAgentResultCard`): a name, a live
+ * row. Same family as a message to a sub-agent (`SentMessages`): a name, a live
  * state, the facts that were chosen, and a click that opens the thing itself.
  *
  * The state is NOT read from the call: it comes from the board store, so a card

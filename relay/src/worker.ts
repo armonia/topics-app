@@ -50,7 +50,7 @@
 export { SessioneRelay } from "./relay-do";
 import { PAGINA_OSPITE } from "./pagina-ospite";
 import { PAGINA_SENZA_CASA } from "./pagina-senza-casa";
-import { PERCORSO_PONTE } from "./ponte";
+import { isReplayable, PERCORSO_PONTE, REPLAY_HEADER, WIRE_LOST_HEADER } from "./ponte";
 import { HOST_PROOF_HEADER, verifyHostProof } from "../../shared/relay-identita";
 
 /** Quale installazione sta guardando questo browser. */
@@ -78,6 +78,43 @@ export function leggiInstallazione(cookie: string | null): string | null {
 
 interface Env {
   SESSIONE: DurableObjectNamespace;
+}
+
+/**
+ * A browser request to the installation's object, sent again when the machine
+ * wire was lost under it. Also when the object itself throws (reset or moved
+ * mid-request). Each attempt takes a fresh stub: an orphaned instance never
+ * hears from the machine again, the current one does.
+ *
+ * A dropped wire is retried once. Silence is counted apart, because a slow
+ * machine trips it on a healthy wire and must not use up that retry; the bridge
+ * stops reporting it after a few times, which bounds the loop.
+ */
+async function forward(env: Env, installationId: string, req: Request): Promise<Response> {
+  const send = (r: Request) => env.SESSIONE.get(env.SESSIONE.idFromName(installationId)).fetch(r);
+  if (!isReplayable(req)) return send(req);
+  let dropped = false;
+  let silences = 0;
+  let attempt = req;
+  for (;;) {
+    let res: Response | undefined;
+    try {
+      res = await send(attempt);
+    } catch (err) {
+      // Same remedy as a dropped wire, and the same single retry.
+      if (dropped) throw err;
+    }
+    const lost = res ? res.headers.get(WIRE_LOST_HEADER) : "dropped";
+    if (lost === "silent") silences++;
+    else if (lost === "dropped" && !dropped) dropped = true;
+    else {
+      const out = new Response(res!.body, res);
+      out.headers.delete(WIRE_LOST_HEADER);
+      return out;
+    }
+    attempt = new Request(req);
+    attempt.headers.set(REPLAY_HEADER, String(silences));
+  }
 }
 
 export default {
@@ -149,7 +186,7 @@ export default {
         && (req.headers.get("sec-fetch-dest") === "document"
           || (req.headers.get("accept") ?? "").includes("text/html"));
       if (!navigazione) {
-        return env.SESSIONE.get(env.SESSIONE.idFromName(iid)).fetch(req);
+        return forward(env, iid, req);
       }
       return new Response(null, {
         status: 302,
@@ -176,7 +213,7 @@ export default {
       // chi apre il link se lo debba vedere.
       const dentro = new URL(url.toString());
       dentro.pathname = `/i/${ricordata}${url.pathname}`;
-      return env.SESSIONE.get(env.SESSIONE.idFromName(ricordata)).fetch(new Request(dentro, req));
+      return forward(env, ricordata, new Request(dentro, req));
     }
 
     const m = url.pathname.match(/^\/(agent|s|d)\/([A-Za-z0-9_-]{1,128})$/);

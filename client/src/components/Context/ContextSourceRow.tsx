@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
+import { mayHoldKeys } from '../../../../shared/secret-names';
 import { ChevronRight, ChevronDown, Copy, Eye, EyeOff, Edit3, FileText, Save, X } from 'lucide-react';
 import { CONTEXT_PREVIEW_CHARS } from '../../../../shared/context-layers';
 import type { ContextSource } from '../../lib/api';
@@ -7,6 +8,8 @@ import { useTokenText } from '../../hooks/useTokenText';
 import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
 import { useToast } from '../Shared/Toast';
 import { LAYER_COLOR, LAYER_ICON, sourceName } from './contextSourceView';
+import { useTextDraft } from '../../hooks/useTextDraft';
+import { DraftConflict } from '../Shared/DraftConflict';
 
 interface ContextSourceRowProps {
   source: ContextSource;
@@ -19,16 +22,19 @@ interface ContextSourceRowProps {
   edit?: { read: () => Promise<string>; save: (content: string) => Promise<boolean> };
   /** What an empty source says when it is opened. */
   emptyText?: string;
+  /** Where the text being edited is kept until it is saved. */
+  draftKey?: string;
 }
 
-export function ContextSourceRow({ source, onToggle, edit, emptyText }: ContextSourceRowProps) {
+export function ContextSourceRow({ source, onToggle, edit, emptyText, draftKey }: ContextSourceRowProps) {
   const tr = useT();
   const tokens = useTokenText();
   const toast = useToast();
   const [expanded, setExpanded] = useState(false);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [editContent, setEditContent] = useState('');
+  const [savedContent, setSavedContent] = useState('');
+  const [editContent, setEditContent, clearEditContent, contentConflict] = useTextDraft(draftKey && !mayHoldKeys(source.label) ? draftKey : null, savedContent);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -44,7 +50,7 @@ export function ContextSourceRow({ source, onToggle, edit, emptyText }: ContextS
     if (!edit || busy) return;
     setBusy(true);
     try {
-      setEditContent(await edit.read());
+      setSavedContent(await edit.read());
       setEditing(true);
       setExpanded(true);
     } catch {
@@ -55,12 +61,12 @@ export function ContextSourceRow({ source, onToggle, edit, emptyText }: ContextS
   };
 
   const saveEdit = async () => {
-    if (!edit || busy) return;
+    if (!edit || busy || contentConflict) return;
     setBusy(true);
     const saved = await edit.save(editContent).catch(() => false);
     setBusy(false);
     // A failed save keeps the editor open: closing it would throw the text away.
-    if (saved) setEditing(false);
+    if (saved) { clearEditContent(editContent); setSavedContent(editContent); setEditing(false); }
     else toast.error(tr('system.harness.saveFailed'));
   };
 
@@ -146,6 +152,7 @@ export function ContextSourceRow({ source, onToggle, edit, emptyText }: ContextS
         <div className="px-4 pb-3 pl-10">
           {editing ? (
             <div className="space-y-2">
+              <DraftConflict conflict={contentConflict} />
               <textarea
                 ref={textareaRef}
                 data-testid="context-source-editor"
@@ -168,7 +175,7 @@ export function ContextSourceRow({ source, onToggle, edit, emptyText }: ContextS
                 <button
                   type="button"
                   data-testid="context-source-cancel"
-                  onClick={() => setEditing(false)}
+                  onClick={() => { clearEditContent(); setEditing(false); }}
                   className="flex items-center gap-1 px-2 py-1 text-mini text-app-text-secondary hover:bg-app-hover rounded transition-colors"
                 >
                   <X size={10} /> {tr('common.cancel')}
