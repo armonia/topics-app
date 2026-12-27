@@ -1,0 +1,133 @@
+//! A turn that says nothing (CHAT-REL-03), with a provider that answers what
+//! the test tells it.
+
+use topics_server_providers::registry::ports::{ProviderFactory, ProviderHolds, RegistrySettings};
+use topics_server_providers::{Capability, ChatMessage, CompletionOptions, CompletionResult, ProviderError, SendOutcome};
+
+use super::*;
+
+/// `alive`: what it answers about its process, `None` for one that cannot tell.
+#[derive(Default)]
+struct Fake {
+    alive: Mutex<Option<bool>>,
+}
+
+#[async_trait::async_trait]
+impl Provider for Fake {
+    fn name(&self) -> &str {
+        "fake"
+    }
+    fn capabilities(&self) -> &[Capability] {
+        &[Capability::Streaming]
+    }
+    fn connected(&self) -> bool {
+        true
+    }
+    fn start(&self) {}
+    async fn send_chat(&self, _: &str, _: &str, _: Handler, _: SendOptions) -> Result<SendOutcome, ProviderError> {
+        Ok(SendOutcome::default())
+    }
+    async fn complete(&self, _: Vec<ChatMessage>, _: CompletionOptions) -> Result<CompletionResult, ProviderError> {
+        Ok(CompletionResult::default())
+    }
+    fn is_turn_process_alive(&self, _: &str) -> Option<bool> {
+        *lock(&self.alive)
+    }
+}
+
+struct Makes(Arc<Fake>);
+
+impl ProviderFactory for Makes {
+    fn create(&self, _: &ProviderConfig) -> Result<Arc<dyn Provider>, String> {
+        Ok(self.0.clone())
+    }
+    fn update(&self, _: &Arc<dyn Provider>, _: &ProviderConfig) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+impl RegistrySettings for Makes {
+    fn ai_provider(&self) -> Option<String> {
+        None
+    }
+    fn agent_runtime(&self) -> String {
+        "cli".into()
+    }
+}
+
+impl ProviderHolds for Makes {
+    fn is_held(&self, _: &str) -> bool {
+        false
+    }
+}
+
+/// The server of `sender_tests`, with the fake as its only provider.
+async fn with_fake(name: &str) -> (Arc<App>, Arc<Fake>) {
+    let app = server(name).await;
+    let fake = Arc::new(Fake::default());
+    let makes = Arc::new(Makes(fake.clone()));
+    let registry = Registry::new(makes.clone(), makes.clone(), makes);
+    registry.register(&ProviderConfig::new("openai")).expect("fake");
+    registry.set_default("fake").expect("default");
+    app.services.swap(Arc::new(registry));
+    (app, fake)
+}
+
+/// Runs the clocks of a turn as its driver does, until `done` or ten seconds.
+async fn run(turn: &mut ChatStream, mut done: impl FnMut() -> bool) -> bool {
+    use topics_server_core::js::now_ms;
+    let until = now_ms() + 10_000;
+    while now_ms() < until {
+        turn.advance(now_ms());
+        if done() {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    false
+}
+
+/// A turn of the chat `b` whose provider never says a word.
+fn silent_turn(app: &Arc<App>, grace_ms: i64, hard_ms: i64) -> ChatStream {
+    let ports = Ports::new(app.clone(), HeaderMap::new(), None, false, false).expect("ports");
+    lock(&ports.live).provider = app.services.get::<Registry>().try_get(None);
+    let input = api::TurnInput { session_key: "topic:b".into(), topic: ports.topic_by_id("b"), provider_name: "fake".into(), ..api::TurnInput::default() };
+    ChatStream::start(Arc::new(ports), input, Windows { soft_ms: 50, grace_ms, hard_ms })
+}
+
+/// The text of the row of the turn and whether it is still open.
+fn answer(app: &App) -> (String, bool) {
+    app.ctx
+        .db
+        .read_blocking(|db| db.query_row("SELECT COALESCE(content, ''), partial FROM messages WHERE session_key = 'topic:b' AND role = 'assistant'", [], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? != 0))))
+        .expect("row")
+}
+
+/// CHAT-REL-03, the grace window: extended for a live process, final for a dead one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_silent_turn_is_closed_only_when_its_process_is_gone() {
+    let (app, fake) = with_fake("live-grace").await;
+    *lock(&fake.alive) = Some(true);
+    let mut turn = silent_turn(&app, 100, 600_000);
+    let start = std::time::Instant::now();
+    run(&mut turn, || start.elapsed() > Duration::from_millis(900)).await;
+    assert_eq!(answer(&app), (String::new(), true), "closed while its process was alive");
+    *lock(&fake.alive) = Some(false);
+    assert!(run(&mut turn, || !answer(&app).1).await, "a dead process is waited for");
+    assert!(answer(&app).0.contains("Response timed out"), "{:?}", answer(&app));
+}
+
+/// CHAT-REL-03, the hard cap.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_hard_cap_spares_a_live_process_and_closes_a_provider_that_cannot_tell() {
+    let (app, fake) = with_fake("live-hard").await;
+    *lock(&fake.alive) = Some(true);
+    // The grace window never expires here: only the cap can close the turn.
+    let mut turn = silent_turn(&app, 600_000, 200);
+    let start = std::time::Instant::now();
+    run(&mut turn, || start.elapsed() > Duration::from_millis(900)).await;
+    assert_eq!(answer(&app), (String::new(), true), "closed while its process was alive");
+    *lock(&fake.alive) = None;
+    assert!(run(&mut turn, || !answer(&app).1).await, "nobody vouches for this turn");
+    assert!(answer(&app).0.contains("Hard timeout"), "{:?}", answer(&app));
+}

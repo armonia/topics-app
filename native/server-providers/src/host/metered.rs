@@ -133,7 +133,8 @@ impl Provider for Metered {
         self.inner().reattach(session_key, handler, row_id).await
     }
     fn is_turn_process_alive(&self, session_key: &str) -> Option<bool> {
-        self.inner().is_turn_process_alive(session_key)
+        // A replaced instance still runs its own turns.
+        self.all().iter().filter_map(|p| p.is_turn_process_alive(session_key)).max()
     }
     fn refresh_session_config(&self, session_key: &str, owed: &[String]) -> Option<ConfigRefresh> {
         self.inner().refresh_session_config(session_key, owed)

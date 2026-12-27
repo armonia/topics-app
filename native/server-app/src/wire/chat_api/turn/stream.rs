@@ -594,8 +594,8 @@ impl StreamPorts for Ports {
         wanted.is_some_and(|c| self.provider().is_some_and(|p| p.capabilities().contains(&c)))
     }
 
-    fn provider_process_alive(&self) -> bool {
-        false
+    fn provider_process_alive(&self, session_key: &str) -> bool {
+        self.provider().is_some_and(|p| p.is_turn_process_alive(session_key) == Some(true))
     }
 
     fn provider_resync(&self, _session_key: &str) {
