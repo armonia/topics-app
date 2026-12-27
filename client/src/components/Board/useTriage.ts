@@ -46,9 +46,10 @@ export function useTriage(
 
   const setMode = useCallback(async (kind: keyof TriageModes, mode: TriageMode) => {
     if (!modes) return;
-    const triage = { ...modes, [kind]: mode };
-    await req(`${base(projectIds[0]!)}/workflow`, { method: 'PUT', body: JSON.stringify({ triage }) });
-    setModes(triage);
+    // Only the changed choice: the server merges it, and what was not sent keeps
+    // following the defaults (which differ once a version is open).
+    await req(`${base(projectIds[0]!)}/workflow`, { method: 'PUT', body: JSON.stringify({ triage: { [kind]: mode } }) });
+    setModes({ ...modes, [kind]: mode });
   }, [modes, projectIds]);
 
   return { items, modes, reload, decide, setMode };

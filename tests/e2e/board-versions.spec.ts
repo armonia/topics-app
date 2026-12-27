@@ -169,7 +169,7 @@ test.describe("Versions", () => {
     let sent: Partial<TriageModes> | null = null;
     await page.route(/\/api\/boards\/[^/]+\/workflow$/, async (route) => {
       if (route.request().method() !== "PUT") return route.fallback();
-      sent = (route.request().postDataJSON() as { triage: TriageModes }).triage;
+      sent = (route.request().postDataJSON() as { triage: Partial<TriageModes> }).triage;
       await route.fulfill({ json: {} });
     });
     await openBoard(page);
@@ -178,7 +178,7 @@ test.describe("Versions", () => {
     const off = page.getByTestId("triage-mode-duplicate-off");
     await off.click();
     await expect(off).toHaveAttribute("aria-checked", "true");
-    expect(sent).toMatchObject({ duplicate: "off", version: "propose", branch: "apply" });
+    expect(sent).toEqual({ duplicate: "off" });
   });
 
   test("an accepted proposal moves the card and its row stays readable", async ({ page }) => {

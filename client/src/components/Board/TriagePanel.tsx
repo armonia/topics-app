@@ -46,7 +46,7 @@ function CorrectForm({ d, versions, onSubmit, onCancel }: {
   }, [needsCards, d.projectId]);
   const set = (patch: Record<string, unknown>) => setValue((v) => ({ ...v, ...patch }));
   const text = (key: string, label: string, type: 'text' | 'date' = 'text') => (
-    <TextField label={label} type={type} value={String(value[key] ?? '')} onChange={(v) => set({ [key]: v })} testId={`triage-correct-${key}`} />
+    <TextField label={label} type={type} value={String(value[key] ?? '')} onChange={(v) => set({ [key]: type === 'date' ? v || null : v })} testId={`triage-correct-${key}`} />
   );
   // The areas the board's versions already have: a branch is one of them.
   const areas = [...new Map(versions.filter((v) => v.projectId === d.projectId).flatMap((v) => v.groups).flatMap((g) => (g.areaId ? [[g.areaId, g.areaName] as const] : [])))];
