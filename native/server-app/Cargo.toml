@@ -68,3 +68,5 @@ sha2 = "0.10"
 # The fake node of the remote lane tests listens on the loopback.
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json"] }
 futures-util = { version = "0.3", default-features = false }
+# A provider of the tests stands in for a real one.
+async-trait = "0.1"
