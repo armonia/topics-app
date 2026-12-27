@@ -122,9 +122,8 @@ impl StaleHost for Host {
         self.app.services.find::<Registry>().and_then(|r| r.child_alive_for_sweep(session_key))
     }
 
-    fn waiting_on_our_checks(&self, _session_key: &str) -> bool {
-        // The checks a delivery waits for are not run by this process.
-        false
+    fn waiting_on_our_checks(&self, session_key: &str) -> bool {
+        super::stall::is_checks_hold(&self.app, session_key)
     }
 
     fn frozen_ms_since(&self, session_key: &str, since_ms: f64) -> f64 {

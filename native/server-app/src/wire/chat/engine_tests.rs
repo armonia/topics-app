@@ -11,8 +11,10 @@ use topics_server_chat::api::SweepState;
 use topics_server_core::js::now_ms;
 use topics_server_providers::registry::config::ProviderConfig;
 use topics_server_providers::Provider;
+use topics_server_review::checks::gate::ChecksLane;
 
 use super::*;
+use crate::wire::review::ChecksGate;
 
 const KEY: &str = "topic:abcdef12";
 const MINUTE: i64 = 60_000;
@@ -88,4 +90,35 @@ async fn a_silent_child_is_waited_for_and_one_given_up_is_stopped() {
         assert!(!open(&app), "{engine}: never given up");
         until("the child outlived its turn", || !alive()).await;
     }
+}
+
+/// A delivery waits for our checks for longer than a tool may run.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_delivery_waiting_for_our_checks_is_not_a_hung_tool() {
+    let _programs = PROGRAMS.lock().await;
+    let (app, provider) = with_engine("codex", "our-checks", "exec sleep 120").await;
+    let card = "INSERT INTO tasks (id, project_id, text, status, assigned_topic_id, created_at, updated_at) VALUES ('t1', 'p', 'A card', 'in_progress', 'abcdef12-topic', 'x', 'x')";
+    app.ctx.db.write(move |db| db.execute_batch(card)).await.expect("card");
+    say(&app);
+    until("the child never started", || open(&app) && provider.is_turn_process_alive(KEY) == Some(true)).await;
+    let prompt = app.services.get::<PromptService>();
+    let row = prompt.streams().is_streaming(KEY).map(|s| s.message_id.clone()).expect("row");
+    let tool = json!({ "toolCalls": [{ "id": "d1", "name": "update_task", "status": "running", "startedAt": now_ms() - 40 * MINUTE }] });
+    let writer = prompt.clone();
+    app.ctx.db.write(move |db| Ok(writer.thread(db).update_last_message(KEY, tool.as_object().expect("object"), Some(&row)).map(drop).map_err(|e| e.to_string()))).await.expect("write").expect("tool");
+
+    let gate = app.services.get::<ChecksGate>();
+    let (over, wait) = tokio::sync::oneshot::channel::<()>();
+    gate.leg("t1", None, 1, move |_: ChecksLane| async move {
+        let _ = wait.await;
+        Ok(None)
+    })
+    .await;
+    sweep(&app, &Arc::default(), 4 * MINUTE).await;
+    assert!(open(&app), "closed while it waited for our checks");
+
+    drop(over);
+    until("the round never ended", || !gate.is_running("t1")).await;
+    sweep(&app, &Arc::default(), 4 * MINUTE).await;
+    assert!(!open(&app), "control: the same tool with no round of checks is hung");
 }
