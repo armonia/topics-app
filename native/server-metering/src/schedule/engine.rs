@@ -254,7 +254,10 @@ impl Engine {
             finish(db, &run.id, "failed_to_start", at, Some(&reason))?;
             return Ok(None);
         };
-        let starting = RunRow { status: "starting".into(), ..run.clone() };
+        // The action is written on the run: a job rewritten later does not change a round already started.
+        let action = job.action.to_string();
+        store::run(db, "UPDATE scheduled_job_runs SET action_json = ? WHERE id = ?", params![action, run.id])?;
+        let starting = RunRow { status: "starting".into(), action_json: Some(action), ..run.clone() };
         let outcome = executor.start(db, job, &starting, at).and_then(|result| {
             if result.ok {
                 store::run(db, "UPDATE scheduled_job_runs SET status = 'ok', finished_at = ?, task_id = ?, process_ref = ? WHERE id = ?", params![iso(at)?, result.task_id, result.process_ref, run.id])?;

@@ -57,7 +57,7 @@ binario.
 | 5 | `server-rs` verde sui quattro bersagli, e i test **eseguiti** su Apple Silicon | oggi: 6 rossi sul Mac Intel; arm64 si compila e basta | agente | una o due card |
 | 6 | Supervisore che sceglie Bun o il binario e ritorno: **fatto su Linux con un server finto**. Resta il binario per release dalla CI (tenuto 7 giorni: copiarlo fuori); l'artefatto ha solo server e turn host, servono anche Node, `node_modules` e il PATH di launchd per il ponte AI | provato sulla copia, andata e ritorno | agente sul Mac | una card |
 | 7 | Sentinella (`scripts/server-sentinel.ts`): **fatta** | ogni soglia provata facendola scattare (su Linux) | agente | fatto |
-| 8 | Zero lavori avviati senza la persona: `SELECT COUNT(*) FROM scheduled_jobs WHERE enabled = 1 AND deleted_at IS NULL AND unsigned_start IS NOT NULL`. Rust non rilegge quel giudizio (né la politica diventata più stretta, né la chat più larga) | 0, o i lavori rifirmati dalla persona | agente sul Mac | 10 minuti |
+| 8 | Zero lavori avviati senza la persona: `SELECT COUNT(*) FROM scheduled_jobs WHERE enabled = 1 AND deleted_at IS NULL AND unsigned_start IS NOT NULL`. Dal 27/12 Rust rilegge quel giudizio a ogni avvio: qui si conferma soltanto | 0, o i lavori rifirmati dalla persona | agente sul Mac | 10 minuti |
 | 9 | Prova sulla copia (sotto) | tutti i numeri a zero | agente sul Mac | una giornata |
 
 ## Prova sulla copia

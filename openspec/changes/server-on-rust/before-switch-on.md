@@ -8,23 +8,19 @@ Raccolto dalle consegne delle card. Una riga esce solo con la prova accanto.
 
 Riletto il 27/12 sull'albero che unisce tutti i rami: qui c'è solo ciò che nessuno ha portato.
 
-1. **Lavori programmati avviati senza la firma** (`server/schedule/unsigned-start.ts`,
-   PERSON-SIG-16 e PERMPOL-08): Rust scrive `unsigned_start` e `switched_off_by` come Bun, ma non
-   rilegge il giudizio. Un lavoro già acceso senza firma sotto Bun riparte senza guardare se la
-   politica si è stretta, e la sua chat non è fissata a quella politica; `agentJobs: auto` non ha
-   effetto. Prima di accendere devono essere zero (`switch-on.md`, riga 8).
+1. **`agentJobs: auto`**: dove il proprietario lascia accendere i lavori agli agenti, Bun li accende e
+   Rust chiede sempre la persona (`server-metering/src/schedule/routes.rs`). È più stretto, non più largo.
 2. **Prova visiva sul ramo consegnato da un nodo** (D20): nessuna anteprima di un ramo senza worktree
    qui. La consegna passa e la card dice che la prova manca (`wire/dispatcher/remote/delivery.rs`).
-3. **Due unioni di main del 26/12 dopo l'ultima fusione**: #5845 (tetto unico al risultato di
-   `browser_eval`, `server/browser-snapshot.ts`) e #5870 (`server/services/heavy-slot.ts` e
-   `native/turn-host/src/heavy.rs`). Entrano col treno verso main, poi vanno confrontate con Rust.
-4. **`get_task` di `server-mcp`** stampa i commenti senza i tag di #5774.
-5. **macOS e Windows**: il codice aggiunto il 26 e 27/12 non vi è mai stato eseguito unito. Le cause dei rossi di
+3. **`get_task` di `server-mcp`** stampa i commenti senza i tag di #5774.
+4. **macOS e Windows**: il codice aggiunto il 26 e 27/12 non vi è mai stato eseguito unito. Le cause dei rossi di
    `server-rs` su Windows (7) e Mac Intel (8) sono curate, non rimisurate lì.
-6. **Prova sulla copia del database vero** (`switch-on.md`, riga 9).
+5. **Prova sulla copia del database vero** (`switch-on.md`, riga 9).
 
 ### Chiusi
 
+- Chiuso il 27/12: **lavori programmati avviati senza la firma** (PERSON-SIG-16, PERMPOL-08). Rust rilegge `unsigned_start` a ogni avvio e sulla chat del lavoro: parte solo com'era stato giudicato. Prova: `a_job_nobody_signed_starts_only_as_it_was_judged`, `its_chat_is_held_to_the_judgement` (`server-app`) e `the_door_of_a_job_holds_what_is_the_persons` (`server-metering`).
+- Chiuso il 27/12: **#5845 e #5870 di main** (tetto unico al risultato di `browser_eval`; il carico ha un tetto suo nella fila pesante), presi interi da main. Prova: `a_loaded_machine_admits_up_to_two_per_core_and_a_grant_tells_why_it_waited` (`server-capacity`) e la fetta `s7`.
 - Chiuso il 27/12: **`database is locked` senza attesa**. Le transazioni partivano differite: una che leggeva e poi scriveva, se un'altra connessione dello stesso processo aveva scritto nel mezzo, era rifiutata subito, e il clic su una domanda rispondeva 500 in più di metà dei giri della fetta `s16-chat-jobs`. Ora chi scrive prende il lucchetto all'inizio (`server-core/src/db.rs`). Prova: `a_transaction_that_reads_first_can_still_write`, rossa senza la cura, e la fetta ripetuta.
 - Chiuso il 26/12: **accensione dei lavori programmati dalla chat** (SCHED-16) e `/api/chat/askable-jobs`. Ricontrollata: mancava del tutto, il pannello perdeva `enable_job_ids` e la risposta non accendeva niente. Ora la scelta della persona accende i lavori che l'opzione nomina, com'erano quando la domanda è stata fatta; un agente no, e con una chiave registrata serve la firma. Le rotte dei lavori leggono anche `seen`: un lavoro cambiato dopo che la persona l'ha letto risponde 409 `job_changed`, prima si accendeva lo stesso. Prova: `tests/contract/slices/s13-chat.ts`, 27 su 27 sui due server (16 rossi senza la cura); `cargo test --manifest-path native/server-metering/Cargo.toml --lib chat_switch`.
 - Chiuso il 26/12: **`/api/history-prompts`** (CHAT-MYPROMPTS-01, `sessions/history_prompts.rs`), stessa prova; **`/api/mcp/gateway/settings`** rispondeva già, era l'elenco `NOT_PORTED` a mentire (nella stessa fetta, verde anche prima).

@@ -9,6 +9,7 @@ pub(crate) mod chat_switch;
 mod ports;
 mod routes;
 mod timers;
+mod unsigned;
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
@@ -250,6 +251,15 @@ fn build(app: &Arc<App>) -> Arc<Schedule> {
         host: host.clone(),
         runner,
         project_path: Box::new(ports::project_path),
+        start_refusal: {
+            let app = weak.clone();
+            Box::new(move |db, job, action, cwd| {
+                let root = app.upgrade()?.root.clone();
+                let path = ports::project_path(db, job.project_id.as_deref());
+                let production = crate::wire::fleet::processes::refusal::production_root(&root);
+                unsigned::command_start_refusal(db, &job.id, job.project_id.as_deref(), path.as_deref(), action, cwd, production)
+            })
+        },
         on_closed: on_closed(weak.clone()),
     });
     let chat = Arc::new(chat::Chat { app: weak.clone(), host: host.clone() });
