@@ -36,18 +36,30 @@ impl Landing<'_> {
         let checkouts = self.ports.checkouts.as_ref();
         let mut parts = vec![self.repo.as_str()];
         parts.extend_from_slice(more);
-        Ok(Path::new(&checkouts.scratch_dir("land")?).join(checkouts.scratch_id(&parts)?).to_string_lossy().into_owned())
+        Ok(Path::new(&checkouts.scratch_dir("land")?)
+            .join(checkouts.scratch_id(&parts)?)
+            .to_string_lossy()
+            .into_owned())
     }
 
     /// Runs `work` in a throwaway worktree at `at`, which is gone afterwards.
-    fn in_scratch(&mut self, cwd: &str, at: &[&str], failed: &str, work: impl FnOnce(&mut Self) -> Answer<AutoMergeResult>) -> Answer<AutoMergeResult> {
+    fn in_scratch(
+        &mut self,
+        cwd: &str,
+        at: &[&str],
+        failed: &str,
+        work: impl FnOnce(&mut Self) -> Answer<AutoMergeResult>,
+    ) -> Answer<AutoMergeResult> {
         // A leftover of a land that crashed would stop the new one.
         self.ports.checkouts.discard(&self.repo, cwd)?;
         let mut args = vec!["worktree", "add"];
         args.extend_from_slice(at);
         let add = self.git(&self.repo, &args)?;
         if add.code != 0 {
-            return Ok(AutoMergeResult::skipped(LandSkipCode::WorktreeAddFailed, format!("{failed}: {}", said(&add, 200, "git worktree add fallito")))); // allow-italian: shown on the card
+            return Ok(AutoMergeResult::skipped(
+                LandSkipCode::WorktreeAddFailed,
+                format!("{failed}: {}", said(&add, 200, "git worktree add fallito")),
+            )); // allow-italian: shown on the card
         }
         let result = work(self);
         self.ports.checkouts.discard(&self.repo, cwd)?;
@@ -64,7 +76,11 @@ impl Landing<'_> {
         // Main open in a sibling worktree: git refuses to open it twice, and moving
         // the ref under that one would leave its index behind.
         let listing = self.git(&self.repo, &["worktree", "list", "--porcelain"])?;
-        let open_at = if listing.code == 0 { worktree_on(&listing.stdout, &self.main) } else { None };
+        let open_at = if listing.code == 0 {
+            worktree_on(&listing.stdout, &self.main)
+        } else {
+            None
+        };
         if let Some(cwd) = open_at {
             return self.merge_in_open_checkout(&cwd, &shown, false);
         }
@@ -73,9 +89,13 @@ impl Landing<'_> {
         let cwd = self.scratch(&[])?;
         let main = self.main.clone();
         let failed = format!("impossibile creare il worktree di land su '{main}'"); // allow-italian: shown on the card
-        // `worktree add <path> main` would CREATE a missing local main from origin's: detach instead.
+                                                                                    // `worktree add <path> main` would CREATE a missing local main from origin's: detach instead.
         let base = self.base.clone();
-        let at = if self.has_local_main { vec![cwd.as_str(), main.as_str()] } else { vec!["--detach", cwd.as_str(), base.as_str()] };
+        let at = if self.has_local_main {
+            vec![cwd.as_str(), main.as_str()]
+        } else {
+            vec!["--detach", cwd.as_str(), base.as_str()]
+        };
         self.in_scratch(&cwd, &at, &failed, |land| {
             if let Some(stopped) = land.sync_base(&cwd)? {
                 return Ok(stopped);
@@ -95,7 +115,12 @@ impl Landing<'_> {
 
     /// Merges where main is already open. Work the merge would touch is
     /// photographed first and the merge is built elsewhere.
-    fn merge_in_open_checkout(&mut self, cwd: &str, checkout_branch: &str, live: bool) -> Answer<AutoMergeResult> {
+    fn merge_in_open_checkout(
+        &mut self,
+        cwd: &str,
+        checkout_branch: &str,
+        live: bool,
+    ) -> Answer<AutoMergeResult> {
         let staged = listed(&self.git(cwd, &["diff", "--cached", "--name-only"])?);
         let mut carry = !staged.is_empty();
         if !carry {
@@ -103,12 +128,24 @@ impl Landing<'_> {
                 return Ok(stopped);
             }
             let modified = listed(&self.git(cwd, &["diff", "--name-only"])?);
-            let untracked = listed(&self.git(cwd, &["ls-files", "--others", "--exclude-standard"])?);
+            let untracked =
+                listed(&self.git(cwd, &["ls-files", "--others", "--exclude-standard"])?);
             if !modified.is_empty() || !untracked.is_empty() {
-                let incoming = self.git(cwd, &["diff", "--name-only", &format!("HEAD...{}", self.merge_ref())])?;
+                let incoming = self.git(
+                    cwd,
+                    &[
+                        "diff",
+                        "--name-only",
+                        &format!("HEAD...{}", self.merge_ref()),
+                    ],
+                )?;
                 let files = listed(&incoming);
                 // Not knowing what the merge brings, every edit is in its way.
-                carry = if incoming.code == 0 { modified.iter().any(|f| files.contains(f)) } else { !modified.is_empty() };
+                carry = if incoming.code == 0 {
+                    modified.iter().any(|f| files.contains(f))
+                } else {
+                    !modified.is_empty()
+                };
                 carry = carry || untracked.iter().any(|f| files.contains(f));
             }
         }
@@ -130,16 +167,34 @@ impl Landing<'_> {
 
     /// Lands under uncommitted work: a photograph of it in a ref, the merge in a
     /// throwaway worktree, and the live folder only fast-forwards to it.
-    fn land_carrying(&mut self, cwd: &str, checkout_branch: &str, live: bool, synced: bool) -> Answer<AutoMergeResult> {
-        let dirty = |reason: String| Ok(AutoMergeResult::skipped(LandSkipCode::DirtyCheckout, reason));
+    fn land_carrying(
+        &mut self,
+        cwd: &str,
+        checkout_branch: &str,
+        live: bool,
+        synced: bool,
+    ) -> Answer<AutoMergeResult> {
+        let dirty = |reason: String| {
+            Ok(AutoMergeResult::skipped(
+                LandSkipCode::DirtyCheckout,
+                reason,
+            ))
+        };
         let main = self.main.clone();
-        let Some(photo) = self.ports.steps.photograph_work(cwd, self.task_id)?.filter(|p| !p.is_empty()) else {
-            return dirty(format!("il checkout {cwd} è su '{main}' con lavoro non committato e non sono riuscito a metterlo al sicuro prima di toccarlo: fai commit o pulisci, poi riprova")); // allow-italian: shown on the card
+        let Some(photo) = self
+            .ports
+            .steps
+            .photograph_work(cwd, self.task_id)?
+            .filter(|p| !p.is_empty())
+        else {
+            return dirty(format!("il checkout {cwd} è su '{main}' con lavoro non committato e non sono riuscito a metterlo al sicuro prima di toccarlo: fai commit o pulisci, poi riprova"));
+            // allow-italian: shown on the card
         };
         let at = self.git(cwd, &["rev-parse", "HEAD"])?;
         let commit = trim(&at.stdout).to_owned();
         if at.code != 0 || commit.is_empty() {
-            return dirty(format!("il checkout {cwd} è su '{main}' con lavoro non committato (salvato in {photo}) e git non ha saputo dire dov'è HEAD")); // allow-italian: shown on the card
+            return dirty(format!("il checkout {cwd} è su '{main}' con lavoro non committato (salvato in {photo}) e git non ha saputo dire dov'è HEAD"));
+            // allow-italian: shown on the card
         }
         let scratch = self.scratch(&["carry", cwd])?;
         let failed = "impossibile creare il worktree di land"; // allow-italian: shown on the card
@@ -197,22 +252,54 @@ impl Landing<'_> {
         let _ = self.git(cwd, &["merge", "--abort"]);
         stop(
             LandSkipCode::BaseDiverged,
-            format!("'{}' non si fonde con '{}' locale: {}. Riconcilia a mano, poi riprova il land", self.base, self.main, said(&merge, 200, "merge fallito")), // allow-italian: shown on the card
+            format!(
+                "'{}' non si fonde con '{}' locale: {}. Riconcilia a mano, poi riprova il land",
+                self.base,
+                self.main,
+                said(&merge, 200, "merge fallito")
+            ), // allow-italian: shown on the card
         )
     }
 
-    fn foreign_commits(&self, cwd: &str, isolated: bool) -> Answer<Stop> {
-        let Some(mixed) = &self.mixed else { return Ok(None) };
-        let probe = Probe { ports: self.ports, repo: &self.repo, task_id: self.task_id, main: &self.main_ref, branch: &self.branch };
-        let missing = if isolated { probe.not_on_main_isolated(cwd, mixed)? } else { probe.not_on_main(cwd, mixed)? };
-        probe.refusal(cwd, mixed, missing)
+    fn foreign_commits(&mut self, cwd: &str, isolated: bool) -> Answer<Stop> {
+        let Some(mixed) = &self.mixed else {
+            return Ok(None);
+        };
+        let probe = Probe {
+            ports: self.ports,
+            repo: &self.repo,
+            task_id: self.task_id,
+            main: &self.main_ref,
+            branch: &self.branch,
+        };
+        let missing = if isolated {
+            probe.not_on_main_isolated(cwd, mixed)?
+        } else {
+            probe.not_on_main(cwd, mixed)?
+        };
+        let refused = probe.refusal(cwd, mixed, missing)?;
+        if refused.is_some() && self.lands_by_pull_request()? {
+            return Ok(None);
+        }
+        Ok(refused)
     }
 
     /// The automatic land's last word, a moment before the merge.
     fn last_look(&self, cwd: &str) -> Answer<Stop> {
-        let Some(pinned) = self.pinned.as_deref().filter(|_| self.delivery.no_realign) else { return Ok(None) };
-        let look = LastLook { cwd, branch: &self.branch, pinned, before_merge: self.delivery.before_merge.as_ref() };
-        Ok(self.ports.steps.last_look(look)?.map(|s| AutoMergeResult::skipped(s.code, s.reason)))
+        let Some(pinned) = self.pinned.as_deref().filter(|_| self.delivery.no_realign) else {
+            return Ok(None);
+        };
+        let look = LastLook {
+            cwd,
+            branch: &self.branch,
+            pinned,
+            before_merge: self.delivery.before_merge.as_ref(),
+        };
+        Ok(self
+            .ports
+            .steps
+            .last_look(look)?
+            .map(|s| AutoMergeResult::skipped(s.code, s.reason)))
     }
 
     /// GitHub merges the branch's pull request when it can; a local merge otherwise,
@@ -220,41 +307,117 @@ impl Landing<'_> {
     fn merge_branch(&mut self, cwd: &str) -> Answer<Handed> {
         let tip = match &self.pinned {
             Some(pinned) => Some(pinned.clone()),
-            None => self.ports.word(cwd, &["rev-parse", "--verify", &format!("{}^{{commit}}", self.branch)])?,
+            None => self.ports.word(
+                cwd,
+                &[
+                    "rev-parse",
+                    "--verify",
+                    &format!("{}^{{commit}}", self.branch),
+                ],
+            )?,
         };
         // No local main: the repo merges by its own procedure, which may check
         // more than GitHub does, so the board merges nothing, here or on GitHub.
         if !self.has_local_main {
             const SCRIPT: &str = "scripts/unisci-se-verde.sh";
-            let has_script = self.git(cwd, &["cat-file", "-e", &format!("{}:{SCRIPT}", self.base)])?.code == 0;
-            let named = if has_script { format!(" ({SCRIPT})") } else { String::new() };
+            let has_script = self
+                .git(cwd, &["cat-file", "-e", &format!("{}:{SCRIPT}", self.base)])?
+                .code
+                == 0;
+            let named = if has_script {
+                format!(" ({SCRIPT})")
+            } else {
+                String::new()
+            };
             let reason = format!("il checkout non ha '{}' in locale e '{}' porta commit che non sono su '{}': la board non unisce. Unisci la sua pull request con la procedura del repo{named}, poi premi di nuovo «Landa su main»", self.main, self.branch, self.base); // allow-italian: shown on the card
-            return Ok(Handed::Refused(AutoMergeResult::skipped(LandSkipCode::PullRequestWaitingCi, reason)));
+            return Ok(Handed::Refused(AutoMergeResult::skipped(
+                LandSkipCode::PullRequestWaitingCi,
+                reason,
+            )));
         }
         if let Some(tip) = tip {
             // GitHub writes that merge commit, so the pre-push hook is asked about its message first.
-            let refused = self.ports.messages.refused(cwd, &tip, &self.merge_message).unwrap_or(true);
+            let refused = self
+                .ports
+                .messages
+                .refused(cwd, &tip, &self.merge_message)
+                .unwrap_or(true);
             let neutral = format!("merge task {}", self.task_id);
-            let message = if refused { &neutral } else { &self.merge_message };
-            let answer = self.ports.steps.land_via_pull_request(LandViaPrRequest { cwd, branch: &self.branch, merge_message: message, expected_head: &tip })?;
+            let message = if refused {
+                &neutral
+            } else {
+                &self.merge_message
+            };
+            let answer = self.ports.steps.land_via_pull_request(LandViaPrRequest {
+                cwd,
+                branch: &self.branch,
+                merge_message: message,
+                expected_head: &tip,
+            })?;
             if let Some(handed) = self.github_said(cwd, &tip, answer)? {
                 return Ok(handed);
             }
         }
-        let merge = self.git(cwd, &["merge", "--no-ff", "-m", &self.merge_message, self.merge_ref()])?;
+        if self.pr_only {
+            let realigned = self
+                .realigned
+                .as_deref()
+                .map(|why| format!(" ({why})"))
+                .unwrap_or_default();
+            let reason = format!("'{}' porta commit che non risultano solo di questa card, quindi atterra solo dalla sua pull request, e GitHub adesso non l'ha presa{realigned}. Riprova il land", self.branch); // allow-italian: shown on the card
+            return Ok(Handed::Refused(AutoMergeResult::skipped(
+                LandSkipCode::PullRequestLandFailed,
+                reason,
+            )));
+        }
+        let merge = self.git(
+            cwd,
+            &[
+                "merge",
+                "--no-ff",
+                "-m",
+                &self.merge_message,
+                self.merge_ref(),
+            ],
+        )?;
         if merge.code == 0 {
             return Ok(Handed::Merged { via_pr: false });
         }
         // Read before the abort, which clears the unmerged entries.
-        let unmerged = self.git(cwd, &["diff", "--diff-filter=U", "--name-only"]).ok().filter(|out| out.code == 0);
-        let files: Vec<String> = unmerged.map(|out| out.stdout.lines().filter_map(|f| filled(Some(f))).map(str::to_owned).collect()).unwrap_or_default();
+        let unmerged = self
+            .git(cwd, &["diff", "--diff-filter=U", "--name-only"])
+            .ok()
+            .filter(|out| out.code == 0);
+        let files: Vec<String> = unmerged
+            .map(|out| {
+                out.stdout
+                    .lines()
+                    .filter_map(|f| filled(Some(f)))
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
         let _ = self.git(cwd, &["merge", "--abort"]);
         if !files.is_empty() {
-            return Ok(Handed::Refused(AutoMergeResult::Conflict { branch: self.branch.clone(), conflict_files: None, merge_conflict_files: Some(files), realign_conflict: None }));
+            return Ok(Handed::Refused(AutoMergeResult::Conflict {
+                branch: self.branch.clone(),
+                conflict_files: None,
+                merge_conflict_files: Some(files),
+                realign_conflict: None,
+            }));
         }
         let why = said(&merge, 300, &format!("git merge exited {}", merge.code));
-        self.ports.log(&format!("[automerge] local merge failed with no unmerged file for {}: {why}", self.task_id));
-        Ok(Handed::Refused(AutoMergeResult::skipped(LandSkipCode::MergeFailed, format!("the merge into '{}' failed with no conflicting file, nothing was landed: {why}", self.main))))
+        self.ports.log(&format!(
+            "[automerge] local merge failed with no unmerged file for {}: {why}",
+            self.task_id
+        ));
+        Ok(Handed::Refused(AutoMergeResult::skipped(
+            LandSkipCode::MergeFailed,
+            format!(
+                "the merge into '{}' failed with no conflicting file, nothing was landed: {why}",
+                self.main
+            ),
+        )))
     }
 
     /// `None` = nothing GitHub can merge as it is: the local merge goes on.
@@ -264,11 +427,18 @@ impl Landing<'_> {
             let result = if reason.is_empty() {
                 AutoMergeResult::conflict(&self.branch)
             } else {
-                AutoMergeResult::Skipped(Skipped { reason, code: Some(code), note: note.filter(|n| !n.is_empty()) })
+                AutoMergeResult::Skipped(Skipped {
+                    reason,
+                    code: Some(code),
+                    note: note.filter(|n| !n.is_empty()),
+                })
             };
             Ok(Some(Handed::Refused(result)))
         };
-        let (waiting, failed) = (LandSkipCode::PullRequestWaitingCi, LandSkipCode::PullRequestLandFailed);
+        let (waiting, failed) = (
+            LandSkipCode::PullRequestWaitingCi,
+            LandSkipCode::PullRequestLandFailed,
+        );
         match answer {
             LandViaPr::Merged { base_moved } => {
                 if let Some(moved) = base_moved {
@@ -315,9 +485,28 @@ impl Landing<'_> {
     fn conflicts_with_main(&self, cwd: &str, tip: &str) -> Answer<Vec<String>> {
         let _ = self.git(cwd, &["fetch", "origin", &self.main]);
         for base in [&format!("origin/{}", self.main), &self.main] {
-            match self.git(cwd, &["merge-tree", "--write-tree", "--name-only", "--no-messages", base, tip]) {
+            match self.git(
+                cwd,
+                &[
+                    "merge-tree",
+                    "--write-tree",
+                    "--name-only",
+                    "--no-messages",
+                    base,
+                    tip,
+                ],
+            ) {
                 // After the tree, the names, up to an empty line.
-                Ok(out) if out.code == 1 => return Ok(out.stdout.split('\n').take_while(|l| !l.is_empty()).skip(1).filter_map(|l| filled(Some(l))).map(str::to_owned).collect()),
+                Ok(out) if out.code == 1 => {
+                    return Ok(out
+                        .stdout
+                        .split('\n')
+                        .take_while(|l| !l.is_empty())
+                        .skip(1)
+                        .filter_map(|l| filled(Some(l)))
+                        .map(str::to_owned)
+                        .collect())
+                }
                 _ => continue,
             }
         }
@@ -325,13 +514,26 @@ impl Landing<'_> {
     }
 
     /// What this land put on main. `via_pr`: the message was settled before.
-    fn finished(&self, cwd: &str, live: bool, checkout_branch: &str, via_pr: bool) -> Answer<AutoMergeResult> {
+    fn finished(
+        &self,
+        cwd: &str,
+        live: bool,
+        checkout_branch: &str,
+        via_pr: bool,
+    ) -> Answer<AutoMergeResult> {
         if !via_pr {
-            let _ = self.ports.messages.neutralize_refused(cwd, &format!("merge task {}", self.task_id));
+            let _ = self
+                .ports
+                .messages
+                .neutralize_refused(cwd, &format!("merge task {}", self.task_id));
         }
-        let commit = self.ports.word(cwd, &["rev-parse", "--short", "HEAD"])?.unwrap_or_default();
+        let commit = self
+            .ports
+            .word(cwd, &["rev-parse", "--short", "HEAD"])?
+            .unwrap_or_default();
         let diff = self.git(cwd, &["diff", "--name-only", "HEAD^1", "HEAD"])?;
-        let touched = |test: &dyn Fn(&str) -> bool| diff.code == 0 && diff.stdout.split('\n').any(test);
+        let touched =
+            |test: &dyn Fn(&str) -> bool| diff.code == 0 && diff.stdout.split('\n').any(test);
         Ok(AutoMergeResult::Merged(Merged {
             commit,
             branch: self.branch.clone(),
@@ -350,7 +552,13 @@ impl Landing<'_> {
 /// The live checkout cannot take the card now: not the branch's conflict, and the
 /// work is safe in `photo`.
 fn refused_by_live_work(cwd: &str, refusal: &Advance, photo: &str) -> AutoMergeResult {
-    let files = refusal.files.iter().take(5).map(String::as_str).collect::<Vec<_>>().join(", ");
+    let files = refusal
+        .files
+        .iter()
+        .take(5)
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join(", ");
     let code = refusal.code.unwrap_or(LandSkipCode::DirtyCheckout);
     let reason = match code {
         LandSkipCode::UntrackedCollision => format!("il checkout {cwd} ha un file non tracciato ({files}) dove la card ne aggiunge uno: spostalo o toglilo, poi riprova (il lavoro non committato è salvato in {photo})"), // allow-italian: shown on the card

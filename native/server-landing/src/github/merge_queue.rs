@@ -35,13 +35,26 @@ pub fn gh_merge_queue_query(runner: &dyn Runner, cwd: &str, repo: &str) -> Optio
     let owner = parts.next().filter(|o| !o.is_empty())?;
     let name = parts.next().filter(|n| !n.is_empty())?;
     let (o, n) = (format!("o={owner}"), format!("n={name}"));
-    let out = gh::spawn(runner, &["gh", "api", "graphql", "-f", QUERY, "-f", &o, "-f", &n], cwd);
+    let out = gh::spawn(
+        runner,
+        &["gh", "api", "graphql", "-f", QUERY, "-f", &o, "-f", &n],
+        cwd,
+    );
     if out.code != 0 {
         return None;
     }
     let answer: Value = serde_json::from_str(&out.stdout).ok()?;
-    let repository = answer.get("data")?.get("repository").filter(|r| !r.is_null())?;
-    Some(repository.get("mergeQueue").and_then(|q| q.get("url")).and_then(Value::as_str).is_some_and(|u| !u.is_empty()))
+    let repository = answer
+        .get("data")?
+        .get("repository")
+        .filter(|r| !r.is_null())?;
+    Some(
+        repository
+            .get("mergeQueue")
+            .and_then(|q| q.get("url"))
+            .and_then(Value::as_str)
+            .is_some_and(|u| !u.is_empty()),
+    )
 }
 
 #[derive(Clone, Copy)]
@@ -67,11 +80,20 @@ pub struct MergeQueue {
 
 impl MergeQueue {
     pub fn new(runner: Arc<dyn Runner>, file: Arc<dyn QueueStateFile>) -> Self {
-        Self::with(file, Box::new(move |cwd, repo| gh_merge_queue_query(&*runner, cwd, repo)), Box::new(js::now_ms))
+        Self::with(
+            file,
+            Box::new(move |cwd, repo| gh_merge_queue_query(&*runner, cwd, repo)),
+            Box::new(js::now_ms),
+        )
     }
 
     pub fn with(file: Arc<dyn QueueStateFile>, query: QueueQuery, now: Clock) -> Self {
-        Self { file, query, now, answers: Mutex::default() }
+        Self {
+            file,
+            query,
+            now,
+            answers: Mutex::default(),
+        }
     }
 
     fn answers(&self) -> MutexGuard<'_, Answers> {
@@ -95,9 +117,16 @@ impl MergeQueue {
     fn saved(&self) -> Result<Map<String, Value>, String> {
         let mut out = Map::new();
         let data = self.file.read()?;
-        if let Some(repos) = data.as_ref().and_then(|d| d.get("repos")).and_then(Value::as_object) {
+        if let Some(repos) = data
+            .as_ref()
+            .and_then(|d| d.get("repos"))
+            .and_then(Value::as_object)
+        {
             for (repo, value) in repos {
-                if let (Some(on), Some(at)) = (value.get("on").and_then(Value::as_bool), value.get("at").filter(|at| at.is_number())) {
+                if let (Some(on), Some(at)) = (
+                    value.get("on").and_then(Value::as_bool),
+                    value.get("at").filter(|at| at.is_number()),
+                ) {
                     out.insert(repo.clone(), json!({ "on": on, "at": at }));
                 }
             }
@@ -124,10 +153,14 @@ impl MergeQueue {
             }
         }
         // The last answer read stays valid past its lifetime: only a successful query may change it.
-        let Some(on) = (self.query)(cwd, repo) else { return hit.map_or(QueueMode::Unknown, |h| word(h.on)) };
+        let Some(on) = (self.query)(cwd, repo) else {
+            return hit.map_or(QueueMode::Unknown, |h| word(h.on));
+        };
         let at = (self.now)();
         let mut answers = self.answers();
-        answers.known.insert(repo.into(), Known { on, at: Some(at) });
+        answers
+            .known
+            .insert(repo.into(), Known { on, at: Some(at) });
         if hit.is_none_or(|h| h.on != on || h.at.is_none()) {
             // Under the lock: two answers written together would lose one.
             self.persist(repo, on, at);
@@ -165,13 +198,25 @@ mod tests {
         }
     }
 
-    fn queue(file: &Arc<MemoryFile>, script: Vec<Option<bool>>, clock: &Arc<AtomicI64>) -> MergeQueue {
+    fn queue(
+        file: &Arc<MemoryFile>,
+        script: Vec<Option<bool>>,
+        clock: &Arc<AtomicI64>,
+    ) -> MergeQueue {
         let (left, clock) = (Mutex::new(script), clock.clone());
         let next = move |_: &str, _: &str| {
             let mut left = left.lock().unwrap();
-            if left.is_empty() { None } else { left.remove(0) }
+            if left.is_empty() {
+                None
+            } else {
+                left.remove(0)
+            }
         };
-        MergeQueue::with(file.clone(), Box::new(next), Box::new(move || clock.load(Ordering::SeqCst)))
+        MergeQueue::with(
+            file.clone(),
+            Box::new(next),
+            Box::new(move || clock.load(Ordering::SeqCst)),
+        )
     }
 
     #[test]
@@ -188,7 +233,10 @@ mod tests {
         clock.fetch_add(FRESH_MAX_AGE_MS, Ordering::SeqCst);
         assert_eq!(queue.fresh_mode("/r", "o/r"), QueueMode::On);
         clock.fetch_add(1, Ordering::SeqCst);
-        assert_eq!((queue.mode("/r", "o/r"), queue.fresh_mode("/r", "o/r")), (QueueMode::On, QueueMode::Unknown));
+        assert_eq!(
+            (queue.mode("/r", "o/r"), queue.fresh_mode("/r", "o/r")),
+            (QueueMode::On, QueueMode::Unknown)
+        );
         clock.store(0, Ordering::SeqCst);
         assert_eq!(queue.fresh_mode("/r", "o/r"), QueueMode::Unknown);
     }
@@ -196,10 +244,22 @@ mod tests {
     #[test]
     fn a_restart_keeps_the_answer_as_a_fallback_and_asks_again() {
         let (file, clock) = (Arc::<MemoryFile>::default(), Arc::new(AtomicI64::new(5)));
-        assert_eq!(queue(&file, vec![Some(true)], &clock).mode("/r", "o/r"), QueueMode::On);
+        assert_eq!(
+            queue(&file, vec![Some(true)], &clock).mode("/r", "o/r"),
+            QueueMode::On
+        );
         let silent = queue(&file, vec![], &clock);
-        assert_eq!((silent.mode("/r", "o/r"), silent.fresh_mode("/r", "o/r")), (QueueMode::On, QueueMode::Unknown));
-        assert_eq!(queue(&file, vec![Some(false)], &clock).mode("/r", "o/r"), QueueMode::Off);
-        assert_eq!(*file.0.lock().unwrap(), Some(json!({ "repos": { "o/r": { "on": false, "at": 5 } } })));
+        assert_eq!(
+            (silent.mode("/r", "o/r"), silent.fresh_mode("/r", "o/r")),
+            (QueueMode::On, QueueMode::Unknown)
+        );
+        assert_eq!(
+            queue(&file, vec![Some(false)], &clock).mode("/r", "o/r"),
+            QueueMode::Off
+        );
+        assert_eq!(
+            *file.0.lock().unwrap(),
+            Some(json!({ "repos": { "o/r": { "on": false, "at": 5 } } }))
+        );
     }
 }

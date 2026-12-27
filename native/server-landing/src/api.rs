@@ -83,7 +83,11 @@ pub fn same_commit(a: Option<&str>, b: Option<&str>) -> bool {
 
 /// Does a landing touch server code. `None` (unknown files) reads as yes.
 pub fn touches_server(files: Option<&[String]>) -> bool {
-    files.is_none_or(|files| files.iter().any(|f| f.starts_with("server/") || f == "server.ts" || f.starts_with("shared/")))
+    files.is_none_or(|files| {
+        files
+            .iter()
+            .any(|f| f.starts_with("server/") || f == "server.ts" || f.starts_with("shared/"))
+    })
 }
 
 /// The request flows: the land of a card and the checks round of a delivery.

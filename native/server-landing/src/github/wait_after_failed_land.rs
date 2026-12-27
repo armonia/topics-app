@@ -7,8 +7,10 @@ use serde::Deserialize;
 
 use super::text::pattern;
 
-static LAND_WORDS: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i-u)\b(merge|land|queue)\b|\bcoda\b|\bmerg")); // allow-italian: the words an agent writes
-static INTO_REVIEW: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?:→|->)[\s\x{FEFF}]*review(?-u:\b)"));
+static LAND_WORDS: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"(?i-u)\b(merge|land|queue)\b|\bcoda\b|\bmerg")); // allow-italian: the words an agent writes
+static INTO_REVIEW: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"(?:→|->)[\s\x{FEFF}]*review(?-u:\b)"));
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(default)]
@@ -27,10 +29,12 @@ pub fn is_merge_wait_after_failed_land(comments: &[ThreadLine], reason: &str) ->
     for c in comments.iter().rev() {
         let text = c.content.as_deref().unwrap_or("");
         let system = c.author.as_deref() == Some("system");
-        if system && text.contains("Land NON riuscito") { // allow-italian: the line the land writes on the card
+        if system && text.contains("Land NON riuscito") {
+            // allow-italian: the line the land writes on the card
             return true;
         }
-        if system && text.contains("Land accodato") { // allow-italian: the line the land writes on the card
+        if system && text.contains("Land accodato") {
+            // allow-italian: the line the land writes on the card
             return false;
         }
         if c.kind.as_deref() == Some("status") && INTO_REVIEW.is_match(text) {
@@ -47,15 +51,31 @@ mod tests {
     use super::*;
 
     fn line(author: &str, content: &str, kind: &str) -> ThreadLine {
-        ThreadLine { author: Some(author.into()), content: Some(content.into()), kind: Some(kind.into()) }
+        ThreadLine {
+            author: Some(author.into()),
+            content: Some(content.into()),
+            kind: Some(kind.into()),
+        }
     }
 
     #[test]
     fn a_wait_for_the_merge_after_a_failed_land_is_refused_until_a_new_delivery() {
-        let mut thread = vec![line("system", "Land NON riuscito: red", "service"), line("agent:x", "I wait", "comment")];
-        assert!(is_merge_wait_after_failed_land(&thread, "waiting for the MERGE"));
-        assert!(!is_merge_wait_after_failed_land(&thread, "waiting for the deploy"));
+        let mut thread = vec![
+            line("system", "Land NON riuscito: red", "service"),
+            line("agent:x", "I wait", "comment"),
+        ];
+        assert!(is_merge_wait_after_failed_land(
+            &thread,
+            "waiting for the MERGE"
+        ));
+        assert!(!is_merge_wait_after_failed_land(
+            &thread,
+            "waiting for the deploy"
+        ));
         thread.push(line("system", "in_progress → review", "status"));
-        assert!(!is_merge_wait_after_failed_land(&thread, "waiting for the merge"));
+        assert!(!is_merge_wait_after_failed_land(
+            &thread,
+            "waiting for the merge"
+        ));
     }
 }

@@ -13,7 +13,9 @@ use std::time::{Duration, Instant};
 
 use regex::Regex;
 
-use super::report_checks::{extract_claims, git_questions, is_js_space, pattern, Claim, OffMain, RepoProbe};
+use super::report_checks::{
+    extract_claims, git_questions, is_js_space, pattern, Claim, OffMain, RepoProbe,
+};
 use crate::ports::{Command, Runner};
 
 /// How long a git answer stays fresh.
@@ -25,7 +27,13 @@ const GIT_SLOW_TIMEOUT: Duration = Duration::from_secs(20);
 const SHA_LOOKUP_CONCURRENCY: usize = 4;
 const DISCOVERED_ROOT_TTL: Duration = Duration::from_secs(5 * 60);
 /// Refs that stand for "main" in a repository.
-const DEFAULT_REFS: [&str; 5] = ["origin/HEAD", "main", "master", "origin/main", "origin/master"];
+const DEFAULT_REFS: [&str; 5] = [
+    "origin/HEAD",
+    "main",
+    "master",
+    "origin/main",
+    "origin/master",
+];
 
 struct Patterns {
     /// The `(?<![\w:/])` and `(?!\/)` around a leading `/` are checked by hand.
@@ -34,7 +42,9 @@ struct Patterns {
 }
 
 static PATTERNS: LazyLock<Patterns> = LazyLock::new(|| Patterns {
-    reported_path: pattern(r#"(?:~/|/)[^{S}`"'()<>{}\[\],;]+|(?:[0-9A-Za-z_.\-]+/)+[0-9A-Za-z_.\-]+"#),
+    reported_path: pattern(
+        r#"(?:~/|/)[^{S}`"'()<>{}\[\],;]+|(?:[0-9A-Za-z_.\-]+/)+[0-9A-Za-z_.\-]+"#,
+    ),
     ignore_rule: pattern(r":[0-9]+:([^\t]*)\t"),
 });
 
@@ -69,7 +79,11 @@ fn normalize(path: &str) -> String {
     if parts.is_empty() {
         return ".".to_string();
     }
-    parts.iter().collect::<PathBuf>().to_string_lossy().into_owned()
+    parts
+        .iter()
+        .collect::<PathBuf>()
+        .to_string_lossy()
+        .into_owned()
 }
 
 fn is_absolute(path: &str) -> bool {
@@ -87,11 +101,17 @@ fn join(base: &str, part: &str) -> String {
 
 /// `resolve(base, path)`; a relative `base` starts at the working directory.
 fn resolve_from(base: &str, path: &str) -> String {
-    let joined = if is_absolute(path) { normalize(path) } else { join(base, path) };
+    let joined = if is_absolute(path) {
+        normalize(path)
+    } else {
+        join(base, path)
+    };
     if is_absolute(&joined) {
         return joined;
     }
-    let cwd = std::env::current_dir().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
+    let cwd = std::env::current_dir()
+        .map(|d| d.to_string_lossy().into_owned())
+        .unwrap_or_default();
     join(&cwd, &joined)
 }
 
@@ -126,7 +146,8 @@ fn exists(path: &str) -> bool {
 fn home_dir() -> String {
     #[allow(deprecated)]
     let home = std::env::home_dir();
-    home.map(|h| h.to_string_lossy().into_owned()).unwrap_or_default()
+    home.map(|h| h.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 fn real_path(path: &str) -> String {
@@ -170,7 +191,8 @@ fn report_paths(report: &str) -> (Vec<ReportPath>, Vec<ReportPath>) {
         let text = m.as_str();
         if text.starts_with('/') {
             let before = report[..m.start()].bytes().last();
-            let glued = before.is_some_and(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b':' | b'/'));
+            let glued = before
+                .is_some_and(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b':' | b'/'));
             if glued || text.as_bytes().get(1) == Some(&b'/') {
                 from = m.start() + 1;
                 continue;
@@ -186,8 +208,15 @@ fn report_paths(report: &str) -> (Vec<ReportPath>, Vec<ReportPath>) {
         offset += report[counted..m.start()].encode_utf16().count();
         counted = m.start();
         if seen.insert(path.to_string()) {
-            let list = if path.starts_with("~/") || is_absolute(path) { &mut absolute } else { &mut relative };
-            list.push(ReportPath { path: path.to_string(), start: offset });
+            let list = if path.starts_with("~/") || is_absolute(path) {
+                &mut absolute
+            } else {
+                &mut relative
+            };
+            list.push(ReportPath {
+                path: path.to_string(),
+                start: offset,
+            });
         }
     }
     (absolute, relative)
@@ -201,10 +230,14 @@ fn find_units(haystack: &[u16], needle: &[u16], from: usize) -> Option<usize> {
 /// The `/i` of JavaScript without `u`: simple upper case, and nothing outside
 /// ASCII ever folds into it.
 fn fold(unit: u16) -> u16 {
-    let Some(c) = unit_char(unit) else { return unit };
+    let Some(c) = unit_char(unit) else {
+        return unit;
+    };
     let mut upper = c.to_uppercase();
     match (upper.next(), upper.next()) {
-        (Some(u), None) if u.len_utf16() == 1 && !(u32::from(c) >= 128 && u32::from(u) < 128) => u as u16,
+        (Some(u), None) if u.len_utf16() == 1 && !(u32::from(c) >= 128 && u32::from(u) < 128) => {
+            u as u16
+        }
         _ => unit,
     }
 }
@@ -221,12 +254,16 @@ fn root_mention(report: &[u16], root: &str) -> Option<usize> {
         return Some((at + full.len()).saturating_sub(name.len()));
     }
     let opens = |u: u16| is_space_unit(u) || unit_char(u).is_some_and(|c| "/\\`'\"(".contains(c));
-    let closes = |u: u16| is_space_unit(u) || unit_char(u).is_some_and(|c| "/\\`'\":,;.)".contains(c));
+    let closes =
+        |u: u16| is_space_unit(u) || unit_char(u).is_some_and(|c| "/\\`'\":,;.)".contains(c));
     let folded: Vec<u16> = name.iter().map(|&u| fold(u)).collect();
     (0..=report.len().checked_sub(name.len())?).find(|&at| {
         (at == 0 || opens(report[at - 1]))
             && report.get(at + name.len()).is_none_or(|&u| closes(u))
-            && report[at..at + name.len()].iter().map(|&u| fold(u)).eq(folded.iter().copied())
+            && report[at..at + name.len()]
+                .iter()
+                .map(|&u| fold(u))
+                .eq(folded.iter().copied())
     })
 }
 
@@ -236,7 +273,9 @@ fn nested_after(report: &[u16], root: &str, mention: usize) -> Option<String> {
     let rest = report.get(after..)?.strip_prefix(&[u16::from(b'/')])?;
     let end = rest
         .iter()
-        .position(|&u| is_space_unit(u) || unit_char(u).is_some_and(|c| "`\"'()<>{}[],;".contains(c)))
+        .position(|&u| {
+            is_space_unit(u) || unit_char(u).is_some_and(|c| "`\"'()<>{}[],;".contains(c))
+        })
         .unwrap_or(rest.len());
     let suffix = String::from_utf16_lossy(&rest[..end]);
     let path = suffix
@@ -254,7 +293,9 @@ fn sha_positions(report: &str, shas: &[String]) -> Vec<(String, usize)> {
         let needle = units(&sha.to_lowercase());
         let mut from = 0;
         while !needle.is_empty() {
-            let Some(at) = find_units(&lower, &needle, from) else { break };
+            let Some(at) = find_units(&lower, &needle, from) else {
+                break;
+            };
             out.push((sha.clone(), at));
             from = at + needle.len();
         }
@@ -263,27 +304,48 @@ fn sha_positions(report: &str, shas: &[String]) -> Vec<(String, usize)> {
 }
 
 /// The shas of the sentence, else of the paragraph, around a mention.
-fn shas_for_mention(report: &[u16], position: usize, positions: &[(String, usize)]) -> HashSet<String> {
+fn shas_for_mention(
+    report: &[u16],
+    position: usize,
+    positions: &[(String, usize)],
+) -> HashSet<String> {
     let ends_sentence = |i: usize| match unit_char(report[i]) {
         Some('!' | '?' | ';' | '\n') => true,
         Some('.') => report.get(i + 1).is_none_or(|&u| is_space_unit(u)),
         _ => false,
     };
     let at = position.min(report.len());
-    let start = (0..at).rev().find(|&i| ends_sentence(i)).map_or(0, |i| i + 1);
-    let end = (at..report.len()).find(|&i| ends_sentence(i)).unwrap_or(report.len());
-    let same: HashSet<String> =
-        positions.iter().filter(|p| p.1 >= start && p.1 < end).map(|p| p.0.clone()).collect();
+    let start = (0..at)
+        .rev()
+        .find(|&i| ends_sentence(i))
+        .map_or(0, |i| i + 1);
+    let end = (at..report.len())
+        .find(|&i| ends_sentence(i))
+        .unwrap_or(report.len());
+    let same: HashSet<String> = positions
+        .iter()
+        .filter(|p| p.1 >= start && p.1 < end)
+        .map(|p| p.0.clone())
+        .collect();
     if !same.is_empty() {
         return same;
     }
     let blank = |i: usize| report.get(i..i + 2) == Some(&[u16::from(b'\n'), u16::from(b'\n')]);
     // With no blank line before, Bun's `lastIndexOf(..) + 2` gives 1, not 0.
     let from = (0..=at).rev().find(|&i| blank(i)).map_or(1, |i| i + 2);
-    let to = (at..report.len()).find(|&i| blank(i)).unwrap_or(report.len());
-    let paragraph: Vec<&(String, usize)> = positions.iter().filter(|p| p.1 >= from && p.1 < to).collect();
+    let to = (at..report.len())
+        .find(|&i| blank(i))
+        .unwrap_or(report.len());
+    let paragraph: Vec<&(String, usize)> = positions
+        .iter()
+        .filter(|p| p.1 >= from && p.1 < to)
+        .collect();
     // The last one before the mention in list order (by sha, not by position).
-    let chosen = paragraph.iter().rev().find(|p| p.1 < position).or_else(|| paragraph.first());
+    let chosen = paragraph
+        .iter()
+        .rev()
+        .find(|p| p.1 < position)
+        .or_else(|| paragraph.first());
     chosen.map(|p| p.0.clone()).into_iter().collect()
 }
 
@@ -329,14 +391,22 @@ fn normalize_candidate(path: &str) -> String {
     match parts.iter().position(|p| *p == ".git") {
         Some(at) if at > 0 => {
             let root = parts[..at].join(MAIN_SEPARATOR_STR);
-            if root.is_empty() { MAIN_SEPARATOR_STR.to_string() } else { root }
+            if root.is_empty() {
+                MAIN_SEPARATOR_STR.to_string()
+            } else {
+                root
+            }
         }
         _ => resolved,
     }
 }
 
 fn with_separator(path: &str) -> String {
-    if path.ends_with(MAIN_SEPARATOR) { path.to_string() } else { format!("{path}{MAIN_SEPARATOR}") }
+    if path.ends_with(MAIN_SEPARATOR) {
+        path.to_string()
+    } else {
+        format!("{path}{MAIN_SEPARATOR}")
+    }
 }
 
 fn is_within(path: &str, root: &str) -> bool {
@@ -372,9 +442,21 @@ struct Candidates<'a> {
 
 impl Candidates<'_> {
     /// `report` is true when a report names the path, `expected` when it is under a known root.
-    fn add(&mut self, path: &str, report: bool, expected: bool, exact: bool, card_root: bool, shas: &HashSet<String>) {
+    fn add(
+        &mut self,
+        path: &str,
+        report: bool,
+        expected: bool,
+        exact: bool,
+        card_root: bool,
+        shas: &HashSet<String>,
+    ) {
         let normalized = normalize_candidate(path);
-        let dir = if exact { normalized } else { nearest_existing_directory(&normalized).unwrap_or(normalized) };
+        let dir = if exact {
+            normalized
+        } else {
+            nearest_existing_directory(&normalized).unwrap_or(normalized)
+        };
         let key = resolve(&dir);
         // A missing path falls back to its nearest folder; the bare home is no
         // repository and would make every sha unverifiable there.
@@ -382,10 +464,16 @@ impl Candidates<'_> {
             return;
         }
         let index = *self.by_path.entry(key.clone()).or_insert_with(|| {
-            self.list.push(Candidate { path: key, git_marker: has_git_marker(&dir), ..Candidate::default() });
+            self.list.push(Candidate {
+                path: key,
+                git_marker: has_git_marker(&dir),
+                ..Candidate::default()
+            });
             self.list.len() - 1
         });
-        let Some(hit) = self.list.get_mut(index) else { return };
+        let Some(hit) = self.list.get_mut(index) else {
+            return;
+        };
         hit.cited |= report;
         hit.expected |= report && expected;
         hit.shas.extend(shas.iter().cloned());
@@ -410,15 +498,29 @@ fn git(runner: &dyn Runner, args: &[&str], timeout: Duration, cwd: &str) -> Git 
     }
     let mut argv = vec!["git"];
     argv.extend_from_slice(args);
-    let out = runner.run(&Command { argv: &argv, cwd: Some(cwd), timeout, ..Command::default() });
+    let out = runner.run(&Command {
+        argv: &argv,
+        cwd: Some(cwd),
+        timeout,
+        ..Command::default()
+    });
     match out.code {
         0 => Git::Out(out.stdout),
         124 => Git::Unasked,
         // The runner also says 1 when the program could not start, and 1 is a
         // real answer of `merge-base` and `check-ignore`: see whether git runs.
         1 => {
-            let version = Command { argv: &["git", "--version"], cwd: Some(cwd), timeout, ..Command::default() };
-            if runner.run(&version).code == 0 { Git::Exit(1, out.stderr) } else { Git::Unasked }
+            let version = Command {
+                argv: &["git", "--version"],
+                cwd: Some(cwd),
+                timeout,
+                ..Command::default()
+            };
+            if runner.run(&version).code == 0 {
+                Git::Exit(1, out.stderr)
+            } else {
+                Git::Unasked
+            }
         }
         code => Git::Exit(code, out.stderr),
     }
@@ -428,8 +530,17 @@ fn git(runner: &dyn Runner, args: &[&str], timeout: Duration, cwd: &str) -> Git 
 fn together<T: Sync, R: Send>(items: &[T], question: impl Fn(&T) -> R + Sync) -> Vec<R> {
     std::thread::scope(|scope| {
         let question = &question;
-        let threads: Vec<_> = items.iter().map(|item| scope.spawn(move || question(item))).collect();
-        threads.into_iter().map(|t| t.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))).collect()
+        let threads: Vec<_> = items
+            .iter()
+            .map(|item| scope.spawn(move || question(item)))
+            .collect();
+        threads
+            .into_iter()
+            .map(|t| {
+                t.join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+            })
+            .collect()
     })
 }
 
@@ -439,12 +550,22 @@ fn off_default_branch(runner: &dyn Runner, root: &str, sha: &str) -> Option<Vec<
     let mut resolved = 0;
     for default in DEFAULT_REFS {
         let commit = format!("{default}^{{commit}}");
-        let found = git(runner, &["rev-parse", "--verify", "--quiet", &commit], GIT_LOOKUP_TIMEOUT, root);
+        let found = git(
+            runner,
+            &["rev-parse", "--verify", "--quiet", &commit],
+            GIT_LOOKUP_TIMEOUT,
+            root,
+        );
         if !matches!(found, Git::Out(_)) {
             continue;
         }
         resolved += 1;
-        match git(runner, &["merge-base", "--is-ancestor", sha, default], GIT_LOOKUP_TIMEOUT, root) {
+        match git(
+            runner,
+            &["merge-base", "--is-ancestor", sha, default],
+            GIT_LOOKUP_TIMEOUT,
+            root,
+        ) {
             Git::Exit(1, _) => {}
             // On main, or not an answer.
             _ => return None,
@@ -453,7 +574,13 @@ fn off_default_branch(runner: &dyn Runner, root: &str, sha: &str) -> Option<Vec<
     if resolved == 0 {
         return None;
     }
-    let args = ["branch", "-a", "--contains", sha, "--format=%(refname:short)"];
+    let args = [
+        "branch",
+        "-a",
+        "--contains",
+        sha,
+        "--format=%(refname:short)",
+    ];
     let branches = match git(runner, &args, GIT_LOOKUP_TIMEOUT, root) {
         Git::Out(out) => out
             .split('\n')
@@ -473,8 +600,14 @@ fn ignored_by_name(runner: &dyn Runner, root: &str, citation: &str) -> bool {
         return false;
     }
     let args = ["check-ignore", "--no-index", "-v", "--", citation];
-    let Git::Out(out) = git(runner, &args, GIT_LOOKUP_TIMEOUT, root) else { return false };
-    let rule = PATTERNS.ignore_rule.captures(&out).and_then(|c| c.get(1)).map_or("", |m| m.as_str());
+    let Git::Out(out) = git(runner, &args, GIT_LOOKUP_TIMEOUT, root) else {
+        return false;
+    };
+    let rule = PATTERNS
+        .ignore_rule
+        .captures(&out)
+        .and_then(|c| c.get(1))
+        .map_or("", |m| m.as_str());
     !rule.starts_with('!') && rule.rsplit('/').next() == Some(basename(citation))
 }
 
@@ -502,7 +635,9 @@ fn on_disk(path: &str, root: &str, home: &str) -> String {
 }
 
 fn read_text(path: &str) -> Option<String> {
-    std::fs::read(path).ok().map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+    std::fs::read(path)
+        .ok()
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
 }
 
 // ---- answers -----------------------------------------------------------------
@@ -550,9 +685,14 @@ impl RepoProbe for Answers {
     }
 
     fn file_matches(&self, citation: &str) -> bool {
-        let c = citation.strip_prefix("./").or_else(|| citation.strip_prefix('/')).unwrap_or(citation);
+        let c = citation
+            .strip_prefix("./")
+            .or_else(|| citation.strip_prefix('/'))
+            .unwrap_or(citation);
         // No list means git could not answer: accusing every path would be wrong.
-        let Some(files) = self.files.as_ref().filter(|f| !f.is_empty()) else { return true };
+        let Some(files) = self.files.as_ref().filter(|f| !f.is_empty()) else {
+            return true;
+        };
         let suffix = format!("/{c}");
         if files.iter().any(|f| f == c || f.ends_with(&suffix)) {
             return true;
@@ -564,8 +704,13 @@ impl RepoProbe for Answers {
     }
 
     fn migrations(&self) -> Vec<String> {
-        let Ok(entries) = std::fs::read_dir(self.migrations_dir()) else { return Vec::new() };
-        entries.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()
+        let Ok(entries) = std::fs::read_dir(self.migrations_dir()) else {
+            return Vec::new();
+        };
+        entries
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect()
     }
 
     fn read_migration(&self, name: &str) -> String {
@@ -574,7 +719,10 @@ impl RepoProbe for Answers {
 
     fn read_line(&self, path: &str, line: u64) -> Option<String> {
         let index = usize::try_from(line.checked_sub(1)?).ok()?;
-        read_text(&on_disk(path, &self.root, &self.home))?.split('\n').nth(index).map(str::to_string)
+        read_text(&on_disk(path, &self.root, &self.home))?
+            .split('\n')
+            .nth(index)
+            .map(str::to_string)
     }
 }
 
@@ -601,7 +749,10 @@ pub fn probe_for_root(root: &Path) -> Arc<GitProbe> {
     // Keyed by the exact string, as the Bun map.
     let key = PathBuf::from(root.as_os_str());
     Arc::clone(probes.entry(key).or_insert_with(|| {
-        Arc::new(GitProbe { root: root.to_string_lossy().into_owned(), state: Mutex::default() })
+        Arc::new(GitProbe {
+            root: root.to_string_lossy().into_owned(),
+            state: Mutex::default(),
+        })
     }))
 }
 
@@ -621,8 +772,15 @@ impl GitProbe {
     /// Most recently seen first.
     fn recent_roots(&self) -> Vec<String> {
         let mut state = self.state();
-        state.discovered.retain(|(root, at)| at.elapsed() < DISCOVERED_ROOT_TTL && exists(root));
-        state.discovered.iter().rev().map(|(root, _)| root.clone()).collect()
+        state
+            .discovered
+            .retain(|(root, at)| at.elapsed() < DISCOVERED_ROOT_TTL && exists(root));
+        state
+            .discovered
+            .iter()
+            .rev()
+            .map(|(root, _)| root.clone())
+            .collect()
     }
 
     fn ask(&self, key: String, question: impl FnOnce() -> Option<bool>) -> Option<bool> {
@@ -640,7 +798,12 @@ impl GitProbe {
     /// in the text; a non-zero exit is no answer, and no answer means "yes".
     fn symbol_in_history(&self, runner: &dyn Runner, name: &str) -> bool {
         self.ask(format!("sym:{}:{name}", self.root), || {
-            match git(runner, &["log", "--all", "-S", name, "--format=%h", "-1"], GIT_SLOW_TIMEOUT, &self.root) {
+            match git(
+                runner,
+                &["log", "--all", "-S", name, "--format=%h", "-1"],
+                GIT_SLOW_TIMEOUT,
+                &self.root,
+            ) {
                 Git::Out(out) => Some(!out.trim_matches(is_js_space).is_empty()),
                 _ => None,
             }
@@ -655,7 +818,11 @@ impl GitProbe {
             }
         }
         let files: Vec<String> = match git(runner, &["ls-files"], GIT_SLOW_TIMEOUT, &self.root) {
-            Git::Out(out) => out.split('\n').filter(|l| !l.is_empty()).map(str::to_string).collect(),
+            Git::Out(out) => out
+                .split('\n')
+                .filter(|l| !l.is_empty())
+                .map(str::to_string)
+                .collect(),
             _ => Vec::new(),
         };
         let files = Arc::new(files);
@@ -664,7 +831,11 @@ impl GitProbe {
     }
 
     fn blank(&self, home: &str) -> Answers {
-        Answers { root: self.root.clone(), home: home.to_string(), ..Answers::default() }
+        Answers {
+            root: self.root.clone(),
+            home: home.to_string(),
+            ..Answers::default()
+        }
     }
 
     /// The probe before `prepare`: no accusation, but migrations and lines are read.
@@ -673,12 +844,23 @@ impl GitProbe {
     }
 
     /// Asks git everything `check_report` will ask about these reports.
-    pub fn prepare(&self, runner: &dyn Runner, reports: &[String], context: &SearchContext) -> Answers {
+    pub fn prepare(
+        &self,
+        runner: &dyn Runner,
+        reports: &[String],
+        context: &SearchContext,
+    ) -> Answers {
         let known_ids = Some(&context.known_ids);
-        let configured = context.home.as_ref().map_or_else(home_dir, |h| h.to_string_lossy().into_owned());
+        let configured = context
+            .home
+            .as_ref()
+            .map_or_else(home_dir, |h| h.to_string_lossy().into_owned());
         let home = real_path(&resolve(&configured));
         let mut answers = self.blank(&home);
-        let questions: Vec<_> = reports.iter().map(|r| git_questions(r, known_ids)).collect();
+        let questions: Vec<_> = reports
+            .iter()
+            .map(|r| git_questions(r, known_ids))
+            .collect();
 
         let mut host_roots: Vec<String> = Vec::new();
         for root in context.known_roots.iter().filter(|p| is_absolute(p)) {
@@ -687,8 +869,11 @@ impl GitProbe {
                 host_roots.push(root);
             }
         }
-        let mut known_roots: Vec<String> =
-            host_roots.iter().filter(|r| exists(&join(r, ".git"))).cloned().collect();
+        let mut known_roots: Vec<String> = host_roots
+            .iter()
+            .filter(|r| exists(&join(r, ".git")))
+            .cloned()
+            .collect();
         for root in self.recent_roots() {
             if !known_roots.contains(&root) {
                 known_roots.push(root);
@@ -703,7 +888,11 @@ impl GitProbe {
             }
         }
 
-        let mut found = Candidates { home: &home, list: Vec::new(), by_path: HashMap::new() };
+        let mut found = Candidates {
+            home: &home,
+            list: Vec::new(),
+            by_path: HashMap::new(),
+        };
         for (report, question) in reports.iter().zip(&questions) {
             let positions = sha_positions(report, &question.shas);
             let text = units(report);
@@ -723,7 +912,9 @@ impl GitProbe {
                 }
             }
             for root in &known_roots {
-                let Some(mention) = root_mention(&text, root) else { continue };
+                let Some(mention) = root_mention(&text, root) else {
+                    continue;
+                };
                 let shas = shas_for_mention(&text, mention, &positions);
                 found.add(root, true, true, true, false, &shas);
                 if let Some(nested) = nested_after(&text, root, mention) {
@@ -731,7 +922,14 @@ impl GitProbe {
                 }
             }
         }
-        found.add(&self.root, false, false, true, true, &all_shas.iter().cloned().collect());
+        found.add(
+            &self.root,
+            false,
+            false,
+            true,
+            true,
+            &all_shas.iter().cloned().collect(),
+        );
         for root in &known_roots {
             found.add(root, false, false, true, false, &HashSet::new());
         }
@@ -740,12 +938,16 @@ impl GitProbe {
         let candidates = found.list;
         let card = candidates.iter().position(|c| c.card_root);
         let pick = |test: &dyn Fn(&Candidate) -> bool| -> Vec<usize> {
-            (0..candidates.len()).filter(|&i| test(&candidates[i])).collect()
+            (0..candidates.len())
+                .filter(|&i| test(&candidates[i]))
+                .collect()
         };
         let mut ordered = pick(&|c| c.cited && !c.card_root && (c.expected || c.git_marker));
         ordered.extend(card);
         ordered.extend(pick(&|c| !c.cited && !c.card_root));
-        ordered.extend(pick(&|c| c.cited && !c.card_root && !c.expected && !c.git_marker));
+        ordered.extend(pick(&|c| {
+            c.cited && !c.card_root && !c.expected && !c.git_marker
+        }));
         ordered.truncate(MAX_ROOT_CANDIDATES);
         if let (Some(card), false) = (card, card.is_some_and(|c| ordered.contains(&c))) {
             if let Some(last) = ordered.last_mut() {
@@ -754,14 +956,15 @@ impl GitProbe {
         }
 
         let mut unknown: HashMap<String, Vec<String>> = HashMap::new();
-        let mark = |unknown: &mut HashMap<String, Vec<String>>, shas: &HashSet<String>, location: &str| {
-            for sha in shas {
-                let list = unknown.entry(sha.clone()).or_default();
-                if !list.iter().any(|l| l == location) {
-                    list.push(location.to_string());
+        let mark =
+            |unknown: &mut HashMap<String, Vec<String>>, shas: &HashSet<String>, location: &str| {
+                for sha in shas {
+                    let list = unknown.entry(sha.clone()).or_default();
+                    if !list.iter().any(|l| l == location) {
+                        list.push(location.to_string());
+                    }
                 }
-            }
-        };
+            };
         let chosen: HashSet<usize> = ordered.iter().copied().collect();
         for (i, c) in candidates.iter().enumerate() {
             if !chosen.contains(&i) && (c.git_marker || c.expected || c.card_root) {
@@ -775,7 +978,12 @@ impl GitProbe {
         let mut card_git_root: Option<String> = None;
         for batch in selected.chunks(SHA_LOOKUP_CONCURRENCY) {
             let tops = together(batch, |c| {
-                git(runner, &["-C", &c.path, "rev-parse", "--show-toplevel"], GIT_LOOKUP_TIMEOUT, &self.root)
+                git(
+                    runner,
+                    &["-C", &c.path, "rev-parse", "--show-toplevel"],
+                    GIT_LOOKUP_TIMEOUT,
+                    &self.root,
+                )
             });
             for (candidate, answer) in batch.iter().zip(tops) {
                 let unresolved = match answer {
@@ -785,7 +993,10 @@ impl GitProbe {
                             git_roots.push(root.clone());
                         }
                         self.remember_root(&root);
-                        root_shas.entry(root.clone()).or_default().extend(candidate.shas.iter().cloned());
+                        root_shas
+                            .entry(root.clone())
+                            .or_default()
+                            .extend(candidate.shas.iter().cloned());
                         if candidate.card_root {
                             card_git_root = Some(root);
                         }
@@ -794,8 +1005,13 @@ impl GitProbe {
                     Git::Exit(_, stderr) => !stderr.to_lowercase().contains("not a git repository"),
                     Git::Unasked => true,
                 };
-                if candidate.card_root || candidate.expected || (unresolved && candidate.git_marker) {
-                    mark(&mut unknown, &candidate.shas, &display_root(&candidate.path, &home));
+                if candidate.card_root || candidate.expected || (unresolved && candidate.git_marker)
+                {
+                    mark(
+                        &mut unknown,
+                        &candidate.shas,
+                        &display_root(&candidate.path, &home),
+                    );
                 }
             }
         }
@@ -816,9 +1032,12 @@ impl GitProbe {
                     list.push(shown);
                 }
             };
-            let (required, optional): (Vec<&str>, Vec<&str>) =
-                git_roots.iter().map(String::as_str).partition(|r| is_required(r));
-            let (required_now, required_left) = required.split_at(required.len().min(MAX_SHA_ROOTS));
+            let (required, optional): (Vec<&str>, Vec<&str>) = git_roots
+                .iter()
+                .map(String::as_str)
+                .partition(|r| is_required(r));
+            let (required_now, required_left) =
+                required.split_at(required.len().min(MAX_SHA_ROOTS));
             for root in required_left {
                 note(&mut incomplete, root);
             }
@@ -831,7 +1050,12 @@ impl GitProbe {
                     let results = together(batch, |root| {
                         self.ask(format!("sha:{root}:{sha}"), || {
                             let commit = format!("{sha}^{{commit}}");
-                            match git(runner, &["cat-file", "-e", &commit], GIT_LOOKUP_TIMEOUT, root) {
+                            match git(
+                                runner,
+                                &["cat-file", "-e", &commit],
+                                GIT_LOOKUP_TIMEOUT,
+                                root,
+                            ) {
                                 Git::Out(_) => Some(true),
                                 Git::Exit(..) => Some(false),
                                 Git::Unasked => None,
@@ -866,7 +1090,9 @@ impl GitProbe {
             if let (true, Some(false), Some(other)) = (found, in_card, other) {
                 if let Some(branches) = off_default_branch(runner, other, sha) {
                     let repo = display_root(other, &home);
-                    answers.off_main.insert(sha.to_string(), OffMain { repo, branches });
+                    answers
+                        .off_main
+                        .insert(sha.to_string(), OffMain { repo, branches });
                 }
             }
         };
@@ -892,12 +1118,20 @@ impl GitProbe {
         }
 
         // Git is asked only about the names the tracked list does not answer.
-        let listed = Answers { files: answers.files.clone(), ..self.blank(&home) };
+        let listed = Answers {
+            files: answers.files.clone(),
+            ..self.blank(&home)
+        };
         let mut asked = HashSet::new();
         for report in reports {
             for claim in extract_claims(report, known_ids) {
-                let Claim::File { path, .. } = claim else { continue };
-                if asked.insert(path.clone()) && !listed.file_matches(&path) && ignored_by_name(runner, &self.root, &path) {
+                let Claim::File { path, .. } = claim else {
+                    continue;
+                };
+                if asked.insert(path.clone())
+                    && !listed.file_matches(&path)
+                    && ignored_by_name(runner, &self.root, &path)
+                {
                     answers.ignored.insert(path);
                 }
             }
@@ -918,8 +1152,13 @@ mod tests {
 
     impl Scratch {
         fn new(name: &str) -> Scratch {
-            let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
-            let dir = std::env::temp_dir().join(format!("report-probe-{name}-{}-{nanos}", std::process::id()));
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos());
+            let dir = std::env::temp_dir().join(format!(
+                "report-probe-{name}-{}-{nanos}",
+                std::process::id()
+            ));
             std::fs::create_dir_all(&dir).expect("scratch");
             Scratch(real_path(&dir.to_string_lossy()))
         }
@@ -936,10 +1175,25 @@ mod tests {
     }
 
     fn run(dir: &str, args: &[&str]) -> String {
-        let mut argv = vec!["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"];
-        argv.extend_from_slice(&["-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"]);
+        let mut argv = vec![
+            "git",
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.invalid",
+        ];
+        argv.extend_from_slice(&[
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+        ]);
         argv.extend_from_slice(args);
-        let out = LocalRunner.run(&Command { argv: &argv, cwd: Some(dir), ..Command::default() });
+        let out = LocalRunner.run(&Command {
+            argv: &argv,
+            cwd: Some(dir),
+            ..Command::default()
+        });
         assert_eq!(out.code, 0, "{args:?}: {}", out.stderr);
         out.stdout.trim().to_string()
     }
@@ -957,9 +1211,18 @@ mod tests {
         commit(dir, "a.ts");
     }
 
-    fn codes(runner: &dyn Runner, card: &str, report: &str, context: &SearchContext) -> Vec<&'static str> {
-        let answers = probe_for_root(Path::new(card)).prepare(runner, &[report.to_string()], context);
-        check_report(report, &answers, None, None).iter().map(|f| f.code).collect()
+    fn codes(
+        runner: &dyn Runner,
+        card: &str,
+        report: &str,
+        context: &SearchContext,
+    ) -> Vec<&'static str> {
+        let answers =
+            probe_for_root(Path::new(card)).prepare(runner, &[report.to_string()], context);
+        check_report(report, &answers, None, None)
+            .iter()
+            .map(|f| f.code)
+            .collect()
     }
 
     fn context(scratch: &Scratch, known: &[&str]) -> SearchContext {
@@ -976,7 +1239,10 @@ mod tests {
         let card = scratch.path("card");
         repo(&card);
         let report = "Fatto (commit 0000000deadbee1) in `inventato.ts`.";
-        assert_eq!(codes(&LocalRunner, &card, report, &context(&scratch, &[])), ["sha-missing", "file-missing"]);
+        assert_eq!(
+            codes(&LocalRunner, &card, report, &context(&scratch, &[])),
+            ["sha-missing", "file-missing"]
+        );
     }
 
     #[test]
@@ -989,7 +1255,10 @@ mod tests {
         let sha = commit(&other, "b.ts");
         let report = format!("Fatto in {other}: commit {sha}.");
         let known = context(&scratch, &[&other]);
-        assert_eq!(codes(&LocalRunner, &card, &report, &known), ["sha-off-main"]);
+        assert_eq!(
+            codes(&LocalRunner, &card, &report, &known),
+            ["sha-off-main"]
+        );
         run(&other, &["checkout", "-q", "main"]);
         run(&other, &["merge", "-q", "--ff-only", "topics/r3"]);
         let second = scratch.path("card2");
@@ -1005,7 +1274,10 @@ mod tests {
         std::fs::write(join(&card, ".gitignore"), "LOCAL.md\ndocs/*\n").expect("write");
         let known = context(&scratch, &[]);
         assert!(codes(&LocalRunner, &card, "Aggiornato LOCAL.md.", &known).is_empty());
-        assert_eq!(codes(&LocalRunner, &card, "Scritto docs/inventato.md.", &known), ["file-missing"]);
+        assert_eq!(
+            codes(&LocalRunner, &card, "Scritto docs/inventato.md.", &known),
+            ["file-missing"]
+        );
     }
 
     /// Answers every command with one exit code, as a runner that cannot work.
@@ -1013,7 +1285,11 @@ mod tests {
 
     impl Runner for Stuck {
         fn run(&self, _: &Command<'_>) -> Output {
-            Output { code: self.0, stdout: String::new(), stderr: "stuck".into() }
+            Output {
+                code: self.0,
+                stdout: String::new(),
+                stderr: "stuck".into(),
+            }
         }
     }
 
@@ -1025,7 +1301,11 @@ mod tests {
             let card = scratch.path("card");
             repo(&card);
             let report = "commit 0000000deadbee1 in `inventato.ts`, vedi `neverWritten`.";
-            assert_eq!(codes(&Stuck(code), &card, report, &context(&scratch, &[])), ["sha-unverifiable"], "{code}");
+            assert_eq!(
+                codes(&Stuck(code), &card, report, &context(&scratch, &[])),
+                ["sha-unverifiable"],
+                "{code}"
+            );
         }
     }
 
@@ -1034,7 +1314,10 @@ mod tests {
         let scratch = Scratch::new("nocwd");
         let gone = scratch.path("gone");
         let report = "commit 0000000deadbee1";
-        assert_eq!(codes(&LocalRunner, &gone, report, &context(&scratch, &[])), ["sha-unverifiable"]);
+        assert_eq!(
+            codes(&LocalRunner, &gone, report, &context(&scratch, &[])),
+            ["sha-unverifiable"]
+        );
     }
 
     #[test]
@@ -1042,19 +1325,36 @@ mod tests {
         struct Ancestor;
         impl Runner for Ancestor {
             fn run(&self, command: &Command<'_>) -> Output {
-                let code = if command.argv.contains(&"--version") || command.argv.contains(&"rev-parse") { 0 } else { 1 };
-                Output { code, ..Output::default() }
+                let code =
+                    if command.argv.contains(&"--version") || command.argv.contains(&"rev-parse") {
+                        0
+                    } else {
+                        1
+                    };
+                Output {
+                    code,
+                    ..Output::default()
+                }
             }
         }
         let scratch = Scratch::new("exit1");
-        let asked = git(&Ancestor, &["merge-base", "--is-ancestor", "a", "b"], GIT_LOOKUP_TIMEOUT, &scratch.0);
+        let asked = git(
+            &Ancestor,
+            &["merge-base", "--is-ancestor", "a", "b"],
+            GIT_LOOKUP_TIMEOUT,
+            &scratch.0,
+        );
         assert_eq!(asked, Git::Exit(1, String::new()));
-        assert_eq!(off_default_branch(&Ancestor, &scratch.0, "abc"), Some(Vec::new()));
+        assert_eq!(
+            off_default_branch(&Ancestor, &scratch.0, "abc"),
+            Some(Vec::new())
+        );
     }
 
     #[test]
     fn paths_are_read_as_the_bun_pattern_reads_them() {
-        let (absolute, relative) = report_paths("è ~/a/b.ts, /tmp/x). https://h.dev/p x:/no //no src/a.ts");
+        let (absolute, relative) =
+            report_paths("è ~/a/b.ts, /tmp/x). https://h.dev/p x:/no //no src/a.ts");
         let names = |list: &[ReportPath]| list.iter().map(|p| p.path.clone()).collect::<Vec<_>>();
         assert_eq!(names(&absolute), ["~/a/b.ts", "/tmp/x"]);
         assert_eq!(names(&relative), ["h.dev/p", "src/a.ts"]);
@@ -1067,6 +1367,9 @@ mod tests {
         assert_eq!(at("in notes-È/private."), Some(3));
         assert_eq!(at("in xnotes-è"), None);
         assert_eq!(at("in notes-èx"), None);
-        assert_eq!(nested_after(&units("notes-è/private)."), "/w/Notes-è", 0).as_deref(), Some("private"));
+        assert_eq!(
+            nested_after(&units("notes-è/private)."), "/w/Notes-è", 0).as_deref(),
+            Some("private")
+        );
     }
 }

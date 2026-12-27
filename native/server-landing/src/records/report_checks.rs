@@ -12,14 +12,19 @@ use regex::Regex;
 use topics_server_core::js;
 
 /// The body of a character class equal to `\s` in JavaScript.
-pub(crate) const JS_SPACE: &str =
-    r"\t\n\x0B\x0C\r \u{00A0}\u{1680}\u{2000}-\u{200A}\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}\u{FEFF}";
+pub(crate) const JS_SPACE: &str = r"\t\n\x0B\x0C\r \u{00A0}\u{1680}\u{2000}-\u{200A}\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}\u{FEFF}";
 
 pub(crate) fn is_js_space(c: char) -> bool {
     matches!(
         c,
-        '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}'
-            | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}'
+        '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'
+            ..='\u{200a}'
+                | '\u{2028}'
+                | '\u{2029}'
+                | '\u{202f}'
+                | '\u{205f}'
+                | '\u{3000}'
+                | '\u{feff}'
     )
 }
 
@@ -97,13 +102,30 @@ pub trait RepoProbe {
 }
 
 const EXTENSIONS: [&str; 14] = [
-    ".ts", ".tsx", ".js", ".jsx", ".mjs", ".sql", ".json", ".md", ".sh", ".rs", ".css", ".html", ".yml", ".yaml",
+    ".ts", ".tsx", ".js", ".jsx", ".mjs", ".sql", ".json", ".md", ".sh", ".rs", ".css", ".html",
+    ".yml", ".yaml",
 ];
 
 /// Words that show up in backticks and are not symbols the author claims to have written.
 const NOT_SYMBOLS: [&str; 18] = [
-    "git", "bun", "npm", "node", "cargo", "tsc", "main", "HEAD", "review", "done",
-    "backlog", "todo", "in_progress", "approve", "reject", "true", "false", "null",
+    "git",
+    "bun",
+    "npm",
+    "node",
+    "cargo",
+    "tsc",
+    "main",
+    "HEAD",
+    "review",
+    "done",
+    "backlog",
+    "todo",
+    "in_progress",
+    "approve",
+    "reject",
+    "true",
+    "false",
+    "null",
 ];
 
 struct Patterns {
@@ -126,7 +148,9 @@ static PATTERNS: LazyLock<Patterns> = LazyLock::new(|| Patterns {
         r"(?-u:\b)(?i-u:commit|sha)(?i-u:s)?[{S}]+`?([0-9A-Fa-f]{7,40}(?:[{S}]*\+[{S}]*[0-9A-Fa-f]{7,40})*)`?",
     ),
     plus: pattern(r"[{S}]*\+[{S}]*"),
-    commit_id: pattern(r"(?-u:\b)(?i-u:commit)[{S}]+(?i-u:id)[{S}]*[:=#]?[{S}]*`?([0-9A-Fa-f]{7,40})`?"),
+    commit_id: pattern(
+        r"(?-u:\b)(?i-u:commit)[{S}]+(?i-u:id)[{S}]*[:=#]?[{S}]*`?([0-9A-Fa-f]{7,40})`?",
+    ),
     // Bare shas, with no "commit" in front: not after `#` or `0x`.
     bare: pattern(r"(^|[^#0-9A-Za-z_]|0[^xX])(?-u:\b)([0-9A-Fa-f]{7,40})(?-u:\b)"),
     digest: pattern(r"(?i-u:md5|sha256|digest|hash)"),
@@ -201,7 +225,9 @@ fn path_prefix(before: &str) -> &'static str {
         "/."
     } else if before.ends_with('/') && !preceding(1).is_some_and(blocks_slash) {
         "/"
-    } else if before.ends_with('.') && !preceding(1).is_some_and(|b| is_word(b) || matches!(b, b'.' | b'/')) {
+    } else if before.ends_with('.')
+        && !preceding(1).is_some_and(|b| is_word(b) || matches!(b, b'.' | b'/'))
+    {
         "."
     } else {
         ""
@@ -219,7 +245,10 @@ fn is_sha_shaped(value: &str) -> bool {
 /// missed citation costs a check, a hallucinated one a false accusation.
 pub fn extract_claims(report: &str, known_ids: Option<&HashSet<String>>) -> Vec<Claim> {
     let p = &*PATTERNS;
-    let mut out = Claims { list: Vec::new(), seen: HashSet::new() };
+    let mut out = Claims {
+        list: Vec::new(),
+        seen: HashSet::new(),
+    };
 
     // "commit <sha>", "sha <sha>", and chains like "60a4f445+cffc7a13".
     for m in p.commit.captures_iter(report) {
@@ -247,7 +276,9 @@ pub fn extract_claims(report: &str, known_ids: Option<&HashSet<String>>) -> Vec<
         if p.digest.is_match(window(report, start, 12)) {
             continue;
         }
-        if p.label.is_match(window(report, start, 40).trim_end_matches(is_js_space)) {
+        if p.label
+            .is_match(window(report, start, 40).trim_end_matches(is_js_space))
+        {
             continue;
         }
         // A board id is a UUID whose first groups read as a short sha.
@@ -266,7 +297,9 @@ pub fn extract_claims(report: &str, known_ids: Option<&HashSet<String>>) -> Vec<
     let digit_at = |i: usize| report.as_bytes().get(i).is_some_and(u8::is_ascii_digit);
     let mut from = 0;
     while let Some(m) = p.migration.captures_at(report, from) {
-        let (Some(all), Some(first)) = (m.get(0), m.get(1)) else { break };
+        let (Some(all), Some(first)) = (m.get(0), m.get(1)) else {
+            break;
+        };
         if digit_at(first.end()) {
             // The match starts at an ASCII "m": one byte further is a boundary.
             from = all.start() + 1;
@@ -292,7 +325,9 @@ pub fn extract_claims(report: &str, known_ids: Option<&HashSet<String>>) -> Vec<
         if p.extension_list.is_match(&path) {
             continue;
         }
-        let line = m.get(2).map(|digits| digits.as_str().parse::<f64>().unwrap_or(f64::INFINITY));
+        let line = m
+            .get(2)
+            .map(|digits| digits.as_str().parse::<f64>().unwrap_or(f64::INFINITY));
         out.push(Claim::File { path, line });
     }
 
@@ -309,7 +344,16 @@ pub fn extract_claims(report: &str, known_ids: Option<&HashSet<String>>) -> Vec<
 }
 
 fn symbols_of(claims: &[Claim]) -> Vec<String> {
-    claims.iter().filter_map(|c| if let Claim::Symbol(name) = c { Some(name.clone()) } else { None }).collect()
+    claims
+        .iter()
+        .filter_map(|c| {
+            if let Claim::Symbol(name) = c {
+                Some(name.clone())
+            } else {
+                None
+            }
+        })
+        .collect()
 }
 
 /// The symbols a report declares: the ones `symbol_in_history` is asked about.
@@ -321,7 +365,16 @@ pub fn declared_symbols(report: &str, known_ids: Option<&HashSet<String>>) -> Ve
 pub fn git_questions(report: &str, known_ids: Option<&HashSet<String>>) -> GitQuestions {
     let claims = extract_claims(report, known_ids);
     GitQuestions {
-        shas: claims.iter().filter_map(|c| if let Claim::Sha(v) = c { Some(v.clone()) } else { None }).collect(),
+        shas: claims
+            .iter()
+            .filter_map(|c| {
+                if let Claim::Sha(v) = c {
+                    Some(v.clone())
+                } else {
+                    None
+                }
+            })
+            .collect(),
         cites_files: claims.iter().any(|c| matches!(c, Claim::File { .. })),
         symbols: symbols_of(&claims),
     }
@@ -334,7 +387,9 @@ fn unblocked_cards(report: &str, board: &BoardLinks) -> Vec<String> {
     let mut out = Vec::new();
     let mut from = 0;
     while let Some(m) = p.card.captures_at(report, from) {
-        let (Some(head), Some(id)) = (m.get(0), m.get(1)) else { break };
+        let (Some(head), Some(id)) = (m.get(0), m.get(1)) else {
+            break;
+        };
         // `([^.\n]{0,80})`, in UTF-16 units. The next search starts after it,
         // as `matchAll` does: a card named inside this tail is not read again.
         let mut end = head.end();
@@ -353,9 +408,11 @@ fn unblocked_cards(report: &str, board: &BoardLinks) -> Vec<String> {
         }
         seen.insert(id.clone());
         // As a JavaScript `Map`: position of the first key, value of the last write.
-        let row = board.blocked_by.iter().find(|(task, _)| task.starts_with(&id)).and_then(|(key, _)| {
-            board.blocked_by.iter().rev().find(|(task, _)| task == key)
-        });
+        let row = board
+            .blocked_by
+            .iter()
+            .find(|(task, _)| task.starts_with(&id))
+            .and_then(|(key, _)| board.blocked_by.iter().rev().find(|(task, _)| task == key));
         // A missing card is already reported as card-missing.
         if row.is_some_and(|(_, by)| by.as_deref() != Some(board.self_id.as_str())) {
             out.push(id);
@@ -365,7 +422,12 @@ fn unblocked_cards(report: &str, board: &BoardLinks) -> Vec<String> {
 }
 
 fn first_four(symbols: &[String]) -> String {
-    symbols.iter().take(4).map(String::as_str).collect::<Vec<_>>().join(", ")
+    symbols
+        .iter()
+        .take(4)
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn finding(code: &'static str, detail: String) -> Finding {
@@ -431,7 +493,8 @@ pub fn check_report(
     // 1c. "card X blocked on this one" must be true on the board.
     if let Some(board) = board {
         for id in unblocked_cards(report, board) {
-            let detail = format!("la card {id} e' detta bloccata su questa, ma sulla board non lo e'"); // allow-italian: copied from the Bun finding
+            let detail =
+                format!("la card {id} e' detta bloccata su questa, ma sulla board non lo e'"); // allow-italian: copied from the Bun finding
             findings.push(finding("card-not-blocked", detail));
         }
     }
@@ -440,14 +503,20 @@ pub fn check_report(
     let migrations = probe.migrations();
     let mut cited: Vec<&str> = Vec::new();
     for claim in &claims {
-        let Claim::Migration(number) = claim else { continue };
+        let Claim::Migration(number) = claim else {
+            continue;
+        };
         let prefix = format!("{number}-");
         let Some(file) = migrations.iter().find(|f| f.starts_with(&prefix)) else {
             // Above the highest sequential number nothing is said: numbering
             // moved to timestamps and such a file may have been renamed.
             let last = migrations
                 .iter()
-                .filter(|f| f.len() > 3 && f.as_bytes()[..3].iter().all(u8::is_ascii_digit) && f.as_bytes()[3] == b'-')
+                .filter(|f| {
+                    f.len() > 3
+                        && f.as_bytes()[..3].iter().all(u8::is_ascii_digit)
+                        && f.as_bytes()[3] == b'-'
+                })
                 .filter_map(|f| f.get(..3)?.parse::<u32>().ok())
                 .max()
                 .unwrap_or(0);
@@ -465,7 +534,10 @@ pub fn check_report(
     // Judged together: a second number is often named only to contrast with one's own.
     if !cited.is_empty() && !symbols.is_empty() {
         let texts: Vec<String> = cited.iter().map(|f| probe.read_migration(f)).collect();
-        if !symbols.iter().any(|s| texts.iter().any(|body| body.contains(s.as_str()))) {
+        if !symbols
+            .iter()
+            .any(|s| texts.iter().any(|body| body.contains(s.as_str())))
+        {
             let files = cited.join(", ");
             let named = first_four(&symbols);
             let detail = format!("{files} non nomina niente di quello che il report dice di aver scritto ({named}): lo slot e' occupato da un'altra feature"); // allow-italian: copied from the Bun finding
@@ -475,7 +547,9 @@ pub fn check_report(
 
     // 3. Every cited path must exist, and a cited line must carry a named symbol.
     for claim in &claims {
-        let Claim::File { path, line } = claim else { continue };
+        let Claim::File { path, line } = claim else {
+            continue;
+        };
         if !probe.file_matches(path) {
             let detail = format!("nessun file tracciato corrisponde a {path}"); // allow-italian: copied from the Bun finding
             findings.push(finding("file-missing", detail));
@@ -485,10 +559,18 @@ pub fn check_report(
         if symbols.is_empty() {
             continue;
         }
-        let number = if line.is_finite() && line < 1e18 { line as u64 } else { u64::MAX };
+        let number = if line.is_finite() && line < 1e18 {
+            line as u64
+        } else {
+            u64::MAX
+        };
         if let Some(text) = probe.read_line(path, number) {
             if !symbols.iter().any(|s| text.contains(s.as_str())) {
-                let shown = if line.is_finite() { js::number(line) } else { "Infinity".to_string() };
+                let shown = if line.is_finite() {
+                    js::number(line)
+                } else {
+                    "Infinity".to_string()
+                };
                 let detail = format!("{path}:{shown} non contiene nessuno dei symbols dichiarati"); // allow-italian: copied from the Bun finding
                 findings.push(finding("line-lacks-symbol", detail));
             }
@@ -544,7 +626,11 @@ mod tests {
             !self.missing_file
         }
         fn read_migration(&self, name: &str) -> String {
-            self.migrations.iter().find(|(n, _)| *n == name).map(|(_, b)| b.to_string()).unwrap_or_default()
+            self.migrations
+                .iter()
+                .find(|(n, _)| *n == name)
+                .map(|(_, b)| b.to_string())
+                .unwrap_or_default()
         }
         fn read_line(&self, _: &str, _: u64) -> Option<String> {
             self.line.map(str::to_string)
@@ -555,7 +641,10 @@ mod tests {
     }
 
     fn codes(report: &str, probe: &Fake) -> Vec<&'static str> {
-        check_report(report, probe, None, None).iter().map(|f| f.code).collect()
+        check_report(report, probe, None, None)
+            .iter()
+            .map(|f| f.code)
+            .collect()
     }
 
     fn shas(report: &str) -> Vec<String> {
@@ -564,15 +653,34 @@ mod tests {
 
     #[test]
     fn an_invented_commit_is_accused_and_an_unsearchable_one_is_only_unverifiable() {
-        let missing = Fake { missing_sha: true, ..Fake::default() };
-        assert_eq!(codes("Fatto, commit id 0000000deadbee1.", &missing), ["sha-missing"]);
-        let unknown = Fake { missing_sha: true, unverifiable: vec!["~/x".into()], ..Fake::default() };
-        assert_eq!(codes("commit 0000000deadbee1", &unknown), ["sha-unverifiable"]);
+        let missing = Fake {
+            missing_sha: true,
+            ..Fake::default()
+        };
+        assert_eq!(
+            codes("Fatto, commit id 0000000deadbee1.", &missing),
+            ["sha-missing"]
+        );
+        let unknown = Fake {
+            missing_sha: true,
+            unverifiable: vec!["~/x".into()],
+            ..Fake::default()
+        };
+        assert_eq!(
+            codes("commit 0000000deadbee1", &unknown),
+            ["sha-unverifiable"]
+        );
     }
 
     #[test]
     fn a_commit_off_main_in_another_repo_is_said() {
-        let off = Fake { off: Some(OffMain { repo: "~/o".into(), branches: vec!["topics/r3".into()] }), ..Fake::default() };
+        let off = Fake {
+            off: Some(OffMain {
+                repo: "~/o".into(),
+                branches: vec!["topics/r3".into()],
+            }),
+            ..Fake::default()
+        };
         let found = check_report("commit ab12cd34ef56", &off, None, None);
         assert_eq!(found[0].code, "sha-off-main");
         assert!(found[0].detail.contains("sul ramo topics/r3 di ~/o")); // allow-italian: the Bun finding
@@ -590,7 +698,10 @@ mod tests {
         ] {
             assert!(shas(report).is_empty(), "{report}");
         }
-        assert_eq!(shas("run commit 5b137a57; sha 4295465f"), ["5b137a57", "4295465f"]);
+        assert_eq!(
+            shas("run commit 5b137a57; sha 4295465f"),
+            ["5b137a57", "4295465f"]
+        );
         assert_eq!(shas("commit 60a4f445+cffc7a13"), ["60a4f445", "cffc7a13"]);
         assert_eq!(shas("0#abc1234d"), ["abc1234d"]);
     }
@@ -606,10 +717,18 @@ mod tests {
     #[test]
     fn known_board_ids_are_not_commits_and_unknown_cards_are_accused() {
         let ids: HashSet<String> = ["33d7406100000000".to_string()].into();
-        let probe = Fake { missing_sha: true, ..Fake::default() };
-        assert!(git_questions("Card (33d74061) aperta", Some(&ids)).shas.is_empty());
+        let probe = Fake {
+            missing_sha: true,
+            ..Fake::default()
+        };
+        assert!(git_questions("Card (33d74061) aperta", Some(&ids))
+            .shas
+            .is_empty());
         let found = check_report("resto nella card deadbeef", &probe, Some(&ids), None);
-        assert_eq!(found.iter().map(|f| f.code).collect::<Vec<_>>(), ["card-missing"]);
+        assert_eq!(
+            found.iter().map(|f| f.code).collect::<Vec<_>>(),
+            ["card-missing"]
+        );
     }
 
     #[test]
@@ -623,37 +742,100 @@ mod tests {
         assert_eq!(run(None)[0].code, "card-not-blocked");
         assert!(run(Some("aaaa")).is_empty());
         // A second card inside the 80 units of the first is not read, as `matchAll`.
-        assert!(unblocked_cards("card 00000000 e card 157b364b bloccata su questa", &board(None)).is_empty()); // allow-italian: a report in its own language
+        assert!(unblocked_cards(
+            "card 00000000 e card 157b364b bloccata su questa",
+            &board(None)
+        )
+        .is_empty()); // allow-italian: a report in its own language
     }
 
     #[test]
     fn migrations_are_judged_together_and_a_stopwatch_is_not_a_migration() {
         let probe = Fake {
-            migrations: vec![("097-altro.sql", "ALTER x"), ("098-mio.sql", "ADD done_actor"), ("101-b.sql", ""), ("20260821000500-c.sql", "")],
+            migrations: vec![
+                ("097-altro.sql", "ALTER x"),
+                ("098-mio.sql", "ADD done_actor"),
+                ("101-b.sql", ""),
+                ("20260821000500-c.sql", ""),
+            ],
             ..Fake::default()
         };
-        assert!(codes("migration 098 (la migration 097 e' presa): `done_actor`", &probe).is_empty());
-        assert_eq!(codes("migration 097: `done_actor`", &probe), ["migration-belongs-elsewhere"]);
+        assert!(codes(
+            "migration 098 (la migration 097 e' presa): `done_actor`",
+            &probe
+        )
+        .is_empty());
+        assert_eq!(
+            codes("migration 097: `done_actor`", &probe),
+            ["migration-belongs-elsewhere"]
+        );
         assert_eq!(codes("migration 099", &probe), ["migration-missing"]);
         assert!(codes("migration a **102**", &probe).is_empty());
-        let claims = extract_claims("`check:migrations` (130ms) migration `20260818052603`", None);
+        let claims = extract_claims(
+            "`check:migrations` (130ms) migration `20260818052603`",
+            None,
+        );
         assert!(!claims.iter().any(|c| matches!(c, Claim::Migration(_))));
         let both = extract_claims("migration renumbered 054->055, migration 060 -> 0611", None);
-        let numbers: Vec<_> = both.iter().filter_map(|c| if let Claim::Migration(n) = c { Some(n.as_str()) } else { None }).collect();
+        let numbers: Vec<_> = both
+            .iter()
+            .filter_map(|c| {
+                if let Claim::Migration(n) = c {
+                    Some(n.as_str())
+                } else {
+                    None
+                }
+            })
+            .collect();
         assert_eq!(numbers, ["054", "055", "060"]);
     }
 
     #[test]
     fn files_lines_symbols_and_the_empty_report() {
-        let missing = Fake { missing_file: true, ..Fake::default() };
+        let missing = Fake {
+            missing_file: true,
+            ..Fake::default()
+        };
         assert_eq!(codes("Scritto `inventato.ts`.", &missing), ["file-missing"]);
-        let line = Fake { line: Some("nothing here"), ..Fake::default() };
+        let line = Fake {
+            line: Some("nothing here"),
+            ..Fake::default()
+        };
         assert_eq!(codes("`a.ts:3` `mySymbol`", &line), ["line-lacks-symbol"]);
-        let history = Fake { no_history: true, ..Fake::default() };
-        assert_eq!(codes("Vedi `neverWritten`.", &history), ["symbol-never-written"]);
-        assert_eq!(codes("Fatto, guarda la board.", &Fake::default()), ["nothing-to-check"]); // allow-italian: a report in its own language
-        let paths = extract_claims("~/.claude/a.md /tmp/b.ts .github/ci.yml .md/.txt https://x.dev/c.js", None);
-        let paths: Vec<_> = paths.iter().filter_map(|c| if let Claim::File { path, .. } = c { Some(path.as_str()) } else { None }).collect();
-        assert_eq!(paths, ["~/.claude/a.md", "/tmp/b.ts", ".github/ci.yml", "x.dev/c.js"]);
+        let history = Fake {
+            no_history: true,
+            ..Fake::default()
+        };
+        assert_eq!(
+            codes("Vedi `neverWritten`.", &history),
+            ["symbol-never-written"]
+        );
+        assert_eq!(
+            codes("Fatto, guarda la board.", &Fake::default()),
+            ["nothing-to-check"]
+        ); // allow-italian: a report in its own language
+        let paths = extract_claims(
+            "~/.claude/a.md /tmp/b.ts .github/ci.yml .md/.txt https://x.dev/c.js",
+            None,
+        );
+        let paths: Vec<_> = paths
+            .iter()
+            .filter_map(|c| {
+                if let Claim::File { path, .. } = c {
+                    Some(path.as_str())
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(
+            paths,
+            [
+                "~/.claude/a.md",
+                "/tmp/b.ts",
+                ".github/ci.yml",
+                "x.dev/c.js"
+            ]
+        );
     }
 }

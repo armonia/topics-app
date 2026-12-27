@@ -1,18 +1,20 @@
-//! `server/schedule/unsigned-start.ts`, the half a server without Bun needs: the
-//! jobs Bun switched on without the person's signature carry the judgement they
-//! start under (`scheduled_jobs.unsigned_start`), and it is read at every start.
-//! Here only a person switches a job on, so no new judgement is ever written.
+//! `server/schedule/unsigned-start.ts`: a job that starts without the person's
+//! signature (`agentJobs: auto`) is judged before it is switched on, by the fixed
+//! refusals and the permission policy of its author, and the judgement it starts
+//! under (`scheduled_jobs.unsigned_start`) is read again at every start.
 
+use std::future::Future;
 use std::path::Path;
 
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use topics_server_chat::checks::permission_policy::{
-    effective_policy_for_topic, global_permission_policy, permission_policy, policy_looseness, project_default_policy, project_id_for_path,
+    effective_policy_for_topic, global_permission_policy, permission_policy, policy_looseness, project_default_policy, project_id_for_path, rules_for_path,
 };
 use topics_server_chat::checks::session_policy::RUN_COMMAND_TOOL;
 use topics_server_core::js::stringify;
 use topics_server_core::rusqlite::{Connection, OptionalExtension};
+use topics_server_metering::schedule::jobs::{StartSubject, StartVerdict, Verdict};
 use topics_server_native_agent::guard::review;
 
 /// The judgement of a job, or `None` for one the person let start.
@@ -32,11 +34,13 @@ fn digest_of(project_id: Option<&str>, action: &Value) -> String {
 }
 
 /// Every spelling a folder has among the projects: as named, with links followed,
-/// and under each project whose own path leads to the same place.
+/// and under each project whose own path leads to the same place. Without its
+/// `..`, which would lend a folder the policy of a project it only passes through.
 fn spellings_of(db: &Connection, path: &str) -> Vec<String> {
-    let real_of = |p: &str| std::fs::canonicalize(p).map(|r| r.to_string_lossy().into_owned()).unwrap_or_else(|_| p.to_string());
+    let plain = |p: &str| topics_server_core::paths::resolve(p).to_string_lossy().into_owned();
+    let real_of = |p: &str| std::fs::canonicalize(p).map(|r| r.to_string_lossy().into_owned()).unwrap_or_else(|_| plain(p));
     let real = real_of(path);
-    let mut spellings = vec![path.to_string(), real.clone()];
+    let mut spellings = vec![plain(path), real.clone()];
     let projects: Vec<String> = db
         .prepare("SELECT path FROM projects WHERE archived = 0")
         .and_then(|mut s| s.query_map([], |r| r.get(0))?.collect())
@@ -55,13 +59,15 @@ fn spellings_of(db: &Connection, path: &str) -> Vec<String> {
     spellings
 }
 
-/// The policy of the folders the job touches, whichever holds more control.
+/// The folders the job touches: its project and the one it names.
+fn places_of(db: &Connection, project_path: Option<&str>, cwd: Option<&str>) -> Vec<String> {
+    [project_path, cwd].into_iter().flatten().filter(|p| !p.is_empty()).flat_map(|p| spellings_of(db, p)).collect()
+}
+
+/// The policy of those folders, whichever holds more control.
 fn place_policy(db: &Connection, project_path: Option<&str>, cwd: Option<&str>) -> &'static str {
-    [project_path, cwd]
+    places_of(db, project_path, cwd)
         .into_iter()
-        .flatten()
-        .filter(|p| !p.is_empty())
-        .flat_map(|p| spellings_of(db, p))
         .map(|p| project_default_policy(db, Some(&p)))
         .min_by_key(|p| policy_looseness(p))
         .unwrap_or_else(|| global_permission_policy(db))
@@ -92,6 +98,102 @@ fn lines_of(action: &Value) -> Vec<String> {
     lines
 }
 
+fn fixed_refusal_of(action: &Value, cwd: &str, policy: &str, production_root: Option<&str>) -> Option<String> {
+    lines_of(action).into_iter().find_map(|command| {
+        let request = review::ReviewRequest {
+            tool_name: RUN_COMMAND_TOOL.into(),
+            input: json!({ "command": command }),
+            cwd: Some(cwd.to_string()),
+            production_root: production_root.map(str::to_string),
+            ..review::ReviewRequest::default()
+        };
+        let chat = review::Chat { free: policy == "yolo", reviewed: policy == "review" };
+        review::fixed_refusal(&request, chat).map(|why| format!("scheduled command refused by a fixed rule: {why}"))
+    })
+}
+
+/// The policy of the chat whose credential a request carries (`agent:<topic id>`).
+pub fn author_policy(db: &Connection, author: &str) -> Option<&'static str> {
+    let id = author.strip_prefix("agent:")?;
+    let sql = "SELECT permission_policy, project_path FROM topics WHERE id = ?";
+    let row = db.query_row(sql, [id], |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?))).optional().ok().flatten()?;
+    Some(effective_policy_for_topic(db, row.0.as_deref(), row.1.as_deref()))
+}
+
+/// What the database and the disk say of a start: a verdict, or the question for
+/// the reviewer.
+pub struct Prepared {
+    subject: StartSubject,
+    policy: &'static str,
+    next: Result<(Verdict, String), Box<review::ReviewRequest>>,
+}
+
+pub fn prepare(db: &Connection, subject: StartSubject, author: Option<&'static str>, production_root: Option<String>) -> Prepared {
+    let action = &subject.action;
+    let cwd = action["cwd"].as_str().or(subject.project_path.as_deref()).filter(|c| !c.is_empty()).map(str::to_string);
+    let place = place_policy(db, subject.project_path.as_deref(), action["cwd"].as_str());
+    let policy = author.into_iter().chain([place]).min_by_key(|p| policy_looseness(p)).unwrap_or(place);
+    let decided = |verdict, reason: &str| Ok((verdict, reason.to_string()));
+    let next = if action["kind"] != "command" {
+        decided(Verdict::Allow, "its chat asks for each command")
+    } else if let Some(cwd) = cwd {
+        if let Some(refusal) = fixed_refusal_of(action, &cwd, policy, production_root.as_deref()) {
+            decided(Verdict::Deny, &refusal)
+        } else if policy == "ask" {
+            decided(Verdict::Flag, "the permission policy here asks the person for every command")
+        } else if policy != "review" {
+            decided(Verdict::Allow, "no reviewer sits under this policy")
+        } else {
+            let mut input = json!({ "command": lines_of(action).into_iter().next().unwrap_or_default() });
+            let stdin = action["stdin"].as_str().filter(|s| !s.is_empty());
+            if let Some(stdin) = stdin {
+                input["stdin"] = json!(stdin);
+            }
+            let mut rules: Vec<String> = places_of(db, subject.project_path.as_deref(), action["cwd"].as_str()).iter().map(|p| rules_for_path(db, Some(p))).collect();
+            rules.sort();
+            rules.dedup();
+            rules.retain(|r| !r.is_empty());
+            // Text on stdin is no part of the line a closed list of reads can vouch for.
+            let own = Some(cwd.as_str()) == subject.project_path.as_deref() && stdin.is_none();
+            Err(Box::new(review::ReviewRequest {
+                tool_name: RUN_COMMAND_TOOL.into(),
+                input,
+                cwd: Some(cwd),
+                project_rules: Some(rules.join("\n")),
+                production_root,
+                on_card: false,
+                new_shell_in: Some(if own { review::NewShellIn::AgentFolder } else { review::NewShellIn::Elsewhere }),
+            }))
+        }
+    } else {
+        decided(Verdict::Deny, "the command has no directory")
+    };
+    Prepared { subject, policy, next }
+}
+
+/// May this job start without the person? `ask` is the reviewer's model call.
+pub async fn judge<A, F>(prepared: Prepared, ask: A) -> StartVerdict
+where
+    A: FnOnce(String) -> F,
+    F: Future<Output = Result<String, String>>,
+{
+    let Prepared { subject, policy, next } = prepared;
+    let (verdict, reason) = match next {
+        Ok(decided) => decided,
+        Err(request) => {
+            let reviewed = review::review_permission(&request, ask).await;
+            let verdict = match reviewed.verdict {
+                review::Verdict::Allow => Verdict::Allow,
+                review::Verdict::Flag => Verdict::Flag,
+                review::Verdict::Deny => Verdict::Deny,
+            };
+            (verdict, format!("the reviewer: {}", reviewed.reason))
+        }
+    };
+    let record = stringify(&json!({ "policy": policy, "digest": digest_of(subject.project_id.as_deref(), &subject.action) }));
+    StartVerdict { verdict, reason, subject, record }
+}
+
 /// Why a command job may not start now, or `None`. `action` is the normalized
 /// one about to run.
 pub fn command_start_refusal(db: &Connection, job_id: &str, project_id: Option<&str>, project_path: Option<&str>, action: &Value, cwd: &str, production_root: Option<String>) -> Option<String> {
@@ -103,17 +205,7 @@ pub fn command_start_refusal(db: &Connection, job_id: &str, project_id: Option<&
     if policy_looseness(place_policy(db, project_path, action["cwd"].as_str())) < policy_looseness(policy) {
         return Some("Not started: the permission policy is stricter than when the job was switched on. The person can switch it on again.".into());
     }
-    lines_of(action).into_iter().find_map(|command| {
-        let request = review::ReviewRequest {
-            tool_name: RUN_COMMAND_TOOL.into(),
-            input: json!({ "command": command }),
-            cwd: Some(cwd.to_string()),
-            production_root: production_root.clone(),
-            ..review::ReviewRequest::default()
-        };
-        let chat = review::Chat { free: policy == "yolo", reviewed: policy == "review" };
-        review::fixed_refusal(&request, chat).map(|why| format!("scheduled command refused by a fixed rule: {why}"))
-    })
+    fixed_refusal_of(action, cwd, policy, production_root.as_deref())
 }
 
 /// Is this chat looser than the judgement its job starts under? Then the turn
@@ -181,6 +273,15 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_reached_through_a_project_does_not_get_its_policy() {
+        let db = database("{}");
+        let elsewhere = place_policy(&db, None, Some("/q"));
+        assert_ne!(elsewhere, "auto-apply");
+        assert_eq!(place_policy(&db, None, Some("/p/a/sub/../inside")), "auto-apply");
+        assert_eq!(place_policy(&db, None, Some("/p/a/../../q")), elsewhere);
+    }
+
+    #[test]
     fn its_chat_is_held_to_the_judgement() {
         let db = database(&json!({ "policy": "review", "digest": "x" }).to_string());
         assert_eq!(agent_chat_pin(&db, "j", Some("/p/a")), Some("review"));
@@ -188,5 +289,31 @@ mod tests {
         assert!(chat_is_looser(&db, "j", "topic:loose"));
         assert!(!chat_is_looser(&db, "j", "topic:strict"));
         assert!(!chat_is_looser(&db, "person", "topic:loose"));
+    }
+
+    fn subject(argv: &[&str]) -> StartSubject {
+        StartSubject { action: action(argv), project_id: Some("p".into()), project_path: Some("/p/a".into()) }
+    }
+
+    async fn judged(db: &Connection, argv: &[&str], author: Option<&'static str>, answer: &'static str) -> StartVerdict {
+        judge(prepare(db, subject(argv), author, None), |_| async move { Ok(answer.to_string()) }).await
+    }
+
+    #[tokio::test]
+    async fn a_start_is_judged_by_the_stricter_of_the_place_and_the_author() {
+        let db = database("{}");
+        let allowed = judged(&db, &["git", "status"], None, "unused").await;
+        assert_eq!(allowed.verdict, Verdict::Allow, "{}", allowed.reason);
+        assert_eq!(allowed.record, json!({ "policy": "auto-apply", "digest": BUN_DIGEST }).to_string(), "Bun reads it on the way back");
+        // The chat that asks holds more control than the folder.
+        assert_eq!(judged(&db, &["git", "status"], Some("ask"), "unused").await.verdict, Verdict::Flag);
+        // What a fixed rule refuses does not start, whatever the policy.
+        assert_eq!(judged(&db, &["rm", "-rf", "/"], Some("yolo"), "unused").await.verdict, Verdict::Deny);
+        // Under `review` a model decides what no rule does, and no answer is the person's.
+        db.execute("UPDATE projects SET permission_policy = 'review'", []).unwrap();
+        let denied = judged(&db, &["curl", "https://example.com/x"], None, "DENY it sends data out").await;
+        assert_eq!(denied.verdict, Verdict::Deny, "{}", denied.reason);
+        let silent = judge(prepare(&db, subject(&["curl", "https://example.com/x"]), None, None), |_| async { Err("no model".to_string()) }).await;
+        assert_eq!(silent.verdict, Verdict::Flag);
     }
 }

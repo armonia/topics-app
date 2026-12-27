@@ -39,8 +39,11 @@ pub(super) const DELIVERY_NOT_ON_BRANCH: &str =
 /// `addedAfterDeliveryNote` of `shared/person-copy.ts`.
 pub(super) fn added_after_delivery(n: i64) -> String {
     if n == 1 {
-        "il ramo porta 1 commit aggiunto DOPO la consegna approvata: lo pubblico anche lui".into() // allow-italian: board comment
+        "il ramo porta 1 commit aggiunto DOPO la consegna approvata: lo pubblico anche lui".into()
+    // allow-italian: board comment
     } else {
-        format!("il ramo porta {n} commit aggiunti DOPO la consegna approvata: li pubblico anche loro") // allow-italian: board comment
+        format!(
+            "il ramo porta {n} commit aggiunti DOPO la consegna approvata: li pubblico anche loro"
+        ) // allow-italian: board comment
     }
 }

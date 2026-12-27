@@ -15,7 +15,11 @@ const SPECS_DIR: &str = "openspec/specs";
 pub(super) enum Renumbered {
     /// With a sentence for the thread when something was renumbered.
     Done(Option<String>),
-    Ambiguous { id: String, free_id: String, file: String },
+    Ambiguous {
+        id: String,
+        free_id: String,
+        file: String,
+    },
 }
 
 struct Renamed {
@@ -48,18 +52,28 @@ impl Merge<'_> {
 
     /// The lines of `file` at `commit` that the BRANCH wrote. By blame, not by
     /// text: main can hold the very same line of its own.
-    fn branch_lines(&self, commit: &str, file: &str, on_main: &mut HashMap<String, bool>) -> Answer<BTreeSet<usize>> {
-        let blame = self.ports.git(self.cwd, &["blame", "--porcelain", commit, "--", file])?;
+    fn branch_lines(
+        &self,
+        commit: &str,
+        file: &str,
+        on_main: &mut HashMap<String, bool>,
+    ) -> Answer<BTreeSet<usize>> {
+        let blame = self
+            .ports
+            .git(self.cwd, &["blame", "--porcelain", commit, "--", file])?;
         if blame.code != 0 {
             return Ok(BTreeSet::new());
         }
-        let author_of: BTreeMap<usize, &str> = blame.stdout.split('\n').filter_map(blamed_line).collect();
+        let author_of: BTreeMap<usize, &str> =
+            blame.stdout.split('\n').filter_map(blamed_line).collect();
         let mut own = BTreeSet::new();
         for (number, sha) in author_of {
             let known = match on_main.get(sha) {
                 Some(known) => *known,
                 None => {
-                    let known = self.ports.holds(self.cwd, &["merge-base", "--is-ancestor", sha, self.main])?;
+                    let known = self
+                        .ports
+                        .holds(self.cwd, &["merge-base", "--is-ancestor", sha, self.main])?;
                     on_main.insert(sha.to_owned(), known);
                     known
                 }
@@ -76,12 +90,22 @@ impl Merge<'_> {
     fn collapsed(&self, file: &str, line: &str) -> Answer<bool> {
         let times = |text: &str| text.split('\n').filter(|l| *l == line).count();
         let at = |reference: &str| -> Answer<usize> {
-            let shown = self.ports.git(self.cwd, &["show", &format!("{reference}:{file}")])?;
-            Ok(if shown.code == 0 { times(&shown.stdout) } else { 0 })
+            let shown = self
+                .ports
+                .git(self.cwd, &["show", &format!("{reference}:{file}")])?;
+            Ok(if shown.code == 0 {
+                times(&shown.stdout)
+            } else {
+                0
+            })
         };
         let (fork, branch, main) = (at(&self.fork)?, at(self.before)?, at(self.main)?);
         let path = self.path(file);
-        let merged = if path.exists() { times(&read(&path)?) } else { 0 };
+        let merged = if path.exists() {
+            times(&read(&path)?)
+        } else {
+            0
+        };
         Ok(merged + fork < branch + main)
     }
 }
@@ -89,25 +113,50 @@ impl Merge<'_> {
 /// `/^([0-9a-f]{40})\s+\d+\s+(\d+)/` of a blame header.
 fn blamed_line(line: &str) -> Option<(usize, &str)> {
     let mut words = line.split_ascii_whitespace();
-    let sha = words.next().filter(|w| line.starts_with(w) && w.len() == 40 && w.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))?;
+    let sha = words.next().filter(|w| {
+        line.starts_with(w)
+            && w.len() == 40
+            && w.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    })?;
     words.next()?.parse::<u64>().ok()?;
     Some((words.next()?.parse().ok()?, sha))
 }
 
 fn changed(ports: &MergePorts, cwd: &str, args: &[&str]) -> Answer<Vec<String>> {
     let diff = ports.git(cwd, args)?;
-    Ok(if diff.code == 0 { lines(&diff.stdout) } else { Vec::new() })
+    Ok(if diff.code == 0 {
+        lines(&diff.stdout)
+    } else {
+        Vec::new()
+    })
 }
 
-pub(super) fn duplicate_spec_ids(ports: &MergePorts, cwd: &str, before: &str, main: &str) -> Answer<Renumbered> {
+pub(super) fn duplicate_spec_ids(
+    ports: &MergePorts,
+    cwd: &str,
+    before: &str,
+    main: &str,
+) -> Answer<Renumbered> {
     let merged = ports.word(cwd, &["rev-parse", "HEAD"])?;
-    let Some(fork) = ports.word(cwd, &["merge-base", before, main])? else { return Ok(Renumbered::Done(None)) };
-    let mut specs = changed(ports, cwd, &["diff", "--name-only", &fork, before, "--", SPECS_DIR])?;
+    let Some(fork) = ports.word(cwd, &["merge-base", before, main])? else {
+        return Ok(Renumbered::Done(None));
+    };
+    let mut specs = changed(
+        ports,
+        cwd,
+        &["diff", "--name-only", &fork, before, "--", SPECS_DIR],
+    )?;
     specs.retain(|f| f.ends_with(".md"));
     if specs.is_empty() {
         return Ok(Renumbered::Done(None));
     }
-    let merge = Merge { ports, cwd, fork, before, main };
+    let merge = Merge {
+        ports,
+        cwd,
+        fork,
+        before,
+        main,
+    };
     let mut renamed: Vec<Renamed> = Vec::new();
     for file in &specs {
         let path = merge.path(file);
@@ -116,19 +165,34 @@ pub(super) fn duplicate_spec_ids(ports: &MergePorts, cwd: &str, before: &str, ma
         }
         let text = read(&path)?;
         let on_main = ports.git(cwd, &["show", &format!("{main}:{file}")])?;
-        let plans = ports.spec_ids.plan_duplicate_ids(&text, (on_main.code == 0).then_some(on_main.stdout.as_str()))?;
+        let plans = ports.spec_ids.plan_duplicate_ids(
+            &text,
+            (on_main.code == 0).then_some(on_main.stdout.as_str()),
+        )?;
         let mut found = Vec::new();
         for plan in plans {
             match plan {
-                DuplicatePlan::Ambiguous { id, free_id } => return Ok(Renumbered::Ambiguous { id, free_id, file: file.clone() }),
-                DuplicatePlan::Renumber { id, new_id, branch_occurrence } => found.push((id, new_id, branch_occurrence)),
+                DuplicatePlan::Ambiguous { id, free_id } => {
+                    return Ok(Renumbered::Ambiguous {
+                        id,
+                        free_id,
+                        file: file.clone(),
+                    })
+                }
+                DuplicatePlan::Renumber {
+                    id,
+                    new_id,
+                    branch_occurrence,
+                } => found.push((id, new_id, branch_occurrence)),
             }
         }
         // From the end of the file, so the offsets still to use stay true.
         found.sort_by_key(|(_, _, occurrence)| std::cmp::Reverse(occurrence.id_start));
         let mut rewritten = text.clone();
         for (old_id, new_id, occurrence) in found {
-            rewritten = ports.spec_ids.apply_renumber(&rewritten, &occurrence, &new_id)?;
+            rewritten = ports
+                .spec_ids
+                .apply_renumber(&rewritten, &occurrence, &new_id)?;
             renamed.push(Renamed { old_id, new_id });
         }
         if rewritten != text {
@@ -160,13 +224,25 @@ pub(super) fn duplicate_spec_ids(ports: &MergePorts, cwd: &str, before: &str, ma
         for Renamed { old_id, new_id } in &renamed {
             let mut collapsed = Vec::new();
             for (at, line) in text.split('\n').enumerate() {
-                if own.contains(&(at + 1)) && line.contains(old_id.as_str()) && merge.collapsed(&file, line)? {
+                if own.contains(&(at + 1))
+                    && line.contains(old_id.as_str())
+                    && merge.collapsed(&file, line)?
+                {
                     collapsed.push(at + 1);
                 }
             }
-            match ports.spec_ids.rewrite_references(&text, old_id, new_id, &owned, &collapsed)? {
+            match ports
+                .spec_ids
+                .rewrite_references(&text, old_id, new_id, &owned, &collapsed)?
+            {
                 Some(after) => text = after,
-                None => return Ok(Renumbered::Ambiguous { id: old_id.clone(), free_id: new_id.clone(), file }),
+                None => {
+                    return Ok(Renumbered::Ambiguous {
+                        id: old_id.clone(),
+                        free_id: new_id.clone(),
+                        file,
+                    })
+                }
             }
         }
         if text != original {

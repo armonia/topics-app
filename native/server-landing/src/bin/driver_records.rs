@@ -15,7 +15,10 @@ use serde_json::{json, Map, Value};
 use topics_server_core::rusqlite::{Connection, OpenFlags};
 use topics_server_landing::api::LandingState;
 use topics_server_landing::ports::*;
-use topics_server_landing::records::{boot, feedback, merge_note, path, pending, preview, sheet, DeliveryGenerations, LateNote, RecordError, Records, ReviewDecision, SystemDelivery};
+use topics_server_landing::records::{
+    boot, feedback, merge_note, path, pending, preview, sheet, DeliveryGenerations, LateNote,
+    RecordError, Records, ReviewDecision, SystemDelivery,
+};
 use topics_server_landing::testing::LocalRunner;
 
 struct Link {
@@ -28,7 +31,9 @@ struct Link {
 
 fn send(message: &Value) {
     let mut out = std::io::stdout().lock();
-    writeln!(out, "{message}").and_then(|()| out.flush()).expect("the test is gone");
+    writeln!(out, "{message}")
+        .and_then(|()| out.flush())
+        .expect("the test is gone");
 }
 
 fn text(value: &Value, key: &str) -> String {
@@ -36,7 +41,14 @@ fn text(value: &Value, key: &str) -> String {
 }
 
 fn texts(value: &Value) -> Vec<String> {
-    value.as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default()
+    value
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn plain(value: impl Serialize) -> Value {
@@ -48,7 +60,13 @@ type Done = Result<Value, RecordError>;
 impl Link {
     fn next(&self) -> Option<Value> {
         let mut line = String::new();
-        let read = self.lines.lock().unwrap().lock().read_line(&mut line).unwrap();
+        let read = self
+            .lines
+            .lock()
+            .unwrap()
+            .lock()
+            .read_line(&mut line)
+            .unwrap();
         (read > 0).then(|| serde_json::from_str(&line).unwrap())
     }
 
@@ -73,7 +91,9 @@ impl Link {
     fn run(&self, message: &Value) {
         send(&match self.answer(message) {
             Ok(done) => json!({ "done": done }),
-            Err(RecordError::Refused { code, message }) => json!({ "refused": { "code": code, "message": message } }),
+            Err(RecordError::Refused { code, message }) => {
+                json!({ "refused": { "code": code, "message": message } })
+            }
             Err(RecordError::Failed(why)) => json!({ "broken": why }),
         });
     }
@@ -99,34 +119,114 @@ impl Link {
                 };
                 return on(json!(sheet::render_delivery_sheet(&data)));
             }
-            "wrapText" => return on(json!(sheet::wrap_text(&text(a, "text"), a["perLine"].as_u64().unwrap() as usize, a["maxLines"].as_u64().unwrap() as usize))),
-            "deliverySheetPath" => return on(json!(sheet::delivery_sheet_path(&text(a, "mediaDir"), id))),
-            "writeSheet" => return on(json!(sheet::write_sheet(Path::new(&text(a, "dir")), id, &text(a, "svg")))),
-            "mergedIntoNote" => return on(json!(merge_note::merged_into_note(&text(a, "id"), &text(a, "title")))),
+            "wrapText" => {
+                return on(json!(sheet::wrap_text(
+                    &text(a, "text"),
+                    a["perLine"].as_u64().unwrap() as usize,
+                    a["maxLines"].as_u64().unwrap() as usize
+                )))
+            }
+            "deliverySheetPath" => {
+                return on(json!(sheet::delivery_sheet_path(&text(a, "mediaDir"), id)))
+            }
+            "writeSheet" => {
+                return on(json!(sheet::write_sheet(
+                    Path::new(&text(a, "dir")),
+                    id,
+                    &text(a, "svg")
+                )))
+            }
+            "mergedIntoNote" => {
+                return on(json!(merge_note::merged_into_note(
+                    &text(a, "id"),
+                    &text(a, "title")
+                )))
+            }
             "mergedIntoOf" | "archivedSentence" => {
                 let empty = vec![];
-                let notes: Vec<_> = a["comments"].as_array().unwrap_or(&empty).iter().map(|c| (c["kind"].as_str(), c["content"].as_str())).collect();
-                return on(if op == "archivedSentence" { json!(merge_note::archived_sentence(&notes)) } else { json!(merge_note::merged_into(&notes).map(|(id, title)| json!({ "id": id, "title": title }))) });
+                let notes: Vec<_> = a["comments"]
+                    .as_array()
+                    .unwrap_or(&empty)
+                    .iter()
+                    .map(|c| (c["kind"].as_str(), c["content"].as_str()))
+                    .collect();
+                return on(if op == "archivedSentence" {
+                    json!(merge_note::archived_sentence(&notes))
+                } else {
+                    json!(merge_note::merged_into(&notes)
+                        .map(|(id, title)| json!({ "id": id, "title": title })))
+                });
             }
             "pickFeedback" => {
-                let thread: Vec<_> = a["thread"].as_array().unwrap().iter().map(|c| feedback::ThreadComment { id: text(c, "id"), author: text(c, "author"), content: text(c, "content"), kind: c["kind"].as_str().map(str::to_string), origin: c["origin"].as_str().map(str::to_string), created_at: text(c, "createdAt") }).collect();
+                let thread: Vec<_> = a["thread"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|c| feedback::ThreadComment {
+                        id: text(c, "id"),
+                        author: text(c, "author"),
+                        content: text(c, "content"),
+                        kind: c["kind"].as_str().map(str::to_string),
+                        origin: c["origin"].as_str().map(str::to_string),
+                        created_at: text(c, "createdAt"),
+                    })
+                    .collect();
                 return on(feedback_json(&feedback::pick_feedback(&thread)));
             }
-            "unansweredFeedback" => return on(feedback_json(&feedback::unanswered_feedback(&feedback_items(&a["items"]), &text(a, "summary")))),
-            "formatFeedbackList" => return on(json!(feedback::format_feedback_list(&feedback_items(&a["items"])))),
-            "rank" => return on(json!(path::rank(&a["values"].as_array().unwrap().iter().filter_map(Value::as_i64).collect::<Vec<_>>(), a["q"].as_f64().unwrap()))),
+            "unansweredFeedback" => {
+                return on(feedback_json(&feedback::unanswered_feedback(
+                    &feedback_items(&a["items"]),
+                    &text(a, "summary"),
+                )))
+            }
+            "formatFeedbackList" => {
+                return on(json!(feedback::format_feedback_list(&feedback_items(
+                    &a["items"]
+                ))))
+            }
+            "rank" => {
+                return on(json!(path::rank(
+                    &a["values"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .filter_map(Value::as_i64)
+                        .collect::<Vec<_>>(),
+                    a["q"].as_f64().unwrap()
+                )))
+            }
             "chatPreviewCap" => return on(json!(preview::chat_preview_cap(opt("env")))),
             "refRetention" => return on(json!(boot::ref_retention_days(opt("env"), 30.0))),
             _ => {}
         }
 
         let file = text(message, "db");
-        let mode = if op.contains("Pending") { OpenFlags::SQLITE_OPEN_READ_WRITE } else { OpenFlags::SQLITE_OPEN_READ_ONLY };
+        let mode = if op.contains("Pending") {
+            OpenFlags::SQLITE_OPEN_READ_WRITE
+        } else {
+            OpenFlags::SQLITE_OPEN_READ_ONLY
+        };
         let db = Connection::open_with_flags(&file, mode)?;
         db.busy_timeout(std::time::Duration::from_secs(5))?;
-        let now = || self.ask("now", json!({})).as_str().unwrap_or("").to_string();
-        let records = Records { db: &db, board: self, rules: self, now: &now };
-        let stat = |a: &Value| Some(DiffStat { files: a["filesChanged"].as_i64()?, insertions: a["insertions"].as_i64()?, deletions: a["deletions"].as_i64()? });
+        let now = || {
+            self.ask("now", json!({}))
+                .as_str()
+                .unwrap_or("")
+                .to_string()
+        };
+        let records = Records {
+            db: &db,
+            board: self,
+            rules: self,
+            now: &now,
+        };
+        let stat = |a: &Value| {
+            Some(DiffStat {
+                files: a["filesChanged"].as_i64()?,
+                insertions: a["insertions"].as_i64()?,
+                deletions: a["deletions"].as_i64()?,
+            })
+        };
         let unit = |result: Result<(), RecordError>| result.map(|()| Value::Null);
         match op.as_str() {
             "deliverToReviewBySystem" => records.deliver_to_review_by_system(&SystemDelivery {
@@ -218,11 +318,23 @@ impl Link {
 }
 
 fn feedback_json(items: &[feedback::FeedbackItem]) -> Value {
-    json!(items.iter().map(|f| json!({ "tag": f.tag, "commentId": f.comment_id, "text": f.text })).collect::<Vec<_>>())
+    json!(items
+        .iter()
+        .map(|f| json!({ "tag": f.tag, "commentId": f.comment_id, "text": f.text }))
+        .collect::<Vec<_>>())
 }
 
 fn feedback_items(value: &Value) -> Vec<feedback::FeedbackItem> {
-    value.as_array().unwrap().iter().map(|f| feedback::FeedbackItem { tag: text(f, "tag"), comment_id: text(f, "commentId"), text: text(f, "text") }).collect()
+    value
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| feedback::FeedbackItem {
+            tag: text(f, "tag"),
+            comment_id: text(f, "commentId"),
+            text: text(f, "text"),
+        })
+        .collect()
 }
 
 impl TaskBoard for Link {
@@ -258,7 +370,10 @@ impl TaskBoard for Link {
     }
     fn cap_review_bounce(&self, id: &str, to: &str, by: &str) -> Result<BounceVerdict, String> {
         let said = self.call("capReviewBounce", json!([id, to, by]))?;
-        Ok(BounceVerdict { held: said["held"] == true, description: said["description"].as_str().map(str::to_string) })
+        Ok(BounceVerdict {
+            held: said["held"] == true,
+            description: said["description"].as_str().map(str::to_string),
+        })
     }
     fn agent_ask_on_thread(&self, id: &str) -> Option<String> {
         self.ask("agentAsk", json!(id)).as_str().map(str::to_string)
@@ -273,7 +388,9 @@ impl TaskBoard for Link {
         self.ask("ensureSheet", json!(id));
     }
     fn duplicate_preview_of(&self, id: &str, preview: &str) -> Option<String> {
-        self.ask("duplicatePreview", json!([id, preview])).as_str().map(str::to_string)
+        self.ask("duplicatePreview", json!([id, preview]))
+            .as_str()
+            .map(str::to_string)
     }
     fn rejected_previews(&self, raw: Option<&str>) -> Vec<String> {
         texts(&self.ask("rejectedPreviews", json!(raw)))
@@ -294,7 +411,11 @@ impl BoardRules for Link {
         self.ask("statusEventEnters", json!([content, status])) == true
     }
     fn recorded_human(&self, by: &str) -> &'static str {
-        if self.ask("recordedHuman", json!(by)) == "agent" { "agent" } else { "human" }
+        if self.ask("recordedHuman", json!(by)) == "agent" {
+            "agent"
+        } else {
+            "human"
+        }
     }
     fn is_agent_working(&self, dispatch_state: Option<&str>) -> bool {
         self.ask("isAgentWorking", json!(dispatch_state)) == true
@@ -309,13 +430,18 @@ impl BoardRules for Link {
         self.ask("isAutoPreview", json!(path)) == true
     }
     fn question_to_prose(&self, content: &str) -> String {
-        self.ask("questionToProse", json!(content)).as_str().unwrap_or("").to_string()
+        self.ask("questionToProse", json!(content))
+            .as_str()
+            .unwrap_or("")
+            .to_string()
     }
 }
 
 impl ReportRoots for Link {
     fn root_for(&self, task: &str, project: Option<&str>, topic: Option<&str>) -> Option<String> {
-        self.ask("rootFor", json!([task, project, topic])).as_str().map(str::to_string)
+        self.ask("rootFor", json!([task, project, topic]))
+            .as_str()
+            .map(str::to_string)
     }
     fn repo_roots(&self) -> Vec<String> {
         texts(&self.ask("repoRoots", json!({})))
@@ -324,25 +450,40 @@ impl ReportRoots for Link {
         texts(&self.ask("projectDirs", json!({})))
     }
     fn server_root(&self) -> String {
-        self.ask("serverRoot", json!({})).as_str().unwrap_or("").to_string()
+        self.ask("serverRoot", json!({}))
+            .as_str()
+            .unwrap_or("")
+            .to_string()
     }
 }
 
 impl DeliverySources for Link {
     fn delivered_branch(&self, task: &str) -> Option<DeliveredBranch> {
         let said = self.ask("deliveredBranch", json!(task));
-        said.is_object().then(|| DeliveredBranch { repo: text(&said, "repoPath"), branch: text(&said, "branch") })
+        said.is_object().then(|| DeliveredBranch {
+            repo: text(&said, "repoPath"),
+            branch: text(&said, "branch"),
+        })
     }
     fn main_ref(&self, repo: &str) -> Option<String> {
-        self.ask("mainRef", json!(repo)).as_str().map(str::to_string)
+        self.ask("mainRef", json!(repo))
+            .as_str()
+            .map(str::to_string)
     }
     fn own_commit(&self, repo: &str, branch: &str, main_ref: &str) -> Option<OwnCommit> {
         let said = self.ask("ownCommit", json!([repo, branch, main_ref]));
-        said.is_object().then(|| OwnCommit { branch: text(&said, "branch"), commit: said["commit"].as_str().map(str::to_string) })
+        said.is_object().then(|| OwnCommit {
+            branch: text(&said, "branch"),
+            commit: said["commit"].as_str().map(str::to_string),
+        })
     }
     fn diff_stat(&self, repo: &str, branch: &str) -> Option<DiffStat> {
         let said = self.ask("diffStat", json!([repo, branch]));
-        Some(DiffStat { files: said["filesChanged"].as_i64()?, insertions: said["insertions"].as_i64()?, deletions: said["deletions"].as_i64()? })
+        Some(DiffStat {
+            files: said["filesChanged"].as_i64()?,
+            insertions: said["insertions"].as_i64()?,
+            deletions: said["deletions"].as_i64()?,
+        })
     }
     fn keep_commit(&self, repo: &str, task: &str, commit: &str) {
         self.ask("keepCommit", json!([repo, task, commit]));
@@ -360,12 +501,24 @@ impl BootPasses for Link {
         texts(&self.ask("selectableProjects", json!({})))
     }
     fn project_id_for_path(&self, path: &str) -> String {
-        self.ask("projectIdForPath", json!(path)).as_str().unwrap_or("").to_string()
+        self.ask("projectIdForPath", json!(path))
+            .as_str()
+            .unwrap_or("")
+            .to_string()
     }
-    fn prune_delivery_refs(&self, repo: &str, days: f64, life: &dyn Fn(&str) -> Result<CardLife, String>) -> Result<Option<(usize, usize)>, String> {
+    fn prune_delivery_refs(
+        &self,
+        repo: &str,
+        days: f64,
+        life: &dyn Fn(&str) -> Result<CardLife, String>,
+    ) -> Result<Option<(usize, usize)>, String> {
         let asked = texts(&self.call("cardsWithRefs", json!(repo))?);
-        let lives: Vec<Value> = asked.iter().map(|id| life(id).map(|l| json!([id, l.status, l.completed_at]))).collect::<Result<_, _>>()?;
-        self.call("pruneRefs", json!([repo, days, lives])).map(|_| None)
+        let lives: Vec<Value> = asked
+            .iter()
+            .map(|id| life(id).map(|l| json!([id, l.status, l.completed_at])))
+            .collect::<Result<_, _>>()?;
+        self.call("pruneRefs", json!([repo, days, lives]))
+            .map(|_| None)
     }
     fn prune_carry_refs(&self, repo: &str) -> Result<usize, String> {
         self.call("pruneCarry", json!(repo)).map(|_| 0)
@@ -373,24 +526,44 @@ impl BootPasses for Link {
     fn sweep_finished_branches(&self, repos: &[String], _: std::time::Duration) {
         self.ask("finishedBranches", json!(repos));
     }
-    fn push_unpushed_mains(&self, repos: &[String], _: std::time::Duration, on_pushed: OnPushed<'_>) -> Vec<(String, Result<(), String>)> {
+    fn push_unpushed_mains(
+        &self,
+        repos: &[String],
+        _: std::time::Duration,
+        on_pushed: OnPushed<'_>,
+    ) -> Vec<(String, Result<(), String>)> {
         let said = self.ask("pushMains", json!(repos));
         for pushed in said["pushed"].as_array().into_iter().flatten() {
-            on_pushed(pushed[0].as_str().unwrap(), pushed[1].as_u64().unwrap() as usize);
+            on_pushed(
+                pushed[0].as_str().unwrap(),
+                pushed[1].as_u64().unwrap() as usize,
+            );
         }
         vec![]
     }
-    fn judge_unpushed(&self, repo: &str, cards: &[(String, Option<String>)]) -> Result<Vec<UnpushedVerdict>, String> {
+    fn judge_unpushed(
+        &self,
+        repo: &str,
+        cards: &[(String, Option<String>)],
+    ) -> Result<Vec<UnpushedVerdict>, String> {
         let said = self.call("judge", json!([repo, cards]))?;
-        Ok(said.as_array().into_iter().flatten().map(|v| match v.as_bool() {
-            Some(true) => UnpushedVerdict::OnMain,
-            Some(false) => UnpushedVerdict::NotOnMain,
-            None => UnpushedVerdict::Unknown,
-        }).collect())
+        Ok(said
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|v| match v.as_bool() {
+                Some(true) => UnpushedVerdict::OnMain,
+                Some(false) => UnpushedVerdict::NotOnMain,
+                None => UnpushedVerdict::Unknown,
+            })
+            .collect())
     }
     fn settle_merged(&self, cards: &[MergedCard], closed: &mut dyn FnMut(&MergedCard)) {
         let merged = texts(&self.ask("settleMerged", plain(cards)));
-        cards.iter().filter(|c| merged.contains(&c.id)).for_each(closed);
+        cards
+            .iter()
+            .filter(|c| merged.contains(&c.id))
+            .for_each(closed);
     }
     fn broadcast(&self, frame: Value) {
         self.ask("broadcast", frame);
@@ -398,10 +571,19 @@ impl BootPasses for Link {
 }
 
 fn main() {
-    let mut link = Link { lines: Mutex::new(std::io::stdin()), generations: DeliveryGenerations::default(), late: Mutex::default(), author_sql: String::new(), snapshot: &[] };
+    let mut link = Link {
+        lines: Mutex::new(std::io::stdin()),
+        generations: DeliveryGenerations::default(),
+        late: Mutex::default(),
+        author_sql: String::new(),
+        snapshot: &[],
+    };
     let Some(hello) = link.next() else { return };
     link.author_sql = text(&hello, "agentAuthorSql");
-    let columns: Vec<&'static str> = texts(&hello["snapshotColumns"]).into_iter().map(|c| &*c.leak()).collect();
+    let columns: Vec<&'static str> = texts(&hello["snapshotColumns"])
+        .into_iter()
+        .map(|c| &*c.leak())
+        .collect();
     link.snapshot = columns.leak();
     while let Some(message) = link.next() {
         link.run(&message);

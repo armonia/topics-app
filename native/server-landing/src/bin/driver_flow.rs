@@ -15,12 +15,19 @@ use topics_server_landing::testing::flow::World;
 fn opts(input: &Value) -> LandRunOpts {
     let recheck = input.get("recheck").map(|answer| {
         let answer = answer.clone();
-        Arc::new(move |_: Option<&str>| match answer.get("throw").and_then(Value::as_str) {
-            Some(error) => Err(Thrown(error.to_owned())),
-            None => Ok(answer.as_str().map(str::to_owned)),
-        }) as BeforeMerge
+        Arc::new(
+            move |_: Option<&str>| match answer.get("throw").and_then(Value::as_str) {
+                Some(error) => Err(Thrown(error.to_owned())),
+                None => Ok(answer.as_str().map(str::to_owned)),
+            },
+        ) as BeforeMerge
     });
-    LandRunOpts { force: input["force"] == true, no_realign: input["noRealign"] == true, recheck, signer: input["signer"].as_str().map(str::to_owned) }
+    LandRunOpts {
+        force: input["force"] == true,
+        no_realign: input["noRealign"] == true,
+        recheck,
+        signer: input["signer"].as_str().map(str::to_owned),
+    }
 }
 
 fn ticket(ticket: Option<&LandingTicket>) -> Value {
@@ -38,7 +45,9 @@ fn leg(leg: Option<ChecksLeg>) -> Value {
 
 fn run(flow: &Arc<Flow>, world: &Arc<World>, input: &Value) -> Result<Value, String> {
     let task = input["script"]["task"]["id"].as_str().unwrap_or("t1");
-    let project = input["script"]["task"]["projectId"].as_str().unwrap_or("p1");
+    let project = input["script"]["task"]["projectId"]
+        .as_str()
+        .unwrap_or("p1");
     let body = || input["body"].as_object().cloned().unwrap_or_default();
     Ok(match input["op"].as_str().unwrap_or("") {
         "land" => {
@@ -50,19 +59,27 @@ fn run(flow: &Arc<Flow>, world: &Arc<World>, input: &Value) -> Result<Value, Str
             ticket(flow.landings().when_settled(task).as_ref())
         }
         "onDone" => {
-            let asked = flow.enqueue_land_on_done(project, task, input["branch"].as_str().unwrap_or(""));
+            let asked =
+                flow.enqueue_land_on_done(project, task, input["branch"].as_str().unwrap_or(""));
             if asked.is_some() {
                 ticket(flow.landings().when_settled(task).as_ref())
             } else {
                 Value::Null
             }
         }
-        "unmeasured" => json!([flow.unmeasured_stop(project, task, input["force"] == true), flow.repairs_main_ci(task)]),
+        "unmeasured" => json!([
+            flow.unmeasured_stop(project, task, input["force"] == true),
+            flow.repairs_main_ci(task)
+        ]),
         "holdDone" => json!(flow.hold_done_for_silent_ci(project, task)),
         "liveness" => {
             let live = flow.card_turn_is_live(&world.task());
             flow.after_delivery(project, task)?;
-            let closed = world.calls().iter().filter(|c| c[0] == "finishAttempt").count();
+            let closed = world
+                .calls()
+                .iter()
+                .filter(|c| c[0] == "finishAttempt")
+                .count();
             json!([live, closed, flow.running_attempts(task).len()])
         }
         "cut" => json!(flow.cut_live_turn(&world.task(), "why", "superseded")),
@@ -91,7 +108,13 @@ fn run(flow: &Arc<Flow>, world: &Arc<World>, input: &Value) -> Result<Value, Str
             Value::Null
         }
         "chat" => {
-            flow.tell_chat_about_checks_wait("topic:abcd", input["topic"].as_str(), task, project, Some(&world.task()));
+            flow.tell_chat_about_checks_wait(
+                "topic:abcd",
+                input["topic"].as_str(),
+                task,
+                project,
+                Some(&world.task()),
+            );
             Value::Null
         }
         other => return Err(format!("unknown op {other}")),
@@ -105,7 +128,14 @@ fn answer(input: &Value) -> Value {
     };
     for row in input["pending"].as_array().into_iter().flatten() {
         let text = |f: &str| row[f].as_str().map(str::to_owned);
-        flow_seed(&world, text("task").unwrap_or_default(), text("pathname").unwrap_or_default(), &row["body"], text("commit"), row["rounds"].as_i64().unwrap_or(0));
+        flow_seed(
+            &world,
+            text("task").unwrap_or_default(),
+            text("pathname").unwrap_or_default(),
+            &row["body"],
+            text("commit"),
+            row["rounds"].as_i64().unwrap_or(0),
+        );
     }
     let flow = world.flow(World::quick(), LandingQueue::default());
     let mut out = match run(&flow, &world, input) {
@@ -119,11 +149,19 @@ fn answer(input: &Value) -> Value {
     flow.landings().when_settled(task);
     out["calls"] = Value::Array(world.calls());
     out["task"] = world.task();
-    out["pendingRows"] = Value::Array(world.sql("SELECT task_id, commit_sha, rounds FROM pending_deliveries"));
+    out["pendingRows"] =
+        Value::Array(world.sql("SELECT task_id, commit_sha, rounds FROM pending_deliveries"));
     out
 }
 
-fn flow_seed(world: &Arc<World>, task: String, pathname: String, body: &Value, commit: Option<String>, rounds: i64) {
+fn flow_seed(
+    world: &Arc<World>,
+    task: String,
+    pathname: String,
+    body: &Value,
+    commit: Option<String>,
+    rounds: i64,
+) {
     use topics_server_landing::ports::flow::FlowStore;
     world.with(&mut |db| {
         let _ = db.execute(

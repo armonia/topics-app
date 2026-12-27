@@ -62,18 +62,39 @@ pub trait DeliveryBranchDeps {
 /// only once the author has made it.
 fn redone(deps: &dyn DeliveryBranchDeps, task_id: &str, repo: &str, branch: String) -> String {
     let next = deps.redone_as(task_id, &branch);
-    if next != branch && deps.branch_exists(repo, &next) { next } else { branch }
+    if next != branch && deps.branch_exists(repo, &next) {
+        next
+    } else {
+        branch
+    }
 }
 
-pub fn resolve_delivery_branch(deps: &dyn DeliveryBranchDeps, task_id: &str) -> Option<DeliveryBranchRef> {
-    if let Some(worktree) = deps.worktree_of_task(task_id).filter(|w| w.mode == WorktreeMode::Branch) {
-        let repo = deps_path(worktree.branch_name.as_deref().filter(|b| !b.is_empty()).and_then(|_| deps.store_repo_path(&worktree.project_id)));
+pub fn resolve_delivery_branch(
+    deps: &dyn DeliveryBranchDeps,
+    task_id: &str,
+) -> Option<DeliveryBranchRef> {
+    if let Some(worktree) = deps
+        .worktree_of_task(task_id)
+        .filter(|w| w.mode == WorktreeMode::Branch)
+    {
+        let repo = deps_path(
+            worktree
+                .branch_name
+                .as_deref()
+                .filter(|b| !b.is_empty())
+                .and_then(|_| deps.store_repo_path(&worktree.project_id)),
+        );
         if let (Some(repo_path), Some(registered)) = (repo, worktree.branch_name) {
             let branch = redone(deps, task_id, &repo_path, registered.clone());
             if branch != registered {
                 deps.adopt_branch(task_id, &branch);
             }
-            return Some(DeliveryBranchRef { repo_path, branch, worktree_path: Some(worktree.abs_path), source: RefSource::Worktree });
+            return Some(DeliveryBranchRef {
+                repo_path,
+                branch,
+                worktree_path: Some(worktree.abs_path),
+                source: RefSource::Worktree,
+            });
         }
     }
     let card = deps.recorded_delivery(task_id)?;
@@ -84,7 +105,13 @@ pub fn resolve_delivery_branch(deps: &dyn DeliveryBranchDeps, task_id: &str) -> 
     let repo_path = deps_path(deps.board_repo_path(&card.project_id))?;
     let branch = redone(deps, task_id, &repo_path, branch);
     // A name that does not resolve would read as "checked: nothing of its own".
-    deps.branch_exists(&repo_path, &branch).then_some(DeliveryBranchRef { repo_path, branch, worktree_path: None, source: RefSource::Card })
+    deps.branch_exists(&repo_path, &branch)
+        .then_some(DeliveryBranchRef {
+            repo_path,
+            branch,
+            worktree_path: None,
+            source: RefSource::Card,
+        })
 }
 
 fn deps_path(path: Option<String>) -> Option<String> {
@@ -105,13 +132,21 @@ mod tests {
     impl DeliveryBranchDeps for Deps {
         fn worktree_of_task(&self, _: &str) -> Option<DeliveryWorktree> {
             let (mode, name) = self.worktree?;
-            Some(DeliveryWorktree { mode, branch_name: name.map(Into::into), project_id: "store".into(), abs_path: "/wt".into() })
+            Some(DeliveryWorktree {
+                mode,
+                branch_name: name.map(Into::into),
+                project_id: "store".into(),
+                abs_path: "/wt".into(),
+            })
         }
         fn store_repo_path(&self, id: &str) -> Option<String> {
             (self.store && id == "store").then(|| "/repo".into())
         }
         fn recorded_delivery(&self, _: &str) -> Option<RecordedDelivery> {
-            Some(RecordedDelivery { project_id: "board".into(), delivery_branch: Some(self.card?.into()) })
+            Some(RecordedDelivery {
+                project_id: "board".into(),
+                delivery_branch: Some(self.card?.into()),
+            })
         }
         fn board_repo_path(&self, id: &str) -> Option<String> {
             (id == "board").then(|| "/board".into())
@@ -123,22 +158,64 @@ mod tests {
 
     #[test]
     fn the_worktree_wins_and_the_card_is_the_fallback() {
-        let mut deps = Deps { worktree: Some((WorktreeMode::Branch, Some("topics/wt"))), store: true, card: Some(" topics/card "), exists: true };
+        let mut deps = Deps {
+            worktree: Some((WorktreeMode::Branch, Some("topics/wt"))),
+            store: true,
+            card: Some(" topics/card "),
+            exists: true,
+        };
         let got = resolve_delivery_branch(&deps, "t").unwrap();
-        assert_eq!((got.branch.as_str(), got.worktree_path.as_deref(), got.source), ("topics/wt", Some("/wt"), RefSource::Worktree));
-        let from_card = Some(DeliveryBranchRef { repo_path: "/board".into(), branch: "topics/card".into(), worktree_path: None, source: RefSource::Card });
+        assert_eq!(
+            (
+                got.branch.as_str(),
+                got.worktree_path.as_deref(),
+                got.source
+            ),
+            ("topics/wt", Some("/wt"), RefSource::Worktree)
+        );
+        let from_card = Some(DeliveryBranchRef {
+            repo_path: "/board".into(),
+            branch: "topics/card".into(),
+            worktree_path: None,
+            source: RefSource::Card,
+        });
         deps.store = false;
         assert_eq!(resolve_delivery_branch(&deps, "t"), from_card);
-        for worktree in [None, Some((WorktreeMode::Detached, None)), Some((WorktreeMode::Reuse, Some("x"))), Some((WorktreeMode::Branch, None))] {
-            deps = Deps { worktree, store: true, card: Some("topics/card"), exists: true };
+        for worktree in [
+            None,
+            Some((WorktreeMode::Detached, None)),
+            Some((WorktreeMode::Reuse, Some("x"))),
+            Some((WorktreeMode::Branch, None)),
+        ] {
+            deps = Deps {
+                worktree,
+                store: true,
+                card: Some("topics/card"),
+                exists: true,
+            };
             assert_eq!(resolve_delivery_branch(&deps, "t"), from_card);
         }
     }
 
     #[test]
     fn a_pruned_or_blank_branch_is_no_answer() {
-        for (card, exists) in [(Some("topics/card"), false), (Some("  "), true), (None, true)] {
-            assert_eq!(resolve_delivery_branch(&Deps { worktree: None, store: true, card, exists }, "t"), None);
+        for (card, exists) in [
+            (Some("topics/card"), false),
+            (Some("  "), true),
+            (None, true),
+        ] {
+            assert_eq!(
+                resolve_delivery_branch(
+                    &Deps {
+                        worktree: None,
+                        store: true,
+                        card,
+                        exists
+                    },
+                    "t"
+                ),
+                None
+            );
         }
     }
 }

@@ -49,7 +49,10 @@ pub fn words(s: &str) -> impl Iterator<Item = &str> {
 
 /// NUL-separated names, as `-z` prints them.
 pub fn names(out: &str) -> Vec<String> {
-    out.split('\0').filter(|name| !name.is_empty()).map(str::to_owned).collect()
+    out.split('\0')
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .collect()
 }
 
 pub fn is_hex(s: &str, lengths: std::ops::RangeInclusive<usize>) -> bool {
@@ -72,12 +75,18 @@ pub fn filled(value: Option<&str>) -> Option<&str> {
 pub fn parse_date(s: &str) -> Option<i64> {
     fn number(s: Option<&str>) -> Option<i64> {
         let s = s?;
-        (!s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())).then(|| s.parse().ok()).flatten()
+        (!s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| s.parse().ok())
+            .flatten()
     }
     if !s.is_ascii() {
         return None;
     }
-    let (year, month, day) = (number(s.get(..4))?, number(s.get(5..7))?, number(s.get(8..10))?);
+    let (year, month, day) = (
+        number(s.get(..4))?,
+        number(s.get(5..7))?,
+        number(s.get(8..10))?,
+    );
     if s.get(4..5) != Some("-") || s.get(7..8) != Some("-") {
         return None;
     }
@@ -145,10 +154,23 @@ mod tests {
     #[test]
     fn dates_are_read_as_date_parse_reads_them() {
         assert_eq!(parse_date("1970-01-01T00:00:00.000Z"), Some(0));
-        assert_eq!(parse_date("2026-01-02T03:04:05.007Z"), Some(1_767_323_045_007));
-        assert_eq!(parse_date("2026-01-02T05:04:05.007+02:00"), Some(1_767_323_045_007));
+        assert_eq!(
+            parse_date("2026-01-02T03:04:05.007Z"),
+            Some(1_767_323_045_007)
+        );
+        assert_eq!(
+            parse_date("2026-01-02T05:04:05.007+02:00"),
+            Some(1_767_323_045_007)
+        );
         assert_eq!(parse_date("2000-02-29"), Some(951_782_400_000));
-        for bad in ["", "yesterday", "2026-02-30T00:00:00Z", "2026-01-02T03:04:05", "2026-01-02T25:00:00Z", "2026-01-02Tx"] {
+        for bad in [
+            "",
+            "yesterday",
+            "2026-02-30T00:00:00Z",
+            "2026-01-02T03:04:05",
+            "2026-01-02T25:00:00Z",
+            "2026-01-02Tx",
+        ] {
             assert_eq!(parse_date(bad), None, "{bad}");
         }
     }

@@ -16,12 +16,22 @@ impl Records<'_> {
             [],
         )?;
         for card in &cards {
-            let Some(id) = str_of(card, "id") else { continue };
-            let Some(place) = sources.delivered_branch(id) else { continue };
-            let main_ref = sources.main_ref(&place.repo).unwrap_or_else(|| "main".into());
+            let Some(id) = str_of(card, "id") else {
+                continue;
+            };
+            let Some(place) = sources.delivered_branch(id) else {
+                continue;
+            };
+            let main_ref = sources
+                .main_ref(&place.repo)
+                .unwrap_or_else(|| "main".into());
             // Its own last commit, never the tip of the branch: the tip can be another card's work.
-            let Some(own) = sources.own_commit(&place.repo, &place.branch, &main_ref) else { continue };
-            let Some(commit) = own.commit.as_deref().filter(|c| !c.is_empty()) else { continue };
+            let Some(own) = sources.own_commit(&place.repo, &place.branch, &main_ref) else {
+                continue;
+            };
+            let Some(commit) = own.commit.as_deref().filter(|c| !c.is_empty()) else {
+                continue;
+            };
             // The ref before the column: the column points, the ref keeps the object.
             sources.keep_commit(&place.repo, id, commit);
             let stat: Option<DiffStat> = sources.diff_stat(&place.repo, &own.branch);

@@ -29,8 +29,16 @@ impl RepoQueue {
         let mut state = self.state();
         let number = state.next;
         state.next += 1;
-        state.lanes.entry(key.to_owned()).or_default().push_back(number);
-        Place { queue: self.clone(), key: key.to_owned(), number }
+        state
+            .lanes
+            .entry(key.to_owned())
+            .or_default()
+            .push_back(number);
+        Place {
+            queue: self.clone(),
+            key: key.to_owned(),
+            number,
+        }
     }
 
     /// Runs `work` when every earlier place of this lane has been given back.
@@ -44,8 +52,18 @@ impl RepoQueue {
 impl Place {
     pub(super) fn wait(&self) {
         let mut state = self.queue.state();
-        while state.lanes.get(&self.key).and_then(|lane| lane.front()).is_some_and(|first| *first != self.number) {
-            state = self.queue.0 .1.wait(state).unwrap_or_else(PoisonError::into_inner);
+        while state
+            .lanes
+            .get(&self.key)
+            .and_then(|lane| lane.front())
+            .is_some_and(|first| *first != self.number)
+        {
+            state = self
+                .queue
+                .0
+                 .1
+                .wait(state)
+                .unwrap_or_else(PoisonError::into_inner);
         }
     }
 }
@@ -96,7 +114,11 @@ mod tests {
     fn work_that_panics_gives_its_place_back() {
         let queue = RepoQueue::default();
         let broken = queue.clone();
-        assert!(std::thread::spawn(move || broken.run("a", || std::panic::panic_any("broken"))).join().is_err());
+        assert!(
+            std::thread::spawn(move || broken.run("a", || std::panic::panic_any("broken")))
+                .join()
+                .is_err()
+        );
         assert_eq!(queue.run("a", || 1), 1);
     }
 }

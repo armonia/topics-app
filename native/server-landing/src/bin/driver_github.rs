@@ -13,31 +13,52 @@ use topics_server_landing::api::{LandingPhase, LandingTicket};
 use topics_server_landing::github::approval_merge_group::{failed_tests_of, read_approval_ci};
 use topics_server_landing::github::approval_merge_group_gate::{ApprovalCiGate, ApprovalCiVerdict};
 use topics_server_landing::github::approve_delivery_guard::{
-    approve_delivery_guard, earlier_branches_of, gh_pulls_of_branch, BranchPull, DeliveryFacts, DeliveryProbes, GitProbes, PriorWorkQuery,
+    approve_delivery_guard, earlier_branches_of, gh_pulls_of_branch, BranchPull, DeliveryFacts,
+    DeliveryProbes, GitProbes, PriorWorkQuery,
 };
-use topics_server_landing::github::land_gate::{gate_then_load_before_land, pass_queue_gate, QueueGate, Refusal};
+use topics_server_landing::github::land_gate::{
+    gate_then_load_before_land, pass_queue_gate, QueueGate, Refusal,
+};
 use topics_server_landing::github::land_merge_queue::{fresh_queue_mode, github_merge_queue_mode};
-use topics_server_landing::github::land_stall::{bar_not_queued_why, clock, land_hand_to_person, LandStall};
-use topics_server_landing::github::land_via_pull_request::{land_via_pull_request, requeue_note, GitMain, LandInput, LandPorts, MainCheckout, OriginMain, Pace};
+use topics_server_landing::github::land_stall::{
+    bar_not_queued_why, clock, land_hand_to_person, LandStall,
+};
+use topics_server_landing::github::land_via_pull_request::{
+    land_via_pull_request, requeue_note, GitMain, LandInput, LandPorts, MainCheckout, OriginMain,
+    Pace,
+};
 use topics_server_landing::github::landing_last_look::last_look;
-use topics_server_landing::github::merge_group_verdict::{classify_merge_group, group_red_report, log_tail, GroupVerdict, MERGE_GROUP_RED_INSTRUCTION};
-use topics_server_landing::github::merge_queue::{gh_merge_queue_query, MergeQueue, QUEUE_UNKNOWN_REASON};
+use topics_server_landing::github::merge_group_verdict::{
+    classify_merge_group, group_red_report, log_tail, GroupVerdict, MERGE_GROUP_RED_INSTRUCTION,
+};
+use topics_server_landing::github::merge_queue::{
+    gh_merge_queue_query, MergeQueue, QUEUE_UNKNOWN_REASON,
+};
 use topics_server_landing::github::merge_queue_ejection::{
-    classify_ejection, decide_ejection, failed_test_files, is_setup_step, EjectionRetry, EnqueueRefusal, GhEjection,
+    classify_ejection, decide_ejection, failed_test_files, is_setup_step, EjectionRetry,
+    EnqueueRefusal, GhEjection,
 };
 use topics_server_landing::github::merge_queue_graphql::{GithubQueue, QueuePort};
 use topics_server_landing::github::node_delivery_meter::{
-    BeforeReview, CheckoutAt, MeterLimits, MeterPorts, MeteredCard, NodeDeliveryCheckout, NodeDeliveryMeter,
+    BeforeReview, CheckoutAt, MeterLimits, MeterPorts, MeteredCard, NodeDeliveryCheckout,
+    NodeDeliveryMeter,
 };
-use topics_server_landing::github::node_delivery_proof::{Abort, NodeProver, ProofLimits, ProofPorts, ProofRequest, WorktreeLending};
+use topics_server_landing::github::node_delivery_proof::{
+    Abort, NodeProver, ProofLimits, ProofPorts, ProofRequest, WorktreeLending,
+};
 use topics_server_landing::github::person_ok_land::PersonOkLand;
-use topics_server_landing::github::same_red_redelivery::{cited_files, fail_lines_of, same_red_gate, same_red_refusal, CheckRow, CommitFiles};
-use topics_server_landing::github::wait_after_failed_land::{is_merge_wait_after_failed_land, MERGE_WAIT_REFUSED};
+use topics_server_landing::github::same_red_redelivery::{
+    cited_files, fail_lines_of, same_red_gate, same_red_refusal, CheckRow, CommitFiles,
+};
+use topics_server_landing::github::wait_after_failed_land::{
+    is_merge_wait_after_failed_land, MERGE_WAIT_REFUSED,
+};
 use topics_server_landing::ports::*;
 use topics_server_landing::testing::LocalRunner;
 
 fn read<T: DeserializeOwned>(from: &Value, field: &str) -> T {
-    serde_json::from_value(from.get(field).cloned().unwrap_or(Value::Null)).unwrap_or_else(|e| panic!("{field}: {e}"))
+    serde_json::from_value(from.get(field).cloned().unwrap_or(Value::Null))
+        .unwrap_or_else(|e| panic!("{field}: {e}"))
 }
 
 fn write<T: serde::Serialize>(value: T) -> Value {
@@ -60,7 +81,11 @@ struct Script {
 
 impl Script {
     fn new(answers: Value) -> Arc<Self> {
-        Arc::new(Self { answers, used: Mutex::default(), calls: Mutex::default() })
+        Arc::new(Self {
+            answers,
+            used: Mutex::default(),
+            calls: Mutex::default(),
+        })
     }
     fn say(&self, call: Value) {
         self.calls.lock().unwrap().push(call);
@@ -69,10 +94,18 @@ impl Script {
         Value::Array(self.calls.lock().unwrap().clone())
     }
     fn next(&self, name: &str) -> Value {
-        let list = self.answers.get(name).and_then(Value::as_array).cloned().unwrap_or_default();
+        let list = self
+            .answers
+            .get(name)
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
         let mut used = self.used.lock().unwrap();
         let at = used.entry(name.into()).or_insert(0);
-        let answer = list.get((*at).min(list.len().saturating_sub(1))).cloned().unwrap_or(Value::Null);
+        let answer = list
+            .get((*at).min(list.len().saturating_sub(1)))
+            .cloned()
+            .unwrap_or(Value::Null);
         *at += 1;
         answer
     }
@@ -95,8 +128,16 @@ impl Runner for Script {
         let line = command.argv.join(" ");
         self.say(json!(line));
         match self.answers.get(&line) {
-            Some(a) => Output { code: read(a, "code"), stdout: read(a, "out"), stderr: read(a, "err") },
-            None => Output { code: 1, stdout: String::new(), stderr: "HTTP 404".into() },
+            Some(a) => Output {
+                code: read(a, "code"),
+                stdout: read(a, "out"),
+                stderr: read(a, "err"),
+            },
+            None => Output {
+                code: 1,
+                stdout: String::new(),
+                stderr: "HTTP 404".into(),
+            },
         }
     }
 }
@@ -106,7 +147,14 @@ impl GithubPulls for Script {
         self.got("repo", json!(["repo"]))
     }
     fn push(&self, _: &str, sha: &str, branch: &str, lease: Option<&str>) -> Got<Pushed> {
-        self.got::<String>("push", json!(["push", sha, branch, lease])).map(|p| if p == "pushed" { Pushed::Pushed } else { Pushed::NonFastForward })
+        self.got::<String>("push", json!(["push", sha, branch, lease]))
+            .map(|p| {
+                if p == "pushed" {
+                    Pushed::Pushed
+                } else {
+                    Pushed::NonFastForward
+                }
+            })
     }
     fn remote_head(&self, _: &str, branch: &str) -> Got<Option<String>> {
         self.got("remoteHead", json!(["remoteHead", branch]))
@@ -117,14 +165,27 @@ impl GithubPulls for Script {
     fn open_pull_request(&self, _: &str, _: &str, branch: &str) -> Got<Option<OpenPull>> {
         self.got("openPullRequest", json!(["openPullRequest", branch]))
     }
-    fn draft_pull_request(&self, _: &str, _: &str, branch: &str, title: &str, body: &str) -> Got<u64> {
-        self.got("draftPullRequest", json!(["draftPullRequest", branch, title, body]))
+    fn draft_pull_request(
+        &self,
+        _: &str,
+        _: &str,
+        branch: &str,
+        title: &str,
+        body: &str,
+    ) -> Got<u64> {
+        self.got(
+            "draftPullRequest",
+            json!(["draftPullRequest", branch, title, body]),
+        )
     }
     fn mark_ready(&self, _: &str, _: &str, pr: u64) -> Got<()> {
         self.done("markReady", json!(["markReady", pr]))
     }
     fn enable_auto_merge(&self, _: &str, _: &str, pr: u64, subject: &str, queue: bool) -> Got<()> {
-        self.done("enableAutoMerge", json!(["enableAutoMerge", pr, subject, queue]))
+        self.done(
+            "enableAutoMerge",
+            json!(["enableAutoMerge", pr, subject, queue]),
+        )
     }
     fn disable_auto_merge(&self, _: &str, _: &str, pr: u64) -> Got<()> {
         self.done("disableAutoMerge", json!(["disableAutoMerge", pr]))
@@ -145,7 +206,10 @@ impl QueuePort for Script {
         self.got("requeueState", json!(["requeueState", pr]))
     }
     fn enqueue(&self, _: &str, id: &str, head: &str) -> Got<()> {
-        self.done("enqueuePullRequest", json!(["enqueuePullRequest", id, head]))
+        self.done(
+            "enqueuePullRequest",
+            json!(["enqueuePullRequest", id, head]),
+        )
     }
     fn merge_group_run(&self, _: &str, _: &str, pr: u64) -> Got<Option<MergeGroupRun>> {
         self.got("mergeGroupRun", json!(["mergeGroupRun", pr]))
@@ -158,7 +222,10 @@ impl QueuePort for Script {
 impl MainCheckout for Script {
     fn origin_main(&self, _: &str) -> Got<OriginMain> {
         let answer: Value = self.got("mainIsBehindOrigin", json!(["mainIsBehindOrigin"]))?;
-        Ok(OriginMain { behind: read(&answer, "behind"), tip: read(&answer, "originMain") })
+        Ok(OriginMain {
+            behind: read(&answer, "behind"),
+            tip: read(&answer, "originMain"),
+        })
     }
     fn fetch_merged(&self, _: &str, pr: u64) -> Got<()> {
         self.done("fetchMerged", json!(["fetchMerged", pr]))
@@ -187,19 +254,39 @@ struct Names;
 
 impl GitNames for Names {
     fn is_plain_branch_name(&self, name: &str) -> bool {
-        let first = name.bytes().next().is_some_and(|b| b.is_ascii_alphanumeric() || b"._".contains(&b));
-        let plain = name.bytes().all(|b| b.is_ascii_alphanumeric() || b"._/-".contains(&b));
-        first && plain && name.len() <= 200 && !name.contains("..") && !name.ends_with('/') && !name.ends_with(".lock")
+        let first = name
+            .bytes()
+            .next()
+            .is_some_and(|b| b.is_ascii_alphanumeric() || b"._".contains(&b));
+        let plain = name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._/-".contains(&b));
+        first
+            && plain
+            && name.len() <= 200
+            && !name.contains("..")
+            && !name.ends_with('/')
+            && !name.ends_with(".lock")
     }
     fn repo_from_remote(&self, url: &str) -> Option<String> {
-        Some(url.trim().strip_prefix("https://github.com/")?.trim_end_matches(".git").to_string())
+        Some(
+            url.trim()
+                .strip_prefix("https://github.com/")?
+                .trim_end_matches(".git")
+                .to_string(),
+        )
     }
 }
 
 /// `world.card`, or `world.cards[id]`; notes and frames go in the calls.
 impl Cards for Script {
     fn card(&self, task_id: &str, _: Option<&str>) -> Option<Card> {
-        self.answers.get("cards")?.get(task_id).filter(|c| !c.is_null()).cloned().map(Card)
+        self.answers
+            .get("cards")?
+            .get(task_id)
+            .filter(|c| !c.is_null())
+            .cloned()
+            .map(Card)
     }
     fn add_comment(&self, comment: &CardNote<'_>) -> Result<(), String> {
         self.say(json!(["comment", comment]));
@@ -228,7 +315,11 @@ impl ApprovalBoard for Script {
 impl ChatBoards for Script {
     fn full_id(&self, reference: &str, _: Option<&str>) -> String {
         let cards = self.answers.get("cards").and_then(Value::as_object);
-        let mut hits = cards.into_iter().flatten().map(|(id, _)| id).filter(|id| reference.len() >= 8 && id.starts_with(reference));
+        let mut hits = cards
+            .into_iter()
+            .flatten()
+            .map(|(id, _)| id)
+            .filter(|id| reference.len() >= 8 && id.starts_with(reference));
         hits.next().cloned().unwrap_or_else(|| reference.into())
     }
     fn board_of_session(&self, _: &str) -> Option<String> {
@@ -292,7 +383,13 @@ impl MeterPorts for MeterWorld {
     fn card(&self, _: &str) -> Option<MeteredCard> {
         let card = self.0.next("card");
         let text = |f: &str| card.get(f).and_then(Value::as_str).map(str::to_string);
-        card.is_object().then(|| MeteredCard { status: text("status").unwrap_or_default(), project_id: "p".into(), delivery_branch: text("deliveryBranch"), delivery_commit: text("deliveryCommit"), ..Default::default() })
+        card.is_object().then(|| MeteredCard {
+            status: text("status").unwrap_or_default(),
+            project_id: "p".into(),
+            delivery_branch: text("deliveryBranch"),
+            delivery_commit: text("deliveryCommit"),
+            ..Default::default()
+        })
     }
     fn has_declared_checks(&self, _: &str) -> bool {
         read(&self.0.answers, "declared")
@@ -348,16 +445,28 @@ impl ProofPorts for ProofWorld {
     }
     fn prepare(&self, task_id: &str, _: &Abort) -> Result<(), String> {
         self.script.say(json!(["prepare"]));
-        let place = self.lending.resolve(task_id, None).ok_or("no worktree")?.abs_path;
+        let place = self
+            .lending
+            .resolve(task_id, None)
+            .ok_or("no worktree")?
+            .abs_path;
         let steps: Vec<Vec<String>> = read(&self.script.answers, "steps");
         for step in &steps {
             let argv: Vec<&str> = step.iter().map(String::as_str).collect();
-            let out = LocalRunner.run(&Command { argv: &argv, cwd: place.to_str(), ..Command::default() });
+            let out = LocalRunner.run(&Command {
+                argv: &argv,
+                cwd: place.to_str(),
+                ..Command::default()
+            });
             if out.code != 0 {
                 return Err(out.stderr);
             }
         }
-        self.script.answers.get("fails").and_then(Value::as_str).map_or(Ok(()), |why| Err(why.into()))
+        self.script
+            .answers
+            .get("fails")
+            .and_then(Value::as_str)
+            .map_or(Ok(()), |why| Err(why.into()))
     }
     fn abort_settled(&self, _: &Abort) -> Result<(), String> {
         Ok(())
@@ -375,7 +484,11 @@ impl ProofPorts for ProofWorld {
     }
     fn log(&self, _: &str, _: &str) {}
     fn discard(&self, repo: &str, path: &Path) -> Result<(), String> {
-        LocalRunner.git(repo, &["worktree", "remove", "--force", &path.to_string_lossy()], Duration::from_secs(30));
+        LocalRunner.git(
+            repo,
+            &["worktree", "remove", "--force", &path.to_string_lossy()],
+            Duration::from_secs(30),
+        );
         self.script.say(json!(["gone", !path.exists()]));
         Ok(())
     }
@@ -386,7 +499,16 @@ fn refusal(r: Option<Refusal>) -> Value {
 }
 
 fn ticket(task_id: &str) -> LandingTicket {
-    LandingTicket { task_id: task_id.into(), phase: LandingPhase::Queued, ahead: 0, queued_at: "now".into(), settled_at: None, error: None, outcome: None, reason: None }
+    LandingTicket {
+        task_id: task_id.into(),
+        phase: LandingPhase::Queued,
+        ahead: 0,
+        queued_at: "now".into(),
+        settled_at: None,
+        error: None,
+        outcome: None,
+        reason: None,
+    }
 }
 
 fn answer(input: &Value) -> Value {
@@ -395,12 +517,27 @@ fn answer(input: &Value) -> Value {
     let maybe = |field: &str| -> Option<String> { read(input, field) };
     let script = Script::new(input.get("script").cloned().unwrap_or(Value::Null));
     match op.as_str() {
-        "words" => json!([MERGE_GROUP_RED_INSTRUCTION, QUEUE_UNKNOWN_REASON, MERGE_WAIT_REFUSED, requeue_note(7, None), requeue_note(7, Some("why"))]),
+        "words" => json!([
+            MERGE_GROUP_RED_INSTRUCTION,
+            QUEUE_UNKNOWN_REASON,
+            MERGE_WAIT_REFUSED,
+            requeue_note(7, None),
+            requeue_note(7, Some("why"))
+        ]),
         "group" => {
             let jobs: Vec<GithubJob> = read(input, "jobs");
             let verdict = classify_merge_group(&jobs);
             let report = match &verdict {
-                GroupVerdict::Own { failed } => Some(group_red_report(7, &MergeGroupRun { url: "u".into(), sha: "0123456789abcdef".into(), jobs }, failed, maybe("log").as_deref())),
+                GroupVerdict::Own { failed } => Some(group_red_report(
+                    7,
+                    &MergeGroupRun {
+                        url: "u".into(),
+                        sha: "0123456789abcdef".into(),
+                        jobs,
+                    },
+                    failed,
+                    maybe("log").as_deref(),
+                )),
                 _ => None,
             };
             json!({ "verdict": verdict, "report": report })
@@ -409,13 +546,25 @@ fn answer(input: &Value) -> Value {
         "ejected" => {
             let flake: Option<Value> = read(input, "flake");
             let flake = flake.map(|f| serde_json::from_value(f).expect("flake facts"));
-            json!(classify_ejection(&read::<Vec<GithubJob>>(input, "jobs"), flake.as_ref()))
+            json!(classify_ejection(
+                &read::<Vec<GithubJob>>(input, "jobs"),
+                flake.as_ref()
+            ))
         }
-        "logs" => json!([failed_test_files(&text("log")), failed_tests_of(&text("log"))]),
+        "logs" => json!([
+            failed_test_files(&text("log")),
+            failed_tests_of(&text("log"))
+        ]),
         "setup" => json!(is_setup_step(&text("name"))),
         "queuePort" => {
-            let modes = Arc::new(MergeQueue::new(script.clone(), Arc::<MemoryFile>::default()));
-            let queue = GithubQueue { runner: script.clone(), modes };
+            let modes = Arc::new(MergeQueue::new(
+                script.clone(),
+                Arc::<MemoryFile>::default(),
+            ));
+            let queue = GithubQueue {
+                runner: script.clone(),
+                modes,
+            };
             let answers = json!([
                 gh_merge_queue_query(&*script, "/r", "o/r"),
                 got(queue.queue_state("/r", "o/r", "topics/a")),
@@ -430,54 +579,108 @@ fn answer(input: &Value) -> Value {
             let file = Arc::new(MemoryFile(Mutex::new(read(input, "file"))));
             let now = Arc::new(Mutex::new(0i64));
             let (steps, clock) = (script.clone(), now.clone());
-            let queue = MergeQueue::with(file.clone(), Box::new(move |_, _| steps.next("answers").as_bool()), Box::new(move || *clock.lock().unwrap()));
+            let queue = MergeQueue::with(
+                file.clone(),
+                Box::new(move |_, _| steps.next("answers").as_bool()),
+                Box::new(move || *clock.lock().unwrap()),
+            );
             let mut modes = Vec::new();
             for step in read::<Vec<(i64, bool)>>(input, "steps") {
                 *now.lock().unwrap() = step.0;
-                modes.push(if step.1 { queue.fresh_mode("/r", "o/r") } else { queue.mode("/r", "o/r") });
+                modes.push(if step.1 {
+                    queue.fresh_mode("/r", "o/r")
+                } else {
+                    queue.mode("/r", "o/r")
+                });
             }
             let left = file.0.lock().unwrap().clone();
             json!({ "modes": modes, "file": left })
         }
         "ejection" => {
             let head = text("head");
-            let reads = GhEjection { runner: &*script, cwd: "/r", repo: "o/r", pr: 7 };
+            let reads = GhEjection {
+                runner: &*script,
+                cwd: "/r",
+                repo: "o/r",
+                pr: 7,
+            };
             let evidence = reads.evidence(maybe("ejectedAt").as_deref());
-            let enqueue = |_: u64, _: &str| script.done("enqueue", json!("enqueue")).map_err(|error| EnqueueRefusal { error, later: read(input, "later") });
+            let enqueue = |_: u64, _: &str| {
+                script
+                    .done("enqueue", json!("enqueue"))
+                    .map_err(|error| EnqueueRefusal {
+                        error,
+                        later: read(input, "later"),
+                    })
+            };
             let earlier: Option<bool> = read(input, "earlierRed");
-            let retry = earlier.map(|earlier_red| EjectionRetry { earlier_red, enqueue: &enqueue });
+            let retry = earlier.map(|earlier_red| EjectionRetry {
+                earlier_red,
+                enqueue: &enqueue,
+            });
             let decision = decide_ejection(&evidence, &reads, 7, &head, "o/r", retry.as_ref());
             json!({ "decision": decision, "calls": script.calls() })
         }
         "approval" => {
-            let facts = read_approval_ci(&*script, &|_| Ok("o/r".into()), "/r", "topics/a", maybe("commit").as_deref());
+            let facts = read_approval_ci(
+                &*script,
+                &|_| Ok("o/r".into()),
+                "/r",
+                "topics/a",
+                maybe("commit").as_deref(),
+            );
             json!({ "facts": facts, "calls": script.calls() })
         }
         "approvalGate" => {
             let github = Script::new(json!({ "repo": [{ "ok": true, "value": "o/r" }] }));
             let board = Script::new(read(input, "world"));
-            let gate = ApprovalCiGate { cards: board.clone(), board: board.clone(), runner: script.clone(), github };
+            let gate = ApprovalCiGate {
+                cards: board.clone(),
+                board: board.clone(),
+                runner: script.clone(),
+                github,
+            };
             let force = read(input, "force");
             let v = gate.check("p", "t", force);
-            let checks = |_: &str, _: &str, _: bool| read::<bool>(input, "checksRed").then(|| Refusal { status: 409, body: json!({ "error": "checks" }) });
+            let checks = |_: &str, _: &str, _: bool| {
+                read::<bool>(input, "checksRed").then(|| Refusal {
+                    status: 409,
+                    body: json!({ "error": "checks" }),
+                })
+            };
             let passed = pass_queue_gate(&checks, Some(&|_, _, _| v.clone()), "p", "t", force);
             json!({ "refusal": refusal(v.refusal.clone()), "warning": v.warning, "forced": v.queue_red_forced, "passed": match passed { Ok(p) => write(p), Err(r) => refusal(Some(r)) }, "calls": board.calls() })
         }
         "land" => {
             let (cwd, head) = (text("cwd"), text("head"));
             let real = GitMain(&LocalRunner);
-            let main: &dyn MainCheckout = if read(input, "realGit") { &real } else { &*script };
+            let main: &dyn MainCheckout = if read(input, "realGit") {
+                &real
+            } else {
+                &*script
+            };
             let pace = FakePace(Mutex::new(1_000_000));
             let land = land_via_pull_request(
-                LandInput { cwd: &cwd, branch: "topics/card", merge_message: "merge task abc: title", expected_head: &head },
-                LandPorts { github: &*script, queue: &*script, main, pace: &pace },
+                LandInput {
+                    cwd: &cwd,
+                    branch: "topics/card",
+                    merge_message: "merge task abc: title",
+                    expected_head: &head,
+                },
+                LandPorts {
+                    github: &*script,
+                    queue: &*script,
+                    main,
+                    pace: &pace,
+                },
             );
             json!({ "result": land, "calls": script.calls() })
         }
         "guard" => {
             let card = |v: Value| if v.is_null() { None } else { Some(Card(v)) };
             let captured = card(read(input, "captured"));
-            let (after, refused) = approve_delivery_guard(Card(read(input, "card")), || Ok(captured), &*script);
+            let (after, refused) =
+                approve_delivery_guard(Card(read(input, "card")), || Ok(captured), &*script);
             json!({ "task": after.0, "refusal": refused, "earlier": earlier_branches_of(&after), "calls": script.calls() })
         }
         "probes" => {
@@ -487,7 +690,12 @@ fn answer(input: &Value) -> Value {
                 script.say(json!([slug, branch]));
                 pulls.get(branch).cloned().unwrap_or(Some(Vec::new()))
             };
-            let probes = GitProbes { runner: &LocalRunner, names: &Names, repo_path: &|_| Some(repo.clone()), pulls: &asked };
+            let probes = GitProbes {
+                runner: &LocalRunner,
+                names: &Names,
+                repo_path: &|_| Some(repo.clone()),
+                pulls: &asked,
+            };
             let facts = probes.delivery("p", &text("branch"), &text("commit"));
             let place = probes.prior_work("p", &read(input, "query"));
             json!({ "facts": facts.ok(), "place": place.ok().flatten(), "calls": script.calls() })
@@ -495,16 +703,34 @@ fn answer(input: &Value) -> Value {
         "sameRed" => {
             let rows: Vec<CheckRow> = read(input, "rows");
             let commits: Option<Vec<CommitFiles>> = read(input, "commits");
-            let gated = same_red_gate(&*script, "t", "p", maybe("commit").as_deref(), |_| rows.clone(), |_| commits.clone());
+            let gated = same_red_gate(
+                &*script,
+                "t",
+                "p",
+                maybe("commit").as_deref(),
+                |_| rows.clone(),
+                |_| commits.clone(),
+            );
             let lines = fail_lines_of(&rows);
-            let cited = cited_files(rows.iter().flat_map(|r| r.tail.as_deref().unwrap_or("").split('\n')));
+            let cited = cited_files(
+                rows.iter()
+                    .flat_map(|r| r.tail.as_deref().unwrap_or("").split('\n')),
+            );
             json!({ "refusal": same_red_refusal(&rows, commits.as_deref()), "lines": lines, "cited": cited, "gated": gated, "calls": script.calls() })
         }
-        "wait" => json!(is_merge_wait_after_failed_land(&read::<Vec<_>>(input, "comments"), &text("reason"))),
+        "wait" => json!(is_merge_wait_after_failed_land(
+            &read::<Vec<_>>(input, "comments"),
+            &text("reason")
+        )),
         "stall" => {
             let stall = LandStall::new(read(input, "maxRounds"), read(input, "maxMs"));
             let rounds: Vec<(String, bool, i64)> = read(input, "rounds");
-            write(rounds.iter().map(|(id, stalled, now)| stall.round(id, *stalled, *now)).collect::<Vec<_>>())
+            write(
+                rounds
+                    .iter()
+                    .map(|(id, stalled, now)| stall.round(id, *stalled, *now))
+                    .collect::<Vec<_>>(),
+            )
         }
         "clock" => json!(clock(read(input, "ms"))),
         "bar" => json!(bar_not_queued_why(&Card(read(input, "card")))),
@@ -518,14 +744,29 @@ fn answer(input: &Value) -> Value {
                 Some(error) => Err(error.to_string()),
                 None => Ok(read(&wanted, "value")),
             };
-            write(last_look(&LocalRunner, &text("repo"), &text("branch"), &text("pinned"), if wanted.is_null() { None } else { Some(&ask) }))
+            write(last_look(
+                &LocalRunner,
+                &text("repo"),
+                &text("branch"),
+                &text("pinned"),
+                if wanted.is_null() { None } else { Some(&ask) },
+            ))
         }
         "personOk" => {
             let (board, red) = (script.clone(), maybe("red"));
             let land = PersonOkLand {
                 cards: board.clone(),
                 chats: board.clone(),
-                gate: Box::new(move |_, _, _| red.clone().map(|e| Refusal { status: 409, body: if e.is_empty() { json!({}) } else { json!({ "error": e }) } })),
+                gate: Box::new(move |_, _, _| {
+                    red.clone().map(|e| Refusal {
+                        status: 409,
+                        body: if e.is_empty() {
+                            json!({})
+                        } else {
+                            json!({ "error": e })
+                        },
+                    })
+                }),
                 enqueue_land: Box::new(|_, id| ticket(id)),
             };
             let reference = text("reference");
@@ -534,7 +775,11 @@ fn answer(input: &Value) -> Value {
             json!({ "approvable": approvable, "approved": approved.ok(), "calls": board.calls() })
         }
         "meter" => {
-            let limits = MeterLimits { leg: Duration::from_millis(1), max_legs: read(input, "maxLegs"), max_parallel: 1 };
+            let limits = MeterLimits {
+                leg: Duration::from_millis(1),
+                max_legs: read(input, "maxLegs"),
+                max_parallel: 1,
+            };
             let meter = NodeDeliveryMeter::new(Arc::new(MeterWorld(script.clone())), limits);
             let answer = if read(input, "beforeReview") {
                 match meter.measure_before_review("0123456789", None, None) {
@@ -550,29 +795,61 @@ fn answer(input: &Value) -> Value {
         }
         "proof" => {
             let lending = WorktreeLending::default();
-            let ports = Arc::new(ProofWorld { script: script.clone(), lending: lending.clone() });
-            let limits = ProofLimits { floor_wait: Duration::from_millis(1), floor_poll: Duration::from_millis(1), ..ProofLimits::default() };
-            let prover = NodeProver::new(ports, Arc::new(LocalRunner), lending, PathBuf::from(text("root")), limits);
-            let tip = prover.prove(ProofRequest { task_id: "0123456789", project_id: "p", branch: "topics/card" });
+            let ports = Arc::new(ProofWorld {
+                script: script.clone(),
+                lending: lending.clone(),
+            });
+            let limits = ProofLimits {
+                floor_wait: Duration::from_millis(1),
+                floor_poll: Duration::from_millis(1),
+                ..ProofLimits::default()
+            };
+            let prover = NodeProver::new(
+                ports,
+                Arc::new(LocalRunner),
+                lending,
+                PathBuf::from(text("root")),
+                limits,
+            );
+            let tip = prover.prove(ProofRequest {
+                task_id: "0123456789",
+                project_id: "p",
+                branch: "topics/card",
+            });
             json!({ "tip": tip, "calls": script.calls() })
         }
         "gateLoad" => {
             let (red, queued): (bool, Value) = (read(input, "checksRed"), read(input, "queue"));
             let checks = |_: &str, _: &str, force: bool| {
                 script.say(json!(["checks", force]));
-                (red && !force).then(|| Refusal { status: 409, body: json!({ "error": "checks" }) })
+                (red && !force).then(|| Refusal {
+                    status: 409,
+                    body: json!({ "error": "checks" }),
+                })
             };
             let queue = |_: &str, _: &str, force: bool| {
                 script.say(json!(["queue", force]));
                 ApprovalCiVerdict {
-                    refusal: read::<bool>(&queued, "refused").then(|| Refusal { status: 409, body: json!({ "error": "queue" }) }),
+                    refusal: read::<bool>(&queued, "refused").then(|| Refusal {
+                        status: 409,
+                        body: json!({ "error": "queue" }),
+                    }),
                     warning: read(&queued, "warning"),
                     queue_red_forced: read(&queued, "forced"),
                 }
             };
             let queue: QueueGate<'_> = if queued.is_null() { None } else { Some(&queue) };
-            let answer = match gate_then_load_before_land(&*script, &checks, queue, "p", "t", read(input, "force")) {
-                Ok((card, passed)) => json!({ "task": card.0, "force": passed.force, "warning": passed.warning }),
+            let answer = match gate_then_load_before_land(
+                &*script,
+                &checks,
+                queue,
+                "p",
+                "t",
+                read(input, "force"),
+            ) {
+                Ok((card, passed)) => {
+                    json!({ "task": card.0, "force": passed.force, "warning": passed.warning })
+                }
                 Err(r) => json!({ "response": r }),
             };
             let calls: Vec<Value> = script.calls.lock().unwrap().clone();
@@ -586,7 +863,9 @@ fn answer(input: &Value) -> Value {
             let mode = if read(input, "fresh") {
                 fresh_queue_mode(path.as_deref(), &*github, &queue)
             } else {
-                github_merge_queue_mode(path.as_deref(), &*github, |cwd, repo| queue.mode(cwd, repo))
+                github_merge_queue_mode(path.as_deref(), &*github, |cwd, repo| {
+                    queue.mode(cwd, repo)
+                })
             };
             json!(mode)
         }

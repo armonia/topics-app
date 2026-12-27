@@ -39,6 +39,10 @@ pub trait Runner: Send + Sync {
     fn git(&self, repo: &str, args: &[&str], timeout: Duration) -> Output {
         let mut argv = vec!["git", "-C", repo];
         argv.extend_from_slice(args);
-        self.run(&Command { argv: &argv, timeout, ..Command::default() })
+        self.run(&Command {
+            argv: &argv,
+            timeout,
+            ..Command::default()
+        })
     }
 }

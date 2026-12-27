@@ -49,13 +49,20 @@ struct Channel {
 
 impl Channel {
     fn new(out: impl Write + Send + 'static, sync: bool) -> Arc<Self> {
-        Arc::new(Self { out: Mutex::new(Box::new(out)), asking: Mutex::default(), sync })
+        Arc::new(Self {
+            out: Mutex::new(Box::new(out)),
+            asking: Mutex::default(),
+            sync,
+        })
     }
 
     fn send(&self, message: &Value) {
         let mut out = lock(&self.out);
         // The other side is gone: so is the reason to run.
-        if writeln!(out, "{message}").and_then(|()| out.flush()).is_err() {
+        if writeln!(out, "{message}")
+            .and_then(|()| out.flush())
+            .is_err()
+        {
             std::process::exit(0);
         }
     }
@@ -92,7 +99,12 @@ fn outcome(key: &str, id: u64, field: &str, answer: Answer<Value>) -> Value {
 
 fn decoded<T: DeserializeOwned>(value: Value, what: &str) -> Answer<T> {
     let shown = value.to_string();
-    serde_json::from_value(value).map_err(|e| thrown(format!("driver: {what}: {e} in {}", shown.chars().take(300).collect::<String>())))
+    serde_json::from_value(value).map_err(|e| {
+        thrown(format!(
+            "driver: {what}: {e} in {}",
+            shown.chars().take(300).collect::<String>()
+        ))
+    })
 }
 
 type Closures<'a> = &'a dyn Fn(&str, &Args) -> Answer<Value>;
@@ -102,23 +114,34 @@ fn ask_with(instance: u64, port: &str, args: Value, closures: Closures<'_>) -> A
     let asker = ASKER.with(|asker| asker.borrow().clone());
     let (line, op) = match &asker {
         Some(asker) => (Arc::clone(&asker.channel), Some(asker.op)),
-        None => (Arc::clone(MAIN.get().ok_or_else(|| thrown("driver: no channel"))?), None),
+        None => (
+            Arc::clone(MAIN.get().ok_or_else(|| thrown("driver: no channel"))?),
+            None,
+        ),
     };
     let call = NEXT.fetch_add(1, Ordering::Relaxed);
     let (tell, told) = channel();
     lock(&line.asking).insert(call, tell);
     line.send(&json!({ "call": call, "instance": instance, "op": op, "port": port, "args": args }));
     let answer = loop {
-        let Ok(mut message) = told.recv() else { break Err(thrown("driver: the other side is gone")) };
+        let Ok(mut message) = told.recv() else {
+            break Err(thrown("driver: the other side is gone"));
+        };
         if let Some(callback) = message.get_mut("callback").map(Value::take) {
             let id = callback["id"].as_u64().unwrap_or(0);
-            let done = closures(callback["name"].as_str().unwrap_or(""), &Args::of(&callback));
+            let done = closures(
+                callback["name"].as_str().unwrap_or(""),
+                &Args::of(&callback),
+            );
             line.send(&outcome("callbackDone", id, "value", done));
             continue;
         }
         break match message.get("threw").and_then(Value::as_str) {
             Some(why) => Err(thrown(why)),
-            None => Ok(message.get_mut("value").map(Value::take).unwrap_or(Value::Null)),
+            None => Ok(message
+                .get_mut("value")
+                .map(Value::take)
+                .unwrap_or(Value::Null)),
         };
     };
     lock(&line.asking).remove(&call);
@@ -137,7 +160,11 @@ struct WireGot {
 
 fn got<T: DeserializeOwned>(raw: Value, what: &str) -> Answer<Got<T>> {
     let read: WireGot = decoded(raw, what)?;
-    if read.ok { decoded(read.value, what).map(Ok) } else { Ok(Err(read.error)) }
+    if read.ok {
+        decoded(read.value, what).map(Ok)
+    } else {
+        Ok(Err(read.error))
+    }
 }
 
 fn wire_got<T: Serialize>(got: &Got<T>) -> Value {
@@ -157,7 +184,11 @@ struct WireOutput {
 }
 
 fn output(value: Value, what: &str) -> Answer<Output> {
-    decoded::<WireOutput>(value, what).map(|o| Output { code: o.code, stdout: o.stdout, stderr: o.stderr })
+    decoded::<WireOutput>(value, what).map(|o| Output {
+        code: o.code,
+        stdout: o.stdout,
+        stderr: o.stderr,
+    })
 }
 
 fn wire_output(o: &Output) -> Value {
@@ -170,7 +201,9 @@ struct Remote(u64);
 
 impl Remote {
     fn raw(&self, port: &str, args: Value) -> Answer<Value> {
-        ask_with(self.0, port, args, &|name, _| Err(thrown(format!("driver: {name} is no closure of this port"))))
+        ask_with(self.0, port, args, &|name, _| {
+            Err(thrown(format!("driver: {name} is no closure of this port")))
+        })
     }
 
     fn ask<T: DeserializeOwned>(&self, port: &str, args: Value) -> Answer<T> {
@@ -179,7 +212,8 @@ impl Remote {
 
     /// For the ports whose trait has no way to fail: the call around it answers `threw`.
     fn sure<T: DeserializeOwned>(&self, port: &str, args: Value) -> T {
-        self.ask(port, args).unwrap_or_else(|Thrown(why)| panic!("{why}"))
+        self.ask(port, args)
+            .unwrap_or_else(|Thrown(why)| panic!("{why}"))
     }
 
     fn output(&self, port: &str, args: Value) -> Answer<Output> {
@@ -190,12 +224,24 @@ impl Remote {
 fn extra_json(extra: GitExtra<'_>) -> Value {
     let mut out = Map::new();
     if !extra.env.is_empty() {
-        out.insert("env".into(), extra.env.iter().map(|(k, v)| ((*k).to_owned(), Value::from(*v))).collect::<Map<_, _>>().into());
+        out.insert(
+            "env".into(),
+            extra
+                .env
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), Value::from(*v)))
+                .collect::<Map<_, _>>()
+                .into(),
+        );
     }
     if let Some(text) = extra.stdin {
         out.insert("stdin".into(), text.into());
     }
-    if out.is_empty() { Value::Null } else { out.into() }
+    if out.is_empty() {
+        Value::Null
+    } else {
+        out.into()
+    }
 }
 
 impl LandGit for Remote {
@@ -242,7 +288,8 @@ impl Checkouts for Remote {
         self.ask("checkouts.scratch_id", json!([parts]))
     }
     fn discard(&self, repo: &str, path: &str) -> Answer<()> {
-        self.raw("checkouts.discard", json!([repo, path])).map(|_| ())
+        self.raw("checkouts.discard", json!([repo, path]))
+            .map(|_| ())
     }
     fn registration_lost(&self, path: &str) -> Answer<bool> {
         self.ask("checkouts.registration_lost", json!([path]))
@@ -262,14 +309,21 @@ impl CommitFacts for Remote {
     fn is_plain_branch(&self, name: &str) -> Answer<bool> {
         self.ask("commits.is_plain_branch", json!([name]))
     }
-    fn carried_branch(&self, delivery: Option<&str>, prior: Option<&str>) -> Answer<Option<String>> {
+    fn carried_branch(
+        &self,
+        delivery: Option<&str>,
+        prior: Option<&str>,
+    ) -> Answer<Option<String>> {
         self.ask("commits.carried_branch", json!([delivery, prior]))
     }
     fn commit_is_in(&self, repo: &str, sha: &str, reference: &str) -> Answer<Option<bool>> {
         self.ask("commits.commit_is_in", json!([repo, sha, reference]))
     }
     fn commit_status(&self, repo: &str, sha: &str, main: &str) -> Answer<CommitStatus> {
-        match self.ask::<String>("commits.commit_status", json!([repo, sha, main]))?.as_str() {
+        match self
+            .ask::<String>("commits.commit_status", json!([repo, sha, main]))?
+            .as_str()
+        {
             "merged" => Ok(CommitStatus::Merged),
             "unmerged" => Ok(CommitStatus::Unmerged),
             "reverted" => Ok(CommitStatus::Reverted),
@@ -282,13 +336,35 @@ impl CommitFacts for Remote {
         self.ask("commits.content_is_on_main", json!([repo, reference, main]))
     }
     fn content_was_on_main(&self, repo: &str, reference: &str, main: &str) -> Answer<bool> {
-        self.ask("commits.content_was_on_main", json!([repo, reference, main]))
+        self.ask(
+            "commits.content_was_on_main",
+            json!([repo, reference, main]),
+        )
     }
-    fn other_local_branches(&self, repo: &str, branch: &str, main: &str, own_refs: &[String], own_prefixes: &[String]) -> Answer<Option<Vec<String>>> {
-        self.ask("commits.other_local_branches", json!([repo, branch, main, own_refs, own_prefixes]))
+    fn other_local_branches(
+        &self,
+        repo: &str,
+        branch: &str,
+        main: &str,
+        own_refs: &[String],
+        own_prefixes: &[String],
+    ) -> Answer<Option<Vec<String>>> {
+        self.ask(
+            "commits.other_local_branches",
+            json!([repo, branch, main, own_refs, own_prefixes]),
+        )
     }
-    fn count_own_commits(&self, repo: &str, branch: &str, main: &str, others: &[String]) -> Answer<Option<i64>> {
-        self.ask("commits.count_own_commits", json!([repo, branch, main, others]))
+    fn count_own_commits(
+        &self,
+        repo: &str,
+        branch: &str,
+        main: &str,
+        others: &[String],
+    ) -> Answer<Option<i64>> {
+        self.ask(
+            "commits.count_own_commits",
+            json!([repo, branch, main, others]),
+        )
     }
     fn landed_merge_exists(&self, repo: &str, task_id: &str, main: &str) -> Answer<bool> {
         self.ask("commits.landed_merge_exists", json!([repo, task_id, main]))
@@ -308,11 +384,26 @@ impl SpecIds for Remote {
     fn plan_duplicate_ids(&self, merged: &str, main: Option<&str>) -> Answer<Vec<DuplicatePlan>> {
         self.ask("spec_ids.plan_duplicate_ids", json!([merged, main]))
     }
-    fn apply_renumber(&self, text: &str, occurrence: &RequirementOccurrence, new_id: &str) -> Answer<String> {
+    fn apply_renumber(
+        &self,
+        text: &str,
+        occurrence: &RequirementOccurrence,
+        new_id: &str,
+    ) -> Answer<String> {
         self.ask("spec_ids.apply_renumber", json!([text, occurrence, new_id]))
     }
-    fn rewrite_references(&self, text: &str, old_id: &str, new_id: &str, owned: &[usize], collapsed: &[usize]) -> Answer<Option<String>> {
-        self.ask("spec_ids.rewrite_references", json!([text, old_id, new_id, owned, collapsed]))
+    fn rewrite_references(
+        &self,
+        text: &str,
+        old_id: &str,
+        new_id: &str,
+        owned: &[usize],
+        collapsed: &[usize],
+    ) -> Answer<Option<String>> {
+        self.ask(
+            "spec_ids.rewrite_references",
+            json!([text, old_id, new_id, owned, collapsed]),
+        )
     }
 }
 
@@ -366,50 +457,111 @@ impl QueueDoor for Remote {
         }
     }
     fn enqueue(&self, cwd: &str, id: &str, head: &str) -> Answer<Got<String>> {
-        got(self.raw("pulls.enqueue", json!([cwd, id, head]))?, "pulls.enqueue")
+        got(
+            self.raw("pulls.enqueue", json!([cwd, id, head]))?,
+            "pulls.enqueue",
+        )
     }
-    fn merge_queue_hold(&self, repo: &str, branch: &str, tip: Option<&str>, rearm: &Rearm<'_>) -> Answer<Option<QueueHold>> {
+    fn merge_queue_hold(
+        &self,
+        repo: &str,
+        branch: &str,
+        tip: Option<&str>,
+        rearm: &Rearm<'_>,
+    ) -> Answer<Option<QueueHold>> {
         let stamps = json!({ "approvedAt": rearm.approved_at, "forcedAt": rearm.forced_at });
-        let held = ask_with(self.0, "pulls.merge_queue_hold", json!([repo, branch, tip, stamps]), &|_, args| {
-            Ok(match (rearm.enqueue)(args.get(0)?, &args.get::<String>(1)?)? {
-                Ok(value) => json!({ "ok": true, "value": value }),
-                Err(refused) => json!({ "ok": false, "error": refused.error, "later": refused.later }),
-            })
-        })?;
+        let held = ask_with(
+            self.0,
+            "pulls.merge_queue_hold",
+            json!([repo, branch, tip, stamps]),
+            &|_, args| {
+                Ok(
+                    match (rearm.enqueue)(args.get(0)?, &args.get::<String>(1)?)? {
+                        Ok(value) => json!({ "ok": true, "value": value }),
+                        Err(refused) => {
+                            json!({ "ok": false, "error": refused.error, "later": refused.later })
+                        }
+                    },
+                )
+            },
+        )?;
         decoded(held, "pulls.merge_queue_hold")
     }
     fn merged_of(&self, cwd: &str, branch: &str) -> Answer<Got<Vec<QueuedPullRequest>>> {
-        got(self.raw("pulls.merged_of", json!([cwd, branch]))?, "pulls.merged_of")
+        got(
+            self.raw("pulls.merged_of", json!([cwd, branch]))?,
+            "pulls.merged_of",
+        )
     }
 }
 
 impl LandingSteps for Remote {
     fn undo_merge(&self, merge: LandMerge<'_>) -> Answer<Option<String>> {
-        let LandMerge { cwd, branch, default_branch, before, live } = merge;
+        let LandMerge {
+            cwd,
+            branch,
+            default_branch,
+            before,
+            live,
+        } = merge;
         self.ask("steps.undo_merge", json!([{ "cwd": cwd, "branch": branch, "defaultBranch": default_branch, "before": before, "live": live }]))
     }
-    fn attribution(&self, repo: &str, branch: &str, base: &str, exclude: &[String]) -> Answer<AttributionReading> {
+    fn attribution(
+        &self,
+        repo: &str,
+        branch: &str,
+        base: &str,
+        exclude: &[String],
+    ) -> Answer<AttributionReading> {
         self.ask("steps.attribution", json!([repo, branch, base, exclude]))
     }
     fn last_look(&self, look: LastLook<'_>) -> Answer<Option<LastLookStop>> {
         let asked = json!([{ "cwd": look.cwd, "branch": look.branch, "pinned": look.pinned, "beforeMerge": look.before_merge.is_some() }]);
-        let stop = ask_with(self.0, "steps.last_look", asked, &|_, args| match look.before_merge {
-            Some(before_merge) => before_merge(args.get::<Option<String>>(0)?.as_deref()).map(Value::from),
-            None => Ok(Value::Null),
-        })?;
+        let stop = ask_with(
+            self.0,
+            "steps.last_look",
+            asked,
+            &|_, args| match look.before_merge {
+                Some(before_merge) => {
+                    before_merge(args.get::<Option<String>>(0)?.as_deref()).map(Value::from)
+                }
+                None => Ok(Value::Null),
+            },
+        )?;
         decoded(stop, "steps.last_look")
     }
-    fn content_proof(&self, repo: &str, sha: &str, main: &str, task_id: &str) -> Answer<Option<OnMainProof>> {
+    fn content_proof(
+        &self,
+        repo: &str,
+        sha: &str,
+        main: &str,
+        task_id: &str,
+    ) -> Answer<Option<OnMainProof>> {
         self.ask("steps.content_proof", json!([repo, sha, main, task_id]))
     }
-    fn merged_pull_request_carries(&self, got: &Got<Vec<QueuedPullRequest>>, sha: &str, is_ancestor: IsAncestor<'_>) -> Answer<bool> {
-        let carries = ask_with(self.0, "steps.merged_pull_request_carries", json!([wire_got(got), sha]), &|_, args| {
-            is_ancestor(&args.get::<String>(0)?, &args.get::<String>(1)?).map(Value::from)
-        })?;
+    fn merged_pull_request_carries(
+        &self,
+        got: &Got<Vec<QueuedPullRequest>>,
+        sha: &str,
+        is_ancestor: IsAncestor<'_>,
+    ) -> Answer<bool> {
+        let carries = ask_with(
+            self.0,
+            "steps.merged_pull_request_carries",
+            json!([wire_got(got), sha]),
+            &|_, args| {
+                is_ancestor(&args.get::<String>(0)?, &args.get::<String>(1)?).map(Value::from)
+            },
+        )?;
         decoded(carries, "steps.merged_pull_request_carries")
     }
     fn land_via_pull_request(&self, request: LandViaPrRequest<'_>) -> Answer<LandViaPr> {
-        let LandViaPrRequest { cwd, branch, merge_message, expected_head } = request;
+        let LandViaPrRequest {
+            cwd,
+            branch,
+            merge_message,
+            expected_head,
+        } = request;
         self.ask("steps.land_via_pull_request", json!([{ "cwd": cwd, "branch": branch, "mergeMessage": merge_message, "expectedHead": expected_head }]))
     }
     fn requeue_note(&self, pr: u64, requeued: &Requeued) -> Answer<String> {
@@ -473,21 +625,33 @@ impl AutoLandDeps for Remote {
         // It outlives this call: the other side runs it later, by number.
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
         lock(state()).rechecks.insert(number, recheck);
-        self.raw("deps.land", json!([project_id, task_id, number])).map(|_| ())
+        self.raw("deps.land", json!([project_id, task_id, number]))
+            .map(|_| ())
     }
     fn note(&self, task_id: &str, text: &str) -> Answer<()> {
         self.raw("deps.note", json!([task_id, text])).map(|_| ())
     }
-    fn note_stale_checks(&self, task_id: &str, checks_commit: Option<&str>, delivery_commit: &str) -> Answer<()> {
-        self.raw("deps.note_stale_checks", json!([task_id, checks_commit, delivery_commit])).map(|_| ())
+    fn note_stale_checks(
+        &self,
+        task_id: &str,
+        checks_commit: Option<&str>,
+        delivery_commit: &str,
+    ) -> Answer<()> {
+        self.raw(
+            "deps.note_stale_checks",
+            json!([task_id, checks_commit, delivery_commit]),
+        )
+        .map(|_| ())
     }
     /// `undefined` cannot travel: the other side says `"unknown"`.
     fn head(&self, task_id: &str) -> Answer<BranchHead> {
-        Ok(match self.ask::<Option<String>>("deps.head", json!([task_id]))? {
-            None => BranchHead::Unreadable,
-            Some(said) if said == "unknown" => BranchHead::Unknown,
-            Some(sha) => BranchHead::At(sha),
-        })
+        Ok(
+            match self.ask::<Option<String>>("deps.head", json!([task_id]))? {
+                None => BranchHead::Unreadable,
+                Some(said) if said == "unknown" => BranchHead::Unknown,
+                Some(sha) => BranchHead::At(sha),
+            },
+        )
     }
     fn head_moved(&self, task_id: &str) {
         self.sure::<Value>("deps.head_moved", json!([task_id]));
@@ -498,7 +662,12 @@ impl AutoLandDeps for Remote {
     fn files(&self, task_id: &str, commit: &str) -> Answer<Option<Vec<String>>> {
         self.ask("deps.files", json!([task_id, commit]))
     }
-    fn referenced(&self, task_id: &str, commit: &str, files: &[String]) -> Answer<Option<Vec<String>>> {
+    fn referenced(
+        &self,
+        task_id: &str,
+        commit: &str,
+        files: &[String],
+    ) -> Answer<Option<Vec<String>>> {
         self.ask("deps.referenced", json!([task_id, commit, files]))
     }
     fn live_turns(&self, inside_land: bool) -> Answer<Option<u64>> {
@@ -542,7 +711,10 @@ impl Args {
     }
 
     fn get<T: DeserializeOwned>(&self, at: usize) -> Answer<T> {
-        decoded(self.0.get(at).cloned().unwrap_or(Value::Null), &format!("argument {at}"))
+        decoded(
+            self.0.get(at).cloned().unwrap_or(Value::Null),
+            &format!("argument {at}"),
+        )
     }
 
     fn text(&self, at: usize) -> Answer<String> {
@@ -572,7 +744,12 @@ fn realign_outcome(outcome: RealignOutcome) -> Value {
                 put("commit", commit.into());
             }
         }
-        RealignOutcome::Blocked { reason, files, unmeasured, kept } => {
+        RealignOutcome::Blocked {
+            reason,
+            files,
+            unmeasured,
+            kept,
+        } => {
             put("ok", false.into());
             put("reason", reason.into());
             if let Some(files) = files {
@@ -612,7 +789,8 @@ fn delivery(instance: u64, args: &Args) -> Answer<Option<DeliverySnapshot>> {
         return Ok(None);
     }
     let asks = given["beforeMerge"].as_bool().unwrap_or(false);
-    let before_merge: BeforeMerge = Arc::new(move |sha| Remote(instance).ask("delivery.before_merge", json!([sha])));
+    let before_merge: BeforeMerge =
+        Arc::new(move |sha| Remote(instance).ask("delivery.before_merge", json!([sha])));
     Ok(Some(DeliverySnapshot {
         branch: text_field(&given, "branch").flatten(),
         commit: text_field(&given, "commit").flatten(),
@@ -623,21 +801,36 @@ fn delivery(instance: u64, args: &Args) -> Answer<Option<DeliverySnapshot>> {
 
 fn merge_op(op: &str, instance: u64, args: &Args) -> Answer<Value> {
     if op == "new" {
-        lock(state()).merges.insert(instance, Arc::new(new_merge(instance)));
+        lock(state())
+            .merges
+            .insert(instance, Arc::new(new_merge(instance)));
         return Ok(Value::Null);
     }
-    let merge = lock(state()).merges.get(&instance).cloned().ok_or_else(|| thrown("driver: no such merge"))?;
+    let merge = lock(state())
+        .merges
+        .get(&instance)
+        .cloned()
+        .ok_or_else(|| thrown("driver: no such merge"))?;
     let first = args.text(0)?;
     match op {
-        "try_merge" => wire(merge.try_merge(&first, &args.text(1)?, delivery(instance, args)?.as_ref())?),
+        "try_merge" => {
+            wire(merge.try_merge(&first, &args.text(1)?, delivery(instance, args)?.as_ref())?)
+        }
         "realign" => merge.realign(&first).map(realign_outcome),
         "build_client" => {
-            let BuildOutcome { code, stdout, stderr, artifact } = merge.build_client(&first)?;
+            let BuildOutcome {
+                code,
+                stdout,
+                stderr,
+                artifact,
+            } = merge.build_client(&first)?;
             Ok(json!({ "code": code, "stdout": stdout, "stderr": stderr, "artifact": artifact }))
         }
         "resolve_repo_path" => wire(merge.resolve_repo_path(&first)?),
         "land_repo_path" => wire(merge.land_repo_path(&first)?),
-        "landed_pull_request_proof" => wire(merge.landed_pull_request_proof(&first, &args.text(1)?)?),
+        "landed_pull_request_proof" => {
+            wire(merge.landed_pull_request_proof(&first, &args.text(1)?)?)
+        }
         _ => Err(thrown(format!("driver: unknown call merge.{op}"))),
     }
 }
@@ -664,14 +857,25 @@ fn lander_op(op: &str, instance: u64, args: &Args) -> Answer<Value> {
             options.max_wait = Duration::from_millis(ms);
         }
         let remote = Arc::new(Remote(instance));
-        lock(state()).landers.insert(instance, AutoLander::new(remote.clone(), remote.clone(), remote, options));
+        lock(state()).landers.insert(
+            instance,
+            AutoLander::new(remote.clone(), remote.clone(), remote, options),
+        );
         return Ok(Value::Null);
     }
     if op == "recheck" {
-        let recheck = lock(state()).rechecks.get(&args.get::<u64>(0)?).cloned().ok_or_else(|| thrown("driver: no such recheck"))?;
+        let recheck = lock(state())
+            .rechecks
+            .get(&args.get::<u64>(0)?)
+            .cloned()
+            .ok_or_else(|| thrown("driver: no such recheck"))?;
         return wire(recheck(args.get::<Option<String>>(1)?.as_deref())?);
     }
-    let lander = lock(state()).landers.get(&instance).cloned().ok_or_else(|| thrown("driver: no such lander"))?;
+    let lander = lock(state())
+        .landers
+        .get(&instance)
+        .cloned()
+        .ok_or_else(|| thrown("driver: no such lander"))?;
     match op {
         "try_land" => wire(lander.try_land(&args.text(0)?, &args.text(1)?, args.get(2)?)?),
         "forget_except" => {
@@ -682,7 +886,9 @@ fn lander_op(op: &str, instance: u64, args: &Args) -> Answer<Value> {
             lander.forget(&args.text(0)?);
             Ok(Value::Null)
         }
-        "stale_base_round" => wire(lander.stale_base_round(&args.text(0)?, args.get(1)?, args.get(2)?)),
+        "stale_base_round" => {
+            wire(lander.stale_base_round(&args.text(0)?, args.get(1)?, args.get(2)?))
+        }
         "is_waiting" => Ok(lander.is_waiting(&args.text(0)?).into()),
         _ => Err(thrown(format!("driver: unknown call lander.{op}"))),
     }
@@ -691,11 +897,16 @@ fn lander_op(op: &str, instance: u64, args: &Args) -> Answer<Value> {
 /// The defaults of the merge that are Rust too, on real programs.
 fn project_op(op: &str, args: &Args) -> Answer<Value> {
     let remote = Remote(0);
-    let scripts = ProjectScripts { runner: Arc::new(LocalRunner), tools: Arc::new(remote) };
+    let scripts = ProjectScripts {
+        runner: Arc::new(LocalRunner),
+        tools: Arc::new(remote),
+    };
     let cwd = args.text(0)?;
     match op {
         "build_client" => scripts.build_client(&cwd).map(|o| wire_output(&o)),
-        "regenerate_baseline" => scripts.regenerate_baseline(&cwd, &args.text(1)?).map(|o| wire_output(&o)),
+        "regenerate_baseline" => scripts
+            .regenerate_baseline(&cwd, &args.text(1)?)
+            .map(|o| wire_output(&o)),
         "regenerate_manifest" => scripts.regenerate_manifest(&cwd).map(|o| wire_output(&o)),
         "static_gates" => wire(scripts.static_gates(&cwd)?),
         "verify_bundle" => wire(scripts.verify_bundle(&cwd)?),
@@ -706,9 +917,25 @@ fn project_op(op: &str, args: &Args) -> Answer<Value> {
         "git" => {
             let line: Vec<String> = args.get(1)?;
             let extra: Value = args.get(2)?;
-            let env: Vec<(&str, &str)> = extra["env"].as_object().into_iter().flatten().filter_map(|(k, v)| Some((k.as_str(), v.as_str()?))).collect();
-            let git = RunnerGit(Arc::new(SigningRunner { runner: Arc::new(LocalRunner), identity: Arc::new(remote) }));
-            git.git_with(&cwd, &refs(&line), GitExtra { env: &env, stdin: extra["stdin"].as_str() }).map(|o| wire_output(&o))
+            let env: Vec<(&str, &str)> = extra["env"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter_map(|(k, v)| Some((k.as_str(), v.as_str()?)))
+                .collect();
+            let git = RunnerGit(Arc::new(SigningRunner {
+                runner: Arc::new(LocalRunner),
+                identity: Arc::new(remote),
+            }));
+            git.git_with(
+                &cwd,
+                &refs(&line),
+                GitExtra {
+                    env: &env,
+                    stdin: extra["stdin"].as_str(),
+                },
+            )
+            .map(|o| wire_output(&o))
         }
         _ => Err(thrown(format!("driver: unknown call project.{op}"))),
     }
@@ -737,41 +964,76 @@ fn free_op(op: &str, args: &Args) -> Answer<Value> {
         }
         "choose_merge_target" => {
             let declared: Option<DeclaredDelivery> = args.get(1)?;
-            wire(choose_merge_target(args.get(0)?, declared.as_ref(), &|repo| remote.default_branch_of(repo))?)
+            wire(choose_merge_target(
+                args.get(0)?,
+                declared.as_ref(),
+                &|repo| remote.default_branch_of(repo),
+            )?)
         }
-        "declared_delivery_for" => wire(declared_delivery_for(&remote, &args.get::<DeclaredTask>(0)?, args.get(1)?)?),
+        "declared_delivery_for" => wire(declared_delivery_for(
+            &remote,
+            &args.get::<DeclaredTask>(0)?,
+            args.get(1)?,
+        )?),
         "normalize_patch" => wire(normalize_patch(&args.text(0)?)),
         "worktree_dirt_probe" => wire(worktree_dirt_probe(&remote, &remote, &args.text(0)?)?),
         "worktree_real_dirt" => wire(worktree_real_dirt(&remote, &remote, &args.text(0)?)?),
-        "amend_with_staged_rewrite" => wire(amend_with_staged_rewrite(&remote, &remote, &args.text(0)?)?),
+        "amend_with_staged_rewrite" => {
+            wire(amend_with_staged_rewrite(&remote, &remote, &args.text(0)?)?)
+        }
         "run_static_gates" => {
-            let run = |cwd: &str, line: &[&str]| remote.output("gates.run_script", json!([cwd, line]));
+            let run =
+                |cwd: &str, line: &[&str]| remote.output("gates.run_script", json!([cwd, line]));
             let install = |cwd: &str| remote.ask::<InstallOutcome>("gates.install", json!([cwd]));
             wire(run_static_gates(&args.text(0)?, &run, &install)?)
         }
         "auto_land_verdict" => {
             let thread: Vec<ThreadComment> = args.get(2)?;
-            Ok(match auto_land_verdict(&remote, &args.get(0)?, &args.get(1)?, &thread, args.get(3)?) {
-                Ok(()) => json!({ "ok": true }),
-                Err(reason) => json!({ "ok": false, "reason": reason }),
-            })
+            Ok(
+                match auto_land_verdict(
+                    &remote,
+                    &args.get(0)?,
+                    &args.get(1)?,
+                    &thread,
+                    args.get(3)?,
+                ) {
+                    Ok(()) => json!({ "ok": true }),
+                    Err(reason) => json!({ "ok": false, "reason": reason }),
+                },
+            )
         }
         "person_spoke_since_review" => {
             let thread: Vec<ThreadComment> = args.get(1)?;
-            Ok(person_spoke_since_review(&remote, args.get::<Option<String>>(0)?.as_deref(), &thread).into())
+            Ok(person_spoke_since_review(
+                &remote,
+                args.get::<Option<String>>(0)?.as_deref(),
+                &thread,
+            )
+            .into())
         }
-        "person_place" => wire(person_place(&args.text(0)?, &args.get::<Vec<PersonPath>>(1)?)),
-        "may_land_alone_by_place" => Ok(may_land_alone_by_place(&args.text(0)?, &args.get::<Vec<PersonPath>>(1)?).into()),
+        "person_place" => wire(person_place(
+            &args.text(0)?,
+            &args.get::<Vec<PersonPath>>(1)?,
+        )),
+        "may_land_alone_by_place" => {
+            Ok(may_land_alone_by_place(&args.text(0)?, &args.get::<Vec<PersonPath>>(1)?).into())
+        }
         "classify_delivery" => {
             let judged: HashSet<String> = args.get(1)?;
-            wire(classify_delivery(&args.get::<Vec<String>>(0)?, &judged, &args.get::<Vec<PersonPath>>(2)?))
+            wire(classify_delivery(
+                &args.get::<Vec<String>>(0)?,
+                &judged,
+                &args.get::<Vec<PersonPath>>(2)?,
+            ))
         }
         "scheduled_review_cmd" => Ok(scheduled_review_cmd(&args.text(0)?).into()),
         "same_commit" => {
             let (a, b): (Option<String>, Option<String>) = (args.get(0)?, args.get(1)?);
             Ok(same_commit(a.as_deref(), b.as_deref()).into())
         }
-        "touches_server" => Ok(touches_server(args.get::<Option<Vec<String>>>(0)?.as_deref()).into()),
+        "touches_server" => {
+            Ok(touches_server(args.get::<Option<Vec<String>>>(0)?.as_deref()).into())
+        }
         _ => Err(thrown(format!("driver: unknown call {op}"))),
     }
 }
@@ -787,14 +1049,25 @@ fn run(op: &str, instance: u64, args: &Args) -> Answer<Value> {
 
 /// Runs one call in its own thread and answers it on its channel.
 fn begin(from: &Arc<Channel>, message: Value) {
-    let Some(id) = message["id"].as_u64() else { return };
+    let Some(id) = message["id"].as_u64() else {
+        return;
+    };
     let (over, done) = channel::<()>();
     let answering = Arc::clone(from);
     let what = message["op"].as_str().unwrap_or("").to_owned();
     let op = what.clone();
-    let arrival = arrived(&what, message["instance"].as_u64().unwrap_or(0), &Args::of(&message));
+    let arrival = arrived(
+        &what,
+        message["instance"].as_u64().unwrap_or(0),
+        &Args::of(&message),
+    );
     std::thread::spawn(move || {
-        ASKER.with(|asker| *asker.borrow_mut() = Some(Asker { channel: Arc::clone(&answering), op: id }));
+        ASKER.with(|asker| {
+            *asker.borrow_mut() = Some(Asker {
+                channel: Arc::clone(&answering),
+                op: id,
+            })
+        });
         let instance = message["instance"].as_u64().unwrap_or(0);
         let work = || match arrival {
             Some((lander, arrival)) => {
@@ -804,7 +1077,10 @@ fn begin(from: &Arc<Channel>, message: Value) {
             None => run(&op, instance, &Args::of(&message)),
         };
         let answer = catch_unwind(AssertUnwindSafe(work)).unwrap_or_else(|panic| {
-            let why = panic.downcast_ref::<String>().cloned().or_else(|| panic.downcast_ref::<&str>().map(|s| (*s).to_owned()));
+            let why = panic
+                .downcast_ref::<String>()
+                .cloned()
+                .or_else(|| panic.downcast_ref::<&str>().map(|s| (*s).to_owned()));
             Err(thrown(why.unwrap_or_else(|| "driver: panic".into())))
         });
         answering.send(&outcome("id", id, "result", answer));
@@ -827,11 +1103,17 @@ fn serve(channel: &Arc<Channel>, from: impl BufRead) {
         let message: Value = match serde_json::from_str(&line) {
             Ok(message) => message,
             Err(error) => {
-                eprintln!("driver: unreadable line ({error}): {}", line.chars().take(300).collect::<String>());
+                eprintln!(
+                    "driver: unreadable line ({error}): {}",
+                    line.chars().take(300).collect::<String>()
+                );
                 std::process::exit(4);
             }
         };
-        match message["reply"].as_u64().or_else(|| message["callback"]["call"].as_u64()) {
+        match message["reply"]
+            .as_u64()
+            .or_else(|| message["callback"]["call"].as_u64())
+        {
             Some(call) => {
                 if let Some(asker) = lock(&channel.asking).get(&call) {
                     let _ = asker.send(message);
@@ -843,9 +1125,17 @@ fn serve(channel: &Arc<Channel>, from: impl BufRead) {
 }
 
 fn open_pipes() -> std::io::Result<Option<(File, File)>> {
-    let (Some(asks), Some(answers)) = (std::env::var_os("TOPICS_PARITY_SYNC_IN"), std::env::var_os("TOPICS_PARITY_SYNC_OUT")) else { return Ok(None) };
+    let (Some(asks), Some(answers)) = (
+        std::env::var_os("TOPICS_PARITY_SYNC_IN"),
+        std::env::var_os("TOPICS_PARITY_SYNC_OUT"),
+    ) else {
+        return Ok(None);
+    };
     // In this order: the other side opens the first one without waiting, then waits on the second.
-    Ok(Some((File::open(asks)?, OpenOptions::new().write(true).open(answers)?)))
+    Ok(Some((
+        File::open(asks)?,
+        OpenOptions::new().write(true).open(answers)?,
+    )))
 }
 
 fn main() -> std::io::Result<()> {

@@ -37,7 +37,11 @@ impl PathEvent {
 /// Best effort: the measure never breaks the land it watches.
 pub fn record_path_event(board: &dyn TaskBoard, task: &str, event: PathEvent) {
     let at = js::iso_time(js::now_ms());
-    if let Err(error) = board.write(&[BoardWrite::PathMark { task_id: task, event: event.name(), at: &at }]) {
+    if let Err(error) = board.write(&[BoardWrite::PathMark {
+        task_id: task,
+        event: event.name(),
+        at: &at,
+    }]) {
         eprintln!("[landing-path] mark not written: {error}");
     }
 }
@@ -55,7 +59,11 @@ pub fn last_forced_approval_at(db: &Connection, task: &str) -> Option<String> {
 
 fn last_mark_at(db: &Connection, task: &str, event: PathEvent) -> Option<String> {
     let sql = "SELECT MAX(timestamp) AS at FROM activity_log WHERE category = ? AND title = ? AND entity_type = 'task' AND entity_id = ?";
-    db.query_row(sql, params![PATH_CATEGORY, event.name(), task], |r| r.get(0)).ok().flatten()
+    db.query_row(sql, params![PATH_CATEGORY, event.name(), task], |r| {
+        r.get(0)
+    })
+    .ok()
+    .flatten()
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -84,11 +92,16 @@ pub fn rank(values: &[i64], q: f64) -> Option<i64> {
     let mut sorted = values.to_vec();
     sorted.sort_unstable();
     let last = sorted.len().checked_sub(1)?;
-    sorted.get(last.min((q * sorted.len() as f64).floor() as usize)).copied()
+    sorted
+        .get(last.min((q * sorted.len() as f64).floor() as usize))
+        .copied()
 }
 
 fn first_line(text: &str) -> String {
-    utf16_prefix(js_trim(&one_line(text.split('\n').next().unwrap_or(""))), 200)
+    utf16_prefix(
+        js_trim(&one_line(text.split('\n').next().unwrap_or(""))),
+        200,
+    )
 }
 
 /// `Math.round(ms / 60000)`.
@@ -103,7 +116,12 @@ struct Mark {
 }
 
 /// The same rows and the same `now` give the same report.
-pub fn landing_path_report(db: &Connection, now: i64, days: i64, top: usize) -> rusqlite::Result<PathReport> {
+pub fn landing_path_report(
+    db: &Connection,
+    now: i64,
+    days: i64,
+    top: usize,
+) -> rusqlite::Result<PathReport> {
     let since = js::iso_time(now - days * 24 * 60 * MIN);
     let marks = db
         .prepare("SELECT entity_id, title, timestamp FROM activity_log WHERE category = ? AND timestamp >= ? ORDER BY timestamp")?
@@ -122,12 +140,29 @@ pub fn landing_path_report(db: &Connection, now: i64, days: i64, top: usize) -> 
     let mut thread = db.prepare("SELECT content, created_at FROM task_comments WHERE task_id = ? AND created_at >= ? AND created_at <= ? ORDER BY created_at")?;
     let mut cards = Vec::new();
     for marks in by_card {
-        let Some(landed) = marks.iter().rev().find(|m| m.title == "landed" && m.at >= since) else { continue };
+        let Some(landed) = marks
+            .iter()
+            .rev()
+            .find(|m| m.title == "landed" && m.at >= since)
+        else {
+            continue;
+        };
         // The green that opened the path that ended here.
-        let Some(green) = marks.iter().rev().find(|m| m.title == "ci_green" && m.at <= landed.at) else { continue };
-        let (Some(green_at), Some(landed_at)) = (parse_date(&green.at), parse_date(&landed.at)) else { continue };
+        let Some(green) = marks
+            .iter()
+            .rev()
+            .find(|m| m.title == "ci_green" && m.at <= landed.at)
+        else {
+            continue;
+        };
+        let (Some(green_at), Some(landed_at)) = (parse_date(&green.at), parse_date(&landed.at))
+        else {
+            continue;
+        };
         let mut steps = vec![(green_at, "CI verde".to_string())]; // allow-italian: read by a person in the report
-        for row in thread.query_map(params![landed.card, green.at, landed.at], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
+        for row in thread.query_map(params![landed.card, green.at, landed.at], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })? {
             let (content, at) = row?;
             if let Some(at) = parse_date(&at) {
                 steps.push((at, first_line(&content)));
@@ -144,13 +179,26 @@ pub fn landing_path_report(db: &Connection, now: i64, days: i64, top: usize) -> 
                 }
             }
         }
-        cards.push(PathCard { task_id: landed.card.clone(), green_at, landed_at, minutes: minutes(landed_at - green_at), longest_wait_minutes: minutes(wait), cause });
+        cards.push(PathCard {
+            task_id: landed.card.clone(),
+            green_at,
+            landed_at,
+            minutes: minutes(landed_at - green_at),
+            longest_wait_minutes: minutes(wait),
+            cause,
+        });
     }
     let spent: Vec<i64> = cards.iter().map(|c| c.minutes).collect();
     let count = cards.len();
     cards.sort_by(|a, b| b.minutes.cmp(&a.minutes));
     cards.truncate(top);
-    Ok(PathReport { days, cards: count, median_minutes: rank(&spent, 0.5), p90_minutes: rank(&spent, 0.9), longest: cards })
+    Ok(PathReport {
+        days,
+        cards: count,
+        median_minutes: rank(&spent, 0.5),
+        p90_minutes: rank(&spent, 0.9),
+        longest: cards,
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -164,7 +212,12 @@ pub struct StalledCard {
 
 /// Cards in the CI phase with a land asked, silent for `limit_minutes`. `queued`:
 /// does the server's own queue still hold the card (project, card).
-pub fn find_stalled_cards(db: &Connection, now: i64, queued: &dyn Fn(&str, &str) -> bool, limit_minutes: i64) -> rusqlite::Result<Vec<StalledCard>> {
+pub fn find_stalled_cards(
+    db: &Connection,
+    now: i64,
+    queued: &dyn Fn(&str, &str) -> bool,
+    limit_minutes: i64,
+) -> rusqlite::Result<Vec<StalledCard>> {
     type Waiting = (String, String, Option<String>, Option<String>);
     let waiting = db
         .prepare("SELECT id, project_id, land_intent_at, human_ask FROM tasks WHERE archived = 0 AND stage = 'ci' AND land_intent IS NOT NULL")?
@@ -176,7 +229,9 @@ pub fn find_stalled_cards(db: &Connection, now: i64, queued: &dyn Fn(&str, &str)
         if human_ask.is_some_and(|ask| !ask.is_empty()) {
             continue; // already raised
         }
-        let last: Option<(String, String)> = last_word.query_row([&task_id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+        let last: Option<(String, String)> = last_word
+            .query_row([&task_id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?;
         let at = |text: Option<&str>| text.and_then(parse_date).unwrap_or(0);
         let last_at = at(asked_at.as_deref()).max(at(last.as_ref().map(|l| l.1.as_str())));
         if last_at == 0 {
@@ -186,9 +241,18 @@ pub fn find_stalled_cards(db: &Connection, now: i64, queued: &dyn Fn(&str, &str)
         if silent_minutes < limit_minutes {
             continue;
         }
-        let place = if queued(&project_id, &task_id) { "è in coda e non avanza" } else { "non è più in coda sul server (coda persa o card tolta)" }; // allow-italian: read by a person on the card
+        let place = if queued(&project_id, &task_id) {
+            "è in coda e non avanza"
+        } else {
+            "non è più in coda sul server (coda persa o card tolta)"
+        }; // allow-italian: read by a person on the card
         let word = last.map_or("nessuna".to_string(), |l| format!("«{}»", first_line(&l.0))); // allow-italian: read by a person on the card
-        out.push(StalledCard { task_id, project_id, silent_minutes, cause: format!("{place}; ultima parola sulla card: {word}") }); // allow-italian: read by a person on the card
+        out.push(StalledCard {
+            task_id,
+            project_id,
+            silent_minutes,
+            cause: format!("{place}; ultima parola sulla card: {word}"),
+        }); // allow-italian: read by a person on the card
     }
     Ok(out)
 }

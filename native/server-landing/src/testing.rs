@@ -3,7 +3,9 @@
 use std::io::Write;
 use std::process::Stdio;
 
-use crate::ports::{Command, ConflictPulls, GithubPulls, Got, OpenPull, Output, PullStatus, Pushed, Runner};
+use crate::ports::{
+    Command, ConflictPulls, GithubPulls, Got, OpenPull, Output, PullStatus, Pushed, Runner,
+};
 
 /// Starts real programs, with no queue and no timeout: for temporary
 /// repositories and a fake `gh` first on `PATH`, never for the real GitHub.
@@ -11,11 +13,25 @@ pub struct LocalRunner;
 
 impl Runner for LocalRunner {
     fn run(&self, command: &Command<'_>) -> Output {
-        let failed = |why: String| Output { code: 1, stdout: String::new(), stderr: why };
-        let Some((program, args)) = command.argv.split_first() else { return failed("empty command".into()) };
+        let failed = |why: String| Output {
+            code: 1,
+            stdout: String::new(),
+            stderr: why,
+        };
+        let Some((program, args)) = command.argv.split_first() else {
+            return failed("empty command".into());
+        };
         let mut process = std::process::Command::new(program);
-        process.args(args).envs(command.env.iter().copied()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        process.stdin(if command.stdin.is_some() { Stdio::piped() } else { Stdio::null() });
+        process
+            .args(args)
+            .envs(command.env.iter().copied())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        process.stdin(if command.stdin.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        });
         if let Some(cwd) = command.cwd {
             process.current_dir(cwd);
         }
@@ -61,13 +77,27 @@ impl GithubPulls for NoPulls {
     fn open_pull_request(&self, _cwd: &str, _repo: &str, _branch: &str) -> Got<Option<OpenPull>> {
         silent()
     }
-    fn draft_pull_request(&self, _cwd: &str, _repo: &str, _branch: &str, _title: &str, _body: &str) -> Got<u64> {
+    fn draft_pull_request(
+        &self,
+        _cwd: &str,
+        _repo: &str,
+        _branch: &str,
+        _title: &str,
+        _body: &str,
+    ) -> Got<u64> {
         silent()
     }
     fn mark_ready(&self, _cwd: &str, _repo: &str, _pr: u64) -> Got<()> {
         silent()
     }
-    fn enable_auto_merge(&self, _cwd: &str, _repo: &str, _pr: u64, _subject: &str, _queue: bool) -> Got<()> {
+    fn enable_auto_merge(
+        &self,
+        _cwd: &str,
+        _repo: &str,
+        _pr: u64,
+        _subject: &str,
+        _queue: bool,
+    ) -> Got<()> {
         silent()
     }
     fn disable_auto_merge(&self, _cwd: &str, _repo: &str, _pr: u64) -> Got<()> {

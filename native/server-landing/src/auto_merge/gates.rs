@@ -41,10 +41,24 @@ fn truthy(value: &Value) -> bool {
 
 /// The gates the repository declares, each with its command.
 fn declared_scripts(cwd: &str) -> Vec<(&'static str, String)> {
-    let Ok(text) = std::fs::read(Path::new(cwd).join("package.json")) else { return Vec::new() };
-    let Ok(package) = serde_json::from_slice::<Value>(&text) else { return Vec::new() };
-    let command = |script| package.get("scripts").and_then(|s| s.get(script)).filter(|v| truthy(v));
-    SCRIPTS.into_iter().filter_map(|script| command(script).map(|v| (script, v.as_str().unwrap_or_default().to_owned()))).collect()
+    let Ok(text) = std::fs::read(Path::new(cwd).join("package.json")) else {
+        return Vec::new();
+    };
+    let Ok(package) = serde_json::from_slice::<Value>(&text) else {
+        return Vec::new();
+    };
+    let command = |script| {
+        package
+            .get("scripts")
+            .and_then(|s| s.get(script))
+            .filter(|v| truthy(v))
+    };
+    SCRIPTS
+        .into_iter()
+        .filter_map(|script| {
+            command(script).map(|v| (script, v.as_str().unwrap_or_default().to_owned()))
+        })
+        .collect()
 }
 
 /// What `bun run` wrote about a script that did not end well.
@@ -71,11 +85,24 @@ struct Failure {
 /// stderr holds between that echo and that line.
 fn failure(gate: &str, command: &str, run: &Output) -> Failure {
     let errors = plain(&run.stderr);
-    let inner = errors.iter().enumerate().filter_map(|(at, line)| Some((at, failed_script(line)?))).rfind(|(_, name)| *name != gate);
-    let script = inner.map(|(_, name)| name.to_owned()).or_else(|| (!command.contains("&&")).then(|| gate.to_owned()));
+    let inner = errors
+        .iter()
+        .enumerate()
+        .filter_map(|(at, line)| Some((at, failed_script(line)?)))
+        .rfind(|(_, name)| *name != gate);
+    let script = inner
+        .map(|(_, name)| name.to_owned())
+        .or_else(|| (!command.contains("&&")).then(|| gate.to_owned()));
     let end = inner.map_or(errors.len(), |(at, _)| at);
-    let start = errors[..end].iter().rposition(|line| line.starts_with("$ ")).map_or(0, |at| at + 1);
-    let mut said: Vec<String> = errors[start..end].iter().filter(|line| failed_script(line).is_none()).cloned().collect();
+    let start = errors[..end]
+        .iter()
+        .rposition(|line| line.starts_with("$ "))
+        .map_or(0, |at| at + 1);
+    let mut said: Vec<String> = errors[start..end]
+        .iter()
+        .filter(|line| failed_script(line).is_none())
+        .cloned()
+        .collect();
     // `bun test` ends on its counts, which name nothing.
     if said.iter().any(|line| line.starts_with("(fail)")) {
         said.retain(|line| line.starts_with("(fail)") || line.starts_with("error:"));
@@ -85,7 +112,10 @@ fn failure(gate: &str, command: &str, run: &Output) -> Failure {
         said = plain(&run.stdout);
     }
     let said = said.split_off(said.len().saturating_sub(QUOTED_LINES));
-    Failure { script, said: (!said.is_empty()).then(|| tail(&said.join(" | "), QUOTED_UNITS)) }
+    Failure {
+        script,
+        said: (!said.is_empty()).then(|| tail(&said.join(" | "), QUOTED_UNITS)),
+    }
 }
 
 fn sentence(gate: &str, code: i32, failure: &Failure) -> String {
@@ -101,12 +131,15 @@ fn sentence(gate: &str, code: i32, failure: &Failure) -> String {
 /// Why this red run says nothing about the tree, when it does not.
 fn not_the_tree(run: &Output) -> Option<&'static str> {
     if run.code == TIMEOUT_EXIT_CODE {
-        return Some("scaduto il tempo o l'attesa dello slot: il cancello non ha misurato l'albero"); // allow-italian: shown on the card
+        return Some(
+            "scaduto il tempo o l'attesa dello slot: il cancello non ha misurato l'albero",
+        ); // allow-italian: shown on the card
     }
     let lower = format!("{}\n{}", run.stderr, run.stdout).to_ascii_lowercase();
     // allow-italian: what the gate tool itself answers
     (lower.contains("unknown command") || lower.contains("comando sconosciuto"))
-        .then_some("lo strumento installato non ha questo comando: non è un rosso dell'albero") // allow-italian: shown on the card
+        .then_some("lo strumento installato non ha questo comando: non è un rosso dell'albero")
+    // allow-italian: shown on the card
 }
 
 /// The first gate that is not green. The dependencies are aligned to the merged
@@ -123,7 +156,11 @@ pub fn run_static_gates(
     if scripts.is_empty() {
         return Ok(None);
     }
-    let installed = install(cwd).unwrap_or(InstallOutcome { timed_out: false, ok: Some(0), attempted: Some(1) });
+    let installed = install(cwd).unwrap_or(InstallOutcome {
+        timed_out: false,
+        ok: Some(0),
+        attempted: Some(1),
+    });
     if installed.timed_out {
         return verdict(
             GateKind::Unmeasured,
@@ -150,7 +187,8 @@ pub fn run_static_gates(
         let again = run_script(cwd, &script_args(gate))?;
         let second = failure(gate, &command, &again);
         if again.code == 0 || not_the_tree(&again).is_some() || second.script != first.script {
-            return verdict(GateKind::Unmeasured, format!("{line} (il rosso non si è ripetuto a una seconda corsa: non è provato che sia dell'albero)")); // allow-italian: shown on the card
+            return verdict(GateKind::Unmeasured, format!("{line} (il rosso non si è ripetuto a una seconda corsa: non è provato che sia dell'albero)"));
+            // allow-italian: shown on the card
         }
         return verdict(GateKind::Red, sentence(gate, again.code, &second));
     }

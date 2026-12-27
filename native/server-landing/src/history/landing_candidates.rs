@@ -34,7 +34,10 @@ const QUERY: &str = concat!(
         AND NOT (landing_state IN ('landed', 'unverifiable') AND landing_checked_at IS NOT NULL AND landing_checked_at > ?1)"
 );
 
-pub fn list_landing_audit_candidates(db: &Connection, now_iso: &str) -> Result<Vec<AuditTask>, String> {
+pub fn list_landing_audit_candidates(
+    db: &Connection,
+    now_iso: &str,
+) -> Result<Vec<AuditTask>, String> {
     let now = parse_date(now_iso).ok_or("Invalid Date")?;
     let candidate = |row: &Row<'_>| {
         Ok(AuditTask {
@@ -76,8 +79,17 @@ mod tests {
         .unwrap();
         let got = list_landing_audit_candidates(&db, "2026-01-03T00:00:00.000Z").unwrap();
         let ids: Vec<&str> = got.iter().map(|t| t.id.as_str()).collect();
-        assert_eq!(ids, ["commit", "branch", "prior", "accused", "seen-out", "stale"]);
-        assert_eq!((got[2].delivery_branch.as_deref(), got[2].delivery_commit.as_deref()), (Some("pb"), Some("pc")));
+        assert_eq!(
+            ids,
+            ["commit", "branch", "prior", "accused", "seen-out", "stale"]
+        );
+        assert_eq!(
+            (
+                got[2].delivery_branch.as_deref(),
+                got[2].delivery_commit.as_deref()
+            ),
+            (Some("pb"), Some("pc"))
+        );
         assert!(list_landing_audit_candidates(&db, "never").is_err());
     }
 }

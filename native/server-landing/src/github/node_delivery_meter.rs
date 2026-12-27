@@ -51,7 +51,9 @@ pub struct MeteredCard {
 
 impl MeteredCard {
     fn is_delivered(&self) -> bool {
-        [&self.delivery_branch, &self.delivery_commit].iter().all(|f| f.as_deref().is_some_and(|f| !f.is_empty()))
+        [&self.delivery_branch, &self.delivery_commit]
+            .iter()
+            .all(|f| f.as_deref().is_some_and(|f| !f.is_empty()))
     }
 
     /// With its agent, or in front of a reviewer. Anywhere else nobody waits for the verdict.
@@ -83,7 +85,13 @@ pub trait MeterPorts: Send + Sync {
     }
     fn checkout(&self, task_id: &str) -> Result<Option<Arc<dyn NodeDeliveryCheckout>>, String>;
     /// One leg of the gate: `true` when it ran out of time and another leg must go on.
-    fn run_gate(&self, task_id: &str, project_id: &str, leg: Duration, at: CheckoutAt) -> Result<bool, String>;
+    fn run_gate(
+        &self,
+        task_id: &str,
+        project_id: &str,
+        leg: Duration,
+        at: CheckoutAt,
+    ) -> Result<bool, String>;
     /// Ends the gate's live run of this card (a queued one never starts) and returns when it is over.
     fn cancel_gate(&self, task_id: &str) -> Result<(), String>;
     /// Snapshots the delivery again: the realign moved the tip.
@@ -108,7 +116,11 @@ pub struct MeterLimits {
 
 impl Default for MeterLimits {
     fn default() -> Self {
-        Self { leg: Duration::from_secs(60), max_legs: 80, max_parallel: 3 }
+        Self {
+            leg: Duration::from_secs(60),
+            max_legs: 80,
+            max_parallel: 3,
+        }
     }
 }
 
@@ -155,7 +167,10 @@ struct Outcome {
 
 impl Outcome {
     fn set(&self, answer: Answer) {
-        self.answer.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert(answer);
+        self.answer
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get_or_insert(answer);
         self.ready.notify_all();
     }
     fn wait(&self) -> Answer {
@@ -252,7 +267,13 @@ impl Drop for Lease {
 
 impl NodeDeliveryMeter {
     pub fn new(ports: Arc<dyn MeterPorts>, limits: MeterLimits) -> Self {
-        Self { ports, slots: Slots::new(limits.max_parallel), limits, state: Mutex::default(), ended: Condvar::new() }
+        Self {
+            ports,
+            slots: Slots::new(limits.max_parallel),
+            limits,
+            state: Mutex::default(),
+            ended: Condvar::new(),
+        }
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -270,7 +291,8 @@ impl NodeDeliveryMeter {
     }
 
     fn log(&self, task_id: &str, line: &str) {
-        self.ports.log(&format!("[node-meter] {}: {line}", head(task_id, 8)));
+        self.ports
+            .log(&format!("[node-meter] {}: {line}", head(task_id, 8)));
     }
 
     fn give_up(&self, task_id: &str, reason: &str) {
@@ -290,13 +312,19 @@ impl NodeDeliveryMeter {
                     let mut said = said.lock().unwrap_or_else(|p| p.into_inner());
                     if said.as_deref() != Some(target) {
                         *said = Some(target.into());
-                        let line = format!("non riportato sul commit riallineato {}, resto su quello che avevo", head(target, 8)); // allow-italian: note on the card
+                        let line = format!(
+                            "non riportato sul commit riallineato {}, resto su quello che avevo",
+                            head(target, 8)
+                        ); // allow-italian: note on the card
                         ports.log(&format!("[node-meter] {}: {line}", head(&task_id, 8)));
                         ports.note(&task_id, &line);
                     }
                 }
             }
-            MeasuredAt { cwd: checkout.cwd(), commit: checkout.head() }
+            MeasuredAt {
+                cwd: checkout.cwd(),
+                commit: checkout.head(),
+            }
         })
     }
 
@@ -304,11 +332,18 @@ impl NodeDeliveryMeter {
     /// already ended. The run ends BEFORE the checkout goes, or a queued one would start later on
     /// a folder that is gone or that another card has taken.
     fn is_abandoned(&self, task_id: &str, away: &mut u32) -> Result<bool, String> {
-        *away = if self.ports.card(task_id).is_some_and(|c| c.in_delivery()) { 0 } else { *away + 1 };
+        *away = if self.ports.card(task_id).is_some_and(|c| c.in_delivery()) {
+            0
+        } else {
+            *away + 1
+        };
         if *away < AWAY_LEGS {
             return Ok(false);
         }
-        self.log(task_id, "card no longer in delivery, measure dropped and slot freed");
+        self.log(
+            task_id,
+            "card no longer in delivery, measure dropped and slot freed",
+        );
         self.ports.cancel_gate(task_id)?;
         Ok(true)
     }
@@ -319,15 +354,29 @@ impl NodeDeliveryMeter {
         let poll = patience.map(|p| p.gate.poll());
         let mut ask_at = poll.map(|p| Instant::now() + p);
         loop {
-            let nap = [ask_at.map(|at| at.saturating_duration_since(Instant::now())), patience.and_then(|p| p.until).map(left)];
+            let nap = [
+                ask_at.map(|at| at.saturating_duration_since(Instant::now())),
+                patience.and_then(|p| p.until).map(left),
+            ];
             if let Some(slot) = turn.wait(nap.into_iter().flatten().fold(NAP, Duration::min)) {
                 return Some(slot);
             }
-            if self.ports.stopping() || patience.and_then(|p| p.until).is_some_and(|u| left(u).is_zero()) {
+            if self.ports.stopping()
+                || patience
+                    .and_then(|p| p.until)
+                    .is_some_and(|u| left(u).is_zero())
+            {
                 return None;
             }
-            if let (Some(patience), Some(poll), true) = (patience, poll, ask_at.is_some_and(|at| at <= Instant::now())) {
-                if matches!(patience.gate.ci(task_id, false), Ok(DeliveryCi::Green | DeliveryCi::Red { .. } | DeliveryCi::Running)) {
+            if let (Some(patience), Some(poll), true) = (
+                patience,
+                poll,
+                ask_at.is_some_and(|at| at <= Instant::now()),
+            ) {
+                if matches!(
+                    patience.gate.ci(task_id, false),
+                    Ok(DeliveryCi::Green | DeliveryCi::Red { .. } | DeliveryCi::Running)
+                ) {
                     return None;
                 }
                 ask_at = Some(Instant::now() + poll);
@@ -337,7 +386,14 @@ impl NodeDeliveryMeter {
 
     /// Runs `body` once the card holds a place. The card is read again by `body`: the queue can
     /// last long and the delivered commit can move meanwhile.
-    fn in_slot(&self, task_id: &str, kind: Kind, on_slot: Option<OnSlot>, patience: Option<Patience<'_>>, body: impl FnOnce() -> BeforeReview) -> Answer {
+    fn in_slot(
+        &self,
+        task_id: &str,
+        kind: Kind,
+        on_slot: Option<OnSlot>,
+        patience: Option<Patience<'_>>,
+        body: impl FnOnce() -> BeforeReview,
+    ) -> Answer {
         let outcome = Arc::new(Outcome::default());
         {
             let mut state = self.state();
@@ -355,9 +411,21 @@ impl NodeDeliveryMeter {
                 self.give_up(task_id, &format!("misura {first} già in coda per un posto: la misura {} non parte, conclude quella", kind.label())); // allow-italian: note on the card
                 return Some(BeforeReview::NotMeasured);
             }
-            state.queued.insert(task_id.into(), Queued { kind, on_slot: on_slot.into_iter().collect(), outcome: outcome.clone() });
+            state.queued.insert(
+                task_id.into(),
+                Queued {
+                    kind,
+                    on_slot: on_slot.into_iter().collect(),
+                    outcome: outcome.clone(),
+                },
+            );
         }
-        let mut line = InLine { meter: self, task_id, outcome: outcome.clone(), placed: false };
+        let mut line = InLine {
+            meter: self,
+            task_id,
+            outcome: outcome.clone(),
+            placed: false,
+        };
         let slot = self.place(task_id, patience)?;
         line.placed = true;
         let ready = {
@@ -365,9 +433,17 @@ impl NodeDeliveryMeter {
             state.count += 1;
             let count = state.count;
             state.measuring.insert(task_id.into(), count);
-            state.queued.remove(task_id).map(|q| q.on_slot).unwrap_or_default()
+            state
+                .queued
+                .remove(task_id)
+                .map(|q| q.on_slot)
+                .unwrap_or_default()
         };
-        let running = Running { meter: self, task_id, outcome: outcome.clone() };
+        let running = Running {
+            meter: self,
+            task_id,
+            outcome: outcome.clone(),
+        };
         if let Some(patience) = patience {
             self.extend_for_measure(patience.gate, task_id, patience.ceiling);
         }
@@ -388,13 +464,21 @@ impl NodeDeliveryMeter {
         let mut state = self.state();
         while let Some(running) = state.measuring.get(task_id).copied() {
             drop(state);
-            self.log(task_id, "misura già in corso, la consegna ne aspetta l'esito"); // allow-italian: same line as Bun
+            self.log(
+                task_id,
+                "misura già in corso, la consegna ne aspetta l'esito",
+            ); // allow-italian: same line as Bun
             state = self.state();
             while state.measuring.get(task_id) == Some(&running) {
                 state = match deadline.map(|d| d.saturating_duration_since(Instant::now())) {
                     None => self.ended.wait(state).unwrap_or_else(|p| p.into_inner()),
                     Some(left) if left.is_zero() => return false,
-                    Some(left) => self.ended.wait_timeout(state, left).unwrap_or_else(|p| p.into_inner()).0,
+                    Some(left) => {
+                        self.ended
+                            .wait_timeout(state, left)
+                            .unwrap_or_else(|p| p.into_inner())
+                            .0
+                    }
                 };
             }
         }
@@ -405,12 +489,19 @@ impl NodeDeliveryMeter {
     /// land. `on_slot` fires once the measure holds a place: a caller's own ceiling starts there.
     /// `wait_ceiling`: longest wait that holds no place, for a measure of the same card already
     /// running and, with [`CiFirst`], for GitHub's CI or a free place.
-    pub fn measure_before_review(&self, task_id: &str, on_slot: Option<OnSlot>, wait_ceiling: Option<Duration>) -> BeforeReview {
+    pub fn measure_before_review(
+        &self,
+        task_id: &str,
+        on_slot: Option<OnSlot>,
+        wait_ceiling: Option<Duration>,
+    ) -> BeforeReview {
         // The delivery never enters review unmeasured: it measures its own commit after the running one.
         if !self.wait_for_running(task_id, wait_ceiling) {
             return BeforeReview::NotMeasured;
         }
-        let Some(card) = self.ports.card(task_id).filter(MeteredCard::is_delivered) else { return BeforeReview::Pass };
+        let Some(card) = self.ports.card(task_id).filter(MeteredCard::is_delivered) else {
+            return BeforeReview::Pass;
+        };
         if !self.ports.has_declared_checks(&card.project_id) {
             return match self.ports.entry_ci(task_id) {
                 Ok(red) => red.map_or(BeforeReview::Pass, BeforeReview::Red),
@@ -431,7 +522,11 @@ impl NodeDeliveryMeter {
                 None => None,
                 Some(gate) => match self.ask_ci_first(gate, task_id, wait_ceiling) {
                     First::Done(answer) => return answer,
-                    First::Queue(until) => Some(Patience { gate: gate.as_ref(), until, ceiling: wait_ceiling }),
+                    First::Queue(until) => Some(Patience {
+                        gate: gate.as_ref(),
+                        until,
+                        ceiling: wait_ceiling,
+                    }),
                 },
             };
             let fire = on_slot.clone();
@@ -443,7 +538,10 @@ impl NodeDeliveryMeter {
             });
             let measured = self.in_slot(task_id, Kind::BeforeReview, Some(fire), patience, || {
                 self.before_review(task_id).unwrap_or_else(|error| {
-                    self.give_up(task_id, &format!("misura prima della review fallita: {error}")); // allow-italian: note on the card
+                    self.give_up(
+                        task_id,
+                        &format!("misura prima della review fallita: {error}"),
+                    ); // allow-italian: note on the card
                     BeforeReview::Pass
                 })
             });
@@ -452,13 +550,22 @@ impl NodeDeliveryMeter {
             }
             let Some(answer) = measured else {
                 // The next turn asks GitHub again, and says why on the card when the ceiling is what passed.
-                if patience.and_then(|p| p.until).is_some_and(|u| left(u).is_zero()) {
-                    self.give_up(task_id, "nessun posto di misura libero entro il tetto: ricontrollo la CI di GitHub"); // allow-italian: note on the card
+                if patience
+                    .and_then(|p| p.until)
+                    .is_some_and(|u| left(u).is_zero())
+                {
+                    self.give_up(
+                        task_id,
+                        "nessun posto di misura libero entro il tetto: ricontrollo la CI di GitHub",
+                    ); // allow-italian: note on the card
                 }
                 continue;
             };
             // Measured: the wait of this round is over.
-            if let Some(gate) = gate.as_ref().filter(|_| answer != BeforeReview::NotMeasured) {
+            if let Some(gate) = gate
+                .as_ref()
+                .filter(|_| answer != BeforeReview::NotMeasured)
+            {
                 gate.write_wait(task_id, None);
             }
             return answer;
@@ -466,17 +573,24 @@ impl NodeDeliveryMeter {
     }
 
     fn before_review(&self, task_id: &str) -> Result<BeforeReview, String> {
-        let Some(card) = self.ports.card(task_id).filter(MeteredCard::is_delivered) else { return Ok(BeforeReview::Pass) };
+        let Some(card) = self.ports.card(task_id).filter(MeteredCard::is_delivered) else {
+            return Ok(BeforeReview::Pass);
+        };
         // It left its delivery while it queued: no checkout, no run.
         if !card.in_delivery() {
             return Ok(BeforeReview::NotMeasured);
         }
-        let Some(checkout) = self.ports.checkout(task_id)? else { return Ok(BeforeReview::Pass) };
+        let Some(checkout) = self.ports.checkout(task_id)? else {
+            return Ok(BeforeReview::Pass);
+        };
         let lease = Lease(Arc::new(Mutex::new(checkout)));
         let at = self.at(task_id, &lease);
         let mut away = 0;
         for _ in 0..self.limits.max_legs {
-            if !self.ports.run_gate(task_id, &card.project_id, self.limits.leg, at.clone())? {
+            if !self
+                .ports
+                .run_gate(task_id, &card.project_id, self.limits.leg, at.clone())?
+            {
                 break;
             }
             if self.is_abandoned(task_id, &mut away)? {
@@ -489,7 +603,10 @@ impl NodeDeliveryMeter {
             return Ok(BeforeReview::NotMeasured);
         }
         self.ports.recapture(task_id)?;
-        Ok(self.ports.red_comment(task_id)?.map_or(BeforeReview::Pass, BeforeReview::Red))
+        Ok(self
+            .ports
+            .red_comment(task_id)?
+            .map_or(BeforeReview::Pass, BeforeReview::Red))
     }
 
     /// Measures a card in review, then offers it to the automatic land.
@@ -499,12 +616,17 @@ impl NodeDeliveryMeter {
             return;
         }
         let in_review = |c: &MeteredCard| c.status == "review" && c.is_delivered();
-        let Some(card) = self.ports.card(task_id).filter(in_review) else { return };
+        let Some(card) = self.ports.card(task_id).filter(in_review) else {
+            return;
+        };
         if !self.ports.has_declared_checks(&card.project_id) {
             return;
         }
         if !self.ports.can_checkout() {
-            self.give_up(task_id, "nessun checkout disponibile su questo server per misurare una consegna di nodo"); // allow-italian: note on the card
+            self.give_up(
+                task_id,
+                "nessun checkout disponibile su questo server per misurare una consegna di nodo",
+            ); // allow-italian: note on the card
             return;
         }
         self.in_slot(task_id, Kind::Review, None, None, || {
@@ -537,7 +659,10 @@ impl NodeDeliveryMeter {
                 lease.replace(fresh);
                 continue;
             }
-            if !self.ports.run_gate(task_id, &card.project_id, self.limits.leg, at.clone())? {
+            if !self
+                .ports
+                .run_gate(task_id, &card.project_id, self.limits.leg, at.clone())?
+            {
                 break;
             }
             if self.is_abandoned(task_id, &mut away)? {

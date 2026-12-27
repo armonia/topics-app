@@ -34,17 +34,29 @@ pub struct FalloutContext {
 }
 
 fn review(reason: &str) -> LandFallout {
-    LandFallout { status: Some(CardStatus::Review), reason: reason.to_owned(), resume: None }
+    LandFallout {
+        status: Some(CardStatus::Review),
+        reason: reason.to_owned(),
+        resume: None,
+    }
 }
 
 fn agent(reason: &str, resume: &str) -> LandFallout {
-    LandFallout { status: Some(CardStatus::InProgress), reason: reason.to_owned(), resume: Some(resume.to_owned()) }
+    LandFallout {
+        status: Some(CardStatus::InProgress),
+        reason: reason.to_owned(),
+        resume: Some(resume.to_owned()),
+    }
 }
 
 /// Only "there was nothing to land" leaves the card closed. An unknown code sends
 /// it back: wrong towards a second look, never towards closing.
 pub fn land_fallout(code: Option<Code>, context: &FalloutContext) -> LandFallout {
-    let closed = LandFallout { status: None, reason: String::new(), resume: None };
+    let closed = LandFallout {
+        status: None,
+        reason: String::new(),
+        resume: None,
+    };
     let Some(code) = code else {
         return review("il land non è riuscito e il codice non è su main"); // allow-italian: the card's history
     };

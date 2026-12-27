@@ -65,7 +65,12 @@ pub struct FlowOptions {
 
 impl Default for FlowOptions {
     fn default() -> Self {
-        Self { land_wait_cap_ms: 3 * 60 * 60_000, auto_land: AutoLandOptions::default(), checks_lanes: 1, meter: MeterLimits::default() }
+        Self {
+            land_wait_cap_ms: 3 * 60 * 60_000,
+            auto_land: AutoLandOptions::default(),
+            checks_lanes: 1,
+            meter: MeterLimits::default(),
+        }
     }
 }
 
@@ -113,7 +118,10 @@ impl Flow {
         flow.wire_auto_lander();
         flow.wire_node_meter();
         match flow.ports.cards.clear_stale_checks_runs() {
-            Ok(off) if !off.is_empty() => flow.log(&format!("[checks] {} spie 'running' spente: erano di un processo morto", off.len())), // allow-italian: line of the server log
+            Ok(off) if !off.is_empty() => flow.log(&format!(
+                "[checks] {} spie 'running' spente: erano di un processo morto",
+                off.len()
+            )), // allow-italian: line of the server log
             _ => {}
         }
         flow
@@ -132,7 +140,9 @@ impl Flow {
     }
 
     fn updated_frame(&self, project_id: &str, task: &Value) {
-        self.ports.host.broadcast(json!({ "type": "task:updated", "projectId": project_id, "task": task }));
+        self.ports
+            .host
+            .broadcast(json!({ "type": "task:updated", "projectId": project_id, "task": task }));
     }
 
     /// Sends the card as it is now, when it is still there.
@@ -143,13 +153,21 @@ impl Flow {
     }
 
     fn note(&self, task_id: &str, kind: Option<&str>, content: &str) -> Result<(), String> {
-        self.ports.cards.add_comment(&FlowNote { task_id, author: "system", kind, content, ..FlowNote::default() })
+        self.ports.cards.add_comment(&FlowNote {
+            task_id,
+            author: "system",
+            kind,
+            content,
+            ..FlowNote::default()
+        })
     }
 
     /// `requestCardProcessStop`: never fails the caller.
     fn stop_card_processes(&self, card_id: &str) {
         if let Err(error) = self.ports.host.stop_card_processes(card_id) {
-            self.log(&format!("[processes] stop after card closure failed for {card_id}: {error}"));
+            self.log(&format!(
+                "[processes] stop after card closure failed for {card_id}: {error}"
+            ));
         }
     }
 
@@ -187,11 +205,20 @@ fn head(text: &str, n: usize) -> String {
 
 /// The titles of the steps still open, quoted.
 fn open_steps(children: &[Value]) -> Vec<String> {
-    children.iter().filter(|c| text(c, "status") != Some("done")).map(|c| format!("«{}»", text(c, "text").unwrap_or(""))).collect()
+    children
+        .iter()
+        .filter(|c| text(c, "status") != Some("done"))
+        .map(|c| format!("«{}»", text(c, "text").unwrap_or("")))
+        .collect()
 }
 
 impl Merger for crate::auto_merge::TaskAutoMerge {
-    fn try_merge(&self, task_id: &str, title: &str, delivery: &crate::auto_merge::DeliverySnapshot) -> crate::ports::Answer<crate::auto_merge::AutoMergeResult> {
+    fn try_merge(
+        &self,
+        task_id: &str,
+        title: &str,
+        delivery: &crate::auto_merge::DeliverySnapshot,
+    ) -> crate::ports::Answer<crate::auto_merge::AutoMergeResult> {
         TaskAutoMerge::try_merge(self, task_id, title, Some(delivery))
     }
     fn build_client(&self, repo: &str) -> crate::ports::Answer<crate::auto_merge::BuildOutcome> {
@@ -200,7 +227,11 @@ impl Merger for crate::auto_merge::TaskAutoMerge {
     fn land_repo_path(&self, task_id: &str) -> crate::ports::Answer<Option<String>> {
         TaskAutoMerge::land_repo_path(self, task_id)
     }
-    fn landed_pull_request_proof(&self, task_id: &str, sha: &str) -> Option<crate::ports::Answer<Option<String>>> {
+    fn landed_pull_request_proof(
+        &self,
+        task_id: &str,
+        sha: &str,
+    ) -> Option<crate::ports::Answer<Option<String>>> {
         Some(TaskAutoMerge::landed_pull_request_proof(self, task_id, sha))
     }
 }

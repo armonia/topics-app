@@ -47,8 +47,23 @@ impl MergePorts {
     }
 
     /// A waiting land while GitHub's merge queue holds the branch's pull request.
-    pub(super) fn held_by_merge_queue(&self, repo: &str, branch: &str, task_id: Option<&str>) -> Answer<Option<AutoMergeResult>> {
-        let tip = self.word(repo, &["rev-parse", "--verify", "--quiet", &format!("{branch}^{{commit}}")]).unwrap_or(None);
+    pub(super) fn held_by_merge_queue(
+        &self,
+        repo: &str,
+        branch: &str,
+        task_id: Option<&str>,
+    ) -> Answer<Option<AutoMergeResult>> {
+        let tip = self
+            .word(
+                repo,
+                &[
+                    "rev-parse",
+                    "--verify",
+                    "--quiet",
+                    &format!("{branch}^{{commit}}"),
+                ],
+            )
+            .unwrap_or(None);
         let enqueue = |pr: u64, head: &str| -> Answer<Result<String, EnqueueRefused>> {
             let refused = |error: String| Ok(Err(EnqueueRefused { error, later: None }));
             let state = match self.pulls.requeue_state(repo, pr)? {
@@ -65,14 +80,32 @@ impl MergePorts {
                     later: Some(state.mergeable == "UNKNOWN"),
                 }));
             }
-            Ok(self.pulls.enqueue(repo, &state.id, head)?.map_err(|error| EnqueueRefused { error, later: None }))
+            Ok(self
+                .pulls
+                .enqueue(repo, &state.id, head)?
+                .map_err(|error| EnqueueRefused { error, later: None }))
         };
         let (approved_at, forced_at) = match task_id {
             Some(id) => (self.card.approved_at(id)?, self.card.forced_at(id)?),
             None => (None, None),
         };
-        let held = self.pulls.merge_queue_hold(repo, branch, tip.as_deref(), &Rearm { approved_at, forced_at, enqueue: &enqueue })?;
-        Ok(held.map(|held| AutoMergeResult::Skipped(Skipped { reason: held.reason, code: Some(held.code), note: held.note.filter(|n| !n.is_empty()) })))
+        let held = self.pulls.merge_queue_hold(
+            repo,
+            branch,
+            tip.as_deref(),
+            &Rearm {
+                approved_at,
+                forced_at,
+                enqueue: &enqueue,
+            },
+        )?;
+        Ok(held.map(|held| {
+            AutoMergeResult::Skipped(Skipped {
+                reason: held.reason,
+                code: Some(held.code),
+                note: held.note.filter(|n| !n.is_empty()),
+            })
+        }))
     }
 }
 
@@ -83,18 +116,32 @@ pub struct TaskAutoMerge {
 
 impl TaskAutoMerge {
     pub fn new(ports: MergePorts) -> Self {
-        Self { ports: Arc::new(ports), queue: RepoQueue::default() }
+        Self {
+            ports: Arc::new(ports),
+            queue: RepoQueue::default(),
+        }
     }
 
-    fn choose(&self, task_id: &str, declared: Option<&DeclaredDelivery>) -> Answer<MergeTargetChoice> {
+    fn choose(
+        &self,
+        task_id: &str,
+        declared: Option<&DeclaredDelivery>,
+    ) -> Answer<MergeTargetChoice> {
         let live = self.ports.card.resolve_task_merge(task_id)?;
-        choose_merge_target(live, declared, &|repo| self.ports.card.default_branch_of(repo))
+        choose_merge_target(live, declared, &|repo| {
+            self.ports.card.default_branch_of(repo)
+        })
     }
 
     /// Lands the card's branch on main. Waits for its turn on the repository,
     /// taken once the card is read: two threads landing together never overlap,
     /// but which goes first is theirs to decide.
-    pub fn try_merge(&self, task_id: &str, title: &str, delivery: Option<&DeliverySnapshot>) -> Answer<AutoMergeResult> {
+    pub fn try_merge(
+        &self,
+        task_id: &str,
+        title: &str,
+        delivery: Option<&DeliverySnapshot>,
+    ) -> Answer<AutoMergeResult> {
         let ports = self.ports.as_ref();
         let nothing_delivered = DeliverySnapshot::default();
         let delivery = delivery.unwrap_or(&nothing_delivered);
@@ -122,17 +169,27 @@ impl TaskAutoMerge {
                     return Ok(AutoMergeResult::skipped(LandSkipCode::NotOnMain, reason));
                 }
             }
-            return Ok(AutoMergeResult::Skipped(Skipped { reason: choice.reason.unwrap_or_default(), code: choice.code, note: None }));
+            return Ok(AutoMergeResult::Skipped(Skipped {
+                reason: choice.reason.unwrap_or_default(),
+                code: choice.code,
+                note: None,
+            }));
         };
         let repo = target.repo_path.clone();
         let mut landing = Landing::new(ports, task_id, title, delivery, declared, target);
         Ok(self.queue.run(&repo, || match landing.run() {
             Ok(result) => result,
             Err(thrown) => {
-                (ports.log)(&format!("[automerge] tryMerge failed for {task_id}"), Some(&thrown));
+                (ports.log)(
+                    &format!("[automerge] tryMerge failed for {task_id}"),
+                    Some(&thrown),
+                );
                 // A land that broke is a skip, never a broken approval.
                 let _ = ports.git(&repo, &["merge", "--abort"]);
-                AutoMergeResult::skipped(LandSkipCode::InternalError, format!("errore interno durante il merge: {}", thrown.0)) // allow-italian: shown on the card
+                AutoMergeResult::skipped(
+                    LandSkipCode::InternalError,
+                    format!("errore interno durante il merge: {}", thrown.0),
+                ) // allow-italian: shown on the card
             }
         }))
     }
@@ -143,12 +200,26 @@ impl TaskAutoMerge {
         let ports = self.ports.as_ref();
         let live = ports.card.resolve_task_merge(task_id)?;
         let declared = ports.card.declared_delivery(task_id)?;
-        let Some(target) = choose_merge_target(live, declared.as_ref(), &|repo| ports.card.default_branch_of(repo))?.target else {
-            return Ok(RealignOutcome::Done { note: None, commit: None });
+        let Some(target) = choose_merge_target(live, declared.as_ref(), &|repo| {
+            ports.card.default_branch_of(repo)
+        })?
+        .target
+        else {
+            return Ok(RealignOutcome::Done {
+                note: None,
+                commit: None,
+            });
         };
         self.queue.run(&target.repo_path, || {
-            let blocked = |reason| RealignOutcome::Blocked { reason, files: None, unmeasured: false, kept: false };
-            let fresh = ports.checkouts.landing_base(&target.repo_path, &target.default_branch)?;
+            let blocked = |reason| RealignOutcome::Blocked {
+                reason,
+                files: None,
+                unmeasured: false,
+                kept: false,
+            };
+            let fresh = ports
+                .checkouts
+                .landing_base(&target.repo_path, &target.default_branch)?;
             if fresh.stale {
                 return Ok(RealignOutcome::Blocked {
                     reason: format!("base non aggiornata: il fetch di '{}' non è riuscito ({}), non riallineo il ramo su una copia vecchia di '{}'", fresh.reference, fresh.fetch_error.as_deref().unwrap_or("undefined"), target.default_branch), // allow-italian: shown on the card
@@ -157,16 +228,40 @@ impl TaskAutoMerge {
                     kept: false,
                 });
             }
-            let realignment = Realignment { ports, repo: &target.repo_path, base: &fresh.reference, branch: &target.branch, keep_merge_on_red: true };
-            let run = realignment.run(&mut || ports.held_by_merge_queue(&target.repo_path, &target.branch, None))?;
+            let realignment = Realignment {
+                ports,
+                repo: &target.repo_path,
+                base: &fresh.reference,
+                branch: &target.branch,
+                keep_merge_on_red: true,
+            };
+            let run = realignment
+                .run(&mut || ports.held_by_merge_queue(&target.repo_path, &target.branch, None))?;
             Ok(match run.blocked {
-                None => RealignOutcome::Done { note: run.note, commit: run.commit },
-                Some(AutoMergeResult::Conflict { realign_conflict, .. }) => {
+                None => RealignOutcome::Done {
+                    note: run.note,
+                    commit: run.commit,
+                },
+                Some(AutoMergeResult::Conflict {
+                    realign_conflict, ..
+                }) => {
                     let files = realign_conflict.map(|c| c.files).unwrap_or_default();
-                    let shown = files.iter().take(20).map(String::as_str).collect::<Vec<_>>().join(", ");
-                    let shown = if shown.is_empty() { "nessun file elencabile" } else { &shown }; // allow-italian: shown on the card
+                    let shown = files
+                        .iter()
+                        .take(20)
+                        .map(String::as_str)
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    let shown = if shown.is_empty() {
+                        "nessun file elencabile"
+                    } else {
+                        &shown
+                    }; // allow-italian: shown on the card
                     RealignOutcome::Blocked {
-                        reason: format!("riportare main nel ramo ha fatto conflitto su {} file: {shown}", files.len()), // allow-italian: shown on the card
+                        reason: format!(
+                            "riportare main nel ramo ha fatto conflitto su {} file: {shown}",
+                            files.len()
+                        ), // allow-italian: shown on the card
                         files: Some(files),
                         unmeasured: false,
                         kept: false,
@@ -174,12 +269,28 @@ impl TaskAutoMerge {
                 }
                 Some(AutoMergeResult::Skipped(skipped)) => match skipped.code {
                     // Queued on GitHub: nothing merged, the checks measure the branch as it is.
-                    Some(LandSkipCode::PullRequestWaitingCi) => RealignOutcome::Done { note: None, commit: None },
-                    Some(LandSkipCode::RealignGatesRedKept) => RealignOutcome::Blocked { reason: skipped.reason, files: None, unmeasured: false, kept: true },
-                    Some(LandSkipCode::RealignGatesUnmeasured) => RealignOutcome::Blocked { reason: skipped.reason, files: None, unmeasured: true, kept: false },
+                    Some(LandSkipCode::PullRequestWaitingCi) => RealignOutcome::Done {
+                        note: None,
+                        commit: None,
+                    },
+                    Some(LandSkipCode::RealignGatesRedKept) => RealignOutcome::Blocked {
+                        reason: skipped.reason,
+                        files: None,
+                        unmeasured: false,
+                        kept: true,
+                    },
+                    Some(LandSkipCode::RealignGatesUnmeasured) => RealignOutcome::Blocked {
+                        reason: skipped.reason,
+                        files: None,
+                        unmeasured: true,
+                        kept: false,
+                    },
                     _ => blocked(skipped.reason),
                 },
-                Some(_) => RealignOutcome::Done { note: run.note, commit: run.commit },
+                Some(_) => RealignOutcome::Done {
+                    note: run.note,
+                    commit: run.commit,
+                },
             })
         })
     }
@@ -193,12 +304,19 @@ impl TaskAutoMerge {
             let public = public.to_string_lossy();
             let first = ports.scripts.build_client(repo)?;
             let broken = ports.scripts.verify_bundle(&public)?;
-            let whole = |out: Output| BuildOutcome { code: out.code, stdout: out.stdout, stderr: out.stderr, artifact: None };
+            let whole = |out: Output| BuildOutcome {
+                code: out.code,
+                stdout: out.stdout,
+                stderr: out.stderr,
+                artifact: None,
+            };
             if first.code == 0 && broken.is_none() {
                 return Ok(whole(first));
             }
             let why = broken.unwrap_or_else(|| format!("exit {}", first.code));
-            ports.log(&format!("[land] client bundle not servable after build ({why}), rebuilding once"));
+            ports.log(&format!(
+                "[land] client bundle not servable after build ({why}), rebuilding once"
+            ));
             let second = ports.scripts.build_client(repo)?;
             let broken = ports.scripts.verify_bundle(&public)?;
             if second.code == 0 && broken.is_none() {
@@ -206,7 +324,11 @@ impl TaskAutoMerge {
             }
             // An exit 0 that produced nothing must not answer 0.
             let code = if second.code == 0 { 2 } else { second.code };
-            Ok(BuildOutcome { code, artifact: broken, ..whole(second) })
+            Ok(BuildOutcome {
+                code,
+                artifact: broken,
+                ..whole(second)
+            })
         })
     }
 
@@ -214,7 +336,11 @@ impl TaskAutoMerge {
     pub fn resolve_repo_path(&self, task_id: &str) -> Answer<Option<String>> {
         let live = self.ports.card.resolve_task_merge(task_id)?;
         let declared = self.ports.card.declared_delivery(task_id)?;
-        Ok(choose_merge_target(live, declared.as_ref(), &|repo| self.ports.card.default_branch_of(repo))?.target.map(|t| t.repo_path))
+        Ok(choose_merge_target(live, declared.as_ref(), &|repo| {
+            self.ports.card.default_branch_of(repo)
+        })?
+        .target
+        .map(|t| t.repo_path))
     }
 
     /// The same, or the project's own checkout when the branch is gone.
@@ -223,7 +349,11 @@ impl TaskAutoMerge {
             return Ok(Some(repo));
         }
         // Bun's `?? null` keeps a declared path of blanks, as the empty string.
-        Ok(self.ports.card.declared_delivery(task_id)?.and_then(|d| d.repo_path.as_deref().map(|repo| trim(repo).to_owned())))
+        Ok(self
+            .ports
+            .card
+            .declared_delivery(task_id)?
+            .and_then(|d| d.repo_path.as_deref().map(|repo| trim(repo).to_owned())))
     }
 
     /// The branch of the card whose merged pull request carries `sha`: after a
@@ -232,11 +362,23 @@ impl TaskAutoMerge {
         let declared = self.ports.card.declared_delivery(task_id)?;
         let repo = match self.resolve_repo_path(task_id)? {
             Some(repo) => Some(repo),
-            None => declared.as_ref().and_then(|d| filled(d.repo_path.as_deref()).map(str::to_owned)),
+            None => declared
+                .as_ref()
+                .and_then(|d| filled(d.repo_path.as_deref()).map(str::to_owned)),
         };
-        let (Some(repo), Some(declared), false) = (repo.filter(|r| !r.is_empty()), declared, sha.is_empty()) else { return Ok(None) };
+        let (Some(repo), Some(declared), false) =
+            (repo.filter(|r| !r.is_empty()), declared, sha.is_empty())
+        else {
+            return Ok(None);
+        };
         let mut asked: Vec<&str> = Vec::new();
-        for branch in declared.branch.iter().chain(&declared.own_refs).map(|b| trim(b)).filter(|b| !b.is_empty()) {
+        for branch in declared
+            .branch
+            .iter()
+            .chain(&declared.own_refs)
+            .map(|b| trim(b))
+            .filter(|b| !b.is_empty())
+        {
             if asked.contains(&branch) {
                 continue;
             }

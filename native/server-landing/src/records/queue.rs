@@ -73,8 +73,15 @@ fn is_open(ticket: &LandingTicket) -> bool {
 
 impl State {
     fn snapshot(&self, entry: &Entry) -> LandingTicket {
-        let ahead = self.lanes.get(&entry.lane).and_then(|lane| lane.iter().position(|q| q.entry.number == entry.number)).unwrap_or(0);
-        LandingTicket { ahead, ..entry.ticket().clone() }
+        let ahead = self
+            .lanes
+            .get(&entry.lane)
+            .and_then(|lane| lane.iter().position(|q| q.entry.number == entry.number))
+            .unwrap_or(0);
+        LandingTicket {
+            ahead,
+            ..entry.ticket().clone()
+        }
     }
 
     fn of(&self, task: &str) -> Option<LandingTicket> {
@@ -86,8 +93,14 @@ impl State {
     fn retire(&mut self, task: &str, cap: usize) {
         self.history.push_back(task.to_string());
         while self.history.len() > cap {
-            let Some(old) = self.history.pop_front().filter(|old| old != task) else { continue };
-            if self.entries.get(&old).is_some_and(|entry| !is_open(&entry.ticket())) {
+            let Some(old) = self.history.pop_front().filter(|old| old != task) else {
+                continue;
+            };
+            if self
+                .entries
+                .get(&old)
+                .is_some_and(|entry| !is_open(&entry.ticket()))
+            {
                 self.entries.remove(&old);
             }
         }
@@ -96,7 +109,12 @@ impl State {
 
 impl LandingQueue {
     pub fn new(history_cap: usize, now: impl Fn() -> String + Send + Sync + 'static) -> Self {
-        Self(Arc::new(Inner { state: Mutex::default(), settled: Condvar::new(), now: Box::new(now), history_cap }))
+        Self(Arc::new(Inner {
+            state: Mutex::default(),
+            settled: Condvar::new(),
+            now: Box::new(now),
+            history_cap,
+        }))
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -105,7 +123,12 @@ impl LandingQueue {
 
     /// Puts the land of `task` at the end of `lane` and returns at once. A card
     /// already queued or running gets the ticket it has: two clicks are one land.
-    pub fn enqueue(&self, lane: &str, task: &str, run: impl FnOnce() -> Result<Option<LandResult>, String> + Send + 'static) -> LandingTicket {
+    pub fn enqueue(
+        &self,
+        lane: &str,
+        task: &str,
+        run: impl FnOnce() -> Result<Option<LandResult>, String> + Send + 'static,
+    ) -> LandingTicket {
         let mut state = self.state();
         if let Some(open) = state.of(task).filter(is_open) {
             return open;
@@ -126,13 +149,24 @@ impl LandingQueue {
             }),
         });
         state.entries.insert(task.to_string(), entry.clone());
-        state.lanes.entry(lane.to_string()).or_default().push_back(Queued { entry: entry.clone(), job: Some(Box::new(run)) });
+        state
+            .lanes
+            .entry(lane.to_string())
+            .or_default()
+            .push_back(Queued {
+                entry: entry.clone(),
+                job: Some(Box::new(run)),
+            });
         let ticket = state.snapshot(&entry);
         let starts = ticket.ahead == 0;
         drop(state);
         if starts {
             let (queue, name) = (self.clone(), lane.to_string());
-            if std::thread::Builder::new().name("landing".into()).spawn(move || queue.drain(&name)).is_err() {
+            if std::thread::Builder::new()
+                .name("landing".into())
+                .spawn(move || queue.drain(&name))
+                .is_err()
+            {
                 // No thread to be had: late is better than lost.
                 self.drain(lane);
             }
@@ -144,22 +178,29 @@ impl LandingQueue {
     fn drain(&self, lane: &str) {
         loop {
             let mut state = self.state();
-            let Some(first) = state.lanes.get_mut(lane).and_then(VecDeque::front_mut) else { return };
+            let Some(first) = state.lanes.get_mut(lane).and_then(VecDeque::front_mut) else {
+                return;
+            };
             let (entry, job) = (first.entry.clone(), first.job.take());
             entry.ticket().phase = LandingPhase::Running;
             drop(state);
 
-            let ended = catch_unwind(AssertUnwindSafe(|| job.map_or(Ok(None), |run| run()))).unwrap_or_else(|panic| {
-                let said = panic.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| panic.downcast_ref::<String>().cloned());
-                Err(said.unwrap_or_else(|| "panic".into()))
-            });
+            let ended = catch_unwind(AssertUnwindSafe(|| job.map_or(Ok(None), |run| run())))
+                .unwrap_or_else(|panic| {
+                    let said = panic
+                        .downcast_ref::<&str>()
+                        .map(|s| s.to_string())
+                        .or_else(|| panic.downcast_ref::<String>().cloned());
+                    Err(said.unwrap_or_else(|| "panic".into()))
+                });
             let at = (self.0.now)();
             let mut state = self.state();
             let mut ticket = entry.ticket();
             match ended {
                 Ok(result) => {
                     let result = result.unwrap_or_default();
-                    (ticket.phase, ticket.outcome, ticket.reason) = (LandingPhase::Settled, result.outcome, result.reason);
+                    (ticket.phase, ticket.outcome, ticket.reason) =
+                        (LandingPhase::Settled, result.outcome, result.reason);
                 }
                 Err(why) => {
                     eprintln!("[landing-queue] land fallito per {}: {why}", ticket.task_id); // allow-italian: line of the server log
@@ -201,7 +242,11 @@ impl LandingQueue {
             if !is_open(&ticket) {
                 return Some(ticket);
             }
-            state = self.0.settled.wait(state).unwrap_or_else(PoisonError::into_inner);
+            state = self
+                .0
+                .settled
+                .wait(state)
+                .unwrap_or_else(PoisonError::into_inner);
         }
     }
 
@@ -224,7 +269,10 @@ mod tests {
     use std::time::Duration;
 
     /// A job that waits for its sender.
-    fn gate() -> (mpsc::Sender<()>, impl FnOnce() -> Result<Option<LandResult>, String> + Send + 'static) {
+    fn gate() -> (
+        mpsc::Sender<()>,
+        impl FnOnce() -> Result<Option<LandResult>, String> + Send + 'static,
+    ) {
         let (open, wait) = mpsc::channel();
         (open, move || {
             let _ = wait.recv();
@@ -235,7 +283,11 @@ mod tests {
     #[test]
     fn a_burst_loses_nobody_and_two_lands_never_overlap() {
         let queue = LandingQueue::default();
-        let (live, peak, order) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)), Arc::new(Mutex::new(vec![])));
+        let (live, peak, order) = (
+            Arc::new(AtomicUsize::new(0)),
+            Arc::new(AtomicUsize::new(0)),
+            Arc::new(Mutex::new(vec![])),
+        );
         for i in 0..20 {
             let (live, peak, order) = (live.clone(), peak.clone(), order.clone());
             queue.enqueue("repo", &format!("t{i}"), move || {
@@ -247,7 +299,10 @@ mod tests {
             });
         }
         for i in 0..20 {
-            assert_eq!(queue.when_settled(&format!("t{i}")).unwrap().phase, LandingPhase::Settled);
+            assert_eq!(
+                queue.when_settled(&format!("t{i}")).unwrap().phase,
+                LandingPhase::Settled
+            );
         }
         assert_eq!(peak.load(Ordering::SeqCst), 1);
         assert_eq!(*order.lock().unwrap(), (0..20).collect::<Vec<_>>());
@@ -261,12 +316,28 @@ mod tests {
         assert_eq!(queue.enqueue("a", "one", job).ahead, 0);
         assert_eq!(queue.enqueue("a", "two", || Ok(None)).ahead, 1);
         let again = queue.enqueue("a", "two", || panic!("a second land of the same card"));
-        assert_eq!((again.ahead, queue.pending("a"), queue.in_flight()), (1, 2, 2));
+        assert_eq!(
+            (again.ahead, queue.pending("a"), queue.in_flight()),
+            (1, 2, 2)
+        );
         queue.enqueue("b", "other", || Ok(None));
-        assert_eq!(queue.when_settled("other").unwrap().phase, LandingPhase::Settled);
+        assert_eq!(
+            queue.when_settled("other").unwrap().phase,
+            LandingPhase::Settled
+        );
         open.send(()).unwrap();
-        assert_eq!(queue.when_settled("two").unwrap().phase, LandingPhase::Settled);
-        assert_eq!((queue.pending("a"), queue.status("never"), queue.when_settled("never")), (0, None, None));
+        assert_eq!(
+            queue.when_settled("two").unwrap().phase,
+            LandingPhase::Settled
+        );
+        assert_eq!(
+            (
+                queue.pending("a"),
+                queue.status("never"),
+                queue.when_settled("never")
+            ),
+            (0, None, None)
+        );
     }
 
     #[test]
@@ -274,11 +345,25 @@ mod tests {
         let queue = LandingQueue::default();
         queue.enqueue("a", "fails", || Err("git died".into()));
         queue.enqueue("a", "panics", || panic!("boom"));
-        queue.enqueue("a", "lands", || Ok(Some(LandResult { outcome: Some(LandOutcome::Unlanded), reason: Some("conflict".into()) })));
+        queue.enqueue("a", "lands", || {
+            Ok(Some(LandResult {
+                outcome: Some(LandOutcome::Unlanded),
+                reason: Some("conflict".into()),
+            }))
+        });
         let last = queue.when_settled("lands").unwrap();
-        assert_eq!((last.outcome, last.reason.as_deref()), (Some(LandOutcome::Unlanded), Some("conflict")));
-        assert_eq!(queue.status("fails").unwrap().error.as_deref(), Some("git died"));
-        assert_eq!(queue.status("panics").unwrap().error.as_deref(), Some("boom"));
+        assert_eq!(
+            (last.outcome, last.reason.as_deref()),
+            (Some(LandOutcome::Unlanded), Some("conflict"))
+        );
+        assert_eq!(
+            queue.status("fails").unwrap().error.as_deref(),
+            Some("git died")
+        );
+        assert_eq!(
+            queue.status("panics").unwrap().error.as_deref(),
+            Some("boom")
+        );
     }
 
     #[test]
@@ -297,6 +382,9 @@ mod tests {
         assert!(is_open(&queue.status("a").unwrap()));
         assert_eq!(queue.status("b"), None);
         open.send(()).unwrap();
-        assert_eq!(queue.when_settled("a").unwrap().phase, LandingPhase::Settled);
+        assert_eq!(
+            queue.when_settled("a").unwrap().phase,
+            LandingPhase::Settled
+        );
     }
 }

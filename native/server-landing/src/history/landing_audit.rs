@@ -90,7 +90,9 @@ impl AuditSummary {
 fn verdict_of(from: &dyn AuditSources, task: &AuditTask) -> Result<LandingState, String> {
     let commit = filled(task.delivery_commit.as_deref());
     let repo = from.repo_path(&task.project_id).filter(|r| !r.is_empty());
-    let Some(repo) = repo.as_deref() else { return Ok(LandingState::Unverifiable) };
+    let Some(repo) = repo.as_deref() else {
+        return Ok(LandingState::Unverifiable);
+    };
     let status = commit.map(|c| from.commit_status(repo, c)).transpose()?;
     let mut state = status.map_or(LandingState::Unverifiable, classify_landing);
     // An accusation gets one more question before it is written; an empty commit is
@@ -127,10 +129,14 @@ pub fn audit_landings(from: &dyn AuditSources) -> Result<AuditSummary, String> {
         let before = from.previous_state(&task.id);
         // With no commit there is nothing to verify, but an accusation already
         // written is WITHDRAWN: a land stamps it when asked and counts on this pass.
-        if filled(task.delivery_commit.as_deref()).is_none() && before != Some(LandingState::Unlanded) {
+        if filled(task.delivery_commit.as_deref()).is_none()
+            && before != Some(LandingState::Unlanded)
+        {
             continue;
         }
-        let state = match verdict_of(from, &task).and_then(|state| from.record(&task.id, state, &checked_at).map(|()| state)) {
+        let state = match verdict_of(from, &task)
+            .and_then(|state| from.record(&task.id, state, &checked_at).map(|()| state))
+        {
             Ok(state) => state,
             Err(error) => {
                 summary.unverifiable += 1;
@@ -143,13 +149,19 @@ pub fn audit_landings(from: &dyn AuditSources) -> Result<AuditSummary, String> {
         if state != LandingState::Unlanded {
             continue;
         }
-        *if task.status == "review" { &mut in_review } else { &mut debt } += 1;
+        *if task.status == "review" {
+            &mut in_review
+        } else {
+            &mut debt
+        } += 1;
         if before != Some(LandingState::Unlanded) {
             from.log(&format!(
                 "[landing-audit] {}: consegnato su {} ({}) ma NON su main", // allow-italian: the log line of Bun
                 task.id,
                 task.delivery_branch.as_deref().unwrap_or("?"),
-                task.delivery_commit.as_deref().map_or("senza commit", |c| head(c, 8)), // allow-italian: the log line of Bun
+                task.delivery_commit
+                    .as_deref()
+                    .map_or("senza commit", |c| head(c, 8)), // allow-italian: the log line of Bun
             ));
             from.newly_unlanded(&task);
         }
@@ -195,8 +207,25 @@ mod tests {
     }
 
     fn fake(status: CommitStatus) -> Fake {
-        let task = AuditTask { id: "t".into(), project_id: "p".into(), delivery_branch: Some("b".into()), delivery_commit: Some("abcdef1234".into()), status: "done".into() };
-        Fake { task, repo: true, status: Ok(status), debt: None, merge: None, on_main: OnMain::NotAsked, local: false, before: None, said: RefCell::default(), recorded: RefCell::default() }
+        let task = AuditTask {
+            id: "t".into(),
+            project_id: "p".into(),
+            delivery_branch: Some("b".into()),
+            delivery_commit: Some("abcdef1234".into()),
+            status: "done".into(),
+        };
+        Fake {
+            task,
+            repo: true,
+            status: Ok(status),
+            debt: None,
+            merge: None,
+            on_main: OnMain::NotAsked,
+            local: false,
+            before: None,
+            said: RefCell::default(),
+            recorded: RefCell::default(),
+        }
     }
 
     impl AuditSources for Fake {
@@ -260,8 +289,15 @@ mod tests {
             (CommitStatus::Empty, None, Unverifiable, true),
             (CommitStatus::Gone, Some(Unlanded), Unverifiable, false),
         ] {
-            let got = Fake { debt, ..fake(status) };
-            assert_eq!((state(&got), heard(&got, "debt")), (Some(want), asked), "{status:?}");
+            let got = Fake {
+                debt,
+                ..fake(status)
+            };
+            assert_eq!(
+                (state(&got), heard(&got, "debt")),
+                (Some(want), asked),
+                "{status:?}"
+            );
         }
     }
 
@@ -274,20 +310,60 @@ mod tests {
             (OnMain::No, Some(true), Landed),
             (OnMain::NotAsked, None, Landed),
         ] {
-            let mut got = Fake { on_main, merge, ..fake(CommitStatus::Merged) };
+            let mut got = Fake {
+                on_main,
+                merge,
+                ..fake(CommitStatus::Merged)
+            };
             got.task.status = "review".into();
             assert_eq!(state(&got), Some(want), "{on_main:?} {merge:?}");
         }
-        assert_eq!(state(&Fake { on_main: OnMain::No, ..fake(CommitStatus::Merged) }), Some(Landed));
+        assert_eq!(
+            state(&Fake {
+                on_main: OnMain::No,
+                ..fake(CommitStatus::Merged)
+            }),
+            Some(Landed)
+        );
     }
 
     #[test]
     fn the_land_merge_answers_when_the_commit_is_gone_and_a_local_land_is_unpushed() {
-        assert_eq!(state(&Fake { merge: Some(true), ..fake(CommitStatus::Gone) }), Some(Landed));
-        assert_eq!(state(&Fake { merge: Some(false), ..fake(CommitStatus::Gone) }), Some(Unverifiable));
-        assert_eq!(state(&Fake { local: true, ..fake(CommitStatus::Unmerged) }), Some(Unpushed));
-        assert_eq!(state(&Fake { local: true, ..fake(CommitStatus::Merged) }), Some(Landed));
-        assert_eq!(state(&Fake { repo: false, ..fake(CommitStatus::Unmerged) }), Some(Unverifiable));
+        assert_eq!(
+            state(&Fake {
+                merge: Some(true),
+                ..fake(CommitStatus::Gone)
+            }),
+            Some(Landed)
+        );
+        assert_eq!(
+            state(&Fake {
+                merge: Some(false),
+                ..fake(CommitStatus::Gone)
+            }),
+            Some(Unverifiable)
+        );
+        assert_eq!(
+            state(&Fake {
+                local: true,
+                ..fake(CommitStatus::Unmerged)
+            }),
+            Some(Unpushed)
+        );
+        assert_eq!(
+            state(&Fake {
+                local: true,
+                ..fake(CommitStatus::Merged)
+            }),
+            Some(Landed)
+        );
+        assert_eq!(
+            state(&Fake {
+                repo: false,
+                ..fake(CommitStatus::Unmerged)
+            }),
+            Some(Unverifiable)
+        );
     }
 
     #[test]
@@ -304,10 +380,16 @@ mod tests {
         let first = fake(CommitStatus::Unmerged);
         state(&first);
         assert!(heard(&first, "announced"));
-        let again = Fake { before: Some(Unlanded), ..fake(CommitStatus::Unmerged) };
+        let again = Fake {
+            before: Some(Unlanded),
+            ..fake(CommitStatus::Unmerged)
+        };
         state(&again);
         assert!(!heard(&again, "announced"));
-        let broken = Fake { status: Err("git broke".into()), ..fake(CommitStatus::Gone) };
+        let broken = Fake {
+            status: Err("git broke".into()),
+            ..fake(CommitStatus::Gone)
+        };
         let summary = audit_landings(&broken).unwrap();
         assert_eq!((summary.checked, summary.unverifiable), (0, 1));
         assert!(heard(&broken, "[landing-audit] error on t: git broke"));

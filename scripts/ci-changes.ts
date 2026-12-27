@@ -124,6 +124,8 @@ export const PROCESS_GROUPS_TRIGGERS: readonly RegExp[] = [
   ...TEST_RUNTIME,
   /^scripts\/(gate-slot|heavy-slot-client|stray-ai-bridges|fix-node-pty-exec-bit|pr-overlap-lib|check-e2e-touched|e2e-quarantine)\.ts$/,
   /^scripts\/claude-hooks\//,
+  // The worktree birth the macOS leg runs is the turn host.
+  /^native\/turn-host\//,
 ];
 
 /** The Rust crates, the server the sidecar compiles, the native addon, and the tests the job runs. */
@@ -134,7 +136,6 @@ export const TAURI_TRIGGERS: readonly RegExp[] = [
   /^public\//,
   /^tests\/tauri-shell\//,
   /^tests\/integration\//,
-  /^tests\/contract\//,
   /^scripts\/(gate-slot|heavy-slot-client|stray-ai-bridges|fix-node-pty-exec-bit|measure-file-tree|gen-migrations-manifest|build-[\w-]+|check-cross-shell|offload-broker-core|pr-overlap-lib|check-e2e-touched|e2e-quarantine|check-inp-shell|lag-by-profile)\.(ts|sh)$/,
   /^scripts\/claude-hooks\//,
   ...RUST_ROOT_CONFIG,
@@ -169,7 +170,13 @@ export const TAURI_EVERY_SYSTEM: readonly RegExp[] = [
  * The saves and copies of the home files, which take another way on macOS: the
  * macOS leg of `process-groups` runs their tests, no leg of `tauri` does.
  */
-export const MACOS_ONLY_TRIGGERS: readonly RegExp[] = [/^server\/(lib|routes)\/home-files[\w.-]*\.ts$/, /^server\/lib\/(rename-exclusive|secret-content)\.ts$/];
+export const MACOS_ONLY_TRIGGERS: readonly RegExp[] = [
+  /^server\/(lib|routes)\/home-files[\w.-]*\.ts$/,
+  /^server\/lib\/(rename-exclusive|secret-content)\.ts$/,
+  // Clones on APFS: `native/turn-host` is already a system-sensitive input.
+  /^server\/services\/worktree-add[\w.-]*\.ts$/,
+  /^scripts\/claude-hooks\/worktree-hook\.sh$/,
+];
 
 /** The files whose import closure the macOS and Windows legs execute with per-system branches. */
 export const OS_SENSITIVE_ENTRIES: readonly string[] = [

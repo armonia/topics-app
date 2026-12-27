@@ -43,7 +43,9 @@ pub fn parse_merged_pull_requests(out: &str) -> Result<Vec<BranchPullRequest>, S
     let parsed: Value = serde_json::from_str(out).map_err(|error| error.to_string())?;
     let repository = &parsed["data"]["repository"];
     let pulls = &repository["pullRequests"];
-    let nodes = pulls["nodes"].as_array().ok_or("no pull requests in the answer")?;
+    let nodes = pulls["nodes"]
+        .as_array()
+        .ok_or("no pull requests in the answer")?;
     if truthy(&pulls["pageInfo"]["hasNextPage"]) || nodes.len() > MERGED_PR_LIMIT {
         return Err(format!("more than {MERGED_PR_LIMIT} merged pull requests"));
     }
@@ -59,27 +61,56 @@ pub fn parse_merged_pull_requests(out: &str) -> Result<Vec<BranchPullRequest>, S
             into_default: Some(base.is_some() && base == main),
         })
     };
-    nodes.iter().map(|node| read(node).ok_or_else(|| "a pull request is not an object".to_owned())).collect()
+    nodes
+        .iter()
+        .map(|node| read(node).ok_or_else(|| "a pull request is not an object".to_owned()))
+        .collect()
 }
 
 /// Every merged pull request of `branch` in `repo` (owner/name), newest first.
-pub fn fetch_merged_pull_requests(runner: &dyn Runner, cwd: &str, repo: &str, branch: &str, timeout: std::time::Duration) -> Result<Vec<BranchPullRequest>, String> {
+pub fn fetch_merged_pull_requests(
+    runner: &dyn Runner,
+    cwd: &str,
+    repo: &str,
+    branch: &str,
+    timeout: std::time::Duration,
+) -> Result<Vec<BranchPullRequest>, String> {
     let mut parts = repo.split('/');
     let mut variable = |name: &str| format!("{name}={}", parts.next().unwrap_or("undefined"));
     let (owner, name) = (variable("o"), variable("n"));
     let (query, branch) = (format!("query={QUERY}"), format!("b={branch}"));
-    let argv = ["gh", "api", "graphql", "-f", &query, "-f", &owner, "-f", &name, "-f", &branch];
-    let out = runner.run(&Command { argv: &argv, cwd: Some(cwd), timeout, ..Command::default() });
+    let argv = [
+        "gh", "api", "graphql", "-f", &query, "-f", &owner, "-f", &name, "-f", &branch,
+    ];
+    let out = runner.run(&Command {
+        argv: &argv,
+        cwd: Some(cwd),
+        timeout,
+        ..Command::default()
+    });
     if out.code != 0 {
-        let why = if out.stderr.is_empty() { &out.stdout } else { &out.stderr };
-        return Err(format!("gh api graphql exited {}: {}", out.code, head(trim(why), 400)));
+        let why = if out.stderr.is_empty() {
+            &out.stdout
+        } else {
+            &out.stderr
+        };
+        return Err(format!(
+            "gh api graphql exited {}: {}",
+            out.code,
+            head(trim(why), 400)
+        ));
     }
-    parse_merged_pull_requests(&out.stdout).map_err(|error| format!("gh api graphql: unreadable answer ({error})"))
+    parse_merged_pull_requests(&out.stdout)
+        .map_err(|error| format!("gh api graphql: unreadable answer ({error})"))
 }
 
 /// Does one of them carry `sha`: merged into the default branch, with a head that
 /// is `sha` or descends from it. A failed lookup proves nothing.
-pub fn merged_pull_request_carries(got: &Result<Vec<BranchPullRequest>, String>, sha: &str, is_ancestor: &dyn Fn(&str, &str) -> bool) -> bool {
+pub fn merged_pull_request_carries(
+    got: &Result<Vec<BranchPullRequest>, String>,
+    sha: &str,
+    is_ancestor: &dyn Fn(&str, &str) -> bool,
+) -> bool {
     let Ok(pulls) = got else { return false };
     pulls
         .iter()
@@ -94,16 +125,28 @@ mod tests {
     use super::*;
 
     fn answer(nodes: &str, more: bool) -> String {
-        format!(r#"{{"data":{{"repository":{{"defaultBranchRef":{{"name":"main"}},"pullRequests":{{"pageInfo":{{"hasNextPage":{more}}},"nodes":[{nodes}]}}}}}}}}"#)
+        format!(
+            r#"{{"data":{{"repository":{{"defaultBranchRef":{{"name":"main"}},"pullRequests":{{"pageInfo":{{"hasNextPage":{more}}},"nodes":[{nodes}]}}}}}}}}"#
+        )
     }
 
     #[test]
     fn a_partial_or_unreadable_answer_is_an_error() {
-        let node = r#"{"number":1,"baseRefName":"main","headRefOid":"h","mergeCommit":{"oid":"m"}}"#;
-        assert_eq!(parse_merged_pull_requests(&answer(node, false)).unwrap()[0].into_default, Some(true));
+        let node =
+            r#"{"number":1,"baseRefName":"main","headRefOid":"h","mergeCommit":{"oid":"m"}}"#;
+        assert_eq!(
+            parse_merged_pull_requests(&answer(node, false)).unwrap()[0].into_default,
+            Some(true)
+        );
         assert!(parse_merged_pull_requests(&answer(node, true)).is_err());
         assert!(parse_merged_pull_requests(&answer(&vec![node; 21].join(","), false)).is_err());
-        for bad in ["", "null", "{}", r#"{"data":{"repository":null}}"#, &answer("null", false)] {
+        for bad in [
+            "",
+            "null",
+            "{}",
+            r#"{"data":{"repository":null}}"#,
+            &answer("null", false),
+        ] {
             assert!(parse_merged_pull_requests(bad).is_err(), "{bad}");
         }
         let refused = Scripted::new(|_| (1, "rate limited".into()));
@@ -114,10 +157,25 @@ mod tests {
 
     #[test]
     fn only_a_merge_into_the_default_branch_with_that_head_counts() {
-        let pr = |state, into_default, head: Option<&str>| BranchPullRequest { number: Some(1), state, merge_commit: None, head_ref_oid: head.map(Into::into), into_default };
-        let carries = |pr| merged_pull_request_carries(&Ok(vec![pr]), "sha", &|_, head| head == "later");
-        assert!(carries(pr(PullRequestState::Merged, Some(true), Some("sha"))));
-        assert!(carries(pr(PullRequestState::Merged, Some(true), Some("later"))));
+        let pr = |state, into_default, head: Option<&str>| BranchPullRequest {
+            number: Some(1),
+            state,
+            merge_commit: None,
+            head_ref_oid: head.map(Into::into),
+            into_default,
+        };
+        let carries =
+            |pr| merged_pull_request_carries(&Ok(vec![pr]), "sha", &|_, head| head == "later");
+        assert!(carries(pr(
+            PullRequestState::Merged,
+            Some(true),
+            Some("sha")
+        )));
+        assert!(carries(pr(
+            PullRequestState::Merged,
+            Some(true),
+            Some("later")
+        )));
         for no in [
             pr(PullRequestState::Closed, Some(true), Some("sha")),
             pr(PullRequestState::Merged, Some(false), Some("sha")),

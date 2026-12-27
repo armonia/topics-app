@@ -22,7 +22,11 @@ pub struct Slot<'a>(&'a Slots);
 
 impl Slots {
     pub fn new(max: usize) -> Self {
-        Self { max: max.max(1), state: Mutex::default(), freed: Condvar::new() }
+        Self {
+            max: max.max(1),
+            state: Mutex::default(),
+            freed: Condvar::new(),
+        }
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -44,7 +48,10 @@ impl Slots {
         let ticket = state.next;
         state.next += 1;
         state.waiting.push_back(ticket);
-        Turn { slots: self, ticket }
+        Turn {
+            slots: self,
+            ticket,
+        }
     }
 }
 
@@ -65,7 +72,11 @@ impl<'a> Turn<'a> {
             if left.is_zero() {
                 return None;
             }
-            state = slots.freed.wait_timeout(state, left).unwrap_or_else(|p| p.into_inner()).0;
+            state = slots
+                .freed
+                .wait_timeout(state, left)
+                .unwrap_or_else(|p| p.into_inner())
+                .0;
         }
         state.waiting.pop_front();
         state.active += 1;

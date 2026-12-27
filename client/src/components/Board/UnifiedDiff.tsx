@@ -12,6 +12,7 @@ import { ChangedFileEntry } from '../Git/ChangedFileList';
 import { rowFromDiffStat } from '../Git/changedFiles';
 import { shortcut } from '../../lib/shortcutLabel';
 import { SpinnerFallback } from '../Shared/Spinner';
+import { useTextDraft } from '../../hooks/useTextDraft';
 
 /**
  * GitHub-style unified diff for a raw `git diff` patch (a card's delivery, one
@@ -53,6 +54,8 @@ export interface DiffReview {
   notes: DiffNote[];
   onAddNote: (note: Omit<DiffNote, 'id'>) => void;
   onRemoveNote: (id: string) => void;
+  /** Which review this is, so a half-written note finds its own line again. */
+  draftScope?: string;
 }
 
 /** Sticky gutter: two numbers and the hook. It stays on the left while the line scrolls. */
@@ -66,9 +69,11 @@ const GUTTER = 'sticky shrink-0 select-none bg-app-inset px-1 text-right text-mi
  */
 const OVERLAY = 'sticky left-0 w-[min(34rem,100%)] max-w-[calc(100vw-5rem)]';
 
-function NoteComposer({ onSave, onCancel }: { onSave: (body: string) => void; onCancel: () => void }) {
+function NoteComposer({ draftKey, onSave, onCancel }: { draftKey: string; onSave: (body: string) => void; onCancel: () => void }) {
   const tr = useT();
-  const [text, setText] = useState('');
+  const [text, setText, clearText] = useTextDraft(draftKey);
+  const save = () => { if (!text.trim()) return; onSave(text); clearText(); };
+  const cancel = () => { clearText(); onCancel(); };
   return (
     <div className={`${OVERLAY} border-y border-app-border bg-app-inset p-1.5`}>
       <textarea
@@ -76,8 +81,8 @@ function NoteComposer({ onSave, onCancel }: { onSave: (body: string) => void; on
         value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Escape') { e.preventDefault(); onCancel(); }
-          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (text.trim()) onSave(text); }
+          if (e.key === 'Escape') { e.preventDefault(); cancel(); }
+          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save(); }
         }}
         rows={2}
         placeholder={tr('diff.note.placeholder')}
@@ -85,13 +90,13 @@ function NoteComposer({ onSave, onCancel }: { onSave: (body: string) => void; on
       />
       <div className="mt-1 flex items-center gap-1.5">
         <button
-          onClick={() => text.trim() && onSave(text)}
+          onClick={save}
           disabled={!text.trim()}
           className="rounded bg-indigo-500/20 px-2 py-0.5 font-sans text-mini text-indigo-200 hover:bg-indigo-500/30 disabled:opacity-40"
         >
           {tr('common.add')}
         </button>
-        <button onClick={onCancel} className="rounded px-2 py-0.5 font-sans text-mini text-app-text-secondary hover:text-app-text">
+        <button onClick={cancel} className="rounded px-2 py-0.5 font-sans text-mini text-app-text-secondary hover:text-app-text">
           {tr('common.cancel')}
         </button>
         <span className="ml-auto font-sans text-mini text-app-text-faint">{shortcut('↵')}</span>
@@ -197,6 +202,7 @@ export function DiffLines({ path, body, review }: { path: string; body: string; 
             ))}
             {composingAt === key && anchor && (
               <NoteComposer
+                draftKey={`diff-note:${review!.draftScope ?? ''}:${path}:${anchor.side}:${anchor.line}`}
                 onCancel={() => setComposingAt(null)}
                 onSave={(body) => {
                   review!.onAddNote({ path, line: anchor.line, side: anchor.side, code: row.raw, body });

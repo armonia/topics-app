@@ -7,6 +7,7 @@ use std::sync::{Arc, Weak};
 
 use axum::Router;
 use serde_json::json;
+use topics_server_browser::remote_pc::RemotePc;
 use topics_server_browser::socket::{serve, webrtc_sidecar, ChromiumPane, PaneHub};
 use topics_server_browser::state::StateStore;
 use topics_server_browser::{slice, EngineHooks, Viewport};
@@ -58,7 +59,7 @@ fn persist_navigation(ctx: &Ctx, context: &str, url: &str, viewport: Viewport) {
 }
 
 fn hooks(app: &Arc<App>, hub: &Arc<PaneHub>) -> EngineHooks {
-    let (viewers, before) = (hub.clone(), hub.clone());
+    let (viewers, before, watched, rebuilt) = (hub.clone(), hub.clone(), hub.clone(), hub.clone());
     let ctx: Ctx = app.ctx.clone();
     // The routes' crate is installed after this one: looked up when a hook fires.
     let support = |registry: &Weak<App>| registry.upgrade().and_then(|app| app.services.find::<EngineSupport>());
@@ -79,6 +80,8 @@ fn hooks(app: &Arc<App>, hub: &Arc<PaneHub>) -> EngineHooks {
             None => refuse(url),
         }),
         rewrite_dom_event: Arc::new(topics_server_agents_around::api::rewrite_dom_event_resources),
+        is_watched: Arc::new(move |context| watched.is_watched(context)),
+        on_rebuilt: Arc::new(move |context| rebuilt.reattach_viewers(context)),
         before_open: Arc::new(move |context| {
             let hub = before.clone();
             Box::pin(async move { hub.before_context(&context).await })
@@ -91,7 +94,7 @@ pub fn install(app: &Arc<App>) {
     // A revoked device loses its browser sockets.
     hub.watch_devices(app.ctx.db.clone());
     // The one engine of the process; it sweeps the orphans of a dead server.
-    let engine = slice::engine(&app.ctx, hooks(app, &hub));
+    let engine = slice::engine(&app.ctx, hooks(app, &hub), RemotePc::from_env(&app.root));
     hub.attach(Arc::new(ChromiumPane::new(engine.clone(), slice::engine_registry())));
     pages::install(app, &hub);
     app.services.put(engine);

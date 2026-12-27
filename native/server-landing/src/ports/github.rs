@@ -6,7 +6,9 @@ use serde_json::Value;
 
 use super::Got;
 
-fn nullable<'de, D: serde::Deserializer<'de>, T: Default + Deserialize<'de>>(input: D) -> Result<T, D::Error> {
+fn nullable<'de, D: serde::Deserializer<'de>, T: Default + Deserialize<'de>>(
+    input: D,
+) -> Result<T, D::Error> {
     Ok(Option::<T>::deserialize(input)?.unwrap_or_default())
 }
 
@@ -132,10 +134,24 @@ pub trait GithubPulls: Send + Sync {
     fn contains(&self, cwd: &str, sha: &str, of: &str) -> Got<bool>;
     fn open_pull_request(&self, cwd: &str, repo: &str, branch: &str) -> Got<Option<OpenPull>>;
     /// Opens a draft, or gives back the one already open. The answer is its number.
-    fn draft_pull_request(&self, cwd: &str, repo: &str, branch: &str, title: &str, body: &str) -> Got<u64>;
+    fn draft_pull_request(
+        &self,
+        cwd: &str,
+        repo: &str,
+        branch: &str,
+        title: &str,
+        body: &str,
+    ) -> Got<u64>;
     fn mark_ready(&self, cwd: &str, repo: &str, pr: u64) -> Got<()>;
     /// `queue`: the method and the message are the queue's.
-    fn enable_auto_merge(&self, cwd: &str, repo: &str, pr: u64, subject: &str, queue: bool) -> Got<()>;
+    fn enable_auto_merge(
+        &self,
+        cwd: &str,
+        repo: &str,
+        pr: u64,
+        subject: &str,
+        queue: bool,
+    ) -> Got<()>;
     fn disable_auto_merge(&self, cwd: &str, repo: &str, pr: u64) -> Got<()>;
     fn pull_request_state(&self, cwd: &str, repo: &str, pr: u64) -> Got<PullStatus>;
 }

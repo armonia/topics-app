@@ -15,22 +15,49 @@ pub struct OnMainProof {
 fn main_proof_commit(git: Git<'_>, repo: &str, task_id: &str, main_ref: &str) -> Option<String> {
     let sha_of = |args: &[&str]| {
         let out = git.run(repo, args);
-        (out.code == 0).then(|| trim(&out.stdout).to_owned()).filter(|sha| is_full_sha(sha))
+        (out.code == 0)
+            .then(|| trim(&out.stdout).to_owned())
+            .filter(|sha| is_full_sha(sha))
     };
     let id = head(task_id, 8);
     let named = if super::text::length(id) >= 8 {
-        sha_of(&["log", "-1", "--format=%H", "-i", "-F", &format!("--grep={id}"), main_ref])
+        sha_of(&[
+            "log",
+            "-1",
+            "--format=%H",
+            "-i",
+            "-F",
+            &format!("--grep={id}"),
+            main_ref,
+        ])
     } else {
         None
     };
-    named.or_else(|| sha_of(&["rev-parse", "--verify", "--quiet", &format!("{main_ref}^{{commit}}")]))
+    named.or_else(|| {
+        sha_of(&[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("{main_ref}^{{commit}}"),
+        ])
+    })
 }
 
-pub fn content_proof(git: Git<'_>, repos: &dyn RepoReads, repo: &str, sha: &str, main_ref: &str, task_id: &str) -> Option<OnMainProof> {
+pub fn content_proof(
+    git: Git<'_>,
+    repos: &dyn RepoReads,
+    repo: &str,
+    sha: &str,
+    main_ref: &str,
+    task_id: &str,
+) -> Option<OnMainProof> {
     if !repos.branch_content_is_on_main(repo, sha, main_ref) {
         return None;
     }
-    main_proof_commit(git, repo, task_id, main_ref).map(|commit| OnMainProof { commit, repo_path: repo.into() })
+    main_proof_commit(git, repo, task_id, main_ref).map(|commit| OnMainProof {
+        commit,
+        repo_path: repo.into(),
+    })
 }
 
 #[cfg(test)]
@@ -45,13 +72,26 @@ mod tests {
         repo.git(&["switch", "-qc", "topics/x"]);
         repo.commit("a", "one", "work");
         repo.git(&["switch", "-q", "main"]);
-        let ask = |id: &str| content_proof(Git::query(&LocalRunner), &Repos, repo.path(), "topics/x", "main", id).map(|p| p.commit);
+        let ask = |id: &str| {
+            content_proof(
+                Git::query(&LocalRunner),
+                &Repos,
+                repo.path(),
+                "topics/x",
+                "main",
+                id,
+            )
+            .map(|p| p.commit)
+        };
         assert_eq!(ask("abcdef12-3"), None);
         repo.commit("a", "one", "squash (card ABCDEF12)");
         let squash = repo.git(&["rev-parse", "HEAD"]);
         repo.commit("later", "x", "later");
         assert_eq!(ask("abcdef12-3"), Some(squash));
         let tip = repo.git(&["rev-parse", "HEAD"]);
-        assert_eq!((ask("99999999"), ask("abc")), (Some(tip.clone()), Some(tip)));
+        assert_eq!(
+            (ask("99999999"), ask("abc")),
+            (Some(tip.clone()), Some(tip))
+        );
     }
 }

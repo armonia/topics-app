@@ -15,7 +15,10 @@ use crate::ports::{Card, Cards, LandIntent};
 pub enum StallAnswer {
     Retry,
     /// Rounds in a row, and when the first one was (ms).
-    GiveUp { rounds: u32, since: i64 },
+    GiveUp {
+        rounds: u32,
+        since: i64,
+    },
 }
 
 /// A streak per card, cleared by any land that got past the wait.
@@ -28,7 +31,11 @@ pub struct LandStall {
 
 impl LandStall {
     pub fn new(max_rounds: Option<u32>, max_ms: Option<i64>) -> Self {
-        Self { max_rounds, max_ms, streak: Mutex::default() }
+        Self {
+            max_rounds,
+            max_ms,
+            streak: Mutex::default(),
+        }
     }
 
     fn streak(&self) -> MutexGuard<'_, HashMap<String, (u32, i64)>> {
@@ -42,8 +49,12 @@ impl LandStall {
         if !stalled {
             return StallAnswer::Retry;
         }
-        let (rounds, since) = last.map_or((1, now), |(rounds, since)| (rounds.saturating_add(1), since));
-        if self.max_rounds.is_some_and(|max| rounds >= max) || self.max_ms.is_some_and(|max| now - since >= max) {
+        let (rounds, since) = last.map_or((1, now), |(rounds, since)| {
+            (rounds.saturating_add(1), since)
+        });
+        if self.max_rounds.is_some_and(|max| rounds >= max)
+            || self.max_ms.is_some_and(|max| now - since >= max)
+        {
             return StallAnswer::GiveUp { rounds, since };
         }
         streak.insert(task_id.into(), (rounds, since));
@@ -65,11 +76,23 @@ pub fn clock(ms: i64) -> String {
 }
 
 /// The land stops retrying: the decision goes back to a person, with the reason in front.
-pub fn land_hand_to_person(intent: &dyn LandIntent, cards: &dyn Cards, project_id: &str, task_id: &str, why: &str) {
+pub fn land_hand_to_person(
+    intent: &dyn LandIntent,
+    cards: &dyn Cards,
+    project_id: &str,
+    task_id: &str,
+    why: &str,
+) {
     let ask = format!("Land fermo: {}", head(why, 220)); // allow-italian: question shown on the card
-    match intent.clear_land_intent(task_id).and_then(|()| intent.ask_person(project_id, task_id, &ask)) {
+    match intent
+        .clear_land_intent(task_id)
+        .and_then(|()| intent.ask_person(project_id, task_id, &ask))
+    {
         Ok(card) => cards.publish(project_id, &card),
-        Err(error) => eprintln!("[land] {} not handed to a person: {error}", head(task_id, 8)),
+        Err(error) => eprintln!(
+            "[land] {} not handed to a person: {error}",
+            head(task_id, 8)
+        ),
     }
 }
 
@@ -93,10 +116,22 @@ mod tests {
         let stall = LandStall::new(Some(3), Some(1_000));
         assert_eq!(stall.round("a", true, 10), StallAnswer::Retry);
         assert_eq!(stall.round("a", true, 20), StallAnswer::Retry);
-        assert_eq!(stall.round("a", true, 30), StallAnswer::GiveUp { rounds: 3, since: 10 });
+        assert_eq!(
+            stall.round("a", true, 30),
+            StallAnswer::GiveUp {
+                rounds: 3,
+                since: 10
+            }
+        );
         assert_eq!(stall.round("a", true, 40), StallAnswer::Retry);
         assert_eq!(stall.round("a", false, 50), StallAnswer::Retry);
         assert_eq!(stall.round("a", true, 60), StallAnswer::Retry);
-        assert_eq!(stall.round("a", true, 1_060), StallAnswer::GiveUp { rounds: 2, since: 60 });
+        assert_eq!(
+            stall.round("a", true, 1_060),
+            StallAnswer::GiveUp {
+                rounds: 2,
+                since: 60
+            }
+        );
     }
 }

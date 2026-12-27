@@ -23,8 +23,20 @@ pub(super) fn stop(code: LandSkipCode, reason: impl Into<String>) -> Answer<Stop
 /// `origin/<branch>` in a checkout that has no local one (a repo that only
 /// merges through pull requests). Only a definite "no such ref" switches.
 pub(super) fn comparable_main(ports: &MergePorts, repo: &str, branch: &str) -> Answer<String> {
-    let local = ports.git(repo, &["show-ref", "--verify", "--quiet", &format!("refs/heads/{branch}")])?;
-    Ok(if local.code == 1 { format!("origin/{branch}") } else { branch.to_owned() })
+    let local = ports.git(
+        repo,
+        &[
+            "show-ref",
+            "--verify",
+            "--quiet",
+            &format!("refs/heads/{branch}"),
+        ],
+    )?;
+    Ok(if local.code == 1 {
+        format!("origin/{branch}")
+    } else {
+        branch.to_owned()
+    })
 }
 
 pub(super) struct Landing<'a> {
@@ -55,10 +67,22 @@ pub(super) struct Landing<'a> {
     /// GitHub's queue is asked once per land.
     queue_answer: Option<Stop>,
     pub mixed: Option<Mixed>,
+    /// The branch's tip before a realign made here moved it.
+    tip_before_realign: Option<String>,
+    /// Set when the land may only go through the card's pull request: no local merge
+    /// in its place.
+    pub(super) pr_only: bool,
 }
 
 impl<'a> Landing<'a> {
-    pub fn new(ports: &'a MergePorts, task_id: &'a str, title: &'a str, delivery: &'a DeliverySnapshot, declared: Option<DeclaredDelivery>, target: TaskMergeTarget) -> Self {
+    pub fn new(
+        ports: &'a MergePorts,
+        task_id: &'a str,
+        title: &'a str,
+        delivery: &'a DeliverySnapshot,
+        declared: Option<DeclaredDelivery>,
+        target: TaskMergeTarget,
+    ) -> Self {
         Self {
             ports,
             task_id,
@@ -78,6 +102,8 @@ impl<'a> Landing<'a> {
             merge_message: head(&one_line(&format!("merge task {task_id}: {title}")), 200),
             queue_answer: None,
             mixed: None,
+            tip_before_realign: None,
+            pr_only: false,
         }
     }
 
@@ -116,7 +142,8 @@ impl<'a> Landing<'a> {
             }
             self.main_ref = self.base.clone();
         }
-        self.checkout_branch = ports.word(&self.repo, &["symbolic-ref", "--short", "-q", "HEAD"])?;
+        self.checkout_branch =
+            ports.word(&self.repo, &["symbolic-ref", "--short", "-q", "HEAD"])?;
         if let Some(stopped) = self.arrived()? {
             return Ok(Some(stopped));
         }
@@ -132,13 +159,26 @@ impl<'a> Landing<'a> {
             return self.nothing_to_land().map(Some);
         }
         // Squash-merged on GitHub: its commits are not on main, its content is.
-        if ports.commits.content_is_on_main(&self.repo, &self.branch, &self.main_ref)? {
-            eprintln!("[task-automerge] {}: content already on {} (squash-merged), nothing to land", self.branch, self.main_ref);
+        if ports
+            .commits
+            .content_is_on_main(&self.repo, &self.branch, &self.main_ref)?
+        {
+            eprintln!(
+                "[task-automerge] {}: content already on {} (squash-merged), nothing to land",
+                self.branch, self.main_ref
+            );
             return self.nothing_to_land().map(Some);
         }
-        if ports.commits.content_was_on_main(&self.repo, &self.branch, &self.base)? {
+        if ports
+            .commits
+            .content_was_on_main(&self.repo, &self.branch, &self.base)?
+        {
             eprintln!("[task-automerge] {}: content already in {} history (squash-merged), nothing to land", self.branch, self.base);
-            return Ok(Some(AutoMergeResult::Nothing { branch: self.branch.clone(), delivery_drift: self.drift.clone(), on_main: None }));
+            return Ok(Some(AutoMergeResult::Nothing {
+                branch: self.branch.clone(),
+                delivery_drift: self.drift.clone(),
+                on_main: None,
+            }));
         }
         // In GitHub's queue the merge group decides: no realign, no local gate, no push.
         if let Some(held) = self.queue_hold()? {
@@ -150,6 +190,15 @@ impl<'a> Landing<'a> {
         let mut total = count(&ahead.stdout);
         // With no local main the pull request is merged outside the board, on the
         // head GitHub has: a realign commit made here would never reach it.
+        self.tip_before_realign = ports.word(
+            &self.repo,
+            &[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                &format!("{}^{{commit}}", self.branch),
+            ],
+        )?;
         if self.has_local_main {
             if let Some(stopped) = self.realign()? {
                 return Ok(Some(stopped));
@@ -161,28 +210,49 @@ impl<'a> Landing<'a> {
             if ahead.code != 0 {
                 return stop(
                     LandSkipCode::BranchMissing,
-                    format!("branch '{}' non più confrontabile con '{}' dopo il riallineamento", self.branch, self.main_ref), // allow-italian: shown on the card
+                    format!(
+                        "branch '{}' non più confrontabile con '{}' dopo il riallineamento",
+                        self.branch, self.main_ref
+                    ), // allow-italian: shown on the card
                 );
             }
             total = count(&ahead.stdout);
         }
         // Two migrations with one number: the second would never be applied, in silence.
-        if let Some(reason) = ports.commits.migration_collision(&self.repo, &self.branch, &self.main_ref)? {
-            return Ok(Some(AutoMergeResult::Skipped(Skipped { reason, code: None, note: None })));
+        if let Some(reason) =
+            ports
+                .commits
+                .migration_collision(&self.repo, &self.branch, &self.main_ref)?
+        {
+            return Ok(Some(AutoMergeResult::Skipped(Skipped {
+                reason,
+                code: None,
+                note: None,
+            })));
         }
         self.only_its_own(total)
     }
 
     /// "To land" = neither on origin nor on the local main.
     fn ahead(&self) -> Answer<crate::ports::Output> {
-        self.ports.git(&self.repo, &["rev-list", "--count", &format!("{}..{}", self.base, self.branch), &format!("^{}", self.main_ref)])
+        self.ports.git(
+            &self.repo,
+            &[
+                "rev-list",
+                "--count",
+                &format!("{}..{}", self.base, self.branch),
+                &format!("^{}", self.main_ref),
+            ],
+        )
     }
 
     /// Is the delivery here, and the branch no older than on origin.
     fn arrived(&self) -> Answer<Stop> {
         let mut stale = origin::fetch_branch(self.ports, &self.repo, &self.branch)?;
         if stale.is_none() {
-            if let Some(delivered) = filled(self.delivery.branch.as_deref()).filter(|b| *b != self.branch) {
+            if let Some(delivered) =
+                filled(self.delivery.branch.as_deref()).filter(|b| *b != self.branch)
+            {
                 stale = origin::fetch_branch(self.ports, &self.repo, delivered)?;
             }
         }
@@ -191,7 +261,10 @@ impl<'a> Landing<'a> {
         }
         // A commit this checkout never saw: the branch here is the round BEFORE it.
         if let Some(sha) = self.delivered() {
-            if !self.ports.holds(&self.repo, &["cat-file", "-e", &format!("{sha}^{{commit}}")])? {
+            if !self.ports.holds(
+                &self.repo,
+                &["cat-file", "-e", &format!("{sha}^{{commit}}")],
+            )? {
                 return stop(
                     LandSkipCode::DeliveryAbsent,
                     format!("il commit consegnato `{}` non è in questo checkout: la consegna non è arrivata, e `{}` è il lavoro di un giro precedente", head(sha, 8), self.branch), // allow-italian: shown on the card
@@ -205,22 +278,41 @@ impl<'a> Landing<'a> {
     /// card can have had many. Every difference from what was approved is said.
     fn resolve_branch(&mut self) -> Answer<()> {
         let mut notes: Vec<String> = Vec::new();
-        if let Some(delivered) = filled(self.delivery.branch.as_deref()).filter(|b| *b != self.branch) {
-            let found = self.ports.git(&self.repo, &["rev-parse", "--verify", "--quiet", &format!("{delivered}^{{commit}}")])?;
+        if let Some(delivered) =
+            filled(self.delivery.branch.as_deref()).filter(|b| *b != self.branch)
+        {
+            let found = self.ports.git(
+                &self.repo,
+                &[
+                    "rev-parse",
+                    "--verify",
+                    "--quiet",
+                    &format!("{delivered}^{{commit}}"),
+                ],
+            )?;
             if found.code == 0 && !trim(&found.stdout).is_empty() {
                 notes.push(format!("pubblico il ramo CONSEGNATO `{delivered}`, non `{}` a cui punta il worktree vivo della card: la card ha avuto più rami e quello approvato è il primo", self.branch)); // allow-italian: board comment
                 self.branch = delivered.to_owned();
             } else {
-                notes.push(format!("il ramo consegnato `{delivered}` non esiste più (potato o rinominato): pubblico `{}`, il ramo del worktree vivo. Se la consegna aveva commit solo lì, NON sono su main", self.branch)); // allow-italian: board comment
+                notes.push(format!("il ramo consegnato `{delivered}` non esiste più (potato o rinominato): pubblico `{}`, il ramo del worktree vivo. Se la consegna aveva commit solo lì, NON sono su main", self.branch));
+                // allow-italian: board comment
             }
         }
         if let Some(sha) = self.delivered() {
-            if self.ports.holds(&self.repo, &["merge-base", "--is-ancestor", sha, &self.branch])? {
+            if self.ports.holds(
+                &self.repo,
+                &["merge-base", "--is-ancestor", sha, &self.branch],
+            )? {
                 // Main's own commits, brought in by a realign, were not added by anybody.
                 let range = format!("{sha}..{}", self.branch);
-                let mut after = self.ports.git(&self.repo, &["rev-list", "--count", "--no-merges", &range, "^origin/main"])?;
+                let mut after = self.ports.git(
+                    &self.repo,
+                    &["rev-list", "--count", "--no-merges", &range, "^origin/main"],
+                )?;
                 if after.code != 0 {
-                    after = self.ports.git(&self.repo, &["rev-list", "--count", "--no-merges", &range])?;
+                    after = self
+                        .ports
+                        .git(&self.repo, &["rev-list", "--count", "--no-merges", &range])?;
                 }
                 if let Some(n) = count(&after.stdout).filter(|n| after.code == 0 && *n > 0) {
                     notes.push(words::added_after_delivery(n));
@@ -238,7 +330,17 @@ impl<'a> Landing<'a> {
         if !self.delivery.no_realign {
             return Ok(None);
         }
-        let commit_of = |name: &str| self.ports.git(&self.repo, &["rev-parse", "--verify", "--quiet", &format!("{name}^{{commit}}")]);
+        let commit_of = |name: &str| {
+            self.ports.git(
+                &self.repo,
+                &[
+                    "rev-parse",
+                    "--verify",
+                    "--quiet",
+                    &format!("{name}^{{commit}}"),
+                ],
+            )
+        };
         let wanted = self.delivered();
         let tip = commit_of(&self.branch)?;
         let measured = wanted.map(commit_of).transpose()?;
@@ -249,16 +351,25 @@ impl<'a> Landing<'a> {
             )
         };
         if filled(self.delivery.branch.as_deref()) != Some(self.branch.as_str()) {
-            return not_as_measured("il ramo consegnato non esiste più o non è quello che atterrerebbe"); // allow-italian: shown on the card
+            return not_as_measured(
+                "il ramo consegnato non esiste più o non è quello che atterrerebbe",
+            ); // allow-italian: shown on the card
         }
         match measured {
-            Some(measured) if measured.code == 0 && tip.code == 0 && trim(&tip.stdout) == trim(&measured.stdout) => {
+            Some(measured)
+                if measured.code == 0
+                    && tip.code == 0
+                    && trim(&tip.stdout) == trim(&measured.stdout) =>
+            {
                 self.pinned = filled(Some(&measured.stdout)).map(str::to_owned);
                 Ok(None)
             }
             _ => {
                 let wanted = wanted.map_or_else(|| "sconosciuto".to_owned(), |w| head(w, 8)); // allow-italian: shown on the card
-                not_as_measured(&format!("la punta di '{}' non è più il commit consegnato ({wanted})", self.branch)) // allow-italian: shown on the card
+                not_as_measured(&format!(
+                    "la punta di '{}' non è più il commit consegnato ({wanted})",
+                    self.branch
+                )) // allow-italian: shown on the card
             }
         }
     }
@@ -267,14 +378,29 @@ impl<'a> Landing<'a> {
     fn nothing_to_land(&self) -> Answer<AutoMergeResult> {
         let mut on_main = None;
         if let Some(sha) = self.delivered() {
-            if let Some(reason) = on_main::missing(self.ports, &self.repo, sha, &self.main_ref, Some(&self.branch))? {
-                on_main = self.ports.steps.content_proof(&self.repo, sha, &self.main_ref, self.task_id)?;
+            if let Some(reason) = on_main::missing(
+                self.ports,
+                &self.repo,
+                sha,
+                &self.main_ref,
+                Some(&self.branch),
+            )? {
+                on_main = self.ports.steps.content_proof(
+                    &self.repo,
+                    sha,
+                    &self.main_ref,
+                    self.task_id,
+                )?;
                 if on_main.is_none() {
                     return Ok(AutoMergeResult::skipped(LandSkipCode::NotOnMain, reason));
                 }
             }
         }
-        Ok(AutoMergeResult::Nothing { branch: self.branch.clone(), delivery_drift: self.drift.clone(), on_main })
+        Ok(AutoMergeResult::Nothing {
+            branch: self.branch.clone(),
+            delivery_drift: self.drift.clone(),
+            on_main,
+        })
     }
 
     /// A branch is pruned after a good land, so a missing one is not a loss by
@@ -287,8 +413,14 @@ impl<'a> Landing<'a> {
                 return self.nothing_to_land();
             }
             // Only a commit whose files git can list may be called "already there".
-            let touched = self.ports.git(&self.repo, &["diff", "--name-only", &format!("{sha}^"), sha])?;
-            if touched.code == 0 && !trim(&touched.stdout).is_empty() && commits.commit_status(&self.repo, sha, &self.main_ref)? == CommitStatus::Merged {
+            let touched = self.ports.git(
+                &self.repo,
+                &["diff", "--name-only", &format!("{sha}^"), sha],
+            )?;
+            if touched.code == 0
+                && !trim(&touched.stdout).is_empty()
+                && commits.commit_status(&self.repo, sha, &self.main_ref)? == CommitStatus::Merged
+            {
                 return self.nothing_to_land();
             }
         }
@@ -297,19 +429,38 @@ impl<'a> Landing<'a> {
         }
         // To the letter (`-F`), and never an empty title, which every commit matches.
         if let Some(title) = filled(Some(self.title)) {
-            let named = self.ports.git(&self.repo, &["log", &self.main_ref, "-n", "1", "-F", &format!("--grep={title}"), "--format=%H"])?;
+            let named = self.ports.git(
+                &self.repo,
+                &[
+                    "log",
+                    &self.main_ref,
+                    "-n",
+                    "1",
+                    "-F",
+                    &format!("--grep={title}"),
+                    "--format=%H",
+                ],
+            )?;
             if named.code == 0 && !trim(&named.stdout).is_empty() {
                 return self.nothing_to_land();
             }
         }
-        Ok(AutoMergeResult::skipped(LandSkipCode::BranchMissing, format!("branch '{}' non trovato o non confrontabile con '{}'", self.branch, self.main_ref))) // allow-italian: shown on the card
+        Ok(AutoMergeResult::skipped(
+            LandSkipCode::BranchMissing,
+            format!(
+                "branch '{}' non trovato o non confrontabile con '{}'",
+                self.branch, self.main_ref
+            ),
+        )) // allow-italian: shown on the card
     }
 
     fn queue_hold(&mut self) -> Answer<Stop> {
         if let Some(answer) = &self.queue_answer {
             return Ok(answer.clone());
         }
-        let answer = self.ports.held_by_merge_queue(&self.repo, &self.branch, Some(self.task_id))?;
+        let answer =
+            self.ports
+                .held_by_merge_queue(&self.repo, &self.branch, Some(self.task_id))?;
         self.queue_answer = Some(answer.clone());
         Ok(answer)
     }
@@ -325,7 +476,10 @@ impl<'a> Landing<'a> {
             tips.push(&self.main_ref);
         }
         for tip in tips {
-            if !self.ports.holds(&self.repo, &["merge-base", "--is-ancestor", tip, &self.branch])? {
+            if !self.ports.holds(
+                &self.repo,
+                &["merge-base", "--is-ancestor", tip, &self.branch],
+            )? {
                 return stop(
                     LandSkipCode::RealignNeeded,
                     format!("il ramo '{}' è indietro su '{tip}' e l'atterraggio automatico non lo riallinea: i check hanno misurato il commit consegnato, non una fusione con main. Guardalo e premi «Landa su main»", self.branch), // allow-italian: shown on the card
@@ -336,8 +490,19 @@ impl<'a> Landing<'a> {
     }
 
     fn realign(&mut self) -> Answer<Stop> {
-        let (ports, repo, base, branch) = (self.ports, self.repo.clone(), self.base.clone(), self.branch.clone());
-        let realignment = Realignment { ports, repo: &repo, base: &base, branch: &branch, keep_merge_on_red: false };
+        let (ports, repo, base, branch) = (
+            self.ports,
+            self.repo.clone(),
+            self.base.clone(),
+            self.branch.clone(),
+        );
+        let realignment = Realignment {
+            ports,
+            repo: &repo,
+            base: &base,
+            branch: &branch,
+            keep_merge_on_red: false,
+        };
         let run = realignment.run(&mut || self.queue_hold())?;
         self.realigned = run.note;
         Ok(run.blocked)
@@ -348,17 +513,43 @@ impl<'a> Landing<'a> {
     fn only_its_own(&mut self, total: Option<i64>) -> Answer<Stop> {
         let ports = self.ports;
         let mut own_refs = ports.card.own_branches(self.task_id).unwrap_or_default();
-        own_refs.extend(self.declared.iter().flat_map(|d| d.own_refs.iter().cloned()));
+        own_refs.extend(
+            self.declared
+                .iter()
+                .flat_map(|d| d.own_refs.iter().cloned()),
+        );
         // Rounds of this card that never entered review are not written on it.
         let own_prefixes = [format!("claude/card-{}-", head(self.task_id, 8))];
-        let Some(others) = ports.commits.other_local_branches(&self.repo, &self.branch, &self.base, &own_refs, &own_prefixes)? else {
+        let mut others = ports.commits.other_local_branches(
+            &self.repo,
+            &self.branch,
+            &self.base,
+            &own_refs,
+            &own_prefixes,
+        )?;
+        if others.is_none() && self.lands_by_pull_request()? {
+            others = Some(Vec::new());
+        }
+        let Some(mut others) = others else {
             return stop(
                 LandSkipCode::Unisolable,
                 format!("non ho potuto elencare i branch di '{}', quindi non so quali commit di '{}' siano di questa card: non pubblico un ramo che potrebbe portare lavoro di un'altra sessione", self.repo, self.branch), // allow-italian: shown on the card
             );
         };
-        if !others.is_empty() || self.delivery.no_realign {
-            let mine = ports.commits.count_own_commits(&self.repo, &self.branch, &self.base, &others)?;
+        if !others.is_empty() || (self.delivery.no_realign && !self.pr_only) {
+            let mine =
+                ports
+                    .commits
+                    .count_own_commits(&self.repo, &self.branch, &self.base, &others)?;
+            let none_of_its_own = mine == Some(0) && total.is_some_and(|total| total > 0);
+            if !others.is_empty()
+                && (mine.is_none() || none_of_its_own)
+                && self.lands_by_pull_request()?
+            {
+                // The whole range lands, so the attribution gate below reads all of it.
+                others.clear();
+                return self.attribution(&others);
+            }
             if let Some(stopped) = self.shared_with(&others, mine, total)? {
                 return Ok(Some(stopped));
             }
@@ -366,7 +557,35 @@ impl<'a> Landing<'a> {
         self.attribution(&others)
     }
 
-    fn shared_with(&mut self, others: &[String], mine: Option<i64>, total: Option<i64>) -> Answer<Stop> {
+    /// «Which commits are this card's?» is never asked back to the agent when its pull
+    /// request is open and green on this very tip: the card is approved, so GitHub merges
+    /// that head. From then on nothing is merged locally: only what the request's CI saw.
+    pub(super) fn lands_by_pull_request(&mut self) -> Answer<bool> {
+        if self.pr_only {
+            return Ok(true);
+        }
+        let Some(tip) = self.tip_before_realign.clone().filter(|t| !t.is_empty()) else {
+            return Ok(false);
+        };
+        let Some(head) =
+            self.ports
+                .steps
+                .green_pull_request_head(&self.repo, &self.branch, &tip)?
+        else {
+            return Ok(false);
+        };
+        self.pr_only = true;
+        // A realign commit made just now is not on the pull request: its head is what lands.
+        self.pinned = Some(head);
+        Ok(true)
+    }
+
+    fn shared_with(
+        &mut self,
+        others: &[String],
+        mine: Option<i64>,
+        total: Option<i64>,
+    ) -> Answer<Stop> {
         let (branch, base) = (&self.branch, &self.base);
         if others.is_empty() {
             // The own count leaves out the commit of a pruning, the merge would carry it.
@@ -399,22 +618,46 @@ impl<'a> Landing<'a> {
         if total <= mine {
             return Ok(None);
         }
-        if self.delivery.no_realign {
+        let (branch, base) = (self.branch.clone(), self.base.clone());
+        let _ = &base;
+        if self.pr_only {
+            return Ok(None);
+        }
+        if self.delivery.no_realign && !self.lands_by_pull_request()? {
             return stop(
                 LandSkipCode::NotAsMeasured,
                 format!("'{branch}' porta anche commit di altre card ({} su {total}): per atterrare solo i suoi andrebbero ricopiati, e il risultato non sarebbe l'albero misurato. Guardalo e premi «Landa su main»", total - mine), // allow-italian: shown on the card
             );
         }
         // Whether main lacks them is asked on a clean checkout, right before the merge.
-        self.mixed = Some(Mixed { total, mine, others: others.to_vec() });
+        self.mixed = Some(Mixed {
+            total,
+            mine,
+            others: others.to_vec(),
+        });
         Ok(None)
     }
 
     /// No commit may credit an assistant or carry a foreign author.
     fn attribution(&mut self, others: &[String]) -> Answer<Stop> {
-        let exclude: Vec<String> = others.iter().map(|o| if o.starts_with("refs/") { o.clone() } else { format!("refs/heads/{o}") }).collect();
-        let reading = self.ports.steps.attribution(&self.repo, &self.branch, &self.base, &exclude)?;
-        if let Some(tip) = reading.new_tip.filter(|tip| self.pinned.is_some() && !tip.is_empty()) {
+        let exclude: Vec<String> = others
+            .iter()
+            .map(|o| {
+                if o.starts_with("refs/") {
+                    o.clone()
+                } else {
+                    format!("refs/heads/{o}")
+                }
+            })
+            .collect();
+        let reading =
+            self.ports
+                .steps
+                .attribution(&self.repo, &self.branch, &self.base, &exclude)?;
+        if let Some(tip) = reading
+            .new_tip
+            .filter(|tip| self.pinned.is_some() && !tip.is_empty())
+        {
             self.pinned = Some(tip);
         }
         let Some(violations) = reading.violations else {
@@ -426,7 +669,12 @@ impl<'a> Landing<'a> {
         if violations.is_empty() {
             return Ok(None);
         }
-        let list = violations.iter().take(5).map(|v| format!("{}: {}", v.sha, v.why)).collect::<Vec<_>>().join("; ");
+        let list = violations
+            .iter()
+            .take(5)
+            .map(|v| format!("{}: {}", v.sha, v.why))
+            .collect::<Vec<_>>()
+            .join("; ");
         stop(
             LandSkipCode::Attribution,
             format!("{} commit di '{}' con attribuzione non voluta ({list}). Nessuna riscrittura automatica: ricrea quei commit sul ramo", violations.len(), self.branch), // allow-italian: shown on the card

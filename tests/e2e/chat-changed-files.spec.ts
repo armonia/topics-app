@@ -22,7 +22,7 @@
  * its `-`/`+` lines, a rewritten picture into its Before/After pair, and no
  * editor pane opens. Walked here on a real throwaway repository, on WebKit.
  *
- * @covers CHAT-CHANGES-01, CHGSET-03
+ * @covers CHAT-CHANGES-01, CHGSET-03, CHAT-CHANGES-02
  */
 import { expect, type Page } from "@playwright/test";
 import { test } from "./fixtures/chat.fixture";
@@ -126,6 +126,34 @@ test.describe("I file che questa conversazione ha toccato", () => {
     // The transcript is up, so the strip has had its chance to appear.
     await expect(page.getByText("ho guardato").first()).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("chat-changes-chip")).toHaveCount(0);
+  });
+  test("on a phone the strip at rest is one 44px row that opens the panel", async ({ browser, request }) => {
+    const name = `one-row-${Date.now()}`;
+    const topic = await createTopic(request, name);
+    topics.push(topic.id);
+    await seedMessage(request, {
+      sessionKey: await sessionKeyOf(request, topic.id),
+      role: "assistant",
+      content: "fatto",
+      toolCalls: [{ id: `row-${topic.id}`, name: "Write", args: { file_path: `${WORK_DIR}/nuovo.ts` }, status: "success" }],
+    });
+    await resetPaneStore(request, [topic.id]);
+    // A finger, not only a narrow window: the 44px rule hangs on `pointer: coarse`.
+    const context = await browser.newContext({ baseURL: E2E_BASE, viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true, locale: "it-IT" });
+    const page = await context.newPage();
+    await page.goto(`/tab/chat/${topic.id}`);
+    const strip = page.getByTestId("chat-changes-strip");
+    await expect(strip).toBeVisible({ timeout: 20_000 });
+    const listRow = page.getByText(name, { exact: true }).first();
+    if (await listRow.isVisible()) await listRow.click();
+    const chip = page.getByTestId("chat-changes-chip");
+    await expect(chip).toContainText("Vedi diff");
+    await expect.poll(async () => (await chip.boundingBox())?.height).toBe(44);
+    // The row is the whole strip: nothing under it but the box's own border.
+    expect((await strip.boundingBox())!.height).toBeLessThanOrEqual(46);
+    await chip.click();
+    await expect(page.getByTestId("chat-changes-panel")).toBeVisible();
+    await context.close();
   });
   /**
    * WHERE the strip hangs, which is the half a screenshot cannot prove: it is

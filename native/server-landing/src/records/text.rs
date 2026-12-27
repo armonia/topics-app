@@ -65,7 +65,9 @@ pub fn parse_date(text: &str) -> Option<i64> {
     let bytes = text.as_bytes();
     let number = |from: usize, to: usize| -> Option<i64> {
         let part = bytes.get(from..to)?;
-        part.iter().try_fold(0i64, |n, b| b.is_ascii_digit().then(|| n * 10 + i64::from(b - b'0')))
+        part.iter().try_fold(0i64, |n, b| {
+            b.is_ascii_digit().then(|| n * 10 + i64::from(b - b'0'))
+        })
     };
     let mark = |at: usize, wanted: u8| bytes.get(at) == Some(&wanted);
     let (year, month, day) = (number(0, 4)?, number(5, 7)?, number(8, 10)?);
@@ -97,7 +99,11 @@ pub fn parse_date(text: &str) -> Option<i64> {
         ms = second * 1000;
         at = 19;
         if mark(at, b'.') {
-            let digits = bytes.get(20..)?.iter().take_while(|b| b.is_ascii_digit()).count();
+            let digits = bytes
+                .get(20..)?
+                .iter()
+                .take_while(|b| b.is_ascii_digit())
+                .count();
             if digits == 0 {
                 return None;
             }
@@ -110,7 +116,11 @@ pub fn parse_date(text: &str) -> Option<i64> {
         b'Z' if bytes.len() == at + 1 => 0,
         sign @ (b'+' | b'-') if bytes.len() == at + 6 && mark(at + 3, b':') => {
             let minutes = number(at + 1, at + 3)? * 60 + number(at + 4, at + 6)?;
-            if *sign == b'-' { -minutes } else { minutes }
+            if *sign == b'-' {
+                -minutes
+            } else {
+                minutes
+            }
         }
         _ => return None,
     };
@@ -126,9 +136,21 @@ mod tests {
         for ms in [0, 1_767_323_045_007, 951_782_400_000, 1_797_000_000_123] {
             assert_eq!(parse_date(&topics_server_core::js::iso_time(ms)), Some(ms));
         }
-        assert_eq!(parse_date("2026-12-10T10:00:00Z"), parse_date("2026-12-10T12:00:00+02:00"));
+        assert_eq!(
+            parse_date("2026-12-10T10:00:00Z"),
+            parse_date("2026-12-10T12:00:00+02:00")
+        );
         assert_eq!(parse_date("2026-12-10"), parse_date("2026-12-10T00:00Z"));
-        for wrong in ["", "x", "2026-13-01", "2026-02-30", "2026-12-10T10:00:00", "2026-12-10T25:00Z", "é026-12-10", "2026-12-10T10:00:00.Z"] {
+        for wrong in [
+            "",
+            "x",
+            "2026-13-01",
+            "2026-02-30",
+            "2026-12-10T10:00:00",
+            "2026-12-10T25:00Z",
+            "é026-12-10",
+            "2026-12-10T10:00:00.Z",
+        ] {
             assert_eq!(parse_date(wrong), None, "{wrong}");
         }
     }

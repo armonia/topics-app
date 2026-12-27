@@ -21,18 +21,32 @@ pub trait ReleasedDeliveryDeps {
     fn dirt(&self, path: &str) -> Option<Vec<String>>;
 }
 
-pub fn released_delivery_safe(deps: &dyn ReleasedDeliveryDeps, repo: Option<&str>, commit: Option<&str>, branch: Option<&str>) -> bool {
+pub fn released_delivery_safe(
+    deps: &dyn ReleasedDeliveryDeps,
+    repo: Option<&str>,
+    commit: Option<&str>,
+    branch: Option<&str>,
+) -> bool {
     let (commit, branch) = (filled(commit), filled(branch));
     if filled(repo).is_none() {
         return false;
     }
-    let on_main = commit.is_some_and(|c| deps.commit_in_main(c) == Some(true)) || branch.is_some_and(|b| deps.branch_in_main(b));
+    let on_main = commit.is_some_and(|c| deps.commit_in_main(c) == Some(true))
+        || branch.is_some_and(|b| deps.branch_in_main(b));
     if !on_main {
         return false;
     }
-    let Some(listed) = deps.worktrees() else { return false };
-    let on_it = |w: &&ListedWorktree| (branch.is_some() && w.branch.as_deref() == branch) || (commit.is_some() && w.head.as_deref() == commit);
-    listed.iter().filter(on_it).all(|w| deps.dirt(&w.path).is_some_and(|paths| paths.is_empty()))
+    let Some(listed) = deps.worktrees() else {
+        return false;
+    };
+    let on_it = |w: &&ListedWorktree| {
+        (branch.is_some() && w.branch.as_deref() == branch)
+            || (commit.is_some() && w.head.as_deref() == commit)
+    };
+    listed
+        .iter()
+        .filter(on_it)
+        .all(|w| deps.dirt(&w.path).is_some_and(|paths| paths.is_empty()))
 }
 
 /// An ancestor of main or of origin's main.
@@ -45,7 +59,8 @@ pub fn commit_in_main(repos: &dyn RepoReads, repo: &str, commit: &str) -> Option
 
 /// The tip is inside main, or the content verdict says so.
 pub fn branch_in_main(repos: &dyn RepoReads, repo: &str, branch: &str) -> bool {
-    commit_in_main(repos, repo, &format!("refs/heads/{branch}")) == Some(true) || repos.branch_is_merged(repo, branch)
+    commit_in_main(repos, repo, &format!("refs/heads/{branch}")) == Some(true)
+        || repos.branch_is_merged(repo, branch)
 }
 
 #[cfg(test)]
@@ -76,16 +91,59 @@ mod tests {
 
     #[test]
     fn only_a_landed_and_clean_delivery_passes() {
-        let left = |branch: &str| Some(vec![ListedWorktree { path: "/wt".into(), branch: Some(branch.into()), head: Some("h".into()) }]);
+        let left = |branch: &str| {
+            Some(vec![ListedWorktree {
+                path: "/wt".into(),
+                branch: Some(branch.into()),
+                head: Some("h".into()),
+            }])
+        };
         let safe = |deps: Deps| released_delivery_safe(&deps, Some("/r"), Some("c"), Some("b"));
-        assert!(safe(Deps { on_main: true, listed: left("b"), dirt: Some(vec![]) }));
-        assert!(safe(Deps { on_main: true, listed: Some(vec![]), dirt: None }));
-        assert!(safe(Deps { on_main: true, listed: left("other"), dirt: Some(vec!["x".into()]) }));
-        assert!(!safe(Deps { on_main: true, listed: left("b"), dirt: Some(vec!["x".into()]) }));
-        assert!(!safe(Deps { on_main: true, listed: left("b"), dirt: None }));
-        assert!(!safe(Deps { on_main: true, listed: None, dirt: Some(vec![]) }));
-        assert!(!safe(Deps { on_main: false, listed: Some(vec![]), dirt: Some(vec![]) }));
-        assert!(!released_delivery_safe(&Deps { on_main: true, listed: Some(vec![]), dirt: None }, None, Some("c"), Some("b")));
+        assert!(safe(Deps {
+            on_main: true,
+            listed: left("b"),
+            dirt: Some(vec![])
+        }));
+        assert!(safe(Deps {
+            on_main: true,
+            listed: Some(vec![]),
+            dirt: None
+        }));
+        assert!(safe(Deps {
+            on_main: true,
+            listed: left("other"),
+            dirt: Some(vec!["x".into()])
+        }));
+        assert!(!safe(Deps {
+            on_main: true,
+            listed: left("b"),
+            dirt: Some(vec!["x".into()])
+        }));
+        assert!(!safe(Deps {
+            on_main: true,
+            listed: left("b"),
+            dirt: None
+        }));
+        assert!(!safe(Deps {
+            on_main: true,
+            listed: None,
+            dirt: Some(vec![])
+        }));
+        assert!(!safe(Deps {
+            on_main: false,
+            listed: Some(vec![]),
+            dirt: Some(vec![])
+        }));
+        assert!(!released_delivery_safe(
+            &Deps {
+                on_main: true,
+                listed: Some(vec![]),
+                dirt: None
+            },
+            None,
+            Some("c"),
+            Some("b")
+        ));
     }
 
     #[test]

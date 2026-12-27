@@ -220,30 +220,34 @@ impl Ports {
         review::ReviewRequest { tool_name: tool_name.to_string(), input: input.clone(), cwd, project_rules: Some(rules), production_root, on_card, new_shell_in }
     }
 
-    /// `makeReviewerAsk`: the cheap model first, then the provider's default.
     async fn ask_reviewer(&self, prompt: String) -> Result<String, String> {
-        let registry = self.app.services.find::<Registry>().ok_or("no model connected")?;
-        let provider = registry.get(None).map_err(|e| e.to_string())?;
-        if !provider.connected() {
-            return Err("no model connected".into());
-        }
-        let cheap = backlog_triage::cheap_model(provider.name()).map(str::to_string);
-        let mut models = vec![None];
-        if cheap.is_some() {
-            models.insert(0, cheap);
-        }
-        let mut failed = String::from("model failed");
-        for model in models {
-            let message = ChatMessage { role: ChatRole::User, content: prompt.clone() };
-            let options = CompletionOptions { model, timeout_ms: Some(20_000), isolated: Some(true), purpose: Some("permission-reviewer".into()), ..Default::default() };
-            match provider.complete(vec![message], options).await {
-                Ok(answer) if answer.error.is_none() && !answer.content.trim_start().starts_with("Error:") => return Ok(answer.content),
-                Ok(answer) => failed = answer.error.unwrap_or(failed),
-                Err(error) => failed = error.to_string(),
-            }
-        }
-        Err(failed)
+        ask_reviewer(&self.app, prompt).await
     }
+}
+
+/// `makeReviewerAsk`: the cheap model first, then the provider's default.
+pub(crate) async fn ask_reviewer(app: &crate::App, prompt: String) -> Result<String, String> {
+    let registry = app.services.find::<Registry>().ok_or("no model connected")?;
+    let provider = registry.get(None).map_err(|e| e.to_string())?;
+    if !provider.connected() {
+        return Err("no model connected".into());
+    }
+    let cheap = backlog_triage::cheap_model(provider.name()).map(str::to_string);
+    let mut models = vec![None];
+    if cheap.is_some() {
+        models.insert(0, cheap);
+    }
+    let mut failed = String::from("model failed");
+    for model in models {
+        let message = ChatMessage { role: ChatRole::User, content: prompt.clone() };
+        let options = CompletionOptions { model, timeout_ms: Some(20_000), isolated: Some(true), purpose: Some("permission-reviewer".into()), ..Default::default() };
+        match provider.complete(vec![message], options).await {
+            Ok(answer) if answer.error.is_none() && !answer.content.trim_start().starts_with("Error:") => return Ok(answer.content),
+            Ok(answer) => failed = answer.error.unwrap_or(failed),
+            Err(error) => failed = error.to_string(),
+        }
+    }
+    Err(failed)
 }
 
 impl PermissionPorts for Ports {

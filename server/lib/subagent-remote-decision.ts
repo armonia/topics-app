@@ -113,3 +113,78 @@ export function localPlaceOf(input: { cwd: string; prompt: string; ownCheckout: 
   if (LOOPBACK.test(input.prompt)) return "the prompt names 127.0.0.1, a service of this machine";
   return null;
 }
+
+/** A port written in words or after a host: it is a service listening on this machine. */
+const PORT = /\b(?:port|porta)\s+\d{2,5}\b|(?:^|[\s(`'"]):\d{4,5}\b/i;
+
+/** Paths that only resolve on this Mac, whatever the folders handed over (`~/` and `/Users/` are `macOnlyMatch`'s). */
+const MAC_PATH = /\$(?:HOME|\{HOME\})\/|(?<![\w.-])(?:\/Volumes|(?:\/private)?\/var\/folders)\//;
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Nothing that would make a match the tail of a longer path (`/backup/Users/…`, `file:///…`). */
+const PATH_START = "(?<![\\w.~}/-])";
+/** The checkout's own name ends here: not `<cwd>-old` nor `<cwd>.bak`. */
+const PATH_END = "(?![\\w-]|\\.[\\w-])";
+
+/** The ways a mandate writes the parent's checkout: absolute and, under the home folder, `~` or `$HOME`. */
+function checkoutForms(cwd: string, home: string): string[] {
+  const root = cwd.replace(/\/+$/, "");
+  if (!root) return [];
+  if (!home || !root.startsWith(`${home}/`)) return [root];
+  const tail = root.slice(home.length);
+  return [root, `~${tail}`, `$HOME${tail}`, `\${HOME}${tail}`];
+}
+
+/** Punctuation, markdown and a `:line:column` that may follow a path in prose. */
+const PATH_TRAILER = /(?::\d+|#L\d+(?:-L?\d+)?|[.,;:!?)\]}*])+$/;
+
+/**
+ * Each place a mandate cites a path of the parent's checkout: as written, and what it may name
+ * relative to the checkout ("" = the checkout itself), with and without what trails it.
+ */
+export function checkoutMentions(prompt: string, cwd: string, home: string): { written: string; candidates: string[] }[] {
+  const forms = checkoutForms(cwd, home);
+  if (!forms.length) return [];
+  const mention = new RegExp(`${PATH_START}(?:${forms.map(escapeRe).join("|")})${PATH_END}(/[^\\s\`'"<>|]*)?`, "g");
+  return [...prompt.matchAll(mention)].map((m) => {
+    const tail = (m[1] ?? "").slice(1);
+    const bare = tail.replace(PATH_TRAILER, "");
+    return { written: m[0].replace(PATH_TRAILER, ""), candidates: [...new Set([tail, bare])] };
+  });
+}
+
+/**
+ * The mandate as it is SENT to a node: the parent's own checkout written as relative paths,
+ * since an absolute path of this machine would not exist there. It does not say whether the
+ * child may leave: a gitignored file reads as relative too (`uncarriedMention` answers that).
+ */
+export function relativeToCheckout(prompt: string, cwd: string, home: string): string {
+  let out = prompt;
+  for (const form of checkoutForms(cwd, home)) {
+    const at = `${PATH_START}${escapeRe(form)}`;
+    out = out
+      .replace(new RegExp(`${at}/(?=[^\\s\`'")])`, "g"), "")
+      // Before a full stop "." would read as "..", the folder above.
+      .replace(new RegExp(`${at}/?${PATH_END}(?=\\.)`, "g"), "./")
+      .replace(new RegExp(`${at}/?${PATH_END}`, "g"), ".");
+  }
+  return out;
+}
+
+/**
+ * The port or the folder of this machine a mandate names, when only the MANDATE is asked:
+ * the case of a child this machine cannot start now (SUBAGENT-42), where its working
+ * directory no longer matters because the node gets a copy of it. `null` = nothing named.
+ * Apps of this machine are `macOnlyMatchOf`'s question.
+ */
+export function mandateTieOf(mandate: string, ownDirs: readonly string[]): string | null {
+  if (LOOPBACK.test(mandate)) return "the prompt names 127.0.0.1, a service of this machine";
+  if (PORT.test(mandate)) return "the prompt names a port of this machine";
+  if (MAC_PATH.test(mandate)) return "the prompt names a folder of this machine";
+  for (const dir of ownDirs) {
+    const root = dir.replace(/\/+$/, "");
+    if (root && new RegExp(`(?<![\\w.-])${escapeRe(root)}(?![\\w.-])`).test(mandate)) return `the prompt names ${root}, a folder of this machine`;
+  }
+  return null;
+}

@@ -3,14 +3,14 @@
 //! `errorResponse` of `server/utils.ts` out. `slice.rs` hooks it into the server.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use topics_server_core::js::iso_time;
 
-use crate::{activity, agents, card_actions, dashboard, js, people, projects, transcripts};
+use crate::{activity, agents, card_actions, dashboard, js, people, projects};
 
 /// How long a usage aggregate is reused.
 const TTL_MS: i64 = 60_000;
@@ -84,9 +84,23 @@ struct Aggregate {
 struct PeopleCache {
     at: i64,
     days: f64,
-    /// What the two writes that reset Bun's cache change.
-    stamp: (i64, i64),
+    stamp: Stamp,
     data: Arc<people::Computed>,
+}
+
+/// What says that a count is out of date before its time: the resets of this
+/// process, and what the writes of another one change (`None` when there is none).
+#[derive(Clone, Copy, PartialEq)]
+struct Stamp {
+    resets: u64,
+    rows: Option<(i64, i64)>,
+}
+
+impl Stamp {
+    /// The same authors, whatever rows were added since.
+    fn same_people(&self, other: &Self) -> bool {
+        self.resets == other.resets && self.rows.map(|r| r.1) == other.rows.map(|r| r.1)
+    }
 }
 
 /// The state Bun keeps per process: the two 60 s caches and the first card read.
@@ -94,7 +108,10 @@ struct PeopleCache {
 pub struct Usage {
     projects: Mutex<Option<Aggregate>>,
     people: Mutex<Option<PeopleCache>>,
-    transcripts: transcripts::Cache,
+    people_kept: Mutex<people::Kept>,
+    people_resets: AtomicU64,
+    /// [`Usage::sole_writer`].
+    sole_writer: bool,
     card_register_read: AtomicBool,
 }
 
@@ -116,13 +133,20 @@ fn range(query: &str) -> String {
     js::param(query, "range").filter(|r| !r.is_empty()).unwrap_or_else(|| "all".into())
 }
 
-/// `POST /records` adds a row, `POST /people/merge` removes a person.
+/// What Bun's two resets leave behind: `POST /records` adds a row, `POST /people/merge`
+/// removes a person. The engine adds rows too, at every call of a sub-agent.
 fn people_stamp(db: &Connection) -> (i64, i64) {
     let count = |table: &str| db.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0)).unwrap_or(-1);
     (count("usage_records"), count("people"))
 }
 
 impl Usage {
+    /// For the server that makes every write itself and calls [`Usage::reset_people`],
+    /// as Bun does: the rows of the engine then wait for the next count.
+    pub fn sole_writer() -> Self {
+        Self { sole_writer: true, ..Self::default() }
+    }
+
     /// Whether this is the first read of the card register: it backfills, so Bun answers it.
     pub fn first_card_read(&self) -> bool {
         !self.card_register_read.swap(true, Ordering::SeqCst)
@@ -139,9 +163,10 @@ impl Usage {
         !locked(&self.projects).as_ref().is_some_and(|c| c.days == days && now_ms - c.at < TTL_MS)
     }
 
-    /// A write of this process changed who did what: count the people again.
+    /// A write of this process changed who did what: count the people again. It
+    /// waits for nobody: a count under way holds its lock for seconds.
     pub fn reset_people(&self) {
-        *locked(&self.people) = None;
+        self.people_resets.fetch_add(1, Ordering::SeqCst);
     }
 
     /// `unpriced` is read only when `needs_unpriced` said so.
@@ -190,15 +215,21 @@ impl Usage {
     fn people(&self, query: &str, env: &Env<'_>, person: Option<&str>) -> Reply {
         let asked = js::param(query, "days").map(|d| js::number(&d)).unwrap_or(0.0);
         let days = if asked == 0.0 || asked.is_nan() { 7.0 } else { asked.clamp(1.0, 90.0) };
-        let stamp = people_stamp(env.db);
         let mut cache = locked(&self.people);
+        let stamp = Stamp { resets: self.people_resets.load(Ordering::SeqCst), rows: (!self.sole_writer).then(|| people_stamp(env.db)) };
         if !cache.as_ref().is_some_and(|c| c.days == days && c.stamp == stamp && env.now_ms - c.at < TTL_MS) {
             let history = (env.var)("TOPICS_USAGE_HISTORY_DIR")
                 .filter(|v| !v.is_empty())
                 .map(PathBuf::from)
                 .unwrap_or_else(|| env.home.join(".topics").join("usage-history"))
                 .join("history.jsonl");
-            match people::compute(env.db, env.home, &history, &self.transcripts, days, env.now_ms) {
+            let mut kept = locked(&self.people_kept);
+            if !cache.as_ref().is_some_and(|c| c.stamp.same_people(&stamp)) {
+                kept.forget_authors();
+            }
+            // What is about to be replaced goes first: two of them never stand together.
+            *cache = None;
+            match people::compute(env.db, env.home, &history, &mut kept, days, env.now_ms) {
                 Ok(data) => *cache = Some(PeopleCache { at: env.now_ms, days, stamp, data: Arc::new(data) }),
                 Err(e) => return Reply::error(500, &e.to_string()),
             }
@@ -235,6 +266,41 @@ mod tests {
         assert_eq!(Route::of("GET", "/api/usage/top-sessions"), None);
         assert_eq!(Route::of("GET", "/api/system/status"), None);
         assert_eq!(Route::of("GET", "/api/version"), None);
+    }
+
+    /// The engine writes a ledger row at every call of a sub-agent: only a reset,
+    /// or the minute, asks for another count.
+    #[test]
+    fn the_rows_of_the_engine_do_not_ask_for_another_count() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE messages (id TEXT PRIMARY KEY, session_key TEXT, role TEXT, content TEXT, timestamp TEXT, blocks TEXT, author_person_id TEXT,
+                 usage_prompt_tokens INTEGER, usage_completion_tokens INTEGER, cache_read_tokens INTEGER, cache_creation_tokens INTEGER);
+             CREATE TABLE topics (session_key TEXT, provider TEXT, name TEXT);
+             CREATE TABLE subagents (parent_session_key TEXT, session_key TEXT, claude_session_id TEXT, cwd TEXT, runtime TEXT, created_at TEXT);
+             CREATE TABLE usage_records (timestamp INTEGER, session_key TEXT, author_person_id TEXT, purpose TEXT, label TEXT, input_tokens INTEGER,
+                 output_tokens INTEGER, cache_read_tokens INTEGER, cache_creation_tokens INTEGER, measured INTEGER);
+             CREATE TABLE people (id TEXT, display_name TEXT, remote_id TEXT, email TEXT);
+             CREATE TABLE person_identities (person_id TEXT); CREATE TABLE devices (person_id TEXT);
+             CREATE TABLE org_members (person_id TEXT); CREATE TABLE installation_owners (person_id TEXT);",
+        )
+        .unwrap();
+        const NOW: i64 = 1_800_000_000_000;
+        let spend = || db.execute("INSERT INTO usage_records VALUES (?1, 's', 'ada', 'channel', NULL, 100, 0, 0, 0, 1)", [NOW - 1_000]).unwrap();
+        let nowhere = std::env::temp_dir().join("usage-nobody-is-home");
+        let count = |usage: &Usage, now_ms: i64| {
+            let env = Env { db: &db, home: &nowhere, var: &|_| None, now_ms };
+            usage.answer(&Route::People, "", &env, &[]).body["people"][0]["weighted"].clone()
+        };
+        let (alone, beside_bun) = (Usage::sole_writer(), Usage::default());
+        spend();
+        assert_eq!((count(&alone, NOW), count(&beside_bun, NOW)), (json!(100), json!(100)));
+        spend();
+        assert_eq!((count(&alone, NOW + 1), count(&beside_bun, NOW + 1)), (json!(100), json!(200)), "Bun's own writes show only in the table");
+        assert_eq!(count(&alone, NOW + TTL_MS), json!(200), "a minute later it is counted again");
+        spend();
+        alone.reset_people();
+        assert_eq!(count(&alone, NOW + TTL_MS + 1), json!(300));
     }
 
     #[test]

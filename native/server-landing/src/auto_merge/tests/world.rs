@@ -39,6 +39,8 @@ pub(super) struct World {
     pub undone: Option<String>,
     pub attribution: AttributionReading,
     pub last_look: Option<LastLookStop>,
+    /// The tip of an open, green pull request.
+    pub green_head: Option<String>,
     pub proof: Option<OnMainProof>,
     pub carried: bool,
     pub github: LandViaPr,
@@ -50,15 +52,26 @@ pub(super) struct World {
 
 impl Default for World {
     fn default() -> Self {
-        let fine = Advance { ok: true, ..Advance::default() };
+        let fine = Advance {
+            ok: true,
+            ..Advance::default()
+        };
         Self {
             git: Vec::new(),
             git_breaks: None,
             asked: Arc::default(),
             logged: Arc::default(),
-            live: Some(TaskMergeTarget { repo_path: "/repo".into(), branch: BRANCH.into(), default_branch: "main".into() }),
+            live: Some(TaskMergeTarget {
+                repo_path: "/repo".into(),
+                branch: BRANCH.into(),
+                default_branch: "main".into(),
+            }),
             declared: None,
-            base: LandingBase { reference: "main".into(), stale: false, fetch_error: None },
+            base: LandingBase {
+                reference: "main".into(),
+                stale: false,
+                fetch_error: None,
+            },
             dirt: Vec::new(),
             registration_lost: false,
             no_git: false,
@@ -75,8 +88,12 @@ impl Default for World {
             hold: None,
             gate: None,
             undone: None,
-            attribution: AttributionReading { violations: Some(Vec::new()), new_tip: None },
+            attribution: AttributionReading {
+                violations: Some(Vec::new()),
+                new_tip: None,
+            },
             last_look: None,
+            green_head: None,
             proof: None,
             carried: false,
             github: LandViaPr::NoPr,
@@ -97,7 +114,8 @@ impl World {
 
     /// Main advanced: the branch lacks it.
     pub fn behind(self) -> Self {
-        self.answers("merge-base --is-ancestor main topics/card", 1, "").answers("rev-list --count topics/card..main", 0, "3")
+        self.answers("merge-base --is-ancestor main topics/card", 1, "")
+            .answers("rev-list --count topics/card..main", 0, "3")
     }
 
     /// The service, the git commands it runs and the lines it logs.
@@ -127,7 +145,9 @@ impl World {
     /// The answer of a land, and the git commands it ran.
     pub fn land(self, delivery: Option<DeliverySnapshot>) -> (AutoMergeResult, Vec<String>) {
         let (service, asked, _) = self.service();
-        let result = service.try_merge("0123456789", "a title", delivery.as_ref()).expect("no throw outside the queue");
+        let result = service
+            .try_merge("0123456789", "a title", delivery.as_ref())
+            .expect("no throw outside the queue");
         let asked = asked.lock().expect("git log").clone();
         (result, asked)
     }
@@ -148,17 +168,29 @@ impl World {
 
 /// How many times the branch was merged.
 pub(super) fn merges(asked: &[String]) -> usize {
-    asked.iter().filter(|line| line.starts_with("merge --no-ff")).count()
+    asked
+        .iter()
+        .filter(|line| line.starts_with("merge --no-ff"))
+        .count()
 }
 
 /// What the automatic land asks: exactly the measured commit.
 pub(super) fn measured() -> Option<DeliverySnapshot> {
-    Some(DeliverySnapshot { branch: Some(BRANCH.into()), commit: Some(TIP.into()), no_realign: true, before_merge: None })
+    Some(DeliverySnapshot {
+        branch: Some(BRANCH.into()),
+        commit: Some(TIP.into()),
+        no_realign: true,
+        before_merge: None,
+    })
 }
 
 /// What a person's land knows of the delivery.
 pub(super) fn delivered() -> Option<DeliverySnapshot> {
-    Some(DeliverySnapshot { branch: Some(BRANCH.into()), commit: Some(TIP.into()), ..DeliverySnapshot::default() })
+    Some(DeliverySnapshot {
+        branch: Some(BRANCH.into()),
+        commit: Some(TIP.into()),
+        ..DeliverySnapshot::default()
+    })
 }
 
 impl LandGit for World {
@@ -169,8 +201,13 @@ impl LandGit for World {
         if self.git_breaks.is_some_and(|start| line.starts_with(start)) {
             return Err(Thrown("git exploded".into()));
         }
-        if let Some((_, code, stdout)) = self.git.iter().find(|(start, ..)| line.starts_with(start)) {
-            return Ok(Output { code: *code, stdout: stdout.clone(), stderr: String::new() });
+        if let Some((_, code, stdout)) = self.git.iter().find(|(start, ..)| line.starts_with(start))
+        {
+            return Ok(Output {
+                code: *code,
+                stdout: stdout.clone(),
+                stderr: String::new(),
+            });
         }
         let stdout = match args {
             ["symbolic-ref", ..] => "main".into(),
@@ -179,7 +216,11 @@ impl LandGit for World {
             ["rev-parse", ..] => TIP.to_owned(),
             _ => String::new(),
         };
-        Ok(Output { code: 0, stdout, stderr: String::new() })
+        Ok(Output {
+            code: 0,
+            stdout,
+            stderr: String::new(),
+        })
     }
 }
 
@@ -223,14 +264,22 @@ impl CommitFacts for World {
     fn is_plain_branch(&self, name: &str) -> Answer<bool> {
         Ok(!name.starts_with('-'))
     }
-    fn carried_branch(&self, delivery: Option<&str>, prior: Option<&str>) -> Answer<Option<String>> {
+    fn carried_branch(
+        &self,
+        delivery: Option<&str>,
+        prior: Option<&str>,
+    ) -> Answer<Option<String>> {
         Ok(delivery.or(prior).map(str::to_owned))
     }
     fn commit_is_in(&self, _: &str, _: &str, _: &str) -> Answer<Option<bool>> {
         Ok(Some(self.on_main))
     }
     fn commit_status(&self, _: &str, _: &str, _: &str) -> Answer<CommitStatus> {
-        Ok(if self.merged_status { CommitStatus::Merged } else { CommitStatus::Unmerged })
+        Ok(if self.merged_status {
+            CommitStatus::Merged
+        } else {
+            CommitStatus::Unmerged
+        })
     }
     fn content_is_on_main(&self, _: &str, _: &str, _: &str) -> Answer<bool> {
         Ok(self.content_on_main)
@@ -238,7 +287,14 @@ impl CommitFacts for World {
     fn content_was_on_main(&self, _: &str, _: &str, _: &str) -> Answer<bool> {
         Ok(self.content_was_on_main)
     }
-    fn other_local_branches(&self, _: &str, _: &str, _: &str, _: &[String], _: &[String]) -> Answer<Option<Vec<String>>> {
+    fn other_local_branches(
+        &self,
+        _: &str,
+        _: &str,
+        _: &str,
+        _: &[String],
+        _: &[String],
+    ) -> Answer<Option<Vec<String>>> {
         Ok(self.others.clone())
     }
     fn count_own_commits(&self, _: &str, _: &str, _: &str, _: &[String]) -> Answer<Option<i64>> {
@@ -265,15 +321,30 @@ impl SpecIds for World {
     fn apply_renumber(&self, text: &str, _: &RequirementOccurrence, _: &str) -> Answer<String> {
         Ok(text.to_owned())
     }
-    fn rewrite_references(&self, text: &str, _: &str, _: &str, _: &[usize], _: &[usize]) -> Answer<Option<String>> {
+    fn rewrite_references(
+        &self,
+        text: &str,
+        _: &str,
+        _: &str,
+        _: &[usize],
+        _: &[usize],
+    ) -> Answer<Option<String>> {
         Ok(Some(text.to_owned()))
     }
 }
 
 impl RepoScripts for World {
     fn build_client(&self, _: &str) -> Answer<Output> {
-        let code = self.builds.lock().expect("builds").first().map_or(0, |b| b.0);
-        Ok(Output { code, ..Output::default() })
+        let code = self
+            .builds
+            .lock()
+            .expect("builds")
+            .first()
+            .map_or(0, |b| b.0);
+        Ok(Output {
+            code,
+            ..Output::default()
+        })
     }
     fn regenerate_baseline(&self, _: &str, _: &str) -> Answer<Output> {
         Ok(Output::default())
@@ -286,7 +357,11 @@ impl RepoScripts for World {
     }
     fn verify_bundle(&self, _: &str) -> Answer<Option<String>> {
         let mut builds = self.builds.lock().expect("builds");
-        Ok(if builds.is_empty() { None } else { builds.remove(0).1 })
+        Ok(if builds.is_empty() {
+            None
+        } else {
+            builds.remove(0).1
+        })
     }
 }
 
@@ -306,7 +381,13 @@ impl QueueDoor for World {
     fn enqueue(&self, _: &str, _: &str, _: &str) -> Answer<Got<String>> {
         Ok(Err("not here".into()))
     }
-    fn merge_queue_hold(&self, _: &str, _: &str, _: Option<&str>, _: &Rearm<'_>) -> Answer<Option<QueueHold>> {
+    fn merge_queue_hold(
+        &self,
+        _: &str,
+        _: &str,
+        _: Option<&str>,
+        _: &Rearm<'_>,
+    ) -> Answer<Option<QueueHold>> {
         Ok(self.hold.clone())
     }
     fn merged_of(&self, _: &str, _: &str) -> Answer<Got<Vec<QueuedPullRequest>>> {
@@ -315,6 +396,9 @@ impl QueueDoor for World {
 }
 
 impl LandingSteps for World {
+    fn green_pull_request_head(&self, _: &str, _: &str, _: &str) -> Answer<Option<String>> {
+        Ok(self.green_head.clone())
+    }
     fn undo_merge(&self, _: LandMerge<'_>) -> Answer<Option<String>> {
         self.asked.lock().expect("git log").push("undo".into());
         Ok(self.undone.clone())
@@ -328,7 +412,12 @@ impl LandingSteps for World {
     fn content_proof(&self, _: &str, _: &str, _: &str, _: &str) -> Answer<Option<OnMainProof>> {
         Ok(self.proof.clone())
     }
-    fn merged_pull_request_carries(&self, _: &Got<Vec<QueuedPullRequest>>, _: &str, _: IsAncestor<'_>) -> Answer<bool> {
+    fn merged_pull_request_carries(
+        &self,
+        _: &Got<Vec<QueuedPullRequest>>,
+        _: &str,
+        _: IsAncestor<'_>,
+    ) -> Answer<bool> {
         Ok(self.carried)
     }
     fn land_via_pull_request(&self, _: LandViaPrRequest<'_>) -> Answer<LandViaPr> {

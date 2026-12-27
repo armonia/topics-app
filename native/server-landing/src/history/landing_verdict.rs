@@ -90,7 +90,12 @@ pub fn main_line_index(git: Git<'_>, repo: &str, main_ref: &str) -> MainLines {
     if out.code != 0 {
         return MainLines::new();
     }
-    out.stdout.split('\n').map(trim).filter(|l| length(l) >= DISTINCTIVE_LINE_MIN).map(str::to_owned).collect()
+    out.stdout
+        .split('\n')
+        .map(trim)
+        .filter(|l| length(l) >= DISTINCTIVE_LINE_MIN)
+        .map(str::to_owned)
+        .collect()
 }
 
 pub fn is_distinctive_line(line: &str) -> bool {
@@ -100,7 +105,9 @@ pub fn is_distinctive_line(line: &str) -> bool {
 
 /// Comments and imports: rewritten without the work changing.
 #[allow(clippy::expect_used)]
-static FRAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?://|/\*|\*|#|<!--|import\s|export\s+\*\s+from)").expect("constant pattern"));
+static FRAME: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?://|/\*|\*|#|<!--|import\s|export\s+\*\s+from)").expect("constant pattern")
+});
 
 pub fn is_substance_line(line: &str) -> bool {
     is_distinctive_line(line) && !FRAME.is_match(trim(line))
@@ -119,7 +126,10 @@ fn collect_diff(git: Git<'_>, repos: &dyn RepoReads, repo: &str, commits: &[Stri
     let mut added: Vec<(String, Vec<String>)> = Vec::new();
     let mut at: HashMap<String, usize> = HashMap::new();
     for sha in commits.iter().take(COMMITS_MAX) {
-        let out = git.run(repo, &["show", "--format=", "--unified=0", "--no-color", "-M", sha]);
+        let out = git.run(
+            repo,
+            &["show", "--format=", "--unified=0", "--no-color", "-M", sha],
+        );
         if out.code != 0 {
             continue;
         }
@@ -140,7 +150,10 @@ fn collect_diff(git: Git<'_>, repos: &dyn RepoReads, repo: &str, commits: &[Stri
             if line.starts_with("--- ") || line.starts_with("@@") {
                 continue;
             }
-            if let (Some(text), Some((_, rows))) = (line.strip_prefix('+'), current.and_then(|i| added.get_mut(i))) {
+            if let (Some(text), Some((_, rows))) = (
+                line.strip_prefix('+'),
+                current.and_then(|i| added.get_mut(i)),
+            ) {
                 rows.push(text.to_owned());
             }
         }
@@ -148,12 +161,23 @@ fn collect_diff(git: Git<'_>, repos: &dyn RepoReads, repo: &str, commits: &[Stri
     let touched: Vec<String> = added.iter().map(|(name, _)| name.clone()).collect();
     let files = repos.unique_source_files(&touched);
     let own: HashSet<&String> = files.iter().collect();
-    let added = added.into_iter().filter(|(name, _)| own.contains(name)).flat_map(|(_, rows)| rows).collect();
-    Diff { added, raw_touched: touched.len(), files }
+    let added = added
+        .into_iter()
+        .filter(|(name, _)| own.contains(name))
+        .flat_map(|(_, rows)| rows)
+        .collect();
+    Diff {
+        added,
+        raw_touched: touched.len(),
+        files,
+    }
 }
 
 fn files_on_main(git: Git<'_>, repo: &str, main_ref: &str, files: &[String]) -> HashSet<String> {
-    let out = git.run(repo, &with_files(&["ls-tree", "-r", "--name-only", main_ref, "--"], files));
+    let out = git.run(
+        repo,
+        &with_files(&["ls-tree", "-r", "--name-only", main_ref, "--"], files),
+    );
     if out.code != 0 {
         return files.iter().cloned().collect(); // cannot tell: none is declared missing
     }
@@ -161,7 +185,17 @@ fn files_on_main(git: Git<'_>, repo: &str, main_ref: &str, files: &[String]) -> 
 }
 
 fn last_touch(git: Git<'_>, repo: &str, main_ref: &str, file: &str) -> Option<SupersedingCommit> {
-    let out = git.run(repo, &["log", main_ref, "-1", "--format=%H%x09%cI%x09%s", "--", file]);
+    let out = git.run(
+        repo,
+        &[
+            "log",
+            main_ref,
+            "-1",
+            "--format=%H%x09%cI%x09%s",
+            "--",
+            file,
+        ],
+    );
     if out.code != 0 {
         return None;
     }
@@ -186,7 +220,12 @@ fn compare_dates(a: &str, b: &str) -> Ordering {
 ///
 /// Dates are compared as text, as Bun does: two time zones can invert them.
 fn find_superseding(
-    git: Git<'_>, repo: &str, main_ref: &str, files: &[String], existing: &HashSet<String>, after: &str,
+    git: Git<'_>,
+    repo: &str,
+    main_ref: &str,
+    files: &[String],
+    existing: &HashSet<String>,
+    after: &str,
 ) -> Option<SupersedingCommit> {
     let mut found: Vec<SupersedingCommit> = Vec::new();
     for file in files {
@@ -199,38 +238,69 @@ fn find_superseding(
             None => found.push(touch),
         }
     }
-    found.sort_by(|a, b| b.files_touched.cmp(&a.files_touched).then_with(|| compare_dates(&b.date, &a.date)));
+    found.sort_by(|a, b| {
+        b.files_touched
+            .cmp(&a.files_touched)
+            .then_with(|| compare_dates(&b.date, &a.date))
+    });
     found.into_iter().next()
 }
 
-fn commits_of_main_after(git: Git<'_>, repo: &str, main_ref: &str, files: &[String], after: &str) -> usize {
+fn commits_of_main_after(
+    git: Git<'_>,
+    repo: &str,
+    main_ref: &str,
+    files: &[String],
+    after: &str,
+) -> usize {
     if files.is_empty() {
         return 0;
     }
-    let out = git.run(repo, &with_files(&["log", main_ref, "--format=%cI", "--"], files));
-    if out.code == 0 { lines(&out.stdout).filter(|date| *date > after).count() } else { 0 }
+    let out = git.run(
+        repo,
+        &with_files(&["log", main_ref, "--format=%cI", "--"], files),
+    );
+    if out.code == 0 {
+        lines(&out.stdout).filter(|date| *date > after).count()
+    } else {
+        0
+    }
 }
 
 /// The date of the newest own commit.
 fn date_of_branch(git: Git<'_>, repo: &str, own: &[String]) -> Option<String> {
     let dates = own.iter().take(COMMITS_MAX).filter_map(|sha| {
         let out = git.run(repo, &["log", "-1", "--format=%cI", sha]);
-        (out.code == 0).then(|| trim(&out.stdout).to_owned()).filter(|d| !d.is_empty())
+        (out.code == 0)
+            .then(|| trim(&out.stdout).to_owned())
+            .filter(|d| !d.is_empty())
     });
     dates.max()
 }
 
 /// Looked for on the WHOLE tree: a landed line may have moved to another file.
 fn count_present(added: &[String], index: &MainLines, counts: fn(&str) -> bool) -> LineCount {
-    let marks: HashSet<&str> = added.iter().map(|l| trim(l)).filter(|l| counts(l)).collect();
-    LineCount { searched: marks.len(), present: marks.iter().filter(|m| index.contains(**m)).count() }
+    let marks: HashSet<&str> = added
+        .iter()
+        .map(|l| trim(l))
+        .filter(|l| counts(l))
+        .collect();
+    LineCount {
+        searched: marks.len(),
+        present: marks.iter().filter(|m| index.contains(**m)).count(),
+    }
 }
 
 /// Is the content of `range` already in the tree of `main_ref`: its diff applies in
 /// REVERSE there. Not `git cherry`: a land adapts the patch, so its id changes.
 /// The index is a temporary one, so the state of the checkout does not matter.
 /// `None`: git could not say, never "it is not there".
-pub fn content_already_in_tree(git: Git<'_>, repo: &str, range: &str, main_ref: &str) -> Option<bool> {
+pub fn content_already_in_tree(
+    git: Git<'_>,
+    repo: &str,
+    range: &str,
+    main_ref: &str,
+) -> Option<bool> {
     let diff = git.run(repo, &["diff", "--no-color", range]);
     if diff.code != 0 {
         return None;
@@ -245,23 +315,52 @@ pub fn content_already_in_tree(git: Git<'_>, repo: &str, range: &str, main_ref: 
     if git.with(repo, &["read-tree", main_ref], &env, None).code != 0 {
         return None;
     }
-    let check = git.with(repo, &["apply", "--cached", "--reverse", "--check", &path_text(&patch)], &env, None);
+    let check = git.with(
+        repo,
+        &[
+            "apply",
+            "--cached",
+            "--reverse",
+            "--check",
+            &path_text(&patch),
+        ],
+        &env,
+        None,
+    );
     if check.code == 0 {
         return Some(true);
     }
     // A binary patch `apply` cannot read is not an answer.
     let why = check.stderr.to_lowercase();
-    if why.contains("without full index line") || why.contains("binary patch") { None } else { Some(false) }
+    if why.contains("without full index line") || why.contains("binary patch") {
+        None
+    } else {
+        Some(false)
+    }
 }
 
-fn every_file_identical(git: Git<'_>, repo: &str, main_ref: &str, branch: &str, files: &[String]) -> bool {
-    !files.is_empty() && git.run(repo, &with_files(&["diff", "--quiet", branch, main_ref, "--"], files)).code == 0
+fn every_file_identical(
+    git: Git<'_>,
+    repo: &str,
+    main_ref: &str,
+    branch: &str,
+    files: &[String],
+) -> bool {
+    !files.is_empty()
+        && git
+            .run(
+                repo,
+                &with_files(&["diff", "--quiet", branch, main_ref, "--"], files),
+            )
+            .code
+            == 0
 }
 
 const NOISE_ONLY: &str = "tocca solo file generati (lock, bundle, versione): niente da perdere"; // allow-italian: shown next to the verdict
 
 fn reversed_reason(main_ref: &str) -> String {
-    format!("il suo diff si riapplica al contrario sull'albero di {main_ref}: quel contenuto è già di là") // allow-italian: shown next to the verdict
+    format!("il suo diff si riapplica al contrario sull'albero di {main_ref}: quel contenuto è già di là")
+    // allow-italian: shown next to the verdict
 }
 
 fn lines_reason(all: LineCount, substance: LineCount) -> String {
@@ -272,7 +371,8 @@ fn lines_reason(all: LineCount, substance: LineCount) -> String {
 }
 
 fn undecidable_reason(all: LineCount) -> String {
-    format!("non decidibile: nessuna riga distintiva (solo {} righe da {DISTINCTIVE_LINE_MIN} caratteri in su)", all.searched) // allow-italian: shown next to the verdict
+    format!("non decidibile: nessuna riga distintiva (solo {} righe da {DISTINCTIVE_LINE_MIN} caratteri in su)", all.searched)
+    // allow-italian: shown next to the verdict
 }
 
 /// What the verdict is asked against.
@@ -285,17 +385,42 @@ pub struct AgainstMain<'a> {
 
 /// The verdict on a delivery branch that still exists. The content proofs come
 /// first: "the work is there" beats any other explanation.
-pub fn classify_branch_landing(git: Git<'_>, repos: &dyn RepoReads, repo: &str, branch: &str, main: AgainstMain<'_>) -> LandingVerdict {
+pub fn classify_branch_landing(
+    git: Git<'_>,
+    repos: &dyn RepoReads,
+    repo: &str,
+    branch: &str,
+    main: AgainstMain<'_>,
+) -> LandingVerdict {
     use LandingOutcome::{Inside, Outside, Superseded, Undecidable};
     let main_ref = main.main_ref;
-    if git.run(repo, &["rev-parse", "--verify", "--quiet", &format!("{main_ref}^{{commit}}")]).code != 0 {
-        return LandingVerdict::bare(Undecidable, format!("non decidibile: il repo non ha {main_ref}")); // allow-italian: shown next to the verdict
+    if git
+        .run(
+            repo,
+            &[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                &format!("{main_ref}^{{commit}}"),
+            ],
+        )
+        .code
+        != 0
+    {
+        return LandingVerdict::bare(
+            Undecidable,
+            format!("non decidibile: il repo non ha {main_ref}"),
+        ); // allow-italian: shown next to the verdict
     }
     let Some(own) = repos.own_commits(repo, branch, main_ref) else {
-        return LandingVerdict::bare(Undecidable, "non decidibile: i commit propri del ramo non sono contabili"); // allow-italian: shown next to the verdict
+        return LandingVerdict::bare(
+            Undecidable,
+            "non decidibile: i commit propri del ramo non sono contabili",
+        ); // allow-italian: shown next to the verdict
     };
     if own.is_empty() {
-        return LandingVerdict::bare(Inside, "nessun commit proprio oltre main"); // allow-italian: shown next to the verdict
+        return LandingVerdict::bare(Inside, "nessun commit proprio oltre main");
+        // allow-italian: shown next to the verdict
     }
     let mut diff = collect_diff(git, repos, repo, &own);
     if diff.files.is_empty() && diff.raw_touched > 0 {
@@ -305,10 +430,21 @@ pub fn classify_branch_landing(git: Git<'_>, repos: &dyn RepoReads, repo: &str, 
         // Own commits that touch nothing (an `--allow-empty` to retrigger checks)
         // acquit nobody: look at the WHOLE branch, commits other branches share included.
         let all = git.run(repo, &["rev-list", &format!("{main_ref}..{branch}")]);
-        let shas: Vec<String> = if all.code == 0 { lines(&all.stdout).map(str::to_owned).collect() } else { vec![] };
+        let shas: Vec<String> = if all.code == 0 {
+            lines(&all.stdout).map(str::to_owned).collect()
+        } else {
+            vec![]
+        };
         diff = collect_diff(git, repos, repo, &shas);
         if diff.files.is_empty() {
-            return LandingVerdict::bare(Inside, if diff.raw_touched > 0 { NOISE_ONLY } else { "nessun contenuto oltre main" }); // allow-italian: shown next to the verdict
+            return LandingVerdict::bare(
+                Inside,
+                if diff.raw_touched > 0 {
+                    NOISE_ONLY
+                } else {
+                    "nessun contenuto oltre main"
+                },
+            ); // allow-italian: shown next to the verdict
         }
     }
     let Diff { files, added, .. } = diff;
@@ -321,7 +457,11 @@ pub fn classify_branch_landing(git: Git<'_>, repos: &dyn RepoReads, repo: &str, 
         }
     };
     let existing = files_on_main(git, repo, main_ref, &files);
-    let missing_on_main: Vec<String> = files.iter().filter(|f| !existing.contains(*f)).cloned().collect();
+    let missing_on_main: Vec<String> = files
+        .iter()
+        .filter(|f| !existing.contains(*f))
+        .cloned()
+        .collect();
     let all = count_present(&added, index, is_distinctive_line);
     let substance = count_present(&added, index, is_substance_line);
     let one = files.len() == 1;
@@ -338,11 +478,16 @@ pub fn classify_branch_landing(git: Git<'_>, repos: &dyn RepoReads, repo: &str, 
     };
 
     // The only certain proof of the three. A "no" is not a verdict.
-    if content_already_in_tree(git, repo, &format!("{main_ref}...{branch}"), main_ref) == Some(true) {
+    if content_already_in_tree(git, repo, &format!("{main_ref}...{branch}"), main_ref) == Some(true)
+    {
         return verdict(Inside, reversed_reason(main_ref), files);
     }
     if every_file_identical(git, repo, main_ref, branch, &files) {
-        let which = if one { "l'unico file toccato è identico".into() } else { format!("tutti e {count} i file toccati sono identici") }; // allow-italian: shown next to the verdict
+        let which = if one {
+            "l'unico file toccato è identico".into()
+        } else {
+            format!("tutti e {count} i file toccati sono identici")
+        }; // allow-italian: shown next to the verdict
         return verdict(Inside, format!("{which} su main"), files); // allow-italian: shown next to the verdict
     }
     if all.passes() || substance.passes() {
@@ -352,22 +497,54 @@ pub fn classify_branch_landing(git: Git<'_>, repos: &dyn RepoReads, repo: &str, 
     // Both are needed: main changed those files AFTER, and it redid the same
     // ground. Dates alone acquitted a branch over edits that had nothing to do with it.
     let date = date_of_branch(git, repo, &own);
-    let conflict = git.run(repo, &["merge-tree", "--write-tree", "--name-only", main_ref, branch]).code == 1;
+    let conflict = git
+        .run(
+            repo,
+            &[
+                "merge-tree",
+                "--write-tree",
+                "--name-only",
+                main_ref,
+                branch,
+            ],
+        )
+        .code
+        == 1;
     if let Some(date) = date.filter(|_| conflict) {
         if let Some(by) = find_superseding(git, repo, main_ref, &files, &existing, &date) {
             let after = commits_of_main_after(git, repo, main_ref, &files, &date);
-            let which = if one { "l'unico file che tocca è cambiato".into() } else { format!("tutti e {count} i file che tocca sono cambiati") }; // allow-italian: shown next to the verdict
+            let which = if one {
+                "l'unico file che tocca è cambiato".into()
+            } else {
+                format!("tutti e {count} i file che tocca sono cambiati")
+            }; // allow-italian: shown next to the verdict
             let reason = format!(
                 "{which} su main dopo il ramo ({}), in {after} commit; di suo su main ne restano {}/{} righe", // allow-italian: shown next to the verdict
                 head(&date, 10), all.present, all.searched
             );
-            return LandingVerdict { superseded_by: Some(by), commits_after: after, ..verdict(Superseded, reason, files) };
+            return LandingVerdict {
+                superseded_by: Some(by),
+                commits_after: after,
+                ..verdict(Superseded, reason, files)
+            };
         }
     }
     if all.searched >= LINES_MIN {
-        let gone = if missing > 0 { format!(", e {missing} dei suoi file su main non esistono") } else { String::new() }; // allow-italian: shown next to the verdict
-        let merges = if conflict { "; non si fonde pulito, va ripreso a mano" } else { "; si fonde ancora pulito su main" }; // allow-italian: shown next to the verdict
-        let reason = format!("{}/{} righe distintive non sono su main{gone}{merges}", all.searched - all.present, all.searched); // allow-italian: shown next to the verdict
+        let gone = if missing > 0 {
+            format!(", e {missing} dei suoi file su main non esistono")
+        } else {
+            String::new()
+        }; // allow-italian: shown next to the verdict
+        let merges = if conflict {
+            "; non si fonde pulito, va ripreso a mano"
+        } else {
+            "; si fonde ancora pulito su main"
+        }; // allow-italian: shown next to the verdict
+        let reason = format!(
+            "{}/{} righe distintive non sono su main{gone}{merges}",
+            all.searched - all.present,
+            all.searched
+        ); // allow-italian: shown next to the verdict
         return verdict(Outside, reason, files);
     }
     verdict(Undecidable, undecidable_reason(all), files)
@@ -375,16 +552,46 @@ pub fn classify_branch_landing(git: Git<'_>, repos: &dyn RepoReads, repo: &str, 
 
 /// The same content proof on a delivery of which only the commit is left:
 /// supersession and conflict are questions about a live branch.
-pub fn classify_commit_landing(git: Git<'_>, repos: &dyn RepoReads, repo: &str, commit: &str, main: AgainstMain<'_>) -> LandingVerdict {
+pub fn classify_commit_landing(
+    git: Git<'_>,
+    repos: &dyn RepoReads,
+    repo: &str,
+    commit: &str,
+    main: AgainstMain<'_>,
+) -> LandingVerdict {
     use LandingOutcome::{Inside, Outside, Undecidable};
     let main_ref = main.main_ref;
-    if git.run(repo, &["rev-parse", "--verify", "--quiet", &format!("{commit}^{{commit}}")]).code != 0 {
-        return LandingVerdict::bare(Undecidable, "non decidibile: il repo non ha più quel commit"); // allow-italian: shown next to the verdict
+    if git
+        .run(
+            repo,
+            &[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                &format!("{commit}^{{commit}}"),
+            ],
+        )
+        .code
+        != 0
+    {
+        return LandingVerdict::bare(
+            Undecidable,
+            "non decidibile: il repo non ha più quel commit",
+        ); // allow-italian: shown next to the verdict
     }
     // `git show` of a clean merge prints nothing: that silence acquitted a delivery
     // none of whose files were on main.
-    if words(&git.run(repo, &["rev-list", "--parents", "-n", "1", commit]).stdout).count() > 2 {
-        return LandingVerdict::bare(Undecidable, "non decidibile: la consegna è un merge, che non dice cosa porta il ramo"); // allow-italian: shown next to the verdict
+    if words(
+        &git.run(repo, &["rev-list", "--parents", "-n", "1", commit])
+            .stdout,
+    )
+    .count()
+        > 2
+    {
+        return LandingVerdict::bare(
+            Undecidable,
+            "non decidibile: la consegna è un merge, che non dice cosa porta il ramo",
+        ); // allow-italian: shown next to the verdict
     }
     let Diff { files, added, .. } = collect_diff(git, repos, repo, &[commit.to_owned()]);
     if files.is_empty() {
@@ -401,16 +608,28 @@ pub fn classify_commit_landing(git: Git<'_>, repos: &dyn RepoReads, repo: &str, 
     let all = count_present(&added, index, is_distinctive_line);
     let substance = count_present(&added, index, is_substance_line);
     // `^!` is `commit^..commit` and holds on a root commit too.
-    let (outcome, reason) = if content_already_in_tree(git, repo, &format!("{commit}^!"), main_ref) == Some(true) {
-        (Inside, reversed_reason(main_ref))
-    } else if all.passes() || substance.passes() {
-        (Inside, lines_reason(all, substance))
-    } else if all.searched >= LINES_MIN {
-        (Outside, format!("{}/{} righe distintive non sono su main", all.searched - all.present, all.searched)) // allow-italian: shown next to the verdict
-    } else {
-        (Undecidable, undecidable_reason(all))
-    };
-    LandingVerdict { lines: all, files, ..LandingVerdict::bare(outcome, reason) }
+    let (outcome, reason) =
+        if content_already_in_tree(git, repo, &format!("{commit}^!"), main_ref) == Some(true) {
+            (Inside, reversed_reason(main_ref))
+        } else if all.passes() || substance.passes() {
+            (Inside, lines_reason(all, substance))
+        } else if all.searched >= LINES_MIN {
+            (
+                Outside,
+                format!(
+                    "{}/{} righe distintive non sono su main",
+                    all.searched - all.present,
+                    all.searched
+                ),
+            ) // allow-italian: shown next to the verdict
+        } else {
+            (Undecidable, undecidable_reason(all))
+        };
+    LandingVerdict {
+        lines: all,
+        files,
+        ..LandingVerdict::bare(outcome, reason)
+    }
 }
 
 #[cfg(test)]
@@ -424,11 +643,30 @@ mod tests {
     }
 
     fn branch(repo: &Repo) -> LandingVerdict {
-        classify_branch_landing(Git::query(&LocalRunner), &Repos, repo.path(), "topics/x", AgainstMain { main_ref: "main", index: None })
+        classify_branch_landing(
+            Git::query(&LocalRunner),
+            &Repos,
+            repo.path(),
+            "topics/x",
+            AgainstMain {
+                main_ref: "main",
+                index: None,
+            },
+        )
     }
 
     fn commit(repo: &Repo, sha: &str) -> LandingOutcome {
-        classify_commit_landing(Git::query(&LocalRunner), &Repos, repo.path(), sha, AgainstMain { main_ref: "main", index: None }).outcome
+        classify_commit_landing(
+            Git::query(&LocalRunner),
+            &Repos,
+            repo.path(),
+            sha,
+            AgainstMain {
+                main_ref: "main",
+                index: None,
+            },
+        )
+        .outcome
     }
 
     #[test]
@@ -436,8 +674,15 @@ mod tests {
         let code = "const result = computeSomethingPrecise(alpha, beta, gamma, delta);";
         assert!(is_distinctive_line(code) && is_substance_line(code));
         assert!(!is_distinctive_line("  });") && !is_distinctive_line(&"=".repeat(70)));
-        for frame in [format!("// {code}"), format!(" *  {code}"), "import { alpha, beta, gamma, delta, epsilon } from \"./a-long-module\";".into()] {
-            assert!(is_distinctive_line(&frame) && !is_substance_line(&frame), "{frame}");
+        for frame in [
+            format!("// {code}"),
+            format!(" *  {code}"),
+            "import { alpha, beta, gamma, delta, epsilon } from \"./a-long-module\";".into(),
+        ] {
+            assert!(
+                is_distinctive_line(&frame) && !is_substance_line(&frame),
+                "{frame}"
+            );
         }
         let failed = Scripted::new(|_| (1, "x".repeat(80)));
         assert!(main_line_index(Git::query(&failed), "/r", "main").is_empty());
@@ -448,17 +693,39 @@ mod tests {
         let repo = Repo::new("verdict-squash");
         repo.git(&["switch", "-qc", "topics/x"]);
         repo.commit("src/a.ts", &marks("one", 3), "one");
-        repo.commit("src/a.ts", &format!("{}{}", marks("one", 3), marks("two", 2)), "two");
+        repo.commit(
+            "src/a.ts",
+            &format!("{}{}", marks("one", 3), marks("two", 2)),
+            "two",
+        );
         let tip = repo.git(&["rev-parse", "HEAD"]);
         repo.git(&["switch", "-q", "main"]);
         let before = branch(&repo);
-        assert_eq!((before.outcome, before.missing_on_main), (LandingOutcome::Outside, vec!["src/a.ts".into()]));
-        repo.commit("src/a.ts", &format!("{}{}", marks("one", 3), marks("two", 2)), "squashed");
+        assert_eq!(
+            (before.outcome, before.missing_on_main),
+            (LandingOutcome::Outside, vec!["src/a.ts".into()])
+        );
+        repo.commit(
+            "src/a.ts",
+            &format!("{}{}", marks("one", 3), marks("two", 2)),
+            "squashed",
+        );
         // The state of the checkout does not matter, and is not touched.
         repo.write("src/a.ts", "dirty\n");
-        assert_eq!((branch(&repo).outcome, commit(&repo, &tip)), (LandingOutcome::Inside, LandingOutcome::Inside));
+        assert_eq!(
+            (branch(&repo).outcome, commit(&repo, &tip)),
+            (LandingOutcome::Inside, LandingOutcome::Inside)
+        );
         assert_eq!(repo.read("src/a.ts"), "dirty\n");
-        assert_eq!(content_already_in_tree(Git::query(&LocalRunner), repo.path(), "main...topics/never", "main"), None);
+        assert_eq!(
+            content_already_in_tree(
+                Git::query(&LocalRunner),
+                repo.path(),
+                "main...topics/never",
+                "main"
+            ),
+            None
+        );
     }
 
     #[test]
@@ -476,19 +743,45 @@ mod tests {
         let repo = Repo::new("verdict-superseded");
         repo.commit("src/a.ts", "first\n", "first");
         repo.git(&["switch", "-qc", "topics/x"]);
-        repo.commit_at("src/a.ts", &marks("mine", 8), "mine", "2026-07-19T23:00:00+02:00");
+        repo.commit_at(
+            "src/a.ts",
+            &marks("mine", 8),
+            "mine",
+            "2026-07-19T23:00:00+02:00",
+        );
         repo.git(&["switch", "-q", "main"]);
-        repo.commit_at("src/a.ts", &marks("theirs", 3), "theirs", "2026-07-22T11:00:00+02:00");
+        repo.commit_at(
+            "src/a.ts",
+            &marks("theirs", 3),
+            "theirs",
+            "2026-07-22T11:00:00+02:00",
+        );
         let got = branch(&repo);
-        assert_eq!((got.outcome, got.commits_after), (LandingOutcome::Superseded, 1));
-        assert_eq!(got.superseded_by.map(|c| c.subject).as_deref(), Some("theirs"));
+        assert_eq!(
+            (got.outcome, got.commits_after),
+            (LandingOutcome::Superseded, 1)
+        );
+        assert_eq!(
+            got.superseded_by.map(|c| c.subject).as_deref(),
+            Some("theirs")
+        );
 
         let repo = Repo::new("verdict-appended");
         repo.commit("doc.md", "top\n1\n2\n3\n4\n5\n6\nend\n", "doc");
         repo.git(&["switch", "-qc", "topics/x"]);
-        repo.commit_at("doc.md", &format!("top\n1\n2\n3\n4\n5\n6\nend\n{}", marks("section", 4)), "section", "2026-07-19T23:00:00+02:00");
+        repo.commit_at(
+            "doc.md",
+            &format!("top\n1\n2\n3\n4\n5\n6\nend\n{}", marks("section", 4)),
+            "section",
+            "2026-07-19T23:00:00+02:00",
+        );
         repo.git(&["switch", "-q", "main"]);
-        repo.commit_at("doc.md", "TOP\n1\n2\n3\n4\n5\n6\nend\n", "elsewhere", "2026-07-22T11:00:00+02:00");
+        repo.commit_at(
+            "doc.md",
+            "TOP\n1\n2\n3\n4\n5\n6\nend\n",
+            "elsewhere",
+            "2026-07-22T11:00:00+02:00",
+        );
         assert_eq!(branch(&repo).outcome, LandingOutcome::Outside);
     }
 

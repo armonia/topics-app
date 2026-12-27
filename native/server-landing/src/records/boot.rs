@@ -10,7 +10,9 @@ use topics_server_core::rusqlite::OptionalExtension;
 
 use super::{rows, str_of, RecordError, Records, Row};
 use crate::api::LandingState;
-use crate::ports::{BootPasses, CardLife, Command, MergedCard, NewComment, Runner, UnpushedVerdict};
+use crate::ports::{
+    BootPasses, CardLife, Command, MergedCard, NewComment, Runner, UnpushedVerdict,
+};
 
 /// Between two repositories: one git at a time, with room for the system.
 pub const REPO_PAUSE: Duration = Duration::from_millis(1_500);
@@ -35,9 +37,17 @@ pub struct Timer {
 
 /// The timers to arm. `quiet_skip` says whether quiet mode turns a pass off,
 /// `boot_delay` shortens the first wait in tests (`bootTimerDelay`).
-pub fn timers(quiet_skip: &dyn Fn(&str) -> bool, boot_delay: &dyn Fn(Duration) -> Duration) -> Vec<Timer> {
+pub fn timers(
+    quiet_skip: &dyn Fn(&str) -> bool,
+    boot_delay: &dyn Fn(Duration) -> Duration,
+) -> Vec<Timer> {
     let minutes = |n: u64| Duration::from_secs(n * 60);
-    let timer = |pass, first: u64, every, every_from_first| Timer { pass, first: boot_delay(Duration::from_secs(first)), every, every_from_first };
+    let timer = |pass, first: u64, every, every_from_first| Timer {
+        pass,
+        first: boot_delay(Duration::from_secs(first)),
+        every,
+        every_from_first,
+    };
     // 31 minutes against the 30 of the worktree GC: the two drift apart.
     let mut out = vec![timer(Pass::LandingAudit, 180, minutes(31), false)];
     if !quiet_skip("merged pull requests close their cards (GitHub)") {
@@ -71,7 +81,12 @@ pub struct Refusals(HashMap<String, String>);
 /// script raises the alarm, its words go to the log.
 pub fn check_production_checkout(runner: &dyn Runner, script: &str, live: Option<&str>) {
     let Some(live) = live else { return };
-    let out = runner.run(&Command { argv: &["bash", script, live], cwd: Some(live), timeout: Duration::from_secs(60), ..Default::default() });
+    let out = runner.run(&Command {
+        argv: &["bash", script, live],
+        cwd: Some(live),
+        timeout: Duration::from_secs(60),
+        ..Default::default()
+    });
     let said = out.stdout.trim();
     if !said.is_empty() {
         eprintln!("[live-checkout] {said}");
@@ -85,14 +100,25 @@ fn text(row: &Row, column: &str) -> Option<String> {
 impl Records<'_> {
     /// The audit, then the two passes that write into the repositories: refs that
     /// expired and branches of closed cards. Quiet mode keeps only the audit.
-    pub fn run_landing_audit(&self, passes: &dyn BootPasses, retention_days: Option<f64>, quiet_skip: &dyn Fn(&str) -> bool) {
+    pub fn run_landing_audit(
+        &self,
+        passes: &dyn BootPasses,
+        retention_days: Option<f64>,
+        quiet_skip: &dyn Fn(&str) -> bool,
+    ) {
         passes.audit();
         if !quiet_skip("delivery and land-carry refs pruned in project repos") {
             self.prune_kept_deliveries(passes, retention_days);
         }
         if !quiet_skip("finished branches removed from origin") {
             let mut seen = HashSet::new();
-            let repos: Vec<String> = passes.projects().into_iter().filter(|p| !p.is_empty() && seen.insert(p.clone()) && std::path::Path::new(p).exists()).collect();
+            let repos: Vec<String> = passes
+                .projects()
+                .into_iter()
+                .filter(|p| {
+                    !p.is_empty() && seen.insert(p.clone()) && std::path::Path::new(p).exists()
+                })
+                .collect();
             passes.sweep_finished_branches(&repos, REPO_PAUSE);
         }
     }
@@ -101,12 +127,27 @@ impl Records<'_> {
         let Some(days) = retention_days else { return };
         // A card the database does not know is kept: a repository can carry more than one board.
         let life = |task: &str| -> Result<CardLife, String> {
-            let found = self.db.query_row("SELECT status, completed_at FROM tasks WHERE id = ?", [task], |r| Ok(CardLife { status: r.get(0)?, completed_at: r.get(1)? }));
-            Ok(found.optional().map_err(|e| e.to_string())?.unwrap_or_default())
+            let found = self.db.query_row(
+                "SELECT status, completed_at FROM tasks WHERE id = ?",
+                [task],
+                |r| {
+                    Ok(CardLife {
+                        status: r.get(0)?,
+                        completed_at: r.get(1)?,
+                    })
+                },
+            );
+            Ok(found
+                .optional()
+                .map_err(|e| e.to_string())?
+                .unwrap_or_default())
         };
         let mut seen = HashSet::new();
         for repo in passes.projects() {
-            if repo.is_empty() || !std::path::Path::new(&repo).exists() || !seen.insert(repo.clone()) {
+            if repo.is_empty()
+                || !std::path::Path::new(&repo).exists()
+                || !seen.insert(repo.clone())
+            {
                 continue;
             }
             let pruned = passes.prune_delivery_refs(&repo, days, &life).and_then(|summary| {
@@ -117,7 +158,9 @@ impl Records<'_> {
             });
             match pruned {
                 Ok(0) => {}
-                Ok(expired) => println!("[land-carry] {expired} foto scadute tolte {{ repo: {repo} }}"), // allow-italian: line of the server log
+                Ok(expired) => {
+                    println!("[land-carry] {expired} foto scadute tolte {{ repo: {repo} }}")
+                } // allow-italian: line of the server log
                 Err(error) => eprintln!("[delivery-refs] potatura fallita {error}"), // allow-italian: line of the server log
             }
         }
@@ -132,20 +175,37 @@ impl Records<'_> {
     /// Lands whose push failed go to origin again, on every repository; then each
     /// waiting card is judged against the main that is now published. A push of
     /// main does not prove that the merge of a card is in it.
-    pub fn sweep_unpushed_lands(&self, passes: &dyn BootPasses, refusals: &mut Refusals) -> Result<(), RecordError> {
+    pub fn sweep_unpushed_lands(
+        &self,
+        passes: &dyn BootPasses,
+        refusals: &mut Refusals,
+    ) -> Result<(), RecordError> {
         let mut seen = HashSet::new();
-        let repos: Vec<String> = passes.selectable_projects().into_iter().filter(|r| seen.insert(r.clone())).collect();
+        let repos: Vec<String> = passes
+            .selectable_projects()
+            .into_iter()
+            .filter(|r| seen.insert(r.clone()))
+            .collect();
         let waiting = rows(self.db, "SELECT id, project_id, delivery_commit FROM tasks WHERE landing_state = 'unpushed' AND archived = 0", [])?;
         let mut pushed: Vec<(String, usize)> = vec![];
-        let outcome = passes.push_unpushed_mains(&repos, REPO_PAUSE, &mut |repo, commits| pushed.push((repo.to_string(), commits)));
+        let outcome = passes.push_unpushed_mains(&repos, REPO_PAUSE, &mut |repo, commits| {
+            pushed.push((repo.to_string(), commits))
+        });
         for (repo, commits) in &pushed {
             let project = passes.project_id_for_path(repo);
             if *commits > 0 {
-                println!("[land-push] {commits} commit di main portati su origin {{ repo: {repo} }}"); // allow-italian: line of the server log
+                println!(
+                    "[land-push] {commits} commit di main portati su origin {{ repo: {repo} }}"
+                ); // allow-italian: line of the server log
             }
-            let cards: Vec<(String, Option<String>)> =
-                waiting.iter().filter(|r| str_of(r, "project_id") == Some(&project)).filter_map(|r| Some((text(r, "id")?, text(r, "delivery_commit")))).collect();
-            let verdicts = passes.judge_unpushed(repo, &cards).map_err(RecordError::Failed)?;
+            let cards: Vec<(String, Option<String>)> = waiting
+                .iter()
+                .filter(|r| str_of(r, "project_id") == Some(&project))
+                .filter_map(|r| Some((text(r, "id")?, text(r, "delivery_commit"))))
+                .collect();
+            let verdicts = passes
+                .judge_unpushed(repo, &cards)
+                .map_err(RecordError::Failed)?;
             for ((id, _), verdict) in cards.iter().zip(verdicts) {
                 let at = js::iso_time(js::now_ms());
                 let content = match verdict {
@@ -153,15 +213,27 @@ impl Records<'_> {
                     UnpushedVerdict::Unknown => continue,
                     UnpushedVerdict::OnMain => {
                         self.record_landing_state(id, LandingState::Landed, &at, true)?;
-                        self.settle_landed(id, Some("system"), "landed: the merge is on origin/main")?;
-                        "Main portato su origin: il land ora è anche su GitHub." // allow-italian: thread note a person reads
+                        self.settle_landed(
+                            id,
+                            Some("system"),
+                            "landed: the merge is on origin/main",
+                        )?;
+                        "Main portato su origin: il land ora è anche su GitHub."
+                        // allow-italian: thread note a person reads
                     }
                     UnpushedVerdict::NotOnMain => {
                         self.record_landing_state(id, LandingState::Unlanded, &at, false)?;
-                        "Main è su origin, ma il merge di questa card non c'è: il lavoro non è su main. La card resta aperta." // allow-italian: thread note a person reads
+                        "Main è su origin, ma il merge di questa card non c'è: il lavoro non è su main. La card resta aperta."
+                        // allow-italian: thread note a person reads
                     }
                 };
-                self.say(NewComment { task_id: id, author: "system", kind: Some("service"), content: content.into(), ..Default::default() });
+                self.say(NewComment {
+                    task_id: id,
+                    author: "system",
+                    kind: Some("service"),
+                    content: content.into(),
+                    ..Default::default()
+                });
                 self.redraw(passes, &project, id);
             }
         }
@@ -185,8 +257,15 @@ impl Records<'_> {
     }
 
     /// The cards whose pull request may have entered main, whatever their column.
-    pub fn merged_pull_request_cards(&self, passes: &dyn BootPasses) -> Result<Vec<MergedCard>, RecordError> {
-        let repos: HashMap<String, String> = passes.selectable_projects().into_iter().map(|dir| (passes.project_id_for_path(&dir), dir)).collect();
+    pub fn merged_pull_request_cards(
+        &self,
+        passes: &dyn BootPasses,
+    ) -> Result<Vec<MergedCard>, RecordError> {
+        let repos: HashMap<String, String> = passes
+            .selectable_projects()
+            .into_iter()
+            .map(|dir| (passes.project_id_for_path(&dir), dir))
+            .collect();
         let found = rows(
             self.db,
             "SELECT id, project_id, status, landing_state, COALESCE(NULLIF(TRIM(delivery_branch), ''), NULLIF(TRIM(prior_branch), '')) AS branch,
@@ -215,7 +294,9 @@ impl Records<'_> {
     pub fn sweep_merged_pull_requests(&self, passes: &dyn BootPasses) -> Result<(), RecordError> {
         let cards = self.merged_pull_request_cards(passes)?;
         if !cards.is_empty() {
-            passes.settle_merged(&cards, &mut |card| self.redraw(passes, &card.project_id, &card.id));
+            passes.settle_merged(&cards, &mut |card| {
+                self.redraw(passes, &card.project_id, &card.id)
+            });
         }
         Ok(())
     }

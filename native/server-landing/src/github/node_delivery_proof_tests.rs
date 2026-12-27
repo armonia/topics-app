@@ -31,14 +31,22 @@ impl ProofPorts for Preview {
     fn floor_block(&self) -> Option<String> {
         self.say("floor");
         let mut floor = self.floor.lock().unwrap();
-        if floor.is_empty() { None } else { Some(floor.remove(0).into()) }
+        if floor.is_empty() {
+            None
+        } else {
+            Some(floor.remove(0).into())
+        }
     }
     fn touches_ui(&self, _: &str, _: &str, _: &str) -> bool {
         self.ui
     }
     fn prepare(&self, task_id: &str, abort: &Abort) -> Result<(), String> {
         self.say("prepare");
-        let path = self.lending.resolve(task_id, None).ok_or("nothing lent")?.abs_path;
+        let path = self
+            .lending
+            .resolve(task_id, None)
+            .ok_or("nothing lent")?
+            .abs_path;
         (self.prepare)(self, &path, abort)
     }
     fn abort_settled(&self, abort: &Abort) -> Result<(), String> {
@@ -62,8 +70,15 @@ impl ProofPorts for Preview {
     }
     fn discard(&self, repo: &str, path: &Path) -> Result<(), String> {
         self.say("discard");
-        assert!(!path.join("node_modules").exists(), "a link was still there");
-        LocalRunner.git(repo, &["worktree", "remove", "--force", &path.to_string_lossy()], Duration::from_secs(30));
+        assert!(
+            !path.join("node_modules").exists(),
+            "a link was still there"
+        );
+        LocalRunner.git(
+            repo,
+            &["worktree", "remove", "--force", &path.to_string_lossy()],
+            Duration::from_secs(30),
+        );
         Ok(())
     }
 }
@@ -98,24 +113,52 @@ fn lab(name: &str, prepare: Prepare, change: impl FnOnce(&mut Preview)) -> Lab {
     git(&repo, &["branch", "topics/card"]);
     let delivered = git(&repo, &["rev-parse", "HEAD"]);
     let lending = WorktreeLending::default();
-    let mut ports = Preview { repo, lending: lending.clone(), prepare: Box::new(prepare), floor: Mutex::default(), ui: true, trace: Mutex::default() };
+    let mut ports = Preview {
+        repo,
+        lending: lending.clone(),
+        prepare: Box::new(prepare),
+        floor: Mutex::default(),
+        ui: true,
+        trace: Mutex::default(),
+    };
     change(&mut ports);
     let ports = Arc::new(ports);
-    let limits = ProofLimits { prove: Duration::from_secs(20), floor_wait: Duration::from_millis(2), floor_poll: Duration::from_millis(1) };
-    let prover = NodeProver::new(ports.clone(), Arc::new(LocalRunner), lending, root.join("scratch"), limits);
-    Lab { ports, prover, root, delivered }
+    let limits = ProofLimits {
+        prove: Duration::from_secs(20),
+        floor_wait: Duration::from_millis(2),
+        floor_poll: Duration::from_millis(1),
+    };
+    let prover = NodeProver::new(
+        ports.clone(),
+        Arc::new(LocalRunner),
+        lending,
+        root.join("scratch"),
+        limits,
+    );
+    Lab {
+        ports,
+        prover,
+        root,
+        delivered,
+    }
 }
 
 impl Lab {
     fn prove(&self) -> (Option<String>, Vec<String>) {
-        let tip = self.prover.prove(ProofRequest { task_id: "0123456789", project_id: "p", branch: "topics/card" });
+        let tip = self.prover.prove(ProofRequest {
+            task_id: "0123456789",
+            project_id: "p",
+            branch: "topics/card",
+        });
         (tip, self.ports.trace.lock().unwrap().clone())
     }
     fn tip(&self) -> String {
         git(&self.ports.repo, &["rev-parse", "topics/card"])
     }
     fn scratch(&self) -> usize {
-        std::fs::read_dir(self.root.join("scratch")).map(|d| d.count()).unwrap_or(0)
+        std::fs::read_dir(self.root.join("scratch"))
+            .map(|d| d.count())
+            .unwrap_or(0)
     }
 }
 
@@ -133,14 +176,19 @@ fn the_proof_is_committed_on_the_branch_and_everything_borrowed_goes_back() {
     assert_ne!(lab.tip(), lab.delivered);
     assert_eq!(trace, ["floor", "prepare", "stop", "close", "discard"]);
     assert!(lab.ports.repo.join("node_modules/dep.txt").exists());
-    assert_eq!((lab.scratch(), lab.ports.lending.resolve("0123456789", None)), (0, None));
+    assert_eq!(
+        (lab.scratch(), lab.ports.lending.resolve("0123456789", None)),
+        (0, None)
+    );
 }
 
 #[test]
 fn nothing_to_prove_and_no_dependencies_start_nothing() {
     let plain = lab("plain", write_proof, |p| p.ui = false);
     assert_eq!(plain.prove(), (None, vec![]));
-    let bare = lab("bare", write_proof, |p| std::fs::remove_dir_all(p.repo.join("node_modules")).unwrap());
+    let bare = lab("bare", write_proof, |p| {
+        std::fs::remove_dir_all(p.repo.join("node_modules")).unwrap()
+    });
     let (tip, trace) = bare.prove();
     assert_eq!((tip, trace.len()), (None, 1));
     assert!(trace[0].contains("(node_modules)"));
@@ -148,26 +196,43 @@ fn nothing_to_prove_and_no_dependencies_start_nothing() {
 
 #[test]
 fn a_closed_floor_starts_no_server_and_one_that_opens_lets_the_proof_through() {
-    let closed = lab("closed", write_proof, |p| p.floor = Mutex::new(vec!["Low memory."; 9]));
+    let closed = lab("closed", write_proof, |p| {
+        p.floor = Mutex::new(vec!["Low memory."; 9])
+    });
     let (tip, trace) = closed.prove();
     assert_eq!(tip, None);
     assert!(!trace.contains(&"prepare".to_string()) && closed.scratch() == 0);
     assert!(trace.last().unwrap().contains("Low memory."));
-    let opens = lab("opens", write_proof, |p| p.floor = Mutex::new(vec!["Low memory."]));
+    let opens = lab("opens", write_proof, |p| {
+        p.floor = Mutex::new(vec!["Low memory."])
+    });
     assert!(opens.prove().0.is_some());
 }
 
 #[test]
 fn a_branch_that_moved_is_not_overwritten() {
-    let lab = lab("moved", |p, path, abort| {
-        write_proof(p, path, abort)?;
-        let other = git(&p.repo, &["commit-tree", "main^{tree}", "-p", "main", "-m", "newer"]);
-        git(&p.repo, &["update-ref", "refs/heads/topics/card", &other]);
-        Ok(())
-    }, |_| ());
+    let lab = lab(
+        "moved",
+        |p, path, abort| {
+            write_proof(p, path, abort)?;
+            let other = git(
+                &p.repo,
+                &["commit-tree", "main^{tree}", "-p", "main", "-m", "newer"],
+            );
+            git(&p.repo, &["update-ref", "refs/heads/topics/card", &other]);
+            Ok(())
+        },
+        |_| (),
+    );
     let (tip, trace) = lab.prove();
     assert_eq!(tip, None);
-    assert_eq!(git(&lab.ports.repo, &["log", "-1", "--format=%s", "topics/card"]), "newer");
+    assert_eq!(
+        git(
+            &lab.ports.repo,
+            &["log", "-1", "--format=%s", "topics/card"]
+        ),
+        "newer"
+    );
     assert!(trace.iter().any(|l| l.contains("non la sovrascrivo"))); // allow-italian: the note under test
 }
 
@@ -182,12 +247,16 @@ fn a_failed_preparation_removes_the_checkout_and_says_why() {
 
 #[test]
 fn a_preparation_past_its_deadline_is_dead_before_its_checkout_goes() {
-    let mut lab = lab("late", |_, _, abort| {
-        while !abort.is_aborted() {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        Ok(())
-    }, |_| ());
+    let mut lab = lab(
+        "late",
+        |_, _, abort| {
+            while !abort.is_aborted() {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Ok(())
+        },
+        |_| (),
+    );
     lab.prover.limits.prove = Duration::from_millis(30);
     let (tip, trace) = lab.prove();
     assert_eq!(tip, None);
@@ -198,11 +267,15 @@ fn a_preparation_past_its_deadline_is_dead_before_its_checkout_goes() {
 
 #[test]
 fn two_deliveries_are_proven_one_after_the_other() {
-    let lab = lab("two", |p, _, _| {
-        std::thread::sleep(Duration::from_millis(20));
-        p.say("prepared");
-        Ok(())
-    }, |_| ());
+    let lab = lab(
+        "two",
+        |p, _, _| {
+            std::thread::sleep(Duration::from_millis(20));
+            p.say("prepared");
+            Ok(())
+        },
+        |_| (),
+    );
     std::thread::scope(|s| {
         for _ in 0..2 {
             s.spawn(|| lab.prove());
@@ -216,12 +289,20 @@ fn two_deliveries_are_proven_one_after_the_other() {
 #[test]
 fn an_older_loan_does_not_end_a_newer_one() {
     let lending = WorktreeLending::default();
-    let worktree = |id: &str| PreviewWorktree { id: id.into(), abs_path: "/x".into(), branch_name: "b".into(), project_id: "p".into() };
+    let worktree = |id: &str| PreviewWorktree {
+        id: id.into(),
+        abs_path: "/x".into(),
+        branch_name: "b".into(),
+        project_id: "p".into(),
+    };
     let first = lending.lend("t", worktree("1"));
     let second = lending.lend("t", worktree("2"));
     drop(first);
     assert_eq!(lending.resolve("t", None).map(|w| w.id), Some("2".into()));
-    assert_eq!(lending.resolve("t", Some(worktree("own"))).map(|w| w.id), Some("own".into()));
+    assert_eq!(
+        lending.resolve("t", Some(worktree("own"))).map(|w| w.id),
+        Some("own".into())
+    );
     drop(second);
     assert_eq!(lending.resolve("t", None), None);
 }

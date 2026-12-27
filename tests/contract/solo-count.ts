@@ -24,6 +24,7 @@ const wanted = [...slices, ...others].filter((id) => !only.length || only.includ
 
 let passed = 0;
 let failed = 0;
+let unfinished = 0;
 for (const id of wanted) {
   const slice = slices.includes(id);
   const file = slice ? "./tests/contract/slices.test.ts" : `./tests/contract/${id}.test.ts`;
@@ -39,9 +40,12 @@ for (const id of wanted) {
   const [ok, ko, skipped] = [count("pass"), count("fail"), count("skip")];
   passed += ok;
   failed += ko;
+  if (run.signal || ok + ko === 0) unfinished += 1;
   const note = run.signal ? `  (stopped: ${run.signal})` : ok + ko === 0 ? "  (did not run)" : skipped ? `  (${skipped} skipped)` : "";
   console.log(`${id.padEnd(12)} ${String(ok).padStart(4)} / ${String(ok + ko).padEnd(4)}${note}`);
   // A red that does not come back on its own can only be read here.
   if (ko) console.log(output.trimEnd().split("\n").filter((line) => !line.startsWith("(pass)")).slice(-80).join("\n"));
 }
 console.log(`${"total".padEnd(12)} ${String(passed).padStart(4)} / ${passed + failed}`);
+// An entry that was stopped or never ran is not green: it would hide its cases from the total.
+if (failed || unfinished) process.exitCode = 1;

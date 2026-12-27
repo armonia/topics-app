@@ -7,9 +7,11 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use super::{Output, QueuedPullRequest, RequeueFacts};
-use crate::conflict::git::BranchHead;
 use crate::api::CommitStatus;
-use crate::auto_merge::{AutoLandBoard, AutoLandCard, LandSkipCode, StaticGateVerdict, TaskMergeTarget};
+use crate::auto_merge::{
+    AutoLandBoard, AutoLandCard, LandSkipCode, StaticGateVerdict, TaskMergeTarget,
+};
+use crate::conflict::git::BranchHead;
 
 /// An exception of the Bun code: its message.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -101,13 +103,27 @@ pub trait CommitFacts: Send + Sync {
     /// `isPlainBranchName` of `branch-on-origin.ts`: safe as a git argument.
     fn is_plain_branch(&self, name: &str) -> Answer<bool>;
     /// `carriedBranch` of `branch-on-origin.ts`.
-    fn carried_branch(&self, delivery: Option<&str>, prior: Option<&str>) -> Answer<Option<String>>;
+    fn carried_branch(&self, delivery: Option<&str>, prior: Option<&str>)
+        -> Answer<Option<String>>;
     fn commit_is_in(&self, repo: &str, sha: &str, reference: &str) -> Answer<Option<bool>>;
     fn commit_status(&self, repo: &str, sha: &str, main: &str) -> Answer<CommitStatus>;
     fn content_is_on_main(&self, repo: &str, reference: &str, main: &str) -> Answer<bool>;
     fn content_was_on_main(&self, repo: &str, reference: &str, main: &str) -> Answer<bool>;
-    fn other_local_branches(&self, repo: &str, branch: &str, main: &str, own_refs: &[String], own_prefixes: &[String]) -> Answer<Option<Vec<String>>>;
-    fn count_own_commits(&self, repo: &str, branch: &str, main: &str, others: &[String]) -> Answer<Option<i64>>;
+    fn other_local_branches(
+        &self,
+        repo: &str,
+        branch: &str,
+        main: &str,
+        own_refs: &[String],
+        own_prefixes: &[String],
+    ) -> Answer<Option<Vec<String>>>;
+    fn count_own_commits(
+        &self,
+        repo: &str,
+        branch: &str,
+        main: &str,
+        others: &[String],
+    ) -> Answer<Option<i64>>;
     /// Is there a land merge of this card on `main` (`landedMergeRange`).
     fn landed_merge_exists(&self, repo: &str, task_id: &str, main: &str) -> Answer<bool>;
     /// Why the branch's migrations collide with main's, ready for the card.
@@ -128,18 +144,41 @@ pub struct RequirementOccurrence {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "lowercase", rename_all_fields = "camelCase")]
+#[serde(
+    tag = "kind",
+    rename_all = "lowercase",
+    rename_all_fields = "camelCase"
+)]
 pub enum DuplicatePlan {
-    Renumber { id: String, new_id: String, branch_occurrence: RequirementOccurrence },
-    Ambiguous { id: String, free_id: String },
+    Renumber {
+        id: String,
+        new_id: String,
+        branch_occurrence: RequirementOccurrence,
+    },
+    Ambiguous {
+        id: String,
+        free_id: String,
+    },
 }
 
 /// `shared/spec-duplicate-ids.ts`.
 pub trait SpecIds: Send + Sync {
     fn plan_duplicate_ids(&self, merged: &str, main: Option<&str>) -> Answer<Vec<DuplicatePlan>>;
-    fn apply_renumber(&self, text: &str, occurrence: &RequirementOccurrence, new_id: &str) -> Answer<String>;
+    fn apply_renumber(
+        &self,
+        text: &str,
+        occurrence: &RequirementOccurrence,
+        new_id: &str,
+    ) -> Answer<String>;
     /// The rewritten text, or `None` when a line cannot be told apart from main's own.
-    fn rewrite_references(&self, text: &str, old_id: &str, new_id: &str, owned: &[usize], collapsed: &[usize]) -> Answer<Option<String>>;
+    fn rewrite_references(
+        &self,
+        text: &str,
+        old_id: &str,
+        new_id: &str,
+        owned: &[usize],
+        collapsed: &[usize],
+    ) -> Answer<Option<String>>;
 }
 
 /// `project-scripts.ts`, `client-bundle.ts`, `worktree-install-deps.ts`.
@@ -207,7 +246,13 @@ pub trait QueueDoor: Send + Sync {
     /// whose `owner/name` cannot be read is asked as an empty name.
     fn requeue_state(&self, cwd: &str, pr: u64) -> Answer<Option<Got<RequeueFacts>>>;
     fn enqueue(&self, cwd: &str, id: &str, head: &str) -> Answer<Got<String>>;
-    fn merge_queue_hold(&self, repo: &str, branch: &str, tip: Option<&str>, rearm: &Rearm<'_>) -> Answer<Option<QueueHold>>;
+    fn merge_queue_hold(
+        &self,
+        repo: &str,
+        branch: &str,
+        tip: Option<&str>,
+        rearm: &Rearm<'_>,
+    ) -> Answer<Option<QueueHold>>;
     /// Every merged pull request of the branch.
     fn merged_of(&self, cwd: &str, branch: &str) -> Answer<Got<Vec<QueuedPullRequest>>>;
 }
@@ -284,7 +329,11 @@ pub struct Requeued {
 
 /// `LandViaPrResult` of `land-via-pull-request.ts`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "status", rename_all = "kebab-case", rename_all_fields = "camelCase")]
+#[serde(
+    tag = "status",
+    rename_all = "kebab-case",
+    rename_all_fields = "camelCase"
+)]
 pub enum LandViaPr {
     Merged {
         #[serde(default)]
@@ -338,15 +387,42 @@ pub trait LandingSteps: Send + Sync {
     /// `land-merge-undo.ts`: `None` = undone, otherwise why the merge stayed.
     fn undo_merge(&self, merge: LandMerge<'_>) -> Answer<Option<String>>;
     /// `land-attribution-gate.ts`.
-    fn attribution(&self, repo: &str, branch: &str, base: &str, exclude: &[String]) -> Answer<AttributionReading>;
+    fn attribution(
+        &self,
+        repo: &str,
+        branch: &str,
+        base: &str,
+        exclude: &[String],
+    ) -> Answer<AttributionReading>;
     /// `landing-last-look.ts`.
     fn last_look(&self, look: LastLook<'_>) -> Answer<Option<LastLookStop>>;
     /// `task-landing-content-proof.ts`.
-    fn content_proof(&self, repo: &str, sha: &str, main: &str, task_id: &str) -> Answer<Option<OnMainProof>>;
+    fn content_proof(
+        &self,
+        repo: &str,
+        sha: &str,
+        main: &str,
+        task_id: &str,
+    ) -> Answer<Option<OnMainProof>>;
     /// `merged-pr-proof.ts`.
-    fn merged_pull_request_carries(&self, got: &Got<Vec<QueuedPullRequest>>, sha: &str, is_ancestor: IsAncestor<'_>) -> Answer<bool>;
+    fn merged_pull_request_carries(
+        &self,
+        got: &Got<Vec<QueuedPullRequest>>,
+        sha: &str,
+        is_ancestor: IsAncestor<'_>,
+    ) -> Answer<bool>;
     /// `land-via-pull-request.ts`.
     fn land_via_pull_request(&self, request: LandViaPrRequest<'_>) -> Answer<LandViaPr>;
+    /// `tip`, when the branch's open pull request points at exactly it and its checks
+    /// concluded green.
+    fn green_pull_request_head(
+        &self,
+        _repo: &str,
+        _branch: &str,
+        _tip: &str,
+    ) -> Answer<Option<String>> {
+        Ok(None)
+    }
     fn requeue_note(&self, pr: u64, requeued: &Requeued) -> Answer<String>;
     /// `land-carry.ts`: the ref that keeps the work, or `None`.
     fn photograph_work(&self, cwd: &str, task_id: &str) -> Answer<Option<String>>;
@@ -419,7 +495,12 @@ pub trait AutoLandDeps: Send + Sync {
     /// Queue the land without a realign; `recheck` runs inside the repository's queue.
     fn land(&self, project_id: &str, task_id: &str, recheck: BeforeMerge) -> Answer<()>;
     fn note(&self, task_id: &str, text: &str) -> Answer<()>;
-    fn note_stale_checks(&self, _task_id: &str, _checks_commit: Option<&str>, _delivery_commit: &str) -> Answer<()> {
+    fn note_stale_checks(
+        &self,
+        _task_id: &str,
+        _checks_commit: Option<&str>,
+        _delivery_commit: &str,
+    ) -> Answer<()> {
         Ok(())
     }
     /// The current head of the delivered branch: a verdict speaks of one commit only.
@@ -435,7 +516,12 @@ pub trait AutoLandDeps: Send + Sync {
         Ok(None)
     }
     /// Which of `files` the bar's own configuration names; `None` = unknown, and nothing lands.
-    fn referenced(&self, _task_id: &str, _commit: &str, _files: &[String]) -> Answer<Option<Vec<String>>> {
+    fn referenced(
+        &self,
+        _task_id: &str,
+        _commit: &str,
+        _files: &[String],
+    ) -> Answer<Option<Vec<String>>> {
         Ok(None)
     }
     /// Turns open right now; `None` = nobody counts them here.

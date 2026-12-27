@@ -18,30 +18,78 @@ pub const GUEST_AUTHOR_PREFIX: &str = "guest:";
 /// old row is worked out here, and `only_if` carries the condition that must
 /// still hold when the owner writes.
 #[derive(Clone, Debug, PartialEq, Serialize)]
-#[serde(tag = "write", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[serde(
+    tag = "write",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum BoardWrite<'a> {
     /// Columns of one card. `only_if`: column equal to the value, NULL included.
-    Card { id: &'a str, set: Vec<(&'static str, Value)>, only_if: Vec<(&'static str, Value)> },
+    Card {
+        id: &'a str,
+        set: Vec<(&'static str, Value)>,
+        only_if: Vec<(&'static str, Value)>,
+    },
     /// Children of `from` become children of `to`.
-    Children { from: &'a str, to: &'a str, at: &'a str },
+    Children {
+        from: &'a str,
+        to: &'a str,
+        at: &'a str,
+    },
     /// The whole thread of `from` moves to `to`, dates untouched.
-    Thread { from: &'a str, to: &'a str },
+    Thread {
+        from: &'a str,
+        to: &'a str,
+    },
     /// Live cards waiting for `from` wait for `to`, but those in `except`.
-    Waiting { from: &'a str, to: &'a str, except: Vec<String>, at: &'a str },
+    Waiting {
+        from: &'a str,
+        to: &'a str,
+        except: Vec<String>,
+        at: &'a str,
+    },
     /// The cascade of `archive()`.
-    ArchiveSubtree { id: &'a str, at: &'a str },
-    CommentKind { id: &'a str, kind: &'a str },
+    ArchiveSubtree {
+        id: &'a str,
+        at: &'a str,
+    },
+    CommentKind {
+        id: &'a str,
+        kind: &'a str,
+    },
     /// Deletes the `review-note` rows of a card whose text starts with `prefix`.
-    DropNotes { task_id: &'a str, prefix: &'a str },
+    DropNotes {
+        task_id: &'a str,
+        prefix: &'a str,
+    },
     /// A raw `review-note` row: no dedupe, no attachments, wakes nobody.
-    Note { task_id: &'a str, author: &'a str, content: &'a str, at: &'a str },
+    Note {
+        task_id: &'a str,
+        author: &'a str,
+        content: &'a str,
+        at: &'a str,
+    },
     /// A pending `review` approval asked by the dispatcher, towards `done`.
-    OpenApproval { task_id: &'a str, from_status: &'a str, at: &'a str },
+    OpenApproval {
+        task_id: &'a str,
+        from_status: &'a str,
+        at: &'a str,
+    },
     /// Settles the pending `review` approvals of a card. Best effort, also inside
     /// a batch: a statement that fails changes 0 rows and the batch goes on.
-    SettleApprovals { task_id: &'a str, outcome: &'a str, by: &'a str, comment: Option<&'a str>, at: &'a str },
+    SettleApprovals {
+        task_id: &'a str,
+        outcome: &'a str,
+        by: &'a str,
+        comment: Option<&'a str>,
+        at: &'a str,
+    },
     /// A mark of the landing path in `activity_log`.
-    PathMark { task_id: &'a str, event: &'a str, at: &'a str },
+    PathMark {
+        task_id: &'a str,
+        event: &'a str,
+        at: &'a str,
+    },
 }
 
 /// `addComment`. `None` fields are left out.
@@ -230,15 +278,29 @@ pub trait BootPasses: Send + Sync {
     fn selectable_projects(&self) -> Vec<String>;
     fn project_id_for_path(&self, path: &str) -> String;
     /// `pruneDeliveryRefs`: refs dropped and kept.
-    fn prune_delivery_refs(&self, repo: &str, days: f64, life: &dyn Fn(&str) -> Result<CardLife, String>) -> Result<Option<(usize, usize)>, String>;
+    fn prune_delivery_refs(
+        &self,
+        repo: &str,
+        days: f64,
+        life: &dyn Fn(&str) -> Result<CardLife, String>,
+    ) -> Result<Option<(usize, usize)>, String>;
     /// `pruneLandCarryRefs`: how many expired.
     fn prune_carry_refs(&self, repo: &str) -> Result<usize, String>;
     /// `sweepFinishedBranchesAcross`, with its lines in the log.
     fn sweep_finished_branches(&self, repos: &[String], pause: std::time::Duration);
     /// `sweepUnpushedMains`: one result per repository pushed, `Err` with the refusal.
-    fn push_unpushed_mains(&self, repos: &[String], pause: std::time::Duration, on_pushed: OnPushed<'_>) -> Vec<(String, Result<(), String>)>;
+    fn push_unpushed_mains(
+        &self,
+        repos: &[String],
+        pause: std::time::Duration,
+        on_pushed: OnPushed<'_>,
+    ) -> Vec<(String, Result<(), String>)>;
     /// `isOnPublishedMain` for each card (id, delivery commit), in order.
-    fn judge_unpushed(&self, repo: &str, cards: &[(String, Option<String>)]) -> Result<Vec<UnpushedVerdict>, String>;
+    fn judge_unpushed(
+        &self,
+        repo: &str,
+        cards: &[(String, Option<String>)],
+    ) -> Result<Vec<UnpushedVerdict>, String>;
     /// `settleMergedPullRequests` that closes with `closeCardMergedOnGithub`; `closed` after each.
     fn settle_merged(&self, cards: &[MergedCard], closed: &mut dyn FnMut(&MergedCard));
     /// `broadcastToAll`.

@@ -21,8 +21,16 @@ pub struct LandMerge<'a> {
 pub fn undo_land_merge(git: Git<'_>, merge: &LandMerge<'_>) -> Option<String> {
     let ask = |args: &[&str]| {
         let out = git.run(merge.cwd, args);
-        let why = if out.stderr.is_empty() { &out.stdout } else { &out.stderr };
-        (out.code == 0, trim(&out.stdout).to_owned(), trim(why).to_owned())
+        let why = if out.stderr.is_empty() {
+            &out.stdout
+        } else {
+            &out.stderr
+        };
+        (
+            out.code == 0,
+            trim(&out.stdout).to_owned(),
+            trim(why).to_owned(),
+        )
     };
     if !merge.live {
         ask(&["reset", "--hard", merge.before]);
@@ -35,21 +43,34 @@ pub fn undo_land_merge(git: Git<'_>, merge: &LandMerge<'_>) -> Option<String> {
         }
     }
     if ask(&["symbolic-ref", "-q", "HEAD"]).1 != format!("refs/heads/{}", merge.branch) {
-        return Some(format!("il worktree non è più sul ramo '{}'", merge.branch)); // allow-italian: shown on the card
+        return Some(format!("il worktree non è più sul ramo '{}'", merge.branch));
+        // allow-italian: shown on the card
     }
     // HEAD is still the land's: a merge of main on top of `before`, or a commit
     // of main itself when the merge was a fast-forward.
     let line = ask(&["rev-list", "--parents", "-n", "1", "HEAD"]).1;
     let mut shas = line.split(' ');
-    let (head, first, second) = (shas.next().unwrap_or(""), shas.next(), shas.next().filter(|s| !s.is_empty()));
+    let (head, first, second) = (
+        shas.next().unwrap_or(""),
+        shas.next(),
+        shas.next().filter(|s| !s.is_empty()),
+    );
     let on_main = |sha: &str| ask(&["merge-base", "--is-ancestor", sha, merge.default_branch]).0;
-    let ours = head == merge.before || (first == Some(merge.before) && second.is_some_and(on_main)) || on_main(head);
+    let ours = head == merge.before
+        || (first == Some(merge.before) && second.is_some_and(on_main))
+        || on_main(head);
     if !ours {
-        return Some("dopo la fusione sul ramo sono arrivati altri commit".into()); // allow-italian: shown on the card
+        return Some("dopo la fusione sul ramo sono arrivati altri commit".into());
+        // allow-italian: shown on the card
     }
     // `--keep`, not `--hard`: git refuses when it cannot keep an uncommitted edit.
     let (ok, _, why) = ask(&["reset", "--keep", merge.before]);
-    (!ok).then(|| format!("git non può annullarla senza perdere modifiche non committate ({})", tail(&why, 200))) // allow-italian: shown on the card
+    (!ok).then(|| {
+        format!(
+            "git non può annullarla senza perdere modifiche non committate ({})",
+            tail(&why, 200)
+        )
+    }) // allow-italian: shown on the card
 }
 
 #[cfg(test)]
@@ -72,7 +93,13 @@ mod tests {
     }
 
     fn undo(repo: &Repo, before: &str, live: bool) -> Option<String> {
-        let merge = LandMerge { cwd: repo.path(), branch: "topics/x", default_branch: "main", before, live };
+        let merge = LandMerge {
+            cwd: repo.path(),
+            branch: "topics/x",
+            default_branch: "main",
+            before,
+            live,
+        };
         undo_land_merge(Git::land(&LocalRunner), &merge)
     }
 
@@ -81,7 +108,10 @@ mod tests {
         let (repo, before) = merged("undo-ok");
         repo.write("card", "edited");
         assert_eq!(undo(&repo, &before, true), None);
-        assert_eq!((repo.git(&["rev-parse", "HEAD"]), repo.read("card")), (before, "edited".into()));
+        assert_eq!(
+            (repo.git(&["rev-parse", "HEAD"]), repo.read("card")),
+            (before, "edited".into())
+        );
     }
 
     #[test]
@@ -102,8 +132,13 @@ mod tests {
         let (repo, before) = merged("undo-edit");
         repo.write("shared", "mine");
         let tip = repo.git(&["rev-parse", "HEAD"]);
-        assert!(undo(&repo, &before, true).unwrap().starts_with("git non può")); // allow-italian: the answer under test
-        assert_eq!((repo.git(&["rev-parse", "HEAD"]), repo.read("shared")), (tip, "mine".into()));
+        assert!(undo(&repo, &before, true)
+            .unwrap()
+            .starts_with("git non può")); // allow-italian: the answer under test
+        assert_eq!(
+            (repo.git(&["rev-parse", "HEAD"]), repo.read("shared")),
+            (tip, "mine".into())
+        );
         assert_eq!(undo(&repo, &before, false), None);
         assert_eq!(repo.git(&["rev-parse", "HEAD"]), before);
     }

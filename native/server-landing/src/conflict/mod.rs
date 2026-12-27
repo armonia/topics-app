@@ -7,5 +7,8 @@ pub mod step;
 #[cfg(test)]
 mod tests;
 
-pub use log::{conflict_instructions, redone_branch, without_redone_branches, Instructions, MAX_CONFLICT_ROUNDS};
+pub use log::{
+    conflict_instructions, redone_branch, without_redone_branches, Instructions,
+    MAX_CONFLICT_ROUNDS,
+};
 pub use step::{ConflictPlan, ConflictStep, SendBack};

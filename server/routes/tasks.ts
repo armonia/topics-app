@@ -23,7 +23,8 @@ import { isMergeWaitAfterFailedLand, MERGE_WAIT_REFUSED } from "../lib/wait-afte
 import { basename } from "node:path";
 import { homedir } from "node:os";
 import type { AppContext, RouteHandler } from "../types";
-import { readableTaskIds, levelFor, meetsLevel } from "../lib/grants-query";
+import { readableTaskIds, levelFor, meetsLevel, hasGrant } from "../lib/grants-query";
+import { partyForGuest, type SharedWith } from "../lib/message-route";
 import { resolvePrincipals } from "../lib/principals";
 import { liveAgentStartCapability, queueDelegatedRun } from "../lib/delegated-agent-start";
 import { budgetShare, capMode, PARKED_WAITED_OUT, type DispatchAdmission, type DispatchMemoryQueueSnapshot, type GlobalDispatchCap } from "../../shared/board";
@@ -109,6 +110,7 @@ import { resolveBoardPath } from "../lib/board-alias";
 import { MIRROR_KEY_PREFIX } from "../services/task-dispatcher-support"; import { NODE_RUN_CREATE_REFUSAL, topicIsNodeRun } from "../lib/node-run-create-gate";
 import { WaitRefused } from "../mail/waits/store";
 import { PrWaitRefused } from "../pr-waits/service";
+import { localWaitRoutes } from "../local-waits/routes";
 import { parseRequires } from "../services/machine-capabilities";
 import { mapLimit } from "../lib/map-limit";
 
@@ -403,7 +405,8 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
       // entry gate so far, never as a real route).
       const loaded = svc.get(idTask);
       if (!loaded) return json({ error: "task not found", code: "not_found" }, 404);
-      return json({ ...loaded.task, comments: loaded.comments });
+      const shared: SharedWith = (type, id) => hasGrant(ctx.db, guestPrincipals, type, id);
+      return json({ ...loaded.task, comments: loaded.comments.map((c) => (c.sender ? { ...c, sender: partyForGuest(c.sender, shared) } : c)) });
     }
 
     const isSession = pathname.startsWith("/api/sessions/");
@@ -415,7 +418,8 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
     const isBrakes = pathname === "/api/dispatch/brakes";
     const isBrakeLift = pathname === "/api/dispatch/brakes/lift";
     const isMailWaits = pathname === "/api/mail-waits" || pathname.startsWith("/api/mail-waits/");
-    if (!isMailWaits && !isSession && !isOrchestratorSession && !isBoard && !isAllBoards && !isCapacity && !isMemoryQueue && !isBrakes && !isBrakeLift) return null;
+    const isLocalWaits = pathname === "/api/local-waits" || pathname.startsWith("/api/local-waits/");
+    if (!isMailWaits && !isLocalWaits && !isSession && !isOrchestratorSession && !isBoard && !isAllBoards && !isCapacity && !isMemoryQueue && !isBrakes && !isBrakeLift) return null;
 
     // Past the guest filter, before any route: a card named by its short id is named in full.
     const named = await cardRefs.resolve(req, pathname, method, { provenSession, provenGlobalOrchestrator });
@@ -1538,6 +1542,11 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
         if (e instanceof PrWaitRefused) return json({ error: e.message, code: "wait_refused" }, 400);
         return fail(e);
       }
+    }
+    // The waits for a file, a process or a launchd job: the agent's routes and the screens' (card e502d020).
+    if (pathname.includes("/local-waits")) {
+      const answer = await localWaitRoutes({ req, method, pathname, waits: opts?.localWaits?.() ?? null, json, matchRoute, provenSession: (sk) => provenSession(req, sk), readBody: () => readJSON(req) });
+      if (answer) return answer;
     }
     // POST /api/sessions/:sessionKey/mail/read and /mail/search: the two reading tools (change posta-per-gli-agenti, P7).
     const mailReadRoute = matchRoute(pathname, "/api/sessions/:sessionKey/mail/:op");

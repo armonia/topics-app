@@ -2,13 +2,17 @@
 
 use serde_json::Value;
 
-use super::{Got, GithubPulls, Runner};
+use super::{GithubPulls, Got, Runner};
 
 /// A line the conflict step leaves on a card's step log (`step-owners.ts`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StepMark<'a> {
     /// A row as it is: the rounds, the branches ordered, the deliveries settled.
-    Log { step: &'a str, quote: &'a str, owner: Option<&'a str> },
+    Log {
+        step: &'a str,
+        quote: &'a str,
+        owner: Option<&'a str>,
+    },
     /// This delivered commit conflicts and is a person's, written once.
     ConflictForPerson(Option<&'a str>),
     /// The automatic land leaves this delivered commit to a person, written once.

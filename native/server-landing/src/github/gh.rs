@@ -20,18 +20,34 @@ pub fn spawn(runner: &dyn Runner, argv: &[&str], cwd: &str) -> Output {
 
 /// `(err || out).trim().slice(0, max)`.
 pub fn said(out: &Output, max: usize) -> &str {
-    head(trim(if out.stderr.is_empty() { &out.stdout } else { &out.stderr }), max)
+    head(
+        trim(if out.stderr.is_empty() {
+            &out.stdout
+        } else {
+            &out.stderr
+        }),
+        max,
+    )
 }
 
 fn named<'a>(argv: &[&'a str]) -> String {
-    argv.iter().take(3).copied().collect::<Vec<&'a str>>().join(" ")
+    argv.iter()
+        .take(3)
+        .copied()
+        .collect::<Vec<&'a str>>()
+        .join(" ")
 }
 
 pub fn exited(argv: &[&str], out: &Output, max: usize) -> String {
     format!("{} exited {}: {}", named(argv), out.code, said(out, max))
 }
 
-pub fn call<T>(runner: &dyn Runner, argv: &[&str], cwd: &str, parse: impl FnOnce(&str) -> Got<T>) -> Got<T> {
+pub fn call<T>(
+    runner: &dyn Runner,
+    argv: &[&str],
+    cwd: &str,
+    parse: impl FnOnce(&str) -> Got<T>,
+) -> Got<T> {
     let out = spawn(runner, argv, cwd);
     if out.code != 0 {
         return Err(exited(argv, &out, 400));

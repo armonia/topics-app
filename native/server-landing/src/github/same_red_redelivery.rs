@@ -35,11 +35,15 @@ pub struct CommitFiles {
 }
 
 static FAIL_LINE: LazyLock<Regex> = LazyLock::new(|| pattern(r"^\(fail\)[\s\x{FEFF}]"));
-static FILE_REF: LazyLock<Regex> = LazyLock::new(|| pattern(r"[0-9A-Za-z_@./-]+\.(?:tsx?|jsx?|mjs|cjs|json|sql|md|rs|py)(?-u:\b)"));
+static FILE_REF: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(r"[0-9A-Za-z_@./-]+\.(?:tsx?|jsx?|mjs|cjs|json|sql|md|rs|py)(?-u:\b)")
+});
 
 /// Every line of the failing CI logs: the files sit next to the `(fail)` rows, not on them.
 fn failing_log_rows(rows: &[CheckRow]) -> impl Iterator<Item = &str> {
-    rows.iter().filter(|r| !r.ok && r.ci_evidence).flat_map(|r| r.tail.as_deref().unwrap_or("").split('\n'))
+    rows.iter()
+        .filter(|r| !r.ok && r.ci_evidence)
+        .flat_map(|r| r.tail.as_deref().unwrap_or("").split('\n'))
 }
 
 /// The `(fail)` rows of the failing CI rows, in log order, without repeats.
@@ -57,7 +61,11 @@ pub fn fail_lines_of(rows: &[CheckRow]) -> Vec<String> {
 pub fn cited_files<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for line in lines {
-        for found in FILE_REF.find_iter(line).map(|m| m.as_str()).filter(|m| !m.contains("node_modules")) {
+        for found in FILE_REF
+            .find_iter(line)
+            .map(|m| m.as_str())
+            .filter(|m| !m.contains("node_modules"))
+        {
             let file = found.strip_prefix("./").unwrap_or(found);
             if !out.iter().any(|f| f == file) {
                 out.push(file.into());
@@ -68,7 +76,8 @@ pub fn cited_files<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<String> {
 }
 
 fn is_under(path: &str, end: &str) -> bool {
-    path.strip_suffix(end).is_some_and(|rest| rest.ends_with('/'))
+    path.strip_suffix(end)
+        .is_some_and(|rest| rest.ends_with('/'))
 }
 
 /// The refusal text, or `None` when the delivery may be measured. `rows` is the red round
@@ -80,8 +89,16 @@ pub fn same_red_refusal(rows: &[CheckRow], commits: Option<&[CommitFiles]>) -> O
         return None;
     }
     let cited = cited_files(failing_log_rows(rows));
-    let touched = |f: &String| cited.iter().any(|c| f == c || is_under(f, c) || is_under(c, f));
-    let fixed = if cited.is_empty() { !commits.is_empty() } else { commits.iter().any(|c| c.files.iter().any(touched)) };
+    let touched = |f: &String| {
+        cited
+            .iter()
+            .any(|c| f == c || is_under(f, c) || is_under(c, f))
+    };
+    let fixed = if cited.is_empty() {
+        !commits.is_empty()
+    } else {
+        commits.iter().any(|c| c.files.iter().any(touched))
+    };
     if fixed {
         return None;
     }
@@ -90,7 +107,11 @@ pub fn same_red_refusal(rows: &[CheckRow], commits: Option<&[CommitFiles]>) -> O
     } else {
         format!("che modifichi i file citati dal log ({})", cited.join(", ")) // allow-italian: board notes are written in Italian
     };
-    let and_ci = if commits.is_empty() { "." } else { ", e la CI del commit nuovo non dà verde sul check rosso." }; // allow-italian: board notes are written in Italian
+    let and_ci = if commits.is_empty() {
+        "."
+    } else {
+        ", e la CI del commit nuovo non dà verde sul check rosso."
+    }; // allow-italian: board notes are written in Italian
     let mut text = vec![
         format!("Consegna non entrata in review: l'ultimo rosso della CI non è stato toccato. Dall'ultima misura non c'è un tuo commit {why}{and_ci}"), // allow-italian: board notes are written in Italian
         "Righe `(fail)` del log:".to_string(), // allow-italian: board notes are written in Italian
@@ -118,7 +139,12 @@ pub fn greened_by_ci(red: &[Value], now: &[CheckRun], is_ci: impl Fn(&str) -> bo
     red.iter()
         .filter(|r| r["ok"] != Value::Bool(true) && is_ci(r["cmd"].as_str().unwrap_or("")))
         .all(|r| {
-            now.iter().any(|n| Some(n.cmd.as_str()) == r["cmd"].as_str() && n.ok && !n.not_measured && n.extra.get("skipped") != Some(&Value::Bool(true)))
+            now.iter().any(|n| {
+                Some(n.cmd.as_str()) == r["cmd"].as_str()
+                    && n.ok
+                    && !n.not_measured
+                    && n.extra.get("skipped") != Some(&Value::Bool(true))
+            })
         })
 }
 
@@ -134,11 +160,22 @@ pub struct Settled<'a> {
     pub note: String,
 }
 
-pub fn settle_same_red<'a>(same: Option<&'a SameRed>, now: &[CheckRun], verdict: &str, is_ci: impl Fn(&str) -> bool) -> Settled<'a> {
+pub fn settle_same_red<'a>(
+    same: Option<&'a SameRed>,
+    now: &[CheckRun],
+    verdict: &str,
+    is_ci: impl Fn(&str) -> bool,
+) -> Settled<'a> {
     let uncured = same.is_some_and(|s| !greened_by_ci(&s.runs, now, is_ci));
     let kept = same.filter(|_| uncured && verdict != "fail");
-    let note = kept.map(|k| format!("{}\n\n", k.refusal)).unwrap_or_default();
-    Settled { uncured, kept, note }
+    let note = kept
+        .map(|k| format!("{}\n\n", k.refusal))
+        .unwrap_or_default();
+    Settled {
+        uncured,
+        kept,
+        note,
+    }
 }
 
 /// What this delivery owes the card's red, or `None` when it owes nothing. A delivery with no own
@@ -164,10 +201,27 @@ pub fn same_red_gate(
     let awaits_ci = commits.is_some_and(|c| !c.is_empty());
     if !awaits_ci {
         // The refusal counts more than its record.
-        let _ = cards.add_comment(&CardNote { task_id, author: "system", kind: Some("comment"), project_id: None, origin: None, content: &refusal });
+        let _ = cards.add_comment(&CardNote {
+            task_id,
+            author: "system",
+            kind: Some("comment"),
+            project_id: None,
+            origin: None,
+            content: &refusal,
+        });
     }
-    let runs = card.0.get("checks").and_then(Value::as_array).cloned().unwrap_or_default();
-    Some(SameRed { refusal, awaits_ci, commit: measured.to_string(), runs })
+    let runs = card
+        .0
+        .get("checks")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    Some(SameRed {
+        refusal,
+        awaits_ci,
+        commit: measured.to_string(),
+        runs,
+    })
 }
 
 #[cfg(test)]
@@ -175,25 +229,49 @@ mod tests {
     use super::*;
 
     fn red(tail: &str) -> Vec<CheckRow> {
-        vec![CheckRow { ok: false, ci_evidence: true, tail: Some(tail.into()) }]
+        vec![CheckRow {
+            ok: false,
+            ci_evidence: true,
+            tail: Some(tail.into()),
+        }]
     }
 
     fn commit(file: &str) -> Vec<CommitFiles> {
-        vec![CommitFiles { files: vec![file.into()] }]
+        vec![CommitFiles {
+            files: vec![file.into()],
+        }]
     }
 
     #[test]
     fn a_red_is_cured_only_by_a_green_row_of_the_same_ci_check() {
-        let red = vec![serde_json::json!({ "cmd": "github-ci:unit", "ok": false }), serde_json::json!({ "cmd": "bun test", "ok": false })];
+        let red = vec![
+            serde_json::json!({ "cmd": "github-ci:unit", "ok": false }),
+            serde_json::json!({ "cmd": "bun test", "ok": false }),
+        ];
         let is_ci = |cmd: &str| cmd.starts_with("github-ci:");
-        let row = |ok: bool, not_measured: bool| CheckRun { cmd: "github-ci:unit".into(), ok, not_measured, ..CheckRun::default() };
+        let row = |ok: bool, not_measured: bool| CheckRun {
+            cmd: "github-ci:unit".into(),
+            ok,
+            not_measured,
+            ..CheckRun::default()
+        };
         assert!(greened_by_ci(&red, &[row(true, false)], is_ci));
         let mut skipped = row(true, false);
         skipped.extra.insert("skipped".into(), true.into());
-        for now in [vec![], vec![row(false, false)], vec![row(true, true)], vec![skipped]] {
+        for now in [
+            vec![],
+            vec![row(false, false)],
+            vec![row(true, true)],
+            vec![skipped],
+        ] {
             assert!(!greened_by_ci(&red, &now, is_ci), "{now:?}");
         }
-        let same = SameRed { refusal: "no".into(), awaits_ci: true, commit: "a".into(), runs: red };
+        let same = SameRed {
+            refusal: "no".into(),
+            awaits_ci: true,
+            commit: "a".into(),
+            runs: red,
+        };
         let unmeasured = settle_same_red(Some(&same), &[row(true, true)], "unknown", is_ci);
         assert!(unmeasured.uncured && unmeasured.kept.is_some() && unmeasured.note == "no\n\n");
         let red_again = settle_same_red(Some(&same), &[row(false, false)], "fail", is_ci);

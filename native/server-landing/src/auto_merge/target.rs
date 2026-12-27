@@ -18,18 +18,40 @@ pub struct DeclaredTask {
 
 /// What the card says it delivered, when its agent is gone. Every branch it ever
 /// carried is its own history, never another session's.
-pub fn declared_delivery_for(commits: &dyn CommitFacts, task: &DeclaredTask, repo_path: Option<String>) -> Answer<DeclaredDelivery> {
-    let branch = commits.carried_branch(task.delivery_branch.as_deref(), task.prior_branch.as_deref())?;
-    let past = task.past_delivery_branches.iter().flatten().map(String::as_str);
+pub fn declared_delivery_for(
+    commits: &dyn CommitFacts,
+    task: &DeclaredTask,
+    repo_path: Option<String>,
+) -> Answer<DeclaredDelivery> {
+    let branch = commits.carried_branch(
+        task.delivery_branch.as_deref(),
+        task.prior_branch.as_deref(),
+    )?;
+    let past = task
+        .past_delivery_branches
+        .iter()
+        .flatten()
+        .map(String::as_str);
     let mut own_refs: Vec<String> = Vec::new();
-    for name in [task.delivery_branch.as_deref(), task.prior_branch.as_deref()].into_iter().flatten().chain(past) {
+    for name in [
+        task.delivery_branch.as_deref(),
+        task.prior_branch.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    .chain(past)
+    {
         if let Some(name) = filled(Some(name)) {
             if commits.is_plain_branch(name)? && !own_refs.iter().any(|r| r == name) {
                 own_refs.push(name.to_owned());
             }
         }
     }
-    Ok(DeclaredDelivery { repo_path, branch, own_refs })
+    Ok(DeclaredDelivery {
+        repo_path,
+        branch,
+        own_refs,
+    })
 }
 
 /// The branch of a land, or why there is none.
@@ -51,9 +73,17 @@ pub fn choose_merge_target(
     declared: Option<&DeclaredDelivery>,
     default_branch: &dyn Fn(&str) -> Answer<String>,
 ) -> Answer<MergeTargetChoice> {
-    let none = |code, reason: String| MergeTargetChoice { code: Some(code), reason: Some(reason), ..MergeTargetChoice::default() };
+    let none = |code, reason: String| MergeTargetChoice {
+        code: Some(code),
+        reason: Some(reason),
+        ..MergeTargetChoice::default()
+    };
     if live.is_some() {
-        return Ok(MergeTargetChoice { target: live, via: Some("worktree"), ..MergeTargetChoice::default() });
+        return Ok(MergeTargetChoice {
+            target: live,
+            via: Some("worktree"),
+            ..MergeTargetChoice::default()
+        });
     }
     let Some(branch) = declared.and_then(|d| filled(d.branch.as_deref())) else {
         return Ok(none(
@@ -67,6 +97,14 @@ pub fn choose_merge_target(
             format!("la card consegna il ramo `{branch}` ma non si trova il checkout del suo progetto: il ramo NON è su main"), // allow-italian: shown on the card
         ));
     };
-    let target = TaskMergeTarget { repo_path: repo_path.to_owned(), branch: branch.to_owned(), default_branch: default_branch(repo_path)? };
-    Ok(MergeTargetChoice { target: Some(target), via: Some("delivery"), ..MergeTargetChoice::default() })
+    let target = TaskMergeTarget {
+        repo_path: repo_path.to_owned(),
+        branch: branch.to_owned(),
+        default_branch: default_branch(repo_path)?,
+    };
+    Ok(MergeTargetChoice {
+        target: Some(target),
+        via: Some("delivery"),
+        ..MergeTargetChoice::default()
+    })
 }

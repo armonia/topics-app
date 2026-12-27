@@ -40,12 +40,17 @@ pub fn card_work_dirs(description: &str, home: &Path) -> Vec<String> {
     let blank = |c: char| c == ' ' || c == '\t';
     let mut roots: Vec<String> = Vec::new();
     for line in description.lines() {
-        let Some(written) = line.trim_start_matches(blank).strip_prefix("dir:") else { continue };
+        let Some(written) = line.trim_start_matches(blank).strip_prefix("dir:") else {
+            continue;
+        };
         let written = written.trim_matches(blank);
         let written = written.strip_prefix(quote).unwrap_or(written);
         let written = written.strip_suffix(quote).unwrap_or(written);
         // A path may hold spaces, and a remark may follow it: the whole text first.
-        let first = written.split(|c: char| quote(c) || c.is_whitespace()).next().unwrap_or("");
+        let first = written
+            .split(|c: char| quote(c) || c.is_whitespace())
+            .next()
+            .unwrap_or("");
         for text in [written, first] {
             let path = match text.strip_prefix('~') {
                 Some("") => home.to_path_buf(),
@@ -81,7 +86,10 @@ mod tests {
         let text = |dir: &str| format!("Fix it.\n  dir: {dir}\n");
         let found = vec![repo.to_string_lossy().into_owned()];
         assert_eq!(card_work_dirs(&text("~/my notes/sub"), &home), found);
-        assert_eq!(card_work_dirs(&text(&format!("`{}/sub`", repo.display())), &home), found);
+        assert_eq!(
+            card_work_dirs(&text(&format!("`{}/sub`", repo.display())), &home),
+            found
+        );
         assert!(card_work_dirs(&text("~/loose"), &home).is_empty());
         std::fs::create_dir_all(home.join(".git")).expect("a home that is a repository");
         assert!(card_work_dirs(&text("~/loose"), &home).is_empty());

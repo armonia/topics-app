@@ -705,12 +705,22 @@ export default defineConfig({
         // A running shell action must not move the chat: WebKit has no scroll anchoring, so a row above the view that changes height moves it (card f3f2f6d7).
         // The free answer under the question list: the phone is Safari.
         "**/chat-plain-reasoning-and-questions.spec.ts",
+        // The page a chat points at, from a phone: the phone is Safari.
+        "**/phone-page.spec.ts",
         "**/chat-running-action-no-jump.spec.ts",
+        // Three lines of a message between sessions are cut by height and must be three on the engine that ships: line boxes round differently there.
+        "**/session-messages.spec.ts",
+        // A clip in a chat on a phone: the row, the box and the attributes of the player where Safari reads them.
+        "**/phone-clips-in-chat.spec.ts",
         // No hub, or the hub down, leaves no trace: the desktop shell and phone
         // Safari are WebKit, and it is the engine this Mac may film on.
         "**/hub-off.spec.ts",
         // Unsaved text crosses windows through storage events: the engine of the desktop app has its own.
         "**/unsaved-text.spec.ts",
+        // Drafts live in browser storage and are read back after a reload: the engine that ships.
+        "**/text-drafts.spec.ts",
+        "**/text-drafts-project.spec.ts",
+        "**/text-drafts-surfaces.spec.ts",
         "**/window-restart.spec.ts",
         "**/window-elsewhere.spec.ts",
         // The request leaves at the end of a turn, read from a stream: the desktop

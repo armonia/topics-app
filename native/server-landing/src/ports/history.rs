@@ -60,9 +60,22 @@ pub trait NodeMirrors {
 pub trait DraftPullRequests: Send + Sync {
     fn repo(&self, cwd: &str) -> Result<String, String>;
     /// Found, or opened as a draft.
-    fn draft_pull_request(&self, cwd: &str, repo: &str, branch: &str, title: &str, body: &str) -> Result<DraftRef, String>;
+    fn draft_pull_request(
+        &self,
+        cwd: &str,
+        repo: &str,
+        branch: &str,
+        title: &str,
+        body: &str,
+    ) -> Result<DraftRef, String>;
     fn open_pull_requests(&self, cwd: &str, repo: &str) -> Result<Vec<OpenPullRequest>, String>;
-    fn set_pull_request_title(&self, cwd: &str, repo: &str, number: i64, title: &str) -> Result<(), String>;
+    fn set_pull_request_title(
+        &self,
+        cwd: &str,
+        repo: &str,
+        number: i64,
+        title: &str,
+    ) -> Result<(), String>;
     /// `closeOtherRounds`: its `problems`.
     fn close_other_rounds(&self, rounds: &OtherRounds<'_>) -> Result<Vec<String>, String>;
 }
@@ -130,7 +143,12 @@ pub struct AuditCard {
 pub trait AuditBoard {
     fn get(&self, task_id: &str) -> Option<AuditCard>;
     /// Writes `tasks.landing_state`.
-    fn record_landing_state(&self, task_id: &str, state: LandingState, checked_at: &str) -> Result<(), String>;
+    fn record_landing_state(
+        &self,
+        task_id: &str,
+        state: LandingState,
+        checked_at: &str,
+    ) -> Result<(), String>;
     /// Writes a comment signed by the system, of kind `service`.
     fn add_service_comment(&self, task_id: &str, content: &str) -> Result<(), String>;
     fn broadcast(&self, frame: Value);

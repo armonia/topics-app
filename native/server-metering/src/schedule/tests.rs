@@ -10,7 +10,7 @@ use topics_server_core::rusqlite::Connection;
 
 use crate::schedule::cron::next_cron_occurrence;
 use crate::schedule::engine::{Engine, Executor, StartResult};
-use crate::schedule::jobs::{JobsEngine, JobsService, NoHooks};
+use crate::schedule::jobs::{JobsEngine, JobsHooks, JobsService, NoHooks, StartVerdict, Verdict};
 use crate::schedule::ports::{Board, NewCard, ScheduleHost, ScheduleRouteHost};
 use crate::schedule::routes::{RouteRequest, ScheduledJobsRouter};
 use crate::schedule::store::{Fail, Job, RunRow};
@@ -342,4 +342,98 @@ fn the_door_of_a_job_holds_what_is_the_persons() {
     assert_eq!(ask(person(), "POST", "/api/scheduled-jobs/j/run", json!({})).0, 409);
     let on = ask(person(), "PATCH", "/api/scheduled-jobs/j", json!({ "enabled": true, "seen": seen }));
     assert_eq!(on.0, 200, "{}", on.1);
+}
+
+/// The owner lets agents start jobs (`agentJobs: auto`).
+struct Lets;
+
+impl JobsHooks for Lets {
+    fn agent_job_mode(&self) -> String {
+        "auto".into()
+    }
+}
+
+/// An agent's request, with the judgement made of what it would start.
+struct Agent(Option<StartVerdict>);
+
+impl ScheduleRouteHost for Agent {
+    fn verified_person(&self) -> bool {
+        false
+    }
+    fn author(&self) -> Option<String> {
+        Some("agent:one".into())
+    }
+    fn person_only_body(&self, what: &str) -> Value {
+        json!({ "error": what })
+    }
+    fn start_verdict(&self) -> Option<StartVerdict> {
+        self.0.clone()
+    }
+}
+
+/// `server/routes/scheduled-jobs.ts` and `jobs-service.ts` under `agentJobs: auto`
+/// (PERMPOL-08): only what was judged starts without the person.
+#[test]
+fn where_the_person_lets_them_the_judged_jobs_of_an_agent_start_on_their_own() {
+    let (_path, db) = database("auto");
+    db.execute_batch("CREATE TABLE projects (id TEXT, path TEXT)").unwrap();
+    let clock = Clock::at("2026-01-01T00:00:00.000Z", "UTC");
+    let engine = Arc::new(engine(&clock, &Arc::new(Launches::default())));
+    let jobs = JobsService { host: clock.clone(), hooks: Arc::new(Lets), engine: engine.clone() as Arc<dyn JobsEngine> };
+    // What the server does: the subject of the request is judged, then it is served.
+    let ask = |verdict: Option<Verdict>, method: &str, path: &str, body: Value| {
+        let body = body.to_string();
+        let request = RouteRequest { method, path, query: &[], body: body.as_bytes() };
+        let silent = Agent(None);
+        let subject = ScheduledJobsRouter { jobs: &jobs, starts: &engine, host: &silent, board: &NoBoard }.pending_start(&db, &request);
+        let host = Agent(verdict.zip(subject).map(|(verdict, subject)| StartVerdict { verdict, reason: "why".into(), subject, record: "judged".into() }));
+        let router = ScheduledJobsRouter { jobs: &jobs, starts: &engine, host: &host, board: &NoBoard };
+        router.handle(&db, &request).unwrap().unwrap()
+    };
+    let new = |id: &str| json!({ "id": id, "name": id, "schedule": { "kind": "cron", "expr": "0 9 * * *", "tz": "UTC" }, "action": { "kind": "command", "argv": ["ls"], "cwd": "/srv" } });
+    let row = |id: &str| -> (bool, bool, Option<String>) {
+        db.query_row("SELECT enabled, awaiting_owner, unsigned_start FROM scheduled_jobs WHERE id = ?", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap()
+    };
+    let judged = Some("judged".to_string());
+    let unjudged = Some("{}".to_string());
+
+    assert_eq!(ask(Some(Verdict::Allow), "POST", "/api/scheduled-jobs", new("allowed")).0, 201);
+    assert_eq!(row("allowed"), (true, false, judged.clone()));
+    // Flagged, or judged by nobody: it waits for the person.
+    for (id, verdict) in [("flagged", Some(Verdict::Flag)), ("unjudged", None)] {
+        assert_eq!(ask(verdict, "POST", "/api/scheduled-jobs", new(id)).0, 201);
+        assert_eq!(row(id), (false, true, unjudged.clone()), "{id}");
+    }
+    let refused = ask(Some(Verdict::Deny), "POST", "/api/scheduled-jobs", new("denied"));
+    assert_eq!((refused.0, refused.1["code"].as_str()), (403, Some("permission_refused")));
+    // A result that goes to somebody else is the person's to allow.
+    let mut away = new("away");
+    away["deliver"] = json!({ "to": "chat:someone" });
+    let answer = ask(Some(Verdict::Allow), "POST", "/api/scheduled-jobs", away);
+    assert_eq!(answer.0, 201, "{}", answer.1);
+    assert_eq!(row("away").1, true);
+
+    // A rewrite of what is on is a start: judged it stays on, otherwise the approval goes.
+    let other = json!({ "action": { "kind": "command", "argv": ["pwd"], "cwd": "/srv" } });
+    assert_eq!(ask(Some(Verdict::Allow), "PATCH", "/api/scheduled-jobs/allowed", other).0, 200);
+    assert_eq!(row("allowed"), (true, false, judged.clone()));
+    let third = json!({ "action": { "kind": "command", "argv": ["id"], "cwd": "/srv" } });
+    assert_eq!(ask(None, "PATCH", "/api/scheduled-jobs/allowed", third).0, 200);
+    assert_eq!(row("allowed"), (false, true, unjudged.clone()));
+
+    // What the person switched off stays theirs.
+    db.execute("UPDATE scheduled_jobs SET awaiting_owner = 0, switched_off_by = 'user' WHERE id = 'allowed'", []).unwrap();
+    assert_eq!(ask(Some(Verdict::Allow), "PATCH", "/api/scheduled-jobs/allowed", json!({ "enabled": true })).0, 403);
+    assert_eq!(ask(Some(Verdict::Allow), "POST", "/api/scheduled-jobs/allowed/run", json!({})).0, 403);
+    // Switched off by the agent: it may run it once, only as judged.
+    db.execute("UPDATE scheduled_jobs SET switched_off_by = 'agent:one' WHERE id = 'allowed'", []).unwrap();
+    assert_eq!(ask(None, "POST", "/api/scheduled-jobs/allowed/run", json!({})).0, 403);
+    assert_eq!(ask(Some(Verdict::Allow), "POST", "/api/scheduled-jobs/allowed/run", json!({})).0, 202);
+
+    // At most twenty jobs started without the person are on at once.
+    for n in 0..=20 {
+        assert_eq!(ask(Some(Verdict::Allow), "POST", "/api/scheduled-jobs", new(&format!("n{n}"))).0, 201);
+    }
+    assert_eq!(row("n19"), (true, false, judged.clone()));
+    assert_eq!(row("n20"), (false, true, judged));
 }

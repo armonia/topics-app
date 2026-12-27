@@ -1,4 +1,5 @@
 import type { AppContext, ContentBlock, ToolCall, Topic } from "../types";
+import type { DeclaredSender } from "../lib/message-route";
 import type { AIProvider, ChatMessage, ProviderDoneMessage, StreamHandler } from "../providers";
 import type { Carry } from "../lib/answer-relay";
 import type { ChatGoalLoop } from "../services/goal-continuation";
@@ -151,6 +152,8 @@ export interface ChatTurnScope {
   sentByPerson: boolean;
   /** An agent wrote this message (`send_chat_message`, `send_to_agent`, an agent credential), not a person. */
   sentByAgent: boolean;
+  /** Who sent this message and to whom, worked out by the server (`lib/message-route.ts`). */
+  sender: DeclaredSender;
   /** The turn only continues work already started (a nudge, a wake, a resume): see `chat.ts`. */
   continuation: boolean;
   sentEpoch: number | undefined;

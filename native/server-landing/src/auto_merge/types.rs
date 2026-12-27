@@ -104,7 +104,11 @@ pub struct Skipped {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "status", rename_all = "lowercase", rename_all_fields = "camelCase")]
+#[serde(
+    tag = "status",
+    rename_all = "lowercase",
+    rename_all_fields = "camelCase"
+)]
 pub enum AutoMergeResult {
     Merged(Merged),
     Conflict {
@@ -130,11 +134,20 @@ pub enum AutoMergeResult {
 
 impl AutoMergeResult {
     pub(crate) fn skipped(code: LandSkipCode, reason: impl Into<String>) -> Self {
-        Self::Skipped(Skipped { reason: reason.into(), code: Some(code), note: None })
+        Self::Skipped(Skipped {
+            reason: reason.into(),
+            code: Some(code),
+            note: None,
+        })
     }
 
     pub(crate) fn conflict(branch: &str) -> Self {
-        Self::Conflict { branch: branch.to_owned(), conflict_files: None, merge_conflict_files: None, realign_conflict: None }
+        Self::Conflict {
+            branch: branch.to_owned(),
+            conflict_files: None,
+            merge_conflict_files: None,
+            realign_conflict: None,
+        }
     }
 }
 
@@ -142,7 +155,10 @@ impl AutoMergeResult {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RealignOutcome {
     /// `note` when a merge happened, `commit` the tip it left.
-    Done { note: Option<String>, commit: Option<String> },
+    Done {
+        note: Option<String>,
+        commit: Option<String>,
+    },
     Blocked {
         reason: String,
         /// Set on a conflict.

@@ -10,12 +10,16 @@ use std::sync::{Arc, Mutex, PoisonError};
 use serde_json::{json, Value};
 use topics_server_landing::api::{CommitStatus, LandingState};
 use topics_server_landing::history::delivery_ref_keep::DeliveryRefLife;
-use topics_server_landing::history::landing_audit::AuditTask;
-use topics_server_landing::history::landing_verdict::{AgainstMain, LandingOutcome, LandingVerdict};
 use topics_server_landing::history::land_carry::AdvanceResult;
 use topics_server_landing::history::land_merge_undo::LandMerge;
+use topics_server_landing::history::landing_audit::AuditTask;
+use topics_server_landing::history::landing_verdict::{
+    AgainstMain, LandingOutcome, LandingVerdict,
+};
 use topics_server_landing::history::merged_pr_settle::MergedPrCandidate;
-use topics_server_landing::history::publish_delivery_branch::{open_draft_pull_request, Delivery, PublishMemory, PublishMode, Publisher};
+use topics_server_landing::history::publish_delivery_branch::{
+    open_draft_pull_request, Delivery, PublishMemory, PublishMode, Publisher,
+};
 use topics_server_landing::history::squash_landed::SquashLanded;
 use topics_server_landing::history::*;
 use topics_server_landing::ports::history as port;
@@ -62,7 +66,12 @@ fn text(value: &Value) -> Option<String> {
 }
 
 fn texts(value: &Value) -> Vec<String> {
-    value.as_array().into_iter().flatten().filter_map(text).collect()
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(text)
+        .collect()
 }
 
 fn state(value: &Value) -> Option<LandingState> {
@@ -75,10 +84,14 @@ impl port::RepoReads for Bridge {
         got.is_array().then(|| texts(&got))
     }
     fn commit_is_ancestor(&self, repo: &str, commit: &str, main_ref: &str) -> Option<bool> {
-        self.value("commitIsAncestor", json!([repo, commit, main_ref])).as_bool()
+        self.value("commitIsAncestor", json!([repo, commit, main_ref]))
+            .as_bool()
     }
     fn commit_status(&self, repo: &str, commit: &str, main_ref: &str) -> CommitStatus {
-        match self.text("commitStatus", json!([repo, commit, main_ref])).as_deref() {
+        match self
+            .text("commitStatus", json!([repo, commit, main_ref]))
+            .as_deref()
+        {
             Some("merged") => CommitStatus::Merged,
             Some("unmerged") => CommitStatus::Unmerged,
             Some("reverted") => CommitStatus::Reverted,
@@ -93,10 +106,12 @@ impl port::RepoReads for Bridge {
         self.yes("branchExists", json!([repo, branch]))
     }
     fn published_main_ref(&self, repo: &str) -> String {
-        self.text("publishedMainRef", json!([repo])).unwrap_or_default()
+        self.text("publishedMainRef", json!([repo]))
+            .unwrap_or_default()
     }
     fn change_undone_on(&self, repo: &str, base: &str, tip: &str, main_ref: &str) -> Option<bool> {
-        self.value("changeUndoneOn", json!([repo, base, tip, main_ref])).as_bool()
+        self.value("changeUndoneOn", json!([repo, base, tip, main_ref]))
+            .as_bool()
     }
     fn landed_merge_range(&self, repo: &str, task_id: &str, main_ref: &str) -> Option<String> {
         self.text("landedMergeRange", json!([repo, task_id, main_ref]))
@@ -133,29 +148,66 @@ impl port::BranchPublisher for Bridge {
         if got["ok"] == json!(true) {
             return Ok(());
         }
-        Err(port::PushRefusal { reason: text(&got["reason"]).unwrap_or_default(), guard: text(&got["guard"]) })
+        Err(port::PushRefusal {
+            reason: text(&got["reason"]).unwrap_or_default(),
+            guard: text(&got["guard"]),
+        })
     }
 }
 
 impl port::DraftPullRequests for Bridge {
     fn repo(&self, cwd: &str) -> Result<String, String> {
-        self.ask("githubRepo", json!([cwd])).map(|v| text(&v).unwrap_or_default())
+        self.ask("githubRepo", json!([cwd]))
+            .map(|v| text(&v).unwrap_or_default())
     }
-    fn draft_pull_request(&self, cwd: &str, repo: &str, branch: &str, title: &str, body: &str) -> Result<port::DraftRef, String> {
+    fn draft_pull_request(
+        &self,
+        cwd: &str,
+        repo: &str,
+        branch: &str,
+        title: &str,
+        body: &str,
+    ) -> Result<port::DraftRef, String> {
         let got = self.ask("draftPullRequest", json!([cwd, repo, branch, title, body]))?;
-        Ok(port::DraftRef { number: got["number"].as_i64().unwrap_or(0), url: text(&got["url"]).unwrap_or_default() })
+        Ok(port::DraftRef {
+            number: got["number"].as_i64().unwrap_or(0),
+            url: text(&got["url"]).unwrap_or_default(),
+        })
     }
-    fn open_pull_requests(&self, cwd: &str, repo: &str) -> Result<Vec<port::OpenPullRequest>, String> {
+    fn open_pull_requests(
+        &self,
+        cwd: &str,
+        repo: &str,
+    ) -> Result<Vec<port::OpenPullRequest>, String> {
         let got = self.ask("openPullRequests", json!([cwd, repo]))?;
-        let read = |p: &Value| Some(port::OpenPullRequest { number: p["number"].as_i64()?, head_ref_name: text(&p["headRefName"])?, title: text(&p["title"])? });
-        Ok(got.as_array().into_iter().flatten().filter_map(read).collect())
+        let read = |p: &Value| {
+            Some(port::OpenPullRequest {
+                number: p["number"].as_i64()?,
+                head_ref_name: text(&p["headRefName"])?,
+                title: text(&p["title"])?,
+            })
+        };
+        Ok(got
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(read)
+            .collect())
     }
-    fn set_pull_request_title(&self, cwd: &str, repo: &str, number: i64, title: &str) -> Result<(), String> {
-        self.ask("setPullRequestTitle", json!([cwd, repo, number, title])).map(|_| ())
+    fn set_pull_request_title(
+        &self,
+        cwd: &str,
+        repo: &str,
+        number: i64,
+        title: &str,
+    ) -> Result<(), String> {
+        self.ask("setPullRequestTitle", json!([cwd, repo, number, title]))
+            .map(|_| ())
     }
     fn close_other_rounds(&self, r: &port::OtherRounds<'_>) -> Result<Vec<String>, String> {
         let input = json!({ "cwd": r.cwd, "repo": r.repo, "taskId": r.task_id, "branch": r.branch, "baseBranch": r.base_branch, "keep": r.keep, "comment": r.comment });
-        self.ask("closeOtherRounds", json!([input])).map(|v| texts(&v))
+        self.ask("closeOtherRounds", json!([input]))
+            .map(|v| texts(&v))
     }
 }
 
@@ -170,7 +222,10 @@ fn pull_request(value: &Value) -> port::CardPullRequest {
 
 impl port::LandedCards for Bridge {
     fn settle_landed(&self, task_id: &str, by: &str, reason: &str) -> Option<String> {
-        self.text("settleLanded", json!([{ "taskId": task_id, "by": by, "reason": reason }]))
+        self.text(
+            "settleLanded",
+            json!([{ "taskId": task_id, "by": by, "reason": reason }]),
+        )
     }
     fn witness_landed(&self, task_id: &str, checked_at: &str) {
         self.value("recordLandingState", json!([{ "taskId": task_id, "state": "landed", "checkedAt": checked_at, "witnessed": true }]));
@@ -192,8 +247,17 @@ impl port::AuditBoard for Bridge {
             frame: card,
         })
     }
-    fn record_landing_state(&self, task_id: &str, state: LandingState, checked_at: &str) -> Result<(), String> {
-        self.ask("recordLandingState", json!([{ "taskId": task_id, "state": state, "checkedAt": checked_at }])).map(|_| ())
+    fn record_landing_state(
+        &self,
+        task_id: &str,
+        state: LandingState,
+        checked_at: &str,
+    ) -> Result<(), String> {
+        self.ask(
+            "recordLandingState",
+            json!([{ "taskId": task_id, "state": state, "checkedAt": checked_at }]),
+        )
+        .map(|_| ())
     }
     fn add_service_comment(&self, task_id: &str, content: &str) -> Result<(), String> {
         self.ask("addComment", json!([{ "taskId": task_id, "author": "system", "kind": "service", "content": content }])).map(|_| ())
@@ -242,7 +306,9 @@ fn advanced(result: std::io::Result<AdvanceResult>) -> Value {
         Err(error) => json!({ "thrown": error.kind().to_string() }),
         Ok(Ok(kept)) if kept.is_empty() => json!({ "ok": true }),
         Ok(Ok(kept)) => json!({ "ok": true, "kept": kept }),
-        Ok(Err(r)) => json!({ "ok": false, "code": r.code.as_str(), "files": r.files, "detail": r.detail }),
+        Ok(Err(r)) => {
+            json!({ "ok": false, "code": r.code.as_str(), "files": r.files, "detail": r.detail })
+        }
     }
 }
 
@@ -262,63 +328,162 @@ fn answer(bridge: &Bridge, memory: &PublishMemory, request: &Value) -> Value {
     let git = Git::land(&LocalRunner);
     let repo = get("repo");
     let main_ref = a["mainRef"].as_str().unwrap_or("main");
-    let main = AgainstMain { main_ref, index: None };
+    let main = AgainstMain {
+        main_ref,
+        index: None,
+    };
     let now = a["now"].as_i64().unwrap_or(0);
     let days = a["days"].as_i64().unwrap_or(0);
     match request["fn"].as_str().unwrap_or_default() {
         "attribution" => {
-            let got = land_attribution_gate::find_or_resign_violations(git, bridge, repo, get("branch"), get("base"), &texts(&a["exclude"]));
+            let got = land_attribution_gate::find_or_resign_violations(
+                git,
+                bridge,
+                repo,
+                get("branch"),
+                get("base"),
+                &texts(&a["exclude"]),
+            );
             let kind = |k| match k {
                 land_attribution_gate::ViolationKind::Trailer => "trailer",
                 land_attribution_gate::ViolationKind::Assistant => "assistant",
                 land_attribution_gate::ViolationKind::Author => "author",
             };
-            let violations = got.violations.map(|v| v.into_iter().map(|v| json!({ "sha": v.sha, "why": v.why, "kind": kind(v.kind) })).collect::<Vec<_>>());
+            let violations = got.violations.map(|v| {
+                v.into_iter()
+                    .map(|v| json!({ "sha": v.sha, "why": v.why, "kind": kind(v.kind) }))
+                    .collect::<Vec<_>>()
+            });
             json!({ "violations": violations, "newTip": got.new_tip })
         }
-        "photograph" => json!(land_carry::photograph_work(git, bridge, repo, get("task"), now)),
+        "photograph" => json!(land_carry::photograph_work(
+            git,
+            bridge,
+            repo,
+            get("task"),
+            now
+        )),
         "precheck" => advanced(land_carry::precheck_live_checkout(git, repo, get("target"))),
         "advance" => advanced(land_carry::advance_live_checkout(git, repo, get("target"))),
         "restore" => {
-            let files: Vec<(&str, &str)> = a["live"].as_object().into_iter().flatten().filter_map(|(k, v)| Some((k.as_str(), v.as_str()?))).collect();
+            let files: Vec<(&str, &str)> = a["live"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter_map(|(k, v)| Some((k.as_str(), v.as_str()?)))
+                .collect();
             let staged: HashSet<String> = texts(&a["staged"]).into_iter().collect();
             json!(land_carry::restore_live_files(git, repo, &files, &staged).ok())
         }
         "prunePhotos" => json!(land_carry::prune_land_carry_refs(git, repo, now, days)),
         "undo" => json!(land_merge_undo::undo_land_merge(
             git,
-            &LandMerge { cwd: repo, branch: get("branch"), default_branch: get("defaultBranch"), before: get("before"), live: a["live"] == json!(true) }
+            &LandMerge {
+                cwd: repo,
+                branch: get("branch"),
+                default_branch: get("defaultBranch"),
+                before: get("before"),
+                live: a["live"] == json!(true)
+            }
         )),
-        "conflict" => json!(delivery_conflict_gate::conflict_refusal_for_branch(&LocalRunner, bridge, repo, get("branch"), None)),
+        "conflict" => json!(delivery_conflict_gate::conflict_refusal_for_branch(
+            &LocalRunner,
+            bridge,
+            repo,
+            get("branch"),
+            None
+        )),
         "refName" => json!(delivery_ref_keep::delivery_ref_name(get("task"))),
-        "keep" => json!(delivery_ref_keep::keep_delivery_commit(git, repo, get("task"), get("commit"))),
+        "keep" => json!(delivery_ref_keep::keep_delivery_commit(
+            git,
+            repo,
+            get("task"),
+            get("commit")
+        )),
         "pruneRefs" => {
-            let life = |id: &str| DeliveryRefLife { status: text(&a["lives"][id]["status"]), completed_at: text(&a["lives"][id]["completedAt"]) };
-            json!(delivery_ref_keep::prune_delivery_refs(git, repo, &life, now, days).map(|s| json!({ "kept": s.kept, "dropped": s.dropped })))
+            let life = |id: &str| DeliveryRefLife {
+                status: text(&a["lives"][id]["status"]),
+                completed_at: text(&a["lives"][id]["completedAt"]),
+            };
+            json!(
+                delivery_ref_keep::prune_delivery_refs(git, repo, &life, now, days)
+                    .map(|s| json!({ "kept": s.kept, "dropped": s.dropped }))
+            )
         }
-        "landingFiles" => json!(landing_files::landing_files(git, repo, get("tip"), main_ref)),
-        "judge" => json!(landing_files::referenced_by_the_judge(git, repo, get("commit"), &texts(&a["files"]))),
+        "landingFiles" => json!(landing_files::landing_files(
+            git,
+            repo,
+            get("tip"),
+            main_ref
+        )),
+        "judge" => json!(landing_files::referenced_by_the_judge(
+            git,
+            repo,
+            get("commit"),
+            &texts(&a["files"])
+        )),
         "squash" => {
-            let input = SquashLanded { task_id: get("task"), branch: a["branch"].as_str(), own_commits: &texts(&a["own"]) };
-            json!(squash_landed::squash_landed_on_main(git, bridge, repo, &input, main_ref))
+            let input = SquashLanded {
+                task_id: get("task"),
+                branch: a["branch"].as_str(),
+                own_commits: &texts(&a["own"]),
+            };
+            json!(squash_landed::squash_landed_on_main(
+                git, bridge, repo, &input, main_ref
+            ))
         }
-        "branchVerdict" => verdict(landing_verdict::classify_branch_landing(git, bridge, repo, get("branch"), main)),
-        "commitVerdict" => verdict(landing_verdict::classify_commit_landing(git, bridge, repo, get("commit"), main)),
-        "inTree" => json!(landing_verdict::content_already_in_tree(git, repo, get("range"), main_ref)),
+        "branchVerdict" => verdict(landing_verdict::classify_branch_landing(
+            git,
+            bridge,
+            repo,
+            get("branch"),
+            main,
+        )),
+        "commitVerdict" => verdict(landing_verdict::classify_commit_landing(
+            git,
+            bridge,
+            repo,
+            get("commit"),
+            main,
+        )),
+        "inTree" => json!(landing_verdict::content_already_in_tree(
+            git,
+            repo,
+            get("range"),
+            main_ref
+        )),
         "lineKinds" => {
             let lines = texts(&a["lines"]);
-            json!(lines.iter().map(|l| (landing_verdict::is_distinctive_line(l), landing_verdict::is_substance_line(l))).collect::<Vec<_>>())
+            json!(lines
+                .iter()
+                .map(|l| (
+                    landing_verdict::is_distinctive_line(l),
+                    landing_verdict::is_substance_line(l)
+                ))
+                .collect::<Vec<_>>())
         }
         "mainLines" => {
-            let mut lines: Vec<String> = landing_verdict::main_line_index(git, repo, main_ref).into_iter().collect();
+            let mut lines: Vec<String> = landing_verdict::main_line_index(git, repo, main_ref)
+                .into_iter()
+                .collect();
             lines.sort();
             json!(lines)
         }
-        "contentProof" => json!(task_landing_content_proof::content_proof(git, bridge, repo, get("commit"), main_ref, get("task")).map(|p| json!({ "commit": p.commit, "repoPath": p.repo_path }))),
+        "contentProof" => json!(task_landing_content_proof::content_proof(
+            git,
+            bridge,
+            repo,
+            get("commit"),
+            main_ref,
+            get("task")
+        )
+        .map(|p| json!({ "commit": p.commit, "repoPath": p.repo_path }))),
         "candidates" => {
             let rows = topics_server_core::rusqlite::Connection::open(get("db"))
                 .map_err(|e| e.to_string())
-                .and_then(|db| landing_candidates::list_landing_audit_candidates(&db, get("nowIso")));
+                .and_then(|db| {
+                    landing_candidates::list_landing_audit_candidates(&db, get("nowIso"))
+                });
             json!(rows.ok().map(|rows| rows
                 .into_iter()
                 .map(|t| json!({ "id": t.id, "projectId": t.project_id, "deliveryBranch": t.delivery_branch, "deliveryCommit": t.delivery_commit, "status": t.status }))
@@ -326,19 +491,39 @@ fn answer(bridge: &Bridge, memory: &PublishMemory, request: &Value) -> Value {
         }
         "audit" => {
             let projects = OneRepo(repo.into());
-            let wiring = landing_audit_pass::AuditWiring { runner: &LocalRunner, repos: bridge, text: bridge, board: bridge, projects: &projects };
+            let wiring = landing_audit_pass::AuditWiring {
+                runner: &LocalRunner,
+                repos: bridge,
+                text: bridge,
+                board: bridge,
+                projects: &projects,
+            };
             if let Some(one) = a["one"].as_str() {
                 landing_audit_pass::audit_one_landing(&wiring, one);
                 return Value::Null;
             }
-            let tasks: Vec<AuditTask> = a["tasks"].as_array().into_iter().flatten().map(audit_task).collect();
+            let tasks: Vec<AuditTask> = a["tasks"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(audit_task)
+                .collect();
             json!(landing_audit_pass::run_landing_audit(&wiring, &|| Ok(tasks.clone())).map(|s| json!({
                 "checked": s.checked, "landed": s.landed, "unlanded": s.unlanded, "unverifiable": s.unverifiable, "superseded": s.superseded, "unpushed": s.unpushed,
             })))
         }
         "mergedPulls" => {
-            let got = merged_pr_proof::fetch_merged_pull_requests(&LocalRunner, repo, get("slug"), get("branch"), std::time::Duration::from_secs(60));
-            let carries = merged_pr_proof::merged_pull_request_carries(&got, get("sha"), &|_, head| head == "descendant");
+            let got = merged_pr_proof::fetch_merged_pull_requests(
+                &LocalRunner,
+                repo,
+                get("slug"),
+                get("branch"),
+                std::time::Duration::from_secs(60),
+            );
+            let carries =
+                merged_pr_proof::merged_pull_request_carries(&got, get("sha"), &|_, head| {
+                    head == "descendant"
+                });
             let list = got.as_ref().ok().map(|pulls| {
                 pulls.iter().map(|p| json!({ "number": p.number, "mergeCommit": p.merge_commit, "headRefOid": p.head_ref_oid, "intoDefault": p.into_default })).collect::<Vec<_>>()
             });
@@ -364,14 +549,27 @@ fn answer(bridge: &Bridge, memory: &PublishMemory, request: &Value) -> Value {
         }
         "publish" => {
             let github: Arc<dyn port::DraftPullRequests> = Arc::new(bridge.clone());
-            let open = |repo: &str, branch: &str, task: Option<&str>| open_draft_pull_request(&github, bridge, memory, repo, branch, task);
+            let open = |repo: &str, branch: &str, task: Option<&str>| {
+                open_draft_pull_request(&github, bridge, memory, repo, branch, task)
+            };
             let mode = match get("mode") {
                 "publish-script" => PublishMode::PublishScript,
                 "none" => PublishMode::None,
                 _ => PublishMode::Github,
             };
-            let publisher = Publisher { runner: &LocalRunner, branches: bridge, open_pull_request: &open, memory };
-            let delivery = Delivery { repo_path: a["repo"].as_str(), branch: get("branch"), mode, commit: a["commit"].as_str(), task_id: a["task"].as_str() };
+            let publisher = Publisher {
+                runner: &LocalRunner,
+                branches: bridge,
+                open_pull_request: &open,
+                memory,
+            };
+            let delivery = Delivery {
+                repo_path: a["repo"].as_str(),
+                branch: get("branch"),
+                mode,
+                commit: a["commit"].as_str(),
+                task_id: a["task"].as_str(),
+            };
             let got = publisher.publish(&delivery, now);
             memory.wait_for_cleanups();
             json!({ "refusal": got.refusal, "prUrl": got.pull_request_url })

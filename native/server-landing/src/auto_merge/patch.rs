@@ -25,7 +25,9 @@ pub fn normalize_patch(diff: &str) -> Option<String> {
 
 /// `/^diff --git a\/(.+?) b\//`.
 fn changed_path(line: &str) -> &str {
-    let Some(rest) = line.strip_prefix("diff --git a/") else { return "" };
+    let Some(rest) = line.strip_prefix("diff --git a/") else {
+        return "";
+    };
     // `.+?` takes one character at least.
     let from = rest.chars().next().map_or(0, char::len_utf8);
     match rest.get(from..).and_then(|r| r.find(" b/")) {

@@ -23,9 +23,18 @@ impl Repo {
         let temp = TempDir::new(&format!("landing-{name}-")).unwrap();
         // git reads the verbatim prefix of Windows as a host name.
         let dir = topics_server_core::paths::real(&temp.0).unwrap();
-        let repo = Self { path: dir.to_string_lossy().into_owned(), dir, _temp: temp };
+        let repo = Self {
+            path: dir.to_string_lossy().into_owned(),
+            dir,
+            _temp: temp,
+        };
         repo.git(&["init", "-q", "-b", "main"]);
-        for (key, value) in [("user.name", "T"), ("user.email", "t@example.com"), ("commit.gpgsign", "false"), ("core.autocrlf", "false")] {
+        for (key, value) in [
+            ("user.name", "T"),
+            ("user.email", "t@example.com"),
+            ("commit.gpgsign", "false"),
+            ("core.autocrlf", "false"),
+        ] {
             repo.git(&["config", key, value]);
         }
         repo.commit("root", "root\n", "root");
@@ -63,7 +72,10 @@ impl Repo {
     pub fn commit_at(&self, file: &str, text: &str, message: &str, when: &str) {
         self.write(file, text);
         self.git(&["add", "-A"]);
-        self.git_env(&["commit", "-q", "--allow-empty", "-m", message], &[("GIT_AUTHOR_DATE", when), ("GIT_COMMITTER_DATE", when)]);
+        self.git_env(
+            &["commit", "-q", "--allow-empty", "-m", message],
+            &[("GIT_AUTHOR_DATE", when), ("GIT_COMMITTER_DATE", when)],
+        );
     }
 }
 
@@ -76,21 +88,43 @@ pub struct Scripted<F> {
 
 impl<F: Fn(&[String]) -> (i32, String) + Send + Sync> Scripted<F> {
     pub fn new(answer: F) -> Self {
-        Self { answer, calls: Mutex::default() }
+        Self {
+            answer,
+            calls: Mutex::default(),
+        }
     }
 
     pub fn calls(&self) -> Vec<Vec<String>> {
-        self.calls.lock().unwrap_or_else(PoisonError::into_inner).clone()
+        self.calls
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 }
 
 impl<F: Fn(&[String]) -> (i32, String) + Send + Sync> Runner for Scripted<F> {
     fn run(&self, command: &Command<'_>) -> Output {
-        let skip = if command.argv.first() == Some(&"git") { 3 } else { 0 };
-        let args: Vec<String> = command.argv.iter().skip(skip).map(|a| a.to_string()).collect();
+        let skip = if command.argv.first() == Some(&"git") {
+            3
+        } else {
+            0
+        };
+        let args: Vec<String> = command
+            .argv
+            .iter()
+            .skip(skip)
+            .map(|a| a.to_string())
+            .collect();
         let (code, stdout) = (self.answer)(&args);
-        self.calls.lock().unwrap_or_else(PoisonError::into_inner).push(args);
-        Output { code, stdout, stderr: String::new() }
+        self.calls
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(args);
+        Output {
+            code,
+            stdout,
+            stderr: String::new(),
+        }
     }
 }
 
@@ -103,11 +137,20 @@ fn ask(repo: &str, args: &[&str]) -> Output {
 
 impl RepoReads for Repos {
     fn own_commits(&self, repo: &str, branch: &str, main_ref: &str) -> Option<Vec<String>> {
-        let others: Vec<String> = lines(&ask(repo, &["for-each-ref", "--format=%(refname:short)", "refs/heads/"]).stdout)
-            .filter(|b| *b != branch && *b != main_ref)
-            .map(|b| format!("^{b}"))
-            .collect();
-        let out = ask(repo, &super::with_files(&["rev-list", branch, &format!("^{main_ref}")], &others));
+        let others: Vec<String> = lines(
+            &ask(
+                repo,
+                &["for-each-ref", "--format=%(refname:short)", "refs/heads/"],
+            )
+            .stdout,
+        )
+        .filter(|b| *b != branch && *b != main_ref)
+        .map(|b| format!("^{b}"))
+        .collect();
+        let out = ask(
+            repo,
+            &super::with_files(&["rev-list", branch, &format!("^{main_ref}")], &others),
+        );
         (out.code == 0).then(|| lines(&out.stdout).map(Into::into).collect())
     }
     fn commit_is_ancestor(&self, repo: &str, commit: &str, main_ref: &str) -> Option<bool> {
@@ -128,29 +171,79 @@ impl RepoReads for Repos {
         self.commit_is_ancestor(repo, branch, "main") == Some(true)
     }
     fn branch_exists(&self, repo: &str, branch: &str) -> bool {
-        ask(repo, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{branch}")]).code == 0
+        ask(
+            repo,
+            &[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                &format!("refs/heads/{branch}"),
+            ],
+        )
+        .code
+            == 0
     }
     fn published_main_ref(&self, repo: &str) -> String {
         let remote = "refs/remotes/origin/main";
-        if ask(repo, &["rev-parse", "--verify", "--quiet", remote]).code == 0 { remote.into() } else { "main".into() }
+        if ask(repo, &["rev-parse", "--verify", "--quiet", remote]).code == 0 {
+            remote.into()
+        } else {
+            "main".into()
+        }
     }
     fn change_undone_on(&self, _: &str, _: &str, _: &str, _: &str) -> Option<bool> {
         Some(false)
     }
     fn landed_merge_range(&self, repo: &str, task_id: &str, main_ref: &str) -> Option<String> {
-        let out = ask(repo, &["log", main_ref, "--merges", "-n", "1", "-F", &format!("--grep=merge task {task_id}"), "--format=%H"]);
+        let out = ask(
+            repo,
+            &[
+                "log",
+                main_ref,
+                "--merges",
+                "-n",
+                "1",
+                "-F",
+                &format!("--grep=merge task {task_id}"),
+                "--format=%H",
+            ],
+        );
         let sha = lines(&out.stdout).next()?.to_owned();
         Some(format!("{sha}^1..{sha}"))
     }
     fn branch_content_is_on_main(&self, repo: &str, branch: &str, main_ref: &str) -> bool {
-        let changed = names(&ask(repo, &["diff", "--name-only", "-z", &format!("{main_ref}...{branch}")]).stdout);
-        !changed.is_empty() && ask(repo, &super::with_files(&["diff", "--quiet", branch, main_ref, "--"], &changed)).code == 0
+        let changed = names(
+            &ask(
+                repo,
+                &[
+                    "diff",
+                    "--name-only",
+                    "-z",
+                    &format!("{main_ref}...{branch}"),
+                ],
+            )
+            .stdout,
+        );
+        !changed.is_empty()
+            && ask(
+                repo,
+                &super::with_files(&["diff", "--quiet", branch, main_ref, "--"], &changed),
+            )
+            .code
+                == 0
     }
     fn is_own_git_root(&self, dir: &str) -> bool {
-        ask(dir, &["rev-parse", "--show-prefix"]).stdout.trim().is_empty()
+        ask(dir, &["rev-parse", "--show-prefix"])
+            .stdout
+            .trim()
+            .is_empty()
     }
     fn unique_source_files(&self, paths: &[String]) -> Vec<String> {
-        paths.iter().filter(|p| !p.ends_with("bun.lock")).cloned().collect()
+        paths
+            .iter()
+            .filter(|p| !p.ends_with("bun.lock"))
+            .cloned()
+            .collect()
     }
     fn exclude_stdin(&self, refs: &[String]) -> String {
         refs.iter().map(|r| format!("^{r}\n")).collect()
@@ -165,7 +258,15 @@ impl LandText for Text {
     }
     fn conflicted_files(&self, stdout: &str) -> Vec<String> {
         let mut rows = stdout.split('\n').skip(1);
-        let files: Vec<String> = rows.by_ref().take_while(|l| !l.is_empty()).map(Into::into).collect();
-        if stdout.split('\n').any(str::is_empty) { files } else { vec![] }
+        let files: Vec<String> = rows
+            .by_ref()
+            .take_while(|l| !l.is_empty())
+            .map(Into::into)
+            .collect();
+        if stdout.split('\n').any(str::is_empty) {
+            files
+        } else {
+            vec![]
+        }
     }
 }

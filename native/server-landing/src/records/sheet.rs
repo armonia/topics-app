@@ -42,7 +42,11 @@ const CHIP_Y: i64 = 616;
 
 /// The five characters that break XML text and attributes.
 fn escape(text: &str) -> String {
-    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#39;")
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
 }
 
 /// At most `max_lines` lines of about `per_line` characters, cut on words; what
@@ -58,8 +62,16 @@ pub fn wrap_text(text: &str, per_line: usize, max_lines: usize) -> Vec<String> {
     let mut left = words.iter().peekable();
     while lines.len() < max_lines {
         let Some(word) = left.peek() else { break };
-        let word = if utf16_len(word) > per_line { cut(word) } else { word.to_string() };
-        let next = if current.is_empty() { word } else { format!("{current} {word}") };
+        let word = if utf16_len(word) > per_line {
+            cut(word)
+        } else {
+            word.to_string()
+        };
+        let next = if current.is_empty() {
+            word
+        } else {
+            format!("{current} {word}")
+        };
         if utf16_len(&next) <= per_line {
             current = next;
             left.next();
@@ -72,7 +84,11 @@ pub fn wrap_text(text: &str, per_line: usize, max_lines: usize) -> Vec<String> {
     }
     if left.peek().is_some() || !current.is_empty() {
         if let Some(last) = lines.last_mut().filter(|l| !l.ends_with('…')) {
-            *last = if utf16_len(last) + 1 > per_line { cut(last) } else { format!("{last}…") };
+            *last = if utf16_len(last) + 1 > per_line {
+                cut(last)
+            } else {
+                format!("{last}…")
+            };
         }
     }
     lines
@@ -81,10 +97,20 @@ pub fn wrap_text(text: &str, per_line: usize, max_lines: usize) -> Vec<String> {
 /// The SVG, always a valid one: with no data at all it says so.
 pub fn render_delivery_sheet(data: &DeliverySheetData) -> String {
     let lines = |lines: Vec<String>, y: i64, step: i64, class: &str| {
-        let drawn = lines.iter().zip(0i64..).map(|(line, i)| format!(r#"<text x="72" y="{}" class="{class}">{}</text>"#, y + i * step, escape(line)));
+        let drawn = lines.iter().zip(0i64..).map(|(line, i)| {
+            format!(
+                r#"<text x="72" y="{}" class="{class}">{}</text>"#,
+                y + i * step,
+                escape(line)
+            )
+        });
         drawn.collect::<Vec<_>>().join("\n    ")
     };
-    let title = if data.title.is_empty() { "(senza titolo)" } else { &data.title }; // allow-italian: text of the sheet
+    let title = if data.title.is_empty() {
+        "(senza titolo)"
+    } else {
+        &data.title
+    }; // allow-italian: text of the sheet
     let title = lines(wrap_text(title, 34, 3), TITLE_Y, TITLE_STEP, "t");
 
     let prose = one_line(data.summary.as_deref().unwrap_or(""));
@@ -108,10 +134,19 @@ pub fn render_delivery_sheet(data: &DeliverySheetData) -> String {
         _ if has_branch && !handed_over => "Il ramo non porta ancora nessun commit: il lavoro non e' consegnato.".into(), // allow-italian: text of the sheet
         _ => String::new(),
     };
-    let state = if state.is_empty() { state } else { format!(r#"<text x="72" y="{BRANCH_Y}" class="k">{state}</text>"#) };
+    let state = if state.is_empty() {
+        state
+    } else {
+        format!(r#"<text x="72" y="{BRANCH_Y}" class="k">{state}</text>"#)
+    };
 
     let steps = if data.subtasks_total > 0 {
-        format!(r#"<text x="{}" y="{BRANCH_Y}" class="k" text-anchor="end">Passi chiusi: {} di {}</text>"#, W - 72, data.subtasks_done, data.subtasks_total) // allow-italian: text of the sheet
+        format!(
+            r#"<text x="{}" y="{BRANCH_Y}" class="k" text-anchor="end">Passi chiusi: {} di {}</text>"#,
+            W - 72,
+            data.subtasks_done,
+            data.subtasks_total
+        ) // allow-italian: text of the sheet
     } else {
         String::new()
     };
@@ -125,13 +160,25 @@ pub fn render_delivery_sheet(data: &DeliverySheetData) -> String {
 
     let id = escape(&utf16_prefix(&data.task_id, 8));
     // A format string that comes from a macro cannot capture variables by name.
-    format!(include_str!("sheet.svg"), id = id, title = title, RULE_Y = RULE_Y, body = body, state = state, chips = chips, steps = steps)
+    format!(
+        include_str!("sheet.svg"),
+        id = id,
+        title = title,
+        RULE_Y = RULE_Y,
+        body = body,
+        state = state,
+        chips = chips,
+        steps = steps
+    )
 }
 
 /// Writes the sheet under `<data>/media/`, the only place it can be served from.
 /// `None` when it could not: a missing sheet never fails a delivery.
 pub fn write_sheet(app_data_dir: &Path, task: &str, svg: &str) -> Option<PathBuf> {
-    let path = PathBuf::from(delivery_sheet_path(app_data_dir.join("media").to_str()?, task));
+    let path = PathBuf::from(delivery_sheet_path(
+        app_data_dir.join("media").to_str()?,
+        task,
+    ));
     std::fs::create_dir_all(path.parent()?).ok()?;
     std::fs::write(&path, svg).ok()?;
     Some(path)
@@ -143,8 +190,16 @@ mod tests {
 
     #[test]
     fn text_of_the_card_is_never_read_as_a_template() {
-        let svg = render_delivery_sheet(&DeliverySheetData { task_id: "{title}".into(), title: "{body} <b> & {chips}".into(), summary: Some("{title}".into()), ..Default::default() });
-        assert!(svg.contains("{body} &lt;b&gt; &amp; {chips}</text>"), "{svg}");
+        let svg = render_delivery_sheet(&DeliverySheetData {
+            task_id: "{title}".into(),
+            title: "{body} <b> & {chips}".into(),
+            summary: Some("{title}".into()),
+            ..Default::default()
+        });
+        assert!(
+            svg.contains("{body} &lt;b&gt; &amp; {chips}</text>"),
+            "{svg}"
+        );
         assert!(svg.starts_with("<svg") && svg.ends_with("</svg>\n"));
     }
 

@@ -40,7 +40,10 @@ pub enum RecordError {
 
 impl RecordError {
     fn refused(code: &'static str, message: impl Into<String>) -> Self {
-        RecordError::Refused { code, message: message.into() }
+        RecordError::Refused {
+            code,
+            message: message.into(),
+        }
     }
     fn no_task(id: &str) -> Self {
         Self::refused("not_found", format!("task {id} not found"))
@@ -50,7 +53,9 @@ impl RecordError {
 impl std::fmt::Display for RecordError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            RecordError::Refused { message, .. } | RecordError::Failed(message) => f.write_str(message),
+            RecordError::Refused { message, .. } | RecordError::Failed(message) => {
+                f.write_str(message)
+            }
         }
     }
 }
@@ -75,7 +80,9 @@ pub struct Records<'a> {
 
 impl Records<'_> {
     fn row(&self, id: &str) -> Result<Option<Row>, RecordError> {
-        Ok(rows(self.db, "SELECT * FROM tasks WHERE id = ?", [id])?.into_iter().next())
+        Ok(rows(self.db, "SELECT * FROM tasks WHERE id = ?", [id])?
+            .into_iter()
+            .next())
     }
 
     fn known(&self, id: &str) -> Result<Row, RecordError> {
@@ -84,7 +91,9 @@ impl Records<'_> {
 
     /// The card as the API shows it.
     fn card(&self, id: &str) -> Result<Value, RecordError> {
-        self.board.card(id).ok_or_else(|| RecordError::Failed(format!("task {id} is gone")))
+        self.board
+            .card(id)
+            .ok_or_else(|| RecordError::Failed(format!("task {id} is gone")))
     }
 
     /// One change, committed alone. How many rows it touched.
@@ -94,7 +103,11 @@ impl Records<'_> {
     }
 
     fn set(&self, id: &str, set: Vec<(&'static str, Value)>) -> Result<usize, RecordError> {
-        self.write(BoardWrite::Card { id, set, only_if: vec![] })
+        self.write(BoardWrite::Card {
+            id,
+            set,
+            only_if: vec![],
+        })
     }
 
     /// `x || null`-less text of the clock plus a delay, for a retry window.
@@ -107,7 +120,11 @@ impl Records<'_> {
 /// Every row of a query, as JSON objects. A blob reads as null.
 pub fn rows(db: &Connection, sql: &str, params: impl Params) -> rusqlite::Result<Vec<Row>> {
     let mut query = db.prepare(sql)?;
-    let names: Vec<String> = query.column_names().into_iter().map(str::to_string).collect();
+    let names: Vec<String> = query
+        .column_names()
+        .into_iter()
+        .map(str::to_string)
+        .collect();
     let found = query.query_map(params, |row| {
         let mut out = Row::new();
         for (at, name) in names.iter().enumerate() {

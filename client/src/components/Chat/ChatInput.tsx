@@ -1,4 +1,6 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useId, useMemo, lazy, Suspense } from 'react';
+import { ChatErrorLine } from './ChatErrorLine';
+import { useServerUnreachable } from '../../lib/connectionProgress';
 import { isComposingKey } from '../../lib/isComposingKey';
 import { useT } from '../../hooks/useT';
 import { createPortal } from 'react-dom';
@@ -338,7 +340,7 @@ interface ChatInputProps {
   formatRecordingTime: (s: number) => string;
   isImageFile: (f: File) => boolean;
   chatError: string | null;
-  sendMessageDirect: (content: string) => Promise<boolean>;
+  sendMessageDirect: (content: string, options?: { retry: true }) => Promise<boolean>;
   othersTyping: boolean;
   othersTypingText: string;
   mentionedFiles: MentionedFile[];
@@ -477,6 +479,8 @@ export function ChatInput({
    * agente al lavoro. Vedi `turnLooksUnanswered`.
    */
   const serverTurnOpen = useTopicLoading(topic?.id);
+  // With no server to ask, the connection notice is the one that speaks.
+  const serverUnreachable = useServerUnreachable();
   // The work a closed turn left running, from the attention state: the Stop
   // is offered while there is any the CLI can stop, whatever the tier (even a
   // `finished(error)` with a Bash still in flight, ATTN-12).
@@ -1328,7 +1332,7 @@ export function ChatInput({
           {!serverResume && interruptedTurn && lastUserText && (
             <button
               data-testid="turn-interrupted-retry"
-              onClick={() => { void sendMessageDirect(lastUserText); }}
+              onClick={() => { void sendMessageDirect(lastUserText, { retry: true }); }}
               className="px-3 py-1.5 text-mini rounded-md transition-colors flex items-center gap-1 bg-amber-500 text-white hover:bg-amber-600"
             >
               <RotateCw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> {tr('chat.turnInterrupted.retry')}
@@ -1354,7 +1358,7 @@ export function ChatInput({
           Il secondo testimone è il registro del server, che sopravvive:
           `GET /api/topics/streaming` → `hydratedStreamTopics` → `useTopicLoading`.
           La regola sta in `turnLooksUnanswered`, con i suoi test. */}
-      {turnLooksUnanswered({
+      {(stoppedByUser || !serverUnreachable) && turnLooksUnanswered({
         lastMessageIsUser: lastConversationMessage(currentMessages)?.role === 'user',
         locallyStreaming: currentStreaming,
         serverSaysOpen: serverTurnOpen,
@@ -1383,7 +1387,7 @@ export function ChatInput({
             )}
           </div>
           <button
-            onClick={() => { if (lastUserText) void sendMessageDirect(lastUserText); }}
+            onClick={() => { if (lastUserText) void sendMessageDirect(lastUserText, { retry: true }); }}
             className={`px-3 py-1.5 text-mini rounded-md transition-colors flex items-center gap-1 ${
               stoppedByUser
                 ? 'bg-app-border text-app-text hover:bg-app-border-light'
@@ -1976,7 +1980,7 @@ export function ChatInput({
             <input ref={fileInputRef} type="file" multiple className="hidden" onChange={onFileSelect} />
           </>
         )}
-        {chatError && <div className="text-red-500 text-mini px-3 pb-1.5">{chatError}</div>}
+        <ChatErrorLine error={chatError} sessionKey={topic.sessionKey} onResend={() => { void onSubmit(); }} />
       </form>
 
       {/* Context Inspector popover — anchored to the ring on desktop, a bottom

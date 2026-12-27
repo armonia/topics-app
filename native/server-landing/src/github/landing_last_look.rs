@@ -19,8 +19,23 @@ pub struct MergeStop {
 pub type StillWanted<'a> = &'a dyn Fn(&str) -> Result<Option<String>, String>;
 
 /// `None` = go on. `pinned` is the full sha the bar measured.
-pub fn last_look(runner: &dyn Runner, cwd: &str, branch: &str, pinned: &str, still_wanted: Option<StillWanted<'_>>) -> Option<MergeStop> {
-    let tip = runner.git(cwd, &["rev-parse", "--verify", "--quiet", &format!("{branch}^{{commit}}")], timeouts::QUERY);
+pub fn last_look(
+    runner: &dyn Runner,
+    cwd: &str,
+    branch: &str,
+    pinned: &str,
+    still_wanted: Option<StillWanted<'_>>,
+) -> Option<MergeStop> {
+    let tip = runner.git(
+        cwd,
+        &[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("{branch}^{{commit}}"),
+        ],
+        timeouts::QUERY,
+    );
     if tip.code != 0 || trim(&tip.stdout) != pinned {
         return Some(MergeStop {
             code: "not-as-measured",
@@ -31,7 +46,10 @@ pub fn last_look(runner: &dyn Runner, cwd: &str, branch: &str, pinned: &str, sti
         Ok(stop) => stop.filter(|s| !s.is_empty())?,
         Err(error) => format!("the last check failed: Error: {error}"),
     };
-    Some(MergeStop { code: "auto-land-stopped", reason })
+    Some(MergeStop {
+        code: "auto-land-stopped",
+        reason,
+    })
 }
 
 #[cfg(test)]
@@ -43,17 +61,29 @@ mod tests {
 
     impl Runner for Tip {
         fn run(&self, _: &Command<'_>) -> Output {
-            Output { code: self.0, stdout: format!("{}\n", self.1), stderr: String::new() }
+            Output {
+                code: self.0,
+                stdout: format!("{}\n", self.1),
+                stderr: String::new(),
+            }
         }
     }
 
     #[test]
     fn a_moved_branch_a_withdrawn_wish_and_a_failed_check_all_stop_the_merge() {
-        let look = |tip: Tip, wanted: Result<Option<String>, String>| last_look(&tip, "/r", "b", "abc", Some(&|_| wanted.clone())).map(|s| s.code);
+        let look = |tip: Tip, wanted: Result<Option<String>, String>| {
+            last_look(&tip, "/r", "b", "abc", Some(&|_| wanted.clone())).map(|s| s.code)
+        };
         assert_eq!(look(Tip(0, "def"), Ok(None)), Some("not-as-measured"));
         assert_eq!(look(Tip(1, ""), Ok(None)), Some("not-as-measured"));
-        assert_eq!(look(Tip(0, "abc"), Ok(Some("archived".into()))), Some("auto-land-stopped"));
-        assert_eq!(look(Tip(0, "abc"), Err("db".into())), Some("auto-land-stopped"));
+        assert_eq!(
+            look(Tip(0, "abc"), Ok(Some("archived".into()))),
+            Some("auto-land-stopped")
+        );
+        assert_eq!(
+            look(Tip(0, "abc"), Err("db".into())),
+            Some("auto-land-stopped")
+        );
         assert_eq!(look(Tip(0, "abc"), Ok(None)), None);
     }
 }

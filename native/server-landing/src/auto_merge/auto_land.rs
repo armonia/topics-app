@@ -27,7 +27,10 @@ pub struct AutoLandOptions {
 
 impl Default for AutoLandOptions {
     fn default() -> Self {
-        Self { poll: Duration::from_secs(15), max_wait: Duration::from_secs(3 * 60 * 60) }
+        Self {
+            poll: Duration::from_secs(15),
+            max_wait: Duration::from_secs(3 * 60 * 60),
+        }
     }
 }
 
@@ -80,8 +83,19 @@ struct Inner {
 pub struct AutoLander(Arc<Inner>);
 
 impl AutoLander {
-    pub fn new(deps: Arc<dyn AutoLandDeps>, rules: Arc<dyn ThreadRules>, stall: Arc<dyn StallCounter>, options: AutoLandOptions) -> Self {
-        Self(Arc::new(Inner { deps, rules, stall, options, memory: Mutex::default() }))
+    pub fn new(
+        deps: Arc<dyn AutoLandDeps>,
+        rules: Arc<dyn ThreadRules>,
+        stall: Arc<dyn StallCounter>,
+        options: AutoLandOptions,
+    ) -> Self {
+        Self(Arc::new(Inner {
+            deps,
+            rules,
+            stall,
+            options,
+            memory: Mutex::default(),
+        }))
     }
 
     fn memory(&self) -> MutexGuard<'_, Memory> {
@@ -94,51 +108,110 @@ impl AutoLander {
 
     /// The card as it is now and the verdict on it, in one snapshot.
     fn read(&self, project_id: &str, task_id: &str) -> Reading {
-        let unread = |why: &str| Reading { delegated: false, verdict: Err(why.to_owned()), commit: String::new(), checks_commit: None };
+        let unread = |why: &str| Reading {
+            delegated: false,
+            verdict: Err(why.to_owned()),
+            commit: String::new(),
+            checks_commit: None,
+        };
         let deps = self.0.deps.as_ref();
         // Settings nobody could read never land "because we did not know".
-        let (Ok(card), Ok(board)) = (deps.read(task_id, project_id), deps.board(project_id)) else { return unread("the card or its board could not be read") };
-        let Some(card) = card else { return unread("the card is gone") };
+        let (Ok(card), Ok(board)) = (deps.read(task_id, project_id), deps.board(project_id)) else {
+            return unread("the card or its board could not be read");
+        };
+        let Some(card) = card else {
+            return unread("the card is gone");
+        };
         let delegated = deps.sight_delegated(task_id, project_id).unwrap_or(false);
-        let verdict = auto_land_verdict(self.0.rules.as_ref(), &card.task, &board, &card.comments, delegated);
-        Reading { delegated, verdict, commit: card.task.delivery_commit.unwrap_or_default(), checks_commit: card.task.checks_commit }
+        let verdict = auto_land_verdict(
+            self.0.rules.as_ref(),
+            &card.task,
+            &board,
+            &card.comments,
+            delegated,
+        );
+        Reading {
+            delegated,
+            verdict,
+            commit: card.task.delivery_commit.unwrap_or_default(),
+            checks_commit: card.task.checks_commit,
+        }
     }
 
     /// The verdict plus the paths of the delivery. `expected` is the commit a queued
     /// land was offered with: a card that moved on starts again from the new one.
-    fn decide(&self, project_id: &str, task_id: &str, expected: Option<&str>) -> Result<Decision, String> {
+    fn decide(
+        &self,
+        project_id: &str,
+        task_id: &str,
+        expected: Option<&str>,
+    ) -> Result<Decision, String> {
         let deps = self.0.deps.as_ref();
-        let Reading { delegated, verdict, commit, .. } = self.read(project_id, task_id);
+        let Reading {
+            delegated,
+            verdict,
+            commit,
+            ..
+        } = self.read(project_id, task_id);
         verdict?;
         if let Some(expected) = expected.filter(|e| !same_commit(Some(e), Some(&commit))) {
-            return Err(format!("the card moved to another commit ({} -> {}): it starts again from the new one", head(expected, 8), head(&commit, 8)));
+            return Err(format!(
+                "the card moved to another commit ({} -> {}): it starts again from the new one",
+                head(expected, 8),
+                head(&commit, 8)
+            ));
         }
         match deps.head(task_id) {
             Ok(BranchHead::Unknown) => {}
             Ok(BranchHead::At(at)) if same_commit(Some(&at), Some(&commit)) => {}
             Ok(BranchHead::At(at)) => {
                 deps.head_moved(task_id);
-                return Err(format!("the branch has a new head ({}) with no verdict and no checks of its own", head(&at, 8)));
+                return Err(format!(
+                    "the branch has a new head ({}) with no verdict and no checks of its own",
+                    head(&at, 8)
+                ));
             }
-            Ok(BranchHead::Unreadable) | Err(_) => return Err("the head of the branch could not be read".into()),
+            Ok(BranchHead::Unreadable) | Err(_) => {
+                return Err("the head of the branch could not be read".into())
+            }
         }
         // A land that cannot say what it changes does not happen.
-        let Ok(Some(files)) = deps.files(task_id, &commit) else { return Err("the files of the delivery could not be read".into()) };
-        let Ok(extra) = deps.person_paths(project_id) else { return Err("the board's paths a person must look at could not be read".into()) };
+        let Ok(Some(files)) = deps.files(task_id, &commit) else {
+            return Err("the files of the delivery could not be read".into());
+        };
+        let Ok(extra) = deps.person_paths(project_id) else {
+            return Err("the board's paths a person must look at could not be read".into());
+        };
         // A test or a document the bar's own configuration names is the judge, not a test.
-        let candidates: Vec<String> = files.iter().filter(|f| may_land_alone_by_place(f, &extra)).cloned().collect();
+        let candidates: Vec<String> = files
+            .iter()
+            .filter(|f| may_land_alone_by_place(f, &extra))
+            .cloned()
+            .collect();
         let mut judged = HashSet::new();
         if !candidates.is_empty() {
-            let Ok(Some(named)) = deps.referenced(task_id, &commit, &candidates) else { return Err("what the bar's configuration names could not be read".into()) };
+            let Ok(Some(named)) = deps.referenced(task_id, &commit, &candidates) else {
+                return Err("what the bar's configuration names could not be read".into());
+            };
             judged.extend(named);
         }
         let reading = classify_delivery(&files, &judged, &extra);
         // A delegated ok lifts ONLY the interface: security, money and the judge stay a person's.
-        let only_interface = reading.files.iter().all(|f| person_place(f, &extra).as_deref() == Some("interface") && !judged.contains(f));
+        let only_interface = reading.files.iter().all(|f| {
+            person_place(f, &extra).as_deref() == Some("interface") && !judged.contains(f)
+        });
         if reading.tier == DeliveryTier::Person && !(delegated && only_interface) {
             deps.left_to_person(task_id, &commit);
-            let shown = reading.files.iter().take(3).map(String::as_str).collect::<Vec<_>>().join(", ");
-            return Err(format!("the delivery touches what a person must look at ({shown})"));
+            let shown = reading
+                .files
+                .iter()
+                .take(3)
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+                .join(", ");
+            return Err(format!(
+                "the delivery touches what a person must look at ({shown})"
+            ));
         }
         Ok(Decision { files, commit })
     }
@@ -162,9 +235,16 @@ impl AutoLander {
 
     /// `commit` is the one the decision was taken on: the land is offered for it and for no other.
     fn land_now(&self, project_id: &str, task_id: &str, commit: &str) -> Answer<()> {
-        self.memory().offered.insert(task_id.to_owned(), commit.to_owned());
+        self.memory()
+            .offered
+            .insert(task_id.to_owned(), commit.to_owned());
         let recheck: BeforeMerge = Arc::new({
-            let (lander, project_id, task_id, commit) = (self.clone(), project_id.to_owned(), task_id.to_owned(), commit.to_owned());
+            let (lander, project_id, task_id, commit) = (
+                self.clone(),
+                project_id.to_owned(),
+                task_id.to_owned(),
+                commit.to_owned(),
+            );
             move |to_merge: Option<&str>| lander.recheck(&project_id, &task_id, &commit, to_merge)
         });
         self.0.deps.land(project_id, task_id, recheck)
@@ -172,13 +252,23 @@ impl AutoLander {
 
     /// Runs inside the repository's queue, a moment before the merge. A stop forgets
     /// the offer: it is the verdict changing, which the next ask reads for itself.
-    fn recheck(&self, project_id: &str, task_id: &str, commit: &str, to_merge: Option<&str>) -> Answer<Option<String>> {
+    fn recheck(
+        &self,
+        project_id: &str,
+        task_id: &str,
+        commit: &str,
+        to_merge: Option<&str>,
+    ) -> Answer<Option<String>> {
         let stop = |why: String| {
             self.forget(task_id);
             Ok(Some(why))
         };
         if !same_commit(to_merge, Some(commit)) {
-            return stop(format!("the land to merge ({}) is another commit than the one it was offered with ({})", head(to_merge.unwrap_or("none"), 8), head(commit, 8)));
+            return stop(format!(
+                "the land to merge ({}) is another commit than the one it was offered with ({})",
+                head(to_merge.unwrap_or("none"), 8),
+                head(commit, 8)
+            ));
         }
         let decision = match self.decide(project_id, task_id, Some(commit)) {
             Ok(decision) => decision,
@@ -189,13 +279,21 @@ impl AutoLander {
         }
         // Only now: "landed alone" must never stand above a refusal.
         if let Err(thrown) = self.0.deps.note(task_id, AUTO_LANDED) {
-            self.log(&format!("[auto-land] nota non scritta per {task_id}: Error: {}", thrown.0)); // allow-italian: the line Bun logs
+            self.log(&format!(
+                "[auto-land] nota non scritta per {task_id}: Error: {}",
+                thrown.0
+            )); // allow-italian: the line Bun logs
         }
         Ok(None)
     }
 
     /// `quiet`: the sweep asks about the same refused cards every round, and says nothing.
-    pub fn try_land(&self, project_id: &str, task_id: &str, quiet: bool) -> Answer<AutoLandOutcome> {
+    pub fn try_land(
+        &self,
+        project_id: &str,
+        task_id: &str,
+        quiet: bool,
+    ) -> Answer<AutoLandOutcome> {
         self.answer(self.arrive(task_id), project_id, quiet)
     }
 
@@ -206,7 +304,10 @@ impl AutoLander {
     /// asks to other threads calls this in the order they came in, then
     /// [`Self::answer`] on any of them.
     pub fn arrive(&self, task_id: &str) -> Arrival {
-        Arrival { turn: self.turn(task_id), task_id: task_id.to_owned() }
+        Arrival {
+            turn: self.turn(task_id),
+            task_id: task_id.to_owned(),
+        }
     }
 
     fn turn(&self, task_id: &str) -> Turn {
@@ -216,22 +317,38 @@ impl AutoLander {
         }
         let gate = Arc::new(OnceLock::new());
         memory.asking.insert(task_id.to_owned(), Arc::clone(&gate));
-        Turn::First(Asking { lander: self.clone(), task_id: task_id.to_owned(), gate })
+        Turn::First(Asking {
+            lander: self.clone(),
+            task_id: task_id.to_owned(),
+            gate,
+        })
     }
 
-    pub fn answer(&self, arrival: Arrival, project_id: &str, quiet: bool) -> Answer<AutoLandOutcome> {
+    pub fn answer(
+        &self,
+        arrival: Arrival,
+        project_id: &str,
+        quiet: bool,
+    ) -> Answer<AutoLandOutcome> {
         let Arrival { task_id, mut turn } = arrival;
         let task_id = task_id.as_str();
         let refuse = |why: &str| {
             if !quiet {
-                self.log(&format!("[auto-land] {} resta in review: {why}", head(task_id, 8))); // allow-italian: the line Bun logs
+                self.log(&format!(
+                    "[auto-land] {} resta in review: {why}",
+                    head(task_id, 8)
+                )); // allow-italian: the line Bun logs
             }
             Ok(AutoLandOutcome::Refused)
         };
         let first = self.read(project_id, task_id);
         if let Err(why) = &first.verdict {
             if why == STALE_CHECKS_REASON {
-                let _ = self.0.deps.note_stale_checks(task_id, first.checks_commit.as_deref(), &first.commit);
+                let _ = self.0.deps.note_stale_checks(
+                    task_id,
+                    first.checks_commit.as_deref(),
+                    &first.commit,
+                );
             }
             return refuse(why);
         }
@@ -264,7 +381,8 @@ impl AutoLander {
             return Ok(AutoLandOutcome::Queued);
         }
         self.memory().waiting.insert(task_id.to_owned());
-        let (lander, project_id, task_id) = (self.clone(), project_id.to_owned(), task_id.to_owned());
+        let (lander, project_id, task_id) =
+            (self.clone(), project_id.to_owned(), task_id.to_owned());
         std::thread::spawn(move || lander.wait_for_turns(&project_id, &task_id));
         Ok(AutoLandOutcome::Waiting)
     }
@@ -276,10 +394,17 @@ impl AutoLander {
         let short = head(task_id, 8);
         loop {
             std::thread::sleep(self.0.options.poll);
-            let failed = |thrown: &crate::ports::Thrown| self.log(&format!("[auto-land] {short} battito fallito, riprovo: Error: {}", thrown.0)); // allow-italian: the line Bun logs
+            let failed = |thrown: &crate::ports::Thrown| {
+                self.log(&format!(
+                    "[auto-land] {short} battito fallito, riprovo: Error: {}",
+                    thrown.0
+                ))
+            }; // allow-italian: the line Bun logs
             let why = match self.decide(project_id, task_id, None) {
                 Err(why) => why,
-                Ok(_) if started.elapsed() > self.0.options.max_wait => "attesa dei turni scaduta".into(), // allow-italian: the line Bun logs
+                Ok(_) if started.elapsed() > self.0.options.max_wait => {
+                    "attesa dei turni scaduta".into()
+                } // allow-italian: the line Bun logs
                 Ok(decision) => match self.must_wait(task_id, &decision.files, false) {
                     Ok(true) => continue,
                     Err(thrown) => {
@@ -316,7 +441,10 @@ impl AutoLander {
     /// A land stopped because main could not be fetched. While it retries, the
     /// offer is forgotten; when it gives up, the offer stays and a person decides.
     pub fn stale_base_round(&self, task_id: &str, stale: bool, now: Option<i64>) -> StallRound {
-        let round = self.0.stall.round(task_id, stale, now.unwrap_or_else(now_ms));
+        let round = self
+            .0
+            .stall
+            .round(task_id, stale, now.unwrap_or_else(now_ms));
         if stale && round.retry {
             self.forget(task_id);
         }

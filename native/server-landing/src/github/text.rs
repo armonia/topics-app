@@ -46,7 +46,10 @@ pub fn tail(text: &str, max: usize) -> &str {
 
 /// `lines.slice(-count).join("\n")`.
 pub fn last_lines(lines: &[&str], count: usize) -> String {
-    lines.get(lines.len().saturating_sub(count)..).unwrap_or(lines).join("\n")
+    lines
+        .get(lines.len().saturating_sub(count)..)
+        .unwrap_or(lines)
+        .join("\n")
 }
 
 /// `encodeURIComponent(text)`.
@@ -63,7 +66,9 @@ pub fn encode_component(text: &str) -> String {
 }
 
 /// `null` in a field GitHub leaves empty reads as the empty value.
-pub fn nullable<'de, D: Deserializer<'de>, T: Default + Deserialize<'de>>(input: D) -> Result<T, D::Error> {
+pub fn nullable<'de, D: Deserializer<'de>, T: Default + Deserialize<'de>>(
+    input: D,
+) -> Result<T, D::Error> {
     Ok(Option::<T>::deserialize(input)?.unwrap_or_default())
 }
 

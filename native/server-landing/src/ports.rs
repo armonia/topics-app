@@ -4,9 +4,9 @@
 
 mod auto_merge;
 mod conflict;
+pub mod flow;
 mod github;
 pub mod history;
-pub mod flow;
 mod process;
 mod records;
 

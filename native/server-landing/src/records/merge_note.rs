@@ -19,10 +19,17 @@ pub type Note<'a> = (Option<&'a str>, Option<&'a str>);
 /// Id and title of the card this one was merged into; the last note wins.
 pub fn merged_into(comments: &[Note<'_>]) -> Option<(String, String)> {
     let pattern = MERGED_INTO.as_ref()?;
-    comments.iter().rev().filter(|(kind, _)| *kind == Some("review-note")).find_map(|(_, content)| {
-        let hit = pattern.captures(content.unwrap_or(""))?;
-        Some((hit.get(1)?.as_str().to_string(), hit.get(2)?.as_str().to_string()))
-    })
+    comments
+        .iter()
+        .rev()
+        .filter(|(kind, _)| *kind == Some("review-note"))
+        .find_map(|(_, content)| {
+            let hit = pattern.captures(content.unwrap_or(""))?;
+            Some((
+                hit.get(1)?.as_str().to_string(),
+                hit.get(2)?.as_str().to_string(),
+            ))
+        })
 }
 
 /// One sentence that says a card is archived, and where it was merged.
@@ -41,8 +48,21 @@ mod tests {
     fn the_note_is_read_back() {
         let note = merged_into_note("0a1b2c3d", "two\nlines «quoted»");
         let other = merged_into_note("ffffffff", "later");
-        assert_eq!(archived_sentence(&[(Some("review-note"), Some(&note)), (Some("comment"), Some(&other))]), "archived, merged into card 0a1b2c3d «two\nlines «quoted»»");
-        assert_eq!(merged_into(&[(Some("review-note"), Some(&note)), (Some("review-note"), Some(&other))]).map(|x| x.0), Some("ffffffff".into()));
+        assert_eq!(
+            archived_sentence(&[
+                (Some("review-note"), Some(&note)),
+                (Some("comment"), Some(&other))
+            ]),
+            "archived, merged into card 0a1b2c3d «two\nlines «quoted»»"
+        );
+        assert_eq!(
+            merged_into(&[
+                (Some("review-note"), Some(&note)),
+                (Some("review-note"), Some(&other))
+            ])
+            .map(|x| x.0),
+            Some("ffffffff".into())
+        );
         assert_eq!(archived_sentence(&[(None, Some(&note))]), "archived");
     }
 }

@@ -75,7 +75,11 @@ pub struct ProofLimits {
 
 impl Default for ProofLimits {
     fn default() -> Self {
-        Self { prove: Duration::from_secs(6 * 60), floor_wait: Duration::from_secs(4 * 60), floor_poll: Duration::from_secs(15) }
+        Self {
+            prove: Duration::from_secs(6 * 60),
+            floor_wait: Duration::from_secs(4 * 60),
+            floor_poll: Duration::from_secs(15),
+        }
     }
 }
 
@@ -102,7 +106,11 @@ impl WorktreeLending {
         let mut lent = self.lent();
         let number = lent.get(task_id).map_or(0, |(n, _)| n + 1);
         lent.insert(task_id.into(), (number, worktree));
-        Loan { lending: self.clone(), task_id: task_id.into(), number }
+        Loan {
+            lending: self.clone(),
+            task_id: task_id.into(),
+            number,
+        }
     }
 
     /// The card's own worktree first, the lent one only when it has none.
@@ -114,7 +122,10 @@ impl WorktreeLending {
 impl Drop for Loan {
     fn drop(&mut self) {
         let mut lent = self.lending.lent();
-        if lent.get(&self.task_id).is_some_and(|(n, _)| *n == self.number) {
+        if lent
+            .get(&self.task_id)
+            .is_some_and(|(n, _)| *n == self.number)
+        {
             lent.remove(&self.task_id);
         }
     }
@@ -164,11 +175,17 @@ impl Drop for Checkout<'_> {
         // A link is removed first: a recursive delete must never walk into the repo's `node_modules`.
         for link in &self.links {
             if let Err(error) = unlink(link) {
-                ports.log(&format!("[node-proof] unlink {}", link.display()), &error.to_string());
+                ports.log(
+                    &format!("[node-proof] unlink {}", link.display()),
+                    &error.to_string(),
+                );
             }
         }
         if let Err(error) = ports.discard(self.repo, &self.path) {
-            ports.log(&format!("[node-proof] discard {}", self.path.display()), &error);
+            ports.log(
+                &format!("[node-proof] discard {}", self.path.display()),
+                &error,
+            );
         }
     }
 }
@@ -185,12 +202,28 @@ fn unlink(link: &Path) -> std::io::Result<()> {
 
 /// The dependency folders of the repo.
 fn dependency_folders() -> [PathBuf; 2] {
-    [PathBuf::from("node_modules"), Path::new("client").join("node_modules")]
+    [
+        PathBuf::from("node_modules"),
+        Path::new("client").join("node_modules"),
+    ]
 }
 
 impl NodeProver {
-    pub fn new(ports: Arc<dyn ProofPorts>, runner: Arc<dyn Runner>, lending: WorktreeLending, root: PathBuf, limits: ProofLimits) -> Self {
-        Self { ports, runner, lending, root, limits, one: Slots::new(1) }
+    pub fn new(
+        ports: Arc<dyn ProofPorts>,
+        runner: Arc<dyn Runner>,
+        lending: WorktreeLending,
+        root: PathBuf,
+        limits: ProofLimits,
+    ) -> Self {
+        Self {
+            ports,
+            runner,
+            lending,
+            root,
+            limits,
+            one: Slots::new(1),
+        }
     }
 
     /// The branch tip after the proof commit, or `None` when nothing was written: nothing to
@@ -226,9 +259,24 @@ impl NodeProver {
     #[cfg(windows)]
     fn link(&self, source: &Path, target: &Path) -> Result<(), String> {
         let (source, target) = (source.to_string_lossy(), target.to_string_lossy());
-        let argv = ["cmd", "/c", "mklink", "/J", target.as_ref(), source.as_ref()];
-        let out = self.runner.run(&Command { argv: &argv, timeout: timeouts::QUERY, ..Command::default() });
-        if out.code == 0 { Ok(()) } else { Err(out.stderr) }
+        let argv = [
+            "cmd",
+            "/c",
+            "mklink",
+            "/J",
+            target.as_ref(),
+            source.as_ref(),
+        ];
+        let out = self.runner.run(&Command {
+            argv: &argv,
+            timeout: timeouts::QUERY,
+            ..Command::default()
+        });
+        if out.code == 0 {
+            Ok(())
+        } else {
+            Err(out.stderr)
+        }
     }
 
     fn link_dependencies(&self, repo: &Path, path: &Path) -> Vec<PathBuf> {
@@ -240,18 +288,31 @@ impl NodeProver {
             }
             match self.link(&source, &target) {
                 Ok(()) => links.push(target),
-                Err(error) => self.ports.log(&format!("[node-proof] link {}", folder.display()), &error),
+                Err(error) => self
+                    .ports
+                    .log(&format!("[node-proof] link {}", folder.display()), &error),
             }
         }
         links
     }
 
     fn run(&self, request: ProofRequest<'_>) -> Option<String> {
-        let ProofRequest { task_id, project_id, branch } = request;
+        let ProofRequest {
+            task_id,
+            project_id,
+            branch,
+        } = request;
         let repo = self.ports.repo_path(task_id).filter(|r| !r.is_empty())?;
-        let note = |text: String| self.ports.note(task_id, &format!("{NODE_PROOF_NOTE_PREFIX} {text}"));
+        let note = |text: String| {
+            self.ports
+                .note(task_id, &format!("{NODE_PROOF_NOTE_PREFIX} {text}"))
+        };
         let reference = format!("refs/heads/{branch}");
-        let before = self.git(&repo, &["rev-parse", "--verify", &reference], timeouts::QUERY);
+        let before = self.git(
+            &repo,
+            &["rev-parse", "--verify", &reference],
+            timeouts::QUERY,
+        );
         if before.code != 0 {
             return None;
         }
@@ -265,7 +326,9 @@ impl NodeProver {
         let home = Path::new(&repo);
         let missing = if !home.join("node_modules").exists() {
             Some("node_modules")
-        } else if home.join("client").join("package.json").exists() && !home.join("client").join("node_modules").exists() {
+        } else if home.join("client").join("package.json").exists()
+            && !home.join("client").join("node_modules").exists()
+        {
             Some("client/node_modules")
         } else {
             None
@@ -282,18 +345,41 @@ impl NodeProver {
         let random = RandomState::new().hash_one(task_id) as u32;
         let path = self.root.join(format!("{}-{random:08x}", head(task_id, 8)));
         let folder = path.to_string_lossy().into_owned();
-        let mut checkout = Checkout { prover: self, task_id, repo: &repo, path, links: Vec::new(), loan: None };
+        let mut checkout = Checkout {
+            prover: self,
+            task_id,
+            repo: &repo,
+            path,
+            links: Vec::new(),
+            loan: None,
+        };
         // Detached on the delivered COMMIT: never claims the branch.
-        let added = self.git(&repo, &["worktree", "add", "--detach", &folder, &delivered], timeouts::LONG);
+        let added = self.git(
+            &repo,
+            &["worktree", "add", "--detach", &folder, &delivered],
+            timeouts::LONG,
+        );
         if added.code != 0 {
             let why = trim(&added.stderr);
-            note(format!("Non riesco a creare il checkout del ramo `{branch}`: {}.", if why.is_empty() { "git non risponde" } else { why })); // allow-italian: note on the card
+            note(format!(
+                "Non riesco a creare il checkout del ramo `{branch}`: {}.",
+                if why.is_empty() {
+                    "git non risponde"
+                } else {
+                    why
+                }
+            )); // allow-italian: note on the card
             return None;
         }
         checkout.links = self.link_dependencies(home, &checkout.path);
         checkout.loan = Some(self.lending.lend(
             task_id,
-            PreviewWorktree { id: format!("node-proof-{task_id}"), abs_path: checkout.path.clone(), branch_name: branch.into(), project_id: project_id.into() },
+            PreviewWorktree {
+                id: format!("node-proof-{task_id}"),
+                abs_path: checkout.path.clone(),
+                branch_name: branch.into(),
+                project_id: project_id.into(),
+            },
         ));
 
         match self.prepare(task_id) {
@@ -313,11 +399,23 @@ impl NodeProver {
         // The proof commit sits on the detached HEAD: the branch moves to it only if it is still
         // where it was delivered.
         let tip = self.git(&folder, &["rev-parse", "HEAD"], timeouts::QUERY);
-        let tip = if tip.code == 0 { trim(&tip.stdout).to_string() } else { String::new() };
+        let tip = if tip.code == 0 {
+            trim(&tip.stdout).to_string()
+        } else {
+            String::new()
+        };
         if tip.is_empty() || tip == delivered {
             return None;
         }
-        if self.git(&repo, &["update-ref", &reference, &tip, &delivered], timeouts::QUERY).code != 0 {
+        if self
+            .git(
+                &repo,
+                &["update-ref", &reference, &tip, &delivered],
+                timeouts::QUERY,
+            )
+            .code
+            != 0
+        {
             note(format!("Il ramo `{branch}` è avanzato mentre scrivevo la prova: non la sovrascrivo. Rimanda la card al nodo (todo) per rifarla.")); // allow-italian: note on the card
             return None;
         }
@@ -336,11 +434,14 @@ impl NodeProver {
         match outcome.recv_timeout(self.limits.prove) {
             Ok(Ok(())) => Prepared::Done,
             Ok(Err(error)) => Prepared::Failed(error),
-            Err(RecvTimeoutError::Disconnected) => Prepared::Failed("the preparation stopped".into()),
+            Err(RecvTimeoutError::Disconnected) => {
+                Prepared::Failed("the preparation stopped".into())
+            }
             Err(RecvTimeoutError::Timeout) => {
                 abort.0.store(true, Ordering::SeqCst);
                 if let Err(error) = self.ports.abort_settled(&abort) {
-                    self.ports.log(&format!("[node-proof] abort {task_id}"), &error);
+                    self.ports
+                        .log(&format!("[node-proof] abort {task_id}"), &error);
                 }
                 Prepared::Late
             }

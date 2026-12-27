@@ -42,28 +42,49 @@ pub struct Git<'a> {
 impl<'a> Git<'a> {
     /// For a question (`defaultRunGit` of `own-commits.ts`).
     pub fn query(runner: &'a dyn Runner) -> Self {
-        Self { runner, timeout: timeouts::QUERY }
+        Self {
+            runner,
+            timeout: timeouts::QUERY,
+        }
     }
 
     /// For the land, which creates commits (`defaultRunGit` of `task-automerge.ts`).
     pub fn land(runner: &'a dyn Runner) -> Self {
-        Self { runner, timeout: timeouts::LONG }
+        Self {
+            runner,
+            timeout: timeouts::LONG,
+        }
     }
 
     pub fn run(&self, cwd: &str, args: &[&str]) -> Output {
         self.with(cwd, args, &[], None)
     }
 
-    pub fn with(&self, cwd: &str, args: &[&str], env: &[(&str, &str)], stdin: Option<&str>) -> Output {
+    pub fn with(
+        &self,
+        cwd: &str,
+        args: &[&str],
+        env: &[(&str, &str)],
+        stdin: Option<&str>,
+    ) -> Output {
         let mut argv = vec!["git", "-C", cwd];
         argv.extend_from_slice(args);
-        self.runner.run(&Command { argv: &argv, cwd: None, env, stdin, timeout: self.timeout })
+        self.runner.run(&Command {
+            argv: &argv,
+            cwd: None,
+            env,
+            stdin,
+            timeout: self.timeout,
+        })
     }
 }
 
 /// `args` followed by `more`: file lists after `--`.
 fn with_files<'a>(args: &[&'a str], more: &'a [String]) -> Vec<&'a str> {
-    args.iter().copied().chain(more.iter().map(String::as_str)).collect()
+    args.iter()
+        .copied()
+        .chain(more.iter().map(String::as_str))
+        .collect()
 }
 
 /// A private temporary folder, removed when it goes out of scope.
@@ -77,8 +98,14 @@ impl TempDir {
         #[cfg(unix)]
         std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
         loop {
-            let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
-            let name = format!("{prefix}{}-{}-{nanos:x}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos());
+            let name = format!(
+                "{prefix}{}-{}-{nanos:x}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            );
             let path = std::env::temp_dir().join(name);
             match builder.create(&path) {
                 Ok(()) => return Ok(Self(path)),

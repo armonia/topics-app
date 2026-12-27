@@ -21,7 +21,8 @@ pub struct PendingDelivery {
 }
 
 // A commit read later counts; a leg without one never erases it.
-const KEEP: &str = "INSERT INTO pending_deliveries (task_id, pathname, body_json, commit_sha, created_at)
+const KEEP: &str =
+    "INSERT INTO pending_deliveries (task_id, pathname, body_json, commit_sha, created_at)
    VALUES (?, ?, ?, ?, datetime('now'))
    ON CONFLICT(task_id) DO UPDATE SET
      pathname = excluded.pathname,
@@ -40,19 +41,36 @@ const RESET_ON_NEW_COMMIT: &str = ",
 /// A database restored from before the migration has no `rounds`: naming it
 /// would fail the whole write.
 fn has_rounds(db: &Connection) -> bool {
-    db.query_row("SELECT 1 FROM pragma_table_info('pending_deliveries') WHERE name = 'rounds'", [], |_| Ok(())).is_ok()
+    db.query_row(
+        "SELECT 1 FROM pragma_table_info('pending_deliveries') WHERE name = 'rounds'",
+        [],
+        |_| Ok(()),
+    )
+    .is_ok()
 }
 
 pub fn save_pending_delivery(db: &Connection, entry: &PendingDelivery) {
-    let sql = if has_rounds(db) { format!("{KEEP}{RESET_ON_NEW_COMMIT}") } else { KEEP.to_string() };
+    let sql = if has_rounds(db) {
+        format!("{KEEP}{RESET_ON_NEW_COMMIT}")
+    } else {
+        KEEP.to_string()
+    };
     let body = js::stringify(&Value::Object(entry.body.clone()));
-    let _ = db.execute(&sql, params![entry.task_id, entry.pathname, body, entry.commit]);
+    let _ = db.execute(
+        &sql,
+        params![entry.task_id, entry.pathname, body, entry.commit],
+    );
 }
 
 /// One more round, and the count after it; 0 when it cannot be counted, which
 /// reads as "carry on".
 pub fn bump_pending_delivery_round(db: &Connection, task: &str) -> i64 {
-    db.query_row("UPDATE pending_deliveries SET rounds = rounds + 1 WHERE task_id = ? RETURNING rounds", [task], |r| r.get(0)).unwrap_or(0)
+    db.query_row(
+        "UPDATE pending_deliveries SET rounds = rounds + 1 WHERE task_id = ? RETURNING rounds",
+        [task],
+        |r| r.get(0),
+    )
+    .unwrap_or(0)
 }
 
 pub fn forget_pending_delivery(db: &Connection, task: &str) {
@@ -69,7 +87,12 @@ pub fn load_pending_deliveries(db: &Connection) -> Vec<PendingDelivery> {
     let mut out = Vec::new();
     for (task_id, pathname, body, commit) in read().unwrap_or_default() {
         match serde_json::from_str(&body) {
-            Ok(Value::Object(body)) => out.push(PendingDelivery { task_id, pathname, body, commit }),
+            Ok(Value::Object(body)) => out.push(PendingDelivery {
+                task_id,
+                pathname,
+                body,
+                commit,
+            }),
             _ => forget_pending_delivery(db, &task_id),
         }
     }

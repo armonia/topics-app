@@ -8,7 +8,9 @@ use topics_server_core::js;
 
 use super::text::js_trim;
 use super::{full, get, int_of, is_null, rows, str_of, RecordError, Records, Row};
-use crate::ports::{BoardWrite, DiffStat, NewComment, StatusEvent, SAME_TIP_BOUNCE_CAP, VISIBLE_PREVIEW_BOUNCE_CAP};
+use crate::ports::{
+    BoardWrite, DiffStat, NewComment, StatusEvent, SAME_TIP_BOUNCE_CAP, VISIBLE_PREVIEW_BOUNCE_CAP,
+};
 
 const MIN: i64 = 60_000;
 
@@ -47,7 +49,9 @@ fn released(state: Value, error: Value, until: Value) -> Vec<(&'static str, Valu
 fn remember_replaced(row: &Row, new: Option<&str>) -> Value {
     let past = str_of(row, "past_delivery_branches").unwrap_or("");
     match str_of(row, "delivery_branch") {
-        Some(old) if old != new.unwrap_or("") && !lists(past, old) => json!(format!("{past} {old}").trim_matches(' ')),
+        Some(old) if old != new.unwrap_or("") && !lists(past, old) => {
+            json!(format!("{past} {old}").trim_matches(' '))
+        }
         _ => get(row, "past_delivery_branches"),
     }
 }
@@ -61,7 +65,10 @@ impl Records<'_> {
     /// A comment that is allowed to fail.
     pub(super) fn say(&self, comment: NewComment<'_>) {
         if let Err(error) = self.board.add_comment(&comment) {
-            eprintln!("[records] comment on {} not written: {error}", comment.task_id);
+            eprintln!(
+                "[records] comment on {} not written: {error}",
+                comment.task_id
+            );
         }
     }
 
@@ -69,7 +76,13 @@ impl Records<'_> {
     /// holds none: card, sheet and drawer all look for that kind.
     fn promote_last_agent_word(&self, task: &str) {
         let last = || -> Result<Option<String>, RecordError> {
-            if !rows(self.db, "SELECT 1 FROM task_comments WHERE task_id = ? AND kind = 'delivery' LIMIT 1", [task])?.is_empty() {
+            if !rows(
+                self.db,
+                "SELECT 1 FROM task_comments WHERE task_id = ? AND kind = 'delivery' LIMIT 1",
+                [task],
+            )?
+            .is_empty()
+            {
                 return Ok(None);
             }
             let sql = format!(
@@ -78,26 +91,46 @@ impl Records<'_> {
                   ORDER BY created_at DESC, rowid DESC LIMIT 1",
                 self.rules.agent_author_sql()
             );
-            Ok(rows(self.db, &sql, [task])?.first().and_then(|r| str_of(r, "id")).map(str::to_string))
+            Ok(rows(self.db, &sql, [task])?
+                .first()
+                .and_then(|r| str_of(r, "id"))
+                .map(str::to_string))
         };
         if let Ok(Some(id)) = last() {
-            let _ = self.write(BoardWrite::CommentKind { id: &id, kind: "delivery" });
+            let _ = self.write(BoardWrite::CommentKind {
+                id: &id,
+                kind: "delivery",
+            });
         }
     }
 
     /// Back to the queue, from a door that found the card not ready for review.
-    fn requeue(&self, row: &Row, id: &str, set: Vec<(&'static str, Value)>) -> Result<(), RecordError> {
+    fn requeue(
+        &self,
+        row: &Row,
+        id: &str,
+        set: Vec<(&'static str, Value)>,
+    ) -> Result<(), RecordError> {
         self.set(id, set)?;
         let from = str_of(row, "status").unwrap_or("");
         if from != "todo" {
-            self.board.log_status(&StatusEvent { task_id: id, from, to: "todo", by: "dispatcher", ..Default::default() });
+            self.board.log_status(&StatusEvent {
+                task_id: id,
+                from,
+                to: "todo",
+                by: "dispatcher",
+                ..Default::default()
+            });
         }
         Ok(())
     }
 
     /// The turn is over and the system carries the card to review, unless one of
     /// the guards says there is nothing to review yet.
-    pub fn deliver_to_review_by_system(&self, delivery: &SystemDelivery<'_>) -> Result<Value, RecordError> {
+    pub fn deliver_to_review_by_system(
+        &self,
+        delivery: &SystemDelivery<'_>,
+    ) -> Result<Value, RecordError> {
         let id = delivery.task_id;
         let row = self.known(id)?;
         let status = str_of(&row, "status").unwrap_or("");
@@ -106,15 +139,28 @@ impl Records<'_> {
             return self.card(id);
         }
         let ts = (self.now)();
-        let service = |content: String| NewComment { task_id: id, author: "system", kind: Some("service"), message_id: delivery.message_id, content, ..Default::default() };
+        let service = |content: String| NewComment {
+            task_id: id,
+            author: "system",
+            kind: Some("service"),
+            message_id: delivery.message_id,
+            content,
+            ..Default::default()
+        };
 
         // The commit just sent back, handed in again without a word: no work was
         // done. Once back to todo, the second time a person decides.
-        let same_tip = delivery.delivered_tip.is_some_and(|tip| !tip.is_empty() && full(&row, "prior_commit") == Some(tip)) && !self.has_fresh_agent_comment(id)?;
+        let same_tip = delivery
+            .delivered_tip
+            .is_some_and(|tip| !tip.is_empty() && full(&row, "prior_commit") == Some(tip))
+            && !self.has_fresh_agent_comment(id)?;
         let bounces = int_of(&row, "same_tip_bounces");
         if same_tip && bounces + 1 < SAME_TIP_BOUNCE_CAP {
             let mut set = released(Value::Null, Value::Null, Value::Null);
-            set.extend([("same_tip_bounces", json!(bounces + 1)), ("updated_at", json!(ts))]);
+            set.extend([
+                ("same_tip_bounces", json!(bounces + 1)),
+                ("updated_at", json!(ts)),
+            ]);
             self.requeue(&row, id, set)?;
             self.mark_reopened(id, status, "todo", "system", "dispatcher");
             self.say(service("Il turno ha riconsegnato lo stesso commit di prima, senza commit nuovi e senza resoconto: non apro la review. Torna in lavorazione: leggi il motivo del rimando, fai le modifiche e commenta cosa hai cambiato.".into())); // allow-italian: thread note a person reads
@@ -141,8 +187,16 @@ impl Records<'_> {
         }
         if self.board.has_active_children(id) {
             let note = "In attesa dei sottotask ancora aperti: torno in coda e riparto quando hanno finito."; // allow-italian: thread note a person reads
-            let attempts = if is_null(&row, "dispatch_attempts") { Value::Null } else { json!((int_of(&row, "dispatch_attempts") - 1).max(0)) };
-            let mut set = released(json!("waiting"), json!(note), json!(self.later(&ts, 10 * MIN)));
+            let attempts = if is_null(&row, "dispatch_attempts") {
+                Value::Null
+            } else {
+                json!((int_of(&row, "dispatch_attempts") - 1).max(0))
+            };
+            let mut set = released(
+                json!("waiting"),
+                json!(note),
+                json!(self.later(&ts, 10 * MIN)),
+            );
             set.extend([("dispatch_attempts", attempts), ("updated_at", json!(ts))]);
             self.requeue(&row, id, set)?;
             if !js_trim(delivery.reason).is_empty() {
@@ -152,8 +206,14 @@ impl Records<'_> {
         }
 
         // A card that changes the interface with no real picture: nobody could judge it.
-        let labels = rows(self.db, "SELECT label FROM task_labels WHERE task_id = ?", [id])?;
-        let visible = labels.iter().any(|l| str_of(l, "label") == Some("visibile")); // allow-italian: stored label of the board
+        let labels = rows(
+            self.db,
+            "SELECT label FROM task_labels WHERE task_id = ?",
+            [id],
+        )?;
+        let visible = labels
+            .iter()
+            .any(|l| str_of(l, "label") == Some("visibile")); // allow-italian: stored label of the board
         let preview = js_trim(str_of(&row, "preview_image").unwrap_or(""));
         if visible && (preview.is_empty() || self.rules.is_delivery_sheet(preview)) {
             return self.bounce_without_picture(&row, id, &ts, &service);
@@ -164,7 +224,14 @@ impl Records<'_> {
                 Some(next) => format!("{}\n\n{next}", delivery.reason),
                 None => delivery.reason.to_string(),
             };
-            self.say(NewComment { task_id: id, author: "system", content, message_id: delivery.message_id, quiet: delivery.quiet_reason, ..Default::default() });
+            self.say(NewComment {
+                task_id: id,
+                author: "system",
+                content,
+                message_id: delivery.message_id,
+                quiet: delivery.quiet_reason,
+                ..Default::default()
+            });
         }
         self.promote_last_agent_word(id);
         // Written last: the card shows the last word of the thread.
@@ -173,7 +240,9 @@ impl Records<'_> {
                 task_id: id,
                 author: "system",
                 kind: Some("comment"),
-                content: "Consegna senza riassunto: il turno e' finito prima che l'agente commentasse.".into(), // allow-italian: thread note a person reads
+                content:
+                    "Consegna senza riassunto: il turno e' finito prima che l'agente commentasse."
+                        .into(), // allow-italian: thread note a person reads
                 ..Default::default()
             });
         }
@@ -189,7 +258,10 @@ impl Records<'_> {
                 ("wait_reason", Value::Null),
                 ("wait_since", Value::Null),
                 ("review_at", json!(ts)),
-                ("delivery_uncommitted_files", json!(delivery.uncommitted_files)),
+                (
+                    "delivery_uncommitted_files",
+                    json!(delivery.uncommitted_files),
+                ),
                 ("prior_uncommitted_files", Value::Null),
                 ("delivered_by", json!("system")),
                 ("delivered_reason", json!(delivery.cause)),
@@ -197,30 +269,57 @@ impl Records<'_> {
             ],
         )?;
         if status != "review" {
-            self.board.log_status(&StatusEvent { task_id: id, from: status, to: "review", by: "dispatcher", ..Default::default() });
+            self.board.log_status(&StatusEvent {
+                task_id: id,
+                from: status,
+                to: "review",
+                by: "dispatcher",
+                ..Default::default()
+            });
         }
         self.mark_reopened(id, status, "review", "system", "dispatcher");
-        self.board.write_system_delivery_ask(id, self.board.agent_ask_on_thread(id).as_deref(), delivery.next_move);
+        self.board.write_system_delivery_ask(
+            id,
+            self.board.agent_ask_on_thread(id).as_deref(),
+            delivery.next_move,
+        );
         // One already pending is fine.
-        let _ = self.write(BoardWrite::OpenApproval { task_id: id, from_status: status, at: &ts });
+        let _ = self.write(BoardWrite::OpenApproval {
+            task_id: id,
+            from_status: status,
+            at: &ts,
+        });
         self.board.promote_review_preview(id);
         self.card(id)
     }
 
     /// Back for another turn; past the cap to this machine, which has the browser,
     /// and there with a window. Never to backlog, where nobody picks it up.
-    fn bounce_without_picture<'c>(&self, row: &Row, id: &str, ts: &str, service: &dyn Fn(String) -> NewComment<'c>) -> Result<Value, RecordError> {
+    fn bounce_without_picture<'c>(
+        &self,
+        row: &Row,
+        id: &str,
+        ts: &str,
+        service: &dyn Fn(String) -> NewComment<'c>,
+    ) -> Result<Value, RecordError> {
         let bounces = int_of(row, "visible_preview_bounces") + 1;
         let capped = bounces >= VISIBLE_PREVIEW_BOUNCE_CAP;
         let waits = capped && int_of(row, "stay_local") != 0;
         let note = if waits {
-            "Card visibile (tocca client/src) ancora senza foto prima/dopo su questa macchina: resta in Todo in attesa, riprovo tra un'ora.".to_string() // allow-italian: thread note a person reads
+            "Card visibile (tocca client/src) ancora senza foto prima/dopo su questa macchina: resta in Todo in attesa, riprovo tra un'ora.".to_string()
+        // allow-italian: thread note a person reads
         } else if capped {
-            format!("Card visibile (tocca client/src) senza foto prima/dopo dopo {bounces} giri: i nodi senza browser non possono farla, quindi la instrado su questa macchina, che ha il browser.") // allow-italian: thread note a person reads
+            format!("Card visibile (tocca client/src) senza foto prima/dopo dopo {bounces} giri: i nodi senza browser non possono farla, quindi la instrado su questa macchina, che ha il browser.")
+        // allow-italian: thread note a person reads
         } else {
-            "Card visibile (tocca client/src) senza foto prima/dopo: non entra in review così, torna in coda per un altro turno.".to_string() // allow-italian: thread note a person reads
+            "Card visibile (tocca client/src) senza foto prima/dopo: non entra in review così, torna in coda per un altro turno.".to_string()
+            // allow-italian: thread note a person reads
         };
-        let (state, until) = if waits { (json!("waiting"), json!(self.later(ts, 60 * MIN))) } else { (Value::Null, Value::Null) };
+        let (state, until) = if waits {
+            (json!("waiting"), json!(self.later(ts, 60 * MIN)))
+        } else {
+            (Value::Null, Value::Null)
+        };
         let mut set = released(state, json!(note), until);
         set.push(("visible_preview_bounces", json!(bounces)));
         if capped {
@@ -228,7 +327,13 @@ impl Records<'_> {
         }
         set.push(("updated_at", json!(ts)));
         self.requeue(row, id, set)?;
-        self.mark_reopened(id, str_of(row, "status").unwrap_or(""), "todo", "system", "dispatcher");
+        self.mark_reopened(
+            id,
+            str_of(row, "status").unwrap_or(""),
+            "todo",
+            "system",
+            "dispatcher",
+        );
         self.say(service(if capped {
             note
         } else {
@@ -246,7 +351,9 @@ impl Records<'_> {
         if current.is_some_and(|path| self.rules.is_delivery_sheet(path)) {
             return self.card(id);
         }
-        let mut rejected = self.board.rejected_previews(str_of(&row, "preview_rejected"));
+        let mut rejected = self
+            .board
+            .rejected_previews(str_of(&row, "preview_rejected"));
         let path = js_trim(current.unwrap_or(""));
         if !path.is_empty() && !rejected.iter().any(|p| p == path) {
             rejected.push(path.to_string());
@@ -270,22 +377,34 @@ impl Records<'_> {
     /// Returns how many blind cards have one again.
     pub fn sweep_review_previews(&self) -> usize {
         let sql = "SELECT id, COALESCE(TRIM(preview_image), '') AS preview FROM tasks WHERE status = 'review' AND COALESCE(archived, 0) = 0";
-        let taken = |path: &str| std::fs::metadata(path).and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH);
+        let taken = |path: &str| {
+            std::fs::metadata(path)
+                .and_then(|m| m.modified())
+                .unwrap_or(SystemTime::UNIX_EPOCH)
+        };
         let mut covered = 0;
         for row in rows(self.db, sql, []).unwrap_or_default() {
-            let (Some(id), Some(preview)) = (str_of(&row, "id"), str_of(&row, "preview")) else { continue };
+            let (Some(id), Some(preview)) = (str_of(&row, "id"), str_of(&row, "preview")) else {
+                continue;
+            };
             if preview.is_empty() {
                 // Real evidence first: the sheet is the last branch of that promotion.
                 self.board.promote_review_preview(id);
                 match self.row(id) {
-                    Ok(after) => covered += usize::from(after.is_some_and(|r| !js_trim(str_of(&r, "preview_image").unwrap_or("")).is_empty())),
+                    Ok(after) => {
+                        covered += usize::from(after.is_some_and(|r| {
+                            !js_trim(str_of(&r, "preview_image").unwrap_or("")).is_empty()
+                        }))
+                    }
                     Err(_) => return 0,
                 }
             } else if self.rules.is_delivery_sheet(preview) {
                 self.board.ensure_delivery_sheet(id);
             } else if self.rules.is_auto_preview(preview) {
                 // The two cards are duplicates of each other: the older shot stays.
-                let Some(twin) = self.board.duplicate_preview_of(id, preview) else { continue };
+                let Some(twin) = self.board.duplicate_preview_of(id, preview) else {
+                    continue;
+                };
                 if taken(preview) > taken(&twin) {
                     let reason = "Anteprima automatica identica a quella di un'altra card: e' l'app nello stesso stato, non una prova di questa consegna."; // allow-italian: reason shown on the card
                     if self.retire_preview(id, reason).is_ok() {
@@ -299,8 +418,16 @@ impl Records<'_> {
 
     /// A new delivery: any verdict on the previous one falls, and so do its
     /// numbers when these could not be measured.
-    pub fn record_delivery(&self, id: &str, branch: Option<&str>, commit: Option<&str>, stat: Option<DiffStat>) -> Result<(), RecordError> {
-        let Some(row) = self.row(id)? else { return Ok(()) };
+    pub fn record_delivery(
+        &self,
+        id: &str,
+        branch: Option<&str>,
+        commit: Option<&str>,
+        stat: Option<DiffStat>,
+    ) -> Result<(), RecordError> {
+        let Some(row) = self.row(id)? else {
+            return Ok(());
+        };
         let branch = branch.filter(|b| !b.is_empty());
         self.set(
             id,
@@ -325,7 +452,11 @@ impl Records<'_> {
     pub fn set_delivery_stat(&self, id: &str, stat: DiffStat) -> Result<bool, RecordError> {
         let touched = self.write(BoardWrite::Card {
             id,
-            set: vec![("delivery_files_changed", json!(stat.files)), ("delivery_insertions", json!(stat.insertions)), ("delivery_deletions", json!(stat.deletions))],
+            set: vec![
+                ("delivery_files_changed", json!(stat.files)),
+                ("delivery_insertions", json!(stat.insertions)),
+                ("delivery_deletions", json!(stat.deletions)),
+            ],
             only_if: vec![("delivery_files_changed", Value::Null)],
         })?;
         if touched == 0 {
@@ -338,17 +469,36 @@ impl Records<'_> {
 
     /// Only the address of the work, before its folder goes away.
     pub fn set_delivery_branch(&self, id: &str, branch: &str) -> Result<(), RecordError> {
-        let Some(row) = self.row(id)? else { return Ok(()) };
-        self.set(id, vec![("past_delivery_branches", remember_replaced(&row, Some(branch))), ("delivery_branch", json!(branch))])?;
+        let Some(row) = self.row(id)? else {
+            return Ok(());
+        };
+        self.set(
+            id,
+            vec![
+                (
+                    "past_delivery_branches",
+                    remember_replaced(&row, Some(branch)),
+                ),
+                ("delivery_branch", json!(branch)),
+            ],
+        )?;
         Ok(())
     }
 
     pub fn remember_attempt_branch(&self, id: &str, branch: &str) -> Result<(), RecordError> {
         let name = js_trim(branch);
-        let Some(row) = self.row(id)?.filter(|_| !name.is_empty()) else { return Ok(()) };
+        let Some(row) = self.row(id)?.filter(|_| !name.is_empty()) else {
+            return Ok(());
+        };
         let past = str_of(&row, "past_delivery_branches").unwrap_or("");
         if str_of(&row, "delivery_branch") != Some(name) && !lists(past, name) {
-            self.set(id, vec![("past_delivery_branches", json!(format!("{past} {name}").trim_matches(' ')))])?;
+            self.set(
+                id,
+                vec![(
+                    "past_delivery_branches",
+                    json!(format!("{past} {name}").trim_matches(' ')),
+                )],
+            )?;
         }
         Ok(())
     }

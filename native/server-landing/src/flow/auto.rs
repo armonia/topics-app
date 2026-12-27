@@ -10,7 +10,9 @@ use super::{checks_delivery::LegRequest, filled, owned, text, Flow, LandRunOpts}
 use crate::auto_merge::{AutoLandBoard, AutoLandCard, AutoLander};
 use crate::conflict::git::BranchHead;
 use crate::github::land_stall::LandStall;
-use crate::github::node_delivery_meter::{CheckoutAt, CiFirst, MeterPorts, MeteredCard, NodeDeliveryCheckout, NodeDeliveryMeter};
+use crate::github::node_delivery_meter::{
+    CheckoutAt, CiFirst, MeterPorts, MeteredCard, NodeDeliveryCheckout, NodeDeliveryMeter,
+};
 use topics_server_core::step_owners;
 
 use crate::ports::flow::{thread_comment, CardBundle, ChecksLeg};
@@ -21,7 +23,9 @@ struct Wired(Weak<Flow>);
 
 impl Wired {
     fn flow(&self) -> Answer<Arc<Flow>> {
-        self.0.upgrade().ok_or_else(|| Thrown("the router is gone".into()))
+        self.0
+            .upgrade()
+            .ok_or_else(|| Thrown("the router is gone".into()))
     }
 }
 
@@ -29,26 +33,43 @@ impl Flow {
     pub(super) fn archived(&self, task_id: &str) -> bool {
         let mut archived = false;
         self.ports.store.with(&mut |db| {
-            archived = db.query_row("SELECT archived FROM tasks WHERE id = ?", [task_id], |r| r.get::<_, Option<i64>>(0)).ok().flatten().unwrap_or(0) != 0;
+            archived = db
+                .query_row("SELECT archived FROM tasks WHERE id = ?", [task_id], |r| {
+                    r.get::<_, Option<i64>>(0)
+                })
+                .ok()
+                .flatten()
+                .unwrap_or(0)
+                != 0;
         });
         archived
     }
 
     pub(super) fn auto_land_board(&self, project_id: &str) -> Result<AutoLandBoard, String> {
         let settings = self.ports.cards.board_settings(project_id)?;
-        Ok(AutoLandBoard { auto_merge: settings.dispatch_auto_merge, declared_checks: settings.review_checks.len(), scheduled_review: Some(self.reviewer_runs(project_id)), require_verdict: true })
+        Ok(AutoLandBoard {
+            auto_merge: settings.dispatch_auto_merge,
+            declared_checks: settings.review_checks.len(),
+            scheduled_review: Some(self.reviewer_runs(project_id)),
+            require_verdict: true,
+        })
     }
 
     /// The card as the verdict reads it, with the `archived` flag of the row.
     pub(super) fn verdict_card(&self, bundle: &CardBundle) -> Result<AutoLandCard, String> {
-        let mut card: AutoLandCard = serde_json::from_value(bundle.task.clone()).map_err(|e| e.to_string())?;
+        let mut card: AutoLandCard =
+            serde_json::from_value(bundle.task.clone()).map_err(|e| e.to_string())?;
         let id = text(&bundle.task, "id").unwrap_or("");
         card.archived = Some(self.archived(id));
         let board = self.auto_land_board(text(&bundle.task, "projectId").unwrap_or(""))?;
         // Unreadable owners refuse the land: nothing merges "because we did not know".
         let mut read = Ok(None);
-        self.ports.store.with(&mut |db| read = step_owners::land_owners(db, id, board.auto_merge));
-        if let Some(found) = read.map_err(|e| format!("who does the card's steps could not be read: {e}"))? {
+        self.ports
+            .store
+            .with(&mut |db| read = step_owners::land_owners(db, id, board.auto_merge));
+        if let Some(found) =
+            read.map_err(|e| format!("who does the card's steps could not be read: {e}"))?
+        {
             card.held = Some(found.held);
             card.person_review_ok = found.person_review_ok;
             card.conflict_asked = Some(found.conflict_asked);
@@ -62,7 +83,9 @@ impl Flow {
     fn refusing_recheck(self: &Arc<Self>, task_id: &str, recheck: BeforeMerge) -> BeforeMerge {
         let (flow, task) = (Arc::downgrade(self), task_id.to_owned());
         Arc::new(move |sha: Option<&str>| {
-            let Some(flow) = flow.upgrade() else { return Ok(Some("the router is gone".to_owned())) };
+            let Some(flow) = flow.upgrade() else {
+                return Ok(Some("the router is gone".to_owned()));
+            };
             if let Some(why) = flow.ports.host.land_refusal(&task) {
                 if let Some(lander) = flow.auto_lander() {
                     lander.forget(&task);
@@ -75,13 +98,20 @@ impl Flow {
 
     pub(super) fn wire_auto_lander(self: &Arc<Self>) {
         let deps = Arc::new(Wired(Arc::downgrade(self)));
-        let lander = AutoLander::new(deps, self.ports.thread_rules.clone(), Arc::new(LandStall::new(Some(3), None)), self.options.auto_land);
+        let lander = AutoLander::new(
+            deps,
+            self.ports.thread_rules.clone(),
+            Arc::new(LandStall::new(Some(3), None)),
+            self.options.auto_land,
+        );
         let _ = self.lander.set(lander);
     }
 
     pub(super) fn wire_node_meter(self: &Arc<Self>) {
         let ports = Arc::new(Wired(Arc::downgrade(self)));
-        let _ = self.meter.set(NodeDeliveryMeter::new(ports, self.options.meter));
+        let _ = self
+            .meter
+            .set(NodeDeliveryMeter::new(ports, self.options.meter));
     }
 
     /// A delivery entered review: the orphans are closed, then the CI phase takes it.
@@ -94,9 +124,14 @@ impl Flow {
 impl AutoLandDeps for Wired {
     fn read(&self, task_id: &str, project_id: &str) -> Answer<Option<CardReading>> {
         let flow = self.flow()?;
-        let Some(bundle) = flow.bundle(task_id, Some(project_id)) else { return Ok(None) };
+        let Some(bundle) = flow.bundle(task_id, Some(project_id)) else {
+            return Ok(None);
+        };
         let task = flow.verdict_card(&bundle).map_err(Thrown)?;
-        Ok(Some(CardReading { task, comments: bundle.comments.iter().map(thread_comment).collect() }))
+        Ok(Some(CardReading {
+            task,
+            comments: bundle.comments.iter().map(thread_comment).collect(),
+        }))
     }
     fn board(&self, project_id: &str) -> Answer<AutoLandBoard> {
         self.flow()?.auto_land_board(project_id).map_err(Thrown)
@@ -108,29 +143,65 @@ impl AutoLandDeps for Wired {
             return Ok(());
         }
         let recheck = flow.refusing_recheck(task_id, recheck);
-        let opts = LandRunOpts { no_realign: true, recheck: Some(recheck), ..LandRunOpts::default() };
+        let opts = LandRunOpts {
+            no_realign: true,
+            recheck: Some(recheck),
+            ..LandRunOpts::default()
+        };
         flow.enqueue_land(project_id, task_id, opts);
         Ok(())
     }
     fn note(&self, task_id: &str, note: &str) -> Answer<()> {
-        self.flow()?.note(task_id, Some("service"), note).map_err(Thrown)
+        self.flow()?
+            .note(task_id, Some("service"), note)
+            .map_err(Thrown)
     }
-    fn note_stale_checks(&self, task_id: &str, checks_commit: Option<&str>, delivery_commit: &str) -> Answer<()> {
-        self.flow()?.ports.review.note_stale_checks(task_id, checks_commit, delivery_commit);
+    fn note_stale_checks(
+        &self,
+        task_id: &str,
+        checks_commit: Option<&str>,
+        delivery_commit: &str,
+    ) -> Answer<()> {
+        self.flow()?
+            .ports
+            .review
+            .note_stale_checks(task_id, checks_commit, delivery_commit);
         Ok(())
     }
     fn files(&self, task_id: &str, commit: &str) -> Answer<Option<Vec<String>>> {
-        self.flow()?.ports.host.delivery_files(task_id, commit).unwrap_or(Ok(None)).map_err(Thrown)
+        self.flow()?
+            .ports
+            .host
+            .delivery_files(task_id, commit)
+            .unwrap_or(Ok(None))
+            .map_err(Thrown)
     }
-    fn referenced(&self, task_id: &str, commit: &str, files: &[String]) -> Answer<Option<Vec<String>>> {
-        self.flow()?.ports.host.delivery_referenced(task_id, commit, files).unwrap_or(Ok(None)).map_err(Thrown)
+    fn referenced(
+        &self,
+        task_id: &str,
+        commit: &str,
+        files: &[String],
+    ) -> Answer<Option<Vec<String>>> {
+        self.flow()?
+            .ports
+            .host
+            .delivery_referenced(task_id, commit, files)
+            .unwrap_or(Ok(None))
+            .map_err(Thrown)
     }
     fn live_turns(&self, inside_land: bool) -> Answer<Option<u64>> {
-        self.flow()?.ports.host.live_turns(inside_land).transpose().map_err(Thrown)
+        self.flow()?
+            .ports
+            .host
+            .live_turns(inside_land)
+            .transpose()
+            .map_err(Thrown)
     }
     fn card_turn_live(&self, task_id: &str) -> Answer<bool> {
         let flow = self.flow()?;
-        Ok(flow.task(task_id, None).is_some_and(|c| flow.card_turn_is_live(&c)))
+        Ok(flow
+            .task(task_id, None)
+            .is_some_and(|c| flow.card_turn_is_live(&c)))
     }
     fn head(&self, task_id: &str) -> Answer<BranchHead> {
         Ok(self.flow()?.head_of(task_id))
@@ -138,13 +209,17 @@ impl AutoLandDeps for Wired {
     fn head_moved(&self, task_id: &str) {
         let Ok(flow) = self.flow() else { return };
         let task = task_id.to_owned();
-        flow.clone().ports.host.spawn(Box::new(move || match flow.ports.host.capture_delivery(&task) {
-            Ok(()) => {
-                if let Some(card) = flow.task(&task, None) {
-                    flow.updated_frame(text(&card, "projectId").unwrap_or(""), &card);
+        flow.clone().ports.host.spawn(Box::new(move || {
+            match flow.ports.host.capture_delivery(&task) {
+                Ok(()) => {
+                    if let Some(card) = flow.task(&task, None) {
+                        flow.updated_frame(text(&card, "projectId").unwrap_or(""), &card);
+                    }
                 }
+                Err(error) => flow.log(&format!(
+                    "[auto-land] {task}: new head not captured: {error}"
+                )),
             }
-            Err(error) => flow.log(&format!("[auto-land] {task}: new head not captured: {error}")),
         }));
     }
     fn left_to_person(&self, task_id: &str, commit: &str) {
@@ -156,12 +231,20 @@ impl AutoLandDeps for Wired {
         Ok(self.flow()?.ports.host.sight_delegated(task_id, project_id))
     }
     fn person_paths(&self, project_id: &str) -> Answer<Vec<PersonPath>> {
-        Ok(self.flow()?.ports.cards.workflow_rules(project_id).map_err(Thrown)?.person_paths)
+        Ok(self
+            .flow()?
+            .ports
+            .cards
+            .workflow_rules(project_id)
+            .map_err(Thrown)?
+            .person_paths)
     }
     /// A board with a CI phase does not wait for every open turn of the server.
     fn waits_for_turns(&self, task_id: &str) -> Answer<bool> {
         let flow = self.flow()?;
-        let project = flow.task(task_id, None).and_then(|c| filled(&c, "projectId").map(str::to_owned));
+        let project = flow
+            .task(task_id, None)
+            .and_then(|c| filled(&c, "projectId").map(str::to_owned));
         Ok(project.is_none_or(|p| flow.ports.ci.board_mode(&p) == "off"))
     }
     fn log(&self, line: &str) {
@@ -177,7 +260,14 @@ impl MeterPorts for Wired {
         let task: Value = flow.task(task_id, None)?;
         let mut node_run_id = None;
         flow.ports.store.with(&mut |db| {
-            node_run_id = db.query_row("SELECT node_run_id FROM tasks WHERE id = ?", [task_id], |r| r.get::<_, Option<String>>(0)).ok().flatten();
+            node_run_id = db
+                .query_row(
+                    "SELECT node_run_id FROM tasks WHERE id = ?",
+                    [task_id],
+                    |r| r.get::<_, Option<String>>(0),
+                )
+                .ok()
+                .flatten();
         });
         Some(MeteredCard {
             status: owned(&task, "status").unwrap_or_default(),
@@ -188,10 +278,19 @@ impl MeterPorts for Wired {
         })
     }
     fn has_declared_checks(&self, project_id: &str) -> bool {
-        self.0.upgrade().is_some_and(|f| f.ports.cards.board_settings(project_id).is_ok_and(|s| !s.review_checks.is_empty()))
+        self.0.upgrade().is_some_and(|f| {
+            f.ports
+                .cards
+                .board_settings(project_id)
+                .is_ok_and(|s| !s.review_checks.is_empty())
+        })
     }
     fn entry_ci(&self, task_id: &str) -> Result<Option<String>, String> {
-        self.flow().map_err(|e| e.0)?.ports.host.node_entry_ci(task_id)
+        self.flow()
+            .map_err(|e| e.0)?
+            .ports
+            .host
+            .node_entry_ci(task_id)
     }
     fn ci_first(&self) -> Option<Arc<dyn CiFirst>> {
         self.0.upgrade()?.ports.host.node_ci()
@@ -200,17 +299,36 @@ impl MeterPorts for Wired {
         self.0.upgrade().is_none_or(|f| f.ports.checks.stopping())
     }
     fn can_checkout(&self) -> bool {
-        self.0.upgrade().is_some_and(|f| f.ports.host.can_node_checkout())
+        self.0
+            .upgrade()
+            .is_some_and(|f| f.ports.host.can_node_checkout())
     }
     fn checkout(&self, task_id: &str) -> Result<Option<Arc<dyn NodeDeliveryCheckout>>, String> {
-        self.flow().map_err(|e| e.0)?.ports.host.node_checkout(task_id)
+        self.flow()
+            .map_err(|e| e.0)?
+            .ports
+            .host
+            .node_checkout(task_id)
     }
-    fn run_gate(&self, task_id: &str, project_id: &str, leg: Duration, at: CheckoutAt) -> Result<bool, String> {
+    fn run_gate(
+        &self,
+        task_id: &str,
+        project_id: &str,
+        leg: Duration,
+        at: CheckoutAt,
+    ) -> Result<bool, String> {
         let flow = self.flow().map_err(|e| e.0)?;
-        let mut request = LegRequest::new(task_id, project_id, u64::try_from(leg.as_millis()).unwrap_or(u64::MAX));
+        let mut request = LegRequest::new(
+            task_id,
+            project_id,
+            u64::try_from(leg.as_millis()).unwrap_or(u64::MAX),
+        );
         request.checkout = Some(Arc::new(move |target: Option<&str>| {
             let at = at(target);
-            Some(crate::ports::flow::CheckoutRef { cwd: at.cwd, commit: at.commit })
+            Some(crate::ports::flow::CheckoutRef {
+                cwd: at.cwd,
+                commit: at.commit,
+            })
         }));
         Ok(flow.run_checks_gate(&request) == Some(ChecksLeg::Pending))
     }
@@ -246,7 +364,11 @@ impl MeterPorts for Wired {
         }
     }
     fn red_comment(&self, task_id: &str) -> Result<Option<String>, String> {
-        self.flow().map_err(|e| e.0)?.ports.ci.red_comment_of(task_id)
+        self.flow()
+            .map_err(|e| e.0)?
+            .ports
+            .ci
+            .red_comment_of(task_id)
     }
     fn log(&self, line: &str) {
         if let Some(flow) = self.0.upgrade() {

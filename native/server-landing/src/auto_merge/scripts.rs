@@ -13,24 +13,47 @@ const BUILD_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 /// them alone is settled by recording them again.
 const GENERATED_BASELINES: [(&str, &str); 3] = [
     ("scripts/bloat-baseline.json", "scripts/check-bloat.ts"),
-    ("scripts/identifier-language-baseline.json", "scripts/check-identifier-language.ts"),
-    ("scripts/comment-language-baseline.json", "scripts/check-comment-language.ts"),
+    (
+        "scripts/identifier-language-baseline.json",
+        "scripts/check-identifier-language.ts",
+    ),
+    (
+        "scripts/comment-language-baseline.json",
+        "scripts/check-comment-language.ts",
+    ),
 ];
 
 const MANIFEST_SCRIPT: &str = "scripts/gen-migrations-manifest.ts";
 
 pub fn generated_baseline_script(file: &str) -> Option<&'static str> {
-    GENERATED_BASELINES.iter().find(|(name, _)| *name == file).map(|(_, script)| *script)
+    GENERATED_BASELINES
+        .iter()
+        .find(|(name, _)| *name == file)
+        .map(|(_, script)| *script)
 }
 
 /// A script of `cwd`; a missing package manager is a failure that names it.
-pub fn run_repo_script(runner: &dyn Runner, tools: &dyn ProjectTools, cwd: &str, args: &[&str]) -> Answer<Output> {
+pub fn run_repo_script(
+    runner: &dyn Runner,
+    tools: &dyn ProjectTools,
+    cwd: &str,
+    args: &[&str],
+) -> Answer<Output> {
     if let Some(missing) = tools.missing_package_manager(cwd)? {
-        return Ok(Output { code: 1, stdout: String::new(), stderr: missing });
+        return Ok(Output {
+            code: 1,
+            stdout: String::new(),
+            stderr: missing,
+        });
     }
     let argv = tools.run_script_argv(cwd, args)?;
     let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
-    Ok(runner.run(&Command { argv: &argv, cwd: Some(cwd), timeout: BUILD_TIMEOUT, ..Command::default() }))
+    Ok(runner.run(&Command {
+        argv: &argv,
+        cwd: Some(cwd),
+        timeout: BUILD_TIMEOUT,
+        ..Command::default()
+    }))
 }
 
 /// What the server runs when nothing is injected.
@@ -53,7 +76,11 @@ impl RepoScripts for ProjectScripts {
     fn regenerate_baseline(&self, cwd: &str, file: &str) -> Answer<Output> {
         match generated_baseline_script(file) {
             Some(script) => self.run(cwd, &[script, "--update-baseline"]),
-            None => Ok(Output { code: 1, stdout: String::new(), stderr: format!("{file}: not a generated baseline") }),
+            None => Ok(Output {
+                code: 1,
+                stdout: String::new(),
+                stderr: format!("{file}: not a generated baseline"),
+            }),
         }
     }
 
@@ -62,7 +89,9 @@ impl RepoScripts for ProjectScripts {
     }
 
     fn static_gates(&self, cwd: &str) -> Answer<Option<StaticGateVerdict>> {
-        run_static_gates(cwd, &|cwd, args| self.run(cwd, args), &|cwd| self.tools.install_dependencies(cwd))
+        run_static_gates(cwd, &|cwd, args| self.run(cwd, args), &|cwd| {
+            self.tools.install_dependencies(cwd)
+        })
     }
 
     fn verify_bundle(&self, public_dir: &str) -> Answer<Option<String>> {

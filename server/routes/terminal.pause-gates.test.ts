@@ -2,7 +2,7 @@
  * Doors B4 and B8 of the project pause, through the real terminal router:
  * `spawn_agent` is braked by the project of whoever LAUNCHES (the parent chat)
  * AND by the project of the `cwd` the child is pointed at; `send_to_agent`
- * by the launcher's. A paused project
+ * by both too, and `list_agents` says the pause. A paused project
  * starts no child turn: a spawn is refused (429), a send is HELD and goes out
  * on "Continua". @covers USAGE-32, USAGE-30
  */
@@ -16,7 +16,8 @@ import { insertSubagent } from "../lib/subagent-store";
 import { resetHeldChildSendsForTests } from "../lib/held-child-send";
 import { continueProject } from "../services/project-pause";
 import { openPauseWithLimit } from "../../tests/helpers/paused-project";
-import { fireProjectResumed, heldCount, resetHeldForTests } from "../services/turn-gate";
+import { fireProjectResumed, heldCount, PERSON, resetHeldForTests, turnGate } from "../services/turn-gate";
+import { createTurnCeiling, setSharedTurnCeiling, turnCeilingDefaults } from "../services/turn-ceiling";
 import { projectIdOfFolder } from "../usage/project-folders";
 import { setHubBudgetSnapshotForTests } from "../usage/hub-project-budget";
 import { createTerminalRouter, disconnectBridge } from "./terminal";
@@ -209,4 +210,82 @@ test("send_to_agent: past the weekly budget a message to a child is refused, not
   const res = await call(router, `/api/sessions/${encodeURIComponent(PARENT_KEY)}/agents/child-over/send`, { input: "keep going" });
   expect(res?.status).toBe(429);
   expect(heldCount(projectId)).toBe(0);
+});
+
+/** A native child of `PARENT_KEY` working in a paused project, under a parent chat that has no project. */
+function childInPausedProject(id: string): { projectId: string; sessionKey: string } {
+  const folder = join(tempRoot, `paused-child-${id}`);
+  mkdirSync(folder, { recursive: true });
+  const sessionKey = `topic:${id}`;
+  insertSubagent(getDatabase(), {
+    id, parentSessionKey: PARENT_KEY, name: "worker", model: null, agentType: null, effort: null,
+    promptSnippet: "work", cwd: folder, branch: null, claudeSessionId: null, createdAt: new Date().toISOString(),
+    runtime: "topics", sessionKey,
+  });
+  const projectId = projectIdOfFolder(getDatabase(), folder);
+  openPauseWithLimit(getDatabase(), projectId, 999);
+  return { projectId, sessionKey };
+}
+
+const list = async (router: ReturnType<typeof createTerminalRouter>) => {
+  const url = new URL(`http://topics.test/api/sessions/${encodeURIComponent(PARENT_KEY)}/agents`);
+  const res = await router(new Request(url, { headers: { "x-daemon-token": AGENT_TOKEN } }), url, url.pathname, "GET");
+  return (await res?.json() as { agents: Array<{ agentId: string; waiting?: string }> }).agents;
+};
+
+test("send_to_agent from a chat with no project: a child of a paused project gets nothing until Continua", async () => {
+  const { projectId } = childInPausedProject("child-target");
+  const warn = spyOn(console, "warn").mockImplementation(() => {});
+  const sent = () => warn.mock.calls.some((c) => String(c[0]).includes("[held-child-send] child-target:"));
+  try {
+    const router = createTerminalRouter(makeCtx());
+    const res = await call(router, `/api/sessions/${encodeURIComponent(PARENT_KEY)}/agents/child-target/send`, { input: "keep going" });
+    expect(res?.status).toBe(202);
+    expect(await res?.json()).toMatchObject({ ok: true, held: true, code: "project_paused", sent: 0 });
+    expect(heldCount(projectId)).toBe(1);
+    expect(sent()).toBe(false);
+    expect((await list(router))[0]?.waiting).toContain("its project is paused");
+
+    continueProject(getDatabase(), projectId, 999);
+    fireProjectResumed(projectId);
+    for (let i = 0; i < 50 && !sent(); i++) await new Promise((r) => setTimeout(r, 20));
+    // Past the gate the route reached the child (no chat to run it on here, so a refusal is logged).
+    expect(sent()).toBe(true);
+    expect(heldCount(projectId)).toBe(0);
+    expect((await list(router))[0]?.waiting).toBeUndefined();
+  } finally {
+    warn.mockRestore();
+  }
+});
+
+test("send_to_agent to another session's native child in a paused project is held too", async () => {
+  const { projectId } = childInPausedProject("child-foreign");
+  const router = createTerminalRouter(makeCtx());
+  const res = await call(router, `/api/sessions/${encodeURIComponent("topic:someone-else")}/agents/child-foreign/send`, { input: "keep going" });
+  expect(res?.status).toBe(202);
+  expect(heldCount(projectId)).toBe(1);
+});
+
+test("a child in line for the machine whose project is paused is listed as paused, not as a full computer", async () => {
+  const { projectId, sessionKey } = childInPausedProject("child-in-line");
+  const ceiling = createTurnCeiling({ activeSessions: () => ["topic:busy"], loadPerCore: () => null }, { ...turnCeilingDefaults(1, {}), maxActive: 1 });
+  setSharedTurnCeiling(ceiling);
+  try {
+    void ceiling.admit(sessionKey);
+    const router = createTerminalRouter(makeCtx());
+    const paused = (await list(router))[0]?.waiting;
+    expect(paused).toContain("its project is paused");
+    expect(paused).not.toContain("the computer is full");
+
+    continueProject(getDatabase(), projectId, 999);
+    expect((await list(router))[0]?.waiting).toContain("the computer is full");
+  } finally {
+    ceiling.stop();
+    setSharedTurnCeiling(null);
+  }
+});
+
+test("a person's message is never held: the gate passes it for the paused child's project", () => {
+  const { projectId } = childInPausedProject("child-person");
+  expect(turnGate(getDatabase(), PERSON, projectId)).toEqual({ allowed: true, reason: null });
 });

@@ -11,7 +11,8 @@ pub const CI_NO_VERDICT_LAND_NOTE: &str = "CI senza verdetto sulla consegna: il 
 pub const ALREADY_ON_MAIN_NOTE: &str = "Già su main: la card si chiude senza rimisurare la barra."; // allow-italian: board comment text
 pub const REALIGNED_MEASURED_NOTE: &str = "I check (comandi locali e righe CI) hanno misurato la consegna, non la fusione che sta atterrando: nessuno li ha rimisurati su quest'ultima."; // allow-italian: board comment text
 /// `shared/task-comment-service.ts`.
-pub const FRESH_SESSION_NOTE: &str = "Task in coda per una nuova sessione. Conversazione e feedback sono conservati."; // allow-italian: server-written service event
+pub const FRESH_SESSION_NOTE: &str =
+    "Task in coda per una nuova sessione. Conversazione e feedback sono conservati."; // allow-italian: server-written service event
 /// `red-bounce.ts`.
 pub const REVIEWER_ANSWER_NOTE: &str = "Risposta del revisore alla tua domanda"; // allow-italian: wording the agent reads
 /// `rework-notes.ts`.
@@ -27,3 +28,27 @@ pub const TOUCHED_TESTS_CMD: &str = "bun run test:touched:review";
 pub const NOT_MEASURED_EXIT: i64 = 97;
 /// `review-checks-brakes.ts`.
 pub const SWAP_INTERRUPTS_PER_DELIVERY: usize = 2;
+
+/// The line a card that stays closed carries after a failed land.
+pub(super) fn stayed_closed_line(card: &serde_json::Value) -> String {
+    // Who closed it is said only when it was a decision: a person, or the coordinator (`agent`).
+    let by = if card["doneActor"] == "human" || card["doneActor"] == "agent" {
+        " (l'ha chiusa una persona o la regia)"
+    } else {
+        ""
+    }; // allow-italian: note on the card
+    let filled = |key: &str| card[key].as_str().map(str::trim).filter(|v| !v.is_empty());
+    let commit = filled("deliveryCommit").map(|c| c.chars().take(9).collect::<String>());
+    let left = match (filled("deliveryBranch"), commit) {
+        (Some(branch), Some(commit)) => format!(
+            "Sul ramo `{branch}` resta fuori da main il lavoro consegnato (commit `{commit}`)"
+        ), // allow-italian: note on the card
+        (Some(branch), None) => {
+            format!("Sul ramo `{branch}` resta fuori da main il lavoro consegnato")
+        } // allow-italian: note on the card
+        (None, Some(commit)) => format!("Il commit consegnato `{commit}` resta fuori da main"), // allow-italian: note on the card
+        (None, None) => "La consegna resta fuori da main".to_string(), // allow-italian: note on the card
+    };
+    format!("La card resta chiusa{by}. {left}: landa a mano dal branch, o riapri tu stesso la card se va rifatta.")
+    // allow-italian: note on the card
+}

@@ -19,8 +19,19 @@ pub struct SquashLanded<'a> {
     pub own_commits: &'a [String],
 }
 
-pub fn squash_landed_on_main(git: Git<'_>, text: &dyn LandText, repo: &str, input: &SquashLanded<'_>, main_ref: &str) -> bool {
-    let own: Vec<&str> = input.own_commits.iter().map(|c| trim(c)).filter(|c| !c.is_empty()).collect();
+pub fn squash_landed_on_main(
+    git: Git<'_>,
+    text: &dyn LandText,
+    repo: &str,
+    input: &SquashLanded<'_>,
+    main_ref: &str,
+) -> bool {
+    let own: Vec<&str> = input
+        .own_commits
+        .iter()
+        .map(|c| trim(c))
+        .filter(|c| !c.is_empty())
+        .collect();
     if own.is_empty() {
         return false;
     }
@@ -28,7 +39,19 @@ pub fn squash_landed_on_main(git: Git<'_>, text: &dyn LandText, repo: &str, inpu
     let tag = text.card_tag(input.task_id);
     let branch = input.branch.map(trim).filter(|b| !b.is_empty());
     for needle in std::iter::once(tag.as_str()).chain(branch) {
-        let hit = git.run(repo, &["log", main_ref, "-n", "1", "-F", "--grep", needle, "--format=%H"]);
+        let hit = git.run(
+            repo,
+            &[
+                "log",
+                main_ref,
+                "-n",
+                "1",
+                "-F",
+                "--grep",
+                needle,
+                "--format=%H",
+            ],
+        );
         if hit.code == 0 && !trim(&hit.stdout).is_empty() {
             return true;
         }
@@ -36,7 +59,10 @@ pub fn squash_landed_on_main(git: Git<'_>, text: &dyn LandText, repo: &str, inpu
 
     let mut files: Vec<String> = Vec::new();
     for commit in &own {
-        let out = git.run(repo, &["show", "--format=", "--name-only", "--no-color", commit]);
+        let out = git.run(
+            repo,
+            &["show", "--format=", "--name-only", "--no-color", commit],
+        );
         if out.code == 0 {
             for file in lines(&out.stdout) {
                 if !files.iter().any(|f| f == file) {
@@ -48,17 +74,31 @@ pub fn squash_landed_on_main(git: Git<'_>, text: &dyn LandText, repo: &str, inpu
     if files.is_empty() {
         return false;
     }
-    let since = git.run(repo, &with_files(&["log", main_ref, "-n", PATCH_WINDOW, "--format=%H", "--"], &files));
+    let since = git.run(
+        repo,
+        &with_files(
+            &["log", main_ref, "-n", PATCH_WINDOW, "--format=%H", "--"],
+            &files,
+        ),
+    );
     if since.code != 0 {
         return false;
     }
     let fingerprint = |commit: &str| {
-        let out = git.run(repo, &["show", "--format=", "--no-color", "--no-ext-diff", commit]);
-        (out.code == 0).then(|| normalize_patch(&out.stdout)).flatten()
+        let out = git.run(
+            repo,
+            &["show", "--format=", "--no-color", "--no-ext-diff", commit],
+        );
+        (out.code == 0)
+            .then(|| normalize_patch(&out.stdout))
+            .flatten()
     };
     let on_main: HashSet<String> = lines(&since.stdout).filter_map(fingerprint).collect();
     // EVERY own commit must find its match: a card still owes the part it wrote itself.
-    !on_main.is_empty() && own.iter().all(|c| fingerprint(c).is_some_and(|f| on_main.contains(&f)))
+    !on_main.is_empty()
+        && own
+            .iter()
+            .all(|c| fingerprint(c).is_some_and(|f| on_main.contains(&f)))
 }
 
 #[cfg(test)]
@@ -68,7 +108,11 @@ mod tests {
     use crate::testing::LocalRunner;
 
     fn landed(repo: &Repo, own: &[String]) -> bool {
-        let input = SquashLanded { task_id: "abcdef12-3", branch: Some("topics/x"), own_commits: own };
+        let input = SquashLanded {
+            task_id: "abcdef12-3",
+            branch: Some("topics/x"),
+            own_commits: own,
+        };
         squash_landed_on_main(Git::query(&LocalRunner), &Text, repo.path(), &input, "main")
     }
 
@@ -78,7 +122,11 @@ mod tests {
         repo.git(&["switch", "-qc", "topics/x"]);
         repo.commit("a", "one", "first");
         repo.commit("b", "two", "second");
-        let own: Vec<String> = repo.git(&["rev-list", "main..HEAD"]).lines().map(Into::into).collect();
+        let own: Vec<String> = repo
+            .git(&["rev-list", "main..HEAD"])
+            .lines()
+            .map(Into::into)
+            .collect();
         repo.git(&["switch", "-q", "main"]);
         assert!(!landed(&repo, &own) && !landed(&repo, &[]));
         repo.commit("a", "one", "somebody else, same patch");

@@ -153,7 +153,8 @@ pub trait FlowCards: Send + Sync {
     fn add_comment(&self, note: &FlowNote<'_>) -> Result<(), String>;
     fn set_land_intent(&self, task_id: &str, who: Option<&str>) -> Result<(), String>;
     /// The `humanAsk` a stuck land leaves on the card; the card as it is now.
-    fn ask_person(&self, project_id: &str, task_id: &str, human_ask: &str) -> Result<Value, String>;
+    fn ask_person(&self, project_id: &str, task_id: &str, human_ask: &str)
+        -> Result<Value, String>;
     fn settle_landed(&self, task_id: &str, reason: &str) -> Result<Option<Value>, String>;
     /// `reviewDecision({ decision: "approve" })`.
     fn approve(&self, task_id: &str, project_id: &str, by: &str) -> Result<Value, String>;
@@ -184,7 +185,13 @@ pub struct Attempt {
 pub trait FlowAttempts: Send + Sync {
     /// `Err`: the table is missing on a degraded host.
     fn list(&self, task_id: &str) -> Result<Vec<Attempt>, String>;
-    fn finish(&self, id: &str, state: &str, commit: Option<&str>, error: &str) -> Result<(), String>;
+    fn finish(
+        &self,
+        id: &str,
+        state: &str,
+        commit: Option<&str>,
+        error: &str,
+    ) -> Result<(), String>;
 }
 
 /// The dispatcher (another card). Absent on a host without one.
@@ -197,11 +204,17 @@ pub trait FlowDispatcher: Send + Sync {
 
 /// The automatic merge, as the flows see it (`TaskAutoMerge` implements it).
 pub trait Merger: Send + Sync {
-    fn try_merge(&self, task_id: &str, title: &str, delivery: &DeliverySnapshot) -> Answer<AutoMergeResult>;
+    fn try_merge(
+        &self,
+        task_id: &str,
+        title: &str,
+        delivery: &DeliverySnapshot,
+    ) -> Answer<AutoMergeResult>;
     fn build_client(&self, repo: &str) -> Answer<BuildOutcome>;
     fn land_repo_path(&self, task_id: &str) -> Answer<Option<String>>;
     /// `None`: this merger cannot tell (no `landedPullRequestProof`).
-    fn landed_pull_request_proof(&self, task_id: &str, sha: &str) -> Option<Answer<Option<String>>>;
+    fn landed_pull_request_proof(&self, task_id: &str, sha: &str)
+        -> Option<Answer<Option<String>>>;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -243,7 +256,13 @@ pub trait FlowHost: Send + Sync {
         false
     }
     /// A throwaway checkout of a delivery planted from another machine.
-    fn node_checkout(&self, _task_id: &str) -> Result<Option<std::sync::Arc<dyn crate::github::node_delivery_meter::NodeDeliveryCheckout>>, String> {
+    fn node_checkout(
+        &self,
+        _task_id: &str,
+    ) -> Result<
+        Option<std::sync::Arc<dyn crate::github::node_delivery_meter::NodeDeliveryCheckout>>,
+        String,
+    > {
         Ok(None)
     }
     /// GitHub's CI of a node delivery, asked before a measuring place is taken.
@@ -277,22 +296,47 @@ pub trait FlowHost: Send + Sync {
         Ok(())
     }
     fn reap_after_land(&self, task_id: &str, outcome: &str) -> Result<(), String>;
-    fn sweep_remote_delivery(&self, project_id: &str, task_id: &str, comment: &str, cwd: &str, landed: Option<&str>) -> Result<(), String>;
+    fn sweep_remote_delivery(
+        &self,
+        project_id: &str,
+        task_id: &str,
+        comment: &str,
+        cwd: &str,
+        landed: Option<&str>,
+    ) -> Result<(), String>;
     /// `verdict` is a landing state or `ask`.
     fn stamp_landing(&self, _task_id: &str, _verdict: &str) -> Result<(), String> {
         Ok(())
     }
-    fn confirm_landed_on_main(&self, _repo: &str, _commit: &str) -> Option<Result<Option<bool>, String>> {
+    fn confirm_landed_on_main(
+        &self,
+        _repo: &str,
+        _commit: &str,
+    ) -> Option<Result<Option<bool>, String>> {
         None
     }
-    fn already_landed_proof(&self, _repo: &str, _task_id: &str, _commit: &str) -> Option<Result<Option<String>, String>> {
+    fn already_landed_proof(
+        &self,
+        _repo: &str,
+        _task_id: &str,
+        _commit: &str,
+    ) -> Option<Result<Option<String>, String>> {
         None
     }
     /// `None`: not wired.
-    fn delivery_files(&self, _task_id: &str, _commit: &str) -> Option<Result<Option<Vec<String>>, String>> {
+    fn delivery_files(
+        &self,
+        _task_id: &str,
+        _commit: &str,
+    ) -> Option<Result<Option<Vec<String>>, String>> {
         None
     }
-    fn delivery_referenced(&self, _task_id: &str, _commit: &str, _files: &[String]) -> Option<Result<Option<Vec<String>>, String>> {
+    fn delivery_referenced(
+        &self,
+        _task_id: &str,
+        _commit: &str,
+        _files: &[String],
+    ) -> Option<Result<Option<Vec<String>>, String>> {
         None
     }
     /// Turns open right now; `None`: nobody counts them here.
@@ -331,13 +375,22 @@ pub trait FlowHost: Send + Sync {
         Ok(None)
     }
     /// `sightOkHoldOf` (`visual-ok-gate.ts`, the review card).
-    fn sight_ok_hold(&self, card: Option<&CardBundle>, task_id: &str, project_id: &str) -> Result<Option<String>, String>;
+    fn sight_ok_hold(
+        &self,
+        card: Option<&CardBundle>,
+        task_id: &str,
+        project_id: &str,
+    ) -> Result<Option<String>, String>;
     fn sight_delegated(&self, task_id: &str, project_id: &str) -> bool;
     fn realign_for_checks(&self, _task_id: &str) -> Option<Result<RealignOutcome, String>> {
         None
     }
     /// `ownCommitsSince`: non-merge commits since `since`, with their files.
-    fn commits_since(&self, cwd: &str, since: &str) -> Option<Vec<crate::github::same_red_redelivery::CommitFiles>>;
+    fn commits_since(
+        &self,
+        cwd: &str,
+        since: &str,
+    ) -> Option<Vec<crate::github::same_red_redelivery::CommitFiles>>;
 }
 
 /// What became of a decided land that goes back to the CI phase.
@@ -353,7 +406,12 @@ pub enum CiReturn {
 /// `tasks-ci-phase.ts` (the review card).
 pub trait FlowCiPhase: Send + Sync {
     /// The ticket of a board that lands first and measures after.
-    fn land_then_measure(&self, project_id: &str, task_id: &str, opts: &LandRunOpts) -> Option<LandingTicket>;
+    fn land_then_measure(
+        &self,
+        project_id: &str,
+        task_id: &str,
+        opts: &LandRunOpts,
+    ) -> Option<LandingTicket>;
     /// `true`: the CI phase took the land, the caller does not.
     fn enter(&self, project_id: &str, task_id: &str, forced: bool, automatic: bool) -> bool;
     fn pending(&self, project_id: &str) -> Vec<String>;
@@ -363,7 +421,13 @@ pub trait FlowCiPhase: Send + Sync {
     fn after_delivery(&self, project_id: &str, task_id: &str) -> Result<(), String>;
     /// `landedOnMain`: a land witnessed it.
     fn landed_on_main(&self, card: &Card) -> bool;
-    fn bounce_with_reason(&self, project_id: &str, task_id: &str, reason: &str, as_what: &str) -> bool;
+    fn bounce_with_reason(
+        &self,
+        project_id: &str,
+        task_id: &str,
+        reason: &str,
+        as_what: &str,
+    ) -> bool;
     fn return_to_ci_phase(&self, project_id: &str, task_id: &str);
     /// The same, for a caller that lands by itself on a board with no CI phase.
     fn return_or_land(&self, project_id: &str, task_id: &str) -> Result<CiReturn, String>;
@@ -457,12 +521,29 @@ pub trait ScheduledDoors {
 
 /// `scheduled-review*.ts` (the usage card).
 pub trait FlowScheduled: Send + Sync {
-    fn due(&self, card: &ScheduledCard, now_ms: i64, minutes: i64, immediate: bool, no_delivery: bool) -> bool;
+    fn due(
+        &self,
+        card: &ScheduledCard,
+        now_ms: i64,
+        minutes: i64,
+        immediate: bool,
+        no_delivery: bool,
+    ) -> bool;
     /// The outcome word of `ScheduledReviewOutcome`.
     fn review(&self, card: &ScheduledCard, doors: &dyn ScheduledDoors) -> Result<String, String>;
     fn in_ci_phase(&self, card: &Value) -> bool;
-    fn inspect(&self, repo: &str, task_id: &str, commit: &str, files: &[String]) -> Result<Value, String>;
-    fn false_main_claims(&self, repo: &str, thread: &[Value]) -> Result<Option<Vec<String>>, String>;
+    fn inspect(
+        &self,
+        repo: &str,
+        task_id: &str,
+        commit: &str,
+        files: &[String],
+    ) -> Result<Value, String>;
+    fn false_main_claims(
+        &self,
+        repo: &str,
+        thread: &[Value],
+    ) -> Result<Option<Vec<String>>, String>;
     fn on_main(&self, repo: &str, commit: &str) -> Result<Option<bool>, String>;
     fn delivery_diff(&self, repo: &str, commit: &str) -> Option<String>;
     fn split_diff(&self, diff: &str) -> Option<Vec<String>>;
@@ -544,7 +625,12 @@ pub trait FlowChecks: Send + Sync {
     fn own_checks(&self, cwd: &str) -> Vec<ReviewCheck>;
     fn has_touched_tests(&self, cwd: &str) -> bool;
     fn is_mac_only_diff(&self, cwd: &str) -> bool;
-    fn run(&self, batch: &LocalRun<'_>, lane: &dyn Lane, progress: &mut dyn FnMut(usize)) -> Result<Vec<CheckRun>, Interrupt>;
+    fn run(
+        &self,
+        batch: &LocalRun<'_>,
+        lane: &dyn Lane,
+        progress: &mut dyn FnMut(usize),
+    ) -> Result<Vec<CheckRun>, Interrupt>;
     fn swap_interrupted(&self, task_id: &str, commit: Option<&str>) -> bool;
     fn interruption_count(&self, task_id: &str, commit: Option<&str>) -> usize;
     fn forget_delivery(&self, task_id: &str);
@@ -553,16 +639,33 @@ pub trait FlowChecks: Send + Sync {
     fn delegated_to_queue(&self, runs: &[CheckRun], expected: usize, mode: QueueMode) -> bool;
     fn format_comment(&self, runs: &[CheckRun], commit: Option<&str>) -> String;
     fn format_thread_summary(&self, runs: &[CheckRun], commit: Option<&str>) -> String;
-    fn format_wait(&self, progress: Option<&Progress>, total: usize, checks: &[ReviewCheck], elapsed_ms: i64) -> String;
+    fn format_wait(
+        &self,
+        progress: Option<&Progress>,
+        total: usize,
+        checks: &[ReviewCheck],
+        elapsed_ms: i64,
+    ) -> String;
     fn supersede_earlier_rounds(&self, cwd: &str, task_id: &str);
     fn ci_not_measured(&self, check: &ReviewCheck, reason: &str, transient: bool) -> CheckRun;
     fn ci_remeasurable(&self, rows: &[CheckRun]) -> bool;
     fn ci_row_of_this_head(&self, row: CheckRun, check: &ReviewCheck, commit: &str) -> CheckRun;
     /// `None`: no CI evidence reader on this server. `on_wait` gets the links.
-    fn ci_evidence(&self, ask: &CiAsk<'_>, lane: &dyn Lane, on_wait: &mut dyn FnMut(CiLinks)) -> Option<Result<Vec<CheckRun>, CiFailure>>;
+    fn ci_evidence(
+        &self,
+        ask: &CiAsk<'_>,
+        lane: &dyn Lane,
+        on_wait: &mut dyn FnMut(CiLinks),
+    ) -> Option<Result<Vec<CheckRun>, CiFailure>>;
     fn attach_card_evidence(&self, task_id: &str, sha: &str, cwd: &str);
     /// `gateFreeDelivery`: `None` when no verifier is wired.
-    fn gate_free_delivery(&self, task_id: &str, project_id: &str, cwd: &str, runs: &mut Vec<CheckRun>) -> Option<bool>;
+    fn gate_free_delivery(
+        &self,
+        task_id: &str,
+        project_id: &str,
+        cwd: &str,
+        runs: &mut Vec<CheckRun>,
+    ) -> Option<bool>;
 }
 
 pub struct CiAsk<'a> {
@@ -582,7 +685,13 @@ pub enum CiFailure {
 pub trait FlowRouter: Send + Sync {
     /// The PATCH through the front door; the answer's status, `None` for no answer.
     /// `task_id` is the card the PATCH delivers: a refusal is its to hear.
-    fn patch(&self, task_id: &str, pathname: &str, body: &Value, headers: &[(&str, String)]) -> Result<Option<u16>, String>;
+    fn patch(
+        &self,
+        task_id: &str,
+        pathname: &str,
+        body: &Value,
+        headers: &[(&str, String)],
+    ) -> Result<Option<u16>, String>;
     /// `mintSessionToken(topicsHome(), session)`.
     fn session_token(&self, session: &str) -> String;
 }
@@ -591,4 +700,3 @@ pub trait FlowRouter: Send + Sync {
 pub fn thread_comment(value: &Value) -> ThreadComment {
     serde_json::from_value(value.clone()).unwrap_or_default()
 }
-

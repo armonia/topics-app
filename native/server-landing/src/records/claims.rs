@@ -52,7 +52,11 @@ pub struct LateNote {
 /// Where a cited commit is looked for: the card's own checkout, then the folders
 /// of its `dir:` lines (ahead of the others, the probe caps how many it asks),
 /// then the known repositories.
-fn searched_roots(description: &str, own_root: Option<String>, roots: &dyn ReportRoots) -> Vec<String> {
+fn searched_roots(
+    description: &str,
+    own_root: Option<String>,
+    roots: &dyn ReportRoots,
+) -> Vec<String> {
     let mut known = roots.repo_roots();
     if known.is_empty() {
         known = roots.project_dirs();
@@ -72,9 +76,19 @@ impl Records<'_> {
     /// When the current turn began: the latest `…→in_progress` of the thread. Read
     /// with the parser, since a transition may carry its reason after the status.
     fn last_turn_start(&self, task: &str) -> Result<Option<String>, RecordError> {
-        let events = rows(self.db, "SELECT content, created_at FROM task_comments WHERE task_id = ? AND kind = 'status'", [task])?;
-        let entered = events.iter().filter(|e| self.rules.status_event_enters(str_of(e, "content").unwrap_or(""), "in_progress"));
-        Ok(entered.filter_map(|e| str_of(e, "created_at")).max().map(str::to_string))
+        let events = rows(
+            self.db,
+            "SELECT content, created_at FROM task_comments WHERE task_id = ? AND kind = 'status'",
+            [task],
+        )?;
+        let entered = events.iter().filter(|e| {
+            self.rules
+                .status_event_enters(str_of(e, "content").unwrap_or(""), "in_progress")
+        });
+        Ok(entered
+            .filter_map(|e| str_of(e, "created_at"))
+            .max()
+            .map(str::to_string))
     }
 
     /// Did the agent say anything in this turn.
@@ -86,7 +100,10 @@ impl Records<'_> {
                 AND (? IS NULL OR created_at >= ?)",
             self.rules.agent_author_sql()
         );
-        Ok(self.db.query_row(&sql, params![task, since, since], |r| r.get::<_, i64>(0))? > 0)
+        Ok(self
+            .db
+            .query_row(&sql, params![task, since, since], |r| r.get::<_, i64>(0))?
+            > 0)
     }
 
     /// Marks a card that left done or review, for the doors that do not go
@@ -96,12 +113,17 @@ impl Records<'_> {
             return;
         }
         // The mark of a person is not erased by the machine passing over it.
-        let kept = |r: &super::Row| actor != "human" && str_of(r, "reopened_actor") == Some("human");
+        let kept =
+            |r: &super::Row| actor != "human" && str_of(r, "reopened_actor") == Some("human");
         if !matches!(self.row(task), Ok(Some(row)) if !kept(&row)) {
             return;
         }
         let by = if by.is_empty() { "system" } else { by };
-        let mut set = vec![("reopened_at", json!((self.now)())), ("reopened_by", json!(by)), ("reopened_actor", json!(actor))];
+        let mut set = vec![
+            ("reopened_at", json!((self.now)())),
+            ("reopened_by", json!(by)),
+            ("reopened_actor", json!(actor)),
+        ];
         if from == "done" {
             set.push(("done_actor", Value::Null));
         }
@@ -110,21 +132,50 @@ impl Records<'_> {
 
     /// Closes the pending approval with the card, whatever door it leaves by.
     /// `approved` reached done, `rejected` had a person's no, `expired` lost its object.
-    pub fn settle_review_approval(&self, task: &str, outcome: &str, by: &str, at: &str, comment: Option<&str>) {
-        let _ = self.write(BoardWrite::SettleApprovals { task_id: task, outcome, by, comment, at });
+    pub fn settle_review_approval(
+        &self,
+        task: &str,
+        outcome: &str,
+        by: &str,
+        at: &str,
+        comment: Option<&str>,
+    ) {
+        let _ = self.write(BoardWrite::SettleApprovals {
+            task_id: task,
+            outcome,
+            by,
+            comment,
+            at,
+        });
     }
 
     /// Notes, for the reviewer, the claims of a delivery that do not hold. It never
     /// blocks: a gate that is wrong once gets switched off. Returns the part that
     /// has to ask git, or nothing when the note is already settled.
-    pub fn annotate_delivery_claims(&self, task: &str, project: Option<&str>, generations: &DeliveryGenerations, roots: &dyn ReportRoots) -> Option<LateNote> {
+    pub fn annotate_delivery_claims(
+        &self,
+        task: &str,
+        project: Option<&str>,
+        generations: &DeliveryGenerations,
+        roots: &dyn ReportRoots,
+    ) -> Option<LateNote> {
         // Any error ends here: a missing note is not a failed delivery.
-        self.annotate(task, project.filter(|p| !p.is_empty()), generations, roots).unwrap_or_default()
+        self.annotate(task, project.filter(|p| !p.is_empty()), generations, roots)
+            .unwrap_or_default()
     }
 
-    fn annotate(&self, task: &str, project: Option<&str>, generations: &DeliveryGenerations, roots: &dyn ReportRoots) -> Result<Option<LateNote>, RecordError> {
+    fn annotate(
+        &self,
+        task: &str,
+        project: Option<&str>,
+        generations: &DeliveryGenerations,
+        roots: &dyn ReportRoots,
+    ) -> Result<Option<LateNote>, RecordError> {
         // The note of the previous delivery goes with it, even when this one is clean.
-        self.write(BoardWrite::DropNotes { task_id: task, prefix: DELIVERY_CLAIM_SLOT })?;
+        self.write(BoardWrite::DropNotes {
+            task_id: task,
+            prefix: DELIVERY_CLAIM_SLOT,
+        })?;
         let generation = generations.next(task);
         let since = self.last_turn_start(task)?;
         let sql = format!(
@@ -139,22 +190,44 @@ impl Records<'_> {
         if said.is_empty() {
             return Ok(None);
         }
-        let reports: Vec<String> = said.iter().map(|r| str_of(r, "content").unwrap_or("").to_string()).collect();
+        let reports: Vec<String> = said
+            .iter()
+            .map(|r| str_of(r, "content").unwrap_or("").to_string())
+            .collect();
 
         let row = self.row(task)?;
-        let own_root = roots.root_for(task, project, row.as_ref().and_then(|r| str_of(r, "assigned_topic_id"))).filter(|r| !r.is_empty());
-        let description = row.as_ref().and_then(|r| str_of(r, "description")).unwrap_or("");
+        let own_root = roots
+            .root_for(
+                task,
+                project,
+                row.as_ref().and_then(|r| str_of(r, "assigned_topic_id")),
+            )
+            .filter(|r| !r.is_empty());
+        let description = row
+            .as_ref()
+            .and_then(|r| str_of(r, "description"))
+            .unwrap_or("");
         let known_roots = searched_roots(description, own_root.clone(), roots);
 
         // Ids of cards and topics are not commits. A table that is missing leaves the other.
         let mut known_ids = HashSet::new();
         for sql in ["SELECT id FROM tasks", "SELECT id FROM topics"] {
-            known_ids.extend(rows(self.db, sql, []).unwrap_or_default().iter().filter_map(|r| str_of(r, "id")).map(bare));
+            known_ids.extend(
+                rows(self.db, sql, [])
+                    .unwrap_or_default()
+                    .iter()
+                    .filter_map(|r| str_of(r, "id"))
+                    .map(bare),
+            );
         }
-        let links = rows(self.db, "SELECT id, blocked_by_task_id AS b FROM tasks", []).unwrap_or_default();
+        let links =
+            rows(self.db, "SELECT id, blocked_by_task_id AS b FROM tasks", []).unwrap_or_default();
         let board = BoardLinks {
             self_id: bare(task),
-            blocked_by: links.iter().filter_map(|r| Some((bare(str_of(r, "id")?), full(r, "b").map(bare)))).collect(),
+            blocked_by: links
+                .iter()
+                .filter_map(|r| Some((bare(str_of(r, "id")?), full(r, "b").map(bare))))
+                .collect(),
         };
         let asks_git = reports.iter().any(|report| {
             let q = git_questions(report, Some(&known_ids));
@@ -165,7 +238,11 @@ impl Records<'_> {
             project: project.map(str::to_string),
             generation,
             root: own_root.unwrap_or_else(|| roots.server_root()),
-            context: SearchContext { known_roots, home: None, known_ids },
+            context: SearchContext {
+                known_roots,
+                home: None,
+                known_ids,
+            },
             reports,
             board,
         };
@@ -177,18 +254,36 @@ impl Records<'_> {
     }
 
     /// Asks git and writes the note, unless the card was delivered again meanwhile.
-    pub fn finish_late_note(&self, late: &LateNote, generations: &DeliveryGenerations, runner: &dyn Runner) {
-        let answers = probe_for_root(Path::new(&late.root)).prepare(runner, &late.reports, &late.context);
-        if generations.is_latest(&late.task, late.generation) && self.write_claim_note(late, &answers).unwrap_or(false) {
-            self.board.late_note_written(&late.task, late.project.as_deref());
+    pub fn finish_late_note(
+        &self,
+        late: &LateNote,
+        generations: &DeliveryGenerations,
+        runner: &dyn Runner,
+    ) {
+        let answers =
+            probe_for_root(Path::new(&late.root)).prepare(runner, &late.reports, &late.context);
+        if generations.is_latest(&late.task, late.generation)
+            && self.write_claim_note(late, &answers).unwrap_or(false)
+        {
+            self.board
+                .late_note_written(&late.task, late.project.as_deref());
         }
     }
 
     /// True when there was something to note.
-    fn write_claim_note(&self, note: &LateNote, probe: &dyn RepoProbe) -> Result<bool, RecordError> {
+    fn write_claim_note(
+        &self,
+        note: &LateNote,
+        probe: &dyn RepoProbe,
+    ) -> Result<bool, RecordError> {
         let mut lines: Vec<String> = Vec::new();
         for report in &note.reports {
-            for finding in check_report(report, probe, Some(&note.context.known_ids), Some(&note.board)) {
+            for finding in check_report(
+                report,
+                probe,
+                Some(&note.context.known_ids),
+                Some(&note.board),
+            ) {
                 let line = format!("- {}", finding.detail);
                 // A report in prose with nothing to look up is legitimate.
                 if finding.code != "nothing-to-check" && !lines.contains(&line) {
@@ -200,7 +295,11 @@ impl Records<'_> {
             return Ok(false);
         }
         lines.truncate(8);
-        let found = format!("{DELIVERY_CLAIM_SLOT} {} rivendicazione/i del rapporto non si verificano:\n{}", lines.len(), lines.join("\n")); // allow-italian: note the reviewer reads
+        let found = format!(
+            "{DELIVERY_CLAIM_SLOT} {} rivendicazione/i del rapporto non si verificano:\n{}",
+            lines.len(),
+            lines.join("\n")
+        ); // allow-italian: note the reviewer reads
         let why = "Non blocca l'approvazione: e' un controllo meccanico e puo' sbagliare. Ma ognuna di queste si controlla in due secondi, ed e' esattamente cio' che nessuno faceva sulle 14 carte chiuse senza lavoro."; // allow-italian: note the reviewer reads
         let comment = NewComment {
             task_id: &note.task,
@@ -211,7 +310,9 @@ impl Records<'_> {
             content: format!("{found}\n\n{why}"),
             ..Default::default()
         };
-        self.board.add_comment(&comment).map_err(RecordError::Failed)?;
+        self.board
+            .add_comment(&comment)
+            .map_err(RecordError::Failed)?;
         Ok(true)
     }
 }
@@ -242,7 +343,10 @@ mod tests {
         std::fs::create_dir_all(repo.join(".git")).expect("repository");
         let repo = repo.to_string_lossy().into_owned();
         let roots = searched_roots(&format!("dir: {repo}"), Some("/own".into()), &Roots);
-        assert_eq!(roots, vec!["/own".to_string(), repo.clone(), "/known".into()]);
+        assert_eq!(
+            roots,
+            vec!["/own".to_string(), repo.clone(), "/known".into()]
+        );
         let _ = std::fs::remove_dir_all(&repo);
     }
 }

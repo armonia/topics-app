@@ -12,6 +12,8 @@ use axum::Router;
 use topics_server_core::{Bun, Caller, Ctx, Db, Events, SOLE_WRITER};
 use topics_server_db::{Database, MigrationSource, OpenOptions, SystemEnv};
 use topics_server_metering::machine::node_token::write_node_token;
+use topics_server_shared::server::turn_ceiling::{turn_ceiling_defaults, TurnCeiling, TurnCeilingHost};
+use topics_server_shared::server::turn_ceiling_door::TurnDoor;
 use topics_server_subagents::{Answer, Call, Verb};
 
 use super::*;
@@ -147,6 +149,8 @@ fn boot(base: &Path) -> Arc<App> {
         bun,
     };
     let app = App::build(ctx, base.join("root"), 1);
+    // The load of the machine that runs the tests decides nothing here.
+    app.services.swap(Arc::new(TurnDoor::new(None, base.join("held-turns.json"))));
     crate::wire::native_agent::start(&app);
     app
 }
@@ -355,8 +359,6 @@ async fn what_belongs_to_this_machine_is_never_asked_of_a_node() {
     }
     let gh = w.spawn(json!({ "machine": "node", "prompt": "tell me on WhatsApp what `gh pr checks` says" })).await;
     assert!(gh.status == 502 && said(&gh).contains("(the prompt says \"gh pr\")"), "{}", gh.body);
-    let both = w.spawn(json!({ "machine": "node", "isolation": "worktree" })).await;
-    assert_eq!(both.status, 400);
     assert!(lock(&pc).runs.is_empty());
     // An explicit node wins over a bare mention.
     assert_eq!(w.spawn(json!({ "machine": "node", "prompt": "document the ~/.claude layout" })).await.status, 200);
@@ -531,4 +533,115 @@ async fn a_chat_past_its_ceiling_starts_nothing_on_a_node_until_it_is_raised() {
     let raised = w.ask(Verb::Send, &id, &[], json!({ "input": "go on", "raiseCap": true })).await;
     assert_eq!(raised.body, json!({ "ok": true, "sent": 0, "raised": true }));
     assert_eq!(w.spawn(json!({ "machine": "node" })).await.status, 200);
+}
+
+/// A machine whose one place is taken.
+struct Taken;
+
+impl TurnCeilingHost for Taken {
+    fn now_ms(&self) -> i64 {
+        js::now_ms()
+    }
+    fn active_sessions(&self) -> Vec<String> {
+        vec!["someone".into()]
+    }
+    fn load_per_core(&self) -> Option<f64> {
+        None
+    }
+}
+
+fn full_machine(w: &World) -> Arc<TurnCeiling> {
+    let mut config = turn_ceiling_defaults(1, Some("1"));
+    config.poll_ms = 3_600_000;
+    let ceiling = Arc::new(TurnCeiling::new(Arc::new(Taken), config));
+    w.app.services.swap(Arc::new(TurnDoor::new(Some(ceiling.clone()), w.base.join("held-turns.json"))));
+    ceiling
+}
+
+/// @covers SUBAGENT-42
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_child_this_machine_cannot_start_leaves_for_a_node_unless_its_mandate_ties_it_here() {
+    let w = world("blocked").await;
+    let pc = w.pair("pc-blocked", 4).await;
+    full_machine(&w);
+    // A checkout inside the server's own folder, which alone keeps a child here.
+    let own = w.base.join("root/repo");
+    git(&w.base, &["clone", "-q", &w.base.join("origin.git").to_string_lossy(), &own.to_string_lossy()]);
+    let cwd = own.to_string_lossy();
+    let answer = w.spawn(json!({ "cwd": cwd, "prompt": "refactor a.txt" })).await;
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    assert_eq!(answer.body["machine"], "pc-blocked", "{}", answer.body);
+    // A service of this machine: it stays, and here the engine is off.
+    let tied = w.spawn(json!({ "cwd": cwd, "prompt": "read port 3333" })).await;
+    assert_eq!(tied.status, 503, "{}", tied.body);
+    // Asked for this machine: never moved.
+    assert_eq!(w.spawn(json!({ "cwd": cwd, "machine": "local" })).await.status, 503);
+    assert_eq!(lock(&pc).runs.len(), 1);
+}
+
+/// @covers SUBAGENT-42
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_child_in_line_moves_to_a_node_and_opens_no_turn_here() {
+    let w = world("in-line").await;
+    let pc = w.pair("pc-line", 1).await;
+    let ceiling = full_machine(&w);
+    w.app
+        .ctx
+        .db
+        .write(|c| {
+            c.execute_batch(
+                "INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES ('kid','k','k','topic:kid','x','x');
+                 INSERT INTO subagents (id, parent_session_key, name, cwd, state, turns_reported, created_at, runtime, session_key, queued_prompt)
+                 VALUES ('c1','topic:parent','near','/nowhere','running',0,'x','topics','topic:kid','refactor a.txt');",
+            )?;
+            Ok(())
+        })
+        .await
+        .expect("child");
+    let cwd = w.repo.to_string_lossy().into_owned();
+    w.app.ctx.db.write(move |c| c.execute("UPDATE subagents SET cwd = ?1 WHERE id = 'c1'", [&cwd])).await.expect("cwd");
+    let place = tokio::spawn(ceiling.admit("topic:kid"));
+    assert!(ceiling.is_queued("topic:kid"));
+
+    w.look().await;
+
+    place.await.expect("out of the line");
+    assert!(!ceiling.is_queued("topic:kid"));
+    let row = w.row("c1").await;
+    assert_eq!((row.remote_machine_id.as_deref(), row.remote_run_id.as_deref(), row.session_key), (Some("pc-line"), Some("run-1"), None));
+    assert_eq!(lock(&pc).runs.len(), 1);
+    assert_eq!(w.count("SELECT COUNT(*) FROM subagents WHERE queued_prompt IS NOT NULL").await, 0);
+}
+
+/// @covers SUBAGENT-42
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_isolated_child_on_a_node_is_born_from_origin_and_publishes_its_branch() {
+    let w = world("isolated").await;
+    let pc = w.pair("pc-isolated", 2).await;
+    let answer = w.spawn(json!({ "machine": "node", "isolation": "worktree" })).await;
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    let id = answer.body["agentId"].as_str().expect("id").to_string();
+    let branch = format!("topics-child-wt-{id}");
+    assert_eq!((answer.body["branch"].as_str(), answer.body["cwd"].is_null()), (Some(branch.as_str()), true), "{}", answer.body);
+    let run = lock(&pc).runs[0].clone();
+    assert_eq!((run["baseBranch"].as_str(), run.get("branchBundle")), (Some("main"), None));
+
+    let node = w.base.join("node-isolated");
+    git(&w.base, &["clone", "-q", &w.base.join("origin.git").to_string_lossy(), &node.to_string_lossy()]);
+    git(&node, &["checkout", "-q", "-b", "delivered"]);
+    std::fs::write(node.join("b.txt"), "from the child\n").expect("file");
+    git(&node, &["add", "b.txt"]);
+    git(&node, &["commit", "-q", "-m", "child work"]);
+    let out = node.join("out.bundle");
+    git(&node, &["bundle", "create", "-q", &out.to_string_lossy(), "refs/heads/delivered"]);
+    {
+        let mut fake = lock(&pc);
+        fake.bundle = Some(std::fs::read(&out).expect("bundle"));
+        fake.delivery_branch = Some("delivered".into());
+        fake.status = "review";
+    }
+    w.look().await;
+
+    assert_eq!(w.row(&id).await.state, "retired");
+    assert_eq!(git(&w.base.join("origin.git"), &["show", &format!("{branch}:b.txt")]), "from the child");
 }

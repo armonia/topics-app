@@ -36,7 +36,10 @@ fn stuck_step(job: &GithubJob) -> Option<(&str, &str)> {
         if s.status != "completed" {
             return Some((s.name.as_str(), s.status.as_str()));
         }
-        s.conclusion.as_deref().filter(|c| !matches!(*c, "success" | "skipped")).map(|c| (s.name.as_str(), c))
+        s.conclusion
+            .as_deref()
+            .filter(|c| !matches!(*c, "success" | "skipped"))
+            .map(|c| (s.name.as_str(), c))
     })
 }
 
@@ -46,7 +49,11 @@ pub enum EjectionVerdict {
     /// A job failed at a step of the code being merged: the agent has something to fix.
     Own { job: GithubJob, step: String },
     /// Red on tests the pull request never touched, first time: back in the queue once.
-    Retry { job: GithubJob, step: String, tests: Vec<String> },
+    Retry {
+        job: GithubJob,
+        step: String,
+        tests: Vec<String>,
+    },
     /// Nothing points at the card. `proven`: a job shows the breakage.
     Environmental { why: String, proven: bool },
 }
@@ -64,8 +71,11 @@ pub struct FlakeFacts {
     pub earlier_red: bool,
 }
 
-static FAILED_TEST: LazyLock<Regex> =
-    LazyLock::new(|| pattern(r"[✗✘][\s\x{FEFF}][^\n\r\x{2028}\x{2029}]*?((?:[0-9A-Za-z_.@-]+/)+[0-9A-Za-z_.@-]+\.(?:test|spec)\.[cm]?[tj]sx?)"));
+static FAILED_TEST: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(
+        r"[✗✘][\s\x{FEFF}][^\n\r\x{2028}\x{2029}]*?((?:[0-9A-Za-z_.@-]+/)+[0-9A-Za-z_.@-]+\.(?:test|spec)\.[cm]?[tj]sx?)",
+    )
+});
 
 /// The test files a log marks as failed, each once.
 pub fn failed_test_files(log: &str) -> Vec<String> {
@@ -78,7 +88,8 @@ pub fn failed_test_files(log: &str) -> Vec<String> {
     out
 }
 
-static CHECK_STEP: LazyLock<Regex> = LazyLock::new(|| pattern(r"^(Unit \+ integration tests|Gates \([^\n\r\x{2028}\x{2029}]*\))$"));
+static CHECK_STEP: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"^(Unit \+ integration tests|Gates \([^\n\r\x{2028}\x{2029}]*\))$"));
 
 /// The jobs of ci.yml that sum up others.
 pub(super) fn is_summary(job: &str) -> bool {
@@ -107,34 +118,54 @@ pub fn classify_ejection(jobs: &[GithubJob], flake: Option<&FlakeFacts>) -> Ejec
     for job in jobs.iter().filter(|j| !is_green(j)) {
         let step = stuck_step(job);
         let failed = job.conclusion.as_deref() == Some("failure");
-        if explained && is_summary(&job.name) && (!failed || step.is_none_or(|(name, _)| is_summary_red(&job.name, name))) {
+        if explained
+            && is_summary(&job.name)
+            && (!failed || step.is_none_or(|(name, _)| is_summary_red(&job.name, name)))
+        {
             continue;
         }
         match step {
-            Some((name, how)) if is_setup_step(name) => env.push(format!("job {} at the step \"{name}\" ({how})", job.name)),
+            Some((name, how)) if is_setup_step(name) => {
+                env.push(format!("job {} at the step \"{name}\" ({how})", job.name))
+            }
             // A step left unfinished under a failed job is a lost runner: a step the code broke concludes.
             Some((name, "failure" | "timed_out")) if failed => {
                 let suspect = flake.filter(|f| {
-                    !f.earlier_red && f.green_on_pr && !f.failed_tests.is_empty() && f.failed_tests.iter().all(|t| !f.touched.contains(t))
+                    !f.earlier_red
+                        && f.green_on_pr
+                        && !f.failed_tests.is_empty()
+                        && f.failed_tests.iter().all(|t| !f.touched.contains(t))
                 });
                 let (job, step) = (job.clone(), name.to_string());
                 return match suspect {
-                    Some(f) => EjectionVerdict::Retry { job, step, tests: f.failed_tests.clone() },
+                    Some(f) => EjectionVerdict::Retry {
+                        job,
+                        step,
+                        tests: f.failed_tests.clone(),
+                    },
                     None => EjectionVerdict::Own { job, step },
                 };
             }
             // Cancelled or timed out, or failed with no step of its own: the runner ended it, not the code.
             _ => match job.conclusion.as_deref() {
-                Some(how @ ("cancelled" | "timed_out")) => env.push(format!("job {} ({how})", job.name)),
+                Some(how @ ("cancelled" | "timed_out")) => {
+                    env.push(format!("job {} ({how})", job.name))
+                }
                 Some("failure") => env.push(format!("job {} (runner lost)", job.name)),
                 _ => {}
             },
         }
     }
     if env.is_empty() {
-        EjectionVerdict::Environmental { why: "no job of the merge group names a step of the code".into(), proven: false }
+        EjectionVerdict::Environmental {
+            why: "no job of the merge group names a step of the code".into(),
+            proven: false,
+        }
     } else {
-        EjectionVerdict::Environmental { why: env.join(", "), proven: true }
+        EjectionVerdict::Environmental {
+            why: env.join(", "),
+            proven: true,
+        }
     }
 }
 
@@ -207,7 +238,9 @@ struct Checks {
 
 /// `Date.parse` of the times GitHub writes; `None` for `NaN`.
 fn millis(at: &str) -> Option<i64> {
-    chrono::DateTime::parse_from_rfc3339(at).ok().map(|t| t.timestamp_millis())
+    chrono::DateTime::parse_from_rfc3339(at)
+        .ok()
+        .map(|t| t.timestamp_millis())
 }
 
 impl GhEjection<'_> {
@@ -228,11 +261,21 @@ impl GhEjection<'_> {
         let mut mine: Option<(i64, Run)> = None;
         // A busy queue pushes the group out of the newest 100 runs: page until it shows up.
         for page in 1..=RUN_PAGES {
-            let runs: Runs = self.json(&format!("repos/{}/actions/runs?event=merge_group&per_page=100&page={page}", self.repo))?;
+            let runs: Runs = self.json(&format!(
+                "repos/{}/actions/runs?event=merge_group&per_page=100&page={page}",
+                self.repo
+            ))?;
             let full = runs.workflow_runs.len() >= 100;
             for run in runs.workflow_runs {
-                let ours = run.head_branch.strip_prefix("gh-readonly-queue/").is_some_and(|rest| !rest.starts_with("/pr-") && group_commit(rest, self.pr).is_some());
-                let (Some(at), Some(before)) = (millis(&run.created_at), before) else { continue };
+                let ours = run
+                    .head_branch
+                    .strip_prefix("gh-readonly-queue/")
+                    .is_some_and(|rest| {
+                        !rest.starts_with("/pr-") && group_commit(rest, self.pr).is_some()
+                    });
+                let (Some(at), Some(before)) = (millis(&run.created_at), before) else {
+                    continue;
+                };
                 if ours && at <= before && mine.as_ref().is_none_or(|(best, _)| at > *best) {
                     mine = Some((at, run));
                 }
@@ -241,41 +284,102 @@ impl GhEjection<'_> {
                 break;
             }
         }
-        let Some((_, run)) = mine else { return Ok(EjectionEvidence::default()) };
-        let jobs: Jobs = self.json(&format!("repos/{}/actions/runs/{}/jobs?per_page=100", self.repo, run.id))?;
-        Ok(EjectionEvidence { run_url: Some(run.html_url), jobs: jobs.jobs })
+        let Some((_, run)) = mine else {
+            return Ok(EjectionEvidence::default());
+        };
+        let jobs: Jobs = self.json(&format!(
+            "repos/{}/actions/runs/{}/jobs?per_page=100",
+            self.repo, run.id
+        ))?;
+        Ok(EjectionEvidence {
+            run_url: Some(run.html_url),
+            jobs: jobs.jobs,
+        })
     }
 }
 
 /// `--jq` prints one name per line across all pages; a renamed file counts under both names.
-pub(super) fn pull_request_files(runner: &dyn Runner, cwd: &str, repo: &str, pr: u64) -> Got<Vec<String>> {
+pub(super) fn pull_request_files(
+    runner: &dyn Runner,
+    cwd: &str,
+    repo: &str,
+    pr: u64,
+) -> Got<Vec<String>> {
     let path = format!("repos/{repo}/pulls/{pr}/files?per_page=100");
-    let out = spawn(runner, &["gh", "api", &path, "--paginate", "--jq", ".[] | .filename, (.previous_filename // empty)"], cwd);
+    let out = spawn(
+        runner,
+        &[
+            "gh",
+            "api",
+            &path,
+            "--paginate",
+            "--jq",
+            ".[] | .filename, (.previous_filename // empty)",
+        ],
+        cwd,
+    );
     if out.code != 0 {
-        return Err(format!("the files of PR #{pr} cannot be read: {}", said(&out, 200)));
+        return Err(format!(
+            "the files of PR #{pr} cannot be read: {}",
+            said(&out, 200)
+        ));
     }
-    Ok(out.stdout.split('\n').filter(|f| !f.is_empty()).map(str::to_string).collect())
+    Ok(out
+        .stdout
+        .split('\n')
+        .filter(|f| !f.is_empty())
+        .map(str::to_string)
+        .collect())
 }
 
-pub(super) fn failed_log(runner: &dyn Runner, cwd: &str, repo: &str, job_id: u64) -> Option<String> {
-    let out = spawn(runner, &["gh", "run", "view", "--job", &job_id.to_string(), "--log-failed", "-R", repo], cwd);
+pub(super) fn failed_log(
+    runner: &dyn Runner,
+    cwd: &str,
+    repo: &str,
+    job_id: u64,
+) -> Option<String> {
+    let out = spawn(
+        runner,
+        &[
+            "gh",
+            "run",
+            "view",
+            "--job",
+            &job_id.to_string(),
+            "--log-failed",
+            "-R",
+            repo,
+        ],
+        cwd,
+    );
     (out.code == 0).then_some(out.stdout)
 }
 
 impl EjectionReads for GhEjection<'_> {
     fn log(&self, job_id: u64) -> Option<String> {
         let log = failed_log(self.runner, self.cwd, self.repo, job_id)?;
-        Some(last_lines(&trim_end(&log).split('\n').collect::<Vec<_>>(), LOG_LINES))
+        Some(last_lines(
+            &trim_end(&log).split('\n').collect::<Vec<_>>(),
+            LOG_LINES,
+        ))
     }
 
     fn pull_request(&self, head: &str) -> Got<PullFacts> {
         let touched = pull_request_files(self.runner, self.cwd, self.repo, self.pr)?;
-        let checks: Checks = self.json(&format!("repos/{}/commits/{head}/check-runs?per_page=100", self.repo))?;
+        let checks: Checks = self.json(&format!(
+            "repos/{}/commits/{head}/check-runs?per_page=100",
+            self.repo
+        ))?;
         let all = &checks.check_runs;
         // A list cut at 100 is not proof of green.
         let green = all.len() >= checks.total_count.unwrap_or(0)
-            && all.iter().any(|c| c.conclusion.as_deref() == Some("success"))
-            && all.iter().all(|c| c.status.as_deref() == Some("completed") && !matches!(c.conclusion.as_deref(), Some("failure" | "timed_out")));
+            && all
+                .iter()
+                .any(|c| c.conclusion.as_deref() == Some("success"))
+            && all.iter().all(|c| {
+                c.status.as_deref() == Some("completed")
+                    && !matches!(c.conclusion.as_deref(), Some("failure" | "timed_out"))
+            });
         Ok(PullFacts { touched, green })
     }
 }
@@ -314,25 +418,49 @@ fn waiting(reason: String) -> EjectionDecision {
 pub(super) fn together<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
     let work = &work;
     std::thread::scope(|scope| {
-        let running: Vec<_> = items.iter().map(|item| scope.spawn(move || work(item))).collect();
+        let running: Vec<_> = items
+            .iter()
+            .map(|item| scope.spawn(move || work(item)))
+            .collect();
         running.into_iter().filter_map(|t| t.join().ok()).collect()
     })
 }
 
 /// The facts for a flake; `None` = judge as before.
-fn flake_facts(evidence: &EjectionEvidence, reads: &dyn EjectionReads, head: &str) -> Option<FlakeFacts> {
-    let failed: Vec<u64> = evidence.jobs.iter().filter(|j| j.conclusion.as_deref() == Some("failure")).map(|j| j.id).collect();
+fn flake_facts(
+    evidence: &EjectionEvidence,
+    reads: &dyn EjectionReads,
+    head: &str,
+) -> Option<FlakeFacts> {
+    let failed: Vec<u64> = evidence
+        .jobs
+        .iter()
+        .filter(|j| j.conclusion.as_deref() == Some("failure"))
+        .map(|j| j.id)
+        .collect();
     let logs = together(&failed, |id| reads.log(*id).unwrap_or_default());
     let failed_tests = failed_test_files(&logs.join("\n"));
     if failed_tests.is_empty() {
         return None;
     }
     let pull = reads.pull_request(head).ok()?;
-    Some(FlakeFacts { failed_tests, touched: pull.touched, green_on_pr: pull.green, earlier_red: false })
+    Some(FlakeFacts {
+        failed_tests,
+        touched: pull.touched,
+        green_on_pr: pull.green,
+        earlier_red: false,
+    })
 }
 
 /// What the board does with an ejected pull request whose head is still the branch's tip.
-pub fn decide_ejection(evidence: &Got<EjectionEvidence>, reads: &dyn EjectionReads, pr: u64, head: &str, repo: &str, retry: Option<&EjectionRetry<'_>>) -> EjectionDecision {
+pub fn decide_ejection(
+    evidence: &Got<EjectionEvidence>,
+    reads: &dyn EjectionReads,
+    pr: u64,
+    head: &str,
+    repo: &str,
+    retry: Option<&EjectionRetry<'_>>,
+) -> EjectionDecision {
     let evidence = match evidence {
         Ok(evidence) => evidence,
         // allow-italian: reason shown on the card
@@ -340,13 +468,23 @@ pub fn decide_ejection(evidence: &Got<EjectionEvidence>, reads: &dyn EjectionRea
     };
     let retry = retry.filter(|r| !r.earlier_red);
     let facts = retry.and_then(|_| flake_facts(evidence, reads, head));
-    let run_url = evidence.run_url.as_deref().map(|u| format!("\nrun: {u}")).unwrap_or_default();
+    let run_url = evidence
+        .run_url
+        .as_deref()
+        .map(|u| format!("\nrun: {u}"))
+        .unwrap_or_default();
     // Once per head: `None` when GitHub refused for good.
     let put_back = |why: String, note: String| -> Option<EjectionDecision> {
         match (retry?.enqueue)(pr, head) {
-            Ok(()) => Some(EjectionDecision::PullRequestWaitingCi { reason: why, note: Some(note) }),
+            Ok(()) => Some(EjectionDecision::PullRequestWaitingCi {
+                reason: why,
+                note: Some(note),
+            }),
             // allow-italian: reason shown on the card
-            Err(refused) if refused.later => Some(waiting(format!("PR #{pr} da rimettere nella merge queue ({}): si riprova al giro successivo", cut(&refused.error, 160)))),
+            Err(refused) if refused.later => Some(waiting(format!(
+                "PR #{pr} da rimettere nella merge queue ({}): si riprova al giro successivo",
+                cut(&refused.error, 160)
+            ))),
             Err(_) => None,
         }
     };
@@ -376,9 +514,16 @@ pub fn decide_ejection(evidence: &Got<EjectionEvidence>, reads: &dyn EjectionRea
         }
         EjectionVerdict::Own { job, step } => (job, step),
     };
-    let link = job.html_url.as_deref().filter(|u| !u.is_empty()).map(|u| format!("\njob: {u}")).unwrap_or_default();
+    let link = job
+        .html_url
+        .as_deref()
+        .filter(|u| !u.is_empty())
+        .map(|u| format!("\njob: {u}"))
+        .unwrap_or_default();
     let log = reads.log(job.id).filter(|l| !l.is_empty());
-    let log = log.map(|l| format!("\n--- ultime righe del log di {} ---\n{l}", job.name)).unwrap_or_default(); // allow-italian: reason shown on the card
+    let log = log
+        .map(|l| format!("\n--- ultime righe del log di {} ---\n{l}", job.name))
+        .unwrap_or_default(); // allow-italian: reason shown on the card
     EjectionDecision::MergeQueueEjectedRed {
         reason: format!(
             "GitHub ha tolto la PR #{pr} dalla merge queue per failed_checks: il job {} è rosso allo step \"{step}\" sul commit {} messo sopra main. La board non la rimette in coda: correggi il ramo, poi rimetti in review.{run_url}{link}\nlog: gh run view --job {} --log-failed -R {repo}{log}", // allow-italian: reason shown on the card
@@ -396,7 +541,8 @@ mod tests {
     use std::cell::RefCell;
 
     fn job(name: &str, conclusion: &str, step: Option<&str>) -> GithubJob {
-        let steps = step.map(|s| json!([{ "name": s, "status": "completed", "conclusion": "failure" }]));
+        let steps =
+            step.map(|s| json!([{ "name": s, "status": "completed", "conclusion": "failure" }]));
         serde_json::from_value(json!({ "id": 5, "name": name, "status": "completed", "conclusion": conclusion, "steps": steps })).unwrap()
     }
 
@@ -411,7 +557,10 @@ mod tests {
             Some(self.log.into())
         }
         fn pull_request(&self, _: &str) -> Got<PullFacts> {
-            Ok(PullFacts { touched: vec![self.touched.into()], green: self.green })
+            Ok(PullFacts {
+                touched: vec![self.touched.into()],
+                green: self.green,
+            })
         }
     }
 
@@ -421,8 +570,21 @@ mod tests {
             *asked.borrow_mut() += 1;
             Ok(())
         };
-        let evidence = Ok(EjectionEvidence { run_url: Some("u".into()), jobs });
-        let decision = decide_ejection(&evidence, &reads, 7, "abcdef0123456789", "o/r", Some(&EjectionRetry { earlier_red, enqueue: &enqueue }));
+        let evidence = Ok(EjectionEvidence {
+            run_url: Some("u".into()),
+            jobs,
+        });
+        let decision = decide_ejection(
+            &evidence,
+            &reads,
+            7,
+            "abcdef0123456789",
+            "o/r",
+            Some(&EjectionRetry {
+                earlier_red,
+                enqueue: &enqueue,
+            }),
+        );
         let count = *asked.borrow();
         (decision, count)
     }
@@ -433,31 +595,78 @@ mod tests {
     fn a_red_of_the_card_is_never_put_back_in_the_queue() {
         let red = || vec![job("e2e", "failure", Some("Run tests"))];
         for reads in [
-            Reads { log: "typecheck failed", touched: "x.ts", green: true },
-            Reads { log: FLAKY, touched: "tests/a.test.ts", green: true },
-            Reads { log: FLAKY, touched: "x.ts", green: false },
+            Reads {
+                log: "typecheck failed",
+                touched: "x.ts",
+                green: true,
+            },
+            Reads {
+                log: FLAKY,
+                touched: "tests/a.test.ts",
+                green: true,
+            },
+            Reads {
+                log: FLAKY,
+                touched: "x.ts",
+                green: false,
+            },
         ] {
             let (decision, asked) = decide(red(), reads, false);
-            assert!(matches!(decision, EjectionDecision::MergeQueueEjectedRed { .. }));
+            assert!(matches!(
+                decision,
+                EjectionDecision::MergeQueueEjectedRed { .. }
+            ));
             assert_eq!(asked, 0);
         }
     }
 
     #[test]
     fn a_suspected_flake_and_an_infrastructure_fall_get_one_turn_per_head() {
-        let reads = || Reads { log: FLAKY, touched: "x.ts", green: true };
-        assert_eq!(decide(vec![job("e2e", "failure", Some("Run tests"))], reads(), false).1, 1);
-        let (second, asked) = decide(vec![job("e2e", "failure", Some("Run tests"))], reads(), true);
-        assert!(matches!(second, EjectionDecision::MergeQueueEjectedRed { .. }));
+        let reads = || Reads {
+            log: FLAKY,
+            touched: "x.ts",
+            green: true,
+        };
+        assert_eq!(
+            decide(
+                vec![job("e2e", "failure", Some("Run tests"))],
+                reads(),
+                false
+            )
+            .1,
+            1
+        );
+        let (second, asked) = decide(
+            vec![job("e2e", "failure", Some("Run tests"))],
+            reads(),
+            true,
+        );
+        assert!(matches!(
+            second,
+            EjectionDecision::MergeQueueEjectedRed { .. }
+        ));
         assert_eq!(asked, 0);
-        assert_eq!(decide(vec![job("e2e", "cancelled", None)], reads(), false).1, 1);
-        assert_eq!(decide(vec![job("e2e", "cancelled", None)], reads(), true).1, 0);
+        assert_eq!(
+            decide(vec![job("e2e", "cancelled", None)], reads(), false).1,
+            1
+        );
+        assert_eq!(
+            decide(vec![job("e2e", "cancelled", None)], reads(), true).1,
+            0
+        );
     }
 
     #[test]
     fn unreadable_jobs_are_never_read_as_nothing_red() {
-        let reads = Reads { log: "", touched: "", green: true };
+        let reads = Reads {
+            log: "",
+            touched: "",
+            green: true,
+        };
         let decision = decide_ejection(&Err("502".into()), &reads, 7, "abc", "o/r", None);
-        assert!(matches!(decision, EjectionDecision::PullRequestWaitingCi { note: None, .. }));
+        assert!(matches!(
+            decision,
+            EjectionDecision::PullRequestWaitingCi { note: None, .. }
+        ));
     }
 }
