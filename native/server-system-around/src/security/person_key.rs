@@ -37,6 +37,9 @@ pub fn key_fingerprint(raw_base64: &str) -> String {
 /// The macOS anchor: a file only root can write, so no process of the user can sign as the person.
 pub const MAC_ROOT_FILE: &str = "/Library/Application Support/Topics/person-key.pub";
 
+/// Next to the anchor, where the owner of the machine says `off` (`person-signature.ts`).
+const PROTECTION_FILE: &str = "person-protection";
+
 pub fn root_anchor_path(platform: &str) -> Option<PathBuf> {
     (platform == "macos" || platform == "darwin").then(|| MAC_ROOT_FILE.into())
 }
@@ -440,6 +443,12 @@ impl PersonKeys {
     pub fn read_root_file(&self, name: &str) -> Option<String> {
         let path = self.root_folder()?.join(name);
         read_trimmed(&path).filter(|_| self.closed(&path))
+    }
+
+    /// The owner of the machine chose to do without a key: a root-owned file that
+    /// says `off`, under the same checks as the key. No route writes it.
+    pub fn protection_off(&self) -> bool {
+        self.read_root_file(PROTECTION_FILE).as_deref() == Some("off")
     }
 
     pub fn write_root_file(&self, name: &str, content: &str, prompt: &str) -> Result<(), String> {
