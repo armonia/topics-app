@@ -4425,9 +4425,26 @@ html.native-frost:not(.dark) .chrome-glass {
   }
   /* Notices and the find field between the bar and the text: they start below
    * the bar, and while one is there it has spent the room of what follows. */
-  .under-chrome-strips { flex: none; padding-top: var(--chat-gutter, 0px); }
+  .under-chrome-strips { padding-top: var(--chat-gutter, 0px); }
   .under-chrome-strips:empty { display: none; }
   .under-chrome-strips:not(:empty) ~ * { --chat-gutter: 0px; }
+  /* The same viewers inside a chat are boxes of a message: the bar's room is the chat's, not theirs. */
+  .chat-under-chrome .under-chrome-scroll { --chat-gutter: 0px; }
+  /* A STILL HEAD OVER ROWS THAT PASS (the names of a table's columns, the head
+   * of a board's column): it stands below the bar, what scrolls goes behind it
+   * and on behind the bar. The scroller starts at the top of the pane and gives
+   * back the bar and the head together. */
+  .under-chrome-headed { --head-h: 2rem; --headed-gutter: calc(var(--chat-gutter, 0px) + var(--head-h)); }
+  .under-chrome-headed > .under-chrome-head {
+    position: relative;
+    z-index: 2;
+    height: var(--head-h);
+    margin-top: var(--chat-gutter, 0px);
+    background-color: color-mix(in srgb, var(--bg-surface) 82%, transparent);
+    -webkit-backdrop-filter: blur(14px) saturate(150%);
+    backdrop-filter: blur(14px) saturate(150%);
+  }
+  .under-chrome-headed > .under-chrome-scroll { margin-top: calc(-1 * var(--headed-gutter)); --chat-gutter: var(--headed-gutter); }
   /* An editor gives the room inside its own text: CodeMirror reads this padding
    * for its line numbers and its clicks, and stops a jump at the same line
    * (`codeMirrorUnderBar`). Its scroller is a row, so no block goes in it. */

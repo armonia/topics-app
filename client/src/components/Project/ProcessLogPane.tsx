@@ -6,6 +6,7 @@ import type { WSMessage } from '../../types';
 import { durationText } from '../../../../shared/duration';
 import { stripAnsi } from '../../lib/stripAnsi';
 import { useT } from '../../hooks/useT';
+import { CommandsMenu, PaneCommands } from '../Layout/PaneCommands';
 
 /**
  * Tetto al log tenuto in memoria dal pannello.

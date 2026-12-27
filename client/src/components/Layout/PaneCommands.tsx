@@ -10,7 +10,7 @@
  */
 import '../../lib/i18n-pane-commands';
 import { SlidersHorizontal } from 'lucide-react';
-import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useT } from '../../hooks/useT';
 import { usePaneAlive } from '../../state/paneLiveness';
@@ -43,10 +43,19 @@ export function PaneCommands({ tiers, children }: { tiers: readonly number[]; ch
 }
 
 /** Everything the bar has no room for, behind one button; `count` says how much of it is in force. */
-export function CommandsMenu({ label, count = 0, testId, children }: { label?: string; count?: number; testId: string; children: ReactNode }) {
+export function CommandsMenu({ label, count = 0, testId, openRef, children }: {
+  label?: string; count?: number; testId: string; children: ReactNode;
+  /** For a shortcut whose field is in here: opens the sheet. */
+  openRef?: MutableRefObject<(() => void) | null>;
+}) {
   const tr = useT();
   const anchorRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!openRef) return;
+    openRef.current = () => setOpen(true);
+    return () => { openRef.current = null; };
+  }, [openRef]);
   const name = label ?? tr('paneCommands.open');
   return (
     <>
