@@ -340,6 +340,46 @@ job_tmp() {
   done
 }
 
+# Cargo targets left by one-off jobs outside the offload copies (their own target dir, a clone under a job folder):
+# cargo_targets only looks under w/, so 26/12 found 18 GB of them idle for days. Only a target tagged by cargo, which
+# the next build writes again, with nothing written for STRAY_IDLE_MIN minutes (1440). Never node_modules: some are
+# tools installed once by hand (pw-srv), and nothing puts them back. w/ has its own rule, cestino* goes whole.
+stray_list() {
+  find "$OFF" -mindepth 1 -maxdepth 9 \
+    \( -type d \( -path "$OFF/w" -o -path "$OFF/dr" -o -path "$OFF/cestino*" -o -path "$OFF/.cargo" \) -prune \) \
+    -o \( -type f -name CACHEDIR.TAG -exec grep -qs 'created by cargo' {} \; -printf '%h\0' \) 2>/dev/null
+}
+stray_free() {  # folder
+  local w owner
+  w=$(copy_written "$1") && COPY_IDLE_MIN=${STRAY_IDLE_MIN:-1440} copy_old "$w" || return 1
+  BUSY=$(busy_list)
+  # a build or a server runs beside its output, not inside it; .cache is shared by unrelated processes
+  owner=${1%/*}
+  [ "$owner" = "$OFF/.cache" ] || ! busy "$owner" || return 1
+  ! busy "$1"
+}
+stray_builds() {
+  local d
+  while IFS= read -r -d '' d; do
+    stray_free "$d" && drop stray-build "$d" stray_free "$d"
+  done < <(stray_list)
+}
+
+# Build cache of the rootless Docker a runner user keeps (/run/<user>/docker.sock): nothing pruned it (26/12: 7.5 GB
+# reclaimable). Only the build cache older than a day: images and volumes stay.
+RUN_ROOT=${NODE_DISK_RUN:-/run}
+ci_docker_cache() {
+  local s u before after
+  for s in "$RUN_ROOT"/*/docker.sock; do [ -S "$s" ] || continue
+    u=$(stat -c %U "$s" 2>/dev/null) && [ "$u" != root ] || continue
+    if [ -n "$DRY" ]; then log "pulirei la cache di build docker di $u"; continue; fi
+    before=$(df -BM --output=avail / | awk 'NR==2{print $1+0}')
+    runuser -u "$u" -- env DOCKER_HOST="unix://$s" docker builder prune -f --filter until=24h >/dev/null 2>&1
+    after=$(df -BM --output=avail / | awk 'NR==2{print $1+0}')
+    [ "$after" -gt "$before" ] && { BASIN[ci-docker]=$(( ${BASIN[ci-docker]:-0} + after - before )); FREED=$((FREED + after - before)); }
+  done
+}
+
 # _temp and checkouts of the runners with no job
 runner_temp() {
   local r t
@@ -364,13 +404,15 @@ BEFORE=$(free_pct)
 docker_basin
 offload_copies 7
 preview_copies 7
-for d in "$OFF"/cestino/*; do [ -e "$d" ] && [ -n "$(find "$d" -maxdepth 0 -mtime +1)" ] && drop cestino "$d"; done
+for d in "$OFF"/cestino*/*; do [ -e "$d" ] && [ -n "$(find "$d" -maxdepth 0 -mtime +1)" ] && drop cestino "$d"; done
 runner_temp
 playwright_old
 caches "${CACHE_CAP_GB:-4}"
 cargo_targets "${TARGET_CAP_GB:-10}" $(( ${TARGET_IDLE_H:-24} * 60 ))
 test_scratch
 job_tmp
+stray_builds
+ci_docker_cache
 runner_diag
 runner_dedup
 
@@ -380,7 +422,7 @@ if [ "$(free_pct)" -lt "$THRESHOLD" ]; then
   PRESSURE=1; log "sotto il ${THRESHOLD}% libero ($(free_pct)%): pulizia fino al ${TARGET}%"
   ok_now || offload_pressure
   ok_now || preview_copies 1
-  ok_now || for d in "$OFF"/cestino/*; do [ -e "$d" ] && [ -n "$(find "$d" -maxdepth 0 -mmin +120)" ] && drop cestino "$d"; done
+  ok_now || for d in "$OFF"/cestino*/*; do [ -e "$d" ] && [ -n "$(find "$d" -maxdepth 0 -mmin +120)" ] && drop cestino "$d"; done
   ok_now || for d in /var/tmp/zeno-e2e-*; do [ -d "$d" ] && idle_min "$d" 1440 1 && drop e2e-stack "$d"; done
   ok_now || cargo_targets "${TARGET_CAP_GB:-10}" 180
   ok_now || caches 0

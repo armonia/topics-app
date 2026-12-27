@@ -148,10 +148,8 @@ describe("migration 20260904110000 - the coordinator's registry table", () => {
   });
 
   test("it is in the embedded manifest, in version order: that is the copy that actually runs", async () => {
-    // The manifest is generated (`scripts/gen-migrations-manifest.ts`) and the
-    // runner walks it in array order. A merge appended this entry at the end,
-    // after two later timestamps, which is the one way an additive migration
-    // can still land in the wrong place.
+    // The runner walks the manifest in array order: an additive migration in
+    // the wrong place would run before the table it adds to.
     const index = EMBEDDED_MIGRATIONS.findIndex((migration) => migration.name === MIGRATION_NAME);
     expect(index).toBeGreaterThanOrEqual(0);
     expect(EMBEDDED_MIGRATIONS[index]!.version).toBe(MIGRATION_VERSION);

@@ -309,5 +309,10 @@ export function normalizeUrl(input: string, origin = servedOrigin()): string {
   // typed `http://`, so `.local`, a LAN address or a dev-server port stay on
   // http instead of being forced onto a TLS they do not speak.
   if (/^[^\s]+\.[^\s]+$/.test(s) && !s.includes(' ')) return bareHostUrl(s);
-  return `https://www.google.com/search?q=${encodeURIComponent(s)}`;
+  return webSearchUrl(s);
+}
+
+/** A search even for what reads like a host: `server.ts` looked up is not a page. */
+export function webSearchUrl(query: string): string {
+  return `https://www.google.com/search?q=${encodeURIComponent(query.trim())}`;
 }
