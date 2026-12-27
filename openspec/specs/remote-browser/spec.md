@@ -4008,6 +4008,11 @@ on another port) failed with `ERR_SOCKS_CONNECTION_FAILED` / `ERR_SSL_PROTOCOL_E
 The pane that navigates to such an address moves to a Chromium launched on this
 machine and stays there.
 
+A viewer SHALL tell the server which address its pane is going to when it
+connects, and the server SHALL choose the engine before creating the context. A
+live context that still has to move SHALL put every attached viewer on the new
+page: the mirror on a new snapshot, a pixel viewer on a new stream.
+
 #### Scenario: loopback media opens with the PC engine on
 - **GIVEN** the agents' browser is on the PC and fails any loopback address
 - **WHEN** a pane navigates to `http://127.0.0.1:<local port>/...` or `/api/media?path=...`
@@ -4016,3 +4021,8 @@ machine and stays there.
 #### Scenario: tunnelled ports and the public web stay on the PC
 - **WHEN** a pane navigates to an exposed dev-server port or an external site
 - **THEN** it is loaded by the PC engine
+
+#### Scenario: twenty openings from a phone
+- **GIVEN** the agents' browser is on the PC
+- **WHEN** twenty loopback pages are opened one after the other from a phone-sized viewer
+- **THEN** all twenty become visible
