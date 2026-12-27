@@ -494,8 +494,12 @@ while [ "$SHUTTING_DOWN" != 1 ]; do
   fi
   if [ "$ENGINE" = rust ]; then
     echo "[start-prod] Rust server (without Bun); back with: bun run server:bun"
-    env "${RUN_ENV[@]}" "$BUN" "$CODE_DIR/scripts/server-engine.ts" backup \
-      || echo "[start-prod] database copy failed: starting anyway"
+    if ! env "${RUN_ENV[@]}" "$BUN" "$CODE_DIR/scripts/server-engine.ts" backup; then
+      # No copy, no Rust: the way back from a broken database is that file.
+      env "${RUN_ENV[@]}" "$BUN" "$CODE_DIR/scripts/server-engine.ts" revert "database copy failed"
+      sleep 1
+      continue
+    fi
     env -u BUN_OPTIONS "${RUN_ENV[@]}" TOPICS_RUST_SOLO=1 TOPICS_FRONT_ROOT="$RUN_DIR" \
       "$ENGINE_HOME/server-rs/topics-server-rs" &
   elif [ -n "${TOPICS_SERVER_BUN_OPTIONS:-}" ]; then

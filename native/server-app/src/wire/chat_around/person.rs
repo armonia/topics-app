@@ -81,6 +81,18 @@ impl Person {
         read.unwrap_or(false)
     }
 
+    /// `isPersonForOwnSetting`: a setting that only hurts its owner. With no key
+    /// registered and no signature asked, the app speaks for the person.
+    pub fn for_own_setting(&self, method: &str, target: &str, headers: &HeaderMap, body: &[u8]) -> bool {
+        if tokio::task::block_in_place(|| self.verified(method, target, headers, body)) {
+            return true;
+        }
+        if std::env::var("TOPICS_REQUIRE_PERSON_SIGNATURE").is_ok_and(|v| v == "1") || !self.by_interface(headers) {
+            return false;
+        }
+        tokio::task::block_in_place(|| self.keys().read()).is_none()
+    }
+
     pub fn signer_is_human(&self, headers: &HeaderMap) -> bool {
         let headers = headers_of(headers);
         let home = Self::home();

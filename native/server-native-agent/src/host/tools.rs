@@ -137,11 +137,13 @@ impl TopicsHandlers for Topics {
     }
 }
 
-struct Place {
-    _place: crate::heavy::Place,
-}
+struct Place(crate::heavy::Queued);
 
-impl HeavyLease for Place {}
+impl HeavyLease for Place {
+    fn note(&self) -> Option<&str> {
+        self.0.note.as_deref()
+    }
+}
 
 /// The machine's line of heavy commands, asked over HTTP like the turn host does.
 pub struct Heavy {
@@ -158,11 +160,13 @@ impl HeavySlots for Heavy {
                 let _ = stop.send(Some("stopped".into()));
             })
         });
-        let place = crate::heavy::place_for(&self.address.base_url(), command, &watch).await;
+        // The note about the wait is the turn host's: Bun's own in-process command says none.
+        let queued = crate::heavy::place_for(&self.address.base_url(), command, &watch).await;
         if let Some(task) = forward {
             task.abort();
         }
-        place.map(|p| Box::new(Place { _place: p }) as Box<dyn HeavyLease>)
+        // A wait given up is told too, with no place to hold.
+        (queued.place.is_some() || queued.note.is_some()).then(|| Box::new(Place(queued)) as Box<dyn HeavyLease>)
     }
 }
 
