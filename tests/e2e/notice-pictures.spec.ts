@@ -51,6 +51,7 @@ for (const view of VIEWS) for (const theme of ["dark", "light"] as const) {
       app.send(heat());
       app.send(plan);
       await stale(page);
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
       await shoot("tre-insieme");
       await bar.click();
       await shoot("tre-insieme-aperto");

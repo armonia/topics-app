@@ -33,6 +33,8 @@ for (const view of VIEWS) for (const theme of ["dark", "light"] as const) {
       await expect(family).toBeVisible({ timeout: 20_000 });
       const arrow = family.getByTestId("subagents-accordion");
       if ((await arrow.getAttribute("aria-expanded")) !== "true") await arrow.click();
+      // The press on the arrow leaves its focus there, and a focused row shows its commands.
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
       const column = page.locator('[aria-label="Topics sidebar"]');
       const shoot = async (name: string) => {
         await waitForLayoutSettled(page, '[aria-label="Topics sidebar"]');

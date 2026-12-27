@@ -1,3 +1,4 @@
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 import { useMemo, useState } from 'react';
 import { TriangleAlert, Copy, Check } from 'lucide-react';
 import { useT } from '../../hooks/useT';
@@ -44,13 +45,14 @@ export function TurnErrorBanner({ text }: { text: string }) {
         {details && (
           // `<details>` and not a button with state: the fold is closed on its
           // own, it opens with the keyboard, and the browser prints it open.
-          <details data-testid="turn-error-details" className="mt-1">
+          <details data-testid="turn-error-details" className="group mt-1">
             <summary
               // The browser opens the fold right after this click: the
               // summary stays where it is while the details unroll under it.
               onClick={(e) => disclose(e.currentTarget)}
-              className="cursor-pointer select-none text-mini opacity-80 hover:opacity-100"
+              className="flex cursor-pointer list-none select-none items-center gap-1 text-mini opacity-80 hover:opacity-100"
             >
+              <FoldArrow />
               {/* A payload stored cut off says so: what is in the fold is not
                   the whole thing the provider sent, and a reader about to
                   paste it into a bug report needs to know that. */}

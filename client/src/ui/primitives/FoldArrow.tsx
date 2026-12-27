@@ -12,8 +12,8 @@ const turnedUp = (share: number): Keyframe => ({ rotate: `${share * -90}deg` });
  * icon and the name. A `ChevronDown` at the end of a control means something
  * else: a menu opens over the page (`Select`, `Menu`).
  *
- * It turns on the fold's own clock. Without `open` it follows a native
- * `<details className="group">`. `up` is for a strip docked over the composer,
+ * It turns on the fold's own clock. Without `open` it follows the `<details>`
+ * whose `<summary>` it stands in (index.css), and no other one around it. `up` is for a strip docked over the composer,
  * whose panel unrolls above its row: the arrow points where the content goes.
  */
 export function FoldArrow({ open, up = false, className = '', testId }: { open?: boolean; up?: boolean; className?: string; testId?: string }) {
@@ -21,8 +21,8 @@ export function FoldArrow({ open, up = false, className = '', testId }: { open?:
   useFoldAlong(ref, !!open, up ? turnedUp : turned);
   return (
     <span
-      ref={ref} aria-hidden="true" data-testid={testId} data-fold-arrow=""
-      className={`flex flex-none ${open === undefined ? 'transition-[rotate] group-open:rotate-90' : ''} ${className}`}
+      ref={ref} aria-hidden="true" data-testid={testId} data-fold-arrow={open === undefined ? 'details' : ''}
+      className={`flex flex-none ${className}`}
       style={{ rotate: open ? (up ? '-90deg' : '90deg') : undefined }}
     >
       <ChevronRight size={ROW_CHEVRON} />
