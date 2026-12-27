@@ -194,9 +194,7 @@ impl ArchiveHost for &Host {
     }
     /// Without the bridge no tool call waits for an answer in this process.
     fn cancel_pending_ask(&self, session_key: &str, reason: &str) {
-        if let Some(asks) = self.app.services.find::<AskUserBridge>() {
-            asks.cancel_ask(session_key, Some(reason));
-        }
+        crate::wire::tasks::close_asked_session(&self.app, session_key, reason);
     }
     fn set_attention_closed(&self, topic_id: &str, archived: bool) {
         Ports(self).set_topic_closed(topic_id, archived);
@@ -538,9 +536,10 @@ impl TopicsPorts for Ports<'_> {
         sessions
     }
     fn command_services(&self) -> Value {
-        // The listen addresses its watcher found are not public.
-        self.0.skipped("server-fleet::command_services");
-        json!([])
+        crate::wire::fleet::processes::command_services(&self.0.app).unwrap_or_else(|| {
+            self.0.skipped("server-fleet::command_services");
+            json!([])
+        })
     }
     fn is_side_question_topic(&self, id: &str) -> bool {
         shared_chat_fork::is_side_question_topic_id(id)
