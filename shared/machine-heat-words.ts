@@ -14,6 +14,22 @@ export const HEAT_WORDS_IT: Record<string, string> = {
   "heat.theCause.compile": "la compilazione", // allow-italian: the IT catalogue, read by client and server
   "heat.theCause.check": "il controllo", // allow-italian: the IT catalogue, read by client and server
   "heat.theCause.test": "i test", // allow-italian: the IT catalogue, read by client and server
+  "heat.waiting.one": "1 in attesa", // allow-italian: the IT catalogue, read by client and server
+  "heat.waiting.many": "{n} in attesa", // allow-italian: the IT catalogue, read by client and server
+  "heat.slower": "va tutto più piano", // allow-italian: the IT catalogue, read by client and server
+  "heat.waitAny": "Aspetta che {theMachine} si liberi", // allow-italian: the IT catalogue, read by client and server
+  "heat.theMachine.Mac": "il Mac", // allow-italian: the IT catalogue, read by client and server
+  "heat.theMachine.computer": "il computer", // allow-italian: the IT catalogue, read by client and server
+  "heat.why": "Pesa {what}{since}.", // allow-italian: the IT catalogue, read by client and server
+  "heat.whyJob": "{job} di {project}", // allow-italian: the IT catalogue, read by client and server
+  "heat.whySince": ", da {time}", // allow-italian: the IT catalogue, read by client and server
+  "heat.whyUnknown": "Nessun programma pesa più degli altri: è la somma di tutti.", // allow-italian: the IT catalogue, read by client and server
+  "heat.held.none": "Non è fermo niente: va solo più piano.", // allow-italian: the IT catalogue, read by client and server
+  "heat.held.one": "Per questo aspetta un lavoro.", // allow-italian: the IT catalogue, read by client and server
+  "heat.held.many": "Per questo aspettano {n} lavori.", // allow-italian: the IT catalogue, read by client and server
+  "heat.back.time": "Riparte da solo fra {time}.", // allow-italian: the IT catalogue, read by client and server
+  "heat.back.cause": "Riparte da solo appena finisce {cause}.", // allow-italian: the IT catalogue, read by client and server
+  "heat.back.any": "Riparte da solo appena {theMachine} si libera.", // allow-italian: the IT catalogue, read by client and server
   "heat.open": "Apri i consumi", // allow-italian: the IT catalogue, read by client and server
   "heat.resume": "Riprendi ora", // allow-italian: the IT catalogue, read by client and server
   "heat.resumeNamed": "Riprendi ora {title}", // allow-italian: the IT catalogue, read by client and server
@@ -35,6 +51,22 @@ export const HEAT_WORDS_EN: Record<string, string> = {
   "heat.theCause.compile": "the build",
   "heat.theCause.check": "the check",
   "heat.theCause.test": "the tests",
+  "heat.waiting.one": "1 waiting",
+  "heat.waiting.many": "{n} waiting",
+  "heat.slower": "everything is slower",
+  "heat.waitAny": "Waits for {theMachine} to be free",
+  "heat.theMachine.Mac": "the Mac",
+  "heat.theMachine.computer": "the computer",
+  "heat.why": "{what} weighs most{since}.",
+  "heat.whyJob": "{job} of {project}",
+  "heat.whySince": ", for {time}",
+  "heat.whyUnknown": "No program stands out: it is all of them together.",
+  "heat.held.none": "Nothing is held: it is only slower.",
+  "heat.held.one": "One piece of work is held for this.",
+  "heat.held.many": "{n} pieces of work are held for this.",
+  "heat.back.time": "It resumes by itself in {time}.",
+  "heat.back.cause": "It resumes by itself as soon as {cause} is over.",
+  "heat.back.any": "It resumes by itself as soon as {theMachine} is free.",
   "heat.open": "Open consumption",
   "heat.resume": "Resume now",
   "heat.resumeNamed": "Resume now {title}",
@@ -58,20 +90,49 @@ export function heatTimeLeft(resumeAt: number | null, nowMs: number): string | n
   return rest ? `~${Math.floor(min / 60)} h ${rest} min` : `~${min / 60} h`;
 }
 
-/** The signal: «Mac busy · build · ~4 min». An unknown cause leaves the first part alone. */
-export function heatSignal(heat: HeatSnapshot, nowMs: number, tr: Translate): string {
-  const head = tr("heat.signal", { machine: heat.machine });
-  const head0 = head.charAt(0).toUpperCase() + head.slice(1);
-  const kind = heat.cause?.kind;
-  if (!kind) return head0;
-  return [head0, tr(`heat.cause.${kind}`), heatTimeLeft(heat.resumeAt, nowMs)].filter(Boolean).join(" · ");
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** What weighs, in a word: the kind of work, else the name of the command, else the app that is not ours. */
+function heatWhat(heat: HeatSnapshot, tr: Translate): string | null {
+  if (heat.cause?.kind) return tr(`heat.cause.${heat.cause.kind}`);
+  return heat.cause?.name ?? heat.outside ?? null;
 }
 
-/** The line of a chat or card that waits: «Waits for the build · ~4 min». */
+const heatWaiting = (n: number, tr: Translate): string | null =>
+  n > 1 ? tr("heat.waiting.many", { n }) : n === 1 ? tr("heat.waiting.one") : null;
+
+/**
+ * The signal: «Mac busy · build · ~4 min». Never the first part alone when anything is known: a load that is not ours
+ * names its app, and with no end in sight it says how many things wait.
+ */
+export function heatSignal(heat: HeatSnapshot, nowMs: number, tr: Translate): string {
+  const head = capital(tr("heat.signal", { machine: heat.machine }));
+  const known = [heatWhat(heat, tr), heatTimeLeft(heat.resumeAt, nowMs) ?? heatWaiting(heat.waiting ?? 0, tr)].filter(Boolean);
+  return [head, ...(known.length > 0 ? known : [tr("heat.slower")])].join(" · ");
+}
+
+/** The line of a chat or card that waits: «Waits for the build · ~4 min». It says of itself, not of the computer. */
 export function heatWait(heat: HeatSnapshot, nowMs: number, tr: Translate): string {
   const kind = heat.cause?.kind;
-  if (!kind) return heatSignal(heat, nowMs, tr);
-  return [tr("heat.wait", { cause: tr(`heat.theCause.${kind}`) }), heatTimeLeft(heat.resumeAt, nowMs)].filter(Boolean).join(" · ");
+  const lead = kind ? tr("heat.wait", { cause: tr(`heat.theCause.${kind}`) }) : tr("heat.waitAny", { theMachine: tr(`heat.theMachine.${heat.machine}`) });
+  return [lead, heatTimeLeft(heat.resumeAt, nowMs)].filter(Boolean).join(" · ");
+}
+
+/** The explanation, one plain sentence each: what weighs and since when, what is held for it, when it goes on. */
+export function heatExplained(heat: HeatSnapshot, nowMs: number, tr: Translate): string[] {
+  const { cause, outside, waiting = 0 } = heat;
+  const minutes = heat.causeSince ? Math.floor((nowMs - heat.causeSince) / 60_000) : 0;
+  const since = minutes >= 1 ? tr("heat.whySince", { time: heatTimeLeft(nowMs + minutes * 60_000, nowMs)!.slice(1) }) : "";
+  const what = cause?.project ? tr("heat.whyJob", { job: cause.name, project: cause.project }) : cause?.name ?? outside;
+  const left = heatTimeLeft(heat.resumeAt, nowMs);
+  const back = left ? tr("heat.back.time", { time: left })
+    : cause?.kind ? tr("heat.back.cause", { cause: tr(`heat.theCause.${cause.kind}`) })
+      : tr("heat.back.any", { theMachine: tr(`heat.theMachine.${heat.machine}`) });
+  return [
+    what ? tr("heat.why", { what, since }) : tr("heat.whyUnknown"),
+    waiting === 0 ? tr("heat.held.none") : waiting === 1 ? tr("heat.held.one") : tr("heat.held.many", { n: waiting }),
+    ...(waiting > 0 ? [back] : []),
+  ];
 }
 
 /** After ten minutes: how long, and what weighs most. */
