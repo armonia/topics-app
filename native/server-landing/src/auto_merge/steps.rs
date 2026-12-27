@@ -51,7 +51,22 @@ fn advance(result: std::io::Result<AdvanceResult>) -> Answer<Advance> {
     })
 }
 
+/// The read behind `green_pull_request_head`. Whatever GitHub cannot say is "no".
+pub fn green_head(github: &dyn GithubPulls, repo_path: &str, branch: &str, tip: &str) -> Option<String> {
+    let repo = github.repo(repo_path).ok()?;
+    let pr = github.open_pull_request(repo_path, &repo, branch).ok()??;
+    if pr.head_ref_oid.as_deref() != Some(tip) {
+        return None;
+    }
+    let state = github.pull_request_state(repo_path, &repo, pr.number).ok()?;
+    (!state.checks_pending && state.checks_green).then(|| tip.to_string())
+}
+
 impl LandingSteps for CrateSteps {
+    fn green_pull_request_head(&self, repo: &str, branch: &str, tip: &str) -> Answer<Option<String>> {
+        Ok(green_head(self.github.as_ref(), repo, branch, tip))
+    }
+
     fn undo_merge(&self, merge: LandMerge<'_>) -> Answer<Option<String>> {
         let LandMerge { cwd, branch, default_branch, before, live } = merge;
         Ok(undo_land_merge(self.git(), &land_merge_undo::LandMerge { cwd, branch, default_branch, before, live }))

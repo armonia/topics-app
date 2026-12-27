@@ -55,6 +55,11 @@ pub(super) struct Landing<'a> {
     /// GitHub's queue is asked once per land.
     queue_answer: Option<Stop>,
     pub mixed: Option<Mixed>,
+    /// The branch's tip before a realign made here moved it.
+    tip_before_realign: Option<String>,
+    /// Set when the land may only go through the card's pull request: no local merge
+    /// in its place.
+    pub(super) pr_only: bool,
 }
 
 impl<'a> Landing<'a> {
@@ -78,6 +83,8 @@ impl<'a> Landing<'a> {
             merge_message: head(&one_line(&format!("merge task {task_id}: {title}")), 200),
             queue_answer: None,
             mixed: None,
+            tip_before_realign: None,
+            pr_only: false,
         }
     }
 
@@ -150,6 +157,7 @@ impl<'a> Landing<'a> {
         let mut total = count(&ahead.stdout);
         // With no local main the pull request is merged outside the board, on the
         // head GitHub has: a realign commit made here would never reach it.
+        self.tip_before_realign = ports.word(&self.repo, &["rev-parse", "--verify", "--quiet", &format!("{}^{{commit}}", self.branch)])?;
         if self.has_local_main {
             if let Some(stopped) = self.realign()? {
                 return Ok(Some(stopped));
@@ -351,19 +359,44 @@ impl<'a> Landing<'a> {
         own_refs.extend(self.declared.iter().flat_map(|d| d.own_refs.iter().cloned()));
         // Rounds of this card that never entered review are not written on it.
         let own_prefixes = [format!("claude/card-{}-", head(self.task_id, 8))];
-        let Some(others) = ports.commits.other_local_branches(&self.repo, &self.branch, &self.base, &own_refs, &own_prefixes)? else {
+        let mut others = ports.commits.other_local_branches(&self.repo, &self.branch, &self.base, &own_refs, &own_prefixes)?;
+        if others.is_none() && self.lands_by_pull_request()? {
+            others = Some(Vec::new());
+        }
+        let Some(mut others) = others else {
             return stop(
                 LandSkipCode::Unisolable,
                 format!("non ho potuto elencare i branch di '{}', quindi non so quali commit di '{}' siano di questa card: non pubblico un ramo che potrebbe portare lavoro di un'altra sessione", self.repo, self.branch), // allow-italian: shown on the card
             );
         };
-        if !others.is_empty() || self.delivery.no_realign {
+        if !others.is_empty() || (self.delivery.no_realign && !self.pr_only) {
             let mine = ports.commits.count_own_commits(&self.repo, &self.branch, &self.base, &others)?;
+            let none_of_its_own = mine == Some(0) && total.is_some_and(|total| total > 0);
+            if !others.is_empty() && (mine.is_none() || none_of_its_own) && self.lands_by_pull_request()? {
+                // The whole range lands, so the attribution gate below reads all of it.
+                others.clear();
+                return self.attribution(&others);
+            }
             if let Some(stopped) = self.shared_with(&others, mine, total)? {
                 return Ok(Some(stopped));
             }
         }
         self.attribution(&others)
+    }
+
+    /// «Which commits are this card's?» is never asked back to the agent when its pull
+    /// request is open and green on this very tip: the card is approved, so GitHub merges
+    /// that head. From then on nothing is merged locally: only what the request's CI saw.
+    pub(super) fn lands_by_pull_request(&mut self) -> Answer<bool> {
+        if self.pr_only {
+            return Ok(true);
+        }
+        let Some(tip) = self.tip_before_realign.clone().filter(|t| !t.is_empty()) else { return Ok(false) };
+        let Some(head) = self.ports.steps.green_pull_request_head(&self.repo, &self.branch, &tip)? else { return Ok(false) };
+        self.pr_only = true;
+        // A realign commit made just now is not on the pull request: its head is what lands.
+        self.pinned = Some(head);
+        Ok(true)
     }
 
     fn shared_with(&mut self, others: &[String], mine: Option<i64>, total: Option<i64>) -> Answer<Stop> {
@@ -399,7 +432,12 @@ impl<'a> Landing<'a> {
         if total <= mine {
             return Ok(None);
         }
-        if self.delivery.no_realign {
+        let (branch, base) = (self.branch.clone(), self.base.clone());
+        let _ = &base;
+        if self.pr_only {
+            return Ok(None);
+        }
+        if self.delivery.no_realign && !self.lands_by_pull_request()? {
             return stop(
                 LandSkipCode::NotAsMeasured,
                 format!("'{branch}' porta anche commit di altre card ({} su {total}): per atterrare solo i suoi andrebbero ricopiati, e il risultato non sarebbe l'albero misurato. Guardalo e premi «Landa su main»", total - mine), // allow-italian: shown on the card
