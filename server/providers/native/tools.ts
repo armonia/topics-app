@@ -448,6 +448,9 @@ async function runCommand(
   const heavyLease = owner?.command && isHeavyCommand(owner.command)
     ? await acquireHeavySlotForCommand({ label: heavyLabel(owner.command), signal })
     : null;
+  // A chat's command is marked, so what it leaves running is recorded as the chat's.
+  const chat = owner?.sessionKey && owner.command ? { key: owner.sessionKey, mark: newMark() } : null;
+  const marks = chat ? chatEnv(chat.mark, await ownedProcesses(chat.key)) : null;
   if (signal?.aborted) { heavyLease?.release(); return { out: MOTIVO_ANNULLATO, code: null, annullato: true }; }
   return new Promise((res) => {
     // An agent's command runs at agent priority (nice 15, `utility` QoS, see
@@ -458,9 +461,7 @@ async function runCommand(
     // (`delegate`, a script) can hand work back to THIS chat on the engine
     // (`/api/sessions/:key/agents/spawn`) instead of reaching for a CLI.
     let env = owner?.sessionKey ? { ...agentBaseEnv(), TOPICS_SESSION_KEY: owner.sessionKey } : agentBaseEnv();
-    // A chat's command is marked, so what it leaves running is recorded as the chat's.
-    const chat = owner?.sessionKey && owner.command ? { key: owner.sessionKey, mark: newMark() } : null;
-    if (chat) env = { ...env, ...chatEnv(chat.mark, ownedProcesses(chat.key)) };
+    if (marks) env = { ...env, ...marks };
     const child = spawn(argv[0]!, argv.slice(1), { cwd, stdio: ["ignore", "pipe", "pipe"], env });
     if (heavyLease) {
       child.once("exit", () => heavyLease.release());
@@ -524,17 +525,18 @@ async function runCommand(
       if (closed) return;
       closed = true;
       forgetCommand?.();
-      if (chat) {
-        // Before the answer: the next command must already find them.
-        try { recordProcesses(chat.key, leftBehind(chat.mark)); }
-        catch (error) { console.error("[chat-processes] record failed", error); }
-      }
       if (timer) clearTimeout(timer);
       if (drainTimer) clearTimeout(drainTimer);
       // The result travels on `onToolResult`: a tail still queued would land after it.
       if (tailTimer) clearTimeout(tailTimer);
       signal?.removeEventListener("abort", suAbort);
-      res({ ...r, ...(annullato ? { annullato: true } : {}) });
+      const answer = () => res({ ...r, ...(annullato ? { annullato: true } : {}) });
+      if (!chat) return answer();
+      // Recorded before the answer: the next command must already find them.
+      void leftBehind(chat.mark)
+        .then((left) => recordProcesses(chat.key, left))
+        .catch((error) => console.error("[chat-processes] record failed", error))
+        .finally(answer);
     };
     // The answer goes out after the grace EVEN IF no event arrives: killing is a
     // request, not a guarantee. The leader may already be gone (its children
