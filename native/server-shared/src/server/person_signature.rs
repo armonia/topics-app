@@ -225,6 +225,16 @@ pub async fn is_signed_by_this_app(req: &PersonRequest, ctx: &PersonContext<'_>,
     registered.as_deref().and_then(public_key).is_some_and(|key| signature_is_valid(req, &key, ctx.now))
 }
 
+/// A person and a real signature over this very request, their passkey or the
+/// registered key. No internal request and no missing key stands in, and the
+/// protection switched off does not either.
+pub async fn is_signed_by_person(req: &PersonRequest, ctx: &PersonContext<'_>, port: &impl PersonPort) -> bool {
+    if resolve_request_signer(&req.headers, ctx.db, ctx.home, port) != RequestSigner::Human {
+        return false;
+    }
+    passkey_is_valid(req, ctx.now, port) || is_signed_by_this_app(req, ctx, port).await
+}
+
 /// `isPersonByInterface`: for the actions that ask for a click and nothing more.
 pub fn is_person_by_interface(headers: &Headers, db: Option<&Connection>, home: &str, port: &impl PersonPort) -> bool {
     resolve_request_signer(headers, db, home, port) == RequestSigner::Human
