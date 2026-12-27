@@ -77,6 +77,12 @@ describe("fault cards land on the project that can cure them", () => {
     for (const report of CASES.slice(1)) expect(notes.some((n) => n.content.includes(report.text))).toBe(true);
   });
 
+  test("a fault that comes back in the same words reopens its concluded card", async () => {
+    const first = await open(CASES[0]!);
+    db.run("UPDATE tasks SET status = 'done', done_actor = 'system', completed_at = ? WHERE id = ?", [new Date().toISOString(), first.body.id]);
+    expect((await open(CASES[0]!)).body).toMatchObject({ merged: true, id: first.body.id, status: "todo" });
+  });
+
   test("a report that cannot name the cure is moved by the next one, unasked", async () => {
     const first = await open({ ...CASES[0]!, description: "Il job resta appeso." });
     expect(cards()).toEqual([{ id: first.body.id, project_id: OTHER_BOARD }]);
