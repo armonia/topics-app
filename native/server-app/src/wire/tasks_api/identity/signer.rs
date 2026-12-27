@@ -5,13 +5,14 @@
 //! cover method, path and body, so a request carrying one cannot be judged here:
 //! it is an error, never a yes.
 
-use std::path::Path;
 
 use serde_json::{json, Value};
 use topics_server_agents_around::ports::{AgentAuth, CreatedByGrammar};
 use topics_server_core::dirs;
 use topics_server_metering::machine::session_token::{self, SessionProof};
-use topics_server_system_around::security::person_key::{root_anchor_path, PersonKeys};
+use topics_server_system_around::security::person_key::root_anchor_path;
+
+use crate::wire::chat_around::person::system_keys;
 use topics_server_system_around::security::passkey::PASSKEY_HEADER;
 
 use crate::wire::tasks_api::{not_wired, Env};
@@ -148,11 +149,6 @@ fn could_be_signature(header: &str, now: i64) -> bool {
     digits && nonce_ok && !signature.is_empty() && ts.parse::<i64>().is_ok_and(|ts| (now - ts).abs() <= SIGNATURE_WINDOW_MS)
 }
 
-fn registered_key(home: &Path, anchored: bool) -> Option<String> {
-    let anchor = if anchored { root_anchor_path(std::env::consts::OS) } else { None };
-    PersonKeys::new(home.to_path_buf(), anchor, None).read()
-}
-
 /// `isVerifiedPerson`. The server's own requests (`isInternalRequest`) do not come over HTTP.
 pub(super) fn is_verified_person(env: &Env, headers: &Headers) -> Result<bool, PortError> {
     if !is_person_by_interface(env, headers) {
@@ -170,7 +166,11 @@ pub(super) fn is_verified_person(env: &Env, headers: &Headers) -> Result<bool, P
     if passkey {
         return Err(unjudged());
     }
-    if registered_key(&dirs::topics_home(), anchored).is_none() {
+    let keys = system_keys(dirs::topics_home());
+    if keys.awaits_confirmation() {
+        return Ok(false);
+    }
+    if keys.read().is_none() {
         // Bun's compatibility door, off macOS only (`noKeyRefuses`).
         let required = std::env::var("TOPICS_REQUIRE_PERSON_SIGNATURE").is_ok_and(|v| v == "1");
         return Ok(!anchored && !required);

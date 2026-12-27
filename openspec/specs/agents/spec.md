@@ -1236,7 +1236,7 @@ Reserved to the person is ONLY the direction that concedes or approves, where an
 
 The confirmation of a mail or a Google write (panel or card thread) is NOT in this inventory and SHALL ask for no signature, key registered or not: the click from the interface is enough. A request carrying an agent credential, or no interface mark, SHALL NOT count as that yes (403 on the panel, a plain note in the card thread), and without a yes nothing is sent (OUTBOUND-03).
 
-With no key registered, the interface mark alone passes off macOS (web, headless, fresh install) unless `TOPICS_REQUIRE_PERSON_SIGNATURE=1`; on macOS no key means the reserved actions are refused (PERSON-SIG-05). A credential of an agent never passes, with or without the mark. The refusal is a 403 saying only the person can do it.
+With no key registered, the interface mark alone passes off macOS (web, headless, fresh install) unless `TOPICS_REQUIRE_PERSON_SIGNATURE=1`; on macOS no key means the reserved actions are refused (PERSON-SIG-05), and so it does on a Linux or Windows desktop where the administrator can be asked, until a key is installed (PERSON-SIG-17). A credential of an agent never passes, with or without the mark. The refusal is a 403 saying only the person can do it.
 
 #### Scenario: The interface mark is not enough once a key is registered
 - **GIVEN** a key is registered
@@ -1273,7 +1273,7 @@ The server's internal calls (digest replies, the board) SHALL pass without a sig
 
 ### Requirement: PERSON-SIG-04 — Registering the key
 
-The server keeps the public key in one file of its home. The first key wins; a different one needs the current key's signature over `enroll\n<new key>` or a one-time code sent on the owner's verified channel (PERSON-SIG-05). Every change is broadcast to the person. This describes the home-file store used where the root anchor is off (not macOS); on macOS PERSON-SIG-11 replaces it: no code, the phone approves and the replace signature carries a nonce and an expiry.
+The server keeps the public key in one file of its home. The first key wins; a different one needs the current key's signature over `enroll\n<new key>` or a one-time code sent on the owner's verified channel (PERSON-SIG-05). Every change is broadcast to the person. This describes the home-file store used where the root anchor is off (not macOS); on macOS PERSON-SIG-11 replaces it: no code, the phone approves and the replace signature carries a nonce and an expiry. On Linux and Windows, where the person can be asked, the administrator's copy takes the home file's place (PERSON-SIG-17).
 
 #### Scenario: Agent tries to register
 - **GIVEN** no key
