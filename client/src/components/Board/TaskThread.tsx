@@ -252,7 +252,7 @@ export function TaskComposer({ dock, agentBusy, attachments, busy, commentCursor
               text={draft}
               onOpenSession={onOpenTopic && canOpenTaskSession(sessionState) && task?.assignedTopicId ? () => onOpenTopic(task.assignedTopicId!) : undefined}
             />
-            <div data-testid="task-composer" className={COMPOSER_CARD}>
+            <div data-testid="task-composer" className={`focus-box ${COMPOSER_CARD}`}>
             {attachments.length > 0 && (
               <div className="flex flex-wrap gap-1.5 p-2">
                 {attachments.map((a) => (

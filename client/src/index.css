@@ -1063,9 +1063,9 @@ html:not(.dark) [data-update-kind] .text-primary {
 
 /* WHAT HAS THE FOCUS: ONE RULE, THREE CASES (DESIGN.md, `lib/focusRule.test.ts`).
    Unlayered on purpose, so no utility can draw a form of its own beside it.
-   1. A field that is the only thing to use and already holds the caret
-      (`data-sole-field`): nothing around it.
-   2. Any other field: a blue line exactly over its border, plus a soft halo.
+   1. The only field of its surface (`data-sole-field`: the command field, the
+      new tab, the chat's, the new task's): nothing around it.
+   2. Any other field: a blue line exactly over its border.
       With the mouse as with the keyboard. When the box around the field is what
       a person sees as the field, the box wears it (`focus-box`).
    3. A button, a row, a tab: a ring inside its own shape, from the keyboard only,
@@ -1073,12 +1073,10 @@ html:not(.dark) [data-update-kind] .text-primary {
 :root { --focus: #0066ff; }
 .dark { --focus: #4d94ff; }
 :is(textarea, select, input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'], [type='button'], [type='submit'])):focus { outline: none; }
-/* The chat's composer keeps its own form: it is being laid out again on its own. */
-:is(textarea, select, input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'], [type='button'], [type='submit'])):focus:not([data-sole-field], .focus-box *, .xterm *, [data-testid='chat-message-input'], [data-testid='task-reply-input']),
+:is(textarea, select, input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'], [type='button'], [type='submit'])):focus:not([data-sole-field], .focus-box *, .xterm *),
 .focus-box:has(:is(textarea, select, input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'], [type='button'], [type='submit'])):focus) {
   outline: 1px solid var(--focus);
   outline-offset: -1px;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 22%, transparent), var(--tw-shadow, 0 0 #0000);
 }
 :is(button, a, summary, [role='button'], [role='tab'], [tabindex='0']:not(.outline-none, input, textarea, select), input:is([type='checkbox'], [type='radio'], [type='range'], [type='color'])):focus-visible {
   outline: 2px solid var(--focus);

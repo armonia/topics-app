@@ -12,7 +12,6 @@ const ROOT = join(import.meta.dir, '..');
 
 /** Where a form of its own is still right, each with its reason. */
 const EXEMPT: Record<string, string> = {
-  'components/Chat/composerStyles.ts': 'the chat composer is being laid out again on its own',
   'components/Browser/RemoteBrowserPanel.tsx': 'the surface of a web page, not a control',
 };
 
@@ -37,7 +36,7 @@ describe('one rule for what has the focus', () => {
       return EXEMPT[name] ? [] : formsIn(readFileSync(path, 'utf8')).map((form) => `${name}: ${form}`);
     });
     // Take the class off: the rule draws it. A box that holds the field takes `focus-box`,
-    // the only field of a surface that opens with the caret takes `data-sole-field`.
+    // the only field of its surface takes `data-sole-field`.
     expect(own).toEqual([]);
   });
 
