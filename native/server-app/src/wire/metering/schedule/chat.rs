@@ -122,9 +122,9 @@ fn text(value: &Column) -> Option<String> {
 }
 
 impl ChatRuntime for Chat {
-    fn post(&self, path: &str, body: &Value) -> Result<ChatReply, String> {
+    fn post(&self, body: &Value, sender: &Value) -> Result<ChatReply, String> {
         let (app, handle) = here(&self.app)?;
-        let response = wait_on(&handle, route::post(&app, path, body.to_string()))?;
+        let response = wait_on(&handle, route::post_from(&app, body.to_string(), sender.clone()))?;
         let status = response.status().as_u16();
         if response.status().is_success() {
             let stream: Box<dyn TurnStream> = Box::new(Stream { handle, body: Some(response.into_body()) });

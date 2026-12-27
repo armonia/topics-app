@@ -234,6 +234,8 @@ describe("turn origin", () => {
       const bun = top();
       origin.attendedBySteer(bun as any, { into, replay });
       expect(await rust("steered", { top: top(), into, replay })).toEqual({ mark: json(origin.steeredMark({ into, replay })), top: bun });
+      const route = { from: { kind: "chat" as const, id: "a", name: "A" }, to: { kind: "chat" as const, id: "b", name: "B" } };
+      expect((await rust("steered", { top: top(), into, replay, route })).mark).toEqual(json(origin.steeredMark({ into, replay, route })));
     }
   });
 });

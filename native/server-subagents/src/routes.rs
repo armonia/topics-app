@@ -58,6 +58,9 @@ pub struct Call {
     pub body: Option<Value>,
     /// `agentAuthOk`: the request carries the daemon token.
     pub authorized: bool,
+    /// The sending end of a `spawn` or a `send`, as its request proved it
+    /// (`server-shared`, `message_route`).
+    pub sender: Option<Value>,
 }
 
 /// `ctx.json` below 400, `ctx.errorResponse` from there up.
@@ -562,6 +565,7 @@ impl Subagents {
                 prompt_snippet: Some(snippet),
                 runtime_reason: Some(if asked_text == Some("topics") { "asked" } else { "default" }.into()),
                 migrate: false,
+                sender: call.sender.clone(),
             };
             return match natives.spawn_native_child(&spawn) {
                 Ok((session_key, chat)) => {
@@ -794,7 +798,7 @@ impl Subagents {
                         return Err(Answer::error(500, error.to_string()));
                     }
                 }
-                let sent = natives.send_to_native_child(row, input).await.map_err(|(status, error)| Answer::error(status, error))?;
+                let sent = natives.send_to_native_child(row, input, call.sender.as_ref()).await.map_err(|(status, error)| Answer::error(status, error))?;
                 let mut out = json!({ "ok": true, "sent": input.len() });
                 if sent.resumed {
                     out["resumed"] = true.into();
@@ -830,14 +834,15 @@ impl Subagents {
     fn hold_send(&self, call: &Call, project_id: &str, input: &str) -> Routed {
         let inner = &self.inner;
         lock(&inner.held_sends).entry(call.agent_id.clone()).or_default().push(input.to_string());
-        let (me, parent_key, agent_id, authorized) = (Subagents { inner: inner.clone() }, call.parent_key.clone(), call.agent_id.clone(), call.authorized);
+        let (me, parent_key, agent_id) = (Subagents { inner: inner.clone() }, call.parent_key.clone(), call.agent_id.clone());
+        let (authorized, sender) = (call.authorized, call.sender.clone());
         let handle = tokio::runtime::Handle::current();
         let again = Box::new(move || {
             handle.spawn(async move {
                 let Some(inputs) = lock(&me.inner.held_sends).remove(&agent_id) else { return };
                 let joined = inputs.join("\n\n");
                 for _ in 0..HELD_SEND_TRIES {
-                    let call = Call { verb: Verb::Send, parent_key: parent_key.clone(), agent_id: agent_id.clone(), query: HashMap::new(), body: Some(json!({ "input": joined })), authorized };
+                    let call = Call { verb: Verb::Send, parent_key: parent_key.clone(), agent_id: agent_id.clone(), query: HashMap::new(), body: Some(json!({ "input": joined })), authorized, sender: sender.clone() };
                     let answer = me.answer(call).await;
                     if answer.status != 409 {
                         if answer.status >= 400 {
@@ -902,7 +907,7 @@ impl Subagents {
             let profile_of = |cwd: &str, agent: &str| {
                 read_agent_profiles(real_home(), Some(cwd)).into_iter().find(|p| p.name == agent).map(|p| Profile { path: p.path, tools: p.tools })
             };
-            if let Some(session_key) = natives.move_cli_child_to_engine(row, &data, chat, parent_cwd.as_deref(), &known, &profile_of).await {
+            if let Some(session_key) = natives.move_cli_child_to_engine(row, &data, chat, parent_cwd.as_deref(), &known, &profile_of, call.sender.as_ref()).await {
                 return Ok(Answer::json(json!({ "ok": true, "sent": sent, "resumed": true, "runtime": "topics", "sessionKey": session_key })));
             }
         }

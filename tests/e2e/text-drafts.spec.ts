@@ -3,6 +3,7 @@ import { test } from "./fixtures/chat.fixture";
 import { goToApp, openTopic } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
+import { DESKTOP, shoot } from "./helpers/visual-proof";
 
 hermetic(test);
 
@@ -21,8 +22,8 @@ test.describe("Draft of the free answer to an open question", () => {
   let sessionKey: string;
 
   test.beforeAll(async ({ request }) => {
-    topicName = `draft-${Date.now()}`;
-    otherName = `elsewhere-${Date.now()}`;
+    topicName = "Module naming";
+    otherName = "Weekly report";
     topicId = (await createTopic(request, topicName)).id;
     otherId = (await createTopic(request, otherName)).id;
     const full = await (await request.get(`/api/topics/${topicId}`)).json();
@@ -73,6 +74,11 @@ test.describe("Draft of the free answer to an open question", () => {
     await field.fill("call it harbor");
     await expect(field).toHaveValue("call it harbor");
 
+    await page.reload();
+    // The pictures come before the assertion, so a build without drafts gives the "before" with the field empty.
+    await shoot(page, "open-question", field, () => page.goto(`/topic/${topicId}`).then(() => {}));
+    await page.setViewportSize(DESKTOP);
+    // Back from the phone width: a load at this size puts the sidebar in place again.
     await page.reload();
     await expect(field).toHaveValue("call it harbor", { timeout: 15_000 });
 
