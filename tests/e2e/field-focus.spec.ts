@@ -1,6 +1,6 @@
 /**
  * LAYOUT-FOCUS-01: the only field of its surface draws nothing when it takes the
- * focus, any other draws one line over its border and nothing more. Read as a
+ * focus, any other draws one line over its border and a soft halo around it. Read as a
  * difference between with and without the focus, on the field and the boxes
  * around it, so a mark drawn by any of them is seen.
  */
@@ -54,9 +54,9 @@ test("the text of a new task draws nothing around it", async ({ page }) => {
   expect(await markOf(page.getByPlaceholder("Descrivi un task per l'agent"))).toEqual([]);
 });
 
-test("a field among others draws one line over its border, and no halo", async ({ page }) => {
+test("a field among others draws one line over its border, and a halo", async ({ page }) => {
   await goToApp(page);
   await page.getByTestId(`pane-tab-${chat}`).click({ button: "right" });
   await page.getByTestId("tab-sheet").getByRole("menuitem", { name: "Impostazioni della chat" }).click();
-  expect(await markOf(page.getByRole("dialog").getByRole("textbox").first())).toEqual(["0: solid 1px -1px"]);
+  expect(await markOf(page.getByRole("dialog").getByRole("textbox").first())).toEqual(["0: solid 1px -1px + shadow"]);
 });

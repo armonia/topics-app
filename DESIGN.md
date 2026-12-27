@@ -141,8 +141,10 @@ barra dei menu.
 
 - *L'unico campo della sua superficie* (⌘K, nuova tab, ricerca dentro un menu, messaggio della chat,
   task nuovo): nessun contorno, basta il cursore. Col contrasto forzato del sistema torna la linea.
-- *Campo in un modulo o in una barra*: una linea blu sopra il suo bordo e basta, senza alone. Uguale
-  con mouse e tastiera, segue il raggio, non sposta niente.
+- *Campo in un modulo o in una barra* (anche la risposta dentro un task): una linea blu sopra il suo
+  bordo, più un alone di 3 px al 22%. Uguale con mouse e tastiera, segue il raggio, non sposta niente.
+  Scelto da Attilio il 28/12/2026 sulle foto affiancate, contro «solo linea» e «nessun segno». Chi
+  taglia l'alone ha torto: si dà aria al contenitore, non si toglie l'alone.
 - *Pulsante, riga, tab*: anello di 2 px, solo da tastiera, disegnato dentro la sua forma: così segue
   il raggio e nessun contenitore lo taglia.
 
