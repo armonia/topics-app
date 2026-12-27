@@ -108,13 +108,13 @@ pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
             let app = app.clone();
             async move {
                 let (head, body) = req.into_parts();
-                let Ok(body) = axum::body::to_bytes(body, 1024 * 1024).await else { return Reply::error(413, "body too large") };
+                let Ok(body) = axum::body::to_bytes(body, 1024 * 1024).await else { return failed(413, "body too large") };
                 // Off the async workers: the scan of a large database takes many seconds.
                 let done = tokio::task::spawn_blocking(move || {
                     let host = Host::new(&app, ctx);
                     answer(&host, &head, &body, &id, files)
                 });
-                done.await.unwrap_or_else(|error| Reply::error(500, &error.to_string()))
+                done.await.unwrap_or_else(|error| failed(500, &error.to_string()))
             }
         }
     };
@@ -129,6 +129,11 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 fn coded(status: u16, error: &str, code: &str) -> Response {
     Reply::json_status(status, json!({ "error": error, "code": code }))
+}
+
+/// As `json` of Bun: `no-store`, which `Reply::error` does not say.
+fn failed(status: u16, error: &str) -> Response {
+    Reply::json_status(status, json!({ "error": error }))
 }
 
 fn expired() -> Response {
@@ -160,19 +165,19 @@ fn answer(host: &Host, head: &Parts, body: &Bytes, id: &str, files: bool) -> Res
         return coded(403, "only a person can delete a chat, from the app", "person_only");
     }
     let Some(topic) = host.topic_by_id(id) else {
-        return host.failure().map_or_else(|| Reply::error(404, "Topic not found"), |(status, why)| Reply::error(status, &why));
+        return host.failure().map_or_else(|| failed(404, "Topic not found"), |(status, why)| failed(status, &why));
     };
     if host.is_global_orchestrator_topic(id) {
         return coded(403, "the global coordinator cannot be deleted", "orchestrator_topic_invariant");
     }
-    let Some(db) = host.open_reader() else { return Reply::error(500, "the database cannot be read") };
+    let Some(db) = host.open_reader() else { return failed(500, "the database cannot be read") };
     let work = Work { host, topic: &topic, places: &deletions.places };
     let done = match (post, files) {
         (true, _) => remove(&work, &deletions, &db, body),
         (_, true) => list_files(&work, &deletions, &db, head.uri.query().unwrap_or_default()),
         _ => preview(&work, &deletions, &db),
     };
-    done.unwrap_or_else(|why| Reply::error(500, &why))
+    done.unwrap_or_else(|why| failed(500, &why))
 }
 
 fn preview(work: &Work<'_>, deletions: &Deletions, db: &Connection) -> Result<Response, String> {
