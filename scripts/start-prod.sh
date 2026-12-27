@@ -486,10 +486,11 @@ while [ "$SHUTTING_DOWN" != 1 ]; do
   # The Rust server without Bun, only while the switch says so (off by default).
   ENGINE=bun
   if [ "$(cat "$ENGINE_HOME/server-engine" 2>/dev/null)" = rust ]; then
-    if [ -x "$ENGINE_HOME/server-rs/topics-server-rs" ]; then
+    # The program of THIS tree, by key (server-program.ts): any other one is refused.
+    if _program=$("$BUN" "$CODE_DIR/scripts/server-program.ts" path "$RUN_DIR"); then
       ENGINE=rust
     else
-      env "${RUN_ENV[@]}" "$BUN" "$CODE_DIR/scripts/server-engine.ts" revert "no Rust binary to run"
+      env "${RUN_ENV[@]}" "$BUN" "$CODE_DIR/scripts/server-engine.ts" revert "${_program:-no Rust program to run}"
     fi
   fi
   if [ "$ENGINE" = rust ]; then
@@ -500,8 +501,8 @@ while [ "$SHUTTING_DOWN" != 1 ]; do
       sleep 1
       continue
     fi
-    env -u BUN_OPTIONS "${RUN_ENV[@]}" TOPICS_RUST_SOLO=1 TOPICS_FRONT_ROOT="$RUN_DIR" \
-      "$ENGINE_HOME/server-rs/topics-server-rs" &
+    # The argument is for `ps`: release.sh prune keeps a release a live command line names.
+    env -u BUN_OPTIONS "${RUN_ENV[@]}" TOPICS_RUST_SOLO=1 TOPICS_FRONT_ROOT="$RUN_DIR" "$_program" "$RUN_DIR/" &
   elif [ -n "${TOPICS_SERVER_BUN_OPTIONS:-}" ]; then
     echo "[start-prod] server with BUN_OPTIONS='${TOPICS_SERVER_BUN_OPTIONS}' (from ~/.topics-server-env)"
     env "${RUN_ENV[@]}" BUN_OPTIONS="$TOPICS_SERVER_BUN_OPTIONS" "$BUN" run "$RUN_DIR/server.ts" &

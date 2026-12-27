@@ -31,7 +31,12 @@
 # git does not track, exactly like scripts/live-checkout-fallback.sh, and the server is told
 # the root explicitly (start-prod.sh). Deleting a release deletes code only.
 #
+# With the Rust server on (~/.topics/server-engine says rust) a release also needs the program
+# built from its own sources (server-program.ts): until CI has a green one, `current` stays
+# where it is, the log says what is awaited, and the next round tries again.
+#
 # Exit: 0 ok · 2 usage/unknown rev · 3 build failed (`current` untouched) · 4 not ready
+#       · 5 the Rust program of the release is not there yet (`current` untouched)
 #       · 9 the server came back on another release (the boot check rolled the new one back)
 # A restart that is still waiting for the agents is NOT a failure: exit 0, `pending`.
 # The whole body is one { ... } block: bash parses it before running, so replacing this file
@@ -263,11 +268,26 @@ warm_indexes() { # warm_indexes <sha>
   fi
 }
 
+rust_on() { [ "$(cat "${TOPICS_HOME:-$HOME/.topics}/server-engine" 2>/dev/null)" = rust ]; }
+server_program() { # server_program <command> <args...>
+  local bun; bun=$("$(dirname "$0")/pinned-bun.sh" 2>/dev/null || command -v bun)
+  "$bun" "$(dirname "$0")/server-program.ts" "$@"
+}
+
 cmd_switch() {
   local sha cur
   sha=$(resolve_sha "${1:?usage: release.sh switch <sha>}") || die 2 "rev sconosciuta: $1"
   ready "$sha" || die 4 "${sha:0:10} non e' una release pronta: prima release.sh build"
   cur=$(link_target current)
+  if rust_on; then
+    local program
+    program=$(server_program ensure "$REPO" "$sha") || {
+      say "WAITING, ${sha:0:10} not switched on (current stays on ${cur:0:10}): $program"
+      # The rounds that wait build a folder each: they are pruned like the others.
+      cmd_prune; exit 5
+    }
+    say "Rust program of ${sha:0:10}: $program"
+  fi
   if [ "$cur" != "$sha" ]; then
     [ -n "$cur" ] && point previous "$cur"
     point current "$sha"
@@ -326,6 +346,7 @@ cmd_prune() {
     fi
     remove_release "$s" && say "tolta ${s:0:10}"
   done
+  if rust_on; then server_program prune "$REPO" "$RELEASES" >>"$LOG" 2>&1; fi
   return 0
 }
 
