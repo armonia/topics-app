@@ -1,8 +1,8 @@
-//! PERSON-SIG-17: off macOS the public key is the one an administrator
+//! PERSON-SIG-18: off macOS the public key is the one an administrator
 //! installed. The platform is simulated: the files of this test belong to the
 //! user who runs it, and `trusted_owner` says who "root" is.
 //!
-//! @covers PERSON-SIG-17
+//! @covers PERSON-SIG-18
 #![cfg(unix)]
 
 use std::fs;

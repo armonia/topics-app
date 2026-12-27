@@ -7,6 +7,12 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use serde_json::{json, Value};
+use topics_server_chat::resume::permission_bridge::{PermissionBridge, PERMISSION_TTL_MS};
+use topics_server_chat_around::waiting_ask::waiting_ask_started_at;
+use topics_server_core::rusqlite::types::Value as Sql;
+use topics_server_core::rusqlite::OptionalExtension;
+use topics_server_providers::registry::Registry;
+use topics_server_shared::server::ask_user_bridge::AskUserBridge;
 use topics_server_chat::api::{TurnLedger, TurnSource};
 use topics_server_chat_api::api::{resend_held_chat, Answer, ChatRequest, Route};
 use topics_server_chat_around::hook_continuation::last_row_id_of;
@@ -16,7 +22,7 @@ use topics_server_fleet::machine::cpu::machine_cores;
 use topics_server_fleet::machine::host::load_average;
 use topics_server_prompt::service::PromptService;
 use topics_server_shared::server::turn_ceiling::{machine_noun, turn_ceiling_defaults, TurnCeiling, TurnCeilingHost};
-use topics_server_shared::server::turn_ceiling_door::{SendHeld, TurnDoor};
+use topics_server_shared::server::turn_ceiling_door::{HeldFile, SendHeld, TurnDoor};
 
 use crate::wire::chat_api::turn::{Again, Columns};
 use crate::App;
@@ -24,6 +30,28 @@ use crate::App;
 struct Host {
     app: Weak<App>,
     cores: usize,
+    marks: HeldFile,
+}
+
+/// Is this chat waiting for a person (`awaitingPersonSince`): a question or a
+/// permission of its provider or of a bridge, or the one its last row holds,
+/// which is all a restart leaves. Such a turn takes no place on the machine.
+fn awaits_person(app: &App, session_key: &str) -> bool {
+    let providers = app.services.find::<Registry>().map(|r| r.registered()).unwrap_or_default();
+    if providers.iter().any(|p| p.pending_input_since(session_key).is_some()) {
+        return true;
+    }
+    let asked = app.services.find::<AskUserBridge>().and_then(|b| b.pending_ask_age_ms(session_key, None));
+    let permission = app.services.find::<PermissionBridge>().and_then(|b| b.pending_age_ms(session_key, now_ms()));
+    if asked.is_some() || permission.is_some_and(|age| age < PERMISSION_TTL_MS) {
+        return true;
+    }
+    let session = session_key.to_string();
+    let row = app.ctx.db.read_blocking(move |db| {
+        db.query_row("SELECT tool_calls, blocks FROM messages WHERE session_key = ?1 ORDER BY sort_order DESC LIMIT 1", [&session], |r| Ok((r.get::<_, Sql>(0)?, r.get::<_, Sql>(1)?))).optional()
+    });
+    let decode = |v: Sql| topics_server_db::decode_col(&v).ok().flatten();
+    row.ok().flatten().is_some_and(|(calls, blocks)| waiting_ask_started_at(decode(calls).as_deref(), decode(blocks).as_deref(), Some(now_ms() as f64), false).is_some())
 }
 
 impl TurnCeilingHost for Host {
@@ -45,7 +73,20 @@ impl TurnCeilingHost for Host {
                 }
             }
         }
+        open.retain(|session| !awaits_person(&app, session));
         open.into_iter().collect()
+    }
+
+    fn line_marks(&self) -> Vec<(String, i64)> {
+        self.marks.marks()
+    }
+
+    fn mark_line(&self, session_key: &str, since: i64) {
+        self.marks.mark(session_key, since);
+    }
+
+    fn forget_line(&self, session_key: &str) {
+        self.marks.forget(session_key);
     }
 
     fn load_per_core(&self) -> Option<f64> {
@@ -74,12 +115,12 @@ pub(crate) fn queued_frame(session_key: &str, queued: bool) -> Value {
 pub(super) fn install(app: &Arc<App>) {
     let asked = std::env::var("TOPICS_MAX_ACTIVE_TURNS").ok();
     let off = asked.as_deref().is_some_and(|v| v.trim() == "0") || std::env::var("TOPICS_E2E").is_ok_and(|v| v == "1");
+    let file = topics_server_core::dirs::state_dir(&app.root).join(".state/held-turns.json");
     let ceiling = (!off).then(|| {
         let cores = machine_cores();
-        let host = Arc::new(Host { app: Arc::downgrade(app), cores });
+        let host = Arc::new(Host { app: Arc::downgrade(app), cores, marks: HeldFile::new(file.clone()) });
         Arc::new(TurnCeiling::new(host, turn_ceiling_defaults(cores, asked.as_deref())))
     });
-    let file = topics_server_core::dirs::state_dir(&app.root).join(".state/held-turns.json");
     app.services.put(Arc::new(TurnDoor::new(ceiling, file)));
 }
 
@@ -266,6 +307,30 @@ mod tests {
             assert_eq!(self.door.held(), Vec::<HeldTurn>::new());
             self.posted.0.lock().unwrap().clone()
         }
+    }
+
+    /// Twelve chats open and four of them asking: they take no place.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_chat_that_waits_for_a_person_takes_no_place() {
+        let app = crate::wire::nodes::test_app("ceiling-waiting");
+        let ledger = app.services.find::<Mutex<TurnLedger>>().expect("ledger");
+        for chat in ["working", "asking-on-its-row", "asking-on-the-bridge"] {
+            ledger.lock().unwrap().set(chat, TurnSource::Route, true);
+        }
+        app.ctx
+            .db
+            .write(|db| {
+                db.execute_batch(
+                    r#"INSERT INTO messages (id, session_key, role, content, timestamp, sort_order, blocks)
+                       VALUES ('q','asking-on-its-row','assistant','','x',0,'[{"kind":"tool","toolCall":{"id":"a","name":"ask_user_question","status":"waiting_for_input"}}]');"#,
+                )
+            })
+            .await
+            .expect("row");
+        app.services.find::<PermissionBridge>().expect("bridge").begin("asking-on-the-bridge", "tool", PERMISSION_TTL_MS, now_ms(), None);
+        let host = Host { app: Arc::downgrade(&app), cores: 12, marks: HeldFile::new(app.ctx.data_dir.join("held-turns.json")) };
+        let open = tokio::task::block_in_place(|| host.active_sessions());
+        assert_eq!(open, ["working"]);
     }
 
     #[tokio::test(flavor = "multi_thread")]

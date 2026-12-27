@@ -77,6 +77,7 @@ use topics_server_worktrees::ports::{BranchPorts, MergedPullPorts};
 use super::tasks::Board;
 use crate::App;
 
+mod approval;
 mod capture;
 mod checks;
 mod doors;
@@ -89,6 +90,7 @@ mod release;
 pub(super) mod records;
 pub(super) use records::{deliver_to_review_by_system, record_delivery, record_landing_state};
 mod sweeps;
+pub(crate) use approval::BoardCards;
 
 fn not_wired(what: &str) -> String {
     format!("not wired: {what}")

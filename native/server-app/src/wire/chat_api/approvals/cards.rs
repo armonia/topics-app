@@ -8,48 +8,19 @@ use topics_server_core::rusqlite::OptionalExtension;
 use topics_server_landing::api::{LandingPhase, LandingTicket};
 use topics_server_landing::github::land_gate::Refusal;
 use topics_server_landing::github::person_ok_land::PersonOkLand;
-use topics_server_landing::ports::{Card, CardNote, Cards, ChatBoards};
+use topics_server_landing::ports::ChatBoards;
 use topics_server_tasks::pure::board_base::project_id_for_path;
 use topics_server_tasks::side::cards::task_id_prefix::{resolve_task_id_ref, TaskIdRef};
-use topics_server_tasks::AddCommentArgs;
+use topics_server_tasks_api::TasksApi;
 
 use super::super::topics::host::Host;
+use crate::wire::landing::{BoardCards, LandingDesk};
 use crate::wire::tasks::Board;
+use crate::wire::tasks_api::{checks_refusal, queue_gate};
+use crate::App;
 
 /// `UNASSIGNED_PROJECT_ID`: the board of the cards without a project.
 const UNASSIGNED: &str = "_none";
-
-/// Why a person's ok does not land yet: the land queue is not there.
-const NO_LAND: &str = "not wired: server-landing::enqueueLand";
-
-struct BoardCards {
-    board: Arc<Board>,
-    events: topics_server_core::Ctx,
-}
-
-impl Cards for BoardCards {
-    fn card(&self, task_id: &str, project_id: Option<&str>) -> Option<Card> {
-        let found = self.board.read(|svc| svc.get(task_id, project_id)).map_err(|e| eprintln!("[person-ok] card {task_id}: {}", e.message)).ok()??;
-        serde_json::to_value(found.task).ok().map(Card)
-    }
-
-    fn add_comment(&self, note: &CardNote<'_>) -> Result<(), String> {
-        let args = AddCommentArgs {
-            task_id: note.task_id.into(),
-            author: note.author.into(),
-            content: note.content.into(),
-            kind: note.kind.map(str::to_string),
-            project_id: note.project_id.map(str::to_string),
-            origin: note.origin.map(str::to_string),
-            ..Default::default()
-        };
-        self.board.write(move |svc| svc.add_comment(&args)).map(drop).map_err(|e| e.message)
-    }
-
-    fn publish(&self, project_id: &str, card: &Card) {
-        self.events.events.publish(json!({ "type": "task:updated", "projectId": project_id, "task": card.0 }));
-    }
-}
 
 /// `resolveSession(sessionKey)?.projectId` of `routes/tasks.ts`.
 struct SessionBoards {
@@ -90,28 +61,46 @@ impl ChatBoards for SessionBoards {
     }
 }
 
-/// Blocking. The land is refused until its queue exists: the ok is written on
-/// the card, which stays in review with a line that says why.
-pub(super) fn person_ok(board: Arc<Board>, host: Host) -> PersonOkLand {
+/// Blocking. The ok lands by the road of the board's button: the card's checks,
+/// the merge queue's gate, then the land queue.
+pub(super) fn person_ok(app: Arc<App>, board: Arc<Board>, host: Host) -> PersonOkLand {
     let ctx = host.ctx.clone();
+    let landing = app.clone();
     PersonOkLand {
         cards: Arc::new(BoardCards { board: board.clone(), events: ctx }),
         chats: Arc::new(SessionBoards { board, host }),
-        gate: Box::new(|_, _, _| Some(Refusal { status: 501, body: json!({ "error": NO_LAND }) })),
-        // Never reached: the gate above always refuses.
-        enqueue_land: Box::new(|_, task| LandingTicket {
-            task_id: task.to_string(),
-            phase: LandingPhase::Failed,
-            ahead: 0,
-            queued_at: String::new(),
-            settled_at: None,
-            error: Some(NO_LAND.to_string()),
-            outcome: None,
-            reason: None,
+        gate: Box::new(move |project_id, task_id, force| gate(&app, project_id, task_id, force)),
+        enqueue_land: Box::new(move |project_id, task_id| {
+            let queued = match landing.services.find::<LandingDesk>() {
+                Some(desk) => desk.enqueue_land(project_id, task_id, false, ""),
+                None => Err("not wired: server-landing::LandingDesk".to_string()),
+            };
+            queued.unwrap_or_else(|error| {
+                eprintln!("[person-ok] {task_id} not queued: {error}");
+                LandingTicket { task_id: task_id.to_string(), phase: LandingPhase::Failed, ahead: 0, queued_at: String::new(), settled_at: None, error: Some(error), outcome: None, reason: None }
+            })
         }),
     }
 }
 
-pub(super) fn approvable(board: Arc<Board>, host: Host, session_key: &str, ids: &[String]) -> Value {
-    json!(person_ok(board, host).approvable_cards(session_key, ids))
+/// The checks of the card, then the desk, then the merge queue. `None` lets it land.
+fn gate(app: &App, project_id: &str, task_id: &str, force: bool) -> Option<Refusal> {
+    let refused = |why: String| Some(Refusal { status: 409, body: json!({ "error": why }) });
+    let (Some(api), Some(desk)) = (app.services.find::<TasksApi>(), app.services.find::<LandingDesk>()) else {
+        return refused("not wired: server-landing::LandingDesk".to_string());
+    };
+    if let Some(refusal) = checks_refusal(&api, project_id, task_id, force) {
+        return Some(refusal);
+    }
+    if let Some(why) = desk.land_blocker(task_id) {
+        return refused(why);
+    }
+    match queue_gate(app, project_id, task_id, force) {
+        Ok(passed) => passed.err(),
+        Err(error) => refused(error.to_string()),
+    }
+}
+
+pub(super) fn approvable(app: Arc<App>, board: Arc<Board>, host: Host, session_key: &str, ids: &[String]) -> Value {
+    json!(person_ok(app, board, host).approvable_cards(session_key, ids))
 }

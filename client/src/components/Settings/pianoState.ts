@@ -132,7 +132,7 @@ export function postiValidi(n: number): number {
  *  interfaccia non conosce cade su quella generica, invece di sparire: un clic
  *  senza effetto è indistinguibile da un bottone rotto. */
 const CODES_CHECKOUT = new Set([
-  'not_configured', 'no_installation', 'bad_seats', 'upstream_error', 'unreachable',
+  'not_configured', 'no_installation', 'bad_seats', 'upstream_error', 'unreachable', 'person_only',
 ]);
 
 export function chiaveErroreCheckout(codice: string | undefined): string {
