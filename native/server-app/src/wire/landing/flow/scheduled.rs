@@ -2,7 +2,8 @@
 //! pass of `server-metering::review` over the doors the flow opens, and the machine
 //! it runs on (`services/scheduled-review*.ts`).
 
-use std::path::Path;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 use topics_server_core::js;
@@ -10,6 +11,7 @@ use topics_server_landing::ports::flow::{FlowCards, FlowHost, FlowNote, FlowSche
 use topics_server_landing::records::card_work_dirs;
 use topics_server_metering::review::api as review;
 use topics_server_metering::review::ports::{PrCi, ReviewDoors};
+use topics_server_native_agent::session::host_binary::{turn_host_binary, Lookup};
 use topics_server_tasks::reconciler::ReviewCi;
 
 use super::{Host, COMMAND_TIMEOUT};
@@ -68,8 +70,8 @@ impl ReviewDoors for Pass<'_> {
         let read = self.doors.person_paths().and_then(|paths| paths.iter().map(serde_json::to_value).collect::<Result<_, _>>().map_err(|e| e.to_string()));
         read.unwrap_or_else(|_| vec![Value::Null])
     }
-    fn inspect(&mut self, _: &Card, files: &[String]) -> Result<review::InspectionReport, String> {
-        reshape!(self.doors.inspect(files)?)
+    fn inspect(&mut self, _: &Card, files: &[String], unit_ran_in_ci: bool) -> Result<review::InspectionReport, String> {
+        reshape!(self.doors.inspect(files, unit_ran_in_ci)?)
     }
     fn false_main_claims(&mut self, _: &Card) -> Result<Option<Vec<String>>, String> {
         self.doors.false_main_claims()
@@ -108,6 +110,7 @@ impl ReviewDoors for Pass<'_> {
         match self.host.review_ci(card) {
             Ok(ReviewCi::Red { name }) => Some(PrCi::Red(name)),
             Ok(ReviewCi::Waiting { why } | ReviewCi::Expired { why }) => Some(PrCi::Held(why)),
+            Ok(ReviewCi::Go { unit_ran: true, .. }) => Some(PrCi::UnitRan),
             Ok(ReviewCi::Go { .. } | ReviewCi::Unread) => None,
             // Nothing is spent on a card whose CI could not even be asked.
             Err(why) => Some(PrCi::Held(why)),
@@ -158,8 +161,13 @@ impl FlowScheduled for Host {
     fn in_ci_phase(&self, card: &Value) -> bool {
         card["landIntent"].as_str().is_some_and(|who| !who.is_empty()) || card["stage"] == "ci"
     }
-    fn inspect(&self, repo: &str, task_id: &str, commit: &str, files: &[String]) -> Result<Value, String> {
-        let report = review::inspect_delivery(Path::new(repo), task_id, commit, files, &self.machine()?)?;
+    fn inspect(&self, repo: &str, task_id: &str, commit: &str, files: &[String], unit_ran_in_ci: bool) -> Result<Value, String> {
+        let named = std::env::var_os("TOPICS_TURN_HOST_BIN").filter(|bin| !bin.is_empty()).map(PathBuf::from);
+        // The variable, the checkout's own build, then the one this server starts turns with.
+        let mine = turn_host_binary(&BTreeMap::new(), &Lookup::here(self.app()?.root.clone()));
+        let turn_hosts = named.into_iter().chain([Path::new(repo).join(review::turn_host_path()), PathBuf::from(mine)]).collect();
+        let options = review::InspectOptions { unit_ran_in_ci, turn_hosts };
+        let report = review::inspect_delivery(Path::new(repo), task_id, commit, files, &options, &self.machine()?)?;
         serde_json::to_value(report).map_err(|e| e.to_string())
     }
     fn false_main_claims(&self, repo: &str, thread: &[Value]) -> Result<Option<Vec<String>>, String> {
