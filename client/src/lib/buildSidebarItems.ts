@@ -265,6 +265,8 @@ interface BuildSidebarItemsOpts {
    *  `projectPath` is a key here is grouped under the value instead of seeding
    *  a duplicate project row. Default empty: paths are taken as they are. */
   worktreeRoots?: Readonly<Record<string, string>>;
+  /** Folders of archived `projects` rows (`state/archivedProjects.ts`). */
+  archivedProjects?: ReadonlySet<string>;
   /** Everything known about worktrees (`state/projectRoots.ts`): a folder of any
    *  source resolves to its project. Wins over `worktreeRoots`. */
   projectRoots?: ProjectRootContext;
@@ -383,7 +385,7 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
     const worktreeFolder = worktreeFolderName(ts.cwd, roots);
     return worktreeFolder ? { worktreeFolder } : {};
   };
-  const { workspaceProjects = [], terminalSessions: allTerminals = [], browserContexts = [], showArchived, openPanels = [], projectOpenPanes = {}, attention = new Map(), pinnedIds = new Set<string>(), detachedTopicIds = new Map<string, { windowId: string; windowLabel?: string }>(), paneTitleById = new Map<string, string>(), paneUrlById = new Map<string, string>(), browserOriginById = new Map<string, BrowserOrigin>(), sessionLastActivityById = new Map<string, number>() } = opts;
+  const { workspaceProjects = [], terminalSessions: allTerminals = [], browserContexts = [], showArchived, openPanels = [], projectOpenPanes = {}, attention = new Map(), pinnedIds = new Set<string>(), detachedTopicIds = new Map<string, { windowId: string; windowLabel?: string }>(), paneTitleById = new Map<string, string>(), paneUrlById = new Map<string, string>(), browserOriginById = new Map<string, BrowserOrigin>(), sessionLastActivityById = new Map<string, number>(), archivedProjects = new Set<string>() } = opts;
   // Their terminal sub-agents go with them: here they would have no parent row.
   const agentTerms = agentTopicIds(opts.topics).size === 0 ? null : agentTerminalIds(opts.topics, allTerminals);
   const terminalSessions = agentTerms?.size ? allTerminals.filter((t) => !agentTerms.has(t.id)) : allTerminals;
@@ -512,6 +514,9 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
       addProject(origin.projectPath);
     }
   }
+
+  // An archived project with no chat of its own is listed with the archived rows, to be restored.
+  if (showArchived) for (const pp of archivedProjects) addProject(pp);
 
   // Group topics by project path
   const topicsByProject = new Map<string, Topic[]>();
@@ -848,7 +853,10 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
     // A closed project tab keeps its row until archived (the closed state).
     const projectClosed = !hasProjectTab && closedProjects.has(pp);
     const projectPinned = pinnedProjects.has(pp);
-    if (!hasProjectTab && children.length === 0 && !projectPinned && !projectClosed) continue;
+    // Archived is the row's flag while no chat is live: a chat written after it brings the project back.
+    const shelved = archivedProjects.has(pp) && projectTopics.every((t) => t.archived);
+    if (shelved && !showArchived && !hasProjectTab && !projectPinned && !children.some((c) => c.type === 'terminal' || c.notificationCount > 0)) continue;
+    if (!hasProjectTab && children.length === 0 && !projectPinned && !projectClosed && !(shelved && showArchived)) continue;
 
     children.sort(byAttentionThenActivity);
 
@@ -883,7 +891,8 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
       // Un progetto è archiviato quando lo sono TUTTI i suoi topic — la stessa
       // definizione che usa `allArchived` a valle per decidere cosa fa il
       // bottone. Un progetto senza topic non è "archiviato": è vuoto.
-      archived: projectTopics.length > 0 && projectTopics.every((t) => t.archived),
+      // An empty one is archived only when its row says so (`shelved`).
+      archived: shelved || (projectTopics.length > 0 && projectTopics.every((t) => t.archived)),
       projectPath: pp,
       children,
       ...(projectPinned ? { pinned: true } : {}),

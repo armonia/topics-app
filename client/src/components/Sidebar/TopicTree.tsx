@@ -113,6 +113,8 @@ import { useProjectFolderDrag } from './useProjectFolderDrag';
 import { loadFolderChoices, rememberFolderChoice } from '../../lib/projectFolderState';
 import { ProjectFamilyMenu } from './ProjectFamilyMenu';
 import { ProjectFolderMenu } from './ProjectFolderMenu';
+import { FolderArchiveHint } from './FolderArchiveHint';
+import { useArchivedProjects } from '../../state/archivedProjects';
 import { ProjectQuotaMeter } from './ProjectQuotaMeter';
 import { useMoveChat } from '@/hooks/useMoveChat';
 import { useRefMirror } from '@/hooks/useRefMirror';
@@ -727,6 +729,7 @@ export function TopicTree({
   // buildSidebarItems reads each project's tab record from localStorage; a
   // record rewritten from the server (another device) must rebuild the tree too.
   const [projectPanesRev, setProjectPanesRev] = useState(0);
+  const archivedProjects = useArchivedProjects();
   useEffect(() => subscribeProjectPanes(() => setProjectPanesRev((r) => r + 1)), []);
   const allItems = useFoldMergedProjects(useMemo(() => buildSidebarItems({
     topics,
@@ -746,7 +749,8 @@ export function TopicTree({
     sessionLastActivityById,
     closedRecords,
     closedProjectChatIds: closedProjectChats,
-  }), [topics, workspaceProjects, worktreeRoots, terminalSessions, browserContexts, showArchived, openPanels, projectOpenPanes, litAttention, pinnedIds, detachedTopicIds, paneTitleById, paneUrlById, browserOriginById, sessionLastActivityById, closedRecords, closedProjectChats, projectPanesRev]));
+    archivedProjects,
+  }), [topics, workspaceProjects, worktreeRoots, terminalSessions, browserContexts, showArchived, openPanels, projectOpenPanes, litAttention, pinnedIds, detachedTopicIds, paneTitleById, paneUrlById, browserOriginById, sessionLastActivityById, closedRecords, closedProjectChats, archivedProjects, projectPanesRev]));
 
   // Union of every open pane id — top-level panes AND panes open inside any
   // project window. The sidebar used to check only the top-level `openPanels`,
@@ -2711,6 +2715,7 @@ export function TopicTree({
               <span>{projectContextMenu.allArchived ? tr('sidebar.restoreProject') : tr('sidebar.archiveProject')}</span>
             </button>
           )}
+          {onArchiveProject && !projectContextMenu.allArchived && <FolderArchiveHint projectPath={projectContextMenu.projectPath} />}
           {projectContextMenu.hubKnown && hubSection}
           <ProjectQuotaMenu key={projectContextMenu.projectPath} projectPath={projectContextMenu.projectPath} />
           <div className="border-t border-app-border px-3 py-1.5"><SessionDefaultsSection projectId={boardIdForPath(projectContextMenu.projectPath)} /></div>
@@ -3060,6 +3065,7 @@ function TouchProjectAddMenu({ pp, allArchived, onNewTopicInProject, onAddProjec
             <span className="flex-1 text-left">{allArchived ? tr('sidebar.restoreProject') : tr('sidebar.archiveProject')}</span>
           </button>
         )}
+        {onArchiveProject && !allArchived && <FolderArchiveHint projectPath={pp} />}
       </DropdownPortal>
     </div>
   );
