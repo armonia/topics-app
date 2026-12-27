@@ -220,6 +220,10 @@
   grid-column: 2 / 3;
   @container consumption (width < 28rem) { grid-column: 1 / 2; left: auto; right: 0; padding-left: 0.5rem; }
 }
+/* The memory line of a card's usage leaves once the tree under it has its memory column (`TaskUsage.tsx`). */
+@utility weight-memory-line {
+  @container weight (width >= 28.125rem) { display: none; }
+}
 /* Measured, and nobody to give it to: hatched, never a plain bar. */
 @utility consumption-unknown {
   background-image: repeating-linear-gradient(-45deg, currentColor 0 3px, transparent 3px 6px);

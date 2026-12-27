@@ -24,6 +24,7 @@
 import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { openTopic } from "./helpers";
 import { hermetic } from "./fixtures/hermetic";
 import { holdDispatchReconcile, resetPaneStore, seedProjectPane } from "./helpers/api-fixtures";
 import { openSceneInSidebar, seedScene, type Scene } from "./helpers/shot-scene";
@@ -119,6 +120,17 @@ test.describe("what each session costs", () => {
     const shot = testInfo.outputPath("vero-albero-topics.png");
     await page.screenshot({ path: shot });
     keep(shot, "albero-topics.png");
+  });
+
+  test("the chat's context panel shows the branch of its own session", async ({ page }) => {
+    await page.goto("/");
+    await openTopic(page, scene!.mainChat.name);
+    await page.getByTestId("chat-input-context-ring").click();
+    const tree = page.locator('[data-popover="context-inspector"]').getByTestId("consumption-tree");
+    const own = tree.locator(`[data-row="card:${cards[0].taskId}"]`);
+    await expect(own).toHaveAttribute("aria-level", "1", { timeout: 30_000 });
+    await expect(own.getByTestId("consumption-cpu")).toHaveText(/%/);
+    await expect(tree).not.toContainText("Migrare le notifiche push");
   });
 
   test("the card's drawer shows the figures and the branch of its own session", async ({ page, request }, testInfo) => {

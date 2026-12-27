@@ -14,6 +14,7 @@
 import { resolve } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import type { ConsumptionNode, ConsumptionNodeKind } from "../../shared/consumption-tree";
+import { openTopic } from "./helpers";
 import { hermetic } from "./fixtures/hermetic";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { videoAt } from "./video-evidence";
@@ -228,6 +229,21 @@ test("the keys walk the tree, open and close it; no axe violation, light and dar
     });
     expect(violations, colorScheme).toEqual([]);
   }
+});
+
+test("behind another tab the tree reads nothing, and reads again when it is back", async ({ page, request }) => {
+  const chat = await createTopic(request, "Chat in front of the tree");
+  const feed: Feed = { root: machine(12, 6, 3), reads: 0 };
+  await open(page, feed);
+  await openTopic(page, chat.name);
+  await expect(page.getByTestId("consumption-tree")).toBeHidden();
+  // Longer than two polls: a tree still polling behind the tab cannot stay at the same count.
+  const reads = feed.reads;
+  await expect(expect.poll(() => feed.reads, { timeout: 9_000 }).toBeGreaterThan(reads + 1)).rejects.toThrow();
+  const away = feed.reads;
+  await page.getByRole("main").getByText("Processi", { exact: true }).first().click();
+  await expect.poll(() => feed.reads, { timeout: 15_000 }).toBeGreaterThan(away);
+  await deleteTopic(request, chat.id);
 });
 
 for (const width of [375, 768, 1440, 3440]) {
