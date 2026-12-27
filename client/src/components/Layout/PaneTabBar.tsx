@@ -1251,7 +1251,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
         // Beside the name where the person is: the title tab, and the strip's
         // active one. How much of it shows is the tab's own width to say.
         const inRename = renameId === tabRenameKey(pane.id);
-        const tabAddress = (asTitle || (isSelected && densityMode === 'full')) && !inRename && pane.type === 'browser'
+        const tabAddress = (asTitle || isSelected) && !inRename && pane.type === 'browser'
           ? browserTabSubtitle({ title: pane.title, titleSource: pane.titleSource, url: pane.url || getBrowserPaneUrl(pane.id) })
           : '';
         const browserHover = pane.type === 'browser'

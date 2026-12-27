@@ -126,14 +126,13 @@ test("BROWSER-TAB-ADDRESS-01: the name and the address together, the address giv
   expect(wide).toMatchObject({ nameCut: false, addressCut: false, quieter: true });
 
   // Narrower and narrower: never a name cut while any of the address shows.
-  let gone = false;
+
   for (let width = 900; width >= 770; width -= 26) {
     await page.setViewportSize({ width, height: 700 });
     const now = await words(title(page));
     if (now.address > 0) expect(now.nameCut, `${width}: the name is whole while the address shows`).toBe(false);
-    else gone = true;
+
   }
-  void gone;
 
   // One thing said twice is said once, and a page with no name says its address.
   await seed(request, [{ ...pane, title: new URL(origin).host, url: `${origin}/` }]);
@@ -148,7 +147,8 @@ test.describe("tabs on top", () => {
     test.info().annotations.push({ type: "spec", description: "BROWSER-TAB-ADDRESS-01" });
     const front = { id: "browser:e2e-front", type: "browser", title: "Listino", titleSource: "user", url: `${origin}/negozio/listino` };
     const other = { id: "browser:e2e-other", type: "browser", title: "Ordini", titleSource: "user", url: `${origin}/negozio/ordini` };
-    await seed(request, [front, other]);
+    const third = { ...other, id: "browser:e2e-third", title: "Resi", url: `${origin}/negozio/resi` };
+    await seed(request, [front, other, third]);
     await page.goto("/");
     const tab = (id: string) => page.locator(`[role="tab"][data-pane-id="${id}"]`);
     await tab(front.id).click();
@@ -157,6 +157,15 @@ test.describe("tabs on top", () => {
     await expect(tab(other.id).getByTestId("pane-tab-address")).toHaveCount(0);
     // Its width is the strip's, as before: closing in a row keeps its place.
     expect(Math.round((await tab(front.id).boundingBox())!.width)).toBe(300);
+    // A tighter strip: the tab's own room decides, not how full the row is.
+    await page.setViewportSize({ width: 900, height: 700 });
+    await expect.poll(() => tab(front.id).getAttribute("data-tab-density")).not.toBe("full");
+    const seen = await tab(front.id).evaluate((el) => {
+      const name = el.querySelector<HTMLElement>('[data-testid="pane-tab-label"]')!;
+      const address = el.querySelector<HTMLElement>('[data-testid="pane-tab-address"]')!;
+      return { nameCut: name.scrollWidth > name.clientWidth + 1, beside: Math.abs(address.getBoundingClientRect().top - name.getBoundingClientRect().top) < 2 };
+    });
+    expect(seen).toEqual({ nameCut: false, beside: true });
   });
 });
 

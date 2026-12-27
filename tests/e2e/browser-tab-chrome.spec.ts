@@ -510,7 +510,7 @@ test.describe("BROWSER-TAB-CHROME: the tab carries the address, the icon and the
     await namedTab.click();
     await expect(namedTab).toHaveAttribute("data-active", "true", { timeout: 15_000 });
     await expect(namedTab).toContainText(/Rapporto/, { timeout: 30_000 });
-    await expect(namedTab, "the active tab must not be labelled with the host")
+    await expect(namedTab.getByTestId("pane-tab-label"), "the active tab must not be labelled with the host")
       .not.toContainText(new RegExp(host.replace(/\./g, "\\.")));
 
     // The tab that has none falls back to the address.
