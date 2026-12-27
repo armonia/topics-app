@@ -14,6 +14,7 @@ use topics_server_metering::schedule::agent::AgentAction;
 use topics_server_metering::schedule::command::CommandAction;
 use topics_server_metering::schedule::deliver::send::Sender;
 use topics_server_metering::schedule::engine::{Executor, StartResult};
+use topics_server_metering::schedule::jobs::StartVerdict;
 use topics_server_metering::schedule::jobs::JobsHooks;
 use topics_server_metering::schedule::ports::{self, CommandSpec, GroupIdentity, NewCard, ProcessGroup, ProcessRegistry};
 use topics_server_metering::schedule::store::{Fail, Job, RunRow};
@@ -302,6 +303,14 @@ impl JobsHooks for Hooks {
     fn project_path(&self, db: &Connection, project_id: &str) -> Option<String> {
         project_path(db, Some(project_id))
     }
+    fn agent_limit_reached(&self, limit: i64) {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+        let day = topics_server_metering::schedule::time::iso(now).unwrap_or_default();
+        let title = format!("{limit} jobs started by agents are on: the limit");
+        let body = "The next one an agent creates or switches on waits for you. Switch off the ones you do not need.";
+        let key = format!("agent-jobs-limit:{}", day.get(..10).unwrap_or_default());
+        self.bell.record(&topics_server_attention::api::job_subject("agent-jobs-limit"), &title, body, &key, false);
+    }
     fn agent_job_mode(&self) -> String {
         self.sender.settings().agent_jobs.to_string()
     }
@@ -333,6 +342,8 @@ pub struct RouteHost {
     pub verdict: OnceLock<bool>,
     /// The models of the connected providers, read before the database is taken.
     pub models: Vec<String>,
+    /// What the request would start without the signature, judged (PERMPOL-08).
+    pub start: Option<StartVerdict>,
 }
 
 impl ports::ScheduleRouteHost for RouteHost {
@@ -363,6 +374,9 @@ impl ports::ScheduleRouteHost for RouteHost {
     }
     fn known_models(&self) -> Vec<String> {
         self.models.clone()
+    }
+    fn start_verdict(&self) -> Option<StartVerdict> {
+        self.start.clone()
     }
 }
 
