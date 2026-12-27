@@ -99,6 +99,11 @@ export function dropServerFields(body: Record<string, unknown>): void {
   for (const field of SERVER_FIELDS) delete body[field];
 }
 
+/** Was this body built by the server? One from outside has lost these fields before anything keeps it. */
+export function hasServerFields(body: Record<string, unknown>): boolean {
+  return SERVER_FIELDS.some((field) => field in body);
+}
+
 /** Does the request say it sends the last message again: Retry (`retry`), or the resume sweep (`ripresa`, `resendOf`)? */
 export function isRepeat(body: Record<string, unknown>, resumeAttempt: number): boolean {
   return body.retry === true || resumeAttempt > 0 || typeof body.resendOf === "string";

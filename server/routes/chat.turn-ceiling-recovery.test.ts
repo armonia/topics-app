@@ -9,6 +9,7 @@ import { cleanupTestDataDir, createTestAppContext, setupTestDataDir, testTmpDir 
 import { createChatRouter } from "./chat";
 import { heldTurnFile } from "../boot/turn-ceiling-wiring";
 import { _forgetHeldTurns, restoreHeldTurns, setHeldTurnStore } from "../lib/turn-ceiling-door";
+import { declareSender } from "../lib/message-route";
 import { deliverProcessExit } from "../lib/process-exit-wake";
 import { chatWake } from "../mail/waits/chat-wake";
 import { createSubagentWake } from "../services/subagent-wake";
@@ -92,6 +93,8 @@ function end(sessionKey: string): void {
   h?.onDone({ result: "", turnEnd: { end: "end_turn" } });
 }
 const said = (sessionKey: string, text: string) => ctx.loadLocalMessages(sessionKey).filter((m) => m.role === "user" && m.content.includes(text)).length;
+/** The row is written before the turn has its handler: a test that ends the turn needs both. */
+const sentOnce = (sessionKey: string, text: string) => until(() => said(sessionKey, text) === 1 && open.has(sessionKey));
 const route = (req: Request, url: URL, pathname: string, method: string) => chat(req, url, pathname, method);
 
 async function post(sessionKey: string, content: string, extra: Record<string, unknown> = {}): Promise<Response> {
@@ -203,7 +206,7 @@ describe("a goal nudge in line under the machine ceiling", () => {
     _forgetHeldTurns();
     restoreHeldTurns();
     room();
-    await until(() => said(sessionKey, "GOAL-TEXT") === 1);
+    await sentOnce(sessionKey, "GOAL-TEXT");
     end(sessionKey);
     await until(() => store.all().length === 0);
     closeGoal(ctx.db, getActiveGoal(ctx.db, topicId)!.id, "abandoned");
@@ -246,7 +249,7 @@ describe("a channel's turn over the machine ceiling", () => {
     }
     expect(ceiling.queued()).toEqual([sessionKey]);
     room();
-    await until(() => said(sessionKey, "CRON-ROUND") === 1);
+    await sentOnce(sessionKey, "CRON-ROUND");
     end(sessionKey);
   });
 
@@ -277,7 +280,7 @@ describe("the ceiling turned off after a restart", () => {
     setSharedTurnCeiling(null);
     _forgetHeldTurns();
     restoreHeldTurns();
-    await until(() => said(sessionKey, "PARKED-BEFORE") === 1);
+    await sentOnce(sessionKey, "PARKED-BEFORE");
     end(sessionKey);
     await until(() => store.all().length === 0);
   });
@@ -304,9 +307,71 @@ describe("an agent's message held for the machine", () => {
     expect(said(sessionKey, "FROM-AN-AGENT")).toBe(0);
     expect(store.all()).toHaveLength(1);
     end(sessionKey);
-    await until(() => said(sessionKey, "FROM-AN-AGENT") === 1);
+    await sentOnce(sessionKey, "FROM-AN-AGENT");
     end(sessionKey);
     await until(() => store.all().length === 0);
     expect(said(sessionKey, "FROM-AN-AGENT")).toBe(1);
+  });
+});
+
+/** The marks and the route of the row that says `text`. */
+const blocksOf = (sessionKey: string, text: string) => ctx.loadLocalMessages(sessionKey).find((m) => m.role === "user" && m.content.includes(text))?.blocks ?? [];
+function restart(): void {
+  freshCeiling();
+  _forgetHeldTurns();
+  restoreHeldTurns();
+  room();
+}
+
+describe("a row parked before a restart keeps who wrote it", () => {
+  test("a hook's nudge saved without `internal` is not a person's message", async () => {
+    const store = heldTurnFile(`${ROOT}/held-old-hook.json`);
+    setHeldTurnStore(store);
+    const { sessionKey } = newChat("old-hook");
+    // The shape of a row in a real held-turns.json, written before `internal` existed.
+    const content = "OLD-HOOK-NUDGE";
+    store.put({
+      id: `${sessionKey}\u0000${content}`, sessionKey,
+      payload: JSON.stringify({
+        sessionKey, messages: [{ role: "user", content }], hookNudge: 1, hookAsker: { hook: "retro-turn-end.py", endOfWork: true },
+        clientMessageId: "held-d5cf5b59-0992-4c1b-b3f6-d50981607f44", origin: "automation",
+      }),
+    });
+    restart();
+    await sentOnce(sessionKey, content);
+    expect(blocksOf(sessionKey, content).map((b) => b.kind)).toEqual(["hook-nudge"]);
+    end(sessionKey);
+    await until(() => store.all().length === 0);
+  });
+
+  test("a nudge claimed from outside is still dropped", async () => {
+    const store = heldTurnFile(`${ROOT}/held-outside.json`);
+    setHeldTurnStore(store);
+    const { sessionKey } = newChat("outside-hook");
+    expect((await post(sessionKey, "CLAIMED-NUDGE", { fromAgent: true, hookNudge: 1 })).status).toBe(202);
+    restart();
+    await sentOnce(sessionKey, "CLAIMED-NUDGE");
+    expect(blocksOf(sessionKey, "CLAIMED-NUDGE").map((b) => b.kind)).toEqual(["agent-message"]);
+    end(sessionKey);
+    await until(() => store.all().length === 0);
+  });
+
+  test("an agent's message keeps the name of the chat that sent it", async () => {
+    const store = heldTurnFile(`${ROOT}/held-named.json`);
+    setHeldTurnStore(store);
+    const { sessionKey } = newChat("named-to");
+    const from = newChat("named-from");
+    const url = new URL("http://topics.test/api/chat");
+    const req = new Request(url, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ sessionKey, messages: [{ role: "user", content: "FROM-A-NAMED-CHAT" }], fromAgent: true }),
+    });
+    declareSender(req, { sessionKey: from.sessionKey });
+    expect((await chat(req, url, url.pathname, "POST"))!.status).toBe(202);
+    restart();
+    await sentOnce(sessionKey, "FROM-A-NAMED-CHAT");
+    expect(blocksOf(sessionKey, "FROM-A-NAMED-CHAT")).toMatchObject([{ kind: "agent-message", route: { from: { kind: "chat", name: "named-from" } } }]);
+    end(sessionKey);
+    await until(() => store.all().length === 0);
   });
 });
