@@ -82,6 +82,7 @@ pub fn land_fallout(code: Option<Code>, context: &FalloutContext) -> LandFallout
         Code::RealignDuplicateIdAmbiguous => agent("il riallineamento ha trovato un id di spec duplicato che non sa attribuire al ramo", DUPLICATE_ID_INSTRUCTION), // allow-italian: the card's history
         Code::RealignMigrationCollision => agent("il riallineamento ha trovato una migration del ramo con lo stesso numero di una già su main", MIGRATION_COLLISION_INSTRUCTION), // allow-italian: the card's history
         Code::RealignSpecIdCollision => agent("il ramo prende un id di requisito già preso su main o in una change attiva", SPEC_ID_COLLISION_INSTRUCTION), // allow-italian: the card's history
+        Code::MergeFailed => review("git non ha completato il merge, senza file in conflitto: il motivo è nel commento"), // allow-italian: the card's history
         Code::PullRequestLandFailed | Code::InternalError => review("il land non è riuscito e il codice non è su main"), // allow-italian: the card's history
     }
 }

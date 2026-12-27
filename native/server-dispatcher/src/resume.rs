@@ -211,7 +211,14 @@ impl Engine {
         // LAST, because asking takes a place. `pressure`, so a card held here long enough moves to another machine.
         let topic = t.assigned_topic_id().filter(|_| !person_wrote)?;
         let session = format!("topic:{}", topic.chars().take(8).collect::<String>());
-        self.ports.machine_turns_hold(&session).map(|full| Hold::of(full, Some("pressure")))
+        let full = self.ports.machine_turns_hold(&session)?;
+        let Some(hot) = self.ports.machine_hot() else { return Some(Hold::of(full, Some("pressure"))) };
+        if !self.heat_lets(t.id()) {
+            return Some(Hold::of(hot, Some("pressure")));
+        }
+        self.core.heat_gate.borrow_mut().took(t.id());
+        self.ports.release_place(&session);
+        None
     }
 
     /// `resume` from a timer or a poll, where nobody awaits it. It runs up to its

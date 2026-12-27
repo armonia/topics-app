@@ -262,3 +262,10 @@ fn fixture(found: bool, id: String) -> Response {
 fn reply(status: StatusCode, body: Value) -> Response {
     (status, [(header::CACHE_CONTROL, "no-store"), (header::CONTENT_TYPE, "application/json")], body.to_string()).into_response()
 }
+
+/// `broadcastTerminalSessions`.
+pub(super) fn broadcast_roster(app: &App) {
+    if let Some(terminals) = app.services.find::<Terminals>() {
+        topics_server_chat_api::ports::TerminalState::broadcast_terminal_sessions(&*terminals);
+    }
+}

@@ -1,4 +1,5 @@
 //! The server without Bun refuses a checkout whose migrations it does not carry.
+//! @covers RUSTSRV-09
 
 use std::process::Command;
 

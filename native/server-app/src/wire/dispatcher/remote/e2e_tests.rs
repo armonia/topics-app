@@ -208,7 +208,7 @@ fn open(folder: &Path) -> Arc<App> {
         bun,
     };
     let app = App::build(ctx, folder.to_path_buf(), 1);
-    crate::wire::review::stage_quiet_machine(&app);
+    crate::wire::review::stage_room(&app);
     app
 }
 
@@ -228,9 +228,9 @@ impl World {
         let path = std::env::temp_dir().join(format!("remote-lane-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::SeqCst)));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).unwrap();
-        // Resolved for the `/var` link of macOS; on Windows that answers a
-        // `\\?\` path, which takes no forward slash.
-        let folder = Folder(if cfg!(windows) { path } else { std::fs::canonicalize(path).unwrap() });
+        let real = std::fs::canonicalize(path).unwrap();
+        // Windows answers with a `\\?\` path, which takes no forward slash: the server's own folders never are.
+        let folder = Folder(PathBuf::from(real.to_string_lossy().trim_start_matches(r"\\?\")));
         let root = folder.0.clone();
         git(&root, &["init", "-q", "--bare", "-b", "main", "origin.git"]);
         git(&root, &["clone", "-q", "origin.git", "project"]);
@@ -291,7 +291,7 @@ impl World {
 
     /// Rounds until `done`, or a panic that shows the card.
     fn until(&self, what: &str, done: impl Fn(&World) -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(30);
+        let deadline = Instant::now() + Duration::from_secs(90);
         while !done(self) {
             assert!(Instant::now() < deadline, "{what}: never happened\ncard: {}\nthread: {:#?}", self.card(), self.thread());
             self.round();

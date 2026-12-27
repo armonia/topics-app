@@ -1,13 +1,14 @@
 //! The preview of a pass (`worktree-gc-dryrun.ts`, `worktree-gc-passes.ts`): the
 //! real decisions, with every act replaced by a "yes" that does nothing.
 
-use crate::branches::LeftoverBranch;
 use serde::{Deserialize, Serialize};
 
+use super::leftover_branches::LeftoverBranch;
 use super::decide::{normalize_keep_reason, BranchState};
 use super::pin::FolderBranch;
 use super::runner::GcRunSummary;
 use super::root_gc::RootPlanEntry;
+use super::summary::name_of;
 use super::sweep::{sweep_worktrees, SweepSummary};
 use crate::ports::*;
 
@@ -203,13 +204,13 @@ pub struct OverCap {
 #[serde(rename_all = "camelCase")]
 pub struct GcPlan {
     pub entries: Vec<GcPlanEntry>,
-    /// Branches with no worktree whose merged pull request holds them: a
-    /// `remove` pass deletes them.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub branches: Vec<LeftoverBranch>,
     pub scan_ms: f64,
     pub over_cap: Vec<OverCap>,
     pub settings: GcSettings,
+    /// Branches with no worktree whose merged pull request holds them: a `remove`
+    /// pass deletes them. Only in a weighed plan, which somebody opened.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub branches: Option<Vec<LeftoverBranch>>,
 }
 
 /// Does this entry of a plan take something away?
@@ -237,8 +238,8 @@ pub fn list_only_summary(plan: &GcPlan, log: &dyn Fn(&str)) -> GcRunSummary {
         let reason = if goes {
             would_go += 1;
             let how = match &e.planned {
-                Some(planned) if e.entry.verdict.action == RootAction::Judge => format!("{:?}", planned.action),
-                _ => format!("{:?}", e.entry.verdict.action),
+                Some(planned) if e.entry.verdict.action == RootAction::Judge => name_of(planned.action),
+                _ => name_of(e.entry.verdict.action),
             };
             log(&format!("[worktree-gc] list only, would go: {} ({how})", e.entry.abs_path));
             "solo elenco: si toglierebbe".to_owned()
@@ -252,5 +253,5 @@ pub fn list_only_summary(plan: &GcPlan, log: &dyn Fn(&str)) -> GcRunSummary {
         }
     }
     log(&format!("[worktree-gc] list only: {would_go} of {} would go, nothing removed", sweep.total));
-    GcRunSummary { leftover_branches: None, sweep, root: None, foreign_removed: None, capped: None, list_only: true }
+    GcRunSummary { sweep, root: None, foreign_removed: None, capped: None, list_only: true, leftover_branches: None }
 }

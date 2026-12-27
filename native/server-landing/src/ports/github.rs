@@ -67,8 +67,12 @@ pub struct QueuedPullRequest {
     /// Removals since the last push of the head.
     #[serde(default)]
     pub dequeues: usize,
-    #[serde(default)]
-    pub into_default: bool,
+    /// The base is the default branch; `None` when the answer did not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub into_default: Option<bool>,
+    /// Name of the base branch, when the answer said it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

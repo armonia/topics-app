@@ -1383,6 +1383,10 @@ fn start_anyway(call: &mut Call, board: &Board, project_ref: &str, task_ref: &st
         return unavailable();
     }
     call.tried(|call| {
+        // Starting a card the heat holds is a person's decision, never an agent's.
+        if truthy(&call.ports.dispatcher_heat_holds()?) && !truthy(&call.ports.is_person_by_interface(call.headers())?) {
+            return status(403, call.ports.person_only_body(json!("starting a card held for load"))?);
+        }
         let result = call.ports.dispatcher_start_anyway(json!(project_id), json!(task_id))?;
         if result.is_null() {
             return unavailable();
@@ -1437,6 +1441,9 @@ pub(crate) fn board_routes(call: &mut Call, path: &str) -> Routed {
             _ => Ok(None),
         };
     }
+    if let Some(answer) = crate::owners::owner_routes(call, path)? {
+        return answer;
+    }
     macro_rules! card_route {
         ($pattern:literal, $verb:expr, |$project:ident, $task:ident| $answer:expr) => {
             if let Some(p) = match_route(path, $pattern)?.filter(|_| $verb) {
@@ -1474,4 +1481,44 @@ pub(crate) fn board_routes(call: &mut Call, path: &str) -> Routed {
         _ => Ok(None),
     });
     Ok(None)
+}
+
+#[cfg(test)]
+mod heat_tests {
+    use std::sync::Arc;
+
+    use serde_json::{json, Value};
+    use topics_server_core::Db;
+
+    use super::*;
+    use crate::api::{Request, TasksApi};
+    use crate::ports::{Answer, Forward};
+
+    /// «Resume now» on a card: who asks, and whether the heat holds the queue.
+    fn started(person: bool, hot: bool) -> (u16, String) {
+        let call = move |port: &str, args: Vec<Value>| -> Answer {
+            Ok(match port {
+                "decode_memory_queue_ref" => args[0].clone(),
+                "svc_get" => json!({ "task": { "id": "c", "projectId": "p" } }),
+                "host_has" => json!(true),
+                "is_person_by_interface" => json!(person),
+                "dispatcher_heat_holds" => json!(hot),
+                "person_only_body" => json!({ "code": "person_only", "what": args[0] }),
+                "dispatcher_start_anyway" => json!({ "ok": true }),
+                _ => Value::Null,
+            })
+        };
+        let api = TasksApi::new(Arc::new(Forward { call, db: Db::new(None, []) }));
+        let request = Request { method: "POST".into(), ..Request::default() };
+        let reply = board_routes(&mut Call::new(&api, &request), "/api/boards/p/tasks/c/start-anyway").unwrap().unwrap();
+        (reply.status, String::from_utf8(reply.body).unwrap())
+    }
+
+    /// @covers TURN-CEILING-05
+    #[test]
+    fn a_card_held_for_load_is_started_by_a_person_only() {
+        let (status, body) = started(false, true);
+        assert!(status == 403 && body.contains("starting a card held for load"), "{status} {body}");
+        assert_eq!((started(true, true).0, started(false, false).0), (202, 202));
+    }
 }

@@ -1,0 +1,1257 @@
+{
+ "POST create a card": {
+  "request": "POST /api/boards/contract/tasks",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "agentCacheReadTokens": "number",
+   "agentCostCents": "number",
+   "agentMs": "number",
+   "agentTokens": "number",
+   "archived": "boolean",
+   "assignedTo": "null",
+   "assignedTopicId": "null",
+   "autoMergeIntent": "string",
+   "awaitingAnswer": "boolean",
+   "blockedBy": "null",
+   "blockedByTaskId": "null",
+   "checks": "null",
+   "checksAt": "null",
+   "checksCommit": "null",
+   "checksState": "null",
+   "createdAt": "string",
+   "createdBy": "string",
+   "createdMissing": [
+    "string"
+   ],
+   "deliveredBy": "null",
+   "deliveredReason": "null",
+   "deliveryBranch": "null",
+   "deliveryCommit": "null",
+   "deliveryDeletions": "null",
+   "deliveryFilesChanged": "null",
+   "deliveryInsertions": "null",
+   "deliveryUncommittedFiles": "null",
+   "deployState": "null",
+   "description": "null",
+   "descriptionPreview": "null",
+   "dispatchAttempts": "number",
+   "dispatchDeferredUntil": "null",
+   "dispatchError": "null",
+   "dispatchState": "null",
+   "dispatchWeight": "null",
+   "doneActor": "null",
+   "effort": "null",
+   "id": "string",
+   "kanbanOrder": "number",
+   "labels": [],
+   "landingState": "null",
+   "machineId": "null",
+   "model": "null",
+   "parentTaskId": "null",
+   "planFirst": "boolean",
+   "previewImage": "null",
+   "previewRejected": [],
+   "previewRetiredAt": "null",
+   "previewRetiredReason": "null",
+   "priority": "number",
+   "priorityAuto": "boolean",
+   "projectId": "string",
+   "queueReason": "null",
+   "recentComments": [],
+   "reopenedActor": "null",
+   "reopenedAt": "null",
+   "reopenedBy": "null",
+   "reuseBlockerContext": "boolean",
+   "reviewAt": "null",
+   "status": "string",
+   "stayLocal": "boolean",
+   "subtaskCount": "number",
+   "subtaskDoneCount": "number",
+   "subtaskWork": "null",
+   "text": "string",
+   "topicId": "null",
+   "topicsRouting": "null",
+   "updatedAt": "string",
+   "urlProbeStatus": "null",
+   "userCommentCount": "number",
+   "waitReason": "null",
+   "waitSince": "null",
+   "waitStreak": "number",
+   "waitingOnCount": "number"
+  }
+ },
+ "GET board choices, none": {
+  "request": "GET /api/boards/contract/step-owners",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "autoMerge": false,
+   "choices": {}
+  }
+ },
+ "PUT board choice without the interface": {
+  "request": "PUT /api/boards/contract/step-owners",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "person_only",
+   "error": "changing who does a step on a board is a control on the agents: only the person can do it, from the Topics app. A request carrying an agent credential is refused"
+  }
+ },
+ "PUT board choice with a bad step": {
+  "request": "PUT /api/boards/contract/step-owners",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "invalid_input",
+   "error": "send { step, owner } (owner: ai, person, ai_ask or null)"
+  }
+ },
+ "PUT board choice without an owner": {
+  "request": "PUT /api/boards/contract/step-owners",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "invalid_input",
+   "error": "send { step, owner } (owner: ai, person, ai_ask or null)"
+  }
+ },
+ "PUT review to the person on the board": {
+  "request": "PUT /api/boards/contract/step-owners",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "autoMerge": false,
+   "choices": {
+    "review": "person"
+   }
+  }
+ },
+ "PUT approval to the AI is the merge switch": {
+  "request": "PUT /api/boards/contract/step-owners",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "autoMerge": true,
+   "choices": {
+    "review": "person"
+   }
+  }
+ },
+ "PUT approval to ask": {
+  "request": "PUT /api/boards/contract/step-owners",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "autoMerge": true,
+   "choices": {
+    "approval": "ai_ask",
+    "review": "person"
+   }
+  }
+ },
+ "GET board choices after": {
+  "request": "GET /api/boards/contract/step-owners",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "autoMerge": true,
+   "choices": {
+    "approval": "ai_ask",
+    "review": "person"
+   }
+  }
+ },
+ "PUT review back to nobody": {
+  "request": "PUT /api/boards/contract/step-owners",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "autoMerge": true,
+   "choices": {
+    "approval": "ai_ask"
+   }
+  }
+ },
+ "GET card that follows the board": {
+  "request": "GET /api/boards/contract/tasks/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "seen": {
+    "ownership": {
+     "board": {
+      "approval": "ai_ask"
+     },
+     "boardAutoMerge": true,
+     "card": {},
+     "changed": [],
+     "conflictByAi": false,
+     "conflictCommit": null,
+     "hold": null,
+     "personLookCommit": null,
+     "reviewOkCommit": null
+    },
+    "status": "backlog"
+   }
+  }
+ },
+ "PUT a step of the card without the interface": {
+  "request": "PUT /api/boards/contract/tasks/<uuid>/step-owners",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "person_only",
+   "error": "changing who does a step is a control on the agents: only the person can do it, from the Topics app. A request carrying an agent credential is refused"
+  }
+ },
+ "PUT a step of the card with a bad owner": {
+  "request": "PUT /api/boards/contract/tasks/<uuid>/step-owners",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "invalid_input",
+   "error": "send { step, owner } (owner: ai, person, ai_ask or null)"
+  }
+ },
+ "PUT conflict of the card to ask": {
+  "request": "PUT /api/boards/contract/tasks/<uuid>/step-owners",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "agentCacheReadTokens": "number",
+   "agentCostCents": "number",
+   "agentMs": "number",
+   "agentTokens": "number",
+   "archived": "boolean",
+   "assignedTo": "null",
+   "assignedTopicId": "null",
+   "autoMergeIntent": "string",
+   "awaitingAnswer": "boolean",
+   "blockedBy": "null",
+   "blockedByTaskId": "null",
+   "checks": "null",
+   "checksAt": "null",
+   "checksCommit": "null",
+   "checksState": "null",
+   "createdAt": "string",
+   "createdBy": "string",
+   "createdMissing": [
+    "string"
+   ],
+   "deliveredBy": "null",
+   "deliveredReason": "null",
+   "deliveryBranch": "null",
+   "deliveryCommit": "null",
+   "deliveryDeletions": "null",
+   "deliveryFilesChanged": "null",
+   "deliveryInsertions": "null",
+   "deliveryUncommittedFiles": "null",
+   "deployState": "null",
+   "description": "null",
+   "descriptionPreview": "null",
+   "dispatchAttempts": "number",
+   "dispatchDeferredUntil": "null",
+   "dispatchError": "null",
+   "dispatchState": "null",
+   "dispatchWeight": "null",
+   "doneActor": "null",
+   "effort": "null",
+   "id": "string",
+   "kanbanOrder": "number",
+   "labels": [],
+   "landingState": "null",
+   "lastActorDeviceName": "null",
+   "lastActorPersonName": "null",
+   "machineId": "null",
+   "model": "null",
+   "ownership": {
+    "board": {
+     "approval": "string"
+    },
+    "boardAutoMerge": "boolean",
+    "card": {
+     "conflict": "string"
+    },
+    "changed": {
+     "conflict": {
+      "at": "string",
+      "quote": "null"
+     }
+    },
+    "conflictByAi": "boolean",
+    "conflictCommit": "null",
+    "hold": "null",
+    "personLookCommit": "null",
+    "reviewOkCommit": "null"
+   },
+   "parentTaskId": "null",
+   "planFirst": "boolean",
+   "previewImage": "null",
+   "previewRejected": [],
+   "previewRetiredAt": "null",
+   "previewRetiredReason": "null",
+   "priority": "number",
+   "priorityAuto": "boolean",
+   "projectId": "string",
+   "queueReason": "null",
+   "recentComments": [],
+   "reopenedActor": "null",
+   "reopenedAt": "null",
+   "reopenedBy": "null",
+   "reuseBlockerContext": "boolean",
+   "reviewAt": "null",
+   "status": "string",
+   "stayLocal": "boolean",
+   "subtaskCount": "number",
+   "subtaskDoneCount": "number",
+   "subtaskWork": "null",
+   "text": "string",
+   "topicId": "null",
+   "topicsRouting": "null",
+   "updatedAt": "string",
+   "urlProbeStatus": "null",
+   "userCommentCount": "number",
+   "waitReason": "null",
+   "waitSince": "null",
+   "waitStreak": "number",
+   "waitingOnCount": "number"
+  }
+ },
+ "GET card with its own choice": {
+  "request": "GET /api/boards/contract/tasks/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "seen": {
+    "ownership": {
+     "board": {
+      "approval": "ai_ask"
+     },
+     "boardAutoMerge": true,
+     "card": {
+      "conflict": "ai_ask"
+     },
+     "changed": [
+      "conflict"
+     ],
+     "conflictByAi": false,
+     "conflictCommit": null,
+     "hold": null,
+     "personLookCommit": null,
+     "reviewOkCommit": null
+    },
+    "status": "backlog"
+   }
+  }
+ },
+ "PUT a step of a card that is not there": {
+  "request": "PUT /api/boards/contract/tasks/nope/step-owners",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "not_found",
+   "error": "task not found"
+  }
+ },
+ "POST take without the interface": {
+  "request": "POST /api/boards/contract/tasks/<uuid>/take",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "person_only",
+   "error": "taking a card is a control on the agents: only the person can do it, from the Topics app. A request carrying an agent credential is refused"
+  }
+ },
+ "POST give back a card nobody took": {
+  "request": "POST /api/boards/contract/tasks/<uuid>/give-back",
+  "status": 409,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "invalid_transition",
+   "error": "nobody took this card"
+  }
+ },
+ "POST take the card": {
+  "request": "POST /api/boards/contract/tasks/<uuid>/take",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "agentCacheReadTokens": "number",
+   "agentCostCents": "number",
+   "agentMs": "number",
+   "agentTokens": "number",
+   "archived": "boolean",
+   "assignedTo": "null",
+   "assignedTopicId": "null",
+   "autoMergeIntent": "string",
+   "awaitingAnswer": "boolean",
+   "blockedBy": "null",
+   "blockedByTaskId": "null",
+   "checks": "null",
+   "checksAt": "null",
+   "checksCommit": "null",
+   "checksState": "null",
+   "createdAt": "string",
+   "createdBy": "string",
+   "createdMissing": [
+    "string"
+   ],
+   "deliveredBy": "null",
+   "deliveredReason": "null",
+   "deliveryBranch": "null",
+   "deliveryCommit": "null",
+   "deliveryDeletions": "null",
+   "deliveryFilesChanged": "null",
+   "deliveryInsertions": "null",
+   "deliveryUncommittedFiles": "null",
+   "deployState": "null",
+   "description": "null",
+   "descriptionPreview": "null",
+   "dispatchAttempts": "number",
+   "dispatchDeferredUntil": "null",
+   "dispatchError": "null",
+   "dispatchState": "null",
+   "dispatchWeight": "null",
+   "doneActor": "null",
+   "effort": "null",
+   "id": "string",
+   "kanbanOrder": "number",
+   "labels": [],
+   "landingState": "null",
+   "lastActorDeviceName": "null",
+   "lastActorPersonName": "null",
+   "machineId": "null",
+   "model": "null",
+   "ownership": {
+    "board": {
+     "approval": "string"
+    },
+    "boardAutoMerge": "boolean",
+    "card": {
+     "conflict": "string"
+    },
+    "changed": {
+     "conflict": {
+      "at": "string",
+      "quote": "null"
+     }
+    },
+    "conflictByAi": "boolean",
+    "conflictCommit": "null",
+    "hold": {
+     "at": "string",
+     "by": "string",
+     "quote": "null"
+    },
+    "personLookCommit": "null",
+    "reviewOkCommit": "null"
+   },
+   "parentTaskId": "null",
+   "planFirst": "boolean",
+   "previewImage": "null",
+   "previewRejected": [],
+   "previewRetiredAt": "null",
+   "previewRetiredReason": "null",
+   "priority": "number",
+   "priorityAuto": "boolean",
+   "projectId": "string",
+   "queueReason": "null",
+   "recentComments": [],
+   "reopenedActor": "null",
+   "reopenedAt": "null",
+   "reopenedBy": "null",
+   "reuseBlockerContext": "boolean",
+   "reviewAt": "null",
+   "status": "string",
+   "stayLocal": "boolean",
+   "subtaskCount": "number",
+   "subtaskDoneCount": "number",
+   "subtaskWork": "null",
+   "text": "string",
+   "topicId": "null",
+   "topicsRouting": "null",
+   "updatedAt": "string",
+   "urlProbeStatus": "null",
+   "userCommentCount": "number",
+   "waitReason": "null",
+   "waitSince": "null",
+   "waitStreak": "number",
+   "waitingOnCount": "number"
+  }
+ },
+ "GET card taken": {
+  "request": "GET /api/boards/contract/tasks/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "seen": {
+    "ownership": {
+     "board": {
+      "approval": "ai_ask"
+     },
+     "boardAutoMerge": true,
+     "card": {
+      "conflict": "ai_ask"
+     },
+     "changed": [
+      "conflict"
+     ],
+     "conflictByAi": false,
+     "conflictCommit": null,
+     "hold": {
+      "by": "user",
+      "quote": null
+     },
+     "personLookCommit": null,
+     "reviewOkCommit": null
+    },
+    "status": "backlog"
+   }
+  }
+ },
+ "POST give it back": {
+  "request": "POST /api/boards/contract/tasks/<uuid>/give-back",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "agentCacheReadTokens": "number",
+   "agentCostCents": "number",
+   "agentMs": "number",
+   "agentTokens": "number",
+   "archived": "boolean",
+   "assignedTo": "null",
+   "assignedTopicId": "null",
+   "autoMergeIntent": "string",
+   "awaitingAnswer": "boolean",
+   "blockedBy": "null",
+   "blockedByTaskId": "null",
+   "checks": "null",
+   "checksAt": "null",
+   "checksCommit": "null",
+   "checksState": "null",
+   "createdAt": "string",
+   "createdBy": "string",
+   "createdMissing": [
+    "string"
+   ],
+   "deliveredBy": "null",
+   "deliveredReason": "null",
+   "deliveryBranch": "null",
+   "deliveryCommit": "null",
+   "deliveryDeletions": "null",
+   "deliveryFilesChanged": "null",
+   "deliveryInsertions": "null",
+   "deliveryUncommittedFiles": "null",
+   "deployState": "null",
+   "description": "null",
+   "descriptionPreview": "null",
+   "dispatchAttempts": "number",
+   "dispatchDeferredUntil": "null",
+   "dispatchError": "null",
+   "dispatchState": "null",
+   "dispatchWeight": "null",
+   "doneActor": "null",
+   "effort": "null",
+   "id": "string",
+   "kanbanOrder": "number",
+   "labels": [],
+   "landingState": "null",
+   "lastActorDeviceName": "null",
+   "lastActorPersonName": "null",
+   "machineId": "null",
+   "model": "null",
+   "ownership": {
+    "board": {
+     "approval": "string"
+    },
+    "boardAutoMerge": "boolean",
+    "card": {
+     "conflict": "string"
+    },
+    "changed": {
+     "conflict": {
+      "at": "string",
+      "quote": "null"
+     }
+    },
+    "conflictByAi": "boolean",
+    "conflictCommit": "null",
+    "hold": "null",
+    "personLookCommit": "null",
+    "reviewOkCommit": "null"
+   },
+   "parentTaskId": "null",
+   "planFirst": "boolean",
+   "previewImage": "null",
+   "previewRejected": [],
+   "previewRetiredAt": "null",
+   "previewRetiredReason": "null",
+   "priority": "number",
+   "priorityAuto": "boolean",
+   "projectId": "string",
+   "queueReason": "null",
+   "recentComments": [],
+   "reopenedActor": "null",
+   "reopenedAt": "null",
+   "reopenedBy": "null",
+   "reuseBlockerContext": "boolean",
+   "reviewAt": "null",
+   "status": "string",
+   "stayLocal": "boolean",
+   "subtaskCount": "number",
+   "subtaskDoneCount": "number",
+   "subtaskWork": "null",
+   "text": "string",
+   "topicId": "null",
+   "topicsRouting": "null",
+   "updatedAt": "string",
+   "urlProbeStatus": "null",
+   "userCommentCount": "number",
+   "waitReason": "null",
+   "waitSince": "null",
+   "waitStreak": "number",
+   "waitingOnCount": "number"
+  }
+ },
+ "GET card given back": {
+  "request": "GET /api/boards/contract/tasks/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "seen": {
+    "ownership": {
+     "board": {
+      "approval": "ai_ask"
+     },
+     "boardAutoMerge": true,
+     "card": {
+      "conflict": "ai_ask"
+     },
+     "changed": [
+      "conflict"
+     ],
+     "conflictByAi": false,
+     "conflictCommit": null,
+     "hold": null,
+     "personLookCommit": null,
+     "reviewOkCommit": null
+    },
+    "status": "backlog"
+   }
+  }
+ },
+ "POST review ok with nothing delivered": {
+  "request": "POST /api/boards/contract/tasks/<uuid>/review-ok",
+  "status": 409,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "invalid_transition",
+   "error": "there is no delivered commit to clear"
+  }
+ },
+ "POST a chat that is not a session": {
+  "request": "POST /api/sessions/topic:nobody/tasks/nope/person",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "no_project",
+   "error": "session is not bound to a project: this chat has no project folder, so it has no board. Open a project first (open_project with the project name) and retry; the cards then land on that project's board."
+  }
+ },
+ "POST chat on a project": {
+  "request": "POST /api/topics",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": "boolean",
+   "color": "string",
+   "contextFiles": [],
+   "createdAt": "string",
+   "icon": "string",
+   "id": "string",
+   "links": [],
+   "name": "string",
+   "parentId": "null",
+   "pinnedMessages": [],
+   "projectPath": "string",
+   "provider": "null",
+   "sessionKey": "string",
+   "slug": "string",
+   "sortOrder": "number",
+   "systemPrompt": "string",
+   "updatedAt": "string"
+  }
+ },
+ "POST agent creates a card": {
+  "request": "POST /api/sessions/topic:<id>/tasks",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "agentCacheReadTokens": "number",
+   "agentCostCents": "number",
+   "agentMs": "number",
+   "agentTokens": "number",
+   "archived": "boolean",
+   "assignedTo": "null",
+   "assignedTopicId": "null",
+   "autoMergeIntent": "string",
+   "awaitingAnswer": "boolean",
+   "blockedBy": "null",
+   "blockedByTaskId": "null",
+   "checks": "null",
+   "checksAt": "null",
+   "checksCommit": "null",
+   "checksState": "null",
+   "createdAt": "string",
+   "createdBy": "string",
+   "createdMissing": [
+    "string"
+   ],
+   "createdSource": "string",
+   "deliveredBy": "null",
+   "deliveredReason": "null",
+   "deliveryBranch": "null",
+   "deliveryCommit": "null",
+   "deliveryDeletions": "null",
+   "deliveryFilesChanged": "null",
+   "deliveryInsertions": "null",
+   "deliveryUncommittedFiles": "null",
+   "deployState": "null",
+   "description": "null",
+   "descriptionPreview": "null",
+   "dispatchAttempts": "number",
+   "dispatchDeferredUntil": "null",
+   "dispatchError": "null",
+   "dispatchState": "null",
+   "dispatchWeight": "null",
+   "doneActor": "null",
+   "effort": "null",
+   "id": "string",
+   "kanbanOrder": "number",
+   "labels": [],
+   "landingState": "null",
+   "machineId": "null",
+   "model": "null",
+   "parentTaskId": "null",
+   "planFirst": "boolean",
+   "previewImage": "null",
+   "previewRejected": [],
+   "previewRetiredAt": "null",
+   "previewRetiredReason": "null",
+   "priority": "number",
+   "priorityAuto": "boolean",
+   "projectId": "string",
+   "queueReason": "null",
+   "recentComments": [],
+   "reopenedActor": "null",
+   "reopenedAt": "null",
+   "reopenedBy": "null",
+   "reuseBlockerContext": "boolean",
+   "reviewAt": "null",
+   "status": "string",
+   "stayLocal": "boolean",
+   "subtaskCount": "number",
+   "subtaskDoneCount": "number",
+   "subtaskWork": "null",
+   "text": "string",
+   "topicId": "null",
+   "topicsRouting": "null",
+   "updatedAt": "string",
+   "urlProbeStatus": "null",
+   "userCommentCount": "number",
+   "waitReason": "null",
+   "waitSince": "null",
+   "waitStreak": "number",
+   "waitingOnCount": "number"
+  }
+ },
+ "POST hand over without the sentence": {
+  "request": "POST /api/sessions/topic:<id>/tasks/<uuid>/person",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "string",
+   "error": "string"
+  }
+ },
+ "POST hand back to the AI from the chat": {
+  "request": "POST /api/sessions/topic:<id>/tasks/<uuid>/person",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "string",
+   "error": "string"
+  }
+ },
+ "POST hand over a step that is not one": {
+  "request": "POST /api/sessions/topic:<id>/tasks/<uuid>/person",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "string",
+   "error": "string"
+  }
+ },
+ "POST hand over one step": {
+  "request": "POST /api/sessions/topic:<id>/tasks/<uuid>/person",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "agentCacheReadTokens": "number",
+   "agentCostCents": "number",
+   "agentMs": "number",
+   "agentTokens": "number",
+   "archived": "boolean",
+   "assignedTo": "null",
+   "assignedTopicId": "null",
+   "autoMergeIntent": "string",
+   "awaitingAnswer": "boolean",
+   "blockedBy": "null",
+   "blockedByTaskId": "null",
+   "checks": "null",
+   "checksAt": "null",
+   "checksCommit": "null",
+   "checksState": "null",
+   "createdAt": "string",
+   "createdBy": "string",
+   "createdMissing": [
+    "string"
+   ],
+   "createdSource": "string",
+   "deliveredBy": "null",
+   "deliveredReason": "null",
+   "deliveryBranch": "null",
+   "deliveryCommit": "null",
+   "deliveryDeletions": "null",
+   "deliveryFilesChanged": "null",
+   "deliveryInsertions": "null",
+   "deliveryUncommittedFiles": "null",
+   "deployState": "null",
+   "description": "null",
+   "descriptionPreview": "null",
+   "dispatchAttempts": "number",
+   "dispatchDeferredUntil": "null",
+   "dispatchError": "null",
+   "dispatchState": "null",
+   "dispatchWeight": "null",
+   "doneActor": "null",
+   "effort": "null",
+   "id": "string",
+   "kanbanOrder": "number",
+   "labels": [],
+   "landingState": "null",
+   "lastActorDeviceName": "null",
+   "lastActorPersonName": "null",
+   "machineId": "null",
+   "model": "null",
+   "ownership": {
+    "board": {},
+    "boardAutoMerge": "boolean",
+    "card": {
+     "review": "string"
+    },
+    "changed": {
+     "review": {
+      "at": "string",
+      "quote": "string"
+     }
+    },
+    "conflictByAi": "boolean",
+    "conflictCommit": "null",
+    "hold": "null",
+    "personLookCommit": "null",
+    "reviewOkCommit": "null"
+   },
+   "parentTaskId": "null",
+   "planFirst": "boolean",
+   "previewImage": "null",
+   "previewRejected": [],
+   "previewRetiredAt": "null",
+   "previewRetiredReason": "null",
+   "priority": "number",
+   "priorityAuto": "boolean",
+   "projectId": "string",
+   "queueReason": "null",
+   "recentComments": [],
+   "reopenedActor": "null",
+   "reopenedAt": "null",
+   "reopenedBy": "null",
+   "reuseBlockerContext": "boolean",
+   "reviewAt": "null",
+   "status": "string",
+   "stayLocal": "boolean",
+   "subtaskCount": "number",
+   "subtaskDoneCount": "number",
+   "subtaskWork": "null",
+   "text": "string",
+   "topicId": "null",
+   "topicsRouting": "null",
+   "updatedAt": "string",
+   "urlProbeStatus": "null",
+   "userCommentCount": "number",
+   "waitReason": "null",
+   "waitSince": "null",
+   "waitStreak": "number",
+   "waitingOnCount": "number"
+  }
+ },
+ "GET card with the step handed over": {
+  "request": "GET /api/sessions/topic:<id>/tasks/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "seen": {
+    "ownership": {
+     "board": {},
+     "boardAutoMerge": false,
+     "card": {
+      "review": "person"
+     },
+     "changed": [
+      "review"
+     ],
+     "conflictByAi": false,
+     "conflictCommit": null,
+     "hold": null,
+     "personLookCommit": null,
+     "reviewOkCommit": null
+    },
+    "status": "backlog"
+   }
+  }
+ },
+ "POST hand over the whole card": {
+  "request": "POST /api/sessions/topic:<id>/tasks/<uuid>/person",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "agentCacheReadTokens": "number",
+   "agentCostCents": "number",
+   "agentMs": "number",
+   "agentTokens": "number",
+   "archived": "boolean",
+   "assignedTo": "null",
+   "assignedTopicId": "null",
+   "autoMergeIntent": "string",
+   "awaitingAnswer": "boolean",
+   "blockedBy": "null",
+   "blockedByTaskId": "null",
+   "checks": "null",
+   "checksAt": "null",
+   "checksCommit": "null",
+   "checksState": "null",
+   "createdAt": "string",
+   "createdBy": "string",
+   "createdMissing": [
+    "string"
+   ],
+   "createdSource": "string",
+   "deliveredBy": "null",
+   "deliveredReason": "null",
+   "deliveryBranch": "null",
+   "deliveryCommit": "null",
+   "deliveryDeletions": "null",
+   "deliveryFilesChanged": "null",
+   "deliveryInsertions": "null",
+   "deliveryUncommittedFiles": "null",
+   "deployState": "null",
+   "description": "null",
+   "descriptionPreview": "null",
+   "dispatchAttempts": "number",
+   "dispatchDeferredUntil": "null",
+   "dispatchError": "null",
+   "dispatchState": "null",
+   "dispatchWeight": "null",
+   "doneActor": "null",
+   "effort": "null",
+   "id": "string",
+   "kanbanOrder": "number",
+   "labels": [],
+   "landingState": "null",
+   "lastActorDeviceName": "null",
+   "lastActorPersonName": "null",
+   "machineId": "null",
+   "model": "null",
+   "ownership": {
+    "board": {},
+    "boardAutoMerge": "boolean",
+    "card": {
+     "review": "string"
+    },
+    "changed": {
+     "review": {
+      "at": "string",
+      "quote": "string"
+     }
+    },
+    "conflictByAi": "boolean",
+    "conflictCommit": "null",
+    "hold": {
+     "at": "string",
+     "by": "string",
+     "quote": "string"
+    },
+    "personLookCommit": "null",
+    "reviewOkCommit": "null"
+   },
+   "parentTaskId": "null",
+   "planFirst": "boolean",
+   "previewImage": "null",
+   "previewRejected": [],
+   "previewRetiredAt": "null",
+   "previewRetiredReason": "null",
+   "priority": "number",
+   "priorityAuto": "boolean",
+   "projectId": "string",
+   "queueReason": "null",
+   "recentComments": [],
+   "reopenedActor": "null",
+   "reopenedAt": "null",
+   "reopenedBy": "null",
+   "reuseBlockerContext": "boolean",
+   "reviewAt": "null",
+   "status": "string",
+   "stayLocal": "boolean",
+   "subtaskCount": "number",
+   "subtaskDoneCount": "number",
+   "subtaskWork": "null",
+   "text": "string",
+   "topicId": "null",
+   "topicsRouting": "null",
+   "updatedAt": "string",
+   "urlProbeStatus": "null",
+   "userCommentCount": "number",
+   "waitReason": "null",
+   "waitSince": "null",
+   "waitStreak": "number",
+   "waitingOnCount": "number"
+  }
+ },
+ "GET card handed over": {
+  "request": "GET /api/sessions/topic:<id>/tasks/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "seen": {
+    "ownership": {
+     "board": {},
+     "boardAutoMerge": false,
+     "card": {
+      "review": "person"
+     },
+     "changed": [
+      "review"
+     ],
+     "conflictByAi": false,
+     "conflictCommit": null,
+     "hold": {
+      "by": "user:chat",
+      "quote": "this one is mine"
+     },
+     "personLookCommit": null,
+     "reviewOkCommit": null
+    },
+    "status": "backlog"
+   }
+  }
+ },
+ "PATCH close the card": {
+  "request": "PATCH /api/boards/contract/tasks/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "agentCacheReadTokens": "number",
+   "agentCostCents": "number",
+   "agentMs": "number",
+   "agentTokens": "number",
+   "archived": "boolean",
+   "assignedTo": "null",
+   "assignedTopicId": "null",
+   "autoMergeIntent": "string",
+   "awaitingAnswer": "boolean",
+   "blockedBy": "null",
+   "blockedByTaskId": "null",
+   "checks": "null",
+   "checksAt": "null",
+   "checksCommit": "null",
+   "checksState": "null",
+   "completedAt": "string",
+   "createdAt": "string",
+   "createdBy": "string",
+   "createdMissing": [
+    "string"
+   ],
+   "deliveredBy": "null",
+   "deliveredReason": "null",
+   "deliveryBranch": "null",
+   "deliveryCommit": "null",
+   "deliveryDeletions": "null",
+   "deliveryFilesChanged": "null",
+   "deliveryInsertions": "null",
+   "deliveryUncommittedFiles": "null",
+   "deployState": "null",
+   "description": "null",
+   "descriptionPreview": "null",
+   "dispatchAttempts": "number",
+   "dispatchDeferredUntil": "null",
+   "dispatchError": "null",
+   "dispatchState": "null",
+   "dispatchWeight": "null",
+   "doneActor": "string",
+   "effort": "null",
+   "id": "string",
+   "kanbanOrder": "number",
+   "labels": [],
+   "landingState": "null",
+   "machineId": "null",
+   "model": "null",
+   "parentTaskId": "null",
+   "planFirst": "boolean",
+   "previewImage": "null",
+   "previewRejected": [],
+   "previewRetiredAt": "null",
+   "previewRetiredReason": "null",
+   "priority": "number",
+   "priorityAuto": "boolean",
+   "projectId": "string",
+   "queueReason": "null",
+   "recentComments": [],
+   "reopenedActor": "null",
+   "reopenedAt": "null",
+   "reopenedBy": "null",
+   "reuseBlockerContext": "boolean",
+   "reviewAt": "null",
+   "status": "string",
+   "stayLocal": "boolean",
+   "subtaskCount": "number",
+   "subtaskDoneCount": "number",
+   "subtaskWork": "null",
+   "text": "string",
+   "topicId": "null",
+   "topicsRouting": "null",
+   "updatedAt": "string",
+   "urlProbeStatus": "null",
+   "userCommentCount": "number",
+   "waitReason": "null",
+   "waitSince": "null",
+   "waitStreak": "number",
+   "waitingOnCount": "number"
+  }
+ },
+ "POST take a closed card": {
+  "request": "POST /api/boards/contract/tasks/<uuid>/take",
+  "status": 409,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "invalid_transition",
+   "error": "the card is closed"
+  }
+ }
+}

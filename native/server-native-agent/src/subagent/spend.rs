@@ -2,21 +2,23 @@
 //! ceiling that stops it (`native-subagent-spend.ts`).
 //!
 //! `usage_records` has other writers, so a row goes through [`SpendHost`].
-//! `subagent_cap_raise` is written here only: it is this module's own table.
+//! `subagent_cap_raise` and `subagent_remote_spend` are written here only: they
+//! are this module's own tables.
 
 use std::collections::HashSet;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use topics_server_core::rusqlite::{self, params_from_iter, types::Value as Sql, Connection, OptionalExtension};
+use topics_server_core::rusqlite::{self, params, params_from_iter, types::Value as Sql, Connection, OptionalExtension};
 use topics_server_core::{js, Db, DbError};
+use topics_server_shared::shared::model_pricing::model_price;
 
 use super::clock::Clock;
 use super::types::{StoredMessage, UsageRow};
 use crate::ports::SpendHost;
 
 /// Tables a host must declare as Rust's before switching this on.
-pub const OWNED_TABLES: &[&str] = &["subagent_cap_raise"];
+pub const OWNED_TABLES: &[&str] = &["subagent_cap_raise", "subagent_remote_spend"];
 
 pub const USD_PER_POINT: f64 = 4.0;
 pub const PARENT_WINDOW_MS: i64 = 24 * 60 * 60 * 1000;
@@ -191,6 +193,58 @@ fn descendants(db: &Connection, session_key: &str) -> rusqlite::Result<Vec<Strin
     Ok(out)
 }
 
+/// What a node says its run has spent so far, absolute.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct RemoteRunUsage {
+    pub tokens: f64,
+    pub cache_read_tokens: f64,
+    pub cost_cents: f64,
+}
+
+/// Files what a node child spent since its previous report. The same report
+/// twice files nothing.
+pub fn record_remote_child_spend(db: &Connection, subagent_id: &str, usage: RemoteRunUsage, now_ms: i64) -> rusqlite::Result<()> {
+    let seen: (f64, f64, f64) = db.query_row(
+        "SELECT TOTAL(cents), TOTAL(tokens), TOTAL(cache_read_tokens) FROM subagent_remote_spend WHERE subagent_id = ?",
+        [subagent_id],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?;
+    let cents = (usage.cost_cents - seen.0).max(0.0);
+    let tokens = (usage.tokens - seen.1).max(0.0);
+    let cache_read = (usage.cache_read_tokens - seen.2).max(0.0);
+    if cents + tokens + cache_read == 0.0 {
+        return Ok(());
+    }
+    db.execute(
+        "INSERT INTO subagent_remote_spend (subagent_id, at, cents, tokens, cache_read_tokens) VALUES (?, ?, ?, ?, ?)",
+        params![subagent_id, now_ms, cents as i64, tokens as i64, cache_read as i64],
+    )?;
+    Ok(())
+}
+
+/// Cents and token weight of the node children these sessions started. A report
+/// does not split output from input: cost over the input price is the weight,
+/// the tokens at weight 1 its floor.
+fn remote_spent(db: &Connection, parent_keys: &[String], since_ms: i64) -> rusqlite::Result<(f64, f64)> {
+    let sql = format!(
+        "SELECT s.model, TOTAL(r.cents), TOTAL(r.tokens), TOTAL(r.cache_read_tokens)
+    FROM subagents s JOIN subagent_remote_spend r ON r.subagent_id = s.id
+    WHERE s.parent_session_key IN ({}) AND r.at >= {since_ms} GROUP BY s.model",
+        marks(parent_keys.len())
+    );
+    let mut statement = db.prepare(&sql)?;
+    let mut rows = statement.query(params_from_iter(parent_keys.iter()))?;
+    let (mut cents, mut weight) = (0.0, 0.0);
+    while let Some(row) = rows.next()? {
+        let model: Option<String> = row.get(0)?;
+        let (c, t, read): (f64, f64, f64) = (row.get(1)?, row.get(2)?, row.get(3)?);
+        let price = model.as_deref().and_then(model_price).map(|p| p.input).filter(|p| *p > 0.0);
+        cents += c;
+        weight += (t + 0.1 * read).max(price.map_or(0.0, |p| c / 100.0 / p * 1_000_000.0));
+    }
+    Ok((cents, weight))
+}
+
 /// `None`: no row. `Some(None)`: a row with no parent.
 fn parent_of(db: &Connection, session_key: &str) -> rusqlite::Result<Option<Option<String>>> {
     db.query_row("SELECT parent_session_key p FROM subagents WHERE session_key = ?", [session_key], |r| r.get(0)).optional()
@@ -293,12 +347,24 @@ impl Spend {
         Ok(true)
     }
 
-    /// What these sessions spent, in the unit of the ceiling, read from
-    /// `messages` so that a turn is stopped while it runs.
-    fn spent(&self, db: &Connection, unit: CapUnit, session_keys: &[String], since_ms: Option<i64>) -> rusqlite::Result<f64> {
-        if session_keys.is_empty() {
-            return Ok(0.0);
+    /// What these sessions spent, plus the node children `remote_parents`
+    /// started, in the unit of the ceiling, read from `messages` so that a turn
+    /// is stopped while it runs.
+    fn spent(&self, db: &Connection, unit: CapUnit, session_keys: &[String], since_ms: Option<i64>, remote_parents: &[String]) -> rusqlite::Result<f64> {
+        let remote = remote_spent(db, remote_parents, since_ms.unwrap_or(0))?;
+        let local = if session_keys.is_empty() { (0.0, 0.0) } else { self.local_spent(db, session_keys, since_ms)? };
+        let (cents, weight) = (local.0 + remote.0, local.1 + remote.1);
+        if unit == CapUnit::Currency {
+            return Ok(cents / 100.0);
         }
+        Ok(match points_per_weight(self.host.quota_reading()) {
+            Some(ratio) => weight * ratio,
+            None => cents / 100.0 / USD_PER_POINT,
+        })
+    }
+
+    /// Cents and token weight of the local turns.
+    fn local_spent(&self, db: &Connection, session_keys: &[String], since_ms: Option<i64>) -> rusqlite::Result<(f64, f64)> {
         let since = if since_ms.is_some() { " AND timestamp >= ?" } else { "" };
         // The text of the TypeScript query: its covering index has to answer it.
         let sql = format!(
@@ -310,14 +376,38 @@ impl Spend {
         );
         let mut params: Vec<String> = session_keys.to_vec();
         params.extend(since_ms.map(js::iso_time));
-        let (cents, weight): (f64, f64) = db.query_row(&sql, params_from_iter(params.iter()), |r| Ok((r.get(0)?, r.get(1)?)))?;
-        if unit == CapUnit::Currency {
-            return Ok(cents / 100.0);
+        db.query_row(&sql, params_from_iter(params.iter()), |r| Ok((r.get(0)?, r.get(1)?)))
+    }
+
+    /// Whether all the sub-agents of one chat, node children included, passed
+    /// its ceiling over the last 24 hours.
+    fn parent_verdict(&self, db: &Connection, unit: CapUnit, chat: &str, cap: f64) -> rusqlite::Result<CapVerdict> {
+        if cap > 0.0 {
+            let keys = descendants(db, chat)?;
+            let mut remote_parents = vec![chat.to_string()];
+            remote_parents.extend(keys.iter().cloned());
+            let total = self.spent(db, unit, &keys, Some(self.clock.now_ms() - PARENT_WINDOW_MS), &remote_parents)?;
+            if total > cap {
+                return Ok(CapVerdict { over: true, detail: cap_detail(unit, "per parent chat in 24 hours", total, cap) });
+            }
         }
-        Ok(match points_per_weight(self.host.quota_reading()) {
-            Some(ratio) => weight * ratio,
-            None => cents / 100.0 / USD_PER_POINT,
-        })
+        Ok(CapVerdict::default())
+    }
+
+    /// The verdict asked before a child exists: may this session start one more?
+    /// A parent that is itself a child answers with its own ceilings.
+    pub fn spawn_verdict(&self, parent_session_key: &str) -> Result<CapVerdict, String> {
+        let is_child = self.db.read_blocking(|db| Ok(parent_of(db, parent_session_key)?.is_some())).map_err(|e| e.to_string())?;
+        if is_child {
+            return self.verdict(parent_session_key, None);
+        }
+        self.db
+            .read_blocking(|db| {
+                let caps = caps(db, &self.env);
+                let mult = 1.0 + raised_steps(db, Some(parent_session_key), self.clock.now_ms()) as f64;
+                self.parent_verdict(db, caps.unit.unwrap_or(CapUnit::Currency), parent_session_key, caps.parent.unwrap_or(0.0) * mult)
+            })
+            .map_err(|e| e.to_string())
     }
 
     /// Whether the child, or the chain it belongs to, is past its ceiling. A
@@ -337,27 +427,23 @@ impl Spend {
                     Ok(keys)
                 };
                 if caps.child > 0.0 {
-                    let own = self.spent(db, unit, &with_descendants(session_key.to_string())?, None)?;
+                    let keys = with_descendants(session_key.to_string())?;
+                    let own = self.spent(db, unit, &keys, None, &keys)?;
                     if own > caps.child * mult {
                         return Ok(over("per sub-agent, grandchildren included", own, caps.child * mult));
                     }
                 }
                 if caps.chain > 0.0 {
-                    let total = self.spent(db, unit, &with_descendants(chain_root(db, session_key)?)?, None)?;
+                    let keys = with_descendants(chain_root(db, session_key)?)?;
+                    let total = self.spent(db, unit, &keys, None, &keys)?;
                     if total > caps.chain * mult {
                         return Ok(over("per chain of sub-agents", total, caps.chain * mult));
                     }
                 }
-                let parent_cap = caps.parent.unwrap_or(0.0);
-                if let Some(chat) = chat.as_deref().filter(|c| !c.is_empty()) {
-                    if parent_cap > 0.0 {
-                        let total = self.spent(db, unit, &descendants(db, chat)?, Some(now - PARENT_WINDOW_MS))?;
-                        if total > parent_cap * mult {
-                            return Ok(over("per parent chat in 24 hours", total, parent_cap * mult));
-                        }
-                    }
+                match chat.as_deref().filter(|c| !c.is_empty()) {
+                    Some(chat) => self.parent_verdict(db, unit, chat, caps.parent.unwrap_or(0.0) * mult),
+                    None => Ok(CapVerdict::default()),
                 }
-                Ok(CapVerdict::default())
             })
             .map_err(|e| e.to_string())
     }

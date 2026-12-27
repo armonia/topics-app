@@ -128,6 +128,23 @@ ports! {
     fn svc_board_project_for_topic(topic_id);
     fn svc_set_url_probe_status(input);
 
+    fn svc_set_dispatch_state(task_id, state);
+
+    // ── Who does each step (`services/step-owners.ts`) ──
+    fn owners_board_choices(project_id);
+    fn owners_set_board_choice(project_id, step, owner);
+    fn owners_card_choice(task_id, step);
+    /// `cardOwners(db, id, boardAutoMerge).work`.
+    fn owners_work_of(task_id, board_auto_merge);
+    /// `setCardChoice`: `{cardId, step, owner, actor, quote}`.
+    fn owners_set_card_choice(input);
+    /// `takeCard`: `false` when somebody already held the card.
+    fn owners_take(task_id, actor, quote);
+    fn owners_held_since(task_id);
+    /// `giveCardBack`: `false` when nobody had taken it.
+    fn owners_give_back(task_id, actor);
+    fn owners_review_ok(task_id, commit);
+
     // ── Fan-out attempts (`services/task-attempts.ts`) ──
     fn attempts_list(task_id);
     fn attempts_get(attempt_id);
@@ -143,6 +160,8 @@ ports! {
     fn dispatcher_resume(task_id, message, opts);
     /// `dispatcher.deferWait(id, reason, minutes, by, deadline, untilTaskId)`.
     fn dispatcher_defer_wait(task_id, reason, minutes, by, deadline, until_task_id);
+    /// `cancelRemoteRun`: STARTS the cancel of the run on another machine and returns.
+    fn dispatcher_cancel_remote_run(task_id);
     fn dispatcher_busy_count();
     fn dispatcher_admission_preview(board);
     fn dispatcher_node_status();
@@ -153,6 +172,8 @@ ports! {
     /// `nightStatus(projectId)`, or `null` without it.
     fn dispatcher_night_status(project_id);
     fn dispatcher_admission_holds();
+    /// Is the queue held because the computer is hot? `null` without a dispatcher.
+    fn dispatcher_heat_holds();
     /// `startAnyway(projectId, taskId)`: `{ok, code?}`, or `null` without it.
     fn dispatcher_start_anyway(project_id, task_id);
 
@@ -189,8 +210,7 @@ ports! {
     fn task_has_branch_attempt(task_id);
     fn task_released_delivery_safe(task_id, project_id, timeout_ms);
     fn task_branch_status(task_id);
-    /// Why a branch read unmerged although its pull request was merged, as asked
-    /// by `task_branch_status`; `null` with nothing to add.
+    /// `taskMergedPrNote`: why the branch is `unmerged` although its pull request was merged, or `null`.
     fn task_merged_pr_note(task_id);
     fn delete_task_worktree(task_id);
     fn integration_repo(task_id);
@@ -332,6 +352,10 @@ ports! {
     /// `{mode, cards, divergences}` of the card reconciler on one board.
     fn reconciler_view(project_id);
     fn reconciler_set_mode(project_id, mode);
+    /// `createLedger(db).pulls()`: ready pull requests no card carries.
+    fn reconciler_pulls();
+    /// `sessionBigCards`: `{status, body}`, `null` for a method it does not serve.
+    fn session_big_cards(project_id, method, title, body);
     fn delegated_sight_approvals(project_id);
     fn scheduled_cards_list(project_id);
     fn scheduled_cards_create(input);

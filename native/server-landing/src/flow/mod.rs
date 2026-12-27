@@ -7,6 +7,7 @@
 mod attempts;
 mod auto;
 mod checks_delivery;
+mod conflict;
 mod land;
 mod nothing;
 mod proof;
@@ -32,7 +33,7 @@ use crate::auto_merge::{AutoLandOptions, AutoLander, TaskAutoMerge};
 use crate::github::land_stall::LandStall;
 use crate::github::node_delivery_meter::{MeterLimits, NodeDeliveryMeter};
 use crate::ports::flow::*;
-use crate::ports::ThreadRules;
+use crate::ports::{ConflictHost, ThreadRules};
 use crate::records::queue::LandingQueue;
 
 /// Everything the flows reach outside this crate.
@@ -49,6 +50,7 @@ pub struct FlowPorts {
     pub gate: Arc<dyn FlowGate>,
     pub checks: Arc<dyn FlowChecks>,
     pub router: Arc<dyn FlowRouter>,
+    pub conflicts: Arc<dyn ConflictHost>,
 }
 
 #[derive(Clone, Copy, Debug)]

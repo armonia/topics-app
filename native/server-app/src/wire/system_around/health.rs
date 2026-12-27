@@ -69,10 +69,14 @@ fn socket_there(path: &str) -> bool {
     cfg!(windows) || std::path::Path::new(path).exists()
 }
 
+/// The socket a test points the pty bridge probe at, in place of the real one.
+#[derive(Default)]
+pub(super) struct PtyBridgeSocket(pub(super) Mutex<Option<String>>);
+
 async fn pty_bridge(socket: Option<String>) -> Value {
-    match socket.filter(|s| socket_there(s)) {
-        Some(socket) => bridge("pty-bridge", &socket).await,
-        None => with(reading("pty-bridge", "error", "socket-missing"), "params", json!({ "path": "" })),
+    match socket {
+        Some(socket) if socket_there(&socket) => bridge("pty-bridge", &socket).await,
+        missing => with(reading("pty-bridge", "error", "socket-missing"), "params", json!({ "path": missing.unwrap_or_default() })),
     }
 }
 
@@ -159,8 +163,9 @@ fn database(app: &App) -> Value {
 async fn health(app: Arc<App>, started: Instant) -> Response {
     let fleet = app.services.find::<Fleet>();
     let socket = |kind: &str| fleet.as_ref().and_then(|f| f.socket_path(kind));
+    let staged = app.services.find::<PtyBridgeSocket>().and_then(|s| s.0.lock().unwrap_or_else(PoisonError::into_inner).clone());
     let used = app.services.find::<AiBridgeClient>().is_some_and(|c| c.daemon_pid().is_some());
-    let (pty, ai) = tokio::join!(pty_bridge(socket("pty-bridge")), ai_bridge(socket("ai-bridge"), used));
+    let (pty, ai) = tokio::join!(pty_bridge(staged.or_else(|| socket("pty-bridge"))), ai_bridge(socket("ai-bridge"), used));
     let asked = app.clone();
     let slow = tokio::task::spawn_blocking(move || (claude_cli(&asked), database(&asked))).await;
     let Ok((claude, database)) = slow else { return Reply::error(500, "health could not be read") };
@@ -185,7 +190,8 @@ mod tests {
         let path = std::env::temp_dir().join(format!("health-{}.sock", std::process::id()));
         let at = path.to_string_lossy().into_owned();
         let _ = std::fs::remove_file(&path);
-        assert_eq!(pty_bridge(Some(at.clone())).await["reason"], "socket-missing");
+        let missing = pty_bridge(Some(at.clone())).await;
+        assert_eq!((&missing["reason"], &missing["params"]["path"]), (&json!("socket-missing"), &json!(at)));
         assert_eq!(ai_bridge(Some(at.clone()), false).await["reason"], "not-configured");
         assert_eq!(ai_bridge(Some(at.clone()), true).await["reason"], "socket-missing");
         let listener = std::os::unix::net::UnixListener::bind(&path).expect("bind");

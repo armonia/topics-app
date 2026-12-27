@@ -9,6 +9,7 @@ use std::sync::OnceLock;
 use serde_json::{json, Value};
 use topics_server_core::rusqlite::Connection;
 
+use crate::close_state::phrase;
 use crate::external::{
     archive_topic, client_chat, bridge_topic_map, chat_fork, chat_fork_store, chat_move, chat_tools, chat_turn_origin, claude_transcript_path as tpath,
     claude_transcript_title::TitleScanner, external_jcode_sessions as jcode, external_sessions, external_sessions_registry as registry,
@@ -543,16 +544,22 @@ fn run(op: &str, a: &Value) -> Option<Result<Value, String>> {
             Ok(json!({ "report": report, "frames": *frames.borrow(), "destroyed": *destroyed.borrow() }))
         })(),
         "finishedText" => {
-            let phrases = finished::parse_phrases(o(a, "phrases"));
+            let phrases = phrase::parse_phrases(o(a, "phrases"));
             let text = s(a, "text");
-            Ok(json!({ "phrases": phrases, "normalized": finished::normalize_message(text), "says": finished::says_finished(text, &phrases) }))
+            let said = phrase::read_close_phrase(text, &phrases);
+            let refs: Vec<Value> = said.refs.iter().map(|r| match r {
+                phrase::TextRef::Pr { repo, number } => json!({ "kind": "pr", "repo": repo, "prNumber": number }),
+                phrase::TextRef::Card(id) => json!({ "kind": "card", "id": id }),
+            }).collect();
+            let verdict = said.verdict.map(|v| if v == phrase::Said::Closable { "closable" } else { "keep-open" });
+            Ok(json!({ "phrases": phrases, "said": { "verdict": verdict, "asks": said.asks, "questions": said.questions, "reason": said.reason, "refs": refs, "onlyRefs": said.only_refs } }))
         }
         "finishedSweep" => (|| {
             let db = open(a)?;
             let phrases = strings(&a["phrases"]);
             let live = strings(&a["live"]);
             let done = finished::sweep_finished_sessions(
-                &db, &phrases, a["now"].as_i64().unwrap_or(0), &|k| live.iter().any(|l| l == k),
+                &db, &phrases, &strings(&a["archivable"]).into_iter().collect(), a["now"].as_i64().unwrap_or(0), &|k| live.iter().any(|l| l == k),
                 &|id| if id == s(a, "fail") { Err("no".into()) } else { Ok(()) }, &|_| {},
             )
             .map_err(say)?;

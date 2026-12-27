@@ -28,6 +28,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use topics_server_landing::api::CommitStatus;
 use topics_server_landing::auto_merge::*;
+use topics_server_landing::conflict::git::BranchHead;
 use topics_server_landing::ports::*;
 use topics_server_landing::testing::LocalRunner;
 
@@ -479,6 +480,20 @@ impl AutoLandDeps for Remote {
     }
     fn note_stale_checks(&self, task_id: &str, checks_commit: Option<&str>, delivery_commit: &str) -> Answer<()> {
         self.raw("deps.note_stale_checks", json!([task_id, checks_commit, delivery_commit])).map(|_| ())
+    }
+    /// `undefined` cannot travel: the other side says `"unknown"`.
+    fn head(&self, task_id: &str) -> Answer<BranchHead> {
+        Ok(match self.ask::<Option<String>>("deps.head", json!([task_id]))? {
+            None => BranchHead::Unreadable,
+            Some(said) if said == "unknown" => BranchHead::Unknown,
+            Some(sha) => BranchHead::At(sha),
+        })
+    }
+    fn head_moved(&self, task_id: &str) {
+        self.sure::<Value>("deps.head_moved", json!([task_id]));
+    }
+    fn left_to_person(&self, task_id: &str, commit: &str) {
+        self.sure::<Value>("deps.left_to_person", json!([task_id, commit]));
     }
     fn files(&self, task_id: &str, commit: &str) -> Answer<Option<Vec<String>>> {
         self.ask("deps.files", json!([task_id, commit]))

@@ -17,6 +17,10 @@ use crate::auto_merge::{AutoMergeResult, BuildOutcome, DeliverySnapshot, Realign
 /// `scheduled_review_outcomes`, which nobody else writes.
 pub trait FlowStore: Send + Sync {
     fn with(&self, work: &mut dyn FnMut(&Connection));
+    /// The same on a connection that writes, where the two are not one.
+    fn write(&self, work: &mut dyn FnMut(&Connection)) {
+        self.with(work);
+    }
 }
 
 /// `svc.get`: the card, its thread and its steps.
@@ -123,13 +127,21 @@ pub struct BoardSettings {
     pub dispatch_model: Option<String>,
 }
 
+/// The reviewer models a board chose; `None` = the default of the server.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ReviewerModels {
+    pub primary: Option<String>,
+    pub fallback: Option<String>,
+}
+
 /// `readWorkflowRules`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct WorkflowRules {
     pub person_paths: Vec<PersonPath>,
     pub reviewer_covers: Vec<String>,
-    pub reviewer_models: Vec<String>,
+    pub reviewer_models: ReviewerModels,
     pub scheduled_review_minutes: i64,
 }
 
@@ -152,7 +164,8 @@ pub trait FlowCards: Send + Sync {
     /// `svc.list({ scope: "all", status: "review", rootsOnly: true })`.
     fn list_review(&self) -> Vec<Value>;
     fn clear_stale_checks_runs(&self) -> Result<Vec<String>, String>;
-    /// `tasks.ai_review_person_commit`.
+    /// The reviewer handed this commit to a person: `tasks.ai_review_person_commit`
+    /// and the `person_look` line of the card (`leftToPerson`).
     fn mark_review_person(&self, task_id: &str, commit: &str) -> Result<(), String>;
     /// `tasks.ai_review_reminded_at`.
     fn stamp_review_pass(&self, task_id: &str, at: &str) -> Result<(), String>;
@@ -231,6 +244,15 @@ pub trait FlowHost: Send + Sync {
     }
     /// A throwaway checkout of a delivery planted from another machine.
     fn node_checkout(&self, _task_id: &str) -> Result<Option<std::sync::Arc<dyn crate::github::node_delivery_meter::NodeDeliveryCheckout>>, String> {
+        Ok(None)
+    }
+    /// GitHub's CI of a node delivery, asked before a measuring place is taken.
+    fn node_ci(&self) -> Option<std::sync::Arc<dyn crate::github::node_delivery_meter::CiFirst>> {
+        None
+    }
+    /// The pull request CI of a node delivery on a board with no commands, waited for. `Some`: the
+    /// red the agent has to read.
+    fn node_entry_ci(&self, _task_id: &str) -> Result<Option<String>, String> {
         Ok(None)
     }
     /// `integrationRepo`: the checkout the card's commit lives in.
@@ -318,6 +340,16 @@ pub trait FlowHost: Send + Sync {
     fn commits_since(&self, cwd: &str, since: &str) -> Option<Vec<crate::github::same_red_redelivery::CommitFiles>>;
 }
 
+/// What became of a decided land that goes back to the CI phase.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CiReturn {
+    /// In the phase, with the automatic land, with a person or already closed.
+    Taken,
+    /// The guards passed and the board has no phase: the caller lands.
+    Land,
+    No,
+}
+
 /// `tasks-ci-phase.ts` (the review card).
 pub trait FlowCiPhase: Send + Sync {
     /// The ticket of a board that lands first and measures after.
@@ -333,6 +365,8 @@ pub trait FlowCiPhase: Send + Sync {
     fn landed_on_main(&self, card: &Card) -> bool;
     fn bounce_with_reason(&self, project_id: &str, task_id: &str, reason: &str, as_what: &str) -> bool;
     fn return_to_ci_phase(&self, project_id: &str, task_id: &str);
+    /// The same, for a caller that lands by itself on a board with no CI phase.
+    fn return_or_land(&self, project_id: &str, task_id: &str) -> Result<CiReturn, String>;
     fn red_comment_of(&self, task_id: &str) -> Result<Option<String>, String>;
     fn sweep_after_land(&self);
 }
@@ -449,7 +483,7 @@ pub struct SenseAsk<'a> {
     pub diff: &'a str,
     pub options: Option<&'a Value>,
     pub card_model: Option<&'a str>,
-    pub reviewer_models: &'a [String],
+    pub reviewer_models: &'a ReviewerModels,
     pub cwd: &'a str,
 }
 

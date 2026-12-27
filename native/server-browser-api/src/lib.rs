@@ -7,6 +7,7 @@
 //! runs the browser a front claims only the [`stateless`] routes; the server
 //! without Bun answers all of them, [`stateless`] first.
 
+mod dispatch;
 pub mod engine;
 mod framing;
 mod http;
@@ -20,6 +21,7 @@ mod tools;
 
 use std::path::PathBuf;
 
+pub use dispatch::{allow_all_schemes, dispatch, Computer};
 pub use engine::{BrowserEngine, DomResources, LocalFiles, NativePanes, Resource, Vision};
 pub use http::post as https_post;
 /// For an adapter that implements the async traits of this crate.

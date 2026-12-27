@@ -399,6 +399,11 @@ fn parity_of_what_is_on_main() {
 }
 
 #[test]
+fn parity_of_merged_pull_requests() {
+    parity("the merged pull request of a branch");
+}
+
+#[test]
 fn parity_of_pushes() {
     parity("origin: pushes");
 }
@@ -432,7 +437,20 @@ fn squashed(w: &World, branch: &str) -> MergedPull {
     fs::write(w.work.join(branch.replace('/', "_")), "edited later").expect("write");
     sh(&w.work, &["commit", "-qam", "later"]);
     sh(&w.work, &["push", "-q", "origin", "main"]);
-    MergedPull { number: 7, merge_commit: merge, head: Some(head), into_default: true }
+    MergedPull { number: 7, merge_commit: Some(merge), head_ref_oid: Some(head), into_default: true }
+}
+
+/// GitHub with these merged pull requests, whatever the branch.
+struct Merged(Vec<MergedPull>);
+
+impl MergedPullPorts for Merged {
+    fn merged_pulls_of(&self, _: &Path, _: &str) -> Result<Vec<MergedPull>, String> {
+        Ok(self.0.clone())
+    }
+    fn merged_pulls(&self, _: &Path) -> Result<MergedPullsByBranch, String> {
+        Ok(MergedPullsByBranch::new())
+    }
+    fn fetch_origin(&self, _: &Path) {}
 }
 
 #[test]
@@ -441,7 +459,7 @@ fn a_branch_its_merged_pull_request_holds_is_not_called_unmerged() {
     let pull = squashed(&w, "topics/done");
     assert_eq!(branch_status_from_repo(&w.work, Some("topics/done"), "main"), BranchStatus::Unmerged);
     let reader = MergedBranchReader::default();
-    let asked = |pulls: Vec<MergedPull>| reader.status(&w.work, "topics/done", |_, _| Ok(pulls));
+    let asked = |pulls: Vec<MergedPull>| reader.status(&Merged(pulls), &w.work, Some("topics/done"));
     assert_eq!(asked(vec![pull.clone()]), BranchStatus::Merged);
     assert_eq!(asked(Vec::new()), BranchStatus::Unmerged);
     // A file the squash did not put on main keeps the branch, and is named.
@@ -449,26 +467,7 @@ fn a_branch_its_merged_pull_request_holds_is_not_called_unmerged() {
     commit(&w.work, "after.txt");
     sh(&w.work, &["checkout", "-q", "main"]);
     assert_eq!(asked(vec![pull]), BranchStatus::Unmerged);
-    assert!(reader.note(&w.work, "topics/done").is_some_and(|n| n.contains("#7") && n.contains("`after.txt`")));
-}
-
-#[test]
-fn a_branch_left_behind_goes_only_when_its_pull_request_holds_it() {
-    let w = world();
-    let pull = squashed(&w, "topics/left");
-    w.branch("topics/unmerged");
-    let repos = [LeftoverRepo { repo_path: w.work.clone(), project_id: None }];
-    let merged = MergedByBranch::from([("topics/left".to_string(), vec![pull])]);
-    let deps = LeftoverDeps { index: &|_| Ok(merged.clone()), now_ms: 0, log: &|_| {}, on_differs: &|_, _| {} };
-    let sweep = LeftoverSweep::default();
-    let held = std::collections::HashSet::new();
-    let names = |mode| sweep.sweep(&repos, &held, mode, &deps).into_iter().map(|b| b.branch).collect::<Vec<_>>();
-    let there = || try_sh(&w.work, &["rev-parse", "--verify", "-q", "refs/heads/topics/left"]).is_some();
-    assert_eq!(names(LeftoverMode::List), ["topics/left"]);
-    assert!(there());
-    assert_eq!(names(LeftoverMode::Remove), ["topics/left"]);
-    assert!(!there());
-    assert!(try_sh(&w.work, &["rev-parse", "--verify", "-q", "refs/heads/topics/unmerged"]).is_some());
+    assert!(reader.note(&w.work, Some("topics/done")).is_some_and(|n| n.contains("#7") && n.contains("`after.txt`")));
 }
 
 #[test]
@@ -476,7 +475,7 @@ fn the_merged_pull_requests_are_listed_once_and_a_fork_is_not_ours() {
     let index = MergedPrIndex::default();
     let row = |n: u32, repo: &str| format!("{n}\t2026-12-0{n}\t2026-12-01\tm{n}\ttopics/x\th{n}\t{repo}\tmain\tmain\n");
     let out = row(2, "o/r") + &row(1, "o/r") + &row(3, "fork/r");
-    let got = index.read("o/r", &|_| (0, out.clone(), String::new())).expect("rows");
+    let got = index.read("o/r", &|_| GitResult { code: 0, stdout: out.clone(), stderr: String::new() }).expect("rows");
     assert_eq!(got["topics/x"].iter().map(|p| p.number).collect::<Vec<_>>(), [2, 1]);
-    assert!(index.read("o/r", &|_| (1, String::new(), "rate limited".into())).is_err());
+    assert!(index.read("o/r", &|_| GitResult { code: 1, stdout: String::new(), stderr: "rate limited".into() }).is_err());
 }

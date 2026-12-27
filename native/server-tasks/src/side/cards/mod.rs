@@ -7,6 +7,7 @@
 pub mod branches;
 pub mod channel_origin;
 pub mod chat_approval;
+pub mod close_handoff;
 pub mod live_weight;
 pub mod origin_notice;
 pub mod outcome_news;
@@ -14,6 +15,7 @@ pub mod outcome_registry;
 pub mod outcome_wake;
 pub mod pull_request;
 pub mod spend_cap;
+pub mod step_owners;
 pub mod stuck;
 pub mod task_id_prefix;
 pub mod text;

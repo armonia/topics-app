@@ -709,6 +709,8 @@ fn a_block_of_the_whole_machine_reads_the_same_in_both_columns() {
     assert_eq!(held("pressure", "Load", none()), told("resource_pressure", "waiting", "resourcePressure", json!({ "reason": "Load" })));
     assert_eq!(held("plan", "5h", none()), told("plan_window", "waiting", "planWindow", json!({ "reason": "5h" })));
     assert_eq!(held("paused", "x", none()), told("project-paused", "waiting", "projectPaused", none()));
+    let hot = json!({ "dispatchBlock": { "kind": "pressure", "reason": "Hot", "heat": true } });
+    assert_eq!(reason(json!({ "dispatchState": "queued" }), hot), told("resource_pressure", "waiting", "heat", none()));
     let numbers = json!({ "needGB": 4, "freeGB": 1.43 });
     assert_eq!(held("resources", "waiting-memory", numbers), told("resource_floor", "waiting", "memory.measured", json!({ "need": 4, "free": 1.4, "missing": 2.6 })));
     for silent in [none(), json!({ "needGB": 4, "freeGB": null })] {

@@ -64,3 +64,4 @@ libc = "0.2"
 [dev-dependencies]
 # The fake node of the remote lane tests listens on the loopback.
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json"] }
+futures-util = { version = "0.3", default-features = false }

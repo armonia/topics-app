@@ -124,6 +124,8 @@ pub struct ChatStream {
     pub(crate) inline_mark_open: bool,
 
     pub(crate) row_id: String,
+    /// When the row was born, epoch milliseconds: what its usage is priced at.
+    pub(crate) row_born_ms: i64,
     pub(crate) row_parent: Option<String>,
     pub(crate) reused_row: bool,
     pub(crate) snapshot: Option<Value>,
@@ -191,6 +193,7 @@ impl ChatStream {
             soft_timed_out_at: None,
             inline_mark_open: true,
             row_id: String::new(),
+            row_born_ms: now,
             row_parent: None,
             reused_row: false,
             snapshot: None,
@@ -240,6 +243,9 @@ impl ChatStream {
         let kind = if self.input.is_reattach { "reattach" } else if self.input.is_woken { "woken" } else { "new" };
         let row = ports.open_partial_row(&session_key, kind);
         self.row_id = row["id"].as_str().unwrap_or_default().to_string();
+        if let Some(born) = row["timestamp"].as_i64().filter(|born| *born > 0) {
+            self.row_born_ms = born;
+        }
         self.row_parent = row["parentId"].as_str().map(str::to_string);
         self.reused_row = self.input.is_reattach && js::truthy(&row["reusedBody"]);
         self.snapshot = if self.reused_row { ports.read_row_body(&self.row_id) } else { None };
@@ -310,6 +316,12 @@ impl ChatStream {
         let mut frame = object([("type", json!(kind)), ("sessionKey", json!(self.input.session_key)), ("topicId", self.topic_id_value())]);
         spread(&mut frame, &object(rest));
         frame
+    }
+
+    /// `quotaPct` of a frame's figures, `Null` when it cannot be told.
+    pub(crate) fn quota_of(&self, figures: &Value) -> Value {
+        let provider = self.topic.as_ref().and_then(|t| t["provider"].as_str());
+        self.ports.quota_pct(figures, provider).map_or(Value::Null, |pct| json!(pct))
     }
 
     /// `broadcastStreamToTopic`.

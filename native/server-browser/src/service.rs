@@ -803,7 +803,8 @@ impl ChromiumEngine {
                     data.request_done(id, Some(status), None);
                 }
                 let url = p.pointer("/request/url").and_then(Value::as_str).unwrap_or("");
-                if !url.starts_with("data:") {
+                // Chromium asks for the icon by itself: Playwright, which Bun reads, hides it.
+                if !url.starts_with("data:") && !url.ends_with("/favicon.ico") {
                     let method = p.pointer("/request/method").and_then(Value::as_str).unwrap_or("GET");
                     data.request_started(id, method, url, &resource_type(p["type"].as_str().unwrap_or("other")));
                 }

@@ -17,9 +17,11 @@ use topics_server_core::js::{self, now_ms};
 use topics_server_core::{dirs, Ctx, Reply};
 use topics_server_fleet::api::processes::server_spawn_counts;
 use topics_server_fleet::machine::host::load_averages;
+use topics_server_machine::stale::{Read, Stale};
 use topics_server_metering::machine::fleet::Fleet;
 use topics_server_metering::money::api::unknown_priced_models;
 use topics_server_providers::registry::registry::Registry;
+use topics_server_shared::services::profile_stats::PresenceCounts;
 use topics_server_terminals::live::Terminals;
 
 use crate::wire::fleet::processes::Readouts;
@@ -28,19 +30,36 @@ use crate::App;
 /// How long the hub may take to say what its machines are doing.
 const HUB_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// `computePresenceCounts`, as the status bar and the Discord card read it.
-async fn presence(app: Arc<App>) -> Response {
-    match tokio::task::spawn_blocking(move || super::jobs::presence_counts(&app)).await.ok().flatten() {
-        Some(c) => Reply::json(json!({
-            "openSessions": c.open_sessions as i64,
-            "externalSessions": c.external_sessions as i64,
-            "externalWorking": c.external_working as i64,
-            "workingSessions": c.working_sessions as i64,
-            "activeTasks": c.active_tasks as i64,
-            "focusProject": c.focus_project,
-        })),
+/// The summary is polled every few seconds: a 2 s old count is still the present.
+const PRESENCE_TTL: Duration = Duration::from_secs(2);
+const PRESENCE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// `computePresenceCounts`, as the status bar and the Discord card read it:
+/// the last count at once, refreshed behind, with its age when it is old.
+async fn presence(app: Arc<App>, cache: Arc<Stale<PresenceCounts>>) -> Response {
+    // The first count is waited for: off the threads that move bytes.
+    let read = tokio::task::spawn_blocking(move || cache.get(move || super::jobs::presence_counts(&app))).await.ok().flatten();
+    match read {
+        Some(read) => Reply::json(presence_body(&read)),
         None => Reply::error(500, "the presence counts could not be read"),
     }
+}
+
+fn presence_body(read: &Read<PresenceCounts>) -> Value {
+    let c = &read.value;
+    let mut body = json!({
+        "openSessions": c.open_sessions as i64,
+        "externalSessions": c.external_sessions as i64,
+        "externalWorking": c.external_working as i64,
+        "workingSessions": c.working_sessions as i64,
+        "activeTasks": c.active_tasks as i64,
+        "focusProject": c.focus_project,
+    });
+    if read.stale {
+        body["stale"] = json!(true);
+        body["ageMs"] = json!(read.age.as_millis() as u64);
+    }
+    body
 }
 
 /// The figures that need a blocking read: the fleet's table and the machine.
@@ -230,8 +249,9 @@ pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
     // The router is built once, at boot: the server's start.
     let started_at = now_ms();
     let (counting, reading, slow, live) = (app.clone(), app.clone(), app.clone(), app.clone());
+    let counts = Arc::new(Stale::new(PRESENCE_TTL, PRESENCE_TIMEOUT));
     Router::new()
-        .route("/api/system/presence", get(move || presence(counting.clone())))
+        .route("/api/system/presence", get(move || presence(counting.clone(), counts.clone())))
         .route("/api/system/status", get(move || status(reading.clone(), started_at)))
         .route("/api/system/screen-data", get(move |RawQuery(raw): RawQuery| screen_data(slow.clone(), wanted_machine(raw))))
         .route("/api/system/screen-sessions", get(move |RawQuery(raw): RawQuery| screen_sessions(live.clone(), wanted_machine(raw))))
@@ -240,6 +260,18 @@ pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_old_presence_count_says_so_with_its_age() {
+        let counts = PresenceCounts { open_sessions: 3.0, working_sessions: 1.0, active_tasks: 2.0, focus_project: json!("p"), external_sessions: 4.0, external_working: 1.0 };
+        let read = |stale| presence_body(&Read { value: counts.clone(), stale, age: Duration::from_millis(2_500) });
+        let fresh = json!({ "openSessions": 3, "externalSessions": 4, "externalWorking": 1, "workingSessions": 1, "activeTasks": 2, "focusProject": "p" });
+        assert_eq!(read(false), fresh);
+        let mut old = fresh;
+        old["stale"] = json!(true);
+        old["ageMs"] = json!(2_500);
+        assert_eq!(read(true), old);
+    }
 
     #[test]
     fn a_screen_gets_gauges_and_nothing_else_of_a_machine() {

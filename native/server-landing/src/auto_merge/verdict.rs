@@ -63,6 +63,8 @@ pub struct AutoLandBoard {
     pub declared_checks: usize,
     /// The scheduled review must clear every commit that lands alone.
     pub scheduled_review: Option<bool>,
+    /// An automatic merge needs a reviewer that is not the author, on the commit that lands.
+    pub require_verdict: bool,
 }
 
 /// The reason for a bar that measured another commit than the delivered one: the
@@ -118,8 +120,12 @@ pub fn auto_land_verdict(rules: &dyn ThreadRules, card: &AutoLandCard, board: &A
         return Err("the delivery has no branch and commit of its own".into());
     };
     let cleared = scheduled_review_cmd(&commit);
-    refuse(reviewed && !all.iter().any(|r| r.ok && r.cmd.as_deref() == Some(cleared.as_str())), "the scheduled review has not cleared this commit")?;
+    let verdict = all.iter().any(|r| r.ok && r.cmd.as_deref() == Some(cleared.as_str()));
+    refuse(reviewed && !verdict, "the scheduled review has not cleared this commit")?;
     refuse(!same_commit(card.checks_commit.as_deref(), Some(&commit)), STALE_CHECKS_REASON)?;
+    // Author and judge are never the same.
+    let persons_word = owner(|o| &o.review) == Some("person") && person_reviewed;
+    refuse(board.require_verdict && !delegated && !persons_word && !verdict, "no independent review has cleared this commit")?;
     refuse(rules.ask_needs_person(card.human_ask.as_deref().unwrap_or_default(), card.human_ask_class.as_deref()), "the card asks the person something")?;
     refuse(rules.held_by_bounce_cap(card.description.as_deref()), "the bounce cap left the card waiting for a person")?;
     refuse(filled(card.dispatch_error.as_deref()).is_some(), "the run ended on an error: the delivery may be partial")?;

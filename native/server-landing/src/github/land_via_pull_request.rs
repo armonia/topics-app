@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use regex::Regex;
 use serde::Serialize;
-use topics_server_core::js;
+use topics_server_core::{js, other_base::other_base_reason};
 
 use super::merge_group_verdict::{classify_merge_group, group_red_report, GroupVerdict};
 use super::merge_queue::QUEUE_UNKNOWN_REASON;
@@ -338,6 +338,10 @@ pub fn land_through_queue(input: LandInput<'_>, ports: LandPorts<'_>, repo: &str
         Err(error) => return Land::QueueUnknown { reason: format!("stato della PR di {branch} illeggibile su GitHub ({}): il land riprova al giro successivo", head(&error, 200)) },
     };
     let is_card = last.as_ref().is_some_and(|l| l.head_ref_oid.as_deref() == Some(expected));
+    // Another base is not the board's merge: "conflicting" would mean with that base, and MERGED would not be on main.
+    if let Some(other) = last.as_ref().filter(|l| l.into_default == Some(false) && l.state != PullState::Closed) {
+        return failed(other_base_reason(i64::try_from(other.number).ok(), other.base.as_deref(), other.state == PullState::Merged));
+    }
 
     if let Some(last) = last.as_ref().filter(|l| l.state == PullState::Merged) {
         let pr = last.number;
@@ -362,6 +366,9 @@ pub fn land_through_queue(input: LandInput<'_>, ports: LandPorts<'_>, repo: &str
         }
         // Not contained: commits made after the merge, new work for a new pull request.
         if contained {
+            if last.into_default != Some(true) {
+                return unknown_base(pr);
+            }
             return last.merge_commit.as_deref().filter(|c| !c.is_empty()).map_or_else(|| no_merge_commit(pr), |c| fast_forward(main, cwd, c));
         }
     }
@@ -388,6 +395,8 @@ pub fn land_through_queue(input: LandInput<'_>, ports: LandPorts<'_>, repo: &str
             Err(error) => return failed(format!("cannot publish {branch} for the merge queue: {error}")),
         }
     }
+    // A pull request the land opens targets the default branch; a found one must have said so.
+    let base_known = open.as_ref().is_none_or(|o| o.into_default == Some(true));
     let pr = match open.map(|o| o.number) {
         Some(pr) => pr,
         // allow-italian: the body of the pull request
@@ -401,6 +410,9 @@ pub fn land_through_queue(input: LandInput<'_>, ports: LandPorts<'_>, repo: &str
         Err(error) => return failed(format!("cannot read pull request #{pr}: {error}")),
     };
     if state.merged {
+        if !base_known {
+            return unknown_base(pr);
+        }
         return state.merge_commit.filter(|c| !c.is_empty()).map_or_else(|| no_merge_commit(pr), |c| fast_forward(main, cwd, &c));
     }
     // Never arm a pull request whose own CI concluded red.
@@ -420,6 +432,12 @@ pub fn land_through_queue(input: LandInput<'_>, ports: LandPorts<'_>, repo: &str
         Ok(()) => queued(pr),
         Err(error) => failed(format!("cannot put pull request #{pr} in the merge queue: {error}")),
     }
+}
+
+/// Merged, but the answer did not say into which base: no proof the work is on main.
+fn unknown_base(pr: u64) -> Land {
+    // allow-italian: reason shown on the card
+    Land::QueueUnknown { reason: format!("PR #{pr} unita, ma GitHub non ha detto se la base è il ramo principale: il land riprova al giro successivo") }
 }
 
 /// A pull request GitHub reports CONFLICTING is a failed land for its agent, never a wait.

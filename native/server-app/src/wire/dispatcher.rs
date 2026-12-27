@@ -39,6 +39,10 @@ pub(crate) struct DispatcherHost {
     pub app: Arc<App>,
 }
 
+/// The node client of a test, when it put one in the registry.
+#[cfg(test)]
+pub(crate) struct FakeNode(pub topics_server_dispatcher::ports_remote::Bridge);
+
 pub fn install(app: &Arc<App>) {
     engine_ports::install(app);
 }
@@ -50,6 +54,11 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
 }
 
 /// `server/routes/external-sessions.ts`: the census, or one board's sessions.
+/// The sessions running outside Topics; `None` while the claude tracker is off.
+pub(super) fn external_census(app: &Arc<App>) -> Option<Arc<topics_server_chat::api::ExternalSessionsService>> {
+    DispatcherHost { app: app.clone() }.census()
+}
+
 async fn external_sessions(app: Arc<App>, query: HashMap<String, String>) -> Response {
     let board = query.get("project_id").filter(|p| !p.is_empty()).cloned();
     let host = DispatcherHost { app };

@@ -24,6 +24,15 @@ describe("parseQueueState", () => {
   test("a push after the removal starts over and is not a dequeue", () => {
     expect(parseQueueState(queueAnswer(["RemovedFromMergeQueueEvent", "HeadRefForcePushedEvent"]))).toMatchObject({ dequeued: false, dequeues: 0 });
   });
+  test("a base that is not the default branch is false and named", () => {
+    const got = parseQueueState(queueAnswer([]).replace('"baseRefName":"main"', '"baseRefName":"topics/rust-port"'));
+    expect(got).toMatchObject({ intoDefault: false, base: "topics/rust-port" });
+  });
+  test("an answer without the base or the default branch leaves intoDefault unknown, not false", () => {
+    for (const partial of [queueAnswer([]).replace('"baseRefName":"main",', ""), queueAnswer([]).replace('"defaultBranchRef":{"name":"main"},', "")]) {
+      expect(parseQueueState(partial)!.intoDefault).toBeUndefined();
+    }
+  });
   test("no pull request is null, a malformed answer throws", () => {
     expect(parseQueueState(JSON.stringify({ data: { repository: { pullRequests: { nodes: [] } } } }))).toBeNull();
     expect(() => parseQueueState("{}")).toThrow();

@@ -37,6 +37,7 @@ use topics_server_shared::services::lifecycle_hooks::LifecycleHooks;
 use super::{around, background};
 use super::ports::{lock, skipped, Ports, Writer};
 use crate::wire::chat::TurnEnds;
+use crate::wire::metering::money::message_quota_pct;
 
 /// How a row's compressed columns are read.
 pub(crate) struct Columns;
@@ -136,6 +137,10 @@ fn merged(snapshot: &Value, current: &Value, phase: MergePhase) -> Value {
 }
 
 impl StreamPorts for Ports {
+    fn quota_pct(&self, figures: &Value, provider: Option<&str>) -> Option<f64> {
+        message_quota_pct(&self.app, figures, provider)
+    }
+
     fn effective_policy(&self, topic: &Value) -> Option<&'static str> {
         self.db("permission policy", |db| Ok(crate::wire::chat_api::effective_policy(db, topic)))?
     }
@@ -1053,6 +1058,9 @@ impl StreamPorts for Ports {
             if let Some(text) = answer.continue_with {
                 verdict["continueWith"] = text.into();
             }
+            if let Some(asked_by) = answer.asked_by {
+                verdict["askedBy"] = json!(asked_by);
+            }
             // One turn per turn end: the hook yields only when the goal loop bought one.
             let goal_bought = match goal {
                 Some(outcome) => outcome.await.is_ok_and(|o| goal_bought_turn(&o)),
@@ -1075,10 +1083,10 @@ impl StreamPorts for Ports {
             pending_ask: flag("pendingAsk"),
             goal_owns_turn: flag("goalOwnsTurn"),
         };
-        let app = self.app.clone();
+        let (app, asked_by) = (self.app.clone(), Some(request["askedBy"].clone()).filter(Value::is_object));
         tokio::spawn(async move {
             let db = app.ctx.db.clone();
-            continue_after_turn_end_hook(&input, &db, Arc::new(Columns), &around::Resender { app, decided_on: input.turn_last_row_id.clone() }).await;
+            continue_after_turn_end_hook(&input, &db, Arc::new(Columns), &around::Resender { app, decided_on: input.turn_last_row_id.clone(), asked_by }).await;
         });
     }
 
@@ -1127,4 +1135,23 @@ fn times_value(times: &tool_call_times::ToolTimes) -> Value {
         out["endedAt"] = at.into();
     }
     out
+}
+
+#[cfg(test)]
+mod quota_tests {
+    use axum::http::HeaderMap;
+
+    use super::*;
+
+    /// The frames of a turn ask the server for their share: the reading answers.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_frames_figures_are_priced_by_the_last_reading() {
+        let app = crate::wire::nodes::test_app("quota-frame");
+        crate::wire::metering::money::quota_fixture::priced_chats(&app).await;
+        let ports = Ports::new(app, HeaderMap::new(), None, false, false).expect("ports");
+        let figures = json!({ "timestamp": iso_time(topics_server_core::js::now_ms()), "model": "claude-opus-5-5", "usagePromptTokens": 50_000, "usageCompletionTokens": 500 });
+        let pct = StreamPorts::quota_pct(&ports, &figures, Some("topics")).expect("a priced frame");
+        assert!(pct > 0.0, "{pct}");
+        assert_eq!(StreamPorts::quota_pct(&ports, &figures, Some("claude")), None, "billed on a key");
+    }
 }

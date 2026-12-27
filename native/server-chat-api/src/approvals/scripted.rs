@@ -311,6 +311,15 @@ impl ToolResponsePorts for Scripted {
     fn approvable_cards(&self, sk: &str, ids: &[String]) -> Option<Value> {
         some(self.call("approvableCards", json!([sk, ids])))
     }
+    fn askable_jobs(&self, ids: &[String], asked_at: Option<f64>) -> Option<Result<Vec<Value>, String>> {
+        some(self.call("askableJobs", json!([ids, asked_at]))).map(|jobs| Ok(list(jobs)))
+    }
+    fn switch_jobs_on(&self, ids: &[String], asked_at: Option<f64>, _request: &RequestInfo) -> Result<Vec<Value>, String> {
+        thrown(self.call("switchJobsOn", json!([ids, asked_at]))).map(list)
+    }
+    fn is_person_for_own_setting(&self, _request: &RequestInfo) -> bool {
+        yes(self.call("isPersonForOwnSetting", json!([])))
+    }
     fn saving_hold_answer(&self, sk: &str, tool: &str, answers: &Value) -> Option<Option<Value>> {
         let owns = yes(self.call("savingOwns", json!([sk, tool])));
         owns.then(|| some(self.call("savingAnswer", json!([sk, tool, answers]))))
