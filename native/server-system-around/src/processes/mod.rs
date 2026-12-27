@@ -18,6 +18,7 @@ pub mod live_work;
 pub mod offload_guard;
 pub mod probes;
 pub mod run_leftovers;
+pub mod browser_words;
 pub mod subagent_remote;
 mod freeze_screen;
 pub mod swap_freeze;
