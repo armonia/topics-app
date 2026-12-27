@@ -2601,6 +2601,36 @@ button.row-count:hover { color: var(--text); }
 .row-ask-lead { color: var(--color-amber-800); font-weight: 600; }
 .dark .row-ask-lead { color: var(--color-amber-400); }
 
+/* ── THE SYSTEM NOTICE (`SystemNoticeBar`): one line as tall as a tab, one shape for every notice. The tone is in the
+ * icon and in a breath of ground, never in the words. ── */
+.system-notice {
+  display: flex; width: 100%; min-width: 0; height: 34px; align-items: center; gap: 8px; padding-inline: 8px; border-radius: 8px;
+  color: var(--text); font-size: 12px; font-weight: 500; text-align: left; cursor: pointer; background: var(--bg-elevated);
+  background-image: linear-gradient(var(--notice-tint, transparent), var(--notice-tint, transparent));
+}
+@media (pointer: coarse) { .system-notice { height: 44px; font-size: 13px; } }
+.system-notice[data-tone="wait"] { --notice-tint: color-mix(in srgb, var(--color-amber-500) 14%, transparent); }
+.system-notice[data-tone="danger"] { --notice-tint: color-mix(in srgb, var(--color-red-500) 14%, transparent); }
+.system-notice:hover { --notice-tint: color-mix(in srgb, var(--text) 8%, transparent); }
+.system-notice[data-tone="wait"]:hover { --notice-tint: color-mix(in srgb, var(--color-amber-500) 22%, transparent); }
+.system-notice[data-tone="danger"]:hover { --notice-tint: color-mix(in srgb, var(--color-red-500) 22%, transparent); }
+.system-notice:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+.system-notice[data-floating] { box-shadow: 0 4px 16px rgb(0 0 0 / 0.18); }
+/* A column has no room for everything beside «+1»: «Mac busy» goes, the thermometer says it. */
+.system-notice { container-type: inline-size; }
+@container (width < 270px) {
+  .system-notice[data-more] .notice-lead { display: none; }
+  .system-notice[data-more] .notice-title { display: block; overflow: hidden; text-overflow: ellipsis; }
+  .system-notice[data-more] .notice-title::first-letter { text-transform: uppercase; }
+}
+.notice-icon { display: inline-flex; flex: none; width: 14px; justify-content: center; color: var(--color-primary); }
+.notice-icon[data-tone="wait"] { color: var(--color-amber-700); }
+.notice-icon[data-tone="danger"] { color: var(--color-red-600); }
+.dark .notice-icon[data-tone="wait"] { color: var(--color-amber-400); }
+.dark .notice-icon[data-tone="danger"] { color: var(--color-red-400); }
+.notice-detail { padding: 10px 12px; }
+.notice-detail + .notice-detail { border-top: 1px solid var(--border-subtle, var(--border)); }
+
 /* WITH A FINGER THE COMMANDS ARE NOT IN SIGHT: they are in the menu of a long press. The row in front keeps one, its
  * close (or a project's «+»), and a countdown keeps its undo wherever it runs. */
 @media (hover: none) {

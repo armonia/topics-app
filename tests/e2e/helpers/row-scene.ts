@@ -125,18 +125,25 @@ export function sceneStates(scene: RowScene, now = Date.now()): ReturnType<typeo
  * a card in review wakes its chat, and a real state would take a staged one's
  * place in the middle of a picture. `extra` frames follow the states.
  */
-export async function openRowScene(page: Page, request: APIRequestContext, scene: RowScene, opts: { width?: number; extra?: object[]; settings?: Record<string, unknown> } = {}): Promise<{ send(frame: object): void }> {
+export async function openRowScene(page: Page, request: APIRequestContext, scene: RowScene, opts: { width?: number; extra?: object[]; settings?: Record<string, unknown> } = {}): Promise<{ send(frame: object): void; /** The link goes, and no new socket opens. */ drop(): void }> {
   let socket: WebSocketRoute | null = null;
+  let down = false;
   await page.routeWebSocket(/\/ws(?:\?|$)/, (ws) => {
+    if (down) { void ws.close({ code: 1001 }); return; }
     socket = ws;
     const server = ws.connectToServer();
     ws.onMessage((m) => server.send(m));
     server.onMessage((m) => {
       const text = String(m);
       if (text.includes('"attention:updated"')) return;
-      if (!text.includes('"attention:init"')) { ws.send(m); return; }
+      if (!text.includes('"attention:init"')) {
+        ws.send(m);
+        // The snapshot of the turns also says «calm»: what is staged about the computer goes after it.
+        if (text.includes('"turn:snapshot"')) for (const frame of opts.extra ?? []) ws.send(JSON.stringify(frame));
+        return;
+      }
       ws.send(JSON.stringify({ ...JSON.parse(text), rows: [] }));
-      for (const frame of [...sceneStates(scene), ...(opts.extra ?? [])]) ws.send(JSON.stringify(frame));
+      for (const frame of sceneStates(scene)) ws.send(JSON.stringify(frame));
     });
   });
   // The last touch of each chat, spread over the day as a used column has it.
@@ -166,5 +173,8 @@ export async function openRowScene(page: Page, request: APIRequestContext, scene
       await expect(arrow).toHaveAttribute("aria-expanded", String(project === SHOP), { timeout: 1_000 });
     }).toPass({ timeout: 30_000 });
   }
-  return { send: (frame) => socket!.send(JSON.stringify(frame)) };
+  return {
+    send: (frame) => socket!.send(JSON.stringify(frame)),
+    drop: () => { down = true; void socket!.close({ code: 1001 }); },
+  };
 }

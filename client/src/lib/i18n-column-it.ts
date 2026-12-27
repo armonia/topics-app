@@ -34,6 +34,13 @@ const COLUMN_IT: Dict = {
   'rowState.ask.parked': 'Aspetta te:',
   'rowState.ask.bare': 'Aspetta una tua risposta',
   'rowState.cardsWait': '{n} da guardare',
+  'notices.title': 'Avvisi di sistema',
+  'notices.more': 'Altri {n} avvisi',
+  'notices.hold': 'Scritture ferme',
+  'notices.hold.for': 'Scritture ferme · aspetto {names}',
+  'notices.degraded': 'Il server non parte da solo',
+  'notices.chunkFailed': 'Una parte dell\u2019app manca',
+  'notices.build.why': 'Ricarica quando ti va: non perdi niente di ciò che hai scritto.',
 };
 
 export default COLUMN_IT;

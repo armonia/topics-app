@@ -1,4 +1,4 @@
-// PrimaryHoldBanner: the boot wait of this server as primary, said at the top
+// PrimaryHoldNotice: the boot wait of this server as primary, said at the top
 // of the app, with the one way out by hand.
 //
 // While the hold is active the server refuses writes until the paired nodes
@@ -11,6 +11,7 @@
 // Same amber band as `UnsentBanner` (the system warning of the grid), floated
 // at the top: the app root is a fixed full-viewport row, so there is no flow to
 // sit in above it, and the state is rare and short.
+import { SystemNotice } from './SystemNotice';
 import { useState } from 'react';
 import { ServerCog } from 'lucide-react';
 import { useT } from '../../hooks/useT';
@@ -18,7 +19,7 @@ import { ConfirmDialog } from '../Shared/ConfirmDialog';
 import { missingNamesLine } from '../../state/primaryHold';
 import { releasePrimaryHold, usePrimaryHold } from '../../state/primaryHoldStore';
 
-export function PrimaryHoldBanner() {
+export function PrimaryHoldNotice() {
   const tr = useT();
   const hold = usePrimaryHold();
   const [confirming, setConfirming] = useState(false);
@@ -38,34 +39,17 @@ export function PrimaryHoldBanner() {
 
   return (
     <>
-      <div
-        data-testid="primary-hold-banner"
-        role="status"
-        aria-live="polite"
-        className="fixed left-1/2 top-[max(0.5rem,var(--sat))] z-50 w-[min(40rem,calc(100vw-2rem))] -translate-x-1/2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-amber-700 shadow-lg dark:border-amber-800/40 dark:bg-amber-900/20 dark:text-amber-400"
+      <SystemNotice
+        id="hold"
+        tone="wait"
+        icon={<ServerCog size={14} aria-hidden="true" />}
+        title={names ? tr('notices.hold.for', { names }) : tr('notices.hold')}
+        testId="primary-hold-banner"
+        actions={busy ? [] : [{ label: tr('app.primaryHold.writeAnyway'), testId: 'primary-hold-release', run: () => { setError(null); setConfirming(true); } }]}
       >
-        <div className="flex items-start gap-2">
-          <ServerCog size={14} aria-hidden="true" className="mt-px flex-shrink-0 text-amber-600 dark:text-amber-500" />
-          <span className="min-w-0 flex-1 text-mini font-medium">
-            {tr('app.primaryHold.waiting')}
-            {names && <> {tr('app.primaryHold.missing', { names })}</>}
-          </span>
-          <button
-            type="button"
-            data-testid="primary-hold-release"
-            disabled={busy}
-            onClick={() => { setError(null); setConfirming(true); }}
-            className="flex-shrink-0 rounded-sm bg-amber-500 px-2.5 py-0.5 text-mini text-white transition-colors hover:bg-amber-600 disabled:opacity-60"
-          >
-            {tr('app.primaryHold.writeAnyway')}
-          </button>
-        </div>
-        {error && (
-          <div data-testid="primary-hold-error" role="alert" className="mt-0.5 pl-5.5 text-mini">
-            {error}
-          </div>
-        )}
-      </div>
+        <p>{tr('app.primaryHold.waiting')}{names && <> {tr('app.primaryHold.missing', { names })}</>}</p>
+        {error && <p data-testid="primary-hold-error" role="alert">{error}</p>}
+      </SystemNotice>
       {confirming && (
         <ConfirmDialog
           title={tr('app.primaryHold.confirmTitle')}

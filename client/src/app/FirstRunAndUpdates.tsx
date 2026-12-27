@@ -10,14 +10,13 @@ import { ChangelogModal, FirstRunHost } from './lazyHosts';
 interface FirstRunAndUpdatesProps {
   /** The DEV-only pane-store overlay, once loaded. */
   DevOverlay: ComponentType | null;
-  sidebarCollapsed: boolean;
   showChangelogFromMenu: string | null;
   setShowChangelogFromMenu: Dispatch<SetStateAction<string | null>>;
 }
 
 /** The first-run screen, the update and reload prompts, and the root toast outlet. */
 export function FirstRunAndUpdates({
-  DevOverlay, sidebarCollapsed, showChangelogFromMenu, setShowChangelogFromMenu,
+  DevOverlay, showChangelogFromMenu, setShowChangelogFromMenu,
 }: FirstRunAndUpdatesProps) {
   return (
     <>
@@ -32,9 +31,9 @@ export function FirstRunAndUpdates({
       <UpdaterToast />
       {/* In-page bundle refresh prompt (dev rebuilds + stale-chunk 404s),
           the manual-reload replacement for the old silent auto-reload. */}
-      <DevBundleToast docked={!sidebarCollapsed} />
+      <DevBundleToast />
       {/* The person's signing key: the alarm, the offer to register it, the request to approve on the phone. */}
-      <PersonKeyNotice docked={!sidebarCollapsed} />
+      <PersonKeyNotice />
       {/* «Reloaded» ACK after a user-requested reload: a reload that redraws
           the same screen, without a word, reads as «it is broken». */}
       <ReloadedFlash />

@@ -19,7 +19,7 @@ describe("what a hot computer says", () => {
   });
   test("the explanation: what, since when, what is held, when it goes on", () => {
     expect(heatExplained(hot({ cause: build, causeSince: NOW - 12 * 60_000, resumeAt: NOW + 4 * 60_000, waiting: 3 }), NOW, trHeatIt))
-      .toEqual(["Pesa swift-build di arm-tracker, da 12 min.", "Per questo aspettano 3 lavori.", "Riparte da solo fra ~4 min."]);
+      .toEqual(["Pesa swift-build di arm-tracker, da 12 min.", "Per questo aspettano 3 lavori.", "Riparte da solo fra circa 4 min."]);
     expect(heatExplained(hot({ outside: "Chrome" }), NOW, trHeatIt)).toEqual(["Pesa Chrome.", "Non è fermo niente: va solo più piano."]);
     expect(heatExplained(hot({ cause: build, waiting: 1 }), NOW, trHeatIt)[2]).toBe("Riparte da solo appena finisce la compilazione.");
   });
