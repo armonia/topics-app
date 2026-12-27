@@ -2,7 +2,9 @@
 # Rewrites the baselines on main after a merge (.github/workflows/visual.yml, job `refresh`).
 #
 # Only the screens a merged pull request declared are rewritten; another screen
-# that differs keeps its old baseline and turns this run red.
+# that differs keeps its old baseline and turns this run red. The label declares
+# the screens its OWN pull request changed, as recorded by that PR's screens job.
+# Accepting everything is left to the manual run.
 #
 # Any push to main restarts every merge group in flight, so the push is direct only
 # with an empty queue. The queue is almost never empty: with groups in it the commit
@@ -10,7 +12,8 @@
 # which needs a token whose PRs start CI). Without that token a later run retries.
 # Pull requests do not depend on these files being fresh (scripts/visual-pr.sh).
 #
-# Env: ACCEPT_ALL=true (manual run), BOT_PUSH_ENQUEUE, GITHUB_REPOSITORY, GH_TOKEN, VISUAL_PUSH.
+# Env: ACCEPT_ALL=true (manual run), BOT_PUSH_ENQUEUE, GITHUB_REPOSITORY, GH_TOKEN,
+# ACTIONS_TOKEN (reads the records; defaults to GH_TOKEN), VISUAL_PUSH.
 set -euo pipefail
 . "$(dirname "$0")/visual-lib.sh"
 PUSH=${VISUAL_PUSH:-"bash scripts/bot-push-main.sh"}
@@ -39,23 +42,36 @@ if [ -n "$since" ]; then
   since=${drawn:-$since}
 fi
 drawn=$(git rev-parse HEAD)
+tmp=$(mktemp -d)
+# Reading artifacts needs `actions: read`, which the bump token may lack.
+actions_gh() { GH_TOKEN=${ACTIONS_TOKEN:-${GH_TOKEN:-}} gh "$@"; }
 labelled=()
+: > "$tmp/labelled.txt"
 for sha in $(git log --format=%H -50 ${since:+"$since..HEAD"} -- client tests/visual); do
-  for pr in $(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/pulls" -q ".[] | select(.labels | map(.name) | index(\"$LABEL\")) | .number" 2>/dev/null || true); do
+  while read -r pr head; do
+    [ -n "$pr" ] || continue
     labelled+=("$pr")
-  done
+    # A failed call stops here: committing without the record would leave this PR behind for good.
+    run=$(actions_gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$LABELLED_ARTIFACT-$head&per_page=100" \
+      -q "[.artifacts[] | select(.expired | not) | select(.workflow_run.head_sha == \"$head\")] | sort_by(.created_at) | last | .workflow_run.id // empty")
+    if [ -z "$run" ]; then
+      echo "::warning::#$pr carries $LABEL but its screens job recorded no changed screen: nothing is authorized by it"
+      continue
+    fi
+    record=$(mktemp -d)
+    actions_gh run download "$run" -R "$GITHUB_REPOSITORY" -n "$LABELLED_ARTIFACT-$head" -D "$record"
+    cat "$record/$LABELLED_RECORD" >> "$tmp/labelled.txt"
+  done < <(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/pulls" -q ".[] | select(.labels | map(.name) | index(\"$LABEL\")) | \"\(.number) \(.head.sha)\"" 2>/dev/null || true)
 done
-[ ${#labelled[@]} -eq 0 ] || accept_all=true
 
 mapfile -t declarations < <(git ls-files -- "$DECLARED/*.txt")
-tmp=$(mktemp -d)
 cp -R "$SHOTS" "$tmp/before"
 $VISUAL_TEST --update-snapshots=changed || { echo "::error::main is red beyond the pixels: no baseline written"; exit 1; }
 changed_shots "$tmp/before" "$SHOTS" > "$tmp/changed.txt"
 
 code=0
 if [ "$accept_all" != true ]; then
-  if ! verdict=$(bun run scripts/visual-expected.ts "$tmp/changed.txt" ${declarations[@]+"${declarations[@]}"}); then
+  if ! verdict=$(bun run scripts/visual-expected.ts "$tmp/changed.txt" "$tmp/labelled.txt" ${declarations[@]+"${declarations[@]}"}); then
     code=1
     echo "::error::main draws screens nobody declared, their baselines stay: $verdict. If wanted, run this workflow on main with update=true."
     # Put the undeclared ones back.
