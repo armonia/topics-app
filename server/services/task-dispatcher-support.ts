@@ -51,7 +51,6 @@ export function dispatcherLogLine(message: string): string {
 
 /** How much of a tool input travels on the wire: the card cuts further. */
 const LIVE_TOOL_INPUT_CHARS = 200;
-const LIVE_COMMAND_CHARS = 1_024;
 
 /**
  * The ONE line that says what a tool is doing, taken from its input.
@@ -64,10 +63,7 @@ const LIVE_COMMAND_CHARS = 1_024;
 export function summarizeToolInput(name: string, input: unknown): string | null {
   if (!input || typeof input !== "object") return typeof input === "string" ? cut(input) : null;
   const o = input as Record<string, unknown>;
-  // A command is read by the client into words (`shared/shell-reading.ts`), and what counts in a chain
-  // is often past its first line: cut at 200, half of the real commands were read as something else.
-  if (typeof o.command === "string" && o.command.trim()) return o.command.trim().slice(0, LIVE_COMMAND_CHARS);
-  const keys = /^bash$/i.test(name) ? ["description"]
+  const keys = /^bash$/i.test(name) ? ["command", "description"]
     : /^(edit|write|read|notebookedit|multiedit)$/i.test(name) ? ["file_path", "notebook_path", "path"]
     : /^(grep|glob|websearch|webfetch)$/i.test(name) ? ["pattern", "query", "url"]
     : /^(task|agent)$/i.test(name) ? ["description", "prompt"]

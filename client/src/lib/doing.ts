@@ -4,6 +4,7 @@
  * surface that says it calls this: a new tool or a better word is one change.
  */
 import type { Act } from '../../../shared/shell-act';
+import type { ShellReading } from '../../../shared/shell-reading';
 import { toolPhrase, type Doing } from '../../../shared/tool-phrase';
 import { getBoardTasks } from './boardTasksStore';
 import { findByTaskRef } from '../../../shared/task-tool';
@@ -42,7 +43,8 @@ export function sayCall(tr: Tr, name: string, args: unknown, cardTitle?: (ref: s
  * CLI child (`summarizeToolInput`): which argument it was depends on the tool,
  * so it is offered under every name the catalogue looks for.
  */
-export function sayLine(tr: Tr, name: string, input: string | null | undefined): string {
+export function sayLine(tr: Tr, name: string, input: string | null | undefined, reading?: ShellReading): string {
+  if (reading) return sayDoing(tr, { category: 'shell', ...reading });
   const line = input?.trim();
   if (!line) return sayCall(tr, name, undefined);
   return sayCall(tr, name, { command: line, file_path: line, path: line, pattern: line, query: line, url: line, name: line, text: line });
