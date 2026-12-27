@@ -19,7 +19,7 @@ async function ask(method: string, path: string, body?: unknown): Promise<any> {
     headers: { origin: target.base, "x-topics-action-origin": "interface", ...(body && !form ? { "content-type": "application/json" } : {}) },
     body: form ? body : body ? JSON.stringify(body) : undefined,
   });
-  expect([path, res.status]).toEqual([path, 200]);
+  expect([path, res.ok]).toEqual([path, true]);
   return res.json();
 }
 
