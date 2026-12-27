@@ -82,4 +82,14 @@ describe("green card in review with no land order", () => {
     expect(h.cures.run(sample(found), T, ON_BOARD).map((r) => [r.key, r.outcome])).toEqual([["green-unqueued", "investigated"]]);
     expect(h.opened().length).toBe(1);
   });
+
+  test("the investigation card names every green card, not one of them", () => {
+    const h = setup(); h.card("a", null, "review"); h.card("b", null, "review");
+    const found = ["a", "b"].map((id) => ({ ...stuck(id, "green-unqueued"), status: "review" as const }));
+    h.cures.run(sample(found), T, ON_BOARD);
+    const body = h.svc.get(h.opened()[0]!.id)!.task.description;
+    expect(body).toContain("2 card");
+    expect(body).toContain("a, b");
+    expect(body).toContain("tutta la colonna review"); // allow-italian: board card body
+  });
 });

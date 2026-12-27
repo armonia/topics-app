@@ -103,3 +103,5 @@ MISURA: `bun test server/services/topics-check-green-review.test.ts`.
 #### Scenario: due card verdi ferme
 - **GIVEN** due card verdi ferme e una board per le indagini
 - **THEN** SHALL aprirsi una sola card d'indagine
+- **AND** la sua descrizione SHALL elencare tutte le card verdi ferme e dire che il problema è
+  dell'intera colonna review, così una card già chiusa non lo fa sembrare risolto

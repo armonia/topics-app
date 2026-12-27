@@ -325,7 +325,7 @@ export function createCures(deps: CureDeps) {
       .get(boardId, `${INVESTIGATION_KEY}%`, day) as { n: number }).n;
 
   /** One investigation card for this key, within the day's cap. */
-  function investigate(p: Problem, inv: InvestigationSettings): CureOutcome {
+  function investigate(p: Problem, inv: InvestigationSettings, green: readonly string[]): CureOutcome {
     if (!inv.boardId) return "off";
     const day = today();
     if (investigated(p, inv.boardId)) return "skipped";
@@ -345,7 +345,10 @@ export function createCures(deps: CureDeps) {
       return "capped";
     }
     const text = `Verifica: ${p.cause === "bounce" ? BOUNCE_TEXT : CAUSE_TEXT[p.cause]}`; // allow-italian: board card title
-    const description = `Problema ${p.key}: la card ${p.taskId} resta rossa nella Verifica e la cura nota non c'è o non l'ha tolta.`; // allow-italian: board card body
+    // The green cards are one problem of the whole column: naming one of them read as «that card is done, so is the problem».
+    const description = p.cause === "green-unqueued"
+      ? `Problema ${p.key}: ${green.length} card in review coi controlli verdi aspettano l'ordine di unione (${green.join(", ")}). Riguarda tutta la colonna review: che una di queste sia chiusa non chiude il problema.` // allow-italian: board card body
+      : `Problema ${p.key}: la card ${p.taskId} resta rossa nella Verifica e la cura nota non c'è o non l'ha tolta.`; // allow-italian: board card body
     // Same gate as every automatic birth. Two different problems stay two cards (`investigated` already keys
     // on the problem), so the title fold is off and the gate only checks the card is a monitored cause.
     const gate = gateAutomationCard(svc, {
@@ -456,7 +459,7 @@ export function createCures(deps: CureDeps) {
           const open = !!inv.boardId && investigated(p, inv.boardId);
           if (!cured.has(p.key) && cure(p, state)) { cured.add(p.key); reports.push({ key: p.key, outcome: "cured" }); continue; }
           if (open) { reports.push({ key: p.key, outcome: "skipped" }); continue; }
-          const outcome = investigate(p, inv);
+          const outcome = investigate(p, inv, sample.stuck.filter((c) => c.cause === "green-unqueued").map((c) => c.id));
           // An investigated or capped problem keeps its cure marked as tried: otherwise the next round cures it
           // again (a curable card would be moved every other round) and the self-check row shows the cap only half
           // the time. With no board ("off") nothing waits on a card, so the cure is tried again the next round.
