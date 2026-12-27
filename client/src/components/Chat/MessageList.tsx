@@ -1941,7 +1941,8 @@ export function MessageList({
     // Pinna solo se l'autorità dice che eri ancorato: chi aveva lasciato la
     // chat scrollata indietro la ritrova dove l'aveva lasciata.
     let wasHidden = el.clientHeight === 0;
-    const ro = new ResizeObserver(() => {
+    const lista = el.querySelector('[data-testid="virtuoso-item-list"]') ?? el.firstElementChild?.firstElementChild;
+    const ro = new ResizeObserver((entries) => {
       const hidden = el.clientHeight === 0;
       if (wasHidden && !hidden) {
         wasHidden = hidden;
@@ -1995,6 +1996,7 @@ export function MessageList({
       settleTail(el);
       disclosure.consumeSlack(el);
       syncArrow(el);
+      if (entries.every((e) => e.target === lista?.nextElementSibling)) return; // the foot alone moves no view: the composer pins its own growth
       // L'ULTIMA crescita, quella che nessuno annuncia.
       //
       // `totalListHeightChanged` è la contabilità di Virtuoso e copre le righe;
@@ -2075,7 +2077,6 @@ export function MessageList({
     // scroller > viewport > lista, e il viewport ha altezza FISSA quanto la
     // finestra (misurato: 760px sempre). Osservare quello voleva dire osservare
     // un elemento che non cambia mai — l'osservatore c'era e non è mai scattato.
-    const lista = el.querySelector('[data-testid="virtuoso-item-list"]') ?? el.firstElementChild?.firstElementChild;
     if (lista) ro.observe(lista);
     // The footer too: the strips and the composer's room shrink there, and the list does not hear it (`useSteadyTail`).
     if (lista?.nextElementSibling) ro.observe(lista.nextElementSibling);
