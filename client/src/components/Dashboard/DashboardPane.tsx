@@ -9,9 +9,10 @@ import type { UsageRange } from '../../hooks/useProjectUsage';
 import { KPICardGrid } from './KPICardGrid';
 import { TimeSeriesChart } from './TimeSeriesChart';
 import { RangeSelector } from './RangeSelector';
-import { BarChart3, Gauge } from 'lucide-react';
+import { Gauge } from 'lucide-react';
 import type { WSMessage } from '../../types';
 import { Spinner } from '../Shared/Spinner';
+import { TitleCommands } from '../Layout/TitleCommands';
 import { lazyWarm } from '../../lib/lazyWarm';
 import { loadPeopleUsageBox, loadProjectUsagePanel } from '../../state/pane/panePreload';
 
@@ -127,23 +128,21 @@ export function DashboardPane({ onMessage }: DashboardPaneProps) {
   // return they are there on the first frame.
   return (
     <div data-testid="dashboard-pane" className="under-chrome under-chrome-scroll scroll-under-chrome flex-1 flex flex-col min-h-0 overflow-auto">
-      {/* Header */}
-      <div className="flex items-center justify-between px-4 py-2 border-b border-app-border flex-shrink-0">
-        <div className="flex items-center gap-2">
-          <BarChart3 size={14} className="text-app-text-muted" />
-          <span className="text-prose font-semibold text-app-text">{tr('usage.open')}</span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          {/* The refresh glyph keeps its box when it is not spinning. Mounting
-              it only while loading pushed the label sideways every 60 seconds,
-              and again on every WS update: a shift the size of an icon,
-              repeated for as long as the pane stays open. */}
-          {loading
-            ? <Spinner size="sm" tone="current" className="text-app-text-muted" />
-            : <span className="inline-block h-3 w-3 flex-shrink-0" aria-hidden="true" />}
-          <span className="text-mini text-app-text-muted">{tr('dashboard.autoRefresh')}</span>
-        </div>
-      </div>
+      <h1 className="sr-only">{tr('usage.open')}</h1>
+      <TitleCommands className="flex flex-shrink-0 items-center justify-end gap-1.5 px-4 pt-3">
+        {() => (
+          <>
+            {/* The refresh glyph keeps its box when it is not spinning. Mounting
+                it only while loading pushed the label sideways every 60 seconds,
+                and again on every WS update: a shift the size of an icon,
+                repeated for as long as the pane stays open. */}
+            {loading
+              ? <Spinner size="sm" tone="current" className="text-app-text-muted" />
+              : <span className="inline-block h-3 w-3 flex-shrink-0" aria-hidden="true" />}
+            <span className="whitespace-nowrap text-mini text-app-text-muted">{tr('dashboard.autoRefresh')}</span>
+          </>
+        )}
+      </TitleCommands>
 
       {bodyReady && (
       <div className="flex flex-col gap-4 p-4">
