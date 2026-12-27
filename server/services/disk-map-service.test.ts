@@ -190,6 +190,18 @@ describe("disk map", () => {
     await expect(run({ roots: [], closed: [], depth: 0, top: 0 }, { root: () => {}, between: async () => true })).rejects.toThrow();
   });
 
+  test("a process that stops answering is ended, and a wait between two slices does not count", async () => {
+    const plan = { roots: [], closed: [], depth: 0, top: 0 };
+    const on = { root: () => {}, between: async () => true };
+    const mute = runInChild([process.execPath, "-e", "setInterval(() => {}, 1000)"], 300);
+    await expect(mute(plan, on)).rejects.toThrow("said nothing");
+
+    // A tick, then done as soon as the server says to go on.
+    const script = `let n = 0; process.stdin.on("data", () => { console.log(JSON.stringify(n++ ? { done: true } : { tick: true })); if (n > 1) process.exit(0); });`;
+    const hot = runInChild([process.execPath, "-e", script], 1_000);
+    expect(await hot(plan, { root: () => {}, between: async () => { await Bun.sleep(1_500); return true; } })).toBe(true);
+  });
+
   test.skipIf(!diskRoundRunner())("the built scanner weighs a real folder in its own process, then only what changed", async () => {
     const dir = fresh();
     mkdirSync(join(dir, "used", "deep"), { recursive: true });

@@ -11,7 +11,8 @@ essere elencato con il progetto, la card o la chat che ci lavora, quando si sa.
 
 Il giro SHALL girare in un processo a parte che finisce con il giro. Né il processo né il server
 NON SHALL tenere in memoria il riassunto di ogni cartella: ciò che serve al giro dopo SHALL stare
-su disco. La memoria NON SHALL crescere con il numero delle cartelle.
+su disco. La memoria NON SHALL crescere con il numero delle cartelle. Un processo del giro che
+non risponde da dieci minuti SHALL essere chiuso; l'attesa fra due pezzi NON SHALL contare.
 
 Il giro SHALL girare a priorità minima, a pezzi brevi, e NON SHALL partire da solo più di una
 volta al giorno né mentre il computer è carico; fra un pezzo e l'altro SHALL aspettare se il

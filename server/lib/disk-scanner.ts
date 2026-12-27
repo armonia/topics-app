@@ -86,24 +86,40 @@ async function* lines(stream: ReadableStream<Uint8Array>): AsyncGenerator<string
   }
 }
 
+/**
+ * How long the process of a round may say nothing while it owes an answer. It is not a
+ * limit on the round, which waits between slices for as long as the computer is hot.
+ */
+const SILENCE_MS = 10 * 60_000;
+
 /** Runs one round in a child process, a line of JSON each way. */
-export function runInChild(command: string[] = diskRoundCommand()): RunRound {
+export function runInChild(command: string[] = diskRoundCommand(), silenceMs = SILENCE_MS): RunRound {
   return async (plan, on) => {
     const child = Bun.spawn(command, { stdin: "pipe", stdout: "pipe", stderr: "inherit" });
-    const say = (line: string) => { child.stdin.write(`${line}\n`); child.stdin.flush(); };
+    let silent = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const expectAnswer = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => { silent = true; child.kill("SIGKILL"); }, silenceMs);
+    };
+    const say = (line: string) => { child.stdin.write(`${line}\n`); child.stdin.flush(); expectAnswer(); };
     try {
       say(JSON.stringify(plan));
       for await (const line of lines(child.stdout)) {
+        expectAnswer();
         const message = JSON.parse(line) as { root?: number; node?: ScannedNode | null; tick?: true; done?: true };
         if (message.root !== undefined) on.root(message.root, message.node ?? null);
         else if (message.done) return true;
         else if (message.tick) {
+          clearTimeout(timer);
           if (!(await on.between())) return false;
           say("go");
         }
       }
-      throw new Error(`the process of the round ended early (${await child.exited})`);
+      const code = await child.exited;
+      throw new Error(silent ? `the process of the round said nothing for ${silenceMs} ms` : `the process of the round ended early (${code})`);
     } finally {
+      clearTimeout(timer);
       child.kill();
       await child.exited;
     }
