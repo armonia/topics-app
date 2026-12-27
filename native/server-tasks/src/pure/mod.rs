@@ -18,6 +18,7 @@ pub mod claude_model_id;
 pub mod comment_author;
 pub mod free_models;
 pub mod js_text;
+pub mod plan_forecast;
 pub mod task_attempt;
 pub mod task_coding_models;
 pub mod task_comment_ack;

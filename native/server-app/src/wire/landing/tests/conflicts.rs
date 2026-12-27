@@ -262,7 +262,8 @@ async fn on_a_reconciled_board_the_single_count_decides() {
     assert!(question.contains("6 send-backs in all, the last for conflict: main"), "{question}");
 }
 
-/// The land itself meets the conflict, from review or from a `done` the machine wrote.
+/// The land itself meets the conflict: a card in review takes the step, a closed
+/// one stays closed even when the machine closed it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_land_that_conflicts_takes_the_same_step() {
     for from in ["review", "done"] {
@@ -275,12 +276,17 @@ async fn a_land_that_conflicts_takes_the_same_step() {
         })
         .await;
         assert_eq!(settled.outcome, Some(topics_server_landing::api::LandOutcome::Unlanded), "{:?}", settled.error);
+        assert_eq!(std::fs::read_to_string(b.repo.join("card.txt")).unwrap(), "theirs\n");
+        if from == "done" {
+            assert_eq!((status_of_card(&b.app).as_str(), b.marks("conflict_round")), ("done", "0".into()));
+            assert_eq!(value(&b.app, "SELECT landing_state FROM tasks WHERE id = 't1'").as_deref(), Some("unlanded"));
+            continue;
+        }
         // No chat is bound: whoever redoes the base starts from the queue.
         assert!(["todo", "in_progress"].contains(&status_of_card(&b.app).as_str()), "{from}: {}", status_of_card(&b.app));
         assert_eq!(b.marks("conflict_round"), "1");
         let told = value(&b.app, "SELECT content FROM task_comments WHERE task_id = 't1' AND content LIKE 'Il ramo consegnato%'").unwrap(); // allow-italian: the note on the card
         assert!(told.contains("- card.txt") && told.contains("git switch -c topics/card-r2"), "{told}");
-        assert_eq!(std::fs::read_to_string(b.repo.join("card.txt")).unwrap(), "theirs\n");
     }
 }
 

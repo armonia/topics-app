@@ -220,3 +220,7 @@ entra, il ramo va ricontrollato contro la versione unita.
 - Chiuso: il controllo sul checkout di produzione è collegato. Prova: `the_real_live_checkout_guard_judges_git_commands` (`server-native-agent`).
 - Chiuso: `native/turn-host` passa il contratto `turn-host-guards-contract` di main (22/22, il 26/12, da un checkout fuori da `/tmp`). Rispetto a main ha in più: tetto alle graffe e al codice riletto (`{a,b}{a,b}…` esauriva la memoria, `eval eval …` faceva abortire il processo) e la sostituzione attaccata a una parola (`foo:a=(<(…))`), che mancava.
 - Un comando con 1 MB di heredoc supera i 60 secondi.
+
+## Solo nel server Rust, dal 27/12
+
+- **Triage di collocazione** (`server-tasks/src/service/triage`, `system_around/jobs/placement.rs`, forma in `shared/triage.ts`): una card riceve versione, ramo, dipendenza e doppione quando nasce o cambia; Bun non lo fa. Il riordino del backlog non gira più alle 7 e alle 19 ma sulle card appena cambiate. Modalità per board in `PUT /api/boards/{id}/workflow` (`triage`): senza versioni aperte tutto è «proponi». Da provare sul database vero: `POST /api/boards/{id}/triage/run` con `{"dryRun":true}`.
