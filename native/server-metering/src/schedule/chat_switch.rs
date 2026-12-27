@@ -5,7 +5,7 @@ use serde_json::{json, Map, Value};
 use topics_server_core::rusqlite::Connection;
 
 use crate::schedule::cron::first_occurrence;
-use crate::schedule::jobs::{JobsError, JobsService};
+use crate::schedule::jobs::{Caller, JobsError, JobsService};
 use crate::schedule::store::{job_row, parse_job};
 use crate::schedule::time::{iso, js_head, js_len, parse_date};
 
@@ -67,9 +67,9 @@ pub fn switch_on(jobs: &JobsService, db: &Connection, ids: &[String], asked_at: 
         outcome["outcome"] = seen["verdict"].clone();
         if seen["verdict"] == "switchable" {
             let input = Map::from_iter([("enabled".to_string(), Value::Bool(true))]);
-            let before = job_row(db, id)?.map(|row| parse_job(&row)).transpose()?;
-            match jobs.update(db, id, &input).and_then(|_| jobs.record_provenance(db, id, before.as_ref(), &input, true, author)) {
-                Ok(()) => outcome["outcome"] = "switched_on".into(),
+            let person = Caller { author: Some(author.to_string()), ..Caller::default() };
+            match jobs.update_as(db, id, &input, &person) {
+                Ok(_) => outcome["outcome"] = "switched_on".into(),
                 Err(error) if error.status == 500 => return Err(error),
                 Err(error) => {
                     outcome["outcome"] = "refused".into();

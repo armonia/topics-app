@@ -5,6 +5,10 @@ A native child, grandchildren included, that spends more than its ceiling (defau
 - **WHEN** the child's spend, with its descendants, passes the ceiling
 - **THEN** the verdict is over and names the amount; a chain of grandchildren counts toward the chain ceiling
 
+#### Scenario: A turn nobody drives
+- **WHEN** the child's chat opens a turn by itself (a finished command wakes it, a resume) and the spend passes the ceiling while that turn runs
+- **THEN** the turn is stopped then, and the parent is told the ceiling was reached
+
 #### Scenario: Many siblings
 - **WHEN** 42 children of one chat each spent 5.70 USD
 - **THEN** none passes the per-child ceiling, the parent ceiling is over and names the parent chat, and a child launched after that fails without calling the engine

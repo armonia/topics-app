@@ -428,7 +428,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
             source: resolveCreatedSource(req, body),
             kind: typeof body?.kind === "string" ? body.kind : null,
             rootsOnly: true,
-            allowDuplicate: body?.allow_duplicate === true,
+            allowDuplicate: body?.allow_duplicate === true, keepClosedWhenNothingNew: !cure?.fingerprint,
           });
           if (gate.kind === "refused") return json({ error: gate.error, code: gate.code }, gate.status);
           const bornRequires = parseRequires(body?.requires);
