@@ -16,6 +16,7 @@
 import { classifyToolAction, isCommandCall } from './agent-action';
 import { fileName, folderName, short, type Act } from './shell-act';
 import { readShell } from './shell-reading';
+import { bareToolName } from './tool-name';
 
 export type ToolCategory = 'read' | 'write' | 'search' | 'network' | 'browser' | 'shell' | 'other';
 
@@ -107,11 +108,6 @@ const IN_BACKGROUND = new Set(['runcommand', 'runscript', 'monitor']);
 const SEARCHES = new Set(['grep', 'grepsearch', 'searchfiles', 'codebasesearch', 'filesearch']);
 
 const fold = (s: string): string => s.toLowerCase().replace(/[\s_.-]/g, '');
-/** `mcp__topics__get_task`, `tool.get_task`, `get_task` are one tool. */
-export function bareToolName(name: string): string {
-  const parts = name.trim().replace(/^tool[.:]/i, '').split('__').filter(Boolean);
-  return parts[parts.length - 1] ?? name;
-}
 
 function shellDoing(command: string | undefined, a: Args, background: boolean): Doing {
   const said = str(a.intent) ?? str(a.description);

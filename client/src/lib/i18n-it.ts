@@ -25,12 +25,11 @@ import SYSTEM_HEALTH_IT from './i18n-system-health-it';
 import PROCESSES_IT from './i18n-processes-it';
 import IDENTITY_IT from './i18n-identity-it';
 import BROWSER_TAB_IT from './i18n-browser-tab-it';
-import DOING_IT from './i18n-doing-it';
 
 const IT: Dict = {
   ...SPEND_IT,
   ...CHAT_IT,
-  ...DOING_IT,
+  'doing.any': 'Al lavoro', // until the words of `toolWords.ts` land
   ...CHAT_MOVE_IT,
   ...DIALOGS_IT,
   ...FIND_IT, ...SESSION_DEFAULTS_IT,

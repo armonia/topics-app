@@ -6,6 +6,9 @@ import DOING_EN from './i18n-doing-en';
 import DOING_IT from './i18n-doing-it';
 import { sayCall, sayLine, sayToolLine } from './doing';
 import { interpolate } from './i18n';
+import { loadToolWords } from './toolWords';
+
+await loadToolWords();
 
 const tr = (dict: Record<string, string>) => (key: string, vars?: Record<string, string>) => interpolate(dict[key] ?? key, vars);
 const it = tr(DOING_IT), en = tr(DOING_EN);
@@ -32,6 +35,13 @@ describe('what an agent is doing, in words', () => {
     expect(sayCall(it, 'comment_task', { task_id: 'x1' }, () => 'Righe della colonna')).toBe('Commenta la card Righe della colonna');
     expect(sayCall(it, 'comment_task', { task_id: 'x1' }, () => undefined)).toBe('Commenta una card');
     expect(sayCall(en, 'read_file', { path: '/w/App.tsx' })).toBe('Reads App.tsx');
+  });
+  test('until the words land a call says only that something runs', () => {
+    // In a process of its own: here they have landed, and for every other test of the shard too.
+    const script = "import { sayLine } from './doing'; import { loadToolWords } from './toolWords';"
+      + "const say = () => sayLine((key) => key, 'Bash', 'npm test'); const before = say(); await loadToolWords(); console.log(before, say());";
+    const run = Bun.spawnSync([process.execPath, '-e', script], { cwd: import.meta.dir });
+    expect(run.stdout.toString().trim()).toBe('doing.any doing.testSome');
   });
   test('the one line the server keeps is read too, and plain words are left alone', () => {
     expect(sayLine(it, 'Edit', '/w/client/Card.tsx')).toBe('Modifica Card.tsx');

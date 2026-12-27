@@ -27,12 +27,11 @@ import SYSTEM_HEALTH_EN from './i18n-system-health-en';
 import PROCESSES_EN from './i18n-processes-en';
 import IDENTITY_EN from './i18n-identity-en';
 import BROWSER_TAB_EN from './i18n-browser-tab-en';
-import DOING_EN from './i18n-doing-en';
 
 const EN = {
   ...SPEND_EN,
   ...CHAT_EN,
-  ...DOING_EN,
+  'doing.any': 'At work', // until the words of `toolWords.ts` land
   ...CHAT_MOVE_EN,
   ...DIALOGS_EN,
   ...FIND_EN,

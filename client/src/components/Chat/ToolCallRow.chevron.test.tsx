@@ -14,6 +14,9 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { ToolCall } from '../../types';
 import { ToolCallRow } from './ToolCallRow';
+import { loadToolWords } from '../../lib/toolWords';
+
+await loadToolWords();
 
 const failedBash: ToolCall = {
   id: 'chevron-1',
