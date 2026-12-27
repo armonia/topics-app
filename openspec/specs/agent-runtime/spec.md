@@ -133,6 +133,15 @@ vuota SHALL costare zero.
   sesto, 5 immagini vive). Ogni potatura cambia il prefisso e la cache lo
   riscrive da lì in poi
 
+#### Scenario: un'immagine uscita dal contesto non avvia un giro senza fine
+- **GIVEN** un turno che guarda più immagini di quante la storia ne tiene
+- **THEN** il segnaposto SHALL dire che l'immagine è già stata vista e che valgono
+  le conclusioni scritte, senza invitare a rileggerla; un'immagine caduta prima di
+  essere mandata al modello SHALL dirsi «non mostrata» e non contare
+- **AND** la stessa immagine (stesso contenuto) SHALL potersi aprire otto volte
+  nella stessa chat (le chat sane arrivano lì): la nona lettura SHALL essere rifiutata con una riga che
+  dice di concludere. Un file riscritto è un'immagine nuova
+
 ### Requirement: RT-04 — La storia si ricostruisce dal database, e si RIPARA senza inventare risposte
 
 Dopo un riavvio la conversazione SHALL essere ricostruita dalle righe salvate: un
