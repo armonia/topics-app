@@ -7,12 +7,10 @@
  * title, before the «+»; where that row is not there (tabs on top, a phone) or
  * is too narrow for them, they are the first row of the page and scroll with it.
  */
-import { createContext, useContext, useLayoutEffect, useState, type ReactNode } from 'react';
+import { useContext, useLayoutEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { usePaneAlive } from '../../state/paneLiveness';
-
-/** Where the cell's title row takes them; null without that row. */
-export const TitleCommandsSlot = createContext<HTMLElement | null>(null);
+import { TitleCommandsSlot } from './titleCommandsSlot';
 
 /** Under this the row belongs to the title: name, commands and «+» would not fit. */
 const ROOM_PX = 520;

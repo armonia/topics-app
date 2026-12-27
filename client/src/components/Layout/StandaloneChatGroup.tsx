@@ -57,7 +57,7 @@ import { FindPaneContext, openFind, useHasFinder } from '../../state/findRegistr
 import { PaneKeepAlive } from './PaneKeepAlive';
 import { PaneEventLevel, StagedPane } from './PaneStage';
 import type { ZoomScope } from './zoomScope';
-import { TitleCommandsSlot } from './TitleCommands';
+import { TitleCommandsSlot } from './titleCommandsSlot';
 import { CellHeaderCommands } from './CellHeader';
 import { FOCUSED_CELL_EDGE } from './cellTitleDrag';
 import { paneShellOrder } from './paneShellOrder';
