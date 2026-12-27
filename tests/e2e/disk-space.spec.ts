@@ -79,10 +79,10 @@ test.describe("Disk space, two machines", () => {
   test("each machine shows its disk, what is not measured, the folders and what grew", async ({ page, request }, testInfo) => {
     // The node's map arrives behind the first answer.
     await expect.poll(async () => {
-      const body = (await (await request.get(`${E2E_BASE}/api/disk-space`)).json()) as { peers: Array<{ name: string; state: string }> };
+      const body = (await (await request.get(`${E2E_BASE}/api/disk-space/machines`)).json()) as { peers: Array<{ name: string; state: string }> };
       return body.peers.find((p) => p.name === NODE_NAME)?.state;
     }, { timeout: 30_000 }).toBe("ok");
-    const answer = (await (await request.get(`${E2E_BASE}/api/disk-space`)).json()) as {
+    const answer = (await (await request.get(`${E2E_BASE}/api/disk-space/machines`)).json()) as {
       map: { volumes: Array<{ usedBytes: number; unmeasuredBytes: number; overcountBytes: number; uses: Array<{ bytes: number }> }> };
     };
     for (const v of answer.map.volumes) {

@@ -157,8 +157,9 @@ export const ROUTE_ACCESS: Readonly<Record<string, Caller>> = {
   "POST /api/providers/endpoints/test": "owner",
   // server/routes/disk-space.ts
   [String.raw`POST /^\/api\/disk-space\/entries\/([a-z-]+)(\/clear)?$/`]: "person",
+  "POST /api/disk-space/map/measure": "owner",
+  "POST /api/disk-space/map/stop": "owner",
   "POST /api/disk-space/measure": "owner",
-  "POST /api/disk-space/measure/stop": "owner",
   [String.raw`PUT /^\/api\/disk-space\/entries\/([a-z-]+)(\/clear)?$/`]: "owner",
   // server/routes/e2e.ts
   [String.raw`POST /^\/api\/test\/orgs\/([^/]+)\/members$/`]: "owner",

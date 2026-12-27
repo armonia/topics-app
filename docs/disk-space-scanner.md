@@ -81,7 +81,7 @@ Su un Mac vero i file sono circa 18 milioni, cento volte quelli della prova qui 
   col computer carico (`GET /api/machine/heat` sopra 0);
 - legge a fette di due secondi, con mezzo secondo di pausa fra una e l'altra, a priorità minima;
 - fra due fette aspetta se il computer si scalda, e si può fermare («Ferma la misura»,
-  `POST /api/disk-space/measure/stop`). Un giro fermato tiene le cartelle già lette.
+  `POST /api/disk-space/map/stop`). Un giro fermato tiene le cartelle già lette.
 
 ## I dischi
 

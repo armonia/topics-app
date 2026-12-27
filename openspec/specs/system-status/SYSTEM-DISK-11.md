@@ -23,8 +23,10 @@ ne restano e quanto pesano. Dove il sistema dice cosa è cambiato (macOS, Window
 giro successivo SHALL rileggere solo le cartelle cambiate, e SHALL rileggere tutto dopo un riavvio,
 quando il sistema dice di aver perso degli avvisi e almeno una volta alla settimana.
 
-`GET /api/disk-space` SHALL rispondere dall'ultima misura salvata, senza aspettare una cartella
-né un altro computer. Il server principale SHALL tenere l'ultima mappa ricevuta da ogni nodo.
+`GET /api/disk-space/machines` (le mappe) e `GET /api/disk-space` (le voci da liberare) SHALL
+rispondere dall'ultima misura salvata, senza aspettare una cartella né un altro computer. La mappa
+SHALL avere rotte sue: la risposta di `GET /api/disk-space` SHALL restare quella che dà anche il
+server Rust. Il server principale SHALL tenere l'ultima mappa ricevuta da ogni nodo.
 La mappa e lo strumento `disk_usage` degli agenti NON SHALL rimuovere niente.
 
 #### Scenario: cartelle annidate

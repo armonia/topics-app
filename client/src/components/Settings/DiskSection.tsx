@@ -5,7 +5,7 @@ import { Button, RowButton } from '@/ui/primitives/Button';
 import { useT } from '../../hooks/useT';
 import { diskApi } from '../../lib/apiDisk';
 import { formatSize } from '../Browser/downloadsModel';
-import type { DiskEntry, DiskFolder, DiskGrowth, DiskMap, DiskSpaceState, DiskVolume, DiskWriter } from '../../../../shared/disk-map';
+import type { DiskEntry, DiskFolder, DiskGrowth, DiskMachines, DiskMap, DiskSpaceState, DiskVolume, DiskWriter } from '../../../../shared/disk-map';
 
 /** While something is being measured or a node has not answered yet. */
 const BUSY_POLL_MS = 3_000;
@@ -24,36 +24,40 @@ const TOUCH = 'coarse:min-h-11 coarse:px-3';
 export function DiskSection() {
   const t = useT();
   const [state, setState] = useState<DiskSpaceState | null>(null);
+  const [disks, setDisks] = useState<DiskMachines | null>(null);
   const [machine, setMachine] = useState('local');
   const [failed, setFailed] = useState(false);
   const alive = useRef(true);
 
-  const load = useCallback(async (read = diskApi.read) => {
-    try {
-      const next = await read();
-      if (alive.current) setState(next);
-      return true;
-    } catch {
-      return false;
-    }
+  const load = useCallback(async () => {
+    await Promise.all([
+      diskApi.read().then((next) => { if (alive.current) setState(next); }),
+      diskApi.machines().then((next) => { if (alive.current) setDisks(next); }),
+    ]).catch(() => {});
   }, []);
+  /** An action, then what is true after it, whether it went through or not. */
+  const act = useCallback(async (run: () => Promise<unknown>) => {
+    const done = await run().then(() => true, () => false);
+    await load();
+    return done;
+  }, [load]);
 
   useEffect(() => {
     alive.current = true;
-    void diskApi.read().then((next) => { if (alive.current) setState(next); }).catch(() => {});
+    void load();
     return () => { alive.current = false; };
-  }, []);
+  }, [load]);
 
-  const busy = !!state && (state.measuring || !!state.map?.measuring || !!state.peers?.some((p) => p.state === 'waiting'));
+  const busy = !!state && !!disks && (state.measuring || disks.map.measuring || disks.peers.some((p) => p.state === 'waiting'));
   useEffect(() => {
     const id = setInterval(() => { void load(); }, busy ? BUSY_POLL_MS : IDLE_POLL_MS);
     return () => clearInterval(id);
   }, [busy, load]);
 
-  if (!state?.map) return null;
-  const peers = state.peers ?? [];
+  if (!state || !disks?.map) return null;
+  const { peers } = disks;
   const peer = peers.find((p) => p.machineId === machine) ?? null;
-  const map = peer ? peer.map : state.map;
+  const map = peer ? peer.map : disks.map;
   const machines = [{ id: 'local', name: t('disk.thisComputer') }, ...peers.map((p) => ({ id: p.machineId, name: p.name }))];
 
   return (
@@ -88,12 +92,12 @@ export function DiskSection() {
               {map.measuredAt ? t('disk.measuredAt', { when: when(map.measuredAt) }) : t('disk.neverMeasured')}
             </span>
             {!peer && map.measuring && (
-              <Button size="compact" variant="outline" testId="disk-stop" className={TOUCH} onClick={() => { void load(diskApi.stop); }}>
+              <Button size="compact" variant="outline" testId="disk-stop" className={TOUCH} onClick={() => { void act(diskApi.stop); }}>
                 {t('disk.stop')}
               </Button>
             )}
             {!peer && !map.measuring && (
-              <Button size="compact" variant="outline" testId="disk-measure" className={TOUCH} onClick={busy ? false : () => { void load(diskApi.measure); }}>
+              <Button size="compact" variant="outline" testId="disk-measure" className={TOUCH} onClick={busy ? false : () => { void act(diskApi.measure); }}>
                 {state.measuring ? t('disk.measuring') : t('disk.measure')}
               </Button>
             )}
@@ -111,7 +115,7 @@ export function DiskSection() {
             entries={state.entries}
             failed={failed}
             busy={state.measuring}
-            onClear={(id) => { setFailed(false); void load(() => diskApi.clear(id)).then((ok) => { if (!ok && alive.current) setFailed(true); }); }}
+            onClear={(id) => { setFailed(false); void act(() => diskApi.clear(id)).then((ok) => { if (!ok && alive.current) setFailed(true); }); }}
           />
         )}
     </div>
