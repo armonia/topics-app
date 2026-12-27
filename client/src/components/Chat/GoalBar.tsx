@@ -36,6 +36,7 @@ import type { TodoSnapshot } from './selectLatestTodo';
 import { CHAT_STRIP_NEUTRAL } from '../../lib/chatStripStyles';
 import { POPOVER_ITEM } from '../../lib/popoverStyles';
 import { DockedStripPanel } from './DockedStripPanel';
+import { PlanSteps } from './PlanSteps';
 import { useDisclosureToggle } from './transcriptDisclosure';
 import { useTextDraft } from '../../hooks/useTextDraft';
 import { DraftConflict } from '../Shared/DraftConflict';
@@ -60,6 +61,8 @@ interface Props {
   onExpandedChange?: (expanded: boolean) => void;
   /** Hides the whole strip for this chat (view only: the agent still gets the goal). Absent = no command. */
   onHide?: () => void;
+  /** In the chat's work panel: the objective whole and its steps under it, nothing to open. The most steps shown. */
+  planMax?: number;
 }
 
 /** The small way back once the strip is hidden: one icon where the strip was. */
@@ -83,14 +86,15 @@ export function GoalBarHiddenChip({ onShow }: { onShow: () => void }) {
 
 type Row = { content: string; status: 'pending' | 'in_progress' | 'completed' };
 
-export function GoalBar({ goal, fallback, onClose, onEdit, onStopLoop, onPromote, expanded: expandedProp, onExpandedChange, onHide }: Props) {
+export function GoalBar({ goal, fallback, onClose, onEdit, onStopLoop, onPromote, expanded: expandedProp, onExpandedChange, onHide, planMax }: Props) {
   const tr = useT();
   // Closed until the person opens it, whoever wrote the goal. An agent goal
   // used to open its plan by itself, and a list of steps sitting open above the
   // input got in the way of typing (24/09). The closed line still carries the
   // step in progress and the done/total counter, which is what a glance needs.
   const [localExpanded, setLocalExpanded] = useState(false);
-  const expanded = onExpandedChange ? !!expandedProp : localExpanded;
+  const inPanel = planMax !== undefined;
+  const expanded = !inPanel && (onExpandedChange ? !!expandedProp : localExpanded);
   const setExpanded = onExpandedChange ?? setLocalExpanded;
   const disclose = useDisclosureToggle();
   const [editing, setEditing] = useState(false);
@@ -262,21 +266,21 @@ export function GoalBar({ goal, fallback, onClose, onEdit, onStopLoop, onPromote
           // to one line was readable only through the native tooltip, which is
           // slow, small and gone on touch (23/09). Open, the panel above shows
           // it whole.
-          onClick={(e) => { disclose(e.currentTarget); setExpanded(!expanded); }}
+          onClick={inPanel ? undefined : (e) => { disclose(e.currentTarget); setExpanded(!expanded); }}
           className="flex min-w-0 flex-1 items-center gap-2 text-left"
-          aria-expanded={expanded}
+          aria-expanded={inPanel ? undefined : expanded}
           data-testid="goal-bar-toggle"
         >
           {/* On a phone the bar always opens: its commands live in there. */}
           <ChevronRight
             size={13}
-            className={`flex-shrink-0 text-app-text-muted transition-transform ${expanded ? '-rotate-90' : ''} ${rows.length > 0 || truncated ? '' : 'md:hidden'}`}
+            className={`${inPanel ? 'hidden' : ''} flex-shrink-0 text-app-text-muted transition-transform ${expanded ? '-rotate-90' : ''} ${rows.length > 0 || truncated ? '' : 'md:hidden'}`}
           />
           <Target size={13} className="flex-shrink-0 text-app-text-secondary" />
           <span
             ref={textRef}
             data-testid="goal-bar-text"
-            className="min-w-12 flex-1 truncate text-compact font-medium text-app-text"
+            className={`min-w-12 flex-1 ${inPanel ? 'line-clamp-3' : 'truncate'} text-compact font-medium text-app-text`}
           >
             {goal.content}
           </span>
@@ -335,7 +339,8 @@ export function GoalBar({ goal, fallback, onClose, onEdit, onStopLoop, onPromote
       )}
 
       {/* Open or closed: dropping it on open would pull the line above down. */}
-      {active && (
+      {inPanel && <PlanSteps rows={rows} max={planMax} />}
+      {active && !inPanel && (
         <div className="truncate px-2.5 pb-1.5 pl-9.5 text-mini text-app-text-secondary">
           {active.content}
         </div>

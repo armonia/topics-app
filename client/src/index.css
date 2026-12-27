@@ -108,6 +108,12 @@
    Il valore arriva da `--chat-measure`, che App.tsx stampa sul root dai
    settings; il fallback nel `var()` copre qualunque root che non ci passi
    (test, storybook, la demo del sito). `none` = piena larghezza. */
+/* The strips of a chat inside its work panel: the panel is the box, they lose theirs. */
+@utility work-flat {
+  & > * { margin: 0; border: 0; border-radius: 0; background: transparent; }
+  & > * + * { margin-top: 8px; border-top: 1px solid var(--border); padding-top: 8px; }
+}
+
 @utility chat-measure {
   width: 100%;
   max-width: var(--chat-measure, 820px);
