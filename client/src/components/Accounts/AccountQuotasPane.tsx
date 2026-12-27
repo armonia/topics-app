@@ -30,6 +30,8 @@ import { useHubEverRead, useHubLive, refreshHubLive } from '../../state/hubLive'
 import { startVisibleInterval } from '../../state/documentVisibility';
 import { apiFetch } from '../../lib/shell/net';
 import { openHome } from '../../lib/openHome';
+import { DataFreshness } from '../Shared/DataFreshness';
+import { NotRead } from '../Shared/NotRead';
 import { Select } from '../Shared/Select';
 import { Switch } from '../Shared/Switch';
 import { DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
@@ -193,6 +195,7 @@ export function AccountQuotasPane() {
 
   if (!present) return null;
   const at = reads?.at ?? null;
+  const firstRead = reads === null && !failing;
   const strategy = settings ? strategyLabel(settings.rotationStrategy, tr) : null;
 
   return (
@@ -201,10 +204,7 @@ export function AccountQuotasPane() {
         <header className="mb-3 flex items-center gap-2.5">
           <h1 className="m-0 text-title font-semibold text-app-text-heading @max-2xl:hidden">{tr('accounts.open')}</h1>
           <span className="flex-1" />
-          <span className="flex items-center gap-1.5 text-mini tabular-nums text-app-text-secondary @max-2xl:text-compact" data-testid="accounts-updated">
-            <span className={`h-1.5 w-1.5 flex-none rounded-full ${hub.answering && !failing ? 'bg-emerald-500 dark:bg-emerald-400' : 'bg-amber-500'}`} />
-            {at === null ? tr('accounts.reading') : hub.answering && !failing ? tr('accounts.live', { time: clock.time(at) }) : tr('accounts.readAt', { time: clock.time(hub.seenAt ?? at) })}
-          </span>
+          <DataFreshness testId="accounts-updated" className="@max-2xl:text-compact" at={hub.answering && !failing ? at : hub.seenAt ?? at} stale={!firstRead && (!hub.answering || failing)} />
         </header>
 
         <ProxyHealthLine health={health} />
@@ -233,7 +233,11 @@ export function AccountQuotasPane() {
           <span className="font-normal tabular-nums" data-testid="accounts-count">{accountCount(reads?.profiles, hub.pace)}</span>
           {strategy && <span className="ml-auto font-normal @max-2xl:ml-0 @max-2xl:w-full">{tr('accounts.subsOrder', { strategy })}</span>}
         </h2>
-        {failing && !proxy && <p data-testid="accounts-proxy-down" className="mb-2 text-compact text-app-text-secondary">{tr('accounts.proxyDown')}</p>}
+        {!proxy && (firstRead || failing) && (
+          <div data-testid={failing ? 'accounts-proxy-down' : 'accounts-reading'} className={`mb-2 ${LIST}`}>
+            <NotRead source={{ state: failing ? 'failed' : 'reading', reread }} body={tr('accounts.proxyDown')} />
+          </div>
+        )}
         <div className="grid grid-cols-2 gap-2 @max-2xl:grid-cols-1" data-testid="accounts-grid">
           {proxy?.accounts.map((a) => (
             <ClaudeCard key={a.name} account={a} trail={trails.get(a.name) ?? null} readAt={reads?.at ?? 0} board={boardAccountFor(board, 'claude', a.label, a.name)} run={run} clock={clock} />
@@ -332,7 +336,7 @@ function HoldRow({ until, run, clock }: { until: number | null; run: Run; clock:
         <b className="block font-semibold text-app-text">{tr('accounts.hold.title')}</b>
         <span className="text-app-text-secondary tabular-nums">{until !== null ? tr('accounts.hold.on', { time: clock.time(until) }) : tr('accounts.hold.off')}</span>
       </span>
-      <span className="flex flex-none flex-wrap gap-1.5">
+      <span className="flex max-w-full flex-none flex-wrap gap-1.5">
         {until !== null
           ? <button type="button" disabled={busy} data-testid="accounts-hold-release" className={BUTTON} onClick={() => act({ kind: 'release' })}><Play size={12} aria-hidden="true" />{tr('accounts.hold.release')}</button>
           : HOLD_HOURS.map((h) => (
@@ -577,7 +581,7 @@ function CapField({ value, label, testId, disabled, onSave }: { value: number | 
         onChange={(e) => setText(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
-        className={`h-6.5 w-16 rounded-sm border bg-elevated px-2 text-right text-compact tabular-nums text-app-text outline-none focus:border-primary @max-2xl:h-9 ${parsed === 'invalid' ? 'border-red-500' : 'border-app-border-light'}`}
+        className={`h-6.5 w-24 rounded-sm border bg-elevated px-2 text-right text-compact tabular-nums text-app-text outline-none focus:border-primary @max-2xl:h-9 ${parsed === 'invalid' ? 'border-red-500' : 'border-app-border-light'}`}
       />
       <span className="text-app-text-secondary">%</span>
     </span>

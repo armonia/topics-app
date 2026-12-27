@@ -241,7 +241,9 @@ const SETTINGS_IT: Dict = {
   'profile.followers.emptyFollowers': 'Nessuno ti segue ancora.',
   'profile.followers.emptyFollowing': 'Non segui ancora nessuno.',
   'profile.followers.private': 'Questa persona non pubblica i suoi follower.',
-  'profile.notFound': 'Questo profilo non e\u2019 disponibile.',
+  'profile.notFound': 'Questo profilo non è disponibile.',
+  'profile.failed': 'Non sono riuscito a leggere il tuo profilo.',
+  'profile.failedWhy': 'Motivo: {why}',
   'profile.back': 'Torna al tuo profilo',
   'profile.people': 'Persone',
   // -- THE ORGANISATION'S PROJECTS (Settings > Organisation). They were written
