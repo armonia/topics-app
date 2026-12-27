@@ -6,6 +6,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use topics_server_landing::records::feedback::{pick_feedback, ThreadComment};
 use async_trait::async_trait;
 use axum::http::HeaderMap;
 use serde_json::{json, Map, Value};
@@ -104,6 +105,17 @@ impl Ports for HostPorts {
     }
     fn acceptance_bar_line(&self, bar: &Value) -> String {
         topics_server_tasks::pure::board_base::acceptance_bar_line(bar.as_str().unwrap_or(""))
+    }
+    fn feedback_tags(&self, comments: &[Value]) -> Vec<(String, String)> {
+        let thread: Vec<ThreadComment> = comments
+            .iter()
+            .map(|c| {
+                let text = |key: &str| c[key].as_str().unwrap_or_default().to_string();
+                let optional = |key: &str| c[key].as_str().map(str::to_string);
+                ThreadComment { id: text("id"), author: text("author"), content: text("content"), kind: optional("kind"), origin: optional("origin"), created_at: text("createdAt") }
+            })
+            .collect();
+        pick_feedback(&thread).into_iter().map(|f| (f.comment_id, f.tag)).collect()
     }
     fn archived_sentence(&self, comments: Option<&Value>) -> String {
         extras::archived_sentence(comments)
@@ -327,5 +339,24 @@ impl TopicsHandlers for TopicsTable {
             None => Err(format!("tool sconosciuto: {name}")), // allow-italian: text the model reads
             Some(answer) => answer.map_err(|e| e.message),
         }
+    }
+}
+
+#[cfg(test)]
+mod feedback_tag_tests {
+    use serde_json::json;
+
+    use super::*;
+
+    /// The kickoff names tags: `get_task` has to print them next to their text (#5774).
+    #[test]
+    fn a_comment_of_the_person_carries_its_tag_and_a_machine_note_none() {
+        let ports = HostPorts { root: PathBuf::new(), home: PathBuf::new() };
+        let comments = [
+            json!({ "id": "570a40-x", "author": "user", "content": "the header overlaps", "kind": "comment", "createdAt": "1" }),
+            json!({ "id": "a", "author": "user", "content": "Smistamento 10/12: moved here", "origin": "api", "createdAt": "2" }),
+            json!({ "id": "b", "author": "agent:x", "content": "working on the header", "createdAt": "3" }),
+        ];
+        assert_eq!(ports.feedback_tags(&comments), [("570a40-x".to_string(), "f:570a40".to_string())]);
     }
 }

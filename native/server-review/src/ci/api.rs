@@ -13,6 +13,7 @@ pub use super::gate::{
 pub use super::github::*;
 pub use super::main_ci::*;
 pub use super::phase::{BounceAs, CiMode, CiPhase, CiPhaseDeps, MainCi, MakeQueue, Phase, Publish, Returned};
+pub use super::touched_specs::related_specs;
 pub use super::pictures::{collect_evidence_files, pick_evidence_preview, CardPictures, Fetched, CARD_EVIDENCE_MAX_BYTES, CARD_EVIDENCE_MAX_FILES};
 pub use super::port::{other_holds_screenshot_label, repo_from_remote, Gh, CI_BASE_BRANCH, SCREENSHOT_LABEL};
 pub use super::pr_checks::*;

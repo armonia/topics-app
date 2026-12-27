@@ -78,7 +78,12 @@ pub trait TopicsHandlers: Send + Sync {
 }
 
 /// A place in the machine-wide line of heavy commands, freed on drop.
-pub trait HeavyLease: Send {}
+pub trait HeavyLease: Send {
+    /// The line the command's result carries about the wait in the queue.
+    fn note(&self) -> Option<&str> {
+        None
+    }
+}
 
 #[async_trait::async_trait]
 pub trait HeavySlots: Send + Sync {

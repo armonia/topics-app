@@ -7,12 +7,15 @@ use serde_json::Value;
 
 use crate::js::{self, num, object};
 
-const MAX_SLOTS: usize = 50;
+/// `HEAVY_SLOT_DEFAULTS.maxSlots`; the server sets [`slots_for`] its cores.
+const MAX_SLOTS: usize = 4;
 const MEM_FLOOR_GB: f64 = 6.0;
 const CRITICAL_MEM_GB: f64 = 1.5;
 const CHECK_COST_GB: f64 = 4.0;
 const WARMUP_MS: i64 = 90_000;
 const CPU_CEILING_PCT: f64 = 85.0;
+/// Load is not a percentage: the agents alone keep it above 1 per core with CPU still free.
+const LOAD_CEILING_PER_CORE: f64 = 2.0;
 const LEASE_TTL_MS: i64 = 90_000;
 const MAX_RUN_MS: i64 = 60 * 60_000;
 const WAITER_TTL_MS: i64 = 45_000;
@@ -21,6 +24,7 @@ const WAITER_TTL_MS: i64 = 45_000;
 pub struct Pressure {
     pub available_mem_gb: Option<f64>,
     pub cpu_pct: Option<f64>,
+    pub load_per_core: Option<f64>,
 }
 
 /// What the broker asks of the machine; a test gives its own.
@@ -37,30 +41,42 @@ struct Entry {
     since: i64,
     /// `renewed` of a lease, `polled` of a waiter.
     seen: i64,
+    /// What a waiter was last told holds it.
+    reason: Option<String>,
 }
 
 impl Entry {
     fn json(&self, seen: &str) -> Value {
-        object([
+        let mut out = object([
             ("id", self.id.as_str().into()),
             ("label", self.label.as_str().into()),
             ("pid", self.pid.map_or(Value::Null, Value::from)),
             ("since", self.since.into()),
             (seen, self.seen.into()),
-        ])
+        ]);
+        if let (Value::Object(map), Some(reason), "polled") = (&mut out, &self.reason, seen) {
+            map.insert("reason".into(), reason.as_str().into());
+        }
+        out
     }
 }
 
 #[derive(Debug, PartialEq)]
 pub enum Answer {
-    Granted { id: String, waited_ms: i64 },
+    Granted { id: String, waited_ms: i64, reason: Option<String> },
     Waiting { id: String, position: usize, reason: String },
 }
 
 impl Answer {
     pub fn json(&self) -> Value {
         match self {
-            Answer::Granted { id, waited_ms } => object([("state", "granted".into()), ("id", id.as_str().into()), ("waitedMs", (*waited_ms).into())]),
+            Answer::Granted { id, waited_ms, reason } => {
+                let mut out = object([("state", "granted".into()), ("id", id.as_str().into()), ("waitedMs", (*waited_ms).into())]);
+                if let (Value::Object(map), Some(reason)) = (&mut out, reason) {
+                    map.insert("reason".into(), reason.as_str().into());
+                }
+                out
+            }
             Answer::Waiting { id, position, reason } => {
                 object([("state", "waiting".into()), ("id", id.as_str().into()), ("position", (*position).into()), ("reason", reason.as_str().into())])
             }
@@ -68,8 +84,8 @@ impl Answer {
     }
 }
 
-fn admits(held: usize, p: Pressure, warming: usize) -> Result<(), String> {
-    if held >= MAX_SLOTS {
+fn admits(held: usize, max: usize, p: Pressure, warming: usize) -> Result<(), String> {
+    if held >= max {
         return Err(format!("{held} heavy commands already running"));
     }
     if let Some(mem) = p.available_mem_gb.filter(|m| *m < CRITICAL_MEM_GB) {
@@ -77,6 +93,10 @@ fn admits(held: usize, p: Pressure, warming: usize) -> Result<(), String> {
     }
     if let Some(cpu) = p.cpu_pct.filter(|c| *c > CPU_CEILING_PCT) {
         return Err(format!("cpu busy ({}%)", js::text(js::round(cpu))));
+    }
+    // A queue of processes does not show in the CPU percentage, which stops at 100: the load does.
+    if let Some(load) = p.load_per_core.filter(|l| *l > LOAD_CEILING_PER_CORE) {
+        return Err(format!("load high ({} per core)", js::fixed1(load)));
     }
     if held == 0 {
         return Ok(());
@@ -107,13 +127,23 @@ pub struct Broker<M: Machine> {
     held: Vec<Entry>,
     line: Vec<Entry>,
     /// Waiters admitted by someone else's drain, read once by their next poll.
-    granted: HashMap<String, i64>,
+    granted: HashMap<String, (i64, Option<String>)>,
     seq: u64,
+    max_slots: usize,
+}
+
+/// `heavySlotsFor`: a third of the cores, each heavy command runs on several.
+pub fn slots_for(cores: usize) -> usize {
+    (cores / 3).max(2)
 }
 
 impl<M: Machine> Broker<M> {
     pub fn new(machine: M) -> Self {
-        Broker { machine, held: Vec::new(), line: Vec::new(), granted: HashMap::new(), seq: 0 }
+        Broker { machine, held: Vec::new(), line: Vec::new(), granted: HashMap::new(), seq: 0, max_slots: MAX_SLOTS }
+    }
+
+    pub fn with_max_slots(self, max_slots: usize) -> Self {
+        Broker { max_slots, ..self }
     }
 
     fn warming(&self) -> usize {
@@ -136,13 +166,13 @@ impl<M: Machine> Broker<M> {
     fn drain(&mut self) {
         while !self.line.is_empty() {
             let warming = self.warming();
-            if admits(self.held.len(), self.machine.pressure(), warming).is_err() {
+            if admits(self.held.len(), self.max_slots, self.machine.pressure(), warming).is_err() {
                 return;
             }
             let w = self.line.remove(0);
             let t = self.machine.now();
-            self.granted.insert(w.id.clone(), t - w.since);
-            let lease = Entry { since: t, seen: t, ..w };
+            self.granted.insert(w.id.clone(), (t - w.since, w.reason.clone()));
+            let lease = Entry { since: t, seen: t, reason: None, ..w };
             // A `Map.set` on a key already there keeps its place.
             match self.held.iter_mut().find(|l| l.id == lease.id) {
                 Some(old) => *old = lease,
@@ -155,15 +185,15 @@ impl<M: Machine> Broker<M> {
         self.reap();
         let t = self.machine.now();
         if let Some(id) = id {
-            if let Some(waited_ms) = self.granted.remove(id) {
+            if let Some((waited_ms, reason)) = self.granted.remove(id) {
                 if let Some(l) = self.held.iter_mut().find(|l| l.id == id) {
                     l.seen = t;
                 }
-                return Answer::Granted { id: id.to_owned(), waited_ms };
+                return Answer::Granted { id: id.to_owned(), waited_ms, reason };
             }
             if let Some(l) = self.held.iter_mut().find(|l| l.id == id) {
                 l.seen = t;
-                return Answer::Granted { id: id.to_owned(), waited_ms: 0 };
+                return Answer::Granted { id: id.to_owned(), waited_ms: 0, reason: None };
             }
         }
         let found = id.and_then(|id| self.line.iter().position(|x| x.id == id));
@@ -180,18 +210,27 @@ impl<M: Machine> Broker<M> {
                         format!("h{}{}", base36(t.max(0) as u64), base36(self.seq - 1))
                     }
                 };
-                self.line.push(Entry { id: id.clone(), label: label.to_owned(), pid, since: t, seen: t });
+                self.line.push(Entry { id: id.clone(), label: label.to_owned(), pid, since: t, seen: t, reason: None });
                 id
             }
         };
         self.drain();
-        if let Some(waited_ms) = self.granted.remove(&id) {
-            return Answer::Granted { id, waited_ms };
+        if let Some((waited_ms, reason)) = self.granted.remove(&id) {
+            return Answer::Granted { id, waited_ms, reason };
         }
         let position = self.line.iter().position(|x| x.id == id).map_or(0, |p| p + 1);
         let warming = self.warming();
-        let head = admits(self.held.len(), self.machine.pressure(), warming).err().unwrap_or_else(|| "room".into());
-        let reason = if position > 1 { format!("{} ahead in line", position - 1) } else { head };
+        let head = admits(self.held.len(), self.max_slots, self.machine.pressure(), warming).err();
+        // Behind others, what holds the head is the real cause of the wait.
+        let ahead = format!("{} ahead in line", position.saturating_sub(1));
+        let reason = match (position > 1, head) {
+            (false, head) => head.unwrap_or_else(|| "room".into()),
+            (true, None) => ahead,
+            (true, Some(head)) => format!("{ahead} ({head})"),
+        };
+        if let Some(waiter) = self.line.iter_mut().find(|x| x.id == id) {
+            waiter.reason = Some(reason.clone());
+        }
         Answer::Waiting { id, position, reason }
     }
 
@@ -227,16 +266,49 @@ impl<M: Machine> Broker<M> {
             ("held", Value::Array(self.held.iter().map(|l| l.json("renewed")).collect())),
             ("waiting", Value::Array(self.line.iter().map(|w| w.json("polled")).collect())),
             ("config", object([
-                ("maxSlots", MAX_SLOTS.into()),
+                ("maxSlots", self.max_slots.into()),
                 ("memFloorGB", num(MEM_FLOOR_GB)),
                 ("criticalMemGB", num(CRITICAL_MEM_GB)),
                 ("checkCostGB", num(CHECK_COST_GB)),
                 ("warmupMs", WARMUP_MS.into()),
                 ("cpuCeilingPct", num(CPU_CEILING_PCT)),
+                ("loadCeilingPerCore", num(LOAD_CEILING_PER_CORE)),
                 ("leaseTtlMs", LEASE_TTL_MS.into()),
                 ("maxRunMs", MAX_RUN_MS.into()),
                 ("waiterTtlMs", WAITER_TTL_MS.into()),
             ])),
         ])
+    }
+}
+
+#[cfg(test)]
+mod load_tests {
+    use super::*;
+
+    struct Loaded(f64);
+
+    impl Machine for Loaded {
+        fn now(&self) -> i64 {
+            0
+        }
+        fn pressure(&mut self) -> Pressure {
+            Pressure { available_mem_gb: Some(64.0), cpu_pct: Some(10.0), load_per_core: Some(self.0) }
+        }
+        fn alive(&self, _pid: i64) -> bool {
+            true
+        }
+    }
+
+    /// KANBAN-114, as `services/heavy-slot.ts`.
+    #[test]
+    fn the_load_has_its_own_ceiling_and_the_wait_says_why() {
+        assert!(matches!(Broker::new(Loaded(1.7)).request("tsc", None, None), Answer::Granted { .. }));
+        let mut broker = Broker::new(Loaded(2.4));
+        assert!(matches!(broker.request("tsc", None, None), Answer::Waiting { reason, .. } if reason == "load high (2.4 per core)"));
+        assert!(matches!(broker.request("cargo", None, None), Answer::Waiting { reason, .. } if reason == "1 ahead in line (load high (2.4 per core))"));
+        broker.machine.0 = 1.0;
+        let first = broker.line[0].id.clone();
+        assert!(matches!(broker.request("tsc", None, Some(&first)), Answer::Granted { reason: Some(reason), .. } if reason == "load high (2.4 per core)"));
+        assert_eq!(broker.status()["config"]["loadCeilingPerCore"], 2);
     }
 }

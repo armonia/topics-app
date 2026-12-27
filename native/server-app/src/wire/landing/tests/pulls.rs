@@ -25,7 +25,7 @@ pub(super) fn on_github(folder: &Folder, repo: &Path) -> PathBuf {
 
 /// A `gh` with one pull request, number 7, on the card's branch: green, and
 /// merged on `origin` when auto-merge is asked. Every call is written in `gh.log`.
-fn fake_gh(folder: &Folder, app: &Arc<App>, repo: &Path, origin: &Path) -> PathBuf {
+pub(super) fn fake_gh(folder: &Folder, app: &Arc<App>, repo: &Path, origin: &Path) -> PathBuf {
     let (bin, log, merged) = (folder.0.join("bin"), folder.0.join("gh.log"), folder.0.join("merged"));
     let (log_at, merged_at, origin, repo) = (log.display(), merged.display(), origin.display(), repo.display());
     program(

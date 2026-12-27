@@ -50,6 +50,8 @@ struct World {
     server: Server,
     repo: PathBuf,
     origin: PathBuf,
+    /// The checkout of the card, under the root of the worktrees.
+    tree: PathBuf,
 }
 
 impl World {
@@ -71,7 +73,7 @@ impl World {
         git(&repo, &["remote", "add", "origin", url]);
         git(&repo, &["branch", "topics/card"]);
         git(&repo, &["push", "-q", "origin", "main"]);
-        let tree = root.join("tree");
+        let tree = root.join("trees/r/one");
         git(&repo, &["worktree", "add", "-q", tree.to_str().unwrap(), "topics/card"]);
         commit(&tree, "src/work.ts", "export const one = 'the card';\n");
 
@@ -81,12 +83,13 @@ impl World {
         claude(&root);
         server.env = vec![
             ("PATH".into(), format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())),
+            ("TOPICS_WORKTREES_DIR".into(), root.join("trees").to_string_lossy().into_owned()),
             // Late enough for the seeding, early enough for a test.
             ("TOPICS_TEST_BOOT_TIMER_MS".into(), "6000".into()),
         ];
         server.start();
-        let world = World { server, repo, origin };
-        world.seed(&tree);
+        let world = World { server, repo, origin, tree };
+        world.seed(&world.tree);
         world
     }
 
@@ -144,6 +147,23 @@ impl World {
         self.sql("INSERT INTO reconciler_boards (project_id, mode, updated_at) SELECT project_id, 'on', 0 FROM tasks WHERE id = 't1';");
     }
 
+    /// A person sends the card, in review, to main from its panel. The board has
+    /// no bar: what is asked of the land here is what it leaves behind.
+    fn land(&self, commit: Option<&str>) {
+        self.sql("UPDATE board_settings SET review_checks = NULL, dispatch_auto_merge = 0;");
+        self.sql(&format!("UPDATE tasks SET status = 'review', delivery_commit = {} WHERE id = 't1';", commit.map_or("NULL".into(), |c| format!("'{c}'"))));
+        let board = self.one("SELECT project_id FROM tasks WHERE id = 't1'").unwrap();
+        self.server.api("POST", &format!("/api/boards/{board}/tasks/t1/land"), json!({}));
+    }
+
+    fn branch_is_here(&self) -> bool {
+        !git(&self.repo, &["branch", "--list", "topics/card"]).is_empty()
+    }
+
+    fn on_origin(&self, branch: &str) -> bool {
+        !git(&self.origin, &["branch", "--list", branch]).is_empty()
+    }
+
     fn until(&self, what: &str, done: impl Fn(&Self) -> bool) {
         let deadline = Instant::now() + WAIT;
         while !done(self) {
@@ -179,6 +199,7 @@ case "$*" in
   'pr list'*'topics/card'*'--state open'*) [ $state = OPEN ] && echo "[$node]" || echo '[]' ;;
   'pr list'*'topics/card'*'--state merged'*) [ $state = MERGED ] && echo "[$node]" || echo '[]' ;;
   'pr list'*'topics/card'*) echo "[$node]" ;;
+  'pr list'*'topics/first'*'--state open'*) echo '[{"number":8,"url":"https://github.com/o/r/pull/8"}]' ;;
   'pr list'*) echo '[]' ;;
   'pr create'*) echo 'https://github.com/o/r/pull/7' ;;
   'pr view'*) echo "$node" ;;
@@ -190,7 +211,7 @@ case "$*" in
     echo "$merged" > 'ROOT/merged' ;;
   *actions/runs*) echo '{"total_count":0,"workflow_runs":[]}' ;;
   *check-runs*) echo '{"total_count":0,"check_runs":[]}' ;;
-  'pr edit'*|'pr comment'*|'pr ready'*|'auth status'*) ;;
+  'pr edit'*|'pr close'*|'pr comment'*|'pr ready'*|'auth status'*) ;;
   *) echo "no answer for $*" >&2; exit 1 ;;
 esac"#;
     let script = script.replace("BASE", pull.base).replace("\\\"MERGEABLE", &format!("\\\"{}", pull.mergeable));
@@ -239,6 +260,87 @@ fn a_delivered_card_is_reviewed_and_merged_with_nobody_asking() {
     assert!(world.read("gh.log").contains("pr merge 7"), "{}", world.said());
     assert!(world.thread().contains("Mergiato su main"), "{}", world.said()); // allow-italian: the note of the land
     assert!(!world.read("reviewer.log").is_empty(), "nobody reviewed it\n{}", world.said());
+    world.until("the worktree of the landed card stayed", |w| !w.tree.exists() && !w.branch_is_here());
+}
+
+/// Bun: `settleNothing` of `tasks-land-nothing.ts`.
+#[test]
+fn a_card_whose_branch_carries_nothing_closes_when_a_person_lands_it() {
+    let world = World::new("empty", &Pull { base: "main", mergeable: "MERGEABLE" });
+    git(&world.tree, &["reset", "-q", "--hard", "main"]);
+    world.land(None);
+    world.until("the card stayed open", |w| w.status() == "done");
+    assert!(world.thread().contains("la card si chiude senza land"), "{}", world.said()); // allow-italian: the note of the land
+}
+
+/// Bun: `reapAfterLand` and `sweepRemoteDelivery` of `tasks-reap.ts`. The card
+/// delivered on two branches: only the second one lands.
+#[test]
+fn a_landed_card_leaves_no_worktree_and_no_branch_on_origin() {
+    let world = World::new("cleaned", &Pull { base: "main", mergeable: "MERGEABLE" });
+    git(&world.repo, &["push", "-q", "origin", "topics/card", "main:topics/first", "main:topics/of-another"]);
+    let commit = git(&world.tree, &["rev-parse", "HEAD"]);
+    world.sql(
+        "INSERT INTO task_attempts (id, task_id, idx, branch, state, created_at) VALUES ('a0','t1',-1,'topics/first','done','x'), ('a2','t1',-2,'topics/of-another','done','x');
+         INSERT INTO tasks (id, project_id, text, created_at, updated_at, prior_branch, status) SELECT 't2', project_id, 'Next', 'x', 'x', 'topics/of-another', 'review' FROM tasks WHERE id = 't1';",
+    );
+    world.land(Some(&commit));
+    world.until("the card never reached main", |w| w.status() == "done");
+    world.until("the worktree of the landed card stayed", |w| !w.tree.exists() && !w.branch_is_here());
+    world.until("the first branch stayed on origin", |w| !w.on_origin("topics/first"));
+    world.until("nobody said what was cleaned", |w| w.thread().contains("Pulizia su GitHub")); // allow-italian: the receipt on the card
+    assert!(world.read("gh.log").contains("pr close 8"), "{}", world.said());
+    assert!(world.thread().contains("Worktree e branch del task ripuliti"), "{}", world.said()); // allow-italian: the note of the cleanup
+    assert!(world.on_origin("topics/of-another"), "an open card starts from it\n{}", world.said());
+    assert!(world.on_origin("main"));
+}
+
+#[test]
+fn a_landed_card_keeps_a_worktree_with_unsaved_work() {
+    let world = World::new("unsaved", &Pull { base: "main", mergeable: "MERGEABLE" });
+    let commit = git(&world.tree, &["rev-parse", "HEAD"]);
+    std::fs::write(world.tree.join("notes.txt"), "not committed\n").unwrap();
+    world.land(Some(&commit));
+    world.until("nobody said why the worktree stays", |w| w.thread().contains("Worktree NON ripulito")); // allow-italian: the note of the cleanup
+    assert_eq!(std::fs::read_to_string(world.tree.join("notes.txt")).unwrap(), "not committed\n");
+    assert!(world.branch_is_here());
+}
+
+/// Bun: `onProjectResumed`. The person's hold keeps the pause shut and the beat of
+/// the dispatcher is held, so only the resume can start the card.
+#[test]
+fn a_waiting_card_starts_when_its_project_is_resumed() {
+    let world = World::new("resumed", &Pull { base: "main", mergeable: "MERGEABLE" });
+    world.server.api("POST", "/api/test/dispatch-hold", json!({ "ms": 600_000 }));
+    let board = world.one("SELECT project_id FROM tasks WHERE id = 't1'").unwrap();
+    world.sql(&format!(
+        "UPDATE tasks SET status = 'done' WHERE id = 't1';
+         INSERT INTO project_quota (project_id, paused_at, hold_until, updated_at) VALUES ('{board}', '2026-01-01T00:00:00.000Z', 9999999999999, 'x');
+         INSERT INTO tasks (id, project_id, text, description, created_at, updated_at, status) VALUES ('t2','{board}','Waiting','Do it.','2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z','todo');"
+    ));
+    // No model is signed in here, so the launch ends in an error on the card: it was taken up all the same.
+    let taken = |w: &World| w.one("SELECT dispatch_error FROM tasks WHERE id = 't2'").is_some();
+    // Past the first beats, and past the look at the board right after the start.
+    std::thread::sleep(Duration::from_secs(12));
+    assert!(!taken(&world), "started while paused\n{}", world.said());
+    world.server.api("POST", &format!("/api/projects/{board}/quota/continue"), json!({}));
+    let asked = Instant::now();
+    world.until("the resume started nothing", taken);
+    assert!(asked.elapsed() < Duration::from_secs(8), "{:?}: a beat and not the resume", asked.elapsed());
+}
+
+/// Bun: `card-memory-peaks.ts`. What Bun measured before the switch prices the next card.
+#[test]
+fn the_measured_weight_of_the_cards_outlives_a_restart() {
+    let mut world = World::new("weight", &Pull { base: "main", mergeable: "MERGEABLE" });
+    let price = |w: &World| w.server.api("GET", "/api/system/dispatch-capacity", Value::Null);
+    let listed = price(&world);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+    let peaks: Vec<Value> = (0..3).map(|i| json!({ "taskId": format!("c{i}"), "gb": 6, "at": now })).collect();
+    std::fs::write(world.server.root.join("app/card-memory-peaks.json"), Value::from(peaks).to_string()).unwrap();
+    world.server.restart("-TERM");
+    let measured = price(&world);
+    assert_eq!((listed["agentCostMemGB"].as_f64(), measured["agentCostMemGB"].as_f64()), (Some(4.0), Some(6.0)));
 }
 
 #[test]

@@ -14,7 +14,7 @@ use topics_server_shared::ports::{DeviceIdentity, PersonPort, RequestSignerPort}
 use topics_server_shared::server::person_signature::{self, PersonContext, PersonRequest};
 use topics_server_shared::server::request_signer::{resolve_request_signer, RequestSigner};
 use topics_server_system_around::security::passkey::{passkey_assertion_nonce, read_passkeys};
-use topics_server_system_around::security::person_key::{root_anchor_path, PersonKeyCode, PersonKeys, NOT_WRITTEN};
+use topics_server_system_around::security::person_key::{root_anchor_path, PersonKeyCode, PersonKeys, CANNOT_SHOW, NOT_CONFIRMED, NOT_WRITTEN};
 
 use crate::App;
 
@@ -26,6 +26,16 @@ fn percent_decoded(text: &str) -> Option<String> {
     let path = format!("/{text}");
     let found = topics_server_chat_around::utils::match_route(&path, "/:v").ok().flatten()?;
     found.get("v").and_then(Value::as_str).map(str::to_string)
+}
+
+/// The key store of this machine. A test build never reaches the system's
+/// administrator anchor, nor its prompt.
+pub(crate) fn system_keys(home: std::path::PathBuf) -> PersonKeys {
+    let platform = std::env::consts::OS;
+    if cfg!(test) {
+        return PersonKeys::new(home, root_anchor_path(platform), None);
+    }
+    PersonKeys::system(home, platform)
 }
 
 pub(crate) struct Person {
@@ -67,10 +77,7 @@ impl Person {
 
     /// The installed store, or a reader of the same files: reading keeps no state.
     pub fn keys(&self) -> Arc<PersonKeys> {
-        self.app.services.find::<PersonKeys>().unwrap_or_else(|| {
-            let platform = if cfg!(target_os = "macos") { "darwin" } else { std::env::consts::OS };
-            Arc::new(PersonKeys::new(dirs::topics_home(), root_anchor_path(platform), None))
-        })
+        self.app.services.find::<PersonKeys>().unwrap_or_else(|| Arc::new(system_keys(dirs::topics_home())))
     }
 
     pub fn by_interface(&self, headers: &HeaderMap) -> bool {
@@ -84,13 +91,7 @@ impl Person {
     /// `isPersonForOwnSetting`: a setting that only hurts its owner. With no key
     /// registered and no signature asked, the app speaks for the person.
     pub fn for_own_setting(&self, method: &str, target: &str, headers: &HeaderMap, body: &[u8]) -> bool {
-        if tokio::task::block_in_place(|| self.verified(method, target, headers, body)) {
-            return true;
-        }
-        if std::env::var("TOPICS_REQUIRE_PERSON_SIGNATURE").is_ok_and(|v| v == "1") || !self.by_interface(headers) {
-            return false;
-        }
-        tokio::task::block_in_place(|| self.keys().read()).is_none()
+        tokio::task::block_in_place(|| self.own_setting(method, target, headers, body))
     }
 
     pub fn signer_is_human(&self, headers: &HeaderMap) -> bool {
@@ -138,7 +139,16 @@ impl Person {
             return false;
         }
         let home = Self::home();
-        tokio::runtime::Handle::current().block_on(PersonPort::current_person_key(self, &home)).is_none()
+        tokio::runtime::Handle::current().block_on(PersonPort::current_person_key(self, &home)).is_none() && !self.keys().awaits_confirmation()
+    }
+
+    /// `mayStartPayment` (PERSON-SIG-17): with no key registered nothing is asked,
+    /// whatever the environment says; with one, only the person.
+    pub fn may_start_payment(&self, method: &str, target: &str, headers: &HeaderMap, body: &[u8]) -> bool {
+        tokio::task::block_in_place(|| {
+            let home = Self::home();
+            tokio::runtime::Handle::current().block_on(PersonPort::current_person_key(self, &home)).is_none() || self.verified(method, target, headers, body)
+        })
     }
 
     pub fn only_body(what: &str) -> Value {
@@ -181,13 +191,17 @@ impl PersonPort for Person {
         self.keys().read()
     }
 
+    fn person_key_awaits_confirmation(&self) -> bool {
+        self.keys().awaits_confirmation()
+    }
+
     async fn write_person_key(&self, _home: &str, raw: &str, replace: bool) -> Result<(), Option<String>> {
         // The prompt waits for the person: off the async workers.
         let (keys, raw) = (self.keys(), raw.to_string());
         let written = tokio::task::block_in_place(|| keys.write(&raw, replace));
         written.map_err(|error| {
             eprintln!("[person-key] {error}");
-            (error == NOT_WRITTEN).then_some(error)
+            (error == NOT_WRITTEN || error == NOT_CONFIRMED || error.starts_with(CANNOT_SHOW)).then_some(error)
         })
     }
 
@@ -230,5 +244,87 @@ impl PersonPort for Person {
         if let Some(approvals) = self.app.services.find::<PersonKeyApprovals>() {
             approvals.announce(fingerprint, None);
         }
+    }
+}
+
+/// PERSON-SIG-18 through the server's own verdict, on a simulated platform: the
+/// administrator's store is one the test's "user process" cannot write.
+///
+/// @covers PERSON-SIG-18
+#[cfg(test)]
+mod admin_anchor_tests {
+    use axum::http::HeaderValue;
+    use base64::Engine;
+    use ed25519_dalek::{Signer, SigningKey};
+    use sha2::{Digest, Sha256};
+    use topics_server_system_around::security::person_key::AdminAnchor;
+
+    use super::*;
+
+    fn public(key: &SigningKey) -> String {
+        base64::engine::general_purpose::STANDARD.encode(key.verifying_key().to_bytes())
+    }
+
+    fn interface() -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert("x-topics-action-origin", HeaderValue::from_static("interface"));
+        headers
+    }
+
+    fn signed(key: &SigningKey, nonce: u8) -> HeaderMap {
+        let (ts, nonce) = (now_ms(), format!("{nonce:032x}"));
+        let digest: String = Sha256::digest(b"{}").iter().map(|b| format!("{b:02x}")).collect();
+        let signature = key.sign(format!("v2\nPUT\n/api/app-settings\n{digest}\n{ts}\n{nonce}").as_bytes());
+        let value = format!("{ts}.{nonce}.{}", base64::engine::general_purpose::STANDARD.encode(signature.to_bytes()));
+        let mut headers = interface();
+        headers.insert("x-topics-person-signature", HeaderValue::from_str(&value).expect("header"));
+        headers
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_key_the_user_process_writes_does_not_sign_as_the_person() {
+        let app = crate::wire::nodes::test_app("person-admin-anchor");
+        let installed: Arc<Mutex<Option<String>>> = Arc::default();
+        let (read, write) = (installed.clone(), installed.clone());
+        let mut keys = PersonKeys::new(app.ctx.home.clone(), None, None);
+        keys.admin = Some(AdminAnchor {
+            read: Arc::new(move || read.lock().unwrap().clone()),
+            install: Arc::new(move |raw| {
+                *write.lock().unwrap() = Some(raw.to_string());
+                Ok(())
+            }),
+            can_ask: true,
+        });
+        app.services.put(Arc::new(keys));
+        let person = Person::new(&app, &app.ctx);
+        let verified = |headers: &HeaderMap| person.verified("PUT", "/api/app-settings", headers, b"{}");
+        let (mine, theirs) = (SigningKey::from_bytes(&[1; 32]), SigningKey::from_bytes(&[2; 32]));
+
+        // No key installed yet: the mark is something any process can send.
+        let nothing_installed = |when: &str| {
+            tokio::task::block_in_place(|| {
+                assert!(!verified(&interface()), "{when}: the mark alone is not the person");
+                assert!(!person.own_setting("PUT", "/api/app-settings", &interface(), b"{}"), "{when}: nor for a setting");
+            })
+        };
+        nothing_installed("with no key anywhere");
+
+        // The process of the user writes its own key where the server used to look.
+        std::fs::write(app.ctx.home.join("person-key.pub"), public(&theirs)).expect("home file");
+        tokio::task::block_in_place(|| {
+            assert!(!verified(&signed(&theirs, 1)), "its signature is not the person's");
+            assert!(!verified(&interface()), "and the mark alone does not pass while the key waits");
+            assert!(!person.own_setting("PUT", "/api/app-settings", &interface(), b"{}"));
+        });
+
+        std::fs::remove_file(app.ctx.home.join("person-key.pub")).expect("removed");
+        nothing_installed("after the process deleted the home file");
+
+        // The person confirms the administrator prompt for the app's key.
+        person.keys().write(&public(&mine), false).expect("installed");
+        tokio::task::block_in_place(|| {
+            assert!(!verified(&signed(&theirs, 2)));
+            assert!(verified(&signed(&mine, 3)));
+        });
     }
 }

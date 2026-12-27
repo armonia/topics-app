@@ -124,3 +124,36 @@ included. It SHALL print no value and SHALL open the files read only.
 - **GIVEN** two copies where one number became text
 - **WHEN** they are compared
 - **THEN** the check SHALL count the row on both sides
+
+### Requirement: RUSTSRV-11 - A release runs the Rust program built from its own sources
+
+While the Rust server is on, a release SHALL be switched on only with the program
+whose key (one hash over the git trees `native/`, `server-rs/` and
+`server/db/migrations` of its commit) is its own. The program SHALL come from the
+cache, or from a green «Rust server» run started by a push to this repository, and
+SHALL be kept past the expiry of the artifact. It SHALL never be compiled by the
+release. While it is missing the release in service SHALL stay, the release log
+SHALL say what is awaited, and the next round SHALL try again. The supervisor
+SHALL start no program that says another key. The health answer SHALL give the
+commit of the release and the commit the program was compiled from. With the Rust
+server off a release SHALL behave as it did before.
+
+#### Scenario: a release that changes none of the three trees
+- **WHEN** it is switched to
+- **THEN** the program of the release in service SHALL be used and CI SHALL not be asked
+
+#### Scenario: a release with a new key and a green run
+- **WHEN** it is switched to
+- **THEN** the program of that run SHALL be downloaded, kept and started
+
+#### Scenario: the run is still going, red, or absent
+- **WHEN** the release is switched to
+- **THEN** `current` SHALL not move, no restart SHALL be asked for and the log SHALL name the run
+
+#### Scenario: a program of another key is in the place of the right one
+- **WHEN** the supervisor launches the server
+- **THEN** it SHALL refuse the program, say both keys and start Bun
+
+#### Scenario: the Rust server is off
+- **WHEN** a release with a new key is switched to
+- **THEN** it SHALL go live and nothing SHALL ask for a program

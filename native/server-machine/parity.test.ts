@@ -244,6 +244,7 @@ function script(seed: number) {
     return {
       op, now, id: ids[pick(ids.length)]!, label: `l${pick(3)}`, pid: pick(3) ? 100 + pick(4) : null,
       mem: [null, 0.5, 1.25, 4, 5.9, 9, 40][pick(7)], cpu: [null, 10, 85, 86.5, 99][pick(5)],
+      load: [null, 0.5, 1.7, 2, 2.4][pick(5)],
       dead: pick(5) ? [] : [100 + pick(4)],
     };
   });
@@ -255,7 +256,7 @@ test("the queue of heavy commands answers as the Bun broker does", async () => {
     let step = steps[0]!;
     const broker = createHeavySlotBroker({
       now: () => step.now,
-      pressure: () => ({ availableMemGB: step.mem ?? null, cpuPct: step.cpu ?? null }),
+      pressure: () => ({ availableMemGB: step.mem ?? null, cpuPct: step.cpu ?? null, loadPerCore: step.load ?? null }),
       alive: (pid) => !step.dead.includes(pid),
     });
     const expected = steps.map((s) => {
