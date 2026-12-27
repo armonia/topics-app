@@ -165,7 +165,7 @@ for (const [name, scene] of Object.entries(SCENES)) {
   });
 }
 
-test("CHROME-UNDER-04: the head of the table stands right below the bar, at rest over no row and scrolled over the ones that pass", async ({ page, request }) => {
+test("CHROME-UNDER-04b: the head of the table stands right below the bar, at rest over no row and scrolled over the ones that pass", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "CHROME-UNDER-04" });
   await open(page, request, SCENES["board, table"]!);
   const read = () => page.evaluate(() => {
@@ -184,7 +184,7 @@ test("CHROME-UNDER-04: the head of the table stands right below the bar, at rest
   expect(moved.first, "the rows passed behind it").toBeLessThan(-100);
 });
 
-test("CHROME-UNDER-04: no room on the bar, one button opens everything and nothing goes past the edge", async ({ page, request }) => {
+test("CHROME-UNDER-04c: no room on the bar, one button opens everything and nothing goes past the edge", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "CHROME-UNDER-04" });
   for (const width of [834, 390]) {
     await page.setViewportSize({ width, height: 844 });
@@ -204,7 +204,7 @@ test("CHROME-UNDER-04: no room on the bar, one button opens everything and nothi
   }
 });
 
-test("CHROME-UNDER-04: inside a project, with little room, the commands leave the name of the page whole", async ({ page, request }) => {
+test("CHROME-UNDER-04d: inside a project, with little room, the commands leave the name of the page whole", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "CHROME-UNDER-04" });
   await page.setViewportSize({ width: 834, height: 844 });
   for (const [name, scene] of Object.entries({ board: SCENES["board of a project"]!, diff: SCENES.diff! })) {
@@ -215,7 +215,7 @@ test("CHROME-UNDER-04: inside a project, with little room, the commands leave th
   }
 });
 
-test("CHROME-UNDER-04: a card dragged to the top of a scrolled column brings the column back up", async ({ page, request }) => {
+test("CHROME-UNDER-04e: a card dragged to the top of a scrolled column brings the column back up", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "CHROME-UNDER-04" });
   await open(page, request, SCENES["board, columns"]!);
   const body = page.getByTestId("kanban-column-body-todo");
@@ -323,7 +323,7 @@ test("CHROME-UNDER-05: a terminal's history goes on behind the bar, its grid sta
 /** The words of the page's commands: every leaf with text on the bar, the title aside. */
 const COMMAND_WORDS = '[data-testid="title-page-commands"] :is(span, button, a):not(:has(*))';
 for (const dark of [true, false]) {
-  test(`CHROME-UNDER-02-${dark ? "dark" : "light"}: the words of the bar stay readable over what passes behind them`, async ({ page, request }) => {
+  test(`CHROME-UNDER-02b-${dark ? "dark" : "light"}: the words of the bar stay readable over what passes behind them`, async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "CHROME-UNDER-02" });
     test.setTimeout(300_000);
     const session = await createTerminalSession(request, { cwd: dir, name: "Prova" });
