@@ -79,13 +79,12 @@ impl AbortPorts for Ports {
         Ok(connected)
     }
 
-    fn stops_subagents(&self, headers: &HeaderMap, cause: &Value) -> bool {
-        AbortPorts::stop_cause(self, headers, cause) == "user"
+    fn stops_subagents(&self, _headers: &HeaderMap, cause: &Value) -> bool {
+        abort_cause::stop_reaches_subagents(self.internal, cause)
     }
 
     fn stop_cause(&self, _headers: &HeaderMap, cause: &Value) -> String {
-        let cause = abort_cause::stop_cause_of(self.internal, cause);
-        format!("{cause:?}").chars().enumerate().flat_map(|(i, c)| (c.is_uppercase() && i > 0).then_some('-').into_iter().chain(c.to_lowercase())).collect()
+        abort_cause::stop_cause_of(self.internal, cause)
     }
 
     fn is_machine_stop(&self, cause: &str) -> bool {
