@@ -60,6 +60,13 @@ pub(crate) struct ServerBuilt;
 #[derive(Debug, Clone, Default)]
 pub(crate) struct OwnWords(pub(crate) Option<Value>);
 
+/// The routes for code of the server that wakes a chat by itself (a mail, a pull
+/// request, the checks of a card): whatever goes through them carries the
+/// server's words, so its row is never signed by the person.
+pub(crate) fn own_routes(app: &Arc<App>) -> Router<Ctx> {
+    app.router().layer(axum::Extension(OwnWords::default()))
+}
+
 /// What the routes keep between requests.
 #[derive(Default)]
 struct RouterState {
