@@ -151,6 +151,19 @@ describe("a card whose pull request GitHub's merge queue holds or merged", () =>
     expect(git(dir, "rev-parse", BRANCH)).not.toBe(tip);
   }, WITH_REAL_GIT);
 
+  test("a PR on another base: no merge of main into the branch, the land stops naming the base", async () => {
+    const { dir, origin } = behindRepo();
+    const tip = git(dir, "rev-parse", BRANCH);
+    for (const state of ["OPEN", "MERGED"]) {
+      const pr: CardPullRequestReader = async () => ({ ok: true, value: parseCardPullRequest({ number: 5735, state, baseRefName: "topics/rust-port", mergeCommit: state === "MERGED" ? { oid: MAIN_COMMIT } : null }, "main") });
+      const res = await landOn(dir, { cardPullRequest: pr, staticGates: async () => null }).tryMerge("t-port", "Port");
+      expect(res).toMatchObject({ status: "skipped", code: "pull-request-land-failed", reason: expect.stringContaining("'topics/rust-port'") });
+      expect(git(dir, "rev-parse", BRANCH)).toBe(tip);
+      expect(git(origin, "rev-parse", BRANCH)).toBe(tip);
+      expect(git(dir, "log", "--format=%s", "main")).not.toContain("merge task");
+    }
+  }, WITH_REAL_GIT);
+
   test("(3) a land with the PR in the merge queue does not send the card to its agent for a local gates:fast red", async () => {
     const { dir } = behindRepo();
     let gateRuns = 0;
