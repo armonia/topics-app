@@ -9,7 +9,7 @@ use axum::http::Method;
 use serde_json::{json, Value};
 use tokio::runtime::Handle;
 use topics_server_chat::api::TurnLedger;
-use topics_server_chat::checks::permission_policy::legacy_autonomy_for_policy;
+use topics_server_chat::checks::permission_policy::pin_session_policy;
 use topics_server_chat::resume::ripresa_boot::{MAX_RESUME_ATTEMPTS, RESUME_WINDOW_MS};
 use topics_server_chat::turn::shared_message_blob::decode_col;
 use topics_server_chat::turn::turn_ledger::TurnSource;
@@ -194,8 +194,7 @@ impl ChatRuntime for Chat {
     fn pin_chat(&self, db: &Connection, job_id: &str, session_key: &str) -> Result<(), String> {
         let path: Option<String> = db.query_row("SELECT project_path FROM topics WHERE session_key = ?", [session_key], |r| r.get(0)).map_err(|e| e.to_string())?;
         let Some(policy) = unsigned::agent_chat_pin(db, job_id, path.as_deref()) else { return Ok(()) };
-        let sql = "UPDATE topics SET permission_policy = ?, autonomy_level = ? WHERE session_key = ?";
-        db.execute(sql, [policy, legacy_autonomy_for_policy(policy), session_key]).map(drop).map_err(|e| e.to_string())
+        pin_session_policy(db, session_key, policy).map(drop).map_err(|e| e.to_string())
     }
 
     fn archive_chat(&self, session_key: &str) {

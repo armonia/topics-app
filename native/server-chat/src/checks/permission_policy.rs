@@ -203,6 +203,12 @@ pub fn write_keeping_policies<T>(db: &Connection, write: impl FnOnce() -> T) -> 
     out
 }
 
+/// Holds one chat to a policy, with the level kept in step.
+pub fn pin_session_policy(db: &Connection, session_key: &str, policy: &str) -> rusqlite::Result<usize> {
+    let sql = "UPDATE topics SET permission_policy = ?, autonomy_level = ? WHERE session_key = ?";
+    db.execute(sql, params![policy, legacy_autonomy_for_policy(policy), session_key])
+}
+
 /// What a chat born from another is pinned to; `None` = it follows its default (the parent is not tighter).
 pub fn child_policy_pin(db: &Connection, parent_policy: Option<&str>, parent_project: Option<&str>, child_project: Option<&str>) -> Option<&'static str> {
     if !has_policy_columns(db) {
