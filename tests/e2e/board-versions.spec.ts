@@ -139,6 +139,18 @@ test.describe("Versions", () => {
     await expect(page.getByTestId("goal-technical-list").getByText(STUCK)).toBeVisible();
   });
 
+  test("on a phone the two waits line up and the proposals chip is whole", async ({ page }) => {
+    await stubTriage(page);
+    await openBoard(page);
+    await page.setViewportSize({ width: 375, height: 812 });
+    const card = versionCard(page, VERSION);
+    const box = async (testId: string, within: typeof card) => (await within.getByTestId(testId).boundingBox())!;
+    const [waiting, technical] = [await box("goal-waiting", card), await box("goal-technical", card)];
+    expect([technical.y, technical.height]).toEqual([waiting.y, waiting.height]);
+    const chip = (await page.getByTestId("board-proposals").boundingBox())!;
+    expect(chip.x + chip.width).toBeLessThanOrEqual(375);
+  });
+
   test("«no version» counts the loose card and filters on it", async ({ page }) => {
     await openBoard(page);
     const chip = page.getByTestId("board-unversioned");
