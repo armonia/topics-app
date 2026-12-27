@@ -162,7 +162,7 @@ export function DiffViewer({ originalContent, modifiedContent, filename, darkMod
       mergeView.destroy();
       mergeViewRef.current = null;
     };
-  }, [originalContent, modifiedContent, filename, darkMode, originalName, modifiedName]);
+  }, [originalContent, modifiedContent, filename, darkMode, originalName, modifiedName, leadHost]);
 
   // Find over BOTH sides, left then right, counted on the documents and not
   // on the DOM (folded and off-screen lines included), FILE-FIND-02.

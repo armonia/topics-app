@@ -28,11 +28,12 @@ interface Room { tier: number; spare: number; strip: boolean }
 const NO_ROOM: Room = { tier: 0, spare: 0, strip: false };
 
 function useTier(slot: HTMLElement | null, tiers: readonly number[], reserve: number): Room {
-  const [room, setRoom] = useState<Room>(NO_ROOM);
+  // Kept with the bar it was read on: on another one, or on none, it says nothing.
+  const [measured, setMeasured] = useState<{ slot: HTMLElement | null; room: Room }>({ slot: null, room: NO_ROOM });
   const key = tiers.join();
   useLayoutEffect(() => {
     const row = slot?.closest('[data-command-row]');
-    if (!row) { setRoom(NO_ROOM); return; }
+    if (!row) return;
     const steps = key.split(',').map(Number);
     // Inside a project the same row holds its tools and its name too: what they
     // take is not the page's, or its commands would squeeze the title away.
@@ -48,7 +49,7 @@ function useTier(slot: HTMLElement | null, tiers: readonly number[], reserve: nu
       const tier = steps.filter((w) => wide >= w).length;
       // In steps of 20: a window dragged by a pixel draws nothing again.
       const spare = Math.max(0, Math.floor((wide - (steps[tier - 1] ?? 0)) / 20) * 20);
-      setRoom((was) => (was.tier === tier && was.spare === spare && was.strip === strip ? was : { tier, spare, strip }));
+      setMeasured((was) => (was.slot === slot && was.room.tier === tier && was.room.spare === spare && was.room.strip === strip ? was : { slot, room: { tier, spare, strip } }));
     };
     const ro = new ResizeObserver(read);
     ro.observe(row);
@@ -59,7 +60,7 @@ function useTier(slot: HTMLElement | null, tiers: readonly number[], reserve: nu
     read();
     return () => { ro.disconnect(); mo.disconnect(); };
   }, [slot, key, reserve]);
-  return room;
+  return measured.slot === slot ? measured.room : NO_ROOM;
 }
 
 export function PaneCommands({ tiers, reserve = 0, children }: {
