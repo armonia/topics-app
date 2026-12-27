@@ -144,7 +144,7 @@ fn read_trimmed(path: &Path) -> Option<String> {
 }
 
 /// Off macOS: the copy of the public key that only an administrator can write
-/// (PERSON-SIG-17). It takes the home file's place wherever the person can be
+/// (PERSON-SIG-18). It takes the home file's place wherever the person can be
 /// asked for the administrator's confirmation.
 #[derive(Clone)]
 pub struct AdminAnchor {

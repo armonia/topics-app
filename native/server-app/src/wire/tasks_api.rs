@@ -19,6 +19,7 @@ use super::tasks::Board;
 use crate::App;
 
 mod board;
+pub(crate) use board::{checks_refusal, queue_gate};
 pub(in crate::wire) mod host;
 mod identity;
 pub(crate) use identity::request_author;

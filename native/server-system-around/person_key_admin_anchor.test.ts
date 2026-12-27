@@ -1,5 +1,5 @@
 /**
- * @covers PERSON-SIG-17
+ * @covers PERSON-SIG-18
  * The requirement is Rust only: this runs its cargo tests (`tests/person_key_admin_anchor.rs`).
  *
  *   bun test native/server-system-around/person_key_admin_anchor.test.ts

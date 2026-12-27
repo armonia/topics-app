@@ -9,7 +9,9 @@
 //!
 //! Progress is guaranteed: with nothing open the head of the line starts
 //! whatever the load says, and a waiter older than `max_wait_ms` starts with
-//! the next group.
+//! the next group. That age is counted from the first time the session got in
+//! line, across restarts (the line marks): releases are often, and a wait that
+//! began again at each one might never end.
 //!
 //! No timer of its own: whoever waits looks at the line again every `poll_ms`.
 
@@ -74,6 +76,12 @@ pub trait TurnCeilingHost: Send + Sync {
     }
     /// A session entered or left the line.
     fn on_queued(&self, _session_key: &str, _queued: bool) {}
+    /// When each session got in line, as a previous process left it on disk.
+    fn line_marks(&self) -> Vec<(String, i64)> {
+        Vec::new()
+    }
+    fn mark_line(&self, _session_key: &str, _since: i64) {}
+    fn forget_line(&self, _session_key: &str) {}
 }
 
 struct Waiter {
@@ -91,6 +99,8 @@ struct State {
     /// finds its chat busy does not go to the back of the line.
     waited: HashMap<String, i64>,
     wave: Vec<i64>,
+    /// The waits a previous process left, until their session asks again.
+    inherited: HashMap<String, i64>,
 }
 
 pub struct TurnCeiling {
@@ -101,7 +111,16 @@ pub struct TurnCeiling {
 
 impl TurnCeiling {
     pub fn new(host: Arc<dyn TurnCeilingHost>, config: TurnCeilingConfig) -> Self {
-        TurnCeiling { host, config, state: Mutex::default() }
+        let (now, mut state) = (host.now_ms(), State::default());
+        for (session, since) in host.line_marks() {
+            // A mark far past the longest wait is a wait nobody took up: dropped.
+            if now - since > 3 * config.max_wait_ms {
+                host.forget_line(&session);
+            } else {
+                state.inherited.insert(session, since.min(now));
+            }
+        }
+        TurnCeiling { host, config, state: Mutex::new(state) }
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -188,7 +207,12 @@ impl TurnCeiling {
 
     /// The session's automatic turn is opening: the place it waited for is used up.
     pub fn started(&self, session_key: &str) {
-        self.state().waited.remove(session_key);
+        {
+            let mut state = self.state();
+            state.waited.remove(session_key);
+            state.inherited.remove(session_key);
+        }
+        self.host.forget_line(session_key);
     }
 
     /// Why a new self-started turn would wait now.
@@ -224,28 +248,50 @@ impl TurnCeiling {
         self.state().line.iter().any(|w| w.session_key == session_key)
     }
 
+    /// Out of the line: what waited may start, and the chat stops saying it waits.
+    fn leave(&self, waiter: Waiter) {
+        self.host.on_queued(&waiter.session_key, false);
+        let _ = waiter.went.send(true);
+    }
+
     /// Looks at the line again (a turn closed, the load moved).
     pub fn pump(&self) {
+        // A chat already working (a person wrote in it) waits for nothing, wherever it
+        // stands: looked at only at the head of the line, it said it was waiting while
+        // it worked. The others keep their order.
+        let open = self.host.active_sessions();
+        let working = {
+            let mut state = self.state();
+            if state.line.is_empty() {
+                return;
+            }
+            let (taken, now) = (self.taken(&mut state, open), self.host.now_ms());
+            let (working, waiting): (VecDeque<Waiter>, VecDeque<Waiter>) = std::mem::take(&mut state.line).into_iter().partition(|w| taken.contains(&w.session_key));
+            state.line = waiting;
+            for waiter in &working {
+                state.waited.insert(waiter.session_key.clone(), now);
+            }
+            working
+        };
+        for waiter in working {
+            self.leave(waiter);
+        }
         loop {
             let open = self.host.active_sessions();
-            let (head, waiter_went) = {
+            let waiter = {
                 let mut state = self.state();
-                let Some(head) = state.line.front().map(|w| (w.session_key.clone(), w.since)) else { return };
-                let taken = self.taken(&mut state, open);
-                let already = taken.contains(&head.0);
+                let Some(since) = state.line.front().map(|w| w.since) else { return };
+                let taken = self.taken(&mut state, open).len();
                 let now = self.host.now_ms();
-                if !already && (!self.wave_room(&mut state) || (self.full_of(taken.len()).is_some() && now - head.1 < self.config.max_wait_ms)) {
+                if !self.wave_room(&mut state) || (self.full_of(taken).is_some() && now - since < self.config.max_wait_ms) {
                     return;
                 }
                 let Some(waiter) = state.line.pop_front() else { return };
-                if !already {
-                    self.grant(&mut state, &head.0);
-                }
-                state.waited.insert(head.0.clone(), now);
-                (head.0, waiter.went)
+                self.grant(&mut state, &waiter.session_key);
+                state.waited.insert(waiter.session_key.clone(), now);
+                waiter
             };
-            self.host.on_queued(&head, false);
-            let _ = waiter_went.send(true);
+            self.leave(waiter);
         }
     }
 
@@ -253,6 +299,7 @@ impl TurnCeiling {
     /// turn may start. After [`Self::stop`] it never does.
     pub fn admit(self: &Arc<Self>, session_key: &str) -> impl Future<Output = ()> + Send + 'static {
         let open = self.host.active_sessions();
+        let mut entered_since = None;
         let (went, entered) = {
             let mut state = self.state();
             let in_line = state.line.iter().find(|w| w.session_key == session_key).map(|w| w.went.subscribe());
@@ -261,11 +308,18 @@ impl TurnCeiling {
                 None if self.try_admit_in(&mut state, session_key, open) => (None, false),
                 None => {
                     let (went, waits) = watch::channel(false);
-                    state.line.push_back(Waiter { session_key: session_key.to_string(), since: self.host.now_ms(), went });
+                    let since = state.inherited.remove(session_key).unwrap_or_else(|| self.host.now_ms());
+                    // By age, not by arrival: after a restart the sessions come back in any order.
+                    let at = state.line.iter().position(|w| w.since > since).unwrap_or(state.line.len());
+                    state.line.insert(at, Waiter { session_key: session_key.to_string(), since, went });
+                    entered_since = Some(since);
                     (Some(waits), true)
                 }
             }
         };
+        if let Some(since) = entered_since {
+            self.host.mark_line(session_key, since);
+        }
         if entered {
             self.host.on_queued(session_key, true);
         }
@@ -304,6 +358,8 @@ mod tests {
         active: Mutex<Vec<String>>,
         load: Mutex<Option<f64>>,
         hot: Mutex<Option<String>>,
+        said: Mutex<Vec<(String, bool)>>,
+        marks: Mutex<HashMap<String, i64>>,
     }
 
     impl TurnCeilingHost for Rig {
@@ -318,6 +374,18 @@ mod tests {
         }
         fn heat(&self) -> Option<String> {
             self.hot.lock().unwrap().clone()
+        }
+        fn on_queued(&self, session_key: &str, queued: bool) {
+            self.said.lock().unwrap().push((session_key.to_string(), queued));
+        }
+        fn line_marks(&self) -> Vec<(String, i64)> {
+            self.marks.lock().unwrap().iter().map(|(k, v)| (k.clone(), *v)).collect()
+        }
+        fn mark_line(&self, session_key: &str, since: i64) {
+            self.marks.lock().unwrap().insert(session_key.to_string(), since);
+        }
+        fn forget_line(&self, session_key: &str) {
+            self.marks.lock().unwrap().remove(session_key);
         }
     }
 
@@ -424,5 +492,48 @@ mod tests {
         host.now.fetch_add(61_000, Ordering::SeqCst);
         ceiling.use_credit("parent");
         assert!(!ceiling.try_admit("parent"));
+    }
+
+    #[tokio::test]
+    async fn a_chat_in_line_that_a_person_wrote_in_leaves_it_wherever_it_stands() {
+        let (ceiling, host) = rig(Some(1));
+        host.active.lock().unwrap().push("other".into());
+        let (first, written) = (tokio::spawn(ceiling.admit("first")), tokio::spawn(ceiling.admit("written-in")));
+        *host.active.lock().unwrap() = vec!["other".into(), "written-in".into()];
+        ceiling.pump();
+        assert!(settled(&written).await && !settled(&first).await);
+        assert_eq!(ceiling.queued(), ["first"]);
+        assert_eq!(host.said.lock().unwrap().last(), Some(&("written-in".to_string(), false)));
+    }
+
+    /// The marks outlive the ceiling, as the file outlives the server.
+    fn restarted(host: &Arc<Rig>) -> Arc<TurnCeiling> {
+        let mut config = turn_ceiling_defaults(12, None);
+        (config.max_active, config.poll_ms) = (1, 3_600_000);
+        Arc::new(TurnCeiling::new(host.clone(), config))
+    }
+
+    #[tokio::test]
+    async fn a_turn_long_in_line_keeps_its_age_across_a_restart() {
+        const MIN: i64 = 60_000;
+        let host = Arc::new(Rig::default());
+        host.active.lock().unwrap().push("busy".into());
+        let first = restarted(&host);
+        drop(first.admit("old"));
+        host.now.fetch_add(15 * MIN, Ordering::SeqCst);
+        first.stop();
+
+        let second = restarted(&host);
+        // The newer one comes back first: the older one still goes ahead of it.
+        let (new, old) = (tokio::spawn(second.admit("new")), tokio::spawn(second.admit("old")));
+        host.now.fetch_add(5 * MIN, Ordering::SeqCst);
+        second.pump();
+        assert!(settled(&old).await && !settled(&new).await);
+        second.started("old");
+        assert_eq!(host.marks.lock().unwrap().keys().cloned().collect::<Vec<_>>(), ["new"]);
+        // A wait nobody took up is dropped, not inherited.
+        host.now.fetch_add(61 * MIN, Ordering::SeqCst);
+        drop(restarted(&host));
+        assert!(host.marks.lock().unwrap().is_empty());
     }
 }
