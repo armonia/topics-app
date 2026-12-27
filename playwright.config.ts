@@ -713,6 +713,8 @@ export default defineConfig({
         // No hub, or the hub down, leaves no trace: the desktop shell and phone
         // Safari are WebKit, and it is the engine this Mac may film on.
         "**/hub-off.spec.ts",
+        // The bell panel: the desktop shell draws it with WebKit.
+        "**/bell-panel.spec.ts",
         // Unsaved text crosses windows through storage events: the engine of the desktop app has its own.
         "**/unsaved-text.spec.ts",
         "**/window-restart.spec.ts",
@@ -1013,9 +1015,12 @@ export default defineConfig({
         "**/back-forward.spec.ts",
         // WebKit kept the time off its title line where Chromium did not.
         "**/sidebar-row-trail.spec.ts",
+        // Flex wrapping of half a pixel is the engine's own, and the app draws with WebKit.
+        "**/sidebar-project-name-wins.spec.ts",
+        "**/channel-rows.spec.ts",
         "**/pane-unsaved-work.spec.ts",
         // The line of the work meter is parts placed by fractions of a pixel, twenty at a time: read on the engine that ships.
-        "**/sidebar-work-line.spec.ts",
+        "**/sidebar-work-line.spec.ts", "**/consumption-tree.spec.ts",
         // The folder's drag and drop (TOPIC-FOLDER-02, 02b): WKWebView reads a drop with no `dropEffect` as refused.
         "**/sidebar-project-folder.spec.ts",
       ],
