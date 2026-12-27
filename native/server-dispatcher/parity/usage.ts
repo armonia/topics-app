@@ -50,7 +50,8 @@ const SCENARIOS: Scenario[] = [
     { script: usage([reading(100), reading(400), reading(400), reading(700)]) }),
   s("live turn: start, a tool, end", [card("c1", { agentTokens: 10, agentMs: 500 })], [{ op: "startLive", id: "c1", session: A, model: PRICED }, { op: "endLive", id: "c1" }, { op: "endLive", id: "c1" }],
     { script: { ...usage([reading(100), reading(300)]), activity: { [A]: { name: "Bash", input: { command: "  bun   test\n" }, since: 5 } } } }),
-  ...[["Edit", { file_path: "/a/b.ts" }], ["Grep", { pattern: "x".repeat(300) }], ["Task", { prompt: "do" }], ["mcp", { other: "v" }], ["mcp", "plain"], ["mcp", { n: 1 }], ["", { command: "x" }]].map(([name, input], i) =>
+  ...[["Edit", { file_path: "/a/b.ts" }], ["Grep", { pattern: "x".repeat(300) }], ["Task", { prompt: "do" }], ["mcp", { other: "v" }], ["mcp", "plain"], ["mcp", { n: 1 }], ["", { command: "x" }],
+    ["Bash", { command: `cat <<E\n  ${"y".repeat(1_900)}\nE\n` }], ["Bash", { command: "z".repeat(3_000) }], ["mcp", { command: "ls\nls" }], ["Bash", { command: "  ", description: "d" }]].map(([name, input], i) =>
     s(`live tool ${i}`, [card("c1")], [{ op: "startLive", id: "c1", session: A }], { script: { activity: { [A]: { name, input, since: 1 } } } })),
   s("triage until the agent marks the card", [card("c1"), card("c2")], [{ op: "startLive", id: "c1", session: A }, { op: "startLive", id: "c2", session: B }],
     { script: { frames: { c1: [frame(0), frame(0), frame(1)] } } }),

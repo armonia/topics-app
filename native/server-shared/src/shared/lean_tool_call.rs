@@ -4,6 +4,7 @@
 use std::borrow::Cow;
 
 use serde_json::{json, Map, Value};
+use topics_server_core::command_preview::COMMAND_PREVIEW_CHARS;
 use topics_server_core::js;
 
 use crate::shared::views_util::{get, truthy, utf16_head, utf16_len};
@@ -163,20 +164,20 @@ fn entries(v: &Value) -> Vec<(String, &Value)> {
     }
 }
 
-/// Every long string cut to its head; `removed` counts the characters cut.
-fn preview_long_strings(value: &Value, depth: usize, removed: &mut usize) -> Value {
+/// Every string longer than `max` cut to its head; `removed` counts the characters cut.
+fn preview_long_strings(value: &Value, depth: usize, max: usize, removed: &mut usize) -> Value {
     match value {
         Value::String(s) => {
             let len = utf16_len(s);
-            if len <= WIRE_STRING_PREVIEW_CHARS {
+            if len <= max {
                 return value.clone();
             }
-            *removed += len - WIRE_STRING_PREVIEW_CHARS;
-            utf16_head(s, WIRE_STRING_PREVIEW_CHARS).into()
+            *removed += len - max;
+            utf16_head(s, max).into()
         }
-        Value::Array(items) if depth < PREVIEW_MAX_DEPTH => items.iter().map(|v| preview_long_strings(v, depth + 1, removed)).collect(),
+        Value::Array(items) if depth < PREVIEW_MAX_DEPTH => items.iter().map(|v| preview_long_strings(v, depth + 1, max, removed)).collect(),
         Value::Object(map) if depth < PREVIEW_MAX_DEPTH => {
-            Value::Object(map.iter().map(|(k, v)| (k.clone(), preview_long_strings(v, depth + 1, removed))).collect())
+            Value::Object(map.iter().map(|(k, v)| (k.clone(), preview_long_strings(v, depth + 1, max, removed))).collect())
         }
         _ => value.clone(),
     }
@@ -206,7 +207,8 @@ fn without_moved_mark(tc: Cow<'_, Value>) -> Cow<'_, Value> {
 pub fn strip_detail_text(tc: &Value) -> Cow<'_, Value> {
     let Some(det) = get(tc, "detail").filter(|d| is_object(d)) else { return without_moved_mark(Cow::Borrowed(tc)) };
     let moved = get(tc, "movedOutput").and_then(|m| get(m, "detail")).filter(|m| truthy(Some(m)));
-    let plan = get(det, "type").and_then(Value::as_str) == Some("plan");
+    let kind = get(det, "type").and_then(Value::as_str);
+    let (plan, shell) = (kind == Some("plan"), kind == Some("shell"));
     let mut bytes = 0.0_f64;
     let mut new_det = Map::new();
     let answers = holds_session_answer(tc);
@@ -233,7 +235,9 @@ pub fn strip_detail_text(tc: &Value) -> Cow<'_, Value> {
             continue;
         }
         let mut removed = 0;
-        let previewed = preview_long_strings(v, 0, &mut removed);
+        // The closed row reads the command of a shell into words: it alone keeps more of its head.
+        let max = if shell && k == "command" { COMMAND_PREVIEW_CHARS } else { WIRE_STRING_PREVIEW_CHARS };
+        let previewed = preview_long_strings(v, 0, max, &mut removed);
         bytes += removed as f64;
         new_det.insert(k, previewed);
     }
@@ -250,7 +254,7 @@ pub fn strip_detail_text(tc: &Value) -> Cow<'_, Value> {
 pub fn strip_args_text(tc: &Value) -> Cow<'_, Value> {
     let (Some(map), Some(args)) = (tc.as_object(), get(tc, "args")) else { return Cow::Borrowed(tc) };
     let mut removed = 0;
-    let previewed = preview_long_strings(args, 0, &mut removed);
+    let previewed = preview_long_strings(args, 0, WIRE_STRING_PREVIEW_CHARS, &mut removed);
     if removed == 0 {
         return Cow::Borrowed(tc);
     }

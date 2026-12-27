@@ -263,6 +263,8 @@ describe("text helpers", () => {
 describe("lean tool calls", () => {
   const LONG = "x".repeat(600);
   const EMOJI = "a" + "😀".repeat(400);
+  /** Past the threshold of a shell command alone, and across it on half a pair. */
+  const COMMANDS = ["c".repeat(2_048), "c".repeat(3_000), "a" + "😀".repeat(1_100)];
   const value = (depth: number): unknown =>
     depth > 7 ? LONG : pick<() => unknown>([
       () => "out", () => "", () => LONG, () => EMOJI, () => "y".repeat(512), () => 3.5, () => null, () => true,
@@ -270,7 +272,7 @@ describe("lean tool calls", () => {
     ])();
   const detailOf = () => pick<() => unknown>([
     () => undefined, () => null, () => "text", () => ["out", LONG],
-    () => ({ type: pick(["shell", "plan", "unknown", "read", 3]), ...maybe({ command: value(0), description: "kept", output: pick(["out", "", LONG]), content: pick(["out", ""]), result: "out", text: pick(["out", LONG]), raw: { result: "out", deep: { x: "out" } } }) }),
+    () => ({ type: pick(["shell", "plan", "unknown", "read", 3]), ...maybe({ command: pick([value(0), ...COMMANDS]), description: "kept", output: pick(["out", "", LONG]), content: pick(["out", ""]), result: "out", text: pick(["out", LONG]), raw: { result: "out", deep: { x: "out" } } }) }),
   ])();
   const callOf = () => ({
     id: pick(["a", "b", "c", 1]),

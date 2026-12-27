@@ -3,13 +3,14 @@
 //! decided by `liveWorkRows`, behind the port.
 
 use serde_json::{json, Map, Value};
+use topics_server_core::command_preview::command_preview;
 
 use crate::command_routing::{js_trim, utf16_head};
 use crate::ports::{truthy, LiveWorkHost};
 
-/// A tool as one line: `Bash: npm test`.
+/// A tool as `Bash: npm test`: a command keeps its lines, the client reads them.
 fn tool_line(host: &impl LiveWorkHost, name: &str, input: &Value) -> String {
-    let what = host.summarize_tool_input(name, input);
+    let what = command_preview(input).unwrap_or_else(|| host.summarize_tool_input(name, input));
     if what.is_empty() { name.to_string() } else { format!("{name}: {what}") }
 }
 
@@ -30,7 +31,9 @@ fn last_activity(host: &impl LiveWorkHost, session_key: Option<&str>) -> String 
         let messages = host.lean_messages(key).ok()?;
         let mut last = messages.into_iter().rev().find(|m| m["role"] == "assistant")?;
         host.hydrate_message(&mut last).ok()?;
-        let call = last["toolCalls"].as_array().and_then(|calls| calls.last()).filter(|c| truthy(c));
+        // A row still being written has its calls in the blocks alone.
+        let in_blocks = || last["blocks"].as_array()?.iter().rfind(|b| b["kind"] == "tool")?.get("toolCall");
+        let call = last["toolCalls"].as_array().and_then(|calls| calls.last()).or_else(in_blocks).filter(|c| truthy(c));
         let line = |c: &Value| tool_line(host, c["name"].as_str().unwrap_or_default(), &c["args"]);
         if let Some(call) = call {
             if truthy(&last["partial"]) || js_trim(last["content"].as_str()?).is_empty() {

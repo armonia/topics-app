@@ -7,6 +7,7 @@
 
 mod bun;
 mod caller;
+pub mod command_preview;
 mod db;
 pub mod dirs;
 mod events;

@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use indexmap::IndexMap;
 use serde_json::{json, Value};
+use topics_server_core::command_preview::command_preview;
 
 use crate::api::Task;
 use crate::core::parse_iso;
@@ -266,7 +267,9 @@ impl Engine {
     fn live_tool(self: &Rc<Self>, session_key: &str) -> Value {
         let Some(activity) = self.ports.session_activity(session_key) else { return Value::Null };
         let Some(name) = text(&activity, "name") else { return Value::Null };
-        let input = support::summarize_tool_input(name, activity.get("input").unwrap_or(&Value::Null));
+        let given = activity.get("input").unwrap_or(&Value::Null);
+        // A command goes with its lines: the card reads it into words.
+        let input = command_preview(given).or_else(|| support::summarize_tool_input(name, given));
         json!({ "name": name, "input": input, "since": activity.get("since") })
     }
 

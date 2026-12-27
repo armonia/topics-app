@@ -475,7 +475,7 @@ describe("live work", () => {
   const long = `first\n  ${"y".repeat(250)}  \n\n`;
   const rows = [{ kind: "agent", id: "a", state: "working" }, { kind: "command", id: "c" }, { kind: "agent", id: "b", state: "ended" }, { kind: "agent", id: "gone", state: "working" }, { kind: "agent", id: "d", state: "working" }];
   const base: Json = {
-    cliChildren: [{ id: "c1", name: "n", tool: { name: "Bash", input: { command: "ls" } } }, { id: "c2", tool: null }],
+    cliChildren: [{ id: "c1", name: "n", tool: { name: "Bash", input: { command: `cd /w\n${"z".repeat(3_000)}` } } }, { id: "c2", tool: null }, { id: "c3", tool: { name: "Read", input: { file_path: "/a" } } }],
     running: [{ id: "a", name: "A", createdAt: "t", sessionKey: "s-a", runtime: "topics", parentSessionKey: "k" }, { id: "z", runtime: "claude-code", parentSessionKey: "k2" }, { id: "n", runtime: "topics", sessionKey: null, parentSessionKey: "k" }],
     ended: [{ id: "b", name: "B", createdAt: "t", runtime: "other", sessionKey: null, endedAt: "e" }, { id: "e", runtime: "topics", reportedAt: "r" }],
     commands: [{ id: "cmd" }], rows, "subagent:a": { id: "a", runtime: "topics" }, "subagent:b": { id: "b", runtime: "claude-code" }, "subagent:d": { id: "d", runtime: "topics" },
@@ -487,6 +487,8 @@ describe("live work", () => {
     { leanMessages: [{ id: "m1", role: "assistant", content: "  ", toolCalls: [{ name: "Read", args: {} }] }], summarize: "file.ts" },
     { leanMessages: [{ id: "m1", role: "assistant", content: "done", partial: true, toolCalls: [{ name: "Read" }] }], phase: "working" },
     { leanMessages: [{ id: "m1", role: "assistant", content: "", toolCalls: [] }], unreportedTurn: { at: 1 } },
+    { leanMessages: [{ id: "m1", role: "assistant", content: "so far", partial: true, toolCalls: [], blocks: [{ kind: "tool", toolCall: { name: "Read" } }, { kind: "tool", toolCall: { name: "Bash", args: { command: "ls\nls" } } }, { kind: "text", text: "t" }] }] },
+    { leanMessages: [{ id: "m1", role: "assistant", content: "so far", partial: true, blocks: [{ kind: "text", text: "t" }] }] },
     { leanMessages: { __throw: "db" } }, { leanMessages: [] }, { leanMessages: [{ id: "m1", role: "assistant", content: "x" }], hydrate: { __throw: "bad" } },
   ];
   test("the strip and the children of every chat", async () => {
