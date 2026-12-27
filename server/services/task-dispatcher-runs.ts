@@ -30,6 +30,7 @@ export function createRunTracking(ctx: DispatcherCtx) {
       return ctx.overflow.seatForCard(task, settings, skip);
     },
     machineFitsElsewhere: (task, skip) => ctx.overflow.machineFitsElsewhere(task, skip),
+    pictureMachineExists: (task, skip) => ctx.overflow.pictureMachineExists(task, skip),
     recordDelegatedPhase: deps.recordDelegatedPhase,
     languageOf: (...args) => ctx.kickoff.langFor(...args),
     deliveryLanded: deps.deliveryLanded,

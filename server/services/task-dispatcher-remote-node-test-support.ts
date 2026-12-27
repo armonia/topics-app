@@ -80,6 +80,8 @@ export function report(over: Partial<NodeRunReport> = {}): NodeRunReport {
 export interface NodeFakeOptions {
   /** `false` = never paired: neither address nor token. */
   paired?: boolean;
+  /** The node's address; `claude-cloud://` makes it the cloud. */
+  baseUrl?: string;
   createRun?: () => Promise<{ runId: string }>;
   readRun?: (runId: string) => Promise<NodeRunReport>;
   cancelRun?: (runId: string) => Promise<void>;
@@ -140,7 +142,7 @@ export function nodeFake(o: NodeFakeOptions = {}) {
       calls.push(`cancel:${runId}`);
       if (o.cancelRun) await o.cancelRun(runId);
     },
-    baseUrlOf: () => (o.paired === false ? null : BASE_URL),
+    baseUrlOf: () => (o.paired === false ? null : o.baseUrl ?? BASE_URL),
     tokenOf: () => (o.paired === false ? null : TOKEN),
     delegatedTokenOf: () => (o.paired === false ? null : "tok-confined"),
     nameOf: () => "Portatile",
