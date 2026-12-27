@@ -35,10 +35,10 @@ afterEach(() => {
 async function boot(relayUrl: string | null) {
   if (relayUrl) process.env.TOPICS_RELAY_URL = relayUrl;
   else delete process.env.TOPICS_RELAY_URL;
-  const licence = { accessoRemoto: true };
+  const license = { accessoRemoto: true };
   const ctx = { STATE_DIR: stateDir } as { STATE_DIR: string; relayConfig?: () => unknown };
-  await bootRelay({ ctx, licenzaSvc: { stato: () => licence }, portaTunnel: null, useTls: false } as never);
-  return { ctx, licence };
+  await bootRelay({ ctx, licenzaSvc: { stato: () => license }, portaTunnel: null, useTls: false } as never);
+  return { ctx, license };
 }
 
 test("a relay with its identity: the link is the installation's door", async () => {
@@ -64,8 +64,8 @@ test("no relay: no link", async () => {
 });
 
 test("the licence for the relay ends while the server is up: the link goes with it", async () => {
-  const { licence } = await boot(RELAY);
+  const { license } = await boot(RELAY);
   expect(personOnlyBody("this").link).toBeDefined();
-  licence.accessoRemoto = false;
+  license.accessoRemoto = false;
   expect(personOnlyBody("this")).not.toHaveProperty("link");
 });
