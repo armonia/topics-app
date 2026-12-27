@@ -71,6 +71,16 @@ fn not_wired(what: &str) {
     eprintln!("[landing] not wired: {what}");
 }
 
+/// The card a write of the landing takes to `done` or off the board. A card under an
+/// archived one has an evidence folder of its own: the next round starts from that.
+fn closes(change: &BoardWrite<'_>) -> Option<String> {
+    match change {
+        BoardWrite::Card { id, set, .. } if set.iter().any(|(column, value)| *column == "status" && *value == "done") => Some(id.to_string()),
+        BoardWrite::ArchiveSubtree { id, .. } => Some(id.to_string()),
+        _ => None,
+    }
+}
+
 impl Cards {
     /// The SQL of `services/tasks/{land,delivery,shared-delivery-claims}.ts`.
     fn statement(&self, change: &BoardWrite<'_>) -> Statement {
@@ -134,7 +144,8 @@ impl Cards {
 impl TaskBoard for Cards {
     fn write(&self, changes: &[BoardWrite<'_>]) -> Result<Vec<usize>, String> {
         let statements: Vec<Statement> = changes.iter().map(|c| self.statement(c)).collect();
-        on_board(self.0.clone(), move |svc| {
+        let closed: Vec<String> = changes.iter().filter_map(closes).collect();
+        let done = on_board(self.0.clone(), move |svc| {
             svc.db.execute_batch("SAVEPOINT landing_write")?;
             let done: Result<Vec<usize>, _> = statements
                 .into_iter()
@@ -151,7 +162,11 @@ impl TaskBoard for Cards {
             }
             svc.db.execute_batch("RELEASE landing_write")?;
             Ok(done?)
-        })
+        })?;
+        for card in closed {
+            crate::wire::worktrees::card_closed(&self.0.app, &card);
+        }
+        Ok(done)
     }
     /// Read on the writer: the caller holds a reader already.
     fn card(&self, id: &str) -> Option<Value> {

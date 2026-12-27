@@ -47,8 +47,13 @@ pub fn arm(app: &Arc<App>, quiet: bool, dir: &Path) {
         Err(error) => eprintln!("[worktree-gc] a cleanup timer could not start: {error}"),
     };
     if let Some(runner) = app.services.find::<GcRunner>() {
+        let closer = app.services.find::<wt::CardCloser>();
         every(first(GC_BOOT_DELAY), GC_INTERVAL, Box::new(move || {
             runner.run_worktree_gc();
+            // The evidence of cards that closed while the server was down.
+            if let Some(closer) = &closer {
+                closer.close_leftovers();
+            }
         }));
     }
     let neighbours = Neighbours::new(app);
