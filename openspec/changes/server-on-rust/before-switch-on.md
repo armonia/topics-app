@@ -13,9 +13,13 @@ Riletto il 27/12 sull'albero che unisce tutti i rami: qui c'è solo ciò che nes
    su Linux e i due contratti: finché manca una release con chiave nuova resta in attesa, e il registro
    dice quale job manca. Il rilascio verso la cartella di produzione delle impostazioni
    (`releaseToProduction`, senza release mode) in Rust è solo una riga di log.
-2. **Prova visiva sul ramo consegnato da un nodo** (D20): nessuna anteprima di un ramo senza
-   worktree qui. La consegna passa e la card dice che la prova manca
-   (`wire/dispatcher/remote/delivery.rs`).
+2. **Nessuna foto e nessuna prova visiva, per nessuna card** (D20), non solo per i rami dei nodi: il
+   server Rust non ha il motore che scatta. `wire/review.rs` rifiuta ogni scatto (`CAPTURE`, sia per le
+   anteprime sia per la prova), quindi a server Rust acceso una card che tocca un `.tsx` va in review senza
+   immagini, e anche le anteprime delle chat. Per i nodi manca in più la cartella prestata al ramo
+   (`node-delivery-proof.ts`; `wire/dispatcher/remote/delivery.rs` scrive sulla card che la prova manca).
+   Da portare: lo scatto (col Chromium di `server-browser`) sulle due porte, poi il prestito. Più di due
+   ore: non fatto il 27/12.
 3. **macOS e Windows** sul codice unito. CI di `7204e9c608` (27/12): Ubuntu (build e test) e i
    due contratti verdi. Su Mac Intel e Windows nessun giro di test è arrivato in fondo, perché ogni
    push su `topics/rust-port` annulla la CI in corso: le cause dei rossi noti (7 su Windows, i lenti
