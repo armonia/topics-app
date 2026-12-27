@@ -59,7 +59,7 @@ const SHORT_ROUNDS: FakeRound[] = [
   { text: "SHORT-ANSWER done.", holdMs: 2_500 },
 ];
 
-interface Painted { t: number; top: number; height: number; view: number; prompt: number | null; live: number | null; anchor: number | null }
+interface Painted { t: number; top: number; height: number; view: number; prompt: number | null; live: number | null; foot: number; anchor: number | null }
 
 /** Records every painted frame until `stop` is set; the read runs in a task queued from the frame, after its paint. */
 async function startPainted(page: Page, anchor?: "middle"): Promise<void> {
@@ -83,6 +83,7 @@ async function startPainted(page: Page, anchor?: "middle"): Promise<void> {
         top: el.scrollTop, height: el.scrollHeight, view: el.clientHeight,
         prompt: topOf(prompts[prompts.length - 1]),
         live: topOf(el.querySelector('[data-testid="message-meta-row"][data-live="true"]')),
+        foot: (el.querySelector('[data-testid="virtuoso-item-list"]')?.nextElementSibling?.lastElementChild as HTMLElement | null)?.offsetHeight ?? 0,
         anchor: row?.isConnected ? topOf(row) : null,
       });
       if (!w.__stop) requestAnimationFrame(() => channel.port2.postMessage(0));
@@ -160,11 +161,14 @@ test.describe("the transcript holds still while commands run", () => {
       const prompt = backwards(frames, (f) => f.prompt, 1);
       // The status row follows the output that pushes it, and output can be painted one frame before the pin:
       // a whole pixel of rounding, or one new row (22 px) for one frame. A command that closes moved it by 100-240 px.
-      const live = backwards(frames, (f) => f.live, -1, 24);
+      // Read from the list's foot, the room under the composer and under a notice standing on it: on a phone a notice
+      // comes up during the first command and the chat makes 69 px of room for it, once, on main too. The row does not move.
+      const live = backwards(frames, (f) => (f.live === null ? null : f.live + f.foot), -1, 24);
       const gap = Math.max(...frames.map((f) => f.height - f.top - f.view));
       const report = `STEADY ${info.project.name} ${size.name}: ${frames.length} frames, scroll back ${scroll.length} (${sum(scroll)} px), transcript down ${prompt.length} (${sum(prompt)} px), live row up ${live.length} (${sum(live)} px), furthest from the bottom ${gap.toFixed(1)} px`;
       console.log(report, JSON.stringify(scroll.slice(0, 12)));
       expect(frames.length, report).toBeGreaterThan(300);
+      expect(Math.min(...frames.map((f) => f.foot)), "the list has its foot").toBeGreaterThan(0);
       expect(scroll, report).toEqual([]);
       expect(prompt, report).toEqual([]);
       expect(live, report).toEqual([]);
