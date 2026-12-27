@@ -2,7 +2,10 @@
  * @covers SHARD-01
  */
 import { describe, test, expect } from "bun:test";
-import { planShards, restrictToOnly, shardFileBody } from "./e2e-plan-shards";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "fs";
+import { tmpdir } from "os";
+import { join, resolve } from "path";
+import { listSpecFiles, planShards, restrictToOnly, shardFileBody, specFilesFromList } from "./e2e-plan-shards";
 
 /**
  * Il pacchettamento degli shard per DURATA.
@@ -114,5 +117,33 @@ describe("reduced plan (--only)", () => {
     const buckets = planShards(["a.spec.ts", "b.spec.ts"], {}, 5);
     expect(buckets.filter((b) => b.files.length === 0)).toHaveLength(3);
     expect(buckets.flatMap((b) => b.files).sort()).toEqual(["a.spec.ts", "b.spec.ts"]);
+  });
+});
+
+describe("which files the plan lists", () => {
+  test("a test declared in a helper is planned under the spec that imports it", () => {
+    // A real `playwright test --list` on a throwaway project: what matters is which `file`
+    // Playwright reports, and a hand-written JSON would only repeat our own assumption.
+    const root = mkdtempSync(join(realpathSync(tmpdir()), "e2e-plan-"));
+    try {
+      symlinkSync(resolve(import.meta.dir, "..", "node_modules"), join(root, "node_modules"));
+      mkdirSync(join(root, "tests/e2e/helpers"), { recursive: true });
+      writeFileSync(join(root, "playwright.config.ts"), 'export default { testDir: "./tests/e2e" };\n');
+      writeFileSync(
+        join(root, "tests/e2e/helpers/declare.ts"),
+        'import { test } from "@playwright/test";\nexport const declare = () => test("from a helper", () => {});\n',
+      );
+      writeFileSync(join(root, "tests/e2e/a.spec.ts"), 'import { declare } from "./helpers/declare";\ndeclare();\n');
+
+      expect(listSpecFiles(root)).toEqual(["a.spec.ts"]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+
+  test("a listed file that is not a spec stops the plan instead of never running", () => {
+    const report = { suites: [{ file: "helpers/x.ts", specs: [{}] }] };
+    expect(() => specFilesFromList(report)).toThrow("helpers/x.ts");
   });
 });
