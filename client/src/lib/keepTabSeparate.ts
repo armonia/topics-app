@@ -13,8 +13,8 @@ export const REBUILD_PANE_EVENT = 'browser:rebuild-pane';
  *
  * @knipignore called by the tab's menu, which the tab-address work draws
  */
-export async function keepTabSeparate(contextId: string): Promise<boolean> {
-  const moved = await tauriInvoke<boolean>('browser_keep_separate', { id: contextId }).catch(() => false);
+export async function keepTabSeparate(contextId: string, invoke: typeof tauriInvoke = tauriInvoke): Promise<boolean> {
+  const moved = await invoke<boolean>('browser_keep_separate', { id: contextId }).catch(() => false);
   if (moved) window.dispatchEvent(new CustomEvent(REBUILD_PANE_EVENT, { detail: { contextId } }));
   return moved;
 }
