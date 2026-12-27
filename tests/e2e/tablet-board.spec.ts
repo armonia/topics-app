@@ -15,7 +15,8 @@ const UPRIGHT = { width: 834, height: 1194 };
 
 async function openBoard(page: Page) {
   await goToApp(page);
-  await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "board" } })));
+  // The door a person uses: an event sent before the app listens is lost, and on WebKit that was one start in two.
+  await page.getByTestId("sidebar-board-generale").click();
   const toolbar = page.getByTestId("board-toolbar");
   await expect(toolbar).toBeVisible({ timeout: 15_000 });
   await expect.poll(() => toolbar.evaluate((el) => el.scrollWidth - el.clientWidth), { message: "the toolbar is wider than the board" }).toBeGreaterThan(40);
