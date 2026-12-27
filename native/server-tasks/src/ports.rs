@@ -235,7 +235,7 @@ pub trait CardPorts: Clock {
     /// The holder calls `CardOutcomeWake::resume(session_key)` when the project resumes.
     fn hold_until_resumed(&self, project_id: &str, session_key: &str);
     /// `POST /api/chat`: the status answered, `None` when the call failed.
-    fn post_chat(&self, body: serde_json::Value) -> Option<u16>;
+    fn post_chat(&self, body: serde_json::Value, sender: serde_json::Value) -> Option<u16>;
     /// `owner/name` of the repository at `cwd`.
     fn github_repo(&self, cwd: &str) -> Result<String, String>;
     fn run_command(&self, argv: &[String], cwd: &str) -> crate::side::cards::pull_request::Ran;
