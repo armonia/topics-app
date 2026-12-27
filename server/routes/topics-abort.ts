@@ -5,7 +5,7 @@ import { type ChatGoalLoop } from "../services/goal-continuation";
 import { turnEnded } from "../attention/store";
 import { topicSubject } from "../../shared/attention";
 import { logMachineStop, logStopPressed } from "../db/activity-log";
-import { isInternalRequest, isMachineStop, machineStopToolError, stopCauseOf, stopReachesSubagents } from "../lib/abort-cause";
+import { isInternalRequest, isMachineStop, machineStopToolError, stopCauseOf, stopReachesSubagents, TURN_ABORTED_ASK_REASON } from "../lib/abort-cause";
 import { leaveMachineStopNotice } from "../lib/machine-stop-notice";
 import { isEligibleGlobalOrchestratorSession, isGlobalOrchestratorSession } from "../services/global-orchestrator-session";
 import { shouldHonorClearMessages } from "../../shared/clear-messages-policy";
@@ -183,7 +183,7 @@ export function createChatAbortRoutes(
       // If a `mcp__topics__ask_user_question` bridge handler is blocked waiting
       // for this session's human answer, unblock it with an error so the CLI
       // turn tears down now instead of hanging on the 10-min ask timeout.
-      releaseHumanHold(sessionKey, "turn aborted");
+      releaseHumanHold(sessionKey, TURN_ABORTED_ASK_REASON);
 
       // Fermare un turno PRIMA che il modello dica qualcosa lasciava in chat il
       // segnaposto creato all'inizio dello stream, finalizzato vuoto: una bolla

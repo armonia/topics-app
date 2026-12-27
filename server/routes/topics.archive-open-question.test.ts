@@ -258,6 +258,20 @@ describe("archiving a chat whose native turn waits on a question", () => {
 });
 
 describe("the server-side wait of a native turn's question", () => {
+  test("a cancel that outruns the stop is held until the stop arrives", async () => {
+    const stop = new AbortController();
+    const fetchImpl = (async () =>
+      new Response(JSON.stringify({ cancelled: true, reason: "ask_user_question: turn aborted" }), { headers: { "content-type": "application/json" } })) as unknown as typeof fetch;
+    const args = { baseUrl: "http://topics.test", sessionKey: "topic:racing", topicsHome: process.env.TOPICS_HOME!, turnSignal: stop.signal };
+    let settled = false;
+    const call = callAskUserQuestion(args, ASK.input, fetchImpl).finally(() => { settled = true; });
+    call.catch(() => {});
+    await new Promise((r) => setTimeout(r, 100));
+    expect(settled).toBe(false);
+    stop.abort();
+    await expect(call).rejects.toThrow("turn aborted");
+  });
+
   test("asks no further leg once the turn that asked has hung up", async () => {
     const stop = new AbortController();
     let legs = 0;
