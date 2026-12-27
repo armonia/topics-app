@@ -22,6 +22,8 @@ use topics_server_tasks::api::CreateTaskInput;
 use topics_server_tasks::TaskService;
 
 use crate::wire::chat_around::person::Person;
+use topics_server_shared::server::person_signature::PERSON_SIGNATURE_HEADER;
+use topics_server_system_around::security::passkey::PASSKEY_HEADER;
 use crate::App;
 
 const NO_PROCESSES: &str = "not wired: server-fleet::Commands";
@@ -330,8 +332,19 @@ impl ports::ScheduleRouteHost for RouteHost {
     /// `X-Topics-Action-Origin: interface` without an agent credential passes.
     fn verified_person(&self) -> bool {
         *self.verdict.get_or_init(|| {
-            self.app.upgrade().is_some_and(|app| Person::new(&app, &app.ctx).verified(&self.method, &self.target, &self.headers, &self.body))
+            self.app.upgrade().is_some_and(|app| Person::new(&app, &app.ctx).for_own_setting(&self.method, &self.target, &self.headers, &self.body))
         })
+    }
+    fn needs_key(&self) -> bool {
+        // Only a registered key can answer the refusal.
+        self.app.upgrade().is_some_and(|app| {
+            let person = Person::new(&app, &app.ctx);
+            person.by_interface(&self.headers) && tokio::task::block_in_place(|| person.keys().read()).is_some()
+        })
+    }
+    fn carries_signature(&self) -> bool {
+        let named = |name: &str| self.headers.get(name).and_then(|v| v.to_str().ok()).is_some_and(|v| !v.trim().is_empty());
+        named(PERSON_SIGNATURE_HEADER) || named(PASSKEY_HEADER)
     }
     fn author(&self) -> Option<String> {
         self.app.upgrade().map(|app| crate::wire::tasks_api::request_author(&app, &self.headers))

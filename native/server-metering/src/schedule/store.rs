@@ -63,6 +63,7 @@ row!(RunRow {
     exit_code: Option<i64>,
     stdout_tail: Option<String>,
     stderr_tail: Option<String>,
+    action_json: Option<String>,
 });
 
 /// A job with its JSON read.

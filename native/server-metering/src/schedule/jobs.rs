@@ -409,6 +409,17 @@ impl JobsService {
         Ok(view)
     }
 
+    /// A job asked on by somebody who is not the person waits for them, and
+    /// they are told (R26).
+    pub fn wait_for_owner(&self, db: &Connection, id: &str) -> Outcome<Value> {
+        let row = live(db, id)?;
+        if row.awaiting_owner == 0 {
+            store::run(db, "UPDATE scheduled_jobs SET awaiting_owner = 1 WHERE id = ?", [id])?;
+            self.hooks.paused_by_agent(id, &row.name);
+        }
+        Ok(self.view_of(db, id)?)
+    }
+
     /// Never turns a recurring job into a one-time one, nor changes the kind of its action.
     pub fn update(&self, db: &Connection, id: &str, input: &Map<String, Value>) -> Outcome<Value> {
         let row = live(db, id)?;
