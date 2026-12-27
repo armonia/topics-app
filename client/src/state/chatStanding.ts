@@ -19,12 +19,13 @@ const SETTLES: ReadonlySet<CloseWaitKind> = new Set(['pr', 'card', 'time', 'mail
  * `null`: no verdict (a chat the board closes), or a turn open, which has its own line.
  */
 export function standingOf(state: CloseState | null | undefined, turnOpen: boolean, busy = false): Standing | null {
-  if (!state || turnOpen) return null;
-  const yours = state.phase === 'waiting' ? state.waits.filter((w) => YOURS.has(w.kind)) : [];
+  if (!state) return null;
+  // What only the person can end is said first, whoever else is at work.
+  const yours = state.waits.filter((w) => YOURS.has(w.kind));
   if (yours.length) return { kind: 'needsYou', waits: yours };
+  if (turnOpen) return null;
   const settling = state.waits.filter((w) => SETTLES.has(w.kind));
-  if (busy) return { kind: 'onItsOwn', waits: settling };
-  if (state.phase === 'working') return { kind: 'onItsOwn', waits: [] };
+  if (busy || state.phase === 'working') return { kind: 'onItsOwn', waits: settling };
   if (state.phase === 'closable') return { kind: 'finished', waits: [] };
   if (state.phase === 'undeclared') return { kind: 'undeclared', waits: [] };
   // An open goal, a turn cut short, words nobody can check: nothing will wake this chat.

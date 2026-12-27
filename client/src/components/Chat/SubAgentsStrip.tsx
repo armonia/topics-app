@@ -165,7 +165,9 @@ function withEnded(rows: readonly LiveWorkRow[], gone: LiveCommandRow): readonly
   return at < 0 ? [...rows, gone] : [...rows.slice(0, at), gone, ...rows.slice(at)];
 }
 
-export const SubAgentsStrip = memo(function SubAgentsStrip({ topicId, sessionKey }: { topicId: string; sessionKey?: string }) {
+export const SubAgentsStrip = memo(function SubAgentsStrip({ topicId, sessionKey, max = Infinity }: { topicId: string; sessionKey?: string; /** The most rows shown before «n more». */ max?: number }) {
+  const tr = useT();
+  const [all, setAll] = useState(false);
   const dismissed = useDismissedSubAgents();
   // An ended child whose result card is already in the chat is told there, once, with how it really ended.
   const told = useSubagentResultIds(sessionKey);
@@ -176,6 +178,8 @@ export const SubAgentsStrip = memo(function SubAgentsStrip({ topicId, sessionKey
   const ended = !!open && !live.some((r) => r.id === open.id);
   const rows = open && ended ? withEnded(live, open) : live;
   if (rows.length === 0) return null;
+  // One row over the limit is shown: «one more» would take its place.
+  const shown = all || rows.length <= max + 1 ? rows : rows.slice(0, max);
 
   const toggle = (row: LiveCommandRow, anchor: HTMLElement) => {
     const wasOpen = open?.id === row.id;
@@ -187,8 +191,8 @@ export const SubAgentsStrip = memo(function SubAgentsStrip({ topicId, sessionKey
 
   return (
     <div data-testid="subagents-strip" className={`${CHAT_STRIP_NEUTRAL} overflow-hidden`}>
-      {rows.map((row) => (row.kind === 'agent'
-        ? <SubAgentRow key={row.id} row={row} />
+      {shown.map((row) => (row.kind === 'agent'
+        ? <SubAgentRow key={row.id} row={row} stacked />
         : (
           <CommandRow
             key={row.id}
@@ -199,6 +203,11 @@ export const SubAgentsStrip = memo(function SubAgentsStrip({ topicId, sessionKey
             onStop={() => { if (open?.id === row.id) setOpen(null); }}
           />
         )))}
+      {shown.length < rows.length && (
+        <button type="button" data-testid="subagents-more" onClick={() => setAll(true)} className="w-full py-1 pl-7.5 pr-2.5 text-left text-mini text-app-text-secondary hover:text-app-text coarse:min-h-11">
+          {tr('chat.work.moreAgents', { n: String(rows.length - shown.length) })}
+        </button>
+      )}
     </div>
   );
 });

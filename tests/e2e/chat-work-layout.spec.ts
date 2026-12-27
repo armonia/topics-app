@@ -33,11 +33,16 @@ test.beforeAll(async ({ request }) => {
   }
   await request.put(`/api/topics/${topicId}/goal`, { data: { content: "Schede prodotto veloci e leggibili sul telefono" } });
   const goal = (await (await request.get(`/api/topics/${topicId}/goal`)).json()) as { goal: { id: string } };
-  const step = (content: string, status: string) => ({ content, status });
-  await request.put(`/api/goals/${goal.goal.id}/steps`, { data: { steps: [
-    step("Misura delle dodici schede", "completed"), step("Foto leggere", "completed"), step("Prove sul telefono", "in_progress"),
-    step("Modulo d'ordine", "pending"), step("Testi in inglese", "pending"), step("Link per la prova di domani", "pending"), step("Pulizia", "pending"),
-  ] } });
+  // The shape of a plan at work: forty-one steps of a sentence each, eleven done, one in progress.
+  const step = (_: unknown, i: number) => ({
+    content: `${i + 1}. Scheda ${i + 1}: rifare le foto leggere, controllare prezzi e taglie, rileggere il testo in inglese e provarla sul telefono prima di mandare il link`,
+    status: i < 11 ? "completed" : i === 11 ? "in_progress" : "pending",
+  });
+  for (const question of ["Il listino nuovo si chiama «Listino 2027» o «Prezzi di gennaio»?", "La foto grande resta anche sulle schede senza sconto?"]) {
+    const asked = await request.post(`/api/sessions/${encodeURIComponent(sessionKey)}/open-questions`, { data: { class: "decision", question, options: [{ label: "La prima" }, { label: "La seconda" }] } });
+    expect(asked.ok(), await asked.text()).toBe(true);
+  }
+  await request.put(`/api/goals/${goal.goal.id}/steps`, { data: { steps: Array.from({ length: 41 }, step) } });
 });
 test.afterAll(async ({ request }) => { if (topicId) await deleteTopic(request, topicId); });
 test.beforeEach(async ({ request }) => { await resetPaneStore(request, [topicId]); });
@@ -50,7 +55,9 @@ for (const width of [1440, 390]) {
       agent("w1", "Foto leggere per le schede", "Edit: client/src/product/Photo.tsx", 74),
       agent("w2", "Pagina dei prezzi", "Bash: bun test src/pricing/Pricing.test.tsx", 38),
       agent("w3", "Prove sul telefono", "Le prime otto schede passano", 27),
-      agent("w4", "Testi delle schede in inglese", "", 12, "awaiting"),
+      agent("w4", "Testi delle schede in inglese e in tedesco, riletti da capo", "Read: client/src/product/copy.en.ts", 12),
+      agent("w5", "Modulo d'ordine", "Bash: cd client && rg -n Order src | head", 9),
+      agent("w6", "Link per la prova di domani", "", 4, "awaiting"),
     ] } }));
     await page.setViewportSize({ width, height: 860 });
     await page.goto(`/?topic=${topicId}`);
@@ -58,7 +65,9 @@ for (const width of [1440, 390]) {
     if (!(await row.isVisible().catch(() => false))) {
       await page.getByRole("treeitem", { name: new RegExp(NAME) }).first().click({ timeout: 20_000 }).catch(() => {});
     }
-    await expect(row.getByTestId("chat-work-agents")).toContainText("4", { timeout: 20_000 });
+    await expect(row.getByTestId("chat-work-plan")).toHaveText("11 di 41", { timeout: 20_000 });
+    await expect(row.getByTestId("chat-standing")).toHaveText("Aspetta 2 tue risposte");
+    await expect(row.getByTestId("chat-work-agents")).toHaveText("6");
     const shoot = async (name: string) => {
       const dir = process.env.WORK_SHOT_DIR;
       if (dir) await page.screenshot({ path: join(dir, `${name}-${width}-${test.info().project.name}.png`) });
@@ -69,12 +78,27 @@ for (const width of [1440, 390]) {
     await shoot("chiusa");
     await row.getByTestId("chat-work-toggle").click();
     const surface = page.getByTestId(width === 1440 ? "chat-work-panel" : "chat-work-sheet");
-    await expect(surface.getByTestId("subagent-row")).toHaveCount(4);
-    await expect(surface.getByTestId("chat-work-plan")).toContainText("Prove sul telefono");
+    await expect(surface.getByTestId("subagent-row")).toHaveCount(width === 1440 ? 6 : 3);
+    // Open, the counts are in the panel: the row keeps only how the chat stands.
+    if (width === 1440) await expect(row.getByTestId("chat-work-plan")).toHaveCount(0);
+    for (const name of await surface.getByTestId("subagent-name").all()) {
+      expect(await name.evaluate((el) => el.scrollWidth <= el.clientWidth), "a name is never cut").toBe(true);
+    }
+    await expect(surface.getByTestId("chat-work-done")).toHaveText("11 fatti");
+    await expect(surface.getByTestId("chat-work-rest")).toHaveText("altri 24 passi");
     await shoot("aperta");
     const open = (await words.boundingBox())!;
     expect(open.width, "the text keeps its width").toBeCloseTo(closed.width, 0);
     expect(open.y, "and its height on the page").toBeCloseTo(closed.y, 0);
     if (width === 1440) expect(open.x + open.width, "the panel is beside the text").toBeLessThan((await surface.boundingBox())!.x);
+    const steps = surface.getByTestId("chat-work-plan").locator("p");
+    await expect(steps).toHaveCount(6);
+    await surface.getByTestId("chat-work-rest").click();
+    await expect(steps).toHaveCount(30);
+    // The panel scrolls by itself: the page and the chat stay where they are.
+    await surface.getByTestId("chat-work-rest").hover();
+    await page.mouse.wheel(0, 600);
+    await expect.poll(() => surface.locator(".work-flat").first().evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    expect((await words.boundingBox())!.y).toBeCloseTo(closed.y, 0);
   });
 }

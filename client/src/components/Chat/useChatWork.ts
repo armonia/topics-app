@@ -38,6 +38,7 @@ export function useChatWork(topic: Pick<Topic, 'id' | 'sessionKey'>, pane: RefOb
   };
   const rows = visibleRows(useLiveWork(topic.id), useDismissedSubAgents());
   const agents = rows.filter((r) => r.kind === 'agent' && r.state !== 'ended').length;
+  const atWork = rows.filter((r) => r.kind === 'agent' && r.state === 'working').length;
   const waits = useChatWaits(topic.id, topic.sessionKey);
-  return { layout, open: wide ? panel : sheet, setOpen, agents, waits };
+  return { layout, open: wide ? panel : sheet, setOpen, agents, atWork, waits };
 }

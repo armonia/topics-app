@@ -24,7 +24,8 @@ describe('how a chat stands', () => {
     expect(standingOf(state('waiting', 'question'), false, true)?.kind).toBe('needsYou');
   });
   test('an open turn speaks for itself, and a chat of the board has no verdict', () => {
-    expect(standingOf(state('waiting', 'question'), true)).toBeNull();
+    expect(standingOf(state('waiting', 'pr'), true)).toBeNull();
+    expect(standingOf(state('working', 'question', 'pr'), true)?.kind).toBe('needsYou');
     expect(standingOf(undefined, false)).toBeNull();
   });
 });
