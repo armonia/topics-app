@@ -9,45 +9,34 @@
  *
  * Only for the FIRST page. Later loads keep the page that is there on screen.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { BrowserPageWait } from './BrowserPageWait';
 import type { NativeBrowserHandle } from './browserDevTypes';
+import { firstPageNext, firstPageStart } from './firstPage';
 
 /** A page that comes sooner replaces the ground directly: a spinner on screen
  *  for a tenth of a second reads as one more flash. */
 const QUIET_MS = 300;
 
-/** The first page is here: a load was seen to end, or the page said its title. */
-export function firstPageArrived(sawLoading: boolean, loading: boolean, title: string): boolean {
-  return (sawLoading && !loading) || title !== '';
-}
-
 export function NativePageWait({ browser }: { browser: NativeBrowserHandle }) {
   const { url, loading, title, viewId } = browser;
-  const [arrived, setArrived] = useState(false);
-  const [since, setSince] = useState<number | null>(null);
+  const heard = { viewId, loading, title };
+  const [state, setState] = useState(() => firstPageStart(heard));
+  const next = firstPageNext(state, heard);
+  if (next !== state) setState(next);
+
+  if (url === '' || next.arrived) return null;
+  // Keyed by the address: a different one starts its own count.
+  return <Waiting key={url} url={url} failed={!!browser.navError} />;
+}
+
+function Waiting({ url, failed }: { url: string; failed: boolean }) {
+  const [since] = useState(() => Date.now());
   const [quiet, setQuiet] = useState(true);
-  const sawLoading = useRef(false);
-
   useEffect(() => {
-    sawLoading.current = false;
-    setArrived(false);
-  }, [viewId]);
-  useEffect(() => {
-    if (loading) sawLoading.current = true;
-    if (firstPageArrived(sawLoading.current, loading, title)) setArrived(true);
-  }, [loading, title]);
-
-  const waiting = url !== '' && !arrived;
-  useEffect(() => {
-    if (!waiting) return;
-    setSince(Date.now());
-    setQuiet(true);
     const speak = setTimeout(() => setQuiet(false), QUIET_MS);
     return () => clearTimeout(speak);
-  }, [waiting, url]);
-
-  if (!waiting) return null;
-  if (quiet || browser.navError) return <div className="absolute inset-0 bg-app-bg" data-testid="browser-native-ground" />;
+  }, []);
+  if (quiet || failed) return <div className="absolute inset-0 bg-app-bg" data-testid="browser-native-ground" />;
   return <BrowserPageWait url={url} loadingSince={since} error={null} onRetry={() => {}} />;
 }
