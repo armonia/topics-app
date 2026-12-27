@@ -41,6 +41,11 @@ pub trait Ports: Send + Sync {
     /// `commentAuthorLabel(author).label`.
     fn comment_author_label(&self, author: Option<&Value>) -> String;
     fn acceptance_bar_line(&self, bar: &Value) -> String;
+    /// The tag of each comment a delivery has to answer (`pickFeedback`), as
+    /// `(comment id, tag)` (KANBAN-FEEDBACK-TAG-01).
+    fn feedback_tags(&self, _comments: &[Value]) -> Vec<(String, String)> {
+        Vec::new()
+    }
     /// `archivedSentence(comments)`.
     fn archived_sentence(&self, comments: Option<&Value>) -> String;
     fn question_asks_human(&self, options: &[String]) -> bool;
