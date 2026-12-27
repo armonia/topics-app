@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use axum::Router;
@@ -15,6 +15,7 @@ use topics_server_core::{dirs, Ctx};
 use topics_server_relay::client::{ClientOptions, RelayClient};
 use topics_server_relay::config::{read_relay_config, read_relay_secret, Dirs};
 use topics_server_relay::service::{PhoneTool, RelayService};
+use topics_server_shared::server::person_signature::installation_invite_url;
 use topics_server_system_around::api::{allowed, LicenseRequest, LicenseService, LicenseSwitch};
 
 use crate::App;
@@ -70,8 +71,20 @@ pub fn install(app: &Arc<App>) {
     // The licence is read from its file at each question, so an instance of our own sees what another installs.
     let license = Arc::new(LicenseService::new(state, env.clone(), config.installation_id.clone()));
     let asked = license.clone();
-    app.services.put::<RelayService>(Arc::new(RelayService::new(config, move || granted(&asked))));
+    let service = Arc::new(RelayService::new(config, move || granted(&asked)));
+    *PHONE_LINK.write().unwrap_or_else(PoisonError::into_inner) = Arc::downgrade(&service);
+    app.services.put::<RelayService>(service);
     app.services.put::<Boot>(Arc::new(Boot { dirs: folders, env, license }));
+}
+
+/// Where a phone opens this installation; nothing while there is no relay.
+static PHONE_LINK: RwLock<Weak<RelayService>> = RwLock::new(Weak::new());
+
+/// `setPhoneLinkSource`: the installation's door on the relay, never the bare relay
+/// address (PERSON-SIG-12).
+pub(crate) fn phone_link() -> Option<String> {
+    let service = PHONE_LINK.read().unwrap_or_else(PoisonError::into_inner).upgrade()?;
+    installation_invite_url(service.base_url(), Some(service.relay_id()))
 }
 
 pub fn router(_app: &Arc<App>) -> Router<Ctx> {
@@ -179,5 +192,28 @@ mod tests {
         assert_eq!(tunnel_port(Some(&"0".to_owned())), None);
         assert_eq!(tunnel_port(Some(&"70000".to_owned())), None);
         assert_eq!(tunnel_port(None), None);
+    }
+
+    /// The link a refusal sends to a phone is the installation's own door, and it goes
+    /// with the licence (PERSON-SIG-12).
+    #[test]
+    fn a_refusal_links_the_installations_door_only_while_the_relay_may_be_used() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use topics_server_relay::config::RelayConfig;
+        let allowed = Arc::new(AtomicBool::new(true));
+        let config = RelayConfig { base_url: Some("https://relay.example".into()), installation_id: "private".into(), relay_id: "meeting".into() };
+        let asked = allowed.clone();
+        let service = Arc::new(RelayService::new(config, move || asked.load(Ordering::SeqCst)));
+        *PHONE_LINK.write().unwrap() = Arc::downgrade(&service);
+        let refusal = || crate::wire::chat_around::person::Person::only_body("this");
+        assert_eq!(refusal()["link"], "https://relay.example/i/meeting");
+        assert!(refusal()["error"].as_str().unwrap().contains("open https://relay.example/i/meeting and") && !refusal().to_string().contains("private"));
+        allowed.store(false, Ordering::SeqCst);
+        assert_eq!(refusal().get("link"), None);
+        allowed.store(true, Ordering::SeqCst);
+        drop(service);
+        assert_eq!(refusal().get("link"), None);
+        assert_eq!(installation_invite_url(Some("https://relay.example/"), Some("a b")).as_deref(), Some("https://relay.example/i/a%20b"));
+        assert_eq!((installation_invite_url(None, Some("a")), installation_invite_url(Some("https://relay.example"), None)), (None, None));
     }
 }

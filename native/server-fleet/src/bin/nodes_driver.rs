@@ -61,6 +61,9 @@ impl ThreadWords for Words {
     fn is_agent_author(&self, author: &str) -> bool {
         author.starts_with("agent:")
     }
+    fn crosses_review(&self, content: &str) -> bool {
+        content.contains("review")
+    }
     fn language_directive(&self, lang: &str) -> String {
         format!("<{lang}>")
     }

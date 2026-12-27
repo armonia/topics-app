@@ -19,6 +19,7 @@ use topics_server_machine::Env;
 use crate::App;
 
 mod health;
+mod self_check;
 
 /// The bodies these routes read are a few fields.
 const MAX_BODY: usize = 1024 * 1024;
@@ -47,7 +48,10 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         .route("/api/hub-usage.csv", on_get())
 }
 
-pub fn start(_app: &Arc<App>) {}
+/// The self-check round and the daily reading: after the listeners are bound.
+pub fn start(app: &Arc<App>) {
+    self_check::start(app);
+}
 
 /// What Bun says when no router takes a path with that method.
 fn not_found() -> Response {
