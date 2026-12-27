@@ -172,16 +172,24 @@ export function createTurnCeiling(deps: TurnCeilingDeps, config: TurnCeilingConf
   /** A session already open or already admitted takes no new place. */
   const holdsPlace = (sessionKey: string): boolean => takenPlaces().has(sessionKey);
 
+  /** Out of the line: what waited may start, and the chat stops saying it waits. */
+  function leave(at: number): void {
+    const [waiter] = line.splice(at, 1);
+    waited.set(waiter!.sessionKey, now());
+    deps.onQueued?.(waiter!.sessionKey, false);
+    waiter!.resolve();
+  }
+
   function pump(): void {
+    // A chat already working (a person wrote in it) waits for nothing, wherever it stands: looked at
+    // only at the head of the line, it said it was waiting while it worked.
+    const working = takenPlaces();
+    for (let at = line.length - 1; at >= 0; at--) if (working.has(line[at]!.sessionKey)) leave(at);
     while (line.length > 0) {
       const head = line[0]!;
-      const already = holdsPlace(head.sessionKey);
-      if (!already && (!waveRoom() || (full() != null && now() - head.since < config.maxWaitMs))) break;
-      line.shift();
-      if (!already) grant(head.sessionKey);
-      waited.set(head.sessionKey, now());
-      deps.onQueued?.(head.sessionKey, false);
-      head.resolve();
+      if (!waveRoom() || (full() != null && now() - head.since < config.maxWaitMs)) break;
+      grant(head.sessionKey);
+      leave(0);
     }
     arm();
   }

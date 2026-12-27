@@ -42,6 +42,10 @@ A goal or turn-end hook nudge held for the machine SHALL be on disk too, and a g
 - **WHEN** a person's turn is running in the chat when the place comes
 - **THEN** what waited SHALL start after that turn
 
+#### Scenario: a person writes in a chat that is in line
+- **WHEN** a person's turn starts in a chat that is waiting, wherever it stands in the line
+- **THEN** the chat SHALL stop saying it waits, and the others SHALL keep their order
+
 #### Scenario: a goal nudge in line at a restart
 - **WHEN** the server restarts while a goal's nudge waits its place
 - **THEN** it SHALL be sent after the restart, unless the goal was closed
