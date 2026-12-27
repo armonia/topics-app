@@ -110,7 +110,8 @@ export interface AutomationCardRequest extends Omit<RepeatedRequest, "by"> {
   /**
    * A closed card stays closed when the repeated request says nothing the card
    * has not already heard. For callers that send requests; the server's own
-   * probes leave it off, because the same text after a green check is a relapse.
+   * probes leave it off, because the same text after a green check is a relapse,
+   * and so does the door for a CI fault (a request carrying a cure fingerprint).
    */
   keepClosedWhenNothingNew?: boolean;
   /** Refuse (409) instead of warning. Defaults to `automationGateEnforced()`. */
