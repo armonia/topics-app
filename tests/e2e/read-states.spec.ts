@@ -7,7 +7,7 @@
  * contrast of the texts that were under 4.5 is measured by axe, light and dark.
  *
  * Mutation: with `Box` (Agents/NowView.tsx) drawing `empty` whatever its
- * source, the first test is red at «Niente aspetta te».
+ * source, the first test is red at «nothing waits for you».
  *
  * @covers PANELOAD-09
  * @covers PANELOAD-10

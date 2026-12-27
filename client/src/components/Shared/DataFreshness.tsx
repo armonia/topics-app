@@ -1,9 +1,9 @@
 /**
  * How fresh the numbers of a view are, said ONE way everywhere: a dot and
- * «aggiornato ora» / «aggiornato 3m fa». The exact time is in the tooltip.
+ * «updated now» / «updated 3m ago». The exact time is in the tooltip.
  *
- * Five views each had their own sentence for it («live · 03:17», «hub vivo ·
- * 0 s fa», «letta alle 03:17»), so the same fact had to be learned five times.
+ * Five views each had their own sentence for it («live · 03:17», «hub alive ·
+ * 0 s ago», «read at 03:17»), so the same fact had to be learned five times.
  *
  *  - no reading yet: it says it is reading, never an age;
  *  - `stale`: the source stopped answering, the numbers are its last ones. It
