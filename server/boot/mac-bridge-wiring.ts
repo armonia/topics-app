@@ -26,7 +26,7 @@ export interface MacBridgeWiring {
   cloud: CloudBridge;
   /** The general switch of option B: closes the relay channel and refuses every later read. */
   stopRelay: () => void;
-  covers: (task: { text?: string | null; description?: string | null }, roots: readonly string[]) => boolean;
+  covers: (task: { text?: string | null; description?: string | null; bar?: string | null }, roots: readonly string[]) => boolean;
 }
 
 export function createMacBridgeWiring(opts: {

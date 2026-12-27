@@ -1537,6 +1537,20 @@ come rosso vero quando almeno un altro job rosso non ha mai avuto un runner.
 #### Scenario: un gruppo della merge queue affamato
 - **THEN** nessun rilancio
 
+Un job annullato con l'annotazione «exceeded the maximum execution time» SHALL contare come affamato quando
+l'unico passo annullato o fallito è `actions/checkout`: non ha giudicato niente. Una scadenza in un altro passo e
+un annullamento a mano restano rossi. Il 26/12 `unit-scope` (301 s) e `changes` (605 s) restarono fermi sul
+checkout fino al tempo massimo (run 51994720409, 51985586746).
+
+#### Scenario: il checkout scaduto
+- **THEN** la run SHALL essere rilanciata
+
+#### Scenario: la scadenza dentro i test
+- **THEN** nessun rilancio
+
+#### Scenario: il checkout annullato a mano
+- **THEN** nessun rilancio
+
 ### Requirement: GATE-40 — Un repo apt esterno giù non fa cadere un job
 
 Ogni `apt-get update` di un workflow su un runner GitHub SHALL essere preceduto da

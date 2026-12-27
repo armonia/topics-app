@@ -19,6 +19,13 @@ verdict_red='{"id":17,"name":"verdict","conclusion":"failure","runner_name":"r1"
 check_red='{"id":18,"name":"check","conclusion":"failure","runner_name":"r1","steps":[{"name":"x"}]}'
 unit_red='{"id":19,"name":"unit","conclusion":"failure","runner_name":"r1","steps":[{"name":"x"}]}'
 verdict_human='{"id":12,"name":"verdict","conclusion":"cancelled","runner_name":"","steps":[]}'
+# Run 51994720409: `unit-scope` hung on the checkout until the job's time limit.
+step_() { printf '{"name":"%s","conclusion":"%s"}' "$1" "$2"; }
+job_() { printf '{"id":%s,"name":"unit-scope","conclusion":"cancelled","runner_name":"r3","steps":[%s]}' "$1" "$2"; }
+checkout_step='Run actions/checkout@v5'
+checkout_expired=$(job_ 20 "$(step_ 'Set up job' success),$(step_ "$checkout_step" cancelled),$(step_ 'Setup Bun' skipped)")
+tests_expired=$(job_ 21 "$(step_ "$checkout_step" success),$(step_ 'Unit tests' cancelled)")
+checkout_human=$(job_ 22 "$(step_ 'Set up job' success),$(step_ "$checkout_step" cancelled)")
 ran_then_cancelled='{"id":15,"name":"e2e (0)","conclusion":"cancelled","runner_name":"r2","steps":[{"name":"x"}]}'
 
 # case <name> <want: rerun|none> <conclusion> <attempt> <latest id> <jobs json array> [event]
@@ -31,6 +38,8 @@ case_() {
   echo '[{"message":"The job was not acquired by Runner of type hosted even after multiple attempts"}]' > "$d/ann-11.json"
   echo '[{"message":"The run was canceled by @someone."}]' > "$d/ann-12.json"
   echo '[]' > "$d/ann-15.json"
+  for id in 20 21; do echo '[{"message":"The job has exceeded the maximum execution time of 5m0s"},{"message":"The operation was canceled."}]' > "$d/ann-$id.json"; done
+  echo '[{"message":"The run was canceled by @someone."},{"message":"The operation was canceled."}]' > "$d/ann-22.json"
   # A real red and a summary job carry no starvation annotation.
   for id in 14 17 18 19; do echo '[{"message":"Process completed with exit code 1."}]' > "$d/ann-$id.json"; done
   out=$(D=$d GITHUB_REPOSITORY=o/r bash -c '
@@ -68,5 +77,10 @@ case_ starved-all-summaries rerun failure 1 100 "[$starved_changes,$unit_red,$ch
 case_ starved-verdict-red   none  failure 1 100 "[$starved_changes,$verdict_red,$broken]"
 case_ summaries-alone       none  failure 1 100 "[$green,$check_red,$verdict_red]"
 case_ starved-verdict-human none  cancelled 1 100 "[$starved_changes,$verdict_human]"
+
+# A checkout that ran out the job's time limit judged nothing either.
+case_ checkout-expired      rerun cancelled 1 100 "[$checkout_expired,$verdict_red]"
+case_ tests-expired         none  cancelled 1 100 "[$tests_expired,$verdict_red]"
+case_ checkout-human-cancel none  cancelled 1 100 "[$checkout_human,$verdict_red]"
 
 exit $fail
