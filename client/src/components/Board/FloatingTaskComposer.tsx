@@ -48,8 +48,8 @@ type BirthStatus = Extract<TaskStatus, 'todo' | 'backlog'>;
 /** What a chip says: its value on a wide row; on a narrow one the value if somebody chose it, or else the name of the choice. */
 function ChipWord({ long, short }: { long: string; short: string }) {
   return <>
-    <span className="truncate @max-[28rem]:hidden">{long}</span>
-    <span className="hidden w-full truncate text-center text-mini leading-none @max-[28rem]:block">{short}</span>
+    <span className="truncate @max-md:hidden">{long}</span>
+    <span className="hidden w-full truncate text-center text-mini leading-none @max-md:block">{short}</span>
   </>;
 }
 
@@ -682,7 +682,7 @@ export function FloatingTaskComposer({ projectId, global, onCreated, onError, hi
             )}
           </div>
         )}
-        <div className={`flex items-center gap-2 overflow-hidden px-2.5 transition-all @max-[28rem]:gap-1 @max-[28rem]:px-1.5 duration-fast ease-out ${expanded ? 'max-h-12 pb-2 opacity-100' : 'max-h-0 pb-0 opacity-0'}`}>
+        <div className={`flex items-center gap-2 overflow-hidden px-2.5 transition-all @max-md:gap-1 @max-md:px-1.5 duration-fast ease-out ${expanded ? 'max-h-12 pb-2 opacity-100' : 'max-h-0 pb-0 opacity-0'}`}>
           {/* Cluster dei chip: `min-w-0 flex-1` gli lascia stringersi sotto la
               larghezza del contenuto e `overflow-x-auto` lo fa SCORRERE invece
               di tagliare — prima la riga era un unico flex con `overflow-hidden`
@@ -691,7 +691,7 @@ export function FloatingTaskComposer({ projectId, global, onCreated, onError, hi
               proprio dove serve di più (pane stretta, telefono). I figli restano
               `shrink-0` perché lo scroll funzioni davvero: senza, si
               schiaccerebbero sotto il minimo tattile invece di traboccare. */}
-          <div data-testid="board-composer-chips" className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto scrollbar-hide @max-[28rem]:gap-1">
+          <div data-testid="board-composer-chips" className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto scrollbar-hide @max-md:gap-1">
             {global && (
               <>
                 <button
