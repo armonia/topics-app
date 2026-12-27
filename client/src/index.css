@@ -220,6 +220,10 @@
   grid-column: 2 / 3;
   @container consumption (width < 28rem) { grid-column: 1 / 2; left: auto; right: 0; padding-left: 0.5rem; }
 }
+/* The memory line of a card's usage leaves once the tree under it has its memory column (`TaskUsage.tsx`). */
+@utility weight-memory-line {
+  @container weight (width >= 28.125rem) { display: none; }
+}
 /* Measured, and nobody to give it to: hatched, never a plain bar. */
 @utility consumption-unknown {
   background-image: repeating-linear-gradient(-45deg, currentColor 0 3px, transparent 3px 6px);
@@ -694,6 +698,24 @@
   --sab: env(safe-area-inset-bottom, 0px);
   --sal: env(safe-area-inset-left, 0px);
   --sar: env(safe-area-inset-right, 0px);
+
+  /* What the on-screen keyboard leaves in view. Written only by
+     `lib/onScreenKeyboard`; with no keyboard they are the whole screen. A fixed
+     surface that reaches the bottom ends at `--visible-bottom`, not at 0, and a
+     ceiling is a share of `--visible-h`, not of `dvh`, which ignores the
+     keyboard on iOS. */
+  --visible-top: 0px;
+  --visible-bottom: 0px;
+  --visible-h: 100dvh;
+}
+
+/* The keyboard covers the home indicator: nothing to keep clear of down there. */
+:root[data-keyboard="open"] {
+  --sab: 0px;
+}
+/* A phone on its side keeps 126 points over the keys: the field comes first. */
+:root[data-keyboard-tight] .yields-to-keyboard {
+  display: none;
 }
 
 /* PWA viewport - apply safe areas properly */
@@ -1827,6 +1849,55 @@ code {
   word-break: break-all;
   overflow-wrap: anywhere;
 }
+
+/* THE SHORT VIEW OF A MESSAGE BETWEEN SESSIONS (`SessionMessage.tsx`).
+ * The first lines of its text, cut by height. `--session-whole` lines are shown
+ * whole, more than that is cut at `--session-shown`: hiding a single line would
+ * cost a click for nothing. Which of the two a text is comes from one shared
+ * observer (`lineClamp.ts`), before the paint.
+ * Closed, blocks lose their margins and headings their size, so three lines are
+ * three lines and the cut never crosses one. A whole number of pixels per line
+ * for the same reason: engines round a fractional line box differently. */
+.session-text {
+  --session-line: round(1.5em, 1px);
+  position: relative;
+  overflow: hidden;
+  line-height: var(--session-line);
+  overflow-wrap: anywhere;
+}
+.session-text:not([data-open]) { max-height: calc(var(--session-whole) * var(--session-line)); }
+.session-text[data-long]:not([data-open]),
+.session-text[data-cut] { max-height: calc(var(--session-shown) * var(--session-line)); }
+.session-text > .prose { font-size: inherit; line-height: inherit; }
+.session-text:not([data-open]) :is(p, ul, ol, li, h1, h2, h3, h4, h5, h6, blockquote, pre, table, hr) {
+  margin-block: 0;
+  padding-block: 0;
+  font-size: inherit;
+  line-height: inherit;
+}
+.session-text:not([data-open]) pre { white-space: pre-wrap; background: transparent; padding-inline: 0; color: inherit; }
+.session-text:not([data-open]) :is(code, kbd) { line-height: 1; padding-block: 0; }
+.session-text:not([data-open]) hr { border: 0; }
+.session-more { display: none; }
+.session-text[data-long] > .session-more,
+.session-text[data-cut] > .session-more {
+  display: block;
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  height: var(--session-line);
+}
+/* The end of the last line fades out before the button. A mask and not a cover:
+ * the same row sits on the chat, on a phone's grey and in a card. */
+.session-text[data-long]:not([data-open]) > .prose,
+.session-text[data-cut] > .prose {
+  --session-above: calc((var(--session-shown) - 1) * var(--session-line));
+  mask-image: linear-gradient(#000 0 0), linear-gradient(to right, #000 calc(100% - 9rem), transparent calc(100% - 5.5rem));
+  mask-size: 100% var(--session-above), 100% var(--session-line);
+  mask-position: 0 0, 0 var(--session-above);
+  mask-repeat: no-repeat;
+}
+.session-text[data-open] > .session-more { display: block; position: static; }
 
 /* Inline code inside user message bubbles (blue bg) */
 /* Dentro la bolla dei propri messaggi.
@@ -3839,7 +3910,6 @@ html.native-frost.dark :is(.raised-control-overlay .raised-control:hover, .raise
  * natural (final) styles with zero cost. Nobody is watching the entrance
  * anyway. Add new one-shot entry classes HERE when you create them. */
 .anims-paused .message-appear,
-.anims-paused .connection-row-fade,
 .anims-paused .command-palette-enter,
 .anims-paused .context-pill,
 .anims-paused .animate-timeline-in,
@@ -5514,20 +5584,6 @@ details[open] > :not(summary) {
     right: calc(var(--sar) + 12px);
     max-width: none;
   }
-}
-
-/* The connection row (ConnectionStatusRow): a phase change re-mounts the icon
- * and the title, which fade in over the old position instead of swapping. Only
- * opacity: the box keeps its size in every phase, so nothing around it moves. */
-@keyframes connectionRowFade {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-.connection-row-fade {
-  animation: connectionRowFade var(--motion-fast, 160ms) ease-out;
-}
-@media (prefers-reduced-motion: reduce) {
-  .connection-row-fade { animation: none; }
 }
 
 /* THE EDGE FADE (phone): what scrolls dissolves into the top and bottom chrome

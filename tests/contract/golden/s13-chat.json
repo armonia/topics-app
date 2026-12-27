@@ -1,0 +1,501 @@
+{
+ "POST the prompts of a chat, as its bubbles are numbered": {
+  "request": "POST /api/history-prompts",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "prompts": [
+    {
+     "at": "<ms>",
+     "id": "s13-u1",
+     "n": 1,
+     "text": "first question"
+    },
+    {
+     "at": "<ms>",
+     "id": "s13-u2",
+     "n": 2,
+     "text": "second word word word word word word word word word word word word word word word word word word word word word word wo…"
+    }
+   ]
+  }
+ },
+ "POST one prompt whole": {
+  "request": "POST /api/history-prompts",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "text": "second word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word end"
+  }
+ },
+ "POST a prompt of another chat": {
+  "request": "POST /api/history-prompts",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "prompt not found"
+  }
+ },
+ "POST the prompts of a chat that is not there": {
+  "request": "POST /api/history-prompts",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "prompts": []
+  }
+ },
+ "POST prompts with no chat": {
+  "request": "POST /api/history-prompts",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "sessionKey required"
+  }
+ },
+ "GET prompts by GET": {
+  "request": "GET /api/history-prompts",
+  "status": 404,
+  "headers": {
+   "content-type": "text/plain;charset=utf-8"
+  },
+  "body": "Not Found"
+ },
+ "GET askable jobs with no chat": {
+  "request": "GET /api/chat/askable-jobs",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "sessionKey and toolCallId required"
+  }
+ },
+ "GET askable jobs with no question": {
+  "request": "GET /api/chat/askable-jobs",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "sessionKey and toolCallId required"
+  }
+ },
+ "POST an agent makes a job": {
+  "request": "POST /api/scheduled-jobs",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "action": {
+    "argv": [
+     "string"
+    ],
+    "cwd": "string",
+    "env": {},
+    "kind": "string",
+    "stdin": "null",
+    "timeoutSec": "number"
+   },
+   "contentDigest": "string",
+   "createdAt": "string",
+   "createdBy": "string",
+   "deliver": "null",
+   "enabled": "boolean",
+   "id": "string",
+   "lastRun": "null",
+   "name": "string",
+   "nextRunAt": "null",
+   "policy": {},
+   "projectId": "null",
+   "schedule": {
+    "kind": "string",
+    "minutes": "number"
+   },
+   "shadow": "boolean",
+   "updatedAt": "string",
+   "waitsForSwitchOn": "boolean"
+  }
+ },
+ "GET the job under a question nobody recorded": {
+  "request": "GET /api/chat/askable-jobs",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "jobs": [
+    {
+     "deliver": "null",
+     "jobId": "string",
+     "name": "string",
+     "next": "string",
+     "runs": "string",
+     "schedule": {
+      "kind": "string",
+      "minutes": "number"
+     },
+     "verdict": "string"
+    }
+   ]
+  }
+ },
+ "GET the job under its question": {
+  "request": "GET /api/chat/askable-jobs",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "jobs": [
+    {
+     "deliver": "null",
+     "jobId": "string",
+     "name": "string",
+     "next": "string",
+     "runs": "string",
+     "schedule": {
+      "kind": "string",
+      "minutes": "number"
+     },
+     "verdict": "string"
+    }
+   ]
+  }
+ },
+ "POST the other option switches nothing on": {
+  "request": "POST /api/chat/tool-response",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": "boolean",
+   "submittedAt": "string"
+  }
+ },
+ "GET the job is still off": {
+  "request": "GET /api/scheduled-jobs/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "action": {
+    "argv": [
+     "string"
+    ],
+    "cwd": "string",
+    "env": {},
+    "kind": "string",
+    "stdin": "null",
+    "timeoutSec": "number"
+   },
+   "contentDigest": "string",
+   "createdAt": "string",
+   "createdBy": "string",
+   "deliver": "null",
+   "enabled": "boolean",
+   "id": "string",
+   "lastRun": "null",
+   "name": "string",
+   "nextRunAt": "null",
+   "policy": {},
+   "projectId": "null",
+   "schedule": {
+    "kind": "string",
+    "minutes": "number"
+   },
+   "shadow": "boolean",
+   "updatedAt": "string",
+   "waitsForSwitchOn": "boolean"
+  }
+ },
+ "POST the person's answer switches the job on": {
+  "request": "POST /api/chat/tool-response",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "jobSwitches": [
+    {
+     "jobId": "string",
+     "name": "string",
+     "outcome": "string"
+    }
+   ],
+   "ok": "boolean",
+   "submittedAt": "string"
+  }
+ },
+ "GET the job is on": {
+  "request": "GET /api/scheduled-jobs/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "action": {
+    "argv": [
+     "string"
+    ],
+    "cwd": "string",
+    "env": {},
+    "kind": "string",
+    "stdin": "null",
+    "timeoutSec": "number"
+   },
+   "contentDigest": "string",
+   "createdAt": "string",
+   "createdBy": "string",
+   "deliver": "null",
+   "enabled": "boolean",
+   "id": "string",
+   "lastRun": "null",
+   "name": "string",
+   "nextRunAt": "string",
+   "policy": {},
+   "projectId": "null",
+   "schedule": {
+    "kind": "string",
+    "minutes": "number"
+   },
+   "shadow": "boolean",
+   "updatedAt": "string",
+   "waitsForSwitchOn": "boolean"
+  }
+ },
+ "PATCH the job is switched off": {
+  "request": "PATCH /api/scheduled-jobs/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "action": {
+    "argv": [
+     "string"
+    ],
+    "cwd": "string",
+    "env": {},
+    "kind": "string",
+    "stdin": "null",
+    "timeoutSec": "number"
+   },
+   "contentDigest": "string",
+   "createdAt": "string",
+   "createdBy": "string",
+   "deliver": "null",
+   "enabled": "boolean",
+   "id": "string",
+   "lastRun": "null",
+   "name": "string",
+   "nextRunAt": "string",
+   "policy": {},
+   "projectId": "null",
+   "schedule": {
+    "kind": "string",
+    "minutes": "number"
+   },
+   "shadow": "boolean",
+   "updatedAt": "string",
+   "waitsForSwitchOn": "boolean"
+  }
+ },
+ "POST an agent's answer switches nothing on": {
+  "request": "POST /api/chat/tool-response",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": "boolean",
+   "submittedAt": "string"
+  }
+ },
+ "POST a job changed after its question stays off": {
+  "request": "POST /api/chat/tool-response",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "jobSwitches": [
+    {
+     "jobId": "string",
+     "name": "string",
+     "outcome": "string"
+    }
+   ],
+   "ok": "boolean",
+   "submittedAt": "string"
+  }
+ },
+ "GET the job is off again": {
+  "request": "GET /api/scheduled-jobs/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "action": {
+    "argv": [
+     "string"
+    ],
+    "cwd": "string",
+    "env": {},
+    "kind": "string",
+    "stdin": "null",
+    "timeoutSec": "number"
+   },
+   "contentDigest": "string",
+   "createdAt": "string",
+   "createdBy": "string",
+   "deliver": "null",
+   "enabled": "boolean",
+   "id": "string",
+   "lastRun": "null",
+   "name": "string",
+   "nextRunAt": "string",
+   "policy": {},
+   "projectId": "null",
+   "schedule": {
+    "kind": "string",
+    "minutes": "number"
+   },
+   "shadow": "boolean",
+   "updatedAt": "string",
+   "waitsForSwitchOn": "boolean"
+  }
+ },
+ "PATCH a job switched on as it no longer is": {
+  "request": "PATCH /api/scheduled-jobs/<uuid>",
+  "status": 409,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "job_changed",
+   "error": "This job changed since it was read, or the request does not say which version it means. Reload it and look again."
+  }
+ },
+ "GET gateway settings without the token": {
+  "request": "GET /api/mcp/gateway/settings",
+  "status": 401,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "daemon token required"
+  }
+ },
+ "PUT change them without the token": {
+  "request": "PUT /api/mcp/gateway/settings",
+  "status": 401,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "daemon token required"
+  }
+ },
+ "GET gateway settings": {
+  "request": "GET /api/mcp/gateway/settings",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "children": [],
+   "distilledDir": "",
+   "idleParkMinutes": 15,
+   "skillsDir": ""
+  }
+ },
+ "PUT change them": {
+  "request": "PUT /api/mcp/gateway/settings",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "children": [
+    {
+     "command": "true",
+     "name": "one"
+    }
+   ],
+   "distilledDir": "",
+   "idleParkMinutes": 3,
+   "skillsDir": "/tmp/skills"
+  }
+ },
+ "PUT a change that is not one": {
+  "request": "PUT /api/mcp/gateway/settings",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "children": [
+    {
+     "command": "true",
+     "name": "one"
+    }
+   ],
+   "distilledDir": "",
+   "idleParkMinutes": 3,
+   "skillsDir": "/tmp/skills"
+  }
+ },
+ "GET gateway settings after the changes": {
+  "request": "GET /api/mcp/gateway/settings",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "children": [
+    {
+     "command": "true",
+     "name": "one"
+    }
+   ],
+   "distilledDir": "",
+   "idleParkMinutes": 3,
+   "skillsDir": "/tmp/skills"
+  }
+ }
+}

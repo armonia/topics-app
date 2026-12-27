@@ -113,3 +113,131 @@ export function localPlaceOf(input: { cwd: string; prompt: string; ownCheckout: 
   if (LOOPBACK.test(input.prompt)) return "the prompt names 127.0.0.1, a service of this machine";
   return null;
 }
+
+/** A port written in words or after a host: it is a service listening on this machine. */
+const PORT = /\b(?:port|porta)\s+\d{2,5}\b|(?:^|[\s(`'"]):\d{4,5}\b/i;
+
+/** Paths that only resolve on this Mac, whatever the folders handed over (`~/` and `/Users/` are `macOnlyMatch`'s). */
+const MAC_PATH = /\$(?:HOME|\{HOME\})\/|(?<![\w.-])(?:\/Volumes|(?:\/private)?\/var\/folders)\//;
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Nothing that would make a match the tail of a longer path (`/backup/Users/…`, `file:///…`). */
+const PATH_START = "(?<![\\w.~}/-])";
+/** The checkout's own name ends here: not `<cwd>-old` nor `<cwd>.bak`. */
+const PATH_END = "(?![\\w-]|\\.[\\w-])";
+
+/** The ways a mandate writes the parent's checkout: absolute and, under the home folder, `~` or `$HOME`. */
+function checkoutForms(cwd: string, home: string): string[] {
+  const root = cwd.replace(/\/+$/, "");
+  if (!root) return [];
+  if (!home || !root.startsWith(`${home}/`)) return [root];
+  const tail = root.slice(home.length);
+  return [root, `~${tail}`, `$HOME${tail}`, `\${HOME}${tail}`];
+}
+
+/** Punctuation, markdown and a `:line:column` that may follow a path in prose. */
+const PATH_TRAILER = /(?::\d+|#L\d+(?:-L?\d+)?|[.,;:!?)\]}*])+$/;
+
+/**
+ * Each place a mandate cites a path of the parent's checkout: as written, and what it may name
+ * relative to the checkout ("" = the checkout itself), with and without what trails it.
+ */
+export function checkoutMentions(prompt: string, cwd: string, home: string): { written: string; candidates: string[] }[] {
+  const forms = checkoutForms(cwd, home);
+  if (!forms.length) return [];
+  const mention = new RegExp(`${PATH_START}(?:${forms.map(escapeRe).join("|")})${PATH_END}(/[^\\s\`'"<>|]*)?`, "g");
+  return [...prompt.matchAll(mention)].map((m) => {
+    const tail = (m[1] ?? "").slice(1);
+    const bare = tail.replace(PATH_TRAILER, "");
+    return { written: m[0].replace(PATH_TRAILER, ""), candidates: [...new Set([tail, bare])] };
+  });
+}
+
+/**
+ * The mandate as it is SENT to a node: the parent's own checkout written as relative paths,
+ * since an absolute path of this machine would not exist there. It does not say whether the
+ * child may leave: a gitignored file reads as relative too (`uncarriedMention` answers that).
+ */
+export function relativeToCheckout(prompt: string, cwd: string, home: string): string {
+  let out = prompt;
+  for (const form of checkoutForms(cwd, home)) {
+    const at = `${PATH_START}${escapeRe(form)}`;
+    out = out
+      .replace(new RegExp(`${at}/(?=[^\\s\`'")])`, "g"), "")
+      // Before a full stop "." would read as "..", the folder above.
+      .replace(new RegExp(`${at}/?${PATH_END}(?=\\.)`, "g"), "./")
+      .replace(new RegExp(`${at}/?${PATH_END}`, "g"), ".");
+  }
+  return out;
+}
+
+/**
+ * The port or the folder of this machine a mandate names, when only the MANDATE is asked:
+ * the case of a child this machine cannot start now (SUBAGENT-42), where its working
+ * directory no longer matters because the node gets a copy of it. `null` = nothing named.
+ * Apps of this machine are `macOnlyMatchOf`'s question.
+ */
+export function mandateTieOf(mandate: string, ownDirs: readonly string[]): string | null {
+  if (LOOPBACK.test(mandate)) return "the prompt names 127.0.0.1, a service of this machine";
+  if (PORT.test(mandate)) return "the prompt names a port of this machine";
+  if (MAC_PATH.test(mandate)) return "the prompt names a folder of this machine";
+  for (const dir of ownDirs) {
+    const root = dir.replace(/\/+$/, "");
+    if (root && new RegExp(`(?<![\\w.-])${escapeRe(root)}(?![\\w.-])`).test(mandate)) return `the prompt names ${root}, a folder of this machine`;
+  }
+  return null;
+}
+
+/** Words of this machine's browser work: its panes (`open_browser_pane` included), its sessions, its browsers. */
+export const BROWSER_WORK = /\bbrowser\b|\bplaywright\b|\bchrome\b|\bsafari\b|\bscreenshot\b|\b\w*browser_\w+|\brequest_login\b/i;
+
+/** Work Playwright does with its own headless browsers: a node that has them can do it. */
+const HEADLESS_WORK = /\bplaywright[ -]browsers?\b|\bbrowsers? (?:di|of) playwright\b|\bheadless[ -](?:browser|chromium)\b|\b(?:browser|chromium)[ -]headless\b|\bplaywright\b/gi;
+
+/** A signed-in session: a node's headless browser does not have it. */
+const LOGIN_WORK = /\blog(?:ged)?[ -]?in\b|\bloggat[oaie]\b/i;
+
+// Imperative and infinitive forms only: "il bottone non apre il browser" describes a bug. allow-italian: the words a mandate is written with
+const VERB = "(?:usare|usate|aprire|aprite|lanciare|lanciate|eseguire|eseguite|avviare|avviate|toccare|toccate|use|using|open|opening|launch|launching|run|running|start|starting|take|taking|fare|fate|scattare|touch)";
+const DENY = `(?:nessun[oa']?|niente|senza|vietat[oaie]|mai|no|never|without|(?:non|don't|do not|must not|mustn't)\\s+(?:si\\s+)?${VERB})`;
+/** What may sit in a prohibition's list before the word: "mai vitest o playwright". */
+const LISTED = "(?:vitest|playwright|tsc|build|test|e2e|typecheck|lint|server|browser|chrome|safari|screenshot|headless|push|commit|gh|deploy|install)";
+/** The text before a word ends in a prohibition that governs it. */
+const DENIED_BEFORE = new RegExp(
+  `(?<![\\w-])${DENY}(?:\\s+${VERB})?(?:\\s+(?:il|lo|la|i|le|gli|un|una|uno|the|a|an|any|alcun[oa]?))*(?:\\s+${LISTED}(?:\\s*[,/]|\\s+(?:o|e|né|or|and|nor)(?=\\s)))*\\s+[\`'"*]*$`,
+  "i",
+);
+/** "Nessun browser tranne …" permits something: not read as a prohibition. allow-italian: the words a mandate is written with */
+const EXCEPTION = /\b(?:tranne|salvo|eccetto|a parte|se non|ma|però|except|unless|but|other than)\b/i;
+const CLAUSE_END = /[.;:!?()\n](?=\s|$)|\n/;
+
+/** `text` with every match of `words` that a prohibition governs blanked out. */
+function withoutDenied(text: string, words: RegExp): string {
+  return text.replace(new RegExp(words.source, "gi"), (word: string, ...rest: unknown[]) => {
+    const at = rest.at(-2) as number;
+    const before = text.slice(0, at).split(CLAUSE_END).at(-1) ?? "";
+    const after = text.slice(at + word.length).split(CLAUSE_END)[0] ?? "";
+    return DENIED_BEFORE.test(before) && !EXCEPTION.test(after) ? " " : word;
+  });
+}
+
+/**
+ * The browser words of a mandate, asked only when this machine is full (SUBAGENT-42): `holds`
+ * is the word that keeps the child here, `playwright` the headless work that lets it leave
+ * only for a node with Playwright's browsers. A forbidden word counts for neither, and in
+ * doubt the word holds.
+ */
+export function readBrowserWords(text: string): { holds: string | null; playwright: string | null } {
+  let playwright: string | null = null;
+  const rest = withoutDenied(text, BROWSER_WORK_OR_HEADLESS).replace(HEADLESS_WORK, (word) => {
+    playwright ??= word;
+    return " ";
+  });
+  let holds = BROWSER_WORK.exec(rest)?.[0] ?? null;
+  if (!holds && playwright) holds = LOGIN_WORK.exec(withoutDenied(text, LOGIN_WORK))?.[0] ?? null;
+  return { holds, playwright };
+}
+
+/** Longer phrases first, so a prohibition takes "headless browser" whole. */
+const BROWSER_WORK_OR_HEADLESS = new RegExp(`${HEADLESS_WORK.source}|${BROWSER_WORK.source}`, "i");

@@ -306,3 +306,17 @@ describe('text not saved yet', () => {
     expect(store.has('file-content-cache')).toBe(false);
   });
 });
+
+describe('a file of secrets', () => {
+  test.each(['.env', '.env.local', '.envrc', 'prod.env', 'terraform.tfvars', 'kubeconfig', 'auth.json', 'server.pem', 'credentials.json', '.pgpass', 'token.json', 'service-account.json'])(
+    '%s is never copied to storage',
+    (name) => {
+      const editor = createUnsavedText();
+      const gone = editor.hold();
+      editor.typed(`/site/${name}`, `/site/${name}`, 'a', 'TOKEN=1');
+      expect([...store.values()].filter((v) => v.includes('TOKEN=1'))).toEqual([]);
+      editor.settle(`/site/${name}`);
+      gone();
+    },
+  );
+});

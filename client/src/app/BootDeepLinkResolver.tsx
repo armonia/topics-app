@@ -181,6 +181,14 @@ export function BootDeepLinkResolver({ isDetached }: { isDetached: boolean }) {
       clearTimeout(deadline);
       window.removeEventListener('topics:task-opened', stop);
       window.removeEventListener('topics:tab-opened', onTabAck);
+      window.removeEventListener('topics:focus-chosen', stop);
+      window.removeEventListener('topics:open-topic', onOtherChat);
+    };
+    // A row outside the pane opens a chat without a click on any tab: another
+    // chat than the linked one is the same choice.
+    const onOtherChat = (e: Event) => {
+      const topicId = (e as CustomEvent<{ topicId?: string }>).detail?.topicId;
+      if (boot?.kind === 'chat' && topicId && topicId !== boot.key) stop();
     };
     // The ack of a permalink switches off the re-assertion ONLY if it is a dead end.
     //
@@ -247,6 +255,14 @@ export function BootDeepLinkResolver({ isDetached }: { isDetached: boolean }) {
     // no longer exists): either way there is nothing left to re-assert, and
     // stopping at once avoids 8s in which every click is yanked back.
     window.addEventListener('topics:tab-opened', onTabAck);
+    // The person went somewhere: `/topic/<id>` stays in the URL, so without this
+    // every move in the boot window was undone 400ms later. A `/tab/` permalink
+    // re-asserts once and stops by itself, and its own opening goes through the
+    // same doors (a project, a browser), so it does not listen.
+    if (!BOOT_TAB_PERMALINK) {
+      window.addEventListener('topics:focus-chosen', stop);
+      window.addEventListener('topics:open-topic', onOtherChat);
+    }
     // Boot window only, never yank focus long after load.
     const deadline = setTimeout(stop, 8000);
     return stop;

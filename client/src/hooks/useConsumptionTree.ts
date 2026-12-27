@@ -1,4 +1,4 @@
-/** The consumption tree of the machine, or one session's branch, read while the page shows it. */
+/** The consumption tree of the machine, or one session's branch, read while its surface is on screen. */
 import { useEffect, useReducer, useState, type Dispatch } from 'react';
 import { emptyTree, readTree, treeReducer, type TreeAction, type TreeState } from '../lib/consumptionTree';
 import { apiFetch } from '../lib/shell/net';
@@ -17,10 +17,11 @@ export interface TreeReads {
   read: boolean;
 }
 
-export function useConsumptionTree(session: string | null): TreeReads {
+export function useConsumptionTree(session: string | null, shown: boolean): TreeReads {
   const [state, dispatch] = useReducer(treeReducer, session !== null, emptyTree);
   const [status, setStatus] = useState({ failing: false, read: false });
   useEffect(() => {
+    if (!shown) return;
     let alive = true;
     let second: ReturnType<typeof setTimeout> | undefined;
     const path = `/api/usage/consumption/tree${session === null ? '' : `?session=${encodeURIComponent(session)}`}`;
@@ -41,6 +42,6 @@ export function useConsumptionTree(session: string | null): TreeReads {
     void load(true);
     const stop = startVisibleInterval(() => { void load(true); }, POLL_MS);
     return () => { alive = false; clearTimeout(second); stop(); };
-  }, [session]);
+  }, [session, shown]);
   return { state, dispatch, ...status };
 }

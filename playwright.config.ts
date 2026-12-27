@@ -708,6 +708,8 @@ export default defineConfig({
         // The page a chat points at, from a phone: the phone is Safari.
         "**/phone-page.spec.ts",
         "**/chat-running-action-no-jump.spec.ts",
+        // Three lines of a message between sessions are cut by height and must be three on the engine that ships: line boxes round differently there.
+        "**/session-messages.spec.ts",
         // A clip in a chat on a phone: the row, the box and the attributes of the player where Safari reads them.
         "**/phone-clips-in-chat.spec.ts",
         // No hub, or the hub down, leaves no trace: the desktop shell and phone
@@ -717,6 +719,10 @@ export default defineConfig({
         "**/bell-panel.spec.ts",
         // Unsaved text crosses windows through storage events: the engine of the desktop app has its own.
         "**/unsaved-text.spec.ts",
+        // Drafts live in browser storage and are read back after a reload: the engine that ships.
+        "**/text-drafts.spec.ts",
+        "**/text-drafts-project.spec.ts",
+        "**/text-drafts-surfaces.spec.ts",
         "**/window-restart.spec.ts",
         "**/window-elsewhere.spec.ts",
         // The request leaves at the end of a turn, read from a stream: the desktop
@@ -812,6 +818,8 @@ export default defineConfig({
         "**/topic-browser-window-keyboard.spec.ts",
         // The menus, pickers and sheets opened with that keyboard up stay on their buttons.
         "**/ipad-keyboard-popovers.spec.ts",
+        // The room the keyboard takes, at three widths: iOS is where it hid the field. It runs in `chromium` too.
+        "**/on-screen-keyboard.spec.ts",
         // Pane tabs adapt to the width of their split cell, measured on the shipped engine.
         "**/tab-bar-density.spec.ts",
         "**/sender-sees-question.spec.ts",
@@ -962,6 +970,7 @@ export default defineConfig({
         // focus against the auto-opened sheet, sections, classification and
         // the note in the project folder. Read on the engine that ships.
         "**/newtab-arc.spec.ts",
+        "**/newtab-arc-focus.spec.ts",
         // The phone chrome feedback loop (05/10/2026, msg
         // 3862): reveal-on-scroll, two-level sheet, row geometry,
         // Search in the design system, waiting always alive, pencil. Readings

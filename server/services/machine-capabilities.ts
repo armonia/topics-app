@@ -15,6 +15,9 @@
  * read for paths any more. Only an UNDECLARED card (`requires` null) falls
  * back to the text rule (`namesMacOnlyPaths`).
  */
+import { readdirSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { createSecretStore, loadAllowlistFromStateDir } from "../lib/secret-store";
 import { resolveStateDir } from "../lib/data-dir";
 
@@ -117,6 +120,27 @@ export const KNOWN_TOOLS = [
   "playwright", "launchctl", "security", "osascript", "xcodebuild", "systemctl", "age", "litestream", "ffmpeg",
 ] as const;
 
+/** Reported when Playwright's own browsers are downloaded: they are not on the PATH. */
+export const PLAYWRIGHT_BROWSERS_TOOL = "playwright-browsers";
+
+/** Whether Playwright's cache holds both a Chromium and a WebKit (`PLAYWRIGHT_BROWSERS_PATH` moves it). */
+export function hasPlaywrightBrowsers(opts: { platform?: NodeJS.Platform; home?: string; env?: Record<string, string | undefined> } = {}): boolean {
+  const platform = opts.platform ?? process.platform;
+  const home = opts.home ?? homedir();
+  const env = opts.env ?? process.env;
+  const moved = env.PLAYWRIGHT_BROWSERS_PATH;
+  const dir = moved && moved !== "0" ? moved
+    : platform === "darwin" ? join(home, "Library/Caches/ms-playwright")
+      : platform === "win32" ? join(env.LOCALAPPDATA ?? join(home, "AppData/Local"), "ms-playwright")
+        : join(env.XDG_CACHE_HOME || join(home, ".cache"), "ms-playwright");
+  try {
+    const found = readdirSync(dir);
+    return found.some((f) => /^chromium(_headless_shell)?-\d+$/.test(f)) && found.some((f) => /^webkit-\d+$/.test(f));
+  } catch {
+    return false;
+  }
+}
+
 /** A tool name as the `tool:<name>` token allows it. */
 const TOOL_NAME = /^[a-z0-9][a-z0-9._+-]{0,63}$/;
 
@@ -174,15 +198,19 @@ export function localCapabilities(opts: {
   which?: (name: string) => string | null;
   secretNames?: readonly string[];
   declared?: string;
+  playwrightBrowsers?: () => boolean;
 } = {}): MachineCapabilities {
   const which = opts.which ?? ((name: string) => Bun.which(name));
   const platform = opts.platform ?? process.platform;
+  // An injected PATH lookup describes another machine: this one's disk is not read for it.
+  const browsers = opts.playwrightBrowsers ?? (opts.which ? () => false : () => hasPlaywrightBrowsers({ platform }));
   return {
     os: osOfPlatform(platform),
     tools: [...new Set([
       ...KNOWN_TOOLS.filter((t) => { try { return !!which(t); } catch { return false; } }),
       // The Mac declares `ssh` by default: it is the owner's machine and holds the owner's keys.
       ...declaredTools("declared" in opts ? opts.declared : process.env.TOPICS_DECLARED_TOOLS, which, platform === "darwin" ? ["ssh"] : []),
+      ...(browsers() ? [PLAYWRIGHT_BROWSERS_TOOL] : []),
     ])],
     secrets: [...(opts.secretNames ?? [])].sort(),
   };

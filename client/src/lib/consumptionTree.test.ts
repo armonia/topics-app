@@ -177,6 +177,16 @@ describe('what is gathered and what never is', () => {
     expect(under(open, 'service')).toEqual(['server', 'service:ended']);
   });
 
+  test('the ended commands of Topics are one row, however many of them the server sends', () => {
+    const two = [node('server', 'process', 3), node('service:ended', 'ended', 4, { title: null }), node('service:finished', 'ended', 2, { title: null, memMB: null })];
+    const s = read(emptyTree(), machine([chat('a', 9)], two));
+    // Heaviest first, as everywhere.
+    expect(under(s, 'service')).toEqual(['service:ended', 'server']);
+    expect(row(s, 'service:ended').node.cpuPct).toBe(6);
+    const only = read(emptyTree(), machine([chat('a', 9)], [node('server', 'process', 3), two[2]]));
+    expect(under(only, 'service')).toEqual(['server', 'service:ended']);
+  });
+
   test('the sessions elsewhere are the last row of Topics, counted and not summed', () => {
     const s = read(emptyTree(), machine([chat('a', 9), still('l1', 0), still('l2', 0), node('k', 'card', null, { elsewhere: 'cloud', state: 'working' })]));
     expect(under(s, 'topics')).toEqual(['project:acme', 'service', 'far']);

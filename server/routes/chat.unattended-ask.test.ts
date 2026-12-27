@@ -16,6 +16,7 @@
  *
  * @covers SUBAGENT-33
  */
+import { chatRequest } from "../lib/chat-request-test-support";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { setupTestDataDir, createTestAppContext, testTmpDir } from "../../tests/integration/helpers";
 import { slackMs } from "../../tests/helpers/time-slack";
@@ -149,7 +150,7 @@ async function harness(sessionKey: string, script: Script | Script[]) {
 
   const chat = async (body: Record<string, unknown>): Promise<Response> => {
     const url = new URL("http://topics.test/api/chat");
-    const resp = await chatRouter(new Request(url.toString(), {
+    const resp = await chatRouter(chatRequest(url.toString(), {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ sessionKey, ...body }),

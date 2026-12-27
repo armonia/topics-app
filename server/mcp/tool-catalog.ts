@@ -744,7 +744,7 @@ export const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        prompt: { type: "string", description: "The initial task/instructions to give the sub-agent (its first message)." },
+        prompt: { type: "string", description: "The initial task/instructions to give the sub-agent (its first message). Cite repository files by paths relative to its root, not absolute or ~/ ones: a child this computer cannot start runs on a paired node, from a copy of the repository, and this computer's paths can keep it waiting here." },
         name: { type: "string", description: "Optional short display name for the sub-agent's tab. Its result is reported under this name." },
         cwd: { type: "string", description: "Optional absolute working directory. Defaults to this session's cwd." },
         model: {
@@ -765,12 +765,12 @@ export const TOOLS = [
         isolation: {
           type: "string",
           enum: ["inherit", "worktree"],
-          description: "'inherit' (default) runs the child in the same directory as you. 'worktree' gives it its own checkout on its own branch, born from main: use it whenever two children could touch the same files. You read the result through the branch it returns, and nothing is merged for you.",
+          description: "'inherit' (default) runs the child in the same directory as you. 'worktree' gives it its own checkout on its own branch, born from main (on a paired node too, where its branch comes back published on origin): use it whenever two children could touch the same files. You read the result through the branch it returns, and nothing is merged for you.",
         },
         machine: {
           type: "string",
           enum: ["local", "node"],
-          description: "Where the child runs. Omit it: a working directory of this machine (the server's own checkout, its data folder, /tmp) or a prompt that names 127.0.0.1 stays here, anything else may go to a paired node. 'local' forces this machine; 'node' asks for a paired node even from one of those places, and even when the prompt only mentions something of this machine; it never starts here instead: the call is refused with the reason (a `gh` command, isolation 'worktree', runtime 'claude-code', no node taking the run).",
+          description: "Where the child runs. Omit it: a working directory of this machine (the server's own checkout, its data folder, /tmp) or a prompt that names 127.0.0.1 stays here, anything else may go to a paired node. 'local' forces this machine; 'node' asks for a paired node even from one of those places, and even when the prompt only mentions something of this machine; it never starts here instead: the call is refused with the reason (a `gh` command, runtime 'claude-code', no node taking the run). When this machine cannot start the child now (heat, ceiling, memory) and you omitted it, a node with a free seat takes it unless the prompt names files, ports or apps of this machine; the answer says where it started and what it waits for.",
         },
         runtime: {
           type: "string",

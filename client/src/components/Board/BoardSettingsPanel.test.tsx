@@ -1,7 +1,7 @@
 /**
  * AICTRL-05: due difetti veri, eseguiti e non letti nel sorgente. Un `!!` sul default della board collassava a OFF una board mai toccata col prefisso legacy acceso; e un toggle che si portasse dietro `dispatchModel` fonderebbe due assi separati. allow-italian: i due difetti che il file impedisce
  * Il pannello si monta davvero (`renderToStaticMarkup`), ma la riga dello switch vive in un `Menu` chiuso al primo paint: il mount prova che la risoluzione gira, il comportamento del toggle si esegue su `boardTopicsRoutingSwitch`. allow-italian: dice cosa prova il mount e cosa no
- * @covers AICTRL-05
+ * @covers AICTRL-05, KANBAN-FIELD-HELP-01
  */
 import { describe, test, expect } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -71,5 +71,25 @@ describe("il filo fra il pannello e il menu", () => {
     expect(menuStart).toBeGreaterThan(0);
     expect(src.slice(menuStart, src.indexOf("/>", menuStart))).toContain("topicsRouting={topicsRoutingSwitch}");
     expect((src.match(/topicsRouting=/g) ?? []).length).toBe(1);
+  });
+});
+
+describe("explanations and field surfaces", () => {
+  test("every explained setting carries a help button, closed at first", () => {
+    const html = mount(SETTINGS);
+    // Paused, stay local, backlog triage, model, language, MCP, fan-out, auto-merge,
+    // delegated sight, checks, kickoff rules, deploy command.
+    const buttons = html.match(/data-testid="field-help"/g) ?? [];
+    expect(buttons.length).toBeGreaterThanOrEqual(12);
+    expect(html).not.toContain('data-testid="field-help-note"');
+  });
+
+  test("no hand-written fill on the text fields: the surface comes from the tokens", () => {
+    const field = readFileSync(join(import.meta.dir, "../../ui/primitives/Field.tsx"), "utf8");
+    const panel = readFileSync(join(import.meta.dir, "BoardSettingsPanel.tsx"), "utf8");
+    expect(panel).not.toMatch(/<(input|textarea)[^>]*\bbg-(black|white)/);
+    expect(panel).not.toContain("<textarea");
+    // The one veil left in the kit is the track of the on/off switch, not a field.
+    expect(field.match(/bg-(black|white)\/\[?[0-9.]+\]?/g)).toEqual(["bg-black/[0.05]", "bg-white/[0.08]", "bg-black/25", "bg-white/25"]);
   });
 });

@@ -10,6 +10,7 @@ import { mobileDrawerStyle } from '../hooks/useSidebarSwipe';
 import type { useMenuPreferences } from '../hooks/useUserMenuHost';
 import type { useSidebarState } from '../hooks/useSidebarState';
 import type { useWebSocket } from '../hooks/useWebSocket';
+import { useOnScreenKeyboard } from '../lib/onScreenKeyboard';
 import { OPEN_INBOX_EVENT } from '../lib/inboxEvents';
 import { COLUMN_GAP, ROW_INSET, SIDEBAR_FLOAT_GROUND, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, TAB_BUTTON_PX, chromeRowPx } from '../lib/selectionStyles';
 import { NEXT_WAITING_EVENT } from '../state/waitingQueue';
@@ -27,7 +28,6 @@ interface AppSidebarProps {
   onToggleSidebar: () => void;
   sidebarWidth: number;
   floatingSplits: boolean;
-  viewportHeight: number | null;
   topicsMenu: TopicsMenuState;
   wsStatus: ReturnType<typeof useWebSocket>['status'];
   topicsError: string | null;
@@ -52,11 +52,12 @@ interface AppSidebarProps {
  */
 export function AppSidebar({
   sidebarRef, sidebarContentRef, isMobile, tabStrip, sidebarCollapsed, onToggleSidebar, sidebarWidth, floatingSplits,
-  viewportHeight, topicsMenu, wsStatus, topicsError, onWSMessage, sidebar, menuPreferences,
+  topicsMenu, wsStatus, topicsError, onWSMessage, sidebar, menuPreferences,
   splitLayoutAvailable, setSearchScope, setShowSearch, setShowChangelogFromMenu,
   handleQuickCreateTopic,
   boardInFront, handleMobileBoardToggle, waitingCount, children,
 }: AppSidebarProps) {
+  const keyboardUp = useOnScreenKeyboard();
   // The foot floats over the end of the list, and its height changes with what
   // it has to say (a banner, an alarm): the list reserves what it measures.
   const footRef = useRef<HTMLDivElement>(null);
@@ -119,8 +120,8 @@ export function AppSidebar({
         // `visibility` once it is off screen, which is what `data-drawer` drives.
         data-drawer={isMobile ? (sidebarCollapsed ? 'closed' : 'open') : undefined}
         className={`group/sidebar bg-app-chrome flex flex-col flex-shrink-0 overflow-hidden ${
-          isMobile ? 'sidebar-drawer fixed inset-y-0 left-0 z-50 w-full'
-            : `sidebar-transition fixed inset-y-0 left-0 z-40 ${floatingSplits ? 'shadow-2xl' : 'border-r border-app-border'}`
+          isMobile ? 'sidebar-drawer fixed top-(--visible-top) bottom-(--visible-bottom) left-0 z-50 w-full'
+            : `sidebar-transition fixed top-(--visible-top) bottom-(--visible-bottom) left-0 z-40 ${floatingSplits ? 'shadow-2xl' : 'border-r border-app-border'}`
         }`}
         style={{
           // Non-mobile: the sidebar is position:fixed with a CONSTANT width and collapses
@@ -282,7 +283,7 @@ export function AppSidebar({
       </ErrorBoundary>
       {isMobile && (
         <ErrorBoundary fallbackMessageKey="crash.transportBand">
-          <MobileTransportBand keyboardVisible={viewportHeight !== null} drawerOpen={!sidebarCollapsed} />
+          <MobileTransportBand keyboardVisible={keyboardUp} drawerOpen={!sidebarCollapsed} />
         </ErrorBoundary>
       )}
 

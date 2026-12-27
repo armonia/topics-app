@@ -8,6 +8,7 @@ import { useObjectMenu } from '../Shared/ObjectMenu';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import type { ToolCall } from '../../types';
 import type { PlanDecisionHandler } from './planDetection';
+import { SentMessages } from './SentMessages';
 import { ToolCallRow, ElapsedTimer } from './ToolCallRow';
 import { BrowserOpenMarker } from './BrowserOpenMarker';
 import { ViewBlock } from '../Views/ViewBlock';
@@ -240,6 +241,8 @@ export const GroupedToolRows = memo(function GroupedToolRows({ tools, sessionKey
           <BrowserOpenMarker key={`br-${seg.marker.id}`} marker={seg.marker} />
         ) : seg.kind === 'view' ? (
           <ViewBlock key={`view-${seg.tool.id}`} spec={seg.view.spec} viewId={seg.view.viewId} />
+        ) : seg.kind === 'sent' ? (
+          <SentMessages key={`sent-${seg.tools[0].id}`} tools={seg.tools} sessionKey={sessionKey} messageId={messageId} />
         ) : seg.kind === 'solo' ? (
           <ToolCallRow key={seg.tool.id} toolCall={seg.tool} sessionKey={sessionKey} messageId={messageId} onPlanDecision={onPlanDecision} />
         ) : !flat && seg.tools.length >= GROUP_MIN ? (

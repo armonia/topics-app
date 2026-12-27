@@ -2,6 +2,50 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.176 — 2026-12-27
+
+### Correzioni
+- **mobile** · the on-screen keyboard never covers the field you type in (#6029)
+
+## 2.5.175 — 2026-12-27
+
+### Novità
+- **billing** · the subscription checkout asks for the person's signature (#5934)
+
+### Correzioni
+- **phone** · pages, clips and files show on a phone (#5902)
+- **self-check** · a card with no project opens no investigation (#5986)
+
+### Sotto il cofano
+- claude/card-f6440271-cf51-0v0awz (card f6440271) (#5866)
+- claude/card-15f3ab16-be6f-nykiip (card 15f3ab16) (#5971)
+- claude/card-4f833076-f92f-td3mb8 (card 4f833076) (#5970)
+- The runner basins test has the time a loaded node takes (#6033)
+- claude/card-e502d020-9b73-bh1rzc (card e502d020) (#5977)
+- claude/card-14f002bf-1716-y74t3d (card 14f002bf) (#5991)
+- plan helper-declared tests under their spec, re-run a job whose checkout expired (#5992)
+- claude/card-bae48f14-20b4-9shtch (card bae48f14) (#5993)
+- ten approved cards land together (#6052)
+
+## 2.5.174 — 2026-12-27
+
+### Correzioni
+- **ci** · two pull requests no longer meet on the lists every branch appends to (#5822)
+- **gates** · a file grown past its baseline ceiling is red in its own PR (#5750)
+- **sub-agents** · a message to a child of a paused project is held, whoever sends it (#5921)
+
+### Sotto il cofano
+- claude/card-15c7d14a-d620-utspzv (card 15c7d14a) (#5825)
+- claude/card-437c6c43-8ee7-t2jhrv (card 437c6c43) (#5775)
+- New tab: the page sits in the middle of its pane (#5891)
+- claude/card-5d84f320-820f-wwcibu (card 5d84f320) (#5870)
+- Node disk guard: stray cargo targets, smaller dev builds on the Topics node (#5792)
+- claude/card-ddaafea1-0178-03wk0p (card ddaafea1) (#5845)
+- Bloat baseline: record the eight files main had already grown past their ceiling (#5966)
+- claude/card-0cda81ee-5731 (card 0cda81ee) (#5947)
+- claude/card-cfab9c97-f176-h9lm1b (card cfab9c97) (#5949)
+- an agent launched while answering any wake is followed for the chat (#5857)
+
 ## 2.5.173 — 2026-12-26
 
 ### Correzioni
@@ -9,6 +53,9 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 
 ### Sotto il cofano
 - Stop warning "NOT merged" on branches their merged pull request holds (#5787)
+- claude/card-3a7436d2-dd9d (card 3a7436d2) (#5816)
+- Bundle budget: follow the measure on main, and hold the opening shell where it is (#5893)
+- a reply to the owner can be sent back before it leaves (#5802)
 
 ## 2.5.172 — 2026-12-26
 

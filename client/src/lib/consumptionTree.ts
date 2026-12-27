@@ -72,6 +72,16 @@ export function memoryPastTotal(root: Pick<TreeNode, 'kind' | 'memMB' | 'childre
 export const isTopicsService = (n: Pick<TreeNode, 'id' | 'kind'> | null | undefined): boolean => n?.kind === 'service' && n.id === 'service';
 
 /**
+ * The commands over with no known chat as one row, there even with no figure. The
+ * server sends two of them when both its sources have something, under one name.
+ */
+function oneEndedRow(children: ConsumptionNode[]): ConsumptionNode[] {
+  const ended = children.filter((c) => c.kind === 'ended');
+  const one = blank('service:ended', 'ended', { cpuPct: add(ended.map((c) => c.cpuPct)), memMB: add(ended.map((c) => c.memMB)) });
+  return [...children.filter((c) => c.kind !== 'ended'), one as ConsumptionNode];
+}
+
+/**
  * The server's tree with the two rows the view always has. The sessions at work
  * on another machine are one row that counts for nothing here, and the commands
  * already over whose chat nobody knows keep their row when there is no figure.
@@ -86,7 +96,7 @@ function withFixedRows(root: ConsumptionNode): TreeNode {
       const here = c.children.filter((s) => s.elsewhere === null);
       return here.length ? [{ ...c, children: here }] : [];
     }
-    if (isTopicsService(c) && !c.children.some((s) => s.kind === 'ended')) return [{ ...c, children: [...c.children, blank('service:ended', 'ended')] }];
+    if (isTopicsService(c)) return [{ ...c, children: oneEndedRow(c.children) }];
     return [c];
   });
   if (far.length) children.push(blank('far', 'far', { count: far.length, children: far }));

@@ -8,11 +8,11 @@
  */
 import { describe, expect, it, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { readFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { harness, PC, settleTwoRounds } from "./task-dispatcher-overflow.harness";
-import { capabilitiesFromWire, capabilityWaitReason, localCapabilities, parseRequires, presentSecretNames, type MachineCapabilities } from "./machine-capabilities";
+import { capabilitiesFromWire, capabilityWaitReason, hasPlaywrightBrowsers, localCapabilities, parseRequires, presentSecretNames, type MachineCapabilities } from "./machine-capabilities";
 
 const LINUX: MachineCapabilities = { os: "linux", tools: ["git"], secrets: [] };
 const MACOS: MachineCapabilities = { os: "macos", tools: ["git", "launchctl"], secrets: ["GH_TOKEN"] };
@@ -227,5 +227,21 @@ describe("a card whose bar calls gh is not given to a node without it", () => {
     ghCard(h, "gh-bar-ok");
     await settleTwoRounds(h);
     expect(h.created.map((c) => c.originTaskId)).toEqual(["gh-bar-ok"]);
+  });
+});
+
+describe("Playwright's own browsers, off the PATH", () => {
+  it("are reported when the cache holds a Chromium and a WebKit, not one of them", () => {
+    const cache = mkdtempSync(join(tmpdir(), "ms-playwright-"));
+    const env = { PLAYWRIGHT_BROWSERS_PATH: cache };
+    try {
+      mkdirSync(join(cache, "chromium_headless_shell-1200"));
+      expect(hasPlaywrightBrowsers({ env })).toBe(false);
+      mkdirSync(join(cache, "webkit-2200"));
+      expect(hasPlaywrightBrowsers({ env })).toBe(true);
+    } finally {
+      rmSync(cache, { recursive: true, force: true });
+    }
+    expect(localCapabilities({ which: () => null, declared: "", playwrightBrowsers: () => true }).tools).toEqual(["playwright-browsers"]);
   });
 });
