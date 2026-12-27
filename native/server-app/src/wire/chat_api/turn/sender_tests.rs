@@ -231,3 +231,21 @@ async fn a_guest_reads_a_shared_chat_without_the_chats_that_are_not() {
     }
     assert!(read(false).await.contains("Design"), "control: the owner reads who wrote it");
 }
+
+/// The mail, pull request and check waits reach the route by `wake_through_router`,
+/// which knows no mark of this crate: their row was signed by the person.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_wait_that_wakes_a_chat_is_not_signed_by_the_person() {
+    use topics_server_attention::post::chat_door::wake_through_router;
+    use topics_server_attention::post::waits::wake::ChatWakeTarget;
+    let app = server("sender-wait").await;
+    let target = |id: &str, text: &str| ChatWakeTarget { id: id.into(), owner_id: "topic:b".into(), wake_text: Some(text.into()) };
+    let open = || -> Arc<dyn Fn(&str) -> bool + Send + Sync> { Arc::new(|_| true) };
+    let kinds = |text: &str| row(&app, "topic:b", text).1.iter().map(|b| b["kind"].clone()).collect::<Vec<_>>();
+
+    wake_through_router(own_routes(&app), app.ctx.clone(), Caller::new(None, HERE, false), open(), &target("w1", "the checks are done")).await;
+    assert!(kinds("the checks are done").contains(&json!("dispatched-envelope")), "{:?}", kinds("the checks are done"));
+    // The plain routes are the ones a client reaches: the same body gets no mark there.
+    wake_through_router(app.router(), app.ctx.clone(), Caller::new(None, HERE, false), open(), &target("w2", "said from outside")).await;
+    assert!(!kinds("said from outside").contains(&json!("dispatched-envelope")));
+}
