@@ -33,6 +33,8 @@ use topics_server_system_around::housekeeping::watcher::ProjectWatchers;
 
 use crate::App;
 
+mod home;
+
 /// How long the commit message waits for its model.
 const MODEL_WAIT: Duration = Duration::from_secs(30);
 
@@ -78,6 +80,7 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
                 .post(move |ctx: Ctx| cleanup_run(ctx, run.clone())),
         )
         .route("/api/git/ai-commit-message", post(move |ctx: Ctx, req: Request| commit_message(providers.clone(), ctx, req)))
+        .merge(home::router(app))
 }
 
 /// The watchers start on the first request for a folder, as in Bun, and the
@@ -92,6 +95,9 @@ impl TreeWatch for Trees {
     }
     fn unwatch(&self, path: &str) {
         self.0.unwatch(path);
+    }
+    fn health(&self) -> (usize, Option<serde_json::Value>) {
+        (self.0.watched_paths().len(), self.0.last_error())
     }
 }
 

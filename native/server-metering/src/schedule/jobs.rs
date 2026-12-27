@@ -508,6 +508,22 @@ impl JobsService {
         Ok(view)
     }
 
+    /// What a request leaves about who may start the job and who switched it
+    /// off (`unsigned_start`, `switched_off_by`). Bun reads both, also on the
+    /// way back to it: a NULL `unsigned_start` means a person approved.
+    pub fn record_provenance(&self, db: &Connection, id: &str, before: Option<&Job>, input: &Map<String, Value>, verified: bool, author: &str) -> Outcome<()> {
+        let row = live(db, id)?;
+        let after = parse_job(&row)?;
+        let (unsigned, off) = provenance(before, &after, input, verified, author);
+        if let Some(unsigned) = unsigned {
+            store::run(db, "UPDATE scheduled_jobs SET unsigned_start = ? WHERE id = ?", params![unsigned, id])?;
+        }
+        if let Some(off) = off {
+            store::run(db, "UPDATE scheduled_jobs SET switched_off_by = ? WHERE id = ?", params![off, id])?;
+        }
+        Ok(())
+    }
+
     /// Deleting stops the run in flight and keeps the history.
     pub fn remove(&self, db: &Connection, id: &str) -> Outcome<()> {
         let current = parse_job(&live(db, id)?)?;
@@ -623,4 +639,75 @@ pub fn convert_agent_job_to_card(db: &Connection, board: &dyn Board, job_id: &st
     }
     store::run(db, "UPDATE scheduled_jobs SET action_json = ?, project_id = ?, updated_at = ? WHERE id = ?", params![stringify(&action), project_id, iso(now)?, job_id])?;
     Ok(action)
+}
+
+/// Nobody judged it: neither server starts it as approved.
+const UNJUDGED_START: &str = "{}";
+
+/// The two columns as `jobs-service.ts` writes them. `None` keeps the column.
+/// `before` is `None` on a create.
+#[allow(clippy::type_complexity)]
+fn provenance(before: Option<&Job>, after: &Job, input: &Map<String, Value>, verified: bool, author: &str) -> (Option<Option<String>>, Option<Option<String>>) {
+    let asked = input.get("enabled").and_then(Value::as_bool);
+    let Some(before) = before else {
+        let unsigned = (!verified).then(|| UNJUDGED_START.to_string());
+        return (Some(unsigned), Some((asked == Some(false)).then(|| author.to_string())));
+    };
+    let changed = before.action != after.action || before.project_id != after.project_id;
+    let switches_on = asked == Some(true) || (before.shadow && !after.shadow && after.enabled);
+    let unsigned = if verified {
+        (changed || switches_on).then_some(None)
+    } else {
+        changed.then(|| Some(UNJUDGED_START.to_string()))
+    };
+    let off = if after.enabled {
+        Some(None)
+    } else {
+        (asked == Some(false) && (author == "user" || before.enabled)).then(|| Some(author.to_string()))
+    };
+    (unsigned, off)
+}
+
+#[cfg(test)]
+mod provenance_tests {
+    use super::*;
+
+    fn job(enabled: bool, argv: &str) -> Job {
+        Job {
+            id: "j".into(),
+            name: "j".into(),
+            project_id: None,
+            schedule_value: Value::Null,
+            schedule: serde_json::from_value(json!({ "kind": "cron", "expr": "0 9 * * *", "tz": "UTC" })).unwrap(),
+            action: json!({ "kind": "command", "argv": [argv] }),
+            policy: Value::Null,
+            enabled,
+            next_run_at: None,
+            deleted: false,
+            shadow: false,
+        }
+    }
+
+    fn input(value: Value) -> Map<String, Value> {
+        value.as_object().unwrap().clone()
+    }
+
+    #[test]
+    fn what_the_person_did_not_sign_is_not_read_as_approved_on_the_way_back() {
+        let none = input(json!({}));
+        // An agent's job, and an agent's rewrite of one, stay unjudged.
+        assert_eq!(provenance(None, &job(false, "a"), &none, false, "agent:x").0, Some(Some("{}".into())));
+        assert_eq!(provenance(Some(&job(false, "a")), &job(false, "b"), &none, false, "agent:x").0, Some(Some("{}".into())));
+        assert_eq!(provenance(Some(&job(false, "a")), &job(false, "a"), &none, false, "agent:x").0, None);
+        // The person's switch-on approves it.
+        let on = input(json!({ "enabled": true }));
+        assert_eq!(provenance(Some(&job(false, "a")), &job(true, "a"), &on, true, "user"), (Some(None), Some(None)));
+    }
+
+    #[test]
+    fn the_persons_switch_off_is_not_taken_over_by_an_agent() {
+        let off = input(json!({ "enabled": false }));
+        assert_eq!(provenance(Some(&job(true, "a")), &job(false, "a"), &off, true, "user").1, Some(Some("user".into())));
+        assert_eq!(provenance(Some(&job(false, "a")), &job(false, "a"), &off, false, "agent:x").1, None);
+    }
 }

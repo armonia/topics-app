@@ -31,6 +31,11 @@ fn thread_comment(comment: &Value) -> red_bounce::RedBounceComment {
     red_bounce::RedBounceComment { author: text("author"), kind: text("kind"), origin: text("origin"), content: text("content").unwrap_or_default() }
 }
 
+/// `bouncesSinceHuman` over the rows of a card.
+pub(crate) fn bounces_of(comments: &[Value]) -> i64 {
+    red_bounce::bounces_since_human(&SharedPorts, &thread(comments)) as i64
+}
+
 fn thread(comments: &[Value]) -> Vec<red_bounce::RedBounceComment> {
     comments.iter().map(thread_comment).collect()
 }

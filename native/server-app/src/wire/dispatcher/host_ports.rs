@@ -11,12 +11,11 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 use topics_server_chat::ports::HeadlessHost;
-use topics_server_chat::turn::headless_turns::{run_headless_reattach, run_headless_turn, HeadlessOptions};
-use topics_server_claude_code::api::{ClaudeCode, SessionTracker};
+use topics_server_chat::turn::headless_turns::{run_headless_reattach, run_headless_turn};
+use topics_server_claude_code::api::SessionTracker;
 use topics_server_claude_code::session::tracker::Tracker;
 use topics_server_dispatcher::ports::{CreatedTopic, HostPorts, LiveWorktree, PortError, PortFuture, PortResult, ResolvedProject};
 use topics_server_dispatcher::ports_remote::RemoteNodePorts;
-use topics_server_native_agent::host::NativeAgent;
 use topics_server_providers::registry::snapshot::SnapshotManager;
 use topics_server_providers::registry::Registry;
 use topics_server_tasks::ports::CardPorts;
@@ -30,12 +29,13 @@ mod chats;
 mod delivery;
 mod machine;
 mod projects;
-mod run;
+mod runtime;
 mod store;
 #[cfg(test)]
 mod tests;
 
-pub(super) use run::{not_wired, on_main, on_thread, set_main_runtime, wait};
+pub(super) use runtime::{not_wired, on_main, on_thread, set_main_runtime, wait};
+use runtime::{headless, headless_options, live_turn_owner, missing_headless, ready_timeout};
 
 fn refused(message: String) -> PortError {
     PortError::new(message)
@@ -53,36 +53,6 @@ fn worktree_failed(error: WorktreeError) -> PortError {
 /// `WorktreeRefusalError`: the card parks with the reason instead of retrying.
 fn no_worktrees() -> PortError {
     PortError { message: not_wired("server-worktrees::WorktreeManager"), code: None, name: Some("WorktreeRefusalError".into()) }
-}
-
-fn headless_options(opts: &Value) -> HeadlessOptions {
-    let ms = |key: &str| opts[key].as_f64().filter(|n| n.is_finite()).map(|n| n as i64);
-    HeadlessOptions { timeout_ms: ms("timeoutMs").unwrap_or(0), idle_ms: ms("idleMs") }
-}
-
-/// The providers that keep a turn alive across a restart, as `liveTurnOwner` asks them.
-async fn live_turn_owner(app: Arc<crate::App>, session_key: String) -> Option<&'static str> {
-    let mut claims: Vec<(&'static str, bool)> = Vec::new();
-    if let Some(native) = app.services.find::<NativeAgent>().and_then(|agent| agent.current()) {
-        if native.has_live_session(&session_key).await {
-            let alive = native.live_detached_sessions().await.map_or(true, |live| live.contains(&session_key));
-            claims.push(("topics", alive));
-        }
-    }
-    if let Some(claude) = app.services.find::<super::super::claude_code::ClaudeCodeEngine>().and_then(|e| e.get()) {
-        if claude.has_live_session(&session_key).await {
-            claims.push(("claude-code", true));
-        }
-    }
-    claims.iter().find(|(_, alive)| *alive).or_else(|| claims.first()).map(|(name, _)| *name)
-}
-
-fn missing_headless() -> PortError {
-    PortError::new(not_wired("server-app::wire::chat::Headless"))
-}
-
-fn headless(app: &crate::App) -> Option<Arc<super::super::chat::Headless>> {
-    app.services.find::<super::super::chat::Headless>()
 }
 
 impl DispatcherHost {
@@ -119,6 +89,14 @@ impl DispatcherHost {
         )
     }
 
+    fn landing(&self) -> Option<Arc<crate::wire::landing::LandingDesk>> {
+        let desk = self.app.services.find::<crate::wire::landing::LandingDesk>();
+        if desk.is_none() {
+            not_wired("server-landing::LandingDesk");
+        }
+        desk
+    }
+
     fn board_of_task(&self, task_id: &str) -> Option<String> {
         self.cell("SELECT project_id FROM tasks WHERE id = ?", task_id)
     }
@@ -138,6 +116,16 @@ impl HostPorts for DispatcherHost {
 
     fn machine_turns_hold(&self, session_key: &str) -> Option<String> {
         (!crate::wire::turn_ceiling::has_place(&self.app, session_key)).then(topics_server_tasks::machine_turns_full_reason)
+    }
+
+    fn machine_hot(&self) -> Option<String> {
+        (crate::wire::metering::heat::level(&self.app) >= 2).then(topics_server_tasks::machine_hot_reason)
+    }
+
+    fn release_place(&self, session_key: &str) {
+        if let Some(ceiling) = crate::wire::turn_ceiling::door(&self.app).and_then(|d| d.ceiling().cloned()) {
+            ceiling.release(session_key);
+        }
     }
 
     fn machine_turns_full(&self) -> Option<String> {
@@ -356,6 +344,57 @@ impl HostPorts for DispatcherHost {
         Some(on_thread(move || Ok(desk.capture_delivery_for_edge(&task))))
     }
 
+    fn measure_delivery(&self, task_id: &str) -> Option<PortFuture<PortResult<()>>> {
+        let (desk, task) = (self.landing()?, task_id.to_string());
+        Some(on_thread(move || desk.measure_node_delivery(&task).map_err(refused)))
+    }
+
+    fn prove_delivery(&self, task_id: &str, branch: &str) -> Option<PortFuture<PortResult<Option<String>>>> {
+        remote::delivery::prove_delivery(&self.app, task_id, branch)
+    }
+
+    fn has_work_ref_check(&self) -> bool {
+        self.landing().is_some()
+    }
+
+    fn work_ref_before_review(&self, task_id: &str, branch: &str) -> Option<PortFuture<PortResult<Option<String>>>> {
+        let (desk, task, branch) = (self.landing()?, task_id.to_string(), branch.to_string());
+        Some(on_thread(move || desk.work_ref_before_review(&task, &branch).map_err(refused)))
+    }
+
+    fn has_publish_delivery(&self) -> bool {
+        self.landing().is_some()
+    }
+
+    fn publish_delivery(&self, task_id: &str) -> Option<PortFuture<PortResult<Option<String>>>> {
+        let (desk, task) = (self.landing()?, task_id.to_string());
+        Some(on_thread(move || desk.publish_node_branch(&task).map_err(refused)))
+    }
+
+    fn has_measure_red(&self) -> bool {
+        self.landing().is_some()
+    }
+
+    fn measure_delivery_red(&self, task_id: &str, wait_ceiling_ms: i64, on_slot: Box<dyn FnOnce() + Send>) -> PortFuture<PortResult<Value>> {
+        use topics_server_landing::github::node_delivery_meter::BeforeReview;
+        let Some(desk) = self.landing() else { return Box::pin(async { Ok(Value::Null) }) };
+        let (task, ceiling) = (task_id.to_string(), std::time::Duration::from_millis(u64::try_from(wait_ceiling_ms).unwrap_or(0)));
+        let asked = desk.clone();
+        let measured = on_thread(move || asked.measure_before_review(&task, ceiling, on_slot).map_err(refused));
+        Box::pin(async move {
+            let answer = measured.await;
+            // A verdict cut by the shutdown would move the card: the next process measures it.
+            if desk.measures_are_stopping() {
+                std::future::pending::<()>().await;
+            }
+            Ok(match answer? {
+                BeforeReview::Pass => Value::Null,
+                BeforeReview::Red(red) => Value::String(red),
+                BeforeReview::NotMeasured => Value::Bool(false),
+            })
+        })
+    }
+
     fn prepare_preview(&self, task_id: &str) -> Option<PortFuture<PortResult<()>>> {
         let Some(previews) = self.app.services.find::<super::super::review::Previews>() else {
             not_wired("server-review::PreviewManager");
@@ -501,6 +540,11 @@ impl HostPorts for DispatcherHost {
     fn checks_running(&self) -> Option<PortResult<u32>> {
         let gate = self.app.services.find::<super::super::review::ChecksGate>();
         Some(Ok(gate.map_or(0, |gate| u32::try_from(gate.running_count()).unwrap_or(u32::MAX))))
+    }
+
+    fn delivery_in_flight(&self, task_id: &str) -> bool {
+        let api = self.app.services.find::<topics_server_tasks_api::TasksApi>();
+        api.is_some_and(|api| api.delivering(task_id)) || self.app.services.find::<crate::wire::landing::LandingDesk>().is_some_and(|desk| desk.is_delivering(task_id))
     }
 
     fn checks_off_lane(&self, task_id: &str) -> bool {
@@ -670,6 +714,10 @@ impl HostPorts for DispatcherHost {
 
     // The remote lane: `dispatcher/remote*`.
     fn node_ports(&self) -> Option<Arc<dyn RemoteNodePorts>> {
+        #[cfg(test)]
+        if let Some(node) = self.app.services.find::<super::FakeNode>() {
+            return Some(Arc::new(node.0.clone()));
+        }
         Some(Arc::new(remote::RemoteNodes { app: self.app.clone() }))
     }
     fn overflow_machines(&self) -> Option<PortResult<Vec<Value>>> {
@@ -699,33 +747,7 @@ impl HostPorts for DispatcherHost {
     fn cloud_refuses_project(&self, project_id: &str) -> Option<Value> {
         remote::machines::cloud_refuses_project(&self.app, project_id)
     }
-    fn has_work_ref_check(&self) -> bool {
-        remote::delivery::has_work_ref_check(&self.app)
-    }
-    fn work_ref_before_review(&self, task_id: &str, branch: &str) -> Option<PortFuture<PortResult<Option<String>>>> {
-        remote::delivery::work_ref_before_review(&self.app, task_id, branch)
-    }
-    fn measure_delivery(&self, task_id: &str) -> Option<PortFuture<PortResult<()>>> {
-        remote::delivery::measure_delivery(&self.app, task_id)
-    }
-    fn prove_delivery(&self, task_id: &str, branch: &str) -> Option<PortFuture<PortResult<Option<String>>>> {
-        remote::delivery::prove_delivery(&self.app, task_id, branch)
-    }
-    fn has_publish_delivery(&self) -> bool {
-        remote::delivery::has_publish_delivery(&self.app)
-    }
-    fn publish_delivery(&self, task_id: &str) -> Option<PortFuture<PortResult<Option<String>>>> {
-        remote::delivery::publish_delivery(&self.app, task_id)
-    }
-    fn has_measure_red(&self) -> bool {
-        remote::delivery::has_measure_red(&self.app)
-    }
-    fn measure_ceiling_ms(&self) -> Option<i64> {
-        remote::delivery::measure_ceiling_ms(&self.app)
-    }
-    fn measure_delivery_red(&self, task_id: &str, wait_ceiling_ms: i64, on_slot: Box<dyn FnOnce() + Send>) -> PortFuture<PortResult<Value>> {
-        remote::delivery::measure_delivery_red(&self.app, task_id, wait_ceiling_ms, on_slot)
-    }
+
     fn has_media_save(&self) -> bool {
         true
     }
@@ -767,10 +789,4 @@ impl HostPorts for DispatcherHost {
         let caps: Option<MachineCapabilities> = serde_json::from_value(capabilities.clone()).ok();
         !missing_capabilities(caps.as_ref(), reported).is_empty()
     }
-}
-
-/// `worktreeReadyMs`.
-fn ready_timeout() -> std::time::Duration {
-    let written = std::env::var("TOPICS_WORKTREE_READY_MS").ok().and_then(|v| v.parse::<u64>().ok()).filter(|n| *n > 0);
-    std::time::Duration::from_millis(written.unwrap_or(600_000).max(60_000))
 }

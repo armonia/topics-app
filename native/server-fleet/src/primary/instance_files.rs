@@ -42,6 +42,7 @@ pub fn entries() -> Vec<InstanceEntry> {
         installation,
         state("memory", vec![format!(r"memory/{TOPIC_ID}\.md")]),
         single(".state/claude-cloud-runs.json"),
+        single(".state/claude-cloud-pace.json"),
         single(".state/vapid-keys.json"),
         app("agent-engine.json"),
         app("waiting-items.json"),

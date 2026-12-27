@@ -150,7 +150,7 @@ export function createKickoff(ctx: DispatcherCtx) {
   // The e2e rule of a board that declares E2E_CI_CHECK (KANBAN-84).
   const E2E_CI_KICKOFF_LINE =
     "- E2E RUNS ON GITHUB CI, NEVER HERE: once the gates above are green the board (not you) pushes the commit it measured to your branch, " +
-    "opens or reuses a draft pull request and waits for the e2e jobs of that exact commit (15-45 min; `update_task` stays open, do not call it again). " +
+    "opens or reuses a draft pull request and waits for the e2e jobs of that exact commit (15-45 min, in the background: `update_task` answers at once, do not call it again and end your turn). " +
     "The proof of your e2e spec comes from the CI of your branch, which the board reads when you deliver. A red job comes back with its name and `gh run view --job <id> --log-failed`; " +
     "no verdict for that commit (cancelled, superseded, timed out, GitHub unreachable) is NOT MEASURED: not your red, and the card still stays out of review.";
 
@@ -351,7 +351,7 @@ export function createKickoff(ctx: DispatcherCtx) {
         `- Do NOT create subtasks and do NOT rename the task: the board is ONE and shared between the ${total} attempts — you would get ${total} copies of everything.`,
         "- Do NOT write in the task thread (it is shared): your report is the LAST message of this turn, and that is what goes into the comparison.",
         "- COMMIT everything on your branch before you finish: an attempt with uncommitted work counts as 'no changes' and is discarded.",
-        "- DO NOT TOUCH main: no push, no merge TOWARDS main — landing is a human decision. Rebasing YOUR branch onto the trunk (`git rebase main` — the LOCAL main, which is where the land merges and into which the land brings `origin/main` by itself) is allowed instead, and it is the right move when the land says your commits collide — the rebase onto the UPDATED main, not a merge of main into the branch.",
+        "- DO NOT TOUCH main: no push, no merge TOWARDS main — landing is a human decision. Rebasing YOUR branch onto the trunk (`git rebase main` — the LOCAL main, which is where the land merges and into which the land brings `origin/main` by itself; in a repo with no local `main`, rebase onto `origin/main`) is allowed instead, and it is the right move when the land says your commits collide — the rebase onto the UPDATED main, not a merge of main into the branch.",
         // Stessa costante del kickoff normale: un tentativo che lascia il ramo
         // con un cancello rosso parte svantaggiato al confronto, e il tentativo
         // SCELTO è quello che poi finisce su main.

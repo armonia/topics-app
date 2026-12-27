@@ -55,6 +55,7 @@ const broken = (): HealthInput => ({
   contradictions: [{ id: "k1", sources: ["base", "user rules"], about: "reply language" }],
   tools: [{ name: "github", ok: false, reason: "connection refused" }],
   sharedRulesPresent: false,
+  rustFrontDown: true,
   consistency: {
     projectIssues: [
       { kind: "duplicate-path", label: "Site", ref: "p2" },

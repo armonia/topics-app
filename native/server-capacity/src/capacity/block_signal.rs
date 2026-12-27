@@ -86,7 +86,7 @@ impl BlockSignal {
             ("pressure", pressure),
         ];
         let said = |(kind, reason): &(&str, Option<&str>)| {
-            reason.filter(|r| !r.is_empty()).map(|r| DispatchBlock { kind: kind.to_string(), reason: r.to_string() })
+            reason.filter(|r| !r.is_empty()).map(|r| DispatchBlock { kind: kind.to_string(), reason: r.to_string(), heat: false })
         };
         self.set_block(ranked.iter().find_map(said));
         ranked.iter().find_map(|(_, reason)| *reason).map(str::to_string)
@@ -171,7 +171,7 @@ mod tests {
     #[test]
     fn a_held_resume_counts_only_while_the_row_says_the_same() {
         let signal = BlockSignal::default();
-        signal.set_held_resume("t", Some(DispatchBlock { kind: "resources".into(), reason: "floor".into() }));
+        signal.set_held_resume("t", Some(DispatchBlock { kind: "resources".into(), reason: "floor".into(), heat: false }));
         assert!(signal.held_resume("t", Some("floor")).is_some());
         assert!(signal.held_resume("t", Some("other")).is_none());
         assert!(signal.held_resume("t", None).is_none());

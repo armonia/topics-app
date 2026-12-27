@@ -38,6 +38,24 @@ impl NoticeContext for Notices {
     }
 }
 
+/// Says in the chat that the background work of a reaped session was closed.
+pub(crate) fn post_closed_work(app: &Arc<App>, session_key: &str, topic_id: &str, closed: &[(Vec<String>, String, bool)]) {
+    let notices = Arc::new(BackgroundNotices::new(Arc::new(SystemClock), Arc::new(Notices { app: app.clone() })));
+    let target = NoticeTarget { session_key: session_key.to_string(), topic_id: topic_id.to_string() };
+    for (tasks, why, cron) in closed {
+        let mut facts = serde_json::json!({ "kind": "background-notice", "event": "closed", "tasks": tasks, "why": why });
+        if *cron {
+            facts["cron"] = true.into();
+        }
+        if let Err(error) = notices.post_background_notice(&target, &facts) {
+            eprintln!("[chat-reattach] {session_key}: the closed work is not said: {error}");
+        }
+    }
+    if notices.next_deadline().is_some() {
+        tokio::runtime::Handle::current().spawn(write_when_due(notices));
+    }
+}
+
 /// Blocking. Never fails the request: the change is saved either way, and the
 /// next natural respawn applies it.
 pub(super) fn after_config_change(host: &Host, topic: &Value, autonomy_before: &Value, model_before: &Value, effort_changed: bool) {

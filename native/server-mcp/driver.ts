@@ -11,7 +11,7 @@ import { createInterface } from "node:readline";
 import { agentTypeDescription, readAgentProfiles } from "../../server/lib/agent-profiles";
 import { parseCodexRollout } from "../../server/lib/codex-transcript-import";
 import { readSessionToken, sessionHeaders } from "../../server/lib/session-token";
-import { CHECKS_LEG_MS } from "../../server/services/checks-gate";
+import { DELIVERY_ANSWER_LEG_MS } from "../../server/mcp/board-tools";
 import { subagentWakeText } from "../../server/services/subagent-wake";
 import { renderViewAppShell } from "../../server/views/view-html";
 import { askImagePath, cleanImageRef, cleanImageRefs, questionImageRefs, talksAboutPictures } from "../../shared/ask-images";
@@ -45,7 +45,7 @@ const PORTS: Record<string, (...args: any[]) => unknown> = {
   landActionLabel: () => LAND_ACTION_LABEL,
   parkedWaitedOut: () => PARKED_WAITED_OUT,
   hasCodeToLand,
-  checksLegMs: () => CHECKS_LEG_MS,
+  checksLegMs: () => DELIVERY_ANSWER_LEG_MS,
   subagentWakeText: (r) => subagentWakeText([r]),
   cleanImageRef,
   cleanImageRefs,

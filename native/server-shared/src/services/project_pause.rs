@@ -166,6 +166,12 @@ fn upsert(db: &Connection, project_id: &str, patch: Patch) -> Rows<()> {
     Ok(())
 }
 
+/// The three columns of the brake; `None` keeps what is there. The limit a
+/// person chose is left as it is.
+pub fn write_brake(db: &Connection, project_id: &str, paused_at: Option<Option<String>>, continued_until_pct: Option<Option<f64>>, hold_until: Option<Option<i64>>) -> Rows<()> {
+    upsert(db, project_id, Patch { paused_at, continued_until_pct, hold_until, ..Default::default() })
+}
+
 /// The limit chosen from the project's menu; `None` is "None".
 pub fn set_project_limit(db: &Connection, project_id: &str, limit_24h_pct: Option<f64>) -> Rows<()> {
     upsert(db, project_id, Patch { limit_24h_pct: Some(limit_24h_pct), ..Default::default() })

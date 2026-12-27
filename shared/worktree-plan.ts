@@ -6,7 +6,7 @@
  */
 
 /** What the cleanup sees a folder or a row as. */
-export type WorktreePlanClass = "tracked" | "orphan" | "ghost" | "row-no-folder" | "foreign" | "quarantined";
+export type WorktreePlanClass = "tracked" | "orphan" | "ghost" | "row-no-folder" | "foreign" | "quarantined" | "branch";
 
 /** One line of the preview: a folder (or a row) and what the next pass would do to it. */
 export interface WorktreePlanEntryPayload {

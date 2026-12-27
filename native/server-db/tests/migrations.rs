@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use topics_server_db::rusqlite::Connection;
-use topics_server_db::{embedded_migrations, run_migrations, Env, MigrationSource};
+use topics_server_db::{embedded_migrations, run_migrations, unknown_migrations, Env, MigrationSource};
 
 struct Quiet;
 
@@ -211,4 +211,18 @@ INSERT INTO t SELECT x, hex(zeroblob(50)) FROM c;";
         drop(folder);
     }
     assert!(cut > 0, "no kill landed inside the migration");
+}
+
+#[test]
+fn only_a_migration_the_binary_does_not_carry_is_unknown() {
+    let dir = std::env::temp_dir().join(format!("unknown-migrations-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(unknown_migrations(&dir).unwrap().is_empty(), "no folder");
+    std::fs::create_dir_all(&dir).unwrap();
+    let known = embedded_migrations()[0].0;
+    for name in [known, "99990101000000-b.sql", "99990101000000-a.sql", "notes.md"] {
+        std::fs::write(dir.join(name), "").unwrap();
+    }
+    assert_eq!(unknown_migrations(&dir).unwrap(), ["99990101000000-a.sql", "99990101000000-b.sql"]);
+    let _ = std::fs::remove_dir_all(&dir);
 }

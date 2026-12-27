@@ -5,6 +5,7 @@ pub mod api;
 pub mod card_action;
 pub mod cards;
 pub mod chat_door;
+pub mod chat_switch;
 pub mod command;
 pub mod command_runner;
 pub mod cron;
@@ -20,5 +21,7 @@ pub mod routes;
 pub mod store;
 pub mod time;
 
+#[cfg(test)]
+mod chat_switch_tests;
 #[cfg(test)]
 mod tests;

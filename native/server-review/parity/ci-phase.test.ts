@@ -975,7 +975,7 @@ describe("waits for a pull request", () => {
   const sweep = (l: Look, more: object = {}): PrStep => ({ op: "sweep", now: T0 + 1000, look: l, wake: "done", ...more });
   const see = (wait = 0): PrStep => ({ op: "get", now: T0, wait });
 
-  async function play(tally: Tally, name: string, steps: PrStep[], gh?: { answers: Answers; graphql: Reply }) {
+  async function play(tally: Tally, name: string, steps: PrStep[], gh?: { answers: Answers; graphql: Reply }, named: Array<{ repo: string; prNumber: number }> = []) {
     const side = () => {
       const file = join(scratch("waits"), "w.db");
       const db = new Database(file, { create: true });
@@ -991,6 +991,7 @@ describe("waits for a pull request", () => {
     let now = T0;
     const waits = prWaits.createPrWaits({
       db: a.db, now: () => new Date(now), chatOpen: a.open, onChanged: (id) => { a.events.push(["changed", id]); },
+      watched: () => named, onEnded: (repo, number, state) => { a.events.push(["ended", repo, number, state]); },
       wakeChat: async (t) => a.wake(t.id, t.ownerId, t.wakeText) as any,
       read: gh ? prWaits.ghPrReader(restOf(gh.answers, a.events, gh.graphql) as any) : async (repo, number) => ({ ok: true, value: a.read(repo, number) as any }),
     });
@@ -1006,10 +1007,10 @@ describe("waits for a pull request", () => {
       } else ts.push(s.op === "cancel" ? waits.cancel(id) : s.op === "get" ? waits.get(id) : await waits.sweep());
     }
     const b = side();
-    const rust = await call("prWaits", { db: b.file, steps, gh: !!gh }, {
+    const rust = await call("prWaits", { db: b.file, steps, gh: !!gh, named }, {
       step: (i) => b.at(i), readPr: (repo, number) => b.read(repo, number), chatOpen: (key) => b.open(key), wake: (id, owner, text) => b.wake(id, owner, text),
       ...(gh ? { spawn: restOf(gh.answers, b.events, gh.graphql) } : {}),
-    }, (_name, args) => { b.events.push(["changed", args[0]]); });
+    }, (event, args) => { b.events.push([event, ...(args as unknown[])]); });
     tally.check(`pr waits, ${name}: answers`, steps, erased(ts), erased(rust));
     tally.check(`pr waits, ${name}: events`, steps, erased(a.events), erased(b.events));
     tally.check(`pr waits, ${name}: rows`, steps, erased(a.rows()), erased(b.rows()));
@@ -1031,6 +1032,7 @@ describe("waits for a pull request", () => {
       { repo: "A_b.c-1/x.Y" }, { prNumber: 2 ** 31 },
     ]) await play(tally, "create", [create(bad), see()]);
     await play(tally, "queued, then merged, woken once", [create(), sweep(queued), see(), sweep(queued), sweep(merged), see(), sweep(merged)]);
+    await play(tally, "named by a chat", [create(), sweep(merged), sweep(merged), sweep(queued), sweep(queued), sweep(merged)], undefined, [{ repo: "o/named", prNumber: 9 }]);
     await play(tally, "dequeued", [create({ until: "dequeued" }), sweep(queued), sweep(look()), sweep(look({ ejectedReason: "FAILED\nCHECKS" })), see()]);
     await play(tally, "dequeued with no reason", [create({ until: "dequeued" }), sweep(look({ ejectedReason: " " })), see()]);
     await play(tally, "a state of the queue that is unknown", [create(), sweep(look({ inMergeQueue: true })), see()]);

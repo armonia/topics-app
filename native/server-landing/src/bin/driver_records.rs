@@ -109,7 +109,7 @@ impl Link {
                 return on(if op == "archivedSentence" { json!(merge_note::archived_sentence(&notes)) } else { json!(merge_note::merged_into(&notes).map(|(id, title)| json!({ "id": id, "title": title }))) });
             }
             "pickFeedback" => {
-                let thread: Vec<_> = a["thread"].as_array().unwrap().iter().map(|c| feedback::ThreadComment { id: text(c, "id"), author: text(c, "author"), content: text(c, "content"), kind: c["kind"].as_str().map(str::to_string), created_at: text(c, "createdAt") }).collect();
+                let thread: Vec<_> = a["thread"].as_array().unwrap().iter().map(|c| feedback::ThreadComment { id: text(c, "id"), author: text(c, "author"), content: text(c, "content"), kind: c["kind"].as_str().map(str::to_string), origin: c["origin"].as_str().map(str::to_string), created_at: text(c, "createdAt") }).collect();
                 return on(feedback_json(&feedback::pick_feedback(&thread)));
             }
             "unansweredFeedback" => return on(feedback_json(&feedback::unanswered_feedback(&feedback_items(&a["items"]), &text(a, "summary")))),

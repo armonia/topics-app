@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use super::land::Landing;
+use super::land::{comparable_main, Landing};
 use super::on_main;
 use super::queue::RepoQueue;
 use super::realign::Realignment;
@@ -114,7 +114,7 @@ impl TaskAutoMerge {
                 let missing = match declared.as_ref().and_then(|d| filled(d.repo_path.as_deref())) {
                     Some(repo) => {
                         let branch = declared.as_ref().and_then(|d| filled(d.branch.as_deref())).or_else(|| filled(delivery.branch.as_deref()));
-                        on_main::missing(ports, repo, sha, &ports.card.default_branch_of(repo)?, branch)?
+                        on_main::missing(ports, repo, sha, &comparable_main(ports, repo, &ports.card.default_branch_of(repo)?)?, branch)?
                     }
                     None => Some(format!("il checkout del progetto non si trova, quindi non so se il commit `{}` sia su main", head(sha, 8))), // allow-italian: shown on the card
                 };

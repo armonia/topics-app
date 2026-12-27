@@ -376,6 +376,9 @@ struct Account {
     probe_repo: Option<String>,
 }
 
+/// Whoever counts what the sessions that ended lately have burnt.
+pub type EndedHook = Arc<dyn Fn(&str, i64) + Send + Sync>;
+
 struct Shared {
     deps: CloudNodeDeps,
     runs: Arc<Mutex<HashMap<String, Run>>>,
@@ -385,6 +388,8 @@ struct Shared {
     slots: CloudSlots,
     /// One writer at a time of the state file.
     disk: Mutex<()>,
+    /// Told `(account, started_at)` of each session leaving the live ones.
+    on_ended: Mutex<Option<EndedHook>>,
     /// Two launches never both take an account's last room.
     choosing: Mutex<()>,
 }
@@ -476,9 +481,21 @@ impl Shared {
     /// A finished session stays readable until the board cancels it: a restart between this
     /// report and the delivery written on the card reads it again, instead of an unknown run
     /// answered «working» for ever.
+    /// A session leaving the live ones: the pace still sees its burn for a few
+    /// hours. Delivered ones were counted at `settle`.
+    fn ended(&self, run: &PersistedRun) {
+        let hook = lock(&self.on_ended).clone();
+        if let (Some(hook), Some(account), Some(started_at), false) = (hook, run.account.as_deref(), run.started_at, run.delivered) {
+            hook(account, started_at);
+        }
+    }
+
     fn settle(&self, sid: &str) -> Result<(), CloudError> {
         match persisted_run(&self.persisted(), sid) {
-            Some(run) => self.persist(sid, &PersistedRun { delivered: true, ..run }),
+            Some(run) => {
+                self.ended(&run);
+                self.persist(sid, &PersistedRun { delivered: true, ..run })
+            }
             None => Ok(()),
         }
     }
@@ -486,6 +503,9 @@ impl Shared {
     fn forget(&self, sid: &str) -> Result<(), CloudError> {
         let _writer = lock(&self.disk);
         let mut all = self.persisted();
+        if let Some(run) = persisted_run(&all, sid) {
+            self.ended(&run);
+        }
         if all.shift_remove(sid).is_some() {
             self.save(&all).map_err(|e| CloudError::Other(e.to_string()))?;
         }
@@ -1148,13 +1168,17 @@ impl CloudNode {
                 .collect()
         });
         let load = AccountLoad::new(now, on_disk, in_memory);
-        let shared = Shared { deps, runs, account, refusals, load, slots, disk: Mutex::default(), choosing: Mutex::default() };
+        let shared = Shared { deps, runs, account, refusals, load, slots, disk: Mutex::default(), on_ended: Mutex::default(), choosing: Mutex::default() };
         Self { shared: Arc::new(shared), probing: Flight::default() }
     }
 
     /// Sessions alive on an account, launches in flight and sessions on disk included.
     pub fn load_of(&self, account: &str) -> Load {
         self.shared.load.of(account)
+    }
+
+    pub fn on_session_ended(&self, hook: EndedHook) {
+        *lock(&self.shared.on_ended) = Some(hook);
     }
 
     /// Until when this account does not reach the repository.

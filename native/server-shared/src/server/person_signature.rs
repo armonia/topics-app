@@ -215,6 +215,16 @@ pub async fn is_verified_person(req: &PersonRequest, ctx: &PersonContext<'_>, po
     *req.verdict.get_or_init(|| verdict)
 }
 
+/// `isSignedByThisApp`: a person, and the registered key of the app of this
+/// machine over this request. No passkey, no internal request, no missing key.
+pub async fn is_signed_by_this_app(req: &PersonRequest, ctx: &PersonContext<'_>, port: &impl PersonPort) -> bool {
+    if resolve_request_signer(&req.headers, ctx.db, ctx.home, port) != RequestSigner::Human {
+        return false;
+    }
+    let registered = port.current_person_key(ctx.home).await;
+    registered.as_deref().and_then(public_key).is_some_and(|key| signature_is_valid(req, &key, ctx.now))
+}
+
 /// `isPersonByInterface`: for the actions that ask for a click and nothing more.
 pub fn is_person_by_interface(headers: &Headers, db: Option<&Connection>, home: &str, port: &impl PersonPort) -> bool {
     resolve_request_signer(headers, db, home, port) == RequestSigner::Human

@@ -1,0 +1,90 @@
+{
+  "_comment": "Names written by hand that may stay, for scripts/ui-names-scan.ts. `{}` stands for a value. An entry that no longer matches fails the gate: remove it.",
+  "exceptions": [
+    {
+      "file": "client/src/app/AppSidebar.tsx",
+      "text": "Topics sidebar",
+      "why": "Heard by a screen reader, never seen; it is the selector of 165 test files."
+    },
+    {
+      "file": "client/src/components/Chat/MessageList.tsx",
+      "text": "Messages for {}",
+      "why": "Heard by a screen reader, never seen; it is the selector of the chat tests."
+    },
+    {
+      "file": "client/src/components/Layout/ChatPanel.tsx",
+      "text": "{} panel",
+      "why": "Heard by a screen reader, never seen; it is the selector of the layout tests."
+    },
+    {
+      "file": "client/src/components/Sidebar/TopicTree.tsx",
+      "text": "{} project",
+      "why": "Heard by a screen reader, never seen; it is the selector of the sidebar tests; the row also shows its name."
+    },
+    {
+      "file": "client/src/components/Sidebar/TopicTree.tsx",
+      "text": "Collapse {}",
+      "why": "Heard by a screen reader, never seen; it is the selector of seven sidebar tests; `aria-expanded` carries the state."
+    },
+    {
+      "file": "client/src/components/Sidebar/TopicTree.tsx",
+      "text": "Expand {}",
+      "why": "Heard by a screen reader, never seen; it is the selector of seven sidebar tests; `aria-expanded` carries the state."
+    },
+    {
+      "file": "client/src/components/Browser/BrowserDevControls.tsx",
+      "text": "Console",
+      "why": "The browser's console has this name in both languages."
+    },
+    {
+      "file": "client/src/components/Modals/NewTopicModal.tsx",
+      "text": "Worktree",
+      "why": "A git term, the same in both languages."
+    },
+    {
+      "file": "client/src/components/Processes/RemoteMachineSection.tsx",
+      "text": "{} GB",
+      "why": "A unit of measure."
+    },
+    {
+      "file": "client/src/components/Sidebar/AppearanceLevelBody.tsx",
+      "text": "Lingua · Language",
+      "why": "Both languages at once: the control that changes the language has to be found from either."
+    },
+    {
+      "file": "client/src/components/Sidebar/UserMenuTopicsNav.tsx",
+      "text": "Topics",
+      "why": "The name of the product."
+    },
+    {
+      "file": "client/src/state/pane/devOverlay/MutationLogOverlay.tsx",
+      "text": "Pane Mutation Log",
+      "why": "Developer overlay, opened by hand from the console: not a surface of the product."
+    },
+    {
+      "file": "client/src/state/pane/devOverlay/MutationLogOverlay.tsx",
+      "text": "Clear",
+      "why": "Developer overlay, opened by hand from the console: not a surface of the product."
+    },
+    {
+      "file": "client/src/state/pane/devOverlay/MutationLogOverlay.tsx",
+      "text": "Export NDJSON",
+      "why": "Developer overlay, opened by hand from the console: not a surface of the product."
+    },
+    {
+      "file": "client/src/state/pane/devOverlay/MutationLogOverlay.tsx",
+      "text": "Expand",
+      "why": "Developer overlay, opened by hand from the console: not a surface of the product."
+    },
+    {
+      "file": "client/src/state/pane/devOverlay/MutationLogOverlay.tsx",
+      "text": "Collapse",
+      "why": "Developer overlay, opened by hand from the console: not a surface of the product."
+    },
+    {
+      "file": "client/src/state/pane/devOverlay/MutationLogOverlay.tsx",
+      "text": "Close",
+      "why": "Developer overlay, opened by hand from the console: not a surface of the product."
+    }
+  ]
+}

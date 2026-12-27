@@ -5,7 +5,7 @@
 //   bun native/server-browser/page-js/generate.ts --check  # exit 1 if stale
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { SNAPSHOT_FN } from "../../../shared/browser-snapshot-core";
+import { SNAPSHOT_FN, UPLOAD_FN } from "../../../shared/browser-snapshot-core";
 import { DESCRIBE_ELEMENT_FN } from "../../../shared/element-describe";
 import { extractFieldsOnPage } from "../../../server/browser-snapshot";
 import { extractIndexedElementsOnPage, captureAnnotatedScreenshotOnPage } from "../../../server/browser-dom-walker";
@@ -45,6 +45,16 @@ function resolveElementFn(): string {
   return js.replace(/^export const f = /, "").replace(/;\s*$/, "");
 }
 
+/** The checks of `browser_verify`, the function its handler hands to the page. */
+function verifyFn(): string {
+  const source = readFileSync(join(root, "server/browser-verify.ts"), "utf8");
+  const start = source.indexOf("(items: BrowserVerifyCheck[]) =>");
+  const end = source.indexOf("), checks);", start);
+  if (start < 0 || end < 0) throw new Error("the checks of browser_verify not found");
+  const js = new Bun.Transpiler({ loader: "ts" }).transformSync(`export const f = ${source.slice(start, end + 1)};`);
+  return js.replace(/^export const f = /, "").replace(/;\s*$/, "");
+}
+
 const fields = recorder();
 await extractFieldsOnPage(fields.page, {});
 const walker = recorder();
@@ -63,6 +73,8 @@ const files: Record<string, string> = {
   "focused-field.js": String(declaration("FOCUSED_FIELD_FN")),
   "resolve-element.js": resolveElementFn(),
   "clear-storage.js": String(declaration("CLEAR_PAGE_STORAGE")),
+  "upload.js": String(UPLOAD_FN),
+  "verify.js": verifyFn(),
   "record-start.js": String(declaration("RRWEB_RECORD_START")),
   "record-stop.js": String(declaration("RRWEB_STOP")),
 };

@@ -136,8 +136,9 @@ fn a_recheck_that_stops_or_breaks_stops_the_merge() {
 /// refusal the same card reaches the merge.
 #[test]
 fn what_the_host_refuses_the_automatic_land_never_merges() {
-    let merged_times = |refusal: Value| {
-        let invisible = json!({ "labels": [{ "label": "invisibile" }] });
+    let reviewed = json!([{ "name": "unit", "cmd": "bun test", "ok": true }, { "name": "review", "cmd": "scheduled-review:a1a1a1a1", "ok": true }]);
+    let merged_times = |refusal: Value, checks: Value| {
+        let invisible = json!({ "labels": [{ "label": "invisibile" }], "checks": checks });
         let c = case(invisible, json!({ "files": [["docs/note.md"]], "landRefusal": [refusal] }), json!({}));
         c.flow.auto_lander().unwrap().try_land("p1", "t1", false).unwrap();
         let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
@@ -146,8 +147,9 @@ fn what_the_host_refuses_the_automatic_land_never_merges() {
         }
         c.called("tryMerge")
     };
-    assert_eq!(merged_times(Value::Null), 1);
-    assert_eq!(merged_times(json!("not wired: the host cannot merge this one")), 0);
+    assert_eq!(merged_times(Value::Null, reviewed.clone()), 1);
+    assert_eq!(merged_times(Value::Null, json!([{ "name": "unit", "cmd": "bun test", "ok": true }])), 0, "nobody but its author saw it");
+    assert_eq!(merged_times(json!("not wired: the host cannot merge this one"), reviewed), 0);
 }
 
 #[test]
@@ -355,4 +357,16 @@ fn a_delivery_waits_for_every_gate_before_it_is_sent_again() {
 #[test]
 fn lanes_follow_the_setting_then_the_machine() {
     assert_eq!((checks_lanes(None, 8), checks_lanes(None, 12), checks_lanes(Some("3.7"), 4), checks_lanes(Some("0"), 16)), (1, 2, 3, 2));
+}
+
+#[test]
+fn a_decided_land_is_asked_about_its_conflict_before_the_measure() {
+    let intent = json!({ "landIntent": "human", "checksState": "unknown" });
+    let c = case(intent.clone(), json!({ "unmeasured": [true], "freeSlot": [true], "conflictProbe": [true] }), json!({}));
+    c.flow.sweep_auto_land().unwrap();
+    assert_eq!((c.called("remeasure"), c.called("returnToCiPhase")), (0, 0));
+    // With no conflict it is measured as before.
+    let c = case(intent, json!({ "unmeasured": [true], "freeSlot": [true], "conflictProbe": [false] }), json!({}));
+    c.flow.sweep_auto_land().unwrap();
+    assert_eq!(c.called("remeasure"), 1);
 }

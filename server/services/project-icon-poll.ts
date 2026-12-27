@@ -24,6 +24,11 @@ const POLL_MS = 1_500;
  * and 81 ms of CPU on the loaded Mac of 25/12/2026, 4% of a core at a fixed 1.5 s.
  */
 const REST_PER_ROUND = 40;
+/**
+ * The rest never grows past this: a round is slow in wall time on a loaded machine while its CPU stays
+ * the same, and an icon just changed must not wait for that. The 74 folders above cost 2.4% of a core here.
+ */
+const MAX_REST_MS = 3_000;
 
 interface Polled {
   dir: string;
@@ -40,7 +45,7 @@ let lastRoundMs = 0;
 
 /** The pause after a round that took `roundMs`. */
 export function pollRestMs(roundMs: number): number {
-  return Math.max(POLL_MS, Math.round(roundMs * REST_PER_ROUND));
+  return Math.min(MAX_REST_MS, Math.max(POLL_MS, Math.round(roundMs * REST_PER_ROUND)));
 }
 
 const fileSignature = (s: Stats) => `${s.ino}:${s.size}:${s.mtimeMs}:${s.ctimeMs}`;

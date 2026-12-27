@@ -11,7 +11,7 @@ use crate::engine::ShotOptions;
 use crate::snapshot::{diff, ref_after_resnapshot, serialize, Snapshot, STALE_REF_MARK};
 use crate::{local_file, states, Deps};
 
-type Answer = Result<Value, String>;
+pub(crate) type Answer = Result<Value, String>;
 
 const REF_ACTIONS: [&str; 10] = ["click", "dblclick", "triple_click", "hover", "fill", "clear", "type", "select", "check", "uncheck"];
 const ACT_ACTIONS: [&str; 13] = ["click", "dblclick", "triple_click", "hover", "fill", "clear", "type", "select", "check", "uncheck", "press", "scroll", "get_text"];
@@ -40,10 +40,10 @@ impl ToolCaches {
 }
 
 /// `withLock`: the overlay says an agent is driving, and stops saying it even on error.
-struct Lock<'a>(&'a Deps<'a>, &'a str);
+pub(crate) struct Lock<'a>(&'a Deps<'a>, &'a str);
 
 impl<'a> Lock<'a> {
-    fn take(deps: &'a Deps<'a>, id: &'a str) -> Self {
+    pub(crate) fn take(deps: &'a Deps<'a>, id: &'a str) -> Self {
         deps.engine.broadcast_agent_active(id, true);
         Self(deps, id)
     }
@@ -224,14 +224,14 @@ pub async fn extract<'a>(deps: &'a Deps<'a>, id: &'a str, fields: Option<&Value>
     })
 }
 
-fn required_handle(tool: &str, handle: Option<&str>) -> Result<String, String> {
+pub(crate) fn required_handle(tool: &str, handle: Option<&str>) -> Result<String, String> {
     match handle.filter(|h| !h.trim().is_empty()) {
         Some(handle) => states::safe_handle(handle),
         None => Err(format!("{tool}: 'handle' (string) is required")),
     }
 }
 
-fn saved(handle: &str, state: &Value, local_storage: bool) -> Value {
+pub(crate) fn saved(handle: &str, state: &Value, local_storage: bool) -> Value {
     let count = |key: &str| state[key].as_array().map_or(0, Vec::len);
     let mut out = json!({ "ok": true, "handle": handle, "cookies": count("cookies"), "origins": count("origins"), "localStorageCaptured": local_storage });
     if !local_storage {
@@ -274,8 +274,12 @@ pub async fn load_state_anywhere<'a>(deps: &'a Deps<'a>, id: &'a str, handle: &s
     if !deps.panes.is_delegated(id) {
         return load_state(deps, id, Some(handle), false).await;
     }
-    let handle = required_handle("browser_load_state", Some(handle))?;
-    let Some((state, source)) = states::load(deps, &handle, false) else { return Ok(missing_state(&handle, false)) };
+    load_state_in_the_pane(deps, id, Some(handle), false).await
+}
+
+pub(crate) async fn load_state_in_the_pane(deps: &Deps<'_>, id: &str, handle: Option<&str>, from_external: bool) -> Answer {
+    let handle = required_handle("browser_load_state", handle)?;
+    let Some((state, source)) = states::load(deps, &handle, from_external) else { return Ok(missing_state(&handle, from_external)) };
     let result = deps.panes.delegate_op(id, "browser_load_state", json!({ "state": state })).await?;
     if result.get("error").is_some() {
         return Ok(result);
@@ -284,7 +288,7 @@ pub async fn load_state_anywhere<'a>(deps: &'a Deps<'a>, id: &'a str, handle: &s
     Ok(json!({ "ok": true, "handle": handle, "source": source, "cookies": count("cookies"), "origins": count("origins") }))
 }
 
-fn write_agent_screenshot(deps: &Deps, bytes: &[u8], id: &str, ext: &str) -> std::io::Result<String> {
+pub(crate) fn write_agent_screenshot(deps: &Deps, bytes: &[u8], id: &str, ext: &str) -> std::io::Result<String> {
     let dir = deps.topics_home.join("media").join("agent-screenshots");
     std::fs::create_dir_all(&dir)?;
     // One underscore per run of anything else.
@@ -326,6 +330,22 @@ pub async fn screenshot<'a>(deps: &'a Deps<'a>, id: &'a str, full_page: bool) ->
     Ok(json!({ "format": "jpeg", "path": path, "bytes": bytes.len(), "viewport": viewport }))
 }
 
+pub(crate) fn no_candidates(description: &str) -> Value {
+    json!({ "error": format!("browser_point: Moondream returned no candidates for \"{description}\". Try a more specific description, or use browser_observe.") })
+}
+
+/// What the vision model saw, as the agent reads it.
+pub(crate) fn seen(seen: Value, question: Option<&str>) -> Value {
+    if seen.get("error").is_some() {
+        return seen;
+    }
+    let mut out = json!({ "vision": seen["text"] });
+    if let Some(question) = question {
+        out["question"] = question.into();
+    }
+    out
+}
+
 /// `browser_point`: ask the vision model where it is, click the first answer.
 pub async fn point<'a>(deps: &'a Deps<'a>, id: &'a str, description: &str) -> Answer {
     let _lock = Lock::take(deps, id);
@@ -338,7 +358,7 @@ pub async fn point<'a>(deps: &'a Deps<'a>, id: &'a str, description: &str) -> An
         return Ok(found);
     }
     let Some(target) = found["points"].get(0) else {
-        return Ok(json!({ "error": format!("browser_point: Moondream returned no candidates for \"{description}\". Try a more specific description, or use browser_observe.") }));
+        return Ok(no_candidates(description));
     };
     deps.engine.dispatch_input(id, "click", json!({ "x": target["x"], "y": target["y"] })).await?;
     Ok(json!({ "clicked": true, "point": target }))
@@ -350,13 +370,5 @@ pub async fn read_screen<'a>(deps: &'a Deps<'a>, id: &'a str, question: Option<&
     let options = ShotOptions { format: Some("jpeg".into()), quality: Some(70.0), full_page: Some(full_page) };
     let bytes = deps.engine.screenshot(id, options).await?;
     let image = base64::engine::general_purpose::STANDARD.encode(&bytes);
-    let seen = deps.vision.describe_image(id, &image, question).await?;
-    if seen.get("error").is_some() {
-        return Ok(seen);
-    }
-    let mut out = json!({ "vision": seen["text"] });
-    if let Some(question) = question {
-        out["question"] = question.into();
-    }
-    Ok(out)
+    Ok(seen(deps.vision.describe_image(id, &image, question).await?, question))
 }

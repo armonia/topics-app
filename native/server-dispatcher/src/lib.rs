@@ -44,6 +44,7 @@ pub mod core;
 pub mod events;
 pub mod fallback;
 pub mod fanout;
+pub mod heat_card_gate;
 pub mod hold;
 pub mod kickoff;
 pub mod launch;

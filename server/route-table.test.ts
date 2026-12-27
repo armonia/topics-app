@@ -32,6 +32,7 @@ const GOLDEN_ORDER = [
   "nodeWorktreesRouter",
   "nodesRouter",
   "filesRouter",
+  "homeFilesRouter",
   "browserRouter",
   "cronRouter",
   "contextRouter",

@@ -241,6 +241,10 @@ export function landerPorts(doors: LanderDeps, recheckOf: (id: number) => Rechec
     "deps.land": port(([project, task, recheck]: [string, string, number]) => { doors.land(project, task, recheckOf(recheck)); }),
     "deps.note": port(([task, text]: [string, string]) => doors.note(task, text)),
     "deps.note_stale_checks": port(([task, checks, delivery]: [string, string | null, string]) => doors.noteStaleChecks?.(task, checks, delivery)),
+    // `undefined` (this installation cannot ask) does not travel as JSON.
+    "deps.head": port(async ([task]: [string]) => { const head = await doors.head?.(task); return head === undefined ? "unknown" : head; }),
+    "deps.head_moved": port(([task]: [string]) => doors.headMoved?.(task)),
+    "deps.left_to_person": port(([task, commit]: [string, string]) => doors.leftToPerson?.(task, commit)),
     "deps.files": port(([task, commit]: [string, string]) => doors.files?.(task, commit)),
     "deps.referenced": port(([task, commit, files]: [string, string, string[]]) => doors.referenced?.(task, commit, files)),
     "deps.live_turns": port(([insideLand]: [boolean]) => doors.liveTurns?.(insideLand ? { insideLand } : undefined)),

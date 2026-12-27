@@ -7,8 +7,8 @@ use std::time::Duration;
 use serde_json::Value;
 use topics_server_core::{dirs, Db};
 use topics_server_metering::api::{
-    project_quota, list_transcripts, DispatchUsageReader, HttpHub, HubBudget, ProjectLimits, QuotaSampler,
-    SharedProjectQuota, TranscriptCalls, TranscriptUsageReader, UsageStore,
+    count_project_quota, list_transcripts, DispatchUsageReader, HttpHub, HubBudget, ProjectLimits, QuotaSampler,
+    SharedProjectQuota, Counted, TranscriptCalls, TranscriptUsageReader, UsageStore,
 };
 use topics_server_metering::money::history::ReadingsCache;
 use topics_server_metering::money::project_limit;
@@ -49,7 +49,7 @@ impl MoneyServices {
 fn shared_quota(db: Db, home: PathBuf, history_file: PathBuf) -> SharedProjectQuota {
     let transcripts = Arc::new(Mutex::new((TranscriptCalls::default(), OldStats::default())));
     let (counting, at_home) = (db.clone(), home.clone());
-    let runner = Arc::new(move |now: f64| -> Result<Value, String> {
+    let runner = Arc::new(move |now: f64| -> Result<Counted, String> {
         let mut cache = locked(&transcripts);
         let (calls, old) = &mut *cache;
         let files = list_transcripts(&at_home.join(".claude").join("projects"), old);
@@ -57,7 +57,7 @@ fn shared_quota(db: Db, home: PathBuf, history_file: PathBuf) -> SharedProjectQu
             .read_blocking(|db| {
                 let workspace = Arc::new(MeteringWorkspace::new(db, &at_home));
                 let sources = QuotaSources { home: &at_home, history_file: &history_file, files: &files, transcripts: calls };
-                project_quota(db, workspace, project_limit::shared(), sources, now)
+                count_project_quota(db, workspace, project_limit::shared(), sources, now)
             })
             .map_err(|e| e.to_string())
     });
@@ -66,6 +66,12 @@ fn shared_quota(db: Db, home: PathBuf, history_file: PathBuf) -> SharedProjectQu
             .map_err(|e| e.to_string())
     });
     SharedProjectQuota::new(runner, limits)
+}
+
+/// `messageQuotaField` of this server: the share of one message or of the figures
+/// of one frame, `None` when the last reading cannot tell it.
+pub fn message_quota_pct(app: &App, message: &Value, provider: Option<&str>) -> Option<f64> {
+    app.services.find::<SharedProjectQuota>()?.message_quota_pct(message, provider)
 }
 
 pub fn install(app: &Arc<App>) {

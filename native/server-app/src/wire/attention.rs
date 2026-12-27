@@ -18,6 +18,8 @@ use digest::Questions;
 
 use crate::App;
 
+pub(crate) use notices::{ingest_hub_waiting, refresh_waiting_cards};
+
 pub fn install(app: &Arc<App>) {
     notices::install(app);
     mail::install(app);
@@ -36,5 +38,11 @@ pub fn start(app: &Arc<App>) {
     boot::start(app);
 }
 
+/// The rows were replaced underneath the store: it reads them again.
+pub(super) fn reload_table(app: &App) {
+    if let Some(store) = app.services.find::<std::sync::Mutex<topics_server_attention::attention::store::AttentionStore>>() {
+        store.lock().unwrap_or_else(|p| p.into_inner()).reload_table();
+    }
+}
 #[cfg(test)]
 mod tests;

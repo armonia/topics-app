@@ -1,5 +1,87 @@
 [
   {
+    "version": "2.5.173",
+    "date": "2026-12-26",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "the cloud's session limit keeps its measured cost and uses unused quota (#5806)",
+          "scope": "dispatch"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.172",
+    "date": "2026-12-26",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "a chat moved while the page connects is no longer lost until a reload (#5795)",
+          "scope": "sidebar"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.171",
+    "date": "2026-12-26",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "a refused delivery wakes the agent once per run (#5737)",
+          "scope": "board"
+        },
+        {
+          "text": "the cloud's session limit no longer pays for the Mac (#5777)",
+          "scope": "dispatch"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.170",
+    "date": "2026-12-26",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "a changed icon shows within seconds on a loaded machine too (#5720)",
+          "scope": "projects"
+        },
+        {
+          "text": "a red version PR is re-run once, then closed (#5723)",
+          "scope": "release"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.169",
+    "date": "2026-12-26",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "a redelivery replaces the CI shot of the earlier commit (#5687)",
+          "scope": "board"
+        },
+        {
+          "text": "Topics' own processes are never billed to one chat (#5714)",
+          "scope": "usage"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
     "version": "2.5.168",
     "date": "2026-12-25",
     "sections": {

@@ -224,7 +224,7 @@ impl Resume {
             })
             .collect();
         found.extend(sessions.iter().filter(|s| s.alive && s.id.starts_with("topic:")).map(|s| {
-            Survivor { session_key: s.id.clone(), kind: Kind::ClaudeCode { mid_turn: half_written.contains(&s.id) } }
+            Survivor { session_key: s.id.clone(), kind: Kind::ClaudeCode { mid_turn: half_written.contains(&s.id), closed: None } }
         }));
         let chosen = reattach::choose(db, &broker, found);
         for survivor in &chosen {

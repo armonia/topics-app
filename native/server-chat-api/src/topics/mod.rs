@@ -11,6 +11,7 @@
 #[doc(hidden)]
 pub mod fake;
 pub mod js;
+mod list;
 pub mod previews;
 pub mod projects;
 pub mod routes;
@@ -19,7 +20,8 @@ pub mod update;
 
 use serde_json::{json, Value};
 
-pub use routes::{dispatch, detect_localhost_auto_nav, list_shape};
+pub use list::list_shape;
+pub use routes::{dispatch, detect_localhost_auto_nav};
 
 /// One request, as much of it as these routes read.
 #[derive(Debug, Clone, Default)]

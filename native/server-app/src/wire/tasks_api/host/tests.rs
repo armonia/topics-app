@@ -104,3 +104,34 @@ async fn the_doors_answer_what_their_neighbours_hold() {
     .await
     .expect("ports");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_empty_branch_on_a_board_without_a_repo_does_not_block_the_delivery() {
+    let folder = Folder::new();
+    let app = app(&folder);
+    app.ctx
+        .db
+        .write(|db| {
+            db.execute_batch(
+                "INSERT INTO tasks (id, project_id, text, status, created_at, updated_at) VALUES
+                   ('empty', 'no-repo', 'a', 'in_progress', '2026-01-01', '2026-01-01'),
+                   ('worked', 'no-repo', 'b', 'in_progress', '2026-01-01', '2026-01-01'),
+                   ('unmeasured', 'no-repo', 'c', 'in_progress', '2026-01-01', '2026-01-01');
+                 INSERT INTO task_attempts (id, task_id, idx, worktree_id, state, files_changed, created_at) VALUES
+                   ('a1', 'empty', 1, 'gone-1', 'failed', 0, '2026-01-01'),
+                   ('a2', 'worked', 1, 'gone-2', 'delivered', 2, '2026-01-01'),
+                   ('a3', 'unmeasured', 1, 'gone-3', 'failed', NULL, '2026-01-01');",
+            )
+        })
+        .await
+        .expect("cards");
+    let env = Env { app };
+    tokio::task::spawn_blocking(move || {
+        let safe = |task: &str| call(&env, "task_released_delivery_safe", &[json!(task), json!("no-repo"), Value::Null]).expect("a port of this group").map_err(|e| e.message);
+        assert_eq!(safe("empty"), Ok(json!(true)));
+        assert_eq!(safe("worked"), Ok(json!(false)));
+        assert_eq!(safe("unmeasured"), Ok(json!(false)));
+    })
+    .await
+    .expect("ports");
+}

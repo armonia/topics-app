@@ -48,7 +48,9 @@ export function startDriver() {
 }
 
 const SCHEMA = `
-CREATE TABLE tasks (id TEXT PRIMARY KEY, archived INTEGER, claude_task_id TEXT, human_ask_by TEXT, description TEXT, ai_review_reminded_at TEXT, prior_commit TEXT, landing_witnessed INTEGER, ai_review_person_commit TEXT);
+CREATE TABLE tasks (id TEXT PRIMARY KEY, archived INTEGER, claude_task_id TEXT, human_ask_by TEXT, description TEXT, ai_review_reminded_at TEXT, prior_commit TEXT, landing_witnessed INTEGER, ai_review_person_commit TEXT,
+  text TEXT, status TEXT, project_id TEXT, auto_merge_intent TEXT, delivery_branch TEXT, delivery_commit TEXT, checks_json TEXT, land_intent_at TEXT, review_wait_key TEXT, review_wait_until TEXT);
+CREATE TABLE card_step_log (card_id TEXT, step TEXT, owner TEXT, actor TEXT, quote TEXT, at TEXT);
 CREATE TABLE pending_deliveries (task_id TEXT PRIMARY KEY, pathname TEXT, body_json TEXT, commit_sha TEXT, created_at TEXT, rounds INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE scheduled_review_judgments (at INTEGER);
 CREATE TABLE scheduled_review_outcomes (task_id TEXT, commit_sha TEXT, outcome TEXT, reason TEXT, at TEXT);
@@ -125,6 +127,7 @@ export class World {
       if (this.answers.commentThrows && a.content.includes(this.answers.commentThrows)) throw new Error("comment refused");
       this.comments.push({ author: a.author, kind: a.kind ?? "comment", content: a.content, createdAt: "2026-01-02T00:00:00.000Z" });
     },
+    agentBarred: () => false, setDeliveryBranch: () => {},
     setLandIntent: (a: Json) => { this.do("intent", a.taskId, a.who); this.task.landIntent = a.who; },
     settleLanded: (a: Json) => {
       this.do("settle", a.taskId, a.reason);

@@ -8,8 +8,9 @@ use serde_json::Value;
 
 use super::{checks_delivery::LegRequest, filled, owned, text, Flow, LandRunOpts};
 use crate::auto_merge::{AutoLandBoard, AutoLandCard, AutoLander};
+use crate::conflict::git::BranchHead;
 use crate::github::land_stall::LandStall;
-use crate::github::node_delivery_meter::{CheckoutAt, MeterPorts, MeteredCard, NodeDeliveryCheckout, NodeDeliveryMeter};
+use crate::github::node_delivery_meter::{CheckoutAt, CiFirst, MeterPorts, MeteredCard, NodeDeliveryCheckout, NodeDeliveryMeter};
 use topics_server_core::step_owners;
 
 use crate::ports::flow::{thread_comment, CardBundle, ChecksLeg};
@@ -35,7 +36,7 @@ impl Flow {
 
     pub(super) fn auto_land_board(&self, project_id: &str) -> Result<AutoLandBoard, String> {
         let settings = self.ports.cards.board_settings(project_id)?;
-        Ok(AutoLandBoard { auto_merge: settings.dispatch_auto_merge, declared_checks: settings.review_checks.len(), scheduled_review: Some(self.scheduled_minutes(project_id) > 0) })
+        Ok(AutoLandBoard { auto_merge: settings.dispatch_auto_merge, declared_checks: settings.review_checks.len(), scheduled_review: Some(self.reviewer_runs(project_id)), require_verdict: true })
     }
 
     /// The card as the verdict reads it, with the `archived` flag of the row.
@@ -131,6 +132,26 @@ impl AutoLandDeps for Wired {
         let flow = self.flow()?;
         Ok(flow.task(task_id, None).is_some_and(|c| flow.card_turn_is_live(&c)))
     }
+    fn head(&self, task_id: &str) -> Answer<BranchHead> {
+        Ok(self.flow()?.head_of(task_id))
+    }
+    fn head_moved(&self, task_id: &str) {
+        let Ok(flow) = self.flow() else { return };
+        let task = task_id.to_owned();
+        flow.clone().ports.host.spawn(Box::new(move || match flow.ports.host.capture_delivery(&task) {
+            Ok(()) => {
+                if let Some(card) = flow.task(&task, None) {
+                    flow.updated_frame(text(&card, "projectId").unwrap_or(""), &card);
+                }
+            }
+            Err(error) => flow.log(&format!("[auto-land] {task}: new head not captured: {error}")),
+        }));
+    }
+    fn left_to_person(&self, task_id: &str, commit: &str) {
+        if let Ok(flow) = self.flow() {
+            flow.left_to_person(task_id, Some(commit));
+        }
+    }
     fn sight_delegated(&self, task_id: &str, project_id: &str) -> Answer<bool> {
         Ok(self.flow()?.ports.host.sight_delegated(task_id, project_id))
     }
@@ -152,16 +173,31 @@ impl AutoLandDeps for Wired {
 
 impl MeterPorts for Wired {
     fn card(&self, task_id: &str) -> Option<MeteredCard> {
-        let task: Value = self.0.upgrade()?.task(task_id, None)?;
+        let flow = self.0.upgrade()?;
+        let task: Value = flow.task(task_id, None)?;
+        let mut node_run_id = None;
+        flow.ports.store.with(&mut |db| {
+            node_run_id = db.query_row("SELECT node_run_id FROM tasks WHERE id = ?", [task_id], |r| r.get::<_, Option<String>>(0)).ok().flatten();
+        });
         Some(MeteredCard {
             status: owned(&task, "status").unwrap_or_default(),
             project_id: owned(&task, "projectId").unwrap_or_default(),
             delivery_branch: owned(&task, "deliveryBranch"),
             delivery_commit: owned(&task, "deliveryCommit"),
+            node_run_id,
         })
     }
     fn has_declared_checks(&self, project_id: &str) -> bool {
         self.0.upgrade().is_some_and(|f| f.ports.cards.board_settings(project_id).is_ok_and(|s| !s.review_checks.is_empty()))
+    }
+    fn entry_ci(&self, task_id: &str) -> Result<Option<String>, String> {
+        self.flow().map_err(|e| e.0)?.ports.host.node_entry_ci(task_id)
+    }
+    fn ci_first(&self) -> Option<Arc<dyn CiFirst>> {
+        self.0.upgrade()?.ports.host.node_ci()
+    }
+    fn stopping(&self) -> bool {
+        self.0.upgrade().is_none_or(|f| f.ports.checks.stopping())
     }
     fn can_checkout(&self) -> bool {
         self.0.upgrade().is_some_and(|f| f.ports.host.can_node_checkout())
@@ -179,7 +215,12 @@ impl MeterPorts for Wired {
         Ok(flow.run_checks_gate(&request) == Some(ChecksLeg::Pending))
     }
     fn cancel_gate(&self, task_id: &str) -> Result<(), String> {
-        self.flow().map_err(|e| e.0)?.cancel_checks(task_id);
+        let flow = self.flow().map_err(|e| e.0)?;
+        flow.cancel_checks(task_id);
+        // The checkout goes next: it stays until nothing of the run is left in it.
+        while flow.ports.gate.is_running(task_id) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
         Ok(())
     }
     fn recapture(&self, task_id: &str) -> Result<(), String> {

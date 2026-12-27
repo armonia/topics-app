@@ -20,13 +20,28 @@ export async function integrationBranch(repoPath: string, run: GitRunner = defau
   return "main";
 }
 
+/**
+ * The ref a finished land is confirmed against: the local integration branch,
+ * or `origin/<branch>` in a checkout that has no local one.
+ */
+export function landedRefSync(repoPath: string): string {
+  const branch = integrationBranchSync(repoPath);
+  // Exit 1 is git's definite "no such ref"; any other failure keeps the local name.
+  return gitSync(repoPath, ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`]).code === 1 ? `origin/${branch}` : branch;
+}
+
+function gitSync(repoPath: string, args: string[]): { code: number | null; stdout: string } {
+  try {
+    const r = Bun.spawnSync(["git", ...args], { cwd: repoPath, stdout: "pipe", stderr: "ignore", timeout: 5000 });
+    return { code: r.exitCode, stdout: r.stdout.toString().trim() };
+  } catch { return { code: null, stdout: "" }; }
+}
+
 /** Same answer for the few synchronous call sites (the land target resolver). Two short local git reads. */
 export function integrationBranchSync(repoPath: string): string {
   const read = (args: string[]): string => {
-    try {
-      const r = Bun.spawnSync(["git", ...args], { cwd: repoPath, stdout: "pipe", stderr: "ignore", timeout: 5000 });
-      return r.exitCode === 0 ? r.stdout.toString().trim() : "";
-    } catch { return ""; }
+    const r = gitSync(repoPath, args);
+    return r.code === 0 ? r.stdout : "";
   };
   const configured = read(["config", "--get", "topics.mainBranch"]);
   if (configured) return configured;

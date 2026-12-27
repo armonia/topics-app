@@ -19,6 +19,19 @@ use crate::App;
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) struct HeldReading(pub Arc<dyn Fn() -> Option<cp::HeldMemory> + Send + Sync>);
 
+/// The load per core to use instead of this machine's.
+#[cfg(test)]
+pub(crate) struct LoadReading(pub f64);
+
+/// A machine with room, whatever the test runner is doing: on a loaded one the
+/// checks of a test would wait for minutes before they start.
+#[cfg(test)]
+pub(crate) fn stage_room(app: &App) {
+    let held = cp::HeldMemory { measurable: true, latest_gb: Some(64.0), held_gb: Some(64.0), covered_ms: 120_000.0 };
+    app.services.swap(Arc::new(HeldReading(Arc::new(move || Some(held.clone())))));
+    app.services.swap(Arc::new(LoadReading(0.0)));
+}
+
 /// When this process started, for the boot grace of the swap valve.
 pub(super) fn started_at() -> i64 {
     static STARTED: OnceLock<i64> = OnceLock::new();
@@ -60,6 +73,10 @@ pub(crate) fn memory_floor(app: &Arc<App>) -> checks_api::MemoryFloor {
     let mut memory = checks_api::server_checks_memory_floor(held, swap, floor, load, started_at());
     if let Some(staged) = app.services.find::<HeldReading>() {
         memory.held = staged.0.clone();
+    }
+    #[cfg(test)]
+    if let Some(staged) = app.services.find::<LoadReading>() {
+        memory.load_per_core = Some(Arc::new(move || Some(staged.0)));
     }
     memory
 }

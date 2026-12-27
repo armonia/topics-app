@@ -1,11 +1,11 @@
 import { Fragment, useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, useSyncExternalStore } from 'react';
-import { MessageSquare, FolderTree, Globe, Terminal, GitBranch, Activity, BookOpen, Cpu, FileCode, BarChart3, Kanban, Workflow, UserRound, Gauge, Blocks } from 'lucide-react';
+import { MessageSquare, FolderTree, Globe, Plus, Terminal, GitBranch, Activity, BookOpen, Cpu, FileCode, BarChart3, Kanban, Workflow, UserRound, Gauge, Blocks, HardDrive, FileText } from 'lucide-react';
 import { usePanePendingStatus } from '../../contexts/PendingActionContext';
 import { PendingActionProgressOverlay } from '../Shared/PendingActionProgressOverlay';
-import { PaneAddMenu } from '../Shared/PaneAddMenu';
+import { NewTabButton } from '../Shared/NewTabButton';
 import type { Pane, PaneType, PaneGroupType, AttentionTier } from '../../types';
-import { getPaneConfig, getTerminalSessionFromPaneId, pinKeyForPane, sessionKeyForPaneId, type PaneScope } from '../../state/pane/adapters';
-import { isUtilityPanelId } from '../../state/pane/adapters/utilityPanelId';
+import { getPaneConfig, getTerminalSessionFromPaneId, pinKeyForPane, sessionKeyForPaneId } from '../../state/pane/adapters';
+import { isUtilityPanelId, utilityPanelName } from '../../state/pane/adapters/utilityPanelId';
 import { getProjectLabel } from '../../lib/buildSidebarItems';
 import { getBrowserPaneUrl } from '../../state/pane/browserPaneUrl';
 import { attentionFillFor } from '../../state/signals';
@@ -84,7 +84,11 @@ const TAB_W_BROWSER_ACTIVE = 300;
  *  only fits by clipping the third. Fixed by type, never by content, for the
  *  same reason as the others. */
 const TAB_W_BOARD = 190;
+/** ...and the width of a FILE of this computer: its name and the folder it is in. */
+const TAB_W_FILE = 200;
 const isBoardTab = (type: string): boolean => type === 'board' || type === 'kanban';
+const tabWidthOf = (type: string): number =>
+  isBoardTab(type) ? TAB_W_BOARD : type === 'home-file' ? TAB_W_FILE : TAB_W;
 /** Un bersaglio da 44px lascia 4px liberi al centro della tab da 96px. */
 const DENSE_TAB_MENU_MIN_WIDTH = 96;
 
@@ -168,7 +172,7 @@ function fromThisTab(e: React.SyntheticEvent): boolean {
 }
 
 const ICONS: Record<string, React.FC<{ size: number; className?: string; style?: React.CSSProperties }>> = {
-  MessageSquare, FolderTree, Globe, Terminal, GitBranch, Activity, BookOpen, Cpu, FileCode, BarChart3, Kanban, Workflow, UserRound, Gauge, Blocks,
+  MessageSquare, FolderTree, Globe, Terminal, GitBranch, Activity, BookOpen, Cpu, FileCode, BarChart3, Kanban, Workflow, UserRound, Gauge, Blocks, HardDrive, FileText,
 };
 
 function px(value: string): number {
@@ -403,11 +407,6 @@ interface PaneTabBarProps {
    * Defaults to `groupIsFocused`'s value for legacy callers.
    */
   groupIsAppFocused?: boolean;
-  /** Which of the two canonical add-menu variants this tab bar's "+" opens.
-   *  StandaloneChatGroup passes 'standalone' (adds the Apri/Crea Progetto
-   *  actions); project tab bars (GroupLayout) default to 'project'. The
-   *  variant's items/order/icons live in <PaneAddMenu> — see its docs. */
-  addMenuScope?: PaneScope;
   /**
    * Questa barra sta SOTTO un'altra riga di chrome (le tab di un progetto sotto
    * la tab del progetto). Vedi {@link CHROME_BAR_SUB}: la riga è più bassa e
@@ -433,7 +432,7 @@ interface PaneTabBarProps {
   peers?: readonly Pane[];
 }
 
-export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseImmediate, onAddPane, availableTypes, groupType: _groupType, groupId, onNewChat, onReorderPanes, onCrossGroupDrop, onEdgeSplitDrop, dndScope, className, onContextRingClick: _onContextRingClick, onCloseOthers, onDetach, onReattach, onSplitRight, onSplitDown, onToggleZoom, canZoom, isZoomed, onResetLayout, canMoveToSpace, onRenameChat, onRenameBrowser, onSettings, onPopOut, onPopOutGroup, onStopStreaming, onPinPane, onToggleFissato, isFissato, projectPinKey, tabNotifications, hasLeftOverlay, hasLeadingBlock, groupIsFocused = true, groupIsAppFocused, addMenuScope = 'project', nonClosablePaneIds, linkContext, onOpenPaneInProject, subordinate = false, asTitle = false, crumb = false, underProject = false, peers = panes }: PaneTabBarProps) {
+export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseImmediate, onAddPane, availableTypes, groupType: _groupType, groupId, onNewChat, onReorderPanes, onCrossGroupDrop, onEdgeSplitDrop, dndScope, className, onContextRingClick: _onContextRingClick, onCloseOthers, onDetach, onReattach, onSplitRight, onSplitDown, onToggleZoom, canZoom, isZoomed, onResetLayout, canMoveToSpace, onRenameChat, onRenameBrowser, onSettings, onPopOut, onPopOutGroup, onStopStreaming, onPinPane, onToggleFissato, isFissato, projectPinKey, tabNotifications, hasLeftOverlay, hasLeadingBlock, groupIsFocused = true, groupIsAppFocused, nonClosablePaneIds, linkContext, onOpenPaneInProject, subordinate = false, asTitle = false, crumb = false, underProject = false, peers = panes }: PaneTabBarProps) {
   // Le voci del menu passano dal dizionario (`lib/i18n.ts`): sono fra le
   // stringhe più viste dell'app, ed erano gia' in italiano — quindi la
   // conversione non cambia una virgola di cio' che vedi in italiano, e in
@@ -511,11 +510,6 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
     }
     return ids;
   }, [terminalSessions]);
-  // Add-pane menu (button + portal + items + Electron overlay path) is
-  // entirely owned by <PaneAddMenu>. PaneTabBar used to inline the
-  // button + click handler + portal + outside-click effect — all of that
-  // moved into the shared component so the sidebar's "+" button and this
-  // one are byte-identical.
   const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
   const [draggedPaneId, setDraggedPaneId] = useState<string | null>(null);
   const [edgeSplitZone, setEdgeSplitZone] = useState<'left' | 'right' | null>(null);
@@ -554,7 +548,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
   const naturalTabs = useMemo(() => panes.map((pane) => ({
     naturalPx: pane.type === 'browser'
       ? (pane.id === activePaneId ? TAB_W_BROWSER_ACTIVE : TAB_W_BROWSER)
-      : isBoardTab(pane.type) ? TAB_W_BOARD : TAB_W,
+      : tabWidthOf(pane.type),
     active: pane.id === activePaneId,
   })), [panes, activePaneId]);
   const naturalTabsRef = useRef(naturalTabs);
@@ -650,9 +644,9 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
       // The constant is English by construction (`lib/` has no translator); the
       // tab is read in the app's language, next to a new-tab page that already
       // says the same words in that language.
-      return raw === NEW_TAB_LABEL ? tr('browser.newTab.title') : raw;
+      return raw === NEW_TAB_LABEL ? tr('newTab.title') : raw;
     }
-    return (isUtilityPanelId(pane.id) ? config.label : pane.title)
+    return (isUtilityPanelId(pane.id) ? utilityPanelName(pane.id, config.label) : pane.title)
       || (pane.type === 'chat' ? 'New Chat' : config.label);
   }, [tr]);
 
@@ -1253,6 +1247,9 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
         // the system tooltip: `TooltipDelegate` intercepts `title` and redraws
         // it after 350 ms instead of the well over a second macOS takes.
         const browserKind = pane.type === 'browser' ? browserKindNames.get(pane.id) : undefined;
+        // Never been anywhere: not a page yet, so no page's icon and no page's commands.
+        const isNewTab = pane.type === 'browser'
+          && browserTabLabel({ title: pane.title, titleSource: pane.titleSource, url: pane.url || getBrowserPaneUrl(pane.id) }) === NEW_TAB_LABEL;
         const titleAddress = asTitle && pane.type === 'browser'
           ? browserTabSubtitle({ title: pane.title, titleSource: pane.titleSource, url: pane.url || getBrowserPaneUrl(pane.id) })
           : '';
@@ -1264,7 +1261,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
               url: pane.url || getBrowserPaneUrl(pane.id),
             };
             const raw = browserTabLabel(input);
-            const name = raw === NEW_TAB_LABEL ? tr('browser.newTab.title') : raw;
+            const name = raw === NEW_TAB_LABEL ? tr('newTab.title') : raw;
             const address = browserTabSubtitle(input);
             return [name, address, browserKind].filter(Boolean).join('\n');
           })()
@@ -1591,6 +1588,8 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
             <SquareTabMark source={squareLoaderSource} onFill={onFill}>
             {pane.type === 'file' && pane.title ? (
               <span className="flex items-center justify-center w-3.5 h-3.5 flex-shrink-0">{(() => { const d = getFileIconDef(pane.title); const I = d.icon; return <I size={14} style={{ color: d.color }} />; })()}</span>
+            ) : isNewTab ? (
+              <span className="flex items-center justify-center w-4 h-4 flex-shrink-0" data-testid="new-tab-icon"><Plus size={14} /></span>
             ) : pane.type === 'browser' ? (
               // The SITE's icon, the same one the address bar shows. Under the
               // pointer it becomes Reload (see BrowserTabIcon); the tab's kind
@@ -1639,14 +1638,14 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
               className={`${isSquareInactive ? 'hidden' : `truncate ${titleAddress ? 'flex-initial' : 'flex-1'} ${compactInnerLayout ? 'min-w-6' : crumb ? 'min-w-0' : 'min-w-14'}`} ${pane.preview ? 'italic' : ''} ${
                 pane.type === 'browser' && isFullyActive ? 'cursor-text' : ''
               }`}
-              sheetDoor={pane.type === 'browser'}
+              sheetDoor={pane.type === 'browser' && !isNewTab}
               subjectId={pane.type === 'chat' ? pane.topicId : termSid}
               projectPath={pane.type === 'project' && !isSelected ? pane.projectPath : undefined}
               // CLICK THE LABEL AND THE TAB SHEET DROPS DOWN
               // (`TabSheet`). Only on the tab you are already looking
               // at: the first click on another tab still means "bring me
               // there".
-              onClick={pane.type === 'browser' && isFullyActive
+              onClick={pane.type === 'browser' && !isNewTab && isFullyActive
                 ? (e) => {
                   const edit = getBrowserPaneChrome(pane.id)?.commands.editAddress;
                   if (!edit) return;
@@ -1679,7 +1678,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
                 tail (`.tab-extras`): take back control while an agent drives,
                 and the dots, which open the sheet, downloads and console
                 included. */}
-            {pane.type === 'browser' && (
+            {pane.type === 'browser' && !isNewTab && (
               <span className={`tab-extras ${isSquareInactive ? 'hidden' : browserExtrasClass}`}>
                 {!denseBrowserExtras && <BrowserTabTakeControl paneId={pane.id} />}
                 <BrowserTabMenuButton paneId={pane.id} />
@@ -1796,18 +1795,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
           className={`bar-action-reveal raised-control-overlay absolute ${CHROME_ROW_ACTION_INSET} top-1/2 -translate-y-1/2 flex items-center app-no-drag z-10`}
           {...NO_DRAG_REGION}
         >
-          <PaneAddMenu
-            scope={addMenuScope}
-            onNewChat={onNewChat}
-            onAddPane={onAddPane}
-            availableTypes={availableTypes}
-            // NESSUN hint ⌘N qui. Il commento che c'era («Cmd+N targets the
-            // focused group's New Chat — true here») era falso: ⌘N apre la
-            // palette STANDALONE dell'header, cioè una seconda superficie sopra
-            // il gruppo che stai guardando, e non crea niente in questo gruppo.
-            // Le lettere per-riga restano: quelle sono vere ovunque.
-            noElectronDrag
-          />
+          <NewTabButton onNewTab={() => { onAddPane?.('browser'); }} noElectronDrag />
         </div>
       )}
 

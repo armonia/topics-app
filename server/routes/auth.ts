@@ -356,6 +356,11 @@ export function createAuthRouter(ctx: AppContext, opts: AuthRouterOpts = {}): Ro
     return { id: project.boardId, aliases: project.aliases };
   };
 
+  /** A share of a card or a chat that does not exist is a live row nobody can see to take back. */
+  const isUnknownResource = (resourceType: ResourceType, resourceId: string) =>
+    resourceType !== "project"
+    && !db.query(`SELECT 1 FROM ${resourceType === "task" ? "tasks" : "topics"} WHERE id = ?`).get(resourceId);
+
   const rowToDevice = (r: Record<string, unknown>): DeviceRecord => ({
     id: String(r.id),
     name: String(r.name),
@@ -1628,6 +1633,7 @@ export function createAuthRouter(ctx: AppContext, opts: AuthRouterOpts = {}): Ro
         const risorsa = body?.resourceId;
         if (!isResourceType(tipo)) return json({ error: "unknown_resource_type" }, 400);
         if (!risorsa) return json({ error: "resource_id_required" }, 400);
+        if (isUnknownResource(tipo, risorsa)) return json({ error: "unknown_resource" }, 404);
 
         // La scadenza c'è sempre e ha un tetto: un link senza scadenza è un
         // link che qualcuno ritrova in una chat fra due anni e che funziona
@@ -1776,6 +1782,7 @@ export function createAuthRouter(ctx: AppContext, opts: AuthRouterOpts = {}): Ro
         // questa POST sullo stesso id rispondeva `200`.
         const rifiuto = subjectRejection(db as never, sogTipo, sogId);
         if (rifiuto) return json({ error: rifiuto.codice }, rifiuto.status);
+        if (isUnknownResource(tipo, resource.id)) return json({ error: "unknown_resource" }, 404);
 
         // A level that changes is drop-then-put: the UNIQUE index on
         // (subject, resource) would otherwise IGNORE the second row.

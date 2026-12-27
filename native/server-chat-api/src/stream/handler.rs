@@ -1,5 +1,6 @@
 //! `server/routes/chat-handler.ts`: the provider's events of a turn.
 
+use topics_server_core::js::iso_time;
 use serde_json::{json, Value};
 
 use super::js::{self, object, truthy};
@@ -483,7 +484,17 @@ impl ChatStream {
         );
         let mut frame = self.frame("stream:usage", [("calls", self.live["calls"].clone())]);
         js::spread(&mut frame, &wire);
-        js::spread(&mut frame, &object([("costCents", cost), ("model", model)]));
+        let figures = object([
+            ("timestamp", json!(iso_time(self.ports.now_ms()))),
+            ("model", model.clone()),
+            ("usagePromptTokens", wire["promptTokens"].clone()),
+            ("usageCompletionTokens", wire["completionTokens"].clone()),
+            ("cacheReadTokens", wire["cacheReadTokens"].clone()),
+            ("cacheCreationTokens", wire["cacheCreationTokens"].clone()),
+            ("cacheCreation1hTokens", wire["cacheCreation1hTokens"].clone()),
+        ]);
+        let quota = self.quota_of(&figures);
+        js::spread(&mut frame, &object([("costCents", cost), ("quotaPct", quota), ("model", model)]));
         self.ports.broadcast_all(frame);
     }
 

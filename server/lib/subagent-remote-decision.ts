@@ -15,7 +15,9 @@
  *  2. A live mac-only resource the child would need — the same reasons a
  *     card's `stayLocal` protects (`task-shapes.ts`: local processes, Jarvis,
  *     sessions, macOS itself), plus the GitHub CLI's login — keeps the child
- *     here too: a node has none of those to hand it.
+ *     here too: a node has none of those to hand it. These are read off words of
+ *     the prompt, so an explicit `machine: "node"` wins over them, except over a
+ *     `gh` command, which fails on a node whoever asked for it.
  *  3. Otherwise: a git working tree (GitHub origin or a plain local repo)
  *     can go remote, because a node can clone and push to it. Anything else
  *     — no `.git` at all — cannot: there is nothing for a node to check out.
@@ -41,6 +43,8 @@ export interface RemoteSpawnRequest {
   isGitRepo: boolean;
   /** A mac-only resource this spawn would need alive, if any; null/undefined = none. */
   macOnlyResource?: MacOnlyResource | null;
+  /** The text of the prompt that `macOnlyResource` was read from, quoted in the reason. */
+  macOnlyWord?: string | null;
   /** Explicit constraint of the caller: "local" pins the child here, "node" asks for a node. */
   machine?: "local" | "node" | null;
   /** Why `cwd` or the prompt belongs to this machine's own places (see `localPlaceOf`); null/undefined = no such tie. */
@@ -71,10 +75,11 @@ export function decideRemoteSpawn(request: RemoteSpawnRequest): RemoteSpawnDecis
   if (request.machine === "local") {
     return { remote: false, reason: "the caller pinned the child to this machine" };
   }
-  if (request.macOnlyResource) {
+  if (request.macOnlyResource && (request.machine !== "node" || request.macOnlyResource === "gh")) {
+    const word = request.macOnlyWord ? ` (the prompt says "${request.macOnlyWord}")` : "";
     return {
       remote: false,
-      reason: `needs ${MAC_ONLY_RESOURCE_LABEL[request.macOnlyResource]}, the same reason a card's stayLocal keeps it here`,
+      reason: `needs ${MAC_ONLY_RESOURCE_LABEL[request.macOnlyResource]}, the same reason a card's stayLocal keeps it here${word}`,
     };
   }
   // Without an explicit "node", a place that only exists on this machine keeps the child here.

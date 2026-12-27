@@ -28,11 +28,16 @@ const BRANCH_PREFIX: &str = "topics/integrazione-"; // allow-italian: the branch
 const GIT_MS: u64 = 120_000;
 
 /// The worktree root. Found in the registry, else the one of `server-projects`.
-pub(super) struct WorktreeRoot(pub PathBuf);
+pub(crate) struct WorktreeRoot(pub PathBuf);
 
 impl ReviewHost {
     /// `spawnCapped`: every `gh` call with its deadline and its process group.
     pub(super) fn capped(&self) -> Arc<dyn ci_api::Spawn> {
+        // A test that fakes `gh` for the landing fakes it here too.
+        #[cfg(test)]
+        if let Some(desk) = self.find::<LandingDesk>().filter(|desk| desk.runner().is_faked()) {
+            return Arc::new(super::RunnerSpawn(desk.runner().clone()));
+        }
         Arc::new(ci_api::Capped { priority: Arc::new(self.clone()) })
     }
 

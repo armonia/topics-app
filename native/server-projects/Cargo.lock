@@ -3543,6 +3543,7 @@ dependencies = [
  "serde",
  "serde_json",
  "topics-server-core",
+ "topics-server-shared",
  "zstd",
 ]
 
@@ -3560,6 +3561,7 @@ dependencies = [
  "tokio",
  "topics-server-chat",
  "topics-server-core",
+ "topics-server-shared",
 ]
 
 [[package]]
@@ -3570,6 +3572,8 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "indexmap",
+ "libc",
  "rusqlite",
  "ryu-js",
  "serde",
@@ -3610,6 +3614,7 @@ dependencies = [
  "sha2 0.10.9",
  "tokio",
  "topics-server-core",
+ "topics-server-shared",
  "ureq",
 ]
 
@@ -3696,6 +3701,7 @@ dependencies = [
  "tokio",
  "topics-server-core",
  "topics-server-files",
+ "topics-server-shared",
  "tungstenite",
  "url",
 ]

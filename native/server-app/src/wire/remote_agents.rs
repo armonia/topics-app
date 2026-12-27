@@ -41,6 +41,7 @@ use topics_server_db::{notification_log::update_notification_by_dedupe_key, Syst
 use topics_server_fleet::machine::store::MachineStore;
 use topics_server_fleet::ports::machine::CpuGate;
 use topics_server_metering::money::cloud::{cloud_launch_accounts, cloud_seats, paced_slots, CloudPaceBrake, CloudSeat};
+use topics_server_metering::money::cloud_memory::CloudPaceMemory;
 use topics_server_metering::money::history::{usage_history_file, ReadingsCache};
 use topics_server_metering::money::hub_budget::HubBudget;
 use topics_server_metering::money::ports::{CloudAccountRow as PaceRow, DeviceClock};
@@ -163,13 +164,14 @@ fn is_client(app: &Weak<App>, path: Option<&str>) -> bool {
 }
 
 /// The accounts as the pace brake sees them, with their load now.
-fn seats(rotation: Option<&CloudAccountRotation>, node: &CloudNode, repo: Option<&str>) -> Vec<CloudSeat> {
+fn seats(rotation: Option<&CloudAccountRotation>, node: &CloudNode, repo: Option<&str>, memory: &CloudPaceMemory) -> Vec<CloudSeat> {
     let rows: Vec<PaceRow> = rotation
         .map(|r| r.rows(&|_| 0))
         .unwrap_or_default()
         .into_iter()
         .map(|r: CloudAccountRow| PaceRow {
             account: r.account,
+            tier: r.tier,
             label: r.label,
             state: r.state.to_string(),
             five_hour: r.five_hour,
@@ -178,14 +180,23 @@ fn seats(rotation: Option<&CloudAccountRotation>, node: &CloudNode, repo: Option
             week_resets_at_ms: r.week_resets_at_ms.map(|v| v as f64),
         })
         .collect();
-    cloud_seats(
+    let mut seats = cloud_seats(
         &rows,
         |name| {
             let load = node.load_of(name);
             (f64::from(load.live), f64::from(load.young))
         },
         |name| repo.and_then(|slug| node.repo_refused_until(name, slug)).map(|v| v as f64),
-    )
+    );
+    with_ended(&mut seats, memory);
+    seats
+}
+
+/// The sessions of each account that ended lately.
+fn with_ended(seats: &mut [CloudSeat], memory: &CloudPaceMemory) {
+    for seat in seats {
+        seat.ended = memory.ended_of(&seat.name);
+    }
 }
 
 /// The rotation over the switcher accounts, when Bun runs one.
@@ -293,6 +304,7 @@ fn build_cloud(app: &Arc<App>) -> Result<Arc<CloudLane>, String> {
                 .into_iter()
                 .map(|r| PaceRow {
                     account: r.account,
+                    tier: r.tier,
                     label: r.label,
                     state: r.state.to_string(),
                     five_hour: r.five_hour,
@@ -311,8 +323,10 @@ fn build_cloud(app: &Arc<App>) -> Result<Arc<CloudLane>, String> {
             );
             seats.retain(|s| accounts.contains(&s.name));
             let mut brake = lock(&choose_brake);
+            with_ended(&mut seats, brake.memory());
             brake.reset(); // a session is about to start: the brake must look again
-            cloud_launch_accounts(brake.current(now).as_ref(), &seats, priority, client, now)
+            let pace = brake.current(now);
+            cloud_launch_accounts(pace.as_ref(), &seats, priority, client, now, brake.memory())
         })),
         wait_reason: Some(Arc::new(move |slug| {
             let app = wait_app.upgrade()?;
@@ -323,7 +337,11 @@ fn build_cloud(app: &Arc<App>) -> Result<Arc<CloudLane>, String> {
         })),
     });
     let (brake_node, brake_rotation) = (node.clone(), rotation.clone());
-    lock(&brake).set_seats(move |repo| seats(brake_rotation.as_deref(), &brake_node, repo));
+    let memory = Arc::new(CloudPaceMemory::at(dirs::state_dir(&app.root).join(".state/claude-cloud-pace.json")));
+    let ended = memory.clone();
+    node.on_session_ended(Arc::new(move |account, started_at| ended.record_ended(account, started_at as f64, js::now_ms() as f64)));
+    lock(&brake).set_memory(memory.clone());
+    lock(&brake).set_seats(move |repo| seats(brake_rotation.as_deref(), &brake_node, repo, &memory));
 
     // The first read is asynchronous and launched by `start`, so the boot waits for no command.
     let probe = logins.clone();

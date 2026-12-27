@@ -24,7 +24,7 @@
  * targets, and a swipe to the left on a finished row marks it seen.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
-import { ChildWorkMeter } from '../Board/ChildWorkMeter';
+import { AgentMeter } from '../Board/WorkMeter';
 import { DoorSheetHeader } from '../Shared/DoorSheet';
 import { atTopAttrs } from '../../lib/doorSheet';
 import {
@@ -653,7 +653,7 @@ function QuietLine({ working, outside, hubDown, downSince, onClose }: {
                     {q.pending ? <SparkLoader size={12} state="pending" /> : <SparkLoader size={12} activity="tool" />}
                   </span>
                   <span className="text-compact text-app-text truncate">{q.title}</span>
-                  <ChildWorkMeter id={q.id} className="ml-2" />
+                  <AgentMeter id={q.id} className="ml-2" />
                   <span className="text-compact text-app-text-muted truncate ml-auto flex-shrink min-w-0">
                     {q.firstTask
                       ? KNOWN_TASK_KINDS.has(q.firstTask.kind) ? `${tr(`inbox.task.${q.firstTask.kind}`)}: ${q.firstTask.label}` : q.firstTask.label

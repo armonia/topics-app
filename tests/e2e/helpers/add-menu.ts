@@ -36,8 +36,8 @@ export async function openAddMenuPane(
   // survives between tests in the same worker - strict mode found two and threw
   // before the menu ever opened. The one that always exists, open panes or not,
   // is the one in the column.
-  await page.getByTestId("pane-add-menu-trigger").first().click();
-  const row = page.getByTestId(`pane-add-menu-${type}`);
+  await page.getByTestId("new-tab-button").first().click();
+  const row = page.getByTestId(`new-tab-create-${type}`);
   await row.waitFor({ state: "visible", timeout: 5000 });
   await row.click();
 }
@@ -60,9 +60,9 @@ export async function openAddMenuPane(
  * invisible ones before touching them, caps each click at 3s, and the item is
  * clicked by the caller, outside the walk.
  */
-export async function openAddMenuItem(page: Page, itemTestId = "pane-add-menu-kanban", scope: Page | Locator = page): Promise<Locator> {
+export async function openAddMenuItem(page: Page, itemTestId = "new-tab-create-kanban", scope: Page | Locator = page): Promise<Locator> {
   // `scope` narrows the triggers (a project window's own «+»); the menu itself is a portal on the page.
-  const triggers = scope.getByTestId("pane-add-menu-trigger");
+  const triggers = scope.getByTestId("new-tab-button");
   const item = page.getByTestId(itemTestId);
   // Wait for a trigger instead of counting them: right after a goto the shell
   // may not have mounted yet, and a count of 0 gave up in about a second.

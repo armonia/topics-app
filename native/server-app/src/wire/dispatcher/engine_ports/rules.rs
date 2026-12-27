@@ -106,7 +106,7 @@ impl CorePorts for DispatcherHost {
     }
     fn set_held_resume_block(&self, task_id: &str, block: Option<Value>) {
         let block = block.and_then(|b| {
-            Some(topics_server_capacity::api::DispatchBlock { kind: text(&b, "kind")?.to_string(), reason: text(&b, "reason")?.to_string() })
+            Some(topics_server_capacity::api::DispatchBlock { kind: text(&b, "kind")?.to_string(), reason: text(&b, "reason")?.to_string(), heat: false })
         });
         self.signal().set_held_resume(task_id, block);
     }
@@ -202,6 +202,7 @@ impl KickoffPorts for DispatcherHost {
                 author: field(c, "author"),
                 content: field(c, "content"),
                 kind: text(c, "kind").map(str::to_string),
+                origin: text(c, "origin").map(str::to_string),
                 created_at: field(c, "createdAt"),
             })
             .collect();

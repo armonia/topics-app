@@ -289,7 +289,7 @@ fn answer(bridge: &Bridge, memory: &PublishMemory, request: &Value) -> Value {
             git,
             &LandMerge { cwd: repo, branch: get("branch"), default_branch: get("defaultBranch"), before: get("before"), live: a["live"] == json!(true) }
         )),
-        "conflict" => json!(delivery_conflict_gate::conflict_refusal_for_branch(&LocalRunner, bridge, repo, get("branch"))),
+        "conflict" => json!(delivery_conflict_gate::conflict_refusal_for_branch(&LocalRunner, bridge, repo, get("branch"), None)),
         "refName" => json!(delivery_ref_keep::delivery_ref_name(get("task"))),
         "keep" => json!(delivery_ref_keep::keep_delivery_commit(git, repo, get("task"), get("commit"))),
         "pruneRefs" => {

@@ -55,6 +55,12 @@ impl Fake {
 }
 
 impl StreamPorts for Fake {
+    /// The scenario's share, for the figures that name a priced turn.
+    fn quota_pct(&self, figures: &Value, provider: Option<&str>) -> Option<f64> {
+        let pct = self.cfg["quotaPct"].as_f64()?;
+        self.say("quota", json!([figures, provider]));
+        Some(pct)
+    }
     fn now_ms(&self) -> i64 {
         self.world().now
     }
@@ -579,6 +585,10 @@ fn event(e: &Value) -> Option<ProviderEvent> {
 #[cfg(test)]
 #[path = "stream_driver/restart.rs"]
 mod restart;
+
+#[cfg(test)]
+#[path = "stream_driver/quota.rs"]
+mod quota;
 
 fn main() {
     let mut raw = String::new();

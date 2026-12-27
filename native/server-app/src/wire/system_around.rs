@@ -19,6 +19,7 @@ use serde_json::{json, Value};
 use topics_server_agents_around::api::load_family_rows;
 use topics_server_agents_around::ports::MergeModes;
 use topics_server_chat::api::open_questions as questions;
+use topics_server_shared::shared::ask_class::parse_person_ask_class;
 use topics_server_chat::ports::AskImages;
 use topics_server_core::js::now_ms;
 use topics_server_core::rusqlite::{Connection, OptionalExtension};
@@ -34,14 +35,15 @@ use topics_server_shared::shared::project_family::{family_links, format_project_
 use topics_server_shared::shared::project_order::{self, ProjectOrderKey};
 use topics_server_shared::shared::{ask_images, project_name, waits_on_person, workflow};
 use topics_server_tasks::pure::board_questions::{pending_question_comment, ThreadRow};
+use topics_server_tasks::side::cards::task_id_prefix::{resolve_task_id_ref, TaskIdRef};
 use topics_server_system_around::api::{LicenseService, PlanRequest};
 use topics_server_system_around::integrations::ports::GoalsStore;
-use topics_server_system_around::product::plan_store;
+use topics_server_system_around::product::{big_cards, plan_store};
 use topics_server_system_around::product::ports::{PlanRules, ProjectIds};
 use topics_server_system_around::security::billing::{self, StripeConfig};
 use topics_server_system_around::security::model_proxy::{self, ModelProxy};
 use topics_server_system_around::security::ports::{AtomicWrite, ProfileSource};
-use topics_server_system_around::security::public_profile::public_profile;
+use topics_server_system_around::security::public_profile::{is_shared_token, public_profile};
 pub use topics_server_system_around::security::services::{ModelTokens, OutboundConfig, Secrets};
 use topics_server_system_around::security::upstream::{HttpUpstream, ModelLogin};
 
@@ -49,8 +51,13 @@ use super::shared::SharedPorts;
 use crate::App;
 
 mod bridge;
+mod forecast;
+mod health;
+mod hub_live;
 mod jobs;
 mod status;
+#[cfg(test)]
+pub(crate) use jobs::Probes;
 pub(crate) use jobs::{Freezer, SwapLedger};
 
 /// The armed Discord presence, absent where it is not. A round may be holding it
@@ -64,6 +71,11 @@ pub struct DiscordPresence {
 }
 
 const DISCORD_LEVELS: [&str; 3] = ["minimal", "activity", "detailed"];
+
+/// See [`hub_live::Feed::read_back`].
+pub(crate) async fn read_back_hub(app: &Arc<App>) {
+    hub_live::Feed::read_back(app).await;
+}
 
 /// `GET /api/profile/discord` (`routes/profile.ts`). Reads only.
 async fn discord_route(app: Arc<App>, method: Method) -> Response {
@@ -116,7 +128,7 @@ impl Profile {
         let sql = "SELECT p.display_name FROM installation_owners io JOIN people p ON p.id = io.person_id ORDER BY io.is_default DESC LIMIT 1";
         let owner = db.query_row(sql, [], |r| r.get::<_, Option<String>>(0)).ok().flatten();
         let shared = settings["profileShareToken"].as_str().filter(|t| !t.is_empty());
-        let stats = shared.filter(|t| path.strip_prefix("/public/profile/") == Some(*t)).map(|_| {
+        let stats = shared.filter(|t| path.strip_prefix("/public/profile/").is_some_and(|asked| is_shared_token(asked, t))).map(|_| {
             let mut cache = cache.lock().unwrap_or_else(PoisonError::into_inner);
             serde_json::to_value(cache.profile_stats_cached(db, now_ms())).map_err(|e| e.to_string())
         });
@@ -238,8 +250,9 @@ impl GoalsStore for Goals<'_> {
     fn open_questions(&self, topic: &str) -> Result<Value, String> {
         sql(questions::list_open_questions(self.db, &Pictures, topic)).map(Value::Array)
     }
-    fn ask_open_question(&self, topic: &str, question: &str, images: Option<&Value>, options: Option<&Value>) -> Result<Value, String> {
+    fn ask_open_question(&self, topic: &str, question: &str, class: &str, images: Option<&Value>, options: Option<&Value>) -> Result<Value, String> {
         let body = questions::QuestionBody {
+            class: parse_person_ask_class(&Value::from(class)),
             images: Pictures.clean_image_refs(images),
             options: Value::Array(questions::normalize_options(&Pictures, options.unwrap_or(&Value::Null))),
         };
@@ -328,6 +341,16 @@ impl PlanRules for Rules<'_> {
         let parents: HashMap<String, String> = merged_parent_map(&family_links(&SharedPorts, &rows)).into_iter().collect();
         ids.iter().map(|id| format_project_family_label(&project_family_label(id, &parents, name_of))).collect()
     }
+    fn resolve_card(&self, reference: &str, project_id: &str) -> Result<String, String> {
+        match resolve_task_id_ref(self.0, reference, Some(project_id)) {
+            Ok(TaskIdRef::Id(id)) => Ok(id),
+            Ok(TaskIdRef::Conflict(conflict)) => Err(conflict.error),
+            Err(error) => Err(error.message),
+        }
+    }
+    fn parse_status_event(&self, content: &str) -> Option<(String, String)> {
+        topics_server_tasks::pure::board_base::parse_status_event(content).map(|e| (e.from, e.to))
+    }
     fn unregistered_project_name(&self, id: &str) -> String {
         project_name::unregistered_project_name(id)
     }
@@ -412,6 +435,7 @@ pub fn install(app: &Arc<App>) {
     app.services.put(Arc::new(ModelTokens::new(installation.state_dir.clone())));
     app.services.put(Arc::new(installation));
     jobs::install(app);
+    hub_live::install(app);
 }
 
 // ---- routes ----
@@ -532,10 +556,17 @@ fn search_param(query: Option<&str>, name: &str) -> Option<String> {
     pairs.into_iter().find(|(k, _)| decode(k) == name).map(|(_, v)| decode(v))
 }
 
+/// The agent's door to the big cards of ITS board; the tasks router proves the
+/// session and names the project.
+pub(crate) fn session_big_cards_route(db: &Connection, project_id: &str, method: &str, title: Option<&str>, body: &Value) -> Option<Result<(u16, Value), String>> {
+    big_cards::big_cards_route(db, &Rules(db), project_id, method, title, body)
+}
+
 async fn plan_route(ctx: Ctx, method: Method, uri: Uri, body: Bytes) -> Response {
     let path = uri.path().to_string();
     let reads = method == Method::GET;
     let (project_id, include_done) = (search_param(uri.query(), "projectId"), search_param(uri.query(), "includeDone"));
+    let (view, title) = (search_param(uri.query(), "view"), search_param(uri.query(), "title"));
     let (data_dir, home) = (ctx.data_dir.clone(), ctx.home.clone());
     let verb = method.to_string();
     let body = Some(read_json(&body)).filter(|b| b.is_object()).unwrap_or_else(|| json!({}));
@@ -547,6 +578,8 @@ async fn plan_route(ctx: Ctx, method: Method, uri: Uri, body: Bytes) -> Response
             pathname: &path,
             project_id: project_id.as_deref(),
             include_done: include_done.as_deref(),
+            view: view.as_deref(),
+            title: title.as_deref(),
             body: &body,
             known_dirs,
         };
@@ -575,8 +608,9 @@ const GOAL_PATHS: [&str; 11] = [
     "/api/goals/{id}/steps",
 ];
 
-const PLAN_PATHS: [&str; 8] = [
+const PLAN_PATHS: [&str; 9] = [
     "/api/plan",
+    "/api/plan/big-cards",
     "/api/plan/areas",
     "/api/plan/areas/{id}",
     "/api/plan/milestones",
@@ -606,6 +640,7 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
     for path in PLAN_PATHS {
         router = router.route(path, any(plan_route));
     }
+    router = router.route("/api/plan/forecast", any(forecast::route));
     let discord = app.clone();
     router = router.route("/api/profile/discord", any(move |method: Method| discord_route(discord.clone(), method)));
     let profile = app.clone();
@@ -614,6 +649,8 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         .merge(jobs::router(app))
         .merge(status::router(app))
         .merge(bridge::router(app))
+        .merge(health::router(app))
+        .merge(hub_live::router(app))
 }
 
 // ---- start ----
@@ -665,8 +702,24 @@ fn reject_stale(app: Arc<App>) -> model_proxy::RejectStale {
 pub fn start(app: &Arc<App>) {
     start_model_proxy(app);
     jobs::start(app);
+    hub_live::start(app);
+    forecast::start(app);
 }
 
 #[cfg(test)]
 #[path = "system_around/plan_tests.rs"]
 mod plan_tests;
+
+/// The socket the health probe of the pty bridge asks, `None` for the real one.
+pub(super) fn set_pty_bridge_socket(app: &App, path: Option<String>) {
+    if app.services.find::<health::PtyBridgeSocket>().is_none() {
+        app.services.put(std::sync::Arc::new(health::PtyBridgeSocket::default()));
+    }
+    let staged = app.services.get::<health::PtyBridgeSocket>();
+    *staged.0.lock().unwrap_or_else(|p| p.into_inner()) = path;
+}
+
+/// A ready-made translation helper for a test, `None` for the configured one.
+pub(super) fn set_reasoning_helper(app: &App, path: Option<String>) {
+    jobs::set_reasoning_helper(app, path);
+}

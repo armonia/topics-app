@@ -1,79 +1,17 @@
 //! `server/services/finished-session-archive.ts`: a chat that said it is done,
-//! and has been quiet since, gets archived.
+//! and has been quiet since, gets archived. Whether it said so, and whether
+//! anything is still pending, is its close verdict (`close_state`).
 
 use std::collections::HashSet;
 
 use serde_json::Value;
 use topics_server_core::rusqlite::{self, Connection};
 
-use super::util::{is_js_space, js_trim, parse_iso_ms, JS_WS};
+use super::util::{is_js_space, js_trim, parse_iso_ms};
 use crate::ports::ToolDetails;
 
 /// How long a finished chat must sit untouched.
 pub const FINISHED_IDLE_MS: i64 = 30 * 60_000;
-
-/// Used while the install has not written its own list.
-pub const DEFAULT_FINISHED_PHRASES: [&str; 2] = ["you can close this", "puoi chiuderla"]; // allow-italian: a phrase chats really end with
-
-const VETOES: [&str; 7] = ["non chiuderla", "non puoi chiuderla", "do not close", "don't close", "dont close", "can't close", "cannot close"]; // allow-italian: the opposite phrases chats write
-const PENDING_CHOICE: [&str; 4] = ["da decidere", "ok / ok ma", "ok/ok ma", "to decide"]; // allow-italian: the choice block chats write
-const CONDITIONS: [&str; 7] = ["se", "quando", "appena", "if", "when", "once", "unless"]; // allow-italian: words that make the phrase a promise
-const QUOTES: [char; 8] = ['"', '\'', '«', '»', '“', '”', '‘', '’'];
-
-/// One phrase per line or comma separated, lowercase.
-pub fn parse_phrases(raw: Option<&str>) -> Vec<String> {
-    raw.unwrap_or("").split(['\n', ',']).map(|p| js_trim(p).to_lowercase()).filter(|p| !p.is_empty()).collect()
-}
-
-/// Lowercase, no code, one space between words, one "\n" between lines.
-pub fn normalize_message(text: &str) -> String {
-    let patterns = [
-        (r"```(?s:.*?)(?:```|\z)".to_string(), "\n"),
-        (r"`[^`\n]*`".to_string(), " "),
-        (r"(?-u:\b)https?://(?:[^\t\n\x0B\x0C\r \u{A0}\u{1680}\u{2000}-\u{200A}\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}\u{FEFF}])+".to_string(), " "),
-        (r"[ \t]+".to_string(), " "),
-        (format!(r" ?\n{JS_WS}*"), "\n"),
-    ];
-    let mut out = text.to_lowercase();
-    for (pattern, with) in patterns {
-        if let Ok(re) = regex::Regex::new(&pattern) {
-            out = re.replace_all(&out, with).into_owned();
-        }
-    }
-    js_trim(&out).to_string()
-}
-
-/// Does the last assistant message say the chat is done?
-pub fn says_finished(text: &str, phrases: &[String]) -> bool {
-    let low = normalize_message(text);
-    if VETOES.iter().chain(&PENDING_CHOICE).any(|v| low.contains(v)) || low.contains('?') {
-        return false;
-    }
-    // A phrase may wrap across a line.
-    let flat = low.replace('\n', " ");
-    let Ok(words_split) = regex::Regex::new(r"[^\p{L}']+") else { return false };
-    let markup = |c: char| c == '*' || c == '_';
-    for phrase in phrases.iter().filter(|p| !p.is_empty()) {
-        let mut from = 0;
-        while let Some(found) = flat.get(from..).and_then(|rest| rest.find(phrase.as_str())) {
-            let at = from + found;
-            from = at + flat[at..].chars().next().map_or(1, char::len_utf8);
-            let before = low[..at].trim_end_matches(markup);
-            if before.ends_with(QUOTES) {
-                continue; // quoted: cited, not said
-            }
-            let opening = low[..at].rfind(['.', '!', '?', '\n']).map_or(0, |i| i + 1);
-            if words_split.split(&low[opening..at]).any(|w| CONDITIONS.contains(&w)) {
-                continue; // a promise, not an end
-            }
-            let after = low[at + phrase.len()..].trim_start_matches(markup);
-            if after.is_empty() || after.starts_with(['.', '!', '\n']) {
-                return true;
-            }
-        }
-    }
-    false
-}
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -84,15 +22,13 @@ pub struct FinishedCandidate {
     pub last_at: String,
 }
 
-/// The topics to archive now: the last word says "done" and is old enough.
-pub fn pick_finished(candidates: &[FinishedCandidate], phrases: &[String], now: i64, idle_ms: i64) -> Vec<String> {
-    if phrases.is_empty() {
-        return Vec::new();
-    }
+/// The topics to archive now: the last word is an assistant one, the verdict
+/// lets the automatic archive take the chat, and it is old enough.
+pub fn pick_finished(candidates: &[FinishedCandidate], archivable: &HashSet<String>, now: i64, idle_ms: i64) -> Vec<String> {
     candidates
         .iter()
         .filter(|c| parse_iso_ms(c.last_at.trim_matches(is_js_space)).is_some_and(|at| now - at >= idle_ms))
-        .filter(|c| says_finished(&c.last_text, phrases))
+        .filter(|c| !js_trim(&c.last_text).is_empty() && archivable.contains(&c.topic_id))
         .map(|c| c.topic_id.clone())
         .collect()
 }
@@ -168,10 +104,12 @@ pub fn has_open_todos(db: &Connection, session_key: &str, details: &dyn ToolDeta
             .is_some_and(|items| items.iter().any(|i| i.get("status").and_then(Value::as_str) != Some("completed"))))
 }
 
-/// One pass; returns the ids archived. A failure on one topic never stops the others.
+/// One pass; returns the ids archived. A failure on one topic never stops the
+/// others. No phrases (`off`) switches the whole sweep off, declared chats included.
 pub fn sweep_finished_sessions(
     db: &Connection,
     phrases: &[String],
+    archivable: &HashSet<String>,
     now: i64,
     is_live: &dyn Fn(&str) -> bool,
     archive: &dyn Fn(&str) -> Result<(), String>,
@@ -181,7 +119,7 @@ pub fn sweep_finished_sessions(
         return Ok(Vec::new());
     }
     let candidates = last_assistant_messages(db)?;
-    let picked: HashSet<String> = pick_finished(&candidates, phrases, now, FINISHED_IDLE_MS).into_iter().collect();
+    let picked: HashSet<String> = pick_finished(&candidates, archivable, now, FINISHED_IDLE_MS).into_iter().collect();
     let ids: Vec<&String> = candidates.iter().filter(|c| picked.contains(&c.topic_id) && !is_live(&c.session_key)).map(|c| &c.topic_id).collect();
     let mut done = Vec::new();
     for id in ids {

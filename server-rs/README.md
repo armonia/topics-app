@@ -70,7 +70,8 @@ Stop steps of a service go in `ShutdownHooks` (`server-shared`), owed writes in
 `Database::on_before_close` (the handle `wire/db.rs` registers); both run before
 the database is checkpointed and closed. `HEAD` on `/api` is 404 and on a file
 it is served, as in Bun. A person's signature gives nothing at the door: the
-route of a reserved action verifies it.
+route of a reserved action verifies it. A checkout holding a migration the binary
+does not embed is refused at start, before the lock and the database.
 
 ### The boot entry, file by file
 
@@ -91,7 +92,7 @@ that has to cover it. **Missing** means no crate has the Rust code yet.
 | `server/boot/mac-bridge-wiring.ts` | | `wire/agents_around.rs` |
 | `server/boot/post-listen.ts` | state file, banner, port probe (`boot.rs`), planner statistics (`wire/db.rs`) | turn host: `wire/native_agent.rs`; production release, triage, model follow, memory watch, media and temp cleanup: `wire/system_around.rs`; orphan census, process reaper, machine health: `wire/fleet.rs`; quota sweep and sampler, external limit resume: `wire/metering.rs`; self-check rounds: `wire/chat.rs`; browser restore: `wire/browser.rs` |
 | `server/boot/production-release-wiring.ts` | | `wire/system_around.rs` |
-| `server/boot/quiescence.ts` | | **Missing** (`whatIsStillWorking`, the quiescent wait): `wire/dispatcher.rs` with `wire/chat.rs`. Until then `/__daemon/idle` and `restart-when-idle` answer 501 |
+| `server/boot/quiescence.ts` | `/__daemon/idle` and `restart-when-idle` (`wire/restart.rs`, `daemon.rs`) | the notice to the person when a wait is long: **missing** |
 | `server/boot/reattach.ts` | | `wire/chat.rs` |
 | `server/boot/relay.ts` | | `wire/relay.rs`; licence switch `wire/system_around.rs` |
 | `server/boot/routers-first.ts` | | each crate's `router`; attention aging and finished-session sweep: `wire/attention.rs`, `wire/chat.rs`; hub live feed: `wire/system_around.rs` |
@@ -101,3 +102,28 @@ that has to cover it. **Missing** means no crate has the Rust code yet.
 | `server/boot/timers-shutdown.ts` | the shutdown (`boot.rs`, `ShutdownHooks`) | idle GC and heap census are the JavaScript runtime's own; incremental vacuum, keep-awake, loop lag: `wire/system_around.rs`; tool output backfill: `wire/chat_around.rs`; turns, providers, check trees and frozen processes to stop: their crates, through `ShutdownHooks` |
 | `server/boot/tracker.ts` | | `wire/claude_code.rs`; usage store: `wire/metering.rs` |
 | `server/sidecar-entry.ts` | the binary is its own entry | the `--ai-bridge-daemon` and MCP bridge arguments are not read: `wire/mcp.rs` if its bridge is to be this binary |
+
+## Switching production on, and back
+
+Off by default: `scripts/start-prod.sh` runs `bun server.ts` until told otherwise.
+
+| command | what it does |
+| --- | --- |
+| `bun run server:rust` | builds the binary (or takes `TOPICS_RUST_FRONT_BIN`), waits for the turns in flight, restarts on the Rust server without Bun and waits for the health verdict |
+| `bun run server:bun [--now]` | back to Bun once the turns in flight have finished; `--now`, or a server that does not answer, cuts them |
+| `bun run server:engine` | what is selected, what is running, the last verdict |
+
+The health check is run by the supervisor beside every Rust server it starts
+(`scripts/server-engine.ts`): healthy within 120 s and for 60 s more, or Bun is
+selected again. The same process then stays as the sentinel
+(`scripts/server-sentinel.ts`, RUSTSRV-10): `healthz` three times not 200, three
+routes not ported in the first hour, 956 MB or 37% of a core for 30 minutes, a
+failed `integrity_check`, or two unasked exits in an hour bring Bun back. The database is copied to `~/.topics/backups/before-rust.db`
+before the first Rust start of each switch. Going back does not restore it: what was written on
+Rust stays.
+
+Once, before the first switch: restart the supervisor, so that the running bash
+is the one that reads the switch (`launchctl kickstart -k
+gui/$(id -u)/com.armonia.topics-server` on macOS, `systemctl restart
+topics.service` on Linux). Read `openspec/changes/server-on-rust/before-switch-on.md`
+first: what is listed there as not ported does not answer without Bun.

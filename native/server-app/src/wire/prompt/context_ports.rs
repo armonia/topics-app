@@ -175,11 +175,15 @@ impl ContextPorts for Context {
     }
     fn set_topic_browser_state(&self, topic_id: &str, state: &Value) -> Result<(), String> {
         let app = self.app().ok_or("server is stopping")?;
-        let (id, state) = (topic_id.to_string(), (!state.is_null()).then(|| js::stringify(state)));
+        let (id, state) = (topic_id.to_string(), state.clone());
         // Fire and forget: the caller is synchronous and Bun only logs a failure.
         let db = app.ctx.db.clone();
         tokio::runtime::Handle::try_current().map_err(|e| e.to_string())?.spawn(async move {
-            if let Err(error) = db.write(move |db| db.execute("UPDATE topics SET browser_state = ? WHERE id = ?", (state, id.as_str()))).await {
+            let write = move |db: &Connection| {
+                topics_server_chat_around::utils::topics::set_topic_browser_state(db, &id, Some(&state));
+                Ok(())
+            };
+            if let Err(error) = db.write(write).await {
                 eprintln!("[topics] setTopicBrowserState failed: {error}");
             }
         });

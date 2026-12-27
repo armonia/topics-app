@@ -3,6 +3,7 @@
 
 use serde_json::{json, Map, Value};
 use topics_server_core::rusqlite::{params, types::Value as SqlValue, Connection, OptionalExtension, Result, Row};
+use topics_server_shared::shared::ask_class::{parse_person_ask_class, AskClass};
 
 use super::{js_prefix, js_trim, now_iso, shared_open_questions::answers_open_question, text_of, uuid};
 use crate::ports::AskImages;
@@ -12,25 +13,38 @@ const MAX_QUESTION_UNITS: usize = 600;
 const SHORT_ID_CHARS: usize = 8;
 const COLUMNS: &str = "id, topic_id, question, options_json, created_at";
 
-/// The pictures and the options of a question.
+/// Why the question is the person's, its pictures and its options.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct QuestionBody {
+    pub class: Option<AskClass>,
     pub images: Vec<String>,
     /// The option list, as stored.
     pub options: Value,
 }
 
-/// `options_json` holds the option list, or `{ images, options }`.
+/// `options_json` holds `{ class, images, options }`. Rows written before the class are a plain
+/// option list, or `{ images, options }`, and still read.
 fn encode_body(body: &QuestionBody) -> String {
-    let value = if body.images.is_empty() { body.options.clone() } else { json!({ "images": body.images, "options": body.options }) };
-    topics_server_core::js::stringify(&value)
+    if body.class.is_none() && body.images.is_empty() {
+        return topics_server_core::js::stringify(&body.options);
+    }
+    let mut out = Map::new();
+    if let Some(class) = body.class {
+        out.insert("class".into(), class.into());
+    }
+    if !body.images.is_empty() {
+        out.insert("images".into(), json!(body.images));
+    }
+    out.insert("options".into(), body.options.clone());
+    topics_server_core::js::stringify(&Value::Object(out))
 }
 
 fn decode_body(images: &dyn AskImages, text: &str) -> QuestionBody {
     match serde_json::from_str::<Value>(text) {
-        Ok(Value::Array(options)) => QuestionBody { images: Vec::new(), options: Value::Array(options) },
-        Ok(Value::Null) | Err(_) => QuestionBody { images: Vec::new(), options: json!([]) },
+        Ok(Value::Array(options)) => QuestionBody { options: Value::Array(options), ..Default::default() },
+        Ok(Value::Null) | Err(_) => QuestionBody { options: json!([]), ..Default::default() },
         Ok(body) => QuestionBody {
+            class: parse_person_ask_class(&body["class"]),
             images: images.clean_image_refs(body.get("images")),
             options: body.get("options").filter(|o| !o.is_null()).cloned().unwrap_or_else(|| json!([])),
         },
@@ -45,6 +59,9 @@ fn map_row(images: &dyn AskImages, row: &Row) -> Result<Value> {
     out.insert("id".into(), text(0)?.into());
     out.insert("topicId".into(), text(1)?.into());
     out.insert("question".into(), text(2)?.into());
+    if let Some(class) = body.class {
+        out.insert("class".into(), class.into());
+    }
     if !body.images.is_empty() {
         out.insert("images".into(), body.images.into());
     }
@@ -130,11 +147,15 @@ pub fn ask_open_question(db: &Connection, images: &dyn AskImages, topic_id: &str
     let read = |id: &str| db.query_row(&format!("SELECT {COLUMNS} FROM open_questions WHERE id = ?"), [id], |row| map_row(images, row));
     let same = list_open_questions(db, images, topic_id)?.into_iter().find(|q| q["question"] == question.as_str());
     if let Some(same) = same {
-        if images.question_image_count(&body.images, &body.options) == 0 {
-            return Ok(same);
-        }
         let id = same["id"].as_str().unwrap_or_default();
-        db.execute("UPDATE open_questions SET options_json = ? WHERE id = ?", params![encode_body(body), id])?;
+        // Without pictures only the class moves: options and pictures already there stay.
+        let body = if images.question_image_count(&body.images, &body.options) > 0 {
+            body.clone()
+        } else {
+            let stored: String = db.query_row("SELECT options_json FROM open_questions WHERE id = ?", [id], |row| row.get(0))?;
+            QuestionBody { class: body.class, ..decode_body(images, &stored) }
+        };
+        db.execute("UPDATE open_questions SET options_json = ? WHERE id = ?", params![encode_body(&body), id])?;
         return read(id);
     }
     let id = uuid();

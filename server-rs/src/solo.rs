@@ -5,7 +5,7 @@
 //! 501 and says so in the log: it is seen, never hidden. Anything else is the 404
 //! Bun gives a path nobody serves. When `NOT_PORTED` is empty, the port is done.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use axum::extract::Request;
 use axum::http::{header, HeaderValue, Method, StatusCode};
@@ -13,7 +13,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Router;
 use serde_json::{json, Value};
 use topics_server_core::dirs;
-use topics_server_db::{Database, MigrationSource, OpenOptions, SystemEnv};
+use topics_server_db::{unknown_migrations, Database, MigrationSource, OpenOptions, SystemEnv};
 use topics_server_fleet::primary::markers::{read_retired, RetiredPhase};
 
 use crate::config::Config;
@@ -37,22 +37,7 @@ pub async fn stand_in() -> Result<u16, Error> {
 }
 
 /// The routes Bun serves and this server does not yet: the whole gap, by name.
-const NOT_PORTED: [&str; 14] = [
-    "/api/all-boards/to-merge",
-    "/api/chat/askable-jobs",
-    "/api/close-states",
-    "/api/external-sessions",
-    "/api/history-prompts",
-    "/api/hub-live",
-    "/api/machine/heat",
-    "/api/machine/heat/choice",
-    "/api/machine/heat/resume",
-    "/api/mcp/gateway/settings",
-    "/api/plan/big-cards",
-    "/api/plan/forecast",
-    "/api/system/health",
-    "/api/tabs/resolve",
-];
+const NOT_PORTED: [&str; 0] = [];
 
 /// Test-only routes of Bun, and the internal calls between the two processes.
 const NOT_PORTED_UNDER: [&str; 2] = ["/api/test/", "/__"];
@@ -63,7 +48,7 @@ async fn not_ported(request: Request) -> Response {
         return bun_not_found();
     }
     let line = format!("{} {}", request.method(), request.uri().path());
-    eprintln!("[solo] not ported: {line}");
+    topics_server_app::say_not_ported(&line);
     let body = json!({ "error": format!("not ported: {line}") }).to_string();
     (StatusCode::NOT_IMPLEMENTED, [(header::CONTENT_TYPE, "application/json")], body).into_response()
 }
@@ -93,6 +78,23 @@ pub fn before_the_bundle(_app: &App, req: &Request) -> Option<Response> {
 /// The 404 of Bun's last handler, header for header.
 fn bun_not_found() -> Response {
     (StatusCode::NOT_FOUND, [(header::CONTENT_TYPE, "text/plain;charset=utf-8")], "Not Found").into_response()
+}
+
+/// A checkout with migrations this binary does not carry has a newer schema than
+/// the code here reads and writes: refused before anything is touched.
+pub fn refuse_newer_checkout(root: &Path) -> Result<(), Error> {
+    let dir = root.join("server/db/migrations");
+    let unknown = unknown_migrations(&dir).map_err(|e| format!("migrations of {}: {e}", dir.display()))?;
+    if unknown.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "refusing to start: {} has {} migration(s) this binary does not embed ({}). Build the Rust server from this checkout, or go back to Bun (bun run server:bun)",
+        root.display(),
+        unknown.len(),
+        unknown.join(", ")
+    )
+    .into())
 }
 
 /// Creates or migrates the database, before anything opens it.

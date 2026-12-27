@@ -1,52 +1,5 @@
 ## ADDED Requirements
 
-### Requirement: RUSTSRV-01 - One HTTP and WebSocket contract judges both servers
-
-The HTTP and WebSocket contract SHALL run unchanged against any server started
-by the command it is given: same tests, same golden values.
-
-The golden values SHALL be recorded against Bun only, and recording SHALL be
-refused when another server command is set.
-
-#### Scenario: the server under test is swapped
-- **GIVEN** a server command different from the default one
-- **WHEN** the contract runs
-- **THEN** it SHALL compare that server with the same golden values
-
-#### Scenario: recording against the server being judged
-- **GIVEN** a server command different from the default one
-- **WHEN** recording of the golden values is asked for
-- **THEN** it SHALL be refused
-
-The contract SHALL compare the headers that carry safety (cookies with their
-attributes, Content-Security-Policy, Vary) and its result SHALL NOT depend on
-the programs installed on the machine or the order of its filesystem.
-
-#### Scenario: a cookie or a policy changes
-- **GIVEN** a server that sets the session cookie or a policy differently
-- **WHEN** the contract runs
-- **THEN** it SHALL turn red
-
-The masking of what changes from run to run SHALL keep what a client would
-feel: the form of a date, the unit of a clock. The name of a program installed
-on the machine SHALL NOT be compared.
-
-#### Scenario: a difference under the masking
-- **GIVEN** a server that drops an exposed header, writes a date in another form
-  or sends seconds in place of milliseconds
-- **WHEN** the contract runs
-- **THEN** it SHALL turn red
-
-#### Scenario: a machine without a Chromium browser
-- **GIVEN** golden values recorded where a browser is installed
-- **WHEN** the contract runs where none is
-- **THEN** the name of the engine SHALL NOT turn it red
-
-#### Scenario: an answer held back in front
-- **GIVEN** a front that delivers `/api/chat` only when the turn ends
-- **WHEN** the contract runs
-- **THEN** it SHALL turn red
-
 ### Requirement: RUSTSRV-02 - A server in front never turns a LAN caller into the owner
 
 A caller from the local network that is not paired SHALL be refused, whether it
@@ -92,6 +45,15 @@ SHALL show it beside the switch.
 - **WHEN** the system status is read
 - **THEN** it SHALL report that the front was given up, or that it never started
 
+With the switch on, the front SHALL be a health subsystem and, when it is not
+serving, a problem of the Health view that opens the switch. With the switch off
+the health list SHALL be the same as without a front.
+
+#### Scenario: a front that is not up, in health
+- **GIVEN** the setting on and a front that never starts
+- **WHEN** `/api/system/health` is read
+- **THEN** it SHALL report `rust-front` in error
+
 ### Requirement: RUSTSRV-04 - The access gate decides the same on both servers
 
 The access gate SHALL exist as a library without network, and it SHALL decide
@@ -135,16 +97,30 @@ already marked as a node SHALL follow the guest rules while it belongs to a gues
 - **WHEN** it asks what only the front may ask of Bun
 - **THEN** it SHALL not be answered with it
 
-### Requirement: RUSTSRV-05 - A ported library answers as the Bun code it ports
+### Requirement: RUSTSRV-07 - The port reaches main without refused trailers and keeps its own branch
 
-A library of the Rust server that ports a part of the Bun server SHALL give, for
-the same input and the same starting state, what that part gives: the same value
-or refusal, and the same writes.
+The branch proposed to main SHALL carry the tree of the port without the commit
+trailers main refuses, made without rewriting the branch of the port, and in a
+repeatable way: the same commits give the same hashes, so later commits of the
+port can be merged on top.
 
-The comparison SHALL run both implementations side by side, so that a change on
-the Bun side that the port did not follow turns it red.
+#### Scenario: more commits land on the port
+- **GIVEN** a clean branch already made from the port
+- **WHEN** the clean history is made again after new commits
+- **THEN** the old commits SHALL have the same hashes as before
 
-#### Scenario: Bun changes a rule the port copies
-- **GIVEN** a ported library and the Bun code it ports
-- **WHEN** one of the two answers a case differently and their parity test runs
-- **THEN** the test SHALL turn red
+### Requirement: RUSTSRV-08 - A database copy is checked before it changes hands
+
+The check of a database copy SHALL report a failed integrity check, text that is
+not UTF-8, and every table or row that differs between two copies, storage class
+included. It SHALL print no value and SHALL open the files read only.
+
+#### Scenario: a cell holds bytes that are not UTF-8
+- **GIVEN** a copy with one text cell that is not UTF-8
+- **WHEN** the check runs
+- **THEN** it SHALL name the table and the column and SHALL name no value
+
+#### Scenario: two copies differ only by storage class
+- **GIVEN** two copies where one number became text
+- **WHEN** they are compared
+- **THEN** the check SHALL count the row on both sides

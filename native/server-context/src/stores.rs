@@ -462,6 +462,10 @@ fn card_path(folder: &Path, file: &str) -> Result<PathBuf, String> {
 /// The card's text goes to the end of `ARCHIVE.md`, the file goes away.
 fn archive_card(folder: &Path, file: &str) -> Result<(String, Option<String>), String> {
     let path = card_path(folder, file)?;
+    // A card that is not there would still create and rewrite ARCHIVE.md.
+    if !path.exists() {
+        return Err("unknown card".into());
+    }
     let content = read_text(&path);
     let archive = folder.join(ARCHIVE_FILE);
     let existing = read_text(&archive);

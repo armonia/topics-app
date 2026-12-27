@@ -13,6 +13,7 @@
  * as a parameter precisely to make this test possible.
  * @covers KANBAN-06, CMDRUN-01, TERM-14
  */
+import { DELIVERY_ANSWER_LEG_MS } from "./board-tools";
 import { describe, test, expect } from "bun:test";
 import {
   parseArgs,
@@ -59,7 +60,6 @@ import {
   ASK_TRANSPORT_GRACE_MS,
 } from "./topics-mcp-server";
 import { callRunCommand } from "./command-tools";
-import { CHECKS_LEG_MS } from "../services/checks-gate";
 import { ASK_TRANSPORT_CEILING_MS, ASK_BUFFER_TTL_MS } from "../lib/ask-user-bridge";
 import { mcpBrowserTools } from "../browser-tool-spec";
 import { bridgeAuthHeaders, readDaemonToken } from "./topics-http";
@@ -586,85 +586,82 @@ describe("handleMessage", () => {
     );
     const tools = (resp!.result as any).tools as Array<{ name: string; inputSchema: any }>;
     const names = tools.map((t) => t.name);
-    expect(names).toEqual([
-      "open_browser_pane",
-      "request_login",
-      "close_browser_pane",
-      "browser_list_tabs",
-      "browser_focus_tab",
-      "import_chrome",
-      // Ref-based browser tools — projected from browser-tool-spec.ts.
-      "browser_observe",
+    // The set, not the order (the order is the catalog's own): one name per line,
+    // alphabetical, so two branches that each add a tool do not meet on a line.
+    expect([...names].sort()).toEqual([
+      "approval_prompt",
+      "ask_open_question",
+      "ask_user_question",
+      "big_card",
       "browser_act",
-      "browser_extract",
-      "browser_get_text",
-      "browser_screenshot",
-      "browser_verify",
-      "browser_read_screen",
       "browser_console",
-      "browser_network",
       "browser_eval",
-      "browser_save_state",
+      "browser_extract",
+      "browser_focus_tab",
+      "browser_get_text",
+      "browser_list_tabs",
       "browser_load_state",
+      "browser_network",
+      "browser_observe",
+      "browser_read_screen",
+      "browser_save_state",
+      "browser_screenshot",
       "browser_status",
       "browser_upload",
-      "run_script",
-      "run_command",
-      "list_processes",
-      "read_process_output",
-      "wait_for_process",
-      "stop_process",
-      "list_tasks",
-      "create_task",
-      "get_task",
-      "get_goal",
+      "browser_verify",
+      "cancel_mail_wait",
+      "close_browser_pane",
       "close_goal",
-      "set_goal",
-      "ask_open_question",
-      "withdraw_open_question",
-      "update_goal_steps",
+      "comment_task",
+      "create_project",
+      "create_scheduled_job",
+      "create_task",
       "declare_close_state",
+      "delete_scheduled_job",
+      "get_goal",
+      "get_task",
+      "google_call",
+      "hand_card_to_person",
+      "import_chrome",
+      "label_task",
+      "list_agents",
+      "list_processes",
+      "list_scheduled_jobs",
+      "list_tasks",
+      "move_chat",
+      "move_session_to_project",
+      "new_topic",
+      "open_browser_pane",
+      "open_project",
+      "pause_scheduled_job",
+      "phone_test",
+      "read_agent",
+      "read_chat_messages",
+      "read_mail",
+      "read_process_output",
+      "request_login",
+      "resolve_tab",
+      "review_task",
+      "run_command",
+      "run_scheduled_job",
+      "run_script",
+      "search_mail",
+      "send_chat_message",
+      "send_mail",
+      "send_to_agent",
+      "set_goal",
+      "show_view",
+      "spawn_agent",
+      "stop_agent",
+      "stop_process",
+      "switch_topic",
+      "update_goal_steps",
       "update_task",
       "wait_for_condition",
       "wait_for_mail",
-      "cancel_mail_wait",
       "wait_for_pr",
-      "read_mail",
-      "search_mail",
-      "big_card",
-      "hand_card_to_person",
-      "label_task",
-      "comment_task",
-      "review_task",
-      "send_mail",
-      "google_call",
-      "create_scheduled_job",
-      "list_scheduled_jobs",
-      "run_scheduled_job",
-      "pause_scheduled_job",
-      "delete_scheduled_job",
-      "ask_user_question",
-      "show_view", // GENUI-01: a designed view in the chat
-      "phone_test",
-      // Il canale di permesso: pubblicato sempre. Lo designa
-      // `--permission-prompt-tool`, e la CLI lo toglie da sé dall'elenco che
-      // il modello vede — quindi non costa contesto, e non esiste una
-      // combinazione in cui la CLI lo cerchi e il bridge non ce l'abbia.
-      "approval_prompt",
-      "move_session_to_project",
-      "move_chat",
-      "spawn_agent",
-      "send_to_agent",
-      "read_agent",
-      "list_agents",
-      "stop_agent",
-      "switch_topic",
-      "new_topic",
-      "create_project",
-      "open_project",
-      "send_chat_message",
-      "read_chat_messages",
-      "resolve_tab",
+      "wait_for_process",
+      "withdraw_open_question",
     ]);
     const browser = tools.find((t) => t.name === "open_browser_pane")!;
     expect(browser.inputSchema.required).toEqual(["url"]);
@@ -705,45 +702,88 @@ describe("handleMessage", () => {
   // finisce rosso finché qualcuno non decide da che parte sta. È l'unico modo
   // di avere un cancello che fallisce anche su ciò che ancora non esiste.
   test("ogni tool dichiara se è di sola lettura, e nessuno resta senza classificazione", async () => {
+    // One name per line, alphabetical: a new tool is one line, rarely next to another branch's.
     const SOLA_LETTURA = [
-      "read_mail", "search_mail",
-      // Leggono la pagina viva, senza toccarla.
-      "browser_observe", "browser_extract", "browser_get_text", "browser_screenshot",
-      "browser_read_screen", "browser_console", "browser_network", "browser_status",
-      // Leggono lo stato di Topics.
-      "browser_list_tabs", "list_processes", "read_process_output",
-      // Aspettare la fine di un processo non lo tocca: è una lettura che dura.
-      "wait_for_process",
-      "list_tasks", "get_task", "get_goal", "read_agent", "list_agents",
-      "list_global_tasks", "get_global_task", "list_scheduled_jobs",
-      "read_chat_messages", "resolve_tab",
-      // Chiedere a una persona non cambia niente: è la lettura più pura che ci sia.
-      "ask_user_question", "approval_prompt",
-      // Showing a view stores a page of data and changes nothing else (GENUI-01).
-      "show_view",
+      "approval_prompt",
+      "ask_user_question", // reads: asking a person changes nothing
+      "browser_console",
+      "browser_extract",
+      "browser_get_text",
+      "browser_list_tabs",
+      "browser_network",
+      "browser_observe",
+      "browser_read_screen",
+      "browser_screenshot",
+      "browser_status",
+      "get_global_task",
+      "get_goal",
+      "get_task",
+      "list_agents",
+      "list_global_tasks",
+      "list_processes",
+      "list_scheduled_jobs",
+      "list_tasks",
+      "read_agent",
+      "read_chat_messages",
+      "read_mail",
+      "read_process_output",
+      "resolve_tab",
+      "search_mail",
+      "show_view", // reads: stores a page of data and nothing else (GENUI-01)
+      "wait_for_process", // reads: waiting for a process does not touch it
     ].sort();
     const MODIFICANO = [
-      // Aprono, chiudono, spostano o scrivono qualcosa — pane, processi, board,
-      // topic, progetti, chat. `browser_focus_tab` è qui di proposito: portare
-      // una tab in primo piano cambia ciò che la persona ha davanti.
-      "open_browser_pane", "request_login", "close_browser_pane", "browser_focus_tab", "import_chrome",
-      "phone_test",
-      "browser_act", "browser_eval", "browser_save_state", "browser_load_state",
+      "ask_open_question",
+      "big_card",
+      "browser_act",
+      "browser_eval",
+      "browser_focus_tab", // writes: it changes what the person has in front of them
+      "browser_load_state",
+      "browser_save_state",
       "browser_upload",
-      // It reloads or navigates the page before it reads it.
-      "browser_verify",
-      "run_script", "run_command", "stop_process",
-      "create_scheduled_job", "run_scheduled_job", "pause_scheduled_job", "delete_scheduled_job",
-      "create_task", "update_task", "close_goal", "set_goal", "update_goal_steps",
-      "ask_open_question", "withdraw_open_question", "declare_close_state",
-      "comment_task", "review_task", "label_task", "big_card", "hand_card_to_person", "wait_for_condition", "wait_for_mail", "wait_for_pr", "cancel_mail_wait",
-      "create_global_task", "update_global_task", "comment_global_task",
-      "move_session_to_project", "move_chat", "spawn_agent", "send_to_agent", "stop_agent",
-      "switch_topic", "new_topic", "create_project", "open_project",
+      "browser_verify", // writes: it reloads or navigates the page before reading it
+      "cancel_mail_wait",
+      "close_browser_pane",
+      "close_goal",
+      "comment_global_task",
+      "comment_task",
+      "create_global_task",
+      "create_project",
+      "create_scheduled_job",
+      "create_task",
+      "declare_close_state",
+      "delete_scheduled_job",
+      "google_call", // leaves the machine: also `openWorldHint`
+      "hand_card_to_person",
+      "import_chrome",
+      "label_task",
+      "move_chat",
+      "move_session_to_project",
+      "new_topic",
+      "open_browser_pane",
+      "open_project",
+      "pause_scheduled_job",
+      "phone_test",
+      "request_login",
+      "review_task",
+      "run_command",
+      "run_scheduled_job",
+      "run_script",
       "send_chat_message",
-      // They leave the machine: a mail is sent, a Google write changes
-      // somebody's calendar. Both also declare `openWorldHint`.
-      "send_mail", "google_call",
+      "send_mail", // leaves the machine: also `openWorldHint`
+      "send_to_agent",
+      "set_goal",
+      "spawn_agent",
+      "stop_agent",
+      "stop_process",
+      "switch_topic",
+      "update_global_task",
+      "update_goal_steps",
+      "update_task",
+      "wait_for_condition",
+      "wait_for_mail",
+      "wait_for_pr",
+      "withdraw_open_question",
     ].sort();
 
     const resp = await handleMessage({ jsonrpc: "2.0", id: 9, method: "tools/list" }, ARGS);
@@ -1533,9 +1573,9 @@ describe("callUpdateTask", () => {
     expect(JSON.parse(String(seen.init?.body))).toEqual({
       status: "review",
       previewImage: "/Users/x/.topics/media/prova.webm",
-      // La gamba viaggia con la consegna: e' quanto questa richiesta e' disposta
-      // ad aspettare i check prima di rimettersi in fila.
-      legMs: CHECKS_LEG_MS,
+      // La gamba viaggia con la consegna: e' quanto questa richiesta aspetta un
+      // verdetto prima di lasciarla al server.
+      legMs: DELIVERY_ANSWER_LEG_MS,
     });
   });
 
@@ -1571,82 +1611,24 @@ describe("callUpdateTask", () => {
     expect(JSON.parse(String(seen.init?.body))).toEqual({ previewImage: "/Users/x/.topics/media/p.png" });
   });
 
-  /**
-   * I CHECK PRE-REVIEW DURANO MINUTI, la richiesta no: il server risponde 202
-   * «stanno girando» e chi ricicla è questo ciclo. Prima il gate girava dentro
-   * la PATCH e il socket moriva a 255s (tetto di Bun), lasciando la card a
-   * «running» per sempre.
-   */
-  test("202 pending: richiama finche' c'e' un esito, e lo dice a ogni gamba", async () => {
-    let chiamate = 0;
+  test("202 pending: one request, and the agent is told to end its turn", async () => {
+    let calls = 0;
     const fetchImpl = stubFetch(async () => {
-      chiamate += 1;
-      return chiamate < 3
-        ? new Response(JSON.stringify({ pending: true, code: "review_checks_running" }), { status: 202 })
-        : new Response(JSON.stringify({ id: "t1", status: "review" }), { status: 200 });
+      calls += 1;
+      return new Response(JSON.stringify({ pending: true, code: "review_checks_running" }), { status: 202 });
     });
-    const gambe: number[] = [];
-    const text = await callUpdateTask(
-      { baseUrl: "http://x", sessionKey: "s" },
-      { task_id: "t1", status: "review" },
-      fetchImpl,
-      { onProgress: (leg) => gambe.push(leg) },
-    );
-    expect(text).toBe("task t1 → review");
-    expect(chiamate).toBe(3);
-    expect(gambe).toEqual([1, 2]); // silenzio = chiamata piantata, per il client MCP
+    const text = await callUpdateTask({ baseUrl: "http://x", sessionKey: "s" }, { task_id: "t1", status: "review" }, fetchImpl);
+    expect(text).toContain("running in the background");
+    expect(text).toContain("end your turn");
+    expect(calls).toBe(1);
   });
 
-  test("un rosso non si ricicla: il 409 con l'output esce subito", async () => {
-    let chiamate = 0;
-    const fetchImpl = stubFetch(async () => {
-      chiamate += 1;
-      return chiamate === 1
-        ? new Response(JSON.stringify({ pending: true }), { status: 202 })
-        : new Response(JSON.stringify({ error: "✗ `test:unit` (2m 1s)\nassertion failed", code: "review_needs_green_checks" }), { status: 409 });
-    });
+  test("a red known within the leg still comes out as the 409 with its output", async () => {
+    const fetchImpl = stubFetch(async () =>
+      new Response(JSON.stringify({ error: "✗ `test:unit` (2m 1s)\nassertion failed", code: "review_needs_green_checks" }), { status: 409 }));
     await expect(
       callUpdateTask({ baseUrl: "http://x", sessionKey: "s" }, { task_id: "t1", status: "review" }, fetchImpl),
     ).rejects.toThrow(/assertion failed/);
-    expect(chiamate).toBe(2);
-  });
-
-  test("un server che dice 'pending' per sempre non fa girare a vuoto per sempre", async () => {
-    let chiamate = 0;
-    const fetchImpl = stubFetch(async () => {
-      chiamate += 1;
-      return new Response(JSON.stringify({ pending: true }), { status: 202 });
-    });
-    await expect(
-      callUpdateTask({ baseUrl: "http://x", sessionKey: "s" }, { task_id: "t1", status: "review" }, fetchImpl, { maxLegs: 4, legMs: 1 }),
-    ).rejects.toThrow(/check pre-review/i);
-    expect(chiamate).toBe(4);
-  });
-
-  test("un buco di rete DENTRO l'attesa non butta via dieci minuti di check", async () => {
-    // Un hot-reload del server mentre i comandi girano: la gamba muore, la
-    // successiva riaggancia. Alla PRIMA chiamata, invece, un guasto resta un
-    // guasto: e' il comportamento di sempre e non si tocca.
-    let chiamate = 0;
-    const fetchImpl = stubFetch(async () => {
-      chiamate += 1;
-      if (chiamate === 1) return new Response(JSON.stringify({ pending: true }), { status: 202 });
-      if (chiamate === 2) throw new Error("fetch failed");
-      return new Response(JSON.stringify({ id: "t1", status: "review" }), { status: 200 });
-    });
-    const text = await callUpdateTask(
-      { baseUrl: "http://x", sessionKey: "s" },
-      { task_id: "t1", status: "review" },
-      fetchImpl,
-      { backoffMs: [1] },
-    );
-    expect(text).toBe("task t1 → review");
-    expect(chiamate).toBe(3);
-
-    const subito = stubFetch(async () => { throw new Error("fetch failed"); });
-    await expect(
-      callUpdateTask({ baseUrl: "http://x", sessionKey: "s" }, { task_id: "t1", status: "review" }, subito, { backoffMs: [1] }),
-    ).rejects.toThrow(/fetch failed/);
   });
 
   test("sends only the provided patch fields", async () => {

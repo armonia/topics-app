@@ -86,11 +86,12 @@ test.describe("The Windows window commands", () => {
       toggle.x - (cluster.x + cluster.width),
       "fra l'ultimo comando e l'interruttore della colonna, a 256",
     ).toBeGreaterThanOrEqual(GAP - TOL);
-    // Wide enough for the word, set the way the drag does.
+    // Wide enough for the word, set the way the drag does: with back and forward in the
+    // row it needs 330 inside the padding (`.sidebar-wordmark` in index.css).
     await page.evaluate(() => {
       const bar = document.querySelector('[aria-label="Topics sidebar"]') as HTMLElement;
       bar.style.transition = "none";
-      bar.style.width = "340px";
+      bar.style.width = "360px";
     });
     await page.waitForSelector(TITLE, { state: "visible", timeout: 15_000 });
 

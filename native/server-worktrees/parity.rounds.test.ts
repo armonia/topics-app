@@ -14,9 +14,13 @@ import { createWorktreeGcRunner } from "../../server/services/worktree-gc-runner
 import { toPlanPayload } from "../../server/services/worktree-plan-payload";
 import { taskOfWorktree } from "../../server/services/worktree-task-of";
 import { taskIdleDays } from "../../server/services/worktree-task-idle";
+import type { MergedPrIndex } from "../../server/services/merged-pr-index";
 import { createCleanupGate } from "../../server/services/cleanup-gate";
 import type { WorktreeGcMode } from "../../shared/worktree-settings";
 import { DAY, NOW, type Json, sh, put, commit, type World, world, twins, norm, left, refs, trashOf, reportsOf, door, published, written, openWorlds } from "./parity.world";
+
+/** A merged pull request, as Bun reads it from GitHub. */
+type MergedPull = { number: number; state: string; mergeCommit: string; headRefOid: string; armed: boolean; dequeued: boolean; intoDefault: boolean };
 
 const driver = openWorlds();
 
@@ -102,7 +106,7 @@ describe("rounds:", () => {
       ["archived by a person", (w) => { chat(w, "'c', 'w', NULL, 1, 'k'"); w.sql("INSERT INTO retirements VALUES ('topic', 'c', 'archive')"); }],
       ["archived, still answering", (w) => { chat(w, "'c', 'w', NULL, 1, 'live'"); w.sql("INSERT INTO retirements VALUES ('topic', 'c', 'archive')"); }],
       ["child chat", (w) => { chat(w, "'c', 'w', NULL, 1, 'k'"); w.sql("INSERT INTO subagents VALUES ('/x', 'stopped', NULL, 'k')"); }],
-      ["queued card", (w) => { chat(w, "'c', NULL, NULL, 1, 'k'"); w.sql("INSERT INTO tasks VALUES ('t', 'todo', 0, 'c', 'work')"); }],
+      ["queued card", (w) => { chat(w, "'c', NULL, NULL, 1, 'k'"); w.sql("INSERT INTO tasks (id, status, archived, assigned_topic_id, delivery_branch) VALUES ('t', 'todo', 0, 'c', 'work')"); }],
       ["no row", (w) => w.sql("DELETE FROM worktrees")],
       ["reuse", (w) => w.sql("UPDATE worktrees SET mode = 'reuse'")],
       ["archived row", (w) => w.sql("UPDATE worktrees SET archived_checkout_ref = 'x'")],
@@ -175,8 +179,12 @@ describe("rounds:", () => {
     const commits = (host.deliveryCommits ?? {}) as Record<string, string>;
     const projects = host.projects as Array<{ id: string; slug: string; path: string }>;
     const db = new Database(w.dbPath);
+    const pulls = (host.mergedPulls ?? {}) as Record<string, MergedPull[]>;
+    const read = async <T>(value: T) => (host.githubMute ? { ok: false as const, error: String(host.githubMute) } : { ok: true as const, value });
     const runner = createWorktreeGcRunner({
       db,
+      mergedPrLookup: (_, branch) => read((pulls[branch] ?? []) as never),
+      mergedPrIndex: (() => read(new Map(Object.entries(pulls)))) as unknown as MergedPrIndex,
       worktreeStore: {
         list: () => rows as never,
         update: (id: string) => { if (id !== "new") acts.push(`repair ${id}`); return null; },
@@ -235,7 +243,7 @@ describe("rounds:", () => {
 
   describe("the collector", () => {
     type Case = { name: string; change?: (w: World) => void; host?: (w: World) => Json; own?: Json; ask?: Json; sql?: string; saved?: boolean; remote?: boolean };
-    const task = (status: string, more = "") => `INSERT INTO topics VALUES ('chat-one-two', 'w', NULL, 0, 'k'); INSERT INTO tasks VALUES ('t', '${status}', 0, 'chat-one-two', NULL); ${more}`;
+    const task = (status: string, more = "") => `INSERT INTO topics VALUES ('chat-one-two', 'w', NULL, 0, 'k'); INSERT INTO tasks (id, status, archived, assigned_topic_id, delivery_branch) VALUES ('t', '${status}', 0, 'chat-one-two', NULL); ${more}`;
     const quiet = "INSERT INTO task_comments VALUES ('t', 'comment', '2026-01-01T00:00:00.000Z');";
     const row = (w: World, more: Json = {}): Json => ({ id: "w", projectId: "p", absPath: w.wt, branchName: "work", mode: "branch", status: "ready", createdAtMs: 1000, ...more });
     const settings = { abandonDays: 7, gcForeign: "merged", maxPerProject: 20, quarantineDays: 7, listOnly: false };
@@ -298,6 +306,39 @@ describe("rounds:", () => {
       { name: "vanished with our lock", host: () => ({ rows: [] }), change: (w) => { sh(w.repo, "worktree", "lock", "--reason", "topics:work", w.wt); rmSync(w.wt, { recursive: true, force: true }); } },
       { name: "vanished claude checkout", change: (w) => { sh(w.wt, "checkout", "-q", "--detach"); commit(w.wt, "alone.txt"); sh(w.repo, "worktree", "lock", "--reason", "claude-code:s", w.wt); rmSync(w.wt, { recursive: true, force: true }); } },
     ];
+    // A branch squashed on main, then main moved on: only its pull request says it landed.
+    const branch = (w: World, name: string, file: string) => { sh(w.repo, "checkout", "-q", "-b", name); commit(w.repo, file); sh(w.repo, "checkout", "-q", "main"); };
+    const squash = (w: World, name: string, file: string) => {
+      sh(w.repo, "merge", "-q", "--squash", name);
+      sh(w.repo, "commit", "-qm", `land ${name}`);
+      sh(w.repo, "tag", `land-${name.replace("/", "-")}`);
+      put(join(w.repo, file), "main moved on");
+      sh(w.repo, "commit", "-qam", `after ${name}`);
+    };
+    const landed = (w: World, name: string, file: string) => { branch(w, name, file); squash(w, name, file); };
+    const pull = (w: World, name: string, number = 7): MergedPull => ({
+      number, state: "MERGED", mergeCommit: sh(w.repo, "rev-parse", `land-${name.replace("/", "-")}`), headRefOid: sh(w.repo, "rev-parse", name), armed: false, dequeued: false, intoDefault: true,
+    });
+    const left1 = (w: World) => landed(w, "topics/left", "b.txt");
+    const named = (status: string) => `INSERT INTO tasks (id, status, archived, delivery_branch) VALUES ('n', '${status}', 0, 'topics/left')`;
+    const known = (w: World): Json => ({ mergedPulls: { "topics/left": [pull(w, "topics/left")] } });
+    const late = (w: World) => { left1(w); sh(w.repo, "checkout", "-q", "topics/left"); commit(w.repo, "late.txt"); sh(w.repo, "checkout", "-q", "main"); };
+    const leftovers: Case[] = [
+      { name: "leftover branch, squashed", change: left1, host: known },
+      { name: "leftover branch, listed twice", change: left1, host: (w) => ({ ...known(w), settings: { ...settings, listOnly: true } }), ask: { times: 2 } },
+      { name: "leftover branch in the opened preview", change: left1, host: known, ask: { ask: "plan", weigh: true } },
+      { name: "leftover branch with a later commit, its card closed", change: late, sql: named("done"), host: known, ask: { times: 2 } },
+      { name: "leftover branch of an open card", change: left1, sql: named("review"), host: known },
+      { name: "leftover branch checked out", change: (w) => { left1(w); sh(w.repo, "worktree", "add", "-q", join(w.base, "elsewhere"), "topics/left"); }, host: known },
+      { name: "leftover branch with no pull request", change: left1 },
+      { name: "leftover branch, GitHub mute", change: left1, host: () => ({ githubMute: "rate limit" }) },
+      { name: "leftover branch, merge taken back", change: (w) => { left1(w); sh(w.repo, "rm", "-q", "b.txt"); sh(w.repo, "commit", "-qm", "revert"); }, sql: named("done"), host: known },
+      { name: "leftover branch, cards unreadable", change: (w) => { left1(w); w.sql("DROP TABLE tasks"); }, host: known },
+      // One more than a pass judges: the second pass starts after the last.
+      { name: "more leftover branches than one pass judges", change: (w) => { late(w); for (let i = 100; i < 201; i++) sh(w.repo, "branch", `topics/n${i}`, "topics/left"); }, host: (w) => ({ mergedPulls: Object.fromEntries(Array.from({ length: 101 }, (_, i) => [`topics/n${100 + i}`, [pull(w, "topics/left")]])) }), ask: { times: 2 } },
+      { name: "closed card on a squashed branch", sql: task("done"), change: (w) => { commit(w.wt, "b.txt"); squash(w, "work", "b.txt"); }, host: (w) => ({ mergedPulls: { work: [pull(w, "work")] } }) },
+      { name: "closed card, a commit after the squash", sql: task("done"), change: (w) => { commit(w.wt, "b.txt"); squash(w, "work", "b.txt"); commit(w.wt, "late.txt"); }, host: (w) => ({ mergedPulls: { work: [pull(w, "work")] } }) },
+    ];
     const saved = { ...settings, savedOnly: true };
     const cleanups: Case[] = [
       { name: "no Trash", sql: task("done"), host: () => ({ trash: null }) },
@@ -308,13 +349,13 @@ describe("rounds:", () => {
       { name: "a ghost and an expired quarantine", change: (w) => { put(join(w.root, "app/ghost/x")); ledger.writeRootSentinel(w.root); ledger.markFolderOwned(w.root, join(w.root, "app/ghost")); put(join(w.root, ".quarantine/2020-01-01/app/old/x.txt")); } },
     ];
     // Every case again with the default rule, on a repository with a remote.
-    const inSaved: Case[] = [...cases, ...cleanups].map((c) => ({ ...c, name: `saved: ${c.name}`, saved: true }))
+    const inSaved: Case[] = [...cases, ...leftovers, ...cleanups].map((c) => ({ ...c, name: `saved: ${c.name}`, saved: true }))
       .concat([
         { name: "saved: local commits stay", saved: true, sql: task("done"), change: (w: World) => commit(w.wt, "b.txt"), host: (w: World) => ({ reportDir: reportsOf(w) }) },
         { name: "saved: no remote", saved: true, remote: false, sql: task("done") },
         { name: "saved: the branch is kept and the folder goes", saved: true, sql: task("done"), host: (w: World) => ({ reportDir: reportsOf(w) }) },
       ]);
-    const all = [...cases, ...cleanups, ...inSaved];
+    const all = [...cases, ...leftovers, ...cleanups, ...inSaved];
     const previews: Case[] = all.filter((c) => !c.ask).map((c) => ({ ...c, name: `preview: ${c.name}`, ask: { ask: "plan" } }));
     for (const c of [...all, ...previews]) test(c.name, async () => {
       const [a, b] = twins((w) => { if (c.saved && c.remote !== false) published(w); if (c.sql) w.sql(c.sql); c.change?.(w); });
@@ -323,17 +364,17 @@ describe("rounds:", () => {
         return c.saved ? { ...made, settings: { ...(made.settings as Json), savedOnly: true } } : made;
       };
       const acts: string[] = [];
-      const said = (kind: string) => (...parts: unknown[]) => {
+      const saying = (kind: string) => (...parts: unknown[]) => {
         const line = parts.map((p) => (p instanceof Error ? p.message : String(p))).join(": ");
         // The probe of the dirt belongs to another module, stood in for on the Rust side.
         if (!line.startsWith("[worktree] ")) acts.push(`${kind} ${line}`);
       };
-      const spies = [spyOn(console, "log").mockImplementation(said("log")), spyOn(console, "warn").mockImplementation(said("warn")), spyOn(console, "error").mockImplementation(said("warn"))];
+      const spies = [spyOn(console, "log").mockImplementation(saying("log")), spyOn(console, "warn").mockImplementation(saying("warn")), spyOn(console, "error").mockImplementation(saying("warn"))];
       const { runner, close } = bunHost(a, host(a), acts);
       let answer: unknown;
       try {
         if (c.ask?.ask === "plan") {
-          const plan = await runner.planWorktreeGc();
+          const plan = await runner.planWorktreeGc({ weigh: c.ask.weigh === true });
           answer = plan && { plan, payload: toPlanPayload(plan, (id) => `name of ${id}`) };
         } else if (c.ask?.ask === "cap") answer = await runner.enforceCap(c.ask.project as string | undefined);
         else if (c.ask?.ask === "slimTask") answer = await runner.slimWorktreeOfTask(String(c.ask.task));
@@ -348,10 +389,14 @@ describe("rounds:", () => {
       close();
       // Reasons are a map in Bun and an ordered list in Rust.
       const reasons = (v: unknown) => (Array.isArray(v) ? v.map((s: Json | null) => s && Array.isArray(s.keptReasons) ? { ...s, keptReasons: Object.fromEntries(s.keptReasons as [string, number][]) } : s) : v);
-      expect({ [c.name]: norm({ answer: reasons(rust.answer), acts: rust.acts }, b) }).toEqual({ [c.name]: norm({ answer: answer ?? null, acts }, a) });
+      // Each side has its own words before the error of the database.
+      const said = (value: unknown, w: World) => JSON.parse(JSON.stringify(norm(value, w)).replaceAll(/:+( \w+:)? no such table/g, " no such table"));
+      expect({ [c.name]: said({ answer: reasons(rust.answer), acts: rust.acts }, b) }).toEqual({ [c.name]: said({ answer: answer ?? null, acts }, a) });
       expect({ [c.name]: written(b) }).toEqual({ [c.name]: written(a) });
       expect({ [c.name]: left(b) }).toEqual({ [c.name]: left(a) });
-      expect({ [c.name]: refs(b) }).toEqual({ [c.name]: refs(a) });
+      // The ref that keeps the tip of a deleted branch is dated by its side.
+      const kept = (w: World) => refs(w).replaceAll(/\d{4}-\d\d-\d\dT\d{6}Z/g, "<stamp>");
+      expect({ [c.name]: kept(b) }).toEqual({ [c.name]: kept(a) });
     });
   });
 });

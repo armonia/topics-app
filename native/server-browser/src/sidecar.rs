@@ -194,11 +194,13 @@ pub struct Sidecar {
     idle_grace: Duration,
     count: Mutex<Count>,
     running: tokio::sync::Mutex<Option<Running>>,
+    /// Why the last launch failed, and when; cleared by one that works.
+    last_failure: Mutex<Option<(String, String)>>,
 }
 
 impl Sidecar {
     pub fn new(user_data_dir: PathBuf) -> Arc<Self> {
-        Arc::new(Self { user_data_dir, port: 19333, idle_grace: Duration::from_secs(8), count: Mutex::default(), running: Default::default() })
+        Arc::new(Self { user_data_dir, port: 19333, idle_grace: Duration::from_secs(8), count: Mutex::default(), running: Default::default(), last_failure: Mutex::default() })
     }
 
     pub async fn acquire(self: &Arc<Self>) -> EngineResult<String> {
@@ -211,7 +213,9 @@ impl Sidecar {
         if let Some(r) = running.as_ref() {
             return Ok(r.endpoint.clone());
         }
-        match self.launch().await {
+        let launched = self.launch().await;
+        *lock(&self.last_failure) = launched.as_ref().err().map(|e| (e.to_string(), topics_server_core::js::iso_time(topics_server_core::js::now_ms())));
+        match launched {
             Ok(r) => {
                 let endpoint = r.endpoint.clone();
                 *running = Some(r);
@@ -223,6 +227,12 @@ impl Sidecar {
                 Err(e)
             }
         }
+    }
+
+    /// Whether the engine is up, and the failure of the last launch.
+    pub fn status(&self) -> (bool, Option<(String, String)>) {
+        let running = self.running.try_lock().is_ok_and(|running| running.is_some());
+        (running, lock(&self.last_failure).clone())
     }
 
     pub fn release(self: &Arc<Self>) {

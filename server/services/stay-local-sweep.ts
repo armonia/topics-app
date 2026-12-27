@@ -30,7 +30,7 @@
  * and the sweep must not undo it on the next pass. It runs at boot and then as
  * a step of the self-check round (every 5 minutes).
  */
-import { namesMacOnlyPaths } from "./dispatch-overflow";
+import { macOnlyMatch } from "./dispatch-overflow";
 
 export type StayLocalVerdict = "KEEP" | "DROP";
 export type StayLocalOrigin = "dispatcher" | "person" | "unknown";
@@ -48,12 +48,17 @@ export interface StayLocalDecision {
  */
 const MAC_ONLY_WORK = /\btray\b|\bmenu ?bar\b|\bsystray\b|\bhub\b|:3360\b|\blaunchd\b|\blaunchagents\b|\blaunchctl\b|\bdock\b|\bkeychain\b|\bfinder\b/i;
 
+/** What either check matched in the text, or null. */
+export function stayLocalMatch(task: { text?: string | null; description?: string | null }): string | null {
+  const path = macOnlyMatch(task);
+  if (path != null) return path;
+  return MAC_ONLY_WORK.exec(`${task.text ?? ""}\n${task.description ?? ""}`)?.[0] ?? null;
+}
+
 /** The classifier alone, with no DB/IO: does EITHER check say the permanent
  *  pin still answers to a reason that touches this Mac itself? */
 export function classifyStayLocal(task: { text?: string | null; description?: string | null }): StayLocalVerdict {
-  if (namesMacOnlyPaths(task)) return "KEEP";
-  const haystack = `${task.text ?? ""}\n${task.description ?? ""}`;
-  return MAC_ONLY_WORK.test(haystack) ? "KEEP" : "DROP";
+  return stayLocalMatch(task) == null ? "DROP" : "KEEP";
 }
 
 /**

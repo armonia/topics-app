@@ -20,7 +20,12 @@ pub trait Executor: Send + Sync {
     fn owner(&self) -> u64;
     /// False when the frame could not be queued.
     fn send(&self, message: Value) -> bool;
-    fn alive(&self) -> bool;
+    /// Does this live executor keep its place when `next` asks for it?
+    fn keeps(&self, next: &dyn Executor) -> bool;
+    /// The app behind a page no window is showing; `None` for a real pane.
+    fn background_client(&self) -> Option<Option<&str>> {
+        None
+    }
 }
 
 /// How a wait for a dropped pane ended.
@@ -104,7 +109,7 @@ impl Delegates {
     pub fn register(&self, context: &str, executor: Arc<dyn Executor>) -> bool {
         let mut inner = lock(&self.inner);
         if let Some(current) = inner.senders.get(context) {
-            if current.owner() != executor.owner() && current.alive() {
+            if current.owner() != executor.owner() && current.keeps(&*executor) {
                 eprintln!("[native-delegate] registration REFUSED on {context}: a live executor already serves it");
                 return false;
             }
@@ -249,6 +254,7 @@ pub fn is_delegate_frame_allowed(raw: &Value) -> bool {
         raw.get("type").and_then(Value::as_str),
         Some(
             "register_native_executor"
+                | "release_native_executor"
                 | "browser_op_result"
                 | "take_control"
                 | "native_dom_host"

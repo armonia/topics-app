@@ -115,13 +115,14 @@ pub struct SystemNotices {
 }
 
 impl SystemNotices {
-    pub fn record(&self, store: &mut AttentionStore, log: &dyn NoticeLog, key: &str, cycle: &str, title: &str, body: Option<&str>) {
+    pub fn record(&self, store: &mut AttentionStore, log: &dyn NoticeLog, key: &str, cycle: &str, title: &str, body: Option<&str>) -> bool {
         let dedupe = format!("system:{key}:{cycle}");
         if log.update_by_dedupe_key(&dedupe, title, body) {
-            return;
+            return true;
         }
         store.record_history_row(&json!({ "kind": "system", "title": title, "body": body.unwrap_or(""), "targetKind": null, "targetId": null,
-            "groupKey": system_subject(key), "dedupeKey": dedupe, "source": "push" }));
+            "groupKey": system_subject(key), "dedupeKey": dedupe, "source": "push" }))
+            .is_some()
     }
 
     pub fn open_cycle(&mut self, store: &mut AttentionStore, log: &dyn NoticeLog, key: &str, title: &str, body: Option<&str>, at: i64) {

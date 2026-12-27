@@ -63,18 +63,18 @@ mod("lib/person-signature", {
     return r?.error ? { ok: false, ...r } : { ok: true, replaced: !!r?.replaced };
   },
 });
-mod("lib/person-key-approval", { approvePersonKey: (f: string) => call("approve", f), onEnrollRequest: (f: (v: Json) => void) => { listeners.enroll = f; } });
+mod("lib/person-key-approval", { mayAnnounceEnrollRequest: () => null, consumePersonKeyApproval: () => null, announceEnrollRequest: () => null, approvePersonKey: (f: string) => call("approve", f), onEnrollRequest: (f: (v: Json) => void) => { listeners.enroll = f; } });
 mod("lib/person-key-store", { onPersonKeyChange: (f: (v: Json) => void) => { listeners.change = f; }, rootAnchorPath: () => (call("rootAnchor") ? "/anchor" : null) });
-mod("lib/person-passkey", {
+mod("lib/person-passkey", { parsePasskeyRegistration: () => null, installPasskey: () => null,
   readPasskeys: () => call("passkeys") ?? [],
   registerPasskey: async (b: Json) => { const r = call("registerPasskey", b); return r?.error ? { ok: false, ...r } : { ok: true, ...r }; },
 });
-mod("push-service", { sendPushToAll: async (p: Json) => { call("push", p); } });
+mod("push-service", { sendNotice: () => null, sendPushToAll: async (p: Json) => { call("push", p); } });
 mod("lib/request-signer", { resolveRequestSigner: () => ({ kind: call("signerHuman") ? "human" : "agent" }) });
 mod("services/daemon-state", { topicsHome: () => "/topics-home" });
 // live work
-mod("db", { getDatabase: () => ({}) });
-mod("lib/subagent-store", {
+mod("db", { getDatabase: () => ({}), bestEffortWrite: (write: () => void) => write() });
+mod("lib/subagent-store", { subagentPlan: () => null,
   runningSubagents: (_db: Json, k?: string) => call("running", k ?? null) ?? [],
   endedSubagents: (_db: Json, k: string) => call("ended", k) ?? [],
   lastUnreportedTurn: (_db: Json, id: string) => call("unreportedTurn", id),
@@ -100,6 +100,7 @@ mod("routes/browser-login-request", {
 });
 mod("routes/browser-bridge-focus", { makeFocusPaneFlow: () => async (ctx: string) => !!call("focusPane", ctx) });
 mod("routes/browser-open-pane-flow", {
+  filingChatOf: (t: Json, hostOf?: (t: Json) => string | null) => (t.subagentOf ? hostOf?.(t) : null) ?? t.id,
   makeOpenPaneFlow: (deps: Json) => async (o: Json) => {
     const { announce, service: _s, onNavigationThrow, title, ...rest } = o;
     log.push(["openPane", plain({ contextId: rest.contextId, url: rest.url, ...(title === undefined ? {} : { title }), projectPath: rest.projectPath, surface: rest.surface, forceOpen: rest.forceOpen, navigationFatal: rest.navigationFatal })]);
@@ -510,7 +511,7 @@ describe("browser bridge", () => {
   };
   const worlds: Json[] = [
     {}, { service: false }, { token: false }, { orchestratorSession: true }, { orchestratorTopic: true }, { taskForTopic: "task-abcdef123" }, { taskForTopic: "task-abcdef123", taskBrowserOff: true },
-    { "topicById:t1": { ...topic, mcpPolicy: "bridge-only" }, hostTopic: "parent" }, { hostTopic: "parent" }, { hostTopic: "topic-1234567890" },
+    { "topicById:t1": { ...topic, mcpPolicy: "bridge-only" }, hostTopic: "parent" }, { "topicById:t1": { ...topic, subagentOf: "topic:parent" }, hostTopic: "parent" }, { hostTopic: "parent" }, { hostTopic: "topic-1234567890" },
     { "topicById:t1": { ...topic, browserState: { viewport: { w: 1 }, url: "old" } }, taskForTopic: "task-abcdef123" },
     { openPane: { status: 500, body: { error: "boom" } } }, { openPane: { status: 502, body: {}, thrown: "nav died" } }, { resolveUrl: { __throw: "refused url" } },
     { dispatch: { error: "tool said no" } }, { dispatch: { __throw: "crashed" } }, { dispatch: { handle: "" } }, { listTabs: { __throw: "inv" } }, { destroyContext: { __throw: "none" } },
