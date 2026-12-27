@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { X } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import type { BoardTask } from '../../lib/board';
@@ -5,6 +6,7 @@ import { filterFocusRingClass, TOOLBAR_CONTROL_H, TOOLBAR_ICON_W, toolbarGlyphCl
 import { runInitiatorName } from './taskFilter';
 import { FilterTokenField } from './FilterTokenField';
 import { ProjectFilterPicker } from './ProjectFilterPicker';
+import { useSearchRoom } from './useSearchRoom';
 
 interface FilterPanelProps {
   filters: BoardFilters;
@@ -13,16 +15,18 @@ interface FilterPanelProps {
   mode: 'project' | 'all';
   /** The project picker sits in the sheet with the other filters. */
   searchOnly?: boolean;
-  /** A tablet's bar: the reset is in the sheet too, and the field's tokens scroll inside the field. */
+  /** A tablet's bar: the reset is in the sheet too. */
   tablet?: boolean;
 }
+
+/** Something is on among the search field's axes and the project. */
+const hasFieldFilters = (filters: BoardFilters) => filters.priority.length + filters.assignedTo.length + filters.projectId.length + filters.labels.length + filters.person.length + filters.computer.length + filters.initiator.length + filters.runComputer.length + (filters.text ? 1 : 0) > 0;
 
 /** Clears the search field's axes and the project, and is there only when one is on; who follows the card and the
  *  channel have their own bar (`OriginFilterBar`) and stay. `named` spells it out, in the sheet. */
 export function FilterReset({ filters, onFiltersChange, named = false }: Pick<FilterPanelProps, 'filters' | 'onFiltersChange'> & { named?: boolean }) {
   const tr = useT();
-  const anyActive = filters.priority.length + filters.assignedTo.length + filters.projectId.length + filters.labels.length + filters.person.length + filters.computer.length + filters.initiator.length + filters.runComputer.length + (filters.text ? 1 : 0) > 0;
-  if (!anyActive) return null;
+  if (!hasFieldFilters(filters)) return null;
   return (
     <button
       onClick={() => onFiltersChange({ ...filters, priority: [], assignedTo: [], text: '', projectId: [], labels: [], person: [], computer: [], initiator: [], runComputer: [] })}
@@ -44,6 +48,7 @@ export function FilterReset({ filters, onFiltersChange, named = false }: Pick<Fi
  *  bespoke widgets. Priority/assignee/project have no "auto" entry: filtering by
  *  "let the agent decide" makes no sense, so it's dropped. */
 export function InlineFilters({ filters, onFiltersChange, tasks, mode, searchOnly = false, tablet = false }: FilterPanelProps) {
+  const tr = useT();
   const assignees = Array.from(new Set(tasks.map((t) => t.assignedTo).filter(Boolean) as string[])).sort();
   // Built from `lastActorPersonName`/`lastActorDeviceName` - the same
   // "options come from what is currently on the board" rule `assignees`
@@ -54,6 +59,10 @@ export function InlineFilters({ filters, onFiltersChange, tasks, mode, searchOnl
   const computers = Array.from(new Set(tasks.map((t) => t.lastActorDeviceName).filter(Boolean) as string[])).sort();
   const initiators = Array.from(new Set(tasks.map(runInitiatorName).filter(Boolean))).sort();
   const runComputers = Array.from(new Set(tasks.map((t) => t.runComputerName).filter(Boolean) as string[])).sort();
+
+  const rowRef = useRef<HTMLDivElement>(null);
+  const projects = searchOnly || mode !== 'all' ? '' : Array.from(new Set(tasks.map((t) => t.projectId))).sort().join();
+  const fit = useSearchRoom(rowRef, `${hasFieldFilters(filters)}|${projects}`);
 
   // The shell of every filter control lives in `constants.ts`: the search box
   // here, the labels chip below, the token field and the project picker all
@@ -66,7 +75,11 @@ export function InlineFilters({ filters, onFiltersChange, tasks, mode, searchOnl
        (basis 0) a crowded bar computed it as zero wide and its own chips ended
        up drawn over the neighbouring controls - the project strip gained space
        by taking it from the real filters. */
-    <div className="flex min-w-0 grow items-center gap-1.5">
+    <div ref={rowRef} className="relative flex min-w-0 grow items-center gap-1.5">
+      {/* The search's two hints, drawn and unseen: their widths decide which one fits. Out of the field, which clips. */}
+      {(['board.filter.allPlaceholder', 'board.filter.shortPlaceholder'] as const).map((key) => (
+        <span key={key} data-search-hint="" aria-hidden="true" className="pointer-events-none invisible absolute left-0 top-0 whitespace-pre text-mini">{tr(key)}</span>
+      ))}
       {/* ONE field: text, priority, who-closes, kind and assignee, with the
           catalogue in its own dropdown. See `FilterTokenField.tsx`. The project
           keeps its own picker (it already has a search box and an inline chip
@@ -79,7 +92,7 @@ export function InlineFilters({ filters, onFiltersChange, tasks, mode, searchOnl
         computers={computers}
         initiators={initiators}
         runComputers={runComputers}
-        scrollTokens={tablet}
+        fit={fit}
       />
 
       {!tablet && <FilterReset filters={filters} onFiltersChange={onFiltersChange} />}

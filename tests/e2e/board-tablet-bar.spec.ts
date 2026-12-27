@@ -82,6 +82,8 @@ for (const pointer of ["finger", "mouse"] as const) {
         for (const id of ["board-preset-mine", "board-channel-filter", "board-needs-me", "board-hide-in-progress", "board-density", "board-group-by", "board-done-toggle", "delivery-badge"]) {
           await expect(sheet.getByTestId(id), id).toBeVisible();
         }
+        const cut = await sheet.getByTestId("board-group-by").evaluate((el) => Math.max(...[el, ...el.querySelectorAll("span")].filter((n) => getComputedStyle(n).display !== "inline").map((n) => n.scrollWidth - n.clientWidth)));
+        expect(cut, "«Raggruppa per» is whole").toBeLessThanOrEqual(1);
         // Each of the two has one place, in the bar or in the sheet.
         await expect(page.getByTestId("board-view-selector")).toHaveCount(1);
         await expect(page.getByTestId("filter-project-chip")).toHaveCount(1);
