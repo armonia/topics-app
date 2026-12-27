@@ -5,10 +5,9 @@
 Tutte le fette hanno il codice in `native/server-*`, il server senza Bun
 (`TOPICS_RUST_SOLO=1`) le serve insieme, e tutti i rami del porting sono uniti.
 Non è acceso da nessuna parte, e **non è ancora da accendere**: restano i punti
-aperti di `before-switch-on.md` (una corsa «Rust server» verde, alcuni gesti non
-collegati, le PR entrate su main da portare, macOS e Windows sul codice unito,
-la copia del database vero). Il
-piano è in `switch-on.md`.
+aperti di `before-switch-on.md` (una corsa «Rust server» verde, macOS e Windows
+sul codice unito, la copia del database vero, il browser sul PC, #5970). Le PR
+entrate su main fino a #5934 sono portate. Il piano è in `switch-on.md`.
 
 | fette | con Bun dietro (`rustSlices`) | senza Bun |
 | --- | --- | --- |
