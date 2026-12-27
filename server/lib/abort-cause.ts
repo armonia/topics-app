@@ -25,6 +25,9 @@ import { SEND_NOW_STOP_CAUSE, type MachineStopCause } from "../../shared/types";
 export type { MachineStopCause } from "../../shared/types";
 export type StopCause = "user" | MachineStopCause;
 
+/** Why the abort route cancels the ask of the turn it stops: its waiter reads it to hold the answer until the stop lands. */
+export const TURN_ABORTED_ASK_REASON = "turn aborted";
+
 export const MACHINE_STOP_CAUSE_LIST: readonly MachineStopCause[] = ["stall", "superseded", "wall-clock"];
 const MACHINE_STOP_CAUSES: ReadonlySet<string> = new Set<string>(MACHINE_STOP_CAUSE_LIST);
 
@@ -88,11 +91,14 @@ export function stopReachesSubagents(req: Request, declared: unknown): boolean {
   return stopCauseOf(req, declared) === "user" && declared !== SEND_NOW_STOP_CAUSE;
 }
 
-/** The request a caller inside the server sends to `/api/chat/abort`. */
-export function internalAbortRequest(sessionKey: string, cause: StopCause): Request {
+/**
+ * The request a caller inside the server sends to `/api/chat/abort`.
+ * `keepQuestions` ends the turn and leaves its question answerable.
+ */
+export function internalAbortRequest(sessionKey: string, cause: StopCause, opts: { keepQuestions?: boolean } = {}): Request {
   return internalRequest("http://localhost/api/chat/abort", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ sessionKey, cause }),
+    body: JSON.stringify({ sessionKey, cause, ...opts }),
   });
 }

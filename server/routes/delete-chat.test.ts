@@ -133,6 +133,7 @@ describe("delete a chat forever", () => {
   test("everything of the chat goes, what others use stays, only the ticked card leaves", async () => {
     const f = await fixture("2");
     const send = (path: string, init: RequestInit = {}) => call(f.ctx, path, init);
+    f.ctx.db.prepare("INSERT INTO local_waits (id, session_key, kind, target, expires_at, created_at) VALUES ('wait-2', ?, 'file', '/tmp/x', '2099-01-01', '2026-01-01')").run(f.chat.sessionKey);
     const shown = await preview(f.ctx, f.chat.id);
     expect(shown).toMatchObject({ messages: 2, childChats: 1, cardsWithoutOrigin: 0, openCards: [], sharedFiles: ["shared-2.txt"] });
     expect(shown.files.sort()).toEqual([`1700000000000-${f.chat.id}-abc123.jpg`, "mine-2.txt"]);
@@ -156,6 +157,8 @@ describe("delete a chat forever", () => {
     // Not even in the freed pages of the database file.
     expect(readFileSync(f.ctx.db.filename).includes(f.secret)).toBe(false);
 
+    // A wait left behind would wake a chat that is gone.
+    expect(f.ctx.db.query("SELECT id FROM local_waits WHERE session_key = ?").all(f.chat.sessionKey)).toEqual([]);
     expect(f.ctx.getTopicById(f.child.id)?.parentId ?? null).toBeNull();
     expect(f.ctx.loadLocalMessages(f.other.sessionKey)).toHaveLength(1);
     // A late write does not bring it back.

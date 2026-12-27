@@ -22,6 +22,7 @@ import { pickNodeForChild, type ChildNodeCandidate } from "./subagent-remote-run
 import { ISOLATED_CHILD_BRANCH_PREFIX, spawnRemoteChild } from "./subagent-remote-spawn";
 import { moveQueuedChild, queuedNativeChildren } from "./native-subagents";
 import { localPlaceOf, mandateTieOf, relativeToCheckout, type MacOnlyResource } from "./subagent-remote-decision";
+import { uncarriedMention } from "./subagent-remote-carried";
 import { stayLocalMatch } from "../services/stay-local-sweep";
 import { recordRemoteChildSpend, spawnCapVerdict } from "./native-subagent-spend";
 
@@ -189,14 +190,12 @@ export function createRemoteSubagentWiring(ctx: AppContext, road: () => RemoteRo
   async function launchOnNode(id: string, input: SpawnRemoteChildAttemptInput, holdSeat: (machineId: string) => void) {
     const blocked = !!input.macBlocked;
     const home = homedir();
-    // What is SENT to the node. Every check below reads the mandate as written: a path of this
-    // machine made relative first would pass, and a gitignored file (the live DB) is not on a node.
-    const prompt = blocked ? relativeToCheckout(input.prompt, input.cwd, home) : input.prompt;
+    // What is SENT to the node: its checkout is a copy, where this machine's paths do not exist.
+    const prompt = relativeToCheckout(input.prompt, input.cwd, home);
     const ownCheckout = resolve(import.meta.dir, "../..");
     const dataDirs = [ctx.APP_DATA_DIR, join(home, ".topics")].filter((d): d is string => !!d);
     const scratchDirs = ["/tmp", "/private/tmp", tmpdir()];
     const originCheck = await runGit(["remote", "get-url", "origin"], input.cwd);
-    const macOnly = macOnlyMatchOf(input.prompt, input.agentType);
     const isolated = input.isolation === "worktree";
     const isolatedBase = isolated ? await originBaseBranch(input.cwd) : null;
     let stayed = "";
@@ -204,14 +203,20 @@ export function createRemoteSubagentWiring(ctx: AppContext, road: () => RemoteRo
       stayed = "origin's default branch is unknown in this checkout, so a node has nothing to start the worktree from";
       return { remote: null, stayed };
     }
+    // A full machine asks the mandate alone: a path of the checkout does not hold the child when the
+    // node's copy has that file, and then the words are read off the text the node will get.
+    const uncarried = blocked ? await uncarriedMention({ prompt: input.prompt, cwd: input.cwd, home, isolatedBase }) : null;
+    const macOnly = macOnlyMatchOf(blocked ? prompt : input.prompt, input.agentType);
     const remote = await spawnRemoteChild({
       id, cwd: input.cwd, prompt, name: input.name, model: input.model, effort: input.effort,
       runtime: input.runtime as "topics" | "claude-code" | undefined, isGitRepo: await isGitRepo(input.cwd),
       macOnlyResource: macOnly?.resource, macOnlyWord: macOnly?.word,
       machine: input.machine ?? null,
       localPlace: blocked
-        ? mandateTieOf(input.prompt, [ownCheckout, ...dataDirs, ...scratchDirs, home])
-        : localPlaceOf({ cwd: input.cwd, prompt, ownCheckout, dataDirs, scratchDirs }),
+        ? uncarried
+          ? `the prompt names ${uncarried}, which the node's copy does not have`
+          : mandateTieOf(prompt, [ownCheckout, ...dataDirs, ...scratchDirs, home])
+        : localPlaceOf({ cwd: input.cwd, prompt: input.prompt, ownCheckout, dataDirs, scratchDirs }),
       isolatedBase,
       originUrl: originCheck.code === 0 && originCheck.stdout ? originCheck.stdout : null,
       nodes: childNodeCandidates(), refreshNodes: childNodeCandidates, holdSeat,

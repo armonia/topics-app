@@ -152,7 +152,7 @@ const BY_SESSION_KEY = [
   "messages", "active_branches", "activity_log", "agent_sessions", "card_outcome_told", "channel_recalls",
   "chat_move_grants", "chat_tool_limits", "chat_forks", "claude_code_sessions", "codex_sessions", "muse_sessions",
   "provider_sessions", "compaction_markers", "engine_session_log", "heartbeats", "mentions", "owed_answers",
-  "pr_waits", "resend_counts", "session_context", "command_runs",
+  "local_waits", "pr_waits", "resend_counts", "session_context", "command_runs",
 ];
 
 /** The same, keyed by topic id. */

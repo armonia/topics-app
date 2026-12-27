@@ -162,6 +162,7 @@ describe('rifiuto del checkout · un codice nuovo non diventa silenzio', () => {
   it('i codici noti hanno la loro frase', () => {
     expect(chiaveErroreCheckout('not_configured')).toBe('plan.checkoutErr.not_configured');
     expect(chiaveErroreCheckout('unreachable')).toBe('plan.checkoutErr.unreachable');
+    expect(chiaveErroreCheckout('person_only')).toBe('plan.checkoutErr.person_only');
   });
 
   it('uno sconosciuto, o assente, cade su quella generica', () => {

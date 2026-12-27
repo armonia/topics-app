@@ -23,6 +23,7 @@ import { openTabInApp, browserPaneInLayout } from './tabLink';
 import { currentTaskTarget, openTaskInApp } from './openTaskLink';
 import { openInTopicWindow, topicWindowOnScreen } from './topicWindowDoor';
 import { openLink } from './openLink';
+import { openPhonePage } from '../state/phonePage';
 import { ensureTaskTabsLoaded, findTaskOwningTab, isTaskContextId, subscribeTaskTabs } from '../state/taskBrowserTabs';
 import { getTopicTask, subscribeTopicTask } from '../state/taskSessions';
 import { usePaneStore } from '../state/pane/store';
@@ -55,7 +56,12 @@ export interface BrowserFocusEffects {
   wakeSheet(topicId: string, contextId: string): void;
   /** False when that chat has no window to open it in. */
   reopenInWindow(topicId: string, contextId: string, url: string): boolean;
-  openAsTab(url: string): void;
+  /** A tab of the layout ON this context: a second page is never minted for it. */
+  openAsTab(url: string, contextId: string): void;
+  /** False on a phone-sized client, which draws no topic window at all. */
+  drawsWindows(): boolean;
+  /** This page over the whole screen of THIS device: nothing shared moves. */
+  openFullScreen(contextId: string, url: string): void;
 }
 
 export type BrowserFocusDeps = BrowserSurfaces & BrowserShownHere & BrowserFocusEffects;
@@ -65,7 +71,7 @@ export type BrowserPlace =
   | { kind: 'task'; taskId: string }
   | { kind: 'window'; topicId: string };
 
-export type BrowserFocusOutcome = 'layout' | 'task' | 'window' | 'reopened' | 'tab' | 'none';
+export type BrowserFocusOutcome = 'layout' | 'task' | 'window' | 'screen' | 'reopened' | 'tab' | 'none';
 
 export interface BrowserFocusRequest {
   /** Absent on rows older than BROWSER-CHAT-05: the topic's own context then. */
@@ -103,12 +109,22 @@ export function focusBrowserContext(req: BrowserFocusRequest, deps: BrowserFocus
   }
   if (place?.kind === 'window') {
     if (req.onlyWhereShown && !deps.windowShown(place.topicId)) return 'none';
+    // A sheet woken where no window is drawn is invisible: the tap did nothing.
+    // Lending it to the layout instead would move it on the Mac too.
+    if (!deps.drawsWindows()) {
+      deps.openFullScreen(contextId, req.url ?? '');
+      return 'screen';
+    }
     deps.wakeSheet(place.topicId, contextId);
     return 'window';
   }
   if (!req.reopen || !req.url) return 'none';
+  if (!deps.drawsWindows()) {
+    deps.openFullScreen(contextId, req.url);
+    return 'screen';
+  }
   if (req.topicId && contextId && deps.reopenInWindow(req.topicId, contextId, req.url)) return 'reopened';
-  deps.openAsTab(req.url);
+  deps.openAsTab(req.url, contextId);
   return 'tab';
 }
 
@@ -160,7 +176,10 @@ export async function focusBrowserContextLive(
     openTask: (taskId, contextId) => openTaskInApp({ taskId }, createPaneId('browser', contextId)),
     wakeSheet: (topicId, contextId) => store.topicBrowserWindow.open(topicId, { contextId }),
     reopenInWindow: (topicId, contextId, url) => openInTopicWindow(topicId, { contextId, url, openedBy: 'user' }),
-    openAsTab: (url) => openLink(url),
+    openAsTab: (url, contextId) => openLink(url, { contextId }),
+    // The rule `ChatPane` uses to decide whether it draws the window.
+    drawsWindows: () => window.innerWidth >= 768,
+    openFullScreen: (contextId, url) => openPhonePage({ contextId, url }),
   });
 }
 

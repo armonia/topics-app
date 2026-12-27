@@ -66,6 +66,8 @@
 #   TOPICS_WORKTREES_DIR   the root when the server does not answer
 #   TOPICS_APP_URL         the server (default https://127.0.0.1:3333)
 #   TOPICS_WORKTREE_CREATOR  who `add` and `register` say they are (default adopted)
+#   TOPICS_TURN_HOST_BIN     the binary that makes the checkout (default: the one
+#                            Topics names in $TOPICS_HOME/claude-hooks/turn-host-path)
 
 set -u
 
@@ -340,6 +342,27 @@ wt_held_by_session() { # path common session
   [ -f "$_ha/locked" ] && [ "$(wt_lock_reason "$_ha")" = "claude-code:$3" ]
 }
 
+# The binary that makes a checkout (the turn host's `--worktree-add`, Rust): its
+# files share their blocks with the main checkout where the disk clones. Topics
+# writes its path next to this script's copy. Fails when there is none, or one
+# too old to know the command (it reads the closed stdin and exits 1).
+wt_birth_bin() {
+  _bb="${TOPICS_TURN_HOST_BIN:-$(tr -d '\r\n' 2>/dev/null < "$WT_HOME/claude-hooks/turn-host-path")}"
+  [ -n "$_bb" ] && [ -x "$_bb" ] || return 1
+  "$_bb" --features </dev/null 2>/dev/null | tr -d '\r' | grep -qx worktree-add || return 1
+  printf '%s' "$_bb"
+}
+
+# `git worktree add` in the repository of $1 of the folder $2; the rest are its arguments.
+wt_git_add() {
+  _wr="$1"; _wp="$2"; shift 2
+  if _wb="$(wt_birth_bin)"; then
+    "$_wb" --worktree-add --repo "$_wr" --path "$_wp" -- "$@" >&2
+  else
+    git -C "$_wr" worktree add "$@" >&2
+  fi
+}
+
 # `git worktree add` of the folder $2 on branch $3, for the repository at $1:
 # the branch when it exists, else a new one from the base ref. WT_MADE_BRANCH
 # says which: a rollback may delete only a branch this run made, never one that
@@ -347,10 +370,10 @@ wt_held_by_session() { # path common session
 wt_add() { # cwd path branch
   WT_MADE_BRANCH=""
   if git -C "$1" rev-parse --verify --quiet "refs/heads/$3" >/dev/null 2>&1; then
-    git -C "$1" worktree add "$2" "$3" >&2
+    wt_git_add "$1" "$2" "$2" "$3"
   else
     WT_MADE_BRANCH=1
-    git -C "$1" worktree add -b "$3" "$2" "$(wt_base_ref "$1")" >&2
+    wt_git_add "$1" "$2" -b "$3" "$2" "$(wt_base_ref "$1")"
   fi
 }
 

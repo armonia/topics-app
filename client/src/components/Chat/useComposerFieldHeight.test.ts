@@ -19,6 +19,13 @@ describe('the tallest the composer field may be', () => {
     expect(fieldCap({ paneHeight: 0, chrome: 0, greeting: 0 }, true)).toBe(MIN_FIELD_CAP);
   });
 
+  /** @covers KEYBOARD-04 */
+  test('over the keyboard of a phone on its side it takes what is left, never less than a row', () => {
+    expect(fieldCap({ paneHeight: 86, chrome: 30, greeting: 0 }, false, true)).toBe(56);
+    expect(fieldCap({ paneHeight: 86, chrome: 76, greeting: 0 }, false, true)).toBe(44);
+    expect(fieldCap({ paneHeight: 369, chrome: 76, greeting: 0 }, false, true)).toBe(MIN_FIELD_CAP);
+  });
+
   test('an empty chat keeps its greeting on screen', () => {
     expect(fieldCap({ ...room, greeting: 300 }, true)).toBe(604);
   });

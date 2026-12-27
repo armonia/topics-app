@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createBillingRouter, isBillingWebhookPath } from "./billing";
 import { creaServizioLicenza, type CaricoGettone } from "../lib/licenza";
+import { clearTestKey, enrollTestKey, INTERFACE_MARK, newKey, personRequest } from "../lib/person-signature-test-support";
 import type { AppContext } from "../types";
 
 const IID = "installazione-di-prova";
@@ -164,6 +165,70 @@ describe("billing · il checkout", () => {
     expect(p.get("success_url")).toBe("http://127.0.0.1:3333/?billing=ok");
     expect(inviato).not.toContain("cattivo.example");
     expect(p.get("line_items[0][quantity]")).toBe("4");
+  });
+});
+
+/** @covers PERSON-SIG-17 */
+describe("billing · the checkout is signed by the person", () => {
+  const TARGET = "/api/billing/checkout";
+  let asked = 0;
+  const stripe = (async () => {
+    asked += 1;
+    return new Response(JSON.stringify({ id: "cs_1", url: "https://checkout.example/c" }));
+  }) as unknown as typeof fetch;
+
+  async function checkout(opts: Parameters<typeof personRequest>[2] = {}) {
+    const req = await personRequest("POST", TARGET, { body: { seats: 3 }, ...opts });
+    const r = await creaCtx(FULL_ENV, stripe)(req, new URL(req.url), TARGET, "POST");
+    return { status: r?.status, body: await r?.json() as Record<string, unknown> };
+  }
+
+  beforeEach(() => { asked = 0; clearTestKey(); });
+  afterEach(() => { clearTestKey(); });
+
+  it("with a key, an unsigned checkout is refused and Stripe is never asked", async () => {
+    await enrollTestKey();
+    for (const headers of [undefined, INTERFACE_MARK]) {
+      const r = await checkout({ headers });
+      expect(r.status).toBe(403);
+      expect(r.body.code).toBe("person_only");
+    }
+    expect(asked).toBe(0);
+  });
+
+  it("with a key, a checkout signed by that key passes", async () => {
+    const key = await enrollTestKey();
+    const r = await checkout({ key: key.privateKey, headers: INTERFACE_MARK });
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ ok: true, url: "https://checkout.example/c", id: "cs_1" });
+    expect(asked).toBe(1);
+  });
+
+  it("with a key, another key or another body does not pass", async () => {
+    const key = await enrollTestKey();
+    expect((await checkout({ key: newKey().privateKey, headers: INTERFACE_MARK })).status).toBe(403);
+    expect((await checkout({ key: key.privateKey, headers: INTERFACE_MARK, sign: { signedBody: '{"seats":2}' } })).status).toBe(403);
+    expect(asked).toBe(0);
+  });
+
+  it("with a key, an agent credential is refused even when the request is signed", async () => {
+    const key = await enrollTestKey();
+    const headers = { ...INTERFACE_MARK, Authorization: "Bearer agent-token" };
+    expect((await checkout({ key: key.privateKey, headers })).status).toBe(403);
+    expect(asked).toBe(0);
+  });
+
+  it("with no key it behaves as before: no signature asked, even where one is required elsewhere", async () => {
+    const before = process.env.TOPICS_REQUIRE_PERSON_SIGNATURE;
+    process.env.TOPICS_REQUIRE_PERSON_SIGNATURE = "1";
+    try {
+      const r = await checkout();
+      expect(r.status).toBe(200);
+      expect(asked).toBe(1);
+    } finally {
+      if (before === undefined) delete process.env.TOPICS_REQUIRE_PERSON_SIGNATURE;
+      else process.env.TOPICS_REQUIRE_PERSON_SIGNATURE = before;
+    }
   });
 });
 
