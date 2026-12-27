@@ -2661,6 +2661,7 @@ const EN = {
   'common.retry': 'Retry',
   'read.failed': 'Could not read this.',
   'read.failedWhy': 'There may be something not shown here.',
+  'read.partial': 'Part of the data did not arrive.',
   'freshness.reading': 'Reading',
   'freshness.now': 'updated now',
   'freshness.ago': 'updated {label} ago',

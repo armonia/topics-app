@@ -2377,6 +2377,7 @@ const IT: Dict = {
   'common.retry': 'Riprova',
   'read.failed': 'Non sono riuscito a leggere questi dati.',
   'read.failedWhy': 'Può esserci qualcosa che qui non si vede.',
+  'read.partial': 'Una parte dei dati non è arrivata.',
   'freshness.reading': 'Lettura in corso',
   'freshness.now': 'aggiornato ora',
   'freshness.ago': 'aggiornato {label} fa',

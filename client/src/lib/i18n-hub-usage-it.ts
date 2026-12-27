@@ -25,7 +25,7 @@ const HUB_USAGE_IT: Dict = {
   'hubUsage.kpi.tokensUnit': 'token',
   'hubUsage.kpi.tokensTop': 'Claude, dal proxy',
   'hubUsage.kpi.list': 'Quota di una settimana',
-  'hubUsage.kpi.listTop': 'stima, 100% = un account',
+  'hubUsage.kpi.listTop': 'stima su un account',
   'hubUsage.kpi.paid': 'Abbonamenti',
   'hubUsage.kpi.paidTop': 'Claude, in uso',
   'hubUsage.kpi.saved': 'Resa degli abbonamenti',

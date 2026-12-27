@@ -170,7 +170,7 @@ export function HubUsageSection({ kpis, children }: { kpis: DashboardKPIs | null
 
         <UsageFilters usage={usage} filter={filter} days={days} onChange={setFilter} tr={tr} />
 
-        <div data-testid="hub-usage-kpis" className="grid grid-cols-5 gap-2 @max-2xl:grid-cols-2">
+        <div data-testid="hub-usage-kpis" className="grid grid-cols-5 gap-2 @max-6xl:grid-cols-3 @max-2xl:grid-cols-2">
           <Kpi testId="hub-usage-kpi-tokens" icon={<ArrowUpDown size={14} />} top={tr('hubUsage.kpi.tokensTop')} label={tr(`hubUsage.kpi.tokens.${days}`)}
             value={usage ? <Tokens n={usage.totals.tokens} locale={locale} unit={tr('hubUsage.kpi.tokensUnit')} /> : null} />
           <Kpi testId="hub-usage-kpi-list" icon={<Gauge size={14} />} top={tr('hubUsage.kpi.listTop')} label={tr('hubUsage.kpi.list')}
@@ -192,13 +192,14 @@ export function HubUsageSection({ kpis, children }: { kpis: DashboardKPIs | null
 
         <ModelChart usage={usage} source={sourceOf(usage)} locale={locale} quotaOf={quotaOf} tr={tr} />
 
-        <div className="grid grid-cols-3 gap-3 @max-4xl:grid-cols-1">
+        {/* Three columns only where a third holds a whole row (name, bar and figures): narrower, the figures left the card. */}
+        <div className="grid grid-cols-3 gap-3 @max-6xl:grid-cols-1">
           <ByModel usage={usage} source={sourceOf(usage)} quotaOf={quotaOf} tr={tr} />
           <ByAccount source={sourceOf(reads?.profiles)} readings={reads?.readings ?? null} profiles={reads?.profiles} usage={usage} pace={live.pace?.data} gates={live.gates?.data} tr={tr} />
           <ByProject live={reads?.live} source={sourceOf(reads?.live)} details={details} tr={tr} />
         </div>
 
-        <div className="grid grid-cols-3 gap-3 @max-4xl:grid-cols-1">
+        <div className="grid grid-cols-3 gap-3 @max-6xl:grid-cols-1">
           <ByRepo usage={usage} source={sourceOf(usage)} tr={tr} />
           <MuseByFolder folders={museFolders(reads?.projects)} source={sourceOf(reads?.projects)} tr={tr} />
           <ProxyAttributionBox data={proxyAttribution(reads?.projects)} source={sourceOf(reads?.projects)} tr={tr} />
@@ -218,7 +219,8 @@ function Freshness({ answering, at, reading, onRetry }: { answering: boolean; at
   const stale = !answering && !reading;
   return (
     <span className="flex items-center gap-1.5 @max-2xl:hidden" data-testid="hub-usage-live" data-live={answering ? 'true' : 'false'}>
-      <DataFreshness testId="hub-usage-freshness" at={at} stale={stale} />
+      {/* The hub may have answered already: until the page has read its own numbers, it is still reading. */}
+      <DataFreshness testId="hub-usage-freshness" at={reading ? null : at} stale={stale} />
       {stale && <ReadRetry source={{ reread: onRetry }} testId="hub-usage-live-again" />}
     </span>
   );
@@ -239,9 +241,10 @@ function Decide({ name, pct, cap, raiseTo, onRaise }: { name: string; pct: numbe
           <div className="text-compact text-app-text"><b>{name}</b> {tr('hubUsage.overCap', { pct: p(pct), cap: p(cap) })}</div>
           <div className="mt-0.5 text-mini text-app-text-muted">{tr('hubUsage.overCapHint')}</div>
         </div>
-        <button type="button" data-testid="hub-usage-raise" disabled={busy} className={BUTTON} onClick={() => { setBusy(true); void onRaise().finally(() => setBusy(false)); }}>
+        {/* In a row of its own: BUTTON grows along its line, and in the phone's column that line is its height. */}
+        <span className="flex flex-none"><button type="button" data-testid="hub-usage-raise" disabled={busy} className={BUTTON} onClick={() => { setBusy(true); void onRaise().finally(() => setBusy(false)); }}>
           {tr('hubUsage.raise', { pct: p(raiseTo) })}
-        </button>
+        </button></span>
       </div>
     </section>
   );
@@ -251,7 +254,7 @@ function Kpi({ testId, icon, top, label, value, good = false, wide = false }: {
   testId: string; icon: ReactNode; top: string; label: string; value: ReactNode | null; good?: boolean; wide?: boolean;
 }) {
   return (
-    <div data-testid={testId} className={`${CARD} flex min-w-0 flex-col gap-0.75 px-3 py-2.5 ${wide ? '@max-2xl:col-span-2' : ''}`}>
+    <div data-testid={testId} className={`${CARD} flex min-w-0 flex-col gap-0.75 px-3 py-2.5 ${wide ? '@max-6xl:col-span-2' : ''}`}>
       <div className="flex items-center justify-between gap-2 text-app-text-muted">
         <span aria-hidden="true">{icon}</span>
         <span className={`truncate text-mini tabular-nums ${good && top ? SUCCESS_TEXT : ''}`}>{top}</span>

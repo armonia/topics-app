@@ -34,7 +34,7 @@ test.describe.configure({ mode: "serial", timeout: 150_000 });
 // Uploaded by the CI as `visual-proof-shots-<shard>`.
 const SHOTS = "test-results/visual-proof";
 const AXE_PATH = resolve(__dirname, "../../node_modules/axe-core/axe.min.js");
-const WIDTHS = [375, 768, 900, 1440];
+const WIDTHS = [375, 390, 768, 900, 1440, 3440];
 const FRESH = /^aggiornato (ora|\d+[smhg] fa)$/;
 
 type Mode = "hold" | "fail" | "answer";
@@ -53,11 +53,28 @@ async function gate(page: Page, path: string, body: unknown) {
   return (next: Mode) => { mode = next; release(); if (next === "hold") held = new Promise<void>((r) => { release = r; }); };
 }
 
-async function shoot(page: Page, name: string, view: Locator) {
+/** What sticks out of its card, or of the view, by name and px: `scrollWidth` alone passes when the view clips. */
+const sticksOut = (view: Locator) => view.evaluate((root) => {
+  const clipped = (n: Element) => {
+    for (let p = n.parentElement; p && p !== root; p = p.parentElement) if (getComputedStyle(p).overflowX !== "visible") return true;
+    return false;
+  };
+  const right = (n: Element) => Math.round(n.getBoundingClientRect().right);
+  return [...root.querySelectorAll("button, span, p, b")].flatMap((n) => {
+    const card = n.closest("section");
+    const edge = right(card && root.contains(card) ? card : root);
+    return right(n) > edge + 1 && !clipped(n) ? [`«${(n.textContent ?? "").slice(0, 40)}» ${right(n) - edge}px out`] : [];
+  });
+});
+
+/** `at`: the box the picture is about, brought into the frame when it is further down the page. */
+async function shoot(page: Page, name: string, view: Locator, at?: Locator) {
   for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: 900 });
     await expect(view).toBeVisible({ timeout: 20_000 });
     await expect.poll(() => view.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), { message: `${name} overflows at ${width}` }).toBe(true);
+    await expect.poll(() => sticksOut(view), { message: `${name}, cut at ${width}` }).toEqual([]);
+    await at?.evaluate((el) => el.scrollIntoView({ block: "center" }));
     for (const colorScheme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme });
       await page.screenshot({ path: `${SHOTS}/${name}-${width}${colorScheme === "dark" ? "-dark" : ""}.png` });
@@ -165,10 +182,15 @@ test.describe("with the hub", () => {
     const projects = section.getByTestId("hub-usage-projects");
     await expect(projects).toHaveAttribute("data-read", "reading", { timeout: 20_000 });
     await expect(section).not.toContainText("Nessun progetto ha consumato");
+    // Codex and Muse are there already: the Claude accounts are said to be on their way, not missing.
+    await expect(section.getByTestId("hub-usage-metered-row").first()).toBeVisible();
+    await expect(section.getByTestId("hub-usage-accounts")).toContainText("Lettura in corso");
+    await expect(section.getByTestId("hub-usage-freshness")).toHaveText("Lettura in corso");
+    await shoot(page, "read-consumi-reading", section, projects);
     live("fail");
     await expect(projects).toHaveAttribute("data-read", "failed", { timeout: 20_000 });
     await expect(section).not.toContainText("Nessun progetto ha consumato");
-    await shoot(page, "read-consumi-failed", section);
+    await shoot(page, "read-consumi-failed", section, projects);
     live("answer");
     await projects.getByRole("button", { name: "Riprova" }).click();
     await expect(projects).toContainText("Nessun progetto ha consumato", { timeout: 20_000 });
@@ -181,11 +203,14 @@ test.describe("with the hub", () => {
     await expect(page.getByTestId("hub-usage-kpi-saved")).toContainText(/×\d/, { timeout: 20_000 });
     await contrast(page, ['[data-testid="hub-usage-kpis"]', '[data-testid="hub-usage-chart"] button']);
     await shoot(page, "read-consumi", page.getByTestId("hub-usage-section"));
+    // The widest row of the page: name, requests, tokens and the source.
+    await shoot(page, "read-consumi-proxy", page.getByTestId("hub-usage-section"), page.getByTestId("hub-usage-proxy"));
 
     await openUtility(page, "accounts", "accounts-pane");
     await expect(page.getByTestId("accounts-updated")).toHaveText(FRESH, { timeout: 20_000 });
     await expect(page.getByTestId("accounts-grid")).toContainText("in uso");
     await contrast(page, ['[data-testid="accounts-grid"]']);
     await shoot(page, "read-accounts", page.getByTestId("accounts-pane"));
+    await shoot(page, "read-accounts-hold", page.getByTestId("accounts-pane"), page.getByTestId("accounts-hold"));
   });
 });

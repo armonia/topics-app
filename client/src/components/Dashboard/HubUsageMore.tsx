@@ -68,7 +68,7 @@ export function UsageFilters({ usage, filter, days, onChange, tr }: { usage: Hub
         onChange={(v) => onChange({ ...filter, account: v === '' ? null : v })} />
       <span className="flex-1 @max-2xl:hidden" />
       {note && <span role="status" data-testid="hub-usage-csv-note" className="text-mini text-app-text-muted">{note}</span>}
-      <button type="button" data-testid="hub-usage-csv" disabled={busy} className={BUTTON} onClick={() => void exportCsv()}>
+      <button type="button" data-testid="hub-usage-csv" disabled={busy} className={`${BUTTON} @max-2xl:h-auto! @max-2xl:self-stretch`} onClick={() => void exportCsv()}>
         <Download size={12} aria-hidden="true" />{tr('hubUsage.csv')}
       </button>
     </div>
@@ -172,8 +172,9 @@ function ProxyFolderRow({ f, tr }: { f: ProxyAttribution['folders'][number]; tr:
   const locale = useLocale();
   return (
     <div data-testid="hub-usage-proxy-row" data-source={f.fromLogs ? 'logs' : 'proxy'} className={`${LINE} tabular-nums`}>
-      <span className={`${NAME_COL} flex-1 text-app-text`}>{f.name}</span>
-      <span className="w-16 flex-none text-right text-mini text-app-text">{tr('hubUsage.proxy.requests', { n: numText(f.requests, locale) })}</span>
+      {/* The name gives way, not NAME_COL: the figures and the source are of fixed width, and on a phone the four did not fit. */}
+      <span className="min-w-0 flex-1 truncate text-mini text-app-text" title={f.name}>{f.name}</span>
+      <span className="w-18 flex-none whitespace-nowrap text-right text-mini text-app-text">{tr('hubUsage.proxy.requests', { n: numText(f.requests, locale) })}</span>
       <span className="w-12 flex-none text-right text-mini text-app-text-muted">{tokensShort(f.tokens, locale)}</span>
       <span className={`${CHIP} w-26 justify-center ${f.fromLogs ? `bg-amber-500/15 ${WARNING_TEXT}` : 'bg-app-hover text-app-text-secondary'}`}>
         {tr(f.fromLogs ? 'hubUsage.proxy.fromLogs' : 'hubUsage.proxy.fromProxy')}

@@ -19,7 +19,7 @@ import { AutomationsCalendar } from '../Automations/AutomationsCalendar';
 import { useItemActions } from '../Automations/useItemActions';
 import { sentence, useItemWhen } from '../Automations/itemWords';
 import { lastRunWords } from '../Automations/automationsUi';
-import { NotRead, ReadRetry } from '../Shared/NotRead';
+import { NotRead, PartialRead } from '../Shared/NotRead';
 import { AgentMeter } from '../Board/WorkMeter';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import { jobRowTitle, openJobRow } from '../Sidebar/jobRowWords';
@@ -39,14 +39,11 @@ const NEXT_MIN = 8;
 
 /** `source`: everything the box draws from. It says «nothing» only once all of it was read. */
 function Box({ title, count, testId, action, empty, source, children }: { title: string; count: number; testId: string; action?: ReactNode; empty: string; source: ReadSource; children: ReactNode }) {
-  const tr = useT();
   const body = count > 0 ? (
     <ul className="m-0 list-none p-0">
       {children}
       {source.state === 'failed' && (
-        <li data-testid="now-partial" className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-app-border-subtle px-3 py-2 text-compact text-app-text-secondary">
-          <span className="min-w-0 flex-1 basis-40">{tr('ag.now.partial')}</span><ReadRetry source={source} testId="now-read-again" />
-        </li>
+        <li data-testid="now-partial" className="border-t border-app-border-subtle"><PartialRead source={source} testId="now-read-again" /></li>
       )}
     </ul>
   ) : source.state !== 'ok' ? <NotRead source={source} testId="now-read-again" />

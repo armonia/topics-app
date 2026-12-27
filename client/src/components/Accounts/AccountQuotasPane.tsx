@@ -336,7 +336,7 @@ function HoldRow({ until, run, clock }: { until: number | null; run: Run; clock:
         <b className="block font-semibold text-app-text">{tr('accounts.hold.title')}</b>
         <span className="text-app-text-secondary tabular-nums">{until !== null ? tr('accounts.hold.on', { time: clock.time(until) }) : tr('accounts.hold.off')}</span>
       </span>
-      <span className="flex flex-none flex-wrap gap-1.5">
+      <span className="flex max-w-full flex-none flex-wrap gap-1.5">
         {until !== null
           ? <button type="button" disabled={busy} data-testid="accounts-hold-release" className={BUTTON} onClick={() => act({ kind: 'release' })}><Play size={12} aria-hidden="true" />{tr('accounts.hold.release')}</button>
           : HOLD_HOURS.map((h) => (
@@ -581,7 +581,7 @@ function CapField({ value, label, testId, disabled, onSave }: { value: number | 
         onChange={(e) => setText(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
-        className={`h-6.5 w-16 rounded-sm border bg-elevated px-2 text-right text-compact tabular-nums text-app-text outline-none focus:border-primary @max-2xl:h-9 ${parsed === 'invalid' ? 'border-red-500' : 'border-app-border-light'}`}
+        className={`h-6.5 w-24 rounded-sm border bg-elevated px-2 text-right text-compact tabular-nums text-app-text outline-none focus:border-primary @max-2xl:h-9 ${parsed === 'invalid' ? 'border-red-500' : 'border-app-border-light'}`}
       />
       <span className="text-app-text-secondary">%</span>
     </span>

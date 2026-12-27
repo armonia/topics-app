@@ -14,6 +14,7 @@ import {
 } from '../../lib/hubUsage';
 import type { ReadSource } from '../../lib/readState';
 import { ACTIVE_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
+import { PartialRead } from '../Shared/NotRead';
 import { Bar, Box, CHIP, FIGURE_COL, LINE, MoreRows, NAME_COL } from './hubUsageUi';
 import { HOT_AT, modelName, pctText, toneAt, tokensShort, whenText, type Tr } from './hubUsageFormat';
 
@@ -77,6 +78,8 @@ export function ByAccount({ profiles, usage, pace, gates, tr, readings = null, s
       </>}
     >
       {accounts.length === 0 && metered.length === 0 && <p className="px-3 py-2 text-mini text-app-text-muted">{tr('hubUsage.noAccounts')}</p>}
+      {/* Codex and Muse come from the hub: alone here, they would say that Claude has no accounts. */}
+      {source && accounts.length + metered.length > 0 && <PartialRead source={source} />}
       {accounts.map((a) => (
         <div key={a.label} data-testid="hub-usage-account-row" data-account={a.label} data-state={a.removed ? 'removed' : a.disabled ? 'off' : 'on'} className="border-t border-app-border-subtle px-3 py-2 first:border-t-0">
           <div className="flex items-center gap-1.5">
