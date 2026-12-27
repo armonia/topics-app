@@ -727,6 +727,10 @@ test.describe("Sidebar col dito — audit misurato", () => {
       .filter((t) => t.w > 0 && t.h > 0);
     }, selettori);
 
+    // A row at rest shows no command to a finger; the one in front keeps its close.
+    await row.tap();
+    await openSidebarOnPhone(page);
+    await expect(row).toHaveAttribute("aria-selected", "true");
     const verdict = await misura([`${SIDEBAR} [role="treeitem"] button`]);
     await closeSidebarOnPhone(page);
     // E la striscia non ricompare a colonna chiusa: è la meta' del brief che

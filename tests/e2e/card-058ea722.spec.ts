@@ -265,14 +265,14 @@ test.describe("card 058ea722: spacing, pinned names, attachments, ghost card", (
       expect(darkroom, "the standalone chat is in the tree: " + JSON.stringify(names)).toBeTruthy();
       expect(finance!.hasGlyph, "a project without a favicon draws no glyph box").toBe(false);
       expect(finance!.gutter, `its name starts right after the accordion: ${JSON.stringify(finance)}`).toBeLessThanOrEqual(SIDEBAR_LABEL_GUTTER_BARE_MAX);
-      // The project's arrow leads its title (LAYOUT-48), 16px of column, and
-      // nothing else comes before the name.
+      // The project's arrow leads its title (LAYOUT-48), and nothing else comes
+      // before the name: it starts where the name's own button does.
       const financeRowPad = await projectRow(page, /e2e-058-finance/).evaluate((row) => {
         const tree = document.querySelector('[role="tree"]');
         const left = (tree?.parentElement ?? tree)!.getBoundingClientRect().left;
         return row.getBoundingClientRect().left + parseFloat(getComputedStyle(row).paddingLeft) - left;
       });
-      expect(Math.abs(finance!.gutter - 16 - financeRowPad), `the name follows its arrow: ${JSON.stringify(finance)} vs ${financeRowPad}`).toBeLessThanOrEqual(1);
+      expect(Math.abs(finance!.gutter - financeRowPad), `the name follows its arrow: ${JSON.stringify(finance)} vs ${financeRowPad}`).toBeLessThanOrEqual(1);
       // LAYOUT-26: a chat with no sub-agents reserves no empty accordion box, so
       // its name opens the row where a project's arrow does.
       expect(Math.abs(darkroom!.gutter + 16 - finance!.gutter), `a chat's name opens its row: ${JSON.stringify({ darkroom, finance })}`).toBeLessThanOrEqual(1);

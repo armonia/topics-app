@@ -65,7 +65,7 @@ export function SubtaskNode({ projectId, node, depth, onOpenTask }: {
     <div>
       <div className="flex items-center gap-1 rounded px-1 py-1 hover:bg-black/5 dark:hover:bg-white/5" style={{ paddingLeft: depth * 10 }}>
         {hasKids ? (
-          <button onClick={toggle} className="shrink-0 text-app-text-muted hover:text-app-text-heading" title={open ? tr('common.collapse') : tr('common.expand')}>
+          <button onClick={toggle} aria-expanded={open} className="shrink-0 text-app-text-muted hover:text-app-text-heading" title={open ? tr('common.collapse') : tr('common.expand')}>
             <FoldArrow open={open} />
           </button>
         ) : null}

@@ -2645,6 +2645,8 @@ button.row-count:hover { color: var(--text); }
 
 /* As wide as the commands that come over it (two at most), so they never reach the capsule. */
 .row-end { display: flex; flex: 0 0 auto; align-items: center; justify-content: flex-end; gap: 3px; height: 20px; min-width: 44px; margin-left: -3px; line-height: 20px; white-space: nowrap; color: var(--text-tertiary); }
+/* Next to counts the end has a sign's room at rest too: one that comes or goes moves no count. */
+.row-counts ~ .row-end { min-width: 52px; }
 /* Beside a sign the time keeps one width: the signs of a column stand under one another. */
 .state-sign ~ * { min-width: 35px; text-align: right; }
 /* A chat with a number in its sign and counts beside it: in a narrow column the time leaves, or its name loses its first letters. */

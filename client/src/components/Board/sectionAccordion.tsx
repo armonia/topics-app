@@ -109,6 +109,7 @@ export function SectionHeader({
     <button
       type="button"
       onClick={onToggle}
+      aria-expanded={open}
       data-testid={testId}
       data-open={open ? '1' : '0'}
       disabled={disabled}
