@@ -38,7 +38,7 @@ fn main() {
                     .find_map(|l| l.split_once(": ").filter(|(k, _)| k.eq_ignore_ascii_case("cookie")).map(|(_, v)| v.to_string()))
                     .unwrap_or_default();
                 let path = head.split_whitespace().nth(1).unwrap_or("").to_string();
-                let set = path.strip_prefix("/login/").map(|who| format!("set-cookie: who={who}; Max-Age=86400; HttpOnly\r\n")).unwrap_or_default();
+                let set = path.strip_prefix("/login/").map(|who| format!("set-cookie: who={who}; Path=/; Max-Age=86400; HttpOnly\r\n")).unwrap_or_default();
                 log.lock().unwrap().push((path, cookie));
                 let _ = write!(stream, "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\ncache-control: no-store\r\n{set}content-length: 4\r\nconnection: close\r\n\r\npage");
             });
