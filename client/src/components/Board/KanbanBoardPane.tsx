@@ -71,6 +71,7 @@ import { useCollapsedProjects } from './useCollapsedProjects';
 import { filtersNarrowDone, unloadedInDoneColumn } from './unloadedDone';
 import { WorkflowView } from './WorkflowView';
 import { BoardTable } from './BoardTable';
+import { DRAG_AUTO_SCROLL, useDragEdgeScroll } from './useDragEdgeScroll';
 import { ownerLabel } from './ownerChip';
 import { useOwnerName } from '../../hooks/useOwnerName';
 import { useColumnClearance } from './columnClearance';
@@ -962,6 +963,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
     window.addEventListener('focusout', sync);
     return () => { window.removeEventListener('focusin', sync); window.removeEventListener('focusout', sync); };
   }, []);
+  useDragEdgeScroll(activeId !== null);
   const { sensors, onDragStart, onDragEnd } = useBoardDrag({
     tasks, byStatus, boardColumns, groupLevels, projectParent, orderScope, setActiveId, setDropNotice, setPendingWrites,
     onCardError, patchTask, refetch, beginDrag, endDrag, flushDeferredRead, holdColumnsSnap, skipFlight,
@@ -1477,7 +1479,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
               </div>
             </DndContext>
           ) : <>
-          <DndContext sensors={sensors} collisionDetection={boardCollision} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => { setActiveId(null); endDrag(); flushDeferredRead(); setDropNotice(null); }}>
+          <DndContext sensors={sensors} autoScroll={DRAG_AUTO_SCROLL} collisionDetection={boardCollision} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => { setActiveId(null); endDrag(); flushDeferredRead(); setDropNotice(null); }}>
             {/* NO `scroll-smooth` ON A PHONE, and that is the fix for "the
                 columns jump instead of gliding" (card 1e015ad6).
                 `scroll-behavior: smooth` on a scroll-snap container hands the
