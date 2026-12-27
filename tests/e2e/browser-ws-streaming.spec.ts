@@ -492,7 +492,7 @@ test.describe("BROWSER-CHAT-02 WebSocket streaming", () => {
       await page.locator('[data-pane-id^="browser:"]').first().hover();
       await dots.click();
       await expect(page.getByTestId("tab-sheet")).toBeVisible({ timeout: 5000 });
-      await expect(page.getByTestId("browser-tab-address-input")).not.toBeFocused();
+      await expect(page.getByTestId("browser-tab-address-input")).toHaveCount(0);
       const menu = page.getByTestId("browser-downloads-menu");
       await expect(menu).toBeVisible({ timeout: 5000 });
       const link = menu.locator('[data-testid="browser-download-item"]');
@@ -518,7 +518,7 @@ test.describe("BROWSER-CHAT-02 WebSocket streaming", () => {
       // 5. ...and ESC STILL CLOSES THE SHEET, although this door never put the
       //    caret in the address field: the focus is nowhere near it.
       await expect(page.getByTestId("tab-sheet"), "dismissing an entry left the sheet open").toHaveCount(1);
-      await expect(page.getByTestId("browser-tab-address-input")).not.toBeFocused();
+      await expect(page.getByTestId("browser-tab-address-input")).toHaveCount(0);
       // The downloads lived in the Tools level (TABSHEET-02). With the last file
       // gone the level is left with one row at most, and a level of one does
       // not exist: its row went up to the first level and the level closed with
