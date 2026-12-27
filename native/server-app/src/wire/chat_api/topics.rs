@@ -184,7 +184,7 @@ pub(in crate::wire::chat_api) fn url_pairs(query: &str) -> Vec<(String, String)>
 
 fn respond(answer: Answer) -> Response {
     match answer.body {
-        Body::Json(value) => Reply::json_status(answer.status, value),
+        Body::Json(value) => Reply::json_value(answer.status, &value),
         Body::Raw { headers, bytes } => {
             let mut response = Response::new(AxumBody::from(bytes));
             *response.status_mut() = StatusCode::from_u16(answer.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);

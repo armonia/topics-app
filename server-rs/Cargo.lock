@@ -4797,6 +4797,7 @@ dependencies = [
  "axum",
  "chrono",
  "rusqlite",
+ "serde",
  "serde_json",
  "tokio",
  "topics-server-core",
