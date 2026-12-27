@@ -51,6 +51,16 @@ export function mediaBoxStyle(size: unknown): React.CSSProperties | undefined {
   };
 }
 
+/**
+ * The box of a clip, for good: as wide as the column, 60vh tall at most (the
+ * measure of the clips of the board). The width is a length and not 100%, for the
+ * reason written at the top. No size: 16:9, and the player keeps the ratio inside.
+ */
+export function clipBoxStyle(size: unknown): React.CSSProperties {
+  const [w, h] = usable(size) ? size : [16, 9];
+  return { width: `calc(60vh * ${w} / ${h})`, aspectRatio: `${w} / ${h}` };
+}
+
 /** The pre-load box of the picture at `path` in the message being drawn, if its size is known. */
 export function useMediaBox(path: string): React.CSSProperties | undefined {
   const sizes = useContext(MediaSizesContext);
