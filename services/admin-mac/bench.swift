@@ -94,8 +94,13 @@ enum Bench {
         let arguments = Array(CommandLine.arguments.dropFirst())
         switch (arguments.first, arguments.count) {
         case ("serve", 6):
-            // The file of the tests is the test's own, not root's.
-            let rules = PhoneRules(passkeys: { readPasskeys(arguments[4], owner: getuid()) }, seconds: Double(arguments[5]) ?? phoneSeconds)
+            // The files of the tests are the test's own, not root's; the switch
+            // sits beside the passkeys, as on a Mac.
+            let switchFile = ((arguments[4] as NSString).deletingLastPathComponent as NSString).appendingPathComponent("person-phone-run")
+            let rules = PhoneRules(
+                on: { phoneIsOn(switchFile, owner: getuid()) },
+                passkeys: { readPasskeys(arguments[4], owner: getuid()) },
+                seconds: Double(arguments[5]) ?? phoneSeconds)
             serve(socket: arguments[1], requirement: arguments[2], log: arguments[3], rules: rules)
         case ("window", 2): window(log: arguments[1])
         case ("environment", 2):

@@ -219,7 +219,12 @@ fn the_command_runs_with_the_home_of_the_person() {
     assert_eq!(shown, format!("PATH=/usr/bin:/bin:/usr/sbin:/sbin\nHOME={home}\n"));
 }
 
-const ORIGIN: &str = "https://mac.example";
+const ORIGIN: &str = "https://mac.example:3333";
+
+/// What root writes to let a phone confirm.
+fn switch_on(service: &Service) {
+    std::fs::write(service.dir.join("person-phone-run"), "on\n").unwrap();
+}
 
 fn frame(stream: &mut UnixStream) -> Option<(char, Vec<u8>)> {
     let mut header = [0u8; 5];
@@ -269,8 +274,13 @@ fn ran(said: &str) -> bool {
 fn a_phone_signature_is_verified_by_the_service_itself() {
     let Some(service) = start("phone", false) else { return };
     let phone = FakePasskey::new(7, "mac.example");
-    std::fs::write(service.dir.join("passkeys"), phone.entry() + "\n").unwrap();
+    std::fs::write(service.dir.join("passkeys"), phone.entry(ORIGIN) + "\n").unwrap();
     let signed = |nonce: &str, cwd: &str, command: &str| phone.sign(&admin_challenge(nonce, cwd, command), ORIGIN, VERIFIED);
+
+    // Off until root says otherwise: no number is even given out.
+    let (nonce, said) = from_phone(&service, "/tmp", "id -u", |n| Some(signed(n, "/tmp", "id -u")));
+    assert!(nonce.is_empty() && !ran(&said) && said.contains("is off on this Mac"), "no switch: {said}");
+    switch_on(&service);
 
     let mut good = None;
     let (first, said) = from_phone(&service, "/tmp", "id -u", |nonce| {
@@ -290,6 +300,9 @@ fn a_phone_signature_is_verified_by_the_service_itself() {
         ("another passkey", Box::new(|n: &str| FakePasskey::new(9, "mac.example").sign(&admin_challenge(n, "/tmp", "id -u"), ORIGIN, VERIFIED))),
         ("no user verification", Box::new(|n: &str| phone.sign(&admin_challenge(n, "/tmp", "id -u"), ORIGIN, 0x01))),
         ("another origin", Box::new(|n: &str| phone.sign(&admin_challenge(n, "/tmp", "id -u"), "https://evil.example", VERIFIED))),
+        ("another port of the same host", Box::new(|n: &str| phone.sign(&admin_challenge(n, "/tmp", "id -u"), "https://mac.example:8443", VERIFIED))),
+        ("another scheme", Box::new(|n: &str| phone.sign(&admin_challenge(n, "/tmp", "id -u"), "http://mac.example:3333", VERIFIED))),
+        ("a frame of another site", Box::new(|n: &str| phone.sign_client(&admin_challenge(n, "/tmp", "id -u"), ORIGIN, VERIFIED, r#","crossOrigin":true"#))),
         ("a signature of something else", Box::new(|n: &str| {
             let mut a = signed(n, "/tmp", "id -u");
             a.signature = signed(n, "/tmp", "id -g").signature;
@@ -305,8 +318,27 @@ fn a_phone_signature_is_verified_by_the_service_itself() {
     let (nonce, said) = from_phone(&service, "/tmp", "echo a\tid", |_| None);
     assert!(nonce.is_empty() && said.contains("cannot show all of this command") && !ran(&said), "{said}");
 
-    // A file anybody can write says nothing about who the person is.
+    // A switch anybody can write, or that says something else, is no switch.
     use std::os::unix::fs::PermissionsExt;
+    let switch = service.dir.join("person-phone-run");
+    for (why, text, mode) in [("open to all", "on\n", 0o666), ("another word", "yes\n", 0o644)] {
+        std::fs::write(&switch, text).unwrap();
+        std::fs::set_permissions(&switch, std::fs::Permissions::from_mode(mode)).unwrap();
+        let (nonce, said) = from_phone(&service, "/tmp", "id -u", |n| Some(signed(n, "/tmp", "id -u")));
+        assert!(nonce.is_empty() && !ran(&said), "{why}: {said}");
+    }
+    std::fs::remove_file(&switch).unwrap();
+    switch_on(&service);
+    std::fs::set_permissions(&switch, std::fs::Permissions::from_mode(0o644)).unwrap();
+
+    // A passkey written without its origin confirms nothing here.
+    let old = phone.entry(ORIGIN);
+    std::fs::write(service.dir.join("passkeys"), old.rsplit_once(':').unwrap().0).unwrap();
+    let (_, said) = from_phone(&service, "/tmp", "id -u", |n| Some(signed(n, "/tmp", "id -u")));
+    assert!(!ran(&said), "a passkey with no origin: {said}");
+    std::fs::write(service.dir.join("passkeys"), phone.entry(ORIGIN) + "\n").unwrap();
+
+    // A file anybody can write says nothing about who the person is.
     std::fs::set_permissions(service.dir.join("passkeys"), std::fs::Permissions::from_mode(0o666)).unwrap();
     let (_, said) = from_phone(&service, "/tmp", "id -u", |n| Some(signed(n, "/tmp", "id -u")));
     assert!(!ran(&said), "an open file was trusted: {said}");
@@ -319,7 +351,8 @@ fn a_phone_signature_is_verified_by_the_service_itself() {
 fn a_late_signature_runs_nothing() {
     let Some(service) = start_for("late", false, 1) else { return };
     let phone = FakePasskey::new(7, "mac.example");
-    std::fs::write(service.dir.join("passkeys"), phone.entry() + "\n").unwrap();
+    std::fs::write(service.dir.join("passkeys"), phone.entry(ORIGIN) + "\n").unwrap();
+    switch_on(&service);
     let (_, said) = from_phone(&service, "/tmp", "id", |nonce| {
         std::thread::sleep(Duration::from_millis(2000));
         Some(phone.sign(&admin_challenge(nonce, "/tmp", "id"), ORIGIN, VERIFIED))

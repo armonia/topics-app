@@ -70,20 +70,41 @@ riceve e non trasporta la password. Rifiutata: «Annullato».
 
 #### Mac: conferma dal telefono con la passkey
 
-Un Esegui premuto lontano dal Mac (richiesta non dal computer del server) da
-un'app che sa firmare con una passkey (la PWA; non la app desktop), per un sito
-che ha una passkey registrata, non apre nessuna finestra. Il blocco SHALL
-mostrare il comando intero, la cartella, «Conferma con Face ID» (altrove
-«Conferma con la passkey») e «Annulla», con l'intestazione «Aspetta la tua
-conferma». Solo nella finestra che ha premuto Esegui. Negli altri casi resta la
-finestra del Mac.
+La strada del telefono è SPENTA di default. La accende solo il proprietario del
+Mac con un file di root, `person-phone-run` nella cartella dell'ancora
+(`/Library/Application Support/Topics/`), il cui testo, spazi attorno a parte, è
+esattamente `on`. Vale solo se il file e la cartella passano il controllo di
+`person-protection` (PERSON-SIG-14): di root, file e cartella veri, non
+scrivibili da gruppo o altri, niente collegamenti. Lo leggono il servizio e il
+server; nessuna rotta, impostazione o variabile d'ambiente lo scrive o lo
+sostituisce.
 
+```bash
+sudo sh -c 'd="/Library/Application Support/Topics"; mkdir -p "$d" && chown root:wheel "$d" && chmod 755 "$d" && echo on > "$d/person-phone-run" && chmod 644 "$d/person-phone-run"'   # accende
+sudo rm "/Library/Application Support/Topics/person-phone-run"   # spegne
+```
+
+Accesa, un Esegui che arriva da un altro computer (una connessione non di
+questa macchina, o la porta del tunnel: nessuna intestazione lo decide) da
+un'app che sa firmare con una passkey (la PWA; non la app desktop), da
+un'origine su cui è registrata una passkey, non apre nessuna finestra. Il blocco
+SHALL mostrare il comando intero, la cartella, «Conferma con Face ID» (altrove
+«Conferma con la passkey») e «Annulla», con l'intestazione «Aspetta la tua
+conferma». Solo nella finestra che ha premuto Esegui. Negli altri casi, spenta
+compresa, resta la finestra del Mac.
+
+- L'origine (schema, host e porta) SHALL essere scritta nel file di root alla
+  registrazione, coperta dall'impronta che la persona approva, e confrontata per
+  intero dal servizio e dal server. Una firma con `crossOrigin` è rifiutata. Una
+  passkey registrata prima, senza origine, non conferma comandi: va registrata
+  di nuovo.
+- La scadenza si misura su un orologio monotono.
 - L'Esegui non chiede una firma a parte: la conferma è la firma.
 - La firma copre `topics-admin-run`, la versione, un numero scelto dal servizio
   per quella sola richiesta, la cartella e il comando al carattere. Vale 60
   secondi e una volta.
 - La verifica SHALL farla il servizio del Mac, con le passkey che legge dal
-  file di root `person-passkeys`: firma, sito, presenza e verifica della
+  file di root `person-passkeys`: firma, origine, presenza e verifica della
   persona. Il server la controlla anche lui, per rispondere subito.
 - Ogni conferma non accettata (comando o cartella diversi di un carattere,
   un'altra passkey, senza verifica della persona, scaduta, già usata, un'altra
@@ -95,9 +116,11 @@ finestra del Mac.
 #### Limiti dichiarati
 
 Il foglio di Face ID non mostra il comando: lo mostra la pagina, che il telefono
-riceve dal server. Un server i cui file fossero stati sostituiti potrebbe
-mostrare un testo e farne firmare un altro; un server solo ingannato da
-richieste false no, perché senza la firma il servizio non esegue. Mentre
+riceve dal server, e i file di quella pagina li può riscrivere ogni programma
+dell'utente. Con la strada del telefono accesa, un programma così può mostrare
+un comando e farne firmare un altro: è il prezzo della scelta, e per questo si
+accende solo da root. Spenta, non c'è. Un server solo ingannato da richieste
+false non fa girare niente, perché senza la firma il servizio non esegue. Mentre
 aspetta il telefono il servizio non serve altre richieste.
 
 Il codice che la persona esegue con quel clic (uno script chiamato dal comando)
@@ -121,9 +144,14 @@ può far comparire la finestra, non confermarla. `ssh`, `gpg` e le cartelle prot
 - **THEN** un ospite è rifiutato con 403 e un'altra finestra non ha il campo
 
 #### Scenario: dal telefono
-- **GIVEN** una passkey registrata e un blocco `sudo …`, dalla PWA fuori casa
+- **GIVEN** la strada del telefono accesa, una passkey registrata e un blocco `sudo …`, dalla PWA fuori casa
 - **WHEN** la persona preme Esegui e conferma con Face ID
 - **THEN** il comando mostrato gira sul Mac senza finestre
+
+#### Scenario: telefono spento, o un'altra porta
+- **GIVEN** nessun `person-phone-run` valido, oppure una pagina sullo stesso host ma su un'altra porta
+- **WHEN** arriva un Esegui o una conferma dal telefono
+- **THEN** senza interruttore si apre la finestra del Mac, e la firma dall'altra porta è un 403
 
 Prove: `server-rs/tests/askpass.rs`, `server-rs/tests/admin_mac.rs`,
 `server-rs/tests/admin_mac_service.rs` (CI; serve `swiftc`),

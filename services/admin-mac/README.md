@@ -39,12 +39,21 @@ only been parsed (the macOS job of CI compiles them). To check on a Mac:
 
 ## From a phone
 
-A Run pressed away from the Mac, on an app that can sign with a registered
-passkey, opens no window: the phone shows the whole command and Face ID signs
+Off by default. The page that shows the command can be rewritten by any program
+of the user, which could then show one command and have another signed; turn it
+on only if you accept that. Root alone writes the switch, and no route does:
+
+    sudo sh -c 'd="/Library/Application Support/Topics"; mkdir -p "$d" && chown root:wheel "$d" && chmod 755 "$d" && echo on > "$d/person-phone-run" && chmod 644 "$d/person-phone-run"'
+    sudo rm "/Library/Application Support/Topics/person-phone-run"   # off again
+
+Switched on, a Run pressed away from the Mac, on an app that can sign with a
+passkey registered on that very origin, opens no window: the phone shows the whole command and Face ID signs
 it with a number the service chose for that one request. The service verifies
 the signature itself, against `/Library/Application Support/Topics/person-passkeys`
 (root owned, written behind the administrator prompt when a phone is
-registered), and takes it once, within 60 seconds. The server only carries it.
+registered, with the origin of the registration, compared whole), and takes it
+once, within 60 seconds. The server only carries it. A passkey registered before
+the origin was recorded confirms nothing: register the phone again.
 
 A service installed before this does not speak this wire: run `install.sh`
 again with the new server.
