@@ -291,3 +291,12 @@ test("the supervisor tells how each Rust server ended, before it reads the switc
   const told = supervisor.indexOf('server-engine.ts" exited --code "$code"');
   expect(told).toBeGreaterThan(supervisor.indexOf('wait "$SERVER_PID"; code=$?'));
 });
+
+test("the supervisor starts no Rust server without a fresh copy of the database", () => {
+  const supervisor = readFileSync(join(import.meta.dir, "start-prod.sh"), "utf8");
+  const failed = supervisor.indexOf('server-engine.ts" backup; then');
+  expect(failed).toBeGreaterThan(0);
+  const branch = supervisor.slice(failed, supervisor.indexOf("fi\n", failed));
+  expect(branch).toContain('revert "database copy failed"');
+  expect(branch).toContain("continue");
+});

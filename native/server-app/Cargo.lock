@@ -4408,6 +4408,7 @@ dependencies = [
  "topics-server-core",
  "topics-server-files",
  "topics-server-fleet",
+ "topics-server-landing",
  "topics-server-mcp",
  "topics-server-metering",
  "topics-server-prompt",
