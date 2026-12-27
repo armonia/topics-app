@@ -10,6 +10,11 @@
  * injection points (`UserPromptSubmit`: the person's message; `PostToolUse`:
  * each round of results). It spends real tokens: run by hand, never in CI.
  *
+ * Run of 2026-12-27 (English text blocks per arm, every-round / person-only /
+ * none): sonnet, 3 runs, 0 / 0 / 0 in both settings; haiku, 4 runs, 0 / 4 / 0
+ * with "it" and 0 / 0 / 0 with "auto". The task does not lose the language
+ * even with no reminder, so it gives no ground for moving the reminder.
+ *
  *   bun scripts/probe-language-reminder.ts [runs=4] [model=sonnet]
  */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
