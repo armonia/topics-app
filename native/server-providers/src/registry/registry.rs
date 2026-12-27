@@ -2,7 +2,7 @@
 //! the probes that ask each of them.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
 use crate::api::Provider;
@@ -42,11 +42,38 @@ pub struct Registry {
     pub(crate) factory: Arc<dyn ProviderFactory>,
     settings: Arc<dyn RegistrySettings>,
     holds: Arc<dyn ProviderHolds>,
+    /// Registrations of the boot still running, and who waits for them.
+    booting: Mutex<usize>,
+    booted: Condvar,
+}
+
+/// One registration of the boot: over when this is dropped, a panic included.
+pub(crate) struct Booting(Arc<Registry>);
+
+impl Drop for Booting {
+    fn drop(&mut self) {
+        *self.0.booting.lock().unwrap_or_else(|p| p.into_inner()) -= 1;
+        self.0.booted.notify_all();
+    }
 }
 
 impl Registry {
     pub fn new(factory: Arc<dyn ProviderFactory>, settings: Arc<dyn RegistrySettings>, holds: Arc<dyn ProviderHolds>) -> Self {
-        Self { state: Mutex::default(), removed: Mutex::default(), factory, settings, holds }
+        Self { state: Mutex::default(), removed: Mutex::default(), factory, settings, holds, booting: Mutex::default(), booted: Condvar::new() }
+    }
+
+    pub(crate) fn begin_boot(self: &Arc<Self>) -> Booting {
+        *self.booting.lock().unwrap_or_else(|p| p.into_inner()) += 1;
+        Booting(self.clone())
+    }
+
+    /// Blocks until the providers of the boot are registered: before that a chat on one of them is
+    /// refused as if it were not configured. At once when none is being registered; `false` when
+    /// `at_most` went by.
+    pub fn wait_booted(&self, at_most: Duration) -> bool {
+        let booting = self.booting.lock().unwrap_or_else(|p| p.into_inner());
+        let (_booting, waited) = self.booted.wait_timeout_while(booting, at_most, |left| *left > 0).unwrap_or_else(|p| p.into_inner());
+        !waited.timed_out()
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -307,5 +334,55 @@ impl Registry {
             }
         }
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Nothing;
+
+    impl ProviderFactory for Nothing {
+        fn create(&self, _: &ProviderConfig) -> Result<Arc<dyn Provider>, String> {
+            Err("no provider".into())
+        }
+        fn update(&self, _: &Arc<dyn Provider>, _: &ProviderConfig) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    impl RegistrySettings for Nothing {
+        fn ai_provider(&self) -> Option<String> {
+            None
+        }
+        fn agent_runtime(&self) -> String {
+            "cli".into()
+        }
+    }
+
+    impl ProviderHolds for Nothing {
+        fn is_held(&self, _: &str) -> bool {
+            false
+        }
+    }
+
+    #[test]
+    fn a_resume_waits_for_the_registrations_of_the_boot() {
+        let registry = Arc::new(Registry::new(Arc::new(Nothing), Arc::new(Nothing), Arc::new(Nothing)));
+        assert!(registry.wait_booted(Duration::ZERO), "nothing is being registered");
+
+        let (first, second) = (registry.begin_boot(), registry.begin_boot());
+        drop(first);
+        assert!(!registry.wait_booted(Duration::from_millis(20)), "one is still at work");
+
+        // A registration that panics is over too.
+        let failing = std::thread::spawn(move || {
+            let _booting = second;
+            std::thread::sleep(Duration::from_millis(50));
+            panic!("a broken adapter");
+        });
+        assert!(registry.wait_booted(Duration::from_secs(30)));
+        assert!(failing.join().is_err());
     }
 }
