@@ -166,7 +166,7 @@ for (const device of [
 
         await openProjectBoard(page);
         const projectWindow = page.locator(`[data-testid="project-window"][data-project-path="${projectPath}"]`);
-        await openBoardSheet(page);
+        await openBoardSheet(page, projectWindow);
         const settingsButton = page.getByRole('button', { name: /Auto-dispatch settings|Impostazioni auto-dispatch/ });
         await expect(settingsButton).toBeVisible();
         await settingsButton.scrollIntoViewIfNeeded();
