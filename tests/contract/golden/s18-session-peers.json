@@ -72,7 +72,6 @@
    "name": "string",
    "parentId": "null",
    "pinnedMessages": [],
-   "projectPath": "null",
    "provider": "null",
    "sessionKey": "string",
    "slug": "string",
@@ -128,7 +127,19 @@
    "cache-control": "no-store"
   },
   "body": [
-   "ok"
+   "archived",
+   "autonomyLevel",
+   "color",
+   "createdAt",
+   "icon",
+   "id",
+   "links",
+   "name",
+   "parentId",
+   "sessionKey",
+   "slug",
+   "sortOrder",
+   "updatedAt"
   ]
  },
  "GET an archived end says so": {
