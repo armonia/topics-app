@@ -27,7 +27,7 @@ export const HEAT_WORDS_IT: Record<string, string> = {
   "heat.held.none": "Non è fermo niente: va solo più piano.", // allow-italian: the IT catalogue, read by client and server
   "heat.held.one": "Per questo aspetta un lavoro.", // allow-italian: the IT catalogue, read by client and server
   "heat.held.many": "Per questo aspettano {n} lavori.", // allow-italian: the IT catalogue, read by client and server
-  "heat.back.time": "Riparte da solo fra {time}.", // allow-italian: the IT catalogue, read by client and server
+  "heat.back.time": "Riparte da solo fra circa {time}.", // allow-italian: the IT catalogue, read by client and server
   "heat.back.cause": "Riparte da solo appena finisce {cause}.", // allow-italian: the IT catalogue, read by client and server
   "heat.back.any": "Riparte da solo appena {theMachine} si libera.", // allow-italian: the IT catalogue, read by client and server
   "heat.open": "Apri i consumi", // allow-italian: the IT catalogue, read by client and server
@@ -64,7 +64,7 @@ export const HEAT_WORDS_EN: Record<string, string> = {
   "heat.held.none": "Nothing is held: it is only slower.",
   "heat.held.one": "One piece of work is held for this.",
   "heat.held.many": "{n} pieces of work are held for this.",
-  "heat.back.time": "It resumes by itself in {time}.",
+  "heat.back.time": "It resumes by itself in about {time}.",
   "heat.back.cause": "It resumes by itself as soon as {cause} is over.",
   "heat.back.any": "It resumes by itself as soon as {theMachine} is free.",
   "heat.open": "Open consumption",
@@ -125,7 +125,7 @@ export function heatExplained(heat: HeatSnapshot, nowMs: number, tr: Translate):
   const since = minutes >= 1 ? tr("heat.whySince", { time: heatTimeLeft(nowMs + minutes * 60_000, nowMs)!.slice(1) }) : "";
   const what = cause?.project ? tr("heat.whyJob", { job: cause.name, project: cause.project }) : cause?.name ?? outside;
   const left = heatTimeLeft(heat.resumeAt, nowMs);
-  const back = left ? tr("heat.back.time", { time: left })
+  const back = left ? tr("heat.back.time", { time: left.slice(1) })
     : cause?.kind ? tr("heat.back.cause", { cause: tr(`heat.theCause.${cause.kind}`) })
       : tr("heat.back.any", { theMachine: tr(`heat.theMachine.${heat.machine}`) });
   return [

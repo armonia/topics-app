@@ -22,12 +22,9 @@
  * `getUpdaterApi()` (lib/updater.ts) — no React state plumbing needed beyond
  * the listener.
  *
- * DOVE ATTERRA: nello slot dentro la sidebar, a tutta la sua larghezza — vedi
- * `SidebarUpdateBanner`, che spiega anche perché non è più un cartellino
- * ancorato al numero di versione. Ed è lo stesso componente che usa
- * `DevBundleToast`: i due avvisi si distinguono per l'OCCHIELLO («Nuova
- * versione» qui, «Aggiornamento automatico» là) invece di ripetere la stessa
- * frase con due lifecycle diversi dietro.
+ * WHERE IT LANDS: with the other system notices (`SystemNotice`), one place for all
+ * of them. This one updates the shell, `DevBundleToast` reloads the page: the verb
+ * of the button is what tells the two apart.
  */
 import { useEffect, useState } from 'react';
 import { useT } from '../hooks/useT';
@@ -41,7 +38,7 @@ import {
   writeDismissedUpdateVersion,
   type UpdaterStatus,
 } from '@/lib/updater';
-import { SidebarUpdateBanner } from './Shared/SidebarUpdateBanner';
+import { SystemNotice } from './System/SystemNotice';
 import { startUpdateChecks } from '@/lib/shell/updateCheckSchedule';
 import { startActivityReportsOnShell } from '@/lib/shell/updaterActivity';
 import { whenDevInstallKnown } from '@/hooks/useDevInstall';
@@ -169,10 +166,10 @@ export function UpdaterToast() {
   const detail = notice?.detail;
 
   return (
-    <SidebarUpdateBanner
-      kind="release"
+    <SystemNotice
+      id="release"
       testId="updater-toast"
-      tone={isReady ? 'ready' : isError ? 'error' : 'neutral'}
+      tone={isError ? 'danger' : 'info'}
       icon={
         status.state === 'checking' ? <Spinner size="sm" box={14} tone="current" />
         : (status.state === 'update-available' || status.state === 'downloading') ? <Download size={14} />
@@ -194,44 +191,13 @@ export function UpdaterToast() {
               }
             }
       }
+      // ONE action: the shell downloads and installs in the same call. The verb tells this notice from the build's: this
+      // one updates the shell, the other reloads the page.
+      actions={status.state === 'update-available'
+        ? [{ label: tr('update.updateApp'), run: () => { const api = getUpdaterApi(); void (api?.downloadUpdate ? api.downloadUpdate() : api?.quitAndInstall()); } }]
+        : isReady ? [{ label: tr('update.restartInstall'), run: () => { void getUpdaterApi()?.quitAndInstall(); } }] : []}
     >
-      {detail && (
-        // THE SECOND NUMBER, on its own line. The title is one line and it
-        // truncates at the sidebar's real width: a headline carrying both
-        // versions came back from the bench cut in half, mid-number.
-        <div className="text-app-text-secondary tabular-nums" data-testid="updater-toast-detail">
-          {tr(detail.key, detail.params)}
-        </div>
-      )}
-      {status.state === 'update-available' && (
-        <button
-          onClick={async () => {
-            // ONE BUTTON, because there is one action: the shell downloads and
-            // installs in the same call. Two buttons described a two-step flow
-            // the host never had.
-            const api = getUpdaterApi();
-            await (api?.downloadUpdate ? api.downloadUpdate() : api?.quitAndInstall());
-          }}
-          className="tap-expand-y mt-1 text-app-text underline underline-offset-2 hover:no-underline"
-        >
-          {/* The verb is what tells the two sidebar notices apart: this one
-              updates the shell, the other reloads the client bundle. The
-              version popover keeps the longer "download and install" - it has
-              the room, and it is not standing next to the other one. */}
-          {tr('update.updateApp')}
-        </button>
-      )}
-      {isReady && (
-        <button
-          onClick={async () => {
-            const api = getUpdaterApi();
-            if (api) await api.quitAndInstall();
-          }}
-          className="tap-expand-y mt-1 text-emerald-700 dark:text-emerald-300 underline underline-offset-2 hover:no-underline"
-        >
-          {tr('update.restartInstall')}
-        </button>
-      )}
-    </SidebarUpdateBanner>
+      {detail && <p className="tabular-nums" data-testid="updater-toast-detail">{tr(detail.key, detail.params)}</p>}
+    </SystemNotice>
   );
 }

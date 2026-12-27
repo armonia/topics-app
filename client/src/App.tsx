@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback, useMemo, Suspense } from 'react';
+import { SystemNoticeBar } from './components/System/SystemNoticeBar';
 import { PhonePageHost } from './components/Browser/PhonePageHost';
 import { useNavTrail } from './hooks/useNavTrail';
 import { NEW_TAB_EVENT } from './lib/openNewTab';
@@ -72,7 +73,7 @@ import { shortcut } from './lib/shortcutLabel';
 import { edgeStripHandlers } from './lib/scrollbarGrip';
 import { useSidebarHandleInsets } from './hooks/useSidebarBottomInset';
 import { useOpenHomeFromUrl } from './hooks/useOpenHomeFromUrl';
-import { TopicTree, PairingApproval, InAppBanners, PushEnrollPrompt, PrimaryHoldBanner } from './app/lazyHosts';
+import { TopicTree, PairingApproval, InAppBanners, PushEnrollPrompt } from './app/lazyHosts';
 import { BootDeepLinkResolver } from './app/BootDeepLinkResolver';
 import { CloseChatBridge } from './components/Chat/CloseChatButton';
 import { useAppBootstrap, useShellGlobals } from './app/useAppBootstrap';
@@ -777,7 +778,6 @@ function App() {
     <Suspense fallback={null}>
       <PairingApproval />
       <InAppBanners />
-      <PrimaryHoldBanner />
       <PushEnrollPrompt />
     </Suspense>
     <PhonePageHost />
@@ -1144,17 +1144,12 @@ function App() {
         </div>{/* /space-frame */}
         </ErrorBoundary>
         </div>{/* /content-flip-layer */}
-        {/* The version banner's second slot, for a collapsed sidebar (whose own
-            slot is slid off screen). IN FLOW, under the panes: the banner takes
-            a row of its own and the panes give it the height, instead of a
-            floating card over the composer's send and voice buttons (measured
-            2026-09-29, 1280x800: the corner card covered both). The bottom pad
-            keeps it off the home indicator on a phone, and above the bottom row
-            of buttons (`--mobile-chrome-h`, zero off the phone): with a pane in
-            front on the phone the banner sat behind that row, its reload
-            button answering as the «+» door. */}
-        <div data-update-slot-main className="flex flex-shrink-0 justify-end gap-1.5 empty:hidden"
-          style={{ paddingInline: ROW_INSET, paddingTop: ROW_INSET, paddingBottom: `max(calc(var(--spacing) * 1.5 + var(--mobile-chrome-h, 0px)), var(--sab))` }} />
+        {/* The notices with the column folded: a row under the panes, in the flow, so it covers neither the composer's
+            send button nor its voice one (measured 29/09, 1280x800: a floating card covered both). */}
+        <div data-update-slot-main className="flex flex-shrink-0 justify-end empty:hidden"
+          style={{ paddingInline: ROW_INSET, paddingTop: ROW_INSET, paddingBottom: 'max(calc(var(--spacing) * 1.5), var(--sab))' }}>
+          {!isMobile && sidebarCollapsed && <div className="w-full max-w-sm empty:hidden"><SystemNoticeBar /></div>}
+        </div>
       </div>
 
       <TopicsMenuPortal
@@ -1196,7 +1191,6 @@ function App() {
 
       <FirstRunAndUpdates
         DevOverlay={DevOverlay}
-        sidebarCollapsed={sidebarCollapsed}
         showChangelogFromMenu={showChangelogFromMenu}
         setShowChangelogFromMenu={setShowChangelogFromMenu}
       />

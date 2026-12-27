@@ -31,10 +31,6 @@ export const InAppBanners = lazy(retryingNamed('InAppBanners', async () => {
   return { InAppBanners };
 }, 'InAppBanners'));
 // The boot wait of this server as primary: shown only while writes are held.
-export const PrimaryHoldBanner = lazy(retryingNamed('PrimaryHoldBanner', async () => {
-  const { PrimaryHoldBanner } = await import('../components/Layout/PrimaryHoldBanner');
-  return { PrimaryHoldBanner };
-}, 'PrimaryHoldBanner'));
 export const PushEnrollPrompt = lazy(retryingNamed('PushEnrollPrompt', async () => {
   const { PushEnrollPrompt } = await import('../components/Notifications/PushEnrollPrompt');
   return { PushEnrollPrompt };
