@@ -69,7 +69,7 @@ test("Cancel and Esc leave everything; confirmed, nothing is left after a restar
 for (const width of [390, 1440]) {
   const phone = width < 768;
   test.describe(`at ${width}px`, () => {
-    test.use({ viewport: { width, height: phone ? 844 : 900 }, hasTouch: phone, isMobile: phone, video: "off" });
+    test.use({ viewport: { width, height: phone ? 844 : 900 }, hasTouch: phone, isMobile: phone });
 
     test("the menu offers it, and the dialog names the chat", async ({ page, request }, testInfo) => {
       const gone = await createTopic(request, "Preventivo del viaggio");
