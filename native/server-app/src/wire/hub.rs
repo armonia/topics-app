@@ -92,6 +92,12 @@ fn granted(db: &Connection, list: &[Grantee], resource_type: &str, id: &str) -> 
     Ok(level(db, list, "project", &aliases)?.is_some_and(|found| found != "deny"))
 }
 
+/// What is shared with the device of a guest: its answer to `(type, id)`.
+pub(crate) fn shared_with_guest<'a>(db: &'a Connection, device: &str) -> impl Fn(&str, &str) -> bool + 'a {
+    let list: Vec<Grantee> = principals::resolve_principals(db, device).map(|p| p.list).unwrap_or_default().iter().map(|one| Grantee { kind: one.kind.as_str().to_string(), id: one.id.clone() }).collect();
+    move |kind, id| granted(db, &list, kind, id).unwrap_or(false)
+}
+
 /// `UI_STATE_INIT_EXCLUDED_PREFIXES` of `server/routes/ui-state.ts`.
 const UI_STATE_NOT_IN_INIT: [&str; 6] = ["task-browser-tabs:", "task-browser-layout:", "topic-browser:", "dev-heap-probe-result", "dev-layout-probe-result", "dev-storage-probe-result"];
 

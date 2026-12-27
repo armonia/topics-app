@@ -208,8 +208,8 @@ export function FilterTokenField({ value, onChange, assignees, persons, computer
       // project strip opens. It used to stay at its 7rem floor beside an empty strip: at 1440 it showed 13 letters of 37.
       // The floor stays low because the board can be narrow in a wide window (`@7xl` reads the bar, not the window):
       // with the sidebar and the file pane open a 15rem floor pushed the actions past the right edge.
-      // What the placeholder needs is MEASURED (`max-w-max`, on the hidden copy beside the input), not a number: a fixed
-      // 13rem fitted the hint in one system font and cut it by 27px in the wider one of Linux.
+      // What the placeholder needs is MEASURED at every width (`max-w-max`, on the hidden copy beside the input), not a
+      // number: 13rem fitted the hint in one system font and cut it by 27px in the wider one of Linux.
       // With tokens in it, it may grow further; the bar itself already scrolls.
       // On a phone it is the row (KANBAN-MOBILE-02): only the button of the sheet stands beside it.
       className={`${filterFieldClass(active)} min-w-0 grow sm:min-w-28 sm:grow-999 ${active ? 'sm:max-w-96' : 'sm:max-w-max'} @7xl:min-w-60`}

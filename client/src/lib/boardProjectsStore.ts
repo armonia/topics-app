@@ -14,9 +14,9 @@
  * ripiego, mentre il drawer, che fetcha al mount, l'icona ce l'aveva. Stesso
  * progetto, due superfici, due risposte diverse.
  *
- * Qui l'indice si carica una volta sola (single-flight), lo tengono tutti, e
- * un progetto appena creato entra nella lista per TUTTI i sottoscrittori nello
- * stesso istante.
+ * Here the index is loaded once for everybody (single-flight), then re-read
+ * when a project frame says it changed; a project created in this page joins
+ * the list for ALL subscribers at the same instant.
  */
 import { useMemo, useSyncExternalStore } from 'react';
 import { boardApi, boardIdForPath, type BoardProjectRef, type BoardFamilyLink } from './board';
@@ -37,8 +37,8 @@ let families: BoardFamilyLink[] = [];
 /** Folder projects whose folder was archived, in board ids. */
 let orphanedMembers: string[] = [];
 let inflight: Promise<BoardProjectRef[] | null> | null = null;
-/** Projects created while the index was still `null`: they join the first
- *  answer instead of becoming the index themselves (see `addBoardProject`). */
+/** Projects created while an answer was still on its way: they join it, because
+ *  it may have been written before they existed (see `addBoardProject`). */
 let addedBeforeIndex: BoardProjectRef[] = [];
 const listeners = new Set<() => void>();
 /**
@@ -71,30 +71,39 @@ function publish(): void {
 
 const byName = (a: BoardProjectRef, b: BoardProjectRef) => a.name.localeCompare(b.name);
 
+/** The held value when the new one says the same: subscribers compare by
+ *  identity, and most project frames do not touch what the lists show. */
+function keepIfSame<T>(held: T, next: T): T {
+  return JSON.stringify(held) === JSON.stringify(next) ? held : next;
+}
+
 /**
- * L'indice, caricato UNA volta per vita del documento (single-flight).
- *
- * Non esiste un ricarico forzato, e non è una dimenticanza: l'unico modo di
- * invalidare l'indice dall'interno dell'app è creare un progetto, e quella
- * strada lo aggiorna sul posto (`addBoardProject`) invece di rifare il giro.
- * Chi legge questo store lo fa per il `path` — cioè per l'icona — e un
- * ricarico periodico costerebbe richieste a ogni risveglio senza cambiare
- * niente: `armRecovery` infatti riprova solo quando l'indice NON c'è.
+ * The ONE place an answer enters the store, whole. The links name projects by
+ * id and the index holds their path: taking one without the other leaves a link
+ * to a parent nobody can draw.
+ */
+function applyAnswer(res: Awaited<ReturnType<typeof boardApi.projects>>): void {
+  const ids = new Set(res.projects.map((p) => p.projectId));
+  projects = keepIfSame(projects, [...res.projects, ...addedBeforeIndex.filter((p) => !ids.has(p.projectId))].sort(byName));
+  addedBeforeIndex = [];
+  newProjectDir = res.newProjectDir ?? null;
+  labelOnly = keepIfSame(labelOnly, res.labelOnly ?? []);
+  families = keepIfSame(families, res.families ?? []);
+  orphanedMembers = keepIfSame(orphanedMembers, res.orphanedMembers ?? []);
+  lastFailAt = 0;
+}
+
+/**
+ * The first load (single-flight), and nothing once the index is there. Changes
+ * made after it arrive as frames and go through `refreshBoardFamilies`; there
+ * is no periodic re-read, and `armRecovery` retries only a missing index.
  */
 async function fetchOnce(): Promise<BoardProjectRef[] | null> {
   if (projects !== null) return projects;
   if (inflight) return inflight;
   inflight = (async () => {
     try {
-      const res = await boardApi.projects();
-      const ids = new Set(res.projects.map((p) => p.projectId));
-      projects = [...res.projects, ...addedBeforeIndex.filter((p) => !ids.has(p.projectId))].sort(byName);
-      addedBeforeIndex = [];
-      newProjectDir = res.newProjectDir ?? null;
-      labelOnly = res.labelOnly ?? [];
-      families = res.families ?? [];
-      orphanedMembers = res.orphanedMembers ?? [];
-      lastFailAt = 0;
+      applyAnswer(await boardApi.projects());
     } catch {
       // «NON LO SO» RESTA null, e non diventa una lista vuota.
       //
@@ -195,20 +204,32 @@ export function useOrphanedMembers(): string[] {
 }
 
 /**
- * Re-reads only the family links. The index is deliberately loaded once per
- * document, but an accorpa / separa change moves cards between boards, so it
- * has to reach every open surface: it is announced by `project:updated`.
+ * Re-reads the whole index after a change announced by a project frame: a
+ * project created, renamed or moved elsewhere has to reach every open surface.
+ *
+ * A call during a read asks for one more at its end, because the answer on its
+ * way may be older than the change. However many calls arrive, it is one: the
+ * promise resolves after the last read, so a caller that awaits it sees its own
+ * change.
  */
 let familyRefresh: Promise<void> | null = null;
+let readAgain = false;
 export function refreshBoardFamilies(): Promise<void> {
-  if (familyRefresh) return familyRefresh;
+  if (familyRefresh) {
+    readAgain = true;
+    return familyRefresh;
+  }
   familyRefresh = (async () => {
-    try {
-      const res = await boardApi.projects();
-      families = res.families ?? [];
-      orphanedMembers = res.orphanedMembers ?? [];
-      publish();
-    } catch { /* the links stay as they were; the next frame tries again */ } finally { familyRefresh = null; }
+    // The first load can be older than the change too, and must not land after this read.
+    if (inflight) await inflight;
+    do {
+      readAgain = false;
+      try {
+        applyAnswer(await boardApi.projects());
+        publish();
+      } catch { /* everything stays as it was; the next frame tries again */ }
+    } while (readAgain);
+    familyRefresh = null;
   })();
   return familyRefresh;
 }
@@ -217,7 +238,7 @@ let familyFramesArmed = false;
 function armFamilyFrames(): void {
   if (familyFramesArmed) return;
   familyFramesArmed = true;
-  subscribeFrames(() => { if (projects !== null) void refreshBoardFamilies(); }, { types: ['project:updated', 'project:archived', 'project:deleted'] });
+  subscribeFrames(() => { if (projects !== null || inflight) void refreshBoardFamilies(); }, { types: ['project:new', 'project:updated', 'project:archived', 'project:deleted'] });
 }
 
 export function subscribeBoardProjects(cb: () => void): () => void {
@@ -247,6 +268,8 @@ export function addBoardProject(p: BoardProjectRef): void {
     return;
   }
   if (projects.some((x) => x.projectId === p.projectId)) return;
+  // The answer of a read already under way may not know this project yet.
+  if (familyRefresh) addedBeforeIndex.push(p);
   projects = [...projects, p].sort(byName);
   publish();
 }

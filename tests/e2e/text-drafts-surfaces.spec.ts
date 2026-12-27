@@ -17,6 +17,7 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { projectIdForPath } from "../../shared/board";
 import { projectPanesKey } from "../../shared/project-keys";
 import { hermetic } from "./fixtures/hermetic";
@@ -33,60 +34,28 @@ import {
 } from "./helpers/api-fixtures";
 import { openAgentPage } from "./helpers/agents-door";
 import { startFakeHub } from "./helpers/fake-hub";
-import { canonicalTmpDir, cleanupFileProject, removeTmpDir, seedFileProject } from "./helpers/file-project";
+import { cleanupFileProject, namedTmpDir, removeTmpDir, seedFileProject } from "./helpers/file-project";
 import { ospite } from "./helpers/ospite";
 import { openTabSheet } from "./helpers/tab-sheet";
 import { E2E_BASE, E2E_TUNNEL_BASE } from "./helpers/test-server";
+import { DESKTOP, shoot, shown, stays } from "./helpers/visual-proof";
 
 hermetic(test);
 test.describe.configure({ timeout: 180_000 });
 
 const API = `${E2E_BASE}/api`;
-const SHOTS = "test-results/visual-proof";
-const DESKTOP = { width: 1440, height: 900 };
-const SIZES = [DESKTOP, { width: 3440, height: 1440 }, { width: 768, height: 1024 }, { width: 375, height: 812 }];
 const json = (body: unknown) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
 
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize(DESKTOP);
 });
 
-const shown = (target: Locator, timeout: number) => target.waitFor({ state: "visible", timeout }).then(() => true, () => false);
-
-/** Visible now, and not dropped while the layout of a new width settles. */
-async function stays(field: Locator): Promise<boolean> {
-  return (await shown(field, 3_000)) && !(await field.waitFor({ state: "hidden", timeout: 700 }).then(() => true, () => false));
-}
-
-/**
- * The field at the four widths. A width can move the pane to another layout and
- * mount it again, closing the form: `reopen` opens it as a person would, and the
- * draft has to be there again.
- */
-async function shoot(page: Page, name: string, field: Locator, reopen: () => Promise<void>): Promise<void> {
-  mkdirSync(SHOTS, { recursive: true });
-  for (const size of SIZES) {
-    await page.setViewportSize(size);
-    await expect(async () => {
-      if (!(await stays(field))) await reopen();
-      // Only when it is out of sight, a dialog that scrolls inside included: scrolling to a wide editor would also move it sideways.
-      await field.evaluate((el) => {
-        const { left, top, width, height } = el.getBoundingClientRect();
-        const hit = document.elementFromPoint(left + width / 2, top + height / 2);
-        if (!hit || !el.contains(hit)) el.scrollIntoView({ block: "center" });
-      }, undefined, { timeout: 2_000 });
-      await expect(field, `${name} at ${size.width}px`).toBeVisible({ timeout: 2_000 });
-    }).toPass({ timeout: 40_000 });
-    await page.screenshot({ path: `${SHOTS}/${name}-${size.width}.png`, animations: "disabled" });
-  }
-}
-
 function git(cwd: string, ...args: string[]): void {
   execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...args], { cwd });
 }
 
 test.describe("Drafts of a card and of a worktree", () => {
-  const repo = canonicalTmpDir("e2e-draft-card");
+  const repo = namedTmpDir("e2e-draft-card", "invoice-app");
   const board = projectIdForPath(repo);
   const description = "The export button does nothing on the second click.";
   /** Two of them: the sidebar draws a section per worktree only from the second on. */
@@ -95,12 +64,11 @@ test.describe("Drafts of a card and of a worktree", () => {
   let taskId = "";
 
   test.beforeAll(async ({ request }) => {
-    mkdirSync(repo, { recursive: true });
     writeFileSync(`${repo}/count.txt`, "one\ntwo\nthree\n");
     git(repo, "init", "-q", "-b", "main");
     git(repo, "add", "-A");
     git(repo, "commit", "-q", "-m", "init");
-    const project = (await (await request.post(`${API}/projects`, { data: { name: "draft-card", path: repo } })).json()) as { id: string };
+    const project = (await (await request.post(`${API}/projects`, { data: { name: "invoice-app", path: repo } })).json()) as { id: string };
     for (const name of ["Export fix", "Import fix"]) {
       const { id } = (await (await request.post(`${API}/worktrees`, { data: { project_id: project.id, mode: "branch", base_ref: "main" } })).json()) as { id: string };
       worktrees.push(id);
@@ -130,7 +98,7 @@ test.describe("Drafts of a card and of a worktree", () => {
     if (taskId) await deleteTask(request, board, taskId);
     for (const id of topics) await deleteTopic(request, id);
     for (const id of worktrees) await request.delete(`${API}/worktrees/${id}`).catch(() => {});
-    removeTmpDir(repo);
+    removeTmpDir(dirname(repo));
   });
 
   test.beforeEach(async ({ request }) => {
@@ -294,7 +262,7 @@ test.describe("Drafts of a card and of a worktree", () => {
 
 test("the system prompt in the chat settings", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "TDRAFT-01" });
-  const name = `Release notes ${Date.now()}`;
+  const name = "Release notes";
   const { id } = await createTopic(request, name);
   try {
     await resetPaneStore(request, [id]);
@@ -326,9 +294,8 @@ test("the system prompt in the chat settings", async ({ page, request }) => {
 
 test("the address half typed in an empty browser tab", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "TDRAFT-01" });
-  const dir = canonicalTmpDir("e2e-draft-newtab");
-  mkdirSync(dir, { recursive: true });
-  const { id } = await createTopic(request, "Draft new tab", { projectPath: dir });
+  const dir = namedTmpDir("e2e-draft-newtab", "harbor-website");
+  const { id } = await createTopic(request, "Signing the release", { projectPath: dir });
   try {
     await resetProjectPanes(request, dir);
     await seedProjectInnerPanes(request, dir, [{ id: "browser:draft-newtab", type: "browser", title: "Browser" }]);
@@ -352,13 +319,13 @@ test("the address half typed in an empty browser tab", async ({ page, request })
     await expect(field).toHaveValue(text);
   } finally {
     await deleteTopic(request, id);
-    removeTmpDir(dir);
+    removeTmpDir(dirname(dir));
   }
 });
 
 test("an unsaved edit in the Files tab", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "WINDOW-08" });
-  const project = await seedFileProject(request, "draft-shot");
+  const project = await seedFileProject(request, "draft-shot", "recipe-book");
   try {
     await resetPaneStore(request, []);
     await seedProjectPane(request, project.tmpDir);
@@ -395,7 +362,7 @@ test("an unsaved edit in the Files tab", async ({ page, request }) => {
 
 test("a file of secrets says it is not kept, and nothing of it is stored", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "WINDOW-08" });
-  const project = await seedFileProject(request, "draft-secret");
+  const project = await seedFileProject(request, "draft-secret", "deploy-scripts");
   writeFileSync(`${project.tmpDir}/auth.json`, "{}\n");
   try {
     await resetPaneStore(request, []);
@@ -433,7 +400,7 @@ test("the instructions of an agent's chat", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "TDRAFT-01" });
   await resetPaneStore(request, []);
   const chat = {
-    channel: "discord", chat: "100", account: "default", active: true, mention: false, senders: [], denied: [],
+    channel: "discord", chat: "release-room", account: "default", active: true, mention: false, senders: [], denied: [],
     hasSystem: true, system: "Answer in one line.", routed: false, twoAgents: false, followedBy: ["main"],
   };
   const agent = {
@@ -503,9 +470,8 @@ test("the note on an automation", async ({ page, request }) => {
 
 test("the comment and the text of a card shared with a guest", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "TDRAFT-01" });
-  const dir = canonicalTmpDir("e2e-draft-guest");
-  mkdirSync(dir, { recursive: true });
-  const board = projectIdForPath(dir);
+  // A card with no project: the guest page prints the id of a project's board under the card.
+  const board = "_none";
   const made = await request.post(`${API}/boards/${board}/tasks`, { data: { text: "Pick the photos for the home page", status: "todo" } });
   expect(made.ok()).toBe(true);
   const { id } = (await made.json()) as { id: string };
@@ -533,6 +499,5 @@ test("the comment and the text of a card shared with a guest", async ({ page, re
     await expect(comment).toHaveValue("The third one is too dark, maybe");
   } finally {
     await deleteTask(request, board, id);
-    removeTmpDir(dir);
   }
 });

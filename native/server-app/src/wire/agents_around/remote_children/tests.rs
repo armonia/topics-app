@@ -197,7 +197,7 @@ impl World {
 
     async fn ask(&self, verb: Verb, agent: &str, query: &[(&str, String)], body: Value) -> Answer {
         let query = query.iter().map(|(k, v)| (k.to_string(), v.clone())).collect();
-        let call = Call { verb, parent_key: PARENT.into(), agent_id: agent.into(), query, body: Some(body), authorized: true };
+        let call = Call { verb, parent_key: PARENT.into(), agent_id: agent.into(), query, body: Some(body), authorized: true, sender: None };
         self.app.services.get::<Subagents>().answer(call).await
     }
 

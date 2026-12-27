@@ -72,6 +72,7 @@ pub mod relay_http;
 pub mod relay_identita;
 pub mod relay_ws;
 pub mod screen_work;
+pub mod session_message;
 pub mod shortcuts;
 pub mod slash_invocation;
 pub mod spec_duplicate_ids;
