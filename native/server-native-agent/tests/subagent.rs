@@ -114,6 +114,29 @@ async fn ceilings_and_units() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn what_a_node_child_spent_counts_in_the_ceiling_of_its_parent() {
+    let (_d, r) = setup(Timings::default());
+    r.fake.store.exec("UPDATE app_settings SET subagent_cap_unit = 'currency', subagent_child_cap = 0, subagent_chain_cap = 0, subagent_parent_cap = 5", &[]);
+    add_child(&r, "far", "topic:far", "topic:mother", "running");
+    r.fake.store.exec("UPDATE subagents SET session_key = NULL WHERE id = 'far'", &[]);
+    assert!(!r.spend.spawn_verdict("topic:mother").unwrap().over);
+    let usage = RemoteRunUsage { tokens: 200_000.0, cache_read_tokens: 1_000_000.0, cost_cents: 900.0 };
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch("CREATE TABLE subagent_remote_spend (subagent_id TEXT, at INTEGER, cents INTEGER, tokens INTEGER, cache_read_tokens INTEGER)").unwrap();
+    // The report is absolute: the same one twice files one row, a higher one the rise.
+    for (cost_cents, rows, cents) in [(900.0, 1, 900), (900.0, 1, 900), (950.0, 2, 950)] {
+        record_remote_child_spend(&db, "far", RemoteRunUsage { cost_cents, ..usage }, 1).unwrap();
+        let found: (i64, i64) = db.query_row("SELECT COUNT(*), SUM(cents) FROM subagent_remote_spend", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!(found, (rows, cents));
+    }
+    r.fake.store.exec("INSERT INTO subagent_remote_spend VALUES ('far', 9000000000000, 900, 200000, 1000000)", &[]);
+    let over = r.spend.spawn_verdict("topic:mother").unwrap();
+    assert!(over.over && over.detail.contains("per parent chat in 24 hours"), "{}", over.detail);
+    r.spend.raise("topic:mother").await.unwrap();
+    assert!(!r.spend.spawn_verdict("topic:mother").unwrap().over);
+}
+
+#[tokio::test(start_paused = true)]
 async fn caps_come_from_env_then_settings_then_defaults() {
     let (_d, r) = setup(Timings::default());
     assert_eq!(r.spend.caps().unwrap(), SpendCaps { unit: Some(CapUnit::Pct), child: 4.0, chain: 10.0, parent: Some(12.0) });

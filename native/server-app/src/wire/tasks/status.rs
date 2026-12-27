@@ -6,7 +6,9 @@ use serde_json::{json, Value};
 use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
 use topics_server_review::checks::api::{cap_review_bounce, BounceMove, CapOutcome};
 use topics_server_review::evidence::api::{open_review_thread, read_review_thread_config, read_thread_media, run_zone_check, ReviewThreadCard, ZoneCheckOutcome};
-use topics_server_review::ports::checks::BounceDesk;
+use topics_server_core::reconciler_mode::is_reconciler_on;
+use topics_server_review::ports::checks::{BounceDesk, CountedRound};
+use topics_server_tasks::bounce_rounds::{self, Counted};
 use topics_server_tasks::ports::{BounceCap, Clock, QueryPorts, StatusPorts, ZoneRed};
 use topics_server_tasks::pure::comment_author::{recorded_actor, GUEST_AUTHOR_PREFIX};
 use topics_server_tasks::side::cards::workflow::read_workflow_rules;
@@ -46,6 +48,30 @@ impl BounceDesk for Desk<'_> {
     /// `setLandIntent({ who: null })`.
     fn clear_land_intent(&self, task_id: &str) -> Result<(), String> {
         topics_server_tasks::rows::clear_land_intent(self.db, task_id, &self.board.now()).map(drop).map_err(|e| e.to_string())
+    }
+    fn count_round(&self, task_id: &str, project_id: &str, signer: &str, reason: Option<&str>) -> Result<Option<CountedRound>, String> {
+        if !is_reconciler_on(self.db, project_id) {
+            return Ok(None);
+        }
+        let comments = TaskService::new(self.db, self.board).get(task_id, None).map_err(|e| e.to_string())?.map(|found| found.comments).unwrap_or_default();
+        let newest = topics_server_native_agent::access::newest_claude_id;
+        let counted = bounce_rounds::count_send_back(self.db, task_id, &comments, reason, signer, &self.board.now(), &newest).map_err(|e| e.to_string())?;
+        Ok(Some(match counted {
+            Counted::Send { note } => {
+                if let Some(note) = note {
+                    // Best effort: the model is already changed.
+                    let _ = self.add_service_comment(task_id, &note);
+                }
+                CountedRound::Send
+            }
+            Counted::Stop { rounds, why } => CountedRound::Stop { rounds, why },
+        }))
+    }
+    fn restart_rounds(&self, task_id: &str, project_id: &str) -> Result<(), String> {
+        if !is_reconciler_on(self.db, project_id) {
+            return Ok(());
+        }
+        bounce_rounds::reset_bounces(self.db, task_id).map(drop).map_err(|e| e.to_string())
     }
 }
 
@@ -154,7 +180,7 @@ impl StatusPorts for Board {
         });
     }
 
-    fn cap_review_bounce(&self, db: &Connection, task_id: &str, row: &Value, status: &str, description: &str, actor: &str, by: &str) -> Option<BounceCap> {
+    fn cap_review_bounce(&self, db: &Connection, task_id: &str, row: &Value, status: &str, description: &str, actor: &str, by: &str, reason: Option<&str>) -> Option<BounceCap> {
         let bounce = BounceMove {
             task_id,
             project_id: row["project_id"].as_str(),
@@ -164,6 +190,7 @@ impl StatusPorts for Board {
             description: Some(description),
             actor,
             by: Some(by).filter(|b| !b.is_empty()),
+            reason,
         };
         match cap_review_bounce(&Desk { board: self, db }, db, &bounce) {
             Ok(CapOutcome::Unchanged) => None,

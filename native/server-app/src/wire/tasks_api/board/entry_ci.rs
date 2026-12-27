@@ -19,7 +19,8 @@ use crate::wire::tasks::date_ms;
 
 use super::{git, read, settings, write, Env};
 
-const POLL: Duration = Duration::from_secs(60);
+pub(crate) const POLL: Duration = Duration::from_secs(60);
+const NAP: Duration = Duration::from_millis(500);
 /// Head of the wait key on the card: a delivery holding one only waits on GitHub.
 const WAIT_KEY: &str = "pr:";
 const CALL_CAP_MS: u64 = 60_000;
@@ -40,6 +41,30 @@ pub(super) fn gate(env: &Env, task_id: &str, project_id: &str) -> Value {
 
 fn waited(env: &Env, task_id: &str, project_id: &str, run: Read<'_>, poll: Duration) -> Value {
     let Some((repo, branch, commit)) = delivery(env, task_id, project_id) else { return Value::Null };
+    match settled(env, task_id, &Delivered { repo: &repo, branch: &branch, commit: &commit }, run, poll) {
+        Settled::Left => json!({ "interrupted": true }),
+        Settled::Refused(comment) => json!({ "ok": false, "comment": comment, "code": "review_ci_red" }),
+        Settled::Enters => Value::Null,
+    }
+}
+
+pub(crate) struct Delivered<'a> {
+    pub repo: &'a str,
+    pub branch: &'a str,
+    pub commit: &'a str,
+}
+
+pub(crate) enum Settled {
+    /// The card left this delivery, or the server is stopping.
+    Left,
+    /// What the author has to read.
+    Refused(String),
+    Enters,
+}
+
+/// Waits until GitHub has settled or the deadline passed.
+pub(crate) fn settled(env: &Env, task_id: &str, delivered: &Delivered<'_>, run: Read<'_>, poll: Duration) -> Settled {
+    let Delivered { repo, branch, commit } = *delivered;
     let key = format!("{WAIT_KEY}{commit}");
     let kept = card(env, task_id);
     let until = kept.as_ref().filter(|c| c.wait_key.as_deref() == Some(&key)).and_then(|c| c.wait_until.as_deref()).and_then(date_ms).map(|ms| ms as i64);
@@ -49,14 +74,13 @@ fn waited(env: &Env, task_id: &str, project_id: &str, run: Read<'_>, poll: Durat
         until
     });
     let entered = kept.map(|c| c.status);
-    let short = commit.get(..8).unwrap_or(&commit).to_string();
+    let short = commit.get(..8).unwrap_or(commit).to_string();
     let mut said = false;
     let found = loop {
-        let stopping = env.app.services.find::<Brakes>().is_some_and(|b| b.stopping());
-        if stopping || card(env, task_id).map(|c| c.status) != entered {
-            return json!({ "interrupted": true });
+        if is_stopping(env) || card(env, task_id).map(|c| c.status) != entered {
+            return Settled::Left;
         }
-        let ci = read_review_ci(&Asked { repo: &repo, branch: &branch, commit: &commit, since: Some(until - DEADLINE_MS), now: js::now_ms() }, run);
+        let ci = read_review_ci(&Asked { repo, branch, commit, since: Some(until - DEADLINE_MS), now: js::now_ms() }, run);
         let ReviewCi::Waiting { .. } = ci else { break ci };
         if !said {
             let at = js::iso_time(until);
@@ -65,7 +89,11 @@ fn waited(env: &Env, task_id: &str, project_id: &str, run: Read<'_>, poll: Durat
             said = true;
         }
         let left = Duration::from_millis(u64::try_from(until - js::now_ms()).unwrap_or(0));
-        std::thread::sleep(poll.min(left));
+        // In short naps: a stopping server is not waited for a whole poll.
+        let end = std::time::Instant::now() + poll.min(left);
+        while std::time::Instant::now() < end && !is_stopping(env) {
+            std::thread::sleep(end.saturating_duration_since(std::time::Instant::now()).min(NAP));
+        }
     };
     // An expired wait stays on the card: the same commit does not wait a second hour.
     if let ReviewCi::Expired { why } = &found {
@@ -73,21 +101,24 @@ fn waited(env: &Env, task_id: &str, project_id: &str, run: Read<'_>, poll: Durat
     } else {
         store_wait(env, task_id, None);
     }
-    let refused = |comment: String| json!({ "ok": false, "comment": comment, "code": "review_ci_red" });
     match found {
         ReviewCi::Unread => note(env, task_id, "non letta (nessuna PR aperta o GitHub non risponde). Entra in review senza."), // allow-italian: note on the card
         ReviewCi::Red { name } => {
             note(env, task_id, &format!("rossa su `{short}` (`{name}`): la consegna torna all'agente.")); // allow-italian: note on the card
-            return refused(ci_red_message(&commit, &name));
+            return Settled::Refused(ci_red_message(commit, &name));
         }
         ReviewCi::Go { conflict: true } => {
             note(env, task_id, &format!("la PR di `{short}` è in conflitto con main: la consegna torna all'agente.")); // allow-italian: note on the card
-            return refused(format!("The pull request of `{short}` conflicts with main, so GitHub cannot run its CI. Rebase your branch on `origin/main`, push and put the card back in review."));
+            return Settled::Refused(format!("The pull request of `{short}` conflicts with main, so GitHub cannot run its CI. Rebase your branch on `origin/main`, push and put the card back in review."));
         }
         ReviewCi::Go { .. } if said => note(env, task_id, &format!("conclusa su `{short}`, la card va in review.")), // allow-italian: note on the card
         _ => {}
     }
-    Value::Null
+    Settled::Enters
+}
+
+fn is_stopping(env: &Env) -> bool {
+    env.app.services.find::<Brakes>().is_some_and(|b| b.stopping())
 }
 
 /// `(repo, branch, commit)` of a delivery on a board that declares no checks.

@@ -16,6 +16,11 @@ const MAX_TEST_FILES: usize = 12;
 pattern!(TEST_FILE, r"\.(test|spec)\.[jt]sx?$");
 // E2E specs need a browser, which a scheduled pass never launches.
 pattern!(E2E_FOLDER, "(^|/)e2e/");
+
+/// The test files of a delivery a reviewer runs, the first dozen.
+pub(super) fn runnable_tests(files: &[String]) -> Vec<String> {
+    files.iter().filter(|f| TEST_FILE.is_match(f) && !E2E_FOLDER.is_match(f)).take(MAX_TEST_FILES).cloned().collect()
+}
 pattern!(FAIL_LINE, format!(r"^\(fail\)[{s}]+([^\n\r\u{{2028}}\u{{2029}}]+?)(?:[{s}]+\[[0-9.]+m?s\])?[{s}]*$", s = js::SPACE));
 pattern!(TREE_LINE, "^[0-9a-f]{40,64}");
 
@@ -46,7 +51,7 @@ pub fn inspect_delivery(repo: &Path, task_id: &str, commit: &str, files: &[Strin
         return unmeasured(format!("merge-tree: {}", js::head(js::trim(&merge.stderr), 200)));
     }
 
-    let tests: Vec<String> = files.iter().filter(|f| TEST_FILE.is_match(f) && !E2E_FOLDER.is_match(f)).take(MAX_TEST_FILES).cloned().collect();
+    let tests = runnable_tests(files);
     if tests.is_empty() {
         return Ok(InspectionReport::Green { tested: Vec::new() });
     }
@@ -107,11 +112,11 @@ pub fn inspect_delivery(repo: &Path, task_id: &str, commit: &str, files: &[Strin
 }
 
 #[cfg(unix)]
-fn link_dir(target: &Path, link: &Path) -> std::io::Result<()> {
+pub fn link_dir(target: &Path, link: &Path) -> std::io::Result<()> {
     std::os::unix::fs::symlink(target, link)
 }
 
 #[cfg(windows)]
-fn link_dir(target: &Path, link: &Path) -> std::io::Result<()> {
+pub fn link_dir(target: &Path, link: &Path) -> std::io::Result<()> {
     std::os::windows::fs::symlink_dir(target, link)
 }

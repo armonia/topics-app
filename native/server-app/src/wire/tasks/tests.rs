@@ -171,7 +171,8 @@ async fn the_reconciler_reads_the_board_records_its_reason_and_writes_on_no_card
     use std::sync::{Arc as Shared, Mutex};
     use topics_server_tasks::reconciler::{Decision, Ledger, ReconcilerMode, ReconcilerPass, READ_TIMEOUT_MS};
 
-    use super::reconciler::{Deps, TopicsFacts};
+    use super::reconciler::{Deps, MachineRed, TopicsFacts};
+    use topics_server_landing::history::carried::OutsideMain;
 
     let board = board("reconciler");
     let app = board.app.clone();
@@ -190,7 +191,7 @@ async fn the_reconciler_reads_the_board_records_its_reason_and_writes_on_no_card
         .unwrap();
     let asked: Shared<Mutex<Vec<String>>> = Shared::default();
     let commands = asked.clone();
-    let facts = TopicsFacts(Deps {
+    let facts = TopicsFacts::new(Shared::new(Deps {
         board,
         review_required: Box::new(|_| Ok(false)),
         turn_alive: Box::new(|_| Some(false)),
@@ -200,6 +201,13 @@ async fn the_reconciler_reads_the_board_records_its_reason_and_writes_on_no_card
         repo_of: Box::new(|_, _| Some("/repo".into())),
         branch_exists: Box::new(|_, _| Some(true)),
         on_main: Box::new(|_, _| Some(false)),
+        carried: Box::new(|_, _, _| false),
+        outside_main: Box::new(|_, _, _| OutsideMain::Nothing),
+        machine_red: Box::new(|_, _| Ok(MachineRed::None)),
+        board_repo: Box::new(|_| None),
+        land_failure: Box::new(|_| None),
+        review_fact: Box::new(|_, _| None),
+        review_hold: Box::new(|_, _| None),
         run: Box::new(move |argv, _| {
             commands.lock().unwrap().push(argv.join(" "));
             match argv[0] {
@@ -207,7 +215,7 @@ async fn the_reconciler_reads_the_board_records_its_reason_and_writes_on_no_card
                 _ => (0, "git@github.com:o/r.git\n".into(), String::new()),
             }
         }),
-    });
+    }));
     let pass = ReconcilerPass {
         db: app.ctx.db.clone(),
         facts: Shared::new(facts),

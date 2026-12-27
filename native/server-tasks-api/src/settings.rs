@@ -233,14 +233,18 @@ pub(crate) fn board_settings_routes(call: &mut Call, path: &str) -> Result<Optio
         }
     }
     // The card reconciler, per board (KANBAN-RECON-01): off by default, `shadow`
-    // reads and records beside today's code. `on` is refused: nothing can act yet.
+    // reads and records beside today's code, `on` also acts. Switching it on is a
+    // person's gesture only.
     if let Some(p) = match_route(path, "/api/boards/:projectId/reconciler")?.filter(|_| method == "GET" || method == "PUT") {
         let board = param(&p, "projectId").to_string();
         if method == "PUT" {
             let body = call.body();
-            let Some(mode) = str_of(&body, "mode").filter(|m| matches!(*m, "off" | "shadow")).map(str::to_string) else {
-                return Ok(Some(invalid("mode must be off or shadow".into())?));
+            let Some(mode) = str_of(&body, "mode").filter(|m| matches!(*m, "off" | "shadow" | "on")).map(str::to_string) else {
+                return Ok(Some(invalid("mode must be off, shadow or on".into())?));
             };
+            if mode == "on" && !truthy(&call.ports.is_verified_person(call.headers())?) {
+                return Ok(Some(Some(reply(&call.ports.person_only_body(json!("switching the card reconciler on"))?, 403))));
+            }
             return call.tried(|call| {
                 call.ports.reconciler_set_mode(json!(board), json!(mode))?;
                 ok(call.ports.reconciler_view(json!(board))?)
