@@ -49,6 +49,8 @@ pub struct EngineConfig {
     pub chromium_path: Option<PathBuf>,
     pub cdp_port: u16,
     pub max_contexts: usize,
+    /// How long a page must have been left alone before the ceiling may close it.
+    pub evict_idle: Duration,
     pub cleanup_interval: Duration,
     pub inactivity_timeout: Duration,
     pub browser_idle_timeout: Duration,
@@ -66,6 +68,7 @@ impl EngineConfig {
             chromium_path: None,
             cdp_port: default_cdp_port(|k| std::env::var(k).ok()),
             max_contexts: 20,
+            evict_idle: Duration::from_secs(10 * 60),
             cleanup_interval: Duration::from_secs(60),
             inactivity_timeout: Duration::from_secs(30 * 60),
             browser_idle_timeout: Duration::from_secs(5 * 60),
@@ -84,6 +87,14 @@ pub fn default_cdp_port(env: impl Fn(&str) -> Option<String>) -> u16 {
     let port = env("BUN_PORT").filter(|v| !v.is_empty()).or_else(|| env("PORT")).and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
     if port == 0 || port == 3333 { 19222 } else { 19000 + (port % 1000) as u16 }
 }
+
+/// Runs in the page: a field somebody changed and has not sent. A frame that cannot
+/// be read counts as one.
+const HAS_UNSENT_TEXT: &str = r#"(() => { const dirty = (doc) => [...doc.querySelectorAll('input,textarea')].some((e) =>
+    !['hidden','submit','button','checkbox','radio','file','reset','image'].includes(e.type) && e.value !== e.defaultValue)
+  || [...doc.querySelectorAll('[contenteditable=""],[contenteditable="true"]')].some((e) => e.textContent.trim() !== '')
+  || [...doc.querySelectorAll('iframe')].some((f) => !f.contentDocument || dirty(f.contentDocument));
+  return dirty(document); })()"#;
 
 /// `(context id, url, viewport)`.
 pub type NavigateHook = Arc<dyn Fn(&str, &str, Viewport) + Send + Sync>;
@@ -105,6 +116,8 @@ pub struct EngineHooks {
     pub rewrite_dom_event: RewriteHook,
     /// Run before a context of our own is created and its saved state read.
     pub before_open: BeforeOpenHook,
+    /// Is any viewer attached to this context? Such a page is never closed for room.
+    pub is_watched: Arc<dyn Fn(&str) -> bool + Send + Sync>,
 }
 
 impl Default for EngineHooks {
@@ -123,6 +136,7 @@ impl Default for EngineHooks {
             }),
             rewrite_dom_event: Arc::new(|_, _| {}),
             before_open: Arc::new(|_| Box::pin(async {})),
+            is_watched: Arc::new(|_| false),
         }
     }
 }
@@ -135,6 +149,8 @@ struct Registry {
     agent_actions: HashMap<String, String>,
     creating: HashMap<String, Arc<tokio::sync::Mutex<()>>>,
     last_activity: u64,
+    /// Pages an agent is driving right now: never closed to make room.
+    agent_driven: std::collections::HashSet<String>,
 }
 
 pub struct ChromiumEngine {
@@ -556,14 +572,18 @@ impl ChromiumEngine {
         // The first caller's options win: every racer wants this pane's context.
         let gate = self.creation_lock(id).await;
         let _held = gate.lock().await;
-        let (kind, hint) = {
+        let full = {
             let inner = lock(&self.inner);
             if inner.contexts.contains_key(id) {
                 return Ok(());
             }
-            if inner.contexts.len() >= self.cfg.max_contexts {
-                return Err(err(format!("Max contexts ({}) reached", self.cfg.max_contexts)));
-            }
+            inner.contexts.len() >= self.cfg.max_contexts
+        };
+        if full && !self.evict_one().await {
+            return Err(err(format!("Max contexts ({}) reached", self.cfg.max_contexts)));
+        }
+        let (kind, hint) = {
+            let inner = lock(&self.inner);
             (inner.engine_hints.get(id).cloned().unwrap_or(opts.engine.clone()), inner.viewport_hints.get(id).copied())
         };
         let ctx = match &kind {
@@ -1016,8 +1036,35 @@ impl ChromiumEngine {
         }
     }
 
+    /// Closes the page left alone longest, to make room: no viewer, no stream, no
+    /// agent, idle for a while and nothing typed in it (BROWSER-LIMIT-01). Any doubt
+    /// keeps it open. Its cookies and last url are saved by the destroy.
+    async fn evict_one(&self) -> bool {
+        let now = now_ms();
+        let idle_for = self.cfg.evict_idle.as_millis() as u64;
+        let mut idle: Vec<(u64, Arc<Context>)> = {
+            let inner = lock(&self.inner);
+            let kept = |c: &&Arc<Context>| !c.is_sidecar() && !inner.agent_driven.contains(&c.id) && !(self.hooks.is_watched)(&c.id);
+            inner.contexts.values().filter(kept).map(|c| (lock(&c.data).last_activity, c.clone())).filter(|(at, _)| now.saturating_sub(*at) >= idle_for).collect()
+        };
+        idle.sort_by_key(|(at, _)| *at);
+        for (_, ctx) in idle {
+            if !ctx.cast.lock().await.viewers.is_empty() {
+                continue;
+            }
+            if !matches!(ctx.page.eval_json(HAS_UNSENT_TEXT).await, Ok(Some(Value::Bool(false)))) {
+                continue;
+            }
+            println!("[browser] page ceiling: closing unused context {}", ctx.id);
+            self.destroy(&ctx.id).await;
+            return true;
+        }
+        false
+    }
+
     async fn destroy(&self, id: &str) {
         let Some(ctx) = self.get(id) else { return };
+        lock(&self.inner).agent_driven.remove(id);
         self.stop_cast(&ctx, None).await;
         match &ctx.owner {
             // Close this pane's tab only: the profile keeps the rest.
@@ -1710,6 +1757,11 @@ impl BrowserEngine for ChromiumEngine {
     fn broadcast_agent_active(&self, id: &str, active: bool) {
         let action = {
             let mut inner = lock(&self.inner);
+            if active {
+                inner.agent_driven.insert(id.to_owned());
+            } else {
+                inner.agent_driven.remove(id);
+            }
             if active { inner.agent_actions.get(id).cloned() } else { inner.agent_actions.remove(id).and(None) }
         };
         let mut msg = json!({ "type": "agent_active", "active": active });
