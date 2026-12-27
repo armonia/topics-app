@@ -326,11 +326,10 @@ impl<'a> Reading<'a> {
         if review {
             return at("review", text(card, "review_at").or(moved));
         }
-        if let Some(blocker) = filled(card, "blocked_by_task_id") {
-            let open = self.db.query_row("SELECT 1 FROM tasks WHERE id = ? AND archived = 0 AND status != 'done'", [blocker], |_| Ok(())).optional()?;
-            if open.is_some() {
-                return at("blocked", moved);
-            }
+        // Any blocker still open holds the card, not only the one written on its row.
+        let held = "SELECT 1 FROM task_dependencies d JOIN tasks b ON b.id = d.blocker_id WHERE d.task_id = ? AND b.archived = 0 AND b.status != 'done'";
+        if self.db.query_row(held, [text(card, "id")], |_| Ok(())).optional()?.is_some() {
+            return at("blocked", moved);
         }
         if text(card, "dispatch_state") == Some("waiting") {
             return at("waiting_condition", text(card, "wait_since").or(moved));
