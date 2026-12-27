@@ -364,25 +364,40 @@ fn seen(app: &App, bytes: &Bytes) -> Response {
 /// Why the cards cannot be read yet.
 const NO_CARDS: &str = "not wired: server-tasks-api::GET /api/all-boards/tasks";
 
+/// What the feed of the board says of a card, for whoever waits on a person.
+#[derive(Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct FeedCard {
+    id: Value,
+    text: Value,
+    status: Value,
+    wait_on_person: Value,
+    human_ask_class: Value,
+    review_at: Value,
+    updated_at: Value,
+}
+
+#[derive(serde::Deserialize)]
+struct Feed {
+    tasks: Vec<FeedCard>,
+}
+
 /// Every card of every board, as the feed of the board lists them.
-async fn read_cards(app: &Arc<App>) -> Result<Vec<Value>, String> {
+async fn read_cards(app: &Arc<App>) -> Result<Vec<FeedCard>, String> {
     let notices = app.services.get::<Notices>();
     let routes = notices.routes.get_or_init(|| app.router()).clone();
     if !routes.has_routes() {
         return Err(NO_CARDS.into());
     }
     let owner = Caller { role: Some(Role::Owner), address: IpAddr::V4(Ipv4Addr::LOCALHOST), via_tunnel: false, ..Caller::unknown() };
-    let (status, answer) = topics_server_attention::inprocess::get(routes, app.ctx.clone(), owner, "/api/all-boards/tasks").await?;
-    let Some(tasks) = answer["tasks"].as_array().filter(|_| status == 200) else { return Err(NO_CARDS.into()) };
+    let (status, answer) = topics_server_attention::inprocess::get_as::<_, Feed>(routes, app.ctx.clone(), owner, "/api/all-boards/tasks").await?;
+    let Some(Feed { tasks }) = answer.filter(|_| status == 200) else { return Err(NO_CARDS.into()) };
     let lookup = tasks
         .iter()
-        .filter_map(|t| {
-            let card = CardLookup { status: t["status"].as_str()?.to_string(), waits: !t["waitOnPerson"].is_null() };
-            Some((t["id"].as_str()?.to_string(), card))
-        })
+        .filter_map(|t| Some((t.id.as_str()?.to_string(), CardLookup { status: t.status.as_str()?.to_string(), waits: !t.wait_on_person.is_null() })))
         .collect();
     *locked(&notices.cards) = lookup;
-    Ok(tasks.clone())
+    Ok(tasks)
 }
 
 /// The hub's list of items waiting goes into Topics' own inbox, and the bell
@@ -409,14 +424,14 @@ pub(crate) async fn refresh_waiting_cards(app: &Arc<App>) {
     }
 }
 
-fn needs_you_rows(app: &App, tasks: &[Value]) -> Vec<Value> {
+fn needs_you_rows(app: &App, tasks: &[FeedCard]) -> Vec<Value> {
     let notices = app.services.get::<Notices>();
     let cards: Vec<Value> = ["review", "backlog", "todo", "in_progress"]
         .iter()
-        .flat_map(|status| tasks.iter().filter(move |t| t["status"] == *status && !t["waitOnPerson"].is_null()))
+        .flat_map(|status| tasks.iter().filter(move |t| t.status == *status && !t.wait_on_person.is_null()))
         .map(|t| {
-            let since = if t["reviewAt"].is_null() { &t["updatedAt"] } else { &t["reviewAt"] };
-            json!({ "id": t["id"], "text": t["text"], "waitOnPerson": t["waitOnPerson"], "humanAskClass": t["humanAskClass"], "since": since })
+            let since = if t.review_at.is_null() { &t.updated_at } else { &t.review_at };
+            json!({ "id": t.id, "text": t.text, "waitOnPerson": t.wait_on_person, "humanAskClass": t.human_ask_class, "since": since })
         })
         .collect();
     let entries = {
