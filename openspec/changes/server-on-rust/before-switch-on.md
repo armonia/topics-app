@@ -155,9 +155,16 @@ Contract intero senza Bun: `bun tests/contract/solo-count.ts` (tutte le fette e 
 
 ## Entrato in `server/` su main e non portato
 
-Riletto il 27/12: a `main` 0513a27b2 non resta niente da portare in `server/`. #5825, #5775,
-#5845 e #5870 sono nel ramo; #5822 non riguarda Rust (`server-db` legge la cartella delle
-migrazioni). Da rifare il giorno del merge: `git log HEAD..origin/main -- server shared server.ts`.
+Riletto il 27/12 con `main` a 7ffbe83ed (`git log HEAD..origin/main -- server shared server.ts`).
+#5825, #5775, #5845 e #5870 sono nel ramo; #5822 non riguarda Rust. Entrate dopo, **da portare**:
+
+| PR | cosa | tocca |
+| --- | --- | --- |
+| #5934 | l'acquisto dell'abbonamento chiede la firma della persona | accessi: per prima |
+| #5947 | sotto-agenti sui nodi, «resta su questo computer», con la migrazione `20261226154000` | dati: con la migrazione, un binario senza rifiuta di partire |
+| #5921 | un messaggio al figlio di un progetto in pausa è trattenuto, chiunque lo mandi | sotto-agenti |
+| #5866 | integrazione parziale e file propri di un ramo | integrazione (vedi punto 2) |
+| #5902 | pagine, clip e file si vedono dal telefono | browser e media |
 
 ## Da misurare
 
