@@ -3,6 +3,8 @@ import { apiFetch } from '../lib/shell/net';
 import { createKeyedListeners } from '../lib/keyedListeners';
 import { readableErrorText } from '../../../shared/error-text';
 import { readableAnswers } from '../../../shared/open-questions';
+import { withoutFormulas } from '../../../shared/session-message';
+import type { MessageParty } from '../../../shared/types';
 
 /**
  * L'anteprima dell'ultimo messaggio di ogni chat, per la riga di sidebar.
@@ -59,11 +61,15 @@ export const TOPIC_PREVIEW_SOURCE_MAX = 600;
  *  storia delle chat): impalcatura, non un messaggio. Il server le esclude già in SQL; qui serve per il canale WS. */
 const CONTEXT_ENVELOPE_PREFIX = '[Chat messages since your last reply';
 
+export type PreviewSender = Pick<MessageParty, 'kind' | 'name'>;
+
 export interface TopicPreview {
   /** Testo già potato e troncato: pronto da mettere in una riga da 11px. */
   text: string;
   /** Chi ha parlato per ultimo. `user` = l'ha scritto l'umano di questo client. */
   role: 'user' | 'assistant';
+  /** The other session that wrote the line, when it was not the person (CHAT-AGENTMSG-05). */
+  from?: PreviewSender;
   /** Epoch ms del messaggio. Serve a NON far vincere un frame arrivato tardi. */
   at: number;
 }
@@ -159,6 +165,7 @@ function readCache(): Record<string, TopicPreview> {
         text: p.text,
         role: p.role === 'user' ? 'user' : 'assistant',
         at: typeof p.at === 'number' ? p.at : 0,
+        ...(p.from?.kind ? { from: p.from } : {}),
       };
     }
     return out;
@@ -233,10 +240,11 @@ export function applyMessagePreview(
   role: 'user' | 'assistant',
   rawText: string,
   at: number = Date.now(),
+  from?: PreviewSender,
 ): void {
   if (!topicId || !rawText) return;
   if (rawText.startsWith(CONTEXT_ENVELOPE_PREFIX)) return;
-  const text = cleanPreviewText(rawText);
+  const text = cleanPreviewText(from ? withoutFormulas(rawText.slice(0, TOPIC_PREVIEW_SOURCE_MAX)) : rawText);
   // Restava solo impalcatura (un messaggio tutto codice): meglio una riga muta
   // che una riga di rumore — e soprattutto meglio dell'anteprima PRECEDENTE
   // cancellata da una stringa vuota.
@@ -245,8 +253,8 @@ export function applyMessagePreview(
   // Fuori ordine: l'idratazione del boot legge dal DB e può atterrare DOPO un
   // `message:new` più recente. Il più vecchio non deve poter vincere.
   if (prev && prev.at > at) return;
-  if (prev && prev.text === text && prev.role === role) return;
-  state[topicId] = { text, role, at };
+  if (prev && prev.text === text && prev.role === role && prev.from?.name === from?.name && prev.from?.kind === from?.kind) return;
+  state[topicId] = { text, role, at, ...(from ? { from: { kind: from.kind, name: from.name } } : {}) };
   scheduleCacheWrite();
   perTopic.emit(topicId);
 }
@@ -300,7 +308,7 @@ async function hydrateOnce(opts?: { archived?: boolean }): Promise<void> {
     const res = await apiFetch(`/api/topics/previews${opts?.archived ? '?archived=1' : ''}`);
     if (!res.ok) return;
     const data = (await res.json()) as {
-      previews?: Record<string, { text?: string; role?: string; at?: number }>;
+      previews?: Record<string, { text?: string; role?: string; at?: number; from?: PreviewSender }>;
     };
     for (const [topicId, p] of Object.entries(data.previews ?? {})) {
       if (!p?.text) continue;
@@ -309,6 +317,7 @@ async function hydrateOnce(opts?: { archived?: boolean }): Promise<void> {
         p.role === 'user' ? 'user' : 'assistant',
         p.text,
         typeof p.at === 'number' ? p.at : 0,
+        p.from,
       );
     }
   } catch {

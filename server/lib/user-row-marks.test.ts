@@ -16,10 +16,14 @@ import { describe, expect, test } from "bun:test";
 import { repeatedRowMarks, userRowMarks } from "./user-row-marks";
 
 describe("userRowMarks", () => {
-  test("an agent's message is marked as an agent's, and only on a row nothing else claimed", () => {
-    expect(userRowMarks({ fromAgent: true })).toEqual([{ kind: "agent-message" }]);
-    expect(userRowMarks({ fromAgent: false })).toBeUndefined();
-    expect(userRowMarks({ fromAgent: true, dispatched: true })).toEqual([{ kind: "dispatched-envelope" }]);
+  test("a routed message carries its sender, and only on a row nothing else claimed", () => {
+    const to = { kind: "chat" as const, id: "b", name: "B", topicId: "b" };
+    const route = { from: { kind: "chat" as const, id: "a", name: "A", topicId: "a" }, to };
+    expect(userRowMarks({ route })).toEqual([{ kind: "agent-message", route }]);
+    expect(userRowMarks({ route, dispatched: true })).toEqual([{ kind: "dispatched-envelope", route }]);
+    // A channel's relay dispatches the turn: the words are still whoever wrote them there.
+    const channel = { from: { kind: "channel" as const, id: "discord:7", name: "Bea" }, to };
+    expect(userRowMarks({ route: channel, dispatched: true })).toEqual([{ kind: "dispatched-envelope", route: channel }]);
   });
   test("the person's own words carry nothing", () => {
     expect(userRowMarks({})).toBeUndefined();

@@ -52,12 +52,12 @@ export const MACHINE_TEXT_PREFIXES: readonly string[] = [
 
 const opensLikeMachine = (content: string): boolean => MACHINE_TEXT_PREFIXES.some((p) => content.startsWith(p));
 
-/** A row another agent wrote: shown as a message, but not the person's. */
-const isAgentBlock = (b: { kind?: unknown; byAgent?: unknown }): boolean =>
-  b.kind === "agent-message" || (b.kind === "steered" && b.byAgent === true);
+/** A row another session wrote (an agent, a channel): shown as a message, but not the person's. */
+const isAgentBlock = (b: { kind?: unknown; byAgent?: unknown; route?: unknown }): boolean =>
+  b.kind === "agent-message" || (b.kind === "steered" && (b.byAgent === true || !!b.route));
 
 /** The rows `isPersonPrompt` refuses by their blocks, as SQL (same guard as `MACHINE_ROW_SQL`). */
-export const NOT_PERSON_ROW_SQL = `(${MACHINE_ROW_SQL} OR (typeof(blocks) = 'text' AND (blocks LIKE '%"kind":"agent-message"%' OR (blocks LIKE '%"kind":"steered"%' AND blocks LIKE '%"byAgent":true%'))))`;
+export const NOT_PERSON_ROW_SQL = `(${MACHINE_ROW_SQL} OR (typeof(blocks) = 'text' AND (blocks LIKE '%"kind":"agent-message"%' OR (blocks LIKE '%"kind":"steered"%' AND (blocks LIKE '%"byAgent":true%' OR blocks LIKE '%"route":{%')))))`;
 
 export interface NumberableMessage {
   id: string;

@@ -8,7 +8,9 @@
  *
  * `--no-browser` leaves out the phases driven by the web client, for a machine
  * that may not launch one: what remains is the server side. The front is the
- * same switch as on a real server (`TOPICS_RUST_FRONT`, `TOPICS_RUST_GATE`).
+ * same switch as on a real server (`TOPICS_RUST_FRONT`, `TOPICS_RUST_GATE`,
+ * `TOPICS_RUST_SLICES`). A slice answers an `/api` route only with the gate on:
+ * with it off the guard sends the request to Bun.
  *
  * Phases, each measured on its own: no client, one idle window, a person moving
  * between chats and the board, file and git reads on this checkout, agent turns streaming (the native runtime against
@@ -367,7 +369,7 @@ writeFileSync(outFile, `${JSON.stringify({
   runtime: `bun ${Bun.version} on ${process.platform}/${process.arch}`,
   corpus: CORPUS,
   idleSeconds: IDLE_MS / 1000,
-  front: { rustFront: process.env.TOPICS_RUST_FRONT === "1", rustGate: process.env.TOPICS_RUST_GATE === "1" },
+  front: { rustFront: process.env.TOPICS_RUST_FRONT === "1", rustGate: process.env.TOPICS_RUST_GATE === "1", rustSlices: process.env.TOPICS_RUST_SLICES ?? null },
   browser: !noBrowser,
   callerMs: Object.fromEntries(Object.entries(callerMs).map(([route, v]) => [route, { n: v.length, p50: Math.round(percentile(v, 0.5) * 100) / 100, p95: Math.round(percentile(v, 0.95) * 100) / 100 }])),
   phases,

@@ -749,7 +749,7 @@ export function createE2eRouter(ctx: AppContext, hooks: E2eRouterHooks = {}): Ro
     const anchored = /^\/api\/test\/tasks\/([^/]+)\/anchored-comment$/.exec(pathname);
     if (method === "POST" && anchored) {
       const body = (await req.json().catch(() => null)) as
-        { content?: string; author?: string; messageId?: string; kind?: "comment" | "review-note" | "service" } | null;
+        { content?: string; author?: string; messageId?: string; kind?: "comment" | "review-note" | "service"; agentNote?: boolean } | null;
       if (!body?.content || !body?.messageId) return json({ error: "content and messageId required" }, 400);
       try {
         const svc = createTaskService(db);
@@ -759,7 +759,7 @@ export function createE2eRouter(ctx: AppContext, hooks: E2eRouterHooks = {}): Ro
           author: body.author ?? "agent",
           content: body.content,
           messageId: body.messageId,
-          ...(body.kind ? { kind: body.kind } : {}),
+          ...(body.kind ? { kind: body.kind } : {}), ...(body.agentNote ? { agentNote: true } : {}),
         });
         // Said to every window, as the real `comment_task` does: an open card reads
         // itself again on this frame alone.

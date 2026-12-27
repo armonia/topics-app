@@ -514,6 +514,7 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
       for (const [sid, p] of Object.entries(loadPersisted())) {
         if (p.taskId !== body.originTaskId) continue;
         if (p.delivered) { runs.delete(sid); forget(sid); continue; } // a new round: that session is over
+        if (body.roundAt && p.startedAt !== undefined && Date.parse(body.roundAt) > p.startedAt) { await stop(sid); continue; } // old text (5d46ee3e)
         if (!runs.has(sid)) runs.set(sid, newRun(p));
         return { runId: sid };
       }
@@ -621,7 +622,7 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
         }
         throw err;
       }
-      const p: PersistedRun = { taskId: body.originTaskId, originUrl: body.originUrl, branch, ...(launchAccount ? { account: launchAccount } : {}) };
+      const p: PersistedRun = { taskId: body.originTaskId, originUrl: body.originUrl, branch, ...(launchAccount ? { account: launchAccount } : {}), startedAt: now() };
       const fresh = newRun(p);
       fresh.bridgeNotes = bridged.notes.map((content, i) => note(`bridge-pack-${sid}-${i}`, content));
       runs.set(sid, fresh);

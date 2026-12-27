@@ -287,3 +287,5 @@ function hasFreshAgentComment(taskId: string): boolean {
     settleReviewApproval,
   };
 }
+
+export type SharedDeliveryClaims = ReturnType<typeof createSharedDeliveryClaims>;

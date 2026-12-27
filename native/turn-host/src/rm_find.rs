@@ -3,7 +3,8 @@
 use crate::js_path::basename;
 use crate::moved_paths::{moves_of, Move};
 use crate::rm_floor::{REASON_FORCED, REASON_ROOT};
-use crate::rm_guard::{judge_effects, literal_word, partial_word, Reason, St, REASON_UNRESOLVED};
+use crate::rm_effects::judge_effects;
+use crate::rm_guard::{literal_word, partial_word, Reason, St, REASON_UNRESOLVED};
 use crate::rm_targets::{absolute_target, follows_last, glob_allowed, glob_target, is_root_or_home, target_allowed, target_followed};
 use crate::shell_lexer::Word;
 

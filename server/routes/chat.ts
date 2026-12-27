@@ -31,7 +31,7 @@ import { createUsageCapture } from "./chat-usage";
 import { runProviderTurn } from "./chat-run";
 import { runHttpFallback } from "./chat-fallback";
 import type { AppContext, RouteHandler, Topic } from "../types";
-import { repeatedRowMarks, userRowMarks } from "../lib/user-row-marks";
+import { dropServerFields } from "../lib/user-row-marks";
 import { setStrayAnswerSink, writeStrayAnswer } from "../lib/stray-turn-answer";
 import { getProvider, type AIProvider } from "../providers";
 import { hasPendingAsk } from "../lib/ask-user-bridge";
@@ -50,7 +50,7 @@ import { quietSkip } from "../lib/quiet-mode";
 import { holdUntilResumed, projectIdOfTopic, turnGate } from "../services/turn-gate";
 import { sharedTurnCeiling } from "../services/turn-ceiling";
 import { holdAtCeiling, registerHeldSender } from "../lib/turn-ceiling-door";
-import { agentAuthOk } from "../lib/agent-auth";
+import { agentAuthOk } from "../lib/agent-auth"; import { provenSessionKey, senderOfRequest } from "../lib/message-route";
 import { getSubagentBySessionKey, isAdoptedSubagent } from "../lib/subagent-store";
 import { stopTurnBodyOf } from "../lib/turn-body-flush";
 import { wireSavingHold } from "./chat-saving-hold";
@@ -435,6 +435,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
       const body = await readJSON(req);
       turn.body = body;
       if (!body) return json({ error: "body required" }, 400);
+      if (!isInternalRequest(req)) dropServerFields(body);
       // The real sender of a channel turn: only whoever administers the machine may declare it.
       const sender = parseSender(body.sender);
       const senderTrusted = !!sender && senderAllowed(ctx.requestIdentity?.(req) ?? null);
@@ -698,7 +699,8 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
       turn.adottaTurnoVivo = adottaTurnoVivo;
       // An agent, not a person: send_chat_message (fromAgent) or an agent credential.
       // Read from the request's authentication, never trusted from the body alone.
-      const sentByAgent = !isInternalRequest(req) && (body.fromAgent === true || agentAuthOk(req));
+      // A session token is an agent's credential too.
+      const sentByAgent = !isInternalRequest(req) && (body.fromAgent === true || agentAuthOk(req) || provenSessionKey(req) !== null);
       // The machine continuing work the chat already started: a goal or
       // turn-end hook nudge, a wake (a command's end, sub-agent results, a
       // card's outcome), a resume. Such a message brings no request of its
@@ -715,6 +717,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
       // Typed by a person, not produced by the machine (the continuations above, a dispatch, a wake, a scheduled job's turn).
       const sentByPerson = !sentByAgent && !isWoken && !isReattach && (!dispatched || personDispatch) && !continuation && !isMachineBody(body);
       turn.sentByPerson = sentByPerson; turn.sentByAgent = sentByAgent;
+      const messageSender = senderOfRequest(ctx.db, ctx.activeStreams, req, sessionKey, sentByAgent, senderTrusted ? sender : null); turn.sender = messageSender;
 
       if (!messages || !Array.isArray(messages) || (messages.length === 0 && !adottaTurnoVivo)) {
         return json({ error: "messages array required" }, 400);
@@ -753,7 +756,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
             ...(sentByAgent ? { fromAgent: true } : {}),
             ...(origin.kind === "automation" ? { origin: "automation", originSource: origin.source } : {}),
           });
-          holdUntilResumed(projectId, `chat:${sessionKey}:${idempotencyKey ?? (typeof last?.content === "string" ? last.content : "")}`, () => resendHeldChat(sessionKey, replayBody));
+          holdUntilResumed(projectId, `chat:${sessionKey}:${idempotencyKey ?? (typeof last?.content === "string" ? last.content : "")}`, () => resendHeldChat(sessionKey, replayBody, messageSender, isInternalRequest(req)));
           console.log(`[HTTP] POST /api/chat 202 — ${origin.kind === "automation" ? origin.source : "turn"} held on ${sessionKey}: the project is paused`);
           return json({ held: true, code: "project_paused", projectId }, 202);
         }
@@ -782,9 +785,10 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
         // A key of its own, so a message sent again after a restart is never taken twice.
         const replayBody = JSON.stringify({ ...body, clientMessageId: idempotencyKey ?? `held-${crypto.randomUUID()}`, ...(sentByAgent ? { fromAgent: true } : {}), ...(sentByPerson ? {} : { origin: "automation" }) });
         const parked = await holdAtCeiling({
-          ceiling: sharedTurnCeiling(), sessionKey, internal: isInternalRequest(req),
+          ceiling: sharedTurnCeiling(), sessionKey, req, internal: isInternalRequest(req),
           key: idempotencyKey ?? (typeof last?.content === "string" ? last.content : ""),
           payload: replayBody,
+          sender: messageSender,
           send: resendHeldChat,
         });
         if (parked) {
@@ -853,7 +857,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
           // (`steer: true`, `lib/turn-steer.ts`), and that turn takes messages.
           if (body.steer === true) {
             const steered = steerIntoRunningTurn(req, body, sessionKey, {
-              key: idempotencyKey, slot: idempotencySlot, dispatched, dispatchedFor, liveMessageId: live?.messageId, sentByAgent,
+              key: idempotencyKey, slot: idempotencySlot, dispatched, dispatchedFor, liveMessageId: live?.messageId, sentByAgent, route: messageSender.route,
             });
             if (steered) { registerRecall(); return steered; }
           }
@@ -862,7 +866,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
           if (idleText.trim() && !idleText.trim().startsWith("/")) {
             const item: SteerItem = {
               id: `idle-${crypto.randomUUID()}`, text: idleText,
-              meta: { key: idempotencyKey, dispatched, dispatchedFor, author: authorFor(req) ?? null, into: null, replay: replayFieldsOf(body, sentByAgent, senderTrusted || isInternalRequest(req)) },
+              meta: { key: idempotencyKey, dispatched, dispatchedFor, author: authorFor(req) ?? null, into: null, replay: replayFieldsOf(body, sentByAgent, senderTrusted || isInternalRequest(req)), route: messageSender.route },
             };
             replayReturnedSteer(sessionKey, item);
             return json({ queued: true, steerId: item.id, code: "queued_until_idle" }, 202);
@@ -916,7 +920,6 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
             const stored = appendLocalMessage(
               sessionKey, "user", answer.content,
               authorFor(req),
-              userRowMarks({ repeats: repeatedRowMarks(ctx.db, sessionKey, answer.content) }),
             );
             if (matchedTopic) {
               broadcastToAll({
