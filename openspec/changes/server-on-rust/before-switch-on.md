@@ -23,9 +23,10 @@ Riletto il 27/12 sull'albero che unisce tutti i rami: qui c'è solo ciò che nes
    worktree qui. La consegna passa e la card dice che la prova manca
    (`wire/dispatcher/remote/delivery.rs`).
 4. **macOS e Windows** sul codice unito. CI di `7204e9c608` (27/12): Ubuntu (build e test) e i
-   due contratti verdi; Mac Intel, Apple Silicon e Windows ancora in corso quando questa riga è
-   stata scritta. L'ultima finita sui Mac è di `ae081225` (rossi solo dei test, con cause curate
-   dopo), e su Apple Silicon i test non sono mai stati eseguiti.
+   due contratti verdi. Su Mac Intel e Windows nessun giro di test è arrivato in fondo, perché ogni
+   push su `topics/rust-port` annulla la CI in corso: le cause dei rossi noti (7 su Windows, i lenti
+   su Mac Intel) sono curate, non rimisurate lì. Su Apple Silicon si compila (`550328d72c`), i test
+   non sono mai stati eseguiti.
 5. **`agentJobs: auto`**: dove il proprietario lascia accendere i lavori agli agenti, Bun li accende e
    Rust chiede sempre la persona (`server-metering/src/schedule/routes.rs`). È più stretto, non più largo.
 6. **Prova sulla copia del database vero** (`switch-on.md`, riga 9): la seconda, il 27/12 su `ae0812250d`,
@@ -39,6 +40,8 @@ Riletto il 27/12 sull'albero che unisce tutti i rami: qui c'è solo ciò che nes
 - Chiuso il 27/12: **sessioni CLI ferme** lasciate accese dopo un riavvio quando il broker alla prima domanda non sapeva rispondere. Prova: `an_idle_cli_session_is_ended_after_a_restart`, rosso 3 volte su 10 senza i nuovi tentativi.
 - Chiuso il 27/12: **dalla critica al piano**. In release mode un merge non chiedeva nessun rilascio (`a_land_on_the_live_checkout_asks_the_release_command_for_its_commit`); con la copia del database fallita Rust partiva lo stesso («starts no Rust server without a fresh copy»); la soglia delle rotte non portate non poteva scattare, ora ogni `/api/` che nessuno serve è scritta.
 - Chiuso il 27/12: **#5845, #5870 e #5774**. I due commit di `main` sono nel ramo per intero, con la parte Rust (tetto del carico a 2 per core, attesa detta anche a chi è passato, `{ result }` di `browser_eval`); `get_task` del motore nativo stampa le etichette.
+- Chiuso il 27/12: **turno tagliato e perso se i provider arrivano tardi**. All'avvio i provider si registrano in sottofondo e la ripresa non li aspettava: su una macchina carica la chat rispondeva 503 e il turno era abbandonato per sempre. Ora ripresa e riaggancio aspettano la registrazione, al massimo 60 s (`wire/chat/resume.rs`, `Registry::wait_booted`). Prova: `a_cut_turn_waits_for_the_providers_of_the_boot`, che col server di prima non riprende mai.
+- Chiuso il 27/12: **revisore su una cartella condivisa nei test**. Due test di consegna nati nello stesso secondo hanno lo stesso commit, quindi lo stesso checkout sotto `~/.topics/worktrees`, e uno toglieva quello dell'altro (quattro rossi di Ubuntu in CI). Ogni test ha la sua radice: 7 giri rossi su 15 prima, 0 su 25 dopo.
 - Chiuso il 27/12: **`database is locked` senza attesa**. Le transazioni partivano differite: una che leggeva e poi scriveva, se un'altra connessione dello stesso processo aveva scritto nel mezzo, era rifiutata subito, e il clic su una domanda rispondeva 500 in più di metà dei giri della fetta `s16-chat-jobs`. Ora chi scrive prende il lucchetto all'inizio (`server-core/src/db.rs`). Prova: `a_transaction_that_reads_first_can_still_write`, rossa senza la cura, e la fetta ripetuta.
 - Chiuso il 26/12: **accensione dei lavori programmati dalla chat** (SCHED-16) e `/api/chat/askable-jobs`. Ricontrollata: mancava del tutto, il pannello perdeva `enable_job_ids` e la risposta non accendeva niente. Ora la scelta della persona accende i lavori che l'opzione nomina, com'erano quando la domanda è stata fatta; un agente no, e con una chiave registrata serve la firma. Le rotte dei lavori leggono anche `seen`: un lavoro cambiato dopo che la persona l'ha letto risponde 409 `job_changed`, prima si accendeva lo stesso. Prova: `tests/contract/slices/s13-chat.ts`, 27 su 27 sui due server (16 rossi senza la cura); `cargo test --manifest-path native/server-metering/Cargo.toml --lib chat_switch`.
 - Chiuso il 26/12: **`/api/history-prompts`** (CHAT-MYPROMPTS-01, `sessions/history_prompts.rs`), stessa prova; **`/api/mcp/gateway/settings`** rispondeva già, era l'elenco `NOT_PORTED` a mentire (nella stessa fetta, verde anche prima).
@@ -172,7 +175,7 @@ Riletto il 27/12 con `main` a 7ffbe83ed (`git log HEAD..origin/main -- server sh
 - Parità di crate rossa per il banco di prova, non per il server: `server-claude-code/parity-engine.test.ts` manda un modo di permesso vuoto (sostituito `default` a mano: 79/79), e `server-chat-around/parity.routes.test.ts` non parte: il suo finto `server/db.ts` non esporta `bestEffortWrite`.
 
 - La parità di ogni crate sull'albero unito: la CI fa `cargo test`, la parità con Bun oggi si lancia a mano.
-- Misurato il 27/12 su Linux, sull'albero con tutti i rami (binario di rilascio, senza LTO): contratto senza Bun 2257 su 2257; con Bun, `binary`, `TOPICS_RUST_FRONT`, `TOPICS_RUST_GATE` 2256 verdi e 2 saltati ciascuna, `TOPICS_RUST_SLICES=all` 2258 verdi; 0 rossi in tutte. `cargo nextest run --workspace` con la parità obbligatoria: 2279 su 2279, 13 saltate.
+- Misurato il 27/12 su Linux, sull'albero con tutti i rami (binario di rilascio, senza LTO): contratto senza Bun 2257 su 2257; con Bun, `binary`, `TOPICS_RUST_FRONT`, `TOPICS_RUST_GATE` 2256 verdi e 2 saltati ciascuna, `TOPICS_RUST_SLICES=all` 2258 verdi; 0 rossi in tutte. `cargo nextest run --workspace` con la parità obbligatoria: 2292 su 2292, 13 saltate.
 - Parità di `server-capacity/parity-queues.test.ts` il 27/12: 10 rossi su 12, identici senza le modifiche del giorno.
 - Misurato il 26/12 su Linux, sull'albero unito: contratto senza Bun 1796 verdi, 91 rossi, tutti ganci di prova (`s6-test`); con `TOPICS_RUST_GATE=1 TOPICS_RUST_SLICES=all` 1888 verdi e 0 rossi. `cargo test --workspace` aveva tre rossi: uno vero (un secondo scrittore di `tasks`, corretto), uno che vuole il turn host compilato e uno instabile; gli ultimi due passano rilanciati da soli.
 - Migrazione su una copia del database vero, confrontata riga per riga: lo strumento c'è (`scripts/rust-port/db-check.ts`), la copia sta sul Mac.

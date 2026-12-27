@@ -42,6 +42,9 @@ use crate::App;
 /// How long one question to the daemon is waited for at boot.
 const BROKER_ANSWER: Duration = Duration::from_secs(5);
 
+/// How long a resume waits at boot for the providers to be registered.
+const PROVIDERS_BOOT: Duration = Duration::from_secs(60);
+
 /// The texts the boot writes on the tools it finds orphaned (`lib/orphan-tool-sweep.ts`).
 const ORPHAN_ERRORS: [&str; 2] = [
     "Interrotto: la sessione è terminata prima del risultato", // allow-italian: text Bun stores
@@ -120,6 +123,14 @@ impl Resume {
         }
     }
 
+    /// The providers are registered in the background: a turn sent again before its own is there is
+    /// refused, and given up for ever.
+    fn wait_for_providers(&self) {
+        if !self.app.services.find::<Registry>().is_none_or(|registry| registry.wait_booted(PROVIDERS_BOOT)) {
+            eprintln!("[ripresa] the providers are still being registered after {} s: going on without them", PROVIDERS_BOOT.as_secs());
+        }
+    }
+
     /// Picks up the turns that outlived the restart, each on a thread of its
     /// own. Its boot hold stays until its turn is over. Call it once every
     /// service has started: the chat route needs the providers.
@@ -127,6 +138,7 @@ impl Resume {
         for survivor in std::mem::take(&mut *lock(&self.survivors)) {
             let me = self.clone();
             std::thread::spawn(move || {
+                me.wait_for_providers();
                 reattach::follow(&me, &survivor);
                 lock(&me.reattaching).remove(&survivor.session_key);
                 me.release_boot_hold(&survivor.session_key);
@@ -254,6 +266,7 @@ impl Resume {
         let me = self.clone();
         let started = clock.clone();
         std::thread::spawn(move || {
+            me.wait_for_providers();
             me.pass(None);
             // A pass that may not resume decides nothing.
             me.decision_taken();
