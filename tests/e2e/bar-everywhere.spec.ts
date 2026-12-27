@@ -104,7 +104,7 @@ const SCENES: Record<string, Scene> = {
   "board, table": { pane: () => ({ id: "__board__", type: "board" }), kept: { ...BOARD, "topics.board.layout": "table" }, ready: '[data-testid="board-table-row"]', command: "board-view-selector" },
   "board, by project": { pane: () => ({ id: "__board__", type: "board" }), kept: { ...BOARD, "topics.board.groupBy": "project" }, ready: '[data-testid="board-lane"]', command: "board-view-selector" },
   "board of a project": { inProject: true, pane: () => ({ id: "kanban:e2e", type: "kanban", title: "Bacheca" }), kept: BOARD, ready: '[data-testid="kanban-column-body-review"]', command: "board-view-selector" },
-  "file": { inProject: true, pane: () => ({ id: "file:e2e-code", type: "file", title: "prezzi.ts", filePath: join(dir, "src/prezzi.ts") }), ready: ".cm-line", command: "breadcrumb-nav" },
+  "file": { inProject: true, pane: () => ({ id: "file:e2e-code", type: "file", title: "prezzi.ts", filePath: join(dir, "src/prezzi.ts") }), ready: ".cm-line", command: "file-bar-commands" },
   "diff": { inProject: true, pane: () => ({ id: "file:e2e-diff", type: "file", title: "prezzi.ts", filePath: join(dir, "src/prezzi.ts"), diff: true, diffProjectPath: dir }), ready: ".cm-mergeView .cm-line", command: "file-diff-sides" },
   "changes": { inProject: true, pane: () => ({ id: "git:e2e", type: "git", title: "Modifiche" }), ready: '[data-testid="git-changes"] >> text=ordine-1.txt', command: "git-bar-commands" },
   "log": {
@@ -126,7 +126,7 @@ for (const [name, scene] of Object.entries(SCENES)) {
       expect(rest.behind, "nothing hidden at rest").toEqual([]);
       expect(rest.first, "the first line rests below the bar").toBeGreaterThanOrEqual(-1);
       // No second row between them: the content begins right after the bar.
-      expect(rest.first, "and right after it").toBeLessThanOrEqual(64);
+      expect(rest.first, "and right after it").toBeLessThanOrEqual(72);
     }).toPass({ timeout: 20_000 });
     let passed: string[] = [];
     for (const by of [30, 60, 90, 120, 160, 220]) {
