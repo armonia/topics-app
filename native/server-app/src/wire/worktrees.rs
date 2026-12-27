@@ -34,9 +34,8 @@ use crate::App;
 mod collector;
 mod gate;
 pub(super) use gate::cleanup_gate;
-mod host;
+pub(crate) mod host;
 mod lifecycle;
-pub(super) mod merged_pulls;
 mod register;
 mod timers;
 #[cfg(test)]
@@ -55,9 +54,6 @@ const IN_FLIGHT: &str = "turno in corso sul task";
 pub fn install(app: &Arc<App>) {
     let neighbours = host::Neighbours::new(app);
     let store = WorktreeStore::new(app.ctx.db.clone(), tokio::runtime::Handle::current());
-    // The merged pull requests the cleanups and the card routes prove a squash with.
-    app.services.put(Arc::new(wt::MergedBranchReader::default()));
-    app.services.put(Arc::new(wt::MergedPrIndex::default()));
     app.services.put(WorktreeManager::new(store, Arc::new(lifecycle::Lifecycle(neighbours.clone()))));
     let collector = Arc::new(collector::Collector(neighbours.clone()));
     let checkouts = Arc::new(host::Checkouts(neighbours));

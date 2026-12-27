@@ -1,7 +1,6 @@
 //! The first half of `tasks-land.ts`: the queue in front of the land, the switch
 //! of the drag into Done, and what a retreat does with the agent.
 
-use crate::ports::flow::FlowNote;
 use std::sync::Arc;
 
 use topics_server_core::js;
@@ -9,7 +8,7 @@ use topics_server_core::js;
 use super::words::FRESH_SESSION_NOTE;
 use super::{attempts::session_key, filled, text, Flow};
 use crate::api::{LandingPhase, LandingTicket};
-use crate::ports::flow::Retraction;
+use crate::ports::flow::{FlowNote, Retraction};
 use crate::ports::BeforeMerge;
 
 /// What a queued land is asked besides landing.
@@ -30,6 +29,12 @@ impl Flow {
     /// session resumes; with none it goes back to the queue.
     pub(super) fn send_back_after_land(&self, project_id: &str, task_id: &str, message: &str) {
         let Some(dispatcher) = &self.ports.dispatcher else { return };
+        // Taken, or its work is a person's: the card stays where the land left it, with the note already on it.
+        match self.agent_barred(task_id) {
+            Ok(false) => {}
+            Ok(true) => return,
+            Err(error) => return self.log(&format!("[land] {task_id}: not sent back: {error}")),
+        }
         let sessionless = self.task(task_id, Some(project_id)).is_some_and(|c| text(&c, "status") == Some("in_progress") && filled(&c, "assignedTopicId").is_none());
         if sessionless {
             match self.ports.cards.retract(&Retraction { task_id, project_id, status: "todo", status_reason: None }) {
@@ -116,8 +121,14 @@ impl Flow {
         }
         // The request leaves a trace: the queue lives in memory and a restart loses it.
         // One row per card, rewritten at every attempt.
-        let content = "Land accodato: la card si chiude solo quando il merge è CONFERMATO su main."; // allow-italian: receipt on the card
-        let receipt = FlowNote { task_id, author: "system", kind: Some("service"), content, replaces: Some("Land accodato:"), ..FlowNote::default() };
+        let receipt = FlowNote {
+            task_id,
+            author: "system",
+            kind: Some("service"),
+            content: "Land accodato: la card si chiude solo quando il merge è CONFERMATO su main.", // allow-italian: receipt on the card
+            replaces: Some("Land accodato:"), // allow-italian: the opening of that receipt
+            ..FlowNote::default()
+        };
         match self.ports.cards.add_comment(&receipt) {
             Ok(()) => self.publish(project_id, task_id),
             Err(error) => self.log(&format!("[land] traccia della richiesta non scritta per {task_id}: {error}")), // allow-italian: line of the server log

@@ -379,6 +379,9 @@ struct Spawn {
     local: bool,
     no_seat: bool,
     second: bool,
+    capped: bool,
+    raced: bool,
+    held: Mutex<Vec<String>>,
     bundle: usize,
     outcome: Option<Result<Result<String, String>, String>>,
     models: Option<Vec<String>>,
@@ -394,7 +397,14 @@ impl ChildSpawnPorts for Spawn {
         let free = nodes.iter().find(|id| !asked.iter().any(|a| a == *id))?;
         (!self.no_seat).then(|| ChildNode { machine_id: free.to_string(), name: "pc".into() })
     }
-    fn hold_seat(&self, _: &str) {}
+    fn hold_seat(&self, id: &str) -> bool {
+        // The first look is stale: another spawn took the seat, and gave it back.
+        self.held.lock().unwrap().push(id.into());
+        !self.raced || self.held.lock().unwrap().len() > 1
+    }
+    fn refusal(&self) -> Result<Option<String>, String> {
+        Ok(self.capped.then(|| "over the ceiling".into()))
+    }
     fn is_plain_branch_name(&self, _: &str) -> bool {
         true
     }
@@ -451,6 +461,11 @@ async fn a_child_goes_to_a_node_or_stays_here() {
     assert!(stayed(spawn_remote_child(&ports(), &ChildSpawnInput { max_bundle_bytes: Some(2), ..input.clone() }).await));
     let refused = Spawn { outcome: Some(Ok(Err("busy".into()))), ..ports() };
     assert_eq!(spawn_remote_child(&refused, &input).await, ChildSpawn::Refused { reason: "busy".into() });
+    // The ceiling is asked only once a node would take the child.
+    let capped = Spawn { capped: true, ..ports() };
+    assert_eq!(spawn_remote_child(&capped, &input).await, ChildSpawn::OverCap { reason: "over the ceiling".into() });
+    assert!(capped.sent.lock().unwrap().is_none());
+    assert!(stayed(spawn_remote_child(&Spawn { capped: true, no_seat: true, ..ports() }, &input).await));
     assert_eq!(node_model_of(&ports(), Some("full-id"), &[]), Some(Some("full-id".into())));
 }
 
@@ -460,6 +475,10 @@ async fn the_next_node_takes_the_child_the_first_one_refused() {
     let ports = Spawn { bundle: 3, second: true, ..Default::default() };
     let started = ChildSpawn::Started { machine_id: "n".into(), run_id: "run".into(), branch: "topics-child-c2".into() };
     assert_eq!(spawn_remote_child(&ports, &input).await, started);
+    // A seat lost between the look and the hold is not a refusal of that node.
+    let raced = Spawn { bundle: 3, raced: true, ..Default::default() };
+    assert!(matches!(spawn_remote_child(&raced, &input).await, ChildSpawn::Started { machine_id, .. } if machine_id == "m"));
+    assert_eq!(*raced.held.lock().unwrap(), ["m", "m"]);
 }
 
 // --- subagent-stale-sweep.test.ts

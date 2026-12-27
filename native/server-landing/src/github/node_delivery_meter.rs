@@ -9,8 +9,14 @@ use std::collections::HashMap;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use super::slots::Slots;
+use super::slots::{Slot, Slots};
 use super::text::head;
+
+#[path = "node_delivery_meter_ci.rs"]
+mod ci;
+
+use ci::{left, First, NAP};
+pub use ci::{CiFirst, DeliveryCi, CI_WAIT_POLL};
 
 /// A throwaway checkout on the planted branch.
 pub trait NodeDeliveryCheckout: Send + Sync {
@@ -40,6 +46,7 @@ pub struct MeteredCard {
     pub project_id: String,
     pub delivery_branch: Option<String>,
     pub delivery_commit: Option<String>,
+    pub node_run_id: Option<String>,
 }
 
 impl MeteredCard {
@@ -57,6 +64,19 @@ impl MeteredCard {
 pub trait MeterPorts: Send + Sync {
     fn card(&self, task_id: &str) -> Option<MeteredCard>;
     fn has_declared_checks(&self, project_id: &str) -> bool;
+    /// The measure before review of a board with no commands: the pull request CI of the
+    /// delivery, waited for with no place. `Some` is the red the agent has to read.
+    fn entry_ci(&self, _task_id: &str) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+    /// GitHub, asked before a place is taken. `None`: the card gets in line straight away.
+    fn ci_first(&self) -> Option<Arc<dyn CiFirst>> {
+        None
+    }
+    /// The server is on its way out: no wait goes on and no verdict is given.
+    fn stopping(&self) -> bool {
+        false
+    }
     /// Can this server make checkouts at all.
     fn can_checkout(&self) -> bool {
         true
@@ -123,19 +143,22 @@ impl Kind {
 
 type OnSlot = Box<dyn FnOnce() + Send>;
 
+/// The answer of a measure; `None`: it left the line without a place.
+type Answer = Option<BeforeReview>;
+
 /// The answer of a measure, for whoever joined it.
 #[derive(Default)]
 struct Outcome {
-    answer: Mutex<Option<BeforeReview>>,
+    answer: Mutex<Option<Answer>>,
     ready: Condvar,
 }
 
 impl Outcome {
-    fn set(&self, answer: BeforeReview) {
+    fn set(&self, answer: Answer) {
         self.answer.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert(answer);
         self.ready.notify_all();
     }
-    fn wait(&self) -> BeforeReview {
+    fn wait(&self) -> Answer {
         let mut answer = self.answer.lock().unwrap_or_else(|p| p.into_inner());
         loop {
             if let Some(answer) = &*answer {
@@ -179,8 +202,34 @@ impl Drop for Running<'_> {
     fn drop(&mut self) {
         self.meter.state().measuring.remove(self.task_id);
         self.meter.ended.notify_all();
-        self.outcome.set(BeforeReview::NotMeasured);
+        self.outcome.set(Some(BeforeReview::NotMeasured));
     }
+}
+
+/// A card in line. Dropped without a place it leaves, and whoever joined it hears so.
+struct InLine<'a> {
+    meter: &'a NodeDeliveryMeter,
+    task_id: &'a str,
+    outcome: Arc<Outcome>,
+    placed: bool,
+}
+
+impl Drop for InLine<'_> {
+    fn drop(&mut self) {
+        if !self.placed {
+            self.meter.state().queued.remove(self.task_id);
+            self.outcome.set(None);
+        }
+    }
+}
+
+/// Why a card may leave the line before its place comes.
+#[derive(Clone, Copy)]
+struct Patience<'a> {
+    gate: &'a dyn CiFirst,
+    /// Epoch ms.
+    until: Option<i64>,
+    ceiling: Option<Duration>,
 }
 
 /// Gives the checkout back however the measure ends.
@@ -264,9 +313,31 @@ impl NodeDeliveryMeter {
         Ok(true)
     }
 
+    /// Gets a place. `None`: the ceiling passed, GitHub has an answer now, or the server stops.
+    fn place(&self, task_id: &str, patience: Option<Patience<'_>>) -> Option<Slot<'_>> {
+        let mut turn = self.slots.queue();
+        let poll = patience.map(|p| p.gate.poll());
+        let mut ask_at = poll.map(|p| Instant::now() + p);
+        loop {
+            let nap = [ask_at.map(|at| at.saturating_duration_since(Instant::now())), patience.and_then(|p| p.until).map(left)];
+            if let Some(slot) = turn.wait(nap.into_iter().flatten().fold(NAP, Duration::min)) {
+                return Some(slot);
+            }
+            if self.ports.stopping() || patience.and_then(|p| p.until).is_some_and(|u| left(u).is_zero()) {
+                return None;
+            }
+            if let (Some(patience), Some(poll), true) = (patience, poll, ask_at.is_some_and(|at| at <= Instant::now())) {
+                if matches!(patience.gate.ci(task_id, false), Ok(DeliveryCi::Green | DeliveryCi::Red { .. } | DeliveryCi::Running)) {
+                    return None;
+                }
+                ask_at = Some(Instant::now() + poll);
+            }
+        }
+    }
+
     /// Runs `body` once the card holds a place. The card is read again by `body`: the queue can
     /// last long and the delivered commit can move meanwhile.
-    fn in_slot(&self, task_id: &str, kind: Kind, on_slot: Option<OnSlot>, body: impl FnOnce() -> BeforeReview) -> BeforeReview {
+    fn in_slot(&self, task_id: &str, kind: Kind, on_slot: Option<OnSlot>, patience: Option<Patience<'_>>, body: impl FnOnce() -> BeforeReview) -> Answer {
         let outcome = Arc::new(Outcome::default());
         {
             let mut state = self.state();
@@ -282,11 +353,13 @@ impl NodeDeliveryMeter {
                     return joined.wait();
                 }
                 self.give_up(task_id, &format!("misura {first} già in coda per un posto: la misura {} non parte, conclude quella", kind.label())); // allow-italian: note on the card
-                return BeforeReview::NotMeasured;
+                return Some(BeforeReview::NotMeasured);
             }
             state.queued.insert(task_id.into(), Queued { kind, on_slot: on_slot.into_iter().collect(), outcome: outcome.clone() });
         }
-        let slot = self.slots.take();
+        let mut line = InLine { meter: self, task_id, outcome: outcome.clone(), placed: false };
+        let slot = self.place(task_id, patience)?;
+        line.placed = true;
         let ready = {
             let mut state = self.state();
             state.count += 1;
@@ -295,10 +368,13 @@ impl NodeDeliveryMeter {
             state.queued.remove(task_id).map(|q| q.on_slot).unwrap_or_default()
         };
         let running = Running { meter: self, task_id, outcome: outcome.clone() };
+        if let Some(patience) = patience {
+            self.extend_for_measure(patience.gate, task_id, patience.ceiling);
+        }
         for fire in ready {
             fire();
         }
-        let answer = body();
+        let answer = Some(body());
         outcome.set(answer.clone());
         drop(running);
         drop(slot);
@@ -327,22 +403,66 @@ impl NodeDeliveryMeter {
 
     /// The same bar, measured while the card is still with its agent: nothing is offered to the
     /// land. `on_slot` fires once the measure holds a place: a caller's own ceiling starts there.
-    /// `wait_ceiling`: longest wait for a measure of the same card already running.
+    /// `wait_ceiling`: longest wait that holds no place, for a measure of the same card already
+    /// running and, with [`CiFirst`], for GitHub's CI or a free place.
     pub fn measure_before_review(&self, task_id: &str, on_slot: Option<OnSlot>, wait_ceiling: Option<Duration>) -> BeforeReview {
         // The delivery never enters review unmeasured: it measures its own commit after the running one.
         if !self.wait_for_running(task_id, wait_ceiling) {
             return BeforeReview::NotMeasured;
         }
         let Some(card) = self.ports.card(task_id).filter(MeteredCard::is_delivered) else { return BeforeReview::Pass };
-        if !self.ports.has_declared_checks(&card.project_id) || !self.ports.can_checkout() {
+        if !self.ports.has_declared_checks(&card.project_id) {
+            return match self.ports.entry_ci(task_id) {
+                Ok(red) => red.map_or(BeforeReview::Pass, BeforeReview::Red),
+                Err(error) => {
+                    self.log(task_id, &error);
+                    BeforeReview::NotMeasured
+                }
+            };
+        }
+        if !self.ports.can_checkout() {
             return BeforeReview::Pass;
         }
-        self.in_slot(task_id, Kind::BeforeReview, on_slot, || {
-            self.before_review(task_id).unwrap_or_else(|error| {
-                self.give_up(task_id, &format!("misura prima della review fallita: {error}")); // allow-italian: note on the card
-                BeforeReview::Pass
-            })
-        })
+        let gate = self.ports.ci_first();
+        // Every try of the line carries it, and it fires once.
+        let on_slot = Arc::new(Mutex::new(on_slot));
+        loop {
+            let patience = match &gate {
+                None => None,
+                Some(gate) => match self.ask_ci_first(gate, task_id, wait_ceiling) {
+                    First::Done(answer) => return answer,
+                    First::Queue(until) => Some(Patience { gate: gate.as_ref(), until, ceiling: wait_ceiling }),
+                },
+            };
+            let fire = on_slot.clone();
+            let fire: OnSlot = Box::new(move || {
+                let fire = fire.lock().unwrap_or_else(|p| p.into_inner()).take();
+                if let Some(fire) = fire {
+                    fire();
+                }
+            });
+            let measured = self.in_slot(task_id, Kind::BeforeReview, Some(fire), patience, || {
+                self.before_review(task_id).unwrap_or_else(|error| {
+                    self.give_up(task_id, &format!("misura prima della review fallita: {error}")); // allow-italian: note on the card
+                    BeforeReview::Pass
+                })
+            });
+            if self.ports.stopping() {
+                return BeforeReview::NotMeasured;
+            }
+            let Some(answer) = measured else {
+                // The next turn asks GitHub again, and says why on the card when the ceiling is what passed.
+                if patience.and_then(|p| p.until).is_some_and(|u| left(u).is_zero()) {
+                    self.give_up(task_id, "nessun posto di misura libero entro il tetto: ricontrollo la CI di GitHub"); // allow-italian: note on the card
+                }
+                continue;
+            };
+            // Measured: the wait of this round is over.
+            if let Some(gate) = gate.as_ref().filter(|_| answer != BeforeReview::NotMeasured) {
+                gate.write_wait(task_id, None);
+            }
+            return answer;
+        }
     }
 
     fn before_review(&self, task_id: &str) -> Result<BeforeReview, String> {
@@ -364,6 +484,10 @@ impl NodeDeliveryMeter {
             }
         }
         drop(lease);
+        // A round cut by the shutdown measured nothing.
+        if self.ports.stopping() {
+            return Ok(BeforeReview::NotMeasured);
+        }
         self.ports.recapture(task_id)?;
         Ok(self.ports.red_comment(task_id)?.map_or(BeforeReview::Pass, BeforeReview::Red))
     }
@@ -383,7 +507,7 @@ impl NodeDeliveryMeter {
             self.give_up(task_id, "nessun checkout disponibile su questo server per misurare una consegna di nodo"); // allow-italian: note on the card
             return;
         }
-        self.in_slot(task_id, Kind::Review, None, || {
+        self.in_slot(task_id, Kind::Review, None, None, || {
             // Read again: the card may have left review, or moved its commit, while it waited.
             if let Some(card) = self.ports.card(task_id).filter(in_review) {
                 if let Err(error) = self.in_review(task_id, &card) {
@@ -421,6 +545,9 @@ impl NodeDeliveryMeter {
             }
         }
         drop(lease);
+        if self.ports.stopping() {
+            return Ok(());
+        }
         self.ports.recapture(task_id)?;
         self.ports.try_land(&card.project_id, task_id)
     }

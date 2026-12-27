@@ -202,6 +202,19 @@ add("update_goal_steps", [
   { args: { steps: [{ content: "a", status: "later" }] } }, { args: { steps: [" "] } },
   { args: { steps: ["a"] }, replies: [ok({ goal: { steps: [{ content: "z", status: "completed" }] } })] },
 ]);
+const closed = (phase: string, waits: unknown[] = []) => ok({ state: { phase, waits, handoff: null } });
+const PR_WAIT = { kind: "pr", repo: " acme/w ", number: 12, note: " n " };
+add("declare_close_state", [
+  { args: {} }, { args: { state: "closable" } }, { args: { state: "closable", reason: "r", waits: "x" } }, { args: { state: "closable", reason: "r", waits: [PR_WAIT] } },
+  { args: { state: "waiting", reason: "r" } }, { args: { state: "waiting", reason: "r", waits: [] } },
+  ...[null, [], { kind: "goal" }, { kind: "pr" }, { kind: "pr", repo: "a/b/c", number: 1 }, { kind: "pr", repo: "a/b", number: 1.5 }, { kind: "pr", repo: "a/b", number: "7" }, { kind: "card" }, { kind: "person", who: " " },
+    { kind: "time", at: "soon" }, { kind: "time", at: "2027-13-01" }, { kind: "time", at: "2027-01-01T10:00:00Z" }, { kind: "card", task_id: "c1" }].map((w) => ({ args: { state: "waiting", reason: "r", waits: [w] }, replies: [closed("waiting")] })),
+  { args: { state: "waiting", reason: " r ", waits: [PR_WAIT, { kind: "person", who: "Ada" }] }, replies: [closed("working", [{ kind: "pr", repo: "acme/w", prNumber: 12, label: "" }, { kind: "person", label: "Ada" }, { kind: "answer", label: "" }])] },
+  { args: { state: "waiting", reason: "r", waits: [PR_WAIT] }, replies: [closed("closable")] },
+  { args: { state: "closable", reason: "r" }, replies: [closed("closable")] }, { args: { state: "closable", reason: "r", waits: null }, replies: [closed("working")] },
+  { args: { state: "closable", reason: "r" }, replies: [closed("waiting", [{ kind: "goal", label: "Ship" }])] }, { args: { state: "closable", reason: "r" }, replies: [ok({ state: null })] },
+  { args: { state: "closable", reason: "r" }, replies: [{ status: 404, json: { error: "no open chat for this id", code: "not_found" } }] },
+]);
 add("ask_open_question", [
   { args: {} }, { args: { question: "which?" }, replies: [ok({ question: { id: "q1" } })] },
   { args: { question: "which?", class: "money" }, replies: [ok({ question: { id: "q1" } })] },
@@ -246,6 +259,15 @@ add("wait_for_pr", [
 ]);
 add("read_mail", [{ args: {} }, { args: { mailbox: "m", id: "1" }, replies: [ok({ text: "body" })] }]);
 add("search_mail", [{ args: {} }, { args: { mailbox: "m", from: "a", limit: 3 }, replies: [ok({ text: "rows" })] }]);
+const search = { title: "Search", branches: [{ area: "API", cards: [{ id: "aaaaaaaa-1", text: "One", status: "done" }, { id: "bbbbbbbb-2", text: "Two", status: "todo" }] }, { area: null, cards: [] }] };
+add("big_card", [
+  { args: {}, replies: [ok({ bigCards: [] })] }, { args: {}, replies: [ok({ bigCards: [search, search] })] }, { args: { title: " a b " }, replies: [ok({ bigCards: [search] })] },
+  { args: { new_title: "x" } }, { args: { branches: [] } }, { args: { title: "Search", branches: [{ area: "API" }] }, replies: [ok({ bigCard: search })] },
+  { args: { title: "Search", new_title: "Find" }, replies: [ok({ bigCard: null })] }, { args: { title: 3, new_title: "" }, replies: [ok({})] },
+]);
+add("hand_card_to_person", [
+  { args: {} }, { args: { task_id: "t" } }, { args: { task_id: "t", quote: "  " } }, { args: { task_id: "a b", quote: "mine" }, replies: [ok({})] }, { args: { task_id: "t", quote: "mine", step: "review" }, replies: [ok({})] }, { args: { task_id: "t", quote: "mine", step: 3 }, replies: [ok({})] },
+]);
 add("label_task", [{ args: {} }, { args: { task_id: "t" } }, { args: { task_id: "t", labels: ["a", " ", 1] }, replies: [ok({ labels: [{ label: "a" }, { label: "b" }] })] }, { args: { task_id: "t", labels: [] } }]);
 add("comment_task", [
   { args: {} }, { args: { task_id: "t", content: " " } },

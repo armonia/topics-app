@@ -32,11 +32,18 @@ pub fn session_worktree_hook_path(home: &Path, host: &dyn HookScriptHost) -> Opt
     (host.claude_worktree_hooks() != "off").then(|| worktree_hook_path(home))
 }
 
+/// `server/lib/topics-secret-path.ts`: the folder Topics keeps for itself, in the
+/// words of the Claude CLI, whose Read, Grep and Glob then skip it in every mode.
+pub const TOPICS_SECRET_CLI_RULE: &str = "Read(//**/.topics-secrets/**)";
+
 /// The one `--settings` object of a Claude terminal pane.
 pub fn claude_pane_settings(home: &Path, host: &dyn HookScriptHost) -> Value {
     let base = topics_hooks_settings(&hook_script_path(home).to_string_lossy());
     let worktree = session_worktree_hook_path(home, host).map(|p| topics_worktree_hooks_settings(&p.to_string_lossy()));
-    json!({ "hooks": merge_hooks(base.get("hooks"), worktree.as_ref().and_then(|w| w.get("hooks"))) })
+    json!({
+        "hooks": merge_hooks(base.get("hooks"), worktree.as_ref().and_then(|w| w.get("hooks"))),
+        "permissions": { "deny": [TOPICS_SECRET_CLI_RULE] },
+    })
 }
 
 fn is_current(path: &Path, content: &str) -> bool {

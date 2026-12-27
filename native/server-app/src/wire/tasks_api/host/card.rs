@@ -11,13 +11,14 @@ use serde_json::{json, Value};
 use topics_server_agents_around::ports::{GitOutput, WorkRefRunner};
 use topics_server_agents_around::services::work_ref_gate;
 use topics_server_core::rusqlite::OptionalExtension;
+use topics_server_landing::conflict::without_redone_branches;
 use topics_server_landing::history::released_delivery::{released_delivery_safe, ListedWorktree, ReleasedDeliveryDeps};
 use topics_server_review::api::ci::{self, Capped, Gh};
 use topics_server_review::ports::ci::Priority;
 use topics_server_tasks::side::cards::worktree_of::{worktree_of_task, TaskWorktreeDeps};
 use topics_server_tasks_api::{Answer, PortError};
-use topics_server_worktrees::api::{branch_status_from_repo, commit_is_ancestor, list_repo_worktrees, BranchStatus, MergedBranchReader, WorktreeManager};
-use crate::wire::worktrees::merged_pulls;
+use topics_server_worktrees::api::{branch_status_from_repo, commit_is_ancestor, list_repo_worktrees, BranchStatus, WorktreeManager};
+use crate::wire::landing::LandingDesk;
 
 use super::{block, board_path, git, not_wired, read, Env};
 use crate::wire::tasks_api::identity::store::local_machine_id;
@@ -106,7 +107,8 @@ fn is_plain_branch(name: &str) -> bool {
 
 /// `strayBranches` and its reason: commits only on another branch this
 /// worktree visited.
-fn stray(path: &str, delivered: &str) -> Option<String> {
+/// `redone`: drops the branches a redone base left behind.
+fn stray(path: &str, delivered: &str, redone: impl Fn(Vec<String>) -> Vec<String>) -> Option<String> {
     let ask = |args: &[&str]| git::ask(path, args);
     let log = ask(&["reflog", "show", "--format=%gs", "HEAD"]);
     if log.code != 0 {
@@ -129,10 +131,12 @@ fn stray(path: &str, delivered: &str) -> Option<String> {
             return None;
         }
         match count.stdout.trim().parse::<u64>() {
-            Ok(ahead) if ahead > 0 => found.push(format!("{branch} ({ahead} commit)")),
+            Ok(ahead) if ahead > 0 => found.push((branch.to_string(), ahead)),
             _ => {}
         }
     }
+    let kept = redone(found.iter().map(|(branch, _)| branch.clone()).collect());
+    let found: Vec<String> = found.into_iter().filter(|(branch, _)| kept.contains(branch)).map(|(branch, ahead)| format!("{branch} ({ahead} commit)")).collect();
     (!found.is_empty()).then(|| {
         format!(
             "commits only on another local branch: {}. The board publishes and lands only your branch `{delivered}`, and nobody pushes the others, so that work would never leave this machine. bring those commits into your branch (git merge or cherry-pick), THEN set status='review'",
@@ -142,13 +146,24 @@ fn stray(path: &str, delivered: &str) -> Option<String> {
 }
 
 pub(super) fn stray_branches(env: &Env, task_id: &str, timeout: &Value) -> Value {
+    // A base redone after a conflict: the registry learns the branch it is on.
+    if let Some(desk) = env.app.services.find::<LandingDesk>() {
+        desk.delivery_ref(task_id);
+    }
     let Some(wt) = branch_worktree(env, task_id) else { return Value::Null };
     let Some(branch) = wt.branch.filter(|b| !b.is_empty()) else { return Value::Null };
-    bounded(timeout, move || json!(stray(&wt.path, &branch)))
+    let (env, task) = (Env { app: env.app.clone() }, task_id.to_string());
+    bounded(timeout, move || {
+        let path = wt.path.clone();
+        let tip = |branch: &str| commit_of(&path, &format!("refs/heads/{branch}"));
+        // What cannot be read stays stray work: it is said, not dropped.
+        let redone = |all: Vec<String>| read(&env, |db| without_redone_branches(db, &task, all.clone(), &tip)).unwrap_or(all);
+        json!(stray(&wt.path, &branch, redone))
+    })
 }
 
-struct WorkRef {
-    root: PathBuf,
+pub(in crate::wire) struct WorkRef {
+    pub(in crate::wire) root: PathBuf,
 }
 
 impl WorkRefRunner for WorkRef {
@@ -210,27 +225,23 @@ fn project_path(env: &Env, project_id: &str) -> Option<String> {
     row.flatten().flatten().filter(|p| !p.is_empty())
 }
 
-/// `taskBranchStatus`: the branch against main, read by content; `null` when
-/// there is no branch worktree to protect.
+/// `taskBranchStatus`: the branch against main, read by content, then its merged pull
+/// request; `null` when there is no branch worktree to protect.
 pub(super) fn branch_status(env: &Env, task_id: &str) -> Value {
-    let Some((repo, branch)) = branch_of(env, task_id) else { return Value::Null };
-    let lookup = |repo: &Path, branch: &str| merged_pulls::of_branch(&env.app, repo, branch);
-    match env.app.services.find::<MergedBranchReader>() {
-        Some(reader) => json!(reader.status(&repo, &branch, lookup)),
-        None => json!(branch_status_from_repo(&repo, Some(&branch), "main")),
+    let Some(wt) = branch_worktree(env, task_id) else { return Value::Null };
+    let (Some(branch), Some(repo)) = (wt.branch.filter(|b| !b.is_empty()), project_path(env, &wt.project_id)) else { return Value::Null };
+    match env.app.services.find::<LandingDesk>() {
+        Some(desk) => json!(desk.merged_branches.status(&desk.host, Path::new(&repo), Some(&branch))),
+        None => json!(branch_status_from_repo(Path::new(&repo), Some(&branch), "main")),
     }
 }
 
-/// `taskMergedPrNote`.
+/// `taskMergedPrNote`: the files that differ from the card's merged pull request,
+/// after `branch_status` said `unmerged`.
 pub(super) fn merged_pr_note(env: &Env, task_id: &str) -> Value {
-    let note = branch_of(env, task_id).and_then(|(repo, branch)| env.app.services.find::<MergedBranchReader>()?.note(&repo, &branch));
-    json!(note)
-}
-
-fn branch_of(env: &Env, task_id: &str) -> Option<(PathBuf, String)> {
-    let wt = branch_worktree(env, task_id)?;
-    let branch = wt.branch.filter(|b| !b.is_empty())?;
-    Some((PathBuf::from(project_path(env, &wt.project_id)?), branch))
+    let Some(wt) = of_task(env, task_id) else { return Value::Null };
+    let (Some(repo), Some(desk)) = (project_path(env, &wt.project_id), env.app.services.find::<LandingDesk>()) else { return Value::Null };
+    json!(desk.merged_branches.note(Path::new(&repo), wt.branch.as_deref()))
 }
 
 /// `deleteTaskWorktree`: worktree, branch and row, through the manager.

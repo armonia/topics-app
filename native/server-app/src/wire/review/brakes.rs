@@ -19,16 +19,18 @@ use crate::App;
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) struct HeldReading(pub Arc<dyn Fn() -> Option<cp::HeldMemory> + Send + Sync>);
 
-/// A machine with nothing to wait for, for a test that measures a delivery.
+/// The load per core to use instead of this machine's.
 #[cfg(test)]
-pub(crate) fn stage_quiet_machine(app: &App) {
-    app.services.put(Arc::new(QuietMachine));
-}
+pub(crate) struct LoadReading(pub f64);
 
-/// The load of the machine the test runs on would hold its checks back for
-/// minutes, and so would its memory on macOS. A staged [`HeldReading`] still wins.
-#[cfg_attr(not(test), allow(dead_code))]
-struct QuietMachine;
+/// A machine with room, whatever the test runner is doing: on a loaded one the
+/// checks of a test would wait for minutes before they start.
+#[cfg(test)]
+pub(crate) fn stage_room(app: &App) {
+    let held = cp::HeldMemory { measurable: true, latest_gb: Some(64.0), held_gb: Some(64.0), covered_ms: 120_000.0 };
+    app.services.swap(Arc::new(HeldReading(Arc::new(move || Some(held.clone())))));
+    app.services.swap(Arc::new(LoadReading(0.0)));
+}
 
 /// When this process started, for the boot grace of the swap valve.
 pub(super) fn started_at() -> i64 {
@@ -69,12 +71,12 @@ pub(crate) fn memory_floor(app: &Arc<App>) -> checks_api::MemoryFloor {
         topics_server_fleet::machine::host::load_average().map(|load| load / cores as f64)
     });
     let mut memory = checks_api::server_checks_memory_floor(held, swap, floor, load, started_at());
-    if app.services.find::<QuietMachine>().is_some() {
-        memory.held = Arc::new(|| Some(cp::HeldMemory::default()));
-        memory.load_per_core = Some(Arc::new(|| Some(0.0)));
-    }
     if let Some(staged) = app.services.find::<HeldReading>() {
         memory.held = staged.0.clone();
+    }
+    #[cfg(test)]
+    if let Some(staged) = app.services.find::<LoadReading>() {
+        memory.load_per_core = Some(Arc::new(move || Some(staged.0)));
     }
     memory
 }

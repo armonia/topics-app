@@ -43,46 +43,74 @@ pub fn number(n: f64) -> String {
 /// `JSON.stringify`: numbers as above, integer-like keys first, the others in
 /// the order they were written.
 pub fn stringify(value: &Value) -> String {
-    let mut out = String::new();
+    // Written in place: a list of thousands of rows allocates nothing per string.
+    let mut out = Vec::with_capacity(1024);
     write(value, &mut out);
-    out
+    String::from_utf8(out).unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned())
+}
+
+/// `stringify` appended to what is being written.
+pub fn write_into(value: &Value, out: &mut Vec<u8>) {
+    write(value, out);
 }
 
 fn index_of(key: &str) -> Option<u32> {
-    let n: u32 = key.parse().ok()?;
-    (n != u32::MAX && n.to_string() == key).then_some(n)
+    // The canonical decimal form only: digits, no leading zero.
+    let digits = key.as_bytes();
+    if !digits.first().is_some_and(u8::is_ascii_digit) || (digits.len() > 1 && digits[0] == b'0') || !digits.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    key.parse().ok().filter(|n| *n != u32::MAX)
 }
 
-fn write(value: &Value, out: &mut String) {
+fn quoted(text: &str, out: &mut Vec<u8>) {
+    // Writing a string into a `Vec` cannot fail.
+    let _ = serde_json::to_writer(out, text);
+}
+
+fn entry(at: usize, key: &str, item: &Value, out: &mut Vec<u8>) {
+    if at > 0 {
+        out.push(b',');
+    }
+    quoted(key, out);
+    out.push(b':');
+    write(item, out);
+}
+
+fn write(value: &Value, out: &mut Vec<u8>) {
     match value {
-        Value::Null => out.push_str("null"),
-        Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
-        Value::Number(n) => out.push_str(&number(n.as_f64().unwrap_or(f64::NAN))),
-        Value::String(s) => out.push_str(&Value::from(s.as_str()).to_string()),
+        Value::Null => out.extend_from_slice(b"null"),
+        Value::Bool(b) => out.extend_from_slice(if *b { b"true" } else { b"false" }),
+        Value::Number(n) => match n.as_f64().filter(|n| n.is_finite()) {
+            Some(n) => out.extend_from_slice(ryu_js::Buffer::new().format_finite(n).as_bytes()),
+            None => out.extend_from_slice(b"null"),
+        },
+        Value::String(s) => quoted(s, out),
         Value::Array(items) => {
-            out.push('[');
+            out.push(b'[');
             for (i, item) in items.iter().enumerate() {
                 if i > 0 {
-                    out.push(',');
+                    out.push(b',');
                 }
                 write(item, out);
             }
-            out.push(']');
+            out.push(b']');
         }
         Value::Object(map) => {
-            let mut indexed: Vec<_> = map.iter().filter_map(|(k, v)| Some((index_of(k)?, k, v))).collect();
-            indexed.sort_by_key(|entry| entry.0);
-            let others = map.iter().filter(|(k, _)| index_of(k).is_none());
-            out.push('{');
-            for (i, (key, item)) in indexed.into_iter().map(|(_, k, v)| (k, v)).chain(others).enumerate() {
-                if i > 0 {
-                    out.push(',');
+            out.push(b'{');
+            if map.keys().any(|k| index_of(k).is_some()) {
+                let mut indexed: Vec<_> = map.iter().filter_map(|(k, v)| Some((index_of(k)?, k, v))).collect();
+                indexed.sort_by_key(|entry| entry.0);
+                let others = map.iter().filter(|(k, _)| index_of(k).is_none());
+                for (at, (key, item)) in indexed.into_iter().map(|(_, k, v)| (k, v)).chain(others).enumerate() {
+                    entry(at, key, item, out);
                 }
-                out.push_str(&Value::from(key.as_str()).to_string());
-                out.push(':');
-                write(item, out);
+            } else {
+                for (at, (key, item)) in map.iter().enumerate() {
+                    entry(at, key, item, out);
+                }
             }
-            out.push('}');
+            out.push(b'}');
         }
     }
 }
@@ -104,5 +132,8 @@ mod tests {
     fn numbers_and_keys_are_those_of_json_stringify() {
         let value = json!({ "b": 1.0, "10": 1e21, "2": 0.1, "a": [-0.0, 1e-7, 9007199254740993u64] });
         assert_eq!(stringify(&value), r#"{"2":0.1,"10":1e+21,"b":1,"a":[0,1e-7,9007199254740992]}"#);
+        // Not the canonical form of an index, so they stay where they were written.
+        let value = json!({ "07": "è \"\u{1}\n", "+1": 1, "4294967295": 2, "0": 3 });
+        assert_eq!(stringify(&value), r#"{"0":3,"07":"è \"\u0001\n","+1":1,"4294967295":2}"#);
     }
 }

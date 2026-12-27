@@ -1,12 +1,17 @@
-//! How a synchronous port of the engine thread waits, and the one line a
-//! missing neighbour gets.
+//! Where the work of a port runs: the server's runtime, a thread of its own, or
+//! the headless turns of the chat area.
 
 use std::collections::HashSet;
 use std::future::Future;
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::Duration;
 
+use serde_json::Value;
 use tokio::runtime::Handle;
+use topics_server_chat::turn::headless_turns::HeadlessOptions;
+use topics_server_claude_code::api::ClaudeCode;
 use topics_server_dispatcher::ports::{PortError, PortFuture, PortResult};
+use topics_server_native_agent::host::NativeAgent;
 
 static MAIN: OnceLock<Handle> = OnceLock::new();
 
@@ -57,4 +62,40 @@ pub(in crate::wire::dispatcher) fn on_thread<T: Send + 'static>(work: impl FnOnc
         spawned.map_err(|e| PortError::new(e.to_string()))?;
         wait.await.unwrap_or_else(|_| Err(PortError::new("the call stopped")))
     })
+}
+
+pub(super) fn headless_options(opts: &Value) -> HeadlessOptions {
+    let ms = |key: &str| opts[key].as_f64().filter(|n| n.is_finite()).map(|n| n as i64);
+    HeadlessOptions { timeout_ms: ms("timeoutMs").unwrap_or(0), idle_ms: ms("idleMs") }
+}
+
+/// The providers that keep a turn alive across a restart, as `liveTurnOwner` asks them.
+pub(super) async fn live_turn_owner(app: Arc<crate::App>, session_key: String) -> Option<&'static str> {
+    let mut claims: Vec<(&'static str, bool)> = Vec::new();
+    if let Some(native) = app.services.find::<NativeAgent>().and_then(|agent| agent.current()) {
+        if native.has_live_session(&session_key).await {
+            let alive = native.live_detached_sessions().await.map_or(true, |live| live.contains(&session_key));
+            claims.push(("topics", alive));
+        }
+    }
+    if let Some(claude) = app.services.find::<crate::wire::claude_code::ClaudeCodeEngine>().and_then(|e| e.get()) {
+        if claude.has_live_session(&session_key).await {
+            claims.push(("claude-code", true));
+        }
+    }
+    claims.iter().find(|(_, alive)| *alive).or_else(|| claims.first()).map(|(name, _)| *name)
+}
+
+pub(super) fn missing_headless() -> PortError {
+    PortError::new(not_wired("server-app::wire::chat::Headless"))
+}
+
+pub(super) fn headless(app: &crate::App) -> Option<Arc<crate::wire::chat::Headless>> {
+    app.services.find::<crate::wire::chat::Headless>()
+}
+
+/// `worktreeReadyMs`.
+pub(super) fn ready_timeout() -> Duration {
+    let written = std::env::var("TOPICS_WORKTREE_READY_MS").ok().and_then(|v| v.parse::<u64>().ok()).filter(|n| *n > 0);
+    Duration::from_millis(written.unwrap_or(600_000).max(60_000))
 }

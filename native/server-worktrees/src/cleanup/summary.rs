@@ -48,7 +48,7 @@ pub struct PlanPayload {
 }
 
 /// The JSON name of an enum without data.
-fn name_of(value: impl Serialize) -> String {
+pub(super) fn name_of(value: impl Serialize) -> String {
     serde_json::to_value(value).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default()
 }
 
@@ -72,13 +72,13 @@ pub fn to_plan_payload(plan: &GcPlan, project_name: impl Fn(&str) -> Option<Stri
             }
         })
         .collect();
-    entries.extend(plan.branches.iter().map(|b| PlanEntryPayload {
+    entries.extend(plan.branches.iter().flatten().map(|b| PlanEntryPayload {
         abs_path: format!("{}/{}", b.repo_path, b.branch),
         project_id: b.project_id.clone(),
         project_name: b.project_id.as_deref().and_then(&project_name),
         row_id: None,
-        cls: "branch".to_owned(),
-        root_action: "delete-branch".to_owned(),
+        cls: "branch".into(),
+        root_action: "delete-branch".into(),
         planned_action: None,
         reason: format!("pull request #{} merged", b.pr),
         bytes: None,

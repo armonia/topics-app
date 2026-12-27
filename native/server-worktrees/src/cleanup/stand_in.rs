@@ -16,6 +16,7 @@ use super::root_gc::NewRow;
 use crate::api::git;
 use crate::git::{worktree_has_no_git, worktree_registration_lost};
 use crate::lifecycle::worktree_admin_dir;
+use crate::branches::{MergedPull, MergedPullsByBranch};
 use crate::cleanup::{ProcessCwd, ProcessRead};
 use crate::ports::*;
 
@@ -127,6 +128,12 @@ pub struct ScriptedHost {
     pub trash_refuses: Option<String>,
     #[serde(default)]
     pub report_dir: Option<String>,
+    /// The merged pull requests on GitHub, by head branch.
+    #[serde(default)]
+    pub merged_pulls: MergedPullsByBranch,
+    /// GitHub answers nothing but this.
+    #[serde(default)]
+    pub github_mute: Option<String>,
     #[serde(skip)]
     pub acts: Mutex<Vec<String>>,
 }
@@ -137,6 +144,18 @@ impl ScriptedHost {
     }
     pub fn taken(&self) -> Vec<String> {
         std::mem::take(&mut *self.acts.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))
+    }
+}
+
+impl MergedPullPorts for ScriptedHost {
+    fn merged_pulls_of(&self, repo: &Path, branch: &str) -> Result<Vec<MergedPull>, String> {
+        Ok(self.merged_pulls(repo)?.remove(branch).unwrap_or_default())
+    }
+    fn merged_pulls(&self, _: &Path) -> Result<MergedPullsByBranch, String> {
+        self.github_mute.clone().map_or_else(|| Ok(self.merged_pulls.clone()), Err)
+    }
+    fn fetch_origin(&self, repo: &Path) {
+        git(repo, &["fetch", "--quiet", "--no-tags", "origin"]);
     }
 }
 

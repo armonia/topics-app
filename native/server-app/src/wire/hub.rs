@@ -9,7 +9,6 @@
 //! said once in the log (`not wired: <crate>::<function>`) and its frame is not
 //! sent: an invented empty one would make a window drop what it knows.
 
-use std::borrow::Cow;
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -39,6 +38,7 @@ use topics_server_system_around::security::{access, ports as security};
 
 use crate::wire::chat::hub_ports::{self, ChatMedia};
 use crate::wire::chat_around::card_wake::CardWake;
+use crate::wire::chat_around::close_state::Closing;
 use crate::wire::people::{DeviceSockets, DeviceSocketsPort};
 use crate::App;
 
@@ -244,6 +244,7 @@ impl World for AppWorld {
         }
         if let Some(app) = self.app.upgrade() {
             frames.extend(crate::wire::turn_ceiling::queued_frames(&app));
+            frames.extend(crate::wire::metering::heat::open_frame(&app));
         }
         // The feed has seen every stream frame of this process.
         for payload in lock(&self.feed).current() {
@@ -301,6 +302,12 @@ impl World for AppWorld {
 
     fn note_external_wait_frame(&self, _message: &Value) {
         self.not_wired("server-attention::ExternalWaits::note_frame (nobody holds the readings)");
+    }
+
+    fn note_close_state_frame(&self, message: &Value) {
+        if let Some(closing) = self.app.upgrade().and_then(|app| app.services.find::<Closing>()) {
+            closing.note_frame(message);
+        }
     }
 
     fn observe_stream_action(&self, observation: &Value) -> Option<Value> {

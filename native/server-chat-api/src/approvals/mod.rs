@@ -5,6 +5,7 @@
 //! functions over [`crate::ports::PermissionPorts`] and
 //! [`crate::ports::ToolResponsePorts`].
 
+pub mod job_switch;
 pub(crate) mod jsval;
 pub mod permission;
 pub mod tool_response;

@@ -20,6 +20,11 @@ pub fn touch(db: &Connection, task_id: &str, at: &str) -> rusqlite::Result<usize
     db.execute("UPDATE tasks SET updated_at = ? WHERE id = ?", [at, task_id])
 }
 
+/// Who approves the card: `board`, `yes`, `no` or `ai_ask`.
+pub fn set_auto_merge_intent(db: &Connection, task_id: &str, intent: &str) -> rusqlite::Result<usize> {
+    db.execute("UPDATE tasks SET auto_merge_intent = ? WHERE id = ?", [intent, task_id])
+}
+
 pub fn set_wait(db: &Connection, task_id: &str, reason: &str, since: &str) -> rusqlite::Result<usize> {
     db.execute("UPDATE tasks SET wait_reason = ?, wait_since = ?, wait_streak = 0 WHERE id = ?", [reason, since, task_id])
 }
@@ -71,6 +76,14 @@ pub fn clear_land_intent(db: &Connection, task_id: &str, at: &str) -> rusqlite::
         "UPDATE tasks SET land_intent = NULL, land_intent_at = NULL, land_intent_commit = NULL, \
          stage = CASE WHEN stage = 'ci' THEN NULL ELSE stage END, updated_at = ? WHERE id = ?",
         [at, task_id],
+    )
+}
+
+/// The next round runs on another model, so in a new session.
+pub fn switch_model(db: &Connection, task_id: &str, model: &str, at: &str) -> rusqlite::Result<usize> {
+    db.execute(
+        "UPDATE tasks SET model = ?, model_effort = NULL, assigned_topic_id = NULL, assigned_agent_id = NULL, updated_at = ? WHERE id = ?",
+        [model, at, task_id],
     )
 }
 

@@ -308,8 +308,8 @@ impl Sweep<'_> {
                     host.log(&format!("[worktree-gc] archived {name} under the task's archive ref (not merged into main)"));
                 }
                 let why = match host.merged_pr_note(wt) {
-                    Some(differs) => format!("task chiuso, {differs}; commit archiviati"), // allow-italian: note on the card
-                    None => "task chiuso con commit non su main: archiviati, NON uniti a main".to_owned(), // allow-italian: note on the card
+                    Some(differs) => format!("task chiuso, {differs}; commit archiviati"),
+                    None => "task chiuso con commit non su main: archiviati, NON uniti a main".into(),
                 };
                 if saved && self.free_checkout(wt, task_id, &why, None)? {
                     return Ok(());

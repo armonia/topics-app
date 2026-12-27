@@ -272,6 +272,10 @@ impl Engine {
         if self.core.in_flight.borrow().contains_key(task_id) {
             return Ok(());
         }
+        // A person's card: in progress with no turn is exactly how it must stay.
+        if self.held_by_a_person(task_id) {
+            return Ok(());
+        }
         if !boot {
             let ended_at = self.core.recently_ended.borrow().get(task_id).copied();
             if let Some(ended_at) = ended_at {

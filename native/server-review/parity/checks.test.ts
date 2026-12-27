@@ -477,7 +477,7 @@ describe("the gate and the sweep", () => {
       try {
         return await logging(events, async () => {
           const deps = {
-            svc: { update: (u: Json) => { events.push({ ask: [u.taskId, u.projectId, u.patch.humanAsk] }); return asked; }, get: (id: string) => (q.after ? { task: { id, projectId: "after", checksState: q.after } } : undefined) },
+            svc: { agentBarred: () => false, update: (u: Json) => { events.push({ ask: [u.taskId, u.projectId, u.patch.humanAsk] }); return asked; }, get: (id: string) => (q.after ? { task: { id, projectId: "after", checksState: q.after } } : undefined) },
             broadcastToAll: (m: Json) => { if (m.task !== asked) events.push({ broadcast: [m.projectId, m.task.id] }); },
             runChecksGate: async (id: string, project: string, legMs: number, _c: unknown, first: boolean) => {
               events.push({ gate: [id, project, legMs, first] });
@@ -490,6 +490,7 @@ describe("the gate and the sweep", () => {
             bounceRed: async (project: string, id: string) => { events.push({ bounceRed: [project, id] }); return !!q.red; },
             afterDelivery: async (project: string, id: string) => { events.push({ after: [project, id] }); },
             bounceWithReason: (project: string, id: string, why: string, how: Json) => { events.push({ bounce: [project, id, why, how?.as === "no-outcome"] }); return !q.bounceRefused; },
+            returnConflict: async (project: string, id: string) => { events.push({ returnConflict: [project, id] }); return !q.bounceRefused; },
             reviewPrMergeable: async () => q.mergeable ?? null,
             reviewerCovers: () => !!q.covers, githubCiGreen: async () => !!q.ciGreen, maxConcurrent: 1,
             remeasureStore: { get: (id: string) => store.get(id), set: (id: string, r: Json) => { events.push({ store: [id, r.commit, r.at, r.tries] }); store.set(id, r); } },

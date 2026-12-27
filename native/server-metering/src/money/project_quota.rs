@@ -11,7 +11,7 @@ use serde_json::{Map, Value};
 use topics_server_core::rusqlite::{self, Connection};
 
 use super::history::{points_per_hour, read_history, split_points, HOUR_MS};
-use super::message_quota::{message_shares, message_spend, quota_hours, quota_rates, Spend};
+use super::message_quota::{message_quota_field, message_shares, message_spend, quota_hours, quota_rates, QuotaRates, Spend};
 use super::js::{self, column_text, filled, num, opt_num, round1};
 use super::ports::Workspace;
 use super::project_calls::{collect_project_calls, CollectOptions, TranscriptFile};
@@ -204,6 +204,13 @@ pub struct QuotaSources<'a> {
     pub transcripts: &'a mut TranscriptCalls,
 }
 
+/// One count: the table, and the hourly factors a single message is priced with.
+#[derive(Debug, Clone)]
+pub struct Counted {
+    pub data: Value,
+    pub rates: Option<Arc<QuotaRates>>,
+}
+
 /// `ProjectQuotaResult`: points of the last 24 h and 7 d per project.
 pub fn project_quota(
     db: &Connection,
@@ -212,6 +219,17 @@ pub fn project_quota(
     sources: QuotaSources<'_>,
     now: f64,
 ) -> rusqlite::Result<Value> {
+    count_project_quota(db, workspace, limits, sources, now).map(|counted| counted.data)
+}
+
+/// [`project_quota`] with the factors it was counted with.
+pub fn count_project_quota(
+    db: &Connection,
+    workspace: Arc<dyn Workspace>,
+    limits: &ProjectLimits,
+    sources: QuotaSources<'_>,
+    now: f64,
+) -> rusqlite::Result<Counted> {
     let since = now - 7.0 * 24.0 * HOUR_MS;
     let since_24h = now - 24.0 * HOUR_MS;
     let folders = build_folder_resolver(db, workspace.clone(), sources.home, &workspace.worktrees_root())?;
@@ -335,10 +353,11 @@ pub fn project_quota(
     let result = js::object([
         ("quotaHistory", quota_history.into()),
         ("projects", rows.into_iter().map(|(_, v)| v).collect::<Vec<_>>().into()),
-        ("rates", rates.map_or(Value::Null, |r| r.to_value())),
+        ("rates", rates.as_ref().map_or(Value::Null, QuotaRates::to_value)),
         ("chatPoints24h", Value::Object(chat_points)),
     ]);
-    with_limits(db, &*workspace, limits, Value::Object(result))
+    let data = with_limits(db, &*workspace, limits, Value::Object(result))?;
+    Ok(Counted { data, rates: rates.map(Arc::new) })
 }
 
 /// Each row's current limit, apart from the count: a minute-old count still
@@ -361,7 +380,7 @@ pub fn with_limits(db: &Connection, workspace: &dyn Workspace, limits: &ProjectL
 pub const PROJECT_QUOTA_TTL_MS: f64 = 5.0 * 60_000.0;
 
 /// One count, run off the caller's thread. Blocking.
-pub type QuotaRunner = Arc<dyn Fn(f64) -> Result<Value, String> + Send + Sync>;
+pub type QuotaRunner = Arc<dyn Fn(f64) -> Result<Counted, String> + Send + Sync>;
 /// The limits applied to a count, on the main connection.
 pub type ApplyLimits = Arc<dyn Fn(Value) -> Result<Value, String> + Send + Sync>;
 
@@ -374,6 +393,8 @@ pub struct Reading {
 #[derive(Default)]
 struct Slot {
     reading: Option<Reading>,
+    /// The factors of that reading.
+    rates: Option<Arc<QuotaRates>>,
     stale: bool,
     pending: bool,
     /// Runs completed, to wait for the one in flight.
@@ -408,12 +429,16 @@ impl SharedProjectQuota {
         drop(slot);
         let this = self.clone();
         std::thread::spawn(move || {
-            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (this.runner)(now).and_then(|raw| (this.limits)(raw))))
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let counted = (this.runner)(now)?;
+                Ok::<_, String>(Counted { data: (this.limits)(counted.data)?, ..counted })
+            }))
                 .unwrap_or_else(|_| Err("the count panicked".into()));
             let mut slot = this.lock();
             match outcome {
-                Ok(data) => {
+                Ok(Counted { data, rates }) => {
                     slot.reading = Some(Reading { at: now, data });
+                    slot.rates = rates;
                     slot.stale = false;
                 }
                 Err(why) => eprintln!("[project-quota] recompute failed: {why}"),
@@ -431,6 +456,13 @@ impl SharedProjectQuota {
             slot = self.slot.1.wait(slot).unwrap_or_else(|e| e.into_inner());
         }
         slot.reading.clone()
+    }
+
+    /// `messageQuotaField` from the last reading, without starting one: every
+    /// history page and every usage frame asks.
+    pub fn message_quota_pct(&self, message: &Value, provider: Option<&str>) -> Option<f64> {
+        let rates = self.lock().rates.clone()?;
+        message_quota_field(message, provider, &rates)
     }
 
     /// Recomputes (or joins the run in flight) and waits for it.
@@ -495,7 +527,7 @@ mod tests {
         let runs = Arc::new(AtomicUsize::new(0));
         let counted = runs.clone();
         let shared = SharedProjectQuota::new(
-            Arc::new(move |_| Ok(Value::from(counted.fetch_add(1, Ordering::SeqCst)))),
+            Arc::new(move |_| Ok(Counted { data: Value::from(counted.fetch_add(1, Ordering::SeqCst)), rates: None })),
             Arc::new(Ok),
         );
         assert_eq!(shared.shared_or_wait(1_000.0).map(|r| r.data), Some(Value::from(0)));

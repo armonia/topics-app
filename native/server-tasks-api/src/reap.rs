@@ -35,10 +35,7 @@ pub fn reap_after_land(ports: &dyn Ports, task_id: &str, outcome: &str) -> Resul
     if !dirt.is_null() {
         input["dirtReadable"] = dirt["ok"].clone();
     }
-    let merged_note = ports.task_merged_pr_note(json!(task_id))?;
-    if merged_note.is_string() {
-        input["mergedPrNote"] = merged_note;
-    }
+    input["mergedPrNote"] = ports.task_merged_pr_note(json!(task_id)).unwrap_or(Value::Null);
     let post = ports.decide_post_land_reap(input)?;
     let action = field(&post, "action");
     // `free-checkout` is not executed here: the person is looking at this card.

@@ -204,6 +204,12 @@ pub trait HostPorts: Send + Sync {
     fn machine_turns_hold(&self, _session_key: &str) -> Option<String> {
         None
     }
+    /// The sentence that holds the whole queue while the computer is too hot.
+    fn machine_hot(&self) -> Option<String> {
+        None
+    }
+    /// The next turn of this session starts whatever the machine ceiling says.
+    fn release_place(&self, _session_key: &str) {}
     /// The sentence that holds the whole queue while the machine is full.
     fn machine_turns_full(&self) -> Option<String> {
         None

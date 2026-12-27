@@ -5,7 +5,12 @@ use serde_json::{Map, Value};
 
 /// `String.prototype.trim`: not the same set as `str::trim` (U+FEFF yes, U+0085 no).
 pub fn trim(s: &str) -> &str {
-    s.trim_matches(|c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}'))
+    s.trim_matches(is_space)
+}
+
+/// `\s` of a regular expression, and what `trim` drops.
+pub fn is_space(c: char) -> bool {
+    c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}')
 }
 
 /// JS truthiness of a JSON value.

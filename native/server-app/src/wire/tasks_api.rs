@@ -14,14 +14,17 @@ use topics_server_core::{Ctx, Reply, Role};
 use topics_server_shared::server::abort_cause::STOP_CAUSE_HEADER;
 use topics_server_tasks_api::{Answer, Forward, Identity, PortError, TasksApi, NAMES, ROUTES, REISSUE_HEADER};
 
+use super::chat_around::person::Person;
 use super::tasks::Board;
 use crate::App;
 
 mod board;
-pub(in crate::wire::tasks_api) mod host;
+pub(in crate::wire) mod host;
 mod identity;
 pub(crate) use identity::request_author;
+use identity::signer::{carries_signature, PERSON_VERDICT_HEADER};
 mod service;
+pub(crate) use board::entry_ci::{Delivered, Settled, POLL as ENTRY_CI_POLL};
 
 /// Bun's own limit on a request body.
 const MAX_BODY: usize = 128 * 1024 * 1024;
@@ -65,6 +68,17 @@ pub(in crate::wire::tasks_api) fn call(env: &Env, name: &str, args: Vec<Value>) 
         .unwrap_or_else(|| Err(not_wired(name)))
 }
 
+/// Waits for the pull request CI of a delivery a node planted, as the door of review does.
+pub(crate) fn wait_for_entry_ci(app: &Arc<App>, task_id: &str, delivered: &Delivered<'_>, run: super::review_ci::Read<'_>, poll: std::time::Duration) -> Settled {
+    board::entry_ci::settled(&Env { app: app.clone() }, task_id, delivered, run, poll)
+}
+
+/// `publishCardBranch`: `Some` is why the delivery is refused.
+pub(crate) fn publish_card_branch(app: &Arc<App>, task_id: &str) -> Result<Option<String>, String> {
+    let answer = call(&Env { app: app.clone() }, "task_publish_branch", vec![json!(task_id)]);
+    answer.map(|refusal| refusal.as_str().map(str::to_string)).map_err(|e| e.to_string())
+}
+
 pub fn install(app: &Arc<App>) {
     debug_assert!(!NAMES.is_empty());
     let env = Env { app: app.clone() };
@@ -87,8 +101,8 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
             "PATCH" => MethodFilter::PATCH,
             _ => MethodFilter::DELETE,
         };
-        let api = api.clone();
-        router.route(path, on(filter, move |ctx: Ctx, req: Request| answer(api, ctx, req)))
+        let (app, api) = (app.clone(), api.clone());
+        router.route(path, on(filter, move |ctx: Ctx, req: Request| answer(app, api, ctx, req)))
     })
 }
 
@@ -135,7 +149,7 @@ fn query_pairs(query: &str) -> Vec<(String, String)> {
 fn client_headers(headers: &HeaderMap) -> Vec<(String, String)> {
     headers
         .iter()
-        .filter(|(name, _)| !name.as_str().eq_ignore_ascii_case(STOP_CAUSE_HEADER) && !name.as_str().eq_ignore_ascii_case(REISSUE_HEADER))
+        .filter(|(name, _)| ![STOP_CAUSE_HEADER, REISSUE_HEADER, PERSON_VERDICT_HEADER].iter().any(|own| name.as_str().eq_ignore_ascii_case(own)))
         .map(|(k, v)| (k.as_str().to_string(), String::from_utf8_lossy(v.as_bytes()).into_owned()))
         .collect()
 }
@@ -145,10 +159,11 @@ fn client_headers(headers: &HeaderMap) -> Vec<(String, String)> {
 #[derive(Clone)]
 pub(crate) struct ServerReissue;
 
-async fn answer(api: Arc<TasksApi>, ctx: Ctx, req: Request) -> Response {
+async fn answer(app: Arc<App>, api: Arc<TasksApi>, ctx: Ctx, req: Request) -> Response {
     let (head, body) = req.into_parts();
     let Ok(body) = axum::body::to_bytes(body, MAX_BODY).await else { return Reply::error(413, "Payload Too Large") };
-    let asked = topics_server_tasks_api::Request {
+    let signed = carries_signature(&head.headers).then(|| (Person::new(&app, &ctx), head.uri.path_and_query().map_or("/", |t| t.as_str()).to_string(), head.headers.clone()));
+    let mut asked = topics_server_tasks_api::Request {
         method: head.method.as_str().to_string(),
         path: head.uri.path().to_string(),
         query: query_pairs(head.uri.query().unwrap_or("")),
@@ -163,7 +178,14 @@ async fn answer(api: Arc<TasksApi>, ctx: Ctx, req: Request) -> Response {
         identity: identity_of(&ctx),
     };
     // The database, git and the neighbours block: off the threads that move bytes.
-    let Ok(outcome) = tokio::task::spawn_blocking(move || api.handle(&asked)).await else {
+    let handled = tokio::task::spawn_blocking(move || {
+        if let Some((person, target, headers)) = signed {
+            let verdict = if person.verified(&asked.method, &target, &headers, &asked.body) { "1" } else { "0" };
+            asked.headers.push((PERSON_VERDICT_HEADER.to_string(), verdict.to_string()));
+        }
+        api.handle(&asked)
+    });
+    let Ok(outcome) = handled.await else {
         return Reply::error(500, "Internal Server Error");
     };
     let Some(outcome) = outcome else { return not_found() };
@@ -181,7 +203,7 @@ async fn answer(api: Arc<TasksApi>, ctx: Ctx, req: Request) -> Response {
 }
 
 /// Bun's last answer, for what no router takes.
-fn not_found() -> Response {
+pub(super) fn not_found() -> Response {
     let mut response = Response::new(Body::from("Not Found"));
     *response.status_mut() = StatusCode::NOT_FOUND;
     response.headers_mut().insert(axum::http::header::CONTENT_TYPE, HeaderValue::from_static("text/plain;charset=utf-8"));
@@ -194,7 +216,7 @@ async fn card_session(ctx: Ctx, body: axum::body::Bytes) -> Response {
     let body: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
     let text = |key: &str| body.get(key).and_then(Value::as_str).filter(|v| !v.is_empty()).map(str::to_string);
     let (Some(task), Some(topic)) = (text("taskId"), text("topicId")) else {
-        return Reply::error(400, "taskId and topicId required");
+        return Reply::json_status(400, json!({ "error": "taskId and topicId required" }));
     };
     let (model, chat) = (text("model"), topic.clone());
     let written = ctx
@@ -214,6 +236,9 @@ pub fn start(app: &Arc<App>) {
 }
 
 #[cfg(test)]
+mod owners_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -221,6 +246,7 @@ mod tests {
     fn a_client_cannot_say_why_a_turn_was_stopped() {
         let mut sent = HeaderMap::new();
         sent.insert("X-Topics-Stop-Cause", HeaderValue::from_static("superseded"));
+        sent.insert(PERSON_VERDICT_HEADER, HeaderValue::from_static("1"));
         sent.insert("x-other", HeaderValue::from_static("kept"));
         assert_eq!(client_headers(&sent), vec![("x-other".to_string(), "kept".to_string())]);
     }

@@ -17,13 +17,14 @@ use axum::Router;
 use serde_json::{json, Value};
 use topics_server_agents_around::api::{has_dom_resource_token, routed_resource_url, Moondream, Viewport as VisionViewport};
 use topics_server_agents_around::machine::broad_cwd::is_broad_cwd;
-use topics_server_agents_around::machine::process_env;
+use topics_server_agents_around::machine::upload_allowlist::{check_upload_path, parse_extra_roots, upload_allowed_roots, UploadRootsInput};
+use topics_server_agents_around::machine::{chrome_cookies, process_env};
 use topics_server_agents_around::ports::{VisionReply, VisionTransport};
 use topics_server_browser::{ActPayload, BrowserEngine as _, ChromiumEngine, EngineError, EngineKind, ImageFormat, InputKind, InputPayload, Point, RefAction, ScreenshotOptions, Viewport};
 use topics_server_browser_api::engine::{Ariasnapshot, ForgetResult, Result, ShotOptions};
 use topics_server_browser_api::snapshot::Snapshot;
 use topics_server_browser_api::{
-    async_trait, handle_stateful, servable_url, stateless, BrowserEngine, Deps, DomResources, EngineSupport, FramingProbe, LocalFiles, PanesHandle, Reply, Resource,
+    allow_all_schemes, async_trait, dispatch, handle_stateful, resolve_agent_nav_url, servable_url, stateless, BrowserEngine, Computer, Deps, DomResources, EngineSupport, FramingProbe, LocalFiles, PanesHandle, Reply, Resource,
     ToolCaches, Vision,
 };
 use topics_server_chat_around::ports::ProjectDirPorts;
@@ -100,8 +101,20 @@ async fn answer(app: Arc<App>, req: Request<Body>) -> Response {
         body: body.to_vec(),
     };
     let state = app.services.get::<State>();
+    let db = reader(&app);
+    if let Some(reply) = stateless(&request, &state.probe, &db).await {
+        return respond(reply);
+    }
+    let parts = Parts::new(&app);
+    match handle_stateful(&parts.deps(&db), &request).await {
+        Some(reply) => respond(reply),
+        None => not_found(),
+    }
+}
+
+fn reader(app: &App) -> impl Fn(&mut dyn FnMut(&rusqlite::Connection)) + Sync {
     let ctx = app.ctx.clone();
-    let db = move |run: &mut dyn FnMut(&rusqlite::Connection)| {
+    move |run: &mut dyn FnMut(&rusqlite::Connection)| {
         // SQLite waits on a busy database: off the threads that move bytes.
         tokio::task::block_in_place(|| {
             let read = ctx.db.read_blocking(|connection| {
@@ -112,29 +125,96 @@ async fn answer(app: Arc<App>, req: Request<Body>) -> Response {
                 eprintln!("[browser] database: {error}");
             }
         });
-    };
-    if let Some(reply) = stateless(&request, &state.probe, &db).await {
-        return respond(reply);
     }
-    let engine = Engine(app.services.get::<ChromiumEngine>());
-    let panes = app.services.get::<PanesHandle>();
-    let files = Files::new(&app);
-    let vision = SharedVision(state.vision.clone());
-    let deps = Deps {
-        data_dir: app.ctx.data_dir.clone(),
-        topics_home: dirs::topics_home(),
-        external_states_dir: external_states_dir(),
-        engine: &engine,
-        panes: &*panes.0,
-        local_files: Some(&files),
-        caches: &state.caches,
-        vision: &vision,
-        dom: &Mirror,
-        db: &db,
-    };
-    match handle_stateful(&deps, &request).await {
-        Some(reply) => respond(reply),
-        None => not_found(),
+}
+
+/// What one call borrows, held together for as long as it runs.
+struct Parts {
+    app: Arc<App>,
+    state: Arc<State>,
+    engine: Engine,
+    panes: Arc<PanesHandle>,
+    files: Files,
+    vision: SharedVision,
+}
+
+impl Parts {
+    fn new(app: &Arc<App>) -> Self {
+        let state = app.services.get::<State>();
+        Self {
+            engine: Engine(app.services.get::<ChromiumEngine>()),
+            panes: app.services.get::<PanesHandle>(),
+            files: Files::new(app),
+            vision: SharedVision(state.vision.clone()),
+            app: app.clone(),
+            state,
+        }
+    }
+
+    fn deps<'a>(&'a self, db: &'a topics_server_browser_api::Database<'a>) -> Deps<'a> {
+        Deps {
+            data_dir: self.app.ctx.data_dir.clone(),
+            topics_home: dirs::topics_home(),
+            external_states_dir: external_states_dir(),
+            engine: &self.engine,
+            panes: &*self.panes.0,
+            local_files: Some(&self.files),
+            caches: &self.state.caches,
+            vision: &self.vision,
+            dom: &Mirror,
+            db,
+        }
+    }
+}
+
+/// A tool call of an agent, where the context lives now: whoever calls has asked
+/// for the native page and waits for a dropped one (`wire/browser/pages.rs`).
+pub(super) async fn run_tool(app: &Arc<App>, tool: &str, args: Value, context: &str) -> Result<Value> {
+    let db = reader(app);
+    let parts = Parts::new(app);
+    dispatch(&parts.deps(&db), &ThisComputer(app.clone()), tool, args, context).await
+}
+
+/// The address a pane is given for the one an agent asked, or why not.
+pub(super) fn resolve_agent_url(app: &Arc<App>, url: &str, tool: &str) -> Result<String> {
+    resolve_agent_nav_url(url, tool, true, Some(&Files::new(app)), allow_all_schemes())
+}
+
+struct ThisComputer(Arc<App>);
+
+impl ThisComputer {
+    async fn read_store<T: Send + 'static>(&self, read: impl FnOnce(&str) -> T + Send + 'static) -> Result<T> {
+        let home = self.0.ctx.home.to_string_lossy().into_owned();
+        tokio::task::spawn_blocking(move || read(&home)).await.map_err(|e| e.to_string())
+    }
+}
+
+#[async_trait]
+impl Computer for ThisComputer {
+    /// The folders of `server/boot/core.ts`, read at every call: a project
+    /// registered now counts now.
+    fn check_upload(&self, real_path: &str) -> Result<()> {
+        let text = |path: PathBuf| path.to_string_lossy().into_owned();
+        let app = &self.0;
+        let data = dirs::app_data_dir();
+        let own = app.ctx.home.join(".topics");
+        let projects = tokio::task::block_in_place(|| Projects(app).project_store_paths()).unwrap_or_default();
+        let roots = upload_allowed_roots(&UploadRootsInput {
+            media_dirs: [own.join("media"), own.join("workspace"), data.join("media"), data.join("workspace")].map(text).to_vec(),
+            uploads_dir: Some(text(dirs::state_dir(&app.root).join("uploads"))),
+            project_paths: projects.iter().filter_map(|p| p.as_str().map(str::to_owned)).collect(),
+            extra_roots: parse_extra_roots(process_env("TOPICS_UPLOAD_ROOTS").as_deref()),
+        });
+        check_upload_path(real_path, &roots)
+    }
+    async fn cookie_hosts(&self, domains: Vec<String>, profile: String, browser: Option<String>) -> Result<Value> {
+        self.read_store(move |home| chrome_cookies::list_chrome_cookie_hosts(&domains, &profile, browser.as_deref(), home)).await?
+    }
+    async fn cookie_browsers(&self, domains: Vec<String>, profile: Option<String>) -> Vec<Value> {
+        self.read_store(move |home| chrome_cookies::scan_browsers_for_domains(&domains, profile.as_deref(), home)).await.unwrap_or_default()
+    }
+    async fn cookies(&self, domains: Vec<String>, profile: String, browser: Option<String>) -> Result<Value> {
+        self.read_store(move |home| chrome_cookies::decrypt_chrome_cookies(&domains, &profile, browser.as_deref(), home, &chrome_cookies::SecurityKeychain)).await?
     }
 }
 
@@ -370,6 +450,12 @@ impl BrowserEngine for Engine {
     }
     fn console_messages(&self, id: &str) -> Value {
         as_json!(self.0.console_messages(id)).unwrap_or_else(|_| json!([]))
+    }
+    fn network_entries(&self, id: &str) -> Vec<Value> {
+        self.0.network_entries(id)
+    }
+    fn last_dialog(&self, id: &str) -> Option<Value> {
+        as_json!(self.0.last_dialog(id)?).ok()
     }
     fn broadcast_agent_active(&self, id: &str, active: bool) {
         self.0.broadcast_agent_active(id, active);

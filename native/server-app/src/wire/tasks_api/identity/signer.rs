@@ -125,6 +125,16 @@ fn signer_of(app: &App, headers: &Headers) -> String {
     format!("{AGENT_PREFIX}unknown")
 }
 
+/// What the door of the task routes found of a signed request: the routes and
+/// their ports see headers, and a signature covers the method, the target and the
+/// body. A client cannot send it: the door drops it.
+pub(in crate::wire::tasks_api) const PERSON_VERDICT_HEADER: &str = "x-topics-internal-person-verdict";
+
+/// Does the request carry a signature or a passkey, whatever it is worth?
+pub(in crate::wire::tasks_api) fn carries_signature(headers: &axum::http::HeaderMap) -> bool {
+    [PERSON_SIGNATURE_HEADER, PASSKEY_HEADER].iter().any(|name| headers.get(*name).is_some_and(|v| !v.as_bytes().trim_ascii().is_empty()))
+}
+
 pub(super) fn is_person_by_interface(env: &Env, headers: &Headers) -> bool {
     request_signer(env, headers) == "user"
 }
@@ -147,6 +157,10 @@ fn registered_key(home: &Path, anchored: bool) -> Option<String> {
 pub(super) fn is_verified_person(env: &Env, headers: &Headers) -> Result<bool, PortError> {
     if !is_person_by_interface(env, headers) {
         return Ok(false);
+    }
+    // Judged at the door of these routes, over the bytes that were signed.
+    if let Some(verdict) = headers.get(PERSON_VERDICT_HEADER) {
+        return Ok(verdict == "1");
     }
     // A paired device's cookie is not a signature, on any system.
     let anchored = root_anchor_path(std::env::consts::OS).is_some();

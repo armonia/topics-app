@@ -29,6 +29,8 @@ mod terminals;
 mod timers;
 mod translation;
 
+#[cfg(test)]
+pub(crate) use freezer::Probes;
 pub(crate) use freezer::{Freezer, SwapLedger};
 pub(super) use discord::presence_counts;
 pub(super) use follow::route_sessions;
@@ -67,4 +69,8 @@ fn quiet_skip(what: &str) -> bool {
     }
     println!("[quiet] {what}: off (TOPICS_QUIET=1)");
     true
+}
+
+pub(super) fn set_reasoning_helper(app: &App, path: Option<String>) {
+    translation::set_helper(app, path);
 }

@@ -1,5 +1,6 @@
 //! `TopicsPorts` of `native/server-chat-api` over the running neighbours.
 
+use crate::wire::metering::money::message_quota_pct;
 use crate::wire::chat::git::Changes;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -14,7 +15,7 @@ use topics_server_chat::external::{archive_topic, chat_tools, shared_chat_fork};
 use topics_server_chat::ports::{ArchiveHost, DefaultsHost};
 use topics_server_chat::resume::shared_open_questions;
 use topics_server_chat_api::ports::{
-    AdoptedCheckout, AdoptedSession, ArchiveOutcome, DiffTarget, NewWorktree, OwnerMarker, ProjectRow, TopicChangeInputs, TopicsPorts, TranscriptFacts, UiStateRow,
+    AdoptedCheckout, AdoptedSession, ArchiveOutcome, DiffTarget, NewWorktree, OwnerMarker, ProjectRow, TopicChangeInputs, TopicsPorts, TranscriptFacts, UiStateRow, WrittenTopics,
 };
 use topics_server_chat_api::topics::{self, previews, ui_state};
 use topics_server_chat_around::adopted_checkout::{self, CheckoutFs};
@@ -276,6 +277,11 @@ impl TopicsPorts for Ports<'_> {
         let filter = topic_rows::Filter { archived: Some(archived), list_shape: true };
         self.0.read(|db| topic_rows::load_topics(db, &Codec, filter)).map(|mut d| d["topics"].take()).unwrap_or_else(|| json!({}))
     }
+    fn written_topics(&self, archived: bool) -> Option<WrittenTopics> {
+        let side = |id: &str| shared_chat_fork::is_side_question_topic_id(id);
+        let list = self.0.read(|db| topic_rows::list_topics_json(db, &Codec, archived, &side))??;
+        Some(WrittenTopics { json: list.json, project_paths: list.project_paths })
+    }
     fn count_topics(&self) -> i64 {
         self.0.read(topic_rows::count_topics).unwrap_or(0)
     }
@@ -448,7 +454,24 @@ impl TopicsPorts for Ports<'_> {
         }) else {
             return (Vec::new(), 0);
         };
-        let messages = window.messages.into_iter().map(|m| lean_tool_call::lean_message_for_wire(&Value::Object(m)).into_owned()).collect();
+        let provider = self.0.topic_by_session_key(session_key).and_then(|t| t["provider"].as_str().map(str::to_string));
+        let messages = window
+            .messages
+            .into_iter()
+            .map(|mut m| {
+                // A partial goes out whole and the hydration does not rebuild its calls from the blocks.
+                if m.get("partial").and_then(Value::as_bool) == Some(true) {
+                    topics_server_prompt::thread::restore_tool_calls_from_blocks(&mut m);
+                }
+                let row = Value::Object(m);
+                let quota = message_quota_pct(&self.0.app, &row, provider.as_deref());
+                let mut lean = lean_tool_call::lean_message_for_wire(&row).into_owned();
+                if let Some(pct) = quota {
+                    lean["quotaPct"] = serde_json::json!(pct);
+                }
+                lean
+            })
+            .collect();
         (messages, window.total as i64)
     }
     fn message_session_key(&self, message_id: &str) -> Option<String> {

@@ -64,6 +64,25 @@ pub fn decide_remote_spawn(request: &RemoteSpawnRequest) -> RemoteSpawnDecision 
     decision(true, "cwd is a git repository (GitHub origin or local-only): a node can clone and push to it".into())
 }
 
+/// What only this machine can hand the child, read off words of the prompt and
+/// profile: `(resource, word)`. `stay_local` is the rule of a card's pin.
+/// `gh` comes first: an explicit "node" does not lift it, so another word of the
+/// prompt must not hide it.
+pub fn mac_only_match_of(prompt: &str, agent_type: Option<&str>, stay_local: impl FnOnce(&str) -> Option<String>) -> Option<(&'static str, String)> {
+    static RULES: LazyLock<[(&str, Regex); 4]> = LazyLock::new(|| {
+        let rule = |pattern: &str| Regex::new(&format!("(?i-u){pattern}")).expect("static pattern");
+        [
+            ("gh", rule(r"\bgh(?u:\s)+(pr|issue|run|api|release|repo|auth|workflow|check)\b|\bgithub cli\b")),
+            ("browser", rule(r"\bbrowser\b|\bplaywright\b|\bchrome\b|\bsafari\b|\bscreenshot\b|\bbrowser_\w+")),
+            ("jarvis", rule(r"\bjarvis\b|\bimessage\b|\bwhatsapp\b|\bgmail\b|\bcalendar\b")),
+            ("session", rule(r"\bsession_(list|read|send)\b|\btopics-term\b|\btmux\b")),
+        ]
+    });
+    let text = format!("{prompt}\n{}", agent_type.unwrap_or_default());
+    let named = RULES.iter().find_map(|(resource, rule)| Some((*resource, rule.find(&text)?.as_str().to_string())));
+    named.or_else(|| Some(("macos", stay_local(&text)?)))
+}
+
 fn is_inside(child: &str, root: &str) -> bool {
     let root = root.trim_end_matches('/');
     !root.is_empty() && (child == root || child.strip_prefix(root).is_some_and(|rest| rest.starts_with('/')))
@@ -123,6 +142,20 @@ pub fn start_remote_child_run(node: &ChildNodeCandidate, body: &Value, client: &
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_prompt_names_what_it_needs_of_this_machine() {
+        let of = |prompt: &str| mac_only_match_of(prompt, None, |text| text.contains("~/").then(|| "~/".to_string()));
+        let resource = |prompt: &str| of(prompt).map(|m| m.0);
+        assert_eq!(of("open the page in the Browser"), Some(("browser", "Browser".into())));
+        assert_eq!(resource("read tmux"), Some("session"));
+        assert_eq!(resource("document ~/.claude"), Some("macos"));
+        assert_eq!(resource("refactor a.txt"), None);
+        // `gh` is found before the word that would hide it; a bare CI or PR is not it.
+        assert_eq!(of("tell me on WhatsApp what `gh pr checks` says"), Some(("gh", "gh pr".into())));
+        assert_eq!(resource("review the PR and its CI"), None);
+        assert_eq!(mac_only_match_of("go", Some("jarvis"), |_| None).map(|m| m.0), Some("jarvis"));
+    }
 
     #[test]
     fn an_explicit_node_wins_over_a_word_of_the_prompt_but_not_over_gh() {

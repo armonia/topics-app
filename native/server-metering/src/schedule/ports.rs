@@ -177,16 +177,16 @@ pub trait ScheduleRouteHost: Send + Sync {
     fn needs_key(&self) -> bool {
         false
     }
-    /// `carriesPersonSignature(req)`.
-    fn carries_signature(&self) -> bool {
-        false
-    }
     /// `resolveRequestSigner(req, db).author`; `None` when the transport cannot tell.
     fn author(&self) -> Option<String> {
         None
     }
     /// `personOnlyBody(what)` of `server/lib/person-signature.ts`.
     fn person_only_body(&self, what: &str) -> Value;
+    /// `carriesPersonSignature(req)`: the request came signed, valid or not.
+    fn carries_signature(&self) -> bool {
+        false
+    }
     /// Every model id the providers list; empty means nothing can be checked.
     fn known_models(&self) -> Vec<String> {
         Vec::new()

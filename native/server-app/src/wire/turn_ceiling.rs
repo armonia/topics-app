@@ -53,6 +53,12 @@ impl TurnCeilingHost for Host {
         load_average().filter(|load| *load > 0.0).map(|load| load / self.cores.max(1) as f64)
     }
 
+    /// From level 3 up self-started turns wait for the computer to cool.
+    fn heat(&self) -> Option<String> {
+        let hot = self.app.upgrade().is_some_and(|app| crate::wire::metering::heat::level(&app) >= 3);
+        hot.then(|| "the computer is too hot".into())
+    }
+
     fn on_queued(&self, session_key: &str, queued: bool) {
         println!("[turn-ceiling] {session_key}: {}", if queued { "waits its place" } else { "starts" });
         if let Some(app) = self.app.upgrade() {

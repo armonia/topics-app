@@ -64,7 +64,7 @@ use topics_server_tasks::side::misc::dedupe;
 use topics_server_tasks::{AddCommentArgs, CreateTaskInput, ReviewDecisionArgs, Task, TaskError, TaskService, UpdateArgs};
 
 #[cfg(test)]
-pub(crate) use brakes::{stage_quiet_machine, stage_sustained_swap, HeldReading};
+pub(crate) use brakes::{stage_room, stage_sustained_swap, HeldReading};
 pub(crate) use brakes::{memory_floor as checks_memory_floor, SwapBeat};
 use super::landing::{records, BoundedRunner, LandingDesk};
 use super::tasks::Board;
@@ -717,6 +717,16 @@ impl cp::ReviewDesk for ReviewHost {
             false
         })
     }
+    fn return_conflict(&self, project_id: &str, task_id: &str) -> cp::BoxFuture<Result<bool, String>> {
+        let (host, project, task) = (self.clone(), project_id.to_string(), task_id.to_string());
+        Box::pin(async move { host.desk(move |desk| desk.return_conflict(&project, &task)).await? })
+    }
+    fn leave_conflict_to_person(&self, _project_id: &str, task_id: &str, commit: Option<&str>) {
+        let left = self.find::<LandingDesk>().ok_or_else(|| "not wired: server-landing::LandingDesk".to_string());
+        if let Err(error) = left.and_then(|desk| desk.leave_conflict_to_person(task_id, commit)) {
+            eprintln!("[review-sweep] {task_id}: conflict not left to a person: {error}");
+        }
+    }
     fn drop_land_for_conflict(&self, project_id: &str, task_id: &str) {
         let dropped = self.board().and_then(|board| records::set_land_intent(&board, task_id, None, false));
         if let Err(error) = dropped {
@@ -791,6 +801,11 @@ macro_rules! asynk {
 // Declared here: they use `reshape!` and `asynk!`.
 mod brakes;
 mod ci_run;
+mod orphans;
+pub(crate) use ci_run::WorktreeRoot;
+mod reconciler_doors;
+pub(crate) mod reconciler_reviews;
+pub(crate) mod reviewer_tools;
 mod rounds;
 pub(crate) use rounds::bounces_of;
 
@@ -875,7 +890,15 @@ impl ci::Board for ReviewHost {
             project_id: Some(project_id.into()),
             ..Default::default()
         };
-        reshape!(self.write_card(move |svc| svc.review_decision(&args)).await?)
+        // A person holds the card or does its work: no agent to send it to, it stays in review.
+        reshape!(self
+            .write_card(move |svc| {
+                if args.decision == "reject" && topics_server_core::step_owners::agent_barred(svc.db, &args.task_id)? {
+                    return Err(TaskError::new("invalid_transition", "the card is a person's"));
+                }
+                svc.review_decision(&args)
+            })
+            .await?)
     });
     asynk!(fn settings<'a>(&'z self, project_id: &'a str) -> ci::Got<ci::BoardSettings> {
         let project = project_id.to_string();
@@ -1883,16 +1906,22 @@ fn checks_lanes(forced: Option<&str>, cores: usize) -> usize {
     }
 }
 
+/// `checksLanes()`: the lanes of this process.
+pub(super) fn process_checks_lanes() -> usize {
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    checks_lanes(std::env::var("TOPICS_CHECKS_LANES").ok().as_deref(), cores)
+}
+
 /// `TOPICS_MAX_CHAT_PREVIEWS`, default 2.
 fn chat_preview_cap(forced: Option<&str>) -> usize {
     forced.and_then(|v| v.trim().parse::<f64>().ok()).filter(|n| n.is_finite() && *n >= 1.0).map_or(2, |n| n as usize)
 }
 
 pub fn install(app: &Arc<App>) {
+    app.services.put(Arc::new(reconciler_reviews::TopicsReviews::new(app)));
     let host = ReviewHost::new(app);
     app.services.put(Arc::new(host.clone()));
-    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
-    let lanes = checks_lanes(std::env::var("TOPICS_CHECKS_LANES").ok().as_deref(), cores);
+    let lanes = process_checks_lanes();
     app.services.put(Arc::new(ChecksGate::new(Arc::new(host.clone()), lanes)));
     app.services.put(checks_api::Brakes::new(Arc::new(host.clone())));
     brakes::started_at();
@@ -1933,7 +1962,7 @@ const LIGHTS_EVERY: Duration = Duration::from_secs(30);
 
 pub fn start(app: &Arc<App>) {
     clear_dead_lights(app);
-    arm_orphan_sweep(app, ORPHAN_SWEEP_DELAY);
+    orphans::arm(app, &topics_server_shared::api::process_env(), ORPHAN_SWEEP_DELAY);
     arm_idle_sweep(app);
     arm_lights_sweep(app, &topics_server_shared::api::process_env(), LIGHTS_EVERY);
     if !quiet("pull request waits") {
@@ -2004,24 +2033,6 @@ fn arm_idle_sweep(app: &Arc<App>) {
             previews.sweep_idle().await;
         }
     });
-}
-
-/// The boot sweep of the preview servers a dead server left behind. `None`: not armed.
-fn arm_orphan_sweep(app: &Arc<App>, after: Duration) -> Option<tokio::task::JoinHandle<Vec<u16>>> {
-    if claimed_pids(&app.services).is_none() {
-        eprintln!("[review] preview orphan sweep not armed: not wired: server-fleet::api::commands::Commands, a claimed server could not be told from an orphan");
-        return None;
-    }
-    let previews = app.services.find::<Previews>()?;
-    Some(tokio::spawn(async move {
-        tokio::time::sleep(after).await;
-        let ports = previews.sweep_orphans().await;
-        if !ports.is_empty() {
-            let ports: Vec<String> = ports.iter().map(u16::to_string).collect();
-            println!("[preview] boot sweep: freed the ports {}", ports.join(", "));
-        }
-        ports
-    }))
 }
 
 #[cfg(test)]
@@ -2464,7 +2475,21 @@ mod tests {
         }
         assert!(!server.alive());
         unsaved_work_is_there(&repo);
-        assert!(arm_orphan_sweep(&app, Duration::from_secs(3600)).map(|task| task.abort()).is_some());
+        let env = |quiet: &str| topics_server_shared::api::Env::from([("TOPICS_QUIET".to_string(), quiet.to_string())]);
+        assert!(orphans::arm(&app, &env(""), Duration::from_secs(3600)).map(|task| task.abort()).is_some());
+        // The paths of a copied database are those of the real server: a quiet copy closes nothing.
+        assert!(orphans::arm(&app, &env("1"), Duration::from_secs(3600)).is_none());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_port_is_said_to_be_freed_only_once_nobody_holds_it() {
+        let folder = Folder::new("freed");
+        let host = host(&app(&folder));
+        let (server, port) = listening_from(&host, &folder.0).await;
+        assert!(orphans::freed_ports(&host, &[port], Duration::from_millis(300)).await.is_empty(), "somebody still listens");
+        server.kill().unwrap();
+        assert_eq!(orphans::freed_ports(&host, &[port], Duration::from_secs(10)).await, [port]);
     }
 
     #[tokio::test]

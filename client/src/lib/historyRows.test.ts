@@ -67,6 +67,12 @@ describe('buildHistoryRows', () => {
     expect(rows[0].record?.id).toBe('b');
   });
 
+  test('an empty new tab closed is not a place to go back to, and «Browser» is not a name', () => {
+    const closed = (id: string, title: string, url?: string) => tab({ id, closedAt: T0, pane: { id: `browser:${id}`, type: 'browser', title, url } });
+    const rows = buildHistoryRows({ closedTabs: [closed('a', ''), closed('b', 'Browser', 'https://esempio.dev/pagina'), closed('c', 'Browser')] });
+    expect(rows.map((r) => r.label)).toEqual(['esempio.dev/pagina']);
+  });
+
   test('la ricerca vuole TUTTE le parole, anche in campi diversi', () => {
     const rows = buildHistoryRows({
       pages: [page('https://github.com/armonia/topics/3', T0, 'Pull request'), page('https://esempio.dev/', T0 + 1)],

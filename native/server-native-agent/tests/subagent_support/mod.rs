@@ -30,6 +30,7 @@ CREATE TABLE subagents (id TEXT PRIMARY KEY, parent_session_key TEXT NOT NULL, n
 CREATE TABLE subagent_reported_turns (subagent_id TEXT, turn_id TEXT, status TEXT, reported_at TEXT, PRIMARY KEY (subagent_id, turn_id));
 CREATE TABLE subagent_started_turns (subagent_id TEXT, turn_id TEXT, started_at TEXT, PRIMARY KEY (subagent_id, turn_id));
 CREATE TABLE subagent_cap_raise (parent_session_key TEXT PRIMARY KEY, steps INTEGER NOT NULL, raised_at INTEGER NOT NULL);
+CREATE TABLE subagent_remote_spend (subagent_id TEXT NOT NULL, at INTEGER NOT NULL, cents INTEGER NOT NULL DEFAULT 0, tokens INTEGER NOT NULL DEFAULT 0, cache_read_tokens INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE messages (id TEXT PRIMARY KEY, session_key TEXT, role TEXT, content TEXT, blocks TEXT, timestamp TEXT, cost_cents REAL,
   usage_prompt_tokens INTEGER, usage_completion_tokens INTEGER, cache_read_tokens INTEGER, cache_creation_tokens INTEGER);
 CREATE TABLE topics (id TEXT PRIMARY KEY, session_key TEXT);

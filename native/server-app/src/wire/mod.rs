@@ -10,7 +10,7 @@ use crate::App;
 mod agents;
 mod agents_around;
 pub(crate) mod attention;
-mod browser;
+pub(crate) mod browser;
 mod browser_api;
 mod capacity;
 mod chat;
@@ -48,6 +48,7 @@ pub(crate) mod system_around;
 mod tasks;
 mod tasks_api;
 mod terminals;
+mod test_surface;
 pub(crate) mod turn_ceiling;
 mod usage;
 mod voice_call;
@@ -91,6 +92,7 @@ pub fn install(app: &Arc<App>) {
     tasks::install(app);
     tasks_api::install(app);
     terminals::install(app);
+    test_surface::install(app);
     usage::install(app);
     voice_call::install(app);
     worktrees::install(app);
@@ -134,9 +136,11 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         .merge(tasks::router(app))
         .merge(tasks_api::router(app))
         .merge(terminals::router(app))
+        .merge(test_surface::router(app))
         .merge(usage::router(app))
         .merge(voice_call::router(app))
         .merge(worktrees::router(app))
+        .layer(axum::middleware::from_fn(test_surface::route_fault))
         .layer(axum::middleware::from_fn_with_state(app.clone(), request_log::logged))
 }
 

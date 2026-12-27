@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
 use serde_json::{json, Map, Value};
+use topics_server_core::js::{iso_time, now_ms};
 use topics_server_core::rusqlite::{self, Connection};
 
 use crate::api::{LandRunOpts, LandingTicket};
@@ -15,11 +16,14 @@ use crate::flow::{Flow, FlowOptions, FlowPorts};
 use crate::github::node_delivery_meter::MeterLimits;
 use crate::github::same_red_redelivery::CommitFiles;
 use crate::ports::flow::*;
-use crate::ports::{Answer, Card, QueueMode, ThreadComment, ThreadRules, Thrown};
+use crate::ports::{Answer, Card, ConflictHost, ConflictPulls, QueueMode, Runner, StepMark, ThreadComment, ThreadRules, Thrown};
+use super::{LocalRunner, NoPulls};
 use crate::records::queue::LandingQueue;
 
 pub const SCHEMA: &str = "
-CREATE TABLE tasks (id TEXT PRIMARY KEY, archived INTEGER, claude_task_id TEXT, human_ask_by TEXT, description TEXT, ai_review_reminded_at TEXT, prior_commit TEXT, landing_witnessed INTEGER, ai_review_person_commit TEXT);
+CREATE TABLE tasks (id TEXT PRIMARY KEY, archived INTEGER, claude_task_id TEXT, human_ask_by TEXT, description TEXT, ai_review_reminded_at TEXT, prior_commit TEXT, landing_witnessed INTEGER, ai_review_person_commit TEXT,
+  text TEXT, status TEXT, project_id TEXT, auto_merge_intent TEXT, delivery_branch TEXT, delivery_commit TEXT, checks_json TEXT, land_intent_at TEXT);
+CREATE TABLE card_step_log (card_id TEXT, step TEXT, owner TEXT, actor TEXT, quote TEXT, at TEXT);
 CREATE TABLE pending_deliveries (task_id TEXT PRIMARY KEY, pathname TEXT, body_json TEXT, commit_sha TEXT, created_at TEXT, rounds INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE scheduled_review_judgments (at INTEGER);
 CREATE TABLE scheduled_review_outcomes (task_id TEXT, commit_sha TEXT, outcome TEXT, reason TEXT, at TEXT);
@@ -190,6 +194,7 @@ impl World {
             gate: self.clone(),
             checks: self.clone(),
             router: self.clone(),
+            conflicts: self.clone(),
         };
         Flow::new(ports, options, landings)
     }
@@ -560,6 +565,14 @@ impl FlowCiPhase for World {
     fn return_to_ci_phase(&self, _project_id: &str, task_id: &str) {
         self.log_call(json!(["returnToCi", task_id]));
     }
+    fn return_or_land(&self, _project_id: &str, task_id: &str) -> Result<CiReturn, String> {
+        self.log_call(json!(["returnOrLand", task_id]));
+        Ok(match self.word("returnOrLand", "no").as_str() {
+            "taken" => CiReturn::Taken,
+            "land" => CiReturn::Land,
+            _ => CiReturn::No,
+        })
+    }
     fn red_comment_of(&self, _task_id: &str) -> Result<Option<String>, String> {
         Ok(None)
     }
@@ -673,6 +686,48 @@ impl FlowScheduled for World {
     }
     fn thread_as_text(&self, _thread: &[Value]) -> String {
         String::new()
+    }
+}
+
+/// The conflict step over the world: no repository unless `integrationRepo` names one.
+impl ConflictHost for World {
+    fn runner(&self) -> &dyn Runner {
+        &LocalRunner
+    }
+    fn conflicted_files(&self, stdout: &str) -> Vec<String> {
+        stdout.lines().skip(1).take_while(|l| !l.is_empty()).map(str::to_owned).collect()
+    }
+    fn realign_dir(&self) -> Result<String, String> {
+        Err("no folder for a realign".into())
+    }
+    fn regenerate_manifest(&self, _cwd: &str) -> bool {
+        false
+    }
+    fn switch_branch(&self, _task_id: &str, _branch: &str) -> Result<bool, String> {
+        Ok(false)
+    }
+    fn on_node(&self, _card: &Value) -> bool {
+        false
+    }
+    fn set_delivery_branch(&self, _task_id: &str, _branch: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn mark(&self, task_id: &str, mark: StepMark<'_>) -> Result<bool, String> {
+        let (step, quote, owner) = match mark {
+            StepMark::Log { step, quote, owner } => (step, Some(quote), owner),
+            StepMark::ConflictForPerson(commit) => ("conflict_waiting", commit, Some("person")),
+            StepMark::PersonLook(commit) => ("person_look", commit, Some("person")),
+            StepMark::ConflictByAi => ("conflict_by_ai", None, Some("ai_ask")),
+            StepMark::ReviewOk(commit) => ("review_ok", Some(commit), None),
+        };
+        let done = guard(&self.db).execute("INSERT INTO card_step_log VALUES (?, ?, ?, 'system', ?, ?)", rusqlite::params![task_id, step, owner, quote, iso_time(now_ms())]);
+        done.map(|n| n > 0).map_err(|e| e.to_string())
+    }
+    fn pulls(&self) -> Result<Box<dyn ConflictPulls + '_>, String> {
+        Ok(Box::new(NoPulls))
+    }
+    fn red_rounds_spent(&self, _comments: &[Value]) -> bool {
+        self.yes("redRoundsSpent")
     }
 }
 

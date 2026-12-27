@@ -31,6 +31,25 @@ pub struct HookEntry {
     /// `pre-tool` and `post-tool` only: tool names joined by `|`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool: Option<String>,
+    /// `turn-end` only: the turn this hook asks for is the install's end-of-work
+    /// turn, the one the automatic archive waits for (CHAT-CLOSE-02).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub end_of_work: bool,
+}
+
+/// Which `turn-end` hook asked for one more turn, as its row records it.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HookAsker {
+    pub hook: String,
+    pub end_of_work: bool,
+}
+
+/// The name of the script in a command: its last word with a path, or the first.
+fn script_name(cmd: &str) -> String {
+    let words = || js_trim(cmd).split_whitespace();
+    let path = words().rfind(|w| w.contains('/')).or_else(|| words().next()).unwrap_or("");
+    path.rsplit('/').next().unwrap_or("").replace(['"', '\''], "").chars().take(80).collect()
 }
 
 /// What the command reads on stdin: `hook_event_name`, `session_id`, `cwd`,
@@ -46,6 +65,8 @@ pub struct HookOutcome {
     /// The next turn a `turn-end` hook asked for.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub continue_with: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub asked_by: Option<HookAsker>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub updated_input: Option<Map<String, Value>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -157,7 +178,12 @@ pub fn parse_hooks_config(raw: Option<&str>) -> (Vec<HookEntry>, Vec<String>) {
         if tool.is_some_and(|t| !tooled || !t.is_string()) {
             warnings.push(format!("hooks[{i}] ({event}) declares \"tool\", which only a pre-tool or post-tool hook may use as a string; ignored"));
         }
+        let closing = item.get("endOfWork");
+        if closing.is_some_and(|e| event != "turn-end" || !e.is_boolean()) {
+            warnings.push(format!("hooks[{i}] ({event}) declares \"endOfWork\", which only a turn-end hook may use as true or false; ignored"));
+        }
         hooks.push(HookEntry {
+            end_of_work: event == "turn-end" && closing == Some(&Value::Bool(true)),
             event: event.to_string(),
             cmd: cmd.to_string(),
             timeout_ms: Some(clamp_timeout(timeout.and_then(Value::as_f64), event)),
@@ -321,8 +347,12 @@ impl LifecycleHooks {
                 started.elapsed().as_millis()
             ));
             // A refusal stops the chain, and so does the first continuation.
-            if !outcome.ok || outcome.continue_with.is_some() {
+            if !outcome.ok {
                 return outcome;
+            }
+            if outcome.continue_with.is_some() {
+                let asked_by = Some(HookAsker { hook: script_name(&hook.cmd), end_of_work: hook.end_of_work });
+                return HookOutcome { asked_by, ..outcome };
             }
             if let Some(input) = outcome.updated_input {
                 current.insert("tool_input".into(), Value::Object(input.clone()));
@@ -342,6 +372,11 @@ impl LifecycleHooks {
     /// Is there at least one hook for `event`?
     pub fn declares(&self, event: &str) -> bool {
         self.load().iter().any(|h| h.event == event)
+    }
+
+    /// Is a `turn-end` hook declared as the one that closes a chat's work?
+    pub fn declares_end_of_work(&self) -> bool {
+        self.load().iter().any(|h| h.end_of_work)
     }
 }
 

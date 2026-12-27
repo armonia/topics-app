@@ -3,6 +3,7 @@
 
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
+use topics_server_chat::checks::topics_hook_script::TOPICS_SECRET_CLI_RULE;
 use topics_server_core::js::stringify;
 
 use crate::ports::provider::ClaudeHooks;
@@ -161,7 +162,7 @@ pub fn build_claude_args(opts: &SpawnArgs, hooks: &dyn ClaudeHooks) -> Vec<Strin
         Some(ToolTrim::Dispatched) => TRIMMED_TOOLS_DISPATCHED.into(),
         None => Vec::new(),
     };
-    for name in HEADLESS_DISALLOWED_TOOLS.into_iter().chain(NATIVE_DELEGATION_TOOLS) {
+    for name in HEADLESS_DISALLOWED_TOOLS.into_iter().chain(NATIVE_DELEGATION_TOOLS).chain([TOPICS_SECRET_CLI_RULE]) {
         if !disallowed.contains(&name) {
             disallowed.push(name);
         }

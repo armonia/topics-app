@@ -19,6 +19,7 @@ use hyper::{Method, Request, Response, StatusCode};
 use serde_json::{json, Value};
 use topics_server_app::wire::restart;
 use topics_server_app::App;
+use topics_server_browser::socket::ShellLink;
 use topics_server_chat_around::api::SharedWait;
 use topics_server_core::js;
 use topics_server_fleet::machine::inputs::query_value;
@@ -115,6 +116,7 @@ async fn answer(State(control): State<Control>, ConnectInfo(caller): ConnectInfo
             });
             reply(StatusCode::ACCEPTED, json!({ "ok": true }))
         }
+        (&Method::GET, "/__daemon/background-browser") => background_browser(&control.app),
         (&Method::GET, "/__daemon/idle") => idle(&control).await,
         (&Method::POST, "/__daemon/restart-when-idle") => restart_when_idle(&control).await,
         (&Method::POST, "/__daemon/primary-reclaim") => primary_reclaim(&control).await,
@@ -127,6 +129,21 @@ async fn answer(State(control): State<Control>, ConnectInfo(caller): ConnectInfo
         (&Method::POST, "/__daemon/worktree-gc") => worktree_gc(&control.app, req.uri().query()).await,
         _ => next.run(req).await,
     }
+}
+
+/// The desktop shell listens here for the pages to host in the background: one
+/// order per line, for as long as it stays connected.
+fn background_browser(app: &App) -> Response<Body> {
+    let Some(link) = app.services.find::<ShellLink>() else {
+        return not_wired("server-browser::socket::ShellLink");
+    };
+    let Some(orders) = link.open() else {
+        return reply(StatusCode::CONFLICT, json!({ "error": "another desktop app is already connected" }));
+    };
+    let mut res = Response::new(Body::from_stream(orders));
+    res.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("application/x-ndjson"));
+    res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    res
 }
 
 /// Whether a turn is in flight. 503 when it cannot be told: never "idle".

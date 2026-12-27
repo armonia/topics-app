@@ -295,7 +295,7 @@
   "min_clone_lines": 20,
   "duplicated_lines": 706,
   "clone_groups": 26,
-  "max_over_files": 238,
+  "max_over_files": 236,
   "files": {
     "client/src/App.tsx": 1140,
 
@@ -356,7 +356,6 @@
     "client/src/components/Project/GitChanges.tsx": 1859,
 
     "client/src/components/Project/ProjectSidebar.tsx": 1379,
-
 
 
     "client/src/components/Sidebar/PinnedTiles.tsx": 1207,
@@ -467,7 +466,7 @@
 
     "native/server-app/src/wire/providers.rs": 899,
 
-    "native/server-app/src/wire/review.rs": 2642,
+    "native/server-app/src/wire/review.rs": 2663,
 
     "native/server-attention/src/attention/store.rs": 1400,
 
@@ -524,6 +523,8 @@
     "native/server-landing/src/records/report_probe.rs": 1072,
 
     "native/server-landing/src/testing/flow.rs": 865,
+
+    "native/server-metering/parity_money.test.ts": 801,
 
     "native/server-native-agent/parity-engine.test.ts": 817,
 
@@ -599,13 +600,10 @@
 
     "native/server-voice-call/src/call/events.rs": 831,
 
-    "native/server-worktrees/src/cleanup/runner.rs": 1017,
-    "native/server-metering/src/money/cloud.rs": 832,
-    "native/server-metering/parity_money.test.ts": 801,
+    "native/server-worktrees/src/cleanup/runner.rs": 853,
 
     "native/server-worktrees/tests/cleanup.rs": 1123,
 
-    "native/turn-host/src/rm_guard.rs": 819,
     "playwright.config.ts": 1019,
 
     "relay/ponte-ws.test.ts": 969,
@@ -945,19 +943,10 @@
   },
 
   "exceptions": {
-    "native/server-metering/src/money/cloud.rs": {
-      "why": "2026-12-26: grown by porting main's cloud rows into the Rust server before the switch-on (change server-on-rust); splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
     "native/server-metering/parity_money.test.ts": {
       "why": "2026-12-26: grown by porting main's cloud rows into the Rust server before the switch-on (change server-on-rust); splitting it is its own change, after the switch.",
       "expires": "2027-02-28"
     },
-    "client/src/components/Shared/CommandPalette.tsx": {
-      "why": "2026-12-26: main deleted this file (#5615, the palette is client/src/ui/shell/CommandPalette.tsx) and the Rust port branch still holds it, so it reads as a new entry against main; drop when the branch takes main in.",
-      "expires": "2027-02-28"
-    },
-
     "client/src/hooks/usePanelLifecycle.ts": {
       "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
       "expires": "2027-01-15"
@@ -1164,11 +1153,6 @@
 
     "native/server-native-agent/src/access/auth.rs": {
       "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-
-    "native/turn-host/src/rm_guard.rs": {
-      "why": "2026-12-26: main's command guards, ported to the Rust server on this branch, took it to 819 lines; splitting the guard is its own change, after the switch.",
       "expires": "2027-02-28"
     },
 

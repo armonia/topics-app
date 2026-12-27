@@ -1,6 +1,8 @@
 //! `native/server-browser` in the server without Bun: the engine, `/ws/browser`
 //! and the native panes.
 
+pub(crate) mod pages;
+
 use std::sync::{Arc, Weak};
 
 use axum::Router;
@@ -91,6 +93,7 @@ pub fn install(app: &Arc<App>) {
     // The one engine of the process; it sweeps the orphans of a dead server.
     let engine = slice::engine(&app.ctx, hooks(app, &hub));
     hub.attach(Arc::new(ChromiumPane::new(engine.clone(), slice::engine_registry())));
+    pages::install(app, &hub);
     app.services.put(engine);
     app.services.put(Arc::new(PanesHandle(hub.clone())));
     app.services.put(hub);
@@ -102,4 +105,5 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
 
 pub fn start(app: &Arc<App>) {
     app.services.get::<PaneHub>().start_heartbeat();
+    pages::start(app);
 }

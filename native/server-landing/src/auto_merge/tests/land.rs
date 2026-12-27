@@ -295,8 +295,15 @@ fn origin_and_the_local_main_in_conflict_is_not_the_cards_fault() {
 
 #[test]
 fn a_conflict_is_aborted_and_goes_back_to_the_agent() {
-    let (result, asked) = World::default().answers("merge --no-ff", 1, "").land(None);
-    assert!(matches!(result, AutoMergeResult::Conflict { conflict_files: None, realign_conflict: None, .. }));
+    let (result, asked) = World::default().answers("merge --no-ff", 1, "").answers("diff --diff-filter=U", 0, "a.ts\nb.ts\n").land(None);
+    assert!(matches!(result, AutoMergeResult::Conflict { conflict_files: None, realign_conflict: None, merge_conflict_files: Some(files), .. } if files == ["a.ts", "b.ts"]));
+    assert!(asked.contains(&"merge --abort".to_owned()));
+}
+
+#[test]
+fn a_merge_that_failed_with_no_conflicting_file_is_nobodys_conflict() {
+    let (result, asked) = World::default().answers("merge --no-ff", 128, "").land(None);
+    assert!(matches!(result, AutoMergeResult::Skipped(s) if s.code == Some(Code::MergeFailed)));
     assert!(asked.contains(&"merge --abort".to_owned()));
 }
 

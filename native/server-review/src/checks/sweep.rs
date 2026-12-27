@@ -144,8 +144,8 @@ impl ReviewSweep {
         Ok(Step::Measure { slot: Slot { inner: inner.clone(), task_id: t.id.clone() }, tries, now })
     }
 
-    /// A card waiting in review whose pull request conflicts with main goes back
-    /// to its agent. Asked of a green card, and of one with a decided land, whose
+    /// A card waiting in review whose pull request conflicts with main: the
+    /// conflict step takes it. Asked of a green card, and of one with a decided land, whose
     /// land may wait on a CI that never runs on a conflict (and must not be in
     /// flight: then the conflict is that land's to meet).
     pub async fn probe_conflict(&self, t: &SweepTask) -> Result<bool, String> {
@@ -165,22 +165,14 @@ impl ReviewSweep {
             return Ok(false);
         }
         if inner.desk.conflict_for_person(&t.id, decided) {
+            inner.desk.leave_conflict_to_person(&t.project_id, &t.id, filled(&t.delivery_commit));
             if decided {
                 inner.desk.drop_land_for_conflict(&t.project_id, &t.id);
             }
             return Ok(false);
         }
-        inner.desk.warn(&format!("[review-sweep] {}: la PR è in conflitto con main, torna all'agente", head16(&t.id, 8)));
-        let why = format!(
-            "La pull request di `{branch}` è in conflitto con main: così non può atterrare. \
-             Rifai la base del ramo (`git fetch origin main && git rebase origin/main`, mai un merge di main nel ramo), risolvi durante la rebase, `git rebase --continue` e rimetti in review."
-        );
-        let moved = inner.desk.bounce_with_reason(&t.project_id, &t.id, &why, false)?;
-        // The send-back cap refused it: nobody automatic will take this one.
-        if !moved && decided {
-            inner.desk.drop_land_for_conflict(&t.project_id, &t.id);
-        }
-        Ok(moved)
+        inner.desk.warn(&format!("[review-sweep] {}: la PR è in conflitto con main", head16(&t.id, 8)));
+        inner.desk.return_conflict(&t.project_id, &t.id).await
     }
 }
 
@@ -261,12 +253,13 @@ mod tests {
     use super::*;
     use crate::ports::checks::BoxFuture;
 
-    /// A conflicting pull request, and a send-back the cap refuses.
+    /// A conflicting pull request.
     #[derive(Default)]
     struct Desk {
         person: bool,
         asked: AtomicUsize,
-        bounced: AtomicUsize,
+        returned: AtomicUsize,
+        left: AtomicUsize,
         dropped: AtomicUsize,
     }
 
@@ -291,8 +284,14 @@ mod tests {
             done(Ok(()))
         }
         fn bounce_with_reason(&self, _: &str, _: &str, _: &str, _: bool) -> Result<bool, String> {
-            self.bounced.fetch_add(1, Ordering::SeqCst);
             Ok(false)
+        }
+        fn return_conflict(&self, _: &str, _: &str) -> BoxFuture<Result<bool, String>> {
+            self.returned.fetch_add(1, Ordering::SeqCst);
+            done(Ok(true))
+        }
+        fn leave_conflict_to_person(&self, _: &str, _: &str, _: Option<&str>) {
+            self.left.fetch_add(1, Ordering::SeqCst);
         }
         fn review_pr_mergeable(&self, _: &str, _: &str) -> BoxFuture<Option<String>> {
             self.asked.fetch_add(1, Ordering::SeqCst);
@@ -330,7 +329,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_decided_land_on_a_conflict_is_sent_back_or_dropped_at_every_sweep() {
+    async fn a_decided_land_on_a_conflict_meets_the_step_or_a_person_at_every_sweep() {
         let task = SweepTask {
             id: "c".into(),
             project_id: "p".into(),
@@ -346,10 +345,12 @@ mod tests {
             let desk = Arc::new(Desk { person, ..Desk::default() });
             let sweep = ReviewSweep::new(desk.clone(), 1);
             for _ in 0..2 {
-                assert_eq!(sweep.probe_conflict(&task).await, Ok(false));
+                assert_eq!(sweep.probe_conflict(&task).await, Ok(!person));
             }
             let count = |n: &AtomicUsize| n.load(Ordering::SeqCst);
-            assert_eq!((count(&desk.asked), count(&desk.bounced), count(&desk.dropped)), (2, if person { 0 } else { 2 }, 2));
+            let theirs = if person { 2 } else { 0 };
+            assert_eq!((count(&desk.asked), count(&desk.returned)), (2, 2 - theirs));
+            assert_eq!((count(&desk.left), count(&desk.dropped)), (theirs, theirs));
         }
     }
 }

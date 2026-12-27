@@ -62,7 +62,7 @@ pub(crate) fn review_decision(svc: &TaskService, args: &ReviewDecisionArgs) -> R
     // The bounce cap binds this door too. A refused send back leaves the card
     // in review with the question for the owner.
     let description = text(&row, "description").unwrap_or_default();
-    if let Some(verdict) = svc.ports.cap_review_bounce(svc.db, task_id, &row.to_value(), target, &description, "human", by) {
+    if let Some(verdict) = svc.ports.cap_review_bounce(svc.db, task_id, &row.to_value(), target, &description, "human", by, args.comment.as_deref()) {
         if let Some(note) = verdict.note {
             let _ = comments::add_comment(
                 svc,
