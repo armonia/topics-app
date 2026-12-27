@@ -86,14 +86,14 @@ const ROOTS = ["client/src", "server", "shared", "scripts", "tests"];
  * itself.
  */
 export const PROJECT_WORDS = new Set([
-  // unversioned: the open cards no version holds (`client/src/components/Board/goals.ts`).
-  "unversioned",
   // breadcrumb: the trail of levels before a name (`client/src/components/Shared/BreadcrumbTrail.tsx`, LAYOUT-TITLE-02).
   "breadcrumb",
   // began: past tense of "begin", which the list lacks (`server/services/machine-heat.test.ts`).
   "began",
   // heaviest: the process that weighs most on the computer (`server/services/machine-heat.ts`).
   "heaviest",
+  // unversioned: the open cards no version holds (`client/src/components/Board/goals.ts`).
+  "unversioned",
   // hobbies: plural of "hobby", the projects paused first when the computer is hot (`server/boot/machine-heat-wiring.ts`).
   "hobbies",
   // pausable: a command that survives being stopped and continued (`server/services/machine-heat.ts`).
