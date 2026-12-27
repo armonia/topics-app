@@ -1,6 +1,7 @@
 /**
  * @covers KANBAN-76
  * @covers KANBAN-77
+ * @covers KANBAN-CLOUD-ROUND-01
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
