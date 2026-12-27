@@ -83,7 +83,8 @@ export function createAccountResetsRoute(ctx: Pick<AppContext, "json" | "db" | "
     if (resp.status === 404 || resp.status === 501) return refused(501, "hub-cannot", "this hub cannot use a reset");
     const body = obj(await resp.json().catch(() => null));
     if (!resp.ok || body?.ok === false) return refused(502, "failed", String(body?.error ?? `hub answered ${resp.status}`));
-    return json({ ok: true });
+    // Only the hub's own yes counts as used: any other 200 leaves it unknown.
+    return body?.ok === true ? json({ ok: true }) : refused(504, "unknown", "the hub did not say whether the reset was used");
   };
 
   return async (req: Request, pathname: string, method: string): Promise<Response | null> => {

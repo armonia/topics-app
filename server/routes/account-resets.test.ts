@@ -104,6 +104,8 @@ describe("HUBBR-23: quota resets per account", () => {
     expect((await use("two@example.test")).body.code).toBe("hub-cannot");
     answer = () => json({ ok: false, error: "too early" });
     expect((await use("two@example.test")).body).toEqual({ code: "failed", error: "too early" });
+    answer = () => new Response("<html>", { status: 200 });
+    expect((await use("two@example.test")).body.code).toBe("unknown");
     answer = () => { throw new Error("socket closed"); };
     expect((await use("two@example.test")).body.code).toBe("unknown");
   });
