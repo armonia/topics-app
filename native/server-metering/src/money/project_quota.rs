@@ -268,7 +268,7 @@ pub fn count_project_quota(
         let project = filled(c.project_id.as_deref());
         let e = table.of(project, c.project_path.as_deref().filter(|_| project.is_some()));
         if e.path.is_none() {
-            e.path.clone_from(&c.project_path);
+            e.path = c.project_path.as_deref().map(str::to_string);
         }
         let points = c.points.unwrap_or(0.0);
         let in_24h = c.ts > since_24h;

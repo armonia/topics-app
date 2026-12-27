@@ -243,7 +243,8 @@ function script(seed: number) {
     const op = ["request", "request", "request", "renew", "release", "status"][pick(6)]!;
     return {
       op, now, id: ids[pick(ids.length)]!, label: `l${pick(3)}`, pid: pick(3) ? 100 + pick(4) : null,
-      mem: [null, 0.5, 1.25, 4, 5.9, 9, 40][pick(7)], cpu: [null, 10, 85, 86.5, 99][pick(5)], load: [null, 1.2, 2, 2.04, 9][pick(5)],
+      mem: [null, 0.5, 1.25, 4, 5.9, 9, 40][pick(7)], cpu: [null, 10, 85, 86.5, 99][pick(5)],
+      load: [null, 0.5, 1.7, 2, 2.4][pick(5)],
       dead: pick(5) ? [] : [100 + pick(4)],
     };
   });

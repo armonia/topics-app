@@ -33,7 +33,7 @@ use crate::App;
 
 mod collector;
 mod gate;
-pub(super) use gate::cleanup_gate;
+pub(super) use gate::{cleanup_gate, trash_door};
 pub(crate) mod host;
 mod lifecycle;
 mod register;

@@ -14,6 +14,8 @@ mod metering_slice;
 mod tasks_api_slice;
 pub mod gate;
 pub mod listen;
+pub mod memory;
+pub mod program;
 pub mod proxy;
 pub mod slices;
 pub mod solo;
