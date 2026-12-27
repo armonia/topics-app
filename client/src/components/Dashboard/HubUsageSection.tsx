@@ -140,7 +140,7 @@ export function HubUsageSection({ kpis, children }: { kpis: DashboardKPIs | null
 
   return (
     <div data-testid="hub-usage-section" className="@container flex flex-col">
-      <header className="sticky top-0 z-[2] flex h-9.5 flex-none items-center gap-2 border-b border-app-border bg-app-bg px-4 @max-2xl:px-3">
+      <header className="sticky top-(--chat-gutter,0px) z-[2] flex h-9.5 flex-none items-center gap-2 border-b border-app-border bg-app-bg/85 px-4 backdrop-blur-lg backdrop-saturate-150 @max-2xl:px-3">
         <BarChart3 size={14} className="flex-none text-app-text-muted" aria-hidden="true" />
         <h1 className="m-0 text-prose font-semibold text-app-text">{tr('usage.open')}</h1>
         <span className="flex-1" />

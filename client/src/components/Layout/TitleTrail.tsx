@@ -117,7 +117,7 @@ export function TitleTrail({ pane, projectPath, label, underProject, peers, labe
 
   if (!underProject && pieces.length === 0) return null;
   return (
-    <div data-testid="title-trail" className={`flex min-w-0 items-center ${LEVELS_NEED_ROOM}`} style={{ flexShrink: GIVES_WAY }}>
+    <div data-testid="title-trail" className={`title-piece flex min-w-0 items-center rounded-lg ${LEVELS_NEED_ROOM}`} style={{ flexShrink: GIVES_WAY }}>
       {pieces.map((piece, i) => (
         <Fragment key={piece.key}>
           {(i > 0 || underProject) && <BreadcrumbSeparator size={12} next={piece.label} menu={piece.beside} />}

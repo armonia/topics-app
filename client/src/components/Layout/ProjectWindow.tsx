@@ -657,7 +657,7 @@ export function ProjectWindowPane({
         <Suspense fallback={sidebarCollapsed ? null : (
           <div
             aria-hidden
-            className="chrome-glass flex-shrink-0 bg-app-chrome border-r border-app-border"
+            className={`chrome-glass flex-shrink-0 bg-app-chrome border-r border-app-border ${chromeless ? 'mt-[var(--chrome-bar-h,0px)]' : ''}`}
             style={{ width: readProjectSidebarWidth(projectPath) }}
           />
         )}>

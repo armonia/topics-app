@@ -1282,7 +1282,9 @@ export function ProjectSidebar({
       // ISLANDS, not one panel (25/11: each section a card of its own): the
       // column has no ground or edge of its own, each section is a card
       // (SECTION_ISLAND) on the window's ground.
-      className="flex-shrink-0 flex flex-col overflow-hidden relative"
+      // With its commands on the title row (`inlineBare`) the project starts
+      // behind that row: the column steps below it by itself.
+      className={`flex-shrink-0 flex flex-col overflow-hidden relative ${inlineBare ? 'mt-[var(--chrome-bar-h,0px)]' : ''}`}
       style={{ width: sidebarWidth }}
     >
       {/* Maniglia sul bordo destro: invisibile, si annuncia col cursore.

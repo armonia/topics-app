@@ -22,6 +22,11 @@ export const ISLAND_RADIUS = 10;
  * Off, the wrapper is `display: contents`: the same element either way, so
  * switching it never remounts the page underneath.
  *
+ * A new tab is no page yet: it is one of the app's own, so it fills the cell and
+ * scrolls under the bar like them (`.browser-cell:has(…)`, index.css). Asked of
+ * the DOM and not of the pane's address, which is saved late: for a moment the
+ * native page would have stood over the title.
+ *
  * `besideColumn`: the project's column of islands is on the left, and its
  * islands' own margin already makes the gap.
  */
@@ -32,7 +37,7 @@ export function BrowserIsland({ on, besideColumn = false, children }: { on: bool
       data-native-card-radius={on ? ISLAND_RADIUS : undefined}
       // Top level with the column's first island, 6px off the window's right
       // and bottom edges like its last one (measured in SPLIT-03f).
-      className={on ? `flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden mb-1.5 mr-1.5 ${besideColumn ? '' : 'ml-1.5'}` : 'contents'}
+      className={on ? `flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden mb-1.5 mr-1.5 browser-cell ${besideColumn ? '' : 'ml-1.5'}` : 'contents browser-cell'}
       style={on ? { borderRadius: ISLAND_RADIUS } : undefined}
     >
       {children}
