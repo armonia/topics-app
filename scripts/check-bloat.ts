@@ -80,7 +80,6 @@ const GROWTH_FLOOR = 120;
  * generator is the thing to review.
  */
 const EXCLUDED = [
-  "server/db/migrations-embedded.ts", // written by scripts/gen-migrations-manifest.ts
   "client/src/lib/generated-shortcuts.ts", // written by scripts/gen-shortcuts.ts
   "desktop-tauri/src-tauri/src/tray_loader_frames.rs", // written by scripts/gen-tray-loader-frames.ts
 ];
@@ -696,13 +695,9 @@ function main(): void {
     // The floor matters more than the percentage on the small end: 5% of an
     // 810-line file is 40 lines, which is one honest bug fix. The gate is not
     // trying to stop a commit, it is trying to stop a file from doubling.
-    // When main sits at (or past) the ceiling, the PR is judged on the growth it
-    // brings: up to GROWTH_FLOOR over the size main had.
-    const ceiling = Math.max(
-      was + GROWTH_FLOOR,
-      Math.floor(was * tol),
-      typeof onBase === "number" ? onBase + GROWTH_FLOOR : 0,
-    );
+    // The base never raises the ceiling: a change that grows a file past it is
+    // red in its own pull request, not later on main, where it blocks everybody.
+    const ceiling = Math.max(was + GROWTH_FLOOR, Math.floor(was * tol));
     if (f.lines > ceiling) {
       problems.push(
         `GREW  ${f.file}: ${was} -> ${f.lines} lines (+${f.lines - was}, ceiling ${ceiling}).\n` +

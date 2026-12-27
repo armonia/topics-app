@@ -163,6 +163,9 @@ const FILE_EXTENSIONS = new Set((
   + 'py rb go rs java kt swift c h cc cpp hpp cs php lua sh bash zsh fish sql graphql vue svelte astro prisma tf lock log conf cfg svg tex rst'
 ).split(' '));
 
+/** Those of them that are also the end of a real address: `bun.sh`, `docs.rs`. */
+const DOMAIN_EXTENSIONS = new Set(['md', 'sh', 'rs', 'py', 'cc', 'tf']);
+
 /** First words of a line meant for a shell. Only decides whether «run» is
  *  offered as the SECOND row: a word missing here costs a `$`, never a risk. */
 const SHELL_WORDS = new Set((
@@ -205,7 +208,9 @@ function isAddress(text: string): boolean {
   // A local path carries a second slash or a dot; a lone `/word` is a command.
   if (text.startsWith('/')) return text.includes('/', 1) || text.includes('.');
   if (/^(localhost|\d{1,3}(\.\d{1,3}){3})(:\d+)?([/?#]|$)/i.test(text)) return true;
-  return /^[\p{L}\p{N}-]+(\.[\p{L}\p{N}-]+)*\.\p{L}{2,}(:\d+)?([/?#]\S*)?$/u.test(text);
+  const host = /^(?:[\p{L}\p{N}-]+\.)+(\p{L}{2,})(?::\d+)?(?:[/?#]\S*)?$/u.exec(text);
+  // No site ends in `.ts`: `server.ts` is a file, in a project or without one.
+  return !!host && (!FILE_EXTENSIONS.has(host[1].toLowerCase()) || DOMAIN_EXTENSIONS.has(host[1].toLowerCase()));
 }
 
 /** The declared script this text calls, whole, or null. */
