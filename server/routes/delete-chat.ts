@@ -1,14 +1,16 @@
 /**
- * `GET  /api/topics/:id/deletion`  → what «delete forever» would remove, and a single-use token.
- * `POST /api/topics/:id/deletion`  { token, cards? } → removes it, or says which piece would not go.
+ * `GET  /api/topics/:id/deletion`        → what «delete forever» would remove, and a single-use token.
+ * `GET  /api/topics/:id/deletion/files`  ?token= → the names of its files (reads the whole database).
+ * `POST /api/topics/:id/deletion`        { token, cards? } → removes it, or says which piece would not go.
  *
  * A PERSON'S GESTURE. Refused to anything that says it is not a person: the
  * server's own requests (scheduled jobs, sweeps), an agent credential (the MCP
  * bridge), a session token, a self-declared agent, and a request with no
- * browser `Origin`. There is no agent tool for it.
+ * browser `Origin`. There is no agent tool for it. The POST is also signed once
+ * a person key is registered (`isPersonForOwnSetting`).
  */
 import { randomBytes } from "node:crypto";
-import { join } from "node:path";
+import { basename, join, resolve, sep } from "node:path";
 import type { AppContext, RouteHandler, Topic } from "../types";
 import type { AIProvider } from "../providers";
 import { agentAuthOk } from "../lib/agent-auth";
@@ -17,13 +19,14 @@ import { cancelAsk } from "../lib/ask-user-bridge";
 import { defaultTranscriptHomes } from "../lib/chat-transcripts";
 import { instanceEntryPath, TOPIC_MEMORY } from "../lib/instance-files";
 import { claudeMemoryDir } from "../lib/native-parity";
+import { isPersonForOwnSetting, personOnlyBody } from "../lib/person-signature";
 import { claimedSessionKey, SESSION_TOKEN_HEADER, sessionTokenPath } from "../lib/session-token";
 import { parkTopicSession } from "../lib/session-parking";
 import { keeperDirFor } from "../lib/transcript-keeper";
 import { clearSnapshots } from "../context/snapshots";
 import { resolveContextIdForTopic } from "../browser-tool-dispatcher";
 import { archiveTopicFully } from "../services/archive-topic";
-import { deleteChatForever, surveyChatDeletion, type DeleteChatDeps } from "../services/delete-chat";
+import { deleteChatForever, surveyChatDeletion, surveyChatFiles, type DeleteChatDeps } from "../services/delete-chat";
 import { topicsHome } from "../services/daemon-state";
 import { isGlobalOrchestratorTopic } from "../services/global-orchestrator-session";
 import { recordRetirement } from "../services/retirement";
@@ -32,7 +35,7 @@ import { dropTurnCheckpoints } from "../services/turn-checkpoints";
 import { defaultMemoryStoresDeps, loadStores } from "./memory-stores";
 import { purgeTopicFromUiState } from "./topics-ui-state";
 import { SEND_NOW_STOP_CAUSE } from "../../shared/types";
-import type { DeletionPreview, DeletionRequest } from "../../shared/delete-chat";
+import type { DeletionFiles, DeletionPreview, DeletionRequest } from "../../shared/delete-chat";
 
 const TOKEN_TTL_MS = 10 * 60_000;
 const STOP_WAIT_MS = 15_000;
@@ -48,7 +51,8 @@ export function createDeleteChatRoutes(
   },
 ): RouteHandler {
   const { db, json, matchRoute, readJSON, getTopicById, broadcastToAll, activeStreams } = ctx;
-  const tokens = new Map<string, { topicId: string; expiresAt: number }>();
+  /** `files`: what the person was shown, set by the files request. */
+  const tokens = new Map<string, { topicId: string; expiresAt: number; files?: ReadonlySet<string> }>();
   const running = new Set<string>();
 
   const turnRunning = (sessionKey: string) => activeStreams.has(sessionKey) || turnInLine(sessionKey);
@@ -121,19 +125,52 @@ export function createDeleteChatRoutes(
     return notAPerson ? json({ error: "only a person can delete a chat, from the app", code: "person_only" }, 403) : null;
   }
 
-  return async function deleteChatRoutes(req, _url, pathname, method) {
-    const params = matchRoute(pathname, "/api/topics/:id/deletion");
-    if (!params || (method !== "GET" && method !== "POST")) return null;
+  const grantOf = (token: unknown, topicId: string) => {
+    const grant = typeof token === "string" ? tokens.get(token) : undefined;
+    return grant && grant.topicId === topicId && grant.expiresAt >= Date.now() ? grant : null;
+  };
+  const expired = () => json({ error: "the confirmation has expired: open it again", code: "confirmation_required" }, 409);
+  /** The name the person knows: an upload is stored behind the time it arrived. */
+  const shownName = (path: string) =>
+    path.startsWith(resolve(ctx.UPLOADS_DIR) + sep) ? basename(path).replace(/^\d{13}-/, "") : basename(path);
+
+  /** The chat of a request that may go on, or the answer that stops it. */
+  const chatOf = (req: Request, id: string): { topic: Topic } | { response: Response } => {
     const refused = refusal(req);
-    if (refused) return refused;
-    const topic = getTopicById(params.id);
-    if (!topic) return json({ error: "Topic not found" }, 404);
+    if (refused) return { response: refused };
+    const topic = getTopicById(id);
+    if (!topic) return { response: json({ error: "Topic not found" }, 404) };
     if (isGlobalOrchestratorTopic(db, topic.id)) {
-      return json({ error: "the global coordinator cannot be deleted", code: "orchestrator_topic_invariant" }, 403);
+      return { response: json({ error: "the global coordinator cannot be deleted", code: "orchestrator_topic_invariant" }, 403) };
+    }
+    return { topic };
+  };
+
+  return async function deleteChatRoutes(req, url, pathname, method) {
+    const filesParams = matchRoute(pathname, "/api/topics/:id/deletion/files");
+    if (filesParams && method === "GET") {
+      const found = chatOf(req, filesParams.id);
+      if ("response" in found) return found.response;
+      const grant = grantOf(url.searchParams.get("token"), found.topic.id);
+      if (!grant) return expired();
+      const files = await surveyChatFiles(serviceDeps(), found.topic);
+      grant.files = new Set(files.own);
+      grant.expiresAt = Date.now() + TOKEN_TTL_MS;
+      return json({ files: files.own.map(shownName), sharedFiles: files.shared.map(shownName) } satisfies DeletionFiles);
     }
 
+    const params = matchRoute(pathname, "/api/topics/:id/deletion");
+    if (!params || (method !== "GET" && method !== "POST")) return null;
+    // Before the body is read and before the token is spent: a refusal is retried signed.
+    if (method === "POST" && !refusal(req) && !(await isPersonForOwnSetting(req, db))) {
+      return json(personOnlyBody("deleting a chat forever"), 403);
+    }
+    const found = chatOf(req, params.id);
+    if ("response" in found) return found.response;
+    const { topic } = found;
+
     if (method === "GET") {
-      const survey = await surveyChatDeletion(serviceDeps(), topic);
+      const survey = surveyChatDeletion(serviceDeps(), topic);
       for (const [t, v] of tokens) if (v.expiresAt < Date.now()) tokens.delete(t);
       const token = randomBytes(16).toString("hex");
       tokens.set(token, { topicId: topic.id, expiresAt: Date.now() + TOKEN_TTL_MS });
@@ -141,8 +178,7 @@ export function createDeleteChatRoutes(
         topicId: topic.id,
         name: topic.name,
         messages: survey.messages,
-        files: survey.files.own.length,
-        sharedFiles: survey.files.shared.length,
+        openCards: survey.openCards,
         childChats: survey.childChats,
         turnRunning: survey.turnRunning,
         memoryCards: survey.cards.cards,
@@ -153,19 +189,19 @@ export function createDeleteChatRoutes(
     }
 
     const body = (await readJSON(req)) as Partial<DeletionRequest> | null;
-    const grant = typeof body?.token === "string" ? tokens.get(body.token) : undefined;
-    if (!grant || grant.topicId !== topic.id || grant.expiresAt < Date.now()) {
-      return json({ error: "the confirmation has expired: open it again", code: "confirmation_required" }, 409);
-    }
+    const grant = grantOf(body?.token, topic.id);
+    // Without the files request nothing was listed, so nothing was confirmed.
+    if (!grant?.files) return expired();
     tokens.delete(body!.token!);
     if (running.has(topic.id)) return json({ error: "this chat is already being deleted", code: "already_running" }, 409);
     running.add(topic.id);
     try {
       const cards = (Array.isArray(body!.cards) ? body!.cards : [])
         .filter((c) => typeof c?.storeId === "string" && typeof c?.file === "string");
-      const result = await deleteChatForever(serviceDeps(), topic, { cards });
+      const result = await deleteChatForever(serviceDeps(), topic, { cards, files: grant.files });
       if (!result.ok) {
-        return json({ error: "the chat was not deleted", code: "delete_incomplete", failures: result.failures }, 500);
+        const { ok: _ok, ...outcome } = result;
+        return json({ error: "the chat was not deleted", code: "delete_incomplete", ...outcome }, 500);
       }
       broadcastToAll({ type: "topic:deleted", topicId: topic.id, sessionKey: topic.sessionKey });
       return json({ ok: true });

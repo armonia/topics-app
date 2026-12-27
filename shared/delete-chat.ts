@@ -17,10 +17,8 @@ export interface DeletionPreview {
   topicId: string;
   name: string;
   messages: number;
-  /** Attachments, voice notes and screenshots that will be removed. */
-  files: number;
-  /** Files another chat or a card also uses: they stay. */
-  sharedFiles: number;
+  /** Cards still open that this chat works on: they stay, without it. */
+  openCards: string[];
   childChats: number;
   turnRunning: boolean;
   memoryCards: DeletionMemoryCard[];
@@ -30,6 +28,17 @@ export interface DeletionPreview {
   unreachableEngines: string[];
   /** Single use: the delete request must carry it. */
   token: string;
+}
+
+/**
+ * The files, asked apart (`GET …/deletion/files?token=`): finding who else
+ * names them reads the whole database, so the confirmation opens first.
+ */
+export interface DeletionFiles {
+  /** Names of the files that will be removed. */
+  files: string[];
+  /** Files of this chat that another chat or a card also names: they stay. */
+  sharedFiles: string[];
 }
 
 /** The parts of a chat a deletion can fail on. */
@@ -45,6 +54,20 @@ export type DeletionPart =
 export interface DeletionFailure {
   part: DeletionPart;
   detail: string;
+  /** Files only: how many went before it stopped, of how many. */
+  gone?: number;
+  total?: number;
+}
+
+/** What a deletion that stopped half way left behind. */
+export interface DeletionOutcome {
+  failures: DeletionFailure[];
+  /** Parts already gone for good. */
+  removed: DeletionPart[];
+  /** Parts not tried: they are still there. */
+  remaining: DeletionPart[];
+  /** The chat was already closed: it is now among the archived ones. */
+  archived: boolean;
 }
 
 export interface DeletionRequest {
