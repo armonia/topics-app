@@ -1193,7 +1193,7 @@ export function StandaloneChatGroup({
               {/* The strip's "+", kept where the strip went: it adds INTO this
                   cell, which the header's "+" cannot. */}
               <div className={`ml-auto mr-1.5 flex items-center ${TAB_GAP_CLASS} flex-shrink-0 app-no-drag`} {...NO_DRAG_REGION}>
-                {projectInTitle && <div ref={setTitleSlot} className="title-piece flex items-center rounded-lg empty:hidden" data-testid="title-project-tools" />}
+                {projectInTitle && <div ref={setTitleSlot} className="flex items-center empty:hidden" data-testid="title-project-tools" />}
                 {/* The commands of the page in front (`TitleCommands`). */}
                 {!projectInTitle && <div ref={setPageCommandsSlot} className="mr-1.5 flex items-center gap-2 empty:hidden" data-testid="title-page-commands" />}
                 {inSplit && activePaneId && (
