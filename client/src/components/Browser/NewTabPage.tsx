@@ -24,6 +24,7 @@ import { BrowserFavicon } from './BrowserFavicon';
 import { NewTabKeys, NewTabOption, NewTabSpace, type NewTabRow } from './NewTabRows';
 import { NewTabFrame } from './NewTabFrame';
 import { NewTabProject } from './NewTabProject';
+import { NewTabWho, type WhoAnswers } from './NewTabWho';
 import { AddMenuIcon } from '../Shared/AddMenuIcon';
 import { buildAddMenuItems, type AddMenuItem } from '../Shared/addMenuItems';
 import { useToast } from '../Shared/Toast';
@@ -38,7 +39,6 @@ import { ApiError, filesApi } from '../../lib/api';
 import { boardApi } from '../../lib/board';
 import { addBoardProject, familyLabelForPath, useNewProjectDir } from '../../lib/boardProjectsStore';
 import { isDesktop } from '../../lib/shell';
-import { SessionProfilePill, type ProfileSection, type ProviderModelOverride } from '../Chat/SessionProfilePill';
 import { openHome } from '../../lib/openHome';
 import { MOD, shortcut } from '../../lib/shortcutLabel';
 import { useClosedTabs } from '../../state/pane/adapters';
@@ -160,8 +160,8 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
   const [agentsOpen, setAgentsOpen] = useState(false);
   const agentBox = useRef<HTMLDivElement>(null);
   /** Who answers the chat born from here, and how hard: for that chat alone, never the usual one. */
-  const [who, setWho] = useState<{ override: ProviderModelOverride | null; effort: string | null }>({ override: null, effort: null });
-  const openWho = useRef<((mode?: 'open' | 'toggle', section?: ProfileSection) => void) | null>(null);
+  const [who, setWho] = useState<WhoAnswers>({ override: null, effort: null });
+  const openWho = useRef<(() => void) | null>(null);
   const openPicker = useRef<(() => void) | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const projectName = projectPath ? familyLabelForPath(projectPath) : undefined;
@@ -500,7 +500,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
     ...(addable.length > 0 ? [{ key: 'create:project', testId: 'new-tab-create-project', kind: 'create', value: 'project', text: tr('newTab.create.project'), icon: <FolderPlus size={ICON} />, keys: shortcut('P', { shift: true }), enter: tr('newTab.does.lookProjects'), run: () => askFor('projects') }] : []),
   ];
   /** What is already there and only opens: it creates nothing. */
-  const goTos = single.filter((item) => !CREATES.has(item.id)).map(rowOf);
+  const toOpen = single.filter((item) => !CREATES.has(item.id)).map(rowOf);
 
   const scripts: NewTabRow[] = !empty || !canConvert ? [] : [...index.sources.scripts]
     .map((s, i) => ({ s, rank: USUAL_SCRIPTS.includes(s.name) ? USUAL_SCRIPTS.indexOf(s.name) : USUAL_SCRIPTS.length + i }))
@@ -525,7 +525,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
     run: () => openChatAt(hit.topicId!, hit.messageId ?? undefined),
   }));
   /** Everything the arrows walk, top to bottom as it is drawn. */
-  const choices: NewTabRow[] = empty ? [...resume.flatMap(({ row }) => (row ? [row] : [])), ...create, ...goTos, ...scripts, ...topSites] : [...rows, ...wide.flatMap((g) => g.rows), ...said];
+  const choices: NewTabRow[] = empty ? [...resume.flatMap(({ row }) => (row ? [row] : [])), ...create, ...toOpen, ...scripts, ...topSites] : [...rows, ...wide.flatMap((g) => g.rows), ...said];
   const chosen = picked?.on === sameText ? choices.findIndex((c) => c.key === picked.key) : -1;
   // With a text the first row is already chosen; on the empty page nothing is,
   // and Enter there opens an empty chat.
@@ -647,13 +647,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
     <NewTabOption
       key={row.key} id={optionId(row.key)} row={row} active={row.key === activeKey} tall={isMobile} optionRef={row.key === 'create:agent' ? agentBox : undefined}
       forgetLabel={tr('newTab.forget', { host: siteKeyOf(row.value) })} onHover={() => pick(row.key)}
-      who={canConvert && row.key === whoOn && (
-        <SessionProfilePill
-          override={who.override} onChange={(override) => setWho((now) => ({ ...now, override }))}
-          effort={who.effort} onEffortChange={(effort) => setWho((now) => ({ ...now, effort }))}
-          projectId={projectPath ?? null} openRef={openWho} align="right"
-        />
-      )}
+      who={canConvert && row.key === whoOn && <NewTabWho value={who} onChange={setWho} projectPath={projectPath} openRef={openWho} />}
     />
   );
   const heading = 'flex h-7 items-end px-2 pb-1 text-mini font-semibold text-app-text-muted';
@@ -777,7 +771,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
             {resume.length > 0 && part('resume', tr('newTab.resume'), resume.map(({ key, row }) => (row ? option(row) : <NewTabSpace key={key} tall={isMobile} />)))}
             {create.length > 0 && part('create', tr('newTab.create'), create.map(option), 'grid-cols-2')}
             {agentsOpen && <NewTabAgentMenu anchorRef={agentBox} items={agentItems} label={tr('newTab.create.agent')} onClose={() => { setAgentsOpen(false); focusField(); }} />}
-            {goTos.length > 0 && part('goto', tr('newTab.goto'), goTos.map(option), 'grid-cols-2')}
+            {toOpen.length > 0 && part('goto', tr('newTab.goto'), toOpen.map(option), 'grid-cols-2')}
             {scripts.length > 0 && part('scripts', tr('newTab.run'), scripts.map(option))}
             {/* One a line where the pane is narrow: a name cut short is another site. */}
             {topSites.length > 0 && part('sites', tr('newTab.sites'), topSites.map(option), 'grid-cols-1')}
