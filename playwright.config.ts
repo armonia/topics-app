@@ -707,6 +707,10 @@ export default defineConfig({
         "**/chat-plain-reasoning-and-questions.spec.ts",
         // The page a chat points at, from a phone: the phone is Safari.
         "**/phone-page.spec.ts",
+        // An iPad is Safari: the edges a finger drags, and a chat with its strips.
+        "**/tablet-edges.spec.ts",
+        "**/tablet-chat.spec.ts",
+        "**/tablet-bar.spec.ts",
         "**/chat-running-action-no-jump.spec.ts",
         // Three lines of a message between sessions are cut by height and must be three on the engine that ships: line boxes round differently there.
         "**/session-messages.spec.ts",

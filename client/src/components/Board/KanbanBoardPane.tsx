@@ -281,7 +281,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
   // hand (see `useRowSnapHold`).
   const columnsSnap = useRowSnapHold(columnsScrollRef, activeId !== null);
   const holdColumnsSnap = columnsSnap.hold;
-  // Mobile-only affordance: the toolbar strip below scrolls horizontally with
+  // Touch-only affordance: the toolbar strip below scrolls horizontally with
   // a hidden scrollbar, so without a visible cue the actions past the right
   // edge are only discoverable by swiping blind. Tracks live scroll position
   // to fade out once the strip reaches its end.
@@ -1417,7 +1417,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
       </div>
       {toolbarOverflowRight && (
         <div
-          className="pointer-events-none absolute inset-y-0 right-0 flex w-8 items-center justify-end bg-gradient-to-l from-app-bg to-transparent sm:hidden"
+          className="pointer-events-none absolute inset-y-0 right-0 flex w-8 items-center justify-end bg-gradient-to-l from-app-bg to-transparent sm:not-pointer-coarse:hidden"
           data-testid="toolbar-overflow-affordance"
         >
           <ChevronRight className="h-3.5 w-3.5 shrink-0 text-app-text-muted" />
