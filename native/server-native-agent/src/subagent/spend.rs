@@ -6,7 +6,7 @@
 //! are this module's own tables.
 
 use std::collections::HashSet;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
 use topics_server_core::rusqlite::{self, params, params_from_iter, types::Value as Sql, Connection, OptionalExtension};
@@ -20,7 +20,6 @@ use crate::ports::SpendHost;
 /// Tables a host must declare as Rust's before switching this on.
 pub const OWNED_TABLES: &[&str] = &["subagent_cap_raise", "subagent_remote_spend"];
 
-pub const USD_PER_POINT: f64 = 4.0;
 pub const PARENT_WINDOW_MS: i64 = 24 * 60 * 60 * 1000;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -292,11 +291,13 @@ pub struct Spend {
     host: Arc<dyn SpendHost>,
     env: Env,
     clock: Arc<dyn Clock>,
+    /// The last ratio a reading could tell, shared by every clone.
+    last_ratio: Arc<Mutex<Option<f64>>>,
 }
 
 impl Spend {
     pub fn new(db: Db, host: Arc<dyn SpendHost>, env: Env, clock: Arc<dyn Clock>) -> Self {
-        Self { db, host, env, clock }
+        Self { db, host, env, clock, last_ratio: Arc::default() }
     }
 
     pub fn caps(&self) -> Result<SpendCaps, DbError> {
@@ -347,20 +348,27 @@ impl Spend {
         Ok(true)
     }
 
+    /// The ratio of the reading there is now; one that cannot tell keeps the
+    /// last that could, and `None` says there never was one.
+    fn ratio(&self) -> Option<f64> {
+        let now = points_per_weight(self.host.quota_reading());
+        let mut last = self.last_ratio.lock().unwrap_or_else(PoisonError::into_inner);
+        *last = now.or(*last);
+        *last
+    }
+
     /// What these sessions spent, plus the node children `remote_parents`
     /// started, in the unit of the ceiling, read from `messages` so that a turn
-    /// is stopped while it runs.
-    fn spent(&self, db: &Connection, unit: CapUnit, session_keys: &[String], since_ms: Option<i64>, remote_parents: &[String]) -> rusqlite::Result<f64> {
+    /// is stopped while it runs. `None`: no ratio was ever measured, and a
+    /// fixed exchange rate would invent a figure and stop chats that spent little.
+    fn spent(&self, db: &Connection, unit: CapUnit, session_keys: &[String], since_ms: Option<i64>, remote_parents: &[String]) -> rusqlite::Result<Option<f64>> {
         let remote = remote_spent(db, remote_parents, since_ms.unwrap_or(0))?;
         let local = if session_keys.is_empty() { (0.0, 0.0) } else { self.local_spent(db, session_keys, since_ms)? };
         let (cents, weight) = (local.0 + remote.0, local.1 + remote.1);
         if unit == CapUnit::Currency {
-            return Ok(cents / 100.0);
+            return Ok(Some(cents / 100.0));
         }
-        Ok(match points_per_weight(self.host.quota_reading()) {
-            Some(ratio) => weight * ratio,
-            None => cents / 100.0 / USD_PER_POINT,
-        })
+        Ok(self.ratio().map(|ratio| weight * ratio))
     }
 
     /// Cents and token weight of the local turns.
@@ -387,7 +395,7 @@ impl Spend {
             let mut remote_parents = vec![chat.to_string()];
             remote_parents.extend(keys.iter().cloned());
             let total = self.spent(db, unit, &keys, Some(self.clock.now_ms() - PARENT_WINDOW_MS), &remote_parents)?;
-            if total > cap {
+            if let Some(total) = total.filter(|t| *t > cap) {
                 return Ok(CapVerdict { over: true, detail: cap_detail(unit, "per parent chat in 24 hours", total, cap) });
             }
         }
@@ -429,14 +437,14 @@ impl Spend {
                 if caps.child > 0.0 {
                     let keys = with_descendants(session_key.to_string())?;
                     let own = self.spent(db, unit, &keys, None, &keys)?;
-                    if own > caps.child * mult {
+                    if let Some(own) = own.filter(|o| *o > caps.child * mult) {
                         return Ok(over("per sub-agent, grandchildren included", own, caps.child * mult));
                     }
                 }
                 if caps.chain > 0.0 {
                     let keys = with_descendants(chain_root(db, session_key)?)?;
                     let total = self.spent(db, unit, &keys, None, &keys)?;
-                    if total > caps.chain * mult {
+                    if let Some(total) = total.filter(|t| *t > caps.chain * mult) {
                         return Ok(over("per chain of sub-agents", total, caps.chain * mult));
                     }
                 }
