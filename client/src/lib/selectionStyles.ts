@@ -10,9 +10,9 @@
  * Tabs are rounded pills and add their own `rounded-md`; sidebar rows apply
  * these classes full-width. The shared part is the fill + ring + shadow + text.
  */
+import { attentionSurface } from './attentionSurfaces';
 import type { CSSProperties } from 'react';
 import type { AttentionTier } from '../types';
-import { attentionSurface } from './attentionSurfaces';
 // A clean FILL only — no ring/shadow. On full-width sidebar rows a ring+shadow
 // bled onto neighbours (focused folder + its active child read as "overlapping"
 // rows), and made merely-open rows look selected. A single solid fill is
@@ -577,6 +577,8 @@ export const TAB_GAP_CLASS = 'gap-1.5';
  */
 /** `coarse:h-11` keeps a 768px touch screen (an iPad in portrait is at `md:`) on a 44px row. */
 export const ROW_H = 'h-11 md:h-[34px] coarse:h-11';
+/** A row that carries two lines of text (a chat, an agent): the pair needs the same air above and below that one line has. */
+export const ROW_H_TWO = 'h-12 md:h-10 coarse:h-12';
 /** L'altra famiglia — vedi {@link ROW_H}. Uguale a {@link ROW_ACTION_BOX} in
  *  altezza, e l'uguaglianza la blocca `selectionStyles.test.ts`. */
 export const CARD_H = 'h-9 md:h-7';
@@ -871,6 +873,14 @@ export const ROW_CHEVRON_SLOT_BARE = 'w-3 self-stretch shrink-0 flex items-cente
  * side only would push that centre off by 2px.
  */
 export const ROW_CHEVRON_SLOT = `${ROW_CHEVRON_SLOT_BARE} ${ROW_LEAD_TIGHTEN}`;
+/** The column of the arrow, for a row's icon: arrow or icon, the name after it starts at one x. */
+export const ROW_LEAD_SLOT = `${ROW_CHEVRON_SLOT} [&>svg]:shrink-0`;
+/**
+ * The same slot as a button: a box of 24 with a mouse (WCAG target size) and of
+ * 44 under a finger, while the flow keeps the 8px the slot takes and the arrow
+ * keeps its x. Above the name, whose edge the box overlaps.
+ */
+export const ROW_CHEVRON_HIT = 'relative z-10 pointer-fine:w-6 pointer-fine:-ml-1.5 pointer-fine:-mr-2.5 pointer-coarse:w-11 pointer-coarse:-ml-4 pointer-coarse:-mr-5';
 
 /**
  * IL BOX DI UN COMANDO IN CODA A UNA RIGA — uno solo, per tutte le righe.
@@ -1225,19 +1235,8 @@ export function sidebarRowCard(
   // says "open": a closed tab has none on the phone too, and a Board row with
   // one read as an open tab beside closed ones. The pinned tiles keep theirs.
   const base = `${inline ? '' : 'mx-1.5 my-[3px] '}rounded-lg overflow-hidden transition-colors duration-instant relative`;
-  // L'ATTENZIONE PRECEDE la selezione, e non è un cambio di priorità: è che
-  // FOCUS WINS non si decide più qui.
-  //
-  // Prima questa funzione lo implementava da sé (`if (focused) → neutro`), e la
-  // stessa regola era ricopiata in altri tre punti con tre definizioni diverse di
-  // "focussato". Il risultato era che "l'ho visto" voleva dire "l'ho selezionato",
-  // anche per un istante: un clic di passaggio spegneva il fill di una chat mai
-  // letta. Ora la regola sta in `attentionFillFor` (state/signals.ts), che pretende
-  // uno sguardo di SEEN_DWELL_MS con la finestra sveglia, e il chiamante passa qui
-  // un `attention` GIÀ risolto — null quando la riga è stata vista.
-  //
-  // Quindi: se arriva un tier, va dipinto (il chiamante ha già stabilito che
-  // l'utente non l'ha guardata); altrimenti valgono selezione e hover come prima.
+  // `attention` is for the kit's shell (`ui/shell`) alone. The rows of the column pass none: what a row wants is said
+  // by its end (`RowEnd`), a sign and, for «needs you», a breath of amber. Their ground says open and selected only.
   // `edge-lit` SOLO quando la card ha un fondo. Il bordo riflesso (index.css)
   // disegna la forma della superficie: su una riga a riposo — che è
   // trasparente — disegnerebbe un rettangolo attorno a ogni riga dell'albero,

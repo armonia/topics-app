@@ -78,11 +78,12 @@ const waitsInWords = (work: MeterWork, activity: SessionActivitySignal | undefin
   (work.state === 'still' && !!(activity || waitingOn)) || (!!activity && !activity.working && activity.tier === 'input');
 
 /** A terminal's row of the column: its line against the estimate when it has one, else what it is doing. */
-export function TerminalStatusLine({ subjectId, onFill }: { subjectId: string; onFill?: boolean }) {
+export function TerminalStatusLine({ subjectId, onFill, signed = false }: { subjectId: string; onFill?: boolean; /** As on `TopicSubline`. */ signed?: boolean }) {
   const work = useSubjectWork(subjectId);
   const activity = useSessionActivity(subjectId);
   if (work?.clock.plan && !waitsInWords(work, activity)) return <WorkMeter size="column" work={work} onFill={onFill} />;
-  return <SessionActivity subjectId={subjectId} onFill={onFill} timeElsewhere={!!work} />;
+  if (signed && !activity?.working) return null;
+  return <SessionActivity subjectId={subjectId} onFill={onFill} timeElsewhere={signed || !!work} />;
 }
 
 export function SessionActivity({ subjectId, onFill, className = '', timeElsewhere }: SessionActivityProps & { timeElsewhere?: boolean }) {
@@ -205,10 +206,12 @@ function SessionActivityText({ subjectId, onFill, className = '', timeElsewhere 
  * per quello di un'altra chat. È la regressione contro cui avverte il commento
  * in cima a `SessionActivity`, e vale per entrambi i rami.
  */
-export function TopicSubline({ topicId, onFill, className = '' }: {
+export function TopicSubline({ topicId, onFill, className = '', signed = false }: {
   topicId: string | undefined;
   onFill?: boolean;
   className?: string;
+  /** The surface already says the state and its time (`RowEnd`): here only what it does, or the last message. */
+  signed?: boolean;
 }) {
   const activity = useSessionActivity(topicId);
   // A closed turn that waits on work says WHAT, in words, where the last message would sit (BGVIS-10).
@@ -220,9 +223,9 @@ export function TopicSubline({ topicId, onFill, className = '' }: {
   if (work?.held && !(activity && !activity.working)) return <HeldLine held={work.held} onFill={onFill} className={className} />;
   // Work with an estimate: where it stands says more than what it does this second, and the row's loader plays that.
   if (work?.clock.plan && !waitsInWords(work, activity, waitingOn)) return <WorkMeter size="column" work={work} onFill={onFill} className={className} />;
-  if (activity) return <SessionActivityText subjectId={topicId} onFill={onFill} className={className} timeElsewhere={!!work} />;
+  if (activity && (!signed || activity.working)) return <SessionActivityText subjectId={topicId} onFill={onFill} className={className} timeElsewhere={signed || !!work} />;
   if (waitingOn) return <WaitingLine on={waitingOn} agents={agents} onFill={onFill} className={className} />;
-  return <TopicPreviewLine topicId={topicId} onFill={onFill} className={className} />;
+  return <TopicPreviewLine topicId={topicId} onFill={onFill} className={className} timed={!signed} />;
 }
 
 /** What a stopped clock waits for, and since when. */
@@ -249,10 +252,11 @@ function WaitingLine({ on, agents, onFill, className = '' }: { on: WaitingOn; ag
   );
 }
 
-function TopicPreviewLine({ topicId, onFill, className = '' }: {
+function TopicPreviewLine({ topicId, onFill, className = '', timed }: {
   topicId: string | undefined;
   onFill?: boolean;
   className?: string;
+  timed: boolean;
 }) {
   const preview = useTopicPreview(topicId);
   const settled = usePreviewsSettled();
@@ -291,7 +295,7 @@ function TopicPreviewLine({ topicId, onFill, className = '' }: {
         {preview.role === 'user' && <span className="opacity-70">Tu: </span>}
         {preview.text}
       </span>
-      <FinishedAgo topicId={topicId} />
+      {timed && <FinishedAgo topicId={topicId} />}
     </span>
   );
 }

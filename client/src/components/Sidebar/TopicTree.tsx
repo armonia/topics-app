@@ -28,7 +28,7 @@ import { isCalendarPageUrl } from '../../../../shared/calendar';
 import type { PinnedRow } from './pinnedLayout';
 import { draggedPaneId, rememberDraggedPane } from '@/lib/dragPayload';
 import { DND_TYPES } from '@/lib/dndTypes';
-import type { Topic, PaneType, TerminalSessionInfo, Worktree } from '@/types';
+import type { AttentionTier, Topic, PaneType, TerminalSessionInfo, Worktree } from '@/types';
 import { groupProjectChildrenByWorktree, worktreeChipFor, type WorktreeLabel } from '@/lib/sidebarWorktrees';
 import { WorktreeSection } from './WorktreeSection';
 import { ClaudeIcon } from '@/components/Shared/ClaudeIcon';
@@ -36,25 +36,30 @@ import { CodexIcon } from '@/components/Shared/CodexIcon';
 import { ProjectGlyphSlot } from './ProjectGlyphSlot';
 import { useBoardTasks } from '@/lib/boardTasksStore';
 import { subscribeProjectPanes } from '@/state/pane/adapters/projectLayoutSync';
-import { ProjectStreamingSpinner, TerminalStreamingSpinner, BrowserStreamingSpinner } from '@/components/Layout/StreamingIndicator';
 import { ProjectRowSplitMap, RowSplitMap } from './RowSplitMap';
 import { BoardDoorRow, BoardTileBadge, BoardTileWork } from './BoardTileCounts';
 import { TileGlyph } from './TileCount';
 import { QuestionsChip } from './QuestionsChip';
+import { ProjectRowTail } from './ProjectRowTail';
+import { RowCounts } from './RowCounts';
+import { RowEnd } from './RowEnd';
+import { wantsPerson } from './RowSubline';
+import { useChatCounts } from './useChatCounts';
 import { numberBeyondQuestions } from './rowNumbers';
 import { QuestionPlacesContext, boxOf, climbFrom, placeQuestions, rowOf, sectionKeyOf, spaceKey, tileOf, useQuestionsHere, type ColumnRow, type ColumnState, type QuestionPlaces } from './questionPlaces';
 import { openChatWithQuestions, useQuestionsByChat } from '../../state/chatQuestions';
-import { ProjectBoardChip } from './ProjectBoardChip';
 import { TopicCardRows } from './TopicCardsNest';
 import { TopicPageRows } from './TopicPagesNest';
 import { useTopicPages } from '../../state/topicBrowserPages';
 import { DisclosureBody } from '../Chat/DisclosureBody';
-import { ProjectShell, ShutCues } from './ProjectShell';
+import { ProjectShell } from './ProjectShell';
 import { ScrollThumb } from './ScrollThumb';
 import { openCardsByTopic } from './topicCards';
 import type { BoardTask, TaskStatus } from '@/lib/board';
-import { useTerminalAttentionFill, attentionFillFor, useSessionLastActivity } from '@/state/signals';
-import { attentionOf, needsSeen, sendAttentionSeen, useAttentionRows, useLitAttentionRows } from '@/state/attention';
+import { attentionFillFor, useBrowserLoading, useSessionActivity, useSessionLastActivity } from '@/state/signals';
+import { useTerminalLoaderState } from '@/state/agentActionHooks';
+import { mostUrgent, rowState } from '@/lib/rowState';
+import { attentionOf, needsSeen, sendAttentionSeen, useAttentionRows, useLitAttentionRows, useTerminalAttention } from '@/state/attention';
 import { isAccordionOpen, readOpenedAccordions, summarizeSubagents, toggledAccordions, writeOpenedAccordions } from '@/lib/subagentAccordion';
 import { useChildren } from '@/state/childWork';
 import { agentsAtWorkUnder } from '../../../../shared/live-work';
@@ -72,14 +77,12 @@ import { ElsewhereGlyph } from './ElsewhereGlyph';
 import { isStrayProjectPane } from '@/lib/projectPanes';
 import { GO_TO_PANE_EVENT, showPaneInWindow } from '@/lib/windowTabs';
 import { isTauri } from '@/lib/shell';
-import { NotificationBadge } from '@/components/Shared/NotificationBadge';
-import { sidebarRowCard, NAV_ROW, NAV_TILE_LABEL, NAV_TILE_BADGE, NAV_TILE_SIDE, rowIndent, ROW_CHEVRON_HIT, ROW_CHEVRON_SLOT, ROW_PX, ROW_GAP, ROW_H, ROW_INSET, COLUMN_GAP, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_GLYPH, ROW_GLYPH_SLOT, ROW_CARD, ROW_WIDTH_SCOPE, WIDE_ROW_ONLY, NARROW_ROW_ONLY, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, ON_FILL_TEXT, ON_FILL_TEXT_SOFT, SIDEBAR_HOVER, TAB_LABEL, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
+import { sidebarRowCard, NAV_ROW, NAV_TILE_LABEL, NAV_TILE_BADGE, NAV_TILE_SIDE, rowIndent, ROW_H_TWO, ROW_LEAD_SLOT, ROW_CHEVRON_HIT, ROW_CHEVRON_SLOT, ROW_PX, ROW_GAP, ROW_H, ROW_INSET, COLUMN_GAP, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_GLYPH, ROW_CARD, ROW_WIDTH_SCOPE, WIDE_ROW_ONLY, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, SIDEBAR_HOVER, TAB_LABEL, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
 import { startDragPreview } from '@/lib/dragPreview';
 import { useLongPress, openContextMenuAt } from '@/hooks/useLongPress';
-import { TerminalStatusLine, ProjectElapsed } from '@/components/Shared/SessionActivity';
+import { TerminalStatusLine } from '@/components/Shared/SessionActivity';
 import { WorkedMinutes } from '@/components/Board/WorkMeter';
 import { useSubjectWork } from '@/state/subjectWork';
-import { RelativeTime } from '@/components/Shared/RelativeTime';
 import { DropdownPortal } from '@/components/Shared/DropdownPortal';
 import { useMobile } from '@/hooks/useMobile';
 import type { PinnedDropTarget, PinnedSnapshot, SidebarViewMode } from '@/hooks/useSidebarState';
@@ -109,7 +112,6 @@ import { useGoToSpace, useSpaceCards } from './useSpaceCards';
 import { useSidebarRowFlip } from './useSidebarRowFlip';
 import { useArchivedSidebarPages } from './useArchivedSidebarPages';
 import { ProjectUsageLevel } from './ProjectUsageLevel';
-import { RowTail } from './RowTail';
 import { useFoldMergedProjects, useMergedParentPath } from './useFoldMergedProjects';
 import { useProjectFolderDrag } from './useProjectFolderDrag';
 import { loadFolderChoices, rememberFolderChoice } from '../../lib/projectFolderState';
@@ -213,10 +215,6 @@ const CalendarMenuRow = lazy(async () => {
 const ProjectHubMark = lazy(async () => {
   const { ProjectHubMark: Mark } = await import('./ProjectHub');
   return { default: Mark };
-});
-const ProjectHubHint = lazy(async () => {
-  const { ProjectHubHint: Hint } = await import('./ProjectHub');
-  return { default: Hint };
 });
 const ProjectHubMenu = lazy(async () => {
   const { ProjectHubMenu: Menu } = await import('./ProjectHub');
@@ -518,6 +516,7 @@ export interface TopicTreeProps {
 }
 
 const EMPTY_ORDER: readonly string[] = [];
+const NOBODY: readonly string[] = [];
 
 /** The sign of a row that works in a worktree of its project: the folder's name. */
 function folderChip(item: SidebarItem): WorktreeLabel | null {
@@ -1121,7 +1120,7 @@ export function TopicTree({
         // La card di ogni altra riga, CHIAMATA invece che ricopiata. `gap-2` e
         // glifo nello slot condiviso: stessa colonna del nome della riga board,
         // dei terminali e dei browser (vedi ROW_GLYPH_SLOT).
-        className={`group ${ROW_CARD} flex items-center gap-2 ${ROW_PX} ${ROW_H} select-none ${
+        className={`group ${ROW_CARD} ${ROW_WIDTH_SCOPE} flex items-center gap-2 ${ROW_PX} ${ROW_H} select-none ${
           sidebarRowCard({ focused: isFocused, tab: isOpen ? 'open' : 'closed' })
         }`}
         style={{ width: `calc(100% - ${ROW_INSET * 2}px)` }}
@@ -1132,7 +1131,7 @@ export function TopicTree({
               names (LAYOUT-26). */}
           {/* Glifo NEUTRO: nella sidebar il colore dice uno STATO (attenzione,
               selezione), non un'identità. */}
-          <span className={ROW_GLYPH_SLOT} data-row-glyph-slot="glyph">
+          <span className={ROW_LEAD_SLOT} data-row-glyph-slot="glyph">
             <Icon size={ROW_GLYPH} className="text-app-text-secondary" />
           </span>
           <span className={`${TAB_LABEL_TYPE} flex-1 text-left truncate`} data-row-name="utility">{item.name}</span>
@@ -1141,7 +1140,7 @@ export function TopicTree({
         {/* Split schematic, like every other row: its pane id IS the row id. */}
         <RowSplitMap paneId={item.id} />
         {/* Suppressed while focused, the same rule the chat row uses. */}
-        {!isFocused && <NotificationBadge count={item.notificationCount} />}
+        <RowEnd state={!isFocused && item.notificationCount > 0 ? 'unread' : 'still'} count={item.notificationCount} />
         {(isOpen ? onCloseTab : item.closed && onForgetClosedTab) && (
           <TabStateRail
             className={`${ROW_ACTIONS} ${ROW_ACTION_BOX}`}
@@ -1576,23 +1575,13 @@ export function TopicTree({
     // (below): now that selection is a flat fill (no ring/shadow), folder + child
     // read as one clean nested-selection block, not overlapping rows.
     const folderFilled = isProjectFocused;
-    // Attention TIER rolled up from the project's lit children ('needs-you'
-    // beats 'error' beats 'done'). A blue or red fill only shows on an
-    // UNfocused folder (focus clears it), so the name/badge must switch to the
-    // on-fill treatment then — otherwise the hardcoded muted name colour +
-    // default blue badge render grey-on-fill / blue-on-blue.
+    // The loudest lit child, said by the folded row (`ProjectRowTail`).
     const projTier = projectAttention(attention, pp, topics, terminalSessions).tier;
-    const projectFill = attentionFillFor(projTier, folderFilled);
-    const projOnFill = projectFill !== null;
-    const questionsChip = chipFor(item.id, projOnFill);
     const ringing = numberBeyondQuestions(item, questions);
     // The project's own board, as a chip on the name's line, open or folded:
     // only when the board holds open cards for it (a project with no tasks shows none).
     const kanbanOpenCards = openCardsByBoardProject.get(boardIdForPath(pp)) ?? 0;
-    const boardChipShown = kanbanOpenCards > 0 && !!onAddProjectPane;
     // The empty stretches of the row answer like the name.
-    // What the pin already takes of the room the row's commands float over (`.project-yield`).
-    const yieldRoom = { '--row-marks': item.pinned ? '20px' : '0px' } as React.CSSProperties;
     const pressName = (e: React.MouseEvent<HTMLElement>) =>
       e.currentTarget.closest(`.${ROW_CARD}`)?.querySelector<HTMLElement>('[data-testid^="project-toggle-"]')?.click();
     // Open, the project and its tabs are ONE card; closed, the same box holds
@@ -1635,10 +1624,10 @@ export function TopicTree({
             // dopo aver selezionato altro (prima tornava blu, perché la fase Claude
             // resta `awaiting-user` fino al turno dopo). `folderFilled` resta come
             // valvola per i figli che nessuna soglia può raggiungere.
-            sidebarRowCard({ focused: folderFilled, attention: projectFill, tab: isProjectOpen ? 'open' : 'closed', inline: true })
+            sidebarRowCard({ focused: folderFilled, tab: isProjectOpen ? 'open' : 'closed', inline: true })
           }`}
           data-attention={projTier ?? undefined}
-          data-attention-fill={projectFill ?? undefined}
+          data-front={isProjectFocused || undefined}
           data-pinned={item.pinned ? 'true' : undefined}
           // La riga di un progetto non è mai stata trascinabile: si potevano
           // trascinare chat, terminali e browser, non il progetto — quindi non
@@ -1703,7 +1692,7 @@ export function TopicTree({
           {!(item.inFolder && children.length === 0) && (
             <button
               onClick={(e) => { e.stopPropagation(); toggleProject(item); }}
-              className={`${ROW_CHEVRON_SLOT} relative z-10 text-app-text-secondary hover:text-app-text transition-colors ${ROW_CHEVRON_HIT} tap-expand-y`}
+              className={`${ROW_CHEVRON_SLOT} text-app-text-secondary hover:text-app-text transition-colors ${ROW_CHEVRON_HIT} tap-expand-y`}
               data-testid={`project-chevron-${item.name}`}
               aria-label={tr(isExpanded ? 'sidebar.foldNamed' : 'sidebar.unfoldNamed', { name: item.name })}
               aria-expanded={isExpanded}
@@ -1745,7 +1734,7 @@ export function TopicTree({
             // The button starts at the row's own edge (`-ml-2 pl-2`, the row's
             // `ROW_PX`): the 8px left of the name used to answer no click. The
             // name does not move, and the width cap gives the same 8px back.
-            className={`flex items-center ${ROW_GAP} h-full min-w-0 -ml-2 pl-2 ${questionsChip ? (isExpanded ? '[@media(hover:hover)]:max-w-[calc(100%-7.5rem)]' : '[@media(hover:hover)]:max-w-[calc(100%-5.5rem)]') : '[@media(hover:hover)]:max-w-[calc(100%-4.75rem)]'} text-left ${TAB_LABEL} transition-colors ${
+            className={`flex items-center ${ROW_GAP} h-full min-w-0 shrink text-left ${TAB_LABEL} transition-colors ${
               // Il colore di base lo porta `TAB_LABEL` (pieno). Resta una sola
               // deroga: il testo su un fill di attenzione.
               //
@@ -1755,7 +1744,7 @@ export function TopicTree({
               // grigio sul solo nome — e il secondo si vedeva anche meno,
               // perché un nome più tenue in una colonna di nomi più tenui non
               // dice niente.
-              projOnFill ? `${ON_FILL_TEXT} font-semibold` : ''
+              ''
             }`}
             title={pp}
             aria-label={tr('sidebar.projectNamed', { name: item.name })}
@@ -1791,87 +1780,35 @@ export function TopicTree({
             <ProjectGlyphSlot path={pp} />
             <ProjectRowName projectPath={pp} name={item.name} lastActivity={item.lastActivity} />
           </button>
-          {questionsChip && (
-            <span className={`pointer-fine:ml-1.5 flex flex-shrink-0 ${boardChipShown ? 'pointer-fine:@min-[300px]/row:-mr-1.5' : ''}`}>
-              {questionsChip}
-            </span>
-          )}
-          {/* Narrow, the board's numbers give their place to the questions: the name could not be read beside both. */}
-          {boardChipShown && (
-            <span className={questionsChip ? WIDE_ROW_ONLY : 'contents'}>
-              <ProjectBoardChip projectPath={pp} name={item.name} onOpen={() => onAddProjectPane(pp, 'kanban')} expanded={isExpanded} onPressRow={pressName} onFill={projOnFill} />
-            </span>
-          )}
-          {(!boardChipShown || questionsChip) && (
-            <span className={boardChipShown ? NARROW_ROW_ONLY : 'contents'}>
-              <span aria-hidden className="flex-1 self-stretch min-w-0" onClick={pressName} />
-            </span>
-          )}
-          {/* Window-position mini-map: where THIS project's window sits in the
-              tiled top-level split (PanelGrid publishes it keyed by project
-              path). Only present when more than one window is open — a single
-              window has nothing to orient against. Lives on the sidebar row
-              only (user preference), never on the top tab bar.
-              Fuori dal binario quieto: è un segnale di POSIZIONE, non di stato,
-              e sta a sinistra di quanto il comando può coprire. */}
-          <ProjectRowSplitMap projectPath={pp} onFill={projOnFill} />
-          {/* THE AGGREGATE CUE ONLY WHILE THE FOLDER IS SHUT.
-              A project glyph says "something in here is working", and it is the
-              only way to know while the accordion is closed. Open it and every
-              child that is working draws its OWN loader and its own clock one
-              row below: the parent's roll-up then says the same thing a second
-              time, one indent up, and the two are impossible to tell apart at a
-              glance — which is the confusion this card is about. The same gate
-              is on the project TAB (PaneTabBar), where "shut" means the project
-              window is not the selected pane, so its inner tabs are not on
-              screen either. The loader sits OUTSIDE the quiet rail, as on every
-              row. */}
-          {/* The spinner, then how long the oldest turn in there has been going,
-              in the colour and the motion of the loader: this is the time that
-              RUNS, and it must not be read as the grey "agg. X fa" in the
-              trailing rail, which is a receipt. */}
-          <ShutCues shut={!isExpanded}>
-            <ProjectStreamingSpinner projectPath={pp} onFill={projOnFill} />
-            <ProjectElapsed projectPath={pp} onFill={projOnFill} />
-          </ShutCues>
-          {/* What gives its place to the name: the quota with the hub's signals first, then the time
-              (`.project-yield` and `RowTail`, index.css). What waits for the person never yields. */}
-          <div className="project-yield text-mini" data-yields="first" data-counted={ringing.count > 0 ? '' : undefined} style={yieldRoom} onClick={pressName}>
-            <span className="project-yield-quota flex flex-shrink-0 items-center gap-2">
-              <ProjectQuotaMeter projectPath={pp} onFill={projOnFill} />
-              {hubPresent && <Suspense fallback={null}><ProjectHubMark projectPath={pp} onFill={projOnFill} /></Suspense>}
-            </span>
-          </div>
-          {hubPresent && <Suspense fallback={null}><ProjectHubHint projectPath={pp} expanded={isExpanded} /></Suspense>}
+          {/* The empty stretch between the name and the counts answers like the name. */}
+          <span aria-hidden className="flex-1 self-stretch min-w-0 -mx-2" onClick={pressName} />
+          <ProjectRowSplitMap projectPath={pp} />
           <div className={`${ROW_TRAIL} flex items-center ${ROW_GAP} flex-shrink-0 empty:hidden`}>
-            {item.pinned && (
-              <span
-                className={`flex-shrink-0 flex items-center ${projOnFill ? ON_FILL_TEXT_SOFT : 'text-app-text-tertiary'}`}
-                title={tr('sidebar.pinned')}
-                aria-label={tr('sidebar.pinned')}
-              >
-                <Pin size={12} />
-              </span>
-            )}
+            <span className={WIDE_ROW_ONLY}>
+              <ProjectQuotaMeter projectPath={pp} onFill={false} />
+              {hubPresent && <Suspense fallback={null}><ProjectHubMark projectPath={pp} onFill={false} /></Suspense>}
+              {item.pinned && (
+                <span className="flex-shrink-0 flex items-center text-app-text-tertiary" title={tr('sidebar.pinned')} aria-label={tr('sidebar.pinned')}>
+                  <Pin size={12} />
+                </span>
+              )}
+            </span>
             <ElsewhereGlyph paneId={projectPaneId} />
           </div>
-          {/* The project's number is a SUM over its children, and the child that makes it may have no row in sight:
-              its tooltip says whose it is, in the words of the project tab's. */}
-          <RowTail
-            yields
-            counted={ringing.count}
-            count={ringing.count > 0 && (
-              <NotificationBadge count={ringing.count} variant={projOnFill ? 'onFill' : 'default'} title={describeChildAttention(ringing.children)} />
-            )}
-            style={yieldRoom}
-            onClick={pressName}
-          >
-            <RelativeTime
-              at={item.lastActivity}
-              suffix={tr('activity.updatedAgo', { label: '{label}' })}
-              className={`project-yield-time tabular-nums ${projOnFill ? ON_FILL_TEXT_SOFT : 'text-app-text-tertiary'}`}
-            />
-          </RowTail>
+          {/* Folded, the project says the most urgent state of what it hides, in their same signs. Open, they say it
+              themselves one row below, and only what has no row there is said here. */}
+          <ProjectRowTail
+            projectPath={pp}
+            name={item.name}
+            folded={!isExpanded}
+            tier={projTier}
+            here={questionPlaces.get(item.id) ?? NOBODY}
+            ringing={ringing.count}
+            ringingWords={describeChildAttention(ringing.children)}
+            openCards={kanbanOpenCards}
+            onOpenBoard={onAddProjectPane ? () => onAddProjectPane(pp, 'kanban') : undefined}
+            lastActivity={item.lastActivity}
+          />
           <ProjectRowActions
             pp={pp}
             allArchived={allArchived}
@@ -1960,7 +1897,7 @@ export function TopicTree({
               tutte le righe sotto. */}
           <div className="flex items-center gap-1">
             {chipFor(sectionKeyOf(sectionKey))}
-            <NotificationBadge count={totalUnread} />
+            <RowEnd state={totalUnread > 0 ? 'unread' : 'still'} count={totalUnread} />
           </div>
         </div>
         {/* Section content — le righe di PRIMO livello della sezione, quindi
@@ -2804,9 +2741,19 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
   // 'done', or null, from the server's attention state. The fill goes when
   // the terminal has been SEEN in any window (ATTN-06), not when the row is
   // selected: the same rule as the chat row.
-  const attentionTier = useTerminalAttentionFill(s.id);
+  const attention = useTerminalAttention(s.id);
   const work = useSubjectWork(s.id);
-  const onFill = attentionTier !== null;
+  const here = useQuestionsHere(`terminal:${s.id}`);
+  const loaderState = useTerminalLoaderState(s.id);
+  const state = mostUrgent([
+    rowState({ tier: attention.lit ? attention.tier as AttentionTier : null, working: loaderState !== null, asks: here.length > 0, news: notificationCount }),
+    subagents?.needsYou && !subagents.open ? 'needs-you' : 'still',
+  ]);
+  const activity = useSessionActivity(s.id);
+  const counts = useChatCounts({ here, state, subagents, onAsk: openChatWithQuestions });
+  const wants = wantsPerson(state, attention);
+  /** Something is written under the name. */
+  const second = wants !== null || !!activity || !!work?.clock.plan;
 
   return (
     // Tieni premuto = tasto destro, come ogni altra riga della sidebar. Era
@@ -2825,8 +2772,8 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
       // `select-none`: chi monta un long-press lo vuole, o iOS ci mette sopra il
       // proprio callout di selezione mentre tieni premuto.
       className={[
-        `group/terminal ${ROW_CARD} flex items-center ${ROW_GAP} ${ROW_H} ${ROW_PX} ${TAB_LABEL_TYPE} select-none`,
-        sidebarRowCard({ focused: isFocused, open: isOpen, attention: attentionTier, tab }),
+        `group/terminal ${ROW_CARD} ${ROW_WIDTH_SCOPE} flex items-center ${ROW_GAP} ${second ? ROW_H_TWO : ROW_H} ${ROW_PX} ${TAB_LABEL_TYPE} select-none`,
+        sidebarRowCard({ focused: isFocused, open: isOpen, tab }),
       ].filter(Boolean).join(' ')}
       style={{ marginLeft: rowIndent(depth) }}
       // Dragged into the grid like a tab of the strip: onto a cell, into a
@@ -2835,16 +2782,13 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
       onDragStart={(e) => startPaneDrag(e, `terminal:${s.id}`, isOpen)}
       data-pinned={pinned ? 'true' : undefined}
       data-terminal-row={s.id}
-      data-attention={attentionTier ?? undefined}
-      data-attention-fill={attentionTier ?? undefined}
+      data-attention={attention.lit ? attention.tier ?? undefined : undefined}
+      data-row-state={state}
+      data-front={isFocused || undefined}
       onContextMenu={hasMenu ? (e) => { e.preventDefault(); setCtxMenu({ x: e.clientX, y: e.clientY }); } : undefined}
     >
       {pendingClose && <PendingActionProgressOverlay status={pendingClose} />}
-      {/* The accordion box only when the row opens (LAYOUT-26): an empty one
-          pushed a terminal 16px right of the project names above it. */}
-      {/* A chat under this terminal, folded away, asks from here. */}
-      <QuestionsChip topicIds={useQuestionsHere(`terminal:${s.id}`)} onFill={onFill} onOpen={openChatWithQuestions} />
-      {subagents && <SubagentsToggle state={subagents} onFill={onFill} />}
+      {subagents && <SubagentsToggle state={subagents} />}
       <button
         onClick={() => onTerminalClick?.(s.id, s.name)}
         className="flex items-center gap-2 flex-1 min-w-0 h-full text-left"
@@ -2853,7 +2797,7 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
         {/* Nello slot condiviso: tre glifi diversi per lo stesso posto, e senza
             un contenitore fisso il nome partiva da una x diversa a seconda di
             CHI gira dentro quel terminale. */}
-        <span className={ROW_GLYPH_SLOT} data-row-glyph-slot="glyph">
+        <span className={ROW_LEAD_SLOT} data-row-glyph-slot="glyph">
           {s.type === 'claude-code'
             ? <ClaudeIcon size={ROW_GLYPH} className="text-[#D97757]" />
             : s.type === 'codex'
@@ -2864,63 +2808,39 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
         {/* `gap-0.75` invece di `mt-0.75` sulla subline: vedi TopicItem —
             `truncate-tight` usa il margine verticale, e un `mt` sul figlio glielo
             porterebbe via. */}
-        <span className="flex-1 min-w-0 flex flex-col justify-center gap-0.75">
-          <span data-row-name="terminal" className={`truncate-tight ${onFill ? 'font-semibold' : ''}`}>{s.name}</span>
-          <TerminalStatusLine subjectId={s.id} onFill={onFill} />
+        <span className="flex-1 min-w-0 flex flex-col justify-center gap-1">
+          <span data-row-name="terminal" className={`truncate-tight ${isFocused ? '' : state === 'unread' || state === 'needs-you' ? 'font-semibold text-app-text' : state === 'still' ? 'text-app-text-secondary' : ''}`}>{s.name}</span>
+          {wants ?? <TerminalStatusLine subjectId={s.id} signed />}
         </span>
         {projectName && (
-          <span className={`text-mini truncate max-w-20 ${onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-tertiary'}`} title={s.cwd}>
-            {projectName}
-          </span>
+          <span className={WIDE_ROW_ONLY}><span className="text-mini truncate max-w-20 text-app-text-tertiary" title={s.cwd}>{projectName}</span></span>
         )}
         {/* Connected-client count removed from the sidebar — it was almost
             always "1" (one viewer per session) and read as a cryptic grey
             number, same noise we already stripped from the project header
             (see the comment near the project row). The live socket count is
             still available server-side if a surface ever genuinely needs it. */}
-        {worktree && <WorktreeChip worktree={worktree} onFill={onFill} />}
       </button>
 
-      {/* Split schematic - same placement and same treatment as every other
-          sidebar row: one component decides both (see RowSplitMap). */}
-      <RowSplitMap paneId={`terminal:${s.id}`} onFill={onFill} />
-
-      {/* Lo spinner sta fuori dal binario quieto: vedi la riga chat, stessa
-          ragione (fermare un turno ≠ chiudere la riga). */}
-      <TerminalStreamingSpinner sessionId={s.id} />
-
-      {/* IL BINARIO QUIETO. Erano dentro il `<button>` che occupa il `flex-1`,
-          quindi non erano nemmeno figli della riga: il tempo si nascondeva da sé
-          (`group-hover/terminal:hidden`) per far posto a un comando che stava in
-          un ALTRO elemento, due contenitori più in là. Adesso sono qui, sorelle
-          del comando, e sbiadiscono insieme sotto di lui. */}
+      {worktree && <WorktreeChip worktree={worktree} onFill={false} yields />}
+      <RowCounts segments={counts} name={s.name} lead={subagents ? 32 : 16} />
+      <RowSplitMap paneId={`terminal:${s.id}`} />
       <div className={`${ROW_TRAIL} flex items-center ${ROW_GAP} flex-shrink-0 empty:hidden`}>
-        {/* Pinned ("Fissato") trailing glyph — mirrors the chat row's rail. */}
         {pinned && (
-          <span
-            className={`flex-shrink-0 flex items-center ${onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-tertiary'}`}
-            title={tr('sidebar.pinned')}
-            aria-label={tr('sidebar.pinned')}
-          >
-            <Pin size={12} />
+          <span className={WIDE_ROW_ONLY}>
+            <span className="flex-shrink-0 flex items-center text-app-text-tertiary" title={tr('sidebar.pinned')} aria-label={tr('sidebar.pinned')}>
+              <Pin size={12} />
+            </span>
           </span>
         )}
         <ElsewhereGlyph paneId={`terminal:${s.id}`} />
       </div>
-      {/* The real last touch, as on every row: it says at a glance why this one sorts where it does. */}
-      <RowTail count={<NotificationBadge count={notificationCount} variant={onFill ? 'onFill' : 'default'} />}>
-        {work ? <WorkedMinutes work={work} onFill={onFill} /> : <RelativeTime
-          at={lastActivity}
-          suffix={tr('activity.updatedAgo', { label: '{label}' })}
-          className={`flex-shrink-0 text-mini tabular-nums ${onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-tertiary'}`}
-        />}
-      </RowTail>
-
-      {/* Inline "Open as project" icon removed — it competed with the
-          close-button slot for hover attention and made the row noisy.
-          The action is still reachable from the row's context menu — che su
-          touch si apre tenendo premuto o dal «...» qui accanto, e col mouse col
-          tasto destro: è LO STESSO menu. */}
+      <RowEnd
+        state={state}
+        since={state === 'working' ? activity?.turnSince ?? attention.since : attention.since}
+        last={lastActivity}
+        time={work && state === 'working' ? <WorkedMinutes work={work} /> : undefined}
+      />
 
       {/* IL COMANDO, ULTIMO NEL DOM. Erano tre rami — `isTouch`, `pendingClose`,
           hover — con tre wrapper e la stessa identica chiamata dentro, cioè tre
@@ -3250,6 +3170,7 @@ function BrowserSidebarItem({ bc, itemName, isNewTab, depth, isFocused, isOpen, 
   // sidebar browser row shows the countdown when the close is initiated
   // from the topbar.
   const pendingClose = useBrowserPendingStatus(bc.id);
+  const loading = useBrowserLoading(`browser:${bc.id}`);
   // Desktop right-click menu — parity with the chat/terminal rows (which had one
   // while browser rows did not). Cursor-positioned, portaled via ContextMenuPortal.
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
@@ -3271,7 +3192,7 @@ function BrowserSidebarItem({ bc, itemName, isNewTab, depth, isFocused, isOpen, 
         // nella stessa colonna, alla stessa dimensione, un browser era più
         // leggero di un progetto. Il peso non è un modo di dire «meno
         // importante», è parte dell'identità del carattere.
-        `group ${ROW_CARD} flex items-center ${ROW_GAP} ${ROW_H} cursor-pointer select-none ${TAB_LABEL_TYPE} ${ROW_PX}`,
+        `group ${ROW_CARD} ${ROW_WIDTH_SCOPE} flex items-center ${ROW_GAP} ${ROW_H} cursor-pointer select-none ${TAB_LABEL_TYPE} ${ROW_PX}`,
         sidebarRowCard({ focused: isFocused, open: isOpen, tab }),
       ].filter(Boolean).join(' ')}
       style={{ marginLeft: rowIndent(depth) }}
@@ -3279,6 +3200,7 @@ function BrowserSidebarItem({ bc, itemName, isNewTab, depth, isFocused, isOpen, 
       onDragStart={(e) => startPaneDrag(e, `browser:${bc.id}`, isOpen || isFocused)}
       data-pinned={pinned ? 'true' : undefined}
       data-tab-state={tab}
+      data-front={isFocused || undefined}
       {...{ [ROW_EXIT_ATTR]: `browser:${bc.id}` }}
       {...press.handlers}
       data-pressing={press.pressed || undefined}
@@ -3300,21 +3222,18 @@ function BrowserSidebarItem({ bc, itemName, isNewTab, depth, isFocused, isOpen, 
           quello di tutti. Il margine a mano c'era perché i comandi in coda
           contavano sull'assenza del gap — e non ci contano più, stanno fuori dal
           flusso. */}
-      <span className={ROW_GLYPH_SLOT} data-row-glyph-slot="glyph">
+      <span className={ROW_LEAD_SLOT} data-row-glyph-slot="glyph">
         {isNewTab ? <Plus size={ROW_GLYPH} className="opacity-60" /> : <Globe size={ROW_GLYPH} className="opacity-60" />}
       </span>
-      <span data-row-name="browser" className="flex-1 truncate" title={bc.url}>
+      <span data-row-name="browser" className="flex-1 min-w-0 truncate" title={bc.url}>
         {itemName}
       </span>
-      {worktree && <WorktreeChip worktree={worktree} onFill={false} />}
+      {worktree && <WorktreeChip worktree={worktree} onFill={false} yields />}
       {/* Split schematic. It was MISSING here, and a browser is exactly the
           pane one splits the grid for: the row said nothing about where its
           cell is while the chat row next to it did. The pane is published under
           its pane id (`browser:<id>`), the same key the grid opens it with. */}
       <RowSplitMap paneId={`browser:${bc.id}`} />
-      {/* Loading spinner — fuori dal binario quieto, come sulle righe sorelle:
-          il segnale «sta caricando» non deve sparire per mostrare «chiudi». */}
-      <BrowserStreamingSpinner paneId={`browser:${bc.id}`} />
       <div className={`${ROW_TRAIL} flex items-center ${ROW_GAP} flex-shrink-0 empty:hidden`}>
         <ElsewhereGlyph paneId={`browser:${bc.id}`} />
         {/* Pin glyph — same "Fissato" indicator as chat / terminal / project
@@ -3329,13 +3248,7 @@ function BrowserSidebarItem({ bc, itemName, isNewTab, depth, isFocused, isOpen, 
           </span>
         )}
       </div>
-      <RowTail>
-        <RelativeTime
-          at={bc.lastActivity}
-          suffix={tr('activity.updatedAgo', { label: '{label}' })}
-          className="flex-shrink-0 text-mini text-app-text-tertiary tabular-nums"
-        />
-      </RowTail>
+      <RowEnd state={loading ? 'working' : 'still'} last={bc.lastActivity} time={loading ? <></> : undefined} />
       {onCloseBrowser && (
         <span
           className={`${ROW_ACTIONS} ${ROW_ACTION_BOX}`}
