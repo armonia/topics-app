@@ -251,6 +251,8 @@ pub struct World {
     pub topic_busy: u32,
     pub logs: Vec<String>,
     pub chat_calls: u32,
+    /// Who each posted message was declared to be from.
+    pub senders: Vec<Option<Value>>,
     pub aborts: Vec<String>,
     pub cli_stopped: Vec<String>,
     pub orphans_stopped: Vec<String>,
@@ -311,10 +313,11 @@ impl Fake {
 }
 
 impl NativeHost for Fake {
-    fn send_turn(&self, session_key: &str, text: &str, key: &str) -> PortFuture<Result<Option<RouteResponse>, String>> {
+    fn send_turn(&self, session_key: &str, text: &str, key: &str, sender: Option<&Value>) -> PortFuture<Result<Option<RouteResponse>, String>> {
         let route = {
             let mut world = lock(&self.world);
             world.chat_calls += 1;
+            world.senders.push(sender.cloned());
             world.route.clone()
         };
         let answer = |status, error: Option<String>, stream| Ok(Some(RouteResponse { status, error, stream }));
