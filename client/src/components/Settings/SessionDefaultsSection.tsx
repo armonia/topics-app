@@ -19,12 +19,12 @@ import { useSessionDefaults, invalidateSessionDefaults, primeSessionDefaults } f
 import { sessionDefaultsApi } from '../../lib/api';
 import { modelDisplayLabel } from '../../lib/modelLabel';
 import { EFFORT_TIERS } from '../../lib/effortTiers';
-import { buildModelCatalog } from '../Shared/ModelSelector/useModelCatalog';
+import { modelOptions } from './modelOptions';
 import { SUBAGENT_MODELS } from '../../../../shared/subagent-models';
 import type { SessionDefaults } from '../../../../shared/session-defaults';
-import type { ProvidersSnapshot } from '../../types';
 import { SettingSelect } from './SettingSelect';
 import { ToggleRow } from './ToggleRow';
+import { usePageRows } from '../Shared/rowLook';
 import { fromApp, toApp } from './sessionDefaultsMapping';
 import { DANGER_TEXT } from '../../lib/popoverStyles';
 
@@ -35,21 +35,6 @@ const OFF = 'off';
 
 const capitalize = (s: string) => s[0].toUpperCase() + s.slice(1);
 
-function modelOptions(snapshot: ProvidersSnapshot | null, provider: string | null, value: string | null) {
-  if (!provider) return [];
-  const groups = buildModelCatalog(snapshot, 'chat', { provider: value ? provider : null, model: value }, { onlyProvider: provider });
-  const ids = new Map<string, string>();
-  for (const group of groups) {
-    for (const row of [...group.rows, ...group.older]) {
-      if (!row.model) continue;
-      ids.set(row.model, row.label);
-      if (row.longModel) ids.set(row.longModel, `${row.label} · 1M`);
-    }
-  }
-  if (value && !ids.has(value)) ids.set(value, modelDisplayLabel(value));
-  return [...ids].map(([v, label]) => ({ value: v, label }));
-}
-
 export function SessionDefaultsSection({ projectId }: { projectId?: string | null }) {
   const t = useT();
   const app = useAppSettingsPatch();
@@ -57,6 +42,7 @@ export function SessionDefaultsSection({ projectId }: { projectId?: string | nul
   const { snapshot } = useProvidersSnapshot();
   const [projectError, setProjectError] = useState(false);
   const isProject = !!projectId;
+  const page = usePageRows();
 
   // Global mode reads the settings it writes; project mode reads its own layer
   // and shows the global one as what an empty row inherits.
@@ -93,11 +79,10 @@ export function SessionDefaultsSection({ projectId }: { projectId?: string | nul
   const effortAuto = engineTier ? `${auto} (${engineTier})` : auto;
   const fastWord = (v: boolean | null) => t(v ? 'sessionDefaults.on' : 'sessionDefaults.off');
 
-  return (
-    <section data-testid={isProject ? 'session-defaults-project' : 'session-defaults'} className="space-y-1">
-      <h3 className="text-compact font-semibold text-app-text">{t('sessionDefaults.title')}</h3>
-      <p className="text-mini text-app-text-muted">{t(isProject ? 'sessionDefaults.projectHint' : 'sessionDefaults.hint')}</p>
+  const rows = (
+    <>
       <SettingSelect
+        setting="defaultProvider"
         label={t('sessionDefaults.provider')}
         value={own.provider}
         autoLabel={empty(auto, inherited.provider ? providerLabel(inherited.provider) : null)}
@@ -106,6 +91,7 @@ export function SessionDefaultsSection({ projectId }: { projectId?: string | nul
         onChange={(v) => { void write({ provider: v, model: null }); }}
       />
       <SettingSelect
+        setting="defaultModel"
         label={t('sessionDefaults.model')}
         value={own.model}
         disabled={!engine}
@@ -114,6 +100,7 @@ export function SessionDefaultsSection({ projectId }: { projectId?: string | nul
         onChange={(v) => { void write({ model: v }); }}
       />
       <SettingSelect
+        setting="effort"
         label={t('sessionDefaults.effort')}
         value={own.effort}
         autoLabel={empty(effortAuto, inherited.effort)}
@@ -131,6 +118,7 @@ export function SessionDefaultsSection({ projectId }: { projectId?: string | nul
         />
       ) : (
         <ToggleRow
+          setting="fast"
           label={t('sessionDefaults.fast')}
           description={t('sessionDefaults.fast.hint')}
           value={!!own.fast}
@@ -138,6 +126,7 @@ export function SessionDefaultsSection({ projectId }: { projectId?: string | nul
         />
       )}
       <SettingSelect
+        setting="subagentModel"
         label={t('sessionDefaults.subagent')}
         hint={t('sessionDefaults.subagent.hint')}
         value={own.subagentModel}
@@ -145,6 +134,15 @@ export function SessionDefaultsSection({ projectId }: { projectId?: string | nul
         options={DELEGATION_CHOICES.map((m) => ({ value: m, label: capitalize(m) }))}
         onChange={(v) => { void write({ subagentModel: v }); }}
       />
+    </>
+  );
+  // On the Settings page the group around it has the title: these are its rows.
+  if (page) return <div data-testid="session-defaults" className="divide-y divide-app-border">{rows}{app.error && <p role="alert" className={`px-3.5 py-2 text-compact ${DANGER_TEXT}`}>{t('sessionDefaults.saveFailed')}</p>}</div>;
+  return (
+    <section data-testid={isProject ? 'session-defaults-project' : 'session-defaults'} className="space-y-1">
+      <h3 className="text-compact font-semibold text-app-text">{t('sessionDefaults.title')}</h3>
+      <p className="text-mini text-app-text-muted">{t(isProject ? 'sessionDefaults.projectHint' : 'sessionDefaults.hint')}</p>
+      {rows}
       {(isProject ? projectError : app.error) && (
         <p role="alert" className={`text-mini ${DANGER_TEXT}`}>{t('sessionDefaults.saveFailed')}</p>
       )}
