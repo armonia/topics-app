@@ -267,50 +267,6 @@ EOF
         assert_eq!(waited_note(Duration::from_millis(400), Some("cpu busy (92%)"), true), None);
     }
 
-    /// A server that answers one `acquire` per entry, after its delay; anything later (the release) gets `{}`.
-    pub(crate) fn fake_line(answers: Vec<(u64, Value)>) -> String {
-        use std::io::{BufRead, BufReader, Read, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = format!("http://{}", listener.local_addr().unwrap());
-        std::thread::spawn(move || {
-            let mut answers = answers.into_iter();
-            for stream in listener.incoming() {
-                let mut reader = BufReader::new(stream.unwrap());
-                let (mut line, mut length) = (String::new(), 0);
-                while reader.read_line(&mut line).unwrap() > 0 && line != "\r\n" {
-                    if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                        length = v.trim().parse().unwrap();
-                    }
-                    line.clear();
-                }
-                reader.read_exact(&mut vec![0; length]).unwrap();
-                let (delay, body) = answers.next().unwrap_or((0, json!({})));
-                std::thread::sleep(Duration::from_millis(delay));
-                let body = body.to_string();
-                let _ = write!(reader.get_mut(), "HTTP/1.1 200 OK\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{body}", body.len());
-            }
-        });
-        base
-    }
-
-    #[test]
-    fn a_wait_past_its_ceiling_is_told_with_its_reason() {
-        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-        let waiting = json!({"state": "waiting", "id": "w1", "position": 1, "reason": "cpu busy (92%)"});
-        let base = fake_line(vec![(1_100, waiting)]);
-        let line = Line { http: crate::mcp::client().unwrap(), base };
-        let (_tx, abort) = watch::channel(None);
-        let got = rt.block_on(stand(line, "cargo test".into(), Duration::from_secs(1), abort));
-        assert!(got.place.is_none());
-        assert_eq!(got.note.as_deref(), Some("[heavy commands queue: waited 1s (cpu busy (92%)), gave up and ran without a place]"));
-    }
-
-    #[test]
-    fn a_command_that_did_not_stand_in_line_says_nothing() {
-        assert_eq!(waited_note(Duration::from_secs(5), None, true), None);
-        assert_eq!(waited_note(Duration::from_millis(400), Some("cpu busy (92%)"), true), None);
-    }
-
     #[test]
     fn the_label_is_one_short_line() {
         assert_eq!(label("  bun\n\ttest   x "), "bun test x");
