@@ -107,6 +107,9 @@ const RUST_MOUNTS_DECLARED_ELSEWHERE = [
   "DELETE /api/mail-rules/{id}", "PATCH /api/mail-rules/{id}",
   // Declared verb by verb; mounted only when the server runs for a test (`test_surface.rs`, `enabled`).
   "POST /api/test/tasks/{task_id}/{verb}",
+  // Placement triage, served by the Rust server only (`jobs/placement.rs`): the access
+  // gate alone (owner), and the handler turns a guest away.
+  "POST /api/boards/{projectId}/triage/run", "POST /api/boards/{projectId}/triage/{id}/{action}",
 ];
 
 /** What follows `from` up to the parenthesis that closes the call it is inside. */

@@ -27,7 +27,7 @@ function ask(requests: unknown[]): boolean[] {
 
 // Put together here, so that no scanner takes a fixture for a real key.
 const RANDOM = "q8Zr41mXx0Lw93Tb";
-const address = (password: string): string => `postgres://shop:${password}@db.example.com/shop`;
+const address = (password: string): string => `postgres://shop:${password}@db.example.com/shop`; // allow-secret: made-up fixture, the text the detector has to find
 const HEADER = `-----BEGIN RSA ${"PRIVATE"} KEY-----`;
 const prefixed = (prefix: string, length: number): string => `${prefix}${RANDOM.repeat(8).slice(0, length)}`;
 

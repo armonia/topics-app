@@ -1,4 +1,4 @@
-import { Check, Hourglass, Link2 } from 'lucide-react';
+import { Check, Clock, Link2 } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
 import type { BoardTask, ChainCard } from '../../lib/board';
 import { cardWaitLine } from '../../lib/card-chain';
@@ -21,7 +21,7 @@ export function CardChain({ task, onOpen }: { task: BoardTask; onOpen: OpenTask 
     <div data-testid="card-chain" className="mt-1.5 flex min-w-0 flex-col gap-1 text-compact leading-4 md:text-mini">
       {line && (
         <p data-testid="card-waits-on" data-kind={waitsOn!.kind} className="flex items-start gap-1 text-app-text-muted">
-          <Hourglass className="mt-0.5 h-3 w-3 shrink-0" /> <span className="min-w-0 break-words">{line}</span>
+          <Clock className="mt-0.5 h-3 w-3 shrink-0" /> <span className="min-w-0 break-words">{line}</span>
         </p>
       )}
       <ChainRow label={tr('board.chain.before')} testid="card-chain-before" cards={blockers} onOpen={onOpen} />
