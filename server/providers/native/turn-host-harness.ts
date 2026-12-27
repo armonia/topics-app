@@ -21,15 +21,18 @@ export const HOST_CMD: string[] = process.env.TOPICS_TURN_HOST_CMD
  * rustup finds no toolchain: the account's own folders are named from the password
  * database, which does not read HOME.
  */
-function buildMissingHost(): void {
+async function buildMissingHost(): Promise<void> {
   if (process.env.TOPICS_TURN_HOST_CMD || process.platform === "win32" || existsSync(HOST_CMD[0]!)) return;
-  const home = Bun.spawnSync(["/bin/sh", "-c", 'eval "echo ~$(id -un)"']).stdout.toString().trim();
-  const build = Bun.spawnSync(["/bin/bash", resolve(import.meta.dir, "../../../scripts/ensure-turn-host.sh")], {
+  const account = Bun.spawn(["/bin/sh", "-c", 'eval "echo ~$(id -un)"'], { stdout: "pipe", timeout: 10_000 });
+  const home = (await new Response(account.stdout).text()).trim();
+  const build = Bun.spawn(["/bin/bash", resolve(import.meta.dir, "../../../scripts/ensure-turn-host.sh")], {
     env: { ...process.env, CARGO_HOME: process.env.CARGO_HOME ?? join(home, ".cargo"), RUSTUP_HOME: process.env.RUSTUP_HOME ?? join(home, ".rustup") },
+    stdout: "pipe", stderr: "pipe", timeout: 10 * 60_000,
   });
-  if (build.exitCode !== 0) throw new Error(`turn host not built:\n${build.stdout}${build.stderr}`);
+  const [out, err, code] = await Promise.all([new Response(build.stdout).text(), new Response(build.stderr).text(), build.exited]);
+  if (code !== 0) throw new Error(`turn host not built:\n${out}${err}`);
 }
-buildMissingHost();
+await buildMissingHost();
 
 export function startHost(opts: { cmd?: string[]; fakeApi?: FakeAnthropic; env?: Record<string, string>; prepare?: (home: string) => void } = {}) {
   const home = mkdtempSync(join(tmpdir(), "turn-host-contract-"));
